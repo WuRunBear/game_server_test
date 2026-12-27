@@ -1,0 +1,62 @@
+# AGENTS.md
+
+Persistent, headless, multi-participant world server. Clients (Godot, web, bots) are external and speak a versioned protocol. There is **no rendering**, **no JSON content DSL**, and **no visual editor** in this repo. Game logic is code-first TypeScript.
+
+## Product goal
+
+**An independent, continuously running, saveable/restorable virtual world that multiple participants can join at the same time.**
+
+Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
+
+## Non-negotiables
+
+- **Code-first game logic.** Game modules in `games/<name>/` define components, systems, commands and hooks as TypeScript. Do not add JSON config loaders, config schema DSLs, editor metadata or registries of game nouns.
+- **Kernel stays game-agnostic.** `src/core`, `src/protocol`, `src/server`, `src/persistence`, `src/game` must not contain gameplay concepts (items, combat, quests, needs, specific map generators, etc.). Game-specific code goes in `games/<name>/`.
+- **The world is authoritative.** Clients send `command` messages; the server validates envelopes, rate-limits commands and runs systems on fixed ticks. Never trust client positions or free-form mutations.
+- **Server is headless and transport-neutral.** `WorldServer` depends on `ClientConnection`, not on sockets. The WebSocket gateway in `src/server/ws-gateway.ts` is only an adapter.
+- **Persistence is fail-fast.** A corrupt, legacy-version or mismatched snapshot must throw (`SnapshotValidationError` / `Error`) and never be silently replaced with a fresh world. Bump snapshot version / protocol version on incompatible changes; do not keep legacy compatibility code unless explicitly requested.
+- **Replicated/persisted component values and `gameState` must be JSON-serializable plain data.** Serializer throws otherwise.
+- **Replicated policy is explicit** via `defineComponent(name, { replicated: true | "owner" | false })`. Visibility: AOI radius in same `space` + global entities (no transform) + own bound entity; `"owner"` components are only sent to the owning participant.
+- **Determinism where it matters.** Simulation uses fixed `dtMs = 1000 / tickRate` and world tick; avoid wall-clock time in game systems. Use `ctx.dtMs` / `ctx.tick`.
+- **Ask before adding dependencies.** Current runtime deps: `ws`, `zod`; tests/dev: TypeScript, tsx, vitest.
+- **ESM + TypeScript strict.** Relative imports MUST include the `.js` extension (`import { World } from "../core/world.js"`).
+- **Docs drift is a bug.** When you change protocol/persistence semantics, update `docs/protocol.md` / `docs/design.md` / this file in the same change.
+- **Commit and push** working increments to the `rewrite` branch (remote `origin`).
+
+## Layout
+
+```
+src/core/         World, entities, typed components, transforms, spatial hash, logger
+src/game/         GameDefinition / GameContext / SessionInfo contracts (code-first game API)
+src/protocol/     Wire message types, zod inbound validation, outbound encoding
+src/persistence/  Snapshot serialize/validate/restore, MemoryWorldStore, FileWorldStore
+src/server/       WorldServer (authoritative runtime), WorldHost (ticker + autosave), WS gateway
+games/demo/       Minimal sample game used for validation (movement, orbs, score)
+tests/            Vitest suites (unit + in-memory server + real WebSocket integration)
+docs/             design.md, protocol.md
+```
+
+## Core model cheat sheet
+
+- `ComponentType<T>` = frozen token from `defineComponent`. World stores components in `Map`s; no bitECS/SoA hacks.
+- Entities: monotonic ids, `kind`, optional unique `ownerKey` (participant key), optional 2D `transform {x,y,space}`.
+- Transform entities are spatial; entities without transform are global (replicated to everyone unless filtered).
+- Sessions are bound to at most one entity; `ctx.bindEntity(sessionId, eid)` sets `ownerKey = participantKey`. Entities persist and auto-rebind by `ownerKey` on reconnect/restart unless the game destroys them.
+- Tick order: `world.advanceTick()` → drain queued commands → game systems in order → reconcile destroyed bound entities → per-client delta sync.
+- Interest/state sync: per-entity replicated wire version; per-session last-sent version; first state `full: true`, later delta `upsert`/`remove`; `events` attached to the next state. See `docs/design.md` §Visibility.
+
+## Workflow
+
+```bash
+pnpm test        # vitest run (all suites)
+pnpm typecheck   # tsc --noEmit
+pnpm build       # tsc emit to dist/
+pnpm dev         # run demo server with tsx watch
+pnpm start       # run demo server
+```
+
+Checks expected before committing: `pnpm test`, `pnpm typecheck`, and `pnpm build` for non-doc changes. Keep tests focused and behavior-oriented; use `silentLogger()` in tests.
+
+## Extension pattern (new game)
+
+Create `games/<name>/index.ts` exporting `defineGame({ id, components, systems, commands, onCreate, onJoin, onLeave, saveState, restoreState })`. Read `games/demo/index.ts` as the reference. Wire it in `src/main.ts` or a new entry script; never add game specifics to `src/`.
