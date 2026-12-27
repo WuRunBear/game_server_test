@@ -9,6 +9,7 @@ import { island } from "../game/island.js";
 import type { Scenario, Snapshot, WorldSave } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
+import { World } from "../src/world.js";
 
 type Needs = { hunger: number; thirst: number; health: number; berries: number };
 type Welcome = { self?: Needs; type: "welcome"; playerId: string; token: string; snapshot: Snapshot };
@@ -33,9 +34,9 @@ async function fixture(t: TestContext) {
   });
   return {
     dir,
-    async boot(worldId: string, scenario?: Scenario) {
+    async boot(worldId: string, scenario?: Scenario, now = Date.now) {
       const store = new FileStore(dir, worldId);
-      const server = await startServer({ store, worldId, port: 0, saveEveryTicks: 2, ...(scenario && { scenario }) });
+      const server = await startServer({ store, worldId, port: 0, saveEveryTicks: 2, now, ...(scenario && { scenario }) });
       servers.push(server);
       return { ...server, store };
     },
@@ -225,4 +226,63 @@ test("empty worlds remain usable and reject game actions or accidental conversio
   await server.close();
   await assert.rejects(boot("plain", island), /Incompatible/);
   assert.equal((await server.store.load())?.version, 1);
+});
+
+test("downtime advances shared resources and counts a lit dawn once, without draining offline players", async t => {
+  const { dir, boot } = await fixture(t);
+  const world = new World("dawn", undefined, island);
+  const { playerId, token } = world.connect();
+  assert.throws(() => world.advanceEmpty(1), /online/);
+  assert.equal(world.act(playerId, { seq: 1, name: "gather", target: "bush" }).code, "ok");
+  for (let i = 1; i <= 20; i++) {
+    world.move(playerId, { seq: i, x: i > 10 ? 1 : 0, y: i > 10 ? 0 : 1 });
+    world.step();
+    if (i === 10) {
+      for (const seq of [2, 3]) {
+        assert.equal(world.act(playerId, { seq, name: "gather", target: "driftwood" }).code, "ok");
+      }
+    }
+  }
+  for (const seq of [4, 5]) {
+    assert.equal(world.act(playerId, { seq, name: "fuel", target: "camp" }).code, "ok");
+  }
+  const before = world.personal(playerId);
+  const record = world.save();
+  assert.equal(record.version, 2);
+  const store = new FileStore(dir, "dawn");
+  await store.save({ ...record, savedAtMs: 0 });
+  const now = () => (1200 - record.tick) * 50 + 49;
+  const resumed = await boot("dawn", island, now);
+  const shared = resumed.snapshot();
+  assert.equal(shared.tick, 1200);
+  assert.equal(shared.players.length, 0);
+  world.disconnect(playerId);
+  while (world.snapshot().tick < 1200) world.step();
+  assert.deepEqual(shared, world.snapshot());
+  assert.equal((shared.game?.state as {camp: {dawns: number}}).camp.dawns, 1);
+  await resumed.close();
+  const reboot = await boot("dawn", island, now);
+  assert.deepEqual(reboot.snapshot(), resumed.snapshot());
+  assert.deepEqual((await login(reboot.port, token)).self, before);
+});
+
+test("legacy saves pause, clock rollback cannot replay time, and long catch-up is capped at 24 hours", async t => {
+  const { dir, boot } = await fixture(t);
+  const store = new FileStore(dir, "time");
+  await store.save(new World("time", undefined, island).save());
+  let now = 10_000;
+  const resume = async (expected: number) => {
+    const server = await boot("time", island, () => now);
+    assert.equal(server.snapshot().tick, expected);
+    await server.close();
+    return server.snapshot().tick;
+  };
+  let tick = await resume(0);
+  now = 0;
+  tick = await resume(tick);
+  now = 10_050;
+  tick = await resume(tick + 1);
+  now += 48 * 60 * 60 * 1000;
+  tick = await resume(tick + 1_728_000);
+  await resume(tick);
 });

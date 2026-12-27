@@ -6,10 +6,16 @@ import type { Action, Game, PlayerView } from "../src/contracts.js";
 const a = { id: "a", x: 400, y: 400 };
 const b = { ...a, id: "b" };
 const playerIds = [a.id, b.id];
-const initial = { hunger: 70, thirst: 60, health: 100, berries: 0 };
+const legacy = { hunger: 70, thirst: 60, health: 100, berries: 0 };
+const initial = { ...legacy, wood: 0, deaths: 0 };
 const gather = { seq: 1, name: "gather", target: "bush" };
 const eat = { seq: 2, name: "eat" };
 const drink = { seq: 3, name: "drink", target: "spring" };
+const wood = { ...gather, target: "driftwood" };
+const fuel = { seq: 4, name: "fuel", target: "camp" };
+const shore = { ...a, y: 450 };
+const fire = { ...shore, x: 450 };
+const camp = { id: "camp", x: 450, y: 450, litUntil: null, dawns: 0 };
 
 function start() {
   const game = island.create({ tick: 0, playerIds: [] });
@@ -29,9 +35,13 @@ test("island actions validate their target and distance before consuming a resou
   assert.deepEqual(game.personal(a.id), initial);
   assert.deepEqual(game.view(), {
     range: 20,
+    camp,
+    phase: "day",
+    nextPhaseAt: 800,
     nodes: [
       { id: "bush", kind: "bush", x: 390, y: 400, remaining: 1, capacity: 1, readyAt: null },
       { id: "spring", kind: "spring", x: 450, y: 400, remaining: 2, capacity: 2, readyAt: null },
+      { id: "driftwood", kind: "driftwood", x: 400, y: 450, remaining: 2, capacity: 2, readyAt: null },
     ],
   });
   reject(game, 0, a, { ...gather, name: "mine" }, "invalid_action");
@@ -84,11 +94,13 @@ test("interrupted online intervals survive reload and snapshots cannot mutate ei
   const game = start();
   for (let tick = 1; tick <= 38; tick++) game.step(tick, tick % 2 ? [a] : []);
   assert.deepEqual(game.personal(a.id), initial);
-  const saved = game.save() as { players: { berries: number }[]; nodes: { remaining: number }[] };
+  const saved = game.save();
   const restored = island.create({ tick: 38, playerIds, saved });
   for (const player of saved.players) player.berries = 3;
   for (const node of saved.nodes) node.remaining = 0;
-  const view = game.view() as { nodes: { x: number }[] };
+  saved.camp.litUntil = 890;
+  const view = game.view();
+  view.camp.dawns = 7;
   for (const node of view.nodes) node.x = 0;
   Object.assign(game.personal(a.id), { health: 0 });
   assert.deepEqual(game.view(), start().view());
@@ -108,34 +120,132 @@ test("eating after starvation stops further damage while the player stays hydrat
     game.step(tick, [edge]);
     if (tick % 400 === 0) assert.equal(game.act(tick, edge, drink), "ok");
   }
-  assert.deepEqual(game.personal(a.id), { hunger: 0, thirst: 40, health: 90, berries: 1 });
+  assert.deepEqual(game.personal(a.id), { ...initial, hunger: 0, thirst: 40, health: 90, berries: 1 });
   assert.equal(game.act(1400, edge, eat), "ok");
   for (let tick = 1401; tick <= 1420; tick++) game.step(tick, [edge]);
-  assert.deepEqual(game.personal(a.id), { hunger: 29, thirst: 38, health: 90, berries: 0 });
+  assert.deepEqual(game.personal(a.id), { ...initial, hunger: 29, thirst: 38, health: 90 });
 });
 
 test("dehydration damages health until death resets the survivor and empties the bag", () => {
   const game = start();
   assert.equal(game.act(0, a, gather), "ok");
+  assert.equal(game.act(0, shore, wood), "ok");
+  const carrying = { ...initial, berries: 1, wood: 1 };
   for (let tick = 1; tick < 600; tick++) game.step(tick, [a]);
-  assert.deepEqual(game.personal(a.id), { hunger: 41, thirst: 2, health: 100, berries: 1 });
+  assert.deepEqual(game.personal(a.id), { ...carrying, hunger: 41, thirst: 2 });
   game.step(600, [a]);
-  assert.deepEqual(game.personal(a.id), { hunger: 40, thirst: 0, health: 90, berries: 1 });
+  assert.deepEqual(game.personal(a.id), { ...carrying, hunger: 40, thirst: 0, health: 90 });
   for (let tick = 601; tick < 780; tick++) game.step(tick, [a]);
-  assert.deepEqual(game.personal(a.id), { hunger: 32, thirst: 0, health: 10, berries: 1 });
+  assert.deepEqual(game.personal(a.id), { ...carrying, hunger: 32, thirst: 0, health: 10 });
   game.step(780, [a]);
-  assert.deepEqual(game.personal(a.id), initial);
+  assert.deepEqual(game.personal(a.id), { ...initial, deaths: 1 });
+  assert.deepEqual(game.personal(b.id), initial);
+  const restored = island.create({ tick: 780, playerIds, saved: game.save() });
+  assert.deepEqual(restored.personal(a.id), { ...initial, deaths: 1 });
+});
+
+test("players share the fire while wood and failed actions stay private", () => {
+  const game = start();
+  reject(game, 0, a, wood, "too_far");
+  reject(game, 0, shore, { ...drink, target: "driftwood" }, "invalid_target");
+  reject(game, 0, fire, { ...fuel, target: "spring" }, "invalid_target");
+  reject(game, 0, fire, fuel, "no_wood");
+  assert.equal(game.act(0, shore, wood), "ok");
+  assert.equal(game.act(0, shore, wood), "ok");
+  reject(game, 0, shore, fuel, "too_far");
+  game.advanceEmpty(0, 100);
+  assert.equal(game.act(100, shore, wood), "ok");
+  reject(game, 100, shore, wood, "bag_full");
+  assert.equal(game.act(100, { ...shore, id: b.id }, wood), "ok");
+  assert.equal(game.act(100, fire, fuel), "ok");
+  assert.equal(game.view().camp.litUntil, 900);
+  assert.equal(game.act(100, { ...fire, id: b.id }, fuel), "ok");
+  assert.equal(game.view().camp.litUntil, 1700);
+  game.advanceEmpty(100, 899);
+  reject(game, 899, fire, fuel, "fire_full");
+  game.step(900, []);
+  assert.equal(game.act(900, fire, fuel), "ok");
+  assert.equal(game.view().camp.litUntil, 2500);
+  assert.deepEqual(game.personal(a.id), { ...initial, wood: 1 });
   assert.deepEqual(game.personal(b.id), initial);
 });
 
-test("restore rejects incompatible, incomplete or impossible island state", () => {
-  const p = { id: a.id, ...initial, elapsed: 1 };
+test("a lit camp heals only nearby survivors whose needs are met", () => {
+  const game = start();
+  game.act(0, shore, wood);
+  game.act(0, fire, fuel);
+  for (let tick = 1; tick <= 600; tick++) game.step(tick, [fire]);
+  assert.equal(game.personal(a.id).health, 90);
+  game.act(600, { ...a, x: 450 }, drink);
+  for (let tick = 601; tick <= 620; tick++) game.step(tick, [{ ...fire, x: 429 }]);
+  assert.equal(game.personal(a.id).health, 90);
+  for (let tick = 621; tick <= 640; tick++) game.step(tick, [{ ...fire, x: 430 }]);
+  assert.equal(game.personal(a.id).health, 95);
+  for (let tick = 641; tick <= 680; tick++) game.step(tick, [fire]);
+  assert.equal(game.personal(a.id).health, 100);
+});
+
+test("a fire expiring exactly at dawn does not score", () => {
+  const game = start();
+  game.advanceEmpty(0, 400);
+  game.act(400, shore, wood);
+  game.act(400, fire, fuel);
+  game.advanceEmpty(400, 799);
+  assert.equal(game.view().phase, "day");
+  game.step(800, []);
+  assert.equal(game.view().phase, "night");
+  assert.equal(game.view().nextPhaseAt, 1200);
+  game.advanceEmpty(800, 1199);
+  assert.equal(game.view().camp.litUntil, 1200);
+  game.step(1200, []);
+  assert.equal(game.view().phase, "day");
+  assert.equal(game.view().nextPhaseAt, 2000);
+  assert.deepEqual(game.view().camp, camp);
+});
+
+test("empty jumps match individual ticks across two dawns, including a reload at dawn", () => {
+  const game = start();
+  game.advanceEmpty(0, 900);
+  for (let i = 0; i < 2; i++) {
+    game.act(900, shore, wood);
+    game.act(900, fire, fuel);
+  }
+  game.step(901, [a]);
+  const saved = game.save();
+  const running = island.create({ tick: 901, playerIds, saved });
+  const split = island.create({ tick: 901, playerIds, saved });
+  split.advanceEmpty(901, 1200);
+  assert.equal(split.view().camp.dawns, 1);
+  const restored = island.create({ tick: 1200, playerIds, saved: split.save() });
+  restored.advanceEmpty(1200, 2400);
+  game.advanceEmpty(901, 2400);
+  for (let tick = 902; tick <= 2400; tick++) running.step(tick, []);
+  assert.deepEqual(game.view().camp, { ...camp, dawns: 2, litUntil: 2500 });
+  assert.deepEqual(game.view().nodes, start().view().nodes);
+  assert.deepEqual(game.save().players, saved.players);
+  for (const other of [running, restored]) {
+    assert.deepEqual(other.view(), game.view());
+    assert.deepEqual(other.save(), game.save());
+  }
+  game.advanceEmpty(2400, 1_200_000_000);
+  assert.deepEqual(game.view().camp, { ...camp, dawns: 2 });
+  assert.equal(game.view().nextPhaseAt, 1_200_000_800);
+});
+
+test("v1 saves migrate without losing supplies, partial intervals or resource timers", () => {
+  const p = { id: a.id, ...legacy, berries: 1, thirst: 40, health: 80, elapsed: 19 };
   const q = { ...p, id: b.id };
   const bush = { id: "bush", remaining: 0, readyAt: 200 };
   const spring = { id: "spring", remaining: 1, readyAt: null };
   const saved = { version: 1, players: [p, q], nodes: [bush, spring] };
   const restore = (state: object) => island.create({ tick: 100, playerIds, saved: state });
-  assert.deepEqual(restore(saved).save(), saved);
+  const upgraded = restore(saved).save();
+  assert.deepEqual(upgraded, {
+    version: 2, camp: { litUntil: null, dawns: 0 },
+    players: [p, q].map(player => ({ ...player, wood: 0, deaths: 0 })),
+    nodes: [bush, spring, { id: "driftwood", remaining: 2, readyAt: null }],
+  });
+  assert.deepEqual(restore(upgraded).save(), upgraded);
   for (const invalid of [
     {}, { ...saved, version: 2 }, { ...saved, extra: true },
     ...[[], [null, q], [p, p], [p, { ...q, id: "c" }]].map(players => ({ ...saved, players })),
@@ -148,5 +258,18 @@ test("restore rejects incompatible, incomplete or impossible island state", () =
       { id: "other" }, { remaining: -1 }, { remaining: 2, readyAt: null }, { remaining: 1 },
       { readyAt: null }, { readyAt: 100 }, { readyAt: 201 }, { readyAt: 101.5 },
     ].map(change => ({ ...saved, nodes: [{ ...bush, ...change }, spring] })),
+  ]) assert.throws(() => restore(invalid), /island/);
+});
+
+test("v2 rejects invalid camp clocks, scores, wood, death counts and missing resources", () => {
+  const saved = start().save();
+  const restore = (state: object) => island.create({ tick: 1200, playerIds, saved: state });
+  for (const invalid of [
+    { ...saved, version: 3 }, { ...saved, nodes: saved.nodes.slice(0, 2) }, { ...saved, camp: {} },
+    ...[null, { dawns: -1 }, { dawns: 2 }, { dawns: 0.5 }, { litUntil: 1200 },
+      { litUntil: 1201.5 }, { litUntil: 2801 }, { x: 450 },
+    ].map(change => ({ ...saved, camp: change && { ...saved.camp, ...change } })),
+    ...[{ wood: 4 }, { wood: -1 }, { deaths: -1 }, { deaths: 0.5 }, { deaths: 61 },
+    ].map(change => ({ ...saved, players: saved.players.map(p => ({ ...p, ...change })) })),
   ]) assert.throws(() => restore(invalid), /island/);
 });

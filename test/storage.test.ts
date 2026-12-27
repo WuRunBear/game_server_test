@@ -75,7 +75,7 @@ test("version 2 round-trips empty and nested game state captured at save time", 
   await store.save(empty);
   assert.deepEqual(await store.load(), empty);
   const state = { objects: [{ count: 3 }], owner: null };
-  const updated = { ...empty, tick: 1, game: { id: "game_1", state } };
+  const updated = { ...empty, tick: 1, savedAtMs: 0, game: { id: "game_1", state } };
   const expected = structuredClone(updated);
   const pending = store.save(updated);
   state.objects.pop();
@@ -96,6 +96,9 @@ test("invalid saves cannot overwrite valid data and corrupt files fail to load",
       ...[null, [], 0, "text", new Date(0), { toJSON: () => null }].map(state => ({ id: "game", state })),
     ].map(game => ({ ...sample, version: 2, game })),
     ...[-1, 1.5, Number.MAX_SAFE_INTEGER + 1].map(tick => ({ ...sample, tick })),
+    ...[-1, 1.5, null, Number.MAX_SAFE_INTEGER + 1].map(savedAtMs => ({
+      ...sample, version: 2, game: { id: "demo", state: {} }, savedAtMs,
+    })),
     ...[
       {}, [null], [{ ...player, id: " " }], [{ ...player, tokenHash: "A".repeat(64) }],
       [{ ...player, tokenHash: "a".repeat(63) }], [{ ...player, x: -1 }],

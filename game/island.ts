@@ -4,12 +4,18 @@ const RANGE = 20;
 const REGROW = 100;
 const INTERVAL = 20;
 const BAG_SIZE = 3;
+const DAY = 800;
+const CYCLE = DAY + 400;
+const BURN = 800;
+const CAMP = { id: "camp", x: 450, y: 450 };
 
-function survivor(id: string) {
-  return { id, hunger: 70, thirst: 60, health: 100, berries: 0, elapsed: 0 };
+function survivor(id: string, deaths = 0) {
+  return { id, hunger: 70, thirst: 60, health: 100, berries: 0, wood: 0, deaths, elapsed: 0 };
 }
 
 type Survivor = ReturnType<typeof survivor>;
+type Camp = { litUntil: number | null; dawns: number };
+type Point = { x: number; y: number };
 
 interface Stock {
   id: string;
@@ -17,11 +23,17 @@ interface Stock {
   readyAt: number | null;
 }
 
-interface Resource extends Stock {
-  kind: "bush" | "spring";
-  x: number;
-  y: number;
+interface Resource extends Stock, Point {
+  kind: "bush" | "spring" | "driftwood";
   capacity: number;
+}
+
+function resource(kind: Resource["kind"], x: number, y: number, capacity: number): Resource {
+  return { id: kind, kind, x, y, capacity, remaining: capacity, readyAt: null };
+}
+
+function near(player: Point, target: Point): boolean {
+  return Math.hypot(player.x - target.x, player.y - target.y) <= RANGE;
 }
 
 function bounded(value: number, min: number, max: number): boolean {
@@ -33,26 +45,32 @@ function fields(record: object, ...keys: string[]): boolean {
     keys.every(key => Object.hasOwn(record, key));
 }
 
-function restore(saved: object, tick: number, players: Map<string, Survivor>, nodes: Resource[]): void {
-  const state = saved as { version: number; players: Survivor[]; nodes: Stock[] };
-  if (!fields(state, "version", "players", "nodes") || state.version !== 1 ||
+function restore(saved: object, tick: number, players: Map<string, Survivor>, nodes: Resource[]): Camp {
+  const state = saved as { version: number; players: Survivor[]; nodes: Stock[]; camp: Camp };
+  const legacy = state?.version === 1;
+  const resources = new Map(nodes.map(node => [node.id, node]));
+  if (legacy) resources.delete("driftwood");
+  if ((!legacy && state?.version !== 2) ||
+      !fields(state, "version", "players", "nodes", ...(legacy ? [] : ["camp"])) ||
       !Array.isArray(state.players) || state.players.length !== players.size ||
-      !Array.isArray(state.nodes) || state.nodes.length !== nodes.length) {
+      !Array.isArray(state.nodes) || state.nodes.length !== resources.size) {
     throw new Error("Invalid island save");
   }
 
   const expected = new Set(players.keys());
+  const keys = ["id", "hunger", "thirst", "health", "berries", "elapsed"];
+  if (!legacy) keys.push("wood", "deaths");
   for (const p of state.players) {
-    if (!fields(p, "id", "hunger", "thirst", "health", "berries", "elapsed") ||
-        !expected.delete(p.id) || !bounded(p.hunger, 0, 100) || !bounded(p.thirst, 0, 100) ||
+    if (!fields(p, ...keys) || !expected.delete(p.id) ||
+        !bounded(p.hunger, 0, 100) || !bounded(p.thirst, 0, 100) ||
         !bounded(p.health, 1, 100) || !bounded(p.berries, 0, BAG_SIZE) ||
+        (!legacy && (!bounded(p.wood, 0, BAG_SIZE) || !bounded(p.deaths, 0, Math.floor(tick / INTERVAL)))) ||
         !bounded(p.elapsed, 0, Math.min(tick, INTERVAL - 1))) {
       throw new Error("Invalid island survivor");
     }
-    players.set(p.id, { ...p });
+    players.set(p.id, { ...survivor(p.id), ...p });
   }
 
-  const resources = new Map(nodes.map(node => [node.id, node]));
   for (const stock of state.nodes) {
     if (!fields(stock, "id", "remaining", "readyAt")) throw new Error("Invalid island resource");
     const { id, remaining, readyAt } = stock;
@@ -66,15 +84,23 @@ function restore(saved: object, tick: number, players: Map<string, Survivor>, no
     node.remaining = remaining;
     node.readyAt = readyAt;
   }
+  if (legacy) return { litUntil: null, dawns: 0 };
+  const { camp } = state;
+  if (!fields(camp, "litUntil", "dawns") || !bounded(camp.dawns, 0, Math.floor(tick / CYCLE)) ||
+      (camp.litUntil !== null && !bounded(camp.litUntil, Math.max(BURN, tick + 1), tick + 2 * BURN))) {
+    throw new Error("Invalid island camp");
+  }
+  return { ...camp };
 }
 
-export const island: Scenario = {
+export const island = {
   id: "island",
   create({ tick, playerIds, saved }) {
     if (!Number.isSafeInteger(tick) || tick < 0) throw new Error("Invalid island tick");
-    const nodes: Resource[] = [
-      { id: "bush", kind: "bush", x: 390, y: 400, capacity: 1, remaining: 1, readyAt: null },
-      { id: "spring", kind: "spring", x: 450, y: 400, capacity: 2, remaining: 2, readyAt: null },
+    const nodes = [
+      resource("bush", 390, 400, 1),
+      resource("spring", 450, 400, 2),
+      resource("driftwood", 400, 450, 2),
     ];
     const players = new Map<string, Survivor>();
     function createPlayer(id: string): void {
@@ -87,26 +113,43 @@ export const island: Scenario = {
       return p;
     }
     for (const id of playerIds) createPlayer(id);
-    if (saved !== undefined) restore(saved, tick, players, nodes);
+    const camp: Camp = saved === undefined ? { litUntil: null, dawns: 0 } : restore(saved, tick, players, nodes);
+
+    function advanceEmpty(from: number, to: number): void {
+      if (from !== tick || !Number.isSafeInteger(to) || to < from) throw new Error("Invalid island time range");
+      for (const node of nodes) {
+        if (node.readyAt !== null && to >= node.readyAt) {
+          node.remaining = node.capacity;
+          node.readyAt = null;
+        }
+      }
+      if (camp.litUntil !== null) {
+        // Count dawns in (from, to] strictly before the fire expires.
+        const lastLit = Math.min(to, camp.litUntil - 1);
+        camp.dawns += Math.floor(lastLit / CYCLE) - Math.floor(from / CYCLE);
+        if (to >= camp.litUntil) camp.litUntil = null;
+      }
+      tick = to;
+    }
 
     return {
       createPlayer,
-      step(tick, online) {
-        for (const node of nodes) {
-          if (node.readyAt !== null && tick >= node.readyAt) {
-            node.remaining = node.capacity;
-            node.readyAt = null;
-          }
-        }
-        for (const { id } of online) {
-          const p = getPlayer(id);
+      advanceEmpty,
+      step(nextTick, online) {
+        advanceEmpty(tick, nextTick);
+        for (const player of online) {
+          const p = getPlayer(player.id);
           // Partial intervals belong to the character, across disconnects and saves.
           if (++p.elapsed < INTERVAL) continue;
           p.elapsed = 0;
           p.hunger = Math.max(0, p.hunger - 1);
           p.thirst = Math.max(0, p.thirst - 2);
-          if (p.hunger === 0 || p.thirst === 0) p.health -= 10;
-          if (p.health <= 0) players.set(id, survivor(id));
+          if (p.hunger === 0 || p.thirst === 0) {
+            p.health -= 10;
+            if (p.health <= 0) players.set(p.id, survivor(p.id, p.deaths + 1));
+          } else if (camp.litUntil !== null && near(player, CAMP)) {
+            p.health = Math.min(100, p.health + 5);
+          }
         }
       },
       act(tick, player, { name, target }) {
@@ -119,14 +162,25 @@ export const island: Scenario = {
           p.hunger = Math.min(100, p.hunger + 30);
           return "ok";
         }
+        if (name === "fuel") {
+          if (target !== CAMP.id) return "invalid_target";
+          if (!near(player, CAMP)) return "too_far";
+          if (!p.wood) return "no_wood";
+          const extended = (camp.litUntil ?? tick) + BURN;
+          if (extended - tick > 2 * BURN) return "fire_full";
+          p.wood--;
+          camp.litUntil = extended;
+          return "ok";
+        }
         if (name !== "gather" && name !== "drink") return "invalid_action";
         const node = nodes.find(item => item.id === target);
-        if (!node || node.kind !== (name === "gather" ? "bush" : "spring")) return "invalid_target";
-        if (Math.hypot(player.x - node.x, player.y - node.y) > RANGE) return "too_far";
+        if (!node || (name === "drink") !== (node.kind === "spring")) return "invalid_target";
+        if (!near(player, node)) return "too_far";
         if (node.remaining === 0) return "depleted";
         if (name === "gather") {
-          if (p.berries >= BAG_SIZE) return "bag_full";
-          p.berries++;
+          const item = node.kind === "bush" ? "berries" : "wood";
+          if (p[item] >= BAG_SIZE) return "bag_full";
+          p[item]++;
         } else {
           if (p.thirst === 100) return "not_thirsty";
           p.thirst = Math.min(100, p.thirst + 40);
@@ -135,19 +189,28 @@ export const island: Scenario = {
         return "ok";
       },
       view() {
-        return { nodes: nodes.map(node => ({ ...node })), range: RANGE };
+        const elapsed = tick % CYCLE;
+        const day = elapsed < DAY;
+        return {
+          nodes: nodes.map(node => ({ ...node })),
+          range: RANGE,
+          camp: { ...CAMP, ...camp },
+          phase: day ? "day" : "night",
+          nextPhaseAt: tick - elapsed + (day ? DAY : CYCLE),
+        };
       },
-      personal(id) {
-        const { hunger, thirst, health, berries } = getPlayer(id);
-        return { hunger, thirst, health, berries };
+      personal(playerId) {
+        const { id, elapsed, ...status } = getPlayer(playerId);
+        return status;
       },
       save() {
         return {
-          version: 1,
+          version: 2,
+          camp: { ...camp },
           players: Array.from(players.values(), p => ({ ...p })),
           nodes: nodes.map(({ id, remaining, readyAt }) => ({ id, remaining, readyAt })),
         };
       },
     };
   },
-};
+} satisfies Scenario;

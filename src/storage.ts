@@ -60,13 +60,19 @@ function validate(value: unknown, worldId: string): WorldSave {
     hashes.add(tokenHash);
     saved.push({ id, tokenHash, x, y });
   }
-  if (record.version === 1) {
+  if (record.version !== 2) {
     if ("game" in record) throw new Error("Version 1 saves cannot contain game data");
     return { version: 1, worldId, tick, players: saved };
   }
-  const { game } = record;
+  const { game, savedAtMs } = record;
   if (!game || !validId(game.id) || !isStateObject(game.state)) throw new Error("Invalid saved game");
-  return { version: 2, worldId, tick, players: saved, game: { id: game.id, state: game.state } };
+  if (savedAtMs !== undefined && (!Number.isSafeInteger(savedAtMs) || savedAtMs < 0)) {
+    throw new Error("Invalid save timestamp");
+  }
+  return {
+    version: 2, worldId, tick, players: saved, game: { id: game.id, state: game.state },
+    ...(savedAtMs !== undefined && { savedAtMs }),
+  };
 }
 
 export class FileStore implements Store {

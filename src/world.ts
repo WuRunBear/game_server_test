@@ -130,6 +130,17 @@ export class World implements Gateway {
     return Array.from(this.online.values(), session => position(session.player));
   }
 
+  advanceEmpty(ticks: number): void {
+    if (this.online.size) throw new Error("Cannot skip time with players online");
+    const to = this.tick + ticks;
+    if (!Number.isSafeInteger(ticks) || ticks < 0 || !Number.isSafeInteger(to)) {
+      throw new Error("Invalid elapsed ticks");
+    }
+    if (!ticks || !this.game?.instance.advanceEmpty) return;
+    this.game.instance.advanceEmpty(this.tick, to);
+    this.tick = to;
+  }
+
   step(): void {
     this.tick++;
     for (const session of this.online.values()) {

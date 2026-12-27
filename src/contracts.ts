@@ -40,7 +40,7 @@ export type WorldSave = {
   worldId: string;
   tick: number;
   players: SavedPlayer[];
-} & ({ version: 1; game?: never } | { version: 2; game: GameData });
+} & ({ version: 1; game?: never } | { version: 2; game: GameData; savedAtMs?: number });
 
 export interface Store {
   load(): Promise<WorldSave | null>;
@@ -56,6 +56,8 @@ export interface Scenario {
 export interface Game {
   createPlayer(playerId: string): void;
   step(tick: number, online: readonly PlayerView[]): void;
+  /** Equivalent to empty steps in (from, to]. Omit to pause during downtime. */
+  advanceEmpty?(from: number, to: number): void;
   act(tick: number, player: PlayerView, action: Action): string;
   view(): object;
   personal(playerId: string): object;
