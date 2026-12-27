@@ -14,12 +14,14 @@ interface IslandState {
   camp: { litUntil: number | null; dawns: number };
   shelter: { built: number; required: number; water: number; capacity: number };
   garden: { stage: "empty" | "seed" | "growing" | "ripe"; remaining: number };
+  crabs: { exposed: boolean; remaining: number; animals: { x: number; y: number }[] };
+  pot: { stage: "empty" | "cooking" | "ready"; remaining: number; readyAt: number | null; expiresAt: number | null };
 }
 
 type Identity = { token: string; playerId: string };
 type View = {
   snapshot: Snapshot;
-  self: { berries: number; wood: number; hunger: number; thirst: number; warmth: number; terrain: string };
+  self: { berries: number; wood: number; crab: number; hunger: number; thirst: number; warmth: number; terrain: string };
 };
 type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View)
   | { type: "result"; seq: number; code: string; tick: number } | { type: "error"; code: string };
@@ -44,7 +46,7 @@ async function joinIsland(port: number, previous?: Identity) {
     assert(!done, "连接提前断开");
     const reply: Reply = JSON.parse(value[0].data);
     if (reply.type === "welcome" || reply.type === "state") {
-      const privateKeys = /"(self|berries|wood|hunger|thirst|warmth|terrain|health|deaths|token|tokenHash)":/;
+      const privateKeys = /"(self|berries|wood|crab|hunger|thirst|warmth|terrain|health|deaths|token|tokenHash)":/;
       assert(!privateKeys.test(JSON.stringify(reply.snapshot)), "公开状态含私密数据");
       assert(Number.isFinite(reply.self.warmth) && typeof reply.self.terrain === "string", "缺少体温或地形");
     }
@@ -128,11 +130,12 @@ let server: Awaited<ReturnType<typeof startServer>> | undefined;
 async function boot(secondsOffline = 0) {
   await server?.close();
   const savedTick = server?.snapshot().tick ?? 0;
-  clock += secondsOffline * 1000;
+  const elapsedMs = Math.round(secondsOffline * 1000);
+  clock += elapsedMs;
   server = await startServer({
     worldId: "verify", store: new FileStore(dir, "verify"), scenario: island, port: 0, now: () => clock,
   });
-  assert.equal(server.snapshot().tick, savedTick + secondsOffline * 20, "停机补算帧数不符");
+  assert.equal(server.snapshot().tick, savedTick + Math.floor(elapsedMs / 50), "停机补算帧数不符");
   return server;
 }
 
@@ -230,20 +233,59 @@ async function harvest(team: Team) {
   assert(won.self.berries === 2 && lost.self.berries === 1);
   console.log("B 喝到雨水，和 A 各采一颗果实。两人争最后一颗，只有一人成功。");
 
-  const restored = await reunite([winner, loser], 0);
-  assert(restored[0].self.berries === 2 && restored[1].self.berries === 1);
+  const restored = await reunite([a, b], 0);
   for (const client of restored) {
+    assert.equal(client.self.berries, client.playerId === winner.playerId ? 2 : 1);
     const { garden, shelter } = shared(client.snapshot);
     assert(garden.stage === "empty" && garden.remaining === 0 && shelter.water === 3);
   }
   console.log("再次重启后，两人的背包、已采空的果园和剩余的 3 份雨水都已保留。");
+  return restored;
+}
+
+async function crabSoup(team: Team) {
+  await team[0].walkTo(335, 415);
+  await team[0].walkTo(220, 415);
+  const tick = (await team[0].state()).snapshot.tick;
+  const untilLowTide = (520 - tick % 600 + 600) % 600;
+  const [a, b] = await reunite(team, untilLowTide / 20);
+  assert(a.startX === 220 && a.self.terrain === "land");
+  const { crabs, camp } = shared(a.snapshot);
+  assert(crabs.exposed && crabs.remaining === 3 && crabs.animals.length === 3 && camp.litUntil === null);
+  assert(a.self.crab === 0 && b.self.crab === 0);
+  const caught = await a.perform("gather", "crabs");
+  const [owner, observer] = await Promise.all([a.state(caught), b.state(caught)]);
+  assert(owner.self.crab === 1 && observer.self.crab === 0);
+  for (const view of [owner, observer]) assert.equal(shared(view.snapshot).crabs.remaining, 2);
+  console.log("退潮后 A 沿西岸捉到一只蟹。两人都看到滩上剩两只，只有 A 的背包增加了。");
+
+  await deliverWood([a, b], "camp");
+  const started = await a.perform("cook", "camp");
+  const cooking = await a.state(started);
+  const { pot } = shared(cooking.snapshot);
+  assert(cooking.self.crab === 0 && pot.stage === "cooking" && pot.readyAt === started + 160);
+  const [chef, diner] = await reunite([a, b], 10);
+  const soup = shared(diner.snapshot).pot;
+  assert(soup.stage === "ready" && soup.remaining === 2 && soup.expiresAt === pot.readyAt + 1200);
+  const served = await diner.perform("serve", "camp");
+  const [seen, fed] = await Promise.all([chef.state(served), diner.state(served)]);
+  assert(fed.self.hunger > diner.self.hunger);
+  for (const view of [seen, fed]) assert.equal(shared(view.snapshot).pot.remaining, 1);
+  console.log("两人回营生火，A 煮蟹汤。模拟停机 10 秒后，B 喝下一份，饱食度增加，锅里还剩一份。");
+
+  for (const client of await reunite([chef, diner], 60)) {
+    const expired = shared(client.snapshot).pot;
+    assert(expired.stage === "empty" && expired.remaining === 0);
+  }
+  console.log("再模拟停机 60 秒，剩汤已变质，重启后两人都看到空锅。");
 }
 
 try {
-  console.log("启动临时荒岛，用两名玩家验证采集、守夜、建棚和种植。");
+  console.log("启动临时荒岛，用两名玩家验证采集、守夜、建棚、种植和赶海煮汤。");
   const survivors = await survive();
   const builders = await settle(survivors);
-  await harvest(builders);
+  const gardeners = await harvest(builders);
+  await crabSoup(gardeners);
 } catch (error) {
   console.error("荒岛验收失败。", signal.aborted ? "等待超时" : error instanceof assert.AssertionError ? error.message : "服务或通信异常");
   process.exitCode = 1;

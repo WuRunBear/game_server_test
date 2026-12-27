@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { island } from "../game/island.js";
+import { createCoast } from "../game/coast.js";
 import { tideAt, weatherAt, weatherSeed } from "../game/environment.js";
 import { World } from "../src/world.js";
 import type { Action, Game, PlayerView } from "../src/contracts.js";
@@ -9,7 +10,7 @@ const a = { id: "a", x: 400, y: 400 };
 const b = { ...a, id: "b" };
 const playerIds = [a.id, b.id];
 const legacy = { hunger: 70, thirst: 60, health: 100, berries: 0 };
-const initial = { ...legacy, wood: 0, deaths: 0, warmth: 100, terrain: "land" };
+const initial = { ...legacy, wood: 0, deaths: 0, crab: 0, warmth: 100, terrain: "land" };
 const blank = { built: 0, rain: 0, plot: null };
 const gather = { seq: 1, name: "gather", target: "bush" };
 const eat = { seq: 2, name: "eat" };
@@ -40,6 +41,8 @@ test("island actions validate their target and distance before consuming a resou
     range: 20,
     weather: weatherAt(weatherSeed("island"), 0),
     tide: tideAt(0),
+    crabs: createCoast(0).view(0),
+    pot: { stage: "empty", remaining: 0, readyAt: null, expiresAt: null },
     shelter: { id: "shelter", x: 510, y: 425, built: 0, required: 4, water: 0, capacity: 4, radius: 32 },
     garden: { id: "garden", x: 335, y: 425, stage: "empty", sproutAt: null, ripeAt: null, remaining: 0 },
     camp,
@@ -275,8 +278,9 @@ test("v1 saves migrate without losing supplies, partial intervals or resource ti
   const restore = (state: object) => island.create({ tick: 100, playerIds, saved: state });
   const upgraded = restore(saved).save();
   assert.deepEqual(upgraded, {
-    version: 3, home: blank, camp: { litUntil: null, dawns: 0 },
-    players: [p, q].map(player => ({ ...player, wood: 0, deaths: 0, warmth: 100 })),
+    version: 4, home: blank, camp: { litUntil: null, dawns: 0 },
+    coast: { remaining: 3 }, pot: { readyAt: null, remaining: 0 },
+    players: [p, q].map(player => ({ ...player, wood: 0, deaths: 0, warmth: 100, crab: 0 })),
     nodes: [bush, spring, { id: "driftwood", remaining: 2, readyAt: null }],
   });
   assert.deepEqual(restore(upgraded).save(), upgraded);
@@ -299,7 +303,7 @@ test("invalid camp clocks, scores, wood, warmth, death counts and missing resour
   const saved = start().save();
   const restore = (state: object) => island.create({ tick: 1200, playerIds, saved: state });
   for (const invalid of [
-    { ...saved, version: 4 }, { ...saved, nodes: saved.nodes.slice(0, 2) }, { ...saved, camp: {} },
+    { ...saved, version: 5 }, { ...saved, nodes: saved.nodes.slice(0, 2) }, { ...saved, camp: {} },
     ...[null, { dawns: -1 }, { dawns: 2 }, { dawns: 0.5 }, { litUntil: 1200 },
       { litUntil: 1201.5 }, { litUntil: 2801 }, { x: 450 },
     ].map(change => ({ ...saved, camp: change && { ...saved.camp, ...change } })),

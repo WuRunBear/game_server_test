@@ -7,7 +7,7 @@ export const INTERVAL = 40;
 export const CAMP = { id: "camp", x: 450, y: 450 };
 
 export function survivor(id: string, deaths = 0) {
-  return { id, hunger: 70, thirst: 60, health: 100, warmth: 100, berries: 0, wood: 0, deaths, elapsed: 0 };
+  return { id, hunger: 70, thirst: 60, health: 100, warmth: 100, berries: 0, wood: 0, crab: 0, deaths, elapsed: 0 };
 }
 
 export type Survivor = ReturnType<typeof survivor>;
