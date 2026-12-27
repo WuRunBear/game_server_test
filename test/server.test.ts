@@ -120,6 +120,33 @@ test("two clients share motion; empty world advances and recovers both players a
     await reboot.close();
   });
 
+test("an empty server keeps simulating and saving without building network views", async t => {
+  let views = 0;
+  const monitored: Scenario = {
+    id: island.id,
+    create(context) {
+      const game = island.create(context);
+      return { ...game, view() { views++; return game.view(); } };
+    },
+  };
+  const { boot } = await fixture(t);
+  const server = await boot("idle", monitored);
+  await waitUntil(async () => ((await server.store.load())?.tick ?? 0) >= 2);
+  assert.equal(views, 0);
+  const player = await login(server.port);
+  await observe(player.socket, state => state.tick > player.snapshot.tick);
+  assert(views >= 2);
+  player.socket.close();
+  await waitUntil(() => server.snapshot().players.length === 0);
+  const left = server.snapshot().tick;
+  const drawn = views;
+  await waitUntil(async () => ((await server.store.load())?.tick ?? 0) >= left + 2);
+  assert.equal(views, drawn);
+  const back = await login(server.port, player.token);
+  assert(back.snapshot.tick >= left + 2);
+  assert.equal(back.playerId, player.playerId);
+});
+
 test("two live worlds isolate positions, identities and files", { timeout: 6000 }, async (t) => {
   const { boot } = await fixture(t);
   const [left, right] = await Promise.all([boot("left"), boot("right")]);

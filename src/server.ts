@@ -58,12 +58,11 @@ async function runWorld({
   }
 
   const clock = setInterval(() => {
-    world.step();
-    const snapshot = world.snapshot();
-    transport.publish(snapshot);
+    const tick = world.step();
+    if (transport.hasSubscribers) transport.publish(world.snapshot());
 
     // At most one checkpoint in flight. A slow disk must not build up an unbounded queue.
-    if (snapshot.tick % saveEveryTicks === 0 && !pending) {
+    if (tick % saveEveryTicks === 0 && !pending) {
       pending = checkpoint()
         .catch((error: unknown) => console.error("Checkpoint failed", error))
         .finally(() => { pending = undefined; });

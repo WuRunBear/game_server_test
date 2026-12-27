@@ -141,6 +141,7 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
   let closing: Promise<void> | undefined;
   return {
     port: address.port,
+    get hasSubscribers() { return sessions.size > 0; },
     publish(snapshot: Snapshot): void {
       if (!sessions.size) return;
       const state = { type: "state", snapshot };

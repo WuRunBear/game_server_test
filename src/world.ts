@@ -143,7 +143,7 @@ export class World implements Gateway {
     this.tick = to;
   }
 
-  step(): void {
+  step(): number {
     this.tick++;
     for (const session of this.online.values()) {
       const { player, dx, dy } = session;
@@ -156,6 +156,7 @@ export class World implements Gateway {
       session.dy = 0;
     }
     this.game?.instance.step(this.tick, this.positions());
+    return this.tick;
   }
 
   snapshot(): Snapshot {
