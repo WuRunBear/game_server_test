@@ -163,11 +163,12 @@ test("players share the fire while wood and failed actions stay private", () => 
   assert.equal(game.view().camp.litUntil, 1700);
   game.advanceEmpty(100, 899);
   reject(game, 899, fire, fuel, "fire_full");
-  game.step(900, []);
-  assert.equal(game.act(900, fire, fuel), "ok");
-  assert.equal(game.view().camp.litUntil, 2500);
-  assert.deepEqual(game.personal(a.id), { ...initial, wood: 1 });
-  assert.deepEqual(game.personal(b.id), initial);
+  const restored = island.create({ tick: 899, playerIds, saved: game.save() });
+  restored.step(900, []);
+  assert.equal(restored.act(900, fire, fuel), "ok");
+  assert.equal(restored.view().camp.litUntil, 2500);
+  assert.deepEqual(restored.personal(a.id), { ...initial, wood: 1 });
+  assert.deepEqual(restored.personal(b.id), initial);
 });
 
 test("a lit camp heals only nearby survivors whose needs are met", () => {

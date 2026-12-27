@@ -8,6 +8,9 @@
     "build": "tsc -p tsconfig.json",
     "start": "node build/src/main.js",
     "dev": "pnpm build && pnpm start",
+    "island": "pnpm build && node build/src/main.js island",
+    "play": "pnpm build && node build/tools/play.js",
+    "verify": "pnpm build && node build/tools/verify.js",
     "test": "pnpm build && node --test build/test/*.test.js"
   },
   "dependencies": {

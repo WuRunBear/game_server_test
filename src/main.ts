@@ -3,7 +3,7 @@ import { startServer } from "./server.js";
 import { FileStore } from "./storage.js";
 
 async function main(): Promise<void> {
-  const game = process.env.GAME ?? "empty";
+  const game = process.argv[2] ?? process.env.GAME ?? "empty";
   if (game !== "empty" && game !== island.id) throw new Error("GAME must be empty or island");
   const { WORLD_ID = game === "empty" ? "main" : game, SAVE_DIR = "data/worlds", HOST = "127.0.0.1", PORT = "3000" } = process.env;
   if (!/^[0-9]+$/.test(PORT) || Number(PORT) > 65535) throw new Error("Invalid PORT");

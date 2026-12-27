@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src ws://127.0.0.1:*">
+<title>荒岛求生 · 守护营火</title>
+<style>
+:root{--ink:#163d43;--navy:#123841;--paper:#fffae7;--sun:#ffcf57;--shadow:0 4px 0 #1039414d,0 7px 19px #14353d25}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;color:var(--ink);background:var(--navy);font:600 14px/1.45 "Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;outline-offset:3px}
+button,select{cursor:pointer}
+button{touch-action:manipulation;user-select:none}
+button:hover{filter:brightness(1.07)}
+button:active,button.held{transform:translateY(3px);box-shadow:none!important}
+header,form,label,h1,.line,#stats>div,#mission>div,#bar,.guide,.action{display:flex;align-items:center}
+header{padding:12px 2vw;color:var(--paper);justify-content:space-between;gap:10px;flex-wrap:wrap;box-shadow:0 4px 0 #15364740;z-index:1}
+h1{margin:0;font-size:22px;letter-spacing:3px}
+h1 svg{width:40px;height:40px;margin-right:10px}
+#status{font-size:13px;color:#c8e7e4;white-space:nowrap}
+#status::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#8da7a8;margin-right:7px}
+.playing #status::before{background:#8ef1a2;box-shadow:0 0 9px #92f7ad99}
+form{gap:14px;margin-left:auto}
+label{gap:6px;color:#b1d2d1;font-size:13px}
+input,select{border:1px solid #557374;border-radius:8px;background:#204950;color:#fffbed;padding:7px 9px;height:36px;min-width:0}
+input{width:87px}
+input:disabled,select:disabled{opacity:.88}
+#connect{padding:7px 20px;border:0;box-shadow:0 3px #d28735;border-radius:9px;background:var(--sun);color:#513723;letter-spacing:1px}
+.playing #connect{background:#315960;color:#fff;box-shadow:0 3px #082e35}
+main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px;user-select:none}
+#map{display:block;width:100%;height:100%;position:absolute;touch-action:none}
+.playing #map{cursor:crosshair}
+.panel{position:absolute;background:var(--paper);border:2px solid var(--ink);border-radius:17px;box-shadow:var(--shadow);padding:11px 15px;pointer-events:none}
+#stats{top:18px;left:18px;width:208px}
+#stats>div{gap:7px;min-height:28px;font-size:13px}
+#stats b{text-align:right;min-width:23px}
+[data-icon]{display:block;width:23px;height:23px}
+.track{flex:auto;background:#dfdcc7;border-radius:6px;height:10px;overflow:hidden;box-shadow:inset 0 1px 2px #725d4645}
+.track i{display:block;background:var(--color,#f4a043);border-radius:6px;height:100%;transition:width .15s}
+#bag{padding-top:6px;margin-top:6px;border-top:1px dashed #d3c6a5;justify-content:space-between}
+#stats #bag{gap:3px}
+#bag span{color:#596b57;font-size:12px;white-space:nowrap}
+#mission{right:18px;top:18px;width:214px}
+#mission>div{justify-content:space-between}
+#mission small{color:#58706a;font-size:12px}
+#day{font-size:16px}
+#fire{font-size:13px;margin:7px 0 5px}
+#objective{margin:8px 0 0;font-size:12px;line-height:1.5}
+#radar{position:absolute;bottom:18px;left:18px;background:#163d43e8;color:#fff8d7;border:2px solid var(--ink);border-radius:15px;text-align:center;box-shadow:var(--shadow);overflow:hidden;font-size:12px}
+#mini{width:112px;height:112px;display:block;cursor:pointer;touch-action:none}
+#coords{display:block;padding:4px}
+#pad{position:absolute;bottom:18px;right:18px;display:grid;grid-template-columns:repeat(3,43px);grid-template-rows:repeat(3,43px);gap:3px}
+#pad button{color:var(--paper);border-radius:13px;border:2px solid #fff9dbbc;background:#143c46ac;font:bold 23px Arial;box-shadow:0 3px #1744527d;touch-action:none}
+#pad button:first-child{grid-column:2}
+#pad button:nth-child(2){grid-area:2 / 1}
+#pad button:nth-child(3){grid-area:2 / 3}
+#pad button:last-child{grid-area:3 / 2}
+#pad button.held{background:#ffaa35;color:#442911}
+#deck{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);text-align:center;max-width:98%;width:max-content}
+.guide,#notice{justify-content:center;gap:7px;background:#113841eb;box-shadow:0 2px 5px #1139423b;color:var(--paper);padding:7px 15px;border-radius:14px;font-size:14px;width:fit-content;margin:0 auto 7px}
+.guide strong{color:var(--sun)}
+#bar{gap:6px;padding:7px;background:#193e44f7;border-radius:18px;box-shadow:var(--shadow)}
+.action{flex-direction:column;background:var(--paper);width:72px;gap:1px;border-radius:12px;border:none;padding:4px 0 6px;box-shadow:inset 0 -3px #dccda5;position:relative}
+.action [data-icon]{width:37px;height:35px}
+.action kbd{position:absolute;top:3px;left:5px;color:#6e806f;font-size:11px}
+.action.next{background:#ffdc71;box-shadow:inset 0 -3px #d29228}
+#tips{margin-top:7px;color:#fff;text-shadow:0 1px 3px #063d4b,0 2px 6px #063d4b;font-size:12px}
+#notice{position:absolute;top:16px;left:50%;transform:translateX(-50%);pointer-events:none;text-align:center;max-width:min(390px,calc(100% - 480px));color:#ffdc77;z-index:2}
+#notice:empty,.playing #intro,body:not(.playing) .live{display:none!important}
+#notice.bad{background:#8d3428;color:white}
+#intro{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;padding:16px 26px;background:#133a42f5;color:var(--paper);text-align:center;border:2px solid #f4e6bd85;border-radius:21px;box-shadow:var(--shadow)}
+#intro h2{font-size:20px;margin:0 0 6px;color:var(--sun);letter-spacing:2px}
+#intro p{margin:0;line-height:1.8}
+@media(max-width:840px){
+ header{padding:6px 10px;gap:5px}h1{font-size:19px}h1 svg{width:31px;height:31px}form{width:100%;justify-content:space-between;gap:5px}
+ label{gap:3px;font-size:12px}input{width:70px}input,select{padding:3px 5px;height:32px}#connect{padding:5px 12px}
+ #stats,#mission{top:8px;width:calc(50% - 12px);max-width:195px;padding:7px 9px}
+ #stats{left:8px}#mission{right:8px}#stats>div,#day,#fire{gap:4px;font-size:12px;min-height:21px}
+ #stats [data-icon]{width:18px;height:18px}#bag{padding-top:3px;margin-top:4px}#bag span,#mission small,#objective{font-size:11px}
+ #objective{margin-top:4px}#fire{margin:3px 0}#notice{top:125px;width:max-content;max-width:95%;font-size:12px}
+ #deck{bottom:8px}.action{width:clamp(49px,16vw,65px);font-size:13px}.action [data-icon]{width:30px;height:29px}
+ #tips,kbd{display:none}#bar{gap:4px;padding:5px}.guide{font-size:12px;padding:5px 10px;gap:4px}
+ #radar{bottom:111px;left:9px}#mini{width:84px;height:84px}#pad{bottom:111px;right:9px;grid-template-columns:repeat(3,37px);grid-template-rows:repeat(3,37px)}
+ #intro{padding:12px 14px;font-size:12px}#intro h2{font-size:17px}
+}
+@media(max-width:420px){#port{width:57px}#world{width:58px}select{max-width:88px}#connect{padding:5px 8px;font-size:13px}#bag span{display:none}}
+@media(max-height:600px){
+ header{padding-block:4px}#tips,#objective,#radar{display:none}#deck,#pad{bottom:5px}#stats,#mission{transform:scale(.79);transform-origin:top left}#mission{transform-origin:top right}
+ #pad{transform:scale(.8);transform-origin:bottom right}#notice{top:5px;max-width:35%;font-size:12px}
+ #intro{bottom:1%;padding:6px}#intro h2{display:none}
+}
+@media(max-height:600px) and (max-width:630px){#pad{display:none}#notice{top:86px;max-width:90%}}
+</style>
+</head>
+<body>
+<header>
+<h1><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#ffce54"/><path d="M4 30 Q14 24 24 30 T44 30 M8 37 Q16 33 24 37 T40 37" stroke="#13434a" stroke-width="3" fill="none"/><path fill="#124047" d="M25 29Q24 22 19 15Q15 16 11 24Q10 16 16 13Q12 12 7 15Q10 8 18 11Q17 7 15 6Q21 6 21 11Q28 5 33 11Q27 10 23 14Q30 13 31 20Q25 16 22 16Q28 23 29 30Z"/></svg>荒岛求生</h1>
+<span id="status" aria-live="polite">未连接</span>
+<form id="login">
+<label>本机端口<input id="port" value="3000" inputmode="numeric" pattern="[0-9]{1,5}" required></label>
+<label>世界<input id="world" value="island" pattern="[A-Za-z0-9_\-]{1,64}" required></label>
+<select id="slot" aria-label="选择本地角色"><option value="1">角色一</option><option value="2">角色二</option><option value="3">角色三</option><option value="4">角色四</option><option value="guest">临时访客</option></select>
+<button id="connect">登岛</button>
+</form>
+</header>
+<main>
+<canvas id="map" aria-label="岛屿地图。点地移动，点资源自动走近并互动。"></canvas>
+<div id="intro">
+ <h2>让营火燃到黎明</h2>
+ <p id="welcome">启动本机荒岛服务后，选择角色并点击「登岛」。<br>邀请同伴打开另一个窗口，选择不同的角色一起守夜。</p>
+</div>
+<section class="panel live" id="stats" aria-label="生存状态">
+ <div><canvas data-icon="heart"></canvas>生命<span class="track"><i id="healthBar" style="--color:#ef6859"></i></span><b id="health"></b></div>
+ <div><canvas data-icon="food"></canvas>饱食<span class="track"><i id="hungerBar" style="--color:#efaa37"></i></span><b id="hunger"></b></div>
+ <div><canvas data-icon="water"></canvas>水分<span class="track"><i id="thirstBar" style="--color:#36b5ce"></i></span><b id="thirst"></b></div>
+ <div id="bag"><canvas data-icon="berry"></canvas><span>浆果</span><b id="berries"></b><canvas data-icon="wood"></canvas><span>木柴</span><b id="wood"></b></div>
+</section>
+<section class="panel live" id="mission">
+ <div><b id="day"></b><small id="dawns"></small></div>
+ <div id="fire"></div><div class="track"><i id="fuelBar"></i></div>
+ <p id="objective">黎明时营火仍在燃烧，全岛共同守夜成功一次。</p>
+</section>
+<div id="radar" class="live"><canvas id="mini" width="240" height="240" aria-label="全岛小地图，点击返回营地"></canvas><span id="coords"></span></div>
+<div id="pad" class="live" aria-label="移动">
+ <button data-key="KeyW" aria-label="向上">↑</button><button data-key="KeyA" aria-label="向左">←</button>
+ <button data-key="KeyD" aria-label="向右">→</button><button data-key="KeyS" aria-label="向下">↓</button>
+</div>
+<div id="deck" class="live">
+ <div class="guide"><strong>下一步</strong><span id="hint"></span></div>
+ <div id="bar"></div>
+ <div id="tips">WASD 或方向键移动　·　点地面前往　·　点资源自动走近并互动</div>
+</div>
+<div id="notice" role="status"></div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const map = $('map'), pen = map.getContext('2d'), mini = $('mini').getContext('2d');
+const actions = [
+  ['摘果','berry','gather','bush','摘到一份浆果'],
+  ['吃果','eat','eat',undefined,'吃了浆果，恢复饱食'],
+  ['喝水','water','drink','spring','喝了泉水，补充水分'],
+  ['拾柴','wood','gather','driftwood','拾到一份木柴'],
+  ['生火','fire','fuel','camp','添入一份木柴，火势更旺了']
+];
+const names = {bush:'果丛',spring:'泉眼',driftwood:'浮木',camp:'营火'};
+const errors = {
+  too_far:'离得太远了，请再靠近一点',depleted:'已被采完，等一会儿再来',bag_full:'这一格背包已满',
+  no_food:'背包里没有浆果，先去采摘',not_hungry:'饱食已满',not_thirsty:'水分已满',
+  fire_full:'营火还很旺，稍后再添柴',no_wood:'先去拾取木柴',stale_action:'操作已处理，请重新点击',
+  invalid_action:'当前世界不支持这项操作',invalid_target:'这里没有可用目标',move_rejected:'移动未成功',
+  join_rejected:'这个角色已在线或原存档不可用。请检查世界名，或选择其他角色或临时访客。',
+  world_mismatch:'此端口的世界名称或玩法不匹配。请检查世界名和端口，确认已启动荒岛服务。',
+  internal_error:'服务暂时无法处理请求，请稍后重连'
+};
+const moves = {KeyW:[0,-1],KeyA:[-1,0],KeyS:[0,1],KeyD:[1,0],ArrowUp:[0,-1],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowRight:[1,0]};
+const keys = new Set(), pending = new Map(), memory = new Map();
+let socket, me, game, selfView, snapshot, playerId, target, moveSeq, actSeq, noticeTimer;
+let width,height,scale,cx,cy,ox,oy,hits=[];
+function text(id, s) { if ($(id).textContent!==String(s)) $(id).textContent=s; }
+function notify(message, bad=false, delay=2600) {
+  text('notice',message); $('notice').classList.toggle('bad',bad);
+  clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>text('notice',''),delay);
+}
+function format(ticks) {
+  const n=Math.ceil(Math.max(0,ticks)/20);
+  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+}
+function sites() { return [...game.nodes, game.camp]; }
+function distance(p) { return Math.hypot(p.x-me.x,p.y-me.y); }
+function resetKeys() {
+  keys.clear(); target=null;
+  document.querySelectorAll('.held').forEach(el=>el.classList.remove('held'));
+}
+function logout(reason) {
+  const old=socket; socket=null; old?.close();
+  resetKeys(); pending.clear(); me=game=selfView=snapshot=playerId=null;
+  document.body.classList.remove('playing');
+  for (const id of ['port','world','slot']) $(id).disabled=false;
+  text('connect','重新登岛'); text('status','未连接'); text('notice',''); text('welcome',reason);
+}
+function readSlot(key) {
+  try {return localStorage.getItem(key) || memory.get(key);} catch {return memory.get(key);}
+}
+$('login').onsubmit = event => {
+  event.preventDefault();
+  if (socket) return logout('已离岛。选择同一个本地角色即可重连，临时访客不保留身份。');
+  const port=Number($('port').value), world=$('world').value, slot=$('slot').value;
+  if (!Number.isInteger(port)||port<1||port>65535) return text('welcome','请输入 1 至 65535 之间的本机端口。');
+  const url='ws://127.0.0.1:'+port+'/';
+  const key=slot==='guest'?null:'island:'+url+world+':'+slot;
+  const saved=key?readSlot(key):undefined;
+  let ws;
+  try { ws = new WebSocket(url); } catch { return logout('无法连接。请检查本机端口和浏览器权限。'); }
+  socket=ws; moveSeq=actSeq=0;
+  for (const id of ['port','world','slot']) $(id).disabled=true;
+  text('connect','取消'); text('status','连接中'); text('welcome','正在前往小岛…');
+  setTimeout(()=>{if (socket===ws&&!me) logout('连接超时，请确认本机荒岛服务已启动。');},6500);
+  ws.onopen=()=>{if (socket===ws) ws.send(JSON.stringify({type:'join',worldId:world,gameId:'island',token:saved}));};
+  ws.onclose=()=>{if (socket===ws) logout(me?'连接中断，请重新登岛。':'未能连接。请先启动本机荒岛服务，并核对端口。');};
+  ws.onmessage=event=>{
+    if (socket!==ws) return;
+    try {
+      const msg=JSON.parse(event.data);
+      if (msg.type==='error') {
+        const reason=errors[msg.code]||'本次请求未成功，请重试。';
+        return me?notify(reason,true):logout(reason);
+      }
+      if (msg.type==='result') {
+        const action=pending.get(msg.seq); pending.delete(msg.seq);
+        return msg.code==='ok'?notify(action?.[4]||'完成'):notify(errors[msg.code]||'本次操作未成功',true);
+      }
+      if (msg.type!=='welcome'&&msg.type!=='state') return;
+      if (msg.snapshot.game?.id!=='island') return logout('当前端口运行的不是荒岛世界，请切换服务或端口。');
+      if (msg.snapshot.worldId!==world) return logout('世界名不一致，请将世界改为「'+msg.snapshot.worldId+'」再登岛。');
+      if (msg.type==='welcome') {
+        playerId=msg.playerId;
+        if (key&&!saved) {
+          if (readSlot(key)) notify('该角色已在其他窗口创建，本次按临时访客进入。',true,5500);
+          else {
+            memory.set(key,msg.token);
+            try {localStorage.setItem(key,msg.token);} catch {notify('浏览器未能保存角色，请勿刷新或关闭本页。',true,5500);}
+          }
+        } else if (!key) notify('临时访客离岛后无法找回，请留意。',false,4500);
+        document.body.classList.add('playing'); text('connect','离岛');
+      }
+      const before=selfView, oldGame=game;
+      snapshot=msg.snapshot; selfView=msg.self; game=snapshot.game.state;
+      me=snapshot.players.find(p=>p.id===playerId);
+      if (!me||!game.camp||!selfView) return logout('荒岛服务版本不匹配，请更新后重试。');
+      if (before&&selfView.deaths>before.deaths) {
+        resetKeys(); notify('你已倒下并原地重生，背包已清空。留意水分与饱食！',true,5000);
+      } else if (oldGame&&game.camp.dawns>oldGame.camp.dawns) notify('天亮了！你们共同守住了营火。',false,4500);
+      updateHUD(); drive();
+    } catch {logout('收到无法识别的消息，请确认端口对应荒岛服务。');}
+  };
+};
+window.addEventListener('pagehide',()=>{if (socket) logout('已离岛，可重新登岛。');});
+function send(msg) {if (socket?.readyState===1) socket.send(JSON.stringify(msg));}
+function walk(x,y) {
+  const divisor=Math.max(1,Math.hypot(x,y));
+  send({type:'move',seq:++moveSeq,x:x/divisor,y:y/divisor});
+}
+function perform(action) {
+  pending.set(++actSeq,action);
+  send({type:'act',seq:actSeq,name:action[2],target:action[3]});
+}
+function approach(action) {
+  if (!me) return;
+  resetKeys();
+  if (!action[3]) return perform(action);
+  const node=sites().find(n=>n.id===action[3]);
+  if (!node) return notify('没有找到这个地点',true);
+  if (distance(node)<=game.range) return perform(action);
+  target={x:node.x,y:node.y,action}; drive();
+}
+function drive() {
+  if (!me) return;
+  if (keys.size) {
+    let x=0,y=0; for (const code of keys) {x+=moves[code][0]; y+=moves[code][1];}
+    if (x||y) walk(x,y);
+  } else if (target) {
+    const {x,y,action}=target;
+    if (distance(target)<=(action?game.range-2:.3)) {
+      target=null; if (action) perform(action);
+    } else walk((x-me.x)/5,(y-me.y)/5);
+  }
+}
+function hold(code) {target=null; keys.add(code); drive();}
+window.addEventListener('keydown',e=>{
+  if (!me||e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select,textarea,[contenteditable]')) return;
+  const digit=/^(Digit|Numpad)([1-5])$/.exec(e.code);
+  if (moves[e.code]) { e.preventDefault(); if (!e.repeat) hold(e.code); }
+  if (digit&&!e.repeat) approach(actions[Number(digit[2])-1]);
+  if (e.code==='Escape') resetKeys();
+});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+window.addEventListener('blur',resetKeys);
+for(const btn of document.querySelectorAll('#pad button')) {
+  const code=btn.dataset.key;
+  btn.onpointerdown=e=>{btn.setPointerCapture(e.pointerId);btn.classList.add('held');hold(code);};
+  btn.onlostpointercapture=()=>{btn.classList.remove('held');keys.delete(code);};
+}
+for (const [i,action] of actions.entries()) {
+  const button=document.createElement('button'); button.className='action'; button.id='action'+i;
+  button.innerHTML='<kbd>'+(i+1)+'</kbd><canvas data-icon="'+action[1]+'"></canvas><span>'+action[0]+'</span>';
+  button.onclick=()=>approach(action); $('bar').append(button);
+}
+map.onpointerdown=e=>{
+  if (!me) return;
+  const rect=map.getBoundingClientRect(), x=e.clientX-rect.left, y=e.clientY-rect.top;
+  const node=hits.find(h=>Math.abs(x-h.x)<h.w&&Math.abs(y-h.y)<h.h);
+  if (node) return approach(actions.find(a=>a[3]===node.id));
+  const bound=n=>Math.max(0,Math.min(800,n));
+  resetKeys(); target={x:bound(cx+(x-ox)/scale),y:bound(cy+(y-oy)/scale)}; drive();
+};
+$('mini').onclick=()=>{resetKeys();target={x:420,y:425};drive();};
+function updateHUD() {
+  const p=selfView, camp=game.camp, left=Math.max(0,(camp.litUntil||0)-snapshot.tick);
+  text('status',snapshot.players.length+' 人在线　倒下 '+p.deaths+' 次');
+  for (const key of ['health','hunger','thirst']) {
+    text(key,p[key]); $(key+'Bar').style.width=p[key]+'%';
+  }
+  for (const key of ['berries','wood']) text(key,p[key]+'/3');
+  text('coords',Math.round(me.x)+' , '+Math.round(me.y));
+  text('day',(game.phase==='day'?'入夜 ':'天亮 ')+format(game.nextPhaseAt-snapshot.tick));
+  text('dawns','守过 '+camp.dawns+' 次黎明');
+  text('fire',left?'营火还可燃烧　'+format(left):'营火未点燃');
+  $('fuelBar').style.width=left/16+'%';
+  $('action4').lastChild.textContent=left?'添柴':'生火';
+  let todo;
+  if (p.thirst<=30) todo=[2,'快去泉眼喝水'];
+  else if (p.hunger<=30) todo=p.berries?[1,'吃一份浆果补充饱食']:[0,'采几颗浆果充饥'];
+  else if (left<=800&&p.wood) todo=[4,left?'添一份柴，延长火光':'把木柴放进营火'];
+  else if (left<=800) todo=[3,'点「拾柴」前往浮木堆'];
+  else if (p.health<100) todo=[-1,'走进营火圈，停留恢复生命'];
+  else if (!p.berries) todo=[0,'摘些浆果备用'];
+  else if (!p.wood) todo=[3,'趁火旺，储备木柴'];
+  else todo=[-1,'留意水分和火势，一起守到天亮'];
+  text('hint',target?.action?'正在前往'+names[target.action[3]]+'…':todo[1]);
+  for(let i=0;i<5;i++) $('action'+i).classList.toggle('next',i===todo[0]);
+}
+// 同一套小图形用于地图和操作栏，坐标原点在图形中央。
+let g=pen;
+const tau=Math.PI*2;
+function oval(x,y,rx,ry,color,angle=0) {
+  g.beginPath(); g.ellipse(x,y,rx,ry,angle,0,tau); g.fillStyle=color; g.fill();
+}
+function shape(d,color,stroke,w=1) {
+  const path=typeof d==='string'?new Path2D(d):d;
+  if (color) { g.fillStyle=color; g.fill(path); }
+  if (stroke) { g.strokeStyle=stroke; g.lineWidth=w; g.lineJoin=g.lineCap='round'; g.stroke(path); }
+}
+function stamp(x,y,size,draw,rotation=0) {
+  g.save(); g.translate(x,y); g.scale(size,size); g.rotate(rotation); draw(); g.restore();
+}
+function icon(kind,t=0) {
+  const brown='#633f2c';
+  if (kind==='heart') {
+    shape('M0 12Q-18 0 -11 -8Q-6 -13 0 -6Q6 -13 11 -8Q18 0 0 12','#ef6159','#973e39',1.4);
+    oval(-6,-5,2,1.2,'#ffb69b',-.6);
+  } else if (kind==='food'||kind==='eat') {
+    shape('M-4 1L-10 7Q-15 6 -12 10Q-8 15 -7 10L0 4','#fff7cb',brown,1.1);
+    oval(3,-2,10,7,brown,-.65); oval(3,-2,8.5,5.7,kind==='food'?'#ee8d36':'#e44959',-.65);
+    oval(3,-5,4,1.6,'#ffd587',-.65);
+    if(kind==='eat') oval(6,-10,5,2.4,'#579d50',.3);
+  } else if (kind==='water') {
+    shape('M0 -13 Q-16 4 -6 10 Q0 14 6 10 Q16 4 0 -13','#2ab9e5','#146e91',1.5);
+    shape('M-4 1 Q-7 7 -1 8',null,'#d5ffff',2);
+  } else if (kind==='berry') {
+    oval(-5,-7,7,3.5,'#347848',.5); oval(5,-8,6,3.6,'#6fae35',-.65);
+    for(const [x,y] of [[-5,0],[6,0],[0,6]]) {
+      oval(x,y,6,6,'#873a40'); oval(x,y-1,5,4.4,'#ed4852'); oval(x-1,y-3,1.6,1,'#ffd8ab');
+    }
+  } else if (kind==='wood'||kind==='fire'||kind==='pit') {
+    for (let i=0;i<3;i++) stamp(0,(kind==='wood'?-3:4)+i*2.5,.9,()=>{
+      shape('M-10 -3H10V3H-10Z','#aa6733',brown,1.3); oval(10,0,3,3.4,'#713b26'); oval(10,0,2,2.4,'#f8c568');
+      shape('M-8 -1L2 -1',null,'#efad5c',1);
+    },i===1?.42:-.39);
+    if(kind==='fire') stamp(0,0,.97+.05*Math.sin(t*9),()=>{
+      shape('M-6 7Q-11 3 -7 -6L-4 -3Q1 -8 -1 -14Q6 -11 5 -4L8 -6Q12 1 6 7Q0 11 -6 7','#ff692c','#a33c1c',1);
+      shape('M-4 6Q-6 1 1 -6Q1 -2 4 -1Q8 8 0 8Z','#ffde46'); oval(0,5,2.5,3,'#fffdb4');
+    });
+  }
+}
+for (const canvas of document.querySelectorAll('[data-icon]')) {
+  canvas.width=canvas.height=100; g=canvas.getContext('2d'); stamp(50,50,3.3,()=>icon(canvas.dataset.icon));
+}
+function palm(x,y,k,a) {
+  stamp(x,y,k,()=>{
+    oval(7,1,17,4,'#724b3638',.08);
+    shape('M-3 1 Q-1 -15 -10 -25 L-6 -26 Q4 -13 3 0','#ad643b','#774735',1);
+    for(let j=0;j<4;j++) oval(-j*j*.45,-2-j*5,2.6,.8,'#e3a257',-.1*j);
+    stamp(-8,-25,1,()=>{
+      for(let j=0;j<8;j++) stamp(0,0,.94+.09*Math.sin(j*4),()=>{
+        shape('M-1 1Q7 -12 21 1L15 0L12 3L11 1L9 4L7 2L7 4Z',
+          ['#167c57','#219558','#11704c'][j%3],'#12694b',.75);
+        shape('M0 0Q8 -10 20 0Q10 -3 0 0',j%2?'#7ac83c':'#4cb34f');
+      },j*tau/8);
+      oval(-1,2,3,3,'#75432b');oval(3,3,2.2,2.2,'#b86e30');
+    });
+  },a);
+}
+function stone(x,y,k) {
+  stamp(x,y,k,()=>{
+    oval(1,1,6,3.5,'#74553355');
+    shape('M-5 1L-3 -4L1 -5L5 -2L5 1L2 3L-3 3Z','#797b73');
+    shape('M-5 1L-3 -4L1 -5L4 -2L-1 0Z','#c2ba9d');
+    shape('M-3 -4L1 -5L4 -2L1 -3Z','#fff1cb');
+  });
+}
+// 岛屿地形只绘制一次。海上波纹、光照、人物和资源逐帧绘制。
+const coast=new Path2D('M201 415 Q189 382 228 351Q251 341 276 308Q310 274 365 294Q392 301 436 280Q484 260 526 298Q542 313 565 312Q605 312 610 362Q611 380 641 404Q665 429 643 452Q636 467 605 474Q590 480 582 516Q566 559 511 547Q476 530 444 548Q417 571 380 557Q351 540 315 546Q271 553 269 512Q268 482 228 469Q197 460 201 415Z');
+const land=document.createElement('canvas');
+land.width=1740; land.height=1200; g=land.getContext('2d');g.scale(3,3);g.translate(-135,-220);
+let seed=230;
+function rand(){seed=seed*16807%2147483647;return seed/2147483647;}
+shape(coast,'#f3bd70','#73e5d2',38);
+shape(coast,null,'#aff6dc',22);
+shape(coast,null,'#f3fff0',12);
+shape(coast,'#ffdf97','#eab574',5);
+shape(coast,null,'#ffe9ad',2);
+g.save();g.clip(coast);
+for(let i=0;i<1900;i++) oval(190+rand()*480,270+rand()*300,.4+rand()*1.3,.3+rand()*.5,i%3?'#d69f553d':'#fff6c9');
+const lawn='M256 403Q238 369 280 359Q309 314 350 339Q382 350 416 327Q479 288 524 351Q581 339 574 395Q589 415 576 442Q545 451 549 479Q545 509 502 497Q478 490 443 506Q415 518 386 501Q370 493 335 503Q299 507 302 471Q304 448 272 443Q252 439 256 403Z';
+shape(lawn,'#b9d86b','#eed47a',12); shape(lawn,null,'#d6de71',6);
+for(let i=0;i<460;i++) {
+  const x=255+rand()*320,y=320+rand()*186;
+  if(!g.isPointInPath(new Path2D(lawn),(x-135)*3,(y-220)*3)) continue;
+  oval(x,y,1+rand()*6,1+rand()*2,i%3?'#9bcb5c':'#d4e972');
+  if(i%5===0) stamp(x,y,.85,()=>shape('M-3 0L-4 -4L-1 -1L0 -5L1 -1L4 -3L3 0','#67a94c'));
+}
+shape('M364 381Q382 362 415 376Q438 368 459 376Q491 383 480 413Q475 423 486 449Q487 480 451 475Q423 472 409 478Q373 478 371 452Q375 435 361 427Q343 405 364 381Z','#f5db8c','#d5dd73',5);
+for(let i=0;i<120;i++)oval(361+rand()*119,380+rand()*90,rand()*1.3,.54,i%3?'#c29c5655':'#fff3ba');
+for(const [x,y] of [[251,420],[325,318],[557,336],[235,390],[618,423],[486,514],[329,517],[385,534],[556,467]]) {
+  stone(x,y,1.7);stone(x-8,y+3,.75);stone(x+9,y+4,.95);
+}
+for(const [x,y] of [[288,425],[357,356],[545,396],[472,339],[336,476],[486,481],[567,452],[395,494],[549,375]]) {
+  for(let j=0;j<9;j++) oval(x+rand()*14,y+rand()*8,4,2,'#4f9c4f',rand()*tau);
+  for(let j=0;j<6;j++) oval(x+rand()*17,y+rand()*8,1.5,1.5,j%3?'#ffeb79':'#ff7051');
+}
+for(const [x,y] of [[256,443],[317,337],[502,528],[594,380],[442,304],[367,525]]) stamp(x,y,.88,()=>{
+  shape('M0 -6L2 -2L6 -1L3 1L4 6L0 3L-4 5L-3 1L-6 -2L-1 -2Z','#ed8157');
+  oval(0,0,1.2,1.2,'#ffdc8b');
+},rand()*tau);
+g.restore();
+for(const args of [[312,366,1.25,-.18],[286,383,.86,-.54],[369,347,.92,.62],[468,338,1.1,.32],[497,348,.84,.8],[541,382,1.2,.59],[562,398,.73,.64],[255,406,.72,-.5],[312,453,1.17,-.39],[326,468,.72,.15],[553,467,.85,.53],[533,493,1.25,.55],[339,503,1,-.24],[472,524,.74,.36],[384,516,.82,-.2]]) palm(...args);
+const ripples=Array.from({length:650},()=>[rand()*1150-145,rand()*1110-140,rand()*tau,rand()*9+3]);
+g=pen;
+function terrain(t) {
+  g.fillStyle='#159cb4'; g.fillRect(-700,-700,2200,2200);
+  const sea=g.createRadialGradient(420,420,100,420,420,415);
+  sea.addColorStop(0,'#42d7cc');sea.addColorStop(.5,'#1bbabc');sea.addColorStop(1,'#137daa');
+  g.fillStyle=sea;g.fillRect(-700,-700,2200,2200);
+  for(const [x,y,a,r] of ripples) {
+    if(Math.abs(x-cx)*scale>width*.5+65||Math.abs(y-cy)*scale>height*.6+55) continue;
+    const v=Math.sin(t*1.55+a);
+    oval(x+v*3,y,r*(.64+.3*v),.65,'#a5ffff65');
+    if(a<2)oval(x+r+1,y+3,r*.5,.55,'#c5ffff94');
+  }
+  shape(coast,null,'#83f4dc88',49+Math.sin(t*1.6)*5);
+  g.drawImage(land,135,220,580,400);
+  g.save();g.setLineDash([17,8,3,29,2,5]);g.lineDashOffset=t*4;
+  shape(coast,null,'#fffffa99',10+Math.sin(t*1.6)*5);g.restore();
+}
+function drawSite(node,t) {
+  const alive=node.remaining!==0;
+  stamp(node.x,node.y,1,()=>{
+    const near=me&&distance(node)<=game.range;
+    if (me) {
+      g.beginPath();g.arc(0,0,game.range,0,tau);g.fillStyle=near?'#fffbd655':'#fff8db25';g.fill();
+      g.strokeStyle=near?'#fffbd4':'#705b386e';g.lineWidth=near?1.25:.8;g.setLineDash([3,2]);g.stroke();g.setLineDash([]);
+    }
+    const dx=node.id==='bush'?-7:node.id==='spring'?4:0;
+    oval(dx,3,12,5,'#64402744');
+    if(node.id==='bush') {
+      for (let i=0;i<8;i++) oval(dx+Math.cos(i)*6,Math.sin(i)*4-3,6,5,['#338155','#5ba63a','#82b936'][i%3]);
+      if (alive) stamp(dx,-5,.69,()=>icon('berry'));
+    } else if(node.id==='spring') {
+      for(let i=0;i<9;i++) stone(dx+Math.cos(i*.698)*10,Math.sin(i*.698)*6,.66);
+      oval(dx,0,10,5.5,alive?'#169fbd':'#a59268');
+      if(alive) {oval(dx,1,7,3.9,'#69e2ee');stamp(dx,-6+Math.sin(t*3),.63,()=>icon('water'));}
+    } else if(node.id==='camp') {
+      for(let i=0;i<8;i++) stone(Math.cos(i*.785)*10,Math.sin(i*.785)*5,.55);
+      stamp(0,-5,.95,()=>icon(node.litUntil?'fire':'pit',t));
+    } else if(alive) stamp(-4,-2,.97,()=>icon('wood')); else stone(0,1,.65);
+  });
+}
+function survivor(x,y,own,index,t) {
+  const hat=own?'#ffce53':['#f57b5a','#63c7f4','#e396eb','#86d57c'][index%4];
+  const swimming=!g.isPointInPath(coast,(ox+(x-cx)*scale)*map.width/width,(oy+(y-cy)*scale)*map.height/height);
+  const walking=own&&(keys.size||target);
+  stamp(x,y,1,()=>{
+    oval(0,1,8,3,'#513a3452');
+    if(own){g.beginPath();g.ellipse(0,1,9,4,0,0,tau);g.strokeStyle='#fffef2';g.lineWidth=1;g.stroke();}
+    for(const i of [-1,1]) oval(i*2.4,-1.5+(walking?i*Math.sin(t*15):0),1.8,2.5,'#392e2a');
+    stamp(0,walking?Math.sin(t*15):Math.sin(t*3+index)*.46,1,()=>{
+      oval(0,-6.5,5.2,5.2,'#2b454d');oval(0,-6.5,4.1,4.4,own?'#197d88':hat);
+      for(const i of [-1,1]) oval(i*5.3,-6,1.7,2.6,'#e09b5e',-.3*i);
+      shape('M-5 -9L-1 -5L5 -9L6 -13H-6Z','#ed5530');
+      oval(0,-13,6.8,6,'#54352c');oval(0,-12,5.6,4.2,'#ffca83');
+      oval(-2,-12,.72,1.1,'#382725');oval(2,-12,.72,1.1,'#382725');
+      oval(0,-17,9.6,3.8,'#69402a');oval(0,-17.7,9.2,3.6,hat);
+      oval(0,-19,6.2,3.7,own?'#da5a37':'#376582');oval(0,-20.5,5.9,3.8,hat);
+      oval(-1.4,-21.8,3.6,1.35,'#fff6c983');
+      if(own) shape('M-3 -30L3 -30L0 -26Z','#fffce7','#395253',.8);
+    });
+    if(swimming) {
+      oval(0,-1,9,3,'#239fbdcc');
+      shape('M-10 -2Q-7 1 -4 -1T3 -1T10 -2',null,'#c7fff5',1.2);
+    }
+  });
+}
+const preview=[{id:'bush',x:390,y:400},{id:'spring',x:450,y:400},{id:'driftwood',x:400,y:450},{id:'camp',x:450,y:450,litUntil:1}];
+function label(node) {
+  const x=ox+(node.x-cx)*scale, y=oy+(node.y-cy)*scale;
+  const left=node.id==='bush'||node.id==='driftwood', dir=left?-1:1;
+  const small=width<600, h=small?23:26;
+  const stock=node.id==='camp'?(node.litUntil?'燃烧中':'待点燃'):
+    node.remaining?node.remaining+'/'+node.capacity:Math.ceil((node.readyAt-snapshot.tick)/20)+'秒';
+  const title=names[node.id]+'  '+stock;
+  g.font='bold '+(small?11:13)+'px "Microsoft YaHei",sans-serif';
+  const w=Math.ceil(g.measureText(title).width)+19;
+  const px=x+dir*(Math.min(19*scale,42)+w/2);
+  let py=y+(node.y<425?-1:1)*(small?18:12);
+  const mx=ox+(me.x-cx)*scale, my=oy+(me.y-cy)*scale;
+  if(Math.abs(mx-px)<w/2+10*scale&&py>my-31*scale-h/2&&py<my+5*scale+h/2) {
+    py=node.y<425?my-32*scale-h/2:my+6*scale+h/2;
+  }
+  g.beginPath();g.moveTo(x+dir*11*scale,y);g.lineTo(px,py);g.lineWidth=1.7;g.strokeStyle='#335254';g.stroke();
+  g.beginPath();g.roundRect(px-w/2,py-h/2,w,h,8);g.fillStyle=distance(node)<=game.range?'#ffdc71':'#fffbe9';g.fill();g.stroke();
+  g.fillStyle='#183941';g.textAlign='center';g.textBaseline='middle';g.fillText(title,px,py+1);
+  hits.push({x:px,y:py,w:w/2+4,h:h/2+4,id:node.id},{x,y,w:Math.max(16,scale*12),h:Math.max(16,scale*12),id:node.id});
+}
+function overview() {
+  g=mini;g.save();g.scale(.3,.3);g.fillStyle='#1ba3ad';g.fillRect(0,0,800,800);
+  shape(coast,'#f1d384','#9cf6df',16);shape(lawn,'#8bc454');
+  oval(425,425,30,30,'#ea7227');
+  for(const p of snapshot.players) if(p.id!==playerId) oval(p.x,p.y,20,20,'#6651be');
+  oval(me.x,me.y,36,36,'#173844');oval(me.x,me.y,22,22,'#fff');
+  g.restore();g=pen;
+}
+function resize() {
+  width=map.clientWidth;height=map.clientHeight;
+  const dpi=Math.min(2,window.devicePixelRatio||1);
+  map.width=Math.round(width*dpi);map.height=Math.round(height*dpi);
+  pen.setTransform(dpi,0,0,dpi,0,0);
+}
+function frame(time) {
+  const t=time/1000;
+  const compact=width<=840;
+  scale=Math.max(1.45,Math.min(4.5,width/(compact?207:470),height/(compact?305:345)));
+  ox=width*.5;oy=height*.5-(compact?0:27);
+  cx=me?Math.max(me.x-50,Math.min(420,me.x+50)):420;
+  cy=me?Math.max(me.y-39,Math.min(425,me.y+39)):425;
+  const nodes=me?sites():preview;
+  hits=[];g=pen;g.save();g.translate(ox,oy);g.scale(scale,scale);g.translate(-cx,-cy);
+  terrain(t);
+  const camp=game?.camp;
+  if(game?.phase==='night') {
+    if(camp.litUntil) {
+      const glow=g.createRadialGradient(camp.x,camp.y,0,camp.x,camp.y,98);
+      glow.addColorStop(0,'#ffae4430');glow.addColorStop(1,'#152150a6');g.fillStyle=glow;
+    } else g.fillStyle='#152150a6';
+    g.fillRect(-700,-700,2200,2200);
+    for(let i=0;i<26;i++) oval(306+i*9,424+Math.sin(i*17+t*.55)*91,.8,.8,'#fffc96b8');
+  }
+  if(camp?.litUntil) {
+    const glow=g.createRadialGradient(camp.x,camp.y,0,camp.x,camp.y,34+2*Math.sin(t*8));
+    glow.addColorStop(0,'#ffe054ea');glow.addColorStop(1,'#ffae2600');g.fillStyle=glow;
+    g.fillRect(camp.x-40,camp.y-40,80,80);
+  }
+  if(target) {
+    g.beginPath();g.setLineDash([2,3]);g.moveTo(me.x,me.y);g.lineTo(target.x,target.y);
+    g.strokeStyle='#156659';g.lineWidth=1.4;g.stroke();g.setLineDash([]);
+    oval(target.x,target.y,3,3,'#ff6845');
+  }
+  for(const n of nodes) drawSite(n,t);
+  if(me) {
+    const occupied=[me];
+    for(const p of snapshot.players) {
+      if(p.id===playerId) continue;
+      let x=p.x,y=p.y;
+      for(let i=0;i<50&&occupied.some(b=>Math.hypot(b.x-x,b.y-y)<16);i++){
+        const angle=i*2.4+.5, r=18+Math.floor(i/6)*12;
+        x=p.x+Math.cos(angle)*r;y=p.y+Math.sin(angle)*r;
+      }
+      occupied.push({x,y});
+      if(x!==p.x) shape('M'+x+' '+y+'L'+p.x+' '+p.y,null,'#41534977',1);
+      survivor(x,y,false,p.id.charCodeAt(0),t);
+    }
+  }
+  survivor(me?.x??400,me?.y??400,true,0,t);
+  g.restore();
+  if(me){for(const n of nodes) label(n); overview();}
+  requestAnimationFrame(frame);
+}
+new ResizeObserver(resize).observe(map);
+resize();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -91,6 +91,23 @@ test("only joined peers get states, and movement uses the socket's identity", { 
   assert.deepEqual(disconnected, ["1", "2"]);
 });
 
+test("optional join checks reject the wrong world or game before creating a character", { timeout: 5000 }, async t => {
+  const { open, gateway } = await fixture(t);
+  const socket = await open();
+  const enter = (fields: object) => request(socket, JSON.stringify({ type: "join", ...fields }));
+  for (const fields of [{ worldId: null }, { gameId: "!" }, { worldId: "demo", untrusted: true }]) {
+    assert.deepEqual(await enter(fields), { type: "error", code: "invalid_message" });
+  }
+  for (const fields of [{ worldId: "wrong" }, { worldId: "demo", gameId: "other" }]) {
+    assert.deepEqual(await enter(fields), { type: "error", code: "world_mismatch" });
+  }
+  const snapshot = { ...initial, game: { id: "other", state: {} } };
+  gateway.snapshot = () => snapshot;
+  assert.deepEqual(await enter({ worldId: "demo", gameId: "other", token: "returning" }), {
+    type: "welcome", playerId: "1", token: "returning", snapshot,
+  });
+});
+
 test("rejects malformed input and hides credentials and gateway exceptions", { timeout: 5000 }, async (t) => {
   const { open, moves } = await fixture(t);
   const socket = await open();

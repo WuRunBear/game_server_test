@@ -7,7 +7,7 @@ const MAX_MESSAGE_BYTES = 4096;
 const MAX_QUEUED_BYTES = 1024 * 1024;
 
 type Message =
-  | { type: "join"; token: string | undefined }
+  | { type: "join"; token?: string; worldId?: string; gameId?: string }
   | { type: "move"; input: Move }
   | { type: "act"; input: Action };
 
@@ -24,11 +24,16 @@ function parseMessage(text: string): Message | undefined {
   }
   if (!value || typeof value !== "object") return undefined;
 
-  const { type, token, seq, x, y, name, target } = value as Record<string, unknown>;
+  const { type, token, worldId, gameId, seq, x, y, name, target } = value as Record<string, unknown>;
   const fields = Object.keys(value).length;
   if (type === "join") {
-    if (fields === 1 && token === undefined) return { type, token };
-    if (fields === 2 && typeof token === "string") return { type, token };
+    if (token !== undefined && typeof token !== "string") return undefined;
+    if (worldId !== undefined && !isIdentifier(worldId)) return undefined;
+    if (gameId !== undefined && !isIdentifier(gameId)) return undefined;
+    const message: Message = {
+      type, ...(token !== undefined && { token }), ...(worldId && { worldId }), ...(gameId && { gameId }),
+    };
+    return fields === Object.keys(message).length ? message : undefined;
   }
   if (type === "move" && fields === 4 &&
       typeof seq === "number" && typeof x === "number" && typeof y === "number") {
@@ -80,6 +85,11 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
       try {
         if (message.type === "join") {
           if (id !== undefined) return fail("already_joined");
+          if (message.worldId || message.gameId) {
+            const { worldId, game } = gateway.snapshot();
+            if ((message.worldId && message.worldId !== worldId) ||
+                (message.gameId && message.gameId !== game?.id)) return fail("world_mismatch");
+          }
           let identity;
           try {
             identity = gateway.connect(message.token);

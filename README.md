@@ -2,7 +2,20 @@
 
 一个独立于客户端的持久化世界服务端。服务进程驱动时间，玩家通过 WebSocket 加入，断线后角色保留。无需浏览器、游戏引擎或 GPU。
 
-默认空世界提供一个 800 × 800 的平面。设置 `GAME=island` 可加载独立的《荒岛求生》示例。每个玩家有独立的身份和坐标。从两个客户端加入、相互观察移动，到所有人离开、服务端保存并重启，整条路径可用自动化测试验证。
+默认空世界提供一个 800 × 800 的平面。《荒岛求生》用 TypeScript 实现了第一条多人玩法。两人能在同一个世界取水、采集、添柴，即使所有人下线，资源也会再生，天亮时仍有火就算共同守夜成功。
+
+## 直接试玩
+
+准备好 Node.js 22+ 和 pnpm。Windows 可以双击根目录的 `play-island.cmd`，它优先使用本机 nvm 已安装的 Node 22，不修改系统默认版本。其他平台先运行 `pnpm install --frozen-lockfile`，再运行 `pnpm play`。
+
+1. 看到「荒岛已启动」后打开 [本机试玩页](http://127.0.0.1:5173/)。开两个窗口，分别选「角色一」和「角色二」登岛。
+2. 两人各点一次「拾柴」，再点「生火」或「添柴」。角色会自己走近目标。两份薪柴能让火燃过下个黎明。
+3. 记得喝水、摘果、吃果。可用方向键或 WASD 行走，数字键 1 至 5 对应底栏。点地面移动，点小地图返回营地。天亮时看右上角的守夜次数。
+4. 离岛后在终端按 Ctrl+C 保存并退出。再次启动，用同一浏览器、地址和角色登岛，核对背包与营火。角色凭据保存在该浏览器本地，清除站点数据或选择「临时访客」后无法凭角色名找回。
+
+只想看自动验收可运行 `pnpm verify`。它启动两名真实 WebSocket 客户端，验证争采、进食饮水、无人再生、重启续玩、共同添柴和模拟停机一分钟后的黎明结算。每次都用临时目录和随机端口，退出时清理。
+
+`pnpm play` 是本机演示工具，固定使用 5173 提供单个 HTML 文件、3000 运行荒岛世界，只读取 `SAVE_DIR`。客户端也可单独打开 `client/island.html`，填写本机服务的端口与世界名。客户端只使用公开协议。服务端可以单独部署，无需安装客户端。
 
 ## 运行
 
@@ -73,7 +86,9 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 
 ## 荒岛求生
 
-在 PowerShell 中运行 `$env:GAME = "island"` 后用 `pnpm dev` 启动。默认使用单独的 `data/worlds/island.json`。删除该环境变量或选择 `empty` 可启动空世界。要同时开两个进程，请分别设置端口和世界名。
+单独启动荒岛服务用 `pnpm island`，或在 PowerShell 中运行 `$env:GAME = "island"` 后用 `pnpm dev` 启动。默认使用单独的 `data/worlds/island.json`。删除该环境变量或选择 `empty` 可启动空世界。要同时开两个进程，请分别设置端口和世界名。
+
+加入时可在 `join` 消息中附带 `worldId` 和 `gameId`，例如 `{"type":"join","worldId":"island","gameId":"island"}`。服务端在创建或绑定角色前校验，任一不符返回 `world_mismatch`。老客户端可省略这两个字段。
 
 加入后，`snapshot.game.id` 为 `island`，`snapshot.game.state.nodes` 是共享资源，含 `id`、`kind`、`x`、`y`、`remaining`、`capacity`、`readyAt`。耗尽时 `readyAt` 记录下次补满的绝对 tick，其他时间为 null。交互半径为 20。个人状态只在本人的 `welcome` 和 `state` 顶层 `self` 中出现。
 
