@@ -5,11 +5,18 @@ import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import type { Action, Gateway, Move, Snapshot } from "../src/contracts.js";
 import { listen } from "../src/transport.js";
+import { World } from "../src/world.js";
 
 const host = "127.0.0.1";
 const initial: Snapshot = { worldId: "demo", tick: 0, players: [] };
 const move = JSON.stringify({ type: "move", seq: 1, x: 1, y: 0 });
 const join = JSON.stringify({ type: "join" });
+
+async function openSocket(port: number, autoPong = true) {
+  const socket = new WebSocket("ws://" + host + ":" + port, { autoPong });
+  await once(socket, "open");
+  return socket;
+}
 
 async function fixture(t: TestContext) {
   const events = new EventEmitter();
@@ -41,11 +48,7 @@ async function fixture(t: TestContext) {
   };
   const server = await listen(gateway, { host, port: 0 });
   t.after(() => server.close());
-  async function open() {
-    const socket = new WebSocket("ws://" + host + ":" + server.port);
-    await once(socket, "open");
-    return socket;
-  }
+  const open = () => openSocket(server.port);
   return { gateway, server, open, events, disconnected, moves, actions };
 }
 
@@ -208,4 +211,44 @@ test("shutdown releases pre-handshake and unjoined connections", { timeout: 5000
   const idle = await open();
   await Promise.all([once(pending, "close"), once(idle, "close"), server.close()]);
   assert.deepEqual(disconnected, []);
+});
+
+test("two unanswered pings release the character; only joined, responsive peers stay", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const world = new World("demo");
+  const server = await listen(world, { host, port: 0 });
+  t.after(() => server.close());
+  const lost = await openSocket(server.port, false);
+  const idle = await openSocket(server.port);
+  const waiting = await openSocket(server.port);
+  const { playerId, token } = await request(lost, join) as { playerId: string; token: string };
+  await request(idle, join);
+  const dropped = Promise.all([once(lost, "close"), once(waiting, "close")]);
+
+  for (let i = 0; i < 2; i++) {
+    const probes = [idle, waiting, lost].map(socket => once(socket, "ping"));
+    t.mock.timers.tick(5000);
+    await Promise.all(probes);
+    // A round trip on the same stream ensures the server has read each automatic pong.
+    await Promise.all([idle, waiting].map(socket => {
+      const reply = once(socket, "pong");
+      socket.ping();
+      return reply;
+    }));
+  }
+  t.mock.timers.tick(4999);
+  assert.equal(world.snapshot().players.length, 2);
+  assert.equal(waiting.readyState, WebSocket.OPEN);
+  t.mock.timers.tick(1);
+  await dropped;
+  assert.equal(world.snapshot().players.length, 1);
+  const state = receive(idle);
+  server.publish(world.snapshot());
+  assert.deepEqual(await state, { type: "state", snapshot: world.snapshot() });
+
+  const returning = await openSocket(server.port);
+  const welcome = await request(returning, JSON.stringify({ type: "join", token })) as { playerId: string };
+  assert.equal(welcome.playerId, playerId);
+  await server.close();
+  assert.equal(world.snapshot().players.length, 0);
 });

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { island } from "../game/island.js";
 import type { Scenario, Snapshot, WorldSave } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
@@ -137,17 +140,52 @@ test("startup refuses a broken world without modifying the file", async (t) => {
   const file = join(dir, "broken.json");
   await writeFile(file, "{");
   await assert.rejects(boot("broken"), /Invalid JSON/);
+  await assert.rejects(boot("broken"), /Invalid JSON/);
   assert.equal(await readFile(file, "utf8"), "{");
+});
+
+test("file-backed worlds exclude a second writer until shutdown, even on another port", async t => {
+  const { dir, boot } = await fixture(t);
+  const owner = await boot("owner");
+  const player = await login(owner.port);
+  await assert.rejects(boot("owner"), /already in use/);
+  const busy = new FileStore(dir, "busy");
+  await assert.rejects(startServer({ worldId: "busy", store: busy, port: owner.port }), { code: "EADDRINUSE" });
+  await boot("busy"); // Failed listen released its reservation.
+  await owner.close();
+  const next = await boot("owner");
+  assert.equal((await login(next.port, player.token)).playerId, player.playerId);
+});
+
+test("a different process cannot acquire the save, and abrupt exit releases the OS reservation", {
+  skip: process.platform !== "win32" && process.platform !== "linux",
+  timeout: 10000,
+}, async t => {
+  const { dir, boot } = await fixture(t);
+  const probe = () => promisify(execFile)(process.execPath, [
+    fileURLToPath(new URL("./fixtures/claim-save.js", import.meta.url)), dir,
+  ], { windowsHide: true, timeout: 4000 });
+  const owner = await boot("owner");
+  await assert.rejects(probe(), /already in use/);
+  await owner.close();
+  await probe();
+  await boot("owner");
 });
 
 test("shutdown drains a slow checkpoint, performs one final save and reports failure",
   { timeout: 5000 }, async () => {
     const writes: number[] = [];
+    let locked = false;
     let release!: () => void;
     const blocker = new Promise<void>(resolve => { release = resolve; });
     const store = {
+      async acquire() {
+        locked = true;
+        return async () => { locked = false; };
+      },
       async load() { return null; },
       async save(record: WorldSave) {
+        assert.ok(locked);
         writes.push(record.tick);
         if (writes.length === 1) return blocker;
         throw new Error("Disk full");
@@ -159,8 +197,10 @@ test("shutdown drains a slow checkpoint, performs one final save and reports fai
       const stopping = server.close();
       assert.equal(server.close(), stopping);
       assert.deepEqual(writes, [1]);
+      assert.ok(locked);
       release();
       await assert.rejects(stopping, /Disk full/);
+      assert.equal(locked, false);
       assert.deepEqual(writes, [1, server.snapshot().tick]);
     } finally {
       release();

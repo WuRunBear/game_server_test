@@ -43,6 +43,8 @@ export type WorldSave = {
 } & ({ version: 1; game?: never } | { version: 2; game: GameData; savedAtMs?: number });
 
 export interface Store {
+  /** Reserve a single writer for the entire read/run/final-save cycle. */
+  acquire?(): Promise<() => Promise<void>>;
   load(): Promise<WorldSave | null>;
   save(record: WorldSave): Promise<void>;
 }

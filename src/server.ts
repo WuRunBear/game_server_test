@@ -15,7 +15,22 @@ interface ServerOptions {
 }
 
 /** One running world owns its clock and its save. Connections never drive the clock. */
-export async function startServer({
+export async function startServer(options: ServerOptions) {
+  const release = await options.store.acquire?.();
+  try {
+    const running = await runWorld(options);
+    let closing: Promise<void> | undefined;
+    return {
+      ...running,
+      close: () => closing ??= running.close().finally(release),
+    };
+  } catch (error) {
+    await release?.();
+    throw error;
+  }
+}
+
+async function runWorld({
   worldId, store, scenario, host = "127.0.0.1", port = 3000, saveEveryTicks = 100,
   now = Date.now,
 }: ServerOptions) {
@@ -31,7 +46,6 @@ export async function startServer({
   }
   const transport = await listen(world, { host, port });
   let pending: Promise<void> | undefined;
-  let closing: Promise<void> | undefined;
 
   async function checkpoint(): Promise<void> {
     const record = world.save();
@@ -69,6 +83,6 @@ export async function startServer({
   return {
     port: transport.port,
     snapshot: () => world.snapshot(),
-    close: () => closing ??= shutdown(),
+    close: shutdown,
   };
 }

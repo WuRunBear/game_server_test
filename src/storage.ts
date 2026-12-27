@@ -1,5 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { WORLD_SIZE, type SavedPlayer, type Store, type WorldSave } from "./contracts.js";
 
@@ -82,6 +84,31 @@ export class FileStore implements Store {
   constructor(directory: string, private readonly worldId: string) {
     assertWorldId(worldId);
     this.file = join(directory, `${worldId}.json`);
+  }
+
+  async acquire(): Promise<() => Promise<void>> {
+    await mkdir(dirname(this.file), { recursive: true });
+    const directory = await realpath(dirname(this.file));
+    const file = join(directory, basename(this.file));
+    // Reserve a local IPC name, not a TCP port. Windows pipes and Linux
+    // abstract sockets disappear even if a writer crashes before shutdown.
+    const key = createHash("sha256").update(file.toLowerCase()).digest("hex");
+    const name = "world-runtime-" + key;
+    const path = process.platform === "win32" ? "\\\\.\\pipe\\" + name
+      : process.platform === "linux" ? "\0" + name : file + ".lock";
+    const lock = createServer(socket => socket.destroy());
+    try {
+      lock.listen({ path, exclusive: true });
+      await once(lock, "listening");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+        throw new Error("World save already in use: " + this.worldId, { cause: error });
+      }
+      throw error;
+    }
+    return () => new Promise((resolve, reject) => {
+      lock.close(error => error ? reject(error) : resolve());
+    });
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {

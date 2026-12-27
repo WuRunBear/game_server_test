@@ -5,6 +5,8 @@ import type { Action, Gateway, Move, Snapshot } from "./contracts.js";
 
 const MAX_MESSAGE_BYTES = 4096;
 const MAX_QUEUED_BYTES = 1024 * 1024;
+const PING_MS = 5_000;
+const JOIN_TIMEOUT_MS = 15_000;
 
 type Message =
   | { type: "join"; token?: string; worldId?: string; gameId?: string }
@@ -64,8 +66,11 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
   const http = createServer((_req, res) => res.writeHead(426, { Upgrade: "websocket" }).end());
   const server = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
   const sessions = new Map<WebSocket, string>();
+  const heartbeats = new Map<WebSocket, NodeJS.Timeout>();
 
   function detach(socket: WebSocket): void {
+    clearInterval(heartbeats.get(socket));
+    heartbeats.delete(socket);
     const id = sessions.get(socket);
     if (id === undefined) return;
     sessions.delete(socket);
@@ -74,6 +79,19 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
 
   server.on("connection", (socket) => {
     const fail = (code: string) => send(socket, JSON.stringify({ type: "error", code }));
+    let unanswered = 0;
+    let joinTimeLeft = JOIN_TIMEOUT_MS;
+    heartbeats.set(socket, setInterval(() => {
+      if (!sessions.has(socket)) joinTimeLeft -= PING_MS;
+      if (socket.readyState !== WebSocket.OPEN || unanswered >= 2 || joinTimeLeft <= 0) {
+        socket.terminate();
+        detach(socket);
+        return;
+      }
+      unanswered++;
+      socket.ping();
+    }, PING_MS));
+    socket.on("pong", () => { unanswered = 0; });
     socket.on("error", () => detach(socket));
     socket.on("close", () => detach(socket));
     socket.on("message", (data, binary) => {
