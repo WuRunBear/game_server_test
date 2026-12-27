@@ -32,9 +32,11 @@ register with the kernel through `GameDefinition` (`src/game/definition.ts`).
 
 ## Core model
 
-- `ComponentType<T>` is a frozen token from `defineComponent(name, { replicated })`.
+- `ComponentType<T>` is a frozen token from `defineComponent(name, { replicated, persist })`.
   `replicated` is `false` (server-only), `true` (visible to all viewers), or
   `"owner"` (visible only to the owning participant).
+  `persist` defaults to `true`; set `persist: false` for transient server state
+  (input intents, caches) that snapshots must omit and the game rebuilds.
 - `World` stores entities (`id`, `kind`, optional `ownerKey`, optional 2D
   `transform {x,y,space}`) and components in `Map`s. Entity ids are monotonic
   and never reused. Owner keys are unique across live entities.

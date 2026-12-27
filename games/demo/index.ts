@@ -48,6 +48,7 @@ export const Orb = defineComponent<OrbComponent>("Orb", {
 });
 export const Intent = defineComponent<IntentComponent>("Intent", {
   replicated: false,
+  persist: false,
 });
 
 // ---------------------------------------------------------------------------

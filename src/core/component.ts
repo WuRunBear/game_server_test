@@ -15,6 +15,12 @@ export interface ComponentOptions {
    * - "owner": sent only to the session whose participantKey owns the entity
    */
   replicated?: boolean | "owner";
+  /**
+   * Whether the component is written into world snapshots (default true).
+   * Set false for transient server-side state (input intents, scratch data,
+   * derived caches) that must be rebuilt after a restore.
+   */
+  persist?: boolean;
 }
 
 export interface ComponentType<T = unknown> {
@@ -22,6 +28,8 @@ export interface ComponentType<T = unknown> {
   readonly name: string;
   /** Replication policy. */
   readonly replicated: boolean | "owner";
+  /** Persistence policy (default true). */
+  readonly persist: boolean;
   /** Type-only phantom marker for inference. */
   readonly _type?: T;
 }
@@ -35,6 +43,7 @@ export function defineComponent<T>(name: string, options: ComponentOptions = {})
   const type: ComponentType<T> = {
     name,
     replicated: options.replicated ?? false,
+    persist: options.persist ?? true,
   };
   return Object.freeze(type);
 }

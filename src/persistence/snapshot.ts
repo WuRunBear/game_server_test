@@ -85,9 +85,9 @@ export function serializeWorld(world: World, options: SerializeWorldOptions): Wo
 
     const ownerKey = world.getOwnerKey(id);
     const transform = world.getTransform(id);
-    const entries = [...world.getComponentEntries(id)].sort(([left], [right]) =>
-      compareComponentNames(left.name, right.name),
-    );
+    const entries = [...world.getComponentEntries(id)]
+      .filter(([type]) => type.persist !== false)
+      .sort(([left], [right]) => compareComponentNames(left.name, right.name));
 
     const components: Record<string, unknown> = {};
     for (const [type, value] of entries) {

@@ -16,7 +16,7 @@ Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
 - **Server is headless and transport-neutral.** `WorldServer` depends on `ClientConnection`, not on sockets. The WebSocket gateway in `src/server/ws-gateway.ts` is only an adapter.
 - **Persistence is fail-fast.** A corrupt, legacy-version or mismatched snapshot must throw (`SnapshotValidationError` / `Error`) and never be silently replaced with a fresh world. Bump snapshot version / protocol version on incompatible changes; do not keep legacy compatibility code unless explicitly requested.
 - **Replicated/persisted component values and `gameState` must be JSON-serializable plain data.** Serializer throws otherwise.
-- **Replicated policy is explicit** via `defineComponent(name, { replicated: true | "owner" | false })`. Visibility: AOI radius in same `space` + global entities (no transform) + own bound entity; `"owner"` components are only sent to the owning participant.
+- **Replication/persistence policy is explicit** via `defineComponent(name, { replicated: true | "owner" | false, persist?: boolean })`. Visibility: AOI radius in same `space` + global entities (no transform) + own bound entity; `"owner"` components are only sent to the owning participant. `persist: false` omits transient server-only state (e.g. input intents) from snapshots.
 - **Determinism where it matters.** Simulation uses fixed `dtMs = 1000 / tickRate` and world tick; avoid wall-clock time in game systems. Use `ctx.dtMs` / `ctx.tick`.
 - **Ask before adding dependencies.** Current runtime deps: `ws`, `zod`; tests/dev: TypeScript, tsx, vitest.
 - **ESM + TypeScript strict.** Relative imports MUST include the `.js` extension (`import { World } from "../core/world.js"`).

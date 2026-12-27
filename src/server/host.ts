@@ -1,0 +1,192 @@
+/**
+ * WorldHost: runs one WorldServer over real time and persists world snapshots.
+ *
+ * Responsibilities:
+ * - Load an existing snapshot on startup (or create a fresh world).
+ * - Drive WorldServer.step() from a fixed-rate, drift-compensated ticker.
+ * - Auto-save every N ticks and support explicit saves / graceful stop.
+ *
+ * Persistence failures never crash the tick loop; explicit saveNow()/stop()
+ * reject so callers can react.
+ */
+import { createLogger, type Logger } from "../core/logger.js";
+import {
+  serializeWorld,
+  validateSnapshot,
+} from "../persistence/snapshot.js";
+import type { WorldSnapshot, WorldStore } from "../persistence/types.js";
+import { FixedTicker } from "./ticker.js";
+import { WorldServer, type WorldServerOptions } from "./world-server.js";
+
+export interface WorldHostOptions {
+  /** Server options; the snapshot is loaded by the host from the store. */
+  server: Omit<WorldServerOptions, "snapshot">;
+  /** Durable (or in-memory) snapshot storage. Without it, saves are no-ops. */
+  store?: WorldStore;
+  /** Auto-save interval in ticks; 0 / undefined disables auto-save. */
+  saveIntervalTicks?: number;
+  /** Save once more on stop() when a store is configured (default true). */
+  saveOnStop?: boolean;
+  logger?: Logger;
+  /** Max synchronous catch-up steps per ticker wake-up (default 5). */
+  maxCatchUpSteps?: number;
+}
+
+export class WorldHost {
+  readonly server: WorldServer;
+  readonly store?: WorldStore;
+  readonly worldId: string;
+  readonly gameId: string;
+
+  private readonly logger: Logger;
+  private readonly saveIntervalTicks: number;
+  private readonly saveOnStop: boolean;
+  private readonly ticker: FixedTicker;
+  private readonly inFlightSaves = new Set<Promise<void>>();
+  private saveCount = 0;
+
+  private constructor(options: WorldHostOptions, server: WorldServer, logger: Logger) {
+    this.server = server;
+    this.store = options.store;
+    this.worldId = options.server.worldId;
+    this.gameId = server.game.id;
+    this.logger = logger;
+    this.saveIntervalTicks = options.saveIntervalTicks ?? 0;
+    this.saveOnStop = options.saveOnStop ?? true;
+    this.ticker = new FixedTicker({
+      tickRate: server.tickRate,
+      logger,
+      ...(options.maxCatchUpSteps !== undefined ? { maxCatchUpSteps: options.maxCatchUpSteps } : {}),
+    });
+  }
+
+  /**
+   * Create a host. Loads the stored snapshot when present (validated against
+   * worldId/gameId); corrupt or mismatched snapshots throw instead of being
+   * silently replaced.
+   */
+  static async create(options: WorldHostOptions): Promise<WorldHost> {
+    if (options === null || typeof options !== "object" || options.server === null || typeof options.server !== "object") {
+      throw new Error("WorldHost.create: options.server is required");
+    }
+    const saveIntervalTicks = options.saveIntervalTicks ?? 0;
+    if (!Number.isInteger(saveIntervalTicks) || saveIntervalTicks < 0) {
+      throw new Error(
+        `WorldHost.create: saveIntervalTicks must be a non-negative integer, got ${String(saveIntervalTicks)}`,
+      );
+    }
+    const logger = options.logger ?? options.server.logger ?? createLogger("world-host");
+    const worldId = options.server.worldId;
+    const gameId = options.server.game?.id;
+
+    let snapshot: WorldSnapshot | null = null;
+    if (options.store) {
+      const loaded = await options.store.load(worldId);
+      if (loaded !== null) {
+        // Validate expected identity here so callers get a clear fail-fast error
+        // before any ticker or network layer starts.
+        snapshot = validateSnapshot(loaded, { worldId, gameId });
+      }
+    }
+
+    const server = new WorldServer({
+      ...options.server,
+      snapshot,
+      logger,
+    });
+    return new WorldHost(options, server, logger);
+  }
+
+  get tick(): number {
+    return this.server.tick;
+  }
+
+  get running(): boolean {
+    return this.ticker.isRunning;
+  }
+
+  /** Number of successful snapshot writes initiated by this host. */
+  get saves(): number {
+    return this.saveCount;
+  }
+
+  /** Advance the world by exactly one tick (used by tests, bots and the ticker). */
+  step(): void {
+    this.server.step();
+    if (
+      this.store !== undefined &&
+      this.saveIntervalTicks > 0 &&
+      this.server.tick % this.saveIntervalTicks === 0
+    ) {
+      const save = this.buildSnapshotAndSave().catch((err: unknown) => {
+        this.logger.error("auto-save failed", {
+          worldId: this.worldId,
+          tick: this.server.tick,
+          error: err instanceof Error ? err.stack : String(err),
+        });
+      });
+      this.track(save);
+    }
+  }
+
+  /** Start the fixed-rate ticker. Throws when already running. */
+  start(): void {
+    if (this.ticker.isRunning) throw new Error("WorldHost: already running");
+    this.ticker.start(() => {
+      try {
+        this.step();
+      } catch (err) {
+        this.logger.error("tick failed", {
+          worldId: this.worldId,
+          error: err instanceof Error ? err.stack : String(err),
+        });
+      }
+    });
+  }
+
+  /**
+   * Stop the ticker, wait for in-flight saves and (by default) flush a final
+   * snapshot when a store is configured. Save failures reject.
+   */
+  async stop(): Promise<void> {
+    this.ticker.stop();
+    await Promise.allSettled([...this.inFlightSaves]);
+    if (this.store && this.saveOnStop) {
+      await this.saveNow();
+    }
+  }
+
+  /** Build and persist a snapshot now. Resolves after the store has written it. */
+  saveNow(): Promise<void> {
+    if (!this.store) return Promise.resolve();
+    return this.track(this.buildSnapshotAndSave());
+  }
+
+  private buildSnapshotAndSave(): Promise<void> {
+    const store = this.store;
+    if (!store) return Promise.resolve();
+    const gameState = this.server.game.saveState?.(this.server.world);
+    const snapshot = serializeWorld(this.server.world, {
+      worldId: this.worldId,
+      gameId: this.gameId,
+      ...(gameState !== undefined ? { gameState } : {}),
+    });
+    const write = store.save(snapshot).then(() => {
+      this.saveCount += 1;
+    });
+    return write;
+  }
+
+  private track(promise: Promise<void>): Promise<void> {
+    this.inFlightSaves.add(promise);
+    promise.then(
+      () => {
+        this.inFlightSaves.delete(promise);
+      },
+      () => {
+        this.inFlightSaves.delete(promise);
+      },
+    );
+    return promise;
+  }
+}

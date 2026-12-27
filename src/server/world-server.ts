@@ -1,0 +1,876 @@
+/**
+ * Transport-neutral authoritative world server.
+ *
+ * Owns the fixed-tick step (advance tick, drain queued commands, run systems,
+ * reconcile sessions, sync per-session state deltas), session/connection
+ * lifecycle, command rate limiting and area-of-interest replication.
+ *
+ * The server only exchanges raw JSON text frames with ClientConnection
+ * implementations; it has no dependency on WebSockets, timers or the network.
+ */
+import type { ComponentType } from "../core/component.js";
+import { createLogger, type Logger } from "../core/logger.js";
+import type { EntityId } from "../core/types.js";
+import { World } from "../core/world.js";
+import type {
+  CommandHandler,
+  GameContext,
+  GameDefinition,
+  SessionInfo,
+} from "../game/definition.js";
+import {
+  DEFAULT_MAX_MESSAGE_BYTES,
+  PROTOCOL_VERSION,
+  encodeServerMessage,
+  parseClientMessage,
+  type CommandMessage,
+  type HelloMessage,
+  type PongMessage,
+  type ServerMessage,
+  type StateMessage,
+  type WireEntity,
+  type WireEvent,
+} from "../protocol/messages.js";
+import { restoreWorld, validateSnapshot } from "../persistence/snapshot.js";
+import type { WorldSnapshot } from "../persistence/types.js";
+import type { ClientConnection } from "./connection.js";
+
+const DEFAULT_TICK_RATE = 20;
+const DEFAULT_VIEW_RADIUS = 32;
+const DEFAULT_MAX_COMMANDS_PER_TICK = 8;
+
+export interface WorldServerOptions {
+  game: GameDefinition;
+  worldId: string;
+  /** Fixed simulation rate in Hz. Default 20. Must be finite and > 0. */
+  tickRate?: number;
+  /** Area-of-interest radius in world units. Default 32; may be Infinity. */
+  viewRadius?: number;
+  /** Maximum queued commands per participant between steps. Default 8. */
+  maxCommandsPerTick?: number;
+  /** Maximum inbound frame size in UTF-8 bytes. Default 65536. */
+  maxMessageBytes?: number;
+  /** Spatial hash cell size (world units). */
+  cellSize?: number;
+  /** Logger; defaults to a scoped console logger. */
+  logger?: Logger;
+  /** When present, restore this snapshot instead of calling game.onCreate. */
+  snapshot?: WorldSnapshot | null;
+}
+
+interface ConnectionState {
+  readonly connection: ClientConnection;
+  sessionId: string | null;
+}
+
+interface QueuedCommand {
+  readonly sessionId: string;
+  readonly name: string;
+  readonly payload: unknown;
+}
+
+interface EntityVersionEntry {
+  readonly version: number;
+  readonly canonical: string;
+}
+
+interface EntitySnapshot {
+  readonly id: EntityId;
+  readonly kind: string;
+  readonly ownerKey?: string;
+  readonly transform?: { x: number; y: number; space: string };
+  readonly entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
+  readonly version: number;
+}
+
+class SessionState {
+  readonly view: SessionInfo;
+  queuedCommands = 0;
+  events: WireEvent[] = [];
+  needsFull = true;
+  readonly lastSent = new Map<EntityId, number>();
+
+  constructor(
+    readonly sessionId: string,
+    readonly participantKey: string,
+    public entityId: EntityId | null,
+    readonly connectedAtTick: number,
+    readonly connection: ClientConnection,
+  ) {
+    const state = this;
+    this.view = {
+      sessionId: this.sessionId,
+      participantKey: this.participantKey,
+      get entityId() {
+        return state.entityId;
+      },
+      connectedAtTick: this.connectedAtTick,
+    };
+  }
+}
+
+export class WorldServer {
+  readonly world: World;
+  readonly game: GameDefinition;
+
+  private readonly logger: Logger;
+  private readonly worldIdValue: string;
+  private readonly tickRateValue: number;
+  private readonly viewRadius: number;
+  private readonly maxCommandsPerTick: number;
+  private readonly maxMessageBytes: number;
+
+  private readonly connections = new Map<ClientConnection, ConnectionState>();
+  private readonly sessions = new Map<string, SessionState>();
+  private readonly ctx: GameContext;
+  private pendingCommands: QueuedCommand[] = [];
+  private entityVersions = new Map<EntityId, EntityVersionEntry>();
+  private nextSessionSeq = 1;
+  private nextGuestSeq = 1;
+
+  constructor(options: WorldServerOptions) {
+    if (options === null || typeof options !== "object") {
+      throw new Error("WorldServer: options must be an object");
+    }
+    const { game, worldId } = options;
+    if (
+      game === null ||
+      typeof game !== "object" ||
+      typeof game.id !== "string" ||
+      game.id.length === 0
+    ) {
+      throw new Error("WorldServer: game must be a GameDefinition with a non-empty id");
+    }
+    if (typeof worldId !== "string" || worldId.length === 0) {
+      throw new Error("WorldServer: worldId must be a non-empty string");
+    }
+
+    const tickRate = options.tickRate === undefined ? DEFAULT_TICK_RATE : options.tickRate;
+    if (typeof tickRate !== "number" || !Number.isFinite(tickRate) || tickRate <= 0) {
+      throw new Error(`WorldServer: tickRate must be a finite number > 0, got ${String(tickRate)}`);
+    }
+
+    const viewRadius = options.viewRadius === undefined ? DEFAULT_VIEW_RADIUS : options.viewRadius;
+    if (typeof viewRadius !== "number" || Number.isNaN(viewRadius) || viewRadius < 0) {
+      throw new Error(
+        `WorldServer: viewRadius must be a non-negative number or Infinity, got ${String(viewRadius)}`,
+      );
+    }
+
+    const maxCommandsPerTick =
+      options.maxCommandsPerTick === undefined
+        ? DEFAULT_MAX_COMMANDS_PER_TICK
+        : options.maxCommandsPerTick;
+    if (
+      typeof maxCommandsPerTick !== "number" ||
+      !Number.isInteger(maxCommandsPerTick) ||
+      maxCommandsPerTick < 1
+    ) {
+      throw new Error(
+        `WorldServer: maxCommandsPerTick must be an integer >= 1, got ${String(maxCommandsPerTick)}`,
+      );
+    }
+
+    const maxMessageBytes =
+      options.maxMessageBytes === undefined ? DEFAULT_MAX_MESSAGE_BYTES : options.maxMessageBytes;
+    if (
+      typeof maxMessageBytes !== "number" ||
+      !Number.isInteger(maxMessageBytes) ||
+      maxMessageBytes <= 0
+    ) {
+      throw new Error(
+        `WorldServer: maxMessageBytes must be an integer > 0, got ${String(maxMessageBytes)}`,
+      );
+    }
+
+    this.game = game;
+    this.worldIdValue = worldId;
+    this.tickRateValue = tickRate;
+    this.viewRadius = viewRadius;
+    this.maxCommandsPerTick = maxCommandsPerTick;
+    this.maxMessageBytes = maxMessageBytes;
+    this.logger = options.logger ?? createLogger("world-server");
+
+    const world = new World(options.cellSize !== undefined ? { cellSize: options.cellSize } : {});
+    for (const type of game.components ?? []) {
+      world.registerComponentType(type);
+    }
+    this.world = world;
+
+    const snapshot = options.snapshot ?? null;
+    if (snapshot !== null) {
+      const validated = validateSnapshot(snapshot, { worldId, gameId: game.id });
+      restoreWorld(world, validated);
+      if (validated.gameState !== undefined) {
+        if (typeof game.restoreState !== "function") {
+          throw new Error(
+            `WorldServer: snapshot has gameState but game "${game.id}" does not define restoreState`,
+          );
+        }
+        game.restoreState(world, validated.gameState);
+      }
+    } else {
+      game.onCreate?.(world);
+    }
+
+    this.ctx = this.createContext();
+  }
+
+  get tick(): number {
+    return this.world.tick;
+  }
+
+  get tickRate(): number {
+    return this.tickRateValue;
+  }
+
+  get dtMs(): number {
+    return 1000 / this.tickRateValue;
+  }
+
+  get worldId(): string {
+    return this.worldIdValue;
+  }
+
+  get connectionCount(): number {
+    return this.connections.size;
+  }
+
+  listSessions(): SessionInfo[] {
+    const sessions = [...this.sessions.values()].map((session) => session.view);
+    sessions.sort((left, right) =>
+      left.sessionId < right.sessionId ? -1 : left.sessionId > right.sessionId ? 1 : 0,
+    );
+    return sessions;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Connections and sessions
+  // ---------------------------------------------------------------------------
+
+  attachConnection(conn: ClientConnection): void {
+    if (this.connections.has(conn)) {
+      throw new Error(
+        `WorldServer.attachConnection: connection "${conn.id}" is already attached`,
+      );
+    }
+    this.connections.set(conn, { connection: conn, sessionId: null });
+  }
+
+  detachConnection(conn: ClientConnection): void {
+    const connectionState = this.connections.get(conn);
+    if (connectionState === undefined) return;
+
+    const sessionId = connectionState.sessionId;
+    connectionState.sessionId = null;
+
+    if (sessionId !== null) {
+      const session = this.sessions.get(sessionId);
+      if (session !== undefined) {
+        try {
+          this.game.onLeave?.(this.ctx, session.view);
+        } catch (error) {
+          this.logger.error("game onLeave threw", {
+            sessionId,
+            participantKey: session.participantKey,
+            error: describeError(error),
+          });
+        }
+        this.sessions.delete(sessionId);
+        this.pendingCommands = this.pendingCommands.filter(
+          (command) => command.sessionId !== sessionId,
+        );
+        session.events = [];
+        session.queuedCommands = 0;
+        session.lastSent.clear();
+      }
+    }
+
+    this.connections.delete(conn);
+  }
+
+  handleRawMessage(conn: ClientConnection, raw: string): void {
+    const connectionState = this.connections.get(conn);
+    if (connectionState === undefined) {
+      this.logger.warn("ignoring message from unattached connection", {
+        connectionId: conn.id,
+      });
+      return;
+    }
+
+    if (typeof raw !== "string") {
+      this.sendMessage(connectionState.connection, {
+        type: "error",
+        code: "invalid_message",
+        message: "Message must be a text frame",
+      });
+      this.closeConnection(connectionState.connection);
+      return;
+    }
+
+    if (Buffer.byteLength(raw, "utf8") > this.maxMessageBytes) {
+      this.sendMessage(connectionState.connection, {
+        type: "error",
+        code: "message_too_large",
+        message: `Message exceeds maximum size of ${this.maxMessageBytes} bytes`,
+      });
+      this.closeConnection(connectionState.connection, 1009);
+      return;
+    }
+
+    const parsed = parseClientMessage(raw);
+    if (!parsed.ok) {
+      this.sendMessage(connectionState.connection, {
+        type: "error",
+        code: "invalid_message",
+        message: parsed.error,
+      });
+      this.closeConnection(connectionState.connection);
+      return;
+    }
+
+    const message = parsed.value;
+
+    if (message.type === "ping") {
+      const pong: PongMessage = {
+        type: "pong",
+        tick: this.world.tick,
+        ...(message.t !== undefined ? { t: message.t } : {}),
+      };
+      this.sendMessage(connectionState.connection, pong);
+      return;
+    }
+
+    const session =
+      connectionState.sessionId !== null
+        ? this.sessions.get(connectionState.sessionId)
+        : undefined;
+
+    if (session === undefined) {
+      if (message.type !== "hello") {
+        this.sendMessage(connectionState.connection, {
+          type: "error",
+          code: "not_joined",
+          message: `Expected hello before "${message.type}"`,
+        });
+        this.closeConnection(connectionState.connection);
+        return;
+      }
+      this.handleHello(connectionState, message);
+      return;
+    }
+
+    if (message.type === "hello") {
+      this.sendMessage(connectionState.connection, {
+        type: "error",
+        code: "already_joined",
+        message: "Already joined",
+      });
+      return;
+    }
+
+    this.handleCommand(session, message);
+  }
+
+  private handleHello(connectionState: ConnectionState, message: HelloMessage): void {
+    const conn = connectionState.connection;
+    if (message.protocol !== PROTOCOL_VERSION) {
+      this.sendMessage(conn, { type: "reject", reason: "protocol_mismatch" });
+      this.closeConnection(conn);
+      return;
+    }
+
+    const onlineKeys = new Set<string>();
+    for (const session of this.sessions.values()) {
+      onlineKeys.add(session.participantKey);
+    }
+
+    let participantKey: string;
+    if (message.participantKey !== undefined) {
+      participantKey = message.participantKey;
+    } else {
+      do {
+        participantKey = `guest-${this.nextGuestSeq}`;
+        this.nextGuestSeq += 1;
+      } while (
+        onlineKeys.has(participantKey) ||
+        this.world.findByOwnerKey(participantKey) !== undefined
+      );
+    }
+
+    if (onlineKeys.has(participantKey)) {
+      this.sendMessage(conn, { type: "reject", reason: "participant_online" });
+      this.closeConnection(conn);
+      return;
+    }
+
+    const sessionId = `s${this.nextSessionSeq}`;
+    this.nextSessionSeq += 1;
+    const boundEntity = this.world.findByOwnerKey(participantKey);
+    const session = new SessionState(
+      sessionId,
+      participantKey,
+      boundEntity ?? null,
+      this.world.tick,
+      conn,
+    );
+    connectionState.sessionId = sessionId;
+    this.sessions.set(sessionId, session);
+
+    try {
+      this.game.onJoin?.(this.ctx, session.view);
+    } catch (error) {
+      this.logger.error("game onJoin threw", {
+        sessionId,
+        participantKey,
+        error: describeError(error),
+      });
+      this.sessions.delete(sessionId);
+      if (connectionState.sessionId === sessionId) {
+        connectionState.sessionId = null;
+      }
+      this.pendingCommands = this.pendingCommands.filter(
+        (command) => command.sessionId !== sessionId,
+      );
+      session.events = [];
+      session.queuedCommands = 0;
+      session.lastSent.clear();
+      this.sendMessage(conn, { type: "reject", reason: "join_failed" });
+      this.closeConnection(conn);
+      return;
+    }
+
+    session.needsFull = true;
+    this.sendMessage(conn, {
+      type: "welcome",
+      protocol: PROTOCOL_VERSION,
+      sessionId,
+      participantKey,
+      entityId: session.entityId,
+      tick: this.world.tick,
+      tickRate: this.tickRateValue,
+    });
+  }
+
+  private handleCommand(session: SessionState, message: CommandMessage): void {
+    session.queuedCommands += 1;
+    if (session.queuedCommands > this.maxCommandsPerTick) {
+      this.logger.debug("dropping command over per-tick limit", {
+        sessionId: session.sessionId,
+        command: message.name,
+        limit: this.maxCommandsPerTick,
+      });
+      return;
+    }
+    this.pendingCommands.push({
+      sessionId: session.sessionId,
+      name: message.name,
+      payload: message.payload,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tick
+  // ---------------------------------------------------------------------------
+
+  step(): void {
+    this.world.advanceTick();
+
+    const commands = this.pendingCommands;
+    this.pendingCommands = [];
+    for (const command of commands) {
+      const session = this.sessions.get(command.sessionId);
+      if (session === undefined) continue;
+      const handler = this.findCommandHandler(command.name);
+      if (handler === undefined) {
+        this.sendMessage(session.connection, {
+          type: "error",
+          code: "unknown_command",
+          message: `Unknown command "${command.name}"`,
+        });
+        continue;
+      }
+      try {
+        handler(this.ctx, session.view, command.payload);
+      } catch (error) {
+        this.logger.error("command handler threw", {
+          command: command.name,
+          sessionId: session.sessionId,
+          error: describeError(error),
+        });
+      }
+    }
+
+    for (const session of this.sessions.values()) {
+      session.queuedCommands = 0;
+    }
+
+    for (const system of this.game.systems ?? []) {
+      try {
+        system(this.ctx);
+      } catch (error) {
+        this.logger.error("system threw", { error: describeError(error) });
+      }
+    }
+
+    for (const session of this.sessions.values()) {
+      if (session.entityId !== null && !this.world.hasEntity(session.entityId)) {
+        session.entityId = null;
+      }
+    }
+
+    try {
+      this.syncAll();
+    } catch (error) {
+      this.logger.error("sync phase threw", { error: describeError(error) });
+    }
+  }
+
+  private findCommandHandler(name: string): CommandHandler | undefined {
+    const commands = this.game.commands;
+    if (commands === undefined || !Object.prototype.hasOwnProperty.call(commands, name)) {
+      return undefined;
+    }
+    const handler = commands[name];
+    return typeof handler === "function" ? handler : undefined;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Game context operations
+  // ---------------------------------------------------------------------------
+
+  private createContext(): GameContext {
+    const server = this;
+    return {
+      get world() {
+        return server.world;
+      },
+      get tick() {
+        return server.world.tick;
+      },
+      get dtMs() {
+        return server.dtMs;
+      },
+      get tickRate() {
+        return server.tickRate;
+      },
+      get worldId() {
+        return server.worldId;
+      },
+      listSessions() {
+        return server.listSessions();
+      },
+      getSession(sessionId: string) {
+        return server.sessions.get(sessionId)?.view;
+      },
+      bindEntity(sessionId: string, entityId: EntityId) {
+        server.bindEntity(sessionId, entityId);
+      },
+      unbindEntity(sessionId: string) {
+        server.unbindEntity(sessionId);
+      },
+      emitTo(sessionId: string, name: string, payload?: unknown) {
+        server.emitTo(sessionId, name, payload);
+      },
+      emitAll(name: string, payload?: unknown) {
+        server.emitAll(name, payload);
+      },
+    };
+  }
+
+  private bindEntity(sessionId: string, entityId: EntityId): void {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) {
+      throw new Error(`bindEntity: unknown session "${sessionId}"`);
+    }
+    if (!this.world.hasEntity(entityId)) {
+      throw new Error(`bindEntity: unknown entity ${entityId}`);
+    }
+    const ownerKey = this.world.getOwnerKey(entityId);
+    if (ownerKey !== undefined && ownerKey !== session.participantKey) {
+      throw new Error(
+        `bindEntity: entity ${entityId} is owned by "${ownerKey}", not "${session.participantKey}"`,
+      );
+    }
+    if (ownerKey === undefined) {
+      this.world.setOwnerKey(entityId, session.participantKey);
+    }
+    session.entityId = entityId;
+  }
+
+  private unbindEntity(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) {
+      throw new Error(`unbindEntity: unknown session "${sessionId}"`);
+    }
+    session.entityId = null;
+  }
+
+  private assertEventName(method: string, name: string): void {
+    if (typeof name !== "string" || name.length === 0) {
+      throw new Error(`${method}: event name must be a non-empty string`);
+    }
+  }
+
+  private emitTo(sessionId: string, name: string, payload?: unknown): void {
+    this.assertEventName("emitTo", name);
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    session.events.push(payload === undefined ? { name } : { name, payload });
+  }
+
+  private emitAll(name: string, payload?: unknown): void {
+    this.assertEventName("emitAll", name);
+    for (const session of this.sessions.values()) {
+      session.events.push(payload === undefined ? { name } : { name, payload });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Area-of-interest replication and delta sync
+  // ---------------------------------------------------------------------------
+
+  private syncAll(): void {
+    const snapshots = this.computeEntitySnapshots();
+    for (const session of [...this.sessions.values()]) {
+      try {
+        this.syncSession(session, snapshots);
+      } catch (error) {
+        this.logger.error("state sync threw for session", {
+          sessionId: session.sessionId,
+          error: describeError(error),
+        });
+      }
+    }
+  }
+
+  private computeEntitySnapshots(): Map<EntityId, EntitySnapshot> {
+    const previousVersions = this.entityVersions;
+    const nextVersions = new Map<EntityId, EntityVersionEntry>();
+    const snapshots = new Map<EntityId, EntitySnapshot>();
+
+    for (const eid of this.world.entityIds()) {
+      const kind = this.world.getKind(eid);
+      if (kind === undefined) continue;
+      const ownerKey = this.world.getOwnerKey(eid);
+      const rawTransform = this.world.getTransform(eid);
+      const transform = rawTransform
+        ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
+        : undefined;
+
+      const entries = this.world
+        .getComponentEntries(eid)
+        .filter(([type]) => type.replicated === true || type.replicated === "owner")
+        .sort(([left], [right]) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+
+      const components: Record<string, unknown> = {};
+      for (const [type, value] of entries) {
+        components[type.name] = value;
+      }
+
+      const canonical = stableStringify({
+        id: eid,
+        kind,
+        ownerKey: ownerKey ?? null,
+        transform: transform ?? null,
+        components,
+      });
+      const prior = previousVersions.get(eid);
+      const version =
+        prior !== undefined && prior.canonical === canonical
+          ? prior.version
+          : prior !== undefined
+            ? prior.version + 1
+            : 1;
+      nextVersions.set(eid, { version, canonical });
+
+      snapshots.set(eid, {
+        id: eid,
+        kind,
+        ...(ownerKey !== undefined ? { ownerKey } : {}),
+        ...(transform !== undefined ? { transform } : {}),
+        entries,
+        version,
+      });
+    }
+
+    this.entityVersions = nextVersions;
+    return snapshots;
+  }
+
+  private buildWireEntity(snapshot: EntitySnapshot, session: SessionState): WireEntity | null {
+    const components: Record<string, unknown> = {};
+    let includedCount = 0;
+    for (const [type, value] of snapshot.entries) {
+      if (type.replicated === true) {
+        components[type.name] = value;
+        includedCount += 1;
+      } else if (type.replicated === "owner" && snapshot.ownerKey === session.participantKey) {
+        components[type.name] = value;
+        includedCount += 1;
+      }
+    }
+
+    if (snapshot.transform === undefined && includedCount === 0) {
+      return null;
+    }
+    if (snapshot.transform !== undefined) {
+      return {
+        id: snapshot.id,
+        kind: snapshot.kind,
+        transform: {
+          x: snapshot.transform.x,
+          y: snapshot.transform.y,
+          space: snapshot.transform.space,
+        },
+        components,
+      };
+    }
+    return { id: snapshot.id, kind: snapshot.kind, components };
+  }
+
+  private syncSession(session: SessionState, snapshots: Map<EntityId, EntitySnapshot>): void {
+    const radius = this.viewRadius;
+    const radiusSquared = radius === Infinity ? Infinity : radius * radius;
+    const viewerTransform =
+      session.entityId !== null ? snapshots.get(session.entityId)?.transform : undefined;
+
+    const visible = new Map<EntityId, { wire: WireEntity; version: number }>();
+    for (const [eid, snapshot] of snapshots) {
+      let isVisible = false;
+      if (eid === session.entityId) {
+        isVisible = true;
+      } else if (snapshot.transform === undefined) {
+        isVisible = true;
+      } else if (
+        viewerTransform !== undefined &&
+        snapshot.transform.space === viewerTransform.space
+      ) {
+        const dx = snapshot.transform.x - viewerTransform.x;
+        const dy = snapshot.transform.y - viewerTransform.y;
+        if (dx * dx + dy * dy <= radiusSquared) {
+          isVisible = true;
+        }
+      }
+      if (!isVisible) continue;
+      const wire = this.buildWireEntity(snapshot, session);
+      if (wire !== null) {
+        visible.set(eid, { wire, version: snapshot.version });
+      }
+    }
+
+    const upsert: Record<string, WireEntity> = {};
+    const remove: EntityId[] = [];
+    let full = false;
+
+    if (session.needsFull) {
+      full = true;
+      session.needsFull = false;
+      session.lastSent.clear();
+      for (const [eid, entry] of visible) {
+        upsert[String(eid)] = entry.wire;
+        session.lastSent.set(eid, entry.version);
+      }
+    } else {
+      for (const [eid, entry] of visible) {
+        if (session.lastSent.get(eid) !== entry.version) {
+          upsert[String(eid)] = entry.wire;
+          session.lastSent.set(eid, entry.version);
+        }
+      }
+      for (const eid of [...session.lastSent.keys()]) {
+        if (!visible.has(eid)) {
+          remove.push(eid);
+          session.lastSent.delete(eid);
+        }
+      }
+      remove.sort((left, right) => left - right);
+    }
+
+    const pendingEvents = session.events;
+    if (
+      !full &&
+      Object.keys(upsert).length === 0 &&
+      remove.length === 0 &&
+      pendingEvents.length === 0
+    ) {
+      return;
+    }
+
+    const message: StateMessage = {
+      type: "state",
+      tick: this.world.tick,
+      upsert,
+      remove,
+    };
+    if (full) message.full = true;
+    if (pendingEvents.length > 0) {
+      message.events = pendingEvents;
+      session.events = [];
+    }
+    this.sendMessage(session.connection, message);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Wire I/O
+  // ---------------------------------------------------------------------------
+
+  private sendMessage(conn: ClientConnection, message: ServerMessage): void {
+    let encoded: string;
+    try {
+      encoded = encodeServerMessage(message);
+    } catch (error) {
+      this.logger.error("failed to encode server message", {
+        type: message.type,
+        error: describeError(error),
+      });
+      return;
+    }
+    try {
+      conn.send(encoded);
+    } catch (error) {
+      this.logger.error("failed to send server message", {
+        type: message.type,
+        connectionId: conn.id,
+        error: describeError(error),
+      });
+    }
+  }
+
+  private closeConnection(conn: ClientConnection, code?: number): void {
+    try {
+      if (code !== undefined) {
+        conn.close(code);
+      } else {
+        conn.close();
+      }
+    } catch (error) {
+      this.logger.error("failed to close connection", {
+        connectionId: conn.id,
+        error: describeError(error),
+      });
+    }
+  }
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sortForJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortForJson);
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      result[key] = sortForJson((value as Record<string, unknown>)[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
+function stableStringify(value: unknown): string {
+  return JSON.stringify(sortForJson(value));
+}
