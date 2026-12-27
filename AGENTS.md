@@ -31,9 +31,12 @@ src/game/         GameDefinition / GameContext / SessionInfo contracts (code-fir
 src/protocol/     Wire message types, zod inbound validation, outbound encoding
 src/persistence/  Snapshot serialize/validate/restore, MemoryWorldStore, FileWorldStore
 src/server/       WorldServer (authoritative runtime), WorldHost (ticker + autosave), WS gateway
-games/demo/       Minimal sample game used for validation (movement, orbs, score)
-tests/            Vitest suites (unit + in-memory server + real WebSocket integration)
-docs/             design.md, protocol.md
+games/demo/       Minimal sample game (movement, orbs, score)
+games/survival/   Survival Island validation game (code-first TS; spec in docs/survival-validation.md)
+clients/web/      Single-file browser reference client (no build step)
+tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival)
+docs/             design.md, protocol.md, survival-validation.md
+scripts/          smoke-client.ts
 ```
 
 ## Core model cheat sheet

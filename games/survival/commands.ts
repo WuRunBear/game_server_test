@@ -1,0 +1,485 @@
+/**
+ * Authoritative player command handlers. Payloads are validated defensively;
+ * invalid payloads are ignored (or answered with a notice), and every mutation
+ * is validated before anything is written so failures have no side effects.
+ */
+import type { EntityId } from "../../src/core/types.js";
+import type { CommandHandler, GameContext } from "../../src/game/definition.js";
+import {
+  Equipment,
+  Health,
+  Inventory,
+  Needs,
+  ResourceNode,
+} from "./components.js";
+import {
+  ATTACK_COOLDOWN_TICKS,
+  ATTACK_RANGE,
+  CHAT_MAX_LENGTH,
+  CRAFT_STATION_RANGE,
+  DEATH_DROP_COUNT,
+  DEATH_DROP_ITEM,
+  DRINK_COOLDOWN_TICKS,
+  DRINK_RANGE,
+  DRINK_THIRST_RESTORE,
+  FIST_DAMAGE,
+  GATHER_COOLDOWN_TICKS,
+  GATHER_RANGE,
+  getItem,
+  getRecipe,
+  INVENTORY_SLOTS,
+  isResourceKind,
+  ITEMS,
+  PLACE_MIN_ENTITY_DISTANCE,
+  PLACE_RANGE,
+  RESOURCE_DEFS,
+  type ResourceKind,
+} from "./content.js";
+import {
+  emitNotice,
+  getCooldowns,
+  getInventory,
+  getLivingPlayer,
+  isFiniteNumber,
+  isPlainObject,
+  nearestLivingEnemy,
+  setCooldowns,
+  setIntent,
+} from "./helpers.js";
+import { addItem, consumeInputs, hasInputs, removeItem } from "./inventory.js";
+import {
+  clamp,
+  DEFAULT_SPACE,
+  hasWaterWithin,
+  inBounds,
+  isTileWalkable,
+  SURVIVAL_MAP,
+} from "./map.js";
+
+function asObject(payload: unknown): Record<string, unknown> | null {
+  return isPlainObject(payload) ? payload : null;
+}
+
+// ---------------------------------------------------------------------------
+// move { dx, dy }
+// ---------------------------------------------------------------------------
+
+export const moveCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const { dx, dy } = data;
+  if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  let nx = dx;
+  let ny = dy;
+  const length = Math.hypot(dx, dy);
+  if (length > 1) {
+    nx = dx / length;
+    ny = dy / length;
+  }
+  setIntent(ctx.world, actor.eid, nx, ny);
+};
+
+// ---------------------------------------------------------------------------
+// gather { target? }
+// ---------------------------------------------------------------------------
+
+function findGatherTarget(
+  ctx: GameContext,
+  actor: ReturnType<typeof getLivingPlayer> & object,
+  explicitTarget: EntityId | null,
+): { eid: EntityId; kind: ResourceKind; depleted: boolean } | null {
+  const world = ctx.world;
+  if (explicitTarget !== null) {
+    if (!world.hasEntity(explicitTarget)) return null;
+    const kind = world.getKind(explicitTarget);
+    if (!isResourceKind(kind)) return null;
+    const node = world.getComponent(explicitTarget, ResourceNode);
+    if (!node) return null;
+    const transform = world.getTransform(explicitTarget);
+    if (!transform || transform.space !== actor.transform.space) return null;
+    const distance = Math.hypot(
+      transform.x - actor.transform.x,
+      transform.y - actor.transform.y,
+    );
+    if (distance > GATHER_RANGE) return null;
+    if (node.remaining <= 0) return { eid: explicitTarget, kind, depleted: true };
+    return { eid: explicitTarget, kind, depleted: false };
+  }
+
+  let bestEid: EntityId | null = null;
+  let bestKind: ResourceKind | null = null;
+  let bestDistance = Infinity;
+  for (const eid of world.query(ResourceNode)) {
+    const kind = world.getKind(eid);
+    if (!isResourceKind(kind)) continue;
+    const node = world.getComponent(eid, ResourceNode);
+    if (!node || node.remaining <= 0) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== actor.transform.space) continue;
+    const distance = Math.hypot(
+      transform.x - actor.transform.x,
+      transform.y - actor.transform.y,
+    );
+    if (distance > GATHER_RANGE) continue;
+    if (
+      distance < bestDistance ||
+      (distance === bestDistance && bestEid !== null && eid < bestEid)
+    ) {
+      bestEid = eid;
+      bestKind = kind;
+      bestDistance = distance;
+    }
+  }
+  if (bestEid === null || bestKind === null) return null;
+  return { eid: bestEid, kind: bestKind, depleted: false };
+}
+
+export const gatherCommand: CommandHandler = (ctx, session, payload) => {
+  let data: Record<string, unknown> | null = null;
+  if (payload !== undefined && payload !== null) {
+    data = asObject(payload);
+    if (!data) return;
+  }
+  let explicitTarget: EntityId | null = null;
+  if (data && "target" in data && data.target !== undefined) {
+    const target = data.target;
+    if (!Number.isInteger(target) || (target as number) <= 0) return;
+    explicitTarget = target as number;
+  }
+
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+
+  const cooldowns = getCooldowns(ctx.world, actor.eid);
+  if (ctx.tick < cooldowns.gatherReadyTick) {
+    emitNotice(ctx, session.sessionId, "warn", "采集冷却中");
+    return;
+  }
+
+  const found = findGatherTarget(ctx, actor, explicitTarget);
+  if (!found) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有可采集的资源");
+    return;
+  }
+  if (found.depleted) {
+    emitNotice(ctx, session.sessionId, "warn", "资源已耗尽");
+    return;
+  }
+
+  const def = RESOURCE_DEFS[found.kind];
+  if (def.requiresTool !== undefined && actor.equipment.tool !== def.requiresTool) {
+    emitNotice(ctx, session.sessionId, "warn", "需要斧头");
+    return;
+  }
+
+  const newInventory = addItem(actor.inventory, def.yields, 1);
+  if (newInventory === null) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+
+  const node = ctx.world.getComponent(found.eid, ResourceNode);
+  if (!node) return;
+  const remaining = node.remaining - 1;
+  const respawnAtTick = remaining <= 0 ? ctx.tick + def.respawnTicks : 0;
+  ctx.world.setComponent(found.eid, ResourceNode, { remaining, respawnAtTick });
+  ctx.world.setComponent(actor.eid, Inventory, newInventory);
+  setCooldowns(ctx.world, actor.eid, { gatherReadyTick: ctx.tick + GATHER_COOLDOWN_TICKS });
+  ctx.emitAll("gather", {
+    entityId: actor.eid,
+    kind: found.kind,
+    itemId: def.yields,
+    count: 1,
+  });
+};
+
+// ---------------------------------------------------------------------------
+// use { slot }
+// ---------------------------------------------------------------------------
+
+export const useCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const rawSlot = data.slot;
+  if (!Number.isInteger(rawSlot) || (rawSlot as number) < 0 || (rawSlot as number) >= INVENTORY_SLOTS) {
+    return;
+  }
+  const slotIndex = rawSlot as number;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const slot = actor.inventory.slots[slotIndex];
+  if (!slot) return;
+  const def = getItem(slot.itemId);
+  if (!def) return;
+
+  if (def.kind === "food") {
+    const newInventory = removeItem(actor.inventory, slot.itemId, 1);
+    if (!newInventory) return;
+    const needs = actor.needs;
+    const hunger = clamp(needs.hunger + (def.hunger ?? 0), 0, needs.maxHunger);
+    const thirst = clamp(needs.thirst + (def.thirst ?? 0), 0, needs.maxThirst);
+    ctx.world.setComponent(actor.eid, Needs, {
+      hunger,
+      maxHunger: needs.maxHunger,
+      thirst,
+      maxThirst: needs.maxThirst,
+    });
+    if (def.health !== undefined) {
+      const health = actor.health;
+      const current = clamp(health.current + def.health, 1, health.max);
+      ctx.world.setComponent(actor.eid, Health, { current, max: health.max });
+    }
+    ctx.world.setComponent(actor.eid, Inventory, newInventory);
+    emitNotice(ctx, session.sessionId, "info", `使用了${def.label}`);
+    return;
+  }
+
+  if (def.kind === "tool") {
+    const equipment = actor.equipment;
+    ctx.world.setComponent(actor.eid, Equipment, {
+      tool: def.toolType ?? def.id,
+      weapon: equipment.weapon,
+    });
+    emitNotice(ctx, session.sessionId, "info", `装备了${def.label}`);
+    return;
+  }
+
+  if (def.kind === "weapon") {
+    const equipment = actor.equipment;
+    ctx.world.setComponent(actor.eid, Equipment, {
+      tool: equipment.tool,
+      weapon: def.id,
+    });
+    emitNotice(ctx, session.sessionId, "info", `装备了${def.label}`);
+    return;
+  }
+
+  emitNotice(ctx, session.sessionId, "warn", "无法使用该物品");
+};
+
+// ---------------------------------------------------------------------------
+// craft { recipeId }
+// ---------------------------------------------------------------------------
+
+export const craftCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const recipeId = data.recipeId;
+  if (typeof recipeId !== "string") return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const recipe = getRecipe(recipeId);
+  if (!recipe) {
+    emitNotice(ctx, session.sessionId, "warn", "未知配方");
+    return;
+  }
+  if (!hasInputs(actor.inventory, recipe.inputs)) {
+    emitNotice(ctx, session.sessionId, "warn", "材料不足");
+    return;
+  }
+  if (recipe.station === "campfire") {
+    let nearCampfire = false;
+    for (const eid of ctx.world.findByKind("campfire")) {
+      const transform = ctx.world.getTransform(eid);
+      if (!transform || transform.space !== actor.transform.space) continue;
+      const d = Math.hypot(
+        transform.x - actor.transform.x,
+        transform.y - actor.transform.y,
+      );
+      if (d <= CRAFT_STATION_RANGE) {
+        nearCampfire = true;
+        break;
+      }
+    }
+    if (!nearCampfire) {
+      emitNotice(ctx, session.sessionId, "warn", "需要在篝火旁");
+      return;
+    }
+  }
+
+  // Validate output space before consuming any inputs (dry-run add).
+  if (addItem(actor.inventory, recipe.id, 1) === null) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+  const afterInputs = consumeInputs(actor.inventory, recipe.inputs);
+  if (afterInputs === null) {
+    emitNotice(ctx, session.sessionId, "warn", "材料不足");
+    return;
+  }
+  const withOutput = addItem(afterInputs, recipe.id, 1);
+  if (withOutput === null) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+  ctx.world.setComponent(actor.eid, Inventory, withOutput);
+  ctx.emitAll("craft", { entityId: actor.eid, recipeId });
+  emitNotice(ctx, session.sessionId, "info", `制作了${recipe.label}`);
+};
+
+// ---------------------------------------------------------------------------
+// place { slot, x, y }
+// ---------------------------------------------------------------------------
+
+export const placeCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const rawSlot = data.slot;
+  const x = data.x;
+  const y = data.y;
+  if (!Number.isInteger(rawSlot) || (rawSlot as number) < 0 || (rawSlot as number) >= INVENTORY_SLOTS) {
+    return;
+  }
+  if (!isFiniteNumber(x) || !isFiniteNumber(y)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const slot = actor.inventory.slots[rawSlot as number];
+  if (!slot) return;
+  const def = getItem(slot.itemId);
+  if (!def || def.kind !== "placeable" || def.placeKind === undefined) {
+    emitNotice(ctx, session.sessionId, "warn", "该物品无法放置");
+    return;
+  }
+  if (actor.transform.space !== DEFAULT_SPACE) {
+    emitNotice(ctx, session.sessionId, "warn", "这里无法放置");
+    return;
+  }
+  if (Math.hypot(x - actor.transform.x, y - actor.transform.y) > PLACE_RANGE) {
+    emitNotice(ctx, session.sessionId, "warn", "距离太远");
+    return;
+  }
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (!inBounds(SURVIVAL_MAP, tx, ty) || !isTileWalkable(SURVIVAL_MAP, tx, ty)) {
+    emitNotice(ctx, session.sessionId, "warn", "这里无法放置");
+    return;
+  }
+  const nearby = ctx.world.queryRadius(
+    actor.transform.space,
+    x,
+    y,
+    PLACE_MIN_ENTITY_DISTANCE,
+  );
+  for (const eid of nearby) {
+    if (eid === actor.eid) continue;
+    const transform = ctx.world.getTransform(eid);
+    if (!transform || transform.space !== actor.transform.space) continue;
+    emitNotice(ctx, session.sessionId, "warn", "这里无法放置");
+    return;
+  }
+  const newInventory = removeItem(actor.inventory, slot.itemId, 1);
+  if (newInventory === null) return;
+  ctx.world.setComponent(actor.eid, Inventory, newInventory);
+  const placedEid = ctx.world.createEntity(def.placeKind, {
+    transform: { x, y, space: actor.transform.space },
+  });
+  ctx.emitAll("placed", { entityId: placedEid, itemId: slot.itemId, x, y });
+};
+
+// ---------------------------------------------------------------------------
+// drink {}
+// ---------------------------------------------------------------------------
+
+export const drinkCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const cooldowns = getCooldowns(ctx.world, actor.eid);
+  if (ctx.tick < cooldowns.drinkReadyTick) {
+    emitNotice(ctx, session.sessionId, "warn", "饮水冷却中");
+    return;
+  }
+  if (
+    actor.transform.space !== DEFAULT_SPACE ||
+    !hasWaterWithin(SURVIVAL_MAP, actor.transform.x, actor.transform.y, DRINK_RANGE)
+  ) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有水源");
+    return;
+  }
+  const needs = actor.needs;
+  const thirst = Math.min(needs.maxThirst, needs.thirst + DRINK_THIRST_RESTORE);
+  ctx.world.setComponent(actor.eid, Needs, { ...needs, thirst });
+  setCooldowns(ctx.world, actor.eid, {
+    drinkReadyTick: ctx.tick + DRINK_COOLDOWN_TICKS,
+  });
+  ctx.emitAll("drink", { entityId: actor.eid, thirst });
+};
+
+// ---------------------------------------------------------------------------
+// attack {}
+// ---------------------------------------------------------------------------
+
+export const attackCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const cooldowns = getCooldowns(ctx.world, actor.eid);
+  if (ctx.tick < cooldowns.attackReadyTick) {
+    emitNotice(ctx, session.sessionId, "warn", "攻击冷却中");
+    return;
+  }
+  const enemy = nearestLivingEnemy(
+    ctx.world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    ATTACK_RANGE,
+  );
+  if (!enemy) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有敌人");
+    return;
+  }
+  const weaponId = actor.equipment.weapon;
+  const weaponDef = weaponId !== null ? ITEMS[weaponId] : undefined;
+  const damage =
+    weaponDef && typeof weaponDef.attack === "number" ? weaponDef.attack : FIST_DAMAGE;
+  const newCurrent = Math.max(0, enemy.health.current - damage);
+  ctx.world.setComponent(enemy.eid, Health, { current: newCurrent, max: enemy.health.max });
+  setCooldowns(ctx.world, actor.eid, {
+    attackReadyTick: ctx.tick + ATTACK_COOLDOWN_TICKS,
+  });
+  ctx.emitAll("hit", { by: actor.eid, target: enemy.eid, damage });
+
+  if (newCurrent <= 0) {
+    const transform = ctx.world.getTransform(enemy.eid);
+    const kind = ctx.world.getKind(enemy.eid) ?? enemy.kind;
+    const x = transform?.x ?? enemy.transform.x;
+    const y = transform?.y ?? enemy.transform.y;
+    ctx.world.destroyEntity(enemy.eid);
+    const inventory = getInventory(ctx.world, actor.eid);
+    const withMeat = addItem(inventory, DEATH_DROP_ITEM, DEATH_DROP_COUNT);
+    if (withMeat !== null) {
+      ctx.world.setComponent(actor.eid, Inventory, withMeat);
+    } else {
+      emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    }
+    ctx.emitAll("defeated", { by: actor.eid, kind, x, y });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// say { text }
+// ---------------------------------------------------------------------------
+
+export const sayCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const raw = data.text;
+  if (typeof raw !== "string") return;
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  if (cleaned.length === 0 || cleaned.length > CHAT_MAX_LENGTH) return;
+  ctx.emitAll("chat", { from: session.participantKey, text: cleaned });
+};
+
+export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
+  move: moveCommand,
+  gather: gatherCommand,
+  use: useCommand,
+  craft: craftCommand,
+  place: placeCommand,
+  drink: drinkCommand,
+  attack: attackCommand,
+  say: sayCommand,
+};

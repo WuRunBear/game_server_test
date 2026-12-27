@@ -1,17 +1,21 @@
 /**
- * Demo entrypoint: run the reference demo game as a persistent world over
- * WebSocket. Environment variables:
+ * Default server entrypoint: run a game as a persistent world over WebSocket.
+ *
+ * Environment variables:
+ *   GAME                     "survival" (default) or "demo"
  *   PORT                     listen port (default 3000)
  *   HOST                     listen host (default 0.0.0.0)
- *   WORLD_ID                 world/save id (default "demo")
+ *   WORLD_ID                 world/save id (default: game id, e.g. "survival-island")
  *   WORLD_DATA_DIR           snapshot directory (default "data/worlds")
  *   TICK_RATE                simulation ticks per second (default 20)
- *   VIEW_RADIUS              area-of-interest radius (default 32)
+ *   VIEW_RADIUS              area-of-interest radius (default: 32 demo, 24 survival)
  *   SAVE_INTERVAL_TICKS      auto-save cadence in ticks (default 1200; 0 disables)
  *   MAX_COMMANDS_PER_TICK    per-participant command budget per tick (default 8)
  */
 import { demoGame } from "../games/demo/index.js";
+import { survivalGame } from "../games/survival/index.js";
 import { createLogger } from "./core/logger.js";
+import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import { WorldHost } from "./server/host.js";
 import { WsGateway } from "./server/ws-gateway.js";
@@ -32,21 +36,29 @@ function envNumber(name: string, fallback: number): number {
   return parsed;
 }
 
+function pickGame(name: string): GameDefinition {
+  if (name === "survival") return survivalGame;
+  if (name === "demo") return demoGame;
+  throw new Error(`Unknown GAME "${name}" (expected "survival" or "demo")`);
+}
+
 async function main(): Promise<void> {
   const log = createLogger("main");
+  const gameName = process.env.GAME ?? "survival";
+  const game = pickGame(gameName);
   const port = envInt("PORT", 3000);
   const hostname = process.env.HOST ?? "0.0.0.0";
-  const worldId = process.env.WORLD_ID ?? "demo";
+  const worldId = process.env.WORLD_ID ?? game.id;
   const dataDir = process.env.WORLD_DATA_DIR ?? "data/worlds";
   const tickRate = envNumber("TICK_RATE", 20);
-  const viewRadius = envNumber("VIEW_RADIUS", 32);
+  const viewRadius = envNumber("VIEW_RADIUS", gameName === "survival" ? 24 : 32);
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
 
   const store = new FileWorldStore(dataDir);
   const host = await WorldHost.create({
     server: {
-      game: demoGame,
+      game,
       worldId,
       tickRate,
       viewRadius,
@@ -69,8 +81,9 @@ async function main(): Promise<void> {
     host: address.host,
     port: address.port,
     worldId,
-    gameId: demoGame.id,
+    gameId: game.id,
     tickRate,
+    viewRadius,
     resumedTick: host.tick,
   });
 

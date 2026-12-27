@@ -1,0 +1,529 @@
+/**
+ * Deterministic island map, tile helpers, collision and spawn planning for the
+ * survival validation game.
+ *
+ * Everything in this module is pure and deterministic: no shared mutable state,
+ * no Math.random, no wall-clock time. The map is generated from a fixed seed.
+ */
+
+export const MAP_WIDTH = 64;
+export const MAP_HEIGHT = 64;
+export const MAP_SEED = 0x15a1d0;
+
+export const TILE_WATER = 0;
+export const TILE_SAND = 1;
+export const TILE_GRASS = 2;
+export const TILE_FOREST = 3;
+export const TILE_ROCK = 4;
+
+export type TileType = 0 | 1 | 2 | 3 | 4;
+
+export const DEFAULT_SPACE = "default";
+export const PLAYER_RADIUS = 0.3;
+
+export const BIOMES: Readonly<Record<string, string>> = Object.freeze({
+  "0": "water",
+  "1": "sand",
+  "2": "grass",
+  "3": "forest",
+  "4": "rock",
+});
+
+export interface IslandMap {
+  readonly width: number;
+  readonly height: number;
+  /** Row-major tile ids: y * width + x. */
+  readonly tiles: TileType[];
+}
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface MapPayload {
+  width: number;
+  height: number;
+  tiles: number[];
+  biomes: Record<string, string>;
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic PRNG / hash / value noise
+// ---------------------------------------------------------------------------
+
+/** Mulberry32 seeded PRNG returning floats in [0, 1). */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Deterministic 32-bit integer hash of a few inputs, returned as uint32. */
+export function hash32(...values: number[]): number {
+  let h = 0x9e3779b9;
+  for (const value of values) {
+    h = (h ^ Math.imul(value | 0, 0x85ebca6b)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  }
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+function hash2(seed: number, x: number, y: number): number {
+  let h = (seed ^ Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+function smoothstep(t: number): number {
+  return t * t * (3 - 2 * t);
+}
+
+function valueNoise(seed: number, x: number, y: number, scale: number): number {
+  const gx = x / scale;
+  const gy = y / scale;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const tx = smoothstep(gx - x0);
+  const ty = smoothstep(gy - y0);
+  const v00 = hash2(seed, x0, y0);
+  const v10 = hash2(seed, x0 + 1, y0);
+  const v01 = hash2(seed, x0, y0 + 1);
+  const v11 = hash2(seed, x0 + 1, y0 + 1);
+  const top = v00 * (1 - tx) + v10 * tx;
+  const bottom = v01 * (1 - tx) + v11 * tx;
+  return top * (1 - ty) + bottom * ty;
+}
+
+// ---------------------------------------------------------------------------
+// Map generation
+// ---------------------------------------------------------------------------
+
+/**
+ * Generate the deterministic 64x64 island: water border, a noise-shaped
+ * coastline, a sand beach ring, and grass/forest/rock interior biomes.
+ */
+export function generateMap(seed: number = MAP_SEED): IslandMap {
+  const width = MAP_WIDTH;
+  const height = MAP_HEIGHT;
+  const tiles: TileType[] = new Array(width * height);
+  const cx = (width - 1) / 2;
+  const cy = (height - 1) / 2;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let tile: TileType;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        tile = TILE_WATER;
+      } else {
+        const dx = x - cx;
+        const dy = y - cy;
+        const dist = Math.hypot(dx, dy);
+        const coastNoise = valueNoise(seed ^ 0x1111, x, y, 13);
+        const shoreNoise = valueNoise(seed ^ 0x2222, x, y, 7);
+        const mountainNoise = valueNoise(seed ^ 0x3333, x, y, 9);
+
+        const edgeRadius = 25.5 + (coastNoise - 0.5) * 9;
+        const radial = dist / edgeRadius;
+        if (radial > 1) {
+          tile = TILE_WATER;
+        } else if (radial > 0.84 + (shoreNoise - 0.5) * 0.1) {
+          tile = TILE_SAND;
+        } else {
+          const elevation = mountainNoise * 0.85 + (1 - radial) * 0.25;
+          const moisture = shoreNoise * 0.65 + coastNoise * 0.35;
+          if (elevation > 0.72) {
+            tile = TILE_ROCK;
+          } else if (moisture > 0.56) {
+            tile = TILE_FOREST;
+          } else {
+            tile = TILE_GRASS;
+          }
+        }
+      }
+      tiles[y * width + x] = tile;
+    }
+  }
+
+  return { width, height, tiles };
+}
+
+/** The fixed survival island map (read-only data; never mutated). */
+export const SURVIVAL_MAP: IslandMap = generateMap(MAP_SEED);
+
+/** Build a fresh JSON-ready map event payload. */
+export function buildMapPayload(map: IslandMap = SURVIVAL_MAP): MapPayload {
+  return {
+    width: map.width,
+    height: map.height,
+    tiles: [...map.tiles],
+    biomes: { ...BIOMES },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tile queries
+// ---------------------------------------------------------------------------
+
+export function tileKey(tx: number, ty: number): string {
+  return `${tx},${ty}`;
+}
+
+export function tileKeyAtPosition(x: number, y: number): string {
+  return tileKey(Math.floor(x), Math.floor(y));
+}
+
+export function inBounds(map: IslandMap, tx: number, ty: number): boolean {
+  return tx >= 0 && ty >= 0 && tx < map.width && ty < map.height;
+}
+
+/** Tile at integer tile coordinates; out of bounds reads as water. */
+export function tileAt(map: IslandMap, tx: number, ty: number): TileType {
+  if (!inBounds(map, tx, ty)) return TILE_WATER;
+  return map.tiles[ty * map.width + tx] as TileType;
+}
+
+/** Tile containing continuous coordinates (x, y); out of bounds reads as water. */
+export function tileAtPosition(map: IslandMap, x: number, y: number): TileType {
+  return tileAt(map, Math.floor(x), Math.floor(y));
+}
+
+export function isTileWalkable(map: IslandMap, tx: number, ty: number): boolean {
+  return inBounds(map, tx, ty) && tileAt(map, tx, ty) !== TILE_WATER;
+}
+
+/**
+ * Whether an entity of `radius` can occupy continuous position (x, y): inside
+ * map bounds and all sampled points of its circle on non-water tiles.
+ */
+export function isPositionWalkable(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number = PLAYER_RADIUS,
+): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x - radius < 0 || y - radius < 0 || x + radius > map.width || y + radius > map.height) {
+    return false;
+  }
+  if (radius <= 0) return tileAtPosition(map, x, y) !== TILE_WATER;
+  const diagonal = radius * Math.SQRT1_2;
+  const samples: ReadonlyArray<readonly [number, number]> = [
+    [0, 0],
+    [radius, 0],
+    [-radius, 0],
+    [0, radius],
+    [0, -radius],
+    [diagonal, diagonal],
+    [-diagonal, diagonal],
+    [diagonal, -diagonal],
+    [-diagonal, -diagonal],
+  ];
+  for (const [ox, oy] of samples) {
+    if (tileAtPosition(map, x + ox, y + oy) === TILE_WATER) return false;
+  }
+  return true;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Move a point by (dx, dy) with grid collision: try the full step; when blocked
+ * try X-only then Y-only sliding; otherwise stay. Positions are clamped inside
+ * the map bounds.
+ */
+export function moveWithCollision(
+  map: IslandMap,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  radius: number = PLAYER_RADIUS,
+): Vec2 {
+  const safeX = clamp(Number.isFinite(x) ? x : 0, radius, map.width - radius);
+  const safeY = clamp(Number.isFinite(y) ? y : 0, radius, map.height - radius);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { x: safeX, y: safeY };
+  if (dx === 0 && dy === 0) return { x: safeX, y: safeY };
+
+  const targetX = safeX + dx;
+  const targetY = safeY + dy;
+  if (isPositionWalkable(map, targetX, targetY, radius)) {
+    return { x: targetX, y: targetY };
+  }
+  if (dx !== 0 && isPositionWalkable(map, targetX, safeY, radius)) {
+    return { x: targetX, y: safeY };
+  }
+  if (dy !== 0 && isPositionWalkable(map, safeX, targetY, radius)) {
+    return { x: safeX, y: targetY };
+  }
+  return { x: safeX, y: safeY };
+}
+
+// ---------------------------------------------------------------------------
+// Water lookup
+// ---------------------------------------------------------------------------
+
+/**
+ * Euclidean distance from (x, y) to the closest water tile square. Returns
+ * Infinity when the map has no water.
+ */
+export function nearestWaterDistance(map: IslandMap, x: number, y: number): number {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return Infinity;
+  let best = Infinity;
+  for (let ty = 0; ty < map.height; ty += 1) {
+    const rowOffset = ty * map.width;
+    for (let tx = 0; tx < map.width; tx += 1) {
+      if (map.tiles[rowOffset + tx] !== TILE_WATER) continue;
+      const closestX = Math.min(Math.max(x, tx), tx + 1);
+      const closestY = Math.min(Math.max(y, ty), ty + 1);
+      const dx = x - closestX;
+      const dy = y - closestY;
+      const d = Math.hypot(dx, dy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+export function hasWaterWithin(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number,
+): boolean {
+  return nearestWaterDistance(map, x, y) <= radius;
+}
+
+// ---------------------------------------------------------------------------
+// Spawn points
+// ---------------------------------------------------------------------------
+
+/** Nearest walkable tile to (targetTx, targetTy), deterministic tie-break. */
+export function findSpawnTile(
+  map: IslandMap,
+  targetTx: number = Math.floor(MAP_WIDTH / 2),
+  targetTy: number = Math.floor(MAP_HEIGHT / 2),
+): { tx: number; ty: number } {
+  let bestTx = -1;
+  let bestTy = -1;
+  let bestDistance = Infinity;
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      if (!isTileWalkable(map, tx, ty)) continue;
+      const dx = tx - targetTx;
+      const dy = ty - targetTy;
+      const d = dx * dx + dy * dy;
+      if (
+        d < bestDistance ||
+        (d === bestDistance && (ty < bestTy || (ty === bestTy && tx < bestTx)))
+      ) {
+        bestDistance = d;
+        bestTx = tx;
+        bestTy = ty;
+      }
+    }
+  }
+  if (bestTx < 0) throw new Error("findSpawnTile: map has no walkable tiles");
+  return { tx: bestTx, ty: bestTy };
+}
+
+/** Center of the island spawn tile in continuous tile coordinates. */
+export function spawnCenter(map: IslandMap = SURVIVAL_MAP): Vec2 {
+  const tile = findSpawnTile(map);
+  return { x: tile.tx + 0.5, y: tile.ty + 0.5 };
+}
+
+/**
+ * Deterministic ring/spiral offset for player index N (integer tile offset).
+ * Index 0 is the center, index 1..8 the first ring, etc.
+ */
+export function playerSpawnOffset(index: number): Vec2 {
+  if (!Number.isInteger(index) || index <= 0) return { x: 0, y: 0 };
+  let remaining = index - 1;
+  let ring = 1;
+  while (remaining >= 8 * ring) {
+    remaining -= 8 * ring;
+    ring += 1;
+  }
+  const sideLength = 2 * ring;
+  const side = Math.floor(remaining / sideLength);
+  const k = remaining % sideLength;
+  if (side === 0) return { x: -ring + k, y: -ring };
+  if (side === 1) return { x: ring, y: -ring + k };
+  if (side === 2) return { x: ring - k, y: ring };
+  return { x: -ring, y: ring - k };
+}
+
+function nearestWalkableCenter(map: IslandMap, x: number, y: number): Vec2 {
+  let best: Vec2 = { x: 0.5, y: 0.5 };
+  let bestDistance = Infinity;
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      if (!isTileWalkable(map, tx, ty)) continue;
+      const cx = tx + 0.5;
+      const cy = ty + 0.5;
+      const d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = { x: cx, y: cy };
+      }
+    }
+  }
+  return best;
+}
+
+/** Walkable deterministic spawn position for the Nth player. */
+export function playerSpawnPosition(map: IslandMap, index: number): Vec2 {
+  const base = spawnCenter(map);
+  const offset = playerSpawnOffset(index);
+  const desired = { x: base.x + offset.x, y: base.y + offset.y };
+  if (isPositionWalkable(map, desired.x, desired.y, PLAYER_RADIUS)) return desired;
+  return nearestWalkableCenter(map, desired.x, desired.y);
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic spawn planning (resources, boars, wolves)
+// ---------------------------------------------------------------------------
+
+export interface ResourceSpawnSpec {
+  kind: string;
+  count: number;
+  biomes: readonly number[];
+}
+
+export interface ResourceSpawn {
+  kind: string;
+  x: number;
+  y: number;
+}
+
+function shuffleInPlace<T>(items: T[], rng: () => number): void {
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = items[i] as T;
+    items[i] = items[j] as T;
+    items[j] = tmp;
+  }
+}
+
+/** Deterministically place resources on matching walkable tiles (all distinct). */
+export function planResourceSpawns(
+  map: IslandMap,
+  specs: readonly ResourceSpawnSpec[],
+): ResourceSpawn[] {
+  const rng = mulberry32((MAP_SEED ^ 0x51a7e5) >>> 0);
+  const used = new Set<string>();
+  const result: ResourceSpawn[] = [];
+
+  for (const spec of specs) {
+    if (spec.count <= 0) continue;
+    const candidates: Vec2[] = [];
+    for (let ty = 0; ty < map.height; ty += 1) {
+      for (let tx = 0; tx < map.width; tx += 1) {
+        const tile = tileAt(map, tx, ty);
+        if (!spec.biomes.includes(tile)) continue;
+        const key = tileKey(tx, ty);
+        if (used.has(key)) continue;
+        candidates.push({ x: tx + 0.5, y: ty + 0.5 });
+      }
+    }
+    shuffleInPlace(candidates, rng);
+    const take = Math.min(spec.count, candidates.length);
+    for (let i = 0; i < take; i += 1) {
+      const pos = candidates[i] as Vec2;
+      used.add(tileKeyAtPosition(pos.x, pos.y));
+      result.push({ kind: spec.kind, x: pos.x, y: pos.y });
+    }
+  }
+  return result;
+}
+
+export interface BoarPlanOptions {
+  /** Minimum distance from the island spawn center (default 12). */
+  minDistanceFromSpawn?: number;
+  /** Tile keys that should not be used (e.g. resource tiles). */
+  excludeTiles?: ReadonlySet<string>;
+}
+
+/** Deterministic boar spawn positions on grass/forest tiles. */
+export function planBoarSpawns(
+  map: IslandMap,
+  count: number,
+  options: BoarPlanOptions = {},
+): Vec2[] {
+  const rng = mulberry32((MAP_SEED ^ 0xb0a2) >>> 0);
+  const center = spawnCenter(map);
+  const minDistance = options.minDistanceFromSpawn ?? 12;
+  const excluded = options.excludeTiles;
+  const candidates: Vec2[] = [];
+
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      const tile = tileAt(map, tx, ty);
+      if (tile !== TILE_GRASS && tile !== TILE_FOREST) continue;
+      if (excluded?.has(tileKey(tx, ty))) continue;
+      const x = tx + 0.5;
+      const y = ty + 0.5;
+      if (Math.hypot(x - center.x, y - center.y) < minDistance) continue;
+      candidates.push({ x, y });
+    }
+  }
+  shuffleInPlace(candidates, rng);
+  return candidates.slice(0, Math.max(0, count));
+}
+
+/**
+ * Deterministically pick wolf spawn positions: forest tiles at least
+ * `minPlayerDistance` from every player position. Prefers tiles not occupied
+ * (excluded); falls back to occupied forest tiles that still satisfy range.
+ */
+export function planWolfSpawns(
+  map: IslandMap,
+  playerPositions: ReadonlyArray<Vec2>,
+  count: number,
+  seed: number,
+  options: {
+    minPlayerDistance: number;
+    excludeTiles?: ReadonlySet<string>;
+  },
+): Vec2[] {
+  const rng = mulberry32(seed >>> 0);
+  const excluded = options.excludeTiles;
+  const free: Vec2[] = [];
+  const occupied: Vec2[] = [];
+
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      if (tileAt(map, tx, ty) !== TILE_FOREST) continue;
+      const x = tx + 0.5;
+      const y = ty + 0.5;
+      let farEnough = true;
+      for (const player of playerPositions) {
+        if (Math.hypot(x - player.x, y - player.y) < options.minPlayerDistance) {
+          farEnough = false;
+          break;
+        }
+      }
+      if (!farEnough) continue;
+      if (excluded?.has(tileKey(tx, ty))) occupied.push({ x, y });
+      else free.push({ x, y });
+    }
+  }
+
+  shuffleInPlace(free, rng);
+  shuffleInPlace(occupied, rng);
+  const result = free.slice(0, Math.max(0, count));
+  if (result.length < count) {
+    result.push(...occupied.slice(0, count - result.length));
+  }
+  return result;
+}

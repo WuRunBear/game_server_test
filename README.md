@@ -12,7 +12,9 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Interest management & delta sync** — per-client AOI filtering (same `space`, `viewRadius`), global entities, own entity always visible, `"owner"`-only components, per-entity versioning, first-state `full` + subsequent `upsert`/`remove`/`events`.
 - **Versioned wire protocol v1** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; full spec in [`docs/protocol.md`](docs/protocol.md).
 - **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes (`FileWorldStore`) and in-memory store for tests, auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
-- **Reference demo game** (`games/demo`) — four players share a bounded arena, move via the `move` command and collect orbs; used to validate the kernel end to end.
+- **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
+- **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
+- **Browser reference client** (`clients/web/index.html`) — single-file Canvas client (no build step or dependencies) that speaks protocol v1 and plays the survival game.
 
 Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [`AGENTS.md`](AGENTS.md).
 
@@ -20,28 +22,39 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 130+ unit/integration/e2e tests (vitest)
+pnpm test          # 177 unit/integration/e2e tests (vitest)
 pnpm typecheck
 pnpm build
 
-pnpm start         # run the demo world on ws://0.0.0.0:3000
+# Terminal 1: run the survival island world on ws://0.0.0.0:3000
+pnpm start
+# Terminal 2: serve the browser reference client
+pnpm serve:client  # http://localhost:5173 -> connect to ws://localhost:3000
+# Optional scripted smoke test against the demo game (start with GAME=demo):
 pnpm tsx scripts/smoke-client.ts ws://127.0.0.1:3000 alice
 ```
+
+`pnpm start` runs the Survival Island validation game by default. Set `GAME=demo` for the minimal demo arena. Stop with `SIGINT`/`SIGTERM`: the server closes connections and flushes a final snapshot before exiting. Restarting with the same `WORLD_ID`/`WORLD_DATA_DIR` restores entities, tick and game state; participants reusing their `participantKey` automatically resume their owned entities and inventories.
 
 Environment for `pnpm start`:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `GAME` | `survival` | Built-in game: `survival` or `demo` |
 | `PORT` | `3000` | WebSocket listen port |
 | `HOST` | `0.0.0.0` | Bind address |
-| `WORLD_ID` | `demo` | World id (also snapshot filename) |
+| `WORLD_ID` | game id (`survival-island`/`demo`) | World id (also snapshot filename) |
 | `WORLD_DATA_DIR` | `data/worlds` | Snapshot directory |
 | `TICK_RATE` | `20` | Simulation ticks per second |
-| `VIEW_RADIUS` | `32` | Interest radius in world units (may be `Infinity` via code) |
+| `VIEW_RADIUS` | `24` survival / `32` demo | Interest radius in world units |
 | `SAVE_INTERVAL_TICKS` | `1200` | Auto-save cadence in ticks (`0` disables) |
 | `MAX_COMMANDS_PER_TICK` | `8` | Per-participant command budget between ticks |
 
-Stop with `SIGINT`/`SIGTERM`: the server closes connections and flushes a final snapshot before exiting. Restarting with the same `WORLD_ID`/`WORLD_DATA_DIR` restores entities, tick and game state; participants reusing their `participantKey` automatically resume their owned entities.
+## Survival Island at a glance
+
+- Walk with WASD/arrows to gather `driftwood` and `stone` (hand), craft an `axe`/`spear`/`campfire`, chop trees with the axe, gather `berry`, drink near water, cook `raw_meat` at a campfire, place campfires, fight boars (and wolves at night), chat with other participants.
+- Commands: `move`, `gather`, `use`, `craft`, `place`, `drink`, `attack`, `say`. Events: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
+- Server is authoritative: clients only send commands; entities are replicated via AOI with owner-only inventory; everything (resources, structures, players, clock, stats) is persisted in snapshots.
 
 ## Writing a game
 
@@ -100,9 +113,11 @@ src/game/         GameDefinition / GameContext / SessionInfo contracts
 src/protocol/     Protocol v1 messages + zod inbound validation
 src/persistence/  Snapshot serialize/validate/restore, memory + atomic file stores
 src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, ClientConnection
-games/demo/       Reference demo game
-tests/            Unit, in-memory server, host/persistence, real WebSocket e2e
-docs/             design.md, protocol.md
+games/demo/       Minimal demo game (kernel tests + smallest example)
+games/survival/   Survival Island validation game (code-first TS)
+clients/web/      Single-file browser reference client
+tests/            Kernel unit/integration/e2e + tests/survival
+docs/             design.md, protocol.md, survival-validation.md
 scripts/          smoke-client.ts
 ```
 

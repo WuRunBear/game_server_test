@@ -1,0 +1,451 @@
+import { describe, expect, it } from "vitest";
+import {
+  ALL_COMPONENTS,
+  ActionCooldowns,
+  BOAR_COUNT,
+  buildContentPayload,
+  buildMapPayload,
+  Dead,
+  EnemyBrain,
+  Equipment,
+  findSpawnTile,
+  generateMap,
+  hasWaterWithin,
+  Health,
+  HuntCycle,
+  Intent,
+  Inventory,
+  isPositionWalkable,
+  isTileWalkable,
+  ITEMS,
+  MAP_HEIGHT,
+  MAP_SEED,
+  MAP_WIDTH,
+  moveWithCollision,
+  Needs,
+  nearestWaterDistance,
+  planBoarSpawns,
+  planResourceSpawns,
+  PLAYER_RADIUS,
+  playerSpawnOffset,
+  playerSpawnPosition,
+  PlayerInfo,
+  RECIPES,
+  RESOURCE_DEFS,
+  RESOURCE_SPAWN_SPECS,
+  ResourceNode,
+  spawnCenter,
+  SURVIVAL_MAP,
+  survivalGame,
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_ROCK,
+  TILE_SAND,
+  TILE_WATER,
+  tileAt,
+  tileAtPosition,
+  tileKeyAtPosition,
+  WorldClock,
+  type IslandMap,
+  type TileType,
+} from "../../games/survival/index.js";
+import { createEmptyInventory, addItem, consumeInputs, countItem, removeItem } from "../../games/survival/inventory.js";
+
+function fixtureMap(rows: number[][]): IslandMap {
+  const width = rows[0]!.length;
+  const height = rows.length;
+  const tiles: TileType[] = [];
+  for (const row of rows) {
+    for (const value of row) tiles.push(value as TileType);
+  }
+  return { width, height, tiles };
+}
+
+describe("survival map", () => {
+  it("is deterministic and has the expected dimensions and biomes", () => {
+    const mapA = generateMap(MAP_SEED);
+    const mapB = generateMap(MAP_SEED);
+    expect(mapA.width).toBe(64);
+    expect(mapA.height).toBe(64);
+    expect(mapA.tiles).toHaveLength(64 * 64);
+    expect(mapA.tiles).toEqual(mapB.tiles);
+    expect(mapA).toEqual(SURVIVAL_MAP);
+
+    const payloadA = buildMapPayload();
+    const payloadB = buildMapPayload();
+    expect(payloadA).toEqual(payloadB);
+    expect(payloadA.width).toBe(MAP_WIDTH);
+    expect(payloadA.height).toBe(MAP_HEIGHT);
+    expect(payloadA.tiles).toHaveLength(MAP_WIDTH * MAP_HEIGHT);
+    expect(payloadA.biomes).toEqual({
+      "0": "water",
+      "1": "sand",
+      "2": "grass",
+      "3": "forest",
+      "4": "rock",
+    });
+    // Payload arrays are fresh copies, not shared mutable references.
+    payloadA.tiles[0] = 999;
+    expect(payloadA.tiles[0]).not.toBe(SURVIVAL_MAP.tiles[0]);
+  });
+
+  it("has a sensible island layout with water border and all biomes", () => {
+    const counts = [0, 0, 0, 0, 0];
+    for (const tile of SURVIVAL_MAP.tiles) counts[tile] = (counts[tile] ?? 0) + 1;
+    expect(counts[TILE_WATER]).toBeGreaterThan(1000);
+    expect(counts[TILE_SAND]).toBeGreaterThan(200);
+    expect(counts[TILE_GRASS]).toBeGreaterThan(200);
+    expect(counts[TILE_FOREST]).toBeGreaterThan(300);
+    expect(counts[TILE_ROCK]).toBeGreaterThan(100);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(64 * 64);
+
+    // Entire outer border is water.
+    for (let i = 0; i < 64; i += 1) {
+      expect(tileAt(SURVIVAL_MAP, i, 0)).toBe(TILE_WATER);
+      expect(tileAt(SURVIVAL_MAP, i, 63)).toBe(TILE_WATER);
+      expect(tileAt(SURVIVAL_MAP, 0, i)).toBe(TILE_WATER);
+      expect(tileAt(SURVIVAL_MAP, 63, i)).toBe(TILE_WATER);
+    }
+    expect(tileAt(SURVIVAL_MAP, -1, 10)).toBe(TILE_WATER);
+    expect(tileAt(SURVIVAL_MAP, 64, 10)).toBe(TILE_WATER);
+  });
+
+  it("spawns on walkable land near the center with distinct walkable player offsets", () => {
+    const spawnTile = findSpawnTile(SURVIVAL_MAP, 32, 32);
+    expect(spawnTile).toEqual({ tx: 32, ty: 32 });
+    expect(isTileWalkable(SURVIVAL_MAP, spawnTile.tx, spawnTile.ty)).toBe(true);
+    const center = spawnCenter(SURVIVAL_MAP);
+    expect(center).toEqual({ x: 32.5, y: 32.5 });
+
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i += 1) {
+      const offset = playerSpawnOffset(i);
+      expect(Number.isInteger(offset.x)).toBe(true);
+      expect(Number.isInteger(offset.y)).toBe(true);
+      const pos = playerSpawnPosition(SURVIVAL_MAP, i);
+      expect(isPositionWalkable(SURVIVAL_MAP, pos.x, pos.y, PLAYER_RADIUS)).toBe(true);
+      expect(tileAtPosition(SURVIVAL_MAP, pos.x, pos.y)).not.toBe(TILE_WATER);
+      const key = `${pos.x},${pos.y}`;
+      if (i < 9) expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
+    expect(playerSpawnPosition(SURVIVAL_MAP, 0)).not.toEqual(
+      playerSpawnPosition(SURVIVAL_MAP, 1),
+    );
+  });
+
+  it("plans deterministic resources on matching biome tiles without duplicates", () => {
+    const spawns = planResourceSpawns(SURVIVAL_MAP, RESOURCE_SPAWN_SPECS);
+    const again = planResourceSpawns(SURVIVAL_MAP, RESOURCE_SPAWN_SPECS);
+    expect(spawns).toEqual(again);
+
+    const byKind: Record<string, number> = {};
+    const tiles = new Set<string>();
+    for (const spawn of spawns) {
+      byKind[spawn.kind] = (byKind[spawn.kind] ?? 0) + 1;
+      const tx = Math.floor(spawn.x);
+      const ty = Math.floor(spawn.y);
+      const key = tileKeyAtPosition(spawn.x, spawn.y);
+      expect(tiles.has(key)).toBe(false);
+      tiles.add(key);
+      expect(isTileWalkable(SURVIVAL_MAP, tx, ty)).toBe(true);
+      const tile = tileAt(SURVIVAL_MAP, tx, ty);
+      if (spawn.kind === "tree") {
+        expect(tile).toBe(TILE_FOREST);
+      } else if (spawn.kind === "stone") {
+        expect(tile).toBe(TILE_ROCK);
+      } else if (spawn.kind === "driftwood") {
+        expect(tile).toBe(TILE_SAND);
+      } else if (spawn.kind === "berry_bush") {
+        expect([TILE_GRASS, TILE_FOREST]).toContain(tile);
+      } else {
+        throw new Error(`unexpected resource kind ${spawn.kind}`);
+      }
+      // Placed at a tile center.
+      expect(spawn.x).toBe(tx + 0.5);
+      expect(spawn.y).toBe(ty + 0.5);
+    }
+    expect(byKind).toEqual({ tree: 35, driftwood: 12, stone: 12, berry_bush: 15 });
+  });
+
+  it("plans boars deterministically on grass/forest away from spawn", () => {
+    const spawns = planBoarSpawns(SURVIVAL_MAP, BOAR_COUNT);
+    expect(spawns).toEqual(planBoarSpawns(SURVIVAL_MAP, BOAR_COUNT));
+    expect(spawns).toHaveLength(6);
+    const center = spawnCenter(SURVIVAL_MAP);
+    const tiles = new Set<string>();
+    for (const spawn of spawns) {
+      const tile = tileAtPosition(SURVIVAL_MAP, spawn.x, spawn.y);
+      expect([TILE_GRASS, TILE_FOREST]).toContain(tile);
+      expect(isTileWalkable(SURVIVAL_MAP, Math.floor(spawn.x), Math.floor(spawn.y))).toBe(true);
+      expect(Math.hypot(spawn.x - center.x, spawn.y - center.y)).toBeGreaterThanOrEqual(12);
+      const key = tileKeyAtPosition(spawn.x, spawn.y);
+      expect(tiles.has(key)).toBe(false);
+      tiles.add(key);
+    }
+  });
+
+  it("handles grid collision, sliding and bounds clamping", () => {
+    // 5x5 island with a single water hole at (2,2).
+    const holeMap = fixtureMap([
+      [0, 0, 0, 0, 0],
+      [0, 2, 2, 2, 0],
+      [0, 2, 0, 2, 0],
+      [0, 2, 2, 2, 0],
+      [0, 0, 0, 0, 0],
+    ]);
+    expect(isPositionWalkable(holeMap, 1.5, 2.5, 0.3)).toBe(true);
+    expect(isPositionWalkable(holeMap, 2.5, 2.5, 0.3)).toBe(false);
+
+    // Moving straight into water stays put.
+    const blocked = moveWithCollision(holeMap, 1.5, 2.5, 0.6, 0, 0.3);
+    expect(blocked).toEqual({ x: 1.5, y: 2.5 });
+
+    // Diagonal into the water corner slides along X first.
+    const slideX = moveWithCollision(holeMap, 1.5, 1.5, 0.5, 0.5, 0.3);
+    expect(slideX.x).toBeCloseTo(2.0, 5);
+    expect(slideX.y).toBeCloseTo(1.5, 5);
+    expect(isPositionWalkable(holeMap, slideX.x, slideX.y, 0.3)).toBe(true);
+
+    // Fixture where X-only is blocked but Y-only is free.
+    const yMap = fixtureMap([
+      [0, 0, 0, 0, 0],
+      [0, 2, 0, 2, 0],
+      [0, 2, 2, 2, 0],
+      [0, 2, 2, 2, 0],
+      [0, 0, 0, 0, 0],
+    ]);
+    const slideY = moveWithCollision(yMap, 1.5, 1.5, 0.5, 0.5, 0.3);
+    expect(slideY.x).toBeCloseTo(1.5, 5);
+    expect(slideY.y).toBeCloseTo(2.0, 5);
+
+    // Bounds clamp on the real map.
+    const clamped = moveWithCollision(SURVIVAL_MAP, 100, 100, 0, 0, PLAYER_RADIUS);
+    expect(clamped.x).toBeLessThanOrEqual(MAP_WIDTH);
+    expect(clamped.y).toBeLessThanOrEqual(MAP_HEIGHT);
+    expect(clamped.x).toBeGreaterThanOrEqual(0);
+    expect(clamped.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it("never walks into water on the real map and finds water distance", () => {
+    // Find a land tile adjacent to water.
+    let shore: { tx: number; ty: number; wx: number; wy: number } | null = null;
+    for (let ty = 1; ty < 63 && shore === null; ty += 1) {
+      for (let tx = 1; tx < 63 && shore === null; tx += 1) {
+        if (!isTileWalkable(SURVIVAL_MAP, tx, ty)) continue;
+        const dirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ];
+        for (const [dx, dy] of dirs) {
+          if (!isTileWalkable(SURVIVAL_MAP, tx + dx!, ty + dy!)) {
+            shore = { tx, ty, wx: tx + dx!, wy: ty + dy! };
+            break;
+          }
+        }
+      }
+    }
+    expect(shore).not.toBeNull();
+    const s = shore!;
+    const start = { x: s.tx + 0.5, y: s.ty + 0.5 };
+    const dirX = Math.sign(s.wx - s.tx);
+    const dirY = Math.sign(s.wy - s.ty);
+    let pos = { ...start };
+    for (let i = 0; i < 30; i += 1) {
+      pos = moveWithCollision(SURVIVAL_MAP, pos.x, pos.y, dirX * 0.225, dirY * 0.225, 0.3);
+      expect(tileAtPosition(SURVIVAL_MAP, pos.x, pos.y)).not.toBe(TILE_WATER);
+      expect(isPositionWalkable(SURVIVAL_MAP, pos.x, pos.y, 0.3)).toBe(true);
+    }
+    // Cannot reach the water tile center.
+    expect(tileAtPosition(SURVIVAL_MAP, pos.x, pos.y)).not.toBe(TILE_WATER);
+
+    // Water lookup: deep center is far from water; shore tile is within 2.0.
+    const center = spawnCenter(SURVIVAL_MAP);
+    expect(nearestWaterDistance(SURVIVAL_MAP, center.x, center.y)).toBeGreaterThan(2);
+    expect(hasWaterWithin(SURVIVAL_MAP, center.x, center.y, 2)).toBe(false);
+    expect(hasWaterWithin(SURVIVAL_MAP, s.tx + 0.5, s.ty + 0.5, 2.0)).toBe(true);
+    expect(hasWaterWithin(SURVIVAL_MAP, s.wx + 0.5, s.wy + 0.5, 2.0)).toBe(true);
+  });
+});
+
+describe("survival content", () => {
+  it("defines all items, recipes and resource tuning per spec", () => {
+    expect(ITEMS.wood).toMatchObject({ label: "木头", stack: 20, kind: "material" });
+    expect(ITEMS.stone).toMatchObject({ label: "石头", stack: 20, kind: "material" });
+    expect(ITEMS.berry).toMatchObject({
+      label: "浆果",
+      stack: 10,
+      kind: "food",
+      hunger: 12,
+      thirst: 4,
+    });
+    expect(ITEMS.raw_meat).toMatchObject({
+      label: "生肉",
+      stack: 10,
+      kind: "food",
+      hunger: 18,
+      health: -5,
+    });
+    expect(ITEMS.cooked_meat).toMatchObject({
+      label: "熟肉",
+      stack: 10,
+      kind: "food",
+      hunger: 40,
+      health: 10,
+    });
+    expect(ITEMS.axe).toMatchObject({ label: "斧头", stack: 1, kind: "tool", toolType: "axe" });
+    expect(ITEMS.spear).toMatchObject({
+      label: "长矛",
+      stack: 1,
+      kind: "weapon",
+      attack: 12,
+    });
+    expect(ITEMS.campfire).toMatchObject({
+      label: "篝火",
+      stack: 3,
+      kind: "placeable",
+      placeKind: "campfire",
+    });
+
+    expect(RECIPES).toHaveLength(4);
+    const recipe = (id: string) => RECIPES.find((r) => r.id === id);
+    expect(recipe("axe")?.inputs).toEqual({ wood: 2, stone: 1 });
+    expect(recipe("spear")?.inputs).toEqual({ wood: 2, stone: 1 });
+    expect(recipe("campfire")?.inputs).toEqual({ wood: 3, stone: 2 });
+    expect(recipe("cooked_meat")?.inputs).toEqual({ raw_meat: 1 });
+    expect(recipe("cooked_meat")?.station).toBe("campfire");
+    expect(recipe("axe")?.station).toBeUndefined();
+    expect(recipe("axe")?.label).toBe("斧头");
+
+    expect(RESOURCE_DEFS.tree).toMatchObject({
+      yields: "wood",
+      max: 3,
+      respawnTicks: 600,
+      requiresTool: "axe",
+    });
+    expect(RESOURCE_DEFS.stone).toMatchObject({ yields: "stone", max: 2, respawnTicks: 400 });
+    expect(RESOURCE_DEFS.driftwood).toMatchObject({
+      yields: "wood",
+      max: 2,
+      respawnTicks: 300,
+    });
+    expect(RESOURCE_DEFS.berry_bush).toMatchObject({
+      yields: "berry",
+      max: 3,
+      respawnTicks: 240,
+    });
+
+    const payload = buildContentPayload();
+    expect(payload.items.wood?.label).toBe("木头");
+    expect(payload.items.cooked_meat?.label).toBe("熟肉");
+    expect(payload.recipes.find((r) => r.id === "cooked_meat")?.station).toBe("campfire");
+    expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
+  });
+
+  it("registers all components with the exact replication/persistence policies", () => {
+    const policy = (name: string) => {
+      const found = ALL_COMPONENTS.find((c) => c.name === name);
+      expect(found, `component ${name} registered`).toBeDefined();
+      return found!;
+    };
+    expect(policy("PlayerInfo")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Health")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Needs")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Inventory")).toMatchObject({ replicated: "owner", persist: true });
+    expect(policy("Equipment")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("ResourceNode")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("WorldClock")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("HuntCycle")).toMatchObject({ replicated: false, persist: true });
+    expect(policy("Intent")).toMatchObject({ replicated: false, persist: false });
+    expect(policy("Dead")).toMatchObject({ replicated: false, persist: true });
+    expect(policy("ActionCooldowns")).toMatchObject({ replicated: false, persist: false });
+    expect(policy("EnemyBrain")).toMatchObject({ replicated: false, persist: false });
+    expect(ALL_COMPONENTS).toHaveLength(12);
+    expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
+    expect([
+      PlayerInfo,
+      Health,
+      Needs,
+      Inventory,
+      Equipment,
+      ResourceNode,
+      WorldClock,
+      HuntCycle,
+      Intent,
+      Dead,
+      ActionCooldowns,
+      EnemyBrain,
+    ]).toEqual([...ALL_COMPONENTS]);
+  });
+});
+
+describe("inventory helpers", () => {
+  it("stacks by maxStack and validates capacity atomically", () => {
+    const empty = createEmptyInventory();
+    expect(empty.slots).toHaveLength(8);
+    expect(empty.slots.every((slot) => slot === null)).toBe(true);
+
+    const wood25 = addItem(empty, "wood", 25);
+    expect(wood25).not.toBeNull();
+    expect(wood25!.slots[0]).toEqual({ itemId: "wood", count: 20 });
+    expect(wood25!.slots[1]).toEqual({ itemId: "wood", count: 5 });
+    expect(countItem(wood25!, "wood")).toBe(25);
+    // Input not mutated.
+    expect(empty.slots.every((slot) => slot === null)).toBe(true);
+
+    // Max-stack-1 items take one slot each.
+    const twoAxes = addItem(empty, "axe", 2);
+    expect(twoAxes).not.toBeNull();
+    expect(twoAxes!.slots[0]).toEqual({ itemId: "axe", count: 1 });
+    expect(twoAxes!.slots[1]).toEqual({ itemId: "axe", count: 1 });
+
+    // Filling all 8 slots with full wood stacks rejects an extra wood.
+    let full = empty;
+    for (let i = 0; i < 8; i += 1) {
+      const next = addItem(full, "wood", 20);
+      expect(next).not.toBeNull();
+      full = next!;
+    }
+    expect(addItem(full, "wood", 1)).toBeNull();
+    expect(countItem(full, "wood")).toBe(160);
+
+    // Partial stack room still accepts up to capacity, then rejects.
+    let nearlyFull = empty;
+    for (let i = 0; i < 7; i += 1) {
+      nearlyFull = addItem(nearlyFull, "wood", 20)!;
+    }
+    nearlyFull = addItem(nearlyFull, "wood", 19)!;
+    const lastWood = addItem(nearlyFull, "wood", 1);
+    expect(lastWood).not.toBeNull();
+    expect(addItem(lastWood!, "wood", 1)).toBeNull();
+  });
+
+  it("removes items and consumes recipe inputs without partial mutation", () => {
+    let inv = createEmptyInventory();
+    inv = addItem(inv, "wood", 25)!;
+    inv = addItem(inv, "stone", 3)!;
+
+    const removed = removeItem(inv, "wood", 22);
+    expect(removed).not.toBeNull();
+    expect(countItem(removed!, "wood")).toBe(3);
+    expect(countItem(removed!, "stone")).toBe(3);
+    expect(countItem(inv, "wood")).toBe(25);
+
+    expect(removeItem(inv, "wood", 26)).toBeNull();
+    expect(removeItem(inv, "berry", 1)).toBeNull();
+
+    const consumed = consumeInputs(inv, { wood: 2, stone: 1 });
+    expect(consumed).not.toBeNull();
+    expect(countItem(consumed!, "wood")).toBe(23);
+    expect(countItem(consumed!, "stone")).toBe(2);
+    expect(countItem(inv, "wood")).toBe(25);
+
+    // Missing one input -> null and original untouched.
+    const failed = consumeInputs(inv, { wood: 2, stone: 10 });
+    expect(failed).toBeNull();
+    expect(countItem(inv, "wood")).toBe(25);
+    expect(countItem(inv, "stone")).toBe(3);
+  });
+});

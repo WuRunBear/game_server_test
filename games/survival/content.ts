@@ -1,0 +1,308 @@
+/**
+ * Static content and tuning for the survival island game (code-first, no JSON).
+ */
+import {
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_ROCK,
+  TILE_SAND,
+  type ResourceSpawnSpec,
+} from "./map.js";
+
+// ---------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------
+
+export type ItemKind = "material" | "food" | "tool" | "weapon" | "placeable";
+
+export interface ItemDef {
+  id: string;
+  label: string;
+  stack: number;
+  kind: ItemKind;
+  /** Food effects. */
+  hunger?: number;
+  thirst?: number;
+  health?: number;
+  /** Tool type (e.g. "axe" required for trees). */
+  toolType?: string;
+  /** Weapon damage. */
+  attack?: number;
+  /** Entity kind placed by a placeable item. */
+  placeKind?: string;
+}
+
+export const ITEMS: Readonly<Record<string, ItemDef>> = {
+  wood: { id: "wood", label: "木头", stack: 20, kind: "material" },
+  stone: { id: "stone", label: "石头", stack: 20, kind: "material" },
+  berry: {
+    id: "berry",
+    label: "浆果",
+    stack: 10,
+    kind: "food",
+    hunger: 12,
+    thirst: 4,
+  },
+  raw_meat: {
+    id: "raw_meat",
+    label: "生肉",
+    stack: 10,
+    kind: "food",
+    hunger: 18,
+    health: -5,
+  },
+  cooked_meat: {
+    id: "cooked_meat",
+    label: "熟肉",
+    stack: 10,
+    kind: "food",
+    hunger: 40,
+    health: 10,
+  },
+  axe: {
+    id: "axe",
+    label: "斧头",
+    stack: 1,
+    kind: "tool",
+    toolType: "axe",
+  },
+  spear: {
+    id: "spear",
+    label: "长矛",
+    stack: 1,
+    kind: "weapon",
+    attack: 12,
+  },
+  campfire: {
+    id: "campfire",
+    label: "篝火",
+    stack: 3,
+    kind: "placeable",
+    placeKind: "campfire",
+  },
+};
+
+export function getItem(itemId: string): ItemDef | undefined {
+  return Object.prototype.hasOwnProperty.call(ITEMS, itemId) ? ITEMS[itemId] : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Recipes
+// ---------------------------------------------------------------------------
+
+export interface RecipeDef {
+  id: string;
+  label: string;
+  inputs: Record<string, number>;
+  station?: "campfire";
+}
+
+export const RECIPES: readonly RecipeDef[] = [
+  { id: "axe", label: "斧头", inputs: { wood: 2, stone: 1 } },
+  { id: "spear", label: "长矛", inputs: { wood: 2, stone: 1 } },
+  { id: "campfire", label: "篝火", inputs: { wood: 3, stone: 2 } },
+  { id: "cooked_meat", label: "熟肉", inputs: { raw_meat: 1 }, station: "campfire" },
+];
+
+export function getRecipe(recipeId: string): RecipeDef | undefined {
+  return RECIPES.find((recipe) => recipe.id === recipeId);
+}
+
+export function buildContentPayload(): {
+  items: Record<string, ItemDef>;
+  recipes: Array<{ id: string; label: string; inputs: Record<string, number>; station?: string }>;
+} {
+  const items: Record<string, ItemDef> = {};
+  for (const [id, def] of Object.entries(ITEMS)) {
+    items[id] = { ...def };
+  }
+  const recipes = RECIPES.map((recipe) => ({
+    id: recipe.id,
+    label: recipe.label,
+    inputs: { ...recipe.inputs },
+    ...(recipe.station !== undefined ? { station: recipe.station } : {}),
+  }));
+  return { items, recipes };
+}
+
+// ---------------------------------------------------------------------------
+// Resources
+// ---------------------------------------------------------------------------
+
+export type ResourceKind = "tree" | "stone" | "driftwood" | "berry_bush";
+
+export interface ResourceDef {
+  kind: ResourceKind;
+  label: string;
+  yields: string;
+  max: number;
+  respawnTicks: number;
+  requiresTool?: string;
+  biomes: readonly number[];
+  count: number;
+}
+
+export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
+  tree: {
+    kind: "tree",
+    label: "树",
+    yields: "wood",
+    max: 3,
+    respawnTicks: 600,
+    requiresTool: "axe",
+    biomes: [TILE_FOREST],
+    count: 35,
+  },
+  stone: {
+    kind: "stone",
+    label: "石头",
+    yields: "stone",
+    max: 2,
+    respawnTicks: 400,
+    biomes: [TILE_ROCK],
+    count: 12,
+  },
+  driftwood: {
+    kind: "driftwood",
+    label: "浮木",
+    yields: "wood",
+    max: 2,
+    respawnTicks: 300,
+    biomes: [TILE_SAND],
+    count: 12,
+  },
+  berry_bush: {
+    kind: "berry_bush",
+    label: "浆果丛",
+    yields: "berry",
+    max: 3,
+    respawnTicks: 240,
+    biomes: [TILE_GRASS, TILE_FOREST],
+    count: 15,
+  },
+};
+
+export function isResourceKind(kind: string | undefined): kind is ResourceKind {
+  return kind !== undefined && Object.prototype.hasOwnProperty.call(RESOURCE_DEFS, kind);
+}
+
+export const RESOURCE_SPAWN_ORDER: readonly ResourceKind[] = [
+  "tree",
+  "driftwood",
+  "stone",
+  "berry_bush",
+];
+
+export const RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] = RESOURCE_SPAWN_ORDER.map(
+  (kind) => {
+    const def = RESOURCE_DEFS[kind];
+    return { kind: def.kind, count: def.count, biomes: def.biomes };
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Enemies
+// ---------------------------------------------------------------------------
+
+export type EnemyKind = "boar" | "wolf";
+
+export interface EnemyDef {
+  kind: EnemyKind;
+  label: string;
+  health: number;
+  damage: number;
+  attackCooldownTicks: number;
+  attackRange: number;
+  aggroRadius: number;
+  speed: number;
+  wanderSpeed: number;
+  wanderRadius: number;
+  wanderIntervalTicks: number;
+}
+
+export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
+  boar: {
+    kind: "boar",
+    label: "野猪",
+    health: 40,
+    damage: 6,
+    attackCooldownTicks: 10,
+    attackRange: 1.3,
+    aggroRadius: 6,
+    speed: 2.6,
+    wanderSpeed: 1.2,
+    wanderRadius: 6,
+    wanderIntervalTicks: 80,
+  },
+  wolf: {
+    kind: "wolf",
+    label: "狼",
+    health: 30,
+    damage: 8,
+    attackCooldownTicks: 10,
+    attackRange: 1.3,
+    aggroRadius: 11,
+    speed: 3.8,
+    wanderSpeed: 1.2,
+    wanderRadius: 6,
+    wanderIntervalTicks: 80,
+  },
+};
+
+export const BOAR_COUNT = 6;
+export const WOLF_SPAWN_COUNT = 2;
+export const WOLF_MIN_PLAYER_DISTANCE = 10;
+
+export function isEnemyKind(kind: string | undefined): kind is EnemyKind {
+  return kind === "boar" || kind === "wolf";
+}
+
+export function getEnemyDef(kind: string | undefined): EnemyDef | undefined {
+  return isEnemyKind(kind) ? ENEMY_DEFS[kind] : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Tuning
+// ---------------------------------------------------------------------------
+
+export const INVENTORY_SLOTS = 8;
+
+export const PLAYER_MAX_HEALTH = 100;
+export const PLAYER_START_HUNGER = 70;
+export const PLAYER_START_THIRST = 70;
+export const PLAYER_MAX_HUNGER = 100;
+export const PLAYER_MAX_THIRST = 100;
+
+export const MOVE_SPEED = 4.5;
+
+export const HUNGER_DECAY_PER_SEC = 0.35;
+export const THIRST_DECAY_PER_SEC = 0.45;
+export const STARVATION_DAMAGE_PER_SEC = 2;
+export const REGEN_THRESHOLD = 40;
+export const REGEN_PER_SEC = 0.5;
+
+export const DAY_LENGTH_TICKS = 1200;
+export const NIGHT_START_TIME_OF_DAY = 0.7;
+
+export const PLAYER_RESPAWN_TICKS = 60;
+
+export const GATHER_RANGE = 2.2;
+export const GATHER_COOLDOWN_TICKS = 10;
+
+export const CRAFT_STATION_RANGE = 3.0;
+
+export const PLACE_RANGE = 3.0;
+export const PLACE_MIN_ENTITY_DISTANCE = 0.8;
+
+export const DRINK_RANGE = 2.0;
+export const DRINK_COOLDOWN_TICKS = 20;
+export const DRINK_THIRST_RESTORE = 30;
+
+export const ATTACK_RANGE = 2.5;
+export const ATTACK_COOLDOWN_TICKS = 10;
+export const FIST_DAMAGE = 3;
+
+export const CHAT_MAX_LENGTH = 120;
+
+export const DEATH_DROP_ITEM = "raw_meat";
+export const DEATH_DROP_COUNT = 1;
