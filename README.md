@@ -52,6 +52,8 @@ Environment for `pnpm start`:
 
 ## Survival Island at a glance
 
+![Survival Island browser client preview](docs/screenshots/survival-preview.png)
+
 - Walk with WASD/arrows to gather `driftwood` and `stone` (hand), craft an `axe`/`spear`/`campfire`, chop trees with the axe, gather `berry`, drink near water, cook `raw_meat` at a campfire, place campfires, fight boars (and wolves at night), chat with other participants.
 - Commands: `move`, `gather`, `use`, `craft`, `place`, `drink`, `attack`, `say`. Events: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
 - Server is authoritative: clients only send commands; entities are replicated via AOI with owner-only inventory; everything (resources, structures, players, clock, stats) is persisted in snapshots.
