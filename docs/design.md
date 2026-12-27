@@ -1,0 +1,182 @@
+# Design: persistent world server kernel
+
+## Goal
+
+Build a **client-independent, continuously running, saveable/restorable virtual
+world server** that multiple participants can join at the same time.
+
+The kernel is headless. Clients are external (e.g. a Godot game) and speak the
+versioned wire protocol in `docs/protocol.md`. Game logic is **code-first
+TypeScript**: no JSON content DSL, no visual editor metadata, no rendering.
+
+## Boundary: kernel vs game
+
+**Kernel (`src/core`, `src/protocol`, `src/server`, `src/persistence`)**
+
+- World state: entities, typed code components, optional 2D transforms + spatial index.
+- Fixed-tick simulation loop and ordered systems.
+- Sessions/participants, owner binding, join/leave lifecycle.
+- Authoritative command intake, per-tick rate limiting, input envelope validation.
+- Area-of-interest filtering and per-client delta state sync.
+- Snapshot persistence (atomic file store + in-memory store), save/restore.
+- Wire protocol v1 + WebSocket gateway.
+
+**Game module (`games/<name>`)**
+
+- Component definitions, systems, command handlers, join/leave hooks, initial content.
+- Everything about a particular game's rules/content/maps lives here as TS code.
+
+The kernel must not contain gameplay concepts (items, combat, quests, maps
+generation, needs, etc.) and must not require a JSON config DSL. Game modules
+register with the kernel through `GameDefinition` (`src/game/definition.ts`).
+
+## Core model
+
+- `ComponentType<T>` is a frozen token from `defineComponent(name, { replicated })`.
+  `replicated` is `false` (server-only), `true` (visible to all viewers), or
+  `"owner"` (visible only to the owning participant).
+- `World` stores entities (`id`, `kind`, optional `ownerKey`, optional 2D
+  `transform {x,y,space}`) and components in `Map`s. Entity ids are monotonic
+  and never reused. Owner keys are unique across live entities.
+- Component values and game state must be JSON-serializable whenever they need
+  to be replicated or persisted.
+- Entities with a transform are spatial; entities without one are global.
+- `SpatialIndex` is a spatial hash rebuilt from transforms; never persisted.
+
+## Tick semantics (`WorldServer.step`)
+
+Every tick has a fixed `dtMs = 1000 / tickRate` (default tickRate 20).
+
+1. `world.advanceTick()` — tick counter increments.
+2. Drain queued client commands in arrival order and call matching handlers.
+   - Each participant may queue at most `maxCommandsPerTick` (default 8)
+     commands between steps; excess commands are dropped (logged).
+   - Unknown command names send `error {code:"unknown_command"}` to that session.
+   - A throwing handler is logged; the tick continues.
+3. Run `game.systems` in declared order. A throwing system is logged; remaining
+   systems still run.
+4. Sync phase: unbind sessions whose entity vanished, rebuild replicated entity
+   wire states, compute per-session visibility/deltas, send `state` messages.
+5. Reset per-tick command counters.
+
+Join/leave are processed synchronously when the transport delivers/disconnects
+a connection (between steps). `connectedAtTick` is the world tick at that moment.
+
+## Sessions and ownership
+
+- A connection must send `hello` first. `participantKey` is optional; when
+  absent the server generates a guest key and returns it in `welcome`.
+- Duplicate active participant key → `reject {reason:"participant_online"}`.
+- On accepted join:
+  1. A session is allocated (`sessionId`, `participantKey`, `connectedAtTick`).
+  2. If the world already has an entity whose `ownerKey === participantKey`
+     (e.g. persisted before a restart), it is bound automatically.
+  3. `game.onJoin(ctx, session)` runs. The game may create/spawn an entity and
+     call `ctx.bindEntity(sessionId, eid)` (sets `ownerKey = participantKey`).
+  4. `welcome` is sent with the current `entityId` (or null).
+- On disconnect: `game.onLeave(ctx, session)` runs; the session is removed.
+  The kernel does **not** destroy the participant's entity. If the game wants
+  ephemeral avatars it destroys/cleans them in `onLeave`; otherwise the entity
+  stays in the world and is rebound on the next join with the same key.
+- If a bound entity is destroyed during a tick, the session becomes unbound
+  (`entityId = null`); the game can spawn a replacement and bind it.
+
+## Visibility, interest and state sync
+
+- Viewer = the session's bound entity if it exists and has a transform.
+- Visible set:
+  - all entities with a transform in the viewer's `space` within
+    `viewRadius` (Euclidean, inclusive; `Infinity` = whole space);
+  - all global entities (no transform);
+  - the viewer's own bound entity, always.
+- If a session has no bound transform (or no bound entity), it sees global
+  entities plus its own bound entity only.
+- For each visible entity, the server builds a `WireEntity` containing `id`,
+  `kind`, `transform` (if present), and replicated components:
+  - `replicated: true` components always included;
+  - `replicated: "owner"` components included only when
+    `entity.ownerKey === session.participantKey`.
+- Per-entity wire states are rebuilt each sync and compared with the previous
+  serialized form to bump an internal version.
+- First state after join: `full: true`, all currently visible entities.
+- Later syncs: `upsert` only entities newly visible or whose version changed;
+  `remove` ids that left visibility or were destroyed. `state` is skipped when
+  there is nothing to send and no queued events.
+- Queued events (`emitTo` / `emitAll`) are attached to that session's next
+  `state` message (`events`). An event-only sync still sends a `state` message
+  with empty upsert/remove.
+- Errors in tick processing never crash the loop; malformed client frames send
+  `error` and close the connection.
+
+## Persistence
+
+Snapshot document (`src/persistence/types.ts`):
+
+```jsonc
+{
+  "format": "persistent-world-snapshot",
+  "version": 1,
+  "worldId": "demo",
+  "gameId": "demo",
+  "tick": 123,
+  "nextEntityId": 42,
+  "savedAt": 1767000000000,
+  "entities": [
+    {
+      "id": 1,
+      "kind": "player",
+      "ownerKey": "alice",
+      "transform": { "x": 0, "y": 0, "space": "default" },
+      "components": { "Score": { "value": 3 } }
+    }
+  ],
+  "gameState": { } // optional result of game.saveState(world)
+}
+```
+
+- `serializeWorld(world, { worldId, gameId, gameState?, now? })` builds a detached
+  plain-JSON snapshot.
+- `validateSnapshot(raw, { worldId?, gameId? })` validates the envelope,
+  version, required fields and expected ids; throws `SnapshotValidationError`
+  on any problem. Corrupt or mismatched snapshots are never silently discarded
+  or overwritten.
+- `restoreWorld(world, snapshot)` requires an empty world; restores entities
+  with their original ids/components/transforms/owners, tick and nextEntityId.
+  Every component name in the snapshot must be registered on the world (game
+  components are registered by `WorldServer`; unregistered names throw).
+- `WorldStore` has two implementations:
+  - `MemoryWorldStore`: in-memory JSON round-trip, for tests.
+  - `FileWorldStore(dir)`: one JSON file per world id (`<worldId>.json`),
+    writes serialized through a queue, written to a temp file in the same
+    directory and atomically renamed; `load` returns null only on ENOENT and
+    throws on unreadable/corrupt data.
+- On startup (`WorldHost.create`):
+  - if a snapshot exists → validate, create the world from it, call
+    `game.restoreState(world, gameState)` (when `gameState !== undefined`);
+    `onCreate` is not called.
+  - if no snapshot → create a fresh world and call `game.onCreate(world)`.
+- `WorldHost` owns the real-time fixed ticker, optional auto-save every
+  `saveIntervalTicks` ticks, `saveNow()`, and `stop()` (stops the ticker; when a
+  store is configured and `saveOnStop` is true, flushes a final save).
+- Auto-save serializes synchronously on the tick thread (v0 tradeoff) and
+  writes asynchronously through the store; save failures are logged and never
+  crash the tick loop. Explicit `saveNow()` rejects on failure.
+
+## Protocol summary
+
+See `docs/protocol.md` for message examples. Message types:
+
+- Client → server: `hello`, `command`, `ping`.
+- Server → client: `welcome`, `reject`, `state`, `pong`, `error`.
+
+Text frames are limited to `maxMessageBytes` (default 65536). `state` uses
+per-session deltas as described above, keyed by entity id (JSON object keys are
+strings).
+
+## Replication non-goals in v0
+
+- No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
+- No auth/accounts beyond participant keys; TLS and account systems belong to
+  deployment/gateway layers or a later slice.
+- No multi-process sharding; one `WorldHost` runs one world instance.
+- No offline progression; restored worlds resume from the saved tick.
