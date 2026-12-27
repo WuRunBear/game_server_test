@@ -3,7 +3,12 @@ import {
   SPEED,
   TICK_MS,
   WORLD_SIZE,
+  type Action,
+  type Game,
+  type Gateway,
   type Move,
+  type PlayerView,
+  type Scenario,
   type SavedPlayer,
   type Snapshot,
   type WorldSave,
@@ -12,6 +17,7 @@ import {
 type Session = {
   player: SavedPlayer;
   lastSeq: number;
+  lastAction: number;
   dx: number;
   dy: number;
 };
@@ -24,22 +30,39 @@ function clamp(value: number): number {
   return Math.max(0, Math.min(WORLD_SIZE, value));
 }
 
-export class World {
+function position({ id, x, y }: PlayerView): PlayerView {
+  return { id, x, y };
+}
+
+export class World implements Gateway {
+  private readonly game?: { id: string; instance: Game };
   private readonly worldId: string;
   private tick = 0;
   private readonly playersByHash = new Map<string, SavedPlayer>();
   private readonly online = new Map<string, Session>();
 
-  constructor(worldId: string, saved?: WorldSave) {
+  constructor(worldId: string, saved?: WorldSave, scenario?: Scenario) {
     if (!worldId.trim()) throw new Error("Invalid world ID");
     this.worldId = worldId;
-    if (saved === undefined) return;
-    if (saved.version !== 1 || saved.worldId !== worldId) {
-      throw new Error("Incompatible world save");
+    if (saved) {
+      if (saved.worldId !== worldId ||
+          (scenario ? saved.version !== 2 || saved.game.id !== scenario.id : saved.version !== 1)) {
+        throw new Error("Incompatible world save or scenario");
+      }
+      this.tick = saved.tick;
+      for (const { id, tokenHash, x, y } of saved.players) {
+        this.playersByHash.set(tokenHash, { id, tokenHash, x, y });
+      }
     }
-    this.tick = saved.tick;
-    for (const { id, tokenHash, x, y } of saved.players) {
-      this.playersByHash.set(tokenHash, { id, tokenHash, x, y });
+    if (scenario) {
+      this.game = {
+        id: scenario.id,
+        instance: scenario.create({
+          tick: this.tick,
+          playerIds: saved?.players.map(player => player.id) ?? [],
+          ...(saved?.game && { saved: saved.game.state }),
+        }),
+      };
     }
   }
 
@@ -49,6 +72,7 @@ export class World {
       token = randomBytes(32).toString("hex");
       const tokenHash = hashToken(token);
       player = { id: randomUUID(), tokenHash, x: WORLD_SIZE / 2, y: WORLD_SIZE / 2 };
+      this.game?.instance.createPlayer(player.id);
       this.playersByHash.set(tokenHash, player);
     } else {
       if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
@@ -59,7 +83,7 @@ export class World {
       if (this.online.has(saved.id)) throw new Error("Player already online");
       player = saved;
     }
-    this.online.set(player.id, { player, lastSeq: 0, dx: 0, dy: 0 });
+    this.online.set(player.id, { player, lastSeq: 0, lastAction: 0, dx: 0, dy: 0 });
     return { playerId: player.id, token };
   }
 
@@ -84,6 +108,28 @@ export class World {
     return true;
   }
 
+  act(playerId: string, action: Action) {
+    const tick = this.tick;
+    const session = this.online.get(playerId);
+    if (!session) return { tick, code: "not_joined" };
+    if (!this.game) return { tick, code: "no_game" };
+    if (!Number.isSafeInteger(action.seq) || action.seq <= session.lastAction) {
+      return { tick, code: "stale_action" };
+    }
+    // An accepted sequence is spent even when the game denies the request.
+    session.lastAction = action.seq;
+    const code = this.game.instance.act(tick, position(session.player), action);
+    return { tick, code };
+  }
+
+  personal(playerId: string) {
+    return this.online.has(playerId) ? this.game?.instance.personal(playerId) : undefined;
+  }
+
+  private positions() {
+    return Array.from(this.online.values(), session => position(session.player));
+  }
+
   step(): void {
     this.tick++;
     for (const session of this.online.values()) {
@@ -93,22 +139,25 @@ export class World {
       session.dx = 0;
       session.dy = 0;
     }
+    this.game?.instance.step(this.tick, this.positions());
   }
 
   snapshot(): Snapshot {
     return {
       worldId: this.worldId,
       tick: this.tick,
-      players: Array.from(this.online.values(), ({ player: { id, x, y } }) => ({ id, x, y })),
+      players: this.positions(),
+      ...(this.game && { game: { id: this.game.id, state: this.game.instance.view() } }),
     };
   }
 
   save(): WorldSave {
-    return {
-      version: 1,
+    const base = {
       worldId: this.worldId,
       tick: this.tick,
       players: Array.from(this.playersByHash.values(), (player) => ({ ...player })),
     };
+    if (!this.game) return { ...base, version: 1 };
+    return { ...base, version: 2, game: { id: this.game.id, state: this.game.instance.save() } };
   }
 }

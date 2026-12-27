@@ -1,12 +1,34 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { WORLD_SIZE, type SavedPlayer, type Store, type WorldSave } from "./contracts.js";
 
+function validId(id: unknown): boolean {
+  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
+}
+
 export function assertWorldId(worldId: string): void {
-  if (typeof worldId !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(worldId)) {
+  if (!validId(worldId)) {
     throw new Error("Invalid world ID. Use 1–64 ASCII letters, digits, underscores or hyphens.");
   }
+  if (process.platform === "win32" && /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(worldId)) {
+    throw new Error("World ID is a reserved Windows device name");
+  }
+}
+
+async function checkFilename(file: string): Promise<void> {
+  try {
+    if (basename(await realpath(file)) !== basename(file)) throw new Error("World ID case mismatch");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+function isStateObject(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return (prototype === Object.prototype || prototype === null) &&
+    !("toJSON" in value && typeof value.toJSON === "function");
 }
 
 function inBounds(value: number): boolean {
@@ -15,7 +37,7 @@ function inBounds(value: number): boolean {
 
 function validate(value: unknown, worldId: string): WorldSave {
   const record = value as Partial<WorldSave> | null;
-  if (record?.version !== 1) throw new Error("Unsupported world save version");
+  if (record?.version !== 1 && record?.version !== 2) throw new Error("Unsupported world save version");
   if (record.worldId !== worldId) throw new Error("World ID mismatch");
   const { tick, players } = record;
   if (typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < 0 || !Array.isArray(players)) {
@@ -38,7 +60,13 @@ function validate(value: unknown, worldId: string): WorldSave {
     hashes.add(tokenHash);
     saved.push({ id, tokenHash, x, y });
   }
-  return { version: 1, worldId, tick, players: saved };
+  if (record.version === 1) {
+    if ("game" in record) throw new Error("Version 1 saves cannot contain game data");
+    return { version: 1, worldId, tick, players: saved };
+  }
+  const { game } = record;
+  if (!game || !validId(game.id) || !isStateObject(game.state)) throw new Error("Invalid saved game");
+  return { version: 2, worldId, tick, players: saved, game: { id: game.id, state: game.state } };
 }
 
 export class FileStore implements Store {
@@ -84,6 +112,7 @@ export class FileStore implements Store {
       const temp = `${this.file}.${randomUUID()}.tmp`;
       try {
         await writeFile(temp, text, { flag: "wx", mode: 0o600, flush: true });
+        if (process.platform === "win32") await checkFilename(this.file);
         await rename(temp, this.file);
       } catch (error) {
         await rm(temp, { force: true }).catch(() => undefined);

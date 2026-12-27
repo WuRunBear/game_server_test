@@ -8,32 +8,58 @@ export interface Move {
   y: number;
 }
 
+export interface Action {
+  seq: number;
+  name: string;
+  target?: string;
+}
+
 export interface PlayerView {
   id: string;
   x: number;
   y: number;
 }
 
-export interface Snapshot {
-  worldId: string;
-  tick: number;
-  players: PlayerView[];
-}
-
 export interface SavedPlayer extends PlayerView {
   tokenHash: string;
 }
 
-export interface WorldSave {
-  version: 1;
+export interface GameData {
+  id: string;
+  state: object;
+}
+
+export interface Snapshot {
+  worldId: string;
+  tick: number;
+  players: PlayerView[];
+  game?: GameData;
+}
+
+export type WorldSave = {
   worldId: string;
   tick: number;
   players: SavedPlayer[];
-}
+} & ({ version: 1; game?: never } | { version: 2; game: GameData });
 
 export interface Store {
   load(): Promise<WorldSave | null>;
   save(record: WorldSave): Promise<void>;
+}
+
+/** One instance per world. Games receive public positions only, never session credentials. */
+export interface Scenario {
+  id: string;
+  create(context: { tick: number; playerIds: readonly string[]; saved?: object }): Game;
+}
+
+export interface Game {
+  createPlayer(playerId: string): void;
+  step(tick: number, online: readonly PlayerView[]): void;
+  act(tick: number, player: PlayerView, action: Action): string;
+  view(): object;
+  personal(playerId: string): object;
+  save(): object;
 }
 
 /** Transport sees the public world view and session actions only. */
@@ -41,5 +67,7 @@ export interface Gateway {
   connect(token?: string): { playerId: string; token: string };
   disconnect(playerId: string): void;
   move(playerId: string, input: Move): boolean;
+  act(playerId: string, action: Action): { tick: number; code: string };
+  personal(playerId: string): object | undefined;
   snapshot(): Snapshot;
 }

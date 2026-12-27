@@ -3,7 +3,7 @@ import { EventEmitter, once } from "node:events";
 import { createConnection } from "node:net";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
-import type { Gateway, Move, Snapshot } from "../src/contracts.js";
+import type { Action, Gateway, Move, Snapshot } from "../src/contracts.js";
 import { listen } from "../src/transport.js";
 
 const host = "127.0.0.1";
@@ -15,6 +15,7 @@ async function fixture(t: TestContext) {
   const events = new EventEmitter();
   const disconnected: string[] = [];
   const moves: [string, Move][] = [];
+  const actions: [string, Action][] = [];
   let nextId = 1;
   const gateway: Gateway = {
     connect(token) {
@@ -31,6 +32,11 @@ async function fixture(t: TestContext) {
       moves.push([id, input]);
       return input.seq === 1;
     },
+    act(id, action) {
+      actions.push([id, action]);
+      return { tick: 12, code: action.target ? "denied" : "ok" };
+    },
+    personal: () => undefined,
     snapshot: () => initial,
   };
   const server = await listen(gateway, { host, port: 0 });
@@ -40,7 +46,7 @@ async function fixture(t: TestContext) {
     await once(socket, "open");
     return socket;
   }
-  return { gateway, server, open, events, disconnected, moves };
+  return { gateway, server, open, events, disconnected, moves, actions };
 }
 
 async function receive(socket: WebSocket): Promise<unknown> {
@@ -103,6 +109,66 @@ test("rejects malformed input and hides credentials and gateway exceptions", { t
   const input = (seq: number) => JSON.stringify({ type: "move", seq, x: 1, y: 0 });
   assert.deepEqual(await request(socket, input(2)), { type: "error", code: "move_rejected" });
   assert.deepEqual(await request(socket, input(3)), { type: "error", code: "internal_error" });
+});
+
+test("private views and action receipts stay on their own connections", { timeout: 5000 }, async (t) => {
+  const { gateway, open, server, actions } = await fixture(t);
+  gateway.personal = (id) => ({ owner: id, count: actions.filter(([owner]) => owner === id).length });
+  const first = await open();
+  const second = await open();
+  for (const [socket, id] of [[first, "1"], [second, "2"]] as const) {
+    assert.deepEqual(await request(socket, join), {
+      type: "welcome", playerId: id, token: "token-" + id, snapshot: initial, self: { owner: id, count: 0 },
+    });
+  }
+
+  const firstReply = receive(first);
+  const action = { seq: 1, name: "A_1-test", target: "1" };
+  assert.deepEqual(await request(second, JSON.stringify({ type: "act", ...action })), {
+    type: "result", seq: 1, code: "denied", tick: 12,
+  });
+  assert.deepEqual(actions, [["2", action]]);
+
+  const secondReply = receive(second);
+  const state = { type: "state", snapshot: { ...initial, tick: 13, game: { id: "demo", state: { turn: 4 } } } };
+  server.publish(state.snapshot);
+  assert.deepEqual(await firstReply, { ...state, self: { owner: "1", count: 0 } });
+  assert.deepEqual(await secondReply, { ...state, self: { owner: "2", count: 1 } });
+
+  gateway.personal = (id) => id === "1" ? { owner: id } : undefined;
+  const both = Promise.all([receive(first), receive(second)]);
+  server.publish(state.snapshot);
+  assert.deepEqual(await both, [{ ...state, self: { owner: "1" } }, state]);
+
+  gateway.personal = (id) => {
+    if (id === "1") throw new Error("Private details");
+    return { owner: id };
+  };
+  const afterError = Promise.all([receive(first), receive(second)]);
+  server.publish(state.snapshot);
+  assert.deepEqual(await afterError, [
+    { type: "error", code: "internal_error" }, { ...state, self: { owner: "2" } },
+  ]);
+});
+
+test("actions require a session and reject spoofed identities and malformed fields", { timeout: 5000 }, async (t) => {
+  const { open, actions } = await fixture(t);
+  const socket = await open();
+  const act = (fields: object) => request(socket, JSON.stringify({ type: "act", seq: 1, name: "a", ...fields }));
+  assert.deepEqual(await act({}), { type: "error", code: "not_joined" });
+  await request(socket, join);
+  for (const fields of [
+    { playerId: "2" }, { target: "1", token: "secret" }, { x: 1 }, { self: {} },
+    { seq: 0 }, { seq: -1 }, { seq: 0.1 }, { seq: Number.MAX_SAFE_INTEGER + 1 }, { seq: "1" },
+    { name: "" }, { name: "a".repeat(65) }, { name: "a b" }, { name: ["a"] },
+    { target: "" }, { target: "a".repeat(65) }, { target: "é" }, { target: null }, { target: { id: 1 } },
+  ]) {
+    assert.deepEqual(await act(fields), { type: "error", code: "invalid_message" });
+  }
+  assert.deepEqual(actions, []);
+  const input = { seq: Number.MAX_SAFE_INTEGER, name: "Z".repeat(64) };
+  assert.deepEqual(await act(input), { type: "result", seq: input.seq, code: "ok", tick: 12 });
+  assert.deepEqual(actions, [["1", input]]);
 });
 
 test("rejects a busy port and closes oversized messages with code 1009", { timeout: 5000 }, async (t) => {

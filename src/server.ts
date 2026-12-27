@@ -1,10 +1,11 @@
-import { TICK_MS, type Store } from "./contracts.js";
+import { TICK_MS, type Scenario, type Store } from "./contracts.js";
 import { listen } from "./transport.js";
 import { World } from "./world.js";
 
 interface ServerOptions {
   worldId: string;
   store: Store;
+  scenario?: Scenario;
   host?: string;
   port?: number;
   saveEveryTicks?: number;
@@ -12,13 +13,13 @@ interface ServerOptions {
 
 /** One running world owns its clock and its save. Connections never drive the clock. */
 export async function startServer({
-  worldId, store, host = "127.0.0.1", port = 3000, saveEveryTicks = 100,
+  worldId, store, scenario, host = "127.0.0.1", port = 3000, saveEveryTicks = 100,
 }: ServerOptions) {
   if (!Number.isSafeInteger(saveEveryTicks) || saveEveryTicks < 1) {
     throw new Error("saveEveryTicks must be a positive integer");
   }
   const saved = await store.load();
-  const world = new World(worldId, saved ?? undefined);
+  const world = new World(worldId, saved ?? undefined, scenario);
   const transport = await listen(world, { host, port });
   let pending: Promise<void> | undefined;
   let closing: Promise<void> | undefined;

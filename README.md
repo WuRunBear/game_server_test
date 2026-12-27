@@ -2,7 +2,7 @@
 
 一个独立于客户端的持久化世界服务端。服务进程驱动时间，玩家通过 WebSocket 加入，断线后角色保留。无需浏览器、游戏引擎或 GPU。
 
-首版只模拟一个 800 × 800 的平面。每个玩家有独立的身份和坐标。从两个客户端加入、相互观察移动，到所有人离开、服务端保存并重启，整条路径可用自动化测试验证。
+默认空世界提供一个 800 × 800 的平面。设置 `GAME=island` 可加载独立的《荒岛求生》示例。每个玩家有独立的身份和坐标。从两个客户端加入、相互观察移动，到所有人离开、服务端保存并重启，整条路径可用自动化测试验证。
 
 ## 运行
 
@@ -23,7 +23,8 @@ pnpm start
 | --- | --- | --- |
 | HOST | 127.0.0.1 | 默认只允许本机连接 |
 | PORT | 3000 | 设置为 0 让系统分配端口，以启动日志为准 |
-| WORLD_ID | main | 世界名，1 至 64 个英文字母、数字、下划线或短横线 |
+| GAME | empty | 选择 empty 或 island，启动后固定 |
+| WORLD_ID | main 或 island | 世界名，1 至 64 个英文字母、数字、下划线或短横线 |
 | SAVE_DIR | data/worlds | 世界存档目录，默认文件为 data/worlds/main.json |
 
 ## 用两个客户端验证
@@ -38,7 +39,7 @@ const socket = new WebSocket("ws://127.0.0.1:3000/")
 socket.onopen = () => socket.send(JSON.stringify({ type: "join", token }))
 socket.onmessage = ({ data }) => {
   const msg = JSON.parse(data)
-  if (msg.type === "error") return console.log(msg.code)
+  if (msg.type === "error" || msg.type === "result") return console.log(msg.code)
   if (msg.type === "welcome") {
     token = msg.token
     console.log("Joined", msg.playerId)
@@ -70,13 +71,30 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 - `seq` 是本次连接内严格递增的安全正整数。每个方向分量在 [-1, 1] 内，向量长度上限为 1。每帧只使用最后一条有效输入一次，持续移动需要持续发送。速度上限为每秒 100 个单位，坐标范围为 [0, 800]。
 - `invalid_message` 表示消息结构无效，`not_joined` 和 `already_joined` 表示连接状态不符，`join_rejected` 表示凭据无效或角色在线，`move_rejected` 表示方向或序号无效，`internal_error` 表示服务端处理失败。
 
+## 荒岛求生
+
+在 PowerShell 中运行 `$env:GAME = "island"` 后用 `pnpm dev` 启动。默认使用单独的 `data/worlds/island.json`。删除该环境变量或选择 `empty` 可启动空世界。要同时开两个进程，请分别设置端口和世界名。
+
+加入后，`snapshot.game.id` 为 `island`，`snapshot.game.state.nodes` 是共享资源，含 `id`、`kind`、`x`、`y`、`remaining`、`capacity`、`readyAt`。耗尽时 `readyAt` 记录下次补满的绝对 tick，其他时间为 null。交互半径为 20。个人状态只在本人的 `welcome` 和 `state` 顶层 `self` 中出现。
+
+| 请求示例 | 效果 |
+| --- | --- |
+| `{"type":"act","seq":1,"name":"gather","target":"bush"}` | 出生点附近的果丛有 1 份浆果，最多携带 3 份 |
+| `{"type":"act","seq":2,"name":"eat"}` | 消耗 1 份浆果，饱食度增加 30 |
+| `{"type":"act","seq":3,"name":"drink","target":"spring"}` | 到 (450, 400) 附近喝水，水分增加 40。泉眼容量为 2 |
+
+- 离散操作使用独立于 move 的递增正整数 seq。操作按到达顺序立即结算，以最近一帧坐标判定，重连时序号重置。`name` 和可选 `target` 限 1 至 64 位英文字母、数字、下划线或短横线。
+- 仅请求方收到 `{"type":"result","seq":1,"tick":20,"code":"ok"}`。同一连接已处理的序号不能重试，即使操作被玩法拒绝。重复序号返回 `stale_action`，空世界返回 `no_game`。其他结果有 `invalid_action`、`invalid_target`、`too_far`、`depleted`、`bag_full`、`no_food`、`not_hungry`、`not_thirsty`。
+- 个人饱食度 hunger、水分 thirst、生命 health 从 70、60、100 开始。每累计在线 20 帧饱食度减 1、水分减 2，任一为零时每次减 10 生命。死亡原地恢复初始值并清空浆果 berries。断线暂停个人消耗，保留已累计的帧数。
+- 资源耗尽 100 帧后补满，即使无人在线。抢最后一份的两人仅第一人成功。
+
 ## 世界与存档
 
 每个实例独立持有角色、会话和时钟。服务运行时每 50 毫秒推进一个逻辑帧，无客户端时仍然推进。进程暂停或停机期间不模拟时间流逝。重启从最近成功写入的 tick 继续。
 
 每 100 帧自动存档，前一次写入未结束时跳过本次自动保存。正常关闭会停止时钟、关闭连接、等候在途写入并保存最终状态。强制结束进程可能丢失上次成功存档之后的变化，包含新建角色。自动写入失败会记录错误，停机写入失败返回非零退出码。
 
-存档包含版本、世界 ID、tick、角色 ID、位置和重连凭据摘要。原始凭据只发给对应客户端。活跃连接、输入和序号不会入档。缺档时创建新世界，损坏或不兼容时拒绝启动。临时文件写完后在同目录替换正式文件。
+空世界继续使用 v1 存档，游戏世界使用 v2，包含游戏 ID 和游戏私有存档。模式与存档不匹配时拒绝启动。两者都保存世界 ID、tick、角色 ID、位置和重连凭据摘要。原始凭据只发给对应客户端。活跃连接、输入和序号不会入档。缺档时创建新世界，损坏或不兼容时拒绝启动。临时文件写完后在同目录替换正式文件。
 
 **适用边界**　当前用于本机或受控开发环境。一个存档文件由一个服务实例独占，未实现跨进程锁。不要使用仅大小写不同的文件名区分世界。所有角色记录保存在内存，定期全量保存。客户端自行保管凭据，暂未提供账号找回、加密传输、权限分级或公网部署支持。协议与旧项目的 Colyseus 客户端、旧存档均不兼容。
 
@@ -93,4 +111,4 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 
 `test/server.test.ts` 用 Node 自带的 WebSocket 客户端连接真实服务，验证两人互见、无人推进、断线重连、重启恢复、双世界隔离和慢存档。其余测试分别覆盖内核、文件和协议边界。
 
-首版不引入 ECS、玩法注册表、通用配置解释器、地图生成或渲染。游戏规则可直接用 TypeScript 表达。等出现第一个需要持续演化的非玩家实体，再决定它需要哪些状态和行为。
+玩法通过 `Scenario.create` 为每个世界创建独立的规则实例。内核管理会话、移动、时间和存档边界，`game/island.ts` 定义荒岛角色、资源和交互。测试可直接推进逻辑帧，不用等候真实时间。

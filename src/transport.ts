@@ -1,12 +1,19 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import type { Gateway, Move, Snapshot } from "./contracts.js";
+import type { Action, Gateway, Move, Snapshot } from "./contracts.js";
 
 const MAX_MESSAGE_BYTES = 4096;
 const MAX_QUEUED_BYTES = 1024 * 1024;
 
-type Message = { type: "join"; token: string | undefined } | { type: "move"; input: Move };
+type Message =
+  | { type: "join"; token: string | undefined }
+  | { type: "move"; input: Move }
+  | { type: "act"; input: Action };
+
+function isIdentifier(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
 
 function parseMessage(text: string): Message | undefined {
   let value: unknown;
@@ -17,7 +24,7 @@ function parseMessage(text: string): Message | undefined {
   }
   if (!value || typeof value !== "object") return undefined;
 
-  const { type, token, seq, x, y } = value as Record<string, unknown>;
+  const { type, token, seq, x, y, name, target } = value as Record<string, unknown>;
   const fields = Object.keys(value).length;
   if (type === "join") {
     if (fields === 1 && token === undefined) return { type, token };
@@ -26,6 +33,10 @@ function parseMessage(text: string): Message | undefined {
   if (type === "move" && fields === 4 &&
       typeof seq === "number" && typeof x === "number" && typeof y === "number") {
     return { type, input: { seq, x, y } };
+  }
+  if (type === "act" && typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0 && isIdentifier(name)) {
+    if (fields === 3 && target === undefined) return { type, input: { seq, name } };
+    if (fields === 4 && isIdentifier(target)) return { type, input: { seq, name, target } };
   }
   return undefined;
 }
@@ -37,6 +48,11 @@ function send(socket: WebSocket, text: string): void {
     return;
   }
   socket.send(text);
+}
+
+function internalError(socket: WebSocket): void {
+  send(socket, JSON.stringify({ type: "error", code: "internal_error" }));
+  socket.close(1011);
 }
 
 export async function listen(gateway: Gateway, options: { host: string; port: number }) {
@@ -72,14 +88,20 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
           }
           const { playerId, token } = identity;
           sessions.set(socket, playerId);
-          send(socket, JSON.stringify({ type: "welcome", playerId, token, snapshot: gateway.snapshot() }));
+          send(socket, JSON.stringify({
+            type: "welcome", playerId, token, snapshot: gateway.snapshot(), self: gateway.personal(playerId),
+          }));
           return;
         }
         if (id === undefined) return fail("not_joined");
+        if (message.type === "act") {
+          const { seq } = message.input;
+          const { code, tick } = gateway.act(id, message.input);
+          return send(socket, JSON.stringify({ type: "result", seq, code, tick }));
+        }
         if (!gateway.move(id, message.input)) fail("move_rejected");
       } catch {
-        fail("internal_error");
-        socket.close(1011);
+        internalError(socket);
       }
     });
   });
@@ -93,8 +115,22 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
     port: address.port,
     publish(snapshot: Snapshot): void {
       if (!sessions.size) return;
-      const text = JSON.stringify({ type: "state", snapshot });
-      for (const socket of sessions.keys()) send(socket, text);
+      const state = { type: "state", snapshot };
+      let shared: string | undefined;
+      for (const [socket, id] of sessions) {
+        if (socket.readyState !== WebSocket.OPEN) continue;
+        try {
+          const self = gateway.personal(id);
+          if (self === undefined) {
+            shared ??= JSON.stringify(state);
+            send(socket, shared);
+          } else {
+            send(socket, JSON.stringify({ ...state, self }));
+          }
+        } catch {
+          internalError(socket);
+        }
+      }
     },
     close(): Promise<void> {
       return closing ??= new Promise<void>((resolve, reject) => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -25,6 +26,19 @@ test("only bounded ASCII world IDs can become filenames", () => {
   for (const id of ["", "a/b", "..\\x", ".", "a.b", " b", "界", "x".repeat(65)]) {
     assert.throws(() => new FileStore(".", id));
   }
+});
+
+test("Windows reserves device names and protects saves from case aliases", { skip: process.platform !== "win32" }, async (t) => {
+  for (const id of ["CON", "prn", "Aux", "nul", "com1", "LPT9"]) assert.throws(() => assertWorldId(id));
+  assertWorldId("console");
+  const dir = await temporaryDirectory(t);
+  const store = new FileStore(dir, "alpha");
+  await store.save(sample);
+  if (!existsSync(join(dir, "Alpha.json"))) return; // Case-sensitive directory.
+  const alias = new FileStore(dir, "Alpha");
+  await assert.rejects(alias.load(), /World ID mismatch/);
+  await assert.rejects(alias.save({ ...sample, worldId: "Alpha" }), /case mismatch/);
+  assert.deepEqual(await store.load(), sample);
 });
 
 test("missing saves return null and worlds reload independently", async (t) => {
@@ -54,13 +68,33 @@ test("queued saves capture a snapshot immediately and reads observe call order",
   assert.deepEqual(await store.load(), current);
 });
 
+test("version 2 round-trips empty and nested game state captured at save time", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const store = new FileStore(dir, "alpha");
+  const empty: WorldSave = { ...sample, version: 2, game: { id: "game_1", state: {} } };
+  await store.save(empty);
+  assert.deepEqual(await store.load(), empty);
+  const state = { objects: [{ count: 3 }], owner: null };
+  const updated = { ...empty, tick: 1, game: { id: "game_1", state } };
+  const expected = structuredClone(updated);
+  const pending = store.save(updated);
+  state.objects.pop();
+  await pending;
+  assert.deepEqual(await new FileStore(dir, "alpha").load(), expected);
+});
+
 test("invalid saves cannot overwrite valid data and corrupt files fail to load", async (t) => {
   const dir = await temporaryDirectory(t);
   const path = join(dir, "alpha.json");
   const store = new FileStore(dir, "alpha");
   await store.save(sample);
   const invalid = [
-    null, { ...sample, version: 2 }, { ...sample, worldId: "other" },
+    null, { ...sample, version: 3 }, { ...sample, worldId: "other" },
+    { ...sample, game: { id: "game", state: {} } }, { ...sample, version: 2 },
+    ...[
+      null, {}, { id: "game" }, { id: "", state: {} }, { id: "a/b", state: {} },
+      ...[null, [], 0, "text", new Date(0), { toJSON: () => null }].map(state => ({ id: "game", state })),
+    ].map(game => ({ ...sample, version: 2, game })),
     ...[-1, 1.5, Number.MAX_SAFE_INTEGER + 1].map(tick => ({ ...sample, tick })),
     ...[
       {}, [null], [{ ...player, id: " " }], [{ ...player, tokenHash: "A".repeat(64) }],

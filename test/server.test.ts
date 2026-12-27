@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Snapshot, WorldSave } from "../src/contracts.js";
+import { island } from "../game/island.js";
+import type { Scenario, Snapshot, WorldSave } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
 
-type Welcome = { type: "welcome"; playerId: string; token: string; snapshot: Snapshot };
-type Reply = Welcome | { type: "error"; code: string } | { type: "state"; snapshot: Snapshot };
+type Needs = { hunger: number; thirst: number; health: number; berries: number };
+type Welcome = { self?: Needs; type: "welcome"; playerId: string; token: string; snapshot: Snapshot };
+type Reply = Welcome | { type: "result"; seq: number; code: string; tick: number } | { type: "error"; code: string } | { type: "state"; snapshot: Snapshot; self?: Needs };
 
 async function waitUntil(check: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 3000;
@@ -31,9 +33,9 @@ async function fixture(t: TestContext) {
   });
   return {
     dir,
-    async boot(worldId: string) {
+    async boot(worldId: string, scenario?: Scenario) {
       const store = new FileStore(dir, worldId);
-      const server = await startServer({ store, worldId, port: 0, saveEveryTicks: 2 });
+      const server = await startServer({ store, worldId, port: 0, saveEveryTicks: 2, ...(scenario && { scenario }) });
       servers.push(server);
       return { ...server, store };
     },
@@ -164,3 +166,63 @@ test("shutdown drains a slow checkpoint, performs one final save and reports fai
       await server.close().catch(() => {});
     }
   });
+
+async function act(socket: WebSocket, seq: number, name: string, target?: string) {
+  socket.send(JSON.stringify({ type: "act", seq, name, target }));
+  for (;;) {
+    const reply = await receive(socket);
+    if (reply.type === "state") continue;
+    assert.equal(reply.type, "result");
+    assert.equal(reply.seq, seq);
+    return reply;
+  }
+}
+
+test("island sessions share resources, keep private needs and resume the same cooldown after reboot",
+  { timeout: 10000 }, async (t) => {
+    const { boot } = await fixture(t);
+    const server = await boot("coast", island);
+    const a = await login(server.port);
+    const b = await login(server.port);
+    assert.equal(a.snapshot.game?.id, "island");
+    assert.equal(a.self?.berries, 0);
+    const harvested = await act(a.socket, 1, "gather", "bush");
+    assert.equal(harvested.code, "ok");
+    assert.equal((await act(a.socket, 1, "eat")).code, "stale_action");
+    assert.equal((await act(b.socket, 1, "gather", "bush")).code, "depleted");
+    assert.equal((await act(b.socket, 2, "drink", "spring")).code, "too_far");
+    const [aView, bView] = await Promise.all([receive(a.socket), receive(b.socket)]);
+    for (const frame of [aView, bView]) {
+      assert.equal(frame.type, "state");
+      assert.ok(!JSON.stringify(frame.snapshot).includes("berries"));
+      const state = frame.snapshot.game?.state as { nodes: { id: string; readyAt: number }[] };
+      assert.equal(state.nodes.find(n => n.id === "bush")?.readyAt, harvested.tick + 100);
+    }
+    assert.equal(aView.type === "state" && aView.self?.berries, 1);
+    assert.equal(bView.type === "state" && bView.self?.berries, 0);
+    await server.close();
+
+    const checkpoint = await server.store.load();
+    await assert.rejects(boot("coast"), /Incompatible/);
+    assert.deepEqual(await server.store.load(), checkpoint);
+    const restored = await boot("coast", island);
+    const back = await login(restored.port, a.token);
+    assert.equal(back.playerId, a.playerId);
+    assert.equal(back.self?.berries, 1);
+    assert.equal((await act(back.socket, 1, "gather", "bush")).code, "depleted");
+    assert.equal((await act(back.socket, 2, "eat")).code, "ok");
+    const after = await receive(back.socket);
+    assert.equal(after.type, "state");
+    assert.equal(after.self?.berries, 0);
+    assert.ok(after.self.hunger > back.self.hunger);
+  });
+
+test("empty worlds remain usable and reject game actions or accidental conversions", async (t) => {
+  const { boot } = await fixture(t);
+  const server = await boot("plain");
+  const { socket } = await login(server.port);
+  assert.equal((await act(socket, 1, "eat")).code, "no_game");
+  await server.close();
+  await assert.rejects(boot("plain", island), /Incompatible/);
+  assert.equal((await server.store.load())?.version, 1);
+});
