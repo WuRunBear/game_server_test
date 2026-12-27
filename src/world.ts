@@ -58,6 +58,7 @@ export class World implements Gateway {
       this.game = {
         id: scenario.id,
         instance: scenario.create({
+          worldId,
           tick: this.tick,
           playerIds: saved?.players.map(player => player.id) ?? [],
           ...(saved?.game && { saved: saved.game.state }),
@@ -123,7 +124,8 @@ export class World implements Gateway {
   }
 
   personal(playerId: string) {
-    return this.online.has(playerId) ? this.game?.instance.personal(playerId) : undefined;
+    const session = this.online.get(playerId);
+    return session && this.game?.instance.personal(playerId, position(session.player));
   }
 
   private positions() {
@@ -145,8 +147,11 @@ export class World implements Gateway {
     this.tick++;
     for (const session of this.online.values()) {
       const { player, dx, dy } = session;
-      player.x = clamp(player.x + dx);
-      player.y = clamp(player.y + dy);
+      if (!dx && !dy) continue;
+      const scale = this.game?.instance.movementScale?.(this.tick, position(player)) ?? 1;
+      const allowed = Number.isFinite(scale) ? Math.max(0, Math.min(1, scale)) : 0;
+      player.x = clamp(player.x + dx * allowed);
+      player.y = clamp(player.y + dy * allowed);
       session.dx = 0;
       session.dy = 0;
     }

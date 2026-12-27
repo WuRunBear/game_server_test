@@ -1,11 +1,10 @@
 import type { Scenario } from "../src/contracts.js";
+import { CYCLE, DAY, terrainAt, tideAt, weatherAt, weatherSeed } from "./environment.js";
 
 const RANGE = 20;
 const REGROW = 100;
 const INTERVAL = 20;
 const BAG_SIZE = 3;
-const DAY = 800;
-const CYCLE = DAY + 400;
 const BURN = 800;
 const CAMP = { id: "camp", x: 450, y: 450 };
 
@@ -95,8 +94,9 @@ function restore(saved: object, tick: number, players: Map<string, Survivor>, no
 
 export const island = {
   id: "island",
-  create({ tick, playerIds, saved }) {
+  create({ worldId = "island", tick, playerIds, saved }) {
     if (!Number.isSafeInteger(tick) || tick < 0) throw new Error("Invalid island tick");
+    const seed = weatherSeed(worldId);
     const nodes = [
       resource("bush", 390, 400, 1),
       resource("spring", 450, 400, 2),
@@ -134,6 +134,10 @@ export const island = {
 
     return {
       createPlayer,
+      movementScale(at, player) {
+        const terrain = terrainAt(player, at);
+        return terrain === "sea" ? 0.45 : terrain === "shallows" ? 0.7 : 1;
+      },
       advanceEmpty,
       step(nextTick, online) {
         advanceEmpty(tick, nextTick);
@@ -194,14 +198,16 @@ export const island = {
         return {
           nodes: nodes.map(node => ({ ...node })),
           range: RANGE,
+          weather: weatherAt(seed, tick),
+          tide: tideAt(tick),
           camp: { ...CAMP, ...camp },
           phase: day ? "day" : "night",
           nextPhaseAt: tick - elapsed + (day ? DAY : CYCLE),
         };
       },
-      personal(playerId) {
+      personal(playerId, position?: Point) {
         const { id, elapsed, ...status } = getPlayer(playerId);
-        return status;
+        return { ...status, terrain: position ? terrainAt(position, tick) : "land" };
       },
       save() {
         return {

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { island } from "../game/island.js";
+import { tideAt, weatherAt, weatherSeed } from "../game/environment.js";
+import { World } from "../src/world.js";
 import type { Action, Game, PlayerView } from "../src/contracts.js";
 
 const a = { id: "a", x: 400, y: 400 };
 const b = { ...a, id: "b" };
 const playerIds = [a.id, b.id];
 const legacy = { hunger: 70, thirst: 60, health: 100, berries: 0 };
-const initial = { ...legacy, wood: 0, deaths: 0 };
+const initial = { ...legacy, wood: 0, deaths: 0, terrain: "land" };
 const gather = { seq: 1, name: "gather", target: "bush" };
 const eat = { seq: 2, name: "eat" };
 const drink = { seq: 3, name: "drink", target: "spring" };
@@ -35,6 +37,8 @@ test("island actions validate their target and distance before consuming a resou
   assert.deepEqual(game.personal(a.id), initial);
   assert.deepEqual(game.view(), {
     range: 20,
+    weather: weatherAt(weatherSeed("island"), 0),
+    tide: tideAt(0),
     camp,
     phase: "day",
     nextPhaseAt: 800,
@@ -58,7 +62,7 @@ test("island actions validate their target and distance before consuming a resou
   reject(game, 0, edge, drink, "not_thirsty");
   assert.equal(game.act(0, { ...b, x: 450 }, drink), "ok");
   game.step(100, []);
-  assert.deepEqual(game.view(), start().view());
+  assert.deepEqual(game.view().nodes, start().view().nodes);
 });
 
 test("only one player gets the berry and the bush regrows after 100 ticks even when empty", () => {
@@ -103,13 +107,39 @@ test("interrupted online intervals survive reload and snapshots cannot mutate ei
   view.camp.dawns = 7;
   for (const node of view.nodes) node.x = 0;
   Object.assign(game.personal(a.id), { health: 0 });
-  assert.deepEqual(game.view(), start().view());
+  const expected = start();
+  expected.advanceEmpty(0, 38);
+  assert.deepEqual(game.view(), expected.view());
   assert.deepEqual(game.personal(a.id), initial);
   assert.deepEqual(restored.save(), game.save());
   restored.step(39, [a]);
   assert.deepEqual(restored.personal(a.id), { ...initial, hunger: 69, thirst: 58 });
   assert.deepEqual(restored.personal(b.id), initial);
   assert.deepEqual(game.personal(a.id), initial);
+});
+
+test("the server applies the current tide to movement, including a player who returns on a flooded shore", () => {
+  const world = new World("coast", undefined, island);
+  const { playerId, token } = world.connect();
+  const saved = world.save();
+  Object.assign(saved.players[0]!, { x: 181, y: 415 });
+  const restored = new World("coast", saved, island);
+  restored.connect(token);
+  const terrain = () => (restored.personal(playerId) as { terrain: string }).terrain;
+  assert.equal(terrain(), "shallows");
+  restored.move(playerId, { seq: 1, x: 1, y: 0 });
+  restored.step();
+  assert.equal(restored.snapshot().players[0]?.x, 184.5);
+  restored.disconnect(playerId);
+  restored.advanceEmpty(299);
+  restored.connect(token);
+  assert.equal(terrain(), "sea");
+  restored.move(playerId, { seq: 1, x: 1, y: 0 });
+  restored.step();
+  assert.equal(restored.snapshot().players[0]?.x, 186.75);
+  const sameTime = new World("coast", restored.save(), island);
+  assert.deepEqual(sameTime.snapshot().game, restored.snapshot().game);
+  assert.ok(!JSON.stringify(sameTime.snapshot()).includes("terrain"));
 });
 
 test("eating after starvation stops further damage while the player stays hydrated", () => {

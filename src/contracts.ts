@@ -52,17 +52,19 @@ export interface Store {
 /** One instance per world. Games receive public positions only, never session credentials. */
 export interface Scenario {
   id: string;
-  create(context: { tick: number; playerIds: readonly string[]; saved?: object }): Game;
+  create(context: { worldId?: string; tick: number; playerIds: readonly string[]; saved?: object }): Game;
 }
 
 export interface Game {
   createPlayer(playerId: string): void;
+  /** Fraction of the world's movement budget allowed at the start of this step. */
+  movementScale?(tick: number, player: PlayerView): number;
   step(tick: number, online: readonly PlayerView[]): void;
   /** Equivalent to empty steps in (from, to]. Omit to pause during downtime. */
   advanceEmpty?(from: number, to: number): void;
   act(tick: number, player: PlayerView, action: Action): string;
   view(): object;
-  personal(playerId: string): object;
+  personal(playerId: string, position?: PlayerView): object;
   save(): object;
 }
 
