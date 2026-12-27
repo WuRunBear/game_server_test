@@ -1,0 +1,94 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { WORLD_SIZE, type SavedPlayer, type Store, type WorldSave } from "./contracts.js";
+
+export function assertWorldId(worldId: string): void {
+  if (typeof worldId !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(worldId)) {
+    throw new Error("Invalid world ID. Use 1–64 ASCII letters, digits, underscores or hyphens.");
+  }
+}
+
+function inBounds(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= WORLD_SIZE;
+}
+
+function validate(value: unknown, worldId: string): WorldSave {
+  const record = value as Partial<WorldSave> | null;
+  if (record?.version !== 1) throw new Error("Unsupported world save version");
+  if (record.worldId !== worldId) throw new Error("World ID mismatch");
+  const { tick, players } = record;
+  if (typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < 0 || !Array.isArray(players)) {
+    throw new Error("Invalid world save");
+  }
+
+  const ids = new Set<string>();
+  const hashes = new Set<string>();
+  const saved: SavedPlayer[] = [];
+  for (const player of players) {
+    if (!player || typeof player !== "object") throw new Error("Invalid saved player");
+    const { id, tokenHash, x, y } = player;
+    if (typeof id !== "string" || !id.trim() ||
+        typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(tokenHash) ||
+        !inBounds(x) || !inBounds(y)) {
+      throw new Error("Invalid saved player");
+    }
+    if (ids.has(id) || hashes.has(tokenHash)) throw new Error("Duplicate player ID or token hash");
+    ids.add(id);
+    hashes.add(tokenHash);
+    saved.push({ id, tokenHash, x, y });
+  }
+  return { version: 1, worldId, tick, players: saved };
+}
+
+export class FileStore implements Store {
+  private readonly file: string;
+  private pending = Promise.resolve();
+
+  constructor(directory: string, private readonly worldId: string) {
+    assertWorldId(worldId);
+    this.file = join(directory, `${worldId}.json`);
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.pending.then(work);
+    // The caller sees the error, and later operations can still run.
+    this.pending = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  load(): Promise<WorldSave | null> {
+    return this.enqueue(async () => {
+      let text: string;
+      try {
+        text = await readFile(this.file, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+      let record: unknown;
+      try {
+        record = JSON.parse(text);
+      } catch {
+        throw new Error(`Invalid JSON in ${this.file}`);
+      }
+      return validate(record, this.worldId);
+    });
+  }
+
+  async save(record: WorldSave): Promise<void> {
+    // Capture the current tick and positions before waiting for previous writes.
+    const text = JSON.stringify(validate(record, this.worldId));
+    await this.enqueue(async () => {
+      await mkdir(dirname(this.file), { recursive: true });
+      const temp = `${this.file}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temp, text, { flag: "wx", mode: 0o600, flush: true });
+        await rename(temp, this.file);
+      } catch (error) {
+        await rm(temp, { force: true }).catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+}
