@@ -382,7 +382,10 @@ describe("survival day/night cycle and wolves", () => {
       timeOfDay: 0.7,
       phase: "night",
     });
-    expect(world.getComponent(worldEid, HuntCycle)).toEqual({ lastNightDay: 1 });
+    expect(world.getComponent(worldEid, HuntCycle)).toEqual({
+      lastNightDay: 1,
+      lastDay: 1,
+    });
     const wolves1 = world.findByKind("wolf");
     expect(wolves1).toHaveLength(2);
     const playerTransform = world.getTransform(aliceEid)!;
@@ -405,7 +408,10 @@ describe("survival day/night cycle and wolves", () => {
     // Same night does not spawn again.
     step(host, 10); // tick 850
     expect(world.findByKind("wolf")).toHaveLength(2);
-    expect(world.getComponent(worldEid, HuntCycle)).toEqual({ lastNightDay: 1 });
+    expect(world.getComponent(worldEid, HuntCycle)).toEqual({
+      lastNightDay: 1,
+      lastDay: 1,
+    });
 
     // Day 2 at tick 1200 removes remaining wolves.
     step(host, 1199 - host.tick); // tick 1199
@@ -429,7 +435,10 @@ describe("survival day/night cycle and wolves", () => {
       timeOfDay: 0.7,
       phase: "night",
     });
-    expect(world.getComponent(worldEid, HuntCycle)).toEqual({ lastNightDay: 2 });
+    expect(world.getComponent(worldEid, HuntCycle)).toEqual({
+      lastNightDay: 2,
+      lastDay: 2,
+    });
     const wolves2 = world.findByKind("wolf");
     expect(wolves2).toHaveLength(2);
     const livingPlayerTransforms = world
@@ -522,7 +531,7 @@ describe("survival enemy AI", () => {
     // Run in the night phase so day cleanup does not remove our test wolf.
     world.setTick(850);
     const worldEid = world.findByKind("world")[0]!;
-    world.setComponent(worldEid, HuntCycle, { lastNightDay: 1 });
+    world.setComponent(worldEid, HuntCycle, { lastNightDay: 1, lastDay: 1 });
     const player = world.getTransform(aliceEid)!;
     const spotBoar = findWalkableSpotAtDistance(host, player.x, player.y, 8.0);
     const boarEid = spawnEnemy(world, "boar", spotBoar.x, spotBoar.y);
@@ -555,17 +564,15 @@ describe("survival enemy AI", () => {
     expect(world.getComponent(aliceEid, Health)?.current).toBe(92);
     expect(world.getComponent(wolfEid, EnemyBrain)?.attackReadyTick).toBe(hitTick + 10);
 
+    // It is night, so the player is cold: no health regeneration while waiting.
     conn.clear();
     step(host, 9);
     expect(conn.events().some((event) => event.name === "hit")).toBe(false);
-    expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(92 + 9 * 0.025, 5);
+    expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(92, 5);
     step(host, 1);
     const secondHit = conn.events().find((event) => event.name === "hit");
     expect(secondHit?.payload).toEqual({ by: wolfEid, target: aliceEid, damage: 8 });
-    expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(
-      92 + 10 * 0.025 - 8,
-      5,
-    );
+    expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(92 - 8, 5);
   });
 
   it("wanders deterministically within 6 tiles of home and never enters water", async () => {
@@ -620,7 +627,7 @@ describe("survival enemy AI", () => {
       // Night phase with hunt already recorded, so day cleanup keeps the wolf.
       world.setTick(850);
       const worldEid = world.findByKind("world")[0]!;
-      world.setComponent(worldEid, HuntCycle, { lastNightDay: 1 });
+      world.setComponent(worldEid, HuntCycle, { lastNightDay: 1, lastDay: 1 });
       const eid = spawnEnemy(world, kind, shore.tx + 0.5, shore.ty + 0.5);
       world.setComponent(eid, EnemyBrain, {
         targetEid: null,

@@ -18,6 +18,8 @@ import {
   Needs,
   PlayerInfo,
   ResourceNode,
+  Status,
+  Weather,
   WorldClock,
 } from "./components.js";
 import { survivalCommands } from "./commands.js";
@@ -30,6 +32,8 @@ import {
   PLAYER_MAX_THIRST,
   PLAYER_START_HUNGER,
   PLAYER_START_THIRST,
+  RABBIT_COUNT,
+  RABBIT_MIN_SPAWN_DISTANCE,
   RESOURCE_DEFS,
   RESOURCE_SPAWN_SPECS,
 } from "./content.js";
@@ -38,7 +42,9 @@ import { createEmptyInventory } from "./inventory.js";
 import {
   buildMapPayload,
   DEFAULT_SPACE,
+  MAP_SEED,
   planBoarSpawns,
+  planRabbitSpawns,
   planResourceSpawns,
   playerSpawnPosition,
   SURVIVAL_MAP,
@@ -61,7 +67,8 @@ function createWorldEntity(world: World): void {
   world.createEntity("world", {
     components: [
       [WorldClock, { day: 1, timeOfDay: 0, phase: "day" }],
-      [HuntCycle, { lastNightDay: 0 }],
+      [Weather, { kind: "clear" }],
+      [HuntCycle, { lastNightDay: 0, lastDay: 1 }],
     ],
   });
 }
@@ -81,13 +88,25 @@ function spawnInitialResources(world: World): Set<string> {
   return occupiedTiles;
 }
 
-function spawnInitialBoars(world: World, occupiedTiles: ReadonlySet<string>): void {
+function spawnInitialBoars(world: World, occupiedTiles: Set<string>): void {
   const positions = planBoarSpawns(SURVIVAL_MAP, BOAR_COUNT, {
     minDistanceFromSpawn: BOAR_MIN_DISTANCE_FROM_SPAWN,
     excludeTiles: occupiedTiles,
   });
   for (const pos of positions) {
     spawnEnemy(world, "boar", pos.x, pos.y, DEFAULT_SPACE);
+    occupiedTiles.add(tileKeyAtPosition(pos.x, pos.y));
+  }
+}
+
+function spawnInitialRabbits(world: World, occupiedTiles: ReadonlySet<string>): void {
+  const positions = planRabbitSpawns(SURVIVAL_MAP, RABBIT_COUNT, {
+    seed: (MAP_SEED ^ 0x7abb17) >>> 0,
+    minDistanceFromSpawn: RABBIT_MIN_SPAWN_DISTANCE,
+    excludeTiles: occupiedTiles,
+  });
+  for (const pos of positions) {
+    spawnEnemy(world, "rabbit", pos.x, pos.y, DEFAULT_SPACE);
   }
 }
 
@@ -112,6 +131,7 @@ function spawnPlayerEntity(world: World, session: SessionInfo): number {
       ],
       [Inventory, createEmptyInventory()],
       [Equipment, { tool: null, weapon: null }],
+      [Status, { cold: false, nearFire: false }],
       [Intent, { dx: 0, dy: 0 }],
       [ActionCooldowns, { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0 }],
     ],
@@ -130,6 +150,7 @@ export function createSurvivalGame(): GameDefinition {
       createWorldEntity(world);
       const occupiedTiles = spawnInitialResources(world);
       spawnInitialBoars(world, occupiedTiles);
+      spawnInitialRabbits(world, occupiedTiles);
     },
 
     onJoin(ctx: GameContext, session: SessionInfo): void {

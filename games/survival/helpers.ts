@@ -8,6 +8,8 @@ import type { World } from "../../src/core/world.js";
 import type { GameContext } from "../../src/game/definition.js";
 import {
   ActionCooldowns,
+  Campfire,
+  Corpse,
   Dead,
   EnemyBrain,
   Equipment,
@@ -17,6 +19,8 @@ import {
   Needs,
   PlayerInfo,
   type ActionCooldownsComponent,
+  type CampfireComponent,
+  type CorpseComponent,
   type DeadComponent,
   type EnemyBrainComponent,
   type EquipmentComponent,
@@ -27,12 +31,13 @@ import {
   type PlayerInfoComponent,
 } from "./components.js";
 import {
+  CORPSE_TTL_TICKS,
   ENEMY_DEFS,
   isEnemyKind,
   PLAYER_RESPAWN_TICKS,
   type EnemyKind,
 } from "./content.js";
-import { createEmptyInventory } from "./inventory.js";
+import { cloneInventory, createEmptyInventory } from "./inventory.js";
 import {
   hash32,
   MAP_SEED,
@@ -223,11 +228,131 @@ export function applyPlayerDeath(ctx: GameContext, eid: EntityId): void {
   if (health) {
     world.setComponent(eid, Health, { current: 0, max: health.max });
   }
+  const inventory = getInventory(world, eid);
+  const hasItems = inventory.slots.some((slot) => slot !== null && slot.count > 0);
+  const transform = world.getTransform(eid);
+  if (hasItems && transform) {
+    const corpseEid = world.createEntity("corpse", {
+      transform: { x: transform.x, y: transform.y, space: transform.space },
+      components: [
+        [
+          Corpse,
+          {
+            name: world.getComponent(eid, PlayerInfo)?.name ?? "未知",
+            items: cloneInventory(inventory).slots,
+            expiresAtTick: ctx.tick + CORPSE_TTL_TICKS,
+          },
+        ],
+      ],
+    });
+    ctx.emitAll("corpse-spawned", {
+      entityId: corpseEid,
+      ownerEntityId: eid,
+      x: transform.x,
+      y: transform.y,
+    });
+  }
   world.setComponent(eid, Inventory, createEmptyInventory());
   setIntent(world, eid, 0, 0);
   const dead: DeadComponent = { respawnAtTick: ctx.tick + PLAYER_RESPAWN_TICKS };
   world.setComponent(eid, Dead, dead);
   ctx.emitAll("player-died", { entityId: eid });
+}
+
+export interface NearbyCampfire {
+  eid: EntityId;
+  campfire: CampfireComponent;
+  transform: Transform;
+  distance: number;
+}
+
+/** Nearest campfire entity (with a Campfire component) within maxDistance. */
+export function nearestCampfire(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+  options: { litOnly?: boolean } = {},
+): NearbyCampfire | null {
+  let best: NearbyCampfire | null = null;
+  for (const eid of world.findByKind("campfire")) {
+    const campfire = world.getComponent(eid, Campfire);
+    if (!campfire) continue;
+    if ((options.litOnly ?? false) && campfire.lit !== true) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== space) continue;
+    const distance = Math.hypot(transform.x - x, transform.y - y);
+    if (distance > maxDistance) continue;
+    if (
+      best === null ||
+      distance < best.distance ||
+      (distance === best.distance && eid < best.eid)
+    ) {
+      best = {
+        eid,
+        campfire: { ...campfire },
+        transform: { ...transform },
+        distance,
+      };
+    }
+  }
+  return best;
+}
+
+export interface NearbyCorpse {
+  eid: EntityId;
+  corpse: CorpseComponent;
+  transform: Transform;
+  distance: number;
+}
+
+/** Nearest lootable corpse within maxDistance in the same space. */
+export function nearestCorpse(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+): NearbyCorpse | null {
+  let best: NearbyCorpse | null = null;
+  for (const eid of world.findByKind("corpse")) {
+    const corpse = world.getComponent(eid, Corpse);
+    if (!corpse) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== space) continue;
+    const distance = Math.hypot(transform.x - x, transform.y - y);
+    if (distance > maxDistance) continue;
+    if (
+      best === null ||
+      distance < best.distance ||
+      (distance === best.distance && eid < best.eid)
+    ) {
+      best = {
+        eid,
+        corpse: {
+          name: corpse.name,
+          items: corpse.items.map((slot) =>
+            slot ? { itemId: slot.itemId, count: slot.count } : null,
+          ),
+          expiresAtTick: corpse.expiresAtTick,
+        },
+        transform: { ...transform },
+        distance,
+      };
+    }
+  }
+  return best;
+}
+
+/** Living rabbits (entities kind "rabbit" with Health > 0). */
+export function countLivingRabbits(world: World): number {
+  let count = 0;
+  for (const eid of world.findByKind("rabbit")) {
+    const health = world.getComponent(eid, Health);
+    if (health && health.current > 0) count += 1;
+  }
+  return count;
 }
 
 export function emitNotice(

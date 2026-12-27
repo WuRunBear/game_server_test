@@ -6,6 +6,9 @@ import { WorldHost } from "../../src/server/host.js";
 import {
   ActionCooldowns,
   addItem,
+  CAMPFIRE_INITIAL_FUEL_TICKS,
+  CAMPFIRE_MAX_FUEL_TICKS,
+  Campfire,
   countItem,
   createEmptyInventory,
   Dead,
@@ -622,20 +625,30 @@ describe("survival craft command", () => {
     expect(events.some((event) => event.name === "craft")).toBe(false);
     expect(notices(events)).toContainEqual({
       name: "notice",
-      payload: { level: "warn", message: "需要在篝火旁" },
+      payload: { level: "warn", message: "需要在点燃的篝火旁" },
     });
     expect(countItem(world.getComponent(aliceEid, Inventory)!, "raw_meat")).toBe(2);
     expect(countItem(world.getComponent(aliceEid, Inventory)!, "cooked_meat")).toBe(0);
 
-    // A campfire farther than 3.0 does not suffice.
+    // A campfire farther than 3.0 does not suffice even when lit.
     const farCampfire = world.createEntity("campfire", {
       transform: { x: playerPos.x + 3.5, y: playerPos.y, space: "default" },
+      components: [
+        [
+          Campfire,
+          {
+            fuelTicks: CAMPFIRE_INITIAL_FUEL_TICKS,
+            maxFuelTicks: CAMPFIRE_MAX_FUEL_TICKS,
+            lit: true,
+          },
+        ],
+      ],
     });
     events = command(host, conn, "craft", { recipeId: "cooked_meat" });
     expect(events.some((event) => event.name === "craft")).toBe(false);
-    expect(notices(events).some((event) => event.payload?.message === "需要在篝火旁")).toBe(
-      true,
-    );
+    expect(
+      notices(events).some((event) => event.payload?.message === "需要在点燃的篝火旁"),
+    ).toBe(true);
 
     // Moving the campfire within 3.0 enables cooking.
     world.updateTransform(farCampfire, { x: playerPos.x + 2.5, y: playerPos.y });
@@ -1172,6 +1185,12 @@ describe("survival chat and command validation", () => {
       ["place", { slot: 0, x: 1, y: null }],
       ["drink", "bad"],
       ["drink", []],
+      ["refuel", "bad"],
+      ["refuel", []],
+      ["refuel", 42],
+      ["loot", "bad"],
+      ["loot", []],
+      ["loot", 42],
       ["attack", "bad"],
       ["say", { text: 123 }],
     ];
@@ -1181,6 +1200,8 @@ describe("survival chat and command validation", () => {
       expect(events.some((event) => event.name === "craft")).toBe(false);
       expect(events.some((event) => event.name === "placed")).toBe(false);
       expect(events.some((event) => event.name === "hit")).toBe(false);
+      expect(events.some((event) => event.name === "refueled")).toBe(false);
+      expect(events.some((event) => event.name === "looted")).toBe(false);
     }
     expect(world.getComponent(aliceEid, Inventory)).toEqual(beforeInventory);
     expect(world.getComponent(aliceEid, Equipment)).toEqual(beforeEquipment);
@@ -1208,10 +1229,14 @@ describe("survival chat and command validation", () => {
     sendCommand(host, conn, "move", { dx: 1, dy: 0 });
     sendCommand(host, conn, "gather", {});
     sendCommand(host, conn, "drink", {});
+    sendCommand(host, conn, "refuel", {});
+    sendCommand(host, conn, "loot", {});
     sendCommand(host, conn, "attack", {});
     host.step();
     expect(world.query(PlayerInfo).length).toBe(playerCount);
     expect(conn.events().some((event) => event.name === "gather")).toBe(false);
     expect(conn.events().some((event) => event.name === "drink")).toBe(false);
+    expect(conn.events().some((event) => event.name === "refueled")).toBe(false);
+    expect(conn.events().some((event) => event.name === "looted")).toBe(false);
   });
 });

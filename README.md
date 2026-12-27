@@ -22,7 +22,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 177 unit/integration/e2e tests (vitest)
+pnpm test          # 197 unit/integration/e2e tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -54,9 +54,10 @@ Environment for `pnpm start`:
 
 ![Survival Island browser client preview](docs/screenshots/survival-preview.png)
 
-- Walk with WASD/arrows to gather `driftwood` and `stone` (hand), craft an `axe`/`spear`/`campfire`, chop trees with the axe, gather `berry`, drink near water, cook `raw_meat` at a campfire, place campfires, fight boars (and wolves at night), chat with other participants.
-- Commands: `move`, `gather`, `use`, `craft`, `place`, `drink`, `attack`, `say`. Events: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
-- Server is authoritative: clients only send commands; entities are replicated via AOI with owner-only inventory; everything (resources, structures, players, clock, stats) is persisted in snapshots.
+- Walk with WASD/arrows to gather `driftwood` and `stone` (hand), craft an `axe`/`spear`/`campfire`, chop trees with the axe, gather `berry`, drink near water, cook `raw_meat` at a lit campfire, place campfires, fight boars (and wolves at night), hunt rabbits, chat with other participants.
+- **Living world**: deterministic weather cycles (`clear`/`overcast`/`rain`/`storm`) with rain/storm visuals, rain slowing thirst loss, cold at night or in rain/storm unless warmed by a lit campfire, campfire fuel that burns down and can be refuelled with wood (`refuel`), death leaving a lootable corpse (`loot`) that decays, and rabbits that flee and return each day.
+- Commands: `move`, `gather`, `use`, `craft`, `place`, `drink`, `attack`, `say`, `refuel`, `loot`. Events: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`, `weather`, `fire-out`, `refueled`, `corpse-spawned`, `looted`, `corpse-expired`, `rabbits-returned`. Client keys: `WASD`/arrows move, `E` gather, `F` attack, `R` drink, `G` loot, `T` refuel. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
+- Server is authoritative: clients only send commands; entities are replicated via AOI with owner-only inventory; everything (resources, structures, campfires/fuel, corpses, creatures, players, weather, clock, stats) is persisted in snapshots or derived deterministically from the world tick.
 
 ## Writing a game
 

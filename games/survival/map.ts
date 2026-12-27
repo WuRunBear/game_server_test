@@ -481,6 +481,57 @@ export function planBoarSpawns(
   return candidates.slice(0, Math.max(0, count));
 }
 
+export interface RabbitPlanOptions {
+  /** PRNG seed (defaults to a fixed rabbit seed). */
+  seed?: number;
+  /** Minimum distance from the island spawn center (default 0). */
+  minDistanceFromSpawn?: number;
+  /** Living player positions that spawns should stay away from. */
+  playerPositions?: ReadonlyArray<Vec2>;
+  /** Minimum distance from every player position (default 8). */
+  minPlayerDistance?: number;
+  /** Tile keys that should not be used (e.g. resources/creatures). */
+  excludeTiles?: ReadonlySet<string>;
+}
+
+/** Deterministically place rabbits on free grass/forest tiles. */
+export function planRabbitSpawns(
+  map: IslandMap,
+  count: number,
+  options: RabbitPlanOptions = {},
+): Vec2[] {
+  if (count <= 0) return [];
+  const rng = mulberry32((options.seed ?? (MAP_SEED ^ 0x7abb17)) >>> 0);
+  const center = spawnCenter(map);
+  const minSpawn = options.minDistanceFromSpawn ?? 0;
+  const minPlayer = options.minPlayerDistance ?? 8;
+  const players = options.playerPositions ?? [];
+  const excluded = options.excludeTiles;
+  const candidates: Vec2[] = [];
+
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      const tile = tileAt(map, tx, ty);
+      if (tile !== TILE_GRASS && tile !== TILE_FOREST) continue;
+      if (excluded?.has(tileKey(tx, ty))) continue;
+      const x = tx + 0.5;
+      const y = ty + 0.5;
+      if (Math.hypot(x - center.x, y - center.y) < minSpawn) continue;
+      let farFromPlayers = true;
+      for (const player of players) {
+        if (Math.hypot(x - player.x, y - player.y) < minPlayer) {
+          farFromPlayers = false;
+          break;
+        }
+      }
+      if (!farFromPlayers) continue;
+      candidates.push({ x, y });
+    }
+  }
+  shuffleInPlace(candidates, rng);
+  return candidates.slice(0, Math.max(0, count));
+}
+
 /**
  * Deterministically pick wolf spawn positions: forest tiles at least
  * `minPlayerDistance` from every player position. Prefers tiles not occupied

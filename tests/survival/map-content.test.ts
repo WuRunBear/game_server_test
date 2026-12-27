@@ -5,6 +5,8 @@ import {
   BOAR_COUNT,
   buildContentPayload,
   buildMapPayload,
+  Campfire,
+  Corpse,
   Dead,
   EnemyBrain,
   Equipment,
@@ -35,6 +37,7 @@ import {
   RESOURCE_SPAWN_SPECS,
   ResourceNode,
   spawnCenter,
+  Status,
   SURVIVAL_MAP,
   survivalGame,
   TILE_FOREST,
@@ -45,6 +48,7 @@ import {
   tileAt,
   tileAtPosition,
   tileKeyAtPosition,
+  Weather,
   WorldClock,
   type IslandMap,
   type TileType,
@@ -357,12 +361,16 @@ describe("survival content", () => {
     expect(policy("Equipment")).toMatchObject({ replicated: true, persist: true });
     expect(policy("ResourceNode")).toMatchObject({ replicated: true, persist: true });
     expect(policy("WorldClock")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Weather")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Status")).toMatchObject({ replicated: true, persist: false });
+    expect(policy("Campfire")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Corpse")).toMatchObject({ replicated: true, persist: true });
     expect(policy("HuntCycle")).toMatchObject({ replicated: false, persist: true });
     expect(policy("Intent")).toMatchObject({ replicated: false, persist: false });
     expect(policy("Dead")).toMatchObject({ replicated: false, persist: true });
     expect(policy("ActionCooldowns")).toMatchObject({ replicated: false, persist: false });
     expect(policy("EnemyBrain")).toMatchObject({ replicated: false, persist: false });
-    expect(ALL_COMPONENTS).toHaveLength(12);
+    expect(ALL_COMPONENTS).toHaveLength(16);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -372,6 +380,10 @@ describe("survival content", () => {
       Equipment,
       ResourceNode,
       WorldClock,
+      Weather,
+      Status,
+      Campfire,
+      Corpse,
       HuntCycle,
       Intent,
       Dead,

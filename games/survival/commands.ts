@@ -6,6 +6,8 @@
 import type { EntityId } from "../../src/core/types.js";
 import type { CommandHandler, GameContext } from "../../src/game/definition.js";
 import {
+  Campfire,
+  Corpse,
   Equipment,
   Health,
   Inventory,
@@ -15,7 +17,11 @@ import {
 import {
   ATTACK_COOLDOWN_TICKS,
   ATTACK_RANGE,
+  CAMPFIRE_INITIAL_FUEL_TICKS,
+  CAMPFIRE_MAX_FUEL_TICKS,
+  CAMPFIRE_RANGE,
   CHAT_MAX_LENGTH,
+  CORPSE_LOOT_RANGE,
   CRAFT_STATION_RANGE,
   DEATH_DROP_COUNT,
   DEATH_DROP_ITEM,
@@ -33,6 +39,7 @@ import {
   PLACE_MIN_ENTITY_DISTANCE,
   PLACE_RANGE,
   RESOURCE_DEFS,
+  WOOD_FUEL_TICKS,
   type ResourceKind,
 } from "./content.js";
 import {
@@ -42,11 +49,19 @@ import {
   getLivingPlayer,
   isFiniteNumber,
   isPlainObject,
+  nearestCampfire,
+  nearestCorpse,
   nearestLivingEnemy,
   setCooldowns,
   setIntent,
 } from "./helpers.js";
-import { addItem, consumeInputs, hasInputs, removeItem } from "./inventory.js";
+import {
+  addItem,
+  consumeInputs,
+  hasInputs,
+  removeItem,
+  transferItemsToInventory,
+} from "./inventory.js";
 import {
   clamp,
   DEFAULT_SPACE,
@@ -280,21 +295,15 @@ export const craftCommand: CommandHandler = (ctx, session, payload) => {
     return;
   }
   if (recipe.station === "campfire") {
-    let nearCampfire = false;
-    for (const eid of ctx.world.findByKind("campfire")) {
-      const transform = ctx.world.getTransform(eid);
-      if (!transform || transform.space !== actor.transform.space) continue;
-      const d = Math.hypot(
-        transform.x - actor.transform.x,
-        transform.y - actor.transform.y,
-      );
-      if (d <= CRAFT_STATION_RANGE) {
-        nearCampfire = true;
-        break;
-      }
-    }
-    if (!nearCampfire) {
-      emitNotice(ctx, session.sessionId, "warn", "需要在篝火旁");
+    const campfire = nearestCampfire(
+      ctx.world,
+      actor.transform.space,
+      actor.transform.x,
+      actor.transform.y,
+      CRAFT_STATION_RANGE,
+    );
+    if (!campfire || campfire.campfire.lit !== true) {
+      emitNotice(ctx, session.sessionId, "warn", "需要在点燃的篝火旁");
       return;
     }
   }
@@ -374,8 +383,106 @@ export const placeCommand: CommandHandler = (ctx, session, payload) => {
   ctx.world.setComponent(actor.eid, Inventory, newInventory);
   const placedEid = ctx.world.createEntity(def.placeKind, {
     transform: { x, y, space: actor.transform.space },
+    ...(def.placeKind === "campfire"
+      ? {
+          components: [
+            [
+              Campfire,
+              {
+                fuelTicks: CAMPFIRE_INITIAL_FUEL_TICKS,
+                maxFuelTicks: CAMPFIRE_MAX_FUEL_TICKS,
+                lit: true,
+              },
+            ],
+          ] as const,
+        }
+      : {}),
   });
   ctx.emitAll("placed", { entityId: placedEid, itemId: slot.itemId, x, y });
+};
+
+// ---------------------------------------------------------------------------
+// refuel {}
+// ---------------------------------------------------------------------------
+
+export const refuelCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const nearby = nearestCampfire(
+    ctx.world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    CAMPFIRE_RANGE,
+  );
+  if (!nearby) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有篝火");
+    return;
+  }
+  const newInventory = removeItem(actor.inventory, "wood", 1);
+  if (newInventory === null) {
+    emitNotice(ctx, session.sessionId, "warn", "没有木头");
+    return;
+  }
+  const fuelTicks = Math.min(
+    nearby.campfire.maxFuelTicks,
+    nearby.campfire.fuelTicks + WOOD_FUEL_TICKS,
+  );
+  ctx.world.setComponent(actor.eid, Inventory, newInventory);
+  ctx.world.setComponent(nearby.eid, Campfire, {
+    ...nearby.campfire,
+    fuelTicks,
+    lit: true,
+  });
+  ctx.emitAll("refueled", {
+    entityId: nearby.eid,
+    fuelTicks,
+    by: actor.eid,
+  });
+  emitNotice(ctx, session.sessionId, "info", `添柴成功，燃料 ${fuelTicks}`);
+};
+
+// ---------------------------------------------------------------------------
+// loot {}
+// ---------------------------------------------------------------------------
+
+export const lootCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const nearby = nearestCorpse(
+    ctx.world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    CORPSE_LOOT_RANGE,
+  );
+  if (!nearby) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有可搜刮的遗体");
+    return;
+  }
+  const result = transferItemsToInventory(actor.inventory, nearby.corpse.items);
+  if (result.taken === 0) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+  ctx.world.setComponent(actor.eid, Inventory, result.inventory);
+  if (result.remaining <= 0) {
+    ctx.world.destroyEntity(nearby.eid);
+  } else {
+    ctx.world.setComponent(nearby.eid, Corpse, {
+      ...nearby.corpse,
+      items: result.sourceSlots,
+    });
+  }
+  ctx.emitAll("looted", {
+    entityId: nearby.eid,
+    by: actor.eid,
+    taken: result.taken,
+    remaining: result.remaining,
+  });
+  emitNotice(ctx, session.sessionId, "info", `搜刮了 ${result.taken} 件物品`);
 };
 
 // ---------------------------------------------------------------------------
@@ -480,6 +587,8 @@ export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
   craft: craftCommand,
   place: placeCommand,
   drink: drinkCommand,
+  refuel: refuelCommand,
+  loot: lootCommand,
   attack: attackCommand,
   say: sayCommand,
 };

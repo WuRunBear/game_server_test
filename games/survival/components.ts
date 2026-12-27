@@ -47,8 +47,32 @@ export interface WorldClockComponent {
   phase: "day" | "night";
 }
 
+export type WeatherKind = "clear" | "overcast" | "rain" | "storm";
+
+export interface WeatherComponent {
+  kind: WeatherKind;
+}
+
+export interface StatusComponent {
+  cold: boolean;
+  nearFire: boolean;
+}
+
+export interface CampfireComponent {
+  fuelTicks: number;
+  maxFuelTicks: number;
+  lit: boolean;
+}
+
+export interface CorpseComponent {
+  name: string;
+  items: Array<InventorySlot | null>;
+  expiresAtTick: number;
+}
+
 export interface HuntCycleComponent {
   lastNightDay: number;
+  lastDay: number;
 }
 
 export interface IntentComponent {
@@ -111,6 +135,26 @@ export const WorldClock = defineComponent<WorldClockComponent>("WorldClock", {
   persist: true,
 });
 
+export const Weather = defineComponent<WeatherComponent>("Weather", {
+  replicated: true,
+  persist: true,
+});
+
+export const Status = defineComponent<StatusComponent>("Status", {
+  replicated: true,
+  persist: false,
+});
+
+export const Campfire = defineComponent<CampfireComponent>("Campfire", {
+  replicated: true,
+  persist: true,
+});
+
+export const Corpse = defineComponent<CorpseComponent>("Corpse", {
+  replicated: true,
+  persist: true,
+});
+
 export const HuntCycle = defineComponent<HuntCycleComponent>("HuntCycle", {
   replicated: false,
   persist: true,
@@ -145,6 +189,10 @@ export const ALL_COMPONENTS = [
   Equipment,
   ResourceNode,
   WorldClock,
+  Weather,
+  Status,
+  Campfire,
+  Corpse,
   HuntCycle,
   Intent,
   Dead,

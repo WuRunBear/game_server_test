@@ -162,7 +162,10 @@ describe("survival world initialization", () => {
       timeOfDay: 0,
       phase: "day",
     });
-    expect(world.getComponent(worldEid, HuntCycle)).toEqual({ lastNightDay: 0 });
+    expect(world.getComponent(worldEid, HuntCycle)).toEqual({
+      lastNightDay: 0,
+      lastDay: 1,
+    });
 
     const expectedResources: Record<string, { count: number; tiles: number[] }> = {
       tree: { count: 35, tiles: [TILE_FOREST] },
@@ -211,7 +214,8 @@ describe("survival world initialization", () => {
       expect(brain!.homeY).toBeCloseTo(transform.y, 5);
     }
     expect(world.findByKind("wolf")).toHaveLength(0);
-    expect(world.entityCount()).toBe(1 + 74 + 6);
+    expect(world.findByKind("rabbit")).toHaveLength(10);
+    expect(world.entityCount()).toBe(1 + 74 + 6 + 10);
     expect(world.query(PlayerInfo)).toHaveLength(0);
   });
 

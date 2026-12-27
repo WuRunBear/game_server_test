@@ -96,6 +96,68 @@ export function removeItem(
   return { slots };
 }
 
+export interface TransferResult {
+  inventory: InventoryComponent;
+  sourceSlots: Array<InventorySlot | null>;
+  taken: number;
+  remaining: number;
+}
+
+/**
+ * Transfer as many items as fit from corpse-style source slots into a target
+ * inventory. Existing stacks are topped up first, then empty slots are filled;
+ * partial stacks may be split and leftovers stay in the source slots. Pure:
+ * neither input is mutated.
+ */
+export function transferItemsToInventory(
+  target: InventoryComponent,
+  sourceSlots: ReadonlyArray<InventorySlot | null>,
+): TransferResult {
+  const destSlots = target.slots.map((slot) =>
+    slot ? { itemId: slot.itemId, count: slot.count } : null,
+  );
+  const srcSlots = sourceSlots.map((slot) =>
+    slot ? { itemId: slot.itemId, count: slot.count } : null,
+  );
+  let taken = 0;
+
+  for (let i = 0; i < srcSlots.length; i += 1) {
+    const src = srcSlots[i];
+    if (!src || src.count <= 0) continue;
+    const def = getItem(src.itemId);
+    if (!def) continue;
+    let amount = src.count;
+
+    for (let j = 0; j < destSlots.length && amount > 0; j += 1) {
+      const dst = destSlots[j];
+      if (!dst || dst.itemId !== src.itemId) continue;
+      const room = def.stack - dst.count;
+      if (room <= 0) continue;
+      const moved = Math.min(room, amount);
+      dst.count += moved;
+      amount -= moved;
+      taken += moved;
+    }
+
+    for (let j = 0; j < destSlots.length && amount > 0; j += 1) {
+      if (destSlots[j] !== null) continue;
+      const moved = Math.min(def.stack, amount);
+      destSlots[j] = { itemId: src.itemId, count: moved };
+      amount -= moved;
+      taken += moved;
+    }
+
+    if (amount === 0) srcSlots[i] = null;
+    else if (amount !== src.count) srcSlots[i] = { itemId: src.itemId, count: amount };
+  }
+
+  let remaining = 0;
+  for (const slot of srcSlots) {
+    if (slot && slot.count > 0) remaining += slot.count;
+  }
+  return { inventory: { slots: destSlots }, sourceSlots: srcSlots, taken, remaining };
+}
+
 export function hasInputs(inv: InventoryComponent, inputs: Record<string, number>): boolean {
   for (const [itemId, required] of Object.entries(inputs)) {
     if (!Number.isInteger(required) || required <= 0) return false;

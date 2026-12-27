@@ -2,12 +2,14 @@
  * Static content and tuning for the survival island game (code-first, no JSON).
  */
 import {
+  hash32,
   TILE_FOREST,
   TILE_GRASS,
   TILE_ROCK,
   TILE_SAND,
   type ResourceSpawnSpec,
 } from "./map.js";
+import type { WeatherKind } from "./components.js";
 
 // ---------------------------------------------------------------------------
 // Items
@@ -201,10 +203,10 @@ export const RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] = RESOURCE_SPAWN
 );
 
 // ---------------------------------------------------------------------------
-// Enemies
+// Enemies & wildlife
 // ---------------------------------------------------------------------------
 
-export type EnemyKind = "boar" | "wolf";
+export type EnemyKind = "boar" | "wolf" | "rabbit";
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -219,6 +221,16 @@ export interface EnemyDef {
   wanderRadius: number;
   wanderIntervalTicks: number;
 }
+
+export const RABBIT_COUNT = 10;
+export const RABBIT_MIN_PER_DAY = 8;
+export const RABBIT_FLEE_RADIUS = 4;
+export const RABBIT_SPEED = 3.2;
+export const RABBIT_WANDER_SPEED = 1.4;
+export const RABBIT_WANDER_RADIUS = 4;
+export const RABBIT_WANDER_INTERVAL_TICKS = 50;
+export const RABBIT_MIN_PLAYER_DISTANCE = 8;
+export const RABBIT_MIN_SPAWN_DISTANCE = 5;
 
 export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   boar: {
@@ -247,6 +259,19 @@ export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
     wanderRadius: 6,
     wanderIntervalTicks: 80,
   },
+  rabbit: {
+    kind: "rabbit",
+    label: "兔子",
+    health: 10,
+    damage: 0,
+    attackCooldownTicks: 0,
+    attackRange: 0,
+    aggroRadius: RABBIT_FLEE_RADIUS,
+    speed: RABBIT_SPEED,
+    wanderSpeed: RABBIT_WANDER_SPEED,
+    wanderRadius: RABBIT_WANDER_RADIUS,
+    wanderIntervalTicks: RABBIT_WANDER_INTERVAL_TICKS,
+  },
 };
 
 export const BOAR_COUNT = 6;
@@ -254,7 +279,7 @@ export const WOLF_SPAWN_COUNT = 2;
 export const WOLF_MIN_PLAYER_DISTANCE = 10;
 
 export function isEnemyKind(kind: string | undefined): kind is EnemyKind {
-  return kind === "boar" || kind === "wolf";
+  return kind === "boar" || kind === "wolf" || kind === "rabbit";
 }
 
 export function getEnemyDef(kind: string | undefined): EnemyDef | undefined {
@@ -306,3 +331,33 @@ export const CHAT_MAX_LENGTH = 120;
 
 export const DEATH_DROP_ITEM = "raw_meat";
 export const DEATH_DROP_COUNT = 1;
+
+export const WEATHER_SEGMENT_TICKS = 300;
+const WEATHER_SEED = 0x15a1d0;
+
+/**
+ * Deterministic weather schedule. The opening segment of day 1 is always
+ * clear; afterwards each 300-tick segment picks a kind by weighted hash.
+ * Clear 40%, overcast 25%, rain 22%, storm 13%.
+ */
+export function weatherForTick(tick: number): WeatherKind {
+  if (!Number.isFinite(tick) || tick < WEATHER_SEGMENT_TICKS) return "clear";
+  const seg = Math.floor(tick / WEATHER_SEGMENT_TICKS);
+  const roll = hash32(seg, WEATHER_SEED) / 4294967296;
+  if (roll < 0.4) return "clear";
+  if (roll < 0.65) return "overcast";
+  if (roll < 0.87) return "rain";
+  return "storm";
+}
+
+export const CAMPFIRE_INITIAL_FUEL_TICKS = 1200;
+export const CAMPFIRE_MAX_FUEL_TICKS = 2400;
+export const WOOD_FUEL_TICKS = 600;
+export const CAMPFIRE_RANGE = 3.0;
+
+export const CORPSE_TTL_TICKS = 1200;
+export const CORPSE_LOOT_RANGE = 1.5;
+
+export const COLD_HUNGER_MULTIPLIER = 1.25;
+export const RAIN_THIRST_MULTIPLIER = 0.6;
+export const STORM_THIRST_MULTIPLIER = 0.5;
