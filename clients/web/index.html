@@ -67,6 +67,11 @@
   .hud-chip.mono { font-variant-numeric: tabular-nums; color: #a9bbd8; }
   #hud-phase.day { color: #fcd34d; }
   #hud-phase.night { color: #a5b4fc; }
+  #hud-weather { color: #cbd5e1; }
+  #hud-weather.wx-clear { color: #fde68a; }
+  #hud-weather.wx-overcast { color: #cbd5e1; }
+  #hud-weather.wx-rain { color: #93c5fd; }
+  #hud-weather.wx-storm { color: #c4b5fd; }
 
   /* ---------- Layout ---------- */
   .layout {
@@ -246,9 +251,27 @@
   .bar { height: 8px; border-radius: 999px; background: #0a1222; border: 1px solid #1e2c48; overflow: hidden; }
   .bar-fill { height: 100%; width: 0%; border-radius: 999px; transition: width 0.15s linear; }
   .bar-health { background: linear-gradient(90deg, #dc2626, #f87171); }
+  .bar-health.cold { background: linear-gradient(90deg, #1e40af, #60a5fa); }
   .bar-hunger { background: linear-gradient(90deg, #d97706, #fbbf24); }
   .bar-thirst { background: linear-gradient(90deg, #0284c7, #38bdf8); }
   .bar-fill.low { animation: pulse 0.9s infinite ease-in-out; }
+  .panel.cold { border-color: #365a91; box-shadow: inset 0 0 28px rgba(59, 130, 246, 0.13); }
+  .cond-badge {
+    margin-left: auto;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .cond-badge.warm { color: #fed7aa; background: rgba(249, 115, 22, 0.2); border-color: rgba(251, 146, 60, 0.55); }
+  .cond-badge.cold { color: #bfdbfe; background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.6); }
 
   /* ---------- Actions ---------- */
   .actions-grid {
@@ -460,8 +483,8 @@
       <span class="brand-sub">协议参考客户端</span>
     </div>
     <div class="hud-group">
-      <div class="hud-chip" id="hud-clock" title="世界时钟（WorldClock）">
-        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-phase">—</span>
+      <div class="hud-chip" id="hud-clock" title="世界时钟与天气（WorldClock / Weather）">
+        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span>
       </div>
       <div class="hud-chip" title="连接状态"><span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span></div>
       <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
@@ -479,7 +502,7 @@
             <div class="overlay-sub">重生后将回到出生点并恢复状态</div>
           </div>
           <div id="toasts" class="toasts" aria-live="polite"></div>
-          <div class="key-hint">WASD / 方向键 移动 · E 采集 · F 攻击 · R 喝水 · 右键 / Esc 取消放置</div>
+          <div class="key-hint">WASD / 方向键 移动 · E 采集 · F 攻击 · R 喝水 · G 搜刮 · T 添柴 · 右键 / Esc 取消放置</div>
         </div>
       </section>
 
@@ -515,8 +538,8 @@
         <p class="hint">本地运行：仓库根目录执行 <code>pnpm start</code> 启动服务器；再执行 <code>python3 -m http.server 5173 --directory clients/web</code> 提供本页；浏览器打开 <code>localhost:5173</code>。</p>
       </section>
 
-      <section class="panel">
-        <h2 class="panel-title">状态与动作 <span class="panel-sub" id="stats-sub">未绑定角色</span></h2>
+      <section class="panel" id="stats-panel">
+        <h2 class="panel-title">状态与动作 <span class="panel-sub" id="stats-sub">未绑定角色</span><span id="cond-badge" class="cond-badge hidden"></span></h2>
         <div class="stat-row">
           <div class="stat-head"><span>生命</span><span class="stat-val" id="stat-health-val">—</span></div>
           <div class="bar"><div class="bar-fill bar-health" id="stat-health"></div></div>
@@ -533,8 +556,10 @@
           <button id="btn-gather" class="btn btn-action" type="button" title="采集附近资源（快捷键 E）">采集 <kbd>E</kbd></button>
           <button id="btn-attack" class="btn btn-action" type="button" title="攻击附近敌人（快捷键 F）">攻击 <kbd>F</kbd></button>
           <button id="btn-drink" class="btn btn-action" type="button" title="在水边喝水（快捷键 R）">喝水 <kbd>R</kbd></button>
+          <button id="btn-loot" class="btn btn-action" type="button" title="搜刮附近遗体（快捷键 G）">搜刮 <kbd>G</kbd></button>
+          <button id="btn-refuel" class="btn btn-action" type="button" title="为附近篝火添柴（快捷键 T）">添柴 <kbd>T</kbd></button>
         </div>
-        <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。焦点在输入框时不会触发快捷键。</p>
+        <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。<kbd>G</kbd> 搜刮遗体 · <kbd>T</kbd> 给篝火添柴。焦点在输入框时不会触发快捷键。</p>
       </section>
 
       <section class="panel">
@@ -590,7 +615,15 @@
     campfire: "篝火",
     boar: "野猪",
     wolf: "狼",
+    rabbit: "野兔",
+    corpse: "遗体",
     world: "世界"
+  };
+  var WEATHER_LABELS = {
+    clear: "☀ 晴朗",
+    overcast: "☁ 阴天",
+    rain: "🌧 小雨",
+    storm: "⛈ 暴雨"
   };
   var REJECT_TEXT = {
     protocol_mismatch: "协议版本不匹配",
@@ -632,9 +665,12 @@
     hudTime: $("hud-time"),
     hudDay: $("hud-day"),
     hudPhase: $("hud-phase"),
+    hudWeather: $("hud-weather"),
     hudStatus: $("hud-status"),
     hudNet: $("hud-net"),
+    statsPanel: $("stats-panel"),
     statsSub: $("stats-sub"),
+    condBadge: $("cond-badge"),
     healthVal: $("stat-health-val"),
     healthBar: $("stat-health"),
     hungerVal: $("stat-hunger-val"),
@@ -657,7 +693,9 @@
     toasts: $("toasts"),
     btnGather: $("btn-gather"),
     btnAttack: $("btn-attack"),
-    btnDrink: $("btn-drink")
+    btnDrink: $("btn-drink"),
+    btnLoot: $("btn-loot"),
+    btnRefuel: $("btn-refuel")
   };
   var ctx = el.canvas.getContext("2d");
 
@@ -685,6 +723,7 @@
     placementMode: false,
     placementSlot: null,
     night: false,
+    weather: "clear",
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     pingTimer: null,
@@ -761,16 +800,28 @@
     return state.entities.get(state.ownEntityId) || null;
   }
 
-  function getClock() {
+  function worldEntity() {
     var found = null;
     state.entities.forEach(function (ent) {
       if (found) return;
-      if (ent && ent.kind === "world") {
-        var c = comp(ent, "WorldClock");
-        if (c) found = c;
-      }
+      if (ent && ent.kind === "world") found = ent;
     });
     return found;
+  }
+
+  function getClock() {
+    return comp(worldEntity(), "WorldClock");
+  }
+
+  function getWeatherKind() {
+    var c = comp(worldEntity(), "Weather");
+    return c && typeof c.kind === "string" && c.kind ? c.kind : null;
+  }
+
+  function weatherLabel(kind) {
+    if (typeof kind !== "string" || !kind) return "—";
+    if (Object.prototype.hasOwnProperty.call(WEATHER_LABELS, kind)) return WEATHER_LABELS[kind];
+    return cleanText(kind, 12);
   }
 
   function isDead() {
@@ -1091,6 +1142,7 @@
     state.placementMode = false;
     state.placementSlot = null;
     state.night = false;
+    state.weather = "clear";
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastInvSig = "";
@@ -1162,6 +1214,7 @@
     state.placementMode = false;
     state.placementSlot = null;
     state.night = false;
+    state.weather = "clear";
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastInvSig = "";
@@ -1294,6 +1347,22 @@
     addLog("info", "内容数据已载入：" + Object.keys(items).length + " 种物品，" + recipes.length + " 条配方");
   }
 
+  function eventItemCount(value) {
+    if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, Math.floor(value));
+    if (Array.isArray(value)) {
+      var total = 0;
+      for (var i = 0; i < value.length; i += 1) {
+        var it = value[i];
+        if (!it || typeof it !== "object") continue;
+        var n = Number(it.count);
+        total += Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
+      }
+      return total;
+    }
+    var num = Number(value);
+    return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
+  }
+
   function handleEvent(ev) {
     if (!ev || typeof ev !== "object") return;
     var name = typeof ev.name === "string" ? ev.name : "";
@@ -1374,6 +1443,43 @@
       }
       case "resource-respawned":
         addLog("event", "资源刷新：" + kindLabel(p.kind));
+        break;
+      case "weather": {
+        var wKind = typeof p.kind === "string" ? p.kind : "";
+        addLog("event", "天气转为：" + weatherLabel(wKind));
+        break;
+      }
+      case "fire-out":
+        addLog("event", "一堆篝火熄灭了");
+        break;
+      case "refueled": {
+        var fuelTicks = Number(p.fuelTicks);
+        var refuelText = "篝火添了柴";
+        if (Number.isFinite(fuelTicks) && fuelTicks >= 0) {
+          var rate = Number.isFinite(state.tickRate) && state.tickRate > 0 ? state.tickRate : 20;
+          refuelText += "（剩余约 " + fmtNum(fuelTicks / rate) + "s）";
+        }
+        addLog("event", refuelText);
+        if (isOwnId(p.by)) toast("info", "已为篝火添柴");
+        break;
+      }
+      case "corpse-spawned":
+        addLog("event", "有遗体留在了原地");
+        break;
+      case "looted": {
+        var takenCount = eventItemCount(p.taken);
+        var remainCount = eventItemCount(p.remaining);
+        var lootText = "搜刮了遗体：获得 " + takenCount + " 件物品" +
+          (remainCount > 0 ? "（遗体还剩 " + remainCount + " 件）" : "");
+        addLog("event", lootText);
+        if (isOwnId(p.by)) toast("info", takenCount > 0 ? "搜刮获得 " + takenCount + " 件物品" : "遗体已搜空");
+        break;
+      }
+      case "corpse-expired":
+        addLog("event", "遗体消失了");
+        break;
+      case "rabbits-returned":
+        addLog("event", "新的一天，野兔回到了岛上");
         break;
       default: {
         var brief = "";
@@ -1560,7 +1666,9 @@
         if (typeof recipe.station === "string" && recipe.station) {
           var st = document.createElement("span");
           st.className = "recipe-station";
-          st.textContent = "需要靠近 " + stationLabel(recipe.station);
+          st.textContent = recipe.station === "campfire"
+            ? "需要靠近点燃的篝火"
+            : "需要靠近 " + stationLabel(recipe.station);
           btn.appendChild(st);
         }
         btn.title = "点击制作 " + cleanText(label, 30);
@@ -1617,6 +1725,23 @@
     el.hudDay.textContent = dayText;
     el.hudPhase.textContent = phaseText;
     el.hudPhase.className = phaseClass;
+
+    // Weather (global entity kind "world", component Weather)
+    var weatherKind = getWeatherKind();
+    if (weatherKind && Object.prototype.hasOwnProperty.call(WEATHER_LABELS, weatherKind)) {
+      el.hudWeather.textContent = WEATHER_LABELS[weatherKind];
+      el.hudWeather.className = "wx-" + weatherKind;
+      state.weather = weatherKind;
+    } else if (weatherKind) {
+      el.hudWeather.textContent = weatherLabel(weatherKind);
+      el.hudWeather.className = "";
+      state.weather = "clear";
+    } else {
+      el.hudWeather.textContent = "天气 —";
+      el.hudWeather.className = "";
+      state.weather = "clear";
+    }
+
     var rttText = state.rtt === null ? "—" : Math.round(state.rtt) + " ms";
     el.hudNet.textContent = "tick " + (state.tick === null ? "—" : state.tick) +
       " · " + (Number.isFinite(state.tickRate) ? Math.round(state.tickRate) : "—") + " Hz · RTT " + rttText;
@@ -1634,6 +1759,24 @@
     setBar(el.thirstBar, el.thirstVal,
       needs && Number.isFinite(needs.thirst) ? needs.thirst : NaN,
       needs && Number.isFinite(needs.maxThirst) ? needs.maxThirst : NaN);
+
+    // Own condition (Status: nearFire / cold)
+    var status = comp(own, "Status");
+    var nearFire = !!(status && status.nearFire === true);
+    var cold = !!(status && status.cold === true);
+    if (nearFire) {
+      el.condBadge.textContent = "温暖";
+      el.condBadge.className = "cond-badge warm";
+    } else if (cold) {
+      el.condBadge.textContent = "寒冷";
+      el.condBadge.className = "cond-badge cold";
+    } else {
+      el.condBadge.textContent = "";
+      el.condBadge.className = "cond-badge hidden";
+    }
+    el.healthBar.classList.toggle("cold", cold);
+    el.statsPanel.classList.toggle("cold", cold);
+
     if (own) {
       var info = comp(own, "PlayerInfo");
       var nm = info && typeof info.name === "string" && info.name.trim()
@@ -1678,6 +1821,8 @@
   function doGather() { sendCommand("gather", {}); }
   function doAttack() { sendCommand("attack", {}); }
   function doDrink() { sendCommand("drink", {}); }
+  function doLoot() { sendCommand("loot", {}); }
+  function doRefuel() { sendCommand("refuel", {}); }
 
   function computeIntent() {
     var dx = 0, dy = 0;
@@ -1734,6 +1879,8 @@
     if (code === "KeyE") { e.preventDefault(); doGather(); }
     else if (code === "KeyF") { e.preventDefault(); doAttack(); }
     else if (code === "KeyR") { e.preventDefault(); doDrink(); }
+    else if (code === "KeyG") { e.preventDefault(); doLoot(); }
+    else if (code === "KeyT") { e.preventDefault(); doRefuel(); }
     else if (code === "Escape" && state.placementMode) { e.preventDefault(); setPlacement(false); }
   }
 
@@ -2060,22 +2207,27 @@
 
   function drawCampfireEntity(ent, sx, sy, now) {
     var r = TILE * 0.32;
+    var cf = comp(ent, "Campfire");
+    var lit = !!(cf && cf.lit === true);
     var seed = Number(ent.id);
     if (!Number.isFinite(seed)) seed = 0;
     var wave = Math.sin(now / 130 + seed * 1.7);
     var flick = 0.88 + 0.12 * wave;
     ctx.save();
-    var g = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, TILE * 1.45);
-    g.addColorStop(0, "rgba(255, 170, 60, 0.55)");
-    g.addColorStop(0.5, "rgba(255, 130, 30, 0.2)");
-    g.addColorStop(1, "rgba(255, 120, 20, 0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(sx, sy, TILE * 1.45, 0, Math.PI * 2);
-    ctx.fill();
-    // Logs
+    drawShadow(sx, sy + r * 0.78, r * 0.92, r * 0.3);
+    if (lit) {
+      var g = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, TILE * 1.45);
+      g.addColorStop(0, "rgba(255, 170, 60, 0.55)");
+      g.addColorStop(0.5, "rgba(255, 130, 30, 0.2)");
+      g.addColorStop(1, "rgba(255, 120, 20, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(sx, sy, TILE * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Logs (charcoal grey when unlit)
     ctx.lineCap = "round";
-    ctx.strokeStyle = "#5b3620";
+    ctx.strokeStyle = lit ? "#5b3620" : "#2c313a";
     ctx.lineWidth = r * 0.36;
     ctx.beginPath();
     ctx.moveTo(sx - r * 0.72, sy + r * 0.55);
@@ -2086,6 +2238,28 @@
     ctx.lineTo(sx - r * 0.56, sy + r * 0.08);
     ctx.stroke();
     ctx.lineCap = "butt";
+    if (!lit) {
+      // Extinguished: dark charcoal / ash pile, no glow or flame
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + r * 0.42, r * 0.72, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#3a404a";
+      ctx.fill();
+      ctx.strokeStyle = "#1f242c";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = "#5b6470";
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.24, sy + r * 0.36, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.26, sy + r * 0.46, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.02, sy + r * 0.56, r * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
     // Flame
     var fh = r * (1.15 + 0.28 * flick);
     ctx.beginPath();
@@ -2105,6 +2279,107 @@
     ctx.restore();
   }
 
+  function drawRabbitEntity(sx, sy) {
+    var r = TILE * 0.24;
+    drawShadow(sx, sy + r * 0.9, r * 1.05, r * 0.34);
+    // Ears (light-coloured, passive wildlife)
+    ctx.fillStyle = "#f5f5f4";
+    ctx.strokeStyle = "#a8a29e";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(sx - r * 0.32, sy - r * 0.92, r * 0.2, r * 0.62, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(sx + r * 0.22, sy - r * 0.98, r * 0.2, r * 0.62, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fbcfe8";
+    ctx.beginPath();
+    ctx.ellipse(sx - r * 0.3, sy - r * 0.92, r * 0.08, r * 0.36, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(sx + r * 0.2, sy - r * 0.96, r * 0.08, r * 0.36, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Body
+    ctx.fillStyle = "#fafaf9";
+    ctx.strokeStyle = "#a8a29e";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(sx - r * 0.08, sy + r * 0.18, r * 1.02, r * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Head
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(sx + r * 0.52, sy - r * 0.26, r * 0.52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Tail
+    ctx.beginPath();
+    ctx.arc(sx - r * 1.02, sy + r * 0.02, r * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Eye & nose
+    ctx.fillStyle = "#1f2937";
+    ctx.beginPath();
+    ctx.arc(sx + r * 0.7, sy - r * 0.36, Math.max(1.2, r * 0.12), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#f472b6";
+    ctx.beginPath();
+    ctx.arc(sx + r * 1.02, sy - r * 0.18, Math.max(1, r * 0.09), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function corpseInfo(ent) {
+    var c = comp(ent, "Corpse");
+    var name = c && typeof c.name === "string" ? cleanText(c.name, 14) : "";
+    if (!name) name = "未知";
+    var items = c && Array.isArray(c.items) ? c.items : [];
+    var count = 0;
+    for (var i = 0; i < items.length; i += 1) {
+      var it = items[i];
+      if (!it || typeof it !== "object") continue;
+      if (typeof it.itemId !== "string" || !it.itemId) continue;
+      var n = Number(it.count);
+      count += Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
+    }
+    return { name: name, itemCount: count };
+  }
+
+  function drawCorpseEntity(ent, sx, sy) {
+    var r = TILE * 0.3;
+    drawShadow(sx, sy + r * 0.95, r * 1.1, r * 0.36);
+    // Grave mound
+    ctx.fillStyle = "#4b5563";
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + r * 0.58, r * 1.02, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Grey tombstone marker (distinct from living entities)
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.52, sy + r * 0.62);
+    ctx.lineTo(sx - r * 0.52, sy - r * 0.3);
+    ctx.arc(sx, sy - r * 0.3, r * 0.52, Math.PI, 0);
+    ctx.lineTo(sx + r * 0.52, sy + r * 0.62);
+    ctx.closePath();
+    ctx.fillStyle = "#a8b0bb";
+    ctx.fill();
+    ctx.strokeStyle = "#4b5563";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Engraved cross
+    ctx.strokeStyle = "#5b6472";
+    ctx.lineWidth = Math.max(1.6, r * 0.16);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - r * 0.34);
+    ctx.lineTo(sx, sy + r * 0.32);
+    ctx.moveTo(sx - r * 0.24, sy - r * 0.1);
+    ctx.lineTo(sx + r * 0.24, sy - r * 0.1);
+    ctx.stroke();
+    ctx.lineCap = "butt";
+  }
+
   function drawUnknownEntity(sx, sy) {
     var r = TILE * 0.26;
     ctx.beginPath();
@@ -2122,7 +2397,7 @@
 
   function entityLayer(ent) {
     if (ent.kind === "player") return 3;
-    if (ent.kind === "boar" || ent.kind === "wolf") return 2;
+    if (ent.kind === "boar" || ent.kind === "wolf" || ent.kind === "rabbit") return 2;
     return 1;
   }
 
@@ -2131,27 +2406,49 @@
     var own = state.ownEntityId !== null && ent.id === state.ownEntityId;
     if (kind === "player") drawPlayerEntity(sx, sy, own);
     else if (kind === "boar" || kind === "wolf") drawEnemyEntity(sx, sy, kind);
+    else if (kind === "rabbit") drawRabbitEntity(sx, sy);
+    else if (kind === "corpse") drawCorpseEntity(ent, sx, sy);
     else if (kind === "tree" || kind === "stone" || kind === "driftwood" || kind === "berry_bush") drawResourceEntity(ent, sx, sy);
     else if (kind === "campfire") drawCampfireEntity(ent, sx, sy, now);
     else drawUnknownEntity(sx, sy);
 
-    // Health bar above any entity carrying a Health component
+    var barW = 24, barH = 4;
+    var barY = sy - TILE * 0.54 - barH / 2;
+    var topBarY = barY;
+    var hasAnyBar = false;
+
+    // Health bar above any entity carrying a Health component (players, enemies, rabbits, ...)
     var health = comp(ent, "Health");
-    var hasBar = false;
     if (health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
-      hasBar = true;
+      hasAnyBar = true;
       var ratio = Math.max(0, Math.min(1, health.current / health.max));
-      var w = 24, h = 4;
-      var bx = sx - w / 2;
-      var by = sy - TILE * 0.54 - h / 2;
+      var bx = sx - barW / 2;
       ctx.fillStyle = "rgba(4, 10, 22, 0.8)";
-      ctx.fillRect(bx - 1, by - 1, w + 2, h + 2);
+      ctx.fillRect(bx - 1, barY - 1, barW + 2, barH + 2);
       ctx.fillStyle = ratio > 0.5 ? "#22c55e" : ratio > 0.25 ? "#f59e0b" : "#ef4444";
-      ctx.fillRect(bx, by, w * ratio, h);
+      ctx.fillRect(bx, barY, barW * ratio, barH);
+    }
+
+    // Campfire fuel bar (fuelTicks / maxFuelTicks)
+    if (kind === "campfire") {
+      var cf = comp(ent, "Campfire");
+      if (cf && typeof cf.fuelTicks === "number" && Number.isFinite(cf.fuelTicks) &&
+          typeof cf.maxFuelTicks === "number" && Number.isFinite(cf.maxFuelTicks) && cf.maxFuelTicks > 0) {
+        var fuelRatio = Math.max(0, Math.min(1, cf.fuelTicks / cf.maxFuelTicks));
+        var fy = hasAnyBar ? barY - barH - 4 : barY;
+        var fbx = sx - barW / 2;
+        ctx.fillStyle = "rgba(4, 10, 22, 0.8)";
+        ctx.fillRect(fbx - 1, fy - 1, barW + 2, barH + 2);
+        ctx.fillStyle = cf.lit === true ? (fuelRatio > 0.25 ? "#fb923c" : "#f59e0b") : "#64748b";
+        ctx.fillRect(fbx, fy, barW * fuelRatio, barH);
+        topBarY = fy;
+        hasAnyBar = true;
+      }
     }
 
     var label = null;
     var labelColor = "#f8fafc";
+    var subLabel = null;
     if (kind === "player") {
       var info = comp(ent, "PlayerInfo");
       var name = info && typeof info.name === "string" && info.name.trim()
@@ -2162,13 +2459,31 @@
     } else if (kind === "boar" || kind === "wolf") {
       label = kindLabel(kind);
       labelColor = kind === "wolf" ? "#fecaca" : "#fde3c4";
-    } else if (kind !== "campfire" && kind !== "tree" && kind !== "stone" && kind !== "driftwood" && kind !== "berry_bush") {
+    } else if (kind === "rabbit") {
+      label = "野兔";
+      labelColor = "#f5f5f4";
+    } else if (kind === "corpse") {
+      var cInfo = corpseInfo(ent);
+      label = cInfo.name + "的遗体";
+      labelColor = "#e5e7eb";
+      subLabel = cInfo.itemCount > 0 ? "可搜刮 ×" + cInfo.itemCount : "已搜空";
+    } else if (kind === "campfire") {
+      var cfLabel = comp(ent, "Campfire");
+      var cfLit = !!(cfLabel && cfLabel.lit === true);
+      label = cfLit ? "篝火" : "熄灭";
+      labelColor = cfLit ? "#fed7aa" : "#94a3b8";
+    } else if (kind !== "tree" && kind !== "stone" && kind !== "driftwood" && kind !== "berry_bush") {
       label = kindLabel(kind);
       labelColor = "#ddd6fe";
     }
     if (label) {
-      var ly = hasBar ? sy - TILE * 0.54 - 11 : sy - TILE * 0.5 - 4;
+      var ly = hasAnyBar
+        ? topBarY - 9
+        : (subLabel ? sy - TILE * 0.66 - 10 : sy - TILE * 0.5 - 4);
       drawText(label, sx, ly, labelColor, LABEL_FONT, 3);
+      if (subLabel) {
+        drawText(subLabel, sx, ly + 11, "#cbd5e1", SMALL_FONT, 3);
+      }
     }
   }
 
@@ -2182,6 +2497,75 @@
     ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
     ctx.font = "12px " + FONT_STACK;
     ctx.fillText("连接并加入世界后，这里会显示岛屿地图与实体", W / 2, H / 2 + 14);
+    ctx.restore();
+  }
+
+  var reducedMotionQuery = typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+
+  function prefersReducedMotion() {
+    return !!(reducedMotionQuery && reducedMotionQuery.matches);
+  }
+
+  function drawWeather(W, H, now) {
+    var wx = state.weather;
+    if (wx !== "overcast" && wx !== "rain" && wx !== "storm") return;
+    var reduced = prefersReducedMotion();
+    var t = reduced ? 0 : now;
+    ctx.save();
+    if (wx === "overcast") {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.12)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+      return;
+    }
+    var storm = wx === "storm";
+    // Subtle blue-grey overlay (rain) / darker overlay (storm)
+    ctx.fillStyle = storm ? "rgba(16, 28, 52, 0.36)" : "rgba(46, 74, 108, 0.2)";
+    ctx.fillRect(0, 0, W, H);
+
+    // Slanted rain streaks with deterministic positions (hash + animation time)
+    var count = reduced
+      ? (storm ? 44 : 30)
+      : Math.min(220, Math.max(28, Math.round((W * H) / (storm ? 3600 : 5200))));
+    var slant = storm ? 0.42 : 0.28;
+    var speed = storm ? 0.95 : 0.68; // px per ms
+    var spanY = H + 60;
+    var xSpread = W + spanY * slant + 60;
+    var xMin = -spanY * slant - 20;
+    ctx.strokeStyle = storm ? "rgba(200, 219, 246, 0.36)" : "rgba(190, 216, 244, 0.3)";
+    ctx.lineWidth = storm ? 1.2 : 1;
+    ctx.beginPath();
+    for (var i = 0; i < count; i += 1) {
+      var h1 = hash2(i + 1, 17);
+      var h2 = hash2(i + 1, 53);
+      var rx = (h1 & 1023) / 1023.5;
+      var ry = (h2 & 1023) / 1023.5;
+      var len = (storm ? 12 : 8) + ((h1 >>> 10) & 7) * (storm ? 2.2 : 1.5);
+      var velocity = speed * (0.7 + ((h2 >>> 10) & 7) / 12);
+      var y = ((ry * spanY + t * velocity) % spanY) - 30;
+      var x = xMin + rx * xSpread + y * slant;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len * slant, y + len);
+    }
+    ctx.stroke();
+
+    // Occasional brief deterministic lightning flash (storm only, disabled for reduced motion)
+    if (storm && !reduced) {
+      var cycleMs = 5200;
+      var cycle = Math.floor(now / cycleMs);
+      var ph = now - cycle * cycleMs;
+      if (hash2(cycle, 91) % 3 !== 0) {
+        var flash = 0;
+        if (ph < 70) flash = 1 - ph / 70;
+        else if (ph > 120 && ph < 190) flash = (1 - (ph - 120) / 70) * 0.6;
+        if (flash > 0) {
+          ctx.fillStyle = "rgba(224, 236, 255, " + (0.22 * flash).toFixed(3) + ")";
+          ctx.fillRect(0, 0, W, H);
+        }
+      }
+    }
     ctx.restore();
   }
 
@@ -2263,6 +2647,7 @@
       }
     }
 
+    if (map) drawWeather(W, H, now);
     if (!map) drawPlaceholder(W, H);
   }
 
@@ -2303,6 +2688,8 @@
     el.btnGather.addEventListener("click", doGather);
     el.btnAttack.addEventListener("click", doAttack);
     el.btnDrink.addEventListener("click", doDrink);
+    el.btnLoot.addEventListener("click", doLoot);
+    el.btnRefuel.addEventListener("click", doRefuel);
     el.placeBtn.addEventListener("click", togglePlacement);
 
     el.chatForm.addEventListener("submit", function (e) {
@@ -2327,7 +2714,7 @@
       new ResizeObserver(resizeCanvas).observe(el.stageWrap);
     }
 
-    addLog("info", "欢迎使用生存岛参考客户端。点击“连接”加入世界（WASD / 方向键移动，E 采集，F 攻击，R 喝水）。");
+    addLog("info", "欢迎使用生存岛参考客户端。点击“连接”加入世界（WASD / 方向键移动，E 采集，F 攻击，R 喝水，G 搜刮，T 添柴）。");
     applyStatusDom();
     resizeCanvas();
     updateHud();
