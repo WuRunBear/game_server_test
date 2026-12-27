@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>生存岛 · 协议参考客户端</title>
+<style>
+  :root {
+    --bg: #070c16;
+    --panel: #111a2e;
+    --panel-2: #16223a;
+    --border: #22304d;
+    --text: #e6edf7;
+    --muted: #8ea0bd;
+    --accent: #f59e0b;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --radius: 10px;
+    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(1100px 560px at 18% -12%, #14243f 0%, var(--bg) 58%) fixed, var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+  }
+
+  .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+  /* ---------- Top bar ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    background: rgba(10, 17, 32, 0.94);
+    border-bottom: 1px solid var(--border);
+    flex: 0 0 auto;
+  }
+  .brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .brand-mark { color: var(--accent); font-size: 16px; }
+  .brand-name { font-size: 16px; font-weight: 800; letter-spacing: 0.04em; }
+  .brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .hud-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hud-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #0f182b;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 12.5px;
+    color: #cdd9ee;
+    white-space: nowrap;
+  }
+  .hud-chip .sep { color: #4b5d80; }
+  .hud-chip.mono { font-variant-numeric: tabular-nums; color: #a9bbd8; }
+  #hud-phase.day { color: #fcd34d; }
+  #hud-phase.night { color: #a5b4fc; }
+
+  /* ---------- Layout ---------- */
+  .layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+  }
+  .left-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+    padding: 10px 8px 10px 12px;
+  }
+  .stage { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+  .stage-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #0a1322;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  }
+  canvas#game {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: manipulation;
+  }
+  canvas#game.placing { cursor: crosshair; }
+
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px 10px 4px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+
+  /* ---------- Panels ---------- */
+  .panel {
+    background: linear-gradient(180deg, rgba(22, 34, 58, 0.92), rgba(15, 24, 42, 0.92));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 9px 12px;
+    flex: 0 0 auto;
+  }
+  .panel-title {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .panel-sub {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: #6f83a6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  input[type="text"] {
+    width: 100%;
+    min-width: 0;
+    background: #0a1222;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 9px;
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="text"]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
+  input[type="text"]:disabled { opacity: 0.6; cursor: not-allowed; }
+  input[type="text"]::placeholder { color: #5f7192; }
+
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row > input { flex: 1 1 auto; }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: #1a2742;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #223253; border-color: #33487a; }
+  .btn:active { transform: translateY(1px); }
+  .btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
+  .btn-primary:hover { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: #60a5fa; }
+  .btn-danger { background: linear-gradient(180deg, #b91c1c, #991b1b); border-color: #ef4444; }
+  .btn-danger:hover { background: linear-gradient(180deg, #dc2626, #b91c1c); border-color: #f87171; }
+  .btn-ghost { background: transparent; }
+  .btn-ghost:hover { background: #16233c; }
+  .btn-accent { background: linear-gradient(180deg, #f59e0b, #d97706); border-color: #fbbf24; color: #1c1203; }
+  .btn-accent:hover { background: linear-gradient(180deg, #fbbf24, #f59e0b); border-color: #fde68a; }
+  .btn-accent.active { background: linear-gradient(180deg, #fde047, #f59e0b); box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.25); }
+
+  .conn-actions { justify-content: space-between; margin-top: 2px; }
+  .conn-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
+  .conn-meta { margin-top: 7px; font-size: 11px; color: #6f83a6; word-break: break-all; }
+
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    background: #64748b;
+    flex: none;
+  }
+  .dot-off { background: #64748b; }
+  .dot-ok { background: var(--ok); box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22), 0 0 10px rgba(34, 197, 94, 0.6); }
+  .dot-warn { background: var(--warn); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22); animation: pulse 1s infinite ease-in-out; }
+  .dot-err { background: var(--err); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22); }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+
+  .hint { margin: 6px 0 0; font-size: 11.5px; color: #7f92b3; line-height: 1.5; }
+  .hint code {
+    background: #0a1222;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 4px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: #cbd5e1;
+    overflow-wrap: anywhere;
+  }
+  kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 1px 5px;
+    font: 600 10.5px var(--mono);
+    color: #dbeafe;
+    background: #0b1324;
+    border: 1px solid #2b3c61;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    text-align: center;
+  }
+
+  /* ---------- Stats ---------- */
+  .stat-row { margin-bottom: 6px; }
+  .stat-row:last-child { margin-bottom: 0; }
+  .stat-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; margin-bottom: 2px; }
+  .stat-val { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .bar { height: 8px; border-radius: 999px; background: #0a1222; border: 1px solid #1e2c48; overflow: hidden; }
+  .bar-fill { height: 100%; width: 0%; border-radius: 999px; transition: width 0.15s linear; }
+  .bar-health { background: linear-gradient(90deg, #dc2626, #f87171); }
+  .bar-hunger { background: linear-gradient(90deg, #d97706, #fbbf24); }
+  .bar-thirst { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+  .bar-fill.low { animation: pulse 0.9s infinite ease-in-out; }
+
+  /* ---------- Actions ---------- */
+  .actions-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(34, 48, 77, 0.75);
+  }
+  .actions-grid + .hint { margin-top: 5px; }
+  .btn-action { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 6px; background: #16233c; }
+
+  /* ---------- Inventory ---------- */
+  .equip-row { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 8px; flex-wrap: wrap; }
+  .equip-row b { color: #fde68a; font-weight: 600; }
+  .inv-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .slot {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 2px;
+    min-height: 54px;
+    min-width: 0;
+    padding: 5px 7px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #0e1729;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.12s, background 0.12s;
+    overflow: hidden;
+  }
+  .slot:hover { border-color: #3b5688; background: #13203a; }
+  .slot:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .slot.empty { color: #5d6f8f; border-style: dashed; background: rgba(10, 18, 34, 0.6); }
+  .slot.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.55), 0 0 0 2px rgba(245, 158, 11, 0.15); background: #1a2236; }
+  .slot-key { font-size: 10px; color: #5f7396; font-variant-numeric: tabular-nums; }
+  .slot-name { font-size: 12.5px; font-weight: 600; line-height: 1.2; word-break: break-word; max-width: 100%; }
+  .slot-count { position: absolute; right: 6px; top: 4px; font-size: 11px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .slot-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(245, 158, 11, 0.18); color: #fcd34d; white-space: nowrap; }
+  .place-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .hint-inline { font-size: 11.5px; color: #7f92b3; }
+
+  /* ---------- Crafting ---------- */
+  .craft-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .recipe {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    align-items: flex-start;
+    text-align: left;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #0e1729;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .recipe:hover { border-color: #3b5688; background: #13203a; }
+  .recipe:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .recipe-name { font-weight: 700; font-size: 13px; }
+  .recipe-inputs { font-size: 12px; color: #b6c4dc; }
+  .ingredient.have { color: #86efac; }
+  .ingredient.lack { color: #fca5a5; }
+  .recipe-station { font-size: 11px; color: #fbbf24; }
+  .placeholder { grid-column: 1 / -1; font-size: 12px; color: #64748b; padding: 4px 2px; }
+
+  /* ---------- Chat / log ---------- */
+  .chat-panel { flex: 0 0 auto; }
+  .log {
+    height: 96px;
+    overflow-y: auto;
+    background: #0a1222;
+    border: 1px solid #1b2944;
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+  .log-entry { word-break: break-word; line-height: 1.45; }
+  .log-info { color: #93c5fd; }
+  .log-warn { color: #fca5a5; }
+  .log-event { color: #9fb2cf; }
+  .log-chat .log-from { color: #fcd34d; font-weight: 600; }
+  .log-chat .log-text { color: #e8eef9; }
+  .chat-form { display: flex; gap: 6px; margin-top: 8px; }
+  .chat-form input { flex: 1 1 auto; }
+
+  /* ---------- Canvas overlays ---------- */
+  .banner {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 20px);
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(250, 204, 21, 0.6);
+    color: #fde68a;
+    font-size: 12.5px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .key-hint {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    max-width: calc(100% - 20px);
+    font-size: 11px;
+    color: rgba(203, 213, 225, 0.72);
+    background: rgba(7, 12, 22, 0.55);
+    padding: 3px 8px;
+    border-radius: 6px;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 16px;
+    text-align: center;
+    background: radial-gradient(circle at center, rgba(70, 12, 18, 0.55), rgba(5, 8, 16, 0.86));
+    z-index: 4;
+    pointer-events: none;
+  }
+  .overlay-title {
+    font-size: clamp(20px, 3vw, 28px);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #fecaca;
+    text-shadow: 0 2px 18px rgba(239, 68, 68, 0.55);
+  }
+  .overlay-sub { font-size: 12.5px; color: #cbd5e1; }
+  .toasts {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    max-width: min(320px, 70%);
+    z-index: 5;
+    pointer-events: none;
+  }
+  .toast {
+    font-size: 12.5px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid #334a75;
+    color: #e2e8f0;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    word-break: break-word;
+    animation: toast-in 0.18s ease-out;
+  }
+  .toast-warn { border-color: rgba(248, 113, 113, 0.7); color: #fecaca; background: rgba(50, 14, 18, 0.94); }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+  .hidden { display: none !important; }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 920px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; min-height: 100dvh; }
+    .layout { display: flex; flex-direction: column; }
+    .left-col { padding: 8px 8px 0; }
+    .stage { flex: none; }
+    .stage-wrap { flex: 1 1 auto; width: 100%; height: min(56vh, 520px); min-height: 300px; }
+    .log { height: 150px; }
+    .sidebar { padding: 10px 8px 16px; overflow: visible; }
+    .key-hint { font-size: 10px; }
+    .brand-sub { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot-warn, .bar-fill.low { animation: none; }
+    .toast { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◈</span>
+      <span class="brand-name">生存岛</span>
+      <span class="brand-sub">协议参考客户端</span>
+    </div>
+    <div class="hud-group">
+      <div class="hud-chip" id="hud-clock" title="世界时钟（WorldClock）">
+        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-phase">—</span>
+      </div>
+      <div class="hud-chip" title="连接状态"><span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span></div>
+      <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="left-col">
+      <section class="stage">
+        <div class="stage-wrap" id="stage-wrap">
+          <canvas id="game" aria-label="游戏画面"></canvas>
+          <div id="placement-banner" class="banner hidden"></div>
+          <div id="dead-overlay" class="overlay hidden">
+            <div class="overlay-title">你已倒下，等待重生…</div>
+            <div class="overlay-sub">重生后将回到出生点并恢复状态</div>
+          </div>
+          <div id="toasts" class="toasts" aria-live="polite"></div>
+          <div class="key-hint">WASD / 方向键 移动 · E 采集 · F 攻击 · R 喝水 · 右键 / Esc 取消放置</div>
+        </div>
+      </section>
+
+      <section class="panel chat-panel">
+        <h2 class="panel-title">消息与日志</h2>
+        <div class="log" id="log" role="log" aria-live="polite"></div>
+        <form class="chat-form" id="chat-form" autocomplete="off">
+          <input id="chat-input" type="text" maxlength="120" placeholder="输入聊天内容，回车发送…" aria-label="聊天内容">
+          <button class="btn btn-primary" type="submit">发送</button>
+        </form>
+      </section>
+    </div>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <h2 class="panel-title">连接</h2>
+        <div class="field">
+          <label for="ws-url">服务器地址</label>
+          <input id="ws-url" type="text" spellcheck="false" autocomplete="off" value="ws://localhost:3000">
+        </div>
+        <div class="field">
+          <label for="player-key">参与者标识（participantKey）</label>
+          <div class="row">
+            <input id="player-key" type="text" spellcheck="false" autocomplete="off" maxlength="128">
+            <button id="btn-reset-key" class="btn btn-ghost" type="button" title="生成新的随机身份标识">换一个</button>
+          </div>
+        </div>
+        <div class="row conn-actions">
+          <button id="btn-connect" class="btn btn-primary" type="button">连接</button>
+          <div class="conn-status"><span id="status-dot" class="dot dot-off"></span><span id="status-text">未连接</span></div>
+        </div>
+        <div class="conn-meta" id="conn-meta">未加入世界</div>
+        <p class="hint">本地运行：仓库根目录执行 <code>pnpm start</code> 启动服务器；再执行 <code>python3 -m http.server 5173 --directory clients/web</code> 提供本页；浏览器打开 <code>localhost:5173</code>。</p>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">状态与动作 <span class="panel-sub" id="stats-sub">未绑定角色</span></h2>
+        <div class="stat-row">
+          <div class="stat-head"><span>生命</span><span class="stat-val" id="stat-health-val">—</span></div>
+          <div class="bar"><div class="bar-fill bar-health" id="stat-health"></div></div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-head"><span>饥饿</span><span class="stat-val" id="stat-hunger-val">—</span></div>
+          <div class="bar"><div class="bar-fill bar-hunger" id="stat-hunger"></div></div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-head"><span>口渴</span><span class="stat-val" id="stat-thirst-val">—</span></div>
+          <div class="bar"><div class="bar-fill bar-thirst" id="stat-thirst"></div></div>
+        </div>
+        <div class="actions-grid">
+          <button id="btn-gather" class="btn btn-action" type="button" title="采集附近资源（快捷键 E）">采集 <kbd>E</kbd></button>
+          <button id="btn-attack" class="btn btn-action" type="button" title="攻击附近敌人（快捷键 F）">攻击 <kbd>F</kbd></button>
+          <button id="btn-drink" class="btn btn-action" type="button" title="在水边喝水（快捷键 R）">喝水 <kbd>R</kbd></button>
+        </div>
+        <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。焦点在输入框时不会触发快捷键。</p>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">背包 <span class="panel-sub">点击槽位使用 / 装备</span></h2>
+        <div class="equip-row"><span>工具：<b id="equip-tool">无</b></span><span>武器：<b id="equip-weapon">无</b></span></div>
+        <div class="inv-grid" id="inv-grid"></div>
+        <div class="place-row hidden" id="place-row">
+          <button id="place-btn" class="btn btn-accent" type="button">放置</button>
+          <span class="hint-inline">点击地图选择位置（右键 / Esc 取消）</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">制作</h2>
+        <div class="craft-list" id="craft-list"></div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------------
+  // Constants
+  // ---------------------------------------------------------------------
+  var PROTOCOL_VERSION = 1;
+  var DEFAULT_WS_URL = "ws://localhost:3000";
+  var STORAGE_KEY = "pworld.survival.client.participantKey";
+  var PING_INTERVAL_MS = 10000;
+  var TILE = 22;
+  var MAX_LOG_ENTRIES = 300;
+
+  var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+  var LABEL_FONT = "600 11px " + FONT_STACK;
+  var SMALL_FONT = "600 10px " + FONT_STACK;
+
+  var BIOME_RGB = {
+    water: [32, 102, 156],
+    sand: [222, 200, 142],
+    grass: [100, 160, 94],
+    forest: [46, 110, 74],
+    rock: [130, 134, 142]
+  };
+  var TILE_FALLBACK_BIOME = { 0: "water", 1: "sand", 2: "grass", 3: "forest", 4: "rock" };
+  var KIND_LABELS = {
+    player: "玩家",
+    tree: "树",
+    stone: "岩石",
+    driftwood: "浮木",
+    berry_bush: "浆果丛",
+    campfire: "篝火",
+    boar: "野猪",
+    wolf: "狼",
+    world: "世界"
+  };
+  var REJECT_TEXT = {
+    protocol_mismatch: "协议版本不匹配",
+    participant_online: "该身份已在线，请稍候重试或更换身份",
+    join_failed: "服务器加入失败"
+  };
+  var ERROR_TEXT = {
+    invalid_message: "消息无效",
+    message_too_large: "消息过大",
+    not_joined: "尚未加入世界",
+    already_joined: "已经加入世界",
+    unknown_command: "未知命令"
+  };
+  var MOVE_KEYS = {
+    KeyW: [0, -1],
+    ArrowUp: [0, -1],
+    KeyS: [0, 1],
+    ArrowDown: [0, 1],
+    KeyA: [-1, 0],
+    ArrowLeft: [-1, 0],
+    KeyD: [1, 0],
+    ArrowRight: [1, 0]
+  };
+
+  // ---------------------------------------------------------------------
+  // DOM references
+  // ---------------------------------------------------------------------
+  function $(id) { return document.getElementById(id); }
+
+  var el = {
+    urlInput: $("ws-url"),
+    keyInput: $("player-key"),
+    resetKeyBtn: $("btn-reset-key"),
+    connectBtn: $("btn-connect"),
+    statusDot: $("status-dot"),
+    statusText: $("status-text"),
+    connMeta: $("conn-meta"),
+    connDot: $("conn-dot"),
+    hudTime: $("hud-time"),
+    hudDay: $("hud-day"),
+    hudPhase: $("hud-phase"),
+    hudStatus: $("hud-status"),
+    hudNet: $("hud-net"),
+    statsSub: $("stats-sub"),
+    healthVal: $("stat-health-val"),
+    healthBar: $("stat-health"),
+    hungerVal: $("stat-hunger-val"),
+    hungerBar: $("stat-hunger"),
+    thirstVal: $("stat-thirst-val"),
+    thirstBar: $("stat-thirst"),
+    equipTool: $("equip-tool"),
+    equipWeapon: $("equip-weapon"),
+    invGrid: $("inv-grid"),
+    placeRow: $("place-row"),
+    placeBtn: $("place-btn"),
+    craftList: $("craft-list"),
+    log: $("log"),
+    chatForm: $("chat-form"),
+    chatInput: $("chat-input"),
+    stageWrap: $("stage-wrap"),
+    canvas: $("game"),
+    placementBanner: $("placement-banner"),
+    deadOverlay: $("dead-overlay"),
+    toasts: $("toasts"),
+    btnGather: $("btn-gather"),
+    btnAttack: $("btn-attack"),
+    btnDrink: $("btn-drink")
+  };
+  var ctx = el.canvas.getContext("2d");
+
+  // ---------------------------------------------------------------------
+  // Client state (server is authoritative; this is cache + view state only)
+  // ---------------------------------------------------------------------
+  var state = {
+    ws: null,
+    joined: false,
+    rejected: false,
+    hadError: false,
+    status: "off",
+    statusText: "未连接",
+    sessionId: null,
+    participantKey: null,
+    ownEntityId: null,
+    tickRate: 20,
+    tick: null,
+    rtt: null,
+    entities: new Map(),
+    map: null,
+    content: { items: {}, recipes: [] },
+    contentVersion: 0,
+    selectedSlot: null,
+    placementMode: false,
+    placementSlot: null,
+    night: false,
+    pressed: new Set(),
+    lastIntent: { dx: 0, dy: 0 },
+    pingTimer: null,
+    lastInvSig: "",
+    lastCraftSig: ""
+  };
+  var view = { w: 0, h: 0, dpr: 1 };
+
+  // ---------------------------------------------------------------------
+  // Small utilities
+  // ---------------------------------------------------------------------
+  function cleanText(value, maxLen) {
+    var s = typeof value === "string" ? value : String(value == null ? "" : value);
+    s = s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (typeof maxLen === "number" && maxLen > 0 && s.length > maxLen) {
+      s = s.slice(0, Math.max(0, maxLen - 1)) + "…";
+    }
+    return s;
+  }
+
+  function fmtNum(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return String(Math.round(n * 100) / 100);
+  }
+
+  function shortId(id) {
+    var s = typeof id === "string" ? id : "";
+    if (!s) return "—";
+    return s.length > 14 ? s.slice(0, 10) + "…" : s;
+  }
+
+  function loadStoredKey() {
+    try {
+      var v = window.localStorage.getItem(STORAGE_KEY);
+      return typeof v === "string" ? v : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function storeKey(key) {
+    if (!key) return;
+    try { window.localStorage.setItem(STORAGE_KEY, key); } catch (_) { /* storage unavailable */ }
+  }
+
+  function generateKey() {
+    var bytes = new Uint8Array(6);
+    try {
+      if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+        window.crypto.getRandomValues(bytes);
+      } else {
+        throw new Error("no crypto");
+      }
+    } catch (_) {
+      for (var i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    var hex = "";
+    for (var j = 0; j < bytes.length; j += 1) hex += bytes[j].toString(16).padStart(2, "0");
+    return "p_" + hex;
+  }
+
+  // ---------------------------------------------------------------------
+  // Entity / component accessors (read-only views of server state)
+  // ---------------------------------------------------------------------
+  function comp(ent, name) {
+    if (!ent || !ent.components || typeof ent.components !== "object") return null;
+    var v = ent.components[name];
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  }
+
+  function ownEntity() {
+    if (state.ownEntityId === null) return null;
+    return state.entities.get(state.ownEntityId) || null;
+  }
+
+  function getClock() {
+    var found = null;
+    state.entities.forEach(function (ent) {
+      if (found) return;
+      if (ent && ent.kind === "world") {
+        var c = comp(ent, "WorldClock");
+        if (c) found = c;
+      }
+    });
+    return found;
+  }
+
+  function isDead() {
+    var h = comp(ownEntity(), "Health");
+    return !!(h && Number.isFinite(h.current) && h.current <= 0);
+  }
+
+  function ownInventorySlots() {
+    var inv = comp(ownEntity(), "Inventory");
+    var raw = inv && Array.isArray(inv.slots) ? inv.slots : [];
+    var out = [];
+    for (var i = 0; i < 8; i += 1) {
+      var s = raw[i];
+      if (s && typeof s === "object" && typeof s.itemId === "string" && s.itemId &&
+          Number.isFinite(Number(s.count)) && Number(s.count) > 0) {
+        out.push({ itemId: s.itemId, count: Math.floor(Number(s.count)) });
+      } else {
+        out.push(null);
+      }
+    }
+    return out;
+  }
+
+  function selectedSlotInfo() {
+    if (state.selectedSlot === null) return null;
+    var slots = ownInventorySlots();
+    var idx = state.selectedSlot;
+    if (idx < 0 || idx >= slots.length) return null;
+    var slot = slots[idx];
+    if (!slot) return null;
+    var def = Object.prototype.hasOwnProperty.call(state.content.items, slot.itemId) ? state.content.items[slot.itemId] : null;
+    return {
+      slot: idx,
+      itemId: slot.itemId,
+      count: slot.count,
+      def: def && typeof def === "object" && !Array.isArray(def) ? def : null
+    };
+  }
+
+  function itemLabel(id) {
+    var key = typeof id === "string" ? id : String(id == null ? "" : id);
+    var def = Object.prototype.hasOwnProperty.call(state.content.items, key) ? state.content.items[key] : null;
+    if (def && typeof def === "object" && typeof def.label === "string" && def.label) return def.label;
+    return key || "未知物品";
+  }
+
+  function recipeLabel(id) {
+    var key = typeof id === "string" ? id : String(id == null ? "" : id);
+    for (var i = 0; i < state.content.recipes.length; i += 1) {
+      var r = state.content.recipes[i];
+      if (r && r.id === key && typeof r.label === "string" && r.label) return r.label;
+    }
+    return key || "未知配方";
+  }
+
+  function kindLabel(kind) {
+    var key = typeof kind === "string" ? kind : String(kind == null ? "" : kind);
+    return Object.prototype.hasOwnProperty.call(KIND_LABELS, key) ? KIND_LABELS[key] : (key || "未知");
+  }
+
+  function stationLabel(station) {
+    var key = typeof station === "string" ? station : String(station == null ? "" : station);
+    var def = Object.prototype.hasOwnProperty.call(state.content.items, key) ? state.content.items[key] : null;
+    if (def && typeof def === "object" && typeof def.label === "string" && def.label) return def.label;
+    return Object.prototype.hasOwnProperty.call(KIND_LABELS, key) ? KIND_LABELS[key] : key;
+  }
+
+  function isOwnId(rawId) {
+    if (state.ownEntityId === null) return false;
+    var id = typeof rawId === "number" ? rawId : Number(rawId);
+    return Number.isFinite(id) && id === state.ownEntityId;
+  }
+
+  function entityDisplayName(rawId) {
+    var id = typeof rawId === "number" ? rawId : Number(rawId);
+    if (!Number.isFinite(id)) return "未知";
+    if (state.ownEntityId !== null && id === state.ownEntityId) return "你";
+    var ent = state.entities.get(id);
+    var info = comp(ent, "PlayerInfo");
+    if (info && typeof info.name === "string" && info.name.trim()) return cleanText(info.name, 24);
+    return "实体#" + id;
+  }
+
+  function recipeInputs(recipe) {
+    var out = [];
+    var inputs = recipe ? recipe.inputs : null;
+    if (Array.isArray(inputs)) {
+      for (var i = 0; i < inputs.length; i += 1) {
+        var it = inputs[i];
+        if (!it || typeof it !== "object") continue;
+        var id = it.itemId != null ? it.itemId : (it.item != null ? it.item : it.id);
+        var count = Number(it.count != null ? it.count : (it.amount != null ? it.amount : 1));
+        if (typeof id === "string" && id && Number.isFinite(count) && count > 0) {
+          out.push({ itemId: id, count: count });
+        }
+      }
+    } else if (inputs && typeof inputs === "object") {
+      var keys = Object.keys(inputs);
+      for (var j = 0; j < keys.length; j += 1) {
+        var key = keys[j];
+        var n = Number(inputs[key]);
+        if (key && Number.isFinite(n) && n > 0) out.push({ itemId: key, count: n });
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------
+  // Log and toast (all text inserted via textContent, never raw HTML)
+  // ---------------------------------------------------------------------
+  function appendLog(node) {
+    var stick = el.log.scrollHeight - el.log.scrollTop - el.log.clientHeight < 48;
+    el.log.appendChild(node);
+    while (el.log.children.length > MAX_LOG_ENTRIES) el.log.removeChild(el.log.firstChild);
+    if (stick) el.log.scrollTop = el.log.scrollHeight;
+  }
+
+  function addLog(kind, text) {
+    var node = document.createElement("div");
+    node.className = "log-entry log-" + kind;
+    node.textContent = cleanText(text, 400);
+    appendLog(node);
+  }
+
+  function addChat(from, text) {
+    var node = document.createElement("div");
+    node.className = "log-entry log-chat";
+    var fromEl = document.createElement("span");
+    fromEl.className = "log-from";
+    var isSelf = typeof from === "string" && from === state.participantKey;
+    fromEl.textContent = (isSelf ? "你" : cleanText(from, 40) || "?") + "：";
+    var textEl = document.createElement("span");
+    textEl.className = "log-text";
+    textEl.textContent = cleanText(text, 240);
+    node.appendChild(fromEl);
+    node.appendChild(textEl);
+    appendLog(node);
+  }
+
+  function toast(level, text) {
+    var node = document.createElement("div");
+    node.className = "toast " + (level === "warn" ? "toast-warn" : "toast-info");
+    node.textContent = cleanText(text, 180);
+    el.toasts.appendChild(node);
+    while (el.toasts.children.length > 4) el.toasts.removeChild(el.toasts.firstChild);
+    window.setTimeout(function () {
+      if (node.parentNode) node.parentNode.removeChild(node);
+    }, 3600);
+  }
+
+  // ---------------------------------------------------------------------
+  // Status UI
+  // ---------------------------------------------------------------------
+  function setStatus(kind, text) {
+    state.status = kind;
+    state.statusText = text;
+    applyStatusDom();
+  }
+
+  function applyStatusDom() {
+    var dotClass = { off: "dot-off", connecting: "dot-warn", joining: "dot-warn", joined: "dot-ok", error: "dot-err" }[state.status] || "dot-off";
+    el.statusDot.className = "dot " + dotClass;
+    el.connDot.className = "dot " + dotClass;
+    el.statusText.textContent = state.statusText;
+    el.hudStatus.textContent = state.statusText;
+    var hasSocket = !!state.ws;
+    el.connectBtn.textContent = hasSocket ? "断开" : "连接";
+    el.connectBtn.classList.toggle("btn-primary", !hasSocket);
+    el.connectBtn.classList.toggle("btn-danger", hasSocket);
+  }
+
+  function lockInputs(locked) {
+    el.urlInput.disabled = locked;
+    el.keyInput.disabled = locked;
+    el.resetKeyBtn.disabled = locked;
+  }
+
+  // ---------------------------------------------------------------------
+  // Protocol I/O
+  // ---------------------------------------------------------------------
+  function sendRaw(obj) {
+    var ws = state.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify(obj));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function sendCommand(name, payload) {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      addLog("warn", "未连接服务器，无法发送操作");
+      toast("warn", "尚未连接服务器");
+      return false;
+    }
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法发送操作");
+      toast("warn", "尚未加入世界");
+      return false;
+    }
+    var msg = { type: "command", name: name };
+    if (payload !== undefined) msg.payload = payload;
+    var sent = sendRaw(msg);
+    if (!sent) {
+      addLog("warn", "发送失败");
+      toast("warn", "发送失败");
+    }
+    return sent;
+  }
+
+  function startPing() {
+    stopPing();
+    state.pingTimer = window.setInterval(function () {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        sendRaw({ type: "ping", t: Date.now() });
+      }
+    }, PING_INTERVAL_MS);
+  }
+
+  function stopPing() {
+    if (state.pingTimer !== null) {
+      window.clearInterval(state.pingTimer);
+      state.pingTimer = null;
+    }
+  }
+
+  function connect() {
+    if (state.ws) return;
+    var url = el.urlInput.value.trim();
+    if (!/^wss?:\/\/[^\s]+$/i.test(url)) {
+      addLog("warn", "服务器地址无效：需以 ws:// 或 wss:// 开头");
+      toast("warn", "服务器地址无效");
+      return;
+    }
+    var key = el.keyInput.value.trim();
+    if (key.length > 128) {
+      addLog("warn", "参与者标识过长（最多 128 个字符）");
+      toast("warn", "参与者标识过长");
+      return;
+    }
+    if (/[\u0000-\u001f]/.test(key)) {
+      addLog("warn", "参与者标识不能包含控制字符");
+      toast("warn", "参与者标识包含控制字符");
+      return;
+    }
+    if (key) storeKey(key);
+
+    var socket;
+    try {
+      socket = new WebSocket(url);
+    } catch (err) {
+      addLog("warn", "无法创建连接：" + (err && err.message ? err.message : "未知错误"));
+      toast("warn", "无法创建连接");
+      return;
+    }
+    state.ws = socket;
+    state.rejected = false;
+    state.hadError = false;
+    lockInputs(true);
+    setStatus("connecting", "连接中…");
+    addLog("info", "正在连接 " + cleanText(url, 120) + " …");
+
+    socket.onopen = function () {
+      if (state.ws !== socket) return;
+      setStatus("joining", "已连接，正在加入…");
+      var hello = { type: "hello", protocol: PROTOCOL_VERSION };
+      if (key) hello.participantKey = key;
+      sendRaw(hello);
+      startPing();
+    };
+    socket.onmessage = function (event) {
+      if (state.ws !== socket) return;
+      if (typeof event.data !== "string") return;
+      onMessage(event.data);
+    };
+    socket.onerror = function () {
+      if (state.ws !== socket) return;
+      state.hadError = true;
+    };
+    socket.onclose = function (event) {
+      if (state.ws !== socket) return;
+      handleServerClose(event);
+    };
+  }
+
+  function disconnect() {
+    var socket = state.ws;
+    if (!socket) return;
+    // Best-effort zero intent so the server stops the player promptly.
+    if (state.joined) sendRaw({ type: "command", name: "move", payload: { dx: 0, dy: 0 } });
+    state.ws = null; // detach handlers; manual close
+    stopPing();
+    try { socket.close(1000, "client disconnect"); } catch (_) { /* ignore */ }
+    cleanupSession();
+    lockInputs(false);
+    setStatus("off", "未连接");
+    addLog("info", "已断开连接");
+  }
+
+  function cleanupSession() {
+    stopPing();
+    state.joined = false;
+    state.rejected = false;
+    state.hadError = false;
+    state.sessionId = null;
+    state.ownEntityId = null;
+    state.participantKey = null;
+    state.tick = null;
+    state.rtt = null;
+    state.tickRate = 20;
+    state.entities.clear();
+    state.map = null;
+    state.content = { items: {}, recipes: [] };
+    state.contentVersion += 1;
+    state.selectedSlot = null;
+    state.placementMode = false;
+    state.placementSlot = null;
+    state.night = false;
+    state.pressed.clear();
+    state.lastIntent = { dx: 0, dy: 0 };
+    state.lastInvSig = "";
+    state.lastCraftSig = "";
+    updateHud();
+  }
+
+  function handleServerClose(event) {
+    var wasRejected = state.rejected;
+    var hadError = state.hadError;
+    var code = event && typeof event.code === "number" ? event.code : 0;
+    var reason = event && typeof event.reason === "string" ? cleanText(event.reason, 80) : "";
+    state.ws = null;
+    cleanupSession();
+    lockInputs(false);
+    if (wasRejected) {
+      applyStatusDom();
+      addLog("warn", "连接已被服务器关闭" + (code ? "（code " + code + "）" : ""));
+    } else {
+      setStatus("error", "连接已断开");
+      var detail = (code ? "code " + code : "") + (reason ? (code ? "，" : "") + reason : "");
+      addLog("warn", "连接已断开" + (detail ? "（" + detail + "）" : "") + (hadError ? "；请确认服务器已启动且地址正确" : ""));
+      toast("warn", "连接已断开");
+    }
+    updateHud();
+  }
+
+  function onMessage(raw) {
+    var msg;
+    try { msg = JSON.parse(raw); } catch (_) {
+      addLog("warn", "收到无法解析的服务器消息");
+      return;
+    }
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
+    switch (msg.type) {
+      case "welcome": onWelcome(msg); break;
+      case "reject": onReject(msg); break;
+      case "error": onError(msg); break;
+      case "pong": onPong(msg); break;
+      case "state": onState(msg); break;
+      default: break; // tolerate unknown server message types
+    }
+  }
+
+  function onWelcome(msg) {
+    if (msg.protocol !== PROTOCOL_VERSION) {
+      addLog("warn", "协议版本不匹配：服务器 " + cleanText(msg.protocol, 16) + "，客户端 " + PROTOCOL_VERSION);
+      toast("warn", "协议版本不匹配");
+      disconnect();
+      setStatus("error", "协议版本不匹配");
+      return;
+    }
+    state.joined = true;
+    state.sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
+    state.ownEntityId = typeof msg.entityId === "number" && Number.isFinite(msg.entityId) ? msg.entityId : null;
+    state.tickRate = typeof msg.tickRate === "number" && Number.isFinite(msg.tickRate) && msg.tickRate > 0 ? msg.tickRate : 20;
+    state.tick = typeof msg.tick === "number" && Number.isFinite(msg.tick) ? msg.tick : null;
+    if (typeof msg.participantKey === "string" && msg.participantKey.length > 0) {
+      state.participantKey = msg.participantKey;
+      el.keyInput.value = msg.participantKey;
+      storeKey(msg.participantKey);
+    }
+    // Fresh session: the server sends a full state (with map/content events) next.
+    state.entities.clear();
+    state.map = null;
+    state.content = { items: {}, recipes: [] };
+    state.contentVersion += 1;
+    state.selectedSlot = null;
+    state.placementMode = false;
+    state.placementSlot = null;
+    state.night = false;
+    state.pressed.clear();
+    state.lastIntent = { dx: 0, dy: 0 };
+    state.lastInvSig = "";
+    state.lastCraftSig = "";
+    setStatus("joined", "已加入世界");
+    addLog("info", "已加入世界：身份 " + cleanText(state.participantKey || "—", 40) +
+      "，实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
+      "，会话 " + shortId(state.sessionId));
+    sendRaw({ type: "ping", t: Date.now() });
+    updateHud();
+  }
+
+  function onReject(msg) {
+    state.rejected = true;
+    var reason = typeof msg.reason === "string" ? msg.reason : "unknown";
+    var text = Object.prototype.hasOwnProperty.call(REJECT_TEXT, reason)
+      ? REJECT_TEXT[reason]
+      : "加入被拒绝（" + cleanText(reason, 40) + "）";
+    setStatus("error", "加入被拒绝");
+    addLog("warn", "加入被拒绝：" + text + "（" + cleanText(reason, 40) + "）");
+    toast("warn", text);
+  }
+
+  function onError(msg) {
+    var code = typeof msg.code === "string" ? msg.code : "unknown";
+    var detail = typeof msg.message === "string" ? cleanText(msg.message, 200) : "";
+    var text = Object.prototype.hasOwnProperty.call(ERROR_TEXT, code)
+      ? ERROR_TEXT[code]
+      : "服务器错误（" + cleanText(code, 40) + "）";
+    addLog("warn", "错误 [" + code + "]：" + text + (detail ? " — " + detail : ""));
+    toast("warn", code === "unknown_command" && detail ? text + "：" + detail : text);
+    if (code === "invalid_message" || code === "message_too_large" || code === "not_joined") {
+      setStatus("error", "协议错误");
+    }
+  }
+
+  function onPong(msg) {
+    if (typeof msg.tick === "number" && Number.isFinite(msg.tick)) state.tick = msg.tick;
+    if (typeof msg.t === "number" && Number.isFinite(msg.t)) {
+      state.rtt = Math.max(0, Date.now() - msg.t);
+    }
+  }
+
+  function onState(msg) {
+    if (typeof msg.tick === "number" && Number.isFinite(msg.tick)) state.tick = msg.tick;
+    if (msg.full === true) state.entities.clear();
+    if (Array.isArray(msg.remove)) {
+      for (var i = 0; i < msg.remove.length; i += 1) {
+        var removeId = Number(msg.remove[i]);
+        if (Number.isFinite(removeId)) state.entities.delete(removeId);
+      }
+    }
+    var upsert = msg.upsert && typeof msg.upsert === "object" && !Array.isArray(msg.upsert) ? msg.upsert : null;
+    if (upsert) {
+      var keys = Object.keys(upsert);
+      for (var k = 0; k < keys.length; k += 1) {
+        var ent = upsert[keys[k]];
+        if (!ent || typeof ent !== "object" || Array.isArray(ent)) continue;
+        var id = typeof ent.id === "number" && Number.isFinite(ent.id) ? ent.id : Number(keys[k]);
+        if (!Number.isFinite(id)) continue;
+        var stored = ent.id === id ? ent : Object.assign({}, ent, { id: id });
+        state.entities.set(id, stored);
+      }
+    }
+    if (Array.isArray(msg.events)) {
+      for (var e = 0; e < msg.events.length; e += 1) handleEvent(msg.events[e]);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Events
+  // ---------------------------------------------------------------------
+  function hash2(x, y) {
+    var h = (Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+
+  function buildTileColors(width, height, tiles, biomes) {
+    var colors = new Array(width * height);
+    for (var y = 0; y < height; y += 1) {
+      for (var x = 0; x < width; x += 1) {
+        var idx = y * width + x;
+        var key = String(tiles[idx]);
+        var biome = biomes && typeof biomes[key] === "string" ? biomes[key] : null;
+        if (!biome) biome = Object.prototype.hasOwnProperty.call(TILE_FALLBACK_BIOME, key) ? TILE_FALLBACK_BIOME[key] : "unknown";
+        var known = Object.prototype.hasOwnProperty.call(BIOME_RGB, biome);
+        var base = known ? BIOME_RGB[biome] : [110, 100, 130];
+        var h = hash2(x, y);
+        var amt = known ? 8 : 12;
+        var d1 = ((h & 15) / 7.5 - 1) * amt;
+        var d2 = (((h >>> 4) & 7) / 3.5 - 1) * 4;
+        var r = Math.max(0, Math.min(255, Math.round(base[0] + d1 + d2 * 0.4)));
+        var g = Math.max(0, Math.min(255, Math.round(base[1] + d1)));
+        var b = Math.max(0, Math.min(255, Math.round(base[2] + d1 - d2 * 0.4)));
+        colors[idx] = "rgb(" + r + "," + g + "," + b + ")";
+      }
+    }
+    return colors;
+  }
+
+  function handleMap(p) {
+    var width = p.width, height = p.height, tiles = p.tiles;
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 ||
+        width > 512 || height > 512 || !Array.isArray(tiles) || tiles.length < width * height) {
+      addLog("warn", "收到无效的地图数据，已忽略");
+      return;
+    }
+    var biomes = p.biomes && typeof p.biomes === "object" && !Array.isArray(p.biomes) ? p.biomes : {};
+    state.map = {
+      width: width,
+      height: height,
+      tiles: tiles,
+      biomes: biomes,
+      colors: buildTileColors(width, height, tiles, biomes)
+    };
+  }
+
+  function handleContent(p) {
+    var items = p.items && typeof p.items === "object" && !Array.isArray(p.items) ? p.items : {};
+    var recipes = [];
+    if (Array.isArray(p.recipes)) {
+      for (var i = 0; i < p.recipes.length; i += 1) {
+        var r = p.recipes[i];
+        if (r && typeof r === "object" && typeof r.id === "string" && r.id) recipes.push(r);
+      }
+    }
+    state.content = { items: items, recipes: recipes };
+    state.contentVersion += 1;
+    addLog("info", "内容数据已载入：" + Object.keys(items).length + " 种物品，" + recipes.length + " 条配方");
+  }
+
+  function handleEvent(ev) {
+    if (!ev || typeof ev !== "object") return;
+    var name = typeof ev.name === "string" ? ev.name : "";
+    var payload = ev.payload;
+    var p = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+    switch (name) {
+      case "map":
+        handleMap(p);
+        break;
+      case "content":
+        handleContent(p);
+        break;
+      case "notice": {
+        var message = cleanText(p.message, 200);
+        if (!message) break;
+        var warn = p.level === "warn";
+        addLog(warn ? "warn" : "info", (warn ? "提示：" : "通知：") + message);
+        toast(warn ? "warn" : "info", message);
+        break;
+      }
+      case "chat":
+        addChat(typeof p.from === "string" ? p.from : "?", p.text);
+        break;
+      case "gather": {
+        var gCountRaw = Number(p.count);
+        var gCount = Number.isFinite(gCountRaw) && gCountRaw > 0 ? Math.floor(gCountRaw) : 1;
+        var gItem = itemLabel(p.itemId);
+        addLog("event", "采集：" + entityDisplayName(p.entityId) + " 从" + kindLabel(p.kind) + "获得 " + gItem + " ×" + gCount);
+        if (isOwnId(p.entityId)) toast("info", "获得 " + gItem + " ×" + gCount);
+        break;
+      }
+      case "craft": {
+        var crafted = recipeLabel(p.recipeId);
+        addLog("event", "制作：" + entityDisplayName(p.entityId) + " 制作了 " + crafted);
+        if (isOwnId(p.entityId)) toast("info", "制作完成：" + crafted);
+        break;
+      }
+      case "placed":
+        addLog("event", "放置：" + entityDisplayName(p.entityId) + " 放置了 " + itemLabel(p.itemId) +
+          "（" + fmtNum(p.x) + ", " + fmtNum(p.y) + "）");
+        break;
+      case "drink": {
+        var thirst = Number(p.thirst);
+        addLog("event", "饮水：" + entityDisplayName(p.entityId) + " 喝了水" +
+          (Number.isFinite(thirst) ? "，口渴值 " + Math.round(thirst) : ""));
+        break;
+      }
+      case "hit": {
+        var dmg = Number(p.damage);
+        addLog("event", "战斗：" + entityDisplayName(p.by) + " 命中 " + entityDisplayName(p.target) +
+          (Number.isFinite(dmg) ? "，造成 " + Math.round(dmg) + " 点伤害" : ""));
+        if (isOwnId(p.target) && Number.isFinite(dmg)) toast("warn", "你受到 " + Math.round(dmg) + " 点伤害");
+        break;
+      }
+      case "defeated": {
+        var deadKind = kindLabel(p.kind);
+        var pos = Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))
+          ? "（" + fmtNum(p.x) + ", " + fmtNum(p.y) + "）"
+          : "";
+        addLog("event", "击败：" + entityDisplayName(p.by) + " 击败了 " + deadKind + pos);
+        if (isOwnId(p.by)) toast("info", "击败了 " + deadKind);
+        break;
+      }
+      case "player-died": {
+        var ownDied = isOwnId(p.entityId);
+        addLog("warn", ownDied ? "你已倒下，等待重生…" : entityDisplayName(p.entityId) + " 倒下了");
+        if (ownDied) toast("warn", "你已倒下，等待重生…");
+        break;
+      }
+      case "player-respawned": {
+        var ownRespawn = isOwnId(p.entityId);
+        addLog(ownRespawn ? "info" : "event", ownRespawn ? "你已重生" : entityDisplayName(p.entityId) + " 重生了");
+        if (ownRespawn) {
+          toast("info", "你已重生");
+          if (state.placementMode) setPlacement(false);
+        }
+        break;
+      }
+      case "resource-respawned":
+        addLog("event", "资源刷新：" + kindLabel(p.kind));
+        break;
+      default: {
+        var brief = "";
+        try { brief = payload === undefined ? "" : JSON.stringify(payload); } catch (_) { brief = ""; }
+        addLog("event", name ? "事件 " + cleanText(name, 40) + (brief ? "：" + cleanText(brief, 140) : "") : "收到未知事件");
+        break;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // HUD / panels
+  // ---------------------------------------------------------------------
+  function setBar(barEl, valEl, cur, max) {
+    if (!Number.isFinite(cur) || !Number.isFinite(max) || max <= 0) {
+      barEl.style.width = "0%";
+      barEl.classList.remove("low");
+      valEl.textContent = "—";
+      return;
+    }
+    var c = Math.max(0, Math.min(max, cur));
+    var pct = Math.max(0, Math.min(100, (c / max) * 100));
+    barEl.style.width = pct.toFixed(1) + "%";
+    barEl.classList.toggle("low", pct <= 25);
+    valEl.textContent = Math.round(c) + " / " + Math.round(max);
+  }
+
+  function syncPlacementUi() {
+    var info = selectedSlotInfo();
+    var placeable = !!(info && info.def && info.def.kind === "placeable");
+    var active = state.placementMode && placeable && state.placementSlot === info.slot;
+    el.placeRow.classList.toggle("hidden", !placeable);
+    el.canvas.classList.toggle("placing", active);
+    el.placementBanner.classList.toggle("hidden", !active);
+    if (placeable) {
+      var label = itemLabel(info.itemId);
+      el.placeBtn.textContent = active ? "取消放置（" + label + "）" : "放置 " + label;
+      el.placeBtn.classList.toggle("active", active);
+      el.placeBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      if (active) {
+        el.placementBanner.textContent = "放置模式：左键点击地图放置「" + cleanText(label, 30) + "」· 右键 / Esc 取消";
+      }
+    }
+  }
+
+  function setPlacement(on) {
+    var next = !!on;
+    if (next) {
+      var info = selectedSlotInfo();
+      if (!info || !info.def || info.def.kind !== "placeable" || !state.joined || isDead()) return;
+      state.placementSlot = info.slot;
+    } else {
+      state.placementSlot = null;
+    }
+    state.placementMode = next;
+    syncPlacementUi();
+  }
+
+  function togglePlacement() {
+    if (state.placementMode) {
+      setPlacement(false);
+      return;
+    }
+    var info = selectedSlotInfo();
+    if (!info || !info.def || info.def.kind !== "placeable") {
+      syncPlacementUi();
+      return;
+    }
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法放置");
+      toast("warn", "尚未加入世界");
+      return;
+    }
+    if (isDead()) {
+      addLog("warn", "你已倒下，暂时无法放置");
+      toast("warn", "你已倒下，无法放置");
+      return;
+    }
+    setPlacement(true);
+  }
+
+  function rebuildInventory() {
+    var slots = ownInventorySlots();
+    var equip = comp(ownEntity(), "Equipment") || {};
+    var tool = typeof equip.tool === "string" && equip.tool ? equip.tool : null;
+    var weapon = typeof equip.weapon === "string" && equip.weapon ? equip.weapon : null;
+    el.equipTool.textContent = tool ? itemLabel(tool) : "无";
+    el.equipWeapon.textContent = weapon ? itemLabel(weapon) : "无";
+    var sig = JSON.stringify([slots, tool, weapon, state.selectedSlot, state.contentVersion]);
+    if (sig === state.lastInvSig) return;
+    state.lastInvSig = sig;
+    el.invGrid.replaceChildren();
+    for (var i = 0; i < 8; i += 1) {
+      (function (index) {
+        var slot = slots[index];
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "slot" + (slot ? "" : " empty") + (state.selectedSlot === index ? " selected" : "");
+        var def = slot && Object.prototype.hasOwnProperty.call(state.content.items, slot.itemId)
+          ? state.content.items[slot.itemId]
+          : null;
+        var name = slot ? itemLabel(slot.itemId) : "空";
+        var keyEl = document.createElement("span");
+        keyEl.className = "slot-key";
+        keyEl.textContent = String(index + 1);
+        var nameEl = document.createElement("span");
+        nameEl.className = "slot-name";
+        nameEl.textContent = cleanText(name, 12);
+        btn.appendChild(keyEl);
+        btn.appendChild(nameEl);
+        if (slot) {
+          var countEl = document.createElement("span");
+          countEl.className = "slot-count";
+          countEl.textContent = "×" + slot.count;
+          btn.appendChild(countEl);
+          var tagText = "";
+          if (tool === slot.itemId) tagText = "工具";
+          else if (weapon === slot.itemId) tagText = "武器";
+          else if (def && typeof def === "object" && def.kind === "placeable") tagText = "可放置";
+          if (tagText) {
+            var tagEl = document.createElement("span");
+            tagEl.className = "slot-tag";
+            tagEl.textContent = tagText;
+            btn.appendChild(tagEl);
+          }
+          btn.title = "槽位 " + (index + 1) + "：" + name + " ×" + slot.count + "（点击使用 / 装备）";
+        } else {
+          btn.title = "槽位 " + (index + 1) + "：空";
+        }
+        btn.addEventListener("click", function () { onSlotClick(index); });
+        el.invGrid.appendChild(btn);
+      })(i);
+    }
+  }
+
+  function rebuildCrafting() {
+    var recipes = state.content.recipes;
+    var slots = ownInventorySlots();
+    var hasOwner = !!ownEntity();
+    var counts = {};
+    for (var i = 0; i < slots.length; i += 1) {
+      var s = slots[i];
+      if (s) counts[s.itemId] = (counts[s.itemId] || 0) + s.count;
+    }
+    var sig = state.contentVersion + "|" + (hasOwner ? JSON.stringify(counts) : "none");
+    if (sig === state.lastCraftSig) return;
+    state.lastCraftSig = sig;
+    el.craftList.replaceChildren();
+    if (recipes.length === 0) {
+      var ph = document.createElement("div");
+      ph.className = "placeholder";
+      ph.textContent = state.contentVersion > 0 && state.joined ? "暂无可用配方" : "等待配方数据…";
+      el.craftList.appendChild(ph);
+      return;
+    }
+    for (var r = 0; r < recipes.length; r += 1) {
+      (function (recipe) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "recipe";
+        var label = typeof recipe.label === "string" && recipe.label ? recipe.label : recipe.id;
+        var nameEl = document.createElement("span");
+        nameEl.className = "recipe-name";
+        nameEl.textContent = cleanText(label, 30);
+        var inputsEl = document.createElement("span");
+        inputsEl.className = "recipe-inputs";
+        var inputs = recipeInputs(recipe);
+        if (inputs.length === 0) {
+          inputsEl.textContent = "无需材料";
+        } else {
+          for (var j = 0; j < inputs.length; j += 1) {
+            if (j > 0) inputsEl.appendChild(document.createTextNode("、"));
+            var inp = inputs[j];
+            var sp = document.createElement("span");
+            var cls = "ingredient";
+            if (hasOwner) cls += (counts[inp.itemId] || 0) >= inp.count ? " have" : " lack";
+            sp.className = cls;
+            sp.textContent = itemLabel(inp.itemId) + " ×" + inp.count;
+            inputsEl.appendChild(sp);
+          }
+        }
+        btn.appendChild(nameEl);
+        btn.appendChild(inputsEl);
+        if (typeof recipe.station === "string" && recipe.station) {
+          var st = document.createElement("span");
+          st.className = "recipe-station";
+          st.textContent = "需要靠近 " + stationLabel(recipe.station);
+          btn.appendChild(st);
+        }
+        btn.title = "点击制作 " + cleanText(label, 30);
+        btn.addEventListener("click", function () {
+          sendCommand("craft", { recipeId: recipe.id });
+        });
+        el.craftList.appendChild(btn);
+      })(recipes[r]);
+    }
+  }
+
+  function onSlotClick(index) {
+    var slots = ownInventorySlots();
+    var slot = slots[index];
+    if (!slot) {
+      state.selectedSlot = null;
+      if (state.placementMode) setPlacement(false);
+      updateHud();
+      return;
+    }
+    if (state.selectedSlot !== index) {
+      state.selectedSlot = index;
+      if (state.placementMode) setPlacement(false);
+    }
+    sendCommand("use", { slot: index });
+    updateHud();
+  }
+
+  function updateHud() {
+    // World clock (global entity kind "world")
+    var clock = getClock();
+    var dayText = "第 — 天", timeText = "--:--", phaseText = "—", phaseClass = "";
+    state.night = false;
+    if (clock) {
+      if (Number.isFinite(clock.day)) dayText = "第 " + Math.floor(clock.day) + " 天";
+      if (Number.isFinite(clock.timeOfDay)) {
+        var tod = clock.timeOfDay % 1;
+        if (tod < 0) tod += 1;
+        var totalMin = Math.floor(tod * 24 * 60);
+        var hh = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
+        var mm = String(totalMin % 60).padStart(2, "0");
+        timeText = hh + ":" + mm;
+      }
+      if (clock.phase === "night") {
+        phaseText = "☾ 夜晚";
+        phaseClass = "night";
+        state.night = true;
+      } else if (clock.phase === "day") {
+        phaseText = "☀ 白天";
+        phaseClass = "day";
+      }
+    }
+    el.hudTime.textContent = timeText;
+    el.hudDay.textContent = dayText;
+    el.hudPhase.textContent = phaseText;
+    el.hudPhase.className = phaseClass;
+    var rttText = state.rtt === null ? "—" : Math.round(state.rtt) + " ms";
+    el.hudNet.textContent = "tick " + (state.tick === null ? "—" : state.tick) +
+      " · " + (Number.isFinite(state.tickRate) ? Math.round(state.tickRate) : "—") + " Hz · RTT " + rttText;
+
+    // Own player stats
+    var own = ownEntity();
+    var health = comp(own, "Health");
+    var needs = comp(own, "Needs");
+    setBar(el.healthBar, el.healthVal,
+      health && Number.isFinite(health.current) ? health.current : NaN,
+      health && Number.isFinite(health.max) ? health.max : NaN);
+    setBar(el.hungerBar, el.hungerVal,
+      needs && Number.isFinite(needs.hunger) ? needs.hunger : NaN,
+      needs && Number.isFinite(needs.maxHunger) ? needs.maxHunger : NaN);
+    setBar(el.thirstBar, el.thirstVal,
+      needs && Number.isFinite(needs.thirst) ? needs.thirst : NaN,
+      needs && Number.isFinite(needs.maxThirst) ? needs.maxThirst : NaN);
+    if (own) {
+      var info = comp(own, "PlayerInfo");
+      var nm = info && typeof info.name === "string" && info.name.trim()
+        ? cleanText(info.name, 24)
+        : "实体 #" + state.ownEntityId;
+      el.statsSub.textContent = nm;
+    } else {
+      el.statsSub.textContent = state.joined ? "等待角色数据…" : "未绑定角色";
+    }
+
+    // Dead overlay (Dead component is server-only; health <= 0 is the client signal)
+    var dead = isDead();
+    el.deadOverlay.classList.toggle("hidden", !dead);
+    if (dead && state.placementMode) setPlacement(false);
+
+    // Placement mode validity (inventory changed, owner died, disconnected, ...)
+    if (state.placementMode) {
+      var sel = selectedSlotInfo();
+      var valid = state.joined && !dead && sel && sel.def && sel.def.kind === "placeable" && state.placementSlot === sel.slot;
+      if (!valid) setPlacement(false);
+    }
+
+    rebuildInventory();
+    rebuildCrafting();
+    syncPlacementUi();
+
+    // Connection meta
+    if (state.joined) {
+      el.connMeta.textContent = "身份 " + cleanText(state.participantKey || "—", 48) +
+        " · 实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
+        " · 会话 " + shortId(state.sessionId);
+    } else if (state.ws) {
+      el.connMeta.textContent = "正在连接…";
+    } else {
+      el.connMeta.textContent = "未加入世界";
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Actions, movement, chat
+  // ---------------------------------------------------------------------
+  function doGather() { sendCommand("gather", {}); }
+  function doAttack() { sendCommand("attack", {}); }
+  function doDrink() { sendCommand("drink", {}); }
+
+  function computeIntent() {
+    var dx = 0, dy = 0;
+    state.pressed.forEach(function (code) {
+      var v = MOVE_KEYS[code];
+      if (v) { dx += v[0]; dy += v[1]; }
+    });
+    dx = Math.max(-1, Math.min(1, dx));
+    dy = Math.max(-1, Math.min(1, dy));
+    if (dx !== 0 && dy !== 0) {
+      dx = Math.sign(dx) * Math.SQRT1_2;
+      dy = Math.sign(dy) * Math.SQRT1_2;
+    }
+    return {
+      dx: Math.round(dx * 10000) / 10000 || 0,
+      dy: Math.round(dy * 10000) / 10000 || 0
+    };
+  }
+
+  function syncMovement() {
+    var next = computeIntent();
+    if (next.dx === state.lastIntent.dx && next.dy === state.lastIntent.dy) return;
+    if (!state.joined) return;
+    if (sendRaw({ type: "command", name: "move", payload: next })) {
+      state.lastIntent = next;
+    }
+  }
+
+  function releaseAllKeys() {
+    if (state.pressed.size === 0) return;
+    state.pressed.clear();
+    syncMovement();
+  }
+
+  function isTypingTarget(target) {
+    if (!target || !(target instanceof Element)) return false;
+    var tag = target.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+  }
+
+  function onKeyDown(e) {
+    if (isTypingTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var code = e.code;
+    if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
+      e.preventDefault();
+      if (!state.pressed.has(code)) {
+        state.pressed.add(code);
+        syncMovement();
+      }
+      return;
+    }
+    if (e.repeat) return;
+    if (code === "KeyE") { e.preventDefault(); doGather(); }
+    else if (code === "KeyF") { e.preventDefault(); doAttack(); }
+    else if (code === "KeyR") { e.preventDefault(); doDrink(); }
+    else if (code === "Escape" && state.placementMode) { e.preventDefault(); setPlacement(false); }
+  }
+
+  function onKeyUp(e) {
+    var code = e.code;
+    if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
+      if (state.pressed.delete(code)) syncMovement();
+    }
+  }
+
+  function onCanvasClick(e) {
+    if (!state.placementMode) return;
+    var info = selectedSlotInfo();
+    if (!info || state.placementSlot !== info.slot) {
+      setPlacement(false);
+      return;
+    }
+    var own = ownEntity();
+    var tr = own && own.transform;
+    if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) {
+      toast("warn", "尚未绑定角色，无法放置");
+      setPlacement(false);
+      return;
+    }
+    var rect = el.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    var cam = getCamera();
+    var px = e.clientX - rect.left;
+    var py = e.clientY - rect.top;
+    // Inverse of the render transform: continuous tile coordinates (tile tx spans [tx, tx + 1)).
+    var wx = cam.x + (px - rect.width / 2) / TILE;
+    var wy = cam.y + (py - rect.height / 2) / TILE;
+    var x = Math.round(wx * 100) / 100;
+    var y = Math.round(wy * 100) / 100;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (sendCommand("place", { slot: info.slot, x: x, y: y })) {
+      setPlacement(false);
+    }
+  }
+
+  function onCanvasContextMenu(e) {
+    e.preventDefault();
+    if (state.placementMode) setPlacement(false);
+  }
+
+  // ---------------------------------------------------------------------
+  // Canvas rendering
+  // ---------------------------------------------------------------------
+  function resizeCanvas() {
+    var rect = el.stageWrap.getBoundingClientRect();
+    var w = Math.max(1, Math.floor(rect.width));
+    var h = Math.max(1, Math.floor(rect.height));
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    if (w === view.w && h === view.h && dpr === view.dpr) return;
+    view.w = w;
+    view.h = h;
+    view.dpr = dpr;
+    el.canvas.width = Math.max(1, Math.round(w * dpr));
+    el.canvas.height = Math.max(1, Math.round(h * dpr));
+  }
+
+  function getCamera() {
+    var own = ownEntity();
+    var tr = own && own.transform;
+    if (tr && Number.isFinite(tr.x) && Number.isFinite(tr.y)) return { x: tr.x, y: tr.y };
+    if (state.map) return { x: state.map.width / 2, y: state.map.height / 2 };
+    return { x: 32, y: 32 };
+  }
+
+  function clipLabel(text, maxChars) {
+    var s = cleanText(text, 0);
+    var chars = Array.from(s);
+    if (chars.length <= maxChars) return chars.join("");
+    return chars.slice(0, maxChars - 1).join("") + "…";
+  }
+
+  function drawText(text, x, y, color, font, outlineWidth) {
+    var str = clipLabel(text, 18);
+    if (!str) return;
+    ctx.save();
+    ctx.font = font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    if (outlineWidth > 0) {
+      ctx.lineWidth = outlineWidth;
+      ctx.strokeStyle = "rgba(4, 10, 20, 0.9)";
+      ctx.strokeText(str, x, y);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(str, x, y);
+    ctx.restore();
+  }
+
+  function drawShadow(sx, sy, rx, ry) {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawPlayerEntity(sx, sy, own) {
+    var r = TILE * 0.32;
+    drawShadow(sx, sy + r * 0.95, r * 0.95, r * 0.34);
+    if (own) {
+      var glow = ctx.createRadialGradient(sx, sy, r * 0.5, sx, sy, r * 2.5);
+      glow.addColorStop(0, "rgba(251, 191, 36, 0.42)");
+      glow.addColorStop(1, "rgba(251, 191, 36, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = own ? "#f59e0b" : "#38bdf8";
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = own ? "#fef3c7" : "#e0f2fe";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sx - r * 0.28, sy - r * 0.3, r * 0.32, 0, Math.PI * 2);
+    ctx.fillStyle = own ? "rgba(255, 251, 235, 0.78)" : "rgba(224, 242, 254, 0.72)";
+    ctx.fill();
+  }
+
+  function drawEnemyEntity(sx, sy, kind) {
+    var r = TILE * 0.32;
+    var boar = kind === "boar";
+    drawShadow(sx, sy + r * 0.9, r * 0.95, r * 0.34);
+    // Ears
+    ctx.fillStyle = boar ? "#6f4526" : "#8f2c2c";
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.72, sy - r * 0.5);
+    ctx.lineTo(sx - r * 0.86, sy - r * 1.12);
+    ctx.lineTo(sx - r * 0.24, sy - r * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx + r * 0.72, sy - r * 0.5);
+    ctx.lineTo(sx + r * 0.86, sy - r * 1.12);
+    ctx.lineTo(sx + r * 0.24, sy - r * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    // Body
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = boar ? "#9a6a3f" : "#c2413f";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = boar ? "#4a2f18" : "#5c1717";
+    ctx.stroke();
+    if (boar) {
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + r * 0.26, r * 0.5, r * 0.34, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#c79b6d";
+      ctx.fill();
+      ctx.fillStyle = "#3b2412";
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.18, sy + r * 0.26, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.18, sy + r * 0.26, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.42, sy - r * 0.22, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.42, sy - r * 0.22, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + r * 0.3, r * 0.38, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#7f1d1d";
+      ctx.fill();
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.36, sy - r * 0.18, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.36, sy - r * 0.18, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1f2937";
+      ctx.beginPath();
+      ctx.arc(sx, sy + r * 0.62, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawResourceEntity(ent, sx, sy) {
+    var r = TILE * 0.32;
+    var rn = comp(ent, "ResourceNode");
+    var remaining = rn && Number.isFinite(rn.remaining) ? rn.remaining : null;
+    var depleted = remaining !== null && remaining <= 0;
+    ctx.save();
+    if (depleted) ctx.globalAlpha = 0.36;
+    drawShadow(sx, sy + r * 0.85, r * 0.9, r * 0.32);
+    if (ent.kind === "tree") {
+      ctx.fillStyle = "#6b4526";
+      ctx.fillRect(sx - r * 0.16, sy + r * 0.05, r * 0.32, r * 0.75);
+      ctx.beginPath();
+      ctx.arc(sx, sy - r * 0.15, r * 0.86, 0, Math.PI * 2);
+      ctx.fillStyle = "#1f6b3a";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.22, sy - r * 0.32, r * 0.52, 0, Math.PI * 2);
+      ctx.fillStyle = "#2f8f4e";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.34, sy - r * 0.44, r * 0.22, 0, Math.PI * 2);
+      ctx.fillStyle = "#49b06a";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy - r * 0.15, r * 0.86, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(8, 32, 18, 0.65)";
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    } else if (ent.kind === "stone") {
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.82, sy + r * 0.45);
+      ctx.lineTo(sx - r * 0.62, sy - r * 0.32);
+      ctx.lineTo(sx - r * 0.1, sy - r * 0.72);
+      ctx.lineTo(sx + r * 0.55, sy - r * 0.45);
+      ctx.lineTo(sx + r * 0.82, sy + r * 0.3);
+      ctx.lineTo(sx + r * 0.35, sy + r * 0.62);
+      ctx.lineTo(sx - r * 0.4, sy + r * 0.62);
+      ctx.closePath();
+      ctx.fillStyle = "#9aa2ad";
+      ctx.fill();
+      ctx.strokeStyle = "#4b5563";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.5, sy - r * 0.26);
+      ctx.lineTo(sx - r * 0.06, sy - r * 0.52);
+      ctx.lineTo(sx + r * 0.3, sy - r * 0.34);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    } else if (ent.kind === "driftwood") {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#5f3d22";
+      ctx.lineWidth = r * 0.62;
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.72, sy + r * 0.25);
+      ctx.lineTo(sx + r * 0.72, sy - r * 0.22);
+      ctx.stroke();
+      ctx.strokeStyle = "#b07a4a";
+      ctx.lineWidth = r * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.68, sy + r * 0.22);
+      ctx.lineTo(sx + r * 0.68, sy - r * 0.24);
+      ctx.stroke();
+      ctx.strokeStyle = "#8a5a34";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx + r * 0.08, sy - r * 0.02);
+      ctx.lineTo(sx + r * 0.34, sy - r * 0.58);
+      ctx.stroke();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.72, sy - r * 0.23, r * 0.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#d8a878";
+      ctx.fill();
+      ctx.strokeStyle = "#6d4526";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    } else if (ent.kind === "berry_bush") {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 0.82, 0, Math.PI * 2);
+      ctx.fillStyle = "#2b7a4b";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.24, sy - r * 0.26, r * 0.44, 0, Math.PI * 2);
+      ctx.fillStyle = "#3c9a5f";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 0.82, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(8, 36, 22, 0.6)";
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      var berries = [[-0.38, 0.16], [0.3, 0.3], [0.14, -0.32], [-0.06, 0.44]];
+      ctx.fillStyle = "#e04fa8";
+      for (var bi = 0; bi < berries.length; bi += 1) {
+        ctx.beginPath();
+        ctx.arc(sx + berries[bi][0] * r, sy + berries[bi][1] * r, Math.max(1.8, r * 0.17), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Remaining yield pips / depleted marker
+    if (remaining !== null) {
+      var py = sy + r + 8;
+      if (remaining <= 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.5)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(sx, py, 2.6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (remaining <= 6) {
+        var n = Math.max(1, Math.floor(remaining));
+        var gap = 6;
+        var startX = sx - ((n - 1) * gap) / 2;
+        ctx.save();
+        ctx.fillStyle = "#f8fafc";
+        ctx.strokeStyle = "rgba(6, 12, 24, 0.85)";
+        ctx.lineWidth = 1;
+        for (var pi = 0; pi < n; pi += 1) {
+          ctx.beginPath();
+          ctx.arc(startX + pi * gap, py, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        drawText("×" + Math.floor(remaining), sx, py, "#f8fafc", SMALL_FONT, 3);
+      }
+    }
+  }
+
+  function drawCampfireEntity(ent, sx, sy, now) {
+    var r = TILE * 0.32;
+    var seed = Number(ent.id);
+    if (!Number.isFinite(seed)) seed = 0;
+    var wave = Math.sin(now / 130 + seed * 1.7);
+    var flick = 0.88 + 0.12 * wave;
+    ctx.save();
+    var g = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, TILE * 1.45);
+    g.addColorStop(0, "rgba(255, 170, 60, 0.55)");
+    g.addColorStop(0.5, "rgba(255, 130, 30, 0.2)");
+    g.addColorStop(1, "rgba(255, 120, 20, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, TILE * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+    // Logs
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#5b3620";
+    ctx.lineWidth = r * 0.36;
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.72, sy + r * 0.55);
+    ctx.lineTo(sx + r * 0.56, sy + r * 0.08);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sx + r * 0.72, sy + r * 0.55);
+    ctx.lineTo(sx - r * 0.56, sy + r * 0.08);
+    ctx.stroke();
+    ctx.lineCap = "butt";
+    // Flame
+    var fh = r * (1.15 + 0.28 * flick);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - fh);
+    ctx.quadraticCurveTo(sx + r * 0.66, sy - r * 0.18, sx + r * 0.36, sy + r * 0.2);
+    ctx.quadraticCurveTo(sx, sy + r * 0.42, sx - r * 0.36, sy + r * 0.2);
+    ctx.quadraticCurveTo(sx - r * 0.66, sy - r * 0.18, sx, sy - fh);
+    ctx.fillStyle = "#fb923c";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - fh * 0.6);
+    ctx.quadraticCurveTo(sx + r * 0.34, sy - r * 0.1, sx + r * 0.17, sy + r * 0.18);
+    ctx.quadraticCurveTo(sx, sy + r * 0.3, sx - r * 0.17, sy + r * 0.18);
+    ctx.quadraticCurveTo(sx - r * 0.34, sy - r * 0.1, sx, sy - fh * 0.6);
+    ctx.fillStyle = "#fde047";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawUnknownEntity(sx, sy) {
+    var r = TILE * 0.26;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - r);
+    ctx.lineTo(sx + r, sy);
+    ctx.lineTo(sx, sy + r);
+    ctx.lineTo(sx - r, sy);
+    ctx.closePath();
+    ctx.fillStyle = "#a78bfa";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(30, 20, 60, 0.8)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function entityLayer(ent) {
+    if (ent.kind === "player") return 3;
+    if (ent.kind === "boar" || ent.kind === "wolf") return 2;
+    return 1;
+  }
+
+  function drawEntity(ent, sx, sy, now) {
+    var kind = typeof ent.kind === "string" ? ent.kind : "unknown";
+    var own = state.ownEntityId !== null && ent.id === state.ownEntityId;
+    if (kind === "player") drawPlayerEntity(sx, sy, own);
+    else if (kind === "boar" || kind === "wolf") drawEnemyEntity(sx, sy, kind);
+    else if (kind === "tree" || kind === "stone" || kind === "driftwood" || kind === "berry_bush") drawResourceEntity(ent, sx, sy);
+    else if (kind === "campfire") drawCampfireEntity(ent, sx, sy, now);
+    else drawUnknownEntity(sx, sy);
+
+    // Health bar above any entity carrying a Health component
+    var health = comp(ent, "Health");
+    var hasBar = false;
+    if (health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
+      hasBar = true;
+      var ratio = Math.max(0, Math.min(1, health.current / health.max));
+      var w = 24, h = 4;
+      var bx = sx - w / 2;
+      var by = sy - TILE * 0.54 - h / 2;
+      ctx.fillStyle = "rgba(4, 10, 22, 0.8)";
+      ctx.fillRect(bx - 1, by - 1, w + 2, h + 2);
+      ctx.fillStyle = ratio > 0.5 ? "#22c55e" : ratio > 0.25 ? "#f59e0b" : "#ef4444";
+      ctx.fillRect(bx, by, w * ratio, h);
+    }
+
+    var label = null;
+    var labelColor = "#f8fafc";
+    if (kind === "player") {
+      var info = comp(ent, "PlayerInfo");
+      var name = info && typeof info.name === "string" && info.name.trim()
+        ? cleanText(info.name, 24)
+        : "玩家#" + ent.id;
+      label = own ? name + "（你）" : name;
+      labelColor = own ? "#fde68a" : "#e0f2fe";
+    } else if (kind === "boar" || kind === "wolf") {
+      label = kindLabel(kind);
+      labelColor = kind === "wolf" ? "#fecaca" : "#fde3c4";
+    } else if (kind !== "campfire" && kind !== "tree" && kind !== "stone" && kind !== "driftwood" && kind !== "berry_bush") {
+      label = kindLabel(kind);
+      labelColor = "#ddd6fe";
+    }
+    if (label) {
+      var ly = hasBar ? sy - TILE * 0.54 - 11 : sy - TILE * 0.5 - 4;
+      drawText(label, sx, ly, labelColor, LABEL_FONT, 3);
+    }
+  }
+
+  function drawPlaceholder(W, H) {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(148, 163, 184, 0.92)";
+    ctx.font = "600 16px " + FONT_STACK;
+    ctx.fillText("等待地图数据…", W / 2, H / 2 - 12);
+    ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+    ctx.font = "12px " + FONT_STACK;
+    ctx.fillText("连接并加入世界后，这里会显示岛屿地图与实体", W / 2, H / 2 + 14);
+    ctx.restore();
+  }
+
+  function render(now) {
+    window.requestAnimationFrame(render);
+    if (!ctx || view.w <= 0 || view.h <= 0) return;
+    var W = view.w, H = view.h;
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#0a1322";
+    ctx.fillRect(0, 0, W, H);
+
+    var cam = getCamera();
+    var halfW = W / 2, halfH = H / 2;
+    var map = state.map;
+    if (map) {
+      var left = cam.x - halfW / TILE;
+      var right = cam.x + halfW / TILE;
+      var top = cam.y - halfH / TILE;
+      var bottom = cam.y + halfH / TILE;
+      var tx0 = Math.max(0, Math.floor(left));
+      var tx1 = Math.min(map.width - 1, Math.floor(right));
+      var ty0 = Math.max(0, Math.floor(top));
+      var ty1 = Math.min(map.height - 1, Math.floor(bottom));
+      for (var ty = ty0; ty <= ty1; ty += 1) {
+        var syTile = halfH + (ty - cam.y) * TILE;
+        var rowOffset = ty * map.width;
+        for (var tx = tx0; tx <= tx1; tx += 1) {
+          var sxTile = halfW + (tx - cam.x) * TILE;
+          ctx.fillStyle = map.colors[rowOffset + tx];
+          ctx.fillRect(sxTile - 0.35, syTile - 0.35, TILE + 0.7, TILE + 0.7);
+        }
+      }
+      if (state.night) {
+        ctx.fillStyle = "rgba(10, 18, 52, 0.34)";
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    // Draw entities (excluding global "world" singleton and non-spatial entities)
+    var drawList = [];
+    state.entities.forEach(function (ent) {
+      if (!ent || ent.kind === "world") return;
+      var tr = ent.transform;
+      if (!tr || typeof tr !== "object" || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
+      drawList.push(ent);
+    });
+    drawList.sort(function (a, b) {
+      var la = entityLayer(a), lb = entityLayer(b);
+      if (la !== lb) return la - lb;
+      var dy = a.transform.y - b.transform.y;
+      if (dy !== 0) return dy;
+      return (Number(a.id) || 0) - (Number(b.id) || 0);
+    });
+    var margin = TILE * 2.5;
+    for (var d = 0; d < drawList.length; d += 1) {
+      var ent = drawList[d];
+      var ex = halfW + (ent.transform.x - cam.x) * TILE;
+      var ey = halfH + (ent.transform.y - cam.y) * TILE;
+      if (ex < -margin || ey < -margin || ex > W + margin || ey > H + margin) continue;
+      drawEntity(ent, ex, ey, now);
+    }
+
+    // Placement range hint ring around own player
+    if (state.placementMode) {
+      var own = ownEntity();
+      var otr = own && own.transform;
+      if (otr && Number.isFinite(otr.x) && Number.isFinite(otr.y)) {
+        var ox = halfW + (otr.x - cam.x) * TILE;
+        var oy = halfH + (otr.y - cam.y) * TILE;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ox, oy, 3 * TILE, 0, Math.PI * 2);
+        ctx.setLineDash([7, 7]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.78)";
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (!map) drawPlaceholder(W, H);
+  }
+
+  // ---------------------------------------------------------------------
+  // Init and event wiring
+  // ---------------------------------------------------------------------
+  function init() {
+    var key = loadStoredKey().trim();
+    if (!key || key.length > 128 || /[\u0000-\u001f]/.test(key)) {
+      key = generateKey();
+      storeKey(key);
+    }
+    el.keyInput.value = key;
+    el.urlInput.value = DEFAULT_WS_URL;
+
+    el.connectBtn.addEventListener("click", function () {
+      if (state.ws) disconnect();
+      else connect();
+    });
+    el.resetKeyBtn.addEventListener("click", function () {
+      var k = generateKey();
+      el.keyInput.value = k;
+      storeKey(k);
+    });
+    el.keyInput.addEventListener("change", function () {
+      var v = el.keyInput.value.trim();
+      if (v) storeKey(v);
+    });
+    function connectOnEnter(e) {
+      if (e.key === "Enter" && !state.ws) {
+        e.preventDefault();
+        connect();
+      }
+    }
+    el.urlInput.addEventListener("keydown", connectOnEnter);
+    el.keyInput.addEventListener("keydown", connectOnEnter);
+
+    el.btnGather.addEventListener("click", doGather);
+    el.btnAttack.addEventListener("click", doAttack);
+    el.btnDrink.addEventListener("click", doDrink);
+    el.placeBtn.addEventListener("click", togglePlacement);
+
+    el.chatForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var raw = el.chatInput.value;
+      var cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+      if (!cleaned) return;
+      var text = cleaned.slice(0, 120);
+      if (sendCommand("say", { text: text })) el.chatInput.value = "";
+    });
+
+    el.canvas.addEventListener("click", onCanvasClick);
+    el.canvas.addEventListener("contextmenu", onCanvasContextMenu);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", releaseAllKeys);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) releaseAllKeys();
+    });
+    window.addEventListener("resize", resizeCanvas);
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(resizeCanvas).observe(el.stageWrap);
+    }
+
+    addLog("info", "欢迎使用生存岛参考客户端。点击“连接”加入世界（WASD / 方向键移动，E 采集，F 攻击，R 喝水）。");
+    applyStatusDom();
+    resizeCanvas();
+    updateHud();
+    window.requestAnimationFrame(render);
+    window.setInterval(updateHud, 100);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
