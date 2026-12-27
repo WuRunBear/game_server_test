@@ -9,39 +9,63 @@ import type { Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
 
-type View = { snapshot: Snapshot; self: { berries: number; hunger: number; thirst: number } };
-type Reply = ({ type: "welcome"; token: string; playerId: string } & View) | ({ type: "state" } & View)
-  | { type: "result"; seq: number; code: string; tick: number } | { type: "error"; code: string };
-const signal = AbortSignal.timeout(25_000);
+interface IslandState {
+  nodes: { id: string; remaining: number; readyAt: number | null }[];
+  camp: { litUntil: number | null; dawns: number };
+  shelter: { built: number; required: number; water: number; capacity: number };
+  garden: { stage: "empty" | "seed" | "growing" | "ripe"; remaining: number };
+}
 
-function camp(view: Snapshot) {
-  return (view.game?.state as { camp: { litUntil: number | null; dawns: number } }).camp;
+type Identity = { token: string; playerId: string };
+type View = {
+  snapshot: Snapshot;
+  self: { berries: number; wood: number; hunger: number; thirst: number; warmth: number; terrain: string };
+};
+type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View)
+  | { type: "result"; seq: number; code: string; tick: number } | { type: "error"; code: string };
+type Client = Awaited<ReturnType<typeof joinIsland>>;
+type Team = [Client, Client];
+const signal = AbortSignal.timeout(60_000);
+
+function shared(view: Snapshot): IslandState {
+  assert.equal(view.game?.id, "island");
+  return view.game.state as IslandState;
 }
 
 function bush(view: Snapshot) {
-  const state = view.game?.state as { nodes: { id: string; remaining: number; readyAt: number | null }[] };
-  return state.nodes.find(node => node.id === "bush")!;
+  return shared(view).nodes.find(node => node.id === "bush")!;
 }
 
-async function joinIsland(port: number, token?: string) {
+async function joinIsland(port: number, previous?: Identity) {
   const socket = new WebSocket("ws://127.0.0.1:" + port);
   const messages = on(socket, "message", { signal, close: ["close", "error"] });
   async function read(): Promise<Reply> {
     const { done, value } = await messages.next();
     assert(!done, "连接提前断开");
-    return JSON.parse(value[0].data);
+    const reply: Reply = JSON.parse(value[0].data);
+    if (reply.type === "welcome" || reply.type === "state") {
+      const privateKeys = /"(self|berries|wood|hunger|thirst|warmth|terrain|health|deaths|token|tokenHash)":/;
+      assert(!privateKeys.test(JSON.stringify(reply.snapshot)), "公开状态含私密数据");
+      assert(Number.isFinite(reply.self.warmth) && typeof reply.self.terrain === "string", "缺少体温或地形");
+    }
+    return reply;
   }
   const send = (message: object) => socket.send(JSON.stringify(message));
-  socket.onopen = () => send({ type: "join", worldId: "verify", gameId: "island", token });
+  socket.onopen = () => send({ type: "join", worldId: "verify", gameId: "island", token: previous?.token });
   const hello = await read();
   assert(hello.type === "welcome" && hello.token && hello.snapshot.game?.id === "island", "加入荒岛失败");
+  if (previous) assert(hello.token === previous.token && hello.playerId === previous.playerId, "重连身份发生变化");
   const position = (view: Snapshot) => view.players.find(p => p.id === hello.playerId)!;
   let { x, y } = position(hello.snapshot);
   let seq = 0;
-  async function state() {
-    const frame = await read();
-    assert.equal(frame.type, "state");
-    return frame;
+
+  // An idle observer can have older frames queued while their partner acts.
+  async function state(afterTick = -1) {
+    for (;;) {
+      const frame = await read();
+      assert.equal(frame.type, "state");
+      if (frame.snapshot.tick > afterTick) return frame;
+    }
   }
   async function act(name: string, target?: string) {
     send({ type: "act", seq: ++seq, name, target });
@@ -51,6 +75,11 @@ async function joinIsland(port: number, token?: string) {
     assert.equal(result.seq, seq);
     return result;
   }
+  async function perform(name: string, target?: string) {
+    const result = await act(name, target);
+    assert.equal(result.code, "ok", `操作 ${name} ${target ?? ""} 未成功，收到 ${result.code}`);
+    return result.tick;
+  }
   async function walkTo(goalX: number, goalY = 400) {
     while (x !== goalX || y !== goalY) {
       const fromX = x, fromY = y;
@@ -58,80 +87,163 @@ async function joinIsland(port: number, token?: string) {
       do { ({ x, y } = position((await state()).snapshot)); } while (x === fromX && y === fromY);
     }
   }
-  return { ...hello, socket, state, act, walkTo, startX: x };
+  return { ...hello, socket, state, act, perform, walkTo, startX: x };
+}
+
+async function race([one, two]: Team, target: "bush" | "garden") {
+  const [first, second] = await Promise.all([one.act("gather", target), two.act("gather", target)]);
+  const [winner, loser] = first.code === "ok" ? [one, two] : [two, one];
+  const [win, loss] = first.code === "ok" ? [first, second] : [second, first];
+  assert.equal(win.code, "ok");
+  assert.equal(loss.code, target === "bush" ? "depleted" : "not_ripe");
+  return { winner, loser, tick: win.tick };
+}
+
+async function deliverWood([a, b]: Team, target: "camp" | "shelter") {
+  async function deliver(client: Client) {
+    await client.walkTo(400, 450);
+    await client.perform("gather", "driftwood");
+    assert.equal((await client.state()).self.wood, 1);
+    if (target === "camp") {
+      await client.walkTo(450, 450);
+      return client.perform("fuel", target);
+    }
+    await client.walkTo(510, 425);
+    return client.perform("build", target);
+  }
+  const lastTick = Math.max(...await Promise.all([deliver(a), deliver(b)]));
+  async function inspect(client: Client) {
+    const view = await client.state(lastTick);
+    assert.equal(view.self.wood, 0);
+    return shared(view.snapshot);
+  }
+  return Promise.all([inspect(a), inspect(b)]);
 }
 
 const root = resolve(tmpdir());
 const dir = await mkdtemp(join(root, "island-verify-"));
 let clock = Date.now();
-const boot = () => startServer({
-  worldId: "verify", store: new FileStore(dir, "verify"), scenario: island, port: 0, now: () => clock,
-});
-let server: Awaited<ReturnType<typeof boot>> | undefined;
-try {
-  server = await boot();
-  const [one, two] = await Promise.all([joinIsland(server.port), joinIsland(server.port)]);
-  const [first, second] = await Promise.all([one.act("gather", "bush"), two.act("gather", "bush")]);
-  // Whichever request reached the server first is player A.
-  const [a, b] = first.code === "ok" ? [one, two] : [two, one];
-  const [win, loss] = first.code === "ok" ? [first, second] : [second, first];
-  assert.equal(win.code, "ok");
-  assert.equal(loss.code, "depleted");
+let server: Awaited<ReturnType<typeof startServer>> | undefined;
+
+async function boot(secondsOffline = 0) {
+  await server?.close();
+  const savedTick = server?.snapshot().tick ?? 0;
+  clock += secondsOffline * 1000;
+  server = await startServer({
+    worldId: "verify", store: new FileStore(dir, "verify"), scenario: island, port: 0, now: () => clock,
+  });
+  assert.equal(server.snapshot().tick, savedTick + secondsOffline * 20, "停机补算帧数不符");
+  return server;
+}
+
+async function reunite([a, b]: Team, secondsOffline: number): Promise<Team> {
+  const { port } = await boot(secondsOffline);
+  return Promise.all([joinIsland(port, a), joinIsland(port, b)]);
+}
+
+async function survive(): Promise<Team> {
+  const live = await boot();
+  const pair = await Promise.all([joinIsland(live.port), joinIsland(live.port)]);
+  const { winner: a, loser: b, tick } = await race(pair, "bush");
   const [owned, empty] = await Promise.all([a.state(), b.state()]);
   assert(owned.self.berries === 1 && empty.self.berries === 0 && a.playerId !== b.playerId);
   for (const { snapshot } of [owned, empty]) {
     assert.equal(snapshot.players.length, 2);
-    assert.equal(bush(snapshot).readyAt, win.tick + 100);
-    assert(!/"(berries|hunger|thirst|token|tokenHash)":/.test(JSON.stringify(snapshot)), "公开状态含私密数据");
+    assert.equal(bush(snapshot).readyAt, tick + 100);
   }
   console.log("两人同时采集，A 抢到唯一的浆果，B 看到资源耗尽。个人背包相互隔离。");
 
-  assert.equal((await a.act("eat")).code, "ok");
+  await a.perform("eat");
   const fed = await a.state();
   assert(fed.self.berries === 0 && fed.self.hunger > owned.self.hunger);
   await a.walkTo(450);
-  assert.equal((await a.act("drink", "spring")).code, "ok");
+  await a.perform("drink", "spring");
   const hydrated = await a.state();
   assert(hydrated.self.thirst > fed.self.thirst);
   console.log("A 吃下浆果，向右走到泉眼喝水。饱食度 %d，水分 %d。", hydrated.self.hunger, hydrated.self.thirst);
 
   a.socket.close();
   b.socket.close();
-  while (server.snapshot().players.length) await delay(20, undefined, { signal });
-  const idle = server.snapshot();
+  while (live.snapshot().players.length) await delay(20, undefined, { signal });
+  const idle = live.snapshot();
   assert.equal(bush(idle).remaining, 0);
-  while (server.snapshot().tick < idle.tick + 100) await delay(40, undefined, { signal });
-  const grown = server.snapshot();
+  while (live.snapshot().tick < idle.tick + 100) await delay(40, undefined, { signal });
+  const grown = live.snapshot();
   assert(grown.players.length === 0 && bush(grown).remaining === 1 && bush(grown).readyAt === null);
   console.log("无人在线，世界从第 %d 帧推进到第 %d 帧，浆果已再生。", idle.tick, grown.tick);
 
-  await server.close();
-  const savedTick = server.snapshot().tick;
-  server = await boot();
-  const back = await joinIsland(server.port, a.token);
-  assert(back.token === a.token && back.playerId === a.playerId && back.snapshot.tick >= savedTick);
+  const { port } = await boot();
+  const back = await joinIsland(port, a);
   assert(back.startX === 450 && back.self.hunger > owned.self.hunger && back.self.thirst > owned.self.thirst);
   await back.walkTo(400);
-  assert.equal((await back.act("gather", "bush")).code, "ok");
+  await back.perform("gather", "bush");
   assert.equal((await back.state()).self.berries, 1);
   console.log("重启后 A 恢复原身份、位置和生存状态，走回果丛再次采集。");
+  return [back, await joinIsland(port, b)];
+}
 
-  const partner = await joinIsland(server.port, b.token);
-  assert.equal(partner.playerId, b.playerId);
-  await Promise.all([back, partner].map(async client => {
-    await client.walkTo(400, 450);
-    assert.equal((await client.act("gather", "driftwood")).code, "ok");
-    await client.walkTo(450, 450);
-    assert.equal((await client.act("fuel", "camp")).code, "ok");
-  }));
-  const lit = camp(server.snapshot());
+async function settle(team: Team): Promise<Team> {
+  const [first, second] = await deliverWood(team, "camp");
+  const lit = first.camp;
+  assert.deepEqual(second.camp, lit);
   assert(lit.litUntil && lit.litUntil > 1200 && lit.dawns === 0);
-  await server.close();
-  clock += 60_000;
-  server = await boot();
-  const morning = await joinIsland(server.port, b.token);
-  assert.deepEqual(camp(morning.snapshot), { ...lit, dawns: 1 });
+  const morning = await reunite(team, 60);
+  assert.deepEqual(shared(morning[1].snapshot).camp, { ...lit, dawns: 1 });
   console.log("两人各添一份柴。模拟停机 60 秒后，B 看到营火仍在燃烧，守过了第一次黎明。");
+
+  for (const view of await deliverWood(morning, "shelter")) assert.equal(view.shelter.built, 2);
+  const builders = await reunite(morning, 5);
+  for (const client of builders) assert.equal(shared(client.snapshot).shelter.built, 2);
+  console.log("避雨棚建好一半。模拟停机 5 秒后，进度保留，两人继续拾柴。");
+  for (const { shelter } of await deliverWood(builders, "shelter")) {
+    assert(shelter.built === 4 && shelter.required === 4);
+  }
+
+  const [a, b] = builders;
+  assert(a.self.berries === 1 && b.self.berries === 0);
+  await a.walkTo(335, 425);
+  const plantedAt = await a.perform("plant", "garden");
+  for (const view of await Promise.all([a.state(plantedAt), b.state(plantedAt)])) {
+    assert.equal(view.self.berries, 0);
+    assert.equal(shared(view.snapshot).garden.stage, "seed");
+  }
+  console.log("避雨棚完工，两人各交了两份木柴。A 用保留的浆果播种，B 也看到了种子。");
+  return builders;
+}
+
+async function harvest(team: Team) {
+  const [a, b] = await reunite(team, 120);
+  for (const client of [a, b]) {
+    const { shelter, garden } = shared(client.snapshot);
+    assert(shelter.built === 4 && shelter.water === 4 && shelter.capacity === 4);
+    assert(garden.stage === "ripe" && garden.remaining === 3);
+  }
+  console.log("模拟停机 120 秒后，避雨棚积满了 4 份雨水，种下的浆果结出 3 颗果实。");
+  const thirsty = b.self.thirst < 100 ? b : await b.state(b.snapshot.tick + 39);
+  await b.perform("drink", "shelter");
+  const hydrated = await b.state();
+  assert(hydrated.self.thirst > thirsty.self.thirst && shared(hydrated.snapshot).shelter.water === 3);
+  await b.walkTo(335, 425);
+  await Promise.all([a.perform("gather", "garden"), b.perform("gather", "garden")]);
+  const { winner, loser, tick } = await race([a, b], "garden");
+  const [won, lost] = await Promise.all([winner.state(tick), loser.state(tick)]);
+  assert(won.self.berries === 2 && lost.self.berries === 1);
+  console.log("B 喝到雨水，和 A 各采一颗果实。两人争最后一颗，只有一人成功。");
+
+  const restored = await reunite([winner, loser], 0);
+  assert(restored[0].self.berries === 2 && restored[1].self.berries === 1);
+  for (const client of restored) {
+    const { garden, shelter } = shared(client.snapshot);
+    assert(garden.stage === "empty" && garden.remaining === 0 && shelter.water === 3);
+  }
+  console.log("再次重启后，两人的背包、已采空的果园和剩余的 3 份雨水都已保留。");
+}
+
+try {
+  console.log("启动临时荒岛，用两名玩家验证采集、守夜、建棚和种植。");
+  const survivors = await survive();
+  const builders = await settle(survivors);
+  await harvest(builders);
 } catch (error) {
   console.error("荒岛验收失败。", signal.aborted ? "等待超时" : error instanceof assert.AssertionError ? error.message : "服务或通信异常");
   process.exitCode = 1;

@@ -47,6 +47,16 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 #day{font-size:16px}
 #fire{font-size:13px;margin:7px 0 5px}
 #objective{margin:8px 0 0;font-size:12px;line-height:1.5}
+#weather,#shore{font-size:13px;margin-top:4px}
+#weather b,#shore b{display:flex;align-items:center;gap:4px}
+#weather [data-icon],#shore [data-icon]{width:20px;height:20px}
+.task{display:flex;align-items:center;width:100%;gap:6px;margin-top:8px;padding:6px 5px;border:1px solid #c9cba5;border-radius:10px;background:#f1efd0;box-shadow:0 2px #d1cda4;pointer-events:auto;text-align:left}
+.task [data-icon]{width:32px;height:32px}
+.task span{flex:1;font-size:13px;line-height:1.35;white-space:nowrap}
+.task small{display:block;font-size:11px;color:#567061}
+.task em{font:700 12px system-ui;background:#286d61;color:#fffbea;padding:5px 6px;border-radius:7px;white-space:nowrap}
+.task.next{background:#ffe195;border-color:#e6ad40}
+#stats b.low{color:#ae3e2a}
 #radar{position:absolute;bottom:18px;left:18px;background:#163d43e8;color:#fff8d7;border:2px solid var(--ink);border-radius:15px;text-align:center;box-shadow:var(--shadow);overflow:hidden;font-size:12px}
 #mini{width:112px;height:112px;display:block;cursor:pointer;touch-action:none}
 #coords{display:block;padding:4px}
@@ -60,6 +70,8 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 #deck{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);text-align:center;max-width:98%;width:max-content}
 .guide,#notice{justify-content:center;gap:7px;background:#113841eb;box-shadow:0 2px 5px #1139423b;color:var(--paper);padding:7px 15px;border-radius:14px;font-size:14px;width:fit-content;margin:0 auto 7px}
 .guide strong{color:var(--sun)}
+.guide{border:1px solid #fff7d46b}
+.guide::after{content:"›";font:700 19px/1 Arial;color:var(--sun)}
 #bar{gap:6px;padding:7px;background:#193e44f7;border-radius:18px;box-shadow:var(--shadow)}
 .action{flex-direction:column;background:var(--paper);width:72px;gap:1px;border-radius:12px;border:none;padding:4px 0 6px;box-shadow:inset 0 -3px #dccda5;position:relative}
 .action [data-icon]{width:37px;height:35px}
@@ -78,19 +90,24 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
  #stats,#mission{top:8px;width:calc(50% - 12px);max-width:195px;padding:7px 9px}
  #stats{left:8px}#mission{right:8px}#stats>div,#day,#fire{gap:4px;font-size:12px;min-height:21px}
  #stats [data-icon]{width:18px;height:18px}#bag{padding-top:3px;margin-top:4px}#bag span,#mission small,#objective{font-size:11px}
- #objective{margin-top:4px}#fire{margin:3px 0}#notice{top:125px;width:max-content;max-width:95%;font-size:12px}
+ #objective{display:none}#fire{margin:3px 0}#notice{top:184px;width:max-content;max-width:95%;font-size:12px}
+ #weather,#shore{font-size:12px;margin-top:1px}#weather [data-icon],#shore [data-icon]{width:17px;height:17px}
+ .task{padding:4px;gap:3px;margin-top:6px}.task [data-icon]{width:23px;height:23px}.task em{padding:4px;font-size:11px}
+ .task span{font-size:12px}.task small,#mission .task small{font-size:10px}
  #deck{bottom:8px}.action{width:clamp(49px,16vw,65px);font-size:13px}.action [data-icon]{width:30px;height:29px}
  #tips,kbd{display:none}#bar{gap:4px;padding:5px}.guide{font-size:12px;padding:5px 10px;gap:4px}
  #radar{bottom:111px;left:9px}#mini{width:84px;height:84px}#pad{bottom:111px;right:9px;grid-template-columns:repeat(3,37px);grid-template-rows:repeat(3,37px)}
  #intro{padding:12px 14px;font-size:12px}#intro h2{font-size:17px}
 }
 @media(max-width:420px){#port{width:57px}#world{width:58px}select{max-width:88px}#connect{padding:5px 8px;font-size:13px}#bag span{display:none}}
+@media(max-width:365px){.task [data-icon]{display:none}#mission small{font-size:10px}#stats,#mission{padding:6px}}
 @media(max-height:600px){
  header{padding-block:4px}#tips,#objective,#radar{display:none}#deck,#pad{bottom:5px}#stats,#mission{transform:scale(.79);transform-origin:top left}#mission{transform-origin:top right}
  #pad{transform:scale(.8);transform-origin:bottom right}#notice{top:5px;max-width:35%;font-size:12px}
  #intro{bottom:1%;padding:6px}#intro h2{display:none}
 }
-@media(max-height:600px) and (max-width:630px){#pad{display:none}#notice{top:86px;max-width:90%}}
+@media(max-height:695px) and (max-width:630px){#pad,#radar{display:none}#notice{top:auto;bottom:118px;max-width:90%}}
+@media(max-height:490px){#stats,#mission{transform:scale(.72)}#deck{transform:translateX(-50%) scale(.8);transform-origin:bottom center}}
 </style>
 </head>
 <body>
@@ -107,19 +124,24 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 <main>
 <canvas id="map" aria-label="岛屿地图。点地移动，点资源自动走近并互动。"></canvas>
 <div id="intro">
- <h2>让营火燃到黎明</h2>
+ <h2>搭雨棚，种果园，守火至黎明</h2>
  <p id="welcome">启动本机荒岛服务后，选择角色并点击「登岛」。<br>邀请同伴打开另一个窗口，选择不同的角色一起守夜。</p>
 </div>
 <section class="panel live" id="stats" aria-label="生存状态">
  <div><canvas data-icon="heart"></canvas>生命<span class="track"><i id="healthBar" style="--color:#ef6859"></i></span><b id="health"></b></div>
  <div><canvas data-icon="food"></canvas>饱食<span class="track"><i id="hungerBar" style="--color:#efaa37"></i></span><b id="hunger"></b></div>
  <div><canvas data-icon="water"></canvas>水分<span class="track"><i id="thirstBar" style="--color:#36b5ce"></i></span><b id="thirst"></b></div>
+ <div><canvas data-icon="warmth"></canvas>保暖<span class="track"><i id="warmthBar" style="--color:#e4824a"></i></span><b id="warmth"></b></div>
  <div id="bag"><canvas data-icon="berry"></canvas><span>浆果</span><b id="berries"></b><canvas data-icon="wood"></canvas><span>木柴</span><b id="wood"></b></div>
+ <button id="gardenTask" class="task" aria-keyshortcuts="6"><canvas data-icon="sprout"></canvas><span><b id="gardenName"></b><small id="gardenInfo"></small></span><em id="gardenVerb"></em></button>
 </section>
 <section class="panel live" id="mission">
  <div><b id="day"></b><small id="dawns"></small></div>
+ <div id="weather"><b><canvas id="skyIcon" data-icon="clear"></canvas><span id="sky"></span></b><small id="forecast"></small></div>
+ <div id="shore"><b><canvas data-icon="waves"></canvas><span id="terrain"></span></b><small id="tide"></small></div>
  <div id="fire"></div><div class="track"><i id="fuelBar"></i></div>
- <p id="objective">黎明时营火仍在燃烧，全岛共同守夜成功一次。</p>
+ <p id="objective">守住营火，直到下一个黎明。</p>
+ <button id="shelterTask" class="task" aria-keyshortcuts="7"><canvas data-icon="hut"></canvas><span><b id="shelterName"></b><small id="shelterInfo"></small></span><em id="shelterVerb"></em></button>
 </section>
 <div id="radar" class="live"><canvas id="mini" width="240" height="240" aria-label="全岛小地图，点击返回营地"></canvas><span id="coords"></span></div>
 <div id="pad" class="live" aria-label="移动">
@@ -127,9 +149,9 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
  <button data-key="KeyD" aria-label="向右">→</button><button data-key="KeyS" aria-label="向下">↓</button>
 </div>
 <div id="deck" class="live">
- <div class="guide"><strong>下一步</strong><span id="hint"></span></div>
+ <button id="guide" class="guide"><strong>下一步</strong><span id="hint"></span></button>
  <div id="bar"></div>
- <div id="tips">WASD 或方向键移动　·　点地面前往　·　点资源自动走近并互动</div>
+ <div id="tips">WASD 移动　·　点地图互动　·　6 果园　7 雨棚</div>
 </div>
 <div id="notice" role="status"></div>
 </main>
@@ -144,11 +166,22 @@ const actions = [
   ['拾柴','wood','gather','driftwood','拾到一份木柴'],
   ['生火','fire','fuel','camp','添入一份木柴，火势更旺了']
 ];
-const names = {bush:'果丛',spring:'泉眼',driftwood:'浮木',camp:'营火'};
+const projects = {
+  plant:['播种','sprout','plant','garden','种下了浆果，雨水会让它发芽'],
+  harvest:['收果','berry','gather','garden','从果园收获一份浆果'],
+  build:['搭建','hut','build','shelter','用一份木柴搭建了雨棚'],
+  rainwater:['饮水','water','drink','shelter','喝了雨棚收集的水'],
+  visit:['查看',null,null,'garden'], cover:['避雨',null,null,'shelter'], rest:['取暖',null,null,'camp'],
+};
+const names = {bush:'果丛',spring:'泉眼',driftwood:'浮木',camp:'营火',shelter:'雨棚',garden:'果园'};
+const skies = {clear:'晴朗',rain:'下雨',heat:'烈日'};
+const ground = {land:'陆地',shallows:'浅滩',sea:'深海'};
 const errors = {
   too_far:'离得太远了，请再靠近一点',depleted:'已被采完，等一会儿再来',bag_full:'这一格背包已满',
   no_food:'背包里没有浆果，先去采摘',not_hungry:'饱食已满',not_thirsty:'水分已满',
   fire_full:'营火还很旺，稍后再添柴',no_wood:'先去拾取木柴',stale_action:'操作已处理，请重新点击',
+  already_built:'雨棚已经搭好了',no_water:'蓄水桶空了，等下雨再来',no_seed:'摘一份浆果才能播种',
+  occupied:'果园里已有作物',not_ripe:'果实还没成熟，稍后再来',
   invalid_action:'当前世界不支持这项操作',invalid_target:'这里没有可用目标',move_rejected:'移动未成功',
   join_rejected:'这个角色已在线或原存档不可用。请检查世界名，或选择其他角色或临时访客。',
   world_mismatch:'此端口的世界名称或玩法不匹配。请检查世界名和端口，确认已启动荒岛服务。',
@@ -156,7 +189,7 @@ const errors = {
 };
 const moves = {KeyW:[0,-1],KeyA:[-1,0],KeyS:[0,1],KeyD:[1,0],ArrowUp:[0,-1],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowRight:[1,0]};
 const keys = new Set(), pending = new Map(), memory = new Map();
-let socket, me, game, selfView, snapshot, playerId, target, moveSeq, actSeq, noticeTimer;
+let socket, me, game, selfView, snapshot, playerId, target, moveSeq, actSeq, noticeTimer, suggested;
 let width,height,scale,cx,cy,ox,oy,hits=[];
 function text(id, s) { if ($(id).textContent!==String(s)) $(id).textContent=s; }
 function notify(message, bad=false, delay=2600) {
@@ -167,7 +200,16 @@ function format(ticks) {
   const n=Math.ceil(Math.max(0,ticks)/20);
   return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
-function sites() { return [...game.nodes, game.camp]; }
+function sites() { return [...game.nodes, game.camp, game.garden, game.shelter]; }
+function complete() {return game.shelter.built===game.shelter.required;}
+function taskAt(id, onMap=false) {
+  if (id==='garden') return game.garden.stage==='empty'?projects.plant:game.garden.stage==='ripe'?projects.harvest:projects.visit;
+  if (id==='shelter') {
+    if (!complete()) return projects.build;
+    return !onMap&&game.shelter.water?projects.rainwater:projects.cover;
+  }
+  return actions.find(a=>a[3]===id);
+}
 function distance(p) { return Math.hypot(p.x-me.x,p.y-me.y); }
 function resetKeys() {
   keys.clear(); target=null;
@@ -228,10 +270,13 @@ $('login').onsubmit = event => {
       const before=selfView, oldGame=game;
       snapshot=msg.snapshot; selfView=msg.self; game=snapshot.game.state;
       me=snapshot.players.find(p=>p.id===playerId);
-      if (!me||!game.camp||!selfView) return logout('荒岛服务版本不匹配，请更新后重试。');
+      if (!me||!game.camp||!selfView||!game.weather||!game.garden||!game.shelter||!game.tide)
+        return logout('荒岛服务版本不匹配，请更新后重试。');
       if (before&&selfView.deaths>before.deaths) {
-        resetKeys(); notify('你已倒下并原地重生，背包已清空。留意水分与饱食！',true,5000);
+        resetKeys(); notify('已倒下并原地重生，背包已清空。留意水分、饱食与保暖！',true,5000);
       } else if (oldGame&&game.camp.dawns>oldGame.camp.dawns) notify('天亮了！你们共同守住了营火。',false,4500);
+      else if (oldGame&&complete()&&oldGame.shelter.built<game.shelter.required) notify('雨棚落成！棚下可取暖，雨天会蓄水。',false,4200);
+      else if (oldGame&&oldGame.garden.stage!=='ripe'&&game.garden.stage==='ripe') notify('果园成熟了，大家可以来摘果。');
       updateHUD(); drive();
     } catch {logout('收到无法识别的消息，请确认端口对应荒岛服务。');}
   };
@@ -243,6 +288,10 @@ function walk(x,y) {
   send({type:'move',seq:++moveSeq,x:x/divisor,y:y/divisor});
 }
 function perform(action) {
+  if (!action[2]) {
+    if (action===projects.visit) return notify($('gardenInfo').textContent);
+    return notify(action===projects.cover?'已到雨棚下，可在此避雨保暖。':'已到营火旁，停留一会儿吧。');
+  }
   pending.set(++actSeq,action);
   send({type:'act',seq:actSeq,name:action[2],target:action[3]});
 }
@@ -270,9 +319,9 @@ function drive() {
 function hold(code) {target=null; keys.add(code); drive();}
 window.addEventListener('keydown',e=>{
   if (!me||e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select,textarea,[contenteditable]')) return;
-  const digit=/^(Digit|Numpad)([1-5])$/.exec(e.code);
+  const digit=/^(Digit|Numpad)([1-7])$/.exec(e.code);
   if (moves[e.code]) { e.preventDefault(); if (!e.repeat) hold(e.code); }
-  if (digit&&!e.repeat) approach(actions[Number(digit[2])-1]);
+  if (digit&&!e.repeat) approach(actions[Number(digit[2])-1]||taskAt(digit[2]==='6'?'garden':'shelter'));
   if (e.code==='Escape') resetKeys();
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -287,39 +336,73 @@ for (const [i,action] of actions.entries()) {
   button.innerHTML='<kbd>'+(i+1)+'</kbd><canvas data-icon="'+action[1]+'"></canvas><span>'+action[0]+'</span>';
   button.onclick=()=>approach(action); $('bar').append(button);
 }
+$('gardenTask').onclick=()=>approach(taskAt('garden'));
+$('shelterTask').onclick=()=>approach(taskAt('shelter'));
+$('guide').onclick=()=>{if (target) resetKeys(); else if(suggested) approach(suggested);};
 map.onpointerdown=e=>{
   if (!me) return;
   const rect=map.getBoundingClientRect(), x=e.clientX-rect.left, y=e.clientY-rect.top;
   const node=hits.find(h=>Math.abs(x-h.x)<h.w&&Math.abs(y-h.y)<h.h);
-  if (node) return approach(actions.find(a=>a[3]===node.id));
+  if (node) return approach(taskAt(node.id,true));
   const bound=n=>Math.max(0,Math.min(800,n));
   resetKeys(); target={x:bound(cx+(x-ox)/scale),y:bound(cy+(y-oy)/scale)}; drive();
 };
 $('mini').onclick=()=>{resetKeys();target={x:420,y:425};drive();};
 function updateHUD() {
-  const p=selfView, camp=game.camp, left=Math.max(0,(camp.litUntil||0)-snapshot.tick);
+  const p=selfView, {camp,garden,shelter,weather,tide}=game, tick=snapshot.tick;
+  const left=Math.max(0,(camp.litUntil||0)-tick), hot=weather.kind==='heat', wet=weather.kind==='rain';
+  const underRoof=complete()&&distance(shelter)<=shelter.radius, atFire=left&&distance(camp)<=game.range;
   text('status',snapshot.players.length+' 人在线　倒下 '+p.deaths+' 次');
-  for (const key of ['health','hunger','thirst']) {
+  for (const key of ['health','hunger','thirst','warmth']) {
     text(key,p[key]); $(key+'Bar').style.width=p[key]+'%';
+    $(key).classList.toggle('low',p[key]<=25);
   }
   for (const key of ['berries','wood']) text(key,p[key]+'/3');
   text('coords',Math.round(me.x)+' , '+Math.round(me.y));
-  text('day',(game.phase==='day'?'入夜 ':'天亮 ')+format(game.nextPhaseAt-snapshot.tick));
-  text('dawns','守过 '+camp.dawns+' 次黎明');
+  text('day',(game.phase==='day'?'入夜 ':'天亮 ')+format(game.nextPhaseAt-tick));
+  text('dawns','守夜 '+camp.dawns+' 次');
+  text('sky',skies[weather.kind]);
+  const symbol=weather.kind==='clear'&&game.phase==='night'?'moon':weather.kind;
+  if ($('skyIcon').dataset.icon!==symbol) paintIcon($('skyIcon'),symbol);
+  text('forecast',(wet?'雨停 ':weather.nextAt===weather.rainAt?'降雨 ':hot?'降温 ':'烈日 ')+format(weather.nextAt-tick));
+  text('terrain',underRoof?'棚下':atFire?'火边':ground[p.terrain]);
+  text('tide',(tide.rising?'涨潮 ':'退潮 ')+format(tide.turnsAt-tick));
   text('fire',left?'营火还可燃烧　'+format(left):'营火未点燃');
   $('fuelBar').style.width=left/16+'%';
   $('action4').lastChild.textContent=left?'添柴':'生火';
+  text('objective',p.terrain!=='land'?'水中移动慢，尽快上岸。':hot?'烈日下水分流失更快。':
+    wet?'雨中易冷，到棚下或火旁取暖。':game.phase==='night'?'在火边取暖，守到黎明。':'营火燃到天亮，守夜就成功了。');
+  const ripe=garden.stage==='ripe', free=garden.stage==='empty';
+  text('gardenName','果园 · '+({empty:'空地',seed:'种子',growing:'生长',ripe:'成熟'})[garden.stage]);
+  text('gardenInfo',free?'需 1 份浆果':ripe?'可摘 '+garden.remaining+' 份':
+    garden.stage==='seed'?'发芽 '+format((garden.sproutAt??weather.rainAt)-tick):'成熟 '+format(garden.ripeAt-tick));
+  text('shelterName',complete()?'雨棚 · 落成':'雨棚 '+shelter.built+'/'+shelter.required);
+  text('shelterInfo',complete()?'蓄水 '+shelter.water+'/'+shelter.capacity:'每次 1 份木柴');
+  for (const id of ['garden','shelter']) text(id+'Verb',taskAt(id)[0]);
+
+  const spring=game.nodes.find(node=>node.id==='spring');
+  const getFruit=ripe?[projects.harvest,'到果园收果']:[actions[0],'摘一份浆果'];
+  const wood=[actions[3],'去浮木堆拾柴'];
   let todo;
-  if (p.thirst<=30) todo=[2,'快去泉眼喝水'];
-  else if (p.hunger<=30) todo=p.berries?[1,'吃一份浆果补充饱食']:[0,'采几颗浆果充饥'];
-  else if (left<=800&&p.wood) todo=[4,left?'添一份柴，延长火光':'把木柴放进营火'];
-  else if (left<=800) todo=[3,'点「拾柴」前往浮木堆'];
-  else if (p.health<100) todo=[-1,'走进营火圈，停留恢复生命'];
-  else if (!p.berries) todo=[0,'摘些浆果备用'];
-  else if (!p.wood) todo=[3,'趁火旺，储备木柴'];
-  else todo=[-1,'留意水分和火势，一起守到天亮'];
-  text('hint',target?.action?'正在前往'+names[target.action[3]]+'…':todo[1]);
-  for(let i=0;i<5;i++) $('action'+i).classList.toggle('next',i===todo[0]);
+  if (p.thirst<=(hot?45:30)) todo=shelter.water&&(!spring.remaining||distance(shelter)<distance(spring))?
+    [projects.rainwater,'喝一份雨棚蓄水']:[actions[2],hot?'烈日耗水，快去喝水':'快去泉眼喝水'];
+  else if (p.hunger<=30) todo=p.berries?[actions[1],'吃浆果补充饱食']:getFruit;
+  else if (p.warmth<=35&&!underRoof&&!atFire&&complete()) todo=[projects.cover,'到雨棚下避寒'];
+  else if (p.warmth<=35&&!atFire&&!underRoof&&left) todo=[projects.rest,'到营火边取暖'];
+  else if (left<=200) todo=p.wood?[actions[4],left?'营火快熄了，快添柴':'点燃营火，守到黎明']:wood;
+  else if (p.health<100&&!atFire) todo=[projects.rest,'到营火圈里休息回血'];
+  else if (free&&p.berries) todo=[projects.plant,'用一份浆果播种，等雨发芽'];
+  else if (free&&game.nodes.some(n=>n.id==='bush'&&n.remaining)) todo=[actions[0],'摘一份浆果，准备播种'];
+  else if (!complete()) todo=p.wood?[projects.build,'用木柴搭起避雨棚']:wood;
+  else if (p.terrain!=='land'||wet&&!underRoof) todo=[projects.cover,'回到棚下避雨保暖'];
+  else if (left<=800&&p.wood) todo=[actions[4],'添柴，延长火光'];
+  else if (!p.wood) todo=wood;
+  else if (p.berries<3) todo=getFruit;
+  else todo=[projects.rest,'回营地，守住火光'];
+  suggested=todo[0];
+  text('hint',target?'前往'+(target.action?names[target.action[3]]:'目的地')+'，点此停下':todo[1]);
+  actions.forEach((a,i)=>$('action'+i).classList.toggle('next',a===suggested));
+  for (const id of ['garden','shelter']) $(id+'Task').classList.toggle('next',taskAt(id)===suggested);
 }
 // 同一套小图形用于地图和操作栏，坐标原点在图形中央。
 let g=pen;
@@ -340,6 +423,27 @@ function icon(kind,t=0) {
   if (kind==='heart') {
     shape('M0 12Q-18 0 -11 -8Q-6 -13 0 -6Q6 -13 11 -8Q18 0 0 12','#ef6159','#973e39',1.4);
     oval(-6,-5,2,1.2,'#ffb69b',-.6);
+  } else if (kind==='warmth') {
+    shape('M-4 1V-9A4 4 0 0 1 4 -9V1A7 7 0 1 1 -4 1','#ffeabb','#8c553a',1.4);
+    oval(0,7,4.5,4.5,'#ee6535');shape('M0 6V-6',null,'#ee6535',3);
+    shape('M7 -8H11M7 -3H10',null,'#8c553a',1.6);
+  } else if (kind==='waves') {
+    for(const y of [-7,0,7]) stamp(0,y,1,()=>shape('M-12 0Q-9 -4 -6 0T0 0T6 0T12 0',null,'#2293a0',3));
+  } else if (kind==='clear'||kind==='heat') {
+    const color=kind==='clear'?'#e69c1e':'#ef5421';
+    for(let i=0;i<8;i++) stamp(0,0,1,()=>shape('M9 0H13',null,color,2.3),i*tau/8);
+    oval(0,0,7,7,color);oval(-1,-1,5,5,kind==='clear'?'#ffdf64':'#ffa932');
+  } else if (kind==='moon') {
+    shape('M5 -12A12 12 0 1 0 12 6Q-6 7 5 -12','#3b7289');
+    oval(7,-4,2,2,'#e2a12f');
+  } else if (kind==='rain') {
+    oval(0,-5,9,7,'#467c91');oval(-7,-2,6,5,'#467c91');oval(8,-1,5,4,'#467c91');
+    shape('M-7 6L-9 10M0 6L-2 12M8 6L6 10',null,'#2ea8ca',3);
+  } else if (kind==='sprout') {
+    oval(0,9,12,4,'#97582e');shape('M0 8V-3',null,'#20613d',2);
+    shape('M0 2Q-11 1 -12 -8Q-1 -8 0 2M0 -1Q2 -12 12 -12Q12 -2 0 -1','#65ac35','#357846',1.2);
+  } else if (kind==='hut') {
+    stamp(0,5,.61,()=>hut({built:4,water:3,capacity:4}));
   } else if (kind==='food'||kind==='eat') {
     shape('M-4 1L-10 7Q-15 6 -12 10Q-8 15 -7 10L0 4','#fff7cb',brown,1.1);
     oval(3,-2,10,7,brown,-.65); oval(3,-2,8.5,5.7,kind==='food'?'#ee8d36':'#e44959',-.65);
@@ -364,9 +468,12 @@ function icon(kind,t=0) {
     });
   }
 }
-for (const canvas of document.querySelectorAll('[data-icon]')) {
-  canvas.width=canvas.height=100; g=canvas.getContext('2d'); stamp(50,50,3.3,()=>icon(canvas.dataset.icon));
+function paintIcon(canvas,kind) {
+  const previous=g;
+  canvas.dataset.icon=kind;canvas.width=canvas.height=100;
+  g=canvas.getContext('2d');stamp(50,50,3.3,()=>icon(kind));g=previous;
 }
+for (const canvas of document.querySelectorAll('[data-icon]')) paintIcon(canvas,canvas.dataset.icon);
 function palm(x,y,k,a) {
   stamp(x,y,k,()=>{
     oval(7,1,17,4,'#724b3638',.08);
@@ -396,11 +503,7 @@ const land=document.createElement('canvas');
 land.width=1740; land.height=1200; g=land.getContext('2d');g.scale(3,3);g.translate(-135,-220);
 let seed=230;
 function rand(){seed=seed*16807%2147483647;return seed/2147483647;}
-shape(coast,'#f3bd70','#73e5d2',38);
-shape(coast,null,'#aff6dc',22);
-shape(coast,null,'#f3fff0',12);
-shape(coast,'#ffdf97','#eab574',5);
-shape(coast,null,'#ffe9ad',2);
+shape(coast,'#ffdf97');
 g.save();g.clip(coast);
 for(let i=0;i<1900;i++) oval(190+rand()*480,270+rand()*300,.4+rand()*1.3,.3+rand()*.5,i%3?'#d69f553d':'#fff6c9');
 const lawn='M256 403Q238 369 280 359Q309 314 350 339Q382 350 416 327Q479 288 524 351Q581 339 574 395Q589 415 576 442Q545 451 549 479Q545 509 502 497Q478 490 443 506Q415 518 386 501Q370 493 335 503Q299 507 302 471Q304 448 272 443Q252 439 256 403Z';
@@ -412,6 +515,8 @@ for(let i=0;i<460;i++) {
   if(i%5===0) stamp(x,y,.85,()=>shape('M-3 0L-4 -4L-1 -1L0 -5L1 -1L4 -3L3 0','#67a94c'));
 }
 shape('M364 381Q382 362 415 376Q438 368 459 376Q491 383 480 413Q475 423 486 449Q487 480 451 475Q423 472 409 478Q373 478 371 452Q375 435 361 427Q343 405 364 381Z','#f5db8c','#d5dd73',5);
+g.save();g.setLineDash([2,5,3,4]);
+shape('M333 425Q350 418 366 424M482 423Q494 431 510 425',null,'#efda86',7);g.restore();
 for(let i=0;i<120;i++)oval(361+rand()*119,380+rand()*90,rand()*1.3,.54,i%3?'#c29c5655':'#fff3ba');
 for(const [x,y] of [[251,420],[325,318],[557,336],[235,390],[618,423],[486,514],[329,517],[385,534],[556,467]]) {
   stone(x,y,1.7);stone(x-8,y+3,.75);stone(x+9,y+4,.95);
@@ -439,22 +544,82 @@ function terrain(t) {
     oval(x+v*3,y,r*(.64+.3*v),.65,'#a5ffff65');
     if(a<2)oval(x+r+1,y+3,r*.5,.55,'#c5ffff94');
   }
-  shape(coast,null,'#83f4dc88',49+Math.sin(t*1.6)*5);
+  const level=game?.tide.level??.4;
+  const inner=10*level, outer=30-20*level;
+  shape(coast,null,'#bafbee91',2*outer+2);
+  shape(coast,null,'#58d7c7',2*outer);
+  shape(coast,null,'#86e8cf',outer);
   g.drawImage(land,135,220,580,400);
-  g.save();g.setLineDash([17,8,3,29,2,5]);g.lineDashOffset=t*4;
-  shape(coast,null,'#fffffa99',10+Math.sin(t*1.6)*5);g.restore();
+  g.save();g.clip(coast);
+  shape(coast,null,'#fffadc',2*inner+2);
+  if(inner>0) shape(coast,null,'#99e6cf',2*inner);
+  g.setLineDash([17,8,3,29,2,5]);g.lineDashOffset=t*4;
+  shape(coast,null,'#ffffffaa',3+2*inner+Math.sin(t*1.6)*2);g.restore();
+}
+function hut({built,water,capacity}) {
+  const brown='#723e26', timber='#cf8a45';
+  oval(0,4,21,7,'#69492642');
+  shape('M-15 -3L12 -3L16 6H-12Z','#d6ac62',brown,1);
+  for(let i=-11;i<12;i+=5) shape('M'+i+' -3l4 9',null,'#a3653b',1);
+  for(const side of [-1,1]) stamp(13*side,3,1,()=>{
+    shape('M0 0V-'+(built>0?17:5),null,brown,3.7);shape('M-.3 -1V-'+(built>0?17:5),null,timber,2.1);
+    oval(0,built>0?-17:-5,1.8,1,'#ffe0a2');
+  });
+  if (built<2) stamp(0,0,.72,()=>icon('wood'));
+  if (built>=2) {
+    shape('M-16 -12H16',null,brown,4);shape('M-16 -13H16',null,timber,2);
+    shape('M-13 -5L-6 -11M13 -5L6 -11',null,brown,1.5);
+  }
+  if (built>=3) shape('M-15 -13L-6 -24H6L15 -13M0 -13V-24',null,brown,2.3);
+  if (built<4) return;
+  shape('M-14 -11L14 -11L11 -6L-11 -6Z','#5b3928');
+  shape('M-19 -10L-7 -25H7L19 -10Z','#bc772f',brown,1.4);
+  for(let i=-4;i<=4;i++) {
+    const x=i*4;
+    shape('M'+i*1.7+' -24L'+(x-2)+' -10l2 1.5l2 -1.5Z',i%2?'#ffcb55':'#f3ab39');
+  }
+  shape('M-16 -16L-9 -24H10L16 -16Q11 -13 7 -16Q4 -13 0 -16Q-5 -13 -8 -16Q-12 -13 -16 -16','#71a943','#407841',1);
+  shape('M-9 -24H9',null,'#795232',2.5);
+  stamp(13,4,1,()=>{
+    shape('M-5 -6L-4 2Q0 5 4 2L5 -6Z','#9a632f',brown,1);
+    shape('M-4 0Q0 2 4 0',null,'#494c46',1.2);
+    oval(0,-6,5.3,2.2,'#f0b967');oval(0,-6,4.4,1.6,water?'#37cae1':'#60452d');
+    if(water) shape('M-3 -6h'+(6*water/capacity),null,'#c6fffb',.8);
+  });
+}
+function orchard(node,t) {
+  shape('M-14 -8H14L18 8Q0 11 -18 8Z','#905931','#613b2a',1.4);
+  for(let i=-1;i<=1;i++) {
+    const x=i*10;
+    oval(x,0,4,7,'#674329');oval(x,-1,3.4,6,'#af7040');
+    if(node.stage==='empty') {oval(x,0,1.5,2,'#553829');continue;}
+    if(node.stage==='seed') {oval(x,-1,1.3,1.7,'#ffe7a6');continue;}
+    const ripe=node.stage==='ripe';
+    stamp(x,0,ripe?.52:.41,()=>icon('sprout'),Math.sin(t*1.7+i)*.08);
+    if(ripe&&i+1<node.remaining) stamp(x,-5+Math.sin(t*3+i)*.6,.37,()=>icon('berry'));
+  }
+  for(const x of [-15,15]) {
+    shape('M'+x+' 8v-4',null,'#714023',3);
+    oval(x,4,1.6,1.2,'#f9c274');
+  }
 }
 function drawSite(node,t) {
   const alive=node.remaining!==0;
   stamp(node.x,node.y,1,()=>{
     const near=me&&distance(node)<=game.range;
     if (me) {
+      if (node.id==='shelter'&&complete()) {
+        g.beginPath();g.arc(0,0,node.radius,0,tau);g.fillStyle='#ffcb483b';g.fill();
+        g.strokeStyle='#fff2a6';g.lineWidth=.9;g.stroke();
+      }
       g.beginPath();g.arc(0,0,game.range,0,tau);g.fillStyle=near?'#fffbd655':'#fff8db25';g.fill();
       g.strokeStyle=near?'#fffbd4':'#705b386e';g.lineWidth=near?1.25:.8;g.setLineDash([3,2]);g.stroke();g.setLineDash([]);
     }
     const dx=node.id==='bush'?-7:node.id==='spring'?4:0;
     oval(dx,3,12,5,'#64402744');
-    if(node.id==='bush') {
+    if(node.id==='shelter') hut(node);
+    else if(node.id==='garden') orchard(node,t);
+    else if(node.id==='bush') {
       for (let i=0;i<8;i++) oval(dx+Math.cos(i)*6,Math.sin(i)*4-3,6,5,['#338155','#5ba63a','#82b936'][i%3]);
       if (alive) stamp(dx,-5,.69,()=>icon('berry'));
     } else if(node.id==='spring') {
@@ -469,7 +634,13 @@ function drawSite(node,t) {
 }
 function survivor(x,y,own,index,t) {
   const hat=own?'#ffce53':['#f57b5a','#63c7f4','#e396eb','#86d57c'][index%4];
-  const swimming=!g.isPointInPath(coast,(ox+(x-cx)*scale)*map.width/width,(oy+(y-cy)*scale)*map.height/height);
+  let surface=selfView?.terrain??'land';
+  if(!own) {
+    const px=(ox+(x-cx)*scale)*map.width/width, py=(oy+(y-cy)*scale)*map.height/height;
+    const inside=g.isPointInPath(coast,px,py);
+    g.save();g.lineWidth=Math.max(.001,inside?20*game.tide.level:60-40*game.tide.level);
+    surface=g.isPointInStroke(coast,px,py)?'shallows':inside?'land':'sea';g.restore();
+  }
   const walking=own&&(keys.size||target);
   stamp(x,y,1,()=>{
     oval(0,1,8,3,'#513a3452');
@@ -486,36 +657,80 @@ function survivor(x,y,own,index,t) {
       oval(-1.4,-21.8,3.6,1.35,'#fff6c983');
       if(own) shape('M-3 -30L3 -30L0 -26Z','#fffce7','#395253',.8);
     });
-    if(swimming) {
-      oval(0,-1,9,3,'#239fbdcc');
+    if(surface!=='land') {
+      if(surface==='sea') oval(0,-2,9,4,'#239fbdcc');
       shape('M-10 -2Q-7 1 -4 -1T3 -1T10 -2',null,'#c7fff5',1.2);
     }
   });
 }
-const preview=[{id:'bush',x:390,y:400},{id:'spring',x:450,y:400},{id:'driftwood',x:400,y:450},{id:'camp',x:450,y:450,litUntil:1}];
+const preview=[{id:'bush',x:390,y:400},{id:'spring',x:450,y:400},{id:'driftwood',x:400,y:450},
+  {id:'camp',x:450,y:450,litUntil:1},{id:'garden',x:335,y:425,stage:'ripe',remaining:3},
+  {id:'shelter',x:510,y:425,built:4,water:2,capacity:4}];
 function label(node) {
   const x=ox+(node.x-cx)*scale, y=oy+(node.y-cy)*scale;
-  const left=node.id==='bush'||node.id==='driftwood', dir=left?-1:1;
-  const small=width<600, h=small?23:26;
-  const stock=node.id==='camp'?(node.litUntil?'燃烧中':'待点燃'):
-    node.remaining?node.remaining+'/'+node.capacity:Math.ceil((node.readyAt-snapshot.tick)/20)+'秒';
-  const title=names[node.id]+'  '+stock;
+  const dir=node.x<420?-1:1, vertical=node.y<425?-1:1;
+  const small=width<=840, h=small?23:26, outer=node.id==='garden'||node.id==='shelter';
+  let stock;
+  if (node.id==='garden') stock=({empty:'播种',seed:'待发芽',growing:'生长中',ripe:'收果'})[node.stage];
+  else if(node.id==='shelter') stock=complete()?'避雨':node.built+'/'+node.required;
+  else if(node.id==='camp') stock=node.litUntil?'燃烧中':'待点燃';
+  else stock=node.remaining?node.remaining+'/'+node.capacity:Math.ceil((node.readyAt-snapshot.tick)/20)+'秒';
+  if(small&&!outer&&node.remaining) stock=node.remaining;
+  if(small&&node.id==='camp') stock=node.litUntil?'添柴':'生火';
+  const title=small&&outer?names[node.id]:names[node.id]+' '+stock;
   g.font='bold '+(small?11:13)+'px "Microsoft YaHei",sans-serif';
   const w=Math.ceil(g.measureText(title).width)+19;
-  const px=x+dir*(Math.min(19*scale,42)+w/2);
-  let py=y+(node.y<425?-1:1)*(small?18:12);
+  const px=x+dir*(small?(outer?0:15):Math.min(22*scale,63)+w/2);
+  let py=y+vertical*(small?(outer?12*scale+14:24*scale+8):outer?4:31);
   const mx=ox+(me.x-cx)*scale, my=oy+(me.y-cy)*scale;
   if(Math.abs(mx-px)<w/2+10*scale&&py>my-31*scale-h/2&&py<my+5*scale+h/2) {
     py=node.y<425?my-32*scale-h/2:my+6*scale+h/2;
   }
-  g.beginPath();g.moveTo(x+dir*11*scale,y);g.lineTo(px,py);g.lineWidth=1.7;g.strokeStyle='#335254';g.stroke();
+  g.beginPath();g.moveTo(small?x:x+dir*(outer?17:11)*scale,small?y+vertical*10*scale:y);g.lineTo(px,py);
+  g.lineWidth=1.7;g.strokeStyle='#335254';g.stroke();
   g.beginPath();g.roundRect(px-w/2,py-h/2,w,h,8);g.fillStyle=distance(node)<=game.range?'#ffdc71':'#fffbe9';g.fill();g.stroke();
   g.fillStyle='#183941';g.textAlign='center';g.textBaseline='middle';g.fillText(title,px,py+1);
-  hits.push({x:px,y:py,w:w/2+4,h:h/2+4,id:node.id},{x,y,w:Math.max(16,scale*12),h:Math.max(16,scale*12),id:node.id});
+  hits.push({x:px,y:py,w:w/2+4,h:h/2+4,id:node.id},{x,y,w:Math.max(17,scale*(outer?18:12)),h:Math.max(17,scale*14),id:node.id});
+}
+function weatherFX(t) {
+  const rain=game?.weather.kind==='rain', hot=game?.weather.kind==='heat';
+  g.save();
+  if(rain) {
+    g.fillStyle='#0f42733a';g.fillRect(0,0,width,height);
+    g.beginPath();
+    for(let i=0;i<Math.min(460,width*height/2800);i++) {
+      const y=(t*(315+i%5*45)+i*127)%(height+24)-20;
+      const x=(i*347+width-y*.2)%width;
+      g.moveTo(x,y);g.lineTo(x-3,y+8+i%10);
+    }
+    g.strokeStyle='#efffff92';g.lineWidth=1.25;g.stroke();
+    for(let i=0;i<32;i++) {
+      const f=(t*1.6+i*.37)%1;
+      g.globalAlpha=(1-f)*.6;
+      g.beginPath();g.ellipse((i*201+72)%width,(i*337+91)%height,6*f,2*f,0,0,tau);g.stroke();
+    }
+  } else if(game?.phase!=='night') {
+    const light=g.createLinearGradient(0,0,width*.68,height);
+    light.addColorStop(0,hot?'#ffd457a1':'#fffbba38');
+    light.addColorStop(1,hot?'#ff932028':'#fff6c100');
+    g.fillStyle=light;g.fillRect(0,0,width,height);
+    if(hot) {
+      for(let i=0;i<6;i++) {
+        const x=(i-1)*width*.14+Math.sin(t*.58+i)*19;
+        g.beginPath();g.moveTo(x,0);g.lineTo(x+width*.04,0);
+        g.lineTo(x+height*.64+width*.1,height);g.lineTo(x+height*.6,height);g.closePath();
+        g.fillStyle='#fff9a51a';g.fill();
+      }
+      for(let i=0;i<47;i++) oval((i*137+70)%width,height-(i*97+t*37)%height,1.6,1.6,'#fffaacaa');
+    }
+  }
+  g.restore();
 }
 function overview() {
   g=mini;g.save();g.scale(.3,.3);g.fillStyle='#1ba3ad';g.fillRect(0,0,800,800);
-  shape(coast,'#f1d384','#9cf6df',16);shape(lawn,'#8bc454');
+  shape(coast,'#9cf6df','#9cf6df',60-40*game.tide.level);shape(coast,'#f1d384');shape(lawn,'#8bc454');
+  oval(game.garden.x,game.garden.y,18,18,'#67432a');
+  oval(game.shelter.x,game.shelter.y,18,18,'#02664a');
   oval(425,425,30,30,'#ea7227');
   for(const p of snapshot.players) if(p.id!==playerId) oval(p.x,p.y,20,20,'#6651be');
   oval(me.x,me.y,36,36,'#173844');oval(me.x,me.y,22,22,'#fff');
@@ -530,9 +745,9 @@ function resize() {
 function frame(time) {
   const t=time/1000;
   const compact=width<=840;
-  scale=Math.max(1.45,Math.min(4.5,width/(compact?207:470),height/(compact?305:345)));
-  ox=width*.5;oy=height*.5-(compact?0:27);
-  cx=me?Math.max(me.x-50,Math.min(420,me.x+50)):420;
+  scale=Math.max(1.25,Math.min(4.5,width/(compact?235:470),height/(compact?310:345)));
+  ox=width*.5;oy=height*.5+(compact?(width<630&&height<615?16:0):-27);
+  cx=me?Math.max(me.x-91,Math.min(420,me.x+91)):420;
   cy=me?Math.max(me.y-39,Math.min(425,me.y+39)):425;
   const nodes=me?sites():preview;
   hits=[];g=pen;g.save();g.translate(ox,oy);g.scale(scale,scale);g.translate(-cx,-cy);
@@ -573,6 +788,7 @@ function frame(time) {
   }
   survivor(me?.x??400,me?.y??400,true,0,t);
   g.restore();
+  weatherFX(t);
   if(me){for(const n of nodes) label(n); overview();}
   requestAnimationFrame(frame);
 }
