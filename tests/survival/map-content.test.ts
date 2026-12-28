@@ -169,6 +169,10 @@ describe("survival map", () => {
         expect(tile).toBe(TILE_SAND);
       } else if (spawn.kind === "berry_bush") {
         expect([TILE_GRASS, TILE_FOREST]).toContain(tile);
+      } else if (spawn.kind === "iron_rock") {
+        expect(tile).toBe(TILE_ROCK);
+      } else if (spawn.kind === "herb") {
+        expect(tile).toBe(TILE_GRASS);
       } else {
         throw new Error(`unexpected resource kind ${spawn.kind}`);
       }
@@ -176,7 +180,14 @@ describe("survival map", () => {
       expect(spawn.x).toBe(tx + 0.5);
       expect(spawn.y).toBe(ty + 0.5);
     }
-    expect(byKind).toEqual({ tree: 35, driftwood: 12, stone: 12, berry_bush: 15 });
+    expect(byKind).toEqual({
+      tree: 35,
+      driftwood: 12,
+      stone: 12,
+      berry_bush: 15,
+      iron_rock: 6,
+      herb: 10,
+    });
   });
 
   it("plans boars deterministically on grass/forest away from spawn", () => {
@@ -382,8 +393,49 @@ describe("survival content", () => {
       kind: "placeable",
       placeKind: "bed",
     });
+    expect(ITEMS.pickaxe).toMatchObject({
+      label: "镐",
+      stack: 1,
+      kind: "tool",
+      toolType: "pickaxe",
+      maxDurability: 80,
+    });
+    expect(ITEMS.iron_ore).toMatchObject({
+      label: "铁矿石",
+      stack: 20,
+      kind: "material",
+    });
+    expect(ITEMS.iron_ingot).toMatchObject({
+      label: "铁锭",
+      stack: 20,
+      kind: "material",
+    });
+    expect(ITEMS.iron_axe).toMatchObject({
+      label: "铁斧",
+      stack: 1,
+      kind: "tool",
+      toolType: "axe",
+      maxDurability: 200,
+    });
+    expect(ITEMS.iron_spear).toMatchObject({
+      label: "铁矛",
+      stack: 1,
+      kind: "weapon",
+      attack: 20,
+      maxDurability: 120,
+    });
+    expect(ITEMS.herb).toMatchObject({
+      label: "草药",
+      stack: 10,
+      kind: "food",
+      health: 25,
+    });
+    expect(ITEMS.herb?.hunger).toBeUndefined();
+    expect(ITEMS.herb?.thirst).toBeUndefined();
+    expect(ITEMS.herb?.spoilTicks).toBeUndefined();
+    expect(ITEMS.herb?.spoilInto).toBeUndefined();
 
-    expect(RECIPES).toHaveLength(9);
+    expect(RECIPES).toHaveLength(13);
     const recipe = (id: string) => RECIPES.find((r) => r.id === id);
     expect(recipe("axe")?.inputs).toEqual({ wood: 2, stone: 1 });
     expect(recipe("spear")?.inputs).toEqual({ wood: 2, stone: 1 });
@@ -404,6 +456,27 @@ describe("survival content", () => {
     expect(recipe("bed")?.inputs).toEqual({ wood: 4, berry: 2 });
     expect(recipe("axe")?.station).toBeUndefined();
     expect(recipe("axe")?.label).toBe("斧头");
+    expect(recipe("pickaxe")).toMatchObject({
+      label: "镐",
+      inputs: { wood: 2, stone: 2 },
+    });
+    expect(recipe("pickaxe")?.station).toBeUndefined();
+    expect(recipe("iron_ingot")).toMatchObject({
+      label: "铁锭",
+      inputs: { iron_ore: 1, wood: 1 },
+      station: "campfire",
+    });
+    expect(recipe("iron_axe")).toMatchObject({
+      label: "铁斧",
+      inputs: { iron_ingot: 2, wood: 2 },
+    });
+    expect(recipe("iron_axe")?.station).toBeUndefined();
+    expect(recipe("iron_spear")).toMatchObject({
+      label: "铁矛",
+      inputs: { iron_ingot: 2, wood: 2 },
+    });
+    expect(recipe("iron_spear")?.station).toBeUndefined();
+    expect(recipe("herb")).toBeUndefined();
 
     expect(RESOURCE_DEFS.tree).toMatchObject({
       yields: "wood",
@@ -422,6 +495,24 @@ describe("survival content", () => {
       max: 3,
       respawnTicks: 240,
     });
+    expect(RESOURCE_DEFS.iron_rock).toMatchObject({
+      label: "铁矿",
+      yields: "iron_ore",
+      max: 2,
+      respawnTicks: 600,
+      requiresTool: "pickaxe",
+      biomes: [TILE_ROCK],
+      count: 6,
+    });
+    expect(RESOURCE_DEFS.herb).toMatchObject({
+      label: "草药",
+      yields: "herb",
+      max: 2,
+      respawnTicks: 400,
+      biomes: [TILE_GRASS],
+      count: 10,
+    });
+    expect(RESOURCE_DEFS.herb.requiresTool).toBeUndefined();
 
     const payload = buildContentPayload();
     expect(payload.items.wood?.label).toBe("木头");
@@ -489,6 +580,61 @@ describe("survival content", () => {
       raw_fish: 1,
     });
     expect(payload.recipes.find((r) => r.id === "cooked_fish")?.station).toBe("campfire");
+    expect(payload.items.pickaxe).toMatchObject({
+      label: "镐",
+      stack: 1,
+      kind: "tool",
+      toolType: "pickaxe",
+      maxDurability: 80,
+    });
+    expect(payload.items.iron_ore).toMatchObject({
+      label: "铁矿石",
+      stack: 20,
+      kind: "material",
+    });
+    expect(payload.items.iron_ingot).toMatchObject({
+      label: "铁锭",
+      stack: 20,
+      kind: "material",
+    });
+    expect(payload.items.iron_axe).toMatchObject({
+      label: "铁斧",
+      stack: 1,
+      kind: "tool",
+      toolType: "axe",
+      maxDurability: 200,
+    });
+    expect(payload.items.iron_spear).toMatchObject({
+      label: "铁矛",
+      stack: 1,
+      kind: "weapon",
+      attack: 20,
+      maxDurability: 120,
+    });
+    expect(payload.items.herb).toMatchObject({
+      label: "草药",
+      stack: 10,
+      kind: "food",
+      health: 25,
+    });
+    expect(payload.recipes.find((r) => r.id === "pickaxe")).toMatchObject({
+      label: "镐",
+      inputs: { wood: 2, stone: 2 },
+    });
+    expect(payload.recipes.find((r) => r.id === "pickaxe")?.station).toBeUndefined();
+    expect(payload.recipes.find((r) => r.id === "iron_ingot")).toMatchObject({
+      label: "铁锭",
+      inputs: { iron_ore: 1, wood: 1 },
+      station: "campfire",
+    });
+    expect(payload.recipes.find((r) => r.id === "iron_axe")).toMatchObject({
+      label: "铁斧",
+      inputs: { iron_ingot: 2, wood: 2 },
+    });
+    expect(payload.recipes.find((r) => r.id === "iron_spear")).toMatchObject({
+      label: "铁矛",
+      inputs: { iron_ingot: 2, wood: 2 },
+    });
     expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
   });
 

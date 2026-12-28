@@ -312,7 +312,16 @@ describe("survival tides", () => {
   it("places initial resources, wildlife and player spawns off floodable sand", async () => {
     const { host } = await setupAlice({ clearWildlife: false });
     const world = host.server.world;
-    for (const kind of ["tree", "stone", "driftwood", "berry_bush", "boar", "rabbit"]) {
+    for (const kind of [
+      "tree",
+      "stone",
+      "driftwood",
+      "berry_bush",
+      "iron_rock",
+      "herb",
+      "boar",
+      "rabbit",
+    ]) {
       for (const eid of world.findByKind(kind)) {
         const transform = world.getTransform(eid)!;
         const map = resolveSpaceMap(transform.space);

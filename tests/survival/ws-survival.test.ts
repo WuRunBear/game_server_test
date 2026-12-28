@@ -380,7 +380,7 @@ describe("survival WebSocket end-to-end", () => {
     });
     expect(rig2.host.tick).toBe(savedTick);
     const world2 = rig2.host.server.world;
-    expect(world2.query(ResourceNode)).toHaveLength(111);
+    expect(world2.query(ResourceNode)).toHaveLength(137);
     expect(world2.findByKind("boar")).toHaveLength(8);
 
     const a2 = await join(rig2.url, "alice");

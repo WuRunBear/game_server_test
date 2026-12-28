@@ -53,6 +53,7 @@ import {
   PLANT_RANGE,
   RESOURCE_DEFS,
   STRUCTURE_RANGE,
+  toolRequirementLabel,
   WOOD_FUEL_TICKS,
   type ResourceKind,
 } from "./content.js";
@@ -95,6 +96,22 @@ function asObject(payload: unknown): Record<string, unknown> | null {
 }
 
 type EquipmentField = "tool" | "weapon";
+
+/**
+ * Resolve the equipped tool item id when it satisfies a resource's required
+ * toolType. Equipment.tool stores the item id (e.g. "iron_axe"), so match both
+ * the id/toolType string and the item's `toolType` (e.g. "axe", "pickaxe").
+ */
+function equippedToolForRequirement(
+  equippedTool: string | null,
+  requiredToolType: string,
+): string | null {
+  if (equippedTool === null) return null;
+  if (equippedTool === requiredToolType) return equippedTool;
+  const def = getItem(equippedTool);
+  if (def?.kind === "tool" && def.toolType === requiredToolType) return def.id;
+  return null;
+}
 
 /**
  * Decrement the durability of an equipped item stack by 1. Pre-existing stacks
@@ -308,8 +325,17 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
   }
 
   const def = RESOURCE_DEFS[found.kind];
-  if (def.requiresTool !== undefined && actor.equipment.tool !== def.requiresTool) {
-    emitNotice(ctx, session.sessionId, "warn", "需要斧头");
+  const requiredToolId =
+    def.requiresTool !== undefined
+      ? equippedToolForRequirement(actor.equipment.tool, def.requiresTool)
+      : null;
+  if (def.requiresTool !== undefined && requiredToolId === null) {
+    emitNotice(
+      ctx,
+      session.sessionId,
+      "warn",
+      `需要${toolRequirementLabel(def.requiresTool)}`,
+    );
     return;
   }
 
@@ -333,10 +359,11 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
     count: 1,
   });
 
-  // Successful tool-required gathers (trees with an axe) wear the equipped tool
-  // after the yield is secured; breaking never fails the gather.
-  if (def.requiresTool !== undefined && actor.equipment.tool === def.requiresTool) {
-    wearEquippedItem(ctx, session.sessionId, actor.eid, actor.equipment.tool, "tool");
+  // Successful tool-required gathers (trees with an axe, iron rock with a
+  // pickaxe) wear the equipped tool after the yield is secured; breaking never
+  // fails the gather.
+  if (requiredToolId !== null) {
+    wearEquippedItem(ctx, session.sessionId, actor.eid, requiredToolId, "tool");
   }
 };
 

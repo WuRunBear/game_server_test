@@ -453,6 +453,8 @@ describe("survival multi-region maps and portals", () => {
       driftwood: 5,
       stone: 8,
       berry_bush: 6,
+      iron_rock: 4,
+      herb: 6,
     });
     expect(ISLET_BOAR_COUNT).toBe(2);
     expect(ISLET_RABBIT_COUNT).toBe(4);
@@ -463,6 +465,8 @@ describe("survival multi-region maps and portals", () => {
         driftwood: 12,
         stone: 12,
         berry_bush: 15,
+        iron_rock: 6,
+        herb: 10,
         boar: 6,
         rabbit: 10,
       },
@@ -471,6 +475,8 @@ describe("survival multi-region maps and portals", () => {
         driftwood: 5,
         stone: 8,
         berry_bush: 6,
+        iron_rock: 4,
+        herb: 6,
         boar: 2,
         rabbit: 4,
       },
@@ -821,6 +827,8 @@ describe("survival space isolation and space-aware gameplay", () => {
       ...inSpace(world, "driftwood", "islet"),
       ...inSpace(world, "stone", "islet"),
       ...inSpace(world, "berry_bush", "islet"),
+      ...inSpace(world, "iron_rock", "islet"),
+      ...inSpace(world, "herb", "islet"),
     ].map((eid) => world.getTransform(eid)!);
     const driftwood = inSpace(world, "driftwood", "default").find((eid) => {
       const t = world.getTransform(eid)!;

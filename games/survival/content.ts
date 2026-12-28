@@ -132,6 +132,49 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     toolType: "fishing",
     maxDurability: 40,
   },
+  pickaxe: {
+    id: "pickaxe",
+    label: "镐",
+    stack: 1,
+    kind: "tool",
+    toolType: "pickaxe",
+    maxDurability: 80,
+  },
+  iron_ore: {
+    id: "iron_ore",
+    label: "铁矿石",
+    stack: 20,
+    kind: "material",
+  },
+  iron_ingot: {
+    id: "iron_ingot",
+    label: "铁锭",
+    stack: 20,
+    kind: "material",
+  },
+  iron_axe: {
+    id: "iron_axe",
+    label: "铁斧",
+    stack: 1,
+    kind: "tool",
+    toolType: "axe",
+    maxDurability: 200,
+  },
+  iron_spear: {
+    id: "iron_spear",
+    label: "铁矛",
+    stack: 1,
+    kind: "weapon",
+    attack: 20,
+    maxDurability: 120,
+  },
+  herb: {
+    id: "herb",
+    label: "草药",
+    stack: 10,
+    kind: "food",
+    health: 25,
+  },
   campfire: {
     id: "campfire",
     label: "篝火",
@@ -192,6 +235,10 @@ export const RECIPES: readonly RecipeDef[] = [
   { id: "chest", label: "箱子", inputs: { wood: 4 } },
   { id: "wall", label: "木墙", inputs: { wood: 2 } },
   { id: "bed", label: "简易床", inputs: { wood: 4, berry: 2 } },
+  { id: "pickaxe", label: "镐", inputs: { wood: 2, stone: 2 } },
+  { id: "iron_ingot", label: "铁锭", inputs: { iron_ore: 1, wood: 1 }, station: "campfire" },
+  { id: "iron_axe", label: "铁斧", inputs: { iron_ingot: 2, wood: 2 } },
+  { id: "iron_spear", label: "铁矛", inputs: { iron_ingot: 2, wood: 2 } },
 ];
 
 export function getRecipe(recipeId: string): RecipeDef | undefined {
@@ -303,7 +350,13 @@ export function buildContentPayload(): ContentPayload {
 // Resources
 // ---------------------------------------------------------------------------
 
-export type ResourceKind = "tree" | "stone" | "driftwood" | "berry_bush";
+export type ResourceKind =
+  | "tree"
+  | "stone"
+  | "driftwood"
+  | "berry_bush"
+  | "iron_rock"
+  | "herb";
 
 export interface ResourceDef {
   kind: ResourceKind;
@@ -354,10 +407,40 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     biomes: [TILE_GRASS, TILE_FOREST],
     count: 15,
   },
+  iron_rock: {
+    kind: "iron_rock",
+    label: "铁矿",
+    yields: "iron_ore",
+    max: 2,
+    respawnTicks: 600,
+    requiresTool: "pickaxe",
+    biomes: [TILE_ROCK],
+    count: 6,
+  },
+  herb: {
+    kind: "herb",
+    label: "草药",
+    yields: "herb",
+    max: 2,
+    respawnTicks: 400,
+    biomes: [TILE_GRASS],
+    count: 10,
+  },
 };
 
 export function isResourceKind(kind: string | undefined): kind is ResourceKind {
   return kind !== undefined && Object.prototype.hasOwnProperty.call(RESOURCE_DEFS, kind);
+}
+
+/** Chinese labels for tool-gated resources (`需要<label>` notices). */
+export const TOOL_REQUIREMENT_LABELS: Readonly<Record<string, string>> = {
+  axe: "斧头",
+  pickaxe: "镐",
+  fishing: "鱼竿",
+};
+
+export function toolRequirementLabel(toolType: string): string {
+  return TOOL_REQUIREMENT_LABELS[toolType] ?? toolType;
 }
 
 export const RESOURCE_SPAWN_ORDER: readonly ResourceKind[] = [
@@ -365,6 +448,8 @@ export const RESOURCE_SPAWN_ORDER: readonly ResourceKind[] = [
   "driftwood",
   "stone",
   "berry_bush",
+  "iron_rock",
+  "herb",
 ];
 
 export const RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] = RESOURCE_SPAWN_ORDER.map(
@@ -380,6 +465,8 @@ export const ISLET_RESOURCE_COUNTS: Readonly<Record<ResourceKind, number>> = {
   driftwood: 5,
   stone: 8,
   berry_bush: 6,
+  iron_rock: 4,
+  herb: 6,
 };
 
 export const ISLET_RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] =

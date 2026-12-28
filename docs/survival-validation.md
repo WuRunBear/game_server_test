@@ -8,7 +8,8 @@ It should exercise: persistent shared world, multi-participant AOI sync,
 multi-region spaces with portals, owner-only inventory, authoritative commands,
 fixed-tick systems, events, day/night clock, seasons and deterministic seasonal
 weather, deterministic tides with floodable sand, cold/exposure status,
-fuel-burning campfires, farming/crops, item durability and food spoilage, simple
+fuel-burning campfires, farming/crops, mining/smithing tiers and healing herbs,
+item durability and food spoilage, simple
 AI/combat, predator/prey interactions, passive wildlife (rabbits), seasonal
 population growth with per-space caps, per-space ecology, crafting/building,
 death/respawn, corpse looting, snapshot save/restore, reconnect/resume and
@@ -90,7 +91,8 @@ Entity kinds:
 - `player` — `PlayerInfo`, `Health`, `Needs`, `Inventory`, `Equipment`, `Status`,
   `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`; players
   with a home bed carry `SpawnPoint`.
-- `tree`, `stone`, `driftwood`, `berry_bush` — resources (`ResourceNode` + transform).
+- `tree`, `stone`, `driftwood`, `berry_bush`, `iron_rock`, `herb` — resources
+  (`ResourceNode` + transform).
 - `crop` — player-planted crop (`Crop` + transform; no ownerKey).
 - `campfire` — structure (transform + `Campfire`; no ownerKey). Stays in the world
   even after burning out.
@@ -125,6 +127,12 @@ Items (id, label, stack, kind, optional durability/spoil fields, effect):
 | `axe` | 斧头 | 1 | tool | toolType `axe` (required for trees); `maxDurability: 80` |
 | `spear` | 长矛 | 1 | weapon | attack 12; `maxDurability: 50` |
 | `fishing_rod` | 鱼竿 | 1 | tool | toolType `fishing` (required for `fish`); `maxDurability: 40` |
+| `pickaxe` | 镐 | 1 | tool | toolType `pickaxe` (required for `iron_rock`); `maxDurability: 80` |
+| `iron_ore` | 铁矿石 | 20 | material | — |
+| `iron_ingot` | 铁锭 | 20 | material | smelted at a lit campfire |
+| `iron_axe` | 铁斧 | 1 | tool | toolType `axe` (works on trees); `maxDurability: 200` |
+| `iron_spear` | 铁矛 | 1 | weapon | attack 20; `maxDurability: 120` |
+| `herb` | 草药 | 10 | food | health +25 (clamped max, no hunger/thirst change); non-perishable (no spoil) |
 | `campfire` | 篝火 | 3 | placeable | places kind `campfire` (lit, with initial fuel) |
 | `chest` | 箱子 | 5 | placeable | places kind `chest` (transform + `Chest` with 12 empty slots) |
 | `wall` | 木墙 | 10 | placeable | places kind `wall` (transform only; blocks movement) |
@@ -145,6 +153,11 @@ Recipes (id, label, inputs, station?):
 - `chest`: `{ wood: 4 }`
 - `wall`: `{ wood: 2 }`
 - `bed`: `{ wood: 4, berry: 2 }`
+- `pickaxe`: `{ wood: 2, stone: 2 }` (no station)
+- `iron_ingot`: `{ iron_ore: 1, wood: 1 }`, station `campfire` (nearest campfire
+  within 3.0 must have `Campfire.lit === true`)
+- `iron_axe`: `{ iron_ingot: 2, wood: 2 }` (no station)
+- `iron_spear`: `{ iron_ingot: 2, wood: 2 }` (no station)
 
 Command catalog (`buildContentPayload().commands`):
 `buildContentPayload()` returns `{ items, recipes, commands }` (plain
@@ -181,16 +194,20 @@ payload) can discover every command, its purpose and payload fields directly
 from the `content` event. `COMMAND_CATALOG` in `content.ts` is the source
 constant.
 
-Resources (`ResourceNode`): tree (requires equipped tool `axe`): yields `wood` ×1,
-max 3, respawn 600 ticks; stone: yields `stone` ×1, max 2, respawn 400; driftwood:
-yields `wood` ×1, max 2, respawn 300; berry_bush: yields `berry` ×1, max 3,
-respawn 240. Entity kind equals resource type. On depletion (`remaining → 0`)
+Resources (`ResourceNode`): tree (requires equipped tool matching toolType `axe`,
+e.g. `axe` or `iron_axe`): yields `wood` ×1, max 3, respawn 600 ticks; stone:
+yields `stone` ×1, max 2, respawn 400; driftwood: yields `wood` ×1, max 2,
+respawn 300; berry_bush: yields `berry` ×1, max 3, respawn 240; iron_rock
+(requires equipped tool matching toolType `pickaxe`): yields `iron_ore` ×1,
+max 2, respawn 600; herb (hand-gatherable, no tool): yields `herb` ×1, max 2,
+respawn 400. Entity kind equals resource type. On depletion (`remaining → 0`)
 set `respawnAtTick = tick + respawnTicks`; a system restores `remaining` to max
 when due (`respawnAtTick = 0`).
 - Default island `RESOURCE_SPAWN_SPECS`: tree 35 (forest), stone 12 (rock),
-  driftwood 12 (sand), berry_bush 15 (grass/forest); initial total 74.
+  driftwood 12 (sand), berry_bush 15 (grass/forest), iron_rock 6 (rock), herb 10
+  (grass); initial total 90.
 - Islet `ISLET_RESOURCE_SPAWN_SPECS` / `ISLET_RESOURCE_COUNTS`: tree 18, stone 8,
-  driftwood 5, berry_bush 6; initial total 37.
+  driftwood 5, berry_bush 6, iron_rock 4, herb 6; initial total 47.
 
 Creature tuning:
 - Boar: health 40, damage 6, attack cooldown 10 ticks, range 1.3, aggro 6,
@@ -277,11 +294,12 @@ each space (`"default"` first, then `"islet"`) place resources deterministically
 (via seeded PRNG) on matching walkable, non-floodable tiles, avoiding tiles
 within 1.5 of portals and the space spawn area:
 - Default island: 12 driftwood (sand), 12 stone (rock), 35 tree (forest), 15
-  berry_bush (grass/forest); 6 boars on grass/forest at least 12 tiles from spawn;
-  10 rabbits deterministically on grass/forest at least 5 tiles from spawn.
-- Islet: 5 driftwood, 8 stone, 18 tree, 6 berry_bush (`ISLET_RESOURCE_SPAWN_SPECS`);
-  2 boars (`ISLET_BOAR_COUNT`) at least 6 tiles from spawn; 4 rabbits
-  (`ISLET_RABBIT_COUNT`) at least 4 tiles from spawn.
+  berry_bush (grass/forest), 6 iron_rock (rock), 10 herb (grass); 6 boars on
+  grass/forest at least 12 tiles from spawn; 10 rabbits deterministically on
+  grass/forest at least 5 tiles from spawn.
+- Islet: 5 driftwood, 8 stone, 18 tree, 6 berry_bush, 4 iron_rock, 6 herb
+  (`ISLET_RESOURCE_SPAWN_SPECS`); 2 boars (`ISLET_BOAR_COUNT`) at least 6 tiles
+  from spawn; 4 rabbits (`ISLET_RABBIT_COUNT`) at least 4 tiles from spawn.
 
 No duplicates within a space, all on walkable non-floodable tiles within
 bounds, and all resource/wildlife spawns avoid portal proximity (tile centers
@@ -413,18 +431,22 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   the current tick.
 - Stacking merge: spoilable stacks keep the earliest `spoilAtTick` (min when
   both defined; keep whichever is defined when only one is). Durable items
-  (`axe` 80, `spear` 50, `fishing_rod` 40) have `stack: 1`.
+  (`axe` 80, `spear` 50, `fishing_rod` 40, `pickaxe` 80, `iron_axe` 200,
+  `iron_spear` 120) have `stack: 1`.
 - Durability wear:
-  - Gathering a tree with an `axe` equipped decrements the equipped tool's
-    matching slot by 1 after the yield is added (slot with defined durability
-    preferred, else first matching). Reaching 0 removes the item slot, clears
-    `Equipment.tool` if it matches, emits `"item-broken" { entityId, itemId,
-    slot }` to all and sends a warn notice; the gather still succeeds.
+  - Gathering a tree with an equipped tool matching `axe` (`axe` or `iron_axe`)
+    or an `iron_rock` with a tool matching `pickaxe` decrements the equipped
+    tool's matching slot by 1 after the yield is added (slot with defined
+    durability preferred, else first matching). Reaching 0 removes the item
+    slot, clears `Equipment.tool` if it matches, emits `"item-broken"
+    { entityId, itemId, slot }` to all and sends a warn notice; the gather still
+    succeeds.
   - A successful attack that deals damage with an equipped weapon having
-    `attack` (spear) decrements its slot the same way. Reaching 0 removes the
-    item, clears `Equipment.weapon`, emits `"item-broken"` and a warn notice;
-    the damage/hit still applies. Fist attacks and non-tool gathers (driftwood,
-    stone, berries, crops) cause no wear.
+    `attack` (`spear` 12 / 50 or `iron_spear` 20 / 120) decrements its slot the
+    same way. Reaching 0 removes the item, clears `Equipment.weapon`, emits
+    `"item-broken"` and a warn notice; the damage/hit still applies. Fist
+    attacks and non-tool gathers (driftwood, stone, berries, herbs, crops)
+    cause no wear.
 - Spoilage system (`spoilSystem`, ordered after `crops` and before `needs`):
   every tick, player inventories and corpse items have slots whose ItemDef has
   `spoilTicks`/`spoilInto`, whose `spoilAtTick` is defined, and where
@@ -436,7 +458,43 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   not spoil further.
 - Offline: `advanceOffline` converts spoiled player/corpse slots using
   `toTick` (`spoilAtTick <= toTick`) with no notices/events. Expired corpses
-  are destroyed first and not spoiled.
+  are destroyed first and not spoiled. `herb` has no `spoilTicks`/`spoilInto`,
+  so it never spoils or turns into `rotten` online or offline (even if a
+  malformed slot carries `spoilAtTick`).
+
+### Mining, smithing and healing herbs
+
+- New items: `pickaxe` (镐, tool, toolType `pickaxe`, stack 1, durability 80),
+  `iron_ore` (铁矿石, material, stack 20), `iron_ingot` (铁锭, material, stack
+  20), `iron_axe` (铁斧, tool, toolType `axe`, stack 1, durability 200),
+  `iron_spear` (铁矛, weapon, attack 20, stack 1, durability 120), `herb` (草药,
+  food, stack 10, health +25, no hunger/thirst fields, no spoil).
+- Recipes: `pickaxe { wood: 2, stone: 2 }` (no station), `iron_ingot
+  { iron_ore: 1, wood: 1 }` station `campfire` (nearest campfire within 3.0 must
+  be lit; unlit/missing/far -> warn `需要在点燃的篝火旁`), `iron_axe
+  { iron_ingot: 2, wood: 2 }` and `iron_spear { iron_ingot: 2, wood: 2 }` (no
+  station). All crafting failures (missing inputs, station, full inventory) are
+  atomic: no inputs consumed, no output added, no `craft` event.
+- Resource tool matching checks the equipped tool item's `toolType` (as well as
+  the legacy raw id equality), so `Equipment.tool = "iron_axe"` (toolType `axe`)
+  works on trees and `pickaxe` (toolType `pickaxe`) works on `iron_rock`.
+  Denied tool gathers warn `需要斧头` / `需要镐` with no node, inventory or
+  cooldown mutation. `herb` nodes are hand-gatherable (no tool/wear).
+- `use` on `herb` consumes 1 herb, heals health +25 clamped to `health.max`
+  (existing food clamping with min 1), leaves hunger/thirst unchanged (absent
+  fields default to +0), preserves stack metadata (no `spoilAtTick`), and works
+  even when hunger/thirst fields are absent. `use` on `pickaxe`/`iron_axe` sets
+  `Equipment.tool` to the item id; `use` on `iron_spear` sets
+  `Equipment.weapon` to `iron_spear`.
+- `gather` on `iron_rock` yields `iron_ore` ×1 (max 2, respawn 600) and wears
+  the equipped pickaxe after the yield; breaking emits `item-broken`, clears
+  the slot/`Equipment.tool` and warns while the gather succeeds. `gather` on
+  `herb` yields `herb` ×1 (max 2, respawn 400), uses the standard 10-tick gather
+  cooldown, and is unaffected by held tools. `iron_axe` trees wear it from its
+  200 max; `iron_spear` attacks deal 20 damage and wear it from its 120 max.
+- Offline `advanceOffline` uses `RESOURCE_DEFS[kind].max` for depleted due nodes,
+  so `iron_rock` and `herb` restore to `remaining = 2` (`respawnAtTick = 0`)
+  exactly like existing resource kinds; herbs in inventories never spoil.
 
 ### Fishing and fish cooking
 
@@ -803,23 +861,26 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   corpse if no items remain.
 - Gathering: command `gather { target?: number }` — resource nodes with
   `remaining > 0` and crops (see crops rules above). Tool check: tree requires
-  `Equipment.tool === "axe"`. Cooldown 10 ticks via
+  an equipped tool whose item `toolType === "axe"` (`axe` or `iron_axe`);
+  `iron_rock` requires an equipped tool with `toolType === "pickaxe"`
+  (`pickaxe`); herbs need no tool. Cooldown 10 ticks via
   `ActionCooldowns.gatherReadyTick`. On resource success decrement remaining, add
-  yield (with metadata at current tick), update cooldown, emit `gather`; tree
-  gathers with an axe also wear the equipped axe by 1 (breaking clears the slot
-  and `Equipment.tool`, emits `item-broken` + warn notice; gather still yields).
-  Insufficient tool / nothing nearby / full inventory → `notice` to actor, no
-  mutation.
+  yield (with metadata at current tick), update cooldown, emit `gather`;
+  tree/iron_rock gathers with the required tool also wear that equipped tool by
+  1 (breaking clears the slot and `Equipment.tool`, emits `item-broken` + warn
+  notice; gather still yields). Insufficient tool / nothing nearby / full
+  inventory → `notice` to actor, no mutation.
 - Plant: command `plant { slot, x, y }` — consumes 1 `berry` from the slot and
   creates a `crop` entity at the target in the player's space/map (see crops
   rules above); validates slot, item, range, walkability/in-bounds at the
   current tick via the player's space map (rejecting tide-flooded target tiles)
   and same-space entity overlap before mutation; emits `planted` and a notice.
 - Use item: command `use { slot }` — food: consume 1, apply effects (clamp health
-  1..max, hunger/thirst 0..max; includes `rotten`: hunger +4, health -10,
-  `raw_fish`: hunger +15 health -3, `cooked_fish`: hunger +35 health +8);
-  tool/weapon: set Equipment field (`Equipment.tool = itemId`,
-  `Equipment.weapon = itemId`); else notice.
+  1..max, hunger/thirst 0..max; includes `herb`: health +25 with no hunger/thirst
+  change, `rotten`: hunger +4, health -10, `raw_fish`: hunger +15 health -3,
+  `cooked_fish`: hunger +35 health +8); tool/weapon: set Equipment field
+  (`Equipment.tool = itemId` for `axe`/`pickaxe`/`iron_axe`/`fishing_rod`,
+  `Equipment.weapon = itemId` for `spear`/`iron_spear`); else notice.
 - Craft: command `craft { recipeId }` — check inputs, station proximity, output
   fits; consume inputs and add output atomically; emit `craft`; failures notice.
   Station `campfire` requires nearest campfire within 3.0 to have `lit === true`,
@@ -867,7 +928,8 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
      are skipped.
    - **Resources**: any `ResourceNode` with `remaining <= 0`, `respawnAtTick > 0`
      and `respawnAtTick <= toTick` is restored to the kind's max with
-     `respawnAtTick = 0`.
+     `respawnAtTick = 0` (including `iron_rock`/`herb`, max 2 via
+     `RESOURCE_DEFS`).
    - **Corpses and chests**: destroy kind `"corpse"` entities whose
      `expiresAtTick <= toTick`; for remaining corpses, all player `Inventory`
      components, and all chest `Chest.slots` across all spaces, convert any slot
@@ -1122,5 +1184,21 @@ Commands are drained by the kernel before systems run each tick.
   does not count as water at high tide, `cooked_fish` requires a lit campfire
   and consumes `raw_fish`, raw/cooked food effects with clamping, online
   spoilage notices and offline closed-form spoilage to `rotten`.
+- Mining, smithing and healing herbs (`tests/survival/mining-herbs.test.ts`):
+  content items/recipes/labels/resource defs/spawn counts (default/islet),
+  command catalog unchanged (`gather`/`craft`/`use`), new item stack/metadata
+  (iron_ore/iron_ingot/herb stacking without spoil or durability leakage,
+  durable pickaxe/iron_axe/iron_spear slots), deterministic spawn placement on
+  rock/grass walkable non-floodable tiles avoiding portals/spawn/entities,
+  offline respawn of depleted `iron_rock`/`herb` and herb non-spoil offline,
+  hand-gather herb with cooldown/notice/depletion/respawn, `iron_rock` tool gate
+  (`需要镐`) with no tool/wrong tool denied without mutation, pickaxe
+  recipe/craft/equip/iron_ore yield/wear 80->79->78/break/legacy init, smelting
+  `iron_ingot` requires lit campfire within 3.0 (no/unlit/far denied; missing
+  inputs/full inventory atomic failures), crafting `iron_axe`/`iron_spear`
+  durability 200/120 and missing-input atomic failures, `iron_axe` tree
+  gathering/wear/break/legacy init, `iron_spear` 20 damage/wear/break/legacy
+  init, herb `use` heals +25 clamped to max without changing hunger/thirst and
+  consumes one per use.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).
