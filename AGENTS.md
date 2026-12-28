@@ -56,11 +56,12 @@ pnpm test        # vitest run (all suites)
 pnpm typecheck   # tsc --noEmit
 pnpm build       # tsc emit to dist/
 pnpm sdk:check   # generated SDK files match manifest/generator
+pnpm load:test   # manual WebSocket load test (see scripts/load-test.ts --help)
 pnpm dev         # run server with tsx watch
 pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world)
 ```
 
-Checks expected before committing: `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm sdk:check` for protocol changes. Keep tests focused and behavior-oriented; use `silentLogger()` in tests.
+Checks expected before committing: `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm sdk:check` for protocol changes (CI runs the same on Node 22 + pnpm 11; see `.github/workflows/ci.yml`). `tests/stability.test.ts` covers soak/fuzz/crash-recovery/AOI scale/multi-world; keep tests deterministic and fast, use `silentLogger()`.
 
 ## Extension pattern (new game)
 

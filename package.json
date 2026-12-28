@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "sdk:gen": "tsx scripts/generate-sdk.ts",
-    "sdk:check": "tsx scripts/generate-sdk.ts --check"
+    "sdk:check": "tsx scripts/generate-sdk.ts --check",
+    "load:test": "tsx scripts/load-test.ts"
   },
   "engines": {
     "node": ">=22"

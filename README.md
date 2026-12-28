@@ -24,7 +24,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 300 unit/integration/e2e tests (vitest)
+pnpm test          # 309 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -61,6 +61,12 @@ Environment for `pnpm start`:
 | `OPS_HOST` | `127.0.0.1` | HTTP ops bind address (health/metrics/admin) |
 | `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
 | `AUTH_TOKEN` | — | Shared join token required in `hello.token`; unset disables auth |
+
+## Testing, load and CI
+
+- `pnpm test` runs 309 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, SDK codegen/client and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
+- `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
+- CI (`.github/workflows/ci.yml`) runs on Node 22 + pnpm 11: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm sdk:check`.
 
 ### Persistence backends
 
@@ -176,7 +182,8 @@ clients/web/      Single-file browser reference client
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/codegen tests
 docs/             design.md, protocol.md, sdk.md, survival-validation.md, screenshots/
-scripts/          smoke-client.ts, generate-sdk.ts
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts
+.github/          CI workflow (typecheck, tests, build, sdk:check)
 ```
 
 ## Deliberate non-goals (v1 kernel)
