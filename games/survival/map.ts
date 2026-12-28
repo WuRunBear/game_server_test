@@ -8,13 +8,61 @@
 import { tideAtTick } from "./tide.js";
 import { PORTAL_SAFE_DISTANCE } from "./portals.js";
 
-export const MAP_WIDTH = 64;
-export const MAP_HEIGHT = 64;
-export const MAP_SEED = 0x15a1d0;
+// ---------------------------------------------------------------------------
+// Environment configuration (read once at module load)
+// ---------------------------------------------------------------------------
 
-export const ISLET_WIDTH = 32;
-export const ISLET_HEIGHT = 32;
-export const ISLET_SEED = 0x15a1e7;
+const DEFAULT_MAP_SEED = 0x15a1d0;
+const DEFAULT_ISLET_SEED = 0x15a1e7;
+const BASE_MAP_SIZE = 64;
+const BASE_ISLET_SIZE = 32;
+
+function resolveWorldScale(): number {
+  const raw = process.env.SURVIVAL_WORLD_SCALE;
+  if (raw === undefined) return 1;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(value) || value < 0.5 || value > 4) {
+    throw new Error(
+      `Invalid SURVIVAL_WORLD_SCALE: ${JSON.stringify(raw)} (expected a finite number in 0.5..4)`,
+    );
+  }
+  return value;
+}
+
+function resolveSeed(name: string, raw: string | undefined, defaultValue: number): number {
+  if (raw === undefined) return defaultValue;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `Invalid ${name}: ${JSON.stringify(raw)} (expected a non-negative safe integer)`,
+    );
+  }
+  return value;
+}
+
+/** Uniform linear world scale factor from `SURVIVAL_WORLD_SCALE` (default 1). */
+export const WORLD_SCALE = resolveWorldScale();
+
+export const MAP_WIDTH = Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
+export const MAP_HEIGHT = MAP_WIDTH;
+export const MAP_SEED = resolveSeed(
+  "SURVIVAL_MAP_SEED",
+  process.env.SURVIVAL_MAP_SEED,
+  DEFAULT_MAP_SEED,
+);
+
+export const ISLET_WIDTH = Math.max(16, Math.round(BASE_ISLET_SIZE * WORLD_SCALE));
+export const ISLET_HEIGHT = ISLET_WIDTH;
+export const ISLET_SEED = resolveSeed(
+  "SURVIVAL_ISLET_SEED",
+  process.env.SURVIVAL_ISLET_SEED,
+  DEFAULT_ISLET_SEED,
+);
+
+/** Area relative to the original 64x64 default island (1 at scale 1). */
+export const DEFAULT_AREA_SCALE = (MAP_WIDTH * MAP_HEIGHT) / (BASE_MAP_SIZE * BASE_MAP_SIZE);
+/** Area relative to the original 32x32 islet (1 at scale 1). */
+export const ISLET_AREA_SCALE = (ISLET_WIDTH * ISLET_HEIGHT) / (BASE_ISLET_SIZE * BASE_ISLET_SIZE);
 
 export const TILE_WATER = 0;
 export const TILE_SAND = 1;
@@ -131,12 +179,14 @@ function valueNoise(seed: number, x: number, y: number, scale: number): number {
 // ---------------------------------------------------------------------------
 
 /**
- * Generate the deterministic 64x64 island: water border, a noise-shaped
- * coastline, a sand beach ring, and grass/forest/rock interior biomes.
+ * Generate the deterministic island (64x64 at scale 1): water border, a
+ * noise-shaped coastline, a sand beach ring, and grass/forest/rock interior
+ * biomes. Geometry scales with the map dimensions.
  */
 export function generateMap(seed: number = MAP_SEED): IslandMap {
   const width = MAP_WIDTH;
   const height = MAP_HEIGHT;
+  const factor = Math.min(width, height) / BASE_MAP_SIZE;
   const tiles: TileType[] = new Array(width * height);
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
@@ -150,11 +200,11 @@ export function generateMap(seed: number = MAP_SEED): IslandMap {
         const dx = x - cx;
         const dy = y - cy;
         const dist = Math.hypot(dx, dy);
-        const coastNoise = valueNoise(seed ^ 0x1111, x, y, 13);
-        const shoreNoise = valueNoise(seed ^ 0x2222, x, y, 7);
-        const mountainNoise = valueNoise(seed ^ 0x3333, x, y, 9);
+        const coastNoise = valueNoise(seed ^ 0x1111, x, y, 13 * factor);
+        const shoreNoise = valueNoise(seed ^ 0x2222, x, y, 7 * factor);
+        const mountainNoise = valueNoise(seed ^ 0x3333, x, y, 9 * factor);
 
-        const edgeRadius = 25.5 + (coastNoise - 0.5) * 9;
+        const edgeRadius = (25.5 + (coastNoise - 0.5) * 9) * factor;
         const radial = dist / edgeRadius;
         if (radial > 1) {
           tile = TILE_WATER;
@@ -180,12 +230,14 @@ export function generateMap(seed: number = MAP_SEED): IslandMap {
 }
 
 /**
- * Generate the deterministic 32x32 secondary islet: water border, noise-shaped
- * coastline, sand beach ring and grass/forest/rock interior.
+ * Generate the deterministic secondary islet (32x32 at scale 1): water border,
+ * noise-shaped coastline, sand beach ring and grass/forest/rock interior.
+ * Geometry scales with the map dimensions.
  */
 export function generateIsletMap(seed: number = ISLET_SEED): IslandMap {
   const width = ISLET_WIDTH;
   const height = ISLET_HEIGHT;
+  const factor = Math.min(width, height) / BASE_ISLET_SIZE;
   const tiles: TileType[] = new Array(width * height);
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
@@ -199,11 +251,11 @@ export function generateIsletMap(seed: number = ISLET_SEED): IslandMap {
         const dx = x - cx;
         const dy = y - cy;
         const dist = Math.hypot(dx, dy);
-        const coastNoise = valueNoise(seed ^ 0x1111, x, y, 7);
-        const shoreNoise = valueNoise(seed ^ 0x2222, x, y, 4);
-        const mountainNoise = valueNoise(seed ^ 0x3333, x, y, 5);
+        const coastNoise = valueNoise(seed ^ 0x1111, x, y, 7 * factor);
+        const shoreNoise = valueNoise(seed ^ 0x2222, x, y, 4 * factor);
+        const mountainNoise = valueNoise(seed ^ 0x3333, x, y, 5 * factor);
 
-        const edgeRadius = 14.0 + (coastNoise - 0.5) * 4.0;
+        const edgeRadius = (14.0 + (coastNoise - 0.5) * 4.0) * factor;
         const radial = dist / edgeRadius;
         if (radial > 1) {
           tile = TILE_WATER;
@@ -457,6 +509,10 @@ function positionTouchesFlood(
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function scaledDistance(base: number): number {
+  return Math.max(base, Math.round(base * WORLD_SCALE));
 }
 
 /** Clamp a starting position inside the map bounds for an entity of `radius`. */
@@ -763,17 +819,18 @@ export interface PortalPlacement {
  * from the destination portal.
  */
 export function getPortalSpawns(): PortalPlacement[] {
+  const linear = WORLD_SCALE;
   const defaultSpawn = playerSpawnPosition(SURVIVAL_MAP, 0);
   const isletSpawn = findIsletSpawnPoint();
   const defaultPortal = findSafeTileCenter(
     SURVIVAL_MAP,
-    defaultSpawn.x + 6,
+    defaultSpawn.x + 6 * linear,
     defaultSpawn.y,
-    { avoid: [{ x: defaultSpawn.x, y: defaultSpawn.y, minDistance: 4 }] },
+    { avoid: [{ x: defaultSpawn.x, y: defaultSpawn.y, minDistance: 4 * linear }] },
   );
   const isletPortal = findSafeTileCenter(
     ISLET_MAP,
-    isletSpawn.x + 3,
+    isletSpawn.x + 3 * linear,
     isletSpawn.y,
     { avoid: [{ x: isletSpawn.x, y: isletSpawn.y, minDistance: PORTAL_SAFE_DISTANCE }] },
   );
@@ -828,18 +885,19 @@ export function getPortalSpawns(): PortalPlacement[] {
  * planners stay unchanged; `onCreate` additionally checks existing entities.
  */
 export function getTraderSpawn(): Vec2 {
+  const linear = WORLD_SCALE;
   const defaultSpawn = playerSpawnPosition(SURVIVAL_MAP, 0);
   const defaultPortal = getPortalSpawns()[0]!;
-  return findSafeTileCenter(SURVIVAL_MAP, defaultSpawn.x, defaultSpawn.y - 4, {
+  return findSafeTileCenter(SURVIVAL_MAP, defaultSpawn.x, defaultSpawn.y - 4 * linear, {
     avoid: [
-      { x: defaultSpawn.x, y: defaultSpawn.y, minDistance: 2.5 },
+      { x: defaultSpawn.x, y: defaultSpawn.y, minDistance: 2.5 * linear },
       {
         x: defaultPortal.sourceX,
         y: defaultPortal.sourceY,
         minDistance: PORTAL_SAFE_DISTANCE,
       },
     ],
-    maxDistance: 5,
+    maxDistance: 5 * linear,
   });
 }
 
@@ -941,7 +999,7 @@ export function planResourceSpawns(
 }
 
 export interface BoarPlanOptions {
-  /** Minimum distance from the island spawn center (default 12). */
+  /** Minimum distance from the island spawn center (default 12 * scale). */
   minDistanceFromSpawn?: number;
   /** Tile keys that should not be used (e.g. resource tiles). */
   excludeTiles?: ReadonlySet<string>;
@@ -960,7 +1018,7 @@ export function planBoarSpawns(
       (((map === ISLET_MAP ? ISLET_SEED : MAP_SEED) ^ 0xb0a2) >>> 0),
   );
   const center = spawnCenter(map);
-  const minDistance = options.minDistanceFromSpawn ?? 12;
+  const minDistance = options.minDistanceFromSpawn ?? scaledDistance(12);
   const excluded = options.excludeTiles;
   const candidates: Vec2[] = [];
 
@@ -987,7 +1045,7 @@ export interface RabbitPlanOptions {
   minDistanceFromSpawn?: number;
   /** Living player positions that spawns should stay away from. */
   playerPositions?: ReadonlyArray<Vec2>;
-  /** Minimum distance from every player position (default 8). */
+  /** Minimum distance from every player position (default 8 * scale). */
   minPlayerDistance?: number;
   /** Tile keys that should not be used (e.g. resources/creatures). */
   excludeTiles?: ReadonlySet<string>;
@@ -1002,7 +1060,7 @@ export interface AnimalPlanOptions {
   minDistanceFromSpawn?: number;
   /** Player positions that spawns should stay away from. */
   playerPositions?: ReadonlyArray<Vec2>;
-  /** Minimum distance from every player position (default 8). */
+  /** Minimum distance from every player position (default 8 * scale). */
   minPlayerDistance?: number;
   /** Tile keys that should not be used (e.g. resources/creatures). */
   excludeTiles?: ReadonlySet<string>;
@@ -1027,7 +1085,7 @@ export function planAnimalSpawns(
   const center = spawnCenter(map);
   const biomes = options.biomes ?? [TILE_GRASS, TILE_FOREST];
   const minSpawn = options.minDistanceFromSpawn ?? 0;
-  const minPlayer = options.minPlayerDistance ?? 8;
+  const minPlayer = options.minPlayerDistance ?? scaledDistance(8);
   const players = options.playerPositions ?? [];
   const excluded = options.excludeTiles;
   const entities = options.entityPositions ?? [];
@@ -1078,7 +1136,7 @@ export function planRabbitSpawns(
     seed: options.seed,
     minDistanceFromSpawn: options.minDistanceFromSpawn ?? 0,
     playerPositions: options.playerPositions,
-    minPlayerDistance: options.minPlayerDistance ?? 8,
+    minPlayerDistance: options.minPlayerDistance ?? scaledDistance(8),
     excludeTiles: options.excludeTiles,
   });
 }

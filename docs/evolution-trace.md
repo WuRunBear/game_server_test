@@ -194,6 +194,22 @@ component:
 Components are intentionally not dumped; the trace stays compact and only
 includes the fields needed for playback and timeline charts.
 
+## Recording scaled worlds
+
+The survival game reads `SURVIVAL_WORLD_SCALE` (0.5..4, default 1),
+`SURVIVAL_MAP_SEED` and `SURVIVAL_ISLET_SEED` at module load (see
+`docs/survival-validation.md` §World scaling & seeds). Running the lab with the
+same environment variables records traces for larger maps; the observer handles
+arbitrary map dimensions from each trace's `meta`:
+
+```bash
+SURVIVAL_WORLD_SCALE=2 pnpm sim:world --days 8 --players 4 \
+  --record evolution-2x.jsonl --sample-every 120
+```
+
+The summary JSON includes `world.default.{width,height}` and
+`world.islet.{width,height}` for the active scale.
+
 ## Observer dashboard consumption
 
 The observer dashboard (`clients/observer/index.html`, served with

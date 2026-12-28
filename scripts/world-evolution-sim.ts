@@ -9,11 +9,18 @@
  * containing the map payloads for every space, followed by periodic spatial
  * entity samples (see docs/evolution-trace.md).
  *
+ * World scale and map seeds are configured through environment variables read
+ * at module load:
+ *   SURVIVAL_WORLD_SCALE  uniform linear scale 0.5..4 (default 1)
+ *   SURVIVAL_MAP_SEED     default-island seed (default 0x15a1d0)
+ *   SURVIVAL_ISLET_SEED   islet seed (default 0x15a1e7)
+ *
  * Usage:
  *   pnpm tsx scripts/world-evolution-sim.ts --days 30 --players 4
  *   pnpm tsx scripts/world-evolution-sim.ts --days 10 --players 16 --json
  *   pnpm tsx scripts/world-evolution-sim.ts --days 8 --players 4 \
  *     --record examples/traces/evolution-demo.jsonl --sample-every 120
+ *   SURVIVAL_WORLD_SCALE=2 pnpm sim:world --days 30 --players 8 --record large.jsonl
  *   pnpm exec tsx scripts/world-evolution-sim.ts --help
  *
  * Exit code 0 on success, 2 on invalid arguments.
@@ -136,6 +143,15 @@ export function usage(): string {
     "  --quiet              Only print final summary (no per-day lines)",
     "  --json               Print final metrics as JSON (suppresses per-day text)",
     "  --help               Show this help",
+    "",
+    "Environment (read once at module load):",
+    "  SURVIVAL_WORLD_SCALE  Uniform linear world scale in 0.5..4 (default 1)",
+    "  SURVIVAL_MAP_SEED     Non-negative integer seed for the default island (default 0x15a1d0)",
+    "  SURVIVAL_ISLET_SEED   Non-negative integer seed for the islet (default 0x15a1e7)",
+    "",
+    "Examples:",
+    "  pnpm tsx scripts/world-evolution-sim.ts --days 30 --players 4",
+    "  SURVIVAL_WORLD_SCALE=2 SURVIVAL_MAP_SEED=12345 pnpm sim:world --days 30 --players 8 --record large.jsonl",
   ].join("\n");
 }
 
@@ -234,6 +250,10 @@ export interface EvolutionSummary {
   mapBytes: {
     default: number;
     islet: number;
+  };
+  world: {
+    default: { width: number; height: number };
+    islet: { width: number; height: number };
   };
   healthSample: Array<number | null>;
   daysMetrics: DayMetrics[];
@@ -541,6 +561,8 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
     const snapshotBytes = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
     const totalEntities = world.entityCount();
     const last = dayMetrics[dayMetrics.length - 1];
+    const defaultMapPayload = buildMapPayload(DEFAULT_SPACE);
+    const isletMapPayload = buildMapPayload(ISLET_SPACE);
 
     const summary: EvolutionSummary = {
       days,
@@ -559,8 +581,12 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
       weatherKinds: [...new Set(dayMetrics.map((d) => d.weather))],
       tideKinds: [...tidesSeen].sort(),
       mapBytes: {
-        default: Buffer.byteLength(JSON.stringify(buildMapPayload(DEFAULT_SPACE)), "utf8"),
-        islet: Buffer.byteLength(JSON.stringify(buildMapPayload(ISLET_SPACE)), "utf8"),
+        default: Buffer.byteLength(JSON.stringify(defaultMapPayload), "utf8"),
+        islet: Buffer.byteLength(JSON.stringify(isletMapPayload), "utf8"),
+      },
+      world: {
+        default: { width: defaultMapPayload.width, height: defaultMapPayload.height },
+        islet: { width: isletMapPayload.width, height: isletMapPayload.height },
       },
       healthSample: playerIds.slice(0, 4).map((eid) => world.getComponent(eid, Health)?.current ?? null),
       ...(recordPath !== undefined ? { tracePath: recordPath, samples: recordedSamples } : {}),

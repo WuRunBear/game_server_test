@@ -56,6 +56,88 @@ machine-readable command catalog in the content event for AI agents.
   row-major tile indices of tide-floodable sand tiles **computed per map** using
   the same deterministic coordinate hash).
 
+## World scaling & seeds
+
+World size and map seeds are configured by environment variables read once at
+module load in `games/survival/map.ts` (process-level configuration; changing
+them requires a fresh process/module instance, and snapshots are not portable
+across different world configurations):
+
+- `SURVIVAL_WORLD_SCALE`: optional uniform linear scale factor, finite number in
+  `0.5..4` inclusive (default `1`). Invalid values (non-numeric, empty, NaN,
+  Infinity, out of range) throw `Invalid SURVIVAL_WORLD_SCALE: ...`.
+- `SURVIVAL_MAP_SEED`: optional non-negative safe integer seed for the default
+  island map and all default-space planner/spawn seeds (default `0x15a1d0` =
+  `1417680`). Invalid values throw `Invalid SURVIVAL_MAP_SEED: ...`.
+- `SURVIVAL_ISLET_SEED`: optional non-negative safe integer seed for the islet
+  map and islet planner/spawn seeds (default `0x15a1e7` = `1417703`). Invalid
+  values throw `Invalid SURVIVAL_ISLET_SEED: ...`.
+
+Resolved exports from `map.ts` (re-exported from the game index):
+`WORLD_SCALE`, `MAP_WIDTH`, `MAP_HEIGHT`, `MAP_SEED`, `ISLET_WIDTH`,
+`ISLET_HEIGHT`, `ISLET_SEED`, `DEFAULT_AREA_SCALE`, `ISLET_AREA_SCALE`.
+
+Scale formulas:
+
+- `MAP_WIDTH = MAP_HEIGHT = Math.max(32, Math.round(64 * WORLD_SCALE))`
+- `ISLET_WIDTH = ISLET_HEIGHT = Math.max(16, Math.round(32 * WORLD_SCALE))`
+- `DEFAULT_AREA_SCALE = (MAP_WIDTH * MAP_HEIGHT) / (64 * 64)` (1 at scale 1)
+- `ISLET_AREA_SCALE = (ISLET_WIDTH * ISLET_HEIGHT) / (32 * 32)` (1 at scale 1)
+- Map geometry scales with the map dimensions: `generateMap` uses
+  `factor = min(width, height) / 64`; `generateIsletMap` uses
+  `factor = min(width, height) / 32`. Edge radii, coastline noise amplitude and
+  the value-noise scales (`13/7/9` for default, `7/4/5` for islet) multiply by
+  `factor`, while radial thresholds and biome cutoffs are unchanged. At scale 1
+  the maps are byte-identical to the original fixed maps.
+- Resource counts scale by area: `RESOURCE_DEFS[*].count` base values
+  (`tree 35, stone 12, driftwood 12, berry_bush 15, iron_rock 6, herb 10`) ×
+  `DEFAULT_AREA_SCALE`; `ISLET_RESOURCE_COUNTS` base values (`tree 18,
+  driftwood 5, stone 8, berry_bush 6, iron_rock 4, herb 6`) ×
+  `ISLET_AREA_SCALE`.
+- Fauna counts/caps/births scale by area with
+  `scaleCount(base, factor, min = 1) = base === 0 ? 0 : max(min, round(base * factor))`:
+  - `RABBIT_COUNT` `10×DEFAULT_AREA_SCALE`, `RABBIT_MIN_PER_DAY`
+    `8×DEFAULT_AREA_SCALE`, `BOAR_COUNT` `6×DEFAULT_AREA_SCALE`,
+    `BOAR_MIN_PER_DAY` `5×DEFAULT_AREA_SCALE`, `BOAR_DAILY_SPAWN`
+    `2×DEFAULT_AREA_SCALE`.
+  - Islet: `ISLET_RABBIT_COUNT` `4×ISLET_AREA_SCALE`,
+    `ISLET_RABBIT_MIN_PER_DAY` `4×ISLET_AREA_SCALE`, `ISLET_BOAR_COUNT`
+    `2×ISLET_AREA_SCALE`, `ISLET_BOAR_MIN_PER_DAY` `2×ISLET_AREA_SCALE`.
+  - Caps: `RABBIT_CAP_DEFAULT` `18×DEFAULT_AREA_SCALE`, `BOAR_CAP_DEFAULT`
+    `10×DEFAULT_AREA_SCALE`, `ISLET_RABBIT_CAP` `9×ISLET_AREA_SCALE`,
+    `ISLET_BOAR_CAP` `5×ISLET_AREA_SCALE`.
+  - `SEASON_FAUNA_BIRTHS` / `ISLET_SEASON_FAUNA_BIRTHS` entries scale by their
+    area factor; `0` stays `0`. Helpers `rabbitMinPerDay`, `boarMinPerDay`,
+    `rabbitCap`, `boarCap` and `birthsForSeason` use the scaled constants.
+- Wolves: `WOLF_SPAWN_COUNT = max(2, round(2 * WORLD_SCALE))` (2 at scale 1,
+  4 at scale 2, 6 at scale 3, 8 at scale 4).
+- Distance thresholds scale linearly with
+  `max(base, round(base * WORLD_SCALE))`:
+  `BOAR_MIN_DISTANCE_FROM_SPAWN` (12, exported from `content.ts`),
+  `ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN` (6),
+  `RABBIT_MIN_SPAWN_DISTANCE` (5),
+  `ISLET_RABBIT_MIN_DISTANCE_FROM_SPAWN` (4),
+  `BOAR_MIN_PLAYER_DISTANCE` (8), `RABBIT_MIN_PLAYER_DISTANCE` (8),
+  `WOLF_MIN_PLAYER_DISTANCE` (10). Planner defaults for boar spawn distance and
+  animal player distance follow the same rule. Small interaction radii and
+  proximity exclusion radii stay fixed; portal offsets (`+6 * WORLD_SCALE`
+  default, `+3 * WORLD_SCALE` islet) and trader placement (`-4 * WORLD_SCALE`,
+  `maxDistance 5 * WORLD_SCALE`) scale linearly so they stay near spawn on
+  larger maps.
+- `buildContentPayload()` remains static (items/recipes/commands/trades); map
+  payloads report the resolved width/height/tiles/floodable automatically.
+- Default environment (all three variables unset) is identical to the original
+  world: 64×64 default island, 32×32 islet, base seeds, counts, caps and
+  behavior; all existing tests pass unchanged.
+
+Examples:
+
+```bash
+SURVIVAL_WORLD_SCALE=2 pnpm exec vitest run tests/survival
+SURVIVAL_WORLD_SCALE=2 SURVIVAL_MAP_SEED=12345 SURVIVAL_ISLET_SEED=67890 \
+  pnpm sim:world --days 30 --players 8 --record large.jsonl
+```
+
 ## Components (`games/survival/components.ts`)
 
 All must be included in the game's `components` list (so snapshots resolve them).

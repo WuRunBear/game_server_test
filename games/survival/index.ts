@@ -34,6 +34,7 @@ import {
 import { survivalCommands } from "./commands.js";
 import {
   BOAR_COUNT,
+  BOAR_MIN_DISTANCE_FROM_SPAWN,
   buildContentPayload,
   ISLET_BOAR_COUNT,
   ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN,
@@ -87,8 +88,6 @@ export * from "./commands.js";
 export * from "./systems.js";
 export * from "./offline.js";
 
-/** Minimal deterministic boar distance from spawn (avoids harassing fresh joins). */
-const BOAR_MIN_DISTANCE_FROM_SPAWN = 12;
 /** Portal proximity exclusion radius used by resource/wildlife planners. */
 const PORTAL_SPAWN_EXCLUSION_RADIUS = 1.5;
 /** Spawn-area exclusion radius for initial resources. */

@@ -2,16 +2,32 @@
  * Static content and tuning for the survival island game (code-first, no JSON).
  */
 import {
+  DEFAULT_AREA_SCALE,
   getTraderSpawn,
   hash32,
+  ISLET_AREA_SCALE,
   ISLET_SPACE,
   TILE_FOREST,
   TILE_GRASS,
   TILE_ROCK,
   TILE_SAND,
+  WORLD_SCALE,
   type ResourceSpawnSpec,
 } from "./map.js";
 import type { SeasonName, WeatherKind } from "./components.js";
+
+// ---------------------------------------------------------------------------
+// World-scale helpers
+// ---------------------------------------------------------------------------
+
+/** Scale a base count by an area factor; zero always stays zero. */
+export function scaleCount(base: number, factor: number, min = 1): number {
+  return base === 0 ? 0 : Math.max(min, Math.round(base * factor));
+}
+
+function scaleDistance(base: number): number {
+  return Math.max(base, Math.round(base * WORLD_SCALE));
+}
 
 export {
   PORTAL_COOLDOWN_TICKS,
@@ -430,7 +446,7 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     respawnTicks: 600,
     requiresTool: "axe",
     biomes: [TILE_FOREST],
-    count: 35,
+    count: scaleCount(35, DEFAULT_AREA_SCALE),
   },
   stone: {
     kind: "stone",
@@ -439,7 +455,7 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     max: 2,
     respawnTicks: 400,
     biomes: [TILE_ROCK],
-    count: 12,
+    count: scaleCount(12, DEFAULT_AREA_SCALE),
   },
   driftwood: {
     kind: "driftwood",
@@ -448,7 +464,7 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     max: 2,
     respawnTicks: 300,
     biomes: [TILE_SAND],
-    count: 12,
+    count: scaleCount(12, DEFAULT_AREA_SCALE),
   },
   berry_bush: {
     kind: "berry_bush",
@@ -457,7 +473,7 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     max: 3,
     respawnTicks: 240,
     biomes: [TILE_GRASS, TILE_FOREST],
-    count: 15,
+    count: scaleCount(15, DEFAULT_AREA_SCALE),
   },
   iron_rock: {
     kind: "iron_rock",
@@ -467,7 +483,7 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     respawnTicks: 600,
     requiresTool: "pickaxe",
     biomes: [TILE_ROCK],
-    count: 6,
+    count: scaleCount(6, DEFAULT_AREA_SCALE),
   },
   herb: {
     kind: "herb",
@@ -476,7 +492,7 @@ export const RESOURCE_DEFS: Readonly<Record<ResourceKind, ResourceDef>> = {
     max: 2,
     respawnTicks: 400,
     biomes: [TILE_GRASS],
-    count: 10,
+    count: scaleCount(10, DEFAULT_AREA_SCALE),
   },
 };
 
@@ -513,12 +529,12 @@ export const RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] = RESOURCE_SPAWN
 
 /** Smaller deterministic resource counts for the secondary islet. */
 export const ISLET_RESOURCE_COUNTS: Readonly<Record<ResourceKind, number>> = {
-  tree: 18,
-  driftwood: 5,
-  stone: 8,
-  berry_bush: 6,
-  iron_rock: 4,
-  herb: 6,
+  tree: scaleCount(18, ISLET_AREA_SCALE),
+  driftwood: scaleCount(5, ISLET_AREA_SCALE),
+  stone: scaleCount(8, ISLET_AREA_SCALE),
+  berry_bush: scaleCount(6, ISLET_AREA_SCALE),
+  iron_rock: scaleCount(4, ISLET_AREA_SCALE),
+  herb: scaleCount(6, ISLET_AREA_SCALE),
 };
 
 export const ISLET_RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] =
@@ -548,21 +564,21 @@ export interface EnemyDef {
   wanderIntervalTicks: number;
 }
 
-export const RABBIT_COUNT = 10;
-export const RABBIT_MIN_PER_DAY = 8;
-export const ISLET_RABBIT_COUNT = 4;
-export const ISLET_RABBIT_MIN_PER_DAY = 4;
-export const ISLET_BOAR_COUNT = 2;
-export const ISLET_BOAR_MIN_PER_DAY = 2;
-export const ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN = 6;
-export const ISLET_RABBIT_MIN_DISTANCE_FROM_SPAWN = 4;
+export const RABBIT_COUNT = scaleCount(10, DEFAULT_AREA_SCALE);
+export const RABBIT_MIN_PER_DAY = scaleCount(8, DEFAULT_AREA_SCALE);
+export const ISLET_RABBIT_COUNT = scaleCount(4, ISLET_AREA_SCALE);
+export const ISLET_RABBIT_MIN_PER_DAY = scaleCount(4, ISLET_AREA_SCALE);
+export const ISLET_BOAR_COUNT = scaleCount(2, ISLET_AREA_SCALE);
+export const ISLET_BOAR_MIN_PER_DAY = scaleCount(2, ISLET_AREA_SCALE);
+export const ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN = scaleDistance(6);
+export const ISLET_RABBIT_MIN_DISTANCE_FROM_SPAWN = scaleDistance(4);
 export const RABBIT_FLEE_RADIUS = 4;
 export const RABBIT_SPEED = 3.2;
 export const RABBIT_WANDER_SPEED = 1.4;
 export const RABBIT_WANDER_RADIUS = 4;
 export const RABBIT_WANDER_INTERVAL_TICKS = 50;
-export const RABBIT_MIN_PLAYER_DISTANCE = 8;
-export const RABBIT_MIN_SPAWN_DISTANCE = 5;
+export const RABBIT_MIN_PLAYER_DISTANCE = scaleDistance(8);
+export const RABBIT_MIN_SPAWN_DISTANCE = scaleDistance(5);
 
 /** Predator/prey tuning: wolves hunt prey within this radius without a player target. */
 export const WOLF_HUNT_RADIUS = 7;
@@ -578,23 +594,47 @@ export interface SeasonFaunaBirths {
 }
 
 export const SEASON_FAUNA_BIRTHS: Readonly<Record<SeasonName, SeasonFaunaBirths>> = {
-  spring: { rabbit: 2, boar: 1 },
-  summer: { rabbit: 2, boar: 1 },
-  autumn: { rabbit: 1, boar: 0 },
-  winter: { rabbit: 0, boar: 0 },
+  spring: {
+    rabbit: scaleCount(2, DEFAULT_AREA_SCALE),
+    boar: scaleCount(1, DEFAULT_AREA_SCALE),
+  },
+  summer: {
+    rabbit: scaleCount(2, DEFAULT_AREA_SCALE),
+    boar: scaleCount(1, DEFAULT_AREA_SCALE),
+  },
+  autumn: {
+    rabbit: scaleCount(1, DEFAULT_AREA_SCALE),
+    boar: scaleCount(0, DEFAULT_AREA_SCALE),
+  },
+  winter: {
+    rabbit: scaleCount(0, DEFAULT_AREA_SCALE),
+    boar: scaleCount(0, DEFAULT_AREA_SCALE),
+  },
 };
 
 export const ISLET_SEASON_FAUNA_BIRTHS: Readonly<Record<SeasonName, SeasonFaunaBirths>> = {
-  spring: { rabbit: 1, boar: 1 },
-  summer: { rabbit: 1, boar: 1 },
-  autumn: { rabbit: 1, boar: 0 },
-  winter: { rabbit: 0, boar: 0 },
+  spring: {
+    rabbit: scaleCount(1, ISLET_AREA_SCALE),
+    boar: scaleCount(1, ISLET_AREA_SCALE),
+  },
+  summer: {
+    rabbit: scaleCount(1, ISLET_AREA_SCALE),
+    boar: scaleCount(1, ISLET_AREA_SCALE),
+  },
+  autumn: {
+    rabbit: scaleCount(1, ISLET_AREA_SCALE),
+    boar: scaleCount(0, ISLET_AREA_SCALE),
+  },
+  winter: {
+    rabbit: scaleCount(0, ISLET_AREA_SCALE),
+    boar: scaleCount(0, ISLET_AREA_SCALE),
+  },
 };
 
-export const RABBIT_CAP_DEFAULT = 18;
-export const BOAR_CAP_DEFAULT = 10;
-export const ISLET_RABBIT_CAP = 9;
-export const ISLET_BOAR_CAP = 5;
+export const RABBIT_CAP_DEFAULT = scaleCount(18, DEFAULT_AREA_SCALE);
+export const BOAR_CAP_DEFAULT = scaleCount(10, DEFAULT_AREA_SCALE);
+export const ISLET_RABBIT_CAP = scaleCount(9, ISLET_AREA_SCALE);
+export const ISLET_BOAR_CAP = scaleCount(5, ISLET_AREA_SCALE);
 
 export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   boar: {
@@ -638,13 +678,14 @@ export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   },
 };
 
-export const BOAR_COUNT = 6;
-export const BOAR_MIN_PER_DAY = 5;
-export const BOAR_DAILY_SPAWN = 2;
-export const BOAR_MIN_PLAYER_DISTANCE = 8;
+export const BOAR_COUNT = scaleCount(6, DEFAULT_AREA_SCALE);
+export const BOAR_MIN_PER_DAY = scaleCount(5, DEFAULT_AREA_SCALE);
+export const BOAR_DAILY_SPAWN = scaleCount(2, DEFAULT_AREA_SCALE);
+export const BOAR_MIN_DISTANCE_FROM_SPAWN = scaleDistance(12);
+export const BOAR_MIN_PLAYER_DISTANCE = scaleDistance(8);
 export const BOAR_MIN_ENTITY_DISTANCE = 0.8;
-export const WOLF_SPAWN_COUNT = 2;
-export const WOLF_MIN_PLAYER_DISTANCE = 10;
+export const WOLF_SPAWN_COUNT = Math.max(2, Math.round(2 * WORLD_SCALE));
+export const WOLF_MIN_PLAYER_DISTANCE = scaleDistance(10);
 
 export function rabbitMinPerDay(space: string): number {
   return space === ISLET_SPACE ? ISLET_RABBIT_MIN_PER_DAY : RABBIT_MIN_PER_DAY;

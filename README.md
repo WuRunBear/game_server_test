@@ -29,7 +29,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 529 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 536 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -67,6 +67,9 @@ Environment for `pnpm start`:
 | `MAX_CONNECTIONS` | `0` | Max concurrent WebSocket connections (`0` = unlimited) |
 | `HEARTBEAT_INTERVAL_MS` | `30000` | Server WebSocket ping interval; dead clients terminated (`0` disables) |
 | `MAX_BUFFERED_BYTES` | `2097152` | Max outbound socket buffer before terminating a slow client (`0` disables) |
+| `SURVIVAL_WORLD_SCALE` | `1` | Survival game world scale `0.5..4` (linear map size; resources/fauna/caps scale by area; default 64×64 + 32×32) |
+| `SURVIVAL_MAP_SEED` | `0x15a1d0` | Survival main-island generation seed (non-negative integer) |
+| `SURVIVAL_ISLET_SEED` | `0x15a1e7` | Survival islet generation seed (non-negative integer) |
 | `OPS_PORT` | `3001` | HTTP ops port; `-1` disables ops server, `0` picks ephemeral port |
 | `OPS_HOST` | `127.0.0.1` | HTTP ops bind address (health/metrics/admin) |
 | `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
@@ -88,6 +91,9 @@ The MCP server joins the world as a normal WebSocket participant via the generat
 - `pnpm test` runs 524 tests across unit, in-memory server, real WebSocket e2e, survival gameplay/base building/multi-region portals/predator-prey ecology/fishing/mining-smithing-herbs/trading, offline evolution, accounts/auth, SDK codegen/client, Godot example sync, MCP agent, ops/backup/snapshot-perf/backpressure and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
 - `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
 - `pnpm sim:world --days 30 --players 4` runs the headless world-evolution lab (`scripts/world-evolution-sim.ts`): real survival game + `WorldServer`, silent bots split across main island/islet, per-day seasons/weather/tides/populations/wolves/player deaths and final tick/snapshot performance summary (`--json` for machine-readable metrics; supports `--days 1..3650`, `--players 0..200`, `--sample-every 1..N`, `--record <file.jsonl>`; see [`docs/evolution-trace.md`](docs/evolution-trace.md)). Measured baseline: 30 days/36,000 ticks with 4 bots = ~0.84 ms/tick, 181 entities, ~27 KB snapshot; populations stabilize (rabbits cap 27, boars oscillating 10-14) with all four seasons/weather kinds and both tides observed; 16 bots/10 days ≈ 1.57 ms/tick.
+- World scaling simulations (`SURVIVAL_WORLD_SCALE`, `SURVIVAL_MAP_SEED`, `SURVIVAL_ISLET_SEED`; scaling formulas in [`docs/survival-validation.md`](docs/survival-validation.md) §World scaling & seeds):
+  - `SURVIVAL_WORLD_SCALE=2 pnpm sim:world --days 30 --players 8`: 128×128 + 64×64 maps, 714 entities, 103 KB snapshot; ~6.22 ms/tick (30 simulated days in ~224s wall); rabbits peak 108 (cap 108), boars peak 56 (cap 60), all seasons/weather/tides observed.
+  - `SURVIVAL_WORLD_SCALE=3 pnpm sim:world --days 8 --players 8`: 192×192 + 96×96 maps (map payloads ~85.6 KB + 22.4 KB), 1,590 entities, 230 KB snapshot; ~21.8 ms/tick (still within 20tps 50 ms budget with headroom; larger worlds will benefit from simulation LOD/async persistence next).
 - Interactive evolution observer: `pnpm serve:observer` then open `http://127.0.0.1:5174/clients/observer/index.html?trace=/examples/traces/evolution-demo.jsonl` (or open the page and choose a trace file / drag-and-drop). Keyboard Space play/pause, ←/→ step, speed 0.5x–8x, hover entities for details, click charts to seek.
 
 ![Evolution observer dashboard](docs/screenshots/evolution-observer.png)

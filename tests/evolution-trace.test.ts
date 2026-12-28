@@ -337,6 +337,10 @@ describe("evolution trace recording", () => {
     expect(summary.maxBoars).toBeGreaterThan(0);
     expect(summary.mapBytes.default).toBeGreaterThan(0);
     expect(summary.mapBytes.islet).toBeGreaterThan(0);
+    expect(summary.world).toEqual({
+      default: { width: 64, height: 64 },
+      islet: { width: 32, height: 32 },
+    });
     expect(summary.healthSample).toEqual([]);
     expect(summary.snapshotBytes).toBeGreaterThan(0);
   });
