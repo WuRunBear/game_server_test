@@ -1940,3 +1940,380 @@ describe("visibility and state sync", () => {
     expect(lastState(conn).tick).toBe(2);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Spatial-index area of interest
+// ---------------------------------------------------------------------------
+
+describe("spatial-index area of interest", () => {
+  it("isolates spaces via the spatial index while still sending globals and self", () => {
+    const server = makeServer(makeGame(), { viewRadius: 10 });
+    const world = server.world;
+    const avatar = world.createEntity("hero", {
+      ownerKey: "alice",
+      transform: { x: 0, y: 0, space: "space-a" },
+      components: [[PublicValue, 1]],
+    });
+    const nearbyA = world.createEntity("prop", {
+      transform: { x: 3, y: 4, space: "space-a" },
+      components: [[PublicValue, 2]],
+    });
+    const farA = world.createEntity("prop", {
+      transform: { x: 11, y: 0, space: "space-a" },
+      components: [[PublicValue, 3]],
+    });
+    const sameCoordsB = world.createEntity("prop", {
+      transform: { x: 0, y: 0, space: "space-b" },
+      components: [[PublicValue, 4]],
+    });
+    const closeB = world.createEntity("prop", {
+      transform: { x: 1, y: 0, space: "space-b" },
+      components: [[PublicValue, 5]],
+    });
+    const globalSign = world.createEntity("sign", {
+      components: [[PublicValue, 6]],
+    });
+
+    const conn = new FakeConnection("alice");
+    const welcome = join(server, conn, "alice");
+    expect(welcome.entityId).toBe(avatar);
+    server.step();
+    const state = lastState(conn);
+    expect(state.full).toBe(true);
+    expect(sortedUpsertIds(state)).toEqual([avatar, nearbyA, globalSign].sort((a, b) => a - b));
+    expect(state.upsert[String(farA)]).toBeUndefined();
+    expect(state.upsert[String(sameCoordsB)]).toBeUndefined();
+    expect(state.upsert[String(closeB)]).toBeUndefined();
+  });
+
+  it("shows only globals and self without a viewer transform, then picks up and drops targets", () => {
+    const server = makeServer(makeGame(), { viewRadius: 5 });
+    const world = server.world;
+    const avatar = world.createEntity("hero", {
+      ownerKey: "alice",
+      components: [[PublicValue, 1]],
+    });
+    const target = world.createEntity("target", {
+      transform: { x: 4, y: 0, space: "map" },
+      components: [[PublicValue, 2]],
+    });
+    const global = world.createEntity("sign", {
+      components: [[PublicValue, 3]],
+    });
+    const otherSpace = world.createEntity("other", {
+      transform: { x: 1, y: 0, space: "other" },
+      components: [[PublicValue, 4]],
+    });
+
+    const conn = new FakeConnection("alice");
+    expect(join(server, conn, "alice").entityId).toBe(avatar);
+    server.step();
+    let state = lastState(conn);
+    expect(state.full).toBe(true);
+    expect(sortedUpsertIds(state)).toEqual([avatar, global].sort((a, b) => a - b));
+    expect(state.upsert[String(target)]).toBeUndefined();
+    expect(state.upsert[String(otherSpace)]).toBeUndefined();
+    conn.clear();
+
+    // The viewer gains a transform: its own wire changes and target enters view.
+    world.setTransform(avatar, { x: 0, y: 0, space: "map" });
+    server.step();
+    state = lastState(conn);
+    expect(state.full).toBeUndefined();
+    expect(state.remove).toEqual([]);
+    expect(sortedUpsertIds(state)).toEqual([avatar, target].sort((a, b) => a - b));
+    expect(state.upsert[String(target)].transform).toEqual({ x: 4, y: 0, space: "map" });
+    conn.clear();
+
+    // Target leaves the radius: delta remove.
+    world.updateTransform(target, { x: 6, y: 0 });
+    server.step();
+    state = lastState(conn);
+    expect(state.upsert).toEqual({});
+    expect(state.remove).toEqual([target]);
+    conn.clear();
+
+    // Target returns to the inclusive boundary: delta upsert.
+    world.updateTransform(target, { x: 5, y: 0 });
+    server.step();
+    state = lastState(conn);
+    expect(state.remove).toEqual([]);
+    expect(Object.keys(state.upsert)).toEqual([String(target)]);
+  });
+
+  it("excludes entities outside radius and keeps the boundary inclusive", () => {
+    const server = makeServer(makeGame(), { viewRadius: 5 });
+    const world = server.world;
+    const avatar = world.createEntity("hero", {
+      ownerKey: "alice",
+      transform: { x: 0, y: 0, space: "map" },
+      components: [[PublicValue, 1]],
+    });
+    const onBoundary = world.createEntity("edge", {
+      transform: { x: 3, y: 4, space: "map" },
+      components: [[PublicValue, 2]],
+    });
+    const negativeBoundary = world.createEntity("edge-neg", {
+      transform: { x: 0, y: -5, space: "map" },
+      components: [[PublicValue, 3]],
+    });
+    const justOutside = world.createEntity("out", {
+      transform: { x: 5.0001, y: 0, space: "map" },
+      components: [[PublicValue, 4]],
+    });
+    const diagonalOutside = world.createEntity("out-diag", {
+      transform: { x: 4, y: 4, space: "map" },
+      components: [[PublicValue, 5]],
+    });
+
+    const conn = new FakeConnection("alice");
+    join(server, conn, "alice");
+    server.step();
+    const state = lastState(conn);
+    expect(sortedUpsertIds(state)).toEqual(
+      [avatar, onBoundary, negativeBoundary].sort((a, b) => a - b),
+    );
+    expect(state.upsert[String(justOutside)]).toBeUndefined();
+    expect(state.upsert[String(diagonalOutside)]).toBeUndefined();
+  });
+
+  it("queries the world spatial index per session and skips queries without a viewer transform", () => {
+    const server = makeServer(makeGame(), { viewRadius: 10 });
+    const world = server.world;
+    world.createEntity("hero", {
+      ownerKey: "alice",
+      transform: { x: 2, y: 3, space: "map" },
+      components: [[PublicValue, 1]],
+    });
+    world.createEntity("far", {
+      transform: { x: 100, y: 100, space: "other" },
+      components: [[PublicValue, 2]],
+    });
+    const querySpy = vi.spyOn(world, "queryRadius");
+    const spaceSpy = vi.spyOn(world, "entitiesInSpace");
+    const conn = new FakeConnection("alice");
+    join(server, conn, "alice");
+    server.step();
+    expect(querySpy.mock.calls.length).toBeGreaterThan(0);
+    expect(querySpy).toHaveBeenCalledWith("map", 2, 3, 10);
+    expect(spaceSpy).not.toHaveBeenCalled();
+    querySpy.mockRestore();
+    spaceSpy.mockRestore();
+
+    const infinite = makeServer(makeGame(), { viewRadius: Infinity });
+    const infiniteWorld = infinite.world;
+    infiniteWorld.createEntity("hero", {
+      ownerKey: "bob",
+      transform: { x: 4, y: 5, space: "arena" },
+      components: [[PublicValue, 1]],
+    });
+    const infiniteQuerySpy = vi.spyOn(infiniteWorld, "queryRadius");
+    const entitiesInSpaceSpy = vi.spyOn(infiniteWorld, "entitiesInSpace");
+    join(infinite, new FakeConnection("bob"), "bob");
+    infinite.step();
+    expect(entitiesInSpaceSpy.mock.calls.length).toBeGreaterThan(0);
+    expect(entitiesInSpaceSpy).toHaveBeenCalledWith("arena");
+    expect(infiniteQuerySpy).not.toHaveBeenCalled();
+    infiniteQuerySpy.mockRestore();
+    entitiesInSpaceSpy.mockRestore();
+
+    const withoutViewer = makeServer(makeGame(), { viewRadius: 10 });
+    withoutViewer.world.createEntity("sign", { components: [[PublicValue, 1]] });
+    const noQuerySpy = vi.spyOn(withoutViewer.world, "queryRadius");
+    const noSpaceSpy = vi.spyOn(withoutViewer.world, "entitiesInSpace");
+    join(withoutViewer, new FakeConnection("carol"), "carol");
+    withoutViewer.step();
+    expect(noQuerySpy).not.toHaveBeenCalled();
+    expect(noSpaceSpy).not.toHaveBeenCalled();
+    noQuerySpy.mockRestore();
+    noSpaceSpy.mockRestore();
+  });
+
+  it("matches brute-force visibility across many entities and spaces while diffing deltas", () => {
+    const RADIUS = 12;
+    const server = makeServer(makeGame(), { viewRadius: RADIUS, cellSize: 8 });
+    const world = server.world;
+    const spaces = ["alpha", "beta", "gamma"] as const;
+    let seed = 12345;
+    const next = (): number => {
+      seed = (seed * 48271) % 2147483647;
+      return seed;
+    };
+
+    const owners = ["alice", "bob", "carol"] as const;
+    const viewerSpecs: Array<{ x: number; y: number; space: string }> = [
+      { x: 0, y: 0, space: "alpha" },
+      { x: 40, y: 10, space: "beta" },
+      { x: -30, y: 25, space: "alpha" },
+    ];
+    const viewerIds = owners.map((owner, index) => {
+      const spec = viewerSpecs[index]!;
+      return world.createEntity("hero", {
+        ownerKey: owner,
+        transform: spec,
+        components: [[PublicValue, 100 + index]],
+      });
+    });
+    for (let index = 0; index < 5; index += 1) {
+      world.createEntity("sign", { components: [[PublicValue, 1000 + index]] });
+    }
+    const spatialIds: number[] = [];
+    for (let index = 0; index < 200; index += 1) {
+      const space = spaces[next() % spaces.length]!;
+      const x = (next() % 200) - 100;
+      const y = (next() % 200) - 100;
+      spatialIds.push(
+        world.createEntity("prop", {
+          transform: { x, y, space },
+          components: [[PublicValue, index]],
+        }),
+      );
+    }
+
+    const conns = owners.map((owner, index) => {
+      const conn = new FakeConnection(`stress-${index}`);
+      expect(join(server, conn, owner).entityId).toBe(viewerIds[index]);
+      return conn;
+    });
+
+    const bruteVisible = (viewerEntityId: number): number[] => {
+      const viewer = world.getTransform(viewerEntityId);
+      const result: number[] = [];
+      for (const eid of world.entityIds()) {
+        if (eid === viewerEntityId) {
+          result.push(eid);
+          continue;
+        }
+        const transform = world.getTransform(eid);
+        if (transform === undefined) {
+          result.push(eid);
+          continue;
+        }
+        if (viewer === undefined || transform.space !== viewer.space) continue;
+        const dx = transform.x - viewer.x;
+        const dy = transform.y - viewer.y;
+        if (dx * dx + dy * dy <= RADIUS * RADIUS) result.push(eid);
+      }
+      return result.sort((a, b) => a - b);
+    };
+
+    const previousVisible = new Map<number, Set<number>>();
+    server.step();
+    conns.forEach((conn, sessionIndex) => {
+      const expected = bruteVisible(viewerIds[sessionIndex]!);
+      const state = lastState(conn);
+      expect(state.full).toBe(true);
+      expect(sortedUpsertIds(state)).toEqual(expected);
+      previousVisible.set(sessionIndex, new Set(expected));
+      conn.clear();
+    });
+
+    for (let tickIndex = 0; tickIndex < 2; tickIndex += 1) {
+      const changed = new Set<number>();
+      for (let moveIndex = 0; moveIndex < 15; moveIndex += 1) {
+        const eid = spatialIds[(tickIndex * 15 + moveIndex * 7) % spatialIds.length]!;
+        if (!world.hasEntity(eid)) continue;
+        const space = spaces[next() % spaces.length]!;
+        const x = (next() % 220) - 110;
+        const y = (next() % 220) - 110;
+        world.updateTransform(eid, { x, y, space });
+        changed.add(eid);
+      }
+      const created = world.createEntity("prop", {
+        transform: { x: tickIndex, y: tickIndex, space: "alpha" },
+        components: [[PublicValue, 900 + tickIndex]],
+      });
+      changed.add(created);
+      const destroyed = spatialIds.pop();
+      if (destroyed !== undefined && world.hasEntity(destroyed)) {
+        world.destroyEntity(destroyed);
+      }
+
+      server.step();
+      conns.forEach((conn, sessionIndex) => {
+        const expected = bruteVisible(viewerIds[sessionIndex]!);
+        const expectedSet = new Set(expected);
+        const previous = previousVisible.get(sessionIndex)!;
+        const expectedRemove = [...previous]
+          .filter((eid) => !expectedSet.has(eid))
+          .sort((a, b) => a - b);
+        const expectedUpsert = expected
+          .filter((eid) => !previous.has(eid) || changed.has(eid))
+          .sort((a, b) => a - b);
+        if (expectedRemove.length === 0 && expectedUpsert.length === 0) {
+          expect(conn.parsed().filter((message) => message.type === "state")).toEqual([]);
+        } else {
+          const state = lastState(conn);
+          expect(state.full).toBeUndefined();
+          expect(state.remove).toEqual(expectedRemove);
+          expect(sortedUpsertIds(state)).toEqual(expectedUpsert);
+        }
+        previousVisible.set(sessionIndex, expectedSet);
+        conn.clear();
+      });
+    }
+  });
+
+  it("treats removeTransform as global visibility and hides transforms added far away", () => {
+    const server = makeServer(makeGame(), { viewRadius: 5 });
+    const world = server.world;
+    const alice = world.createEntity("hero", {
+      ownerKey: "alice",
+      transform: { x: 0, y: 0, space: "map" },
+      components: [[PublicValue, 1]],
+    });
+    const bob = world.createEntity("hero", {
+      ownerKey: "bob",
+      transform: { x: 100, y: 0, space: "map" },
+      components: [[PublicValue, 2]],
+    });
+    const drifter = world.createEntity("drifter", {
+      transform: { x: 3, y: 0, space: "map" },
+      components: [[PublicValue, 3]],
+    });
+    const aliceConn = new FakeConnection("alice");
+    const bobConn = new FakeConnection("bob");
+    join(server, aliceConn, "alice");
+    join(server, bobConn, "bob");
+    server.step();
+    expect(sortedUpsertIds(lastState(aliceConn))).toEqual([alice, drifter]);
+    expect(sortedUpsertIds(lastState(bobConn))).toEqual([bob]);
+    aliceConn.clear();
+    bobConn.clear();
+
+    // Removing the transform makes the entity global and visible to everyone.
+    expect(world.removeTransform(drifter)).toBe(true);
+    server.step();
+    const aliceState = lastState(aliceConn);
+    expect(aliceState.remove).toEqual([]);
+    expect(Object.keys(aliceState.upsert)).toEqual([String(drifter)]);
+    expect(aliceState.upsert[String(drifter)]).toEqual({
+      id: drifter,
+      kind: "drifter",
+      components: { PublicValue: 3 },
+    });
+    const bobState = lastState(bobConn);
+    expect(bobState.remove).toEqual([]);
+    expect(Object.keys(bobState.upsert)).toEqual([String(drifter)]);
+    expect(bobState.upsert[String(drifter)]).not.toHaveProperty("transform");
+    aliceConn.clear();
+    bobConn.clear();
+
+    // Adding a far transform removes it from both sessions' views.
+    world.setTransform(drifter, { x: 50, y: 50, space: "elsewhere" });
+    server.step();
+    expect(lastState(aliceConn).upsert).toEqual({});
+    expect(lastState(aliceConn).remove).toEqual([drifter]);
+    expect(lastState(bobConn).upsert).toEqual({});
+    expect(lastState(bobConn).remove).toEqual([drifter]);
+    aliceConn.clear();
+    bobConn.clear();
+
+    // Moving it near Alice makes it visible only to Alice via a delta upsert.
+    world.setTransform(drifter, { x: 4, y: 0, space: "map" });
+    server.step();
+    expect(lastState(aliceConn).remove).toEqual([]);
+    expect(Object.keys(lastState(aliceConn).upsert)).toEqual([String(drifter)]);
+    expect(bobConn.sent).toEqual([]);
+  });
+});

@@ -30,7 +30,7 @@ src/core/         World, entities, typed components, transforms, spatial hash, l
 src/game/         GameDefinition / GameContext / SessionInfo contracts (code-first game API)
 src/protocol/     Wire message types, zod inbound validation, outbound encoding
 src/persistence/  Snapshot serialize/validate/restore, MemoryWorldStore, FileWorldStore
-src/server/       WorldServer (authoritative runtime), WorldHost (ticker + autosave), WS gateway
+src/server/       WorldServer (authoritative runtime), WorldHost (ticker + autosave), WS gateway, OpsServer (HTTP health/metrics/admin)
 games/demo/       Minimal sample game (movement, orbs, score)
 games/survival/   Survival Island validation game (code-first TS; spec in docs/survival-validation.md)
 clients/web/      Single-file browser reference client (no build step)

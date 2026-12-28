@@ -40,7 +40,12 @@ within version 1 must not silently add or change fields. A client must send
   `maxMessageBytes` (default 65536), the server sends
   `error {code: "message_too_large"}` and closes the connection.
 - WebSocket control-frame ping/pong is a transport concern and separate from the
-  JSON `ping` / `pong` messages defined below.
+  JSON `ping` / `pong` messages defined below. The reference gateway pings every
+  `heartbeatIntervalMs` (default 30000, `0` disables) and terminates sockets that
+  do not answer with a control-frame pong; standard WebSocket stacks reply
+  automatically.
+- The reference gateway may enforce `maxConnections`; when full, new sockets are
+  closed with WebSocket close code 1013 ("try again later") before joining.
 
 ---
 

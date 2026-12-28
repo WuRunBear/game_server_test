@@ -632,9 +632,10 @@ export class WorldServer {
 
   private syncAll(): void {
     const snapshots = this.computeEntitySnapshots();
+    const globalIds = this.computeGlobalEntityIds(snapshots);
     for (const session of [...this.sessions.values()]) {
       try {
-        this.syncSession(session, snapshots);
+        this.syncSession(session, snapshots, globalIds);
       } catch (error) {
         this.logger.error("state sync threw for session", {
           sessionId: session.sessionId,
@@ -642,6 +643,15 @@ export class WorldServer {
         });
       }
     }
+  }
+
+  /** Entities without a transform are global and visible to every session. */
+  private computeGlobalEntityIds(snapshots: Map<EntityId, EntitySnapshot>): EntityId[] {
+    const globalIds: EntityId[] = [];
+    for (const [eid, snapshot] of snapshots) {
+      if (snapshot.transform === undefined) globalIds.push(eid);
+    }
+    return globalIds.sort((left, right) => left - right);
   }
 
   private computeEntitySnapshots(): Map<EntityId, EntitySnapshot> {
@@ -729,30 +739,44 @@ export class WorldServer {
     return { id: snapshot.id, kind: snapshot.kind, components };
   }
 
-  private syncSession(session: SessionState, snapshots: Map<EntityId, EntitySnapshot>): void {
+  private syncSession(
+    session: SessionState,
+    snapshots: Map<EntityId, EntitySnapshot>,
+    globalIds: EntityId[],
+  ): void {
     const radius = this.viewRadius;
-    const radiusSquared = radius === Infinity ? Infinity : radius * radius;
     const viewerTransform =
       session.entityId !== null ? snapshots.get(session.entityId)?.transform : undefined;
 
-    const visible = new Map<EntityId, { wire: WireEntity; version: number }>();
-    for (const [eid, snapshot] of snapshots) {
-      let isVisible = false;
-      if (eid === session.entityId) {
-        isVisible = true;
-      } else if (snapshot.transform === undefined) {
-        isVisible = true;
-      } else if (
-        viewerTransform !== undefined &&
-        snapshot.transform.space === viewerTransform.space
-      ) {
-        const dx = snapshot.transform.x - viewerTransform.x;
-        const dy = snapshot.transform.y - viewerTransform.y;
-        if (dx * dx + dy * dy <= radiusSquared) {
-          isVisible = true;
-        }
+    // Gather only the candidates this session can see: globals, its own entity,
+    // and spatial-index matches in the viewer's space/radius. This keeps the
+    // per-session cost O(candidates) instead of O(all entities).
+    const candidateIds = new Set<EntityId>(globalIds);
+    if (session.entityId !== null) {
+      candidateIds.add(session.entityId);
+    }
+    if (viewerTransform !== undefined) {
+      const spatialIds =
+        radius === Infinity
+          ? this.world.entitiesInSpace(viewerTransform.space)
+          : this.world.queryRadius(
+              viewerTransform.space,
+              viewerTransform.x,
+              viewerTransform.y,
+              radius,
+            );
+      for (const eid of spatialIds) {
+        candidateIds.add(eid);
       }
-      if (!isVisible) continue;
+    }
+
+    const visible = new Map<EntityId, { wire: WireEntity; version: number }>();
+    const sortedCandidateIds = [...candidateIds].sort((left, right) => left - right);
+    for (const eid of sortedCandidateIds) {
+      // The spatial index is kept in sync with World transforms; guard against
+      // stale index entries that have no snapshot.
+      const snapshot = snapshots.get(eid);
+      if (snapshot === undefined) continue;
       const wire = this.buildWireEntity(snapshot, session);
       if (wire !== null) {
         visible.set(eid, { wire, version: snapshot.version });

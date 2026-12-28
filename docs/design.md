@@ -93,6 +93,11 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
   - the viewer's own bound entity, always.
 - If a session has no bound transform (or no bound entity), it sees global
   entities plus its own bound entity only.
+- Spatial candidates come from the World spatial hash: per sync pass the server
+  precomputes global entity ids once, then per session calls
+  `world.queryRadius(space, x, y, viewRadius)` (or `world.entitiesInSpace(space)`
+  for `Infinity`) and unions the result with globals and the viewer's own entity.
+  Sync cost is O(candidates) per session instead of scanning all entities.
 - For each visible entity, the server builds a `WireEntity` containing `id`,
   `kind`, `transform` (if present), and replicated components:
   - `replicated: true` components always included;
@@ -174,6 +179,24 @@ See `docs/protocol.md` for message examples. Message types:
 Text frames are limited to `maxMessageBytes` (default 65536). `state` uses
 per-session deltas as described above, keyed by entity id (JSON object keys are
 strings).
+
+## Operations and connection hardening
+
+- **WsGateway** is still only a transport adapter:
+  - WebSocket control-frame heartbeat: every `heartbeatIntervalMs` (default
+    30000, `0` disables) the gateway pings each socket; a socket that misses its
+    pong is terminated and detached. This is independent of the JSON `ping`/`pong`
+    messages.
+  - `maxConnections` (default `0` = unlimited): excess sockets are closed with
+    code 1013 before joining the world server.
+- **OpsServer** (`src/server/ops-server.ts`) optionally exposes HTTP operations
+  on a separate port/host (default `127.0.0.1:3001`; `OPS_PORT=-1` disables):
+  - `GET /health` (public): liveness + world summary.
+  - `GET /metrics` (public): Prometheus text metrics (`pws_*`).
+  - `GET /status` (admin): running state, uptime, sessions, entities, saves.
+  - `POST /admin/save` (admin): flush a snapshot via `WorldHost.saveNow()`.
+  - Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>`; when no token
+    is configured they return `503 admin_disabled`. Tokens are never logged.
 
 ## Replication non-goals in v0
 

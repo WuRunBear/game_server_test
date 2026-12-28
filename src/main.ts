@@ -11,6 +11,12 @@
  *   VIEW_RADIUS              area-of-interest radius (default: 32 demo, 24 survival)
  *   SAVE_INTERVAL_TICKS      auto-save cadence in ticks (default 1200; 0 disables)
  *   MAX_COMMANDS_PER_TICK    per-participant command budget per tick (default 8)
+ *   MAX_CONNECTIONS          max concurrent WebSocket connections (0 = unlimited, default 0)
+ *   HEARTBEAT_INTERVAL_MS    WebSocket ping interval; 0 disables dead-client detection (default 30000)
+ *   OPS_PORT                 HTTP ops port; -1 disables, 0 picks an ephemeral port (default 3001)
+ *   OPS_HOST                 HTTP ops bind host (default 127.0.0.1)
+ *   ADMIN_TOKEN              optional bearer token enabling /status and /admin/save;
+ *                            when empty/absent admin endpoints are disabled
  */
 import { demoGame } from "../games/demo/index.js";
 import { survivalGame } from "../games/survival/index.js";
@@ -18,6 +24,7 @@ import { createLogger } from "./core/logger.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import { WorldHost } from "./server/host.js";
+import { OpsServer } from "./server/ops-server.js";
 import { WsGateway } from "./server/ws-gateway.js";
 
 function envInt(name: string, fallback: number): number {
@@ -33,6 +40,17 @@ function envNumber(name: string, fallback: number): number {
   if (raw === undefined || raw === "") return fallback;
   const parsed = Number(raw);
   if (Number.isNaN(parsed)) throw new Error(`Invalid ${name}: ${raw}`);
+  return parsed;
+}
+
+function parseOpsPort(raw: string | undefined): number {
+  if (raw === undefined || raw === "") return 3001;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || (parsed !== -1 && (parsed < 0 || parsed > 65535))) {
+    throw new Error(
+      `Invalid OPS_PORT: ${raw} (expected -1 to disable, 0 for an ephemeral port, or 1..65535)`,
+    );
+  }
   return parsed;
 }
 
@@ -54,6 +72,14 @@ async function main(): Promise<void> {
   const viewRadius = envNumber("VIEW_RADIUS", gameName === "survival" ? 24 : 32);
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
+  const maxConnections = envInt("MAX_CONNECTIONS", 0);
+  const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
+  const opsPort = parseOpsPort(process.env.OPS_PORT);
+  const opsHost = process.env.OPS_HOST ?? "127.0.0.1";
+  if (opsHost.length === 0) throw new Error("Invalid OPS_HOST: must be non-empty");
+  const rawAdminToken = process.env.ADMIN_TOKEN;
+  const adminToken =
+    rawAdminToken !== undefined && rawAdminToken.length > 0 ? rawAdminToken : undefined;
 
   const store = new FileWorldStore(dataDir);
   const host = await WorldHost.create({
@@ -73,6 +99,8 @@ async function main(): Promise<void> {
     server: host.server,
     port,
     host: hostname,
+    maxConnections,
+    heartbeatIntervalMs,
     logger: createLogger("ws-gateway"),
   });
   const address = await gateway.start();
@@ -87,19 +115,74 @@ async function main(): Promise<void> {
     resumedTick: host.tick,
   });
 
+  let ops: OpsServer | null = null;
+  if (opsPort === -1) {
+    log.info("ops server disabled", { reason: "OPS_PORT=-1" });
+  } else {
+    const candidate = new OpsServer({
+      host,
+      port: opsPort,
+      bindHost: opsHost,
+      ...(adminToken !== undefined ? { adminToken } : {}),
+      logger: createLogger("ops-server"),
+    });
+    try {
+      const opsAddress = await candidate.start();
+      ops = candidate;
+      log.info("ops server listening", {
+        host: opsAddress.host,
+        port: opsAddress.port,
+        adminEnabled: adminToken !== undefined,
+      });
+    } catch (err) {
+      try {
+        await candidate.close();
+      } catch {
+        // best effort
+      }
+      try {
+        await gateway.close();
+      } catch {
+        // best effort
+      }
+      try {
+        await host.stop();
+      } catch {
+        // best effort
+      }
+      throw err;
+    }
+  }
+
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info("shutting down", { signal });
+    let failure: unknown = null;
+    try {
+      if (ops !== null) await ops.close();
+    } catch (err) {
+      failure = err;
+    }
     try {
       await gateway.close();
-      await host.stop();
-      log.info("shutdown complete", { worldId, tick: host.tick, saves: host.saves });
     } catch (err) {
-      log.error("shutdown failed", { error: err instanceof Error ? err.stack : String(err) });
-      process.exitCode = 1;
+      if (failure === null) failure = err;
     }
+    try {
+      await host.stop();
+    } catch (err) {
+      if (failure === null) failure = err;
+    }
+    if (failure !== null) {
+      log.error("shutdown failed", {
+        error: failure instanceof Error ? failure.stack : String(failure),
+      });
+      process.exitCode = 1;
+      return;
+    }
+    log.info("shutdown complete", { worldId, tick: host.tick, saves: host.saves });
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));

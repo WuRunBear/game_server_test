@@ -22,7 +22,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 197 unit/integration/e2e tests (vitest)
+pnpm test          # 216 unit/integration/e2e tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -49,6 +49,24 @@ Environment for `pnpm start`:
 | `VIEW_RADIUS` | `24` survival / `32` demo | Interest radius in world units |
 | `SAVE_INTERVAL_TICKS` | `1200` | Auto-save cadence in ticks (`0` disables) |
 | `MAX_COMMANDS_PER_TICK` | `8` | Per-participant command budget between ticks |
+| `MAX_CONNECTIONS` | `0` | Max concurrent WebSocket connections (`0` = unlimited) |
+| `HEARTBEAT_INTERVAL_MS` | `30000` | Server WebSocket ping interval; dead clients terminated (`0` disables) |
+| `OPS_PORT` | `3001` | HTTP ops port; `-1` disables ops server, `0` picks ephemeral port |
+| `OPS_HOST` | `127.0.0.1` | HTTP ops bind address (health/metrics/admin) |
+| `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
+
+### HTTP ops endpoints
+
+When `OPS_PORT` is enabled the server exposes a small read/ops HTTP surface on
+`OPS_HOST` (default loopback only):
+
+```bash
+curl http://127.0.0.1:3001/health    # public liveness + world summary
+curl http://127.0.0.1:3001/metrics   # Prometheus text metrics (pws_*)
+# Admin (requires ADMIN_TOKEN):
+curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save
+```
 
 ## Survival Island at a glance
 

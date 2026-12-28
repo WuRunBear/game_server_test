@@ -19,6 +19,10 @@ export interface WsGatewayOptions {
   path?: string;
   /** Maximum inbound frame size enforced by ws (default 65536). */
   maxPayloadBytes?: number;
+  /** Maximum concurrent sockets; 0 means unlimited (default 0). */
+  maxConnections?: number;
+  /** Protocol-level heartbeat interval in ms; 0 disables (default 30000). */
+  heartbeatIntervalMs?: number;
   logger?: Logger;
 }
 
@@ -27,16 +31,25 @@ export interface WsGatewayAddress {
   port: number;
 }
 
+interface TrackedSocket {
+  connection: ClientConnection;
+  alive: boolean;
+  detached: boolean;
+}
+
 export class WsGateway {
   private readonly server: WorldServer;
   private readonly host: string;
   private readonly port: number;
   private readonly path?: string;
   private readonly maxPayloadBytes: number;
+  private readonly maxConnections: number;
+  private readonly heartbeatIntervalMs: number;
   private readonly logger: Logger;
   private wss: WebSocketServer | null = null;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
   private nextConnId = 1;
-  private readonly sockets = new Map<WebSocket, ClientConnection>();
+  private readonly sockets = new Map<WebSocket, TrackedSocket>();
 
   constructor(options: WsGatewayOptions) {
     if (options === null || typeof options !== "object" || !options.server) {
@@ -54,7 +67,26 @@ export class WsGateway {
       throw new Error(`WsGateway: maxPayloadBytes must be a positive integer, got ${String(maxPayload)}`);
     }
     this.maxPayloadBytes = maxPayload;
+    const maxConnections = options.maxConnections ?? 0;
+    if (!Number.isInteger(maxConnections) || maxConnections < 0) {
+      throw new Error(
+        `WsGateway: maxConnections must be an integer >= 0, got ${String(maxConnections)}`,
+      );
+    }
+    this.maxConnections = maxConnections;
+    const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 30000;
+    if (!Number.isInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 0) {
+      throw new Error(
+        `WsGateway: heartbeatIntervalMs must be an integer >= 0 (0 disables), got ${String(heartbeatIntervalMs)}`,
+      );
+    }
+    this.heartbeatIntervalMs = heartbeatIntervalMs;
     this.logger = options.logger ?? createLogger("ws-gateway");
+  }
+
+  /** Number of tracked client sockets attached to the gateway. */
+  get clientCount(): number {
+    return this.sockets.size;
   }
 
   /** Begin listening. Resolves with the bound address (port 0 -> actual port). */
@@ -69,6 +101,10 @@ export class WsGateway {
     this.wss = wss;
 
     wss.on("connection", (ws) => this.onConnection(ws));
+    wss.on("close", () => {
+      this.stopHeartbeat();
+      if (this.wss === wss) this.wss = null;
+    });
 
     await new Promise<void>((resolve, reject) => {
       const onListening = () => {
@@ -87,6 +123,10 @@ export class WsGateway {
     if (!addr || typeof addr === "string") {
       throw new Error("WsGateway: server did not report a TCP address");
     }
+    if (this.heartbeatIntervalMs > 0) {
+      this.heartbeatTimer = setInterval(() => this.heartbeatTick(), this.heartbeatIntervalMs);
+      this.heartbeatTimer.unref?.();
+    }
     return { host: addr.address, port: addr.port };
   }
 
@@ -95,6 +135,7 @@ export class WsGateway {
     const wss = this.wss;
     if (!wss) return;
     this.wss = null;
+    this.stopHeartbeat();
     for (const ws of this.sockets.keys()) {
       try {
         ws.terminate();
@@ -116,7 +157,61 @@ export class WsGateway {
     return { host: addr.address, port: addr.port };
   }
 
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private heartbeatTick(): void {
+    for (const [ws, tracked] of this.sockets) {
+      if (!tracked.alive) {
+        this.logger.warn("terminating unresponsive websocket client", {
+          connectionId: tracked.connection.id,
+        });
+        try {
+          ws.terminate();
+        } catch {
+          // best effort
+        }
+        continue;
+      }
+      tracked.alive = false;
+      try {
+        ws.ping();
+      } catch (err) {
+        this.logger.warn("failed to ping websocket client; terminating", {
+          connectionId: tracked.connection.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        try {
+          ws.terminate();
+        } catch {
+          // best effort
+        }
+      }
+    }
+  }
+
   private onConnection(ws: WebSocket): void {
+    if (this.maxConnections > 0 && this.sockets.size >= this.maxConnections) {
+      this.logger.warn("rejecting websocket connection: maxConnections reached", {
+        maxConnections: this.maxConnections,
+      });
+      ws.on("error", (err) => {
+        this.logger.warn("websocket rejected client error", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+      try {
+        ws.close(1013, "try again later");
+      } catch {
+        ws.terminate();
+      }
+      return;
+    }
+
     const id = `c${this.nextConnId++}`;
     const connection: ClientConnection = {
       id,
@@ -135,8 +230,13 @@ export class WsGateway {
         }
       },
     };
-    this.sockets.set(ws, connection);
+    const tracked: TrackedSocket = { connection, alive: true, detached: false };
+    this.sockets.set(ws, tracked);
     this.server.attachConnection(connection);
+
+    ws.on("pong", () => {
+      tracked.alive = true;
+    });
 
     ws.on("message", (data: RawData, isBinary: boolean) => {
       if (isBinary) {
@@ -155,6 +255,8 @@ export class WsGateway {
     });
 
     ws.on("close", () => {
+      if (tracked.detached) return;
+      tracked.detached = true;
       this.sockets.delete(ws);
       try {
         this.server.detachConnection(connection);
