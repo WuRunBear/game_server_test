@@ -1,23 +1,19 @@
 import { bounded, fields } from "./survival.js";
 import { suitability, terrainOf, waterDay, type Cell } from "./habitat.js";
+import { draw } from "./environment.js";
+import { createFoxes, type FoxSave } from "./foxes.js";
 
 export type { Cell } from "./habitat.js";
-type Events = { rain: number; births: number; deaths: number; moves: number };
-export interface EcologySave {
-  version: 2;
+type RabbitEvents = { rain: number; births: number; deaths: number; moves: number };
+const initialHunt = Object.freeze({ kills: 0, foxBirths: 0, foxDeaths: 0, foxMoves: 0 });
+type Events = RabbitEvents & Record<keyof typeof initialHunt, number>;
+export interface EcologySave extends FoxSave {
+  version: 3;
   seed: number;
   cols: number;
   day: number;
   events: Events;
   cells: Cell[];
-}
-
-// Each draw belongs to a particular place and day. Observers never consume randomness.
-function draw(seed: number, day: number, index: number) {
-  let n = seed ^ Math.imul(day, 0x9e3779b1) ^ Math.imul(index + 1, 0x85ebca77);
-  n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
-  n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
-  return (n ^ (n >>> 16)) >>> 0;
 }
 
 const seasons = [
@@ -45,16 +41,24 @@ function initial(seed: number, cols: number, i: number): Cell {
 }
 
 function restore(value: object, seed: number, cols: number, day: number, initial: Cell[]) {
-  type Legacy = Omit<EcologySave, "version" | "cells"> & { version: 1; cells: [number, number, number, number][] };
+  type Legacy = Omit<EcologySave, "version" | "cells" | "events" | keyof FoxSave> & {
+    version: 1 | 2; cells: ([number, number, number, number] | Cell)[]; events: RabbitEvents;
+  };
   const saved = value as Legacy | EcologySave;
-  if (!fields(saved, "version", "seed", "cols", "day", "events", "cells") ||
-      (saved.version !== 1 && saved.version !== 2) ||
+  const modern = saved?.version === 3;
+  if (!fields(saved, "version", "seed", "cols", "day", "events", "cells", ...(modern ? ["foxes", "nextFoxId"] : [])) ||
+      (saved.version !== 1 && saved.version !== 2 && !modern) ||
       saved.seed !== seed || saved.cols !== cols || saved.day !== day ||
       !Array.isArray(saved.cells) || saved.cells.length !== initial.length ||
-      !fields(saved.events, "rain", "births", "deaths", "moves") ||
+      !fields(saved.events, "rain", "births", "deaths", "moves", ...(modern ? Object.keys(initialHunt) : [])) ||
       !bounded(saved.events.rain, 0, 100) || !bounded(saved.events.births, 0, initial.length) ||
       !bounded(saved.events.deaths, 0, initial.length * 100) || !bounded(saved.events.moves, 0, initial.length * 100)) {
     throw new Error("Invalid ecology save");
+  }
+  if (modern && (!Array.isArray(saved.foxes) || !bounded(saved.events.foxBirths, 0, saved.foxes.length) ||
+      !bounded(saved.events.foxDeaths, 0, initial.length) || !bounded(saved.events.foxMoves, 0, initial.length) ||
+      !bounded(saved.events.kills, 0, Math.min(saved.events.deaths, saved.foxes.length - saved.events.foxBirths)))) {
+    throw new Error("Invalid ecology hunt");
   }
   for (let i = 0; i < initial.length; i++) {
     const row = saved.cells[i];
@@ -64,15 +68,17 @@ function restore(value: object, seed: number, cols: number, day: number, initial
         (row.length === 5 && !bounded(row[4], 0, row[0] ? 100 : 0))) throw new Error("Invalid ecology cell");
     initial[i] = [row[0], row[1], row[2], row[3], row.length === 5 ? row[4] : 0];
   }
-  return { ...saved.events };
+  return { events: modern ? { ...saved.events } : { ...saved.events, ...initialHunt },
+    pack: modern ? saved : undefined };
 }
 
 // Store only daily state. Reconstruct the drainage graph and other scratch space on load.
 export function createEcology(seed: number, cols: number, day: number, saved?: object) {
   const cells = Array.from({ length: cols * cols }, (_, i) => initial(seed, cols, i));
-  let events: Events = saved === undefined ? { rain: 0, births: 0, deaths: 0, moves: 0 }
-    : restore(saved, seed, cols, day, cells);
+  const loaded = saved === undefined ? undefined : restore(saved, seed, cols, day, cells);
+  let events: Events = loaded?.events ?? { rain: 0, births: 0, deaths: 0, moves: 0, ...initialHunt };
   const land = terrainOf(cells, cols);
+  const foxes = createFoxes(seed, cells, land, loaded?.pack);
   const ratings = new Uint8Array(cells.length);
   for (const { i, cover } of land) ratings[i] = suitability(cells[i]!, cover);
   const runoff = new Int32Array(cells.length);
@@ -111,7 +117,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
     }
 
     // Decide against the same post-feeding state, then transfer each group once.
-    const score = (j: number) => ratings[j]! - 5 * cells[j]![3];
+    const score = (j: number) => ratings[j]! - 5 * cells[j]![3] - (foxes.present(j) ? 16 : 0);
     for (const { i, neighbours } of land) {
       const count = cells[i]![3];
       if (!count) continue;
@@ -123,7 +129,8 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
       moves += leaving;
     }
     for (const { i } of land) cells[i]![3] += migration[i]!;
-    events = { rain: Math.round(rainfall / land.length), births, deaths, moves };
+    const hunt = foxes.advance(day);
+    events = { rain: Math.round(rainfall / land.length), births, deaths: deaths + hunt.kills, moves, ...hunt };
   }
 
   return {
@@ -131,9 +138,11 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
       if (!Number.isSafeInteger(target) || target < day) throw new Error("Invalid ecology day");
       while (day < target) advanceDay();
     },
-    view: () => ({ day, season: climate(day).name, ...events }),
+    view: () => ({ day, season: climate(day).name, ...events, foxes: foxes.count() }),
+    fox: foxes.at,
     cell: (i: number): Readonly<Cell> => cells[i]!,
     suitability: (i: number) => ratings[i]!,
-    save: (): EcologySave => ({ version: 2, seed, cols, day, events: { ...events }, cells: cells.map(c => [...c]) }),
+    save: (): EcologySave => ({ version: 3, seed, cols, day, events: { ...events },
+      cells: cells.map(c => [...c]), ...foxes.save() }),
   };
 }

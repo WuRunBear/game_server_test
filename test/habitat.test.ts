@@ -66,6 +66,7 @@ test("a low point holds water and loses cover while flooding lowers the local ra
 
 test("standing water alone can change grazing and migration with identical weather and founders", () => {
   const seed = wilds.create({ tick: 0, playerIds: [] }).save();
+  seed.foxes = [];
   const land = terrainOf(seed.cells, seed.cols);
   const sheltered = new Set(land.filter(site => site.cover === 100).map(site => site.i));
   const home = land.find(site => sheltered.has(site.i) && site.slope <= 6 &&

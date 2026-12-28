@@ -15,18 +15,22 @@ import { World } from "../src/world.js";
 const worldId = "wilds-test";
 type Habitat = EntityView & {
   elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
+  fox: { id: number; age: number; energy: number } | null;
 };
 type View = { snapshot: Snapshot; self: { terrain: "land" | "sea"; cellId: string | null } };
 type Reply = ({ type: "welcome"; playerId: string; token: string } & View)
   | ({ type: "state" } & View) | { type: "error"; code: string };
 
-function checkView({ snapshot, self }: View, observer: string) {
+function checkView({ snapshot, self }: View, observer: string, saved: EcologySave) {
   assert.equal(snapshot.game?.id, "wilds");
-  const state = snapshot.game.state as { size: number; cols: number; day: number; season: unknown };
-  assert.equal(state.size, 3200);
-  assert.equal(state.cols, 32);
-  assert.equal(state.day, Math.floor(snapshot.tick / 1200));
-  assert(Object.hasOwn(state, "season"));
+  const state = snapshot.game.state as EcologySave["events"] & { season: string };
+  assert.equal(typeof state.season, "string");
+  assert.deepEqual(state, {
+    size: 3200, cols: 32, day: Math.floor(snapshot.tick / 1200), season: state.season,
+    foxes: saved.foxes.length, ...saved.events,
+  });
+  for (const n of [state.kills, state.foxBirths, state.foxDeaths, state.foxMoves]) assert(Number.isInteger(n) && n >= 0);
+  assert(state.kills <= state.deaths && state.foxBirths <= saved.foxes.length);
   const here = snapshot.players.find(p => p.id === observer)!;
   const cells = snapshot.entities as Habitat[];
   const byId = new Map(cells.map(cell => [cell.id, cell]));
@@ -34,10 +38,14 @@ function checkView({ snapshot, self }: View, observer: string) {
   for (const cell of cells) {
     assert.equal(cell.kind, "habitat");
     assert(cell.x % 100 === 50 && cell.y % 100 === 50);
-    assert.equal(cell.id, "h" + (Math.floor(cell.y / 100) * 32 + Math.floor(cell.x / 100)));
+    const index = Math.floor(cell.y / 100) * 32 + Math.floor(cell.x / 100);
+    assert.equal(cell.id, "h" + index);
     assert(Math.hypot(cell.x - here.x, cell.y - here.y) <= 240);
     assert([cell.elevation, cell.moisture, cell.grass, cell.rabbits].every(Number.isFinite));
     for (const n of [cell.surface, cell.suitability]) assert(Number.isInteger(n) && n >= 0 && n <= 100);
+    assert.deepEqual(saved.cells[index], [cell.elevation, cell.moisture, cell.grass, cell.rabbits, cell.surface]);
+    const fox = saved.foxes.find(f => f.cell === index);
+    assert.deepEqual(cell.fox, fox ? { id: fox.id, age: fox.age, energy: fox.energy } : null);
   }
   if (self.terrain === "land") assert(self.cellId && byId.has(self.cellId));
   else assert(self.terrain === "sea" && self.cellId === null);
@@ -104,13 +112,21 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
       return { ...active, store };
     }
 
+    // One fox for each exclusive view, one in the overlap and one outside both.
+    const initial = new World(worldId, undefined, wilds).save();
+    assert(initial.version === 2);
+    const start = initial.game.state as EcologySave;
+    const locations = [16 * 32 + 15, 16 * 32 + 19, 16 * 32 + 16, 12 * 32 + 16];
+    start.foxes = locations.map((cell, i) => ({ id: 10 + i, cell, age: 3 + i, energy: 70 + i }));
+    start.nextFoxId = 20;
+    await new FileStore(dir, worldId).save(initial);
     const live = await boot();
     const a = await joinWilds(live.port, t.signal);
     const b = await joinWilds(live.port, t.signal);
     assert.deepEqual(a.snapshot.players, [{ id: a.playerId, x: 1600, y: 1600 }]);
     assert.equal(a.self.terrain, "land");
     assert.equal(b.snapshot.players.length, 2);
-    assert.deepEqual(checkView(a, a.playerId), checkView(b, b.playerId));
+    assert.deepEqual(checkView(a, a.playerId, start), checkView(b, b.playerId, start));
 
     const edge = await a.walkTo(1840);
     assert.equal(edge.snapshot.players.length, 2);
@@ -121,7 +137,12 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.equal(home.snapshot.onlineCount, 2);
     assert.deepEqual(far.snapshot.players, [{ id: a.playerId, x: 1845, y: 1600 }]);
     assert.deepEqual(home.snapshot.players, [{ id: b.playerId, x: 1600, y: 1600 }]);
-    checkOverlap(checkView(far, a.playerId), checkView(home, b.playerId));
+    const distant = checkView(far, a.playerId, start);
+    const origin = checkView(home, b.playerId, start);
+    checkOverlap(distant, origin);
+    const ids = (view: Map<string, Habitat>) => new Set([...view.values()].flatMap(c => c.fox ? [c.fox.id] : []));
+    assert.deepEqual(ids(origin), new Set([10, 12]));
+    assert.deepEqual(ids(distant), new Set([11, 12]));
 
     a.socket.close();
     b.socket.close();
@@ -129,6 +150,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     await live.close();
     const before = await live.store.load();
     assert(before?.version === 2 && before.size === 3200);
+    assert.deepEqual(before.game.state, start);
     const expected = new World(worldId, structuredClone(before), wilds);
     const elapsed = 6 * 1200;
     expected.advanceEmpty(elapsed);
@@ -155,15 +177,11 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.equal(resident.playerId, b.playerId);
     assert.deepEqual(visitor.snapshot.players, far.snapshot.players);
     assert.deepEqual(resident.snapshot.players, home.snapshot.players);
-    const west = checkView(resident, resident.playerId);
-    const east = checkView(visitor, visitor.playerId);
-    checkOverlap(west, east);
     const saved = after.game.state as EcologySave;
-    assert.equal(saved.version, 2);
+    assert.equal(saved.version, 3);
+    const west = checkView(resident, resident.playerId, saved);
+    const east = checkView(visitor, visitor.playerId, saved);
+    checkOverlap(west, east);
     const visible = [...west.values(), ...east.values()];
     assert(visible.some(cell => cell.surface > 0), "Expected standing water after the rainy days");
-    for (const cell of visible) {
-      assert.deepEqual(saved.cells[Number(cell.id.slice(1))],
-        [cell.elevation, cell.moisture, cell.grass, cell.rabbits, cell.surface]);
-    }
   });

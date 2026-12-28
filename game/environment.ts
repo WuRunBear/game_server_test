@@ -12,6 +12,14 @@ export function weatherSeed(worldId: string): number {
   return seed >>> 0;
 }
 
+// Each draw belongs to one place or individual on one day, independent of observers.
+export function draw(seed: number, day: number, index: number) {
+  let n = seed ^ Math.imul(day, 0x9e3779b1) ^ Math.imul(index + 1, 0x85ebca77);
+  n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
+  n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
+  return (n ^ (n >>> 16)) >>> 0;
+}
+
 function rainStart(seed: number, day: number): number {
   // A stride from 1 to 30 visits all 31 possible start times before repeating.
   seed >>>= 0;

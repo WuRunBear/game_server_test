@@ -83,8 +83,41 @@ test("drought, recovery and grazing have distinct effects in paired islands with
   assert(sum(samples[90]!, 3) > sum(samples[81]!, 3));
 });
 
+test("day-by-day predator and prey changes account for births, deaths and individual movements", () => {
+  const island = start();
+  let previous = island.save();
+  let totalKills = 0;
+  for (let day = 1; day <= 160; day++) {
+    island.advanceEmpty((day - 1) * CYCLE, day * CYCLE);
+    const state = island.save();
+    const { kills, births, deaths, foxBirths, foxDeaths } = state.events;
+    totalKills += kills;
+    assert(kills <= deaths && kills <= previous.foxes.length);
+    assert.equal(sum(state, 3), sum(previous, 3) + births - deaths);
+    assert.equal(state.foxes.length, previous.foxes.length + foxBirths - foxDeaths);
+    assert.equal(state.nextFoxId, previous.nextFoxId + foxBirths);
+    assert.equal(new Set(state.foxes.map(f => f.cell)).size, state.foxes.length);
+    const last = new Map(previous.foxes.map(f => [f.id, f]));
+    for (const fox of state.foxes) {
+      const from = last.get(fox.id);
+      if (!from) {
+        assert(fox.id >= previous.nextFoxId && fox.id < state.nextFoxId);
+        assert.equal(fox.age, 0);
+        continue;
+      }
+      assert.equal(fox.age, from.age + 1);
+      const dx = Math.abs(fox.cell % state.cols - from.cell % state.cols);
+      const dy = Math.abs(Math.floor(fox.cell / state.cols) - Math.floor(from.cell / state.cols));
+      assert(dx + dy <= 1);
+    }
+    previous = state;
+  }
+  assert(totalKills > 0 && previous.foxes.some(fox => fox.age < 120));
+});
+
 test("a founding group can disperse at most one land cell on a single day", () => {
   const saved = start().save();
+  saved.foxes = [];
   for (const cell of saved.cells) {
     cell[3] = 0;
     if (cell[0]) cell[2] = 80;
@@ -106,7 +139,7 @@ test("terrain, seed, clock, event totals and cell domains are validated on load"
   const reload = (saved: object) => start("wilds", 0, saved);
   const original = reload(record);
   for (const change of [
-    { version: 3 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
+    { version: 4 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
     { events: null }, { events: { ...record.events, deaths: -1 } },
   ]) assert.throws(() => reload({ ...record, ...change }), /ecology/);
   for (const bad of [[0, 0, 0, 1], [1, 1, 1, 1], null, [0, NaN, 0, 0], [0, 0, 0]]) {
