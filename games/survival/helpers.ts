@@ -9,6 +9,7 @@ import type { GameContext } from "../../src/game/definition.js";
 import {
   ActionCooldowns,
   Campfire,
+  Chest,
   Corpse,
   Dead,
   EnemyBrain,
@@ -18,8 +19,10 @@ import {
   Inventory,
   Needs,
   PlayerInfo,
+  SpawnPoint,
   type ActionCooldownsComponent,
   type CampfireComponent,
+  type ChestComponent,
   type CorpseComponent,
   type DeadComponent,
   type EnemyBrainComponent,
@@ -38,20 +41,25 @@ import {
   isEnemyKind,
   PLAYER_RESPAWN_TICKS,
   RABBIT_MIN_PLAYER_DISTANCE,
+  WALL_HALF_EXTENT,
   WOLF_MIN_PLAYER_DISTANCE,
   WOLF_SPAWN_COUNT,
   type EnemyKind,
 } from "./content.js";
 import { cloneInventory, cloneSlot, createEmptyInventory } from "./inventory.js";
 import {
+  canStepOnto,
+  clampToMap,
   hash32,
   MAP_SEED,
   DEFAULT_SPACE,
+  PLAYER_RADIUS,
   planAnimalSpawns,
   planRabbitSpawns,
   planWolfSpawns,
   SURVIVAL_MAP,
   tileKeyAtPosition,
+  type IslandMap,
   type Vec2,
 } from "./map.js";
 import type { Transform } from "../../src/core/types.js";
@@ -353,6 +361,135 @@ export function nearestCorpse(
   return best;
 }
 
+export interface NearbyChest {
+  eid: EntityId;
+  chest: ChestComponent;
+  transform: Transform;
+  distance: number;
+}
+
+/** Nearest chest entity (kind "chest" with a Chest component) in range. */
+export function nearestChest(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+): NearbyChest | null {
+  let best: NearbyChest | null = null;
+  for (const eid of world.findByKind("chest")) {
+    const chest = world.getComponent(eid, Chest);
+    if (!chest) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== space) continue;
+    const distance = Math.hypot(transform.x - x, transform.y - y);
+    if (distance > maxDistance) continue;
+    if (
+      best === null ||
+      distance < best.distance ||
+      (distance === best.distance && eid < best.eid)
+    ) {
+      best = {
+        eid,
+        chest: {
+          slots: Array.isArray(chest.slots)
+            ? chest.slots.map((slot) => (slot ? cloneSlot(slot) : null))
+            : [],
+        },
+        transform: { ...transform },
+        distance,
+      };
+    }
+  }
+  return best;
+}
+
+export interface NearbyBed {
+  eid: EntityId;
+  transform: Transform;
+  distance: number;
+}
+
+/** Nearest bed entity in range (same space, distance then ascending eid). */
+export function nearestBed(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+): NearbyBed | null {
+  let best: NearbyBed | null = null;
+  for (const eid of world.findByKind("bed")) {
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== space) continue;
+    const distance = Math.hypot(transform.x - x, transform.y - y);
+    if (distance > maxDistance) continue;
+    if (
+      best === null ||
+      distance < best.distance ||
+      (distance === best.distance && eid < best.eid)
+    ) {
+      best = { eid, transform: { ...transform }, distance };
+    }
+  }
+  return best;
+}
+
+export type StructureKind = "wall" | "chest" | "bed" | "campfire";
+
+const STRUCTURE_KINDS: readonly StructureKind[] = ["wall", "chest", "bed", "campfire"];
+
+export interface NearbyStructure {
+  eid: EntityId;
+  kind: StructureKind;
+  transform: Transform;
+  distance: number;
+}
+
+/** Nearest structure (wall/chest/bed/campfire) in range, distance then eid. */
+export function nearestStructure(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+): NearbyStructure | null {
+  let best: NearbyStructure | null = null;
+  for (const kind of STRUCTURE_KINDS) {
+    for (const eid of world.findByKind(kind)) {
+      const transform = world.getTransform(eid);
+      if (!transform || transform.space !== space) continue;
+      const distance = Math.hypot(transform.x - x, transform.y - y);
+      if (distance > maxDistance) continue;
+      if (
+        best === null ||
+        distance < best.distance ||
+        (distance === best.distance && eid < best.eid)
+      ) {
+        best = { eid, kind, transform: { ...transform }, distance };
+      }
+    }
+  }
+  return best;
+}
+
+/** Player's custom spawn point when set and valid; null falls back to default. */
+export function getPlayerSpawnPoint(
+  world: World,
+  eid: EntityId,
+): { x: number; y: number; space: string } | null {
+  const spawnPoint = world.getComponent(eid, SpawnPoint);
+  if (!spawnPoint) return null;
+  if (
+    !isFiniteNumber(spawnPoint.x) ||
+    !isFiniteNumber(spawnPoint.y) ||
+    typeof spawnPoint.space !== "string"
+  ) {
+    return null;
+  }
+  return { x: spawnPoint.x, y: spawnPoint.y, space: spawnPoint.space };
+}
+
 /** Living rabbits (entities kind "rabbit" with Health > 0). */
 export function countLivingRabbits(world: World): number {
   let count = 0;
@@ -540,4 +677,97 @@ export function spawnEnemy(
 export function deterministicWanderDirection(eid: EntityId, tick: number): Vec2 {
   const angle = (hash32(eid, tick, MAP_SEED) / 4294967296) * Math.PI * 2;
   return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+// ---------------------------------------------------------------------------
+// Wall collision
+// ---------------------------------------------------------------------------
+
+function wallFootprintBlocks(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  radius: number,
+  ignored: ReadonlySet<EntityId>,
+  ignoreEid?: EntityId,
+): boolean {
+  for (const wallEid of world.findByKind("wall")) {
+    if (wallEid === ignoreEid || ignored.has(wallEid)) continue;
+    const transform = world.getTransform(wallEid);
+    if (!transform || transform.space !== space) continue;
+    if (
+      Math.abs(x - transform.x) <= WALL_HALF_EXTENT + radius &&
+      Math.abs(y - transform.y) <= WALL_HALF_EXTENT + radius
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const NO_IGNORED_WALLS: ReadonlySet<EntityId> = new Set();
+
+/**
+ * Whether position (x, y) with `radius` overlaps any wall AABB in `space`.
+ * Walls are square footprints of half extent WALL_HALF_EXTENT (0.45).
+ */
+export function isBlockedByWalls(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  radius: number = PLAYER_RADIUS,
+  ignoreEid?: EntityId,
+): boolean {
+  return wallFootprintBlocks(world, space, x, y, radius, NO_IGNORED_WALLS, ignoreEid);
+}
+
+/**
+ * Move an entity with combined map/tide collision and wall collision:
+ * try the full displacement; when blocked by either map/tide or walls try
+ * X-only then Y-only sliding; otherwise stay. Entities whose current center is
+ * already inside a wall footprint (e.g. a wall moved onto them) may escape by
+ * ignoring the wall(s) containing their current center; walls never trap them.
+ */
+export function moveWithEntityCollision(
+  world: World,
+  eid: EntityId,
+  space: string,
+  map: IslandMap,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  radius: number = PLAYER_RADIUS,
+  tick: number = 0,
+): Vec2 {
+  const start = clampToMap(map, x, y, radius);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return start;
+  if (dx === 0 && dy === 0) return start;
+
+  const escapingWalls = new Set<EntityId>();
+  for (const wallEid of world.findByKind("wall")) {
+    if (wallEid === eid) continue;
+    const transform = world.getTransform(wallEid);
+    if (!transform || transform.space !== space) continue;
+    if (
+      Math.abs(start.x - transform.x) <= WALL_HALF_EXTENT &&
+      Math.abs(start.y - transform.y) <= WALL_HALF_EXTENT
+    ) {
+      escapingWalls.add(wallEid);
+    }
+  }
+
+  const canOccupy = (nx: number, ny: number): boolean => {
+    if (!canStepOnto(map, start.x, start.y, nx, ny, radius, tick)) return false;
+    return !wallFootprintBlocks(world, space, nx, ny, radius, escapingWalls, eid);
+  };
+
+  const targetX = start.x + dx;
+  const targetY = start.y + dy;
+  if (canOccupy(targetX, targetY)) return { x: targetX, y: targetY };
+  if (dx !== 0 && canOccupy(targetX, start.y)) return { x: targetX, y: start.y };
+  if (dy !== 0 && canOccupy(start.x, targetY)) return { x: start.x, y: targetY };
+  return start;
 }

@@ -347,6 +347,43 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** Clamp a starting position inside the map bounds for an entity of `radius`. */
+export function clampToMap(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number = PLAYER_RADIUS,
+): Vec2 {
+  const safeX = clamp(Number.isFinite(x) ? x : 0, radius, map.width - radius);
+  const safeY = clamp(Number.isFinite(y) ? y : 0, radius, map.height - radius);
+  return { x: safeX, y: safeY };
+}
+
+/**
+ * Whether a single step from (fromX, fromY) to (toX, toY) is allowed by the
+ * map/tide collision rules (water, bounds, high-tide flooding with the flood
+ * escape rule for an entity already standing in shallow flood).
+ */
+export function canStepOnto(
+  map: IslandMap,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  radius: number = PLAYER_RADIUS,
+  tick: number = 0,
+): boolean {
+  if (isPositionWalkableAtTime(map, toX, toY, radius, tick)) return true;
+  const start = clampToMap(map, fromX, fromY, radius);
+  const escapingFlood =
+    tideAtTick(tick).level === "high" &&
+    !isPositionWalkableAtTime(map, start.x, start.y, radius, tick) &&
+    isPositionWaterFree(map, start.x, start.y, radius) &&
+    positionTouchesFlood(map, start.x, start.y, radius, tick);
+  if (escapingFlood) return isPositionWaterFree(map, toX, toY, radius);
+  return false;
+}
+
 /**
  * Move a point by (dx, dy) with grid collision: try the full step; when blocked
  * try X-only then Y-only sliding; otherwise stay. Positions are clamped inside
@@ -368,21 +405,13 @@ export function moveWithCollision(
   radius: number = PLAYER_RADIUS,
   tick: number = 0,
 ): Vec2 {
-  const safeX = clamp(Number.isFinite(x) ? x : 0, radius, map.width - radius);
-  const safeY = clamp(Number.isFinite(y) ? y : 0, radius, map.height - radius);
-  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { x: safeX, y: safeY };
-  if (dx === 0 && dy === 0) return { x: safeX, y: safeY };
+  const start = clampToMap(map, x, y, radius);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return start;
+  if (dx === 0 && dy === 0) return start;
 
-  const escapingFlood =
-    tideAtTick(tick).level === "high" &&
-    !isPositionWalkableAtTime(map, safeX, safeY, radius, tick) &&
-    isPositionWaterFree(map, safeX, safeY, radius) &&
-    positionTouchesFlood(map, safeX, safeY, radius, tick);
-  const canOccupy = (nx: number, ny: number): boolean => {
-    if (isPositionWalkableAtTime(map, nx, ny, radius, tick)) return true;
-    if (escapingFlood) return isPositionWaterFree(map, nx, ny, radius);
-    return false;
-  };
+  const { x: safeX, y: safeY } = start;
+  const canOccupy = (nx: number, ny: number): boolean =>
+    canStepOnto(map, safeX, safeY, nx, ny, radius, tick);
 
   const targetX = safeX + dx;
   const targetY = safeY + dy;
@@ -395,7 +424,7 @@ export function moveWithCollision(
   if (dy !== 0 && canOccupy(safeX, targetY)) {
     return { x: safeX, y: targetY };
   }
-  return { x: safeX, y: safeY };
+  return start;
 }
 
 // ---------------------------------------------------------------------------

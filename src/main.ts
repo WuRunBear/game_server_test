@@ -23,11 +23,20 @@
  *   OPS_PORT                 HTTP ops port; -1 disables, 0 picks an ephemeral port (default 3001)
  *   OPS_HOST                 HTTP ops bind host (default 127.0.0.1)
  *   ADMIN_TOKEN              optional bearer token enabling admin endpoints
- *                            (/status, /admin/save, /admin/save-all, /admin/kick and
- *                            their per-world /worlds/<id>/... variants); when
- *                            empty/absent admin endpoints are disabled
- *   AUTH_TOKEN               optional shared join token; when set/non-empty, clients
- *                            must send hello.token (never logged)
+ *                            (/status, /admin/save, /admin/save-all, /admin/kick,
+ *                            /admin/accounts account management and their per-world
+ *                            /worlds/<id>/... variants); when empty/absent admin
+ *                            endpoints are disabled. With ADMIN_TOKEN configured,
+ *                            operators bootstrap accounts via POST /admin/accounts.
+ *   ACCOUNTS_FILE            optional path to persistent accounts JSON file; when
+ *                            set/non-empty, enables per-account token auth and
+ *                            /admin/accounts management endpoints. Accounts take
+ *                            precedence over AUTH_TOKEN (which is ignored with a
+ *                            warning when both are set). Account tokens are never
+ *                            logged.
+ *   AUTH_TOKEN               optional shared join token; when set/non-empty and
+ *                            ACCOUNTS_FILE is unset, clients must send hello.token
+ *                            (never logged)
  *   WORLDS                   optional comma-separated <worldId>:<game> entries
  *                            (e.g. "alpha:survival,beta:demo"); when set, hosts all
  *                            worlds in one process via WorldManager + WorldGateway on
@@ -48,7 +57,8 @@ import { createLogger, type Logger } from "./core/logger.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import type { WorldStore } from "./persistence/types.js";
-import { createTokenAuthenticator } from "./server/auth.js";
+import { AccountService, createAccountAuthenticator } from "./server/accounts.js";
+import { createTokenAuthenticator, type Authenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
 import { WorldGateway, type WorldGatewayAddress } from "./server/world-gateway.js";
@@ -242,7 +252,21 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+  const rawAccountsFile = process.env.ACCOUNTS_FILE;
+  const accountsFile =
+    rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
   const offline = parseOfflineConfig();
+  if (accountsFile !== undefined && authToken !== undefined) {
+    log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
+  }
+  const accounts =
+    accountsFile !== undefined ? await AccountService.open({ filePath: accountsFile }) : undefined;
+  const authenticate: Authenticator | undefined =
+    accounts !== undefined
+      ? createAccountAuthenticator(accounts)
+      : authToken !== undefined
+        ? createTokenAuthenticator(authToken)
+        : undefined;
 
   const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
   const host = await WorldHost.create({
@@ -252,9 +276,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
       tickRate,
       viewRadius,
       maxCommandsPerTick,
-      ...(authToken !== undefined
-        ? { authenticate: createTokenAuthenticator(authToken) }
-        : {}),
+      ...(authenticate !== undefined ? { authenticate } : {}),
       logger: createLogger("world-server"),
     },
     store: storeHandle.store,
@@ -281,7 +303,8 @@ async function runSingleWorld(log: Logger): Promise<void> {
     snapshotBackups,
     tickRate,
     viewRadius,
-    authEnabled: authToken !== undefined,
+    authEnabled: authenticate !== undefined,
+    accountsEnabled: accounts !== undefined,
     offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
     resumedTick: host.tick,
   });
@@ -295,6 +318,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
       port: opsPort,
       bindHost: opsHost,
       ...(adminToken !== undefined ? { adminToken } : {}),
+      ...(accounts !== undefined ? { accounts } : {}),
       logger: createLogger("ops-server"),
     });
     try {
@@ -387,15 +411,28 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+  const rawAccountsFile = process.env.ACCOUNTS_FILE;
+  const accountsFile =
+    rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
   const offline = parseOfflineConfig();
+  if (accountsFile !== undefined && authToken !== undefined) {
+    log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
+  }
+  const accounts =
+    accountsFile !== undefined ? await AccountService.open({ filePath: accountsFile }) : undefined;
+
+  const authenticate: Authenticator | undefined =
+    accounts !== undefined
+      ? createAccountAuthenticator(accounts)
+      : authToken !== undefined
+        ? createTokenAuthenticator(authToken)
+        : undefined;
 
   const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
   let manager: WorldManager | null = null;
   let gateway: WorldGateway | null = null;
   let address: WorldGatewayAddress | null = null;
   try {
-    const authenticate =
-      authToken !== undefined ? createTokenAuthenticator(authToken) : undefined;
     const entries: ManagedWorldEntry[] = worlds.map(({ worldId, gameName }) => {
       const game = pickGame(gameName);
       const viewRadius = envNumber("VIEW_RADIUS", gameDefaultViewRadius(gameName));
@@ -462,7 +499,8 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     storeBackend,
     snapshotBackups,
     tickRate,
-    authEnabled: authToken !== undefined,
+    authEnabled: authenticate !== undefined,
+    accountsEnabled: accounts !== undefined,
     offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
   });
 
@@ -477,6 +515,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         port: opsPort,
         bindHost: opsHost,
         ...(adminToken !== undefined ? { adminToken } : {}),
+        ...(accounts !== undefined ? { accounts } : {}),
         logger: createLogger("ops-server"),
       });
       const opsAddress = await candidate.start();

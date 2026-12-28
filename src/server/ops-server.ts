@@ -16,14 +16,28 @@
  * - POST /worlds/<id>/admin/save       Flush one world's snapshot (Bearer auth)
  * - POST /worlds/<id>/admin/kick       Kick a session in one world (Bearer auth)
  *
- * Uses only node:http. Request bodies are capped and drained; only the kick
- * endpoint interprets its (small JSON) body. Admin credentials are never
- * logged.
+ * Admin account endpoints (when an AccountService is configured):
+ * - GET    /admin/accounts             List public accounts (never token hashes)
+ * - POST   /admin/accounts             Create account `{name, roles?}`, token returned once
+ * - POST   /admin/accounts/<name>/rotate   Rotate token, new token returned once
+ * - POST   /admin/accounts/<name>/disable  Disable account login
+ * - POST   /admin/accounts/<name>/enable   Re-enable account login
+ * - DELETE /admin/accounts/<name>      Delete an account
+ *
+ * Uses only node:http. Request bodies are capped and drained; the kick and
+ * account-create endpoints interpret their (small JSON) body. Admin
+ * credentials and account tokens are never logged.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { createLogger, type Logger } from "../core/logger.js";
+import {
+  AccountExistsError,
+  AccountNotFoundError,
+  AccountValidationError,
+  type AccountService,
+} from "./accounts.js";
 import type { WorldHost } from "./host.js";
 import type { ManagedWorldStatus, WorldManager } from "./world-manager.js";
 
@@ -38,6 +52,8 @@ export interface OpsServerOptions {
   bindHost?: string;
   /** Bearer token enabling admin endpoints; absent or empty disables them. */
   adminToken?: string;
+  /** Optional account service enabling /admin/accounts management endpoints. */
+  accounts?: AccountService;
   logger?: Logger;
   /** Optional uptime baseline (epoch ms); defaults to the time start() completes. */
   startedAt?: number;
@@ -189,7 +205,12 @@ type RouteMatch =
   | { name: "adminKick"; method: "POST"; admin: true; worldId: undefined }
   | { name: "worldStatus"; method: "GET"; admin: true; worldId: string }
   | { name: "worldSave"; method: "POST"; admin: true; worldId: string }
-  | { name: "worldKick"; method: "POST"; admin: true; worldId: string };
+  | { name: "worldKick"; method: "POST"; admin: true; worldId: string }
+  | { name: "accounts"; methods: readonly ["GET", "POST"]; admin: true }
+  | { name: "accountDelete"; method: "DELETE"; admin: true; accountName: string }
+  | { name: "accountRotate"; method: "POST"; admin: true; accountName: string }
+  | { name: "accountDisable"; method: "POST"; admin: true; accountName: string }
+  | { name: "accountEnable"; method: "POST"; admin: true; accountName: string };
 
 function matchRoute(segments: readonly string[]): RouteMatch | null {
   if (segments.length === 1) {
@@ -214,6 +235,31 @@ function matchRoute(segments: readonly string[]): RouteMatch | null {
         return { name: "adminSaveAll", method: "POST", admin: true };
       case "kick":
         return { name: "adminKick", method: "POST", admin: true, worldId: undefined };
+      case "accounts":
+        return { name: "accounts", methods: ["GET", "POST"], admin: true };
+      default:
+        return null;
+    }
+  }
+  if (segments.length === 3 && segments[0] === "admin" && segments[1] === "accounts") {
+    const accountName = segments[2]!;
+    if (accountName.length === 0) return null;
+    return { name: "accountDelete", method: "DELETE", admin: true, accountName };
+  }
+  if (
+    segments.length === 4 &&
+    segments[0] === "admin" &&
+    segments[1] === "accounts"
+  ) {
+    const accountName = segments[2]!;
+    if (accountName.length === 0) return null;
+    switch (segments[3]) {
+      case "rotate":
+        return { name: "accountRotate", method: "POST", admin: true, accountName };
+      case "disable":
+        return { name: "accountDisable", method: "POST", admin: true, accountName };
+      case "enable":
+        return { name: "accountEnable", method: "POST", admin: true, accountName };
       default:
         return null;
     }
@@ -305,6 +351,7 @@ export class OpsServer {
   private readonly port: number;
   private readonly bindHost: string;
   private readonly adminToken: string | undefined;
+  private readonly accounts: AccountService | undefined;
   private readonly logger: Logger;
   private readonly configuredStartedAt: number | undefined;
 
@@ -358,6 +405,20 @@ export class OpsServer {
     if (options.adminToken !== undefined && typeof options.adminToken !== "string") {
       throw new Error("OpsServer: adminToken must be a string when provided");
     }
+    if (options.accounts !== undefined) {
+      const candidate = options.accounts as AccountService | null;
+      if (
+        candidate === null ||
+        typeof candidate !== "object" ||
+        typeof candidate.listAccounts !== "function" ||
+        typeof candidate.createAccount !== "function" ||
+        typeof candidate.rotateToken !== "function" ||
+        typeof candidate.setDisabled !== "function" ||
+        typeof candidate.deleteAccount !== "function"
+      ) {
+        throw new Error("OpsServer: accounts must be an AccountService when provided");
+      }
+    }
     if (
       options.startedAt !== undefined &&
       (typeof options.startedAt !== "number" || !Number.isFinite(options.startedAt))
@@ -373,6 +434,7 @@ export class OpsServer {
       options.adminToken !== undefined && options.adminToken.length > 0
         ? options.adminToken
         : undefined;
+    this.accounts = options.accounts;
     this.logger = options.logger ?? createLogger("ops-server");
     this.configuredStartedAt = options.startedAt;
   }
@@ -566,8 +628,10 @@ export class OpsServer {
     }
 
     const method = req.method ?? "";
-    if (method !== route.method) {
-      sendJson(res, 405, { error: "method_not_allowed" }, { Allow: route.method });
+    const allowedMethods: readonly string[] =
+      "methods" in route ? route.methods : [route.method];
+    if (!allowedMethods.includes(method)) {
+      sendJson(res, 405, { error: "method_not_allowed" }, { Allow: allowedMethods.join(", ") });
       return;
     }
     if (route.admin && !this.authorizeAdmin(req, res)) return;
@@ -605,6 +669,25 @@ export class OpsServer {
         return;
       case "worldKick":
         this.handleKick(res, rawBody, route.worldId);
+        return;
+      case "accounts":
+        if (method === "GET") {
+          this.handleAccountsList(res);
+        } else {
+          await this.handleAccountCreate(res, rawBody);
+        }
+        return;
+      case "accountRotate":
+        await this.handleAccountRotate(res, route.accountName);
+        return;
+      case "accountDisable":
+        await this.handleAccountSetDisabled(res, route.accountName, true);
+        return;
+      case "accountEnable":
+        await this.handleAccountSetDisabled(res, route.accountName, false);
+        return;
+      case "accountDelete":
+        await this.handleAccountDelete(res, route.accountName);
         return;
     }
   }
@@ -956,6 +1039,149 @@ export class OpsServer {
       participantKey: target.participantKey,
       ...(reason !== undefined ? { reason } : {}),
     });
+  }
+
+  private requireAccounts(res: ServerResponse): AccountService | undefined {
+    if (this.accounts === undefined) {
+      sendJson(res, 503, { error: "accounts_disabled" });
+      return undefined;
+    }
+    return this.accounts;
+  }
+
+  private sendAccountPersistenceError(
+    res: ServerResponse,
+    action: string,
+    accountName: string | undefined,
+    err: unknown,
+  ): void {
+    const message = err instanceof Error ? err.message : String(err);
+    this.logger.error("account operation failed", {
+      action,
+      ...(accountName !== undefined ? { account: accountName } : {}),
+      error: describeError(err),
+    });
+    sendJson(res, 500, { error: "persistence_failed", message });
+  }
+
+  private handleAccountsList(res: ServerResponse): void {
+    const accounts = this.requireAccounts(res);
+    if (accounts === undefined) return;
+    sendJson(res, 200, { accounts: accounts.listAccounts() });
+  }
+
+  private async handleAccountCreate(res: ServerResponse, rawBody: Buffer): Promise<void> {
+    const accounts = this.requireAccounts(res);
+    if (accounts === undefined) return;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody.toString(UTF8));
+    } catch {
+      sendJson(res, 400, { error: "invalid_json" });
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: "invalid_request", message: "body must be a JSON object" });
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+    if (typeof body.name !== "string") {
+      sendJson(res, 400, { error: "invalid_request", message: "name must be a string" });
+      return;
+    }
+    let roles: string[] | undefined;
+    if (body.roles !== undefined) {
+      if (!Array.isArray(body.roles) || !body.roles.every((role) => typeof role === "string")) {
+        sendJson(res, 400, {
+          error: "invalid_request",
+          message: "roles must be an array of strings",
+        });
+        return;
+      }
+      roles = body.roles as string[];
+    }
+
+    try {
+      const created = await accounts.createAccount(body.name, roles);
+      sendJson(res, 201, { account: created.account, token: created.token });
+    } catch (err) {
+      if (err instanceof AccountExistsError) {
+        sendJson(res, 409, { error: "account_exists" });
+        return;
+      }
+      if (err instanceof AccountValidationError) {
+        sendJson(res, 400, { error: "invalid_request", message: err.message });
+        return;
+      }
+      this.sendAccountPersistenceError(res, "create", body.name, err);
+    }
+  }
+
+  private async handleAccountRotate(res: ServerResponse, accountName: string): Promise<void> {
+    const accounts = this.requireAccounts(res);
+    if (accounts === undefined) return;
+    try {
+      const rotated = await accounts.rotateToken(accountName);
+      sendJson(res, 200, { account: rotated.account, token: rotated.token });
+    } catch (err) {
+      if (err instanceof AccountNotFoundError) {
+        sendJson(res, 404, { error: "account_not_found" });
+        return;
+      }
+      if (err instanceof AccountValidationError) {
+        sendJson(res, 400, { error: "invalid_request", message: err.message });
+        return;
+      }
+      this.sendAccountPersistenceError(res, "rotate", accountName, err);
+    }
+  }
+
+  private async handleAccountSetDisabled(
+    res: ServerResponse,
+    accountName: string,
+    disabled: boolean,
+  ): Promise<void> {
+    const accounts = this.requireAccounts(res);
+    if (accounts === undefined) return;
+    try {
+      const account = await accounts.setDisabled(accountName, disabled);
+      sendJson(res, 200, { account });
+    } catch (err) {
+      if (err instanceof AccountNotFoundError) {
+        sendJson(res, 404, { error: "account_not_found" });
+        return;
+      }
+      if (err instanceof AccountValidationError) {
+        sendJson(res, 400, { error: "invalid_request", message: err.message });
+        return;
+      }
+      this.sendAccountPersistenceError(
+        res,
+        disabled ? "disable" : "enable",
+        accountName,
+        err,
+      );
+    }
+  }
+
+  private async handleAccountDelete(res: ServerResponse, accountName: string): Promise<void> {
+    const accounts = this.requireAccounts(res);
+    if (accounts === undefined) return;
+    try {
+      const deleted = await accounts.deleteAccount(accountName);
+      if (!deleted) {
+        sendJson(res, 404, { error: "account_not_found" });
+        return;
+      }
+      sendJson(res, 200, { ok: true, deleted: true });
+    } catch (err) {
+      if (err instanceof AccountValidationError) {
+        sendJson(res, 400, { error: "invalid_request", message: err.message });
+        return;
+      }
+      this.sendAccountPersistenceError(res, "delete", accountName, err);
+    }
   }
 
   private renderMetrics(): string {

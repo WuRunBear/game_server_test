@@ -6,6 +6,7 @@ import {
   buildContentPayload,
   buildMapPayload,
   Campfire,
+  Chest,
   Corpse,
   Crop,
   Dead,
@@ -38,6 +39,7 @@ import {
   RESOURCE_SPAWN_SPECS,
   ResourceNode,
   Season,
+  SpawnPoint,
   spawnCenter,
   Status,
   SURVIVAL_MAP,
@@ -335,14 +337,38 @@ describe("survival content", () => {
       kind: "placeable",
       placeKind: "campfire",
     });
+    expect(ITEMS.chest).toMatchObject({
+      label: "箱子",
+      stack: 5,
+      kind: "placeable",
+      placeKind: "chest",
+    });
+    expect(ITEMS.wall).toMatchObject({
+      label: "木墙",
+      stack: 10,
+      kind: "placeable",
+      placeKind: "wall",
+    });
+    expect(ITEMS.bed).toMatchObject({
+      label: "简易床",
+      stack: 1,
+      kind: "placeable",
+      placeKind: "bed",
+    });
 
-    expect(RECIPES).toHaveLength(4);
+    expect(RECIPES).toHaveLength(7);
     const recipe = (id: string) => RECIPES.find((r) => r.id === id);
     expect(recipe("axe")?.inputs).toEqual({ wood: 2, stone: 1 });
     expect(recipe("spear")?.inputs).toEqual({ wood: 2, stone: 1 });
     expect(recipe("campfire")?.inputs).toEqual({ wood: 3, stone: 2 });
     expect(recipe("cooked_meat")?.inputs).toEqual({ raw_meat: 1 });
     expect(recipe("cooked_meat")?.station).toBe("campfire");
+    expect(recipe("chest")?.label).toBe("箱子");
+    expect(recipe("chest")?.inputs).toEqual({ wood: 4 });
+    expect(recipe("wall")?.label).toBe("木墙");
+    expect(recipe("wall")?.inputs).toEqual({ wood: 2 });
+    expect(recipe("bed")?.label).toBe("简易床");
+    expect(recipe("bed")?.inputs).toEqual({ wood: 4, berry: 2 });
     expect(recipe("axe")?.station).toBeUndefined();
     expect(recipe("axe")?.label).toBe("斧头");
 
@@ -371,6 +397,30 @@ describe("survival content", () => {
     expect(payload.items.rotten).toMatchObject({ label: "腐肉", stack: 10, kind: "food" });
     expect(payload.items.axe?.maxDurability).toBe(80);
     expect(payload.items.spear?.maxDurability).toBe(50);
+    expect(payload.items.chest).toMatchObject({
+      label: "箱子",
+      stack: 5,
+      kind: "placeable",
+      placeKind: "chest",
+    });
+    expect(payload.items.wall).toMatchObject({
+      label: "木墙",
+      stack: 10,
+      kind: "placeable",
+      placeKind: "wall",
+    });
+    expect(payload.items.bed).toMatchObject({
+      label: "简易床",
+      stack: 1,
+      kind: "placeable",
+      placeKind: "bed",
+    });
+    expect(payload.recipes.find((r) => r.id === "chest")?.inputs).toEqual({ wood: 4 });
+    expect(payload.recipes.find((r) => r.id === "wall")?.inputs).toEqual({ wood: 2 });
+    expect(payload.recipes.find((r) => r.id === "bed")?.inputs).toEqual({
+      wood: 4,
+      berry: 2,
+    });
     expect(payload.recipes.find((r) => r.id === "cooked_meat")?.station).toBe("campfire");
     expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
   });
@@ -400,7 +450,9 @@ describe("survival content", () => {
     expect(policy("Dead")).toMatchObject({ replicated: false, persist: true });
     expect(policy("ActionCooldowns")).toMatchObject({ replicated: false, persist: false });
     expect(policy("EnemyBrain")).toMatchObject({ replicated: false, persist: false });
-    expect(ALL_COMPONENTS).toHaveLength(19);
+    expect(policy("Chest")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("SpawnPoint")).toMatchObject({ replicated: true, persist: true });
+    expect(ALL_COMPONENTS).toHaveLength(21);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -422,6 +474,8 @@ describe("survival content", () => {
       Dead,
       ActionCooldowns,
       EnemyBrain,
+      Chest,
+      SpawnPoint,
     ]).toEqual([...ALL_COMPONENTS]);
   });
 });

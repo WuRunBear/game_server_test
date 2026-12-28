@@ -7,6 +7,7 @@ import type { EntityId } from "../../src/core/types.js";
 import type { CommandHandler, GameContext } from "../../src/game/definition.js";
 import {
   Campfire,
+  Chest,
   Corpse,
   Crop,
   Equipment,
@@ -14,14 +15,20 @@ import {
   Inventory,
   Needs,
   ResourceNode,
+  SpawnPoint,
+  type InventorySlot,
 } from "./components.js";
 import {
   ATTACK_COOLDOWN_TICKS,
   ATTACK_RANGE,
+  BED_RANGE,
   CAMPFIRE_INITIAL_FUEL_TICKS,
   CAMPFIRE_MAX_FUEL_TICKS,
   CAMPFIRE_RANGE,
   CHAT_MAX_LENGTH,
+  CHEST_RANGE,
+  CHEST_SLOTS,
+  CHEST_TARGET_RANGE,
   CORPSE_LOOT_RANGE,
   CRAFT_STATION_RANGE,
   CROP_BERRY_YIELD,
@@ -43,6 +50,7 @@ import {
   PLACE_RANGE,
   PLANT_RANGE,
   RESOURCE_DEFS,
+  STRUCTURE_RANGE,
   WOOD_FUEL_TICKS,
   type ResourceKind,
 } from "./content.js";
@@ -54,11 +62,15 @@ import {
   getLivingPlayer,
   isFiniteNumber,
   isPlainObject,
+  nearestBed,
   nearestCampfire,
+  nearestChest,
   nearestCorpse,
   nearestLivingEnemy,
+  nearestStructure,
   setCooldowns,
   setIntent,
+  type NearbyChest,
 } from "./helpers.js";
 import {
   addItem,
@@ -497,24 +509,256 @@ export const placeCommand: CommandHandler = (ctx, session, payload) => {
   const newInventory = removeItem(actor.inventory, slot.itemId, 1);
   if (newInventory === null) return;
   ctx.world.setComponent(actor.eid, Inventory, newInventory);
+  const components: Array<readonly [typeof Campfire, unknown] | readonly [typeof Chest, unknown]> = [];
+  if (def.placeKind === "campfire") {
+    components.push([
+      Campfire,
+      {
+        fuelTicks: CAMPFIRE_INITIAL_FUEL_TICKS,
+        maxFuelTicks: CAMPFIRE_MAX_FUEL_TICKS,
+        lit: true,
+      },
+    ]);
+  } else if (def.placeKind === "chest") {
+    components.push([
+      Chest,
+      { slots: new Array<InventorySlot | null>(CHEST_SLOTS).fill(null) },
+    ]);
+  }
   const placedEid = ctx.world.createEntity(def.placeKind, {
     transform: { x, y, space: actor.transform.space },
-    ...(def.placeKind === "campfire"
-      ? {
-          components: [
-            [
-              Campfire,
-              {
-                fuelTicks: CAMPFIRE_INITIAL_FUEL_TICKS,
-                maxFuelTicks: CAMPFIRE_MAX_FUEL_TICKS,
-                lit: true,
-              },
-            ],
-          ] as const,
-        }
-      : {}),
+    ...(components.length > 0 ? { components } : {}),
   });
   ctx.emitAll("placed", { entityId: placedEid, itemId: slot.itemId, x, y });
+};
+
+// ---------------------------------------------------------------------------
+// store { slot, target? } / take { slot, target? }
+// ---------------------------------------------------------------------------
+
+function parseExplicitTarget(
+  data: Record<string, unknown>,
+): { valid: boolean; target: EntityId | null } {
+  if (!("target" in data) || data.target === undefined) {
+    return { valid: true, target: null };
+  }
+  const target = data.target;
+  if (!Number.isInteger(target) || (target as number) <= 0) {
+    return { valid: false, target: null };
+  }
+  return { valid: true, target: target as EntityId };
+}
+
+/**
+ * Resolve the chest for store/take. An explicit target is validated strictly
+ * (existing chest entity with Chest in the same space within CHEST_TARGET_RANGE);
+ * without a target the nearest chest within CHEST_RANGE is used.
+ */
+function resolveChest(
+  ctx: GameContext,
+  actor: NonNullable<ReturnType<typeof getLivingPlayer>>,
+  explicitTarget: EntityId | null,
+): NearbyChest | null {
+  const world = ctx.world;
+  if (explicitTarget !== null) {
+    if (!world.hasEntity(explicitTarget)) return null;
+    if (world.getKind(explicitTarget) !== "chest") return null;
+    const chest = world.getComponent(explicitTarget, Chest);
+    if (!chest) return null;
+    const transform = world.getTransform(explicitTarget);
+    if (!transform || transform.space !== actor.transform.space) return null;
+    const distance = Math.hypot(
+      transform.x - actor.transform.x,
+      transform.y - actor.transform.y,
+    );
+    if (distance > CHEST_TARGET_RANGE) return null;
+    return {
+      eid: explicitTarget,
+      chest: {
+        slots: Array.isArray(chest.slots)
+          ? chest.slots.map((slot) => (slot ? cloneSlot(slot) : null))
+          : [],
+      },
+      transform: { ...transform },
+      distance,
+    };
+  }
+  return nearestChest(
+    world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    CHEST_RANGE,
+  );
+}
+
+export const storeCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const rawSlot = data.slot;
+  if (!Number.isInteger(rawSlot) || (rawSlot as number) < 0 || (rawSlot as number) >= INVENTORY_SLOTS) {
+    return;
+  }
+  const parsedTarget = parseExplicitTarget(data);
+  if (!parsedTarget.valid) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const chestRef = resolveChest(ctx, actor, parsedTarget.target);
+  if (!chestRef) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有箱子");
+    return;
+  }
+  const slotIndex = rawSlot as number;
+  const sourceSlot = actor.inventory.slots[slotIndex] ?? null;
+  if (!sourceSlot || sourceSlot.count <= 0) {
+    emitNotice(ctx, session.sessionId, "warn", "背包格为空");
+    return;
+  }
+  const def = getItem(sourceSlot.itemId);
+  if (!def) {
+    emitNotice(ctx, session.sessionId, "warn", "物品不存在");
+    return;
+  }
+  const chestSlots = Array.isArray(chestRef.chest.slots)
+    ? chestRef.chest.slots
+    : new Array<InventorySlot | null>(CHEST_SLOTS).fill(null);
+  const result = transferItemsToInventory({ slots: chestSlots }, [sourceSlot], ctx.tick);
+  if (result.taken === 0) {
+    emitNotice(ctx, session.sessionId, "warn", "箱子已满");
+    return;
+  }
+  const playerSlots = actor.inventory.slots.map((slot) => (slot ? cloneSlot(slot) : null));
+  playerSlots[slotIndex] = result.sourceSlots[0] ?? null;
+  ctx.world.setComponent(actor.eid, Inventory, { slots: playerSlots });
+  ctx.world.setComponent(chestRef.eid, Chest, { slots: result.inventory.slots });
+  ctx.emitAll("stored", {
+    by: actor.eid,
+    entityId: chestRef.eid,
+    itemId: sourceSlot.itemId,
+    count: result.taken,
+  });
+  emitNotice(ctx, session.sessionId, "info", `存入了 ${result.taken} 个${def.label}`);
+};
+
+export const takeCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const rawSlot = data.slot;
+  if (!Number.isInteger(rawSlot)) return;
+  const parsedTarget = parseExplicitTarget(data);
+  if (!parsedTarget.valid) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const chestRef = resolveChest(ctx, actor, parsedTarget.target);
+  if (!chestRef) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有箱子");
+    return;
+  }
+  const chestSlots = Array.isArray(chestRef.chest.slots) ? chestRef.chest.slots : [];
+  const slotIndex = rawSlot as number;
+  if (slotIndex < 0 || slotIndex >= CHEST_SLOTS || slotIndex >= chestSlots.length) {
+    emitNotice(ctx, session.sessionId, "warn", "无效的箱子格子");
+    return;
+  }
+  const chestSlot = chestSlots[slotIndex] ?? null;
+  if (!chestSlot || chestSlot.count <= 0) {
+    emitNotice(ctx, session.sessionId, "warn", "箱子格子为空");
+    return;
+  }
+  const def = getItem(chestSlot.itemId);
+  if (!def) {
+    emitNotice(ctx, session.sessionId, "warn", "物品不存在");
+    return;
+  }
+  const result = transferItemsToInventory(actor.inventory, [chestSlot], ctx.tick);
+  if (result.taken === 0) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+  const nextChestSlots = chestSlots.map((slot) => (slot ? cloneSlot(slot) : null));
+  nextChestSlots[slotIndex] = result.sourceSlots[0] ?? null;
+  ctx.world.setComponent(actor.eid, Inventory, result.inventory);
+  ctx.world.setComponent(chestRef.eid, Chest, { slots: nextChestSlots });
+  ctx.emitAll("took", {
+    by: actor.eid,
+    entityId: chestRef.eid,
+    itemId: chestSlot.itemId,
+    count: result.taken,
+  });
+  emitNotice(ctx, session.sessionId, "info", `取出了 ${result.taken} 个${def.label}`);
+};
+
+// ---------------------------------------------------------------------------
+// sethome {}
+// ---------------------------------------------------------------------------
+
+export const sethomeCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const bed = nearestBed(
+    ctx.world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    BED_RANGE,
+  );
+  if (!bed) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有床");
+    return;
+  }
+  const spawnPoint = {
+    x: bed.transform.x,
+    y: bed.transform.y,
+    space: bed.transform.space,
+  };
+  ctx.world.setComponent(actor.eid, SpawnPoint, spawnPoint);
+  emitNotice(ctx, session.sessionId, "info", "已设置重生点");
+  ctx.emitAll("home-set", {
+    entityId: actor.eid,
+    x: spawnPoint.x,
+    y: spawnPoint.y,
+  });
+};
+
+// ---------------------------------------------------------------------------
+// deconstruct {}
+// ---------------------------------------------------------------------------
+
+export const deconstructCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const structure = nearestStructure(
+    ctx.world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    STRUCTURE_RANGE,
+  );
+  if (!structure) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有可拆除的建筑");
+    return;
+  }
+  if (structure.kind === "chest") {
+    const chest = ctx.world.getComponent(structure.eid, Chest);
+    if (
+      chest &&
+      Array.isArray(chest.slots) &&
+      chest.slots.some((slot) => slot !== null && slot !== undefined)
+    ) {
+      emitNotice(ctx, session.sessionId, "warn", "箱子不是空的");
+      return;
+    }
+  }
+  const kind = structure.kind;
+  ctx.world.destroyEntity(structure.eid);
+  ctx.emitAll("deconstructed", {
+    entityId: structure.eid,
+    by: actor.eid,
+    kind,
+  });
+  emitNotice(ctx, session.sessionId, "info", "拆除了建筑");
 };
 
 // ---------------------------------------------------------------------------
@@ -772,6 +1016,10 @@ export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
   craft: craftCommand,
   place: placeCommand,
   plant: plantCommand,
+  store: storeCommand,
+  take: takeCommand,
+  sethome: sethomeCommand,
+  deconstruct: deconstructCommand,
   drink: drinkCommand,
   refuel: refuelCommand,
   loot: lootCommand,

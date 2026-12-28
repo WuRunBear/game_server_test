@@ -104,6 +104,27 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     kind: "placeable",
     placeKind: "campfire",
   },
+  chest: {
+    id: "chest",
+    label: "箱子",
+    stack: 5,
+    kind: "placeable",
+    placeKind: "chest",
+  },
+  wall: {
+    id: "wall",
+    label: "木墙",
+    stack: 10,
+    kind: "placeable",
+    placeKind: "wall",
+  },
+  bed: {
+    id: "bed",
+    label: "简易床",
+    stack: 1,
+    kind: "placeable",
+    placeKind: "bed",
+  },
 };
 
 export function getItem(itemId: string): ItemDef | undefined {
@@ -131,6 +152,9 @@ export const RECIPES: readonly RecipeDef[] = [
   { id: "spear", label: "长矛", inputs: { wood: 2, stone: 1 } },
   { id: "campfire", label: "篝火", inputs: { wood: 3, stone: 2 } },
   { id: "cooked_meat", label: "熟肉", inputs: { raw_meat: 1 }, station: "campfire" },
+  { id: "chest", label: "箱子", inputs: { wood: 4 } },
+  { id: "wall", label: "木墙", inputs: { wood: 2 } },
+  { id: "bed", label: "简易床", inputs: { wood: 4, berry: 2 } },
 ];
 
 export function getRecipe(recipeId: string): RecipeDef | undefined {
@@ -377,6 +401,13 @@ export const CRAFT_STATION_RANGE = 3.0;
 
 export const PLACE_RANGE = 3.0;
 export const PLACE_MIN_ENTITY_DISTANCE = 0.8;
+
+export const CHEST_SLOTS = 12;
+export const CHEST_RANGE = 2.0;
+export const CHEST_TARGET_RANGE = 2.5;
+export const BED_RANGE = 2.0;
+export const STRUCTURE_RANGE = 2.0;
+export const WALL_HALF_EXTENT = 0.45;
 
 export const DRINK_RANGE = 2.0;
 export const DRINK_COOLDOWN_TICKS = 20;

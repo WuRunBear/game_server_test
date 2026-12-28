@@ -92,6 +92,16 @@ export interface CorpseComponent {
   expiresAtTick: number;
 }
 
+export interface ChestComponent {
+  slots: Array<InventorySlot | null>;
+}
+
+export interface SpawnPointComponent {
+  x: number;
+  y: number;
+  space: string;
+}
+
 export interface HuntCycleComponent {
   lastNightDay: number;
   lastDay: number;
@@ -218,6 +228,16 @@ export const EnemyBrain = defineComponent<EnemyBrainComponent>("EnemyBrain", {
   persist: false,
 });
 
+export const Chest = defineComponent<ChestComponent>("Chest", {
+  replicated: true,
+  persist: true,
+});
+
+export const SpawnPoint = defineComponent<SpawnPointComponent>("SpawnPoint", {
+  replicated: true,
+  persist: true,
+});
+
 /** All components registered on the world by the game definition. */
 export const ALL_COMPONENTS = [
   PlayerInfo,
@@ -239,4 +259,6 @@ export const ALL_COMPONENTS = [
   Dead,
   ActionCooldowns,
   EnemyBrain,
+  Chest,
+  SpawnPoint,
 ] as const;

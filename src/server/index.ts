@@ -5,6 +5,16 @@ export {
   type AuthResult,
   type Authenticator,
 } from "./auth.js";
+export {
+  AccountService,
+  createAccountAuthenticator,
+  AccountExistsError,
+  AccountNotFoundError,
+  AccountValidationError,
+  type PublicAccount,
+  type CreatedAccount,
+  type AccountServiceOptions,
+} from "./accounts.js";
 export { WorldServer, type WorldServerOptions } from "./world-server.js";
 export { WorldHost, type WorldHostOptions } from "./host.js";
 export { FixedTicker, type FixedTickerOptions, type TimerHandle } from "./ticker.js";

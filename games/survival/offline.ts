@@ -10,6 +10,7 @@ import type { World } from "../../src/core/world.js";
 import type { OfflineAdvanceContext } from "../../src/game/definition.js";
 import {
   Campfire,
+  Chest,
   Corpse,
   Crop,
   Dead,
@@ -50,6 +51,7 @@ import { spoilSlotsAt } from "./inventory.js";
 import {
   countLivingBoars,
   countLivingRabbits,
+  getPlayerSpawnPoint,
   getWorldEntity,
   isFiniteNumber,
   roundTo3,
@@ -123,12 +125,14 @@ function respawnOfflineDeadPlayers(world: World, toTick: number): void {
     if (!dead) continue;
     if (!isFiniteNumber(dead.respawnAtTick) || dead.respawnAtTick > toTick) continue;
     const index = indexById.get(eid) ?? 0;
-    const pos = playerSpawnPosition(SURVIVAL_MAP, index);
+    const spawnPoint = getPlayerSpawnPoint(world, eid);
+    const defaultPos = playerSpawnPosition(SURVIVAL_MAP, index);
+    const target = spawnPoint ?? { ...defaultPos, space: DEFAULT_SPACE };
     const existingTransform = world.getTransform(eid);
-    if (existingTransform && existingTransform.space === DEFAULT_SPACE) {
-      world.updateTransform(eid, { x: pos.x, y: pos.y });
+    if (existingTransform && existingTransform.space === target.space) {
+      world.updateTransform(eid, { x: target.x, y: target.y });
     } else {
-      world.setTransform(eid, { x: pos.x, y: pos.y, space: DEFAULT_SPACE });
+      world.setTransform(eid, { x: target.x, y: target.y, space: target.space });
     }
     const health = world.getComponent(eid, Health) ?? {
       current: PLAYER_MAX_HEALTH,
@@ -241,6 +245,16 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
     const result = spoilSlotsAt(inventory.slots, toTick);
     if (result) {
       world.setComponent(eid, Inventory, { slots: result.slots });
+    }
+  }
+
+  // Spoil perishables stored in chests too (silent, no events).
+  for (const eid of world.findByKind("chest")) {
+    const chest = world.getComponent(eid, Chest);
+    if (!chest || !Array.isArray(chest.slots)) continue;
+    const result = spoilSlotsAt(chest.slots, toTick);
+    if (result) {
+      world.setComponent(eid, Chest, { ...chest, slots: result.slots });
     }
   }
 

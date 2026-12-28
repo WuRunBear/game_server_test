@@ -49,6 +49,8 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `Status` | `{ cold: boolean; nearFire: boolean }` (derived) | `true` | `false` |
 | `Campfire` | `{ fuelTicks: number; maxFuelTicks: number; lit: boolean }` | `true` | `true` |
 | `Corpse` | `{ name: string; items: Array<InventorySlot \| null>; expiresAtTick: number }` | `true` | `true` |
+| `Chest` | `{ slots: Array<InventorySlot \| null> }` (12 slots, `CHEST_SLOTS = 12`) | `true` | `true` |
+| `SpawnPoint` | `{ x: number; y: number; space: string }` (optional on player; absent = default spawn) | `true` | `true` |
 | `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
@@ -59,11 +61,15 @@ Entity kinds:
 - `world` — global singleton (no transform): `WorldClock`, `Weather`, `Season`,
   `Tide`, `HuntCycle`.
 - `player` — `PlayerInfo`, `Health`, `Needs`, `Inventory`, `Equipment`, `Status`,
-  `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`.
+  `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`; players
+  with a home bed carry `SpawnPoint`.
 - `tree`, `stone`, `driftwood`, `berry_bush` — resources (`ResourceNode` + transform).
 - `crop` — player-planted crop (`Crop` + transform; no ownerKey).
 - `campfire` — structure (transform + `Campfire`; no ownerKey). Stays in the world
   even after burning out.
+- `chest` — storage structure (transform + `Chest` with 12 slots; no ownerKey).
+- `wall`, `bed` — structures (transform only; no ownerKey; no `Health`, so they
+  cannot be attacked and are removed only by `deconstruct`).
 - `corpse` — transform + `Corpse`; no ownerKey. Spawned on player death when the
   player carried items; removed on loot-empty or expiry.
 - `boar`, `wolf` — hostile enemies (`Health` + `EnemyBrain` + transform).
@@ -87,6 +93,9 @@ Items (id, label, stack, kind, optional durability/spoil fields, effect):
 | `axe` | 斧头 | 1 | tool | toolType `axe` (required for trees); `maxDurability: 80` |
 | `spear` | 长矛 | 1 | weapon | attack 12; `maxDurability: 50` |
 | `campfire` | 篝火 | 3 | placeable | places kind `campfire` (lit, with initial fuel) |
+| `chest` | 箱子 | 5 | placeable | places kind `chest` (transform + `Chest` with 12 empty slots) |
+| `wall` | 木墙 | 10 | placeable | places kind `wall` (transform only; blocks movement) |
+| `bed` | 简易床 | 1 | placeable | places kind `bed` (transform only; sets `SpawnPoint`) |
 
 `ItemDef` also carries optional `maxDurability`, `spoilTicks`, `spoilInto`;
 `buildContentPayload()` serializes all item fields (including `rotten`).
@@ -97,6 +106,9 @@ Recipes (id, label, inputs, station?):
 - `campfire`: `{ wood: 3, stone: 2 }`
 - `cooked_meat`: `{ raw_meat: 1 }`, station `campfire` (nearest campfire within
   3.0 must have `Campfire.lit === true`)
+- `chest`: `{ wood: 4 }`
+- `wall`: `{ wood: 2 }`
+- `bed`: `{ wood: 4, berry: 2 }`
 
 Resources (`ResourceNode`): tree (requires equipped tool `axe`): yields `wood` ×1,
 max 3, respawn 600 ticks; stone: yields `stone` ×1, max 2, respawn 400; driftwood:
@@ -358,6 +370,84 @@ walkable tiles within bounds. Restores never call `onCreate`.
     depletes/respawns); explicit depleted resource with no other nearby candidate
     keeps the `资源已耗尽` warning.
 
+### Base building, storage, beds and walls
+
+- Tuning constants (`content.ts`, exported): `CHEST_SLOTS = 12`,
+  `CHEST_RANGE = 2.0`, `CHEST_TARGET_RANGE = 2.5`, `BED_RANGE = 2.0`,
+  `STRUCTURE_RANGE = 2.0`, `WALL_HALF_EXTENT = 0.45`.
+- `place` supports the new placeable items: `chest` creates entity kind `chest`
+  with transform + `Chest { slots: Array(12).fill(null) }`; `wall` and `bed`
+  create transform-only entities; none have an `ownerKey`. Existing range,
+  walkability/tide, bounds, overlap (`PLACE_MIN_ENTITY_DISTANCE = 0.8`) and
+  same-space checks apply unchanged, so adjacent wall centers 1.0 apart are
+  allowed.
+- `store { slot, target? }` (living bound player):
+  - Chest resolution: an explicit `target` is used strictly when it is an
+    existing entity of kind `chest` with a `Chest` component in the player's
+    space within `CHEST_TARGET_RANGE = 2.5`; otherwise the command warns and
+    fails (it never falls back to a different chest). Without `target`, the
+    nearest chest in the same space within `CHEST_RANGE = 2.0` is used
+    (deterministic tie-break: distance then ascending entity id). No chest →
+    warn notice, no mutation.
+  - `slot` must be an integer player inventory slot with a non-null stack; an
+    empty/invalid slot warns with no mutation. Transfers as many items as fit
+    into the chest's 12 slots using stack-aware transfer: top up existing
+    matching stacks first, then fill empty slots; partial stacks may split and
+    the remainder stays in the player slot. Durability/`spoilAtTick` metadata is
+    preserved (durable `stack: 1` items never merge; merged spoilable stacks
+    keep the earliest `spoilAtTick`; missing metadata on newly created stacks is
+    initialized from item defaults at the current tick).
+  - Both `Inventory` and `Chest` are updated via `setComponent` atomically. If
+    nothing fits (`moved = 0`, chest full) the actor receives warn notice
+    `箱子已满` with no mutation or event. Otherwise emit `"stored" { by,
+    entityId, itemId, count }` to all and an info notice to the actor.
+- `take { slot, target? }` (living bound player): resolves the chest with the
+  same explicit-target/nearest rules. `slot` indexes `Chest.slots` (0..11); an
+  out-of-range index or empty slot warns with no mutation. Transfers as many
+  items as fit from that chest slot into the player inventory using the same
+  stack-aware metadata-preserving rules (top up existing stacks, then empty
+  slots; partial splits leave leftovers in the chest slot). Both components are
+  updated atomically. If nothing fits the actor gets warn notice `背包已满`
+  with no mutation/event; empty/invalid chest slot warns. Otherwise emit
+  `"took" { by, entityId, itemId, count }` to all and an info notice.
+- `sethome {}` (living bound player): finds the nearest `bed` entity in the same
+  space within `BED_RANGE = 2.0` (distance then ascending entity id), else warn
+  notice. Sets `SpawnPoint { x, y, space }` on the player entity from the bed's
+  transform (absent component means default spawn), sends an info notice and
+  emits `"home-set" { entityId: playerEntityId, x, y }`.
+- Respawn uses `SpawnPoint` when present (same x/y/space, online `needsSystem`
+  death respawn and offline dead-player respawn); otherwise the existing default
+  spawn ring offset logic is used. `SpawnPoint` is never cleared on death or
+  respawn and persists even if the bed is later deconstructed.
+- `deconstruct {}` (living bound player): finds the nearest structure entity
+  among kinds `wall`, `chest`, `bed`, `campfire` in the same space within
+  `STRUCTURE_RANGE = 2.0` (nearest distance, then ascending entity id); none →
+  warn notice. If the nearest structure is a chest with any non-null slot, warn
+  notice `箱子不是空的` and do not mutate anything. Otherwise the entity is
+  destroyed (`world.destroyEntity`), `"deconstructed" { entityId, by, kind }`
+  is emitted to all and the actor gets an info notice. There is **no material
+  refund** for deconstructing structures. Destroyed beds do not clear existing
+  `SpawnPoint` components.
+- Wall collision: walls block movement of players and all enemies. Each wall is
+  a square AABB of half extent `WALL_HALF_EXTENT = 0.45`; a position `(x, y)`
+  with entity radius `r` is blocked by a wall at `(wx, wy)` in the same space
+  when `abs(x - wx) <= WALL_HALF_EXTENT + r && abs(y - wy) <= WALL_HALF_EXTENT + r`.
+  Walls in other spaces never block. Helper `isBlockedByWalls(world, space, x,
+  y, radius = 0.3, ignoreEid?)` exposes the check. Movement combines map/tide
+  collision with wall collision using axis-separated sliding: try full
+  displacement; if blocked by map/tide or walls try X-only then Y-only; if all
+  are blocked stay. If an entity's current center is already inside a wall
+  footprint (abnormal, e.g. a wall moved onto it), the wall(s) containing the
+  current center are ignored for that move so it can escape; normal wall
+  collision still applies. Walls have no `Health` and cannot be attacked; only
+  `deconstruct` removes them.
+- Chest spoilage: `spoilSystem` also processes `Chest.slots` on every chest
+  entity, converting expired items (`tick >= spoilAtTick`) to `spoilInto`, keeping
+  count and dropping `spoilAtTick`/`durability` silently (no notices/events);
+  chests are updated via `setComponent` only when changed. Offline evolution
+  spoils chest slots at `toTick` the same way with no events, and leaves
+  chests, walls, beds and `SpawnPoint` components intact.
+
 ### Day/night, wolves, boars and rabbits
 
 - Night wolves: when phase transitions to night and `HuntCycle.lastNightDay !==
@@ -409,9 +499,10 @@ walkable tiles within bounds. Restores never call `onCreate`.
   and emit `"corpse-spawned" { entityId, ownerEntityId, x, y }`. Empty inventory
   spawns no corpse/event. Then clear player inventory to 8 empty slots, zero
   Intent, add/update `Dead { respawnAtTick: tick + 60 }` (3s), emit
-  `player-died`. When due: teleport to spawn, Health=100, Hunger=70, Thirst=70,
-  remove Dead, emit `player-respawned`. Dead players skip movement/AI/commands
-  (chat allowed).
+  `player-died`. When due: teleport to the player's `SpawnPoint` when set (same
+  x/y/space) else the default spawn ring offset, Health=100, Hunger=70,
+  Thirst=70, remove Dead, emit `player-respawned`. `SpawnPoint` persists. Dead
+  players skip movement/AI/commands (chat allowed).
 - Corpse expiry: `resourcesSystem` destroys any `corpse` entity with
   `tick >= expiresAtTick` and emits `"corpse-expired" { entityId }` (exactly at
   the due tick).
@@ -452,8 +543,10 @@ walkable tiles within bounds. Restores never call `onCreate`.
 - Place: command `place { slot, x, y }` — item must be placeable; target within
   3.0 of player, walkable at the current tick (including not tide-flooded), in
   bounds, same space, and not within 0.8 of another non-player entity; consume 1;
-  create entity kind `campfire` at target with transform + `Campfire { fuelTicks:
-  1200, maxFuelTicks: 2400, lit: true }`; emit `placed`.
+  create entity of the item's `placeKind` at target (`campfire` gets transform +
+  `Campfire { fuelTicks: 1200, maxFuelTicks: 2400, lit: true }`; `chest` gets
+  transform + `Chest { slots: 12 × null }`; `wall`/`bed` get transform only; no
+  ownerKey); emit `placed`.
 - Drink: command `drink {}` — requires a water tile within 2.0 of player;
   cooldown 20 ticks; thirst +30 clamped; emit `drink` `{ entityId, thirst }` or
   notice if no water/cooldown.
@@ -489,16 +582,20 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
    - **Resources**: any `ResourceNode` with `remaining <= 0`, `respawnAtTick > 0`
      and `respawnAtTick <= toTick` is restored to the kind's max with
      `respawnAtTick = 0`.
-   - **Corpses**: destroy kind `"corpse"` entities whose `expiresAtTick <=
-     toTick`; for remaining corpses and all player `Inventory` components,
-     convert any slot with `spoilAtTick <= toTick` to its `spoilInto` item
-     keeping count and dropping spoil/durability metadata (no notices/events;
-     expired corpses need no spoilage).
+   - **Corpses and chests**: destroy kind `"corpse"` entities whose
+     `expiresAtTick <= toTick`; for remaining corpses, all player `Inventory`
+     components, and all chest `Chest.slots`, convert any slot with
+     `spoilAtTick <= toTick` to its `spoilInto` item keeping count and dropping
+     spoil/durability metadata (no notices/events; expired corpses need no
+     spoilage). Chests, walls, beds and `SpawnPoint` components are otherwise
+     left intact offline.
    - **Dead players**: players with `Dead.respawnAtTick <= toTick` respawn at
-     the same deterministic spawn offset as `needsSystem` (Health to max=100,
-     hunger/thirst to start values 70, remove `Dead`) with no events. Living
-     players' `Needs`/`Health` are intentionally **not** decayed offline (player
-     vitals pause while offline); no online combat/AI is simulated.
+     their `SpawnPoint` when present (same x/y/space), else at the same
+     deterministic spawn offset as `needsSystem` (Health to max=100,
+     hunger/thirst to start values 70, remove `Dead`) with no events.
+     `SpawnPoint` persists. Living players' `Needs`/`Health` are intentionally
+     **not** decayed offline (player vitals pause while offline); no online
+     combat/AI is simulated.
 3. **Day-based wildlife**: for each distinct clock day crossed by ticks
    `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), apply
    rabbit replenishment to `RABBIT_MIN_PER_DAY` and boar replenishment up to
@@ -521,11 +618,13 @@ only game modules/constants (no closure state, no wall clock, no `Math.random`).
 ## Commands summary (client → server `command` name/payload)
 
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
-`place {slot,x,y}`, `plant {slot,x,y}`, `drink {}`, `refuel {}`, `loot {}`,
-`attack {}`, `say {text}`.
+`place {slot,x,y}`, `plant {slot,x,y}`, `store {slot,target?}`,
+`take {slot,target?}`, `sethome {}`, `deconstruct {}`, `drink {}`, `refuel {}`,
+`loot {}`, `attack {}`, `say {text}`.
 
-`refuel` and `loot` accept empty/undefined payload (extra payload fields are
-ignored if the payload is a plain object; malformed payloads are ignored).
+`refuel`, `loot`, `sethome` and `deconstruct` accept empty/undefined payload
+(extra payload fields are ignored if the payload is a plain object; malformed
+payloads are ignored).
 
 ## Events summary (delivered in `state.events`)
 
@@ -557,6 +656,10 @@ ignored if the payload is a plain object; malformed payloads are ignored).
 | `boars-returned` | all | `{ day, spawned }` |
 | `planted` | all | `{ entityId, by, x, y }` |
 | `crop-ripe` | all | `{ entityId }` |
+| `stored` | all | `{ by, entityId, itemId, count }` (player → chest) |
+| `took` | all | `{ by, entityId, itemId, count }` (chest → player) |
+| `home-set` | all | `{ entityId: playerEntityId, x, y }` |
+| `deconstructed` | all | `{ entityId, by, kind }` (`kind` ∈ wall/chest/bed/campfire) |
 
 ## System order (fixed)
 
@@ -571,17 +674,20 @@ ignored if the payload is a plain object; malformed payloads are ignored).
 3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
    emit `crop-ripe` on reaching maturity, skip ready crops.
 4. `spoil` — convert overdue perishables (`spoilAtTick <= tick`) in player
-   inventories (warn notice to owning session) and corpse items (silent) to
-   `spoilInto` (`rotten`), keeping counts and dropping spoil/durability metadata.
+   inventories (warn notice to owning session), corpse items and chest slots
+   (both silent) to `spoilInto` (`rotten`), keeping counts and dropping
+   spoil/durability metadata.
 5. `needs` — derive/update `Status` (nearFire/cold including winter), hunger/
    thirst decay with cold and weather multipliers, starvation/regen (no regen
-   while cold), death & respawn.
+   while cold), death & respawn (at `SpawnPoint` when present, else default
+   spawn ring).
 6. `movement` — player intent movement with grid collision (tide-aware at
-   `ctx.tick`; escape from flooded tiles).
+   `ctx.tick`; escape from flooded tiles) plus wall collision (AABB footprints;
+   axis-separated slide; escape from a wall footprint containing the center).
 7. `resources` — resource respawn; corpse expiry at `expiresAtTick` with
    `corpse-expired`.
 8. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander
-   (tide-aware collision at `ctx.tick`).
+   (tide-aware + wall-aware collision at `ctx.tick`).
 
 Commands are drained by the kernel before systems run each tick.
 
@@ -628,5 +734,23 @@ Commands are drained by the kernel before systems run each tick.
   items at toTick, dead respawn, living vitals unchanged, deterministic daily
   rabbit/boar replenishment no duplicates, final night wolves/day despawn, no
   events), command validation including `refuel`/`loot`/`plant`.
+- Base-building and storage (`tests/survival/building.test.ts`): new items/
+  recipes/component policies/constants, crafting chest/wall/bed consumes inputs,
+  placement creates proper entities/components (chest 12 empty slots, wall/bed
+  transform-only, no ownerKey, adjacent walls 1.0 apart allowed), chest
+  store/take nearest + explicit target resolution (strict explicit validation,
+  range failures 2.0/2.5, wrong kind/space/absent target, multiple chests
+  nearest tie-break), stack-aware partial transfers with durability/spoil
+  metadata preservation and earliest-spoil merge, full chest `箱子已满`/full
+  inventory `背包已满`/empty slot notices, events `stored`/`took`, atomicity,
+  chest spoilage online and offline, snapshot persistence of chests/walls/beds/
+  `SpawnPoint`, `sethome` near/far/multi-bed/space validation and `SpawnPoint`
+  setting + `home-set`, online/offline death respawn at home while default
+  spawn remains when unset, `deconstruct` nearest structure (wall/campfire/bed/
+  empty chest) with `deconstructed` event/notice, non-empty chest blocked with
+  `箱子不是空的`, range/space checks, deterministic tie-break, no refund, wall
+  collision helper footprint/same-space, player and enemy blocking, X/Y sliding,
+  parallel movement, multiple walls, other-space walls ignored, wall-aware
+  movement matching tide flood collision.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

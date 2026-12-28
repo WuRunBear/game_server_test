@@ -6,6 +6,7 @@ import type { EntityId } from "../../src/core/types.js";
 import type { GameContext, System } from "../../src/game/definition.js";
 import {
   Campfire,
+  Chest,
   Corpse,
   Crop,
   Dead,
@@ -69,9 +70,11 @@ import {
   countLivingRabbits,
   deterministicWanderDirection,
   getIntent,
+  getPlayerSpawnPoint,
   getWorldEntity,
   isFiniteNumber,
   listLivingPlayers,
+  moveWithEntityCollision,
   nearestCampfire,
   roundTo3,
   sanitizeEnemyBrain,
@@ -82,7 +85,6 @@ import {
 import {
   clamp,
   DEFAULT_SPACE,
-  moveWithCollision,
   PLAYER_RADIUS,
   playerSpawnPosition,
   SURVIVAL_MAP,
@@ -282,6 +284,13 @@ export const spoilSystem: System = (ctx: GameContext): void => {
     if (!result) continue;
     world.setComponent(eid, Corpse, { ...corpse, items: result.slots });
   }
+  for (const eid of world.findByKind("chest")) {
+    const chest = world.getComponent(eid, Chest);
+    if (!chest || !Array.isArray(chest.slots)) continue;
+    const result = spoilSlotsAt(chest.slots, tick);
+    if (!result) continue;
+    world.setComponent(eid, Chest, { slots: result.slots });
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -332,16 +341,18 @@ export const needsSystem: System = (ctx: GameContext): void => {
     if (dead) {
       if (tick >= dead.respawnAtTick) {
         const index = indexById.get(eid) ?? 0;
-        const pos = playerSpawnPosition(SURVIVAL_MAP, index);
+        const spawnPoint = getPlayerSpawnPoint(world, eid);
+        const defaultPos = playerSpawnPosition(SURVIVAL_MAP, index);
+        const target = spawnPoint ?? { ...defaultPos, space: DEFAULT_SPACE };
         const health = world.getComponent(eid, Health) ?? {
           current: PLAYER_MAX_HEALTH,
           max: PLAYER_MAX_HEALTH,
         };
         const existingTransform = world.getTransform(eid);
-        if (existingTransform && existingTransform.space === DEFAULT_SPACE) {
-          world.updateTransform(eid, { x: pos.x, y: pos.y });
+        if (existingTransform && existingTransform.space === target.space) {
+          world.updateTransform(eid, { x: target.x, y: target.y });
         } else {
-          world.setTransform(eid, { x: pos.x, y: pos.y, space: DEFAULT_SPACE });
+          world.setTransform(eid, { x: target.x, y: target.y, space: target.space });
         }
         world.setComponent(eid, Health, { current: health.max, max: health.max });
         const needs = world.getComponent(eid, Needs) ?? {
@@ -443,7 +454,10 @@ export const movementSystem: System = (ctx: GameContext): void => {
     const nx = length > 1 ? dx / length : dx;
     const ny = length > 1 ? dy / length : dy;
 
-    const moved = moveWithCollision(
+    const moved = moveWithEntityCollision(
+      world,
+      eid,
+      transform.space,
       SURVIVAL_MAP,
       transform.x,
       transform.y,
@@ -553,7 +567,10 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         const step = def.speed * dtSec;
         const moveX = ((target.x - transform.x) / targetDistance) * step;
         const moveY = ((target.y - transform.y) / targetDistance) * step;
-        const moved = moveWithCollision(
+        const moved = moveWithEntityCollision(
+          world,
+          eid,
+          transform.space,
           SURVIVAL_MAP,
           transform.x,
           transform.y,
@@ -588,7 +605,10 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         brain.nextWanderTick = tick + def.wanderIntervalTicks;
       }
       const step = def.wanderSpeed * dtSec;
-      let moved = moveWithCollision(
+      let moved = moveWithEntityCollision(
+        world,
+        eid,
+        transform.space,
         SURVIVAL_MAP,
         transform.x,
         transform.y,
@@ -655,7 +675,10 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         dirY = dir.y;
       }
       const step = RABBIT_SPEED * dtSec;
-      const moved = moveWithCollision(
+      const moved = moveWithEntityCollision(
+        world,
+        eid,
+        transform.space,
         SURVIVAL_MAP,
         transform.x,
         transform.y,
@@ -675,7 +698,10 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
       if (distanceFromHome > RABBIT_WANDER_RADIUS) {
         // Return toward home after fleeing instead of freezing outside it.
         const step = RABBIT_WANDER_SPEED * dtSec;
-        const moved = moveWithCollision(
+        const moved = moveWithEntityCollision(
+          world,
+          eid,
+          transform.space,
           SURVIVAL_MAP,
           transform.x,
           transform.y,
@@ -707,7 +733,10 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           brain.nextWanderTick = tick + RABBIT_WANDER_INTERVAL_TICKS;
         }
         const step = RABBIT_WANDER_SPEED * dtSec;
-        let moved = moveWithCollision(
+        let moved = moveWithEntityCollision(
+          world,
+          eid,
+          transform.space,
           SURVIVAL_MAP,
           transform.x,
           transform.y,

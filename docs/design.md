@@ -244,6 +244,20 @@ strings).
   time. Failures send `reject {reason: "unauthorized" | <reason>}` (or
   `auth_error` when the hook throws) and close; tokens are never logged. The
   entrypoint exposes this as `AUTH_TOKEN`; when unset, `token` is ignored.
+- **Persistent accounts** (`src/server/accounts.ts`, enabled by
+  `ACCOUNTS_FILE`): `AccountService` stores accounts `{name, roles, disabled,
+  createdAt, tokenHash}` in an atomically written JSON file (optional in-memory
+  mode); validation is fail-fast on corrupt data and mutations roll back on
+  save failure. Tokens are 32 random bytes (base64url), returned once on
+  `createAccount`/`rotateToken`, and only their SHA-256 hash is stored.
+  `verifyToken` rejects unknown/disabled accounts; `createAccountAuthenticator`
+  maps a valid token to `participantKey = account.name`. Ops admin routes (same
+  `ADMIN_TOKEN` auth) manage accounts: `GET/POST /admin/accounts`,
+  `POST /admin/accounts/<name>/rotate|disable|enable`,
+  `DELETE /admin/accounts/<name>`; creation/rotation return the token once,
+  listings never expose hashes. `ACCOUNTS_FILE` takes precedence over
+  `AUTH_TOKEN` (warning logged); single-world and multi-world hosts share the
+  same account service.
 - **Command acknowledgements**: commands may carry `requestId` (1..64 chars).
   Each such command produces exactly one `commandResult {requestId, name, ok,
   error?, tick}`: `ok:true` on dispatch, or `ok:false` with `error` one of
@@ -348,9 +362,10 @@ after rejection/disconnect. See `docs/agent-mcp.md`.
 ## Replication non-goals in v0
 
 - No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
-- No built-in account system; `participantKey` plus an optional `authenticate`
-  hook / shared `AUTH_TOKEN` covers simple deployments. TLS, accounts and OAuth
-  belong to deployment/proxy layers or a later slice.
+- Accounts are local file-backed (`AccountService`, opt-in via `ACCOUNTS_FILE`)
+  with role strings but no built-in role-based authorization policies,
+  OAuth/SSO or password login; TLS termination remains a deployment/proxy
+  concern.
 - No multi-process sharding; one process can host multiple worlds via
   `WorldManager`/`WorldGateway`, but each `WorldHost` is still a single-process
   world instance and there is no cross-process handoff/sharding.

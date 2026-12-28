@@ -14,6 +14,7 @@ Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
 - **Kernel stays game-agnostic.** `src/core`, `src/protocol`, `src/server`, `src/persistence`, `src/game` must not contain gameplay concepts (items, combat, quests, needs, specific map generators, etc.). Game-specific code goes in `games/<name>/`.
 - **The world is authoritative.** Clients send `command` messages; the server validates envelopes, rate-limits commands and runs systems on fixed ticks. Never trust client positions or free-form mutations.
 - **Server is headless and transport-neutral.** `WorldServer` depends on `ClientConnection`, not on sockets. The WebSocket gateway in `src/server/ws-gateway.ts` is only an adapter.
+- **Secrets stay hashed/unlogged.** `AccountService` stores only SHA-256 token hashes, returns plaintext tokens once (create/rotate), and blocks disabled accounts; `AUTH_TOKEN`, `ADMIN_TOKEN`, hello tokens and account tokens must never appear in logs/responses. Ops admin account routes require `ADMIN_TOKEN`.
 - **Persistence is fail-fast.** A corrupt, legacy-version or mismatched snapshot must throw (`SnapshotValidationError` / `Error`) and never be silently replaced with a fresh world (backups are rotated on save but loading never auto-falls back from a corrupt primary). Bump snapshot version / protocol version on incompatible changes; do not keep legacy compatibility code unless explicitly requested. Auto-saves coalesce rather than queuing unbounded snapshots; `FileWorldStore` backups default to 1 (`.bak.N`) and `SqliteWorldStore` keeps history (`node:sqlite`, experimental warning on import).
 - **Replicated/persisted component values and `gameState` must be JSON-serializable plain data.** Serializer throws otherwise.
 - **Replication/persistence policy is explicit** via `defineComponent(name, { replicated: true | "owner" | false, persist?: boolean })`. Visibility: AOI radius in same `space` + global entities (no transform) + own bound entity; `"owner"` components are only sent to the owning participant. `persist: false` omits transient server-only state (e.g. input intents) from snapshots.
@@ -30,7 +31,7 @@ src/core/         World, entities, typed components, transforms, spatial hash, l
 src/game/         GameDefinition / GameContext / SessionInfo contracts (code-first game API)
 src/protocol/     Wire messages, zod inbound validation, manifest (single source for SDK gen)
 src/persistence/  Snapshot serialize/validate/restore, MemoryWorldStore, FileWorldStore (backups), SqliteWorldStore (node:sqlite)
-src/server/       WorldServer, WorldHost (ticker + autosave), WsGateway, WorldManager/WorldGateway (multi-world), OpsServer, auth
+src/server/       WorldServer, WorldHost (ticker + autosave), WsGateway, WorldManager/WorldGateway (multi-world), OpsServer, auth, accounts (AccountService)
 games/demo/       Minimal sample game (movement, orbs, score)
 games/survival/   Survival Island validation game (code-first TS; spec in docs/survival-validation.md)
 clients/web/      Single-file browser reference client (no build step)
