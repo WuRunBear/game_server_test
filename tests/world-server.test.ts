@@ -3025,3 +3025,136 @@ describe("spatial-index area of interest", () => {
     expect(bobConn.sent).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Canonical change detection regressions
+// ---------------------------------------------------------------------------
+
+describe("canonical change detection for replicated state", () => {
+  const Detail = defineComponent<{
+    nested: { a: number; b: number[] };
+    flag?: boolean;
+  }>("CanonicalDetail", { replicated: true });
+  const Owned = defineComponent<{ secret: number }>("CanonicalOwned", {
+    replicated: "owner",
+  });
+
+  function setup(): {
+    server: WorldServer;
+    world: World;
+    avatar: number;
+    alice: FakeConnection;
+    bob: FakeConnection;
+  } {
+    const server = makeServer(
+      makeGame({ components: [...ALL_COMPONENTS, Detail, Owned] }),
+      { viewRadius: 20 },
+    );
+    const world = server.world;
+    const avatar = world.createEntity("hero", {
+      ownerKey: "alice",
+      transform: { x: 0, y: 0, space: "map" },
+      components: [
+        [PublicValue, 1],
+        [Detail, { nested: { a: 1, b: [1, 2] }, flag: true }],
+        [Owned, { secret: 1 }],
+      ],
+    });
+    world.createEntity("watcher", {
+      ownerKey: "bob",
+      transform: { x: 1, y: 0, space: "map" },
+      components: [[PublicValue, 99]],
+    });
+    const alice = new FakeConnection("alice");
+    const bob = new FakeConnection("bob");
+    join(server, alice, "alice");
+    join(server, bob, "bob");
+    server.step();
+    expect(lastState(alice).full).toBe(true);
+    expect(lastState(bob).full).toBe(true);
+    alice.clear();
+    bob.clear();
+    return { server, world, avatar, alice, bob };
+  }
+
+  it("does not bump versions for canonically equal replacements and detects nested/in-place changes", () => {
+    const { server, world, avatar, alice, bob } = setup();
+
+    // New object, reordered nested keys and an omitted optional key -> same canonical state.
+    world.setComponent(avatar, Detail, {
+      flag: true,
+      nested: { b: [1, 2], a: 1 },
+      ignored: undefined,
+    } as unknown as { nested: { a: number; b: number[] }; flag?: boolean });
+    server.step();
+    expect(alice.sent).toEqual([]);
+    expect(bob.sent).toEqual([]);
+
+    // In-place nested mutation is detected and only the changed entity is upserted.
+    const detail = world.getComponent(avatar, Detail)!;
+    detail.nested.b.push(3);
+    server.step();
+    expect(Object.keys(lastState(alice).upsert)).toEqual([String(avatar)]);
+    expect(lastState(alice).upsert[String(avatar)].components).toEqual({
+      CanonicalDetail: { nested: { a: 1, b: [1, 2, 3] }, flag: true },
+      CanonicalOwned: { secret: 1 },
+      PublicValue: 1,
+    });
+    expect(Object.keys(lastState(bob).upsert)).toEqual([String(avatar)]);
+    expect(lastState(bob).upsert[String(avatar)].components).toEqual({
+      CanonicalDetail: { nested: { a: 1, b: [1, 2, 3] }, flag: true },
+      PublicValue: 1,
+    });
+    alice.clear();
+    bob.clear();
+
+    // Unchanged entity keeps its version across repeated ticks (no deltas).
+    server.step();
+    server.step();
+    expect(alice.sent).toEqual([]);
+    expect(bob.sent).toEqual([]);
+  });
+
+  it("bumps versions for transform-only, owner-component and component-removal changes", () => {
+    const { server, world, avatar, alice, bob } = setup();
+
+    world.updateTransform(avatar, { x: 5 });
+    server.step();
+    expect(Object.keys(lastState(alice).upsert)).toEqual([String(avatar)]);
+    expect(lastState(alice).upsert[String(avatar)].transform).toEqual({
+      x: 5,
+      y: 0,
+      space: "map",
+    });
+    alice.clear();
+    bob.clear();
+
+    // Owner-only component value changes bump the shared entity version; the
+    // non-owner still receives an upsert but never sees the owner component.
+    world.setComponent(avatar, Owned, { secret: 2 });
+    server.step();
+    expect(lastState(alice).upsert[String(avatar)].components.CanonicalOwned).toEqual({
+      secret: 2,
+    });
+    expect(Object.keys(lastState(bob).upsert)).toEqual([String(avatar)]);
+    expect(lastState(bob).upsert[String(avatar)].components).not.toHaveProperty(
+      "CanonicalOwned",
+    );
+    alice.clear();
+    bob.clear();
+
+    expect(world.removeComponent(avatar, Owned)).toBe(true);
+    server.step();
+    expect(lastState(alice).upsert[String(avatar)].components).not.toHaveProperty(
+      "CanonicalOwned",
+    );
+    expect(Object.keys(lastState(bob).upsert)).toEqual([String(avatar)]);
+    alice.clear();
+    bob.clear();
+
+    expect(world.removeComponent(avatar, Detail)).toBe(true);
+    server.step();
+    expect(lastState(alice).upsert[String(avatar)].components).toEqual({ PublicValue: 1 });
+    expect(lastState(bob).upsert[String(avatar)].components).toEqual({ PublicValue: 1 });
+  });
+});

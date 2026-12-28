@@ -113,8 +113,11 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
   - `replicated: true` components always included;
   - `replicated: "owner"` components included only when
     `entity.ownerKey === session.participantKey`.
-- Per-entity wire states are rebuilt each sync and compared with the previous
-  serialized form to bump an internal version.
+- Each sync compares each entity's replicated fields canonically
+  (JSON-normalized, key-order-insensitive) against the previous sync to bump an
+  internal version; unchanged entities reuse cached entries and versions, and
+  per-session wire entities are built only for visible entities that need a
+  full/upsert entry.
 - First state after join: `full: true`, all currently visible entities.
 - Later syncs: `upsert` only entities newly visible or whose version changed;
   `remove` ids that left visibility or were destroyed. `state` is skipped when

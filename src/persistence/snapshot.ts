@@ -48,6 +48,13 @@ function cloneJson(value: unknown, label: string): unknown {
   if (value === undefined) {
     throw new Error(`${label} is not JSON-serializable (got undefined)`);
   }
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    return value === 0 ? 0 : value;
+  }
   let json: string | undefined;
   try {
     json = JSON.stringify(value);
@@ -76,7 +83,7 @@ export function serializeWorld(world: World, options: SerializeWorldOptions): Wo
     throw new Error(`serializeWorld: now must be a finite number, got ${describeValue(options.now)}`);
   }
 
-  const entityIds = [...world.entityIds()].sort((a, b) => a - b);
+  const entityIds = world.getEntityIdsRef();
   const entities: SnapshotEntity[] = [];
 
   for (const id of entityIds) {
@@ -86,10 +93,12 @@ export function serializeWorld(world: World, options: SerializeWorldOptions): Wo
     }
 
     const ownerKey = world.getOwnerKey(id);
-    const transform = world.getTransform(id);
-    const entries = [...world.getComponentEntries(id)]
-      .filter(([type]) => type.persist !== false)
-      .sort(([left], [right]) => compareComponentNames(left.name, right.name));
+    const transform = world.getTransformRef(id);
+    const entries: Array<readonly [ComponentType<any>, unknown]> = [];
+    for (const pair of world.getComponentEntriesRef(id)) {
+      if (pair[0].persist !== false) entries.push(pair);
+    }
+    entries.sort(([left], [right]) => compareComponentNames(left.name, right.name));
 
     const components: Record<string, unknown> = {};
     for (const [type, value] of entries) {
@@ -135,6 +144,10 @@ export function serializeWorld(world: World, options: SerializeWorldOptions): Wo
 }
 
 function setRecordEntry(record: Record<string, unknown>, key: string, value: unknown): void {
+  if (key !== "__proto__") {
+    record[key] = value;
+    return;
+  }
   Object.defineProperty(record, key, {
     value,
     enumerable: true,
@@ -160,6 +173,14 @@ function failInvalid(path: string, message: string): never {
 function validateJsonValue(value: unknown, path: string, clone: boolean): unknown {
   if (value === undefined) {
     failInvalid(path, "value is not JSON-serializable (got undefined)");
+  }
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!clone) return value;
+    if (!Number.isFinite(value)) return null;
+    return value === 0 ? 0 : value;
   }
   let json: string | undefined;
   try {
@@ -325,14 +346,19 @@ export function validateSnapshot(raw: unknown, options: SnapshotLoadOptions = {}
       );
     }
     const components: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(rawComponents)) {
+    for (const name in rawComponents) {
+      if (!Object.prototype.hasOwnProperty.call(rawComponents, name)) continue;
       if (name.length === 0) {
         failInvalid(`${entityPath}.components`, "component name must be a non-empty string");
       }
       setRecordEntry(
         components,
         name,
-        validateJsonValue(value, `${entityPath}.components[${JSON.stringify(name)}]`, clone),
+        validateJsonValue(
+          rawComponents[name],
+          `${entityPath}.components[${JSON.stringify(name)}]`,
+          clone,
+        ),
       );
     }
 
@@ -377,6 +403,13 @@ export function validateSnapshot(raw: unknown, options: SnapshotLoadOptions = {}
 }
 
 function deepCloneJson(value: unknown): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    return value === 0 ? 0 : value;
+  }
   return JSON.parse(JSON.stringify(value)) as unknown;
 }
 
@@ -400,7 +433,7 @@ export function restoreWorld(world: World, snapshot: WorldSnapshot): void {
     );
   }
 
-  const validated = validateSnapshot(snapshot);
+  const validated = validateSnapshot(snapshot, { clone: false });
 
   const pending: Array<{
     entity: SnapshotEntity;
@@ -409,14 +442,15 @@ export function restoreWorld(world: World, snapshot: WorldSnapshot): void {
 
   for (const entity of validated.entities) {
     const entries: Array<[ComponentType<any>, unknown]> = [];
-    for (const [name, value] of Object.entries(entity.components)) {
+    for (const name in entity.components) {
+      if (!Object.prototype.hasOwnProperty.call(entity.components, name)) continue;
       const type = world.getComponentType(name);
       if (type === undefined) {
         throw new Error(
           `restoreWorld: component "${name}" on entity ${entity.id} is not registered on the world`,
         );
       }
-      entries.push([type, deepCloneJson(value)]);
+      entries.push([type, deepCloneJson(entity.components[name])]);
     }
     pending.push({ entity, entries });
   }

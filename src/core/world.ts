@@ -37,6 +37,10 @@ interface EntityRecord {
   ownerKey?: string;
   transform?: Transform;
   components: Map<ComponentType<any>, unknown>;
+  /** Same entries as `components`, kept in insertion order for allocation-free reads. */
+  componentEntries: Array<[ComponentType<any>, unknown]>;
+  /** Bumped whenever `components` changes through the World API. */
+  componentsRevision: number;
 }
 
 export interface WorldOptions {
@@ -44,15 +48,28 @@ export interface WorldOptions {
   cellSize?: number;
 }
 
+/** Read-only live entity view (internal fast path; do not mutate or retain). */
+export interface EntityView {
+  readonly id: EntityId;
+  readonly kind: string;
+  readonly ownerKey?: string;
+  readonly transform?: Transform;
+  readonly componentEntries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
+  readonly componentsRevision: number;
+}
+
 const MIN_OWNER_KEY_LENGTH = 1;
 
 export class World {
   private readonly records = new Map<EntityId, EntityRecord>();
   private readonly ownerIndex = new Map<string, EntityId>();
+  private readonly kindIndex = new Map<string, Set<EntityId>>();
+  private readonly componentIndex = new Map<ComponentType<any>, Set<EntityId>>();
   private readonly componentTypes = new Map<string, ComponentType<any>>();
   private readonly spatial: SpatialIndex;
   private nextId: EntityId = 1;
   private currentTick = 0;
+  private sortedEntityIds: EntityId[] | null = null;
 
   constructor(options: WorldOptions = {}) {
     this.spatial = new SpatialIndex(options.cellSize);
@@ -137,7 +154,9 @@ export class World {
     if (record.ownerKey !== undefined) {
       if (this.ownerIndex.get(record.ownerKey) === eid) this.ownerIndex.delete(record.ownerKey);
     }
+    this.unindexEntity(record);
     this.records.delete(eid);
+    this.sortedEntityIds = null;
     return true;
   }
 
@@ -151,7 +170,28 @@ export class World {
 
   /** All live entity ids in ascending order. */
   entityIds(): EntityId[] {
-    return [...this.records.keys()].sort((a, b) => a - b);
+    return this.getEntityIdsRef().slice();
+  }
+
+  /**
+   * Internal fast-path view of all live entity ids in ascending order.
+   * Callers must treat the returned array as read-only and never mutate it.
+   */
+  getEntityIdsRef(): readonly EntityId[] {
+    let ids = this.sortedEntityIds;
+    if (ids === null) {
+      ids = [...this.records.keys()].sort((a, b) => a - b);
+      this.sortedEntityIds = ids;
+    }
+    return ids;
+  }
+
+  /**
+   * Internal fast-path accessor returning the live entity record view.
+   * Callers must treat the returned object as read-only and never retain it.
+   */
+  getEntityView(eid: EntityId): EntityView | undefined {
+    return this.records.get(eid);
   }
 
   getKind(eid: EntityId): string | undefined {
@@ -159,11 +199,9 @@ export class World {
   }
 
   findByKind(kind: string): EntityId[] {
-    const ids: EntityId[] = [];
-    for (const record of this.records.values()) {
-      if (record.kind === kind) ids.push(record.id);
-    }
-    return ids.sort((a, b) => a - b);
+    const matches = this.kindIndex.get(kind);
+    if (matches === undefined) return [];
+    return [...matches].sort((a, b) => a - b);
   }
 
   // ---------------------------------------------------------------------------
@@ -234,6 +272,14 @@ export class World {
     return t ? { x: t.x, y: t.y, space: t.space } : undefined;
   }
 
+  /**
+   * Internal fast-path accessor returning the world's own transform object.
+   * Callers must treat it as read-only and never retain or mutate it.
+   */
+  getTransformRef(eid: EntityId): Readonly<Transform> | undefined {
+    return this.records.get(eid)?.transform;
+  }
+
   /** Attach or replace the transform of an entity. */
   setTransform(eid: EntityId, transform: Transform): void {
     const record = this.require(eid);
@@ -276,8 +322,29 @@ export class World {
 
   setComponent<T>(eid: EntityId, type: ComponentType<T>, value: T): void {
     const record = this.require(eid);
-    this.registerTypeInternal(type);
-    record.components.set(type, value);
+    if (this.componentTypes.get(type.name) !== type) {
+      this.registerTypeInternal(type);
+    }
+    if (record.components.has(type)) {
+      if (Object.is(record.components.get(type), value)) return;
+      record.components.set(type, value);
+      for (const entry of record.componentEntries) {
+        if (entry[0] === type) {
+          entry[1] = value;
+          break;
+        }
+      }
+    } else {
+      record.components.set(type, value);
+      record.componentEntries.push([type, value]);
+      let members = this.componentIndex.get(type);
+      if (members === undefined) {
+        members = new Set<EntityId>();
+        this.componentIndex.set(type, members);
+      }
+      members.add(eid);
+    }
+    record.componentsRevision += 1;
   }
 
   getComponent<T>(eid: EntityId, type: ComponentType<T>): T | undefined {
@@ -293,7 +360,16 @@ export class World {
   removeComponent<T>(eid: EntityId, type: ComponentType<T>): boolean {
     const record = this.records.get(eid);
     if (!record) return false;
-    return record.components.delete(type);
+    if (!record.components.delete(type)) return false;
+    const index = record.componentEntries.findIndex((entry) => entry[0] === type);
+    if (index !== -1) record.componentEntries.splice(index, 1);
+    const members = this.componentIndex.get(type);
+    if (members !== undefined) {
+      members.delete(eid);
+      if (members.size === 0) this.componentIndex.delete(type);
+    }
+    record.componentsRevision += 1;
+    return true;
   }
 
   /** Entries of every component attached to an entity (copy of the map entries). */
@@ -302,13 +378,24 @@ export class World {
     return [...record.components.entries()];
   }
 
+  /**
+   * Internal fast-path view of an entity's component entries in insertion order.
+   * Callers must treat the array and its pairs as read-only and never retain them.
+   */
+  getComponentEntriesRef(eid: EntityId): ReadonlyArray<readonly [ComponentType<any>, unknown]> {
+    return this.require(eid).componentEntries;
+  }
+
+  /** Revision that changes whenever components are added, replaced or removed via the World API. */
+  getComponentsRevision(eid: EntityId): number {
+    return this.require(eid).componentsRevision;
+  }
+
   /** Entities having the given component, sorted ascending by id. */
   query<T>(type: ComponentType<T>): EntityId[] {
-    const ids: EntityId[] = [];
-    for (const record of this.records.values()) {
-      if (record.components.has(type)) ids.push(record.id);
-    }
-    return ids.sort((a, b) => a - b);
+    const matches = this.componentIndex.get(type);
+    if (matches === undefined) return [];
+    return [...matches].sort((a, b) => a - b);
   }
 
   // ---------------------------------------------------------------------------
@@ -328,15 +415,23 @@ export class World {
 
     const transform = options.transform ? validateTransform(options.transform) : undefined;
     const components = new Map<ComponentType<any>, unknown>();
+    const componentEntries: Array<[ComponentType<any>, unknown]> = [];
     for (const [type, value] of options.components ?? []) {
       this.registerTypeInternal(type);
       if (components.has(type)) {
         throw new Error(`World: duplicate component "${type.name}" for entity ${id}`);
       }
       components.set(type, value);
+      componentEntries.push([type, value]);
     }
 
-    const record: EntityRecord = { id, kind, components };
+    const record: EntityRecord = {
+      id,
+      kind,
+      components,
+      componentEntries,
+      componentsRevision: 1,
+    };
     if (ownerKey !== undefined) {
       record.ownerKey = ownerKey;
       this.ownerIndex.set(ownerKey, id);
@@ -345,8 +440,42 @@ export class World {
       record.transform = transform;
     }
     this.records.set(id, record);
+    this.sortedEntityIds = null;
+    this.indexEntity(record);
     if (transform) {
       this.spatial.set(id, transform.space, transform.x, transform.y);
+    }
+  }
+
+  private indexEntity(record: EntityRecord): void {
+    let kindMembers = this.kindIndex.get(record.kind);
+    if (kindMembers === undefined) {
+      kindMembers = new Set<EntityId>();
+      this.kindIndex.set(record.kind, kindMembers);
+    }
+    kindMembers.add(record.id);
+    for (const type of record.components.keys()) {
+      let members = this.componentIndex.get(type);
+      if (members === undefined) {
+        members = new Set<EntityId>();
+        this.componentIndex.set(type, members);
+      }
+      members.add(record.id);
+    }
+  }
+
+  private unindexEntity(record: EntityRecord): void {
+    const kindMembers = this.kindIndex.get(record.kind);
+    if (kindMembers !== undefined) {
+      kindMembers.delete(record.id);
+      if (kindMembers.size === 0) this.kindIndex.delete(record.kind);
+    }
+    for (const type of record.components.keys()) {
+      const members = this.componentIndex.get(type);
+      if (members !== undefined) {
+        members.delete(record.id);
+        if (members.size === 0) this.componentIndex.delete(type);
+      }
     }
   }
 

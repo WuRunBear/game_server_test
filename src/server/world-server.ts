@@ -78,18 +78,31 @@ interface QueuedCommand {
   readonly requestId?: string;
 }
 
-interface EntityVersionEntry {
-  readonly version: number;
-  readonly canonical: string;
+interface NormalizedComponentEntry {
+  readonly name: string;
+  readonly value: unknown;
 }
 
 interface EntitySnapshot {
   readonly id: EntityId;
-  readonly kind: string;
-  readonly ownerKey?: string;
-  readonly transform?: { x: number; y: number; space: string };
-  readonly entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
-  readonly version: number;
+  kind: string;
+  ownerKey: string | undefined;
+  transform: { x: number; y: number; space: string } | undefined;
+  entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
+  version: number;
+  alwaysReplicatedCount: number;
+  ownerReplicatedCount: number;
+}
+
+interface EntitySyncState {
+  readonly snapshot: EntitySnapshot;
+  /**
+   * Detached JSON-normalized replicated component values from the last sync,
+   * sorted by component name. Compared structurally each tick instead of
+   * rebuilding and re-stringifying a canonical document for every entity.
+   */
+  components: NormalizedComponentEntry[];
+  componentsRevision: number;
 }
 
 class SessionState {
@@ -98,6 +111,9 @@ class SessionState {
   events: WireEvent[] = [];
   needsFull = true;
   readonly lastSent = new Map<EntityId, number>();
+  /** Reusable per-sync scratch storage (cleared before use). */
+  readonly candidateIds: EntityId[] = [];
+  readonly visibleIds = new Set<EntityId>();
 
   constructor(
     readonly sessionId: string,
@@ -135,7 +151,7 @@ export class WorldServer {
   private readonly sessions = new Map<string, SessionState>();
   private readonly ctx: GameContext;
   private pendingCommands: QueuedCommand[] = [];
-  private entityVersions = new Map<EntityId, EntityVersionEntry>();
+  private entityVersions = new Map<EntityId, EntitySyncState>();
   private nextSessionSeq = 1;
   private nextGuestSeq = 1;
 
@@ -851,71 +867,121 @@ export class WorldServer {
     for (const [eid, snapshot] of snapshots) {
       if (snapshot.transform === undefined) globalIds.push(eid);
     }
-    return globalIds.sort((left, right) => left - right);
+    // Snapshots are built in ascending entity id order, so globalIds is sorted.
+    return globalIds;
   }
 
   private computeEntitySnapshots(): Map<EntityId, EntitySnapshot> {
     const previousVersions = this.entityVersions;
-    const nextVersions = new Map<EntityId, EntityVersionEntry>();
+    const nextVersions = new Map<EntityId, EntitySyncState>();
     const snapshots = new Map<EntityId, EntitySnapshot>();
+    const world = this.world;
 
-    for (const eid of this.world.entityIds()) {
-      const kind = this.world.getKind(eid);
-      if (kind === undefined) continue;
-      const ownerKey = this.world.getOwnerKey(eid);
-      const rawTransform = this.world.getTransform(eid);
-      const transform = rawTransform
-        ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
-        : undefined;
+    for (const eid of world.entityIds()) {
+      const view = world.getEntityView(eid);
+      if (view === undefined) continue;
+      const kind = view.kind;
+      const ownerKey = view.ownerKey;
+      const rawTransform = view.transform;
+      const revision = view.componentsRevision;
 
-      const entries = this.world
-        .getComponentEntries(eid)
-        .filter(([type]) => type.replicated === true || type.replicated === "owner")
-        .sort(([left], [right]) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-
-      const components: Record<string, unknown> = {};
-      for (const [type, value] of entries) {
-        components[type.name] = value;
+      const prior = previousVersions.get(eid);
+      let entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
+      let alwaysReplicatedCount: number;
+      let ownerReplicatedCount: number;
+      if (prior !== undefined && prior.componentsRevision === revision) {
+        const cached = prior.snapshot;
+        entries = cached.entries;
+        alwaysReplicatedCount = cached.alwaysReplicatedCount;
+        ownerReplicatedCount = cached.ownerReplicatedCount;
+      } else {
+        const rawEntries = view.componentEntries;
+        const collected: Array<readonly [ComponentType<any>, unknown]> = [];
+        alwaysReplicatedCount = 0;
+        ownerReplicatedCount = 0;
+        for (const pair of rawEntries) {
+          const replicated = pair[0].replicated;
+          if (replicated === true) {
+            collected.push(pair);
+            alwaysReplicatedCount += 1;
+          } else if (replicated === "owner") {
+            collected.push(pair);
+            ownerReplicatedCount += 1;
+          }
+        }
+        collected.sort(([left], [right]) =>
+          left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+        );
+        entries = collected;
       }
 
-      const canonical = stableStringify({
-        id: eid,
-        kind,
-        ownerKey: ownerKey ?? null,
-        transform: transform ?? null,
-        components,
-      });
-      const prior = previousVersions.get(eid);
-      const version =
-        prior !== undefined && prior.canonical === canonical
-          ? prior.version
-          : prior !== undefined
-            ? prior.version + 1
-            : 1;
-      nextVersions.set(eid, { version, canonical });
+      if (prior === undefined) {
+        const transform = rawTransform
+          ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
+          : undefined;
+        const snapshot: EntitySnapshot = {
+          id: eid,
+          kind,
+          ownerKey,
+          transform,
+          entries,
+          version: 1,
+          alwaysReplicatedCount,
+          ownerReplicatedCount,
+        };
+        nextVersions.set(eid, {
+          snapshot,
+          components: buildNormalizedComponents(entries),
+          componentsRevision: revision,
+        });
+        snapshots.set(eid, snapshot);
+        continue;
+      }
 
-      snapshots.set(eid, {
-        id: eid,
-        kind,
-        ...(ownerKey !== undefined ? { ownerKey } : {}),
-        ...(transform !== undefined ? { transform } : {}),
-        entries,
-        version,
-      });
+      const snapshot = prior.snapshot;
+      const unchanged =
+        snapshot.kind === kind &&
+        snapshot.ownerKey === ownerKey &&
+        transformEquals(snapshot.transform, rawTransform) &&
+        componentsCanonicallyEqual(prior.components, entries);
+
+      if (unchanged) {
+        prior.componentsRevision = revision;
+        snapshot.entries = entries;
+        snapshot.alwaysReplicatedCount = alwaysReplicatedCount;
+        snapshot.ownerReplicatedCount = ownerReplicatedCount;
+        nextVersions.set(eid, prior);
+        snapshots.set(eid, snapshot);
+        continue;
+      }
+
+      snapshot.kind = kind;
+      snapshot.ownerKey = ownerKey;
+      snapshot.transform = rawTransform
+        ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
+        : undefined;
+      snapshot.entries = entries;
+      snapshot.version += 1;
+      snapshot.alwaysReplicatedCount = alwaysReplicatedCount;
+      snapshot.ownerReplicatedCount = ownerReplicatedCount;
+      prior.components = buildNormalizedComponents(entries);
+      prior.componentsRevision = revision;
+      nextVersions.set(eid, prior);
+      snapshots.set(eid, snapshot);
     }
 
     this.entityVersions = nextVersions;
     return snapshots;
   }
 
-  private buildWireEntity(snapshot: EntitySnapshot, session: SessionState): WireEntity | null {
+  private buildWireEntity(snapshot: EntitySnapshot, participantKey: string): WireEntity | null {
     const components: Record<string, unknown> = {};
     let includedCount = 0;
     for (const [type, value] of snapshot.entries) {
       if (type.replicated === true) {
         components[type.name] = value;
         includedCount += 1;
-      } else if (type.replicated === "owner" && snapshot.ownerKey === session.participantKey) {
+      } else if (type.replicated === "owner" && snapshot.ownerKey === participantKey) {
         components[type.name] = value;
         includedCount += 1;
       }
@@ -951,13 +1017,10 @@ export class WorldServer {
     // Gather only the candidates this session can see: globals, its own entity,
     // and spatial-index matches in the viewer's space/radius. This keeps the
     // per-session cost O(candidates) instead of O(all entities).
-    const candidateIds = new Set<EntityId>(globalIds);
-    if (session.entityId !== null) {
-      candidateIds.add(session.entityId);
-    }
-    if (viewerTransform !== undefined) {
-      const spatialIds =
-        radius === Infinity
+    const spatialIds =
+      viewerTransform === undefined
+        ? undefined
+        : radius === Infinity
           ? this.world.entitiesInSpace(viewerTransform.space)
           : this.world.queryRadius(
               viewerTransform.space,
@@ -965,69 +1028,81 @@ export class WorldServer {
               viewerTransform.y,
               radius,
             );
-      for (const eid of spatialIds) {
-        candidateIds.add(eid);
-      }
-    }
+    const candidateIds = session.candidateIds;
+    candidateIds.length = 0;
+    fillCandidateIds(candidateIds, globalIds, spatialIds, session.entityId);
+    const participantKey = session.participantKey;
+    const tick = this.world.tick;
 
-    const visible = new Map<EntityId, { wire: WireEntity; version: number }>();
-    const sortedCandidateIds = [...candidateIds].sort((left, right) => left - right);
-    for (const eid of sortedCandidateIds) {
-      // The spatial index is kept in sync with World transforms; guard against
-      // stale index entries that have no snapshot.
-      const snapshot = snapshots.get(eid);
-      if (snapshot === undefined) continue;
-      const wire = this.buildWireEntity(snapshot, session);
-      if (wire !== null) {
-        visible.set(eid, { wire, version: snapshot.version });
+    if (session.needsFull) {
+      session.needsFull = false;
+      session.lastSent.clear();
+      const upsert: Record<string, WireEntity> = {};
+      for (const eid of candidateIds) {
+        // The spatial index is kept in sync with World transforms; guard against
+        // stale index entries that have no snapshot.
+        const snapshot = snapshots.get(eid);
+        if (snapshot === undefined) continue;
+        const wire = this.buildWireEntity(snapshot, participantKey);
+        if (wire === null) continue;
+        upsert[String(eid)] = wire;
+        session.lastSent.set(eid, snapshot.version);
       }
+
+      const pendingEvents = session.events;
+      const message: StateMessage = {
+        type: "state",
+        tick,
+        upsert,
+        remove: [],
+      };
+      message.full = true;
+      if (pendingEvents.length > 0) {
+        message.events = pendingEvents;
+        session.events = [];
+      }
+      this.sendMessage(session.connection, message);
+      return;
     }
 
     const upsert: Record<string, WireEntity> = {};
-    const remove: EntityId[] = [];
-    let full = false;
-
-    if (session.needsFull) {
-      full = true;
-      session.needsFull = false;
-      session.lastSent.clear();
-      for (const [eid, entry] of visible) {
-        upsert[String(eid)] = entry.wire;
-        session.lastSent.set(eid, entry.version);
+    let hasUpsert = false;
+    const visibleIds = session.visibleIds;
+    visibleIds.clear();
+    for (const eid of candidateIds) {
+      const snapshot = snapshots.get(eid);
+      if (snapshot === undefined) continue;
+      if (!isSnapshotVisibleTo(snapshot, participantKey)) continue;
+      visibleIds.add(eid);
+      if (session.lastSent.get(eid) !== snapshot.version) {
+        const wire = this.buildWireEntity(snapshot, participantKey);
+        if (wire === null) continue;
+        upsert[String(eid)] = wire;
+        hasUpsert = true;
+        session.lastSent.set(eid, snapshot.version);
       }
-    } else {
-      for (const [eid, entry] of visible) {
-        if (session.lastSent.get(eid) !== entry.version) {
-          upsert[String(eid)] = entry.wire;
-          session.lastSent.set(eid, entry.version);
-        }
-      }
-      for (const eid of [...session.lastSent.keys()]) {
-        if (!visible.has(eid)) {
-          remove.push(eid);
-          session.lastSent.delete(eid);
-        }
-      }
-      remove.sort((left, right) => left - right);
     }
 
+    const remove: EntityId[] = [];
+    for (const eid of session.lastSent.keys()) {
+      if (!visibleIds.has(eid)) {
+        remove.push(eid);
+        session.lastSent.delete(eid);
+      }
+    }
+    if (remove.length > 1) remove.sort((left, right) => left - right);
+
     const pendingEvents = session.events;
-    if (
-      !full &&
-      Object.keys(upsert).length === 0 &&
-      remove.length === 0 &&
-      pendingEvents.length === 0
-    ) {
+    if (!hasUpsert && remove.length === 0 && pendingEvents.length === 0) {
       return;
     }
 
     const message: StateMessage = {
       type: "state",
-      tick: this.world.tick,
+      tick,
       upsert,
       remove,
     };
-    if (full) message.full = true;
     if (pendingEvents.length > 0) {
       message.events = pendingEvents;
       session.events = [];
@@ -1083,6 +1158,204 @@ export class WorldServer {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+const OMIT_VALUE = Symbol("canonical-omit");
+const EXOTIC_VALUE = Symbol("canonical-exotic");
+const hasOwnProperty = Object.prototype.hasOwnProperty;
+
+function isOmittedCanonicalValue(value: unknown): boolean {
+  if (value === undefined) return true;
+  const type = typeof value;
+  return type === "function" || type === "symbol";
+}
+
+/**
+ * Produce a detached canonical-JSON value for a plain JSON input, mirroring
+ * `JSON.parse(stableStringify(value))` for normal data. Non-finite numbers
+ * become null, -0 becomes 0, undefined/function/symbol object properties are
+ * omitted, and exotic values (BigInt, own `toJSON`/`__proto__`) signal the
+ * caller to fall back to the exact stringify path.
+ */
+function normalizeCanonicalJson(value: unknown): unknown {
+  if (value === null) return null;
+  const type = typeof value;
+  if (type === "string" || type === "boolean") return value;
+  if (type === "number") {
+    if (!Number.isFinite(value)) return null;
+    return value === 0 ? 0 : value;
+  }
+  if (type === "undefined" || type === "function" || type === "symbol") {
+    return OMIT_VALUE;
+  }
+  if (type === "bigint") return EXOTIC_VALUE;
+  if (Array.isArray(value)) {
+    const length = value.length;
+    const result = new Array<unknown>(length);
+    for (let index = 0; index < length; index += 1) {
+      const item = normalizeCanonicalJson(value[index]);
+      if (item === EXOTIC_VALUE) return EXOTIC_VALUE;
+      result[index] = item === OMIT_VALUE ? null : item;
+    }
+    return result;
+  }
+  if (type === "object") {
+    const record = value as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(record)) {
+      if (key === "__proto__" || key === "toJSON") return EXOTIC_VALUE;
+      const normalized = normalizeCanonicalJson(record[key]);
+      if (normalized === EXOTIC_VALUE) return EXOTIC_VALUE;
+      if (normalized === OMIT_VALUE) continue;
+      result[key] = normalized;
+    }
+    return result;
+  }
+  return EXOTIC_VALUE;
+}
+
+function normalizeComponentValue(value: unknown): unknown {
+  const normalized = normalizeCanonicalJson(value);
+  if (normalized !== EXOTIC_VALUE) return normalized;
+  const json = stableStringify(value);
+  if (json === undefined) return OMIT_VALUE;
+  return JSON.parse(json) as unknown;
+}
+
+function buildNormalizedComponents(
+  entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>,
+): NormalizedComponentEntry[] {
+  const components: NormalizedComponentEntry[] = [];
+  for (const [type, value] of entries) {
+    const normalized = normalizeComponentValue(value);
+    if (normalized === OMIT_VALUE) continue;
+    components.push({ name: type.name, value: normalized });
+  }
+  return components;
+}
+
+function canonicalEqualsSlow(previous: unknown, current: unknown): boolean {
+  const currentCanonical = stableStringify(current);
+  if (currentCanonical === undefined) return false;
+  return stableStringify(previous) === currentCanonical;
+}
+
+/**
+ * Structural equivalent of `stableStringify(previous) === stableStringify(current)`
+ * for JSON-normalized `previous` and arbitrary `current`, without allocating output.
+ */
+function canonicalEqualsJson(previous: unknown, current: unknown): boolean {
+  if (current === null) return previous === null;
+  const type = typeof current;
+  if (type === "string" || type === "boolean") return previous === current;
+  if (type === "number") {
+    if (!Number.isFinite(current)) return previous === null;
+    return typeof previous === "number" && previous === current;
+  }
+  if (type === "undefined" || type === "function" || type === "symbol") return false;
+  if (type === "bigint") return canonicalEqualsSlow(previous, current);
+  if (type !== "object") return false;
+
+  if (Array.isArray(current)) {
+    if (!Array.isArray(previous) || previous.length !== current.length) return false;
+    for (let index = 0; index < current.length; index += 1) {
+      const item = current[index];
+      if (
+        item === undefined ||
+        typeof item === "function" ||
+        typeof item === "symbol" ||
+        (typeof item === "number" && !Number.isFinite(item))
+      ) {
+        if (previous[index] !== null) return false;
+      } else if (!canonicalEqualsJson(previous[index], item)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  if (previous === null || typeof previous !== "object" || Array.isArray(previous)) {
+    return false;
+  }
+  const previousRecord = previous as Record<string, unknown>;
+  const currentRecord = current as Record<string, unknown>;
+  let matched = 0;
+  for (const key in currentRecord) {
+    if (!hasOwnProperty.call(currentRecord, key)) continue;
+    if (key === "__proto__" || key === "toJSON") {
+      return canonicalEqualsSlow(previous, current);
+    }
+    const value = currentRecord[key];
+    if (!hasOwnProperty.call(previousRecord, key)) {
+      if (isOmittedCanonicalValue(value)) continue;
+      return false;
+    }
+    if (isOmittedCanonicalValue(value)) continue;
+    if (!canonicalEqualsJson(previousRecord[key], value)) return false;
+    matched += 1;
+  }
+  let previousKeyCount = 0;
+  for (const key in previousRecord) {
+    if (hasOwnProperty.call(previousRecord, key)) previousKeyCount += 1;
+  }
+  return matched === previousKeyCount;
+}
+
+function componentsCanonicallyEqual(
+  previous: NormalizedComponentEntry[],
+  entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>,
+): boolean {
+  let index = 0;
+  for (const [type, value] of entries) {
+    if (isOmittedCanonicalValue(value)) continue;
+    if (index >= previous.length) return false;
+    const prior = previous[index]!;
+    if (prior.name !== type.name) return false;
+    if (!canonicalEqualsJson(prior.value, value)) return false;
+    index += 1;
+  }
+  return index === previous.length;
+}
+
+function transformEquals(
+  previous: { x: number; y: number; space: string } | undefined,
+  current: { readonly x: number; readonly y: number; readonly space: string } | undefined,
+): boolean {
+  if (previous === undefined) return current === undefined;
+  if (current === undefined) return false;
+  return previous.x === current.x && previous.y === current.y && previous.space === current.space;
+}
+
+function isSnapshotVisibleTo(snapshot: EntitySnapshot, participantKey: string): boolean {
+  if (snapshot.transform !== undefined) return true;
+  if (snapshot.alwaysReplicatedCount > 0) return true;
+  return snapshot.ownerReplicatedCount > 0 && snapshot.ownerKey === participantKey;
+}
+
+/** Linear merge of sorted global ids, sorted spatial ids and the optional own id. */
+function fillCandidateIds(
+  merged: EntityId[],
+  globalIds: EntityId[],
+  spatialIds: EntityId[] | undefined,
+  ownId: EntityId | null,
+): void {
+  const spatialCount = spatialIds === undefined ? 0 : spatialIds.length;
+  let globalIndex = 0;
+  let spatialIndex = 0;
+  let ownPending = ownId !== null;
+  while (globalIndex < globalIds.length || spatialIndex < spatialCount || ownPending) {
+    const globalValue = globalIndex < globalIds.length ? globalIds[globalIndex]! : Infinity;
+    const spatialValue = spatialIndex < spatialCount ? spatialIds![spatialIndex]! : Infinity;
+    const ownValue = ownPending ? ownId! : Infinity;
+    let next = globalValue;
+    if (spatialValue < next) next = spatialValue;
+    if (ownValue < next) next = ownValue;
+    if (next === Infinity) break;
+    merged.push(next);
+    if (globalValue === next) globalIndex += 1;
+    if (spatialValue === next) spatialIndex += 1;
+    if (ownValue === next) ownPending = false;
+  }
 }
 
 function sortForJson(value: unknown): unknown {

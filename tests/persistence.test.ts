@@ -804,3 +804,58 @@ describe("FileWorldStore", () => {
     expect(error.message).toContain(join(dir, "demo.json"));
   });
 });
+
+describe("snapshot JSON normalization edge cases", () => {
+  it("serializeWorld and validateSnapshot match JSON round-trip semantics for non-finite and -0 numbers", () => {
+    const NumberValue = defineComponent<number>("NumberValue");
+    const world = newWorld();
+    world.registerComponentType(NumberValue);
+    const eid = world.createEntity("numbers", {
+      components: [
+        [NumberValue, Number.NaN],
+        [Secret, { note: "x" }],
+      ],
+    });
+    const snapshot = snapshotFor(world);
+    expect(snapshot.entities[0]!.components.NumberValue).toBeNull();
+
+    world.setComponent(eid, NumberValue, Number.POSITIVE_INFINITY);
+    expect(snapshotFor(world).entities[0]!.components.NumberValue).toBeNull();
+    world.setComponent(eid, NumberValue, -0);
+    expect(Object.is(snapshotFor(world).entities[0]!.components.NumberValue, 0)).toBe(true);
+
+    const raw: WorldSnapshot = {
+      ...snapshotFor(world),
+      entities: [
+        {
+          id: eid,
+          kind: "numbers",
+          components: { NumberValue: Number.NaN, Other: Number.NEGATIVE_INFINITY },
+        },
+      ],
+    };
+    const shallow = validateSnapshot(raw, { clone: false });
+    expect(Number.isNaN(shallow.entities[0]!.components.NumberValue as number)).toBe(true);
+    expect(shallow.entities[0]!.components.Other).toBe(Number.NEGATIVE_INFINITY);
+    const cloned = validateSnapshot(raw);
+    expect(cloned.entities[0]!.components.NumberValue).toBeNull();
+    expect(cloned.entities[0]!.components.Other).toBeNull();
+
+    const negativeZero: WorldSnapshot = {
+      ...snapshotFor(world),
+      entities: [
+        {
+          id: eid,
+          kind: "numbers",
+          components: { NumberValue: -0 },
+        },
+      ],
+    };
+    expect(
+      Object.is(validateSnapshot(negativeZero).entities[0]!.components.NumberValue, 0),
+    ).toBe(true);
+    expect(
+      Object.is(validateSnapshot(negativeZero, { clone: false }).entities[0]!.components.NumberValue, -0),
+    ).toBe(true);
+  });
+});
