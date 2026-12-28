@@ -20,7 +20,7 @@ Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
 - **Determinism where it matters.** Simulation uses fixed `dtMs = 1000 / tickRate` and world tick; avoid wall-clock time in game systems. Use `ctx.dtMs` / `ctx.tick`.
 - **Ask before adding dependencies.** Current runtime deps: `ws`, `zod`; tests/dev: TypeScript, tsx, vitest.
 - **ESM + TypeScript strict.** Relative imports MUST include the `.js` extension (`import { World } from "../core/world.js"`).
-- **Docs drift is a bug.** When you change protocol/persistence semantics, update `docs/protocol.md` / `docs/design.md` / this file in the same change.
+- **Docs drift is a bug.** When you change protocol/persistence semantics, update `docs/protocol.md` / `docs/design.md` / this file in the same change. Protocol changes also require bumping `PROTOCOL_VERSION`, updating `src/protocol/manifest.ts` + `scripts/generate-sdk.ts`, running `pnpm sdk:gen`, and passing `pnpm sdk:check`. Never hand-edit files under `sdk/`.
 - **Commit and push** working increments to the `rewrite` branch (remote `origin`).
 
 ## Layout
@@ -28,15 +28,16 @@ Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
 ```
 src/core/         World, entities, typed components, transforms, spatial hash, logger
 src/game/         GameDefinition / GameContext / SessionInfo contracts (code-first game API)
-src/protocol/     Wire message types, zod inbound validation, outbound encoding
+src/protocol/     Wire messages, zod inbound validation, manifest (single source for SDK gen)
 src/persistence/  Snapshot serialize/validate/restore, MemoryWorldStore, FileWorldStore (backups), SqliteWorldStore (node:sqlite)
-src/server/       WorldServer (authoritative runtime), WorldHost (ticker + autosave), WS gateway, OpsServer (HTTP health/metrics/admin)
+src/server/       WorldServer, WorldHost (ticker + autosave), WsGateway, WorldManager/WorldGateway (multi-world), OpsServer, auth
 games/demo/       Minimal sample game (movement, orbs, score)
 games/survival/   Survival Island validation game (code-first TS; spec in docs/survival-validation.md)
 clients/web/      Single-file browser reference client (no build step)
-tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival)
-docs/             design.md, protocol.md, survival-validation.md
-scripts/          smoke-client.ts
+sdk/              AUTO-GENERATED TS / Godot GDScript / C# protocol SDKs — edit scripts/generate-sdk.ts + manifest, never edit sdk/ by hand
+tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + SDK/codegen)
+docs/             design.md, protocol.md, sdk.md, survival-validation.md
+scripts/          smoke-client.ts, generate-sdk.ts
 ```
 
 ## Core model cheat sheet
@@ -54,11 +55,12 @@ scripts/          smoke-client.ts
 pnpm test        # vitest run (all suites)
 pnpm typecheck   # tsc --noEmit
 pnpm build       # tsc emit to dist/
-pnpm dev         # run demo server with tsx watch
-pnpm start       # run demo server
+pnpm sdk:check   # generated SDK files match manifest/generator
+pnpm dev         # run server with tsx watch
+pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world)
 ```
 
-Checks expected before committing: `pnpm test`, `pnpm typecheck`, and `pnpm build` for non-doc changes. Keep tests focused and behavior-oriented; use `silentLogger()` in tests.
+Checks expected before committing: `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm sdk:check` for protocol changes. Keep tests focused and behavior-oriented; use `silentLogger()` in tests.
 
 ## Extension pattern (new game)
 

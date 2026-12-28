@@ -1,0 +1,58 @@
+/**
+ * Single source of protocol facts used by the SDK generator and clients.
+ *
+ * Numeric version / size limits are imported from messages.ts so there is no
+ * second copy of those literals; message-type lists are checked against the
+ * wire types at compile time below.
+ */
+import {
+  DEFAULT_MAX_MESSAGE_BYTES,
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type ServerMessage,
+} from "./messages.js";
+
+export const PROTOCOL_MANIFEST = {
+  protocolVersion: PROTOCOL_VERSION,
+  defaultMaxMessageBytes: DEFAULT_MAX_MESSAGE_BYTES,
+
+  clientMessages: ["hello", "command", "ping"],
+  serverMessages: ["welcome", "reject", "state", "commandResult", "pong", "error"],
+
+  rejectReasons: {
+    protocol_mismatch: "hello.protocol is not the server's protocol version.",
+    unauthorized: "Authentication was required and hello.token was missing or invalid.",
+    auth_error: "The authentication hook failed or returned an invalid identity.",
+    participant_online: "Another active session already uses this participantKey.",
+    join_failed: "The server failed to accept the join (for example the game's join hook threw).",
+  },
+
+  commandErrorCodes: {
+    rate_limited: "The participant queued too many commands between ticks.",
+    unknown_command: "No command with this name is registered by the game.",
+    handler_error: "The command handler threw an error.",
+  },
+
+  limits: {
+    participantKeyMin: 1,
+    participantKeyMax: 128,
+    tokenMin: 1,
+    tokenMax: 512,
+    commandNameMax: 64,
+    requestIdMax: 64,
+  },
+
+  worldRoutePrefix: "/worlds",
+} as const;
+
+export type ProtocolManifest = typeof PROTOCOL_MANIFEST;
+
+// Compile-time consistency guard: manifest message lists must match the wire
+// message union in messages.ts exactly.
+type SameUnion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+type ManifestClientType = (typeof PROTOCOL_MANIFEST.clientMessages)[number];
+type ManifestServerType = (typeof PROTOCOL_MANIFEST.serverMessages)[number];
+const clientMessagesMatch: SameUnion<ClientMessage["type"], ManifestClientType> = true;
+const serverMessagesMatch: SameUnion<ServerMessage["type"], ManifestServerType> = true;
+void clientMessagesMatch;
+void serverMessagesMatch;

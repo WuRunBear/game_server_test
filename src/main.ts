@@ -22,18 +22,40 @@
  *                            when empty/absent admin endpoints are disabled
  *   AUTH_TOKEN               optional shared join token; when set/non-empty, clients
  *                            must send hello.token (never logged)
+ *   WORLDS                   optional comma-separated <worldId>:<game> entries
+ *                            (e.g. "alpha:survival,beta:demo"); when set, hosts all
+ *                            worlds in one process via WorldManager + WorldGateway on
+ *                            HOST:PORT at /worlds/<worldId>. The first entry is the
+ *                            default world (also routed from "/"). World ids must be
+ *                            unique, non-empty and match [A-Za-z0-9][A-Za-z0-9._-]{0,63};
+ *                            game must be "survival" or "demo". The OpsServer is
+ *                            disabled in multi-world mode.
  */
 import { join } from "node:path";
 import { demoGame } from "../games/demo/index.js";
 import { survivalGame } from "../games/survival/index.js";
-import { createLogger } from "./core/logger.js";
+import { createLogger, type Logger } from "./core/logger.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import type { WorldStore } from "./persistence/types.js";
 import { createTokenAuthenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
+import { WorldGateway, type WorldGatewayAddress } from "./server/world-gateway.js";
+import { WorldManager, type ManagedWorldEntry } from "./server/world-manager.js";
 import { WsGateway } from "./server/ws-gateway.js";
+
+const WORLD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+interface ParsedWorldEntry {
+  worldId: string;
+  gameName: string;
+}
+
+interface OpenedStore {
+  store: WorldStore;
+  close(): void;
+}
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -68,8 +90,84 @@ function pickGame(name: string): GameDefinition {
   throw new Error(`Unknown GAME "${name}" (expected "survival" or "demo")`);
 }
 
-async function main(): Promise<void> {
-  const log = createLogger("main");
+function gameDefaultViewRadius(gameName: string): number {
+  return gameName === "survival" ? 24 : 32;
+}
+
+function parseWorldsList(raw: string): ParsedWorldEntry[] {
+  if (raw.trim().length === 0) {
+    throw new Error("Invalid WORLDS: must not be empty");
+  }
+  const entries: ParsedWorldEntry[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed.length === 0) {
+      throw new Error(`Invalid WORLDS entry in "${raw}": entries must be non-empty`);
+    }
+    const colon = trimmed.indexOf(":");
+    if (colon <= 0 || colon !== trimmed.lastIndexOf(":")) {
+      throw new Error(`Invalid WORLDS entry "${trimmed}" (expected "<worldId>:<game>")`);
+    }
+    const worldId = trimmed.slice(0, colon).trim();
+    const gameName = trimmed.slice(colon + 1).trim();
+    if (worldId.length === 0 || gameName.length === 0) {
+      throw new Error(`Invalid WORLDS entry "${trimmed}" (expected "<worldId>:<game>")`);
+    }
+    if (!WORLD_ID_PATTERN.test(worldId)) {
+      throw new Error(
+        `Invalid WORLDS worldId "${worldId}" (must match ${WORLD_ID_PATTERN.source})`,
+      );
+    }
+    if (seen.has(worldId)) {
+      throw new Error(`Duplicate WORLDS worldId "${worldId}"`);
+    }
+    seen.add(worldId);
+    if (gameName !== "survival" && gameName !== "demo") {
+      throw new Error(
+        `Invalid WORLDS game "${gameName}" for world "${worldId}" (expected "survival" or "demo")`,
+      );
+    }
+    entries.push({ worldId, gameName });
+  }
+  return entries;
+}
+
+async function openStore(
+  backend: "file" | "sqlite",
+  dataDir: string,
+  dbPath: string,
+  snapshotBackups: number,
+  log: Logger,
+): Promise<OpenedStore> {
+  let closableStore: { close(): void } | null = null;
+  let store: WorldStore;
+  if (backend === "sqlite") {
+    const { SqliteWorldStore } = await import("./persistence/sqlite-store.js");
+    const sqlite = new SqliteWorldStore(dbPath, { history: snapshotBackups });
+    store = sqlite;
+    closableStore = sqlite;
+  } else {
+    store = new FileWorldStore(dataDir, { backups: snapshotBackups });
+  }
+  return {
+    store,
+    close: () => {
+      if (closableStore !== null) {
+        try {
+          closableStore.close();
+        } catch (err) {
+          log.error("failed to close store", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        closableStore = null;
+      }
+    },
+  };
+}
+
+async function runSingleWorld(log: Logger): Promise<void> {
   const gameName = process.env.GAME ?? "survival";
   const game = pickGame(gameName);
   const port = envInt("PORT", 3000);
@@ -84,7 +182,7 @@ async function main(): Promise<void> {
   if (dbPath.length === 0) throw new Error("Invalid WORLD_DB_PATH: must be non-empty");
   const snapshotBackups = envInt("SNAPSHOT_BACKUPS", 2);
   const tickRate = envNumber("TICK_RATE", 20);
-  const viewRadius = envNumber("VIEW_RADIUS", gameName === "survival" ? 24 : 32);
+  const viewRadius = envNumber("VIEW_RADIUS", gameDefaultViewRadius(gameName));
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
@@ -99,28 +197,7 @@ async function main(): Promise<void> {
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
 
-  let store: WorldStore;
-  let closableStore: { close(): void } | null = null;
-  if (storeBackend === "sqlite") {
-    const { SqliteWorldStore } = await import("./persistence/sqlite-store.js");
-    const sqlite = new SqliteWorldStore(dbPath, { history: snapshotBackups });
-    store = sqlite;
-    closableStore = sqlite;
-  } else {
-    store = new FileWorldStore(dataDir, { backups: snapshotBackups });
-  }
-  const closeStore = () => {
-    if (closableStore !== null) {
-      try {
-        closableStore.close();
-      } catch (err) {
-        log.error("failed to close store", {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-      closableStore = null;
-    }
-  };
+  const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
   const host = await WorldHost.create({
     server: {
       game,
@@ -133,7 +210,7 @@ async function main(): Promise<void> {
         : {}),
       logger: createLogger("world-server"),
     },
-    store,
+    store: storeHandle.store,
     saveIntervalTicks,
     logger: createLogger("world-host"),
   });
@@ -195,7 +272,7 @@ async function main(): Promise<void> {
       } catch {
         // best effort
       }
-      closeStore();
+      storeHandle.close();
       throw err;
     }
   }
@@ -221,7 +298,7 @@ async function main(): Promise<void> {
     } catch (err) {
       if (failure === null) failure = err;
     }
-    closeStore();
+    storeHandle.close();
     if (failure !== null) {
       log.error("shutdown failed", {
         error: failure instanceof Error ? failure.stack : String(failure),
@@ -233,6 +310,147 @@ async function main(): Promise<void> {
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): Promise<void> {
+  const port = envInt("PORT", 3000);
+  const hostname = process.env.HOST ?? "0.0.0.0";
+  const dataDir = process.env.WORLD_DATA_DIR ?? "data/worlds";
+  const storeBackend = process.env.WORLD_STORE ?? "file";
+  if (storeBackend !== "file" && storeBackend !== "sqlite") {
+    throw new Error(`Invalid WORLD_STORE: ${storeBackend} (expected "file" or "sqlite")`);
+  }
+  const dbPath = process.env.WORLD_DB_PATH ?? join(dataDir, "worlds.sqlite");
+  if (dbPath.length === 0) throw new Error("Invalid WORLD_DB_PATH: must be non-empty");
+  const snapshotBackups = envInt("SNAPSHOT_BACKUPS", 2);
+  const tickRate = envNumber("TICK_RATE", 20);
+  const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
+  const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
+  const maxConnections = envInt("MAX_CONNECTIONS", 0);
+  const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
+  const rawAuthToken = process.env.AUTH_TOKEN;
+  const authToken =
+    rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+
+  const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
+  let manager: WorldManager | null = null;
+  let gateway: WorldGateway | null = null;
+  let address: WorldGatewayAddress | null = null;
+  try {
+    const authenticate =
+      authToken !== undefined ? createTokenAuthenticator(authToken) : undefined;
+    const entries: ManagedWorldEntry[] = worlds.map(({ worldId, gameName }) => {
+      const game = pickGame(gameName);
+      const viewRadius = envNumber("VIEW_RADIUS", gameDefaultViewRadius(gameName));
+      return {
+        worldId,
+        server: {
+          game,
+          tickRate,
+          viewRadius,
+          maxCommandsPerTick,
+          ...(authenticate !== undefined ? { authenticate } : {}),
+        },
+        store: storeHandle.store,
+        saveIntervalTicks,
+      };
+    });
+    manager = await WorldManager.create({
+      worlds: entries,
+      logger: createLogger("world-host"),
+    });
+    gateway = new WorldGateway({
+      worlds: manager,
+      port,
+      host: hostname,
+      defaultWorldId: worlds[0]?.worldId,
+      maxConnectionsPerWorld: maxConnections,
+      heartbeatIntervalMs,
+      logger: createLogger("world-gateway"),
+    });
+    address = await gateway.start();
+    manager.start();
+  } catch (err) {
+    if (gateway !== null) {
+      try {
+        await gateway.close();
+      } catch {
+        // best effort
+      }
+    }
+    if (manager !== null) {
+      try {
+        await manager.stop();
+      } catch {
+        // best effort
+      }
+    }
+    storeHandle.close();
+    throw err;
+  }
+  if (manager === null || gateway === null || address === null) {
+    storeHandle.close();
+    throw new Error("multi-world startup failed unexpectedly");
+  }
+  const activeManager: WorldManager = manager;
+  const activeGateway: WorldGateway = gateway;
+  const activeAddress: WorldGatewayAddress = address;
+
+  log.info("persistent world server listening", {
+    multiWorld: true,
+    worlds: worlds.map((entry) => entry.worldId),
+    host: activeAddress.host,
+    port: activeAddress.port,
+    storeBackend,
+    snapshotBackups,
+    tickRate,
+    authEnabled: authToken !== undefined,
+  });
+  log.info("ops server disabled (multi-world mode)");
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log.info("shutting down", { signal });
+    let failure: unknown = null;
+    try {
+      await activeGateway.close();
+    } catch (err) {
+      failure = err;
+    }
+    try {
+      await activeManager.stop();
+    } catch (err) {
+      if (failure === null) failure = err;
+    }
+    storeHandle.close();
+    if (failure !== null) {
+      log.error("shutdown failed", {
+        error: failure instanceof Error ? failure.stack : String(failure),
+      });
+      process.exitCode = 1;
+      return;
+    }
+    const statuses = activeManager.status();
+    log.info("shutdown complete", {
+      worlds: activeManager.worldIds,
+      ticks: statuses.map((status) => ({ worldId: status.worldId, tick: status.tick })),
+      saves: statuses.reduce((sum, status) => sum + status.saves, 0),
+    });
+  };
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+async function main(): Promise<void> {
+  const log = createLogger("main");
+  const rawWorlds = process.env.WORLDS;
+  if (rawWorlds !== undefined && rawWorlds.trim() !== "") {
+    await runMultiWorld(log, parseWorldsList(rawWorlds));
+    return;
+  }
+  await runSingleWorld(log);
 }
 
 void main().catch((err) => {

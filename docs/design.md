@@ -240,11 +240,52 @@ strings).
   - Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>`; when no token
     is configured they return `503 admin_disabled`. Tokens are never logged.
 
+## Multi-world hosting
+
+- **`WorldManager`** composes multiple `WorldHost` instances in one process, each
+  keyed by a unique `worldId` with its own game definition, store, ticker,
+  sessions and snapshots. It exposes `get`/`require`/`worldIds`/`list`,
+  `start()`, `stop()`, `saveAll()` and `status()`. Start/stop/save aggregate
+  failures: all worlds settle before the first error is rethrown; `start()`
+  rolls back hosts it already started if one fails.
+- **`WorldGateway`** (`src/server/world-gateway.ts`) binds one HTTP/WebSocket
+  port and routes each upgrade by URL path: `${pathPrefix}/<worldId>` (default
+  prefix `/worlds`, single URL-decoded segment), plus `/` and the bare prefix
+  when `defaultWorldId` is configured. Query strings are ignored. Unmatched
+  upgrades get HTTP 404 JSON (`unknown_world` / `not_found`); normal HTTP
+  requests also get `404 {"error":"not_found"}`. It mirrors `WsGateway`:
+  control-frame heartbeat, `maxPayloadBytes`, binary-frame rejection, and
+  connection caps (`maxConnectionsPerWorld`, total `maxConnections`) closing
+  excess sockets with 1013 before attaching them to a `WorldServer`.
+- The entrypoint enables multi-world mode via `WORLDS="id:game,id2:game2"`
+  (first entry is the default world). Multi-world mode shares one `WorldStore`
+  (file directory or SQLite DB keyed by world id), applies the same
+  `AUTH_TOKEN` authenticator to all worlds, and does **not** start `OpsServer`
+  (single-world mode keeps `/health`, `/metrics`, `/status`, `/admin/save`).
+
+## Protocol manifest and SDK generation
+
+- `src/protocol/manifest.ts` is the machine-readable summary of protocol
+  facts (version, message names, reject reasons, command error codes, limits,
+  route prefix) importing `PROTOCOL_VERSION`/`DEFAULT_MAX_MESSAGE_BYTES` from
+  `messages.ts`.
+- `scripts/generate-sdk.ts` deterministically generates client SDKs from that
+  manifest: `sdk/ts/protocol.ts` + `sdk/ts/WorldClient.ts` (typed client with
+  entity cache, events, automatic `requestId`), `sdk/godot/WorldProtocol.gd` +
+  `sdk/godot/WorldClient.gd` (Godot 4 `WebSocketPeer` client), and
+  `sdk/csharp/WorldProtocol.cs` (constants + JSON builders). `pnpm sdk:gen`
+  writes files; `pnpm sdk:check` fails when checked-in files are stale (tested
+  in `tests/sdk-codegen.test.ts`). Never hand-edit `sdk/`.
+- Any protocol change requires bumping `PROTOCOL_VERSION`, updating manifest +
+  generator, regenerating the SDKs, and updating `docs/protocol.md`.
+
 ## Replication non-goals in v0
 
 - No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
 - No built-in account system; `participantKey` plus an optional `authenticate`
   hook / shared `AUTH_TOKEN` covers simple deployments. TLS, accounts and OAuth
   belong to deployment/proxy layers or a later slice.
-- No multi-process sharding; one `WorldHost` runs one world instance.
+- No multi-process sharding; one process can host multiple worlds via
+  `WorldManager`/`WorldGateway`, but each `WorldHost` is still a single-process
+  world instance and there is no cross-process handoff/sharding.
 - No offline progression; restored worlds resume from the saved tick.

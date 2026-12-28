@@ -6,6 +6,16 @@ server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`
 
 - **Protocol version:** `2` (`PROTOCOL_VERSION = 2`).
 - **Transport:** WebSocket, one JSON message per **text frame**, UTF-8 encoded.
+  - Single-world `WsGateway` accepts any path (it binds one `WorldServer`).
+  - Multi-world `WorldGateway` routes by URL path: `/worlds/<worldId>`
+    (URL-encoded single segment; query ignored); `/` and `/worlds` route to the
+    configured default world when present. Unknown worlds fail the WebSocket
+    upgrade with HTTP 404 (`{"error":"unknown_world"}`), other paths with
+    `{"error":"not_found"}`. `sdk/ts/protocol.ts` exposes `worldUrl(baseUrl,
+    worldId)` to build this URL.
+  - Reference SDKs (TS, Godot GDScript, C# helpers) are generated into `sdk/`
+    by `scripts/generate-sdk.ts` from `src/protocol/manifest.ts`; run
+    `pnpm sdk:check` after protocol edits. See `docs/sdk.md`.
 - **Default maximum message size:** `maxMessageBytes = 65536` bytes (UTF-8 length
   of the text frame, `DEFAULT_MAX_MESSAGE_BYTES`).
 - **Direction:** Client → Server: `hello`, `command`, `ping`.

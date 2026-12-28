@@ -10,6 +10,17 @@ export { WorldHost, type WorldHostOptions } from "./host.js";
 export { FixedTicker, type FixedTickerOptions, type TimerHandle } from "./ticker.js";
 export { WsGateway, type WsGatewayOptions, type WsGatewayAddress } from "./ws-gateway.js";
 export {
+  WorldManager,
+  type WorldManagerOptions,
+  type ManagedWorldEntry,
+  type ManagedWorldStatus,
+} from "./world-manager.js";
+export {
+  WorldGateway,
+  type WorldGatewayOptions,
+  type WorldGatewayAddress,
+} from "./world-gateway.js";
+export {
   OpsServer,
   type OpsServerOptions,
   type OpsServerAddress,

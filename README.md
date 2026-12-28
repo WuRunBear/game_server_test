@@ -11,6 +11,8 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Multi-participant sessions** — `hello`/`welcome` handshake, guest keys, duplicate-key rejection, entity ownership binding (`ownerKey`), reconnect/resume after restart, `onJoin`/`onLeave` hooks.
 - **Interest management & delta sync** — per-client AOI filtering (same `space`, `viewRadius`), global entities, own entity always visible, `"owner"`-only components, per-entity versioning, first-state `full` + subsequent `upsert`/`remove`/`events`.
 - **Versioned wire protocol v2** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; optional `hello.token` auth hook (`AUTH_TOKEN`), per-command `requestId` + `commandResult` acknowledgements; full spec in [`docs/protocol.md`](docs/protocol.md).
+- **Multi-world hosting** — `WorldManager` runs several `WorldHost`s in one process; `WorldGateway` routes a single WebSocket port by URL path (`/worlds/<worldId>`) with per-world/total connection caps and heartbeat; entrypoint supports `WORLDS="alpha:survival,beta:demo"`.
+- **Generated client SDKs** — single protocol manifest + `scripts/generate-sdk.ts` emits TypeScript (`sdk/ts`), Godot GDScript (`sdk/godot`) and C# protocol helpers (`sdk/csharp`); `pnpm sdk:gen` / `pnpm sdk:check` guard drift. See [`docs/sdk.md`](docs/sdk.md).
 - **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes with rotating `.bak.N` backups (`FileWorldStore`), SQLite backend with history (`SqliteWorldStore`, Node built-in `node:sqlite`), in-memory store for tests, coalesced auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
 - **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
@@ -22,7 +24,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 273 unit/integration/e2e tests (vitest)
+pnpm test          # 300 unit/integration/e2e tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -40,7 +42,8 @@ Environment for `pnpm start`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `GAME` | `survival` | Built-in game: `survival` or `demo` |
+| `GAME` | `survival` | Built-in game: `survival` or `demo` (single-world mode) |
+| `WORLDS` | — | Optional multi-world list `<worldId>:<game>,...` (e.g. `alpha:survival,beta:demo`); first entry is default; routes `/worlds/<worldId>`, OpsServer disabled in this mode |
 | `PORT` | `3000` | WebSocket listen port |
 | `HOST` | `0.0.0.0` | Bind address |
 | `WORLD_ID` | game id (`survival-island`/`demo`) | World id (also snapshot filename) |
@@ -64,6 +67,29 @@ Environment for `pnpm start`:
 - **`file` (default)**: `data/worlds/<worldId>.json`, written atomically via temp-file + fsync + rename. Before replacing a snapshot, the previous one is kept as `<worldId>.json.bak.1`, older ones rotate up to `.bak.<SNAPSHOT_BACKUPS>`. Loading is fail-fast on a corrupt primary (it never auto-falls back); to recover manually, copy a `.bak.1` file over the primary. Validation/JSON encoding run inside the queued write task, off the synchronous caller path.
 - **`sqlite`**: `WORLD_STORE=sqlite` uses Node's built-in `node:sqlite` (`WORLD_DB_PATH`, WAL + `synchronous=FULL`). Primary snapshots live in `world_snapshots`; previous snapshots (up to `SNAPSHOT_BACKUPS`) are retained in `world_snapshot_history` and `SqliteWorldStore.loadBackup(worldId, stepsBack)` returns them. `node:sqlite` is still marked experimental by Node 22 and prints an `ExperimentalWarning` on import.
 - **Auto-save coalescing**: if a scheduled auto-save is already writing, further intervals set a single pending flag instead of queuing snapshots; one fresh snapshot is taken when the in-flight write finishes. Explicit `saveNow()` and the final save on `stop()` are unaffected.
+
+### Multi-world / rooms
+
+```bash
+WORLDS="alpha:survival,beta:demo" pnpm start
+# alpha: ws://localhost:3000/worlds/alpha (also routed from "/" as default)
+# beta:  ws://localhost:3000/worlds/beta
+```
+
+`WorldManager` composes multiple `WorldHost`s (each with its own game, ticker, sessions, snapshots); `WorldGateway` routes one WebSocket port to the right world by URL path, with `MAX_CONNECTIONS` applied per world and the same heartbeat. Both worlds share one persistence store (file directory or SQLite database, keyed by world id). Programmatic usage keys off `src/server/index.ts`. OpsServer is only started in single-world mode.
+
+### Client SDKs
+
+```bash
+pnpm sdk:gen     # regenerate sdk/ts, sdk/godot, sdk/csharp from the protocol manifest
+pnpm sdk:check   # verify checked-in SDK files are in sync
+```
+
+- `sdk/ts/WorldClient.ts`: dependency-free TS client (global `WebSocket` or injectable), entity cache, typed events, `sendCommand` with automatic `requestId`.
+- `sdk/godot/WorldProtocol.gd` + `WorldClient.gd`: Godot 4 GDScript protocol constants/builders and a `WebSocketPeer`-based `Node` client with signals and entity cache.
+- `sdk/csharp/WorldProtocol.cs`: C# protocol constants and JSON builders.
+
+Details and usage examples: [`docs/sdk.md`](docs/sdk.md).
 
 ### HTTP ops endpoints
 
@@ -141,15 +167,16 @@ Kernel boundaries: `src/` stays game-agnostic; all game-specific code lives unde
 ```
 src/core/         World, typed components, spatial hash, logger
 src/game/         GameDefinition / GameContext / SessionInfo contracts
-src/protocol/     Protocol v1 messages + zod inbound validation
-src/persistence/  Snapshot serialize/validate/restore, memory + atomic file stores
-src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, ClientConnection
+src/protocol/     Protocol v2 messages, zod inbound validation, manifest
+src/persistence/  Snapshot serialize/validate/restore, memory/file (backups) + SQLite stores
+src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, WorldManager, WorldGateway, OpsServer, auth
 games/demo/       Minimal demo game (kernel tests + smallest example)
 games/survival/   Survival Island validation game (code-first TS)
 clients/web/      Single-file browser reference client
-tests/            Kernel unit/integration/e2e + tests/survival
-docs/             design.md, protocol.md, survival-validation.md
-scripts/          smoke-client.ts
+sdk/              Generated TS / Godot GDScript / C# protocol SDKs
+tests/            Kernel unit/integration/e2e + tests/survival + SDK/codegen tests
+docs/             design.md, protocol.md, sdk.md, survival-validation.md, screenshots/
+scripts/          smoke-client.ts, generate-sdk.ts
 ```
 
 ## Deliberate non-goals (v1 kernel)

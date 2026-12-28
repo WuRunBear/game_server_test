@@ -17,5 +17,5 @@
     "rootDir": ".",
     "outDir": "dist"
   },
-  "include": ["src", "games", "scripts", "tests"]
+  "include": ["src", "games", "scripts", "tests", "sdk"]
 }
