@@ -1,13 +1,16 @@
 import { TICK_MS, type Scenario, type Store } from "./contracts.js";
+import type { Control } from "./control.js";
 import { listen } from "./transport.js";
 import { World } from "./world.js";
 
 const MAX_OFFLINE_TICKS = 24 * 60 * 60 * 1000 / TICK_MS;
+const CONTROL_POLL_TICKS = 5;
 
 interface ServerOptions {
   worldId: string;
   store: Store;
   scenario?: Scenario;
+  control?: Control;
   host?: string;
   port?: number;
   saveEveryTicks?: number;
@@ -31,7 +34,7 @@ export async function startServer(options: ServerOptions) {
 }
 
 async function runWorld({
-  worldId, store, scenario, host = "127.0.0.1", port = 3000, saveEveryTicks = 100,
+  worldId, store, scenario, control, host = "127.0.0.1", port = 3000, saveEveryTicks = 100,
   now = Date.now,
 }: ServerOptions) {
   if (!Number.isSafeInteger(saveEveryTicks) || saveEveryTicks < 1) {
@@ -44,7 +47,7 @@ async function runWorld({
     const elapsed = Math.max(0, now() - lastSavedAt);
     world.advanceEmpty(Math.min(MAX_OFFLINE_TICKS, Math.floor(elapsed / TICK_MS)));
   }
-  const transport = await listen(world, { host, port });
+  const transport = await listen(world, { host, port }, control && { worldId, control });
   let pending: Promise<void> | undefined;
 
   async function checkpoint(): Promise<void> {
@@ -59,6 +62,7 @@ async function runWorld({
 
   const clock = setInterval(() => {
     const tick = world.step();
+    if (control && tick % CONTROL_POLL_TICKS === 0) transport.pollControl();
     if (transport.hasSubscribers) transport.publish(world.snapshot());
 
     // At most one checkpoint in flight. A slow disk must not build up an unbounded queue.

@@ -1,4 +1,5 @@
-import type { EntityView, PlayerView, Scenario } from "../src/contracts.js";
+import type { Action, EntityView, PlayerView, Scenario } from "../src/contracts.js";
+import { createCooperation, type CooperationSave } from "./cooperation.js";
 import { MIN_GRASS, type EcologySave } from "./ecology.js";
 import { CYCLE } from "./environment.js";
 import { bounded, fields } from "./survival.js";
@@ -15,10 +16,14 @@ interface Ranger {
   last: typeof results[number];
 }
 
-export interface OutpostSave {
+interface OriginalSave {
   version: 1;
   ecology: EcologySave;
   ranger: Ranger;
+}
+export interface OutpostSave extends Omit<OriginalSave, "version"> {
+  version: 2;
+  cooperation: CooperationSave;
 }
 
 const cols = wilds.size / CELL;
@@ -27,8 +32,9 @@ function center(i: number): PlayerView {
 }
 
 function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scenario["create"]>[0]) {
-  const data = saved as OutpostSave | undefined;
-  if (data !== undefined && (!fields(data, "version", "ecology", "ranger") || data.version !== 1 ||
+  const data = saved as OriginalSave | OutpostSave | undefined;
+  if (data !== undefined && (!fields(data, "version", "ecology", "ranger", ...(data?.version === 2 ? ["cooperation"] : [])) ||
+      (data.version !== 1 && data.version !== 2) || (data.version === 2 && !data.cooperation) ||
       data.ecology?.version !== 4 || !fields(data.ranger, "cell", "energy", "plan", "last"))) {
     throw new Error("Invalid outpost save");
   }
@@ -47,8 +53,8 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
     return safe ? Number(safe.id.slice(1)) : ranger.cell;
   }
 
-  if (!bounded(ranger.cell, 0, cols * cols - 1) || !base.personal("ranger-1", center(ranger.cell)).cellId ||
-      !bounded(ranger.energy, 0, STAMINA) || !results.includes(ranger.last)) {
+  const land = (i: number) => bounded(i, 0, cols * cols - 1) && base.personal("ranger-1", center(i)).terrain === "land";
+  if (!land(ranger.cell) || !bounded(ranger.energy, 0, STAMINA) || !results.includes(ranger.last)) {
     throw new Error("Invalid ranger");
   }
   let escape = phase() < FINISH ? escapeRoute() : undefined;
@@ -62,6 +68,16 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
       !local().some(h => h.id === "h" + plan && h.burnAge !== 1))) {
     throw new Error("Invalid ranger plan");
   }
+  const cooperation = createCooperation(playerIds, day(), land, data?.version === 2 ? data.cooperation : undefined);
+  if (cooperation.target !== undefined) {
+    // After finishing, the ranger can be one more cell away than when the offer was made.
+    const radius = phase() < FINISH ? CELL : 2 * CELL;
+    const site = base.nearby(center(ranger.cell), radius).find(h => h.id === "h" + cooperation.target);
+    if (!site || site.burnAge === 1 || escape !== undefined || (phase() < FINISH && !ranger.energy) ||
+        (data?.version === 2 && data.cooperation.offer?.witnessed && site.grass !== 0)) {
+      throw new Error("Invalid cooperation site");
+    }
+  }
 
   function choices() {
     if (!ranger.energy) return [];
@@ -69,12 +85,14 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
       .map(({ id, grass, canopy, moisture, rabbits }) => ({ id, grass, canopy, moisture, rabbits }));
   }
 
-  function observe() {
+  function observe(onlyOffers = false) {
     if (phase() >= DECIDE || ranger.plan !== null || escape !== undefined) return;
+    const offer = cooperation.observation();
+    if (onlyOffers && !offer) return;
     const options = choices();
     if (!options.length) return;
     return { day: day(), season: base.view().season, cell: "h" + ranger.cell,
-      energy: ranger.energy, last: ranger.last, options };
+      energy: ranger.energy, last: ranger.last, options, ...(offer && { offer }) };
   }
 
   function submit(forDay: number, answer: unknown) {
@@ -95,6 +113,41 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
     const to = center(target);
     const t = Math.max(0, Math.min(1, (phase() - (escape === undefined ? DECIDE : 0)) / WALK));
     return { id: from.id, x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y) };
+  }
+
+  function act(now: number, player: PlayerView, action: Action) {
+    const here = position();
+    const visible = Math.hypot(here.x - player.x, here.y - player.y) <= base.viewRadius;
+    if (action.name === "offer") {
+      if (!action.target || action.item !== undefined) return "invalid_target";
+      if (!visible || base.personal(player.id, player).cellId !== action.target) return "too_far";
+      if (phase() >= DECIDE || ranger.plan !== null || escape !== undefined) return "busy";
+      const options = choices();
+      if (options.length < 2 || !options.some(h => h.id === action.target)) return "unavailable";
+      return cooperation.propose(player.id, Number(action.target.slice(1)));
+    }
+    const code = base.act(now, player, action);
+    if (code === "ok" && visible && action.target) cooperation.witnessed(player.id, action.target);
+    return code;
+  }
+
+  const completedPlan = () => ranger.last === "ok" || ranger.last === "depleted" ? ranger.cell : "rest";
+  function personal(id: string, player?: PlayerView) {
+    const choice = phase() < FINISH ? ranger.plan : completedPlan();
+    return { ...base.personal(id, player), ...cooperation.personal(id, day(), choice) };
+  }
+
+  function localPlan() {
+    const options = choices().sort((a, b) => (b.grass - b.moisture) - (a.grass - a.moisture));
+    let best = options[0];
+    if (cooperation.target !== undefined) {
+      const target = "h" + cooperation.target;
+      // Normally leave the promised plot to our partner. An unconfirmed shift changes tomorrow's choice.
+      const preferred = cooperation.needsCheck(day())
+        ? options.find(h => h.id === target) : options.find(h => h.id !== target);
+      best = preferred ?? best;
+    }
+    return best ? Number(best.id.slice(1)) : "rest";
   }
 
   function finish() {
@@ -124,11 +177,12 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
       const next = Math.min(to, tick + (boundary - offset));
       base.advanceEmpty(tick, next);
       tick = next;
-      if (phase() === 0) escape = escapeRoute();
+      if (phase() === 0) {
+        cooperation.closeDay(day() - 1, completedPlan());
+        escape = escapeRoute();
+      }
       if (phase() === DECIDE && escape === undefined && ranger.plan === null) {
-        // Without advice, prefer abundant grass on dry ground. Stable ties follow grid order.
-        const best = choices().sort((a, b) => (b.grass - b.moisture) - (a.grass - a.moisture))[0];
-        ranger.plan = best ? Number(best.id.slice(1)) : "rest";
+        ranger.plan = localPlan();
       }
       if (phase() === FINISH) finish();
     }
@@ -153,8 +207,8 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
     return rows;
   }
 
-  return { ...base, observe, submit, nearby, step: (next: number) => advanceEmpty(tick, next), advanceEmpty,
-    save: (): OutpostSave => ({ version: 1, ecology: base.save(), ranger: { ...ranger } }) };
+  return { ...base, act, personal, observe, submit, nearby, step: (next: number) => advanceEmpty(tick, next), advanceEmpty,
+    save: (): OutpostSave => ({ version: 2, ecology: base.save(), ranger: { ...ranger }, cooperation: cooperation.save() }) };
 }
 
 export const outpost = { id: "outpost", size: wilds.size, create } satisfies Scenario;

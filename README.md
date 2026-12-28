@@ -10,7 +10,7 @@
 
 想看大地图的无人演化，运行 `pnpm evolve`，打开 `build/ecology.html`。可追踪狐狸、查看山火蔓延和森林恢复，并与无火、无狐、无兔的岛屿比较。实验使用独立的 3200 × 3200 世界，原荒岛的玩法和存档保持不变。
 
-想看一个居民的选择怎样改变生态，运行 `pnpm patrol`。要让玩家和巡林员一起生活，运行 `pnpm outpost`。巡林员可以独立行动，也支持[接入本机模型](#巡林员与本机模型)。
+想看玩家和巡林员怎样商量分工、在重启后继续履约，运行 `pnpm cooperate`。想比较不同巡护策略对生态的长期影响，运行 `pnpm patrol`。两项实验都使用临时世界，无需模型。持久化服务用 `pnpm outpost`，可选[独立巡林员客户端](#巡林员与本机模型)。
 
 ## 直接试玩
 
@@ -58,7 +58,10 @@ pnpm start
 | GAME | empty | 选择 empty、island、wilds 或 outpost，启动后固定 |
 | WORLD_ID | 空世界用 main，其他使用场景名 | 世界名，1 至 64 个英文字母、数字、下划线或短横线 |
 | SAVE_DIR | data/worlds | 世界存档目录，默认文件为 data/worlds/main.json |
-| RANGER_URL、RANGER_MODEL | 均未设置 | 仅 outpost 使用。成对设置本机模型的完整 HTTP 接口和模型名 |
+| RANGER_MODE | 无密钥时 rules，有密钥时 event | outpost 居民决策方式，可选 rules、event、daily |
+| RANGER_KEY | 未设置 | 服务端和巡林员客户端共享的独立随机密钥，32 至 128 位英文字母、数字、下划线或短横线 |
+| WORLD_URL | ws://127.0.0.1:3000 | 巡林员客户端连接的本机世界，世界名用 WORLD_ID，默认 outpost |
+| RANGER_URL、RANGER_MODEL | 均未设置 | 仅 `pnpm ranger` 使用。本机模型完整 HTTP 接口和模型名 |
 
 ## 大岛生态实验
 
@@ -123,21 +126,57 @@ pnpm start
 | 240 | 到场后按当前位置再次裁决。成功为 `ok`，被人抢先为 `depleted`，两者都消耗 1 点体力。体力上限为 3，耗尽或无目标时休息恢复 1 点。休息、逃离和受困分别记为 `rested`、`fled`、`trapped` |
 | 241 至 1199 | 原地等待下一个岛日。每帧 50 毫秒，一个岛日约 60 秒 |
 
-### 可选的模型接入
+### 与巡林员分工
 
-默认不开启模型请求。已有本机服务提供兼容 Chat Completions 的非流式接口时，可在 PowerShell 中按实际端口、路径和模型名启动。
+普通玩家可以由人或自主程序操作，使用相同的 `join`、`move` 和 `act`。巡林员属于世界。控制它的客户端只能回答巡林员收到的决策请求，无法借此操作玩家或查看玩家的私有信息。
+
+1. 每个岛日的前 200 帧内，站到巡林员脚下或上下左右相邻的可清理陆地格。发送 `{"type":"act","seq":1,"name":"offer","target":"h528"}`，用自己的 `self.cellId` 替换目标，表示愿意负责这格。至少要有两格可供分工。每个岛日只处理一份提议。
+2. `ok` 表示提议已送达。缺少目标或带有 `item` 返回 `invalid_target`，不在视野内或没有站在目标上返回 `too_far`，时机不对或已有提议返回 `busy`，体力不足或地块条件不符返回 `unavailable`。
+3. 查看自己的 `self.cooperation`。等待中为 `pending`。巡林员选择另一格为 `accepted`，分工见 `target` 和 `rangerTarget`。选择同一格或休息为 `declined`。没有控制客户端时，巡林员通常会把约定的地块留给玩家。
+4. 玩家当天发送 `{"type":"act","seq":2,"name":"clear","target":"h528"}`。若巡林员在 240 单位内看见提议者成功清草，分工成立后记为 `kept`。他人代劳、视野外清理或中途离开都不能证明本人履约。次日自己的 `self.lastCooperation` 保留最近一次已达成分工的岛日、地块和结果。未能确认记为 `unconfirmed`，本地规则仅在紧接的下一天优先亲自处理这位伙伴新提议的地块。
+
+### 启动独立巡林员客户端
+
+| 服务端模式 | 什么时候请求外部决定 |
+| --- | --- |
+| `rules` | 只靠本地规则巡护和分工，关闭控制入口 |
+| `event` | 只在收到分工提议且还有选择时请求，例行巡护完全由规则完成 |
+| `daily` | 每个有可选行动的岛日都可请求。若答复前收到新提议，会撤销旧请求再发送新的见闻 |
+
+默认运行 `pnpm outpost` 即可使用规则模式。已有本机模型服务时，下面的 PowerShell 示例会先生成一次性密钥，并打开继承该密钥的第二个终端。两个终端都在仓库根目录运行，使用相同的 Node.js 22+ 环境。
+
+~~~powershell
+$env:RANGER_KEY = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+$env:RANGER_MODE = "event"
+Start-Process powershell -WorkingDirectory (Get-Location).Path
+pnpm outpost
+~~~
+
+在第二个终端里填写兼容 Chat Completions 的非流式接口和模型名。使用旧版配置时，将模型参数移到这个客户端，并给两端设置同一份 `RANGER_KEY`。密钥只用于控制授权，不能复用玩家的重连凭据。
 
 ~~~powershell
 $env:RANGER_URL = "http://127.0.0.1:8080/v1/chat/completions"
 $env:RANGER_MODEL = "替换为本机模型名"
-pnpm outpost
+pnpm ranger
 ~~~
 
-请求仅发往本机 HTTP 地址（`127.0.0.1`、`localhost`、`[::1]`），拒绝重定向和地址内的登录凭据。发给模型的见闻只有岛日、季节、当前格、体力、上次结果和最多五个可选地块的草量、林冠、土壤湿度与兔数。模型应在 `choices[0].message.content` 返回纯 JSON 字符串，如 `{"action":"clear","target":"h496"}` 或 `{"action":"rest"}`。
+客户端只连接本机地址（`127.0.0.1`、`localhost`、`[::1]`），拒绝重定向和地址内的登录凭据。模型只收到岛日、季节、当前格、体力、上次结果、附近可选地块以及可选的 `offer`。提议只含目标和上次合作结果，不含玩家 ID。模型应在 `choices[0].message.content` 返回纯 JSON 字符串，如 `{"action":"clear","target":"h496"}` 或 `{"action":"rest"}`。默认 8 秒超时，响应上限 64 KiB。断线会取消未完成的模型调用并自动重连。
 
-模型请求在世界步进之外运行，每个运行实例每岛日最多发一次，至多一个在途。没有选择时不请求。默认 8 秒超时，响应上限 64 KiB。终端记录岛日和处理结果。`accepted` 表示已采纳计划，最终结果看巡林员的 `last`。被拒绝、迟到、超时或接口不可用时由本地规则接管。未完成的请求随关服取消。
+### 控制连接协议
 
-场景私有存档 v1 含生态 v4 和巡林员的落脚格、体力、已采纳计划与上次结果。行进位置从帧号和计划推算。停机补算只使用已保存的计划和本地规则，不补发历史请求。重启仍在决定时段且尚无计划时可以重新请求。
+使用与普通玩家相同的 WebSocket 端口。世界将一个巡林员的控制权独占授予一条连接。普通玩家连接不能升级为控制连接。协议使用明文 WebSocket，建议保留本机监听。
+
+| 方向 | 消息和处理 |
+| --- | --- |
+| 客户端首帧 | `{"type":"control","actor":"ranger-1","worldId":"outpost","key":"<独立密钥>"}` |
+| 服务端 | `{"type":"controlled","actor":"ranger-1"}`，失败返回 `error` 和 `control_rejected` |
+| 服务端 | `{"type":"decision","id":"<请求号>","view":{...}}`，提议或窗口变化时用 `{"type":"cancel","id":"<请求号>"}` 撤销 |
+| 客户端 | `{"type":"decide","id":"<请求号>","answer":{"action":"clear","target":"h529"}}` |
+| 服务端 | `decision_result` 带相同的 `id` 和 `code`。采纳为 `accepted`，可在窗口内纠正的无效回答为 `rejected`，过期或重复提交为 `stale` |
+
+控制权交接后，旧请求号失效。已经采纳的计划继续执行，最终结果看巡林员的 `last`。到第 200 帧仍无有效决定时，由本地规则决定。无人登录也可控制居民，停机补算不向模型补发历史请求。
+
+场景私有存档 v2 在 v1 的生态 v4 和巡林员状态之外，保存当天提议、亲眼见到的履约证据和每个合作伙伴最近一次分工结果。v1 自动补空记录，保留原计划和途中位置。密钥、控制连接、请求号和模型对话均不入档。重启时可更换模式。
 
 ### 比较不同选择的后果
 
@@ -330,8 +369,10 @@ v7 在野兔途中改道时记录剩余路程的起点和帧号，到达后清�
 | `src/main.ts` | 环境变量、信号处理和进程退出状态 |
 | `game/island.ts` | 组装玩法、读档升级、离线推进与公开视图 |
 | `game/wilds.ts`、`game/ecology.ts`、`game/habitat.ts` | 大岛清草、地形与季节、水量收支、植被和兔群演化 |
-| `game/outpost.ts`、`tools/patrol.ts` | 巡林员感知、行动、应急、存档与同档对照实验 |
-| `src/outpost-server.ts`、`src/advisor.ts` | 按世界绑定可选模型，管理请求时限、迟到回复与停机 |
+| `game/outpost.ts`、`game/cooperation.ts` | 巡林员感知、行动、应急、分工、履约证据和记忆 |
+| `src/outpost-server.ts`、`src/control.ts` | 居民决策模式、授权和过期请求处理 |
+| `client/ranger.ts`、`client/advisor.ts`、`tools/ranger.ts` | 独立居民客户端、模型调用、取消和重连 |
+| `tools/patrol.ts`、`tools/cooperate.ts` | 同档巡护对照实验、双客户端分工验收 |
 | `game/forest.ts` | 林冠生长和播种、山火蔓延、过火地块恢复 |
 | `game/foxes.ts` | 狐狸的个体状态、觅食、争夺猎场、繁殖和死亡 |
 | `tools/evolve.ts`、`client/ecology.html` | 对照实验、无人补算计时、离线回放和逐日数据 |

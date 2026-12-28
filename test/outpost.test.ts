@@ -26,7 +26,7 @@ test("only a current, local and still available choice can become the day's plan
   }
   assert(!game.submit(1, rest));
   assert.deepEqual(game.save(), before);
-  assert.equal(game.act(0, { x: 1750, y: 1650 }, { name: "clear", target: "h529", seq: 1 }), "ok");
+  assert.equal(game.act(0, { id: "visitor", x: 1750, y: 1650 }, { name: "clear", target: "h529", seq: 1 }), "ok");
   assert(!game.submit(0, east));
   assert(game.submit(0, rest));
   assert(!game.submit(0, east));
@@ -50,7 +50,7 @@ test("a committed walk survives restart and races a human through the same clear
   assert(!game.nearby({ ...here, x: 1459 }, 240).some(e => e.kind === "ranger"));
   const interrupted = start(220, JSON.parse(JSON.stringify(halfway)));
   assert.deepEqual(body(interrupted), body(game));
-  const player = { x: 1750, y: 1650 };
+  const player = { id: "visitor", x: 1750, y: 1650 };
   const action = { name: "clear", target: "h529", seq: 1 };
   assert.equal(interrupted.act(220, player, action), "ok");
   const resumed = start(220, interrupted.save());
@@ -144,7 +144,7 @@ test("reject damaged outpost records and impossible plans without replacing the 
   const saved = start().save();
   const invalid = (changes: object, tick = 0) =>
     assert.throws(() => start(tick, { ...saved, ranger: { ...saved.ranger, ...changes } }), /ranger|outpost/);
-  for (const bad of [null, {}, saved.ecology, { ...saved, version: 2 }, { ...saved, ecology: null },
+  for (const bad of [null, {}, saved.ecology, { ...saved, version: 3 }, { ...saved, ecology: null },
     { ...saved, ranger: null }, { ...saved, ecology: { ...saved.ecology, seed: 0 } }]) {
     assert.throws(() => start(0, bad as OutpostSave));
   }

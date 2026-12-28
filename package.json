@@ -11,6 +11,8 @@
     "island": "pnpm build && node build/src/main.js island",
     "wilds": "pnpm build && node build/src/main.js wilds",
     "outpost": "pnpm build && node build/src/main.js outpost",
+    "ranger": "pnpm build && node build/tools/ranger.js",
+    "cooperate": "pnpm build && node build/tools/cooperate.js",
     "patrol": "pnpm build && node build/tools/patrol.js",
     "evolve": "pnpm build && node build/tools/evolve.js",
     "play": "pnpm build && node build/tools/play.js",

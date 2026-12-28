@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Action, Gateway, Move, Snapshot } from "./contracts.js";
+import { authorized, decisions, type Control } from "./control.js";
 import { DeltaStream } from "./delta.js";
 
 const MAX_MESSAGE_BYTES = 4096;
@@ -10,6 +11,8 @@ const PING_MS = 5_000;
 const JOIN_TIMEOUT_MS = 15_000;
 
 type Message =
+  | { type: "control"; input: Record<string, unknown> }
+  | { type: "decide"; id: string; answer: unknown }
   | { type: "join"; token?: string; worldId?: string; gameId?: string; sync?: "delta" }
   | { type: "move"; input: Move }
   | { type: "act"; input: Action };
@@ -27,8 +30,13 @@ function parseMessage(text: string): Message | undefined {
   }
   if (!value || typeof value !== "object") return undefined;
 
-  const { type, token, worldId, gameId, sync, seq, x, y, name, target, item } = value as Record<string, unknown>;
+  const packet = value as Record<string, unknown>;
+  const { type, token, worldId, gameId, sync, seq, x, y, name, target, item } = packet;
   const fields = Object.keys(value).length;
+  if (type === "control") return { type, input: packet };
+  if (type === "decide" && fields === 3 && typeof packet.id === "string" && Object.hasOwn(packet, "answer")) {
+    return { type, id: packet.id, answer: packet.answer };
+  }
   if (type === "join") {
     if (token !== undefined && typeof token !== "string") return undefined;
     if (worldId !== undefined && !isIdentifier(worldId)) return undefined;
@@ -67,17 +75,20 @@ function internalError(socket: WebSocket): void {
   socket.close(1011);
 }
 
-export async function listen(gateway: Gateway, options: { host: string; port: number }) {
+export async function listen(gateway: Gateway, options: { host: string; port: number },
+  endpoint?: { worldId: string; control: Control }) {
   const http = createServer((_req, res) => res.writeHead(426, { Upgrade: "websocket" }).end());
   const server = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
   const sessions = new Map<WebSocket, { id: string; stream: DeltaStream | undefined }>();
   const heartbeats = new Map<WebSocket, NodeJS.Timeout>();
+  let controller: { socket: WebSocket; channel: ReturnType<typeof decisions> } | undefined;
 
   function project(id: string, snapshot: Snapshot) {
     return gateway.project ? gateway.project(id, snapshot) : snapshot;
   }
 
   function detach(socket: WebSocket): void {
+    if (controller?.socket === socket) controller = undefined;
     clearInterval(heartbeats.get(socket));
     heartbeats.delete(socket);
     const session = sessions.get(socket);
@@ -88,10 +99,11 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
 
   server.on("connection", (socket) => {
     const fail = (code: string) => send(socket, JSON.stringify({ type: "error", code }));
+    let role: "control" | "player" | undefined;
     let unanswered = 0;
     let joinTimeLeft = JOIN_TIMEOUT_MS;
     heartbeats.set(socket, setInterval(() => {
-      if (!sessions.has(socket)) joinTimeLeft -= PING_MS;
+      if (!sessions.has(socket) && controller?.socket !== socket) joinTimeLeft -= PING_MS;
       if (socket.readyState !== WebSocket.OPEN || unanswered >= 2 || joinTimeLeft <= 0) {
         socket.terminate();
         detach(socket);
@@ -106,10 +118,27 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
     socket.on("message", (data, binary) => {
       if (socket.readyState !== WebSocket.OPEN) return;
       const message = binary ? undefined : parseMessage(data.toString());
+      const initial = role === undefined;
+      role ??= message?.type === "control" ? "control" : "player";
       if (!message) return fail("invalid_message");
       const id = sessions.get(socket)?.id;
 
       try {
+        if (message.type === "control") {
+          if (!initial || controller || !endpoint || !authorized(endpoint.worldId, endpoint.control, message.input)) {
+            return fail("control_rejected");
+          }
+          const emit = (packet: object) => send(socket, JSON.stringify(packet));
+          const channel = decisions(endpoint.control, emit);
+          controller = { socket, channel };
+          emit({ type: "controlled", actor: endpoint.control.actor });
+          return channel.poll();
+        }
+        if (message.type === "decide") {
+          if (controller?.socket !== socket) return fail("control_rejected");
+          return controller.channel.decide(message.id, message.answer);
+        }
+        if (role === "control") return fail("control_rejected");
         if (message.type === "join") {
           if (id !== undefined) return fail("already_joined");
           if (message.worldId || message.gameId) {
@@ -153,6 +182,15 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
   return {
     port: address.port,
     get hasSubscribers() { return sessions.size > 0; },
+    pollControl(): void {
+      if (controller?.socket.readyState !== WebSocket.OPEN) return;
+      const { socket, channel } = controller;
+      try {
+        channel.poll();
+      } catch {
+        internalError(socket);
+      }
+    },
     publish(snapshot: Snapshot): void {
       if (!sessions.size) return;
       const state = { type: "state", snapshot };
