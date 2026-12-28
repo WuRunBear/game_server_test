@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>狐群能延续多久 · 荒岛生态图谱</title>
+<style>
+:root{color-scheme:light;--ink:#183d3a;--muted:#526f69;--line:#dce5df;--hunt:#aa5321;--seek:#08725d}
+*{box-sizing:border-box}
+body{margin:auto;max-width:1240px;padding:clamp(14px,3vw,32px);background:#eef2ec;color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:clamp(20px,3vw,26px);letter-spacing:1px}h2,output{font-size:18px;font-weight:700}
+p{color:var(--muted)}header p{margin-top:5px}
+button,select,input{color:inherit;font:inherit;cursor:pointer;outline-offset:3px;accent-color:var(--seek)}
+button,select{border-radius:9px;padding:8px 12px;border:1px solid var(--line);background:white}
+button:hover,select:hover{background:#f1f6f2;border-color:currentColor}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(330px,1fr);gap:16px;margin-top:20px}
+[hidden]{display:none}#empty{margin-top:2em}
+section{background:white;border-radius:20px;padding:clamp(16px,2vw,24px);box-shadow:0 3px 14px #28443d08,0 0 0 1px #173e3610}
+.trend{display:flex;flex-direction:column;gap:14px}
+.legend{display:flex;gap:8px;flex-wrap:wrap}button{font-weight:600;font-size:13px}
+button::before{content:"";display:inline-block;width:24px;border-top:3px solid;margin-right:6px;vertical-align:middle}
+#baseline::before{border-top-style:dashed}#baseline,th:nth-child(2){color:var(--hunt)}#seek,th:nth-child(3){color:var(--seek)}
+canvas{display:block;width:100%;height:clamp(218px,27vw,316px);cursor:crosshair}
+input{margin:0;flex:1;min-width:90px;height:28px}output{min-width:97px}
+#total{margin-top:auto;padding:12px 14px;background:#f2f6f1;border-radius:12px;color:var(--ink)}
+table{width:100%;border-collapse:collapse;text-align:right}
+th,td{padding:4px 0}th:first-child{text-align:left}tbody th{font-weight:400}td{font-size:16px;font-weight:600}
+.group th{border-top:1px solid var(--line);padding-top:13px;color:var(--muted);font-size:13px;font-weight:600}
+.note{font-size:13px;margin-top:12px}
+@media(max-width:920px){main{grid-template-columns:100%}.trend{gap:10px}canvas{height:clamp(190px,40vw,280px)}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>主动寻偶能让狐群延续更久吗？</h1>
+  <p>两组从同一份存档开始。对照组优先去猎物丰富处。寻偶组的成年狐狸吃饱后优先靠近饱食的成年同类，饥饿时照常觅食。</p></div>
+  <label>观察岛屿　<select id="island" disabled></select></label>
+</header>
+<p id="empty">请运行 <code>pnpm foxes</code>，打开生成的 <code>build/foxes.html</code> 查看离线实验。</p>
+<main hidden>
+  <section class="trend">
+    <div class="row"><h2>全岛狐狸数量（只）</h2><p>点击图例跳转，点击曲线或拖动滑块选日</p></div>
+    <div class="legend"><button id="baseline"></button><button id="seek"></button></div>
+    <canvas aria-label="两组狐群逐日数量，浅绿色区间对应累计统计的岛日"></canvas>
+    <div class="row"><output for="day"></output><input type="range" min="0" id="day" aria-label="选择岛日"></div>
+    <p id="total"></p>
+  </section>
+  <section>
+    <table>
+      <thead><tr><th id="today"></th><th>对照组</th><th>寻偶组</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">浅绿色区间含选中日，最多回看 120 天，等于狐狸的最长寿命。第 0 天为初始状态。</p>
+    <p class="note">每次尝试依次检查相邻配偶、巢位和猎物。成功一次出生一只。同一只狐狸可能多日尝试，比较受阻次数时请同时看总尝试数。</p>
+  </section>
+</main>
+<script>
+const data = /*FOX_DATA*/null;
+if (data) {
+  const $ = selector => document.querySelector(selector);
+  const select = $("#island"), slider = $("#day"), chart = $("canvas");
+  const groups = ["baseline", "seek"], names = ["对照组", "寻偶组"];
+  const end = data.islands[0].baseline.length - 1;
+  const survivors = groups.map(key => data.islands.filter(site => site[key][end][0] > 0).length);
+  $("#total").textContent = `第 ${end} 天，${data.islands.length} 座岛中，对照组仍有狐狸的岛屿有 ${survivors[0]} 座，寻偶组有 ${survivors[1]} 座。`;
+  for (const site of data.islands) select.add(new Option(site.name));
+  select.disabled = false;
+  $("#empty").hidden = true;
+  $("main").hidden = false;
+  slider.max = end;
+  const left = 34, right = 18;
+  let series, step;
+  function plot(day, from) {
+    const w = chart.clientWidth, h = chart.clientHeight, scale = window.devicePixelRatio || 1;
+    chart.width = w * scale;
+    chart.height = h * scale;
+    const c = chart.getContext("2d"), css = getComputedStyle(document.documentElement);
+    const x = d => left + (w - left - right) * d / end, y = n => h - 26 - (h - 38) * n / (4 * step);
+    c.scale(scale, scale);
+    c.fillStyle = "#e3f1e3";
+    c.fillRect(x(from), y(4 * step), x(day) - x(from), h - 38);
+    c.font = '12px "Segoe UI", sans-serif';
+    c.textAlign = "right";
+    c.fillStyle = "#526f69";
+    c.strokeStyle = "#dce5df";
+    for (let n = 0; n <= 4 * step; n += step) {
+      c.fillText(n, left - 8, y(n) + 4);
+      c.beginPath(); c.moveTo(left, y(n)); c.lineTo(x(end), y(n)); c.stroke();
+    }
+    c.textAlign = "center";
+    const ticks = w < 480 ? 3 : 6;
+    for (let i = 0; i <= ticks; i++) c.fillText(Math.round(end * i / ticks), x(end * i / ticks), h - 4);
+    c.fillRect(x(day), 8, 1, h - 30);
+    for (const i of [1, 0]) {
+      c.strokeStyle = c.fillStyle = css.getPropertyValue(i ? "--seek" : "--hunt");
+      c.lineWidth = 2; c.lineJoin = "round"; c.setLineDash(i ? [] : [6, 4]);
+      c.beginPath();
+      series[i].forEach(([count], d) => c.lineTo(x(d), y(count)));
+      c.stroke();
+      c.beginPath(); c.arc(x(day), y(series[i][day][0]), i ? 5 : 3, 0, Math.PI * 2); c.fill();
+    }
+  }
+  function render() {
+    const day = +slider.value, from = Math.max(0, day - 120);
+    $("output").textContent = `第 ${day} 天`;
+    $("#today").textContent = day ? `第 ${day} 天存量` : "初始存量";
+    const totals = series.map(rows => {
+      const [foxes, rabbits] = rows[day], sum = [foxes, rabbits, 0, 0, 0, 0, 0, 0];
+      for (let d = from + 1; d <= day; d++) {
+        for (let i = 2; i < sum.length; i++) sum[i] += rows[d][i];
+      }
+      sum.push(sum[2] + sum[5] + sum[6] + sum[7]);
+      return sum;
+    });
+    const row = (name, i) => `<tr><th scope="row">${name}</th><td>${totals[0][i]}</td><td>${totals[1][i]}</td></tr>`;
+    const group = text => `<tr class="group"><th colspan="3">${text}</th></tr>`;
+    const period = day > 1 ? `第 ${from + 1} 至 ${day} 天` : day ? "第 1 天" : "尚未结算";
+    $("tbody").innerHTML = row("狐狸（只）", 0) + row("野兔（只）", 1)
+      + group(period + " · 狐群增减（只）")
+      + row("出生", 2) + row("达到寿命上限", 3) + row("能量耗尽", 4)
+      + group("同期繁殖尝试（次）") + row("总尝试数", 8)
+      + row("无相邻合格配偶", 5) + row("无合适巢位", 6) + row("领地猎物不足", 7);
+    plot(day, from);
+  }
+  function jump(d) { slider.value = d; render(); }
+  function load(first = false) {
+    series = groups.map(key => data.islands[select.selectedIndex][key]);
+    step = Math.max(1, Math.ceil(Math.max(...series.flat().map(row => row[0])) / 4));
+    const lost = series.map(rows => rows.findIndex(row => !row[0]));
+    groups.forEach((key, i) => {
+      const button = $("#" + key), d = lost[i] < 0 ? end : lost[i];
+      button.textContent = names[i] + (lost[i] < 0 ? ` · 第 ${end} 天仍存续` : ` · 第 ${d} 天灭绝`) + " ↗";
+      button.title = `跳到第 ${d} 天`;
+      button.onclick = () => jump(d);
+    });
+    if (first) slider.value = lost[0] >= 0 ? lost[0] : end;
+    render();
+  }
+  chart.onclick = e => jump(Math.round((e.offsetX - left) / (chart.clientWidth - left - right) * end));
+  select.onchange = () => load();
+  slider.oninput = window.onresize = render;
+  load(true);
+}
+</script>
+</body>
+</html>

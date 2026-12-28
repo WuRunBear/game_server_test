@@ -15,8 +15,19 @@ export interface FoxSave {
   nextFoxId: number;
 }
 
+export function foxDiagnostics() {
+  return {
+    oldAge: 0, starved: 0, hunts: 0,
+    immature: 0, tired: 0, firebound: 0, skipped: 0, noMate: 0, noDen: 0, lowPrey: 0, births: 0,
+  };
+}
+export type FoxDiagnostics = ReturnType<typeof foxDiagnostics>;
+
 const LIFESPAN = 120;
 const MATURE = 12;
+const DAILY_COST = 8;
+const MOVE_COST = 2;
+const BREED_ENERGY = 76;
 
 // Set up founders only for new islands and pre-predator saves. An empty pack stays empty.
 function founders(seed: number, cells: Cell[], land: Terrain[]): FoxSave {
@@ -29,7 +40,7 @@ function founders(seed: number, cells: Cell[], land: Terrain[]): FoxSave {
   return { foxes, nextFoxId: foxes.length + 1 };
 }
 
-export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?: FoxSave) {
+export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?: FoxSave, seekMates = true) {
   const terrain: Terrain[] = [];
   for (const site of land) terrain[site.i] = site;
   // Food within two land steps supports a family even when prey leave the den.
@@ -53,7 +64,7 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?
     occupied[f.cell] = copy;
   }
 
-  function advance(day: number, woods?: Woodland) {
+  function advance(day: number, woods?: Woodland, stats?: FoxDiagnostics) {
     let kills = 0, foxMoves = 0, foxBirths = 0;
     const before = foxes.length;
     // All individuals choose from the same morning map. A tied destination belongs
@@ -61,15 +72,32 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?
     const claims = new Map<number, { fox: Fox; priority: number }>();
     const burning = (i: number) => woods?.burnAge[i] === 1;
     const score = (i: number) => burning(i) ? -Infinity : 10 * cells[i]![3] - cells[i]![4];
+    // Update every age before any fox reads its neighbours. Only well-fed adults
+    // can afford to walk without hunting and still have enough energy to breed.
+    for (const fox of foxes) fox.age++;
+    const available = (f: Fox) => f.age >= MATURE && f.age < LIFESPAN &&
+      f.energy >= BREED_ENERGY + DAILY_COST + MOVE_COST && !burning(f.cell);
+    const nearMate = (i: number, fox: Fox) => terrain[i]!.neighbours.some(j => {
+      const other = occupied[j];
+      return other && other !== fox && available(other);
+    });
     for (const fox of foxes) {
-      if (++fox.age >= LIFESPAN) continue;
+      if (fox.age >= LIFESPAN) continue;
       const rank = draw(seed ^ 0x573a, day, fox.id);
       const options = terrain[fox.cell]!.neighbours;
       let best = fox.cell;
+      const seeking = seekMates && available(fox);
+      let besideMate = seeking && nearMate(best, fox);
       for (let n = 0; n < options.length; n++) {
         const i = options[(n + rank) % options.length]!;
         if (occupied[i] || burning(i)) continue;
-        if (score(i) > score(best) || (best === fox.cell && !cells[best]![3] && score(i) === score(best))) best = i;
+        const candidate = seeking && nearMate(i, fox);
+        if (besideMate && !candidate) continue;
+        if (candidate !== besideMate || score(i) > score(best) ||
+            (best === fox.cell && !cells[best]![3] && score(i) === score(best))) {
+          best = i;
+          besideMate = candidate;
+        }
       }
       if (best !== fox.cell && rank > (claims.get(best)?.priority ?? -1)) {
         claims.set(best, { fox, priority: rank });
@@ -79,23 +107,26 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?
       occupied[fox.cell] = undefined;
       fox.cell = i;
       occupied[i] = fox;
-      fox.energy -= 2;
+      fox.energy -= MOVE_COST;
       foxMoves++;
     }
 
     foxes = foxes.filter(fox => {
       const cell = cells[fox.cell]!;
-      fox.energy -= 8;
+      fox.energy -= DAILY_COST;
       // Dense cover shelters prey. A single successful hunt removes exactly one rabbit.
       const chance = Math.min(90, 14 + 13 * cell[3]) - Math.floor(cell[2] / 6) - Math.floor(cell[4] / 2)
         - Math.floor((woods?.canopy[fox.cell] ?? 0) / 12);
-      if (!burning(fox.cell) && fox.age < LIFESPAN && fox.energy <= 75 && cell[3] &&
-          draw(seed ^ 0x37ab, day, fox.id) % 100 < chance) {
-        cell[3]--;
-        fox.energy = Math.min(100, fox.energy + 28);
-        kills++;
+      if (!burning(fox.cell) && fox.age < LIFESPAN && fox.energy < BREED_ENERGY && cell[3]) {
+        if (stats) stats.hunts++;
+        if (draw(seed ^ 0x37ab, day, fox.id) % 100 < chance) {
+          cell[3]--;
+          fox.energy = Math.min(100, fox.energy + 28);
+          kills++;
+        }
       }
       if (fox.energy > 0 && fox.age < LIFESPAN) return true;
+      if (stats) stats[fox.age >= LIFESPAN ? "oldAge" : "starved"]++;
       occupied[fox.cell] = undefined;
       return false;
     });
@@ -103,17 +134,31 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?
 
     // A pair transfers energy to one cub on adjacent dry ground. Neither parent
     // can breed twice that day. Newborns first move and feed on the next day.
-    const ready = (f: Fox) => f.age >= MATURE && f.energy >= 76 && !burning(f.cell);
+    const blocked = (f: Fox) => f.age < MATURE ? "immature" : f.energy < BREED_ENERGY ? "tired"
+      : burning(f.cell) ? "firebound" : undefined;
     const adults = foxes.length;
     for (let n = 0; n < adults; n++) {
       const fox = foxes[n]!;
-      if (!ready(fox) || nextFoxId >= Number.MAX_SAFE_INTEGER ||
-          draw(seed ^ 0x8d91, day, fox.id) % 100 >= 25) continue;
+      // Count each initiator's turn once. An earlier mate may now be too tired.
+      const reason = blocked(fox);
+      if (reason) {
+        if (stats) stats[reason]++;
+        continue;
+      }
+      if (nextFoxId >= Number.MAX_SAFE_INTEGER || draw(seed ^ 0x8d91, day, fox.id) % 100 >= 25) {
+        if (stats) stats.skipped++;
+        continue;
+      }
       const neighbours = terrain[fox.cell]!.neighbours;
-      const mate = neighbours.map(i => occupied[i]).find(f => f && ready(f));
-      if (!mate) continue;
+      const mate = neighbours.map(i => occupied[i]).find(f => f && !blocked(f));
+      if (!mate) {
+        if (stats) stats.noMate++;
+        continue;
+      }
+      let hasSite = false;
       const den = neighbours.find(i => {
         if (occupied[i] || woods?.burnAge[i] || cells[i]![4] > 10 || cells[i]![3] < 2) return false;
+        hasSite = true;
         let prey = 0, mouths = 1;
         for (const j of territories[i]!) {
           prey += cells[j]![3];
@@ -121,7 +166,10 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?
         }
         return prey >= mouths * 7;
       });
-      if (den === undefined) continue;
+      if (den === undefined) {
+        if (stats) stats[hasSite ? "lowPrey" : "noDen"]++;
+        continue;
+      }
       fox.energy -= 25;
       mate.energy -= 25;
       const cub = { id: nextFoxId++, cell: den, age: 0, energy: 50 };
@@ -129,6 +177,7 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], saved?
       occupied[den] = cub;
       foxBirths++;
     }
+    if (stats) stats.births += foxBirths;
     return { kills, foxBirths, foxDeaths, foxMoves };
   }
 

@@ -1,7 +1,7 @@
 import { bounded, fields } from "./survival.js";
 import { suitability, terrainOf, waterDay, type Cell } from "./habitat.js";
 import { draw } from "./environment.js";
-import { createFoxes, type FoxSave } from "./foxes.js";
+import { createFoxes, type FoxDiagnostics, type FoxSave } from "./foxes.js";
 import { createForest, type ForestSave } from "./forest.js";
 
 export type { Cell } from "./habitat.js";
@@ -83,14 +83,15 @@ function restore(value: object, seed: number, cols: number, day: number, initial
 }
 
 // Store only daily state. Reconstruct the drainage graph and other scratch space on load.
-export function createEcology(seed: number, cols: number, day: number, saved?: object, { wildfires = true } = {}) {
+export function createEcology(seed: number, cols: number, day: number, saved?: object,
+                              { wildfires = true, seekMates = true } = {}) {
   const cells = Array.from({ length: cols * cols }, (_, i) => initial(seed, cols, i));
   const loaded = saved === undefined ? undefined : restore(saved, seed, cols, day, cells);
   let events: Events = loaded?.events ?? { rain: 0, births: 0, deaths: 0, moves: 0, ...initialHunt, ignitions: 0 };
   const land = terrainOf(cells, cols);
   const forest = createForest(seed, cells, land, loaded?.forest);
   if (!bounded(events.ignitions, 0, forest.counts().burning)) throw new Error("Invalid ecology ignitions");
-  const foxes = createFoxes(seed, cells, land, loaded?.pack);
+  const foxes = createFoxes(seed, cells, land, loaded?.pack, seekMates);
   const ratings = new Uint8Array(cells.length);
   const cover = new Uint8Array(cells.length);
   const rate = (i: number) => suitability(cells[i]!, cover[i]!, forest.canopy[i], forest.burnAge[i]);
@@ -102,7 +103,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
   const localRain = new Uint8Array(cells.length);
   const migration = new Int32Array(cells.length);
 
-  function advanceDay() {
+  function advanceDay(diagnostics?: FoxDiagnostics) {
     day++;
     const { rain, heat } = climate(day);
     const front = draw(seed, day, -1);
@@ -151,7 +152,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
       moves += leaving;
     }
     for (const { i } of land) cells[i]![3] += migration[i]!;
-    const hunt = foxes.advance(day, forest);
+    const hunt = foxes.advance(day, forest, diagnostics);
     events = { rain: Math.round(rainfall / land.length), births, deaths: deaths + hunt.kills, moves, ...hunt, ignitions };
   }
 
@@ -164,9 +165,9 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
       ratings[i] = rate(i);
       return "ok";
     },
-    advanceTo(target: number) {
+    advanceTo(target: number, diagnostics?: FoxDiagnostics) {
       if (!Number.isSafeInteger(target) || target < day) throw new Error("Invalid ecology day");
-      while (day < target) advanceDay();
+      while (day < target) advanceDay(diagnostics);
     },
     view: () => ({ day, season: climate(day).name, ...events, foxes: foxes.count(), ...forest.counts() }),
     fox: foxes.at,
