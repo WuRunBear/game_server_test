@@ -6,9 +6,11 @@ kernel changes unless a real bug is found.
 
 It should exercise: persistent shared world, multi-participant AOI sync,
 owner-only inventory, authoritative commands, fixed-tick systems, events,
-day/night clock, deterministic weather, cold/exposure status, fuel-burning
-campfires, simple AI/combat, passive wildlife (rabbits), crafting/building,
-death/respawn, corpse looting, snapshot save/restore and reconnect/resume.
+day/night clock, seasons and deterministic seasonal weather, cold/exposure
+status, fuel-burning campfires, farming/crops, simple AI/combat, passive
+wildlife (rabbits), boar population replenishment, crafting/building,
+death/respawn, corpse looting, snapshot save/restore, reconnect/resume and
+closed-form offline evolution.
 
 ## World & map
 
@@ -36,20 +38,24 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `ResourceNode` | `{ remaining: number; respawnAtTick: number }` | `true` | `true` |
 | `WorldClock` | `{ day: number; timeOfDay: number; phase: "day" \| "night" }` | `true` | `true` |
 | `Weather` | `{ kind: "clear" \| "overcast" \| "rain" \| "storm" }` | `true` | `true` |
+| `Season` | `{ name: "spring" \| "summer" \| "autumn" \| "winter" }` | `true` | `true` |
+| `Crop` | `{ growth: number; ready: boolean }` | `true` | `true` |
 | `Status` | `{ cold: boolean; nearFire: boolean }` (derived) | `true` | `false` |
 | `Campfire` | `{ fuelTicks: number; maxFuelTicks: number; lit: boolean }` | `true` | `true` |
 | `Corpse` | `{ name: string; items: Array<InventorySlot \| null>; expiresAtTick: number }` | `true` | `true` |
-| `HuntCycle` | `{ lastNightDay: number; lastDay: number }` | `false` | `true` |
+| `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
 | `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number }` | `false` | `false` |
 | `EnemyBrain` | `{ targetEid: number \| null; attackReadyTick: number; wanderX: number; wanderY: number; nextWanderTick: number; homeX: number; homeY: number }` | `false` | `false` |
 
 Entity kinds:
-- `world` — global singleton (no transform): `WorldClock`, `Weather`, `HuntCycle`.
+- `world` — global singleton (no transform): `WorldClock`, `Weather`, `Season`,
+  `HuntCycle`.
 - `player` — `PlayerInfo`, `Health`, `Needs`, `Inventory`, `Equipment`, `Status`,
   `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`.
 - `tree`, `stone`, `driftwood`, `berry_bush` — resources (`ResourceNode` + transform).
+- `crop` — player-planted crop (`Crop` + transform; no ownerKey).
 - `campfire` — structure (transform + `Campfire`; no ownerKey). Stays in the world
   even after burning out.
 - `corpse` — transform + `Corpse`; no ownerKey. Spawned on player death when the
@@ -91,7 +97,9 @@ when due (`respawnAtTick = 0`).
 
 Creature tuning:
 - Boar: health 40, damage 6, attack cooldown 10 ticks, range 1.3, aggro 6,
-  speed 2.6, wander speed 1.2 radius 6 every 80 ticks. `BOAR_COUNT = 6`.
+  speed 2.6, wander speed 1.2 radius 6 every 80 ticks. Initial
+  `BOAR_COUNT = 6`; daily minimum `BOAR_MIN_PER_DAY = 5`; at most
+  `BOAR_DAILY_SPAWN = 2` respawn per day.
 - Wolf: health 30, damage 8, attack cooldown 10 ticks, range 1.3, aggro 11,
   speed 3.8, wander speed 1.2 radius 6 every 80 ticks. Night spawn count 2.
 - Rabbit: passive (damage 0, no attacks), health 10, flees players within
@@ -102,8 +110,22 @@ Creature tuning:
   Initial count `RABBIT_COUNT = 10`; daily minimum `RABBIT_MIN_PER_DAY = 8`.
   Boars and wolves only consider players as targets, never rabbits.
 
+Seasons (`content.ts`, exported):
+- `SEASON_ORDER = ["spring", "summer", "autumn", "winter"]`,
+  `SEASON_DAYS = 2` (each season lasts 2 in-game days = 2400 ticks; day length
+  stays 1200 ticks).
+- `seasonForDay(day)` = `SEASON_ORDER[floor((max(1, day) - 1) / SEASON_DAYS) % 4]`;
+  `seasonForTick(tick)` uses the tick's clock day (`floor(tick / 1200) + 1`).
+  Days 1–2 spring, 3–4 summer, 5–6 autumn, 7–8 winter, repeating.
+
+Crops (`content.ts`, exported):
+- `CROP_MATURE_GROWTH = 400`, `SEASON_GROWTH_MULTIPLIER = { spring: 1.2,
+  summer: 1.0, autumn: 0.7, winter: 0.25 }`, `PLANT_RANGE = 3.0`,
+  `CROP_MIN_ENTITY_DISTANCE = 0.8`, `CROP_BERRY_YIELD = 2`.
+
 On fresh world (`onCreate`): spawn singleton `world` entity (`WorldClock` day 1,
-`Weather` clear, `HuntCycle { lastNightDay: 0, lastDay: 1 }`); place resources
+`Weather` clear, `Season` spring,
+`HuntCycle { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }`); place resources
 deterministically (via seeded PRNG) on matching walkable tiles: ~12 driftwood
 (sand), ~12 stone (rock), ~35 tree (forest), ~15 berry_bush (grass/forest). Then
 spawn 6 boars on grass/forest at least 12 tiles from spawn, avoiding resource
@@ -124,14 +146,29 @@ tiles within bounds. Restores never call `onCreate`.
   `day = floor(tick / 1200) + 1`, `phase = timeOfDay < 0.7 ? "day" : "night"`.
   `WorldClock` (world entity) updated every tick.
 
-### Weather, cold and Status
+### Seasons, weather, cold and Status
 
+- `clockSystem` derives the current season from the clock day
+  (`seasonForDay(day)`), stores `Season` on the world entity (updating when
+  missing or changed), and emits `"season" { name, day }` to all sessions only
+  when the season name differs from the previously stored name. Initial
+  `onCreate` season is `"spring"`; a restored midsummer entity keeps its
+  persisted `Season` and emits no event when the derived name is unchanged.
 - Deterministic pure schedule `weatherForTick(tick)` (`content.ts`):
   `WEATHER_SEGMENT_TICKS = 300`; segment index `seg = floor(tick / 300)`.
   For `tick < 300` (first segment / opening day) weather is always `"clear"`.
-  Afterwards a fixed-seed integer hash of `seg` picks by weight:
-  `"clear"` 40%, `"overcast"` 25%, `"rain"` 22%, `"storm"` 13%. Same tick always
-  yields the same kind; weather varies across segments and days.
+  Afterwards a fixed-seed integer hash of `seg` picks from
+  `clear/overcast/rain/storm` using the weights of the season containing the
+  tick (`WEATHER_WEIGHTS_BY_SEASON`, exported):
+
+  | Season | clear | overcast | rain | storm |
+  |---|---|---|---|---|
+  | spring | 0.45 | 0.25 | 0.20 | 0.10 |
+  | summer | 0.55 | 0.20 | 0.15 | 0.10 |
+  | autumn | 0.35 | 0.30 | 0.22 | 0.13 |
+  | winter | 0.30 | 0.28 | 0.18 | 0.24 |
+
+  Same tick always yields the same kind; weather varies across segments/days.
 - `clockSystem` computes the weather each tick and stores `Weather` on the world
   entity. When the kind differs from the previously stored kind, it emits
   `"weather" { kind, day, tick }` to all sessions. No event is emitted when the
@@ -141,7 +178,8 @@ tiles within bounds. Restores never call `onCreate`.
 - `needsSystem` updates each player's derived `Status` when it changes:
   - `nearFire` = within `CAMPFIRE_RANGE = 3.0` (same space) of a campfire entity
     with `Campfire.lit === true`.
-  - `coldRisk` = phase `"night"` OR weather `"rain"` OR weather `"storm"`.
+  - `coldRisk` = phase `"night"` OR weather `"rain"` OR weather `"storm"` OR
+    season `"winter"`.
   - `cold = coldRisk && !nearFire`.
   - Cold multiplies hunger decay by `COLD_HUNGER_MULTIPLIER = 1.25`; it blocks
     health regeneration.
@@ -173,7 +211,58 @@ tiles within bounds. Restores never call `onCreate`.
   emits `"refueled" { entityId: campfireEid, fuelTicks, by: playerEid }` and an
   info notice with the new fuel amount.
 
-### Day/night, wolves and rabbits
+### Crops and farming
+
+- Component `Crop { growth: number; ready: boolean }` (replicated, persisted) on
+  entities kind `"crop"` (transform, no ownerKey).
+- `cropsSystem` (after `fire`, before `needs`): for each entity kind `"crop"`
+  with a `Crop` component that is not `ready`, read the current season from the
+  world entity's `Season` component (fallback `"spring"` if missing) and advance
+  `growth = min(CROP_MATURE_GROWTH, roundTo3(growth +
+  SEASON_GROWTH_MULTIPLIER[season] * (dtMs / 50)))` (at 20 tps: +1.2 spring,
+  +1.0 summer, +0.7 autumn, +0.25 winter per tick; growth kept rounded to 3
+  decimals). When growth reaches `CROP_MATURE_GROWTH` (400) and the crop was not
+  ready, set `ready = true` and emit `"crop-ripe" { entityId }` to all. Ready
+  crops skip updates (partial restored `Crop` growth resumes from the persisted
+  value). `Crop` values are plain JSON.
+- `plant { slot, x, y }` (living bound player only, same dead/unbound guards as
+  other commands):
+  - `slot` must be an integer in `0..7`; the slot must be non-null with
+    `itemId === "berry"` and `count >= 1`, else notice warn (e.g. `需要浆果`).
+  - `x`/`y` must be finite; target must be within `PLANT_RANGE = 3.0` (Euclidean)
+    of the player (uses the player's space), else notice warn `距离太远`.
+  - Target tile must be in bounds and walkable via the map helpers, else notice
+    warn `这里无法种植`.
+  - No other transformed entity in the player's space may be within
+    `CROP_MIN_ENTITY_DISTANCE = 0.8` of the target (the acting player is
+    excluded; all transformed entities count: resources, crops, buildings,
+    creatures, players), else notice warn `这里无法种植`.
+  - All checks happen before mutation (atomic). On success consume 1 berry from
+    the chosen slot (slot becomes null when count reaches 0), create entity kind
+    `"crop"` at `{ x, y, space: playerSpace }` with
+    `Crop { growth: 0, ready: false }` and no ownerKey, emit `"planted"
+    { entityId, by: playerEid, x, y }`, and send an info notice. Commands run
+    before systems, so the crop also receives that tick's growth if the tick
+    is not yet over.
+- `gather` harvests crops as well as resource nodes:
+  - Explicit `target` is used when the entity exists within `GATHER_RANGE = 2.2`
+    and is a resource node with `remaining > 0` or a crop (`kind === "crop"` with
+    a `Crop` component). Otherwise selection falls back to the nearest eligible
+    candidate (resources with `remaining > 0` and crops within 2.2, same space;
+    deterministic tie-break by distance then ascending entity id).
+  - Cooldown is checked before target selection (`ActionCooldowns.gatherReadyTick`,
+    10 ticks) and applies to both resources and crops.
+  - Chosen crop not ready: notice warn `作物尚未成熟`, no cooldown, no mutation.
+  - Chosen crop ready: dry-run inventory fit for `berry` × `CROP_BERRY_YIELD` (2);
+    if full notice warn `背包已满` with no mutation; else add 2 berries, reset
+    `Crop` to `{ growth: 0, ready: false }` via `setComponent`, set the 10-tick
+    gather cooldown, emit `"gather" { entityId: playerEid, kind: "crop",
+    itemId: "berry", count: 2 }`, and send an info notice.
+  - Resource gathering behavior is unchanged (tree requires axe, yields 1,
+    depletes/respawns); explicit depleted resource with no other nearby candidate
+    keeps the `资源已耗尽` warning.
+
+### Day/night, wolves, boars and rabbits
 
 - Night wolves: when phase transitions to night and `HuntCycle.lastNightDay !==
   day`, spawn 2 `wolf` entities (health 30) at forest tiles at least 10 tiles from
@@ -184,6 +273,15 @@ tiles within bounds. Restores never call `onCreate`.
   spawn the deficit on grass/forest tiles at least 8 tiles from living players
   and not overlapping existing entity tiles; emit `"rabbits-returned" { day,
   spawned }` when `spawned > 0`. No duplicate spawn same day after restore.
+- Daily boars: `HuntCycle.lastBoarDay` starts at 1. When
+  `HuntCycle.lastBoarDay !== clock.day`, set `lastBoarDay = day`, count living
+  boars (kind `"boar"` with Health > 0), and if count < `BOAR_MIN_PER_DAY` (5),
+  deterministically spawn `min(BOAR_DAILY_SPAWN (2), BOAR_MIN_PER_DAY - count)`
+  boars on grass/forest tiles (seed derived from the day) at least 8 tiles from
+  every living player and not within 0.8 of existing transformed entities; emit
+  `"boars-returned" { day, spawned }` when `spawned > 0`. No duplicate spawn same
+  day (including after restore); killing boars below the minimum only restores
+  up to 2 per day.
 - Rabbit AI: if any living player is in the same space within 4 tiles, move
   directly away from the nearest player at 3.2 tiles/s with grid collision
   (x/y slide); otherwise wander around `EnemyBrain.home` at 1.4 tiles/s within
@@ -228,12 +326,16 @@ tiles within bounds. Restores never call `onCreate`.
   `背包已满` with no event/mutation. If `taken > 0`: emit `"looted" { entityId:
   corpseEid, by: playerEid, taken, remaining }` (item counts), info notice, and
   destroy the corpse if no items remain.
-- Gathering: command `gather { target?: number }` — nearest resource within 2.2
-  (or explicit target must be resource within 2.2 with `remaining > 0`). Tool
-  check: tree requires `Equipment.tool === "axe"`. Cooldown 10 ticks via
-  `ActionCooldowns.gatherReadyTick`. On success decrement remaining, add yield,
-  update cooldown, emit `gather`. Insufficient tool / nothing nearby / full
+- Gathering: command `gather { target?: number }` — resource nodes with
+  `remaining > 0` and crops (see crops rules above). Tool check: tree requires
+  `Equipment.tool === "axe"`. Cooldown 10 ticks via
+  `ActionCooldowns.gatherReadyTick`. On resource success decrement remaining, add
+  yield, update cooldown, emit `gather`. Insufficient tool / nothing nearby / full
   inventory → `notice` to actor, no mutation.
+- Plant: command `plant { slot, x, y }` — consumes 1 `berry` from the slot and
+  creates a `crop` entity at the target (see crops rules above); validates slot,
+  item, range, walkability/in-bounds and entity overlap before mutation; emits
+  `planted` and a notice.
 - Use item: command `use { slot }` — food: consume 1, apply effects (clamp health
   1..max, hunger/thirst 0..max); tool/weapon: set Equipment field; else notice.
 - Craft: command `craft { recipeId }` — check inputs, station proximity, output
@@ -253,10 +355,59 @@ tiles within bounds. Restores never call `onCreate`.
 - Move: command `move { dx, dy }` — finite numbers, clamp magnitude ≤1, set
   player's Intent component.
 
+### Offline evolution (`advanceOffline`)
+
+When the host restores a snapshot with offline progress enabled, it advances
+`world.tick` to `toTick = fromTick + elapsedTicks` and calls the game's
+`advanceOffline(world, context)` hook. Survival Island implements closed-form
+offline evolution in `games/survival/offline.ts`, mutating persisted state only
+via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
+
+1. **Clock/season/weather**: set `WorldClock`, `Season`, and `Weather` on the
+   world entity to exactly what `clockSystem` would compute at `toTick` (day,
+   `timeOfDay`, phase, `seasonForDay(day)`, `weatherForTick(toTick)`).
+2. **Campfires**: subtract `ctx.elapsedTicks` from `fuelTicks` (clamp 0);
+   unlit fires with remaining fuel stay unlit (matching `fireSystem`), reaching 0
+   sets `lit = false`, and already-zero lit fires are repaired to unlit.
+3. **Crops**: for each not-ready crop add
+   `integrateCropGrowth(fromTick, toTick, tickRate)` growth, where the integral
+   covers online ticks `t = fromTick + 1 .. toTick` inclusive using
+   `SEASON_GROWTH_MULTIPLIER[seasonForTick(t)] * (dtMs / 50)` (closed-form season
+   cycle sum; identical to online stepping across season boundaries), cap at 400
+   and set `ready = true` without emitting `crop-ripe`. Ready crops are skipped.
+4. **Resources**: any `ResourceNode` with `remaining <= 0`, `respawnAtTick > 0`
+   and `respawnAtTick <= toTick` is restored to the kind's max with
+   `respawnAtTick = 0`.
+5. **Corpses**: destroy kind `"corpse"` entities whose `expiresAtTick <= toTick`.
+6. **Dead players**: players with `Dead.respawnAtTick <= toTick` respawn at the
+   same deterministic spawn offset as `needsSystem` (Health to max=100,
+   hunger/thirst to start values 70, remove `Dead`) with no events. Living
+   players' `Needs`/`Health` are intentionally **not** decayed offline (player
+   vitals pause while offline); no online combat/AI is simulated.
+7. **Day-based wildlife**: for each distinct clock day crossed by ticks
+   `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), apply
+   rabbit replenishment to `RABBIT_MIN_PER_DAY` and boar replenishment up to
+   `BOAR_MIN_PER_DAY` with at most `BOAR_DAILY_SPAWN = 2` per day, using the same
+   deterministic `spawnDailyRabbits`/`spawnDailyBoars` planners (seed = day,
+   away from living players/entities at the end tick); update `HuntCycle.lastDay`
+   and `lastBoarDay`. The loop is bounded by the number of crossed days (24h
+   offline cap default = at most 1440 days).
+8. **Final wolves state**: if `toTick` is night and
+   `HuntCycle.lastNightDay !== finalDay`, replace any old wolves and spawn 2
+   deterministic wolves via the night planner, then set `lastNightDay =
+   finalDay`; if already the same night, keep existing wolves. If `toTick` is
+   day, destroy any remaining `"wolf"` entities (`lastNightDay` unchanged).
+   Missing spawn positions/spots are handled gracefully (no throw).
+
+Ordering is clock/season/weather → resources/crops/campfires/corpses/dead
+respawn → day transitions/wildlife → final wolves. The hook uses only game
+modules/constants (no closure state, no wall clock, no `Math.random`).
+
 ## Commands summary (client → server `command` name/payload)
 
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
-`place {slot,x,y}`, `drink {}`, `refuel {}`, `loot {}`, `attack {}`, `say {text}`.
+`place {slot,x,y}`, `plant {slot,x,y}`, `drink {}`, `refuel {}`, `loot {}`,
+`attack {}`, `say {text}`.
 
 `refuel` and `loot` accept empty/undefined payload (extra payload fields are
 ignored if the payload is a plain object; malformed payloads are ignored).
@@ -283,24 +434,31 @@ ignored if the payload is a plain object; malformed payloads are ignored).
 | `corpse-expired` | all | `{ entityId }` |
 | `resource-respawned` | all | `{ entityId, kind }` |
 | `weather` | all | `{ kind, day, tick }` |
+| `season` | all | `{ name, day }` (emitted when the derived season name changes) |
 | `fire-out` | all | `{ entityId }` |
 | `rabbits-returned` | all | `{ day, spawned }` |
+| `boars-returned` | all | `{ day, spawned }` |
+| `planted` | all | `{ entityId, by, x, y }` |
+| `crop-ripe` | all | `{ entityId }` |
 
 ## System order (fixed)
 
-1. `clock` — `WorldClock` update; compute/store `Weather` (+ `weather` event on
-   kind change); `HuntCycle` day rollover + deterministic daily rabbit
-   replenishment (`rabbits-returned`); night wolf spawn (once per night, sets
-   `lastNightDay`) / day wolf despawn.
+1. `clock` — `WorldClock` update; derive/store `Season` (+ `season` event on
+   name change); compute/store `Weather` (+ `weather` event on kind change);
+   `HuntCycle` day rollover + deterministic daily rabbit replenishment
+   (`rabbits-returned`) and daily boar replenishment (`boars-returned`); night
+   wolf spawn (once per night, sets `lastNightDay`) / day wolf despawn.
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
    one-time fix for already-empty lit fires; ignores campfires without component.
-3. `needs` — derive/update `Status` (nearFire/cold), hunger/thirst decay with
-   cold and weather multipliers, starvation/regen (no regen while cold), death &
-   respawn.
-4. `movement` — player intent movement with grid collision.
-5. `resources` — resource respawn; corpse expiry at `expiresAtTick` with
+3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
+   emit `crop-ripe` on reaching maturity, skip ready crops.
+4. `needs` — derive/update `Status` (nearFire/cold including winter), hunger/
+   thirst decay with cold and weather multipliers, starvation/regen (no regen
+   while cold), death & respawn.
+5. `movement` — player intent movement with grid collision.
+6. `resources` — resource respawn; corpse expiry at `expiresAtTick` with
    `corpse-expired`.
-6. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander.
+7. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander.
 
 Commands are drained by the kernel before systems run each tick.
 
@@ -308,21 +466,34 @@ Commands are drained by the kernel before systems run each tick.
 
 - Unit/integration tests under `tests/survival/` (or `tests/survival-*.test.ts`):
   map determinism/walkability, world init (world singleton, resources, boars,
-  rabbits, Weather/HuntCycle defaults), join spawn, owner-only inventory,
+  rabbits, Weather/Season/HuntCycle defaults), join spawn, owner-only inventory,
   movement collision, gather/tool checks/respawn, craft/station(requires lit
   campfire)/full-inventory, use/drink/place(campfire with fuel), weather schedule
-  determinism/first-segment clear/variation, weather component/event transitions,
-  rain/storm thirst multipliers, night/rain/storm cold (`hunger ×1.25`, no regen),
-  lit campfire warming vs unlit, `Status` updates, campfire fuel decrement/
-  fire-out/one-time fix, refuel (wood consumption, clamp, relight, atomic
-  failures), attack/combat/AI damage, rabbit spawns/biome/flee/wander/attack/
-  drop/daily replenish/restart `lastDay`, boar/wolf behavior unchanged and not
-  targeting rabbits, death/respawn, corpse spawn/empty-death, loot transfer
-  (all/partial/stack limits/full inventory/range/space/destroy emptied), corpse
-  expiry at exact tick, day/night wolves, chat, snapshot save/restore + resume
-  (Weather, Campfire fuel/lit burning continues, Corpse items/expires and loot/
-  expiry after restore, rabbits/EnemyBrain rebuild, HuntCycle/its lastDay,
-  Status omitted and recomputed, no duplicate resources or weather events),
-  command validation including `refuel`/`loot`.
+  determinism/first-segment clear/seasonal weights/variation, weather and season
+  component/event transitions (persisted midsummer season no duplicate event),
+  rain/storm thirst multipliers, night/rain/storm/winter cold (`hunger ×1.25`,
+  no regen), lit campfire warming vs unlit, `Status` updates, campfire fuel
+  decrement/fire-out/one-time fix, refuel (wood consumption, clamp, relight,
+  atomic failures), crop component policies, `plant` validation (slot/item/range/
+  walkability/overlap/atomic failures/dead-unbound ignore), crop growth per
+  season/rounding/partial restore/ready event/ready skip/season fallback, crop
+  gather (immature warn, yield 2, reset, cooldown, full inventory, explicit and
+  nearest selection, tie-break, resource gather unchanged), attack/combat/AI
+  damage, rabbit spawns/biome/flee/wander/attack/drop/daily replenish/restart
+  `lastDay`, boar daily replenishment (min 5, 2/day cap, no spawn above min,
+  event, deterministic, persistence `lastBoarDay`, no same-day duplicate),
+  boar/wolf behavior unchanged and not targeting rabbits, death/respawn, corpse
+  spawn/empty-death, loot transfer (all/partial/stack limits/full inventory/
+  range/space/destroy emptied), corpse expiry at exact tick, day/night wolves,
+  chat, snapshot save/restore + resume (Weather/Season, Crop partial growth,
+  Campfire fuel/lit burning continues, Corpse items/expires and loot/expiry
+  after restore, rabbits/EnemyBrain rebuild, HuntCycle/its lastDay/lastBoarDay,
+  Status omitted and recomputed, no duplicate resources or weather/season
+  events), offline `advanceOffline` direct and host integration (clock/season/
+  weather at toTick, campfire burn, crop growth crossing season boundary matching
+  online stepping, resource respawn, corpse expiry, dead respawn, living vitals
+  unchanged, deterministic daily rabbit/boar replenishment no duplicates, final
+  night wolves/day despawn, no events), command validation including
+  `refuel`/`loot`/`plant`.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

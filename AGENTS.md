@@ -35,9 +35,10 @@ games/demo/       Minimal sample game (movement, orbs, score)
 games/survival/   Survival Island validation game (code-first TS; spec in docs/survival-validation.md)
 clients/web/      Single-file browser reference client (no build step)
 sdk/              AUTO-GENERATED TS / Godot GDScript / C# protocol SDKs — edit scripts/generate-sdk.ts + manifest, never edit sdk/ by hand
-tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + SDK/codegen)
-docs/             design.md, protocol.md, sdk.md, survival-validation.md
-scripts/          smoke-client.ts, generate-sdk.ts
+agents/           MCP stdio agent server (AI participants: world_status/observe/command/wait)
+tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + SDK/MCP/stability)
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts
 ```
 
 ## Core model cheat sheet
@@ -47,6 +48,8 @@ scripts/          smoke-client.ts, generate-sdk.ts
 - Transform entities are spatial; entities without transform are global (replicated to everyone unless filtered).
 - Sessions are bound to at most one entity; `ctx.bindEntity(sessionId, eid)` sets `ownerKey = participantKey`. Entities persist and auto-rebind by `ownerKey` on reconnect/restart unless the game destroys them. Optional `authenticate` hook validates `hello.token` before joining and may override the participant key; tokens are never logged. Commands may carry `requestId` to get a `commandResult` (`ok`/`error`: `rate_limited`, `unknown_command`, `handler_error`); without it legacy behavior applies.
 - Tick order: `world.advanceTick()` → drain queued commands → game systems in order → reconcile destroyed bound entities → per-client delta sync.
+- Offline evolution: `WorldHostOptions.offlineProgress` advances the tick by capped wall-clock elapsed time after snapshot restore and calls optional `GameDefinition.advanceOffline(world, ctx)` (closed-form, no events, hook errors reject startup); entrypoint enables it via `OFFLINE_CATCHUP`/`OFFLINE_MAX_HOURS`. The survival game implements it in `games/survival/offline.ts`.
+- AI participants join as normal clients: `agents/mcp-server.ts` wraps generated TS `WorldClient` in a stdio MCP server (`pnpm agent:mcp`); docs in `docs/agent-mcp.md`.
 - Interest/state sync: per-entity replicated wire version; per-session last-sent version; first state `full: true`, later delta `upsert`/`remove`; `events` attached to the next state. See `docs/design.md` §Visibility.
 
 ## Workflow
@@ -57,6 +60,7 @@ pnpm typecheck   # tsc --noEmit
 pnpm build       # tsc emit to dist/
 pnpm sdk:check   # generated SDK files match manifest/generator
 pnpm load:test   # manual WebSocket load test (see scripts/load-test.ts --help)
+pnpm agent:mcp   # MCP stdio agent participant server (docs/agent-mcp.md)
 pnpm dev         # run server with tsx watch
 pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world)
 ```

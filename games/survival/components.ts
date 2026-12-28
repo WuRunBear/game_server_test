@@ -53,6 +53,17 @@ export interface WeatherComponent {
   kind: WeatherKind;
 }
 
+export type SeasonName = "spring" | "summer" | "autumn" | "winter";
+
+export interface SeasonComponent {
+  name: SeasonName;
+}
+
+export interface CropComponent {
+  growth: number;
+  ready: boolean;
+}
+
 export interface StatusComponent {
   cold: boolean;
   nearFire: boolean;
@@ -73,6 +84,7 @@ export interface CorpseComponent {
 export interface HuntCycleComponent {
   lastNightDay: number;
   lastDay: number;
+  lastBoarDay: number;
 }
 
 export interface IntentComponent {
@@ -140,6 +152,16 @@ export const Weather = defineComponent<WeatherComponent>("Weather", {
   persist: true,
 });
 
+export const Season = defineComponent<SeasonComponent>("Season", {
+  replicated: true,
+  persist: true,
+});
+
+export const Crop = defineComponent<CropComponent>("Crop", {
+  replicated: true,
+  persist: true,
+});
+
 export const Status = defineComponent<StatusComponent>("Status", {
   replicated: true,
   persist: false,
@@ -190,6 +212,8 @@ export const ALL_COMPONENTS = [
   ResourceNode,
   WorldClock,
   Weather,
+  Season,
+  Crop,
   Status,
   Campfire,
   Corpse,

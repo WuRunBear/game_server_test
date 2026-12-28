@@ -494,25 +494,50 @@ export interface RabbitPlanOptions {
   excludeTiles?: ReadonlySet<string>;
 }
 
-/** Deterministically place rabbits on free grass/forest tiles. */
-export function planRabbitSpawns(
+export interface AnimalPlanOptions {
+  /** PRNG seed (defaults to a fixed rabbit seed). */
+  seed?: number;
+  /** Allowed tile types (defaults to grass and forest). */
+  biomes?: readonly number[];
+  /** Minimum distance from the island spawn center (default 0). */
+  minDistanceFromSpawn?: number;
+  /** Player positions that spawns should stay away from. */
+  playerPositions?: ReadonlyArray<Vec2>;
+  /** Minimum distance from every player position (default 8). */
+  minPlayerDistance?: number;
+  /** Tile keys that should not be used (e.g. resources/creatures). */
+  excludeTiles?: ReadonlySet<string>;
+  /** Existing entity positions that spawns should stay away from. */
+  entityPositions?: ReadonlyArray<Vec2>;
+  /** Minimum distance from every existing entity position (default 0). */
+  minEntityDistance?: number;
+}
+
+/**
+ * Deterministically place animals on free walkable tiles of the allowed biomes
+ * (grass/forest by default), honoring spawn/player/entity distance constraints.
+ */
+export function planAnimalSpawns(
   map: IslandMap,
   count: number,
-  options: RabbitPlanOptions = {},
+  options: AnimalPlanOptions = {},
 ): Vec2[] {
   if (count <= 0) return [];
   const rng = mulberry32((options.seed ?? (MAP_SEED ^ 0x7abb17)) >>> 0);
   const center = spawnCenter(map);
+  const biomes = options.biomes ?? [TILE_GRASS, TILE_FOREST];
   const minSpawn = options.minDistanceFromSpawn ?? 0;
   const minPlayer = options.minPlayerDistance ?? 8;
   const players = options.playerPositions ?? [];
   const excluded = options.excludeTiles;
+  const entities = options.entityPositions ?? [];
+  const minEntity = options.minEntityDistance ?? 0;
   const candidates: Vec2[] = [];
 
   for (let ty = 0; ty < map.height; ty += 1) {
     for (let tx = 0; tx < map.width; tx += 1) {
       const tile = tileAt(map, tx, ty);
-      if (tile !== TILE_GRASS && tile !== TILE_FOREST) continue;
+      if (!biomes.includes(tile)) continue;
       if (excluded?.has(tileKey(tx, ty))) continue;
       const x = tx + 0.5;
       const y = ty + 0.5;
@@ -525,11 +550,36 @@ export function planRabbitSpawns(
         }
       }
       if (!farFromPlayers) continue;
+      if (minEntity > 0) {
+        let farFromEntities = true;
+        for (const entity of entities) {
+          if (Math.hypot(x - entity.x, y - entity.y) < minEntity) {
+            farFromEntities = false;
+            break;
+          }
+        }
+        if (!farFromEntities) continue;
+      }
       candidates.push({ x, y });
     }
   }
   shuffleInPlace(candidates, rng);
   return candidates.slice(0, Math.max(0, count));
+}
+
+/** Deterministically place rabbits on free grass/forest tiles. */
+export function planRabbitSpawns(
+  map: IslandMap,
+  count: number,
+  options: RabbitPlanOptions = {},
+): Vec2[] {
+  return planAnimalSpawns(map, count, {
+    seed: options.seed ?? (MAP_SEED ^ 0x7abb17),
+    minDistanceFromSpawn: options.minDistanceFromSpawn ?? 0,
+    playerPositions: options.playerPositions,
+    minPlayerDistance: options.minPlayerDistance ?? 8,
+    excludeTiles: options.excludeTiles,
+  });
 }
 
 /**

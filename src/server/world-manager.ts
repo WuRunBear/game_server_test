@@ -8,7 +8,7 @@
  */
 import type { Logger } from "../core/logger.js";
 import type { WorldStore } from "../persistence/types.js";
-import { WorldHost } from "./host.js";
+import { WorldHost, type WorldHostOptions } from "./host.js";
 import type { WorldServerOptions } from "./world-server.js";
 
 export interface ManagedWorldEntry {
@@ -19,6 +19,8 @@ export interface ManagedWorldEntry {
   saveIntervalTicks?: number;
   saveOnStop?: boolean;
   maxCatchUpSteps?: number;
+  /** Optional closed-form offline progress applied after restoring a snapshot. */
+  offlineProgress?: WorldHostOptions["offlineProgress"];
 }
 
 export interface WorldManagerOptions {
@@ -88,6 +90,9 @@ export class WorldManager {
         ...(entry.saveOnStop !== undefined ? { saveOnStop: entry.saveOnStop } : {}),
         ...(entry.maxCatchUpSteps !== undefined
           ? { maxCatchUpSteps: entry.maxCatchUpSteps }
+          : {}),
+        ...(entry.offlineProgress !== undefined
+          ? { offlineProgress: entry.offlineProgress }
           : {}),
         ...(logger !== undefined ? { logger } : {}),
       });

@@ -9,7 +9,7 @@ import {
   TILE_SAND,
   type ResourceSpawnSpec,
 } from "./map.js";
-import type { WeatherKind } from "./components.js";
+import type { SeasonName, WeatherKind } from "./components.js";
 
 // ---------------------------------------------------------------------------
 // Items
@@ -275,6 +275,10 @@ export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
 };
 
 export const BOAR_COUNT = 6;
+export const BOAR_MIN_PER_DAY = 5;
+export const BOAR_DAILY_SPAWN = 2;
+export const BOAR_MIN_PLAYER_DISTANCE = 8;
+export const BOAR_MIN_ENTITY_DISTANCE = 0.8;
 export const WOLF_SPAWN_COUNT = 2;
 export const WOLF_MIN_PLAYER_DISTANCE = 10;
 
@@ -309,6 +313,34 @@ export const REGEN_PER_SEC = 0.5;
 export const DAY_LENGTH_TICKS = 1200;
 export const NIGHT_START_TIME_OF_DAY = 0.7;
 
+export const SEASON_ORDER = ["spring", "summer", "autumn", "winter"] as const;
+export const SEASON_DAYS = 2;
+
+/** Season for a 1-based in-game day; every season lasts SEASON_DAYS days. */
+export function seasonForDay(day: number): SeasonName {
+  const normalized = Number.isFinite(day) ? Math.max(1, day) : 1;
+  const index = Math.floor((normalized - 1) / SEASON_DAYS) % SEASON_ORDER.length;
+  return SEASON_ORDER[index]!;
+}
+
+/** Season active at a given world tick (uses the tick's clock day). */
+export function seasonForTick(tick: number): SeasonName {
+  if (!Number.isFinite(tick) || tick < 0) return "spring";
+  const day = Math.floor(tick / DAY_LENGTH_TICKS) + 1;
+  return seasonForDay(day);
+}
+
+export const CROP_MATURE_GROWTH = 400;
+export const SEASON_GROWTH_MULTIPLIER: Readonly<Record<SeasonName, number>> = {
+  spring: 1.2,
+  summer: 1.0,
+  autumn: 0.7,
+  winter: 0.25,
+};
+export const PLANT_RANGE = 3.0;
+export const CROP_MIN_ENTITY_DISTANCE = 0.8;
+export const CROP_BERRY_YIELD = 2;
+
 export const PLAYER_RESPAWN_TICKS = 60;
 
 export const GATHER_RANGE = 2.2;
@@ -335,18 +367,32 @@ export const DEATH_DROP_COUNT = 1;
 export const WEATHER_SEGMENT_TICKS = 300;
 const WEATHER_SEED = 0x15a1d0;
 
+export type WeatherWeights = Readonly<Record<WeatherKind, number>>;
+
+export const WEATHER_WEIGHTS_BY_SEASON: Readonly<Record<SeasonName, WeatherWeights>> = {
+  spring: { clear: 0.45, overcast: 0.25, rain: 0.2, storm: 0.1 },
+  summer: { clear: 0.55, overcast: 0.2, rain: 0.15, storm: 0.1 },
+  autumn: { clear: 0.35, overcast: 0.3, rain: 0.22, storm: 0.13 },
+  winter: { clear: 0.3, overcast: 0.28, rain: 0.18, storm: 0.24 },
+};
+
 /**
  * Deterministic weather schedule. The opening segment of day 1 is always
- * clear; afterwards each 300-tick segment picks a kind by weighted hash.
- * Clear 40%, overcast 25%, rain 22%, storm 13%.
+ * clear; afterwards each 300-tick segment picks a kind by weighted hash using
+ * the weights of the season that contains the tick.
  */
 export function weatherForTick(tick: number): WeatherKind {
   if (!Number.isFinite(tick) || tick < WEATHER_SEGMENT_TICKS) return "clear";
   const seg = Math.floor(tick / WEATHER_SEGMENT_TICKS);
   const roll = hash32(seg, WEATHER_SEED) / 4294967296;
-  if (roll < 0.4) return "clear";
-  if (roll < 0.65) return "overcast";
-  if (roll < 0.87) return "rain";
+  const weights =
+    WEATHER_WEIGHTS_BY_SEASON[seasonForTick(tick)] ?? WEATHER_WEIGHTS_BY_SEASON.spring;
+  let threshold = weights.clear;
+  if (roll < threshold) return "clear";
+  threshold += weights.overcast;
+  if (roll < threshold) return "overcast";
+  threshold += weights.rain;
+  if (roll < threshold) return "rain";
   return "storm";
 }
 

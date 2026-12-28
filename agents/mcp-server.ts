@@ -1,0 +1,1295 @@
+/**
+ * Dependency-free MCP (Model Context Protocol) stdio server that joins a
+ * persistent world as a real participant through the generated TS SDK.
+ *
+ * Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout. Only protocol
+ * messages are written to stdout; diagnostics go to stderr (or options.log).
+ *
+ * The agent connects once at startup. It never reconnects automatically: after
+ * a reject or disconnect it stays alive serving world_status so the caller can
+ * inspect lastReject/lastError, and world_command/world_wait fail fast.
+ */
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { WorldClient, type WebSocketCtor } from "../sdk/ts/WorldClient.js";
+import {
+  PROTOCOL_VERSION,
+  worldUrl,
+  type CommandResultMessage,
+  type ErrorMessage,
+  type RejectMessage,
+  type StateMessage,
+  type WelcomeMessage,
+  type WireEntity,
+  type WireEvent,
+} from "../sdk/ts/protocol.js";
+
+export interface McpWorldAgentOptions {
+  /** Base WebSocket URL, e.g. ws://127.0.0.1:3000 (may already include a path). */
+  url: string;
+  /** When set, connect to worldUrl(url, worldId) instead of url. */
+  worldId?: string;
+  /** Default `ai-agent-<random>`; never require the user to supply one. */
+  participantKey?: string;
+  /** Optional hello token; never logged. */
+  token?: string;
+  /** Default process.stdin. */
+  input?: NodeJS.ReadableStream;
+  /** Default process.stdout. */
+  output?: NodeJS.WritableStream;
+  /** Default writes one line to process.stderr. */
+  log?: (line: string) => void;
+  /** WebSocket constructor passed through to WorldClient (tests inject `ws`). */
+  WebSocket?: WebSocketCtor;
+  /** Default wait for world_command when waitMs is omitted. Default 3000. */
+  commandTimeoutMs?: number;
+  /** Wait for welcome/reject before giving up on the initial connect. Default 3000. */
+  connectTimeoutMs?: number;
+}
+
+export interface McpWorldAgentHandle {
+  readonly client: WorldClient;
+  /** Stop reading input, reject pending waits, close client/socket. Idempotent. */
+  close(): Promise<void>;
+  /** Resolves on welcome, reject, close, connect failure or timeout. */
+  readonly ready: Promise<void>;
+  /** Await `ready` with a caller-supplied timeout (rejects on timeout). */
+  waitForConnectedOrRejected(timeoutMs: number): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Constants and small helpers
+// ---------------------------------------------------------------------------
+
+const SERVER_NAME = "persistent-world-agent";
+const SERVER_VERSION = "0.1.0";
+const DEFAULT_MCP_PROTOCOL_VERSION = "2024-11-05";
+const DEFAULT_WORLD_URL = "ws://127.0.0.1:3000";
+const DEFAULT_COMMAND_TIMEOUT_MS = 3000;
+const DEFAULT_CONNECT_TIMEOUT_MS = 3000;
+const MAX_RECENT_EVENTS = 100;
+const MAX_EVENT_PAYLOAD_CHARS = 2000;
+const DEFAULT_OBSERVE_LIMIT = 200;
+const MAX_OBSERVE_LIMIT = 500;
+const DEFAULT_EVENT_LIMIT = 30;
+const MAX_EVENT_LIMIT = 100;
+const DEFAULT_WAIT_MS = 5000;
+const MAX_WAIT_MS = 30000;
+
+type JsonRpcId = string | number | null;
+
+type ToolName = "world_status" | "world_observe" | "world_command" | "world_wait";
+
+interface StoredEvent {
+  name: string;
+  tick: number;
+  payload?: unknown;
+}
+
+interface ToolDefinition {
+  name: ToolName;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+interface ToolResult {
+  content: Array<{ type: "text"; text: string }>;
+  isError?: true;
+}
+
+interface PendingCommand {
+  settle(outcome: CommandOutcome): void;
+}
+
+type CommandOutcome =
+  | { kind: "result"; result: CommandResultMessage }
+  | { kind: "timeout" }
+  | { kind: "closed" };
+
+interface TickWaiter {
+  targetTick: number;
+  resolve: () => void;
+  reject: (error: Error) => void;
+  timer?: NodeJS.Timeout;
+}
+
+interface ObserveArgs {
+  radius?: number;
+  limit: number;
+  includeEvents: boolean;
+  eventLimit: number;
+}
+
+interface CommandArgs {
+  name: string;
+  hasPayload: boolean;
+  payload: unknown;
+  waitMs: number;
+}
+
+interface WaitArgs {
+  ticks: number;
+  ms: number;
+}
+
+class InvalidParamsError extends Error {
+  constructor(detail: string) {
+    super(detail);
+    this.name = "InvalidParamsError";
+  }
+}
+
+class WaitTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WaitTimeoutError";
+  }
+}
+
+class AgentClosedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AgentClosedError";
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOwn(value: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function defaultParticipantKey(): string {
+  return `ai-agent-${randomBytes(4).toString("hex")}`;
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function normalizeTimeout(value: number | undefined, fallback: number, max?: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  const floored = Math.max(1, Math.floor(value));
+  return max !== undefined ? Math.min(max, floored) : floored;
+}
+
+function chunkToString(chunk: unknown): string {
+  if (typeof chunk === "string") return chunk;
+  if (chunk instanceof Uint8Array) return Buffer.from(chunk).toString("utf8");
+  return String(chunk);
+}
+
+// ---------------------------------------------------------------------------
+// Argument validation (manual, mirroring the JSON Schemas below)
+// ---------------------------------------------------------------------------
+
+function assertNoUnknownKeys(args: Record<string, unknown>, allowed: readonly string[]): void {
+  for (const key of Object.keys(args)) {
+    if (!allowed.includes(key)) throw new InvalidParamsError(`unknown argument "${key}"`);
+  }
+}
+
+function validateStatusArgs(args: Record<string, unknown>): void {
+  assertNoUnknownKeys(args, []);
+}
+
+function validateObserveArgs(args: Record<string, unknown>): ObserveArgs {
+  assertNoUnknownKeys(args, ["radius", "limit", "includeEvents", "eventLimit"]);
+  const result: ObserveArgs = {
+    limit: DEFAULT_OBSERVE_LIMIT,
+    includeEvents: true,
+    eventLimit: DEFAULT_EVENT_LIMIT,
+  };
+  if (hasOwn(args, "radius")) {
+    const radius = args.radius;
+    if (typeof radius !== "number" || !Number.isFinite(radius) || radius <= 0) {
+      throw new InvalidParamsError("radius must be a positive finite number");
+    }
+    result.radius = radius;
+  }
+  if (hasOwn(args, "limit")) {
+    const limit = args.limit;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_OBSERVE_LIMIT) {
+      throw new InvalidParamsError(`limit must be an integer in [1, ${MAX_OBSERVE_LIMIT}]`);
+    }
+    result.limit = limit;
+  }
+  if (hasOwn(args, "includeEvents")) {
+    if (typeof args.includeEvents !== "boolean") {
+      throw new InvalidParamsError("includeEvents must be a boolean");
+    }
+    result.includeEvents = args.includeEvents;
+  }
+  if (hasOwn(args, "eventLimit")) {
+    const eventLimit = args.eventLimit;
+    if (
+      typeof eventLimit !== "number" ||
+      !Number.isInteger(eventLimit) ||
+      eventLimit < 1 ||
+      eventLimit > MAX_EVENT_LIMIT
+    ) {
+      throw new InvalidParamsError(`eventLimit must be an integer in [1, ${MAX_EVENT_LIMIT}]`);
+    }
+    result.eventLimit = eventLimit;
+  }
+  return result;
+}
+
+function validateCommandArgs(
+  args: Record<string, unknown>,
+  defaultWaitMs: number,
+): CommandArgs {
+  assertNoUnknownKeys(args, ["name", "payload", "waitMs"]);
+  const name = args.name;
+  if (typeof name !== "string" || name.length < 1 || name.length > 64) {
+    throw new InvalidParamsError("name must be a string of length 1..64");
+  }
+  let waitMs = defaultWaitMs;
+  if (hasOwn(args, "waitMs")) {
+    const raw = args.waitMs;
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > MAX_WAIT_MS) {
+      throw new InvalidParamsError(`waitMs must be an integer in [1, ${MAX_WAIT_MS}]`);
+    }
+    waitMs = raw;
+  }
+  const hasPayload = hasOwn(args, "payload");
+  return {
+    name,
+    hasPayload,
+    payload: hasPayload ? args.payload : undefined,
+    waitMs,
+  };
+}
+
+function validateWaitArgs(args: Record<string, unknown>): WaitArgs {
+  assertNoUnknownKeys(args, ["ticks", "ms"]);
+  let ticks = 1;
+  if (hasOwn(args, "ticks")) {
+    const raw = args.ticks;
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 1000) {
+      throw new InvalidParamsError("ticks must be an integer in [1, 1000]");
+    }
+    ticks = raw;
+  }
+  let ms = DEFAULT_WAIT_MS;
+  if (hasOwn(args, "ms")) {
+    const raw = args.ms;
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > MAX_WAIT_MS) {
+      throw new InvalidParamsError(`ms must be an integer in [1, ${MAX_WAIT_MS}]`);
+    }
+    ms = raw;
+  }
+  return { ticks, ms };
+}
+
+// ---------------------------------------------------------------------------
+// Tool definitions
+// ---------------------------------------------------------------------------
+
+function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
+  return [
+    {
+      name: "world_status",
+      description:
+        "Report the MCP agent's world connection status: participant identity, joined state, session/entity ids, world tick, entity count and last rejection/error. Works before joining and after a rejection.",
+      inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "world_observe",
+      description:
+        "Observe the world as currently known to the agent: own entity, visible entities (optionally filtered by Euclidean radius around the self entity, sorted by distance or id, and limited), and recent events (map/content events are summarized as {name, tick}).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          radius: {
+            type: "number",
+            exclusiveMinimum: 0,
+            description: "Only include entities within this distance of the own entity in the same space.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: MAX_OBSERVE_LIMIT,
+            default: DEFAULT_OBSERVE_LIMIT,
+            description: "Maximum number of entities to return.",
+          },
+          includeEvents: {
+            type: "boolean",
+            default: true,
+            description: "Include recent world events in the observation.",
+          },
+          eventLimit: {
+            type: "integer",
+            minimum: 1,
+            maximum: MAX_EVENT_LIMIT,
+            default: DEFAULT_EVENT_LIMIT,
+            description: "Maximum number of recent events to return.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "world_command",
+      description:
+        "Send a gameplay command to the world server and wait for its commandResult acknowledgement (matched by requestId). Returns ok/error, tick, requestId and non-map/content events observed after sending.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            minLength: 1,
+            maxLength: 64,
+            description: "Game command name registered by the world server.",
+          },
+          payload: {
+            description: "Optional JSON payload passed to the command handler.",
+          },
+          waitMs: {
+            type: "integer",
+            minimum: 1,
+            maximum: MAX_WAIT_MS,
+            default: defaultCommandWaitMs,
+            description: "How long to wait for commandResult before returning a timeout.",
+          },
+        },
+        required: ["name"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "world_wait",
+      description:
+        "Wait until the world tick observed by the agent advances by at least `ticks` from the current tick, or until `ms` elapses.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ticks: {
+            type: "integer",
+            minimum: 1,
+            maximum: 1000,
+            default: 1,
+            description: "Number of simulation ticks to wait for.",
+          },
+          ms: {
+            type: "integer",
+            minimum: 1,
+            maximum: MAX_WAIT_MS,
+            default: DEFAULT_WAIT_MS,
+            description: "Maximum time to wait in milliseconds.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  ];
+}
+
+function toolSuccess(payload: unknown): ToolResult {
+  return {
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+  };
+}
+
+function toolError(payload: unknown): ToolResult {
+  return {
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    isError: true,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MCP stdio world agent
+// ---------------------------------------------------------------------------
+
+export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgentHandle {
+  if (
+    options === null ||
+    typeof options !== "object" ||
+    typeof options.url !== "string" ||
+    options.url.length === 0
+  ) {
+    throw new Error("startMcpWorldAgent: options.url must be a non-empty string");
+  }
+
+  const input = options.input ?? process.stdin;
+  const output = options.output ?? process.stdout;
+  const log: (line: string) => void =
+    options.log ??
+    ((line: string) => {
+      process.stderr.write(line + "\n");
+    });
+
+  const safeLog = (line: string): void => {
+    try {
+      log(line);
+    } catch {
+      // A broken diagnostic logger must never crash the agent.
+    }
+  };
+
+  const worldId = options.worldId;
+  const effectiveUrl = worldId !== undefined ? worldUrl(options.url, worldId) : options.url;
+  const participantKey =
+    options.participantKey !== undefined && options.participantKey.length > 0
+      ? options.participantKey
+      : defaultParticipantKey();
+  const defaultCommandWaitMs = normalizeTimeout(
+    options.commandTimeoutMs,
+    DEFAULT_COMMAND_TIMEOUT_MS,
+    MAX_WAIT_MS,
+  );
+  const connectTimeoutMs = normalizeTimeout(options.connectTimeoutMs, DEFAULT_CONNECT_TIMEOUT_MS);
+
+  const client = new WorldClient({
+    url: effectiveUrl,
+    participantKey,
+    ...(options.token !== undefined ? { token: options.token } : {}),
+    ...(options.WebSocket !== undefined ? { WebSocket: options.WebSocket } : {}),
+  });
+
+  // -------------------------------------------------------------------------
+  // Agent-side world state
+  // -------------------------------------------------------------------------
+
+  let joined = false;
+  let connected = false;
+  let welcome: WelcomeMessage | null = null;
+  let lastReject: string | null = null;
+  let lastError: { code: string; message: string } | null = null;
+  let lastStateTick = 0;
+
+  const recentEvents: Array<{ seq: number; event: StoredEvent }> = [];
+  let eventSeqCounter = 0;
+
+  const pendingCommands = new Map<string, PendingCommand>();
+  const tickWaiters = new Set<TickWaiter>();
+
+  let readyResolved = false;
+  let resolveReady: () => void = () => {};
+  const ready = new Promise<void>((resolvePromise) => {
+    resolveReady = resolvePromise;
+  });
+  let connectTimer: NodeJS.Timeout | null = null;
+
+  function markReady(): void {
+    if (readyResolved) return;
+    readyResolved = true;
+    if (connectTimer !== null) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+    resolveReady();
+  }
+
+  function waitForConnectedOrRejected(timeoutMs: number): Promise<void> {
+    if (readyResolved) return Promise.resolve();
+    return new Promise<void>((resolvePromise, rejectPromise) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        rejectPromise(new Error(`timeout waiting for welcome/reject after ${timeoutMs}ms`));
+      }, timeoutMs);
+      ready.then(() => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolvePromise();
+      });
+    });
+  }
+
+  function storeEvent(event: WireEvent, tick: number): StoredEvent {
+    if (event.name === "map" || event.name === "content") {
+      // Never buffer large payloads for snapshot-like events.
+      return { name: event.name, tick };
+    }
+    if (event.payload === undefined) {
+      return { name: event.name, tick };
+    }
+    let serialized: string | null = null;
+    try {
+      const json = JSON.stringify(event.payload);
+      if (typeof json === "string") serialized = json;
+    } catch {
+      serialized = null;
+    }
+    if (serialized !== null && serialized.length > MAX_EVENT_PAYLOAD_CHARS) {
+      return {
+        name: event.name,
+        tick,
+        payload: { truncated: true, preview: serialized.slice(0, MAX_EVENT_PAYLOAD_CHARS) },
+      };
+    }
+    return { name: event.name, tick, payload: event.payload };
+  }
+
+  function pushEvent(event: StoredEvent): void {
+    eventSeqCounter += 1;
+    recentEvents.push({ seq: eventSeqCounter, event });
+    while (recentEvents.length > MAX_RECENT_EVENTS) {
+      recentEvents.shift();
+    }
+  }
+
+  function isContentEvent(event: StoredEvent): boolean {
+    return event.name === "map" || event.name === "content";
+  }
+
+  function nonContentEventsSince(seq: number): StoredEvent[] {
+    const result: StoredEvent[] = [];
+    for (const entry of recentEvents) {
+      if (entry.seq > seq && !isContentEvent(entry.event)) {
+        result.push(entry.event);
+      }
+    }
+    return result;
+  }
+
+  function observationEvents(limit: number): StoredEvent[] {
+    const all = recentEvents.map((entry) => entry.event);
+    const real = all.filter((event) => !isContentEvent(event));
+    const selected = real.length > 0 ? real : all;
+    return selected.slice(-limit);
+  }
+
+  function resolveTickWaiters(): void {
+    for (const waiter of [...tickWaiters]) {
+      if (lastStateTick >= waiter.targetTick) {
+        tickWaiters.delete(waiter);
+        if (waiter.timer !== undefined) clearTimeout(waiter.timer);
+        waiter.resolve();
+      }
+    }
+  }
+
+  function rejectTickWaiters(error: Error): void {
+    for (const waiter of [...tickWaiters]) {
+      tickWaiters.delete(waiter);
+      if (waiter.timer !== undefined) clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+  }
+
+  function waitForStateTick(targetTick: number, timeoutMs: number): Promise<void> {
+    if (lastStateTick >= targetTick) return Promise.resolve();
+    return new Promise<void>((resolvePromise, rejectPromise) => {
+      const waiter: TickWaiter = {
+        targetTick,
+        resolve: resolvePromise,
+        reject: rejectPromise,
+      };
+      waiter.timer = setTimeout(() => {
+        if (!tickWaiters.delete(waiter)) return;
+        rejectPromise(new WaitTimeoutError(`timeout waiting for tick ${targetTick}`));
+      }, timeoutMs);
+      tickWaiters.add(waiter);
+    });
+  }
+
+  function settlePendingClosed(): void {
+    const entries = [...pendingCommands.values()];
+    pendingCommands.clear();
+    for (const entry of entries) {
+      entry.settle({ kind: "closed" });
+    }
+  }
+
+  function awaitCommandResult(requestId: string, waitMs: number): Promise<CommandOutcome> {
+    return new Promise<CommandOutcome>((resolveOutcome) => {
+      let settled = false;
+      let timer: NodeJS.Timeout | undefined;
+      const settle = (outcome: CommandOutcome): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        resolveOutcome(outcome);
+      };
+      const entry: PendingCommand = { settle };
+      pendingCommands.set(requestId, entry);
+      timer = setTimeout(() => {
+        if (pendingCommands.get(requestId) === entry) {
+          pendingCommands.delete(requestId);
+        }
+        settle({ kind: "timeout" });
+      }, waitMs);
+    });
+  }
+
+  function notJoinedErrorCode(): "not_joined" | "not_connected" {
+    if (welcome !== null && lastReject === null) return "not_connected";
+    return "not_joined";
+  }
+
+  // -------------------------------------------------------------------------
+  // Client events
+  // -------------------------------------------------------------------------
+
+  client.on("open", () => {
+    connected = true;
+  });
+
+  client.on("welcome", (message: WelcomeMessage) => {
+    welcome = message;
+    joined = true;
+    connected = true;
+    lastReject = null;
+    safeLog(
+      `joined world as ${message.participantKey} (session ${message.sessionId}, entity ${message.entityId === null ? "none" : String(message.entityId)})`,
+    );
+    markReady();
+  });
+
+  client.on("reject", (message: RejectMessage) => {
+    lastReject = message.reason;
+    joined = false;
+    connected = false;
+    safeLog(`join rejected: ${message.reason}`);
+    markReady();
+  });
+
+  client.on("state", (message: StateMessage) => {
+    lastStateTick = Math.max(lastStateTick, message.tick);
+    if (Array.isArray(message.events)) {
+      for (const raw of message.events) {
+        if (typeof raw !== "object" || raw === null) continue;
+        const candidate = raw as WireEvent;
+        if (typeof candidate.name !== "string") continue;
+        pushEvent(storeEvent(candidate, message.tick));
+      }
+    }
+    resolveTickWaiters();
+  });
+
+  client.on("commandResult", (message: CommandResultMessage) => {
+    const pending = pendingCommands.get(message.requestId);
+    if (pending === undefined) return;
+    pendingCommands.delete(message.requestId);
+    pending.settle({ kind: "result", result: message });
+  });
+
+  client.on("error", (message: ErrorMessage) => {
+    lastError = { code: message.code, message: message.message };
+  });
+
+  client.on("close", (event: { code: number; reason: string }) => {
+    connected = false;
+    joined = false;
+    settlePendingClosed();
+    rejectTickWaiters(new AgentClosedError("connection closed"));
+    safeLog(
+      `connection closed (code ${event.code}${event.reason.length > 0 ? `: ${event.reason}` : ""})`,
+    );
+    markReady();
+  });
+
+  client.on("clientError", (error: Error) => {
+    if (lastError?.code === "connect_timeout" || lastError?.code === "connect_failed") {
+      // Keep the more specific connect failure reported by status.
+      safeLog(`client error: ${error.message}`);
+      return;
+    }
+    lastError = { code: "client_error", message: error.message };
+    safeLog(`client error: ${error.message}`);
+  });
+
+  // -------------------------------------------------------------------------
+  // Tool implementations
+  // -------------------------------------------------------------------------
+
+  function buildStatus(): Record<string, unknown> {
+    const status: Record<string, unknown> = {
+      url: effectiveUrl,
+      ...(worldId !== undefined ? { worldId } : {}),
+      participantKey: welcome?.participantKey ?? participantKey,
+      joined,
+      sessionId: client.sessionId,
+      entityId: client.entityId,
+      tick: client.tick,
+      tickRate: client.tickRate,
+      entityCount: client.entities.size,
+      connected,
+    };
+    if (lastReject !== null) status.lastReject = lastReject;
+    if (lastError !== null) status.lastError = lastError;
+    return status;
+  }
+
+  function buildObservation(args: ObserveArgs): unknown {
+    if (!joined) {
+      return {
+        joined: false,
+        tick: client.tick,
+        self: null,
+        entities: [],
+        entityCount: 0,
+        truncated: false,
+        events: [],
+      };
+    }
+
+    const selfEntity: WireEntity | null =
+      client.entityId !== null ? client.entities.get(client.entityId) ?? null : null;
+    const allEntities = [...client.entities.values()];
+    const events = args.includeEvents ? observationEvents(args.eventLimit) : [];
+
+    const entries: Array<{ entity: WireEntity; distance?: number }> = [];
+    const origin = selfEntity?.transform;
+    let sortedByDistance = false;
+    if (args.radius !== undefined && origin !== undefined) {
+      sortedByDistance = true;
+      const radius = args.radius;
+      for (const entity of allEntities) {
+        const transform = entity.transform;
+        if (transform === undefined || transform.space !== origin.space) continue;
+        const distance = Math.hypot(transform.x - origin.x, transform.y - origin.y);
+        if (distance <= radius) {
+          entries.push({ entity, distance });
+        }
+      }
+      entries.sort(
+        (left, right) =>
+          (left.distance ?? 0) - (right.distance ?? 0) || left.entity.id - right.entity.id,
+      );
+    } else {
+      for (const entity of allEntities) entries.push({ entity });
+      entries.sort((left, right) => left.entity.id - right.entity.id);
+    }
+
+    const truncated = entries.length > args.limit;
+    const selected = entries.slice(0, args.limit);
+    const entities: WireEntity[] = selected.map((entry) => {
+      if (sortedByDistance && entry.distance !== undefined) {
+        return { ...entry.entity, distance: entry.distance } as WireEntity & { distance: number };
+      }
+      return entry.entity;
+    });
+
+    return {
+      joined: true,
+      tick: client.tick,
+      self: selfEntity,
+      entities,
+      entityCount: allEntities.length,
+      truncated,
+      events,
+    };
+  }
+
+  async function runWorldCommand(args: CommandArgs): Promise<ToolResult> {
+    if (!joined) {
+      return toolError({ error: notJoinedErrorCode() });
+    }
+    if (!client.isOpen) {
+      return toolError({ error: "not_connected" });
+    }
+
+    const startSeq = eventSeqCounter;
+    let requestId: string;
+    try {
+      requestId = client.sendCommand(args.name, args.hasPayload ? args.payload : undefined);
+    } catch (error) {
+      safeLog(`sendCommand failed: ${describeError(error)}`);
+      return toolError({ error: "not_connected" });
+    }
+
+    const outcome = await awaitCommandResult(requestId, args.waitMs);
+    if (outcome.kind === "timeout") {
+      return toolError({ ok: false, error: "timeout", requestId, tick: client.tick });
+    }
+    if (outcome.kind === "closed") {
+      return toolError({ ok: false, error: "not_connected", requestId, tick: client.tick });
+    }
+
+    const result = outcome.result;
+    const payload: Record<string, unknown> = {
+      ok: result.ok,
+      ...(result.error !== undefined ? { error: result.error } : {}),
+      tick: result.tick,
+      requestId: result.requestId,
+      events: nonContentEventsSince(startSeq),
+    };
+    return toolSuccess(payload);
+  }
+
+  async function runWorldWait(args: WaitArgs): Promise<ToolResult> {
+    if (!joined) {
+      return toolError({ error: notJoinedErrorCode() });
+    }
+    if (!client.isOpen) {
+      return toolError({ error: "not_connected" });
+    }
+
+    const startTick = client.tick;
+    const targetTick = startTick + args.ticks;
+    const startSeq = eventSeqCounter;
+    try {
+      await waitForStateTick(targetTick, args.ms);
+    } catch (error) {
+      if (error instanceof WaitTimeoutError) {
+        return toolError({ ok: false, error: "timeout", tick: client.tick });
+      }
+      if (error instanceof AgentClosedError) {
+        return toolError({ ok: false, error: "not_connected", tick: client.tick });
+      }
+      throw error;
+    }
+    return toolSuccess({
+      ok: true,
+      tick: client.tick,
+      entityCount: client.entities.size,
+      events: nonContentEventsSince(startSeq),
+    });
+  }
+
+  async function runTool(name: ToolName, args: Record<string, unknown>): Promise<ToolResult> {
+    switch (name) {
+      case "world_status": {
+        validateStatusArgs(args);
+        return toolSuccess(buildStatus());
+      }
+      case "world_observe": {
+        const parsed = validateObserveArgs(args);
+        return toolSuccess(buildObservation(parsed));
+      }
+      case "world_command": {
+        const parsed = validateCommandArgs(args, defaultCommandWaitMs);
+        return await runWorldCommand(parsed);
+      }
+      case "world_wait": {
+        const parsed = validateWaitArgs(args);
+        return await runWorldWait(parsed);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // JSON-RPC 2.0 / MCP protocol handling
+  // -------------------------------------------------------------------------
+
+  const toolDefinitions = buildToolDefinitions(defaultCommandWaitMs);
+  const toolNames = new Set<string>(toolDefinitions.map((tool) => tool.name));
+
+  function sendMessage(message: unknown): void {
+    let serialized: string | undefined;
+    try {
+      serialized = JSON.stringify(message);
+    } catch (error) {
+      safeLog(`failed to serialize JSON-RPC response: ${describeError(error)}`);
+      return;
+    }
+    if (typeof serialized !== "string") return;
+    try {
+      output.write(serialized + "\n");
+    } catch (error) {
+      safeLog(`failed to write JSON-RPC response: ${describeError(error)}`);
+    }
+  }
+
+  function sendResult(id: JsonRpcId, result: unknown): void {
+    sendMessage({ jsonrpc: "2.0", id, result });
+  }
+
+  function sendError(id: JsonRpcId, code: number, message: string): void {
+    sendMessage({ jsonrpc: "2.0", id, error: { code, message } });
+  }
+
+  async function handleToolsCall(id: JsonRpcId, params: Record<string, unknown>): Promise<void> {
+    const toolNameRaw = params.name;
+    if (typeof toolNameRaw !== "string" || toolNameRaw.length === 0 || !toolNames.has(toolNameRaw)) {
+      sendError(id, -32602, "Invalid params");
+      return;
+    }
+    const toolName = toolNameRaw as ToolName;
+
+    let rawArgs: unknown = {};
+    if (hasOwn(params, "arguments")) {
+      rawArgs = params.arguments;
+      if (!isPlainRecord(rawArgs)) {
+        sendError(id, -32602, "Invalid params");
+        return;
+      }
+    } else {
+      rawArgs = {};
+    }
+    const args = rawArgs as Record<string, unknown>;
+
+    try {
+      const result = await runTool(toolName, args);
+      sendResult(id, result);
+    } catch (error) {
+      if (error instanceof InvalidParamsError) {
+        safeLog(`invalid tool arguments for ${toolName}: ${error.message}`);
+        sendError(id, -32602, "Invalid params");
+        return;
+      }
+      safeLog(`internal error in tool ${toolName}: ${describeError(error)}`);
+      sendError(id, -32603, "Internal error");
+    }
+  }
+
+  async function handleLine(line: string): Promise<void> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      sendError(null, -32700, "Parse error");
+      return;
+    }
+    if (!isPlainRecord(parsed)) {
+      sendError(null, -32600, "Invalid Request");
+      return;
+    }
+
+    const hasId = hasOwn(parsed, "id");
+    const rawId = parsed.id;
+    const idValid =
+      rawId === null ||
+      typeof rawId === "string" ||
+      (typeof rawId === "number" && Number.isFinite(rawId));
+    const responseId: JsonRpcId = hasId && idValid ? (rawId as JsonRpcId) : null;
+
+    if (
+      parsed.jsonrpc !== "2.0" ||
+      typeof parsed.method !== "string" ||
+      parsed.method.length === 0 ||
+      (hasId && !idValid)
+    ) {
+      sendError(responseId, -32600, "Invalid Request");
+      return;
+    }
+
+    const method = parsed.method;
+    // Any notification (no id) gets no response.
+    if (!hasId) return;
+
+    let params: Record<string, unknown> = {};
+    if (hasOwn(parsed, "params")) {
+      if (!isPlainRecord(parsed.params)) {
+        sendError(responseId, -32600, "Invalid Request");
+        return;
+      }
+      params = parsed.params;
+    }
+
+    switch (method) {
+      case "initialize": {
+        const requestedProtocol = params.protocolVersion;
+        sendResult(responseId, {
+          protocolVersion:
+            typeof requestedProtocol === "string"
+              ? requestedProtocol
+              : DEFAULT_MCP_PROTOCOL_VERSION,
+          capabilities: { tools: {} },
+          serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+        });
+        return;
+      }
+      case "notifications/initialized": {
+        sendResult(responseId, {});
+        return;
+      }
+      case "ping": {
+        sendResult(responseId, {});
+        return;
+      }
+      case "tools/list": {
+        sendResult(responseId, { tools: toolDefinitions });
+        return;
+      }
+      case "tools/call": {
+        await handleToolsCall(responseId, params);
+        return;
+      }
+      default: {
+        sendError(responseId, -32601, "Method not found");
+        return;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Input line framing and lifecycle
+  // -------------------------------------------------------------------------
+
+  let lineBuffer = "";
+
+  const onData = (chunk: unknown): void => {
+    lineBuffer += chunkToString(chunk);
+    let newlineIndex = lineBuffer.indexOf("\n");
+    while (newlineIndex !== -1) {
+      let line = lineBuffer.slice(0, newlineIndex);
+      lineBuffer = lineBuffer.slice(newlineIndex + 1);
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      if (line.trim().length > 0) {
+        void handleLine(line).catch((error: unknown) => {
+          safeLog(`unexpected line handler error: ${describeError(error)}`);
+        });
+      }
+      newlineIndex = lineBuffer.indexOf("\n");
+    }
+  };
+
+  const onInputError = (error: unknown): void => {
+    safeLog(`stdin error: ${describeError(error)}`);
+  };
+
+  let closePromise: Promise<void> | null = null;
+
+  function close(): Promise<void> {
+    if (closePromise !== null) return closePromise;
+    closePromise = (async () => {
+      input.removeListener("data", onData);
+      input.removeListener("end", onInputEnd);
+      input.removeListener("close", onInputClose);
+      input.removeListener("error", onInputError);
+      try {
+        input.pause();
+      } catch {
+        // Some custom streams may not implement pause; ignore.
+      }
+      joined = false;
+      connected = false;
+      settlePendingClosed();
+      rejectTickWaiters(new AgentClosedError("agent closed"));
+      try {
+        client.close();
+      } catch (error) {
+        safeLog(`failed to close world client: ${describeError(error)}`);
+      }
+      markReady();
+    })();
+    return closePromise;
+  }
+
+  function onInputEnd(): void {
+    void close();
+  }
+
+  function onInputClose(): void {
+    void close();
+  }
+
+  input.on("data", onData);
+  input.on("end", onInputEnd);
+  input.on("close", onInputClose);
+  input.on("error", onInputError);
+
+  // Wait briefly for welcome/reject before giving up on the initial connect.
+  connectTimer = setTimeout(() => {
+    if (readyResolved) return;
+    lastError = {
+      code: "connect_timeout",
+      message: `no welcome or reject within ${connectTimeoutMs}ms`,
+    };
+    connected = false;
+    safeLog(`connect timeout after ${connectTimeoutMs}ms`);
+    try {
+      client.close();
+    } catch {
+      // best effort
+    }
+    markReady();
+  }, connectTimeoutMs);
+  connectTimer.unref?.();
+
+  try {
+    client.connect();
+  } catch (error) {
+    lastError = { code: "connect_failed", message: describeError(error) };
+    connected = false;
+    safeLog(`connect failed: ${describeError(error)}`);
+    markReady();
+  }
+
+  const handle: McpWorldAgentHandle = {
+    client,
+    ready,
+    waitForConnectedOrRejected,
+    close,
+  };
+  return handle;
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+export interface ParsedMcpArgs {
+  help: boolean;
+  url: string;
+  worldId?: string;
+  participantKey: string;
+  token?: string;
+}
+
+export type ParseMcpArgsResult =
+  | { ok: true; value: ParsedMcpArgs }
+  | { ok: false; error: string };
+
+const USAGE = `Usage: tsx agents/mcp-server.ts [options]
+
+MCP (stdio) agent that joins a persistent world server as a real participant.
+Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout (wire protocol v${PROTOCOL_VERSION}).
+
+Options:
+  --url <ws-url>            World WebSocket URL (env WORLD_URL, default ${DEFAULT_WORLD_URL})
+  --world-id <id>           Multi-world id; connects to <url>/worlds/<id> (env WORLD_ID)
+  --participant-key <key>   Participant key (env PARTICIPANT_KEY, default ai-agent-<random>)
+  --token <token>           Optional hello token (env AUTH_TOKEN; never logged)
+  -h, --help                Show this help and exit`;
+
+export function parseMcpArgs(
+  argv: readonly string[],
+  env: Record<string, string | undefined> = process.env,
+): ParseMcpArgsResult {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    return {
+      ok: true,
+      value: {
+        help: true,
+        url: DEFAULT_WORLD_URL,
+        participantKey: defaultParticipantKey(),
+      },
+    };
+  }
+
+  let urlFlag: string | undefined;
+  let worldIdFlag: string | undefined;
+  let participantKeyFlag: string | undefined;
+  let tokenFlag: string | undefined;
+
+  const assignFlag = (name: string, value: string): string | null => {
+    switch (name) {
+      case "--url":
+        urlFlag = value;
+        return null;
+      case "--world-id":
+        worldIdFlag = value;
+        return null;
+      case "--participant-key":
+        participantKeyFlag = value;
+        return null;
+      case "--token":
+        tokenFlag = value;
+        return null;
+      default:
+        return `unknown argument: ${name}`;
+    }
+  };
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === undefined) continue;
+    if (!argument.startsWith("-")) {
+      return { ok: false, error: `unexpected argument: ${argument}` };
+    }
+    const equalsIndex = argument.indexOf("=");
+    if (equalsIndex > 0) {
+      const flagName = argument.slice(0, equalsIndex);
+      const flagValue = argument.slice(equalsIndex + 1);
+      const error = assignFlag(flagName, flagValue);
+      if (error !== null) return { ok: false, error };
+      continue;
+    }
+    if (assignFlag(argument, "") !== null) {
+      // Unknown flag; detect without consuming the next argument.
+      return { ok: false, error: `unknown argument: ${argument}` };
+    }
+    const next = argv[index + 1];
+    if (next === undefined) {
+      return { ok: false, error: `missing value for ${argument}` };
+    }
+    index += 1;
+    const error = assignFlag(argument, next);
+    if (error !== null) return { ok: false, error };
+  }
+
+  const url = urlFlag ?? env.WORLD_URL ?? DEFAULT_WORLD_URL;
+  if (url.length === 0) return { ok: false, error: "--url must not be empty" };
+
+  const rawWorldId = worldIdFlag ?? env.WORLD_ID;
+  const worldId =
+    rawWorldId !== undefined && rawWorldId.length > 0 ? rawWorldId : undefined;
+
+  const rawParticipantKey = participantKeyFlag ?? env.PARTICIPANT_KEY;
+  const participantKey =
+    rawParticipantKey !== undefined && rawParticipantKey.length > 0
+      ? rawParticipantKey
+      : defaultParticipantKey();
+
+  const rawToken = tokenFlag ?? env.AUTH_TOKEN;
+  const token = rawToken !== undefined && rawToken.length > 0 ? rawToken : undefined;
+
+  return {
+    ok: true,
+    value: {
+      help: false,
+      url,
+      ...(worldId !== undefined ? { worldId } : {}),
+      participantKey,
+      ...(token !== undefined ? { token } : {}),
+    },
+  };
+}
+
+function isDirectRun(): boolean {
+  const invoked = process.argv[1];
+  if (invoked === undefined) return false;
+  try {
+    return resolve(invoked) === resolve(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+function runCli(): void {
+  const parsed = parseMcpArgs(process.argv.slice(2), process.env);
+  if (!parsed.ok) {
+    process.stderr.write(`mcp-server: ${parsed.error}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (parsed.value.help) {
+    process.stdout.write(USAGE + "\n");
+    return;
+  }
+
+  const config = parsed.value;
+  const handle = startMcpWorldAgent({
+    url: config.url,
+    ...(config.worldId !== undefined ? { worldId: config.worldId } : {}),
+    participantKey: config.participantKey,
+    ...(config.token !== undefined ? { token: config.token } : {}),
+    input: process.stdin,
+    output: process.stdout,
+  });
+
+  let shuttingDown = false;
+  const shutdown = (reason: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    process.stderr.write(`mcp-server: ${reason}, shutting down\n`);
+    void handle.close().finally(() => {
+      setImmediate(() => {
+        process.exit(0);
+      });
+    });
+  };
+
+  process.once("SIGINT", () => shutdown("received SIGINT"));
+  process.once("SIGTERM", () => shutdown("received SIGTERM"));
+  process.stdin.once("end", () => shutdown("stdin closed"));
+}
+
+if (isDirectRun()) {
+  runCli();
+}

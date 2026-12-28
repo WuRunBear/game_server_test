@@ -228,8 +228,9 @@ describe("survival weather schedule and effects", () => {
       expect(weatherForTick(tick)).toBe(weatherForTick(tick));
     }
     expect(weatherForTick(300)).toBe("rain");
-    expect(weatherForTick(1500)).toBe("storm");
+    expect(weatherForTick(1500)).toBe("rain");
     expect(weatherForTick(1800)).toBe("overcast");
+    expect(weatherForTick(3000)).toBe("storm");
 
     const dayOne = new Set([
       weatherForTick(300),
@@ -295,8 +296,8 @@ describe("survival weather schedule and effects", () => {
     expect(needs.thirst).toBeCloseTo(60 - 0.45 * RAIN_THIRST_MULTIPLIER * 0.05, 6);
     expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(50, 6);
 
-    // Storm (day 2, daytime): cold -> hunger x1.25; storm -> thirst x0.5; no regen.
-    world.setTick(1499);
+    // Storm (day 3, summer daytime): cold -> hunger x1.25; storm -> thirst x0.5; no regen.
+    world.setTick(2999);
     world.setComponent(aliceEid, Health, { current: 50, max: 100 });
     world.setComponent(aliceEid, Needs, {
       hunger: 60,
@@ -304,7 +305,7 @@ describe("survival weather schedule and effects", () => {
       thirst: 60,
       maxThirst: 100,
     });
-    host.step(); // tick 1500
+    host.step(); // tick 3000
     expect(world.getComponent(aliceEid, Status)).toEqual({ cold: true, nearFire: false });
     needs = world.getComponent(aliceEid, Needs)!;
     expect(needs.hunger).toBeCloseTo(60 - 0.35 * COLD_HUNGER_MULTIPLIER * 0.05, 6);
@@ -977,7 +978,7 @@ describe("survival rabbits", () => {
     const world = host.server.world;
     const worldEid = world.findByKind("world")[0]!;
     world.setTick(850); // night so a test wolf is kept
-    world.setComponent(worldEid, HuntCycle, { lastNightDay: 1, lastDay: 1 });
+    world.setComponent(worldEid, HuntCycle, { lastNightDay: 1, lastDay: 1, lastBoarDay: 1 });
     const player = world.getTransform(aliceEid)!;
     const boarEid = world.findByKind("boar")[0]!;
     const boarSpot = findWalkableSpotAtDistance(host, player.x, player.y, 8.0);
@@ -1098,6 +1099,7 @@ describe("survival rabbits", () => {
     expect(a.world.getComponent(worldEid, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
+      lastBoarDay: 2,
     });
     expect(a.conn.events()).toContainEqual({
       name: "rabbits-returned",
@@ -1180,7 +1182,7 @@ describe("survival living-world persistence", () => {
       maxFuelTicks: CAMPFIRE_MAX_FUEL_TICKS,
       lit: true,
     });
-    expect(savedHunt).toEqual({ lastNightDay: 0, lastDay: 1 });
+    expect(savedHunt).toEqual({ lastNightDay: 0, lastDay: 1, lastBoarDay: 1 });
     expect(savedRabbits).toHaveLength(RABBIT_COUNT);
     expect(world1.getComponent(aliceEid, Status)).toEqual({ cold: false, nearFire: true });
 
@@ -1252,6 +1254,7 @@ describe("survival living-world persistence", () => {
     expect(world1.getComponent(worldEid1, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
+      lastBoarDay: 2,
     });
     for (const eid of world1.findByKind("rabbit")) world1.destroyEntity(eid);
     await host1.saveNow();
@@ -1267,6 +1270,7 @@ describe("survival living-world persistence", () => {
     expect(world2.getComponent(worldEid2, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
+      lastBoarDay: 2,
     });
     const conn2 = new FakeConnection("c2");
     join(host2, conn2, "alice");

@@ -47,6 +47,24 @@ export interface GameContext {
   emitAll(name: string, payload?: unknown): void;
 }
 
+/**
+ * Context passed to `GameDefinition.advanceOffline` after a snapshot has been
+ * restored and the world tick has been advanced by the elapsed offline time.
+ */
+export interface OfflineAdvanceContext {
+  /** Saved world tick before the offline jump. */
+  fromTick: number;
+  /** New world tick after the offline jump. `world.tick` already equals this. */
+  toTick: number;
+  /** Logical ticks advanced offline after capping. */
+  elapsedTicks: number;
+  /** Wall-clock milliseconds since snapshot `savedAt` (uncapped, >= 0). */
+  elapsedMs: number;
+  /** Wall-clock milliseconds applied after the offline cap (>= 0). */
+  appliedMs: number;
+  tickRate: number;
+}
+
 export type System = (ctx: GameContext) => void;
 
 export type CommandHandler = (
@@ -82,6 +100,15 @@ export interface GameDefinition {
 
   /** Counterpart to saveState, called after entities have been restored. */
   restoreState?(world: World, state: unknown): void;
+
+  /**
+   * Optional closed-form offline evolution hook. Called by `WorldHost` after a
+   * snapshot is restored when offline progress is enabled and at least one
+   * tick elapsed; `world.tick` has already been advanced to `context.toTick`.
+   * The game should update persisted state (clocks, resources, crops, player
+   * needs, ...) without replaying every tick. Must not emit client events.
+   */
+  advanceOffline?(world: World, context: OfflineAdvanceContext): void;
 }
 
 /** Identity helper that validates structural constraints eagerly. */

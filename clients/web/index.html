@@ -72,6 +72,10 @@
   #hud-weather.wx-overcast { color: #cbd5e1; }
   #hud-weather.wx-rain { color: #93c5fd; }
   #hud-weather.wx-storm { color: #c4b5fd; }
+  #hud-season.sn-spring { color: #86efac; }
+  #hud-season.sn-summer { color: #fcd34d; }
+  #hud-season.sn-autumn { color: #fb923c; }
+  #hud-season.sn-winter { color: #bfdbfe; }
 
   /* ---------- Layout ---------- */
   .layout {
@@ -467,6 +471,7 @@
     .sidebar { padding: 10px 8px 16px; overflow: visible; }
     .key-hint { font-size: 10px; }
     .brand-sub { display: none; }
+    .hud-chip { font-size: 11.5px; padding: 4px 9px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .dot-warn, .bar-fill.low { animation: none; }
@@ -483,8 +488,8 @@
       <span class="brand-sub">协议参考客户端</span>
     </div>
     <div class="hud-group">
-      <div class="hud-chip" id="hud-clock" title="世界时钟与天气（WorldClock / Weather）">
-        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span>
+      <div class="hud-chip" id="hud-clock" title="世界时钟、季节与天气（WorldClock / Season / Weather）">
+        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span>
       </div>
       <div class="hud-chip" title="连接状态"><span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span></div>
       <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
@@ -502,7 +507,7 @@
             <div class="overlay-sub">重生后将回到出生点并恢复状态</div>
           </div>
           <div id="toasts" class="toasts" aria-live="polite"></div>
-          <div class="key-hint">WASD / 方向键 移动 · E 采集 · F 攻击 · R 喝水 · G 搜刮 · T 添柴 · 右键 / Esc 取消放置</div>
+          <div class="key-hint">WASD / 方向键 移动 · E 采集/收获 · F 攻击 · R 喝水 · G 搜刮 · T 添柴 · 右键 / Esc 取消放置/种植</div>
         </div>
       </section>
 
@@ -572,7 +577,7 @@
         <div class="inv-grid" id="inv-grid"></div>
         <div class="place-row hidden" id="place-row">
           <button id="place-btn" class="btn btn-accent" type="button">放置</button>
-          <span class="hint-inline">点击地图选择位置（右键 / Esc 取消）</span>
+          <span class="hint-inline" id="place-hint">点击地图选择位置（右键 / Esc 取消）</span>
         </div>
       </section>
 
@@ -597,6 +602,7 @@
   var PING_INTERVAL_MS = 10000;
   var TILE = 22;
   var MAX_LOG_ENTRIES = 300;
+  var CROP_MATURE_GROWTH = 400;
 
   var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
   var LABEL_FONT = "600 11px " + FONT_STACK;
@@ -620,8 +626,15 @@
     boar: "野猪",
     wolf: "狼",
     rabbit: "野兔",
+    crop: "作物",
     corpse: "遗体",
     world: "世界"
+  };
+  var SEASON_LABELS = {
+    spring: "春季",
+    summer: "夏季",
+    autumn: "秋季",
+    winter: "冬季"
   };
   var WEATHER_LABELS = {
     clear: "☀ 晴朗",
@@ -676,6 +689,7 @@
     connDot: $("conn-dot"),
     hudTime: $("hud-time"),
     hudDay: $("hud-day"),
+    hudSeason: $("hud-season"),
     hudPhase: $("hud-phase"),
     hudWeather: $("hud-weather"),
     hudStatus: $("hud-status"),
@@ -694,6 +708,7 @@
     invGrid: $("inv-grid"),
     placeRow: $("place-row"),
     placeBtn: $("place-btn"),
+    placeHint: $("place-hint"),
     craftList: $("craft-list"),
     log: $("log"),
     chatForm: $("chat-form"),
@@ -734,8 +749,10 @@
     selectedSlot: null,
     placementMode: false,
     placementSlot: null,
+    placementKind: null,
     night: false,
     weather: "clear",
+    season: null,
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     pingTimer: null,
@@ -838,6 +855,17 @@
     return cleanText(kind, 12);
   }
 
+  function getSeasonName() {
+    var c = comp(worldEntity(), "Season");
+    return c && typeof c.name === "string" && c.name ? c.name : null;
+  }
+
+  function seasonLabel(name) {
+    if (typeof name !== "string" || !name) return "—";
+    if (Object.prototype.hasOwnProperty.call(SEASON_LABELS, name)) return SEASON_LABELS[name];
+    return cleanText(name, 12);
+  }
+
   function isDead() {
     var h = comp(ownEntity(), "Health");
     return !!(h && Number.isFinite(h.current) && h.current <= 0);
@@ -873,6 +901,20 @@
       count: slot.count,
       def: def && typeof def === "object" && !Array.isArray(def) ? def : null
     };
+  }
+
+  // What the currently selected inventory slot can do on the canvas:
+  // placeable items use `place`; berries use `plant`. Anything else: null.
+  function selectedSlotAction() {
+    var info = selectedSlotInfo();
+    if (!info) return null;
+    if (info.def && info.def.kind === "placeable") {
+      return { type: "place", info: info, label: itemLabel(info.itemId) };
+    }
+    if (info.itemId === "berry" && info.count > 0) {
+      return { type: "plant", info: info, label: itemLabel("berry") };
+    }
+    return null;
   }
 
   function itemLabel(id) {
@@ -1187,8 +1229,10 @@
     state.selectedSlot = null;
     state.placementMode = false;
     state.placementSlot = null;
+    state.placementKind = null;
     state.night = false;
     state.weather = "clear";
+    state.season = null;
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastInvSig = "";
@@ -1260,8 +1304,10 @@
     state.selectedSlot = null;
     state.placementMode = false;
     state.placementSlot = null;
+    state.placementKind = null;
     state.night = false;
     state.weather = "clear";
+    state.season = null;
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastInvSig = "";
@@ -1452,6 +1498,14 @@
         var gCountRaw = Number(p.count);
         var gCount = Number.isFinite(gCountRaw) && gCountRaw > 0 ? Math.floor(gCountRaw) : 1;
         var gItem = itemLabel(p.itemId);
+        if (p.kind === "crop") {
+          var harvestText = isOwnId(p.entityId)
+            ? "收获了 " + gItem + " ×" + gCount
+            : entityDisplayName(p.entityId) + " 收获了 " + gItem + " ×" + gCount;
+          addLog("event", harvestText);
+          if (isOwnId(p.entityId)) toast("info", "收获了 " + gItem + " ×" + gCount);
+          break;
+        }
         addLog("event", "采集：" + entityDisplayName(p.entityId) + " 从" + kindLabel(p.kind) + "获得 " + gItem + " ×" + gCount);
         if (isOwnId(p.entityId)) toast("info", "获得 " + gItem + " ×" + gCount);
         break;
@@ -1511,6 +1565,26 @@
         addLog("event", "天气转为：" + weatherLabel(wKind));
         break;
       }
+      case "season": {
+        var sDay = Number(p.day);
+        addLog("event", "季节更替：" + seasonLabel(p.name) +
+          (Number.isFinite(sDay) && sDay >= 1 ? "（第 " + Math.floor(sDay) + " 天）" : ""));
+        break;
+      }
+      case "planted": {
+        var plantPos = Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))
+          ? "（" + fmtNum(p.x) + ", " + fmtNum(p.y) + "）"
+          : "";
+        addLog("event", "种植：" + entityDisplayName(p.by) + " 种下了作物" + plantPos);
+        if (isOwnId(p.by)) toast("info", "种下了作物");
+        break;
+      }
+      case "crop-ripe":
+        addLog("event", "一株作物成熟了，可以收获");
+        break;
+      case "boars-returned":
+        addLog("event", "新的一天，野猪回到了岛上");
+        break;
       case "fire-out":
         addLog("event", "一堆篝火熄灭了");
         break;
@@ -1570,17 +1644,38 @@
   }
 
   function syncPlacementUi() {
-    var info = selectedSlotInfo();
-    var placeable = !!(info && info.def && info.def.kind === "placeable");
-    var active = state.placementMode && placeable && state.placementSlot === info.slot;
-    el.placeRow.classList.toggle("hidden", !placeable);
+    var action = selectedSlotAction();
+    var active = !!(state.placementMode && action &&
+      state.placementSlot === action.info.slot && state.placementKind === action.type);
+    el.placeRow.classList.toggle("hidden", !action);
     el.canvas.classList.toggle("placing", active);
     el.placementBanner.classList.toggle("hidden", !active);
-    if (placeable) {
-      var label = itemLabel(info.itemId);
+    if (!action) {
+      el.placeBtn.classList.remove("active");
+      el.placeBtn.setAttribute("aria-pressed", "false");
+      el.placementBanner.textContent = "";
+      return;
+    }
+    var label = action.label;
+    if (action.type === "plant") {
+      el.placeBtn.textContent = active ? "取消种植（" + label + "）" : "种植 " + label;
+      el.placeBtn.classList.toggle("active", active);
+      el.placeBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      el.placeBtn.title = active
+        ? "取消种植模式"
+        : "种植" + label + "（消耗 1 个" + label + "，点击地面选择位置）";
+      el.placeBtn.setAttribute("aria-label", active ? "取消种植" : "种植" + label);
+      el.placeHint.textContent = "点击地面种植浆果（右键 / Esc 取消）";
+      if (active) {
+        el.placementBanner.textContent = "种植模式：点击地面种植浆果（右键/Esc 取消）";
+      }
+    } else {
       el.placeBtn.textContent = active ? "取消放置（" + label + "）" : "放置 " + label;
       el.placeBtn.classList.toggle("active", active);
       el.placeBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      el.placeBtn.title = active ? "取消放置模式" : "放置" + label;
+      el.placeBtn.setAttribute("aria-label", active ? "取消放置" : "放置" + label);
+      el.placeHint.textContent = "点击地图选择位置（右键 / Esc 取消）";
       if (active) {
         el.placementBanner.textContent = "放置模式：左键点击地图放置「" + cleanText(label, 30) + "」· 右键 / Esc 取消";
       }
@@ -1590,11 +1685,13 @@
   function setPlacement(on) {
     var next = !!on;
     if (next) {
-      var info = selectedSlotInfo();
-      if (!info || !info.def || info.def.kind !== "placeable" || !state.joined || isDead()) return;
-      state.placementSlot = info.slot;
+      var action = selectedSlotAction();
+      if (!action || !state.joined || isDead()) return;
+      state.placementSlot = action.info.slot;
+      state.placementKind = action.type;
     } else {
       state.placementSlot = null;
+      state.placementKind = null;
     }
     state.placementMode = next;
     syncPlacementUi();
@@ -1605,19 +1702,20 @@
       setPlacement(false);
       return;
     }
-    var info = selectedSlotInfo();
-    if (!info || !info.def || info.def.kind !== "placeable") {
+    var action = selectedSlotAction();
+    if (!action) {
       syncPlacementUi();
       return;
     }
+    var verb = action.type === "plant" ? "种植" : "放置";
     if (!state.joined) {
-      addLog("warn", "尚未加入世界，无法放置");
+      addLog("warn", "尚未加入世界，无法" + verb);
       toast("warn", "尚未加入世界");
       return;
     }
     if (isDead()) {
-      addLog("warn", "你已倒下，暂时无法放置");
-      toast("warn", "你已倒下，无法放置");
+      addLog("warn", "你已倒下，暂时无法" + verb);
+      toast("warn", "你已倒下，无法" + verb);
       return;
     }
     setPlacement(true);
@@ -1788,6 +1886,22 @@
     el.hudPhase.textContent = phaseText;
     el.hudPhase.className = phaseClass;
 
+    // Season (global entity kind "world", component Season)
+    var seasonName = getSeasonName();
+    if (seasonName && Object.prototype.hasOwnProperty.call(SEASON_LABELS, seasonName)) {
+      el.hudSeason.textContent = SEASON_LABELS[seasonName];
+      el.hudSeason.className = "sn-" + seasonName;
+      state.season = seasonName;
+    } else if (seasonName) {
+      el.hudSeason.textContent = seasonLabel(seasonName);
+      el.hudSeason.className = "";
+      state.season = null;
+    } else {
+      el.hudSeason.textContent = "季节 —";
+      el.hudSeason.className = "";
+      state.season = null;
+    }
+
     // Weather (global entity kind "world", component Weather)
     var weatherKind = getWeatherKind();
     if (weatherKind && Object.prototype.hasOwnProperty.call(WEATHER_LABELS, weatherKind)) {
@@ -1854,10 +1968,11 @@
     el.deadOverlay.classList.toggle("hidden", !dead);
     if (dead && state.placementMode) setPlacement(false);
 
-    // Placement mode validity (inventory changed, owner died, disconnected, ...)
+    // Placement / planting mode validity (inventory changed, owner died, disconnected, ...)
     if (state.placementMode) {
-      var sel = selectedSlotInfo();
-      var valid = state.joined && !dead && sel && sel.def && sel.def.kind === "placeable" && state.placementSlot === sel.slot;
+      var selAction = selectedSlotAction();
+      var valid = state.joined && !dead && !!selAction &&
+        state.placementSlot === selAction.info.slot && state.placementKind === selAction.type;
       if (!valid) setPlacement(false);
     }
 
@@ -1956,14 +2071,15 @@
   function onCanvasClick(e) {
     if (!state.placementMode) return;
     var info = selectedSlotInfo();
-    if (!info || state.placementSlot !== info.slot) {
+    var action = selectedSlotAction();
+    if (!info || !action || state.placementSlot !== info.slot || state.placementKind !== action.type) {
       setPlacement(false);
       return;
     }
     var own = ownEntity();
     var tr = own && own.transform;
     if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) {
-      toast("warn", "尚未绑定角色，无法放置");
+      toast("warn", action.type === "plant" ? "尚未绑定角色，无法种植" : "尚未绑定角色，无法放置");
       setPlacement(false);
       return;
     }
@@ -1978,7 +2094,8 @@
     var x = Math.round(wx * 100) / 100;
     var y = Math.round(wy * 100) / 100;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (sendCommand("place", { slot: info.slot, x: x, y: y })) {
+    var cmdName = action.type === "plant" ? "plant" : "place";
+    if (sendCommand(cmdName, { slot: info.slot, x: x, y: y })) {
       setPlacement(false);
     }
   }
@@ -2341,6 +2458,77 @@
     ctx.restore();
   }
 
+  function drawCropEntity(ent, sx, sy) {
+    var r = TILE * 0.3;
+    var crop = comp(ent, "Crop");
+    var growthRaw = crop ? Number(crop.growth) : NaN;
+    var growth = Number.isFinite(growthRaw) ? Math.max(0, growthRaw) : 0;
+    var ready = !!(crop && (crop.ready === true || growth >= CROP_MATURE_GROWTH));
+    var progress = ready ? 1 : Math.max(0, Math.min(1, growth / CROP_MATURE_GROWTH));
+    ctx.save();
+    drawShadow(sx, sy + r * 0.55, r * 0.95, r * 0.36);
+    // Tilled soil mound
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + r * 0.42, r * 0.86, r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fillStyle = ready ? "#7c5a33" : "#5f4a36";
+    ctx.fill();
+    ctx.strokeStyle = "#3b2c1e";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(30, 20, 12, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(sx - r * 0.2, sy + r * 0.38, r * 0.32, r * 0.1, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(sx + r * 0.24, sy + r * 0.48, r * 0.22, r * 0.09, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    // Sprout stem and leaves scale with growth
+    var stemH = r * (0.35 + progress * 0.95);
+    var stemBaseY = sy + r * 0.36;
+    ctx.strokeStyle = ready ? "#4d7c0f" : "#3f7a3f";
+    ctx.lineWidth = Math.max(1.6, r * 0.16);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx, stemBaseY);
+    ctx.lineTo(sx, stemBaseY - stemH);
+    ctx.stroke();
+    ctx.fillStyle = ready ? "#84cc16" : "#4d9a58";
+    var leafScale = 0.32 + progress * 0.38;
+    ctx.beginPath();
+    ctx.ellipse(sx - r * leafScale * 0.72, stemBaseY - stemH * 0.72, r * leafScale, r * leafScale * 0.42, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(sx + r * leafScale * 0.72, stemBaseY - stemH * 0.62, r * leafScale, r * leafScale * 0.42, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    if (ready) {
+      // Golden harvest glow + ripe berries
+      var glow = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, r * 1.55);
+      glow.addColorStop(0, "rgba(250, 204, 21, 0.42)");
+      glow.addColorStop(1, "rgba(250, 204, 21, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#facc15";
+      ctx.strokeStyle = "rgba(120, 53, 15, 0.85)";
+      ctx.lineWidth = 1;
+      var dots = [[-0.42, -0.12], [0.38, -0.2], [0.06, -0.44]];
+      for (var i = 0; i < dots.length; i += 1) {
+        ctx.beginPath();
+        ctx.arc(sx + dots[i][0] * r, sy + dots[i][1] * r, Math.max(2, r * 0.2), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (progress > 0.55) {
+      // Maturing bud
+      ctx.fillStyle = "#e04fa8";
+      ctx.beginPath();
+      ctx.arc(sx, stemBaseY - stemH, Math.max(1.5, r * 0.14), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawRabbitEntity(sx, sy) {
     var r = TILE * 0.24;
     drawShadow(sx, sy + r * 0.9, r * 1.05, r * 0.34);
@@ -2471,6 +2659,7 @@
     else if (kind === "rabbit") drawRabbitEntity(sx, sy);
     else if (kind === "corpse") drawCorpseEntity(ent, sx, sy);
     else if (kind === "tree" || kind === "stone" || kind === "driftwood" || kind === "berry_bush") drawResourceEntity(ent, sx, sy);
+    else if (kind === "crop") drawCropEntity(ent, sx, sy);
     else if (kind === "campfire") drawCampfireEntity(ent, sx, sy, now);
     else drawUnknownEntity(sx, sy);
 
@@ -2508,6 +2697,24 @@
       }
     }
 
+    // Crop growth progress bar (growth / CROP_MATURE_GROWTH)
+    if (kind === "crop") {
+      var cropComp = comp(ent, "Crop");
+      if (cropComp && Number.isFinite(Number(cropComp.growth))) {
+        var cropGrowth = Math.max(0, Number(cropComp.growth));
+        var cropReady = cropComp.ready === true || cropGrowth >= CROP_MATURE_GROWTH;
+        var cropRatio = cropReady ? 1 : Math.max(0, Math.min(1, cropGrowth / CROP_MATURE_GROWTH));
+        var cy = hasAnyBar ? barY - barH - 4 : barY;
+        var cbx = sx - barW / 2;
+        ctx.fillStyle = "rgba(4, 10, 22, 0.8)";
+        ctx.fillRect(cbx - 1, cy - 1, barW + 2, barH + 2);
+        ctx.fillStyle = cropReady ? "#fbbf24" : "#84cc16";
+        ctx.fillRect(cbx, cy, barW * cropRatio, barH);
+        topBarY = cy;
+        hasAnyBar = true;
+      }
+    }
+
     var label = null;
     var labelColor = "#f8fafc";
     var subLabel = null;
@@ -2534,6 +2741,12 @@
       var cfLit = !!(cfLabel && cfLabel.lit === true);
       label = cfLit ? "篝火" : "熄灭";
       labelColor = cfLit ? "#fed7aa" : "#94a3b8";
+    } else if (kind === "crop") {
+      var cropLabelComp = comp(ent, "Crop");
+      var cropLabelReady = !!(cropLabelComp && (cropLabelComp.ready === true ||
+        (Number.isFinite(Number(cropLabelComp.growth)) && Number(cropLabelComp.growth) >= CROP_MATURE_GROWTH)));
+      label = cropLabelReady ? "作物（可收获）" : "作物";
+      labelColor = cropLabelReady ? "#fde68a" : "#bbf7d0";
     } else if (kind !== "tree" && kind !== "stone" && kind !== "driftwood" && kind !== "berry_bush") {
       label = kindLabel(kind);
       labelColor = "#ddd6fe";
@@ -2631,6 +2844,50 @@
     ctx.restore();
   }
 
+  function drawSeason(W, H, now) {
+    var season = state.season;
+    if (season !== "winter" && season !== "autumn") return;
+    ctx.save();
+    if (season === "autumn") {
+      // Subtle warm amber tint
+      ctx.fillStyle = "rgba(245, 158, 11, 0.07)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+      return;
+    }
+    // Winter: subtle cool tint
+    ctx.fillStyle = "rgba(186, 220, 255, 0.1)";
+    ctx.fillRect(0, 0, W, H);
+    // Skip snowflakes while rain/storm streaks already cover the sky
+    var wx = state.weather;
+    if (wx === "rain" || wx === "storm") {
+      ctx.restore();
+      return;
+    }
+    var reduced = prefersReducedMotion();
+    var t = reduced ? 0 : now;
+    var count = reduced
+      ? Math.min(40, Math.max(14, Math.round((W * H) / 26000)))
+      : Math.min(120, Math.max(28, Math.round((W * H) / 8000)));
+    var spanY = H + 24;
+    ctx.fillStyle = "rgba(241, 245, 249, 0.82)";
+    for (var i = 0; i < count; i += 1) {
+      var h1 = hash2(i + 101, 211);
+      var h2 = hash2(i + 101, 307);
+      var rx = (h1 & 1023) / 1023.5;
+      var ry = (h2 & 1023) / 1023.5;
+      var speed = 0.02 + ((h1 >>> 10) & 15) * 0.0022; // px per ms
+      var drift = Math.sin(t * 0.0011 + i * 1.7) * 7;
+      var y = ((ry * spanY + t * speed) % spanY) - 12;
+      var x = rx * (W + 24) - 12 + drift;
+      var radius = 1 + ((h2 >>> 10) & 3) * 0.35;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function render(now) {
     window.requestAnimationFrame(render);
     if (!ctx || view.w <= 0 || view.h <= 0) return;
@@ -2709,7 +2966,10 @@
       }
     }
 
-    if (map) drawWeather(W, H, now);
+    if (map) {
+      drawSeason(W, H, now);
+      drawWeather(W, H, now);
+    }
     if (!map) drawPlaceholder(W, H);
   }
 

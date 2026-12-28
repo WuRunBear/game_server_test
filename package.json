@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "sdk:gen": "tsx scripts/generate-sdk.ts",
     "sdk:check": "tsx scripts/generate-sdk.ts --check",
-    "load:test": "tsx scripts/load-test.ts"
+    "load:test": "tsx scripts/load-test.ts",
+    "agent:mcp": "tsx agents/mcp-server.ts"
   },
   "engines": {
     "node": ">=22"

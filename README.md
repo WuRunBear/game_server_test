@@ -13,6 +13,8 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Versioned wire protocol v2** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; optional `hello.token` auth hook (`AUTH_TOKEN`), per-command `requestId` + `commandResult` acknowledgements; full spec in [`docs/protocol.md`](docs/protocol.md).
 - **Multi-world hosting** — `WorldManager` runs several `WorldHost`s in one process; `WorldGateway` routes a single WebSocket port by URL path (`/worlds/<worldId>`) with per-world/total connection caps and heartbeat; entrypoint supports `WORLDS="alpha:survival,beta:demo"`.
 - **Generated client SDKs** — single protocol manifest + `scripts/generate-sdk.ts` emits TypeScript (`sdk/ts`), Godot GDScript (`sdk/godot`) and C# protocol helpers (`sdk/csharp`); `pnpm sdk:gen` / `pnpm sdk:check` guard drift. See [`docs/sdk.md`](docs/sdk.md).
+- **AI agent participants (MCP)** — dependency-free stdio MCP server (`agents/mcp-server.ts`) using the TS SDK: AI agents join as real participants with tools `world_status`, `world_observe`, `world_command`, `world_wait`. See [`docs/agent-mcp.md`](docs/agent-mcp.md).
+- **Offline world evolution** — restoring a snapshot with `offlineProgress` advances the tick by elapsed wall-clock time (capped, default 24h) and calls the game's closed-form `advanceOffline` hook; the survival game evolves seasons/weather/crops/resources/campfires/corpses/wildlife accordingly while player vitals pause.
 - **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes with rotating `.bak.N` backups (`FileWorldStore`), SQLite backend with history (`SqliteWorldStore`, Node built-in `node:sqlite`), in-memory store for tests, coalesced auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
 - **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
@@ -24,7 +26,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 309 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 357 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -51,6 +53,8 @@ Environment for `pnpm start`:
 | `WORLD_STORE` | `file` | Persistence backend: `file` or `sqlite` |
 | `WORLD_DB_PATH` | `<WORLD_DATA_DIR>/worlds.sqlite` | SQLite database path when `WORLD_STORE=sqlite` |
 | `SNAPSHOT_BACKUPS` | `2` | Previous snapshots retained per world (`0` disables; `.bak.N` files or SQLite history) |
+| `OFFLINE_CATCHUP` | `1` | `1`/`true` enables offline evolution on restore; `0`/`false` disables |
+| `OFFLINE_MAX_HOURS` | `24` | Maximum elapsed wall-clock hours applied offline (finite >= 0) |
 | `TICK_RATE` | `20` | Simulation ticks per second |
 | `VIEW_RADIUS` | `24` survival / `32` demo | Interest radius in world units |
 | `SAVE_INTERVAL_TICKS` | `1200` | Auto-save cadence in ticks (`0` disables) |
@@ -62,9 +66,19 @@ Environment for `pnpm start`:
 | `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
 | `AUTH_TOKEN` | — | Shared join token required in `hello.token`; unset disables auth |
 
+## AI agent participants (MCP)
+
+```bash
+pnpm start                                   # terminal 1: world server
+pnpm agent:mcp --url ws://localhost:3000 --participant-key my-ai-agent
+# MCP stdio server; add --world-id <id> for a multi-world gateway and --token / AUTH_TOKEN for auth
+```
+
+The MCP server joins the world as a normal WebSocket participant via the generated TS SDK and exposes tools `world_status`, `world_observe` (entities with components, optional radius/limit/events), `world_command` (awaits `commandResult`) and `world_wait` (wait for state ticks/events). See [`docs/agent-mcp.md`](docs/agent-mcp.md) for MCP client configuration and examples.
+
 ## Testing, load and CI
 
-- `pnpm test` runs 309 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, SDK codegen/client and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
+- `pnpm test` runs 357 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, offline evolution, SDK codegen/client, MCP agent and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
 - `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
 - CI (`.github/workflows/ci.yml`) runs on Node 22 + pnpm 11: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm sdk:check`.
 
@@ -115,8 +129,8 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin
 ![Survival Island browser client preview](docs/screenshots/survival-preview.png)
 
 - Walk with WASD/arrows to gather `driftwood` and `stone` (hand), craft an `axe`/`spear`/`campfire`, chop trees with the axe, gather `berry`, drink near water, cook `raw_meat` at a lit campfire, place campfires, fight boars (and wolves at night), hunt rabbits, chat with other participants.
-- **Living world**: deterministic weather cycles (`clear`/`overcast`/`rain`/`storm`) with rain/storm visuals, rain slowing thirst loss, cold at night or in rain/storm unless warmed by a lit campfire, campfire fuel that burns down and can be refuelled with wood (`refuel`), death leaving a lootable corpse (`loot`) that decays, and rabbits that flee and return each day.
-- Commands: `move`, `gather`, `use`, `craft`, `place`, `drink`, `attack`, `say`, `refuel`, `loot`. Events: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`, `weather`, `fire-out`, `refueled`, `corpse-spawned`, `looted`, `corpse-expired`, `rabbits-returned`. Client keys: `WASD`/arrows move, `E` gather, `F` attack, `R` drink, `G` loot, `T` refuel. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
+- **Living, evolving world**: deterministic seasons (spring/summer/autumn/winter; season-weighted weather, winter cold, season-dependent crop growth), deterministic weather cycles (`clear`/`overcast`/`rain`/`storm`), cold at night/rain/storm/winter unless warmed by a lit campfire, campfire fuel/refueling, farming (`plant` berry → crop grows → ready → `gather` harvest), death corpses (`loot`) that decay, rabbits that flee and return daily, boars that replenish daily, and closed-form offline evolution on server restart.
+- Commands: `move`, `gather`, `use`, `craft`, `place`, `plant`, `drink`, `attack`, `say`, `refuel`, `loot`. Events include: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `planted`, `crop-ripe`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`, `weather`, `season`, `fire-out`, `refueled`, `corpse-spawned`, `looted`, `corpse-expired`, `rabbits-returned`, `boars-returned`. Client keys: `WASD`/arrows move, `E` gather, `F` attack, `R` drink, `G` loot, `T` refuel; select a berry to plant via the placement button. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
 - Server is authoritative: clients only send commands; entities are replicated via AOI with owner-only inventory; everything (resources, structures, campfires/fuel, corpses, creatures, players, weather, clock, stats) is persisted in snapshots or derived deterministically from the world tick.
 
 ## Writing a game
@@ -180,8 +194,9 @@ games/demo/       Minimal demo game (kernel tests + smallest example)
 games/survival/   Survival Island validation game (code-first TS)
 clients/web/      Single-file browser reference client
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
-tests/            Kernel unit/integration/e2e + tests/survival + SDK/codegen tests
-docs/             design.md, protocol.md, sdk.md, survival-validation.md, screenshots/
+agents/           MCP stdio agent server (AI participants via tools)
+tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md, screenshots/
 scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts
 .github/          CI workflow (typecheck, tests, build, sdk:check)
 ```

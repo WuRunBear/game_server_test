@@ -7,6 +7,7 @@ import {
   buildMapPayload,
   Campfire,
   Corpse,
+  Crop,
   Dead,
   EnemyBrain,
   Equipment,
@@ -36,6 +37,7 @@ import {
   RESOURCE_DEFS,
   RESOURCE_SPAWN_SPECS,
   ResourceNode,
+  Season,
   spawnCenter,
   Status,
   SURVIVAL_MAP,
@@ -362,6 +364,8 @@ describe("survival content", () => {
     expect(policy("ResourceNode")).toMatchObject({ replicated: true, persist: true });
     expect(policy("WorldClock")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Weather")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Season")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Crop")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Status")).toMatchObject({ replicated: true, persist: false });
     expect(policy("Campfire")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Corpse")).toMatchObject({ replicated: true, persist: true });
@@ -370,7 +374,7 @@ describe("survival content", () => {
     expect(policy("Dead")).toMatchObject({ replicated: false, persist: true });
     expect(policy("ActionCooldowns")).toMatchObject({ replicated: false, persist: false });
     expect(policy("EnemyBrain")).toMatchObject({ replicated: false, persist: false });
-    expect(ALL_COMPONENTS).toHaveLength(16);
+    expect(ALL_COMPONENTS).toHaveLength(18);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -381,6 +385,8 @@ describe("survival content", () => {
       ResourceNode,
       WorldClock,
       Weather,
+      Season,
+      Crop,
       Status,
       Campfire,
       Corpse,

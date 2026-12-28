@@ -8,6 +8,7 @@ import type { CommandHandler, GameContext } from "../../src/game/definition.js";
 import {
   Campfire,
   Corpse,
+  Crop,
   Equipment,
   Health,
   Inventory,
@@ -23,6 +24,8 @@ import {
   CHAT_MAX_LENGTH,
   CORPSE_LOOT_RANGE,
   CRAFT_STATION_RANGE,
+  CROP_BERRY_YIELD,
+  CROP_MIN_ENTITY_DISTANCE,
   DEATH_DROP_COUNT,
   DEATH_DROP_ITEM,
   DRINK_COOLDOWN_TICKS,
@@ -38,6 +41,7 @@ import {
   ITEMS,
   PLACE_MIN_ENTITY_DISTANCE,
   PLACE_RANGE,
+  PLANT_RANGE,
   RESOURCE_DEFS,
   WOOD_FUEL_TICKS,
   type ResourceKind,
@@ -100,55 +104,86 @@ export const moveCommand: CommandHandler = (ctx, session, payload) => {
 // gather { target? }
 // ---------------------------------------------------------------------------
 
+type GatherTarget =
+  | { type: "resource"; eid: EntityId; kind: ResourceKind; depleted: boolean }
+  | { type: "crop"; eid: EntityId };
+
 function findGatherTarget(
   ctx: GameContext,
-  actor: ReturnType<typeof getLivingPlayer> & object,
+  actor: NonNullable<ReturnType<typeof getLivingPlayer>>,
   explicitTarget: EntityId | null,
-): { eid: EntityId; kind: ResourceKind; depleted: boolean } | null {
+): GatherTarget | null {
   const world = ctx.world;
-  if (explicitTarget !== null) {
-    if (!world.hasEntity(explicitTarget)) return null;
-    const kind = world.getKind(explicitTarget);
+  const actorTransform = actor.transform;
+  const withinRange = (eid: EntityId): boolean => {
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== actorTransform.space) return false;
+    const distance = Math.hypot(transform.x - actorTransform.x, transform.y - actorTransform.y);
+    return distance <= GATHER_RANGE;
+  };
+  const asCrop = (eid: EntityId): GatherTarget | null => {
+    if (world.getKind(eid) !== "crop") return null;
+    if (!world.getComponent(eid, Crop)) return null;
+    return { type: "crop", eid };
+  };
+  const asResource = (eid: EntityId): GatherTarget | null => {
+    const kind = world.getKind(eid);
     if (!isResourceKind(kind)) return null;
-    const node = world.getComponent(explicitTarget, ResourceNode);
-    if (!node) return null;
-    const transform = world.getTransform(explicitTarget);
-    if (!transform || transform.space !== actor.transform.space) return null;
-    const distance = Math.hypot(
-      transform.x - actor.transform.x,
-      transform.y - actor.transform.y,
-    );
-    if (distance > GATHER_RANGE) return null;
-    if (node.remaining <= 0) return { eid: explicitTarget, kind, depleted: true };
-    return { eid: explicitTarget, kind, depleted: false };
+    const node = world.getComponent(eid, ResourceNode);
+    if (!node || node.remaining <= 0) return null;
+    return { type: "resource", eid, kind, depleted: false };
+  };
+
+  // Explicit target takes precedence when it exists, is in range and is a
+  // valid (non-depleted) resource node or a crop.
+  if (explicitTarget !== null && world.hasEntity(explicitTarget) && withinRange(explicitTarget)) {
+    const cropTarget = asCrop(explicitTarget);
+    if (cropTarget) return cropTarget;
+    const resourceTarget = asResource(explicitTarget);
+    if (resourceTarget) return resourceTarget;
   }
 
-  let bestEid: EntityId | null = null;
-  let bestKind: ResourceKind | null = null;
+  let best: GatherTarget | null = null;
   let bestDistance = Infinity;
-  for (const eid of world.query(ResourceNode)) {
-    const kind = world.getKind(eid);
-    if (!isResourceKind(kind)) continue;
-    const node = world.getComponent(eid, ResourceNode);
-    if (!node || node.remaining <= 0) continue;
-    const transform = world.getTransform(eid);
-    if (!transform || transform.space !== actor.transform.space) continue;
-    const distance = Math.hypot(
-      transform.x - actor.transform.x,
-      transform.y - actor.transform.y,
-    );
-    if (distance > GATHER_RANGE) continue;
+  const consider = (candidate: GatherTarget, distance: number): void => {
     if (
       distance < bestDistance ||
-      (distance === bestDistance && bestEid !== null && eid < bestEid)
+      (distance === bestDistance && best !== null && candidate.eid < best.eid)
     ) {
-      bestEid = eid;
-      bestKind = kind;
+      best = candidate;
       bestDistance = distance;
     }
+  };
+
+  for (const eid of world.query(ResourceNode)) {
+    const target = asResource(eid);
+    if (!target) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== actorTransform.space) continue;
+    const distance = Math.hypot(transform.x - actorTransform.x, transform.y - actorTransform.y);
+    if (distance > GATHER_RANGE) continue;
+    consider(target, distance);
   }
-  if (bestEid === null || bestKind === null) return null;
-  return { eid: bestEid, kind: bestKind, depleted: false };
+  for (const eid of world.findByKind("crop")) {
+    const target = asCrop(eid);
+    if (!target) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== actorTransform.space) continue;
+    const distance = Math.hypot(transform.x - actorTransform.x, transform.y - actorTransform.y);
+    if (distance > GATHER_RANGE) continue;
+    consider(target, distance);
+  }
+  if (best !== null) return best;
+
+  // Preserve the legacy depleted-resource warning when an explicit depleted
+  // target is in range and nothing else can be gathered.
+  if (explicitTarget !== null && world.hasEntity(explicitTarget) && withinRange(explicitTarget)) {
+    const kind = world.getKind(explicitTarget);
+    if (isResourceKind(kind) && world.getComponent(explicitTarget, ResourceNode)) {
+      return { type: "resource", eid: explicitTarget, kind, depleted: true };
+    }
+  }
+  return null;
 }
 
 export const gatherCommand: CommandHandler = (ctx, session, payload) => {
@@ -178,6 +213,32 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
     emitNotice(ctx, session.sessionId, "warn", "附近没有可采集的资源");
     return;
   }
+
+  if (found.type === "crop") {
+    const crop = ctx.world.getComponent(found.eid, Crop);
+    if (!crop) return;
+    if (!crop.ready) {
+      emitNotice(ctx, session.sessionId, "warn", "作物尚未成熟");
+      return;
+    }
+    const newInventory = addItem(actor.inventory, "berry", CROP_BERRY_YIELD);
+    if (newInventory === null) {
+      emitNotice(ctx, session.sessionId, "warn", "背包已满");
+      return;
+    }
+    ctx.world.setComponent(actor.eid, Inventory, newInventory);
+    ctx.world.setComponent(found.eid, Crop, { growth: 0, ready: false });
+    setCooldowns(ctx.world, actor.eid, { gatherReadyTick: ctx.tick + GATHER_COOLDOWN_TICKS });
+    ctx.emitAll("gather", {
+      entityId: actor.eid,
+      kind: "crop",
+      itemId: "berry",
+      count: CROP_BERRY_YIELD,
+    });
+    emitNotice(ctx, session.sessionId, "info", "收获了浆果");
+    return;
+  }
+
   if (found.depleted) {
     emitNotice(ctx, session.sessionId, "warn", "资源已耗尽");
     return;
@@ -402,6 +463,71 @@ export const placeCommand: CommandHandler = (ctx, session, payload) => {
 };
 
 // ---------------------------------------------------------------------------
+// plant { slot, x, y }
+// ---------------------------------------------------------------------------
+
+export const plantCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const rawSlot = data.slot;
+  const x = data.x;
+  const y = data.y;
+  if (
+    !Number.isInteger(rawSlot) ||
+    (rawSlot as number) < 0 ||
+    (rawSlot as number) >= INVENTORY_SLOTS
+  ) {
+    return;
+  }
+  if (!isFiniteNumber(x) || !isFiniteNumber(y)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  const slotIndex = rawSlot as number;
+  const slot = actor.inventory.slots[slotIndex];
+  if (!slot || slot.itemId !== "berry" || slot.count < 1) {
+    emitNotice(ctx, session.sessionId, "warn", "需要浆果");
+    return;
+  }
+  if (Math.hypot(x - actor.transform.x, y - actor.transform.y) > PLANT_RANGE) {
+    emitNotice(ctx, session.sessionId, "warn", "距离太远");
+    return;
+  }
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (!inBounds(SURVIVAL_MAP, tx, ty) || !isTileWalkable(SURVIVAL_MAP, tx, ty)) {
+    emitNotice(ctx, session.sessionId, "warn", "这里无法种植");
+    return;
+  }
+  const space = actor.transform.space;
+  const nearby = ctx.world.queryRadius(space, x, y, CROP_MIN_ENTITY_DISTANCE);
+  for (const eid of nearby) {
+    if (eid === actor.eid) continue;
+    const transform = ctx.world.getTransform(eid);
+    if (!transform || transform.space !== space) continue;
+    if (Math.hypot(transform.x - x, transform.y - y) <= CROP_MIN_ENTITY_DISTANCE) {
+      emitNotice(ctx, session.sessionId, "warn", "这里无法种植");
+      return;
+    }
+  }
+
+  // All checks passed: consume one berry from the chosen slot and create crop.
+  const slots = actor.inventory.slots.map((entry) =>
+    entry ? { itemId: entry.itemId, count: entry.count } : null,
+  );
+  const chosen = slots[slotIndex];
+  if (!chosen) return;
+  chosen.count -= 1;
+  if (chosen.count <= 0) slots[slotIndex] = null;
+  ctx.world.setComponent(actor.eid, Inventory, { slots });
+  const cropEid = ctx.world.createEntity("crop", {
+    transform: { x, y, space },
+    components: [[Crop, { growth: 0, ready: false }]],
+  });
+  ctx.emitAll("planted", { entityId: cropEid, by: actor.eid, x, y });
+  emitNotice(ctx, session.sessionId, "info", "种下了浆果");
+};
+
+// ---------------------------------------------------------------------------
 // refuel {}
 // ---------------------------------------------------------------------------
 
@@ -586,6 +712,7 @@ export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
   use: useCommand,
   craft: craftCommand,
   place: placeCommand,
+  plant: plantCommand,
   drink: drinkCommand,
   refuel: refuelCommand,
   loot: lootCommand,

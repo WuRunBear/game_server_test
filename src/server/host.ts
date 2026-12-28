@@ -33,6 +33,57 @@ export interface WorldHostOptions {
   logger?: Logger;
   /** Max synchronous catch-up steps per ticker wake-up (default 5). */
   maxCatchUpSteps?: number;
+  /**
+   * Optional closed-form offline progress applied after a stored snapshot is
+   * restored. Disabled by default; supplying an object enables it unless
+   * `enabled` is false. Requires a snapshot loaded from `store`.
+   */
+  offlineProgress?:
+    | false
+    | {
+        /** Default true when an object is supplied. */
+        enabled?: boolean;
+        /** Maximum wall-clock ms applied; default 24h = 86_400_000; finite >= 0. */
+        maxOfflineMs?: number;
+        /** Wall clock source (default Date.now); must return finite ms. */
+        now?: () => number;
+      };
+}
+
+const DEFAULT_MAX_OFFLINE_MS = 86_400_000;
+
+interface ResolvedOfflineProgress {
+  readonly maxOfflineMs: number;
+  readonly now: () => number;
+}
+
+function resolveOfflineProgress(
+  raw: WorldHostOptions["offlineProgress"],
+): ResolvedOfflineProgress | null {
+  if (raw === undefined || raw === false) return null;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(
+      `WorldHost.create: offlineProgress must be false or an object, got ${String(raw)}`,
+    );
+  }
+  const enabled = raw.enabled === undefined ? true : raw.enabled;
+  if (typeof enabled !== "boolean") {
+    throw new Error(
+      `WorldHost.create: offlineProgress.enabled must be a boolean, got ${String(enabled)}`,
+    );
+  }
+  const maxOfflineMs = raw.maxOfflineMs === undefined ? DEFAULT_MAX_OFFLINE_MS : raw.maxOfflineMs;
+  if (typeof maxOfflineMs !== "number" || !Number.isFinite(maxOfflineMs) || maxOfflineMs < 0) {
+    throw new Error(
+      `WorldHost.create: offlineProgress.maxOfflineMs must be a finite number >= 0, got ${String(maxOfflineMs)}`,
+    );
+  }
+  const now = raw.now === undefined ? Date.now : raw.now;
+  if (typeof now !== "function") {
+    throw new Error("WorldHost.create: offlineProgress.now must be a function");
+  }
+  if (!enabled) return null;
+  return { maxOfflineMs, now };
 }
 
 export class WorldHost {
@@ -87,6 +138,7 @@ export class WorldHost {
     const logger = options.logger ?? options.server.logger ?? createLogger("world-host");
     const worldId = options.server.worldId;
     const gameId = options.server.game?.id;
+    const offlineProgress = resolveOfflineProgress(options.offlineProgress);
 
     let snapshot: WorldSnapshot | null = null;
     if (options.store) {
@@ -103,6 +155,56 @@ export class WorldHost {
       snapshot,
       logger,
     });
+
+    // Offline progress only applies when a stored snapshot was restored and
+    // offlineProgress is enabled. The hook runs after WorldServer restored
+    // entities/gameState and before the ticker starts.
+    if (snapshot !== null && offlineProgress !== null) {
+      const nowMs = offlineProgress.now();
+      if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) {
+        throw new Error(
+          `WorldHost.create: offlineProgress.now() must return a finite number, got ${String(nowMs)}`,
+        );
+      }
+      const elapsedMs = Math.max(0, nowMs - snapshot.savedAt);
+      const appliedMs = Math.min(elapsedMs, offlineProgress.maxOfflineMs);
+      const tickRate = server.tickRate;
+      const elapsedTicks = Math.floor(appliedMs / (1000 / tickRate));
+      if (elapsedTicks > 0) {
+        const fromTick = server.world.tick;
+        const toTick = fromTick + elapsedTicks;
+        server.world.setTick(toTick);
+        server.game.advanceOffline?.(server.world, {
+          fromTick,
+          toTick,
+          elapsedTicks,
+          elapsedMs,
+          appliedMs,
+          tickRate,
+        });
+        if (elapsedMs > offlineProgress.maxOfflineMs) {
+          logger.warn("offline progress capped", {
+            worldId,
+            fromTick,
+            toTick,
+            elapsedTicks,
+            elapsedMs,
+            appliedMs,
+            maxOfflineMs: offlineProgress.maxOfflineMs,
+          });
+        } else {
+          logger.info("offline progress applied", {
+            worldId,
+            fromTick,
+            toTick,
+            elapsedTicks,
+            elapsedMs,
+            appliedMs,
+          });
+        }
+      }
+    }
+
     return new WorldHost(options, server, logger);
   }
 

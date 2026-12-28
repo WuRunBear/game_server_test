@@ -5,7 +5,12 @@
  */
 import type { World } from "../../src/core/world.js";
 import { defineGame } from "../../src/game/definition.js";
-import type { GameContext, GameDefinition, SessionInfo } from "../../src/game/definition.js";
+import type {
+  GameContext,
+  GameDefinition,
+  OfflineAdvanceContext,
+  SessionInfo,
+} from "../../src/game/definition.js";
 import {
   ActionCooldowns,
   ALL_COMPONENTS,
@@ -18,6 +23,7 @@ import {
   Needs,
   PlayerInfo,
   ResourceNode,
+  Season,
   Status,
   Weather,
   WorldClock,
@@ -51,6 +57,7 @@ import {
   tileKeyAtPosition,
 } from "./map.js";
 import { survivalSystems } from "./systems.js";
+import { advanceSurvivalOffline } from "./offline.js";
 
 export * from "./components.js";
 export * from "./content.js";
@@ -59,6 +66,7 @@ export * from "./map.js";
 export * from "./helpers.js";
 export * from "./commands.js";
 export * from "./systems.js";
+export * from "./offline.js";
 
 /** Minimal deterministic boar distance from spawn (avoids harassing fresh joins). */
 const BOAR_MIN_DISTANCE_FROM_SPAWN = 12;
@@ -68,7 +76,8 @@ function createWorldEntity(world: World): void {
     components: [
       [WorldClock, { day: 1, timeOfDay: 0, phase: "day" }],
       [Weather, { kind: "clear" }],
-      [HuntCycle, { lastNightDay: 0, lastDay: 1 }],
+      [Season, { name: "spring" }],
+      [HuntCycle, { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }],
     ],
   });
 }
@@ -167,6 +176,10 @@ export function createSurvivalGame(): GameDefinition {
       if (!ctx.world.hasEntity(eid)) return;
       // Stop drifting while offline; the entity itself persists for reconnect.
       setIntent(ctx.world, eid, 0, 0);
+    },
+
+    advanceOffline(world: World, context: OfflineAdvanceContext): void {
+      advanceSurvivalOffline(world, context);
     },
   });
 }

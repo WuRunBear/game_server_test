@@ -438,8 +438,10 @@ describe("survival gather command", () => {
     expect(countItem(world.getComponent(aliceEid, Inventory)!, "berry")).toBe(1);
     expect(world.getComponent(bush, ResourceNode)?.remaining).toBe(2);
 
-    // Explicit target out of range / not a resource is rejected with notice.
+    // Explicit target out of range / not a resource is rejected with notice
+    // when no other resource or crop is in range (spawn center has none within 2.2).
     step(host, 9); // tick 20
+    world.updateTransform(aliceEid, { x: 32.5, y: 32.5 });
     const farNode = findResource(host, "driftwood");
     events = command(host, conn, "gather", { target: farNode }); // tick 21
     expect(events.some((event) => event.name === "gather")).toBe(false);

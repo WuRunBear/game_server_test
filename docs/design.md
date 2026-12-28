@@ -193,6 +193,27 @@ Snapshot document (`src/persistence/types.ts`):
   world state. Explicit `saveNow()` can overlap. `stop()` awaits in-flight saves;
   if `saveOnStop` is true it flushes a final snapshot (superseding any pending
   coalesced auto-save), otherwise a pending coalesced auto-save is dropped.
+- **Offline evolution** (`WorldHostOptions.offlineProgress`):
+  - `false`/absent disables it (default library behavior). When an object is
+    supplied, it is enabled by default (`enabled?: boolean`), with
+    `maxOfflineMs` (default 24h, finite >= 0) and injectable `now` (default
+    `Date.now`).
+  - After restoring a snapshot at `WorldHost.create`, elapsed wall time
+    `elapsedMs = max(0, now() - snapshot.savedAt)` is capped to `appliedMs =
+    min(elapsedMs, maxOfflineMs)`, and `elapsedTicks = floor(appliedMs / (1000 /
+    tickRate))`. If `elapsedTicks > 0`, the world tick is advanced from
+    `fromTick` to `toTick` and `game.advanceOffline(world, {fromTick, toTick,
+    elapsedTicks, elapsedMs, appliedMs, tickRate})` is called (hook optional;
+    hook exceptions reject `WorldHost.create`). This is closed-form evolution,
+    not per-tick replay; games update persisted state and must not emit events.
+    A capped jump logs a warning, otherwise an info log.
+  - The entrypoint enables it by default via `OFFLINE_CATCHUP` (`1`/`true`
+    default, `0`/`false` disables) and `OFFLINE_MAX_HOURS` (default 24); both
+    single-world and multi-world hosts receive the option.
+  - The survival game implements `advanceOffline` for clock/season/weather,
+    campfire fuel, resource respawn, crop growth (season-integrated), corpse
+    expiry, dead-player respawn and daily wildlife replenishment; living
+    players' vitals pause while offline (documented approximation).
 
 ## Protocol summary (version 2)
 
@@ -279,6 +300,25 @@ strings).
 - Any protocol change requires bumping `PROTOCOL_VERSION`, updating manifest +
   generator, regenerating the SDKs, and updating `docs/protocol.md`.
 
+## AI agent participants (MCP)
+
+`agents/mcp-server.ts` is a dependency-free MCP stdio server (newline-delimited
+JSON-RPC 2.0) that joins a world as an ordinary participant through the
+generated TS `WorldClient` (so it exercises the same protocol, auth token,
+world routing and command-result path as any other client). It exposes four
+tools:
+
+- `world_status` — connection/join state, session/entity ids, tick, counts.
+- `world_observe` — own + visible entities with components, optional radius
+  filter/limit, and recent non-map/content events (rolling buffer).
+- `world_command` — send a game command with auto `requestId`, await
+  `commandResult`, return `{ok, error?, tick, requestId}` plus events observed
+  while waiting.
+- `world_wait` — wait for observed state tick to advance by N ticks.
+
+Logs go to stderr only; stdout carries JSON-RPC exclusively. No auto-reconnect
+after rejection/disconnect. See `docs/agent-mcp.md`.
+
 ## Replication non-goals in v0
 
 - No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
@@ -288,4 +328,6 @@ strings).
 - No multi-process sharding; one process can host multiple worlds via
   `WorldManager`/`WorldGateway`, but each `WorldHost` is still a single-process
   world instance and there is no cross-process handoff/sharding.
-- No offline progression; restored worlds resume from the saved tick.
+- Offline evolution is closed-form through the optional `advanceOffline` hook
+  (tick advances by capped wall-clock elapsed time); there is no per-tick replay
+  or full offline simulation.

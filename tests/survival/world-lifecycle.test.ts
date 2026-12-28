@@ -165,6 +165,7 @@ describe("survival world initialization", () => {
     expect(world.getComponent(worldEid, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 1,
+      lastBoarDay: 1,
     });
 
     const expectedResources: Record<string, { count: number; tiles: number[] }> = {

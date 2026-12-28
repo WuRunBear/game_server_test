@@ -1,12 +1,13 @@
 /**
  * Fixed-tick survival systems, executed in this exact order:
- * clock -> fire -> needs -> movement -> resources -> enemies.
+ * clock -> fire -> crops -> needs -> movement -> resources -> enemies.
  */
 import type { EntityId } from "../../src/core/types.js";
 import type { GameContext, System } from "../../src/game/definition.js";
 import {
   Campfire,
   Corpse,
+  Crop,
   Dead,
   EnemyBrain,
   Health,
@@ -14,17 +15,22 @@ import {
   Needs,
   PlayerInfo,
   ResourceNode,
+  Season,
   Status,
   Weather,
   WorldClock,
   type EnemyBrainComponent,
   type HealthComponent,
   type NeedsComponent,
+  type SeasonName,
   type WeatherKind,
 } from "./components.js";
 import {
+  BOAR_DAILY_SPAWN,
+  BOAR_MIN_PER_DAY,
   CAMPFIRE_RANGE,
   COLD_HUNGER_MULTIPLIER,
+  CROP_MATURE_GROWTH,
   DAY_LENGTH_TICKS,
   getEnemyDef,
   HUNGER_DECAY_PER_SEC,
@@ -38,7 +44,6 @@ import {
   PLAYER_START_THIRST,
   RABBIT_FLEE_RADIUS,
   RABBIT_MIN_PER_DAY,
-  RABBIT_MIN_PLAYER_DISTANCE,
   RABBIT_SPEED,
   RABBIT_WANDER_INTERVAL_TICKS,
   RABBIT_WANDER_RADIUS,
@@ -47,15 +52,16 @@ import {
   REGEN_PER_SEC,
   REGEN_THRESHOLD,
   RESOURCE_DEFS,
+  SEASON_GROWTH_MULTIPLIER,
+  seasonForDay,
   STARVATION_DAMAGE_PER_SEC,
   STORM_THIRST_MULTIPLIER,
   THIRST_DECAY_PER_SEC,
   weatherForTick,
-  WOLF_MIN_PLAYER_DISTANCE,
-  WOLF_SPAWN_COUNT,
 } from "./content.js";
 import {
   applyPlayerDeath,
+  countLivingBoars,
   countLivingRabbits,
   deterministicWanderDirection,
   getIntent,
@@ -63,77 +69,24 @@ import {
   isFiniteNumber,
   listLivingPlayers,
   nearestCampfire,
+  roundTo3,
   sanitizeEnemyBrain,
-  spawnEnemy,
+  spawnDailyBoars,
+  spawnDailyRabbits,
+  spawnNightWolves,
 } from "./helpers.js";
 import {
   clamp,
   DEFAULT_SPACE,
-  MAP_SEED,
   moveWithCollision,
-  planRabbitSpawns,
-  planWolfSpawns,
   PLAYER_RADIUS,
   playerSpawnPosition,
   SURVIVAL_MAP,
-  tileKeyAtPosition,
 } from "./map.js";
 
 // ---------------------------------------------------------------------------
 // 1. clock
 // ---------------------------------------------------------------------------
-
-function spawnNightWolves(ctx: GameContext, day: number): void {
-  const { world } = ctx;
-  const playerPositions = listLivingPlayers(world).map((player) => ({
-    x: player.transform.x,
-    y: player.transform.y,
-  }));
-  const occupied = new Set<string>();
-  for (const eid of world.entityIds()) {
-    const transform = world.getTransform(eid);
-    if (transform && transform.space === DEFAULT_SPACE) {
-      occupied.add(tileKeyAtPosition(transform.x, transform.y));
-    }
-  }
-  const seed = (MAP_SEED ^ Math.imul(day, 2654435761)) >>> 0;
-  // Add one tile of margin over the spec minimum so a wolf that starts
-  // chasing on the same tick still satisfies ">= 10 tiles at spawn".
-  const spots = planWolfSpawns(SURVIVAL_MAP, playerPositions, WOLF_SPAWN_COUNT, seed, {
-    minPlayerDistance: WOLF_MIN_PLAYER_DISTANCE + 1,
-    excludeTiles: occupied,
-  });
-  for (const spot of spots) {
-    spawnEnemy(world, "wolf", spot.x, spot.y, DEFAULT_SPACE);
-  }
-}
-
-function spawnDailyRabbits(ctx: GameContext, day: number, count: number): number {
-  const { world } = ctx;
-  const playerPositions = listLivingPlayers(world).map((player) => ({
-    x: player.transform.x,
-    y: player.transform.y,
-  }));
-  const occupied = new Set<string>();
-  for (const eid of world.entityIds()) {
-    const transform = world.getTransform(eid);
-    if (transform && transform.space === DEFAULT_SPACE) {
-      occupied.add(tileKeyAtPosition(transform.x, transform.y));
-    }
-  }
-  const seed = (MAP_SEED ^ Math.imul(day, 2654435761) ^ 0x7abb17) >>> 0;
-  const spots = planRabbitSpawns(SURVIVAL_MAP, count, {
-    seed,
-    minDistanceFromSpawn: 0,
-    playerPositions,
-    minPlayerDistance: RABBIT_MIN_PLAYER_DISTANCE,
-    excludeTiles: occupied,
-  });
-  for (const spot of spots) {
-    spawnEnemy(world, "rabbit", spot.x, spot.y, DEFAULT_SPACE);
-  }
-  return spots.length;
-}
 
 export const clockSystem: System = (ctx: GameContext): void => {
   const { world, tick } = ctx;
@@ -144,6 +97,15 @@ export const clockSystem: System = (ctx: GameContext): void => {
   const timeOfDay = (tick % DAY_LENGTH_TICKS) / DAY_LENGTH_TICKS;
   const phase: "day" | "night" = timeOfDay < NIGHT_START_TIME_OF_DAY ? "day" : "night";
   world.setComponent(worldEid, WorldClock, { day, timeOfDay, phase });
+
+  const seasonName = seasonForDay(day);
+  const previousSeason = world.getComponent(worldEid, Season);
+  if (!previousSeason || previousSeason.name !== seasonName) {
+    world.setComponent(worldEid, Season, { name: seasonName });
+    if (previousSeason && previousSeason.name !== seasonName) {
+      ctx.emitAll("season", { name: seasonName, day });
+    }
+  }
 
   const weatherKind = weatherForTick(tick);
   const previousWeather = world.getComponent(worldEid, Weather);
@@ -156,11 +118,18 @@ export const clockSystem: System = (ctx: GameContext): void => {
 
   let hunt = world.getComponent(worldEid, HuntCycle);
   let huntChanged = false;
-  if (!hunt || !isFiniteNumber(hunt.lastNightDay) || !isFiniteNumber(hunt.lastDay)) {
+  if (
+    !hunt ||
+    !isFiniteNumber(hunt.lastNightDay) ||
+    !isFiniteNumber(hunt.lastDay) ||
+    !isFiniteNumber(hunt.lastBoarDay)
+  ) {
     hunt = {
       lastNightDay:
         hunt !== undefined && isFiniteNumber(hunt.lastNightDay) ? hunt.lastNightDay : 0,
       lastDay: hunt !== undefined && isFiniteNumber(hunt.lastDay) ? hunt.lastDay : day,
+      lastBoarDay:
+        hunt !== undefined && isFiniteNumber(hunt.lastBoarDay) ? hunt.lastBoarDay : day,
     };
     huntChanged = true;
   }
@@ -170,16 +139,31 @@ export const clockSystem: System = (ctx: GameContext): void => {
     huntChanged = true;
     const livingRabbits = countLivingRabbits(world);
     if (livingRabbits < RABBIT_MIN_PER_DAY) {
-      const spawned = spawnDailyRabbits(ctx, day, RABBIT_MIN_PER_DAY - livingRabbits);
+      const spawned = spawnDailyRabbits(world, day, RABBIT_MIN_PER_DAY - livingRabbits);
       if (spawned > 0) {
         ctx.emitAll("rabbits-returned", { day, spawned });
       }
     }
   }
 
+  if (hunt.lastBoarDay !== day) {
+    hunt = { ...hunt, lastBoarDay: day };
+    huntChanged = true;
+    const livingBoars = countLivingBoars(world);
+    if (livingBoars < BOAR_MIN_PER_DAY) {
+      const toSpawn = Math.min(BOAR_DAILY_SPAWN, BOAR_MIN_PER_DAY - livingBoars);
+      if (toSpawn > 0) {
+        const spawned = spawnDailyBoars(world, day, toSpawn);
+        if (spawned > 0) {
+          ctx.emitAll("boars-returned", { day, spawned });
+        }
+      }
+    }
+  }
+
   if (phase === "night") {
     if (hunt.lastNightDay !== day) {
-      spawnNightWolves(ctx, day);
+      spawnNightWolves(world, day);
       hunt = { ...hunt, lastNightDay: day };
       huntChanged = true;
     }
@@ -227,7 +211,33 @@ export const fireSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 3. needs
+// 3. crops
+// ---------------------------------------------------------------------------
+
+export const cropsSystem: System = (ctx: GameContext): void => {
+  const { world } = ctx;
+  const worldEid = getWorldEntity(world);
+  const seasonName: SeasonName =
+    (worldEid !== undefined ? world.getComponent(worldEid, Season)?.name : undefined) ??
+    "spring";
+  const multiplier =
+    SEASON_GROWTH_MULTIPLIER[seasonName] ?? SEASON_GROWTH_MULTIPLIER.spring;
+  const step = multiplier * (ctx.dtMs / 50);
+  for (const eid of world.findByKind("crop")) {
+    const crop = world.getComponent(eid, Crop);
+    if (!crop || crop.ready) continue;
+    const base = isFiniteNumber(crop.growth) ? Math.max(0, crop.growth) : 0;
+    const growth = Math.min(CROP_MATURE_GROWTH, roundTo3(base + step));
+    const ready = growth >= CROP_MATURE_GROWTH;
+    world.setComponent(eid, Crop, { growth, ready });
+    if (ready) {
+      ctx.emitAll("crop-ripe", { entityId: eid });
+    }
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 4. needs
 // ---------------------------------------------------------------------------
 
 export const needsSystem: System = (ctx: GameContext): void => {
@@ -236,9 +246,16 @@ export const needsSystem: System = (ctx: GameContext): void => {
   const worldEid = getWorldEntity(world);
   const clock = worldEid !== undefined ? world.getComponent(worldEid, WorldClock) : undefined;
   const weather = worldEid !== undefined ? world.getComponent(worldEid, Weather) : undefined;
+  const seasonName: SeasonName =
+    (worldEid !== undefined ? world.getComponent(worldEid, Season)?.name : undefined) ??
+    "spring";
   const phase = clock?.phase ?? "day";
   const weatherKind: WeatherKind = weather?.kind ?? "clear";
-  const coldRisk = phase === "night" || weatherKind === "rain" || weatherKind === "storm";
+  const coldRisk =
+    phase === "night" ||
+    weatherKind === "rain" ||
+    weatherKind === "storm" ||
+    seasonName === "winter";
   const playerIds = world.query(PlayerInfo);
   const indexById = new Map<EntityId, number>();
   for (let i = 0; i < playerIds.length; i += 1) {
@@ -358,7 +375,7 @@ export const needsSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 4. movement
+// 5. movement
 // ---------------------------------------------------------------------------
 
 export const movementSystem: System = (ctx: GameContext): void => {
@@ -393,7 +410,7 @@ export const movementSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 5. resources
+// 6. resources
 // ---------------------------------------------------------------------------
 
 export const resourcesSystem: System = (ctx: GameContext): void => {
@@ -420,7 +437,7 @@ export const resourcesSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 6. enemies
+// 7. enemies
 // ---------------------------------------------------------------------------
 
 export const enemiesSystem: System = (ctx: GameContext): void => {
@@ -663,6 +680,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
 export const survivalSystems: readonly System[] = [
   clockSystem,
   fireSystem,
+  cropsSystem,
   needsSystem,
   movementSystem,
   resourcesSystem,

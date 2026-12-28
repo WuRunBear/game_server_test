@@ -31,10 +31,15 @@ import {
   type PlayerInfoComponent,
 } from "./components.js";
 import {
+  BOAR_MIN_ENTITY_DISTANCE,
+  BOAR_MIN_PLAYER_DISTANCE,
   CORPSE_TTL_TICKS,
   ENEMY_DEFS,
   isEnemyKind,
   PLAYER_RESPAWN_TICKS,
+  RABBIT_MIN_PLAYER_DISTANCE,
+  WOLF_MIN_PLAYER_DISTANCE,
+  WOLF_SPAWN_COUNT,
   type EnemyKind,
 } from "./content.js";
 import { cloneInventory, createEmptyInventory } from "./inventory.js";
@@ -42,6 +47,11 @@ import {
   hash32,
   MAP_SEED,
   DEFAULT_SPACE,
+  planAnimalSpawns,
+  planRabbitSpawns,
+  planWolfSpawns,
+  SURVIVAL_MAP,
+  tileKeyAtPosition,
   type Vec2,
 } from "./map.js";
 import type { Transform } from "../../src/core/types.js";
@@ -353,6 +363,107 @@ export function countLivingRabbits(world: World): number {
     if (health && health.current > 0) count += 1;
   }
   return count;
+}
+
+/** Living boars (entities kind "boar" with Health > 0). */
+export function countLivingBoars(world: World): number {
+  let count = 0;
+  for (const eid of world.findByKind("boar")) {
+    const health = world.getComponent(eid, Health);
+    if (health && health.current > 0) count += 1;
+  }
+  return count;
+}
+
+/** Round a growth value to 3 decimal places to avoid floating-point noise. */
+export function roundTo3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** Deterministically spawn daily replenishment rabbits without events. */
+export function spawnDailyRabbits(world: World, day: number, count: number): number {
+  if (count <= 0) return 0;
+  const playerPositions = listLivingPlayers(world).map((player) => ({
+    x: player.transform.x,
+    y: player.transform.y,
+  }));
+  const occupied = new Set<string>();
+  for (const eid of world.entityIds()) {
+    const transform = world.getTransform(eid);
+    if (transform && transform.space === DEFAULT_SPACE) {
+      occupied.add(tileKeyAtPosition(transform.x, transform.y));
+    }
+  }
+  const seed = (MAP_SEED ^ Math.imul(day, 2654435761) ^ 0x7abb17) >>> 0;
+  const spots = planRabbitSpawns(SURVIVAL_MAP, count, {
+    seed,
+    minDistanceFromSpawn: 0,
+    playerPositions,
+    minPlayerDistance: RABBIT_MIN_PLAYER_DISTANCE,
+    excludeTiles: occupied,
+  });
+  for (const spot of spots) {
+    spawnEnemy(world, "rabbit", spot.x, spot.y, DEFAULT_SPACE);
+  }
+  return spots.length;
+}
+
+/** Deterministically spawn daily replenishment boars without events. */
+export function spawnDailyBoars(world: World, day: number, count: number): number {
+  if (count <= 0) return 0;
+  const playerPositions = listLivingPlayers(world).map((player) => ({
+    x: player.transform.x,
+    y: player.transform.y,
+  }));
+  const entityPositions: Vec2[] = [];
+  for (const eid of world.entityIds()) {
+    const transform = world.getTransform(eid);
+    if (transform && transform.space === DEFAULT_SPACE) {
+      entityPositions.push({ x: transform.x, y: transform.y });
+    }
+  }
+  const seed = (MAP_SEED ^ Math.imul(day, 2654435761) ^ 0xb0a2) >>> 0;
+  // Margin over the spec minimums so a freshly spawned boar that wanders on
+  // the same tick still satisfies ">= 8 tiles from players" and "not within
+  // 0.8 of existing transformed entities".
+  const spots = planAnimalSpawns(SURVIVAL_MAP, count, {
+    seed,
+    minDistanceFromSpawn: 0,
+    playerPositions,
+    minPlayerDistance: BOAR_MIN_PLAYER_DISTANCE + 1,
+    entityPositions,
+    minEntityDistance: BOAR_MIN_ENTITY_DISTANCE + 0.5,
+  });
+  for (const spot of spots) {
+    spawnEnemy(world, "boar", spot.x, spot.y, DEFAULT_SPACE);
+  }
+  return spots.length;
+}
+
+/** Deterministically spawn the nightly wolf pair without events. */
+export function spawnNightWolves(world: World, day: number): number {
+  const playerPositions = listLivingPlayers(world).map((player) => ({
+    x: player.transform.x,
+    y: player.transform.y,
+  }));
+  const occupied = new Set<string>();
+  for (const eid of world.entityIds()) {
+    const transform = world.getTransform(eid);
+    if (transform && transform.space === DEFAULT_SPACE) {
+      occupied.add(tileKeyAtPosition(transform.x, transform.y));
+    }
+  }
+  const seed = (MAP_SEED ^ Math.imul(day, 2654435761)) >>> 0;
+  // Add one tile of margin over the spec minimum so a wolf that starts
+  // chasing on the same tick still satisfies ">= 10 tiles at spawn".
+  const spots = planWolfSpawns(SURVIVAL_MAP, playerPositions, WOLF_SPAWN_COUNT, seed, {
+    minPlayerDistance: WOLF_MIN_PLAYER_DISTANCE + 1,
+    excludeTiles: occupied,
+  });
+  for (const spot of spots) {
+    spawnEnemy(world, "wolf", spot.x, spot.y, DEFAULT_SPACE);
+  }
+  return spots.length;
 }
 
 export function emitNotice(

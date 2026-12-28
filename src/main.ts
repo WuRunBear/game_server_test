@@ -13,6 +13,10 @@
  *   TICK_RATE                simulation ticks per second (default 20)
  *   VIEW_RADIUS              area-of-interest radius (default: 32 demo, 24 survival)
  *   SAVE_INTERVAL_TICKS      auto-save cadence in ticks (default 1200; 0 disables)
+ *   OFFLINE_CATCHUP          offline progress on restore: "1"/"true" (default) or
+ *                            "0"/"false" to disable; other values are rejected
+ *   OFFLINE_MAX_HOURS        max offline time applied on load, in hours
+ *                            (default 24; finite >= 0)
  *   MAX_COMMANDS_PER_TICK    per-participant command budget per tick (default 8)
  *   MAX_CONNECTIONS          max concurrent WebSocket connections (0 = unlimited, default 0)
  *   HEARTBEAT_INTERVAL_MS    WebSocket ping interval; 0 disables dead-client detection (default 30000)
@@ -71,6 +75,42 @@ function envNumber(name: string, fallback: number): number {
   const parsed = Number(raw);
   if (Number.isNaN(parsed)) throw new Error(`Invalid ${name}: ${raw}`);
   return parsed;
+}
+
+function parseOfflineCatchUp(raw: string | undefined): boolean {
+  if (raw === undefined || raw === "") return true;
+  if (raw === "1" || raw === "true") return true;
+  if (raw === "0" || raw === "false") return false;
+  throw new Error(
+    `Invalid OFFLINE_CATCHUP: ${raw} (expected "1", "true", "0", "false", or empty)`,
+  );
+}
+
+function parseOfflineMaxHours(raw: string | undefined): number {
+  if (raw === undefined || raw === "") return 24;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`Invalid OFFLINE_MAX_HOURS: ${raw} (expected a finite number >= 0)`);
+  }
+  return parsed;
+}
+
+interface OfflineConfig {
+  enabled: boolean;
+  maxHours: number;
+  maxMs: number;
+}
+
+function parseOfflineConfig(): OfflineConfig {
+  const enabled = parseOfflineCatchUp(process.env.OFFLINE_CATCHUP);
+  const maxHours = parseOfflineMaxHours(process.env.OFFLINE_MAX_HOURS);
+  const maxMs = maxHours * 3600 * 1000;
+  if (!Number.isFinite(maxMs)) {
+    throw new Error(
+      `Invalid OFFLINE_MAX_HOURS: ${String(process.env.OFFLINE_MAX_HOURS)} (hours value is too large)`,
+    );
+  }
+  return { enabled, maxHours, maxMs };
 }
 
 function parseOpsPort(raw: string | undefined): number {
@@ -196,6 +236,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+  const offline = parseOfflineConfig();
 
   const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
   const host = await WorldHost.create({
@@ -212,6 +253,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
     },
     store: storeHandle.store,
     saveIntervalTicks,
+    offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
     logger: createLogger("world-host"),
   });
   const gateway = new WsGateway({
@@ -234,6 +276,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
     tickRate,
     viewRadius,
     authEnabled: authToken !== undefined,
+    offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
     resumedTick: host.tick,
   });
 
@@ -331,6 +374,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+  const offline = parseOfflineConfig();
 
   const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
   let manager: WorldManager | null = null;
@@ -353,6 +397,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         },
         store: storeHandle.store,
         saveIntervalTicks,
+        offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
       };
     });
     manager = await WorldManager.create({
@@ -405,6 +450,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     snapshotBackups,
     tickRate,
     authEnabled: authToken !== undefined,
+    offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
   });
   log.info("ops server disabled (multi-world mode)");
 
