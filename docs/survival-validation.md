@@ -72,10 +72,16 @@ across different world configurations):
 - `SURVIVAL_ISLET_SEED`: optional non-negative safe integer seed for the islet
   map and islet planner/spawn seeds (default `0x15a1e7` = `1417703`). Invalid
   values throw `Invalid SURVIVAL_ISLET_SEED: ...`.
+- `SURVIVAL_ACTIVE_RADIUS`: optional wildlife active-AI radius, positive finite
+  number (practical range e.g. `0.5..4096`; default unset = disabled /
+  `Infinity`). Invalid values (non-numeric, empty, NaN, Infinity, zero or
+  negative) throw `Invalid SURVIVAL_ACTIVE_RADIUS: ...`. See active-radius LOD
+  below.
 
 Resolved exports from `map.ts` (re-exported from the game index):
-`WORLD_SCALE`, `MAP_WIDTH`, `MAP_HEIGHT`, `MAP_SEED`, `ISLET_WIDTH`,
-`ISLET_HEIGHT`, `ISLET_SEED`, `DEFAULT_AREA_SCALE`, `ISLET_AREA_SCALE`.
+`WORLD_SCALE`, `ACTIVE_RADIUS`, `MAP_WIDTH`, `MAP_HEIGHT`, `MAP_SEED`,
+`ISLET_WIDTH`, `ISLET_HEIGHT`, `ISLET_SEED`, `DEFAULT_AREA_SCALE`,
+`ISLET_AREA_SCALE`.
 
 Scale formulas:
 
@@ -126,9 +132,37 @@ Scale formulas:
   larger maps.
 - `buildContentPayload()` remains static (items/recipes/commands/trades); map
   payloads report the resolved width/height/tiles/floodable automatically.
-- Default environment (all three variables unset) is identical to the original
-  world: 64×64 default island, 32×32 islet, base seeds, counts, caps and
-  behavior; all existing tests pass unchanged.
+- Default environment (all environment variables unset) is identical to the
+  original world: 64×64 default island, 32×32 islet, base seeds, counts, caps
+  and behavior; all existing tests pass unchanged.
+
+### Active-radius wildlife dormancy (LOD)
+
+`SURVIVAL_ACTIVE_RADIUS` is an optional game-side simulation LOD for wildlife
+(`boar`, `wolf`, `rabbit`) in `enemiesSystem`:
+
+- **Default disabled** (`Infinity`): every wildlife creature is simulated every
+  tick exactly as before; no extra player scan or behavior change (existing
+  outputs/tests remain byte-identical).
+- **Enabled** (finite radius): `enemiesSystem` gathers living player positions
+  once per tick (`listLivingPlayers`) into a per-space spatial grid sized by the
+  radius, so activation checks stay local instead of scanning all players per
+  creature. A creature is **active** for the current tick iff at least one
+  living player (dead players ignored) is in the **same space** at Euclidean
+  distance `<= SURVIVAL_ACTIVE_RADIUS` from the creature's current position
+  (checked before that creature moves).
+- Inactive creatures are skipped entirely before brain sanitization, target
+  selection, movement, attacks or wander updates: their position, health and
+  `EnemyBrain` state are left untouched. They still exist in the world, persist
+  in snapshots, replicate and appear in traces. Spaces with no living players
+  (or no players at all) put all their wildlife to sleep.
+- Activation is recomputed per creature per tick. While active, a creature
+  behaves exactly like non-LOD for the same state (including chasing beyond the
+  radius if its target moves); if no living player is within the radius using
+  its position at the start of the next tick's update, it sleeps again. A player
+  moving within radius wakes creatures on that same tick.
+- Only wildlife AI in `enemiesSystem` is affected; spawn planning, daily
+  births, caps, seasons, commands and all non-wildlife systems are unchanged.
 
 Examples:
 
@@ -144,6 +178,16 @@ Performance reference (headless lab, 20 tps, 8 silent players, Node 22):
 ~2635 entities (previously ~39.7 ms/tick), with the day-boundary spawn tick
 peaking around ~38 ms inside the 50 ms tick budget. Deterministic outputs are
 unchanged (identical final entity counts, metrics and snapshot byte sizes).
+
+Active-radius LOD reference (`SURVIVAL_ACTIVE_RADIUS=24`, same 8-player lab):
+- `SURVIVAL_WORLD_SCALE=4 --days 1`: ~5.9 ms/tick (baseline ~6.3), 2636
+  entities; final rabbits 272 / boars 160 vs baseline 272 / 159 (sleeping
+  wildlife is hunted less; LOD differences are expected).
+- `SURVIVAL_WORLD_SCALE=3 --days 2`: ~3.6 ms/tick (baseline ~3.9), 1533
+  entities; final rabbits 180 / boars 108 vs baseline 171 / 104.
+With most creatures sleeping beyond the radius, remaining cost is dominated by
+non-AI systems, so the measured per-tick reduction is modest (~5-7%) while
+sleeping creatures still persist, replicate and appear in traces.
 Game-side hot paths now build per-tick AI target indexes instead of full kind
 scans per creature, snapshot wall colliders per system pass, memoize the pure
 tide lookup and avoid per-sample hash/trig work in collision checks, and use a
@@ -1232,7 +1276,10 @@ payload field hints, is advertised machine-readably in the `content` event's
    within 7; boars target nearest living player or wolf within 6; prey death
    destroys prey and emits `hunted` with no item drop; missing prey/targets and
    stale `EnemyBrain.targetEid` are handled gracefully; rabbit flees nearest
-   living player/wolf within 4 (ignores boars) or wanders.
+   living player/wolf within 4 (ignores boars) or wanders. When
+   `SURVIVAL_ACTIVE_RADIUS` is finite, only wildlife with a living player in the
+   same space within that radius of its pre-move position is simulated; sleeping
+   creatures keep their position and brain state untouched.
 
 Commands are drained by the kernel before systems run each tick.
 

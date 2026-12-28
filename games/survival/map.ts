@@ -29,6 +29,18 @@ function resolveWorldScale(): number {
   return value;
 }
 
+function resolveActiveRadius(): number {
+  const raw = process.env.SURVIVAL_ACTIVE_RADIUS;
+  if (raw === undefined) return Infinity;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(
+      `Invalid SURVIVAL_ACTIVE_RADIUS: ${JSON.stringify(raw)} (expected a finite number > 0)`,
+    );
+  }
+  return value;
+}
+
 function resolveSeed(name: string, raw: string | undefined, defaultValue: number): number {
   if (raw === undefined) return defaultValue;
   const value = Number(raw);
@@ -42,6 +54,14 @@ function resolveSeed(name: string, raw: string | undefined, defaultValue: number
 
 /** Uniform linear world scale factor from `SURVIVAL_WORLD_SCALE` (default 1). */
 export const WORLD_SCALE = resolveWorldScale();
+
+/**
+ * Wildlife active-AI radius from `SURVIVAL_ACTIVE_RADIUS` (default Infinity =
+ * disabled, every creature simulated every tick). When finite, a wildlife
+ * creature is only simulated on ticks where at least one living player is in
+ * the same space within this Euclidean distance.
+ */
+export const ACTIVE_RADIUS = resolveActiveRadius();
 
 export const MAP_WIDTH = Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
 export const MAP_HEIGHT = MAP_WIDTH;

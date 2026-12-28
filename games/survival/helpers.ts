@@ -246,6 +246,63 @@ export function listLivingEnemies(world: World): LivingEnemy[] {
   return result;
 }
 
+/**
+ * Living-player positions bucketed into a per-space spatial grid of cell size
+ * `radius`, built once per tick so wildlife active-radius checks stay local on
+ * large maps instead of scanning every player for every creature.
+ */
+export interface ActivePlayerIndex {
+  radius: number;
+  cellsBySpace: Map<string, Map<string, Vec2[]>>;
+}
+
+export function buildActivePlayerIndex(
+  world: World,
+  radius: number,
+): ActivePlayerIndex {
+  const cellsBySpace = new Map<string, Map<string, Vec2[]>>();
+  for (const player of listLivingPlayers(world)) {
+    const { x, y, space } = player.transform;
+    let cells = cellsBySpace.get(space);
+    if (!cells) {
+      cells = new Map();
+      cellsBySpace.set(space, cells);
+    }
+    const key = `${Math.floor(x / radius)},${Math.floor(y / radius)}`;
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = [];
+      cells.set(key, cell);
+    }
+    cell.push({ x, y });
+  }
+  return { radius, cellsBySpace };
+}
+
+/** Whether any indexed living player in `space` is within radius (<=) of (x, y). */
+export function hasActivePlayerNear(
+  index: ActivePlayerIndex,
+  space: string,
+  x: number,
+  y: number,
+): boolean {
+  const cells = index.cellsBySpace.get(space);
+  if (!cells) return false;
+  const radius = index.radius;
+  const cellX = Math.floor(x / radius);
+  const cellY = Math.floor(y / radius);
+  for (let gx = cellX - 1; gx <= cellX + 1; gx += 1) {
+    for (let gy = cellY - 1; gy <= cellY + 1; gy += 1) {
+      const cell = cells.get(`${gx},${gy}`);
+      if (!cell) continue;
+      for (const player of cell) {
+        if (Math.hypot(player.x - x, player.y - y) <= radius) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function nearestLivingEnemy(
   world: World,
   space: string,

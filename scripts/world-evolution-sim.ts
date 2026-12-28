@@ -14,6 +14,7 @@
  *   SURVIVAL_WORLD_SCALE  uniform linear scale 0.5..4 (default 1)
  *   SURVIVAL_MAP_SEED     default-island seed (default 0x15a1d0)
  *   SURVIVAL_ISLET_SEED   islet seed (default 0x15a1e7)
+ *   SURVIVAL_ACTIVE_RADIUS  wildlife active-AI radius > 0 (default disabled)
  *
  * Usage:
  *   pnpm tsx scripts/world-evolution-sim.ts --days 30 --players 4
@@ -148,6 +149,7 @@ export function usage(): string {
     "  SURVIVAL_WORLD_SCALE  Uniform linear world scale in 0.5..4 (default 1)",
     "  SURVIVAL_MAP_SEED     Non-negative integer seed for the default island (default 0x15a1d0)",
     "  SURVIVAL_ISLET_SEED   Non-negative integer seed for the islet (default 0x15a1e7)",
+    "  SURVIVAL_ACTIVE_RADIUS  Wildlife active-AI radius > 0 (default disabled/Infinity)",
     "",
     "Examples:",
     "  pnpm tsx scripts/world-evolution-sim.ts --days 30 --players 4",

@@ -71,6 +71,7 @@ import {
   applyDailyBoarsForSpace,
   applyDailyRabbitsForSpace,
   applyPlayerDeath,
+  buildActivePlayerIndex,
   buildTargetCandidateIndex,
   collectWallsBySpace,
   deterministicWanderDirection,
@@ -79,6 +80,7 @@ import {
   getIntent,
   getPlayerSpawnPoint,
   getWorldEntity,
+  hasActivePlayerNear,
   isFiniteNumber,
   moveWithEntityCollision,
   nearestLivingTargetFromIndex,
@@ -86,10 +88,12 @@ import {
   sanitizeEnemyBrain,
   setCooldowns,
   spawnNightWolves,
+  type ActivePlayerIndex,
   type AiTarget,
   type WallCollider,
 } from "./helpers.js";
 import {
+  ACTIVE_RADIUS,
   buildMapPayload,
   clamp,
   DEFAULT_SPACE,
@@ -614,6 +618,12 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     rabbit: rabbitIds,
   });
   const wallsBySpace = collectWallsBySpace(world);
+  // Optional active-radius LOD: disabled (Infinity) by default, so default
+  // behavior does no extra work. When enabled, the per-space player grid is
+  // built once and sleeping creatures are skipped before touching brain/AI.
+  const activePlayers: ActivePlayerIndex | null = Number.isFinite(ACTIVE_RADIUS)
+    ? buildActivePlayerIndex(world, ACTIVE_RADIUS)
+    : null;
 
   for (const eid of enemyIds) {
     if (!world.hasEntity(eid)) continue;
@@ -624,6 +634,12 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     if (!health || health.current <= 0) continue;
     let transform = world.getTransform(eid);
     if (!transform) continue;
+    if (
+      activePlayers !== null &&
+      !hasActivePlayerNear(activePlayers, transform.space, transform.x, transform.y)
+    ) {
+      continue;
+    }
     const map = resolveSpaceMap(transform.space);
 
     const rawBrain = world.getComponent(eid, EnemyBrain);
@@ -784,6 +800,12 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     if (!health || health.current <= 0) continue;
     const transform = world.getTransform(eid);
     if (!transform) continue;
+    if (
+      activePlayers !== null &&
+      !hasActivePlayerNear(activePlayers, transform.space, transform.x, transform.y)
+    ) {
+      continue;
+    }
     const map = resolveSpaceMap(transform.space);
     const rawBrain = world.getComponent(eid, EnemyBrain);
     const brain: EnemyBrainComponent = sanitizeEnemyBrain(rawBrain, transform);
