@@ -1,8 +1,9 @@
 import type { PlayerView } from "../src/contracts.js";
 import { CYCLE, tideAt } from "./environment.js";
 import { bounded, fields, near } from "./survival.js";
+import { BAG_LIMITS } from "./items.js";
 
-const SITE = { id: "crabs", x: 206, y: 415, capacity: 3 } as const;
+export const SITE = Object.freeze({ id: "crabs", x: 206, y: 415, capacity: 3 });
 const TIDE = CYCLE / 2;
 const HALF_WINDOW = 120;
 
@@ -48,7 +49,7 @@ export function createCoast(tick: number, saved?: object) {
       if (!near(player, SITE)) return "too_far";
       if (now >= windowStart(now) + 2 * HALF_WINDOW) return "high_tide";
       if (!remaining) return "depleted";
-      if (bag.crab >= 1) return "bag_full";
+      if (bag.crab >= BAG_LIMITS.crab) return "bag_full";
       remaining--;
       bag.crab++;
       return "ok";

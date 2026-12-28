@@ -57,6 +57,11 @@ export function afterRain(seed: number, from: number, amount: number): number {
 const TIDE = CYCLE / 2;
 const TURN = TIDE / 2;
 
+/** Structures must stay dry even at the highest tide. */
+export function permanentLand(point: { x: number; y: number }): boolean {
+  return terrainAt(point, TURN) === "land";
+}
+
 export function tideAt(tick: number) {
   const elapsed = tick % TIDE;
   const progress = Math.min(elapsed, TIDE - elapsed);

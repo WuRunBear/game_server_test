@@ -1,9 +1,10 @@
 import type { Action, PlayerView } from "../src/contracts.js";
 import { afterRain, rainTicks } from "./environment.js";
-import { BAG_SIZE, bounded, fields, near } from "./survival.js";
+import { bounded, fields, near } from "./survival.js";
+import { BAG_LIMITS } from "./items.js";
 
-const SHELTER = { id: "shelter", x: 510, y: 425, required: 4, capacity: 4, radius: 32 };
-const GARDEN = { id: "garden", x: 335, y: 425 };
+export const SHELTER = Object.freeze({ id: "shelter", x: 510, y: 425, required: 4, capacity: 4, radius: 32 });
+export const GARDEN = Object.freeze({ id: "garden", x: 335, y: 425 });
 const RAIN_PER_DRINK = 100;
 const MAX_RAIN = SHELTER.capacity * RAIN_PER_DRINK;
 const YIELD = 3;
@@ -96,7 +97,7 @@ export function createHomestead(seed: number, tick: number, saved?: object) {
       if (name === "gather" && target === GARDEN.id) {
         if (!near(player, GARDEN)) return "too_far";
         if (!state.plot || garden(now).stage !== "ripe") return "not_ripe";
-        if (bag.berries >= BAG_SIZE) return "bag_full";
+        if (bag.berries >= BAG_LIMITS.berries) return "bag_full";
         bag.berries++;
         if (--state.plot.unpicked === 0) state.plot = null;
         return "ok";

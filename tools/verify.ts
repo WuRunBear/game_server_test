@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { island } from "../game/island.js";
+import type { IslandEntity } from "../game/objects.js";
 import type { Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
@@ -69,16 +70,16 @@ async function joinIsland(port: number, previous?: Identity) {
       if (frame.snapshot.tick > afterTick) return frame;
     }
   }
-  async function act(name: string, target?: string) {
-    send({ type: "act", seq: ++seq, name, target });
+  async function act(name: string, target?: string, item?: string) {
+    send({ type: "act", seq: ++seq, name, target, item });
     let result = await read();
     while (result.type === "state") result = await read();
     assert.equal(result.type, "result");
     assert.equal(result.seq, seq);
     return result;
   }
-  async function perform(name: string, target?: string) {
-    const result = await act(name, target);
+  async function perform(name: string, target?: string, item?: string) {
+    const result = await act(name, target, item);
     assert.equal(result.code, "ok", `操作 ${name} ${target ?? ""} 未成功，收到 ${result.code}`);
     return result.tick;
   }
@@ -273,11 +274,44 @@ async function crabSoup(team: Team) {
   for (const view of [seen, fed]) assert.equal(shared(view.snapshot).pot.remaining, 1);
   console.log("两人回营生火，A 煮蟹汤。模拟停机 10 秒后，B 喝下一份，饱食度增加，锅里还剩一份。");
 
-  for (const client of await reunite([chef, diner], 60)) {
+  const rested = await reunite([chef, diner], 60);
+  for (const client of rested) {
     const expired = shared(client.snapshot).pot;
     assert(expired.stage === "empty" && expired.remaining === 0);
   }
   console.log("再模拟停机 60 秒，剩汤已变质，重启后两人都看到空锅。");
+  return rested;
+}
+
+async function stockpile([a, b]: Team) {
+  const entity = (view: Snapshot) => view.entities?.[0] as IslandEntity | undefined;
+  await Promise.all([a.walkTo(400, 450), b.walkTo(400, 450)]);
+  await Promise.all([a.perform("gather", "driftwood"), b.perform("gather", "driftwood")]);
+  const dropped = await b.perform("drop", undefined, "wood");
+  const gift = entity((await a.state(dropped)).snapshot);
+  assert(gift?.kind === "drop" && gift.item === "wood");
+  await a.perform("pickup", gift.id);
+  await a.walkTo(400, 485);
+  const built = await a.perform("build", "chest");
+  const chest = entity((await b.state(built)).snapshot);
+  assert(chest?.kind === "chest" && !("contents" in chest) && chest.used === 0);
+  const deposited = await a.perform("deposit", chest.id, "berries");
+  assert.equal(entity((await a.state(deposited)).snapshot)?.id, chest.id);
+  console.log("B 放下木柴，A 拾起后到空地建箱并存入一颗浆果。B 能看到木箱，走近前看不到内容。");
+
+  const [builder, visitor] = await reunite([a, b], 60);
+  const saved = entity(builder.snapshot);
+  assert(saved?.kind === "chest" && saved.id === chest.id && saved.used === 1);
+  assert.deepEqual(saved.contents, [{ item: "berries", count: 1 }]);
+  await visitor.walkTo(400, 485);
+  const taken = await visitor.perform("withdraw", chest.id, "berries");
+  assert.equal((await visitor.state(taken)).self.berries, visitor.self.berries + 1);
+  assert.equal((await builder.act("withdraw", chest.id, "berries")).code, "no_item");
+  const dismantled = await visitor.perform("dismantle", chest.id);
+  const end = await visitor.state(dismantled);
+  assert.equal(end.self.wood, 2);
+  assert.deepEqual(end.snapshot.entities, []);
+  console.log("重启后 B 取走浆果，A 无法重复领取。B 拆除空箱，收回两份木柴。");
 }
 
 try {
@@ -285,7 +319,8 @@ try {
   const survivors = await survive();
   const builders = await settle(survivors);
   const gardeners = await harvest(builders);
-  await crabSoup(gardeners);
+  const cooks = await crabSoup(gardeners);
+  await stockpile(cooks);
 } catch (error) {
   console.error("荒岛验收失败。", signal.aborted ? "等待超时" : error instanceof assert.AssertionError ? error.message : "服务或通信异常");
   process.exitCode = 1;

@@ -18,7 +18,9 @@
 
 按 B 或点背包物品，选一份物资放在脚下。用另一个角色点击地面标记走近拾取。同一地点有多件物品时，可从列表选择。试着在两次操作之间关服再启动，物品还在原地。
 
-只想看自动验收可运行 `pnpm verify`。它启动两个真实 WebSocket 客户端，验证争采、进食饮水、无人再生、重启续玩、共同守夜、跨重启续建、雨水收集、播种、争抢最后一颗熟果、赶海和分食蟹汤。每次都用临时目录和随机端口，退出时清理。
+想留物资给之后登岛的人，可以拾两份柴，走到浮木堆以南约 35 单位的空地，在背包中选「共享木箱」建箱。存入一颗浆果，用另一个角色点击箱子走近取出。所有玩家都能使用木箱，也能把空箱拆成两份木柴。
+
+只想看自动验收可运行 `pnpm verify`。它启动两个真实 WebSocket 客户端，验证争采、进食饮水、无人再生、重启续玩、共同守夜、跨重启续建、雨水收集、播种、争抢最后一颗熟果、赶海、分食蟹汤、交换木柴和跨重启存取木箱。每次都用临时目录和随机端口，退出时清理。
 
 `pnpm play` 是本机演示工具，固定使用 5173 提供单个 HTML 文件、3000 运行荒岛世界，只读取 `SAVE_DIR`。客户端也可单独打开 `client/island.html`，填写本机服务的端口与世界名。客户端只使用公开协议。服务端可以单独部署，无需安装客户端。
 
@@ -114,6 +116,10 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 | `{"type":"act","seq":12,"name":"serve","target":"camp"}` | 喝下一份汤，恢复 45 饱食、15 水分和 20 保暖值 |
 | `{"type":"act","seq":13,"name":"drop","item":"wood"}` | 将一份木柴放在当前陆地位置 |
 | `{"type":"act","seq":14,"name":"pickup","target":"e1"}` | 拾取视野中 ID 为 e1 的物品 |
+| `{"type":"act","seq":15,"name":"build","target":"chest"}` | 在脚下消耗两份木柴建造共享木箱 |
+| `{"type":"act","seq":16,"name":"deposit","target":"e2","item":"berries"}` | 存一份浆果到木箱 e2 |
+| `{"type":"act","seq":17,"name":"withdraw","target":"e2","item":"berries"}` | 从木箱 e2 取一份浆果 |
+| `{"type":"act","seq":18,"name":"dismantle","target":"e2"}` | 拆除空箱并收回两份木柴 |
 
 - 离散操作使用独立于 move 的递增正整数 seq。操作按到达顺序立即结算，以最近一帧坐标判定，重连时序号重置。`name` 和可选的 `target`、`item` 限 1 至 64 位英文字母、数字、下划线或短横线。
 - 仅请求方收到 `{"type":"result","seq":1,"tick":20,"code":"ok"}`。同一连接已处理的序号不能重试，即使操作被玩法拒绝。重复序号返回 `stale_action`，空世界返回 `no_game`。其他结果有 `invalid_action`、`invalid_target`、`too_far`、`depleted`、`bag_full`、`no_food`、`not_hungry`、`not_thirsty`。
@@ -121,13 +127,17 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 - 果丛、泉眼、浮木堆耗尽 100 帧后补满，即使无人在线。抢最后一份的两人仅第一人成功。果园、雨水和蟹群各有独立的生长或补充条件。
 - 每天 1200 帧，白天 40 秒、夜间 20 秒。公开状态 `phase` 为 `day` 或 `night`，`nextPhaseAt` 为切换时刻。共享营地 `camp` 含 id、坐标、熄灭时刻 `litUntil` 和守夜成功次数 `dawns`。每次黎明时火仍燃烧，全岛增加一次成功记录。恰好熄灭不计，未点燃时 `litUntil` 为 null。没有木柴返回 `no_wood`，超出燃料上限返回 `fire_full`，均不扣物品。
 
-### 视野和地面物品
+### 视野、地面物品和共享木箱
 
 荒岛的 `welcome` 和每帧 `state` 都按观察者生成完整的局部视图。`snapshot.onlineCount` 是在线总人数。`snapshot.players` 和 `snapshot.entities` 只含距离本人不超过 160 的在线角色和动态物体。每帧以新列表为准，用 ID 关联，离开视野不代表已下线或销毁。天气、固定设施和蟹群仍通过共享的 `snapshot.game.state` 获取。
 
 地面物品示例为 `{"kind":"drop","id":"e1","x":400,"y":400,"item":"wood"}`。浆果 `berries`、木柴 `wood`、螃蟹 `crab` 每次转移一份。地面物品对所有人开放，涨潮和所有人离线都不会清除。ID 存档后不复用。拾取由服务端检查距离与背包容量，争抢同一件时先到先得。
 
 物品类型有误返回 `invalid_item`，缺货为 `no_item`，水中放置为 `not_on_land`。脚下 20 单位内已有 32 件或全岛达到 4096 件时返回 `ground_full`。超出视野或已被取走返回 `not_found`，视野内超过交互距离返回 `too_far`。拒绝操作不会扣除物品。
+
+木箱计入动态物体总数。建箱位置必须在最高潮时仍是陆地，离固定资源点、营火、果园、雨棚和其他木箱均超过 24 单位。选址不合适返回 `not_on_land` 或 `occupied`。木箱不阻挡行走。
+
+木箱远看为 `{"id":"e2","kind":"chest","x":400,"y":485,"capacity":8,"used":1}`。在 20 单位内才会附带 `contents`，如 `[{"item":"berries","count":1}]`。空箱近看为 `contents: []`。三种物资共用 8 份容量，每次存取一份，满箱返回 `chest_full`。拆箱时若仍有物品返回 `not_empty`，若拆除者的背包装不下两份木柴返回 `bag_full`，两种情况下箱子都保留。木箱归全岛共享，角色离线或倒下都不影响库存。
 
 ### 天气、海岸与潮汐
 
@@ -170,7 +180,7 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 | `src/contracts.ts` | 区分公开视图、私有存档和连接操作 |
 | `src/world.ts` | 同步执行身份绑定、输入校验、移动和时间推进 |
 | `src/space.ts` | 按 64 单位网格索引实体，再按圆形半径精确筛选 |
-| `game/objects.ts` | 动态物体、交互、局部视图和存档校验 |
+| `game/items.ts`、`game/objects.ts` | 背包容量、物资转移、动态物体、局部视图和存档校验 |
 | `src/storage.ts` | 存档独占、校验、排队和原子文件替换 |
 | `src/transport.ts` | 解析消息、绑定连接、广播公开快照 |
 | `src/server.ts` | 按顺序读档、监听、驱动世界、保存和关服 |
@@ -181,6 +191,6 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 | `client/island.html` | 可独立运行的试玩客户端，只通过 WebSocket 连接 |
 | `tools/play.ts`、`tools/verify.ts` | 本机试玩启动器和双客户端验收 |
 
-`test/server.test.ts` 用 Node 自带的 WebSocket 客户端连接真实服务，验证两人互见、无人推进、断线重连、重启恢复、双世界隔离和慢存档。其余测试分别覆盖内核、文件和协议边界。
+`test/server.test.ts` 和 `test/entities-server.test.ts` 用 Node 自带的 WebSocket 客户端连接真实服务，验证两人互见、进出视野、竞争拾取、共用箱子、无人推进、断线重连、重启恢复、双世界隔离和慢存档。其余测试分别覆盖内核、文件和协议边界。
 
 玩法通过 `Scenario.create` 为每个世界创建独立的规则实例。内核管理会话、移动、时间和存档边界，`game/island.ts` 定义荒岛角色、资源和交互。测试可直接推进逻辑帧，不用等候真实时间。

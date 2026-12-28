@@ -50,6 +50,17 @@ export class EntitySpace<T extends Located> {
     this.attach(key(copy.x, copy.y), copy);
   }
 
+  replace(entity: T): boolean {
+    const copy = { ...entity };
+    const previous = this.entities.get(copy.id);
+    if (!previous) return false;
+    checkPosition(copy.x, copy.y);
+    this.detach(key(previous.x, previous.y), previous);
+    this.entities.set(copy.id, copy);
+    this.attach(key(copy.x, copy.y), copy);
+    return true;
+  }
+
   move(id: string, point: Point): boolean {
     const entity = this.entities.get(id);
     if (!entity) return false;

@@ -1,11 +1,12 @@
 import type { Scenario } from "../src/contracts.js";
 import { CYCLE, DAY, terrainAt, tideAt, weatherAt, weatherSeed } from "./environment.js";
-import { createHomestead } from "./homestead.js";
+import { createHomestead, GARDEN, SHELTER } from "./homestead.js";
 import { createCamp } from "./camp.js";
-import { createCoast } from "./coast.js";
+import { createCoast, SITE as CRAB_SITE } from "./coast.js";
+import { BAG_LIMITS } from "./items.js";
 import { createObjects, VIEW_RADIUS } from "./objects.js";
 import {
-  BAG_SIZE, INTERVAL, RANGE, bounded, fields, live, near, survivor, type Point, type Survivor,
+  CAMP, INTERVAL, RANGE, bounded, fields, live, near, survivor, type Point, type Survivor,
 } from "./survival.js";
 
 const REGROW = 100;
@@ -52,10 +53,10 @@ function restore(saved: object, tick: number, players: Map<string, Survivor>, no
   for (const p of state.players) {
     if (!fields(p, ...keys) || !expected.delete(p.id) ||
         !bounded(p.hunger, 0, 100) || !bounded(p.thirst, 0, 100) ||
-        !bounded(p.health, 1, 100) || !bounded(p.berries, 0, BAG_SIZE) ||
-        (version >= 4 && !bounded(p.crab, 0, 1)) ||
+        !bounded(p.health, 1, 100) || !bounded(p.berries, 0, BAG_LIMITS.berries) ||
+        (version >= 4 && !bounded(p.crab, 0, BAG_LIMITS.crab)) ||
         (version >= 3 && !bounded(p.warmth, 0, 100)) ||
-        (version >= 2 && (!bounded(p.wood, 0, BAG_SIZE) || !bounded(p.deaths, 0, Math.floor(tick / 20)))) ||
+        (version >= 2 && (!bounded(p.wood, 0, BAG_LIMITS.wood) || !bounded(p.deaths, 0, Math.floor(tick / 20)))) ||
         !bounded(p.elapsed, 0, Math.min(tick, version >= 3 ? INTERVAL - 1 : 19))) {
       throw new Error("Invalid island survivor");
     }
@@ -103,7 +104,7 @@ export const island = {
     const camp = createCamp(tick, state?.camp, state?.pot);
     const home = createHomestead(seed, tick, state?.home);
     const coast = createCoast(tick, state?.coast);
-    const objects = createObjects(state?.objects);
+    const objects = createObjects([...nodes, CAMP, SHELTER, GARDEN, CRAB_SITE], state?.objects);
 
     function advanceEmpty(from: number, to: number): void {
       if (from !== tick || !Number.isSafeInteger(to) || to < from) throw new Error("Invalid island time range");
@@ -161,7 +162,7 @@ export const island = {
         if (node.remaining === 0) return "depleted";
         if (name === "gather") {
           const item = node.kind === "bush" ? "berries" : "wood";
-          if (p[item] >= BAG_SIZE) return "bag_full";
+          if (p[item] >= BAG_LIMITS[item]) return "bag_full";
           p[item]++;
         } else {
           if (p.thirst === 100) return "not_thirsty";

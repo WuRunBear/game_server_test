@@ -11,7 +11,7 @@ import { FileStore } from "../src/storage.js";
 
 type Identity = { playerId: string; token: string };
 type Scene = Snapshot & { onlineCount: number; entities: (EntityView & { item?: string })[] };
-type View = { snapshot: Scene; self: { berries: number } };
+type View = { snapshot: Scene; self: { berries: number; wood: number } };
 type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View)
   | { type: "result"; seq: number; tick: number; code: string } | { type: "error"; code: string };
 
@@ -34,8 +34,8 @@ async function connect(port: number, signal: AbortSignal, previous?: Identity) {
   const hello = await read();
   assert.equal(hello.type, "welcome");
   if (previous) assert(hello.playerId === previous.playerId && hello.token === previous.token);
-  const ownX = (s: Scene) => s.players.find(p => p.id === hello.playerId)!.x;
-  let x = ownX(hello.snapshot), seq = 0;
+  const position = (s: Scene) => s.players.find(p => p.id === hello.playerId)!;
+  let scene = hello.snapshot, seq = 0;
   async function state(after = -1) {
     for (;;) {
       const frame = await read();
@@ -51,14 +51,12 @@ async function connect(port: number, signal: AbortSignal, previous?: Identity) {
     assert.equal(reply.seq, seq);
     return reply;
   }
-  async function walk(goal: number) {
+  async function walk(goalX: number, goalY = 400) {
     for (;;) {
-      const from = x;
-      send({ type: "move", seq: ++seq, x: Math.sign(goal - x), y: 0 });
-      let frame = await state();
-      while (ownX(frame.snapshot) === from) frame = await state();
-      x = ownX(frame.snapshot);
-      if (x === goal) return frame.snapshot;
+      const { x, y } = position(scene);
+      if (x === goalX && y === goalY) return scene;
+      send({ type: "move", seq: ++seq, x: Math.sign(goalX - x), y: x === goalX ? Math.sign(goalY - y) : 0 });
+      do { scene = (await state()).snapshot; } while (position(scene).x === x && position(scene).y === y);
     }
   }
   return { ...hello, state, act, walk };
@@ -68,16 +66,18 @@ async function fixture(t: TestContext) {
   const root = resolve(tmpdir());
   const dir = await mkdtemp(join(root, "island-entities-"));
   let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  let clock = Date.now();
   t.after(async () => {
     try { await server?.close(); } finally {
       assert.equal(dirname(resolve(dir)), root);
       await rm(dir, { recursive: true, force: true });
     }
   });
-  return async (first?: Identity, second?: Identity) => {
+  return async (first?: Identity, second?: Identity, offlineMs = 0) => {
     await server?.close();
+    clock += offlineMs;
     const worldId = "nearby";
-    server = await startServer({ worldId, store: new FileStore(dir, worldId), scenario: island, port: 0 });
+    server = await startServer({ worldId, store: new FileStore(dir, worldId), scenario: island, port: 0, now: () => clock });
     return [await connect(server.port, t.signal, first), await connect(server.port, t.signal, second)] as const;
   };
 }
@@ -136,3 +136,61 @@ test("drops respect each observer's radius and can be picked up exactly once acr
     }
     assert.equal((await restored[0].act(pickup)).code, "not_found");
   });
+
+test("a shared chest hides its contents at range and returns its materials only once", { timeout: 15000 }, async t => {
+  const boot = await fixture(t);
+  const [a, b] = await boot();
+  const gather = { name: "gather", target: "driftwood" };
+  const build = { name: "build", target: "chest" };
+  await Promise.all([a, b].map(async client => {
+    await client.walk(400, 450);
+    assert.equal((await client.act(gather)).code, "ok");
+  }));
+  const gift = await b.act({ name: "drop", item: "wood" });
+  assert.equal(gift.code, "ok");
+  const [wood] = (await a.state(gift.tick)).snapshot.entities;
+  assert(wood && wood.kind === "drop");
+  assert.equal((await a.act({ name: "pickup", target: wood.id })).code, "ok");
+  assert.equal((await a.act(build)).code, "occupied");
+  await a.walk(400, 485);
+  assert.equal((await a.act(build)).code, "ok");
+  const built = await a.state();
+  const [box] = built.snapshot.entities;
+  assert(box?.id && built.self.wood === 0);
+  const empty = { id: box.id, kind: "chest", x: 400, y: 485, capacity: 8, used: 0 };
+  assert.deepEqual(box, { ...empty, contents: [] });
+
+  // The driftwood pile replenishes during five seconds of simulated downtime.
+  const [builder, helper] = await boot(a, b, 5000);
+  assert.deepEqual(helper.snapshot.entities, [empty]);
+  assert.equal((await helper.act(gather)).code, "ok");
+  const deposit = { name: "deposit", target: box.id, item: "wood" };
+  const withdraw = { ...deposit, name: "withdraw" };
+  const dismantle = { name: "dismantle", target: box.id };
+  assert.equal((await helper.act(deposit)).code, "too_far");
+  await helper.walk(400, 465);
+  const stored = await helper.act(deposit);
+  assert.equal(stored.code, "ok");
+  const closed = { ...empty, used: 1 };
+  const open = { ...closed, contents: [{ item: "wood", count: 1 }] };
+  const near = await helper.state(stored.tick);
+  assert.equal(near.self.wood, 0);
+  assert.deepEqual(near.snapshot.entities, [open]);
+  assert.deepEqual((await builder.state(stored.tick)).snapshot.entities, [open]);
+  assert.equal((await builder.act(dismantle)).code, "not_empty");
+  assert.deepEqual((await helper.walk(400, 460)).entities, [closed]);
+  assert.equal((await helper.act(withdraw)).code, "too_far");
+
+  const [owner, partner] = await boot(builder, helper);
+  assert.deepEqual(owner.snapshot.entities, [open]);
+  assert.deepEqual(partner.snapshot.entities, [closed]);
+  assert.deepEqual((await partner.walk(400, 465)).entities, [open]);
+  const results = await Promise.all([owner.act(withdraw), partner.act(withdraw)]);
+  assert.deepEqual(results.map(r => r.code).sort(), ["no_item", "ok"]);
+  assert.equal((await partner.act(dismantle)).code, "ok");
+  assert.equal((await owner.act(dismantle)).code, "not_found");
+  const restored = await boot(owner, partner);
+  for (const player of restored) assert.deepEqual(player.snapshot.entities, []);
+  assert.equal(restored[0].self.wood, Number(results[0].code === "ok"));
+  assert.equal(restored[1].self.wood, 2 + Number(results[1].code === "ok"));
+});

@@ -19,7 +19,7 @@ test("every carried item can be left for someone else, and rejected actions cons
     assert.equal(game.act(0, a, { ...drop, target: "b" }), "invalid_target");
     assert.equal(game.act(0, a, drop), "ok");
     assert.equal(game.act(0, a, drop), "no_item");
-    const target = game.nearby(a, 0).find(obj => obj.item === item)!.id;
+    const target = game.nearby(a, 0).find(obj => obj.kind === "drop" && obj.item === item)!.id;
     const pickup = { seq: 2, name: "pickup", target };
     const before = game.save();
     assert.equal(game.act(0, { ...b, x: 580 }, pickup), "not_found");
@@ -106,4 +106,89 @@ test("world projections respect the session lifecycle and never return saved pla
   assert.throws(() => new World("bad", undefined, {
     id: "bad", create: () => ({ ...start(), viewRadius: NaN }),
   }), /radius/);
+});
+
+const site = { ...a, y: 485 };
+const build = { seq: 1, name: "build", target: "chest" };
+const dismantle = { seq: 1, name: "dismantle", target: "e1" };
+const box = { id: "e1", kind: "chest", x: site.x, y: site.y, wood: 0, berries: 0, crab: 0 };
+
+test("a chest requires year-round dry land and clearance from all structures and resources", () => {
+  const saved = start().save();
+  for (const player of saved.players) player.wood = 2;
+  const game = start(saved);
+  assert.equal(start().act(0, site, build), "no_wood");
+  assert.equal(game.act(0, { ...a, x: 206, y: 415 }, build), "not_on_land");
+  assert.equal(game.act(0, { ...a, x: 0 }, build), "not_on_land");
+  assert.equal(game.act(0, site, { ...build, item: "wood" }), "invalid_item");
+  const { nodes, garden, camp, shelter } = game.view();
+  for (const { x, y } of [...nodes, garden, camp, shelter]) {
+    assert.equal(game.act(0, { id: a.id, x, y }, build), "occupied");
+  }
+  assert.deepEqual(game.save(), saved);
+  assert.equal(game.act(0, site, build), "ok");
+  assert.equal(game.act(0, { ...site, id: b.id, x: 424 }, build), "occupied");
+  assert.equal(game.personal(b.id).wood, 2);
+  assert.equal(game.act(0, { ...site, id: b.id, x: 425 }, build), "ok");
+  assert.deepEqual(game.save().objects.entries, [box, { ...box, x: 425, id: "e2" }]);
+  assert.deepEqual(start(game.save()).save(), game.save());
+});
+
+test("mixed supplies share one capacity, views are detached, and failures never consume items", () => {
+  const saved = start().save();
+  for (const p of saved.players) Object.assign(p, { wood: 3, crab: 1, berries: 3 });
+  const game = start(saved);
+  const deposit = (id: string, item: string) =>
+    game.act(0, { ...site, id }, { seq: 1, name: "deposit", target: "e1", item });
+  assert.equal(game.act(0, site, build), "ok");
+  for (const item of ["wood", "berries", "berries", "berries", "crab"]) assert.equal(deposit(a.id, item), "ok");
+  for (const item of ["wood", "berries", "crab"]) assert.equal(deposit(b.id, item), "ok");
+  const before = game.save();
+  const [view] = game.nearby(site, 0);
+  assert(view?.kind === "chest" && view.contents);
+  assert.deepEqual(view.contents, [
+    { item: "berries", count: 4 }, { item: "wood", count: 2 }, { item: "crab", count: 2 },
+  ]);
+  view.contents[0]!.count = 0;
+  assert.equal(deposit(b.id, "wood"), "chest_full");
+  assert.equal(deposit(b.id, "__proto__"), "invalid_item");
+  assert.equal(game.act(0, site, { ...dismantle, name: "deposit" }), "invalid_item");
+  assert.equal(game.act(0, site, { ...dismantle, name: "pickup" }), "invalid_target");
+  assert.equal(game.act(0, site, dismantle), "not_empty");
+  assert.deepEqual(game.save(), before);
+  const restored = start(before);
+  const withdraw = { seq: 1, name: "withdraw", target: "e1", item: "crab" };
+  assert.equal(restored.act(0, site, withdraw), "ok");
+  assert.equal(restored.act(0, site, withdraw), "bag_full");
+  const [remaining] = restored.nearby(site, 0);
+  assert(remaining?.kind === "chest" && remaining.used === 7);
+  assert.deepEqual(remaining.contents?.find(it => it.item === "crab"), { item: "crab", count: 1 });
+  assert.equal(restored.personal(a.id).crab, 1);
+  assert.deepEqual(game.save(), before);
+});
+
+test("dismantling needs space for the entire refund and cannot be replayed", () => {
+  const saved = start().save();
+  for (const p of saved.players) p.wood = 3;
+  const game = start(saved);
+  assert.equal(game.act(0, site, build), "ok");
+  const other = { ...site, id: b.id };
+  assert.equal(game.act(0, other, dismantle), "bag_full");
+  assert.equal(game.personal(b.id).wood, 3);
+  assert.equal(game.act(0, site, dismantle), "ok");
+  assert.equal(game.personal(a.id).wood, 3);
+  assert.equal(game.act(0, site, dismantle), "not_found");
+  assert.equal(game.act(0, site, build), "ok");
+  assert.equal(game.act(0, site, dismantle), "not_found");
+  assert.equal(game.nearby(site, 0)[0]!.id, "e2");
+});
+
+test("corrupt chest placement, inventory and derived fields fail closed", () => {
+  const load = (entries: object[]) => start({ ...start().save(), objects: { entries, nextId: 3 } });
+  for (const change of [
+    { x: 400, y: 450 }, { x: 206, y: 415 }, { wood: -1 }, { crab: 0.1 }, { wood: 9 },
+    { wood: 3, crab: 3, berries: 3 }, { used: 0 }, { contents: [] }, { capacity: 16 }, { berries: undefined },
+  ]) assert.throws(() => load([{ ...box, ...change }]), /island/);
+  assert.throws(() => load([box, { ...box, id: "e2", x: 424 }]), /island/);
+  assert.deepEqual(load([box]).save().objects.entries, [box]);
 });

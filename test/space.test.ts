@@ -56,7 +56,27 @@ test("external records and query results cannot corrupt the index or inject fiel
   assert.deepEqual(space.nearby(origin, 0), []);
 });
 
-test("invalid additions, moves and queries leave both lookup methods unchanged", () => {
+test("replacement swaps whole records without reordering them or retaining caller references", () => {
+  const space = new EntitySpace<Entity & { note?: string }>();
+  assert.equal(space.replace(origin), false);
+  assert.equal(space.size, 0);
+  space.add({ ...origin, note: "old" });
+  space.add(corner);
+  const update = space.get("a");
+  assert.ok(update);
+  update.value++;
+  assert.ok(space.replace(update));
+  Object.assign(update, corner);
+  assert.deepEqual(space.nearby(origin, 0), [{ ...origin, note: "old", value: 8 }]);
+
+  const moved = { ...origin, x: WORLD_SIZE, value: 9 };
+  assert.ok(space.replace(moved));
+  assert.deepEqual(space.nearby(origin, 0), []);
+  assert.deepEqual(space.nearby(moved, 0), [moved]);
+  assert.deepEqual(space.all(), [moved, corner]);
+});
+
+test("invalid additions, moves, replacements and queries leave both lookup methods unchanged", () => {
   const space = new EntitySpace<Entity>();
   space.add(origin);
   for (const id of ["", "  ", "a"]) assert.throws(() => space.add({ ...corner, id }));
@@ -64,6 +84,7 @@ test("invalid additions, moves and queries leave both lookup methods unchanged",
     for (const point of [{ ...corner, x: invalid }, { ...corner, y: invalid }]) {
       assert.throws(() => space.add(point), RangeError);
       assert.throws(() => space.move("a", point), RangeError);
+      assert.throws(() => space.replace({ ...point, id: "a" }), RangeError);
       assert.throws(() => space.nearby(point, 10), RangeError);
     }
   }
@@ -86,7 +107,7 @@ test("circle queries include exact boundaries across cells and exclude box corne
   assert.deepEqual(ids(space.nearby({ x: 0, y: 64 }, 64)), ["middle", "nw", "sw"]);
 });
 
-test("seeded additions, moves and removals agree with a full scan", () => {
+test("seeded additions, moves, replacements and removals agree with a full scan", () => {
   const space = new EntitySpace<Entity>();
   const model = new Map<string, Entity>();
   let seed = 123456;
@@ -105,6 +126,10 @@ test("seeded additions, moves and removals agree with a full scan", () => {
     } else if (random() < 0.25) {
       assert.ok(space.remove(id));
       model.delete(id);
+    } else if (random() < 0.5) {
+      const replacement = { id, ...point(), value: i };
+      assert.ok(space.replace(replacement));
+      model.set(id, replacement);
     } else {
       const next = point();
       assert.ok(space.move(id, next));

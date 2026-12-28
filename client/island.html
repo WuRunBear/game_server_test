@@ -45,19 +45,31 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 #bag .caught{background:#ffdf83;box-shadow:0 0 0 2px #ffdf83;border-radius:7px}
 #inventory:not([hidden]){position:absolute;inset:0;display:grid;place-items:center;background:#0b343f55;z-index:1}
 #pack{position:relative;width:min(345px,95%);max-height:92%;overflow:auto;overscroll-behavior:contain;pointer-events:auto;padding:15px}
-#pack h2,#pack h3,#pockets,.lootRow{display:flex;align-items:center;gap:8px;margin:0}
-#pack h2,#pack h3{justify-content:space-between;font-size:18px}
+#pack h2,#pack h3,#pockets,.lootRow,.storeLine{display:flex;align-items:center;gap:8px;margin:0}
+#pack h2{font-size:15px}
+#pack h3{justify-content:space-between}
 #pack h3{border-top:1px dashed #b8b898;margin-top:14px;padding:11px 0 6px;font-size:14px}
 #pack small{font-size:12px;color:#496760}
 #pack button{border:0;border-radius:9px;background:#22695a;color:#fff9e4;padding:7px 12px}
 #pack button:disabled{opacity:.55;cursor:default}
-#pack #fold{background:#eeecd3;color:var(--ink);font-size:22px;line-height:1;padding:5px 10px}
+#pack #fold{margin-left:auto;background:#eeecd3;color:var(--ink);font-size:22px;line-height:1;padding:5px 10px}
+#pack [aria-pressed=false]{color:var(--ink);background:#e7ebce}
+#pack #buildChest,#pack #dismantle{margin:12px 0 6px;width:100%}
+#pack #dismantle{background:#915130}
+#pack #backToBoxes{background:none;color:#206b5c;padding:8px 0}
+#boxSummary{display:flex;align-items:center;justify-content:space-between;margin:8px 0}
+.storeLine{border-top:1px dashed #ccbe9b;padding:8px 0;gap:5px}
+.storeLine span{flex:1}
+.storeLine small{display:block}
+#pack .storeLine button{padding:8px}
+#pack .storeLine button:last-child{background:#345d76}
+#pack #storageNote{display:block;min-height:18px}
 #pockets{margin:12px 0 9px}
 #pockets button{display:grid;place-items:center;flex:1;padding:6px 1px;color:var(--ink);background:#e7ebce;border:2px solid transparent}
 #pockets button[aria-pressed=true]{border-color:#ca903a;background:#ffde84}
 #pockets canvas{width:31px;height:31px}
 #pack #discard{width:100%;background:#915130}
-#loose{max-height:min(174px,30dvh);overflow:auto}
+#loose,#boxes{max-height:min(174px,30dvh);overflow:auto}
 .lootRow{padding:5px 2px}
 .lootRow button{margin-left:auto}
 #mission{right:18px;top:18px;width:214px}
@@ -191,7 +203,12 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 </div>
 <div id="inventory" class="live" hidden>
  <section class="panel" id="pack" role="dialog" aria-labelledby="packTitle">
-   <h2 id="packTitle">我的背包<button id="fold" aria-label="收起背包">×</button></h2>
+   <h2 id="packTitle">
+     <button id="bagTab" aria-pressed="true">我的背包</button>
+     <button id="boxTab" aria-pressed="false">共享木箱</button>
+     <button id="fold" aria-label="收起背包">×</button>
+   </h2>
+   <div id="bagPage">
    <div id="pockets">
      <button data-item="berries"><canvas data-icon="berry"></canvas>浆果<small id="stock-berries"></small></button>
      <button data-item="wood"><canvas data-icon="wood"></canvas>木柴<small id="stock-wood"></small></button>
@@ -200,6 +217,21 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
    <button id="discard"></button>
    <h3>附近的物品<small>拾取时会自动走近</small></h3>
    <div id="loose"></div>
+   </div>
+   <div id="boxPage" hidden>
+     <div id="browse">
+       <button id="buildChest">在脚下造木箱 · 需 2 份木柴</button>
+       <small id="buildHelp"></small>
+       <h3>附近的木箱<small>全岛可存取，也可拆空箱</small></h3>
+       <div id="boxes"></div>
+     </div>
+     <div id="opened" hidden>
+       <div id="boxSummary"><button id="backToBoxes">‹ 附近木箱</button><b id="boxUsed"></b></div>
+       <div id="transfers"></div>
+       <button id="dismantle"></button>
+       <small id="storageNote"></small>
+     </div>
+   </div>
  </section>
 </div>
 <div id="notice" role="status"></div>
@@ -242,6 +274,7 @@ const errors = {
   occupied:'果园里已有作物',not_ripe:'果实还没成熟，稍后再来',
   invalid_item:'不能操作这种物品。',no_item:'背包中已没有这种物品。',not_on_land:'请先回到陆地上。',
   ground_full:'地上放不下更多物品了。',not_found:'物品已经不在原地了。',
+  chest_full:'这只木箱已经装满了。',not_empty:'先取走箱内物品才能拆除。',
   high_tide:'水淹过了蟹滩，等退潮露滩再来。',no_crab:'需要一只蟹，退潮后去西岸赶海吧。',
   fire_out:'先点燃营火再煮汤。',low_fire:'火力不足 8 秒，先添一份木柴。',
   pot_busy:'汤锅还在用，喝完这锅才能继续煮。',not_ready:'锅里还没有可以喝的蟹汤。',
@@ -255,6 +288,7 @@ const keys = new Set(), pending = new Map(), memory = new Map();
 let socket, me, game, selfView, snapshot, playerId, target, moveSeq, actSeq, noticeTimer, suggested;
 let width,height,scale,cx,cy,ox,oy,hits=[],corners=[];
 let selected='berries', loot=[], piles=[], pinned=[], listKey;
+let chests=[], boxId=null, confirming=false;
 function text(id, s) { if ($(id).textContent!==String(s)) $(id).textContent=s; }
 function notify(message, bad=false, delay=2600) {
   text('notice',message); $('notice').classList.toggle('bad',bad);
@@ -283,7 +317,7 @@ function resetKeys() {
 }
 function logout(reason) {
   const old=socket; socket=null; old?.close();
-  hidePack(); loot=[]; piles=[];
+  hidePack(); loot=[]; piles=[]; chests=[];
   resetKeys(); pending.clear(); me=game=selfView=snapshot=playerId=null;
   document.body.classList.remove('playing');
   for (const id of ['port','world','slot']) $(id).disabled=false;
@@ -318,7 +352,13 @@ $('login').onsubmit = event => {
       }
       if (msg.type==='result') {
         const action=pending.get(msg.seq); pending.delete(msg.seq);
-        if (msg.code==='ok') return notify(action?.done||'完成');
+        if (msg.code==='ok') {
+          if(action?.name==='dismantle'&&action.target===boxId) selectPage(true);
+          return notify(action?.done||'完成');
+        }
+        if(action?.target==='chest'&&msg.code==='occupied') return notify('离设施、资源和其他木箱都要超过 24。',true);
+        if(action?.target==='chest'&&msg.code==='not_on_land') return notify('这里涨潮时会淹水，请到更靠岛内的陆地。',true);
+        if(action?.name==='withdraw'&&msg.code==='no_item') return notify('箱里没有这种物品了。',true);
         if (action?.target==='crabs'&&msg.code==='depleted') return notify('这一滩的蟹已捉完，下次露滩再来。',true);
         if (action?.target==='crabs'&&msg.code==='bag_full') return notify('已带着一只蟹，先回营地煮汤吧。',true);
         return notify(errors[msg.code]||'本次操作未成功',true);
@@ -341,6 +381,7 @@ $('login').onsubmit = event => {
       snapshot=msg.snapshot; selfView=msg.self; game=snapshot.game.state;
       me=snapshot.players.find(p=>p.id===playerId);
       loot=(snapshot.entities??[]).filter(e=>e.kind==='drop'&&Object.hasOwn(goods,e.item));
+      chests=(snapshot.entities??[]).filter(e=>e.kind==='chest');
       if (!me||!game.camp||!selfView||!game.weather||!game.garden||!game.shelter||!game.tide||!game.crabs||!game.pot)
         return logout('荒岛服务版本不匹配，请更新后重试。');
       if (before&&selfView.deaths>before.deaths) {
@@ -400,12 +441,20 @@ function drive() {
   }
 }
 function hidePack() {
-  $('inventory').hidden=true; pinned=[];
+  $('inventory').hidden=true; pinned=[]; boxId=null;
 }
-function showPack(item=selected,ids=[]) {
+function selectPage(boxes,id=null) {
+  boxId=id;confirming=false;listKey=null;
+  $('bagPage').hidden=boxes;$('boxPage').hidden=!boxes;
+  $('bagTab').setAttribute('aria-pressed',String(!boxes));
+  $('boxTab').setAttribute('aria-pressed',String(boxes));
+  $('pack').scrollTop=0;
+  updatePack();
+}
+function showPack(item=selected,ids=[],id=null) {
   if(!me) return;
-  resetKeys(); selected=item; pinned=ids; listKey=null;
-  $('inventory').hidden=false; updatePack();
+  resetKeys(); selected=item; pinned=ids;
+  $('inventory').hidden=false; selectPage(id!==null,id);
   $('loose').scrollTop=0; $('fold').focus({preventScroll:true});
 }
 function pickUp(id) {
@@ -419,6 +468,7 @@ function pickUp(id) {
 function updatePack() {
   if ($('inventory').hidden) return;
   const supported=Array.isArray(snapshot.entities);
+  if (!$('boxPage').hidden) return updateBoxes(supported);
   for (const button of document.querySelectorAll('#pockets button')) {
     const key=button.dataset.item;
     button.setAttribute('aria-pressed',String(key===selected));
@@ -446,6 +496,86 @@ function updatePack() {
     row.append(picture,item.name,where,button); list.append(row);
   }
 }
+$('bagTab').onclick=()=>selectPage(false);
+$('boxTab').onclick=$('backToBoxes').onclick=()=>selectPage(true);
+function openChest(id) {
+  const box=chests.find(e=>e.id===id);
+  if(!box) return notify('这只木箱已不在原地。',true);
+  hidePack();
+  goTo(box,'共享木箱',()=>showPack(selected,[],id),id);
+}
+function updateBoxes(supported) {
+  const box=chests.find(e=>e.id===boxId);
+  if(boxId&&!box) {
+    notify('这只木箱已不在原地。',true);
+    return selectPage(true);
+  }
+  $('opened').hidden=!box;$('browse').hidden=!!box;
+  const busy=Array.from(pending.values()).some(a=>a.target===boxId||a.target==='chest');
+  if (box) {
+    const known=Array.isArray(box.contents)&&distance(box)<=game.range;
+    text('boxUsed','箱内 '+box.used+' / '+box.capacity);
+    for(const [key,item] of Object.entries(goods)) {
+      const stock=known?box.contents.find(row=>row.item===key)?.count??0:null;
+      text('count-'+key,'背包 '+selfView[key]+' · 箱内 '+(stock??'—'));
+      $('deposit-'+key).disabled=busy||!known||!selfView[key]||box.used>=box.capacity;
+      $('withdraw-'+key).disabled=busy||!stock||selfView[key]>=item.max;
+    }
+    const reason=!known?'走近木箱后才能存取。':box.used?'先取空箱子才能拆除。':
+      selfView.wood+2>goods.wood.max?'请为退回的 2 份木柴留出空间。':'所有人共享。拆除会退回 2 份木柴。';
+    const blocked=!known||box.used>0||selfView.wood+2>goods.wood.max;
+    if(blocked) confirming=false;
+    $('dismantle').disabled=busy||blocked;
+    text('dismantle',confirming?'确认拆除这只共享木箱':'拆除空箱');
+    text('storageNote',reason);
+    return;
+  }
+  const close=[...sites(),...chests].some(node=>distance(node)<=24);
+  $('buildChest').disabled=busy||!supported||selfView.terrain!=='land'||close||selfView.wood<2;
+  text('buildHelp',!supported?'当前服务不支持木箱。':selfView.wood<2?'背包还差 '+(2-selfView.wood)+' 份木柴。':
+    selfView.terrain!=='land'?'请先走上陆地。':close?'离设施、资源和木箱都要超过 24。请往空地走几步。':
+    '请选择涨潮时也干燥的陆地。每只木箱可装 8 份物品。');
+  const sorted=chests.slice().sort((a,b)=>distance(a)-distance(b));
+  const key=JSON.stringify(sorted.map(e=>[e.id,e.used,Math.ceil(distance(e))]));
+  if(key===listKey) return;
+  listKey=key;
+  const list=$('boxes'); list.replaceChildren();
+  if(!sorted.length) list.textContent='附近还没有共享木箱。';
+  for(const e of sorted) {
+    const row=document.createElement('div'), picture=document.createElement('canvas');
+    const where=document.createElement('small'), button=document.createElement('button');
+    row.className='lootRow';picture.dataset.icon='chest';paintIcon(picture,'chest');
+    where.textContent='('+Math.round(e.x)+', '+Math.round(e.y)+')';
+    button.textContent=distance(e)<=game.range?'打开':'前往打开';
+    button.onclick=()=>openChest(e.id);
+    row.append(picture,e.used+'/'+e.capacity,where,button);list.append(row);
+  }
+}
+for (const [key,item] of Object.entries(goods)) {
+  const row=document.createElement('div');row.className='storeLine';
+  row.innerHTML='<canvas data-icon="'+item.icon+'"></canvas><span>'+item.name+'<small id="count-'+key+'"></small></span>';
+  for(const name of ['deposit','withdraw']) {
+    const button=document.createElement('button'), verb=name==='deposit'?'存入':'取出';
+    button.id=name+'-'+key;button.textContent=verb+' 1';button.setAttribute('aria-label',verb+'一份'+item.name);
+    button.onclick=()=>{
+      if(!boxId||button.disabled) return;
+      confirming=false;
+      issue({name,target:boxId,item:key},'已'+verb+'一份'+item.name);
+      updatePack();
+    };
+    row.append(button);
+  }
+  $('transfers').append(row);
+}
+$('buildChest').onclick=()=>{
+  if($('buildChest').disabled) return;
+  issue({name:'build',target:'chest'},'共享木箱已建好。');updatePack();
+};
+$('dismantle').onclick=()=>{
+  if(!boxId||$('dismantle').disabled) return;
+  if(confirming) issue({name:'dismantle',target:boxId},'已拆除木箱，取回两份木柴。');
+  confirming=!confirming;updatePack();
+};
 for (const button of document.querySelectorAll('#bag button')) button.onclick=()=>showPack(button.dataset.item);
 for (const button of document.querySelectorAll('#pockets button')) button.onclick=()=>{selected=button.dataset.item;updatePack();};
 $('discard').onclick=()=>{
@@ -491,6 +621,7 @@ map.onpointerdown=e=>{
   const pile=piles.find(p=>Math.hypot(x-p.x,y-p.y)<=17);
   if(pile) return pile.ids.length===1?pickUp(pile.ids[0]):showPack(pile.item,pile.ids);
   const node=hits.find(h=>Math.abs(x-h.x)<h.w&&Math.abs(y-h.y)<h.h);
+  if (node?.kind==='chest') return openChest(node.id);
   if (node) return approach(taskAt(node.id,true));
   const bound=n=>Math.max(0,Math.min(800,n));
   resetKeys(); target={x:bound(cx+(x-ox)/scale),y:bound(cy+(y-oy)/scale)}; drive();
@@ -643,6 +774,13 @@ function icon(kind,t=0) {
     stamp(0,1,.92,()=>fiddler(t));
   } else if (kind==='pot') {
     stamp(0,2,.94,()=>kettle('ready',.6));
+  } else if (kind==='chest') {
+    shape('M-12 -1V-6Q-12 -11 -6 -11H6Q12 -11 12 -6V-1Z','#e39a45',brown,1.6);
+    shape('M-12 -1H12V10H-12Z','#b96c38',brown,1.6);
+    shape('M-10 -6H10M-10 4H10',null,'#8f4e2b',1);
+    shape('M-8 -9V9M8 -9V9',null,'#ffd474',2.8);
+    shape('M-12 -1H12',null,brown,2);
+    shape('M-3 -3H3V3H-3Z','#ffe893',brown,1);oval(0,0,1,1.4,brown);
   } else if (kind==='food'||kind==='eat') {
     shape('M-4 1L-10 7Q-15 6 -12 10Q-8 15 -7 10L0 4','#fff7cb',brown,1.1);
     oval(3,-2,10,7,brown,-.65); oval(3,-2,8.5,5.7,kind==='food'?'#ee8d36':'#e44959',-.65);
@@ -921,22 +1059,34 @@ function label(node) {
   g.fillStyle='#183941';g.textAlign='center';g.textBaseline='middle';g.fillText(title,px,py+1);
   hits.push({x:px,y:py,w:w/2+4,h:h/2+4,id:node.id},sprite);
 }
+function markerSpot(ax,ay) {
+  const mx=ox+(me.x-cx)*scale, my=oy+(me.y-cy)*scale;
+  for(const [dx,dy] of [[0,0],[0,29],[30,17],[-30,17],[30,-15],[-30,-15],[0,-32]]) {
+    const x=ax+dx,y=ay+dy;
+    if(x<16||x>width-16||y<16||y>height-16) continue;
+    if(Math.abs(x-mx)<scale*10+14&&y>my-31*scale-14&&y<my+5*scale+14) continue;
+    if(piles.some(p=>Math.hypot(x-p.x,y-p.y)<35)||hits.some(h=>Math.abs(x-h.x)<h.w+13&&Math.abs(y-h.y)<h.h+13)) continue;
+    return {x,y};
+  }
+  return {x:ax,y:ay};
+}
 function drawLoot() {
   piles=[];
-  const mx=ox+(me.x-cx)*scale, my=oy+(me.y-cy)*scale;
+  for(const box of chests) {
+    const ax=ox+(box.x-cx)*scale, ay=oy+(box.y-cy)*scale;
+    if(ax<0||ax>width||ay<0||ay>height) continue;
+    const {x,y}=markerSpot(ax,ay);
+    g.beginPath();g.moveTo(ax,ay);g.lineTo(x,y);g.strokeStyle='#66442c';g.lineWidth=2;g.stroke();
+    oval(ax,ay,3,3,'#ffdb66');oval(x,y+10,16,5,'#64391f54');
+    stamp(x,y,1.19,()=>icon('chest'));
+    hits.unshift({x,y,w:17,h:17,kind:'chest',id:box.id});
+  }
   for (const e of loot) {
     const ax=ox+(e.x-cx)*scale, ay=oy+(e.y-cy)*scale;
     if(ax<0||ax>width||ay<0||ay>height) continue;
     const pile=piles.find(p=>Math.hypot(ax-p.ax,ay-p.ay)<34);
     if(pile) {pile.ids.push(e.id);continue;}
-    let x=ax,y=ay;
-    for(const [dx,dy] of [[0,0],[0,29],[30,17],[-30,17],[30,-15],[-30,-15],[0,-32]]) {
-      const u=ax+dx,v=ay+dy;
-      if(u<16||u>width-16||v<16||v>height-16) continue;
-      if(Math.abs(u-mx)<scale*10+14&&v>my-31*scale-14&&v<my+5*scale+14) continue;
-      if(piles.some(p=>Math.hypot(u-p.x,v-p.y)<35)||hits.some(h=>Math.abs(u-h.x)<h.w+13&&Math.abs(v-h.y)<h.h+13)) continue;
-      x=u;y=v;break;
-    }
+    const {x,y}=markerSpot(ax,ay);
     const covering=piles.find(p=>Math.hypot(x-p.x,y-p.y)<35);
     if(covering) covering.ids.push(e.id);
     else piles.push({x,y,ax,ay,item:e.item,ids:[e.id]});
