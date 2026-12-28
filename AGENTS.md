@@ -1,6 +1,12 @@
 # World Runtime 协作约定
 
-这个分支独立维护一个无渲染、可持久化的多人世界。先读 README.md 了解当前验收路径。项目使用 Node.js 22+、TypeScript 原生 ESM、pnpm、ws 和 node:test。
+这个分支独立维护一个无渲染、可持久化的多人世界。多个客户端共享服务端维护的事实，玩家全部离线后世界仍会演化。项目使用 Node.js 22+、TypeScript 原生 ESM、pnpm、ws 和 node:test。
+
+## 接手顺序
+
+1. 先读 [开发交接](docs/HANDOFF.md) 前三节，确认项目方向、当前分支与已交付的能力。后续建议和验收方法见第 6、7 节。
+2. 检查 `git status -sb` 和近期提交，按 [README.md](README.md) 与实际代码核实本次任务涉及的行为。区分可玩荒岛 `island` 和生态观察场景 `wilds`。
+3. 项目能力、存档版本或优先级发生变化时，同步更新 [开发交接](docs/HANDOFF.md)，让下一位接手者无需依赖聊天记录。
 
 ## 开发原则
 
