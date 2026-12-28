@@ -9,6 +9,8 @@
     "start": "node build/src/main.js",
     "dev": "pnpm build && pnpm start",
     "island": "pnpm build && node build/src/main.js island",
+    "wilds": "pnpm build && node build/src/main.js wilds",
+    "evolve": "pnpm build && node build/tools/evolve.js",
     "play": "pnpm build && node build/tools/play.js",
     "verify": "pnpm build && node build/tools/verify.js",
     "measure": "pnpm build && node build/tools/measure.js",
