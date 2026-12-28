@@ -10,6 +10,8 @@
     "dev": "pnpm build && pnpm start",
     "island": "pnpm build && node build/src/main.js island",
     "wilds": "pnpm build && node build/src/main.js wilds",
+    "outpost": "pnpm build && node build/src/main.js outpost",
+    "patrol": "pnpm build && node build/tools/patrol.js",
     "evolve": "pnpm build && node build/tools/evolve.js",
     "play": "pnpm build && node build/tools/play.js",
     "verify": "pnpm build && node build/tools/verify.js",
