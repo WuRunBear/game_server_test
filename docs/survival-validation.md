@@ -12,9 +12,9 @@ fuel-burning campfires, farming/crops, mining/smithing tiers and healing herbs,
 item durability and food spoilage, simple
 AI/combat, predator/prey interactions, passive wildlife (rabbits), seasonal
 population growth with per-space caps, per-space ecology, crafting/building,
-death/respawn, corpse looting, snapshot save/restore, reconnect/resume and
-closed-form offline evolution, plus a machine-readable command catalog in the
-content event for AI agents.
+barter trading with a trader NPC, death/respawn, corpse looting, snapshot
+save/restore, reconnect/resume and closed-form offline evolution, plus a
+machine-readable command catalog in the content event for AI agents.
 
 ## World & map
 
@@ -79,6 +79,7 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `Chest` | `{ slots: Array<InventorySlot \| null> }` (12 slots, `CHEST_SLOTS = 12`) | `true` | `true` |
 | `SpawnPoint` | `{ x: number; y: number; space: string }` (optional on player; absent = default spawn) | `true` | `true` |
 | `Portal` | `{ targetSpace: string; targetX: number; targetY: number }` | `true` | `true` |
+| `Trader` | `{ name: string }` | `true` | `true` |
 | `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
@@ -104,6 +105,9 @@ Entity kinds:
 - `portal` — transform + `Portal` (replicated/persisted; no ownerKey). Placed one
   per space on fresh `onCreate`; persisted in snapshots and never recreated on
   restore.
+- `trader` — transform + `Trader { name: "流浪商人" }` (replicated/persisted; no
+  ownerKey). Exactly one deterministic trader in `"default"` on fresh `onCreate`
+  (none on `"islet"`); persisted in snapshots and never recreated on restore.
 - `boar`, `wolf` — hostile enemies (`Health` + `EnemyBrain` + transform).
 - `rabbit` — passive wildlife (`Health` 10 + `EnemyBrain` + transform; no attacks).
 
@@ -159,12 +163,23 @@ Recipes (id, label, inputs, station?):
 - `iron_axe`: `{ iron_ingot: 2, wood: 2 }` (no station)
 - `iron_spear`: `{ iron_ingot: 2, wood: 2 }` (no station)
 
+Trades (barter offers, `TRADES`: readonly `TradeOffer[]`; `TradeOffer = { id,
+label, give: { itemId, count }, get: { itemId, count } }`):
+- `berry_for_wood`: label `3 浆果 → 2 木头`, give `3 × berry` → get `2 × wood`
+- `herb_for_stone`: label `1 草药 → 2 石头`, give `1 × herb` → get `2 × stone`
+- `fish_for_ingot`: label `2 生鱼 → 1 铁锭`, give `2 × raw_fish` → get `1 × iron_ingot`
+
+Helpers `getTradeOffer(offerId)` (returns the matching offer or `undefined`)
+and `isTradeOfferId(id)` (type guard) are exported alongside `TRADES`.
+
 Command catalog (`buildContentPayload().commands`):
-`buildContentPayload()` returns `{ items, recipes, commands }` (plain
-JSON-serializable, fresh copies per call). `commands` is keyed by every
-registered key of `survivalCommands` with the exact same set (16 commands):
+`buildContentPayload()` returns `{ items, recipes, commands, trades }` (plain
+JSON-serializable, fresh copies per call, including fresh nested trade
+`give`/`get` objects). `commands` is keyed by every
+registered key of `survivalCommands` with the exact same set (17 commands):
 `move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`, `sethome`,
-`deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`. Each value is
+`deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`, `trade`.
+Each value is
 `{ description: string; payload?: Record<string, string> }` where
 `description` is a short Chinese description and `payload` maps each expected
 payload field to a type/required hint (omitted entirely for no-payload
@@ -176,6 +191,7 @@ commands):
 | `gather` | `target: number (optional entity id)` | 采集附近的资源节点或成熟作物 |
 | `use` | `slot: number (0-7)` | 使用背包中的食物、工具或武器 |
 | `craft` | `recipeId: string` | 按配方制作物品（部分配方需要点燃的篝火） |
+| `trade` | `offerId: string` | 在商人附近按报价以物易物 |
 | `place` | `slot: number (0-7)`, `x: number`, `y: number` | 在附近地面放置可放置物品 |
 | `plant` | `slot: number (0-7)`, `x: number`, `y: number` | 种下一颗浆果（需要背包中有浆果） |
 | `store` | `slot: number (0-7)`, `target: number (optional chest entity id)` | 将背包物品存入附近的箱子 |
@@ -301,9 +317,19 @@ within 1.5 of portals and the space spawn area:
   (`ISLET_RESOURCE_SPAWN_SPECS`); 2 boars (`ISLET_BOAR_COUNT`) at least 6 tiles
   from spawn; 4 rabbits (`ISLET_RABBIT_COUNT`) at least 4 tiles from spawn.
 
+After default-space ecology is placed, `onCreate` creates the single `trader`
+in `"default"` (never in `"islet"`) at the deterministic safe tile
+`TRADER_SPAWN` (near the default spawn, away from the spawn tile and portal);
+it additionally avoids every existing default-space entity by at least 1.0 tile
+(falling back to the nearest safe tile within 6 tiles if the preferred tile is
+occupied), so no initial resource/wildlife overlaps the trader. The islet
+ecology is then spawned. Daily replenishment planners treat the trader as an
+occupied transformed entity just like resources/structures.
+
 No duplicates within a space, all on walkable non-floodable tiles within
 bounds, and all resource/wildlife spawns avoid portal proximity (tile centers
-within 1.5) and spawn areas. Restores never call `onCreate`.
+within 1.5) and spawn areas. Restores never call `onCreate` (so the persisted
+trader is not duplicated).
 
 ## Rules & tuning
 
@@ -312,8 +338,9 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
 - Space-aware gameplay: movement, enemy/rabbit AI, collision, tide flooding and
   all command checks use `resolveSpaceMap(entity.transform.space)`. Commands
   (`place`, `plant`, `deconstruct`, `store`, `take`, `sethome`, `gather`,
-  `craft`, `drink`, `loot`, `attack`, `refuel`) only consider entities/crops/
-  walls/campfires/chests/beds/corpses/water in the player's space and map.
+  `craft`, `drink`, `loot`, `attack`, `refuel`, `trade`) only consider
+  entities/crops/walls/campfires/chests/beds/corpses/traders/water in the
+  player's space and map.
   Respawn uses `SpawnPoint` including its `space` when present, otherwise the
   default island spawn offset in `"default"`. New players spawn in `"default"`.
 - Movement speed 4.5 tiles/s. Input intent `(dx,dy)` is clamped to unit length.
@@ -783,6 +810,45 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   the entity and tries to add `raw_meat` ×1 to the killer's inventory (notice
   if full). Animal-caused kills never drop items or emit `defeated`.
 
+### Barter trader and trades
+
+- Component: `Trader { name: string }`, replicated `true`, persisted `true`, on
+  entity kind `"trader"` with a `Transform` (no ownerKey), in `ALL_COMPONENTS`.
+- Constants (exported from `content.ts`/index): `TRADE_RANGE = 2.5`,
+  `TRADER_NAME = "流浪商人"`, `TRADER_SPAWN` (deterministic safe tile near the
+  default spawn from `getTraderSpawn()` in `map.ts`; walkable, non-floodable at
+  any tide, away from spawn and default portal). One trader is created in
+  `onCreate` only in `"default"` (see World & map / onCreate); it is placed
+  after initial default ecology while avoiding all existing default-space
+  entities (>= 1.0 tile clearance), so no initial resource/animal overlaps it.
+  There is no trader on `"islet"`. The trader is persisted in snapshots and
+  never recreated on restore (no duplicates); offline evolution leaves it
+  untouched and never simulates trades.
+- `trade { offerId }` (living bound player only; dead/unbound players are
+  ignored; payload must be a plain object with a string `offerId`, otherwise the
+  command is ignored):
+  1. `offerId` must match an entry in `TRADES` (`getTradeOffer`), else warn
+     notice `未知报价`.
+  2. Find the nearest `trader` entity (same space, distance then ascending
+     entity id) within `TRADE_RANGE = 2.5` of the player, else warn notice
+     `附近没有商人` (players on the islet / without a trader nearby always fail).
+  3. Check the player inventory holds `offer.give.count` of `offer.give.itemId`
+     (`countItem`), else warn notice `材料不足` with no mutation.
+  4. Dry-run inventory capacity on cloned inventory: consume the give items via
+     `removeItem` first (freed/emptied slots count as available), then add
+     `offer.get.count` of `offer.get.itemId` via `addItem` at the current tick;
+     if the output does not fit, warn notice `背包已满` with no mutation.
+  5. Apply atomically: write the resulting inventory via `setComponent`
+     (`removeItem` preserves metadata on remaining stacks such as
+     `spoilAtTick`/`durability`; `addItem` creates/merges destination stacks
+     with fresh metadata at the current tick via the existing helpers).
+  6. Emit `"traded"` to all `{ entityId, offerId, giveItemId, giveCount,
+     getItemId, getCount }` and send the actor an info notice
+     `交易完成：<offer.label>` (e.g. `交易完成：3 浆果 → 2 木头`).
+  Barter offers are unlimited (no trader inventory or per-player limits and no
+  cooldown). Any validation failure before step 5 is atomic: no inventory,
+  trader or event side effects besides the warning notice.
+
 ### Portals and multi-space travel
 
 - Component: `Portal { targetSpace: string; targetX: number; targetY: number }`,
@@ -987,7 +1053,7 @@ only game modules/constants (no closure state, no wall clock, no `Math.random`).
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
 `place {slot,x,y}`, `plant {slot,x,y}`, `store {slot,target?}`,
 `take {slot,target?}`, `sethome {}`, `deconstruct {}`, `drink {}`, `refuel {}`,
-`loot {}`, `attack {}`, `fish {}`, `say {text}`.
+`loot {}`, `attack {}`, `fish {}`, `say {text}`, `trade {offerId}`.
 
 `refuel`, `loot`, `sethome`, `deconstruct` and `fish` accept empty/undefined
 payload (extra payload fields are ignored if the payload is a plain object;
@@ -1011,6 +1077,7 @@ payload field hints, is advertised machine-readably in the `content` event's
 | `fish` | all | `{ entityId, success: true, itemId: "raw_fish", count: 1 }` or `{ entityId, success: false }` (cooldown/wear still applied) |
 | `refueled` | all | `{ entityId, fuelTicks, by }` |
 | `looted` | all | `{ entityId, by, taken, remaining }` |
+| `traded` | all | `{ entityId, offerId, giveItemId, giveCount, getItemId, getCount }` (barter trade completed) |
 | `hit` | all | `{ by, target, damage }` |
 | `defeated` | all | `{ by, kind, x, y }` (player kill; drops `raw_meat` ×1) |
 | `hunted` | all | `{ predatorEntityId, predatorKind: "wolf" \| "boar", preyEntityId, preyKind: "rabbit" \| "boar" \| "wolf", x, y }` (animal-caused kill; no item drop) |
@@ -1117,8 +1184,9 @@ Commands are drained by the kernel before systems run each tick.
   `rabbits-returned`/`boars-returned` payloads, winter zero births, hunting
   reduces population then floor+birth refill), content command catalog
   (`commands` exact key set equals `survivalCommands`, non-empty Chinese
-  descriptions, payload hints, no-payload commands omitted, fresh JSON copies),
-  death/respawn, corpse
+  descriptions, payload hints, no-payload commands omitted, fresh JSON copies,
+  `trades` exact offers/fresh copies), barter trader/trades (see dedicated
+  checklist item below), death/respawn, corpse
   spawn/empty-death, loot transfer (all/partial/stack limits/full inventory/
   range/space/destroy emptied), corpse expiry at exact tick, day/night wolves,
   chat, snapshot save/restore + resume (Weather/Season/Tide, Crop partial growth,
@@ -1184,6 +1252,23 @@ Commands are drained by the kernel before systems run each tick.
   does not count as water at high tide, `cooked_fish` requires a lit campfire
   and consumes `raw_fish`, raw/cooked food effects with clamping, online
   spoilage notices and offline closed-form spoilage to `rotten`.
+- Barter trader and trades (`tests/survival/trading.test.ts`): `TRADES` exact
+  offers/labels, `getTradeOffer`/`isTradeOfferId`, content payload `trades`
+  fresh JSON copies, `COMMAND_CATALOG.trade` description/payload hints and
+  command key set equals `survivalCommands`; fresh-world single deterministic
+  `trader` entity kind `"trader"` with replicated/persisted `Trader { name }`
+  at `TRADER_SPAWN` in `"default"` only (walkable, safe from tide, away from
+  spawn/portal, no overlap within 0.8 of resources/animals/portals, none on
+  islet, identical across independent worlds); snapshot save/restore persists
+  the trader without duplication and offline advance leaves trader plus
+  player inventories unchanged with no simulated trades; `trade` command near
+  trader success for all three offers (exact counts, give consumed, partial
+  stack preserved with `spoilAtTick`, fresh destination stack metadata, exact
+  `traded` broadcast and actor-only info notice `交易完成：<label>`), stack
+  split across slots, freed-slot capacity success, atomic failures for
+  insufficient materials, full inventory without a freed slot, unknown offer,
+  malformed payloads, missing/far trader (range boundary 2.5 succeeds, 2.6
+  fails), wrong space (islet) and dead/unbound players.
 - Mining, smithing and healing herbs (`tests/survival/mining-herbs.test.ts`):
   content items/recipes/labels/resource defs/spawn counts (default/islet),
   command catalog unchanged (`gather`/`craft`/`use`), new item stack/metadata

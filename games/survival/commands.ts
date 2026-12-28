@@ -45,6 +45,7 @@ import {
   GATHER_RANGE,
   getItem,
   getRecipe,
+  getTradeOffer,
   INVENTORY_SLOTS,
   isResourceKind,
   ITEMS,
@@ -54,6 +55,7 @@ import {
   RESOURCE_DEFS,
   STRUCTURE_RANGE,
   toolRequirementLabel,
+  TRADE_RANGE,
   WOOD_FUEL_TICKS,
   type ResourceKind,
 } from "./content.js";
@@ -72,6 +74,7 @@ import {
   nearestCorpse,
   nearestLivingEnemy,
   nearestStructure,
+  nearestTrader,
   setCooldowns,
   setIntent,
   type NearbyChest,
@@ -80,6 +83,7 @@ import {
   addItem,
   cloneSlot,
   consumeInputs,
+  countItem,
   hasInputs,
   removeItem,
   transferItemsToInventory,
@@ -485,6 +489,64 @@ export const craftCommand: CommandHandler = (ctx, session, payload) => {
   ctx.world.setComponent(actor.eid, Inventory, withOutput);
   ctx.emitAll("craft", { entityId: actor.eid, recipeId });
   emitNotice(ctx, session.sessionId, "info", `制作了${recipe.label}`);
+};
+
+// ---------------------------------------------------------------------------
+// trade { offerId }
+// ---------------------------------------------------------------------------
+
+export const tradeCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const offerId = data.offerId;
+  if (typeof offerId !== "string") return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+
+  const offer = getTradeOffer(offerId);
+  if (!offer) {
+    emitNotice(ctx, session.sessionId, "warn", "未知报价");
+    return;
+  }
+  const trader = nearestTrader(
+    ctx.world,
+    actor.transform.space,
+    actor.transform.x,
+    actor.transform.y,
+    TRADE_RANGE,
+  );
+  if (!trader) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有商人");
+    return;
+  }
+  if (countItem(actor.inventory, offer.give.itemId) < offer.give.count) {
+    emitNotice(ctx, session.sessionId, "warn", "材料不足");
+    return;
+  }
+
+  // Dry-run on cloned inventory: consume the give items first so a stack that
+  // is emptied frees a slot for the received items. Failure mutates nothing.
+  const afterGive = removeItem(actor.inventory, offer.give.itemId, offer.give.count);
+  if (afterGive === null) {
+    emitNotice(ctx, session.sessionId, "warn", "材料不足");
+    return;
+  }
+  const nextInventory = addItem(afterGive, offer.get.itemId, offer.get.count, ctx.tick);
+  if (nextInventory === null) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+
+  ctx.world.setComponent(actor.eid, Inventory, nextInventory);
+  ctx.emitAll("traded", {
+    entityId: actor.eid,
+    offerId: offer.id,
+    giveItemId: offer.give.itemId,
+    giveCount: offer.give.count,
+    getItemId: offer.get.itemId,
+    getCount: offer.get.count,
+  });
+  emitNotice(ctx, session.sessionId, "info", `交易完成：${offer.label}`);
 };
 
 // ---------------------------------------------------------------------------
@@ -1115,4 +1177,5 @@ export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
   attack: attackCommand,
   fish: fishCommand,
   say: sayCommand,
+  trade: tradeCommand,
 };

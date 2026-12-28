@@ -2,6 +2,7 @@
  * Static content and tuning for the survival island game (code-first, no JSON).
  */
 import {
+  getTraderSpawn,
   hash32,
   ISLET_SPACE,
   TILE_FOREST,
@@ -245,6 +246,46 @@ export function getRecipe(recipeId: string): RecipeDef | undefined {
   return RECIPES.find((recipe) => recipe.id === recipeId);
 }
 
+// ---------------------------------------------------------------------------
+// Barter trader offers
+// ---------------------------------------------------------------------------
+
+export interface TradeOffer {
+  id: string;
+  label: string;
+  give: { itemId: string; count: number };
+  get: { itemId: string; count: number };
+}
+
+export const TRADES: readonly TradeOffer[] = [
+  {
+    id: "berry_for_wood",
+    label: "3 浆果 → 2 木头",
+    give: { itemId: "berry", count: 3 },
+    get: { itemId: "wood", count: 2 },
+  },
+  {
+    id: "herb_for_stone",
+    label: "1 草药 → 2 石头",
+    give: { itemId: "herb", count: 1 },
+    get: { itemId: "stone", count: 2 },
+  },
+  {
+    id: "fish_for_ingot",
+    label: "2 生鱼 → 1 铁锭",
+    give: { itemId: "raw_fish", count: 2 },
+    get: { itemId: "iron_ingot", count: 1 },
+  },
+];
+
+export function getTradeOffer(offerId: string): TradeOffer | undefined {
+  return TRADES.find((offer) => offer.id === offerId);
+}
+
+export function isTradeOfferId(id: string | undefined): id is string {
+  return typeof id === "string" && TRADES.some((offer) => offer.id === id);
+}
+
 export interface ContentCommandInfo {
   /** Short Chinese description of the command for clients/AI agents. */
   description: string;
@@ -256,6 +297,7 @@ export interface ContentPayload {
   items: Record<string, ItemDef>;
   recipes: Array<{ id: string; label: string; inputs: Record<string, number>; station?: string }>;
   commands: Record<string, ContentCommandInfo>;
+  trades: TradeOffer[];
 }
 
 /** Machine-readable catalog of every registered survival command. */
@@ -323,6 +365,10 @@ export const COMMAND_CATALOG: Readonly<Record<string, ContentCommandInfo>> = {
   fish: {
     description: "在附近水域钓鱼（需要装备鱼竿）",
   },
+  trade: {
+    description: "在商人附近按报价以物易物",
+    payload: { offerId: "string" },
+  },
 };
 
 export function buildContentPayload(): ContentPayload {
@@ -343,7 +389,13 @@ export function buildContentPayload(): ContentPayload {
       ...(def.payload !== undefined ? { payload: { ...def.payload } } : {}),
     };
   }
-  return { items, recipes, commands };
+  const trades = TRADES.map((offer) => ({
+    id: offer.id,
+    label: offer.label,
+    give: { ...offer.give },
+    get: { ...offer.get },
+  }));
+  return { items, recipes, commands, trades };
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +758,12 @@ export const FISH_COOLDOWN_TICKS = 80;
 export const FISH_CATCH_CHANCE = 0.65;
 
 export const CHAT_MAX_LENGTH = 120;
+
+export const TRADE_RANGE = 2.5;
+export const TRADER_NAME = "流浪商人";
+export const TRADER_SPAWN: Readonly<{ x: number; y: number }> = Object.freeze(
+  getTraderSpawn(),
+);
 
 export const DEATH_DROP_ITEM = "raw_meat";
 export const DEATH_DROP_COUNT = 1;

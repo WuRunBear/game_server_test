@@ -378,6 +378,45 @@
   .recipe-station { font-size: 11px; color: #fbbf24; }
   .placeholder { grid-column: 1 / -1; font-size: 12px; color: #64748b; padding: 4px 2px; }
 
+  /* ---------- Trader / trades ---------- */
+  .trade-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+  .trade-list .placeholder { padding: 4px 2px; }
+  .trade {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+    text-align: left;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #0e1729;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .trade:hover { border-color: #b45309; background: #1a1c20; }
+  .trade:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .trade:disabled { opacity: 0.5; cursor: not-allowed; }
+  .trade-label { font-weight: 700; font-size: 13px; color: #fde68a; overflow-wrap: anywhere; }
+  .trade-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 5px; font-size: 12px; color: #b6c4dc; font-variant-numeric: tabular-nums; }
+  .trade-leg { white-space: nowrap; }
+  .trade-leg.have { color: #86efac; }
+  .trade-leg.lack { color: #fca5a5; }
+  .trade-arrow { color: #fbbf24; font-weight: 700; }
+
   /* ---------- Chat / log ---------- */
   .chat-panel { flex: 0 0 auto; }
   .log {
@@ -625,6 +664,12 @@
         </div>
       </section>
 
+      <section class="panel hidden" id="trade-panel">
+        <h2 class="panel-title">商人交易 <span class="panel-sub" id="trade-sub">附近没有商人</span></h2>
+        <div class="trade-list" id="trade-list"></div>
+        <p class="hint">靠近流浪商人时，点击报价即可用背包物品交换。</p>
+      </section>
+
       <section class="panel">
         <h2 class="panel-title">制作</h2>
         <div class="craft-list" id="craft-list"></div>
@@ -678,6 +723,7 @@
     crop: "作物",
     corpse: "遗体",
     portal: "传送门",
+    trader: "商人",
     world: "世界"
   };
   var REGION_LABELS = {
@@ -790,6 +836,9 @@
     chestGrid: $("chest-grid"),
     chestStoreBtn: $("chest-store-btn"),
     chestHint: $("chest-hint"),
+    tradePanel: $("trade-panel"),
+    tradeSub: $("trade-sub"),
+    tradeList: $("trade-list"),
     craftList: $("craft-list"),
     log: $("log"),
     chatForm: $("chat-form"),
@@ -828,7 +877,7 @@
     rtt: null,
     entities: new Map(),
     maps: {},
-    content: { items: {}, recipes: [] },
+    content: { items: {}, recipes: [], trades: [] },
     contentVersion: 0,
     selectedSlot: null,
     placementMode: false,
@@ -846,7 +895,8 @@
     pendingRequests: new Map(),
     lastInvSig: "",
     lastCraftSig: "",
-    lastChestSig: ""
+    lastChestSig: "",
+    lastTradeSig: ""
   };
   var view = { w: 0, h: 0, dpr: 1 };
 
@@ -1037,6 +1087,36 @@
     return { x: x, y: y, space: space };
   }
 
+  function traderName(ent) {
+    var c = comp(ent, "Trader");
+    var name = c && typeof c.name === "string" && c.name.trim() ? cleanText(c.name, 18) : "";
+    return name || "商人";
+  }
+
+  function findNearbyTrader() {
+    var own = ownEntity();
+    var tr = own && own.transform;
+    if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return null;
+    var best = null;
+    state.entities.forEach(function (ent) {
+      if (!ent || ent.kind !== "trader") return;
+      var ttr = ent.transform;
+      if (!ttr || !Number.isFinite(ttr.x) || !Number.isFinite(ttr.y)) return;
+      if (!sameSpace(tr, ttr)) return;
+      var dx = ttr.x - tr.x;
+      var dy = ttr.y - tr.y;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (!Number.isFinite(dist) || dist > 2.5 + 1e-9) return;
+      var rawId = Number(ent.id);
+      var id = Number.isFinite(rawId) ? rawId : Infinity;
+      if (!best || dist < best.dist - 1e-9 ||
+          (Math.abs(dist - best.dist) <= 1e-9 && id < best.id)) {
+        best = { ent: ent, id: id, dist: dist };
+      }
+    });
+    return best;
+  }
+
   function findNearbyChest() {
     var own = ownEntity();
     var tr = own && own.transform;
@@ -1168,6 +1248,17 @@
       if (r && r.id === key && typeof r.label === "string" && r.label) return r.label;
     }
     return key || "未知配方";
+  }
+
+  function tradeOfferById(id) {
+    var key = typeof id === "string" ? id : "";
+    if (!key) return null;
+    var trades = state.content && Array.isArray(state.content.trades) ? state.content.trades : [];
+    for (var i = 0; i < trades.length; i += 1) {
+      var t = trades[i];
+      if (t && t.id === key) return t;
+    }
+    return null;
   }
 
   function kindLabel(kind) {
@@ -1461,7 +1552,7 @@
     state.tickRate = 20;
     state.entities.clear();
     state.maps = {};
-    state.content = { items: {}, recipes: [] };
+    state.content = { items: {}, recipes: [], trades: [] };
     state.contentVersion += 1;
     state.selectedSlot = null;
     state.placementMode = false;
@@ -1477,6 +1568,7 @@
     state.lastInvSig = "";
     state.lastCraftSig = "";
     state.lastChestSig = "";
+    state.lastTradeSig = "";
     updateHud();
   }
 
@@ -1539,7 +1631,7 @@
     // Fresh session: the server sends a full state (with map/content events) next.
     state.entities.clear();
     state.maps = {};
-    state.content = { items: {}, recipes: [] };
+    state.content = { items: {}, recipes: [], trades: [] };
     state.contentVersion += 1;
     state.selectedSlot = null;
     state.placementMode = false;
@@ -1555,6 +1647,7 @@
     state.lastInvSig = "";
     state.lastCraftSig = "";
     state.lastChestSig = "";
+    state.lastTradeSig = "";
     setStatus("joined", "已加入世界");
     addLog("info", "已加入世界：身份 " + cleanText(state.participantKey || "—", 40) +
       "，实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
@@ -1744,6 +1837,30 @@
     return out;
   }
 
+  function parseTradeLeg(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    if (typeof raw.itemId !== "string" || !raw.itemId) return null;
+    var count = Math.floor(Number(raw.count));
+    if (!Number.isFinite(count) || count <= 0) return null;
+    return { itemId: raw.itemId, count: Math.min(1000000000, count) };
+  }
+
+  function parseTradeDefs(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var r = raw[i];
+      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+      if (typeof r.id !== "string" || !r.id) continue;
+      var give = parseTradeLeg(r.give);
+      var get = parseTradeLeg(r.get);
+      if (!give || !get) continue;
+      var label = typeof r.label === "string" && r.label.trim() ? cleanText(r.label, 60) : "";
+      out.push({ id: r.id, label: label, give: give, get: get });
+    }
+    return out;
+  }
+
   function handleContent(p) {
     var items = parseItemDefs(p.items);
     var recipes = [];
@@ -1753,9 +1870,11 @@
         if (r && typeof r === "object" && typeof r.id === "string" && r.id) recipes.push(r);
       }
     }
-    state.content = { items: items, recipes: recipes };
+    var trades = parseTradeDefs(p.trades);
+    state.content = { items: items, recipes: recipes, trades: trades };
     state.contentVersion += 1;
-    addLog("info", "内容数据已载入：" + Object.keys(items).length + " 种物品，" + recipes.length + " 条配方");
+    addLog("info", "内容数据已载入：" + Object.keys(items).length + " 种物品，" + recipes.length + " 条配方" +
+      (trades.length > 0 ? "，" + trades.length + " 条交易" : ""));
   }
 
   function eventItemCount(value) {
@@ -2016,6 +2135,32 @@
           toast("info", "拆除了 " + dcKind);
         } else {
           addLog("event", entityDisplayName(p.by) + " 拆除了 " + dcKind);
+        }
+        break;
+      }
+      case "traded": {
+        var offer = tradeOfferById(p.offerId);
+        var giveItemRaw = typeof p.giveItemId === "string" && p.giveItemId ? p.giveItemId : "";
+        var getItemRaw = typeof p.getItemId === "string" && p.getItemId ? p.getItemId : "";
+        var giveItemId = giveItemRaw || (offer ? offer.give.itemId : "");
+        var getItemId = getItemRaw || (offer ? offer.get.itemId : "");
+        var giveCountNum = Math.floor(Number(p.giveCount));
+        var getCountNum = Math.floor(Number(p.getCount));
+        var giveCount = Number.isFinite(giveCountNum) && giveCountNum > 0
+          ? giveCountNum
+          : (offer ? offer.give.count : 1);
+        var getCount = Number.isFinite(getCountNum) && getCountNum > 0
+          ? getCountNum
+          : (offer ? offer.get.count : 1);
+        var tradeSummary = (!giveItemRaw && !getItemRaw && offer && offer.label)
+          ? offer.label
+          : giveCount + " " + itemLabel(giveItemId) + " → " + getCount + " " + itemLabel(getItemId);
+        tradeSummary = cleanText(tradeSummary, 80);
+        if (isOwnId(p.entityId)) {
+          addLog("event", "交易完成：" + tradeSummary);
+          toast("info", "交易完成：" + tradeSummary);
+        } else {
+          addLog("event", entityDisplayName(p.entityId) + " 完成交易：" + tradeSummary);
         }
         break;
       }
@@ -2334,6 +2479,83 @@
     }
   }
 
+  function rebuildTradePanel() {
+    var trader = findNearbyTrader();
+    if (!trader) {
+      el.tradePanel.classList.add("hidden");
+      if (state.lastTradeSig !== "none") {
+        state.lastTradeSig = "none";
+        el.tradeList.replaceChildren();
+        el.tradeSub.textContent = "附近没有商人";
+      }
+      return;
+    }
+    el.tradePanel.classList.remove("hidden");
+    var name = traderName(trader.ent);
+    el.tradeSub.textContent = name + " · 距离 " + fmtNum(trader.dist);
+    var trades = state.content && Array.isArray(state.content.trades) ? state.content.trades : [];
+    var slots = ownInventorySlots();
+    var hasOwner = !!ownEntity();
+    var counts = {};
+    for (var i = 0; i < slots.length; i += 1) {
+      var s = slots[i];
+      if (s) counts[s.itemId] = (counts[s.itemId] || 0) + s.count;
+    }
+    var dead = isDead();
+    var canTrade = !!(state.joined && !dead);
+    var sig = JSON.stringify([trader.id, name, state.contentVersion, trades.length, counts, canTrade]);
+    if (sig === state.lastTradeSig) return;
+    state.lastTradeSig = sig;
+    el.tradeList.replaceChildren();
+    if (trades.length === 0) {
+      var ph = document.createElement("div");
+      ph.className = "placeholder";
+      ph.textContent = state.contentVersion > 0 ? "该商人暂无可用交易" : "等待交易数据…";
+      el.tradeList.appendChild(ph);
+      return;
+    }
+    for (var r = 0; r < trades.length; r += 1) {
+      (function (trade) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "trade";
+        var giveLabel = itemLabel(trade.give.itemId) + " ×" + trade.give.count;
+        var getLabel = itemLabel(trade.get.itemId) + " ×" + trade.get.count;
+        var fallbackLabel = trade.give.count + " " + itemLabel(trade.give.itemId) + " → " +
+          trade.get.count + " " + itemLabel(trade.get.itemId);
+        var label = typeof trade.label === "string" && trade.label ? trade.label : fallbackLabel;
+        var nameEl = document.createElement("span");
+        nameEl.className = "trade-label";
+        nameEl.textContent = cleanText(label, 40);
+        btn.appendChild(nameEl);
+        var metaEl = document.createElement("span");
+        metaEl.className = "trade-meta";
+        var giveEl = document.createElement("span");
+        var haveEnough = (counts[trade.give.itemId] || 0) >= trade.give.count;
+        giveEl.className = "trade-leg" + (hasOwner ? (haveEnough ? " have" : " lack") : "");
+        giveEl.textContent = "给出 " + giveLabel;
+        var arrowEl = document.createElement("span");
+        arrowEl.className = "trade-arrow";
+        arrowEl.textContent = "→";
+        var getEl = document.createElement("span");
+        getEl.className = "trade-leg";
+        getEl.textContent = "获得 " + getLabel;
+        metaEl.appendChild(giveEl);
+        metaEl.appendChild(arrowEl);
+        metaEl.appendChild(getEl);
+        btn.appendChild(metaEl);
+        btn.disabled = !canTrade;
+        btn.title = canTrade
+          ? "点击交易：" + cleanText(giveLabel + " → " + getLabel, 60)
+          : (dead ? "你已倒下，暂时无法交易" : "尚未加入世界");
+        btn.addEventListener("click", function () {
+          sendCommand("trade", { offerId: trade.id });
+        });
+        el.tradeList.appendChild(btn);
+      })(trades[r]);
+    }
+  }
+
   function updateSpoilIndicators() {
     var roots = [el.invGrid, el.chestGrid];
     for (var r = 0; r < roots.length; r += 1) {
@@ -2623,6 +2845,7 @@
 
     rebuildInventory();
     rebuildChestPanel();
+    rebuildTradePanel();
     rebuildCrafting();
     updateSpoilIndicators();
     syncPlacementUi();
@@ -2854,6 +3077,70 @@
     ctx.arc(sx - r * 0.28, sy - r * 0.3, r * 0.32, 0, Math.PI * 2);
     ctx.fillStyle = own ? "rgba(255, 251, 235, 0.78)" : "rgba(224, 242, 254, 0.72)";
     ctx.fill();
+  }
+
+  function drawTraderEntity(ent, sx, sy, now) {
+    var r = TILE * 0.32;
+    var seed = Number(ent.id);
+    if (!Number.isFinite(seed)) seed = 0;
+    var reduced = prefersReducedMotion();
+    var t = reduced ? 0 : now;
+    var pulse = 0.5 + 0.5 * Math.sin(t / 700 + seed * 0.7);
+    ctx.save();
+    drawShadow(sx, sy + r * 0.95, r * 1.0, r * 0.34);
+    // Soft warm amber ring marks a friendly trader
+    ctx.strokeStyle = "rgba(251, 191, 36, " + (0.28 + 0.18 * pulse).toFixed(3) + ")";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + r * 0.78, r * 1.2, r * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Robe body
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.82, sy + r * 0.86);
+    ctx.quadraticCurveTo(sx - r * 0.72, sy - r * 0.12, sx, sy - r * 0.46);
+    ctx.quadraticCurveTo(sx + r * 0.72, sy - r * 0.12, sx + r * 0.82, sy + r * 0.86);
+    ctx.closePath();
+    ctx.fillStyle = "#8a5528";
+    ctx.fill();
+    ctx.strokeStyle = "#3b2310";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // Hood
+    ctx.beginPath();
+    ctx.arc(sx, sy - r * 0.4, r * 0.56, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = "#a56b35";
+    ctx.fill();
+    ctx.stroke();
+    // Face
+    ctx.beginPath();
+    ctx.arc(sx, sy - r * 0.34, r * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = "#e8b987";
+    ctx.fill();
+    // Eyes
+    ctx.fillStyle = "#2b1a0c";
+    ctx.beginPath();
+    ctx.arc(sx - r * 0.12, sy - r * 0.37, Math.max(0.9, r * 0.07), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(sx + r * 0.12, sy - r * 0.37, Math.max(0.9, r * 0.07), 0, Math.PI * 2);
+    ctx.fill();
+    // Amber sash
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = Math.max(2, r * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.5, sy + r * 0.28);
+    ctx.lineTo(sx + r * 0.5, sy + r * 0.28);
+    ctx.stroke();
+    // Coin pouch at the hip
+    ctx.beginPath();
+    ctx.arc(sx + r * 0.64, sy + r * 0.5, r * 0.26, 0, Math.PI * 2);
+    ctx.fillStyle = "#fbbf24";
+    ctx.fill();
+    ctx.strokeStyle = "#92400e";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawEnemyEntity(sx, sy, kind) {
@@ -3553,7 +3840,7 @@
 
   function entityLayer(ent) {
     if (ent.kind === "wall") return 4;
-    if (ent.kind === "player") return 3;
+    if (ent.kind === "player" || ent.kind === "trader") return 3;
     if (ent.kind === "boar" || ent.kind === "wolf" || ent.kind === "rabbit") return 2;
     return 1;
   }
@@ -3562,6 +3849,7 @@
     var kind = typeof ent.kind === "string" ? ent.kind : "unknown";
     var own = state.ownEntityId !== null && ent.id === state.ownEntityId;
     if (kind === "player") drawPlayerEntity(sx, sy, own);
+    else if (kind === "trader") drawTraderEntity(ent, sx, sy, now);
     else if (kind === "boar" || kind === "wolf") drawEnemyEntity(sx, sy, kind);
     else if (kind === "rabbit") drawRabbitEntity(sx, sy);
     else if (kind === "corpse") drawCorpseEntity(ent, sx, sy);
@@ -3581,9 +3869,9 @@
     var hasAnyBar = false;
 
     // Health bar above any entity carrying a Health component (players, enemies, rabbits, ...)
-    // Portals never show a health bar.
+    // Portals and traders never show a health bar.
     var health = comp(ent, "Health");
-    if (kind !== "portal" && health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
+    if (kind !== "portal" && kind !== "trader" && health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
       hasAnyBar = true;
       var ratio = Math.max(0, Math.min(1, health.current / health.max));
       var bx = sx - barW / 2;
@@ -3641,6 +3929,9 @@
     } else if (kind === "boar" || kind === "wolf") {
       label = kindLabel(kind);
       labelColor = kind === "wolf" ? "#fecaca" : "#fde3c4";
+    } else if (kind === "trader") {
+      label = traderName(ent);
+      labelColor = "#fde68a";
     } else if (kind === "rabbit") {
       label = "野兔";
       labelColor = "#f5f5f4";

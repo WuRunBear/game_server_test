@@ -405,13 +405,14 @@ describe("survival mining and herb content", () => {
       biomes: [TILE_GRASS],
     });
 
-    // Command catalog remains unchanged: gather/craft/use cover the new content.
+    // Command catalog includes the new gather/craft/use/trade commands.
     const payload = buildContentPayload();
     expect(Object.keys(COMMAND_CATALOG).sort()).toEqual(Object.keys(survivalCommands).sort());
-    expect(Object.keys(payload.commands)).toHaveLength(16);
+    expect(Object.keys(payload.commands)).toHaveLength(17);
     expect(payload.commands.gather).toBeDefined();
     expect(payload.commands.craft).toBeDefined();
     expect(payload.commands.use).toBeDefined();
+    expect(payload.commands.trade).toBeDefined();
     expect(payload.commands.mine).toBeUndefined();
     expect(payload.commands.smelt).toBeUndefined();
     expect(payload.commands.heal).toBeUndefined();

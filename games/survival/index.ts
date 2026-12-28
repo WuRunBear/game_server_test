@@ -27,6 +27,7 @@ import {
   Season,
   Status,
   Tide,
+  Trader,
   Weather,
   WorldClock,
 } from "./components.js";
@@ -49,12 +50,15 @@ import {
   RABBIT_MIN_SPAWN_DISTANCE,
   RESOURCE_DEFS,
   RESOURCE_SPAWN_SPECS,
+  TRADER_NAME,
+  TRADER_SPAWN,
 } from "./content.js";
 import { spawnEnemy, setIntent } from "./helpers.js";
 import { createEmptyInventory } from "./inventory.js";
 import {
   buildMapPayload,
   DEFAULT_SPACE,
+  findSafeTileCenter,
   getPortalSpawns,
   ISLET_MAP,
   ISLET_SPACE,
@@ -89,6 +93,10 @@ const BOAR_MIN_DISTANCE_FROM_SPAWN = 12;
 const PORTAL_SPAWN_EXCLUSION_RADIUS = 1.5;
 /** Spawn-area exclusion radius for initial resources. */
 const SPAWN_EXCLUSION_RADIUS = 1.5;
+/** Minimum clearance between the trader and any other default-space entity. */
+const TRADER_MIN_ENTITY_DISTANCE = 1.0;
+/** Search radius around TRADER_SPAWN if its preferred tile is occupied. */
+const TRADER_PLACEMENT_SEARCH_RADIUS = 6;
 
 function createWorldEntity(world: World): void {
   world.createEntity("world", {
@@ -239,6 +247,33 @@ function spawnSpaceEcology(
   );
 }
 
+/**
+ * Create the single barter trader in the default space. Placed after initial
+ * ecology but deterministically avoids every existing default-space entity
+ * (if the TRADER_SPAWN tile itself is occupied, falls back to the nearest safe
+ * tile within the search radius), so resources/wildlife never overlap it.
+ */
+function createTrader(world: World): number {
+  const avoid: Array<{ x: number; y: number; minDistance: number }> = [];
+  for (const eid of world.entityIds()) {
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    avoid.push({
+      x: transform.x,
+      y: transform.y,
+      minDistance: TRADER_MIN_ENTITY_DISTANCE,
+    });
+  }
+  const position = findSafeTileCenter(SURVIVAL_MAP, TRADER_SPAWN.x, TRADER_SPAWN.y, {
+    avoid,
+    maxDistance: TRADER_PLACEMENT_SEARCH_RADIUS,
+  });
+  return world.createEntity("trader", {
+    transform: { x: position.x, y: position.y, space: DEFAULT_SPACE },
+    components: [[Trader, { name: TRADER_NAME }]],
+  });
+}
+
 function spawnPlayerEntity(world: World, session: SessionInfo): number {
   const livingCount = world
     .query(PlayerInfo)
@@ -300,6 +335,7 @@ export function createSurvivalGame(): GameDefinition {
       createWorldEntity(world);
       const portals = createPortals(world);
       spawnSpaceEcology(world, SURVIVAL_MAP, DEFAULT_SPACE, portals);
+      createTrader(world);
       spawnSpaceEcology(world, ISLET_MAP, ISLET_SPACE, portals);
     },
 

@@ -822,6 +822,28 @@ export function getPortalSpawns(): PortalPlacement[] {
 }
 
 /**
+ * Deterministic trader spawn for the default space: a walkable, non-floodable
+ * tile center near the default spawn but away from the spawn tile itself and
+ * the default portal. Kept separate from initial resources/wildlife so those
+ * planners stay unchanged; `onCreate` additionally checks existing entities.
+ */
+export function getTraderSpawn(): Vec2 {
+  const defaultSpawn = playerSpawnPosition(SURVIVAL_MAP, 0);
+  const defaultPortal = getPortalSpawns()[0]!;
+  return findSafeTileCenter(SURVIVAL_MAP, defaultSpawn.x, defaultSpawn.y - 4, {
+    avoid: [
+      { x: defaultSpawn.x, y: defaultSpawn.y, minDistance: 2.5 },
+      {
+        x: defaultPortal.sourceX,
+        y: defaultPortal.sourceY,
+        minDistance: PORTAL_SAFE_DISTANCE,
+      },
+    ],
+    maxDistance: 5,
+  });
+}
+
+/**
  * Tile keys whose centers lie within `radius` of any of `positions`. Used to
  * keep resource/wildlife spawns away from portals.
  */

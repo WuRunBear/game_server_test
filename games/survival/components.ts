@@ -108,6 +108,10 @@ export interface PortalComponent {
   targetY: number;
 }
 
+export interface TraderComponent {
+  name: string;
+}
+
 export interface HuntCycleComponent {
   lastNightDay: number;
   lastDay: number;
@@ -251,6 +255,11 @@ export const Portal = defineComponent<PortalComponent>("Portal", {
   persist: true,
 });
 
+export const Trader = defineComponent<TraderComponent>("Trader", {
+  replicated: true,
+  persist: true,
+});
+
 /** All components registered on the world by the game definition. */
 export const ALL_COMPONENTS = [
   PlayerInfo,
@@ -275,4 +284,5 @@ export const ALL_COMPONENTS = [
   Chest,
   SpawnPoint,
   Portal,
+  Trader,
 ] as const;

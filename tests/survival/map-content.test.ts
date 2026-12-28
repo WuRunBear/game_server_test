@@ -14,6 +14,7 @@ import {
   Equipment,
   findSpawnTile,
   generateMap,
+  getTradeOffer,
   hasWaterWithin,
   Health,
   HuntCycle,
@@ -21,6 +22,7 @@ import {
   Inventory,
   isPositionWalkable,
   isTileWalkable,
+  isTradeOfferId,
   ITEMS,
   MAP_HEIGHT,
   MAP_SEED,
@@ -55,6 +57,11 @@ import {
   tileAt,
   tileAtPosition,
   tileKeyAtPosition,
+  TRADE_RANGE,
+  TRADER_NAME,
+  TRADER_SPAWN,
+  TRADES,
+  Trader,
   Weather,
   WorldClock,
   type IslandMap,
@@ -635,6 +642,44 @@ describe("survival content", () => {
       label: "铁矛",
       inputs: { iron_ingot: 2, wood: 2 },
     });
+    expect(payload.trades).toEqual([
+      {
+        id: "berry_for_wood",
+        label: "3 浆果 → 2 木头",
+        give: { itemId: "berry", count: 3 },
+        get: { itemId: "wood", count: 2 },
+      },
+      {
+        id: "herb_for_stone",
+        label: "1 草药 → 2 石头",
+        give: { itemId: "herb", count: 1 },
+        get: { itemId: "stone", count: 2 },
+      },
+      {
+        id: "fish_for_ingot",
+        label: "2 生鱼 → 1 铁锭",
+        give: { itemId: "raw_fish", count: 2 },
+        get: { itemId: "iron_ingot", count: 1 },
+      },
+    ]);
+    expect(TRADES).toEqual(payload.trades);
+    expect(getTradeOffer("berry_for_wood")).toEqual(TRADES[0]);
+    expect(getTradeOffer("herb_for_stone")).toEqual(TRADES[1]);
+    expect(getTradeOffer("fish_for_ingot")).toEqual(TRADES[2]);
+    expect(getTradeOffer("unknown")).toBeUndefined();
+    expect(isTradeOfferId("berry_for_wood")).toBe(true);
+    expect(isTradeOfferId("unknown")).toBe(false);
+    expect(isTradeOfferId(undefined)).toBe(false);
+    expect(TRADE_RANGE).toBe(2.5);
+    expect(TRADER_NAME).toBe("流浪商人");
+    expect(TRADER_SPAWN).toBeDefined();
+    // Content trade payloads are fresh copies every call.
+    const payloadAgain = buildContentPayload();
+    expect(payloadAgain.trades).toEqual(payload.trades);
+    payloadAgain.trades[0]!.give.count = 999;
+    payloadAgain.trades[0]!.label = "mutated";
+    expect(buildContentPayload().trades[0]).toEqual(TRADES[0]);
+    expect(payload.trades[0]!.give.count).toBe(3);
     expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
   });
 
@@ -643,7 +688,7 @@ describe("survival content", () => {
     expect(Object.keys(payload.commands).sort()).toEqual(
       Object.keys(survivalCommands).sort(),
     );
-    expect(Object.keys(payload.commands)).toHaveLength(16);
+    expect(Object.keys(payload.commands)).toHaveLength(17);
     for (const [name, entry] of Object.entries(payload.commands)) {
       expect(typeof entry.description, `${name} description`).toBe("string");
       expect(entry.description.length).toBeGreaterThan(0);
@@ -669,6 +714,12 @@ describe("survival content", () => {
     ]);
     expect(payload.commands.fish?.description).toMatch(/[\u4e00-\u9fff]/);
     expect(payload.commands.fish?.payload).toBeUndefined();
+    expect(payload.commands.trade).toEqual({
+      description: "在商人附近按报价以物易物",
+      payload: { offerId: "string" },
+    });
+    expect(payload.commands.trade?.description).toMatch(/[\u4e00-\u9fff]/);
+    expect(Object.keys(payload.commands.trade?.payload ?? {})).toEqual(["offerId"]);
     for (const name of [
       "sethome",
       "deconstruct",
@@ -715,7 +766,8 @@ describe("survival content", () => {
     expect(policy("Chest")).toMatchObject({ replicated: true, persist: true });
     expect(policy("SpawnPoint")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Portal")).toMatchObject({ replicated: true, persist: true });
-    expect(ALL_COMPONENTS).toHaveLength(22);
+    expect(policy("Trader")).toMatchObject({ replicated: true, persist: true });
+    expect(ALL_COMPONENTS).toHaveLength(23);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -740,6 +792,7 @@ describe("survival content", () => {
       Chest,
       SpawnPoint,
       Portal,
+      Trader,
     ]).toEqual([...ALL_COMPONENTS]);
   });
 });

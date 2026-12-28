@@ -32,6 +32,8 @@ import {
   TILE_ROCK,
   TILE_SAND,
   tileKeyAtPosition,
+  TRADER_NAME,
+  Trader,
   WorldClock,
   addItem,
 } from "../../games/survival/index.js";
@@ -204,6 +206,10 @@ describe("survival world initialization", () => {
     expect(resourceTotal).toBe(90);
     expect(world.query(ResourceNode)).toHaveLength(137);
     expect(world.findByKind("portal")).toHaveLength(2);
+    const traders = world.findByKind("trader");
+    expect(traders).toHaveLength(1);
+    expect(world.getTransform(traders[0]!)?.space).toBe("default");
+    expect(world.getComponent(traders[0]!, Trader)).toEqual({ name: TRADER_NAME });
 
     const boars = world
       .findByKind("boar")
@@ -227,7 +233,7 @@ describe("survival world initialization", () => {
     expect(
       world.findByKind("rabbit").filter((eid) => world.getTransform(eid)?.space === "default"),
     ).toHaveLength(10);
-    expect(world.entityCount()).toBe(1 + 2 + 90 + 6 + 10 + 47 + 2 + 4);
+    expect(world.entityCount()).toBe(1 + 2 + 90 + 6 + 10 + 47 + 2 + 4 + 1);
     expect(world.query(PlayerInfo)).toHaveLength(0);
   });
 

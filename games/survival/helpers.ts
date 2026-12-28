@@ -20,6 +20,7 @@ import {
   Needs,
   PlayerInfo,
   SpawnPoint,
+  Trader,
   type ActionCooldownsComponent,
   type CampfireComponent,
   type ChestComponent,
@@ -32,6 +33,7 @@ import {
   type InventoryComponent,
   type NeedsComponent,
   type PlayerInfoComponent,
+  type TraderComponent,
 } from "./components.js";
 import {
   birthsForSeason,
@@ -49,6 +51,7 @@ import {
   rabbitCap,
   rabbitMinPerDay,
   seasonForDay,
+  TRADER_NAME,
   WALL_HALF_EXTENT,
   WOLF_MIN_PLAYER_DISTANCE,
   WOLF_SPAWN_COUNT,
@@ -518,6 +521,48 @@ export function nearestBed(
       (distance === best.distance && eid < best.eid)
     ) {
       best = { eid, transform: { ...transform }, distance };
+    }
+  }
+  return best;
+}
+
+export interface NearbyTrader {
+  eid: EntityId;
+  trader: TraderComponent;
+  transform: Transform;
+  distance: number;
+}
+
+/**
+ * Nearest trader entity (kind "trader") within maxDistance in the same space.
+ * Distance ties break by ascending entity id; a missing Trader component falls
+ * back to the default trader name.
+ */
+export function nearestTrader(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+): NearbyTrader | null {
+  let best: NearbyTrader | null = null;
+  for (const eid of world.findByKind("trader")) {
+    const trader = world.getComponent(eid, Trader);
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== space) continue;
+    const distance = Math.hypot(transform.x - x, transform.y - y);
+    if (distance > maxDistance) continue;
+    if (
+      best === null ||
+      distance < best.distance ||
+      (distance === best.distance && eid < best.eid)
+    ) {
+      best = {
+        eid,
+        trader: { name: trader?.name ?? TRADER_NAME },
+        transform: { ...transform },
+        distance,
+      };
     }
   }
   return best;
