@@ -22,7 +22,12 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSnapshot } from "./snapshot.js";
-import { SnapshotValidationError, type WorldSnapshot, type WorldStore } from "./types.js";
+import {
+  SnapshotValidationError,
+  type BackupInfo,
+  type WorldSnapshot,
+  type WorldStore,
+} from "./types.js";
 
 const WORLD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MEMORY_DB_PATH = ":memory:";
@@ -209,6 +214,64 @@ export class SqliteWorldStore implements WorldStore {
       json,
       `backup snapshot for world "${worldId}" (stepsBack=${stepsBack})`,
     );
+  }
+
+  async listBackups(worldId: string): Promise<BackupInfo[]> {
+    this.assertOpen();
+    assertValidWorldId(worldId);
+    await this.queue;
+    this.assertOpen();
+
+    let rows: Array<Record<string, unknown>>;
+    try {
+      rows = this.db
+        .prepare(
+          `SELECT snapshot_json, saved_at FROM world_snapshot_history
+           WHERE world_id = ?
+           ORDER BY id DESC`,
+        )
+        .all(worldId) as Array<Record<string, unknown>>;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `SqliteWorldStore: failed to list backup snapshots for world "${worldId}" ` +
+          `from "${this.dbPath}": ${reason}`,
+        { cause: error },
+      );
+    }
+
+    const infos: BackupInfo[] = [];
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!;
+      const stepsBack = index + 1;
+      const rawJson = row.snapshot_json;
+      const rawSavedAt = row.saved_at;
+      try {
+        const snapshot = this.parseSnapshotJson(
+          rawJson,
+          `backup snapshot for world "${worldId}" (stepsBack=${stepsBack})`,
+        );
+        infos.push({
+          stepsBack,
+          savedAt: snapshot.savedAt,
+          tick: snapshot.tick,
+          valid: true,
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        infos.push({
+          stepsBack,
+          savedAt:
+            typeof rawSavedAt === "number" && Number.isFinite(rawSavedAt)
+              ? rawSavedAt
+              : null,
+          tick: null,
+          valid: false,
+          error: reason,
+        });
+      }
+    }
+    return infos;
   }
 
   close(): void {

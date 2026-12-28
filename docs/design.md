@@ -167,6 +167,15 @@ Snapshot document (`src/persistence/types.ts`):
     failure leaves the primary intact. `load` returns null only on ENOENT and
     throws on unreadable/corrupt primary even when backups exist (no silent
     fallback).
+  - Both stores implement optional backup helpers (`WorldStore` optional
+    methods): `listBackups(worldId): Promise<BackupInfo[]>` (stepsBack ascending,
+    valid flag + short error for unreadable backups) and
+    `loadBackup(worldId, stepsBack = 1): Promise<WorldSnapshot | null>`
+    (throws `SnapshotValidationError` for a corrupt chosen backup). `FileWorldStore`
+    reads `<worldId>.json.bak.<n>`; `SqliteWorldStore` reads history rows.
+    `scripts/restore-backup.ts` is a dry-run-by-default offline CLI to inspect
+    or apply (`--apply`) a backup as the new primary (validated, expected
+    worldId/gameId checks; current primary is retained per backup/history depth).
   - `SqliteWorldStore(dbPath, { history? })`: Node built-in `node:sqlite`
     (`DatabaseSync`) backend; WAL + `synchronous=FULL` for file DBs. Tables
     `world_snapshots` (primary) and `world_snapshot_history` (previous
@@ -253,13 +262,26 @@ strings).
   - `maxConnections` (default `0` = unlimited): excess sockets are closed with
     code 1013 before joining the world server.
 - **OpsServer** (`src/server/ops-server.ts`) optionally exposes HTTP operations
-  on a separate port/host (default `127.0.0.1:3001`; `OPS_PORT=-1` disables):
-  - `GET /health` (public): liveness + world summary.
-  - `GET /metrics` (public): Prometheus text metrics (`pws_*`).
-  - `GET /status` (admin): running state, uptime, sessions, entities, saves.
-  - `POST /admin/save` (admin): flush a snapshot via `WorldHost.saveNow()`.
-  - Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>`; when no token
-    is configured they return `503 admin_disabled`. Tokens are never logged.
+  on a separate port/host (default `127.0.0.1:3001`; `OPS_PORT=-1` disables).
+  It accepts either `{ host }` (single world) or `{ manager }` (multi-world):
+  - Public: `GET /health` (single summary / multi-world aggregate + totals),
+    `GET /worlds`, `GET /worlds/<id>/health`, `GET /metrics` (single unlabeled
+    series; multi-world labeled per `world_id`/`game_id` plus `pws_worlds_total`),
+    `pws_uptime_seconds`.
+  - Admin (Bearer `ADMIN_TOKEN`, constant-time compare; no token configured →
+    `503 admin_disabled`): `GET /status`; `POST /admin/save` (single host or all
+    worlds in multi-world); `POST /admin/save-all`; `GET /worlds/<id>/status`;
+    `POST /worlds/<id>/admin/save`; `POST /admin/kick` and
+    `POST /worlds/<id>/admin/kick` (`{sessionId?|participantKey?, worldId?,
+    reason?}` JSON body).
+  - `WorldServer.kickSession(sessionId, reason?)` /
+    `kickParticipant(participantKey, reason?)` run `onLeave` once, drop queued
+    commands/events, detach the session/connection, close with WebSocket code
+    4001 (`reason ?? "kicked"`), and leave the owned entity intact; a duplicate
+    later detach is harmless and the key can rejoin immediately. Tokens are
+    never logged.
+  - Multi-world mode in `main.ts` now starts `OpsServer({ manager })` on the
+    same `OPS_PORT`/`OPS_HOST`/`ADMIN_TOKEN` configuration.
 
 ## Multi-world hosting
 

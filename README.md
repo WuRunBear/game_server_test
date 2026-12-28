@@ -26,7 +26,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 357 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 383 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -45,7 +45,7 @@ Environment for `pnpm start`:
 | Variable | Default | Meaning |
 |---|---|---|
 | `GAME` | `survival` | Built-in game: `survival` or `demo` (single-world mode) |
-| `WORLDS` | — | Optional multi-world list `<worldId>:<game>,...` (e.g. `alpha:survival,beta:demo`); first entry is default; routes `/worlds/<worldId>`, OpsServer disabled in this mode |
+| `WORLDS` | — | Optional multi-world list `<worldId>:<game>,...` (e.g. `alpha:survival,beta:demo`); first entry is default; routes `/worlds/<worldId>`, OpsServer exposes per-world endpoints |
 | `PORT` | `3000` | WebSocket listen port |
 | `HOST` | `0.0.0.0` | Bind address |
 | `WORLD_ID` | game id (`survival-island`/`demo`) | World id (also snapshot filename) |
@@ -74,12 +74,13 @@ pnpm agent:mcp --url ws://localhost:3000 --participant-key my-ai-agent
 # MCP stdio server; add --world-id <id> for a multi-world gateway and --token / AUTH_TOKEN for auth
 ```
 
-The MCP server joins the world as a normal WebSocket participant via the generated TS SDK and exposes tools `world_status`, `world_observe` (entities with components, optional radius/limit/events), `world_command` (awaits `commandResult`) and `world_wait` (wait for state ticks/events). See [`docs/agent-mcp.md`](docs/agent-mcp.md) for MCP client configuration and examples.
+The MCP server joins the world as a normal WebSocket participant via the generated TS SDK and exposes tools `world_status`, `world_observe` (entities with components, optional radius/limit/events), `world_map` (full map JSON or ASCII rows/legend), `world_content` (items/recipes catalog), `world_command` (awaits `commandResult`) and `world_wait` (wait for state ticks/events). See [`docs/agent-mcp.md`](docs/agent-mcp.md) for MCP client configuration and examples.
 
 ## Testing, load and CI
 
-- `pnpm test` runs 357 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, offline evolution, SDK codegen/client, MCP agent and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
+- `pnpm test` runs 383 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, offline evolution, SDK codegen/client, MCP agent, ops/backup and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
 - `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
+- Offline backup recovery: `pnpm exec tsx scripts/restore-backup.ts --backend file --data-dir data/worlds --world <id> --steps 1 [--apply] [--expect-game <gameId>]` lists/validates a backup (dry-run by default) and optionally saves it as the new primary; both `FileWorldStore` and `SqliteWorldStore` expose optional `listBackups(worldId)` / `loadBackup(worldId, stepsBack)`.
 - CI (`.github/workflows/ci.yml`) runs on Node 22 + pnpm 11: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm sdk:check`.
 
 ### Persistence backends
@@ -96,7 +97,7 @@ WORLDS="alpha:survival,beta:demo" pnpm start
 # beta:  ws://localhost:3000/worlds/beta
 ```
 
-`WorldManager` composes multiple `WorldHost`s (each with its own game, ticker, sessions, snapshots); `WorldGateway` routes one WebSocket port to the right world by URL path, with `MAX_CONNECTIONS` applied per world and the same heartbeat. Both worlds share one persistence store (file directory or SQLite database, keyed by world id). Programmatic usage keys off `src/server/index.ts`. OpsServer is only started in single-world mode.
+`WorldManager` composes multiple `WorldHost`s (each with its own game, ticker, sessions, snapshots); `WorldGateway` routes one WebSocket port to the right world by URL path, with `MAX_CONNECTIONS` applied per world and the same heartbeat. Both worlds share one persistence store (file directory or SQLite database, keyed by world id). Programmatic usage keys off `src/server/index.ts`. In multi-world mode `OpsServer` exposes aggregate plus per-world endpoints (`/worlds`, `/worlds/<id>/health`, `/status`, labeled `/metrics`, `/admin/save-all`, `/admin/kick`, `/worlds/<id>/...`); the HTTP ops panels stay on `OPS_PORT`/`OPS_HOST`.
 
 ### Client SDKs
 
@@ -114,15 +115,26 @@ Details and usage examples: [`docs/sdk.md`](docs/sdk.md).
 ### HTTP ops endpoints
 
 When `OPS_PORT` is enabled the server exposes a small read/ops HTTP surface on
-`OPS_HOST` (default loopback only):
+`OPS_HOST` (default loopback only; works in single- and multi-world modes):
 
 ```bash
-curl http://127.0.0.1:3001/health    # public liveness + world summary
-curl http://127.0.0.1:3001/metrics   # Prometheus text metrics (pws_*)
+curl http://127.0.0.1:3001/health                  # public liveness + world summary
+curl http://127.0.0.1:3001/worlds                  # public world list
+curl http://127.0.0.1:3001/metrics                 # Prometheus text (labeled per world in multi-world mode)
+curl http://127.0.0.1:3001/worlds/alpha/health     # public per-world health
 # Admin (requires ADMIN_TOKEN):
 curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save-all
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"worldId":"alpha","participantKey":"alice","reason":"maintenance"}' \
+  http://127.0.0.1:3001/admin/kick
+# per-world admin: /worlds/<id>/status, /worlds/<id>/admin/save, /worlds/<id>/admin/kick
 ```
+
+Kicked connections close with WebSocket close code `4001`; the session's
+`onLeave` hook runs once, the entity remains owned and the participant key can
+rejoin immediately.
 
 ## Survival Island at a glance
 
@@ -197,7 +209,7 @@ sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
 docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md, screenshots/
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts
 .github/          CI workflow (typecheck, tests, build, sdk:check)
 ```
 

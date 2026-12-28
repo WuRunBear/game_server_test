@@ -39,7 +39,9 @@ Example MCP client configuration (cwd = repository root):
 
 ## Tools
 
-All tool results are MCP text content containing JSON.
+The server exposes six tools: `world_status`, `world_observe`, `world_map`,
+`world_content`, `world_command` and `world_wait`. All tool results are MCP
+text content containing JSON.
 
 ### `world_status`
 
@@ -80,7 +82,61 @@ Returns `{ joined, tick, self, entities, entityCount, truncated, events }`.
 current client-side visible entity cache (AOI already applied by the server),
 with `distance` added when the agent has a transform. `map` and `content`
 events are summarized as `{ name, tick }` markers (their payloads are large);
-other events keep their payloads (truncated beyond 2000 serialized chars).
+other events keep their payloads (truncated beyond 2000 serialized chars). The
+full `map` and `content` payloads are cached separately — use `world_map` and
+`world_content` to read them.
+
+### `world_map`
+
+Optional inputs:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `format` | `"json"` \| `"ascii"` | `"json"` | Output format. |
+
+The agent caches the most recent `state.events` entry named `map` whose payload
+is a JSON object (deep-copied; malformed/non-object payloads are ignored). The
+cache is updated whenever a newer `map` event arrives, persists across later
+state updates and other events, and is cleared on disconnect/reject/new
+welcome/agent close; games that send `map` on join re-deliver it after
+reconnecting. The full payload is kept even if the event payload would be
+truncated in the event log.
+
+- `format: "json"` returns the cached map payload as received (e.g.
+  `{ width, height, tiles, biomes, ...extra fields }`).
+- `format: "ascii"` returns
+  `{ width, height, biomes, rows, legend }`, where `rows` has `height` strings
+  of `width` characters built from row-major `tiles[y * width + x]`. Known
+  biome ids render as:
+
+  | Tile id | Biome name | Symbol |
+  |---|---|---|
+  | `0` | `water` | `~` |
+  | `1` | `sand` | `.` |
+  | `2` | `grass` | `,` |
+  | `3` | `forest` | `T` |
+  | `4` | `rock` | `^` |
+  | other | unknown | `?` |
+
+  `legend` maps each used symbol to `map.biomes[String(tileId)]` when present,
+  otherwise to `String(tileId)`; unknown/custom ids also use `?` and work when
+  `biomes` is missing. `biomes` is the cached `biomes` object or `{}` when
+  absent.
+- Not joined returns a tool error `{ "error": "not_joined" }`; joined but no
+  map event received yet returns `{ "error": "not_available", "message": "map event not received yet" }`;
+  a map payload that fails ASCII validation (non-positive/non-integer
+  `width`/`height` or missing/short `tiles`) returns
+  `{ "error": "invalid_map_data" }`. All are `isError: true` tool results.
+
+### `world_content`
+
+No arguments. Returns the most recent cached `content` event payload as JSON
+(for Survival Island: `{ items, recipes }`). Like `world_map`, the payload is
+deep-copied from `state.events`, kept until replaced, persists across state
+updates, and clears on disconnect/reject/new welcome/agent close. Errors:
+`{ "error": "not_joined" }` when not joined,
+`{ "error": "not_available", "message": "content event not received yet" }`
+before any content event arrives (both `isError: true`).
 
 ### `world_command`
 
@@ -115,22 +171,30 @@ may time out on a quiet world.
 1. `initialize` / `notifications/initialized` (handled by your MCP client).
 2. `world_status` until `joined: true` (the server sends `welcome`
    immediately after the handshake; `entityId` is your participant entity).
-3. `world_observe` to inspect self, nearby entities/components and recent events.
-4. `world_command` with a game command (for Survival Island: e.g. `move` to
+3. `world_map` to read the world map (`format: "ascii"` for a quick visual
+   grid with legend, or `format: "json"` for full tiles/biomes) and
+   `world_content` to inspect items/recipes; retry briefly if the game sends
+   them on join and the event has not arrived yet (`not_available`).
+4. `world_observe` to inspect self, nearby entities/components and recent events.
+5. `world_command` with a game command (for Survival Island: e.g. `move` to
    navigate, `gather` near resources/crops, `use` to eat/equip, `craft`,
    `place`/`plant`, `attack`, `say`, `refuel`, `loot`).
-5. `world_wait` / `world_observe` to see the world evolve (ticks, weather,
-   seasons, AI creatures, other participants).
+6. `world_wait` / `world_observe` to see the world evolve (ticks, weather,
+   seasons, AI creatures, other participants). Use `world_map` again if a new
+   `map` event updates the world map.
 
-Example JSON-RPC line to call a tool:
+Example JSON-RPC lines to call tools:
 
 ```json
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"world_command","arguments":{"name":"say","payload":{"text":"hello from an AI agent"}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"world_map","arguments":{"format":"ascii"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"world_content","arguments":{}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"world_command","arguments":{"name":"say","payload":{"text":"hello from an AI agent"}}}}
 ```
 
 ## Errors
 
 - Malformed JSON line → JSON-RPC parse error `-32700`, server stays up.
 - Unknown method → `-32601`; unknown tool or invalid/missing arguments → `-32602`.
-- Operational failures (`not_joined`, timeout, connection closed) are tool
-  results with `isError: true`, not JSON-RPC errors.
+- Operational failures (`not_joined`, `not_available`, `invalid_map_data`,
+  timeout, connection closed) are tool results with `isError: true`, not
+  JSON-RPC errors.

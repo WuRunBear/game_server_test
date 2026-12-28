@@ -29,6 +29,47 @@ import type { WebSocketCtor } from "../sdk/ts/WorldClient.js";
 const Tag = defineComponent<{ label: string }>("Tag", { replicated: true });
 const Pulse = defineComponent<{ value: number }>("Pulse", { replicated: true });
 
+const SAMPLE_CONTENT = {
+  items: {
+    wood: { label: "木头", stack: 20, kind: "material" },
+    stone: { label: "石头", stack: 20, kind: "material" },
+    berry: { label: "浆果", stack: 10, kind: "food" },
+  },
+  recipes: [
+    { id: "axe", label: "斧头", inputs: { wood: 2, stone: 1 } },
+    { id: "campfire", label: "篝火", inputs: { wood: 3, stone: 2 } },
+  ],
+};
+
+const SAMPLE_MAP = {
+  width: 3,
+  height: 2,
+  tiles: [0, 1, 2, 3, 4, 0],
+  biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" },
+  extra: { name: "sample" },
+};
+
+const LARGE_MAP_WIDTH = 50;
+const LARGE_MAP_HEIGHT = 40;
+
+function buildLargeMap(): {
+  width: number;
+  height: number;
+  tiles: number[];
+  biomes: Record<string, string>;
+} {
+  const tiles: number[] = [];
+  for (let index = 0; index < LARGE_MAP_WIDTH * LARGE_MAP_HEIGHT; index += 1) {
+    tiles.push(index % 5);
+  }
+  return {
+    width: LARGE_MAP_WIDTH,
+    height: LARGE_MAP_HEIGHT,
+    tiles,
+    biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" },
+  };
+}
+
 const mcpTestGame = defineGame({
   id: "mcp-test",
   components: [Tag, Pulse],
@@ -78,6 +119,25 @@ const mcpTestGame = defineGame({
     },
     map(ctx: GameContext, _session: SessionInfo, _payload: unknown): void {
       ctx.emitAll("map", { tiles: "z".repeat(5000) });
+    },
+    syncWorld(ctx: GameContext): void {
+      ctx.emitAll("map", SAMPLE_MAP);
+      ctx.emitAll("content", SAMPLE_CONTENT);
+    },
+    largeMap(ctx: GameContext): void {
+      ctx.emitAll("map", buildLargeMap());
+    },
+    invalidMap(ctx: GameContext): void {
+      ctx.emitAll("map", { width: 0, height: 2, tiles: [] });
+    },
+    rawMap(ctx: GameContext, _session: SessionInfo, payload: unknown): void {
+      ctx.emitAll("map", payload);
+    },
+    malformedMap(ctx: GameContext): void {
+      ctx.emitAll("map", "not an object");
+    },
+    malformedContent(ctx: GameContext): void {
+      ctx.emitAll("content", ["not", "an", "object"]);
     },
     boom(): void {
       throw new Error("boom");
@@ -330,6 +390,27 @@ async function waitForObservation(
   }
 }
 
+async function waitForToolSuccess(
+  agent: TestAgent,
+  name: string,
+  args: unknown,
+  predicate: (payload: any) => boolean,
+  label: string,
+  timeoutMs = 2000,
+): Promise<any> {
+  const deadline = Date.now() + timeoutMs;
+  let last: any = null;
+  for (;;) {
+    const outcome = await agent.callTool(name, args);
+    last = outcome.payload;
+    if (!outcome.isError && predicate(outcome.payload)) return outcome.payload;
+    if (Date.now() > deadline) {
+      throw new Error(`timeout waiting for ${label}; last=${JSON.stringify(last)}`);
+    }
+    await sleep(10);
+  }
+}
+
 async function expectInvalidParams(agent: TestAgent, params: unknown): Promise<void> {
   const response = await agent.rawRequest("tools/call", params);
   expect(response.error).toEqual({ code: -32602, message: "Invalid params" });
@@ -390,6 +471,8 @@ describe("MCP stdio protocol", () => {
     expect(tools.map((tool) => tool.name)).toEqual([
       "world_status",
       "world_observe",
+      "world_map",
+      "world_content",
       "world_command",
       "world_wait",
     ]);
@@ -401,6 +484,22 @@ describe("MCP stdio protocol", () => {
     }
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("world_status").inputSchema).toEqual({
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    });
+    expect(byName.get("world_map").inputSchema).toMatchObject({
+      type: "object",
+      properties: {
+        format: {
+          type: "string",
+          enum: ["json", "ascii"],
+          default: "json",
+        },
+      },
+      additionalProperties: false,
+    });
+    expect(byName.get("world_content").inputSchema).toEqual({
       type: "object",
       properties: {},
       additionalProperties: false,
@@ -526,6 +625,11 @@ describe("MCP stdio protocol", () => {
     await expectInvalidParams(agent, { name: "world_wait", arguments: { ms: 0 } });
     await expectInvalidParams(agent, { name: "world_wait", arguments: { ms: 30001 } });
     await expectInvalidParams(agent, { name: "world_wait", arguments: { extra: true } });
+
+    await expectInvalidParams(agent, { name: "world_map", arguments: { format: "yaml" } });
+    await expectInvalidParams(agent, { name: "world_map", arguments: { format: 1 } });
+    await expectInvalidParams(agent, { name: "world_map", arguments: { extra: true } });
+    await expectInvalidParams(agent, { name: "world_content", arguments: { extra: true } });
 
     // Agent is still healthy after all invalid requests.
     const pong = await agent.rawRequest("ping");
@@ -894,6 +998,256 @@ describe("MCP world agent against a real server", () => {
     });
   });
 
+  it("caches map/content payloads and serves JSON/ASCII views across state updates", async () => {
+    const rig = await startRig();
+    const agent = createAgent(rig.url);
+    await agent.handle.waitForConnectedOrRejected(1000);
+    await waitForJoined(agent);
+    await waitForObservation(
+      agent,
+      undefined,
+      (payload) => payload.joined === true && payload.self !== null,
+      "initial state",
+    );
+
+    // No map/content events have been delivered yet.
+    const missingMap = await agent.callTool("world_map");
+    expect(missingMap.isError).toBe(true);
+    expect(missingMap.payload).toEqual({
+      error: "not_available",
+      message: "map event not received yet",
+    });
+    const missingAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(missingAscii.isError).toBe(true);
+    expect(missingAscii.payload).toEqual({
+      error: "not_available",
+      message: "map event not received yet",
+    });
+    const missingContent = await agent.callTool("world_content");
+    expect(missingContent.isError).toBe(true);
+    expect(missingContent.payload).toEqual({
+      error: "not_available",
+      message: "content event not received yet",
+    });
+
+    const sync = await agent.callTool("world_command", { name: "syncWorld" });
+    expect(sync.payload.ok).toBe(true);
+    await waitForObservation(
+      agent,
+      undefined,
+      (payload) =>
+        payload.events.some((event: any) => event.name === "map") &&
+        payload.events.some((event: any) => event.name === "content"),
+      "map/content markers",
+    );
+
+    const content = await agent.callTool("world_content");
+    expect(content.isError).toBe(false);
+    expect(content.payload).toEqual(SAMPLE_CONTENT);
+
+    const mapJson = await agent.callTool("world_map");
+    expect(mapJson.isError).toBe(false);
+    expect(mapJson.payload).toEqual(SAMPLE_MAP);
+    const mapJsonExplicit = await agent.callTool("world_map", { format: "json" });
+    expect(mapJsonExplicit.isError).toBe(false);
+    expect(mapJsonExplicit.payload).toEqual(SAMPLE_MAP);
+
+    const mapAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(mapAscii.isError).toBe(false);
+    expect(mapAscii.payload).toEqual({
+      width: 3,
+      height: 2,
+      biomes: SAMPLE_MAP.biomes,
+      rows: ["~.,", "T^~"],
+      legend: {
+        "~": "water",
+        ".": "sand",
+        ",": "grass",
+        T: "forest",
+        "^": "rock",
+      },
+    });
+    expect(mapAscii.payload.rows).toHaveLength(2);
+    expect(mapAscii.payload.rows.every((row: string) => row.length === 3)).toBe(true);
+
+    // Cached payloads survive later state updates and other events.
+    const shout = await agent.callTool("world_command", {
+      name: "shout",
+      payload: { text: "still cached" },
+    });
+    expect(shout.payload.ok).toBe(true);
+    await waitForObservation(
+      agent,
+      undefined,
+      (payload) => payload.events.some((event: any) => event.name === "shout"),
+      "shout after cache",
+    );
+    expect((await agent.callTool("world_map")).payload).toEqual(SAMPLE_MAP);
+    expect((await agent.callTool("world_content")).payload).toEqual(SAMPLE_CONTENT);
+
+    // Malformed/non-object payloads are ignored instead of overwriting cache.
+    const malformed = await agent.callTool("world_command", { name: "malformedMap" });
+    expect(malformed.payload.ok).toBe(true);
+    const malformedContent = await agent.callTool("world_command", {
+      name: "malformedContent",
+    });
+    expect(malformedContent.payload.ok).toBe(true);
+    const waited = await agent.callTool("world_wait", { ticks: 2, ms: 2000 });
+    expect(waited.payload.ok).toBe(true);
+    expect((await agent.callTool("world_map")).payload).toEqual(SAMPLE_MAP);
+    expect((await agent.callTool("world_content")).payload).toEqual(SAMPLE_CONTENT);
+
+    // Disconnect clears cached payloads; tools then report not_joined.
+    agent.handle.client.close();
+    const deadline = Date.now() + 2000;
+    for (;;) {
+      const status = (await agent.callTool("world_status")).payload;
+      if (status.joined === false && status.connected === false) break;
+      if (Date.now() > deadline) throw new Error("timeout waiting for disconnect");
+      await sleep(10);
+    }
+    const afterCloseMap = await agent.callTool("world_map");
+    expect(afterCloseMap.isError).toBe(true);
+    expect(afterCloseMap.payload).toEqual({ error: "not_joined" });
+    const afterCloseContent = await agent.callTool("world_content");
+    expect(afterCloseContent.isError).toBe(true);
+    expect(afterCloseContent.payload).toEqual({ error: "not_joined" });
+  });
+
+  it("handles custom maps, invalid map data, and large map payloads", async () => {
+    const rig = await startRig();
+    const agent = createAgent(rig.url);
+    await agent.handle.waitForConnectedOrRejected(1000);
+    await waitForJoined(agent);
+    await waitForObservation(
+      agent,
+      undefined,
+      (payload) => payload.joined === true && payload.self !== null,
+      "initial state",
+    );
+
+    // Unknown tile id with missing biomes and extra payload fields.
+    const customMap = {
+      width: 2,
+      height: 1,
+      tiles: [9, 2],
+      extra: true,
+    };
+    const raw = await agent.callTool("world_command", {
+      name: "rawMap",
+      payload: customMap,
+    });
+    expect(raw.payload.ok).toBe(true);
+    const mapJson = await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json" },
+      (payload) => payload.width === 2 && payload.tiles?.[0] === 9,
+      "custom map json",
+    );
+    expect(mapJson).toEqual(customMap);
+    const mapAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(mapAscii.isError).toBe(false);
+    expect(mapAscii.payload).toEqual({
+      width: 2,
+      height: 1,
+      biomes: {},
+      rows: ["?,"],
+      legend: { "?": "9", ",": "2" },
+    });
+
+    // Unknown id with a custom biome name still uses "?" plus the legend name.
+    await agent.callTool("world_command", {
+      name: "rawMap",
+      payload: { width: 1, height: 1, tiles: [7], biomes: { "7": "lava" } },
+    });
+    await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json" },
+      (payload) => payload.width === 1 && payload.tiles?.[0] === 7,
+      "custom map with biome name",
+    );
+    const lavaAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(lavaAscii.payload).toEqual({
+      width: 1,
+      height: 1,
+      biomes: { "7": "lava" },
+      rows: ["?"],
+      legend: { "?": "lava" },
+    });
+
+    // Invalid map payload for ASCII rendering (json still returns it raw).
+    await agent.callTool("world_command", { name: "invalidMap" });
+    const invalidJson = await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json" },
+      (payload) => payload.width === 0,
+      "invalid map json",
+    );
+    expect(invalidJson).toEqual({ width: 0, height: 2, tiles: [] });
+    const invalidAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(invalidAscii.isError).toBe(true);
+    expect(invalidAscii.payload).toEqual({ error: "invalid_map_data" });
+
+    await agent.callTool("world_command", {
+      name: "rawMap",
+      payload: { width: 2, height: 2, tiles: [0, 1] },
+    });
+    await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json" },
+      (payload) => payload.width === 2 && payload.height === 2,
+      "short tiles map",
+    );
+    const shortTilesAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(shortTilesAscii.isError).toBe(true);
+    expect(shortTilesAscii.payload).toEqual({ error: "invalid_map_data" });
+
+    // Large map payload is cached in full even though the event log keeps only
+    // a small { name, tick } marker (event payloads over 2000 chars truncate).
+    const largeMap = buildLargeMap();
+    expect(JSON.stringify(largeMap).length).toBeGreaterThan(2000);
+    await agent.callTool("world_command", { name: "largeMap" });
+    const cachedLarge = await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json" },
+      (payload) => payload.tiles?.length === LARGE_MAP_WIDTH * LARGE_MAP_HEIGHT,
+      "large map json",
+    );
+    expect(cachedLarge).toEqual(largeMap);
+
+    const largeAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(largeAscii.isError).toBe(false);
+    expect(largeAscii.payload.width).toBe(LARGE_MAP_WIDTH);
+    expect(largeAscii.payload.height).toBe(LARGE_MAP_HEIGHT);
+    expect(largeAscii.payload.rows).toHaveLength(LARGE_MAP_HEIGHT);
+    expect(
+      largeAscii.payload.rows.every((row: string) => row.length === LARGE_MAP_WIDTH),
+    ).toBe(true);
+    expect(largeAscii.payload.rows[0]).toBe("~.,T^".repeat(10));
+    expect(largeAscii.payload.legend).toEqual({
+      "~": "water",
+      ".": "sand",
+      ",": "grass",
+      T: "forest",
+      "^": "rock",
+    });
+
+    const observation = await agent.callTool("world_observe");
+    const mapMarkers = observation.payload.events.filter(
+      (event: any) => event.name === "map",
+    );
+    expect(mapMarkers.length).toBeGreaterThan(0);
+    for (const marker of mapMarkers) {
+      expect(marker).toEqual({ name: "map", tick: expect.any(Number) });
+      expect("payload" in marker).toBe(false);
+    }
+  });
+
   it("waits for observed tick progress and times out when the world does not tick", async () => {
     const rig = await startRig({ tickRate: 100 });
     const agent = createAgent(rig.url);
@@ -991,6 +1345,14 @@ describe("MCP world agent against a real server", () => {
     const rejectedWait = await wrongAgent.callTool("world_wait", { ticks: 1, ms: 100 });
     expect(rejectedWait.isError).toBe(true);
     expect(rejectedWait.payload).toEqual({ error: "not_joined" });
+
+    const rejectedMap = await wrongAgent.callTool("world_map");
+    expect(rejectedMap.isError).toBe(true);
+    expect(rejectedMap.payload).toEqual({ error: "not_joined" });
+
+    const rejectedContent = await wrongAgent.callTool("world_content");
+    expect(rejectedContent.isError).toBe(true);
+    expect(rejectedContent.payload).toEqual({ error: "not_joined" });
 
     // The agent stays alive serving status after rejection.
     const stillThere = await wrongAgent.callTool("world_status");

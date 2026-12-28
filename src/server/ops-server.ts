@@ -1,25 +1,37 @@
 /**
- * Generic HTTP operations server for a WorldHost.
+ * Generic HTTP operations server for a WorldHost or a WorldManager.
  *
  * Public endpoints:
- * - GET /health   JSON liveness/identity summary
- * - GET /metrics  Prometheus text exposition format
+ * - GET /health                 JSON liveness/identity summary
+ * - GET /worlds                 JSON list of worlds
+ * - GET /worlds/<id>/health     JSON per-world liveness summary
+ * - GET /metrics                Prometheus text exposition format
  *
  * Admin endpoints (disabled unless an adminToken is configured):
- * - GET  /status       JSON detailed status + sessions (Bearer auth)
- * - POST /admin/save   Trigger host.saveNow() (Bearer auth)
+ * - GET  /status                       JSON detailed status + sessions (Bearer auth)
+ * - POST /admin/save                   Flush snapshot(s) (Bearer auth)
+ * - POST /admin/save-all               Flush all worlds (Bearer auth)
+ * - POST /admin/kick                   Kick a session by id or participant key (Bearer auth)
+ * - GET  /worlds/<id>/status           Per-world detailed status (Bearer auth)
+ * - POST /worlds/<id>/admin/save       Flush one world's snapshot (Bearer auth)
+ * - POST /worlds/<id>/admin/kick       Kick a session in one world (Bearer auth)
  *
- * Uses only node:http. Request bodies are drained with a small cap and never
- * interpreted; admin credentials are never logged.
+ * Uses only node:http. Request bodies are capped and drained; only the kick
+ * endpoint interprets its (small JSON) body. Admin credentials are never
+ * logged.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { createLogger, type Logger } from "../core/logger.js";
 import type { WorldHost } from "./host.js";
+import type { ManagedWorldStatus, WorldManager } from "./world-manager.js";
 
 export interface OpsServerOptions {
-  host: WorldHost;
+  /** Single-world host. Exactly one of host or manager is required. */
+  host?: WorldHost;
+  /** Multi-world manager. Exactly one of host or manager is required. */
+  manager?: WorldManager;
   /** TCP port; 0 asks the OS for an ephemeral port. Must be an integer in [0, 65535]. */
   port: number;
   /** Bind address (default "127.0.0.1"). */
@@ -27,6 +39,8 @@ export interface OpsServerOptions {
   /** Bearer token enabling admin endpoints; absent or empty disables them. */
   adminToken?: string;
   logger?: Logger;
+  /** Optional uptime baseline (epoch ms); defaults to the time start() completes. */
+  startedAt?: number;
 }
 
 export interface OpsServerAddress {
@@ -36,17 +50,22 @@ export interface OpsServerAddress {
 
 const DEFAULT_BIND_HOST = "127.0.0.1";
 const MAX_REQUEST_BODY_BYTES = 64 * 1024;
+const MAX_KICK_REASON_LENGTH = 200;
 const UTF8 = "utf8";
 
-type DrainResult = "ok" | "too_large" | "aborted";
+type BodyReadResult =
+  | { kind: "ok"; body: Buffer }
+  | { kind: "too_large" }
+  | { kind: "aborted" };
 
-function drainRequestBody(req: IncomingMessage, maxBytes: number): Promise<DrainResult> {
+function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<BodyReadResult> {
   return new Promise((resolve) => {
     if (req.readableEnded) {
-      resolve("ok");
+      resolve({ kind: "ok", body: Buffer.alloc(0) });
       return;
     }
 
+    const chunks: Buffer[] = [];
     let bytes = 0;
     let settled = false;
 
@@ -57,25 +76,29 @@ function drainRequestBody(req: IncomingMessage, maxBytes: number): Promise<Drain
       req.off("aborted", onAborted);
       req.off("close", onClose);
     };
-    const finish = (result: DrainResult) => {
+    const finish = (result: BodyReadResult) => {
       if (settled) return;
       settled = true;
       cleanup();
       resolve(result);
     };
     const onData = (chunk: Buffer | string) => {
-      bytes += typeof chunk === "string" ? Buffer.byteLength(chunk, UTF8) : chunk.length;
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk, UTF8) : chunk;
+      bytes += buffer.length;
       if (bytes > maxBytes) {
-        finish("too_large");
+        chunks.length = 0;
+        finish({ kind: "too_large" });
         // Keep consuming (and discarding) the rest of the body so the socket
         // does not stall; nothing is buffered.
         req.resume();
+        return;
       }
+      chunks.push(buffer);
     };
-    const onEnd = () => finish("ok");
-    const onAborted = () => finish("aborted");
+    const onEnd = () => finish({ kind: "ok", body: Buffer.concat(chunks) });
+    const onAborted = () => finish({ kind: "aborted" });
     const onClose = () => {
-      if (!req.complete) finish("aborted");
+      if (!req.complete) finish({ kind: "aborted" });
     };
 
     req.on("data", onData);
@@ -125,17 +148,165 @@ function formatMetricValue(value: number): string {
   return Number.isFinite(value) ? String(value) : "0";
 }
 
+function escapeMetricLabel(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+}
+
+function formatMetricLabels(pairs: ReadonlyArray<readonly [string, string]>): string {
+  return pairs.map(([name, value]) => `${name}="${escapeMetricLabel(value)}"`).join(",");
+}
+
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.stack ?? error.message;
   return String(error);
 }
 
+function parsePathSegments(pathname: string): string[] | null {
+  if (!pathname.startsWith("/")) return null;
+  const rawSegments = pathname.slice(1).split("/");
+  const segments: string[] = [];
+  for (const raw of rawSegments) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
+    if (decoded.includes("/")) return null;
+    segments.push(decoded);
+  }
+  return segments;
+}
+
+type RouteMatch =
+  | { name: "health"; method: "GET"; admin: false }
+  | { name: "metrics"; method: "GET"; admin: false }
+  | { name: "worlds"; method: "GET"; admin: false }
+  | { name: "worldHealth"; method: "GET"; admin: false; worldId: string }
+  | { name: "status"; method: "GET"; admin: true }
+  | { name: "adminSave"; method: "POST"; admin: true }
+  | { name: "adminSaveAll"; method: "POST"; admin: true }
+  | { name: "adminKick"; method: "POST"; admin: true; worldId: undefined }
+  | { name: "worldStatus"; method: "GET"; admin: true; worldId: string }
+  | { name: "worldSave"; method: "POST"; admin: true; worldId: string }
+  | { name: "worldKick"; method: "POST"; admin: true; worldId: string };
+
+function matchRoute(segments: readonly string[]): RouteMatch | null {
+  if (segments.length === 1) {
+    switch (segments[0]) {
+      case "health":
+        return { name: "health", method: "GET", admin: false };
+      case "metrics":
+        return { name: "metrics", method: "GET", admin: false };
+      case "worlds":
+        return { name: "worlds", method: "GET", admin: false };
+      case "status":
+        return { name: "status", method: "GET", admin: true };
+      default:
+        return null;
+    }
+  }
+  if (segments.length === 2 && segments[0] === "admin") {
+    switch (segments[1]) {
+      case "save":
+        return { name: "adminSave", method: "POST", admin: true };
+      case "save-all":
+        return { name: "adminSaveAll", method: "POST", admin: true };
+      case "kick":
+        return { name: "adminKick", method: "POST", admin: true, worldId: undefined };
+      default:
+        return null;
+    }
+  }
+  if (segments.length === 3 && segments[0] === "worlds") {
+    const worldId = segments[1]!;
+    if (worldId.length === 0) return null;
+    switch (segments[2]) {
+      case "health":
+        return { name: "worldHealth", method: "GET", admin: false, worldId };
+      case "status":
+        return { name: "worldStatus", method: "GET", admin: true, worldId };
+      default:
+        return null;
+    }
+  }
+  if (segments.length === 4 && segments[0] === "worlds" && segments[2] === "admin") {
+    const worldId = segments[1]!;
+    if (worldId.length === 0) return null;
+    switch (segments[3]) {
+      case "save":
+        return { name: "worldSave", method: "POST", admin: true, worldId };
+      case "kick":
+        return { name: "worldKick", method: "POST", admin: true, worldId };
+      default:
+        return null;
+    }
+  }
+  return null;
+}
+
+function summarizeHost(host: WorldHost): Record<string, unknown> {
+  return {
+    worldId: host.worldId,
+    gameId: host.gameId,
+    running: host.running,
+    tick: host.tick,
+    tickRate: host.server.tickRate,
+    sessions: host.server.listSessions().length,
+    connections: host.server.connectionCount,
+    saves: host.saves,
+  };
+}
+
+function summarizeManagedStatus(status: ManagedWorldStatus): Record<string, unknown> {
+  return {
+    worldId: status.worldId,
+    gameId: status.gameId,
+    running: status.running,
+    tick: status.tick,
+    tickRate: status.tickRate,
+    sessions: status.sessions,
+    connections: status.connections,
+    saves: status.saves,
+  };
+}
+
+function summarizeSessions(host: WorldHost): Array<{
+  sessionId: string;
+  participantKey: string;
+  entityId: number | null;
+  connectedAtTick: number;
+}> {
+  return host.server.listSessions().map((session) => ({
+    sessionId: session.sessionId,
+    participantKey: session.participantKey,
+    entityId: session.entityId,
+    connectedAtTick: session.connectedAtTick,
+  }));
+}
+
+function detailedWorldStatus(host: WorldHost): Record<string, unknown> {
+  return {
+    worldId: host.worldId,
+    gameId: host.gameId,
+    tick: host.tick,
+    tickRate: host.server.tickRate,
+    running: host.running,
+    saves: host.saves,
+    entities: host.server.world.entityCount(),
+    connections: host.server.connectionCount,
+    sessions: summarizeSessions(host),
+  };
+}
+
 export class OpsServer {
-  private readonly host: WorldHost;
+  private readonly host: WorldHost | undefined;
+  private readonly manager: WorldManager | undefined;
   private readonly port: number;
   private readonly bindHost: string;
   private readonly adminToken: string | undefined;
   private readonly logger: Logger;
+  private readonly configuredStartedAt: number | undefined;
 
   private server: Server | null = null;
   private starting = false;
@@ -147,8 +318,28 @@ export class OpsServer {
     if (options === null || typeof options !== "object") {
       throw new Error("OpsServer: options must be an object");
     }
-    if (options.host === null || typeof options.host !== "object") {
-      throw new Error("OpsServer: options.host is required");
+    if (options.host === undefined && options.manager === undefined) {
+      throw new Error("OpsServer: options.host or options.manager is required");
+    }
+    if (options.host !== undefined && options.manager !== undefined) {
+      throw new Error("OpsServer: options.host and options.manager are mutually exclusive");
+    }
+    if (options.host !== undefined) {
+      if (options.host === null || typeof options.host !== "object") {
+        throw new Error("OpsServer: options.host must be a WorldHost");
+      }
+    }
+    if (options.manager !== undefined) {
+      if (
+        options.manager === null ||
+        typeof options.manager !== "object" ||
+        typeof (options.manager as WorldManager).get !== "function" ||
+        typeof (options.manager as WorldManager).list !== "function" ||
+        typeof (options.manager as WorldManager).status !== "function" ||
+        typeof (options.manager as WorldManager).saveAll !== "function"
+      ) {
+        throw new Error("OpsServer: options.manager must be a WorldManager");
+      }
     }
     if (
       typeof options.port !== "number" ||
@@ -167,8 +358,15 @@ export class OpsServer {
     if (options.adminToken !== undefined && typeof options.adminToken !== "string") {
       throw new Error("OpsServer: adminToken must be a string when provided");
     }
+    if (
+      options.startedAt !== undefined &&
+      (typeof options.startedAt !== "number" || !Number.isFinite(options.startedAt))
+    ) {
+      throw new Error("OpsServer: startedAt must be a finite number when provided");
+    }
 
     this.host = options.host;
+    this.manager = options.manager;
     this.port = options.port;
     this.bindHost = bindHost;
     this.adminToken =
@@ -176,6 +374,7 @@ export class OpsServer {
         ? options.adminToken
         : undefined;
     this.logger = options.logger ?? createLogger("ops-server");
+    this.configuredStartedAt = options.startedAt;
   }
 
   /** Begin listening. Resolves with the bound address (port 0 -> actual port). */
@@ -237,7 +436,7 @@ export class OpsServer {
 
     this.starting = false;
     this.server = server;
-    this.startedAtMs = Date.now();
+    this.startedAtMs = this.configuredStartedAt ?? Date.now();
     server.on("error", (err: Error) => {
       this.logger.error("ops server error", { error: err.message });
     });
@@ -338,12 +537,13 @@ export class OpsServer {
   }
 
   private async dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const drain = await drainRequestBody(req, MAX_REQUEST_BODY_BYTES);
-    if (drain === "aborted") return;
-    if (drain === "too_large") {
+    const bodyResult = await readRequestBody(req, MAX_REQUEST_BODY_BYTES);
+    if (bodyResult.kind === "aborted") return;
+    if (bodyResult.kind === "too_large") {
       sendJson(res, 413, { error: "payload_too_large" }, { Connection: "close" });
       return;
     }
+    const rawBody = bodyResult.body;
 
     let pathname: string;
     try {
@@ -354,79 +554,165 @@ export class OpsServer {
       return;
     }
 
-    const method = req.method ?? "";
+    const segments = parsePathSegments(pathname);
+    if (segments === null) {
+      sendJson(res, 404, { error: "not_found" });
+      return;
+    }
+    const route = matchRoute(segments);
+    if (route === null) {
+      sendJson(res, 404, { error: "not_found" });
+      return;
+    }
 
-    if (pathname === "/health") {
-      if (method !== "GET") {
-        sendJson(res, 405, { error: "method_not_allowed" }, { Allow: "GET" });
+    const method = req.method ?? "";
+    if (method !== route.method) {
+      sendJson(res, 405, { error: "method_not_allowed" }, { Allow: route.method });
+      return;
+    }
+    if (route.admin && !this.authorizeAdmin(req, res)) return;
+
+    switch (route.name) {
+      case "health":
+        this.handleHealth(res);
         return;
+      case "metrics":
+        sendText(res, 200, "text/plain; version=0.0.4; charset=utf-8", this.renderMetrics());
+        return;
+      case "worlds":
+        this.handleWorldsList(res);
+        return;
+      case "worldHealth":
+        this.handleWorldHealth(res, route.worldId);
+        return;
+      case "status":
+        this.handleStatus(res);
+        return;
+      case "adminSave":
+        await this.handleManualSave(res);
+        return;
+      case "adminSaveAll":
+        await this.handleSaveAll(res);
+        return;
+      case "worldStatus":
+        this.handleWorldStatus(res, route.worldId);
+        return;
+      case "worldSave":
+        await this.handleWorldSave(res, route.worldId);
+        return;
+      case "adminKick":
+        this.handleKick(res, rawBody, route.worldId);
+        return;
+      case "worldKick":
+        this.handleKick(res, rawBody, route.worldId);
+        return;
+    }
+  }
+
+  private resolveHost(worldId: string): WorldHost | undefined {
+    if (this.manager !== undefined) return this.manager.get(worldId);
+    const host = this.host;
+    if (host === undefined) return undefined;
+    return host.worldId === worldId ? host : undefined;
+  }
+
+  private handleHealth(res: ServerResponse): void {
+    if (this.manager !== undefined) {
+      const statuses = this.manager.status();
+      const worlds = statuses.map(summarizeManagedStatus);
+      let sessions = 0;
+      let connections = 0;
+      let saves = 0;
+      for (const status of statuses) {
+        sessions += status.sessions;
+        connections += status.connections;
+        saves += status.saves;
       }
-      const host = this.host;
       sendJson(res, 200, {
         ok: true,
         status: "ok",
-        worldId: host.worldId,
-        gameId: host.gameId,
-        tick: host.tick,
-        tickRate: host.server.tickRate,
-        running: host.running,
-        sessions: host.server.listSessions().length,
-        connections: host.server.connectionCount,
-        saves: host.saves,
+        multiWorld: true,
+        worlds,
+        totals: {
+          worlds: worlds.length,
+          sessions,
+          connections,
+          saves,
+        },
       });
       return;
     }
+    const host = this.host!;
+    sendJson(res, 200, {
+      ok: true,
+      status: "ok",
+      worldId: host.worldId,
+      gameId: host.gameId,
+      tick: host.tick,
+      tickRate: host.server.tickRate,
+      running: host.running,
+      sessions: host.server.listSessions().length,
+      connections: host.server.connectionCount,
+      saves: host.saves,
+    });
+  }
 
-    if (pathname === "/metrics") {
-      if (method !== "GET") {
-        sendJson(res, 405, { error: "method_not_allowed" }, { Allow: "GET" });
-        return;
-      }
-      sendText(res, 200, "text/plain; version=0.0.4; charset=utf-8", this.renderMetrics());
+  private handleWorldsList(res: ServerResponse): void {
+    const worlds =
+      this.manager !== undefined
+        ? this.manager.status().map(summarizeManagedStatus)
+        : [summarizeHost(this.host!)];
+    sendJson(res, 200, { worlds });
+  }
+
+  private handleWorldHealth(res: ServerResponse, worldId: string): void {
+    const host = this.resolveHost(worldId);
+    if (host === undefined) {
+      sendJson(res, 404, { error: "unknown_world" });
       return;
     }
+    sendJson(res, 200, {
+      ok: true,
+      status: "ok",
+      ...summarizeHost(host),
+    });
+  }
 
-    if (pathname === "/status") {
-      if (method !== "GET") {
-        sendJson(res, 405, { error: "method_not_allowed" }, { Allow: "GET" });
-        return;
-      }
-      if (!this.authorizeAdmin(req, res)) return;
-      const host = this.host;
-      const startedAt = this.startedAtMs ?? Date.now();
-      const uptimeMs = Math.max(0, Date.now() - startedAt);
+  private handleStatus(res: ServerResponse): void {
+    const startedAt = this.startedAtMs ?? Date.now();
+    const uptimeMs = Math.max(0, Date.now() - startedAt);
+    if (this.manager !== undefined) {
       sendJson(res, 200, {
-        worldId: host.worldId,
-        gameId: host.gameId,
-        tick: host.tick,
-        tickRate: host.server.tickRate,
-        running: host.running,
-        uptimeMs,
+        multiWorld: true,
         startedAt,
-        saves: host.saves,
-        entities: host.server.world.entityCount(),
-        connections: host.server.connectionCount,
-        sessions: host.server.listSessions().map((session) => ({
-          sessionId: session.sessionId,
-          participantKey: session.participantKey,
-          entityId: session.entityId,
-          connectedAtTick: session.connectedAtTick,
-        })),
+        uptimeMs,
+        worlds: this.manager.list().map(detailedWorldStatus),
       });
       return;
     }
+    const host = this.host!;
+    sendJson(res, 200, {
+      worldId: host.worldId,
+      gameId: host.gameId,
+      tick: host.tick,
+      tickRate: host.server.tickRate,
+      running: host.running,
+      uptimeMs,
+      startedAt,
+      saves: host.saves,
+      entities: host.server.world.entityCount(),
+      connections: host.server.connectionCount,
+      sessions: summarizeSessions(host),
+    });
+  }
 
-    if (pathname === "/admin/save") {
-      if (method !== "POST") {
-        sendJson(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
-        return;
-      }
-      if (!this.authorizeAdmin(req, res)) return;
-      await this.handleManualSave(res);
+  private handleWorldStatus(res: ServerResponse, worldId: string): void {
+    const host = this.resolveHost(worldId);
+    if (host === undefined) {
+      sendJson(res, 404, { error: "unknown_world" });
       return;
     }
-
-    sendJson(res, 404, { error: "not_found" });
+    sendJson(res, 200, detailedWorldStatus(host));
   }
 
   private authorizeAdmin(req: IncomingMessage, res: ServerResponse): boolean {
@@ -456,12 +742,17 @@ export class OpsServer {
   }
 
   private async handleManualSave(res: ServerResponse): Promise<void> {
+    if (this.manager !== undefined) {
+      await this.saveAllWorlds(res);
+      return;
+    }
+    const host = this.host!;
     try {
-      await this.host.saveNow();
+      await host.saveNow();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error("manual save failed", {
-        worldId: this.host.worldId,
+        worldId: host.worldId,
         error: describeError(err),
       });
       sendJson(res, 500, { ok: false, error: "save_failed", message });
@@ -469,16 +760,214 @@ export class OpsServer {
     }
     sendJson(res, 200, {
       ok: true,
-      persisted: this.host.store !== undefined,
-      tick: this.host.tick,
-      saves: this.host.saves,
+      persisted: host.store !== undefined,
+      tick: host.tick,
+      saves: host.saves,
+    });
+  }
+
+  private async handleSaveAll(res: ServerResponse): Promise<void> {
+    if (this.manager !== undefined) {
+      await this.saveAllWorlds(res);
+      return;
+    }
+    const host = this.host!;
+    try {
+      await host.saveNow();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error("manual save failed", {
+        worldId: host.worldId,
+        error: describeError(err),
+      });
+      sendJson(res, 500, { ok: false, error: "save_failed", message });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      multiWorld: false,
+      worlds: [
+        {
+          worldId: host.worldId,
+          tick: host.tick,
+          saves: host.saves,
+        },
+      ],
+    });
+  }
+
+  private async saveAllWorlds(res: ServerResponse): Promise<void> {
+    const manager = this.manager!;
+    try {
+      await manager.saveAll();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error("manual save failed", {
+        multiWorld: true,
+        error: describeError(err),
+      });
+      sendJson(res, 500, { ok: false, error: "save_failed", message });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      multiWorld: true,
+      worlds: manager.list().map((host) => ({
+        worldId: host.worldId,
+        tick: host.tick,
+        saves: host.saves,
+      })),
+    });
+  }
+
+  private async handleWorldSave(res: ServerResponse, worldId: string): Promise<void> {
+    const host = this.resolveHost(worldId);
+    if (host === undefined) {
+      sendJson(res, 404, { error: "unknown_world" });
+      return;
+    }
+    try {
+      await host.saveNow();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error("manual save failed", {
+        worldId: host.worldId,
+        error: describeError(err),
+      });
+      sendJson(res, 500, { ok: false, error: "save_failed", message });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      persisted: host.store !== undefined,
+      tick: host.tick,
+      saves: host.saves,
+    });
+  }
+
+  private handleKick(
+    res: ServerResponse,
+    rawBody: Buffer,
+    pathWorldId: string | undefined,
+  ): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody.toString(UTF8));
+    } catch {
+      sendJson(res, 400, { error: "invalid_json" });
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: "invalid_json" });
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+
+    let sessionId: string | undefined;
+    if (body.sessionId !== undefined) {
+      if (typeof body.sessionId !== "string" || body.sessionId.length === 0) {
+        sendJson(res, 400, { error: "invalid_request" });
+        return;
+      }
+      sessionId = body.sessionId;
+    }
+    let participantKey: string | undefined;
+    if (body.participantKey !== undefined) {
+      if (typeof body.participantKey !== "string" || body.participantKey.length === 0) {
+        sendJson(res, 400, { error: "invalid_request" });
+        return;
+      }
+      participantKey = body.participantKey;
+    }
+    if (sessionId === undefined && participantKey === undefined) {
+      sendJson(res, 400, { error: "invalid_request" });
+      return;
+    }
+    let reason: string | undefined;
+    if (body.reason !== undefined) {
+      if (typeof body.reason !== "string" || body.reason.length > MAX_KICK_REASON_LENGTH) {
+        sendJson(res, 400, { error: "invalid_request" });
+        return;
+      }
+      reason = body.reason;
+    }
+
+    let requestedWorldId: string | undefined;
+    if (body.worldId !== undefined) {
+      if (typeof body.worldId !== "string") {
+        if (this.manager !== undefined) {
+          sendJson(res, 400, { error: "unknown_world" });
+        } else {
+          sendJson(res, 400, { error: "invalid_request" });
+        }
+        return;
+      }
+      requestedWorldId = body.worldId;
+    }
+
+    let host: WorldHost | undefined;
+    if (pathWorldId !== undefined) {
+      if (requestedWorldId !== undefined && requestedWorldId !== pathWorldId) {
+        sendJson(res, 404, { error: "unknown_world" });
+        return;
+      }
+      host = this.resolveHost(pathWorldId);
+    } else if (this.manager !== undefined) {
+      if (requestedWorldId === undefined || requestedWorldId.length === 0) {
+        sendJson(res, 400, { error: "unknown_world" });
+        return;
+      }
+      host = this.manager.get(requestedWorldId);
+    } else {
+      const singleHost = this.host!;
+      if (requestedWorldId !== undefined && requestedWorldId !== singleHost.worldId) {
+        sendJson(res, 404, { error: "unknown_world" });
+        return;
+      }
+      host = singleHost;
+    }
+    if (host === undefined) {
+      sendJson(res, 404, { error: "unknown_world" });
+      return;
+    }
+
+    const sessions = host.server.listSessions();
+    const target =
+      participantKey !== undefined
+        ? sessions.find((session) => session.participantKey === participantKey)
+        : sessions.find((session) => session.sessionId === sessionId);
+    if (target === undefined) {
+      sendJson(res, 404, { error: "session_not_found" });
+      return;
+    }
+
+    const kicked =
+      participantKey !== undefined
+        ? host.server.kickParticipant(participantKey, reason)
+        : host.server.kickSession(sessionId!, reason);
+    if (!kicked) {
+      sendJson(res, 404, { error: "session_not_found" });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      worldId: host.worldId,
+      sessionId: target.sessionId,
+      participantKey: target.participantKey,
+      ...(reason !== undefined ? { reason } : {}),
     });
   }
 
   private renderMetrics(): string {
-    const host = this.host;
     const startedAt = this.startedAtMs ?? Date.now();
     const uptimeSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    return this.manager !== undefined
+      ? this.renderMultiWorldMetrics(uptimeSeconds)
+      : this.renderSingleWorldMetrics(uptimeSeconds);
+  }
+
+  private renderSingleWorldMetrics(uptimeSeconds: number): string {
+    const host = this.host!;
     const metrics: Array<readonly [name: string, type: string, help: string, value: number]> = [
       ["pws_tick", "gauge", "Current world tick.", host.tick],
       ["pws_tick_rate", "gauge", "Configured simulation tick rate in Hz.", host.server.tickRate],
@@ -496,6 +985,87 @@ export class OpsServer {
       lines.push(`# TYPE ${name} ${type}`);
       lines.push(`${name} ${formatMetricValue(value)}`);
     }
+    return `${lines.join("\n")}\n`;
+  }
+
+  private renderMultiWorldMetrics(uptimeSeconds: number): string {
+    const statuses = this.manager!.status();
+    const lines: string[] = [];
+    const perWorldMetric = (
+      name: string,
+      type: string,
+      help: string,
+      value: (status: ManagedWorldStatus) => number,
+      includeGameId: boolean,
+    ) => {
+      lines.push(`# HELP ${name} ${help}`);
+      lines.push(`# TYPE ${name} ${type}`);
+      for (const status of statuses) {
+        const labels: Array<readonly [string, string]> = [["world_id", status.worldId]];
+        if (includeGameId) labels.push(["game_id", status.gameId]);
+        lines.push(
+          `${name}{${formatMetricLabels(labels)}} ${formatMetricValue(value(status))}`,
+        );
+      }
+    };
+
+    perWorldMetric(
+      "pws_world_info",
+      "gauge",
+      "World identity and game id information.",
+      () => 1,
+      true,
+    );
+    perWorldMetric("pws_tick", "gauge", "Current world tick.", (status) => status.tick, false);
+    perWorldMetric(
+      "pws_tick_rate",
+      "gauge",
+      "Configured simulation tick rate in Hz.",
+      (status) => status.tickRate,
+      false,
+    );
+    perWorldMetric(
+      "pws_entities",
+      "gauge",
+      "Number of entities in the world.",
+      (status) => status.entities,
+      false,
+    );
+    perWorldMetric(
+      "pws_sessions",
+      "gauge",
+      "Number of active sessions.",
+      (status) => status.sessions,
+      false,
+    );
+    perWorldMetric(
+      "pws_connections",
+      "gauge",
+      "Number of attached client connections.",
+      (status) => status.connections,
+      false,
+    );
+    perWorldMetric(
+      "pws_saves_total",
+      "counter",
+      "Successful snapshot saves initiated by the host.",
+      (status) => status.saves,
+      false,
+    );
+    perWorldMetric(
+      "pws_running",
+      "gauge",
+      "Whether the world host ticker is running (1 or 0).",
+      (status) => (status.running ? 1 : 0),
+      false,
+    );
+
+    lines.push("# HELP pws_uptime_seconds Ops server uptime in seconds.");
+    lines.push("# TYPE pws_uptime_seconds gauge");
+    lines.push(`pws_uptime_seconds ${formatMetricValue(uptimeSeconds)}`);
+    lines.push("# HELP pws_worlds_total Number of configured worlds.");
+    lines.push("# TYPE pws_worlds_total gauge");
+    lines.push(`pws_worlds_total ${formatMetricValue(statuses.length)}`);
     return `${lines.join("\n")}\n`;
   }
 }

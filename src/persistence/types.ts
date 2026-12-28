@@ -36,6 +36,19 @@ export interface SnapshotLoadOptions {
   gameId?: string;
 }
 
+export interface BackupInfo {
+  /** 1 = most recent previous snapshot, 2 = older, ... */
+  stepsBack: number;
+  /** Snapshot savedAt epoch ms, or null if the backup file/row could not be parsed/validated. */
+  savedAt: number | null;
+  /** Snapshot tick, or null if unreadable/invalid. */
+  tick: number | null;
+  /** Whether the backup parsed and passed validateSnapshot. */
+  valid: boolean;
+  /** Present when valid=false (short reason, no stack). */
+  error?: string;
+}
+
 /**
  * Durable snapshot storage. `load` returns null only when no snapshot exists;
  * corrupt or unreadable data must throw instead of being treated as "no save".
@@ -43,6 +56,10 @@ export interface SnapshotLoadOptions {
 export interface WorldStore {
   load(worldId: string): Promise<WorldSnapshot | null>;
   save(snapshot: WorldSnapshot): Promise<void>;
+  /** Load a previous snapshot (1 = most recent backup); null when absent. */
+  loadBackup?(worldId: string, stepsBack?: number): Promise<WorldSnapshot | null>;
+  /** List previous snapshots in stepsBack ascending order (1 = newest). */
+  listBackups?(worldId: string): Promise<BackupInfo[]>;
 }
 
 export class SnapshotValidationError extends Error {

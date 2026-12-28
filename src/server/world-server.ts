@@ -276,26 +276,57 @@ export class WorldServer {
     if (sessionId !== null) {
       const session = this.sessions.get(sessionId);
       if (session !== undefined) {
-        try {
-          this.game.onLeave?.(this.ctx, session.view);
-        } catch (error) {
-          this.logger.error("game onLeave threw", {
-            sessionId,
-            participantKey: session.participantKey,
-            error: describeError(error),
-          });
-        }
-        this.sessions.delete(sessionId);
-        this.pendingCommands = this.pendingCommands.filter(
-          (command) => command.sessionId !== sessionId,
-        );
-        session.events = [];
-        session.queuedCommands = 0;
-        session.lastSent.clear();
+        this.leaveSession(session);
       }
     }
 
     this.connections.delete(conn);
+  }
+
+  /** Kick an active session: runs onLeave once, cleans session state, closes connection. Returns false if unknown/inactive. */
+  kickSession(sessionId: string, reason?: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return false;
+
+    const conn = session.connection;
+    const connectionState = this.connections.get(conn);
+    if (connectionState !== undefined) {
+      connectionState.sessionId = null;
+    }
+    this.leaveSession(session);
+    this.connections.delete(conn);
+    this.closeConnection(conn, 4001, reason ?? "kicked");
+    return true;
+  }
+
+  /** Kick the active session with this participantKey (active keys are unique). */
+  kickParticipant(participantKey: string, reason?: string): boolean {
+    for (const session of this.sessions.values()) {
+      if (session.participantKey === participantKey) {
+        return this.kickSession(session.sessionId, reason);
+      }
+    }
+    return false;
+  }
+
+  private leaveSession(session: SessionState): void {
+    const sessionId = session.sessionId;
+    try {
+      this.game.onLeave?.(this.ctx, session.view);
+    } catch (error) {
+      this.logger.error("game onLeave threw", {
+        sessionId,
+        participantKey: session.participantKey,
+        error: describeError(error),
+      });
+    }
+    this.sessions.delete(sessionId);
+    this.pendingCommands = this.pendingCommands.filter(
+      (command) => command.sessionId !== sessionId,
+    );
+    session.events = [];
+    session.queuedCommands = 0;
+    session.lastSent.clear();
   }
 
   handleRawMessage(conn: ClientConnection, raw: string): void {
@@ -963,10 +994,14 @@ export class WorldServer {
     }
   }
 
-  private closeConnection(conn: ClientConnection, code?: number): void {
+  private closeConnection(conn: ClientConnection, code?: number, reason?: string): void {
     try {
       if (code !== undefined) {
-        conn.close(code);
+        if (reason !== undefined) {
+          conn.close(code, reason);
+        } else {
+          conn.close(code);
+        }
       } else {
         conn.close();
       }

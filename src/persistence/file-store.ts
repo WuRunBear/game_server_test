@@ -13,11 +13,16 @@
  * validation and JSON serialization happen inside the queued write task, so
  * `save` returns promptly without blocking the caller on that work.
  */
-import { copyFile, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { validateSnapshot } from "./snapshot.js";
-import { SnapshotValidationError, type WorldSnapshot, type WorldStore } from "./types.js";
+import {
+  SnapshotValidationError,
+  type BackupInfo,
+  type WorldSnapshot,
+  type WorldStore,
+} from "./types.js";
 
 const WORLD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -27,6 +32,14 @@ function assertValidWorldId(worldId: string): void {
   if (typeof worldId !== "string" || !WORLD_ID_PATTERN.test(worldId)) {
     throw new Error(
       `FileWorldStore: invalid worldId ${JSON.stringify(worldId)} (expected ${WORLD_ID_PATTERN.source})`,
+    );
+  }
+}
+
+function assertValidStepsBack(stepsBack: number): void {
+  if (typeof stepsBack !== "number" || !Number.isInteger(stepsBack) || stepsBack < 1) {
+    throw new Error(
+      `FileWorldStore: stepsBack must be an integer >= 1, got ${String(stepsBack)}`,
     );
   }
 }
@@ -94,6 +107,102 @@ export class FileWorldStore implements WorldStore {
     }
 
     return validateSnapshot(parsed);
+  }
+
+  async loadBackup(worldId: string, stepsBack = 1): Promise<WorldSnapshot | null> {
+    assertValidWorldId(worldId);
+    assertValidStepsBack(stepsBack);
+    const filePath = this.backupPath(worldId, stepsBack);
+
+    let json: string;
+    try {
+      json = await readFile(filePath, "utf8");
+    } catch (error) {
+      if (isErrnoException(error) && error.code === "ENOENT") {
+        return null;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `FileWorldStore: failed to read backup snapshot file "${filePath}" for world "${worldId}": ${reason}`,
+        { cause: error },
+      );
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new SnapshotValidationError(
+        `FileWorldStore: corrupt backup snapshot JSON in "${filePath}": ${reason}`,
+      );
+    }
+
+    return validateSnapshot(parsed);
+  }
+
+  async listBackups(worldId: string): Promise<BackupInfo[]> {
+    assertValidWorldId(worldId);
+
+    let names: string[];
+    try {
+      names = await readdir(this.dir);
+    } catch (error) {
+      if (isErrnoException(error) && error.code === "ENOENT") {
+        return [];
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `FileWorldStore: failed to list backup files in "${this.dir}" for world "${worldId}": ${reason}`,
+        { cause: error },
+      );
+    }
+
+    const prefix = `${worldId}.json.bak.`;
+    const indexes: number[] = [];
+    for (const name of names) {
+      if (!name.startsWith(prefix)) continue;
+      const suffix = name.slice(prefix.length);
+      if (!/^[1-9]\d*$/.test(suffix)) continue;
+      const stepsBack = Number(suffix);
+      if (!Number.isSafeInteger(stepsBack)) continue;
+      indexes.push(stepsBack);
+    }
+    indexes.sort((a, b) => a - b);
+
+    const infos: BackupInfo[] = [];
+    for (const stepsBack of indexes) {
+      const filePath = this.backupPath(worldId, stepsBack);
+      try {
+        const json = await readFile(filePath, "utf8");
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(json);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new SnapshotValidationError(
+            `FileWorldStore: corrupt backup snapshot JSON in "${filePath}": ${reason}`,
+          );
+        }
+        const snapshot = validateSnapshot(parsed);
+        infos.push({
+          stepsBack,
+          savedAt: snapshot.savedAt,
+          tick: snapshot.tick,
+          valid: true,
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        infos.push({
+          stepsBack,
+          savedAt: null,
+          tick: null,
+          valid: false,
+          error: reason,
+        });
+      }
+    }
+    return infos;
   }
 
   save(snapshot: WorldSnapshot): Promise<void> {

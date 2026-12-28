@@ -22,8 +22,10 @@
  *   HEARTBEAT_INTERVAL_MS    WebSocket ping interval; 0 disables dead-client detection (default 30000)
  *   OPS_PORT                 HTTP ops port; -1 disables, 0 picks an ephemeral port (default 3001)
  *   OPS_HOST                 HTTP ops bind host (default 127.0.0.1)
- *   ADMIN_TOKEN              optional bearer token enabling /status and /admin/save;
- *                            when empty/absent admin endpoints are disabled
+ *   ADMIN_TOKEN              optional bearer token enabling admin endpoints
+ *                            (/status, /admin/save, /admin/save-all, /admin/kick and
+ *                            their per-world /worlds/<id>/... variants); when
+ *                            empty/absent admin endpoints are disabled
  *   AUTH_TOKEN               optional shared join token; when set/non-empty, clients
  *                            must send hello.token (never logged)
  *   WORLDS                   optional comma-separated <worldId>:<game> entries
@@ -32,8 +34,12 @@
  *                            HOST:PORT at /worlds/<worldId>. The first entry is the
  *                            default world (also routed from "/"). World ids must be
  *                            unique, non-empty and match [A-Za-z0-9][A-Za-z0-9._-]{0,63};
- *                            game must be "survival" or "demo". The OpsServer is
- *                            disabled in multi-world mode.
+ *                            game must be "survival" or "demo". The OpsServer also
+ *                            runs in multi-world mode, exposing public /health,
+ *                            /worlds, /worlds/<id>/health, /metrics plus admin
+ *                            /status, /admin/save, /admin/save-all, /admin/kick,
+ *                            /worlds/<id>/status, /worlds/<id>/admin/save and
+ *                            /worlds/<id>/admin/kick.
  */
 import { join } from "node:path";
 import { demoGame } from "../games/demo/index.js";
@@ -295,6 +301,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
       const opsAddress = await candidate.start();
       ops = candidate;
       log.info("ops server listening", {
+        multiWorld: false,
         host: opsAddress.host,
         port: opsAddress.port,
         adminEnabled: adminToken !== undefined,
@@ -371,6 +378,12 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
   const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
+  const opsPort = parseOpsPort(process.env.OPS_PORT);
+  const opsHost = process.env.OPS_HOST ?? "127.0.0.1";
+  if (opsHost.length === 0) throw new Error("Invalid OPS_HOST: must be non-empty");
+  const rawAdminToken = process.env.ADMIN_TOKEN;
+  const adminToken =
+    rawAdminToken !== undefined && rawAdminToken.length > 0 ? rawAdminToken : undefined;
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
@@ -452,7 +465,50 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     authEnabled: authToken !== undefined,
     offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
   });
-  log.info("ops server disabled (multi-world mode)");
+
+  let ops: OpsServer | null = null;
+  if (opsPort === -1) {
+    log.info("ops server disabled", { reason: "OPS_PORT=-1" });
+  } else {
+    let candidate: OpsServer | null = null;
+    try {
+      candidate = new OpsServer({
+        manager: activeManager,
+        port: opsPort,
+        bindHost: opsHost,
+        ...(adminToken !== undefined ? { adminToken } : {}),
+        logger: createLogger("ops-server"),
+      });
+      const opsAddress = await candidate.start();
+      ops = candidate;
+      log.info("ops server listening", {
+        multiWorld: true,
+        host: opsAddress.host,
+        port: opsAddress.port,
+        adminEnabled: adminToken !== undefined,
+      });
+    } catch (err) {
+      if (candidate !== null) {
+        try {
+          await candidate.close();
+        } catch {
+          // best effort
+        }
+      }
+      try {
+        await activeGateway.close();
+      } catch {
+        // best effort
+      }
+      try {
+        await activeManager.stop();
+      } catch {
+        // best effort
+      }
+      storeHandle.close();
+      throw err;
+    }
+  }
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -461,9 +517,14 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     log.info("shutting down", { signal });
     let failure: unknown = null;
     try {
-      await activeGateway.close();
+      if (ops !== null) await ops.close();
     } catch (err) {
       failure = err;
+    }
+    try {
+      await activeGateway.close();
+    } catch (err) {
+      if (failure === null) failure = err;
     }
     try {
       await activeManager.stop();

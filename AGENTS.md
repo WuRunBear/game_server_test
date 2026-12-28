@@ -38,7 +38,7 @@ sdk/              AUTO-GENERATED TS / Godot GDScript / C# protocol SDKs — edit
 agents/           MCP stdio agent server (AI participants: world_status/observe/command/wait)
 tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + SDK/MCP/stability)
 docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts
 ```
 
 ## Core model cheat sheet

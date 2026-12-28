@@ -921,6 +921,155 @@ describe("join, bind and leave lifecycle", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Session kick APIs
+// ---------------------------------------------------------------------------
+
+describe("session kick APIs", () => {
+  it("kickSession runs onLeave once, cleans up, closes 4001 and preserves the owned entity", () => {
+    const leaveSessions: SessionInfo[] = [];
+    const commandCalls: string[] = [];
+    const game = makeGame({
+      onJoin(ctx, session) {
+        if (session.entityId === null) {
+          const eid = ctx.world.createEntity("avatar", {
+            transform: { x: 0, y: 0, space: "map" },
+          });
+          ctx.bindEntity(session.sessionId, eid);
+        }
+      },
+      onLeave(_ctx, session) {
+        leaveSessions.push(session);
+      },
+      commands: {
+        act: (_ctx, session) => {
+          commandCalls.push(session.participantKey);
+        },
+      },
+    });
+    const server = makeServer(game);
+    const conn = new FakeConnection("c1");
+    const welcome = join(server, conn, "alice");
+    expect(welcome.entityId).toBe(1);
+    expect(server.listSessions()).toHaveLength(1);
+
+    sendCommand(server, conn, "act");
+    expect(server.kickSession("missing")).toBe(false);
+    expect(server.kickSession("")).toBe(false);
+    expect(leaveSessions).toEqual([]);
+
+    expect(server.kickSession("s1", "spam")).toBe(true);
+    expect(leaveSessions).toHaveLength(1);
+    expect(leaveSessions[0]).toMatchObject({
+      sessionId: "s1",
+      participantKey: "alice",
+      entityId: 1,
+    });
+    expect(conn.closed).toBe(true);
+    expect(conn.closeCode).toBe(4001);
+    expect(conn.closeReason).toBe("spam");
+    expect(server.listSessions()).toEqual([]);
+    expect(server.connectionCount).toBe(0);
+
+    // Duplicate cleanup and late cleanup are harmless and never double onLeave.
+    expect(server.kickSession("s1")).toBe(false);
+    server.detachConnection(conn);
+    expect(leaveSessions).toHaveLength(1);
+    expect(server.connectionCount).toBe(0);
+
+    // The detached connection is ignored like any other unattached connection.
+    const sentBefore = conn.sent.length;
+    clientSend(server, conn, { type: "ping", t: 1 });
+    expect(conn.sent.length).toBe(sentBefore);
+
+    // Queued commands from the kicked session are dropped on the next step.
+    server.step();
+    expect(commandCalls).toEqual([]);
+
+    // The entity is not destroyed; the same key rejoins and auto-binds it.
+    expect(server.world.hasEntity(1)).toBe(true);
+    expect(server.world.getOwnerKey(1)).toBe("alice");
+    const rejoined = new FakeConnection("c2");
+    const welcome2 = join(server, rejoined, "alice");
+    expect(welcome2.sessionId).toBe("s2");
+    expect(welcome2.entityId).toBe(1);
+    expect(server.world.entityIds()).toEqual([1]);
+  });
+
+  it("kickParticipant uses the default kicked reason and leaves other sessions untouched", () => {
+    const leaveSessions: SessionInfo[] = [];
+    const game = makeGame({
+      onJoin(ctx, session) {
+        if (session.entityId !== null) return;
+        const eid = ctx.world.createEntity("avatar");
+        ctx.bindEntity(session.sessionId, eid);
+      },
+      onLeave(_ctx, session) {
+        leaveSessions.push(session);
+      },
+    });
+    const server = makeServer(game);
+    const alice = new FakeConnection("alice");
+    const bob = new FakeConnection("bob");
+    const aliceWelcome = join(server, alice, "alice");
+    const bobWelcome = join(server, bob, "bob");
+    expect(server.listSessions()).toHaveLength(2);
+
+    expect(server.kickParticipant("nobody")).toBe(false);
+    expect(leaveSessions).toEqual([]);
+    expect(server.listSessions()).toHaveLength(2);
+
+    expect(server.kickParticipant("alice")).toBe(true);
+    expect(leaveSessions).toHaveLength(1);
+    expect(leaveSessions[0]?.participantKey).toBe("alice");
+    expect(alice.closed).toBe(true);
+    expect(alice.closeCode).toBe(4001);
+    expect(alice.closeReason).toBe("kicked");
+    expect(bob.closed).toBe(false);
+    expect(server.listSessions()).toEqual([
+      expect.objectContaining({
+        sessionId: bobWelcome.sessionId,
+        participantKey: "bob",
+        entityId: bobWelcome.entityId,
+      }),
+    ]);
+    expect(server.world.hasEntity(aliceWelcome.entityId!)).toBe(true);
+    expect(server.world.getOwnerKey(aliceWelcome.entityId!)).toBe("alice");
+
+    // The kicked participant key is available immediately and keeps its entity.
+    const aliceAgain = new FakeConnection("alice-again");
+    const rejoinWelcome = join(server, aliceAgain, "alice");
+    expect(rejoinWelcome.type).toBe("welcome");
+    expect(rejoinWelcome.entityId).toBe(aliceWelcome.entityId);
+    expect(server.kickParticipant("bob", "removed")).toBe(true);
+    expect(bob.closed).toBe(true);
+    expect(bob.closeCode).toBe(4001);
+    expect(bob.closeReason).toBe("removed");
+    expect(server.listSessions().map((session) => session.participantKey)).toEqual(["alice"]);
+  });
+
+  it("logs onLeave failures and still finishes the kick cleanup and close", () => {
+    const logs = recordingLogger();
+    const server = makeServer(
+      makeGame({
+        onLeave() {
+          throw new Error("leave boom");
+        },
+      }),
+      { logger: logs.logger },
+    );
+    const conn = new FakeConnection("boom");
+    join(server, conn, "alice");
+    expect(server.kickSession("s1")).toBe(true);
+    expect(logs.errors).toHaveLength(1);
+    expect(logs.errors[0]?.message).toMatch(/onLeave/);
+    expect(conn.closed).toBe(true);
+    expect(conn.closeCode).toBe(4001);
+    expect(server.listSessions()).toEqual([]);
+    expect(server.connectionCount).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
 

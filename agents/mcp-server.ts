@@ -76,10 +76,23 @@ const DEFAULT_EVENT_LIMIT = 30;
 const MAX_EVENT_LIMIT = 100;
 const DEFAULT_WAIT_MS = 5000;
 const MAX_WAIT_MS = 30000;
+const SYMBOL_BY_BIOME_ID: Readonly<Record<number, string>> = {
+  0: "~",
+  1: ".",
+  2: ",",
+  3: "T",
+  4: "^",
+};
 
 type JsonRpcId = string | number | null;
 
-type ToolName = "world_status" | "world_observe" | "world_command" | "world_wait";
+type ToolName =
+  | "world_status"
+  | "world_observe"
+  | "world_map"
+  | "world_content"
+  | "world_command"
+  | "world_wait";
 
 interface StoredEvent {
   name: string;
@@ -133,6 +146,18 @@ interface WaitArgs {
   ms: number;
 }
 
+interface MapArgs {
+  format: "json" | "ascii";
+}
+
+interface AsciiMap {
+  width: number;
+  height: number;
+  biomes: Record<string, unknown>;
+  rows: string[];
+  legend: Record<string, string | number>;
+}
+
 class InvalidParamsError extends Error {
   constructor(detail: string) {
     super(detail);
@@ -180,6 +205,49 @@ function chunkToString(chunk: unknown): string {
   if (typeof chunk === "string") return chunk;
   if (chunk instanceof Uint8Array) return Buffer.from(chunk).toString("utf8");
   return String(chunk);
+}
+
+function cloneJsonObjectPayload(payload: unknown): Record<string, unknown> | null {
+  if (!isPlainRecord(payload)) return null;
+  try {
+    const clone: unknown = JSON.parse(JSON.stringify(payload));
+    return isPlainRecord(clone) ? clone : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildAsciiMap(map: Record<string, unknown>): AsciiMap | null {
+  const width = map.width;
+  const height = map.height;
+  if (typeof width !== "number" || !Number.isInteger(width) || width <= 0) return null;
+  if (typeof height !== "number" || !Number.isInteger(height) || height <= 0) return null;
+  const tiles = map.tiles;
+  if (!Array.isArray(tiles) || tiles.length < width * height) return null;
+
+  const rawBiomes = map.biomes;
+  const biomes: Record<string, unknown> = isPlainRecord(rawBiomes) ? rawBiomes : {};
+  const rows: string[] = [];
+  const legend: Record<string, string | number> = {};
+
+  for (let y = 0; y < height; y += 1) {
+    let row = "";
+    for (let x = 0; x < width; x += 1) {
+      const tile: unknown = tiles[y * width + x];
+      const knownSymbol = typeof tile === "number" ? SYMBOL_BY_BIOME_ID[tile] : undefined;
+      const symbol = typeof knownSymbol === "string" ? knownSymbol : "?";
+      row += symbol;
+      if (!hasOwn(legend, symbol)) {
+        const key = String(tile);
+        const biome = hasOwn(biomes, key) ? biomes[key] : undefined;
+        legend[symbol] =
+          typeof biome === "string" || typeof biome === "number" ? biome : key;
+      }
+    }
+    rows.push(row);
+  }
+
+  return { width, height, biomes, rows, legend };
 }
 
 // ---------------------------------------------------------------------------
@@ -285,6 +353,20 @@ function validateWaitArgs(args: Record<string, unknown>): WaitArgs {
   return { ticks, ms };
 }
 
+function validateMapArgs(args: Record<string, unknown>): MapArgs {
+  assertNoUnknownKeys(args, ["format"]);
+  if (!hasOwn(args, "format")) return { format: "json" };
+  const format = args.format;
+  if (format !== "json" && format !== "ascii") {
+    throw new InvalidParamsError('format must be "json" or "ascii"');
+  }
+  return { format };
+}
+
+function validateContentArgs(args: Record<string, unknown>): void {
+  assertNoUnknownKeys(args, []);
+}
+
 // ---------------------------------------------------------------------------
 // Tool definitions
 // ---------------------------------------------------------------------------
@@ -333,6 +415,33 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
             description: "Maximum number of recent events to return.",
           },
         },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "world_map",
+      description:
+        "Return the most recently received map event payload. format \"json\" (default) returns the raw payload; format \"ascii\" renders tile rows and a symbol legend (~ water, . sand, , grass, T forest, ^ rock, ? unknown).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          format: {
+            type: "string",
+            enum: ["json", "ascii"],
+            default: "json",
+            description: "Output format: raw JSON payload or ASCII tile rows with legend.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "world_content",
+      description:
+        "Return the most recently received content event payload (items, recipes and other game content data).",
+      inputSchema: {
+        type: "object",
+        properties: {},
         additionalProperties: false,
       },
     },
@@ -468,6 +577,10 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
 
   const recentEvents: Array<{ seq: number; event: StoredEvent }> = [];
   let eventSeqCounter = 0;
+  // Full map/content payloads are cached separately because the event log
+  // keeps only small { name, tick } markers for them.
+  let mapData: Record<string, unknown> | null = null;
+  let contentData: Record<string, unknown> | null = null;
 
   const pendingCommands = new Map<string, PendingCommand>();
   const tickWaiters = new Set<TickWaiter>();
@@ -505,6 +618,22 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
         resolvePromise();
       });
     });
+  }
+
+  function cacheEventPayload(event: WireEvent): void {
+    if (event.name !== "map" && event.name !== "content") return;
+    const copy = cloneJsonObjectPayload(event.payload);
+    if (copy === null) return;
+    if (event.name === "map") {
+      mapData = copy;
+    } else {
+      contentData = copy;
+    }
+  }
+
+  function clearCachedPayloads(): void {
+    mapData = null;
+    contentData = null;
   }
 
   function storeEvent(event: WireEvent, tick: number): StoredEvent {
@@ -638,6 +767,9 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
   });
 
   client.on("welcome", (message: WelcomeMessage) => {
+    // A fresh join starts a fresh world view; map/content will be re-delivered
+    // by the game if it sends them on join.
+    clearCachedPayloads();
     welcome = message;
     joined = true;
     connected = true;
@@ -652,6 +784,7 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
     lastReject = message.reason;
     joined = false;
     connected = false;
+    clearCachedPayloads();
     safeLog(`join rejected: ${message.reason}`);
     markReady();
   });
@@ -663,6 +796,7 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
         if (typeof raw !== "object" || raw === null) continue;
         const candidate = raw as WireEvent;
         if (typeof candidate.name !== "string") continue;
+        cacheEventPayload(candidate);
         pushEvent(storeEvent(candidate, message.tick));
       }
     }
@@ -683,6 +817,7 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
   client.on("close", (event: { code: number; reason: string }) => {
     connected = false;
     joined = false;
+    clearCachedPayloads();
     settlePendingClosed();
     rejectTickWaiters(new AgentClosedError("connection closed"));
     safeLog(
@@ -820,6 +955,33 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
     return toolSuccess(payload);
   }
 
+  function runWorldMap(args: MapArgs): ToolResult {
+    if (!joined) {
+      return toolError({ error: "not_joined" });
+    }
+    if (mapData === null) {
+      return toolError({ error: "not_available", message: "map event not received yet" });
+    }
+    if (args.format === "json") {
+      return toolSuccess(mapData);
+    }
+    const ascii = buildAsciiMap(mapData);
+    if (ascii === null) {
+      return toolError({ error: "invalid_map_data" });
+    }
+    return toolSuccess(ascii);
+  }
+
+  function runWorldContent(): ToolResult {
+    if (!joined) {
+      return toolError({ error: "not_joined" });
+    }
+    if (contentData === null) {
+      return toolError({ error: "not_available", message: "content event not received yet" });
+    }
+    return toolSuccess(contentData);
+  }
+
   async function runWorldWait(args: WaitArgs): Promise<ToolResult> {
     if (!joined) {
       return toolError({ error: notJoinedErrorCode() });
@@ -859,6 +1021,14 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
       case "world_observe": {
         const parsed = validateObserveArgs(args);
         return toolSuccess(buildObservation(parsed));
+      }
+      case "world_map": {
+        const parsed = validateMapArgs(args);
+        return runWorldMap(parsed);
+      }
+      case "world_content": {
+        validateContentArgs(args);
+        return runWorldContent();
       }
       case "world_command": {
         const parsed = validateCommandArgs(args, defaultCommandWaitMs);
@@ -1058,6 +1228,7 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
       }
       joined = false;
       connected = false;
+      clearCachedPayloads();
       settlePendingClosed();
       rejectTickWaiters(new AgentClosedError("agent closed"));
       try {

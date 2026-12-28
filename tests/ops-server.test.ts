@@ -15,6 +15,8 @@ class FakeConnection implements ClientConnection {
   readonly id: string;
   sent: string[] = [];
   closed = false;
+  closeCode: number | undefined;
+  closeReason: string | undefined;
 
   constructor(id = "c1") {
     this.id = id;
@@ -24,8 +26,10 @@ class FakeConnection implements ClientConnection {
     this.sent.push(raw);
   }
 
-  close(): void {
+  close(code?: number, reason?: string): void {
     this.closed = true;
+    this.closeCode = code;
+    this.closeReason = reason;
   }
 }
 
@@ -265,6 +269,18 @@ describe("OpsServer", () => {
       expect(saveRes.status).toBe(503);
       expect(await jsonBody(saveRes)).toEqual({ error: "admin_disabled" });
 
+      const worldStatusRes = await fetch(`${base}/worlds/ops-world/status`);
+      expect(worldStatusRes.status).toBe(503);
+      expect(await jsonBody(worldStatusRes)).toEqual({ error: "admin_disabled" });
+
+      const kickRes = await fetch(`${base}/admin/kick`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ participantKey: "alice" }),
+      });
+      expect(kickRes.status).toBe(503);
+      expect(await jsonBody(kickRes)).toEqual({ error: "admin_disabled" });
+
       await server.close();
     }
   });
@@ -458,5 +474,247 @@ describe("OpsServer", () => {
 
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
+  });
+
+  it("validates exactly one of host or manager is provided", async () => {
+    const host = await makeHost();
+    expect(() => new OpsServer({ port: 0 })).toThrow(/host|manager/);
+    expect(
+      () => new OpsServer({ host, port: 0, manager: {} as never }),
+    ).toThrow(/host|manager/);
+    expect(() => new OpsServer({ host, port: 0, startedAt: Number.NaN })).toThrow(/startedAt/);
+  });
+
+  it("serves /worlds list, per-world health/status, per-world save and kick in single-world mode", async () => {
+    const store = new MemoryWorldStore();
+    const host = await makeHost({ store });
+    const alice = new FakeConnection("alice");
+    join(host, alice, "alice");
+    host.step();
+    const entityId = host.server.world.findByOwnerKey("alice");
+    expect(entityId).toBeDefined();
+    const { base } = await startOps(host, { adminToken: "tok" });
+    const auth = { Authorization: "Bearer tok" };
+
+    const worldsRes = await fetch(`${base}/worlds`);
+    expect(worldsRes.status).toBe(200);
+    expect(await jsonBody(worldsRes)).toEqual({
+      worlds: [
+        {
+          worldId: "ops-world",
+          gameId: "demo",
+          running: false,
+          tick: 1,
+          tickRate: 20,
+          sessions: 1,
+          connections: 1,
+          saves: 0,
+        },
+      ],
+    });
+
+    const worldHealthRes = await fetch(`${base}/worlds/ops-world/health`);
+    expect(worldHealthRes.status).toBe(200);
+    expect(worldHealthRes.headers.get("cache-control")).toBe("no-store");
+    expect(await jsonBody(worldHealthRes)).toEqual({
+      ok: true,
+      status: "ok",
+      worldId: "ops-world",
+      gameId: "demo",
+      running: false,
+      tick: 1,
+      tickRate: 20,
+      sessions: 1,
+      connections: 1,
+      saves: 0,
+    });
+    const unknownHealth = await fetch(`${base}/worlds/other/health`);
+    expect(unknownHealth.status).toBe(404);
+    expect(await jsonBody(unknownHealth)).toEqual({ error: "unknown_world" });
+
+    const unauthStatus = await fetch(`${base}/worlds/ops-world/status`);
+    expect(unauthStatus.status).toBe(401);
+    expect(await jsonBody(unauthStatus)).toEqual({ error: "unauthorized" });
+    const worldStatusRes = await fetch(`${base}/worlds/ops-world/status`, { headers: auth });
+    expect(worldStatusRes.status).toBe(200);
+    expect(await jsonBody(worldStatusRes)).toEqual({
+      worldId: "ops-world",
+      gameId: "demo",
+      tick: 1,
+      tickRate: 20,
+      running: false,
+      saves: 0,
+      entities: host.server.world.entityCount(),
+      connections: 1,
+      sessions: [
+        {
+          sessionId: "s1",
+          participantKey: "alice",
+          entityId,
+          connectedAtTick: 0,
+        },
+      ],
+    });
+    const unknownStatus = await fetch(`${base}/worlds/other/status`, { headers: auth });
+    expect(unknownStatus.status).toBe(404);
+    expect(await jsonBody(unknownStatus)).toEqual({ error: "unknown_world" });
+
+    const worldSave = await fetch(`${base}/worlds/ops-world/admin/save`, {
+      method: "POST",
+      headers: auth,
+    });
+    expect(worldSave.status).toBe(200);
+    expect(await jsonBody(worldSave)).toEqual({
+      ok: true,
+      persisted: true,
+      tick: 1,
+      saves: 1,
+    });
+    expect(store.has("ops-world")).toBe(true);
+    const unknownSave = await fetch(`${base}/worlds/other/admin/save`, {
+      method: "POST",
+      headers: auth,
+    });
+    expect(unknownSave.status).toBe(404);
+    expect(await jsonBody(unknownSave)).toEqual({ error: "unknown_world" });
+
+    // /admin/save-all works in single-world mode and reports the single world.
+    const saveAll = await fetch(`${base}/admin/save-all`, { method: "POST", headers: auth });
+    expect(saveAll.status).toBe(200);
+    expect(await jsonBody(saveAll)).toEqual({
+      ok: true,
+      multiWorld: false,
+      worlds: [{ worldId: "ops-world", tick: 1, saves: 2 }],
+    });
+    expect(host.saves).toBe(2);
+
+    // Method checks precede auth and work for per-world routes too.
+    for (const [path, method, headers] of [
+      ["/worlds", "POST", {}],
+      ["/worlds/ops-world/health", "POST", {}],
+      ["/worlds/ops-world/status", "POST", {}],
+      ["/worlds/ops-world/admin/save", "GET", auth],
+      ["/worlds/ops-world/admin/kick", "GET", auth],
+      ["/admin/kick", "GET", auth],
+      ["/admin/save-all", "GET", auth],
+    ] as const) {
+      const res = await fetch(`${base}${path}`, { method, headers });
+      expect(res.status).toBe(405);
+      expect(await jsonBody(res)).toEqual({ error: "method_not_allowed" });
+    }
+
+    for (const path of [
+      "/worlds/",
+      "/worlds/ops-world",
+      "/worlds/ops-world/health/extra",
+      "/worlds/ops-world/admin/save/extra",
+      "/worlds/%E0%A4%A/health",
+      "/worlds/a%2Fb/health",
+    ]) {
+      const res = await fetch(`${base}${path}`);
+      expect(res.status).toBe(404);
+      expect(await jsonBody(res)).toEqual({ error: "not_found" });
+    }
+
+    // Kick validation and behavior in single-world mode.
+    const kickCases: Array<{ body: string; status: number; error: string }> = [
+      { body: "{bad", status: 400, error: "invalid_json" },
+      { body: "null", status: 400, error: "invalid_json" },
+      { body: "{}", status: 400, error: "invalid_request" },
+      { body: JSON.stringify({ sessionId: "" }), status: 400, error: "invalid_request" },
+      { body: JSON.stringify({ sessionId: 42 }), status: 400, error: "invalid_request" },
+      { body: JSON.stringify({ sessionId: "s1", reason: 5 }), status: 400, error: "invalid_request" },
+      {
+        body: JSON.stringify({ sessionId: "s1", reason: "x".repeat(201) }),
+        status: 400,
+        error: "invalid_request",
+      },
+      {
+        body: JSON.stringify({ sessionId: "s1", worldId: "other" }),
+        status: 404,
+        error: "unknown_world",
+      },
+      {
+        body: JSON.stringify({ sessionId: "missing" }),
+        status: 404,
+        error: "session_not_found",
+      },
+    ];
+    for (const testCase of kickCases) {
+      const res = await fetch(`${base}/admin/kick`, {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: testCase.body,
+      });
+      expect(res.status).toBe(testCase.status);
+      expect(await jsonBody(res)).toEqual({ error: testCase.error });
+    }
+    expect(alice.closed).toBe(false);
+
+    const noAuthKick = await fetch(`${base}/admin/kick`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participantKey: "alice" }),
+    });
+    expect(noAuthKick.status).toBe(401);
+
+    const oversizedKick = await fetch(`${base}/admin/kick`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: "x".repeat(70 * 1024),
+    });
+    expect(oversizedKick.status).toBe(413);
+    expect(await jsonBody(oversizedKick)).toEqual({ error: "payload_too_large" });
+
+    const kickRes = await fetch(`${base}/admin/kick`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ participantKey: "alice", reason: "bye" }),
+    });
+    expect(kickRes.status).toBe(200);
+    expect(await jsonBody(kickRes)).toEqual({
+      ok: true,
+      worldId: "ops-world",
+      sessionId: "s1",
+      participantKey: "alice",
+      reason: "bye",
+    });
+    expect(alice.closed).toBe(true);
+    expect(alice.closeCode).toBe(4001);
+    expect(alice.closeReason).toBe("bye");
+    expect(host.server.listSessions()).toEqual([]);
+    expect(host.server.world.hasEntity(entityId!)).toBe(true);
+    expect(host.server.world.getOwnerKey(entityId!)).toBe("alice");
+
+    const rejoined = new FakeConnection("alice-2");
+    join(host, rejoined, "alice");
+    expect(host.server.listSessions()).toHaveLength(1);
+    const sessionId = host.server.listSessions()[0]!.sessionId;
+
+    const unknownWorldKick = await fetch(`${base}/worlds/other/admin/kick`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+    });
+    expect(unknownWorldKick.status).toBe(404);
+    expect(await jsonBody(unknownWorldKick)).toEqual({ error: "unknown_world" });
+
+    const pathKick = await fetch(`${base}/worlds/ops-world/admin/kick`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, reason: "path-kick" }),
+    });
+    expect(pathKick.status).toBe(200);
+    expect(await jsonBody(pathKick)).toEqual({
+      ok: true,
+      worldId: "ops-world",
+      sessionId,
+      participantKey: "alice",
+      reason: "path-kick",
+    });
+    expect(rejoined.closed).toBe(true);
+    expect(rejoined.closeCode).toBe(4001);
+    expect(rejoined.closeReason).toBe("path-kick");
+    expect(host.server.listSessions()).toEqual([]);
   });
 });
