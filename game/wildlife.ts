@@ -73,15 +73,16 @@ function depart(state: Habitat, day: number) {
     let best = (day + r.serial - 1) % PATCHES.length;
     for (let i = 0; i < PATCHES.length; i++) if (available[i]! > available[best]!) best = i;
     r.target = best;
-    available[best]!--;
+    available[best] = available[best]! - 1;
   }
 }
 
 function eat(state: Habitat) {
   for (const r of state.rabbits) {
     const patch = r.target!;
-    if (state.stock[patch]! > 0) {
-      state.stock[patch]!--;
+    const remaining = state.stock[patch]!;
+    if (remaining > 0) {
+      state.stock[patch] = remaining - 1;
       r.ate = true;
     }
   }
@@ -146,7 +147,7 @@ export function createWildlife(seed: number, tick: number, saved?: object) {
 
   function regrow() {
     PATCHES.forEach((site, i) => {
-      if (state.stock[i]! < site.capacity) state.stock[i]!++;
+      state.stock[i] = Math.min(site.capacity, state.stock[i]! + 1);
     });
   }
 
@@ -174,7 +175,15 @@ export function createWildlife(seed: number, tick: number, saved?: object) {
     return "ok";
   }
 
+  // Each client gets its own rows. Positions are identical for all observers in one frame.
+  // Keep food outside this cache because actions can change it between steps.
+  let locatedAt = -1;
+  let locations: RabbitView[] = [];
   function nearby(now: number, observer: Point, radius: number): WildlifeView[] {
+    if (locatedAt !== now) {
+      locations = state.rabbits.map((r, i) => position(r, now % CYCLE, i));
+      locatedAt = now;
+    }
     const entries: WildlifeView[] = [];
     if (near(observer, WARREN, radius)) {
       entries.push({ ...WARREN, remaining: state.reserve, population: state.rabbits.length,
@@ -183,10 +192,9 @@ export function createWildlife(seed: number, tick: number, saved?: object) {
     PATCHES.forEach((site, i) => {
       if (near(observer, site, radius)) entries.push({ ...site, remaining: state.stock[i]! });
     });
-    state.rabbits.forEach((r, i) => {
-      const view = position(r, now % CYCLE, i);
-      if (near(observer, view, radius)) entries.push(view);
-    });
+    for (const view of locations) {
+      if (near(observer, view, radius)) entries.push({ ...view });
+    }
     return entries;
   }
 

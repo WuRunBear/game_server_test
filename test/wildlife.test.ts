@@ -11,6 +11,22 @@ const feed = { seq: 1, name: "feed", target: "warren" };
 const start = (tick = 0, saved?: object) => island.create({ tick, playerIds, ...(saved && { saved }) });
 const rabbits = (game: ReturnType<typeof start>) => game.nearby(nest, 160).filter(e => e.kind === "rabbit");
 
+test("observers cannot change each other's views and same-tick actions refresh food immediately", () => {
+  const game = start();
+  const before = game.nearby(nest, 160);
+  const rabbit = before.find(e => e.kind === "rabbit")!;
+  const original = { ...rabbit };
+  rabbit.x = 0;
+  assert.equal(game.act(0, patch, gather), "ok");
+  assert.equal(game.act(0, nest, feed), "ok");
+  const after = game.nearby({ ...nest, id: "b" }, 160);
+  assert.deepEqual(after.find(e => e.id === original.id), original);
+  const stock = (rows: typeof after) => rows.flatMap(e =>
+    e.kind === "warren" || e.kind === "thicket" ? [e.remaining] : []);
+  assert.deepEqual(stock(before), [0, 3, 3, 3]);
+  assert.deepEqual(stock(after), [1, 2, 3, 3]);
+});
+
 test("players can harvest before arrival, and a donated berry feeds the unlucky rabbit before breeding", () => {
   const game = start();
   game.advanceEmpty(0, 100);
