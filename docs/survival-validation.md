@@ -11,7 +11,8 @@ weather, deterministic tides with floodable sand, cold/exposure status,
 fuel-burning campfires, farming/crops, mining/smithing tiers and healing herbs,
 item durability and food spoilage, simple
 AI/combat, predator/prey interactions, passive wildlife (rabbits), seasonal
-population growth with per-space caps, per-space ecology, crafting/building,
+population growth with per-space caps, closed-loop vegetation/herbivore ecology
+(per-space vegetation pool, grazing, birth suppression, starvation), crafting/building,
 barter trading with a trader NPC, death/respawn, corpse looting, snapshot
 save/restore, reconnect/resume and closed-form offline evolution, plus a
 machine-readable command catalog in the content event for AI agents.
@@ -219,6 +220,7 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `Portal` | `{ targetSpace: string; targetX: number; targetY: number }` | `true` | `true` |
 | `Trader` | `{ name: string }` | `true` | `true` |
 | `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
+| `Ecology` | `{ spaces: Record<space, { vegetation: number; starvationDeaths: number; birthsSuppressed: number }> }` (all `SPACE_IDS`) | `true` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
 | `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number; portalReadyTick: number; fishReadyTick: number }` | `false` | `false` |
@@ -226,7 +228,7 @@ All must be included in the game's `components` list (so snapshots resolve them)
 
 Entity kinds:
 - `world` — global singleton (no transform): `WorldClock`, `Weather`, `Season`,
-  `Tide`, `HuntCycle`.
+  `Tide`, `HuntCycle`, `Ecology`.
 - `player` — `PlayerInfo`, `Health`, `Needs`, `Inventory`, `Equipment`, `Status`,
   `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`; players
   with a home bed carry `SpawnPoint`.
@@ -442,7 +444,9 @@ Crops (`content.ts`, exported):
 
 On fresh world (`onCreate`): spawn singleton `world` entity (`WorldClock` day 1,
 `Weather` clear, `Season` spring, `Tide { level: "low", value: 0 }`,
-`HuntCycle { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }`); place the two
+`HuntCycle { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }`, `Ecology`
+initialized by `initialEcology()` with `vegetation = 0.85 * capacity` per space
+and zero counters); place the two
 `portal` entities via `getPortalSpawns()` (one per space, see Portals). Then for
 each space (`"default"` first, then `"islet"`) place resources deterministically
 (via seeded PRNG) on matching walkable, non-floodable tiles, avoiding tiles
@@ -869,6 +873,90 @@ trader is not duplicated).
   spoils chest slots at `toTick` the same way with no events, and leaves
   chests, walls, beds and `SpawnPoint` components intact.
 
+### Closed-loop vegetation ecology
+
+- Component `Ecology` (`{ spaces: Record<string, { vegetation: number;
+  starvationDeaths: number; birthsSuppressed: number }> }`), replicated `true`
+  and persisted `true`, lives on the world singleton. Every id in `SPACE_IDS`
+  is always present; fresh worlds initialize `vegetation = round3(capacity *
+  0.85)` and both counters to `0`. `capacity = ECOLOGY_CAPACITY_PER_AREA (100)
+  * areaScale(space)` (`DEFAULT_AREA_SCALE` for default, `ISLET_AREA_SCALE` for
+  islet), so at `SURVIVAL_WORLD_SCALE=2` capacity is `400` and initial
+  vegetation `340` in both spaces. `ensureEcology(world, worldEid)` normalizes
+  missing/malformed values (including restored legacy snapshots without
+  `Ecology`) to these defaults without throwing, clamps vegetation to
+  `0..capacity`, and runs from `clockSystem`, `advanceOffline` and the daily
+  ecology helpers.
+- Exported tuning (`content.ts`): `ECOLOGY_CAPACITY_PER_AREA = 100`,
+  `ECOLOGY_INITIAL_VEGETATION_RATIO = 0.85`,
+  `ECOLOGY_SEASON_GROWTH_RATIO = { spring: 0.20, summer: 0.14, autumn: 0.04,
+  winter: -0.04 }` (fraction of capacity added on that day's transition;
+  negative means decline), `ECOLOGY_RABBIT_GRAZE = 0.25`,
+  `ECOLOGY_BOAR_GRAZE = 0.9` (vegetation units consumed per living animal per
+  day), `ECOLOGY_BIRTH_SCARCITY_RATIO = 0.30`,
+  `ECOLOGY_FLOOR_SCARCITY_RATIO = 0.15`,
+  `ECOLOGY_MAX_STARVATION_PER_DAY = 2` (base per space/day, scaled with
+  `scaleCount(base, areaScale)`). Weather does not directly modulate
+  vegetation: regrowth is season-only (`seasonForDay(day)`) and deterministic.
+- Daily order at the transition to day `D` (same in online `clockSystem` when
+  `HuntCycle.lastDay !== D` and offline `advanceSurvivalOffline` for each
+  crossed day `D`; per space in `SPACE_IDS` order):
+  1. Read living rabbits and boars in the space (`Health.current > 0`); wolves
+     do not graze. Counts are taken before any births/starvation removals.
+  2. Regrow: `available = clamp(round3(vegetation + capacity *
+     growthRatio[season]), 0, capacity)`.
+  3. Graze: `demand = round3(rabbits * 0.25 + boars * 0.9)`. If
+     `demand <= available`, `vegetation = round3(available - demand)` and
+     `deficit = 0`; otherwise `vegetation = 0` and
+     `deficit = round3(demand - available)`.
+  4. If `deficit > 0` and herbivores exist, compute bounded starvation:
+     `raw = ceil(round3(totalHerbivores * deficit / demand))`,
+     `deaths = min(totalHerbivores, max(1, scaleCount(2, areaScale)),
+     max(1, raw))`. Deaths are allocated between rabbits and boars
+     proportionally to each species' grazing demand (largest-remainder
+     rounding, ties to rabbits), never exceeding living counts. Within each
+     species, remove the lowest `Health.current` first, ties ascending entity
+     id (`world.destroyEntity`). `starvationDeaths` increases by the number
+     actually removed; online emits one event per affected species
+     `starvation { day, space, kind: "rabbit" | "boar", count, vegetation }`
+     (`ctx.emitAll`), while offline performs the identical removals with no
+     events.
+  5. Write `Ecology.spaces[space] = { vegetation, starvationDeaths,
+     birthsSuppressed }` (`vegetation` rounded to 3 decimals).
+  6. Rabbit daily update for day `D` (same day): floor refill toward
+     `rabbitMinPerDay(space)` is skipped when `vegetation / capacity < 0.15`
+     (severe scarcity); seasonal births toward `rabbitCap(space)` are skipped
+     when `vegetation / capacity < 0.30`. Skipped floor animals and skipped
+     seasonal room are added to `birthsSuppressed`. When allowed, the existing
+     deterministic spawn planners create rabbits and `rabbits-returned` is
+     emitted per space only when `spawned > 0`.
+  7. Boar daily update for day `D` (`HuntCycle.lastBoarDay !== D`) uses the
+     same two thresholds; floor refill is still capped at `BOAR_DAILY_SPAWN`
+     per day/space and `boars-returned` is unchanged.
+- Vegetation is always a finite number clamped to `0..capacity`; all state is
+  plain JSON, deterministic, closed-form/day-stepped and invariant across
+  world scales (counts and capacity both scale with area). Helpers exported via
+  `ecology.ts`/game index: `ecologyAreaScale`, `ecologyCapacity`,
+  `ecologyInitialVegetation`, `initialEcology`, `normalizeEcology`,
+  `ensureEcology`, `grazingDemand`, `seasonalVegetationGrowth`,
+  `vegetationRatio`, `stepVegetation`, `applyDailyEcologyForDay`,
+  `applyDailyRabbitsWithEcology`, `applyDailyBoarsWithEcology`.
+- Short-run compatibility: through day 12 a default world with near-cap
+  populations keeps the original season-only counts/events; default reaches 18
+  rabbits / 10 boars and islet 9 / 5 by day 12 with no starvation and zero
+  `birthsSuppressed` (default vegetation `54.55` at day 12). Measured long-run
+  day-transition evolution (`SURVIVAL_WORLD_SCALE=1`, 60 days): default
+  vegetation peaks at `92.1` (day 2), falls through autumn/winter to `0`
+  (day 22), starvation starts day 22 (`starvationDeaths` 14 total: 7 rabbits +
+  7 boars; `birthsSuppressed` 54 by day 60), default population dips from
+  18/10 to 15/7, then spring/summer regrowth lifts vegetation to `32.4` by day
+  36 and births resume (days 36, 44, 52, ...), stabilizing around 17 rabbits /
+  6 boars; islet stays below carrying capacity with seasonal vegetation
+  `66.25..97.2` and no starvation. At `SURVIVAL_WORLD_SCALE=2` over the same
+  60 days default vegetation scales exactly (`368.4` at day 2, `0` at day 22),
+  with `starvationDeaths` 56 (24 rabbits + 32 boars) and `birthsSuppressed`
+  187; islet vegetation swings `265..388.8` with no starvation.
+
 ### Day/night, wolves, boars and rabbits
 
 - Ecology is applied per space while `HuntCycle` keeps global day markers
@@ -879,41 +967,51 @@ trader is not duplicated).
   every living player in that space (deterministic per-space seed/tile hash);
   set `lastNightDay = day`. Spaces with no living players get no wolves. During
   day, any remaining `wolf` entities across all spaces are removed.
-- Daily rabbits (`HuntCycle.lastDay !== clock.day`): set `lastDay = day`, then
-  for each space, on that day's season (`seasonForDay(day)`):
+- Daily rabbits (`HuntCycle.lastDay !== clock.day`): set `lastDay = day`, run
+  the daily ecology phase for all spaces (regrowth/grazing/starvation, see
+  Closed-loop vegetation ecology), then for each space, on that day's season
+  (`seasonForDay(day)`):
   1. Floor replenishment: count living rabbits (`kind "rabbit"`, Health > 0)
-     in that space; if below `rabbitMinPerDay(space)` spawn the full deficit on
+     in that space; if below `rabbitMinPerDay(space)` and vegetation/capacity
+     `>= ECOLOGY_FLOOR_SCARCITY_RATIO (0.15)`, spawn the full deficit on
      grass/forest tiles of that space's map at least 8 tiles from living players
      in that space, not overlapping existing entity tiles and avoiding
-     portals/spawn areas (unchanged deterministic planner/spawn).
+     portals/spawn areas (unchanged deterministic planner/spawn). Below `0.15`
+     the floor refill is skipped and its deficit is recorded in
+     `Ecology.birthsSuppressed`.
   2. Seasonal births: count again after the floor; if below
      `rabbitCap(space)` (`RABBIT_CAP_DEFAULT = 18` default,
-     `ISLET_RABBIT_CAP = 9` islet), spawn up to
+     `ISLET_RABBIT_CAP = 9` islet) and vegetation/capacity
+     `>= ECOLOGY_BIRTH_SCARCITY_RATIO (0.30)`, spawn up to
      `birthsForSeason(space, season).rabbit` newborn rabbits (`spring`/`summer`
      2 default / 1 islet, `autumn` 1, `winter` 0), limited by
      `cap - count`, with the same deterministic spawn rules
      (grass/forest, away from living players/entities/portals/floodable;
-     standard Health/EnemyBrain).
+     standard Health/EnemyBrain). Below `0.30` the seasonal room is skipped
+     and recorded in `Ecology.birthsSuppressed`.
   3. Combine floor + birth counts into a single
      `"rabbits-returned" { day, spawned, space }` event per space, emitted only
      when `spawned > 0` (the event name is unchanged and `spawned` includes
      births). No duplicate spawn same day after restore.
 - Daily boars (`HuntCycle.lastBoarDay !== clock.day`; starts at 1): set
-  `lastBoarDay = day`, then for each space, on that day's season:
+  `lastBoarDay = day`, then for each space, on that day's season (same
+  vegetation thresholds as rabbits, using the day's updated `Ecology`):
   1. Floor replenishment: if living boars (`kind "boar"` with Health > 0) are
      below `boarMinPerDay(space)` (`BOAR_MIN_PER_DAY = 5` default,
-     `ISLET_BOAR_MIN_PER_DAY = 2` islet), spawn
-     `min(BOAR_DAILY_SPAWN = 2, minimum - count)` boars on grass/forest tiles
-     (seed derived from day + space) at least 8 tiles from every living player
-     in that space, not within 0.8 of existing transformed entities and
-     avoiding portals/spawn areas.
+     `ISLET_BOAR_MIN_PER_DAY = 2` islet) and vegetation/capacity `>= 0.15`,
+     spawn `min(BOAR_DAILY_SPAWN = 2, minimum - count)` boars on grass/forest
+     tiles (seed derived from day + space) at least 8 tiles from every living
+     player in that space, not within 0.8 of existing transformed entities and
+     avoiding portals/spawn areas; below `0.15` the attempt is counted as
+     suppressed.
   2. Seasonal births: if count after floor is below `boarCap(space)`
-     (`BOAR_CAP_DEFAULT = 10` default, `ISLET_BOAR_CAP = 5` islet), spawn up
-     to `birthsForSeason(space, season).boar` newborn boars (`spring`/`summer`
+     (`BOAR_CAP_DEFAULT = 10` default, `ISLET_BOAR_CAP = 5` islet) and
+     vegetation/capacity `>= 0.30`, spawn up to
+     `birthsForSeason(space, season).boar` newborn boars (`spring`/`summer`
      1 default / 1 islet, `autumn` 0, `winter` 0), limited by
      `cap - count`, using the same deterministic boar spawn planner
      (grass/forest, away from players/entities/portals/floodable, standard
-     Health/EnemyBrain).
+     Health/EnemyBrain); below `0.30` the room is counted as suppressed.
   3. Combine floor + birth counts into a single
      `"boars-returned" { day, spawned, space }` event per space when
      `spawned > 0`. No duplicate spawn same day (including after restore);
@@ -1151,28 +1249,40 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
      players' `Needs`/`Health` are intentionally **not** decayed offline (player
      vitals pause while offline); no online combat/AI is simulated and players
      standing on portals are never teleported offline.
-3. **Day-based wildlife**: for each distinct clock day crossed by ticks
-   `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), for each
-   space (`"default"`, `"islet"`) apply the same per-space daily update as
-   online using the new day's season (`seasonForDay(day)`):
-   - rabbits: floor replenishment to `RABBIT_MIN_PER_DAY = 8` /
-     `ISLET_RABBIT_MIN_PER_DAY = 4`, then seasonal births up to
-     `RABBIT_CAP_DEFAULT = 18` / `ISLET_RABBIT_CAP = 9`;
-   - boars: floor replenishment toward `BOAR_MIN_PER_DAY = 5` /
-     `ISLET_BOAR_MIN_PER_DAY = 2` with at most `BOAR_DAILY_SPAWN = 2` per day
-     per space, then seasonal births up to `BOAR_CAP_DEFAULT = 10` /
-     `ISLET_BOAR_CAP = 5`.
+3. **Day-based ecology and wildlife**: for each distinct clock day crossed by
+   ticks `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`),
+   apply the same per-space daily order as online using the new day's season
+   (`seasonForDay(day)`), with `ensureEcology` initializing missing legacy
+   `Ecology` first:
+   - ecology phase (`applyDailyEcologyForDay`, all spaces in `SPACE_IDS`
+     order): seasonal regrowth, grazing demand from living rabbits/boars,
+     vegetation clamp, bounded proportional starvation removal (lowest health
+     then ascending eid per species) and `Ecology` writes; **no `starvation`
+     events offline** but identical entity removals;
+   - rabbits (`applyDailyRabbitsWithEcology`): floor replenishment to
+     `RABBIT_MIN_PER_DAY = 8` / `ISLET_RABBIT_MIN_PER_DAY = 4` only when
+     vegetation ratio `>= 0.15`, then seasonal births up to
+     `RABBIT_CAP_DEFAULT = 18` / `ISLET_RABBIT_CAP = 9` only when ratio
+     `>= 0.30`;
+   - boars (`applyDailyBoarsWithEcology`): floor replenishment toward
+     `BOAR_MIN_PER_DAY = 5` / `ISLET_BOAR_MIN_PER_DAY = 2` with at most
+     `BOAR_DAILY_SPAWN = 2` per day per space only when ratio `>= 0.15`, then
+     seasonal births up to `BOAR_CAP_DEFAULT = 10` / `ISLET_BOAR_CAP = 5`
+     only when ratio `>= 0.30` (suppressed counts update
+     `Ecology.birthsSuppressed`).
 
-   Uses the same deterministic `applyDailyRabbitsForSpace` /
-   `applyDailyBoarsForSpace` helpers (which call `spawnDailyRabbits` /
-   `spawnDailyBoars` per space with seed = day + space, away from surviving
-   living players/entities in that space at the end tick, avoiding
+   Uses the same deterministic helpers (`spawnDailyRabbits` / `spawnDailyBoars`
+   per space with seed = day + space, away from surviving living
+   players/entities in that space at the end tick, avoiding
    portals/spawns/floodable tiles); update global `HuntCycle.lastDay` and
    `lastBoarDay`. The loop is bounded by the number of crossed days (24h
-   offline cap default = at most 1440 days) and stops early only once every
-   space is at both population caps (then jumps markers to the final day).
-   Offline emits no `rabbits-returned`/`boars-returned` events; counts and
-   deterministic spawn positions match online day transitions.
+   offline cap default = at most 1440 days) and has **no early-stop
+   optimization**: vegetation regrowth/grazing and starvation can still change
+   `Ecology` and populations even at population caps, so every crossed day runs
+   the same daily transition as online. Offline emits no
+   `starvation`/`rabbits-returned`/`boars-returned` events; counts,
+   `Ecology` state, starvation removals and deterministic spawn positions/ids
+   match online day transitions.
 4. **Final wolves state**: if `toTick` is night and
    `HuntCycle.lastNightDay !== finalDay`, replace any old wolves and spawn 2
    deterministic wolves per occupied space (spaces with at least one living
@@ -1183,8 +1293,9 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
    gracefully (no throw).
 
 Ordering is clock/season/weather/tide → resources/crops/campfires/spoilage/
-corpses/dead respawn → day transitions/wildlife → final wolves. The hook uses
-only game modules/constants (no closure state, no wall clock, no `Math.random`).
+corpses/dead respawn → day transitions/ecology+wildlife → final wolves. The hook
+uses only game modules/constants (no closure state, no wall clock, no
+`Math.random`).
 
 ## Commands summary (client → server `command` name/payload)
 
@@ -1231,6 +1342,7 @@ payload field hints, is advertised machine-readably in the `content` event's
 | `fire-out` | all | `{ entityId }` |
 | `rabbits-returned` | all | `{ day, spawned, space: "default" \| "islet" }` (`spawned` = floor replenishment + seasonal births) |
 | `boars-returned` | all | `{ day, spawned, space: "default" \| "islet" }` (`spawned` = floor replenishment + seasonal births) |
+| `starvation` | all | `{ day, space: "default" \| "islet", kind: "rabbit" \| "boar", count, vegetation }` (daily vegetation scarcity; one per affected species/space) |
 | `planted` | all | `{ entityId, by, x, y }` |
 | `crop-ripe` | all | `{ entityId }` |
 | `stored` | all | `{ by, entityId, itemId, count }` (player → chest) |
@@ -1240,14 +1352,18 @@ payload field hints, is advertised machine-readably in the `content` event's
 
 ## System order (fixed)
 
-1. `clock` — `WorldClock` update; derive/store `Season` (+ `season` event on
-   name change); compute/store `Weather` (+ `weather` event on kind change);
-   compute/store global `Tide` (+ `tide` event on level change); `HuntCycle`
-   day rollover + deterministic per-space daily rabbit replenishment/births
-   (`rabbits-returned` with `space`) and per-space daily boar
-   replenishment/births (`boars-returned` with `space`), including seasonal
-   births up to per-space caps; per-occupied-space night wolf spawn (once per
-   night, sets global `lastNightDay`) / day wolf despawn across all spaces.
+1. `clock` — ensure/default `Ecology`; `WorldClock` update; derive/store
+   `Season` (+ `season` event on name change); compute/store `Weather`
+   (+ `weather` event on kind change); compute/store global `Tide` (+ `tide`
+   event on level change); `HuntCycle` day rollover + daily closed-loop ecology
+   phase for all spaces (seasonal regrowth, rabbit/boar grazing, bounded
+   starvation removals + `starvation` events per affected species/space),
+   then deterministic per-space daily rabbit replenishment/births
+   (`rabbits-returned` with `space`, vegetation-threshold suppressed) and
+   per-space daily boar replenishment/births (`boars-returned` with `space`,
+   vegetation-threshold suppressed), including seasonal births up to per-space
+   caps; per-occupied-space night wolf spawn (once per night, sets global
+   `lastNightDay`) / day wolf despawn across all spaces.
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
    one-time fix for already-empty lit fires; ignores campfires without component.
 3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
@@ -1287,7 +1403,7 @@ Commands are drained by the kernel before systems run each tick.
 
 - Unit/integration tests under `tests/survival/` (or `tests/survival-*.test.ts`):
   map determinism/walkability, world init (world singleton, resources, boars,
-  rabbits, Weather/Season/Tide/HuntCycle defaults), join spawn, owner-only inventory,
+  rabbits, Weather/Season/Tide/HuntCycle/Ecology defaults), join spawn, owner-only inventory,
   movement collision, gather/tool checks/respawn, craft/station(requires lit
   campfire)/full-inventory, use/drink/place(campfire with fuel), weather schedule
   determinism/first-segment clear/seasonal weights/variation, weather and season
@@ -1426,5 +1542,22 @@ Commands are drained by the kernel before systems run each tick.
   gathering/wear/break/legacy init, `iron_spear` 20 damage/wear/break/legacy
   init, herb `use` heals +25 clamped to max without changing hunger/thirst and
   consumes one per use.
+- Closed-loop vegetation ecology (`tests/survival/ecology-loop.test.ts`):
+  `Ecology` in `ALL_COMPONENTS` with replicated/persisted policy, fresh-world
+  deterministic initial per-space vegetation (85% of `100*areaScale`, scale2 =
+  340), snapshot save/restore persistence and missing-Ecology legacy snapshot
+  fallback; 60-day deterministic closed loop (no starvation/suppression through
+  day 12 and caps unchanged; default vegetation depletes to 0, `starvation`
+  events/counters and `birthsSuppressed` appear, vegetation recovers over the
+  birth threshold and births resume, population dips then rebounds; islet
+  seasonal swings); online vs offline 40-day parity after feedback fires
+  (identical `Ecology`, `HuntCycle`, rabbit/boar entity ids and transforms,
+  starvation events only online); starvation isolates the affected space and
+  removes only living rabbits/boars (not wolves/players/other space), respects
+  bounded cap, species demand-proportional allocation and lowest-health then
+  ascending-eid order, emits exact `starvation` payloads; moderate scarcity
+  suppresses seasonal births while allowing floor refill, severe scarcity
+  suppresses floor refill and increments `birthsSuppressed`; pure helpers
+  `grazingDemand`/`stepVegetation`/`ecologyCapacity` scale-checked.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

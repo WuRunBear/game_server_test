@@ -10,6 +10,7 @@ import {
   Corpse,
   Crop,
   Dead,
+  Ecology,
   EnemyBrain,
   Equipment,
   findSpawnTile,
@@ -759,6 +760,7 @@ describe("survival content", () => {
     expect(policy("Campfire")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Corpse")).toMatchObject({ replicated: true, persist: true });
     expect(policy("HuntCycle")).toMatchObject({ replicated: false, persist: true });
+    expect(policy("Ecology")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Intent")).toMatchObject({ replicated: false, persist: false });
     expect(policy("Dead")).toMatchObject({ replicated: false, persist: true });
     expect(policy("ActionCooldowns")).toMatchObject({ replicated: false, persist: false });
@@ -767,7 +769,7 @@ describe("survival content", () => {
     expect(policy("SpawnPoint")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Portal")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Trader")).toMatchObject({ replicated: true, persist: true });
-    expect(ALL_COMPONENTS).toHaveLength(23);
+    expect(ALL_COMPONENTS).toHaveLength(24);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -785,6 +787,7 @@ describe("survival content", () => {
       Campfire,
       Corpse,
       HuntCycle,
+      Ecology,
       Intent,
       Dead,
       ActionCooldowns,

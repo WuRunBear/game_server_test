@@ -636,6 +636,27 @@ export const BOAR_CAP_DEFAULT = scaleCount(10, DEFAULT_AREA_SCALE);
 export const ISLET_RABBIT_CAP = scaleCount(9, ISLET_AREA_SCALE);
 export const ISLET_BOAR_CAP = scaleCount(5, ISLET_AREA_SCALE);
 
+// Closed-loop vegetation ecology tuning. Capacity/regrowth scale with each
+// space's area; herbivore demand comes from live counts (already area-scaled),
+// so demand/capacity ratios stay invariant across world scales. Weather does
+// not directly modulate vegetation (season-only model, deterministic).
+export const ECOLOGY_CAPACITY_PER_AREA = 100;
+export const ECOLOGY_INITIAL_VEGETATION_RATIO = 0.85;
+export const ECOLOGY_SEASON_GROWTH_RATIO: Readonly<Record<SeasonName, number>> = {
+  spring: 0.2,
+  summer: 0.14,
+  autumn: 0.04,
+  winter: -0.04,
+};
+export const ECOLOGY_RABBIT_GRAZE = 0.25;
+export const ECOLOGY_BOAR_GRAZE = 0.9;
+/** Daily seasonal births are suppressed while vegetation/capacity is below this ratio. */
+export const ECOLOGY_BIRTH_SCARCITY_RATIO = 0.3;
+/** Daily minimum-floor refill is also suppressed below this severe-scarcity ratio. */
+export const ECOLOGY_FLOOR_SCARCITY_RATIO = 0.15;
+/** Base per-day starvation cap per space (scaled by area, minimum 1). */
+export const ECOLOGY_MAX_STARVATION_PER_DAY = 2;
+
 export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   boar: {
     kind: "boar",

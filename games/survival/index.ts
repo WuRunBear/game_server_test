@@ -15,6 +15,7 @@ import {
   ActionCooldowns,
   ALL_COMPONENTS,
   Dead,
+  Ecology,
   Equipment,
   Health,
   HuntCycle,
@@ -76,11 +77,13 @@ import {
   type ResourceSpawnSpec,
   type Vec2,
 } from "./map.js";
+import { initialEcology } from "./ecology.js";
 import { survivalSystems } from "./systems.js";
 import { advanceSurvivalOffline } from "./offline.js";
 
 export * from "./components.js";
 export * from "./content.js";
+export * from "./ecology.js";
 export * from "./inventory.js";
 export * from "./map.js";
 export * from "./helpers.js";
@@ -105,6 +108,7 @@ function createWorldEntity(world: World): void {
       [Season, { name: "spring" }],
       [Tide, { level: "low", value: 0 }],
       [HuntCycle, { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }],
+      [Ecology, initialEcology()],
     ],
   });
 }

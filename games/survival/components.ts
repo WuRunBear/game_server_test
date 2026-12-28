@@ -118,6 +118,18 @@ export interface HuntCycleComponent {
   lastBoarDay: number;
 }
 
+/** Per-space vegetation pool and cumulative ecology counters. */
+export interface SpaceEcologyState {
+  vegetation: number;
+  starvationDeaths: number;
+  birthsSuppressed: number;
+}
+
+/** Closed-loop vegetation/herbivore state for every survival space. */
+export interface EcologyComponent {
+  spaces: Record<string, SpaceEcologyState>;
+}
+
 export interface IntentComponent {
   dx: number;
   dy: number;
@@ -220,6 +232,11 @@ export const HuntCycle = defineComponent<HuntCycleComponent>("HuntCycle", {
   persist: true,
 });
 
+export const Ecology = defineComponent<EcologyComponent>("Ecology", {
+  replicated: true,
+  persist: true,
+});
+
 export const Intent = defineComponent<IntentComponent>("Intent", {
   replicated: false,
   persist: false,
@@ -277,6 +294,7 @@ export const ALL_COMPONENTS = [
   Campfire,
   Corpse,
   HuntCycle,
+  Ecology,
   Intent,
   Dead,
   ActionCooldowns,

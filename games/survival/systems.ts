@@ -68,8 +68,12 @@ import {
 } from "./content.js";
 import { spoilSlotsAt } from "./inventory.js";
 import {
-  applyDailyBoarsForSpace,
-  applyDailyRabbitsForSpace,
+  applyDailyBoarsWithEcology,
+  applyDailyEcologyForDay,
+  applyDailyRabbitsWithEcology,
+  ensureEcology,
+} from "./ecology.js";
+import {
   applyPlayerDeath,
   buildActivePlayerIndex,
   buildTargetCandidateIndex,
@@ -114,6 +118,8 @@ export const clockSystem: System = (ctx: GameContext): void => {
   const { world, tick } = ctx;
   const worldEid = getWorldEntity(world);
   if (worldEid === undefined) return;
+  // Legacy snapshots may lack Ecology; initialize defaults before any transition.
+  ensureEcology(world, worldEid);
 
   const day = Math.floor(tick / DAY_LENGTH_TICKS) + 1;
   const timeOfDay = (tick % DAY_LENGTH_TICKS) / DAY_LENGTH_TICKS;
@@ -172,8 +178,13 @@ export const clockSystem: System = (ctx: GameContext): void => {
   if (hunt.lastDay !== day) {
     hunt = { ...hunt, lastDay: day };
     huntChanged = true;
+    // Daily closed-loop vegetation/grazing/starvation phase runs before the
+    // day's births so scarcity on day D feeds into that day's fauna updates.
+    for (const event of applyDailyEcologyForDay(world, worldEid, day)) {
+      ctx.emitAll("starvation", event);
+    }
     for (const space of SPACE_IDS) {
-      const spawned = applyDailyRabbitsForSpace(world, day, space);
+      const spawned = applyDailyRabbitsWithEcology(world, worldEid, day, space);
       if (spawned > 0) {
         ctx.emitAll("rabbits-returned", { day, spawned, space });
       }
@@ -184,7 +195,7 @@ export const clockSystem: System = (ctx: GameContext): void => {
     hunt = { ...hunt, lastBoarDay: day };
     huntChanged = true;
     for (const space of SPACE_IDS) {
-      const spawned = applyDailyBoarsForSpace(world, day, space);
+      const spawned = applyDailyBoarsWithEcology(world, worldEid, day, space);
       if (spawned > 0) {
         ctx.emitAll("boars-returned", { day, spawned, space });
       }

@@ -27,7 +27,6 @@ import {
   type HuntCycleComponent,
 } from "./components.js";
 import {
-  boarCap,
   CROP_MATURE_GROWTH,
   DAY_LENGTH_TICKS,
   isResourceKind,
@@ -37,7 +36,6 @@ import {
   PLAYER_MAX_THIRST,
   PLAYER_START_HUNGER,
   PLAYER_START_THIRST,
-  rabbitCap,
   RESOURCE_DEFS,
   SEASON_DAYS,
   SEASON_GROWTH_MULTIPLIER,
@@ -46,12 +44,14 @@ import {
   tideAtTick,
   weatherForTick,
 } from "./content.js";
+import {
+  applyDailyBoarsWithEcology,
+  applyDailyEcologyForDay,
+  applyDailyRabbitsWithEcology,
+  ensureEcology,
+} from "./ecology.js";
 import { spoilSlotsAt } from "./inventory.js";
 import {
-  applyDailyBoarsForSpace,
-  applyDailyRabbitsForSpace,
-  countLivingBoars,
-  countLivingRabbits,
   getPlayerSpawnPoint,
   getWorldEntity,
   isFiniteNumber,
@@ -261,8 +261,10 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   respawnOfflineDeadPlayers(world, toTick);
 
   if (worldEid === undefined) return;
+  // Old snapshots without Ecology get fresh defaults before any daily step.
+  ensureEcology(world, worldEid);
 
-  // 3. Day-based wildlife replenishment, then 4. final wolves state.
+  // 3. Day-based ecology + wildlife replenishment, then 4. final wolves state.
   const fromDay = Math.floor(fromTick / DAY_LENGTH_TICKS) + 1;
   const currentHunt = world.getComponent(worldEid, HuntCycle);
   const hunt: HuntCycleComponent = {
@@ -292,32 +294,22 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
     if (hunt.lastDay !== d) {
       hunt.lastDay = d;
       huntChanged = true;
+      // Mirror clockSystem order exactly: vegetation/grazing/starvation, then
+      // per-space rabbit floor/births (no events offline).
+      applyDailyEcologyForDay(world, worldEid, d);
       for (const space of SPACE_IDS) {
-        applyDailyRabbitsForSpace(world, d, space);
+        applyDailyRabbitsWithEcology(world, worldEid, d, space);
       }
     }
     if (hunt.lastBoarDay !== d) {
       hunt.lastBoarDay = d;
       huntChanged = true;
       for (const space of SPACE_IDS) {
-        applyDailyBoarsForSpace(world, d, space);
+        applyDailyBoarsWithEcology(world, worldEid, d, space);
       }
     }
-    // Once every space is at both population caps no later offline day can
-    // spawn anything (offline has no deaths); jump to the final day state.
-    if (
-      d < finalDay &&
-      SPACE_IDS.every(
-        (space) =>
-          countLivingRabbits(world, space) >= rabbitCap(space) &&
-          countLivingBoars(world, space) >= boarCap(space),
-      )
-    ) {
-      hunt.lastDay = finalDay;
-      hunt.lastBoarDay = finalDay;
-      huntChanged = true;
-      break;
-    }
+    // No early stop: vegetation/regrowth and starvation can still change state
+    // even while every space is at both population caps.
   }
 
   if (phase === "night") {
