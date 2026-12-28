@@ -30,8 +30,7 @@ import {
   type WeatherKind,
 } from "./components.js";
 import {
-  BOAR_DAILY_SPAWN,
-  boarMinPerDay,
+  BOAR_THREAT_KINDS,
   CAMPFIRE_RANGE,
   COLD_HUNGER_MULTIPLIER,
   CROP_MATURE_GROWTH,
@@ -49,7 +48,7 @@ import {
   PORTAL_COOLDOWN_TICKS,
   PORTAL_RADIUS,
   RABBIT_FLEE_RADIUS,
-  rabbitMinPerDay,
+  RABBIT_FLEE_THREAT_KINDS,
   RABBIT_SPEED,
   RABBIT_WANDER_INTERVAL_TICKS,
   RABBIT_WANDER_RADIUS,
@@ -65,12 +64,13 @@ import {
   THIRST_DECAY_PER_SEC,
   tideAtTick,
   weatherForTick,
+  WOLF_HUNT_RADIUS,
 } from "./content.js";
 import { spoilSlotsAt } from "./inventory.js";
 import {
+  applyDailyBoarsForSpace,
+  applyDailyRabbitsForSpace,
   applyPlayerDeath,
-  countLivingBoars,
-  countLivingRabbits,
   deterministicWanderDirection,
   emitNotice,
   getCooldowns,
@@ -78,15 +78,14 @@ import {
   getPlayerSpawnPoint,
   getWorldEntity,
   isFiniteNumber,
-  listLivingPlayers,
   moveWithEntityCollision,
   nearestCampfire,
+  nearestLivingTarget,
   roundTo3,
   sanitizeEnemyBrain,
   setCooldowns,
-  spawnDailyBoars,
-  spawnDailyRabbits,
   spawnNightWolves,
+  type AiTarget,
 } from "./helpers.js";
 import {
   buildMapPayload,
@@ -168,13 +167,9 @@ export const clockSystem: System = (ctx: GameContext): void => {
     hunt = { ...hunt, lastDay: day };
     huntChanged = true;
     for (const space of SPACE_IDS) {
-      const minimum = rabbitMinPerDay(space);
-      const livingRabbits = countLivingRabbits(world, space);
-      if (livingRabbits < minimum) {
-        const spawned = spawnDailyRabbits(world, day, minimum - livingRabbits, space);
-        if (spawned > 0) {
-          ctx.emitAll("rabbits-returned", { day, spawned, space });
-        }
+      const spawned = applyDailyRabbitsForSpace(world, day, space);
+      if (spawned > 0) {
+        ctx.emitAll("rabbits-returned", { day, spawned, space });
       }
     }
   }
@@ -183,16 +178,9 @@ export const clockSystem: System = (ctx: GameContext): void => {
     hunt = { ...hunt, lastBoarDay: day };
     huntChanged = true;
     for (const space of SPACE_IDS) {
-      const minimum = boarMinPerDay(space);
-      const livingBoars = countLivingBoars(world, space);
-      if (livingBoars < minimum) {
-        const toSpawn = Math.min(BOAR_DAILY_SPAWN, minimum - livingBoars);
-        if (toSpawn > 0) {
-          const spawned = spawnDailyBoars(world, day, toSpawn, space);
-          if (spawned > 0) {
-            ctx.emitAll("boars-returned", { day, spawned, space });
-          }
-        }
+      const spawned = applyDailyBoarsForSpace(world, day, space);
+      if (spawned > 0) {
+        ctx.emitAll("boars-returned", { day, spawned, space });
       }
     }
   }
@@ -594,6 +582,9 @@ export const resourcesSystem: System = (ctx: GameContext): void => {
 // 8. enemies
 // ---------------------------------------------------------------------------
 
+const WOLF_PLAYER_KINDS: readonly string[] = ["player"];
+const WOLF_PREY_KINDS: readonly string[] = ["rabbit", "boar"];
+
 export const enemiesSystem: System = (ctx: GameContext): void => {
   const { world, tick } = ctx;
   const dtSec = ctx.dtMs / 1000;
@@ -602,6 +593,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
   );
 
   for (const eid of enemyIds) {
+    if (!world.hasEntity(eid)) continue;
     const kind = world.getKind(eid);
     const def = getEnemyDef(kind);
     if (!def) continue;
@@ -614,35 +606,50 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     const rawBrain = world.getComponent(eid, EnemyBrain);
     const brain: EnemyBrainComponent = sanitizeEnemyBrain(rawBrain, transform);
 
-    // Find nearest living player in the same space within aggro radius.
-    let target: { eid: EntityId; x: number; y: number; health: HealthComponent } | null = null;
-    let targetDistance = Infinity;
-    for (const player of listLivingPlayers(world)) {
-      if (player.transform.space !== transform.space) continue;
-      const d = Math.hypot(
-        player.transform.x - transform.x,
-        player.transform.y - transform.y,
+    // Target selection:
+    // - Wolves prioritize the nearest living player within aggroRadius, else
+    //   the nearest living rabbit/boar within WOLF_HUNT_RADIUS.
+    // - Boars target the nearest living player or wolf within aggroRadius.
+    let target: AiTarget | null = null;
+    if (kind === "wolf") {
+      target = nearestLivingTarget(
+        world,
+        transform.space,
+        transform.x,
+        transform.y,
+        def.aggroRadius,
+        WOLF_PLAYER_KINDS,
+        eid,
       );
-      if (d > def.aggroRadius) continue;
-      if (
-        d < targetDistance ||
-        (d === targetDistance && target !== null && player.eid < target.eid)
-      ) {
-        target = {
-          eid: player.eid,
-          x: player.transform.x,
-          y: player.transform.y,
-          health: player.health,
-        };
-        targetDistance = d;
+      if (target === null) {
+        target = nearestLivingTarget(
+          world,
+          transform.space,
+          transform.x,
+          transform.y,
+          WOLF_HUNT_RADIUS,
+          WOLF_PREY_KINDS,
+          eid,
+        );
       }
+    } else if (kind === "boar") {
+      target = nearestLivingTarget(
+        world,
+        transform.space,
+        transform.x,
+        transform.y,
+        def.aggroRadius,
+        BOAR_THREAT_KINDS,
+        eid,
+      );
     }
 
     brain.targetEid = target ? target.eid : null;
+    const targetDistance = target !== null ? target.distance : Infinity;
 
     if (target !== null) {
       if (targetDistance <= def.attackRange) {
-        if (tick >= brain.attackReadyTick) {
+        if (tick >= brain.attackReadyTick && world.hasEntity(target.eid)) {
           const damage = def.damage;
           const newCurrent = Math.max(0, target.health.current - damage);
           world.setComponent(target.eid, Health, {
@@ -652,7 +659,25 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           brain.attackReadyTick = tick + def.attackCooldownTicks;
           ctx.emitAll("hit", { by: eid, target: target.eid, damage });
           if (newCurrent <= 0) {
-            applyPlayerDeath(ctx, target.eid);
+            if (target.kind === "player") {
+              applyPlayerDeath(ctx, target.eid);
+            } else {
+              // Predator consumes prey: destroy it, emit hunted, no item drop.
+              const preyTransform = world.getTransform(target.eid);
+              const preyX = preyTransform?.x ?? target.x;
+              const preyY = preyTransform?.y ?? target.y;
+              const preyKind = target.kind;
+              world.destroyEntity(target.eid);
+              brain.targetEid = null;
+              ctx.emitAll("hunted", {
+                predatorEntityId: eid,
+                predatorKind: kind,
+                preyEntityId: target.eid,
+                preyKind,
+                x: preyX,
+                y: preyY,
+              });
+            }
           }
         }
       } else {
@@ -718,12 +743,16 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
       }
     }
 
-    world.setComponent(eid, EnemyBrain, brain);
+    if (world.hasEntity(eid)) {
+      world.setComponent(eid, EnemyBrain, brain);
+    }
   }
 
-  // Passive wildlife: rabbits flee nearby players, otherwise wander near home.
+  // Passive wildlife: rabbits flee nearby living players/wolves, otherwise
+  // wander near home; boars are not threats.
   const rabbitIds = [...world.findByKind("rabbit")].sort((a, b) => a - b);
   for (const eid of rabbitIds) {
+    if (!world.hasEntity(eid)) continue;
     const health = world.getComponent(eid, Health);
     if (!health || health.current <= 0) continue;
     const transform = world.getTransform(eid);
@@ -732,27 +761,18 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     const rawBrain = world.getComponent(eid, EnemyBrain);
     const brain: EnemyBrainComponent = sanitizeEnemyBrain(rawBrain, transform);
 
-    let fleeTarget: { eid: EntityId; x: number; y: number; distance: number } | null = null;
-    for (const player of listLivingPlayers(world)) {
-      if (player.transform.space !== transform.space) continue;
-      const d = Math.hypot(
-        player.transform.x - transform.x,
-        player.transform.y - transform.y,
-      );
-      if (d > RABBIT_FLEE_RADIUS) continue;
-      if (
-        fleeTarget === null ||
-        d < fleeTarget.distance ||
-        (d === fleeTarget.distance && player.eid < fleeTarget.eid)
-      ) {
-        fleeTarget = {
-          eid: player.eid,
-          x: player.transform.x,
-          y: player.transform.y,
-          distance: d,
-        };
-      }
-    }
+    const threat = nearestLivingTarget(
+      world,
+      transform.space,
+      transform.x,
+      transform.y,
+      RABBIT_FLEE_RADIUS,
+      RABBIT_FLEE_THREAT_KINDS,
+      eid,
+    );
+    const fleeTarget = threat
+      ? { eid: threat.eid, x: threat.x, y: threat.y, distance: threat.distance }
+      : null;
 
     brain.targetEid = fleeTarget ? fleeTarget.eid : null;
 
@@ -848,7 +868,9 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
       }
     }
 
-    world.setComponent(eid, EnemyBrain, brain);
+    if (world.hasEntity(eid)) {
+      world.setComponent(eid, EnemyBrain, brain);
+    }
   }
 };
 

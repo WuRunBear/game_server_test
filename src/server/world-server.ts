@@ -39,6 +39,7 @@ import type { Authenticator } from "./auth.js";
 const DEFAULT_TICK_RATE = 20;
 const DEFAULT_VIEW_RADIUS = 32;
 const DEFAULT_MAX_COMMANDS_PER_TICK = 8;
+const DEFAULT_MAX_MESSAGES_PER_TICK = 128;
 
 export interface WorldServerOptions {
   game: GameDefinition;
@@ -49,6 +50,8 @@ export interface WorldServerOptions {
   viewRadius?: number;
   /** Maximum queued commands per participant between steps. Default 8. */
   maxCommandsPerTick?: number;
+  /** Maximum inbound frames per attached connection between steps. Default 128. */
+  maxMessagesPerTick?: number;
   /** Maximum inbound frame size in UTF-8 bytes. Default 65536. */
   maxMessageBytes?: number;
   /** Spatial hash cell size (world units). */
@@ -64,6 +67,8 @@ export interface WorldServerOptions {
 interface ConnectionState {
   readonly connection: ClientConnection;
   sessionId: string | null;
+  messagesThisTick: number;
+  flooded: boolean;
 }
 
 interface QueuedCommand {
@@ -122,6 +127,7 @@ export class WorldServer {
   private readonly tickRateValue: number;
   private readonly viewRadius: number;
   private readonly maxCommandsPerTick: number;
+  private readonly maxMessagesPerTick: number;
   private readonly maxMessageBytes: number;
   private readonly authenticate: Authenticator | undefined;
 
@@ -176,6 +182,20 @@ export class WorldServer {
       );
     }
 
+    const maxMessagesPerTick =
+      options.maxMessagesPerTick === undefined
+        ? DEFAULT_MAX_MESSAGES_PER_TICK
+        : options.maxMessagesPerTick;
+    if (
+      typeof maxMessagesPerTick !== "number" ||
+      !Number.isInteger(maxMessagesPerTick) ||
+      maxMessagesPerTick < 1
+    ) {
+      throw new Error(
+        `WorldServer: maxMessagesPerTick must be an integer >= 1, got ${String(maxMessagesPerTick)}`,
+      );
+    }
+
     const maxMessageBytes =
       options.maxMessageBytes === undefined ? DEFAULT_MAX_MESSAGE_BYTES : options.maxMessageBytes;
     if (
@@ -193,6 +213,7 @@ export class WorldServer {
     this.tickRateValue = tickRate;
     this.viewRadius = viewRadius;
     this.maxCommandsPerTick = maxCommandsPerTick;
+    this.maxMessagesPerTick = maxMessagesPerTick;
     this.maxMessageBytes = maxMessageBytes;
     this.logger = options.logger ?? createLogger("world-server");
     if (options.authenticate !== undefined && typeof options.authenticate !== "function") {
@@ -263,7 +284,12 @@ export class WorldServer {
         `WorldServer.attachConnection: connection "${conn.id}" is already attached`,
       );
     }
-    this.connections.set(conn, { connection: conn, sessionId: null });
+    this.connections.set(conn, {
+      connection: conn,
+      sessionId: null,
+      messagesThisTick: 0,
+      flooded: false,
+    });
   }
 
   detachConnection(conn: ClientConnection): void {
@@ -335,6 +361,17 @@ export class WorldServer {
       this.logger.warn("ignoring message from unattached connection", {
         connectionId: conn.id,
       });
+      return;
+    }
+    if (connectionState.flooded) {
+      return;
+    }
+
+    // Count every inbound frame for the current tick before any validation or
+    // parsing so invalid/hostile traffic still consumes the connection's budget.
+    connectionState.messagesThisTick += 1;
+    if (connectionState.messagesThisTick > this.maxMessagesPerTick) {
+      this.handleMessageFlood(connectionState);
       return;
     }
 
@@ -410,6 +447,32 @@ export class WorldServer {
     }
 
     this.handleCommand(session, message);
+  }
+
+  private handleMessageFlood(connectionState: ConnectionState): void {
+    connectionState.flooded = true;
+    const conn = connectionState.connection;
+    this.logger.warn("closing connection: inbound message flood limit exceeded", {
+      connectionId: conn.id,
+      limit: this.maxMessagesPerTick,
+    });
+    this.sendMessage(conn, {
+      type: "error",
+      code: "message_flood",
+      message: "Too many messages in one tick",
+    });
+    this.clearConnectionSession(connectionState);
+    this.closeConnection(conn, 1008, "message flood");
+  }
+
+  private clearConnectionSession(connectionState: ConnectionState): void {
+    const sessionId = connectionState.sessionId;
+    if (sessionId === null) return;
+    connectionState.sessionId = null;
+    const session = this.sessions.get(sessionId);
+    if (session !== undefined) {
+      this.leaveSession(session);
+    }
   }
 
   private handleHello(connectionState: ConnectionState, message: HelloMessage): void {
@@ -656,6 +719,10 @@ export class WorldServer {
       this.syncAll();
     } catch (error) {
       this.logger.error("sync phase threw", { error: describeError(error) });
+    }
+
+    for (const connectionState of this.connections.values()) {
+      connectionState.messagesThisTick = 0;
     }
   }
 

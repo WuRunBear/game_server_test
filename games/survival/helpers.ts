@@ -34,13 +34,20 @@ import {
   type PlayerInfoComponent,
 } from "./components.js";
 import {
+  birthsForSeason,
+  BOAR_DAILY_SPAWN,
   BOAR_MIN_ENTITY_DISTANCE,
   BOAR_MIN_PLAYER_DISTANCE,
+  boarCap,
+  boarMinPerDay,
   CORPSE_TTL_TICKS,
   ENEMY_DEFS,
   isEnemyKind,
   PLAYER_RESPAWN_TICKS,
   RABBIT_MIN_PLAYER_DISTANCE,
+  rabbitCap,
+  rabbitMinPerDay,
+  seasonForDay,
   WALL_HALF_EXTENT,
   WOLF_MIN_PLAYER_DISTANCE,
   WOLF_SPAWN_COUNT,
@@ -82,6 +89,16 @@ export interface LivingEnemy {
   kind: EnemyKind;
   health: HealthComponent;
   transform: Transform;
+}
+
+/** Resolved AI target (living player or living enemy) with space-local distance. */
+export interface AiTarget {
+  eid: EntityId;
+  kind: "player" | EnemyKind;
+  x: number;
+  y: number;
+  health: HealthComponent;
+  distance: number;
 }
 
 export function isFiniteNumber(value: unknown): value is number {
@@ -236,6 +253,65 @@ export function nearestLivingEnemy(
       best = enemy;
       bestDistance = d;
     }
+  }
+  return best;
+}
+
+/**
+ * Nearest living target among the given kinds in `space` within maxDistance.
+ * `kinds` may include "player" and any enemy kind; distance ties break by
+ * ascending entity id. Missing/dead entities are ignored, and `excludeEid`
+ * excludes the acting entity itself when needed.
+ */
+export function nearestLivingTarget(
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+  kinds: readonly string[],
+  excludeEid?: EntityId,
+): AiTarget | null {
+  let best: AiTarget | null = null;
+  const consider = (candidate: AiTarget): void => {
+    if (candidate.distance > maxDistance) return;
+    if (
+      best === null ||
+      candidate.distance < best.distance ||
+      (candidate.distance === best.distance && candidate.eid < best.eid)
+    ) {
+      best = candidate;
+    }
+  };
+
+  if (kinds.includes("player")) {
+    for (const player of listLivingPlayers(world)) {
+      if (player.eid === excludeEid) continue;
+      if (player.transform.space !== space) continue;
+      const distance = Math.hypot(player.transform.x - x, player.transform.y - y);
+      consider({
+        eid: player.eid,
+        kind: "player",
+        x: player.transform.x,
+        y: player.transform.y,
+        health: { ...player.health },
+        distance,
+      });
+    }
+  }
+  for (const enemy of listLivingEnemies(world)) {
+    if (enemy.eid === excludeEid) continue;
+    if (!kinds.includes(enemy.kind)) continue;
+    if (enemy.transform.space !== space) continue;
+    const distance = Math.hypot(enemy.transform.x - x, enemy.transform.y - y);
+    consider({
+      eid: enemy.eid,
+      kind: enemy.kind,
+      x: enemy.transform.x,
+      y: enemy.transform.y,
+      health: { ...enemy.health },
+      distance,
+    });
   }
   return best;
 }
@@ -636,6 +712,65 @@ export function spawnDailyBoars(
     spawnEnemy(world, "boar", spot.x, spot.y, space);
   }
   return spots.length;
+}
+
+/**
+ * Apply one day's rabbit population update for a space: first floor
+ * replenishment up to the daily minimum, then seasonal births up to the
+ * space's rabbit cap. Returns the total number of rabbits spawned.
+ */
+export function applyDailyRabbitsForSpace(
+  world: World,
+  day: number,
+  space: string = DEFAULT_SPACE,
+): number {
+  let spawned = 0;
+  const minimum = rabbitMinPerDay(space);
+  const living = countLivingRabbits(world, space);
+  if (living < minimum) {
+    spawned += spawnDailyRabbits(world, day, minimum - living, space);
+  }
+  const afterFloor = countLivingRabbits(world, space);
+  const cap = rabbitCap(space);
+  if (afterFloor < cap) {
+    const births = birthsForSeason(space, seasonForDay(day)).rabbit;
+    const room = Math.min(births, cap - afterFloor);
+    if (room > 0) {
+      spawned += spawnDailyRabbits(world, day, room, space);
+    }
+  }
+  return spawned;
+}
+
+/**
+ * Apply one day's boar population update for a space: first floor
+ * replenishment toward the daily minimum (at most BOAR_DAILY_SPAWN), then
+ * seasonal births up to the space's boar cap. Returns the total spawned.
+ */
+export function applyDailyBoarsForSpace(
+  world: World,
+  day: number,
+  space: string = DEFAULT_SPACE,
+): number {
+  let spawned = 0;
+  const minimum = boarMinPerDay(space);
+  const living = countLivingBoars(world, space);
+  if (living < minimum) {
+    const floorCount = Math.min(BOAR_DAILY_SPAWN, minimum - living);
+    if (floorCount > 0) {
+      spawned += spawnDailyBoars(world, day, floorCount, space);
+    }
+  }
+  const afterFloor = countLivingBoars(world, space);
+  const cap = boarCap(space);
+  if (afterFloor < cap) {
+    const births = birthsForSeason(space, seasonForDay(day)).boar;
+    const room = Math.min(births, cap - afterFloor);
+    if (room > 0) {
+      spawned += spawnDailyBoars(world, day, room, space);
+    }
+  }
+  return spawned;
 }
 
 /** Deterministically spawn the nightly wolf pair without events. */

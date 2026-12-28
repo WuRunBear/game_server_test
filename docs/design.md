@@ -50,6 +50,13 @@ register with the kernel through `GameDefinition` (`src/game/definition.ts`).
 Every tick has a fixed `dtMs = 1000 / tickRate` (default tickRate 20).
 
 1. `world.advanceTick()` — tick counter increments.
+1a. Inbound frame budget: every `handleRawMessage` call counts against the
+    connection's `maxMessagesPerTick` (default 128, integer >= 1), covering all
+    frames (hello/ping/commands/malformed). Exceeding it sends
+    `error {code:"message_flood"}` once, runs normal leave cleanup (onLeave
+    once, queued commands/events dropped), closes with WebSocket code 1008, and
+    ignores further frames from that connection; counters reset at the end of
+    `step()`.
 2. Drain queued client commands in arrival order and call matching handlers.
    - Each participant may queue at most `maxCommandsPerTick` (default 8)
      commands between steps; excess commands are dropped (logged).
@@ -146,10 +153,14 @@ Snapshot document (`src/persistence/types.ts`):
 
 - `serializeWorld(world, { worldId, gameId, gameState?, now? })` builds a detached
   plain-JSON snapshot.
-- `validateSnapshot(raw, { worldId?, gameId? })` validates the envelope,
+- `validateSnapshot(raw, { worldId?, gameId?, clone? })` validates the envelope,
   version, required fields and expected ids; throws `SnapshotValidationError`
   on any problem. Corrupt or mismatched snapshots are never silently discarded
-  or overwritten.
+  or overwritten. `clone` defaults to `true` (returns a detached canonical
+  snapshot for loads/restores); save paths pass `clone: false`, which runs the
+  same validation and JSON-serializability checks but skips the full deep clone
+  and returns a shallow canonical wrapper (input is never mutated), avoiding a
+  redundant deep copy before `JSON.stringify`.
 - `restoreWorld(world, snapshot)` requires an empty world; restores entities
   with their original ids/components/transforms/owners, tick and nextEntityId.
   Every component name in the snapshot must be registered on the world (game

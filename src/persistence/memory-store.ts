@@ -26,7 +26,8 @@ export class MemoryWorldStore implements WorldStore {
   }
 
   async save(snapshot: WorldSnapshot): Promise<void> {
-    const validated = validateSnapshot(snapshot);
+    // Serialized immediately below; validate without deep-cloning the snapshot.
+    const validated = validateSnapshot(snapshot, { clone: false });
     const json = JSON.stringify(validated);
     this.snapshots.set(validated.worldId, json);
   }

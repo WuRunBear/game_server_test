@@ -168,10 +168,84 @@ export function getRecipe(recipeId: string): RecipeDef | undefined {
   return RECIPES.find((recipe) => recipe.id === recipeId);
 }
 
-export function buildContentPayload(): {
+export interface ContentCommandInfo {
+  /** Short Chinese description of the command for clients/AI agents. */
+  description: string;
+  /** Field name -> type/required hint; omitted for no-payload commands. */
+  payload?: Record<string, string>;
+}
+
+export interface ContentPayload {
   items: Record<string, ItemDef>;
   recipes: Array<{ id: string; label: string; inputs: Record<string, number>; station?: string }>;
-} {
+  commands: Record<string, ContentCommandInfo>;
+}
+
+/** Machine-readable catalog of every registered survival command. */
+export const COMMAND_CATALOG: Readonly<Record<string, ContentCommandInfo>> = {
+  move: {
+    description: "移动角色（方向向量，长度会被限制为 1）",
+    payload: { dx: "number", dy: "number" },
+  },
+  gather: {
+    description: "采集附近的资源节点或成熟作物",
+    payload: { target: "number (optional entity id)" },
+  },
+  use: {
+    description: "使用背包中的食物、工具或武器",
+    payload: { slot: "number (0-7)" },
+  },
+  craft: {
+    description: "按配方制作物品（部分配方需要点燃的篝火）",
+    payload: { recipeId: "string" },
+  },
+  place: {
+    description: "在附近地面放置可放置物品",
+    payload: { slot: "number (0-7)", x: "number", y: "number" },
+  },
+  plant: {
+    description: "种下一颗浆果（需要背包中有浆果）",
+    payload: { slot: "number (0-7)", x: "number", y: "number" },
+  },
+  store: {
+    description: "将背包物品存入附近的箱子",
+    payload: {
+      slot: "number (0-7)",
+      target: "number (optional chest entity id)",
+    },
+  },
+  take: {
+    description: "从附近的箱子取出物品",
+    payload: {
+      slot: "number (chest slot 0-11)",
+      target: "number (optional chest entity id)",
+    },
+  },
+  sethome: {
+    description: "在附近的床边设置重生点",
+  },
+  deconstruct: {
+    description: "拆除附近的可拆除建筑（不返还材料）",
+  },
+  drink: {
+    description: "饮用附近淡水以恢复口渴值",
+  },
+  attack: {
+    description: "攻击最近的敌人或可狩猎动物（可使用武器）",
+  },
+  say: {
+    description: "向所有玩家发送聊天消息",
+    payload: { text: "string (1-120 chars)" },
+  },
+  refuel: {
+    description: "为附近的篝火添加木头燃料",
+  },
+  loot: {
+    description: "搜刮附近遗体中的物品",
+  },
+};
+
+export function buildContentPayload(): ContentPayload {
   const items: Record<string, ItemDef> = {};
   for (const [id, def] of Object.entries(ITEMS)) {
     items[id] = { ...def };
@@ -182,7 +256,14 @@ export function buildContentPayload(): {
     inputs: { ...recipe.inputs },
     ...(recipe.station !== undefined ? { station: recipe.station } : {}),
   }));
-  return { items, recipes };
+  const commands: Record<string, ContentCommandInfo> = {};
+  for (const [name, def] of Object.entries(COMMAND_CATALOG)) {
+    commands[name] = {
+      description: def.description,
+      ...(def.payload !== undefined ? { payload: { ...def.payload } } : {}),
+    };
+  }
+  return { items, recipes, commands };
 }
 
 // ---------------------------------------------------------------------------
@@ -311,6 +392,38 @@ export const RABBIT_WANDER_INTERVAL_TICKS = 50;
 export const RABBIT_MIN_PLAYER_DISTANCE = 8;
 export const RABBIT_MIN_SPAWN_DISTANCE = 5;
 
+/** Predator/prey tuning: wolves hunt prey within this radius without a player target. */
+export const WOLF_HUNT_RADIUS = 7;
+/** Kinds that make a rabbit flee (living players and wolves). */
+export const RABBIT_FLEE_THREAT_KINDS: readonly string[] = Object.freeze(["player", "wolf"]);
+/** Kinds a boar treats as threats (living players and wolves). */
+export const BOAR_THREAT_KINDS: readonly string[] = Object.freeze(["player", "wolf"]);
+
+/** Per-space per-day seasonal birth caps (newborn animals on top of floor refill). */
+export interface SeasonFaunaBirths {
+  rabbit: number;
+  boar: number;
+}
+
+export const SEASON_FAUNA_BIRTHS: Readonly<Record<SeasonName, SeasonFaunaBirths>> = {
+  spring: { rabbit: 2, boar: 1 },
+  summer: { rabbit: 2, boar: 1 },
+  autumn: { rabbit: 1, boar: 0 },
+  winter: { rabbit: 0, boar: 0 },
+};
+
+export const ISLET_SEASON_FAUNA_BIRTHS: Readonly<Record<SeasonName, SeasonFaunaBirths>> = {
+  spring: { rabbit: 1, boar: 1 },
+  summer: { rabbit: 1, boar: 1 },
+  autumn: { rabbit: 1, boar: 0 },
+  winter: { rabbit: 0, boar: 0 },
+};
+
+export const RABBIT_CAP_DEFAULT = 18;
+export const BOAR_CAP_DEFAULT = 10;
+export const ISLET_RABBIT_CAP = 9;
+export const ISLET_BOAR_CAP = 5;
+
 export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   boar: {
     kind: "boar",
@@ -367,6 +480,21 @@ export function rabbitMinPerDay(space: string): number {
 
 export function boarMinPerDay(space: string): number {
   return space === ISLET_SPACE ? ISLET_BOAR_MIN_PER_DAY : BOAR_MIN_PER_DAY;
+}
+
+export function rabbitCap(space: string): number {
+  return space === ISLET_SPACE ? ISLET_RABBIT_CAP : RABBIT_CAP_DEFAULT;
+}
+
+export function boarCap(space: string): number {
+  return space === ISLET_SPACE ? ISLET_BOAR_CAP : BOAR_CAP_DEFAULT;
+}
+
+/** Seasonal newborn counts for a space and season. */
+export function birthsForSeason(space: string, season: SeasonName): SeasonFaunaBirths {
+  const table = space === ISLET_SPACE ? ISLET_SEASON_FAUNA_BIRTHS : SEASON_FAUNA_BIRTHS;
+  const entry = table[season] ?? SEASON_FAUNA_BIRTHS.spring;
+  return { rabbit: entry.rabbit, boar: entry.boar };
 }
 
 export function isEnemyKind(kind: string | undefined): kind is EnemyKind {

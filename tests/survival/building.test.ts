@@ -1439,7 +1439,10 @@ describe("survival wall collision", () => {
     expect(boarPos.x).toBeGreaterThan(33.5);
     expect(wolfPos.x).toBeGreaterThan(33.5);
     expect(world.getComponent(aliceEid, Health)?.current).toBe(100);
-    expect(conn.events().some((event) => event.name === "hit")).toBe(false);
+    // The boar may hit its wolf threat, but nothing may hit the player across the wall.
+    expect(
+      conn.events().some((event) => event.name === "hit" && event.payload?.target === aliceEid),
+    ).toBe(false);
   });
 
   it("still applies tide flood collision with wall-aware movement", async () => {

@@ -633,6 +633,14 @@ describe("survival enemy AI", () => {
       world.setTick(850);
       const worldEid = world.findByKind("world")[0]!;
       world.setComponent(worldEid, HuntCycle, { lastNightDay: 1, lastDay: 1, lastBoarDay: 1 });
+      // Clear nearby wildlife so wolves have no prey and just wander.
+      for (const eid of [
+        ...world.findByKind("rabbit"),
+        ...world.findByKind("boar"),
+        ...world.findByKind("wolf"),
+      ]) {
+        if (world.getTransform(eid)?.space === "default") world.destroyEntity(eid);
+      }
       const eid = spawnEnemy(world, kind, shore.tx + 0.5, shore.ty + 0.5);
       world.setComponent(eid, EnemyBrain, {
         targetEid: null,

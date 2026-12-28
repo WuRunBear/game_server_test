@@ -152,10 +152,12 @@ region explicitly (for example `space: "default"` while on the islet).
 ### `world_content`
 
 No arguments. Returns the most recent cached `content` event payload as JSON
-(for Survival Island: `{ items, recipes }`). Like `world_map`, the payload is
-deep-copied from `state.events`, kept until replaced, persists across state
-updates, and clears on disconnect/reject/new welcome/agent close. Errors:
-`{ "error": "not_joined" }` when not joined,
+(for Survival Island: `{ items, recipes, commands }` — `commands` lists every
+available game command with a description and payload field hints, so an agent
+can discover how to act without hard-coding the command table). Like
+`world_map`, the payload is deep-copied from `state.events`, kept until
+replaced, persists across state updates, and clears on disconnect/reject/new
+welcome/agent close. Errors: `{ "error": "not_joined" }` when not joined,
 `{ "error": "not_available", "message": "content event not received yet" }`
 before any content event arrives (both `isError: true`).
 

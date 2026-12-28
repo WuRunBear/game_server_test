@@ -34,6 +34,15 @@ export interface SnapshotLoadOptions {
   worldId?: string;
   /** Expected game id; mismatch fails validation. */
   gameId?: string;
+  /**
+   * Deep-clone and normalize all values into a detached copy (default true).
+   * When false, validation applies identical rules and returns a shallow
+   * canonical snapshot whose component values and gameState are shared with
+   * the input (no deep clone and no mutation of the input). The returned
+   * wrapper must not be mutated through its shared nested values; intended for
+   * stores that immediately JSON-serialize the result.
+   */
+  clone?: boolean;
 }
 
 export interface BackupInfo {

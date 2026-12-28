@@ -1011,27 +1011,28 @@ describe("survival space isolation and space-aware gameplay", () => {
     expect(inSpace(world, "boar", "islet")).toHaveLength(0);
     world.setTick(1199);
     conn.clear();
-    host.step(); // day 2 at tick 1200
-    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_COUNT);
-    expect(inSpace(world, "boar", "default")).toHaveLength(6);
-    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY);
-    expect(inSpace(world, "boar", "islet")).toHaveLength(ISLET_BOAR_MIN_PER_DAY);
+    host.step(); // day 2 at tick 1200 (spring)
+    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_COUNT + 2);
+    expect(inSpace(world, "boar", "default")).toHaveLength(6 + 1);
+    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY + 1);
+    expect(inSpace(world, "boar", "islet")).toHaveLength(ISLET_BOAR_MIN_PER_DAY + 1);
     const day2Events = conn.events();
     expect(day2Events).toContainEqual({
       name: "rabbits-returned",
-      payload: { day: 2, spawned: ISLET_RABBIT_MIN_PER_DAY, space: "islet" },
+      payload: { day: 2, spawned: 2, space: "default" },
     });
     expect(day2Events).toContainEqual({
       name: "boars-returned",
-      payload: { day: 2, spawned: ISLET_BOAR_MIN_PER_DAY, space: "islet" },
+      payload: { day: 2, spawned: 1, space: "default" },
     });
-    expect(
-      day2Events.some(
-        (event) =>
-          (event.name === "rabbits-returned" || event.name === "boars-returned") &&
-          event.payload?.space === "default",
-      ),
-    ).toBe(false);
+    expect(day2Events).toContainEqual({
+      name: "rabbits-returned",
+      payload: { day: 2, spawned: ISLET_RABBIT_MIN_PER_DAY + 1, space: "islet" },
+    });
+    expect(day2Events).toContainEqual({
+      name: "boars-returned",
+      payload: { day: 2, spawned: ISLET_BOAR_MIN_PER_DAY + 1, space: "islet" },
+    });
     const isletPortal = inSpace(world, "portal", "islet")[0]!;
     const portalPos = world.getTransform(isletPortal)!;
     for (const eid of [
@@ -1048,25 +1049,32 @@ describe("survival space isolation and space-aware gameplay", () => {
       ).toBeGreaterThan(1.0);
     }
 
-    // Deplete only default rabbits on day 3.
+    // Deplete only default rabbits on day 3 (summer); both spaces get births.
     for (const eid of inSpace(world, "rabbit", "default")) world.destroyEntity(eid);
     world.setTick(2399);
     conn.clear();
     host.step(); // day 3 at tick 2400
-    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY);
+    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_MIN_PER_DAY + 2);
+    expect(inSpace(world, "boar", "default")).toHaveLength(8);
+    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY + 2);
+    expect(inSpace(world, "boar", "islet")).toHaveLength(ISLET_BOAR_MIN_PER_DAY + 2);
     const day3Events = conn.events();
     expect(day3Events).toContainEqual({
       name: "rabbits-returned",
-      payload: { day: 3, spawned: RABBIT_MIN_PER_DAY, space: "default" },
+      payload: { day: 3, spawned: RABBIT_MIN_PER_DAY + 2, space: "default" },
     });
-    expect(
-      day3Events.some(
-        (event) =>
-          (event.name === "rabbits-returned" || event.name === "boars-returned") &&
-          event.payload?.space === "islet",
-      ),
-    ).toBe(false);
+    expect(day3Events).toContainEqual({
+      name: "boars-returned",
+      payload: { day: 3, spawned: 1, space: "default" },
+    });
+    expect(day3Events).toContainEqual({
+      name: "rabbits-returned",
+      payload: { day: 3, spawned: 1, space: "islet" },
+    });
+    expect(day3Events).toContainEqual({
+      name: "boars-returned",
+      payload: { day: 3, spawned: 1, space: "islet" },
+    });
   });
 
   it("spawns night wolves per occupied space and destroys all wolves at day", async () => {
@@ -1245,13 +1253,13 @@ describe("survival multi-region offline evolution", () => {
       ).toBeGreaterThanOrEqual(WOLF_MIN_PLAYER_DISTANCE);
     }
 
-    // Daytime at tick 1200: per-space replenishment and all wolves removed.
+    // Daytime at tick 1200: per-space replenishment + spring births and all wolves removed.
     advanceOfflineWorld(world, 900, 1200);
     expect(world.findByKind("wolf")).toHaveLength(0);
-    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(inSpace(world, "boar", "default")).toHaveLength(2);
-    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY);
-    expect(inSpace(world, "boar", "islet")).toHaveLength(ISLET_BOAR_MIN_PER_DAY);
+    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_MIN_PER_DAY + 2);
+    expect(inSpace(world, "boar", "default")).toHaveLength(3);
+    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY + 1);
+    expect(inSpace(world, "boar", "islet")).toHaveLength(ISLET_BOAR_MIN_PER_DAY + 1);
     for (const eid of [
       ...inSpace(world, "rabbit", "default"),
       ...inSpace(world, "boar", "default"),
@@ -1276,13 +1284,12 @@ describe("survival multi-region offline evolution", () => {
       lastBoarDay: 2,
     });
 
-    // Multi-day jump grows default boars to the default minimum while islet
-    // boars stay at their own smaller minimum.
+    // Multi-day jump (days 3-4, summer) adds births each day, capped per space.
     advanceOfflineWorld(world, 1200, 3600);
-    expect(inSpace(world, "rabbit", "default")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(inSpace(world, "boar", "default")).toHaveLength(5);
-    expect(inSpace(world, "rabbit", "islet")).toHaveLength(ISLET_RABBIT_MIN_PER_DAY);
-    expect(inSpace(world, "boar", "islet")).toHaveLength(ISLET_BOAR_MIN_PER_DAY);
+    expect(inSpace(world, "rabbit", "default")).toHaveLength(14);
+    expect(inSpace(world, "boar", "default")).toHaveLength(7);
+    expect(inSpace(world, "rabbit", "islet")).toHaveLength(7);
+    expect(inSpace(world, "boar", "islet")).toHaveLength(5);
 
     // Offline progression never teleports players standing on portals.
     const portalDefault = inSpace(world, "portal", "default")[0]!;

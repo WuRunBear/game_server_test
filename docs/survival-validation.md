@@ -9,9 +9,11 @@ multi-region spaces with portals, owner-only inventory, authoritative commands,
 fixed-tick systems, events, day/night clock, seasons and deterministic seasonal
 weather, deterministic tides with floodable sand, cold/exposure status,
 fuel-burning campfires, farming/crops, item durability and food spoilage, simple
-AI/combat, passive wildlife (rabbits), boar population replenishment, per-space
-ecology, crafting/building, death/respawn, corpse looting, snapshot
-save/restore, reconnect/resume and closed-form offline evolution.
+AI/combat, predator/prey interactions, passive wildlife (rabbits), seasonal
+population growth with per-space caps, per-space ecology, crafting/building,
+death/respawn, corpse looting, snapshot save/restore, reconnect/resume and
+closed-form offline evolution, plus a machine-readable command catalog in the
+content event for AI agents.
 
 ## World & map
 
@@ -138,6 +140,40 @@ Recipes (id, label, inputs, station?):
 - `wall`: `{ wood: 2 }`
 - `bed`: `{ wood: 4, berry: 2 }`
 
+Command catalog (`buildContentPayload().commands`):
+`buildContentPayload()` returns `{ items, recipes, commands }` (plain
+JSON-serializable, fresh copies per call). `commands` is keyed by every
+registered key of `survivalCommands` with the exact same set (15 commands):
+`move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`, `sethome`,
+`deconstruct`, `drink`, `attack`, `say`, `refuel`, `loot`. Each value is
+`{ description: string; payload?: Record<string, string> }` where
+`description` is a short Chinese description and `payload` maps each expected
+payload field to a type/required hint (omitted entirely for no-payload
+commands):
+
+| command | payload hints | description |
+|---|---|---|
+| `move` | `dx: number`, `dy: number` | 移动角色（方向向量，长度会被限制为 1） |
+| `gather` | `target: number (optional entity id)` | 采集附近的资源节点或成熟作物 |
+| `use` | `slot: number (0-7)` | 使用背包中的食物、工具或武器 |
+| `craft` | `recipeId: string` | 按配方制作物品（部分配方需要点燃的篝火） |
+| `place` | `slot: number (0-7)`, `x: number`, `y: number` | 在附近地面放置可放置物品 |
+| `plant` | `slot: number (0-7)`, `x: number`, `y: number` | 种下一颗浆果（需要背包中有浆果） |
+| `store` | `slot: number (0-7)`, `target: number (optional chest entity id)` | 将背包物品存入附近的箱子 |
+| `take` | `slot: number (chest slot 0-11)`, `target: number (optional chest entity id)` | 从附近的箱子取出物品 |
+| `sethome` | — | 在附近的床边设置重生点 |
+| `deconstruct` | — | 拆除附近的可拆除建筑（不返还材料） |
+| `drink` | — | 饮用附近淡水以恢复口渴值 |
+| `attack` | — | 攻击最近的敌人或可狩猎动物（可使用武器） |
+| `say` | `text: string (1-120 chars)` | 向所有玩家发送聊天消息 |
+| `refuel` | — | 为附近的篝火添加木头燃料 |
+| `loot` | — | 搜刮附近遗体中的物品 |
+
+Agents (including the MCP `world_content` tool, which returns the whole content
+payload) can discover every command, its purpose and payload fields directly
+from the `content` event. `COMMAND_CATALOG` in `content.ts` is the source
+constant.
+
 Resources (`ResourceNode`): tree (requires equipped tool `axe`): yields `wood` ×1,
 max 3, respawn 600 ticks; stone: yields `stone` ×1, max 2, respawn 400; driftwood:
 yields `wood` ×1, max 2, respawn 300; berry_bush: yields `berry` ×1, max 3,
@@ -151,23 +187,53 @@ when due (`respawnAtTick = 0`).
 
 Creature tuning:
 - Boar: health 40, damage 6, attack cooldown 10 ticks, range 1.3, aggro 6,
-  speed 2.6, wander speed 1.2 radius 6 every 80 ticks. Default island initial
-  `BOAR_COUNT = 6`, daily minimum `BOAR_MIN_PER_DAY = 5`; islet initial
-  `ISLET_BOAR_COUNT = 2`, daily minimum `ISLET_BOAR_MIN_PER_DAY = 2`; at most
-  `BOAR_DAILY_SPAWN = 2` respawn per day per space.
+  speed 2.6, wander speed 1.2 radius 6 every 80 ticks. Threats are living
+  players OR living wolves within `aggroRadius = 6` in the same space; targets
+  the nearest threat (distance tie → ascending entity id) and chases/attacks
+  with its stats. If its target is a wolf and reaches Health ≤ 0 it destroys
+  the wolf and emits `hunted` (predator boar, prey wolf); boars never target
+  rabbits. Existing boar vs player behavior is unchanged. Default island
+  initial `BOAR_COUNT = 6`, daily minimum `BOAR_MIN_PER_DAY = 5`; islet initial
+  `ISLET_BOAR_COUNT = 2`, daily minimum `ISLET_BOAR_MIN_PER_DAY = 2`; floor
+  replenishment spawns at most `BOAR_DAILY_SPAWN = 2` per day per space toward
+  the minimum, then seasonal births up to the cap.
 - Wolf: health 30, damage 8, attack cooldown 10 ticks, range 1.3, aggro 11,
-  speed 3.8, wander speed 1.2 radius 6 every 80 ticks. Night spawn count 2 per
-  occupied space (spaces with at least one living player); no players in a
-  space means no wolves there.
-- Rabbit: passive (damage 0, no attacks), health 10, flees players within
-  `RABBIT_FLEE_RADIUS = 4` at `RABBIT_SPEED = 3.2`, wanders at
-  `RABBIT_WANDER_SPEED = 1.4` within `RABBIT_WANDER_RADIUS = 4` of home,
-  re-picks its deterministic wander direction every
-  `RABBIT_WANDER_INTERVAL_TICKS = 50` ticks. Drops `raw_meat` ×1 when killed.
-  Default island initial `RABBIT_COUNT = 10`, daily minimum
-  `RABBIT_MIN_PER_DAY = 8`; islet initial `ISLET_RABBIT_COUNT = 4`, daily
-  minimum `ISLET_RABBIT_MIN_PER_DAY = 4`. Boars and wolves only consider players
-  as targets, never rabbits.
+  speed 3.8, wander speed 1.2 radius 6 every 80 ticks. Targeting priority:
+  1. nearest living player within `aggroRadius = 11` in the same space
+  (unchanged); 2. if no player is in aggro, the nearest living prey of kind
+  `rabbit` or `boar` (Health > 0, same space) within `WOLF_HUNT_RADIUS = 7`
+  (distance tie → ascending entity id). Chases/attacks with the existing wolf
+  stats/cooldown/range (`hit` payload unchanged). When prey Health reaches ≤ 0
+  the prey is destroyed, `hunted` is emitted with predator wolf/prey kind and
+  no `raw_meat`/item is dropped (the predator consumes it). Wolves never target
+  wolves. Night spawn count 2 per occupied space (spaces with at least one
+  living player); no players in a space means no wolves there.
+- Rabbit: passive (damage 0, no attacks), health 10, flees the nearest living
+  threat whose kind is in `RABBIT_FLEE_THREAT_KINDS = ["player", "wolf"]`
+  within `RABBIT_FLEE_RADIUS = 4` (same space, distance tie → ascending entity
+  id) at `RABBIT_SPEED = 3.2`, wanders at `RABBIT_WANDER_SPEED = 1.4` within
+  `RABBIT_WANDER_RADIUS = 4` of home, re-picks its deterministic wander
+  direction every `RABBIT_WANDER_INTERVAL_TICKS = 50` ticks. Boars are not
+  threats and never attack rabbits. Player kills drop `raw_meat` ×1; predator
+  kills emit `hunted` with no item drop. Default island initial
+  `RABBIT_COUNT = 10`, daily minimum `RABBIT_MIN_PER_DAY = 8`; islet initial
+  `ISLET_RABBIT_COUNT = 4`, daily minimum `ISLET_RABBIT_MIN_PER_DAY = 4`;
+  floor replenishment fills to the minimum, then seasonal births apply up to
+  the cap.
+- Predator/prey constants (exported from `content.ts`/game index):
+  `WOLF_HUNT_RADIUS = 7`, `RABBIT_FLEE_THREAT_KINDS = ["player", "wolf"]`,
+  `BOAR_THREAT_KINDS = ["player", "wolf"]`.
+- Seasonal births and caps (per space per day):
+  - `SEASON_FAUNA_BIRTHS` (default): `spring { rabbit: 2, boar: 1 }`,
+    `summer { rabbit: 2, boar: 1 }`, `autumn { rabbit: 1, boar: 0 }`,
+    `winter { rabbit: 0, boar: 0 }`.
+  - `ISLET_SEASON_FAUNA_BIRTHS` (islet): `spring { rabbit: 1, boar: 1 }`,
+    `summer { rabbit: 1, boar: 1 }`, `autumn { rabbit: 1, boar: 0 }`,
+    `winter { rabbit: 0, boar: 0 }`.
+  - Caps: `RABBIT_CAP_DEFAULT = 18`, `BOAR_CAP_DEFAULT = 10`,
+    `ISLET_RABBIT_CAP = 9`, `ISLET_BOAR_CAP = 5`. Helper exports:
+    `birthsForSeason(space, season)`, `rabbitCap(space)`, `boarCap(space)`,
+    alongside existing `rabbitMinPerDay`/`boarMinPerDay`.
 
 Portals (`portals.ts` constants re-exported from `content.ts`):
 - `PORTAL_RADIUS = 1.0`, `PORTAL_COOLDOWN_TICKS = 20`, `PORTAL_SAFE_DISTANCE = 1.5`.
@@ -528,37 +594,74 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   every living player in that space (deterministic per-space seed/tile hash);
   set `lastNightDay = day`. Spaces with no living players get no wolves. During
   day, any remaining `wolf` entities across all spaces are removed.
-- Daily rabbits: when `HuntCycle.lastDay !== clock.day`, set `lastDay = day`,
-  then for each space count living rabbits in that space and if below that
-  space's minimum (`RABBIT_MIN_PER_DAY = 8` default, `ISLET_RABBIT_MIN_PER_DAY =
-  4` islet), deterministically spawn the deficit on grass/forest tiles of that
-  space's map at least 8 tiles from living players in that space, not
-  overlapping existing entity tiles and avoiding portals/spawn areas; emit
-  `"rabbits-returned" { day, spawned, space }` per space when `spawned > 0`. No
-  duplicate spawn same day after restore.
-- Daily boars: `HuntCycle.lastBoarDay` starts at 1. When
-  `HuntCycle.lastBoarDay !== clock.day`, set `lastBoarDay = day`, then for each
-  space count living boars in that space (`kind "boar"` with Health > 0), and if
-  below that space's minimum (`BOAR_MIN_PER_DAY = 5` default,
-  `ISLET_BOAR_MIN_PER_DAY = 2` islet), deterministically spawn
-  `min(BOAR_DAILY_SPAWN (2), minimum - count)` boars on grass/forest tiles of
-  that space's map (seed derived from day + space) at least 8 tiles from every
-  living player in that space, not within 0.8 of existing transformed entities
-  and avoiding portals/spawn areas; emit `"boars-returned" { day, spawned,
-  space }` per space when `spawned > 0`. No duplicate spawn same day (including
-  after restore); killing boars below the minimum only restores up to 2 per day
-  per space.
-- Rabbit AI: if any living player is in the same space within 4 tiles, move
-  directly away from the nearest player at 3.2 tiles/s with grid collision
-  (x/y slide); otherwise wander around `EnemyBrain.home` at 1.4 tiles/s within
-  4 tiles, re-picking direction deterministically every 50 ticks. Never enters
-  water or leaves bounds. Fleeing laterally uses collision so it stays walkable.
-- Boars/wolves keep the chase/attack/wander behavior (aggro by nearest living
-  player only; attack when in range with cooldown; emit `hit`; apply death).
-- Rabbits are huntable: player `attack` targets the nearest living enemy/huntable
-  creature within 2.5 (including rabbits), applies weapon/fist damage, emits
-  `hit`; on death emits `defeated` with `kind: "rabbit"`, destroys the entity and
-  tries to add `raw_meat` ×1 to the killer's inventory (notice if full).
+- Daily rabbits (`HuntCycle.lastDay !== clock.day`): set `lastDay = day`, then
+  for each space, on that day's season (`seasonForDay(day)`):
+  1. Floor replenishment: count living rabbits (`kind "rabbit"`, Health > 0)
+     in that space; if below `rabbitMinPerDay(space)` spawn the full deficit on
+     grass/forest tiles of that space's map at least 8 tiles from living players
+     in that space, not overlapping existing entity tiles and avoiding
+     portals/spawn areas (unchanged deterministic planner/spawn).
+  2. Seasonal births: count again after the floor; if below
+     `rabbitCap(space)` (`RABBIT_CAP_DEFAULT = 18` default,
+     `ISLET_RABBIT_CAP = 9` islet), spawn up to
+     `birthsForSeason(space, season).rabbit` newborn rabbits (`spring`/`summer`
+     2 default / 1 islet, `autumn` 1, `winter` 0), limited by
+     `cap - count`, with the same deterministic spawn rules
+     (grass/forest, away from living players/entities/portals/floodable;
+     standard Health/EnemyBrain).
+  3. Combine floor + birth counts into a single
+     `"rabbits-returned" { day, spawned, space }` event per space, emitted only
+     when `spawned > 0` (the event name is unchanged and `spawned` includes
+     births). No duplicate spawn same day after restore.
+- Daily boars (`HuntCycle.lastBoarDay !== clock.day`; starts at 1): set
+  `lastBoarDay = day`, then for each space, on that day's season:
+  1. Floor replenishment: if living boars (`kind "boar"` with Health > 0) are
+     below `boarMinPerDay(space)` (`BOAR_MIN_PER_DAY = 5` default,
+     `ISLET_BOAR_MIN_PER_DAY = 2` islet), spawn
+     `min(BOAR_DAILY_SPAWN = 2, minimum - count)` boars on grass/forest tiles
+     (seed derived from day + space) at least 8 tiles from every living player
+     in that space, not within 0.8 of existing transformed entities and
+     avoiding portals/spawn areas.
+  2. Seasonal births: if count after floor is below `boarCap(space)`
+     (`BOAR_CAP_DEFAULT = 10` default, `ISLET_BOAR_CAP = 5` islet), spawn up
+     to `birthsForSeason(space, season).boar` newborn boars (`spring`/`summer`
+     1 default / 1 islet, `autumn` 0, `winter` 0), limited by
+     `cap - count`, using the same deterministic boar spawn planner
+     (grass/forest, away from players/entities/portals/floodable, standard
+     Health/EnemyBrain).
+  3. Combine floor + birth counts into a single
+     `"boars-returned" { day, spawned, space }` event per space when
+     `spawned > 0`. No duplicate spawn same day (including after restore);
+     populations never exceed the per-space caps.
+- Predator/prey AI (all queries same-space and deterministic, distance tie →
+  ascending entity id; brain `targetEid` is recomputed each tick and cleared
+  when prey is destroyed):
+  - **Wolves** target (priority 1) the nearest living player within aggro
+    radius 11; if none, the nearest living rabbit or boar within
+    `WOLF_HUNT_RADIUS = 7`. They chase/attack with wolf stats/cooldowns/range
+    and emit the unchanged `hit` shape. When prey Health reaches ≤ 0 the prey
+    entity is destroyed and `"hunted" { predatorEntityId, predatorKind: "wolf",
+    preyEntityId, preyKind, x, y }` is emitted (x/y = prey position); no item
+    drop and no `defeated` event. If the player target dies, existing
+    `applyPlayerDeath` behavior applies.
+  - **Boars** target the nearest living player OR living wolf within aggro
+    radius 6 (`BOAR_THREAT_KINDS = ["player", "wolf"]`), chase/attack with boar
+    stats; killing a wolf destroys it and emits
+    `"hunted" { predatorEntityId: boarEid, predatorKind: "boar", preyEntityId:
+    wolfEid, preyKind: "wolf", x, y }`, with no item drop. Boar vs player
+    behavior is unchanged.
+  - **Rabbits** flee the nearest living player or wolf within
+    `RABBIT_FLEE_RADIUS = 4` (`RABBIT_FLEE_THREAT_KINDS = ["player", "wolf"]`)
+    directly away at 3.2 tiles/s with grid collision (x/y slide); otherwise
+    wander around `EnemyBrain.home` at 1.4 tiles/s within 4 tiles, re-picking
+    direction deterministically every 50 ticks. Boars are ignored (rabbits do
+    not flee boars and boars never target rabbits). Never enters water or leaves
+    bounds; fleeing uses collision so it stays walkable.
+- Player kills are unchanged: `attack` targets the nearest living
+  enemy/huntable creature within 2.5 (boar/wolf/rabbit), applies weapon/fist
+  damage, emits `hit`; on death emits `defeated { by, kind, x, y }`, destroys
+  the entity and tries to add `raw_meat` ×1 to the killer's inventory (notice
+  if full). Animal-caused kills never drop items or emit `defeated`.
 
 ### Portals and multi-space travel
 
@@ -720,16 +823,26 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
      standing on portals are never teleported offline.
 3. **Day-based wildlife**: for each distinct clock day crossed by ticks
    `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), for each
-   space (`"default"`, `"islet"`) apply rabbit replenishment to that space's
-   minimum (`RABBIT_MIN_PER_DAY = 8` / `ISLET_RABBIT_MIN_PER_DAY = 4`) and boar
-   replenishment up to that space's minimum (`BOAR_MIN_PER_DAY = 5` /
-   `ISLET_BOAR_MIN_PER_DAY = 2`) with at most `BOAR_DAILY_SPAWN = 2` per day per
-   space, using the same deterministic `spawnDailyRabbits`/`spawnDailyBoars`
-   planners per space map (seed = day + space, away from living players/entities
-   in that space at the end tick, avoiding portals/spawns); update global
-   `HuntCycle.lastDay` and `lastBoarDay`. The loop is bounded by the number of
-   crossed days (24h offline cap default = at most 1440 days) and stops early
-   once every space is at both minimums.
+   space (`"default"`, `"islet"`) apply the same per-space daily update as
+   online using the new day's season (`seasonForDay(day)`):
+   - rabbits: floor replenishment to `RABBIT_MIN_PER_DAY = 8` /
+     `ISLET_RABBIT_MIN_PER_DAY = 4`, then seasonal births up to
+     `RABBIT_CAP_DEFAULT = 18` / `ISLET_RABBIT_CAP = 9`;
+   - boars: floor replenishment toward `BOAR_MIN_PER_DAY = 5` /
+     `ISLET_BOAR_MIN_PER_DAY = 2` with at most `BOAR_DAILY_SPAWN = 2` per day
+     per space, then seasonal births up to `BOAR_CAP_DEFAULT = 10` /
+     `ISLET_BOAR_CAP = 5`.
+
+   Uses the same deterministic `applyDailyRabbitsForSpace` /
+   `applyDailyBoarsForSpace` helpers (which call `spawnDailyRabbits` /
+   `spawnDailyBoars` per space with seed = day + space, away from surviving
+   living players/entities in that space at the end tick, avoiding
+   portals/spawns/floodable tiles); update global `HuntCycle.lastDay` and
+   `lastBoarDay`. The loop is bounded by the number of crossed days (24h
+   offline cap default = at most 1440 days) and stops early only once every
+   space is at both population caps (then jumps markers to the final day).
+   Offline emits no `rabbits-returned`/`boars-returned` events; counts and
+   deterministic spawn positions match online day transitions.
 4. **Final wolves state**: if `toTick` is night and
    `HuntCycle.lastNightDay !== finalDay`, replace any old wolves and spawn 2
    deterministic wolves per occupied space (spaces with at least one living
@@ -752,7 +865,9 @@ only game modules/constants (no closure state, no wall clock, no `Math.random`).
 
 `refuel`, `loot`, `sethome` and `deconstruct` accept empty/undefined payload
 (extra payload fields are ignored if the payload is a plain object; malformed
-payloads are ignored).
+payloads are ignored). The same command set, with Chinese descriptions and
+payload field hints, is advertised machine-readably in the `content` event's
+`commands` object (see Content above).
 
 ## Events summary (delivered in `state.events`)
 
@@ -760,7 +875,7 @@ payloads are ignored).
 |---|---|---|
 | `map` | on join / portal travel, `emitTo` | `{ space: "default" \| "islet", name: "主岛" \| "副岛", width, height, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices for that map) }` (default 64×64 / islet 32×32) |
 | `travel` | all | `{ entityId, fromSpace, toSpace, x, y }` (portal teleport) |
-| `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}> }` |
+| `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}>, commands: Record<commandName, { description: string, payload?: Record<field, hint> }> }` |
 | `notice` | actor `emitTo` | `{ level: "info" \| "warn", message: string }` |
 | `chat` | all | `{ from: string, text: string }` |
 | `gather` | all | `{ entityId, kind, itemId, count }` |
@@ -770,7 +885,8 @@ payloads are ignored).
 | `refueled` | all | `{ entityId, fuelTicks, by }` |
 | `looted` | all | `{ entityId, by, taken, remaining }` |
 | `hit` | all | `{ by, target, damage }` |
-| `defeated` | all | `{ by, kind, x, y }` |
+| `defeated` | all | `{ by, kind, x, y }` (player kill; drops `raw_meat` ×1) |
+| `hunted` | all | `{ predatorEntityId, predatorKind: "wolf" \| "boar", preyEntityId, preyKind: "rabbit" \| "boar" \| "wolf", x, y }` (animal-caused kill; no item drop) |
 | `player-died` | all | `{ entityId }` |
 | `player-respawned` | all | `{ entityId }` |
 | `corpse-spawned` | all | `{ entityId, ownerEntityId, x, y }` |
@@ -781,8 +897,8 @@ payloads are ignored).
 | `tide` | all | `{ level: "low" \| "high", value: number }` (emitted when `Tide.level` changes) |
 | `item-broken` | all | `{ entityId, itemId, slot }` (equipped tool/weapon durability reached 0) |
 | `fire-out` | all | `{ entityId }` |
-| `rabbits-returned` | all | `{ day, spawned, space: "default" \| "islet" }` |
-| `boars-returned` | all | `{ day, spawned, space: "default" \| "islet" }` |
+| `rabbits-returned` | all | `{ day, spawned, space: "default" \| "islet" }` (`spawned` = floor replenishment + seasonal births) |
+| `boars-returned` | all | `{ day, spawned, space: "default" \| "islet" }` (`spawned` = floor replenishment + seasonal births) |
 | `planted` | all | `{ entityId, by, x, y }` |
 | `crop-ripe` | all | `{ entityId }` |
 | `stored` | all | `{ by, entityId, itemId, count }` (player → chest) |
@@ -795,10 +911,11 @@ payloads are ignored).
 1. `clock` — `WorldClock` update; derive/store `Season` (+ `season` event on
    name change); compute/store `Weather` (+ `weather` event on kind change);
    compute/store global `Tide` (+ `tide` event on level change); `HuntCycle`
-   day rollover + deterministic per-space daily rabbit replenishment
-   (`rabbits-returned` with `space`) and per-space daily boar replenishment
-   (`boars-returned` with `space`); per-occupied-space night wolf spawn (once
-   per night, sets global `lastNightDay`) / day wolf despawn across all spaces.
+   day rollover + deterministic per-space daily rabbit replenishment/births
+   (`rabbits-returned` with `space`) and per-space daily boar
+   replenishment/births (`boars-returned` with `space`), including seasonal
+   births up to per-space caps; per-occupied-space night wolf spawn (once per
+   night, sets global `lastNightDay`) / day wolf despawn across all spaces.
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
    one-time fix for already-empty lit fires; ignores campfires without component.
 3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
@@ -821,8 +938,13 @@ payloads are ignored).
    (all) and `map` (owning session) + info notice. Leaves Intent unchanged.
 8. `resources` — resource respawn across all spaces; corpse expiry at
    `expiresAtTick` with `corpse-expired`.
-9. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander
-   in their own space map (tide-aware + wall-aware collision at `ctx.tick`).
+9. `enemies` — boar/wolf target selection and chase/attack/wander in their own
+   space map (tide-aware + wall-aware collision at `ctx.tick`): wolves prefer
+   nearest living player in aggro radius 11, else hunt nearest rabbit/boar
+   within 7; boars target nearest living player or wolf within 6; prey death
+   destroys prey and emits `hunted` with no item drop; missing prey/targets and
+   stale `EnemyBrain.targetEid` are handled gracefully; rabbit flees nearest
+   living player/wolf within 4 (ignores boars) or wanders.
 
 Commands are drained by the kernel before systems run each tick.
 
@@ -853,10 +975,23 @@ Commands are drained by the kernel before systems run each tick.
   + legacy init + damage still applied, `spoilSystem` conversions in inventories
   (notices) and corpses (silent), malformed slots, rotten food effects, loot/
   corpse metadata preservation & missing-metadata init, offline spoilage,
-  attack/combat/AI damage, rabbit spawns/biome/flee/wander/attack/drop/daily replenish/restart
-  `lastDay`, boar daily replenishment (min 5, 2/day cap, no spawn above min,
-  event, deterministic, persistence `lastBoarDay`, no same-day duplicate),
-  boar/wolf behavior unchanged and not targeting rabbits, death/respawn, corpse
+  attack/combat/AI damage, rabbit spawns/biome/flee/wander/attack/drop/daily
+  replenish/restart `lastDay`, boar daily replenishment (minimum floor, 2/day
+  cap, seasonal births, per-space caps, event count includes births,
+  deterministic, persistence `lastBoarDay`, no same-day duplicate), predator/
+  prey rules (wolf hunts/kills rabbit and boar without a player target →
+  `hunted`, prey removed, no meat drop, `hit` unchanged; wolf prioritizes
+  player in aggro over closer prey and switches when out of aggro; boar targets
+  nearest player/wolf, kills wolf → `hunted`; rabbit flees wolf/player but not
+  boar; boars never target rabbits; per-space AI isolation; prey destroyed
+  mid-tick/stale `EnemyBrain.targetEid` handled; player kills still emit
+  `defeated` and drop `raw_meat`), seasonal births/caps (spring/summer vs
+  autumn/winter counts, default/islet caps enforced, combined
+  `rabbits-returned`/`boars-returned` payloads, winter zero births, hunting
+  reduces population then floor+birth refill), content command catalog
+  (`commands` exact key set equals `survivalCommands`, non-empty Chinese
+  descriptions, payload hints, no-payload commands omitted, fresh JSON copies),
+  death/respawn, corpse
   spawn/empty-death, loot transfer (all/partial/stack limits/full inventory/
   range/space/destroy emptied), corpse expiry at exact tick, day/night wolves,
   chat, snapshot save/restore + resume (Weather/Season/Tide, Crop partial growth,
@@ -867,7 +1002,8 @@ Commands are drained by the kernel before systems run each tick.
   weather/tide at toTick, campfire burn, crop growth crossing season boundary matching
   online stepping, resource respawn, corpse expiry, spoilage of player/corpse
   items at toTick, dead respawn, living vitals unchanged, deterministic daily
-  rabbit/boar replenishment no duplicates, final night wolves/day despawn, no
+  rabbit/boar replenishment/births no duplicates, offline multi-day counts/caps
+  matching online day transitions, final night wolves/day despawn, no
   events), command validation including `refuel`/`loot`/`plant`.
 - Base-building and storage (`tests/survival/building.test.ts`): new items/
   recipes/component policies/constants, crafting chest/wall/bed consumes inputs,
@@ -899,12 +1035,12 @@ Commands are drained by the kernel before systems run each tick.
   islet map, new joiner gets default map), space isolation (AOI visibility,
   portals per space, gather across spaces blocked, default-space wall does not
   block islet movement, islet map collision), islet `place`/`plant`/`drink`/
-  `sethome`, per-space daily replenishment events with `space` and islet
-  minima, night wolves per occupied space / no players no wolves / day removes
-  all spaces, respawn at `SpawnPoint` space (islet) or default fallback,
-  `ActionCooldowns.portalReadyTick`, fixed system order with `portalSystem`
-  between movement and resources, offline per-space day replenishment and final
-  wolves per occupied space, offline dead respawn at islet SpawnPoint, offline
-  never portal-teleports.
+  `sethome`, per-space daily replenishment + seasonal births events with
+  `space` and islet minima/caps, night wolves per occupied space / no players
+  no wolves / day removes all spaces, respawn at `SpawnPoint` space (islet) or
+  default fallback, `ActionCooldowns.portalReadyTick`, fixed system order with
+  `portalSystem` between movement and resources, offline per-space day
+  replenishment/births and final wolves per occupied space, offline dead
+  respawn at islet SpawnPoint, offline never portal-teleports.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

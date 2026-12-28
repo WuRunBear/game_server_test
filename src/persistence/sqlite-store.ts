@@ -161,7 +161,8 @@ export class SqliteWorldStore implements WorldStore {
 
   async save(snapshot: WorldSnapshot): Promise<void> {
     this.assertOpen();
-    const validated = validateSnapshot(snapshot);
+    // Serialized immediately below; validate without deep-cloning the snapshot.
+    const validated = validateSnapshot(snapshot, { clone: false });
     const worldId = validated.worldId;
     assertValidWorldId(worldId);
     const json = JSON.stringify(validated);

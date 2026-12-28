@@ -208,8 +208,10 @@ export class FileWorldStore implements WorldStore {
   save(snapshot: WorldSnapshot): Promise<void> {
     const writeTask = this.queue.then(async () => {
       // Validation and serialization are intentionally deferred to the queued
-      // task so callers (e.g. the tick loop) only schedule the write.
-      const validated = validateSnapshot(snapshot);
+      // task so callers (e.g. the tick loop) only schedule the write. The
+      // snapshot is serialized immediately below, so avoid deep-cloning it
+      // during validation.
+      const validated = validateSnapshot(snapshot, { clone: false });
       const worldId = validated.worldId;
       assertValidWorldId(worldId);
 

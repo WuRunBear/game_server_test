@@ -3,8 +3,10 @@
  *
  * Snapshots are plain JSON documents (see ./types.ts). Serialization detaches
  * all data from the live world through a JSON round-trip; validation enforces
- * the document invariants and returns a detached copy; restoration requires a
- * fresh, empty world and resolves every component type before mutating it.
+ * the document invariants and returns a detached copy by default (or a shallow
+ * canonical wrapper without deep cloning when `clone: false`); restoration
+ * requires a fresh, empty world and resolves every component type before
+ * mutating it.
  */
 import type { ComponentType } from "../core/component.js";
 import type { Transform } from "../core/types.js";
@@ -155,7 +157,7 @@ function failInvalid(path: string, message: string): never {
   throw new SnapshotValidationError(`${path}: ${message}`);
 }
 
-function cloneValidatedValue(value: unknown, path: string): unknown {
+function validateJsonValue(value: unknown, path: string, clone: boolean): unknown {
   if (value === undefined) {
     failInvalid(path, "value is not JSON-serializable (got undefined)");
   }
@@ -169,14 +171,19 @@ function cloneValidatedValue(value: unknown, path: string): unknown {
   if (json === undefined) {
     failInvalid(path, "value is not JSON-serializable (unsupported value)");
   }
-  return JSON.parse(json) as unknown;
+  return clone ? (JSON.parse(json) as unknown) : value;
 }
 
 /**
- * Validate an untrusted snapshot document and return a detached, canonical
- * copy. Throws SnapshotValidationError with a field path on any problem.
+ * Validate an untrusted snapshot document and return a canonical snapshot.
+ * By default all values are deep-cloned into a detached plain-JSON copy. With
+ * `options.clone === false`, identical validation rules are applied but the
+ * result is a shallow canonical wrapper sharing component/gameState references
+ * with `raw` (no deep clone and no mutation of the input); throws
+ * SnapshotValidationError with a field path on any problem.
  */
 export function validateSnapshot(raw: unknown, options: SnapshotLoadOptions = {}): WorldSnapshot {
+  const clone = options.clone !== false;
   if (!isPlainObject(raw)) {
     failInvalid("snapshot", `expected an object, got ${describeValue(raw)}`);
   }
@@ -325,7 +332,7 @@ export function validateSnapshot(raw: unknown, options: SnapshotLoadOptions = {}
       setRecordEntry(
         components,
         name,
-        cloneValidatedValue(value, `${entityPath}.components[${JSON.stringify(name)}]`),
+        validateJsonValue(value, `${entityPath}.components[${JSON.stringify(name)}]`, clone),
       );
     }
 
@@ -349,7 +356,7 @@ export function validateSnapshot(raw: unknown, options: SnapshotLoadOptions = {}
   let gameState: unknown;
   let hasGameState = false;
   if (raw.gameState !== undefined) {
-    gameState = cloneValidatedValue(raw.gameState, "snapshot.gameState");
+    gameState = validateJsonValue(raw.gameState, "snapshot.gameState", clone);
     hasGameState = true;
   }
 

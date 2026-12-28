@@ -2002,6 +2002,16 @@
         addLog("event", "新的一天，野兔回到了岛上" + rabbitsSpace);
         break;
       }
+      case "hunted": {
+        var predatorKind = typeof p.predatorKind === "string" ? cleanText(p.predatorKind, 24) : "";
+        var preyKind = typeof p.preyKind === "string" ? cleanText(p.preyKind, 24) : "";
+        var predatorId = typeof p.predatorEntityId === "number" && Number.isFinite(p.predatorEntityId) ? p.predatorEntityId : null;
+        var preyId = typeof p.preyEntityId === "number" && Number.isFinite(p.preyEntityId) ? p.preyEntityId : null;
+        var predatorLabel = kindLabel(predatorKind || (predatorId !== null ? "实体#" + predatorId : ""));
+        var preyLabel = kindLabel(preyKind || (preyId !== null ? "实体#" + preyId : ""));
+        addLog("event", predatorLabel + (predatorKind === "boar" ? "杀死了" : "捕杀了") + preyLabel);
+        break;
+      }
       default: {
         var brief = "";
         try { brief = payload === undefined ? "" : JSON.stringify(payload); } catch (_) { brief = ""; }

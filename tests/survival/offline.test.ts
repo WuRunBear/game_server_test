@@ -514,14 +514,15 @@ describe("survival offline evolution (direct hook)", () => {
     expect(readyWorld.getComponent(readyCrop, Crop)).toEqual({ growth: 10, ready: true });
   });
 
-  it("applies deterministic daily rabbit and boar replenishment once per day offline", () => {
+  it("applies deterministic daily rabbit and boar replenishment plus seasonal births once per day offline", () => {
     const a = makeWildlifeWorld();
     const b = makeWildlifeWorld();
     advanceOffline(a.world, 0, 1200);
     advanceOffline(b.world, 0, 1200);
 
-    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(2);
+    // Day 2 (spring): rabbits floor to 8 + 2 births = 10; boars 2 floor + 1 birth = 3.
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY + 2);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(3);
     const worldEidA = a.world.findByKind("world")[0]!;
     expect(a.world.getComponent(worldEidA, HuntCycle)).toEqual({
       lastNightDay: 0,
@@ -560,8 +561,8 @@ describe("survival offline evolution (direct hook)", () => {
     const boarBefore = defaultSpaceEntities(a.world, "boar")
       .map((eid) => ({ ...a.world.getTransform(eid)! }));
     advanceOffline(a.world, 1200, 1300);
-    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY + 2);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(3);
     expect(
       defaultSpaceEntities(a.world, "rabbit").map((eid) => ({ ...a.world.getTransform(eid)! })),
     ).toEqual(rabbitBefore);
@@ -574,14 +575,14 @@ describe("survival offline evolution (direct hook)", () => {
       lastBoarDay: 2,
     });
 
-    // Multi-day jump: boars grow by at most 2/day and stop at the minimum;
-    // rabbits fill to the minimum on day 2 and do not duplicate.
+    // Multi-day jump to day 4: rabbits grow by 2 births each summer day to 14;
+    // boars floor to 5 on day 3 then add summer births to 7.
     const c = makeWildlifeWorld();
     const d = makeWildlifeWorld();
     advanceOffline(c.world, 0, 3600);
     advanceOffline(d.world, 0, 3600);
-    expect(defaultSpaceEntities(c.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(defaultSpaceEntities(c.world, "boar")).toHaveLength(BOAR_MIN_PER_DAY);
+    expect(defaultSpaceEntities(c.world, "rabbit")).toHaveLength(14);
+    expect(defaultSpaceEntities(c.world, "boar")).toHaveLength(7);
     expect(
       c.world.getComponent(c.world.findByKind("world")[0]!, HuntCycle),
     ).toEqual({ lastNightDay: 0, lastDay: 4, lastBoarDay: 4 });

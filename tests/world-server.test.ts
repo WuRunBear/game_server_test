@@ -228,6 +228,11 @@ describe("WorldServer constructor", () => {
         makeServer(makeGame(), { maxCommandsPerTick: maxCommandsPerTick as number }),
       ).toThrow(/maxCommandsPerTick/);
     }
+    for (const maxMessagesPerTick of [0, -1, 1.5, Number.NaN, Infinity, "8"]) {
+      expect(() =>
+        makeServer(makeGame(), { maxMessagesPerTick: maxMessagesPerTick as number }),
+      ).toThrow(/maxMessagesPerTick/);
+    }
     for (const maxMessageBytes of [0, -1, 1.5, Number.NaN, Infinity, "8"]) {
       expect(() => makeServer(makeGame(), { maxMessageBytes: maxMessageBytes as number })).toThrow(
         /maxMessageBytes/,
@@ -240,6 +245,9 @@ describe("WorldServer constructor", () => {
     expect(() =>
       makeServer(makeGame(), { maxCommandsPerTick: null as unknown as number }),
     ).toThrow(/maxCommandsPerTick/);
+    expect(() =>
+      makeServer(makeGame(), { maxMessagesPerTick: null as unknown as number }),
+    ).toThrow(/maxMessagesPerTick/);
     expect(() => makeServer(makeGame(), { maxMessageBytes: null as unknown as number })).toThrow(
       /maxMessageBytes/,
     );
@@ -663,6 +671,201 @@ describe("connections and protocol", () => {
     clientSend(server, conn, { type: "ping", t: 2 });
     expect(conn.last()).toEqual({ type: "pong", tick: 0, t: 2 });
     expect(conn.closed).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Inbound message flood limit
+// ---------------------------------------------------------------------------
+
+describe("inbound message flood limit", () => {
+  it("counts hello, pings and commands and resets counters after each step", () => {
+    const actions: unknown[] = [];
+    const server = makeServer(
+      makeGame({
+        commands: {
+          act: (_ctx, _session, payload) => {
+            actions.push(payload);
+          },
+        },
+      }),
+      { maxMessagesPerTick: 3 },
+    );
+    const conn = new FakeConnection();
+    server.attachConnection(conn);
+
+    // hello (1), ping (2), command (3): exactly the budget.
+    clientSend(server, conn, { type: "hello", protocol: PROTOCOL_VERSION, participantKey: "alice" });
+    expect(conn.last()).toMatchObject({ type: "welcome" });
+    clientSend(server, conn, { type: "ping", t: 1 });
+    expect(conn.last()).toEqual({ type: "pong", tick: 0, t: 1 });
+    sendCommand(server, conn, "act", "first");
+    expect(conn.closed).toBe(false);
+
+    server.step();
+    expect(actions).toEqual(["first"]);
+    conn.clear();
+
+    for (let t = 10; t <= 12; t += 1) {
+      clientSend(server, conn, { type: "ping", t });
+    }
+    expect(conn.parsed()).toEqual([
+      { type: "pong", tick: 1, t: 10 },
+      { type: "pong", tick: 1, t: 11 },
+      { type: "pong", tick: 1, t: 12 },
+    ]);
+    expect(conn.closed).toBe(false);
+
+    // The counter resets at the end of step(), so another full burst is allowed.
+    server.step();
+    conn.clear();
+    for (let t = 20; t <= 22; t += 1) {
+      clientSend(server, conn, { type: "ping", t });
+    }
+    expect(conn.parsed().map((message) => message.type)).toEqual(["pong", "pong", "pong"]);
+    expect(conn.closed).toBe(false);
+  });
+
+  it("closes on limit+1 with message_flood, cleans up the session, ignores later frames and isolates other connections", () => {
+    const leaves: string[] = [];
+    const actions: string[] = [];
+    const server = makeServer(
+      makeGame({
+        onJoin(ctx, session) {
+          const eid = ctx.world.createEntity("avatar");
+          ctx.bindEntity(session.sessionId, eid);
+        },
+        onLeave(_ctx, session) {
+          leaves.push(session.sessionId);
+        },
+        commands: {
+          act: (_ctx, session, payload) => {
+            actions.push(`${session.participantKey}:${String(payload)}`);
+          },
+        },
+      }),
+      { maxMessagesPerTick: 2 },
+    );
+    const alice = new FakeConnection("alice");
+    const bob = new FakeConnection("bob");
+    join(server, alice, "alice");
+    join(server, bob, "bob");
+    server.step();
+    alice.clear();
+    bob.clear();
+
+    sendCommand(server, alice, "act", "queued"); // count 1
+    clientSend(server, alice, { type: "ping", t: 1 }); // count 2
+    clientSend(server, alice, { type: "ping", t: 2 }); // count 3 -> flood
+
+    expect(alice.last()).toEqual({
+      type: "error",
+      code: "message_flood",
+      message: "Too many messages in one tick",
+    });
+    expect(alice.closed).toBe(true);
+    expect(alice.closeCode).toBe(1008);
+    expect(alice.closeReason).toBe("message flood");
+    expect(alice.parsed().filter((message) => message.type === "pong")).toHaveLength(1);
+    expect(alice.parsed().filter((message) => message.type === "error")).toHaveLength(1);
+    expect(leaves).toEqual(["s1"]);
+    expect(server.listSessions().map((session) => session.participantKey)).toEqual(["bob"]);
+
+    // Further frames from the flooded connection are ignored with no duplicate error.
+    const sentBefore = alice.sent.length;
+    clientSend(server, alice, { type: "ping", t: 3 });
+    clientSend(server, alice, { type: "command", name: "act", payload: "late" });
+    expect(alice.sent.length).toBe(sentBefore);
+    expect(alice.parsed().filter((message) => message.type === "error")).toHaveLength(1);
+
+    // The other connection's budget is unaffected.
+    clientSend(server, bob, { type: "ping", t: 7 });
+    clientSend(server, bob, { type: "ping", t: 8 });
+    expect(bob.parsed().filter((message) => message.type === "pong")).toHaveLength(2);
+    expect(bob.closed).toBe(false);
+
+    // The flooded session's queued command was dropped during cleanup.
+    server.step();
+    expect(actions).toEqual([]);
+    expect(server.listSessions().map((session) => session.participantKey)).toEqual(["bob"]);
+
+    // A late transport detach is harmless and does not run onLeave twice.
+    server.detachConnection(alice);
+    expect(leaves).toEqual(["s1"]);
+    expect(server.connectionCount).toBe(1);
+  });
+
+  it("enforces maxMessagesPerTick=1 and counts hello toward the budget", () => {
+    const server = makeServer(makeGame(), { maxMessagesPerTick: 1 });
+    const c1 = new FakeConnection("c1");
+    server.attachConnection(c1);
+    clientSend(server, c1, { type: "ping", t: 1 });
+    expect(c1.last()).toEqual({ type: "pong", tick: 0, t: 1 });
+    clientSend(server, c1, { type: "ping", t: 2 });
+    expect(c1.last()).toEqual({
+      type: "error",
+      code: "message_flood",
+      message: "Too many messages in one tick",
+    });
+    expect(c1.closed).toBe(true);
+    expect(c1.closeCode).toBe(1008);
+    expect(c1.closeReason).toBe("message flood");
+    expect(c1.parsed().filter((message) => message.type === "pong")).toHaveLength(1);
+
+    const c2 = new FakeConnection("c2");
+    server.attachConnection(c2);
+    clientSend(server, c2, { type: "hello", protocol: PROTOCOL_VERSION, participantKey: "alice" });
+    expect(c2.last()).toMatchObject({ type: "welcome" });
+    clientSend(server, c2, { type: "ping", t: 3 });
+    expect(c2.last().code).toBe("message_flood");
+    expect(c2.closed).toBe(true);
+    expect(c2.closeCode).toBe(1008);
+    expect(server.listSessions()).toEqual([]);
+  });
+
+  it("defaults to 128 messages per tick", () => {
+    const server = makeServer(makeGame());
+    const conn = new FakeConnection();
+    server.attachConnection(conn);
+    for (let t = 0; t < 128; t += 1) {
+      clientSend(server, conn, { type: "ping", t });
+    }
+    expect(conn.parsed()).toHaveLength(128);
+    expect(conn.closed).toBe(false);
+    clientSend(server, conn, { type: "ping", t: 128 });
+    expect(conn.last()).toEqual({
+      type: "error",
+      code: "message_flood",
+      message: "Too many messages in one tick",
+    });
+    expect(conn.closed).toBe(true);
+    expect(conn.closeCode).toBe(1008);
+  });
+
+  it("still closes and cleans up when sending the flood error fails", () => {
+    const logs = recordingLogger();
+    const leaves: string[] = [];
+    const server = makeServer(
+      makeGame({
+        onLeave(_ctx, session) {
+          leaves.push(session.sessionId);
+        },
+      }),
+      { maxMessagesPerTick: 1, logger: logs.logger },
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    server.step();
+    conn.failSend = new Error("socket gone");
+
+    clientSend(server, conn, { type: "ping", t: 1 });
+    clientSend(server, conn, { type: "ping", t: 2 });
+    expect(conn.closed).toBe(true);
+    expect(conn.closeCode).toBe(1008);
+    expect(conn.closeReason).toBe("message flood");
+    expect(leaves).toEqual(["s1"]);
+    expect(server.listSessions()).toEqual([]);
+    expect(logs.errors.length).toBeGreaterThan(0);
   });
 });
 

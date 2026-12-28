@@ -44,6 +44,7 @@ import {
   spawnCenter,
   Status,
   SURVIVAL_MAP,
+  survivalCommands,
   survivalGame,
   Tide,
   TILE_FOREST,
@@ -424,6 +425,45 @@ describe("survival content", () => {
     });
     expect(payload.recipes.find((r) => r.id === "cooked_meat")?.station).toBe("campfire");
     expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
+  });
+
+  it("exposes a machine-readable command catalog for every survival command", () => {
+    const payload = buildContentPayload();
+    expect(Object.keys(payload.commands).sort()).toEqual(
+      Object.keys(survivalCommands).sort(),
+    );
+    expect(Object.keys(payload.commands)).toHaveLength(15);
+    for (const [name, entry] of Object.entries(payload.commands)) {
+      expect(typeof entry.description, `${name} description`).toBe("string");
+      expect(entry.description.length).toBeGreaterThan(0);
+      expect(entry.description).toMatch(/[\u4e00-\u9fff]/);
+      if (entry.payload !== undefined) {
+        expect(Object.keys(entry.payload).length).toBeGreaterThan(0);
+        for (const hint of Object.values(entry.payload)) {
+          expect(typeof hint).toBe("string");
+          expect(hint.length).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(Object.keys(payload.commands.move!.payload ?? {}).sort()).toEqual(["dx", "dy"]);
+    expect(Object.keys(payload.commands.gather!.payload ?? {})).toEqual(["target"]);
+    expect(Object.keys(payload.commands.plant!.payload ?? {}).sort()).toEqual([
+      "slot",
+      "x",
+      "y",
+    ]);
+    expect(Object.keys(payload.commands.store!.payload ?? {}).sort()).toEqual([
+      "slot",
+      "target",
+    ]);
+    for (const name of ["sethome", "deconstruct", "drink", "attack", "refuel", "loot"]) {
+      expect(payload.commands[name]?.payload, `${name} has no payload hints`).toBeUndefined();
+    }
+    // Commands are fresh copies on every build.
+    const again = buildContentPayload();
+    expect(again.commands).toEqual(payload.commands);
+    payload.commands.move!.payload!.dx = "mutated";
+    expect(buildContentPayload().commands.move?.payload?.dx).toBe("number");
   });
 
   it("registers all components with the exact replication/persistence policies", () => {

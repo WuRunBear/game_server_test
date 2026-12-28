@@ -27,8 +27,7 @@ import {
   type HuntCycleComponent,
 } from "./components.js";
 import {
-  BOAR_DAILY_SPAWN,
-  boarMinPerDay,
+  boarCap,
   CROP_MATURE_GROWTH,
   DAY_LENGTH_TICKS,
   isResourceKind,
@@ -38,7 +37,7 @@ import {
   PLAYER_MAX_THIRST,
   PLAYER_START_HUNGER,
   PLAYER_START_THIRST,
-  rabbitMinPerDay,
+  rabbitCap,
   RESOURCE_DEFS,
   SEASON_DAYS,
   SEASON_GROWTH_MULTIPLIER,
@@ -49,14 +48,14 @@ import {
 } from "./content.js";
 import { spoilSlotsAt } from "./inventory.js";
 import {
+  applyDailyBoarsForSpace,
+  applyDailyRabbitsForSpace,
   countLivingBoars,
   countLivingRabbits,
   getPlayerSpawnPoint,
   getWorldEntity,
   isFiniteNumber,
   roundTo3,
-  spawnDailyBoars,
-  spawnDailyRabbits,
   spawnNightWolves,
 } from "./helpers.js";
 import { DEFAULT_SPACE, playerSpawnPosition, SPACE_IDS, SURVIVAL_MAP } from "./map.js";
@@ -294,34 +293,24 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
       hunt.lastDay = d;
       huntChanged = true;
       for (const space of SPACE_IDS) {
-        const minimum = rabbitMinPerDay(space);
-        const livingRabbits = countLivingRabbits(world, space);
-        if (livingRabbits < minimum) {
-          spawnDailyRabbits(world, d, minimum - livingRabbits, space);
-        }
+        applyDailyRabbitsForSpace(world, d, space);
       }
     }
     if (hunt.lastBoarDay !== d) {
       hunt.lastBoarDay = d;
       huntChanged = true;
       for (const space of SPACE_IDS) {
-        const minimum = boarMinPerDay(space);
-        const livingBoars = countLivingBoars(world, space);
-        if (livingBoars < minimum) {
-          const count = Math.min(BOAR_DAILY_SPAWN, minimum - livingBoars);
-          if (count > 0) spawnDailyBoars(world, d, count, space);
-        }
+        applyDailyBoarsForSpace(world, d, space);
       }
     }
-    // Once both populations are at their daily minimum in every space no
-    // later offline day can spawn anything (offline has no deaths); jump to
-    // the final day state.
+    // Once every space is at both population caps no later offline day can
+    // spawn anything (offline has no deaths); jump to the final day state.
     if (
       d < finalDay &&
       SPACE_IDS.every(
         (space) =>
-          countLivingRabbits(world, space) >= rabbitMinPerDay(space) &&
-          countLivingBoars(world, space) >= boarMinPerDay(space),
+          countLivingRabbits(world, space) >= rabbitCap(space) &&
+          countLivingBoars(world, space) >= boarCap(space),
       )
     ) {
       hunt.lastDay = finalDay;
