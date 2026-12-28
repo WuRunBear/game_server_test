@@ -1,0 +1,3100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界演化观察台 · 演化轨迹回放</title>
+<style>
+  :root {
+    --bg: #070c16;
+    --panel: #111a2e;
+    --panel-2: #16223a;
+    --border: #22304d;
+    --text: #e6edf7;
+    --muted: #8ea0bd;
+    --accent: #f59e0b;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --radius: 10px;
+    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { min-height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1100px 560px at 18% -12%, #14243f 0%, var(--bg) 58%) fixed, var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-x: hidden;
+  }
+  .hidden { display: none !important; }
+  button, select, input { font-family: inherit; }
+  code {
+    background: #0a1222;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #cbd5e1;
+    overflow-wrap: anywhere;
+  }
+  .placeholder { font-size: 12px; color: #64748b; padding: 4px 0; }
+
+  /* ---------- Header ---------- */
+  .topbar {
+    background: rgba(10, 17, 32, 0.94);
+    border-bottom: 1px solid var(--border);
+    padding: 11px 20px 9px;
+  }
+  .topbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+    max-width: 1560px;
+    margin: 0 auto;
+  }
+  .brand { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; min-width: 0; }
+  .brand-mark { color: var(--accent); font-size: 18px; line-height: 1; }
+  .brand-name { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.04em; }
+  .brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+  .file-info {
+    font-size: 11.5px;
+    color: #7f92b3;
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px auto 0; max-width: 1560px; }
+  .chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    background: #0f182b;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .chip-k { color: #7f92b3; font-size: 11px; }
+  .chip-v { color: #cdd9ee; font-variant-numeric: tabular-nums; }
+  .note-bar {
+    padding: 6px 20px;
+    font-size: 12px;
+    color: #7f92b3;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10, 17, 32, 0.6);
+    line-height: 1.6;
+  }
+  .note-bar-inner { max-width: 1560px; margin: 0 auto; }
+
+  /* ---------- Banner ---------- */
+  .banner {
+    width: calc(100% - 40px);
+    max-width: 1520px;
+    margin: 10px auto 0;
+    padding: 8px 12px;
+    border-radius: 9px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    border: 1px solid var(--border);
+    background: #0f1a2e;
+  }
+  .banner-info { border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 58, 138, 0.28); color: #bfdbfe; }
+  .banner-ok { border-color: rgba(34, 197, 94, 0.4); background: rgba(20, 83, 45, 0.3); color: #bbf7d0; }
+  .banner-error { border-color: rgba(239, 68, 68, 0.55); background: rgba(127, 29, 29, 0.35); color: #fecaca; }
+  .banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .banner-close {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 1px 4px;
+    opacity: 0.8;
+  }
+  .banner-close:hover { opacity: 1; }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: #1a2742;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+    line-height: 1.35;
+  }
+  .btn:hover { background: #223253; border-color: #33487a; }
+  .btn:active { transform: translateY(1px); }
+  .btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
+  .btn-primary:hover { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: #60a5fa; }
+  .btn-accent { background: linear-gradient(180deg, #f59e0b, #d97706); border-color: #fbbf24; color: #1c1203; }
+  .btn-accent:hover { background: linear-gradient(180deg, #fbbf24, #f59e0b); border-color: #fde68a; }
+  .btn-small { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
+  .btn-mini { padding: 2px 8px; font-size: 12px; border-radius: 6px; }
+  .btn-icon { min-width: 34px; padding: 6px 8px; text-align: center; }
+  .btn-icon.btn-mini { min-width: 26px; padding: 2px 6px; }
+  .btn-play { min-width: 92px; }
+  .btn-large { padding: 9px 20px; font-size: 14px; }
+
+  /* ---------- Playback toolbar ---------- */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 20px 9px;
+    background: rgba(10, 17, 32, 0.93);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .tb-group { display: flex; align-items: center; gap: 6px; flex: none; }
+  .tb-timeline { flex: 1 1 320px; min-width: 200px; display: flex; flex-direction: column; gap: 3px; }
+  #timeline { width: 100%; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  #timeline:disabled { opacity: 0.45; cursor: not-allowed; }
+  .tb-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; font-size: 12px; color: var(--muted); }
+  .sample-label { color: #cdd9ee; font-variant-numeric: tabular-nums; }
+  .sample-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .mini-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border: 1px solid #2a3a5c;
+    background: #0f182b;
+    color: #cdd9ee;
+    white-space: nowrap;
+  }
+  .tb-speed { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; flex: none; }
+  .tb-speed select {
+    background: #0a1222;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .tb-speed select:focus-visible { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
+  .tb-speed select:disabled { opacity: 0.45; }
+
+  /* ---------- Empty state ---------- */
+  .empty-state { max-width: 860px; margin: 44px auto 30px; padding: 0 20px; }
+  .drop-card {
+    border: 2px dashed #2b3d62;
+    border-radius: 16px;
+    padding: 40px 26px 34px;
+    text-align: center;
+    background: linear-gradient(180deg, rgba(22, 34, 58, 0.72), rgba(13, 22, 40, 0.72));
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+  }
+  .drop-icon {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.12);
+    color: var(--accent);
+    font-size: 26px;
+    line-height: 56px;
+    font-weight: 700;
+  }
+  .drop-card h2 { margin: 0 0 6px; font-size: 19px; }
+  .drop-card p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  .empty-note { margin: 12px 0 0 !important; font-size: 12px !important; color: #7f92b3 !important; line-height: 1.7; }
+
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(7, 12, 22, 0.82);
+    backdrop-filter: blur(3px);
+    pointer-events: none;
+  }
+  .drop-overlay.visible { display: flex; }
+  .drop-overlay-card {
+    padding: 28px 46px;
+    border-radius: 16px;
+    border: 2px dashed var(--accent);
+    background: rgba(22, 34, 58, 0.95);
+    color: #fde68a;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  /* ---------- Dashboard layout ---------- */
+  .dashboard {
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 14px 20px 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .grid-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(380px, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .panel {
+    background: linear-gradient(180deg, rgba(22, 34, 58, 0.92), rgba(15, 24, 42, 0.92));
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px 14px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+    min-width: 0;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .panel-title { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; color: #dbe6f7; }
+  .panel-sub { font-size: 11.5px; color: #7f92b3; overflow-wrap: anywhere; }
+
+  /* ---------- Map panel ---------- */
+  .space-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .space-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #0d1628;
+    border: 1px solid var(--border);
+    color: #b6c4dc;
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+  }
+  .space-tab:hover { border-color: #3b5688; color: var(--text); }
+  .space-tab:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+  .space-tab[aria-pressed="true"] {
+    background: rgba(37, 99, 235, 0.26);
+    border-color: #3b82f6;
+    color: #dbeafe;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+  }
+  .tab-dim { font-size: 10.5px; color: #7f92b3; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .map-region-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 8px;
+  }
+  .region-label { font-size: 12px; color: #a5b4fc; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .map-hint { font-size: 11px; color: #6f83a6; }
+  .map-canvas-wrap {
+    position: relative;
+    height: clamp(300px, 44vw, 560px);
+    margin-top: 7px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #081120;
+    box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.35);
+  }
+  .map-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+    touch-action: none;
+  }
+  .map-canvas.dragging { cursor: grabbing; }
+  .map-overlay-badge {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    pointer-events: none;
+    background: rgba(7, 12, 22, 0.84);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #cdd9ee;
+    backdrop-filter: blur(4px);
+  }
+  .map-overlay-badge.tide-high { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.5); background: rgba(8, 47, 73, 0.82); }
+  .map-overlay-badge.tide-low { color: #cbd5e1; }
+  .map-zoom-controls {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(7, 12, 22, 0.84);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px 5px;
+    backdrop-filter: blur(4px);
+  }
+  .zoom-label { font-size: 11px; color: #a9bbd8; font-variant-numeric: tabular-nums; min-width: 36px; text-align: center; }
+  .map-tooltip {
+    position: absolute;
+    z-index: 8;
+    pointer-events: none;
+    background: rgba(7, 12, 22, 0.96);
+    border: 1px solid #3b5688;
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 12px;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5);
+    min-width: 168px;
+    max-width: 268px;
+  }
+  .tip-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-weight: 700;
+    color: #e6edf7;
+    margin-bottom: 4px;
+  }
+  .tip-sub { font-size: 10.5px; font-weight: 500; color: #7f92b3; font-family: var(--mono); }
+  .tip-row { display: flex; justify-content: space-between; gap: 12px; line-height: 1.55; }
+  .tip-k { color: #8ea0bd; white-space: nowrap; }
+  .tip-v { color: #e6edf7; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+  .tip-left { display: inline-flex; align-items: center; gap: 5px; color: #a9bbd8; white-space: nowrap; }
+  .tip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+  .tip-val { color: #e6edf7; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tip-empty { color: #7f92b3; font-size: 11.5px; }
+
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
+  .filters-label { font-size: 11.5px; color: var(--muted); font-weight: 700; letter-spacing: 0.06em; }
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #0d1628;
+    border: 1px solid #1d2c48;
+    border-radius: 7px;
+    padding: 3px 8px;
+    font-size: 12px;
+    color: #cdd9ee;
+    cursor: pointer;
+    user-select: none;
+  }
+  .filter-chip:hover { border-color: #3b5688; }
+  .filter-chip input { accent-color: var(--accent); margin: 0; width: 13px; height: 13px; }
+  .filter-count { color: #7f92b3; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  .legend-box {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid rgba(34, 48, 77, 0.75);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .legend-section { display: flex; align-items: flex-start; gap: 8px; }
+  .legend-heading { flex: 0 0 30px; font-size: 11px; color: #7f92b3; font-weight: 700; padding-top: 2px; }
+  .legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #b6c4dc; white-space: nowrap; }
+  .legend-mark { width: 18px; height: 18px; display: block; flex: none; }
+  .terrain-swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    display: inline-block;
+    flex: none;
+  }
+  .legend-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #b6c4dc; white-space: nowrap; }
+  .legend-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+  .legend-title { font-size: 11px; color: #7f92b3; font-weight: 700; }
+  .legend-gap { width: 6px; }
+
+  /* ---------- Stats panel ---------- */
+  .stat-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .stat-card {
+    background: #0d1628;
+    border: 1px solid #1d2c48;
+    border-radius: 9px;
+    padding: 6px 9px 7px;
+    min-width: 0;
+  }
+  .stat-k { font-size: 11px; color: #7f92b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat-v { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat-v.small { font-size: 13px; line-height: 1.55; }
+  .sub-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(34, 48, 77, 0.75); }
+  .sub-title { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: #b6c4dc; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .sub-hint { font-size: 10.5px; font-weight: 500; color: #6f83a6; }
+  .data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .data-table th {
+    padding: 3px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #7f92b3;
+    text-align: right;
+    border-bottom: 1px solid #22304d;
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 4px 6px;
+    text-align: right;
+    border-bottom: 1px solid rgba(34, 48, 77, 0.5);
+    font-variant-numeric: tabular-nums;
+    color: #dbe6f7;
+  }
+  .data-table th:first-child, .data-table td:first-child { text-align: left; padding-left: 0; }
+  .data-table th:last-child, .data-table td:last-child { padding-right: 0; }
+  .data-table tr:last-child td { border-bottom: none; }
+  .kind-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .res-row {
+    display: grid;
+    grid-template-columns: 74px minmax(50px, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+  }
+  .res-name { font-size: 12.5px; color: #dbe6f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res-name small { font-size: 10px; color: #6f83a6; font-family: var(--mono); margin-left: 3px; }
+  .res-bar { height: 8px; border-radius: 999px; background: #0a1222; border: 1px solid #1e2c48; overflow: hidden; }
+  .res-bar-fill { height: 100%; border-radius: 999px; width: 0%; background: linear-gradient(90deg, #16a34a, #4ade80); transition: width 0.15s linear; }
+  .res-bar-fill.warn { background: linear-gradient(90deg, #d97706, #fbbf24); }
+  .res-bar-fill.bad { background: linear-gradient(90deg, #b91c1c, #f87171); }
+  .res-val { font-size: 11.5px; color: #8ea0bd; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .res-val b { color: #e6edf7; font-weight: 700; }
+  .res-dep { color: #7f92b3; }
+  .res-dep.has { color: #fca5a5; font-weight: 600; }
+  .other-counts { display: flex; flex-wrap: wrap; gap: 5px 6px; }
+  .count-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    background: #0d1628;
+    border: 1px solid #1d2c48;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11.5px;
+    color: #b6c4dc;
+    white-space: nowrap;
+  }
+  .count-chip b { color: #e6edf7; font-variant-numeric: tabular-nums; }
+
+  /* ---------- Charts ---------- */
+  .charts-panel { display: flex; flex-direction: column; gap: 14px; }
+  .band-block, .chart-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .chart-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+  .chart-title { margin: 0; font-size: 13px; font-weight: 700; color: #dbe6f7; }
+  .chart-wrap {
+    position: relative;
+    height: 220px;
+    border-radius: 10px;
+    border: 1px solid #1b2944;
+    background: rgba(8, 16, 30, 0.55);
+    overflow: hidden;
+  }
+  .band-wrap {
+    position: relative;
+    height: 44px;
+    border-radius: 8px;
+    border: 1px solid #1b2944;
+    background: rgba(8, 16, 30, 0.55);
+    overflow: hidden;
+  }
+  .chart-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: pan-y; }
+  .band-canvas { touch-action: pan-y; }
+  .chart-tip {
+    position: absolute;
+    z-index: 6;
+    pointer-events: none;
+    background: rgba(7, 12, 22, 0.96);
+    border: 1px solid #33487a;
+    border-radius: 9px;
+    padding: 7px 10px;
+    font-size: 12px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    min-width: 148px;
+    max-width: 280px;
+  }
+  .chart-tip .tip-title { display: block; margin-bottom: 4px; }
+  .chart-tip .tip-sub { display: block; margin-top: 1px; }
+  .chart-legend-toggles { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+  .toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid #22304d;
+    background: #0d1628;
+    color: #8ea0bd;
+    font-size: 11.5px;
+    cursor: pointer;
+    opacity: 0.72;
+    transition: border-color 0.12s, background 0.12s, opacity 0.12s;
+  }
+  .toggle-chip:hover { border-color: #3b5688; opacity: 1; }
+  .toggle-chip:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .toggle-chip[aria-pressed="true"] { opacity: 1; color: #e6edf7; background: #16233c; border-color: #3b5688; }
+  .toggle-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+
+  .footer-note { text-align: center; font-size: 11.5px; color: #5f7192; padding: 0 20px 26px; }
+
+  /* ---------- Semantic colors ---------- */
+  .season-spring { color: #86efac; }
+  .season-summer { color: #fcd34d; }
+  .season-autumn { color: #fb923c; }
+  .season-winter { color: #bfdbfe; }
+  .weather-clear { color: #fde68a; }
+  .weather-overcast { color: #cbd5e1; }
+  .weather-rain { color: #93c5fd; }
+  .weather-storm { color: #c4b5fd; }
+  .tide-high { color: #7dd3fc; }
+  .tide-low { color: #cbd5e1; }
+  .mini-badge.season-spring { border-color: rgba(74, 222, 128, 0.35); }
+  .mini-badge.season-summer { border-color: rgba(251, 191, 36, 0.35); }
+  .mini-badge.season-autumn { border-color: rgba(251, 146, 60, 0.35); }
+  .mini-badge.season-winter { border-color: rgba(147, 197, 253, 0.35); }
+  .mini-badge.weather-clear { border-color: rgba(253, 230, 138, 0.32); }
+  .mini-badge.weather-overcast { border-color: rgba(203, 213, 225, 0.32); }
+  .mini-badge.weather-rain { border-color: rgba(147, 197, 253, 0.35); }
+  .mini-badge.weather-storm { border-color: rgba(196, 181, 253, 0.4); }
+  .mini-badge.tide-high { border-color: rgba(125, 211, 252, 0.45); }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 1120px) {
+    .grid-main { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .topbar { padding: 10px 12px 8px; }
+    .note-bar { padding: 6px 12px; }
+    .banner { width: calc(100% - 24px); }
+    .toolbar { padding: 8px 12px 9px; }
+    .dashboard { padding: 10px 12px 24px; }
+    .brand-sub { display: none; }
+    .file-info { max-width: 180px; }
+    .map-canvas-wrap { height: 340px; }
+    .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .chart-wrap { height: 200px; }
+    .res-row { grid-template-columns: 68px minmax(40px, 1fr) auto; gap: 6px; }
+    .res-kind { display: none; }
+    .chart-legend-toggles { justify-content: flex-start; }
+    .empty-state { margin-top: 24px; }
+    .drop-card { padding: 28px 16px 24px; }
+  }
+  @media (max-width: 460px) {
+    .btn-play { min-width: 82px; padding-left: 8px; padding-right: 8px; }
+    .tb-speed { margin-left: auto; }
+    .res-row { grid-template-columns: 64px 1fr; }
+    .res-val { grid-column: 2; }
+    .map-zoom-controls { right: 6px; top: 6px; }
+    .map-overlay-badge { left: 6px; top: 6px; }
+  }
+</style>
+</head>
+<body>
+<div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+  <div class="drop-overlay-card">松开以加载轨迹文件</div>
+</div>
+
+<header class="topbar">
+  <div class="topbar-row">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <h1 class="brand-name">世界演化观察台</h1>
+      <span class="brand-sub">Survival Island · 演化轨迹回放与观察</span>
+    </div>
+    <div class="header-actions">
+      <span id="file-info" class="file-info">尚未加载轨迹</span>
+      <button id="btn-load" class="btn btn-primary" type="button">加载轨迹</button>
+      <input id="file-input" type="file" accept=".jsonl,.json,.txt" hidden>
+    </div>
+  </div>
+  <div id="meta-chips" class="meta-chips"><span class="chip"><span class="chip-k">状态</span><span class="chip-v">等待加载轨迹</span></span></div>
+</header>
+
+<div class="note-bar">
+  <div class="note-bar-inner">
+    生成轨迹：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code>
+    · 将 <code>.jsonl</code> 文件拖入页面或点击“加载轨迹” · 也可在地址后添加 <code>?trace=trace.jsonl</code> 自动加载
+  </div>
+</div>
+
+<div id="status-banner" class="banner hidden" role="status" aria-live="polite">
+  <span id="status-text" class="banner-text"></span>
+  <button id="status-pick" class="btn btn-small hidden" type="button">选择文件…</button>
+  <button id="status-close" class="banner-close" type="button" aria-label="关闭提示">×</button>
+</div>
+
+<div class="toolbar" id="toolbar" aria-label="回放控制">
+  <div class="tb-group">
+    <button id="btn-prev" class="btn btn-icon" type="button" title="上一个采样（←）" aria-label="上一个采样" disabled>⏮</button>
+    <button id="btn-play" class="btn btn-accent btn-play" type="button" title="播放 / 暂停（空格）" aria-label="播放" aria-pressed="false" disabled>▶ 播放</button>
+    <button id="btn-next" class="btn btn-icon" type="button" title="下一个采样（→）" aria-label="下一个采样" disabled>⏭</button>
+  </div>
+  <div class="tb-timeline">
+    <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="采样时间轴" disabled>
+    <div class="tb-readout">
+      <span id="sample-label" class="sample-label">尚未加载轨迹</span>
+      <span id="sample-chips" class="sample-chips"></span>
+    </div>
+  </div>
+  <label class="tb-speed">速度
+    <select id="speed" aria-label="播放速度" disabled>
+      <option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option>
+      <option value="2">2x</option>
+      <option value="4">4x</option>
+      <option value="8">8x</option>
+    </select>
+  </label>
+</div>
+
+<main id="empty-state" class="empty-state">
+  <div class="drop-card" id="drop-card">
+    <div class="drop-icon" aria-hidden="true">⇩</div>
+    <h2>加载演化轨迹</h2>
+    <p>将 JSONL 轨迹文件拖到页面任意位置，或点击下方按钮选择文件。</p>
+    <button id="empty-pick" class="btn btn-primary btn-large" type="button">选择轨迹文件</button>
+    <p class="empty-note">也可以在地址末尾添加 <code>?trace=trace.jsonl</code> 自动加载；请通过本地 HTTP 服务打开页面，避免 file:// 下 fetch 被浏览器拦截。</p>
+    <p class="empty-note">示例：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code></p>
+  </div>
+</main>
+
+<main id="dashboard" class="dashboard hidden">
+  <section class="grid-main">
+    <section class="panel map-panel" aria-label="区域地图">
+      <div class="panel-head">
+        <div class="panel-title">区域地图</div>
+        <div class="space-tabs" id="space-tabs" role="group" aria-label="区域切换"></div>
+      </div>
+      <div class="map-region-row">
+        <span id="region-label" class="region-label">—</span>
+        <span class="map-hint">滚轮缩放 · 拖拽平移 · 悬停查看实体</span>
+      </div>
+      <div class="map-canvas-wrap" id="map-wrap">
+        <canvas id="map-canvas" class="map-canvas" aria-label="区域地图画布"></canvas>
+        <div id="map-tide-badge" class="map-overlay-badge">—</div>
+        <div class="map-zoom-controls">
+          <span id="zoom-label" class="zoom-label">1.0×</span>
+          <button id="zoom-out" class="btn btn-icon btn-mini" type="button" title="缩小" aria-label="缩小">−</button>
+          <button id="zoom-in" class="btn btn-icon btn-mini" type="button" title="放大" aria-label="放大">+</button>
+          <button id="zoom-reset" class="btn btn-mini" type="button" title="重置视野" aria-label="重置视野">重置</button>
+        </div>
+        <div id="map-tooltip" class="map-tooltip hidden" role="tooltip"></div>
+      </div>
+      <div class="filters" id="filters" role="group" aria-label="图层过滤"></div>
+      <div class="legend-box">
+        <div class="legend-section">
+          <span class="legend-heading">地形</span>
+          <div class="legend-row" id="terrain-legend"></div>
+        </div>
+        <div class="legend-section">
+          <span class="legend-heading">实体</span>
+          <div class="legend-row" id="kind-legend"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel stats-panel" aria-label="采样统计">
+      <div class="panel-head">
+        <div class="panel-title">采样统计</div>
+        <div class="panel-sub" id="stats-sub">—</div>
+      </div>
+      <div class="stat-cards" id="stat-cards"></div>
+      <div class="sub-section">
+        <h3 class="sub-title">种群数量 <span class="sub-hint">总体与分区域</span></h3>
+        <div id="pop-table"></div>
+      </div>
+      <div class="sub-section">
+        <h3 class="sub-title">资源存量 <span class="sub-hint">剩余单位 / 节点总数 · 耗尽节点</span></h3>
+        <div id="resource-list"></div>
+      </div>
+      <div class="sub-section">
+        <h3 class="sub-title">其他实体计数</h3>
+        <div class="other-counts" id="other-counts"></div>
+      </div>
+    </aside>
+  </section>
+
+  <section class="panel charts-panel" aria-label="时间序列图表">
+    <div class="panel-head">
+      <div class="panel-title">时间序列图表</div>
+      <div class="panel-sub">悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样</div>
+    </div>
+    <div class="band-block">
+      <div class="chart-head">
+        <h3 class="chart-title">季节与天气时间带</h3>
+        <div class="legend-row" id="band-legend"></div>
+      </div>
+      <div class="band-wrap" id="band-wrap">
+        <canvas id="band-canvas" class="chart-canvas band-canvas" aria-label="季节与天气时间带"></canvas>
+        <div id="band-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+    <div class="chart-block">
+      <div class="chart-head">
+        <h3 class="chart-title">种群与玩家</h3>
+        <div class="legend-row" id="pop-legend"></div>
+      </div>
+      <div class="chart-wrap" id="pop-wrap">
+        <canvas id="pop-canvas" class="chart-canvas" aria-label="种群与玩家折线图"></canvas>
+        <div id="pop-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+    <div class="chart-block">
+      <div class="chart-head">
+        <h3 class="chart-title">累计死亡与资源存量</h3>
+        <div class="chart-legend-toggles" id="res-toggles" role="group" aria-label="累计死亡与资源图表数据系列"></div>
+      </div>
+      <div class="chart-wrap" id="res-wrap">
+        <canvas id="res-canvas" class="chart-canvas" aria-label="累计死亡与资源存量折线图"></canvas>
+        <div id="res-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer-note">纯本地离线仪表盘 · 无外部资源 · 轨迹由 scripts/world-evolution-sim.ts 生成</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // =====================================================================
+  // Constants
+  // =====================================================================
+  var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+  var PLAY_BASE_INTERVAL_MS = 500; // 1x = 2 samples / second
+  var MIN_ZOOM = 0.6;
+  var MAX_ZOOM = 12;
+  var MAP_PAD = 10;
+  var LABEL_MIN_TILE_PX = 13;
+  var CHART_MARGIN = { l: 46, r: 16, t: 16, b: 26 };
+  var UNKNOWN_COLOR = "#64748b";
+
+  var SPECIES = ["rabbit", "boar", "wolf"];
+  var RESOURCE_KINDS = ["tree", "stone", "driftwood", "berry_bush", "iron_rock", "herb"];
+
+  var KIND_LABELS = {
+    player: "玩家", rabbit: "野兔", boar: "野猪", wolf: "狼", trader: "商人",
+    tree: "树", stone: "岩石", driftwood: "浮木", berry_bush: "浆果丛", iron_rock: "铁矿石", herb: "草药",
+    crop: "作物", campfire: "篝火", chest: "箱子", wall: "木墙", bed: "简易床",
+    portal: "传送门", corpse: "遗体", world: "世界"
+  };
+  var RESOURCE_LABELS = {
+    tree: "树", stone: "岩石", driftwood: "浮木", berry_bush: "浆果丛", iron_rock: "铁矿石", herb: "草药"
+  };
+  var REGION_LABELS = { default: "主岛", islet: "副岛" };
+  var SEASON_LABELS = { spring: "春季", summer: "夏季", autumn: "秋季", winter: "冬季" };
+  var WEATHER_LABELS = { clear: "晴朗", overcast: "阴天", rain: "小雨", storm: "暴雨" };
+  var TIDE_LABELS = { low: "退潮", high: "涨潮" };
+  var SEASON_COLORS = { spring: "#4ade80", summer: "#fbbf24", autumn: "#fb923c", winter: "#93c5fd" };
+  var WEATHER_COLORS = { clear: "#fde68a", overcast: "#94a3b8", rain: "#60a5fa", storm: "#a78bfa" };
+  var SEASON_SHORT = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
+  var WEATHER_SHORT = { clear: "晴", overcast: "阴", rain: "雨", storm: "暴" };
+  var SEASON_ORDER = ["spring", "summer", "autumn", "winter"];
+  var WEATHER_ORDER = ["clear", "overcast", "rain", "storm"];
+
+  var GROUPS = [
+    { id: "players", label: "玩家", kinds: ["player"] },
+    { id: "animals", label: "动物", kinds: ["rabbit", "boar", "wolf"] },
+    { id: "resources", label: "资源", kinds: ["tree", "stone", "driftwood", "berry_bush", "iron_rock", "herb", "crop"] },
+    { id: "structures", label: "建筑", kinds: ["campfire", "chest", "wall", "bed"] },
+    { id: "other", label: "其他", kinds: ["portal", "trader", "corpse"] }
+  ];
+  var KIND_GROUP = {};
+  GROUPS.forEach(function (g) { g.kinds.forEach(function (k) { KIND_GROUP[k] = g.id; }); });
+
+  var TILE_FALLBACK_BIOME = { 0: "water", 1: "sand", 2: "grass", 3: "forest", 4: "rock" };
+  var BIOME_RGB = {
+    water: [42, 95, 138],
+    sand: [222, 200, 142],
+    grass: [100, 160, 94],
+    forest: [46, 110, 74],
+    rock: [130, 134, 142]
+  };
+  var FLOOD_RGB = [58, 146, 206];
+
+  var KIND_STYLE = {
+    player: { shape: "circle", fill: "#22d3ee", stroke: "#083344", size: 1.15, priority: 70 },
+    rabbit: { shape: "circle", fill: "#ffffff", stroke: "#475569", size: 0.85, priority: 50 },
+    boar: { shape: "diamond", fill: "#b45309", stroke: "#3b1a05", size: 0.95, priority: 51 },
+    wolf: { shape: "triangle", fill: "#ef4444", stroke: "#450a0a", size: 1.0, priority: 52 },
+    trader: { shape: "star", fill: "#fbbf24", stroke: "#78350f", size: 1.1, priority: 72 },
+    tree: { shape: "triangle", fill: "#4ade80", stroke: "#052e16", size: 1.05, priority: 20 },
+    stone: { shape: "circle", fill: "#cbd5e1", stroke: "#334155", size: 0.85, priority: 21 },
+    driftwood: { shape: "bar", fill: "#b98a55", stroke: "#3b2412", size: 0.95, priority: 22 },
+    berry_bush: { shape: "cluster", fill: "#f472b6", stroke: "#831843", size: 0.95, priority: 23 },
+    iron_rock: { shape: "hex", fill: "#93c5fd", stroke: "#1e3a8a", size: 0.9, priority: 24 },
+    herb: { shape: "plus", fill: "#bef264", stroke: "#365314", size: 0.85, priority: 25 },
+    crop: { shape: "square", fill: "#22c55e", stroke: "#14532d", readyFill: "#facc15", readyStroke: "#713f12", size: 0.8, priority: 26 },
+    campfire: { shape: "flame", fill: "#fb923c", offFill: "#64748b", stroke: "#431407", offStroke: "#1e293b", size: 1.05, priority: 40 },
+    chest: { shape: "chest", fill: "#d97706", stroke: "#451a03", size: 1.05, priority: 41 },
+    wall: { shape: "square", fill: "#94a3b8", stroke: "#1e293b", size: 0.95, priority: 42 },
+    bed: { shape: "bed", fill: "#c084fc", stroke: "#3b0764", size: 1.05, priority: 43 },
+    portal: { shape: "ring", fill: "#a855f7", stroke: "#2e1065", size: 1.3, priority: 75 },
+    corpse: { shape: "cross", fill: "#9ca3af", stroke: "#1f2937", size: 0.85, priority: 45 },
+    _default: { shape: "circle", fill: "#e2e8f0", stroke: "#334155", size: 0.85, priority: 30 }
+  };
+  var LABEL_KINDS = { player: true, trader: true, portal: true, chest: true };
+
+  var CHART1_SERIES = [
+    { id: "rabbit", label: "野兔", color: "#f1f5f9" },
+    { id: "boar", label: "野猪", color: "#f59e0b" },
+    { id: "wolf", label: "狼", color: "#ef4444" },
+    { id: "players", label: "存活玩家", color: "#22d3ee" }
+  ];
+  var RES_COLORS = {
+    tree: "#4ade80", stone: "#cbd5e1", driftwood: "#d6a56b",
+    berry_bush: "#f472b6", iron_rock: "#93c5fd", herb: "#bef264"
+  };
+
+  var KIND_LEGEND = [
+    { kind: "player", label: "玩家" },
+    { kind: "rabbit", label: "野兔" },
+    { kind: "boar", label: "野猪" },
+    { kind: "wolf", label: "狼" },
+    { kind: "trader", label: "商人" },
+    { kind: "tree", label: "树" },
+    { kind: "stone", label: "岩石" },
+    { kind: "driftwood", label: "浮木" },
+    { kind: "berry_bush", label: "浆果丛" },
+    { kind: "iron_rock", label: "铁矿石" },
+    { kind: "herb", label: "草药" },
+    { kind: "crop", label: "作物（未熟）", sample: { ready: false } },
+    { kind: "crop", label: "作物（成熟）", sample: { ready: true } },
+    { kind: "campfire", label: "篝火（点燃）", sample: { lit: true } },
+    { kind: "campfire", label: "篝火（熄灭）", sample: { lit: false } },
+    { kind: "chest", label: "箱子" },
+    { kind: "wall", label: "木墙" },
+    { kind: "bed", label: "简易床" },
+    { kind: "portal", label: "传送门" },
+    { kind: "corpse", label: "遗体" }
+  ];
+
+  // =====================================================================
+  // DOM references & state
+  // =====================================================================
+  function byId(id) { return document.getElementById(id); }
+  var dom = {
+    dropOverlay: byId("drop-overlay"),
+    fileInfo: byId("file-info"),
+    btnLoad: byId("btn-load"),
+    fileInput: byId("file-input"),
+    metaChips: byId("meta-chips"),
+    statusBanner: byId("status-banner"),
+    statusText: byId("status-text"),
+    statusPick: byId("status-pick"),
+    statusClose: byId("status-close"),
+    prevBtn: byId("btn-prev"),
+    playBtn: byId("btn-play"),
+    nextBtn: byId("btn-next"),
+    timeline: byId("timeline"),
+    sampleLabel: byId("sample-label"),
+    sampleChips: byId("sample-chips"),
+    speed: byId("speed"),
+    emptyState: byId("empty-state"),
+    emptyPick: byId("empty-pick"),
+    dashboard: byId("dashboard"),
+    spaceTabs: byId("space-tabs"),
+    regionLabel: byId("region-label"),
+    mapWrap: byId("map-wrap"),
+    mapCanvas: byId("map-canvas"),
+    mapTideBadge: byId("map-tide-badge"),
+    zoomLabel: byId("zoom-label"),
+    zoomIn: byId("zoom-in"),
+    zoomOut: byId("zoom-out"),
+    zoomReset: byId("zoom-reset"),
+    mapTooltip: byId("map-tooltip"),
+    filters: byId("filters"),
+    terrainLegend: byId("terrain-legend"),
+    kindLegend: byId("kind-legend"),
+    statsSub: byId("stats-sub"),
+    statCards: byId("stat-cards"),
+    popTable: byId("pop-table"),
+    resourceList: byId("resource-list"),
+    otherCounts: byId("other-counts"),
+    bandLegend: byId("band-legend"),
+    bandWrap: byId("band-wrap"),
+    bandCanvas: byId("band-canvas"),
+    bandTip: byId("band-tooltip"),
+    popLegend: byId("pop-legend"),
+    popWrap: byId("pop-wrap"),
+    popCanvas: byId("pop-canvas"),
+    popTip: byId("pop-tooltip"),
+    resToggles: byId("res-toggles"),
+    resWrap: byId("res-wrap"),
+    resCanvas: byId("res-canvas"),
+    resTip: byId("res-tooltip")
+  };
+
+  var state = {
+    trace: null,
+    index: 0,
+    playing: false,
+    speed: 1,
+    space: "default",
+    views: {},
+    filters: { players: true, animals: true, resources: true, structures: true, other: true },
+    chart2: {},
+    hoverEntityId: null,
+    drag: null,
+    chartHover: { pop: null, res: null, band: null },
+    mapRenderList: [],
+    playTimer: null,
+    status: null
+  };
+  var chartGeom = { pop: null, res: null };
+  var bandGeom = null;
+
+  // =====================================================================
+  // Small utilities
+  // =====================================================================
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+  function clear(node) { if (node) node.replaceChildren(); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function finiteOrNull(v) {
+    if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+    var n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  function isPlainObject(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  function pad2(n) { return String(n).padStart(2, "0"); }
+  function labelOf(map, value) {
+    if (value === null || value === undefined || value === "") return "—";
+    return Object.prototype.hasOwnProperty.call(map, value) ? map[value] : String(value);
+  }
+  function kindLabel(kind) { return Object.prototype.hasOwnProperty.call(KIND_LABELS, kind) ? KIND_LABELS[kind] : kind; }
+  function resourceLabel(key) { return Object.prototype.hasOwnProperty.call(RESOURCE_LABELS, key) ? RESOURCE_LABELS[key] : kindLabel(key); }
+  function seasonLabel(v) { return !v || v === "unknown" ? "—" : labelOf(SEASON_LABELS, v); }
+  function weatherLabel(v) { return !v || v === "unknown" ? "—" : labelOf(WEATHER_LABELS, v); }
+  function tideLabel(v) { return !v || v === "unknown" ? "—" : labelOf(TIDE_LABELS, v); }
+  function normFrac(v) { var f = v - Math.floor(v); return f < 0 ? f + 1 : f; }
+  function formatClock(timeOfDay) {
+    var n = finiteOrNull(timeOfDay);
+    if (n === null) return "--:--";
+    var frac = normFrac(n);
+    var totalMin = Math.floor(frac * 1440 + 1e-6) % 1440;
+    return pad2(Math.floor(totalMin / 60)) + ":" + pad2(totalMin % 60);
+  }
+  function formatLocalTime(ms) {
+    var n = finiteOrNull(ms);
+    if (n === null) return "—";
+    var d = new Date(n);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " +
+      pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+  function formatBytes(n) {
+    var v = finiteOrNull(n);
+    if (v === null) return "—";
+    if (v < 1024) return Math.round(v) + " B";
+    if (v < 1024 * 1024) return (v / 1024).toFixed(1) + " KB";
+    return (v / (1024 * 1024)).toFixed(2) + " MB";
+  }
+  function fmtValue(v) {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "boolean") return v ? "是" : "否";
+    if (typeof v === "string") return v;
+    var n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
+    return Number(n.toFixed(2)).toString();
+  }
+  function fmtCoord(v) {
+    var n = finiteOrNull(v);
+    if (n === null) return "—";
+    return Number(n.toFixed(2)).toString();
+  }
+  function formatAxisValue(v) {
+    if (!Number.isFinite(v)) return "";
+    return v.toFixed(2).replace(/\.?0+$/, "");
+  }
+  function hash2(x, y) {
+    var h = (Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  function tileRgbString(base, h, amt) {
+    var d1 = ((h & 15) / 7.5 - 1) * amt;
+    var d2 = (((h >>> 4) & 7) / 3.5 - 1) * amt * 0.5;
+    var r = clamp(Math.round(base[0] + d1 + d2 * 0.5), 0, 255);
+    var g = clamp(Math.round(base[1] + d1), 0, 255);
+    var b = clamp(Math.round(base[2] + d1 - d2 * 0.5), 0, 255);
+    return "rgb(" + r + "," + g + "," + b + ")";
+  }
+  function rgbCss(rgb) { return "rgb(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ")"; }
+
+  // =====================================================================
+  // Trace parsing & normalization
+  // =====================================================================
+  function normalizeCountMap(raw) {
+    var out = {};
+    if (!isPlainObject(raw)) return out;
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length; i += 1) {
+      var n = finiteOrNull(raw[keys[i]]);
+      if (n !== null) out[keys[i]] = Math.max(0, n);
+    }
+    return out;
+  }
+  function normalizeEntities(raw, fallbackSpace) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var e = raw[i];
+      if (!isPlainObject(e)) continue;
+      if (typeof e.kind !== "string" || !e.kind) continue;
+      var x = finiteOrNull(e.x), y = finiteOrNull(e.y);
+      if (x === null || y === null) continue;
+      var ent = {
+        id: finiteOrNull(e.id) !== null ? finiteOrNull(e.id) : i,
+        kind: e.kind,
+        space: typeof e.space === "string" && e.space ? e.space : fallbackSpace,
+        x: x, y: y
+      };
+      var hp = finiteOrNull(e.hp); if (hp !== null) ent.hp = hp;
+      var remaining = finiteOrNull(e.remaining); if (remaining !== null) ent.remaining = remaining;
+      if (typeof e.lit === "boolean") ent.lit = e.lit;
+      if (typeof e.ready === "boolean") ent.ready = e.ready;
+      out.push(ent);
+    }
+    return out;
+  }
+  function countEntities(entities, kind, space) {
+    var n = 0;
+    for (var i = 0; i < entities.length; i += 1) {
+      var e = entities[i];
+      if (e.kind !== kind) continue;
+      if (space !== undefined && e.space !== space) continue;
+      n += 1;
+    }
+    return n;
+  }
+  function normalizeResources(raw, entities, counts) {
+    var out = {};
+    if (isPlainObject(raw)) {
+      var keys = Object.keys(raw);
+      for (var i = 0; i < keys.length; i += 1) {
+        var entry = raw[keys[i]];
+        if (!isPlainObject(entry)) continue;
+        var total = Math.max(0, finiteOrNull(entry.total) !== null ? finiteOrNull(entry.total) : 0);
+        var remRaw = finiteOrNull(entry.remaining);
+        var depRaw = finiteOrNull(entry.depleted);
+        var remaining = Math.max(0, remRaw !== null ? remRaw : Math.max(0, total - (depRaw !== null ? depRaw : 0)));
+        var depleted = Math.max(0, depRaw !== null ? depRaw : Math.max(0, total - remaining));
+        out[keys[i]] = { total: total, remaining: remaining, depleted: depleted };
+      }
+      if (Object.keys(out).length > 0) return out;
+    }
+    // Fallback: derive resource stats from transformed entities.
+    var map = new Map();
+    RESOURCE_KINDS.forEach(function (k) { map.set(k, { total: 0, remaining: 0, depleted: 0 }); });
+    var any = false;
+    for (var j = 0; j < entities.length; j += 1) {
+      var e = entities[j];
+      if (!map.has(e.kind)) continue;
+      any = true;
+      var r = map.get(e.kind);
+      r.total += 1;
+      var units = e.remaining !== undefined ? Math.max(0, e.remaining) : 1;
+      r.remaining += units;
+      if (units <= 0) r.depleted += 1;
+    }
+    if (any) {
+      RESOURCE_KINDS.forEach(function (k) {
+        var r = map.get(k);
+        if (r.total > 0) out[k] = r;
+      });
+      return out;
+    }
+    // Last resort: counts only (assume nothing depleted).
+    for (var c = 0; c < RESOURCE_KINDS.length; c += 1) {
+      var kind = RESOURCE_KINDS[c];
+      var n = finiteOrNull(counts[kind]);
+      if (n !== null && n > 0) out[kind] = { total: n, remaining: n, depleted: 0 };
+    }
+    return out;
+  }
+
+  function normalizeMeta(raw, line) {
+    if (raw.version !== undefined && raw.version !== 1) {
+      throw new Error("不支持的轨迹版本 version=" + JSON.stringify(raw.version) + "（仅支持 version 1）");
+    }
+    if (!isPlainObject(raw.spaces)) throw new Error("第 " + line + " 行 meta 缺少有效的 spaces 地图定义");
+    var keys = Object.keys(raw.spaces);
+    if (keys.length === 0) throw new Error("第 " + line + " 行 meta.spaces 为空，至少需要一个区域地图");
+    var spaces = {};
+    for (var i = 0; i < keys.length; i += 1) {
+      var key = keys[i];
+      var sp = raw.spaces[key];
+      if (!isPlainObject(sp)) throw new Error("meta.spaces." + key + " 不是对象");
+      var width = finiteOrNull(sp.width), height = finiteOrNull(sp.height);
+      if (width === null || height === null || !Number.isInteger(width) || !Number.isInteger(height) ||
+          width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+        throw new Error("meta.spaces." + key + " 的 width/height 无效（需要 1..1024 的整数）");
+      }
+      if (!Array.isArray(sp.tiles) || sp.tiles.length !== width * height) {
+        throw new Error("meta.spaces." + key + " 的 tiles 长度应为 " + (width * height) +
+          "，实际为 " + (Array.isArray(sp.tiles) ? sp.tiles.length : "非数组"));
+      }
+      var tiles = new Array(width * height);
+      for (var t = 0; t < tiles.length; t += 1) {
+        var tv = finiteOrNull(sp.tiles[t]);
+        tiles[t] = tv === null ? 0 : Math.trunc(tv);
+      }
+      var biomes = isPlainObject(sp.biomes) ? sp.biomes : {};
+      var floodable = [];
+      var seen = new Set();
+      if (Array.isArray(sp.floodable)) {
+        for (var f = 0; f < sp.floodable.length; f += 1) {
+          var idx = finiteOrNull(sp.floodable[f]);
+          if (idx !== null && Number.isInteger(idx) && idx >= 0 && idx < width * height && !seen.has(idx)) {
+            seen.add(idx);
+            floodable.push(idx);
+          }
+        }
+      }
+      var name = typeof sp.name === "string" && sp.name.trim() ? sp.name.trim() : labelOf(REGION_LABELS, key);
+      spaces[key] = { space: key, name: name, width: width, height: height, tiles: tiles, biomes: biomes, floodable: floodable };
+    }
+    var tickRate = finiteOrNull(raw.tickRate);
+    var ticksPerDay = finiteOrNull(raw.ticksPerDay);
+    var sampleEvery = finiteOrNull(raw.sampleEveryTicks);
+    var recordedAt = finiteOrNull(raw.recordedAt);
+    var days = finiteOrNull(raw.days);
+    var players = finiteOrNull(raw.players);
+    if (tickRate === null || tickRate <= 0) tickRate = 20;
+    if (ticksPerDay === null || ticksPerDay <= 0) ticksPerDay = 1200;
+    var defaultSpace = Object.prototype.hasOwnProperty.call(spaces, "default") ? "default" : keys[0];
+    return {
+      version: 1,
+      gameId: typeof raw.gameId === "string" && raw.gameId ? raw.gameId : "未知",
+      worldId: typeof raw.worldId === "string" && raw.worldId ? raw.worldId : "—",
+      tickRate: tickRate,
+      ticksPerDay: Math.floor(ticksPerDay),
+      sampleEveryTicks: sampleEvery,
+      recordedAt: recordedAt,
+      days: days === null ? null : Math.max(1, Math.round(days)),
+      players: players,
+      spaces: spaces,
+      defaultSpace: defaultSpace
+    };
+  }
+
+  function normalizeSample(raw, order, meta, line) {
+    var sIdxRaw = finiteOrNull(raw.sampleIndex);
+    var tickRaw = finiteOrNull(raw.tick);
+    if (sIdxRaw === null && tickRaw === null) {
+      throw new Error("第 " + line + " 行采样缺少 sampleIndex/tick");
+    }
+    var tick = Math.max(0, Math.round(tickRaw !== null ? tickRaw : 0));
+    var sampleIndex = Math.round(sIdxRaw !== null ? sIdxRaw : order);
+    var ticksPerDay = meta.ticksPerDay;
+    var dayRaw = finiteOrNull(raw.day);
+    var day = dayRaw === null ? Math.floor(tick / ticksPerDay) + 1 : Math.max(1, Math.round(dayRaw));
+    var todRaw = finiteOrNull(raw.timeOfDay);
+    var timeOfDay = todRaw === null ? normFrac((tick % ticksPerDay) / ticksPerDay) : normFrac(todRaw);
+    var fallbackSpace = meta.defaultSpace;
+    var entities = normalizeEntities(raw.entities, fallbackSpace);
+    var counts = normalizeCountMap(raw.counts);
+    var countsBySpace = {};
+    if (isPlainObject(raw.countsBySpace)) {
+      var spaceKeys = Object.keys(raw.countsBySpace);
+      for (var i = 0; i < spaceKeys.length; i += 1) {
+        countsBySpace[spaceKeys[i]] = normalizeCountMap(raw.countsBySpace[spaceKeys[i]]);
+      }
+    }
+    var resources = normalizeResources(raw.resources, entities, counts);
+    var aliveRaw = finiteOrNull(raw.playersAlive);
+    var playersAlive = aliveRaw !== null ? Math.max(0, aliveRaw)
+      : (finiteOrNull(counts.player) !== null ? finiteOrNull(counts.player) : countEntities(entities, "player"));
+    var totalRaw = finiteOrNull(raw.entityTotal);
+    var entityTotal = totalRaw !== null ? Math.max(0, totalRaw) : entities.length;
+    return {
+      _order: order,
+      sampleIndex: sampleIndex,
+      tick: tick,
+      day: day,
+      timeOfDay: timeOfDay,
+      season: typeof raw.season === "string" && raw.season ? raw.season : "unknown",
+      weather: typeof raw.weather === "string" && raw.weather ? raw.weather : "unknown",
+      tide: typeof raw.tide === "string" && raw.tide ? raw.tide : "unknown",
+      playersAlive: playersAlive,
+      deaths: finiteOrNull(raw.deaths),
+      counts: counts,
+      countsBySpace: countsBySpace,
+      resources: resources,
+      entityTotal: entityTotal,
+      msPerTick: finiteOrNull(raw.msPerTick),
+      entities: entities
+    };
+  }
+
+  function parseTrace(text) {
+    var src = String(text === null || text === undefined ? "" : text).replace(/^\uFEFF/, "");
+    var lines = src.split(/\r?\n/);
+    var rows = [];
+    for (var i = 0; i < lines.length; i += 1) {
+      var trimmed = lines[i].trim();
+      if (!trimmed) continue;
+      var obj;
+      try {
+        obj = JSON.parse(trimmed);
+      } catch (err) {
+        throw new Error("第 " + (i + 1) + " 行 JSON 解析失败：" + (err && err.message ? err.message : String(err)));
+      }
+      if (!isPlainObject(obj)) throw new Error("第 " + (i + 1) + " 行不是 JSON 对象");
+      rows.push({ line: i + 1, obj: obj });
+    }
+    if (rows.length === 0) throw new Error("轨迹文件为空（没有非空行）");
+    var first = rows[0];
+    if (first.obj.type !== "meta") {
+      throw new Error("第 " + first.line + " 行应为 type:\"meta\" 元数据行，实际为 " +
+        JSON.stringify(first.obj.type === undefined ? null : first.obj.type));
+    }
+    var meta = normalizeMeta(first.obj, first.line);
+    var samples = [];
+    var ignored = 0;
+    for (var k = 1; k < rows.length; k += 1) {
+      var row = rows[k];
+      if (row.obj.type === "meta") throw new Error("第 " + row.line + " 行出现重复的 meta 行");
+      if (row.obj.type !== "sample") { ignored += 1; continue; }
+      samples.push(normalizeSample(row.obj, samples.length, meta, row.line));
+    }
+    if (samples.length === 0) throw new Error("轨迹中没有 type:\"sample\" 采样行");
+    samples.sort(function (a, b) {
+      return (a.sampleIndex - b.sampleIndex) || (a.tick - b.tick) || (a._order - b._order);
+    });
+    var prevDeaths = 0;
+    for (var s = 0; s < samples.length; s += 1) {
+      if (samples[s].deaths === null) samples[s].deaths = prevDeaths;
+      prevDeaths = samples[s].deaths;
+    }
+    if (meta.days === null) {
+      var maxDay = 1;
+      for (var d = 0; d < samples.length; d += 1) if (samples[d].day > maxDay) maxDay = samples[d].day;
+      meta.days = maxDay;
+    }
+    return { meta: meta, samples: samples, ignored: ignored };
+  }
+
+  // =====================================================================
+  // Count helpers with fallbacks
+  // =====================================================================
+  function countKindOverall(sample, kind) {
+    var v = finiteOrNull(sample.counts[kind]);
+    if (v !== null) return v;
+    return countEntities(sample.entities, kind);
+  }
+  function countKindInSpace(sample, kind, spaceId) {
+    var map = sample.countsBySpace[spaceId];
+    if (map) {
+      var v = finiteOrNull(map[kind]);
+      if (v !== null) return v;
+    }
+    return countEntities(sample.entities, kind, spaceId);
+  }
+  function orderedResources(resources) {
+    var out = [];
+    RESOURCE_KINDS.forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(resources, k)) out.push(k);
+    });
+    Object.keys(resources).sort().forEach(function (k) {
+      if (RESOURCE_KINDS.indexOf(k) === -1) out.push(k);
+    });
+    return out;
+  }
+  function spaceEntries() {
+    var trace = state.trace;
+    if (!trace) return [];
+    return Object.keys(trace.spaces).map(function (key) {
+      return { key: key, def: trace.spaces[key], render: trace.renderSpaces[key] };
+    });
+  }
+  function currentSample() {
+    if (!state.trace) return null;
+    return state.trace.samples[state.index] || null;
+  }
+  function currentSpaceInfo() {
+    var trace = state.trace;
+    if (!trace) return null;
+    var key = Object.prototype.hasOwnProperty.call(trace.spaces, state.space) ? state.space : trace.meta.defaultSpace;
+    return { key: key, def: trace.spaces[key], render: trace.renderSpaces[key] };
+  }
+
+  // =====================================================================
+  // Trace preparation / application
+  // =====================================================================
+  function buildSpaceRender(space) {
+    var w = space.width, h = space.height;
+    var colors = new Array(w * h);
+    for (var y = 0; y < h; y += 1) {
+      for (var x = 0; x < w; x += 1) {
+        var idx = y * w + x;
+        var key = String(space.tiles[idx]);
+        var biome = Object.prototype.hasOwnProperty.call(space.biomes, key) && typeof space.biomes[key] === "string"
+          ? space.biomes[key]
+          : (Object.prototype.hasOwnProperty.call(TILE_FALLBACK_BIOME, key) ? TILE_FALLBACK_BIOME[key] : "unknown");
+        var known = Object.prototype.hasOwnProperty.call(BIOME_RGB, biome);
+        var base = known ? BIOME_RGB[biome] : [110, 100, 130];
+        colors[idx] = tileRgbString(base, hash2(x, y), known ? 8 : 11);
+      }
+    }
+    var floodColors = new Map();
+    for (var f = 0; f < space.floodable.length; f += 1) {
+      var fidx = space.floodable[f];
+      var fx = fidx % w, fy = Math.floor(fidx / w);
+      floodColors.set(fidx, tileRgbString(FLOOD_RGB, hash2(fx, fy), 11));
+    }
+    return {
+      space: space.space, name: space.name, width: w, height: h, tiles: space.tiles,
+      biomes: space.biomes, floodable: space.floodable, colors: colors, floodColors: floodColors
+    };
+  }
+
+  function chart2SeriesList(resourceKeys) {
+    var list = [
+      { id: "deaths", label: "累计死亡", color: "#ef4444", defaultOn: true },
+      { id: "remaining", label: "资源剩余总量", color: "#22c55e", defaultOn: true },
+      { id: "depleted", label: "资源耗尽数", color: "#f97316", defaultOn: false }
+    ];
+    resourceKeys.forEach(function (key) {
+      list.push({
+        id: "res:" + key,
+        label: resourceLabel(key) + "·剩余",
+        color: RES_COLORS[key] || "#94a3b8",
+        defaultOn: false,
+        resource: key
+      });
+    });
+    return list;
+  }
+  function chart2Series() {
+    return state.trace ? chart2SeriesList(state.trace.resourceKeys) : [];
+  }
+
+  function applyTrace(parsed, sourceName) {
+    stopPlayback(true);
+    var meta = parsed.meta;
+    var samples = parsed.samples;
+    var spaceKeys = Object.keys(meta.spaces);
+    var renderSpaces = {};
+    spaceKeys.forEach(function (key) { renderSpaces[key] = buildSpaceRender(meta.spaces[key]); });
+
+    var present = new Set();
+    samples.forEach(function (s) { Object.keys(s.resources).forEach(function (k) { present.add(k); }); });
+    var resourceKeys = RESOURCE_KINDS.filter(function (k) { return present.has(k); });
+    Array.from(present).filter(function (k) { return RESOURCE_KINDS.indexOf(k) === -1; }).sort().forEach(function (k) {
+      resourceKeys.push(k);
+    });
+
+    var seriesData = {
+      rabbit: [], boar: [], wolf: [], players: [],
+      deaths: [], remaining: [], depleted: [], res: {}
+    };
+    resourceKeys.forEach(function (k) { seriesData.res[k] = []; });
+    var resourcePeaks = {};
+    samples.forEach(function (s) {
+      seriesData.rabbit.push(countKindOverall(s, "rabbit"));
+      seriesData.boar.push(countKindOverall(s, "boar"));
+      seriesData.wolf.push(countKindOverall(s, "wolf"));
+      seriesData.players.push(s.playersAlive);
+      seriesData.deaths.push(s.deaths);
+      var rem = 0, dep = 0;
+      Object.keys(s.resources).forEach(function (k) {
+        rem += s.resources[k].remaining;
+        dep += s.resources[k].depleted;
+        if (!Object.prototype.hasOwnProperty.call(resourcePeaks, k) || s.resources[k].remaining > resourcePeaks[k]) {
+          resourcePeaks[k] = s.resources[k].remaining;
+        }
+      });
+      seriesData.remaining.push(rem);
+      seriesData.depleted.push(dep);
+      resourceKeys.forEach(function (k) {
+        seriesData.res[k].push(s.resources[k] ? s.resources[k].remaining : 0);
+      });
+    });
+
+    var trace = {
+      meta: meta,
+      samples: samples,
+      spaces: meta.spaces,
+      renderSpaces: renderSpaces,
+      resourceKeys: resourceKeys,
+      resourcePeaks: resourcePeaks,
+      seriesData: seriesData,
+      sourceName: sourceName || "—",
+      ignored: parsed.ignored || 0
+    };
+    state.trace = trace;
+    state.index = 0;
+    state.space = meta.defaultSpace;
+    state.views = {};
+    state.hoverEntityId = null;
+    state.drag = null;
+    state.chartHover = { pop: null, res: null, band: null };
+    state.chart2 = {};
+    chart2SeriesList(resourceKeys).forEach(function (s) { state.chart2[s.id] = s.defaultOn; });
+    hideAllTooltips();
+
+    renderMetaChips();
+    renderSpaceTabs();
+    renderResToggles();
+    dom.fileInfo.textContent = trace.sourceName;
+    dom.fileInfo.title = trace.sourceName;
+    dom.emptyState.classList.add("hidden");
+    dom.dashboard.classList.remove("hidden");
+    dom.timeline.min = "0";
+    dom.timeline.max = String(Math.max(0, samples.length - 1));
+    dom.timeline.value = "0";
+    renderAll();
+  }
+
+  // =====================================================================
+  // Status banner & loading
+  // =====================================================================
+  function setStatus(kind, message, opts) {
+    opts = opts || {};
+    state.status = kind;
+    dom.statusBanner.className = "banner banner-" + kind;
+    dom.statusText.textContent = message;
+    if (opts.showPick) dom.statusPick.classList.remove("hidden");
+    else dom.statusPick.classList.add("hidden");
+  }
+  function hideStatus() {
+    state.status = null;
+    dom.statusBanner.className = "banner hidden";
+  }
+  function openFilePicker() {
+    try { dom.fileInput.click(); } catch (err) { /* ignore */ }
+  }
+  function describeLoadError(err) {
+    return err && err.message ? err.message : String(err);
+  }
+  async function loadFile(file) {
+    if (!file) return;
+    setStatus("info", "正在读取文件「" + file.name + "」…");
+    try {
+      var text = await file.text();
+      var parsed = parseTrace(text);
+      var sourceLabel = file.name + " · " + formatBytes(file.size);
+      applyTrace(parsed, sourceLabel);
+      var extra = parsed.ignored > 0 ? "（忽略了 " + parsed.ignored + " 行未知类型）" : "";
+      setStatus("ok", "已加载轨迹文件「" + file.name + "」（" + formatBytes(file.size) + "）：" +
+        parsed.samples.length + " 个采样，" + Object.keys(parsed.meta.spaces).length + " 个区域" + extra + "。");
+    } catch (err) {
+      setStatus("error", "无法加载轨迹文件「" + file.name + "」：" + describeLoadError(err), { showPick: true });
+    }
+  }
+  async function loadTraceFromUrl(url) {
+    setStatus("info", "正在从 URL 加载轨迹：" + url + " …");
+    var res, text;
+    try {
+      res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status + (res.statusText ? " " + res.statusText : ""));
+      text = await res.text();
+    } catch (err) {
+      var reason = describeLoadError(err);
+      var msg = "无法获取轨迹 URL「" + url + "」：" + reason + "。";
+      if (location.protocol === "file:") {
+        msg += "当前页面以 file:// 协议打开，浏览器通常会阻止 fetch 读取本地文件。请在仓库根目录启动本地 HTTP 服务（例如 python3 -m http.server 8080），" +
+          "然后访问 localhost:8080/clients/observer/index.html?trace=…，或点击“选择文件…”手动加载，也可以把轨迹文件直接拖入页面。";
+      } else {
+        msg += "请确认路径正确、文件可访问且与页面同源（跨域请求需要 CORS 许可）；也可以点击“选择文件…”或将轨迹文件拖入页面。";
+      }
+      setStatus("error", msg, { showPick: true });
+      return;
+    }
+    try {
+      var parsed = parseTrace(text);
+      applyTrace(parsed, url);
+      var extra = parsed.ignored > 0 ? "（忽略了 " + parsed.ignored + " 行未知类型）" : "";
+      setStatus("ok", "已从 URL 加载轨迹：" + url + "（" + parsed.samples.length + " 个采样，" +
+        Object.keys(parsed.meta.spaces).length + " 个区域" + extra + "）。");
+    } catch (err) {
+      setStatus("error", "轨迹无效（" + url + "）：" + describeLoadError(err), { showPick: true });
+    }
+  }
+
+  // =====================================================================
+  // Playback
+  // =====================================================================
+  function stopPlayback(silent) {
+    state.playing = false;
+    if (state.playTimer !== null) {
+      clearTimeout(state.playTimer);
+      state.playTimer = null;
+    }
+    if (!silent) renderToolbar();
+  }
+  function schedulePlaybackTick() {
+    if (state.playTimer !== null) {
+      clearTimeout(state.playTimer);
+      state.playTimer = null;
+    }
+    if (!state.playing || !state.trace) return;
+    var delay = PLAY_BASE_INTERVAL_MS / Math.max(0.1, state.speed);
+    state.playTimer = setTimeout(function () {
+      state.playTimer = null;
+      if (!state.playing || !state.trace) return;
+      var n = state.trace.samples.length;
+      if (state.index >= n - 1) { stopPlayback(); return; }
+      setIndex(state.index + 1);
+      if (state.index >= n - 1) stopPlayback();
+      else schedulePlaybackTick();
+    }, delay);
+  }
+  function togglePlay() {
+    if (!state.trace) return;
+    var n = state.trace.samples.length;
+    if (n < 2) return;
+    if (state.playing) { stopPlayback(); return; }
+    if (state.index >= n - 1) setIndex(0);
+    state.playing = true;
+    renderToolbar();
+    schedulePlaybackTick();
+  }
+  function stepSample(delta) {
+    if (!state.trace) return;
+    setIndex(state.index + delta);
+  }
+  function setIndex(i) {
+    if (!state.trace) return;
+    var n = state.trace.samples.length;
+    var next = clamp(Math.round(i), 0, n - 1);
+    if (next === state.index) { renderToolbar(); return; }
+    state.index = next;
+    clearMapHover();
+    renderAll();
+  }
+  function setSpeed(value) {
+    var v = Number(value);
+    if (!Number.isFinite(v) || v <= 0) v = 1;
+    state.speed = v;
+    if (state.playing) schedulePlaybackTick();
+    renderToolbar();
+  }
+
+  // =====================================================================
+  // Toolbar, meta chips, tabs, toggles, legends
+  // =====================================================================
+  function renderMetaChips() {
+    var trace = state.trace;
+    if (!trace) {
+      dom.metaChips.replaceChildren(el("span", "chip", ""));
+      return;
+    }
+    var meta = trace.meta;
+    var chips = [
+      ["游戏", meta.gameId],
+      ["世界", meta.worldId],
+      ["天数", meta.days + " 天"],
+      ["采样", trace.samples.length + " 个"],
+      ["采样间隔", meta.sampleEveryTicks === null ? "—" : fmtValue(meta.sampleEveryTicks) + " ticks"],
+      ["tickRate", fmtValue(meta.tickRate) + " /s"],
+      ["记录时间", formatLocalTime(meta.recordedAt)]
+    ];
+    if (meta.players !== null) chips.push(["玩家", fmtValue(meta.players)]);
+    var nodes = chips.map(function (pair) {
+      var chip = el("span", "chip");
+      chip.append(el("span", "chip-k", pair[0]), el("span", "chip-v", pair[1]));
+      return chip;
+    });
+    dom.metaChips.replaceChildren.apply(dom.metaChips, nodes);
+  }
+
+  function renderToolbar() {
+    var trace = state.trace;
+    if (!trace) {
+      dom.playBtn.textContent = "▶ 播放";
+      dom.playBtn.setAttribute("aria-pressed", "false");
+      dom.playBtn.setAttribute("aria-label", "播放");
+      dom.playBtn.disabled = true;
+      dom.prevBtn.disabled = true;
+      dom.nextBtn.disabled = true;
+      dom.timeline.disabled = true;
+      dom.timeline.max = "0";
+      dom.timeline.value = "0";
+      dom.speed.disabled = true;
+      dom.sampleLabel.textContent = "尚未加载轨迹";
+      dom.sampleChips.replaceChildren();
+      return;
+    }
+    var sample = currentSample();
+    var n = trace.samples.length;
+    dom.sampleLabel.textContent = "采样 " + (state.index + 1) + "/" + n + " · #" + sample.sampleIndex +
+      " · tick " + sample.tick + " · 第 " + sample.day + " 天 " + formatClock(sample.timeOfDay);
+    var chips = [];
+    var seasonChip = el("span", "mini-badge season-" + sample.season, "季节：" + seasonLabel(sample.season));
+    var weatherChip = el("span", "mini-badge weather-" + sample.weather, "天气：" + weatherLabel(sample.weather));
+    var tideChip = el("span", "mini-badge tide-" + sample.tide, "潮汐：" + tideLabel(sample.tide));
+    chips.push(seasonChip, weatherChip, tideChip);
+    dom.sampleChips.replaceChildren.apply(dom.sampleChips, chips);
+    dom.timeline.max = String(Math.max(0, n - 1));
+    dom.timeline.value = String(state.index);
+    dom.timeline.disabled = n < 2;
+    dom.playBtn.textContent = state.playing ? "⏸ 暂停" : "▶ 播放";
+    dom.playBtn.setAttribute("aria-pressed", state.playing ? "true" : "false");
+    dom.playBtn.setAttribute("aria-label", state.playing ? "暂停" : "播放");
+    dom.playBtn.disabled = n < 2;
+    dom.prevBtn.disabled = state.index <= 0;
+    dom.nextBtn.disabled = state.index >= n - 1;
+    dom.speed.disabled = false;
+    dom.speed.value = String(state.speed);
+  }
+
+  function selectSpace(spaceId) {
+    if (!state.trace || !Object.prototype.hasOwnProperty.call(state.trace.spaces, spaceId)) return;
+    if (spaceId === state.space) return;
+    state.space = spaceId;
+    state.hoverEntityId = null;
+    state.drag = null;
+    hideTipEl(dom.mapTooltip);
+    updateSpaceTabState();
+    renderMap();
+  }
+  function updateSpaceTabState() {
+    var buttons = dom.spaceTabs.querySelectorAll("button[data-space]");
+    for (var i = 0; i < buttons.length; i += 1) {
+      var active = buttons[i].dataset.space === state.space;
+      buttons[i].setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+  function renderSpaceTabs() {
+    clear(dom.spaceTabs);
+    spaceEntries().forEach(function (info) {
+      var btn = el("button", "space-tab");
+      btn.type = "button";
+      btn.dataset.space = info.key;
+      btn.setAttribute("aria-pressed", info.key === state.space ? "true" : "false");
+      btn.append(document.createTextNode(info.def.name), el("span", "tab-dim", info.def.width + "×" + info.def.height));
+      btn.addEventListener("click", function () { selectSpace(info.key); });
+      dom.spaceTabs.append(btn);
+    });
+  }
+
+  function renderResToggles() {
+    clear(dom.resToggles);
+    if (!state.trace) return;
+    chart2SeriesList(state.trace.resourceKeys).forEach(function (s) {
+      var btn = el("button", "toggle-chip");
+      btn.type = "button";
+      btn.dataset.series = s.id;
+      btn.setAttribute("aria-pressed", state.chart2[s.id] ? "true" : "false");
+      var dot = el("span", "toggle-dot");
+      dot.style.background = s.color;
+      btn.append(dot, el("span", "", s.label));
+      dom.resToggles.append(btn);
+    });
+  }
+
+  function legendChip(color, label) {
+    var chip = el("span", "legend-chip");
+    var sw = el("span", "legend-swatch");
+    sw.style.background = color;
+    chip.append(sw, document.createTextNode(label));
+    return chip;
+  }
+  function buildBandLegend() {
+    clear(dom.bandLegend);
+    dom.bandLegend.append(el("span", "legend-title", "季节"));
+    SEASON_ORDER.forEach(function (k) { dom.bandLegend.append(legendChip(SEASON_COLORS[k], SEASON_LABELS[k])); });
+    dom.bandLegend.append(el("span", "legend-gap", ""));
+    dom.bandLegend.append(el("span", "legend-title", "天气"));
+    WEATHER_ORDER.forEach(function (k) { dom.bandLegend.append(legendChip(WEATHER_COLORS[k], WEATHER_LABELS[k])); });
+  }
+  function buildPopLegend() {
+    clear(dom.popLegend);
+    CHART1_SERIES.forEach(function (s) { dom.popLegend.append(legendChip(s.color, s.label)); });
+  }
+  function buildTerrainLegend() {
+    clear(dom.terrainLegend);
+    var entries = [
+      [rgbCss(BIOME_RGB.water), "水域"],
+      [rgbCss(BIOME_RGB.sand), "沙滩"],
+      [rgbCss(BIOME_RGB.grass), "草地"],
+      [rgbCss(BIOME_RGB.forest), "森林"],
+      [rgbCss(BIOME_RGB.rock), "岩石"],
+      [rgbCss(FLOOD_RGB), "涨潮淹没"]
+    ];
+    entries.forEach(function (pair) {
+      var item = el("span", "legend-item");
+      var sw = el("span", "terrain-swatch");
+      sw.style.background = pair[0];
+      item.append(sw, document.createTextNode(pair[1]));
+      dom.terrainLegend.append(item);
+    });
+  }
+  function buildKindLegend() {
+    clear(dom.kindLegend);
+    KIND_LEGEND.forEach(function (item) {
+      var wrap = el("span", "legend-item");
+      var cv = el("canvas", "legend-mark");
+      cv.width = 36;
+      cv.height = 36;
+      var ctx = cv.getContext("2d");
+      if (ctx) {
+        ctx.setTransform(2, 0, 0, 2, 0, 0);
+        drawEntityMarker(ctx, item.kind, 9, 9, 5.3, item.sample || {});
+      }
+      wrap.append(cv, el("span", "", item.label));
+      dom.kindLegend.append(wrap);
+    });
+  }
+  function buildFilters() {
+    clear(dom.filters);
+    dom.filters.append(el("span", "filters-label", "图层"));
+    GROUPS.forEach(function (g) {
+      var label = el("label", "filter-chip");
+      var input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = state.filters[g.id] !== false;
+      input.dataset.group = g.id;
+      input.setAttribute("aria-label", "显示或隐藏" + g.label);
+      label.append(input, el("span", "", g.label));
+      var count = el("span", "filter-count", "");
+      count.dataset.count = g.id;
+      label.append(count);
+      dom.filters.append(label);
+    });
+  }
+
+  // =====================================================================
+  // Entity markers (canvas)
+  // =====================================================================
+  function styleOfKind(kind) {
+    return Object.prototype.hasOwnProperty.call(KIND_STYLE, kind) ? KIND_STYLE[kind] : KIND_STYLE._default;
+  }
+  function groupOfKind(kind) {
+    return Object.prototype.hasOwnProperty.call(KIND_GROUP, kind) ? KIND_GROUP[kind] : "other";
+  }
+  function polygonPath(ctx, n, r, rot) {
+    ctx.beginPath();
+    for (var i = 0; i < n; i += 1) {
+      var a = rot + (i * Math.PI * 2) / n;
+      var px = Math.cos(a) * r, py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+  function roundedRectPath(ctx, x, y, w, h, rad) {
+    var r = Math.min(rad, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+  function flamePath(ctx, r) {
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.2);
+    ctx.quadraticCurveTo(r * 0.72, -r * 0.3, r * 0.62, r * 0.25);
+    ctx.quadraticCurveTo(r * 0.56, r * 0.86, 0, r * 0.9);
+    ctx.quadraticCurveTo(-r * 0.56, r * 0.86, -r * 0.62, r * 0.25);
+    ctx.quadraticCurveTo(-r * 0.72, -r * 0.3, 0, -r * 1.2);
+    ctx.closePath();
+  }
+  function drawEntityMarker(ctx, kind, x, y, r, ent, opts) {
+    var st = styleOfKind(kind);
+    var e = ent || {};
+    var fill = st.fill, stroke = st.stroke;
+    if (kind === "campfire" && e.lit === false) { fill = st.offFill; stroke = st.offStroke; }
+    if (kind === "crop" && e.ready === true) { fill = st.readyFill; stroke = st.readyStroke; }
+    var lw = clamp(r * 0.26, 0.9, 2.2);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = stroke;
+    ctx.fillStyle = fill;
+    switch (st.shape) {
+      case "circle":
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (kind === "player" && r >= 3.4) {
+          ctx.fillStyle = "rgba(255,255,255,0.88)";
+          ctx.beginPath();
+          ctx.arc(-r * 0.24, -r * 0.26, r * 0.26, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (kind === "rabbit" && r >= 4) {
+          ctx.fillStyle = fill;
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(0.8, lw * 0.75);
+          for (var ear = -1; ear <= 1; ear += 2) {
+            ctx.beginPath();
+            ctx.ellipse(ear * 0.32 * r, -r * 1.08, r * 0.2, r * 0.52, ear * 0.25, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        break;
+      case "triangle":
+        polygonPath(ctx, 3, r * 1.16, -Math.PI / 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      case "diamond":
+        polygonPath(ctx, 4, r * 1.16, -Math.PI / 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      case "hex":
+        polygonPath(ctx, 6, r * 1.08, Math.PI / 6);
+        ctx.fill();
+        ctx.stroke();
+        if (kind === "iron_rock" && r >= 4) {
+          ctx.fillStyle = "#f97316";
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      case "square": {
+        var s = r * 0.92;
+        if (kind === "crop" && e.ready === true && r >= 4) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(253,224,71,0.35)";
+          ctx.lineWidth = 3;
+          roundedRectPath(ctx, -s - 1.5, -s - 1.5, s * 2 + 3, s * 2 + 3, 3);
+          ctx.stroke();
+          ctx.restore();
+        }
+        roundedRectPath(ctx, -s, -s, s * 2, s * 2, Math.min(2.5, s * 0.3));
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case "bar":
+        ctx.rotate(-0.55);
+        roundedRectPath(ctx, -r * 1.15, -r * 0.42, r * 2.3, r * 0.84, Math.min(1.8, r * 0.4));
+        ctx.fill();
+        ctx.stroke();
+        break;
+      case "cluster": {
+        var pts = [[-0.46, -0.08], [0.16, -0.44], [0.34, 0.34]];
+        for (var ci = 0; ci < pts.length; ci += 1) {
+          ctx.beginPath();
+          ctx.arc(pts[ci][0] * r, pts[ci][1] * r, r * 0.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        break;
+      }
+      case "plus": {
+        var a = r * 0.36, b = r * 1.05;
+        ctx.beginPath();
+        ctx.moveTo(-a, -b); ctx.lineTo(a, -b); ctx.lineTo(a, -a); ctx.lineTo(b, -a);
+        ctx.lineTo(b, a); ctx.lineTo(a, a); ctx.lineTo(a, b); ctx.lineTo(-a, b);
+        ctx.lineTo(-a, a); ctx.lineTo(-b, a); ctx.lineTo(-b, -a); ctx.lineTo(-a, -a);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case "flame":
+        flamePath(ctx, r);
+        ctx.fill();
+        ctx.stroke();
+        if (kind === "campfire" && e.lit !== false && r >= 4.2) {
+          ctx.save();
+          ctx.translate(0, r * 0.24);
+          ctx.scale(0.46, 0.5);
+          flamePath(ctx, r);
+          ctx.fillStyle = "#fde047";
+          ctx.fill();
+          ctx.restore();
+        }
+        break;
+      case "chest":
+        roundedRectPath(ctx, -r, -r * 0.72, r * 2, r * 1.44, Math.min(2.2, r * 0.28));
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "rgba(254,243,199,0.85)";
+        ctx.fillRect(-r * 0.18, -r * 0.04, r * 0.36, r * 0.42);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = Math.max(0.8, lw * 0.7);
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.78, -r * 0.22);
+        ctx.lineTo(r * 0.78, -r * 0.22);
+        ctx.stroke();
+        break;
+      case "bed":
+        roundedRectPath(ctx, -r * 1.05, -r * 0.68, r * 2.1, r * 1.36, Math.min(2, r * 0.3));
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f5f3ff";
+        roundedRectPath(ctx, -r * 0.92, -r * 0.54, r * 0.72, r * 1.08, Math.min(1.4, r * 0.22));
+        ctx.fill();
+        break;
+      case "ring":
+        if (r >= 4) {
+          ctx.strokeStyle = "rgba(216,180,254,0.35)";
+          ctx.lineWidth = Math.max(1.2, r * 0.3);
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#2e1065";
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#e9d5ff";
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case "cross":
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = r * 0.72 + 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.62, -r * 0.62); ctx.lineTo(r * 0.62, r * 0.62);
+        ctx.moveTo(r * 0.62, -r * 0.62); ctx.lineTo(-r * 0.62, r * 0.62);
+        ctx.stroke();
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = r * 0.72;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.62, -r * 0.62); ctx.lineTo(r * 0.62, r * 0.62);
+        ctx.moveTo(r * 0.62, -r * 0.62); ctx.lineTo(-r * 0.62, r * 0.62);
+        ctx.stroke();
+        break;
+      case "star":
+        ctx.beginPath();
+        for (var si = 0; si < 10; si += 1) {
+          var rad = si % 2 === 0 ? r * 1.32 : r * 0.58;
+          var ang = -Math.PI / 2 + (si * Math.PI) / 5;
+          var sx = Math.cos(ang) * rad, sy = Math.sin(ang) * rad;
+          if (si === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      default:
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+    }
+    ctx.restore();
+    if (opts && opts.highlight) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(253,224,71,0.28)";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#fde68a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // =====================================================================
+  // Map rendering
+  // =====================================================================
+  function ensureCanvasSize(canvas) {
+    var rect = canvas.getBoundingClientRect();
+    var w = rect.width, h = rect.height;
+    if (w < 2 || h < 2) return null;
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    var bw = Math.max(1, Math.round(w * dpr));
+    var bh = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.setTransform(bw / w, 0, 0, bh / h, 0, 0);
+    return { ctx: ctx, w: w, h: h };
+  }
+  function getView(spaceId) {
+    if (!state.views[spaceId]) state.views[spaceId] = { zoom: 1, panX: 0, panY: 0 };
+    return state.views[spaceId];
+  }
+  function fitScale(render, w, h) {
+    var fw = Math.max(20, w - MAP_PAD * 2);
+    var fh = Math.max(20, h - MAP_PAD * 2);
+    return Math.max(0.01, Math.min(fw / render.width, fh / render.height));
+  }
+  function computeMapLayout(render, w, h, view) {
+    var fit = fitScale(render, w, h);
+    var tilePx = fit * view.zoom;
+    return {
+      fit: fit,
+      tilePx: tilePx,
+      originX: (w - render.width * tilePx) / 2 + view.panX,
+      originY: (h - render.height * tilePx) / 2 + view.panY
+    };
+  }
+  function clampView(render, view, w, h) {
+    view.zoom = clamp(view.zoom, MIN_ZOOM, MAX_ZOOM);
+    var fit = fitScale(render, w, h);
+    var tilePx = fit * view.zoom;
+    var maxPanX = Math.max(w * 0.6, (render.width * tilePx - w) * 0.5 + w * 0.25);
+    var maxPanY = Math.max(h * 0.6, (render.height * tilePx - h) * 0.5 + h * 0.25);
+    view.panX = clamp(view.panX, -maxPanX, maxPanX);
+    view.panY = clamp(view.panY, -maxPanY, maxPanY);
+  }
+
+  function renderMap() {
+    if (!state.trace) return;
+    var info = currentSpaceInfo();
+    var sample = currentSample();
+    if (!info || !sample) return;
+    var sized = ensureCanvasSize(dom.mapCanvas);
+    if (!sized) return;
+    var ctx = sized.ctx, w = sized.w, h = sized.h;
+    var render = info.render, def = info.def;
+    var view = getView(info.key);
+    var layout = computeMapLayout(render, w, h, view);
+    var tilePx = layout.tilePx;
+    var mapX = layout.originX, mapY = layout.originY;
+    var mapW = render.width * tilePx, mapH = render.height * tilePx;
+    var highTide = sample.tide === "high";
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#081120";
+    ctx.fillRect(0, 0, w, h);
+
+    // Tiles + tide flood overlay
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mapX, mapY, mapW, mapH);
+    ctx.clip();
+    for (var ty = 0; ty < render.height; ty += 1) {
+      for (var tx = 0; tx < render.width; tx += 1) {
+        var idx = ty * render.width + tx;
+        var col = render.colors[idx];
+        if (highTide) {
+          var floodCol = render.floodColors.get(idx);
+          if (floodCol) col = floodCol;
+        }
+        ctx.fillStyle = col;
+        ctx.fillRect(mapX + tx * tilePx, mapY + ty * tilePx, tilePx + 0.6, tilePx + 0.6);
+      }
+    }
+    if (highTide && tilePx >= 6 && render.floodable.length > 0) {
+      ctx.strokeStyle = "rgba(224,242,254,0.38)";
+      ctx.lineWidth = Math.max(1, tilePx * 0.07);
+      ctx.lineCap = "round";
+      for (var fi = 0; fi < render.floodable.length; fi += 1) {
+        var fidx = render.floodable[fi];
+        var ftx = fidx % render.width, fty = Math.floor(fidx / render.width);
+        var px = mapX + ftx * tilePx, py = mapY + fty * tilePx;
+        if (px + tilePx < 0 || py + tilePx < 0 || px > w || py > h) continue;
+        var by = py + tilePx * 0.58;
+        ctx.beginPath();
+        ctx.moveTo(px + tilePx * 0.2, by);
+        ctx.quadraticCurveTo(px + tilePx * 0.35, by - tilePx * 0.16, px + tilePx * 0.5, by);
+        ctx.quadraticCurveTo(px + tilePx * 0.65, by + tilePx * 0.16, px + tilePx * 0.8, by);
+        ctx.stroke();
+      }
+    }
+    if (tilePx >= 14) {
+      ctx.strokeStyle = "rgba(6,12,22,0.16)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (var gx = 1; gx < render.width; gx += 1) {
+        var gxp = Math.round(mapX + gx * tilePx) + 0.5;
+        ctx.moveTo(gxp, mapY);
+        ctx.lineTo(gxp, mapY + mapH);
+      }
+      for (var gy = 1; gy < render.height; gy += 1) {
+        var gyp = Math.round(mapY + gy * tilePx) + 0.5;
+        ctx.moveTo(mapX, gyp);
+        ctx.lineTo(mapX + mapW, gyp);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = "rgba(148,163,184,0.42)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mapX + 0.5, mapY + 0.5, Math.max(0, mapW - 1), Math.max(0, mapH - 1));
+
+    // Entities
+    var rBase = clamp(tilePx * 0.38, 2.2, 12);
+    var groupCounts = { players: 0, animals: 0, resources: 0, structures: 0, other: 0 };
+    var spaceEntityCount = 0;
+    var items = [];
+    for (var ei = 0; ei < sample.entities.length; ei += 1) {
+      var ent = sample.entities[ei];
+      if (ent.space !== info.key) continue;
+      spaceEntityCount += 1;
+      var grp = groupOfKind(ent.kind);
+      groupCounts[grp] += 1;
+      if (!state.filters[grp]) continue;
+      var st = styleOfKind(ent.kind);
+      var sx = mapX + ent.x * tilePx, sy = mapY + ent.y * tilePx;
+      if (sx < -40 || sy < -40 || sx > w + 40 || sy > h + 40) continue;
+      items.push({ e: ent, st: st, grp: grp, sx: sx, sy: sy, r: Math.max(2, rBase * st.size) });
+    }
+    items.sort(function (a, b) { return (a.st.priority - b.st.priority) || (a.e.id - b.e.id); });
+
+    var hoveredId = state.hoverEntityId;
+    var hoveredStillVisible = false;
+    for (var di = 0; di < items.length; di += 1) {
+      var it = items[di];
+      var isHover = hoveredId !== null && it.e.id === hoveredId;
+      if (isHover) hoveredStillVisible = true;
+      drawEntityMarker(ctx, it.e.kind, it.sx, it.sy, it.r, it.e, { highlight: isHover });
+    }
+    if (hoveredId !== null && !hoveredStillVisible) {
+      state.hoverEntityId = null;
+      hideTipEl(dom.mapTooltip);
+    }
+    if (tilePx >= LABEL_MIN_TILE_PX) {
+      ctx.save();
+      ctx.font = "600 " + Math.round(clamp(rBase * 1.25, 10, 13)) + "px " + FONT_STACK;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      for (var li = 0; li < items.length; li += 1) {
+        var lit = items[li];
+        if (!LABEL_KINDS[lit.e.kind]) continue;
+        var label = kindLabel(lit.e.kind) + " #" + lit.e.id;
+        var ly = lit.sy - lit.r - 4;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(4,10,20,0.85)";
+        ctx.strokeText(label, lit.sx, ly);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(label, lit.sx, ly);
+      }
+      ctx.restore();
+    }
+    state.mapRenderList = items;
+
+    // Filter counts
+    var countNodes = dom.filters.querySelectorAll("[data-count]");
+    for (var ci = 0; ci < countNodes.length; ci += 1) {
+      var gid = countNodes[ci].dataset.count;
+      countNodes[ci].textContent = String(groupCounts[gid] || 0);
+    }
+
+    // Labels & badges
+    dom.regionLabel.textContent = def.name + " · " + def.width + "×" + def.height + " 格 · " +
+      spaceEntityCount + " 个实体" + (highTide && render.floodable.length > 0 ? " · 淹没 " + render.floodable.length + " 格" : "");
+    if (sample.tide === "high") {
+      dom.mapTideBadge.className = "map-overlay-badge tide-high";
+      dom.mapTideBadge.textContent = render.floodable.length > 0
+        ? "涨潮 · 淹没 " + render.floodable.length + " 格"
+        : "涨潮 · 本区域无淹没格";
+    } else if (sample.tide === "low") {
+      dom.mapTideBadge.className = "map-overlay-badge tide-low";
+      dom.mapTideBadge.textContent = "退潮 · 沙滩露出";
+    } else {
+      dom.mapTideBadge.className = "map-overlay-badge";
+      dom.mapTideBadge.textContent = "潮汐未知";
+    }
+    dom.zoomLabel.textContent = view.zoom.toFixed(1) + "×";
+  }
+
+  function hideTipEl(tip) { if (tip) tip.classList.add("hidden"); }
+  function hideAllTooltips() {
+    hideTipEl(dom.mapTooltip);
+    hideTipEl(dom.bandTip);
+    hideTipEl(dom.popTip);
+    hideTipEl(dom.resTip);
+  }
+  function hideMapTooltip() { hideTipEl(dom.mapTooltip); }
+  function clearMapHover() {
+    state.hoverEntityId = null;
+    hideTipEl(dom.mapTooltip);
+  }
+  function positionTipRelative(wrap, tip, cx, cy) {
+    var wr = wrap.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var left = cx + 14;
+    if (left + tw > wr.width - 6) left = cx - tw - 14;
+    left = clamp(left, 6, Math.max(6, wr.width - tw - 6));
+    var top = cy + 16;
+    if (top + th > wr.height - 6) top = cy - th - 16;
+    top = clamp(top, 6, Math.max(6, wr.height - th - 6));
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(top) + "px";
+  }
+  function tipRow(key, value) {
+    var row = el("div", "tip-row");
+    row.append(el("span", "tip-k", key), el("span", "tip-v", value));
+    return row;
+  }
+  function showMapTooltip(ent, cx, cy) {
+    var tip = dom.mapTooltip;
+    clear(tip);
+    var title = el("div", "tip-title");
+    title.append(el("span", "", "#" + ent.id + " · " + kindLabel(ent.kind)), el("span", "tip-sub", ent.kind));
+    tip.append(title);
+    var sp = state.trace.spaces[ent.space];
+    tip.append(tipRow("区域 space", (sp ? sp.name + " " : "") + "(" + ent.space + ")"));
+    tip.append(tipRow("坐标 x, y", "(" + fmtCoord(ent.x) + ", " + fmtCoord(ent.y) + ")"));
+    if (ent.hp !== undefined) tip.append(tipRow("生命 hp", fmtValue(ent.hp)));
+    if (ent.remaining !== undefined) tip.append(tipRow("剩余 remaining", fmtValue(ent.remaining)));
+    if (ent.lit !== undefined) tip.append(tipRow("点燃 lit", ent.lit ? "是" : "否"));
+    if (ent.ready !== undefined) tip.append(tipRow("成熟 ready", ent.ready ? "是" : "否"));
+    tip.classList.remove("hidden");
+    positionTipRelative(dom.mapWrap, tip, cx, cy);
+  }
+
+  function updateMapHover(ev) {
+    if (!state.trace) return;
+    var list = state.mapRenderList;
+    var rect = dom.mapCanvas.getBoundingClientRect();
+    var mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    var best = null, bestD = Infinity;
+    for (var i = 0; i < list.length; i += 1) {
+      var item = list[i];
+      var d = Math.hypot(mx - item.sx, my - item.sy);
+      var threshold = Math.max(10, item.r + 5);
+      // list is sorted by draw priority ascending, so on ties the entity drawn on top wins
+      if (d <= threshold && d <= bestD) { best = item; bestD = d; }
+    }
+    var wrapRect = dom.mapWrap.getBoundingClientRect();
+    var cx = ev.clientX - wrapRect.left, cy = ev.clientY - wrapRect.top;
+    if (!best) {
+      if (state.hoverEntityId !== null) {
+        state.hoverEntityId = null;
+        renderMap();
+      }
+      hideTipEl(dom.mapTooltip);
+      return;
+    }
+    if (state.hoverEntityId !== best.e.id) {
+      state.hoverEntityId = best.e.id;
+      renderMap();
+    }
+    showMapTooltip(best.e, cx, cy);
+  }
+  function applyZoom(factor, mx, my) {
+    var info = currentSpaceInfo();
+    if (!info) return;
+    var rect = dom.mapCanvas.getBoundingClientRect();
+    var w = rect.width, h = rect.height;
+    if (w < 2 || h < 2) return;
+    var view = getView(info.key);
+    var render = info.render;
+    var before = computeMapLayout(render, w, h, view);
+    var worldX = (mx - before.originX) / before.tilePx;
+    var worldY = (my - before.originY) / before.tilePx;
+    var nextZoom = clamp(view.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    if (nextZoom === view.zoom) return;
+    view.zoom = nextZoom;
+    var fit = fitScale(render, w, h);
+    var tilePx = fit * view.zoom;
+    view.panX = mx - worldX * tilePx - (w - render.width * tilePx) / 2;
+    view.panY = my - worldY * tilePx - (h - render.height * tilePx) / 2;
+    clampView(render, view, w, h);
+    clearMapHover();
+    renderMap();
+  }
+  function zoomMapBy(factor) {
+    if (!state.trace) return;
+    var rect = dom.mapCanvas.getBoundingClientRect();
+    applyZoom(factor, rect.width / 2, rect.height / 2);
+  }
+  function resetMapView() {
+    var info = currentSpaceInfo();
+    if (!info) return;
+    state.views[info.key] = { zoom: 1, panX: 0, panY: 0 };
+    clearMapHover();
+    renderMap();
+  }
+  function onMapWheel(ev) {
+    if (!state.trace) return;
+    ev.preventDefault();
+    var rect = dom.mapCanvas.getBoundingClientRect();
+    var dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+    var factor = clamp(Math.exp(-dy * 0.0015), 0.5, 2);
+    applyZoom(factor, ev.clientX - rect.left, ev.clientY - rect.top);
+  }
+  function onMapPointerDown(ev) {
+    if (!state.trace) return;
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    var info = currentSpaceInfo();
+    if (!info) return;
+    var view = getView(info.key);
+    state.drag = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      panX: view.panX,
+      panY: view.panY,
+      moved: false
+    };
+    try { dom.mapCanvas.setPointerCapture(ev.pointerId); } catch (err) { /* ignore */ }
+    dom.mapCanvas.classList.add("dragging");
+    hideTipEl(dom.mapTooltip);
+    ev.preventDefault();
+  }
+  function onMapPointerMove(ev) {
+    if (!state.trace) return;
+    if (state.drag && ev.pointerId === state.drag.pointerId) {
+      var dx = ev.clientX - state.drag.startX, dy = ev.clientY - state.drag.startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) state.drag.moved = true;
+      if (state.drag.moved) {
+        var info = currentSpaceInfo();
+        if (!info) return;
+        var rect = dom.mapCanvas.getBoundingClientRect();
+        var view = getView(info.key);
+        view.panX = state.drag.panX + dx;
+        view.panY = state.drag.panY + dy;
+        clampView(info.render, view, rect.width, rect.height);
+        state.hoverEntityId = null;
+        hideTipEl(dom.mapTooltip);
+        renderMap();
+      }
+      return;
+    }
+    updateMapHover(ev);
+  }
+  function onMapPointerUp(ev) {
+    if (!state.drag || ev.pointerId !== state.drag.pointerId) return;
+    var d = state.drag;
+    state.drag = null;
+    dom.mapCanvas.classList.remove("dragging");
+    try {
+      if (dom.mapCanvas.hasPointerCapture(ev.pointerId)) dom.mapCanvas.releasePointerCapture(ev.pointerId);
+    } catch (err) { /* ignore */ }
+    if (!d.moved && ev.type === "pointerup") updateMapHover(ev);
+  }
+  function onMapPointerLeave() {
+    if (state.drag) return;
+    if (state.hoverEntityId !== null) {
+      state.hoverEntityId = null;
+      renderMap();
+    }
+    hideTipEl(dom.mapTooltip);
+  }
+
+  // =====================================================================
+  // Statistics panel
+  // =====================================================================
+  function renderStats() {
+    if (!state.trace) return;
+    var sample = currentSample();
+    if (!sample) return;
+    var clock = formatClock(sample.timeOfDay);
+    dom.statsSub.textContent = "采样 #" + sample.sampleIndex + " · tick " + sample.tick + " · 第 " + sample.day + " 天 " + clock;
+
+    var cards = [
+      { k: "时间", v: clock, cls: "mono" },
+      { k: "天数", v: "第 " + sample.day + " 天", cls: "mono" },
+      { k: "季节", v: seasonLabel(sample.season), cls: "season-" + sample.season },
+      { k: "天气", v: weatherLabel(sample.weather), cls: "weather-" + sample.weather },
+      { k: "潮汐", v: tideLabel(sample.tide), cls: "tide-" + sample.tide },
+      { k: "存活玩家", v: fmtValue(sample.playersAlive), cls: "mono" },
+      { k: "累计死亡", v: fmtValue(sample.deaths), cls: "mono" },
+      { k: "实体总数", v: fmtValue(sample.entityTotal), cls: "mono" },
+      { k: "性能", v: sample.msPerTick === null ? "—" : sample.msPerTick.toFixed(2) + " ms/tick", cls: "small" }
+    ];
+    dom.statCards.replaceChildren.apply(dom.statCards, cards.map(function (c) {
+      var card = el("div", "stat-card");
+      card.append(el("div", "stat-k", c.k), el("div", "stat-v " + c.cls, c.v));
+      return card;
+    }));
+
+    // Population table
+    var spaces = spaceEntries();
+    var table = el("table", "data-table");
+    var thead = document.createElement("thead");
+    var headRow = document.createElement("tr");
+    ["种群", "总计"].forEach(function (h) { headRow.append(el("th", "", h)); });
+    spaces.forEach(function (sp) { headRow.append(el("th", "", sp.def.name)); });
+    thead.append(headRow);
+    var tbody = document.createElement("tbody");
+    var popRows = [
+      { kind: "rabbit", label: "野兔", color: "#f1f5f9" },
+      { kind: "boar", label: "野猪", color: "#f59e0b" },
+      { kind: "wolf", label: "狼", color: "#ef4444" },
+      { kind: "player", label: "玩家", color: "#22d3ee" }
+    ];
+    popRows.forEach(function (pr) {
+      var tr = document.createElement("tr");
+      var nameCell = document.createElement("td");
+      var dot = el("span", "kind-dot");
+      dot.style.background = pr.color;
+      nameCell.append(dot, document.createTextNode(pr.label));
+      tr.append(nameCell, el("td", "", fmtValue(countKindOverall(sample, pr.kind))));
+      spaces.forEach(function (sp) {
+        tr.append(el("td", "", fmtValue(countKindInSpace(sample, pr.kind, sp.key))));
+      });
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    dom.popTable.replaceChildren(table);
+
+    // Resources
+    clear(dom.resourceList);
+    var resKeys = orderedResources(sample.resources);
+    if (resKeys.length === 0) {
+      dom.resourceList.append(el("div", "placeholder", "无资源数据"));
+    } else {
+      resKeys.forEach(function (key) {
+        var r = sample.resources[key];
+        // remaining = resource units left (sum of ResourceNode.remaining); total = node count.
+        var peak = state.trace.resourcePeaks[key] || 0;
+        var ratio = peak > 0 ? clamp(r.remaining / peak, 0, 1) : (r.remaining > 0 ? 1 : 0);
+        var row = el("div", "res-row");
+        var name = el("div", "res-name", resourceLabel(key));
+        name.title = key + " · 剩余 " + fmtValue(r.remaining) + " 单位 / 节点总数 " + fmtValue(r.total) +
+          " · 耗尽 " + fmtValue(r.depleted) + " · 时间线峰值 " + fmtValue(peak);
+        var bar = el("div", "res-bar");
+        var fillBar = el("div", "res-bar-fill" + (ratio < 0.3 ? " bad" : (ratio < 0.6 ? " warn" : "")));
+        fillBar.style.width = Math.round(ratio * 100) + "%";
+        bar.append(fillBar);
+        var val = el("div", "res-val");
+        val.append(document.createTextNode("剩余 "), el("b", "", fmtValue(r.remaining)),
+          document.createTextNode(" 单位 / 总数 " + fmtValue(r.total) + " · 耗尽 "));
+        val.append(el("span", "res-dep" + (r.depleted > 0 ? " has" : ""), fmtValue(r.depleted)));
+        row.append(name, bar, val);
+        dom.resourceList.append(row);
+      });
+    }
+
+    // Other entity counts
+    clear(dom.otherCounts);
+    var excluded = { rabbit: true, boar: true, wolf: true, player: true };
+    RESOURCE_KINDS.forEach(function (k) { excluded[k] = true; });
+    var otherMap = {};
+    Object.keys(sample.counts).forEach(function (k) {
+      if (excluded[k]) return;
+      otherMap[k] = sample.counts[k];
+    });
+    var entityKindCounts = {};
+    sample.entities.forEach(function (e) {
+      if (excluded[e.kind]) return;
+      if (!Object.prototype.hasOwnProperty.call(sample.counts, e.kind)) {
+        entityKindCounts[e.kind] = (entityKindCounts[e.kind] || 0) + 1;
+      }
+    });
+    Object.keys(entityKindCounts).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(otherMap, k)) otherMap[k] = entityKindCounts[k];
+    });
+    var otherOrder = ["campfire", "chest", "wall", "bed", "portal", "trader", "crop", "corpse"];
+    var otherKeys = Object.keys(otherMap).filter(function (k) { return (otherMap[k] || 0) > 0; });
+    otherKeys.sort(function (a, b) {
+      var ia = otherOrder.indexOf(a), ib = otherOrder.indexOf(b);
+      if (ia === -1 && ib === -1) return a.localeCompare(b);
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+    if (otherKeys.length === 0) {
+      dom.otherCounts.append(el("div", "placeholder", "无其他实体"));
+    } else {
+      otherKeys.forEach(function (k) {
+        var chip = el("span", "count-chip");
+        chip.append(document.createTextNode(kindLabel(k)), el("b", "", fmtValue(otherMap[k])));
+        dom.otherCounts.append(chip);
+      });
+    }
+  }
+
+  // =====================================================================
+  // Charts
+  // =====================================================================
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    var exp = Math.pow(10, Math.floor(Math.log10(v)));
+    var f = v / exp;
+    var steps = [1, 2, 3, 4, 5, 6, 8, 10];
+    for (var i = 0; i < steps.length; i += 1) {
+      if (f <= steps[i] + 1e-9) return steps[i] * exp;
+    }
+    return 10 * exp;
+  }
+  function pickXTicks(n, plotW) {
+    if (n <= 1) return [0];
+    var maxTicks = Math.max(2, Math.floor(plotW / 52));
+    if (n <= maxTicks) {
+      var all = [];
+      for (var i = 0; i < n; i += 1) all.push(i);
+      return all;
+    }
+    var out = [];
+    var seen = new Set();
+    var step = (n - 1) / (maxTicks - 1);
+    for (var k = 0; k < maxTicks; k += 1) {
+      var idx = Math.round(k * step);
+      if (!seen.has(idx)) { seen.add(idx); out.push(idx); }
+    }
+    if (!seen.has(n - 1)) out.push(n - 1);
+    return out;
+  }
+  function seriesValues(series, chartKey) {
+    var data = state.trace.seriesData;
+    if (chartKey === "pop") return data[series.id] || [];
+    if (series.id === "deaths") return data.deaths;
+    if (series.id === "remaining") return data.remaining;
+    if (series.id === "depleted") return data.depleted;
+    if (series.resource) return data.res[series.resource] || [];
+    return [];
+  }
+  function activeSeriesFor(chartKey) {
+    if (!state.trace) return [];
+    if (chartKey === "pop") {
+      return CHART1_SERIES.map(function (s) {
+        return { id: s.id, label: s.label, color: s.color, values: state.trace.seriesData[s.id] || [] };
+      });
+    }
+    var out = [];
+    chart2Series().forEach(function (s) {
+      if (state.chart2[s.id] !== true) return;
+      out.push({ id: s.id, label: s.label, color: s.color, values: seriesValues(s, "res") });
+    });
+    return out;
+  }
+  function drawChart(chartKey) {
+    var canvas = chartKey === "pop" ? dom.popCanvas : dom.resCanvas;
+    var sized = ensureCanvasSize(canvas);
+    if (!sized || !state.trace) return;
+    var ctx = sized.ctx, w = sized.w, h = sized.h;
+    ctx.clearRect(0, 0, w, h);
+    var m = CHART_MARGIN;
+    var plotW = w - m.l - m.r, plotH = h - m.t - m.b;
+    chartGeom[chartKey] = null;
+    if (plotW < 30 || plotH < 30) return;
+    var trace = state.trace, samples = trace.samples, n = samples.length;
+    chartGeom[chartKey] = { l: m.l, t: m.t, plotW: plotW, plotH: plotH, n: n };
+    var active = activeSeriesFor(chartKey);
+    var maxVal = 0;
+    active.forEach(function (s) {
+      for (var i = 0; i < n; i += 1) {
+        var v = s.values[i];
+        if (Number.isFinite(v) && v > maxVal) maxVal = v;
+      }
+    });
+    var yMax = active.length ? niceMax(maxVal) : 1;
+    function xAt(i) { return n <= 1 ? m.l + plotW / 2 : m.l + (i / (n - 1)) * plotW; }
+    function yAt(v) { return m.t + plotH * (1 - clamp(v, 0, yMax) / yMax); }
+
+    // Grid + y labels
+    ctx.font = "11px " + FONT_STACK;
+    ctx.textBaseline = "middle";
+    for (var k = 0; k <= 4; k += 1) {
+      var val = (yMax * k) / 4;
+      var gy = Math.round(yAt(val)) + 0.5;
+      ctx.strokeStyle = k === 0 ? "rgba(148,163,184,0.28)" : "rgba(148,163,184,0.11)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(m.l, gy);
+      ctx.lineTo(m.l + plotW, gy);
+      ctx.stroke();
+      ctx.fillStyle = "#7f92b3";
+      ctx.textAlign = "right";
+      ctx.fillText(formatAxisValue(val), m.l - 8, yAt(val));
+    }
+    // X labels
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7f92b3";
+    pickXTicks(n, plotW).forEach(function (idx) {
+      var lx = clamp(xAt(idx), m.l + 8, m.l + plotW - 8);
+      ctx.fillText("#" + samples[idx].sampleIndex, lx, m.t + plotH + 14);
+    });
+
+    // Selected sample marker line
+    var selX = xAt(state.index);
+    ctx.strokeStyle = "rgba(251,191,36,0.72)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(selX, m.t);
+    ctx.lineTo(selX, m.t + plotH);
+    ctx.stroke();
+
+    var hoverIdx = state.chartHover[chartKey];
+    if (active.length === 0) {
+      ctx.fillStyle = "#7f92b3";
+      ctx.textAlign = "center";
+      ctx.font = "12px " + FONT_STACK;
+      ctx.fillText("未选择数据系列", m.l + plotW / 2, m.t + plotH / 2);
+    }
+    var showPoints = n <= 80;
+    active.forEach(function (s) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (var i = 0; i < n; i += 1) {
+        var x = xAt(i), y = yAt(s.values[i] || 0);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = s.color;
+      if (showPoints) {
+        for (var p = 0; p < n; p += 1) {
+          if (p === state.index) continue;
+          ctx.beginPath();
+          ctx.arc(xAt(p), yAt(s.values[p] || 0), 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (hoverIdx !== null && hoverIdx !== state.index && hoverIdx >= 0 && hoverIdx < n) {
+        ctx.beginPath();
+        ctx.arc(xAt(hoverIdx), yAt(s.values[hoverIdx] || 0), 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Selected sample point
+      ctx.beginPath();
+      ctx.arc(selX, yAt(s.values[state.index] || 0), 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = s.color;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = "#07101f";
+      ctx.stroke();
+    });
+    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
+      var hx = xAt(hoverIdx);
+      ctx.strokeStyle = "rgba(255,255,255,0.30)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, m.t);
+      ctx.lineTo(hx, m.t + plotH);
+      ctx.stroke();
+      active.forEach(function (s) {
+        ctx.beginPath();
+        ctx.arc(hx, yAt(s.values[hoverIdx] || 0), 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = s.color;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = "#07101f";
+        ctx.stroke();
+      });
+    }
+  }
+
+  function drawBand() {
+    var sized = ensureCanvasSize(dom.bandCanvas);
+    if (!sized || !state.trace) return;
+    var ctx = sized.ctx, w = sized.w, h = sized.h;
+    ctx.clearRect(0, 0, w, h);
+    var l = CHART_MARGIN.l, r = CHART_MARGIN.r;
+    var plotW = w - l - r;
+    bandGeom = null;
+    if (plotW < 30) return;
+    var trace = state.trace, samples = trace.samples, n = samples.length;
+    bandGeom = { l: l, t: 0, plotW: plotW, plotH: Math.max(8, h - 8), n: n };
+    var top = 5, rowH = 12, gap = 5;
+    function xAt(t) { return n <= 1 ? l + plotW / 2 : l + (t / (n - 1)) * plotW; }
+    ctx.font = "11px " + FONT_STACK;
+    ctx.fillStyle = "#7f92b3";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText("季节", l - 8, top + rowH / 2);
+    ctx.fillText("天气", l - 8, top + rowH + gap + rowH / 2);
+    for (var i = 0; i < n; i += 1) {
+      var s = samples[i];
+      var x0 = n <= 1 ? l : clamp(xAt(i - 0.5), l, l + plotW);
+      var x1 = n <= 1 ? l + plotW : clamp(xAt(i + 0.5), l, l + plotW);
+      var sw = Math.max(1, x1 - x0);
+      ctx.fillStyle = Object.prototype.hasOwnProperty.call(SEASON_COLORS, s.season) ? SEASON_COLORS[s.season] : UNKNOWN_COLOR;
+      ctx.fillRect(x0, top, sw, rowH);
+      ctx.fillStyle = Object.prototype.hasOwnProperty.call(WEATHER_COLORS, s.weather) ? WEATHER_COLORS[s.weather] : UNKNOWN_COLOR;
+      ctx.fillRect(x0, top + rowH + gap, sw, rowH);
+      if (sw >= 16) {
+        ctx.fillStyle = "#081120";
+        ctx.textAlign = "center";
+        ctx.font = "700 9px " + FONT_STACK;
+        ctx.fillText(SEASON_SHORT[s.season] || "?", x0 + sw / 2, top + rowH / 2 + 0.5);
+        ctx.fillText(WEATHER_SHORT[s.weather] || "?", x0 + sw / 2, top + rowH + gap + rowH / 2 + 0.5);
+      }
+      if (i > 0) {
+        ctx.strokeStyle = "rgba(7,12,22,0.5)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 0.5, top);
+        ctx.lineTo(x0 + 0.5, top + rowH * 2 + gap);
+        ctx.stroke();
+      }
+    }
+    var selX = xAt(state.index);
+    ctx.strokeStyle = "#fbbf24";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(selX, 1);
+    ctx.lineTo(selX, top + rowH * 2 + gap + 1);
+    ctx.stroke();
+    var hover = state.chartHover.band;
+    if (hover !== null && hover >= 0 && hover < n) {
+      var hx = xAt(hover);
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, 1);
+      ctx.lineTo(hx, top + rowH * 2 + gap + 1);
+      ctx.stroke();
+    }
+  }
+
+  function nearestSampleIndex(geom, mx) {
+    if (!geom || !geom.n) return 0;
+    if (geom.n <= 1) return 0;
+    var t = clamp((mx - geom.l) / geom.plotW, 0, 1);
+    return clamp(Math.round(t * (geom.n - 1)), 0, geom.n - 1);
+  }
+  function showChartTip(chartKey, idx, clientX, clientY) {
+    if (!state.trace) return;
+    var sample = state.trace.samples[idx];
+    if (!sample) return;
+    var wrap = chartKey === "pop" ? dom.popWrap : dom.resWrap;
+    var tip = chartKey === "pop" ? dom.popTip : dom.resTip;
+    clear(tip);
+    var title = el("div", "tip-title");
+    title.append(el("span", "", "采样 #" + sample.sampleIndex), el("span", "tip-sub", "tick " + sample.tick + " · 第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)));
+    tip.append(title);
+    var rows = activeSeriesFor(chartKey);
+    if (rows.length === 0) tip.append(el("div", "tip-empty", "未选择数据系列"));
+    rows.forEach(function (s) {
+      var row = el("div", "tip-row");
+      var left = el("span", "tip-left");
+      var dot = el("span", "tip-dot");
+      dot.style.background = s.color;
+      left.append(dot, document.createTextNode(s.label));
+      row.append(left, el("span", "tip-val", fmtValue(s.values[idx] === undefined ? 0 : s.values[idx])));
+      tip.append(row);
+    });
+    tip.classList.remove("hidden");
+    var wr = wrap.getBoundingClientRect();
+    positionTipRelative(wrap, tip, clientX - wr.left, clientY - wr.top);
+  }
+  function showBandTip(idx, clientX, clientY) {
+    if (!state.trace) return;
+    var sample = state.trace.samples[idx];
+    if (!sample) return;
+    var tip = dom.bandTip;
+    clear(tip);
+    var title = el("div", "tip-title");
+    title.append(el("span", "", "采样 #" + sample.sampleIndex), el("span", "tip-sub", "第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)));
+    tip.append(title);
+    [["季节", seasonLabel(sample.season), SEASON_COLORS[sample.season]],
+     ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]],
+     ["潮汐", tideLabel(sample.tide), null]].forEach(function (entry) {
+      var row = el("div", "tip-row");
+      var left = el("span", "tip-left");
+      if (entry[2]) {
+        var dot = el("span", "tip-dot");
+        dot.style.background = entry[2];
+        left.append(dot);
+      }
+      left.append(document.createTextNode(entry[0]));
+      row.append(left, el("span", "tip-val", entry[1]));
+      tip.append(row);
+    });
+    tip.classList.remove("hidden");
+    var wr = dom.bandWrap.getBoundingClientRect();
+    positionTipRelative(dom.bandWrap, tip, clientX - wr.left, clientY - wr.top);
+  }
+  function bindChartEvents(canvas, chartKey) {
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!state.trace) return;
+      var geom = chartGeom[chartKey];
+      if (!geom || !geom.n) return;
+      var rect = canvas.getBoundingClientRect();
+      var idx = nearestSampleIndex(geom, ev.clientX - rect.left);
+      state.chartHover[chartKey] = idx;
+      drawChart(chartKey);
+      showChartTip(chartKey, idx, ev.clientX, ev.clientY);
+    });
+    canvas.addEventListener("pointerleave", function () {
+      if (!state.trace) return;
+      state.chartHover[chartKey] = null;
+      hideTipEl(chartKey === "pop" ? dom.popTip : dom.resTip);
+      drawChart(chartKey);
+    });
+    canvas.addEventListener("click", function (ev) {
+      if (!state.trace) return;
+      var geom = chartGeom[chartKey];
+      if (!geom || !geom.n) return;
+      var rect = canvas.getBoundingClientRect();
+      var idx = nearestSampleIndex(geom, ev.clientX - rect.left);
+      if (idx !== state.index) setIndex(idx);
+    });
+  }
+  function bindBandEvents() {
+    var canvas = dom.bandCanvas;
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!state.trace || !bandGeom || !bandGeom.n) return;
+      var rect = canvas.getBoundingClientRect();
+      var idx = nearestSampleIndex(bandGeom, ev.clientX - rect.left);
+      state.chartHover.band = idx;
+      drawBand();
+      showBandTip(idx, ev.clientX, ev.clientY);
+    });
+    canvas.addEventListener("pointerleave", function () {
+      if (!state.trace) return;
+      state.chartHover.band = null;
+      hideTipEl(dom.bandTip);
+      drawBand();
+    });
+    canvas.addEventListener("click", function (ev) {
+      if (!state.trace || !bandGeom || !bandGeom.n) return;
+      var rect = canvas.getBoundingClientRect();
+      var idx = nearestSampleIndex(bandGeom, ev.clientX - rect.left);
+      if (idx !== state.index) setIndex(idx);
+    });
+  }
+
+  function renderAll() {
+    if (!state.trace) return;
+    renderToolbar();
+    renderMap();
+    renderStats();
+    drawBand();
+    drawChart("pop");
+    drawChart("res");
+  }
+  function renderCanvases() {
+    if (!state.trace) return;
+    renderMap();
+    drawBand();
+    drawChart("pop");
+    drawChart("res");
+  }
+
+  // =====================================================================
+  // Drag & drop + file input
+  // =====================================================================
+  var dragDepth = 0;
+  function hasFiles(ev) {
+    var dt = ev.dataTransfer;
+    if (!dt) return false;
+    if (dt.types) {
+      for (var i = 0; i < dt.types.length; i += 1) if (dt.types[i] === "Files") return true;
+    }
+    return false;
+  }
+  function showDropOverlay(show) {
+    dom.dropOverlay.classList.toggle("visible", !!show);
+  }
+  function resetDrag() {
+    dragDepth = 0;
+    showDropOverlay(false);
+  }
+  window.addEventListener("dragenter", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    dragDepth += 1;
+    showDropOverlay(true);
+  });
+  window.addEventListener("dragover", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+    showDropOverlay(true);
+  });
+  window.addEventListener("dragleave", function (ev) {
+    if (!hasFiles(ev)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) showDropOverlay(false);
+  });
+  window.addEventListener("drop", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    resetDrag();
+    var files = ev.dataTransfer && ev.dataTransfer.files;
+    if (files && files.length > 0) loadFile(files[0]);
+  });
+  window.addEventListener("dragend", resetDrag);
+
+  // =====================================================================
+  // Keyboard + control events
+  // =====================================================================
+  function onKeyDown(ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    var target = ev.target;
+    var tag = target && target.tagName ? target.tagName.toUpperCase() : "";
+    var typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (target && target.isContentEditable === true);
+    if (typing) return;
+    if (ev.code === "Space" || ev.key === " ") {
+      if (tag === "BUTTON" || tag === "A") return; // let native button activation handle it
+      if (ev.repeat) return;
+      ev.preventDefault();
+      togglePlay();
+    } else if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      stepSample(-1);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      stepSample(1);
+    }
+  }
+
+  function wireEvents() {
+    dom.btnLoad.addEventListener("click", openFilePicker);
+    dom.emptyPick.addEventListener("click", openFilePicker);
+    dom.statusPick.addEventListener("click", openFilePicker);
+    dom.statusClose.addEventListener("click", hideStatus);
+    dom.fileInput.addEventListener("change", function () {
+      var files = dom.fileInput.files;
+      var file = files && files.length > 0 ? files[0] : null;
+      dom.fileInput.value = "";
+      if (file) loadFile(file);
+    });
+
+    dom.playBtn.addEventListener("click", togglePlay);
+    dom.prevBtn.addEventListener("click", function () { stepSample(-1); });
+    dom.nextBtn.addEventListener("click", function () { stepSample(1); });
+    dom.timeline.addEventListener("input", function () {
+      if (!state.trace) return;
+      setIndex(Number(dom.timeline.value));
+    });
+    dom.speed.addEventListener("change", function () { setSpeed(dom.speed.value); });
+
+    dom.zoomIn.addEventListener("click", function () { zoomMapBy(1.25); });
+    dom.zoomOut.addEventListener("click", function () { zoomMapBy(0.8); });
+    dom.zoomReset.addEventListener("click", resetMapView);
+
+    var mapCanvas = dom.mapCanvas;
+    mapCanvas.addEventListener("wheel", onMapWheel, { passive: false });
+    mapCanvas.addEventListener("pointerdown", onMapPointerDown);
+    mapCanvas.addEventListener("pointermove", onMapPointerMove);
+    mapCanvas.addEventListener("pointerup", onMapPointerUp);
+    mapCanvas.addEventListener("pointercancel", onMapPointerUp);
+    mapCanvas.addEventListener("pointerleave", onMapPointerLeave);
+
+    dom.filters.addEventListener("change", function (ev) {
+      var target = ev.target;
+      if (!target || !target.dataset || !target.dataset.group) return;
+      state.filters[target.dataset.group] = !!target.checked;
+      clearMapHover();
+      renderMap();
+    });
+    dom.resToggles.addEventListener("click", function (ev) {
+      var target = ev.target;
+      var btn = target && target.closest ? target.closest("button[data-series]") : null;
+      if (!btn || !state.trace) return;
+      var id = btn.dataset.series;
+      state.chart2[id] = !state.chart2[id];
+      btn.setAttribute("aria-pressed", state.chart2[id] ? "true" : "false");
+      state.chartHover.res = null;
+      hideTipEl(dom.resTip);
+      drawChart("res");
+    });
+
+    bindChartEvents(dom.popCanvas, "pop");
+    bindChartEvents(dom.resCanvas, "res");
+    bindBandEvents();
+    window.addEventListener("keydown", onKeyDown);
+
+    if (typeof ResizeObserver === "function") {
+      var roMap = new ResizeObserver(function () { if (state.trace) renderMap(); });
+      roMap.observe(dom.mapWrap);
+      var roBand = new ResizeObserver(function () { if (state.trace) drawBand(); });
+      roBand.observe(dom.bandWrap);
+      var roPop = new ResizeObserver(function () { if (state.trace) drawChart("pop"); });
+      roPop.observe(dom.popWrap);
+      var roRes = new ResizeObserver(function () { if (state.trace) drawChart("res"); });
+      roRes.observe(dom.resWrap);
+    }
+    window.addEventListener("resize", renderCanvases);
+  }
+
+  // =====================================================================
+  // Init
+  // =====================================================================
+  function watchDevicePixelRatio() {
+    if (typeof window.matchMedia !== "function") return;
+    var mq;
+    try {
+      mq = window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+    } catch (err) { return; }
+    var onChange = function () {
+      renderCanvases();
+      watchDevicePixelRatio();
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onChange, { once: true });
+    else if (mq.addListener) mq.addListener(onChange);
+  }
+  function init() {
+    buildFilters();
+    buildTerrainLegend();
+    buildKindLegend();
+    buildPopLegend();
+    buildBandLegend();
+    wireEvents();
+    watchDevicePixelRatio();
+    renderToolbar();
+    var params = new URLSearchParams(location.search);
+    var traceUrl = params.get("trace");
+    if (traceUrl && traceUrl.trim()) loadTraceFromUrl(traceUrl.trim());
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

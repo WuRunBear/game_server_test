@@ -20,6 +20,7 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
 - **Browser reference client** (`clients/web/index.html`) — single-file Canvas client (no build step or dependencies) that speaks protocol v2 and plays the survival game.
+- **Interactive evolution observer** (`clients/observer/index.html`) — single-file dashboard that loads recorded JSONL world-evolution traces: timeline play/pause/scrub/speeds, region map with tides and entities (zoom/pan/hover/filters), season/weather bands, population/resource/death charts with linked selection. Traces are produced by `pnpm sim:world --record <file.jsonl> --sample-every <ticks>`; a recorded demo trace is included at `examples/traces/evolution-demo.jsonl` (8 days, 4 players, 81 samples).
 - **Godot 4 example client** (`examples/godot/`) — runnable Godot project using the generated GDScript SDK: connection panel/auth, Canvas map/entities/HUD, inventory/durability/spoilage counts, tide/season/weather, WASD movement, gather/attack/drink/loot/refuel and chat. See [`examples/godot/README.md`](examples/godot/README.md).
 
 Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [`AGENTS.md`](AGENTS.md).
@@ -28,7 +29,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 524 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 529 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -86,7 +87,10 @@ The MCP server joins the world as a normal WebSocket participant via the generat
 
 - `pnpm test` runs 524 tests across unit, in-memory server, real WebSocket e2e, survival gameplay/base building/multi-region portals/predator-prey ecology/fishing/mining-smithing-herbs/trading, offline evolution, accounts/auth, SDK codegen/client, Godot example sync, MCP agent, ops/backup/snapshot-perf/backpressure and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
 - `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
-- `pnpm sim:world --days 30 --players 4` runs the headless world-evolution lab (`scripts/world-evolution-sim.ts`): real survival game + `WorldServer`, silent bots split across main island/islet, per-day seasons/weather/tides/populations/wolves/player deaths and final tick/snapshot performance summary (`--json` for machine-readable metrics; supports `--days 1..3650`, `--players 0..200`). Measured baseline: 30 days/36,000 ticks with 4 bots = ~0.84 ms/tick, 181 entities, ~27 KB snapshot; populations stabilize (rabbits cap 27, boars oscillating 10-14) with all four seasons/weather kinds and both tides observed; 16 bots/10 days ≈ 1.57 ms/tick.
+- `pnpm sim:world --days 30 --players 4` runs the headless world-evolution lab (`scripts/world-evolution-sim.ts`): real survival game + `WorldServer`, silent bots split across main island/islet, per-day seasons/weather/tides/populations/wolves/player deaths and final tick/snapshot performance summary (`--json` for machine-readable metrics; supports `--days 1..3650`, `--players 0..200`, `--sample-every 1..N`, `--record <file.jsonl>`; see [`docs/evolution-trace.md`](docs/evolution-trace.md)). Measured baseline: 30 days/36,000 ticks with 4 bots = ~0.84 ms/tick, 181 entities, ~27 KB snapshot; populations stabilize (rabbits cap 27, boars oscillating 10-14) with all four seasons/weather kinds and both tides observed; 16 bots/10 days ≈ 1.57 ms/tick.
+- Interactive evolution observer: `pnpm serve:observer` then open `http://127.0.0.1:5174/clients/observer/index.html?trace=/examples/traces/evolution-demo.jsonl` (or open the page and choose a trace file / drag-and-drop). Keyboard Space play/pause, ←/→ step, speed 0.5x–8x, hover entities for details, click charts to seek.
+
+![Evolution observer dashboard](docs/screenshots/evolution-observer.png)
 - Offline backup recovery: `pnpm exec tsx scripts/restore-backup.ts --backend file --data-dir data/worlds --world <id> --steps 1 [--apply] [--expect-game <gameId>]` lists/validates a backup (dry-run by default) and optionally saves it as the new primary; both `FileWorldStore` and `SqliteWorldStore` expose optional `listBackups(worldId)` / `loadBackup(worldId, stepsBack)`.
 - CI (`.github/workflows/ci.yml`) runs on Node 22 + pnpm 11: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm sdk:check`.
 
@@ -223,11 +227,13 @@ src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, WorldManager, 
 games/demo/       Minimal demo game (kernel tests + smallest example)
 games/survival/   Survival Island validation game (code-first TS)
 clients/web/      Single-file browser reference client
+clients/observer/ Interactive world-evolution trace dashboard (single file, no build step)
 examples/godot/   Godot 4 example client project (uses generated GDScript SDK copies)
+examples/traces/  Recorded evolution traces (demo trace for the observer dashboard)
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md, screenshots/
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md, evolution-trace.md, screenshots/
 scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts
 .github/          CI workflow (typecheck, tests, build, sdk:check)
 ```

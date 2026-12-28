@@ -1,0 +1,234 @@
+# World evolution trace (JSONL)
+
+`scripts/world-evolution-sim.ts` can stream a compact, machine-readable trace of
+a headless Survival Island simulation. It is intended for offline analysis and
+for the interactive observer dashboard (`clients/observer/index.html`) that
+replays the island's evolution.
+
+The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
+terminated by `\n`):
+
+1. The first line is a `meta` object describing the simulation and containing
+   the full map payload for every space.
+2. Every following line is a `sample` object: a point-in-time snapshot of the
+   world's global state, counts, resource levels and all spatial entities.
+
+The current schema version is `1`.
+
+## Recording a trace
+
+```bash
+# 8 in-game days, 4 bots (half on the main island, half on the islet), one
+# sample every 120 ticks (10 samples/day):
+pnpm sim:world --days 8 --players 4 \
+  --record examples/traces/evolution-demo.jsonl --sample-every 120
+
+# Compact 1-day trace, JSON summary on stdout:
+pnpm sim:world --days 1 --players 2 \
+  --record /tmp/evolution.jsonl --sample-every 600 --json
+
+# Existing behavior without --record is unchanged.
+pnpm sim:world --days 10 --players 16
+```
+
+Relevant CLI flags:
+
+| Flag | Meaning |
+| --- | --- |
+| `--record <path>` | Write the JSONL trace to `<path>` (parent directories are created; the file is overwritten; streamed line-by-line so memory use stays bounded). Omit to disable trace recording. |
+| `--sample-every <n>` | Record a sample every `n` ticks (positive integer, default `120`). `1` records every tick; values larger than the run length yield only the initial and final samples. |
+| `--days <1..3650>` | Simulated in-game days (1200 ticks/day at 20 tps; default 10). |
+| `--players <0..200>` | Silent bot participants (default 2). When `>= 2`, half are teleported to the islet space at tick 0. |
+| `--quiet` / `--json` | Control stdout summary output only; they do not change the trace. |
+
+The file is written synchronously as the simulation runs and closed on
+completion or error. Invalid arguments print an error and usage and exit with
+code `2`. When `--record` is passed, the printed summary also includes
+`tracePath` and `samples`.
+
+## Recording schedule
+
+Samples are taken in this order, with `sampleIndex` starting at `0` and
+incrementing by 1:
+
+1. **Initial sample** at `tick: 0`, after `onCreate`, bot joins and the islet
+   teleport of every second bot.
+2. **Periodic samples** whenever `ticks % sampleEveryTicks === 0` (and that tick
+   has not already been recorded).
+3. **Final sample** at the end of the run if the last tick was not already
+   recorded.
+
+With the default `--sample-every 120` and `--days 1` (1200 ticks) this yields 11
+samples at ticks `0, 120, 240, ..., 1200`.
+
+## `meta` line
+
+```json
+{
+  "type": "meta",
+  "version": 1,
+  "gameId": "survival-island",
+  "worldId": "sim",
+  "tickRate": 20,
+  "ticksPerDay": 1200,
+  "sampleEveryTicks": 120,
+  "recordedAt": 1790000000000,
+  "days": 8,
+  "players": 4,
+  "spaces": {
+    "default": {
+      "space": "default",
+      "name": "主岛",
+      "width": 64,
+      "height": 64,
+      "tiles": [0, 0, 2, 3, "..."],
+      "biomes": { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" },
+      "floodable": [123, "..." ]
+    },
+    "islet": { "space": "islet", "name": "副岛", "width": 32, "height": 32, "...": "..." }
+  }
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `type` | `"meta"` | Line discriminator. |
+| `version` | `1` | Trace schema version (bumped on incompatible field changes). |
+| `gameId` | `"survival-island"` | Game definition id. |
+| `worldId` | `"sim"` | World id used by the lab server. |
+| `tickRate` | `20` | Fixed simulation rate (Hz, `dtMs = 1000 / tickRate`). |
+| `ticksPerDay` | `1200` | Ticks per in-game day (60 s at 20 tps). |
+| `sampleEveryTicks` | integer | Effective `--sample-every` interval. |
+| `recordedAt` | number | Wall-clock timestamp in epoch milliseconds (`Date.now()`). Not deterministic. |
+| `days` / `players` | integer | Planned simulation length and bot count. |
+| `spaces` | object | Map payload per space id in `SPACE_IDS` (`default`, `islet`), keyed by space id; each value is `buildMapPayload(space)` from `games/survival/map.ts` (`space`, `name`, `width`, `height` row-major `tiles`, `biomes`, and sorted `floodable` tile indices). |
+
+## `sample` line
+
+```json
+{
+  "type": "sample",
+  "sampleIndex": 0,
+  "tick": 0,
+  "day": 1,
+  "timeOfDay": 0,
+  "season": "spring",
+  "weather": "clear",
+  "tide": "low",
+  "playersAlive": 4,
+  "deaths": 0,
+  "counts": { "rabbit": 14, "boar": 8, "player": 4, "tree": 53, "portal": 2 },
+  "countsBySpace": {
+    "default": { "rabbit": 10, "boar": 6, "tree": 35, "player": 2 },
+    "islet": { "rabbit": 4, "boar": 2, "tree": 18, "player": 2 }
+  },
+  "resources": {
+    "tree": { "total": 53, "remaining": 159, "depleted": 0 },
+    "stone": { "total": 20, "remaining": 40, "depleted": 0 },
+    "driftwood": { "total": 17, "remaining": 34, "depleted": 0 },
+    "berry_bush": { "total": 21, "remaining": 63, "depleted": 0 },
+    "iron_rock": { "total": 10, "remaining": 20, "depleted": 0 },
+    "herb": { "total": 16, "remaining": 32, "depleted": 0 }
+  },
+  "entityTotal": 164,
+  "msPerTick": 0,
+  "entities": [
+    { "id": 2, "kind": "portal", "space": "default", "x": 38.5, "y": 32.5 },
+    { "id": 4, "kind": "tree", "space": "default", "x": 27.5, "y": 40.5, "remaining": 3 },
+    { "id": 97, "kind": "rabbit", "space": "islet", "x": 12.5, "y": 9.5, "hp": 10 },
+    { "id": 152, "kind": "player", "space": "default", "x": 31.5, "y": 32.5, "hp": 100 }
+  ]
+}
+```
+
+### Global fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `type` | `"sample"` | Line discriminator. |
+| `sampleIndex` | integer | 0-based sequential sample index. |
+| `tick` | integer | World tick at which the sample was taken (0 at initial sample; `days * 1200` at end). |
+| `day` | integer | Current in-game day (1-based) from the world singleton `WorldClock`. |
+| `timeOfDay` | number in `[0, 1)` | Fraction of the day from `WorldClock` (`0` = dawn; night starts at `0.7`). |
+| `season` | `"spring" \| "summer" \| "autumn" \| "winter"` | Current season from `Season` on the world entity. |
+| `weather` | `"clear" \| "overcast" \| "rain" \| "storm"` | Current weather from `Weather` on the world entity. |
+| `tide` | `"low" \| "high"` | Current tide level from `Tide` on the world entity. |
+| `playersAlive` | integer | Number of living `player` entities (without the `Dead` component) across all spaces. |
+| `deaths` | integer | Cumulative player death transitions tracked by the lab script (monotonically non-decreasing). |
+| `counts` | `{ [kind]: number }` | Live spatial entities grouped by entity `kind`, summed across all spaces. |
+| `countsBySpace` | `{ [space]: { [kind]: number } }` | Same counts grouped per space id in `SPACE_IDS` (`default`, `islet`); zero-count kinds are omitted. For every kind, the per-space counts sum to `counts[kind]`. |
+| `resources` | object | Always contains all six keys `tree`, `stone`, `driftwood`, `berry_bush`, `iron_rock`, `herb`; see below. |
+| `entityTotal` | integer | Number of spatial entities in `entities` (equals the sum of `counts`). Global entities such as the `world` singleton are excluded. |
+| `msPerTick` | number | Wall-clock lab performance: elapsed milliseconds divided by ticks completed so far, rounded to 3 decimals (`0` at tick 0). Diagnostic only, not deterministic. |
+| `entities` | array | All live spatial entities (those with a transform), ascending by entity id. |
+
+### `resources` per kind
+
+| Field | Meaning |
+| --- | --- |
+| `total` | Number of entities of this resource kind. |
+| `remaining` | Sum of `ResourceNode.remaining` across those entities (`0` for depleted nodes). |
+| `depleted` | Number of nodes with `remaining <= 0`. |
+
+### `entities` entries
+
+Every entry has:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | integer | Entity id (monotonic, never reused). |
+| `kind` | string | Entity kind (`player`, `tree`, `rabbit`, `portal`, `trader`, `crop`, `campfire`, `chest`, `wall`, `bed`, `corpse`, etc.). |
+| `space` | string | `transform.space` (falls back to `"default"`). |
+| `x`, `y` | number | Continuous tile coordinates inside the space map, rounded to 2 decimals. |
+
+Optional fields are present only when the entity has the corresponding
+component:
+
+| Field | Type | Source |
+| --- | --- | --- |
+| `hp` | number | `Health.current`, rounded to 1 decimal. |
+| `remaining` | number | `ResourceNode.remaining` (integer harvests left before depletion). |
+| `lit` | boolean | `Campfire.lit`. |
+| `ready` | boolean | `Crop.ready`. |
+
+Components are intentionally not dumped; the trace stays compact and only
+includes the fields needed for playback and timeline charts.
+
+## Observer dashboard consumption
+
+The observer dashboard (`clients/observer/index.html`, served with
+`pnpm serve:observer` and opened with `?trace=...`, or loaded via file picker /
+drag-and-drop) consumes a trace file directly, with no build step:
+
+1. Fetch or load the `.jsonl` text and parse line by line.
+2. Read line 1 (`type: "meta"`): render each space in `spaces` from `tiles`
+   and `biomes`, highlight `floodable` sand tiles during `tide: "high"`, and use
+   `tickRate`, `ticksPerDay`, `sampleEveryTicks`, `days` and `players` for
+   timeline controls and titles. Map payloads are sent once, in meta only.
+3. Iterate `sample` lines by `sampleIndex`. Each sample is self-contained:
+   draw `entities` by `space`/`kind`/coordinates (optionally interpolating
+   positions between consecutive samples using `tick`), show `hp`/`remaining`/
+   `lit`/`ready` badges, and drive HUD charts from `counts`,
+   `countsBySpace`, `resources`, `playersAlive`, `deaths`, `day`, `timeOfDay`,
+   `season`, `weather` and `tide`.
+4. Entity ids are stable across samples, so entities can be joined from sample
+   to sample; destroyed entities simply disappear and newly spawned ones appear
+   with new ids. Unknown optional fields should be ignored for forward
+   compatibility.
+
+Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is
+machine-dependent lab telemetry.
+
+## File size hints
+
+- The `meta` line is roughly 12 KB (12,111 bytes with the 64×64 default island
+  and 32×32 islet payloads).
+- Each sample is roughly 10–15 KB for a typical world (~160–180 spatial
+  entities; ~13 KB measured early in a run, slightly more while wolves are
+  active).
+- At the default `--sample-every 120` there are 10 samples per day plus the
+  initial sample: about 140 KB per simulated day, ~1.1 MB for 8 days, and ~4–5 MB
+  for 30 days.
+- Size scales linearly with entity count and sample count. Use a larger
+  `--sample-every` for long runs (e.g. `1200` = one sample per day) to keep
+  traces small; samples are streamed synchronously and never buffered in memory.
