@@ -62,6 +62,7 @@ pnpm typecheck   # tsc --noEmit
 pnpm build       # tsc emit to dist/
 pnpm sdk:check   # generated SDK files match manifest/generator
 pnpm load:test   # manual WebSocket load test (see scripts/load-test.ts --help)
+pnpm sim:world   # headless long-run world evolution lab (scripts/world-evolution-sim.ts --help)
 pnpm agent:mcp   # MCP stdio agent participant server (docs/agent-mcp.md)
 pnpm dev         # run server with tsx watch
 pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world)
