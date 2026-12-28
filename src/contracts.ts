@@ -2,6 +2,11 @@ export const TICK_MS = 50;
 export const SPEED = 100;
 export const WORLD_SIZE = 800;
 
+export function checkedWorldSize(size = WORLD_SIZE): number {
+  if (!Number.isSafeInteger(size) || size < 1 || size > 16_384) throw new RangeError("Invalid world size");
+  return size;
+}
+
 export interface Move {
   seq: number;
   x: number;
@@ -20,6 +25,10 @@ export interface Action {
 export interface Point {
   x: number;
   y: number;
+}
+
+export function inWorld({ x, y }: Point, size: number): boolean {
+  return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= size && y <= size;
 }
 
 export interface Located extends Point {
@@ -61,7 +70,8 @@ export type WorldSave = {
   worldId: string;
   tick: number;
   players: SavedPlayer[];
-} & ({ version: 1; game?: never } | { version: 2; game: GameData; savedAtMs?: number });
+} & ({ version: 1; game?: never; size?: never } |
+  { version: 2; game: GameData; savedAtMs?: number; size?: number });
 
 export interface Store {
   /** Reserve a single writer for the entire read/run/final-save cycle. */
@@ -73,6 +83,8 @@ export interface Store {
 /** One instance per world. Games receive public positions only, never session credentials. */
 export interface Scenario {
   id: string;
+  /** Width and height of the square world. Omitted for the original 800-unit map. */
+  readonly size?: number;
   create(context: { worldId?: string; tick: number; playerIds: readonly string[]; saved?: object }): Game;
 }
 

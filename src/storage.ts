@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
-import { WORLD_SIZE, type SavedPlayer, type Store, type WorldSave } from "./contracts.js";
+import { WORLD_SIZE, checkedWorldSize, inWorld, type SavedPlayer, type Store, type WorldSave } from "./contracts.js";
 
 function validId(id: unknown): boolean {
   return typeof id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
@@ -33,14 +33,12 @@ function isStateObject(value: unknown): boolean {
     !("toJSON" in value && typeof value.toJSON === "function");
 }
 
-function inBounds(value: number): boolean {
-  return Number.isFinite(value) && value >= 0 && value <= WORLD_SIZE;
-}
-
 function validate(value: unknown, worldId: string): WorldSave {
   const record = value as Partial<WorldSave> | null;
   if (record?.version !== 1 && record?.version !== 2) throw new Error("Unsupported world save version");
   if (record.worldId !== worldId) throw new Error("World ID mismatch");
+  if (record.version === 1 && "size" in record) throw new Error("Version 1 saves cannot specify world size");
+  const size = checkedWorldSize(record.size);
   const { tick, players } = record;
   if (typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < 0 || !Array.isArray(players)) {
     throw new Error("Invalid world save");
@@ -54,7 +52,7 @@ function validate(value: unknown, worldId: string): WorldSave {
     const { id, tokenHash, x, y } = player;
     if (typeof id !== "string" || !id.trim() ||
         typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(tokenHash) ||
-        !inBounds(x) || !inBounds(y)) {
+        !inWorld({ x, y }, size)) {
       throw new Error("Invalid saved player");
     }
     if (ids.has(id) || hashes.has(tokenHash)) throw new Error("Duplicate player ID or token hash");
@@ -73,6 +71,7 @@ function validate(value: unknown, worldId: string): WorldSave {
   }
   return {
     version: 2, worldId, tick, players: saved, game: { id: game.id, state: game.state },
+    ...(size !== WORLD_SIZE && { size }),
     ...(savedAtMs !== undefined && { savedAtMs }),
   };
 }

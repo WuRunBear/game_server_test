@@ -4,6 +4,8 @@ import {
   SPEED,
   TICK_MS,
   WORLD_SIZE,
+  checkedWorldSize,
+  inWorld,
   type Action,
   type Game,
   type Gateway,
@@ -29,10 +31,6 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-function clamp(value: number): number {
-  return Math.max(0, Math.min(WORLD_SIZE, value));
-}
-
 function position({ id, x, y }: PlayerView): PlayerView {
   return { id, x, y };
 }
@@ -56,21 +54,26 @@ function nextWaypoint(session: Session, map: Navigation, goal: Point): Point | u
 export class World implements Gateway {
   private readonly game?: { id: string; instance: Game };
   private readonly worldId: string;
+  private readonly size: number;
   private tick = 0;
   private readonly playersByHash = new Map<string, SavedPlayer>();
   private readonly online = new Map<string, Session>();
-  private readonly positions = new EntitySpace<PlayerView>();
+  private readonly positions: EntitySpace<PlayerView>;
 
   constructor(worldId: string, saved?: WorldSave, scenario?: Scenario) {
     if (!worldId.trim()) throw new Error("Invalid world ID");
     this.worldId = worldId;
+    this.size = checkedWorldSize(scenario?.size);
+    this.positions = new EntitySpace<PlayerView>(this.size);
     if (saved) {
-      if (saved.worldId !== worldId ||
+      if (saved.worldId !== worldId || (saved.version === 1 && "size" in saved) ||
+          checkedWorldSize(saved.size) !== this.size ||
           (scenario ? saved.version !== 2 || saved.game.id !== scenario.id : saved.version !== 1)) {
         throw new Error("Incompatible world save or scenario");
       }
       this.tick = saved.tick;
       for (const { id, tokenHash, x, y } of saved.players) {
+        if (!inWorld({ x, y }, this.size)) throw new Error("Invalid saved player position");
         this.playersByHash.set(tokenHash, { id, tokenHash, x, y });
       }
     }
@@ -96,7 +99,7 @@ export class World implements Gateway {
     if (token === undefined) {
       token = randomBytes(32).toString("hex");
       const tokenHash = hashToken(token);
-      player = { id: randomUUID(), tokenHash, x: WORLD_SIZE / 2, y: WORLD_SIZE / 2 };
+      player = { id: randomUUID(), tokenHash, x: this.size / 2, y: this.size / 2 };
       this.game?.instance.createPlayer(player.id);
       this.playersByHash.set(tokenHash, player);
     } else {
@@ -124,7 +127,7 @@ export class World implements Gateway {
     const { seq, x, y, toward } = input;
     if (!Number.isSafeInteger(seq) || seq <= session.lastSeq || !Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (toward === true) {
-      if (x < 0 || y < 0 || x > WORLD_SIZE || y > WORLD_SIZE) return false;
+      if (x < 0 || y < 0 || x > this.size || y > this.size) return false;
     } else if (toward !== undefined || Math.abs(x) > 1 || Math.abs(y) > 1) return false;
     session.lastSeq = seq;
     session.pending = toward ? { seq, x, y, toward } : { seq, x, y };
@@ -174,6 +177,10 @@ export class World implements Gateway {
     this.tick = to;
   }
 
+  private clamp(value: number): number {
+    return Math.max(0, Math.min(this.size, value));
+  }
+
   private moveOneStep(session: Session, map: Navigation | undefined): void {
     const { player, pending } = session;
     if (session.route && session.route.map !== map) delete session.route;
@@ -196,11 +203,11 @@ export class World implements Gateway {
     } else {
       delete session.route;
       const factor = budget / Math.max(1, Math.hypot(pending.x, pending.y));
-      goal = { x: clamp(from.x + pending.x * factor), y: clamp(from.y + pending.y * factor) };
+      goal = { x: this.clamp(from.x + pending.x * factor), y: this.clamp(from.y + pending.y * factor) };
     }
     const end = map?.clip(from, goal) ?? goal;
-    player.x = clamp(end.x);
-    player.y = clamp(end.y);
+    player.x = this.clamp(end.x);
+    player.y = this.clamp(end.y);
     this.positions.move(player.id, position(player));
   }
 
@@ -228,6 +235,9 @@ export class World implements Gateway {
       players: Array.from(this.playersByHash.values(), (player) => ({ ...player })),
     };
     if (!this.game) return { ...base, version: 1 };
-    return { ...base, version: 2, game: { id: this.game.id, state: this.game.instance.save() } };
+    return {
+      ...base, version: 2, ...(this.size !== WORLD_SIZE && { size: this.size }),
+      game: { id: this.game.id, state: this.game.instance.save() },
+    };
   }
 }
