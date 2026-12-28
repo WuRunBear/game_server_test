@@ -57,8 +57,11 @@ import {
   planAnimalSpawns,
   planRabbitSpawns,
   planWolfSpawns,
-  SURVIVAL_MAP,
+  resolveSpaceMap,
+  spaceSeed,
+  spawnCenter,
   tileKeyAtPosition,
+  tilesNearPositions,
   type IslandMap,
   type Vec2,
 } from "./map.js";
@@ -104,12 +107,18 @@ export function getWorldEntity(world: World): EntityId | undefined {
 export function getCooldowns(world: World, eid: EntityId): ActionCooldownsComponent {
   const current = world.getComponent(eid, ActionCooldowns);
   if (!current) {
-    return { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0 };
+    return {
+      attackReadyTick: 0,
+      drinkReadyTick: 0,
+      gatherReadyTick: 0,
+      portalReadyTick: 0,
+    };
   }
   return {
     attackReadyTick: isFiniteNumber(current.attackReadyTick) ? current.attackReadyTick : 0,
     drinkReadyTick: isFiniteNumber(current.drinkReadyTick) ? current.drinkReadyTick : 0,
     gatherReadyTick: isFiniteNumber(current.gatherReadyTick) ? current.gatherReadyTick : 0,
+    portalReadyTick: isFiniteNumber(current.portalReadyTick) ? current.portalReadyTick : 0,
   };
 }
 
@@ -490,22 +499,53 @@ export function getPlayerSpawnPoint(
   return { x: spawnPoint.x, y: spawnPoint.y, space: spawnPoint.space };
 }
 
-/** Living rabbits (entities kind "rabbit" with Health > 0). */
-export function countLivingRabbits(world: World): number {
+/** Tile keys near portals in `space` that spawns should avoid. */
+export function getPortalExclusionTiles(
+  world: World,
+  space: string,
+  map: IslandMap = resolveSpaceMap(space),
+  radius: number = 1.5,
+): Set<string> {
+  const positions: Vec2[] = [];
+  for (const portalEid of world.findByKind("portal")) {
+    const transform = world.getTransform(portalEid);
+    if (transform && transform.space === space) {
+      positions.push({ x: transform.x, y: transform.y });
+    }
+  }
+  return tilesNearPositions(map, positions, radius);
+}
+
+/**
+ * Living rabbits in `space` (entities kind "rabbit" with Health > 0). When
+ * `space` is omitted, counts living rabbits across all spaces.
+ */
+export function countLivingRabbits(world: World, space?: string): number {
   let count = 0;
   for (const eid of world.findByKind("rabbit")) {
     const health = world.getComponent(eid, Health);
-    if (health && health.current > 0) count += 1;
+    if (!health || health.current <= 0) continue;
+    const transform = world.getTransform(eid);
+    if (!transform) continue;
+    if (space !== undefined && transform.space !== space) continue;
+    count += 1;
   }
   return count;
 }
 
-/** Living boars (entities kind "boar" with Health > 0). */
-export function countLivingBoars(world: World): number {
+/**
+ * Living boars in `space` (entities kind "boar" with Health > 0). When `space`
+ * is omitted, counts living boars across all spaces.
+ */
+export function countLivingBoars(world: World, space?: string): number {
   let count = 0;
   for (const eid of world.findByKind("boar")) {
     const health = world.getComponent(eid, Health);
-    if (health && health.current > 0) count += 1;
+    if (!health || health.current <= 0) continue;
+    const transform = world.getTransform(eid);
+    if (!transform) continue;
+    if (space !== undefined && transform.space !== space) continue;
+    count += 1;
   }
   return count;
 }
@@ -516,21 +556,31 @@ export function roundTo3(value: number): number {
 }
 
 /** Deterministically spawn daily replenishment rabbits without events. */
-export function spawnDailyRabbits(world: World, day: number, count: number): number {
+export function spawnDailyRabbits(
+  world: World,
+  day: number,
+  count: number,
+  space: string = DEFAULT_SPACE,
+): number {
   if (count <= 0) return 0;
-  const playerPositions = listLivingPlayers(world).map((player) => ({
-    x: player.transform.x,
-    y: player.transform.y,
-  }));
+  const map = resolveSpaceMap(space);
+  const playerPositions = listLivingPlayers(world)
+    .filter((player) => player.transform.space === space)
+    .map((player) => ({
+      x: player.transform.x,
+      y: player.transform.y,
+    }));
   const occupied = new Set<string>();
   for (const eid of world.entityIds()) {
     const transform = world.getTransform(eid);
-    if (transform && transform.space === DEFAULT_SPACE) {
+    if (transform && transform.space === space) {
       occupied.add(tileKeyAtPosition(transform.x, transform.y));
     }
   }
-  const seed = (MAP_SEED ^ Math.imul(day, 2654435761) ^ 0x7abb17) >>> 0;
-  const spots = planRabbitSpawns(SURVIVAL_MAP, count, {
+  for (const key of getPortalExclusionTiles(world, space, map)) occupied.add(key);
+  for (const key of tilesNearPositions(map, [spawnCenter(map)], 1.5)) occupied.add(key);
+  const seed = (spaceSeed(space) ^ Math.imul(day, 2654435761) ^ 0x7abb17) >>> 0;
+  const spots = planRabbitSpawns(map, count, {
     seed,
     minDistanceFromSpawn: 0,
     playerPositions,
@@ -538,65 +588,88 @@ export function spawnDailyRabbits(world: World, day: number, count: number): num
     excludeTiles: occupied,
   });
   for (const spot of spots) {
-    spawnEnemy(world, "rabbit", spot.x, spot.y, DEFAULT_SPACE);
+    spawnEnemy(world, "rabbit", spot.x, spot.y, space);
   }
   return spots.length;
 }
 
 /** Deterministically spawn daily replenishment boars without events. */
-export function spawnDailyBoars(world: World, day: number, count: number): number {
+export function spawnDailyBoars(
+  world: World,
+  day: number,
+  count: number,
+  space: string = DEFAULT_SPACE,
+): number {
   if (count <= 0) return 0;
-  const playerPositions = listLivingPlayers(world).map((player) => ({
-    x: player.transform.x,
-    y: player.transform.y,
-  }));
+  const map = resolveSpaceMap(space);
+  const playerPositions = listLivingPlayers(world)
+    .filter((player) => player.transform.space === space)
+    .map((player) => ({
+      x: player.transform.x,
+      y: player.transform.y,
+    }));
   const entityPositions: Vec2[] = [];
   for (const eid of world.entityIds()) {
     const transform = world.getTransform(eid);
-    if (transform && transform.space === DEFAULT_SPACE) {
+    if (transform && transform.space === space) {
       entityPositions.push({ x: transform.x, y: transform.y });
     }
   }
-  const seed = (MAP_SEED ^ Math.imul(day, 2654435761) ^ 0xb0a2) >>> 0;
+  const excludeTiles = getPortalExclusionTiles(world, space, map);
+  for (const key of tilesNearPositions(map, [spawnCenter(map)], 1.5)) {
+    excludeTiles.add(key);
+  }
+  const seed = (spaceSeed(space) ^ Math.imul(day, 2654435761) ^ 0xb0a2) >>> 0;
   // Margin over the spec minimums so a freshly spawned boar that wanders on
   // the same tick still satisfies ">= 8 tiles from players" and "not within
   // 0.8 of existing transformed entities".
-  const spots = planAnimalSpawns(SURVIVAL_MAP, count, {
+  const spots = planAnimalSpawns(map, count, {
     seed,
     minDistanceFromSpawn: 0,
     playerPositions,
     minPlayerDistance: BOAR_MIN_PLAYER_DISTANCE + 1,
     entityPositions,
     minEntityDistance: BOAR_MIN_ENTITY_DISTANCE + 0.5,
+    excludeTiles,
   });
   for (const spot of spots) {
-    spawnEnemy(world, "boar", spot.x, spot.y, DEFAULT_SPACE);
+    spawnEnemy(world, "boar", spot.x, spot.y, space);
   }
   return spots.length;
 }
 
 /** Deterministically spawn the nightly wolf pair without events. */
-export function spawnNightWolves(world: World, day: number): number {
-  const playerPositions = listLivingPlayers(world).map((player) => ({
-    x: player.transform.x,
-    y: player.transform.y,
-  }));
+export function spawnNightWolves(
+  world: World,
+  day: number,
+  space: string = DEFAULT_SPACE,
+): number {
+  const map = resolveSpaceMap(space);
+  const playerPositions = listLivingPlayers(world)
+    .filter((player) => player.transform.space === space)
+    .map((player) => ({
+      x: player.transform.x,
+      y: player.transform.y,
+    }));
+  if (playerPositions.length === 0) return 0;
   const occupied = new Set<string>();
   for (const eid of world.entityIds()) {
     const transform = world.getTransform(eid);
-    if (transform && transform.space === DEFAULT_SPACE) {
+    if (transform && transform.space === space) {
       occupied.add(tileKeyAtPosition(transform.x, transform.y));
     }
   }
-  const seed = (MAP_SEED ^ Math.imul(day, 2654435761)) >>> 0;
+  for (const key of getPortalExclusionTiles(world, space, map)) occupied.add(key);
+  for (const key of tilesNearPositions(map, [spawnCenter(map)], 1.5)) occupied.add(key);
+  const seed = (spaceSeed(space) ^ Math.imul(day, 2654435761)) >>> 0;
   // Add one tile of margin over the spec minimum so a wolf that starts
   // chasing on the same tick still satisfies ">= 10 tiles at spawn".
-  const spots = planWolfSpawns(SURVIVAL_MAP, playerPositions, WOLF_SPAWN_COUNT, seed, {
+  const spots = planWolfSpawns(map, playerPositions, WOLF_SPAWN_COUNT, seed, {
     minPlayerDistance: WOLF_MIN_PLAYER_DISTANCE + 1,
     excludeTiles: occupied,
   });
   for (const spot of spots) {
-    spawnEnemy(world, "wolf", spot.x, spot.y, DEFAULT_SPACE);
+    spawnEnemy(world, "wolf", spot.x, spot.y, space);
   }
   return spots.length;
 }

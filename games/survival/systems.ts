@@ -1,6 +1,6 @@
 /**
  * Fixed-tick survival systems, executed in this exact order:
- * clock -> fire -> crops -> spoil -> needs -> movement -> resources -> enemies.
+ * clock -> fire -> crops -> spoil -> needs -> movement -> portal -> resources -> enemies.
  */
 import type { EntityId } from "../../src/core/types.js";
 import type { GameContext, System } from "../../src/game/definition.js";
@@ -16,6 +16,7 @@ import {
   Inventory,
   Needs,
   PlayerInfo,
+  Portal,
   ResourceNode,
   Season,
   Status,
@@ -30,7 +31,7 @@ import {
 } from "./components.js";
 import {
   BOAR_DAILY_SPAWN,
-  BOAR_MIN_PER_DAY,
+  boarMinPerDay,
   CAMPFIRE_RANGE,
   COLD_HUNGER_MULTIPLIER,
   CROP_MATURE_GROWTH,
@@ -45,8 +46,10 @@ import {
   PLAYER_MAX_THIRST,
   PLAYER_START_HUNGER,
   PLAYER_START_THIRST,
+  PORTAL_COOLDOWN_TICKS,
+  PORTAL_RADIUS,
   RABBIT_FLEE_RADIUS,
-  RABBIT_MIN_PER_DAY,
+  rabbitMinPerDay,
   RABBIT_SPEED,
   RABBIT_WANDER_INTERVAL_TICKS,
   RABBIT_WANDER_RADIUS,
@@ -69,6 +72,8 @@ import {
   countLivingBoars,
   countLivingRabbits,
   deterministicWanderDirection,
+  emitNotice,
+  getCooldowns,
   getIntent,
   getPlayerSpawnPoint,
   getWorldEntity,
@@ -78,15 +83,21 @@ import {
   nearestCampfire,
   roundTo3,
   sanitizeEnemyBrain,
+  setCooldowns,
   spawnDailyBoars,
   spawnDailyRabbits,
   spawnNightWolves,
 } from "./helpers.js";
 import {
+  buildMapPayload,
   clamp,
   DEFAULT_SPACE,
+  getSpaceMap,
   PLAYER_RADIUS,
   playerSpawnPosition,
+  resolveSpaceMap,
+  SPACE_IDS,
+  SPACE_NAMES,
   SURVIVAL_MAP,
 } from "./map.js";
 
@@ -156,11 +167,14 @@ export const clockSystem: System = (ctx: GameContext): void => {
   if (hunt.lastDay !== day) {
     hunt = { ...hunt, lastDay: day };
     huntChanged = true;
-    const livingRabbits = countLivingRabbits(world);
-    if (livingRabbits < RABBIT_MIN_PER_DAY) {
-      const spawned = spawnDailyRabbits(world, day, RABBIT_MIN_PER_DAY - livingRabbits);
-      if (spawned > 0) {
-        ctx.emitAll("rabbits-returned", { day, spawned });
+    for (const space of SPACE_IDS) {
+      const minimum = rabbitMinPerDay(space);
+      const livingRabbits = countLivingRabbits(world, space);
+      if (livingRabbits < minimum) {
+        const spawned = spawnDailyRabbits(world, day, minimum - livingRabbits, space);
+        if (spawned > 0) {
+          ctx.emitAll("rabbits-returned", { day, spawned, space });
+        }
       }
     }
   }
@@ -168,13 +182,16 @@ export const clockSystem: System = (ctx: GameContext): void => {
   if (hunt.lastBoarDay !== day) {
     hunt = { ...hunt, lastBoarDay: day };
     huntChanged = true;
-    const livingBoars = countLivingBoars(world);
-    if (livingBoars < BOAR_MIN_PER_DAY) {
-      const toSpawn = Math.min(BOAR_DAILY_SPAWN, BOAR_MIN_PER_DAY - livingBoars);
-      if (toSpawn > 0) {
-        const spawned = spawnDailyBoars(world, day, toSpawn);
-        if (spawned > 0) {
-          ctx.emitAll("boars-returned", { day, spawned });
+    for (const space of SPACE_IDS) {
+      const minimum = boarMinPerDay(space);
+      const livingBoars = countLivingBoars(world, space);
+      if (livingBoars < minimum) {
+        const toSpawn = Math.min(BOAR_DAILY_SPAWN, minimum - livingBoars);
+        if (toSpawn > 0) {
+          const spawned = spawnDailyBoars(world, day, toSpawn, space);
+          if (spawned > 0) {
+            ctx.emitAll("boars-returned", { day, spawned, space });
+          }
         }
       }
     }
@@ -182,7 +199,9 @@ export const clockSystem: System = (ctx: GameContext): void => {
 
   if (phase === "night") {
     if (hunt.lastNightDay !== day) {
-      spawnNightWolves(world, day);
+      for (const space of SPACE_IDS) {
+        spawnNightWolves(world, day, space);
+      }
       hunt = { ...hunt, lastNightDay: day };
       huntChanged = true;
     }
@@ -445,7 +464,7 @@ export const movementSystem: System = (ctx: GameContext): void => {
     const intent = getIntent(world, eid);
     if (!intent) continue;
     const transform = world.getTransform(eid);
-    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    if (!transform) continue;
 
     const { dx, dy } = intent;
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
@@ -458,7 +477,7 @@ export const movementSystem: System = (ctx: GameContext): void => {
       world,
       eid,
       transform.space,
-      SURVIVAL_MAP,
+      resolveSpaceMap(transform.space),
       transform.x,
       transform.y,
       nx * speed,
@@ -473,7 +492,79 @@ export const movementSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 6. resources
+// 6. portal
+// ---------------------------------------------------------------------------
+
+export const portalSystem: System = (ctx: GameContext): void => {
+  const { world, tick } = ctx;
+  const portalEntities = world.findByKind("portal");
+  if (portalEntities.length === 0) return;
+
+  for (const eid of world.query(PlayerInfo)) {
+    if (world.hasComponent(eid, Dead)) continue;
+    const transform = world.getTransform(eid);
+    if (!transform) continue;
+    const cooldowns = getCooldowns(world, eid);
+    if (tick < cooldowns.portalReadyTick) continue;
+
+    let chosen: { portalEid: EntityId; distance: number; targetSpace: string; targetX: number; targetY: number } | null = null;
+    for (const portalEid of portalEntities) {
+      const portal = world.getComponent(portalEid, Portal);
+      if (!portal) continue;
+      const portalTransform = world.getTransform(portalEid);
+      if (!portalTransform || portalTransform.space !== transform.space) continue;
+      if (!getSpaceMap(portal.targetSpace)) continue;
+      if (!isFiniteNumber(portal.targetX) || !isFiniteNumber(portal.targetY)) continue;
+      const distance = Math.hypot(
+        portalTransform.x - transform.x,
+        portalTransform.y - transform.y,
+      );
+      if (distance > PORTAL_RADIUS) continue;
+      if (
+        chosen === null ||
+        distance < chosen.distance ||
+        (distance === chosen.distance && portalEid < chosen.portalEid)
+      ) {
+        chosen = {
+          portalEid,
+          distance,
+          targetSpace: portal.targetSpace,
+          targetX: portal.targetX,
+          targetY: portal.targetY,
+        };
+      }
+    }
+    if (chosen === null) continue;
+
+    const fromSpace = transform.space;
+    world.updateTransform(eid, {
+      x: chosen.targetX,
+      y: chosen.targetY,
+      space: chosen.targetSpace,
+    });
+    setCooldowns(world, eid, { portalReadyTick: tick + PORTAL_COOLDOWN_TICKS });
+    ctx.emitAll("travel", {
+      entityId: eid,
+      fromSpace,
+      toSpace: chosen.targetSpace,
+      x: chosen.targetX,
+      y: chosen.targetY,
+    });
+    const session = ctx.listSessions().find((entry) => entry.entityId === eid);
+    if (session) {
+      ctx.emitTo(
+        session.sessionId,
+        "map",
+        buildMapPayload(resolveSpaceMap(chosen.targetSpace), chosen.targetSpace),
+      );
+      const label = SPACE_NAMES[chosen.targetSpace] ?? chosen.targetSpace;
+      emitNotice(ctx, session.sessionId, "info", `已穿越到${label}`);
+    }
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 7. resources
 // ---------------------------------------------------------------------------
 
 export const resourcesSystem: System = (ctx: GameContext): void => {
@@ -500,7 +591,7 @@ export const resourcesSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 7. enemies
+// 8. enemies
 // ---------------------------------------------------------------------------
 
 export const enemiesSystem: System = (ctx: GameContext): void => {
@@ -517,7 +608,8 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     const health = world.getComponent(eid, Health);
     if (!health || health.current <= 0) continue;
     let transform = world.getTransform(eid);
-    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    if (!transform) continue;
+    const map = resolveSpaceMap(transform.space);
 
     const rawBrain = world.getComponent(eid, EnemyBrain);
     const brain: EnemyBrainComponent = sanitizeEnemyBrain(rawBrain, transform);
@@ -571,7 +663,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           world,
           eid,
           transform.space,
-          SURVIVAL_MAP,
+          map,
           transform.x,
           transform.y,
           moveX,
@@ -609,7 +701,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         world,
         eid,
         transform.space,
-        SURVIVAL_MAP,
+        map,
         transform.x,
         transform.y,
         (wx / wlen) * step,
@@ -635,7 +727,8 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     const health = world.getComponent(eid, Health);
     if (!health || health.current <= 0) continue;
     const transform = world.getTransform(eid);
-    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    if (!transform) continue;
+    const map = resolveSpaceMap(transform.space);
     const rawBrain = world.getComponent(eid, EnemyBrain);
     const brain: EnemyBrainComponent = sanitizeEnemyBrain(rawBrain, transform);
 
@@ -679,7 +772,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         world,
         eid,
         transform.space,
-        SURVIVAL_MAP,
+        map,
         transform.x,
         transform.y,
         dirX * step,
@@ -702,7 +795,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           world,
           eid,
           transform.space,
-          SURVIVAL_MAP,
+          map,
           transform.x,
           transform.y,
           ((brain.homeX - transform.x) / distanceFromHome) * step,
@@ -737,7 +830,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           world,
           eid,
           transform.space,
-          SURVIVAL_MAP,
+          map,
           transform.x,
           transform.y,
           (wx / wlen) * step,
@@ -767,6 +860,7 @@ export const survivalSystems: readonly System[] = [
   spoilSystem,
   needsSystem,
   movementSystem,
+  portalSystem,
   resourcesSystem,
   enemiesSystem,
 ];

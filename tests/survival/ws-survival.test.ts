@@ -198,6 +198,8 @@ describe("survival WebSocket end-to-end", () => {
       expect(mapEvent?.payload).toEqual(buildMapPayload());
       expect(contentEvent?.payload).toEqual(buildContentPayload());
       const mapPayload = mapEvent!.payload;
+      expect(mapPayload.space).toBe("default");
+      expect(mapPayload.name).toBe("主岛");
       expect(mapPayload.width).toBe(64);
       expect(mapPayload.height).toBe(64);
       expect(mapPayload.tiles).toHaveLength(64 * 64);
@@ -378,8 +380,8 @@ describe("survival WebSocket end-to-end", () => {
     });
     expect(rig2.host.tick).toBe(savedTick);
     const world2 = rig2.host.server.world;
-    expect(world2.query(ResourceNode)).toHaveLength(74);
-    expect(world2.findByKind("boar")).toHaveLength(6);
+    expect(world2.query(ResourceNode)).toHaveLength(111);
+    expect(world2.findByKind("boar")).toHaveLength(8);
 
     const a2 = await join(rig2.url, "alice");
     const b2 = await join(rig2.url, "bob");

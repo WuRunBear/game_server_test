@@ -171,9 +171,18 @@ function fakeCropContext(
   };
 }
 
+function defaultSpaceEntities(world: World, kind: string): number[] {
+  return world
+    .findByKind(kind)
+    .filter((eid) => world.getTransform(eid)?.space === "default");
+}
+
 function makeWildlifeWorld(): { world: World; player: number } {
   const world = makeSurvivalWorld();
-  for (const eid of [...world.findByKind("boar"), ...world.findByKind("rabbit")]) {
+  for (const eid of [
+    ...defaultSpaceEntities(world, "boar"),
+    ...defaultSpaceEntities(world, "rabbit"),
+  ]) {
     world.destroyEntity(eid);
   }
   const player = createPlayer(world, { x: 32.5, y: 32.5 });
@@ -511,17 +520,20 @@ describe("survival offline evolution (direct hook)", () => {
     advanceOffline(a.world, 0, 1200);
     advanceOffline(b.world, 0, 1200);
 
-    expect(a.world.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(a.world.findByKind("boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(2);
     const worldEidA = a.world.findByKind("world")[0]!;
     expect(a.world.getComponent(worldEidA, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
       lastBoarDay: 2,
     });
-    expect(a.world.findByKind("rabbit")).toEqual(b.world.findByKind("rabbit"));
-    expect(a.world.findByKind("boar")).toEqual(b.world.findByKind("boar"));
-    for (const eid of [...a.world.findByKind("rabbit"), ...a.world.findByKind("boar")]) {
+    expect(defaultSpaceEntities(a.world, "rabbit")).toEqual(defaultSpaceEntities(b.world, "rabbit"));
+    expect(defaultSpaceEntities(a.world, "boar")).toEqual(defaultSpaceEntities(b.world, "boar"));
+    for (const eid of [
+      ...defaultSpaceEntities(a.world, "rabbit"),
+      ...defaultSpaceEntities(a.world, "boar"),
+    ]) {
       const transform = a.world.getTransform(eid)!;
       expect(b.world.getTransform(eid)).toEqual(transform);
       expect([TILE_GRASS, TILE_FOREST]).toContain(
@@ -532,31 +544,29 @@ describe("survival offline evolution (direct hook)", () => {
         Math.hypot(transform.x - playerTransform.x, transform.y - playerTransform.y),
       ).toBeGreaterThanOrEqual(8 - 1e-9);
     }
-    for (const boar of a.world.findByKind("boar")) {
+    for (const boar of defaultSpaceEntities(a.world, "boar")) {
       const tb = a.world.getTransform(boar)!;
       for (const eid of a.world.entityIds()) {
         if (eid === boar) continue;
         const te = a.world.getTransform(eid);
-        if (!te) continue;
+        if (!te || te.space !== "default") continue;
         expect(Math.hypot(tb.x - te.x, tb.y - te.y)).toBeGreaterThanOrEqual(0.8);
       }
     }
 
     // Same day does not spawn duplicates.
-    const rabbitBefore = a.world
-      .findByKind("rabbit")
+    const rabbitBefore = defaultSpaceEntities(a.world, "rabbit")
       .map((eid) => ({ ...a.world.getTransform(eid)! }));
-    const boarBefore = a.world
-      .findByKind("boar")
+    const boarBefore = defaultSpaceEntities(a.world, "boar")
       .map((eid) => ({ ...a.world.getTransform(eid)! }));
     advanceOffline(a.world, 1200, 1300);
-    expect(a.world.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(a.world.findByKind("boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(2);
     expect(
-      a.world.findByKind("rabbit").map((eid) => ({ ...a.world.getTransform(eid)! })),
+      defaultSpaceEntities(a.world, "rabbit").map((eid) => ({ ...a.world.getTransform(eid)! })),
     ).toEqual(rabbitBefore);
     expect(
-      a.world.findByKind("boar").map((eid) => ({ ...a.world.getTransform(eid)! })),
+      defaultSpaceEntities(a.world, "boar").map((eid) => ({ ...a.world.getTransform(eid)! })),
     ).toEqual(boarBefore);
     expect(a.world.getComponent(worldEidA, HuntCycle)).toEqual({
       lastNightDay: 0,
@@ -570,13 +580,13 @@ describe("survival offline evolution (direct hook)", () => {
     const d = makeWildlifeWorld();
     advanceOffline(c.world, 0, 3600);
     advanceOffline(d.world, 0, 3600);
-    expect(c.world.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
-    expect(c.world.findByKind("boar")).toHaveLength(BOAR_MIN_PER_DAY);
+    expect(defaultSpaceEntities(c.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(c.world, "boar")).toHaveLength(BOAR_MIN_PER_DAY);
     expect(
       c.world.getComponent(c.world.findByKind("world")[0]!, HuntCycle),
     ).toEqual({ lastNightDay: 0, lastDay: 4, lastBoarDay: 4 });
-    expect(c.world.findByKind("boar")).toEqual(d.world.findByKind("boar"));
-    for (const eid of c.world.findByKind("boar")) {
+    expect(defaultSpaceEntities(c.world, "boar")).toEqual(defaultSpaceEntities(d.world, "boar"));
+    for (const eid of defaultSpaceEntities(c.world, "boar")) {
       expect(c.world.getTransform(eid)).toEqual(d.world.getTransform(eid));
     }
   });

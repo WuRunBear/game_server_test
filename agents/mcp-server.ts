@@ -76,6 +76,9 @@ const DEFAULT_EVENT_LIMIT = 30;
 const MAX_EVENT_LIMIT = 100;
 const DEFAULT_WAIT_MS = 5000;
 const MAX_WAIT_MS = 30000;
+const DEFAULT_SPACE = "default";
+const MAX_SPACE_LENGTH = 64;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f-\u009f]/;
 const SYMBOL_BY_BIOME_ID: Readonly<Record<number, string>> = {
   0: "~",
   1: ".",
@@ -148,6 +151,7 @@ interface WaitArgs {
 
 interface MapArgs {
   format: "json" | "ascii";
+  space?: string;
 }
 
 interface AsciiMap {
@@ -156,6 +160,8 @@ interface AsciiMap {
   biomes: Record<string, unknown>;
   rows: string[];
   legend: Record<string, string | number>;
+  space?: string;
+  name?: string;
 }
 
 class InvalidParamsError extends Error {
@@ -247,7 +253,10 @@ function buildAsciiMap(map: Record<string, unknown>): AsciiMap | null {
     rows.push(row);
   }
 
-  return { width, height, biomes, rows, legend };
+  const ascii: AsciiMap = { width, height, biomes, rows, legend };
+  if (typeof map.space === "string") ascii.space = map.space;
+  if (typeof map.name === "string") ascii.name = map.name;
+  return ascii;
 }
 
 // ---------------------------------------------------------------------------
@@ -354,13 +363,31 @@ function validateWaitArgs(args: Record<string, unknown>): WaitArgs {
 }
 
 function validateMapArgs(args: Record<string, unknown>): MapArgs {
-  assertNoUnknownKeys(args, ["format"]);
-  if (!hasOwn(args, "format")) return { format: "json" };
-  const format = args.format;
-  if (format !== "json" && format !== "ascii") {
-    throw new InvalidParamsError('format must be "json" or "ascii"');
+  assertNoUnknownKeys(args, ["format", "space"]);
+  let format: "json" | "ascii" = "json";
+  if (hasOwn(args, "format")) {
+    const rawFormat = args.format;
+    if (rawFormat !== "json" && rawFormat !== "ascii") {
+      throw new InvalidParamsError('format must be "json" or "ascii"');
+    }
+    format = rawFormat;
   }
-  return { format };
+  const result: MapArgs = { format };
+  if (hasOwn(args, "space")) {
+    const space = args.space;
+    if (
+      typeof space !== "string" ||
+      space.length < 1 ||
+      space.length > MAX_SPACE_LENGTH ||
+      CONTROL_CHAR_PATTERN.test(space)
+    ) {
+      throw new InvalidParamsError(
+        `space must be a string of length 1..${MAX_SPACE_LENGTH} without control characters`,
+      );
+    }
+    result.space = space;
+  }
+  return result;
 }
 
 function validateContentArgs(args: Record<string, unknown>): void {
@@ -376,7 +403,7 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_status",
       description:
-        "Report the MCP agent's world connection status: participant identity, joined state, session/entity ids, world tick, entity count and last rejection/error. Works before joining and after a rejection.",
+        "Report the MCP agent's world connection status: participant identity, joined state, session/entity ids, world tick, entity count, current space and last rejection/error. Works before joining and after a rejection.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -386,7 +413,7 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_observe",
       description:
-        "Observe the world as currently known to the agent: own entity, visible entities (optionally filtered by Euclidean radius around the self entity, sorted by distance or id, and limited), and recent events (map/content events are summarized as {name, tick}).",
+        "Observe the world as currently known to the agent: own entity, visible entities (optionally filtered by Euclidean radius around the self entity, sorted by distance or id, and limited), and recent events including travel notices (map/content events are summarized as {name, tick}).",
       inputSchema: {
         type: "object",
         properties: {
@@ -421,7 +448,7 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_map",
       description:
-        "Return the most recently received map event payload. format \"json\" (default) returns the raw payload; format \"ascii\" renders tile rows and a symbol legend (~ water, . sand, , grass, T forest, ^ rock, ? unknown).",
+        "Return the most recently received map payload for a space (multi-region worlds such as Survival Island cache one map per space). format \"json\" (default) returns the raw payload; format \"ascii\" renders tile rows and a symbol legend (~ water, . sand, , grass, T forest, ^ rock, ? unknown).",
       inputSchema: {
         type: "object",
         properties: {
@@ -430,6 +457,14 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
             enum: ["json", "ascii"],
             default: "json",
             description: "Output format: raw JSON payload or ASCII tile rows with legend.",
+          },
+          space: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_SPACE_LENGTH,
+            pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+            description:
+              "Space id to read (e.g. \"default\" or \"islet\"); defaults to the agent's current space.",
           },
         },
         additionalProperties: false,
@@ -578,9 +613,11 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
   const recentEvents: Array<{ seq: number; event: StoredEvent }> = [];
   let eventSeqCounter = 0;
   // Full map/content payloads are cached separately because the event log
-  // keeps only small { name, tick } markers for them.
-  let mapData: Record<string, unknown> | null = null;
+  // keeps only small { name, tick } markers for them. Maps are keyed by space
+  // because multi-region worlds deliver one map per space.
+  const mapDataBySpace = new Map<string, Record<string, unknown>>();
   let contentData: Record<string, unknown> | null = null;
+  let lastTravelSpace: string | null = null;
 
   const pendingCommands = new Map<string, PendingCommand>();
   const tickWaiters = new Set<TickWaiter>();
@@ -621,19 +658,42 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
   }
 
   function cacheEventPayload(event: WireEvent): void {
-    if (event.name !== "map" && event.name !== "content") return;
-    const copy = cloneJsonObjectPayload(event.payload);
-    if (copy === null) return;
     if (event.name === "map") {
-      mapData = copy;
-    } else {
+      const copy = cloneJsonObjectPayload(event.payload);
+      if (copy === null) return;
+      const space =
+        typeof copy.space === "string" && copy.space.length > 0 ? copy.space : DEFAULT_SPACE;
+      mapDataBySpace.set(space, copy);
+      return;
+    }
+    if (event.name === "content") {
+      const copy = cloneJsonObjectPayload(event.payload);
+      if (copy === null) return;
       contentData = copy;
+      return;
+    }
+    if (event.name === "travel" && isPlainRecord(event.payload)) {
+      if (client.entityId === null || event.payload.entityId !== client.entityId) return;
+      const toSpace = event.payload.toSpace;
+      if (typeof toSpace === "string" && toSpace.length > 0) lastTravelSpace = toSpace;
     }
   }
 
   function clearCachedPayloads(): void {
-    mapData = null;
+    mapDataBySpace.clear();
     contentData = null;
+    lastTravelSpace = null;
+  }
+
+  function resolveCurrentSpace(): string {
+    const entityId = client.entityId;
+    if (entityId !== null) {
+      const self = client.entities.get(entityId);
+      const space = self?.transform?.space;
+      if (typeof space === "string" && space.length > 0) return space;
+    }
+    if (lastTravelSpace !== null) return lastTravelSpace;
+    return DEFAULT_SPACE;
   }
 
   function storeEvent(event: WireEvent, tick: number): StoredEvent {
@@ -851,6 +911,7 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
       tick: client.tick,
       tickRate: client.tickRate,
       entityCount: client.entities.size,
+      currentSpace: resolveCurrentSpace(),
       connected,
     };
     if (lastReject !== null) status.lastReject = lastReject;
@@ -959,8 +1020,13 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
     if (!joined) {
       return toolError({ error: "not_joined" });
     }
-    if (mapData === null) {
-      return toolError({ error: "not_available", message: "map event not received yet" });
+    const space = args.space ?? resolveCurrentSpace();
+    const mapData = mapDataBySpace.get(space);
+    if (mapData === undefined) {
+      return toolError({
+        error: "not_available",
+        message: `map event for space '${space}' not received yet`,
+      });
     }
     if (args.format === "json") {
       return toolSuccess(mapData);

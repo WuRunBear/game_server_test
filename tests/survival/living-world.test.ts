@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { silentLogger } from "../../src/core/logger.js";
+import type { World } from "../../src/core/world.js";
 import type { GameDefinition } from "../../src/game/definition.js";
 import { MemoryWorldStore } from "../../src/persistence/memory-store.js";
 import type { ClientConnection } from "../../src/server/connection.js";
@@ -145,10 +146,16 @@ async function setupAlice(
   if (options.clearBoars ?? true) {
     const world = host.server.world;
     for (const eid of [...world.findByKind("boar"), ...world.findByKind("wolf")]) {
-      world.destroyEntity(eid);
+      if (world.getTransform(eid)?.space === "default") world.destroyEntity(eid);
     }
   }
   return { host, conn, aliceEid, store };
+}
+
+function defaultSpaceEntities(world: World, kind: string): number[] {
+  return world
+    .findByKind(kind)
+    .filter((eid) => world.getTransform(eid)?.space === "default");
 }
 
 function command(
@@ -886,9 +893,9 @@ describe("survival rabbits", () => {
     const { host: hostB } = await makeHost({ worldId: "rabbits-b" });
     const worldA = hostA.server.world;
     const worldB = hostB.server.world;
-    const rabbitIds = worldA.findByKind("rabbit");
+    const rabbitIds = defaultSpaceEntities(worldA, "rabbit");
     expect(rabbitIds).toHaveLength(RABBIT_COUNT);
-    expect(worldA.findByKind("boar")).toHaveLength(6);
+    expect(defaultSpaceEntities(worldA, "boar")).toHaveLength(6);
     expect(worldA.findByKind("wolf")).toHaveLength(0);
 
     const spawn = spawnCenter(SURVIVAL_MAP);
@@ -896,7 +903,9 @@ describe("survival rabbits", () => {
     for (const eid of worldA.entityIds()) {
       if (worldA.getKind(eid) === "rabbit") continue;
       const transform = worldA.getTransform(eid);
-      if (transform) otherTiles.add(tileKeyAtPosition(transform.x, transform.y));
+      if (transform && transform.space === "default") {
+        otherTiles.add(tileKeyAtPosition(transform.x, transform.y));
+      }
     }
     const rabbitTiles = new Set<string>();
     for (const eid of rabbitIds) {
@@ -1000,7 +1009,7 @@ describe("survival rabbits", () => {
     const { host: hostB } = await makeHost({ worldId: "wander-b" });
     const worldA = hostA.server.world;
     const worldB = hostB.server.world;
-    const rabbitIds = worldA.findByKind("rabbit");
+    const rabbitIds = defaultSpaceEntities(worldA, "rabbit");
     const initial = rabbitIds.map((eid) => ({ ...worldA.getTransform(eid)! }));
     step(hostA, 200);
     step(hostB, 200);
@@ -1073,7 +1082,7 @@ describe("survival rabbits", () => {
     });
     expect(world.hasEntity(rabbitEid)).toBe(false);
     expect(countItem(world.getComponent(aliceEid, Inventory)!, "raw_meat")).toBe(1);
-    expect(world.findByKind("rabbit")).toHaveLength(RABBIT_COUNT - 1);
+    expect(defaultSpaceEntities(world, "rabbit")).toHaveLength(RABBIT_COUNT - 1);
   });
 
   it("replenishes rabbits to the daily minimum with rabbits-returned and deterministic spawns", async () => {
@@ -1082,8 +1091,8 @@ describe("survival rabbits", () => {
       const conn = new FakeConnection(`conn-${worldId}`);
       const aliceEid = join(host, conn, "alice");
       const world = host.server.world;
-      for (const eid of world.findByKind("boar")) world.destroyEntity(eid);
-      const rabbits = world.findByKind("rabbit");
+      for (const eid of defaultSpaceEntities(world, "boar")) world.destroyEntity(eid);
+      const rabbits = defaultSpaceEntities(world, "rabbit");
       const kept = rabbits.slice(0, RABBIT_COUNT - 4);
       for (const eid of rabbits.slice(RABBIT_COUNT - 4)) world.destroyEntity(eid);
       world.setTick(1199);
@@ -1094,7 +1103,7 @@ describe("survival rabbits", () => {
 
     a.conn.clear();
     a.host.step(); // tick 1200, day 2
-    expect(a.world.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
     const worldEid = a.world.findByKind("world")[0]!;
     expect(a.world.getComponent(worldEid, HuntCycle)).toEqual({
       lastNightDay: 0,
@@ -1103,12 +1112,12 @@ describe("survival rabbits", () => {
     });
     expect(a.conn.events()).toContainEqual({
       name: "rabbits-returned",
-      payload: { day: 2, spawned: RABBIT_MIN_PER_DAY - (RABBIT_COUNT - 4) },
+      payload: { day: 2, spawned: RABBIT_MIN_PER_DAY - (RABBIT_COUNT - 4), space: "default" },
     });
 
     b.host.step();
-    const idsA = a.world.findByKind("rabbit");
-    const idsB = b.world.findByKind("rabbit");
+    const idsA = defaultSpaceEntities(a.world, "rabbit");
+    const idsB = defaultSpaceEntities(b.world, "rabbit");
     expect(idsA).toEqual(idsB);
     for (const eid of idsA) {
       expect(a.world.getTransform(eid)).toEqual(b.world.getTransform(eid));
@@ -1128,20 +1137,20 @@ describe("survival rabbits", () => {
     }
 
     // Same day below minimum does not respawn again.
-    for (const eid of a.world.findByKind("rabbit")) a.world.destroyEntity(eid);
+    for (const eid of defaultSpaceEntities(a.world, "rabbit")) a.world.destroyEntity(eid);
     a.conn.clear();
     a.host.step(); // tick 1201
-    expect(a.world.findByKind("rabbit")).toHaveLength(0);
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(0);
     expect(a.conn.events().some((event) => event.name === "rabbits-returned")).toBe(false);
 
     // Next day replenishes again.
     a.world.setTick(2399);
     a.conn.clear();
     a.host.step(); // tick 2400, day 3
-    expect(a.world.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(a.world, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
     expect(a.conn.events()).toContainEqual({
       name: "rabbits-returned",
-      payload: { day: 3, spawned: RABBIT_MIN_PER_DAY },
+      payload: { day: 3, spawned: RABBIT_MIN_PER_DAY, space: "default" },
     });
   });
 });
@@ -1172,7 +1181,7 @@ describe("survival living-world persistence", () => {
     const campfireEid = world1.findByKind("campfire")[0]!;
     const savedFire = world1.getComponent(campfireEid, Campfire)!;
     const savedHunt = world1.getComponent(worldEid1, HuntCycle);
-    const savedRabbits = world1.findByKind("rabbit").map((eid) => ({
+    const savedRabbits = defaultSpaceEntities(world1, "rabbit").map((eid) => ({
       id: eid,
       transform: { ...world1.getTransform(eid)! },
     }));
@@ -1199,7 +1208,11 @@ describe("survival living-world persistence", () => {
     const rawWorld = rawEntities.find((entity) => entity.kind === "world")!;
     expect(rawWorld.components.Weather).toEqual({ kind: "rain" });
     expect(rawWorld.components.HuntCycle).toEqual(savedHunt);
-    expect(rawEntities.filter((entity) => entity.kind === "rabbit")).toHaveLength(RABBIT_COUNT);
+    expect(
+      rawEntities.filter(
+        (entity) => entity.kind === "rabbit" && entity.transform?.space === "default",
+      ),
+    ).toHaveLength(RABBIT_COUNT);
 
     const { host: host2 } = await makeHost({
       store,
@@ -1246,17 +1259,17 @@ describe("survival living-world persistence", () => {
     join(host1, conn1, "alice");
     const world1 = host1.server.world;
     const worldEid1 = world1.findByKind("world")[0]!;
-    for (const eid of world1.findByKind("boar")) world1.destroyEntity(eid);
-    for (const eid of world1.findByKind("rabbit")) world1.destroyEntity(eid);
+    for (const eid of defaultSpaceEntities(world1, "boar")) world1.destroyEntity(eid);
+    for (const eid of defaultSpaceEntities(world1, "rabbit")) world1.destroyEntity(eid);
     world1.setTick(1199);
     host1.step(); // tick 1200, day 2 -> spawns 8
-    expect(world1.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(world1, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
     expect(world1.getComponent(worldEid1, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
       lastBoarDay: 2,
     });
-    for (const eid of world1.findByKind("rabbit")) world1.destroyEntity(eid);
+    for (const eid of defaultSpaceEntities(world1, "rabbit")) world1.destroyEntity(eid);
     await host1.saveNow();
 
     const { host: host2 } = await makeHost({
@@ -1276,16 +1289,16 @@ describe("survival living-world persistence", () => {
     join(host2, conn2, "alice");
     conn2.clear();
     host2.step(); // tick 1201, same day: no replenish
-    expect(world2.findByKind("rabbit")).toHaveLength(0);
+    expect(defaultSpaceEntities(world2, "rabbit")).toHaveLength(0);
     expect(conn2.events().some((event) => event.name === "rabbits-returned")).toBe(false);
 
     world2.setTick(2399);
     conn2.clear();
     host2.step(); // tick 2400, day 3
-    expect(world2.findByKind("rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
+    expect(defaultSpaceEntities(world2, "rabbit")).toHaveLength(RABBIT_MIN_PER_DAY);
     expect(conn2.events()).toContainEqual({
       name: "rabbits-returned",
-      payload: { day: 3, spawned: RABBIT_MIN_PER_DAY },
+      payload: { day: 3, spawned: RABBIT_MIN_PER_DAY, space: "default" },
     });
   });
 

@@ -34,6 +34,7 @@ import {
   playerSpawnOffset,
   playerSpawnPosition,
   PlayerInfo,
+  Portal,
   RECIPES,
   RESOURCE_DEFS,
   RESOURCE_SPAWN_SPECS,
@@ -452,7 +453,8 @@ describe("survival content", () => {
     expect(policy("EnemyBrain")).toMatchObject({ replicated: false, persist: false });
     expect(policy("Chest")).toMatchObject({ replicated: true, persist: true });
     expect(policy("SpawnPoint")).toMatchObject({ replicated: true, persist: true });
-    expect(ALL_COMPONENTS).toHaveLength(21);
+    expect(policy("Portal")).toMatchObject({ replicated: true, persist: true });
+    expect(ALL_COMPONENTS).toHaveLength(22);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -476,6 +478,7 @@ describe("survival content", () => {
       EnemyBrain,
       Chest,
       SpawnPoint,
+      Portal,
     ]).toEqual([...ALL_COMPONENTS]);
   });
 });

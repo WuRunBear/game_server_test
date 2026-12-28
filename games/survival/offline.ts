@@ -28,7 +28,7 @@ import {
 } from "./components.js";
 import {
   BOAR_DAILY_SPAWN,
-  BOAR_MIN_PER_DAY,
+  boarMinPerDay,
   CROP_MATURE_GROWTH,
   DAY_LENGTH_TICKS,
   isResourceKind,
@@ -38,7 +38,7 @@ import {
   PLAYER_MAX_THIRST,
   PLAYER_START_HUNGER,
   PLAYER_START_THIRST,
-  RABBIT_MIN_PER_DAY,
+  rabbitMinPerDay,
   RESOURCE_DEFS,
   SEASON_DAYS,
   SEASON_GROWTH_MULTIPLIER,
@@ -59,7 +59,7 @@ import {
   spawnDailyRabbits,
   spawnNightWolves,
 } from "./helpers.js";
-import { DEFAULT_SPACE, playerSpawnPosition, SURVIVAL_MAP } from "./map.js";
+import { DEFAULT_SPACE, playerSpawnPosition, SPACE_IDS, SURVIVAL_MAP } from "./map.js";
 
 // ---------------------------------------------------------------------------
 // Crop growth integration (pure)
@@ -293,26 +293,36 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
     if (hunt.lastDay !== d) {
       hunt.lastDay = d;
       huntChanged = true;
-      const livingRabbits = countLivingRabbits(world);
-      if (livingRabbits < RABBIT_MIN_PER_DAY) {
-        spawnDailyRabbits(world, d, RABBIT_MIN_PER_DAY - livingRabbits);
+      for (const space of SPACE_IDS) {
+        const minimum = rabbitMinPerDay(space);
+        const livingRabbits = countLivingRabbits(world, space);
+        if (livingRabbits < minimum) {
+          spawnDailyRabbits(world, d, minimum - livingRabbits, space);
+        }
       }
     }
     if (hunt.lastBoarDay !== d) {
       hunt.lastBoarDay = d;
       huntChanged = true;
-      const livingBoars = countLivingBoars(world);
-      if (livingBoars < BOAR_MIN_PER_DAY) {
-        const count = Math.min(BOAR_DAILY_SPAWN, BOAR_MIN_PER_DAY - livingBoars);
-        if (count > 0) spawnDailyBoars(world, d, count);
+      for (const space of SPACE_IDS) {
+        const minimum = boarMinPerDay(space);
+        const livingBoars = countLivingBoars(world, space);
+        if (livingBoars < minimum) {
+          const count = Math.min(BOAR_DAILY_SPAWN, minimum - livingBoars);
+          if (count > 0) spawnDailyBoars(world, d, count, space);
+        }
       }
     }
-    // Once both populations are at their daily minimum no later offline day
-    // can spawn anything (offline has no deaths); jump to the final day state.
+    // Once both populations are at their daily minimum in every space no
+    // later offline day can spawn anything (offline has no deaths); jump to
+    // the final day state.
     if (
       d < finalDay &&
-      countLivingRabbits(world) >= RABBIT_MIN_PER_DAY &&
-      countLivingBoars(world) >= BOAR_MIN_PER_DAY
+      SPACE_IDS.every(
+        (space) =>
+          countLivingRabbits(world, space) >= rabbitMinPerDay(space) &&
+          countLivingBoars(world, space) >= boarMinPerDay(space),
+      )
     ) {
       hunt.lastDay = finalDay;
       hunt.lastBoarDay = finalDay;
@@ -324,9 +334,12 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   if (phase === "night") {
     if (hunt.lastNightDay !== finalDay) {
       // Any older wolves belong to an earlier night that ended during the
-      // offline span: the final night starts with a fresh deterministic pair.
+      // offline span: the final night starts with fresh deterministic pairs
+      // in each space that has a living player.
       for (const wolfEid of world.findByKind("wolf")) world.destroyEntity(wolfEid);
-      spawnNightWolves(world, finalDay);
+      for (const space of SPACE_IDS) {
+        spawnNightWolves(world, finalDay, space);
+      }
       hunt.lastNightDay = finalDay;
       huntChanged = true;
     }

@@ -24,6 +24,7 @@ import {
   isWalkableAtTime,
   Needs,
   playerSpawnPosition,
+  resolveSpaceMap,
   ResourceNode,
   spawnEnemy,
   SURVIVAL_MAP,
@@ -143,7 +144,7 @@ async function setupAlice(
       ...world.findByKind("wolf"),
       ...world.findByKind("rabbit"),
     ]) {
-      world.destroyEntity(eid);
+      if (world.getTransform(eid)?.space === "default") world.destroyEntity(eid);
     }
   }
   return { host, conn, aliceEid };
@@ -314,15 +315,20 @@ describe("survival tides", () => {
     for (const kind of ["tree", "stone", "driftwood", "berry_bush", "boar", "rabbit"]) {
       for (const eid of world.findByKind(kind)) {
         const transform = world.getTransform(eid)!;
+        const map = resolveSpaceMap(transform.space);
         const tx = Math.floor(transform.x);
         const ty = Math.floor(transform.y);
-        const tile = tileAt(SURVIVAL_MAP, tx, ty);
+        const tile = tileAt(map, tx, ty);
         expect(isTideFloodableTile(tx, ty, tile)).toBe(false);
-        expect(isTileTideFloodedAt(SURVIVAL_MAP, tx, ty, 300)).toBe(false);
+        expect(isTileTideFloodedAt(map, tx, ty, 300)).toBe(false);
         if (kind === "driftwood") expect(tile).toBe(TILE_SAND);
       }
     }
-    expect(world.findByKind("driftwood")).toHaveLength(12);
+    expect(
+      world
+        .findByKind("driftwood")
+        .filter((eid) => world.getTransform(eid)?.space === "default"),
+    ).toHaveLength(12);
 
     for (let index = 0; index < 16; index += 1) {
       const pos = playerSpawnPosition(SURVIVAL_MAP, index);

@@ -3,6 +3,7 @@
  */
 import {
   hash32,
+  ISLET_SPACE,
   TILE_FOREST,
   TILE_GRASS,
   TILE_ROCK,
@@ -10,6 +11,12 @@ import {
   type ResourceSpawnSpec,
 } from "./map.js";
 import type { SeasonName, WeatherKind } from "./components.js";
+
+export {
+  PORTAL_COOLDOWN_TICKS,
+  PORTAL_RADIUS,
+  PORTAL_SAFE_DISTANCE,
+} from "./portals.js";
 
 // ---------------------------------------------------------------------------
 // Items
@@ -253,6 +260,21 @@ export const RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] = RESOURCE_SPAWN
   },
 );
 
+/** Smaller deterministic resource counts for the secondary islet. */
+export const ISLET_RESOURCE_COUNTS: Readonly<Record<ResourceKind, number>> = {
+  tree: 18,
+  driftwood: 5,
+  stone: 8,
+  berry_bush: 6,
+};
+
+export const ISLET_RESOURCE_SPAWN_SPECS: readonly ResourceSpawnSpec[] =
+  RESOURCE_SPAWN_ORDER.map((kind) => ({
+    kind,
+    count: ISLET_RESOURCE_COUNTS[kind],
+    biomes: RESOURCE_DEFS[kind].biomes,
+  }));
+
 // ---------------------------------------------------------------------------
 // Enemies & wildlife
 // ---------------------------------------------------------------------------
@@ -275,6 +297,12 @@ export interface EnemyDef {
 
 export const RABBIT_COUNT = 10;
 export const RABBIT_MIN_PER_DAY = 8;
+export const ISLET_RABBIT_COUNT = 4;
+export const ISLET_RABBIT_MIN_PER_DAY = 4;
+export const ISLET_BOAR_COUNT = 2;
+export const ISLET_BOAR_MIN_PER_DAY = 2;
+export const ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN = 6;
+export const ISLET_RABBIT_MIN_DISTANCE_FROM_SPAWN = 4;
 export const RABBIT_FLEE_RADIUS = 4;
 export const RABBIT_SPEED = 3.2;
 export const RABBIT_WANDER_SPEED = 1.4;
@@ -332,6 +360,14 @@ export const BOAR_MIN_PLAYER_DISTANCE = 8;
 export const BOAR_MIN_ENTITY_DISTANCE = 0.8;
 export const WOLF_SPAWN_COUNT = 2;
 export const WOLF_MIN_PLAYER_DISTANCE = 10;
+
+export function rabbitMinPerDay(space: string): number {
+  return space === ISLET_SPACE ? ISLET_RABBIT_MIN_PER_DAY : RABBIT_MIN_PER_DAY;
+}
+
+export function boarMinPerDay(space: string): number {
+  return space === ISLET_SPACE ? ISLET_BOAR_MIN_PER_DAY : BOAR_MIN_PER_DAY;
+}
 
 export function isEnemyKind(kind: string | undefined): kind is EnemyKind {
   return kind === "boar" || kind === "wolf" || kind === "rabbit";

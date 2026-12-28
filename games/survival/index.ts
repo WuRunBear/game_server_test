@@ -22,6 +22,7 @@ import {
   Inventory,
   Needs,
   PlayerInfo,
+  Portal,
   ResourceNode,
   Season,
   Status,
@@ -33,6 +34,11 @@ import { survivalCommands } from "./commands.js";
 import {
   BOAR_COUNT,
   buildContentPayload,
+  ISLET_BOAR_COUNT,
+  ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN,
+  ISLET_RABBIT_COUNT,
+  ISLET_RABBIT_MIN_DISTANCE_FROM_SPAWN,
+  ISLET_RESOURCE_SPAWN_SPECS,
   isResourceKind,
   PLAYER_MAX_HEALTH,
   PLAYER_MAX_HUNGER,
@@ -49,13 +55,21 @@ import { createEmptyInventory } from "./inventory.js";
 import {
   buildMapPayload,
   DEFAULT_SPACE,
-  MAP_SEED,
+  getPortalSpawns,
+  ISLET_MAP,
+  ISLET_SPACE,
   planBoarSpawns,
   planRabbitSpawns,
   planResourceSpawns,
   playerSpawnPosition,
+  resolveSpaceMap,
   SURVIVAL_MAP,
   tileKeyAtPosition,
+  tilesNearPositions,
+  type IslandMap,
+  type PortalPlacement,
+  type ResourceSpawnSpec,
+  type Vec2,
 } from "./map.js";
 import { survivalSystems } from "./systems.js";
 import { advanceSurvivalOffline } from "./offline.js";
@@ -71,6 +85,10 @@ export * from "./offline.js";
 
 /** Minimal deterministic boar distance from spawn (avoids harassing fresh joins). */
 const BOAR_MIN_DISTANCE_FROM_SPAWN = 12;
+/** Portal proximity exclusion radius used by resource/wildlife planners. */
+const PORTAL_SPAWN_EXCLUSION_RADIUS = 1.5;
+/** Spawn-area exclusion radius for initial resources. */
+const SPAWN_EXCLUSION_RADIUS = 1.5;
 
 function createWorldEntity(world: World): void {
   world.createEntity("world", {
@@ -84,14 +102,67 @@ function createWorldEntity(world: World): void {
   });
 }
 
-function spawnInitialResources(world: World): Set<string> {
+function createPortals(world: World): PortalPlacement[] {
+  const placements = getPortalSpawns();
+  for (const placement of placements) {
+    world.createEntity("portal", {
+      transform: {
+        x: placement.sourceX,
+        y: placement.sourceY,
+        space: placement.sourceSpace,
+      },
+      components: [
+        [
+          Portal,
+          {
+            targetSpace: placement.targetSpace,
+            targetX: placement.targetX,
+            targetY: placement.targetY,
+          },
+        ],
+      ],
+    });
+  }
+  return placements;
+}
+
+function spaceExclusionTiles(
+  map: IslandMap,
+  space: string,
+  portals: readonly PortalPlacement[],
+): Set<string> {
+  const positions: Vec2[] = [];
+  for (const placement of portals) {
+    if (placement.sourceSpace === space) {
+      positions.push({ x: placement.sourceX, y: placement.sourceY });
+    }
+  }
+  positions.push(playerSpawnPosition(map, 0));
+  const excluded = tilesNearPositions(map, positions, PORTAL_SPAWN_EXCLUSION_RADIUS);
+  for (const key of tilesNearPositions(
+    map,
+    [playerSpawnPosition(map, 0)],
+    SPAWN_EXCLUSION_RADIUS,
+  )) {
+    excluded.add(key);
+  }
+  return excluded;
+}
+
+function spawnInitialResources(
+  world: World,
+  map: IslandMap,
+  space: string,
+  specs: readonly ResourceSpawnSpec[],
+  excludeTiles: ReadonlySet<string>,
+): Set<string> {
   const occupiedTiles = new Set<string>();
-  const spawns = planResourceSpawns(SURVIVAL_MAP, RESOURCE_SPAWN_SPECS);
+  const spawns = planResourceSpawns(map, specs, { excludeTiles });
   for (const spawn of spawns) {
     if (!isResourceKind(spawn.kind)) continue;
     const def = RESOURCE_DEFS[spawn.kind];
     world.createEntity(spawn.kind, {
-      transform: { x: spawn.x, y: spawn.y, space: DEFAULT_SPACE },
+      transform: { x: spawn.x, y: spawn.y, space },
       components: [[ResourceNode, { remaining: def.max, respawnAtTick: 0 }]],
     });
     occupiedTiles.add(tileKeyAtPosition(spawn.x, spawn.y));
@@ -99,32 +170,83 @@ function spawnInitialResources(world: World): Set<string> {
   return occupiedTiles;
 }
 
-function spawnInitialBoars(world: World, occupiedTiles: Set<string>): void {
-  const positions = planBoarSpawns(SURVIVAL_MAP, BOAR_COUNT, {
-    minDistanceFromSpawn: BOAR_MIN_DISTANCE_FROM_SPAWN,
+function spawnInitialBoars(
+  world: World,
+  map: IslandMap,
+  space: string,
+  count: number,
+  minDistanceFromSpawn: number,
+  occupiedTiles: Set<string>,
+): void {
+  const positions = planBoarSpawns(map, count, {
+    minDistanceFromSpawn,
     excludeTiles: occupiedTiles,
   });
   for (const pos of positions) {
-    spawnEnemy(world, "boar", pos.x, pos.y, DEFAULT_SPACE);
+    spawnEnemy(world, "boar", pos.x, pos.y, space);
     occupiedTiles.add(tileKeyAtPosition(pos.x, pos.y));
   }
 }
 
-function spawnInitialRabbits(world: World, occupiedTiles: ReadonlySet<string>): void {
-  const positions = planRabbitSpawns(SURVIVAL_MAP, RABBIT_COUNT, {
-    seed: (MAP_SEED ^ 0x7abb17) >>> 0,
-    minDistanceFromSpawn: RABBIT_MIN_SPAWN_DISTANCE,
+function spawnInitialRabbits(
+  world: World,
+  map: IslandMap,
+  space: string,
+  count: number,
+  minDistanceFromSpawn: number,
+  occupiedTiles: ReadonlySet<string>,
+): void {
+  const positions = planRabbitSpawns(map, count, {
+    minDistanceFromSpawn,
     excludeTiles: occupiedTiles,
   });
   for (const pos of positions) {
-    spawnEnemy(world, "rabbit", pos.x, pos.y, DEFAULT_SPACE);
+    spawnEnemy(world, "rabbit", pos.x, pos.y, space);
   }
+}
+
+function spawnSpaceEcology(
+  world: World,
+  map: IslandMap,
+  space: string,
+  portals: readonly PortalPlacement[],
+): void {
+  const occupiedTiles = spaceExclusionTiles(map, space, portals);
+  const isIslet = space === ISLET_SPACE;
+  const resourceTiles = spawnInitialResources(
+    world,
+    map,
+    space,
+    isIslet ? ISLET_RESOURCE_SPAWN_SPECS : RESOURCE_SPAWN_SPECS,
+    occupiedTiles,
+  );
+  for (const key of resourceTiles) occupiedTiles.add(key);
+  spawnInitialBoars(
+    world,
+    map,
+    space,
+    isIslet ? ISLET_BOAR_COUNT : BOAR_COUNT,
+    isIslet ? ISLET_BOAR_MIN_DISTANCE_FROM_SPAWN : BOAR_MIN_DISTANCE_FROM_SPAWN,
+    occupiedTiles,
+  );
+  spawnInitialRabbits(
+    world,
+    map,
+    space,
+    isIslet ? ISLET_RABBIT_COUNT : RABBIT_COUNT,
+    isIslet ? ISLET_RABBIT_MIN_DISTANCE_FROM_SPAWN : RABBIT_MIN_SPAWN_DISTANCE,
+    occupiedTiles,
+  );
 }
 
 function spawnPlayerEntity(world: World, session: SessionInfo): number {
   const livingCount = world
     .query(PlayerInfo)
-    .filter((eid) => !world.hasComponent(eid, Dead)).length;
+    .filter((eid) => {
+      if (world.hasComponent(eid, Dead)) return false;
+      const transform = world.getTransform(eid);
+      return transform !== undefined && transform.space === DEFAULT_SPACE;
+    }).length;
   const position = playerSpawnPosition(SURVIVAL_MAP, livingCount);
   return world.createEntity("player", {
     transform: { x: position.x, y: position.y, space: DEFAULT_SPACE },
@@ -144,9 +266,20 @@ function spawnPlayerEntity(world: World, session: SessionInfo): number {
       [Equipment, { tool: null, weapon: null }],
       [Status, { cold: false, nearFire: false }],
       [Intent, { dx: 0, dy: 0 }],
-      [ActionCooldowns, { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0 }],
+      [
+        ActionCooldowns,
+        { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0, portalReadyTick: 0 },
+      ],
     ],
   });
+}
+
+function sessionSpace(world: World, session: SessionInfo): string {
+  if (session.entityId !== null) {
+    const transform = world.getTransform(session.entityId);
+    if (transform) return transform.space;
+  }
+  return DEFAULT_SPACE;
 }
 
 /** Build a fresh, stateless survival-island GameDefinition. */
@@ -159,13 +292,18 @@ export function createSurvivalGame(): GameDefinition {
 
     onCreate(world: World): void {
       createWorldEntity(world);
-      const occupiedTiles = spawnInitialResources(world);
-      spawnInitialBoars(world, occupiedTiles);
-      spawnInitialRabbits(world, occupiedTiles);
+      const portals = createPortals(world);
+      spawnSpaceEcology(world, SURVIVAL_MAP, DEFAULT_SPACE, portals);
+      spawnSpaceEcology(world, ISLET_MAP, ISLET_SPACE, portals);
     },
 
     onJoin(ctx: GameContext, session: SessionInfo): void {
-      ctx.emitTo(session.sessionId, "map", buildMapPayload(SURVIVAL_MAP));
+      const space = sessionSpace(ctx.world, session);
+      ctx.emitTo(
+        session.sessionId,
+        "map",
+        buildMapPayload(resolveSpaceMap(space), space),
+      );
       ctx.emitTo(session.sessionId, "content", buildContentPayload());
       if (session.entityId !== null) return;
       const eid = spawnPlayerEntity(ctx.world, session);

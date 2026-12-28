@@ -121,7 +121,7 @@ async function setupAlice(
   if (options.clearBoars ?? false) {
     const world = host.server.world;
     for (const eid of [...world.findByKind("boar"), ...world.findByKind("wolf")]) {
-      world.destroyEntity(eid);
+      if (world.getTransform(eid)?.space === "default") world.destroyEntity(eid);
     }
   }
   return { host, conn, aliceEid };
@@ -583,7 +583,9 @@ describe("survival enemy AI", () => {
     const { host: hostB } = await makeHost();
     const worldA = hostA.server.world;
     const worldB = hostB.server.world;
-    const boars = worldA.findByKind("boar");
+    const boars = worldA
+      .findByKind("boar")
+      .filter((eid) => worldA.getTransform(eid)?.space === "default");
     expect(boars).toHaveLength(6);
     const initial = boars.map((eid) => ({ ...worldA.getTransform(eid)! }));
     step(hostA, 200);

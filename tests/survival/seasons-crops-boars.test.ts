@@ -158,10 +158,16 @@ async function setupAlice(
   if (options.clearBoars ?? true) {
     const world = host.server.world;
     for (const eid of [...world.findByKind("boar"), ...world.findByKind("wolf")]) {
-      world.destroyEntity(eid);
+      if (world.getTransform(eid)?.space === "default") world.destroyEntity(eid);
     }
   }
   return { host, conn, aliceEid, store };
+}
+
+function defaultSpaceEntities(world: World, kind: string): number[] {
+  return world
+    .findByKind(kind)
+    .filter((eid) => world.getTransform(eid)?.space === "default");
 }
 
 function command(
@@ -553,7 +559,7 @@ describe("survival seasons and weather", () => {
     expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(50, 6);
   });
 
-  it("registers the fixed system order clock -> fire -> crops -> spoil -> needs -> movement -> resources -> enemies", () => {
+  it("registers the fixed system order clock -> fire -> crops -> spoil -> needs -> movement -> portal -> resources -> enemies", () => {
     expect(survivalSystems.map((system) => system.name)).toEqual([
       "clockSystem",
       "fireSystem",
@@ -561,6 +567,7 @@ describe("survival seasons and weather", () => {
       "spoilSystem",
       "needsSystem",
       "movementSystem",
+      "portalSystem",
       "resourcesSystem",
       "enemiesSystem",
     ]);
@@ -977,7 +984,7 @@ describe("survival boar replenishment", () => {
       const conn = new FakeConnection(`conn-${worldId}`);
       const aliceEid = join(host, conn, "alice");
       const world = host.server.world;
-      for (const eid of world.findByKind("boar")) world.destroyEntity(eid);
+      for (const eid of defaultSpaceEntities(world, "boar")) world.destroyEntity(eid);
       world.setTick(1199);
       return { host, conn, world, aliceEid };
     };
@@ -988,7 +995,7 @@ describe("survival boar replenishment", () => {
     a.host.step(); // tick 1200, day 2
     b.host.step();
     const worldEidA = a.world.findByKind("world")[0]!;
-    expect(a.world.findByKind("boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(2);
     expect(a.world.getComponent(worldEidA, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
@@ -996,10 +1003,10 @@ describe("survival boar replenishment", () => {
     });
     expect(a.conn.events()).toContainEqual({
       name: "boars-returned",
-      payload: { day: 2, spawned: 2 },
+      payload: { day: 2, spawned: 2, space: "default" },
     });
-    const boarIdsA = a.world.findByKind("boar");
-    const boarIdsB = b.world.findByKind("boar");
+    const boarIdsA = defaultSpaceEntities(a.world, "boar");
+    const boarIdsB = defaultSpaceEntities(b.world, "boar");
     expect(boarIdsA).toEqual(boarIdsB);
     for (const eid of boarIdsA) {
       expect(a.world.getTransform(eid)).toEqual(b.world.getTransform(eid));
@@ -1009,29 +1016,29 @@ describe("survival boar replenishment", () => {
     a.world.setTick(2399);
     a.conn.clear();
     a.host.step(); // tick 2400, day 3
-    expect(a.world.findByKind("boar")).toHaveLength(4);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(4);
     expect(a.conn.events()).toContainEqual({
       name: "boars-returned",
-      payload: { day: 3, spawned: 2 },
+      payload: { day: 3, spawned: 2, space: "default" },
     });
 
     a.world.setTick(3599);
     a.conn.clear();
     a.host.step(); // tick 3600, day 4
-    expect(a.world.findByKind("boar")).toHaveLength(BOAR_MIN_PER_DAY);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(BOAR_MIN_PER_DAY);
     expect(a.conn.events()).toContainEqual({
       name: "boars-returned",
-      payload: { day: 4, spawned: 1 },
+      payload: { day: 4, spawned: 1, space: "default" },
     });
     expect(a.world.getComponent(worldEidA, HuntCycle)?.lastBoarDay).toBe(4);
 
-    const snapshotPositions = a.world
-      .findByKind("boar")
-      .map((eid) => ({ ...a.world.getTransform(eid)! }));
+    const snapshotPositions = defaultSpaceEntities(a.world, "boar").map((eid) => ({
+      ...a.world.getTransform(eid)!,
+    }));
     a.conn.clear();
     a.world.setTick(4799);
     a.host.step(); // tick 4800, day 5
-    expect(a.world.findByKind("boar")).toHaveLength(BOAR_MIN_PER_DAY);
+    expect(defaultSpaceEntities(a.world, "boar")).toHaveLength(BOAR_MIN_PER_DAY);
     expect(a.conn.events().some((event) => event.name === "boars-returned")).toBe(false);
     expect(a.world.getComponent(worldEidA, HuntCycle)).toEqual({
       lastNightDay: 0,
@@ -1055,11 +1062,11 @@ describe("survival boar replenishment", () => {
     const { host, conn } = await setupAlice({ clearBoars: false });
     const world = host.server.world;
     const worldEid = world.findByKind("world")[0]!;
-    expect(world.findByKind("boar")).toHaveLength(6);
+    expect(defaultSpaceEntities(world, "boar")).toHaveLength(6);
     world.setTick(1199);
     conn.clear();
     host.step(); // tick 1200, day 2: 6 >= 5 -> no spawn
-    expect(world.findByKind("boar")).toHaveLength(6);
+    expect(defaultSpaceEntities(world, "boar")).toHaveLength(6);
     expect(conn.events().some((event) => event.name === "boars-returned")).toBe(false);
     expect(world.getComponent(worldEid, HuntCycle)).toEqual({
       lastNightDay: 0,
@@ -1067,24 +1074,24 @@ describe("survival boar replenishment", () => {
       lastBoarDay: 2,
     });
 
-    // Kill 2 boars -> count 4, next day spawns exactly 1 to reach 5.
-    const boars = world.findByKind("boar");
+    // Kill 2 default boars -> count 4, next day spawns exactly 1 to reach 5.
+    const boars = defaultSpaceEntities(world, "boar");
     world.destroyEntity(boars[0]!);
     world.destroyEntity(boars[1]!);
     world.setTick(2399);
     conn.clear();
     host.step(); // tick 2400, day 3
-    expect(world.findByKind("boar")).toHaveLength(BOAR_MIN_PER_DAY);
+    expect(defaultSpaceEntities(world, "boar")).toHaveLength(BOAR_MIN_PER_DAY);
     expect(conn.events()).toContainEqual({
       name: "boars-returned",
-      payload: { day: 3, spawned: 1 },
+      payload: { day: 3, spawned: 1, space: "default" },
     });
 
     // Same day does not spawn again even if count drops below minimum.
-    for (const eid of world.findByKind("boar")) world.destroyEntity(eid);
+    for (const eid of defaultSpaceEntities(world, "boar")) world.destroyEntity(eid);
     conn.clear();
     host.step(); // tick 2401, same day
-    expect(world.findByKind("boar")).toHaveLength(0);
+    expect(defaultSpaceEntities(world, "boar")).toHaveLength(0);
     expect(conn.events().some((event) => event.name === "boars-returned")).toBe(false);
   });
 
@@ -1093,10 +1100,10 @@ describe("survival boar replenishment", () => {
     const { host: host1 } = await setupAlice({ store, worldId: "boar-persist" });
     const world1 = host1.server.world;
     const worldEid1 = world1.findByKind("world")[0]!;
-    for (const eid of world1.findByKind("boar")) world1.destroyEntity(eid);
+    for (const eid of defaultSpaceEntities(world1, "boar")) world1.destroyEntity(eid);
     world1.setTick(1199);
     host1.step(); // tick 1200, day 2 -> spawns 2 boars
-    expect(world1.findByKind("boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(world1, "boar")).toHaveLength(2);
     expect(world1.getComponent(worldEid1, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
@@ -1117,7 +1124,7 @@ describe("survival boar replenishment", () => {
     });
     const world2 = host2.server.world;
     const worldEid2 = world2.findByKind("world")[0]!;
-    expect(world2.findByKind("boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(world2, "boar")).toHaveLength(2);
     expect(world2.getComponent(worldEid2, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 2,
@@ -1127,16 +1134,16 @@ describe("survival boar replenishment", () => {
     join(host2, conn2, "alice");
     conn2.clear();
     host2.step(); // tick 1201, same day: no duplicate spawn
-    expect(world2.findByKind("boar")).toHaveLength(2);
+    expect(defaultSpaceEntities(world2, "boar")).toHaveLength(2);
     expect(conn2.events().some((event) => event.name === "boars-returned")).toBe(false);
 
     world2.setTick(2399);
     conn2.clear();
     host2.step(); // tick 2400, day 3: 2 -> 4
-    expect(world2.findByKind("boar")).toHaveLength(4);
+    expect(defaultSpaceEntities(world2, "boar")).toHaveLength(4);
     expect(conn2.events()).toContainEqual({
       name: "boars-returned",
-      payload: { day: 3, spawned: 2 },
+      payload: { day: 3, spawned: 2, space: "default" },
     });
     expect(world2.getComponent(worldEid2, HuntCycle)?.lastBoarDay).toBe(3);
   });

@@ -5,29 +5,53 @@ entirely under `games/survival/` (TS code, no JSON config) and must not require
 kernel changes unless a real bug is found.
 
 It should exercise: persistent shared world, multi-participant AOI sync,
-owner-only inventory, authoritative commands, fixed-tick systems, events,
-day/night clock, seasons and deterministic seasonal weather, deterministic tides
-with floodable sand, cold/exposure status, fuel-burning campfires, farming/crops,
-item durability and food spoilage, simple AI/combat, passive wildlife (rabbits),
-boar population replenishment, crafting/building, death/respawn, corpse looting,
-snapshot save/restore, reconnect/resume and closed-form offline evolution.
+multi-region spaces with portals, owner-only inventory, authoritative commands,
+fixed-tick systems, events, day/night clock, seasons and deterministic seasonal
+weather, deterministic tides with floodable sand, cold/exposure status,
+fuel-burning campfires, farming/crops, item durability and food spoilage, simple
+AI/combat, passive wildlife (rabbits), boar population replenishment, per-space
+ecology, crafting/building, death/respawn, corpse looting, snapshot
+save/restore, reconnect/resume and closed-form offline evolution.
 
 ## World & map
 
-- Deterministic 64×64 tile island generated from a fixed seed in `games/survival/map.ts`.
-  Tiles: `0` water (not walkable), `1` sand, `2` grass, `3` forest, `4` rock.
+- Two spaces (`games/survival/map.ts`):
+  - `DEFAULT_SPACE = "default"` (label `主岛`): deterministic 64×64 tile island
+    generated from fixed `MAP_SEED` (`SURVIVAL_MAP`), unchanged layout.
+  - `ISLET_SPACE = "islet"` (label `副岛`): deterministic 32×32 tile islet
+    generated from fixed `ISLET_SEED` (`ISLET_MAP`, `generateIsletMap(seed)`)
+    with the same noise/radial style: water border/coast, sand beach ring and
+    walkable grass/forest/rock interior with enough tiles for resources,
+    wildlife, portals and distant forest wolves.
+  - `SPACE_IDS = ["default", "islet"]`, `SPACE_NAMES` / `SPACE_LABELS` map space
+    ids to Chinese display labels `主岛` / `副岛`.
+  - `getSpaceMap(space)` returns the map for a known space or `undefined`;
+    `resolveSpaceMap(space)` returns `getSpaceMap(space) ?? SURVIVAL_MAP` as a
+    backward-compatible fallback for unknown/pre-existing spaces. New gameplay
+    code resolves maps from the entity's `transform.space`.
+- Tiles: `0` water (not walkable), `1` sand, `2` grass, `3` forest, `4` rock.
   Walkable = any non-water tile (except tide-flooded sand during high tide below).
-- Transform coordinates are tile coordinates (continuous). Entities use space `"default"`.
-- Spawn point: nearest walkable tile to (32, 32); players additionally offset on a
-  small deterministic ring/spiral so multiple joiners don't stack. Player spawns
-  never land on a tide-floodable tile (fallback skips them).
-- Movement collision is grid based: a moving entity checks its destination with
-  radius ~0.3; if blocked it tries X-only then Y-only slide, else stays. Never enter water.
-  During high tide flooded sand tiles are blocked too, with an escape rule for
-  entities already standing in shallow flood (see Tides).
-- On join, a session receives events `map` and `content` (see below).
-- The `map` payload includes `floodable: number[]`, the sorted row-major tile
-  indices of tide-floodable sand tiles.
+- Transform coordinates are tile coordinates (continuous) within the entity's
+  `space`. Different spaces are isolated for AOI visibility, interaction,
+  collision, walls, combat, gathering and station/storage lookups.
+- Spawn points: default island uses the nearest walkable tile to (32, 32);
+  players additionally offset on a small deterministic ring/spiral so multiple
+  joiners don't stack. The islet spawn (`findIsletSpawnPoint()` =
+  `playerSpawnPosition(ISLET_MAP, 0)`) is a deterministic safe non-floodable
+  point near the islet center. Player spawns never land on a tide-floodable tile
+  (fallback skips them). New players always spawn on the default island.
+- Portals are placed on fresh `onCreate` (one per space); see Portals below.
+- Movement collision is grid based using the entity's space map: a moving entity
+  checks its destination with radius ~0.3; if blocked it tries X-only then Y-only
+  slide, else stays. Never enter water. During high tide flooded sand tiles are
+  blocked too, with an escape rule for entities already standing in shallow
+  flood (see Tides).
+- On join, a session receives events `map` and `content` (see below). The `map`
+  event is built for the player's current space (restored/resumed player's
+  entity transform space, otherwise default) and includes `space`, `name`,
+  `width`, `height`, `tiles`, `biomes`, and `floodable: number[]` (sorted
+  row-major tile indices of tide-floodable sand tiles **computed per map** using
+  the same deterministic coordinate hash).
 
 ## Components (`games/survival/components.ts`)
 
@@ -51,10 +75,11 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `Corpse` | `{ name: string; items: Array<InventorySlot \| null>; expiresAtTick: number }` | `true` | `true` |
 | `Chest` | `{ slots: Array<InventorySlot \| null> }` (12 slots, `CHEST_SLOTS = 12`) | `true` | `true` |
 | `SpawnPoint` | `{ x: number; y: number; space: string }` (optional on player; absent = default spawn) | `true` | `true` |
+| `Portal` | `{ targetSpace: string; targetX: number; targetY: number }` | `true` | `true` |
 | `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
-| `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number }` | `false` | `false` |
+| `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number; portalReadyTick: number }` | `false` | `false` |
 | `EnemyBrain` | `{ targetEid: number \| null; attackReadyTick: number; wanderX: number; wanderY: number; nextWanderTick: number; homeX: number; homeY: number }` | `false` | `false` |
 
 Entity kinds:
@@ -72,6 +97,9 @@ Entity kinds:
   cannot be attacked and are removed only by `deconstruct`).
 - `corpse` — transform + `Corpse`; no ownerKey. Spawned on player death when the
   player carried items; removed on loot-empty or expiry.
+- `portal` — transform + `Portal` (replicated/persisted; no ownerKey). Placed one
+  per space on fresh `onCreate`; persisted in snapshots and never recreated on
+  restore.
 - `boar`, `wolf` — hostile enemies (`Health` + `EnemyBrain` + transform).
 - `rabbit` — passive wildlife (`Health` 10 + `EnemyBrain` + transform; no attacks).
 
@@ -116,21 +144,44 @@ yields `wood` ×1, max 2, respawn 300; berry_bush: yields `berry` ×1, max 3,
 respawn 240. Entity kind equals resource type. On depletion (`remaining → 0`)
 set `respawnAtTick = tick + respawnTicks`; a system restores `remaining` to max
 when due (`respawnAtTick = 0`).
+- Default island `RESOURCE_SPAWN_SPECS`: tree 35 (forest), stone 12 (rock),
+  driftwood 12 (sand), berry_bush 15 (grass/forest); initial total 74.
+- Islet `ISLET_RESOURCE_SPAWN_SPECS` / `ISLET_RESOURCE_COUNTS`: tree 18, stone 8,
+  driftwood 5, berry_bush 6; initial total 37.
 
 Creature tuning:
 - Boar: health 40, damage 6, attack cooldown 10 ticks, range 1.3, aggro 6,
-  speed 2.6, wander speed 1.2 radius 6 every 80 ticks. Initial
-  `BOAR_COUNT = 6`; daily minimum `BOAR_MIN_PER_DAY = 5`; at most
-  `BOAR_DAILY_SPAWN = 2` respawn per day.
+  speed 2.6, wander speed 1.2 radius 6 every 80 ticks. Default island initial
+  `BOAR_COUNT = 6`, daily minimum `BOAR_MIN_PER_DAY = 5`; islet initial
+  `ISLET_BOAR_COUNT = 2`, daily minimum `ISLET_BOAR_MIN_PER_DAY = 2`; at most
+  `BOAR_DAILY_SPAWN = 2` respawn per day per space.
 - Wolf: health 30, damage 8, attack cooldown 10 ticks, range 1.3, aggro 11,
-  speed 3.8, wander speed 1.2 radius 6 every 80 ticks. Night spawn count 2.
+  speed 3.8, wander speed 1.2 radius 6 every 80 ticks. Night spawn count 2 per
+  occupied space (spaces with at least one living player); no players in a
+  space means no wolves there.
 - Rabbit: passive (damage 0, no attacks), health 10, flees players within
   `RABBIT_FLEE_RADIUS = 4` at `RABBIT_SPEED = 3.2`, wanders at
   `RABBIT_WANDER_SPEED = 1.4` within `RABBIT_WANDER_RADIUS = 4` of home,
   re-picks its deterministic wander direction every
   `RABBIT_WANDER_INTERVAL_TICKS = 50` ticks. Drops `raw_meat` ×1 when killed.
-  Initial count `RABBIT_COUNT = 10`; daily minimum `RABBIT_MIN_PER_DAY = 8`.
-  Boars and wolves only consider players as targets, never rabbits.
+  Default island initial `RABBIT_COUNT = 10`, daily minimum
+  `RABBIT_MIN_PER_DAY = 8`; islet initial `ISLET_RABBIT_COUNT = 4`, daily
+  minimum `ISLET_RABBIT_MIN_PER_DAY = 4`. Boars and wolves only consider players
+  as targets, never rabbits.
+
+Portals (`portals.ts` constants re-exported from `content.ts`):
+- `PORTAL_RADIUS = 1.0`, `PORTAL_COOLDOWN_TICKS = 20`, `PORTAL_SAFE_DISTANCE = 1.5`.
+- `getPortalSpawns()` deterministically plans two `portal` entities for fresh
+  worlds: one in `"default"` ~6 tiles from the default spawn, one in `"islet"`
+  ~3 tiles from the islet spawn. Membership: transform in the source space plus
+  `Portal { targetSpace, targetX, targetY }`. Source and target points are
+  walkable, non-floodable at any tide (`findSafeTileCenter` /
+  `isPositionSafeFromTide` with player radius), and destination targets are at
+  least `PORTAL_SAFE_DISTANCE` from the destination portal entity. Portals are
+  created only in `onCreate`; they persist in snapshots and are not recreated on
+  restore. Initial and replenished resources/wildlife avoid portal proximity
+  (tile centers within 1.5) and spawn areas; portals are not included in offline
+  teleport simulation.
 
 Seasons (`content.ts`, exported):
 - `SEASON_ORDER = ["spring", "summer", "autumn", "winter"]`,
@@ -147,21 +198,33 @@ Crops (`content.ts`, exported):
 
 On fresh world (`onCreate`): spawn singleton `world` entity (`WorldClock` day 1,
 `Weather` clear, `Season` spring, `Tide { level: "low", value: 0 }`,
-`HuntCycle { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }`); place resources
-deterministically (via seeded PRNG) on matching walkable tiles: ~12 driftwood
-(sand), ~12 stone (rock), ~35 tree (forest), ~15 berry_bush (grass/forest).
-Tide-floodable sand tiles are excluded from resource/spawn planning (so
-driftwood is only on non-floodable sand; animal planners also skip floodable
-tiles, though they already use grass/forest), and player spawns skip floodable
-tiles. Then spawn 6 boars on grass/forest at least 12 tiles from spawn, avoiding
-resource tiles. Then spawn 10 rabbits deterministically on grass/forest tiles
-avoiding resource/boar tiles, at least 5 tiles from spawn. No duplicates, all on
-walkable tiles within bounds. Restores never call `onCreate`.
+`HuntCycle { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }`); place the two
+`portal` entities via `getPortalSpawns()` (one per space, see Portals). Then for
+each space (`"default"` first, then `"islet"`) place resources deterministically
+(via seeded PRNG) on matching walkable, non-floodable tiles, avoiding tiles
+within 1.5 of portals and the space spawn area:
+- Default island: 12 driftwood (sand), 12 stone (rock), 35 tree (forest), 15
+  berry_bush (grass/forest); 6 boars on grass/forest at least 12 tiles from spawn;
+  10 rabbits deterministically on grass/forest at least 5 tiles from spawn.
+- Islet: 5 driftwood, 8 stone, 18 tree, 6 berry_bush (`ISLET_RESOURCE_SPAWN_SPECS`);
+  2 boars (`ISLET_BOAR_COUNT`) at least 6 tiles from spawn; 4 rabbits
+  (`ISLET_RABBIT_COUNT`) at least 4 tiles from spawn.
+
+No duplicates within a space, all on walkable non-floodable tiles within
+bounds, and all resource/wildlife spawns avoid portal proximity (tile centers
+within 1.5) and spawn areas. Restores never call `onCreate`.
 
 ## Rules & tuning
 
 - Tick rate default 20 (`dtMs = 50` at 20tps); always use `ctx.dtMs` / `ctx.tick`.
   Everything is deterministic; no `Math.random` or wall-clock time.
+- Space-aware gameplay: movement, enemy/rabbit AI, collision, tide flooding and
+  all command checks use `resolveSpaceMap(entity.transform.space)`. Commands
+  (`place`, `plant`, `deconstruct`, `store`, `take`, `sethome`, `gather`,
+  `craft`, `drink`, `loot`, `attack`, `refuel`) only consider entities/crops/
+  walls/campfires/chests/beds/corpses/water in the player's space and map.
+  Respawn uses `SpawnPoint` including its `space` when present, otherwise the
+  default island spawn offset in `"default"`. New players spawn in `"default"`.
 - Movement speed 4.5 tiles/s. Input intent `(dx,dy)` is clamped to unit length.
 - Needs: hunger 100, thirst 100 start at 70; base decay 0.35/s hunger, 0.45/s
   thirst. At 0, health loses 2/s (each empty need adds damage). Health regenerates
@@ -228,8 +291,10 @@ walkable tiles within bounds. Restores never call `onCreate`.
 - Floodable sea sand: `isTideFloodableTile(tx, ty, tile)` selects sand tiles
   (`tile === 1`) deterministically with a fixed-seed `hash32` of tile
   coordinates and threshold `TIDE_FLOODABLE_RATIO = 0.42` (`hash / 2^32 <
-  0.42`). A tile is flooded at a tick iff `tideAtTick(tick).level === "high"`
-  and it is floodable sand: `isTileTideFloodedAt(map, tx, ty, tick)`.
+  0.42`); the same coordinate hash applies to each map. A tile is flooded at a
+  tick iff `tideAtTick(tick).level === "high"` and it is floodable sand:
+  `isTileTideFloodedAt(map, tx, ty, tick)`. `Tide` remains a single global
+  world-level component; all spaces' floodable tiles use the same tide level.
 - Helpers: `isTileWalkableAtTime(map, tx, ty, tick)` (water/bounds/flood),
   `isPositionWalkableAtTime(map, x, y, radius, tick)` and
   `isWalkableAtTime(map, x, y, tick, radius = 0.3)` check the entity circle
@@ -246,11 +311,16 @@ walkable tiles within bounds. Restores never call `onCreate`.
   continues to use fresh water tiles only (`nearestWaterDistance` on water).
 - Resource/spawn planning avoids floodable tiles (driftwood remains on
   non-floodable sand); player spawns skip floodable tiles.
-- `buildMapPayload` (and the `map` event) adds `floodable: number[]`: sorted
-  ascending row-major tile indices (`ty * width + tx`) of floodable sand tiles,
-  matching `isTideFloodableTile`. `width`/`height`/`tiles`/`biomes` unchanged.
+- `buildMapPayload(mapOrSpace?, space?)` (and the `map` event) includes
+  `space: string`, `name: string` (`主岛`/`副岛`), plus existing `width`,
+  `height`, `tiles`, `biomes`, and per-map `floodable: number[]`: sorted
+  ascending row-major tile indices (`ty * width + tx`) of floodable sand tiles
+  matching `isTideFloodableTile`. Accepts a map and/or space name and defaults
+  to the default island; `buildMapPayload("islet")`, `buildMapPayload(ISLET_MAP)`
+  and `buildMapPayload(ISLET_MAP, "islet")` all produce the islet payload.
 - Offline: `advanceOffline` sets `Tide` on the world entity to
-  `tideAtTick(toTick)` with no events.
+  `tideAtTick(toTick)` with no events; movement/collision for each space's
+  entities uses that space's map with the same global tide.
 
 ### Item metadata, durability and food spoilage
 
@@ -450,24 +520,34 @@ walkable tiles within bounds. Restores never call `onCreate`.
 
 ### Day/night, wolves, boars and rabbits
 
+- Ecology is applied per space while `HuntCycle` keeps global day markers
+  (`lastNightDay`, `lastDay`, `lastBoarDay`).
 - Night wolves: when phase transitions to night and `HuntCycle.lastNightDay !==
-  day`, spawn 2 `wolf` entities (health 30) at forest tiles at least 10 tiles from
-  every living player; set `lastNightDay = day`. During day, any remaining
-  `wolf` entities are removed.
+  day`, for each space that has at least one living player spawn 2 `wolf`
+  entities (health 30) on that space's map forest tiles at least 10 tiles from
+  every living player in that space (deterministic per-space seed/tile hash);
+  set `lastNightDay = day`. Spaces with no living players get no wolves. During
+  day, any remaining `wolf` entities across all spaces are removed.
 - Daily rabbits: when `HuntCycle.lastDay !== clock.day`, set `lastDay = day`,
-  count living rabbits, and if count < `RABBIT_MIN_PER_DAY` (8), deterministically
-  spawn the deficit on grass/forest tiles at least 8 tiles from living players
-  and not overlapping existing entity tiles; emit `"rabbits-returned" { day,
-  spawned }` when `spawned > 0`. No duplicate spawn same day after restore.
+  then for each space count living rabbits in that space and if below that
+  space's minimum (`RABBIT_MIN_PER_DAY = 8` default, `ISLET_RABBIT_MIN_PER_DAY =
+  4` islet), deterministically spawn the deficit on grass/forest tiles of that
+  space's map at least 8 tiles from living players in that space, not
+  overlapping existing entity tiles and avoiding portals/spawn areas; emit
+  `"rabbits-returned" { day, spawned, space }` per space when `spawned > 0`. No
+  duplicate spawn same day after restore.
 - Daily boars: `HuntCycle.lastBoarDay` starts at 1. When
-  `HuntCycle.lastBoarDay !== clock.day`, set `lastBoarDay = day`, count living
-  boars (kind `"boar"` with Health > 0), and if count < `BOAR_MIN_PER_DAY` (5),
-  deterministically spawn `min(BOAR_DAILY_SPAWN (2), BOAR_MIN_PER_DAY - count)`
-  boars on grass/forest tiles (seed derived from the day) at least 8 tiles from
-  every living player and not within 0.8 of existing transformed entities; emit
-  `"boars-returned" { day, spawned }` when `spawned > 0`. No duplicate spawn same
-  day (including after restore); killing boars below the minimum only restores
-  up to 2 per day.
+  `HuntCycle.lastBoarDay !== clock.day`, set `lastBoarDay = day`, then for each
+  space count living boars in that space (`kind "boar"` with Health > 0), and if
+  below that space's minimum (`BOAR_MIN_PER_DAY = 5` default,
+  `ISLET_BOAR_MIN_PER_DAY = 2` islet), deterministically spawn
+  `min(BOAR_DAILY_SPAWN (2), minimum - count)` boars on grass/forest tiles of
+  that space's map (seed derived from day + space) at least 8 tiles from every
+  living player in that space, not within 0.8 of existing transformed entities
+  and avoiding portals/spawn areas; emit `"boars-returned" { day, spawned,
+  space }` per space when `spawned > 0`. No duplicate spawn same day (including
+  after restore); killing boars below the minimum only restores up to 2 per day
+  per space.
 - Rabbit AI: if any living player is in the same space within 4 tiles, move
   directly away from the nearest player at 3.2 tiles/s with grid collision
   (x/y slide); otherwise wander around `EnemyBrain.home` at 1.4 tiles/s within
@@ -479,6 +559,41 @@ walkable tiles within bounds. Restores never call `onCreate`.
   creature within 2.5 (including rabbits), applies weapon/fist damage, emits
   `hit`; on death emits `defeated` with `kind: "rabbit"`, destroys the entity and
   tries to add `raw_meat` ×1 to the killer's inventory (notice if full).
+
+### Portals and multi-space travel
+
+- Component: `Portal { targetSpace: string; targetX: number; targetY: number }`,
+  replicated `true`, persisted `true`, on entity kind `"portal"` with a
+  `Transform` in the source space (no ownerKey). In `ALL_COMPONENTS`.
+- Constants: `PORTAL_RADIUS = 1.0`, `PORTAL_COOLDOWN_TICKS = 20`,
+  `PORTAL_SAFE_DISTANCE = 1.5`.
+- Fresh `onCreate` creates two portals via `getPortalSpawns()`: a default-space
+  portal near the default spawn (~6 tiles away) targeting the islet, and an
+  islet-space portal near the islet spawn (~3 tiles away) targeting the default
+  island. Both portal sources and target coordinates are walkable,
+  non-floodable at any tide (player radius sampled), targets are at least
+  `PORTAL_SAFE_DISTANCE` from the destination portal entity, and initial/daily
+  resources and wildlife avoid portal proximity (within 1.5) and spawns.
+- `portalSystem` runs after `movement` and before `resources`:
+  `clock → fire → crops → spoil → needs → movement → portal → resources → enemies`.
+  For each player entity with a `Transform` that is not `Dead`: if
+  `tick < ActionCooldowns.portalReadyTick` skip; otherwise find portals in the
+  same space with Euclidean distance `<= PORTAL_RADIUS`, choosing nearest then
+  lowest entity id. Teleport with `updateTransform(eid, { x: portal.targetX, y:
+  portal.targetY, space: portal.targetSpace })`, set
+  `ActionCooldowns.portalReadyTick = tick + PORTAL_COOLDOWN_TICKS` (Intent left
+  unchanged), emit `"travel" { entityId, fromSpace, toSpace, x, y }` to all, and
+  to the owning session (found via `ctx.listSessions()` with matching
+  `entityId`) emit `"map"` with the target space's payload (including
+  `space`/`name`) plus an info `"notice"` (`已穿越到主岛/副岛`). Players outside
+  radius, dead players, and players on portal cooldown are ignored; multiple
+  players travel independently. Target landing is far enough from the
+  destination portal that cooldown also prevents immediate bounce.
+- `onJoin` sends the `map` event for the session's current space: an existing
+  bound entity's `transform.space` (so a resumed player in `"islet"` gets the
+  islet map), otherwise `"default"`. New players spawn on the default island.
+- Portals persist in snapshots with their `Portal` component; `onCreate` is not
+  re-run on restore. Offline evolution never simulates portal travel.
 
 ### Player commands, death, corpses and loot
 
@@ -499,10 +614,11 @@ walkable tiles within bounds. Restores never call `onCreate`.
   and emit `"corpse-spawned" { entityId, ownerEntityId, x, y }`. Empty inventory
   spawns no corpse/event. Then clear player inventory to 8 empty slots, zero
   Intent, add/update `Dead { respawnAtTick: tick + 60 }` (3s), emit
-  `player-died`. When due: teleport to the player's `SpawnPoint` when set (same
-  x/y/space) else the default spawn ring offset, Health=100, Hunger=70,
-  Thirst=70, remove Dead, emit `player-respawned`. `SpawnPoint` persists. Dead
-  players skip movement/AI/commands (chat allowed).
+  `player-died`. When due: teleport to the player's `SpawnPoint` when set (using
+  its x/y/space, e.g. an islet bed) else the default island spawn ring offset in
+  `"default"`, Health=100, Hunger=70, Thirst=70, remove Dead, emit
+  `player-respawned`. `SpawnPoint` persists. Dead players skip movement/AI/
+  commands and portal triggers (chat allowed).
 - Corpse expiry: `resourcesSystem` destroys any `corpse` entity with
   `tick >= expiresAtTick` and emits `"corpse-expired" { entityId }` (exactly at
   the due tick).
@@ -530,9 +646,10 @@ walkable tiles within bounds. Restores never call `onCreate`.
   Insufficient tool / nothing nearby / full inventory → `notice` to actor, no
   mutation.
 - Plant: command `plant { slot, x, y }` — consumes 1 `berry` from the slot and
-  creates a `crop` entity at the target (see crops rules above); validates slot,
-  item, range, walkability/in-bounds at the current tick (rejecting tide-flooded
-  target tiles) and entity overlap before mutation; emits `planted` and a notice.
+  creates a `crop` entity at the target in the player's space/map (see crops
+  rules above); validates slot, item, range, walkability/in-bounds at the
+  current tick via the player's space map (rejecting tide-flooded target tiles)
+  and same-space entity overlap before mutation; emits `planted` and a notice.
 - Use item: command `use { slot }` — food: consume 1, apply effects (clamp health
   1..max, hunger/thirst 0..max; includes `rotten`: hunger +4, health -10);
   tool/weapon: set Equipment field; else notice.
@@ -541,15 +658,17 @@ walkable tiles within bounds. Restores never call `onCreate`.
   Station `campfire` requires nearest campfire within 3.0 to have `lit === true`,
   otherwise notice `需要在点燃的篝火旁`.
 - Place: command `place { slot, x, y }` — item must be placeable; target within
-  3.0 of player, walkable at the current tick (including not tide-flooded), in
-  bounds, same space, and not within 0.8 of another non-player entity; consume 1;
-  create entity of the item's `placeKind` at target (`campfire` gets transform +
-  `Campfire { fuelTicks: 1200, maxFuelTicks: 2400, lit: true }`; `chest` gets
-  transform + `Chest { slots: 12 × null }`; `wall`/`bed` get transform only; no
-  ownerKey); emit `placed`.
-- Drink: command `drink {}` — requires a water tile within 2.0 of player;
-  cooldown 20 ticks; thirst +30 clamped; emit `drink` `{ entityId, thirst }` or
-  notice if no water/cooldown.
+  3.0 of player, walkable at the current tick via the player's space map
+  (including not tide-flooded), in bounds, in the player's space, and not within
+  0.8 of another non-player entity in that space; consume 1; create entity of
+  the item's `placeKind` at target in the player's space (`campfire` gets
+  transform + `Campfire { fuelTicks: 1200, maxFuelTicks: 2400, lit: true }`;
+  `chest` gets transform + `Chest { slots: 12 × null }`; `wall`/`bed` get
+  transform only; no ownerKey); emit `placed`. Placeable in both `"default"`
+  and `"islet"`.
+- Drink: command `drink {}` — requires a water tile within 2.0 of player on the
+  player's space map; cooldown 20 ticks; thirst +30 clamped; emit `drink`
+  `{ entityId, thirst }` or notice if no water/cooldown.
 - Say: command `say { text }` — string 1..120 chars, strip control chars; emit
   `chat { from: participantKey, text }` to all.
 - Move: command `move { dx, dy }` — finite numbers, clamp magnitude ≤1, set
@@ -584,32 +703,41 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
      `respawnAtTick = 0`.
    - **Corpses and chests**: destroy kind `"corpse"` entities whose
      `expiresAtTick <= toTick`; for remaining corpses, all player `Inventory`
-     components, and all chest `Chest.slots`, convert any slot with
-     `spoilAtTick <= toTick` to its `spoilInto` item keeping count and dropping
-     spoil/durability metadata (no notices/events; expired corpses need no
-     spoilage). Chests, walls, beds and `SpawnPoint` components are otherwise
-     left intact offline.
+     components, and all chest `Chest.slots` across all spaces, convert any slot
+     with `spoilAtTick <= toTick` to its `spoilInto` item keeping count and
+     dropping spoil/durability metadata (no notices/events; expired corpses need
+     no spoilage). Chests, walls, beds, portals and `SpawnPoint` components are
+     otherwise left intact offline. Entities in both spaces (including the
+     persisted portals, islet crops/chests/corpses/resources) are handled by the
+     same global queries.
    - **Dead players**: players with `Dead.respawnAtTick <= toTick` respawn at
-     their `SpawnPoint` when present (same x/y/space), else at the same
-     deterministic spawn offset as `needsSystem` (Health to max=100,
-     hunger/thirst to start values 70, remove `Dead`) with no events.
-     `SpawnPoint` persists. Living players' `Needs`/`Health` are intentionally
-     **not** decayed offline (player vitals pause while offline); no online
-     combat/AI is simulated.
+     their `SpawnPoint` when present (using its x/y/space, including islet),
+     else at the same deterministic default-island spawn offset as
+     `needsSystem` in `"default"` (Health to max=100, hunger/thirst to start
+     values 70, remove `Dead`) with no events. `SpawnPoint` persists. Living
+     players' `Needs`/`Health` are intentionally **not** decayed offline (player
+     vitals pause while offline); no online combat/AI is simulated and players
+     standing on portals are never teleported offline.
 3. **Day-based wildlife**: for each distinct clock day crossed by ticks
-   `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), apply
-   rabbit replenishment to `RABBIT_MIN_PER_DAY` and boar replenishment up to
-   `BOAR_MIN_PER_DAY` with at most `BOAR_DAILY_SPAWN = 2` per day, using the same
-   deterministic `spawnDailyRabbits`/`spawnDailyBoars` planners (seed = day,
-   away from living players/entities at the end tick); update `HuntCycle.lastDay`
-   and `lastBoarDay`. The loop is bounded by the number of crossed days (24h
-   offline cap default = at most 1440 days).
+   `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), for each
+   space (`"default"`, `"islet"`) apply rabbit replenishment to that space's
+   minimum (`RABBIT_MIN_PER_DAY = 8` / `ISLET_RABBIT_MIN_PER_DAY = 4`) and boar
+   replenishment up to that space's minimum (`BOAR_MIN_PER_DAY = 5` /
+   `ISLET_BOAR_MIN_PER_DAY = 2`) with at most `BOAR_DAILY_SPAWN = 2` per day per
+   space, using the same deterministic `spawnDailyRabbits`/`spawnDailyBoars`
+   planners per space map (seed = day + space, away from living players/entities
+   in that space at the end tick, avoiding portals/spawns); update global
+   `HuntCycle.lastDay` and `lastBoarDay`. The loop is bounded by the number of
+   crossed days (24h offline cap default = at most 1440 days) and stops early
+   once every space is at both minimums.
 4. **Final wolves state**: if `toTick` is night and
    `HuntCycle.lastNightDay !== finalDay`, replace any old wolves and spawn 2
-   deterministic wolves via the night planner, then set `lastNightDay =
-   finalDay`; if already the same night, keep existing wolves. If `toTick` is
-   day, destroy any remaining `"wolf"` entities (`lastNightDay` unchanged).
-   Missing spawn positions/spots are handled gracefully (no throw).
+   deterministic wolves per occupied space (spaces with at least one living
+   player, using that space's map/forest planner; none for unoccupied spaces),
+   then set `lastNightDay = finalDay`; if already the same night, keep existing
+   wolves. If `toTick` is day, destroy any remaining `"wolf"` entities across all
+   spaces (`lastNightDay` unchanged). Missing spawn positions/spots are handled
+   gracefully (no throw).
 
 Ordering is clock/season/weather/tide → resources/crops/campfires/spoilage/
 corpses/dead respawn → day transitions/wildlife → final wolves. The hook uses
@@ -630,7 +758,8 @@ payloads are ignored).
 
 | name | target | payload |
 |---|---|---|
-| `map` | on join, `emitTo` | `{ width: 64, height: 64, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices) }` |
+| `map` | on join / portal travel, `emitTo` | `{ space: "default" \| "islet", name: "主岛" \| "副岛", width, height, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices for that map) }` (default 64×64 / islet 32×32) |
+| `travel` | all | `{ entityId, fromSpace, toSpace, x, y }` (portal teleport) |
 | `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}> }` |
 | `notice` | actor `emitTo` | `{ level: "info" \| "warn", message: string }` |
 | `chat` | all | `{ from: string, text: string }` |
@@ -652,8 +781,8 @@ payloads are ignored).
 | `tide` | all | `{ level: "low" \| "high", value: number }` (emitted when `Tide.level` changes) |
 | `item-broken` | all | `{ entityId, itemId, slot }` (equipped tool/weapon durability reached 0) |
 | `fire-out` | all | `{ entityId }` |
-| `rabbits-returned` | all | `{ day, spawned }` |
-| `boars-returned` | all | `{ day, spawned }` |
+| `rabbits-returned` | all | `{ day, spawned, space: "default" \| "islet" }` |
+| `boars-returned` | all | `{ day, spawned, space: "default" \| "islet" }` |
 | `planted` | all | `{ entityId, by, x, y }` |
 | `crop-ripe` | all | `{ entityId }` |
 | `stored` | all | `{ by, entityId, itemId, count }` (player → chest) |
@@ -665,10 +794,11 @@ payloads are ignored).
 
 1. `clock` — `WorldClock` update; derive/store `Season` (+ `season` event on
    name change); compute/store `Weather` (+ `weather` event on kind change);
-   compute/store `Tide` (+ `tide` event on level change); `HuntCycle` day
-   rollover + deterministic daily rabbit replenishment (`rabbits-returned`) and
-   daily boar replenishment (`boars-returned`); night wolf spawn (once per
-   night, sets `lastNightDay`) / day wolf despawn.
+   compute/store global `Tide` (+ `tide` event on level change); `HuntCycle`
+   day rollover + deterministic per-space daily rabbit replenishment
+   (`rabbits-returned` with `space`) and per-space daily boar replenishment
+   (`boars-returned` with `space`); per-occupied-space night wolf spawn (once
+   per night, sets global `lastNightDay`) / day wolf despawn across all spaces.
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
    one-time fix for already-empty lit fires; ignores campfires without component.
 3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
@@ -681,13 +811,18 @@ payloads are ignored).
    thirst decay with cold and weather multipliers, starvation/regen (no regen
    while cold), death & respawn (at `SpawnPoint` when present, else default
    spawn ring).
-6. `movement` — player intent movement with grid collision (tide-aware at
-   `ctx.tick`; escape from flooded tiles) plus wall collision (AABB footprints;
-   axis-separated slide; escape from a wall footprint containing the center).
-7. `resources` — resource respawn; corpse expiry at `expiresAtTick` with
-   `corpse-expired`.
-8. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander
-   (tide-aware + wall-aware collision at `ctx.tick`).
+6. `movement` — player intent movement using the player's space map with grid
+   collision (tide-aware at `ctx.tick`; escape from flooded tiles) plus wall
+   collision in the same space (AABB footprints; axis-separated slide; escape
+   from a wall footprint containing the center).
+7. `portal` — for each non-dead player with a transform and cooldown ready,
+   find the nearest same-space portal within `PORTAL_RADIUS`, teleport to its
+   target space/coordinates, set `portalReadyTick = tick + 20`, emit `travel`
+   (all) and `map` (owning session) + info notice. Leaves Intent unchanged.
+8. `resources` — resource respawn across all spaces; corpse expiry at
+   `expiresAtTick` with `corpse-expired`.
+9. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander
+   in their own space map (tide-aware + wall-aware collision at `ctx.tick`).
 
 Commands are drained by the kernel before systems run each tick.
 
@@ -752,5 +887,24 @@ Commands are drained by the kernel before systems run each tick.
   collision helper footprint/same-space, player and enemy blocking, X/Y sliding,
   parallel movement, multiple walls, other-space walls ignored, wall-aware
   movement matching tide flood collision.
+- Multi-region maps and portals (`tests/survival/regions-portals.test.ts`):
+  deterministic 32×32 islet (dimensions, all biomes, water edge, safe spawn),
+  space map resolution/fallback + labels, map payload `space`/`name` and
+  per-map `floodable`, fresh-world portals (one per space, valid safe targets,
+  safe distance, all resources/animals walkable/non-floodable/off portal/spawn
+  proximity, per-space counts), portal travel (target coords/space,
+  `travel` + owning-session `map` + notice, cooldown prevents immediate bounce,
+  after cooldown return trip, outside radius/dead ignored, two players
+  independent, restored portals preserved and resumed islet player receives
+  islet map, new joiner gets default map), space isolation (AOI visibility,
+  portals per space, gather across spaces blocked, default-space wall does not
+  block islet movement, islet map collision), islet `place`/`plant`/`drink`/
+  `sethome`, per-space daily replenishment events with `space` and islet
+  minima, night wolves per occupied space / no players no wolves / day removes
+  all spaces, respawn at `SpawnPoint` space (islet) or default fallback,
+  `ActionCooldowns.portalReadyTick`, fixed system order with `portalSystem`
+  between movement and resources, offline per-space day replenishment and final
+  wolves per occupied space, offline dead respawn at islet SpawnPoint, offline
+  never portal-teleports.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

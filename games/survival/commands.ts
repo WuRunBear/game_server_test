@@ -82,10 +82,9 @@ import {
 } from "./inventory.js";
 import {
   clamp,
-  DEFAULT_SPACE,
   hasWaterWithin,
   isTileWalkableAtTime,
-  SURVIVAL_MAP,
+  resolveSpaceMap,
 } from "./map.js";
 
 function asObject(payload: unknown): Record<string, unknown> | null {
@@ -479,17 +478,13 @@ export const placeCommand: CommandHandler = (ctx, session, payload) => {
     emitNotice(ctx, session.sessionId, "warn", "该物品无法放置");
     return;
   }
-  if (actor.transform.space !== DEFAULT_SPACE) {
-    emitNotice(ctx, session.sessionId, "warn", "这里无法放置");
-    return;
-  }
   if (Math.hypot(x - actor.transform.x, y - actor.transform.y) > PLACE_RANGE) {
     emitNotice(ctx, session.sessionId, "warn", "距离太远");
     return;
   }
   const tx = Math.floor(x);
   const ty = Math.floor(y);
-  if (!isTileWalkableAtTime(SURVIVAL_MAP, tx, ty, ctx.tick)) {
+  if (!isTileWalkableAtTime(resolveSpaceMap(actor.transform.space), tx, ty, ctx.tick)) {
     emitNotice(ctx, session.sessionId, "warn", "这里无法放置");
     return;
   }
@@ -793,7 +788,7 @@ export const plantCommand: CommandHandler = (ctx, session, payload) => {
   }
   const tx = Math.floor(x);
   const ty = Math.floor(y);
-  if (!isTileWalkableAtTime(SURVIVAL_MAP, tx, ty, ctx.tick)) {
+  if (!isTileWalkableAtTime(resolveSpaceMap(actor.transform.space), tx, ty, ctx.tick)) {
     emitNotice(ctx, session.sessionId, "warn", "这里无法种植");
     return;
   }
@@ -922,8 +917,12 @@ export const drinkCommand: CommandHandler = (ctx, session, payload) => {
     return;
   }
   if (
-    actor.transform.space !== DEFAULT_SPACE ||
-    !hasWaterWithin(SURVIVAL_MAP, actor.transform.x, actor.transform.y, DRINK_RANGE)
+    !hasWaterWithin(
+      resolveSpaceMap(actor.transform.space),
+      actor.transform.x,
+      actor.transform.y,
+      DRINK_RANGE,
+    )
   ) {
     emitNotice(ctx, session.sessionId, "warn", "附近没有水源");
     return;

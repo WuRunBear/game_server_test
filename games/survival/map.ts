@@ -6,10 +6,15 @@
  * no Math.random, no wall-clock time. The map is generated from a fixed seed.
  */
 import { tideAtTick } from "./tide.js";
+import { PORTAL_SAFE_DISTANCE } from "./portals.js";
 
 export const MAP_WIDTH = 64;
 export const MAP_HEIGHT = 64;
 export const MAP_SEED = 0x15a1d0;
+
+export const ISLET_WIDTH = 32;
+export const ISLET_HEIGHT = 32;
+export const ISLET_SEED = 0x15a1e7;
 
 export const TILE_WATER = 0;
 export const TILE_SAND = 1;
@@ -20,6 +25,14 @@ export const TILE_ROCK = 4;
 export type TileType = 0 | 1 | 2 | 3 | 4;
 
 export const DEFAULT_SPACE = "default";
+export const ISLET_SPACE = "islet";
+export const SPACE_IDS: readonly string[] = Object.freeze([DEFAULT_SPACE, ISLET_SPACE]);
+/** Chinese display labels for map payloads. */
+export const SPACE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  [DEFAULT_SPACE]: "主岛",
+  [ISLET_SPACE]: "副岛",
+});
+export const SPACE_LABELS = SPACE_NAMES;
 export const PLAYER_RADIUS = 0.3;
 
 export const BIOMES: Readonly<Record<string, string>> = Object.freeze({
@@ -37,12 +50,16 @@ export interface IslandMap {
   readonly tiles: TileType[];
 }
 
+export type SurvivalMap = IslandMap;
+
 export interface Vec2 {
   x: number;
   y: number;
 }
 
 export interface MapPayload {
+  space: string;
+  name: string;
   width: number;
   height: number;
   tiles: number[];
@@ -162,11 +179,104 @@ export function generateMap(seed: number = MAP_SEED): IslandMap {
   return { width, height, tiles };
 }
 
+/**
+ * Generate the deterministic 32x32 secondary islet: water border, noise-shaped
+ * coastline, sand beach ring and grass/forest/rock interior.
+ */
+export function generateIsletMap(seed: number = ISLET_SEED): IslandMap {
+  const width = ISLET_WIDTH;
+  const height = ISLET_HEIGHT;
+  const tiles: TileType[] = new Array(width * height);
+  const cx = (width - 1) / 2;
+  const cy = (height - 1) / 2;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let tile: TileType;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        tile = TILE_WATER;
+      } else {
+        const dx = x - cx;
+        const dy = y - cy;
+        const dist = Math.hypot(dx, dy);
+        const coastNoise = valueNoise(seed ^ 0x1111, x, y, 7);
+        const shoreNoise = valueNoise(seed ^ 0x2222, x, y, 4);
+        const mountainNoise = valueNoise(seed ^ 0x3333, x, y, 5);
+
+        const edgeRadius = 14.0 + (coastNoise - 0.5) * 4.0;
+        const radial = dist / edgeRadius;
+        if (radial > 1) {
+          tile = TILE_WATER;
+        } else if (radial > 0.84 + (shoreNoise - 0.5) * 0.1) {
+          tile = TILE_SAND;
+        } else {
+          const elevation = mountainNoise * 0.85 + (1 - radial) * 0.25;
+          const moisture = shoreNoise * 0.65 + coastNoise * 0.35;
+          if (elevation > 0.68) {
+            tile = TILE_ROCK;
+          } else if (moisture > 0.54) {
+            tile = TILE_FOREST;
+          } else {
+            tile = TILE_GRASS;
+          }
+        }
+      }
+      tiles[y * width + x] = tile;
+    }
+  }
+
+  return { width, height, tiles };
+}
+
 /** The fixed survival island map (read-only data; never mutated). */
 export const SURVIVAL_MAP: IslandMap = generateMap(MAP_SEED);
 
-/** Build a fresh JSON-ready map event payload. */
-export function buildMapPayload(map: IslandMap = SURVIVAL_MAP): MapPayload {
+/** The fixed 32x32 secondary islet map (read-only data; never mutated). */
+export const ISLET_MAP: IslandMap = generateIsletMap(ISLET_SEED);
+
+/** Map for a space name; undefined for unknown spaces. */
+export function getSpaceMap(space: string): IslandMap | undefined {
+  if (space === DEFAULT_SPACE) return SURVIVAL_MAP;
+  if (space === ISLET_SPACE) return ISLET_MAP;
+  return undefined;
+}
+
+/**
+ * Resolve the map for a space, falling back to the default island for
+ * pre-existing/unknown spaces so old entities keep working.
+ */
+export function resolveSpaceMap(space: string): IslandMap {
+  return getSpaceMap(space) ?? SURVIVAL_MAP;
+}
+
+/** Deterministic per-space base seed for planning/spawning. */
+export function spaceSeed(space: string): number {
+  return space === ISLET_SPACE ? ISLET_SEED : MAP_SEED;
+}
+
+/**
+ * Build a fresh JSON-ready map event payload. Accepts either a map (with
+ * optional space) or a space name; defaults to the default island.
+ */
+export function buildMapPayload(
+  mapOrSpace?: IslandMap | string,
+  space?: string,
+): MapPayload {
+  let map: IslandMap;
+  let resolvedSpace: string;
+  if (typeof mapOrSpace === "string") {
+    resolvedSpace = mapOrSpace;
+    map = resolveSpaceMap(resolvedSpace);
+  } else {
+    map = mapOrSpace ?? SURVIVAL_MAP;
+    if (space !== undefined) {
+      resolvedSpace = space;
+    } else if (map === ISLET_MAP) {
+      resolvedSpace = ISLET_SPACE;
+    } else {
+      resolvedSpace = DEFAULT_SPACE;
+    }
+  }
   const floodable: number[] = [];
   for (let ty = 0; ty < map.height; ty += 1) {
     for (let tx = 0; tx < map.width; tx += 1) {
@@ -175,6 +285,8 @@ export function buildMapPayload(map: IslandMap = SURVIVAL_MAP): MapPayload {
     }
   }
   return {
+    space: resolvedSpace,
+    name: SPACE_NAMES[resolvedSpace] ?? resolvedSpace,
     width: map.width,
     height: map.height,
     tiles: [...map.tiles],
@@ -469,8 +581,8 @@ export function hasWaterWithin(
 /** Nearest walkable tile to (targetTx, targetTy), deterministic tie-break. */
 export function findSpawnTile(
   map: IslandMap,
-  targetTx: number = Math.floor(MAP_WIDTH / 2),
-  targetTy: number = Math.floor(MAP_HEIGHT / 2),
+  targetTx: number = Math.floor(map.width / 2),
+  targetTy: number = Math.floor(map.height / 2),
 ): { tx: number; ty: number } {
   let bestTx = -1;
   let bestTy = -1;
@@ -556,6 +668,188 @@ export function playerSpawnPosition(map: IslandMap, index: number): Vec2 {
   return nearestWalkableCenter(map, desired.x, desired.y);
 }
 
+/** Deterministic islet spawn position (walkable, non-floodable, near center). */
+export function findIsletSpawnPoint(): Vec2 {
+  return playerSpawnPosition(ISLET_MAP, 0);
+}
+
+/**
+ * Whether a position circle is on land and does not touch any tide-floodable
+ * sand tile (safe at high tide as well as low tide).
+ */
+export function isPositionSafeFromTide(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number = PLAYER_RADIUS,
+): boolean {
+  if (!isPositionWaterFree(map, x, y, radius)) return false;
+  if (radius <= 0) {
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    return !isTideFloodableTile(tx, ty, tileAt(map, tx, ty));
+  }
+  for (const offset of SAMPLE_OFFSETS) {
+    const [ox, oy] = offset(radius);
+    const tx = Math.floor(x + ox);
+    const ty = Math.floor(y + oy);
+    if (isTideFloodableTile(tx, ty, tileAt(map, tx, ty))) return false;
+  }
+  return true;
+}
+
+export interface SafeTileOptions {
+  /** Points that the tile center must stay at least minDistance away from. */
+  avoid?: ReadonlyArray<{ x: number; y: number; minDistance: number }>;
+  excludeTiles?: ReadonlySet<string>;
+  maxDistance?: number;
+}
+
+/**
+ * Deterministic nearest walkable, non-floodable tile center to (nearX, nearY)
+ * where a player-sized circle is safe from tide flooding. Tie-breaks row-major.
+ */
+export function findSafeTileCenter(
+  map: IslandMap,
+  nearX: number,
+  nearY: number,
+  options: SafeTileOptions = {},
+): Vec2 {
+  let best: Vec2 | null = null;
+  let bestDistance = Infinity;
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      const tile = tileAt(map, tx, ty);
+      if (!isTileWalkable(map, tx, ty)) continue;
+      if (isTideFloodableTile(tx, ty, tile)) continue;
+      if (options.excludeTiles?.has(tileKey(tx, ty))) continue;
+      const x = tx + 0.5;
+      const y = ty + 0.5;
+      if (!isPositionSafeFromTide(map, x, y, PLAYER_RADIUS)) continue;
+      if (options.avoid) {
+        let blocked = false;
+        for (const point of options.avoid) {
+          if (Math.hypot(x - point.x, y - point.y) < point.minDistance) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+      }
+      const d = (x - nearX) * (x - nearX) + (y - nearY) * (y - nearY);
+      if (options.maxDistance !== undefined && Math.sqrt(d) > options.maxDistance) continue;
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = { x, y };
+      }
+    }
+  }
+  if (!best) throw new Error("findSafeTileCenter: no safe tile found");
+  return best;
+}
+
+export interface PortalPlacement {
+  sourceSpace: string;
+  sourceX: number;
+  sourceY: number;
+  targetSpace: string;
+  targetX: number;
+  targetY: number;
+}
+
+/**
+ * Deterministic portal placements for a fresh world: one portal in each space,
+ * with landing targets walkable and non-floodable at least PORTAL_SAFE_DISTANCE
+ * from the destination portal.
+ */
+export function getPortalSpawns(): PortalPlacement[] {
+  const defaultSpawn = playerSpawnPosition(SURVIVAL_MAP, 0);
+  const isletSpawn = findIsletSpawnPoint();
+  const defaultPortal = findSafeTileCenter(
+    SURVIVAL_MAP,
+    defaultSpawn.x + 6,
+    defaultSpawn.y,
+    { avoid: [{ x: defaultSpawn.x, y: defaultSpawn.y, minDistance: 4 }] },
+  );
+  const isletPortal = findSafeTileCenter(
+    ISLET_MAP,
+    isletSpawn.x + 3,
+    isletSpawn.y,
+    { avoid: [{ x: isletSpawn.x, y: isletSpawn.y, minDistance: PORTAL_SAFE_DISTANCE }] },
+  );
+  const isletLanding = findSafeTileCenter(
+    ISLET_MAP,
+    isletSpawn.x,
+    isletSpawn.y,
+    {
+      avoid: [{
+        x: isletPortal.x,
+        y: isletPortal.y,
+        minDistance: PORTAL_SAFE_DISTANCE,
+      }],
+    },
+  );
+  const defaultLanding = findSafeTileCenter(
+    SURVIVAL_MAP,
+    defaultSpawn.x,
+    defaultSpawn.y,
+    {
+      avoid: [{
+        x: defaultPortal.x,
+        y: defaultPortal.y,
+        minDistance: PORTAL_SAFE_DISTANCE,
+      }],
+    },
+  );
+  return [
+    {
+      sourceSpace: DEFAULT_SPACE,
+      sourceX: defaultPortal.x,
+      sourceY: defaultPortal.y,
+      targetSpace: ISLET_SPACE,
+      targetX: isletLanding.x,
+      targetY: isletLanding.y,
+    },
+    {
+      sourceSpace: ISLET_SPACE,
+      sourceX: isletPortal.x,
+      sourceY: isletPortal.y,
+      targetSpace: DEFAULT_SPACE,
+      targetX: defaultLanding.x,
+      targetY: defaultLanding.y,
+    },
+  ];
+}
+
+/**
+ * Tile keys whose centers lie within `radius` of any of `positions`. Used to
+ * keep resource/wildlife spawns away from portals.
+ */
+export function tilesNearPositions(
+  map: IslandMap,
+  positions: ReadonlyArray<Vec2>,
+  radius: number,
+): Set<string> {
+  const result = new Set<string>();
+  if (positions.length === 0) return result;
+  for (const pos of positions) {
+    const minTx = Math.max(0, Math.floor(pos.x - radius - 1));
+    const maxTx = Math.min(map.width - 1, Math.floor(pos.x + radius + 1));
+    const minTy = Math.max(0, Math.floor(pos.y - radius - 1));
+    const maxTy = Math.min(map.height - 1, Math.floor(pos.y + radius + 1));
+    for (let ty = minTy; ty <= maxTy; ty += 1) {
+      for (let tx = minTx; tx <= maxTx; tx += 1) {
+        const cx = tx + 0.5;
+        const cy = ty + 0.5;
+        if (Math.hypot(cx - pos.x, cy - pos.y) <= radius) {
+          result.add(tileKey(tx, ty));
+        }
+      }
+    }
+  }
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Deterministic spawn planning (resources, boars, wolves)
 // ---------------------------------------------------------------------------
@@ -581,12 +875,21 @@ function shuffleInPlace<T>(items: T[], rng: () => number): void {
   }
 }
 
+export interface ResourcePlanOptions {
+  seed?: number;
+  excludeTiles?: ReadonlySet<string>;
+}
+
 /** Deterministically place resources on matching walkable tiles (all distinct). */
 export function planResourceSpawns(
   map: IslandMap,
   specs: readonly ResourceSpawnSpec[],
+  options: ResourcePlanOptions = {},
 ): ResourceSpawn[] {
-  const rng = mulberry32((MAP_SEED ^ 0x51a7e5) >>> 0);
+  const seed =
+    options.seed ??
+    (((map === ISLET_MAP ? ISLET_SEED : MAP_SEED) ^ 0x51a7e5) >>> 0);
+  const rng = mulberry32(seed);
   const used = new Set<string>();
   const result: ResourceSpawn[] = [];
 
@@ -600,6 +903,7 @@ export function planResourceSpawns(
         if (isTideFloodableTile(tx, ty, tile)) continue;
         const key = tileKey(tx, ty);
         if (used.has(key)) continue;
+        if (options.excludeTiles?.has(key)) continue;
         candidates.push({ x: tx + 0.5, y: ty + 0.5 });
       }
     }
@@ -619,6 +923,8 @@ export interface BoarPlanOptions {
   minDistanceFromSpawn?: number;
   /** Tile keys that should not be used (e.g. resource tiles). */
   excludeTiles?: ReadonlySet<string>;
+  /** PRNG seed (defaults to a fixed per-map seed). */
+  seed?: number;
 }
 
 /** Deterministic boar spawn positions on grass/forest tiles. */
@@ -627,7 +933,10 @@ export function planBoarSpawns(
   count: number,
   options: BoarPlanOptions = {},
 ): Vec2[] {
-  const rng = mulberry32((MAP_SEED ^ 0xb0a2) >>> 0);
+  const rng = mulberry32(
+    options.seed ??
+      (((map === ISLET_MAP ? ISLET_SEED : MAP_SEED) ^ 0xb0a2) >>> 0),
+  );
   const center = spawnCenter(map);
   const minDistance = options.minDistanceFromSpawn ?? 12;
   const excluded = options.excludeTiles;
@@ -691,7 +1000,8 @@ export function planAnimalSpawns(
   options: AnimalPlanOptions = {},
 ): Vec2[] {
   if (count <= 0) return [];
-  const rng = mulberry32((options.seed ?? (MAP_SEED ^ 0x7abb17)) >>> 0);
+  const defaultSeed = (map === ISLET_MAP ? ISLET_SEED : MAP_SEED) ^ 0x7abb17;
+  const rng = mulberry32((options.seed ?? defaultSeed) >>> 0);
   const center = spawnCenter(map);
   const biomes = options.biomes ?? [TILE_GRASS, TILE_FOREST];
   const minSpawn = options.minDistanceFromSpawn ?? 0;
@@ -743,7 +1053,7 @@ export function planRabbitSpawns(
   options: RabbitPlanOptions = {},
 ): Vec2[] {
   return planAnimalSpawns(map, count, {
-    seed: options.seed ?? (MAP_SEED ^ 0x7abb17),
+    seed: options.seed,
     minDistanceFromSpawn: options.minDistanceFromSpawn ?? 0,
     playerPositions: options.playerPositions,
     minPlayerDistance: options.minPlayerDistance ?? 8,

@@ -58,12 +58,18 @@ No arguments. Returns:
   "tick": 1042,
   "tickRate": 20,
   "entityCount": 37,
+  "currentSpace": "default",
   "connected": true,
   "welcome": { "...": "latest welcome message" },
   "lastReject": null,
   "lastError": null
 }
 ```
+
+`currentSpace` is the agent's current space: the `transform.space` of its own
+entity in the client cache (falling back to the most recent `travel` event for
+that entity, then `"default"`). In Survival Island this is `"default"` (主岛)
+or `"islet"` (副岛), and it changes after portal travel.
 
 ### `world_observe`
 
@@ -82,9 +88,10 @@ Returns `{ joined, tick, self, entities, entityCount, truncated, events }`.
 current client-side visible entity cache (AOI already applied by the server),
 with `distance` added when the agent has a transform. `map` and `content`
 events are summarized as `{ name, tick }` markers (their payloads are large);
-other events keep their payloads (truncated beyond 2000 serialized chars). The
-full `map` and `content` payloads are cached separately — use `world_map` and
-`world_content` to read them.
+other events keep their payloads (truncated beyond 2000 serialized chars),
+including `travel { entityId, fromSpace, toSpace, x, y }` events emitted when a
+player uses a portal. The full `map` and `content` payloads are cached
+separately — use `world_map` and `world_content` to read them.
 
 ### `world_map`
 
@@ -93,21 +100,33 @@ Optional inputs:
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `format` | `"json"` \| `"ascii"` | `"json"` | Output format. |
+| `space` | string 1..64 (no control chars) | current space | Space id to read, e.g. `"default"` or `"islet"`. |
 
-The agent caches the most recent `state.events` entry named `map` whose payload
-is a JSON object (deep-copied; malformed/non-object payloads are ignored). The
-cache is updated whenever a newer `map` event arrives, persists across later
-state updates and other events, and is cleared on disconnect/reject/new
+The agent caches `state.events` entries named `map` whose payload is a JSON
+object (deep-copied; malformed/non-object payloads are ignored) **per space**.
+The space key is the payload's string `space` field (Survival Island sends
+`space: "default"` for 主岛 and `space: "islet"` for 副岛, plus a display `name`);
+a payload without a `space` field (or with an empty/non-string one) is cached
+under `"default"`. A newer `map` payload for the same space replaces the
+previous one, while maps for other spaces stay cached. The cache persists across
+later state updates and other events, and is cleared on disconnect/reject/new
 welcome/agent close; games that send `map` on join re-deliver it after
 reconnecting. The full payload is kept even if the event payload would be
 truncated in the event log.
 
+On portal travel the server emits a new `map` event for the destination space
+and a `travel` event; the own entity's `transform.space` updates, so
+`world_map` without `space` follows the new current space, and `world_status`
+reports the updated `currentSpace`. Use `space` to read a previously visited
+region explicitly (for example `space: "default"` while on the islet).
+
 - `format: "json"` returns the cached map payload as received (e.g.
-  `{ width, height, tiles, biomes, ...extra fields }`).
+  `{ space, name, width, height, tiles, biomes, floodable, ...extra fields }`).
 - `format: "ascii"` returns
-  `{ width, height, biomes, rows, legend }`, where `rows` has `height` strings
-  of `width` characters built from row-major `tiles[y * width + x]`. Known
-  biome ids render as:
+  `{ width, height, biomes, rows, legend, space?, name? }` (`space`/`name` are
+  included when present in the cached payload), where `rows` has `height`
+  strings of `width` characters built from row-major `tiles[y * width + x]`.
+  Known biome ids render as:
 
   | Tile id | Biome name | Symbol |
   |---|---|---|
@@ -122,8 +141,10 @@ truncated in the event log.
   otherwise to `String(tileId)`; unknown/custom ids also use `?` and work when
   `biomes` is missing. `biomes` is the cached `biomes` object or `{}` when
   absent.
-- Not joined returns a tool error `{ "error": "not_joined" }`; joined but no
-  map event received yet returns `{ "error": "not_available", "message": "map event not received yet" }`;
+- Resolution: an explicit `space` is used when provided, otherwise the agent's
+  current space (`world_status.currentSpace`). Not joined returns a tool error
+  `{ "error": "not_joined" }`; joined but no map event cached for the resolved
+  space returns `{ "error": "not_available", "message": "map event for space '<space>' not received yet" }`;
   a map payload that fails ASCII validation (non-positive/non-integer
   `width`/`height` or missing/short `tiles`) returns
   `{ "error": "invalid_map_data" }`. All are `isError: true` tool results.
@@ -171,24 +192,30 @@ may time out on a quiet world.
 1. `initialize` / `notifications/initialized` (handled by your MCP client).
 2. `world_status` until `joined: true` (the server sends `welcome`
    immediately after the handshake; `entityId` is your participant entity).
-3. `world_map` to read the world map (`format: "ascii"` for a quick visual
-   grid with legend, or `format: "json"` for full tiles/biomes) and
-   `world_content` to inspect items/recipes; retry briefly if the game sends
-   them on join and the event has not arrived yet (`not_available`).
-4. `world_observe` to inspect self, nearby entities/components and recent events.
+3. `world_map` to read the world map for the current space (`format: "ascii"`
+   for a quick visual grid with legend, or `format: "json"` for full
+   tiles/biomes/floodable and `space`/`name`; pass `space` to inspect another
+   cached region such as `"default"` or `"islet"`) and `world_content` to
+   inspect items/recipes; retry briefly if the game sends them on join and the
+   event has not arrived yet (`not_available`).
+4. `world_observe` to inspect self, nearby entities/components and recent events
+   (including `travel` events after portal travel).
 5. `world_command` with a game command (for Survival Island: e.g. `move` to
    navigate, `gather` near resources/crops, `use` to eat/equip, `craft`,
-   `place`/`plant`, `attack`, `say`, `refuel`, `loot`).
+   `place`/`plant`, `attack`, `say`, `refuel`, `store`/`take`/`loot`).
 6. `world_wait` / `world_observe` to see the world evolve (ticks, weather,
    seasons, AI creatures, other participants). Use `world_map` again if a new
-   `map` event updates the world map.
+   `map` event updates the current space, and after portal travel (`travel`
+   event / changed `world_status.currentSpace`) read the destination map with
+   `world_map` (or request a specific region with `space`).
 
 Example JSON-RPC lines to call tools:
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"world_map","arguments":{"format":"ascii"}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"world_content","arguments":{}}}
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"world_command","arguments":{"name":"say","payload":{"text":"hello from an AI agent"}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"world_map","arguments":{"format":"ascii","space":"islet"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"world_content","arguments":{}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"world_command","arguments":{"name":"say","payload":{"text":"hello from an AI agent"}}}}
 ```
 
 ## Errors

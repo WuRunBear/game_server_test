@@ -125,7 +125,7 @@ async function setupAlice(
   if (options.clearBoars ?? true) {
     const world = host.server.world;
     for (const eid of [...world.findByKind("boar"), ...world.findByKind("wolf")]) {
-      world.destroyEntity(eid);
+      if (world.getTransform(eid)?.space === "default") world.destroyEntity(eid);
     }
   }
   return { host, conn, aliceEid };
@@ -1045,7 +1045,9 @@ describe("survival attack command", () => {
     });
     expect(world.hasEntity(boar)).toBe(false);
     expect(countItem(world.getComponent(aliceEid, Inventory)!, "raw_meat")).toBe(1);
-    expect(world.findByKind("boar")).toHaveLength(5);
+    expect(
+      world.findByKind("boar").filter((eid) => world.getTransform(eid)?.space === "default"),
+    ).toHaveLength(5);
   });
 
   it("targets the nearest enemy among several and reports full inventory on kill", async () => {

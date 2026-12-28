@@ -179,7 +179,9 @@ describe("survival world initialization", () => {
     const usedTiles = new Set<string>();
     let resourceTotal = 0;
     for (const [kind, expected] of Object.entries(expectedResources)) {
-      const ids = world.findByKind(kind);
+      const ids = world
+        .findByKind(kind)
+        .filter((eid) => world.getTransform(eid)?.space === "default");
       expect(ids).toHaveLength(expected.count);
       resourceTotal += ids.length;
       for (const eid of ids) {
@@ -198,9 +200,12 @@ describe("survival world initialization", () => {
       }
     }
     expect(resourceTotal).toBe(74);
-    expect(world.query(ResourceNode)).toHaveLength(74);
+    expect(world.query(ResourceNode)).toHaveLength(111);
+    expect(world.findByKind("portal")).toHaveLength(2);
 
-    const boars = world.findByKind("boar");
+    const boars = world
+      .findByKind("boar")
+      .filter((eid) => world.getTransform(eid)?.space === "default");
     expect(boars).toHaveLength(6);
     const spawn = spawnCenter(SURVIVAL_MAP);
     for (const eid of boars) {
@@ -217,8 +222,10 @@ describe("survival world initialization", () => {
       expect(brain!.homeY).toBeCloseTo(transform.y, 5);
     }
     expect(world.findByKind("wolf")).toHaveLength(0);
-    expect(world.findByKind("rabbit")).toHaveLength(10);
-    expect(world.entityCount()).toBe(1 + 74 + 6 + 10);
+    expect(
+      world.findByKind("rabbit").filter((eid) => world.getTransform(eid)?.space === "default"),
+    ).toHaveLength(10);
+    expect(world.entityCount()).toBe(1 + 2 + 74 + 6 + 10 + 37 + 2 + 4);
     expect(world.query(PlayerInfo)).toHaveLength(0);
   });
 
@@ -272,6 +279,7 @@ describe("survival join lifecycle", () => {
       attackReadyTick: 0,
       drinkReadyTick: 0,
       gatherReadyTick: 0,
+      portalReadyTick: 0,
     });
     expect(world.hasComponent(aliceEid, Dead)).toBe(false);
 
@@ -524,7 +532,7 @@ describe("survival snapshot persistence", () => {
 
     // Same resources and boars, no duplicates.
     expect(world2.query(ResourceNode)).toEqual(savedResourceIds);
-    expect(world2.query(ResourceNode)).toHaveLength(74);
+    expect(world2.query(ResourceNode)).toHaveLength(111);
     expect(world2.findByKind("boar")).toEqual(savedBoarIds);
     expect(savedBoarIds.map((eid) => world2.getTransform(eid))).toEqual(savedBoarPositions);
     expect(world2.getComponent(stoneIds[0]!, ResourceNode)).toEqual(stoneADepleted);
@@ -547,8 +555,8 @@ describe("survival snapshot persistence", () => {
     const welcome2 = join(host2, conn2, "alice");
     expect(welcome2.entityId).toBe(aliceEid);
     expect(world2.query(PlayerInfo)).toHaveLength(1);
-    expect(world2.query(ResourceNode)).toHaveLength(74);
-    expect(world2.findByKind("boar")).toHaveLength(6);
+    expect(world2.query(ResourceNode)).toHaveLength(111);
+    expect(world2.findByKind("boar")).toHaveLength(8);
 
     const savedXAfterMove = savedTransform.x;
     host2.step(); // tick 76
@@ -593,8 +601,8 @@ describe("survival snapshot persistence", () => {
     host2.step(); // tick 78
     const afterGather = world2.getComponent(aliceEid, Inventory)!;
     expect(afterGather.slots.some((slot) => slot?.itemId === "wood")).toBe(true);
-    expect(world2.query(ResourceNode)).toHaveLength(74);
-    expect(world2.findByKind("boar")).toHaveLength(6);
+    expect(world2.query(ResourceNode)).toHaveLength(111);
+    expect(world2.findByKind("boar")).toHaveLength(8);
   });
 
   it("restores Dead state and continues to respawn at the scheduled tick", async () => {

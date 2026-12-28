@@ -78,6 +78,9 @@
   #hud-season.sn-winter { color: #bfdbfe; }
   #hud-tide.tide-high { color: #7dd3fc; font-weight: 700; }
   #hud-tide.tide-low { color: #cbd5e1; }
+  #hud-region-chip { border-color: rgba(167, 139, 250, 0.45); background: rgba(56, 34, 112, 0.5); }
+  #hud-region { color: #ddd6fe; font-weight: 700; }
+  .region-label { color: #a5b4fc; }
 
   /* ---------- Layout ---------- */
   .layout {
@@ -496,6 +499,10 @@
     .brand-sub { display: none; }
     .hud-chip { font-size: 11.5px; padding: 4px 9px; }
   }
+  @media (max-width: 560px) {
+    .region-label, .region-sep { display: none; }
+    .hud-group { gap: 5px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .dot-warn, .bar-fill.low { animation: none; }
     .toast { animation: none; }
@@ -511,6 +518,7 @@
       <span class="brand-sub">协议参考客户端</span>
     </div>
     <div class="hud-group">
+      <div class="hud-chip" id="hud-region-chip" title="当前所在区域"><span class="region-label">区域</span><span class="sep region-sep">·</span><span id="hud-region">主岛</span></div>
       <div class="hud-chip" id="hud-clock" title="世界时钟、季节、天气与潮汐（WorldClock / Season / Weather / Tide）">
         <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span><span class="sep">·</span><span id="hud-tide">潮汐 —</span>
       </div>
@@ -666,7 +674,12 @@
     rabbit: "野兔",
     crop: "作物",
     corpse: "遗体",
+    portal: "传送门",
     world: "世界"
+  };
+  var REGION_LABELS = {
+    default: "主岛",
+    islet: "副岛"
   };
   var SEASON_LABELS = {
     spring: "春季",
@@ -735,6 +748,7 @@
     statusText: $("status-text"),
     connMeta: $("conn-meta"),
     connDot: $("conn-dot"),
+    hudRegion: $("hud-region"),
     hudTime: $("hud-time"),
     hudDay: $("hud-day"),
     hudSeason: $("hud-season"),
@@ -800,7 +814,7 @@
     tick: null,
     rtt: null,
     entities: new Map(),
-    map: null,
+    maps: {},
     content: { items: {}, recipes: [] },
     contentVersion: 0,
     selectedSlot: null,
@@ -889,6 +903,27 @@
   function ownEntity() {
     if (state.ownEntityId === null) return null;
     return state.entities.get(state.ownEntityId) || null;
+  }
+
+  function normalizeSpace(value) {
+    return typeof value === "string" && value ? value : "default";
+  }
+
+  function currentSpace() {
+    var own = ownEntity();
+    var tr = own && own.transform;
+    return normalizeSpace(tr && tr.space);
+  }
+
+  function currentMap() {
+    var space = currentSpace();
+    return Object.prototype.hasOwnProperty.call(state.maps, space) ? state.maps[space] : null;
+  }
+
+  function regionLabel(space) {
+    var key = normalizeSpace(space);
+    if (Object.prototype.hasOwnProperty.call(REGION_LABELS, key)) return REGION_LABELS[key];
+    return cleanText(key, 20) || "未知区域";
   }
 
   function worldEntity() {
@@ -1412,7 +1447,7 @@
     state.rtt = null;
     state.tickRate = 20;
     state.entities.clear();
-    state.map = null;
+    state.maps = {};
     state.content = { items: {}, recipes: [] };
     state.contentVersion += 1;
     state.selectedSlot = null;
@@ -1490,7 +1525,7 @@
     }
     // Fresh session: the server sends a full state (with map/content events) next.
     state.entities.clear();
-    state.map = null;
+    state.maps = {};
     state.content = { items: {}, recipes: [] };
     state.contentVersion += 1;
     state.selectedSlot = null;
@@ -1642,24 +1677,30 @@
       addLog("warn", "收到无效的地图数据，已忽略");
       return;
     }
+    var space = normalizeSpace(p.space);
+    var name = typeof p.name === "string" && p.name.trim() ? cleanText(p.name, 24) : regionLabel(space);
     var biomes = p.biomes && typeof p.biomes === "object" && !Array.isArray(p.biomes) ? p.biomes : {};
-    var floodable = new Set();
+    var floodableSet = new Set();
     if (Array.isArray(p.floodable)) {
       var total = width * height;
       for (var fi = 0; fi < p.floodable.length; fi += 1) {
         var fidx = Number(p.floodable[fi]);
-        if (Number.isInteger(fidx) && fidx >= 0 && fidx < total) floodable.add(fidx);
+        if (Number.isInteger(fidx) && fidx >= 0 && fidx < total) floodableSet.add(fidx);
       }
     }
-    state.map = {
+    state.maps[space] = {
+      space: space,
+      name: name,
       width: width,
       height: height,
       tiles: tiles,
       biomes: biomes,
       colors: buildTileColors(width, height, tiles, biomes),
-      floodable: floodable,
-      floodColors: buildFloodColors(width, height, floodable)
+      floodableSet: floodableSet,
+      floodColors: buildFloodColors(width, height, floodableSet)
     };
+    addLog("info", "已载入区域地图：" + name + "（" + width + "×" + height + "）");
+    if (space === currentSpace()) updateHud();
   }
 
   function parseItemDefs(raw) {
@@ -1743,6 +1784,17 @@
       case "chat":
         addChat(typeof p.from === "string" ? p.from : "?", p.text);
         break;
+      case "travel": {
+        var travelTo = regionLabel(p.toSpace);
+        if (isOwnId(p.entityId)) {
+          addLog("info", "你穿过传送门，来到了 " + travelTo);
+          toast("info", "你穿过传送门，来到了 " + travelTo);
+          if (state.placementMode) setPlacement(false);
+        } else {
+          addLog("event", entityDisplayName(p.entityId) + " 穿越到了 " + travelTo);
+        }
+        break;
+      }
       case "gather": {
         var gCountRaw = Number(p.count);
         var gCount = Number.isFinite(gCountRaw) && gCountRaw > 0 ? Math.floor(gCountRaw) : 1;
@@ -1868,9 +1920,11 @@
       case "crop-ripe":
         addLog("event", "一株作物成熟了，可以收获");
         break;
-      case "boars-returned":
-        addLog("event", "新的一天，野猪回到了岛上");
+      case "boars-returned": {
+        var boarsSpace = typeof p.space === "string" && p.space ? "（" + regionLabel(p.space) + "）" : "";
+        addLog("event", "新的一天，野猪回到了岛上" + boarsSpace);
         break;
+      }
       case "fire-out":
         addLog("event", "一堆篝火熄灭了");
         break;
@@ -1943,9 +1997,11 @@
       case "corpse-expired":
         addLog("event", "遗体消失了");
         break;
-      case "rabbits-returned":
-        addLog("event", "新的一天，野兔回到了岛上");
+      case "rabbits-returned": {
+        var rabbitsSpace = typeof p.space === "string" && p.space ? "（" + regionLabel(p.space) + "）" : "";
+        addLog("event", "新的一天，野兔回到了岛上" + rabbitsSpace);
         break;
+      }
       default: {
         var brief = "";
         try { brief = payload === undefined ? "" : JSON.stringify(payload); } catch (_) { brief = ""; }
@@ -2453,6 +2509,15 @@
     }
     el.hudTide.title = tideTitle;
 
+    // Current region (own player Transform.space, named by the cached map when available)
+    var curSpace = currentSpace();
+    var curMap = currentMap();
+    var regionName = curMap && typeof curMap.name === "string" && curMap.name
+      ? curMap.name
+      : regionLabel(curSpace);
+    el.hudRegion.textContent = regionName;
+    el.hudRegion.title = "当前区域：" + regionName + (curMap ? "" : "（地图载入中）");
+
     var rttText = state.rtt === null ? "—" : Math.round(state.rtt) + " ms";
     el.hudNet.textContent = "tick " + (state.tick === null ? "—" : state.tick) +
       " · " + (Number.isFinite(state.tickRate) ? Math.round(state.tickRate) : "—") + " Hz · RTT " + rttText;
@@ -2692,7 +2757,8 @@
     var own = ownEntity();
     var tr = own && own.transform;
     if (tr && Number.isFinite(tr.x) && Number.isFinite(tr.y)) return { x: tr.x, y: tr.y };
-    if (state.map) return { x: state.map.width / 2, y: state.map.height / 2 };
+    var map = currentMap();
+    if (map) return { x: map.width / 2, y: map.height / 2 };
     return { x: 32, y: 32 };
   }
 
@@ -3292,6 +3358,68 @@
     ctx.lineCap = "butt";
   }
 
+  function drawPortalEntity(ent, sx, sy, now) {
+    var r = TILE * 0.5;
+    var seed = Number(ent.id);
+    if (!Number.isFinite(seed)) seed = 0;
+    var reduced = prefersReducedMotion();
+    var t = reduced ? 0 : now;
+    var pulse = 0.5 + 0.5 * Math.sin(t / 420 + seed * 0.37);
+    var rot = t / 520 + seed * 0.61;
+    ctx.save();
+    drawShadow(sx, sy + r * 0.86, r * 0.95, r * 0.26);
+    // Violet glow halo
+    var glow = ctx.createRadialGradient(sx, sy, r * 0.12, sx, sy, r * 1.75);
+    glow.addColorStop(0, "rgba(196, 181, 253, 0.58)");
+    glow.addColorStop(0.55, "rgba(139, 92, 246, 0.3)");
+    glow.addColorStop(1, "rgba(109, 40, 217, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 1.75, 0, Math.PI * 2);
+    ctx.fill();
+    // Outer ring
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = "#7c3aed";
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(233, 213, 255, " + (0.55 + pulse * 0.4).toFixed(3) + ")";
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 0.82, 0, Math.PI * 2);
+    ctx.stroke();
+    // Inner vortex
+    var core = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 0.74);
+    core.addColorStop(0, "#100522");
+    core.addColorStop(0.55, "#3b1d82");
+    core.addColorStop(1, "#6d28d9");
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 0.74, 0, Math.PI * 2);
+    ctx.fill();
+    // Swirling arms
+    ctx.strokeStyle = "rgba(216, 180, 254, 0.9)";
+    ctx.lineWidth = 1.7;
+    ctx.lineCap = "round";
+    for (var i = 0; i < 3; i += 1) {
+      var a0 = rot + i * (Math.PI * 2 / 3);
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * (0.3 + i * 0.12), a0, a0 + Math.PI * 0.85);
+      ctx.stroke();
+    }
+    // Drifting sparks
+    ctx.fillStyle = "#f5d0fe";
+    for (var j = 0; j < 4; j += 1) {
+      var ang = rot * 1.4 + j * (Math.PI / 2) + 0.4;
+      var rr = r * (0.22 + 0.34 * (0.5 + 0.5 * Math.sin(rot * 2 + j * 1.9)));
+      ctx.beginPath();
+      ctx.arc(sx + Math.cos(ang) * rr, sy + Math.sin(ang) * rr, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineCap = "butt";
+    ctx.restore();
+  }
+
   function drawUnknownEntity(sx, sy) {
     var r = TILE * 0.26;
     ctx.beginPath();
@@ -3327,6 +3455,7 @@
     else if (kind === "chest") drawChestEntity(ent, sx, sy);
     else if (kind === "wall") drawWallEntity(sx, sy);
     else if (kind === "bed") drawBedEntity(ent, sx, sy);
+    else if (kind === "portal") drawPortalEntity(ent, sx, sy, now);
     else drawUnknownEntity(sx, sy);
 
     var barW = 24, barH = 4;
@@ -3335,8 +3464,9 @@
     var hasAnyBar = false;
 
     // Health bar above any entity carrying a Health component (players, enemies, rabbits, ...)
+    // Portals never show a health bar.
     var health = comp(ent, "Health");
-    if (health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
+    if (kind !== "portal" && health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
       hasAnyBar = true;
       var ratio = Math.max(0, Math.min(1, health.current / health.max));
       var bx = sx - barW / 2;
@@ -3422,6 +3552,13 @@
       label = "简易床";
       labelColor = "#fde68a";
       if (bedIsOwnHome(ent)) subLabel = "重生点";
+    } else if (kind === "portal") {
+      label = "传送门";
+      labelColor = "#e9d5ff";
+      var portalComp = comp(ent, "Portal");
+      if (portalComp && typeof portalComp.targetSpace === "string" && portalComp.targetSpace) {
+        subLabel = "通往 " + regionLabel(portalComp.targetSpace);
+      }
     } else if (kind !== "tree" && kind !== "stone" && kind !== "driftwood" &&
         kind !== "berry_bush" && kind !== "wall") {
       label = kindLabel(kind);
@@ -3444,10 +3581,18 @@
     ctx.textBaseline = "middle";
     ctx.fillStyle = "rgba(148, 163, 184, 0.92)";
     ctx.font = "600 16px " + FONT_STACK;
-    ctx.fillText("等待地图数据…", W / 2, H / 2 - 12);
-    ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
-    ctx.font = "12px " + FONT_STACK;
-    ctx.fillText("连接并加入世界后，这里会显示岛屿地图与实体", W / 2, H / 2 + 14);
+    if (state.joined) {
+      var regionName = regionLabel(currentSpace());
+      ctx.fillText("正在载入 " + cleanText(regionName, 20) + " 地图…", W / 2, H / 2 - 12);
+      ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+      ctx.font = "12px " + FONT_STACK;
+      ctx.fillText("等待服务器发送该区域地图数据", W / 2, H / 2 + 14);
+    } else {
+      ctx.fillText("等待地图数据…", W / 2, H / 2 - 12);
+      ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+      ctx.font = "12px " + FONT_STACK;
+      ctx.fillText("连接并加入世界后，这里会显示岛屿地图与实体", W / 2, H / 2 + 14);
+    }
     ctx.restore();
   }
 
@@ -3565,12 +3710,9 @@
   }
 
   function drawSpawnMarker(cam, halfW, halfH) {
-    var own = ownEntity();
     var sp = ownSpawnPoint();
     if (!sp) return;
-    var ownTr = own && own.transform;
-    var viewSpace = ownTr && typeof ownTr.space === "string" && ownTr.space ? ownTr.space : "default";
-    if (sp.space !== viewSpace) return;
+    if (normalizeSpace(sp.space) !== currentSpace()) return;
     var x = halfW + (sp.x - cam.x) * TILE;
     var y = halfH + (sp.y - cam.y) * TILE;
     if (x < -TILE || y < -TILE || x > view.w + TILE || y > view.h + TILE) return;
@@ -3613,9 +3755,14 @@
     ctx.fillStyle = "#0a1322";
     ctx.fillRect(0, 0, W, H);
 
+    var map = currentMap();
+    if (!map) {
+      // Neutral background + loading hint when the current space's map has not arrived yet.
+      drawPlaceholder(W, H);
+      return;
+    }
     var cam = getCamera();
     var halfW = W / 2, halfH = H / 2;
-    var map = state.map;
     if (map) {
       var left = cam.x - halfW / TILE;
       var right = cam.x + halfW / TILE;
@@ -3627,7 +3774,7 @@
       var ty1 = Math.min(map.height - 1, Math.floor(bottom));
       var tideHigh = state.tideLevel === "high";
       var tideLow = state.tideLevel === "low";
-      var floodSet = map.floodable instanceof Set ? map.floodable : null;
+      var floodSet = map.floodableSet instanceof Set ? map.floodableSet : null;
       var hasFlood = !!(floodSet && floodSet.size > 0);
       var waveT = prefersReducedMotion() ? 0 : now;
       ctx.save();
@@ -3671,12 +3818,14 @@
       }
     }
 
-    // Draw entities (excluding global "world" singleton and non-spatial entities)
+    // Draw entities in the current space (excluding global "world" singleton and non-spatial entities)
+    var curSpace = currentSpace();
     var drawList = [];
     state.entities.forEach(function (ent) {
       if (!ent || ent.kind === "world") return;
       var tr = ent.transform;
       if (!tr || typeof tr !== "object" || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
+      if (normalizeSpace(tr.space) !== curSpace) return;
       drawList.push(ent);
     });
     drawList.sort(function (a, b) {
@@ -3716,11 +3865,8 @@
       }
     }
 
-    if (map) {
-      drawSeason(W, H, now);
-      drawWeather(W, H, now);
-    }
-    if (!map) drawPlaceholder(W, H);
+    drawSeason(W, H, now);
+    drawWeather(W, H, now);
   }
 
   // ---------------------------------------------------------------------

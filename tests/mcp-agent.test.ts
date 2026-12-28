@@ -117,6 +117,28 @@ const mcpTestGame = defineGame({
     content(ctx: GameContext, _session: SessionInfo, _payload: unknown): void {
       ctx.emitAll("content", { data: "y".repeat(20000) });
     },
+    teleport(ctx: GameContext, session: SessionInfo, payload: unknown): void {
+      const eid = session.entityId;
+      if (eid === null) return;
+      const data =
+        typeof payload === "object" && payload !== null && !Array.isArray(payload)
+          ? (payload as Record<string, unknown>)
+          : {};
+      const toSpace =
+        typeof data.space === "string" && data.space.length > 0 ? data.space : "islet";
+      const transform = ctx.world.getTransform(eid);
+      if (transform === undefined) return;
+      const x = typeof data.x === "number" && Number.isFinite(data.x) ? data.x : transform.x;
+      const y = typeof data.y === "number" && Number.isFinite(data.y) ? data.y : transform.y;
+      ctx.world.updateTransform(eid, { x, y, space: toSpace });
+      ctx.emitAll("travel", {
+        entityId: eid,
+        fromSpace: transform.space,
+        toSpace,
+        x,
+        y,
+      });
+    },
     map(ctx: GameContext, _session: SessionInfo, _payload: unknown): void {
       ctx.emitAll("map", { tiles: "z".repeat(5000) });
     },
@@ -496,9 +518,15 @@ describe("MCP stdio protocol", () => {
           enum: ["json", "ascii"],
           default: "json",
         },
+        space: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+        },
       },
       additionalProperties: false,
     });
+    expect(byName.get("world_map").inputSchema.required).toBeUndefined();
     expect(byName.get("world_content").inputSchema).toEqual({
       type: "object",
       properties: {},
@@ -629,6 +657,14 @@ describe("MCP stdio protocol", () => {
     await expectInvalidParams(agent, { name: "world_map", arguments: { format: "yaml" } });
     await expectInvalidParams(agent, { name: "world_map", arguments: { format: 1 } });
     await expectInvalidParams(agent, { name: "world_map", arguments: { extra: true } });
+    await expectInvalidParams(agent, { name: "world_map", arguments: { space: "" } });
+    await expectInvalidParams(agent, { name: "world_map", arguments: { space: "x".repeat(65) } });
+    await expectInvalidParams(agent, { name: "world_map", arguments: { space: 1 } });
+    await expectInvalidParams(agent, { name: "world_map", arguments: { space: "islet\n" } });
+    await expectInvalidParams(agent, {
+      name: "world_map",
+      arguments: { format: "ascii", space: null },
+    });
     await expectInvalidParams(agent, { name: "world_content", arguments: { extra: true } });
 
     // Agent is still healthy after all invalid requests.
@@ -1015,13 +1051,13 @@ describe("MCP world agent against a real server", () => {
     expect(missingMap.isError).toBe(true);
     expect(missingMap.payload).toEqual({
       error: "not_available",
-      message: "map event not received yet",
+      message: "map event for space 'default' not received yet",
     });
     const missingAscii = await agent.callTool("world_map", { format: "ascii" });
     expect(missingAscii.isError).toBe(true);
     expect(missingAscii.payload).toEqual({
       error: "not_available",
-      message: "map event not received yet",
+      message: "map event for space 'default' not received yet",
     });
     const missingContent = await agent.callTool("world_content");
     expect(missingContent.isError).toBe(true);
@@ -1112,6 +1148,230 @@ describe("MCP world agent against a real server", () => {
     const afterCloseContent = await agent.callTool("world_content");
     expect(afterCloseContent.isError).toBe(true);
     expect(afterCloseContent.payload).toEqual({ error: "not_joined" });
+  });
+
+  it("caches maps per space and follows current space across portal travel", async () => {
+    const rig = await startRig();
+    const agent = createAgent(rig.url);
+    await agent.handle.waitForConnectedOrRejected(1000);
+    await waitForJoined(agent);
+    await waitForObservation(
+      agent,
+      undefined,
+      (payload) => payload.joined === true && payload.self !== null,
+      "initial state",
+    );
+
+    expect((await agent.callTool("world_status")).payload.currentSpace).toBe("default");
+
+    const defaultMap = {
+      ...SAMPLE_MAP,
+      space: "default",
+      name: "主岛",
+      floodable: [1],
+    };
+    const isletMap = {
+      width: 2,
+      height: 2,
+      tiles: [3, 2, 2, 3],
+      biomes: { "2": "grass", "3": "forest" },
+      floodable: [2],
+      space: "islet",
+      name: "副岛",
+    };
+
+    // Initial map for the default space.
+    await agent.callTool("world_command", { name: "rawMap", payload: defaultMap });
+    const loadedDefault = await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json" },
+      (payload) => payload.space === "default" && payload.name === "主岛",
+      "default space map",
+    );
+    expect(loadedDefault).toEqual(defaultMap);
+    expect((await agent.callTool("world_map")).payload).toEqual(defaultMap);
+    expect(
+      (await agent.callTool("world_map", { format: "json", space: "default" })).payload,
+    ).toEqual(defaultMap);
+    const defaultAscii = await agent.callTool("world_map", { format: "ascii" });
+    expect(defaultAscii.isError).toBe(false);
+    expect(defaultAscii.payload).toEqual({
+      width: 3,
+      height: 2,
+      biomes: SAMPLE_MAP.biomes,
+      rows: ["~.,", "T^~"],
+      legend: {
+        "~": "water",
+        ".": "sand",
+        ",": "grass",
+        T: "forest",
+        "^": "rock",
+      },
+      space: "default",
+      name: "主岛",
+    });
+
+    const unknownSpace = await agent.callTool("world_map", { space: "moon" });
+    expect(unknownSpace.isError).toBe(true);
+    expect(unknownSpace.payload).toEqual({
+      error: "not_available",
+      message: "map event for space 'moon' not received yet",
+    });
+
+    // A second region's map arrives while the agent is still in "default".
+    await agent.callTool("world_command", { name: "rawMap", payload: isletMap });
+    const isletJson = await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json", space: "islet" },
+      (payload) => payload.space === "islet" && payload.name === "副岛",
+      "islet space map",
+    );
+    expect(isletJson).toEqual(isletMap);
+    // Without an explicit space the agent's current space ("default") wins.
+    expect((await agent.callTool("world_map")).payload).toEqual(defaultMap);
+    expect((await agent.callTool("world_map", { space: "islet" })).payload).toEqual(isletMap);
+    const isletAscii = await agent.callTool("world_map", { format: "ascii", space: "islet" });
+    expect(isletAscii.isError).toBe(false);
+    expect(isletAscii.payload).toEqual({
+      width: 2,
+      height: 2,
+      biomes: isletMap.biomes,
+      rows: ["T,", ",T"],
+      legend: { T: "forest", ",": "grass" },
+      space: "islet",
+      name: "副岛",
+    });
+
+    // Portal travel updates the self transform space and emits a travel event.
+    const teleport = await agent.callTool("world_command", {
+      name: "teleport",
+      payload: { space: "islet", x: 4, y: 5 },
+    });
+    expect(teleport.isError).toBe(false);
+    expect(teleport.payload.ok).toBe(true);
+
+    const statusAfterTravel = await waitForToolSuccess(
+      agent,
+      "world_status",
+      undefined,
+      (payload) => payload.currentSpace === "islet",
+      "currentSpace islet",
+    );
+    expect(statusAfterTravel.joined).toBe(true);
+    const travelObs = await waitForObservation(
+      agent,
+      undefined,
+      (payload) =>
+        payload.self?.transform?.space === "islet" &&
+        payload.events.some((event: any) => event.name === "travel"),
+      "travel event and self space",
+    );
+    expect(travelObs.self.transform).toMatchObject({ space: "islet", x: 4, y: 5 });
+    expect(travelObs.events.find((event: any) => event.name === "travel")).toMatchObject({
+      name: "travel",
+      payload: {
+        entityId: statusAfterTravel.entityId,
+        fromSpace: "default",
+        toSpace: "islet",
+        x: 4,
+        y: 5,
+      },
+      tick: expect.any(Number),
+    });
+
+    // Default world_map target is now the current space ("islet"); both maps
+    // remain cached and can be requested explicitly.
+    expect((await agent.callTool("world_map")).payload).toEqual(isletMap);
+    expect((await agent.callTool("world_map", { format: "ascii" })).payload).toMatchObject({
+      space: "islet",
+      name: "副岛",
+      rows: ["T,", ",T"],
+    });
+    expect((await agent.callTool("world_map", { space: "default" })).payload).toEqual(
+      defaultMap,
+    );
+    expect(
+      (await agent.callTool("world_map", { format: "ascii", space: "default" })).payload,
+    ).toMatchObject({
+      space: "default",
+      name: "主岛",
+      rows: ["~.,", "T^~"],
+    });
+
+    // A map payload without a space field defaults to the "default" space.
+    const legacyMap = { width: 1, height: 1, tiles: [1], biomes: { "1": "sand" } };
+    await agent.callTool("world_command", { name: "rawMap", payload: legacyMap });
+    await waitForToolSuccess(
+      agent,
+      "world_map",
+      { format: "json", space: "default" },
+      (payload) => payload.width === 1 && payload.tiles?.[0] === 1,
+      "space-less map cached under default",
+    );
+    expect((await agent.callTool("world_map")).payload).toEqual(isletMap);
+
+    // Malformed (non-object) map payloads are ignored for every space.
+    await agent.callTool("world_command", { name: "malformedMap" });
+    await agent.callTool("world_command", {
+      name: "rawMap",
+      payload: ["not", "an", "object"],
+    });
+    const shout = await agent.callTool("world_command", {
+      name: "shout",
+      payload: { text: "after malformed maps" },
+    });
+    expect(shout.payload.ok).toBe(true);
+    await waitForObservation(
+      agent,
+      undefined,
+      (payload) =>
+        payload.events.some(
+          (event: any) => event.name === "shout" && event.payload?.text === "after malformed maps",
+        ),
+      "shout after malformed maps",
+    );
+    expect((await agent.callTool("world_map")).payload).toEqual(isletMap);
+    expect((await agent.callTool("world_map", { space: "islet" })).payload).toEqual(isletMap);
+    expect((await agent.callTool("world_map", { space: "default" })).payload).toEqual(
+      legacyMap,
+    );
+
+    // Disconnect + fresh welcome clears all cached maps.
+    agent.handle.client.close();
+    const closeDeadline = Date.now() + 2000;
+    for (;;) {
+      const status = (await agent.callTool("world_status")).payload;
+      if (status.joined === false && status.connected === false) break;
+      if (Date.now() > closeDeadline) throw new Error("timeout waiting for disconnect");
+      await sleep(10);
+    }
+    agent.handle.client.connect();
+    const rejoined = await waitForToolSuccess(
+      agent,
+      "world_status",
+      undefined,
+      (payload) =>
+        payload.joined === true &&
+        payload.connected === true &&
+        payload.currentSpace === "islet",
+      "rejoined after disconnect",
+    );
+    // The persistent player entity rebinds in "islet"; maps are not re-sent.
+    expect(rejoined.currentSpace).toBe("islet");
+    for (const entry of [
+      { args: { space: "default" }, space: "default" },
+      { args: { space: "islet" }, space: "islet" },
+      { args: {}, space: "islet" },
+    ]) {
+      const cleared = await agent.callTool("world_map", entry.args);
+      expect(cleared.isError).toBe(true);
+      expect(cleared.payload).toEqual({
+        error: "not_available",
+        message: `map event for space '${entry.space}' not received yet`,
+      });
+    }
   });
 
   it("handles custom maps, invalid map data, and large map payloads", async () => {

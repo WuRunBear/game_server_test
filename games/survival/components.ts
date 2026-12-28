@@ -102,6 +102,12 @@ export interface SpawnPointComponent {
   space: string;
 }
 
+export interface PortalComponent {
+  targetSpace: string;
+  targetX: number;
+  targetY: number;
+}
+
 export interface HuntCycleComponent {
   lastNightDay: number;
   lastDay: number;
@@ -121,6 +127,7 @@ export interface ActionCooldownsComponent {
   attackReadyTick: number;
   drinkReadyTick: number;
   gatherReadyTick: number;
+  portalReadyTick: number;
 }
 
 export interface EnemyBrainComponent {
@@ -238,6 +245,11 @@ export const SpawnPoint = defineComponent<SpawnPointComponent>("SpawnPoint", {
   persist: true,
 });
 
+export const Portal = defineComponent<PortalComponent>("Portal", {
+  replicated: true,
+  persist: true,
+});
+
 /** All components registered on the world by the game definition. */
 export const ALL_COMPONENTS = [
   PlayerInfo,
@@ -261,4 +273,5 @@ export const ALL_COMPONENTS = [
   EnemyBrain,
   Chest,
   SpawnPoint,
+  Portal,
 ] as const;
