@@ -5,6 +5,7 @@ import { createCamp } from "./camp.js";
 import { createCoast, SITE as CRAB_SITE } from "./coast.js";
 import { BAG_LIMITS } from "./items.js";
 import { createObjects, VIEW_RADIUS } from "./objects.js";
+import { createWildlife, WILDLIFE_SITES } from "./wildlife.js";
 import {
   CAMP, INTERVAL, RANGE, bounded, fields, live, near, survivor, type Point, type Survivor,
 } from "./survival.js";
@@ -29,9 +30,9 @@ function resource(kind: Resource["kind"], x: number, y: number, capacity: number
 function restore(saved: object, tick: number, players: Map<string, Survivor>, nodes: Resource[]) {
   const state = saved as {
     version: number; players: Survivor[]; nodes: Stock[]; camp?: object; home?: object; coast?: object; pot?: object;
-    objects?: object;
+    objects?: object; wildlife?: object;
   };
-  if (!bounded(state?.version, 1, 5)) throw new Error("Invalid island version");
+  if (!bounded(state?.version, 1, 6)) throw new Error("Invalid island version");
   const { version } = state;
   const rootKeys = ["version", "players", "nodes"];
   const keys = ["id", "hunger", "thirst", "health", "berries", "elapsed"];
@@ -39,11 +40,12 @@ function restore(saved: object, tick: number, players: Map<string, Survivor>, no
   if (version >= 3) { rootKeys.push("home"); keys.push("warmth"); }
   if (version >= 4) { rootKeys.push("coast", "pot"); keys.push("crab"); }
   if (version >= 5) rootKeys.push("objects");
+  if (version >= 6) rootKeys.push("wildlife");
   const resources = new Map(nodes.map(node => [node.id, node]));
   if (version === 1) resources.delete("driftwood");
   if (!fields(state, ...rootKeys) || (version >= 2 && !state.camp) ||
       (version >= 3 && !state.home) || (version >= 4 && (!state.coast || !state.pot)) ||
-      (version >= 5 && !state.objects) ||
+      (version >= 5 && !state.objects) || (version >= 6 && !state.wildlife) ||
       !Array.isArray(state.players) || state.players.length !== players.size ||
       !Array.isArray(state.nodes) || state.nodes.length !== resources.size) {
     throw new Error("Invalid island save");
@@ -104,13 +106,15 @@ export const island = {
     const camp = createCamp(tick, state?.camp, state?.pot);
     const home = createHomestead(seed, tick, state?.home);
     const coast = createCoast(tick, state?.coast);
-    const objects = createObjects([...nodes, CAMP, SHELTER, GARDEN, CRAB_SITE], state?.objects);
+    const objects = createObjects([...nodes, CAMP, SHELTER, GARDEN, CRAB_SITE], state?.objects, WILDLIFE_SITES);
+    const wildlife = createWildlife(seed, tick, state?.wildlife);
 
     function advanceEmpty(from: number, to: number): void {
       if (from !== tick || !Number.isSafeInteger(to) || to < from) throw new Error("Invalid island time range");
       home.advance(from, to);
       camp.advance(from, to);
       coast.advance(from, to);
+      wildlife.advance(from, to);
       for (const node of nodes) {
         if (node.readyAt !== null && to >= node.readyAt) {
           node.remaining = node.capacity;
@@ -123,7 +127,9 @@ export const island = {
     return {
       createPlayer,
       viewRadius: VIEW_RADIUS,
-      nearby: objects.nearby,
+      nearby(observer, radius) {
+        return [...objects.nearby(observer, radius), ...wildlife.nearby(tick, observer, radius)];
+      },
       movementScale(at, player) {
         const terrain = terrainAt(player, at);
         return terrain === "sea" ? 0.45 : terrain === "shallows" ? 0.7 : 1;
@@ -142,7 +148,7 @@ export const island = {
       },
       act(tick, player, action) {
         const p = getPlayer(player.id);
-        const result = objects.act(tick, player, action, p) ??
+        const result = objects.act(tick, player, action, p) ?? wildlife.act(player, action, p) ??
           home.act(tick, player, action, p) ?? camp.act(tick, player, action, p);
         if (result !== undefined) return result;
         const { name, target } = action;
@@ -192,7 +198,8 @@ export const island = {
       },
       save() {
         return {
-          version: 5,
+          version: 6,
+          wildlife: wildlife.save(),
           objects: objects.save(),
           home: home.save(),
           coast: coast.save(),

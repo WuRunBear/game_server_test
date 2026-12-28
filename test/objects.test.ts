@@ -51,7 +51,9 @@ test("a tidal beach drop persists at high tide, IDs survive deletion and saved c
   const saved = game.save();
   const restored = start(saved, 300);
   saved.objects.entries[0]!.x = 0;
-  restored.nearby(beach, 0)[0]!.x = 1;
+  const seen = restored.nearby(beach, 0)[0]!;
+  assert(seen.kind === "drop");
+  seen.x = 1;
   assert.deepEqual(game.nearby(beach, 0), [expected]);
   assert.deepEqual(restored.nearby(beach, 0), [expected]);
   assert.equal(restored.act(300, beach, { seq: 3, name: "pickup", target: "e1" }), "ok");
@@ -59,12 +61,12 @@ test("a tidal beach drop persists at high tide, IDs survive deletion and saved c
   assert.equal(again.act(300, beach, drop), "not_on_land");
   assert.equal(again.act(300, a, drop), "ok");
   assert.equal(again.nearby(a, 0)[0]!.id, "e2");
-  assert.deepEqual(start().nearby(a, 800), []);
+  assert.deepEqual(start().nearby(a, 800).filter(e => e.kind === "drop"), []);
 });
 
-test("v4 imports an empty object index and v5 refuses corrupt IDs, items or coordinates", () => {
+test("v4 imports an empty object index and malformed IDs, items or coordinates fail closed", () => {
   const current = start().save();
-  const { objects, ...legacy } = current;
+  const { objects, wildlife, ...legacy } = current;
   assert.deepEqual(start({ ...legacy, version: 4 }).save(), current);
   assert.throws(() => start(legacy), /island/);
   assert.throws(() => start({ ...current, version: 4 }), /island/);

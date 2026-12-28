@@ -10,10 +10,12 @@ import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
 
 type Identity = { playerId: string; token: string };
-type Scene = Snapshot & { onlineCount: number; entities: (EntityView & { item?: string })[] };
+type Scene = Omit<Snapshot, "entities"> & { onlineCount: number; entities: (EntityView & { young?: boolean })[] };
 type View = { snapshot: Scene; self: { berries: number; wood: number } };
 type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View)
   | { type: "result"; seq: number; tick: number; code: string } | { type: "error"; code: string };
+
+const objects = (scene: Scene) => scene.entities.filter(e => e.kind === "drop" || e.kind === "chest");
 
 async function connect(port: number, signal: AbortSignal, previous?: Identity) {
   const socket = new WebSocket("ws://127.0.0.1:" + port);
@@ -95,7 +97,7 @@ test("drops respect each observer's radius and can be picked up exactly once acr
     const drop = owner.snapshot.entities.find(e => e.kind === "drop");
     assert(drop?.id);
     assert.deepEqual(drop, { id: drop.id, kind: "drop", item: "berries", x: 400, y: 400 });
-    assert.deepEqual(observer.snapshot.entities, [drop]);
+    assert.deepEqual(objects(observer.snapshot), [drop]);
     assert.equal((await a.act({ name: "drop", item: "berries" })).code, "no_item");
 
     const pickup = { name: "pickup", target: drop.id };
@@ -105,26 +107,26 @@ test("drops respect each observer's radius and can be picked up exactly once acr
     for (const scene of [edge, (await a.state(edge.tick)).snapshot]) {
       assert.equal(scene.onlineCount, 2);
       assert.equal(scene.players.length, 2);
-      assert.deepEqual(scene.entities, [drop]);
+      assert.deepEqual(objects(scene), [drop]);
     }
     const outside = await b.walk(565);
     const local = (await a.state(outside.tick)).snapshot;
     assert.equal(local.onlineCount, 2);
     assert.deepEqual(local.players, [{ id: a.playerId, x: 400, y: 400 }]);
-    assert.deepEqual(local.entities, [drop]);
+    assert.deepEqual(objects(local), [drop]);
 
     const [left, right] = await boot(a, b);
-    assert.deepEqual(left.snapshot.entities, [drop]);
+    assert.deepEqual(objects(left.snapshot), [drop]);
     for (const scene of [outside, right.snapshot]) {
       assert.equal(scene.onlineCount, 2);
       assert.deepEqual(scene.players, [{ id: b.playerId, x: 565, y: 400 }]);
-      assert.deepEqual(scene.entities, []);
+      assert.deepEqual(objects(scene), []);
       assert(!JSON.stringify(scene).includes(JSON.stringify(drop.id)));
     }
 
     // Both players stand exactly 20 units from the same saved drop.
     const nearby = await Promise.all([left.walk(380), right.walk(420)]);
-    for (const scene of nearby) assert.deepEqual(scene.entities, [drop]);
+    for (const scene of nearby) assert.deepEqual(objects(scene), [drop]);
     const results = await Promise.all([left.act(pickup), right.act(pickup)]);
     assert.deepEqual(results.map(r => r.code).sort(), ["not_found", "ok"]);
     const tick = Math.max(...results.map(r => r.tick));
@@ -132,7 +134,7 @@ test("drops respect each observer's radius and can be picked up exactly once acr
     const restored = await boot(left, right);
     for (const pair of [live, restored]) {
       assert.deepEqual(pair.map(p => p.self.berries), results.map(r => Number(r.code === "ok")));
-      for (const player of pair) assert.deepEqual(player.snapshot.entities, []);
+      for (const player of pair) assert.deepEqual(objects(player.snapshot), []);
     }
     assert.equal((await restored[0].act(pickup)).code, "not_found");
   });
@@ -148,21 +150,21 @@ test("a shared chest hides its contents at range and returns its materials only 
   }));
   const gift = await b.act({ name: "drop", item: "wood" });
   assert.equal(gift.code, "ok");
-  const [wood] = (await a.state(gift.tick)).snapshot.entities;
+  const [wood] = objects((await a.state(gift.tick)).snapshot);
   assert(wood && wood.kind === "drop");
   assert.equal((await a.act({ name: "pickup", target: wood.id })).code, "ok");
   assert.equal((await a.act(build)).code, "occupied");
   await a.walk(400, 485);
   assert.equal((await a.act(build)).code, "ok");
   const built = await a.state();
-  const [box] = built.snapshot.entities;
+  const [box] = objects(built.snapshot);
   assert(box?.id && built.self.wood === 0);
   const empty = { id: box.id, kind: "chest", x: 400, y: 485, capacity: 8, used: 0 };
   assert.deepEqual(box, { ...empty, contents: [] });
 
   // The driftwood pile replenishes during five seconds of simulated downtime.
   const [builder, helper] = await boot(a, b, 5000);
-  assert.deepEqual(helper.snapshot.entities, [empty]);
+  assert.deepEqual(objects(helper.snapshot), [empty]);
   assert.equal((await helper.act(gather)).code, "ok");
   const deposit = { name: "deposit", target: box.id, item: "wood" };
   const withdraw = { ...deposit, name: "withdraw" };
@@ -175,22 +177,60 @@ test("a shared chest hides its contents at range and returns its materials only 
   const open = { ...closed, contents: [{ item: "wood", count: 1 }] };
   const near = await helper.state(stored.tick);
   assert.equal(near.self.wood, 0);
-  assert.deepEqual(near.snapshot.entities, [open]);
-  assert.deepEqual((await builder.state(stored.tick)).snapshot.entities, [open]);
+  assert.deepEqual(objects(near.snapshot), [open]);
+  assert.deepEqual(objects((await builder.state(stored.tick)).snapshot), [open]);
   assert.equal((await builder.act(dismantle)).code, "not_empty");
-  assert.deepEqual((await helper.walk(400, 460)).entities, [closed]);
+  assert.deepEqual(objects(await helper.walk(400, 460)), [closed]);
   assert.equal((await helper.act(withdraw)).code, "too_far");
 
   const [owner, partner] = await boot(builder, helper);
-  assert.deepEqual(owner.snapshot.entities, [open]);
-  assert.deepEqual(partner.snapshot.entities, [closed]);
-  assert.deepEqual((await partner.walk(400, 465)).entities, [open]);
+  assert.deepEqual(objects(owner.snapshot), [open]);
+  assert.deepEqual(objects(partner.snapshot), [closed]);
+  assert.deepEqual(objects(await partner.walk(400, 465)), [open]);
   const results = await Promise.all([owner.act(withdraw), partner.act(withdraw)]);
   assert.deepEqual(results.map(r => r.code).sort(), ["no_item", "ok"]);
   assert.equal((await partner.act(dismantle)).code, "ok");
   assert.equal((await owner.act(dismantle)).code, "not_found");
   const restored = await boot(owner, partner);
-  for (const player of restored) assert.deepEqual(player.snapshot.entities, []);
+  for (const player of restored) assert.deepEqual(objects(player.snapshot), []);
   assert.equal(restored[0].self.wood, Number(results[0].code === "ok"));
   assert.equal(restored[1].self.wood, 2 + Number(results[1].code === "ok"));
 });
+
+test("both observers see a donated berry persist and feed one new rabbit during downtime",
+  { timeout: 10000 }, async t => {
+    const boot = await fixture(t);
+    const [a, b] = await boot();
+    function checkWarren(scene: Scene, remaining: number, young: number) {
+      const nest = scene.entities.find(e => e.kind === "warren");
+      assert.deepEqual(nest, { kind: "warren", id: "warren", x: 414, y: 369, capacity: 6,
+        remaining, population: 2 + young, young });
+      const rabbits = scene.entities.filter(e => e.kind === "rabbit");
+      assert.equal(rabbits.length, 2 + young);
+      assert.equal(rabbits.filter(r => r.young === false).length, 2);
+      assert.equal(rabbits.filter(r => r.young === true).length, young);
+      assert(scene.entities.some(e => e.kind === "thicket"));
+      return new Set(rabbits.map(r => r.id));
+    }
+    const adults = checkWarren(a.snapshot, 0, 0);
+    const feed = { name: "feed", target: "warren" };
+    assert.equal((await a.act({ name: "gather", target: "bush" })).code, "ok");
+    assert.equal((await a.act(feed)).code, "too_far");
+    assert.equal((await a.state()).self.berries, 1);
+    await a.walk(415, 370);
+    const fed = await a.act(feed);
+    assert.equal(fed.code, "ok");
+    for (const view of await Promise.all([a.state(fed.tick), b.state(fed.tick)])) {
+      assert.equal(view.self.berries, 0);
+      assert.deepEqual(checkWarren(view.snapshot, 1, 0), adults);
+    }
+
+    const [first, second] = await boot(a, b);
+    for (const client of [first, second]) assert.deepEqual(checkWarren(client.snapshot, 1, 0), adults);
+    const [left, right] = await boot(first, second, 32_000);
+    const family = checkWarren(left.snapshot, 0, 1);
+    assert.deepEqual(checkWarren(right.snapshot, 0, 1), family);
+    assert.equal(family.size, 3);
+    for (const id of adults) assert(family.has(id));
+    assert(left.self.berries === 0 && right.self.berries === 0);
+  });

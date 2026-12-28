@@ -52,7 +52,7 @@ function validEntry(entry: WorldObject, nextId: number): boolean {
     ITEMS.every(item => bounded(entry[item], 0, CHEST_CAPACITY)) && quantity(entry) <= CHEST_CAPACITY;
 }
 
-export function createObjects(fixed: readonly Point[], saved?: object) {
+export function createObjects(fixed: readonly Point[], saved?: object, reserved: readonly Point[] = []) {
   const space = new EntitySpace<WorldObject>();
   let nextId = 1;
 
@@ -91,7 +91,8 @@ export function createObjects(fixed: readonly Point[], saved?: object) {
     } else {
       if (bag.wood < CHEST_COST) return "no_wood";
       if (!permanentLand(player)) return "not_on_land";
-      if (occupied(player)) return "occupied";
+      // New protected sites constrain construction without invalidating pre-existing chests.
+      if (occupied(player) || reserved.some(site => near(player, site, CLEARANCE))) return "occupied";
       entry = { id, x, y, kind: "chest", ...emptyInventory() };
     }
     if (nextId >= Number.MAX_SAFE_INTEGER || full(player)) return "ground_full";

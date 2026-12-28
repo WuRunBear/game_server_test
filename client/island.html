@@ -110,6 +110,13 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 .guide strong{color:var(--sun)}
 .guide{border:1px solid #fff7d46b}
 .guide::after{content:"›";font:700 19px/1 Arial;color:var(--sun)}
+#guide[hidden]{display:none}
+#fieldNote:not([hidden]){display:flex;align-items:center;gap:8px;text-align:left;margin:0 auto 7px;width:min(375px,95vw);border:2px solid var(--ink);background:var(--paper);box-shadow:var(--shadow);border-radius:15px;padding:8px 10px}
+#fieldNote div{flex:1}
+#fieldNote small{display:block;color:#506957;font-size:12px}
+#fieldNote button{border:0;background:#e5e6ce;border-radius:8px;padding:5px 9px;font-size:18px}
+#fieldNote #feed{background:#286d61;color:white;font-size:13px;padding:9px 10px}
+#fieldNote #feed:disabled{background:#dedac2;color:#56645d;cursor:default}
 #bar{gap:6px;padding:7px;background:#193e44f7;border-radius:18px;box-shadow:var(--shadow)}
 .action{flex-direction:column;background:var(--paper);width:72px;gap:1px;border-radius:12px;border:none;padding:4px 0 6px;box-shadow:inset 0 -3px #dccda5;position:relative}
 .action [data-icon]{width:37px;height:35px}
@@ -130,12 +137,15 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
  #stats [data-icon]{width:18px;height:18px}#bag{padding-top:3px;margin-top:4px}#bag button,#mission small{font-size:11px}
  #fire{margin:3px 0}#notice{top:auto;bottom:75px;width:max-content;max-width:95%;font-size:12px}
  main:has(#notice:not(:empty)) .guide{visibility:hidden}
+ main:has(#fieldNote:not([hidden])) #notice{bottom:137px}
  #weather,#shore{font-size:12px;margin-top:1px}#weather [data-icon],#shore [data-icon]{width:17px;height:17px}
  .task{padding:4px;gap:3px;margin-top:6px}.task [data-icon]{width:23px;height:23px}.task em{padding:4px;font-size:11px}
  .task span{font-size:12px}.task small,#mission .task small{font-size:10px}
  .quick{padding:3px 4px}.quick span{font-size:11px}.quick [data-icon]{width:20px;height:20px}
  #deck{bottom:8px}.action{width:clamp(49px,16vw,65px);font-size:13px}.action [data-icon]{width:30px;height:29px}
  #tips,kbd{display:none}#bar{gap:4px;padding:5px}.guide{font-size:12px;padding:5px 10px;gap:4px}
+ #fieldNote:not([hidden]){font-size:12px;gap:4px;padding:5px 7px;width:min(340px,94vw)}
+ #fieldNote small{font-size:11px}#fieldNote #feed{font-size:12px;padding:8px 6px}
  #radar{bottom:111px;left:9px}#mini{width:84px;height:84px}#pad{bottom:111px;right:9px;grid-template-columns:repeat(3,37px);grid-template-rows:repeat(3,37px)}
  #intro{padding:12px 14px;font-size:12px}#intro h2{font-size:17px}
 }
@@ -198,6 +208,11 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
  <button data-key="KeyD" aria-label="向右">→</button><button data-key="KeyS" aria-label="向下">↓</button>
 </div>
 <div id="deck" class="live">
+ <section id="fieldNote" hidden aria-label="野兔观察">
+   <div><b id="seen"></b><small id="habit"></small></div>
+   <button id="feed" hidden>投喂 1 份浆果</button>
+   <button id="stopWatching" aria-label="结束观察">×</button>
+ </section>
  <button id="guide" class="guide"><strong>下一步</strong><span id="hint"></span></button>
  <div id="bar"></div>
  <div id="tips">WASD 移动　·　B 背包　·　6 果园　7 雨棚　8 赶海　9 汤锅</div>
@@ -274,6 +289,7 @@ const errors = {
   fire_full:'营火还很旺，稍后再添柴',no_wood:'先去拾取木柴',stale_action:'操作已处理，请重新点击',
   already_built:'雨棚已经搭好了',no_water:'蓄水桶空了，等下雨再来',no_seed:'摘一份浆果才能播种',
   occupied:'果园里已有作物',not_ripe:'果实还没成熟，稍后再来',
+  nest_full:'兔窝的存粮已经足够了。',
   invalid_item:'不能操作这种物品。',no_item:'背包中已没有这种物品。',not_on_land:'请先回到陆地上。',
   ground_full:'地上放不下更多物品了。',not_found:'物品已经不在原地了。',
   chest_full:'这只木箱已经装满了。',not_empty:'先取走箱内物品才能拆除。',
@@ -291,6 +307,7 @@ let socket, me, game, selfView, snapshot, playerId, target, moveSeq, actSeq, not
 let width,height,scale,cx,cy,ox,oy,hits=[],corners=[];
 let selected='berries', loot=[], piles=[], pinned=[], listKey;
 let chests=[], boxId=null, confirming=false;
+let wildlife=[], watched=null;
 function text(id, s) { if ($(id).textContent!==String(s)) $(id).textContent=s; }
 function notify(message, bad=false, delay=2600) {
   text('notice',message); $('notice').classList.toggle('bad',bad);
@@ -321,6 +338,7 @@ function logout(reason) {
   const old=socket; socket=null; old?.close();
   scene.inert=false;clearTimeout(noticeTimer);
   hidePack(); loot=[]; piles=[]; chests=[];
+  wildlife=[]; observe(null);
   resetKeys(); pending.clear(); me=game=selfView=snapshot=playerId=null;
   document.body.classList.remove('playing');
   for (const id of ['port','world','slot']) $(id).disabled=false;
@@ -346,6 +364,7 @@ function applyDelta(base,msg) {
 }
 function waitForState() {
   scene.inert=true;
+  observe(null);
   resetKeys(); hidePack(); pending.clear(); clearTimeout(noticeTimer);
   text('status','同步中'); text('notice','正在重新同步小岛，请稍候…');
 }
@@ -388,6 +407,9 @@ $('login').onsubmit = event => {
         if(action?.target==='chest'&&msg.code==='occupied') return notify('离设施、资源和其他木箱都要超过 24。',true);
         if(action?.target==='chest'&&msg.code==='not_on_land') return notify('这里涨潮时会淹水，请到更靠岛内的陆地。',true);
         if(action?.name==='withdraw'&&msg.code==='no_item') return notify('箱里没有这种物品了。',true);
+        if(action?.name==='feed'&&msg.code==='no_food') return notify('需要一份浆果才能给兔窝添粮。',true);
+        if(msg.code==='depleted'&&wildlife.some(e=>e.kind==='thicket'&&e.id===action?.target))
+          return notify('这丛野果已被采完，等雨停后再来吧。',true);
         if (action?.target==='crabs'&&msg.code==='depleted') return notify('这一滩的蟹已捉完，下次露滩再来。',true);
         if (action?.target==='crabs'&&msg.code==='bag_full') return notify('已带着一只蟹，先回营地煮汤吧。',true);
         return notify(errors[msg.code]||'本次操作未成功',true);
@@ -417,14 +439,17 @@ $('login').onsubmit = event => {
       me=snapshot.players.find(p=>p.id===playerId);
       loot=(snapshot.entities??[]).filter(e=>e.kind==='drop'&&Object.hasOwn(goods,e.item));
       chests=(snapshot.entities??[]).filter(e=>e.kind==='chest');
+      wildlife=(snapshot.entities??[]).filter(e=>e.kind==='rabbit'||e.kind==='warren'||e.kind==='thicket');
       if (!me||!game.camp||!selfView||!game.weather||!game.garden||!game.shelter||!game.tide||!game.crabs||!game.pot)
         return logout('荒岛服务版本不匹配，请更新后重试。');
       if (before&&selfView.deaths>before.deaths) {
-        resetKeys(); notify('已倒下并原地重生，背包已清空。留意水分、饱食与保暖！',true,5000);
+        resetKeys(); observe(null); notify('已倒下并原地重生，背包已清空。留意水分、饱食与保暖！',true,5000);
       } else if (oldGame&&game.camp.dawns>oldGame.camp.dawns) notify('天亮了！你们共同守住了营火。',false,4500);
       else if (oldGame&&oldGame.pot.stage==='cooking'&&game.pot.stage==='ready') notify('蟹汤开锅了！两份热汤可供大家分享。');
       else if (oldGame&&complete()&&oldGame.shelter.built<game.shelter.required) notify('雨棚落成！棚下可取暖，雨天会蓄水。',false,4200);
       else if (oldGame&&oldGame.garden.stage!=='ripe'&&game.garden.stage==='ripe') notify('果园成熟了，大家可以来摘果。');
+      if (msg.type==='welcome'&&wildlife.length&&!$('notice').textContent) notify('北边有野兔。点兔子观察，点兔窝添粮。',false,3800);
+      if (watched) observe(watched);
       updateHUD(); updatePack(); drive();
     } catch {logout('收到无法识别的消息，请确认端口对应荒岛服务。');}
   };
@@ -450,12 +475,13 @@ function perform(action) {
 }
 function goTo(point,label,arrive,entityId) {
   resetKeys();
+  if (watched!==entityId) observe(null);
   if(distance(point)<=game.range) return arrive();
   target={x:point.x,y:point.y,label,arrive,entityId}; drive();
 }
 function approach(action) {
   if (!me) return;
-  resetKeys();
+  resetKeys(); observe(null);
   if (!action[3]) return perform(action);
   const node=sites().find(n=>n.id===action[3]);
   if (!node) return notify('没有找到这个地点',true);
@@ -489,6 +515,7 @@ function selectPage(boxes,id=null) {
 }
 function showPack(item=selected,ids=[],id=null) {
   if(!me) return;
+  observe(null);
   resetKeys(); selected=item; pinned=ids;
   $('inventory').hidden=false; selectPage(id!==null,id);
   $('loose').scrollTop=0; $('fold').focus({preventScroll:true});
@@ -566,7 +593,7 @@ function updateBoxes(supported) {
     text('storageNote',reason);
     return;
   }
-  const close=[...sites(),...chests].some(node=>distance(node)<=24);
+  const close=[...sites(),...chests,...wildlife].some(node=>node.kind!=='rabbit'&&distance(node)<=24);
   $('buildChest').disabled=busy||!supported||selfView.terrain!=='land'||close||selfView.wood<2;
   text('buildHelp',!supported?'当前服务不支持木箱。':selfView.wood<2?'背包还差 '+(2-selfView.wood)+' 份木柴。':
     selfView.terrain!=='land'?'请先走上陆地。':close?'离设施、资源和木箱都要超过 24。请往空地走几步。':
@@ -621,7 +648,41 @@ $('discard').onclick=()=>{
 };
 $('fold').onclick=hidePack;
 $('inventory').onclick=e=>{if(e.target===$('inventory')) hidePack();};
-function hold(code) {target=null; keys.add(code); drive();}
+const habits={rest:'歇息',forage:'外出觅食',eat:'进食',return:'回窝'};
+function observe(id) {
+  const e=id&&wildlife.find(row=>row.id===id);
+  watched=e?.id??null;
+  $('fieldNote').hidden=!e;$('guide').hidden=!!e;
+  if (!e) return;
+  const home=e.kind==='warren';
+  $('feed').hidden=!home;
+  if (home) {
+    text('seen','兔窝 · '+e.population+' 只兔，幼兔 '+e.young+' 只');
+    text('habit','存粮 '+e.remaining+'/'+e.capacity+'，余粮可帮助繁殖。');
+    $('feed').disabled=e.remaining>=e.capacity||!selfView.berries||target?.entityId===id||
+      Array.from(pending.values()).some(action=>action.name==='feed');
+    text('feed',e.remaining>=e.capacity?'存粮已满':selfView.berries?'投喂 1 份浆果':'缺少浆果');
+  } else {
+    text('seen',(e.young?'幼兔':'成年野兔')+' · '+habits[e.activity]+' · '+(e.hungry?'饥饿':'不饿'));
+    text('habit','野兔也会来采果。雨停后果丛会补果。');
+  }
+}
+function visitWild(id) {
+  const e=wildlife.find(row=>row.id===id);
+  if(!e) return;
+  if(e.kind==='thicket') {
+    return goTo(e,'野果丛',()=>issue({name:'gather',target:e.id},'采到一份野果。下次雨停后果丛会补果。'),e.id);
+  }
+  resetKeys();text('notice','');observe(id);
+}
+$('stopWatching').onclick=()=>observe(null);
+$('feed').onclick=()=>{
+  const home=wildlife.find(e=>e.kind==='warren'&&e.id===watched);
+  if(!home||$('feed').disabled) return;
+  $('feed').disabled=true;
+  goTo(home,'兔窝',()=>issue({name:'feed',target:home.id},'兔窝添了一份浆果，没吃到果子的兔子会优先得到。'),home.id);
+};
+function hold(code) {target=null; observe(null); keys.add(code); drive();}
 window.addEventListener('keydown',e=>{
   if (!me||scene.inert||e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select,textarea,[contenteditable]')) return;
   if (e.code==='KeyB'&&!e.repeat) return $('inventory').hidden?showPack():hidePack();
@@ -632,7 +693,7 @@ window.addEventListener('keydown',e=>{
     const key=Number(digit[2]);
     approach(actions[key-1]||taskAt(['garden','shelter','crabs','pot'][key-6]));
   }
-  if (e.code==='Escape') resetKeys();
+  if (e.code==='Escape') {resetKeys(); observe(null);}
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
 window.addEventListener('blur',resetKeys);
@@ -656,16 +717,22 @@ map.onpointerdown=e=>{
   const rect=map.getBoundingClientRect(), x=e.clientX-rect.left, y=e.clientY-rect.top;
   const pile=piles.find(p=>Math.hypot(x-p.x,y-p.y)<=17);
   if(pile) return pile.ids.length===1?pickUp(pile.ids[0]):showPack(pile.item,pile.ids);
-  const node=hits.find(h=>Math.abs(x-h.x)<h.w&&Math.abs(y-h.y)<h.h);
+  const touched=h=>Math.abs(x-h.x)<h.w&&Math.abs(y-h.y)<h.h;
+  const node=hits.find(touched);
+  if (node?.wild) {
+    const gap=h=>Math.hypot(x-h.x,y-h.y);
+    const nearest=hits.filter(h=>h.wild&&touched(h)).sort((a,b)=>gap(a)-gap(b))[0];
+    return visitWild(nearest.id);
+  }
   if (node?.kind==='chest') return openChest(node.id);
   if (node) return approach(taskAt(node.id,true));
   const bound=n=>Math.max(0,Math.min(800,n));
-  resetKeys(); target={x:bound(cx+(x-ox)/scale),y:bound(cy+(y-oy)/scale)}; drive();
+  resetKeys(); observe(null); target={x:bound(cx+(x-ox)/scale),y:bound(cy+(y-oy)/scale)}; drive();
 };
 $('mini').onclick=e=>{
   const bounds=$('mini').getBoundingClientRect();
   if (Math.hypot(e.offsetX*800/bounds.width-game.crabs.x,e.offsetY*800/bounds.height-game.crabs.y)<85) return approach(projects.catch);
-  resetKeys();target={x:420,y:425};drive();
+  resetKeys();observe(null);target={x:420,y:425};drive();
 };
 function updateHUD() {
   const p=selfView, {camp,garden,shelter,weather,tide,crabs,pot}=game, tick=snapshot.tick;
@@ -1027,6 +1094,83 @@ function drawSite(node,t) {
     } else if(alive) stamp(-4,-2,.97,()=>icon('wood')); else stone(0,1,.65);
   });
 }
+function thicket(node,t) {
+  oval(0,3,16,6,'#553f3655');
+  for(let i=0;i<11;i++) {
+    const x=Math.cos(i*2.4)*10,y=Math.sin(i*2.4)*5;
+    oval(x,y-2,6,4,i%2?'#266444':'#348352',i);
+    oval(x,y-4,5,2.6,i%2?'#59a547':'#88bf3c',i);
+  }
+  for(let i=0;i<node.capacity;i++) {
+    const x=(i-1)*9,y=i===1?-9:-3;
+    if(i<node.remaining) stamp(x,y,.43,()=>icon('berry'),Math.sin(t+i)*.09);
+    else {oval(x,y,2,2,'#fffbdd');oval(x,y,.9,.9,'#ecae39');}
+  }
+}
+function warren(node) {
+  oval(0,2,17,8,'#7f563b78');
+  shape('M-16 2Q-13 -11 -4 -12Q12 -15 16 2Q0 9 -16 2','#bc824f','#795637',1);
+  shape('M-15 -1Q-14 -11 -4 -13Q10 -16 15 -3L7 -6L5 -4L0 -9L-6 -6L-8 -8Z','#75a342');
+  oval(0,0,9,6,'#69422c');oval(0,-1,8,5,'#412f27');
+  for(let i=0;i<node.remaining;i++) oval(-5+i*2,3-i%2,1.3,1.3,'#f0664b');
+  for(let s of [-1,1]) stamp(s*13,3,.86,()=>shape('M-2 0L-6 -8L-1 -3L1 -10L2 -2L5 -6L3 0','#427f39'));
+}
+function rabbit(r,t,face) {
+  const moving=r.activity==='forage'||r.activity==='return', phase=Number(r.id.slice(1))||0;
+  const jump=moving?Math.abs(Math.sin(t*7+phase)):0, nibble=r.activity==='eat'?Math.sin(t*12):0;
+  const fur=['#f7eedb','#e7ba80','#ecd7b5'][phase%3], edge='#71523b';
+  oval(0,0,7-jump,2.3,'#61452a55');
+  g.scale(face,1);g.translate(0,-jump*3);
+  oval(-6,-4,2.7,2.5,'#fffbea');
+  oval(-1,-4,6.2,5,edge);oval(-1,-4,5.4,4.3,fur);
+  oval(-3-jump*1.5,-1,3.4,1.5,fur);
+  stamp(3.4,-6+nibble,1,()=>{
+    for(let s of [-1,1]) {
+      const a=(s*.28-.32)-jump*.49+Math.sin(t*3+phase)*.07;
+      oval(s*2,-6,1.95,5.5,edge,a);oval(s*2,-6,1.55,4.9,fur,a);oval(s*2,-6,.85,3,'#e59a89',a);
+    }
+    oval(0,0,4.7,4.3,edge);oval(0,0,4,3.7,fur);oval(2,1.7,2.7,1.7,'#fff4d9');
+    oval(1,-.6,.95,1.22,'#302827');oval(4.3,1,.88,.72,'#c46050');
+    if(nibble) oval(5,2.8,1.5,1.5,'#ea3a45');
+  });
+}
+function drawWildlife(t) {
+  const home=wildlife.find(e=>e.kind==='warren');
+  for(const e of wildlife) {
+    if(e.kind==='rabbit') continue;
+    stamp(e.x,e.y,1,()=>e.kind==='warren'?warren(e):thicket(e,t));
+    hits.push({id:e.id,wild:true,x:ox+(e.x-cx)*scale,y:oy+(e.y-cy-3)*scale,w:17*scale,h:12*scale});
+  }
+  for(const e of wildlife) {
+    if(e.kind!=='rabbit') continue;
+    const size=e.young?.74:1, side=(e.x<(home?.x??cx)?-1:1)*(e.activity==='return'?-1:1);
+    if(watched===e.id) oval(e.x,e.y-5,10,11,'#ffec82a8');
+    stamp(e.x,e.y,size,()=>rabbit(e,t,side));
+    const radius=Math.max(12,9*scale*size);
+    hits.unshift({id:e.id,wild:true,x:ox+(e.x-cx)*scale,y:oy+(e.y-cy-7*size)*scale,w:radius,h:radius});
+  }
+}
+// 给灌丛和兔窝留出独立的点击位置，即使兔子正在上面进食。
+function wildSigns() {
+  for(const e of wildlife) {
+    if(e.kind==='rabbit') continue;
+    const home=e.kind==='warren', w=home?20:width<=630?12:24, h=10;
+    const ax=ox+(e.x-cx)*scale, ay=oy+(e.y-cy)*scale;
+    for (const [dx,dy] of [[1,0],[-1,0],[0,-1],[0,1],[1.32,0],[-1.32,0],
+      [1.15,-1.2],[-1.15,-1.2],[1.6,-1.2],[-1.6,-1.2],[1.3,1],[-1.2,-.35]]) {
+      const x=ax+dx*(21*scale+w), y=ay+dy*(14*scale+h);
+      if(x<w||x>width-w||y<h||y>height-h) continue;
+      if(corners.some(b=>x+w+3>b.left&&x-w-3<b.right&&y-h-3<b.bottom)) continue;
+      if(hits.some(b=>b.id!==e.id&&Math.abs(x-b.x)<b.w+w&&Math.abs(y-b.y)<b.h+h)) continue;
+      if(Math.abs(x-ox-(me.x-cx)*scale)<w+11*scale&&Math.abs(y-oy-(me.y-cy-12)*scale)<h+16*scale) continue;
+      g.beginPath();g.moveTo(ax+dx*11*scale,ay+dy*9*scale);g.lineTo(x,y);g.lineWidth=1.5;g.strokeStyle='#624627';g.stroke();
+      g.beginPath();g.roundRect(x-w,y-h,w*2,h*2,7);g.fillStyle=home?'#ffe699':'#fffbe9';g.fill();g.stroke();
+      g.font='bold 12px "Microsoft YaHei",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#374736';
+      g.fillText(home?'兔窝':(width<=630?'':'野果 ')+e.remaining,x,y+1);
+      hits.unshift({id:e.id,x,y,w:w+3,h:h+3,wild:true});break;
+    }
+  }
+}
 function survivor(x,y,own,index,t) {
   const hat=own?'#ffce53':['#f57b5a','#63c7f4','#e396eb','#86d57c'][index%4];
   let surface=selfView?.terrain??'land';
@@ -1077,8 +1221,9 @@ function label(node) {
   const title=beachNode?'蟹滩 '+stock:small&&outer?names[node.id]:names[node.id]+' '+stock;
   g.font='bold '+(small?11:13)+'px "Microsoft YaHei",sans-serif';
   const w=Math.ceil(g.measureText(title).width)+19;
-  const px=beachNode?x:x+dir*(small?(outer?0:15):Math.min(22*scale,63)+w/2);
-  let py=beachNode?y+16*scale+19:y+vertical*(small?(outer?12*scale+14:24*scale+8):outer?4:31);
+  const side=small&&wildlife.length&&(node.id==='bush'||node.id==='spring');
+  const px=beachNode?x:x+dir*(side?w/2+17*scale:small?(outer?0:15):Math.min(22*scale,63)+w/2);
+  let py=side?y-14*scale:beachNode?y+16*scale+19:y+vertical*(small?(outer?12*scale+14:24*scale+8):outer?4:31);
   const mx=ox+(me.x-cx)*scale, my=oy+(me.y-cy)*scale;
   const sprite={x,y,w:Math.max(17,scale*(outer||beachNode?18:12)),h:Math.max(17,scale*14),id:node.id};
   if(Math.abs(mx-px)<w/2+10*scale&&py>my-31*scale-h/2&&py<my+5*scale+h/2) {
@@ -1089,7 +1234,7 @@ function label(node) {
     if (box.bottom>y-14*scale) { hits.push(sprite); return; }
     py=box.bottom+h/2+4;
   }
-  g.beginPath();g.moveTo(beachNode?x:small?x:x+dir*(outer?17:11)*scale,beachNode?y+11*scale:small?y+vertical*10*scale:y);g.lineTo(px,py);
+  g.beginPath();g.moveTo(small&&!side||beachNode?x:x+dir*(outer?17:11)*scale,beachNode?y+11*scale:small&&!side?y+vertical*10*scale:y);g.lineTo(px,py);
   g.lineWidth=1.7;g.strokeStyle='#335254';g.stroke();
   g.beginPath();g.roundRect(px-w/2,py-h/2,w,h,8);g.fillStyle=distance(node)<=game.range?'#ffdc71':'#fffbe9';g.fill();g.stroke();
   g.fillStyle='#183941';g.textAlign='center';g.textBaseline='middle';g.fillText(title,px,py+1);
@@ -1206,11 +1351,15 @@ function frame(time) {
   ox=width*.5;oy=height*.5+(compact?0:-27);
   if(me&&compact&&corners.length) {
     const safeTop=Math.max(...corners.map(box=>box.bottom));
-    oy=Math.max(oy,Math.min(height-122-50*scale,safeTop+57*scale+32));
+    if(wildlife.length) {
+      const room=height-safeTop-(width<=630&&height>615?190:115);
+      scale=Math.max(1.1,Math.min(scale,(room-22)/164));
+      oy=safeTop+room/2+5;
+    } else oy=Math.max(oy,Math.min(height-122-50*scale,safeTop+57*scale+32));
   }
   const westMargin=me?Math.max(24,Math.min(91,(me.x-150)/2)):91;
   cx=me?Math.max(me.x-91,Math.min(420,me.x+westMargin)):420;
-  cy=me?Math.max(me.y-39,Math.min(425,me.y+39)):425;
+  cy=me?Math.max(me.y-39,Math.min(compact&&wildlife.length?396:425,me.y+39)):425;
   const nodes=me?sites():preview;
   hits=[];g=pen;g.save();g.translate(ox,oy);g.scale(scale,scale);g.translate(-cx,-cy);
   terrain(t);
@@ -1235,6 +1384,7 @@ function frame(time) {
   }
   for(const n of nodes) drawSite(n,t);
   if(me) {
+    drawWildlife(t);
     const occupied=[me];
     for(const p of snapshot.players) {
       if(p.id===playerId) continue;
@@ -1251,7 +1401,7 @@ function frame(time) {
   survivor(me?.x??400,me?.y??400,true,0,t);
   g.restore();
   weatherFX(t);
-  if(me){for(const n of nodes) label(n); drawLoot(); overview();}
+  if(me){for(const n of nodes) label(n); wildSigns(); drawLoot(); overview();}
   requestAnimationFrame(frame);
 }
 new ResizeObserver(resize).observe(map);

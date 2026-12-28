@@ -13,7 +13,21 @@ type Reply = ({ type: "welcome"; playerId: string; token: string } & View) | ({ 
   | { type: "delta"; from: number; tick: number; players?: Changes<PlayerView>; entities?: Changes<EntityView>;
       onlineCount?: number; game?: Record<string, unknown>; self?: Self };
 
-const byId = <T extends { id: string }>(items: T[]) => new Map(items.map(item => [item.id, item]));
+function byId<T extends { id: string }>(items: T[]) {
+  const rows = new Map(items.map(item => [item.id, item]));
+  assert.equal(rows.size, items.length, "Duplicate ID in view");
+  return rows;
+}
+
+function checkRadius(scene: Required<Snapshot>, id: string) {
+  const observer = scene.players.find(player => player.id === id);
+  assert(observer);
+  const sees = (p: PlayerView) => Math.hypot(p.x - observer.x, p.y - observer.y) <= 160;
+  assert(scene.players.every(sees) && scene.entities.every(sees), "Record outside observer radius");
+  return sees;
+}
+
+const objects = (scene: Required<Snapshot>) => scene.entities.filter(e => e.kind === "drop" || e.kind === "chest");
 
 function apply<T extends { id: string }>(list: T[], changes?: Changes<T>) {
   if (!changes) return list;
@@ -36,11 +50,12 @@ async function join(port: number, signal: AbortSignal, sync?: "delta", token?: s
   const hello = await read();
   assert.equal(hello.type, "welcome");
   assert.equal(hello.snapshot.game.id, "island");
+  checkRadius(hello.snapshot, hello.playerId);
   return { ...hello, read, send, socket };
 }
 
 test("delta views reconstruct the legacy feed, refresh within 100 ticks and reset on rejoin",
-  { timeout: 15000 }, async t => {
+  { timeout: 20000 }, async t => {
     const server = await startServer({
       worldId: "sync", port: 0, scenario: island, store: { async load() { return null; }, async save() {} },
     });
@@ -88,14 +103,20 @@ test("delta views reconstruct the legacy feed, refresh within 100 ticks and rese
       assert.equal(full.snapshot.tick, snapshot.tick);
       assert.equal(full.self.berries, 0);
       assert.equal(snapshot.onlineCount, 2);
+      assert.equal(full.snapshot.onlineCount, 2);
       assert.deepEqual(snapshot.game, full.snapshot.game);
+      const seesDelta = checkRadius(snapshot, client.playerId);
+      const seesLegacy = checkRadius(full.snapshot, legacy.playerId);
+      // Compare every record in the overlap, including entities omitted by either client.
+      assert.deepEqual(byId(snapshot.entities.filter(seesLegacy)), byId(full.snapshot.entities.filter(seesDelta)));
       if (x() <= 560) {
         assert.deepEqual(byId(snapshot.players), byId(full.snapshot.players));
-        assert.deepEqual(byId(snapshot.entities), byId(full.snapshot.entities));
+        assert.deepEqual(objects(snapshot), objects(full.snapshot));
       } else {
         assert.deepEqual(snapshot.players.map(p => p.id), [client.playerId]);
-        assert.deepEqual(snapshot.entities, []);
-        assert.equal(full.snapshot.entities.length, 1);
+        assert.deepEqual(full.snapshot.players.map(p => p.id), [legacy.playerId]);
+        assert.deepEqual(objects(snapshot), []);
+        assert.equal(objects(full.snapshot).length, 1);
       }
     }
 
@@ -108,8 +129,19 @@ test("delta views reconstruct the legacy feed, refresh within 100 ticks and rese
     await until(() => self.berries === 1);
     client.send({ type: "act", name: "drop", item: "berries", seq: 2 });
     await until(() => self.berries === 0);
-    const [drop] = snapshot.entities;
+    const [drop] = objects(snapshot);
     assert(drop && drop.kind === "drop");
+
+    // Stay together through the first foraging trip so the full feed checks every animal.
+    const stationary = snapshot.tick;
+    const rabbits = () => byId(snapshot.entities.filter(e => e.kind === "rabbit"));
+    const resting = rabbits();
+    assert.equal(resting.size, 2);
+    while (snapshot.tick < stationary + 120) await compare();
+    assert(deltas > 0 && lastFull > stationary);
+    assert(self.hunger < client.self.hunger);
+    assert.notDeepEqual(rabbits(), resting);
+
     let seq = 0;
     for (const goal of [565, 560]) {
       while (x() !== goal) {
@@ -118,11 +150,7 @@ test("delta views reconstruct the legacy feed, refresh within 100 ticks and rese
         await until(() => x() !== from);
       }
     }
-    assert.deepEqual(snapshot.entities, [drop]);
-    const stationary = snapshot.tick;
-    while (snapshot.tick < stationary + 100) await compare();
-    assert(deltas > 0 && lastFull > stationary);
-    assert(self.hunger < client.self.hunger);
+    assert.deepEqual(objects(snapshot), [drop]);
 
     client.socket.close();
     for (;;) {
@@ -133,6 +161,6 @@ test("delta views reconstruct the legacy feed, refresh within 100 ticks and rese
     const back = await join(server.port, t.signal, "delta", client.token);
     assert.equal(back.playerId, client.playerId);
     assert.deepEqual(byId(back.snapshot.players), byId(snapshot.players));
-    assert.deepEqual(back.snapshot.entities, [drop]);
+    assert.deepEqual(objects(back.snapshot), [drop]);
     assert.equal(back.self.berries, 0);
   });

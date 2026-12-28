@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { island } from "../game/island.js";
 import type { IslandEntity } from "../game/objects.js";
+import type { WildlifeView } from "../game/wildlife.js";
 import type { Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
@@ -28,7 +29,7 @@ type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View
   | { type: "result"; seq: number; code: string; tick: number } | { type: "error"; code: string };
 type Client = Awaited<ReturnType<typeof joinIsland>>;
 type Team = [Client, Client];
-const signal = AbortSignal.timeout(60_000);
+const signal = AbortSignal.timeout(90_000);
 
 function shared(view: Snapshot): IslandState {
   assert.equal(view.game?.id, "island");
@@ -283,8 +284,9 @@ async function crabSoup(team: Team) {
   return rested;
 }
 
-async function stockpile([a, b]: Team) {
-  const entity = (view: Snapshot) => view.entities?.[0] as IslandEntity | undefined;
+async function stockpile([a, b]: Team): Promise<Team> {
+  const entity = (view: Snapshot) =>
+    view.entities?.find(e => e.kind === "drop" || e.kind === "chest") as IslandEntity | undefined;
   await Promise.all([a.walkTo(400, 450), b.walkTo(400, 450)]);
   await Promise.all([a.perform("gather", "driftwood"), b.perform("gather", "driftwood")]);
   const dropped = await b.perform("drop", undefined, "wood");
@@ -310,8 +312,44 @@ async function stockpile([a, b]: Team) {
   const dismantled = await visitor.perform("dismantle", chest.id);
   const end = await visitor.state(dismantled);
   assert.equal(end.self.wood, 2);
-  assert.deepEqual(end.snapshot.entities, []);
+  assert.equal(entity(end.snapshot), undefined);
   console.log("重启后 B 取走浆果，A 无法重复领取。B 拆除空箱，收回两份木柴。");
+  return [builder, visitor];
+}
+
+async function forage([a, b]: Team) {
+  const habitat = (snapshot: Snapshot) => {
+    const rows = snapshot.entities?.filter((e): e is WildlifeView =>
+      e.kind === "rabbit" || e.kind === "warren" || e.kind === "thicket") ?? [];
+    const home = rows.find(e => e.kind === "warren");
+    const patches = rows.filter(e => e.kind === "thicket");
+    assert(home && patches.length === 3);
+    return { home, fruit: patches.reduce((sum, p) => sum + p.remaining, 0),
+      eating: rows.some(e => e.kind === "rabbit" && e.activity === "eat") };
+  };
+  await Promise.all([a.walkTo(335, 340), b.walkTo(415, 370)]);
+  // Regrowth finishes before dawn. Stop well before the animals reach the bushes.
+  const tick = server!.snapshot().tick;
+  const [picker, helper] = await reunite([a, b], (1200 - tick % 1200 + 10) / 20);
+  const initial = habitat(picker.snapshot);
+  const gathered = await picker.perform("gather", "patch1");
+  const fed = await helper.perform("feed", "warren");
+  for (const client of [picker, helper]) {
+    const view = await client.state(Math.max(gathered, fed));
+    const current = habitat(view.snapshot);
+    assert.equal(current.fruit, initial.fruit - 1);
+    assert.equal(current.home.remaining, 1);
+    assert.equal(view.self.berries, client.self.berries + (client === picker ? 1 : -1));
+  }
+  console.log("北部野果被 A 摘下一颗，B 给兔窝添粮，两人看到的野果和存粮相同。");
+  const camp = await reunite([picker, helper], 16);
+  const eaten = habitat(camp[1].snapshot);
+  assert(eaten.fruit < initial.fruit - 1 && eaten.home.remaining === 1);
+  assert(eaten.eating);
+  const resting = await reunite(camp, 16);
+  assert.deepEqual(habitat(resting[0].snapshot), habitat(resting[1].snapshot));
+  const { home } = habitat(resting[1].snapshot);
+  console.log(`停机期间野兔自行取食并回巢。当前兔群 ${home.population} 只，幼兔 ${home.young} 只，存粮 ${home.remaining} 份。`);
 }
 
 try {
@@ -320,7 +358,8 @@ try {
   const builders = await settle(survivors);
   const gardeners = await harvest(builders);
   const cooks = await crabSoup(gardeners);
-  await stockpile(cooks);
+  const partners = await stockpile(cooks);
+  await forage(partners);
 } catch (error) {
   console.error("荒岛验收失败。", signal.aborted ? "等待超时" : error instanceof assert.AssertionError ? error.message : "服务或通信异常");
   process.exitCode = 1;

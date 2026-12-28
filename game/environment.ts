@@ -20,6 +20,10 @@ function rainStart(seed: number, day: number): number {
   return day * CYCLE + 240 + slot * 20;
 }
 
+export function rainEnd(seed: number, day: number): number {
+  return rainStart(seed, day) + RAIN;
+}
+
 type Weather = { kind: "clear" | "rain" | "heat"; nextAt: number; rainAt: number };
 
 export function weatherAt(seed: number, tick: number): Weather {
