@@ -228,7 +228,7 @@ sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
 docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md, screenshots/
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts
 .github/          CI workflow (typecheck, tests, build, sdk:check)
 ```
 
