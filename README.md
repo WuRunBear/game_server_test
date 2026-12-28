@@ -92,13 +92,31 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 - `seq` 是本次连接内严格递增的安全正整数。每个方向分量在 [-1, 1] 内，向量长度上限为 1。每帧只使用最后一条有效输入一次，持续移动需要持续发送。速度上限为每秒 100 个单位，坐标范围为 [0, 800]。
 - `invalid_message` 表示消息结构无效，`not_joined` 和 `already_joined` 表示连接状态不符，`join_rejected` 表示凭据无效或角色在线，`move_rejected` 表示方向或序号无效，`internal_error` 表示服务端处理失败。
 
+### 可选的增量同步
+
+默认每帧发送完整的 `state`。客户端可发送 `{"type":"join","sync":"delta"}` 减少重复数据。两种模式可同时加入同一世界。每条连接单独记录可见内容，`welcome` 和之后的 `state` 都是完整替换，包括个人状态。重连从新的 `welcome` 开始，不沿用上次的差异记录。
+
+下面这条消息表示从第 41 帧推进到第 42 帧，一个人移动，另一个人离开视野，一件物品消失。
+
+```json
+{"type":"delta","from":41,"tick":42,"players":{"upsert":[{"id":"a","x":410,"y":400}],"remove":["b"]},"entities":{"remove":["e1"]}}
+```
+
+- 仅当 `from` 等于本地已应用的帧号时才应用，再更新到 `tick`。缺省字段保持原值。没有其他变化时也会发送时钟。若帧号不接续，暂停交互并丢弃增量消息，等待下一份完整 `state`。服务端至多每隔 100 帧（约 5 秒）重新发送一次完整状态，时间跳跃、游戏状态顶层键被删除时会提前发送。
+- `players` 和 `entities` 分别按 ID 删除 `remove` 中的记录，再插入或**整条替换** `upsert` 中的记录。不可依赖顺序。例如离开木箱交互范围后，新记录不再含 `contents`，客户端必须清掉此前的内容。
+- `game` 里的每个键直接替换 `snapshot.game.state` 的同名值。数组和嵌套对象整体替换。`onlineCount` 替换在线人数，`self` 整体替换个人状态。操作结果仍用独立的 `result` 返回。
+
+试玩页优先请求增量同步。遇到旧服务端在加入前拒绝 `sync` 字段时，去掉该字段再尝试一次。
+
+运行 `pnpm measure` 可在内存中比较全图完整快照、按视野完整快照、按视野增量三种方式。脚本分别模拟 100 人均匀分布和聚集出生点，10 人持续移动，共 100 帧，包含周期性的完整快照。只统计序列化后的 JSON 字节，不包含握手、传输开销或实际网络性能。增量模式会额外占用每条连接的内存和比较时间。
+
 ## 荒岛求生
 
 单独启动荒岛服务用 `pnpm island`，或在 PowerShell 中运行 `$env:GAME = "island"` 后用 `pnpm dev` 启动。默认使用单独的 `data/worlds/island.json`。删除该环境变量或选择 `empty` 可启动空世界。要同时开两个进程，请分别设置端口和世界名。
 
 加入时可在 `join` 消息中附带 `worldId` 和 `gameId`，例如 `{"type":"join","worldId":"island","gameId":"island"}`。服务端在创建或绑定角色前校验，任一不符返回 `world_mismatch`。老客户端可省略这两个字段。
 
-加入后，`snapshot.game.id` 为 `island`，`snapshot.game.state.nodes` 是共享资源，含 `id`、`kind`、`x`、`y`、`remaining`、`capacity`、`readyAt`。耗尽时 `readyAt` 记录下次补满的绝对 tick，其他时间为 null。交互半径为 20。个人状态只在本人的 `welcome` 和 `state` 顶层 `self` 中出现。
+加入后，`snapshot.game.id` 为 `island`，`snapshot.game.state.nodes` 是共享资源，含 `id`、`kind`、`x`、`y`、`remaining`、`capacity`、`readyAt`。耗尽时 `readyAt` 记录下次补满的绝对 tick，其他时间为 null。交互半径为 20。个人状态只在本人的 `welcome`、`state` 和有变化的 `delta` 顶层 `self` 中出现。
 
 | 请求示例 | 效果 |
 | --- | --- |
@@ -129,7 +147,7 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 
 ### 视野、地面物品和共享木箱
 
-荒岛的 `welcome` 和每帧 `state` 都按观察者生成完整的局部视图。`snapshot.onlineCount` 是在线总人数。`snapshot.players` 和 `snapshot.entities` 只含距离本人不超过 160 的在线角色和动态物体。每帧以新列表为准，用 ID 关联，离开视野不代表已下线或销毁。天气、固定设施和蟹群仍通过共享的 `snapshot.game.state` 获取。
+荒岛按观察者生成局部视图。`snapshot.onlineCount` 是在线总人数。`snapshot.players` 和 `snapshot.entities` 只含距离本人不超过 160 的在线角色和动态物体。完整快照以新列表为准，增量按 ID 更新，离开视野不代表已下线或销毁。天气、固定设施和蟹群仍通过共享的 `snapshot.game.state` 获取。
 
 地面物品示例为 `{"kind":"drop","id":"e1","x":400,"y":400,"item":"wood"}`。浆果 `berries`、木柴 `wood`、螃蟹 `crab` 每次转移一份。地面物品对所有人开放，涨潮和所有人离线都不会清除。ID 存档后不复用。拾取由服务端检查距离与背包容量，争抢同一件时先到先得。
 
@@ -182,14 +200,14 @@ const move = (x, y) => socket.send(JSON.stringify({ type: "move", seq: ++seq, x,
 | `src/space.ts` | 按 64 单位网格索引实体，再按圆形半径精确筛选 |
 | `game/items.ts`、`game/objects.ts` | 背包容量、物资转移、动态物体、局部视图和存档校验 |
 | `src/storage.ts` | 存档独占、校验、排队和原子文件替换 |
-| `src/transport.ts` | 解析消息、绑定连接、广播公开快照 |
+| `src/transport.ts`、`src/delta.ts` | 解析消息、绑定连接、发送各自可见的全量或增量状态 |
 | `src/server.ts` | 按顺序读档、监听、驱动世界、保存和关服 |
 | `src/main.ts` | 环境变量、信号处理和进程退出状态 |
 | `game/island.ts` | 组装玩法、读档升级、离线推进与公开视图 |
 | `game/environment.ts`、`game/survival.ts` | 气象、潮汐、海岸和角色生存消耗 |
 | `game/homestead.ts`、`game/coast.ts`、`game/camp.ts` | 雨棚与果园、蟹群、守火与烹饪 |
 | `client/island.html` | 可独立运行的试玩客户端，只通过 WebSocket 连接 |
-| `tools/play.ts`、`tools/verify.ts` | 本机试玩启动器和双客户端验收 |
+| `tools/play.ts`、`tools/verify.ts`、`tools/measure.ts` | 本机试玩、双客户端验收和消息体积测量 |
 
 `test/server.test.ts` 和 `test/entities-server.test.ts` 用 Node 自带的 WebSocket 客户端连接真实服务，验证两人互见、进出视野、竞争拾取、共用箱子、无人推进、断线重连、重启恢复、双世界隔离和慢存档。其余测试分别覆盖内核、文件和协议边界。
 

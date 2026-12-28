@@ -11,6 +11,7 @@
     "island": "pnpm build && node build/src/main.js island",
     "play": "pnpm build && node build/tools/play.js",
     "verify": "pnpm build && node build/tools/verify.js",
+    "measure": "pnpm build && node build/tools/measure.js",
     "test": "pnpm build && node --test build/test/*.test.js"
   },
   "dependencies": {

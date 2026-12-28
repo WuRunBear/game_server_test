@@ -98,7 +98,10 @@ test("optional join checks reject the wrong world or game before creating a char
   const { open, gateway } = await fixture(t);
   const socket = await open();
   const enter = (fields: object) => request(socket, JSON.stringify({ type: "join", ...fields }));
-  for (const fields of [{ worldId: null }, { gameId: "!" }, { worldId: "demo", untrusted: true }]) {
+  for (const fields of [
+    { worldId: null }, { gameId: "!" }, { worldId: "demo", untrusted: true },
+    { sync: true }, { sync: null }, { sync: "unsupported" }, { sync: "delta", id: "spoofed" },
+  ]) {
     assert.deepEqual(await enter(fields), { type: "error", code: "invalid_message" });
   }
   for (const fields of [{ worldId: "wrong" }, { worldId: "demo", gameId: "other" }]) {

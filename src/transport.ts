@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Action, Gateway, Move, Snapshot } from "./contracts.js";
+import { DeltaStream } from "./delta.js";
 
 const MAX_MESSAGE_BYTES = 4096;
 const MAX_QUEUED_BYTES = 1024 * 1024;
@@ -9,7 +10,7 @@ const PING_MS = 5_000;
 const JOIN_TIMEOUT_MS = 15_000;
 
 type Message =
-  | { type: "join"; token?: string; worldId?: string; gameId?: string }
+  | { type: "join"; token?: string; worldId?: string; gameId?: string; sync?: "delta" }
   | { type: "move"; input: Move }
   | { type: "act"; input: Action };
 
@@ -26,14 +27,16 @@ function parseMessage(text: string): Message | undefined {
   }
   if (!value || typeof value !== "object") return undefined;
 
-  const { type, token, worldId, gameId, seq, x, y, name, target, item } = value as Record<string, unknown>;
+  const { type, token, worldId, gameId, sync, seq, x, y, name, target, item } = value as Record<string, unknown>;
   const fields = Object.keys(value).length;
   if (type === "join") {
     if (token !== undefined && typeof token !== "string") return undefined;
     if (worldId !== undefined && !isIdentifier(worldId)) return undefined;
     if (gameId !== undefined && !isIdentifier(gameId)) return undefined;
+    if (sync !== undefined && sync !== "delta") return undefined;
     const message: Message = {
       type, ...(token !== undefined && { token }), ...(worldId && { worldId }), ...(gameId && { gameId }),
+      ...(sync && { sync }),
     };
     return fields === Object.keys(message).length ? message : undefined;
   }
@@ -67,7 +70,7 @@ function internalError(socket: WebSocket): void {
 export async function listen(gateway: Gateway, options: { host: string; port: number }) {
   const http = createServer((_req, res) => res.writeHead(426, { Upgrade: "websocket" }).end());
   const server = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
-  const sessions = new Map<WebSocket, string>();
+  const sessions = new Map<WebSocket, { id: string; stream: DeltaStream | undefined }>();
   const heartbeats = new Map<WebSocket, NodeJS.Timeout>();
 
   function project(id: string, snapshot: Snapshot) {
@@ -77,10 +80,10 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
   function detach(socket: WebSocket): void {
     clearInterval(heartbeats.get(socket));
     heartbeats.delete(socket);
-    const id = sessions.get(socket);
-    if (id === undefined) return;
+    const session = sessions.get(socket);
+    if (!session) return;
     sessions.delete(socket);
-    gateway.disconnect(id);
+    gateway.disconnect(session.id);
   }
 
   server.on("connection", (socket) => {
@@ -104,7 +107,7 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
       if (socket.readyState !== WebSocket.OPEN) return;
       const message = binary ? undefined : parseMessage(data.toString());
       if (!message) return fail("invalid_message");
-      const id = sessions.get(socket);
+      const id = sessions.get(socket)?.id;
 
       try {
         if (message.type === "join") {
@@ -121,10 +124,12 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
             return fail("join_rejected");
           }
           const { playerId, token } = identity;
-          sessions.set(socket, playerId);
-          send(socket, JSON.stringify({
-            type: "welcome", playerId, token, snapshot: project(playerId, gateway.snapshot()), self: gateway.personal(playerId),
-          }));
+          const stream = message.sync === "delta" ? new DeltaStream() : undefined;
+          sessions.set(socket, { id: playerId, stream });
+          const snapshot = project(playerId, gateway.snapshot());
+          const self = gateway.personal(playerId);
+          stream?.reset(snapshot, self);
+          send(socket, JSON.stringify({ type: "welcome", playerId, token, snapshot, self }));
           return;
         }
         if (id === undefined) return fail("not_joined");
@@ -152,12 +157,14 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
       if (!sessions.size) return;
       const state = { type: "state", snapshot };
       let shared: string | undefined;
-      for (const [socket, id] of sessions) {
+      for (const [socket, { id, stream }] of sessions) {
         if (socket.readyState !== WebSocket.OPEN) continue;
         try {
           const visible = project(id, snapshot);
           const self = gateway.personal(id);
-          if (self === undefined && visible === snapshot) {
+          if (stream) {
+            send(socket, stream.encode(visible, self));
+          } else if (self === undefined && visible === snapshot) {
             shared ??= JSON.stringify(state);
             send(socket, shared);
           } else {

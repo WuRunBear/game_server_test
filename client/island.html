@@ -31,6 +31,7 @@ input:disabled,select:disabled{opacity:.88}
 main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px;user-select:none}
 #map{display:block;width:100%;height:100%;position:absolute;touch-action:none}
 .playing #map{cursor:crosshair}
+#scene[inert] #map{filter:saturate(.4)}
 .panel{position:absolute;background:var(--paper);border:2px solid var(--ink);border-radius:17px;box-shadow:var(--shadow);padding:11px 15px;pointer-events:none}
 #stats{top:18px;left:18px;width:208px}
 #stats>div{gap:7px;min-height:28px;font-size:13px}
@@ -164,7 +165,7 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 <button id="connect">登岛</button>
 </form>
 </header>
-<main>
+<main id="scene">
 <canvas id="map" aria-label="岛屿地图。点地移动，点资源自动走近并互动。"></canvas>
 <div id="intro">
  <h2>搭雨棚，种果园，守火至黎明</h2>
@@ -239,6 +240,7 @@ main{flex:1;position:relative;isolation:isolate;overflow:hidden;min-height:330px
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
+const scene=$('scene');
 const map = $('map'), pen = map.getContext('2d'), mini = $('mini').getContext('2d');
 const actions = [
   ['摘果','berry','gather','bush','摘到一份浆果'],
@@ -317,6 +319,7 @@ function resetKeys() {
 }
 function logout(reason) {
   const old=socket; socket=null; old?.close();
+  scene.inert=false;clearTimeout(noticeTimer);
   hidePack(); loot=[]; piles=[]; chests=[];
   resetKeys(); pending.clear(); me=game=selfView=snapshot=playerId=null;
   document.body.classList.remove('playing');
@@ -325,6 +328,26 @@ function logout(reason) {
 }
 function readSlot(key) {
   try {return localStorage.getItem(key) || memory.get(key);} catch {return memory.get(key);}
+}
+// 每条记录完整替换，避免走远后仍保留木箱内容等局部信息。
+function updateRows(rows,patch) {
+  if (!patch) return rows;
+  const byId=new Map((rows??[]).map(row=>[row.id,row]));
+  for (const id of patch.remove??[]) byId.delete(id);
+  for (const row of patch.upsert??[]) byId.set(row.id,row);
+  return [...byId.values()];
+}
+function applyDelta(base,msg) {
+  return {
+    ...base, tick:msg.tick, onlineCount:msg.onlineCount??base.onlineCount,
+    players:updateRows(base.players,msg.players), entities:updateRows(base.entities,msg.entities),
+    game:msg.game?{...base.game,state:{...base.game.state,...msg.game}}:base.game,
+  };
+}
+function waitForState() {
+  scene.inert=true;
+  resetKeys(); hidePack(); pending.clear(); clearTimeout(noticeTimer);
+  text('status','同步中'); text('notice','正在重新同步小岛，请稍候…');
 }
 $('login').onsubmit = event => {
   event.preventDefault();
@@ -340,13 +363,19 @@ $('login').onsubmit = event => {
   for (const id of ['port','world','slot']) $(id).disabled=true;
   text('connect','取消'); text('status','连接中'); text('welcome','正在前往小岛…');
   setTimeout(()=>{if (socket===ws&&!me) logout('连接超时，请确认本机荒岛服务已启动。');},6500);
-  ws.onopen=()=>{if (socket===ws) ws.send(JSON.stringify({type:'join',worldId:world,gameId:'island',token:saved}));};
+  const join={type:'join',worldId:world,gameId:'island',token:saved,sync:'delta'};
+  ws.onopen=()=>{if (socket===ws) ws.send(JSON.stringify(join));};
   ws.onclose=()=>{if (socket===ws) logout(me?'连接中断，请重新登岛。':'未能连接。请先启动本机荒岛服务，并核对端口。');};
   ws.onmessage=event=>{
     if (socket!==ws) return;
     try {
       const msg=JSON.parse(event.data);
+      if (scene.inert&&msg.type!=='state'&&msg.type!=='welcome') return;
       if (msg.type==='error') {
+        if (!playerId&&join.sync&&msg.code==='invalid_message') {
+          delete join.sync;
+          return ws.send(JSON.stringify(join));
+        }
         const reason=errors[msg.code]||'本次请求未成功，请重试。';
         return me?notify(reason,true):logout(reason);
       }
@@ -363,9 +392,15 @@ $('login').onsubmit = event => {
         if (action?.target==='crabs'&&msg.code==='bag_full') return notify('已带着一只蟹，先回营地煮汤吧。',true);
         return notify(errors[msg.code]||'本次操作未成功',true);
       }
-      if (msg.type!=='welcome'&&msg.type!=='state') return;
-      if (msg.snapshot.game?.id!=='island') return logout('当前端口运行的不是荒岛世界，请切换服务或端口。');
-      if (msg.snapshot.worldId!==world) return logout('世界名不一致，请将世界改为「'+msg.snapshot.worldId+'」再登岛。');
+      const delta=msg.type==='delta';
+      if (!delta&&msg.type!=='welcome'&&msg.type!=='state') return;
+      if (delta&&(!snapshot||msg.from!==snapshot.tick)) return waitForState();
+      const next=delta?applyDelta(snapshot,msg):msg.snapshot;
+      if (next.game?.id!=='island') return logout('当前端口运行的不是荒岛世界，请切换服务或端口。');
+      if (next.worldId!==world) return logout('世界名不一致，请将世界改为「'+next.worldId+'」再登岛。');
+      if (scene.inert) {
+        scene.inert=false; resetKeys(); notify('已恢复同步');
+      }
       if (msg.type==='welcome') {
         playerId=msg.playerId;
         if (key&&!saved) {
@@ -378,7 +413,7 @@ $('login').onsubmit = event => {
         document.body.classList.add('playing'); text('connect','离岛');
       }
       const before=selfView, oldGame=game;
-      snapshot=msg.snapshot; selfView=msg.self; game=snapshot.game.state;
+      snapshot=next; selfView=delta?(msg.self??selfView):msg.self; game=snapshot.game.state;
       me=snapshot.players.find(p=>p.id===playerId);
       loot=(snapshot.entities??[]).filter(e=>e.kind==='drop'&&Object.hasOwn(goods,e.item));
       chests=(snapshot.entities??[]).filter(e=>e.kind==='chest');
@@ -395,12 +430,13 @@ $('login').onsubmit = event => {
   };
 };
 window.addEventListener('pagehide',()=>{if (socket) logout('已离岛，可重新登岛。');});
-function send(msg) {if (socket?.readyState===1) socket.send(JSON.stringify(msg));}
+function send(msg) {if (!scene.inert&&socket?.readyState===1) socket.send(JSON.stringify(msg));}
 function walk(x,y) {
   const divisor=Math.max(1,Math.hypot(x,y));
   send({type:'move',seq:++moveSeq,x:x/divisor,y:y/divisor});
 }
 function issue(fields,done) {
+  if (scene.inert) return;
   pending.set(++actSeq,{...fields,done});
   send({type:'act',seq:actSeq,...fields});
 }
@@ -426,7 +462,7 @@ function approach(action) {
   goTo(node,names[node.id],()=>perform(action));
 }
 function drive() {
-  if (!me) return;
+  if (!me||scene.inert) return;
   if (keys.size) {
     let x=0,y=0; for (const code of keys) {x+=moves[code][0]; y+=moves[code][1];}
     if (x||y) walk(x,y);
@@ -587,7 +623,7 @@ $('fold').onclick=hidePack;
 $('inventory').onclick=e=>{if(e.target===$('inventory')) hidePack();};
 function hold(code) {target=null; keys.add(code); drive();}
 window.addEventListener('keydown',e=>{
-  if (!me||e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select,textarea,[contenteditable]')) return;
+  if (!me||scene.inert||e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select,textarea,[contenteditable]')) return;
   if (e.code==='KeyB'&&!e.repeat) return $('inventory').hidden?showPack():hidePack();
   if (!$('inventory').hidden) {if(e.code==='Escape') hidePack();return;}
   const digit=/^(Digit|Numpad)([1-9])$/.exec(e.code);
