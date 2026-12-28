@@ -3,11 +3,11 @@ import { on } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { EcologySave } from "../game/ecology.js";
 import { wilds } from "../game/wilds.js";
-import { TICK_MS, type EntityView, type Snapshot } from "../src/contracts.js";
+import { TICK_MS, type Action, type EntityView, type Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
 import { FileStore } from "../src/storage.js";
 import { World } from "../src/world.js";
@@ -20,7 +20,8 @@ type Habitat = EntityView & {
 };
 type View = { snapshot: Snapshot; self: { terrain: "land" | "sea"; cellId: string | null } };
 type Reply = ({ type: "welcome"; playerId: string; token: string } & View)
-  | ({ type: "state" } & View) | { type: "error"; code: string };
+  | ({ type: "state" } & View) | { type: "error"; code: string }
+  | { type: "result"; seq: number; tick: number; code: string };
 
 function checkView({ snapshot, self }: View, observer: string, saved: EcologySave) {
   assert.equal(snapshot.game?.id, "wilds");
@@ -77,7 +78,7 @@ async function joinWilds(port: number, signal: AbortSignal, token?: string) {
   }
   const hello = await read();
   assert.equal(hello.type, "welcome");
-  let view: View = hello, seq = 0;
+  let view: View = hello, seq = 0, actionSeq = 0;
   const x = () => view.snapshot.players.find(p => p.id === hello.playerId)!.x;
   async function state(atLeast = 0) {
     do {
@@ -98,27 +99,40 @@ async function joinWilds(port: number, signal: AbortSignal, token?: string) {
     assert.equal(x(), goal);
     return view;
   }
-  return { ...hello, socket, state, walkTo };
+  async function act(action: Omit<Action, "seq">) {
+    send({ type: "act", seq: ++actionSeq, ...action });
+    let reply = await read();
+    while (reply.type === "state") reply = await read();
+    assert.equal(reply.type, "result");
+    assert.equal(reply.seq, actionSeq);
+    return reply;
+  }
+  return { ...hello, socket, state, walkTo, act };
+}
+
+async function fixture(t: TestContext) {
+  const root = resolve(tmpdir());
+  const dir = await mkdtemp(join(root, "wilds-server-"));
+  let now = Date.now();
+  let active: Awaited<ReturnType<typeof startServer>> | undefined;
+  t.after(async () => {
+    try { await active?.close(); } finally {
+      assert.equal(dirname(resolve(dir)), root);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  async function boot(elapsedMs = 0) {
+    now += elapsedMs;
+    const store = new FileStore(dir, worldId);
+    active = await startServer({ worldId, store, port: 0, scenario: wilds, now: () => now });
+    return { ...active, store, now };
+  }
+  return { boot, store: new FileStore(dir, worldId) };
 }
 
 test("wilds projects nearby habitats and persists a multi-day catch-up with nobody connected",
   { timeout: 15000 }, async t => {
-    const root = resolve(tmpdir());
-    const dir = await mkdtemp(join(root, "wilds-server-"));
-    let now = Date.now();
-    let active: Awaited<ReturnType<typeof startServer>> | undefined;
-    t.after(async () => {
-      try { await active?.close(); } finally {
-        assert.equal(dirname(resolve(dir)), root);
-        await rm(dir, { recursive: true, force: true });
-      }
-    });
-    async function boot() {
-      const store = new FileStore(dir, worldId);
-      active = await startServer({ worldId, store, port: 0, scenario: wilds, now: () => now });
-      return { ...active, store };
-    }
-
+    const { boot, store } = await fixture(t);
     // One fox for each exclusive view, one in the overlap and one outside both.
     const initial = new World(worldId, undefined, wilds).save();
     assert(initial.version === 2);
@@ -135,7 +149,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     start.events.ignitions = 1;
     start.canopy[15 * 32 + 15] = 49;
     start.canopy[15 * 32 + 19] = 50;
-    await new FileStore(dir, worldId).save(initial);
+    await store.save(initial);
     const live = await boot();
     const a = await joinWilds(live.port, t.signal);
     const b = await joinWilds(live.port, t.signal);
@@ -173,9 +187,8 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     const expected = new World(worldId, structuredClone(before), wilds);
     const elapsed = 6 * 1200;
     expected.advanceEmpty(elapsed);
-    now += elapsed * TICK_MS;
 
-    const idle = await boot();
+    const idle = await boot(elapsed * TICK_MS);
     assert.deepEqual(idle.snapshot().players, []);
     assert.equal(idle.snapshot().tick, before.tick + elapsed);
     assert.deepEqual(idle.snapshot().game, expected.snapshot().game);
@@ -183,7 +196,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     const after = await idle.store.load();
     const reference = expected.save();
     assert(after?.version === 2 && reference.version === 2);
-    assert.equal(after.savedAtMs, now);
+    assert.equal(after.savedAtMs, idle.now);
     assert.equal(after.tick, reference.tick);
     assert.deepEqual(after.game.state, reference.game.state);
     assert.notDeepEqual(after.game.state, before.game.state);
@@ -204,4 +217,59 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert(west.get("h" + sharedFire)!.burnAge > 1, "The shared burn scar should still be recovering");
     const visible = [...west.values(), ...east.values()];
     assert(visible.some(cell => cell.surface > 0), "Expected standing water after the rainy days");
+  });
+
+test("only one observer can clear the occupied cell and nearby clients see it after restart",
+  { timeout: 15000 }, async t => {
+    const { boot, store } = await fixture(t);
+    const world = new World(worldId, undefined, wilds);
+    const offshore = world.connect();
+    const initial = world.save();
+    assert(initial.version === 2);
+    Object.assign(initial.players[0]!, { x: 50, y: 50 });
+    const ecology = initial.game.state as EcologySave;
+    ecology.cells[528]![2] = 15;
+    ecology.cells[529]![2] = 30;
+    ecology.burnAge[529] = 1;
+    ecology.events.ignitions = 1;
+    ecology.cells[530]![2] = 14;
+    await store.save(initial);
+
+    const live = await boot();
+    const a = await joinWilds(live.port, t.signal);
+    const b = await joinWilds(live.port, t.signal);
+    const sea = await joinWilds(live.port, t.signal, offshore.token);
+    assert.equal(sea.self.terrain, "sea");
+    assert.equal((await sea.act({ name: "clear", target: "h0" })).code, "not_on_land");
+    const clear = { name: "clear", target: "h528" };
+    assert.equal(a.self.cellId, clear.target);
+    assert.equal(b.self.cellId, clear.target);
+    assert.equal((await a.act({ name: "clear" })).code, "invalid_target");
+    assert.equal((await a.act({ ...clear, item: "wood" })).code, "invalid_target");
+    assert.equal((await a.act({ ...clear, name: "gather" })).code, "invalid_action");
+    assert.equal((await a.act({ ...clear, target: "h530" })).code, "too_far");
+    assert.equal(checkView(await a.state(), a.playerId, ecology).get(clear.target)?.grass, 15);
+
+    const results = await Promise.all([a.act(clear), b.act(clear)]);
+    assert.deepEqual(results.map(r => r.code).sort(), ["depleted", "ok"]);
+    const next = Math.max(...results.map(r => r.tick)) + 1;
+    ecology.cells[528]![2] = 0;
+    const near = checkView(await a.state(next), a.playerId, ecology);
+    assert.deepEqual(checkView(await b.state(next), b.playerId, ecology), near);
+    assert.equal(near.get(clear.target)?.grass, 0);
+    assert(!checkView(await sea.state(next), sea.playerId, ecology).has(clear.target));
+
+    await a.walkTo(1700);
+    assert.equal((await a.act({ ...clear, target: "h529" })).code, "burning");
+    await a.walkTo(1800);
+    assert.equal((await a.act({ ...clear, target: "h530" })).code, "depleted");
+    assert(!checkView(await a.walkTo(1890), a.playerId, ecology).has(clear.target));
+    await live.close();
+    const saved = await live.store.load();
+    assert.deepEqual(saved?.game?.state, ecology);
+    const resumed = await boot();
+    const back = await joinWilds(resumed.port, t.signal, b.token);
+    assert.equal(back.playerId, b.playerId);
+    assert.deepEqual(checkView(back, back.playerId, ecology), near);
+    assert.equal((await back.act(clear)).code, "depleted");
   });

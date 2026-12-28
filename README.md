@@ -93,15 +93,19 @@ pnpm start
 
 耗时比较使用相同规则的 8 × 8 和 32 × 32 网格，分别预热一次、测量五次，取补算 24 小时的中位数。计时不含建图、联网、生成快照和磁盘读写，不能据此推断同时在线人数。
 
-### 连接观察世界
+### 连接大岛和清草
 
-`pnpm wilds` 启动独立的持久化生态观察场景。默认存档为 `data/worlds/wilds.json`，使用与下文相同的 WebSocket 连接方式。登录消息可用 `{"type":"join","worldId":"wilds","gameId":"wilds"}`。出生点为 (1600, 1600)，支持 `move` 和 `toward`，海里减速。玩家可移动观察，采集、建造和原版荒岛客户端仍使用 `island`。
+`pnpm wilds` 启动独立的持久化生态场景。默认存档为 `data/worlds/wilds.json`，使用与下文相同的 WebSocket 连接方式。登录消息可用 `{"type":"join","worldId":"wilds","gameId":"wilds"}`。出生点为 (1600, 1600)，支持 `move` 和 `toward`，海里减速。玩家可移动观察和清草，采集、建造和原版荒岛客户端仍使用 `island`。
 
 - `snapshot.game.state` 含 `size`、`cols`、`day`、`season`、狐狸总数 `foxes` 和最近一天的降雨 `rain`。野兔的出生、死亡、迁移量分别为 `births`、`deaths`、`moves`，其中死亡数已经包含被捕食的 `kills`。狐狸的对应统计为 `foxBirths`、`foxDeaths`、`foxMoves`。第 0 天表示初态。
 - `snapshot.entities` 只发中心落在玩家 240 单位内的陆地格。每格 `kind` 为 `habitat`，`id` 为 h 加从 0 开始的行优先序号，附中心坐标、`elevation`、`moisture`、`grass`、`rabbits`、`surface`（地表积水）、`suitability`（栖息适宜度）。格内的 `fox` 为 `null` 或含 `id`、`age`、`energy` 的个体。玩家视野半径同为 240。
 - 全岛统计还包括成林格数 `forested`、当天过火格数 `burning` 和其中自然起火的格数 `ignitions`。当天由邻格蔓延而来的格数为 `burning - ignitions`。
 - 每个可见地块附带林冠 `canopy` 和火龄 `burnAge`。火龄 0 表示没有近期火灾记录，1 表示当天过火，2 至 12 表示火后第 1 至 11 天，之后归零。
 - `self.terrain` 为 `land` 或 `sea`。`self.cellId` 是所在陆地格 ID，海上为 `null`。离线回放展示工具生成的一轮完整实验，不连接此实时服务。
+
+在出生点发送 `{"type":"act","seq":1,"name":"clear","target":"h528"}`。移动后用最新的 `self.cellId` 替换目标，递增动作序号。缺少目标或附带 `item` 返回 `invalid_target`，人在海上返回 `not_on_land`，目标不在脚下返回 `too_far`，当天过火返回 `burning`，草量低于 15 返回 `depleted`。成功返回 `ok`，草量归零，立即重算适宜度。附近玩家在下一次广播看到结果。清掉的草目前移出模拟，不产生背包物品。等草自然长回 15 可以再清。
+
+清草既减少燃料，也会减少食物和掩蔽。[同档实验](test/clearing.test.ts)在 `wilds` 第 107 天只清火点以东的 h758，适宜度从 76 降到 29。随后三天全岛累计过火从对照组的 15 格次降至 12 格次。到第 120 天，这一格的林冠在对照组为 11，清草组为 70。树木也能燃烧，换个地点或时间未必能阻断火势。
 
 ## 用两个客户端验证
 
@@ -289,7 +293,7 @@ v7 在野兔途中改道时记录剩余路程的起点和帧号，到达后清�
 | `src/server.ts` | 按顺序读档、监听、驱动世界、保存和关服 |
 | `src/main.ts` | 环境变量、信号处理和进程退出状态 |
 | `game/island.ts` | 组装玩法、读档升级、离线推进与公开视图 |
-| `game/wilds.ts`、`game/ecology.ts`、`game/habitat.ts` | 大岛观察场景、地形与季节、水量收支、植被和兔群演化 |
+| `game/wilds.ts`、`game/ecology.ts`、`game/habitat.ts` | 大岛清草、地形与季节、水量收支、植被和兔群演化 |
 | `game/forest.ts` | 林冠生长和播种、山火蔓延、过火地块恢复 |
 | `game/foxes.ts` | 狐狸的个体状态、觅食、争夺猎场、繁殖和死亡 |
 | `tools/evolve.ts`、`client/ecology.html` | 对照实验、无人补算计时、离线回放和逐日数据 |

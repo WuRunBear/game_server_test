@@ -5,6 +5,8 @@ import { createFoxes, type FoxSave } from "./foxes.js";
 import { createForest, type ForestSave } from "./forest.js";
 
 export type { Cell } from "./habitat.js";
+export const MIN_GRASS = 15;
+
 type RabbitEvents = { rain: number; births: number; deaths: number; moves: number };
 const initialHunt = Object.freeze({ kills: 0, foxBirths: 0, foxDeaths: 0, foxMoves: 0 });
 type HuntEvents = RabbitEvents & Record<keyof typeof initialHunt, number>;
@@ -90,8 +92,12 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
   if (!bounded(events.ignitions, 0, forest.counts().burning)) throw new Error("Invalid ecology ignitions");
   const foxes = createFoxes(seed, cells, land, loaded?.pack);
   const ratings = new Uint8Array(cells.length);
-  const rate = (i: number, cover: number) => suitability(cells[i]!, cover, forest.canopy[i], forest.burnAge[i]);
-  for (const { i, cover } of land) ratings[i] = rate(i, cover);
+  const cover = new Uint8Array(cells.length);
+  const rate = (i: number) => suitability(cells[i]!, cover[i]!, forest.canopy[i], forest.burnAge[i]);
+  for (const site of land) {
+    cover[site.i] = site.cover;
+    ratings[site.i] = rate(site.i);
+  }
   const runoff = new Int32Array(cells.length);
   const localRain = new Uint8Array(cells.length);
   const migration = new Int32Array(cells.length);
@@ -112,11 +118,11 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
     const ignitions = forest.advance(day, heat, localRain, wildfires);
 
     // A flooded burrow or a bare hillside is a poor nursery even after a wet day.
-    for (const { i, cover } of land) {
+    for (const { i } of land) {
       const cell = cells[i]!;
       const hungry = Math.max(0, cell[3] - cell[2]);
       cell[2] = Math.max(0, cell[2] - cell[3]);
-      const rating = rate(i, cover);
+      const rating = rate(i);
       ratings[i] = rating;
       const roll = draw(seed, day, i);
       const risk = 3 + Math.floor(Math.max(0, 30 - rating) / 3);
@@ -150,6 +156,14 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
   }
 
   return {
+    clear(i: number) {
+      if (!bounded(i, 0, cells.length - 1) || !cells[i]![0]) return "not_on_land";
+      if (forest.burnAge[i] === 1) return "burning";
+      if (cells[i]![2] < MIN_GRASS) return "depleted";
+      cells[i]![2] = 0;
+      ratings[i] = rate(i);
+      return "ok";
+    },
     advanceTo(target: number) {
       if (!Number.isSafeInteger(target) || target < day) throw new Error("Invalid ecology day");
       while (day < target) advanceDay();

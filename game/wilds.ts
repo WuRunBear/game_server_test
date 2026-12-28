@@ -1,10 +1,10 @@
-import type { Point, Scenario } from "../src/contracts.js";
+import type { Action, Point, Scenario } from "../src/contracts.js";
 import { CYCLE, weatherSeed } from "./environment.js";
 import { createEcology } from "./ecology.js";
 
-const CELL = 100;
+export const CELL = 100;
 
-/** Observation scenario. The original survival island keeps its own rules and save. */
+/** Large island. The original survival island keeps its own rules and save. */
 export function createWilds(cols = 32) {
   if (!Number.isInteger(cols) || cols < 8 || cols > 128) throw new RangeError("Invalid island grid");
   const size = cols * CELL;
@@ -27,7 +27,14 @@ export function createWilds(cols = 32) {
       return {
         viewRadius: 240,
         createPlayer() {},
-        act: () => "invalid_action",
+        act(_tick: number, p: Point, action: Action) {
+          if (action.name !== "clear") return "invalid_action";
+          if (!action.target || action.item !== undefined) return "invalid_target";
+          const i = index(p);
+          if (!ecology.cell(i)[0]) return "not_on_land";
+          if (action.target !== "h" + i) return "too_far";
+          return ecology.clear(i);
+        },
         step: (next: number) => advanceEmpty(tick, next),
         advanceEmpty,
         view: () => ({ size, cols, ...ecology.view() }),
