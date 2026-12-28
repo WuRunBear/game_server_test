@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import type { EcologySave } from "../game/ecology.js";
 import { wilds } from "../game/wilds.js";
 import { TICK_MS, type EntityView, type Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
@@ -12,7 +13,9 @@ import { FileStore } from "../src/storage.js";
 import { World } from "../src/world.js";
 
 const worldId = "wilds-test";
-type Habitat = EntityView & { elevation: number; moisture: number; grass: number; rabbits: number };
+type Habitat = EntityView & {
+  elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
+};
 type View = { snapshot: Snapshot; self: { terrain: "land" | "sea"; cellId: string | null } };
 type Reply = ({ type: "welcome"; playerId: string; token: string } & View)
   | ({ type: "state" } & View) | { type: "error"; code: string };
@@ -26,18 +29,25 @@ function checkView({ snapshot, self }: View, observer: string) {
   assert(Object.hasOwn(state, "season"));
   const here = snapshot.players.find(p => p.id === observer)!;
   const cells = snapshot.entities as Habitat[];
-  const ids = new Set(cells.map(cell => cell.id));
-  assert.equal(ids.size, cells.length);
+  const byId = new Map(cells.map(cell => [cell.id, cell]));
+  assert.equal(byId.size, cells.length);
   for (const cell of cells) {
     assert.equal(cell.kind, "habitat");
     assert(cell.x % 100 === 50 && cell.y % 100 === 50);
     assert.equal(cell.id, "h" + (Math.floor(cell.y / 100) * 32 + Math.floor(cell.x / 100)));
     assert(Math.hypot(cell.x - here.x, cell.y - here.y) <= 240);
     assert([cell.elevation, cell.moisture, cell.grass, cell.rabbits].every(Number.isFinite));
+    for (const n of [cell.surface, cell.suitability]) assert(Number.isInteger(n) && n >= 0 && n <= 100);
   }
-  if (self.terrain === "land") assert(self.cellId && ids.has(self.cellId));
+  if (self.terrain === "land") assert(self.cellId && byId.has(self.cellId));
   else assert(self.terrain === "sea" && self.cellId === null);
-  return ids;
+  return byId;
+}
+
+function checkOverlap(first: Map<string, Habitat>, second: Map<string, Habitat>) {
+  const shared = [...first.keys()].filter(id => second.has(id));
+  assert(shared.length > 0 && shared.length < first.size && shared.length < second.size);
+  for (const id of shared) assert.deepEqual(first.get(id), second.get(id));
 }
 
 async function joinWilds(port: number, signal: AbortSignal, token?: string) {
@@ -111,7 +121,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.equal(home.snapshot.onlineCount, 2);
     assert.deepEqual(far.snapshot.players, [{ id: a.playerId, x: 1845, y: 1600 }]);
     assert.deepEqual(home.snapshot.players, [{ id: b.playerId, x: 1600, y: 1600 }]);
-    assert.notDeepEqual(checkView(far, a.playerId), checkView(home, b.playerId));
+    checkOverlap(checkView(far, a.playerId), checkView(home, b.playerId));
 
     a.socket.close();
     b.socket.close();
@@ -145,6 +155,15 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.equal(resident.playerId, b.playerId);
     assert.deepEqual(visitor.snapshot.players, far.snapshot.players);
     assert.deepEqual(resident.snapshot.players, home.snapshot.players);
-    checkView(visitor, visitor.playerId);
-    checkView(resident, resident.playerId);
+    const west = checkView(resident, resident.playerId);
+    const east = checkView(visitor, visitor.playerId);
+    checkOverlap(west, east);
+    const saved = after.game.state as EcologySave;
+    assert.equal(saved.version, 2);
+    const visible = [...west.values(), ...east.values()];
+    assert(visible.some(cell => cell.surface > 0), "Expected standing water after the rainy days");
+    for (const cell of visible) {
+      assert.deepEqual(saved.cells[Number(cell.id.slice(1))],
+        [cell.elevation, cell.moisture, cell.grass, cell.rabbits, cell.surface]);
+    }
   });

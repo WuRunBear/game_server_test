@@ -29,35 +29,38 @@ button:active{transform:translateY(1px)}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
 section{grid-area:map;min-height:clamp(490px,100vh - 215px,675px);display:flex;flex-direction:column;color:#f3faf4;background:radial-gradient(ellipse,#206b70,#103744);overflow:hidden}
 nav{margin:15px 19px 0;gap:4px}
-nav button{font-size:14px;padding:0 14px;color:#c7dfdf}
+nav button{font-size:14px;padding:0 12px;color:#c7dfdf;white-space:nowrap}
 nav button[aria-pressed=true],nav button:hover:not(:disabled){color:#193e3a;background:#f6f9f0}
 .north{margin-left:auto;display:grid;justify-items:center;line-height:1;color:#c7dfdf;font:bold 11px sans-serif}
 .north svg{height:23px}
 .plot{position:relative;flex:1}
 canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;outline-offset:-2px}
 #tip{position:absolute;pointer-events:none;white-space:nowrap;border-radius:7px;padding:6px 10px;background:#09272de8;font-size:13px;box-shadow:0 2px 8px #0002}
-.scale{gap:9px;padding:6px 22px 15px;color:#c6dedf;font-size:12px}
+.scale{gap:9px;padding:6px 22px 15px;color:#c6dedf;font-size:12px;white-space:nowrap}
 #ramp{width:102px;height:9px;border-radius:3px}
 #unit{margin-left:auto}
-aside{grid-area:side;padding:clamp(16px,2vw,26px);display:flex;flex-direction:column;gap:clamp(13px,2.2vh,23px);min-width:0}
+aside{grid-area:side;padding:clamp(16px,2.7vh,26px) clamp(16px,2vw,26px);display:flex;flex-direction:column;gap:clamp(12px,2vh,23px);min-width:0}
 .row{justify-content:space-between;gap:8px}
-.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.metrics button{display:block;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.metrics{display:flex;flex-wrap:wrap;gap:6px}
+.metrics button{display:block;flex:1 1 0;padding:10px 2px;border:1px solid var(--line);border-radius:12px}
 .metrics button[aria-pressed=true]{border-color:var(--color);background:var(--bg)}
-.metrics button span{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--color)}
-.metrics strong{display:block;font-size:clamp(23px,2.3vw,32px);line-height:1.3;margin-top:4px;letter-spacing:-.5px}
+.metrics button span{display:flex;align-items:center;justify-content:center;gap:3px;font-size:13px;color:var(--color);white-space:nowrap}
+.metrics svg{width:16px;height:17px}
+.metrics strong{display:block;font-size:clamp(22px,2vw,27px);line-height:1.3;margin-top:4px;letter-spacing:-.5px}
 .daily{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
 .daily b{display:block;font-size:18px}
 .daily div+div{border-left:1px solid var(--line)}
-.trend{border-top:1px solid var(--line);padding-top:15px;display:flex;flex-direction:column;flex:1;gap:9px}
+.trend{border-top:1px solid var(--line);padding-top:13px;display:flex;flex-direction:column;flex:1;gap:9px}
+.trend .row{flex-wrap:wrap;row-gap:2px}
 #reference{color:#94612e;font-size:13px;white-space:nowrap;margin-right:auto}
 #reference::before{content:'';display:inline-block;width:16px;border-top:2px dashed;vertical-align:middle;margin-right:5px}
-#value{font-size:19px;color:var(--accent)}
+#value{font-size:19px;color:var(--accent);margin-left:auto}
 #history{min-height:128px}
 #inspect{background:#f2f6f1;border-radius:13px;padding:13px 16px;min-height:84px;display:grid;align-content:center;gap:5px}
 #inspect h2{font-size:15px}
 #reset{color:#16664e;min-height:26px;padding:0 4px;font-size:13px}
 #readout{font-size:13px;color:#46655d;display:flex;flex-wrap:wrap;gap:0 15px}
+#readout span{white-space:nowrap}
 footer{grid-area:time;display:flex;align-items:center;gap:22px;padding:17px 22px}
 footer .row{gap:5px}
 #play{border-radius:50%;width:46px;height:46px;background:#14694f;color:white}
@@ -70,9 +73,21 @@ input{display:block;width:100%;margin:0;height:24px;accent-color:#166b52}
 .ticks{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
 select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8px 6px;border-radius:8px}
 #empty{padding:38px;text-align:center}
+@media(max-width:1250px){
+  .metrics svg{display:none}
+  nav button{padding:0 8px}
+}
+@media(max-width:1090px){
+  .metrics button{flex-basis:28%;padding:5px}
+  .metrics button:nth-child(n+4){display:flex}
+  .metrics strong{margin-top:0}
+  nav button{gap:4px}
+  #title{font-size:15px}
+}
 @media(max-width:960px){
   main{grid-template-columns:1fr 1fr;gap:12px}
-  .metrics button{padding:9px}.metrics{gap:6px}
+  nav button svg{display:none}
+  nav button{flex:1}
   .scale{padding-inline:13px;gap:6px}
   footer{gap:12px;padding:14px}
 }
@@ -81,13 +96,17 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
   main{grid-template-columns:100%;grid-template-areas:"map" "time" "side"}
   section{min-height:0;height:clamp(365px,103vw,610px)}
   header{gap:9px}h1{font-size:20px}#world{display:none}
-  nav{margin:10px 12px 0}nav button{padding:0 9px}
+  nav{margin:10px 12px 0}nav button{padding:0 4px;font-size:13px}
   #ramp{width:20%}.scale{font-size:11px;padding-bottom:10px}
   footer{flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px}
   footer button{padding:0 3px}#play{width:38px;height:38px}
   #day{min-width:0;font-size:16px}#season{padding:3px 6px}
   .rail{order:5;flex-basis:100%}
   #history{min-height:155px}
+}
+@media(max-width:450px){
+  #reference{order:3;flex-basis:100%}
+  #land{font-size:12px}
 }
 </style>
 </head>
@@ -96,6 +115,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
   <symbol id="leaf" viewBox="0 0 24 24"><path d="M5 18C0 6 14 6 20 3c1 10-1 19-13 16M3 22l12-12"/></symbol>
   <symbol id="water" viewBox="0 0 24 24"><path d="M12 2C9 7 5 10 5 15a7 7 0 0 0 14 0c0-5-4-8-7-13ZM9 14q0 3 3 4"/></symbol>
   <symbol id="rabbit" viewBox="0 0 24 24"><path d="M7 11C-1-1 8-2 11 10h2C16-2 25-1 17 11c8 13-18 13-10 0ZM9 14v1m6-1v1m-4 2h2"/></symbol>
+  <symbol id="pool" viewBox="0 0 24 24"><path d="M2 9q2.5-3 5 0t5 0 5 0 5 0M2 15q2.5-3 5 0t5 0 5 0 5 0M6 20h12"/></symbol>
+  <symbol id="habitat" viewBox="0 0 24 24"><path d="M2 11 12 3l10 8M5 9v12h14V9M9 21v-5a3 3 0 0 1 6 0v5"/></symbol>
 </svg>
 <header>
   <svg viewBox="0 0 44 44" style="width:40px;height:40px;stroke:none" aria-hidden="true">
@@ -112,6 +133,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
       <button data-layer="2"><svg><use href="#leaf"/></svg>草量</button>
       <button data-layer="1"><svg><use href="#water"/></svg>水分</button>
       <button data-layer="3"><svg><use href="#rabbit"/></svg>野兔</button>
+      <button data-layer="4"><svg><use href="#pool"/></svg>积水</button>
+      <button data-layer="5"><svg><use href="#habitat"/></svg>适宜度</button>
       <span class="north">N<svg viewBox="0 0 20 24"><path d="M10 2 3 21l7-5 7 5Z"/><path fill="currentColor" d="M10 2 3 21l7-5Z"/></svg></span>
     </nav>
     <div class="plot"><canvas id="map" aria-label="点击陆地观察地块"></canvas><span id="tip" hidden></span></div>
@@ -123,6 +146,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
       <button data-layer="2" style="--color:#25714d;--bg:#eef6eb"><span><svg><use href="#leaf"/></svg>平均草量</span><strong id="grass"></strong></button>
       <button data-layer="1" style="--color:#166c99;--bg:#ecf6fa"><span><svg><use href="#water"/></svg>平均水分</span><strong id="waterAvg"></strong></button>
       <button data-layer="3" style="--color:#ac5723;--bg:#fcf2e5"><span><svg><use href="#rabbit"/></svg>野兔总数</span><strong id="rabbits"></strong></button>
+      <button data-layer="4" style="--color:#147479;--bg:#e4f7f6"><span><svg><use href="#pool"/></svg>平均积水</span><strong id="surface"></strong></button>
+      <button data-layer="5" style="--color:#74518e;--bg:#f6eff9"><span><svg><use href="#habitat"/></svg>平均适宜度</span><strong id="suitability"></strong></button>
     </div>
     <div class="daily">
       <div><small>降雨指数</small><b id="rain"></b></div><div><small>出生</small><b id="births"></b></div>
@@ -162,22 +187,29 @@ function replay({size,cols,days}) {
   const $=id=>document.getElementById(id), text=(id,s)=>$(id).textContent=s;
   const last=days.length-1, map=$('map'), chart=$('chart');
   const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
+  const extended=days[0].cells.some(cell=>cell.length>=6);
   let index=0,layer=2,selected=null,hover=null,timer=null,grid,graph;
   // 仅对陆地求均值，配色范围在整段回放中固定，方便比较不同日期。
   let maxHerd=1;
   const totals=days.map(({cells})=>{
-    let land=0,water=0,grass=0,rabbits=0;
-    for(const [height,w,g,r] of cells) if(height>0) {
-      land++;water+=w;grass+=g;rabbits+=r;maxHerd=Math.max(maxHerd,r);
+    let land=0,occupied=0,water=0,grass=0,rabbits=0,surface=0,suitability=0;
+    for(const [height,w,g,r,s=0,h=0] of cells) if(height>0) {
+      land++;water+=w;grass+=g;rabbits+=r;surface+=s;suitability+=h;
+      if(r>0) occupied++;
+      maxHerd=Math.max(maxHerd,r);
     }
-    return [land,water/land,grass/land,rabbits];
+    return {land,occupied,values:[null,water/land,grass/land,rabbits,surface/land,suitability/land]};
   });
+  const ungrazed=days.every(d=>Number.isFinite(d.ungrazed))?days.map(d=>d.ungrazed):null;
   const layers=[null,
     {name:'土壤水分',color:'#1476a3',max:100,stops:['#e4b577','#efe4ab','#8fd8c8','#3dacca','#2965a0']},
     {name:'草量',color:'#187554',max:100,stops:['#ce8854','#ecd48b','#b5d979','#57af68','#126346']},
-    {name:'野兔',color:'#c46727',max:maxHerd,stops:['#afc4a0','#ffe290','#fba448','#ed6431','#a42738']}
+    {name:'野兔',color:'#c46727',max:maxHerd,stops:['#afc4a0','#ffe290','#fba448','#ed6431','#a42738']},
+    {name:'地表积水',color:'#147479',max:100,stops:['#e2ddbc','#82ded3','#30b3ba','#1372a0','#263e86']},
+    {name:'栖息适宜度',color:'#755298',max:100,stops:['#a5967d','#e0cba3','#eddfd4','#b491ce','#622d8b']}
   ];
   const groups=document.querySelectorAll('[data-layer]');
+  for(const b of groups) if(!extended&&Number(b.dataset.layer)>3) b.hidden=true;
   $('empty').hidden=true;document.querySelector('main').hidden=false;
   text('world','世界 '+fmt(size)+' × '+fmt(size)+'　 /　 网格 '+cols+' × '+cols);
   $('date').max=last;
@@ -200,7 +232,7 @@ function replay({size,cols,days}) {
     const {name,color,max,stops}=layers[n];
     document.documentElement.style.setProperty('--accent',color);
     for(const b of groups) b.setAttribute('aria-pressed',Number(b.dataset.layer)===n);
-    text('legend',n===3?'野兔 / 只':name);text('max',max);
+    text('legend',n===3?'野兔 / 只':n===5?'适宜度 · 不计拥挤':name);text('max',max);
     $('ramp').style.background='linear-gradient(90deg,'+stops.join(',')+')';
     render();
   }
@@ -259,8 +291,11 @@ function replay({size,cols,days}) {
   function place(id) {return '地块 ('+(id%cols)+', '+Math.floor(id/cols)+')'}
   function drawChart() {
     const {g,w,h}=canvas(chart),{color,name}=layers[layer];
-    const series=days.map((d,i)=>selected===null?totals[i][layer]:d.cells[selected][layer]);
-    const peak=layer===3?Math.max(1,...series):100;
+    const series=days.map((d,i)=>selected===null?totals[i].values[layer]:d.cells[selected][layer]);
+    // 地块曲线与同日陆地均值相比；野兔按每格只数换算，避免和全岛总数共用纵轴。
+    let reference=layer===2?ungrazed:null;
+    if(selected!==null) reference=totals.map(({values,land})=>layer===3?values[3]/land:values[layer]);
+    const peak=layer===3||layer===4?Math.ceil(Math.max(1,...series,...(reference||[]))):100;
     const label=selected===null?(layer===3?'全岛野兔总数':'全岛平均'+name):'地块'+name;
     text('title',label+'趋势');text('value',fmt(series[index])+(layer===3?' 只':''));
     g.font='12px "Segoe UI","Microsoft YaHei",sans-serif';
@@ -279,12 +314,12 @@ function replay({size,cols,days}) {
     g.beginPath();series.forEach((v,i)=>g.lineTo(x(i),y(v)));
     g.strokeStyle=color;g.lineWidth=2;g.lineJoin='round';g.stroke();
     g.lineTo(x(last),base);g.lineTo(left,base);g.fillStyle=fill;g.fill();
-    const paired=layer===2&&selected===null&&Number.isFinite(days[index].ungrazed);
-    $('reference').hidden=!paired;
-    if(paired) {
-      text('reference','无兔对照 '+fmt(days[index].ungrazed));
+    $('reference').hidden=!reference;
+    if(reference) {
+      const caption=selected===null?'无兔对照':layer===3?'全岛每格':'全岛均值';
+      text('reference',caption+' '+fmt(reference[index]));
       g.save();g.strokeStyle='#a06a32';g.setLineDash([5,4]);g.beginPath();
-      days.forEach((d,i)=>g.lineTo(x(i),y(d.ungrazed)));
+      reference.forEach((v,i)=>g.lineTo(x(i),y(v)));
       g.stroke();g.restore();
     }
     const cx=x(index),cy=y(series[index]);
@@ -293,8 +328,10 @@ function replay({size,cols,days}) {
     g.beginPath();g.arc(cx,cy,5,0,Math.PI*2);g.fillStyle=color;g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
   }
   function render() {
-    const d=days[index],[land,water,grass,rabbits]=totals[index];
-    text('land','陆地 '+fmt(land)+' 格');text('waterAvg',fmt(water));text('grass',fmt(grass));text('rabbits',fmt(rabbits));
+    const d=days[index],{land,occupied,values}=totals[index];
+    text('land','有兔陆地 '+fmt(occupied)+' / '+fmt(land)+' 格 · '+fmt(100*occupied/land)+'%');
+    text('waterAvg',fmt(values[1]));text('grass',fmt(values[2]));text('rabbits',fmt(values[3]));
+    if(extended) {text('surface',fmt(values[4]));text('suitability',fmt(values[5]))}
     for(const key of ['births','deaths','moves','rain']) text(key,fmt(d[key]));
     $('date').value=index;text('day','第 '+d.day+' 天');text('season',d.season);
     $('season').dataset.rain=String(d.season.includes('雨'));
@@ -304,10 +341,14 @@ function replay({size,cols,days}) {
       text('unit','每格 '+size/cols+' × '+size/cols);
       text('place','地块观测');text('readout','点选陆地，追踪一格的变化。点击趋势图可跳转日期。');
     } else {
-      const [z,w,g,r]=d.cells[selected];
-      text('unit',place(selected)+' · '+fmt(d.cells[selected][layer]));
-      text('place',place(selected)+'　海拔 '+fmt(z));
-      text('readout','草量 '+fmt(g)+'　 水分 '+fmt(w)+'　 野兔 '+fmt(r)+' 只');
+      const cell=d.cells[selected];
+      text('unit',place(selected)+' · '+fmt(cell[layer]));
+      text('place',place(selected)+'　海拔 '+fmt(cell[0]));
+      $('readout').replaceChildren(...(extended?[2,1,3,4,5]:[2,1,3]).map(i=>{
+        const span=document.createElement('span');
+        span.textContent=layers[i].name+' '+fmt(cell[i])+(i===3?' 只':'');
+        return span;
+      }));
     }
     drawMap();drawChart();
   }

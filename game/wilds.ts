@@ -47,8 +47,9 @@ export function createWilds(cols = 32) {
               const x = (col + 0.5) * CELL, y = (row + 0.5) * CELL;
               if (Math.hypot(x - p.x, y - p.y) > radius) continue;
               const i = row * cols + col;
-              const [elevation, moisture, grass, rabbits] = ecology.cell(i);
-              if (elevation) rows.push({ id: "h" + i, kind: "habitat", x, y, elevation, moisture, grass, rabbits });
+              const [elevation, moisture, grass, rabbits, surface] = ecology.cell(i);
+              if (elevation) rows.push({ id: "h" + i, kind: "habitat", x, y, elevation, moisture, grass, rabbits,
+                surface, suitability: ecology.suitability(i) });
             }
           }
           return rows;
