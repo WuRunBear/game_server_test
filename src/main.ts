@@ -17,12 +17,15 @@
  *   OPS_HOST                 HTTP ops bind host (default 127.0.0.1)
  *   ADMIN_TOKEN              optional bearer token enabling /status and /admin/save;
  *                            when empty/absent admin endpoints are disabled
+ *   AUTH_TOKEN               optional shared join token; when set/non-empty, clients
+ *                            must send hello.token (never logged)
  */
 import { demoGame } from "../games/demo/index.js";
 import { survivalGame } from "../games/survival/index.js";
 import { createLogger } from "./core/logger.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
+import { createTokenAuthenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
 import { WsGateway } from "./server/ws-gateway.js";
@@ -80,6 +83,9 @@ async function main(): Promise<void> {
   const rawAdminToken = process.env.ADMIN_TOKEN;
   const adminToken =
     rawAdminToken !== undefined && rawAdminToken.length > 0 ? rawAdminToken : undefined;
+  const rawAuthToken = process.env.AUTH_TOKEN;
+  const authToken =
+    rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
 
   const store = new FileWorldStore(dataDir);
   const host = await WorldHost.create({
@@ -89,6 +95,9 @@ async function main(): Promise<void> {
       tickRate,
       viewRadius,
       maxCommandsPerTick,
+      ...(authToken !== undefined
+        ? { authenticate: createTokenAuthenticator(authToken) }
+        : {}),
       logger: createLogger("world-server"),
     },
     store,
@@ -112,6 +121,7 @@ async function main(): Promise<void> {
     gameId: game.id,
     tickRate,
     viewRadius,
+    authEnabled: authToken !== undefined,
     resumedTick: host.tick,
   });
 

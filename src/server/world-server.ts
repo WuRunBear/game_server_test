@@ -34,6 +34,7 @@ import {
 import { restoreWorld, validateSnapshot } from "../persistence/snapshot.js";
 import type { WorldSnapshot } from "../persistence/types.js";
 import type { ClientConnection } from "./connection.js";
+import type { Authenticator } from "./auth.js";
 
 const DEFAULT_TICK_RATE = 20;
 const DEFAULT_VIEW_RADIUS = 32;
@@ -56,6 +57,8 @@ export interface WorldServerOptions {
   logger?: Logger;
   /** When present, restore this snapshot instead of calling game.onCreate. */
   snapshot?: WorldSnapshot | null;
+  /** Optional hello authenticator. When omitted, hello.token is ignored. */
+  authenticate?: Authenticator;
 }
 
 interface ConnectionState {
@@ -67,6 +70,7 @@ interface QueuedCommand {
   readonly sessionId: string;
   readonly name: string;
   readonly payload: unknown;
+  readonly requestId?: string;
 }
 
 interface EntityVersionEntry {
@@ -119,6 +123,7 @@ export class WorldServer {
   private readonly viewRadius: number;
   private readonly maxCommandsPerTick: number;
   private readonly maxMessageBytes: number;
+  private readonly authenticate: Authenticator | undefined;
 
   private readonly connections = new Map<ClientConnection, ConnectionState>();
   private readonly sessions = new Map<string, SessionState>();
@@ -190,6 +195,10 @@ export class WorldServer {
     this.maxCommandsPerTick = maxCommandsPerTick;
     this.maxMessageBytes = maxMessageBytes;
     this.logger = options.logger ?? createLogger("world-server");
+    if (options.authenticate !== undefined && typeof options.authenticate !== "function") {
+      throw new Error("WorldServer: authenticate must be a function");
+    }
+    this.authenticate = options.authenticate;
 
     const world = new World(options.cellSize !== undefined ? { cellSize: options.cellSize } : {});
     for (const type of game.components ?? []) {
@@ -385,9 +394,60 @@ export class WorldServer {
       onlineKeys.add(session.participantKey);
     }
 
+    let requestedKey = message.participantKey;
+    if (this.authenticate !== undefined) {
+      const authRequest = {
+        connectionId: conn.id,
+        ...(message.token !== undefined ? { token: message.token } : {}),
+        ...(message.participantKey !== undefined ? { participantKey: message.participantKey } : {}),
+      };
+      let authResult;
+      try {
+        authResult = this.authenticate(authRequest);
+      } catch (error) {
+        this.logger.error("authentication threw", {
+          connectionId: conn.id,
+          error: describeError(error),
+        });
+        this.sendMessage(conn, { type: "reject", reason: "auth_error" });
+        this.closeConnection(conn);
+        return;
+      }
+      if (!authResult.ok) {
+        const reason =
+          typeof authResult.reason === "string" && authResult.reason.length > 0
+            ? authResult.reason
+            : "unauthorized";
+        this.logger.warn("authentication rejected", {
+          connectionId: conn.id,
+          reason,
+        });
+        this.sendMessage(conn, { type: "reject", reason });
+        this.closeConnection(conn);
+        return;
+      }
+      if (authResult.participantKey !== undefined) {
+        const override = authResult.participantKey;
+        if (
+          typeof override !== "string" ||
+          override.length === 0 ||
+          override.length > 128 ||
+          /[\u0000-\u001f]/.test(override)
+        ) {
+          this.logger.error("authentication returned invalid participantKey", {
+            connectionId: conn.id,
+          });
+          this.sendMessage(conn, { type: "reject", reason: "auth_error" });
+          this.closeConnection(conn);
+          return;
+        }
+        requestedKey = override;
+      }
+    }
+
     let participantKey: string;
-    if (message.participantKey !== undefined) {
-      participantKey = message.participantKey;
+    if (requestedKey !== undefined) {
+      participantKey = requestedKey;
     } else {
       do {
         participantKey = `guest-${this.nextGuestSeq}`;
@@ -460,12 +520,23 @@ export class WorldServer {
         command: message.name,
         limit: this.maxCommandsPerTick,
       });
+      if (message.requestId !== undefined) {
+        this.sendMessage(session.connection, {
+          type: "commandResult",
+          requestId: message.requestId,
+          name: message.name,
+          ok: false,
+          error: "rate_limited",
+          tick: this.world.tick,
+        });
+      }
       return;
     }
     this.pendingCommands.push({
       sessionId: session.sessionId,
       name: message.name,
       payload: message.payload,
+      ...(message.requestId !== undefined ? { requestId: message.requestId } : {}),
     });
   }
 
@@ -483,11 +554,22 @@ export class WorldServer {
       if (session === undefined) continue;
       const handler = this.findCommandHandler(command.name);
       if (handler === undefined) {
-        this.sendMessage(session.connection, {
-          type: "error",
-          code: "unknown_command",
-          message: `Unknown command "${command.name}"`,
-        });
+        if (command.requestId !== undefined) {
+          this.sendMessage(session.connection, {
+            type: "commandResult",
+            requestId: command.requestId,
+            name: command.name,
+            ok: false,
+            error: "unknown_command",
+            tick: this.world.tick,
+          });
+        } else {
+          this.sendMessage(session.connection, {
+            type: "error",
+            code: "unknown_command",
+            message: `Unknown command "${command.name}"`,
+          });
+        }
         continue;
       }
       try {
@@ -497,6 +579,26 @@ export class WorldServer {
           command: command.name,
           sessionId: session.sessionId,
           error: describeError(error),
+        });
+        if (command.requestId !== undefined && this.sessions.get(command.sessionId) === session) {
+          this.sendMessage(session.connection, {
+            type: "commandResult",
+            requestId: command.requestId,
+            name: command.name,
+            ok: false,
+            error: "handler_error",
+            tick: this.world.tick,
+          });
+        }
+        continue;
+      }
+      if (command.requestId !== undefined && this.sessions.get(command.sessionId) === session) {
+        this.sendMessage(session.connection, {
+          type: "commandResult",
+          requestId: command.requestId,
+          name: command.name,
+          ok: true,
+          tick: this.world.tick,
         });
       }
     }

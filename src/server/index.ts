@@ -1,4 +1,10 @@
 export type { ClientConnection } from "./connection.js";
+export {
+  createTokenAuthenticator,
+  type AuthRequest,
+  type AuthResult,
+  type Authenticator,
+} from "./auth.js";
 export { WorldServer, type WorldServerOptions } from "./world-server.js";
 export { WorldHost, type WorldHostOptions } from "./host.js";
 export { FixedTicker, type FixedTickerOptions, type TimerHandle } from "./ticker.js";

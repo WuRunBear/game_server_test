@@ -18,8 +18,8 @@ function expectInvalid(raw: string, fragment?: string): string {
 }
 
 describe("protocol constants", () => {
-  it("exports the v1 protocol constant and default message byte limit", () => {
-    expect(PROTOCOL_VERSION).toBe(1);
+  it("exports the v2 protocol constant and default message byte limit", () => {
+    expect(PROTOCOL_VERSION).toBe(2);
     expect(DEFAULT_MAX_MESSAGE_BYTES).toBe(64 * 1024);
     expect(DEFAULT_MAX_MESSAGE_BYTES).toBe(65536);
   });
@@ -28,19 +28,19 @@ describe("protocol constants", () => {
 describe("parseClientMessage: hello", () => {
   it("parses hello with participantKey", () => {
     const result = parseClientMessage(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "alice" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "alice" }),
     );
     expect(result).toEqual({
       ok: true,
-      value: { type: "hello", protocol: 1, participantKey: "alice" },
+      value: { type: "hello", protocol: 2, participantKey: "alice" },
     });
   });
 
   it("parses hello without participantKey and does not add one", () => {
-    const result = parseClientMessage(JSON.stringify({ type: "hello", protocol: 1 }));
+    const result = parseClientMessage(JSON.stringify({ type: "hello", protocol: 2 }));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value).toEqual({ type: "hello", protocol: 1 });
+    expect(result.value).toEqual({ type: "hello", protocol: 2 });
     expect("participantKey" in result.value).toBe(false);
     expect(result.value.type).toBe("hello");
   });
@@ -56,63 +56,109 @@ describe("parseClientMessage: hello", () => {
     }
 
     const unicode = parseClientMessage(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "玩家-é_1" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "玩家-é_1" }),
     );
     expect(unicode.ok).toBe(true);
 
     // Version enforcement is the handshake's job; the parser only requires an integer.
-    const future = parseClientMessage(JSON.stringify({ type: "hello", protocol: 2 }));
+    const future = parseClientMessage(JSON.stringify({ type: "hello", protocol: 3 }));
     expect(future.ok).toBe(true);
     if (future.ok && future.value.type === "hello") {
-      expect(future.value.protocol).toBe(2);
+      expect(future.value.protocol).toBe(3);
     }
   });
 
   it("rejects hello with a wrong protocol type or missing protocol", () => {
     expectInvalid(JSON.stringify({ type: "hello", protocol: "1" }), "protocol");
     expectInvalid(JSON.stringify({ type: "hello", protocol: null }), "protocol");
-    expectInvalid(JSON.stringify({ type: "hello", protocol: 1.5 }), "protocol");
+    expectInvalid(JSON.stringify({ type: "hello", protocol: 2.5 }), "protocol");
     expectInvalid(JSON.stringify({ type: "hello" }), "protocol");
   });
 
   it("rejects empty, oversized, non-string, or control-character participantKey", () => {
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "" }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "x".repeat(129) }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "x".repeat(129) }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: 123 }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: 123 }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "bad\u0000key" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "bad\u0000key" }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "line\nbreak" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "line\nbreak" }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "tab\there" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "tab\there" }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: "ctl\u001f" }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "ctl\u001f" }),
       "participantKey",
     );
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, participantKey: null }),
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: null }),
       "participantKey",
+    );
+  });
+
+  it("parses hello with a valid token and preserves participantKey", () => {
+    const token512 = "t".repeat(512);
+    const result = parseClientMessage(
+      JSON.stringify({ type: "hello", protocol: 2, participantKey: "alice", token: token512 }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: { type: "hello", protocol: 2, participantKey: "alice", token: token512 },
+    });
+
+    const unicode = parseClientMessage(
+      JSON.stringify({ type: "hello", protocol: 2, token: "sécret-玩家" }),
+    );
+    expect(unicode.ok).toBe(true);
+    if (unicode.ok && unicode.value.type === "hello") {
+      expect(unicode.value.token).toBe("sécret-玩家");
+    }
+  });
+
+  it("rejects invalid hello token values", () => {
+    expectInvalid(JSON.stringify({ type: "hello", protocol: 2, token: "" }), "token");
+    expectInvalid(
+      JSON.stringify({ type: "hello", protocol: 2, token: "t".repeat(513) }),
+      "token",
+    );
+    expectInvalid(JSON.stringify({ type: "hello", protocol: 2, token: 123 }), "token");
+    expectInvalid(JSON.stringify({ type: "hello", protocol: 2, token: null }), "token");
+    expectInvalid(
+      JSON.stringify({ type: "hello", protocol: 2, token: "bad\u0000token" }),
+      "token",
+    );
+    expectInvalid(
+      JSON.stringify({ type: "hello", protocol: 2, token: "line\nbreak" }),
+      "token",
+    );
+    expectInvalid(JSON.stringify({ type: "hello", protocol: 2, token: "tab\there" }), "token");
+    expectInvalid(JSON.stringify({ type: "hello", protocol: 2, token: "ctl\u001f" }), "token");
+  });
+
+  it("still rejects unknown hello fields when token is present", () => {
+    expectInvalid(
+      JSON.stringify({ type: "hello", protocol: 2, token: "ok", extra: true }),
+      "Unrecognized key",
     );
   });
 
   it("strictly rejects unknown top-level fields instead of stripping them", () => {
     expectInvalid(
-      JSON.stringify({ type: "hello", protocol: 1, extra: true }),
+      JSON.stringify({ type: "hello", protocol: 2, extra: true }),
       "Unrecognized key",
     );
     expectInvalid(
@@ -125,7 +171,7 @@ describe("parseClientMessage: hello", () => {
     );
 
     // Without the unknown field the same messages parse.
-    expect(parseClientMessage(JSON.stringify({ type: "hello", protocol: 1 })).ok).toBe(true);
+    expect(parseClientMessage(JSON.stringify({ type: "hello", protocol: 2 })).ok).toBe(true);
     expect(parseClientMessage(JSON.stringify({ type: "command", name: "move" })).ok).toBe(true);
     expect(parseClientMessage(JSON.stringify({ type: "ping" })).ok).toBe(true);
   });
@@ -142,7 +188,7 @@ describe("parseClientMessage: invalid input", () => {
     expectInvalid(JSON.stringify({ type: "nope" }));
     expectInvalid(JSON.stringify({}));
     expectInvalid(JSON.stringify({ type: 123 }));
-    expectInvalid(JSON.stringify({ type: "HELLO", protocol: 1 }));
+    expectInvalid(JSON.stringify({ type: "HELLO", protocol: 2 }));
     expectInvalid(JSON.stringify(null));
     expectInvalid(JSON.stringify("hello"));
     expectInvalid(JSON.stringify(42));
@@ -205,6 +251,51 @@ describe("parseClientMessage: command", () => {
       expect(ok.value.name).toBe(maxName);
     }
   });
+
+  it("parses command with a valid requestId", () => {
+    const maxId = "r".repeat(64);
+    const result = parseClientMessage(
+      JSON.stringify({ type: "command", name: "move", payload: { dx: 1 }, requestId: maxId }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: { type: "command", name: "move", payload: { dx: 1 }, requestId: maxId },
+    });
+
+    const unicode = parseClientMessage(
+      JSON.stringify({ type: "command", name: "move", requestId: "req-玩家-1" }),
+    );
+    expect(unicode.ok).toBe(true);
+    if (unicode.ok && unicode.value.type === "command") {
+      expect(unicode.value.requestId).toBe("req-玩家-1");
+    }
+  });
+
+  it("rejects invalid command requestId values", () => {
+    expectInvalid(JSON.stringify({ type: "command", name: "move", requestId: "" }), "requestId");
+    expectInvalid(
+      JSON.stringify({ type: "command", name: "move", requestId: "r".repeat(65) }),
+      "requestId",
+    );
+    expectInvalid(JSON.stringify({ type: "command", name: "move", requestId: 42 }), "requestId");
+    expectInvalid(JSON.stringify({ type: "command", name: "move", requestId: null }), "requestId");
+    expectInvalid(
+      JSON.stringify({ type: "command", name: "move", requestId: "bad\u0000id" }),
+      "requestId",
+    );
+    expectInvalid(
+      JSON.stringify({ type: "command", name: "move", requestId: "line\nbreak" }),
+      "requestId",
+    );
+    expectInvalid(
+      JSON.stringify({ type: "command", name: "move", requestId: "tab\there" }),
+      "requestId",
+    );
+    expectInvalid(
+      JSON.stringify({ type: "command", name: "move", requestId: "ctl\u001f" }),
+      "requestId",
+    );
+  });
 });
 
 describe("parseClientMessage: ping", () => {
@@ -248,7 +339,7 @@ describe("encodeServerMessage", () => {
 
     const guestWelcome: ServerMessage = {
       type: "welcome",
-      protocol: 1,
+      protocol: 2,
       sessionId: "sess-2",
       participantKey: "guest-abc",
       entityId: null,
@@ -332,6 +423,48 @@ describe("encodeServerMessage", () => {
     ];
     for (const error of errors) {
       expect(JSON.parse(encodeServerMessage(error))).toEqual(error);
+    }
+  });
+
+  it("round-trips commandResult messages with ok true and false", () => {
+    const success: ServerMessage = {
+      type: "commandResult",
+      requestId: "req-1",
+      name: "move",
+      ok: true,
+      tick: 12,
+    };
+    expect(JSON.parse(encodeServerMessage(success))).toEqual(success);
+    expect("error" in JSON.parse(encodeServerMessage(success))).toBe(false);
+
+    const failures: ServerMessage[] = [
+      {
+        type: "commandResult",
+        requestId: "req-2",
+        name: "move",
+        ok: false,
+        error: "rate_limited",
+        tick: 3,
+      },
+      {
+        type: "commandResult",
+        requestId: "req-3",
+        name: "missing",
+        ok: false,
+        error: "unknown_command",
+        tick: 4,
+      },
+      {
+        type: "commandResult",
+        requestId: "req-4",
+        name: "boom",
+        ok: false,
+        error: "handler_error",
+        tick: 5,
+      },
+    ];
+    for (const failure of failures) {
+      expect(JSON.parse(encodeServerMessage(failure))).toEqual(failure);
     }
   });
 });

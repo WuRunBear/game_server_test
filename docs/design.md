@@ -67,7 +67,10 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
 ## Sessions and ownership
 
 - A connection must send `hello` first. `participantKey` is optional; when
-  absent the server generates a guest key and returns it in `welcome`.
+  absent the server generates a guest key and returns it in `welcome`. If the
+  server has an `authenticate` hook configured, it validates `hello.token`
+  before the duplicate-key/guest steps and may supply the participant identity
+  itself (`participantKey` override); failure closes with `reject`.
 - Duplicate active participant key → `reject {reason:"participant_online"}`.
 - On accepted join:
   1. A session is allocated (`sessionId`, `participantKey`, `connectedAtTick`).
@@ -169,16 +172,33 @@ Snapshot document (`src/persistence/types.ts`):
   writes asynchronously through the store; save failures are logged and never
   crash the tick loop. Explicit `saveNow()` rejects on failure.
 
-## Protocol summary
+## Protocol summary (version 2)
 
 See `docs/protocol.md` for message examples. Message types:
 
-- Client → server: `hello`, `command`, `ping`.
-- Server → client: `welcome`, `reject`, `state`, `pong`, `error`.
+- Client → server: `hello` (optional `token`), `command` (optional `requestId`),
+  `ping`.
+- Server → client: `welcome`, `reject`, `state`, `commandResult`, `pong`,
+  `error`.
 
 Text frames are limited to `maxMessageBytes` (default 65536). `state` uses
 per-session deltas as described above, keyed by entity id (JSON object keys are
 strings).
+
+- **Authentication hook**: `WorldServerOptions.authenticate` receives
+  `{connectionId, token?, participantKey?}` on `hello` and returns
+  `{ok:true, participantKey?}` or `{ok:false, reason}`; dependency-free helper
+  `createTokenAuthenticator(expectedToken)` compares a shared token in constant
+  time. Failures send `reject {reason: "unauthorized" | <reason>}` (or
+  `auth_error` when the hook throws) and close; tokens are never logged. The
+  entrypoint exposes this as `AUTH_TOKEN`; when unset, `token` is ignored.
+- **Command acknowledgements**: commands may carry `requestId` (1..64 chars).
+  Each such command produces exactly one `commandResult {requestId, name, ok,
+  error?, tick}`: `ok:true` on dispatch, or `ok:false` with `error` one of
+  `rate_limited`, `unknown_command`, `handler_error`. Commands without
+  `requestId` keep the legacy v1 behavior (no result; `error` on unknown
+  command). `ok:true` confirms dispatch only; gameplay outcome remains in events
+  and state.
 
 ## Operations and connection hardening
 
@@ -201,7 +221,8 @@ strings).
 ## Replication non-goals in v0
 
 - No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
-- No auth/accounts beyond participant keys; TLS and account systems belong to
-  deployment/gateway layers or a later slice.
+- No built-in account system; `participantKey` plus an optional `authenticate`
+  hook / shared `AUTH_TOKEN` covers simple deployments. TLS, accounts and OAuth
+  belong to deployment/proxy layers or a later slice.
 - No multi-process sharding; one `WorldHost` runs one world instance.
 - No offline progression; restored worlds resume from the saved tick.

@@ -131,7 +131,7 @@ async function join(url: string, participantKey?: string): Promise<{ client: Tes
   const client = await connect(url);
   client.send({
     type: "hello",
-    protocol: 1,
+    protocol: 2,
     ...(participantKey !== undefined ? { participantKey } : {}),
   });
   const welcome = await waitForMessage(client, (m) => m.type === "welcome", "welcome");
@@ -309,7 +309,7 @@ describe("WebSocket end-to-end", () => {
 
     // Duplicate online participant key is rejected.
     const dup = await connect(rig.url);
-    dup.send({ type: "hello", protocol: 1, participantKey: "alice" });
+    dup.send({ type: "hello", protocol: 2, participantKey: "alice" });
     const reject = await waitForMessage(dup, (m) => m.type === "reject", "duplicate reject");
     expect(reject.reason).toBe("participant_online");
     await waitFor(() => (dup.closed ? true : undefined), "duplicate client closed");

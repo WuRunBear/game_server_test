@@ -146,7 +146,7 @@ async function join(
   participantKey: string,
 ): Promise<{ client: TestClient; welcome: AnyMessage }> {
   const client = await connect(url);
-  client.send({ type: "hello", protocol: 1, participantKey });
+  client.send({ type: "hello", protocol: 2, participantKey });
   const welcome = await waitFor(
     () => client.messages.find((message) => message.type === "welcome"),
     "welcome",

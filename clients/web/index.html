@@ -153,7 +153,7 @@
 
   .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
   .field label { font-size: 12px; color: var(--muted); }
-  input[type="text"] {
+  input[type="text"], input[type="password"] {
     width: 100%;
     min-width: 0;
     background: #0a1222;
@@ -166,9 +166,9 @@
     outline: none;
     transition: border-color 0.15s, box-shadow 0.15s;
   }
-  input[type="text"]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
-  input[type="text"]:disabled { opacity: 0.6; cursor: not-allowed; }
-  input[type="text"]::placeholder { color: #5f7192; }
+  input[type="text"]:focus, input[type="password"]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
+  input[type="text"]:disabled, input[type="password"]:disabled { opacity: 0.6; cursor: not-allowed; }
+  input[type="text"]::placeholder, input[type="password"]::placeholder { color: #5f7192; }
 
   .row { display: flex; gap: 6px; align-items: center; }
   .row > input { flex: 1 1 auto; }
@@ -530,6 +530,10 @@
             <button id="btn-reset-key" class="btn btn-ghost" type="button" title="生成新的随机身份标识">换一个</button>
           </div>
         </div>
+        <div class="field">
+          <label for="auth-token">访问令牌（可选）</label>
+          <input id="auth-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" placeholder="服务器启用鉴权时必填">
+        </div>
         <div class="row conn-actions">
           <button id="btn-connect" class="btn btn-primary" type="button">连接</button>
           <div class="conn-status"><span id="status-dot" class="dot dot-off"></span><span id="status-text">未连接</span></div>
@@ -587,7 +591,7 @@
   // ---------------------------------------------------------------------
   // Constants
   // ---------------------------------------------------------------------
-  var PROTOCOL_VERSION = 1;
+  var PROTOCOL_VERSION = 2;
   var DEFAULT_WS_URL = "ws://localhost:3000";
   var STORAGE_KEY = "pworld.survival.client.participantKey";
   var PING_INTERVAL_MS = 10000;
@@ -628,7 +632,9 @@
   var REJECT_TEXT = {
     protocol_mismatch: "协议版本不匹配",
     participant_online: "该身份已在线，请稍候重试或更换身份",
-    join_failed: "服务器加入失败"
+    join_failed: "服务器加入失败",
+    unauthorized: "访问令牌无效或缺失",
+    auth_error: "服务器鉴权异常"
   };
   var ERROR_TEXT = {
     invalid_message: "消息无效",
@@ -636,6 +642,11 @@
     not_joined: "尚未加入世界",
     already_joined: "已经加入世界",
     unknown_command: "未知命令"
+  };
+  var COMMAND_ERROR_TEXT = {
+    rate_limited: "操作过快，请稍后再试",
+    unknown_command: "服务器不支持该操作",
+    handler_error: "服务器执行操作失败"
   };
   var MOVE_KEYS = {
     KeyW: [0, -1],
@@ -656,6 +667,7 @@
   var el = {
     urlInput: $("ws-url"),
     keyInput: $("player-key"),
+    tokenInput: $("auth-token"),
     resetKeyBtn: $("btn-reset-key"),
     connectBtn: $("btn-connect"),
     statusDot: $("status-dot"),
@@ -727,6 +739,8 @@
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     pingTimer: null,
+    requestSeq: 0,
+    pendingRequests: new Map(),
     lastInvSig: "",
     lastCraftSig: ""
   };
@@ -996,6 +1010,7 @@
   function lockInputs(locked) {
     el.urlInput.disabled = locked;
     el.keyInput.disabled = locked;
+    el.tokenInput.disabled = locked;
     el.resetKeyBtn.disabled = locked;
   }
 
@@ -1013,6 +1028,15 @@
     }
   }
 
+  function nextRequestId() {
+    state.requestSeq += 1;
+    return "r" + state.requestSeq;
+  }
+
+  function clearPendingRequests() {
+    if (state.pendingRequests.size > 0) state.pendingRequests.clear();
+  }
+
   function sendCommand(name, payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       addLog("warn", "未连接服务器，无法发送操作");
@@ -1024,10 +1048,18 @@
       toast("warn", "尚未加入世界");
       return false;
     }
-    var msg = { type: "command", name: name };
+    var requestId = nextRequestId();
+    var msg = { type: "command", name: name, requestId: requestId };
     if (payload !== undefined) msg.payload = payload;
     var sent = sendRaw(msg);
-    if (!sent) {
+    if (sent) {
+      state.pendingRequests.set(requestId, name);
+      // Bound memory if the server never acknowledges (e.g. an older server).
+      if (state.pendingRequests.size > 512) {
+        var oldest = state.pendingRequests.keys().next().value;
+        if (oldest !== undefined) state.pendingRequests.delete(oldest);
+      }
+    } else {
       addLog("warn", "发送失败");
       toast("warn", "发送失败");
     }
@@ -1070,6 +1102,17 @@
       return;
     }
     if (key) storeKey(key);
+    var token = el.tokenInput.value.trim();
+    if (token.length > 512) {
+      addLog("warn", "访问令牌过长（最多 512 个字符）");
+      toast("warn", "访问令牌过长");
+      return;
+    }
+    if (/[\u0000-\u001f]/.test(token)) {
+      addLog("warn", "访问令牌不能包含控制字符");
+      toast("warn", "访问令牌包含控制字符");
+      return;
+    }
 
     var socket;
     try {
@@ -1082,6 +1125,7 @@
     state.ws = socket;
     state.rejected = false;
     state.hadError = false;
+    clearPendingRequests();
     lockInputs(true);
     setStatus("connecting", "连接中…");
     addLog("info", "正在连接 " + cleanText(url, 120) + " …");
@@ -1091,6 +1135,7 @@
       setStatus("joining", "已连接，正在加入…");
       var hello = { type: "hello", protocol: PROTOCOL_VERSION };
       if (key) hello.participantKey = key;
+      if (token) hello.token = token;
       sendRaw(hello);
       startPing();
     };
@@ -1125,6 +1170,7 @@
 
   function cleanupSession() {
     stopPing();
+    clearPendingRequests();
     state.joined = false;
     state.rejected = false;
     state.hadError = false;
@@ -1183,6 +1229,7 @@
       case "error": onError(msg); break;
       case "pong": onPong(msg); break;
       case "state": onState(msg); break;
+      case "commandResult": onCommandResult(msg); break;
       default: break; // tolerate unknown server message types
     }
   }
@@ -1255,6 +1302,21 @@
     if (typeof msg.tick === "number" && Number.isFinite(msg.tick)) state.tick = msg.tick;
     if (typeof msg.t === "number" && Number.isFinite(msg.t)) {
       state.rtt = Math.max(0, Date.now() - msg.t);
+    }
+  }
+
+  function onCommandResult(msg) {
+    var requestId = typeof msg.requestId === "string" ? msg.requestId : "";
+    if (requestId) state.pendingRequests.delete(requestId);
+    if (msg.ok === false) {
+      var code = typeof msg.error === "string" ? msg.error : "";
+      var text = Object.prototype.hasOwnProperty.call(COMMAND_ERROR_TEXT, code)
+        ? COMMAND_ERROR_TEXT[code]
+        : (cleanText(code, 40) || "操作失败");
+      var name = typeof msg.name === "string" && msg.name ? cleanText(msg.name, 40) : "";
+      var codeDetail = code ? "（" + cleanText(code, 40) + "）" : "";
+      addLog("warn", "操作失败" + (name ? " [" + name + "]" : "") + "：" + text + codeDetail);
+      toast("warn", text);
     }
   }
 
@@ -2684,6 +2746,7 @@
     }
     el.urlInput.addEventListener("keydown", connectOnEnter);
     el.keyInput.addEventListener("keydown", connectOnEnter);
+    el.tokenInput.addEventListener("keydown", connectOnEnter);
 
     el.btnGather.addEventListener("click", doGather);
     el.btnAttack.addEventListener("click", doAttack);

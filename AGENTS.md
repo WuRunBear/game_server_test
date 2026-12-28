@@ -44,7 +44,7 @@ scripts/          smoke-client.ts
 - `ComponentType<T>` = frozen token from `defineComponent`. World stores components in `Map`s; no bitECS/SoA hacks.
 - Entities: monotonic ids, `kind`, optional unique `ownerKey` (participant key), optional 2D `transform {x,y,space}`.
 - Transform entities are spatial; entities without transform are global (replicated to everyone unless filtered).
-- Sessions are bound to at most one entity; `ctx.bindEntity(sessionId, eid)` sets `ownerKey = participantKey`. Entities persist and auto-rebind by `ownerKey` on reconnect/restart unless the game destroys them.
+- Sessions are bound to at most one entity; `ctx.bindEntity(sessionId, eid)` sets `ownerKey = participantKey`. Entities persist and auto-rebind by `ownerKey` on reconnect/restart unless the game destroys them. Optional `authenticate` hook validates `hello.token` before joining and may override the participant key; tokens are never logged. Commands may carry `requestId` to get a `commandResult` (`ok`/`error`: `rate_limited`, `unknown_command`, `handler_error`); without it legacy behavior applies.
 - Tick order: `world.advanceTick()` → drain queued commands → game systems in order → reconcile destroyed bound entities → per-client delta sync.
 - Interest/state sync: per-entity replicated wire version; per-session last-sent version; first state `full: true`, later delta `upsert`/`remove`; `events` attached to the next state. See `docs/design.md` §Visibility.
 

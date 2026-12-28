@@ -105,7 +105,7 @@ describe("WorldHost", () => {
 
     const conn = new FakeConnection();
     host1.server.attachConnection(conn);
-    host1.server.handleRawMessage(conn, JSON.stringify({ type: "hello", protocol: 1, participantKey: "alice" }));
+    host1.server.handleRawMessage(conn, JSON.stringify({ type: "hello", protocol: 2, participantKey: "alice" }));
     const welcome = conn.messages().find((m) => m.type === "welcome")!;
     const playerId = welcome.entityId as number;
     expect(typeof playerId).toBe("number");
@@ -141,7 +141,7 @@ describe("WorldHost", () => {
     // Rejoining with the same participant key auto-binds the restored entity.
     const conn2 = new FakeConnection("c2");
     host2.server.attachConnection(conn2);
-    host2.server.handleRawMessage(conn2, JSON.stringify({ type: "hello", protocol: 1, participantKey: "alice" }));
+    host2.server.handleRawMessage(conn2, JSON.stringify({ type: "hello", protocol: 2, participantKey: "alice" }));
     const welcome2 = conn2.messages().find((m) => m.type === "welcome")!;
     expect(welcome2.entityId).toBe(playerId);
     expect(log2.onJoin).toBe(1);

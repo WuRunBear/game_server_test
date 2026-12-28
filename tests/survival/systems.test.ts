@@ -93,7 +93,7 @@ function join(host: WorldHost, conn: FakeConnection, participantKey: string): nu
   host.server.attachConnection(conn);
   host.server.handleRawMessage(
     conn,
-    JSON.stringify({ type: "hello", protocol: 1, participantKey }),
+    JSON.stringify({ type: "hello", protocol: 2, participantKey }),
   );
   const welcome = conn.messages().find((message) => message.type === "welcome");
   if (!welcome) throw new Error("no welcome");

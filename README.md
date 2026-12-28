@@ -10,7 +10,7 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Authoritative fixed-tick simulation** — drift-compensated ticker, queued client commands with per-tick budgets, ordered game systems, isolated error handling.
 - **Multi-participant sessions** — `hello`/`welcome` handshake, guest keys, duplicate-key rejection, entity ownership binding (`ownerKey`), reconnect/resume after restart, `onJoin`/`onLeave` hooks.
 - **Interest management & delta sync** — per-client AOI filtering (same `space`, `viewRadius`), global entities, own entity always visible, `"owner"`-only components, per-entity versioning, first-state `full` + subsequent `upsert`/`remove`/`events`.
-- **Versioned wire protocol v1** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; full spec in [`docs/protocol.md`](docs/protocol.md).
+- **Versioned wire protocol v2** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; optional `hello.token` auth hook (`AUTH_TOKEN`), per-command `requestId` + `commandResult` acknowledgements; full spec in [`docs/protocol.md`](docs/protocol.md).
 - **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes (`FileWorldStore`) and in-memory store for tests, auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
 - **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
@@ -22,7 +22,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 216 unit/integration/e2e tests (vitest)
+pnpm test          # 244 unit/integration/e2e tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -54,6 +54,7 @@ Environment for `pnpm start`:
 | `OPS_PORT` | `3001` | HTTP ops port; `-1` disables ops server, `0` picks ephemeral port |
 | `OPS_HOST` | `127.0.0.1` | HTTP ops bind address (health/metrics/admin) |
 | `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
+| `AUTH_TOKEN` | — | Shared join token required in `hello.token`; unset disables auth |
 
 ### HTTP ops endpoints
 

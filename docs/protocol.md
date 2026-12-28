@@ -1,20 +1,20 @@
-# Persistent World Wire Protocol — Version 1
+# Persistent World Wire Protocol — Version 2
 
 This document is the complete wire contract between the game server and external
 clients (for example a Godot, browser, or bot client). It is implemented by the
 server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`.
 
-- **Protocol version:** `1` (`PROTOCOL_VERSION = 1`).
+- **Protocol version:** `2` (`PROTOCOL_VERSION = 2`).
 - **Transport:** WebSocket, one JSON message per **text frame**, UTF-8 encoded.
 - **Default maximum message size:** `maxMessageBytes = 65536` bytes (UTF-8 length
   of the text frame, `DEFAULT_MAX_MESSAGE_BYTES`).
 - **Direction:** Client → Server: `hello`, `command`, `ping`.
-  Server → Client: `welcome`, `reject`, `state`, `pong`, `error`.
+  Server → Client: `welcome`, `reject`, `state`, `commandResult`, `pong`, `error`.
 
 Any change to message shapes, field names/types, or semantics requires bumping
 `PROTOCOL_VERSION` to a new value and publishing a new protocol version. Servers
-within version 1 must not silently add or change fields. A client must send
-`protocol: 1` in `hello`; the server rejects any other protocol integer with
+within version 2 must not silently add or change fields. A client must send
+`protocol: 2` in `hello`; the server rejects any other protocol integer with
 `reject {reason: "protocol_mismatch"}`.
 
 ---
@@ -27,7 +27,7 @@ within version 1 must not silently add or change fields. A client must send
 - Client → Server messages are validated strictly: **unknown top-level fields are
   rejected**, not ignored. Send only the fields documented for each message.
 - Clients should ignore unknown fields in Server → Client messages they do not
-  recognize (the server only sends fields listed here in version 1).
+  recognize (the server only sends fields listed here in version 2).
 - All numbers in protocol fields are finite JSON numbers unless stated otherwise.
   Entity ids are positive integers. Ticks are non-negative integers.
 - Optional fields are omitted when absent (unless a field is explicitly nullable,
@@ -59,7 +59,7 @@ Sequence (successful join):
 ```text
 Client                                   Server
   | -- WebSocket open ------------------> |
-  | -- hello {protocol:1, participantKey}> |
+  | -- hello {protocol:2, participantKey}> |
   | <-- welcome {sessionId, entityId,...}-- |   (join accepted)
   | <-- state {full:true, upsert, ...} ---- |   (first sync, next sync phase)
   | -- command {name:"move", payload} ----> |
@@ -77,24 +77,30 @@ Handshake rules:
 2. The server validates the frame and schema. Malformed JSON or schema violations
    produce `error {code: "invalid_message"}` and close the connection.
 3. The server checks `hello.protocol`. If it is not the server's protocol version
-   (`1`), the server sends `reject {reason: "protocol_mismatch"}` and closes.
-4. If `hello.participantKey` matches an already-active participant session, the
+   (`2`), the server sends `reject {reason: "protocol_mismatch"}` and closes.
+4. If the server has an authentication hook configured (`AUTH_TOKEN` in the
+   reference entrypoint, or a custom `authenticate` hook in code), it validates
+   `hello.token` (and optionally overrides the participant identity). Missing or
+   invalid credentials produce `reject {reason: "unauthorized"}` (or a custom
+   reason) and close; a throwing hook produces `reject {reason: "auth_error"}`
+   and close. When no hook is configured, `hello.token` is ignored.
+5. If `hello.participantKey` matches an already-active participant session, the
    server sends `reject {reason: "participant_online"}` and closes.
-5. If `participantKey` was omitted, the server generates a guest key and returns
-   it in `welcome.participantKey`. The key format is opaque; store it if you want
-   to resume later.
-6. On acceptance the server allocates a session (`sessionId`, `participantKey`,
+6. If the participant identity was omitted (and not supplied by the auth hook),
+   the server generates a guest key and returns it in `welcome.participantKey`.
+   The key format is opaque; store it if you want to resume later.
+7. On acceptance the server allocates a session (`sessionId`, `participantKey`,
    `connectedAtTick`). If the world already contains an entity whose `ownerKey`
    equals the `participantKey` (for example from a saved world or a previous
    connection), that entity is bound to the session automatically.
-7. The game's join hook runs. It may create and bind an entity for the session.
+8. The game's join hook runs. It may create and bind an entity for the session.
    If joining fails (for example the game hook throws), the server sends
    `reject {reason: "join_failed"}` and closes the connection.
-8. The server sends `welcome` with the resulting `entityId` (or `null` if no
+9. The server sends `welcome` with the resulting `entityId` (or `null` if no
    entity is bound).
-9. On the next sync phase the session receives its first `state` message with
-   `"full": true`, containing every currently visible entity.
-10. A second `hello` on an already-joined connection produces
+10. On the next sync phase the session receives its first `state` message with
+    `"full": true`, containing every currently visible entity.
+11. A second `hello` on an already-joined connection produces
     `error {code: "already_joined"}`. The error is non-fatal: the connection
     stays open and the existing session continues unchanged.
 
@@ -118,8 +124,12 @@ hook.
 - When omitted, the server generates a key and returns it in
   `welcome.participantKey`. Without that key a later connection cannot resume
   the previous guest identity/entity.
-- Version 1 has no authentication or account system: `participantKey` is an
-  identity/resume key, not a credential.
+- Version 2 supports an optional authentication hook. The reference server
+  enables a shared join token when `AUTH_TOKEN` is set; clients then send
+  `hello.token`. Authentication is a deployment/application concern: custom
+  servers may plug arbitrary credential verification into the auth hook and may
+  override the participant identity it returns. `participantKey` itself remains
+  an identity/resume key, not a credential.
 
 ---
 
@@ -137,16 +147,28 @@ Request to join the world. Must be sent once per connection before any
 | Field            | Type    | Required | Description |
 | ---------------- | ------- | -------- | ----------- |
 | `type`           | string  | yes      | Must be `"hello"`. |
-| `protocol`       | integer | yes      | Protocol version. Must be `1`; any other value yields `reject` with `reason: "protocol_mismatch"`. |
+| `protocol`       | integer | yes      | Protocol version. Must be `2`; any other value yields `reject` with `reason: "protocol_mismatch"`. |
 | `participantKey` | string  | no       | Stable participant identity, 1–128 chars, no control chars `U+0000`–`U+001F`. If omitted, the server generates a guest key. |
+| `token`          | string  | no       | Optional authentication credential, 1–512 chars, no control chars `U+0000`–`U+001F`. Required when the server has an authentication hook that demands it; ignored when no auth is configured. |
 
 With a participant key:
 
 ```json
 {
   "type": "hello",
-  "protocol": 1,
+  "protocol": 2,
   "participantKey": "alice"
+}
+```
+
+With a join token (server started with `AUTH_TOKEN`):
+
+```json
+{
+  "type": "hello",
+  "protocol": 2,
+  "participantKey": "alice",
+  "token": "shared-secret-token"
 }
 ```
 
@@ -155,7 +177,7 @@ Without a participant key (request a generated guest key):
 ```json
 {
   "type": "hello",
-  "protocol": 1
+  "protocol": 2
 }
 ```
 
@@ -164,11 +186,12 @@ Without a participant key (request a generated guest key):
 Sends a gameplay command to the game module. Commands are queued and executed on
 the next simulation tick, before that tick's systems run.
 
-| Field     | Type   | Required | Description |
-| --------- | ------ | -------- | ----------- |
-| `type`    | string | yes      | Must be `"command"`. |
-| `name`    | string | yes      | Command name, 1–64 characters. Must match a command registered by the game; unknown names produce `error` with `code: "unknown_command"` at tick processing time. |
-| `payload` | any JSON value | no  | Optional command argument: object, array, string, number, boolean, or `null`. The game validates the payload; an invalid payload may be ignored. |
+| Field       | Type   | Required | Description |
+| ----------- | ------ | -------- | ----------- |
+| `type`      | string | yes      | Must be `"command"`. |
+| `name`      | string | yes      | Command name, 1–64 characters. Must match a command registered by the game. |
+| `payload`   | any JSON value | no  | Optional command argument: object, array, string, number, boolean, or `null`. The game validates the payload; an invalid payload may be ignored. |
+| `requestId` | string | no       | Optional client-chosen correlation id, 1–64 chars, no control chars `U+0000`–`U+001F`. When present, the server sends exactly one `commandResult` for this command (success or error). |
 
 With an object payload (the demo game's `move` command):
 
@@ -177,6 +200,17 @@ With an object payload (the demo game's `move` command):
   "type": "command",
   "name": "move",
   "payload": { "dx": 1, "dy": 0 }
+}
+```
+
+With a request id for acknowledgement:
+
+```json
+{
+  "type": "command",
+  "name": "craft",
+  "payload": { "recipeId": "axe" },
+  "requestId": "r42"
 }
 ```
 
@@ -193,16 +227,24 @@ Command processing rules:
 
 - A participant may queue at most `maxCommandsPerTick` commands between steps
   (default **8**). Excess commands from that participant are dropped and logged
-  by the server; no error frame is sent for dropped excess commands.
+  by the server. If an excess command carried a `requestId`, the server immediately
+  sends `commandResult {ok: false, error: "rate_limited"}`; commands without a
+  `requestId` are dropped silently.
 - On each tick, queued commands for each participant are drained in arrival
   order and passed to the matching handler. They take effect before the tick's
   systems run and are observed in that tick's state sync.
-- Unknown command names produce `error {code: "unknown_command"}` for that
-  session. The connection stays open.
+- Unknown command names: with a `requestId` the server sends
+  `commandResult {ok: false, error: "unknown_command"}` (no legacy `error`
+  frame); without a `requestId` it sends the legacy `error {code: "unknown_command"}`.
+  The connection stays open in both cases.
 - If a command handler throws, the server logs the error and continues the tick.
-  No error frame is sent to the client for handler exceptions in version 1.
-- There is no per-command acknowledgement; observe results through `state`
-  updates and `events`.
+  With a `requestId` it sends `commandResult {ok: false, error: "handler_error"}`;
+  without one no error frame is sent.
+- With a `requestId`, a successfully dispatched command (handler invoked and
+  returned normally) produces `commandResult {ok: true}` at the tick it ran.
+  Gameplay outcome (insufficient materials, cooldowns, etc.) is still reported
+  through `state` updates, `events`, and `notice` events — `commandResult.ok`
+  only confirms dispatch. Commands without `requestId` receive no result.
 
 #### `ping`
 
@@ -235,7 +277,7 @@ Sent once when a `hello` is accepted, before any `state` for that session.
 | Field            | Type           | Required | Description |
 | ---------------- | -------------- | -------- | ----------- |
 | `type`           | string         | yes      | `"welcome"`. |
-| `protocol`       | integer        | yes      | Server protocol version, always `1` in this version. Clients should verify it equals `1`. |
+| `protocol`       | integer        | yes      | Server protocol version, always `2` in this version. Clients should verify it equals `2`. |
 | `sessionId`      | string         | yes      | Opaque identifier for this connection's session. Changes on every new connection; do not use it to resume. |
 | `participantKey` | string         | yes      | The participant key for the session: either the key sent in `hello` or the server-generated guest key. |
 | `entityId`       | integer / null | yes      | Entity bound to this session, or `null` if none is bound (yet). May be auto-bound from an existing entity owned by `participantKey`, or assigned by the game's join hook. |
@@ -245,7 +287,7 @@ Sent once when a `hello` is accepted, before any `state` for that session.
 ```json
 {
   "type": "welcome",
-  "protocol": 1,
+  "protocol": 2,
   "sessionId": "sess_7f3a2c",
   "participantKey": "alice",
   "entityId": 6,
@@ -259,7 +301,7 @@ A guest welcome with no bound entity yet:
 ```json
 {
   "type": "welcome",
-  "protocol": 1,
+  "protocol": 2,
   "sessionId": "sess_91b0e4",
   "participantKey": "guest_5c1d9a",
   "entityId": null,
@@ -280,7 +322,9 @@ afterwards; no session is created and no `welcome` or `state` follows.
 
 | `reason`             | Meaning | Connection |
 | -------------------- | ------- | ---------- |
-| `protocol_mismatch`  | `hello.protocol` is not the server's protocol version (`1`). | Closed after `reject`. |
+| `protocol_mismatch`  | `hello.protocol` is not the server's protocol version (`2`). | Closed after `reject`. |
+| `unauthorized`       | Authentication was required and `hello.token` was missing or invalid. | Closed after `reject`. |
+| `auth_error`         | The configured authentication hook threw or returned an invalid identity. | Closed after `reject`. |
 | `participant_online` | Another active session already uses this `participantKey`. | Closed after `reject`. |
 | `join_failed`        | The server failed to accept the join (for example the game's join hook threw). | Closed after `reject`. |
 
@@ -293,6 +337,10 @@ join refusal.
 
 ```json
 { "type": "reject", "reason": "protocol_mismatch" }
+```
+
+```json
+{ "type": "reject", "reason": "unauthorized" }
 ```
 
 ```json
@@ -466,6 +514,31 @@ on state(msg):
       dispatch(event.name, event.payload)
 ```
 
+#### `commandResult`
+
+Sent only for commands that included a `requestId`. Exactly one `commandResult`
+is produced per such command, matching the `requestId` and `name`.
+
+| Field       | Type    | Required | Description |
+| ----------- | ------- | -------- | ----------- |
+| `type`      | string  | yes      | `"commandResult"`. |
+| `requestId` | string  | yes      | The `requestId` sent with the command. |
+| `name`      | string  | yes      | The command name sent with the command. |
+| `ok`        | boolean | yes      | `true` when the handler was invoked and returned normally; `false` otherwise. |
+| `error`     | string  | no       | Stable error code when `ok` is `false`: `rate_limited`, `unknown_command`, or `handler_error`. Omitted when `ok` is `true`. |
+| `tick`      | integer | yes      | World tick at which the command was handled (or, for `rate_limited`, the current tick when dropped). |
+
+`ok: true` only confirms dispatch; gameplay outcomes are still communicated via
+`state` updates and `events` (for example `notice`, `gather`, `craft`).
+
+```json
+{ "type": "commandResult", "requestId": "r42", "name": "craft", "ok": true, "tick": 128 }
+```
+
+```json
+{ "type": "commandResult", "requestId": "r43", "name": "craft", "ok": false, "error": "rate_limited", "tick": 128 }
+```
+
 #### `pong`
 
 Response to a JSON `ping`. Sent at any time a `ping` is received.
@@ -500,15 +573,16 @@ Protocol or command error report.
 | `message_too_large`  | Inbound text frame exceeds `maxMessageBytes` UTF-8 bytes (default 65536). | Server sends `error`, then closes the connection (WebSocket close code 1009). |
 | `not_joined`         | A `command` (any non-`hello`, non-`ping` message) arrives before the connection completed `hello`/`welcome`. | Server sends `error`, then closes the connection. |
 | `already_joined`     | A second `hello` arrives on a connection that is already joined. | Connection **stays open** and joined; the duplicate `hello` is ignored. |
-| `unknown_command`    | A `command` names a command the game has not registered. Sent while processing the command queue on a tick. | Connection **stays open**; the command is ignored. |
+| `unknown_command`    | A `command` without a `requestId` names a command the game has not registered. Sent while processing the command queue on a tick. | Connection **stays open**; the command is ignored. With a `requestId`, `commandResult {ok:false, error:"unknown_command"}` is sent instead of `error`. |
 
 Notes:
 
 - Exceeding `maxCommandsPerTick` drops excess commands with a server-side log;
-  it does not send an `error` frame.
+  commands without a `requestId` get no frame, commands with a `requestId` get
+  an immediate `commandResult {ok:false, error:"rate_limited"}`.
 - Errors thrown by game systems or command handlers are logged by the server and
-  never crash the simulation loop; they are not reported to clients in version
-  1.
+  never crash the simulation loop; dispatch errors are reported via `commandResult`
+  when the command carried a `requestId`.
 - Fatal protocol/transport errors (`invalid_message`, `message_too_large`,
   `not_joined`) send the `error` frame and then close the WebSocket. Reconnect
   and perform the handshake again. Only `message_too_large` fixes a specific
@@ -583,7 +657,7 @@ Notes:
   `pong`, and `error` are sent immediately in response to the triggering frame;
   `state` is sent during the sync phase.
 - There is no client prediction, lag compensation, or binary encoding in
-  version 1. The server is authoritative; clients render the latest state cache.
+  version 2. The server is authoritative; clients render the latest state cache.
 
 ---
 
@@ -602,7 +676,7 @@ event with payload `{entityId, value}` where `value` is the player's new score.
 2. Send:
 
    ```json
-   { "type": "hello", "protocol": 1, "participantKey": "alice" }
+   { "type": "hello", "protocol": 2, "participantKey": "alice" }
    ```
 
 3. Receive `welcome` (bound player entity id `6`, placeholder `sessionId`):
@@ -610,7 +684,7 @@ event with payload `{entityId, value}` where `value` is the player's new score.
    ```json
    {
      "type": "welcome",
-     "protocol": 1,
+     "protocol": 2,
      "sessionId": "sess_7f3a2c",
      "participantKey": "alice",
      "entityId": 6,
@@ -692,7 +766,7 @@ event with payload `{entityId, value}` where `value` is the player's new score.
 2. Open a new WebSocket and send the **same** participant key:
 
    ```json
-   { "type": "hello", "protocol": 1, "participantKey": "alice" }
+   { "type": "hello", "protocol": 2, "participantKey": "alice" }
    ```
 
 3. The server finds the existing entity owned by `"alice"` and binds it
@@ -703,7 +777,7 @@ event with payload `{entityId, value}` where `value` is the player's new score.
    ```json
    {
      "type": "welcome",
-     "protocol": 1,
+     "protocol": 2,
      "sessionId": "sess_c40d11",
      "participantKey": "alice",
      "entityId": 6,
@@ -752,9 +826,11 @@ way before sending:
   `"command"`, or `"ping"`.
 - **Strict fields:** any additional top-level key causes `invalid_message`.
 - `hello`: `protocol` integer; `participantKey` optional string, length 1–128,
+  no characters in `U+0000`–`U+001F`; `token` optional string, length 1–512,
   no characters in `U+0000`–`U+001F`.
 - `command`: `name` string length 1–64; `payload` optional and may be any JSON
-  value (`null`, boolean, number, string, array, object).
+  value (`null`, boolean, number, string, array, object); `requestId` optional
+  string length 1–64, no control characters.
 - `ping`: `t` optional finite number.
 - Malformed JSON (including `NaN`/`Infinity` literals, trailing commas, empty
   frames) is invalid JSON → `invalid_message` with parser detail `invalid_json`.

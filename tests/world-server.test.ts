@@ -1142,6 +1142,362 @@ describe("commands", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Command results
+// ---------------------------------------------------------------------------
+
+describe("command results", () => {
+  it("returns commandResult ok=true with id, name and processed tick on handler success", () => {
+    const seenTicks: number[] = [];
+    const server = makeServer(
+      makeGame({
+        commands: {
+          move: (ctx) => {
+            seenTicks.push(ctx.tick);
+          },
+        },
+      }),
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    server.step();
+    conn.clear();
+
+    clientSend(server, conn, {
+      type: "command",
+      name: "move",
+      payload: { dx: 1 },
+      requestId: "req-1",
+    });
+    server.step();
+
+    expect(seenTicks).toEqual([2]);
+    const results = conn.parsed().filter((message) => message.type === "commandResult");
+    expect(results).toEqual([
+      {
+        type: "commandResult",
+        requestId: "req-1",
+        name: "move",
+        ok: true,
+        tick: 2,
+      },
+    ]);
+    expect("error" in results[0]!).toBe(false);
+    expect(conn.parsed().some((message) => message.type === "error")).toBe(false);
+  });
+
+  it("returns unknown_command commandResult instead of legacy error for requestId commands", () => {
+    const server = makeServer(makeGame());
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.clear();
+
+    sendCommand(server, conn, "legacy_missing");
+    clientSend(server, conn, {
+      type: "command",
+      name: "missing",
+      requestId: "req-unknown",
+    });
+    server.step();
+
+    const parsed = conn.parsed();
+    expect(parsed.filter((message) => message.type === "error")).toEqual([
+      {
+        type: "error",
+        code: "unknown_command",
+        message: 'Unknown command "legacy_missing"',
+      },
+    ]);
+    expect(parsed.filter((message) => message.type === "commandResult")).toEqual([
+      {
+        type: "commandResult",
+        requestId: "req-unknown",
+        name: "missing",
+        ok: false,
+        error: "unknown_command",
+        tick: 1,
+      },
+    ]);
+  });
+
+  it("returns handler_error commandResult when a handler throws", () => {
+    const logs = recordingLogger();
+    const server = makeServer(
+      makeGame({
+        commands: {
+          boom: () => {
+            throw new Error("handler boom");
+          },
+        },
+      }),
+      { logger: logs.logger },
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.clear();
+
+    clientSend(server, conn, { type: "command", name: "boom", requestId: "req-boom" });
+    server.step();
+
+    expect(logs.errors).toHaveLength(1);
+    expect(String(logs.errors[0]?.fields?.error)).toContain("handler boom");
+    expect(conn.parsed().filter((message) => message.type === "error")).toEqual([]);
+    expect(conn.parsed().filter((message) => message.type === "commandResult")).toEqual([
+      {
+        type: "commandResult",
+        requestId: "req-boom",
+        name: "boom",
+        ok: false,
+        error: "handler_error",
+        tick: 1,
+      },
+    ]);
+    expect(conn.closed).toBe(false);
+    expect(lastState(conn).full).toBe(true);
+  });
+
+  it("returns immediate rate_limited commandResult and does not queue the dropped command", () => {
+    const calls: number[] = [];
+    const logs = recordingLogger();
+    const server = makeServer(
+      makeGame({
+        commands: {
+          act: (_ctx, _session, payload) => {
+            calls.push(payload as number);
+          },
+        },
+      }),
+      { maxCommandsPerTick: 1, logger: logs.logger },
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.clear();
+
+    clientSend(server, conn, { type: "command", name: "act", payload: 1, requestId: "r1" });
+    clientSend(server, conn, { type: "command", name: "act", payload: 2, requestId: "r2" });
+    expect(calls).toEqual([]);
+
+    // The rate_limited result is sent at receipt time, before the tick advances.
+    expect(conn.parsed()).toEqual([
+      {
+        type: "commandResult",
+        requestId: "r2",
+        name: "act",
+        ok: false,
+        error: "rate_limited",
+        tick: 0,
+      },
+    ]);
+
+    server.step();
+    expect(calls).toEqual([1]);
+    const results = conn.parsed().filter((message) => message.type === "commandResult");
+    expect(results).toEqual([
+      {
+        type: "commandResult",
+        requestId: "r2",
+        name: "act",
+        ok: false,
+        error: "rate_limited",
+        tick: 0,
+      },
+      {
+        type: "commandResult",
+        requestId: "r1",
+        name: "act",
+        ok: true,
+        tick: 1,
+      },
+    ]);
+    expect(logs.debugs).toHaveLength(1);
+  });
+
+  it("silently drops over-limit commands without requestId", () => {
+    const calls: number[] = [];
+    const server = makeServer(
+      makeGame({
+        commands: {
+          act: (_ctx, _session, payload) => {
+            calls.push(payload as number);
+          },
+        },
+      }),
+      { maxCommandsPerTick: 1 },
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.clear();
+
+    sendCommand(server, conn, "act", 1);
+    sendCommand(server, conn, "act", 2);
+    expect(conn.sent).toEqual([]);
+
+    server.step();
+    expect(calls).toEqual([1]);
+    expect(conn.parsed().filter((message) => message.type === "commandResult")).toEqual([]);
+    expect(conn.parsed().filter((message) => message.type === "error")).toEqual([]);
+  });
+
+  it("sends no commandResult for commands without requestId", () => {
+    const server = makeServer(
+      makeGame({
+        commands: {
+          ok: () => {},
+          bad: () => {
+            throw new Error("boom");
+          },
+        },
+      }),
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.clear();
+
+    sendCommand(server, conn, "ok");
+    sendCommand(server, conn, "unknown");
+    sendCommand(server, conn, "bad");
+    server.step();
+
+    const parsed = conn.parsed();
+    expect(parsed.filter((message) => message.type === "commandResult")).toEqual([]);
+    expect(parsed.filter((message) => message.type === "error")).toEqual([
+      {
+        type: "error",
+        code: "unknown_command",
+        message: 'Unknown command "unknown"',
+      },
+    ]);
+  });
+
+  it("preserves FIFO order and matches each result to its requestId", () => {
+    const order: number[] = [];
+    const server = makeServer(
+      makeGame({
+        commands: {
+          first: (_ctx, _session, payload) => {
+            order.push(payload as number);
+          },
+          second: (_ctx, _session, payload) => {
+            order.push(payload as number);
+          },
+        },
+      }),
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.clear();
+
+    clientSend(server, conn, {
+      type: "command",
+      name: "first",
+      payload: 1,
+      requestId: "req-a",
+    });
+    clientSend(server, conn, {
+      type: "command",
+      name: "second",
+      payload: 2,
+      requestId: "req-b",
+    });
+    clientSend(server, conn, { type: "command", name: "first", payload: 3 });
+    clientSend(server, conn, {
+      type: "command",
+      name: "second",
+      payload: 4,
+      requestId: "req-c",
+    });
+    server.step();
+
+    expect(order).toEqual([1, 2, 3, 4]);
+    const results = conn.parsed().filter((message) => message.type === "commandResult");
+    expect(results).toEqual([
+      {
+        type: "commandResult",
+        requestId: "req-a",
+        name: "first",
+        ok: true,
+        tick: 1,
+      },
+      {
+        type: "commandResult",
+        requestId: "req-b",
+        name: "second",
+        ok: true,
+        tick: 1,
+      },
+      {
+        type: "commandResult",
+        requestId: "req-c",
+        name: "second",
+        ok: true,
+        tick: 1,
+      },
+    ]);
+  });
+
+  it("sends each commandResult only to the originating connection", () => {
+    const server = makeServer(
+      makeGame({
+        commands: {
+          act: () => {},
+        },
+      }),
+    );
+    const alice = new FakeConnection("alice");
+    join(server, alice, "alice");
+    const bob = new FakeConnection("bob");
+    join(server, bob, "bob");
+    alice.clear();
+    bob.clear();
+
+    clientSend(server, alice, { type: "command", name: "act", requestId: "alice-req" });
+    clientSend(server, bob, { type: "command", name: "act", requestId: "bob-req" });
+    server.step();
+
+    expect(
+      alice.parsed().filter((message) => message.type === "commandResult"),
+    ).toEqual([
+      {
+        type: "commandResult",
+        requestId: "alice-req",
+        name: "act",
+        ok: true,
+        tick: 1,
+      },
+    ]);
+    expect(bob.parsed().filter((message) => message.type === "commandResult")).toEqual([
+      {
+        type: "commandResult",
+        requestId: "bob-req",
+        name: "act",
+        ok: true,
+        tick: 1,
+      },
+    ]);
+  });
+
+  it("does not crash a step when sending a commandResult fails", () => {
+    const logs = recordingLogger();
+    const server = makeServer(
+      makeGame({
+        commands: {
+          act: () => {},
+        },
+      }),
+      { logger: logs.logger },
+    );
+    const conn = new FakeConnection();
+    join(server, conn, "alice");
+    conn.failSend = new Error("socket gone");
+    clientSend(server, conn, { type: "command", name: "act", requestId: "req-fail" });
+
+    expect(() => server.step()).not.toThrow();
+    expect(server.tick).toBe(1);
+    expect(logs.errors.length).toBeGreaterThan(0);
+    expect(logs.errors.every((entry) => entry.fields?.connectionId === "conn-1")).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Systems, tick and context
 // ---------------------------------------------------------------------------
 

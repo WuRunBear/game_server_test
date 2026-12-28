@@ -3,14 +3,14 @@
  * (WebSocket text frames in the reference gateway).
  *
  * Client -> server: hello, command, ping
- * Server -> client: welcome, reject, state, pong, error
+ * Server -> client: welcome, reject, state, pong, error, commandResult
  *
  * The protocol is deliberately transport-agnostic and client-agnostic: any
  * engine (Godot, browser, bot) can implement it from docs/protocol.md.
  */
 import { z } from "zod";
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const DEFAULT_MAX_MESSAGE_BYTES = 64 * 1024;
 
 // ---------------------------------------------------------------------------
@@ -26,12 +26,19 @@ export interface HelloMessage {
    * owned entities.
    */
   participantKey?: string;
+  /**
+   * Optional authentication secret. Only interpreted when the server has an
+   * authenticator configured; never logged.
+   */
+  token?: string;
 }
 
 export interface CommandMessage {
   type: "command";
   name: string;
   payload?: unknown;
+  /** Optional client-chosen correlation id echoed in commandResult. */
+  requestId?: string;
 }
 
 export interface PingMessage {
@@ -47,11 +54,24 @@ const participantKeySchema = z
   .max(128)
   .regex(/^[^\u0000-\u001f]+$/, "participantKey must not contain control characters");
 
+const tokenSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^[^\u0000-\u001f]+$/, "token must not contain control characters");
+
+const requestIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[^\u0000-\u001f]+$/, "requestId must not contain control characters");
+
 const HelloSchema = z
   .object({
     type: z.literal("hello"),
     protocol: z.number().int(),
     participantKey: participantKeySchema.optional(),
+    token: tokenSchema.optional(),
   })
   .strict();
 
@@ -60,6 +80,7 @@ const CommandSchema = z
     type: z.literal("command"),
     name: z.string().min(1).max(64),
     payload: z.unknown().optional(),
+    requestId: requestIdSchema.optional(),
   })
   .strict();
 
@@ -135,12 +156,24 @@ export interface ErrorMessage {
   message: string;
 }
 
+export interface CommandResultMessage {
+  type: "commandResult";
+  requestId: string;
+  name: string;
+  ok: boolean;
+  /** Stable error code when ok=false: "rate_limited" | "unknown_command" | "handler_error" (string). Omitted when ok=true. */
+  error?: string;
+  /** World tick at which the command was handled (or dropped, for rate_limited). */
+  tick: number;
+}
+
 export type ServerMessage =
   | WelcomeMessage
   | RejectMessage
   | StateMessage
   | PongMessage
-  | ErrorMessage;
+  | ErrorMessage
+  | CommandResultMessage;
 
 export type ParseResult<T> =
   | { ok: true; value: T }

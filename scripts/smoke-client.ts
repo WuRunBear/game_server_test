@@ -13,7 +13,7 @@ let tickSent = 0;
 
 ws.on("open", () => {
   console.log("connected", url);
-  ws.send(JSON.stringify({ type: "hello", protocol: 1, participantKey }));
+  ws.send(JSON.stringify({ type: "hello", protocol: 2, participantKey }));
 });
 
 ws.on("message", (data) => {
