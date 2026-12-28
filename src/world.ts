@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { EntitySpace } from "./space.js";
 import {
   SPEED,
   TICK_MS,
@@ -40,6 +41,7 @@ export class World implements Gateway {
   private tick = 0;
   private readonly playersByHash = new Map<string, SavedPlayer>();
   private readonly online = new Map<string, Session>();
+  private readonly positions = new EntitySpace<PlayerView>();
 
   constructor(worldId: string, saved?: WorldSave, scenario?: Scenario) {
     if (!worldId.trim()) throw new Error("Invalid world ID");
@@ -64,6 +66,10 @@ export class World implements Gateway {
           ...(saved?.game && { saved: saved.game.state }),
         }),
       };
+      const radius = this.game.instance.viewRadius;
+      if (radius !== undefined && (!Number.isFinite(radius) || radius < 0)) {
+        throw new Error("Invalid view radius");
+      }
     }
   }
 
@@ -84,11 +90,13 @@ export class World implements Gateway {
       if (this.online.has(saved.id)) throw new Error("Player already online");
       player = saved;
     }
+    this.positions.add(position(player));
     this.online.set(player.id, { player, lastSeq: 0, lastAction: 0, dx: 0, dy: 0 });
     return { playerId: player.id, token };
   }
 
   disconnect(playerId: string): void {
+    this.positions.remove(playerId);
     this.online.delete(playerId);
   }
 
@@ -128,8 +136,17 @@ export class World implements Gateway {
     return session && this.game?.instance.personal(playerId, position(session.player));
   }
 
-  private positions() {
-    return Array.from(this.online.values(), session => position(session.player));
+  project(playerId: string, shared: Snapshot): Snapshot {
+    const game = this.game?.instance;
+    if (game?.viewRadius === undefined) return shared;
+    const observer = this.positions.get(playerId);
+    if (!observer) throw new Error("Cannot project for a disconnected player");
+    return {
+      ...shared,
+      onlineCount: this.positions.size,
+      players: this.positions.nearby(observer, game.viewRadius),
+      entities: game.nearby?.(observer, game.viewRadius) ?? [],
+    };
   }
 
   advanceEmpty(ticks: number): void {
@@ -152,10 +169,11 @@ export class World implements Gateway {
       const allowed = Number.isFinite(scale) ? Math.max(0, Math.min(1, scale)) : 0;
       player.x = clamp(player.x + dx * allowed);
       player.y = clamp(player.y + dy * allowed);
+      this.positions.move(player.id, position(player));
       session.dx = 0;
       session.dy = 0;
     }
-    this.game?.instance.step(this.tick, this.positions());
+    this.game?.instance.step(this.tick, this.positions.all());
     return this.tick;
   }
 
@@ -163,7 +181,7 @@ export class World implements Gateway {
     return {
       worldId: this.worldId,
       tick: this.tick,
-      players: this.positions(),
+      players: this.positions.all(),
       ...(this.game && { game: { id: this.game.id, state: this.game.instance.view() } }),
     };
   }

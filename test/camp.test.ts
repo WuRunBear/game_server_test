@@ -73,14 +73,14 @@ test("food spoils at its exact deadline online, offline and across restarts", ()
 });
 
 test("v3 keeps plants and water while v4 rejects invalid inventory, extra portions or stale meals", () => {
-  const { coast, pot, players, ...original } = start().save();
+  const { coast, pot, players, objects, ...original } = start().save();
   const old = {
     ...original, version: 3,
     players: players.map(({ crab, ...p }) => p),
     home: { built: 4, rain: 145, plot: { plantedAt: 0, unpicked: 2 } },
   };
   const valid = start(1500, old).save();
-  assert.deepEqual(valid, { ...old, version: 4, coast, pot, players });
+  assert.deepEqual(valid, { ...old, version: 5, coast, pot, players, objects });
   for (const invalid of [
     { ...valid, coast: null }, { ...valid, coast: { remaining: 4 } },
     { ...valid, players: players.map(p => ({ ...p, crab: 2 })) },

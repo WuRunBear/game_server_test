@@ -26,7 +26,7 @@ function parseMessage(text: string): Message | undefined {
   }
   if (!value || typeof value !== "object") return undefined;
 
-  const { type, token, worldId, gameId, seq, x, y, name, target } = value as Record<string, unknown>;
+  const { type, token, worldId, gameId, seq, x, y, name, target, item } = value as Record<string, unknown>;
   const fields = Object.keys(value).length;
   if (type === "join") {
     if (token !== undefined && typeof token !== "string") return undefined;
@@ -42,8 +42,10 @@ function parseMessage(text: string): Message | undefined {
     return { type, input: { seq, x, y } };
   }
   if (type === "act" && typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0 && isIdentifier(name)) {
-    if (fields === 3 && target === undefined) return { type, input: { seq, name } };
-    if (fields === 4 && isIdentifier(target)) return { type, input: { seq, name, target } };
+    if (target !== undefined && !isIdentifier(target)) return undefined;
+    if (item !== undefined && !isIdentifier(item)) return undefined;
+    const input: Action = { seq, name, ...(target && { target }), ...(item && { item }) };
+    if (fields === 1 + Object.keys(input).length) return { type, input };
   }
   return undefined;
 }
@@ -67,6 +69,10 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
   const server = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
   const sessions = new Map<WebSocket, string>();
   const heartbeats = new Map<WebSocket, NodeJS.Timeout>();
+
+  function project(id: string, snapshot: Snapshot) {
+    return gateway.project ? gateway.project(id, snapshot) : snapshot;
+  }
 
   function detach(socket: WebSocket): void {
     clearInterval(heartbeats.get(socket));
@@ -117,7 +123,7 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
           const { playerId, token } = identity;
           sessions.set(socket, playerId);
           send(socket, JSON.stringify({
-            type: "welcome", playerId, token, snapshot: gateway.snapshot(), self: gateway.personal(playerId),
+            type: "welcome", playerId, token, snapshot: project(playerId, gateway.snapshot()), self: gateway.personal(playerId),
           }));
           return;
         }
@@ -149,12 +155,13 @@ export async function listen(gateway: Gateway, options: { host: string; port: nu
       for (const [socket, id] of sessions) {
         if (socket.readyState !== WebSocket.OPEN) continue;
         try {
+          const visible = project(id, snapshot);
           const self = gateway.personal(id);
-          if (self === undefined) {
+          if (self === undefined && visible === snapshot) {
             shared ??= JSON.stringify(state);
             send(socket, shared);
           } else {
-            send(socket, JSON.stringify({ ...state, self }));
+            send(socket, JSON.stringify({ type: "state", snapshot: visible, self }));
           }
         } catch {
           internalError(socket);

@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { on } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test, { type TestContext } from "node:test";
+import { island } from "../game/island.js";
+import type { Action, EntityView, Snapshot } from "../src/contracts.js";
+import { startServer } from "../src/server.js";
+import { FileStore } from "../src/storage.js";
+
+type Identity = { playerId: string; token: string };
+type Scene = Snapshot & { onlineCount: number; entities: (EntityView & { item?: string })[] };
+type View = { snapshot: Scene; self: { berries: number } };
+type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View)
+  | { type: "result"; seq: number; tick: number; code: string } | { type: "error"; code: string };
+
+async function connect(port: number, signal: AbortSignal, previous?: Identity) {
+  const socket = new WebSocket("ws://127.0.0.1:" + port);
+  const messages = on(socket, "message", { signal, close: ["close", "error"] });
+  const send = (data: object) => socket.send(JSON.stringify(data));
+  socket.onopen = () => send({ type: "join", token: previous?.token });
+  async function read(): Promise<Reply> {
+    const { done, value } = await messages.next();
+    assert(!done, "Connection closed unexpectedly");
+    const reply: Reply = JSON.parse(value[0].data);
+    if ("snapshot" in reply) {
+      assert(Array.isArray(reply.snapshot.entities));
+      const privateKeys = /"(self|berries|wood|crab|hunger|thirst|warmth|health|token|tokenHash)":/;
+      assert(!privateKeys.test(JSON.stringify(reply.snapshot)), "Private state leaked into the public snapshot");
+    }
+    return reply;
+  }
+  const hello = await read();
+  assert.equal(hello.type, "welcome");
+  if (previous) assert(hello.playerId === previous.playerId && hello.token === previous.token);
+  const ownX = (s: Scene) => s.players.find(p => p.id === hello.playerId)!.x;
+  let x = ownX(hello.snapshot), seq = 0;
+  async function state(after = -1) {
+    for (;;) {
+      const frame = await read();
+      assert.equal(frame.type, "state");
+      if (frame.snapshot.tick > after) return frame;
+    }
+  }
+  async function act(action: Omit<Action, "seq">) {
+    send({ type: "act", seq: ++seq, ...action });
+    let reply = await read();
+    while (reply.type === "state") reply = await read();
+    assert.equal(reply.type, "result");
+    assert.equal(reply.seq, seq);
+    return reply;
+  }
+  async function walk(goal: number) {
+    for (;;) {
+      const from = x;
+      send({ type: "move", seq: ++seq, x: Math.sign(goal - x), y: 0 });
+      let frame = await state();
+      while (ownX(frame.snapshot) === from) frame = await state();
+      x = ownX(frame.snapshot);
+      if (x === goal) return frame.snapshot;
+    }
+  }
+  return { ...hello, state, act, walk };
+}
+
+async function fixture(t: TestContext) {
+  const root = resolve(tmpdir());
+  const dir = await mkdtemp(join(root, "island-entities-"));
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  t.after(async () => {
+    try { await server?.close(); } finally {
+      assert.equal(dirname(resolve(dir)), root);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  return async (first?: Identity, second?: Identity) => {
+    await server?.close();
+    const worldId = "nearby";
+    server = await startServer({ worldId, store: new FileStore(dir, worldId), scenario: island, port: 0 });
+    return [await connect(server.port, t.signal, first), await connect(server.port, t.signal, second)] as const;
+  };
+}
+
+test("drops respect each observer's radius and can be picked up exactly once across restarts",
+  { timeout: 15000 }, async t => {
+    const boot = await fixture(t);
+    const [a, b] = await boot();
+    assert.equal((await a.act({ name: "gather", target: "bush" })).code, "ok");
+    assert.equal((await a.state()).self.berries, 1);
+    const dropped = await a.act({ name: "drop", item: "berries" });
+    assert.equal(dropped.code, "ok");
+    const [owner, observer] = await Promise.all([a.state(dropped.tick), b.state(dropped.tick)]);
+    assert(owner.self.berries === 0 && observer.self.berries === 0);
+    const drop = owner.snapshot.entities.find(e => e.kind === "drop");
+    assert(drop?.id);
+    assert.deepEqual(drop, { id: drop.id, kind: "drop", item: "berries", x: 400, y: 400 });
+    assert.deepEqual(observer.snapshot.entities, [drop]);
+    assert.equal((await a.act({ name: "drop", item: "berries" })).code, "no_item");
+
+    const pickup = { name: "pickup", target: drop.id };
+    await b.walk(425);
+    assert.equal((await b.act(pickup)).code, "too_far");
+    const edge = await b.walk(560);
+    for (const scene of [edge, (await a.state(edge.tick)).snapshot]) {
+      assert.equal(scene.onlineCount, 2);
+      assert.equal(scene.players.length, 2);
+      assert.deepEqual(scene.entities, [drop]);
+    }
+    const outside = await b.walk(565);
+    const local = (await a.state(outside.tick)).snapshot;
+    assert.equal(local.onlineCount, 2);
+    assert.deepEqual(local.players, [{ id: a.playerId, x: 400, y: 400 }]);
+    assert.deepEqual(local.entities, [drop]);
+
+    const [left, right] = await boot(a, b);
+    assert.deepEqual(left.snapshot.entities, [drop]);
+    for (const scene of [outside, right.snapshot]) {
+      assert.equal(scene.onlineCount, 2);
+      assert.deepEqual(scene.players, [{ id: b.playerId, x: 565, y: 400 }]);
+      assert.deepEqual(scene.entities, []);
+      assert(!JSON.stringify(scene).includes(JSON.stringify(drop.id)));
+    }
+
+    // Both players stand exactly 20 units from the same saved drop.
+    const nearby = await Promise.all([left.walk(380), right.walk(420)]);
+    for (const scene of nearby) assert.deepEqual(scene.entities, [drop]);
+    const results = await Promise.all([left.act(pickup), right.act(pickup)]);
+    assert.deepEqual(results.map(r => r.code).sort(), ["not_found", "ok"]);
+    const tick = Math.max(...results.map(r => r.tick));
+    const live = await Promise.all([left.state(tick), right.state(tick)]);
+    const restored = await boot(left, right);
+    for (const pair of [live, restored]) {
+      assert.deepEqual(pair.map(p => p.self.berries), results.map(r => Number(r.code === "ok")));
+      for (const player of pair) assert.deepEqual(player.snapshot.entities, []);
+    }
+    assert.equal((await restored[0].act(pickup)).code, "not_found");
+  });

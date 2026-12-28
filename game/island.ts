@@ -3,6 +3,7 @@ import { CYCLE, DAY, terrainAt, tideAt, weatherAt, weatherSeed } from "./environ
 import { createHomestead } from "./homestead.js";
 import { createCamp } from "./camp.js";
 import { createCoast } from "./coast.js";
+import { createObjects, VIEW_RADIUS } from "./objects.js";
 import {
   BAG_SIZE, INTERVAL, RANGE, bounded, fields, live, near, survivor, type Point, type Survivor,
 } from "./survival.js";
@@ -27,18 +28,21 @@ function resource(kind: Resource["kind"], x: number, y: number, capacity: number
 function restore(saved: object, tick: number, players: Map<string, Survivor>, nodes: Resource[]) {
   const state = saved as {
     version: number; players: Survivor[]; nodes: Stock[]; camp?: object; home?: object; coast?: object; pot?: object;
+    objects?: object;
   };
-  if (!bounded(state?.version, 1, 4)) throw new Error("Invalid island version");
+  if (!bounded(state?.version, 1, 5)) throw new Error("Invalid island version");
   const { version } = state;
   const rootKeys = ["version", "players", "nodes"];
   const keys = ["id", "hunger", "thirst", "health", "berries", "elapsed"];
   if (version >= 2) { rootKeys.push("camp"); keys.push("wood", "deaths"); }
   if (version >= 3) { rootKeys.push("home"); keys.push("warmth"); }
   if (version >= 4) { rootKeys.push("coast", "pot"); keys.push("crab"); }
+  if (version >= 5) rootKeys.push("objects");
   const resources = new Map(nodes.map(node => [node.id, node]));
   if (version === 1) resources.delete("driftwood");
   if (!fields(state, ...rootKeys) || (version >= 2 && !state.camp) ||
       (version >= 3 && !state.home) || (version >= 4 && (!state.coast || !state.pot)) ||
+      (version >= 5 && !state.objects) ||
       !Array.isArray(state.players) || state.players.length !== players.size ||
       !Array.isArray(state.nodes) || state.nodes.length !== resources.size) {
     throw new Error("Invalid island save");
@@ -99,6 +103,7 @@ export const island = {
     const camp = createCamp(tick, state?.camp, state?.pot);
     const home = createHomestead(seed, tick, state?.home);
     const coast = createCoast(tick, state?.coast);
+    const objects = createObjects(state?.objects);
 
     function advanceEmpty(from: number, to: number): void {
       if (from !== tick || !Number.isSafeInteger(to) || to < from) throw new Error("Invalid island time range");
@@ -116,6 +121,8 @@ export const island = {
 
     return {
       createPlayer,
+      viewRadius: VIEW_RADIUS,
+      nearby: objects.nearby,
       movementScale(at, player) {
         const terrain = terrainAt(player, at);
         return terrain === "sea" ? 0.45 : terrain === "shallows" ? 0.7 : 1;
@@ -134,7 +141,8 @@ export const island = {
       },
       act(tick, player, action) {
         const p = getPlayer(player.id);
-        const result = home.act(tick, player, action, p) ?? camp.act(tick, player, action, p);
+        const result = objects.act(tick, player, action, p) ??
+          home.act(tick, player, action, p) ?? camp.act(tick, player, action, p);
         if (result !== undefined) return result;
         const { name, target } = action;
         if (name === "eat") {
@@ -183,7 +191,8 @@ export const island = {
       },
       save() {
         return {
-          version: 4,
+          version: 5,
+          objects: objects.save(),
           home: home.save(),
           coast: coast.save(),
           ...camp.save(),

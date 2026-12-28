@@ -12,12 +12,19 @@ export interface Action {
   seq: number;
   name: string;
   target?: string;
+  item?: string;
 }
 
-export interface PlayerView {
+export interface Located {
   id: string;
   x: number;
   y: number;
+}
+
+export type PlayerView = Located;
+
+export interface EntityView extends Located {
+  kind: string;
 }
 
 export interface SavedPlayer extends PlayerView {
@@ -33,6 +40,8 @@ export interface Snapshot {
   worldId: string;
   tick: number;
   players: PlayerView[];
+  onlineCount?: number;
+  entities?: EntityView[];
   game?: GameData;
 }
 
@@ -56,6 +65,9 @@ export interface Scenario {
 }
 
 export interface Game {
+  /** Opt into spatial filtering of players and game-owned entities. */
+  readonly viewRadius?: number;
+  nearby?(observer: PlayerView, radius: number): EntityView[];
   createPlayer(playerId: string): void;
   /** Fraction of the world's movement budget allowed at the start of this step. */
   movementScale?(tick: number, player: PlayerView): number;
@@ -76,4 +88,5 @@ export interface Gateway {
   act(playerId: string, action: Action): { tick: number; code: string };
   personal(playerId: string): object | undefined;
   snapshot(): Snapshot;
+  project?(playerId: string, shared: Snapshot): Snapshot;
 }

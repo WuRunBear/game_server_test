@@ -27,7 +27,7 @@ function house() {
 }
 
 test("v2 saves keep the camp, existing inventories and partial needs interval", () => {
-  const { home, players, coast, pot, ...original } = supplied().save();
+  const { home, players, coast, pot, objects, ...original } = supplied().save();
   const previous = {
     ...original, version: 2,
     camp: { litUntil: 1600, dawns: 1 },
@@ -35,7 +35,7 @@ test("v2 saves keep the camp, existing inventories and partial needs interval", 
   };
   const migrated = start(1200, previous).save();
   assert.deepEqual(migrated, {
-    ...previous, version: 4, home, coast, pot,
+    ...previous, version: 5, home, coast, pot, objects,
     players: previous.players.map(p => ({ ...p, warmth: 100, crab: 0 })),
   });
   assert.deepEqual(start(1200, migrated).save(), migrated);

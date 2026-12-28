@@ -182,13 +182,19 @@ test("actions require a session and reject spoofed identities and malformed fiel
     { seq: 0 }, { seq: -1 }, { seq: 0.1 }, { seq: Number.MAX_SAFE_INTEGER + 1 }, { seq: "1" },
     { name: "" }, { name: "a".repeat(65) }, { name: "a b" }, { name: ["a"] },
     { target: "" }, { target: "a".repeat(65) }, { target: "é" }, { target: null }, { target: { id: 1 } },
+    { item: null }, { item: "" }, { item: "a".repeat(65) }, { item: 1 }, { item: ["a"] },
+    { item: "wood", target: "e1", count: 8 }, { item: "wood", x: 100 },
   ]) {
     assert.deepEqual(await act(fields), { type: "error", code: "invalid_message" });
   }
   assert.deepEqual(actions, []);
+  const drop = { seq: 1, name: "drop", item: "wood" };
+  assert.deepEqual(await act(drop), { type: "result", seq: 1, code: "ok", tick: 12 });
+  const transfer = { seq: 2, name: "deposit", target: "e1", item: "wood" };
+  assert.deepEqual(await act(transfer), { type: "result", seq: 2, code: "denied", tick: 12 });
   const input = { seq: Number.MAX_SAFE_INTEGER, name: "Z".repeat(64) };
   assert.deepEqual(await act(input), { type: "result", seq: input.seq, code: "ok", tick: 12 });
-  assert.deepEqual(actions, [["1", input]]);
+  assert.deepEqual(actions, [["1", drop], ["1", transfer], ["1", input]]);
 });
 
 test("rejects a busy port and closes oversized messages with code 1009", { timeout: 5000 }, async (t) => {
