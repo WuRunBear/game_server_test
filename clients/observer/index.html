@@ -206,6 +206,27 @@
   }
   .tb-speed select:focus-visible { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
   .tb-speed select:disabled { opacity: 0.45; }
+  .tb-live { gap: 6px; }
+  .live-btn[aria-pressed="true"] {
+    background: rgba(34, 197, 94, 0.18);
+    border-color: rgba(34, 197, 94, 0.55);
+    color: #bbf7d0;
+  }
+  .live-btn[aria-pressed="true"]:hover {
+    background: rgba(34, 197, 94, 0.27);
+    border-color: rgba(74, 222, 128, 0.72);
+  }
+  .live-status {
+    font-size: 11.5px;
+    color: #7f92b3;
+    white-space: nowrap;
+    max-width: 230px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .live-status.live { color: #86efac; font-weight: 700; }
+  .live-status.polling { color: #93c5fd; }
+  .live-status.error { color: #fca5a5; }
 
   /* ---------- Empty state ---------- */
   .empty-state { max-width: 860px; margin: 44px auto 30px; padding: 0 20px; }
@@ -665,7 +686,8 @@
 <div class="note-bar">
   <div class="note-bar-inner">
     生成轨迹：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code>
-    · 将 <code>.jsonl</code> 文件拖入页面或点击“加载轨迹” · 也可在地址后添加 <code>?trace=trace.jsonl</code> 自动加载
+    · 将 <code>.jsonl</code> 文件拖入页面或点击“加载轨迹” · 也可在地址后添加 <code>?trace=/trace.jsonl</code> 自动加载
+    · 实时跟随：<code>pnpm serve:observer</code> 后打开 <code>?trace=/my-trace.jsonl&amp;follow=1</code>
   </div>
 </div>
 
@@ -688,6 +710,10 @@
       <span id="sample-chips" class="sample-chips"></span>
     </div>
   </div>
+  <div class="tb-group tb-live">
+    <button id="btn-live" class="btn btn-small live-btn" type="button" title="实时跟随 / Live：轮询新增采样（仅 URL 轨迹可用）" aria-pressed="false" disabled>实时跟随</button>
+    <span id="live-status" class="live-status" role="status" aria-live="polite" title="实时跟随状态">离线</span>
+  </div>
   <label class="tb-speed">速度
     <select id="speed" aria-label="播放速度" disabled>
       <option value="0.5">0.5x</option>
@@ -705,7 +731,7 @@
     <h2>加载演化轨迹</h2>
     <p>将 JSONL 轨迹文件拖到页面任意位置，或点击下方按钮选择文件。</p>
     <button id="empty-pick" class="btn btn-primary btn-large" type="button">选择轨迹文件</button>
-    <p class="empty-note">也可以在地址末尾添加 <code>?trace=trace.jsonl</code> 自动加载；请通过本地 HTTP 服务打开页面，避免 file:// 下 fetch 被浏览器拦截。</p>
+    <p class="empty-note">也可以在地址末尾添加 <code>?trace=/trace.jsonl</code> 自动加载；请通过本地 HTTP 服务打开页面，避免 file:// 下 fetch 被浏览器拦截。使用 <code>pnpm serve:observer</code> 时还可加 <code>&amp;follow=1</code> 实时跟随正在写入的轨迹。</p>
     <p class="empty-note">示例：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code></p>
   </div>
 </main>
@@ -804,7 +830,7 @@
   </section>
 </main>
 
-<footer class="footer-note">纯本地离线仪表盘 · 无外部资源 · 轨迹由 scripts/world-evolution-sim.ts 生成</footer>
+<footer class="footer-note">纯本地仪表盘 · 无外部资源 · 轨迹由 scripts/world-evolution-sim.ts 生成</footer>
 
 <script>
 (function () {
@@ -815,6 +841,7 @@
   // =====================================================================
   var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
   var PLAY_BASE_INTERVAL_MS = 500; // 1x = 2 samples / second
+  var LIVE_POLL_INTERVAL_MS = 1000;
   var MIN_ZOOM = 0.6;
   var MAX_ZOOM = 12;
   var MAP_PAD = 10;
@@ -942,6 +969,8 @@
     timeline: byId("timeline"),
     sampleLabel: byId("sample-label"),
     sampleChips: byId("sample-chips"),
+    btnLive: byId("btn-live"),
+    liveStatus: byId("live-status"),
     speed: byId("speed"),
     emptyState: byId("empty-state"),
     emptyPick: byId("empty-pick"),
@@ -992,7 +1021,22 @@
     chartHover: { pop: null, res: null, band: null },
     mapRenderList: [],
     playTimer: null,
-    status: null
+    status: null,
+    urlTrace: null
+  };
+  var live = {
+    enabled: false,
+    apiPath: null,
+    sourceName: "—",
+    offset: 0,
+    parser: null,
+    inFlight: false,
+    timer: null,
+    reqToken: 0,
+    abort: null,
+    lastError: null,
+    statusKind: "",
+    statusText: "离线"
   };
   var chartGeom = { pop: null, res: null };
   var bandGeom = null;
@@ -1335,6 +1379,89 @@
   }
 
   // =====================================================================
+  // Incremental live trace parser (byte-offset / split UTF-8 safe)
+  // =====================================================================
+  var liveDecoder = new TextDecoder("utf-8");
+
+  function newLiveParser() {
+    return {
+      meta: null,
+      samples: [],
+      ignored: 0,
+      pending: new Uint8Array(0),
+      lineNo: 0,
+      lastDeaths: 0,
+      maxDay: 0
+    };
+  }
+
+  function concatBytes(a, b) {
+    if (a.length === 0) return b;
+    if (b.length === 0) return a;
+    var out = new Uint8Array(a.length + b.length);
+    out.set(a, 0);
+    out.set(b, a.length);
+    return out;
+  }
+
+  // Consume raw bytes, keep any unterminated trailing line in parser.pending,
+  // and return only the samples parsed from complete lines in this chunk.
+  function feedLiveParser(parser, chunk) {
+    var data = concatBytes(parser.pending, chunk);
+    var lastLf = -1;
+    for (var i = data.length - 1; i >= 0; i -= 1) {
+      if (data[i] === 0x0a) { lastLf = i; break; }
+    }
+    if (lastLf === -1) {
+      parser.pending = data;
+      return [];
+    }
+    parser.pending = data.slice(lastLf + 1);
+    var newSamples = [];
+    var lineStart = 0;
+    for (var pos = 0; pos <= lastLf; pos += 1) {
+      if (data[pos] !== 0x0a) continue;
+      var lineEnd = pos;
+      if (lineEnd > lineStart && data[lineEnd - 1] === 0x0d) lineEnd -= 1;
+      var lineBytes = data.subarray(lineStart, lineEnd);
+      lineStart = pos + 1;
+      parser.lineNo += 1;
+      if (lineBytes.length === 0) continue;
+      var lineText = liveDecoder.decode(lineBytes);
+      if (lineText.charCodeAt(0) === 0xfeff) lineText = lineText.slice(1);
+      var trimmed = lineText.trim();
+      if (!trimmed) continue;
+      var obj;
+      try {
+        obj = JSON.parse(trimmed);
+      } catch (err) {
+        throw new Error("第 " + parser.lineNo + " 行 JSON 解析失败：" + (err && err.message ? err.message : String(err)));
+      }
+      if (!isPlainObject(obj)) throw new Error("第 " + parser.lineNo + " 行不是 JSON 对象");
+      if (!parser.meta) {
+        if (obj.type !== "meta") {
+          throw new Error("第 " + parser.lineNo + " 行应为 type:\"meta\" 元数据行，实际为 " +
+            JSON.stringify(obj.type === undefined ? null : obj.type));
+        }
+        parser.meta = normalizeMeta(obj, parser.lineNo);
+        continue;
+      }
+      if (obj.type === "meta") throw new Error("第 " + parser.lineNo + " 行出现重复的 meta 行");
+      if (obj.type !== "sample") { parser.ignored += 1; continue; }
+      var sample = normalizeSample(obj, parser.samples.length, parser.meta, parser.lineNo);
+      if (sample.deaths === null) sample.deaths = parser.lastDeaths;
+      parser.lastDeaths = sample.deaths;
+      parser.samples.push(sample);
+      newSamples.push(sample);
+      if (parser.meta.days === null && sample.day > parser.maxDay) {
+        parser.maxDay = sample.day;
+        parser.meta.days = parser.maxDay;
+      }
+    }
+    return newSamples;
+  }
+
+  // =====================================================================
   // Count helpers with fallbacks
   // =====================================================================
   function countKindOverall(sample, kind) {
@@ -1429,14 +1556,7 @@
     return state.trace ? chart2SeriesList(state.trace.resourceKeys) : [];
   }
 
-  function applyTrace(parsed, sourceName) {
-    stopPlayback(true);
-    var meta = parsed.meta;
-    var samples = parsed.samples;
-    var spaceKeys = Object.keys(meta.spaces);
-    var renderSpaces = {};
-    spaceKeys.forEach(function (key) { renderSpaces[key] = buildSpaceRender(meta.spaces[key]); });
-
+  function computeSeriesData(samples) {
     var present = new Set();
     samples.forEach(function (s) { Object.keys(s.resources).forEach(function (k) { present.add(k); }); });
     var resourceKeys = RESOURCE_KINDS.filter(function (k) { return present.has(k); });
@@ -1470,15 +1590,26 @@
         seriesData.res[k].push(s.resources[k] ? s.resources[k].remaining : 0);
       });
     });
+    return { resourceKeys: resourceKeys, resourcePeaks: resourcePeaks, seriesData: seriesData };
+  }
+
+  function applyTrace(parsed, sourceName) {
+    stopPlayback(true);
+    var meta = parsed.meta;
+    var samples = parsed.samples;
+    var spaceKeys = Object.keys(meta.spaces);
+    var renderSpaces = {};
+    spaceKeys.forEach(function (key) { renderSpaces[key] = buildSpaceRender(meta.spaces[key]); });
+    var derived = computeSeriesData(samples);
 
     var trace = {
       meta: meta,
       samples: samples,
       spaces: meta.spaces,
       renderSpaces: renderSpaces,
-      resourceKeys: resourceKeys,
-      resourcePeaks: resourcePeaks,
-      seriesData: seriesData,
+      resourceKeys: derived.resourceKeys,
+      resourcePeaks: derived.resourcePeaks,
+      seriesData: derived.seriesData,
       sourceName: sourceName || "—",
       ignored: parsed.ignored || 0
     };
@@ -1490,7 +1621,7 @@
     state.drag = null;
     state.chartHover = { pop: null, res: null, band: null };
     state.chart2 = {};
-    chart2SeriesList(resourceKeys).forEach(function (s) { state.chart2[s.id] = s.defaultOn; });
+    chart2SeriesList(derived.resourceKeys).forEach(function (s) { state.chart2[s.id] = s.defaultOn; });
     hideAllTooltips();
 
     renderMetaChips();
@@ -1506,6 +1637,40 @@
     renderAll();
   }
 
+  function appendLiveSamples(newSamples, parserIgnored) {
+    var trace = state.trace;
+    if (!trace) return;
+    var nOld = trace.samples.length;
+    var wasAtLatest = state.index >= nOld - 1;
+    var previousIndex = state.index;
+    for (var i = 0; i < newSamples.length; i += 1) trace.samples.push(newSamples[i]);
+    if (typeof parserIgnored === "number") trace.ignored = parserIgnored;
+    if (trace.meta.days === null) {
+      var maxDay = 1;
+      for (var d = 0; d < trace.samples.length; d += 1) if (trace.samples[d].day > maxDay) maxDay = trace.samples[d].day;
+      trace.meta.days = maxDay;
+    }
+    var derived = computeSeriesData(trace.samples);
+    var keysChanged = derived.resourceKeys.length !== trace.resourceKeys.length ||
+      derived.resourceKeys.some(function (key, idx) { return trace.resourceKeys[idx] !== key; });
+    trace.resourceKeys = derived.resourceKeys;
+    trace.resourcePeaks = derived.resourcePeaks;
+    trace.seriesData = derived.seriesData;
+    chart2SeriesList(derived.resourceKeys).forEach(function (s) {
+      if (!Object.prototype.hasOwnProperty.call(state.chart2, s.id)) state.chart2[s.id] = s.defaultOn;
+    });
+    renderMetaChips();
+    if (keysChanged) renderResToggles();
+    var n = trace.samples.length;
+    state.index = wasAtLatest ? n - 1 : clamp(previousIndex, 0, n - 1);
+    var maxIdx = Math.max(0, n - 1);
+    if (state.chartHover.pop !== null && state.chartHover.pop > maxIdx) state.chartHover.pop = null;
+    if (state.chartHover.res !== null && state.chartHover.res > maxIdx) state.chartHover.res = null;
+    if (state.chartHover.band !== null && state.chartHover.band > maxIdx) state.chartHover.band = null;
+    if (wasAtLatest) clearMapHover();
+    renderAll();
+  }
+
   // =====================================================================
   // Status banner & loading
   // =====================================================================
@@ -1517,9 +1682,19 @@
     if (opts.showPick) dom.statusPick.classList.remove("hidden");
     else dom.statusPick.classList.add("hidden");
   }
+  var statusTimer = null;
   function hideStatus() {
     state.status = null;
+    if (statusTimer !== null) { clearTimeout(statusTimer); statusTimer = null; }
     dom.statusBanner.className = "banner hidden";
+  }
+  function showTransientStatus(kind, message, ms) {
+    if (statusTimer !== null) { clearTimeout(statusTimer); statusTimer = null; }
+    setStatus(kind, message);
+    statusTimer = setTimeout(function () {
+      statusTimer = null;
+      if (dom.statusText.textContent === message) hideStatus();
+    }, ms);
   }
   function openFilePicker() {
     try { dom.fileInput.click(); } catch (err) { /* ignore */ }
@@ -1527,14 +1702,215 @@
   function describeLoadError(err) {
     return err && err.message ? err.message : String(err);
   }
+
+  // =====================================================================
+  // Live trace following (polls /api/trace?path=...&offset=...)
+  // =====================================================================
+  function refreshLiveUi() {
+    var canLive = !!(state.urlTrace && state.urlTrace.apiPath);
+    dom.btnLive.disabled = !canLive;
+    dom.btnLive.setAttribute("aria-pressed", live.enabled ? "true" : "false");
+    if (!canLive) {
+      dom.btnLive.title = "实时跟随 / Live：仅通过 ?trace= URL 加载的轨迹支持实时跟随";
+      dom.liveStatus.className = "live-status";
+      dom.liveStatus.textContent = "离线";
+      dom.liveStatus.title = "仅通过 ?trace= URL 加载的轨迹支持实时跟随";
+      return;
+    }
+    dom.btnLive.title = live.enabled ? "实时跟随 / Live：点击暂停轮询" : "实时跟随 / Live：轮询服务器新增采样";
+    dom.liveStatus.className = "live-status" + (live.statusKind ? " " + live.statusKind : "");
+    dom.liveStatus.textContent = live.statusText;
+    dom.liveStatus.title = live.statusText;
+  }
+  function setLiveStatus(kind, text) {
+    live.statusKind = kind || "";
+    live.statusText = text;
+    refreshLiveUi();
+  }
+  function stopLivePolling() {
+    live.enabled = false;
+    live.inFlight = false;
+    live.reqToken += 1;
+    if (live.timer !== null) {
+      clearTimeout(live.timer);
+      live.timer = null;
+    }
+    if (live.abort) {
+      try { live.abort.abort(); } catch (err) { /* ignore */ }
+      live.abort = null;
+    }
+  }
+  function clearDisplayedTrace() {
+    stopPlayback(true);
+    state.trace = null;
+    state.index = 0;
+    state.hoverEntityId = null;
+    state.drag = null;
+    state.chartHover = { pop: null, res: null, band: null };
+    hideAllTooltips();
+    dom.dashboard.classList.add("hidden");
+    dom.emptyState.classList.remove("hidden");
+    var label = state.urlTrace && state.urlTrace.url ? state.urlTrace.url : "尚未加载轨迹";
+    dom.fileInfo.textContent = label;
+    dom.fileInfo.title = label;
+    renderMetaChips();
+    renderToolbar();
+  }
+  function deriveApiPath(url) {
+    try {
+      var resolved = new URL(url, location.href);
+      if (location.protocol !== "file:" && resolved.origin === location.origin) {
+        var pathname = resolved.pathname;
+        try { pathname = decodeURIComponent(pathname); } catch (err) { /* keep raw path */ }
+        return pathname;
+      }
+    } catch (err) { /* fall through */ }
+    return String(url);
+  }
+  function ensureLiveParserForCurrentSource() {
+    if (live.parser) return;
+    var parser = newLiveParser();
+    if (state.trace) {
+      parser.meta = state.trace.meta;
+      parser.samples = state.trace.samples.slice();
+      parser.ignored = state.trace.ignored || 0;
+      parser.lastDeaths = parser.samples.length > 0 ? parser.samples[parser.samples.length - 1].deaths : 0;
+      for (var i = 0; i < parser.samples.length; i += 1) {
+        if (parser.samples[i].day > parser.maxDay) parser.maxDay = parser.samples[i].day;
+      }
+    }
+    live.parser = parser;
+  }
+  function startLivePolling() {
+    if (!state.urlTrace || !state.urlTrace.apiPath) { refreshLiveUi(); return; }
+    if (live.enabled) return;
+    live.enabled = true;
+    live.lastError = null;
+    live.reqToken += 1;
+    ensureLiveParserForCurrentSource();
+    setLiveStatus("polling", "○ 连接中…");
+    void pollLive();
+  }
+  function toggleLive() {
+    if (!state.urlTrace || !state.urlTrace.apiPath) return;
+    if (live.enabled) {
+      stopLivePolling();
+      setLiveStatus("", "已暂停");
+    } else {
+      startLivePolling();
+    }
+  }
+  function parseIntHeader(value, fallback) {
+    if (typeof value !== "string" || !/^\d+$/.test(value)) return fallback;
+    var n = Number(value);
+    return Number.isSafeInteger(n) ? n : fallback;
+  }
+  async function pollLive() {
+    if (!live.enabled || live.inFlight || !state.urlTrace) return;
+    var urlTrace = state.urlTrace;
+    if (!urlTrace.apiPath) return;
+    live.inFlight = true;
+    var token = ++live.reqToken;
+    var requestedOffset = live.offset;
+    var apiUrl = "/api/trace?path=" + encodeURIComponent(urlTrace.apiPath) + "&offset=" + requestedOffset;
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    live.abort = controller;
+    try {
+      var res = await fetch(apiUrl, { cache: "no-store", signal: controller ? controller.signal : undefined });
+      if (!res.ok) {
+        var detail = "HTTP " + res.status + (res.statusText ? " " + res.statusText : "");
+        try {
+          var errBody = await res.json();
+          if (errBody && errBody.error) detail += " · " + errBody.error;
+        } catch (err) { /* ignore non-JSON error body */ }
+        throw new Error(detail);
+      }
+      var buffer = await res.arrayBuffer();
+      if (!live.enabled || token !== live.reqToken) return;
+      var bytes = new Uint8Array(buffer);
+      var resetHeader = res.headers.get("X-Reset") === "1";
+      var startOffsetHeader = parseIntHeader(res.headers.get("X-Start-Offset"), requestedOffset);
+      var endOffsetHeader = parseIntHeader(res.headers.get("X-End-Offset"), requestedOffset + bytes.length);
+      var isReset = resetHeader || startOffsetHeader !== requestedOffset;
+      var previousIndex = state.index;
+      var wasAtLatest = !state.trace || state.index >= state.trace.samples.length - 1;
+      if (isReset) {
+        live.parser = newLiveParser();
+        clearDisplayedTrace();
+      }
+      if (!live.parser) live.parser = newLiveParser();
+      var newSamples = feedLiveParser(live.parser, bytes);
+      live.offset = endOffsetHeader;
+      live.lastError = null;
+      var parser = live.parser;
+      var appliedFresh = false;
+      if (parser.meta && parser.samples.length > 0) {
+        var sourceName = live.sourceName || urlTrace.url;
+        var sameSource = !!state.trace && state.trace.sourceName === sourceName;
+        if (!sameSource) {
+          applyTrace({ meta: parser.meta, samples: parser.samples.slice(), ignored: parser.ignored }, sourceName);
+          var n = state.trace.samples.length;
+          var targetIndex = (isReset && !wasAtLatest) ? clamp(previousIndex, 0, n - 1) : n - 1;
+          if (targetIndex !== state.index) {
+            state.index = targetIndex;
+            clearMapHover();
+            renderAll();
+          }
+          appliedFresh = true;
+        } else if (newSamples.length > 0) {
+          appendLiveSamples(newSamples, parser.ignored);
+        }
+      }
+      if (isReset) {
+        if (appliedFresh) {
+          showTransientStatus("ok", "轨迹文件已重置，已重新加载 " + state.trace.samples.length + " 个采样。", 4000);
+        } else {
+          showTransientStatus("info", "检测到轨迹文件被截断或重置，正在等待新采样…", 4000);
+        }
+      }
+      setLiveStatus("live", "● LIVE · " + (state.trace ? state.trace.samples.length + " 采样" : "等待采样"));
+    } catch (err) {
+      if (token !== live.reqToken || !live.enabled) return;
+      var aborted = err && err.name === "AbortError";
+      if (!aborted) {
+        var message = describeLoadError(err);
+        live.lastError = message;
+        setLiveStatus("error", "跟随错误：" + message);
+        if (!state.trace) setStatus("error", "实时跟随获取轨迹失败：" + message + "。将持续重试。");
+      }
+    } finally {
+      if (controller && live.abort === controller) live.abort = null;
+      if (token === live.reqToken) {
+        live.inFlight = false;
+        if (live.enabled) {
+          if (live.timer !== null) clearTimeout(live.timer);
+          live.timer = setTimeout(function () {
+            live.timer = null;
+            void pollLive();
+          }, LIVE_POLL_INTERVAL_MS);
+        }
+      }
+    }
+  }
+
   async function loadFile(file) {
     if (!file) return;
     setStatus("info", "正在读取文件「" + file.name + "」…");
     try {
       var text = await file.text();
       var parsed = parseTrace(text);
+      stopLivePolling();
+      state.urlTrace = null;
+      live.apiPath = null;
+      live.parser = null;
+      live.offset = 0;
+      live.sourceName = "—";
+      live.lastError = null;
+      live.statusKind = "";
+      live.statusText = "离线";
       var sourceLabel = file.name + " · " + formatBytes(file.size);
       applyTrace(parsed, sourceLabel);
+      refreshLiveUi();
       var extra = parsed.ignored > 0 ? "（忽略了 " + parsed.ignored + " 行未知类型）" : "";
       setStatus("ok", "已加载轨迹文件「" + file.name + "」（" + formatBytes(file.size) + "）：" +
         parsed.samples.length + " 个采样，" + Object.keys(parsed.meta.spaces).length + " 个区域" + extra + "。");
@@ -1542,32 +1918,91 @@
       setStatus("error", "无法加载轨迹文件「" + file.name + "」：" + describeLoadError(err), { showPick: true });
     }
   }
-  async function loadTraceFromUrl(url) {
+  async function loadTraceFromUrl(url, followRequested) {
+    stopLivePolling();
+    state.urlTrace = null;
+    live.apiPath = deriveApiPath(url);
+    live.sourceName = url;
+    live.parser = null;
+    live.offset = 0;
+    live.lastError = null;
+    setLiveStatus("", "离线");
     setStatus("info", "正在从 URL 加载轨迹：" + url + " …");
-    var res, text;
+    var res, buffer;
     try {
       res = await fetch(url, { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status + (res.statusText ? " " + res.statusText : ""));
-      text = await res.text();
+      buffer = await res.arrayBuffer();
     } catch (err) {
       var reason = describeLoadError(err);
       var msg = "无法获取轨迹 URL「" + url + "」：" + reason + "。";
       if (location.protocol === "file:") {
-        msg += "当前页面以 file:// 协议打开，浏览器通常会阻止 fetch 读取本地文件。请在仓库根目录启动本地 HTTP 服务（例如 python3 -m http.server 8080），" +
-          "然后访问 localhost:8080/clients/observer/index.html?trace=…，或点击“选择文件…”手动加载，也可以把轨迹文件直接拖入页面。";
+        msg += "当前页面以 file:// 协议打开，浏览器通常会阻止 fetch 读取本地文件。请在仓库根目录启动本地 HTTP 服务（例如 pnpm serve:observer），" +
+          "然后访问 localhost:5174/clients/observer/index.html?trace=…，或点击“选择文件…”手动加载，也可以把轨迹文件直接拖入页面。";
       } else {
         msg += "请确认路径正确、文件可访问且与页面同源（跨域请求需要 CORS 许可）；也可以点击“选择文件…”或将轨迹文件拖入页面。";
       }
       setStatus("error", msg, { showPick: true });
+      state.urlTrace = { url: url, apiPath: live.apiPath, bytesLength: 0 };
+      live.parser = newLiveParser();
+      live.offset = 0;
+      refreshLiveUi();
+      if (followRequested) startLivePolling();
       return;
     }
+    var bytes = new Uint8Array(buffer);
+    if (followRequested) {
+      var parser = newLiveParser();
+      var parseError = null;
+      try {
+        feedLiveParser(parser, bytes);
+      } catch (err) {
+        parseError = err;
+      }
+      state.urlTrace = { url: url, apiPath: live.apiPath, bytesLength: bytes.length };
+      live.parser = parser;
+      live.offset = bytes.length;
+      if (parseError) {
+        setStatus("error", "轨迹无效（" + url + "）：" + describeLoadError(parseError), { showPick: true });
+        refreshLiveUi();
+        return;
+      }
+      if (parser.meta && parser.samples.length === 0) {
+        clearDisplayedTrace();
+        setStatus("info", "已读取轨迹元数据，正在等待首个采样写入…");
+      } else if (!parser.meta) {
+        clearDisplayedTrace();
+        setStatus("info", "轨迹文件为空，正在等待写入…");
+      }
+      if (parser.meta && parser.samples.length > 0) {
+        applyTrace({ meta: parser.meta, samples: parser.samples.slice(), ignored: parser.ignored }, url);
+        var n = state.trace.samples.length;
+        if (n > 0) {
+          state.index = n - 1;
+          clearMapHover();
+          renderAll();
+        }
+        var extraLive = parser.ignored > 0 ? "（忽略了 " + parser.ignored + " 行未知类型）" : "";
+        setStatus("ok", "已从 URL 加载轨迹：" + url + "（" + parser.samples.length + " 个采样，" +
+          Object.keys(parser.meta.spaces).length + " 个区域" + extraLive + "）。");
+      }
+      refreshLiveUi();
+      startLivePolling();
+      return;
+    }
+    state.urlTrace = { url: url, apiPath: live.apiPath, bytesLength: bytes.length };
+    live.parser = null;
+    live.offset = bytes.length;
+    var text = new TextDecoder("utf-8").decode(bytes);
     try {
       var parsed = parseTrace(text);
       applyTrace(parsed, url);
+      setLiveStatus("", "已暂停");
       var extra = parsed.ignored > 0 ? "（忽略了 " + parsed.ignored + " 行未知类型）" : "";
       setStatus("ok", "已从 URL 加载轨迹：" + url + "（" + parsed.samples.length + " 个采样，" +
         Object.keys(parsed.meta.spaces).length + " 个区域" + extra + "）。");
     } catch (err) {
+      setLiveStatus("", "已暂停");
       setStatus("error", "轨迹无效（" + url + "）：" + describeLoadError(err), { showPick: true });
     }
   }
@@ -1637,7 +2072,9 @@
   function renderMetaChips() {
     var trace = state.trace;
     if (!trace) {
-      dom.metaChips.replaceChildren(el("span", "chip", ""));
+      var waiting = el("span", "chip");
+      waiting.append(el("span", "chip-k", "状态"), el("span", "chip-v", "等待轨迹"));
+      dom.metaChips.replaceChildren(waiting);
       return;
     }
     var meta = trace.meta;
@@ -3008,6 +3445,7 @@
     dom.playBtn.addEventListener("click", togglePlay);
     dom.prevBtn.addEventListener("click", function () { stepSample(-1); });
     dom.nextBtn.addEventListener("click", function () { stepSample(1); });
+    dom.btnLive.addEventListener("click", toggleLive);
     dom.timeline.addEventListener("input", function () {
       if (!state.trace) return;
       setIndex(Number(dom.timeline.value));
@@ -3090,7 +3528,13 @@
     renderToolbar();
     var params = new URLSearchParams(location.search);
     var traceUrl = params.get("trace");
-    if (traceUrl && traceUrl.trim()) loadTraceFromUrl(traceUrl.trim());
+    if (traceUrl && traceUrl.trim()) {
+      var followRaw = (params.get("follow") || "").trim().toLowerCase();
+      var followRequested = followRaw === "1" || followRaw === "true";
+      void loadTraceFromUrl(traceUrl.trim(), followRequested);
+    } else {
+      refreshLiveUi();
+    }
   }
 
   init();

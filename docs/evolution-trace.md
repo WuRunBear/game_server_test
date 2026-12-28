@@ -235,6 +235,64 @@ drag-and-drop) consumes a trace file directly, with no build step:
 Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is
 machine-dependent lab telemetry.
 
+## Live observation
+
+The observer can follow a trace while `pnpm sim:world --record <file>` is still
+writing it. Start the observer server (Node-built-ins-only static server plus a
+live tail API) and record a trace inside the repository root:
+
+```bash
+pnpm serve:observer
+# prints: Observer server listening on http://127.0.0.1:5174
+
+pnpm sim:world --days 30 --players 8 --record my-trace.jsonl --sample-every 120 --quiet
+```
+
+Then open the live dashboard in a browser:
+
+```text
+http://127.0.0.1:5174/clients/observer/index.html?trace=/my-trace.jsonl&follow=1
+```
+
+`?trace=...` loads the existing file immediately as before, and `follow=1` (or
+`follow=true`) turns the **实时跟随 / Live** toggle on automatically. You can
+also load `?trace=/my-trace.jsonl` without `follow=1` and click **实时跟随**
+afterwards. The toggle is only available for URL-loaded traces (the file picker
+and drag-and-drop keep working offline with no server path); it polls about
+once per second, appends new `sample` lines without reparsing the whole file,
+and advances the displayed sample when you are already at the latest sample.
+If you scrub back into history, your selected sample stays put (clamped) while
+new data accumulates. The live status indicator shows `● LIVE`, connection
+attempts, or a non-fatal fetch/parse error; the last loaded data stays visible.
+
+The server serves the repository root statically and accepts only `GET`/`HEAD`
+with path traversal blocked:
+
+```text
+GET /api/trace?path=/my-trace.jsonl&offset=<byte-offset>
+```
+
+- `path` is a root-relative (leading `/` optional) or relative path inside the
+  served root; paths escaping the root are rejected (`403`). Missing files
+  return `404` JSON.
+- `offset` is a non-negative integer byte offset (default `0`). The response
+  body contains the raw bytes from `offset` to the current end of the file
+  (empty body at EOF).
+- Response headers: `Content-Type: application/x-ndjson; charset=utf-8`,
+  `X-Start-Offset` (byte offset of the first returned byte),
+  `X-End-Offset` (pass this as the next `offset`), `X-File-Size`, and
+  `Cache-Control: no-store`.
+- If `offset` is greater than the current file size (the file was truncated or
+  restarted), the server returns `X-Reset: 1`, starts again from byte `0`, and
+  sends the full current file. The dashboard detects this, clears its parsed
+  data, reparses from 0, and shows a brief reset notice.
+
+Server CLI flags: `--port <n>` (default `5174`), `--host <addr>` (default
+`127.0.0.1`), `--root <dir>` (default repository root), and `--help`. Trace
+paths must resolve inside the served root (the repository root by default), so
+use a relative `--record my-trace.jsonl` path or pass `--root` accordingly.
+Offline file-picker / drag-and-drop mode is unchanged and needs no server.
+
 ## File size hints
 
 - The `meta` line is roughly 12 KB (12,111 bytes with the 64×64 default island
