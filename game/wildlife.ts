@@ -1,7 +1,8 @@
-import type { Action, Located } from "../src/contracts.js";
+import type { Action, Located, Navigation, Point } from "../src/contracts.js";
 import { CYCLE, rainEnd } from "./environment.js";
 import { BAG_LIMITS, type Inventory } from "./items.js";
-import { bounded, fields, near, type Point } from "./survival.js";
+import { bounded, fields, near } from "./survival.js";
+import { timedPath, type TimedPath } from "./travel.js";
 
 const DEPART = 100, ARRIVE = 300, RETURN = 400, HOME = 600;
 const MATURE = 2, LIFESPAN = 12, POPULATION_LIMIT = 6;
@@ -17,6 +18,7 @@ interface Rabbit {
   hungry: boolean;
   target: number | null;
   ate: boolean;
+  anchor?: Point & { at: number };
 }
 
 interface Habitat {
@@ -40,10 +42,15 @@ function rabbit(serial: number, age: number): Rabbit {
 }
 
 function copy(state: Habitat): Habitat {
-  return { stock: state.stock.slice(), reserve: state.reserve, rabbits: state.rabbits.map(r => ({ ...r })) };
+  return { stock: state.stock.slice(), reserve: state.reserve,
+    rabbits: state.rabbits.map(r => ({ ...r, ...(r.anchor && { anchor: { ...r.anchor } }) })) };
 }
 
-function restore(saved: object, tick: number): Habitat {
+function traveling(phase: number) {
+  return (phase >= DEPART && phase < ARRIVE) || (phase >= RETURN && phase < HOME);
+}
+
+function restore(saved: object, tick: number, legacy: boolean): Habitat {
   const state = saved as Habitat;
   if (!fields(state, "stock", "reserve", "rabbits") || !bounded(state.reserve, 0, WARREN.capacity) ||
       !Array.isArray(state.stock) || state.stock.length !== PATCHES.length ||
@@ -56,11 +63,20 @@ function restore(saved: object, tick: number): Habitat {
   const maxSerial = 2 + Math.floor(tick / CYCLE) + Number(phase >= HOME);
   let previous = 0;
   for (const r of state.rabbits) {
-    if (!fields(r, "serial", "age", "hungry", "target", "ate") ||
+    const hasAnchor = !legacy && r && Object.hasOwn(r, "anchor");
+    if (!fields(r, "serial", "age", "hungry", "target", "ate", ...(hasAnchor ? ["anchor"] : [])) ||
         !bounded(r.serial, previous + 1, maxSerial) || !bounded(r.age, 0, LIFESPAN - 1) ||
         typeof r.hungry !== "boolean" || typeof r.ate !== "boolean" ||
         (away ? r.target === null || !bounded(r.target, 0, PATCHES.length - 1) : r.target !== null) ||
         (r.ate && (!away || phase < ARRIVE))) throw new Error("Invalid island rabbit");
+    if (hasAnchor) {
+      const p = r.anchor;
+      const start = tick - phase + (phase >= RETURN ? RETURN : DEPART);
+      if (!p || !fields(p, "x", "y", "at") || !traveling(phase) || !bounded(p.at, start, tick) ||
+          !Number.isFinite(p.x) || !Number.isFinite(p.y) || !near(p, WARREN, 125)) {
+        throw new Error("Invalid island rabbit route");
+      }
+    }
     previous = r.serial;
   }
   return copy(state);
@@ -79,6 +95,7 @@ function depart(state: Habitat, day: number) {
 
 function eat(state: Habitat) {
   for (const r of state.rabbits) {
+    delete r.anchor;
     const patch = r.target!;
     const remaining = state.stock[patch]!;
     if (remaining > 0) {
@@ -95,6 +112,7 @@ function settle(state: Habitat, day: number) {
     if (!r.ate && r.hungry) return false;
     r.hungry = !r.ate;
     r.target = null;
+    delete r.anchor;
     r.ate = false;
     return true;
   });
@@ -111,30 +129,88 @@ function settle(state: Habitat, day: number) {
   }
 }
 
-function position(r: Rabbit, phase: number, index: number): RabbitView {
-  const patch = r.target === null ? WARREN : PATCHES[r.target]!;
-  const travel = phase < DEPART || phase >= HOME ? 0 : phase < ARRIVE ? (phase - DEPART) / (ARRIVE - DEPART)
-    : phase < RETURN ? 1 : (HOME - phase) / (HOME - RETURN);
+function route(r: Rabbit, index: number, tick: number, map?: Navigation): TimedPath {
   const angle = index * Math.PI / 3;
+  function slot(site: Point) {
+    const point = { x: site.x + 10 * Math.cos(angle), y: site.y + 10 * Math.sin(angle) };
+    // A pre-habitat save may contain a chest right at this slot.
+    return map?.route(point, point).at(-1) ?? point;
+  }
+  const home = slot(WARREN);
+  if (r.target === null) return () => home;
+  const patch = slot(PATCHES[r.target]!);
+  const phase = tick % CYCLE;
+  if (!traveling(phase)) return () => patch;
+  const returning = phase >= RETURN;
+  const start = tick - phase + (returning ? RETURN : DEPART);
+  const end = tick - phase + (returning ? HOME : ARRIVE);
+  const from = r.anchor ?? (returning ? patch : home);
+  const goal = returning ? home : patch;
+  return timedPath(from, map?.route(from, goal) ?? [goal], r.anchor?.at ?? start, end);
+}
+
+function position(r: Rabbit, phase: number, { x, y }: Point): RabbitView {
   return {
     kind: "rabbit", id: "r" + r.serial, young: r.age < MATURE,
     hungry: phase >= ARRIVE && phase < HOME ? !r.ate : r.hungry,
     activity: r.target === null ? "rest" : phase >= RETURN ? "return" : r.ate ? "eat" : "forage",
-    x: WARREN.x + (patch.x - WARREN.x) * travel + 10 * Math.cos(angle),
-    y: WARREN.y + (patch.y - WARREN.y) * travel + 10 * Math.sin(angle),
+    x, y,
   };
 }
 
-export function createWildlife(seed: number, tick: number, saved?: object) {
+export function createWildlife(seed: number, tick: number, map: Navigation, saved?: object, legacy = false) {
   const state: Habitat = saved === undefined
     ? { reserve: 0, stock: PATCHES.map(p => p.capacity), rabbits: [rabbit(1, 3), rabbit(2, 2)] }
-    : restore(saved, tick);
+    : restore(saved, tick, legacy);
+  let locatedAt = -1;
+  let locations: RabbitView[] = [];
+  let paths: TimedPath[] | undefined;
+
+  // v6 animals followed straight lines. Preserve their progress on the first load.
+  if (legacy && traveling(tick % CYCLE)) {
+    state.rabbits.forEach((r, i) => {
+      const old = route(r, i, tick)(tick);
+      if (near(old, route(r, i, tick, map)(tick), 1e-9)) return;
+      const start = map.route(old, old).at(-1) ?? old;
+      r.anchor = { x: start.x, y: start.y, at: tick };
+    });
+  }
+
+  function locate(now: number) {
+    if (locatedAt !== now) {
+      const current = paths ??= state.rabbits.map((r, i) => route(r, i, now, map));
+      locations = state.rabbits.map((r, i) => position(r, now % CYCLE, current[i]!(now)));
+      locatedAt = now;
+    }
+    return locations;
+  }
+
+  function overlaps(now: number, center: Point, halfSize: number) {
+    return locate(now).some(p => Math.abs(p.x - center.x) < halfSize && Math.abs(p.y - center.y) < halfSize);
+  }
+
+  function setNavigation(now: number, next: Navigation) {
+    if (map === next) return;
+    // Save only the starting point of the remaining leg, never a generated route.
+    if (traveling(now % CYCLE)) {
+      const previous = locate(now);
+      state.rabbits.forEach((r, i) => {
+        const { x, y } = previous[i]!;
+        r.anchor = { x, y, at: now };
+      });
+    }
+    map = next;
+    paths = undefined;
+    locatedAt = -1;
+  }
 
   // Process only decision points in (from, to]. Movement between them is derived from time.
   function advance(from: number, to: number) {
     for (let day = Math.floor(from / CYCLE); day <= Math.floor(to / CYCLE); day++) {
       const start = day * CYCLE;
       const a = from - start, b = to - start;
+      if ((a < DEPART && b >= DEPART) || (a < ARRIVE && b >= ARRIVE) ||
+          (a < RETURN && b >= RETURN) || (a < HOME && b >= HOME)) paths = undefined;
       if (a < DEPART && b >= DEPART) depart(state, day);
       if (a < ARRIVE && b >= ARRIVE) eat(state);
       const rain = rainEnd(seed, day) - start;
@@ -177,13 +253,7 @@ export function createWildlife(seed: number, tick: number, saved?: object) {
 
   // Each client gets its own rows. Positions are identical for all observers in one frame.
   // Keep food outside this cache because actions can change it between steps.
-  let locatedAt = -1;
-  let locations: RabbitView[] = [];
   function nearby(now: number, observer: Point, radius: number): WildlifeView[] {
-    if (locatedAt !== now) {
-      locations = state.rabbits.map((r, i) => position(r, now % CYCLE, i));
-      locatedAt = now;
-    }
     const entries: WildlifeView[] = [];
     if (near(observer, WARREN, radius)) {
       entries.push({ ...WARREN, remaining: state.reserve, population: state.rabbits.length,
@@ -192,11 +262,11 @@ export function createWildlife(seed: number, tick: number, saved?: object) {
     PATCHES.forEach((site, i) => {
       if (near(observer, site, radius)) entries.push({ ...site, remaining: state.stock[i]! });
     });
-    for (const view of locations) {
+    for (const view of locate(now)) {
       if (near(observer, view, radius)) entries.push({ ...view });
     }
     return entries;
   }
 
-  return { act, advance, nearby, save: () => copy(state) };
+  return { act, advance, nearby, overlaps, setNavigation, save: () => copy(state) };
 }

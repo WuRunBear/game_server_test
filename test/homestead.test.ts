@@ -35,7 +35,7 @@ test("v2 saves keep the camp, existing inventories and partial needs interval", 
   };
   const migrated = start(1200, previous).save();
   assert.deepEqual(migrated, {
-    ...previous, version: 6, home, coast, pot, objects, wildlife,
+    ...previous, version: 7, home, coast, pot, objects, wildlife,
     players: previous.players.map(p => ({ ...p, warmth: 100, crab: 0 })),
   });
   assert.deepEqual(start(1200, migrated).save(), migrated);

@@ -8,7 +8,9 @@ import {
   type Game,
   type Gateway,
   type Move,
+  type Navigation,
   type PlayerView,
+  type Point,
   type Scenario,
   type SavedPlayer,
   type Snapshot,
@@ -19,8 +21,8 @@ type Session = {
   player: SavedPlayer;
   lastSeq: number;
   lastAction: number;
-  dx: number;
-  dy: number;
+  pending?: Move;
+  route?: { map: Navigation; destination: Point; steps: readonly Point[]; next: number };
 };
 
 function hashToken(token: string): string {
@@ -33,6 +35,22 @@ function clamp(value: number): number {
 
 function position({ id, x, y }: PlayerView): PlayerView {
   return { id, x, y };
+}
+
+function nextWaypoint(session: Session, map: Navigation, goal: Point): Point | undefined {
+  const { player } = session;
+  let plan = session.route;
+  if (!plan || plan.map !== map || plan.destination.x !== goal.x || plan.destination.y !== goal.y) {
+    const destination = { x: goal.x, y: goal.y };
+    plan = { map, destination, steps: map.route(position(player), destination), next: 0 };
+    session.route = plan;
+  }
+  while (plan.next < plan.steps.length) {
+    const step = plan.steps[plan.next]!;
+    if (step.x !== player.x || step.y !== player.y) return step;
+    plan.next++;
+  }
+  return undefined;
 }
 
 export class World implements Gateway {
@@ -91,7 +109,7 @@ export class World implements Gateway {
       player = saved;
     }
     this.positions.add(position(player));
-    this.online.set(player.id, { player, lastSeq: 0, lastAction: 0, dx: 0, dy: 0 });
+    this.online.set(player.id, { player, lastSeq: 0, lastAction: 0 });
     return { playerId: player.id, token };
   }
 
@@ -103,17 +121,13 @@ export class World implements Gateway {
   move(playerId: string, input: Move): boolean {
     const session = this.online.get(playerId);
     if (!session || !input) return false;
-    const { seq, x, y } = input;
-    if (
-      !Number.isSafeInteger(seq) || seq <= session.lastSeq ||
-      !Number.isFinite(x) || Math.abs(x) > 1 ||
-      !Number.isFinite(y) || Math.abs(y) > 1
-    ) return false;
-
-    const scale = (SPEED * TICK_MS) / 1000 / Math.max(1, Math.hypot(x, y));
+    const { seq, x, y, toward } = input;
+    if (!Number.isSafeInteger(seq) || seq <= session.lastSeq || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    if (toward === true) {
+      if (x < 0 || y < 0 || x > WORLD_SIZE || y > WORLD_SIZE) return false;
+    } else if (toward !== undefined || Math.abs(x) > 1 || Math.abs(y) > 1) return false;
     session.lastSeq = seq;
-    session.dx = x * scale;
-    session.dy = y * scale;
+    session.pending = toward ? { seq, x, y, toward } : { seq, x, y };
     return true;
   }
 
@@ -160,19 +174,40 @@ export class World implements Gateway {
     this.tick = to;
   }
 
+  private moveOneStep(session: Session, map: Navigation | undefined): void {
+    const { player, pending } = session;
+    if (session.route && session.route.map !== map) delete session.route;
+    if (!pending) return;
+    delete session.pending;
+    const game = this.game?.instance;
+    const from = position(player);
+    const scale = game?.movementScale?.(this.tick, from) ?? 1;
+    const budget = SPEED * TICK_MS / 1000 * (Number.isFinite(scale) ? Math.max(0, Math.min(1, scale)) : 0);
+    let goal: Point;
+    if (pending.toward) {
+      // Only the final request in a tick can trigger a route search. Never skip a corner.
+      const step = map ? nextWaypoint(session, map, pending) : pending;
+      if (!step) return;
+      const dx = step.x - from.x, dy = step.y - from.y;
+      const distance = Math.hypot(dx, dy);
+      goal = distance <= budget ? step : {
+        x: from.x + dx * (budget / distance), y: from.y + dy * (budget / distance),
+      };
+    } else {
+      delete session.route;
+      const factor = budget / Math.max(1, Math.hypot(pending.x, pending.y));
+      goal = { x: clamp(from.x + pending.x * factor), y: clamp(from.y + pending.y * factor) };
+    }
+    const end = map?.clip(from, goal) ?? goal;
+    player.x = clamp(end.x);
+    player.y = clamp(end.y);
+    this.positions.move(player.id, position(player));
+  }
+
   step(): number {
     this.tick++;
-    for (const session of this.online.values()) {
-      const { player, dx, dy } = session;
-      if (!dx && !dy) continue;
-      const scale = this.game?.instance.movementScale?.(this.tick, position(player)) ?? 1;
-      const allowed = Number.isFinite(scale) ? Math.max(0, Math.min(1, scale)) : 0;
-      player.x = clamp(player.x + dx * allowed);
-      player.y = clamp(player.y + dy * allowed);
-      this.positions.move(player.id, position(player));
-      session.dx = 0;
-      session.dy = 0;
-    }
+    const map = this.game?.instance.navigation?.();
+    for (const session of this.online.values()) this.moveOneStep(session, map);
     this.game?.instance.step(this.tick, this.positions.all());
     return this.tick;
   }

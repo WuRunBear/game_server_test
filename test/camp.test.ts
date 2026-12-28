@@ -80,7 +80,7 @@ test("v3 keeps plants and water while v4 rejects invalid inventory, extra portio
     home: { built: 4, rain: 145, plot: { plantedAt: 0, unpicked: 2 } },
   };
   const valid = start(1500, old).save();
-  assert.deepEqual(valid, { ...old, version: 6, coast, pot, players, objects, wildlife: start(1500).save().wildlife });
+  assert.deepEqual(valid, { ...old, version: 7, coast, pot, players, objects, wildlife: start(1500).save().wildlife });
   for (const invalid of [
     { ...valid, coast: null }, { ...valid, coast: { remaining: 4 } },
     { ...valid, players: players.map(p => ({ ...p, crab: 2 })) },

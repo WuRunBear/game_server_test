@@ -40,9 +40,9 @@ function parseMessage(text: string): Message | undefined {
     };
     return fields === Object.keys(message).length ? message : undefined;
   }
-  if (type === "move" && fields === 4 &&
+  if ((type === "move" || type === "toward") && fields === 4 &&
       typeof seq === "number" && typeof x === "number" && typeof y === "number") {
-    return { type, input: { seq, x, y } };
+    return { type: "move", input: { seq, x, y, ...(type === "toward" && { toward: true }) } };
   }
   if (type === "act" && typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0 && isIdentifier(name)) {
     if (target !== undefined && !isIdentifier(target)) return undefined;

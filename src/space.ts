@@ -1,6 +1,5 @@
-import { WORLD_SIZE, type Located } from "./contracts.js";
+import { WORLD_SIZE, type Located, type Point } from "./contracts.js";
 
-type Point = Pick<Located, "x" | "y">;
 const CELL_SIZE = 64;
 const COLUMNS = Math.floor(WORLD_SIZE / CELL_SIZE) + 1;
 

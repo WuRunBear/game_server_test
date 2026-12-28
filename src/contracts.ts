@@ -6,6 +6,8 @@ export interface Move {
   seq: number;
   x: number;
   y: number;
+  /** x/y denote a destination for this step, rather than a direction. */
+  toward?: true;
 }
 
 export interface Action {
@@ -15,10 +17,20 @@ export interface Action {
   item?: string;
 }
 
-export interface Located {
-  id: string;
+export interface Point {
   x: number;
   y: number;
+}
+
+export interface Located extends Point {
+  id: string;
+}
+
+export interface Navigation {
+  /** Stop a single movement segment at first contact. */
+  clip(from: Point, to: Point): Point;
+  /** Ordered waypoints including the reachable destination, or [] when unreachable. */
+  route(from: Point, goal: Point): readonly Point[];
 }
 
 export type PlayerView = Located;
@@ -71,6 +83,8 @@ export interface Game {
   createPlayer(playerId: string): void;
   /** Fraction of the world's movement budget allowed at the start of this step. */
   movementScale?(tick: number, player: PlayerView): number;
+  /** Return the same immutable map until a change invalidates planned routes. */
+  navigation?(): Navigation;
   step(tick: number, online: readonly PlayerView[]): void;
   /** Equivalent to empty steps in (from, to]. Omit to pause during downtime. */
   advanceEmpty?(from: number, to: number): void;

@@ -1,4 +1,4 @@
-import type { PlayerView } from "../src/contracts.js";
+import type { PlayerView, Point } from "../src/contracts.js";
 import { CYCLE, DAY, terrainAt, weatherAt } from "./environment.js";
 import { emptyInventory } from "./items.js";
 
@@ -11,7 +11,6 @@ export function survivor(id: string, deaths = 0) {
 }
 
 export type Survivor = ReturnType<typeof survivor>;
-export type Point = { x: number; y: number };
 
 export function near(player: Point, target: Point, radius = RANGE): boolean {
   return Math.hypot(player.x - target.x, player.y - target.y) <= radius;

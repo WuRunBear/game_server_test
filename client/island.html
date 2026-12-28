@@ -404,7 +404,7 @@ $('login').onsubmit = event => {
           if(action?.name==='dismantle'&&action.target===boxId) selectPage(true);
           return notify(action?.done||'完成');
         }
-        if(action?.target==='chest'&&msg.code==='occupied') return notify('离设施、资源和其他木箱都要超过 24。',true);
+        if(action?.target==='chest'&&msg.code==='occupied') return notify('请避开野兔，离设施、资源和木箱超过 24 单位。',true);
         if(action?.target==='chest'&&msg.code==='not_on_land') return notify('这里涨潮时会淹水，请到更靠岛内的陆地。',true);
         if(action?.name==='withdraw'&&msg.code==='no_item') return notify('箱里没有这种物品了。',true);
         if(action?.name==='feed'&&msg.code==='no_food') return notify('需要一份浆果才能给兔窝添粮。',true);
@@ -487,19 +487,36 @@ function approach(action) {
   if (!node) return notify('没有找到这个地点',true);
   goTo(node,names[node.id],()=>perform(action));
 }
+function towardGoal() {
+  const {x,y}=target;
+  if (!game.navigation) return walk((x-me.x)/5,(y-me.y)/5);
+  if (target.sentAt===snapshot.tick) return;
+  // 绕行可能暂时远离终点，只有服务端坐标连续一秒没动才停下。
+  if (!target.position||distance(target.position)>.001) {
+    target.position={x:me.x,y:me.y,tick:snapshot.tick};
+  } else if (snapshot.tick-target.position.tick>=20) {
+    const half=game.navigation.chestHalfSize;
+    const blocked=chests.some(box=>Math.abs(box.x-x)<=half&&Math.abs(box.y-y)<=half);
+    target=null;
+    return notify(blocked?'木箱占着这个位置，已停在箱边。':'这里暂时过不去，试试点附近的空地。');
+  }
+  target.sentAt=snapshot.tick;
+  send({type:'toward',seq:++moveSeq,x,y});
+}
 function drive() {
   if (!me||scene.inert) return;
   if (keys.size) {
     let x=0,y=0; for (const code of keys) {x+=moves[code][0]; y+=moves[code][1];}
     if (x||y) walk(x,y);
   } else if (target) {
-    const {x,y,arrive,entityId}=target;
+    const {arrive,entityId}=target;
     if (entityId&&!snapshot.entities?.some(e=>e.id===entityId)) {
       target=null; return notify(errors.not_found,true);
     }
-    if (distance(target)<=(arrive?game.range-2:.3)) {
+    const remaining=distance(target);
+    if (remaining<=(arrive?game.range-2:.3)) {
       target=null; if (arrive) arrive();
-    } else walk((x-me.x)/5,(y-me.y)/5);
+    } else towardGoal();
   }
 }
 function hidePack() {
@@ -798,7 +815,7 @@ function updateHUD() {
   else if (p.berries<3) todo=getFruit;
   else todo=[projects.rest,'回营地，守住火光'];
   suggested=todo[0];
-  text('hint',target?'前往'+(target.label||'目的地')+'，点此停下':todo[1]);
+  text('hint',target?'自动前往'+(target.label||'目的地')+'，点此停下':todo[1]);
   actions.forEach((a,i)=>$('action'+i).classList.toggle('next',a===suggested));
   for (const id of ['garden','shelter']) $(id+'Task').classList.toggle('next',taskAt(id)===suggested);
   $('crabTask').classList.toggle('next',suggested===projects.catch);
@@ -1377,9 +1394,25 @@ function frame(time) {
     glow.addColorStop(0,'#ffe054ea');glow.addColorStop(1,'#ffae2600');g.fillStyle=glow;
     g.fillRect(camp.x-40,camp.y-40,80,80);
   }
+  const half=game?.navigation?.chestHalfSize;
+  if(half) {
+    g.save();g.fillStyle='#7140255c';g.strokeStyle='#ffe39a';g.lineWidth=1;
+    for(const box of chests) {
+      g.fillRect(box.x-half,box.y-half,2*half,2*half);
+      g.strokeRect(box.x-half,box.y-half,2*half,2*half);
+    }
+    g.restore();
+  }
   if(target) {
-    g.beginPath();g.setLineDash([2,3]);g.moveTo(me.x,me.y);g.lineTo(target.x,target.y);
-    g.strokeStyle='#156659';g.lineWidth=1.4;g.stroke();g.setLineDash([]);
+    g.beginPath();
+    if(game.navigation) {
+      g.arc(target.x,target.y,6+Math.sin(t*5),0,tau);
+      g.strokeStyle='#fffbe5';
+    } else {
+      g.setLineDash([2,3]);g.moveTo(me.x,me.y);g.lineTo(target.x,target.y);
+      g.strokeStyle='#156659';
+    }
+    g.lineWidth=1.4;g.stroke();g.setLineDash([]);
     oval(target.x,target.y,3,3,'#ff6845');
   }
   for(const n of nodes) drawSite(n,t);

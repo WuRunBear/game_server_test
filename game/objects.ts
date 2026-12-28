@@ -1,8 +1,9 @@
-import type { Action, Located, PlayerView } from "../src/contracts.js";
+import type { Action, Located, PlayerView, Point } from "../src/contracts.js";
 import { EntitySpace } from "../src/space.js";
+import { SquareObstacles } from "../src/navigation.js";
 import { permanentLand, terrainAt } from "./environment.js";
 import { BAG_LIMITS, ITEMS, emptyInventory, isItem, quantity, type Inventory, type Item } from "./items.js";
-import { RANGE, bounded, fields, near, type Point } from "./survival.js";
+import { RANGE, bounded, fields, near } from "./survival.js";
 
 export const VIEW_RADIUS = 160;
 const LOCAL_LIMIT = 32;
@@ -10,6 +11,7 @@ const OBJECT_LIMIT = 4096;
 const CLEARANCE = 24;
 const CHEST_COST = 2;
 const CHEST_CAPACITY = 8;
+export const CHEST_HALF_SIZE = 8;
 
 interface Drop extends Located {
   kind: "drop";
@@ -55,6 +57,15 @@ function validEntry(entry: WorldObject, nextId: number): boolean {
 export function createObjects(fixed: readonly Point[], saved?: object, reserved: readonly Point[] = []) {
   const space = new EntitySpace<WorldObject>();
   let nextId = 1;
+  let layout: SquareObstacles | undefined;
+
+  function navigation() {
+    if (!layout) {
+      const boxes = space.all().filter(e => e.kind === "chest").map(({ x, y }) => ({ x, y }));
+      layout = new SquareObstacles(boxes, CHEST_HALF_SIZE);
+    }
+    return layout;
+  }
 
   function occupied(at: Point): boolean {
     return fixed.some(site => near(at, site, CLEARANCE)) ||
@@ -99,7 +110,10 @@ export function createObjects(fixed: readonly Point[], saved?: object, reserved:
     space.add(entry);
     nextId++;
     if (entry.kind === "drop") bag[entry.item]--;
-    else bag.wood -= CHEST_COST;
+    else {
+      bag.wood -= CHEST_COST;
+      layout = undefined;
+    }
     return "ok";
   }
 
@@ -141,11 +155,13 @@ export function createObjects(fixed: readonly Point[], saved?: object, reserved:
     if (bag.wood + CHEST_COST > BAG_LIMITS.wood) return "bag_full";
     space.remove(entity.id);
     bag.wood += CHEST_COST;
+    layout = undefined;
     return "ok";
   }
 
   return {
     act,
+    navigation,
     nearby: (observer: PlayerView, radius: number) => space.nearby(observer, radius).map(e => visible(observer, e)),
     save: () => ({ nextId, entries: space.all() }),
   };

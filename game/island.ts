@@ -1,13 +1,13 @@
-import type { Scenario } from "../src/contracts.js";
+import type { Point, Scenario } from "../src/contracts.js";
 import { CYCLE, DAY, terrainAt, tideAt, weatherAt, weatherSeed } from "./environment.js";
 import { createHomestead, GARDEN, SHELTER } from "./homestead.js";
 import { createCamp } from "./camp.js";
 import { createCoast, SITE as CRAB_SITE } from "./coast.js";
 import { BAG_LIMITS } from "./items.js";
-import { createObjects, VIEW_RADIUS } from "./objects.js";
+import { CHEST_HALF_SIZE, createObjects, VIEW_RADIUS } from "./objects.js";
 import { createWildlife, WILDLIFE_SITES } from "./wildlife.js";
 import {
-  CAMP, INTERVAL, RANGE, bounded, fields, live, near, survivor, type Point, type Survivor,
+  CAMP, INTERVAL, RANGE, bounded, fields, live, near, survivor, type Survivor,
 } from "./survival.js";
 
 const REGROW = 100;
@@ -32,7 +32,7 @@ function restore(saved: object, tick: number, players: Map<string, Survivor>, no
     version: number; players: Survivor[]; nodes: Stock[]; camp?: object; home?: object; coast?: object; pot?: object;
     objects?: object; wildlife?: object;
   };
-  if (!bounded(state?.version, 1, 6)) throw new Error("Invalid island version");
+  if (!bounded(state?.version, 1, 7)) throw new Error("Invalid island version");
   const { version } = state;
   const rootKeys = ["version", "players", "nodes"];
   const keys = ["id", "hunger", "thirst", "health", "berries", "elapsed"];
@@ -107,7 +107,7 @@ export const island = {
     const home = createHomestead(seed, tick, state?.home);
     const coast = createCoast(tick, state?.coast);
     const objects = createObjects([...nodes, CAMP, SHELTER, GARDEN, CRAB_SITE], state?.objects, WILDLIFE_SITES);
-    const wildlife = createWildlife(seed, tick, state?.wildlife);
+    const wildlife = createWildlife(seed, tick, objects.navigation(), state?.wildlife, state?.version === 6);
 
     function advanceEmpty(from: number, to: number): void {
       if (from !== tick || !Number.isSafeInteger(to) || to < from) throw new Error("Invalid island time range");
@@ -126,6 +126,7 @@ export const island = {
 
     return {
       createPlayer,
+      navigation: objects.navigation,
       viewRadius: VIEW_RADIUS,
       nearby(observer, radius) {
         return [...objects.nearby(observer, radius), ...wildlife.nearby(tick, observer, radius)];
@@ -148,7 +149,14 @@ export const island = {
       },
       act(tick, player, action) {
         const p = getPlayer(player.id);
-        const result = objects.act(tick, player, action, p) ?? wildlife.act(player, action, p) ??
+        if (action.name === "build" && action.target === "chest" &&
+            wildlife.overlaps(tick, player, CHEST_HALF_SIZE)) return "occupied";
+        const objectResult = objects.act(tick, player, action, p);
+        if (objectResult !== undefined) {
+          if (objectResult === "ok") wildlife.setNavigation(tick, objects.navigation());
+          return objectResult;
+        }
+        const result = wildlife.act(player, action, p) ??
           home.act(tick, player, action, p) ?? camp.act(tick, player, action, p);
         if (result !== undefined) return result;
         const { name, target } = action;
@@ -182,6 +190,7 @@ export const island = {
         const day = elapsed < DAY;
         return {
           nodes: nodes.map(node => ({ ...node })),
+          navigation: { chestHalfSize: CHEST_HALF_SIZE },
           range: RANGE,
           weather: weatherAt(seed, tick),
           tide: tideAt(tick),
@@ -198,7 +207,7 @@ export const island = {
       },
       save() {
         return {
-          version: 6,
+          version: 7,
           wildlife: wildlife.save(),
           objects: objects.save(),
           home: home.save(),

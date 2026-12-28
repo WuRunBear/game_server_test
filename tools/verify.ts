@@ -91,7 +91,18 @@ async function joinIsland(port: number, previous?: Identity) {
       do { ({ x, y } = position((await state()).snapshot)); } while (x === fromX && y === fromY);
     }
   }
-  return { ...hello, socket, state, act, perform, walkTo, startX: x };
+  async function toward(goalX: number, goalY: number) {
+    const steps = [];
+    while (x !== goalX || y !== goalY) {
+      const fromX = x, fromY = y;
+      send({ type: "toward", seq: ++seq, x: goalX, y: goalY });
+      do { ({ x, y } = position((await state()).snapshot)); } while (x === fromX && y === fromY);
+      steps.push({ x, y });
+      assert(steps.length <= 24, "绕行未能到达终点");
+    }
+    return steps;
+  }
+  return { ...hello, socket, state, act, perform, walkTo, toward, startX: x };
 }
 
 async function race([one, two]: Team, target: "bush" | "garden") {
@@ -305,7 +316,9 @@ async function stockpile([a, b]: Team): Promise<Team> {
   const saved = entity(builder.snapshot);
   assert(saved?.kind === "chest" && saved.id === chest.id && saved.used === 1);
   assert.deepEqual(saved.contents, [{ item: "berries", count: 1 }]);
-  await visitor.walkTo(400, 485);
+  const around = await visitor.toward(400, 500);
+  assert(around.some(p => Math.abs(p.x - 400) >= 8));
+  assert(around.every(p => Math.abs(p.x - 400) >= 8 || Math.abs(p.y - 485) >= 8));
   const taken = await visitor.perform("withdraw", chest.id, "berries");
   assert.equal((await visitor.state(taken)).self.berries, visitor.self.berries + 1);
   assert.equal((await builder.act("withdraw", chest.id, "berries")).code, "no_item");
@@ -313,7 +326,9 @@ async function stockpile([a, b]: Team): Promise<Team> {
   const end = await visitor.state(dismantled);
   assert.equal(end.self.wood, 2);
   assert.equal(entity(end.snapshot), undefined);
-  console.log("重启后 B 取走浆果，A 无法重复领取。B 拆除空箱，收回两份木柴。");
+  const back = await visitor.toward(400, 450);
+  assert(back.every(p => p.x === 400) && back.some(p => p.y === 485));
+  console.log("重启后 B 绕到箱后取走浆果，A 无法重复领取。B 拆箱收回两份木柴，沿直线走回浮木堆。");
   return [builder, visitor];
 }
 

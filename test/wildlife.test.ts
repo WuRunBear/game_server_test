@@ -105,7 +105,7 @@ test("v5 chests survive new habitat sites while new construction must respect th
   ] };
   const upgraded = start(350, v5);
   assert.deepEqual(upgraded.save().objects, v5.objects);
-  assert.equal(upgraded.save().version, 6);
+  assert.equal(upgraded.save().version, 7);
   assert.deepEqual(start(350, upgraded.save()).save(), upgraded.save());
   assert.equal(upgraded.act(350, nest, { seq: 1, name: "withdraw", target: "e1", item: "berries" }), "ok");
   const prepared = start().save();
