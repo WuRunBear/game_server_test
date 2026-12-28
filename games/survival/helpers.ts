@@ -42,6 +42,7 @@ import {
   boarMinPerDay,
   CORPSE_TTL_TICKS,
   ENEMY_DEFS,
+  FISH_CATCH_CHANCE,
   isEnemyKind,
   PLAYER_RESPAWN_TICKS,
   RABBIT_MIN_PLAYER_DISTANCE,
@@ -129,6 +130,7 @@ export function getCooldowns(world: World, eid: EntityId): ActionCooldownsCompon
       drinkReadyTick: 0,
       gatherReadyTick: 0,
       portalReadyTick: 0,
+      fishReadyTick: 0,
     };
   }
   return {
@@ -136,6 +138,7 @@ export function getCooldowns(world: World, eid: EntityId): ActionCooldownsCompon
     drinkReadyTick: isFiniteNumber(current.drinkReadyTick) ? current.drinkReadyTick : 0,
     gatherReadyTick: isFiniteNumber(current.gatherReadyTick) ? current.gatherReadyTick : 0,
     portalReadyTick: isFiniteNumber(current.portalReadyTick) ? current.portalReadyTick : 0,
+    fishReadyTick: isFiniteNumber(current.fishReadyTick) ? current.fishReadyTick : 0,
   };
 }
 
@@ -885,6 +888,17 @@ export function spawnEnemy(
 export function deterministicWanderDirection(eid: EntityId, tick: number): Vec2 {
   const angle = (hash32(eid, tick, MAP_SEED) / 4294967296) * Math.PI * 2;
   return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+const FISH_ROLL_SALT = 0xf15a7;
+
+/**
+ * Deterministic fishing catch roll for an attempt tick and player entity id:
+ * hash32(tick, entityId, fixed salt) / 2^32 < FISH_CATCH_CHANCE. Same tick and
+ * entity always agree; different ticks vary.
+ */
+export function fishCatchSucceeds(tick: number, entityId: EntityId): boolean {
+  return hash32(tick, entityId, FISH_ROLL_SALT) / 4294967296 < FISH_CATCH_CHANCE;
 }
 
 // ---------------------------------------------------------------------------

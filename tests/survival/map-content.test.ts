@@ -333,6 +333,31 @@ describe("survival content", () => {
       attack: 12,
       maxDurability: 50,
     });
+    expect(ITEMS.raw_fish).toMatchObject({
+      label: "生鱼",
+      stack: 10,
+      kind: "food",
+      hunger: 15,
+      health: -3,
+      spoilTicks: 600,
+      spoilInto: "rotten",
+    });
+    expect(ITEMS.cooked_fish).toMatchObject({
+      label: "烤鱼",
+      stack: 10,
+      kind: "food",
+      hunger: 35,
+      health: 8,
+      spoilTicks: 1200,
+      spoilInto: "rotten",
+    });
+    expect(ITEMS.fishing_rod).toMatchObject({
+      label: "鱼竿",
+      stack: 1,
+      kind: "tool",
+      toolType: "fishing",
+      maxDurability: 40,
+    });
     expect(ITEMS.campfire).toMatchObject({
       label: "篝火",
       stack: 3,
@@ -358,13 +383,19 @@ describe("survival content", () => {
       placeKind: "bed",
     });
 
-    expect(RECIPES).toHaveLength(7);
+    expect(RECIPES).toHaveLength(9);
     const recipe = (id: string) => RECIPES.find((r) => r.id === id);
     expect(recipe("axe")?.inputs).toEqual({ wood: 2, stone: 1 });
     expect(recipe("spear")?.inputs).toEqual({ wood: 2, stone: 1 });
     expect(recipe("campfire")?.inputs).toEqual({ wood: 3, stone: 2 });
     expect(recipe("cooked_meat")?.inputs).toEqual({ raw_meat: 1 });
     expect(recipe("cooked_meat")?.station).toBe("campfire");
+    expect(recipe("fishing_rod")?.label).toBe("鱼竿");
+    expect(recipe("fishing_rod")?.inputs).toEqual({ wood: 3, stone: 1 });
+    expect(recipe("fishing_rod")?.station).toBeUndefined();
+    expect(recipe("cooked_fish")?.label).toBe("烤鱼");
+    expect(recipe("cooked_fish")?.inputs).toEqual({ raw_fish: 1 });
+    expect(recipe("cooked_fish")?.station).toBe("campfire");
     expect(recipe("chest")?.label).toBe("箱子");
     expect(recipe("chest")?.inputs).toEqual({ wood: 4 });
     expect(recipe("wall")?.label).toBe("木墙");
@@ -399,6 +430,31 @@ describe("survival content", () => {
     expect(payload.items.rotten).toMatchObject({ label: "腐肉", stack: 10, kind: "food" });
     expect(payload.items.axe?.maxDurability).toBe(80);
     expect(payload.items.spear?.maxDurability).toBe(50);
+    expect(payload.items.fishing_rod).toMatchObject({
+      label: "鱼竿",
+      stack: 1,
+      kind: "tool",
+      toolType: "fishing",
+      maxDurability: 40,
+    });
+    expect(payload.items.raw_fish).toMatchObject({
+      label: "生鱼",
+      stack: 10,
+      kind: "food",
+      hunger: 15,
+      health: -3,
+      spoilTicks: 600,
+      spoilInto: "rotten",
+    });
+    expect(payload.items.cooked_fish).toMatchObject({
+      label: "烤鱼",
+      stack: 10,
+      kind: "food",
+      hunger: 35,
+      health: 8,
+      spoilTicks: 1200,
+      spoilInto: "rotten",
+    });
     expect(payload.items.chest).toMatchObject({
       label: "箱子",
       stack: 5,
@@ -424,6 +480,15 @@ describe("survival content", () => {
       berry: 2,
     });
     expect(payload.recipes.find((r) => r.id === "cooked_meat")?.station).toBe("campfire");
+    expect(payload.recipes.find((r) => r.id === "fishing_rod")?.inputs).toEqual({
+      wood: 3,
+      stone: 1,
+    });
+    expect(payload.recipes.find((r) => r.id === "fishing_rod")?.station).toBeUndefined();
+    expect(payload.recipes.find((r) => r.id === "cooked_fish")?.inputs).toEqual({
+      raw_fish: 1,
+    });
+    expect(payload.recipes.find((r) => r.id === "cooked_fish")?.station).toBe("campfire");
     expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
   });
 
@@ -432,7 +497,7 @@ describe("survival content", () => {
     expect(Object.keys(payload.commands).sort()).toEqual(
       Object.keys(survivalCommands).sort(),
     );
-    expect(Object.keys(payload.commands)).toHaveLength(15);
+    expect(Object.keys(payload.commands)).toHaveLength(16);
     for (const [name, entry] of Object.entries(payload.commands)) {
       expect(typeof entry.description, `${name} description`).toBe("string");
       expect(entry.description.length).toBeGreaterThan(0);
@@ -456,7 +521,17 @@ describe("survival content", () => {
       "slot",
       "target",
     ]);
-    for (const name of ["sethome", "deconstruct", "drink", "attack", "refuel", "loot"]) {
+    expect(payload.commands.fish?.description).toMatch(/[\u4e00-\u9fff]/);
+    expect(payload.commands.fish?.payload).toBeUndefined();
+    for (const name of [
+      "sethome",
+      "deconstruct",
+      "drink",
+      "attack",
+      "refuel",
+      "loot",
+      "fish",
+    ]) {
       expect(payload.commands[name]?.payload, `${name} has no payload hints`).toBeUndefined();
     }
     // Commands are fresh copies on every build.

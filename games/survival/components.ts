@@ -128,6 +128,7 @@ export interface ActionCooldownsComponent {
   drinkReadyTick: number;
   gatherReadyTick: number;
   portalReadyTick: number;
+  fishReadyTick: number;
 }
 
 export interface EnemyBrainComponent {

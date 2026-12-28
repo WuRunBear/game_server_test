@@ -38,6 +38,8 @@ import {
   DRINK_COOLDOWN_TICKS,
   DRINK_RANGE,
   DRINK_THIRST_RESTORE,
+  FISH_COOLDOWN_TICKS,
+  FISH_WATER_RANGE,
   FIST_DAMAGE,
   GATHER_COOLDOWN_TICKS,
   GATHER_RANGE,
@@ -56,6 +58,7 @@ import {
 } from "./content.js";
 import {
   emitNotice,
+  fishCatchSucceeds,
   getCooldowns,
   getEquipment,
   getInventory,
@@ -380,8 +383,10 @@ export const useCommand: CommandHandler = (ctx, session, payload) => {
 
   if (def.kind === "tool") {
     const equipment = actor.equipment;
+    // Equipment.tool stores the equipped tool's item id (e.g. "axe",
+    // "fishing_rod"), matching gather/fish tool checks and durability wear.
     ctx.world.setComponent(actor.eid, Equipment, {
-      tool: def.toolType ?? def.id,
+      tool: def.id,
       weapon: equipment.weapon,
     });
     emitNotice(ctx, session.sessionId, "info", `装备了${def.label}`);
@@ -937,6 +942,64 @@ export const drinkCommand: CommandHandler = (ctx, session, payload) => {
 };
 
 // ---------------------------------------------------------------------------
+// fish {}
+// ---------------------------------------------------------------------------
+
+export const fishCommand: CommandHandler = (ctx, session, payload) => {
+  if (payload !== undefined && payload !== null && !isPlainObject(payload)) return;
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+
+  const hasRod = actor.inventory.slots.some((slot) => slot?.itemId === "fishing_rod");
+  if (actor.equipment.tool !== "fishing_rod" || !hasRod) {
+    emitNotice(ctx, session.sessionId, "warn", "需要装备鱼竿");
+    return;
+  }
+
+  const cooldowns = getCooldowns(ctx.world, actor.eid);
+  if (ctx.tick < cooldowns.fishReadyTick) {
+    emitNotice(ctx, session.sessionId, "warn", "还在等待鱼儿上钩");
+    return;
+  }
+
+  const map = resolveSpaceMap(actor.transform.space);
+  if (!hasWaterWithin(map, actor.transform.x, actor.transform.y, FISH_WATER_RANGE)) {
+    emitNotice(ctx, session.sessionId, "warn", "附近没有可钓鱼的水域");
+    return;
+  }
+
+  // Dry-run inventory capacity before consuming cooldown or durability.
+  if (addItem(actor.inventory, "raw_fish", 1, ctx.tick) === null) {
+    emitNotice(ctx, session.sessionId, "warn", "背包已满");
+    return;
+  }
+
+  // Cooldown and rod wear apply to both successful and failed casts.
+  setCooldowns(ctx.world, actor.eid, {
+    fishReadyTick: ctx.tick + FISH_COOLDOWN_TICKS,
+  });
+  wearEquippedItem(ctx, session.sessionId, actor.eid, "fishing_rod", "tool");
+
+  if (fishCatchSucceeds(ctx.tick, actor.eid)) {
+    const inventory = getInventory(ctx.world, actor.eid);
+    const withFish = addItem(inventory, "raw_fish", 1, ctx.tick);
+    if (withFish !== null) {
+      ctx.world.setComponent(actor.eid, Inventory, withFish);
+    }
+    emitNotice(ctx, session.sessionId, "info", "钓到了 生鱼！");
+    ctx.emitAll("fish", {
+      entityId: actor.eid,
+      success: true,
+      itemId: "raw_fish",
+      count: 1,
+    });
+  } else {
+    emitNotice(ctx, session.sessionId, "info", "没有鱼儿上钩");
+    ctx.emitAll("fish", { entityId: actor.eid, success: false });
+  }
+};
+
+// ---------------------------------------------------------------------------
 // attack {}
 // ---------------------------------------------------------------------------
 
@@ -1023,5 +1086,6 @@ export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
   refuel: refuelCommand,
   loot: lootCommand,
   attack: attackCommand,
+  fish: fishCommand,
   say: sayCommand,
 };

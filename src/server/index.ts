@@ -1,5 +1,13 @@
 export type { ClientConnection } from "./connection.js";
 export {
+  DEFAULT_MAX_BUFFERED_BYTES,
+  WS_OPEN_STATE,
+  sendWithBackpressure,
+  type BackpressureOptions,
+  type BackpressureSocket,
+  type SendOutcome,
+} from "./backpressure.js";
+export {
   createTokenAuthenticator,
   type AuthRequest,
   type AuthResult,

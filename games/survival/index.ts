@@ -268,7 +268,13 @@ function spawnPlayerEntity(world: World, session: SessionInfo): number {
       [Intent, { dx: 0, dy: 0 }],
       [
         ActionCooldowns,
-        { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0, portalReadyTick: 0 },
+        {
+          attackReadyTick: 0,
+          drinkReadyTick: 0,
+          gatherReadyTick: 0,
+          portalReadyTick: 0,
+          fishReadyTick: 0,
+        },
       ],
     ],
   });

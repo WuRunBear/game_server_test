@@ -20,6 +20,8 @@
  *   MAX_COMMANDS_PER_TICK    per-participant command budget per tick (default 8)
  *   MAX_CONNECTIONS          max concurrent WebSocket connections (0 = unlimited, default 0)
  *   HEARTBEAT_INTERVAL_MS    WebSocket ping interval; 0 disables dead-client detection (default 30000)
+ *   MAX_BUFFERED_BYTES       max queued outbound bytes per client before the socket is
+ *                            terminated; 0 disables (default 2097152)
  *   OPS_PORT                 HTTP ops port; -1 disables, 0 picks an ephemeral port (default 3001)
  *   OPS_HOST                 HTTP ops bind host (default 127.0.0.1)
  *   ADMIN_TOKEN              optional bearer token enabling admin endpoints
@@ -61,6 +63,7 @@ import { AccountService, createAccountAuthenticator } from "./server/accounts.js
 import { createTokenAuthenticator, type Authenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
+import { DEFAULT_MAX_BUFFERED_BYTES } from "./server/backpressure.js";
 import { WorldGateway, type WorldGatewayAddress } from "./server/world-gateway.js";
 import { WorldManager, type ManagedWorldEntry } from "./server/world-manager.js";
 import { WsGateway } from "./server/ws-gateway.js";
@@ -91,6 +94,16 @@ function envNumber(name: string, fallback: number): number {
   const parsed = Number(raw);
   if (Number.isNaN(parsed)) throw new Error(`Invalid ${name}: ${raw}`);
   return parsed;
+}
+
+function parseMaxBufferedBytes(): number {
+  const value = envInt("MAX_BUFFERED_BYTES", DEFAULT_MAX_BUFFERED_BYTES);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(
+      `Invalid MAX_BUFFERED_BYTES: ${String(process.env.MAX_BUFFERED_BYTES)} (expected a non-negative integer; 0 disables)`,
+    );
+  }
+  return value;
 }
 
 function parseOfflineCatchUp(raw: string | undefined): boolean {
@@ -243,6 +256,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
   const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
+  const maxBufferedBytes = parseMaxBufferedBytes();
   const opsPort = parseOpsPort(process.env.OPS_PORT);
   const opsHost = process.env.OPS_HOST ?? "127.0.0.1";
   if (opsHost.length === 0) throw new Error("Invalid OPS_HOST: must be non-empty");
@@ -290,6 +304,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
     host: hostname,
     maxConnections,
     heartbeatIntervalMs,
+    maxBufferedBytes,
     logger: createLogger("ws-gateway"),
   });
   const address = await gateway.start();
@@ -303,6 +318,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
     snapshotBackups,
     tickRate,
     viewRadius,
+    maxBufferedBytes,
     authEnabled: authenticate !== undefined,
     accountsEnabled: accounts !== undefined,
     offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
@@ -402,6 +418,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
   const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
+  const maxBufferedBytes = parseMaxBufferedBytes();
   const opsPort = parseOpsPort(process.env.OPS_PORT);
   const opsHost = process.env.OPS_HOST ?? "127.0.0.1";
   if (opsHost.length === 0) throw new Error("Invalid OPS_HOST: must be non-empty");
@@ -461,6 +478,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
       defaultWorldId: worlds[0]?.worldId,
       maxConnectionsPerWorld: maxConnections,
       heartbeatIntervalMs,
+      maxBufferedBytes,
       logger: createLogger("world-gateway"),
     });
     address = await gateway.start();
@@ -499,6 +517,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     storeBackend,
     snapshotBackups,
     tickRate,
+    maxBufferedBytes,
     authEnabled: authenticate !== undefined,
     accountsEnabled: accounts !== undefined,
     offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,

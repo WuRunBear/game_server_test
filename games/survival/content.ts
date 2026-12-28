@@ -80,6 +80,26 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     spoilTicks: 1200,
     spoilInto: "rotten",
   },
+  raw_fish: {
+    id: "raw_fish",
+    label: "生鱼",
+    stack: 10,
+    kind: "food",
+    hunger: 15,
+    health: -3,
+    spoilTicks: 600,
+    spoilInto: "rotten",
+  },
+  cooked_fish: {
+    id: "cooked_fish",
+    label: "烤鱼",
+    stack: 10,
+    kind: "food",
+    hunger: 35,
+    health: 8,
+    spoilTicks: 1200,
+    spoilInto: "rotten",
+  },
   rotten: {
     id: "rotten",
     label: "腐肉",
@@ -103,6 +123,14 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     kind: "weapon",
     attack: 12,
     maxDurability: 50,
+  },
+  fishing_rod: {
+    id: "fishing_rod",
+    label: "鱼竿",
+    stack: 1,
+    kind: "tool",
+    toolType: "fishing",
+    maxDurability: 40,
   },
   campfire: {
     id: "campfire",
@@ -159,6 +187,8 @@ export const RECIPES: readonly RecipeDef[] = [
   { id: "spear", label: "长矛", inputs: { wood: 2, stone: 1 } },
   { id: "campfire", label: "篝火", inputs: { wood: 3, stone: 2 } },
   { id: "cooked_meat", label: "熟肉", inputs: { raw_meat: 1 }, station: "campfire" },
+  { id: "fishing_rod", label: "鱼竿", inputs: { wood: 3, stone: 1 } },
+  { id: "cooked_fish", label: "烤鱼", inputs: { raw_fish: 1 }, station: "campfire" },
   { id: "chest", label: "箱子", inputs: { wood: 4 } },
   { id: "wall", label: "木墙", inputs: { wood: 2 } },
   { id: "bed", label: "简易床", inputs: { wood: 4, berry: 2 } },
@@ -242,6 +272,9 @@ export const COMMAND_CATALOG: Readonly<Record<string, ContentCommandInfo>> = {
   },
   loot: {
     description: "搜刮附近遗体中的物品",
+  },
+  fish: {
+    description: "在附近水域钓鱼（需要装备鱼竿）",
   },
 };
 
@@ -580,6 +613,10 @@ export const DRINK_THIRST_RESTORE = 30;
 export const ATTACK_RANGE = 2.5;
 export const ATTACK_COOLDOWN_TICKS = 10;
 export const FIST_DAMAGE = 3;
+
+export const FISH_WATER_RANGE = 3.0;
+export const FISH_COOLDOWN_TICKS = 80;
+export const FISH_CATCH_CHANCE = 0.65;
 
 export const CHAT_MAX_LENGTH = 120;
 

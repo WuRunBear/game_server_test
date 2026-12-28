@@ -88,7 +88,10 @@ function createPlayer(world: World, options: PlayerOptions = {}): number {
     [Equipment, { tool: null, weapon: null }],
     [Status, { cold: false, nearFire: false }],
     [Intent, { dx: 0, dy: 0 }],
-    [ActionCooldowns, { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0 }],
+    [
+      ActionCooldowns,
+      { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0, fishReadyTick: 0 },
+    ],
   ];
   if (options.deadAtTick !== undefined) {
     components.push([Dead, { respawnAtTick: options.deadAtTick }]);

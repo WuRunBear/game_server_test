@@ -286,6 +286,11 @@ strings).
     messages.
   - `maxConnections` (default `0` = unlimited): excess sockets are closed with
     code 1013 before joining the world server.
+  - Outbound slow-client backpressure (`maxBufferedBytes`, default 2 MiB, `0`
+    disables): both gateways send through `sendWithBackpressure`; if a socket's
+    `bufferedAmount > maxBufferedBytes` before a send, the warning is logged,
+    the socket is terminated (cleanup via the close handler) and the frame is
+    dropped; send failures also terminate. Entrypoint env: `MAX_BUFFERED_BYTES`.
 - **OpsServer** (`src/server/ops-server.ts`) optionally exposes HTTP operations
   on a separate port/host (default `127.0.0.1:3001`; `OPS_PORT=-1` disables).
   It accepts either `{ host }` (single world) or `{ manager }` (multi-world):

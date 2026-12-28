@@ -15,6 +15,10 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { createLogger, type Logger } from "../core/logger.js";
 import { DEFAULT_MAX_MESSAGE_BYTES } from "../protocol/messages.js";
+import {
+  DEFAULT_MAX_BUFFERED_BYTES,
+  sendWithBackpressure,
+} from "./backpressure.js";
 import type { ClientConnection } from "./connection.js";
 import type { WorldHost } from "./host.js";
 import type { WorldManager } from "./world-manager.js";
@@ -37,6 +41,8 @@ export interface WorldGatewayOptions {
   heartbeatIntervalMs?: number;
   /** Maximum inbound frame size enforced by ws (default 65536). */
   maxPayloadBytes?: number;
+  /** Outbound buffered bytes per socket before termination; integer >= 0, 0 disables (default 2097152). */
+  maxBufferedBytes?: number;
   logger?: Logger;
 }
 
@@ -71,6 +77,7 @@ export class WorldGateway {
   private readonly maxConnections: number;
   private readonly heartbeatIntervalMs: number;
   private readonly maxPayloadBytes: number;
+  private readonly maxBufferedBytes: number;
   private readonly logger: Logger;
 
   private httpServer: Server | null = null;
@@ -143,6 +150,12 @@ export class WorldGateway {
         `WorldGateway: maxPayloadBytes must be a positive integer, got ${String(maxPayloadBytes)}`,
       );
     }
+    const maxBufferedBytes = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
+    if (!Number.isInteger(maxBufferedBytes) || maxBufferedBytes < 0) {
+      throw new Error(
+        `WorldGateway: maxBufferedBytes must be an integer >= 0 (0 disables), got ${String(maxBufferedBytes)}`,
+      );
+    }
     let defaultWorldId: string | undefined;
     if (options.defaultWorldId !== undefined) {
       if (typeof options.defaultWorldId !== "string" || options.defaultWorldId.length === 0) {
@@ -165,6 +178,7 @@ export class WorldGateway {
     this.maxConnections = maxConnections;
     this.heartbeatIntervalMs = heartbeatIntervalMs;
     this.maxPayloadBytes = maxPayloadBytes;
+    this.maxBufferedBytes = maxBufferedBytes;
     this.logger = options.logger ?? createLogger("world-gateway");
   }
 
@@ -521,9 +535,11 @@ export class WorldGateway {
     const connection: ClientConnection = {
       id,
       send: (raw: string) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(raw);
-        }
+        sendWithBackpressure(ws, raw, {
+          maxBufferedBytes: this.maxBufferedBytes,
+          logger: this.logger,
+          connectionId: id,
+        });
       },
       close: (code?: number, reason?: string) => {
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {

@@ -81,7 +81,7 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
-| `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number; portalReadyTick: number }` | `false` | `false` |
+| `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number; portalReadyTick: number; fishReadyTick: number }` | `false` | `false` |
 | `EnemyBrain` | `{ targetEid: number \| null; attackReadyTick: number; wanderX: number; wanderY: number; nextWanderTick: number; homeX: number; homeY: number }` | `false` | `false` |
 
 Entity kinds:
@@ -119,9 +119,12 @@ Items (id, label, stack, kind, optional durability/spoil fields, effect):
 | `berry` | 浆果 | 10 | food | hunger +12, thirst +4; `spoilTicks: 600`, `spoilInto: "rotten"` |
 | `raw_meat` | 生肉 | 10 | food | hunger +18, health -5 (min 1); `spoilTicks: 600`, `spoilInto: "rotten"` |
 | `cooked_meat` | 熟肉 | 10 | food | hunger +40, health +10; `spoilTicks: 1200`, `spoilInto: "rotten"` |
+| `raw_fish` | 生鱼 | 10 | food | hunger +15, health -3 (min 1, then normal regen); `spoilTicks: 600`, `spoilInto: "rotten"` |
+| `cooked_fish` | 烤鱼 | 10 | food | hunger +35, health +8; `spoilTicks: 1200`, `spoilInto: "rotten"` |
 | `rotten` | 腐肉 | 10 | food | hunger +4, health -10 (min 1) |
 | `axe` | 斧头 | 1 | tool | toolType `axe` (required for trees); `maxDurability: 80` |
 | `spear` | 长矛 | 1 | weapon | attack 12; `maxDurability: 50` |
+| `fishing_rod` | 鱼竿 | 1 | tool | toolType `fishing` (required for `fish`); `maxDurability: 40` |
 | `campfire` | 篝火 | 3 | placeable | places kind `campfire` (lit, with initial fuel) |
 | `chest` | 箱子 | 5 | placeable | places kind `chest` (transform + `Chest` with 12 empty slots) |
 | `wall` | 木墙 | 10 | placeable | places kind `wall` (transform only; blocks movement) |
@@ -136,6 +139,9 @@ Recipes (id, label, inputs, station?):
 - `campfire`: `{ wood: 3, stone: 2 }`
 - `cooked_meat`: `{ raw_meat: 1 }`, station `campfire` (nearest campfire within
   3.0 must have `Campfire.lit === true`)
+- `fishing_rod`: `{ wood: 3, stone: 1 }` (no station)
+- `cooked_fish`: `{ raw_fish: 1 }`, station `campfire` (nearest campfire within
+  3.0 must have `Campfire.lit === true`)
 - `chest`: `{ wood: 4 }`
 - `wall`: `{ wood: 2 }`
 - `bed`: `{ wood: 4, berry: 2 }`
@@ -143,9 +149,9 @@ Recipes (id, label, inputs, station?):
 Command catalog (`buildContentPayload().commands`):
 `buildContentPayload()` returns `{ items, recipes, commands }` (plain
 JSON-serializable, fresh copies per call). `commands` is keyed by every
-registered key of `survivalCommands` with the exact same set (15 commands):
+registered key of `survivalCommands` with the exact same set (16 commands):
 `move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`, `sethome`,
-`deconstruct`, `drink`, `attack`, `say`, `refuel`, `loot`. Each value is
+`deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`. Each value is
 `{ description: string; payload?: Record<string, string> }` where
 `description` is a short Chinese description and `payload` maps each expected
 payload field to a type/required hint (omitted entirely for no-payload
@@ -165,6 +171,7 @@ commands):
 | `deconstruct` | — | 拆除附近的可拆除建筑（不返还材料） |
 | `drink` | — | 饮用附近淡水以恢复口渴值 |
 | `attack` | — | 攻击最近的敌人或可狩猎动物（可使用武器） |
+| `fish` | — | 在附近水域钓鱼（需要装备鱼竿） |
 | `say` | `text: string (1-120 chars)` | 向所有玩家发送聊天消息 |
 | `refuel` | — | 为附近的篝火添加木头燃料 |
 | `loot` | — | 搜刮附近遗体中的物品 |
@@ -406,7 +413,7 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   the current tick.
 - Stacking merge: spoilable stacks keep the earliest `spoilAtTick` (min when
   both defined; keep whichever is defined when only one is). Durable items
-  (`axe` 80, `spear` 50) have `stack: 1`.
+  (`axe` 80, `spear` 50, `fishing_rod` 40) have `stack: 1`.
 - Durability wear:
   - Gathering a tree with an `axe` equipped decrements the equipped tool's
     matching slot by 1 after the yield is added (slot with defined durability
@@ -430,6 +437,61 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
 - Offline: `advanceOffline` converts spoiled player/corpse slots using
   `toTick` (`spoilAtTick <= toTick`) with no notices/events. Expired corpses
   are destroyed first and not spoiled.
+
+### Fishing and fish cooking
+
+- Tuning constants (`content.ts`, exported): `FISH_WATER_RANGE = 3.0`,
+  `FISH_COOLDOWN_TICKS = 80`, `FISH_CATCH_CHANCE = 0.65`.
+- Items: `fishing_rod` (鱼竿, kind `tool`, stack 1, toolType `fishing`,
+  `maxDurability: 40`; recipe `fishing_rod` `{ wood: 3, stone: 1 }`, no
+  station), `raw_fish` (生鱼, food, stack 10, hunger +15, health -3, clamp min 1,
+  `spoilTicks: 600`, `spoilInto: "rotten"`), `cooked_fish` (烤鱼, food, stack 10,
+  hunger +35, health +8, `spoilTicks: 1200`, `spoilInto: "rotten"`; recipe
+  `cooked_fish` `{ raw_fish: 1 }`, station `campfire` requiring a lit campfire
+  within 3.0). New stacks get the usual durability/spoil metadata.
+- `use` on `fishing_rod` (kind tool) sets `Equipment.tool = "fishing_rod"`
+  (tool items equip by item id, matching `axe`); `use` on `raw_fish`/
+  `cooked_fish` consumes one and applies food effects with the existing
+  clamping; spoilage converts them to `rotten` via the normal `spoilSystem` /
+  offline spoilage rules.
+- Deterministic catch roll: `fishCatchSucceeds(tick, entityId)` computes
+  `hash32(tick, entityId, fixed salt) / 2^32 < 0.65` (`hash32` from `map.ts`,
+  no `Math.random`); the same tick and entity id always agree, while different
+  ticks vary, and both success and failure are reachable.
+- `ActionCooldowns.fishReadyTick` (default 0; missing/malformed fields fall back
+  to 0; `persist: false`, transient) tracks the next allowed cast tick.
+- `fish {}` (living bound player only; payload ignored, malformed non-plain-
+  object payloads ignored):
+  1. Requires `Equipment.tool === "fishing_rod"` **and** a `fishing_rod` item
+     slot in the player inventory; otherwise warn notice `需要装备鱼竿` with no
+     side effects. If equipment matches but the rod item is missing, it is
+     treated as no rod.
+  2. If `tick < fishReadyTick` -> warn notice `还在等待鱼儿上钩`, no wear or
+     attempt.
+  3. Requires a fresh water tile (`tile id 0`) within `FISH_WATER_RANGE` (3.0)
+     of the player on the player's current space map (`resolveSpaceMap`, via
+     `hasWaterWithin`/`nearestWaterDistance`); tide-flooded sand is not water
+     and does not count. Otherwise warn notice `附近没有可钓鱼的水域`, no side
+     effects.
+  4. Dry-runs `addItem(inventory, "raw_fish", 1, tick)` before the attempt; if
+     one `raw_fish` stack cannot fit -> warn notice `背包已满`, no attempt,
+     cooldown or wear.
+  5. Attempt: sets `fishReadyTick = tick + 80` and wears the equipped
+     `fishing_rod` durability by 1 (missing durability initializes to
+     `maxDurability` 40; reaching <= 0 removes the rod slot, clears
+     `Equipment.tool` if it was `fishing_rod`, emits
+     `"item-broken" { entityId, itemId: "fishing_rod", slot }` and sends a warn
+     notice). Then rolls the deterministic catch: success adds `raw_fish` ×1
+     with `spoilAtTick = tick + 600`, sends info notice `钓到了 生鱼！`, and
+     emits `"fish" { entityId, success: true, itemId: "raw_fish", count: 1 }`;
+     failure sends info notice `没有鱼儿上钩` and emits
+     `"fish" { entityId, success: false }` (no `itemId`/`count`). Cooldown and
+     wear apply to both outcomes, and a rod that breaks on this cast still
+     catches fish if the roll succeeds (`item-broken` may be emitted before
+     `fish`).
+- Offline: the fishing cooldown is transient and no offline fishing is
+  simulated; caught fish items spoil normally through the existing offline
+  spoilage path.
 
 ### Campfire fuel and refueling
 
@@ -754,8 +816,10 @@ within 1.5) and spawn areas. Restores never call `onCreate`.
   current tick via the player's space map (rejecting tide-flooded target tiles)
   and same-space entity overlap before mutation; emits `planted` and a notice.
 - Use item: command `use { slot }` — food: consume 1, apply effects (clamp health
-  1..max, hunger/thirst 0..max; includes `rotten`: hunger +4, health -10);
-  tool/weapon: set Equipment field; else notice.
+  1..max, hunger/thirst 0..max; includes `rotten`: hunger +4, health -10,
+  `raw_fish`: hunger +15 health -3, `cooked_fish`: hunger +35 health +8);
+  tool/weapon: set Equipment field (`Equipment.tool = itemId`,
+  `Equipment.weapon = itemId`); else notice.
 - Craft: command `craft { recipeId }` — check inputs, station proximity, output
   fits; consume inputs and add output atomically; emit `craft`; failures notice.
   Station `campfire` requires nearest campfire within 3.0 to have `lit === true`,
@@ -861,11 +925,11 @@ only game modules/constants (no closure state, no wall clock, no `Math.random`).
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
 `place {slot,x,y}`, `plant {slot,x,y}`, `store {slot,target?}`,
 `take {slot,target?}`, `sethome {}`, `deconstruct {}`, `drink {}`, `refuel {}`,
-`loot {}`, `attack {}`, `say {text}`.
+`loot {}`, `attack {}`, `fish {}`, `say {text}`.
 
-`refuel`, `loot`, `sethome` and `deconstruct` accept empty/undefined payload
-(extra payload fields are ignored if the payload is a plain object; malformed
-payloads are ignored). The same command set, with Chinese descriptions and
+`refuel`, `loot`, `sethome`, `deconstruct` and `fish` accept empty/undefined
+payload (extra payload fields are ignored if the payload is a plain object;
+malformed payloads are ignored). The same command set, with Chinese descriptions and
 payload field hints, is advertised machine-readably in the `content` event's
 `commands` object (see Content above).
 
@@ -882,6 +946,7 @@ payload field hints, is advertised machine-readably in the `content` event's
 | `craft` | all | `{ entityId, recipeId }` |
 | `placed` | all | `{ entityId, itemId, x, y }` |
 | `drink` | all | `{ entityId, thirst }` |
+| `fish` | all | `{ entityId, success: true, itemId: "raw_fish", count: 1 }` or `{ entityId, success: false }` (cooldown/wear still applied) |
 | `refueled` | all | `{ entityId, fuelTicks, by }` |
 | `looted` | all | `{ entityId, by, taken, remaining }` |
 | `hit` | all | `{ by, target, damage }` |
@@ -1042,5 +1107,20 @@ Commands are drained by the kernel before systems run each tick.
   `portalSystem` between movement and resources, offline per-space day
   replenishment/births and final wolves per occupied space, offline dead
   respawn at islet SpawnPoint, offline never portal-teleports.
+- Fishing and fish cooking (`tests/survival/fishing.test.ts`): item/recipe/
+  constants/durability/spoil content and `COMMAND_CATALOG.fish`,
+  craft/equip `fishing_rod`, deterministic roll (same tick/eid repeatable,
+  success and failure ticks reachable), successful cast adds `raw_fish` with
+  fresh `spoilAtTick` + `fish` event + notice + cooldown + rod wear, failed
+  cast notice/`fish` event without item while still applying cooldown/wear,
+  legacy rod durability initialization, cooldown blocks second cast (warn
+  `还在等待鱼儿上钩`) and allows at exact ready tick, no rod / unequipped /
+  missing rod item / wrong tool / no water / full inventory / dead player no
+  side effects, rod breaking on a cast emits `item-broken` before `fish`,
+  removes/unequips rod and still catches on success, islet-space fishing uses
+  the islet map (same coordinates fail in default space), tide-flooded sand
+  does not count as water at high tide, `cooked_fish` requires a lit campfire
+  and consumes `raw_fish`, raw/cooked food effects with clamping, online
+  spoilage notices and offline closed-form spoilage to `rotten`.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

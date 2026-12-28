@@ -7,6 +7,10 @@ import type { AddressInfo } from "node:net";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { createLogger, type Logger } from "../core/logger.js";
 import { DEFAULT_MAX_MESSAGE_BYTES } from "../protocol/messages.js";
+import {
+  DEFAULT_MAX_BUFFERED_BYTES,
+  sendWithBackpressure,
+} from "./backpressure.js";
 import type { ClientConnection } from "./connection.js";
 import type { WorldServer } from "./world-server.js";
 
@@ -23,6 +27,8 @@ export interface WsGatewayOptions {
   maxConnections?: number;
   /** Protocol-level heartbeat interval in ms; 0 disables (default 30000). */
   heartbeatIntervalMs?: number;
+  /** Outbound buffered bytes per socket before termination; integer >= 0, 0 disables (default 2097152). */
+  maxBufferedBytes?: number;
   logger?: Logger;
 }
 
@@ -45,6 +51,7 @@ export class WsGateway {
   private readonly maxPayloadBytes: number;
   private readonly maxConnections: number;
   private readonly heartbeatIntervalMs: number;
+  private readonly maxBufferedBytes: number;
   private readonly logger: Logger;
   private wss: WebSocketServer | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
@@ -81,6 +88,13 @@ export class WsGateway {
       );
     }
     this.heartbeatIntervalMs = heartbeatIntervalMs;
+    const maxBufferedBytes = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
+    if (!Number.isInteger(maxBufferedBytes) || maxBufferedBytes < 0) {
+      throw new Error(
+        `WsGateway: maxBufferedBytes must be an integer >= 0 (0 disables), got ${String(maxBufferedBytes)}`,
+      );
+    }
+    this.maxBufferedBytes = maxBufferedBytes;
     this.logger = options.logger ?? createLogger("ws-gateway");
   }
 
@@ -216,9 +230,11 @@ export class WsGateway {
     const connection: ClientConnection = {
       id,
       send: (raw: string) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(raw);
-        }
+        sendWithBackpressure(ws, raw, {
+          maxBufferedBytes: this.maxBufferedBytes,
+          logger: this.logger,
+          connectionId: id,
+        });
       },
       close: (code?: number, reason?: string) => {
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {

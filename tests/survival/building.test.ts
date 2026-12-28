@@ -356,7 +356,10 @@ function makeBuildingWorld(): {
       [Inventory, createEmptyInventory()],
       [Equipment, { tool: null, weapon: null }],
       [Intent, { dx: 0, dy: 0 }],
-      [ActionCooldowns, { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0 }],
+      [
+        ActionCooldowns,
+        { attackReadyTick: 0, drinkReadyTick: 0, gatherReadyTick: 0, fishReadyTick: 0 },
+      ],
     ];
     if (options.deadAtTick !== undefined) {
       components.push([Dead, { respawnAtTick: options.deadAtTick }]);

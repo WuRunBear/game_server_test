@@ -280,6 +280,7 @@ describe("survival join lifecycle", () => {
       drinkReadyTick: 0,
       gatherReadyTick: 0,
       portalReadyTick: 0,
+      fishReadyTick: 0,
     });
     expect(world.hasComponent(aliceEid, Dead)).toBe(false);
 
