@@ -288,6 +288,24 @@ export function spoilSlotsAt(
   tick: number,
 ): SpoilSlotsResult | null {
   if (!Array.isArray(slotsIn) || !isFiniteNumber(tick)) return null;
+  // Fast path: when no slot is due, the normalized copy would be discarded.
+  let anySpoils = false;
+  for (let i = 0; i < slotsIn.length; i += 1) {
+    const raw = slotsIn[i] as unknown;
+    if (raw === null || raw === undefined) continue;
+    if (typeof raw !== "object" || Array.isArray(raw)) continue;
+    const slot = raw as InventorySlot;
+    if (typeof slot.itemId !== "string" || !isFiniteNumber(slot.count)) continue;
+    const def = getItem(slot.itemId);
+    if (def === undefined || def.spoilTicks === undefined || def.spoilInto === undefined) {
+      continue;
+    }
+    if (!isFiniteNumber(slot.spoilAtTick) || tick < slot.spoilAtTick) continue;
+    if (!getItem(def.spoilInto)) continue;
+    anySpoils = true;
+    break;
+  }
+  if (!anySpoils) return null;
   const slots: Array<InventorySlot | null> = [];
   const spoiled: SpoiledSlotInfo[] = [];
 

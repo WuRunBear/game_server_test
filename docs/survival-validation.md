@@ -138,6 +138,18 @@ SURVIVAL_WORLD_SCALE=2 SURVIVAL_MAP_SEED=12345 SURVIVAL_ISLET_SEED=67890 \
   pnpm sim:world --days 30 --players 8 --record large.jsonl
 ```
 
+Performance reference (headless lab, 20 tps, 8 silent players, Node 22):
+`SURVIVAL_WORLD_SCALE=3 --days 2` measures ~3.9 ms/tick with ~1520 entities
+(previously ~15.6 ms/tick); scale 4 `--days 1` measures ~6.3 ms/tick with
+~2635 entities (previously ~39.7 ms/tick), with the day-boundary spawn tick
+peaking around ~38 ms inside the 50 ms tick budget. Deterministic outputs are
+unchanged (identical final entity counts, metrics and snapshot byte sizes).
+Game-side hot paths now build per-tick AI target indexes instead of full kind
+scans per creature, snapshot wall colliders per system pass, memoize the pure
+tide lookup and avoid per-sample hash/trig work in collision checks, and use a
+local spatial grid for spawn-planner entity-distance checks while preserving
+row-major candidate order and RNG draws.
+
 ## Components (`games/survival/components.ts`)
 
 All must be included in the game's `components` list (so snapshots resolve them).

@@ -23,11 +23,21 @@ export interface TideState {
  * while `value >= TIDE_HIGH_THRESHOLD` (roughly half of every cycle, centered
  * on the half-period peak) and low otherwise.
  */
+// Single-entry memo for the last normalized tick (simulation advances one tick
+// at a time and collision checks query the same tick many times per step).
+let cachedTick = -1;
+let cachedLevel: TideLevel = "low";
+let cachedValue = 0;
+
 export function tideAtTick(tick: number): TideState {
   const safeTick = Number.isFinite(tick) ? Math.max(0, Math.floor(tick)) : 0;
-  const p = (safeTick % TIDE_PERIOD_TICKS) / TIDE_PERIOD_TICKS;
-  const raw = 0.5 - 0.5 * Math.cos(2 * Math.PI * p);
-  const value = Math.round(raw * 1000) / 1000;
-  const level: TideLevel = value >= TIDE_HIGH_THRESHOLD ? "high" : "low";
-  return { level, value };
+  if (safeTick !== cachedTick) {
+    const p = (safeTick % TIDE_PERIOD_TICKS) / TIDE_PERIOD_TICKS;
+    const raw = 0.5 - 0.5 * Math.cos(2 * Math.PI * p);
+    const value = Math.round(raw * 1000) / 1000;
+    cachedTick = safeTick;
+    cachedValue = value;
+    cachedLevel = value >= TIDE_HIGH_THRESHOLD ? "high" : "low";
+  }
+  return { level: cachedLevel, value: cachedValue };
 }

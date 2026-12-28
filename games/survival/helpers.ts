@@ -229,7 +229,11 @@ export function listLivingPlayers(world: World): LivingPlayer[] {
 
 export function listLivingEnemies(world: World): LivingEnemy[] {
   const result: LivingEnemy[] = [];
-  const ids = world.entityIds();
+  const ids = [
+    ...world.findByKind("boar"),
+    ...world.findByKind("wolf"),
+    ...world.findByKind("rabbit"),
+  ].sort((a, b) => a - b);
   for (const eid of ids) {
     const kind = world.getKind(eid);
     if (!isEnemyKind(kind)) continue;
@@ -318,6 +322,121 @@ export function nearestLivingTarget(
       health: { ...enemy.health },
       distance,
     });
+  }
+  return best;
+}
+
+/** Per-space candidate buckets used by the per-tick AI target search. */
+export interface TargetCandidateBucket {
+  player: EntityId[];
+  boar: EntityId[];
+  wolf: EntityId[];
+  rabbit: EntityId[];
+}
+
+export interface TargetCandidateIndex {
+  bySpace: Map<string, TargetCandidateBucket>;
+}
+
+export interface EnemyKindIdLists {
+  boar?: readonly EntityId[];
+  wolf?: readonly EntityId[];
+  rabbit?: readonly EntityId[];
+}
+
+/**
+ * Build a per-space candidate index once per tick (or per system pass) so AI
+ * target selection does not rescan every entity for every creature.
+ */
+export function buildTargetCandidateIndex(
+  world: World,
+  enemyKindIds?: EnemyKindIdLists,
+): TargetCandidateIndex {
+  const bySpace = new Map<string, TargetCandidateBucket>();
+  const bucketFor = (space: string): TargetCandidateBucket => {
+    let bucket = bySpace.get(space);
+    if (!bucket) {
+      bucket = { player: [], boar: [], wolf: [], rabbit: [] };
+      bySpace.set(space, bucket);
+    }
+    return bucket;
+  };
+  for (const eid of world.query(PlayerInfo)) {
+    const transform = world.getTransform(eid);
+    if (!transform) continue;
+    bucketFor(transform.space).player.push(eid);
+  }
+  const kindIds: Record<EnemyKind, readonly EntityId[]> = {
+    boar: enemyKindIds?.boar ?? world.findByKind("boar"),
+    wolf: enemyKindIds?.wolf ?? world.findByKind("wolf"),
+    rabbit: enemyKindIds?.rabbit ?? world.findByKind("rabbit"),
+  };
+  for (const kind of ["boar", "wolf", "rabbit"] as const) {
+    for (const eid of kindIds[kind]) {
+      const transform = world.getTransform(eid);
+      if (!transform) continue;
+      bucketFor(transform.space)[kind].push(eid);
+    }
+  }
+  return { bySpace };
+}
+
+/**
+ * Same result as nearestLivingTarget, but reads candidate ids from a
+ * per-space index. Liveness, health and position are still read live so
+ * mid-tick attacks, deaths and movement match the uncached search exactly.
+ */
+export function nearestLivingTargetFromIndex(
+  index: TargetCandidateIndex,
+  world: World,
+  space: string,
+  x: number,
+  y: number,
+  maxDistance: number,
+  kinds: readonly string[],
+  excludeEid?: EntityId,
+): AiTarget | null {
+  const bucket = index.bySpace.get(space);
+  if (!bucket) return null;
+  let best: AiTarget | null = null;
+
+  const considerIds = (ids: readonly EntityId[], kind: "player" | EnemyKind): void => {
+    for (const candidateEid of ids) {
+      if (candidateEid === excludeEid) continue;
+      if (!world.hasEntity(candidateEid)) continue;
+      if (kind === "player") {
+        if (!world.hasComponent(candidateEid, PlayerInfo)) continue;
+        if (world.hasComponent(candidateEid, Dead)) continue;
+      }
+      const health = world.getComponent(candidateEid, Health);
+      if (!health || health.current <= 0) continue;
+      const transform = world.getTransform(candidateEid);
+      if (!transform || transform.space !== space) continue;
+      const distance = Math.hypot(transform.x - x, transform.y - y);
+      if (distance > maxDistance) continue;
+      if (
+        best !== null &&
+        (distance > best.distance ||
+          (distance === best.distance && candidateEid >= best.eid))
+      ) {
+        continue;
+      }
+      best = {
+        eid: candidateEid,
+        kind,
+        x: transform.x,
+        y: transform.y,
+        health: { ...health },
+        distance,
+      };
+    }
+  };
+
+  if (kinds.includes("player")) considerIds(bucket.player, "player");
+  for (const kind of kinds) {
+    if (kind === "boar" || kind === "wolf" || kind === "rabbit") {
+      considerIds(bucket[kind], kind);
+    }
   }
   return best;
 }
@@ -973,6 +1092,48 @@ function wallFootprintBlocks(
   return false;
 }
 
+export interface WallCollider {
+  eid: EntityId;
+  x: number;
+  y: number;
+}
+
+/** Snapshot wall colliders grouped by space once for a system pass. */
+export function collectWallsBySpace(world: World): Map<string, WallCollider[]> {
+  const bySpace = new Map<string, WallCollider[]>();
+  for (const wallEid of world.findByKind("wall")) {
+    const transform = world.getTransform(wallEid);
+    if (!transform) continue;
+    let list = bySpace.get(transform.space);
+    if (!list) {
+      list = [];
+      bySpace.set(transform.space, list);
+    }
+    list.push({ eid: wallEid, x: transform.x, y: transform.y });
+  }
+  return bySpace;
+}
+
+function wallListBlocks(
+  walls: readonly WallCollider[],
+  x: number,
+  y: number,
+  radius: number,
+  ignored: ReadonlySet<EntityId> | undefined,
+  ignoreEid?: EntityId,
+): boolean {
+  for (const wall of walls) {
+    if (wall.eid === ignoreEid || (ignored !== undefined && ignored.has(wall.eid))) continue;
+    if (
+      Math.abs(x - wall.x) <= WALL_HALF_EXTENT + radius &&
+      Math.abs(y - wall.y) <= WALL_HALF_EXTENT + radius
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const NO_IGNORED_WALLS: ReadonlySet<EntityId> = new Set();
 
 /**
@@ -1008,31 +1169,57 @@ export function moveWithEntityCollision(
   dy: number,
   radius: number = PLAYER_RADIUS,
   tick: number = 0,
+  precomputedWalls?: readonly WallCollider[],
 ): Vec2 {
   const start = clampToMap(map, x, y, radius);
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return start;
   if (dx === 0 && dy === 0) return start;
 
-  const escapingWalls = new Set<EntityId>();
-  for (const wallEid of world.findByKind("wall")) {
-    if (wallEid === eid) continue;
-    const transform = world.getTransform(wallEid);
-    if (!transform || transform.space !== space) continue;
+  let walls: readonly WallCollider[];
+  if (precomputedWalls !== undefined) {
+    walls = precomputedWalls;
+  } else {
+    const collected: WallCollider[] = [];
+    for (const wallEid of world.findByKind("wall")) {
+      const transform = world.getTransform(wallEid);
+      if (!transform || transform.space !== space) continue;
+      collected.push({ eid: wallEid, x: transform.x, y: transform.y });
+    }
+    walls = collected;
+  }
+
+  const targetX = start.x + dx;
+  const targetY = start.y + dy;
+
+  if (walls.length === 0) {
+    if (canStepOnto(map, start.x, start.y, targetX, targetY, radius, tick)) {
+      return { x: targetX, y: targetY };
+    }
+    if (dx !== 0 && canStepOnto(map, start.x, start.y, targetX, start.y, radius, tick)) {
+      return { x: targetX, y: start.y };
+    }
+    if (dy !== 0 && canStepOnto(map, start.x, start.y, start.x, targetY, radius, tick)) {
+      return { x: start.x, y: targetY };
+    }
+    return start;
+  }
+
+  let escapingWalls: Set<EntityId> | undefined;
+  for (const wall of walls) {
+    if (wall.eid === eid) continue;
     if (
-      Math.abs(start.x - transform.x) <= WALL_HALF_EXTENT &&
-      Math.abs(start.y - transform.y) <= WALL_HALF_EXTENT
+      Math.abs(start.x - wall.x) <= WALL_HALF_EXTENT &&
+      Math.abs(start.y - wall.y) <= WALL_HALF_EXTENT
     ) {
-      escapingWalls.add(wallEid);
+      (escapingWalls ??= new Set<EntityId>()).add(wall.eid);
     }
   }
 
   const canOccupy = (nx: number, ny: number): boolean => {
     if (!canStepOnto(map, start.x, start.y, nx, ny, radius, tick)) return false;
-    return !wallFootprintBlocks(world, space, nx, ny, radius, escapingWalls, eid);
+    return !wallListBlocks(walls, nx, ny, radius, escapingWalls, eid);
   };
 
-  const targetX = start.x + dx;
-  const targetY = start.y + dy;
   if (canOccupy(targetX, targetY)) return { x: targetX, y: targetY };
   if (dx !== 0 && canOccupy(targetX, start.y)) return { x: targetX, y: start.y };
   if (dy !== 0 && canOccupy(start.x, targetY)) return { x: start.x, y: targetY };

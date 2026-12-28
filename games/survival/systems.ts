@@ -71,6 +71,8 @@ import {
   applyDailyBoarsForSpace,
   applyDailyRabbitsForSpace,
   applyPlayerDeath,
+  buildTargetCandidateIndex,
+  collectWallsBySpace,
   deterministicWanderDirection,
   emitNotice,
   getCooldowns,
@@ -79,13 +81,13 @@ import {
   getWorldEntity,
   isFiniteNumber,
   moveWithEntityCollision,
-  nearestCampfire,
-  nearestLivingTarget,
+  nearestLivingTargetFromIndex,
   roundTo3,
   sanitizeEnemyBrain,
   setCooldowns,
   spawnNightWolves,
   type AiTarget,
+  type WallCollider,
 } from "./helpers.js";
 import {
   buildMapPayload,
@@ -325,19 +327,32 @@ export const needsSystem: System = (ctx: GameContext): void => {
   for (let i = 0; i < playerIds.length; i += 1) {
     indexById.set(playerIds[i] as EntityId, i);
   }
+  // Lit campfires do not change during needsSystem; snapshot them once so
+  // each player's warmth check does not rescan every entity.
+  const litCampfires: Array<{ x: number; y: number; space: string }> = [];
+  for (const campfireEid of world.findByKind("campfire")) {
+    const campfire = world.getComponent(campfireEid, Campfire);
+    if (!campfire || campfire.lit !== true) continue;
+    const campfireTransform = world.getTransform(campfireEid);
+    if (!campfireTransform) continue;
+    litCampfires.push({
+      x: campfireTransform.x,
+      y: campfireTransform.y,
+      space: campfireTransform.space,
+    });
+  }
+  const isNearLitCampfire = (space: string, x: number, y: number): boolean => {
+    for (const campfire of litCampfires) {
+      if (campfire.space !== space) continue;
+      if (Math.hypot(campfire.x - x, campfire.y - y) <= CAMPFIRE_RANGE) return true;
+    }
+    return false;
+  };
 
   for (const eid of playerIds) {
     const transform = world.getTransform(eid);
     const nearFire =
-      transform !== undefined &&
-      nearestCampfire(
-        world,
-        transform.space,
-        transform.x,
-        transform.y,
-        CAMPFIRE_RANGE,
-        { litOnly: true },
-      ) !== null;
+      transform !== undefined && isNearLitCampfire(transform.space, transform.x, transform.y);
     const cold = coldRisk && !nearFire;
     const previousStatus = world.getComponent(eid, Status);
     if (!previousStatus || previousStatus.cold !== cold || previousStatus.nearFire !== nearFire) {
@@ -378,14 +393,7 @@ export const needsSystem: System = (ctx: GameContext): void => {
         const respawnTransform = world.getTransform(eid);
         const respawnNearFire =
           respawnTransform !== undefined &&
-          nearestCampfire(
-            world,
-            respawnTransform.space,
-            respawnTransform.x,
-            respawnTransform.y,
-            CAMPFIRE_RANGE,
-            { litOnly: true },
-          ) !== null;
+          isNearLitCampfire(respawnTransform.space, respawnTransform.x, respawnTransform.y);
         world.setComponent(eid, Status, {
           cold: coldRisk && !respawnNearFire,
           nearFire: respawnNearFire,
@@ -444,9 +452,12 @@ export const needsSystem: System = (ctx: GameContext): void => {
 // 5. movement
 // ---------------------------------------------------------------------------
 
+const NO_WALLS: readonly WallCollider[] = [];
+
 export const movementSystem: System = (ctx: GameContext): void => {
   const { world } = ctx;
   const speed = MOVE_SPEED * (ctx.dtMs / 1000);
+  let wallsBySpace: Map<string, WallCollider[]> | undefined;
   for (const eid of world.query(PlayerInfo)) {
     if (world.hasComponent(eid, Dead)) continue;
     const intent = getIntent(world, eid);
@@ -461,6 +472,7 @@ export const movementSystem: System = (ctx: GameContext): void => {
     const nx = length > 1 ? dx / length : dx;
     const ny = length > 1 ? dy / length : dy;
 
+    if (wallsBySpace === undefined) wallsBySpace = collectWallsBySpace(world);
     const moved = moveWithEntityCollision(
       world,
       eid,
@@ -472,6 +484,7 @@ export const movementSystem: System = (ctx: GameContext): void => {
       ny * speed,
       PLAYER_RADIUS,
       ctx.tick,
+      wallsBySpace.get(transform.space) ?? NO_WALLS,
     );
     if (moved.x !== transform.x || moved.y !== transform.y) {
       world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -588,9 +601,19 @@ const WOLF_PREY_KINDS: readonly string[] = ["rabbit", "boar"];
 export const enemiesSystem: System = (ctx: GameContext): void => {
   const { world, tick } = ctx;
   const dtSec = ctx.dtMs / 1000;
-  const enemyIds = [...world.findByKind("boar"), ...world.findByKind("wolf")].sort(
-    (a, b) => a - b,
-  );
+  const boarIds = world.findByKind("boar");
+  const wolfIds = world.findByKind("wolf");
+  const enemyIds = [...boarIds, ...wolfIds].sort((a, b) => a - b);
+  const rabbitIds = world.findByKind("rabbit");
+  // Snapshot candidate ids by space/kind once per tick. Positions, health and
+  // liveness are still read live inside the loop so mid-tick kills/movement
+  // match the original full-scan search exactly.
+  const targetIndex = buildTargetCandidateIndex(world, {
+    boar: boarIds,
+    wolf: wolfIds,
+    rabbit: rabbitIds,
+  });
+  const wallsBySpace = collectWallsBySpace(world);
 
   for (const eid of enemyIds) {
     if (!world.hasEntity(eid)) continue;
@@ -612,7 +635,8 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     // - Boars target the nearest living player or wolf within aggroRadius.
     let target: AiTarget | null = null;
     if (kind === "wolf") {
-      target = nearestLivingTarget(
+      target = nearestLivingTargetFromIndex(
+        targetIndex,
         world,
         transform.space,
         transform.x,
@@ -622,7 +646,8 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         eid,
       );
       if (target === null) {
-        target = nearestLivingTarget(
+        target = nearestLivingTargetFromIndex(
+          targetIndex,
           world,
           transform.space,
           transform.x,
@@ -633,7 +658,8 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         );
       }
     } else if (kind === "boar") {
-      target = nearestLivingTarget(
+      target = nearestLivingTargetFromIndex(
+        targetIndex,
         world,
         transform.space,
         transform.x,
@@ -695,6 +721,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           moveY,
           PLAYER_RADIUS,
           tick,
+          wallsBySpace.get(transform.space) ?? NO_WALLS,
         );
         if (moved.x !== transform.x || moved.y !== transform.y) {
           world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -733,6 +760,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         (wy / wlen) * step,
         PLAYER_RADIUS,
         tick,
+        wallsBySpace.get(transform.space) ?? NO_WALLS,
       );
       if (Math.hypot(moved.x - brain.homeX, moved.y - brain.homeY) > def.wanderRadius) {
         moved = { x: transform.x, y: transform.y };
@@ -750,7 +778,6 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
 
   // Passive wildlife: rabbits flee nearby living players/wolves, otherwise
   // wander near home; boars are not threats.
-  const rabbitIds = [...world.findByKind("rabbit")].sort((a, b) => a - b);
   for (const eid of rabbitIds) {
     if (!world.hasEntity(eid)) continue;
     const health = world.getComponent(eid, Health);
@@ -761,7 +788,8 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     const rawBrain = world.getComponent(eid, EnemyBrain);
     const brain: EnemyBrainComponent = sanitizeEnemyBrain(rawBrain, transform);
 
-    const threat = nearestLivingTarget(
+    const threat = nearestLivingTargetFromIndex(
+      targetIndex,
       world,
       transform.space,
       transform.x,
@@ -799,6 +827,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         dirY * step,
         PLAYER_RADIUS,
         tick,
+        wallsBySpace.get(transform.space) ?? NO_WALLS,
       );
       if (moved.x !== transform.x || moved.y !== transform.y) {
         world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -822,6 +851,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           ((brain.homeY - transform.y) / distanceFromHome) * step,
           PLAYER_RADIUS,
           tick,
+          wallsBySpace.get(transform.space) ?? NO_WALLS,
         );
         if (moved.x !== transform.x || moved.y !== transform.y) {
           world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -857,6 +887,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           (wy / wlen) * step,
           PLAYER_RADIUS,
           tick,
+          wallsBySpace.get(transform.space) ?? NO_WALLS,
         );
         if (Math.hypot(moved.x - brain.homeX, moved.y - brain.homeY) > RABBIT_WANDER_RADIUS) {
           moved = { x: transform.x, y: transform.y };

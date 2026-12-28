@@ -147,6 +147,19 @@ export function hash32(...values: number[]): number {
   return h >>> 0;
 }
 
+/** Allocation-free equivalent of hash32(a, b, c). */
+function hash3(a: number, b: number, c: number): number {
+  let h = 0x9e3779b9;
+  h = (h ^ Math.imul(a | 0, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h = (h ^ Math.imul(b | 0, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h = (h ^ Math.imul(c | 0, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
 function hash2(seed: number, x: number, y: number): number {
   let h = (seed ^ Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
@@ -385,7 +398,20 @@ export function isTileWalkable(map: IslandMap, tx: number, ty: number): boolean 
  */
 export function isTideFloodableTile(tx: number, ty: number, tile: number): boolean {
   if (tile !== TILE_SAND) return false;
-  return hash32(tx, ty, TIDE_FLOOD_SEED) / 4294967296 < TIDE_FLOODABLE_RATIO;
+  return hash3(tx, ty, TIDE_FLOOD_SEED) / 4294967296 < TIDE_FLOODABLE_RATIO;
+}
+
+function isTileTideFloodedWithHigh(
+  map: IslandMap,
+  tx: number,
+  ty: number,
+  highTide: boolean,
+): boolean {
+  if (!highTide) return false;
+  if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return false;
+  const tile = map.tiles[ty * map.width + tx] as TileType;
+  if (tile !== TILE_SAND) return false;
+  return hash3(tx, ty, TIDE_FLOOD_SEED) / 4294967296 < TIDE_FLOODABLE_RATIO;
 }
 
 /** Whether tile (tx, ty) is flooded by the tide at `tick`. */
@@ -395,9 +421,7 @@ export function isTileTideFloodedAt(
   ty: number,
   tick: number,
 ): boolean {
-  if (!inBounds(map, tx, ty)) return false;
-  if (tideAtTick(tick).level !== "high") return false;
-  return isTideFloodableTile(tx, ty, tileAt(map, tx, ty));
+  return isTileTideFloodedWithHigh(map, tx, ty, tideAtTick(tick).level === "high");
 }
 
 /** Tile walkability including water, bounds and high-tide flooding at `tick`. */
@@ -407,19 +431,34 @@ export function isTileWalkableAtTime(
   ty: number,
   tick: number,
 ): boolean {
-  return isTileWalkable(map, tx, ty) && !isTileTideFloodedAt(map, tx, ty, tick);
+  if (!isTileWalkable(map, tx, ty)) return false;
+  if (tideAtTick(tick).level !== "high") return true;
+  return !isTileTideFloodedWithHigh(map, tx, ty, true);
 }
 
-const SAMPLE_OFFSETS: ReadonlyArray<(radius: number) => readonly [number, number]> = [
-  () => [0, 0],
-  (radius) => [radius, 0],
-  (radius) => [-radius, 0],
-  (radius) => [0, radius],
-  (radius) => [0, -radius],
-  (radius) => [radius * Math.SQRT1_2, radius * Math.SQRT1_2],
-  (radius) => [-radius * Math.SQRT1_2, radius * Math.SQRT1_2],
-  (radius) => [radius * Math.SQRT1_2, -radius * Math.SQRT1_2],
-  (radius) => [-radius * Math.SQRT1_2, -radius * Math.SQRT1_2],
+// Unit sample directions matching the original 9-point circle offsets, in the
+// same order: center, ±x, ±y, then the four diagonals.
+const SAMPLE_DX: readonly number[] = [
+  0,
+  1,
+  -1,
+  0,
+  0,
+  Math.SQRT1_2,
+  -Math.SQRT1_2,
+  Math.SQRT1_2,
+  -Math.SQRT1_2,
+];
+const SAMPLE_DY: readonly number[] = [
+  0,
+  0,
+  0,
+  1,
+  -1,
+  Math.SQRT1_2,
+  Math.SQRT1_2,
+  -Math.SQRT1_2,
+  -Math.SQRT1_2,
 ];
 
 function isPositionWaterFree(
@@ -433,8 +472,9 @@ function isPositionWaterFree(
     return false;
   }
   if (radius <= 0) return tileAtPosition(map, x, y) !== TILE_WATER;
-  for (const offset of SAMPLE_OFFSETS) {
-    const [ox, oy] = offset(radius);
+  for (let i = 0; i < 9; i += 1) {
+    const ox = radius * (SAMPLE_DX[i] as number);
+    const oy = radius * (SAMPLE_DY[i] as number);
     if (tileAtPosition(map, x + ox, y + oy) === TILE_WATER) return false;
   }
   return true;
@@ -458,6 +498,25 @@ export function isPositionWalkable(
  * non-water and not tide-flooded at `tick`. `isWalkableAtTime` is the
  * position-based alias used by commands/movement.
  */
+function isPositionTideSafeWithHigh(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number,
+  highTide: boolean,
+): boolean {
+  if (!highTide) return true;
+  if (radius <= 0) {
+    return !isTileTideFloodedWithHigh(map, Math.floor(x), Math.floor(y), true);
+  }
+  for (let i = 0; i < 9; i += 1) {
+    const tx = Math.floor(x + radius * (SAMPLE_DX[i] as number));
+    const ty = Math.floor(y + radius * (SAMPLE_DY[i] as number));
+    if (isTileTideFloodedWithHigh(map, tx, ty, true)) return false;
+  }
+  return true;
+}
+
 export function isPositionWalkableAtTime(
   map: IslandMap,
   x: number,
@@ -466,17 +525,7 @@ export function isPositionWalkableAtTime(
   tick: number = 0,
 ): boolean {
   if (!isPositionWaterFree(map, x, y, radius)) return false;
-  if (tideAtTick(tick).level !== "high") return true;
-  if (radius <= 0) {
-    return !isTileTideFloodedAt(map, Math.floor(x), Math.floor(y), tick);
-  }
-  for (const offset of SAMPLE_OFFSETS) {
-    const [ox, oy] = offset(radius);
-    const tx = Math.floor(x + ox);
-    const ty = Math.floor(y + oy);
-    if (isTileTideFloodedAt(map, tx, ty, tick)) return false;
-  }
-  return true;
+  return isPositionTideSafeWithHigh(map, x, y, radius, tideAtTick(tick).level === "high");
 }
 
 /** Entity-position walkability check at a given tick (water + tide). */
@@ -490,19 +539,21 @@ export function isWalkableAtTime(
   return isPositionWalkableAtTime(map, x, y, radius, tick);
 }
 
-function positionTouchesFlood(
+function positionTouchesFloodWithHigh(
   map: IslandMap,
   x: number,
   y: number,
   radius: number,
-  tick: number,
+  highTide: boolean,
 ): boolean {
-  if (radius <= 0) return isTileTideFloodedAt(map, Math.floor(x), Math.floor(y), tick);
-  for (const offset of SAMPLE_OFFSETS) {
-    const [ox, oy] = offset(radius);
-    const tx = Math.floor(x + ox);
-    const ty = Math.floor(y + oy);
-    if (isTileTideFloodedAt(map, tx, ty, tick)) return true;
+  if (!highTide) return false;
+  if (radius <= 0) {
+    return isTileTideFloodedWithHigh(map, Math.floor(x), Math.floor(y), true);
+  }
+  for (let i = 0; i < 9; i += 1) {
+    const tx = Math.floor(x + radius * (SAMPLE_DX[i] as number));
+    const ty = Math.floor(y + radius * (SAMPLE_DY[i] as number));
+    if (isTileTideFloodedWithHigh(map, tx, ty, true)) return true;
   }
   return false;
 }
@@ -541,13 +592,20 @@ export function canStepOnto(
   radius: number = PLAYER_RADIUS,
   tick: number = 0,
 ): boolean {
-  if (isPositionWalkableAtTime(map, toX, toY, radius, tick)) return true;
+  const highTide = tideAtTick(tick).level === "high";
+  if (
+    isPositionWaterFree(map, toX, toY, radius) &&
+    isPositionTideSafeWithHigh(map, toX, toY, radius, highTide)
+  ) {
+    return true;
+  }
   const start = clampToMap(map, fromX, fromY, radius);
+  const startWaterFree = isPositionWaterFree(map, start.x, start.y, radius);
   const escapingFlood =
-    tideAtTick(tick).level === "high" &&
-    !isPositionWalkableAtTime(map, start.x, start.y, radius, tick) &&
-    isPositionWaterFree(map, start.x, start.y, radius) &&
-    positionTouchesFlood(map, start.x, start.y, radius, tick);
+    highTide &&
+    !(startWaterFree && isPositionTideSafeWithHigh(map, start.x, start.y, radius, highTide)) &&
+    startWaterFree &&
+    positionTouchesFloodWithHigh(map, start.x, start.y, radius, highTide);
   if (escapingFlood) return isPositionWaterFree(map, toX, toY, radius);
   return false;
 }
@@ -745,10 +803,9 @@ export function isPositionSafeFromTide(
     const ty = Math.floor(y);
     return !isTideFloodableTile(tx, ty, tileAt(map, tx, ty));
   }
-  for (const offset of SAMPLE_OFFSETS) {
-    const [ox, oy] = offset(radius);
-    const tx = Math.floor(x + ox);
-    const ty = Math.floor(y + oy);
+  for (let i = 0; i < 9; i += 1) {
+    const tx = Math.floor(x + radius * (SAMPLE_DX[i] as number));
+    const ty = Math.floor(y + radius * (SAMPLE_DY[i] as number));
     if (isTideFloodableTile(tx, ty, tileAt(map, tx, ty))) return false;
   }
   return true;
@@ -1092,6 +1149,32 @@ export function planAnimalSpawns(
   const minEntity = options.minEntityDistance ?? 0;
   const candidates: Vec2[] = [];
 
+  // Spatial grid over existing entity positions so the per-tile exclusion
+  // check stays local on large maps. The exact Math.hypot comparison is kept,
+  // and grid cell size >= minEntity guarantees all candidates within range are
+  // visited in the 3x3 neighborhood.
+  let entityGrid: Map<number, Map<number, Vec2[]>> | undefined;
+  let entityCellSize = 1;
+  if (minEntity > 0 && entities.length > 0) {
+    entityCellSize = Math.max(minEntity, 1);
+    entityGrid = new Map();
+    for (const entity of entities) {
+      const gx = Math.floor(entity.x / entityCellSize);
+      const gy = Math.floor(entity.y / entityCellSize);
+      let row = entityGrid.get(gx);
+      if (!row) {
+        row = new Map();
+        entityGrid.set(gx, row);
+      }
+      let bucket = row.get(gy);
+      if (!bucket) {
+        bucket = [];
+        row.set(gy, bucket);
+      }
+      bucket.push(entity);
+    }
+  }
+
   for (let ty = 0; ty < map.height; ty += 1) {
     for (let tx = 0; tx < map.width; tx += 1) {
       const tile = tileAt(map, tx, ty);
@@ -1111,10 +1194,22 @@ export function planAnimalSpawns(
       if (!farFromPlayers) continue;
       if (minEntity > 0) {
         let farFromEntities = true;
-        for (const entity of entities) {
-          if (Math.hypot(x - entity.x, y - entity.y) < minEntity) {
-            farFromEntities = false;
-            break;
+        if (entityGrid !== undefined) {
+          const cellX = Math.floor(x / entityCellSize);
+          const cellY = Math.floor(y / entityCellSize);
+          search: for (let gx = cellX - 1; gx <= cellX + 1; gx += 1) {
+            const row = entityGrid.get(gx);
+            if (!row) continue;
+            for (let gy = cellY - 1; gy <= cellY + 1; gy += 1) {
+              const bucket = row.get(gy);
+              if (!bucket) continue;
+              for (const entity of bucket) {
+                if (Math.hypot(x - entity.x, y - entity.y) < minEntity) {
+                  farFromEntities = false;
+                  break search;
+                }
+              }
+            }
           }
         }
         if (!farFromEntities) continue;

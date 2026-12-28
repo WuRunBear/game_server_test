@@ -29,7 +29,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 536 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 539 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -93,7 +93,8 @@ The MCP server joins the world as a normal WebSocket participant via the generat
 - `pnpm sim:world --days 30 --players 4` runs the headless world-evolution lab (`scripts/world-evolution-sim.ts`): real survival game + `WorldServer`, silent bots split across main island/islet, per-day seasons/weather/tides/populations/wolves/player deaths and final tick/snapshot performance summary (`--json` for machine-readable metrics; supports `--days 1..3650`, `--players 0..200`, `--sample-every 1..N`, `--record <file.jsonl>`; see [`docs/evolution-trace.md`](docs/evolution-trace.md)). Measured baseline: 30 days/36,000 ticks with 4 bots = ~0.84 ms/tick, 181 entities, ~27 KB snapshot; populations stabilize (rabbits cap 27, boars oscillating 10-14) with all four seasons/weather kinds and both tides observed; 16 bots/10 days ≈ 1.57 ms/tick.
 - World scaling simulations (`SURVIVAL_WORLD_SCALE`, `SURVIVAL_MAP_SEED`, `SURVIVAL_ISLET_SEED`; scaling formulas in [`docs/survival-validation.md`](docs/survival-validation.md) §World scaling & seeds):
   - `SURVIVAL_WORLD_SCALE=2 pnpm sim:world --days 30 --players 8`: 128×128 + 64×64 maps, 714 entities, 103 KB snapshot; ~6.22 ms/tick (30 simulated days in ~224s wall); rabbits peak 108 (cap 108), boars peak 56 (cap 60), all seasons/weather/tides observed.
-  - `SURVIVAL_WORLD_SCALE=3 pnpm sim:world --days 8 --players 8`: 192×192 + 96×96 maps (map payloads ~85.6 KB + 22.4 KB), 1,590 entities, 230 KB snapshot; ~21.8 ms/tick (still within 20tps 50 ms budget with headroom; larger worlds will benefit from simulation LOD/async persistence next).
+  - `SURVIVAL_WORLD_SCALE=3 pnpm sim:world --days 2 --players 8`: 192×192 + 96×96 maps, ~1,520 entities, ~3.9 ms/tick after game-side simulation optimizations (previously ~15.6 ms/tick; 8-day pre-optimization baseline was ~21.8 ms/tick with 1,590 entities / 230 KB snapshot).
+  - `SURVIVAL_WORLD_SCALE=4 pnpm sim:world --days 1 --players 8`: 256×256 + 128×128 maps, ~2,635 entities, ~6.3 ms/tick after optimizations (previously ~39.7 ms/tick), with the day-boundary spawn tick peaking around 38 ms inside the 50 ms tick budget; identical deterministic results (entity counts, metrics and snapshot sizes).
 - Interactive evolution observer: `pnpm serve:observer` then open `http://127.0.0.1:5174/clients/observer/index.html?trace=/examples/traces/evolution-demo.jsonl` (or open the page and choose a trace file / drag-and-drop). Keyboard Space play/pause, ←/→ step, speed 0.5x–8x, hover entities for details, click charts to seek.
 
 ![Evolution observer dashboard](docs/screenshots/evolution-observer.png)
