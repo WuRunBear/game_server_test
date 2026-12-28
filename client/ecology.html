@@ -29,7 +29,7 @@ button:active{transform:translateY(1px)}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
 section{grid-area:map;min-height:clamp(490px,100vh - 215px,675px);display:flex;flex-direction:column;color:#f3faf4;background:radial-gradient(ellipse,#206b70,#103744);overflow:hidden}
 nav{margin:15px 19px 0;gap:4px}
-nav button{font-size:14px;padding:0 12px;color:#c7dfdf;white-space:nowrap}
+nav button{font-size:14px;padding:0 8px;color:#c7dfdf;white-space:nowrap}
 nav button[aria-pressed=true],nav button:hover:not(:disabled){color:#193e3a;background:#f6f9f0}
 .north{margin-left:auto;display:grid;justify-items:center;line-height:1;color:#c7dfdf;font:bold 11px sans-serif}
 .north svg{height:23px}
@@ -49,7 +49,7 @@ aside{grid-area:side;padding:clamp(16px,2.7vh,26px) clamp(16px,2vw,26px);display
 .metrics strong{display:block;font-size:clamp(22px,2vw,27px);line-height:1.3;margin-top:4px;letter-spacing:-.5px}
 .daily{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
 .predators .metrics svg{display:none}
-.predators .daily{grid-template-columns:repeat(5,1fr)}
+.predators .daily,#forestStats{grid-template-columns:repeat(5,1fr)}
 .daily b{display:block;font-size:18px}
 .daily div+div{border-left:1px solid var(--line)}
 .trend{border-top:1px solid var(--line);padding-top:13px;display:flex;flex-direction:column;flex:1;gap:9px}
@@ -71,26 +71,34 @@ footer .row{gap:5px}
 #day{min-width:99px;font-size:20px;white-space:nowrap}
 #season[data-rain=true]{color:#186580;background:#deeff4}
 #season{background:#faebd0;color:#905524}
-.rail{flex:1;min-width:0;position:relative;padding:0 2px}
+.calendar,.rail{flex:1;min-width:0}
+.calendar{display:flex;align-items:center;gap:15px}
+.rail{padding:0 2px}
+#jump{min-width:158px;white-space:nowrap;background:#fff0dc;color:#9c3a19;font-size:13px}
+#jump:hover{background:#ffe0ba}
+#jump svg{width:16px;color:#e45820;fill:currentColor}
+#fireKey{margin-left:auto;display:flex;gap:6px;align-items:center}
+#fireKey i{width:12px;height:12px;background:#eb5630;border:1px solid #ffd998;border-radius:3px}
+#fireKey i+i{background:repeating-linear-gradient(-45deg,#ffbc52 0 2px,#854721 2px 4px)}
 input{display:block;width:100%;margin:0;height:24px;accent-color:#166b52}
 .ticks{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
 select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8px 6px;border-radius:8px}
 #empty{padding:38px;text-align:center}
 @media(max-width:1250px){
   .metrics svg{display:none}
-  nav button{padding:0 8px}
+  nav button{gap:4px;padding:0 5px}
 }
 @media(max-width:1090px){
   .metrics button{flex-basis:28%;padding:5px}
   main:not(.predators) .metrics button:nth-child(n+4){display:flex}
   .metrics strong{margin-top:0}
-  nav button{gap:4px;padding-inline:5px}
+  nav button svg{display:none}
+  nav button{flex:1}
   #title{font-size:15px}
 }
 @media(max-width:960px){
   main{grid-template-columns:1fr 1fr;gap:12px}
-  nav button svg{display:none}
-  nav button{flex:1}
+  .calendar:has(#jump:not([hidden])) .ticks span:nth-child(even){display:none}
   .scale{padding-inline:13px;gap:6px}
   footer{gap:12px;padding:14px}
 }
@@ -104,7 +112,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
   footer{flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px}
   footer button{padding:0 3px}#play{width:38px;height:38px}
   #day{min-width:0;font-size:16px}#season{padding:3px 6px}
-  .rail{order:5;flex-basis:100%}
+  .calendar{order:5;flex-basis:100%;gap:8px}
+  #jump{min-width:140px;padding:0 7px;gap:4px;font-size:12px}
   #history{min-height:155px}
 }
 @media(max-width:450px){
@@ -123,6 +132,7 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
   <symbol id="rabbit" viewBox="0 0 24 24"><path d="M7 11C-1-1 8-2 11 10h2C16-2 25-1 17 11c8 13-18 13-10 0ZM9 14v1m6-1v1m-4 2h2"/></symbol>
   <symbol id="pool" viewBox="0 0 24 24"><path d="M2 9q2.5-3 5 0t5 0 5 0 5 0M2 15q2.5-3 5 0t5 0 5 0 5 0M6 20h12"/></symbol>
   <symbol id="habitat" viewBox="0 0 24 24"><path d="M2 11 12 3l10 8M5 9v12h14V9M9 21v-5a3 3 0 0 1 6 0v5"/></symbol>
+  <symbol id="tree" viewBox="0 0 24 24"><path d="M12 2 5 11h3l-5 7h18l-5-7h3ZM12 18v4"/></symbol>
   <symbol id="fox" viewBox="0 0 24 24"><path d="m3 3 7 5h4l7-5-1 9 1 3-9 7-9-7 1-3ZM8 13l1 1m7-1-1 1m-4 4h2"/></symbol>
 </svg>
 <header>
@@ -143,10 +153,14 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
       <button data-layer="4"><svg><use href="#pool"/></svg>积水</button>
       <button data-layer="5"><svg><use href="#habitat"/></svg>适宜度</button>
       <button data-layer="6"><svg><use href="#fox"/></svg>狐狸</button>
+      <button data-layer="7"><svg><use href="#tree"/></svg>林冠</button>
       <span class="north">N<svg viewBox="0 0 20 24"><path d="M10 2 3 21l7-5 7 5Z"/><path fill="currentColor" d="M10 2 3 21l7-5Z"/></svg></span>
     </nav>
     <div class="plot"><canvas id="map" role="img" aria-describedby="legend unit" aria-label="点击陆地观察地块"></canvas><span id="tip" hidden></span></div>
-    <div class="scale"><b id="legend"></b>0<i id="ramp"></i><span id="max"></span><span id="unit"></span></div>
+    <div class="scale">
+      <b id="legend"></b>0<i id="ramp"></i><span id="max"></span>
+      <span id="fireKey" hidden><i></i>当天过火<i></i>恢复中</span><span id="unit"></span>
+    </div>
   </section>
   <aside>
     <div class="row"><h2>全岛概况</h2><small id="land"></small></div>
@@ -158,10 +172,15 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
       <button data-layer="5" style="--color:#74518e;--bg:#f6eff9"><span><svg><use href="#habitat"/></svg>平均适宜度</span><strong id="suitability"></strong></button>
       <button data-layer="6" style="--color:#a54421;--bg:#fff0e5"><span><svg><use href="#fox"/></svg>狐狸总数</span><strong id="foxCount"></strong></button>
     </div>
-    <div class="daily">
+    <div class="daily" id="events">
       <div><small>降雨指数</small><b id="rain"></b></div><div><small id="born">出生</small><b id="births"></b></div>
       <div><small id="lost">死亡</small><b id="deaths"></b></div><div id="hunt" hidden><small id="hunted"></small><b id="kills"></b></div>
       <div><small id="moved">跨格迁移</small><b id="moves"></b></div>
+    </div>
+    <div class="daily" id="forestStats" hidden>
+      <div><small>降雨指数</small><b id="forestRain"></b></div><div><small>平均林冠</small><b id="canopy"></b></div>
+      <div><small>过火格数</small><b id="burning"></b></div><div><small>自燃起点</small><b id="ignitions"></b></div>
+      <div><small>恢复格数</small><b id="recovering"></b></div>
     </div>
     <div class="trend">
       <div class="row"><h2 id="title"></h2><span id="reference" hidden></span><b id="value"></b></div>
@@ -183,9 +202,12 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
       <button id="next" aria-label="后一天"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
     <div class="row"><b id="day"></b><span id="season"></span></div>
-    <div class="rail">
-      <input id="date" type="range" min="0" value="0" aria-label="选择模拟日">
-      <div class="ticks" id="ticks"></div>
+    <div class="calendar">
+      <div class="rail">
+        <input id="date" type="range" min="0" value="0" aria-label="选择模拟日">
+        <div class="ticks" id="ticks"></div>
+      </div>
+      <button id="jump" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2c2 6-4 7-3 11-2-1-3-3-3-4-6 16 18 17 15 2l-3 3C19 9 15 5 11 2Z"/></svg><span id="jumpLabel"></span></button>
     </div>
     <select id="speed" aria-label="播放速度">
       <option value="1">1 天/秒</option><option value="3" selected>3 天/秒</option><option value="6">6 天/秒</option><option value="12">12 天/秒</option>
@@ -202,6 +224,11 @@ function replay({size,cols,days}) {
   const last=days.length-1, map=$('map'), chart=$('chart');
   const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
   const extended=days[0].cells.some(cell=>cell.length>=6);
+  const FOX=6,FOREST=7; // 图层号与地块字段序号独立。
+  const forests=days[0].cells.some(cell=>cell.length>=8);
+  const fireDays=forests?days.map((d,i)=>d.burning?i:-1).filter(i=>i>=0):[];
+  const nextFire=()=>fireDays.find(i=>i>index)??fireDays[0];
+  $('jump').hidden=!fireDays.length;
   let index=0,layer=2,selected=null,hover=null,timer=null,grid,graph;
   // 编号跨日不变；离场后的空白不补零，也不沿用最后位置。
   const predators=Array.isArray(days[0].foxes),tracks=new Map();
@@ -224,26 +251,33 @@ function replay({size,cols,days}) {
   // 仅对陆地求均值，配色范围在整段回放中固定，方便比较不同日期。
   let maxHerd=1;
   const totals=days.map(({cells})=>{
-    let land=0,occupied=0,water=0,grass=0,rabbits=0,surface=0,suitability=0;
-    for(const [height,w,g,r,s=0,h=0] of cells) if(height>0) {
+    let land=0,occupied=0,water=0,grass=0,rabbits=0,surface=0,suitability=0,canopy=0,recovering=0;
+    for(const [height,w,g,r,s=0,h=0,c=0,age=0] of cells) if(height>0) {
       land++;water+=w;grass+=g;rabbits+=r;surface+=s;suitability+=h;
       if(r>0) occupied++;
+      canopy+=c;if(age>=2&&age<=12) recovering++;
       maxHerd=Math.max(maxHerd,r);
     }
-    return {land,occupied,values:[null,water/land,grass/land,rabbits,surface/land,suitability/land]};
+    return {land,occupied,recovering,values:[null,water/land,grass/land,rabbits,surface/land,suitability/land,canopy/land]};
   });
   const ungrazed=days.every(d=>Number.isFinite(d.ungrazed))?days.map(d=>d.ungrazed):null;
   const foxFree=days.every(d=>Number.isFinite(d.foxFree?.rabbits))?days.map(d=>d.foxFree.rabbits):null;
+  const fireFree=days.every(d=>Number.isFinite(d.fireFree?.forested))?days.map(d=>d.fireFree.forested):null;
   const layers=[null,
     {name:'土壤水分',color:'#1476a3',max:100,stops:['#e4b577','#efe4ab','#8fd8c8','#3dacca','#2965a0']},
     {name:'草量',color:'#187554',max:100,stops:['#ce8854','#ecd48b','#b5d979','#57af68','#126346']},
     {name:'野兔',color:'#c46727',max:maxHerd,stops:['#afc4a0','#ffe290','#fba448','#ed6431','#a42738']},
     {name:'地表积水',color:'#147479',max:100,stops:['#e2ddbc','#82ded3','#30b3ba','#1372a0','#263e86']},
     {name:'栖息适宜度',color:'#755298',max:100,stops:['#a5967d','#e0cba3','#eddfd4','#b491ce','#622d8b']},
-    {name:'狐狸',color:'#bc4a23',max:maxHerd,stops:['#e7dcaf','#bad299','#85bb83','#54906c','#396855']}
+    {name:'狐狸',field:3,color:'#bc4a23',max:maxHerd,stops:['#e7dcaf','#bad299','#85bb83','#54906c','#396855']},
+    {name:'林冠',field:6,color:'#176249',max:100,stops:['#e7d7a6','#cbd886','#a6ce73','#358358','#206746','#0e4537']}
   ];
+  const field=()=>layers[layer].field??layer;
   const groups=document.querySelectorAll('[data-layer]');
-  for(const b of groups) b.hidden=Number(b.dataset.layer)>(predators?6:extended?5:3);
+  for(const b of groups) {
+    const n=Number(b.dataset.layer);
+    b.hidden=n===FOREST?!forests:n===FOX?!predators:n>3&&!extended;
+  }
   $('empty').hidden=true;document.querySelector('main').hidden=false;
   text('world','世界 '+fmt(size)+' × '+fmt(size)+'　 /　 网格 '+cols+' × '+cols);
   $('date').max=last;
@@ -266,20 +300,26 @@ function replay({size,cols,days}) {
     const {name,color,max,stops}=layers[n];
     document.documentElement.style.setProperty('--accent',color);
     for(const b of groups) b.setAttribute('aria-pressed',Number(b.dataset.layer)===n);
-    text('legend',n===6?'底色 · 野兔 / 只':n===3?'野兔 / 只':n===5?'适宜度 · 不计拥挤':name);text('max',max);
-    map.setAttribute('aria-label',n===6?'点选狐狸或按编号跟踪，底色表示该格兔数':'点击陆地观察地块');
-    $('track').hidden=n!==6;$('hunt').hidden=!predators;
+    const labels={3:'野兔 / 只',5:'适宜度 · 不计拥挤',[FOX]:'底色 · 野兔 / 只',[FOREST]:'林冠 ≥50 成林'};
+    text('legend',labels[n]??name);text('max',max);
+    $('events').hidden=n===FOREST;$('forestStats').hidden=n!==FOREST;
+    map.setAttribute('aria-label',n===FOX?'点选狐狸或按编号跟踪，底色表示该格兔数':'点击陆地观察地块');
+    $('track').hidden=n!==FOX;$('hunt').hidden=!predators;
     if(predators) {
-      const prefix=n===6?'狐狸':'野兔';
+      const prefix=n===FOX?'狐狸':'野兔';
       text('born',prefix+'出生');text('lost',prefix+'死亡');text('moved',prefix+'迁移');
-      text('hunted',n===6?'捕兔':'其中被捕');
+      text('hunted',n===FOX?'捕兔':'其中被捕');
     }
-    $('ramp').style.background='linear-gradient(90deg,'+stops.join(',')+')';
+    const ramp=n===FOREST?stops.map((s,i)=>i===2||i===3?s+' 50%':s):stops;
+    $('ramp').style.background='linear-gradient(90deg,'+ramp.join(',')+')';
     render();
   }
   // 把相邻色标之间的数值线性插值，陆地每格对应一条原始记录。
   function shade(v) {
-    const {max,stops}=layers[layer],p=v/max*(stops.length-1),i=Math.min(Math.floor(p),stops.length-2);
+    const {max,stops}=layers[layer];
+    // 在成林阈值处跳到深绿，与图例一致。
+    const p=layer===FOREST?v/25+(v>=50?1:0):v/max*(stops.length-1);
+    const i=Math.min(Math.floor(p),stops.length-2);
     const rgb=[1,3,5].map(k=>{
       const channel=j=>parseInt(stops[j].slice(k,k+2),16);
       return Math.round(channel(i)*(1-p+i)+channel(i+1)*(p-i));
@@ -307,6 +347,25 @@ function replay({size,cols,days}) {
       g.restore();
     }
   }
+  function forestState(cell) {
+    const canopy=cell[6],age=cell[7];
+    const status=age===1?'当天过火':age>=2&&age<=12?'火后 '+(age-1)+' 天':canopy>=50?'已成林':'未成林';
+    return '林冠 '+fmt(canopy)+' · '+status;
+  }
+  const flame=new Path2D('M8 1C9 5 4 6 5 10L3 7C0 17 16 18 13 6L11 9Q12 4 8 1Z');
+  function drawFire(g,x,y,s,age) {
+    g.save();g.translate(x,y);g.scale(s/16,s/16);
+    if(age===1) {
+      g.fillStyle='#de4020';g.fillRect(0,0,16,16);
+      g.strokeStyle='#882800';g.lineWidth=1;g.strokeRect(0,0,16,16);
+      g.fillStyle='#fff4a4';g.fill(flame);
+    } else {
+      g.beginPath();g.moveTo(2,8);g.lineTo(8,2);g.moveTo(3,14);g.lineTo(14,3);g.moveTo(9,14);g.lineTo(14,9);
+      g.strokeStyle='#89411d';g.lineWidth=4;g.stroke();
+      g.strokeStyle='#ffbb46';g.lineWidth=2;g.stroke();
+    }
+    g.restore();
+  }
   function drawMap() {
     const {g,w,h}=canvas(map),cells=days[index].cells;
     const s=Math.min(w-18,h-6)/cols,x0=(w-s*cols)/2,y0=(h-s*cols)/2;
@@ -329,15 +388,16 @@ function replay({size,cols,days}) {
     cells.forEach((cell,i)=>{
       if(!cell[0]) return;
       const x=i%cols*s,y=Math.floor(i/cols)*s;
-      g.fillStyle=shade(cell[layer===6?3:layer]);g.fillRect(x,y,s+.45,s+.45);
+      g.fillStyle=shade(cell[field()]);g.fillRect(x,y,s+.45,s+.45);
       g.strokeStyle='#14392317';g.lineWidth=.7;g.strokeRect(x,y,s,s);
+      if(layer===FOREST&&cell[7]>=1&&cell[7]<=12) drawFire(g,x,y,s,cell[7]);
     });
     g.strokeStyle='#b6eae22e';g.lineWidth=.7;
     for(let i=0;i<=cols;i+=4) {
       g.beginPath();g.moveTo(i*s,0);g.lineTo(i*s,cols*s);g.moveTo(0,i*s);g.lineTo(cols*s,i*s);g.stroke();
     }
-    if(layer===6) drawFoxes(g,s);
-    const focus=layer===6?track?.frames[index]?.cell:selected;
+    if(layer===FOX) drawFoxes(g,s);
+    const focus=layer===FOX?track?.frames[index]?.cell:selected;
     for(const id of [hover,focus]) if(id!=null) {
       const x=id%cols*s,y=Math.floor(id/cols)*s;
       g.lineWidth=4;g.strokeStyle='#0c342f';g.strokeRect(x,y,s,s);
@@ -346,9 +406,9 @@ function replay({size,cols,days}) {
     g.restore();
     const tip=$('tip');tip.hidden=hover===null;
     if(hover!==null) {
-      const fox=layer===6&&days[index].foxes.find(f=>f.cell===hover),metric=layer===6?3:layer;
+      const fox=layer===FOX&&days[index].foxes.find(f=>f.cell===hover),metric=field();
       text('tip',fox?'狐狸 #'+fox.id+' · 能量 '+fox.energy+' · '+fox.age+' 日龄':
-        place(hover)+' · '+layers[metric].name+' '+fmt(cells[hover][metric]));
+        place(hover)+' · '+(layer===FOREST?forestState(cells[hover]):layers[metric].name+' '+fmt(cells[hover][metric])));
       tip.style.left=Math.min(w-tip.offsetWidth-5,x0+(hover%cols+1)*s+6)+'px';
       const y=y0+Math.floor(hover/cols)*s;
       tip.style.top=(y<40?y+s+5:y-37)+'px';
@@ -360,24 +420,27 @@ function replay({size,cols,days}) {
   }
   function drawChart() {
     const {g,w,h}=canvas(chart),{color,name}=layers[layer];
-    const individual=layer===6&&track;
+    const individual=layer===FOX&&track;
     let series,label,reference=null,caption;
-    if(layer===6) {
+    if(layer===FOX) {
       label=track?'狐狸 #'+track.id+' 能量':'全岛狐狸总数';
       series=track?track.frames.map(f=>f?.energy):days.map(d=>d.foxes.length);
     } else if(selected!==null) {
-      label='地块'+name;series=days.map(d=>d.cells[selected][layer]);
+      label='地块'+name;series=days.map(d=>d.cells[selected][field()]);
       caption=layer===3?'全岛每格':'全岛均值';
-      reference=totals.map(({values,land})=>layer===3?values[3]/land:values[layer]);
+      reference=totals.map(({values,land})=>layer===3?values[3]/land:values[field()]);
+    } else if(layer===FOREST) {
+      label='全岛成林格数';series=days.map(d=>d.forested);
+      reference=fireFree;caption='无火对照';
     } else {
       label=layer===3?'全岛野兔总数':'全岛平均'+name;
       series=totals.map(t=>t.values[layer]);
       if(layer===2) {reference=ungrazed;caption='无兔对照'}
       if(layer===3) {reference=foxFree;caption='无狐对照'}
     }
-    const count=layer===3||layer===6&&!track;
-    const peak=count||layer===4?Math.ceil(Math.max(1,...series,...(reference||[]))):100;
-    text('title',label+'趋势');text('value',series[index]==null?absence():fmt(series[index])+(count?' 只':''));
+    const unit=layer===FOREST&&selected===null?' 格':layer===3||layer===FOX&&!track?' 只':'';
+    const peak=unit||layer===4?Math.ceil(Math.max(1,...series,...(reference||[]))):100;
+    text('title',label+'趋势');text('value',series[index]==null?absence():fmt(series[index])+unit);
     g.font='12px "Segoe UI","Microsoft YaHei",sans-serif';
     const left=Math.max(20,g.measureText(fmt(peak)).width+11),right=w-20,base=h-25;
     graph={left,right};
@@ -389,6 +452,15 @@ function replay({size,cols,days}) {
     }
     g.textAlign='center';
     for(const i of marks) g.fillText(days[i].day+'天',x(i),h-4);
+    if(layer===FOREST) {
+      const step=(right-left)/(last||1);
+      days.forEach((d,i)=>{
+        const age=selected===null?(d.burning?1:0):d.cells[selected][7];
+        if(age<1||age>12) return;
+        g.fillStyle=age===1?'#e447266b':'#eca72838';
+        g.fillRect(x(i)-step/2,9,Math.max(1,step),selected===null?7:base-9);
+      });
+    }
     const fill=g.createLinearGradient(0,0,0,base);
     fill.addColorStop(0,color+'51');fill.addColorStop(1,color+'08');
     const first=individual?track.first:0,end=individual?track.last:last;
@@ -426,19 +498,40 @@ function replay({size,cols,days}) {
         '最后记录在第 '+days[track.last].day+' 天，'+place(track.frames[track.last].cell)+'。');
     }
   }
+  function inspectForest(d) {
+    text('land','成林 '+fmt(d.forested)+' / '+fmt(totals[index].land)+' 格 · '+fmt(100*d.forested/totals[index].land)+'%');
+    text('forestRain',fmt(d.rain));text('canopy',fmt(totals[index].values[6]));
+    text('burning',fmt(d.burning));text('ignitions',fmt(d.ignitions));text('recovering',fmt(totals[index].recovering));
+    if(selected===null) {
+      text('place','林冠达到 50 的地块计为成林');
+      text('readout',fireDays.length?'点选过火地块，查看火前和火后的林冠变化。红色短线标出山火日。':'本次没有山火。点选陆地查看林冠变化。');
+    } else {
+      const cell=d.cells[selected];
+      text('place',place(selected)+'　海拔 '+cell[0]);
+      text('unit',forestState(cell));
+      const burned=fireDays.filter(i=>i<=index&&days[i].cells[selected][7]===1).at(-1);
+      const lastFire=burned==null?'此前无过火记录':'最近过火在第 '+days[burned].day+' 天';
+      text('readout',lastFire+'。红色标出过火日，橙色为火后恢复期。');
+    }
+  }
   function render() {
     const d=days[index],{land,occupied,values}=totals[index];
     text('land','有兔陆地 '+fmt(occupied)+' / '+fmt(land)+' 格 · '+fmt(100*occupied/land)+'%');
     text('waterAvg',fmt(values[1]));text('grass',fmt(values[2]));text('rabbits',fmt(values[3]));
     if(extended) {text('surface',fmt(values[4]));text('suitability',fmt(values[5]))}
     if(predators) {text('foxCount',fmt(d.foxes.length));text('kills',fmt(d.kills))}
-    text('rain',fmt(d.rain));text('births',fmt(layer===6?d.foxBirths:d.births));
-    text('deaths',fmt(layer===6?d.foxDeaths:d.deaths));text('moves',fmt(layer===6?d.foxMoves:d.moves));
+    text('rain',fmt(d.rain));text('births',fmt(layer===FOX?d.foxBirths:d.births));
+    text('deaths',fmt(layer===FOX?d.foxDeaths:d.deaths));text('moves',fmt(layer===FOX?d.foxMoves:d.moves));
     $('date').value=index;text('day','第 '+d.day+' 天');text('season',d.season);
     $('season').dataset.rain=String(d.season.includes('雨'));
     $('prev').disabled=index===0;$('next').disabled=index===last;
-    $('reset').hidden=selected===null||layer===6;
-    if(layer===6) {
+    $('reset').hidden=selected===null||layer===FOX;
+    $('fireKey').hidden=layer!==FOREST||selected!==null;
+    $('unit').hidden=!$('fireKey').hidden;
+    if(fireDays.length) text('jumpLabel','查看第 '+days[nextFire()].day+' 天的山火');
+    if(layer===FOREST) {
+      inspectForest(d);
+    } else if(layer===FOX) {
       inspectFox(d);
     } else if(selected===null) {
       text('unit','每格 '+size/cols+' × '+size/cols);
@@ -455,7 +548,8 @@ function replay({size,cols,days}) {
     }
     drawMap();drawChart();
     let summary=$('day').textContent+'，'+d.season+'，'+$('title').textContent+' '+$('value').textContent;
-    if(layer===6&&track) summary+='，'+$('place').textContent+'，'+$('readout').textContent;
+    if(layer===FOX&&track) summary+='，'+$('place').textContent+'，'+$('readout').textContent;
+    if(layer===FOREST) summary+=selected===null?'，当天过火 '+d.burning+' 格，恢复中 '+totals[index].recovering+' 格':'，'+$('unit').textContent;
     $('date').setAttribute('aria-valuetext',summary);
   }
   function cellAt(e) {
@@ -478,7 +572,7 @@ function replay({size,cols,days}) {
   map.onpointerleave=()=>{hover=null;drawMap()};
   map.onclick=e=>{
     const id=cellAt(e);
-    if(layer===6) {
+    if(layer===FOX) {
       const foxes=days[index].foxes;
       let fox=foxes.find(f=>f.cell===id);
       // 手机上单格可能小于 10 像素，未直接点中时取指尖附近最近的一只。
@@ -497,6 +591,10 @@ function replay({size,cols,days}) {
   };
   $('track').onchange=e=>{track=e.target.value===''?null:tracks.get(Number(e.target.value));render()};
   $('reset').onclick=()=>{selected=null;render()};
+  $('jump').onclick=()=>{
+    if(layer!==FOREST) selected=null;
+    index=nextFire();stop();changeLayer(FOREST);
+  };
   chart.onclick=e=>seek(Math.round((e.offsetX-graph.left)/(graph.right-graph.left)*last));
   $('prev').onclick=()=>seek(index-1);$('next').onclick=()=>seek(index+1);
   $('date').onpointerdown=stop;$('date').oninput=e=>seek(Number(e.target.value));

@@ -139,7 +139,7 @@ test("terrain, seed, clock, event totals and cell domains are validated on load"
   const reload = (saved: object) => start("wilds", 0, saved);
   const original = reload(record);
   for (const change of [
-    { version: 4 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
+    { version: 5 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
     { events: null }, { events: { ...record.events, deaths: -1 } },
   ]) assert.throws(() => reload({ ...record, ...change }), /ecology/);
   for (const bad of [[0, 0, 0, 1], [1, 1, 1, 1], null, [0, NaN, 0, 0], [0, 0, 0]]) {

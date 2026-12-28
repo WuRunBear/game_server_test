@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { climate, type EcologySave } from "../game/ecology.js";
+import { climate, createEcology, type EcologySave } from "../game/ecology.js";
 import { CYCLE } from "../game/environment.js";
+import { FOREST } from "../game/forest.js";
 import { suitability, terrainOf } from "../game/habitat.js";
 import { createWilds, wilds } from "../game/wilds.js";
 import { TICK_MS } from "../src/contracts.js";
@@ -15,7 +16,8 @@ const world = new World(seed, undefined, wilds);
 const initial = world.save();
 const state = (w: World) => w.save().game!.state as EcologySave;
 
-// Each control differs from the reference at day zero by just one species.
+// Remove one species at a time. A third control starts from the exact same
+// island and suppresses only fire, keeping plant competition and grazing.
 const control = structuredClone(initial);
 for (const cell of (control.game!.state as EcologySave).cells) cell[3] = 0;
 const ungrazed = new World(seed, control, wilds);
@@ -23,6 +25,7 @@ const safe = structuredClone(initial);
 (safe.game!.state as EcologySave).foxes = [];
 const foxFree = new World(seed, safe, wilds);
 const grid = state(world);
+const fireFree = createEcology(grid.seed, grid.cols, 0, grid, { wildfires: false });
 const cover = new Uint8Array(grid.cells.length);
 for (const site of terrainOf(grid.cells, grid.cols)) cover[site.i] = site.cover;
 
@@ -43,27 +46,37 @@ function totals({ cells }: EcologySave) {
 
 const days = [];
 const csv = ["day,season,land,rain,moisture,grass,rabbits,occupied,births,deaths,moves,grassWithoutRabbits," +
-  "surface,flooded,suitability,foxes,kills,foxBirths,foxDeaths,foxMoves,rabbitsWithoutFoxes,grassWithoutFoxes"];
+  "surface,flooded,suitability,foxes,kills,foxBirths,foxDeaths,foxMoves,rabbitsWithoutFoxes,grassWithoutFoxes," +
+  "canopy,forested,burning,ignitions,forestedWithoutFire"];
 let population = 0, predators = 0, lastHungryDay = 0, totalKills = 0;
-console.log("岛日 季节  降雨  兔群  狐狸  捕兔  无狐岛兔数   草量  无狐草量  无兔草量");
+let previous = grid, firstFire = 0, fires = 0, sparks = 0;
+let extinct: number | undefined, extinctWithoutFire: number | undefined;
+const burned = new Set<number>(), burnedForest = new Set<number>(), regrown = new Set<number>();
+console.log("岛日 季节  降雨  兔群  狐狸  捕兔  无狐岛兔数   草量  无狐草量  无兔草量  林格  无火林格");
 for (let day = 0; day <= duration; day++) {
   if (day) {
     world.advanceEmpty(CYCLE);
     ungrazed.advanceEmpty(CYCLE);
     foxFree.advanceEmpty(CYCLE);
+    fireFree.advanceTo(day);
   }
   const current = state(world);
   const comparison = state(ungrazed);
   const withoutFoxes = state(foxFree);
   const baseline = totals(withoutFoxes);
   const { land, moisture, grass, rabbits, occupied, surface, flooded } = totals(current);
-  const { rain, births, deaths, moves, kills, foxBirths, foxDeaths, foxMoves } = current.events;
+  const { rain, births, deaths, moves, kills, foxBirths, foxDeaths, foxMoves, ignitions } = current.events;
+  const protectedIsland = fireFree.view();
+  assert.equal(protectedIsland.rain, rain);
+  assert.equal(protectedIsland.burning, 0);
   if (day) {
     assert.equal(population + births - deaths, rabbits);
     assert.equal(predators + foxBirths - foxDeaths, current.foxes.length);
   }
   population = rabbits;
   predators = current.foxes.length;
+  if (!predators) extinct ??= day;
+  if (!protectedIsland.foxes) extinctWithoutFire ??= day;
   totalKills += kills;
   if (comparison.foxes.length) lastHungryDay = day;
   assert.equal(comparison.events.kills, 0);
@@ -74,36 +87,76 @@ for (let day = 0; day <= duration; day++) {
   assert.equal(rain, withoutFoxes.events.rain);
   const season = climate(day).name;
   const reference = totals(comparison).grass.toFixed(1);
-  let ratingTotal = 0;
+  let ratingTotal = 0, canopyTotal = 0, forested = 0, burning = 0;
   const cells = current.cells.map((cell, i) => {
-    const rating = suitability(cell, cover[i]!);
+    const canopy = current.canopy[i]!, age = current.burnAge[i]!;
+    const rating = suitability(cell, cover[i]!, canopy, age);
     ratingTotal += rating;
-    return [...cell, rating];
+    canopyTotal += canopy;
+    if (age === 1) {
+      burned.add(i);
+      burning++;
+      if (previous.canopy[i]! >= FOREST) burnedForest.add(i);
+    }
+    if (canopy >= FOREST) {
+      forested++;
+      if (burnedForest.has(i)) regrown.add(i);
+    }
+    return [...cell, rating, canopy, age];
   });
+  if (burning && !firstFire) firstFire = day;
+  if (!firstFire) assert.deepEqual(fireFree.save(), current);
+  previous = current;
+  fires += burning;
+  sparks += ignitions;
   const meanRating = (ratingTotal / land).toFixed(1);
   days.push({ day, season, ...current.events, cells, ungrazed: Number(reference), foxes: current.foxes,
-    foxFree: { rabbits: baseline.rabbits, grass: baseline.grass } });
+    foxFree: { rabbits: baseline.rabbits, grass: baseline.grass },
+    forested, burning, fireFree: { forested: protectedIsland.forested } });
   csv.push([day, season, land, rain, moisture.toFixed(1), grass.toFixed(1), rabbits, occupied,
     births, deaths, moves, reference, surface.toFixed(1), flooded, meanRating, predators, kills, foxBirths,
-    foxDeaths, foxMoves, baseline.rabbits, baseline.grass.toFixed(1)].join(","));
+    foxDeaths, foxMoves, baseline.rabbits, baseline.grass.toFixed(1),
+    (canopyTotal / land).toFixed(1), forested, burning, ignitions, protectedIsland.forested].join(","));
   if (day % 20 === 0) {
     console.log(String(day).padStart(3), season, "  ", rain, rabbits, predators, kills, baseline.rabbits,
-      grass.toFixed(1), baseline.grass.toFixed(1), reference);
+      grass.toFixed(1), baseline.grass.toFixed(1), reference, forested, protectedIsland.forested);
   }
 }
 console.log(`${duration} 天累计捕兔 ${totalKills} 只。无兔组最后出现狐狸的日期为第 ${lastHungryDay} 天。`);
+console.log(`火灾波及 ${burned.size} 格，自然起火 ${sparks} 格次，蔓延 ${fires - sparks} 格次。`);
+console.log(`其中 ${burnedForest.size} 格在起火前一天已成林，${regrown.size} 格在观察期内至少重新成林一次。`);
 
 // Compare a single jump and a restart mid-day to the recorded daily steps.
 const jump = new World(seed, initial, wilds);
 jump.advanceEmpty(duration * CYCLE);
 assert.deepEqual(jump.save(), world.save());
 const before = new World(seed, initial, wilds);
-const half = 57 * CYCLE + 581;
+const half = (firstFire || 57) * CYCLE + 581;
 before.advanceEmpty(half);
 const back = new World(seed, JSON.parse(JSON.stringify(before.save())), wilds);
 back.advanceEmpty(duration * CYCLE - half);
 assert.deepEqual(back.save(), world.save());
 console.log("逐日推进、一次补算、途中读档续跑的最终存档一致。");
+
+// Extend both runs with only aggregate readings. Keep the interactive replay at six cycles.
+for (let day = duration + 1; day <= dayLimit; day++) {
+  world.advanceEmpty(CYCLE);
+  fireFree.advanceTo(day);
+  const live = world.snapshot().game!.state as { foxes: number; rain: number };
+  const other = fireFree.view();
+  assert.equal(live.rain, other.rain);
+  if (!live.foxes) extinct ??= day;
+  if (!other.foxes) extinctWithoutFire ??= day;
+}
+jump.advanceEmpty((dayLimit - duration) * CYCLE);
+assert.deepEqual(jump.save(), world.save());
+function outcome(label: string, saved: EcologySave, lostOn?: number) {
+  const foxes = lostOn === undefined ? `狐狸 ${saved.foxes.length} 只` : `狐狸在第 ${lostOn} 天灭绝`;
+  const forested = saved.canopy.filter(n => n >= FOREST).length;
+  console.log(`${label}第 ${saved.day} 天，林地 ${forested} 格，野兔 ${totals(saved).rabbits} 只，${foxes}。`);
+}
+outcome("主岛", state(world), extinct);
+outcome("无火组", fireFree.save(), extinctWithoutFire);
 
 function benchmark(cols: number) {
   const scenario = createWilds(cols);
@@ -125,7 +178,7 @@ benchmark(8);
 benchmark(32);
 
 // Check that the main island's response is not confined to one particular weather sequence.
-const counts = [], foxCounts = [], coverage = [];
+const counts = [], foxCounts = [], coverage = [], forestCover = [];
 let recovered = 0, full = 0, crowded = 0;
 for (let n = 1; n <= 12; n++) {
   const sample = new World("survey-" + n, undefined, wilds);
@@ -139,14 +192,17 @@ for (let n = 1; n <= 12; n++) {
   }
   if (grass[70]! < grass[60]! && grass[90]! > grass[70]!) recovered++;
   sample.advanceEmpty((dayLimit - duration) * CYCLE);
-  const last = totals(state(sample));
-  foxCounts.push(state(sample).foxes.length);
+  const saved = state(sample);
+  const last = totals(saved);
+  forestCover.push(saved.canopy.filter(n => n >= FOREST).length / last.land * 100);
+  foxCounts.push(saved.foxes.length);
   counts.push(last.rabbits);
   coverage.push(last.occupied / last.land * 100);
 }
 console.log(`另测 12 个种子，${recovered} 个在第 60→70 天草量下降、第 70→90 天回升。`);
 console.log(`前 ${duration} 天合计 ${duration * counts.length} 个岛日，兔群占地至少 95% 的有 ${crowded} 个，其中全覆盖 ${full} 个。`);
 console.log(`第 ${dayLimit} 天，有兔地块占陆地的 ${Math.min(...coverage).toFixed(1)}% 至 ${Math.max(...coverage).toFixed(1)}%。`);
+console.log(`第 ${dayLimit} 天，林地占陆地的 ${Math.min(...forestCover).toFixed(1)}% 至 ${Math.max(...forestCover).toFixed(1)}%。`);
 console.log(`第 ${dayLimit} 天，12 个岛的兔群数量范围为 ${Math.min(...counts)} 至 ${Math.max(...counts)} 只。`);
 console.log(`第 ${dayLimit} 天，${foxCounts.filter(Boolean).length} 个岛仍有狐狸。各岛狐群数量依次为 ${foxCounts.join("、")}。`);
 

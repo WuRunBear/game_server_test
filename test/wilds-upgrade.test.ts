@@ -17,6 +17,7 @@ const restore = (saved: object) => scenario.create({ worldId, tick, saved, playe
 
 function records() {
   const game = scenario.create({ worldId, tick: 0, playerIds: [] });
+  const initial = game.save();
   game.advanceEmpty(0, tick);
   const current = game.save();
   const cells = current.cells.map(row => row.slice(0, 4));
@@ -28,7 +29,11 @@ function records() {
   const { seed, cols, day } = current;
   const legacy = { version: 1, seed, cols, day, cells, events: { rain: 17, births: 3, deaths: 2, moves: 8 } };
   const wet = { ...legacy, version: 2, cells: cells.map((row, i) => [...row, row[0] ? 1 + i % 20 : 0]) };
-  return { current, legacy, wet, land, sea };
+  const tracked = {
+    ...wet, version: 3, foxes: [{ id: 27, cell: land, age: 13, energy: 71 }], nextFoxId: 58,
+    events: { ...wet.events, ...noFoxEvents, kills: 1, foxMoves: 1 },
+  };
+  return { initial, current, legacy, wet, tracked, land, sea };
 }
 
 async function temporaryStore(t: TestContext) {
@@ -41,11 +46,11 @@ async function temporaryStore(t: TestContext) {
   return new FileStore(dir, worldId);
 }
 
-for (const version of [1, 2]) {
-  test(`v${version} upgrades once, preserving habitats, historical events and new fox identities`, async t => {
+for (const version of [1, 2, 3]) {
+  test(`v${version} preserves history and starts with the day-zero forest and no fire`, async t => {
     const store = await temporaryStore(t);
-    const { legacy, wet } = records();
-    const source = version === 1 ? legacy : wet;
+    const { legacy, wet, tracked, initial } = records();
+    const source = version === 1 ? legacy : version === 2 ? wet : tracked;
     await store.save({ worldId, tick, version: 2, players: [], game: { id: scenario.id, state: source } });
     const input = await store.load();
     assert(input?.version === 2);
@@ -53,9 +58,13 @@ for (const version of [1, 2]) {
     const upgraded = original.save();
     assert(upgraded.version === 2 && upgraded.tick === tick);
     assert.deepEqual(input.game.state, source);
-    const { foxes, nextFoxId, ...history } = upgraded.game.state as EcologySave;
+    const { foxes, nextFoxId } = upgraded.game.state as EcologySave;
     const cells = version === 1 ? source.cells.map(row => [...row, 0]) : source.cells;
-    assert.deepEqual(history, { ...source, version: 3, cells, events: { ...source.events, ...noFoxEvents } });
+    assert.deepEqual(upgraded.game.state, {
+      ...source, version: 4, cells, canopy: initial.canopy, burnAge: cells.map(() => 0),
+      events: { ...noFoxEvents, ...source.events, ignitions: 0 },
+      ...(version < 3 && { foxes, nextFoxId }),
+    });
     assert(foxes.length > 0);
     for (const [i, fox] of foxes.entries()) {
       assert(fox.id > (foxes[i - 1]?.id ?? 0) && fox.id < nextFoxId);
@@ -76,7 +85,7 @@ for (const version of [1, 2]) {
 }
 
 test("founders need prey and unflooded land, and an empty v3 population stays extinct", async t => {
-  const { current, legacy, wet } = records();
+  const { initial, legacy, wet, tracked } = records();
   for (const source of [legacy, wet]) {
     const cells = source.cells.map(row => row.with(3, 0));
     assert.deepEqual(restore({ ...source, cells }).save().foxes, []);
@@ -84,12 +93,14 @@ test("founders need prey and unflooded land, and an empty v3 population stays ex
   const flooded = wet.cells.map(row => row[0] ? row.with(4, 21) : row);
   assert.deepEqual(restore({ ...wet, cells: flooded }).save().foxes, []);
   const store = await temporaryStore(t);
-  const empty = { ...current, foxes: [], nextFoxId: 91, events: { ...current.events, ...noFoxEvents } };
+  const empty = { ...tracked, foxes: [], nextFoxId: 91, events: { ...tracked.events, ...noFoxEvents } };
   await store.save({ worldId, tick, version: 2, players: [], game: { id: scenario.id, state: empty } });
   const record = await store.load();
   assert(record?.version === 2);
-  const game = restore(record.game.state);
-  assert.deepEqual(game.save(), empty);
+  const upgraded = restore(record.game.state).save();
+  assert.deepEqual(upgraded, { ...empty, version: 4, canopy: initial.canopy,
+    burnAge: empty.cells.map(() => 0), events: { ...empty.events, ignitions: 0 } });
+  const game = restore(upgraded);
   game.advanceEmpty(tick, tick + 15 * CYCLE);
   const later = game.save();
   assert.deepEqual(later.foxes, []);
@@ -98,7 +109,7 @@ test("founders need prey and unflooded land, and an empty v3 population stays ex
 });
 
 test("wilds rejects mixed row formats, invalid surface water and changes to the event schema", () => {
-  const { legacy, wet, current, land, sea } = records();
+  const { legacy, wet, tracked, current, land, sea } = records();
   const withWater = (index: number, water: unknown) => ({
     ...current,
     cells: current.cells.map((row, i) => i === index ? [...row.slice(0, 4), water] : row),
@@ -106,25 +117,29 @@ test("wilds rejects mixed row formats, invalid surface water and changes to the 
   for (const n of [0, 1, 100]) assert.deepEqual(restore(withWater(land, n)).save(), withWater(land, n));
   for (const n of [-1, 101, 1.5, NaN, Infinity, null, "1"]) assert.throws(() => restore(withWater(land, n)));
   assert.throws(() => restore({ ...legacy, cells: legacy.cells.with(land, [...legacy.cells[land]!, 0]) }));
-  for (const state of [wet, current]) {
+  for (const state of [wet, tracked, current]) {
     assert.throws(() => restore({ ...state, cells: state.cells.map((row, i) => i === sea ? row.slice(0, 4) : row) }));
     assert.throws(() => restore({ ...state, cells: state.cells.map((row, i) => i === sea ? [0, 0, 0, 0, 1] : row) }));
   }
-  for (const state of [legacy, wet, current]) {
+  for (const state of [legacy, wet, tracked, current]) {
     assert.throws(() => restore({ ...state, events: { rain: 0, births: 0, deaths: 0 } }));
     assert.throws(() => restore({ ...state, events: { ...state.events, surface: 0 } }));
   }
 });
 
-test("v3 validates fox identity order, occupancy, lifetime, energy and event totals", () => {
-  const { current, land, sea } = records();
+test("v3 and v4 validate fox identity order, occupancy, lifetime, energy and event totals", () => {
+  const { current, tracked, land, sea } = records();
   const other = current.cells.findIndex(([elevation], i) => elevation > 0 && i !== land);
   const first = { id: 2, cell: land, age: 0, energy: 100 };
   const last = { id: 7, cell: other, age: 119, energy: 1 };
   const events = { ...current.events, ...noFoxEvents };
   const valid = { ...current, events, foxes: [first, last], nextFoxId: 9 };
   assert.deepEqual(restore(valid).save(), valid);
-  const reject = (patch: object) => assert.throws(() => restore({ ...valid, ...patch }));
+  const reject = (patch: object) => {
+    for (const state of [tracked, valid]) {
+      assert.throws(() => restore({ ...state, foxes: valid.foxes, nextFoxId: valid.nextFoxId, ...patch }));
+    }
+  };
   for (const nextFoxId of [0, 7, 9.5, Number.MAX_SAFE_INTEGER + 1]) reject({ nextFoxId });
   for (const foxes of [null, [null], [last, first], [first, { ...last, id: first.id }],
     [first, { ...last, cell: first.cell }]]) reject({ foxes });
@@ -132,9 +147,41 @@ test("v3 validates fox identity order, occupancy, lifetime, energy and event tot
     { id: 0 }, { id: 1.5 }, { cell: sea }, { cell: -1 }, { cell: current.cells.length }, { cell: land + 0.5 },
     { age: -1 }, { age: 120 }, { age: 0.5 }, { energy: 0 }, { energy: 101 }, { energy: 10.5 }, { extra: 1 },
   ]) reject({ foxes: [{ ...first, ...patch }] });
-  for (const key of Object.keys(noFoxEvents)) {
-    for (const n of [-1, 0.5]) reject({ events: { ...events, [key]: n } });
+  for (const state of [tracked, valid]) {
+    const invalidEvents = (patch: object) => assert.throws(() => restore({ ...state, events: { ...state.events, ...patch } }));
+    for (const key of Object.keys(noFoxEvents)) {
+      for (const n of [-1, 0.5]) invalidEvents({ [key]: n });
+    }
+    invalidEvents({ deaths: 0, kills: 1 });
+    invalidEvents({ foxBirths: 3 });
   }
-  reject({ events: { ...events, deaths: 0, kills: 1 } });
-  reject({ events: { ...events, foxBirths: 3 } });
+});
+
+test("v4 validates both land layers, ignition counts and version boundaries", () => {
+  const { current, legacy, wet, tracked, land, sea } = records();
+  const { canopy, burnAge, events, ...base } = current;
+  const fire = { ...base, canopy, burnAge: burnAge.map((_, i) => i === land ? 1 : 0), events: { ...events, ignitions: 1 } };
+  assert.deepEqual(restore(fire).save(), fire);
+  assert.throws(() => restore({ ...base, events, canopy }));
+  assert.throws(() => restore({ ...base, events, burnAge }));
+  for (const [key, max] of [["canopy", 100], ["burnAge", 12]] as const) {
+    const values = current[key].map(() => 0);
+    const record = (layer: unknown) => ({ ...current, [key]: layer, events: { ...events, ignitions: 0 } });
+    for (const n of [0, max]) assert.deepEqual(restore(record(values.with(land, n))).save()[key], values.with(land, n));
+    for (const invalid of [null, values.slice(1), [...values, 0], values.with(sea, 1)]) {
+      assert.throws(() => restore(record(invalid)));
+    }
+    for (const n of [-1, max + 1, 0.5, NaN, Infinity, "1", null]) {
+      assert.throws(() => restore(record(values.map((v, i) => i === land ? n : v))));
+    }
+  }
+  for (const ignitions of [-1, 0.5, 2]) {
+    assert.throws(() => restore({ ...fire, events: { ...events, ignitions } }));
+  }
+  assert.throws(() => restore({ ...current, events: tracked.events }));
+  for (const old of [legacy, wet, tracked]) {
+    assert.throws(() => restore({ ...old, canopy }));
+    assert.throws(() => restore({ ...old, burnAge }));
+    assert.throws(() => restore({ ...old, events: { ...old.events, ignitions: 0 } }));
+  }
 });

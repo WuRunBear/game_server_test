@@ -15,6 +15,7 @@ import { World } from "../src/world.js";
 const worldId = "wilds-test";
 type Habitat = EntityView & {
   elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
+  canopy: number; burnAge: number;
   fox: { id: number; age: number; energy: number } | null;
 };
 type View = { snapshot: Snapshot; self: { terrain: "land" | "sea"; cellId: string | null } };
@@ -24,11 +25,14 @@ type Reply = ({ type: "welcome"; playerId: string; token: string } & View)
 function checkView({ snapshot, self }: View, observer: string, saved: EcologySave) {
   assert.equal(snapshot.game?.id, "wilds");
   const state = snapshot.game.state as EcologySave["events"] & { season: string };
+  const forested = saved.canopy.filter(cover => cover >= 50).length;
+  const burning = saved.burnAge.filter(age => age === 1).length;
   assert.equal(typeof state.season, "string");
   assert.deepEqual(state, {
     size: 3200, cols: 32, day: Math.floor(snapshot.tick / 1200), season: state.season,
-    foxes: saved.foxes.length, ...saved.events,
+    foxes: saved.foxes.length, forested, burning, ...saved.events,
   });
+  assert(Number.isInteger(state.ignitions) && state.ignitions >= 0 && state.ignitions <= burning);
   for (const n of [state.kills, state.foxBirths, state.foxDeaths, state.foxMoves]) assert(Number.isInteger(n) && n >= 0);
   assert(state.kills <= state.deaths && state.foxBirths <= saved.foxes.length);
   const here = snapshot.players.find(p => p.id === observer)!;
@@ -42,7 +46,10 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
     assert.equal(cell.id, "h" + index);
     assert(Math.hypot(cell.x - here.x, cell.y - here.y) <= 240);
     assert([cell.elevation, cell.moisture, cell.grass, cell.rabbits].every(Number.isFinite));
-    for (const n of [cell.surface, cell.suitability]) assert(Number.isInteger(n) && n >= 0 && n <= 100);
+    for (const n of [cell.surface, cell.suitability, cell.canopy]) assert(Number.isInteger(n) && n >= 0 && n <= 100);
+    assert(Number.isInteger(cell.burnAge) && cell.burnAge >= 0 && cell.burnAge <= 12);
+    assert.equal(cell.canopy, saved.canopy[index]);
+    assert.equal(cell.burnAge, saved.burnAge[index]);
     assert.deepEqual(saved.cells[index], [cell.elevation, cell.moisture, cell.grass, cell.rabbits, cell.surface]);
     const fox = saved.foxes.find(f => f.cell === index);
     assert.deepEqual(cell.fox, fox ? { id: fox.id, age: fox.age, energy: fox.energy } : null);
@@ -119,6 +126,15 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     const locations = [16 * 32 + 15, 16 * 32 + 19, 16 * 32 + 16, 12 * 32 + 16];
     start.foxes = locations.map((cell, i) => ({ id: 10 + i, cell, age: 3 + i, energy: 70 + i }));
     start.nextFoxId = 20;
+    // A shared fire and a distant fire both count globally, but only one is visible.
+    const sharedFire = 16 * 32 + 17;
+    for (const i of [sharedFire, 12 * 32 + 17]) {
+      start.burnAge[i] = 1;
+      start.canopy[i] = 0;
+    }
+    start.events.ignitions = 1;
+    start.canopy[15 * 32 + 15] = 49;
+    start.canopy[15 * 32 + 19] = 50;
     await new FileStore(dir, worldId).save(initial);
     const live = await boot();
     const a = await joinWilds(live.port, t.signal);
@@ -140,6 +156,9 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     const distant = checkView(far, a.playerId, start);
     const origin = checkView(home, b.playerId, start);
     checkOverlap(distant, origin);
+    for (const view of [origin, distant]) {
+      assert.deepEqual([...view.values()].filter(c => c.burnAge === 1).map(c => c.id), ["h" + sharedFire]);
+    }
     const ids = (view: Map<string, Habitat>) => new Set([...view.values()].flatMap(c => c.fox ? [c.fox.id] : []));
     assert.deepEqual(ids(origin), new Set([10, 12]));
     assert.deepEqual(ids(distant), new Set([11, 12]));
@@ -178,10 +197,11 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.deepEqual(visitor.snapshot.players, far.snapshot.players);
     assert.deepEqual(resident.snapshot.players, home.snapshot.players);
     const saved = after.game.state as EcologySave;
-    assert.equal(saved.version, 3);
+    assert.equal(saved.version, 4);
     const west = checkView(resident, resident.playerId, saved);
     const east = checkView(visitor, visitor.playerId, saved);
     checkOverlap(west, east);
+    assert(west.get("h" + sharedFire)!.burnAge > 1, "The shared burn scar should still be recovering");
     const visible = [...west.values(), ...east.values()];
     assert(visible.some(cell => cell.surface > 0), "Expected standing water after the rainy days");
   });
