@@ -675,7 +675,9 @@ describe("FileWorldStore", () => {
     await store.save(updated);
     expect(await store.load("demo")).toEqual(updated);
 
-    expect((await readdir(dir)).sort()).toEqual(["demo.json"]);
+    // Default backups=1: the overwritten snapshot is kept as .bak.1.
+    expect((await readdir(dir)).sort()).toEqual(["demo.json", "demo.json.bak.1"]);
+    expect(JSON.parse(await readFile(join(dir, "demo.json.bak.1"), "utf8"))).toEqual(snapshot);
   });
 
   it("returns null only when the file is missing and creates the directory on save", async () => {
@@ -708,7 +710,10 @@ describe("FileWorldStore", () => {
     expect(loaded).not.toBeNull();
     expect(loaded!.tick).toBe(8);
     expect(loaded!.entities[0]!.components.Score).toEqual({ value: 8 });
-    expect((await readdir(dir)).sort()).toEqual(["demo.json"]);
+    expect((await readdir(dir)).sort()).toEqual(["demo.json", "demo.json.bak.1"]);
+    const backup = JSON.parse(await readFile(join(dir, "demo.json.bak.1"), "utf8")) as WorldSnapshot;
+    expect(backup.tick).toBe(7);
+    expect(backup.entities[0]!.components.Score).toEqual({ value: 7 });
   });
 
   it("rejects invalid snapshots and unsafe world ids, accepting valid edge ids", async () => {

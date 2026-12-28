@@ -5,6 +5,9 @@
  * - Load an existing snapshot on startup (or create a fresh world).
  * - Drive WorldServer.step() from a fixed-rate, drift-compensated ticker.
  * - Auto-save every N ticks and support explicit saves / graceful stop.
+ *   Auto-saves are coalesced: at most one automatic save is in flight, and
+ *   interval triggers during that write collapse into a single follow-up save
+ *   serialized from the latest world state once the current write settles.
  *
  * Persistence failures never crash the tick loop; explicit saveNow()/stop()
  * reject so callers can react.
@@ -44,6 +47,12 @@ export class WorldHost {
   private readonly ticker: FixedTicker;
   private readonly inFlightSaves = new Set<Promise<void>>();
   private saveCount = 0;
+  /** True while the automatic (interval-triggered) save chain is in flight. */
+  private autoSaveInFlight = false;
+  /** True when one or more intervals fired while an auto-save was in flight. */
+  private autoSavePending = false;
+  /** Set by stop(); suppresses new auto-saves and coalesced follow-ups. */
+  private stopping = false;
 
   private constructor(options: WorldHostOptions, server: WorldServer, logger: Logger) {
     this.server = server;
@@ -118,14 +127,7 @@ export class WorldHost {
       this.saveIntervalTicks > 0 &&
       this.server.tick % this.saveIntervalTicks === 0
     ) {
-      const save = this.buildSnapshotAndSave().catch((err: unknown) => {
-        this.logger.error("auto-save failed", {
-          worldId: this.worldId,
-          tick: this.server.tick,
-          error: err instanceof Error ? err.stack : String(err),
-        });
-      });
-      this.track(save);
+      this.onAutoSaveInterval();
     }
   }
 
@@ -147,8 +149,15 @@ export class WorldHost {
   /**
    * Stop the ticker, wait for in-flight saves and (by default) flush a final
    * snapshot when a store is configured. Save failures reject.
+   *
+   * stop() suppresses the coalescing follow-up: a pending coalesced auto-save
+   * is not started separately because (when saveOnStop is enabled) the final
+   * saveNow() snapshot covers the latest state. With saveOnStop disabled, a
+   * pending coalesced auto-save is intentionally dropped on stop.
    */
   async stop(): Promise<void> {
+    this.stopping = true;
+    this.autoSavePending = false;
     this.ticker.stop();
     await Promise.allSettled([...this.inFlightSaves]);
     if (this.store && this.saveOnStop) {
@@ -160,6 +169,57 @@ export class WorldHost {
   saveNow(): Promise<void> {
     if (!this.store) return Promise.resolve();
     return this.track(this.buildSnapshotAndSave());
+  }
+
+  private onAutoSaveInterval(): void {
+    if (this.stopping) return;
+    if (this.autoSaveInFlight) {
+      // Coalesce multiple interval triggers behind the current write. Do not
+      // build a snapshot here: the follow-up serializes the latest state when
+      // it actually starts.
+      this.autoSavePending = true;
+      return;
+    }
+    this.startAutoSave();
+  }
+
+  /**
+   * Start one automatic save. Snapshot building is synchronous on the current
+   * tick; store.save may settle later. Failures are logged via the auto-save
+   * path and still release the in-flight slot so a pending follow-up runs.
+   */
+  private startAutoSave(): void {
+    if (!this.store || this.stopping) return;
+    this.autoSaveInFlight = true;
+
+    let write: Promise<void>;
+    try {
+      write = this.buildSnapshotAndSave();
+    } catch (err) {
+      // Route synchronous snapshot/store errors through the same non-fatal
+      // auto-save path so in-flight/pending state is always released.
+      write = Promise.reject(err);
+    }
+
+    const save = write
+      .catch((err: unknown) => {
+        this.logger.error("auto-save failed", {
+          worldId: this.worldId,
+          tick: this.server.tick,
+          error: err instanceof Error ? err.stack : String(err),
+        });
+      })
+      .then(() => {
+        this.autoSaveInFlight = false;
+        if (!this.autoSavePending) return;
+        this.autoSavePending = false;
+        if (!this.stopping) {
+          // All interval triggers during the in-flight write coalesce into
+          // this one follow-up, built from the world as it is now.
+          this.startAutoSave();
+        }
+      });
+    this.track(save);
   }
 
   private buildSnapshotAndSave(): Promise<void> {

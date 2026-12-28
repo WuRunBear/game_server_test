@@ -6,7 +6,10 @@
  *   PORT                     listen port (default 3000)
  *   HOST                     listen host (default 0.0.0.0)
  *   WORLD_ID                 world/save id (default: game id, e.g. "survival-island")
- *   WORLD_DATA_DIR           snapshot directory (default "data/worlds")
+ *   WORLD_DATA_DIR           data directory for file snapshots and default SQLite DB (default "data/worlds")
+ *   WORLD_STORE              persistence backend: "file" (default) or "sqlite"
+ *   WORLD_DB_PATH            SQLite database path (default "${WORLD_DATA_DIR}/worlds.sqlite")
+ *   SNAPSHOT_BACKUPS         previous snapshots retained per world (default 2; 0 disables)
  *   TICK_RATE                simulation ticks per second (default 20)
  *   VIEW_RADIUS              area-of-interest radius (default: 32 demo, 24 survival)
  *   SAVE_INTERVAL_TICKS      auto-save cadence in ticks (default 1200; 0 disables)
@@ -20,11 +23,13 @@
  *   AUTH_TOKEN               optional shared join token; when set/non-empty, clients
  *                            must send hello.token (never logged)
  */
+import { join } from "node:path";
 import { demoGame } from "../games/demo/index.js";
 import { survivalGame } from "../games/survival/index.js";
 import { createLogger } from "./core/logger.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
+import type { WorldStore } from "./persistence/types.js";
 import { createTokenAuthenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
@@ -71,6 +76,13 @@ async function main(): Promise<void> {
   const hostname = process.env.HOST ?? "0.0.0.0";
   const worldId = process.env.WORLD_ID ?? game.id;
   const dataDir = process.env.WORLD_DATA_DIR ?? "data/worlds";
+  const storeBackend = process.env.WORLD_STORE ?? "file";
+  if (storeBackend !== "file" && storeBackend !== "sqlite") {
+    throw new Error(`Invalid WORLD_STORE: ${storeBackend} (expected "file" or "sqlite")`);
+  }
+  const dbPath = process.env.WORLD_DB_PATH ?? join(dataDir, "worlds.sqlite");
+  if (dbPath.length === 0) throw new Error("Invalid WORLD_DB_PATH: must be non-empty");
+  const snapshotBackups = envInt("SNAPSHOT_BACKUPS", 2);
   const tickRate = envNumber("TICK_RATE", 20);
   const viewRadius = envNumber("VIEW_RADIUS", gameName === "survival" ? 24 : 32);
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
@@ -87,7 +99,28 @@ async function main(): Promise<void> {
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
 
-  const store = new FileWorldStore(dataDir);
+  let store: WorldStore;
+  let closableStore: { close(): void } | null = null;
+  if (storeBackend === "sqlite") {
+    const { SqliteWorldStore } = await import("./persistence/sqlite-store.js");
+    const sqlite = new SqliteWorldStore(dbPath, { history: snapshotBackups });
+    store = sqlite;
+    closableStore = sqlite;
+  } else {
+    store = new FileWorldStore(dataDir, { backups: snapshotBackups });
+  }
+  const closeStore = () => {
+    if (closableStore !== null) {
+      try {
+        closableStore.close();
+      } catch (err) {
+        log.error("failed to close store", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      closableStore = null;
+    }
+  };
   const host = await WorldHost.create({
     server: {
       game,
@@ -119,6 +152,8 @@ async function main(): Promise<void> {
     port: address.port,
     worldId,
     gameId: game.id,
+    storeBackend,
+    snapshotBackups,
     tickRate,
     viewRadius,
     authEnabled: authToken !== undefined,
@@ -160,6 +195,7 @@ async function main(): Promise<void> {
       } catch {
         // best effort
       }
+      closeStore();
       throw err;
     }
   }
@@ -185,6 +221,7 @@ async function main(): Promise<void> {
     } catch (err) {
       if (failure === null) failure = err;
     }
+    closeStore();
     if (failure !== null) {
       log.error("shutdown failed", {
         error: failure instanceof Error ? failure.stack : String(failure),

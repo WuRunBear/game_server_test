@@ -11,7 +11,7 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Multi-participant sessions** — `hello`/`welcome` handshake, guest keys, duplicate-key rejection, entity ownership binding (`ownerKey`), reconnect/resume after restart, `onJoin`/`onLeave` hooks.
 - **Interest management & delta sync** — per-client AOI filtering (same `space`, `viewRadius`), global entities, own entity always visible, `"owner"`-only components, per-entity versioning, first-state `full` + subsequent `upsert`/`remove`/`events`.
 - **Versioned wire protocol v2** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; optional `hello.token` auth hook (`AUTH_TOKEN`), per-command `requestId` + `commandResult` acknowledgements; full spec in [`docs/protocol.md`](docs/protocol.md).
-- **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes (`FileWorldStore`) and in-memory store for tests, auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
+- **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes with rotating `.bak.N` backups (`FileWorldStore`), SQLite backend with history (`SqliteWorldStore`, Node built-in `node:sqlite`), in-memory store for tests, coalesced auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
 - **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
 - **Browser reference client** (`clients/web/index.html`) — single-file Canvas client (no build step or dependencies) that speaks protocol v1 and plays the survival game.
@@ -22,7 +22,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 244 unit/integration/e2e tests (vitest)
+pnpm test          # 273 unit/integration/e2e tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -44,7 +44,10 @@ Environment for `pnpm start`:
 | `PORT` | `3000` | WebSocket listen port |
 | `HOST` | `0.0.0.0` | Bind address |
 | `WORLD_ID` | game id (`survival-island`/`demo`) | World id (also snapshot filename) |
-| `WORLD_DATA_DIR` | `data/worlds` | Snapshot directory |
+| `WORLD_DATA_DIR` | `data/worlds` | Snapshot directory (also default SQLite directory) |
+| `WORLD_STORE` | `file` | Persistence backend: `file` or `sqlite` |
+| `WORLD_DB_PATH` | `<WORLD_DATA_DIR>/worlds.sqlite` | SQLite database path when `WORLD_STORE=sqlite` |
+| `SNAPSHOT_BACKUPS` | `2` | Previous snapshots retained per world (`0` disables; `.bak.N` files or SQLite history) |
 | `TICK_RATE` | `20` | Simulation ticks per second |
 | `VIEW_RADIUS` | `24` survival / `32` demo | Interest radius in world units |
 | `SAVE_INTERVAL_TICKS` | `1200` | Auto-save cadence in ticks (`0` disables) |
@@ -55,6 +58,12 @@ Environment for `pnpm start`:
 | `OPS_HOST` | `127.0.0.1` | HTTP ops bind address (health/metrics/admin) |
 | `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
 | `AUTH_TOKEN` | — | Shared join token required in `hello.token`; unset disables auth |
+
+### Persistence backends
+
+- **`file` (default)**: `data/worlds/<worldId>.json`, written atomically via temp-file + fsync + rename. Before replacing a snapshot, the previous one is kept as `<worldId>.json.bak.1`, older ones rotate up to `.bak.<SNAPSHOT_BACKUPS>`. Loading is fail-fast on a corrupt primary (it never auto-falls back); to recover manually, copy a `.bak.1` file over the primary. Validation/JSON encoding run inside the queued write task, off the synchronous caller path.
+- **`sqlite`**: `WORLD_STORE=sqlite` uses Node's built-in `node:sqlite` (`WORLD_DB_PATH`, WAL + `synchronous=FULL`). Primary snapshots live in `world_snapshots`; previous snapshots (up to `SNAPSHOT_BACKUPS`) are retained in `world_snapshot_history` and `SqliteWorldStore.loadBackup(worldId, stepsBack)` returns them. `node:sqlite` is still marked experimental by Node 22 and prints an `ExperimentalWarning` on import.
+- **Auto-save coalescing**: if a scheduled auto-save is already writing, further intervals set a single pending flag instead of queuing snapshots; one fresh snapshot is taken when the in-flight write finishes. Explicit `saveNow()` and the final save on `stop()` are unaffected.
 
 ### HTTP ops endpoints
 

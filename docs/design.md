@@ -154,12 +154,28 @@ Snapshot document (`src/persistence/types.ts`):
   with their original ids/components/transforms/owners, tick and nextEntityId.
   Every component name in the snapshot must be registered on the world (game
   components are registered by `WorldServer`; unregistered names throw).
-- `WorldStore` has two implementations:
+- `WorldStore` implementations:
   - `MemoryWorldStore`: in-memory JSON round-trip, for tests.
-  - `FileWorldStore(dir)`: one JSON file per world id (`<worldId>.json`),
-    writes serialized through a queue, written to a temp file in the same
-    directory and atomically renamed; `load` returns null only on ENOENT and
-    throws on unreadable/corrupt data.
+  - `FileWorldStore(dir, { backups? })`: one JSON file per world id
+    (`<worldId>.json`), writes serialized through a queue, written to a temp
+    file in the same directory, fsynced and atomically renamed. Validation,
+    worldId checks and `JSON.stringify` run inside the queued async task (the
+    caller only schedules the write). Before replacing an existing primary, the
+    previous snapshot is copied to `<worldId>.json.bak.1` and older backups
+    rotate up to `.bak.<backups>` (default 1; `0` disables). Backup rotation
+    happens after the new temp is durable and before the primary rename; a
+    failure leaves the primary intact. `load` returns null only on ENOENT and
+    throws on unreadable/corrupt primary even when backups exist (no silent
+    fallback).
+  - `SqliteWorldStore(dbPath, { history? })`: Node built-in `node:sqlite`
+    (`DatabaseSync`) backend; WAL + `synchronous=FULL` for file DBs. Tables
+    `world_snapshots` (primary) and `world_snapshot_history` (previous
+    snapshots retained per world, default 2, `0` disables). Saves are queued and
+    run in a `BEGIN IMMEDIATE` transaction (previous primary → history, upsert
+    new primary, prune old history); `loadBackup(worldId, stepsBack)` reads
+    history. Loads validate JSON/schema and throw `SnapshotValidationError` on
+    corrupt rows. `close()` is idempotent; `node:sqlite` is still experimental
+    in Node 22 and prints an ExperimentalWarning on import.
 - On startup (`WorldHost.create`):
   - if a snapshot exists → validate, create the world from it, call
     `game.restoreState(world, gameState)` (when `gameState !== undefined`);
@@ -168,9 +184,15 @@ Snapshot document (`src/persistence/types.ts`):
 - `WorldHost` owns the real-time fixed ticker, optional auto-save every
   `saveIntervalTicks` ticks, `saveNow()`, and `stop()` (stops the ticker; when a
   store is configured and `saveOnStop` is true, flushes a final save).
-- Auto-save serializes synchronously on the tick thread (v0 tradeoff) and
-  writes asynchronously through the store; save failures are logged and never
+- Auto-save builds the snapshot synchronously on the tick thread (v0 tradeoff)
+  and writes asynchronously through the store; save failures are logged and never
   crash the tick loop. Explicit `saveNow()` rejects on failure.
+- Auto-saves are **coalesced**: while an auto-save is in flight, later auto-save
+  intervals only set a single pending flag (no extra snapshot/queue entry); when
+  the in-flight write settles, one follow-up snapshot is built from the latest
+  world state. Explicit `saveNow()` can overlap. `stop()` awaits in-flight saves;
+  if `saveOnStop` is true it flushes a final snapshot (superseding any pending
+  coalesced auto-save), otherwise a pending coalesced auto-save is dropped.
 
 ## Protocol summary (version 2)
 

@@ -1,10 +1,19 @@
 /**
  * File-backed WorldStore: one JSON document per world id at
- * `<dir>/<worldId>.json`. Writes are serialized through an internal promise
- * queue, written to a temp file in the same directory, flushed and atomically
- * renamed into place.
+ * `<dir>/<worldId>.json`, with optional rolling backups at
+ * `<dir>/<worldId>.json.bak.<n>` (n = 1 is the newest previous snapshot,
+ * n = `backups` is the oldest). Writes are serialized through an internal
+ * promise queue, written to a temp file in the same directory, flushed and
+ * atomically renamed into place. Before replacing an existing primary, older
+ * backups are rotated and the current primary is copied to `.bak.1`; a failed
+ * write leaves the prior primary and backups untouched.
+ *
+ * `load` reads only the primary and fails fast on corrupt or mismatched data
+ * even when a valid backup exists (there is no automatic fallback). Snapshot
+ * validation and JSON serialization happen inside the queued write task, so
+ * `save` returns promptly without blocking the caller on that work.
  */
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { validateSnapshot } from "./snapshot.js";
@@ -26,15 +35,34 @@ function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
   return typeof error === "object" && error !== null && "code" in error;
 }
 
+export interface FileWorldStoreOptions {
+  /**
+   * Number of previous snapshots retained as `.bak.<n>` files (default 1).
+   * Must be an integer >= 0; 0 disables backups.
+   */
+  backups?: number;
+}
+
 export class FileWorldStore implements WorldStore {
   private readonly dir: string;
+  private readonly backups: number;
   private queue: Promise<void> = Promise.resolve();
 
-  constructor(dir: string) {
+  constructor(dir: string, options: FileWorldStoreOptions = {}) {
     if (typeof dir !== "string" || dir.length === 0) {
       throw new Error("FileWorldStore: dir must be a non-empty string");
     }
+    if (options === null || typeof options !== "object") {
+      throw new Error("FileWorldStore: options must be an object when provided");
+    }
+    const backups = options.backups ?? 1;
+    if (typeof backups !== "number" || !Number.isInteger(backups) || backups < 0) {
+      throw new Error(
+        `FileWorldStore: backups must be an integer >= 0, got ${String(backups)}`,
+      );
+    }
     this.dir = dir;
+    this.backups = backups;
   }
 
   async load(worldId: string): Promise<WorldSnapshot | null> {
@@ -68,27 +96,29 @@ export class FileWorldStore implements WorldStore {
     return validateSnapshot(parsed);
   }
 
-  async save(snapshot: WorldSnapshot): Promise<void> {
-    const validated = validateSnapshot(snapshot);
-    const worldId = validated.worldId;
-    assertValidWorldId(worldId);
-
-    const json = JSON.stringify(validated);
-    const targetPath = join(this.dir, `${worldId}.json`);
-
+  save(snapshot: WorldSnapshot): Promise<void> {
     const writeTask = this.queue.then(async () => {
+      // Validation and serialization are intentionally deferred to the queued
+      // task so callers (e.g. the tick loop) only schedule the write.
+      const validated = validateSnapshot(snapshot);
+      const worldId = validated.worldId;
+      assertValidWorldId(worldId);
+
+      const targetPath = join(this.dir, `${worldId}.json`);
       const tempPath = join(
         this.dir,
         `.${worldId}.${process.pid}.${(tempFileCounter += 1)}.tmp`,
       );
       let handle: FileHandle | undefined;
       try {
+        const json = JSON.stringify(validated);
         await mkdir(this.dir, { recursive: true });
         handle = await open(tempPath, "w");
         await handle.writeFile(json, "utf8");
         await handle.sync();
         await handle.close();
         handle = undefined;
+        await this.rotateBackups(worldId, targetPath);
         await rename(tempPath, targetPath);
       } catch (error) {
         if (handle !== undefined) {
@@ -117,5 +147,36 @@ export class FileWorldStore implements WorldStore {
       () => undefined,
     );
     return writeTask;
+  }
+
+  private backupPath(worldId: string, index: number): string {
+    return join(this.dir, `${worldId}.json.bak.${index}`);
+  }
+
+  private async rotateBackups(worldId: string, targetPath: string): Promise<void> {
+    if (this.backups === 0) return;
+
+    // Only rotate when the current primary exists; first save creates no backups.
+    try {
+      await stat(targetPath);
+    } catch (error) {
+      if (isErrnoException(error) && error.code === "ENOENT") return;
+      throw error;
+    }
+
+    // Shift older backups towards the oldest slot, skipping missing entries.
+    // Descending order ensures each destination was just vacated (or is absent).
+    for (let index = this.backups - 1; index >= 1; index -= 1) {
+      const from = this.backupPath(worldId, index);
+      const to = this.backupPath(worldId, index + 1);
+      try {
+        await rename(from, to);
+      } catch (error) {
+        if (isErrnoException(error) && error.code === "ENOENT") continue;
+        throw error;
+      }
+    }
+
+    await copyFile(targetPath, this.backupPath(worldId, 1));
   }
 }
