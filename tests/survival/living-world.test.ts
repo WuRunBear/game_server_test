@@ -681,7 +681,7 @@ describe("survival corpses and looting", () => {
     let inv = world.getComponent(aliceEid, Inventory)!;
     expect(inv.slots[0]).toEqual({ itemId: "wood", count: 20 });
     expect(inv.slots[1]).toEqual({ itemId: "wood", count: 5 });
-    expect(inv.slots[2]).toEqual({ itemId: "berry", count: 2 });
+    expect(inv.slots[2]).toEqual({ itemId: "berry", count: 2, spoilAtTick: 601 });
     expect(world.hasEntity(corpseEid)).toBe(false);
 
     // Partial transfer fills existing stack room, leaves remainder in corpse.

@@ -15,10 +15,12 @@ import {
   Dead,
   Health,
   HuntCycle,
+  Inventory,
   Needs,
   PlayerInfo,
   ResourceNode,
   Season,
+  Tide,
   Weather,
   WorldClock,
   type HuntCycleComponent,
@@ -41,8 +43,10 @@ import {
   SEASON_GROWTH_MULTIPLIER,
   SEASON_ORDER,
   seasonForDay,
+  tideAtTick,
   weatherForTick,
 } from "./content.js";
+import { spoilSlotsAt } from "./inventory.js";
 import {
   countLivingBoars,
   countLivingRabbits,
@@ -166,11 +170,12 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   const timeOfDay = (toTick % DAY_LENGTH_TICKS) / DAY_LENGTH_TICKS;
   const phase: "day" | "night" = timeOfDay < NIGHT_START_TIME_OF_DAY ? "day" : "night";
 
-  // 1. Clock, season and weather at the final tick.
+  // 1. Clock, season, weather and tide at the final tick.
   if (worldEid !== undefined) {
     world.setComponent(worldEid, WorldClock, { day, timeOfDay, phase });
     world.setComponent(worldEid, Season, { name: seasonForDay(day) });
     world.setComponent(worldEid, Weather, { kind: weatherForTick(toTick) });
+    world.setComponent(worldEid, Tide, tideAtTick(toTick));
   }
 
   // 2. Resources, crops, campfires, corpses, dead players.
@@ -219,6 +224,23 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
     if (!corpse) continue;
     if (corpse.expiresAtTick <= toTick) {
       world.destroyEntity(eid);
+      continue;
+    }
+    if (Array.isArray(corpse.items)) {
+      const result = spoilSlotsAt(corpse.items, toTick);
+      if (result) {
+        world.setComponent(eid, Corpse, { ...corpse, items: result.slots });
+      }
+    }
+  }
+
+  // Spoil perishables in player inventories at toTick (no notices/events).
+  for (const eid of world.query(Inventory)) {
+    const inventory = world.getComponent(eid, Inventory);
+    if (!inventory || !Array.isArray(inventory.slots)) continue;
+    const result = spoilSlotsAt(inventory.slots, toTick);
+    if (result) {
+      world.setComponent(eid, Inventory, { slots: result.slots });
     }
   }
 

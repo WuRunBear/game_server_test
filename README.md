@@ -18,7 +18,8 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes with rotating `.bak.N` backups (`FileWorldStore`), SQLite backend with history (`SqliteWorldStore`, Node built-in `node:sqlite`), in-memory store for tests, coalesced auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
 - **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
-- **Browser reference client** (`clients/web/index.html`) — single-file Canvas client (no build step or dependencies) that speaks protocol v1 and plays the survival game.
+- **Browser reference client** (`clients/web/index.html`) — single-file Canvas client (no build step or dependencies) that speaks protocol v2 and plays the survival game.
+- **Godot 4 example client** (`examples/godot/`) — runnable Godot project using the generated GDScript SDK: connection panel/auth, Canvas map/entities/HUD, inventory/durability/spoilage counts, tide/season/weather, WASD movement, gather/attack/drink/loot/refuel and chat. See [`examples/godot/README.md`](examples/godot/README.md).
 
 Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [`AGENTS.md`](AGENTS.md).
 
@@ -26,7 +27,7 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 383 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 405 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
@@ -34,6 +35,8 @@ pnpm build
 pnpm start
 # Terminal 2: serve the browser reference client
 pnpm serve:client  # http://localhost:5173 -> connect to ws://localhost:3000
+# Or run the Godot 4 example client (first import, then run):
+godot --headless --path examples/godot --import && godot --path examples/godot
 # Optional scripted smoke test against the demo game (start with GAME=demo):
 pnpm tsx scripts/smoke-client.ts ws://127.0.0.1:3000 alice
 ```
@@ -78,7 +81,7 @@ The MCP server joins the world as a normal WebSocket participant via the generat
 
 ## Testing, load and CI
 
-- `pnpm test` runs 383 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, offline evolution, SDK codegen/client, MCP agent, ops/backup and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
+- `pnpm test` runs 405 tests across unit, in-memory server, real WebSocket e2e, survival gameplay, offline evolution, SDK codegen/client, Godot example sync, MCP agent, ops/backup and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
 - `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
 - Offline backup recovery: `pnpm exec tsx scripts/restore-backup.ts --backend file --data-dir data/worlds --world <id> --steps 1 [--apply] [--expect-game <gameId>]` lists/validates a backup (dry-run by default) and optionally saves it as the new primary; both `FileWorldStore` and `SqliteWorldStore` expose optional `listBackups(worldId)` / `loadBackup(worldId, stepsBack)`.
 - CI (`.github/workflows/ci.yml`) runs on Node 22 + pnpm 11: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm sdk:check`.
@@ -141,8 +144,8 @@ rejoin immediately.
 ![Survival Island browser client preview](docs/screenshots/survival-preview.png)
 
 - Walk with WASD/arrows to gather `driftwood` and `stone` (hand), craft an `axe`/`spear`/`campfire`, chop trees with the axe, gather `berry`, drink near water, cook `raw_meat` at a lit campfire, place campfires, fight boars (and wolves at night), hunt rabbits, chat with other participants.
-- **Living, evolving world**: deterministic seasons (spring/summer/autumn/winter; season-weighted weather, winter cold, season-dependent crop growth), deterministic weather cycles (`clear`/`overcast`/`rain`/`storm`), cold at night/rain/storm/winter unless warmed by a lit campfire, campfire fuel/refueling, farming (`plant` berry → crop grows → ready → `gather` harvest), death corpses (`loot`) that decay, rabbits that flee and return daily, boars that replenish daily, and closed-form offline evolution on server restart.
-- Commands: `move`, `gather`, `use`, `craft`, `place`, `plant`, `drink`, `attack`, `say`, `refuel`, `loot`. Events include: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `planted`, `crop-ripe`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`, `weather`, `season`, `fire-out`, `refueled`, `corpse-spawned`, `looted`, `corpse-expired`, `rabbits-returned`, `boars-returned`. Client keys: `WASD`/arrows move, `E` gather, `F` attack, `R` drink, `G` loot, `T` refuel; select a berry to plant via the placement button. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
+- **Living, evolving world**: deterministic seasons (spring/summer/autumn/winter; season-weighted weather, winter cold, season-dependent crop growth), deterministic weather cycles (`clear`/`overcast`/`rain`/`storm`), tides (`low`/`high` on a 600-tick cycle; floodable beach sand becomes water and blocks movement/placement/planting, map payload exposes `floodable` indices), cold at night/rain/storm/winter unless warmed by a lit campfire, campfire fuel/refueling, farming (`plant` berry → crop grows → ready → `gather` harvest), tool/weapon durability (axe/spear wear on tree chop/attack hit, `item-broken`), food spoilage (berry/raw_meat/cooked_meat spoil into `rotten`), death corpses (`loot`) that decay, rabbits that flee and return daily, boars that replenish daily, and closed-form offline evolution on server restart (including tide/spoilage).
+- Commands: `move`, `gather`, `use`, `craft`, `place`, `plant`, `drink`, `attack`, `say`, `refuel`, `loot`. Events include: `map`, `content`, `notice`, `chat`, `gather`, `craft`, `placed`, `planted`, `crop-ripe`, `drink`, `hit`, `defeated`, `player-died`, `player-respawned`, `resource-respawned`, `weather`, `season`, `tide`, `fire-out`, `refueled`, `corpse-spawned`, `looted`, `corpse-expired`, `rabbits-returned`, `boars-returned`, `item-broken`. Client keys: `WASD`/arrows move, `E` gather, `F` attack, `R` drink, `G` loot, `T` refuel; select a berry to plant via the placement button. Details: [`docs/survival-validation.md`](docs/survival-validation.md).
 - Server is authoritative: clients only send commands; entities are replicated via AOI with owner-only inventory; everything (resources, structures, campfires/fuel, corpses, creatures, players, weather, clock, stats) is persisted in snapshots or derived deterministically from the world tick.
 
 ## Writing a game
@@ -205,6 +208,7 @@ src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, WorldManager, 
 games/demo/       Minimal demo game (kernel tests + smallest example)
 games/survival/   Survival Island validation game (code-first TS)
 clients/web/      Single-file browser reference client
+examples/godot/   Godot 4 example client project (uses generated GDScript SDK copies)
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests

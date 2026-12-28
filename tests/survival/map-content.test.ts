@@ -42,6 +42,7 @@ import {
   Status,
   SURVIVAL_MAP,
   survivalGame,
+  Tide,
   TILE_FOREST,
   TILE_GRASS,
   TILE_ROCK,
@@ -286,6 +287,8 @@ describe("survival content", () => {
       kind: "food",
       hunger: 12,
       thirst: 4,
+      spoilTicks: 600,
+      spoilInto: "rotten",
     });
     expect(ITEMS.raw_meat).toMatchObject({
       label: "生肉",
@@ -293,6 +296,8 @@ describe("survival content", () => {
       kind: "food",
       hunger: 18,
       health: -5,
+      spoilTicks: 600,
+      spoilInto: "rotten",
     });
     expect(ITEMS.cooked_meat).toMatchObject({
       label: "熟肉",
@@ -300,13 +305,29 @@ describe("survival content", () => {
       kind: "food",
       hunger: 40,
       health: 10,
+      spoilTicks: 1200,
+      spoilInto: "rotten",
     });
-    expect(ITEMS.axe).toMatchObject({ label: "斧头", stack: 1, kind: "tool", toolType: "axe" });
+    expect(ITEMS.rotten).toMatchObject({
+      label: "腐肉",
+      stack: 10,
+      kind: "food",
+      hunger: 4,
+      health: -10,
+    });
+    expect(ITEMS.axe).toMatchObject({
+      label: "斧头",
+      stack: 1,
+      kind: "tool",
+      toolType: "axe",
+      maxDurability: 80,
+    });
     expect(ITEMS.spear).toMatchObject({
       label: "长矛",
       stack: 1,
       kind: "weapon",
       attack: 12,
+      maxDurability: 50,
     });
     expect(ITEMS.campfire).toMatchObject({
       label: "篝火",
@@ -346,6 +367,10 @@ describe("survival content", () => {
     const payload = buildContentPayload();
     expect(payload.items.wood?.label).toBe("木头");
     expect(payload.items.cooked_meat?.label).toBe("熟肉");
+    expect(payload.items.cooked_meat?.spoilTicks).toBe(1200);
+    expect(payload.items.rotten).toMatchObject({ label: "腐肉", stack: 10, kind: "food" });
+    expect(payload.items.axe?.maxDurability).toBe(80);
+    expect(payload.items.spear?.maxDurability).toBe(50);
     expect(payload.recipes.find((r) => r.id === "cooked_meat")?.station).toBe("campfire");
     expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
   });
@@ -365,6 +390,7 @@ describe("survival content", () => {
     expect(policy("WorldClock")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Weather")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Season")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Tide")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Crop")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Status")).toMatchObject({ replicated: true, persist: false });
     expect(policy("Campfire")).toMatchObject({ replicated: true, persist: true });
@@ -374,7 +400,7 @@ describe("survival content", () => {
     expect(policy("Dead")).toMatchObject({ replicated: false, persist: true });
     expect(policy("ActionCooldowns")).toMatchObject({ replicated: false, persist: false });
     expect(policy("EnemyBrain")).toMatchObject({ replicated: false, persist: false });
-    expect(ALL_COMPONENTS).toHaveLength(18);
+    expect(ALL_COMPONENTS).toHaveLength(19);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -386,6 +412,7 @@ describe("survival content", () => {
       WorldClock,
       Weather,
       Season,
+      Tide,
       Crop,
       Status,
       Campfire,
@@ -413,11 +440,11 @@ describe("inventory helpers", () => {
     // Input not mutated.
     expect(empty.slots.every((slot) => slot === null)).toBe(true);
 
-    // Max-stack-1 items take one slot each.
+    // Max-stack-1 durable items take one slot each with full durability.
     const twoAxes = addItem(empty, "axe", 2);
     expect(twoAxes).not.toBeNull();
-    expect(twoAxes!.slots[0]).toEqual({ itemId: "axe", count: 1 });
-    expect(twoAxes!.slots[1]).toEqual({ itemId: "axe", count: 1 });
+    expect(twoAxes!.slots[0]).toEqual({ itemId: "axe", count: 1, durability: 80 });
+    expect(twoAxes!.slots[1]).toEqual({ itemId: "axe", count: 1, durability: 80 });
 
     // Filling all 8 slots with full wood stacks rejects an extra wood.
     let full = empty;

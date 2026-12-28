@@ -6,23 +6,28 @@ kernel changes unless a real bug is found.
 
 It should exercise: persistent shared world, multi-participant AOI sync,
 owner-only inventory, authoritative commands, fixed-tick systems, events,
-day/night clock, seasons and deterministic seasonal weather, cold/exposure
-status, fuel-burning campfires, farming/crops, simple AI/combat, passive
-wildlife (rabbits), boar population replenishment, crafting/building,
-death/respawn, corpse looting, snapshot save/restore, reconnect/resume and
-closed-form offline evolution.
+day/night clock, seasons and deterministic seasonal weather, deterministic tides
+with floodable sand, cold/exposure status, fuel-burning campfires, farming/crops,
+item durability and food spoilage, simple AI/combat, passive wildlife (rabbits),
+boar population replenishment, crafting/building, death/respawn, corpse looting,
+snapshot save/restore, reconnect/resume and closed-form offline evolution.
 
 ## World & map
 
 - Deterministic 64×64 tile island generated from a fixed seed in `games/survival/map.ts`.
   Tiles: `0` water (not walkable), `1` sand, `2` grass, `3` forest, `4` rock.
-  Walkable = any non-water tile.
+  Walkable = any non-water tile (except tide-flooded sand during high tide below).
 - Transform coordinates are tile coordinates (continuous). Entities use space `"default"`.
 - Spawn point: nearest walkable tile to (32, 32); players additionally offset on a
-  small deterministic ring/spiral so multiple joiners don't stack.
+  small deterministic ring/spiral so multiple joiners don't stack. Player spawns
+  never land on a tide-floodable tile (fallback skips them).
 - Movement collision is grid based: a moving entity checks its destination with
   radius ~0.3; if blocked it tries X-only then Y-only slide, else stays. Never enter water.
+  During high tide flooded sand tiles are blocked too, with an escape rule for
+  entities already standing in shallow flood (see Tides).
 - On join, a session receives events `map` and `content` (see below).
+- The `map` payload includes `floodable: number[]`, the sorted row-major tile
+  indices of tide-floodable sand tiles.
 
 ## Components (`games/survival/components.ts`)
 
@@ -33,12 +38,13 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `PlayerInfo` | `{ name: string }` | `true` | `true` |
 | `Health` | `{ current: number; max: number }` | `true` | `true` |
 | `Needs` | `{ hunger: number; maxHunger: number; thirst: number; maxThirst: number }` | `true` | `true` |
-| `Inventory` | `{ slots: Array<{ itemId: string; count: number } \| null> }` (8 slots) | `"owner"` | `true` |
+| `Inventory` | `{ slots: Array<InventorySlot \| null> }` (8 slots); `InventorySlot = { itemId: string; count: number; durability?: number; spoilAtTick?: number }` | `"owner"` | `true` |
 | `Equipment` | `{ tool: string \| null; weapon: string \| null }` | `true` | `true` |
 | `ResourceNode` | `{ remaining: number; respawnAtTick: number }` | `true` | `true` |
 | `WorldClock` | `{ day: number; timeOfDay: number; phase: "day" \| "night" }` | `true` | `true` |
 | `Weather` | `{ kind: "clear" \| "overcast" \| "rain" \| "storm" }` | `true` | `true` |
 | `Season` | `{ name: "spring" \| "summer" \| "autumn" \| "winter" }` | `true` | `true` |
+| `Tide` | `{ level: "low" \| "high"; value: number }` | `true` | `true` |
 | `Crop` | `{ growth: number; ready: boolean }` | `true` | `true` |
 | `Status` | `{ cold: boolean; nearFire: boolean }` (derived) | `true` | `false` |
 | `Campfire` | `{ fuelTicks: number; maxFuelTicks: number; lit: boolean }` | `true` | `true` |
@@ -51,7 +57,7 @@ All must be included in the game's `components` list (so snapshots resolve them)
 
 Entity kinds:
 - `world` — global singleton (no transform): `WorldClock`, `Weather`, `Season`,
-  `HuntCycle`.
+  `Tide`, `HuntCycle`.
 - `player` — `PlayerInfo`, `Health`, `Needs`, `Inventory`, `Equipment`, `Status`,
   `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`.
 - `tree`, `stone`, `driftwood`, `berry_bush` — resources (`ResourceNode` + transform).
@@ -68,18 +74,22 @@ recompute them after restore.
 
 ## Content (`games/survival/content.ts`)
 
-Items (id, label, stack, kind):
+Items (id, label, stack, kind, optional durability/spoil fields, effect):
 
-| id | label | stack | kind | effect |
+| id | label | stack | kind | extra / effect |
 |---|---|---|---|---|
 | `wood` | 木头 | 20 | material | also campfire fuel |
 | `stone` | 石头 | 20 | material | — |
-| `berry` | 浆果 | 10 | food | hunger +12, thirst +4 |
-| `raw_meat` | 生肉 | 10 | food | hunger +18, health -5 (min 1) |
-| `cooked_meat` | 熟肉 | 10 | food | hunger +40, health +10 |
-| `axe` | 斧头 | 1 | tool | toolType `axe` (required for trees) |
-| `spear` | 长矛 | 1 | weapon | attack 12 |
+| `berry` | 浆果 | 10 | food | hunger +12, thirst +4; `spoilTicks: 600`, `spoilInto: "rotten"` |
+| `raw_meat` | 生肉 | 10 | food | hunger +18, health -5 (min 1); `spoilTicks: 600`, `spoilInto: "rotten"` |
+| `cooked_meat` | 熟肉 | 10 | food | hunger +40, health +10; `spoilTicks: 1200`, `spoilInto: "rotten"` |
+| `rotten` | 腐肉 | 10 | food | hunger +4, health -10 (min 1) |
+| `axe` | 斧头 | 1 | tool | toolType `axe` (required for trees); `maxDurability: 80` |
+| `spear` | 长矛 | 1 | weapon | attack 12; `maxDurability: 50` |
 | `campfire` | 篝火 | 3 | placeable | places kind `campfire` (lit, with initial fuel) |
+
+`ItemDef` also carries optional `maxDurability`, `spoilTicks`, `spoilInto`;
+`buildContentPayload()` serializes all item fields (including `rotten`).
 
 Recipes (id, label, inputs, station?):
 - `axe`: `{ wood: 2, stone: 1 }`
@@ -124,14 +134,17 @@ Crops (`content.ts`, exported):
   `CROP_MIN_ENTITY_DISTANCE = 0.8`, `CROP_BERRY_YIELD = 2`.
 
 On fresh world (`onCreate`): spawn singleton `world` entity (`WorldClock` day 1,
-`Weather` clear, `Season` spring,
+`Weather` clear, `Season` spring, `Tide { level: "low", value: 0 }`,
 `HuntCycle { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }`); place resources
 deterministically (via seeded PRNG) on matching walkable tiles: ~12 driftwood
-(sand), ~12 stone (rock), ~35 tree (forest), ~15 berry_bush (grass/forest). Then
-spawn 6 boars on grass/forest at least 12 tiles from spawn, avoiding resource
-tiles. Then spawn 10 rabbits deterministically on grass/forest tiles avoiding
-resource/boar tiles, at least 5 tiles from spawn. No duplicates, all on walkable
-tiles within bounds. Restores never call `onCreate`.
+(sand), ~12 stone (rock), ~35 tree (forest), ~15 berry_bush (grass/forest).
+Tide-floodable sand tiles are excluded from resource/spawn planning (so
+driftwood is only on non-floodable sand; animal planners also skip floodable
+tiles, though they already use grass/forest), and player spawns skip floodable
+tiles. Then spawn 6 boars on grass/forest at least 12 tiles from spawn, avoiding
+resource tiles. Then spawn 10 rabbits deterministically on grass/forest tiles
+avoiding resource/boar tiles, at least 5 tiles from spawn. No duplicates, all on
+walkable tiles within bounds. Restores never call `onCreate`.
 
 ## Rules & tuning
 
@@ -186,6 +199,89 @@ tiles within bounds. Restores never call `onCreate`.
   - Weather separately scales thirst decay: rain × `RAIN_THIRST_MULTIPLIER = 0.6`,
     storm × `STORM_THIRST_MULTIPLIER = 0.5`, clear/overcast ×1.
   - Unlit campfires never warm. Starvation damage is unchanged.
+
+### Tides and floodable sand
+
+- Exported constants (`content.ts`, implemented in `tide.ts`):
+  `TIDE_PERIOD_TICKS = 600` (30s at 20tps), `TIDE_HIGH_THRESHOLD = 0.5`.
+  Pure helper `tideAtTick(tick)` computes `p = (tick % 600) / 600`,
+  `value = round3(0.5 - 0.5 * cos(2πp))` (0 at tick 0, 0.5 at 150/450, 1 at
+  300) and `level = value >= 0.5 ? "high" : "low"`. Over each 600-tick cycle
+  the tide is high for ~301 ticks and low for ~299 ticks (low around the start
+  and end of the cycle, high centered on the half-period peak).
+- `clockSystem` stores `Tide { level, value }` on the world entity every tick
+  (rounded to 3 decimals). When the level changes from the previously stored
+  level it emits `"tide" { level, value }` to all sessions. `Tide` is replicated
+  and persisted; a restored entity with the same level emits no duplicate event.
+- Floodable sea sand: `isTideFloodableTile(tx, ty, tile)` selects sand tiles
+  (`tile === 1`) deterministically with a fixed-seed `hash32` of tile
+  coordinates and threshold `TIDE_FLOODABLE_RATIO = 0.42` (`hash / 2^32 <
+  0.42`). A tile is flooded at a tick iff `tideAtTick(tick).level === "high"`
+  and it is floodable sand: `isTileTideFloodedAt(map, tx, ty, tick)`.
+- Helpers: `isTileWalkableAtTime(map, tx, ty, tick)` (water/bounds/flood),
+  `isPositionWalkableAtTime(map, x, y, radius, tick)` and
+  `isWalkableAtTime(map, x, y, tick, radius = 0.3)` check the entity circle
+  samples; `moveWithCollision(map, x, y, dx, dy, radius, tick = 0)` accepts the
+  current tick. Movement and enemy AI pass `ctx.tick`.
+- High-tide collision: entities on dry land cannot walk into flooded sand (the
+  circle is blocked like water). Escape rule: if the entity's current circle
+  already touches a flooded tile (e.g. the tide rose under it), it may move as
+  long as the destination stays in bounds and off deep water, so it can walk
+  out and is never trapped. Entities can therefore stand in shallow flood
+  during high tide and leave it, but dry-land entities cannot enter it.
+- `place` and `plant` reject targets whose tile is not walkable at the current
+  tick (including tide-flooded sand) with the usual warn notices. `drink`
+  continues to use fresh water tiles only (`nearestWaterDistance` on water).
+- Resource/spawn planning avoids floodable tiles (driftwood remains on
+  non-floodable sand); player spawns skip floodable tiles.
+- `buildMapPayload` (and the `map` event) adds `floodable: number[]`: sorted
+  ascending row-major tile indices (`ty * width + tx`) of floodable sand tiles,
+  matching `isTideFloodableTile`. `width`/`height`/`tiles`/`biomes` unchanged.
+- Offline: `advanceOffline` sets `Tide` on the world entity to
+  `tideAtTick(toTick)` with no events.
+
+### Item metadata, durability and food spoilage
+
+- `InventorySlot` has optional `durability?: number` and `spoilAtTick?: number`;
+  existing slots without them remain valid plain data. All copies (inventory
+  helpers, corpse creation/copy, loot transfer, plant consumption) preserve
+  these fields.
+- New stacks created by item additions (`gather` resources/crops, `craft`
+  output, enemy drops, loot into a new/merged slot) initialize
+  `durability = maxDurability` when defined and
+  `spoilAtTick = currentTick + spoilTicks` when defined. Helpers:
+  `createItemSlot(itemId, count, currentTick)` and
+  `addItem(inv, itemId, count, currentTick = 0)`. Pre-existing stacks without
+  metadata still work: wear initializes missing durability to `maxDurability`
+  before decrementing; loot/splitting preserves existing metadata and newly
+  created destination stacks fill missing metadata from the item defaults using
+  the current tick.
+- Stacking merge: spoilable stacks keep the earliest `spoilAtTick` (min when
+  both defined; keep whichever is defined when only one is). Durable items
+  (`axe` 80, `spear` 50) have `stack: 1`.
+- Durability wear:
+  - Gathering a tree with an `axe` equipped decrements the equipped tool's
+    matching slot by 1 after the yield is added (slot with defined durability
+    preferred, else first matching). Reaching 0 removes the item slot, clears
+    `Equipment.tool` if it matches, emits `"item-broken" { entityId, itemId,
+    slot }` to all and sends a warn notice; the gather still succeeds.
+  - A successful attack that deals damage with an equipped weapon having
+    `attack` (spear) decrements its slot the same way. Reaching 0 removes the
+    item, clears `Equipment.weapon`, emits `"item-broken"` and a warn notice;
+    the damage/hit still applies. Fist attacks and non-tool gathers (driftwood,
+    stone, berries, crops) cause no wear.
+- Spoilage system (`spoilSystem`, ordered after `crops` and before `needs`):
+  every tick, player inventories and corpse items have slots whose ItemDef has
+  `spoilTicks`/`spoilInto`, whose `spoilAtTick` is defined, and where
+  `tick >= spoilAtTick`, converted to `spoilInto` (if that item exists) keeping
+  `count` and dropping `spoilAtTick`/`durability`. Player owners active in a
+  session receive a warn `notice` `物品腐坏了：<from> → <to>` per spoiled slot;
+  corpses update silently. Null/unknown/malformed slots are skipped. `rotten`
+  (腐肉) is food: hunger +4, health -10 (clamped to min 1), stack 10; it does
+  not spoil further.
+- Offline: `advanceOffline` converts spoiled player/corpse slots using
+  `toTick` (`spoilAtTick <= toTick`) with no notices/events. Expired corpses
+  are destroyed first and not spoiled.
 
 ### Campfire fuel and refueling
 
@@ -300,12 +396,16 @@ tiles within bounds. Restores never call `onCreate`.
   strings; never trust client. Invalid payload → ignore (or notice where useful).
   Commands requiring a living bound player are ignored when dead/unbound.
 - Player combat: attack nearest living enemy within 2.5; damage = equipped
-  weapon's `attack` or 3 (fists); cooldown 10 ticks; kill → destroy enemy, try
-  add `raw_meat` ×1 to attacker inventory (notice if full), emit `defeated`.
+  weapon's `attack` or 3 (fists); cooldown 10 ticks; successful weapon hits wear
+  the equipped weapon by 1 durability (breaking removes it/clears `Equipment.weapon`
+  with `item-broken` + warn notice while damage still applies); kill → destroy
+  enemy, try add `raw_meat` ×1 (with current-tick spoil metadata) to attacker
+  inventory (notice if full), emit `defeated`.
 - Death: when player Health reaches 0, before clearing inventory: if inventory
   has any item, create a `corpse` entity at the player's current transform/space
   (no ownerKey) with `Corpse { name: PlayerInfo.name ?? "未知", items:
-  cloneInventory(inv).slots, expiresAtTick: tick + CORPSE_TTL_TICKS (1200) }`
+  cloneInventory(inv).slots (metadata preserved), expiresAtTick: tick +
+  CORPSE_TTL_TICKS (1200) }`
   and emit `"corpse-spawned" { entityId, ownerEntityId, x, y }`. Empty inventory
   spawns no corpse/event. Then clear player inventory to 8 empty slots, zero
   Intent, add/update `Dead { respawnAtTick: tick + 60 }` (3s), emit
@@ -321,32 +421,39 @@ tiles within bounds. Restores never call `onCreate`.
   `Corpse` within `CORPSE_LOOT_RANGE = 1.5` in the same space, else notice
   `附近没有可搜刮的遗体`. Transfers items stack-aware from corpse slots into the
   player inventory as far as they fit (top up existing stacks first, then empty
-  slots; partial stack split allowed; leftovers stay in the corpse). Both
-  components updated atomically. If nothing can be taken (inventory full), notice
-  `背包已满` with no event/mutation. If `taken > 0`: emit `"looted" { entityId:
-  corpseEid, by: playerEid, taken, remaining }` (item counts), info notice, and
-  destroy the corpse if no items remain.
+  slots; partial stack split allowed; leftovers stay in the corpse). Existing
+  durability/spoilAtTick metadata is preserved (never refreshed); merged stacks
+  keep the earliest spoil tick; missing metadata on new destination stacks is
+  initialized from item defaults using the current tick. Both components updated
+  atomically. If nothing can be taken (inventory full), notice `背包已满` with no
+  event/mutation. If `taken > 0`: emit `"looted" { entityId: corpseEid, by:
+  playerEid, taken, remaining }` (item counts), info notice, and destroy the
+  corpse if no items remain.
 - Gathering: command `gather { target?: number }` — resource nodes with
   `remaining > 0` and crops (see crops rules above). Tool check: tree requires
   `Equipment.tool === "axe"`. Cooldown 10 ticks via
   `ActionCooldowns.gatherReadyTick`. On resource success decrement remaining, add
-  yield, update cooldown, emit `gather`. Insufficient tool / nothing nearby / full
-  inventory → `notice` to actor, no mutation.
+  yield (with metadata at current tick), update cooldown, emit `gather`; tree
+  gathers with an axe also wear the equipped axe by 1 (breaking clears the slot
+  and `Equipment.tool`, emits `item-broken` + warn notice; gather still yields).
+  Insufficient tool / nothing nearby / full inventory → `notice` to actor, no
+  mutation.
 - Plant: command `plant { slot, x, y }` — consumes 1 `berry` from the slot and
   creates a `crop` entity at the target (see crops rules above); validates slot,
-  item, range, walkability/in-bounds and entity overlap before mutation; emits
-  `planted` and a notice.
+  item, range, walkability/in-bounds at the current tick (rejecting tide-flooded
+  target tiles) and entity overlap before mutation; emits `planted` and a notice.
 - Use item: command `use { slot }` — food: consume 1, apply effects (clamp health
-  1..max, hunger/thirst 0..max); tool/weapon: set Equipment field; else notice.
+  1..max, hunger/thirst 0..max; includes `rotten`: hunger +4, health -10);
+  tool/weapon: set Equipment field; else notice.
 - Craft: command `craft { recipeId }` — check inputs, station proximity, output
   fits; consume inputs and add output atomically; emit `craft`; failures notice.
   Station `campfire` requires nearest campfire within 3.0 to have `lit === true`,
   otherwise notice `需要在点燃的篝火旁`.
 - Place: command `place { slot, x, y }` — item must be placeable; target within
-  3.0 of player, walkable, in bounds, same space, and not within 0.8 of another
-  non-player entity; consume 1; create entity kind `campfire` at target with
-  transform + `Campfire { fuelTicks: 1200, maxFuelTicks: 2400, lit: true }`;
-  emit `placed`.
+  3.0 of player, walkable at the current tick (including not tide-flooded), in
+  bounds, same space, and not within 0.8 of another non-player entity; consume 1;
+  create entity kind `campfire` at target with transform + `Campfire { fuelTicks:
+  1200, maxFuelTicks: 2400, lit: true }`; emit `placed`.
 - Drink: command `drink {}` — requires a water tile within 2.0 of player;
   cooldown 20 ticks; thirst +30 clamped; emit `drink` `{ entityId, thirst }` or
   notice if no water/cooldown.
@@ -363,28 +470,36 @@ When the host restores a snapshot with offline progress enabled, it advances
 offline evolution in `games/survival/offline.ts`, mutating persisted state only
 via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
 
-1. **Clock/season/weather**: set `WorldClock`, `Season`, and `Weather` on the
-   world entity to exactly what `clockSystem` would compute at `toTick` (day,
-   `timeOfDay`, phase, `seasonForDay(day)`, `weatherForTick(toTick)`).
-2. **Campfires**: subtract `ctx.elapsedTicks` from `fuelTicks` (clamp 0);
-   unlit fires with remaining fuel stay unlit (matching `fireSystem`), reaching 0
-   sets `lit = false`, and already-zero lit fires are repaired to unlit.
-3. **Crops**: for each not-ready crop add
-   `integrateCropGrowth(fromTick, toTick, tickRate)` growth, where the integral
-   covers online ticks `t = fromTick + 1 .. toTick` inclusive using
-   `SEASON_GROWTH_MULTIPLIER[seasonForTick(t)] * (dtMs / 50)` (closed-form season
-   cycle sum; identical to online stepping across season boundaries), cap at 400
-   and set `ready = true` without emitting `crop-ripe`. Ready crops are skipped.
-4. **Resources**: any `ResourceNode` with `remaining <= 0`, `respawnAtTick > 0`
-   and `respawnAtTick <= toTick` is restored to the kind's max with
-   `respawnAtTick = 0`.
-5. **Corpses**: destroy kind `"corpse"` entities whose `expiresAtTick <= toTick`.
-6. **Dead players**: players with `Dead.respawnAtTick <= toTick` respawn at the
-   same deterministic spawn offset as `needsSystem` (Health to max=100,
-   hunger/thirst to start values 70, remove `Dead`) with no events. Living
-   players' `Needs`/`Health` are intentionally **not** decayed offline (player
-   vitals pause while offline); no online combat/AI is simulated.
-7. **Day-based wildlife**: for each distinct clock day crossed by ticks
+1. **Clock/season/weather/tide**: set `WorldClock`, `Season`, `Weather`, and
+   `Tide` on the world entity to exactly what `clockSystem` would compute at
+   `toTick` (day, `timeOfDay`, phase, `seasonForDay(day)`,
+   `weatherForTick(toTick)`, `tideAtTick(toTick)`). No events.
+2. **Resources, crops, campfires, spoilage, corpses, dead players**:
+   - **Campfires**: subtract `ctx.elapsedTicks` from `fuelTicks` (clamp 0);
+     unlit fires with remaining fuel stay unlit (matching `fireSystem`),
+     reaching 0 sets `lit = false`, and already-zero lit fires are repaired to
+     unlit.
+   - **Crops**: for each not-ready crop add
+     `integrateCropGrowth(fromTick, toTick, tickRate)` growth, where the
+     integral covers online ticks `t = fromTick + 1 .. toTick` inclusive using
+     `SEASON_GROWTH_MULTIPLIER[seasonForTick(t)] * (dtMs / 50)` (closed-form
+     season cycle sum; identical to online stepping across season boundaries),
+     cap at 400 and set `ready = true` without emitting `crop-ripe`. Ready crops
+     are skipped.
+   - **Resources**: any `ResourceNode` with `remaining <= 0`, `respawnAtTick > 0`
+     and `respawnAtTick <= toTick` is restored to the kind's max with
+     `respawnAtTick = 0`.
+   - **Corpses**: destroy kind `"corpse"` entities whose `expiresAtTick <=
+     toTick`; for remaining corpses and all player `Inventory` components,
+     convert any slot with `spoilAtTick <= toTick` to its `spoilInto` item
+     keeping count and dropping spoil/durability metadata (no notices/events;
+     expired corpses need no spoilage).
+   - **Dead players**: players with `Dead.respawnAtTick <= toTick` respawn at
+     the same deterministic spawn offset as `needsSystem` (Health to max=100,
+     hunger/thirst to start values 70, remove `Dead`) with no events. Living
+     players' `Needs`/`Health` are intentionally **not** decayed offline (player
+     vitals pause while offline); no online combat/AI is simulated.
+3. **Day-based wildlife**: for each distinct clock day crossed by ticks
    `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`), apply
    rabbit replenishment to `RABBIT_MIN_PER_DAY` and boar replenishment up to
    `BOAR_MIN_PER_DAY` with at most `BOAR_DAILY_SPAWN = 2` per day, using the same
@@ -392,16 +507,16 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
    away from living players/entities at the end tick); update `HuntCycle.lastDay`
    and `lastBoarDay`. The loop is bounded by the number of crossed days (24h
    offline cap default = at most 1440 days).
-8. **Final wolves state**: if `toTick` is night and
+4. **Final wolves state**: if `toTick` is night and
    `HuntCycle.lastNightDay !== finalDay`, replace any old wolves and spawn 2
    deterministic wolves via the night planner, then set `lastNightDay =
    finalDay`; if already the same night, keep existing wolves. If `toTick` is
    day, destroy any remaining `"wolf"` entities (`lastNightDay` unchanged).
    Missing spawn positions/spots are handled gracefully (no throw).
 
-Ordering is clock/season/weather → resources/crops/campfires/corpses/dead
-respawn → day transitions/wildlife → final wolves. The hook uses only game
-modules/constants (no closure state, no wall clock, no `Math.random`).
+Ordering is clock/season/weather/tide → resources/crops/campfires/spoilage/
+corpses/dead respawn → day transitions/wildlife → final wolves. The hook uses
+only game modules/constants (no closure state, no wall clock, no `Math.random`).
 
 ## Commands summary (client → server `command` name/payload)
 
@@ -416,8 +531,8 @@ ignored if the payload is a plain object; malformed payloads are ignored).
 
 | name | target | payload |
 |---|---|---|
-| `map` | on join, `emitTo` | `{ width: 64, height: 64, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" } }` |
-| `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,...}>, recipes: Array<{id,label,inputs,station?}> }` |
+| `map` | on join, `emitTo` | `{ width: 64, height: 64, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices) }` |
+| `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}> }` |
 | `notice` | actor `emitTo` | `{ level: "info" \| "warn", message: string }` |
 | `chat` | all | `{ from: string, text: string }` |
 | `gather` | all | `{ entityId, kind, itemId, count }` |
@@ -435,6 +550,8 @@ ignored if the payload is a plain object; malformed payloads are ignored).
 | `resource-respawned` | all | `{ entityId, kind }` |
 | `weather` | all | `{ kind, day, tick }` |
 | `season` | all | `{ name, day }` (emitted when the derived season name changes) |
+| `tide` | all | `{ level: "low" \| "high", value: number }` (emitted when `Tide.level` changes) |
+| `item-broken` | all | `{ entityId, itemId, slot }` (equipped tool/weapon durability reached 0) |
 | `fire-out` | all | `{ entityId }` |
 | `rabbits-returned` | all | `{ day, spawned }` |
 | `boars-returned` | all | `{ day, spawned }` |
@@ -445,20 +562,26 @@ ignored if the payload is a plain object; malformed payloads are ignored).
 
 1. `clock` — `WorldClock` update; derive/store `Season` (+ `season` event on
    name change); compute/store `Weather` (+ `weather` event on kind change);
-   `HuntCycle` day rollover + deterministic daily rabbit replenishment
-   (`rabbits-returned`) and daily boar replenishment (`boars-returned`); night
-   wolf spawn (once per night, sets `lastNightDay`) / day wolf despawn.
+   compute/store `Tide` (+ `tide` event on level change); `HuntCycle` day
+   rollover + deterministic daily rabbit replenishment (`rabbits-returned`) and
+   daily boar replenishment (`boars-returned`); night wolf spawn (once per
+   night, sets `lastNightDay`) / day wolf despawn.
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
    one-time fix for already-empty lit fires; ignores campfires without component.
 3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
    emit `crop-ripe` on reaching maturity, skip ready crops.
-4. `needs` — derive/update `Status` (nearFire/cold including winter), hunger/
+4. `spoil` — convert overdue perishables (`spoilAtTick <= tick`) in player
+   inventories (warn notice to owning session) and corpse items (silent) to
+   `spoilInto` (`rotten`), keeping counts and dropping spoil/durability metadata.
+5. `needs` — derive/update `Status` (nearFire/cold including winter), hunger/
    thirst decay with cold and weather multipliers, starvation/regen (no regen
    while cold), death & respawn.
-5. `movement` — player intent movement with grid collision.
-6. `resources` — resource respawn; corpse expiry at `expiresAtTick` with
+6. `movement` — player intent movement with grid collision (tide-aware at
+   `ctx.tick`; escape from flooded tiles).
+7. `resources` — resource respawn; corpse expiry at `expiresAtTick` with
    `corpse-expired`.
-7. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander.
+8. `enemies` — boar/wolf chase/attack/wander (players only); rabbit flee/wander
+   (tide-aware collision at `ctx.tick`).
 
 Commands are drained by the kernel before systems run each tick.
 
@@ -466,7 +589,7 @@ Commands are drained by the kernel before systems run each tick.
 
 - Unit/integration tests under `tests/survival/` (or `tests/survival-*.test.ts`):
   map determinism/walkability, world init (world singleton, resources, boars,
-  rabbits, Weather/Season/HuntCycle defaults), join spawn, owner-only inventory,
+  rabbits, Weather/Season/Tide/HuntCycle defaults), join spawn, owner-only inventory,
   movement collision, gather/tool checks/respawn, craft/station(requires lit
   campfire)/full-inventory, use/drink/place(campfire with fuel), weather schedule
   determinism/first-segment clear/seasonal weights/variation, weather and season
@@ -475,25 +598,35 @@ Commands are drained by the kernel before systems run each tick.
   no regen), lit campfire warming vs unlit, `Status` updates, campfire fuel
   decrement/fire-out/one-time fix, refuel (wood consumption, clamp, relight,
   atomic failures), crop component policies, `plant` validation (slot/item/range/
-  walkability/overlap/atomic failures/dead-unbound ignore), crop growth per
-  season/rounding/partial restore/ready event/ready skip/season fallback, crop
-  gather (immature warn, yield 2, reset, cooldown, full inventory, explicit and
-  nearest selection, tie-break, resource gather unchanged), attack/combat/AI
-  damage, rabbit spawns/biome/flee/wander/attack/drop/daily replenish/restart
+  walkability/overlap/flooded target/atomic failures/dead-unbound ignore), crop
+  growth per season/rounding/partial restore/ready event/ready skip/season
+  fallback, crop gather (immature warn, yield 2, reset, cooldown, full inventory,
+  explicit and nearest selection, tie-break, resource gather unchanged),
+  tide `tideAtTick` determinism/period/levels/values, `clock` Tide component +
+  `tide` event transitions, floodable sand subset/hash/map payload indices,
+  resource/spawn/wildlife avoidance of floodable tiles, movement into flooded
+  sand blocked at high tide / allowed low tide / escape when trapped, place/plant
+  blocked on flooded targets, offline Tide update, item metadata creation/merge
+  (earliest spoil) / gather/craft/drop metadata, axe durability wear/break on
+  trees + legacy init + no wear on other resources, spear wear/break on attacks
+  + legacy init + damage still applied, `spoilSystem` conversions in inventories
+  (notices) and corpses (silent), malformed slots, rotten food effects, loot/
+  corpse metadata preservation & missing-metadata init, offline spoilage,
+  attack/combat/AI damage, rabbit spawns/biome/flee/wander/attack/drop/daily replenish/restart
   `lastDay`, boar daily replenishment (min 5, 2/day cap, no spawn above min,
   event, deterministic, persistence `lastBoarDay`, no same-day duplicate),
   boar/wolf behavior unchanged and not targeting rabbits, death/respawn, corpse
   spawn/empty-death, loot transfer (all/partial/stack limits/full inventory/
   range/space/destroy emptied), corpse expiry at exact tick, day/night wolves,
-  chat, snapshot save/restore + resume (Weather/Season, Crop partial growth,
+  chat, snapshot save/restore + resume (Weather/Season/Tide, Crop partial growth,
   Campfire fuel/lit burning continues, Corpse items/expires and loot/expiry
   after restore, rabbits/EnemyBrain rebuild, HuntCycle/its lastDay/lastBoarDay,
-  Status omitted and recomputed, no duplicate resources or weather/season
+  Status omitted and recomputed, no duplicate resources or weather/season/tide
   events), offline `advanceOffline` direct and host integration (clock/season/
-  weather at toTick, campfire burn, crop growth crossing season boundary matching
-  online stepping, resource respawn, corpse expiry, dead respawn, living vitals
-  unchanged, deterministic daily rabbit/boar replenishment no duplicates, final
-  night wolves/day despawn, no events), command validation including
-  `refuel`/`loot`/`plant`.
+  weather/tide at toTick, campfire burn, crop growth crossing season boundary matching
+  online stepping, resource respawn, corpse expiry, spoilage of player/corpse
+  items at toTick, dead respawn, living vitals unchanged, deterministic daily
+  rabbit/boar replenishment no duplicates, final night wolves/day despawn, no
+  events), command validation including `refuel`/`loot`/`plant`.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

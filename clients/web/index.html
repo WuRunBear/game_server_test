@@ -76,6 +76,8 @@
   #hud-season.sn-summer { color: #fcd34d; }
   #hud-season.sn-autumn { color: #fb923c; }
   #hud-season.sn-winter { color: #bfdbfe; }
+  #hud-tide.tide-high { color: #7dd3fc; font-weight: 700; }
+  #hud-tide.tide-low { color: #cbd5e1; }
 
   /* ---------- Layout ---------- */
   .layout {
@@ -300,7 +302,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 2px;
-    min-height: 54px;
+    min-height: 60px;
     min-width: 0;
     padding: 5px 7px;
     border-radius: 8px;
@@ -321,6 +323,12 @@
   .slot-name { font-size: 12.5px; font-weight: 600; line-height: 1.2; word-break: break-word; max-width: 100%; }
   .slot-count { position: absolute; right: 6px; top: 4px; font-size: 11px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
   .slot-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(245, 158, 11, 0.18); color: #fcd34d; white-space: nowrap; }
+  .slot-meta { display: flex; flex-wrap: wrap; gap: 1px 5px; font-size: 10px; line-height: 1.15; font-variant-numeric: tabular-nums; max-width: 100%; }
+  .slot-dur { color: #9fb2cf; white-space: nowrap; }
+  .slot-dur.low { color: #fca5a5; }
+  .slot-spoil { color: #fbbf24; font-weight: 600; white-space: nowrap; }
+  .slot-spoil.urgent { color: #fca5a5; }
+  .slot-spoil.rotten { color: #f87171; }
   .place-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
   .hint-inline { font-size: 11.5px; color: #7f92b3; }
 
@@ -488,8 +496,8 @@
       <span class="brand-sub">协议参考客户端</span>
     </div>
     <div class="hud-group">
-      <div class="hud-chip" id="hud-clock" title="世界时钟、季节与天气（WorldClock / Season / Weather）">
-        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span>
+      <div class="hud-chip" id="hud-clock" title="世界时钟、季节、天气与潮汐（WorldClock / Season / Weather / Tide）">
+        <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span><span class="sep">·</span><span id="hud-tide">潮汐 —</span>
       </div>
       <div class="hud-chip" title="连接状态"><span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span></div>
       <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
@@ -642,6 +650,13 @@
     rain: "🌧 小雨",
     storm: "⛈ 暴雨"
   };
+  var TIDE_LABELS = {
+    high: "涨潮",
+    low: "退潮"
+  };
+  var ITEM_LABEL_FALLBACK = {
+    rotten: "腐肉"
+  };
   var REJECT_TEXT = {
     protocol_mismatch: "协议版本不匹配",
     participant_online: "该身份已在线，请稍候重试或更换身份",
@@ -692,6 +707,7 @@
     hudSeason: $("hud-season"),
     hudPhase: $("hud-phase"),
     hudWeather: $("hud-weather"),
+    hudTide: $("hud-tide"),
     hudStatus: $("hud-status"),
     hudNet: $("hud-net"),
     statsPanel: $("stats-panel"),
@@ -753,6 +769,8 @@
     night: false,
     weather: "clear",
     season: null,
+    tideLevel: null,
+    tideValue: null,
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     pingTimer: null,
@@ -860,6 +878,16 @@
     return c && typeof c.name === "string" && c.name ? c.name : null;
   }
 
+  function getTide() {
+    return comp(worldEntity(), "Tide");
+  }
+
+  function tideLabel(level) {
+    if (typeof level !== "string" || !level) return "—";
+    if (Object.prototype.hasOwnProperty.call(TIDE_LABELS, level)) return TIDE_LABELS[level];
+    return cleanText(level, 12);
+  }
+
   function seasonLabel(name) {
     if (typeof name !== "string" || !name) return "—";
     if (Object.prototype.hasOwnProperty.call(SEASON_LABELS, name)) return SEASON_LABELS[name];
@@ -879,7 +907,16 @@
       var s = raw[i];
       if (s && typeof s === "object" && typeof s.itemId === "string" && s.itemId &&
           Number.isFinite(Number(s.count)) && Number(s.count) > 0) {
-        out.push({ itemId: s.itemId, count: Math.floor(Number(s.count)) });
+        var slot = { itemId: s.itemId, count: Math.floor(Number(s.count)) };
+        if (s.durability !== undefined && s.durability !== null) {
+          var dur = Number(s.durability);
+          if (Number.isFinite(dur) && dur >= 0) slot.durability = dur;
+        }
+        if (s.spoilAtTick !== undefined && s.spoilAtTick !== null) {
+          var spoilAt = Number(s.spoilAtTick);
+          if (Number.isFinite(spoilAt)) slot.spoilAtTick = spoilAt;
+        }
+        out.push(slot);
       } else {
         out.push(null);
       }
@@ -899,6 +936,8 @@
       slot: idx,
       itemId: slot.itemId,
       count: slot.count,
+      durability: slot.durability,
+      spoilAtTick: slot.spoilAtTick,
       def: def && typeof def === "object" && !Array.isArray(def) ? def : null
     };
   }
@@ -921,7 +960,41 @@
     var key = typeof id === "string" ? id : String(id == null ? "" : id);
     var def = Object.prototype.hasOwnProperty.call(state.content.items, key) ? state.content.items[key] : null;
     if (def && typeof def === "object" && typeof def.label === "string" && def.label) return def.label;
+    if (Object.prototype.hasOwnProperty.call(ITEM_LABEL_FALLBACK, key)) return ITEM_LABEL_FALLBACK[key];
     return key || "未知物品";
+  }
+
+  function durabilityDisplay(slot, def) {
+    if (!slot || typeof slot.durability !== "number" || !Number.isFinite(slot.durability)) return null;
+    var dur = Math.max(0, slot.durability);
+    var maxRaw = def && typeof def === "object" ? Number(def.maxDurability) : NaN;
+    var max = Number.isFinite(maxRaw) && maxRaw > 0 ? maxRaw : null;
+    var pct = max === null ? null : Math.max(0, Math.min(100, Math.round((dur / max) * 100)));
+    var text = pct === null ? "耐 " + fmtNum(dur) : "耐 " + pct + "%";
+    var className = "slot-dur" + (pct !== null && pct <= 25 ? " low" : "");
+    var title = max === null
+      ? "耐久 " + fmtNum(dur)
+      : "耐久 " + fmtNum(dur) + " / " + fmtNum(max) + "（" + pct + "%）";
+    return { text: text, className: className, title: title, pct: pct, max: max, dur: dur };
+  }
+
+  function spoilRemainingSeconds(spoilAtTick) {
+    if (typeof spoilAtTick !== "number" || !Number.isFinite(spoilAtTick)) return null;
+    if (typeof state.tick !== "number" || !Number.isFinite(state.tick)) return null;
+    var rate = Number.isFinite(state.tickRate) && state.tickRate > 0 ? state.tickRate : 20;
+    return (spoilAtTick - state.tick) / rate;
+  }
+
+  function formatSpoilText(seconds) {
+    if (seconds === null) return "…";
+    if (seconds <= 0) return "已腐坏";
+    var total = Math.ceil(seconds);
+    if (total >= 60) {
+      var mins = Math.floor(total / 60);
+      var secs = total % 60;
+      return secs > 0 ? mins + "m" + String(secs).padStart(2, "0") + "s" : mins + "m";
+    }
+    return total + "s";
   }
 
   function recipeLabel(id) {
@@ -1233,6 +1306,8 @@
     state.night = false;
     state.weather = "clear";
     state.season = null;
+    state.tideLevel = null;
+    state.tideValue = null;
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastInvSig = "";
@@ -1308,6 +1383,8 @@
     state.night = false;
     state.weather = "clear";
     state.season = null;
+    state.tideLevel = null;
+    state.tideValue = null;
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastInvSig = "";
@@ -1401,6 +1478,16 @@
     return (h ^ (h >>> 16)) >>> 0;
   }
 
+  function tileColorRgb(base, known, h) {
+    var amt = known ? 8 : 12;
+    var d1 = ((h & 15) / 7.5 - 1) * amt;
+    var d2 = (((h >>> 4) & 7) / 3.5 - 1) * 4;
+    var r = Math.max(0, Math.min(255, Math.round(base[0] + d1 + d2 * 0.4)));
+    var g = Math.max(0, Math.min(255, Math.round(base[1] + d1)));
+    var b = Math.max(0, Math.min(255, Math.round(base[2] + d1 - d2 * 0.4)));
+    return "rgb(" + r + "," + g + "," + b + ")";
+  }
+
   function buildTileColors(width, height, tiles, biomes) {
     var colors = new Array(width * height);
     for (var y = 0; y < height; y += 1) {
@@ -1411,16 +1498,22 @@
         if (!biome) biome = Object.prototype.hasOwnProperty.call(TILE_FALLBACK_BIOME, key) ? TILE_FALLBACK_BIOME[key] : "unknown";
         var known = Object.prototype.hasOwnProperty.call(BIOME_RGB, biome);
         var base = known ? BIOME_RGB[biome] : [110, 100, 130];
-        var h = hash2(x, y);
-        var amt = known ? 8 : 12;
-        var d1 = ((h & 15) / 7.5 - 1) * amt;
-        var d2 = (((h >>> 4) & 7) / 3.5 - 1) * 4;
-        var r = Math.max(0, Math.min(255, Math.round(base[0] + d1 + d2 * 0.4)));
-        var g = Math.max(0, Math.min(255, Math.round(base[1] + d1)));
-        var b = Math.max(0, Math.min(255, Math.round(base[2] + d1 - d2 * 0.4)));
-        colors[idx] = "rgb(" + r + "," + g + "," + b + ")";
+        colors[idx] = tileColorRgb(base, known, hash2(x, y));
       }
     }
+    return colors;
+  }
+
+  function buildFloodColors(width, height, floodable) {
+    var colors = new Array(width * height);
+    if (!floodable || floodable.size === 0) return colors;
+    var known = Object.prototype.hasOwnProperty.call(BIOME_RGB, "water");
+    var base = known ? BIOME_RGB.water : [32, 102, 156];
+    floodable.forEach(function (idx) {
+      var x = idx % width;
+      var y = Math.floor(idx / width);
+      colors[idx] = tileColorRgb(base, known, hash2(x, y));
+    });
     return colors;
   }
 
@@ -1432,17 +1525,55 @@
       return;
     }
     var biomes = p.biomes && typeof p.biomes === "object" && !Array.isArray(p.biomes) ? p.biomes : {};
+    var floodable = new Set();
+    if (Array.isArray(p.floodable)) {
+      var total = width * height;
+      for (var fi = 0; fi < p.floodable.length; fi += 1) {
+        var fidx = Number(p.floodable[fi]);
+        if (Number.isInteger(fidx) && fidx >= 0 && fidx < total) floodable.add(fidx);
+      }
+    }
     state.map = {
       width: width,
       height: height,
       tiles: tiles,
       biomes: biomes,
-      colors: buildTileColors(width, height, tiles, biomes)
+      colors: buildTileColors(width, height, tiles, biomes),
+      floodable: floodable,
+      floodColors: buildFloodColors(width, height, floodable)
     };
   }
 
+  function parseItemDefs(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length; i += 1) {
+      var id = keys[i];
+      var def = raw[id];
+      if (!id || !def || typeof def !== "object" || Array.isArray(def)) continue;
+      var copy = Object.assign({}, def);
+      if (copy.maxDurability !== undefined) {
+        var maxDur = Number(copy.maxDurability);
+        if (Number.isFinite(maxDur) && maxDur > 0) copy.maxDurability = maxDur;
+        else delete copy.maxDurability;
+      }
+      if (copy.spoilTicks !== undefined) {
+        var spoilTicks = Number(copy.spoilTicks);
+        if (Number.isFinite(spoilTicks) && spoilTicks > 0) copy.spoilTicks = spoilTicks;
+        else delete copy.spoilTicks;
+      }
+      if (copy.spoilInto !== undefined) {
+        if (typeof copy.spoilInto === "string" && copy.spoilInto) copy.spoilInto = cleanText(copy.spoilInto, 40);
+        else delete copy.spoilInto;
+      }
+      out[id] = copy;
+    }
+    return out;
+  }
+
   function handleContent(p) {
-    var items = p.items && typeof p.items === "object" && !Array.isArray(p.items) ? p.items : {};
+    var items = parseItemDefs(p.items);
     var recipes = [];
     if (Array.isArray(p.recipes)) {
       for (var i = 0; i < p.recipes.length; i += 1) {
@@ -1569,6 +1700,43 @@
         var sDay = Number(p.day);
         addLog("event", "季节更替：" + seasonLabel(p.name) +
           (Number.isFinite(sDay) && sDay >= 1 ? "（第 " + Math.floor(sDay) + " 天）" : ""));
+        break;
+      }
+      case "tide": {
+        var tideLevel = typeof p.level === "string" ? p.level : "";
+        if (tideLevel === "high") {
+          state.tideLevel = "high";
+          addLog("event", "开始涨潮");
+        } else if (tideLevel === "low") {
+          state.tideLevel = "low";
+          addLog("event", "开始退潮");
+        } else {
+          addLog("event", "潮汐变化" + (tideLevel ? "：" + cleanText(tideLevel, 12) : ""));
+        }
+        if (p.value !== undefined && p.value !== null && Number.isFinite(Number(p.value))) {
+          state.tideValue = Number(p.value);
+        }
+        break;
+      }
+      case "item-broken": {
+        var brokenLabel = itemLabel(p.itemId);
+        var brokenSlotNum = Number(p.slot);
+        var brokenSlotText = Number.isInteger(brokenSlotNum) && brokenSlotNum >= 0 && brokenSlotNum < 8
+          ? "（槽位 " + (brokenSlotNum + 1) + "）"
+          : "";
+        var ownBroken = p.entityId !== undefined && p.entityId !== null && isOwnId(p.entityId);
+        var brokenText;
+        if (ownBroken) {
+          brokenText = "你的 " + brokenLabel + " 损坏了" + brokenSlotText;
+          addLog("warn", brokenText);
+          toast("warn", brokenLabel + " 损坏了");
+        } else if (p.entityId === undefined || p.entityId === null) {
+          brokenText = brokenLabel + " 损坏了" + brokenSlotText;
+          addLog("event", brokenText);
+        } else {
+          brokenText = entityDisplayName(p.entityId) + " 的 " + brokenLabel + " 损坏了" + brokenSlotText;
+          addLog("event", brokenText);
+        }
         break;
       }
       case "planted": {
@@ -1765,13 +1933,76 @@
             tagEl.textContent = tagText;
             btn.appendChild(tagEl);
           }
-          btn.title = "槽位 " + (index + 1) + "：" + name + " ×" + slot.count + "（点击使用 / 装备）";
+          var durInfo = durabilityDisplay(slot, def);
+          var spoilAt = typeof slot.spoilAtTick === "number" ? slot.spoilAtTick : null;
+          if (durInfo || spoilAt !== null) {
+            var metaEl = document.createElement("span");
+            metaEl.className = "slot-meta";
+            if (durInfo) {
+              var durEl = document.createElement("span");
+              durEl.className = durInfo.className;
+              durEl.textContent = durInfo.text;
+              durEl.title = durInfo.title;
+              metaEl.appendChild(durEl);
+            }
+            if (spoilAt !== null) {
+              var spoilEl = document.createElement("span");
+              spoilEl.className = "slot-spoil";
+              spoilEl.setAttribute("data-spoil-at", String(spoilAt));
+              spoilEl.textContent = formatSpoilText(spoilRemainingSeconds(spoilAt));
+              metaEl.appendChild(spoilEl);
+            }
+            btn.appendChild(metaEl);
+          }
+          var titleParts = ["槽位 " + (index + 1) + "：" + name + " ×" + slot.count];
+          if (durInfo) titleParts.push(durInfo.title);
+          if (spoilAt !== null) {
+            var spoilSec = spoilRemainingSeconds(spoilAt);
+            if (spoilSec === null) titleParts.push("腐坏于 tick " + fmtNum(spoilAt));
+            else if (spoilSec <= 0) titleParts.push("已腐坏");
+            else titleParts.push("约 " + formatSpoilText(spoilSec) + " 后腐坏");
+          }
+          titleParts.push("（点击使用 / 装备）");
+          btn.title = titleParts.join("，");
         } else {
           btn.title = "槽位 " + (index + 1) + "：空";
         }
         btn.addEventListener("click", function () { onSlotClick(index); });
         el.invGrid.appendChild(btn);
       })(i);
+    }
+  }
+
+  function updateSpoilIndicators() {
+    if (!el.invGrid) return;
+    var nodes = el.invGrid.querySelectorAll(".slot-spoil");
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i];
+      var at = Number(node.getAttribute("data-spoil-at"));
+      if (!Number.isFinite(at)) {
+        node.textContent = "";
+        node.title = "";
+        node.className = "slot-spoil";
+        continue;
+      }
+      var sec = spoilRemainingSeconds(at);
+      if (sec === null) {
+        node.textContent = "…";
+        node.className = "slot-spoil";
+        node.title = "腐坏时间未知";
+        continue;
+      }
+      node.textContent = formatSpoilText(sec);
+      if (sec <= 0) {
+        node.className = "slot-spoil rotten";
+        node.title = "已腐坏";
+      } else if (sec <= 10) {
+        node.className = "slot-spoil urgent";
+        node.title = "即将腐坏：约 " + fmtNum(sec) + "s";
+      } else {
+        node.className = "slot-spoil";
+        node.title = "约 " + fmtNum(sec) + "s 后腐坏";
+      }
     }
   }
 
@@ -1918,6 +2149,36 @@
       state.weather = "clear";
     }
 
+    // Tide (global entity kind "world", component Tide)
+    var tide = getTide();
+    if (tide) {
+      if (tide.level === "high" || tide.level === "low") {
+        state.tideLevel = tide.level;
+      } else {
+        state.tideLevel = null;
+      }
+      if (tide.value !== undefined && tide.value !== null && Number.isFinite(Number(tide.value))) {
+        state.tideValue = Number(tide.value);
+      } else {
+        state.tideValue = null;
+      }
+    }
+    if (state.tideLevel === "high") {
+      el.hudTide.textContent = TIDE_LABELS.high;
+      el.hudTide.className = "tide-high";
+    } else if (state.tideLevel === "low") {
+      el.hudTide.textContent = TIDE_LABELS.low;
+      el.hudTide.className = "tide-low";
+    } else {
+      el.hudTide.textContent = "潮汐 —";
+      el.hudTide.className = "";
+    }
+    var tideTitle = "潮汐：" + tideLabel(state.tideLevel);
+    if (state.tideValue !== null && Number.isFinite(state.tideValue)) {
+      tideTitle += "（潮位 " + Math.round(Math.max(0, Math.min(1, state.tideValue)) * 100) + "%）";
+    }
+    el.hudTide.title = tideTitle;
+
     var rttText = state.rtt === null ? "—" : Math.round(state.rtt) + " ms";
     el.hudNet.textContent = "tick " + (state.tick === null ? "—" : state.tick) +
       " · " + (Number.isFinite(state.tickRate) ? Math.round(state.tickRate) : "—") + " Hz · RTT " + rttText;
@@ -1977,6 +2238,7 @@
     }
 
     rebuildInventory();
+    updateSpoilIndicators();
     rebuildCrafting();
     syncPlacementUi();
 
@@ -2909,15 +3171,46 @@
       var tx1 = Math.min(map.width - 1, Math.floor(right));
       var ty0 = Math.max(0, Math.floor(top));
       var ty1 = Math.min(map.height - 1, Math.floor(bottom));
+      var tideHigh = state.tideLevel === "high";
+      var tideLow = state.tideLevel === "low";
+      var floodSet = map.floodable instanceof Set ? map.floodable : null;
+      var hasFlood = !!(floodSet && floodSet.size > 0);
+      var waveT = prefersReducedMotion() ? 0 : now;
+      ctx.save();
       for (var ty = ty0; ty <= ty1; ty += 1) {
         var syTile = halfH + (ty - cam.y) * TILE;
         var rowOffset = ty * map.width;
         for (var tx = tx0; tx <= tx1; tx += 1) {
           var sxTile = halfW + (tx - cam.x) * TILE;
-          ctx.fillStyle = map.colors[rowOffset + tx];
-          ctx.fillRect(sxTile - 0.35, syTile - 0.35, TILE + 0.7, TILE + 0.7);
+          var tileIdx = rowOffset + tx;
+          var isFloodTile = hasFlood && floodSet.has(tileIdx);
+          if (tideHigh && isFloodTile) {
+            // High tide: flooded sand tiles render as animated seawater.
+            ctx.fillStyle = (map.floodColors && map.floodColors[tileIdx]) || "rgb(32, 102, 156)";
+            ctx.fillRect(sxTile - 0.35, syTile - 0.35, TILE + 0.7, TILE + 0.7);
+            var wavePh = waveT / 850 + tx * 0.71 + ty * 0.43;
+            var waveOff = Math.sin(wavePh) * 2.1;
+            var waveAlpha = 0.13 + 0.09 * (0.5 + 0.5 * Math.sin(waveT / 1300 + tileIdx * 0.37));
+            ctx.strokeStyle = "rgba(186, 230, 253, " + waveAlpha.toFixed(3) + ")";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(sxTile + TILE * 0.14, syTile + TILE * 0.36 + waveOff);
+            ctx.quadraticCurveTo(sxTile + TILE * 0.5, syTile + TILE * 0.26 + waveOff, sxTile + TILE * 0.86, syTile + TILE * 0.36 + waveOff);
+            ctx.moveTo(sxTile + TILE * 0.24, syTile + TILE * 0.68 - waveOff * 0.6);
+            ctx.quadraticCurveTo(sxTile + TILE * 0.5, syTile + TILE * 0.6 - waveOff * 0.6, sxTile + TILE * 0.76, syTile + TILE * 0.68 - waveOff * 0.6);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = map.colors[tileIdx];
+            ctx.fillRect(sxTile - 0.35, syTile - 0.35, TILE + 0.7, TILE + 0.7);
+            if (tideLow && isFloodTile) {
+              // Low tide: exposed sand carries a subtle wet sheen.
+              ctx.fillStyle = "rgba(36, 86, 122, 0.16)";
+              ctx.fillRect(sxTile - 0.35, syTile - 0.35, TILE + 0.7, TILE + 0.7);
+            }
+          }
         }
       }
+      ctx.restore();
       if (state.night) {
         ctx.fillStyle = "rgba(10, 18, 52, 0.34)";
         ctx.fillRect(0, 0, W, H);

@@ -25,6 +25,7 @@ import {
   ResourceNode,
   Season,
   Status,
+  Tide,
   Weather,
   WorldClock,
 } from "./components.js";
@@ -77,6 +78,7 @@ function createWorldEntity(world: World): void {
       [WorldClock, { day: 1, timeOfDay: 0, phase: "day" }],
       [Weather, { kind: "clear" }],
       [Season, { name: "spring" }],
+      [Tide, { level: "low", value: 0 }],
       [HuntCycle, { lastNightDay: 0, lastDay: 1, lastBoarDay: 1 }],
     ],
   });

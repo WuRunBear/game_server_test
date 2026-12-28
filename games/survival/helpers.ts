@@ -42,7 +42,7 @@ import {
   WOLF_SPAWN_COUNT,
   type EnemyKind,
 } from "./content.js";
-import { cloneInventory, createEmptyInventory } from "./inventory.js";
+import { cloneInventory, cloneSlot, createEmptyInventory } from "./inventory.js";
 import {
   hash32,
   MAP_SEED,
@@ -342,9 +342,7 @@ export function nearestCorpse(
         eid,
         corpse: {
           name: corpse.name,
-          items: corpse.items.map((slot) =>
-            slot ? { itemId: slot.itemId, count: slot.count } : null,
-          ),
+          items: corpse.items.map((slot) => (slot ? cloneSlot(slot) : null)),
           expiresAtTick: corpse.expiresAtTick,
         },
         transform: { ...transform },

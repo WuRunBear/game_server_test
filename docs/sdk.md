@@ -1,11 +1,12 @@
 # Client SDKs (generated)
 
-Protocol v2 has generated client SDKs checked into `sdk/`. Do not edit them by
+Protocol v2 has generated client SDKs checked into `sdk/` (plus byte-identical
+Godot SDK copies inside the `examples/godot/` project). Do not edit them by
 hand: edit `src/protocol/manifest.ts` / `scripts/generate-sdk.ts`, then run:
 
 ```bash
-pnpm sdk:gen     # regenerate checked-in SDK files
-pnpm sdk:check   # fail if sdk/ is stale (CI/test)
+pnpm sdk:gen     # regenerate checked-in SDK files + examples/godot/sdk copies
+pnpm sdk:check   # fail if any generated SDK/example copy is stale (CI/test)
 ```
 
 The generator reads protocol constants from `src/protocol/messages.ts` through

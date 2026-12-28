@@ -22,6 +22,8 @@ export const SDK_FILE_PATHS = [
   "sdk/ts/WorldClient.ts",
   "sdk/godot/WorldProtocol.gd",
   "sdk/godot/WorldClient.gd",
+  "examples/godot/sdk/WorldProtocol.gd",
+  "examples/godot/sdk/WorldClient.gd",
   "sdk/csharp/WorldProtocol.cs",
 ] as const;
 
@@ -843,19 +845,21 @@ func _process(_delta: float) -> void:
         return
     _socket.poll()
     var state: int = _socket.get_ready_state()
-    if state == WebSocketPeer.STATE_OPEN:
-        if not _hello_sent:
-            _hello_sent = true
-            _connecting = false
-            _send_json(WorldProtocol.build_hello(participant_key, _token))
-        while _socket != null and _socket.get_available_packet_count() > 0:
-            var raw: String = _socket.get_packet().get_string_from_utf8()
-            var message: Dictionary = WorldProtocol.parse_server_message(raw)
-            if message.is_empty():
-                client_error.emit("received malformed server message")
-                continue
-            _handle_message(message)
-    elif state == WebSocketPeer.STATE_CLOSED:
+    if state == WebSocketPeer.STATE_OPEN and not _hello_sent:
+        _hello_sent = true
+        _connecting = false
+        _send_json(WorldProtocol.build_hello(participant_key, _token))
+    # Drain packets in every state: a server may send reject/error and close
+    # immediately, and WebSocketPeer can report STATE_CLOSED before the last
+    # packet is read. Read buffered packets before emitting connection_closed.
+    while _socket != null and _socket.get_available_packet_count() > 0:
+        var raw: String = _socket.get_packet().get_string_from_utf8()
+        var message: Dictionary = WorldProtocol.parse_server_message(raw)
+        if message.is_empty():
+            client_error.emit("received malformed server message")
+            continue
+        _handle_message(message)
+    if state == WebSocketPeer.STATE_CLOSED and _socket != null:
         var close_code: int = _socket.get_close_code()
         var close_reason: String = _socket.get_close_reason()
         _socket = null
@@ -1052,11 +1056,15 @@ ${errorConsts}
 }
 
 export function generateSdkFiles(): Record<string, string> {
+  const gdProtocol = generateGdProtocol();
+  const gdClient = generateGdWorldClient();
   return {
     "sdk/ts/protocol.ts": generateTsProtocol(),
     "sdk/ts/WorldClient.ts": generateTsWorldClient(),
-    "sdk/godot/WorldProtocol.gd": generateGdProtocol(),
-    "sdk/godot/WorldClient.gd": generateGdWorldClient(),
+    "sdk/godot/WorldProtocol.gd": gdProtocol,
+    "sdk/godot/WorldClient.gd": gdClient,
+    "examples/godot/sdk/WorldProtocol.gd": gdProtocol,
+    "examples/godot/sdk/WorldClient.gd": gdClient,
     "sdk/csharp/WorldProtocol.cs": generateCsProtocol(),
   };
 }

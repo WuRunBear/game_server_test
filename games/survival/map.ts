@@ -5,6 +5,7 @@
  * Everything in this module is pure and deterministic: no shared mutable state,
  * no Math.random, no wall-clock time. The map is generated from a fixed seed.
  */
+import { tideAtTick } from "./tide.js";
 
 export const MAP_WIDTH = 64;
 export const MAP_HEIGHT = 64;
@@ -46,7 +47,13 @@ export interface MapPayload {
   height: number;
   tiles: number[];
   biomes: Record<string, string>;
+  /** Row-major tile indices of tide-floodable sand tiles (sorted ascending). */
+  floodable: number[];
 }
+
+/** Fraction of sand tiles selected as tide-floodable by coordinate hash. */
+export const TIDE_FLOODABLE_RATIO = 0.42;
+const TIDE_FLOOD_SEED = 0x71de;
 
 // ---------------------------------------------------------------------------
 // Deterministic PRNG / hash / value noise
@@ -160,11 +167,19 @@ export const SURVIVAL_MAP: IslandMap = generateMap(MAP_SEED);
 
 /** Build a fresh JSON-ready map event payload. */
 export function buildMapPayload(map: IslandMap = SURVIVAL_MAP): MapPayload {
+  const floodable: number[] = [];
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      const tile = tileAt(map, tx, ty);
+      if (isTideFloodableTile(tx, ty, tile)) floodable.push(ty * map.width + tx);
+    }
+  }
   return {
     width: map.width,
     height: map.height,
     tiles: [...map.tiles],
     biomes: { ...BIOMES },
+    floodable,
   };
 }
 
@@ -200,6 +215,68 @@ export function isTileWalkable(map: IslandMap, tx: number, ty: number): boolean 
 }
 
 /**
+ * Whether tile (tx, ty) is a sand tile that floods during high tide. The
+ * selection is a fixed-seed deterministic coordinate hash independent of the
+ * concrete map (only sand tiles can ever be floodable).
+ */
+export function isTideFloodableTile(tx: number, ty: number, tile: number): boolean {
+  if (tile !== TILE_SAND) return false;
+  return hash32(tx, ty, TIDE_FLOOD_SEED) / 4294967296 < TIDE_FLOODABLE_RATIO;
+}
+
+/** Whether tile (tx, ty) is flooded by the tide at `tick`. */
+export function isTileTideFloodedAt(
+  map: IslandMap,
+  tx: number,
+  ty: number,
+  tick: number,
+): boolean {
+  if (!inBounds(map, tx, ty)) return false;
+  if (tideAtTick(tick).level !== "high") return false;
+  return isTideFloodableTile(tx, ty, tileAt(map, tx, ty));
+}
+
+/** Tile walkability including water, bounds and high-tide flooding at `tick`. */
+export function isTileWalkableAtTime(
+  map: IslandMap,
+  tx: number,
+  ty: number,
+  tick: number,
+): boolean {
+  return isTileWalkable(map, tx, ty) && !isTileTideFloodedAt(map, tx, ty, tick);
+}
+
+const SAMPLE_OFFSETS: ReadonlyArray<(radius: number) => readonly [number, number]> = [
+  () => [0, 0],
+  (radius) => [radius, 0],
+  (radius) => [-radius, 0],
+  (radius) => [0, radius],
+  (radius) => [0, -radius],
+  (radius) => [radius * Math.SQRT1_2, radius * Math.SQRT1_2],
+  (radius) => [-radius * Math.SQRT1_2, radius * Math.SQRT1_2],
+  (radius) => [radius * Math.SQRT1_2, -radius * Math.SQRT1_2],
+  (radius) => [-radius * Math.SQRT1_2, -radius * Math.SQRT1_2],
+];
+
+function isPositionWaterFree(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number,
+): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x - radius < 0 || y - radius < 0 || x + radius > map.width || y + radius > map.height) {
+    return false;
+  }
+  if (radius <= 0) return tileAtPosition(map, x, y) !== TILE_WATER;
+  for (const offset of SAMPLE_OFFSETS) {
+    const [ox, oy] = offset(radius);
+    if (tileAtPosition(map, x + ox, y + oy) === TILE_WATER) return false;
+  }
+  return true;
+}
+
+/**
  * Whether an entity of `radius` can occupy continuous position (x, y): inside
  * map bounds and all sampled points of its circle on non-water tiles.
  */
@@ -209,27 +286,61 @@ export function isPositionWalkable(
   y: number,
   radius: number = PLAYER_RADIUS,
 ): boolean {
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-  if (x - radius < 0 || y - radius < 0 || x + radius > map.width || y + radius > map.height) {
-    return false;
+  return isPositionWaterFree(map, x, y, radius);
+}
+
+/**
+ * Position walkability including high-tide flooding: sampled points must be
+ * non-water and not tide-flooded at `tick`. `isWalkableAtTime` is the
+ * position-based alias used by commands/movement.
+ */
+export function isPositionWalkableAtTime(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number = PLAYER_RADIUS,
+  tick: number = 0,
+): boolean {
+  if (!isPositionWaterFree(map, x, y, radius)) return false;
+  if (tideAtTick(tick).level !== "high") return true;
+  if (radius <= 0) {
+    return !isTileTideFloodedAt(map, Math.floor(x), Math.floor(y), tick);
   }
-  if (radius <= 0) return tileAtPosition(map, x, y) !== TILE_WATER;
-  const diagonal = radius * Math.SQRT1_2;
-  const samples: ReadonlyArray<readonly [number, number]> = [
-    [0, 0],
-    [radius, 0],
-    [-radius, 0],
-    [0, radius],
-    [0, -radius],
-    [diagonal, diagonal],
-    [-diagonal, diagonal],
-    [diagonal, -diagonal],
-    [-diagonal, -diagonal],
-  ];
-  for (const [ox, oy] of samples) {
-    if (tileAtPosition(map, x + ox, y + oy) === TILE_WATER) return false;
+  for (const offset of SAMPLE_OFFSETS) {
+    const [ox, oy] = offset(radius);
+    const tx = Math.floor(x + ox);
+    const ty = Math.floor(y + oy);
+    if (isTileTideFloodedAt(map, tx, ty, tick)) return false;
   }
   return true;
+}
+
+/** Entity-position walkability check at a given tick (water + tide). */
+export function isWalkableAtTime(
+  map: IslandMap,
+  x: number,
+  y: number,
+  tick: number,
+  radius: number = PLAYER_RADIUS,
+): boolean {
+  return isPositionWalkableAtTime(map, x, y, radius, tick);
+}
+
+function positionTouchesFlood(
+  map: IslandMap,
+  x: number,
+  y: number,
+  radius: number,
+  tick: number,
+): boolean {
+  if (radius <= 0) return isTileTideFloodedAt(map, Math.floor(x), Math.floor(y), tick);
+  for (const offset of SAMPLE_OFFSETS) {
+    const [ox, oy] = offset(radius);
+    const tx = Math.floor(x + ox);
+    const ty = Math.floor(y + oy);
+    if (isTileTideFloodedAt(map, tx, ty, tick)) return true;
+  }
+  return false;
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -240,6 +351,13 @@ export function clamp(value: number, min: number, max: number): number {
  * Move a point by (dx, dy) with grid collision: try the full step; when blocked
  * try X-only then Y-only sliding; otherwise stay. Positions are clamped inside
  * the map bounds.
+ *
+ * From `tick` (default 0, low tide) onward, high-tide flooded sand tiles are
+ * blocked like water for entities on dry land. Escape rule: an entity whose
+ * current circle already touches a flooded tile (e.g. the tide rose under it)
+ * may keep moving as long as the destination stays inside bounds and off deep
+ * water, so it can walk out instead of being trapped. It can never walk from
+ * dry land into a flooded tile.
  */
 export function moveWithCollision(
   map: IslandMap,
@@ -248,21 +366,33 @@ export function moveWithCollision(
   dx: number,
   dy: number,
   radius: number = PLAYER_RADIUS,
+  tick: number = 0,
 ): Vec2 {
   const safeX = clamp(Number.isFinite(x) ? x : 0, radius, map.width - radius);
   const safeY = clamp(Number.isFinite(y) ? y : 0, radius, map.height - radius);
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { x: safeX, y: safeY };
   if (dx === 0 && dy === 0) return { x: safeX, y: safeY };
 
+  const escapingFlood =
+    tideAtTick(tick).level === "high" &&
+    !isPositionWalkableAtTime(map, safeX, safeY, radius, tick) &&
+    isPositionWaterFree(map, safeX, safeY, radius) &&
+    positionTouchesFlood(map, safeX, safeY, radius, tick);
+  const canOccupy = (nx: number, ny: number): boolean => {
+    if (isPositionWalkableAtTime(map, nx, ny, radius, tick)) return true;
+    if (escapingFlood) return isPositionWaterFree(map, nx, ny, radius);
+    return false;
+  };
+
   const targetX = safeX + dx;
   const targetY = safeY + dy;
-  if (isPositionWalkable(map, targetX, targetY, radius)) {
+  if (canOccupy(targetX, targetY)) {
     return { x: targetX, y: targetY };
   }
-  if (dx !== 0 && isPositionWalkable(map, targetX, safeY, radius)) {
+  if (dx !== 0 && canOccupy(targetX, safeY)) {
     return { x: targetX, y: safeY };
   }
-  if (dy !== 0 && isPositionWalkable(map, safeX, targetY, radius)) {
+  if (dy !== 0 && canOccupy(safeX, targetY)) {
     return { x: safeX, y: targetY };
   }
   return { x: safeX, y: safeY };
@@ -369,6 +499,7 @@ function nearestWalkableCenter(map: IslandMap, x: number, y: number): Vec2 {
   for (let ty = 0; ty < map.height; ty += 1) {
     for (let tx = 0; tx < map.width; tx += 1) {
       if (!isTileWalkable(map, tx, ty)) continue;
+      if (isTideFloodableTile(tx, ty, tileAt(map, tx, ty))) continue;
       const cx = tx + 0.5;
       const cy = ty + 0.5;
       const d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
@@ -381,12 +512,18 @@ function nearestWalkableCenter(map: IslandMap, x: number, y: number): Vec2 {
   return best;
 }
 
-/** Walkable deterministic spawn position for the Nth player. */
+/** Walkable deterministic spawn position for the Nth player (never a floodable tile). */
 export function playerSpawnPosition(map: IslandMap, index: number): Vec2 {
   const base = spawnCenter(map);
   const offset = playerSpawnOffset(index);
   const desired = { x: base.x + offset.x, y: base.y + offset.y };
-  if (isPositionWalkable(map, desired.x, desired.y, PLAYER_RADIUS)) return desired;
+  const desiredTile = tileAtPosition(map, desired.x, desired.y);
+  if (
+    isPositionWalkable(map, desired.x, desired.y, PLAYER_RADIUS) &&
+    !isTideFloodableTile(Math.floor(desired.x), Math.floor(desired.y), desiredTile)
+  ) {
+    return desired;
+  }
   return nearestWalkableCenter(map, desired.x, desired.y);
 }
 
@@ -431,6 +568,7 @@ export function planResourceSpawns(
       for (let tx = 0; tx < map.width; tx += 1) {
         const tile = tileAt(map, tx, ty);
         if (!spec.biomes.includes(tile)) continue;
+        if (isTideFloodableTile(tx, ty, tile)) continue;
         const key = tileKey(tx, ty);
         if (used.has(key)) continue;
         candidates.push({ x: tx + 0.5, y: ty + 0.5 });
@@ -470,6 +608,7 @@ export function planBoarSpawns(
     for (let tx = 0; tx < map.width; tx += 1) {
       const tile = tileAt(map, tx, ty);
       if (tile !== TILE_GRASS && tile !== TILE_FOREST) continue;
+      if (isTideFloodableTile(tx, ty, tile)) continue;
       if (excluded?.has(tileKey(tx, ty))) continue;
       const x = tx + 0.5;
       const y = ty + 0.5;
@@ -538,6 +677,7 @@ export function planAnimalSpawns(
     for (let tx = 0; tx < map.width; tx += 1) {
       const tile = tileAt(map, tx, ty);
       if (!biomes.includes(tile)) continue;
+      if (isTideFloodableTile(tx, ty, tile)) continue;
       if (excluded?.has(tileKey(tx, ty))) continue;
       const x = tx + 0.5;
       const y = ty + 0.5;
@@ -605,6 +745,7 @@ export function planWolfSpawns(
   for (let ty = 0; ty < map.height; ty += 1) {
     for (let tx = 0; tx < map.width; tx += 1) {
       if (tileAt(map, tx, ty) !== TILE_FOREST) continue;
+      if (isTideFloodableTile(tx, ty, TILE_FOREST)) continue;
       const x = tx + 0.5;
       const y = ty + 0.5;
       let farEnough = true;

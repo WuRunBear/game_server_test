@@ -25,6 +25,10 @@ export interface NeedsComponent {
 export interface InventorySlot {
   itemId: string;
   count: number;
+  /** Remaining durability for durable tools/weapons (optional). */
+  durability?: number;
+  /** World tick at which a perishable item spoils into another item (optional). */
+  spoilAtTick?: number;
 }
 
 export interface InventoryComponent {
@@ -57,6 +61,13 @@ export type SeasonName = "spring" | "summer" | "autumn" | "winter";
 
 export interface SeasonComponent {
   name: SeasonName;
+}
+
+export type TideLevel = "low" | "high";
+
+export interface TideComponent {
+  level: TideLevel;
+  value: number;
 }
 
 export interface CropComponent {
@@ -157,6 +168,11 @@ export const Season = defineComponent<SeasonComponent>("Season", {
   persist: true,
 });
 
+export const Tide = defineComponent<TideComponent>("Tide", {
+  replicated: true,
+  persist: true,
+});
+
 export const Crop = defineComponent<CropComponent>("Crop", {
   replicated: true,
   persist: true,
@@ -213,6 +229,7 @@ export const ALL_COMPONENTS = [
   WorldClock,
   Weather,
   Season,
+  Tide,
   Crop,
   Status,
   Campfire,

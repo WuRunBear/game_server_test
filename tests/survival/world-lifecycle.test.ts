@@ -25,6 +25,7 @@ import {
   spawnCenter,
   SURVIVAL_MAP,
   survivalGame,
+  Tide,
   tileAtPosition,
   TILE_FOREST,
   TILE_GRASS,
@@ -167,6 +168,7 @@ describe("survival world initialization", () => {
       lastDay: 1,
       lastBoarDay: 1,
     });
+    expect(world.getComponent(worldEid, Tide)).toEqual({ level: "low", value: 0 });
 
     const expectedResources: Record<string, { count: number; tiles: number[] }> = {
       tree: { count: 35, tiles: [TILE_FOREST] },
@@ -488,6 +490,9 @@ describe("survival snapshot persistence", () => {
     expect(world1.getComponent(aliceEid, ActionCooldowns)?.gatherReadyTick).toBeGreaterThan(0);
 
     const savedTick = host1.tick;
+    // Keep health below max so the post-restore regeneration tick is observable
+    // regardless of initial wildlife positions.
+    world1.setComponent(aliceEid, Health, { current: 80, max: 100 });
     const savedClock = world1.getComponent(world1.findByKind("world")[0]!, WorldClock);
     const savedInventory = world1.getComponent(aliceEid, Inventory);
     const savedEquipment = world1.getComponent(aliceEid, Equipment);
@@ -554,6 +559,7 @@ describe("survival snapshot persistence", () => {
     expect(restoredEvents.some((event) => event.name === "content")).toBe(true);
     const restoredAlice = conn2.view().get(aliceEid);
     expect(restoredAlice.components.Inventory).toEqual(savedInventory);
+    // Restored full state includes alice's owner-only inventory with metadata.
     expect(restoredAlice.components.Equipment).toEqual(savedEquipment);
     // One tick of regeneration happened after the restore (health < max, needs > 40).
     expect(restoredAlice.components.Health.current).toBeCloseTo(savedHealth!.current + 0.025, 5);

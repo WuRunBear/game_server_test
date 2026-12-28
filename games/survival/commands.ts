@@ -49,6 +49,7 @@ import {
 import {
   emitNotice,
   getCooldowns,
+  getEquipment,
   getInventory,
   getLivingPlayer,
   isFiniteNumber,
@@ -61,6 +62,7 @@ import {
 } from "./helpers.js";
 import {
   addItem,
+  cloneSlot,
   consumeInputs,
   hasInputs,
   removeItem,
@@ -70,13 +72,60 @@ import {
   clamp,
   DEFAULT_SPACE,
   hasWaterWithin,
-  inBounds,
-  isTileWalkable,
+  isTileWalkableAtTime,
   SURVIVAL_MAP,
 } from "./map.js";
 
 function asObject(payload: unknown): Record<string, unknown> | null {
   return isPlainObject(payload) ? payload : null;
+}
+
+type EquipmentField = "tool" | "weapon";
+
+/**
+ * Decrement the durability of an equipped item stack by 1. Pre-existing stacks
+ * without durability metadata initialize to the item's maxDurability first.
+ * A stack reaching 0 breaks: the slot is cleared, the matching Equipment field
+ * is cleared, an `item-broken` event is broadcast and the actor gets a warning
+ * notice. Items without maxDurability are ignored.
+ */
+function wearEquippedItem(
+  ctx: GameContext,
+  sessionId: string,
+  actorEid: EntityId,
+  itemId: string,
+  field: EquipmentField,
+): void {
+  const def = getItem(itemId);
+  if (!def || def.maxDurability === undefined) return;
+  const inventory = getInventory(ctx.world, actorEid);
+  if (!Array.isArray(inventory.slots)) return;
+  const slots = inventory.slots.map((slot) => (slot ? cloneSlot(slot) : null));
+  let slotIndex = slots.findIndex(
+    (slot) => slot?.itemId === itemId && isFiniteNumber(slot.durability),
+  );
+  if (slotIndex < 0) slotIndex = slots.findIndex((slot) => slot?.itemId === itemId);
+  if (slotIndex < 0) return;
+  const slot = slots[slotIndex];
+  if (!slot) return;
+  const current = isFiniteNumber(slot.durability) ? slot.durability : def.maxDurability;
+  const next = current - 1;
+  if (next <= 0) {
+    slots[slotIndex] = null;
+    ctx.world.setComponent(actorEid, Inventory, { slots });
+    const equipment = getEquipment(ctx.world, actorEid);
+    if (equipment[field] === itemId) {
+      ctx.world.setComponent(actorEid, Equipment, {
+        tool: field === "tool" ? null : equipment.tool,
+        weapon: field === "weapon" ? null : equipment.weapon,
+      });
+    }
+    ctx.emitAll("item-broken", { entityId: actorEid, itemId, slot: slotIndex });
+    emitNotice(ctx, sessionId, "warn", `${def.label}损坏了`);
+  } else {
+    slot.durability = next;
+    ctx.world.setComponent(actorEid, Inventory, { slots });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -221,7 +270,7 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
       emitNotice(ctx, session.sessionId, "warn", "作物尚未成熟");
       return;
     }
-    const newInventory = addItem(actor.inventory, "berry", CROP_BERRY_YIELD);
+    const newInventory = addItem(actor.inventory, "berry", CROP_BERRY_YIELD, ctx.tick);
     if (newInventory === null) {
       emitNotice(ctx, session.sessionId, "warn", "背包已满");
       return;
@@ -250,7 +299,7 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
     return;
   }
 
-  const newInventory = addItem(actor.inventory, def.yields, 1);
+  const newInventory = addItem(actor.inventory, def.yields, 1, ctx.tick);
   if (newInventory === null) {
     emitNotice(ctx, session.sessionId, "warn", "背包已满");
     return;
@@ -269,6 +318,12 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
     itemId: def.yields,
     count: 1,
   });
+
+  // Successful tool-required gathers (trees with an axe) wear the equipped tool
+  // after the yield is secured; breaking never fails the gather.
+  if (def.requiresTool !== undefined && actor.equipment.tool === def.requiresTool) {
+    wearEquippedItem(ctx, session.sessionId, actor.eid, actor.equipment.tool, "tool");
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -370,7 +425,7 @@ export const craftCommand: CommandHandler = (ctx, session, payload) => {
   }
 
   // Validate output space before consuming any inputs (dry-run add).
-  if (addItem(actor.inventory, recipe.id, 1) === null) {
+  if (addItem(actor.inventory, recipe.id, 1, ctx.tick) === null) {
     emitNotice(ctx, session.sessionId, "warn", "背包已满");
     return;
   }
@@ -379,7 +434,7 @@ export const craftCommand: CommandHandler = (ctx, session, payload) => {
     emitNotice(ctx, session.sessionId, "warn", "材料不足");
     return;
   }
-  const withOutput = addItem(afterInputs, recipe.id, 1);
+  const withOutput = addItem(afterInputs, recipe.id, 1, ctx.tick);
   if (withOutput === null) {
     emitNotice(ctx, session.sessionId, "warn", "背包已满");
     return;
@@ -422,7 +477,7 @@ export const placeCommand: CommandHandler = (ctx, session, payload) => {
   }
   const tx = Math.floor(x);
   const ty = Math.floor(y);
-  if (!inBounds(SURVIVAL_MAP, tx, ty) || !isTileWalkable(SURVIVAL_MAP, tx, ty)) {
+  if (!isTileWalkableAtTime(SURVIVAL_MAP, tx, ty, ctx.tick)) {
     emitNotice(ctx, session.sessionId, "warn", "这里无法放置");
     return;
   }
@@ -494,7 +549,7 @@ export const plantCommand: CommandHandler = (ctx, session, payload) => {
   }
   const tx = Math.floor(x);
   const ty = Math.floor(y);
-  if (!inBounds(SURVIVAL_MAP, tx, ty) || !isTileWalkable(SURVIVAL_MAP, tx, ty)) {
+  if (!isTileWalkableAtTime(SURVIVAL_MAP, tx, ty, ctx.tick)) {
     emitNotice(ctx, session.sessionId, "warn", "这里无法种植");
     return;
   }
@@ -511,9 +566,7 @@ export const plantCommand: CommandHandler = (ctx, session, payload) => {
   }
 
   // All checks passed: consume one berry from the chosen slot and create crop.
-  const slots = actor.inventory.slots.map((entry) =>
-    entry ? { itemId: entry.itemId, count: entry.count } : null,
-  );
+  const slots = actor.inventory.slots.map((entry) => (entry ? cloneSlot(entry) : null));
   const chosen = slots[slotIndex];
   if (!chosen) return;
   chosen.count -= 1;
@@ -588,7 +641,7 @@ export const lootCommand: CommandHandler = (ctx, session, payload) => {
     emitNotice(ctx, session.sessionId, "warn", "附近没有可搜刮的遗体");
     return;
   }
-  const result = transferItemsToInventory(actor.inventory, nearby.corpse.items);
+  const result = transferItemsToInventory(actor.inventory, nearby.corpse.items, ctx.tick);
   if (result.taken === 0) {
     emitNotice(ctx, session.sessionId, "warn", "背包已满");
     return;
@@ -675,6 +728,12 @@ export const attackCommand: CommandHandler = (ctx, session, payload) => {
   });
   ctx.emitAll("hit", { by: actor.eid, target: enemy.eid, damage });
 
+  // Successful weapon hits wear the equipped weapon; breaking still applies the
+  // hit (and clears Equipment.weapon with an item-broken event + notice).
+  if (weaponId !== null && weaponDef && typeof weaponDef.attack === "number") {
+    wearEquippedItem(ctx, session.sessionId, actor.eid, weaponId, "weapon");
+  }
+
   if (newCurrent <= 0) {
     const transform = ctx.world.getTransform(enemy.eid);
     const kind = ctx.world.getKind(enemy.eid) ?? enemy.kind;
@@ -682,7 +741,7 @@ export const attackCommand: CommandHandler = (ctx, session, payload) => {
     const y = transform?.y ?? enemy.transform.y;
     ctx.world.destroyEntity(enemy.eid);
     const inventory = getInventory(ctx.world, actor.eid);
-    const withMeat = addItem(inventory, DEATH_DROP_ITEM, DEATH_DROP_COUNT);
+    const withMeat = addItem(inventory, DEATH_DROP_ITEM, DEATH_DROP_COUNT, ctx.tick);
     if (withMeat !== null) {
       ctx.world.setComponent(actor.eid, Inventory, withMeat);
     } else {

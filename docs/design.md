@@ -315,10 +315,14 @@ strings).
 - `scripts/generate-sdk.ts` deterministically generates client SDKs from that
   manifest: `sdk/ts/protocol.ts` + `sdk/ts/WorldClient.ts` (typed client with
   entity cache, events, automatic `requestId`), `sdk/godot/WorldProtocol.gd` +
-  `sdk/godot/WorldClient.gd` (Godot 4 `WebSocketPeer` client), and
-  `sdk/csharp/WorldProtocol.cs` (constants + JSON builders). `pnpm sdk:gen`
-  writes files; `pnpm sdk:check` fails when checked-in files are stale (tested
-  in `tests/sdk-codegen.test.ts`). Never hand-edit `sdk/`.
+  `sdk/godot/WorldClient.gd` (Godot 4 `WebSocketPeer` client, buffering packets
+  before emitting close so reject frames are not lost), and
+  `sdk/csharp/WorldProtocol.cs` (constants + JSON builders). The Godot files are
+  also written byte-identically into the self-contained `examples/godot/sdk/`
+  example project. `pnpm sdk:gen` writes all 7 files; `pnpm sdk:check` fails
+  when checked-in files are stale (tested in `tests/sdk-codegen.test.ts` and
+  `tests/godot-example.test.ts`). Never hand-edit `sdk/` or
+  `examples/godot/sdk/`.
 - Any protocol change requires bumping `PROTOCOL_VERSION`, updating manifest +
   generator, regenerating the SDKs, and updating `docs/protocol.md`.
 

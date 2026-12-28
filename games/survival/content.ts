@@ -32,6 +32,12 @@ export interface ItemDef {
   attack?: number;
   /** Entity kind placed by a placeable item. */
   placeKind?: string;
+  /** Durability of durable tools/weapons; new stacks start at this value. */
+  maxDurability?: number;
+  /** Ticks from creation until a perishable item spoils. */
+  spoilTicks?: number;
+  /** Item id a perishable item turns into when it spoils. */
+  spoilInto?: string;
 }
 
 export const ITEMS: Readonly<Record<string, ItemDef>> = {
@@ -44,6 +50,8 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     kind: "food",
     hunger: 12,
     thirst: 4,
+    spoilTicks: 600,
+    spoilInto: "rotten",
   },
   raw_meat: {
     id: "raw_meat",
@@ -52,6 +60,8 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     kind: "food",
     hunger: 18,
     health: -5,
+    spoilTicks: 600,
+    spoilInto: "rotten",
   },
   cooked_meat: {
     id: "cooked_meat",
@@ -60,6 +70,16 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     kind: "food",
     hunger: 40,
     health: 10,
+    spoilTicks: 1200,
+    spoilInto: "rotten",
+  },
+  rotten: {
+    id: "rotten",
+    label: "腐肉",
+    stack: 10,
+    kind: "food",
+    hunger: 4,
+    health: -10,
   },
   axe: {
     id: "axe",
@@ -67,6 +87,7 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     stack: 1,
     kind: "tool",
     toolType: "axe",
+    maxDurability: 80,
   },
   spear: {
     id: "spear",
@@ -74,6 +95,7 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
     stack: 1,
     kind: "weapon",
     attack: 12,
+    maxDurability: 50,
   },
   campfire: {
     id: "campfire",
@@ -87,6 +109,11 @@ export const ITEMS: Readonly<Record<string, ItemDef>> = {
 export function getItem(itemId: string): ItemDef | undefined {
   return Object.prototype.hasOwnProperty.call(ITEMS, itemId) ? ITEMS[itemId] : undefined;
 }
+
+// Tide constants and deterministic schedule live in tide.ts to keep map.ts
+// free of a circular import; they are re-exported here as part of content.
+export { TIDE_HIGH_THRESHOLD, TIDE_PERIOD_TICKS, tideAtTick } from "./tide.js";
+export type { TideState } from "./tide.js";
 
 // ---------------------------------------------------------------------------
 // Recipes

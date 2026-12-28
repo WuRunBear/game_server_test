@@ -706,6 +706,7 @@ describe("survival use command", () => {
     expect(world.getComponent(aliceEid, Inventory)!.slots[berrySlot]).toEqual({
       itemId: "berry",
       count: 1,
+      spoilAtTick: 600,
     });
     let needs = world.getComponent(aliceEid, Needs)!;
     expect(needs.hunger).toBeCloseTo(62 - 0.35 * 0.05, 5);
@@ -768,6 +769,7 @@ describe("survival use command", () => {
     expect(world.getComponent(aliceEid, Inventory)!.slots[axeSlot]).toEqual({
       itemId: "axe",
       count: 1,
+      durability: 80,
     });
 
     command(host, conn, "use", { slot: spearSlot });

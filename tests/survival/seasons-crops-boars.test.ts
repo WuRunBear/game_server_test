@@ -553,11 +553,12 @@ describe("survival seasons and weather", () => {
     expect(world.getComponent(aliceEid, Health)?.current).toBeCloseTo(50, 6);
   });
 
-  it("registers the fixed system order clock -> fire -> crops -> needs -> movement -> resources -> enemies", () => {
+  it("registers the fixed system order clock -> fire -> crops -> spoil -> needs -> movement -> resources -> enemies", () => {
     expect(survivalSystems.map((system) => system.name)).toEqual([
       "clockSystem",
       "fireSystem",
       "cropsSystem",
+      "spoilSystem",
       "needsSystem",
       "movementSystem",
       "resourcesSystem",

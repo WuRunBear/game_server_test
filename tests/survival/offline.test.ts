@@ -38,6 +38,8 @@ import {
   Status,
   SURVIVAL_MAP,
   survivalGame,
+  Tide,
+  tideAtTick,
   TILE_FOREST,
   TILE_GRASS,
   tileAtPosition,
@@ -179,8 +181,8 @@ function makeWildlifeWorld(): { world: World; player: number } {
 }
 
 describe("survival offline evolution (direct hook)", () => {
-  it("updates WorldClock, Season and Weather to the exact state at toTick", () => {
-    for (const toTick of [1, 2399, 2400, 4800, 7200, 9600, 19500]) {
+  it("updates WorldClock, Season, Weather and Tide to the exact state at toTick", () => {
+    for (const toTick of [1, 150, 451, 2399, 2400, 4800, 7200, 9600, 19500]) {
       const world = makeSurvivalWorld();
       const worldEid = world.findByKind("world")[0]!;
       // Stale values verify offline recomputes rather than only filling gaps.
@@ -191,6 +193,7 @@ describe("survival offline evolution (direct hook)", () => {
         phase: "night",
       });
       world.setComponent(worldEid, Weather, { kind: "storm" });
+      world.setComponent(worldEid, Tide, { level: "high", value: 1 });
       advanceOffline(world, 0, toTick);
       const clock = expectedClockAt(toTick);
       expect(world.tick).toBe(toTick);
@@ -201,7 +204,86 @@ describe("survival offline evolution (direct hook)", () => {
       expect(world.getComponent(worldEid, Weather)).toEqual({
         kind: weatherForTick(toTick),
       });
+      expect(world.getComponent(worldEid, Tide)).toEqual(tideAtTick(toTick));
     }
+  });
+
+  it("spoils player and corpse perishables at toTick without notices or refreshing metadata", () => {
+    const world = makeSurvivalWorld();
+    const player = createPlayer(world, { x: 32.5, y: 32.5 });
+    const empty = createEmptyInventory();
+    world.setComponent(player, Inventory, {
+      slots: [
+        { itemId: "berry", count: 3, spoilAtTick: 150 },
+        { itemId: "raw_meat", count: 2, spoilAtTick: 250 },
+        { itemId: "cooked_meat", count: 1, spoilAtTick: 200 },
+        { itemId: "wood", count: 5 },
+        { itemId: "berry", count: 1, spoilAtTick: 300 },
+        null,
+        null,
+        null,
+      ],
+    });
+    const liveCorpse = world.createEntity("corpse", {
+      transform: { x: 30, y: 30, space: "default" },
+      components: [
+        [
+          Corpse,
+          {
+            name: "live",
+            items: [
+              { itemId: "berry", count: 2, spoilAtTick: 100 },
+              { itemId: "raw_meat", count: 1, spoilAtTick: 500 },
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+            ],
+            expiresAtTick: 500,
+          },
+        ],
+      ],
+    });
+    const expiredCorpse = world.createEntity("corpse", {
+      transform: { x: 31, y: 30, space: "default" },
+      components: [
+        [
+          Corpse,
+          {
+            name: "expired",
+            items: [
+              { itemId: "berry", count: 1, spoilAtTick: 100 },
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+            ],
+            expiresAtTick: 150,
+          },
+        ],
+      ],
+    });
+
+    advanceOffline(world, 0, 200);
+
+    const inv = world.getComponent(player, Inventory)!;
+    expect(inv.slots[0]).toEqual({ itemId: "rotten", count: 3 });
+    expect(inv.slots[1]).toEqual({ itemId: "raw_meat", count: 2, spoilAtTick: 250 });
+    expect(inv.slots[2]).toEqual({ itemId: "rotten", count: 1 });
+    expect(inv.slots[3]).toEqual({ itemId: "wood", count: 5 });
+    expect(inv.slots[4]).toEqual({ itemId: "berry", count: 1, spoilAtTick: 300 });
+    expect(world.hasEntity(expiredCorpse)).toBe(false);
+    expect(world.hasEntity(liveCorpse)).toBe(true);
+    const corpse = world.getComponent(liveCorpse, Corpse)!;
+    expect(corpse.items[0]).toEqual({ itemId: "rotten", count: 2 });
+    expect(corpse.items[1]).toEqual({ itemId: "raw_meat", count: 1, spoilAtTick: 500 });
+    // Odd empty inventory helper still valid.
+    expect(empty.slots.every((slot) => slot === null)).toBe(true);
   });
 
   it("burns down campfires, respawns due resources and removes expired corpses", () => {
@@ -608,6 +690,18 @@ describe("survival offline evolution through WorldHost", () => {
       thirst: 30,
       health: 15,
     });
+    world1.setComponent(living, Inventory, {
+      slots: [
+        { itemId: "berry", count: 2, spoilAtTick: 2700 },
+        { itemId: "raw_meat", count: 1, spoilAtTick: 2800 },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ],
+    });
     const dead = createPlayer(world1, {
       x: 50,
       y: 50,
@@ -647,6 +741,7 @@ describe("survival offline evolution through WorldHost", () => {
     expect(world2.getComponent(worldEid2, Weather)).toEqual({
       kind: weatherForTick(2790),
     });
+    expect(world2.getComponent(worldEid2, Tide)).toEqual(tideAtTick(2790));
     expect(world2.getComponent(worldEid2, HuntCycle)).toEqual({
       lastNightDay: 0,
       lastDay: 3,
@@ -673,6 +768,10 @@ describe("survival offline evolution through WorldHost", () => {
       maxThirst: 100,
     });
     expect(world2.getTransform(living)).toEqual({ x: 10, y: 10, space: "default" });
+    expect(world2.getComponent(living, Inventory)?.slots.slice(0, 2)).toEqual([
+      { itemId: "rotten", count: 2 },
+      { itemId: "raw_meat", count: 1, spoilAtTick: 2800 },
+    ]);
     expect(world2.hasComponent(dead, Dead)).toBe(false);
     expect(world2.getComponent(dead, Health)).toEqual({ current: 100, max: 100 });
     expect(world2.getComponent(dead, Needs)).toEqual({

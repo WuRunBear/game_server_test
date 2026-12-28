@@ -1,6 +1,6 @@
 /**
  * Fixed-tick survival systems, executed in this exact order:
- * clock -> fire -> crops -> needs -> movement -> resources -> enemies.
+ * clock -> fire -> crops -> spoil -> needs -> movement -> resources -> enemies.
  */
 import type { EntityId } from "../../src/core/types.js";
 import type { GameContext, System } from "../../src/game/definition.js";
@@ -12,11 +12,13 @@ import {
   EnemyBrain,
   Health,
   HuntCycle,
+  Inventory,
   Needs,
   PlayerInfo,
   ResourceNode,
   Season,
   Status,
+  Tide,
   Weather,
   WorldClock,
   type EnemyBrainComponent,
@@ -57,8 +59,10 @@ import {
   STARVATION_DAMAGE_PER_SEC,
   STORM_THIRST_MULTIPLIER,
   THIRST_DECAY_PER_SEC,
+  tideAtTick,
   weatherForTick,
 } from "./content.js";
+import { spoilSlotsAt } from "./inventory.js";
 import {
   applyPlayerDeath,
   countLivingBoars,
@@ -113,6 +117,19 @@ export const clockSystem: System = (ctx: GameContext): void => {
     world.setComponent(worldEid, Weather, { kind: weatherKind });
     if (previousWeather && previousWeather.kind !== weatherKind) {
       ctx.emitAll("weather", { kind: weatherKind, day, tick });
+    }
+  }
+
+  const tide = tideAtTick(tick);
+  const previousTide = world.getComponent(worldEid, Tide);
+  if (
+    !previousTide ||
+    previousTide.level !== tide.level ||
+    previousTide.value !== tide.value
+  ) {
+    world.setComponent(worldEid, Tide, { level: tide.level, value: tide.value });
+    if (previousTide && previousTide.level !== tide.level) {
+      ctx.emitAll("tide", { level: tide.level, value: tide.value });
     }
   }
 
@@ -237,7 +254,38 @@ export const cropsSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
-// 4. needs
+// 4. spoil
+// ---------------------------------------------------------------------------
+
+export const spoilSystem: System = (ctx: GameContext): void => {
+  const { world, tick } = ctx;
+  for (const eid of world.query(Inventory)) {
+    const inventory = world.getComponent(eid, Inventory);
+    if (!inventory || !Array.isArray(inventory.slots)) continue;
+    const result = spoilSlotsAt(inventory.slots, tick);
+    if (!result) continue;
+    world.setComponent(eid, Inventory, { slots: result.slots });
+    const session = ctx.listSessions().find((entry) => entry.entityId === eid);
+    if (session) {
+      for (const spoiled of result.spoiled) {
+        ctx.emitTo(session.sessionId, "notice", {
+          level: "warn",
+          message: `物品腐坏了：${spoiled.fromLabel} → ${spoiled.toLabel}`,
+        });
+      }
+    }
+  }
+  for (const eid of world.findByKind("corpse")) {
+    const corpse = world.getComponent(eid, Corpse);
+    if (!corpse || !Array.isArray(corpse.items)) continue;
+    const result = spoilSlotsAt(corpse.items, tick);
+    if (!result) continue;
+    world.setComponent(eid, Corpse, { ...corpse, items: result.slots });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 5. needs
 // ---------------------------------------------------------------------------
 
 export const needsSystem: System = (ctx: GameContext): void => {
@@ -402,6 +450,7 @@ export const movementSystem: System = (ctx: GameContext): void => {
       nx * speed,
       ny * speed,
       PLAYER_RADIUS,
+      ctx.tick,
     );
     if (moved.x !== transform.x || moved.y !== transform.y) {
       world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -511,6 +560,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           moveX,
           moveY,
           PLAYER_RADIUS,
+          tick,
         );
         if (moved.x !== transform.x || moved.y !== transform.y) {
           world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -545,6 +595,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         (wx / wlen) * step,
         (wy / wlen) * step,
         PLAYER_RADIUS,
+        tick,
       );
       if (Math.hypot(moved.x - brain.homeX, moved.y - brain.homeY) > def.wanderRadius) {
         moved = { x: transform.x, y: transform.y };
@@ -611,6 +662,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
         dirX * step,
         dirY * step,
         PLAYER_RADIUS,
+        tick,
       );
       if (moved.x !== transform.x || moved.y !== transform.y) {
         world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -630,6 +682,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           ((brain.homeX - transform.x) / distanceFromHome) * step,
           ((brain.homeY - transform.y) / distanceFromHome) * step,
           PLAYER_RADIUS,
+          tick,
         );
         if (moved.x !== transform.x || moved.y !== transform.y) {
           world.updateTransform(eid, { x: moved.x, y: moved.y });
@@ -661,6 +714,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
           (wx / wlen) * step,
           (wy / wlen) * step,
           PLAYER_RADIUS,
+          tick,
         );
         if (Math.hypot(moved.x - brain.homeX, moved.y - brain.homeY) > RABBIT_WANDER_RADIUS) {
           moved = { x: transform.x, y: transform.y };
@@ -681,6 +735,7 @@ export const survivalSystems: readonly System[] = [
   clockSystem,
   fireSystem,
   cropsSystem,
+  spoilSystem,
   needsSystem,
   movementSystem,
   resourcesSystem,
