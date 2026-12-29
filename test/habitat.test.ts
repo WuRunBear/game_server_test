@@ -3,6 +3,7 @@ import test from "node:test";
 import { CYCLE } from "../game/environment.js";
 import { suitability, terrainOf, waterDay, type Cell } from "../game/habitat.js";
 import { wilds } from "../game/wilds.js";
+import { createSoil } from "../game/soil.js";
 
 function water(cells: Cell[]) {
   return cells.reduce((sum, c) => sum + c[1] + c[4], 0);
@@ -13,15 +14,17 @@ test("water budget balances every day including drainage, saturation, plant upta
   const land = terrainOf(cells, cols);
   const runoff = new Int32Array(cells.length);
   const reverse = structuredClone(cells);
+  const soil = createSoil(cells, 1), other = createSoil(reverse, 1);
   const upstream = land.slice().reverse();
   let lostAtSea = 0, lostBelowRoots = 0, grown = 0;
   for (let day = 0; day < 40; day++) {
     const before = water(cells);
     const rain = ({ x }: { x: number }) => day < 12 ? (x + day) % 35 + 12 : 0;
-    const result = waterDay(cells, land, runoff, 7, rain);
+    const result = waterDay(cells, land, runoff, day, 7, rain, soil);
     const { rainfall, evaporated, discharged, seepage, uptake } = result;
     assert.equal(before + rainfall, water(cells) + evaporated + discharged + seepage + uptake);
-    assert.deepEqual(waterDay(reverse, upstream, runoff, 7, rain), result);
+    assert.deepEqual(waterDay(reverse, upstream, runoff, day, 7, rain, other), result);
+    assert.deepEqual(other.save(), soil.save());
     assert.deepEqual(reverse, cells);
     lostAtSea += discharged;
     lostBelowRoots += seepage;
@@ -38,7 +41,9 @@ test("downhill runoff travels a single cell per day, then replenishes drier soil
   cells.push(...structuredClone(cells), ...structuredClone(cells));
   const land = terrainOf(cells, 3);
   const runoff = new Int32Array(cells.length);
-  const step = () => waterDay(cells, land, runoff, 5, () => 0);
+  const soil = createSoil(cells, 1);
+  let day = 0;
+  const step = () => waterDay(cells, land, runoff, ++day, 5, () => 0, soil);
   step();
   assert(cells[1]![4] > 0);
   assert.equal(cells[2]![4], 0);
@@ -53,7 +58,7 @@ test("a low point holds water and loses cover while flooding lowers the local ra
   const cells: Cell[] = [[40, 100, 90, 0, 0], [30, 100, 90, 0, 0], [50, 100, 90, 0, 0]];
   cells.push(...structuredClone(cells), ...structuredClone(cells));
   const land = terrainOf(cells, 3);
-  const budget = waterDay(cells, land, new Int32Array(cells.length), 6, () => 55);
+  const budget = waterDay(cells, land, new Int32Array(cells.length), 1, 6, () => 55, createSoil(cells, 1));
   assert.equal(budget.discharged, 0);
   const [west, basin] = cells;
   assert(basin && west && basin[4] > west[4]);

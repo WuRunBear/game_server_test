@@ -26,11 +26,11 @@ test("clearing rejects invalid ground and scarce grass, and accepts exactly 15 e
 
 test("clearing east of a wildfire alters its spread and the difference survives a restart", () => {
   const island = createEcology(seed, 32, 0);
-  island.advanceTo(107);
+  island.advanceTo(68);
   const saved = island.save();
   const control = createEcology(seed, 32, saved.day, saved);
   const cleared = createEcology(seed, 32, saved.day, saved);
-  const i = 23 * 32 + 22;
+  const i = 5 * 32 + 16;
   assert.equal(cleared.clear(i - 1), "burning");
   assert.deepEqual(cleared.save(), saved);
   assert.equal(cleared.clear(i), "ok");
@@ -44,16 +44,36 @@ test("clearing east of a wildfire alters its spread and the difference survives 
   assert.equal(resumed.suitability(i), cleared.suitability(i));
   assert.equal(resumed.clear(i), "depleted");
   let fires = 0, firesAfterClearing = 0;
-  for (let day = saved.day + 1; day <= 120; day++) {
+  for (let day = saved.day + 1; day <= 82; day++) {
     control.advanceTo(day);
     resumed.advanceTo(day);
     assert.equal(control.view().rain, resumed.view().rain);
     fires += control.view().burning;
     firesAfterClearing += resumed.view().burning;
   }
-  cleared.advanceTo(120);
+  cleared.advanceTo(82);
   assert.deepEqual(resumed.save(), cleared.save());
   assert(firesAfterClearing < fires);
   assert(resumed.woodland(i).canopy > control.woodland(i).canopy);
   assert.equal(resumed.clear(i), "ok");
+});
+
+test("leaving either grass or dry litter can be enough for fire to cross a cleared plot", () => {
+  const island = createEcology(seed, 32, 0);
+  island.advanceTo(107);
+  const saved = island.save();
+  const i = 758;
+  assert.equal(saved.burnAge[i - 1], 1);
+  for (const clear of [false, true]) {
+    for (const rake of [false, true]) {
+      const trial = createEcology(seed, 32, saved.day, saved);
+      if (clear) assert.equal(trial.clear(i), "ok");
+      if (rake) assert.equal(trial.rake(i), "ok");
+      const restored = createEcology(seed, 32, saved.day, JSON.parse(JSON.stringify(trial.save())));
+      restored.advanceTo(108);
+      assert.equal(restored.woodland(i).burnAge, clear && rake ? 0 : 1);
+      restored.advanceTo(120);
+      assert.equal(restored.woodland(i).canopy >= 50, clear && rake);
+    }
+  }
 });

@@ -1,3 +1,5 @@
+import type { Soil } from "./soil.js";
+
 export type Cell = [elevation: number, moisture: number, grass: number, rabbits: number, surface: number];
 
 export interface Terrain {
@@ -43,7 +45,7 @@ export function suitability([, moisture, grass, , surface]: Cell, cover: number,
 
 /** Reservoirs are soil and surface water. Only yesterday's inflow can leave a cell today. */
 export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32Array,
-                         heat: number, rainAt: (site: Terrain) => number, canopy?: Uint8Array) {
+                         day: number, heat: number, rainAt: (site: Terrain) => number, soil: Soil, canopy?: Uint8Array) {
   let rainfall = 0, evaporated = 0, discharged = 0, seepage = 0, uptake = 0;
   runoff.fill(0);
   for (const site of land) {
@@ -65,6 +67,7 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
     const drainage = Math.floor(Math.max(0, cell[1] - 52) * (18 + slope) / 100);
     seepage += drainage;
     cell[1] -= drainage;
+    soil.exchange(i, day, rain, drainage);
     const flow = drain === i ? 0 : Math.floor(surface * (60 + slope * 2) / 100);
     cell[4] = surface - flow;
     if (cells[drain]![0]) runoff[drain]! += flow;
@@ -82,13 +85,12 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
     uptake += transpiration;
     cell[1] -= transpiration;
     const limit = Math.max(0, cover - Math.floor(trees / 3) - 2 * Math.max(0, cell[4] - 20));
-    const growth = cell[1] < 20 ? -Math.ceil((20 - cell[1]) / 3)
+    const potential = cell[1] < 20 ? -Math.ceil((20 - cell[1]) / 3)
       : cell[2] > limit ? -Math.ceil((cell[2] - limit) / 4)
       : Math.ceil((limit - cell[2]) * cell[1] / 550);
-    const used = Math.ceil(Math.max(0, growth) / 3);
+    const used = Math.ceil(soil.grow(i, potential, heat) / 3);
     cell[1] -= used;
     uptake += used;
-    cell[2] = Math.max(0, cell[2] + growth);
   }
   return { rainfall, evaporated, discharged, seepage, uptake };
 }

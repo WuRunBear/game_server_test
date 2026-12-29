@@ -15,7 +15,7 @@ import { World } from "../src/world.js";
 const worldId = "wilds-test";
 type Habitat = EntityView & {
   elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
-  canopy: number; burnAge: number;
+  canopy: number; burnAge: number; nutrients: number; litter: number;
   fox: { id: number; age: number; energy: number } | null;
 };
 type View = { snapshot: Snapshot; self: { terrain: "land" | "sea"; cellId: string | null } };
@@ -51,6 +51,8 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
     assert(Number.isInteger(cell.burnAge) && cell.burnAge >= 0 && cell.burnAge <= 12);
     assert.equal(cell.canopy, saved.canopy[index]);
     assert.equal(cell.burnAge, saved.burnAge[index]);
+    assert.equal(cell.nutrients, saved.nutrients[index]);
+    assert.equal(cell.litter, saved.litter[index]);
     assert.deepEqual(saved.cells[index], [cell.elevation, cell.moisture, cell.grass, cell.rabbits, cell.surface]);
     const fox = saved.foxes.find(f => f.cell === index);
     assert.deepEqual(cell.fox, fox ? { id: fox.id, age: fox.age, energy: fox.energy } : null);
@@ -210,7 +212,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.deepEqual(visitor.snapshot.players, far.snapshot.players);
     assert.deepEqual(resident.snapshot.players, home.snapshot.players);
     const saved = after.game.state as EcologySave;
-    assert.equal(saved.version, 4);
+    assert.equal(saved.version, 5);
     const west = checkView(resident, resident.playerId, saved);
     const east = checkView(visitor, visitor.playerId, saved);
     checkOverlap(west, east);
@@ -229,6 +231,7 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     Object.assign(initial.players[0]!, { x: 50, y: 50 });
     const ecology = initial.game.state as EcologySave;
     ecology.cells[528]![2] = 15;
+    ecology.litter[528] = 12;
     ecology.cells[529]![2] = 30;
     ecology.burnAge[529] = 1;
     ecology.events.ignitions = 1;
@@ -250,6 +253,19 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     assert.equal((await a.act({ ...clear, target: "h530" })).code, "too_far");
     assert.equal(checkView(await a.state(), a.playerId, ecology).get(clear.target)?.grass, 15);
 
+    const rake = { name: "rake", target: "h528" };
+    assert.equal((await sea.act({ ...rake, target: "h0" })).code, "not_on_land");
+    assert.equal((await a.act({ name: "rake" })).code, "invalid_target");
+    assert.equal((await a.act({ ...rake, item: "wood" })).code, "invalid_target");
+    assert.equal((await a.act({ ...rake, target: "h529" })).code, "too_far");
+    const raked = await Promise.all([a.act(rake), b.act(rake)]);
+    assert.deepEqual(raked.map(r => r.code).sort(), ["depleted", "ok"]);
+    ecology.litter[528] = 0;
+    const afterRake = Math.max(...raked.map(r => r.tick)) + 1;
+    const rakedView = checkView(await a.state(afterRake), a.playerId, ecology);
+    assert.deepEqual(checkView(await b.state(afterRake), b.playerId, ecology), rakedView);
+    assert.equal(rakedView.get(rake.target)?.grass, 15);
+
     const results = await Promise.all([a.act(clear), b.act(clear)]);
     assert.deepEqual(results.map(r => r.code).sort(), ["depleted", "ok"]);
     const next = Math.max(...results.map(r => r.tick)) + 1;
@@ -260,6 +276,7 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     assert(!checkView(await sea.state(next), sea.playerId, ecology).has(clear.target));
 
     await a.walkTo(1700);
+    assert.equal((await a.act({ ...rake, target: "h529" })).code, "burning");
     assert.equal((await a.act({ ...clear, target: "h529" })).code, "burning");
     await a.walkTo(1800);
     assert.equal((await a.act({ ...clear, target: "h530" })).code, "depleted");
@@ -272,4 +289,5 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     assert.equal(back.playerId, b.playerId);
     assert.deepEqual(checkView(back, back.playerId, ecology), near);
     assert.equal((await back.act(clear)).code, "depleted");
+    assert.equal((await back.act(rake)).code, "depleted");
   });

@@ -35,7 +35,7 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
   const data = saved as OriginalSave | OutpostSave | undefined;
   if (data !== undefined && (!fields(data, "version", "ecology", "ranger", ...(data?.version === 2 ? ["cooperation"] : [])) ||
       (data.version !== 1 && data.version !== 2) || (data.version === 2 && !data.cooperation) ||
-      data.ecology?.version !== 4 || !fields(data.ranger, "cell", "energy", "plan", "last"))) {
+      ![4, 5].includes(data.ecology?.version) || !fields(data.ranger, "cell", "energy", "plan", "last"))) {
     throw new Error("Invalid outpost save");
   }
   const base = wilds.create({ worldId, tick, playerIds, ...(data && { saved: data.ecology }) });
@@ -127,7 +127,7 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
       return cooperation.propose(player.id, Number(action.target.slice(1)));
     }
     const code = base.act(now, player, action);
-    if (code === "ok" && visible && action.target) cooperation.witnessed(player.id, action.target);
+    if (action.name === "clear" && code === "ok" && visible && action.target) cooperation.witnessed(player.id, action.target);
     return code;
   }
 

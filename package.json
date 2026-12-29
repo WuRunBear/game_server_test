@@ -15,6 +15,7 @@
     "cooperate": "pnpm build && node build/tools/cooperate.js",
     "patrol": "pnpm build && node build/tools/patrol.js",
     "evolve": "pnpm build && node build/tools/evolve.js",
+    "soil": "pnpm build && node build/tools/soil.js",
     "foxes": "pnpm build && node build/tools/foxes.js",
     "play": "pnpm build && node build/tools/play.js",
     "verify": "pnpm build && node build/tools/verify.js",

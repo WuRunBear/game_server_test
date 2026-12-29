@@ -28,12 +28,12 @@ export function createWilds(cols = 32) {
         viewRadius: 240,
         createPlayer() {},
         act(_tick: number, p: Point, action: Action) {
-          if (action.name !== "clear") return "invalid_action";
+          if (action.name !== "clear" && action.name !== "rake") return "invalid_action";
           if (!action.target || action.item !== undefined) return "invalid_target";
           const i = index(p);
           if (!ecology.cell(i)[0]) return "not_on_land";
           if (action.target !== "h" + i) return "too_far";
-          return ecology.clear(i);
+          return action.name === "clear" ? ecology.clear(i) : ecology.rake(i);
         },
         step: (next: number) => advanceEmpty(tick, next),
         advanceEmpty,
@@ -56,7 +56,7 @@ export function createWilds(cols = 32) {
               const i = row * cols + col;
               const [elevation, moisture, grass, rabbits, surface] = ecology.cell(i);
               if (elevation) rows.push({ id: "h" + i, kind: "habitat", x, y, elevation, moisture, grass, rabbits,
-                surface, suitability: ecology.suitability(i), fox: ecology.fox(i), ...ecology.woodland(i) });
+                surface, suitability: ecology.suitability(i), fox: ecology.fox(i), ...ecology.woodland(i), ...ecology.soil(i) });
             }
           }
           return rows;

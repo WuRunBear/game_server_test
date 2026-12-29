@@ -67,6 +67,43 @@ test("a committed walk survives restart and races a human through the same clear
   assert(halfway.ecology.cells[529]![2] > 0);
 });
 
+test("both outpost versions accept ecology v4 and v5 without discarding an ongoing walk", () => {
+  const game = start();
+  assert(game.submit(0, east));
+  game.advanceEmpty(0, 220);
+  const saved = game.save();
+  const { nutrients, litter, ...base } = saved.ecology;
+  game.advanceEmpty(220, CYCLE);
+  for (const ecology of [{ ...base, version: 4 }, saved.ecology]) {
+    for (const record of [{ version: 1, ranger: saved.ranger, ecology }, { ...saved, ecology }]) {
+      const resumed = start(220, record);
+      assert.deepEqual(resumed.save(), saved);
+      resumed.advanceEmpty(220, CYCLE);
+      assert.deepEqual(resumed.save(), game.save());
+    }
+  }
+  assert.throws(() => start(220, { ...saved, ecology: { ...base, nutrients } }));
+  assert.throws(() => start(220, { ...saved, ecology: { ...base, version: 4, litter } }));
+});
+
+test("raking litter in sight of the ranger cannot fulfill an agreement to clear living grass", () => {
+  const saved = start().save();
+  saved.ecology.litter[528] = 17;
+  const resume = (state: OutpostSave) => outpost.create({ tick: 0, playerIds: [here.id], saved: state });
+  const game = resume(saved);
+  const target = "h528";
+  assert.equal(game.act(0, here, { seq: 1, name: "offer", target }), "ok");
+  assert(game.submit(0, east));
+  assert.equal(game.act(0, here, { seq: 2, name: "rake", target }), "ok");
+  const raked = game.save();
+  assert.equal(raked.ecology.litter[528], 0);
+  assert.deepEqual(raked.ecology.cells[528], saved.ecology.cells[528]);
+  assert.equal(raked.cooperation.offer?.witnessed, false);
+  const resumed = resume(raked);
+  resumed.advanceEmpty(0, CYCLE);
+  assert.equal(resumed.personal(here.id).lastCooperation?.result, "unconfirmed");
+});
+
 test("a missed deadline starts a local plan, fatigue forces a rest and the ranger stays out of player counts", () => {
   const game = start();
   game.advanceEmpty(0, 199);

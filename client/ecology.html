@@ -30,6 +30,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;st
 section{grid-area:map;min-height:clamp(490px,100vh - 215px,675px);display:flex;flex-direction:column;color:#f3faf4;background:radial-gradient(ellipse,#206b70,#103744);overflow:hidden}
 nav{margin:15px 19px 0;gap:4px}
 nav button{font-size:14px;padding:0 8px;color:#c7dfdf;white-space:nowrap}
+.soil nav button{flex:1;flex-direction:column;gap:2px;padding:3px 4px}
 nav button[aria-pressed=true],nav button:hover:not(:disabled){color:#193e3a;background:#f6f9f0}
 .north{margin-left:auto;display:grid;justify-items:center;line-height:1;color:#c7dfdf;font:bold 11px sans-serif}
 .north svg{height:23px}
@@ -50,6 +51,7 @@ aside{grid-area:side;padding:clamp(16px,2.7vh,26px) clamp(16px,2vw,26px);display
 .daily{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
 .predators .metrics svg{display:none}
 .predators .daily,#forestStats{grid-template-columns:repeat(5,1fr)}
+#soilStats{grid-template-columns:repeat(4,1fr)}
 .daily b{display:block;font-size:18px}
 .daily div+div{border-left:1px solid var(--line)}
 .trend{border-top:1px solid var(--line);padding-top:13px;display:flex;flex-direction:column;flex:1;gap:9px}
@@ -98,6 +100,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
 }
 @media(max-width:960px){
   main{grid-template-columns:1fr 1fr;gap:12px}
+  .soil nav{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;margin:9px 10px 0}
+  .soil .north{margin:auto}
   .calendar:has(#jump:not([hidden])) .ticks span:nth-child(even){display:none}
   .scale{padding-inline:13px;gap:6px}
   footer{gap:12px;padding:14px}
@@ -133,6 +137,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
   <symbol id="pool" viewBox="0 0 24 24"><path d="M2 9q2.5-3 5 0t5 0 5 0 5 0M2 15q2.5-3 5 0t5 0 5 0 5 0M6 20h12"/></symbol>
   <symbol id="habitat" viewBox="0 0 24 24"><path d="M2 11 12 3l10 8M5 9v12h14V9M9 21v-5a3 3 0 0 1 6 0v5"/></symbol>
   <symbol id="tree" viewBox="0 0 24 24"><path d="M12 2 5 11h3l-5 7h18l-5-7h3ZM12 18v4"/></symbol>
+  <symbol id="nutrients" viewBox="0 0 24 24"><path d="M3 8h18M12 8V3m0 5v7l-4 5m4-9 5 4"/><circle cx="6" cy="13" r="1.5"/><circle cx="17" cy="20" r="1.5"/><circle cx="20" cy="12" r="1"/></symbol>
+  <symbol id="litter" viewBox="0 0 24 24"><path d="M4 13Q3 3 20 5q-2 13-13 9M3 17l12-9M2 21h20m-10-3 9-3"/></symbol>
   <symbol id="fox" viewBox="0 0 24 24"><path d="m3 3 7 5h4l7-5-1 9 1 3-9 7-9-7 1-3ZM8 13l1 1m7-1-1 1m-4 4h2"/></symbol>
 </svg>
 <header>
@@ -148,6 +154,8 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
   <section aria-label="岛屿分布">
     <nav aria-label="分布图层">
       <button data-layer="2"><svg><use href="#leaf"/></svg>草量</button>
+      <button data-layer="8"><svg><use href="#nutrients"/></svg>养分</button>
+      <button data-layer="9"><svg><use href="#litter"/></svg>枯落物</button>
       <button data-layer="1"><svg><use href="#water"/></svg>水分</button>
       <button data-layer="3"><svg><use href="#rabbit"/></svg>野兔</button>
       <button data-layer="4"><svg><use href="#pool"/></svg>积水</button>
@@ -181,6 +189,10 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
       <div><small>降雨指数</small><b id="forestRain"></b></div><div><small>平均林冠</small><b id="canopy"></b></div>
       <div><small>过火格数</small><b id="burning"></b></div><div><small>自燃起点</small><b id="ignitions"></b></div>
       <div><small>恢复格数</small><b id="recovering"></b></div>
+    </div>
+    <div class="daily" id="soilStats" hidden>
+      <div><small>降雨指数</small><b id="soilRain"></b></div><div><small>平均可用养分</small><b id="meanNutrients"></b></div>
+      <div><small>平均枯落物</small><b id="meanLitter"></b></div><div><small>过火格数</small><b id="soilBurning"></b></div>
     </div>
     <div class="trend">
       <div class="row"><h2 id="title"></h2><span id="reference" hidden></span><b id="value"></b></div>
@@ -224,8 +236,11 @@ function replay({size,cols,days}) {
   const last=days.length-1, map=$('map'), chart=$('chart');
   const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
   const extended=days[0].cells.some(cell=>cell.length>=6);
-  const FOX=6,FOREST=7; // 图层号与地块字段序号独立。
+  const FOX=6,FOREST=7,NUTRIENTS=8,LITTER=9; // 图层号与地块字段序号独立。
   const forests=days[0].cells.some(cell=>cell.length>=8);
+  const soil=days[0].cells.some(cell=>cell.length>=10);
+  const soilLayer=n=>n===NUTRIENTS||n===LITTER;
+  if(soil) document.querySelector('main').classList.add('soil');
   const fireDays=forests?days.map((d,i)=>d.burning?i:-1).filter(i=>i>=0):[];
   const nextFire=()=>fireDays.find(i=>i>index)??fireDays[0];
   $('jump').hidden=!fireDays.length;
@@ -249,16 +264,20 @@ function replay({size,cols,days}) {
     }
   }
   // 仅对陆地求均值，配色范围在整段回放中固定，方便比较不同日期。
-  let maxHerd=1;
+  let maxHerd=1,maxNutrients=1,maxLitter=1;
   const totals=days.map(({cells})=>{
     let land=0,occupied=0,water=0,grass=0,rabbits=0,surface=0,suitability=0,canopy=0,recovering=0;
-    for(const [height,w,g,r,s=0,h=0,c=0,age=0] of cells) if(height>0) {
+    let nutrients=0,litter=0;
+    for(const [height,w,g,r,s=0,h=0,c=0,age=0,n=0,l=0] of cells) if(height>0) {
       land++;water+=w;grass+=g;rabbits+=r;surface+=s;suitability+=h;
       if(r>0) occupied++;
       canopy+=c;if(age>=2&&age<=12) recovering++;
       maxHerd=Math.max(maxHerd,r);
+      nutrients+=n;litter+=l;
+      maxNutrients=Math.max(maxNutrients,n);maxLitter=Math.max(maxLitter,l);
     }
-    return {land,occupied,recovering,values:[null,water/land,grass/land,rabbits,surface/land,suitability/land,canopy/land]};
+    return {land,occupied,recovering,values:[null,water/land,grass/land,rabbits,surface/land,suitability/land,
+      canopy/land,null,nutrients/land,litter/land]};
   });
   const ungrazed=days.every(d=>Number.isFinite(d.ungrazed))?days.map(d=>d.ungrazed):null;
   const foxFree=days.every(d=>Number.isFinite(d.foxFree?.rabbits))?days.map(d=>d.foxFree.rabbits):null;
@@ -270,13 +289,15 @@ function replay({size,cols,days}) {
     {name:'地表积水',color:'#147479',max:100,stops:['#e2ddbc','#82ded3','#30b3ba','#1372a0','#263e86']},
     {name:'栖息适宜度',color:'#755298',max:100,stops:['#a5967d','#e0cba3','#eddfd4','#b491ce','#622d8b']},
     {name:'狐狸',field:3,color:'#bc4a23',max:maxHerd,stops:['#e7dcaf','#bad299','#85bb83','#54906c','#396855']},
-    {name:'林冠',field:6,color:'#176249',max:100,stops:['#e7d7a6','#cbd886','#a6ce73','#358358','#206746','#0e4537']}
+    {name:'林冠',field:6,color:'#176249',max:100,stops:['#e7d7a6','#cbd886','#a6ce73','#358358','#206746','#0e4537']},
+    {name:'可用养分',color:'#544d97',max:maxNutrients,stops:['#f8eac4','#e5d2d8','#c2add6','#8270bc','#403b82']},
+    {name:'枯落物',color:'#a5404c',max:maxLitter,stops:['#f3e6bc','#eeb96b','#d77d45','#ad4949','#632239']}
   ];
   const field=()=>layers[layer].field??layer;
   const groups=document.querySelectorAll('[data-layer]');
   for(const b of groups) {
     const n=Number(b.dataset.layer);
-    b.hidden=n===FOREST?!forests:n===FOX?!predators:n>3&&!extended;
+    b.hidden=soilLayer(n)?!soil:n===FOREST?!forests:n===FOX?!predators:n>3&&!extended;
   }
   $('empty').hidden=true;document.querySelector('main').hidden=false;
   text('world','世界 '+fmt(size)+' × '+fmt(size)+'　 /　 网格 '+cols+' × '+cols);
@@ -302,7 +323,8 @@ function replay({size,cols,days}) {
     for(const b of groups) b.setAttribute('aria-pressed',Number(b.dataset.layer)===n);
     const labels={3:'野兔 / 只',5:'适宜度 · 不计拥挤',[FOX]:'底色 · 野兔 / 只',[FOREST]:'林冠 ≥50 成林'};
     text('legend',labels[n]??name);text('max',max);
-    $('events').hidden=n===FOREST;$('forestStats').hidden=n!==FOREST;
+    $('events').hidden=n===FOREST||soilLayer(n);$('forestStats').hidden=n!==FOREST;
+    $('soilStats').hidden=!soilLayer(n);
     map.setAttribute('aria-label',n===FOX?'点选狐狸或按编号跟踪，底色表示该格兔数':'点击陆地观察地块');
     $('track').hidden=n!==FOX;$('hunt').hidden=!predators;
     if(predators) {
@@ -439,7 +461,7 @@ function replay({size,cols,days}) {
       if(layer===3) {reference=foxFree;caption='无狐对照'}
     }
     const unit=layer===FOREST&&selected===null?' 格':layer===3||layer===FOX&&!track?' 只':'';
-    const peak=unit||layer===4?Math.ceil(Math.max(1,...series,...(reference||[]))):100;
+    const peak=unit||layer===4||soilLayer(layer)?Math.ceil(Math.max(1,...series,...(reference||[]))):100;
     text('title',label+'趋势');text('value',series[index]==null?absence():fmt(series[index])+unit);
     g.font='12px "Segoe UI","Microsoft YaHei",sans-serif';
     const left=Math.max(20,g.measureText(fmt(peak)).width+11),right=w-20,base=h-25;
@@ -519,6 +541,10 @@ function replay({size,cols,days}) {
     text('land','有兔陆地 '+fmt(occupied)+' / '+fmt(land)+' 格 · '+fmt(100*occupied/land)+'%');
     text('waterAvg',fmt(values[1]));text('grass',fmt(values[2]));text('rabbits',fmt(values[3]));
     if(extended) {text('surface',fmt(values[4]));text('suitability',fmt(values[5]))}
+    if(soilLayer(layer)) {
+      text('soilRain',fmt(d.rain));text('soilBurning',fmt(d.burning));
+      text('meanNutrients',fmt(values[NUTRIENTS]));text('meanLitter',fmt(values[LITTER]));
+    }
     if(predators) {text('foxCount',fmt(d.foxes.length));text('kills',fmt(d.kills))}
     text('rain',fmt(d.rain));text('births',fmt(layer===FOX?d.foxBirths:d.births));
     text('deaths',fmt(layer===FOX?d.foxDeaths:d.deaths));text('moves',fmt(layer===FOX?d.foxMoves:d.moves));
@@ -535,12 +561,15 @@ function replay({size,cols,days}) {
       inspectFox(d);
     } else if(selected===null) {
       text('unit','每格 '+size/cols+' × '+size/cols);
-      text('place','地块观测');text('readout','点选陆地，追踪一格的变化。点击趋势图可跳转日期。');
+      text('place','地块观测');
+      text('readout',soilLayer(layer)?'枯落物分解后释放养分，草生长时吸收养分。点选陆地，与全岛均值比较。':
+        '点选陆地，追踪一格的变化。点击趋势图可跳转日期。');
     } else {
       const cell=d.cells[selected];
       text('unit',place(selected)+' · '+fmt(cell[layer]));
       text('place',place(selected)+'　海拔 '+fmt(cell[0]));
-      $('readout').replaceChildren(...(extended?[2,1,3,4,5]:[2,1,3]).map(i=>{
+      const fields=soil?[2,NUTRIENTS,LITTER,1,3,4,5]:extended?[2,1,3,4,5]:[2,1,3];
+      $('readout').replaceChildren(...fields.map(i=>{
         const span=document.createElement('span');
         span.textContent=layers[i].name+' '+fmt(cell[i])+(i===3?' 只':'');
         return span;

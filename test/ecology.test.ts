@@ -43,9 +43,9 @@ test("repeated observations and player presence cannot change a habitat or anoth
     observer.step();
     if (i % 79) continue;
     const view = observer.project(playerId, observer.snapshot());
-    assert(!("cells" in view.game!.state));
+    for (const key of ["cells", "nutrients", "litter"]) assert(!(key in view.game!.state));
     assert(view.entities!.length > 0 && view.entities!.length < 25);
-    Object.assign(view.entities![0]!, { rabbits: 1e6, x: 0 });
+    Object.assign(view.entities![0]!, { rabbits: 1e6, nutrients: 1e6, litter: 1e6, x: 0 });
   }
   quiet.advanceEmpty(3 * CYCLE);
   assert.deepEqual(observer.save().game, quiet.save().game);
@@ -139,7 +139,7 @@ test("terrain, seed, clock, event totals and cell domains are validated on load"
   const reload = (saved: object) => start("wilds", 0, saved);
   const original = reload(record);
   for (const change of [
-    { version: 5 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
+    { version: 6 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
     { events: null }, { events: { ...record.events, deaths: -1 } },
   ]) assert.throws(() => reload({ ...record, ...change }), /ecology/);
   for (const bad of [[0, 0, 0, 1], [1, 1, 1, 1], null, [0, NaN, 0, 0], [0, 0, 0]]) {
@@ -147,6 +147,11 @@ test("terrain, seed, clock, event totals and cell domains are validated on load"
   }
   record.cells[500]![1] = 999;
   record.events.moves = -10;
+  record.nutrients.fill(0);
+  record.litter.fill(99);
+  const detached = original.save();
+  detached.nutrients.fill(0);
+  detached.litter.fill(99);
   assert.deepEqual(original.save(), start().save());
   assert.throws(() => original.advanceEmpty(1, 2), /interval/);
   assert.throws(() => original.advanceEmpty(0, -1), /interval/);

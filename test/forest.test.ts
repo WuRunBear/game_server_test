@@ -5,6 +5,7 @@ import { weatherSeed } from "../game/environment.js";
 import { createForest, FOREST } from "../game/forest.js";
 import { createFoxes } from "../game/foxes.js";
 import { suitability, terrainOf, waterDay, type Cell } from "../game/habitat.js";
+import { createSoil } from "../game/soil.js";
 
 const grid = (): Cell[] => Array.from({ length: 25 }, () => [40, 55, 75, 0, 0]);
 const zeros = () => new Array<number>(25).fill(0);
@@ -13,7 +14,7 @@ test("seeds come from adjacent mature trees and seedlings need water and light b
   function day(trees: number, rabbits: number, soil: number, surface: number) {
     const cells = grid();
     cells[13] = [40, soil, 75, rabbits, surface];
-    const forest = createForest(59, cells, terrainOf(cells, 5), {
+    const forest = createForest(59, cells, terrainOf(cells, 5), createSoil(cells, 59), {
       canopy: zeros().with(12, trees), burnAge: zeros(),
     });
     forest.advance(1, 5, new Uint8Array(25), true);
@@ -32,8 +33,8 @@ test("seeds come from adjacent mature trees and seedlings need water and light b
 test("canopy changes plant uptake and grazing habitat without losing water from the budget", () => {
   function step(trees: number) {
     const cells = grid();
-    const result = waterDay(cells, terrainOf(cells, 5), new Int32Array(25), 6, () => 5,
-      new Uint8Array(25).fill(trees));
+    const result = waterDay(cells, terrainOf(cells, 5), new Int32Array(25), 1, 6, () => 5,
+      createSoil(cells, 1), new Uint8Array(25).fill(trees));
     const { rainfall, evaporated, discharged, seepage, uptake } = result;
     assert.equal(55 * cells.length + rainfall,
       cells.reduce((sum, c) => sum + c[1] + c[4], 0) + evaporated + discharged + seepage + uptake);
@@ -58,7 +59,7 @@ test("fire crosses one dry edge per day regardless of iteration order and stops 
     const rain = new Uint8Array(25);
     rain[17] = 8;
     const land = terrainOf(cells, 5);
-    const forest = createForest(2, cells, reverse ? land.reverse() : land, {
+    const forest = createForest(2, cells, reverse ? land.reverse() : land, createSoil(cells, 2), {
       canopy: zeros().fill(95).with(12, 18).with(11, 0), burnAge: zeros().with(12, 1),
     });
     assert.equal(forest.advance(1, 7, rain, true), 0);

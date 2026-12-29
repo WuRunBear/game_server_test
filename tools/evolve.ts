@@ -47,7 +47,7 @@ function totals({ cells }: EcologySave) {
 const days = [];
 const csv = ["day,season,land,rain,moisture,grass,rabbits,occupied,births,deaths,moves,grassWithoutRabbits," +
   "surface,flooded,suitability,foxes,kills,foxBirths,foxDeaths,foxMoves,rabbitsWithoutFoxes,grassWithoutFoxes," +
-  "canopy,forested,burning,ignitions,forestedWithoutFire"];
+  "canopy,forested,burning,ignitions,forestedWithoutFire,nutrients,litter"];
 let population = 0, predators = 0, lastHungryDay = 0, totalKills = 0;
 let previous = grid, firstFire = 0, fires = 0, sparks = 0;
 let extinct: number | undefined, extinctWithoutFire: number | undefined;
@@ -88,11 +88,17 @@ for (let day = 0; day <= duration; day++) {
   const season = climate(day).name;
   const reference = totals(comparison).grass.toFixed(1);
   let ratingTotal = 0, canopyTotal = 0, forested = 0, burning = 0;
+  let nutrientTotal = 0, litterTotal = 0;
   const cells = current.cells.map((cell, i) => {
     const canopy = current.canopy[i]!, age = current.burnAge[i]!;
+    const nutrients = current.nutrients[i]!, litter = current.litter[i]!;
     const rating = suitability(cell, cover[i]!, canopy, age);
     ratingTotal += rating;
     canopyTotal += canopy;
+    if (cell[0]) {
+      nutrientTotal += nutrients;
+      litterTotal += litter;
+    }
     if (age === 1) {
       burned.add(i);
       burning++;
@@ -102,7 +108,7 @@ for (let day = 0; day <= duration; day++) {
       forested++;
       if (burnedForest.has(i)) regrown.add(i);
     }
-    return [...cell, rating, canopy, age];
+    return [...cell, rating, canopy, age, nutrients, litter];
   });
   if (burning && !firstFire) firstFire = day;
   if (!firstFire) assert.deepEqual(fireFree.save(), current);
@@ -116,7 +122,8 @@ for (let day = 0; day <= duration; day++) {
   csv.push([day, season, land, rain, moisture.toFixed(1), grass.toFixed(1), rabbits, occupied,
     births, deaths, moves, reference, surface.toFixed(1), flooded, meanRating, predators, kills, foxBirths,
     foxDeaths, foxMoves, baseline.rabbits, baseline.grass.toFixed(1),
-    (canopyTotal / land).toFixed(1), forested, burning, ignitions, protectedIsland.forested].join(","));
+    (canopyTotal / land).toFixed(1), forested, burning, ignitions, protectedIsland.forested,
+    (nutrientTotal / land).toFixed(1), (litterTotal / land).toFixed(1)].join(","));
   if (day % 20 === 0) {
     console.log(String(day).padStart(3), season, "  ", rain, rabbits, predators, kills, baseline.rabbits,
       grass.toFixed(1), baseline.grass.toFixed(1), reference, forested, protectedIsland.forested);

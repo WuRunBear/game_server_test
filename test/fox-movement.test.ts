@@ -39,27 +39,37 @@ test("the search never targets a juvenile, tired or distant fox, crosses water o
   }
 });
 
-test("a common mid-life save separates pairing failures from starvation and replays across a restart", () => {
+test("a pair with one breeding day left can miss each other despite abundant prey", () => {
   const seed = weatherSeed("wilds");
-  const control = createEcology(seed, 32, 0, undefined, { seekMates: false });
-  control.advanceTo(518);
-  const saved = control.save();
+  // Hold food and both adults fixed so this test does not depend on a particular island's extinction date.
+  const saved = createEcology(seed, 32, 1).save();
+  saved.foxes = [527, 529].map((cell, index) => ({ id: index + 1, cell, energy: 100, age: 118 }));
+  saved.nextFoxId = 3;
+  for (const [i, cell] of saved.cells.entries()) {
+    if (!cell[0]) continue;
+    cell[1] = 60;
+    cell[2] = 70;
+    cell[3] = i === 526 || i === 530 ? 10 : 5;
+  }
+  const control = createEcology(seed, 32, saved.day, saved, { seekMates: false });
   const trial = createEcology(seed, 32, saved.day, saved);
   assert.deepEqual(trial.save(), saved);
   const before = foxDiagnostics(), after = foxDiagnostics();
-  control.advanceTo(638, before);
-  trial.advanceTo(638, after);
+  control.advanceTo(3, before);
+  trial.advanceTo(3, after);
   assert.equal(control.view().foxes, 0);
-  assert.equal(before.starved + before.oldAge, saved.foxes.length);
+  assert.equal(before.oldAge, 2);
+  assert.equal(before.starved, 0);
   assert.equal(before.births, 0);
-  assert(before.noMate > before.lowPrey + before.noDen);
-  assert(after.births > 0 && trial.view().foxes > 0);
+  assert.equal(before.noMate, 1);
+  assert.equal(after.births, 1);
+  assert.equal(trial.view().foxes, 1);
 
   const replay = createEcology(seed, 32, saved.day, saved);
   const stats = foxDiagnostics();
-  replay.advanceTo(535, stats);
-  const resumed = createEcology(seed, 32, 535, JSON.parse(JSON.stringify(replay.save())));
-  for (let day = 536; day <= 638; day++) resumed.advanceTo(day, stats);
+  replay.advanceTo(2, stats);
+  const resumed = createEcology(seed, 32, 2, JSON.parse(JSON.stringify(replay.save())));
+  resumed.advanceTo(3, stats);
   assert.deepEqual(resumed.save(), trial.save());
   assert.deepEqual(stats, after);
   assert(!("noMate" in resumed.view()));
