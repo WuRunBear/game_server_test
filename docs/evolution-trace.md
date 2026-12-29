@@ -348,11 +348,48 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
    `brainCounts: {bt,ai}`, `aiDirectives`, `needsAvg` (5 needs),
    `emotionsAvg` (5 emotions), `stats` (the full `TownStats`: residents,
    wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths,
-   starvationDeaths, oldAgeDeaths, maxGeneration), `forage`
-   (`totalBiomass`, `totalCapacity`, `pools` per 9 biomes
-   `{biomass,capacity}`), `residentTemperamentAvg` (5 loci 0..1), `msPerTick`,
-   `entityTotal`, and `residents` — a compact array of the 50 residents:
-   `{id,name,role,activity,goal,brain,placeId,indoor,needs,emotions,x,y}`.
+   starvationDeaths, oldAgeDeaths, maxGeneration, plus the additive resident /
+   society counters listed below), `forage` (`totalBiomass`, `totalCapacity`,
+   `pools` per 9 biomes `{biomass,capacity}`), `residentTemperamentAvg` (5 loci
+   0..1), `msPerTick`, `entityTotal`, `residentLifecycle`, `society`, and
+   `residents` — a compact array of the residents (initial count plus births,
+   id-keyed): `{id,name,role,ageGroup,sex,ageDays,generation,spouseId,
+   childrenCount,activity,goal,brain,placeId,indoor,needs,emotions,
+   memoryCount,relationshipCount,friendCount,rivalCount,avgAffection,avgTrust,
+   topSkill,roleSkill,socialSkill,x,y}`.
+
+   **Additive resident lifecycle, society and stats fields** (present in current
+   recordings; older traces without them remain valid and load in the observer):
+
+   - `stats` adds cumulative counters `residentBirths`, `residentDeaths`,
+     `residentOldAgeDeaths`, `marriages`, `residentMaxGeneration` (human
+     lifecycle) and `memoriesRecorded`, `memoriesForgotten`,
+     `friendshipsFormed`, `conflicts`, `skillLevelUps`,
+     `relationshipEdgesFormed`, `relationshipEdgesPruned` (memory /
+     relationships / skills). The old animal counters keep their original names
+     and meaning (`births`, `naturalDeaths`, `oldAgeDeaths`, `maxGeneration`).
+   - `residentLifecycle`: `{population, ageGroups:{child,teen,adult,elder},
+     sex:{male,female}, generations:{min,max,mean,maxGeneration,counts},`
+     `households, couples, pregnancies, occupations, targetOccupations,`
+     `missingWorkerRoles}`. `households` is occupied homes; `couples` is living
+     married pairs; `missingWorkerRoles` lists staffed worker roles with zero
+     current occupants.
+   - `society`: `{memories:{total,avgPerResident,maxPerResident,capacity,
+     avgImportance,kinds}, relationships:{edges,avgPerResident,maxPerResident,
+     maxEdges,avgAffection,avgTrust,avgFamiliarity,avgConflict,friends,
+     closeFriends,rivals}, skills:{avgBySkill,topSkills:[{id,avg}],
+     avgRoleSkill,avgSocial,avgLearning,maxLevel}, stats:{memoriesRecorded,
+     memoriesForgotten,friendshipsFormed,conflicts,skillLevelUps,
+     relationshipEdgesFormed,relationshipEdgesPruned}}`. Relationship counts
+     are directed edges; `friends` includes `closeFriends`, `rivals` are
+     conflict-classified edges.
+   - Per-resident fields: lifecycle `ageGroup` (`child|teen|adult|elder`), `sex`
+     (`male|female`), `ageDays`, `generation`, `spouseId` (or `null`),
+     `childrenCount`; society `memoryCount`, `relationshipCount`,
+     `friendCount`, `rivalCount`, `avgAffection`, `avgTrust`, `topSkill`
+     (`{id,level}` or `null`), `roleSkill`, `socialSkill`.
+   - `society.stats` duplicates the same cumulative counters as `stats`; the
+     observer prefers `stats` and falls back to `society.stats`.
 
 **Town trace data limitations**
 
@@ -361,6 +398,18 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   graphs/statistics; there is no animal array, no `entities` array and no
   per-entity animal genome/lifecycle dump. The observer never invents animal
   markers for town traces.
+- Memory / relationship / skill data is summary only (`society` aggregates plus
+  per-resident counts, `topSkill`, `roleSkill`, `socialSkill`): the trace does
+  **not** include individual memory records, relationship edge lists or full
+  skill maps. Per-resident `topSkill` is `null` for residents with no practised
+  skill.
+- Town samples do not carry a per-sample event log or event-count delta map.
+  `scripts/town-sim.ts --record` writes only cumulative `stats` counters; the
+  event breakdown (`resident-born`, `resident-died`, `marriage`,
+  `resident-aged`, `relationship`, etc.) is printed in the lab summary/stdout,
+  not in trace lines. The observer therefore visualises the cumulative resident
+  counters (cards/panel and optional cumulative chart series) and does not draw
+  per-event timeline bands/markers.
 - Town samples use the town shape above (no survival `resources`, `ecology`,
   `countsBySpace`, `deer`/etc spatial entities, `season`, or `tide`).
   `msPerTick` is diagnostic wall-clock time and must not drive playback timing
@@ -393,8 +442,15 @@ accordingly while keeping the same playback/live controls:
    residents that have coordinates in each sample (role color, activity ring,
    indoor dimming, AI star, sleeping/shelter glyphs), with a hover tooltip
    showing name/id, role, activity/goal/indoor, place, brain mode, coordinates,
-   needs and emotions. The map header and overlay badge explicitly state that
-   animals are aggregate-only. Timeline/toolbar chips show weekday, phase
+   needs and emotions; when the newer fields are present it also shows life
+   stage / sex / age days / generation, spouse / children, memory and
+   relationship counts with friends / rivals, average affection / trust, and
+   top / role / social skill. When per-resident lifecycle or society fields
+   exist, the filter row adds a **居民高亮** selector (全部居民 / 儿童与青少年 /
+   老年居民 / 已婚居民 / 高技能前 10 / 社交活跃好友 ≥ 4) that dims other
+   markers and adds a highlight ring plus a match count in `#map-summary`; it is
+   absent on legacy traces. The map header and overlay badge explicitly state
+   that animals are aggregate-only. Timeline/toolbar chips show weekday, phase
    (`night|dawn|day|dusk`) and weather (`timeOfDay` is parsed from `minuteOfDay`
    or the `"HH:MM"` string).
 4. Iterate `sample` lines by `sampleIndex`. Each sample is self-contained:
@@ -410,22 +466,56 @@ accordingly while keeping the same playback/live controls:
    - **Town:** stats cards (time, day/weekday, phase, weather, residents,
      animals wild/domestic, cumulative births, natural deaths with
      starvation/old-age split, hunts, max/mean generation, social/meals,
-     ms/tick); species chips for all 11 species; generation histogram, age-class
-     chips, BT/AI/directive counts, current activity breakdown and 9-locus
-     phenotype means; resident average needs/emotions meters and
-     `residentTemperamentAvg`; and 9 forage-biome biomass/capacity bars plus
-     total. Charts: population (wildlife/domestic/residents), cumulative
-     births/natural deaths/hunts with toggleable starvation/old-age/max-
-     generation series, forage total biomass vs capacity (solid/dashed), average
-     needs (5 series) and average emotions (5 series); the time band shows phase
-     and weather with a weekday/phase/weather hover tooltip. Missing optional
-     fields render as placeholders; unknown fields are ignored.
+     ms/tick). When the newer fields are present, additional cards show
+     age-stage distribution (幼/少/成/老), sex split, households/couples/
+     pregnancies, resident births/deaths (with old-age split) and marriages/
+     max resident generation, memory totals/average, relationship edges with
+     friends/rivals, and skill averages/max. Legacy traces without the new
+     fields omit those cards. New `residentLifecycle` panel (`#town-lifecycle`):
+     population, households/couples/pregnancies, age-stage bars with
+     percentages, sex split chips and proportion bar, resident-generation
+     mean/range/cumulative max and histogram (`G0`, `G1`, ...), cumulative
+     resident counters, a missing-worker-roles warning (`⚠ 缺员职业`) or all-
+     staffed confirmation, and occupation chips `current/target`. New `society`
+     panel (`#town-society`): memory total / per-resident average / peak /
+     capacity / avg importance / recorded / forgotten and memory-kind chips;
+     relationship edges / per-resident average / peak / cap, friends / close
+     friends / rivals, formed/pruned/friendship/conflict counters, and
+     average familiarity / trust / affection / conflict meters; skill averages
+     (all skills / role / social / learning / max level / level-ups) and top
+     skill bars. Existing panels remain: species chips for all 11 species;
+     animal generation histogram, age-class chips, BT/AI/directive counts,
+     current activity breakdown and 9-locus phenotype means; resident average
+     needs/emotions meters and `residentTemperamentAvg`; and 9 forage-biome
+     biomass/capacity bars plus total. Charts: population (wildlife/domestic/
+     residents), cumulative births/natural deaths/hunts with toggleable
+     starvation/old-age/max-generation series (plus optional resident births/
+     deaths/old-age/marriages series when the resident counters exist), forage
+     total biomass vs capacity (solid/dashed), average needs (5 series) and
+     average emotions (5 series), plus a collapsible **居民与社会** section
+     (`#town-society-charts`, 收起/展开 button with `aria-expanded`): 8 charts
+     in a responsive 2-column grid — `life` population + age stages, `gen`
+     resident generations (mean / max / optional cumulative max), `family`
+     households / couples / pregnancies, `memory` memory total + recorded +
+     forgotten, `memoryAvg` per-resident average / peak / capacity, `relations`
+     edges / friends / close friends / rivals (+ optional formed/pruned),
+     `relAvg` average familiarity / trust / affection / conflict, and `skills`
+     role / social / learning averages + max level. Every new chart shares the
+     timeline selection line, hover crosshair/tooltip, click-to-select sample,
+     focus/arrow key stepping, accessible summaries, and per-series legend
+     toggle buttons (`aria-pressed`). The time band shows phase and weather with
+     a weekday/phase/weather hover tooltip. Legacy town traces (without
+     `residentLifecycle`, `society`, or the new per-resident fields) gracefully
+     hide the new sections, cards, chart group and highlight selector; partially
+     missing per-sample fields render placeholders; unknown fields are ignored.
 5. Entity ids are stable across samples in Survival traces, so entities can be
    joined from sample to sample; destroyed entities simply disappear and newly
    spawned ones appear with new ids. Town residents are joined by `id` across
-   samples (50 residents, fixed roster) and markers are drawn from each sample's
-   `residents` array. Unknown optional fields should be ignored for forward
-   compatibility.
+   samples (initial roster plus births; dead residents drop out) and markers are
+   drawn from each sample's `residents` array. Live-followed town traces that
+   start with legacy lines and later append lifecycle/society fields reveal the
+   new panels, charts, cards and highlight selector when the new fields arrive.
+   Unknown optional fields should be ignored for forward compatibility.
 
 Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is
 machine-dependent lab telemetry.
@@ -523,7 +613,9 @@ Offline file-picker / drag-and-drop mode is unchanged and needs no server.
   `--sample-every` for long runs (e.g. `1200` = one sample per day) to keep
   traces small; samples are streamed synchronously and never buffered in memory.
 - Town traces use the same JSONL envelope but a larger 128×128 map meta
-  (~52 KB) and a richer per-sample payload (50 residents + aggregate stats):
-  measured 3-day default trace at `--sample-every 60` = 121 samples, ~2.5 MB
-  (~20 KB per sample); at the default `--sample-every 120` (61 samples) about
-  half that (~1.3 MB). Increase `--sample-every` for multi-week town runs.
+  (~52 KB) and a richer per-sample payload (50+ residents with lifecycle and
+  society fields + aggregate stats): measured 3-day trace at
+  `--sample-every 120` (61 samples) = ~2.2 MB (~36 KB per sample); measured
+  10-day trace at `--sample-every 240` (101 samples) = ~3.6 MB (~36 KB per
+  sample). Older traces without the society/lifecycle fields are smaller.
+  Increase `--sample-every` for multi-week town runs.

@@ -728,6 +728,36 @@
   .town-gen-row .gen-v { font-size: 11px; color: #cdd9ee; text-align: right; font-variant-numeric: tabular-nums; }
   .town-gen-row .res-bar { height: 6px; }
   .town-note { font-size: 11px; color: #93a7c7; line-height: 1.55; margin-top: 5px; }
+  .town-alert {
+    margin: 5px 0; padding: 5px 8px; border-radius: 7px; font-size: 11.5px; line-height: 1.5;
+    border: 1px solid rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.28); color: #fde68a;
+  }
+  .town-ok {
+    margin: 5px 0; padding: 5px 8px; border-radius: 7px; font-size: 11.5px; line-height: 1.5;
+    border: 1px solid rgba(34, 197, 94, 0.45); background: rgba(20, 83, 45, 0.26); color: #bbf7d0;
+  }
+  .town-split-bar {
+    display: flex; height: 8px; border-radius: 999px; overflow: hidden;
+    background: #0a1222; border: 1px solid #1e2c48; margin: 4px 0 2px;
+  }
+  .town-split-male { background: #60a5fa; }
+  .town-split-female { background: #f472b6; }
+  .town-meter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+  .town-highlight-label { cursor: default; gap: 5px; }
+  .town-highlight-select {
+    background: #0a1222; color: var(--text); border: 1px solid #5570a6; border-radius: 7px;
+    padding: 3px 7px; font-size: 12px; max-width: 190px;
+  }
+  .town-chart-section {
+    display: flex; flex-direction: column; gap: 9px; margin-top: 2px; padding-top: 12px;
+    border-top: 1px solid rgba(34, 48, 77, 0.75); min-width: 0;
+  }
+  .town-chart-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .town-chart-subgroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .chart-subhead { margin: 2px 0 0; font-size: 11px; font-weight: 700; color: #8ea0bd; letter-spacing: 0.04em; }
+  .town-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; min-width: 0; }
+  .town-chart-grid .chart-block { min-width: 0; }
+  .town-chart-grid .chart-wrap { height: 190px; }
 
   /* ---------- UI component contrast ---------- */
   .btn:not(.btn-primary):not(.btn-accent), select, .filter-chip, .space-tab, .toggle-chip { border-color: #5570a6; }
@@ -737,6 +767,9 @@
   /* ---------- Responsive ---------- */
   @media (max-width: 1120px) {
     .grid-main { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 900px) {
+    .town-chart-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 760px) {
     .topbar { padding: 10px 12px 8px; }
@@ -749,6 +782,9 @@
     .map-canvas-wrap { height: 340px; }
     .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .chart-wrap { height: 200px; }
+    .town-chart-grid .chart-wrap { height: 185px; }
+    .town-meter-grid { grid-template-columns: 1fr; }
+    .town-highlight-select { max-width: 100%; }
     .res-row { grid-template-columns: 68px minmax(40px, 1fr) auto; gap: 6px; }
     .res-kind { display: none; }
     .eco-row { grid-template-columns: 48px minmax(36px, 1fr) auto; gap: 3px 6px; }
@@ -781,8 +817,8 @@
     .brand-name { font-size: 16px; }
     .header-actions { justify-content: flex-start; }
     .file-info { max-width: 100%; }
-    #pop-table, #town-species, #town-evolution, #town-needs, #town-forage,
-    #ecology-list, #resource-list { max-width: 100%; overflow-x: auto; }
+    #pop-table, #town-species, #town-evolution, #town-lifecycle, #town-society,
+    #town-needs, #town-forage, #ecology-list, #resource-list { max-width: 100%; overflow-x: auto; }
   }
   @media (max-width: 760px), (pointer: coarse) {
     .btn, .btn-small, .btn-mini, .btn-icon, .btn-icon.btn-mini, .space-tab, .toggle-chip,
@@ -795,6 +831,8 @@
     .filter-chip input { width: 18px; height: 18px; }
     .toggle-chip { padding: 6px 10px; }
     .space-tab { padding: 8px 12px; }
+    .town-highlight-select { min-height: 44px; font-size: 16px; }
+    .town-highlight-label { padding: 5px 8px; }
     .tb-speed select { font-size: 16px; padding: 6px 9px; }
     #timeline { height: 44px; }
     .toolbar { gap: 6px 8px; }
@@ -811,9 +849,13 @@
   @media (prefers-contrast: more) {
     :root { --muted: #b8c6de; --border: #4b5f88; --panel-2: #1a2942; }
     .panel, .btn, .space-tab, .filter-chip, .toggle-chip, .chip, .banner,
-    select, .map-canvas-wrap, .chart-wrap, .band-wrap, .stat-card, .legend-box {
+    select, .map-canvas-wrap, .chart-wrap, .band-wrap, .stat-card, .legend-box,
+    .town-alert, .town-ok, .town-highlight-select {
       border-color: #6b83b5;
     }
+    .town-alert { color: #fde68a; }
+    .town-ok { color: #bbf7d0; }
+    .town-note, .town-alert, .town-ok { line-height: 1.6; }
     button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
     [tabindex]:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
     .btn-primary { background: #1d4ed8; }
@@ -971,6 +1013,14 @@
         <h3 class="sub-title">世代、生命统计与活动 <span class="sub-hint">TownStats · AnimalGenome / Lifecycle</span></h3>
         <div id="town-evolution"></div>
       </div>
+      <div class="sub-section hidden" id="town-lifecycle-section">
+        <h3 class="sub-title">居民生命周期与社会结构 <span class="sub-hint">residentLifecycle · 年龄 / 世代 / 家庭 / 职业</span></h3>
+        <div id="town-lifecycle"></div>
+      </div>
+      <div class="sub-section hidden" id="town-society-section">
+        <h3 class="sub-title">社会记忆、关系与技能 <span class="sub-hint">society · 记忆 / 关系 / 技能</span></h3>
+        <div id="town-society"></div>
+      </div>
       <div class="sub-section hidden" id="town-needs-section">
         <h3 class="sub-title">居民平均需求与情绪 <span class="sub-hint">needsAvg · emotionsAvg · temperament</span></h3>
         <div id="town-needs"></div>
@@ -1057,6 +1107,104 @@
       <div class="chart-wrap" id="emotions-wrap">
         <canvas id="emotions-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="居民平均情绪折线图" aria-describedby="chart-summary"></canvas>
         <div id="emotions-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+    <div class="town-chart-section hidden" id="town-society-charts">
+      <div class="town-chart-section-head">
+        <h3 class="chart-title" id="town-society-charts-title">居民与社会（生命周期 / 记忆 / 关系 / 技能）</h3>
+        <button id="town-society-toggle" class="btn btn-small" type="button" aria-expanded="true" aria-controls="town-society-body">收起</button>
+      </div>
+      <div id="town-society-body">
+        <div id="town-lifecycle-charts-wrap" class="town-chart-subgroup">
+          <div class="chart-subhead">居民生命周期（residentLifecycle）</div>
+          <div class="town-chart-grid">
+            <div class="chart-block" id="town-life-block" data-town-cap="lifecycle">
+              <div class="chart-head">
+                <h3 class="chart-title">居民人口与年龄结构</h3>
+                <div class="chart-legend-toggles" id="town-life-legend" role="group" aria-label="居民人口与年龄结构数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-life-wrap">
+                <canvas id="town-life-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="居民人口与年龄结构折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-life-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-gen-block" data-town-cap="lifecycle">
+              <div class="chart-head">
+                <h3 class="chart-title">居民世代（均值 / 最高）</h3>
+                <div class="chart-legend-toggles" id="town-gen-legend" role="group" aria-label="居民世代数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-gen-wrap">
+                <canvas id="town-gen-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="居民世代均值与最高世代折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-gen-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-family-block" data-town-cap="lifecycle">
+              <div class="chart-head">
+                <h3 class="chart-title">家庭与婚育（户 / 夫妻 / 孕）</h3>
+                <div class="chart-legend-toggles" id="town-family-legend" role="group" aria-label="家庭与婚育数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-family-wrap">
+                <canvas id="town-family-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="家庭户数、夫妻与怀孕折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-family-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="town-society-charts-wrap" class="town-chart-subgroup">
+          <div class="chart-subhead">社会 · 记忆 / 关系 / 技能（society）</div>
+          <div class="town-chart-grid">
+            <div class="chart-block" id="town-memory-block" data-town-cap="societyMemories">
+              <div class="chart-head">
+                <h3 class="chart-title">记忆总量与累计事件</h3>
+                <div class="chart-legend-toggles" id="town-memory-legend" role="group" aria-label="记忆总量数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-memory-wrap">
+                <canvas id="town-memory-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="记忆总数、累计记录与累计遗忘折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-memory-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-memoryAvg-block" data-town-cap="societyMemories">
+              <div class="chart-head">
+                <h3 class="chart-title">人均记忆（人均 / 峰值 / 容量）</h3>
+                <div class="chart-legend-toggles" id="town-memoryAvg-legend" role="group" aria-label="人均记忆数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-memoryAvg-wrap">
+                <canvas id="town-memoryAvg-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="人均记忆、峰值与容量折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-memoryAvg-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-relations-block" data-town-cap="societyRelationships">
+              <div class="chart-head">
+                <h3 class="chart-title">关系边、好友与对手</h3>
+                <div class="chart-legend-toggles" id="town-relations-legend" role="group" aria-label="关系边与好友对手数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-relations-wrap">
+                <canvas id="town-relations-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="关系边、好友、密友与对手折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-relations-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-relAvg-block" data-town-cap="societyRelationships">
+              <div class="chart-head">
+                <h3 class="chart-title">关系均值（熟悉 / 信任 / 好感 / 冲突）</h3>
+                <div class="chart-legend-toggles" id="town-relAvg-legend" role="group" aria-label="关系均值数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-relAvg-wrap">
+                <canvas id="town-relAvg-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="关系熟悉度、信任、好感与冲突均值折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-relAvg-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-skills-block" data-town-cap="societySkills">
+              <div class="chart-head">
+                <h3 class="chart-title">技能均值与最高等级</h3>
+                <div class="chart-legend-toggles" id="town-skills-legend" role="group" aria-label="技能均值与最高等级数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-skills-wrap">
+                <canvas id="town-skills-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="角色技能、社交、学习均值与最高等级折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-skills-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     <div id="chart-summary" class="sr-only"></div>
@@ -1247,6 +1395,75 @@
   };
   var TOWN_TEMPERAMENT_ORDER = ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"];
   var TOWN_TEMPERAMENT_ZH = { fearfulness: "警觉", sociability: "社交性", diligence: "勤勉", curiosity: "好奇心", metabolism: "代谢" };
+  var TOWN_AGE_GROUP_ORDER = ["child", "teen", "adult", "elder"];
+  var TOWN_AGE_GROUP_ZH = { child: "儿童", teen: "青少年", adult: "成年", elder: "老年" };
+  var TOWN_SEX_ZH = { male: "男", female: "女" };
+  var TOWN_SKILL_IDS = [
+    "farming", "cooking", "fishing", "trade", "guarding", "care",
+    "teaching", "crafting", "clerical", "husbandry", "learning", "social"
+  ];
+  var TOWN_SKILL_ZH = {
+    farming: "农耕", cooking: "烹饪", fishing: "捕鱼", trade: "商贸", guarding: "守卫", care: "医护",
+    teaching: "教学", crafting: "工艺", clerical: "文书", husbandry: "畜牧", learning: "学识", social: "社交"
+  };
+  var TOWN_MEMORY_KIND_ZH = {
+    social: "社交", conflict: "冲突", help: "互助", work: "工作", study: "学习", meal: "用餐",
+    leisure: "休闲", shelter: "避雨", wedding: "婚礼", birth: "出生", death: "离世", milestone: "里程碑"
+  };
+  var TOWN_HIGHLIGHT_LABELS = {
+    all: "全部居民", young: "儿童 / 青少年", elder: "老年居民", married: "已婚居民",
+    highSkill: "高技能（前 10 名）", social: "社交活跃（好友 ≥ 4）"
+  };
+  var TOWN_CHART_KEYS = ["life", "gen", "family", "memory", "memoryAvg", "relations", "relAvg", "skills"];
+  var TOWN_CHART_DEFS = {
+    life: [
+      { id: "lifecyclePopulation", label: "总人口", color: "#fbbf24" },
+      { id: "ageChild", label: "儿童", color: "#f9a8d4" },
+      { id: "ageTeen", label: "青少年", color: "#93c5fd" },
+      { id: "ageAdult", label: "成年", color: "#4ade80" },
+      { id: "ageElder", label: "老年", color: "#c084fc" }
+    ],
+    gen: [
+      { id: "residentGenMean", label: "平均世代", color: "#93c5fd" },
+      { id: "residentGenMax", label: "最高世代", color: "#fbbf24" },
+      { id: "residentGenCumMax", label: "累计最高世代", color: "#94a3b8", dashed: true, defaultOn: false }
+    ],
+    family: [
+      { id: "households", label: "家庭户数", color: "#fbbf24" },
+      { id: "couples", label: "夫妻", color: "#f472b6" },
+      { id: "pregnancies", label: "怀孕", color: "#4ade80" }
+    ],
+    memory: [
+      { id: "memoryTotal", label: "记忆总数", color: "#a78bfa" },
+      { id: "memoriesRecorded", label: "累计记录", color: "#c4b5fd" },
+      { id: "memoriesForgotten", label: "累计遗忘", color: "#fca5a5" }
+    ],
+    memoryAvg: [
+      { id: "memoryAvg", label: "人均记忆", color: "#a78bfa" },
+      { id: "memoryMax", label: "人均峰值", color: "#c4b5fd" },
+      { id: "memoryCapacity", label: "容量上限", color: "#94a3b8", dashed: true }
+    ],
+    relations: [
+      { id: "relEdges", label: "关系边", color: "#60a5fa" },
+      { id: "relFriends", label: "好友", color: "#4ade80" },
+      { id: "relCloseFriends", label: "密友", color: "#fbbf24" },
+      { id: "relRivals", label: "对手", color: "#f87171" },
+      { id: "relFormed", label: "累计新建", color: "#a78bfa", defaultOn: false },
+      { id: "relPruned", label: "累计裁剪", color: "#94a3b8", defaultOn: false }
+    ],
+    relAvg: [
+      { id: "relAvgFamiliarity", label: "熟悉度", color: "#93c5fd" },
+      { id: "relAvgTrust", label: "信任", color: "#4ade80" },
+      { id: "relAvgAffection", label: "好感", color: "#f472b6" },
+      { id: "relAvgConflict", label: "冲突", color: "#f87171" }
+    ],
+    skills: [
+      { id: "skillAvgRole", label: "角色技能均值", color: "#fbbf24" },
+      { id: "skillAvgSocial", label: "社交均值", color: "#4ade80" },
+      { id: "skillAvgLearning", label: "学习均值", color: "#93c5fd" },
+      { id: "skillMaxLevel", label: "最高等级", color: "#c084fc" }
+    ]
+  };
 
   var TOWN_TILE_RGB = {
     water: [27, 77, 116], grass: [59, 118, 72], road: [92, 101, 112], plaza: [129, 118, 98],
@@ -1392,8 +1609,17 @@
     townEvolution: byId("town-evolution"),
     townNeedsSection: byId("town-needs-section"),
     townNeeds: byId("town-needs"),
+    townLifecycleSection: byId("town-lifecycle-section"),
+    townLifecycle: byId("town-lifecycle"),
+    townSocietySection: byId("town-society-section"),
+    townSociety: byId("town-society"),
     townForageSection: byId("town-forage-section"),
     townForage: byId("town-forage"),
+    townSocietyCharts: byId("town-society-charts"),
+    townSocietyToggle: byId("town-society-toggle"),
+    townSocietyBody: byId("town-society-body"),
+    townLifecycleChartsWrap: byId("town-lifecycle-charts-wrap"),
+    townSocietyChartsWrap: byId("town-society-charts-wrap"),
     ecologySection: byId("ecology-section"),
     ecologyList: byId("ecology-list"),
     resourceSection: byId("resource-section"),
@@ -1433,6 +1659,16 @@
     emotionsCanvas: byId("emotions-canvas"),
     emotionsTip: byId("emotions-tooltip")
   };
+  dom.townCharts = {};
+  TOWN_CHART_KEYS.forEach(function (key) {
+    dom.townCharts[key] = {
+      block: byId("town-" + key + "-block"),
+      legend: byId("town-" + key + "-legend"),
+      wrap: byId("town-" + key + "-wrap"),
+      canvas: byId("town-" + key + "-canvas"),
+      tip: byId("town-" + key + "-tooltip")
+    };
+  });
 
   var state = {
     trace: null,
@@ -1445,7 +1681,14 @@
     chart2: {},
     hoverEntityId: null,
     drag: null,
-    chartHover: { pop: null, res: null, band: null, eco: null, needs: null, emotions: null },
+    chartHover: {
+      pop: null, res: null, band: null, eco: null, needs: null, emotions: null,
+      life: null, gen: null, family: null, memory: null, memoryAvg: null,
+      relations: null, relAvg: null, skills: null
+    },
+    townSeries: {},
+    residentHighlight: "all",
+    townChartsCollapsed: false,
     mapRenderList: [],
     playTimer: null,
     status: null,
@@ -1465,7 +1708,11 @@
     statusKind: "",
     statusText: "离线"
   };
-  var chartGeom = { pop: null, res: null, eco: null, needs: null, emotions: null };
+  var chartGeom = {
+    pop: null, res: null, eco: null, needs: null, emotions: null,
+    life: null, gen: null, family: null, memory: null, memoryAvg: null,
+    relations: null, relAvg: null, skills: null
+  };
   var bandGeom = null;
   var sampleAnnounceTimer = null;
 
@@ -1877,12 +2124,44 @@
     return any ? out : null;
   }
 
+  function optNonNeg(v) {
+    var n = finiteOrNull(v);
+    return n === null ? null : Math.max(0, n);
+  }
+  function optInt(v) {
+    var n = optNonNeg(v);
+    return n === null ? null : Math.round(n);
+  }
   function normalizeTownResidents(raw) {
     var out = [];
     if (!Array.isArray(raw)) return out;
     for (var i = 0; i < raw.length; i += 1) {
       var r = raw[i];
       if (!isPlainObject(r) || r.id === undefined || r.id === null || r.id === "") continue;
+      var hasLifecycle = Object.prototype.hasOwnProperty.call(r, "ageGroup") ||
+        Object.prototype.hasOwnProperty.call(r, "sex") ||
+        Object.prototype.hasOwnProperty.call(r, "ageDays") ||
+        Object.prototype.hasOwnProperty.call(r, "generation") ||
+        Object.prototype.hasOwnProperty.call(r, "spouseId") ||
+        Object.prototype.hasOwnProperty.call(r, "childrenCount");
+      var hasSociety = Object.prototype.hasOwnProperty.call(r, "memoryCount") ||
+        Object.prototype.hasOwnProperty.call(r, "relationshipCount") ||
+        Object.prototype.hasOwnProperty.call(r, "friendCount") ||
+        Object.prototype.hasOwnProperty.call(r, "rivalCount") ||
+        Object.prototype.hasOwnProperty.call(r, "avgAffection") ||
+        Object.prototype.hasOwnProperty.call(r, "avgTrust") ||
+        Object.prototype.hasOwnProperty.call(r, "topSkill") ||
+        Object.prototype.hasOwnProperty.call(r, "roleSkill") ||
+        Object.prototype.hasOwnProperty.call(r, "socialSkill");
+      var topSkill = null;
+      if (isPlainObject(r.topSkill) && typeof r.topSkill.id === "string" && r.topSkill.id) {
+        var topLevel = finiteOrNull(r.topSkill.level);
+        if (topLevel !== null) {
+          topSkill = { id: r.topSkill.id, level: clamp(topLevel, 0, 100) };
+        }
+      }
+      var ageGroup = typeof r.ageGroup === "string" && r.ageGroup ? r.ageGroup : null;
+      var sex = r.sex === "male" || r.sex === "female" ? r.sex : null;
       out.push({
         id: String(r.id),
         name: typeof r.name === "string" && r.name ? r.name : String(r.id),
@@ -1895,10 +2174,163 @@
         needs: normalizeTownAvgMap(r.needs, TOWN_NEED_KEYS, 100) || {},
         emotions: normalizeTownAvgMap(r.emotions, TOWN_EMOTION_KEYS, 100) || {},
         x: finiteOrNull(r.x),
-        y: finiteOrNull(r.y)
+        y: finiteOrNull(r.y),
+        hasLifecycle: hasLifecycle,
+        hasSociety: hasSociety,
+        ageGroup: ageGroup,
+        sex: sex,
+        ageDays: optInt(r.ageDays),
+        generation: optInt(r.generation),
+        spouseId: typeof r.spouseId === "string" && r.spouseId ? r.spouseId : null,
+        childrenCount: optInt(r.childrenCount),
+        memoryCount: optInt(r.memoryCount),
+        relationshipCount: optInt(r.relationshipCount),
+        friendCount: optInt(r.friendCount),
+        rivalCount: optInt(r.rivalCount),
+        avgAffection: finiteOrNull(r.avgAffection),
+        avgTrust: finiteOrNull(r.avgTrust),
+        topSkill: topSkill,
+        roleSkill: finiteOrNull(r.roleSkill),
+        socialSkill: finiteOrNull(r.socialSkill)
       });
     }
     return out;
+  }
+
+  function normalizeTownResidentLifecycle(raw) {
+    if (!isPlainObject(raw)) return null;
+    var hasAny = finiteOrNull(raw.population) !== null ||
+      isPlainObject(raw.ageGroups) || isPlainObject(raw.sex) ||
+      isPlainObject(raw.generations) ||
+      finiteOrNull(raw.households) !== null ||
+      finiteOrNull(raw.couples) !== null ||
+      finiteOrNull(raw.pregnancies) !== null ||
+      isPlainObject(raw.occupations) || isPlainObject(raw.targetOccupations) ||
+      Array.isArray(raw.missingWorkerRoles);
+    if (!hasAny) return null;
+    var ageRaw = isPlainObject(raw.ageGroups) ? raw.ageGroups : {};
+    var sexRaw = isPlainObject(raw.sex) ? raw.sex : {};
+    var genRaw = isPlainObject(raw.generations) ? raw.generations : {};
+    var ageGroups = {};
+    var ageSum = 0;
+    TOWN_AGE_GROUP_ORDER.forEach(function (k) {
+      var v = optInt(ageRaw[k]);
+      if (v === null) v = 0;
+      ageGroups[k] = v;
+      ageSum += v;
+    });
+    var sex = {
+      male: optInt(sexRaw.male) === null ? 0 : optInt(sexRaw.male),
+      female: optInt(sexRaw.female) === null ? 0 : optInt(sexRaw.female)
+    };
+    var genCounts = normalizeCountMap(genRaw.counts);
+    var genKeys = Object.keys(genCounts).map(Number).filter(function (n) { return Number.isFinite(n); });
+    var genMin = optInt(genRaw.min);
+    if (genMin === null) genMin = genKeys.length ? Math.min.apply(null, genKeys) : 0;
+    var genMax = optInt(genRaw.max);
+    if (genMax === null) genMax = genKeys.length ? Math.max.apply(null, genKeys) : 0;
+    var genMean = finiteOrNull(genRaw.mean);
+    if (genMean === null) genMean = 0;
+    var genCumMax = optInt(genRaw.maxGeneration);
+    if (genCumMax === null) genCumMax = genMax;
+    var pop = optInt(raw.population);
+    if (pop === null) pop = ageSum;
+    var missingRoles = Array.isArray(raw.missingWorkerRoles)
+      ? raw.missingWorkerRoles.filter(function (r) { return typeof r === "string" && r; })
+      : [];
+    return {
+      population: pop,
+      ageGroups: ageGroups,
+      sex: sex,
+      generations: {
+        min: genMin,
+        max: genMax,
+        mean: genMean,
+        maxGeneration: genCumMax,
+        counts: genCounts
+      },
+      households: optInt(raw.households) === null ? 0 : optInt(raw.households),
+      couples: optInt(raw.couples) === null ? 0 : optInt(raw.couples),
+      pregnancies: optInt(raw.pregnancies) === null ? 0 : optInt(raw.pregnancies),
+      occupations: normalizeCountMap(raw.occupations),
+      targetOccupations: normalizeCountMap(raw.targetOccupations),
+      missingWorkerRoles: missingRoles
+    };
+  }
+
+  function normalizeTownSocietyStats(raw) {
+    if (!isPlainObject(raw)) return null;
+    var out = {};
+    var keys = [
+      "memoriesRecorded", "memoriesForgotten", "friendshipsFormed", "conflicts",
+      "skillLevelUps", "relationshipEdgesFormed", "relationshipEdgesPruned"
+    ];
+    var any = false;
+    keys.forEach(function (k) {
+      var v = optInt(raw[k]);
+      out[k] = v;
+      if (v !== null) any = true;
+    });
+    return any ? out : null;
+  }
+
+  function normalizeTownSociety(raw) {
+    if (!isPlainObject(raw)) return null;
+    var memRaw = isPlainObject(raw.memories) ? raw.memories : null;
+    var relRaw = isPlainObject(raw.relationships) ? raw.relationships : null;
+    var skillRaw = isPlainObject(raw.skills) ? raw.skills : null;
+    var stRaw = isPlainObject(raw.stats) ? raw.stats : null;
+    if (!memRaw && !relRaw && !skillRaw && !stRaw) return null;
+    var memories = null;
+    if (memRaw) {
+      var capRaw = finiteOrNull(memRaw.capacity);
+      memories = {
+        total: optInt(memRaw.total) === null ? 0 : optInt(memRaw.total),
+        avgPerResident: finiteOrNull(memRaw.avgPerResident) === null ? 0 : Math.max(0, finiteOrNull(memRaw.avgPerResident)),
+        maxPerResident: optInt(memRaw.maxPerResident) === null ? 0 : optInt(memRaw.maxPerResident),
+        capacity: capRaw === null ? null : Math.max(0, capRaw),
+        avgImportance: finiteOrNull(memRaw.avgImportance) === null ? 0 : Math.max(0, finiteOrNull(memRaw.avgImportance)),
+        kinds: normalizeCountMap(memRaw.kinds)
+      };
+    }
+    var relationships = null;
+    if (relRaw) {
+      relationships = {
+        edges: optInt(relRaw.edges) === null ? 0 : optInt(relRaw.edges),
+        avgPerResident: finiteOrNull(relRaw.avgPerResident) === null ? 0 : Math.max(0, finiteOrNull(relRaw.avgPerResident)),
+        maxPerResident: optInt(relRaw.maxPerResident) === null ? 0 : optInt(relRaw.maxPerResident),
+        maxEdges: optInt(relRaw.maxEdges),
+        avgAffection: finiteOrNull(relRaw.avgAffection) === null ? 0 : finiteOrNull(relRaw.avgAffection),
+        avgTrust: finiteOrNull(relRaw.avgTrust) === null ? 0 : finiteOrNull(relRaw.avgTrust),
+        avgFamiliarity: finiteOrNull(relRaw.avgFamiliarity) === null ? 0 : finiteOrNull(relRaw.avgFamiliarity),
+        avgConflict: finiteOrNull(relRaw.avgConflict) === null ? 0 : finiteOrNull(relRaw.avgConflict),
+        friends: optInt(relRaw.friends) === null ? 0 : optInt(relRaw.friends),
+        closeFriends: optInt(relRaw.closeFriends) === null ? 0 : optInt(relRaw.closeFriends),
+        rivals: optInt(relRaw.rivals) === null ? 0 : optInt(relRaw.rivals)
+      };
+    }
+    var skills = null;
+    if (skillRaw) {
+      var topSkills = [];
+      if (Array.isArray(skillRaw.topSkills)) {
+        skillRaw.topSkills.forEach(function (it) {
+          if (!isPlainObject(it) || typeof it.id !== "string" || !it.id) return;
+          var avg = finiteOrNull(it.avg);
+          if (avg === null) return;
+          topSkills.push({ id: it.id, avg: avg });
+        });
+      }
+      skills = {
+        avgBySkill: normalizeTownNumericMap(skillRaw.avgBySkill) || {},
+        topSkills: topSkills,
+        avgRoleSkill: finiteOrNull(skillRaw.avgRoleSkill) === null ? 0 : finiteOrNull(skillRaw.avgRoleSkill),
+        avgSocial: finiteOrNull(skillRaw.avgSocial) === null ? 0 : finiteOrNull(skillRaw.avgSocial),
+        avgLearning: finiteOrNull(skillRaw.avgLearning) === null ? 0 : finiteOrNull(skillRaw.avgLearning),
+        maxLevel: finiteOrNull(skillRaw.maxLevel) === null ? 0 : finiteOrNull(skillRaw.maxLevel)
+      };
+    }
+    var stats = normalizeTownSocietyStats(stRaw);
+    return { memories: memories, relationships: relationships, skills: skills, stats: stats };
   }
 
   function normalizeTownForage(raw) {
@@ -2020,7 +2452,19 @@
       naturalDeaths: natural,
       starvationDeaths: starvation,
       oldAgeDeaths: oldAge,
-      maxGeneration: Math.max(0, Math.round(maxGen || 0))
+      maxGeneration: Math.max(0, Math.round(maxGen || 0)),
+      residentBirths: optInt(st.residentBirths),
+      residentDeaths: optInt(st.residentDeaths),
+      residentOldAgeDeaths: optInt(st.residentOldAgeDeaths),
+      marriages: optInt(st.marriages),
+      residentMaxGeneration: optInt(st.residentMaxGeneration),
+      memoriesRecorded: optInt(st.memoriesRecorded),
+      memoriesForgotten: optInt(st.memoriesForgotten),
+      friendshipsFormed: optInt(st.friendshipsFormed),
+      conflicts: optInt(st.conflicts),
+      skillLevelUps: optInt(st.skillLevelUps),
+      relationshipEdgesFormed: optInt(st.relationshipEdgesFormed),
+      relationshipEdgesPruned: optInt(st.relationshipEdgesPruned)
     };
   }
 
@@ -2102,6 +2546,8 @@
       stats: stats,
       forage: forage,
       residentTemperamentAvg: residentTemperamentAvg,
+      residentLifecycle: normalizeTownResidentLifecycle(raw.residentLifecycle),
+      society: normalizeTownSociety(raw.society),
       residents: residents
     };
   }
@@ -2516,7 +2962,19 @@
   }
 
   function chart2SeriesList(resourceKeys) {
-    if (isTownTrace()) return TOWN_EVENT_SERIES;
+    if (isTownTrace()) {
+      var list = TOWN_EVENT_SERIES.slice();
+      var caps = townCaps();
+      if (caps && caps.lifecycleStats) {
+        list.push(
+          { id: "residentBirths", label: "居民出生", color: "#86efac", defaultOn: false, field: "residentBirths" },
+          { id: "residentDeaths", label: "居民死亡", color: "#fda4af", defaultOn: false, field: "residentDeaths" },
+          { id: "residentOldAgeDeaths", label: "居民老死", color: "#c084fc", defaultOn: false, field: "residentOldAgeDeaths" },
+          { id: "marriages", label: "居民婚姻", color: "#f472b6", defaultOn: false, field: "marriages" }
+        );
+      }
+      return list;
+    }
     var list = [
       { id: "deaths", label: "累计死亡", color: "#ef4444", defaultOn: true },
       { id: "remaining", label: "资源剩余总量", color: "#22c55e", defaultOn: true },
@@ -2537,16 +2995,38 @@
     return state.trace ? chart2SeriesList(state.trace.resourceKeys) : [];
   }
 
+  function townCounter(st, soc, key) {
+    if (st && st[key] !== null && st[key] !== undefined) return st[key];
+    var ss = soc && soc.stats ? soc.stats : null;
+    if (ss && ss[key] !== null && ss[key] !== undefined) return ss[key];
+    return null;
+  }
+
   function computeTownSeriesData(samples) {
     var town = {
       wildlife: [], domestic: [], residents: [], totalAnimals: [],
       births: [], naturalDeaths: [], starvationDeaths: [], oldAgeDeaths: [], hunts: [], maxGeneration: [], meanGeneration: [],
+      lifecyclePopulation: [], ageChild: [], ageTeen: [], ageAdult: [], ageElder: [],
+      residentGenMean: [], residentGenMax: [], residentGenCumMax: [],
+      households: [], couples: [], pregnancies: [],
+      residentBirths: [], residentDeaths: [], residentOldAgeDeaths: [], marriages: [], residentMaxGeneration: [],
+      memoryTotal: [], memoriesRecorded: [], memoriesForgotten: [], memoryAvg: [], memoryMax: [], memoryCapacity: [], memoryImportance: [],
+      relEdges: [], relFriends: [], relCloseFriends: [], relRivals: [], relFormed: [], relPruned: [],
+      relAvgFamiliarity: [], relAvgTrust: [], relAvgAffection: [], relAvgConflict: [],
+      friendshipsFormed: [], conflicts: [],
+      skillAvgRole: [], skillAvgSocial: [], skillAvgLearning: [], skillMaxLevel: [], skillLevelUps: [],
       forageTotal: [], forageCapacity: [], forage: {},
       needs: {}, emotions: {}, temperament: {}
     };
     TOWN_NEED_KEYS.forEach(function (k) { town.needs[k] = []; });
     TOWN_EMOTION_KEYS.forEach(function (k) { town.emotions[k] = []; });
     TOWN_TEMPERAMENT_ORDER.forEach(function (k) { town.temperament[k] = []; });
+    var caps = {
+      lifecycle: false, society: false,
+      societyMemories: false, societyRelationships: false, societySkills: false,
+      lifecycleStats: false, societyStats: false,
+      residentLifecycle: false, residentSociety: false
+    };
     var biomeKeys = [];
     samples.forEach(function (s) {
       if (!s.forage || !s.forage.pools) return;
@@ -2559,6 +3039,8 @@
     samples.forEach(function (s) {
       var ac = s.animalCounts || {};
       var st = s.stats || {};
+      var soc = s.society || null;
+      var rl = s.residentLifecycle || null;
       town.wildlife.push(ac.wildlife);
       town.domestic.push(ac.domestic);
       town.residents.push(st.residents);
@@ -2593,6 +3075,74 @@
           town.forage[k].ratio.push(null);
         }
       });
+
+      // Resident lifecycle series (null for legacy town traces without the fields).
+      if (rl) caps.lifecycle = true;
+      var rlAge = rl ? rl.ageGroups : null;
+      var rlGen = rl ? rl.generations : null;
+      town.lifecyclePopulation.push(rl ? rl.population : null);
+      town.ageChild.push(rlAge ? rlAge.child : null);
+      town.ageTeen.push(rlAge ? rlAge.teen : null);
+      town.ageAdult.push(rlAge ? rlAge.adult : null);
+      town.ageElder.push(rlAge ? rlAge.elder : null);
+      town.residentGenMean.push(rlGen ? rlGen.mean : null);
+      town.residentGenMax.push(rlGen ? rlGen.max : null);
+      town.residentGenCumMax.push(rlGen ? rlGen.maxGeneration : null);
+      town.households.push(rl ? rl.households : null);
+      town.couples.push(rl ? rl.couples : null);
+      town.pregnancies.push(rl ? rl.pregnancies : null);
+      town.residentBirths.push(townCounter(st, soc, "residentBirths"));
+      town.residentDeaths.push(townCounter(st, soc, "residentDeaths"));
+      town.residentOldAgeDeaths.push(townCounter(st, soc, "residentOldAgeDeaths"));
+      town.marriages.push(townCounter(st, soc, "marriages"));
+      town.residentMaxGeneration.push(townCounter(st, soc, "residentMaxGeneration"));
+      ["residentBirths", "residentDeaths", "residentOldAgeDeaths", "marriages", "residentMaxGeneration"].forEach(function (k) {
+        if (townCounter(st, soc, k) !== null) caps.lifecycleStats = true;
+      });
+
+      // Society series (null for legacy town traces without the fields).
+      if (soc) caps.society = true;
+      var mem = soc ? soc.memories : null;
+      var rel = soc ? soc.relationships : null;
+      var sk = soc ? soc.skills : null;
+      if (mem) caps.societyMemories = true;
+      if (rel) caps.societyRelationships = true;
+      if (sk) caps.societySkills = true;
+      if (soc && soc.stats) caps.societyStats = true;
+      town.memoryTotal.push(mem ? mem.total : null);
+      town.memoryAvg.push(mem ? mem.avgPerResident : null);
+      town.memoryMax.push(mem ? mem.maxPerResident : null);
+      town.memoryCapacity.push(mem && mem.capacity !== null ? mem.capacity : null);
+      town.memoryImportance.push(mem ? mem.avgImportance : null);
+      town.memoriesRecorded.push(townCounter(st, soc, "memoriesRecorded"));
+      town.memoriesForgotten.push(townCounter(st, soc, "memoriesForgotten"));
+      town.relEdges.push(rel ? rel.edges : null);
+      town.relFriends.push(rel ? rel.friends : null);
+      town.relCloseFriends.push(rel ? rel.closeFriends : null);
+      town.relRivals.push(rel ? rel.rivals : null);
+      town.relAvgFamiliarity.push(rel ? rel.avgFamiliarity : null);
+      town.relAvgTrust.push(rel ? rel.avgTrust : null);
+      town.relAvgAffection.push(rel ? rel.avgAffection : null);
+      town.relAvgConflict.push(rel ? rel.avgConflict : null);
+      town.relFormed.push(townCounter(st, soc, "relationshipEdgesFormed"));
+      town.relPruned.push(townCounter(st, soc, "relationshipEdgesPruned"));
+      town.skillAvgRole.push(sk ? sk.avgRoleSkill : null);
+      town.skillAvgSocial.push(sk ? sk.avgSocial : null);
+      town.skillAvgLearning.push(sk ? sk.avgLearning : null);
+      town.skillMaxLevel.push(sk ? sk.maxLevel : null);
+      town.skillLevelUps.push(townCounter(st, soc, "skillLevelUps"));
+      town.friendshipsFormed.push(townCounter(st, soc, "friendshipsFormed"));
+      town.conflicts.push(townCounter(st, soc, "conflicts"));
+      ["memoriesRecorded", "memoriesForgotten", "friendshipsFormed", "conflicts", "skillLevelUps", "relationshipEdgesFormed", "relationshipEdgesPruned"].forEach(function (k) {
+        if (townCounter(st, soc, k) !== null) caps.societyStats = true;
+      });
+
+      if (Array.isArray(s.residents)) {
+        s.residents.forEach(function (r) {
+          if (r.hasLifecycle) caps.residentLifecycle = true;
+          if (r.hasSociety) caps.residentSociety = true;
+        });
+      }
     });
     var seriesData = {
       rabbit: [], boar: [], wolf: [], players: [],
@@ -2605,7 +3155,8 @@
       seriesData: seriesData,
       ecologySpaces: [],
       hasEcology: false,
-      townBiomes: biomeKeys
+      townBiomes: biomeKeys,
+      townCaps: caps
     };
   }
 
@@ -2672,6 +3223,46 @@
     };
   }
 
+  function townCaps() {
+    return state.trace && state.trace.townCaps ? state.trace.townCaps : null;
+  }
+  function townCapsSignature(caps) {
+    if (!caps) return "";
+    return ["lifecycle", "society", "societyMemories", "societyRelationships", "societySkills",
+      "lifecycleStats", "societyStats", "residentLifecycle", "residentSociety"].map(function (k) {
+      return caps[k] ? "1" : "0";
+    }).join("");
+  }
+  function isTownChartKey(key) { return TOWN_CHART_KEYS.indexOf(key) !== -1; }
+  function townChartCapKey(chartKey) {
+    if (chartKey === "life" || chartKey === "gen" || chartKey === "family") return "lifecycle";
+    if (chartKey === "memory" || chartKey === "memoryAvg") return "societyMemories";
+    if (chartKey === "relations" || chartKey === "relAvg") return "societyRelationships";
+    if (chartKey === "skills") return "societySkills";
+    return null;
+  }
+  function townChartCapAvailable(chartKey, caps) {
+    var cap = townChartCapKey(chartKey);
+    return !!(caps && cap && caps[cap]);
+  }
+  function ensureTownSeriesState() {
+    if (!state.townSeries || typeof state.townSeries !== "object") state.townSeries = {};
+    TOWN_CHART_KEYS.forEach(function (key) {
+      if (!state.townSeries[key]) state.townSeries[key] = {};
+      (TOWN_CHART_DEFS[key] || []).forEach(function (s) {
+        if (!Object.prototype.hasOwnProperty.call(state.townSeries[key], s.id)) {
+          state.townSeries[key][s.id] = s.defaultOn !== false;
+        }
+      });
+    });
+  }
+  function newChartHoverState() {
+    var out = {};
+    ["pop", "res", "band", "eco", "needs", "emotions"].forEach(function (k) { out[k] = null; });
+    TOWN_CHART_KEYS.forEach(function (k) { out[k] = null; });
+    return out;
+  }
+
   function applyTrace(parsed, sourceName) {
     stopPlayback(true);
     var meta = parsed.meta;
@@ -2693,6 +3284,7 @@
       ecologySpaces: derived.ecologySpaces,
       hasEcology: derived.hasEcology,
       townBiomes: derived.townBiomes || [],
+      townCaps: derived.townCaps || null,
       sourceName: sourceName || "—",
       ignored: parsed.ignored || 0
     };
@@ -2702,8 +3294,12 @@
     state.views = {};
     state.hoverEntityId = null;
     state.drag = null;
-    state.chartHover = { pop: null, res: null, band: null, eco: null, needs: null, emotions: null };
+    state.chartHover = newChartHoverState();
     state.chart2 = {};
+    state.townSeries = {};
+    ensureTownSeriesState();
+    state.residentHighlight = "all";
+    state.townChartsCollapsed = false;
     state.filters = trace.mode === "town"
       ? { residents: true, buildings: true, pois: true, regions: true }
       : { players: true, animals: true, resources: true, structures: true, other: true };
@@ -2741,6 +3337,7 @@
       trace.meta.days = maxDay;
     }
     var derived = computeSeriesData(trace.samples, trace.meta);
+    var oldCapsSig = townCapsSignature(trace.townCaps);
     var keysChanged = derived.resourceKeys.length !== trace.resourceKeys.length ||
       derived.resourceKeys.some(function (key, idx) { return trace.resourceKeys[idx] !== key; });
     var ecologyChanged = derived.hasEcology !== trace.hasEcology ||
@@ -2757,12 +3354,21 @@
     trace.ecologySpaces = derived.ecologySpaces;
     trace.hasEcology = derived.hasEcology;
     trace.townBiomes = derived.townBiomes || [];
+    trace.townCaps = derived.townCaps || null;
+    var capsChanged = oldCapsSig !== townCapsSignature(trace.townCaps);
+    ensureTownSeriesState();
     chart2SeriesList(derived.resourceKeys).forEach(function (s) {
       if (!Object.prototype.hasOwnProperty.call(state.chart2, s.id)) state.chart2[s.id] = s.defaultOn;
     });
     if (ecologyChanged) {
       setEcologyUiVisible(derived.hasEcology);
       renderEcoLegend();
+    }
+    if (capsChanged) {
+      updateTownDerivedVisibility();
+      buildFilters();
+      renderTownChartLegends();
+      keysChanged = true;
     }
     renderMetaChips();
     if (keysChanged) renderResToggles();
@@ -2775,6 +3381,9 @@
     if (state.chartHover.band !== null && state.chartHover.band > maxIdx) state.chartHover.band = null;
     if (state.chartHover.needs !== null && state.chartHover.needs > maxIdx) state.chartHover.needs = null;
     if (state.chartHover.emotions !== null && state.chartHover.emotions > maxIdx) state.chartHover.emotions = null;
+    TOWN_CHART_KEYS.forEach(function (key) {
+      if (state.chartHover[key] !== null && state.chartHover[key] > maxIdx) state.chartHover[key] = null;
+    });
     if (wasAtLatest) clearMapHover();
     renderAll();
   }
@@ -2854,10 +3463,14 @@
     state.index = 0;
     state.hoverEntityId = null;
     state.drag = null;
-    state.chartHover = { pop: null, res: null, band: null, eco: null, needs: null, emotions: null };
+    state.chartHover = newChartHoverState();
+    state.townSeries = {};
+    state.residentHighlight = "all";
+    state.townChartsCollapsed = false;
     chartGeom.eco = null;
     chartGeom.needs = null;
     chartGeom.emotions = null;
+    TOWN_CHART_KEYS.forEach(function (key) { chartGeom[key] = null; });
     setEcologyUiVisible(false);
     applyModeUi();
     hideAllTooltips();
@@ -3499,6 +4112,29 @@
       label.append(count);
       dom.filters.append(label);
     });
+    if (isTownTrace()) {
+      var opts = townHighlightOptions(townCaps());
+      if (opts.length > 1) {
+        var valid = opts.some(function (o) { return o.id === state.residentHighlight; });
+        if (!valid) state.residentHighlight = "all";
+        var hlLabel = el("label", "filter-chip town-highlight-label");
+        hlLabel.append(el("span", "", "居民高亮"));
+        var sel = document.createElement("select");
+        sel.id = "resident-highlight-select";
+        sel.className = "town-highlight-select";
+        sel.setAttribute("aria-label", "居民高亮筛选");
+        sel.setAttribute("aria-controls", "map-canvas");
+        opts.forEach(function (o) {
+          var opt = document.createElement("option");
+          opt.value = o.id;
+          opt.textContent = o.label;
+          if (o.id === state.residentHighlight) opt.selected = true;
+          sel.append(opt);
+        });
+        hlLabel.append(sel);
+        dom.filters.append(hlLabel);
+      }
+    }
   }
 
   // =====================================================================
@@ -3810,7 +4446,7 @@
     if (dom.mapHint) dom.mapHint.textContent = town ? "滚轮缩放 · 拖拽平移 · 悬停查看居民（动物为聚合统计）" : "滚轮缩放 · 拖拽平移 · 悬停查看实体";
     if (dom.bandTitle) dom.bandTitle.textContent = town ? "时段与天气时间带" : "季节与天气时间带";
     if (dom.popTitle) dom.popTitle.textContent = town ? "种群数量（野生 / 家养 / 居民）" : "种群与玩家";
-    if (dom.resTitle) dom.resTitle.textContent = town ? "累计出生、死亡与捕猎" : "累计死亡与资源存量";
+    if (dom.resTitle) dom.resTitle.textContent = town ? "累计出生、死亡、捕猎与居民事件" : "累计死亡与资源存量";
     if (dom.ecoTitle) dom.ecoTitle.textContent = town ? "觅食生物量与承载能力" : "植被与生态承载";
     if (dom.chartsSub) dom.chartsSub.textContent = town
       ? "悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样 · 小镇轨迹含聚合统计"
@@ -3822,6 +4458,8 @@
     if (dom.townEvolutionSection) dom.townEvolutionSection.classList.toggle("hidden", !town);
     if (dom.townNeedsSection) dom.townNeedsSection.classList.toggle("hidden", !town);
     if (dom.townForageSection) dom.townForageSection.classList.toggle("hidden", !town);
+    if (dom.townLifecycleSection) dom.townLifecycleSection.classList.toggle("hidden", !town);
+    if (dom.townSocietySection) dom.townSocietySection.classList.toggle("hidden", !town);
     if (dom.needsBlock) dom.needsBlock.classList.toggle("hidden", !town);
     if (dom.emotionsBlock) dom.emotionsBlock.classList.toggle("hidden", !town);
     if (town) {
@@ -3829,6 +4467,113 @@
       if (dom.ecoBlock) dom.ecoBlock.classList.remove("hidden");
     }
     if (!town && dom.ecologySection) dom.ecologySection.classList.add("hidden");
+    updateTownDerivedVisibility();
+  }
+
+  function townHighlightOptions(caps) {
+    var opts = [{ id: "all", label: TOWN_HIGHLIGHT_LABELS.all }];
+    if (caps && caps.residentLifecycle) {
+      opts.push({ id: "young", label: TOWN_HIGHLIGHT_LABELS.young });
+      opts.push({ id: "elder", label: TOWN_HIGHLIGHT_LABELS.elder });
+      opts.push({ id: "married", label: TOWN_HIGHLIGHT_LABELS.married });
+    }
+    if (caps && caps.residentSociety) {
+      opts.push({ id: "highSkill", label: TOWN_HIGHLIGHT_LABELS.highSkill });
+      opts.push({ id: "social", label: TOWN_HIGHLIGHT_LABELS.social });
+    }
+    return opts;
+  }
+  function residentHighlightState(residents) {
+    var mode = state.residentHighlight || "all";
+    var opts = townHighlightOptions(townCaps());
+    var valid = opts.some(function (o) { return o.id === mode; });
+    if (!valid) { mode = "all"; state.residentHighlight = "all"; }
+    var matched = null;
+    var count = 0;
+    var list = Array.isArray(residents) ? residents : [];
+    if (mode === "all") {
+      count = list.length;
+    } else {
+      matched = new Set();
+      if (mode === "young" || mode === "elder" || mode === "married") {
+        list.forEach(function (r) {
+          var ok = false;
+          if (mode === "young") ok = r.ageGroup === "child" || r.ageGroup === "teen";
+          else if (mode === "elder") ok = r.ageGroup === "elder";
+          else if (mode === "married") ok = r.hasLifecycle && !!r.spouseId;
+          if (ok) { matched.add(r.id); count += 1; }
+        });
+      } else if (mode === "highSkill") {
+        var scored = [];
+        list.forEach(function (r) {
+          var score = 0;
+          if (r.topSkill && Number.isFinite(r.topSkill.level)) score = Math.max(score, r.topSkill.level);
+          if (Number.isFinite(r.roleSkill)) score = Math.max(score, r.roleSkill);
+          if (Number.isFinite(r.socialSkill)) score = Math.max(score, r.socialSkill);
+          if (score > 0) scored.push({ id: r.id, score: score });
+        });
+        scored.sort(function (a, b) { return b.score - a.score || (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)); });
+        scored.slice(0, 10).forEach(function (x) { matched.add(x.id); count += 1; });
+      } else if (mode === "social") {
+        list.forEach(function (r) {
+          if (r.hasSociety && Number.isFinite(r.friendCount) && r.friendCount >= 4) {
+            matched.add(r.id);
+            count += 1;
+          }
+        });
+      }
+    }
+    var label = TOWN_HIGHLIGHT_LABELS[mode] || TOWN_HIGHLIGHT_LABELS.all;
+    return { mode: mode, label: label, matched: matched, count: count };
+  }
+
+  function updateTownDerivedVisibility() {
+    var town = isTownTrace();
+    var caps = town ? townCaps() : null;
+    var hasLifecycle = !!(town && caps && caps.lifecycle);
+    var hasSociety = !!(town && caps && (caps.society || caps.societyMemories || caps.societyRelationships || caps.societySkills));
+    if (dom.townLifecycleSection) dom.townLifecycleSection.classList.toggle("hidden", !hasLifecycle);
+    if (dom.townSocietySection) dom.townSocietySection.classList.toggle("hidden", !hasSociety);
+    var hasLifecycleCharts = !!(town && caps && caps.lifecycle);
+    var hasSocietyCharts = !!(town && caps && (caps.societyMemories || caps.societyRelationships || caps.societySkills));
+    if (dom.townLifecycleChartsWrap) dom.townLifecycleChartsWrap.classList.toggle("hidden", !hasLifecycleCharts);
+    if (dom.townSocietyChartsWrap) dom.townSocietyChartsWrap.classList.toggle("hidden", !hasSocietyCharts);
+    var anyCharts = hasLifecycleCharts || hasSocietyCharts;
+    if (dom.townSocietyCharts) dom.townSocietyCharts.classList.toggle("hidden", !anyCharts);
+    if (dom.townSocietyCharts) {
+      var blocks = dom.townSocietyCharts.querySelectorAll("[data-town-cap]");
+      for (var i = 0; i < blocks.length; i += 1) {
+        var capKey = blocks[i].dataset.townCap;
+        var visible = !!(town && caps && caps[capKey]);
+        blocks[i].classList.toggle("hidden", !visible);
+      }
+    }
+    syncTownChartsCollapseUi();
+  }
+
+  function syncTownChartsCollapseUi() {
+    var collapsed = !!state.townChartsCollapsed;
+    if (dom.townSocietyBody) dom.townSocietyBody.classList.toggle("hidden", collapsed);
+    if (dom.townSocietyToggle) {
+      dom.townSocietyToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      dom.townSocietyToggle.textContent = collapsed ? "展开" : "收起";
+      dom.townSocietyToggle.setAttribute("aria-label", collapsed ? "展开居民与社会图表" : "收起居民与社会图表");
+    }
+  }
+
+  function setTownChartsCollapsed(collapsed) {
+    state.townChartsCollapsed = !!collapsed;
+    syncTownChartsCollapseUi();
+    if (!state.trace || !isTownTrace()) return;
+    if (state.townChartsCollapsed) {
+      TOWN_CHART_KEYS.forEach(function (key) {
+        state.chartHover[key] = null;
+        var parts = dom.townCharts[key];
+        if (parts) hideTipEl(parts.tip);
+      });
+    } else {
+      renderCanvases();
+    }
   }
 
   function buildNeedsEmotionLegends() {
@@ -3846,6 +4591,7 @@
     buildPopLegend();
     buildBandLegend();
     buildNeedsEmotionLegends();
+    renderTownChartLegends();
   }
 
   // =====================================================================
@@ -3928,11 +4674,14 @@
     ctx.lineWidth = 0.9;
     ctx.stroke();
   }
-  function drawTownResidentMarker(ctx, res, sx, sy, r) {
+  function drawTownResidentMarker(ctx, res, sx, sy, r, opts) {
+    opts = opts || {};
+    var dimmed = !!opts.dimmed;
+    var alpha = dimmed ? 0.2 : 1;
     var color = TOWN_ROLE_COLORS[res.role] || "#94a3b8";
     var ring = TOWN_ACTIVITY_RING[res.activity] || "#64748b";
     ctx.save();
-    if (res.indoor) ctx.globalAlpha = 0.8;
+    ctx.globalAlpha = alpha * (res.indoor ? 0.8 : 1);
     ctx.beginPath();
     ctx.arc(sx, sy, r + Math.max(1.2, r * 0.32), 0, Math.PI * 2);
     ctx.strokeStyle = ring;
@@ -3952,6 +4701,16 @@
       ctx.fill();
     }
     ctx.restore();
+    if (opts.highlightRing && !dimmed) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(253,224,71,0.9)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + Math.max(2.2, r * 0.62), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (dimmed) return;
     if (res.brain === "ai") drawTownStar(ctx, sx + r * 0.95, sy - r * 0.95, Math.max(2, r * 0.5));
     if (res.activity === "sleeping" && r >= 3.4) {
       ctx.font = "700 " + Math.round(clamp(r * 1.7, 8, 11)) + "px " + FONT_STACK;
@@ -4103,7 +4862,25 @@
     if (isTownTrace()) {
       var residents = sample.residents || [];
       parts.push("小镇地图：" + def.name + "，" + def.width + "×" + def.height + " 格，缩放 " + view.zoom.toFixed(1) + "×。");
-      parts.push("当前显示居民 " + (state.filters.residents ? residents.length : 0) + " 人（共 " + residents.length + " 人）；动物仅有聚合统计。");
+      parts.push("当前显示居民 " + (state.filters.residents ? residents.length : 0) + " 人（共 " + residents.length + " 人）；");
+      var rl = sample.residentLifecycle;
+      if (rl) {
+        var ag = rl.ageGroups || {};
+        parts.push("年龄结构 儿童 " + (ag.child || 0) + "、青少年 " + (ag.teen || 0) + "、成年 " + (ag.adult || 0) +
+          "、老年 " + (ag.elder || 0) + "；家庭 " + fmtValue(rl.households) + " 户、" + fmtValue(rl.couples) +
+          " 对夫妻、" + fmtValue(rl.pregnancies) + " 人怀孕；居民最高世代 G" + fmtValue(rl.generations ? rl.generations.max : null) + "。");
+      }
+      var soc = sample.society;
+      if (soc) {
+        if (soc.memories) parts.push("记忆 " + fmtValue(soc.memories.total) + " 条（人均 " + fmtValue(soc.memories.avgPerResident) + "）；");
+        if (soc.relationships) parts.push("关系边 " + fmtValue(soc.relationships.edges) + "（好友 " + fmtValue(soc.relationships.friends) + "、对手 " + fmtValue(soc.relationships.rivals) + "）；");
+        if (soc.skills) parts.push("角色技能均值 " + fmtValue(soc.skills.avgRoleSkill) + "、最高等级 " + fmtValue(soc.skills.maxLevel) + "；");
+      }
+      var hl = residentHighlightState(residents);
+      if (hl.mode !== "all") {
+        parts.push("居民高亮：" + hl.label + "，匹配 " + hl.count + " / " + residents.length + " 人；");
+      }
+      parts.push("动物仅有聚合统计。");
     } else {
       parts.push("区域地图：" + def.name + "，" + def.width + "×" + def.height + " 格，缩放 " + view.zoom.toFixed(1) + "×。");
       parts.push("当前显示 " + state.mapRenderList.length + " 个实体。");
@@ -4157,6 +4934,7 @@
 
     // Resident markers (only residents have positions in town traces)
     var residents = sample.residents || [];
+    var highlightState = residentHighlightState(residents);
     var rBase = clamp(tilePx * 0.46, 2.0, 7.0);
     var items = [];
     for (var ri = 0; ri < residents.length; ri += 1) {
@@ -4172,7 +4950,8 @@
         brain: res.brain, placeId: res.placeId, indoor: res.indoor,
         needs: res.needs, emotions: res.emotions, _res: res
       };
-      items.push({ e: ent, res: res, grp: "residents", sx: sx, sy: sy, r: Math.max(2, rBase), priority: 50 });
+      var matched = highlightState.mode === "all" || !highlightState.matched || highlightState.matched.has(res.id);
+      items.push({ e: ent, res: res, grp: "residents", sx: sx, sy: sy, r: Math.max(2, rBase), priority: 50, matched: matched });
     }
     var hoveredId = state.hoverEntityId;
     var hoveredStillVisible = false;
@@ -4180,7 +4959,11 @@
       var it = items[i];
       var isHover = hoveredId !== null && it.e.id === hoveredId;
       if (isHover) hoveredStillVisible = true;
-      drawTownResidentMarker(ctx, it.res, it.sx, it.sy, it.r);
+      var dimmed = highlightState.mode !== "all" && !it.matched && !isHover;
+      drawTownResidentMarker(ctx, it.res, it.sx, it.sy, it.r, {
+        dimmed: dimmed,
+        highlightRing: highlightState.mode !== "all" && !!it.matched
+      });
       if (isHover) {
         ctx.save();
         ctx.strokeStyle = "rgba(253,224,71,0.32)";
@@ -4392,6 +5175,10 @@
     hideTipEl(dom.ecoTip);
     hideTipEl(dom.needsTip);
     hideTipEl(dom.emotionsTip);
+    TOWN_CHART_KEYS.forEach(function (key) {
+      var parts = dom.townCharts[key];
+      if (parts) hideTipEl(parts.tip);
+    });
   }
   function hideMapTooltip() { hideTipEl(dom.mapTooltip); }
   function clearMapHover() {
@@ -4415,20 +5202,58 @@
     row.append(el("span", "tip-k", key), el("span", "tip-v", value));
     return row;
   }
+  function townResidentName(id) {
+    if (!id) return "—";
+    var sample = currentSample();
+    if (sample && Array.isArray(sample.residents)) {
+      for (var i = 0; i < sample.residents.length; i += 1) {
+        if (sample.residents[i].id === id) return sample.residents[i].name + "（" + id + "）";
+      }
+    }
+    return String(id);
+  }
+
   function showTownResidentTooltip(ent, cx, cy) {
     var tip = dom.mapTooltip;
     clear(tip);
+    var r = ent._res || ent;
     var title = el("div", "tip-title");
     title.append(el("span", "", ent.name || ent.id), el("span", "tip-sub", ent.id));
     tip.append(title);
     var info = currentSpaceInfo();
     var render = info ? info.render : null;
     tip.append(tipRow("角色", TOWN_ROLE_ZH[ent.role] || ent.role || "—"));
+    if (r.hasLifecycle) {
+      var stageBits = [];
+      stageBits.push(TOWN_AGE_GROUP_ZH[r.ageGroup] || r.ageGroup || "—");
+      stageBits.push(TOWN_SEX_ZH[r.sex] || r.sex || "—");
+      if (r.ageDays !== null) stageBits.push(r.ageDays + " 天");
+      if (r.generation !== null) stageBits.push("第 " + r.generation + " 代");
+      tip.append(tipRow("生命阶段", stageBits.join(" · ")));
+      var famText = "配偶 " + (r.spouseId ? townResidentName(r.spouseId) : "无");
+      if (r.childrenCount !== null) famText += " · 子女 " + r.childrenCount + " 人";
+      tip.append(tipRow("家庭", famText));
+    }
     tip.append(tipRow("活动 / 目标", (TOWN_ACTIVITY_ZH[ent.activity] || ent.activity || "—") +
       (ent.goal ? " · " + (TOWN_GOAL_ZH[ent.goal] || ent.goal) : "") + (ent.indoor ? " · 室内" : " · 室外")));
     tip.append(tipRow("地点", render ? townPlaceName(render, ent.placeId) : (ent.placeId || "—")));
     tip.append(tipRow("大脑", ent.brain === "ai" ? "AI 外部大脑" : "BT 行为树"));
     tip.append(tipRow("坐标 x, y", "(" + fmtCoord(ent.x) + ", " + fmtCoord(ent.y) + ")"));
+    if (r.hasSociety) {
+      var mem = r.memoryCount !== null ? r.memoryCount : "—";
+      var rel = r.relationshipCount !== null ? r.relationshipCount : "—";
+      var fr = r.friendCount !== null ? r.friendCount : "—";
+      var rv = r.rivalCount !== null ? r.rivalCount : "—";
+      tip.append(tipRow("记忆 / 关系", "记忆 " + mem + " · 关系边 " + rel + "（友 " + fr + " / 敌 " + rv + "）"));
+      if (r.avgAffection !== null || r.avgTrust !== null) {
+        tip.append(tipRow("关系均值", "好感 " + fmtValue(r.avgAffection) + " · 信任 " + fmtValue(r.avgTrust)));
+      }
+      var skBits = [];
+      if (r.topSkill) skBits.push("最高 " + (TOWN_SKILL_ZH[r.topSkill.id] || r.topSkill.id) + " " + fmtValue(r.topSkill.level));
+      if (r.roleSkill !== null) skBits.push("角色 " + fmtValue(r.roleSkill));
+      if (r.socialSkill !== null) skBits.push("社交 " + fmtValue(r.socialSkill));
+      if (skBits.length > 0) tip.append(tipRow("技能", skBits.join(" · ")));
+    }
     if (ent.needs) {
       var nbits = TOWN_NEED_KEYS.map(function (k) {
         return TOWN_NEED_ZH[k] + " " + (Number.isFinite(ent.needs[k]) ? Math.round(ent.needs[k]) : "—");
@@ -4650,6 +5475,8 @@
     var clock = formatClock(sample.timeOfDay);
     var ac = sample.animalCounts || {};
     var st = sample.stats || {};
+    var rl = sample.residentLifecycle || null;
+    var soc = sample.society || null;
     dom.statsSub.textContent = "采样 #" + sample.sampleIndex + " · tick " + sample.tick + " · 第 " + sample.day + " 天 " +
       clock + " · " + (TOWN_PHASE_ZH[sample.phase] || sample.phase || "—");
 
@@ -4668,6 +5495,29 @@
       { k: "社交 / 用餐", v: fmtValue(st.socialEncounters) + " / " + fmtValue(st.meals), cls: "small" },
       { k: "性能", v: sample.msPerTick === null ? "—" : sample.msPerTick.toFixed(2) + " ms/tick", cls: "small" }
     ];
+    if (rl) {
+      var age = rl.ageGroups || {};
+      cards.push({ k: "年龄（幼/少/成/老）", v: [age.child, age.teen, age.adult, age.elder].map(function (v) { return fmtValue(v || 0); }).join(" / "), cls: "small" });
+      cards.push({ k: "性别（男 / 女）", v: fmtValue((rl.sex && rl.sex.male) || 0) + " / " + fmtValue((rl.sex && rl.sex.female) || 0), cls: "mono" });
+      cards.push({ k: "家庭（户 / 夫妻 / 孕）", v: fmtValue(rl.households) + " / " + fmtValue(rl.couples) + " / " + fmtValue(rl.pregnancies), cls: "small" });
+    }
+    if (st.residentBirths !== null || st.residentDeaths !== null || st.marriages !== null) {
+      var rd = fmtValue(st.residentDeaths);
+      if (st.residentOldAgeDeaths !== null) rd += "（老死 " + fmtValue(st.residentOldAgeDeaths) + "）";
+      cards.push({ k: "居民出生 / 死亡", v: fmtValue(st.residentBirths) + " / " + rd, cls: "small" });
+      var mm = fmtValue(st.marriages);
+      if (st.residentMaxGeneration !== null) mm += " · 最高 G" + fmtValue(st.residentMaxGeneration);
+      cards.push({ k: "居民婚姻 / 世代", v: mm, cls: "small" });
+    }
+    if (soc && soc.memories) {
+      cards.push({ k: "记忆（总 / 人均）", v: fmtValue(soc.memories.total) + " / " + fmtValue(soc.memories.avgPerResident), cls: "small" });
+    }
+    if (soc && soc.relationships) {
+      cards.push({ k: "关系边（友 / 敌）", v: fmtValue(soc.relationships.edges) + "（" + fmtValue(soc.relationships.friends) + " / " + fmtValue(soc.relationships.rivals) + "）", cls: "small" });
+    }
+    if (soc && soc.skills) {
+      cards.push({ k: "技能（角色 / 社交 / 最高）", v: fmtValue(soc.skills.avgRoleSkill) + " / " + fmtValue(soc.skills.avgSocial) + " / " + fmtValue(soc.skills.maxLevel), cls: "small" });
+    }
     dom.statCards.replaceChildren.apply(dom.statCards, cards.map(function (c) {
       var card = el("div", "stat-card");
       card.append(el("div", "stat-k", c.k), el("div", "stat-v " + c.cls, c.v));
@@ -4867,6 +5717,294 @@
         dom.townForage.append(row);
       });
     }
+
+    if (dom.townLifecycle) {
+      if (townCaps() && townCaps().lifecycle) renderTownLifecycle(sample);
+      else clear(dom.townLifecycle);
+    }
+    if (dom.townSociety) {
+      if (townCaps() && townCaps().society) renderTownSociety(sample);
+      else clear(dom.townSociety);
+    }
+  }
+
+  function townChip(text, value) {
+    var chip = el("span", "count-chip");
+    chip.append(document.createTextNode(text + " "), el("b", "", value));
+    return chip;
+  }
+
+  function renderTownLifecycle(sample) {
+    if (!dom.townLifecycle) return;
+    clear(dom.townLifecycle);
+    var rl = sample.residentLifecycle;
+    if (!rl) {
+      dom.townLifecycle.append(el("div", "placeholder", "当前采样无居民生命周期数据（旧格式轨迹）"));
+      return;
+    }
+    var st = sample.stats || {};
+    var soc = sample.society || null;
+    var age = rl.ageGroups || {};
+    var sex = rl.sex || {};
+    var totalAge = (age.child || 0) + (age.teen || 0) + (age.adult || 0) + (age.elder || 0);
+    var pop = Number.isFinite(rl.population) ? rl.population : totalAge;
+    var topLine = el("div", "town-chip-line");
+    topLine.append(
+      townChip("人口", fmtValue(pop)),
+      townChip("家庭户", fmtValue(rl.households)),
+      townChip("夫妻", fmtValue(rl.couples)),
+      townChip("怀孕", fmtValue(rl.pregnancies))
+    );
+    dom.townLifecycle.append(el("div", "town-subhead", "居民人口与家庭"), topLine);
+
+    var maxAge = 1;
+    TOWN_AGE_GROUP_ORDER.forEach(function (k) { maxAge = Math.max(maxAge, age[k] || 0); });
+    TOWN_AGE_GROUP_ORDER.forEach(function (k) {
+      var count = age[k] || 0;
+      var pct = pop > 0 ? Math.round((count / pop) * 100) : 0;
+      var row = el("div", "res-row");
+      row.append(el("div", "res-name", TOWN_AGE_GROUP_ZH[k] || k));
+      var bar = el("div", "res-bar");
+      var fill = el("div", "res-bar-fill");
+      fill.style.width = Math.round((count / maxAge) * 100) + "%";
+      fill.style.background = TOWN_AGE_GROUP_ORDER.indexOf(k) === 3 ? "linear-gradient(90deg,#7c3aed,#c084fc)" : "";
+      bar.append(fill);
+      row.append(bar, el("div", "res-val", fmtValue(count) + " · " + pct + "%"));
+      row.title = (TOWN_AGE_GROUP_ZH[k] || k) + " " + count + " 人（" + pct + "%）";
+      dom.townLifecycle.append(row);
+    });
+
+    var male = Number.isFinite(sex.male) ? sex.male : 0;
+    var female = Number.isFinite(sex.female) ? sex.female : 0;
+    var sexTotal = male + female;
+    var sexLine = el("div", "town-chip-line");
+    sexLine.append(
+      townChip("男", fmtValue(male) + (sexTotal > 0 ? "（" + Math.round(male / sexTotal * 100) + "%）" : "")),
+      townChip("女", fmtValue(female) + (sexTotal > 0 ? "（" + Math.round(female / sexTotal * 100) + "%）" : ""))
+    );
+    dom.townLifecycle.append(el("div", "town-subhead", "性别分布"), sexLine);
+    if (sexTotal > 0) {
+      var split = el("div", "town-split-bar");
+      split.setAttribute("role", "img");
+      split.setAttribute("aria-label", "性别比例：男 " + male + "，女 " + female);
+      var sm = el("div", "town-split-male");
+      sm.style.width = Math.round((male / sexTotal) * 100) + "%";
+      var sf = el("div", "town-split-female");
+      sf.style.width = Math.round((female / sexTotal) * 100) + "%";
+      split.append(sm, sf);
+      dom.townLifecycle.append(split);
+    }
+
+    var gen = rl.generations || {};
+    var genCounts = gen.counts || {};
+    var genKeys = Object.keys(genCounts).filter(function (k) { return (genCounts[k] || 0) > 0; })
+      .sort(function (a, b) { return Number(a) - Number(b); });
+    var genHead = "居民世代 · 均值 " + (Number.isFinite(gen.mean) ? gen.mean.toFixed(2) : "—") +
+      " · 当前范围 G" + fmtValue(gen.min) + "–G" + fmtValue(gen.max) +
+      " · 累计最高 G" + fmtValue(gen.maxGeneration);
+    dom.townLifecycle.append(el("div", "town-subhead", genHead));
+    if (genKeys.length === 0) {
+      dom.townLifecycle.append(el("div", "placeholder", "无居民世代分布数据"));
+    } else {
+      var maxGenCount = 1;
+      genKeys.forEach(function (k) { maxGenCount = Math.max(maxGenCount, genCounts[k] || 0); });
+      genKeys.forEach(function (k) {
+        var gc = genCounts[k] || 0;
+        var row = el("div", "town-gen-row");
+        row.append(el("span", "gen-k", "G" + k));
+        var bar = el("div", "res-bar");
+        var fill = el("div", "res-bar-fill");
+        fill.style.width = Math.round((gc / maxGenCount) * 100) + "%";
+        bar.append(fill);
+        row.append(bar, el("span", "gen-v", fmtValue(gc)));
+        row.title = "居民第 " + k + " 代 · " + gc + " 人";
+        dom.townLifecycle.append(row);
+      });
+    }
+
+    var counters = [];
+    if (st.residentBirths !== null) counters.push(townChip("居民出生", fmtValue(st.residentBirths)));
+    if (st.residentDeaths !== null) {
+      var deathText = fmtValue(st.residentDeaths);
+      if (st.residentOldAgeDeaths !== null) deathText += "（老死 " + fmtValue(st.residentOldAgeDeaths) + "）";
+      counters.push(townChip("居民死亡", deathText));
+    }
+    if (st.marriages !== null) counters.push(townChip("婚姻", fmtValue(st.marriages)));
+    if (st.residentMaxGeneration !== null) counters.push(townChip("居民最高世代", "G" + fmtValue(st.residentMaxGeneration)));
+    if (counters.length > 0) {
+      var counterLine = el("div", "town-chip-line");
+      counters.forEach(function (c) { counterLine.append(c); });
+      dom.townLifecycle.append(el("div", "town-subhead", "居民累计事件（TownStats）"), counterLine);
+    }
+
+    var missing = Array.isArray(rl.missingWorkerRoles) ? rl.missingWorkerRoles : [];
+    if (missing.length > 0) {
+      var alert = el("div", "town-alert", "⚠ 缺员职业：" + missing.map(function (r) { return TOWN_ROLE_ZH[r] || r; }).join("、") + "（目标岗位无人在岗）");
+      alert.setAttribute("role", "note");
+      dom.townLifecycle.append(alert);
+    } else {
+      var okNote = el("div", "town-ok", "✓ 设岗工人角色均有人在岗（missingWorkerRoles 为空）");
+      okNote.setAttribute("role", "note");
+      dom.townLifecycle.append(okNote);
+    }
+    dom.townLifecycle.append(el("div", "town-subhead", "职业分布（当前 / 目标）"));
+    var occ = rl.occupations || {};
+    var target = rl.targetOccupations || {};
+    var roleKeys = Object.keys(TOWN_ROLE_ZH).filter(function (r) {
+      return (occ[r] || 0) > 0 || (target[r] || 0) > 0;
+    });
+    Object.keys(occ).forEach(function (r) { if (roleKeys.indexOf(r) === -1 && occ[r] > 0) roleKeys.push(r); });
+    var occLine = el("div", "town-chip-line");
+    roleKeys.forEach(function (r) {
+      var cur = occ[r] || 0;
+      var tgt = target[r];
+      var text = (TOWN_ROLE_ZH[r] || r) + " " + cur;
+      if (Number.isFinite(tgt) && tgt > 0) text += "/" + tgt;
+      var chip = townChip("", text);
+      if (missing.indexOf(r) !== -1) chip.style.borderColor = "rgba(245,158,11,0.7)";
+      occLine.append(chip);
+    });
+    if (roleKeys.length === 0) occLine.append(el("span", "placeholder", "无职业数据"));
+    dom.townLifecycle.append(occLine);
+  }
+
+  function societyCounter(sample, key) {
+    var st = sample.stats || {};
+    var soc = sample.society || null;
+    return townCounter(st, soc, key);
+  }
+
+  function renderTownSociety(sample) {
+    if (!dom.townSociety) return;
+    clear(dom.townSociety);
+    var soc = sample.society;
+    if (!soc) {
+      dom.townSociety.append(el("div", "placeholder", "当前采样无社会记忆/关系/技能数据（旧格式轨迹）"));
+      return;
+    }
+    var any = false;
+
+    if (soc.memories) {
+      any = true;
+      var mem = soc.memories;
+      dom.townSociety.append(el("div", "town-subhead", "长期记忆（ResidentMemory · 人均容量上限 " + fmtValue(mem.capacity) + "）"));
+      var memLine = el("div", "town-chip-line");
+      memLine.append(
+        townChip("记忆总数", fmtValue(mem.total)),
+        townChip("人均", fmtValue(mem.avgPerResident)),
+        townChip("峰值 / 人", fmtValue(mem.maxPerResident)),
+        townChip("平均重要性", fmtValue(mem.avgImportance))
+      );
+      var recorded = societyCounter(sample, "memoriesRecorded");
+      var forgotten = societyCounter(sample, "memoriesForgotten");
+      if (recorded !== null) memLine.append(townChip("累计记录", fmtValue(recorded)));
+      if (forgotten !== null) memLine.append(townChip("累计遗忘", fmtValue(forgotten)));
+      dom.townSociety.append(memLine);
+      var kinds = mem.kinds || {};
+      var kindKeys = Object.keys(kinds).filter(function (k) { return (kinds[k] || 0) > 0; })
+        .sort(function (a, b) { return (kinds[b] || 0) - (kinds[a] || 0); });
+      var kindLine = el("div", "town-chip-line");
+      kindKeys.forEach(function (k) {
+        kindLine.append(townChip(TOWN_MEMORY_KIND_ZH[k] || k, fmtValue(kinds[k])));
+      });
+      if (kindKeys.length === 0) kindLine.append(el("span", "placeholder", "无记忆类型统计"));
+      dom.townSociety.append(el("div", "town-subhead", "记忆类型（kinds）"), kindLine);
+    }
+
+    if (soc.relationships) {
+      any = true;
+      var rel = soc.relationships;
+      dom.townSociety.append(el("div", "town-subhead", "动态关系（ResidentRelationships · 有向边）"));
+      var relLine = el("div", "town-chip-line");
+      var relPeak = fmtValue(rel.maxPerResident);
+      if (rel.maxEdges !== null) relPeak += " / " + fmtValue(rel.maxEdges);
+      relLine.append(
+        townChip("关系边", fmtValue(rel.edges)),
+        townChip("人均", fmtValue(rel.avgPerResident)),
+        townChip("峰值 / 上限", relPeak),
+        townChip("好友", fmtValue(rel.friends)),
+        townChip("密友", fmtValue(rel.closeFriends)),
+        townChip("对手", fmtValue(rel.rivals))
+      );
+      var formed = societyCounter(sample, "relationshipEdgesFormed");
+      var pruned = societyCounter(sample, "relationshipEdgesPruned");
+      var friendships = societyCounter(sample, "friendshipsFormed");
+      var conflicts = societyCounter(sample, "conflicts");
+      if (formed !== null) relLine.append(townChip("新边", fmtValue(formed)));
+      if (pruned !== null) relLine.append(townChip("裁剪", fmtValue(pruned)));
+      if (friendships !== null) relLine.append(townChip("结友事件", fmtValue(friendships)));
+      if (conflicts !== null) relLine.append(townChip("冲突", fmtValue(conflicts)));
+      dom.townSociety.append(relLine);
+      var avgGrid = el("div", "town-meter-grid");
+      var relMeters = [
+        ["熟悉度", rel.avgFamiliarity, "#93c5fd"],
+        ["信任", rel.avgTrust, "#4ade80"],
+        ["好感", rel.avgAffection, "#f472b6"],
+        ["冲突", rel.avgConflict, "#f87171"]
+      ];
+      relMeters.forEach(function (m) {
+        var col = el("div");
+        var label = el("div", "town-meter-label");
+        label.append(el("span", "", m[0]), el("b", "", fmtValue(m[1])));
+        var bar = el("div", "res-bar");
+        var fill = el("div", "res-bar-fill");
+        fill.style.width = Math.round(clamp(Number.isFinite(m[1]) ? m[1] : 0, 0, 100)) + "%";
+        fill.style.background = m[2];
+        bar.append(fill);
+        col.append(label, bar);
+        avgGrid.append(col);
+      });
+      dom.townSociety.append(el("div", "town-subhead", "关系均值（0..100）"), avgGrid);
+    }
+
+    if (soc.skills) {
+      any = true;
+      var sk = soc.skills;
+      var avgBySkill = sk.avgBySkill || {};
+      var vals = Object.keys(avgBySkill).map(function (k) { return avgBySkill[k]; })
+        .filter(function (v) { return Number.isFinite(v); });
+      var overall = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : null;
+      dom.townSociety.append(el("div", "town-subhead", "技能成长（ResidentSkills · 等级 0..100）"));
+      var skLine = el("div", "town-chip-line");
+      skLine.append(
+        townChip("全技能均值", overall === null ? "—" : fmtValue(overall)),
+        townChip("角色主技能均值", fmtValue(sk.avgRoleSkill)),
+        townChip("社交", fmtValue(sk.avgSocial)),
+        townChip("学习", fmtValue(sk.avgLearning)),
+        townChip("最高等级", fmtValue(sk.maxLevel))
+      );
+      var ups = societyCounter(sample, "skillLevelUps");
+      if (ups !== null) skLine.append(townChip("累计升级", fmtValue(ups)));
+      dom.townSociety.append(skLine);
+      var top = Array.isArray(sk.topSkills) ? sk.topSkills.slice() : [];
+      if (top.length === 0) {
+        top = Object.keys(avgBySkill).filter(function (id) { return Number.isFinite(avgBySkill[id]); })
+          .map(function (id) { return { id: id, avg: avgBySkill[id] }; })
+          .sort(function (a, b) { return b.avg - a.avg || TOWN_SKILL_IDS.indexOf(a.id) - TOWN_SKILL_IDS.indexOf(b.id); })
+          .slice(0, 5);
+      }
+      dom.townSociety.append(el("div", "town-subhead", "高技能均值（topSkills）"));
+      if (top.length === 0) {
+        dom.townSociety.append(el("div", "placeholder", "无技能数据"));
+      } else {
+        var maxTop = 1;
+        top.forEach(function (t) { maxTop = Math.max(maxTop, t.avg || 0); });
+        top.forEach(function (t) {
+          var avg = Number.isFinite(t.avg) ? t.avg : 0;
+          var row = el("div", "res-row");
+          row.append(el("div", "res-name", TOWN_SKILL_ZH[t.id] || t.id));
+          var bar = el("div", "res-bar");
+          var fill = el("div", "res-bar-fill");
+          fill.style.width = Math.round(clamp(avg / maxTop, 0, 1) * 100) + "%";
+          bar.append(fill);
+          row.append(bar, el("div", "res-val", fmtValue(avg)));
+          row.title = (TOWN_SKILL_ZH[t.id] || t.id) + " · 人均等级 " + fmtValue(avg);
+          dom.townSociety.append(row);
+        });
+      }
+    }
+
+    if (!any) dom.townSociety.append(el("div", "placeholder", "当前采样无有效社会数据"));
   }
 
   function renderStats() {
@@ -5041,10 +6179,51 @@
     if (series.resource) return data.res[series.resource] || [];
     return [];
   }
+  function townChartSeriesDefs(chartKey) {
+    if (!isTownChartKey(chartKey)) return [];
+    return TOWN_CHART_DEFS[chartKey] || [];
+  }
+  function renderTownChartLegends() {
+    if (!dom.townCharts) return;
+    TOWN_CHART_KEYS.forEach(function (key) {
+      var parts = dom.townCharts[key];
+      if (!parts || !parts.legend) return;
+      clear(parts.legend);
+      if (!isTownTrace()) return;
+      var defs = townChartSeriesDefs(key);
+      var toggles = state.townSeries[key] || {};
+      defs.forEach(function (s) {
+        var btn = el("button", "toggle-chip");
+        btn.type = "button";
+        btn.dataset.townChart = key;
+        btn.dataset.townSeries = s.id;
+        var on = Object.prototype.hasOwnProperty.call(toggles, s.id) ? toggles[s.id] : s.defaultOn !== false;
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        var dot = el("span", "toggle-dot");
+        dot.style.background = s.color;
+        btn.append(dot, el("span", "", s.label));
+        parts.legend.append(btn);
+      });
+    });
+  }
   function activeSeriesFor(chartKey) {
     if (!state.trace) return [];
     var town = isTownTrace();
     var townData = town ? state.trace.seriesData.town : null;
+    if (isTownChartKey(chartKey)) {
+      if (!town) return [];
+      var caps = townCaps();
+      if (!townChartCapAvailable(chartKey, caps)) return [];
+      var toggles = state.townSeries[chartKey] || {};
+      return townChartSeriesDefs(chartKey).map(function (s) {
+        var on = Object.prototype.hasOwnProperty.call(toggles, s.id) ? toggles[s.id] : s.defaultOn !== false;
+        if (!on) return null;
+        return {
+          id: s.id, label: s.label, color: s.color, dashed: !!s.dashed,
+          values: townData && townData[s.id] ? townData[s.id] : []
+        };
+      }).filter(function (s) { return !!s; });
+    }
     if (chartKey === "pop") {
       if (town) {
         return TOWN_POP_SERIES.map(function (s) {
@@ -5094,10 +6273,24 @@
     if (chartKey === "res") return { canvas: dom.resCanvas, wrap: dom.resWrap, tip: dom.resTip };
     if (chartKey === "needs") return { canvas: dom.needsCanvas, wrap: dom.needsWrap, tip: dom.needsTip };
     if (chartKey === "emotions") return { canvas: dom.emotionsCanvas, wrap: dom.emotionsWrap, tip: dom.emotionsTip };
+    if (isTownChartKey(chartKey)) {
+      var parts = dom.townCharts[chartKey];
+      return parts ? { canvas: parts.canvas, wrap: parts.wrap, tip: parts.tip } : { canvas: null, wrap: null, tip: null };
+    }
     return { canvas: dom.ecoCanvas, wrap: dom.ecoWrap, tip: dom.ecoTip };
   }
   function drawChart(chartKey) {
     if (!state.trace) return;
+    if (isTownChartKey(chartKey)) {
+      if (!isTownTrace() || !townChartCapAvailable(chartKey, townCaps())) {
+        chartGeom[chartKey] = null;
+        return;
+      }
+      if (dom.townSocietyBody && dom.townSocietyBody.classList.contains("hidden")) {
+        chartGeom[chartKey] = null;
+        return;
+      }
+    }
     if (chartKey === "eco" && !isTownTrace() && !state.trace.hasEcology) {
       chartGeom[chartKey] = null;
       return;
@@ -5108,9 +6301,9 @@
     }
     var target = chartTarget(chartKey);
     var canvas = target.canvas;
-    if (!canvas) return;
+    if (!canvas) { chartGeom[chartKey] = null; return; }
     var sized = ensureCanvasSize(canvas);
-    if (!sized) return;
+    if (!sized) { chartGeom[chartKey] = null; return; }
     var ctx = sized.ctx, w = sized.w, h = sized.h;
     ctx.clearRect(0, 0, w, h);
     var m = CHART_MARGIN;
@@ -5504,6 +6697,21 @@
     if (isTownTrace()) {
       addChart("needs", "平均需求", 6);
       addChart("emotions", "平均情绪", 6);
+      var caps = townCaps();
+      if (caps && caps.lifecycle) {
+        addChart("life", "居民人口与年龄", 5);
+        addChart("gen", "居民世代", 3);
+        addChart("family", "家庭与婚育", 3);
+      }
+      if (caps && caps.societyMemories) {
+        addChart("memory", "记忆", 3);
+        addChart("memoryAvg", "人均记忆", 3);
+      }
+      if (caps && caps.societyRelationships) {
+        addChart("relations", "关系边", 6);
+        addChart("relAvg", "关系均值", 4);
+      }
+      if (caps && caps.societySkills) addChart("skills", "技能", 4);
     }
     var text = parts.join("；") + "。";
     if (dom.chartSummary.textContent !== text) dom.chartSummary.textContent = text;
@@ -5520,6 +6728,7 @@
     drawChart("eco");
     drawChart("needs");
     drawChart("emotions");
+    TOWN_CHART_KEYS.forEach(function (key) { drawChart(key); });
     updateChartSummary();
   }
   function renderCanvases() {
@@ -5531,6 +6740,7 @@
     drawChart("eco");
     drawChart("needs");
     drawChart("emotions");
+    TOWN_CHART_KEYS.forEach(function (key) { drawChart(key); });
   }
 
   // =====================================================================
@@ -5715,11 +6925,44 @@
 
     dom.filters.addEventListener("change", function (ev) {
       var target = ev.target;
+      if (target && target.id === "resident-highlight-select") {
+        state.residentHighlight = target.value || "all";
+        clearMapHover();
+        renderMap();
+        return;
+      }
       if (!target || !target.dataset || !target.dataset.group) return;
       state.filters[target.dataset.group] = !!target.checked;
       clearMapHover();
       renderMap();
     });
+    if (dom.townSocietyToggle) {
+      dom.townSocietyToggle.addEventListener("click", function () {
+        setTownChartsCollapsed(!state.townChartsCollapsed);
+      });
+    }
+    if (dom.townSocietyCharts) {
+      dom.townSocietyCharts.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-town-chart]") : null;
+        if (!btn || !state.trace) return;
+        var key = btn.dataset.townChart;
+        var id = btn.dataset.townSeries;
+        if (!isTownChartKey(key)) return;
+        if (!state.townSeries[key]) state.townSeries[key] = {};
+        var defs = TOWN_CHART_DEFS[key] || [];
+        var def = null;
+        for (var i = 0; i < defs.length; i += 1) if (defs[i].id === id) { def = defs[i]; break; }
+        var current = Object.prototype.hasOwnProperty.call(state.townSeries[key], id)
+          ? state.townSeries[key][id] : !(def && def.defaultOn === false);
+        state.townSeries[key][id] = !current;
+        btn.setAttribute("aria-pressed", state.townSeries[key][id] ? "true" : "false");
+        state.chartHover[key] = null;
+        var parts = dom.townCharts[key];
+        if (parts) hideTipEl(parts.tip);
+        drawChart(key);
+        updateChartSummary();
+      });
+    }
     dom.resToggles.addEventListener("click", function (ev) {
       var target = ev.target;
       var btn = target && target.closest ? target.closest("button[data-series]") : null;
@@ -5738,6 +6981,10 @@
     bindChartEvents(dom.ecoCanvas, "eco");
     bindChartEvents(dom.needsCanvas, "needs");
     bindChartEvents(dom.emotionsCanvas, "emotions");
+    TOWN_CHART_KEYS.forEach(function (key) {
+      var parts = dom.townCharts[key];
+      if (parts && parts.canvas) bindChartEvents(parts.canvas, key);
+    });
     bindBandEvents();
     window.addEventListener("keydown", onKeyDown);
 
@@ -5756,6 +7003,12 @@
       if (dom.needsWrap) roNeeds.observe(dom.needsWrap);
       var roEmotions = new ResizeObserver(function () { if (state.trace) drawChart("emotions"); });
       if (dom.emotionsWrap) roEmotions.observe(dom.emotionsWrap);
+      TOWN_CHART_KEYS.forEach(function (key) {
+        var parts = dom.townCharts[key];
+        if (!parts || !parts.wrap) return;
+        var ro = new ResizeObserver(function () { if (state.trace) drawChart(key); });
+        ro.observe(parts.wrap);
+      });
     }
     window.addEventListener("resize", renderCanvases);
   }
