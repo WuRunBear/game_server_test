@@ -226,6 +226,14 @@ class SessionState {
       },
       connectedAtTick: this.connectedAtTick,
     };
+    // Non-enumerable so existing session-view snapshots/equality stay stable;
+    // games read roles through the optional SessionInfo.roles property.
+    Object.defineProperty(this.view, "roles", {
+      get() {
+        return state.roles;
+      },
+      enumerable: false,
+    });
   }
 }
 

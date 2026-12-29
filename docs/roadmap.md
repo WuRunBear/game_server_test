@@ -93,9 +93,13 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `town-season` + health/security events/memories/AI/offline; lab 30d: 2 hazards/6d,
       14 illnesses/11 recoveries/5 clinic visits, 3 incidents resolved, conserved, invariants 0;
       882 tests pass; `docs/town-hazards.md`; dashboard/observer/docs UI merge next.
-- [ ] **2.5 Deeper LLM integration** — runtime provider/model/resident switching, richer
-      observations (memory/relationships/economy), multi-step goals, budget/rate limits,
-      local LLM smoke test when a key is present.
+- [x] **2.5 Deeper LLM integration** — admin-only `ai` command (`status|assign|unassign|
+      pause|resume|set|reload`, RBAC admin + audit, no secrets), programmatic runtime control,
+      enriched bounded observations (season/hazard/health/security/memories/bonds/home/economy/
+      venue/clinic), multi-step `ResidentAIPlan` (≤4 steps, validation/skip/transient),
+      usage tokens + daily global/per-resident budgets + skip-sleeping + circuit breaker
+      (exponential cooldown), `scripts/town-ai-smoke.ts` / `pnpm ai:smoke`; live real-key
+      verification (50 req/34 ok, plans captured, breaker recover, 0 leaks); `docs/town-llm.md`.
 
 ## Phase 3 — Kernel, persistence & scale
 

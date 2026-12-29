@@ -65,6 +65,7 @@ import {
 import { planAnimals, planResidents } from "./planner.js";
 import {
   createTownSim,
+  defaultTownAIStats,
   defaultTownStats,
   spawnAnimal,
   spawnResident,
@@ -312,19 +313,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
               lastLifecycleDay: 1,
             },
           ],
-          [
-            TownAIStats,
-            {
-              enabled: false,
-              assigned: 0,
-              requests: 0,
-              ok: 0,
-              invalid: 0,
-              errors: 0,
-              fallbacks: 0,
-              avgLatencyMs: 0,
-            },
-          ],
+          [TownAIStats, defaultTownAIStats()],
           [
             TownRuntime,
             {

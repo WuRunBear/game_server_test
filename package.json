@@ -22,6 +22,7 @@
     "soak:test": "tsx scripts/soak-test.ts",
     "bench:scale": "tsx scripts/soak-test.ts --mode benchmark",
     "bench:bandwidth": "tsx scripts/bandwidth-bench.ts",
+    "ai:smoke": "tsx scripts/town-ai-smoke.ts",
     "chaos:test": "tsx scripts/soak-test.ts --mode chaos",
     "agent:mcp": "tsx agents/mcp-server.ts",
     "agent:auto": "tsx scripts/autopilot.ts",

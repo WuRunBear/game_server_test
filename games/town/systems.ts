@@ -137,6 +137,7 @@ import {
   runResidentBehavior,
   type ResidentBrainContext,
 } from "./brains.js";
+import { createAiPlanSystem } from "./ai.js";
 import {
   TILE_PASTURE,
   TOWN_SPACE,
@@ -2237,6 +2238,7 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createHealthSystem(sim),
     createSocietySystem(sim),
     createSecuritySystem(sim),
+    createAiPlanSystem(),
     createResidentSystem(sim),
     createEconomySystem(sim),
     createInteriorsSystem(sim),

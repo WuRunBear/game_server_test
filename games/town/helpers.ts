@@ -200,20 +200,36 @@ export function ensureRuntime(world: World): TownRuntimeComponent {
   return runtime;
 }
 
+export function defaultTownAIStats(): TownAIStatsComponent {
+  return {
+    enabled: false,
+    paused: false,
+    model: "",
+    assigned: 0,
+    requests: 0,
+    totalRequests: 0,
+    ok: 0,
+    invalid: 0,
+    errors: 0,
+    fallbacks: 0,
+    skipped: 0,
+    rateLimited: 0,
+    planSteps: 0,
+    planCompletions: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    avgLatencyMs: 0,
+    circuitState: "closed",
+    consecutiveFailures: 0,
+  };
+}
+
 export function ensureAiStats(world: World): TownAIStatsComponent {
   const worldEid = getWorldEntity(world);
   let stats = world.getComponent(worldEid, TownAIStats);
   if (stats === undefined) {
-    stats = {
-      enabled: false,
-      assigned: 0,
-      requests: 0,
-      ok: 0,
-      invalid: 0,
-      errors: 0,
-      fallbacks: 0,
-      avgLatencyMs: 0,
-    };
+    stats = defaultTownAIStats();
     world.setComponent(worldEid, TownAIStats, stats);
   }
   return stats;

@@ -771,15 +771,55 @@ export interface TownStatsComponent {
   patrols: number;
 }
 
+export type TownAICircuitState = "closed" | "open" | "half_open";
+
 export interface TownAIStatsComponent {
+  /** Service active and configured with a base URL (paused services stay enabled). */
   enabled: boolean;
+  paused: boolean;
+  /** Secret-free active model name ("" when no AI service is attached). */
+  model: string;
   assigned: number;
   requests: number;
+  /** Alias of `requests` (total launched model calls). */
+  totalRequests: number;
   ok: number;
   invalid: number;
   errors: number;
   fallbacks: number;
+  skipped: number;
+  rateLimited: number;
+  planSteps: number;
+  planCompletions: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
   avgLatencyMs: number;
+  circuitState: TownAICircuitState;
+  consecutiveFailures: number;
+}
+
+/** One queued multi-step AI plan step (resolved, bounded untilTicks). */
+export interface ResidentAIPlanStepState {
+  action: AiAction;
+  target: string | null;
+  reason: string;
+  untilTicks: number;
+}
+
+/**
+ * Transient multi-step AI plan progress for a resident (not persisted, so a
+ * restored world drops the plan and falls back to the restored directive/BT;
+ * replicated so dashboards can show the active goal/step).
+ */
+export interface ResidentAIPlanComponent {
+  goal: string;
+  steps: ResidentAIPlanStepState[];
+  index: number;
+  issuedTick: number;
+  stepStartedTick: number;
+  stepUntilTick: number;
+  updatedTick: number;
 }
 
 export interface TownRuntimeComponent {
@@ -813,6 +853,11 @@ export const ResidentNeeds = defineComponent<ResidentNeedsComponent>("ResidentNe
 export const ResidentDirective = defineComponent<ResidentDirectiveComponent>(
   "ResidentDirective",
   { replicated: true, persist: true },
+);
+
+export const ResidentAIPlan = defineComponent<ResidentAIPlanComponent>(
+  "ResidentAIPlan",
+  { replicated: true, persist: false },
 );
 
 export const ResidentPreferences = defineComponent<ResidentPreferencesComponent>(
@@ -1008,6 +1053,7 @@ export const ALL_TOWN_COMPONENTS = [
   ResidentHealth,
   ResidentPreferences,
   ResidentDirective,
+  ResidentAIPlan,
   ResidentMotion,
   VisitorInfo,
   VisitorIndoor,

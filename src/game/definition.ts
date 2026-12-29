@@ -16,6 +16,13 @@ export interface SessionInfo {
   /** Entity currently bound to this participant, or null. */
   readonly entityId: EntityId | null;
   readonly connectedAtTick: number;
+  /**
+   * Validated RBAC roles granted at join (e.g. `["player"]`, `["observer"]`,
+   * `["admin"]`). Defaults to `["player"]` when no authenticator is configured.
+   * Games must treat this as read-only and deny privileged commands when
+   * absent or unreadable.
+   */
+  readonly roles?: readonly string[];
 }
 
 /**
