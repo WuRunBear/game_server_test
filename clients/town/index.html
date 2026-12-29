@@ -1017,6 +1017,136 @@
   .econ-block-title span { font-weight: 400; color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .econ-chip-list { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; }
 
+  /* ---------- Town interiors & housing ---------- */
+  .interior-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; min-width: 0; flex: 0 0 auto;
+  }
+  .interior-bar .nearby-prompt {
+    flex: 1 1 280px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px;
+    background: rgba(120, 53, 15, 0.36); border: 1px solid rgba(245, 158, 11, 0.65);
+    border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #fde68a;
+  }
+  .interior-bar .nearby-prompt .np-text { min-width: 0; overflow-wrap: anywhere; color: #fef3c7; font-weight: 600; }
+  .interior-bar .nearby-prompt .np-status { min-width: 0; color: #fecaca; font-size: 11px; overflow-wrap: anywhere; }
+  .interior-bar .nearby-prompt .np-status:empty { display: none; }
+  .interior-bar .nearby-prompt .btn { margin-left: auto; }
+  .building-picker { display: flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; margin-left: auto; }
+  .building-picker label { font-size: 11px; color: #93a7c7; white-space: nowrap; }
+  .building-picker select { width: auto; max-width: 220px; min-width: 130px; padding: 3px 6px; font-size: 11.5px; }
+  .interior-view {
+    position: absolute; inset: 0; z-index: 7; overflow-y: auto; padding: 10px 12px 12px;
+    background: linear-gradient(180deg, rgba(10, 18, 34, 0.985), rgba(6, 11, 20, 0.985));
+    color: var(--text); display: flex; flex-direction: column; gap: 8px; min-width: 0;
+    scrollbar-width: thin; scrollbar-color: #2a3a5c transparent;
+  }
+  .interior-view:focus { outline: none; }
+  .interior-view:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
+  .iv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .iv-title { font-size: 16px; font-weight: 800; color: #f8fafc; line-height: 1.3; overflow-wrap: anywhere; }
+  .iv-sub { font-size: 11.5px; color: #93a7c7; margin-top: 2px; overflow-wrap: anywhere; }
+  .iv-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; }
+  .iv-badge {
+    font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
+    border: 1px solid #5570a6; background: #16233c; color: #dbeafe; white-space: nowrap; line-height: 1.5;
+  }
+  .iv-badge.open { color: #86efac; border-color: rgba(74, 222, 128, 0.6); background: rgba(20, 83, 45, 0.36); }
+  .iv-badge.closed { color: #fca5a5; border-color: rgba(248, 113, 113, 0.6); background: rgba(127, 29, 29, 0.38); }
+  .iv-badge.private { color: #fde68a; border-color: rgba(245, 158, 11, 0.6); background: rgba(120, 53, 15, 0.38); }
+  .iv-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+  .iv-chip {
+    display: inline-flex; align-items: center; gap: 4px; background: #0d1628; border: 1px solid #2a3d63;
+    border-radius: 999px; padding: 1px 7px; font-size: 10.5px; color: #cbd5e1;
+    white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.5;
+  }
+  .iv-chip b { color: #f1f5f9; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .iv-bars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; min-width: 0; }
+  .iv-bar { min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
+  .iv-bar-head { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; color: #93a7c7; margin-bottom: 2px; }
+  .iv-bar-head b { color: #e2e8f0; font-variant-numeric: tabular-nums; }
+  .iv-body { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; align-items: flex-start; }
+  .iv-layout-wrap { flex: 1 1 320px; min-width: 0; }
+  .iv-side { flex: 1 1 210px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .iv-section-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #93a7c7; margin: 2px 0 3px; }
+  .iv-grid {
+    position: relative; width: 100%; max-width: 560px; background: #081120;
+    border: 1px solid #2a3d63; border-radius: 8px; overflow: hidden; min-height: 120px;
+  }
+  .iv-room {
+    position: absolute; box-sizing: border-box; border: 1px solid rgba(2, 6, 23, 0.9);
+    background: #12304a; color: #f1f5f9; padding: 3px 4px; display: flex; flex-direction: column;
+    justify-content: center; align-items: center; text-align: center; overflow: hidden; line-height: 1.25;
+  }
+  .iv-room b { font-size: 10.5px; font-weight: 700; overflow-wrap: anywhere; }
+  .iv-room span { font-size: 8.5px; color: #cbd5e1; overflow-wrap: anywhere; }
+  .iv-room.kind-living { background: #1a3550; }
+  .iv-room.kind-kitchen { background: #3b2b1c; }
+  .iv-room.kind-bedroom, .iv-room.kind-study { background: #2b2550; }
+  .iv-room.kind-washroom { background: #143e46; }
+  .iv-room.kind-storage, .iv-room.kind-storeroom, .iv-room.kind-store { background: #252f40; }
+  .iv-room.kind-seating, .iv-room.kind-reading { background: #2d3a52; }
+  .iv-room.kind-counter { background: #3d2a28; }
+  .iv-room.kind-foyer, .iv-room.kind-chamber { background: #2b2f55; }
+  .iv-room.kind-office, .iv-room.kind-classroom { background: #1e3742; }
+  .iv-room.kind-library { background: #332c58; }
+  .iv-room.kind-clinic { background: #163b35; }
+  .iv-room.kind-workshop { background: #34313d; }
+  .iv-room.kind-stalls { background: #3a2f1d; }
+  .iv-services { display: flex; flex-direction: column; gap: 3px; }
+  .iv-service { background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; min-width: 0; }
+  .iv-svc-head { display: flex; justify-content: space-between; gap: 4px; font-size: 10.5px; color: #cbd5e1; flex-wrap: wrap; }
+  .iv-svc-head b { color: #f1f5f9; font-variant-numeric: tabular-nums; }
+  .iv-service .bar { height: 5px; margin-top: 2px; }
+  .iv-occupants { display: flex; flex-direction: column; gap: 3px; }
+  .iv-occ {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 5px; width: 100%; min-width: 0;
+    background: #0d1628; border: 1px solid #22304d; border-radius: 6px; padding: 2px 6px;
+    font: inherit; font-size: 10.5px; color: #dbe4f3; text-align: left;
+  }
+  .iv-occ b { font-weight: 600; overflow-wrap: anywhere; }
+  .iv-occ span { color: #93a7c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  button.iv-occ { cursor: pointer; }
+  button.iv-occ:hover { border-color: #3b5688; background: #13203a; }
+  button.iv-occ:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .iv-foot {
+    font-size: 10.5px; color: #93a7c7; border-top: 1px solid rgba(34, 48, 77, 0.75);
+    padding-top: 5px; margin-top: auto; overflow-wrap: anywhere;
+  }
+  .iv-status { font-size: 11px; color: #fca5a5; overflow-wrap: anywhere; }
+  .iv-status:empty { display: none; }
+  .toast {
+    position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    z-index: 50; max-width: min(460px, calc(100vw - 24px)); padding: 7px 12px; border-radius: 8px;
+    background: rgba(9, 15, 28, 0.97); border: 1px solid #5570a6; color: #f1f5f9;
+    font-size: 12px; font-weight: 600; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    overflow-wrap: anywhere; pointer-events: none;
+  }
+  .toast.ok { border-color: rgba(74, 222, 128, 0.7); color: #bbf7d0; }
+  .toast.err { border-color: rgba(248, 113, 113, 0.75); color: #fecaca; }
+  .toast.warn { border-color: rgba(245, 158, 11, 0.7); color: #fde68a; }
+  .log-ev-housing .log-tag { color: #fbcfe8; border-color: rgba(244, 114, 182, 0.5); background: rgba(131, 24, 67, 0.36); }
+  .log-ev-interior .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.36); }
+  .housing-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; margin: 3px 0 6px; }
+  .housing-stat {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 5px; min-width: 0;
+    background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 2px 6px; font-size: 10px;
+  }
+  .housing-stat .k { color: #93a7c7; white-space: nowrap; }
+  .housing-stat .v { color: #e2e8f0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .housing-alert {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid rgba(248, 113, 113, 0.5); background: rgba(127, 29, 29, 0.3);
+    color: #fecaca; font-size: 10px; white-space: nowrap;
+  }
+  .housing-alert.warn { border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.32); color: #fde68a; }
+  .housing-alert b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .housing-tier-row { grid-template-columns: 66px minmax(0, 1fr) 34px; }
+  .soc-fill.tier-1 { background: linear-gradient(90deg, #0e7490, #22d3ee); }
+  .soc-fill.tier-2 { background: linear-gradient(90deg, #7c3aed, #c4b5fd); }
+  .soc-fill.tier-3 { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .building-enter-msg { font-size: 11px; color: #fecaca; margin: 4px 0 0; overflow-wrap: anywhere; }
+  .building-enter-msg:empty { display: none; }
+  .building-enter-msg.ok { color: #86efac; }
+
   /* ---------- UI component contrast ---------- */
   .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .filter-chip, .roster-row,
   input[type="text"], input[type="password"], input[type="search"], select { border-color: #5570a6; }
@@ -1058,6 +1188,13 @@
     .hud-chip { max-width: 100%; }
     .forage-row { grid-template-columns: 40px minmax(0, 1fr) 54px 26px 42px; gap: 3px; }
     .eco-price-table { font-size: 10px; min-width: 250px; }
+    .building-picker { margin-left: 0; width: 100%; }
+    .building-picker select { flex: 1 1 auto; max-width: none; min-width: 0; }
+    .iv-bars { grid-template-columns: minmax(0, 1fr); }
+    .iv-room b { font-size: 9px; }
+    .iv-room span { display: none; }
+    .iv-room { padding: 2px; }
+    .iv-occ span { white-space: normal; }
   }
   /* Touch targets: >=44px on narrow screens or coarse pointers */
   @media (max-width: 980px), (pointer: coarse) {
@@ -1075,6 +1212,8 @@
       min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
     }
     .chat-form input, .roster-controls input, .roster-controls select { font-size: 16px; }
+    button.iv-occ { min-height: 44px; }
+    .building-picker select { min-height: 44px; font-size: 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -1092,7 +1231,9 @@
     .evo-stat, .roster-row, .legend-popover, .tooltip, .log, .state-pill,
     .mem-item, .rel-item, .soc-skill-cell, .soc-avg-row .bar, .mem-val-track,
     .roster-chip, .rel-badge, .skill-badge, .mem-badge, .eco-flow, .eco-row,
-    .eco-item-chip, .eco-invariant, .eco-stack, .eco-price-table td {
+    .eco-item-chip, .eco-invariant, .eco-stack, .eco-price-table td,
+    .interior-view, .iv-bar, .iv-service, .iv-occ, .iv-chip, .iv-room, .toast, .housing-stat,
+    .housing-alert, .interior-bar .nearby-prompt {
       border-color: #6b83b5;
     }
     .btn:focus-visible, .filter-chip:focus-visible, .roster-row:focus-visible,
@@ -1178,6 +1319,18 @@
         </div>
       </section>
 
+      <div class="interior-bar hidden" id="interior-bar">
+        <div class="nearby-prompt hidden" id="nearby-prompt" role="region" aria-label="附近建筑入口">
+          <span class="np-text" id="nearby-text">—</span>
+          <span class="np-status" id="nearby-status" role="status" aria-live="polite"></span>
+          <button id="btn-nearby-enter" class="btn btn-accent btn-small" type="button">进入</button>
+        </div>
+        <div class="building-picker hidden" id="building-picker-wrap">
+          <label for="building-select">建筑</label>
+          <select id="building-select" aria-label="选择建筑查看详情"><option value="">选择建筑…</option></select>
+        </div>
+      </div>
+
       <div class="work-area">
         <section class="stage" aria-label="小镇地图区域">
           <div class="stage-wrap" id="stage-wrap">
@@ -1186,7 +1339,48 @@
             <div id="map-empty" class="map-empty">连接并加入 town 世界后显示小镇地图</div>
             <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
             <div id="legend-popover" class="legend-popover hidden" role="region" aria-label="地图图例"></div>
-            <div class="key-hint" id="key-hint">WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体查看详情 · Esc 取消选择</div>
+            <div id="interior-view" class="interior-view hidden" role="region" aria-labelledby="interior-view-title" tabindex="-1">
+              <div class="iv-head">
+                <div class="detail-head-main">
+                  <div class="iv-title" id="interior-view-title">室内视图</div>
+                  <div class="iv-sub" id="interior-view-sub">—</div>
+                </div>
+                <div class="iv-head-actions">
+                  <span class="iv-badge" id="interior-view-access">室内</span>
+                  <button id="btn-interior-exit" class="btn btn-accent" type="button" title="离开当前建筑（Esc）">离开</button>
+                </div>
+              </div>
+              <div class="iv-meta" id="interior-view-meta" aria-label="室内概况"></div>
+              <div class="iv-bars" aria-label="室内舒适、清洁与完好度">
+                <div class="iv-bar">
+                  <div class="iv-bar-head"><span>舒适 comfort</span><b id="iv-comfort-val">—</b></div>
+                  <div class="bar"><div class="bar-fill" id="iv-comfort"></div></div>
+                </div>
+                <div class="iv-bar">
+                  <div class="iv-bar-head"><span>清洁 cleanliness</span><b id="iv-clean-val">—</b></div>
+                  <div class="bar"><div class="bar-fill" id="iv-clean"></div></div>
+                </div>
+                <div class="iv-bar">
+                  <div class="iv-bar-head"><span>完好 condition</span><b id="iv-cond-val">—</b></div>
+                  <div class="bar"><div class="bar-fill" id="iv-cond"></div></div>
+                </div>
+              </div>
+              <div class="iv-status" id="interior-view-status" role="status" aria-live="polite"></div>
+              <div class="iv-body">
+                <div class="iv-layout-wrap">
+                  <div class="iv-section-title">房间布局 Rooms</div>
+                  <div id="interior-view-layout" class="iv-layout"></div>
+                </div>
+                <div class="iv-side">
+                  <div class="iv-section-title">服务与容量 Services</div>
+                  <div id="interior-view-services" class="iv-services"></div>
+                  <div class="iv-section-title">室内人员 Occupants <span id="interior-view-occ-note"></span></div>
+                  <div id="interior-view-occupants" class="iv-occupants" aria-label="室内人员列表"></div>
+                </div>
+              </div>
+              <div class="iv-foot" id="interior-view-foot">室内无法使用 WASD 移动 · 可继续聊天 · 点击「离开」或按 Esc 返回门口</div>
+            </div>
+            <div class="key-hint" id="key-hint">WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · 靠近门口可进入 · Esc 取消</div>
           </div>
         </section>
 
@@ -1243,7 +1437,7 @@
         <h2 class="panel-title" id="detail-title">详情 <span class="panel-sub" id="detail-sub">未选择</span>
           <button id="btn-deselect" class="btn btn-mini btn-ghost hidden" type="button" title="取消当前选择（Esc）">取消选择</button>
         </h2>
-        <div id="detail-empty" class="detail-empty">点击地图上的居民、动物或访客，或从下方名册选择居民。</div>
+        <div id="detail-empty" class="detail-empty">点击地图上的居民、动物、访客或建筑，或从下方名册选择居民。</div>
 
         <div id="detail-resident" class="hidden">
           <div class="detail-head">
@@ -1314,6 +1508,37 @@
               </div>
             </div>
             <div class="evo-note hidden" id="det-family-legacy">旧版服务器未提供家庭数据（ResidentFamily）。</div>
+          </div>
+          <div class="sub-section" id="det-resident-housing-section">
+            <div class="sub-head">
+              <span class="sub-title">住宅 Housing</span>
+              <span class="sub-note" id="det-housing-note"></span>
+            </div>
+            <div id="det-housing-content">
+              <div class="kv-grid compact">
+                <div class="kv"><span class="k">住所</span><span class="v" id="det-housing-home">—</span></div>
+                <div class="kv"><span class="k">等级 / 容量</span><span class="v" id="det-housing-tier">—</span></div>
+                <div class="kv"><span class="k">家具 床/桌/饰</span><span class="v" id="det-housing-furniture">—</span></div>
+                <div class="kv"><span class="k">住户 / 状态</span><span class="v" id="det-housing-household">—</span></div>
+              </div>
+              <div class="need-row" style="margin-top:4px; grid-template-columns: 34px minmax(0, 1fr) 34px;">
+                <span class="need-label">舒适</span>
+                <div class="bar"><div class="bar-fill" id="det-housing-comfort"></div></div>
+                <span class="need-val" id="det-housing-comfort-val">—</span>
+              </div>
+              <div class="need-row" style="grid-template-columns: 34px minmax(0, 1fr) 34px;">
+                <span class="need-label">清洁</span>
+                <div class="bar"><div class="bar-fill" id="det-housing-clean"></div></div>
+                <span class="need-val" id="det-housing-clean-val">—</span>
+              </div>
+              <div class="need-row" style="grid-template-columns: 34px minmax(0, 1fr) 34px;">
+                <span class="need-label">完好</span>
+                <div class="bar"><div class="bar-fill" id="det-housing-cond"></div></div>
+                <span class="need-val" id="det-housing-cond-val">—</span>
+              </div>
+              <div class="evo-note" id="det-housing-days" style="margin-top:4px;"></div>
+            </div>
+            <div class="evo-note hidden" id="det-housing-legacy">旧版服务器未提供住宅数据（TownInteriors / content.interiors）。</div>
           </div>
           <div class="sub-section" id="det-resident-economy-section">
             <div class="sub-head">
@@ -1510,9 +1735,50 @@
           </div>
           <div class="kv-grid">
             <div class="kv"><span class="k">位置</span><span class="v" id="det-visitor-pos">—</span></div>
-            <div class="kv"><span class="k">移动</span><span class="v">WASD / 方向键</span></div>
+            <div class="kv"><span class="k">室内</span><span class="v" id="det-visitor-indoor">—</span></div>
+            <div class="kv"><span class="k">移动</span><span class="v" id="det-visitor-move">WASD / 方向键</span></div>
           </div>
           <div class="detail-actions">
+            <button class="btn btn-small js-locate" type="button">定位到地图</button>
+          </div>
+        </div>
+
+        <div id="detail-building" class="hidden">
+          <div class="detail-head">
+            <div class="detail-head-main">
+              <div class="detail-name" id="det-building-name">—</div>
+              <div class="detail-sub" id="det-building-sub">—</div>
+            </div>
+            <span class="iv-badge" id="det-building-access">建筑</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><span class="k">类型</span><span class="v" id="det-building-type">—</span></div>
+            <div class="kv"><span class="k">开放 / 访问</span><span class="v" id="det-building-hours">—</span></div>
+            <div class="kv"><span class="k">容量 / 当前人数</span><span class="v" id="det-building-capacity">—</span></div>
+            <div class="kv"><span class="k">服务</span><span class="v" id="det-building-services">—</span></div>
+          </div>
+          <div class="sub-section" id="det-building-interior-section">
+            <div class="sub-head">
+              <span class="sub-title">室内与住宅 Interior</span>
+              <span class="sub-note" id="det-building-interior-note"></span>
+            </div>
+            <div id="det-building-interior-content">
+              <div class="need-row"><span class="need-label">舒适</span><div class="bar"><div class="bar-fill" id="det-building-comfort"></div></div><span class="need-val" id="det-building-comfort-val">—</span></div>
+              <div class="need-row"><span class="need-label">清洁</span><div class="bar"><div class="bar-fill" id="det-building-clean"></div></div><span class="need-val" id="det-building-clean-val">—</span></div>
+              <div class="need-row"><span class="need-label">完好</span><div class="bar"><div class="bar-fill" id="det-building-cond"></div></div><span class="need-val" id="det-building-cond-val">—</span></div>
+              <div class="kv-grid compact" style="margin-top:4px;">
+                <div class="kv" id="det-building-tier-wrap"><span class="k">住宅等级</span><span class="v" id="det-building-tier">—</span></div>
+                <div class="kv" id="det-building-furniture-wrap"><span class="k">家具 床/桌/饰</span><span class="v" id="det-building-furniture">—</span></div>
+                <div class="kv" id="det-building-household-wrap" style="grid-column: 1 / -1;"><span class="k">住户 / 容量</span><span class="v" id="det-building-household">—</span></div>
+              </div>
+              <div class="evo-note" id="det-building-layout-note" style="margin-top:4px;"></div>
+              <div id="det-building-occupants" class="evo-line" style="margin-top:4px;" aria-label="当前室内人员"></div>
+            </div>
+            <div class="evo-note hidden" id="det-building-interior-legacy">旧版服务器未提供室内/住宅数据（TownInteriors / content.interiors）。</div>
+          </div>
+          <p class="building-enter-msg" id="det-building-enter-msg" role="status" aria-live="polite"></p>
+          <div class="detail-actions">
+            <button class="btn btn-accent btn-small" id="btn-building-enter" type="button">进入建筑</button>
             <button class="btn btn-small js-locate" type="button">定位到地图</button>
           </div>
         </div>
@@ -1619,6 +1885,40 @@
                   <span class="sub-note" id="eco-crop-note"></span>
                 </div>
                 <div id="eco-crops-summary" class="eco-crop-summary"></div>
+              </div>
+            </details>
+            <details class="evo-sub" id="evo-housing-details" open>
+              <summary>住宅与室内（Housing · TownInteriors / TownStats）</summary>
+              <div id="evo-housing-section">
+                <div id="evo-housing-legacy" class="evo-note hidden">旧版服务器未提供室内/住宅数据（TownInteriors / content.interiors / 住宅统计）。</div>
+                <div id="evo-housing-content">
+                  <div class="evo-line"><span class="sub-note" id="housing-note"></span></div>
+                  <div class="evo-grid">
+                    <div class="evo-stat" id="housing-avg-card" title="住宅平均等级 / 平均舒适度"><div class="k">住宅 均级/舒适</div><div class="v" id="housing-avg">—</div></div>
+                    <div class="evo-stat" id="housing-home-cond-card" title="住宅平均清洁度 / 完好度"><div class="k">住宅 清洁/完好</div><div class="v" id="housing-home-cond">—</div></div>
+                    <div class="evo-stat" id="housing-public-card" title="公共建筑平均舒适度 / 清洁度"><div class="k">公共 舒适/清洁</div><div class="v" id="housing-public-cond">—</div></div>
+                    <div class="evo-stat" id="housing-occ-card" title="有人居住的住宅数 / 超员住宅数"><div class="k">住宅 有人/超员</div><div class="v" id="housing-occ">—</div></div>
+                    <div class="evo-stat" id="housing-furniture-card" title="全城住宅家具总量：床 / 桌子 / 装饰"><div class="k">家具 床/桌/饰</div><div class="v" id="housing-furniture">—</div></div>
+                    <div class="evo-stat" id="housing-alert-card" title="公共建筑待清洁 / 待维修数量"><div class="k">公共 待清洁/维修</div><div class="v" id="housing-alerts-count">—</div></div>
+                  </div>
+                  <div class="soc-subtitle">住宅等级分布（Tier 1 / 2 / 3）</div>
+                  <div class="soc-bars" id="housing-tiers"></div>
+                  <div class="evo-line" id="housing-furniture-chips" aria-label="全城住宅家具总量"></div>
+                  <div class="soc-subtitle">公共建筑维护提示</div>
+                  <div class="evo-line" id="housing-alert-list" aria-label="公共建筑待清洁与待维修提示"></div>
+                  <div class="soc-subtitle">住房累计统计（TownStats）</div>
+                  <div class="housing-stats" id="housing-stats"></div>
+                  <div class="soc-trend">
+                    <div class="soc-subtitle">住宅/公共舒适趋势（本客户端采样）</div>
+                    <div class="evo-line" style="margin:2px 0 0;">
+                      <span class="soc-legend"><span class="sw" style="background:#4ade80" aria-hidden="true"></span>住宅舒适</span>
+                      <span class="soc-legend"><span class="sw" style="background:#38bdf8" aria-hidden="true"></span>公共舒适</span>
+                      <span class="soc-legend"><span class="sw" style="background:#fbbf24" aria-hidden="true"></span>住宅清洁</span>
+                    </div>
+                    <canvas id="housing-trend-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
+                    <div class="evo-note soc-trend-note" id="housing-trend-note">尚无采样</div>
+                  </div>
+                </div>
               </div>
             </details>
             <div class="sub-section" id="evo-society-section">
@@ -1766,6 +2066,7 @@
     </aside>
   </main>
 </div>
+<div id="toast" class="toast hidden" aria-hidden="true"></div>
 
 <script>
 (function () {
@@ -1859,8 +2160,36 @@
   var TOWN_EVENT_ZH = {
     work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充",
     "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长", relationship: "关系",
-    wage: "工资", harvest: "收获", production: "生产", trade: "贸易", purchase: "购买"
+    wage: "工资", harvest: "收获", production: "生产", trade: "贸易", purchase: "购买", housing: "住房"
   };
+  var INTERIOR_ACCESS_ZH = { public: "公共", private: "私人住宅", staff: "员工专用" };
+  var INTERIOR_SERVICE_ZH = {
+    seats: "座位", beds: "床位", desks: "课桌", counters: "柜台", shelves: "货架",
+    stalls: "摊位", workstations: "工位", living: "起居", storage: "储藏"
+  };
+  var INTERIOR_REASON_ZH = {
+    invalid_payload: "无效的进入请求",
+    no_session_entity: "尚未绑定访客实体",
+    not_visitor: "当前实体不是访客",
+    unknown_building: "未知建筑",
+    already_inside: "你已经在室内",
+    not_inside: "你不在室内",
+    too_far: "距离建筑门口太远（需靠近门口）",
+    private: "私人住宅不对外开放",
+    staff_only: "员工专用区域，访客不可进入",
+    closed: "当前已打烊（不在开放时间）",
+    full: "建筑内人数已满"
+  };
+  var HOME_TIER_FALLBACK = [
+    { tier: 1, label: "Cottage", zh: "小屋", capacity: 4, baseComfort: 30, upgradeCoins: 0, upgradeTimber: 0, layout: "home-tier-1" },
+    { tier: 2, label: "Family Home", zh: "家庭住宅", capacity: 6, baseComfort: 42, upgradeCoins: 8, upgradeTimber: 1, layout: "home-tier-2" },
+    { tier: 3, label: "Grand House", zh: "大宅", capacity: 8, baseComfort: 52, upgradeCoins: 22, upgradeTimber: 2, layout: "home-tier-3" }
+  ];
+  var FURNITURE_FALLBACK = [
+    { kind: "bed", label: "Bed", zh: "床", good: "furniture", maxPerHome: 8, comfort: 2, venues: ["shop", "market"] },
+    { kind: "table", label: "Table", zh: "桌子", good: "furniture", maxPerHome: 2, comfort: 4, venues: ["shop", "market"] },
+    { kind: "decor", label: "Decor", zh: "装饰", good: "cloth", maxPerHome: 4, comfort: 3, venues: ["tailor", "market"] }
+  ];
   var GOOD_ORDER_FALLBACK = ["grain", "flour", "vegetables", "eggs", "milk", "wool", "fish", "bread", "meal", "ale", "cloth", "clothes", "timber", "furniture"];
   var GOOD_FALLBACK = [
     { id: "grain", label: "Grain", zh: "谷物", basePrice: 2, targetStock: 24, food: true },
@@ -2187,6 +2516,50 @@
     ecoPantryNote: $("eco-pantry-note"), ecoPantries: $("eco-pantries"),
     ecoCropNote: $("eco-crop-note"), ecoCropsSummary: $("eco-crops-summary"),
     detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
+    detVisitorIndoor: $("det-visitor-indoor"), detVisitorMove: $("det-visitor-move"),
+    interiorBar: $("interior-bar"), nearbyPrompt: $("nearby-prompt"), nearbyText: $("nearby-text"),
+    nearbyStatus: $("nearby-status"), nearbyEnterBtn: $("btn-nearby-enter"),
+    buildingPickerWrap: $("building-picker-wrap"), buildingSelect: $("building-select"),
+    interiorView: $("interior-view"), interiorViewTitle: $("interior-view-title"), interiorViewSub: $("interior-view-sub"),
+    interiorViewAccess: $("interior-view-access"), interiorViewMeta: $("interior-view-meta"),
+    interiorViewStatus: $("interior-view-status"), interiorViewLayout: $("interior-view-layout"),
+    interiorViewServices: $("interior-view-services"), interiorViewOccupants: $("interior-view-occupants"),
+    interiorViewOccNote: $("interior-view-occ-note"), interiorExitBtn: $("btn-interior-exit"),
+    ivComfort: $("iv-comfort"), ivComfortVal: $("iv-comfort-val"),
+    ivClean: $("iv-clean"), ivCleanVal: $("iv-clean-val"), ivCond: $("iv-cond"), ivCondVal: $("iv-cond-val"),
+    toast: $("toast"),
+    detailBuilding: $("detail-building"), detBuildingName: $("det-building-name"), detBuildingSub: $("det-building-sub"),
+    detBuildingAccess: $("det-building-access"), detBuildingType: $("det-building-type"),
+    detBuildingHours: $("det-building-hours"), detBuildingCapacity: $("det-building-capacity"),
+    detBuildingServices: $("det-building-services"), detBuildingInteriorContent: $("det-building-interior-content"),
+    detBuildingInteriorLegacy: $("det-building-interior-legacy"), detBuildingInteriorNote: $("det-building-interior-note"),
+    detBuildingComfort: $("det-building-comfort"), detBuildingComfortVal: $("det-building-comfort-val"),
+    detBuildingClean: $("det-building-clean"), detBuildingCleanVal: $("det-building-clean-val"),
+    detBuildingCond: $("det-building-cond"), detBuildingCondVal: $("det-building-cond-val"),
+    detBuildingTierWrap: $("det-building-tier-wrap"), detBuildingTier: $("det-building-tier"),
+    detBuildingFurnitureWrap: $("det-building-furniture-wrap"), detBuildingFurniture: $("det-building-furniture"),
+    detBuildingHouseholdWrap: $("det-building-household-wrap"), detBuildingHousehold: $("det-building-household"),
+    detBuildingLayoutNote: $("det-building-layout-note"), detBuildingOccupants: $("det-building-occupants"),
+    detBuildingEnterMsg: $("det-building-enter-msg"), btnBuildingEnter: $("btn-building-enter"),
+    detResidentHousingSection: $("det-resident-housing-section"), detHousingNote: $("det-housing-note"),
+    detHousingContent: $("det-housing-content"), detHousingLegacy: $("det-housing-legacy"),
+    detHousingHome: $("det-housing-home"), detHousingTier: $("det-housing-tier"),
+    detHousingFurniture: $("det-housing-furniture"), detHousingHousehold: $("det-housing-household"),
+    detHousingComfort: $("det-housing-comfort"), detHousingComfortVal: $("det-housing-comfort-val"),
+    detHousingClean: $("det-housing-clean"), detHousingCleanVal: $("det-housing-clean-val"),
+    detHousingCond: $("det-housing-cond"), detHousingCondVal: $("det-housing-cond-val"),
+    detHousingDays: $("det-housing-days"),
+    evoHousingDetails: $("evo-housing-details"), evoHousingSection: $("evo-housing-section"),
+    evoHousingLegacy: $("evo-housing-legacy"), evoHousingContent: $("evo-housing-content"),
+    housingNote: $("housing-note"), housingAvg: $("housing-avg"), housingAvgCard: $("housing-avg-card"),
+    housingHomeCond: $("housing-home-cond"), housingHomeCondCard: $("housing-home-cond-card"),
+    housingPublicCond: $("housing-public-cond"), housingPublicCard: $("housing-public-card"),
+    housingOcc: $("housing-occ"), housingOccCard: $("housing-occ-card"),
+    housingFurniture: $("housing-furniture"), housingFurnitureCard: $("housing-furniture-card"),
+    housingAlertsCount: $("housing-alerts-count"), housingAlertCard: $("housing-alert-card"),
+    housingTiers: $("housing-tiers"), housingFurnitureChips: $("housing-furniture-chips"),
+    housingAlertList: $("housing-alert-list"), housingStats: $("housing-stats"),
+    housingTrendSpark: $("housing-trend-spark"), housingTrendNote: $("housing-trend-note"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
     rosterMood: $("roster-mood"), rosterSort: $("roster-sort"), rosterList: $("roster-list"), rosterStageChips: $("roster-stage-chips"),
     detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {},
@@ -3241,6 +3614,22 @@
     ecoMeta: null,
     ecoMetaVersion: -1,
     ecoBuilt: false,
+    interiorMeta: null,
+    interiorMetaVersion: -1,
+    interiorMetaPlacesVersion: -1,
+    interiorPending: null,
+    lastInteriorFailure: null,
+    suppressNextInsideAnnounce: false,
+    insideView: { buildingId: null, layoutKey: "", layoutSig: "", returnFocus: null, servicesSig: "", occSig: "", metaSig: "" },
+    nearDoorId: null,
+    buildingPickerSig: "",
+    toastTimer: null,
+    housingBuilt: false,
+    housingHistory: [],
+    housingHistoryCount: 0,
+    housingLastSampleAt: 0,
+    housingTotalHomes: 0,
+    housingPublicThresholds: { clean: 80, repair: 65 },
     ecoPriceRows: null,
     ecoPrevPrices: {},
     ecoPriceChanges: {},
@@ -3331,6 +3720,11 @@
     if (state.selected) {
       parts.push("当前已选择：" + (el.detailSub && el.detailSub.textContent ? el.detailSub.textContent : "目标") + "。");
     }
+    var ownInd = ownVisitorIndoor(d);
+    if (ownInd) {
+      var ownIndDef = interiorDefForId(ownInd.buildingId);
+      parts.push("当前位于室内：" + (ownIndDef ? interiorFullName(ownIndDef) : ownInd.buildingId) + "。");
+    }
     if (state.filters.crops && d.crops && Array.isArray(d.crops.plots) && d.crops.plots.length) {
       var cropStages = { fallow: 0, growing: 0, ripe: 0 };
       for (var ci = 0; ci < d.crops.plots.length; ci += 1) {
@@ -3342,7 +3736,7 @@
       parts.push("作物图层已开启：" + d.crops.plots.length + " 块农田地块（休耕 " + cropStages.fallow +
         "，生长 " + cropStages.growing + "，成熟 " + cropStages.ripe + "）。");
     }
-    parts.push("键盘操作：WASD 或方向键移动访客，Esc 关闭图例或取消选择，Tab 访问工具栏与侧栏控件。");
+    parts.push("键盘操作：WASD 或方向键移动访客（室内停用），Esc 关闭图例、离开室内或取消选择，Tab 访问工具栏与侧栏控件。");
     var text = parts.join(" ");
     if (el.mapSummary.textContent !== text) el.mapSummary.textContent = text;
   }
@@ -3651,6 +4045,24 @@
     state.skillsById = new Map();
     state.contentVersion = 0;
     state.placesVersion = 0;
+    state.interiorMeta = null;
+    state.interiorMetaVersion = -1;
+    state.interiorMetaPlacesVersion = -1;
+    state.interiorPending = null;
+    state.lastInteriorFailure = null;
+    state.suppressNextInsideAnnounce = false;
+    state.nearDoorId = null;
+    state.buildingPickerSig = "";
+    state.housingTotalHomes = 0;
+    hideInteriorView(false);
+    if (el.nearbyPrompt) setHidden(el.nearbyPrompt, true);
+    if (el.interiorBar) setHidden(el.interiorBar, true);
+    if (el.buildingPickerWrap) setHidden(el.buildingPickerWrap, true);
+    if (el.nearbyStatus) setText(el.nearbyStatus, "");
+    if (el.toast) {
+      if (state.toastTimer !== null) { window.clearTimeout(state.toastTimer); state.toastTimer = null; }
+      setHidden(el.toast, true);
+    }
     resetDetailSocialDom();
     state.biomeLabels = {};
     state.biomeLabelsByCode = {};
@@ -3909,6 +4321,453 @@
     return placeZhType(p) || p.name;
   }
 
+  // =====================================================================
+  // Interiors, housing & visitor indoor helpers
+  // =====================================================================
+  function fmtMinuteAllow24(m) {
+    var n = Number(m);
+    if (!Number.isFinite(n)) return "--:--";
+    if (n >= 1440) return "24:00";
+    if (n <= 0) return "00:00";
+    return fmtMinute(n);
+  }
+  function interiorAccessZh(access) {
+    return INTERIOR_ACCESS_ZH[access] || cleanText(access || "—", 16);
+  }
+  function interiorServiceZh(kind) {
+    return INTERIOR_SERVICE_ZH[kind] || cleanText(kind || "服务", 20);
+  }
+  function interiorZh(def) {
+    if (!def) return "—";
+    return cleanText(def.zh || def.name || def.id || "—", 40);
+  }
+  function interiorFullName(def) {
+    if (!def) return "—";
+    var zh = def.zh ? cleanText(def.zh, 40) : "";
+    var en = def.name ? cleanText(def.name, 60) : "";
+    if (zh && en && zh !== en) return zh + " " + en;
+    return zh || en || cleanText(def.id || "—", 40);
+  }
+  function isInteriorHomeDef(def) {
+    return !!def && (def.type === "home" || def.access === "private");
+  }
+  function interiorClockWeekday(clock) {
+    if (!clock) return 0;
+    if (Number.isFinite(Number(clock.weekday))) return Math.floor(Number(clock.weekday));
+    return ((Math.floor(Number(clock.day) || 1) - 1) % 7 + 7) % 7;
+  }
+  function interiorOpenInfo(def, d) {
+    if (!def) return { status: "unknown", open: false, text: "—", hours: "—" };
+    if (def.openMin === null || def.closeMin === null) {
+      return { status: "open", open: true, text: "全天开放", hours: "全天开放" };
+    }
+    var hours = fmtMinuteAllow24(def.openMin) + "–" + fmtMinuteAllow24(def.closeMin) +
+      (def.weekdaysOnly ? " · 仅工作日" : "");
+    var clock = d && d.clock ? d.clock : null;
+    if (!clock || !Number.isFinite(Number(clock.minuteOfDay))) {
+      return { status: "unknown", open: false, text: "时间未知", hours: hours };
+    }
+    var minute = ((Math.floor(Number(clock.minuteOfDay)) % 1440) + 1440) % 1440;
+    var weekday = interiorClockWeekday(clock);
+    var open;
+    if (def.weekdaysOnly && weekday >= 5) open = false;
+    else if (def.openMin < def.closeMin) open = minute >= def.openMin && minute < def.closeMin;
+    else open = minute >= def.openMin || minute < def.closeMin;
+    return { status: open ? "open" : "closed", open: open, text: open ? "营业中" : "已打烊", hours: hours };
+  }
+  function ensureInteriorMeta() {
+    if (state.interiorMeta &&
+        state.interiorMetaVersion === state.contentVersion &&
+        state.interiorMetaPlacesVersion === state.placesVersion) {
+      return state.interiorMeta;
+    }
+    var content = state.content && typeof state.content === "object" ? state.content : {};
+    var hasContentInteriors = Array.isArray(content.interiors) && content.interiors.length > 0;
+    var doorByPlace = {};
+    if (state.map && Array.isArray(state.map.buildings)) {
+      state.map.buildings.forEach(function (b) {
+        if (b && b.id && b.door && Number.isFinite(Number(b.door.x)) && Number.isFinite(Number(b.door.y))) {
+          doorByPlace[String(b.id)] = { x: Number(b.door.x), y: Number(b.door.y) };
+        }
+      });
+    }
+    if (Array.isArray(content.places)) {
+      content.places.forEach(function (p) {
+        if (p && p.id && !doorByPlace[String(p.id)] && p.door &&
+            Number.isFinite(Number(p.door.x)) && Number.isFinite(Number(p.door.y))) {
+          doorByPlace[String(p.id)] = { x: Number(p.door.x), y: Number(p.door.y) };
+        }
+      });
+    }
+    var defs = [];
+    var byId = {};
+    if (hasContentInteriors) {
+      content.interiors.forEach(function (raw) {
+        if (!raw || typeof raw !== "object") return;
+        var buildingId = raw.buildingId !== undefined && raw.buildingId !== null && String(raw.buildingId)
+          ? String(raw.buildingId)
+          : (raw.id !== undefined && raw.id !== null ? String(raw.id) : "");
+        if (!buildingId || byId[buildingId]) return;
+        var access = raw.access === "private" || raw.access === "staff" ? raw.access : "public";
+        var openMin = raw.openMin === null || raw.openMin === undefined ? null : Number(raw.openMin);
+        var closeMin = raw.closeMin === null || raw.closeMin === undefined ? null : Number(raw.closeMin);
+        if (!Number.isFinite(openMin) || !Number.isFinite(closeMin)) { openMin = null; closeMin = null; }
+        var capacity = Number(raw.capacity);
+        if (!Number.isFinite(capacity) || capacity < 0) capacity = 0;
+        var services = [];
+        if (Array.isArray(raw.services)) {
+          raw.services.forEach(function (s) {
+            if (!s || typeof s !== "object" || !s.kind) return;
+            var cap = Number(s.capacity);
+            services.push({ kind: String(s.kind), capacity: Number.isFinite(cap) && cap > 0 ? cap : 0 });
+          });
+        }
+        var door = raw.door && Number.isFinite(Number(raw.door.x)) && Number.isFinite(Number(raw.door.y))
+          ? { x: Number(raw.door.x), y: Number(raw.door.y) }
+          : (doorByPlace[buildingId] || null);
+        var tierLayouts = Array.isArray(raw.tierLayouts)
+          ? raw.tierLayouts.map(function (v) { return String(v); }).filter(Boolean)
+          : null;
+        var def = {
+          id: raw.id !== undefined && raw.id !== null ? String(raw.id) : buildingId,
+          buildingId: buildingId,
+          type: raw.type ? String(raw.type) : "building",
+          name: raw.name ? cleanText(raw.name, 60) : (raw.zh ? cleanText(raw.zh, 40) : buildingId),
+          zh: raw.zh ? cleanText(raw.zh, 40) : (raw.name ? cleanText(raw.name, 60) : buildingId),
+          access: access,
+          openMin: openMin,
+          closeMin: closeMin,
+          weekdaysOnly: !!raw.weekdaysOnly,
+          capacity: capacity,
+          layout: raw.layout ? String(raw.layout) : (raw.layoutId ? String(raw.layoutId) : ""),
+          tierLayouts: tierLayouts && tierLayouts.length ? tierLayouts : null,
+          services: services,
+          staffRoles: Array.isArray(raw.staffRoles) ? raw.staffRoles.slice() : null,
+          door: door
+        };
+        defs.push(def);
+        byId[buildingId] = def;
+      });
+    }
+    var layouts = content.interiorLayouts && typeof content.interiorLayouts === "object" && !Array.isArray(content.interiorLayouts)
+      ? content.interiorLayouts : {};
+    var housingRaw = content.housing && typeof content.housing === "object" && !Array.isArray(content.housing)
+      ? content.housing : {};
+    var tiers = [];
+    if (Array.isArray(housingRaw.tiers) && housingRaw.tiers.length) {
+      housingRaw.tiers.forEach(function (t) {
+        if (!t || typeof t !== "object") return;
+        var tn = Number(t.tier);
+        if (!Number.isFinite(tn) || tn < 1) return;
+        var cap = Number(t.capacity);
+        tiers.push({
+          tier: Math.round(tn),
+          label: t.label ? cleanText(t.label, 40) : "",
+          zh: t.zh ? cleanText(t.zh, 40) : "",
+          capacity: Number.isFinite(cap) && cap > 0 ? cap : 4,
+          baseComfort: Number.isFinite(Number(t.baseComfort)) ? Number(t.baseComfort) : 0,
+          upgradeCoins: Number.isFinite(Number(t.upgradeCoins)) ? Number(t.upgradeCoins) : 0,
+          upgradeTimber: Number.isFinite(Number(t.upgradeTimber)) ? Number(t.upgradeTimber) : 0,
+          layout: t.layout ? String(t.layout) : ""
+        });
+      });
+    }
+    if (!tiers.length) tiers = HOME_TIER_FALLBACK.slice();
+    var tierByNumber = {};
+    tiers.forEach(function (t) { tierByNumber[t.tier] = t; });
+    var furniture = [];
+    if (Array.isArray(housingRaw.furniture) && housingRaw.furniture.length) {
+      housingRaw.furniture.forEach(function (f) {
+        if (!f || typeof f !== "object" || !f.kind) return;
+        furniture.push({
+          kind: String(f.kind),
+          label: f.label ? cleanText(f.label, 30) : "",
+          zh: f.zh ? cleanText(f.zh, 20) : "",
+          good: f.good ? String(f.good) : "",
+          maxPerHome: Number.isFinite(Number(f.maxPerHome)) ? Number(f.maxPerHome) : 0,
+          comfort: Number.isFinite(Number(f.comfort)) ? Number(f.comfort) : 0,
+          venues: Array.isArray(f.venues) ? f.venues.slice() : []
+        });
+      });
+    }
+    if (!furniture.length) furniture = FURNITURE_FALLBACK.slice();
+    var furnitureByKind = {};
+    furniture.forEach(function (f) { furnitureByKind[f.kind] = f; });
+    var enterRadius = Number(housingRaw.enterRadius);
+    if (!Number.isFinite(enterRadius) || enterRadius <= 0) enterRadius = 1.6;
+    var maxHouseholdSize = Number(housingRaw.maxHouseholdSize);
+    if (!Number.isFinite(maxHouseholdSize) || maxHouseholdSize <= 0) maxHouseholdSize = 8;
+    var cleaningRaw = housingRaw.cleaning && typeof housingRaw.cleaning === "object" ? housingRaw.cleaning : {};
+    var publicCleanThreshold = Number(cleaningRaw.publicCleanThreshold);
+    if (!Number.isFinite(publicCleanThreshold) || publicCleanThreshold <= 0) publicCleanThreshold = 80;
+    var publicRepairThreshold = Number(cleaningRaw.publicRepairThreshold);
+    if (!Number.isFinite(publicRepairThreshold) || publicRepairThreshold <= 0) publicRepairThreshold = 65;
+    var meta = {
+      available: hasContentInteriors,
+      interiors: defs,
+      byId: byId,
+      layouts: layouts,
+      tiers: tiers,
+      tierByNumber: tierByNumber,
+      furniture: furniture,
+      furnitureByKind: furnitureByKind,
+      enterRadius: enterRadius,
+      maxHouseholdSize: maxHouseholdSize,
+      cleaning: {
+        publicCleanThreshold: publicCleanThreshold,
+        publicRepairThreshold: publicRepairThreshold,
+        minCondition: Number.isFinite(Number(cleaningRaw.minCondition)) ? Number(cleaningRaw.minCondition) : 20
+      },
+      housing: housingRaw
+    };
+    state.interiorMeta = meta;
+    state.interiorMetaVersion = state.contentVersion;
+    state.interiorMetaPlacesVersion = state.placesVersion;
+    return meta;
+  }
+  function interiorDefForId(id) {
+    if (!id) return null;
+    var meta = ensureInteriorMeta();
+    return meta.byId[String(id)] || null;
+  }
+  function interiorStateFor(d, id) {
+    if (!d || !d.interiors || !d.interiors.buildings || typeof d.interiors.buildings !== "object") return null;
+    var st = d.interiors.buildings[String(id)];
+    return st && typeof st === "object" && !Array.isArray(st) ? st : null;
+  }
+  function tierDefFor(tier) {
+    var meta = ensureInteriorMeta();
+    var t = Math.round(Number(tier) || 1);
+    if (t < 1) t = 1;
+    return meta.tierByNumber[t] || null;
+  }
+  function furnitureZh(kind) {
+    var meta = ensureInteriorMeta();
+    var f = meta.furnitureByKind[String(kind)];
+    if (f) return f.zh || f.label || String(kind);
+    var fb = null;
+    FURNITURE_FALLBACK.forEach(function (x) { if (x.kind === kind) fb = x; });
+    return fb ? fb.zh : String(kind || "—");
+  }
+  function interiorDoorFor(def) {
+    if (!def) return null;
+    if (def.door && Number.isFinite(Number(def.door.x)) && Number.isFinite(Number(def.door.y))) {
+      return def.door;
+    }
+    if (state.map && Array.isArray(state.map.buildings)) {
+      for (var i = 0; i < state.map.buildings.length; i += 1) {
+        var b = state.map.buildings[i];
+        if (b && String(b.id) === String(def.buildingId) && b.door &&
+            Number.isFinite(Number(b.door.x)) && Number.isFinite(Number(b.door.y))) {
+          return { x: Number(b.door.x), y: Number(b.door.y) };
+        }
+      }
+    }
+    return null;
+  }
+  function findBuildingById(id) {
+    if (!id || !state.map || !Array.isArray(state.map.buildings)) return null;
+    for (var i = 0; i < state.map.buildings.length; i += 1) {
+      if (state.map.buildings[i] && String(state.map.buildings[i].id) === String(id)) return state.map.buildings[i];
+    }
+    return null;
+  }
+  function ownVisitor(d) {
+    if (state.ownEntityId === null) return null;
+    var own = d.byEid.get(state.ownEntityId);
+    return own && own.type === "visitor" ? own : null;
+  }
+  function ownVisitorIndoor(d) {
+    var own = ownVisitor(d);
+    return own && own.indoor ? own.indoor : null;
+  }
+  function isInsideViewActive() {
+    return !!(state.insideView && state.insideView.buildingId);
+  }
+  function buildingOccupants(d, id) {
+    var entry = d && d.occupantsByBuilding ? d.occupantsByBuilding[String(id)] : null;
+    return {
+      residents: entry && Array.isArray(entry.residents) ? entry.residents : [],
+      visitors: entry && Array.isArray(entry.visitors) ? entry.visitors : []
+    };
+  }
+  function buildingOccupantCount(d, id) {
+    var o = buildingOccupants(d, id);
+    return o.residents.length + o.visitors.length;
+  }
+  function deriveServiceUsage(def, d, kind) {
+    if (!def || !d) return null;
+    var id = String(def.buildingId || def.id);
+    var occ = buildingOccupants(d, id).residents;
+    function count(fn) {
+      var n = 0;
+      for (var i = 0; i < occ.length; i += 1) {
+        var r = occ[i];
+        var st = r && r.state ? r.state : null;
+        var info = r && r.info ? r.info : {};
+        if (fn(st ? st.activity : "", info.role || "")) n += 1;
+      }
+      return n;
+    }
+    if (kind === "seats") {
+      if (id === "tavern") return count(function (a) { return a === "eating" || a === "drinking" || a === "socializing" || a === "leisure" || a === "sheltering" || a === "resting"; });
+      if (id === "library") return count(function (a) { return a === "studying" || a === "leisure" || a === "socializing" || a === "sheltering" || a === "resting"; });
+      if (id === "clinic") return count(function (a, role) { return role !== "doctor"; });
+      return null;
+    }
+    if (kind === "beds") {
+      if (id === "clinic") return count(function (a, role) { return role !== "doctor" && (a === "sleeping" || a === "resting" || a === "eating"); });
+      return null;
+    }
+    if (kind === "desks") {
+      if (id === "school") return count(function (a, role) { return a === "studying" || role === "student" || role === "child"; });
+      return null;
+    }
+    if (kind === "counters") {
+      if (id === "shop" || id === "market" || id === "bakery" || id === "tailor") {
+        return count(function (a) { return a === "shopping" || a === "eating" || a === "drinking"; });
+      }
+      return null;
+    }
+    return null;
+  }
+  function householdMembers(d, homeId) {
+    var list = [];
+    if (!homeId || !d || !Array.isArray(d.residents)) return list;
+    for (var i = 0; i < d.residents.length; i += 1) {
+      var r = d.residents[i];
+      var hid = (r.family && r.family.homeId) || (r.info && r.info.homeId) || "";
+      if (String(hid) === String(homeId)) list.push(r);
+    }
+    return list;
+  }
+  function interiorLevel(v, okAt, warnAt) {
+    if (!Number.isFinite(Number(v))) return "";
+    var n = Number(v);
+    return n >= okAt ? "lvl-ok" : (n >= warnAt ? "lvl-warn" : "lvl-danger");
+  }
+  function computeHousingSummary(d) {
+    var meta = ensureInteriorMeta();
+    var buildings = d && d.interiors && d.interiors.buildings && typeof d.interiors.buildings === "object"
+      ? d.interiors.buildings : {};
+    var householdCounts = {};
+    var residents = d && Array.isArray(d.residents) ? d.residents : [];
+    for (var ri = 0; ri < residents.length; ri += 1) {
+      var rr = residents[ri];
+      var hid = (rr.family && rr.family.homeId) || (rr.info && rr.info.homeId) || "";
+      if (hid) householdCounts[String(hid)] = (householdCounts[String(hid)] || 0) + 1;
+    }
+    var tierCounts = {};
+    meta.tiers.forEach(function (t) { tierCounts[t.tier] = 0; });
+    var sums = {
+      homeCount: 0, pubCount: 0, tierSum: 0, tierCount: 0,
+      homeComfort: 0, homeClean: 0, homeCond: 0,
+      pubComfort: 0, pubClean: 0, pubCond: 0,
+      pubComfortN: 0, pubCleanN: 0, pubCondN: 0,
+      homeComfortN: 0, homeCleanN: 0, homeCondN: 0
+    };
+    var furniture = { beds: 0, tables: 0, decor: 0 };
+    var occupiedHomes = 0;
+    var overcrowded = 0;
+    var homeTotal = 0;
+    var publicTotal = 0;
+    var lowClean = [];
+    var lowRepair = [];
+    var cleanThreshold = meta.cleaning.publicCleanThreshold;
+    var repairThreshold = meta.cleaning.publicRepairThreshold;
+    meta.interiors.forEach(function (def) {
+      var st = buildings[def.buildingId] && typeof buildings[def.buildingId] === "object" && !Array.isArray(buildings[def.buildingId])
+        ? buildings[def.buildingId] : null;
+      if (isInteriorHomeDef(def)) {
+        homeTotal += 1;
+        var tier = st && Number.isFinite(Number(st.tier)) && Number(st.tier) > 0
+          ? clamp(Math.round(Number(st.tier)), 1, meta.tiers.length || 3)
+          : 1;
+        var tdef = tierDefFor(tier);
+        var cap = tdef && Number.isFinite(Number(tdef.capacity)) && Number(tdef.capacity) > 0
+          ? Number(tdef.capacity) : (Number(def.capacity) || 4);
+        var occ = householdCounts[String(def.buildingId)] || 0;
+        if (occ > 0) occupiedHomes += 1;
+        if (occ > cap) overcrowded += 1;
+        if (st) {
+          sums.homeCount += 1;
+          sums.tierSum += tier;
+          sums.tierCount += 1;
+          if (tierCounts[tier] === undefined) tierCounts[tier] = 0;
+          tierCounts[tier] += 1;
+          if (Number.isFinite(Number(st.comfort))) { sums.homeComfort += Number(st.comfort); sums.homeComfortN += 1; }
+          if (Number.isFinite(Number(st.cleanliness))) { sums.homeClean += Number(st.cleanliness); sums.homeCleanN += 1; }
+          if (Number.isFinite(Number(st.condition))) { sums.homeCond += Number(st.condition); sums.homeCondN += 1; }
+          var f = st.furniture && typeof st.furniture === "object" ? st.furniture : null;
+          if (f) {
+            furniture.beds += Number.isFinite(Number(f.beds)) ? Number(f.beds) : 0;
+            furniture.tables += Number.isFinite(Number(f.tables)) ? Number(f.tables) : 0;
+            furniture.decor += Number.isFinite(Number(f.decor)) ? Number(f.decor) : 0;
+          }
+        }
+      } else {
+        publicTotal += 1;
+        if (st) {
+          sums.pubCount += 1;
+          if (Number.isFinite(Number(st.comfort))) { sums.pubComfort += Number(st.comfort); sums.pubComfortN += 1; }
+          if (Number.isFinite(Number(st.cleanliness))) {
+            sums.pubClean += Number(st.cleanliness); sums.pubCleanN += 1;
+            if (Number(st.cleanliness) < cleanThreshold) {
+              lowClean.push({ id: def.buildingId, name: interiorZh(def), value: Math.round(Number(st.cleanliness)) });
+            }
+          }
+          if (Number.isFinite(Number(st.condition))) {
+            sums.pubCond += Number(st.condition); sums.pubCondN += 1;
+            if (Number(st.condition) < repairThreshold) {
+              lowRepair.push({ id: def.buildingId, name: interiorZh(def), value: Math.round(Number(st.condition)) });
+            }
+          }
+        }
+      }
+    });
+    function avg(sum, n) { return n > 0 ? sum / n : null; }
+    return {
+      meta: meta,
+      homeTotal: homeTotal,
+      publicTotal: publicTotal,
+      homeStateCount: sums.homeCount,
+      publicStateCount: sums.pubCount,
+      tierCounts: tierCounts,
+      avgTier: avg(sums.tierSum, sums.tierCount),
+      avgHomeComfort: avg(sums.homeComfort, sums.homeComfortN),
+      avgHomeClean: avg(sums.homeClean, sums.homeCleanN),
+      avgHomeCond: avg(sums.homeCond, sums.homeCondN),
+      avgPublicComfort: avg(sums.pubComfort, sums.pubComfortN),
+      avgPublicClean: avg(sums.pubClean, sums.pubCleanN),
+      avgPublicCond: avg(sums.pubCond, sums.pubCondN),
+      furniture: furniture,
+      occupiedHomes: occupiedHomes,
+      overcrowded: overcrowded,
+      lowClean: lowClean.sort(function (a, b) { return a.value - b.value || String(a.id).localeCompare(String(b.id)); }),
+      lowRepair: lowRepair.sort(function (a, b) { return a.value - b.value || String(a.id).localeCompare(String(b.id)); }),
+      stats: {
+        interiorVisits: statNumber(d.stats, "interiorVisits"),
+        homeUpgrades: statNumber(d.stats, "homeUpgrades"),
+        furnitureBought: statNumber(d.stats, "furnitureBought"),
+        homeCleanings: statNumber(d.stats, "homeCleanings"),
+        homeRepairs: statNumber(d.stats, "homeRepairs")
+      }
+    };
+  }
+  function showToast(text, kind) {
+    if (!el.toast) return;
+    var msg = cleanText(text, 180);
+    if (!msg) return;
+    el.toast.textContent = msg;
+    el.toast.className = "toast " + (kind || "info");
+    if (state.toastTimer !== null) window.clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(function () {
+      state.toastTimer = null;
+      if (el.toast) setHidden(el.toast, true);
+    }, 3600);
+    setHidden(el.toast, false);
+  }
+
   function onMapEvent(payload) {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       addLog("warn", "地图数据格式无效", { tag: "警告" });
@@ -3959,6 +4818,7 @@
     rebuildBiomeLabels();
     buildTerrain();
     buildLegend();
+    populateBuildingSelect();
     syncRegionFilterChip();
     state.camReady = false;
     fitTown();
@@ -4006,11 +4866,14 @@
       }
     }
     state.contentVersion = (state.contentVersion || 0) + 1;
+    state.interiorMeta = null;
+    state.interiorMetaVersion = -1;
     buildPlacesLookup();
     rebuildBiomeLabels();
     buildLegend();
     buildSpeciesStrip();
     populateRoleSelect();
+    populateBuildingSelect();
     state.rosterBuilt = false;
     resetRosterDom();
     resetEvoPanel();
@@ -4019,6 +4882,7 @@
     addLog("info", "内容已加载：居民 " + (Array.isArray(payload.residents) ? payload.residents.length : 0) +
       "，角色 " + (Array.isArray(payload.roles) ? payload.roles.length : 0) +
       "，物种 " + (Array.isArray(payload.animalSpecies) ? payload.animalSpecies.length : 0) +
+      (Array.isArray(payload.interiors) && payload.interiors.length ? "，室内 " + payload.interiors.length : "") +
       (Array.isArray(payload.emotionKeys) && payload.emotionKeys.length ? "，含偏好与情绪" : "") +
       (payload.biomeLabels && typeof payload.biomeLabels === "object" ? "，地形标签 " + Object.keys(payload.biomeLabels).length : ""), { tag: "内容" });
     updateHud(true);
@@ -4068,6 +4932,9 @@
           }
         }
         break;
+      case "interior":
+        handleInteriorEvent(p);
+        break;
       case "chat":
         if (p && typeof p === "object") {
           var from = typeof p.from === "string" ? p.from : "?";
@@ -4077,6 +4944,49 @@
         break;
       default:
         break;
+    }
+  }
+
+  function handleInteriorEvent(p) {
+    if (!p || typeof p !== "object") return;
+    var action = p.action === "exit" ? "exit" : "enter";
+    var ok = p.ok === true;
+    var buildingId = typeof p.buildingId === "string" && p.buildingId ? p.buildingId : null;
+    var meta = ensureInteriorMeta();
+    var def = buildingId ? meta.byId[buildingId] || null : null;
+    var label = def ? interiorFullName(def) : (typeof p.name === "string" && p.name ? cleanText(p.name, 60) : (buildingId || "建筑"));
+    state.interiorPending = null;
+    if (ok) {
+      if (action === "enter") {
+        var bits = [];
+        if (Number.isFinite(Number(p.capacity))) {
+          bits.push("人数 " + (Number.isFinite(Number(p.occupants)) ? Number(p.occupants) : "—") + "/" + Number(p.capacity));
+        }
+        if (Number.isFinite(Number(p.residentOccupants))) bits.push("居民 " + Number(p.residentOccupants) + " 人");
+        addLog("info", "进入 " + label + (bits.length ? "（" + bits.join(" · ") + "）" : ""), { tag: "室内", kind: "interior", icon: "🚪" });
+        announce("已进入 " + label);
+        showToast("已进入 " + label, "ok");
+        state.suppressNextInsideAnnounce = true;
+        state.lastInteriorFailure = null;
+      } else {
+        addLog("info", "离开 " + label, { tag: "室内", kind: "interior", icon: "🚪" });
+        announce("已离开 " + label);
+        showToast("已离开 " + label, "ok");
+        state.lastInteriorFailure = null;
+      }
+      state.indexDirty = true;
+      syncInteriorView(ensureDerived(), true);
+    } else {
+      var reason = typeof p.reason === "string" ? p.reason : "unknown";
+      var reasonText = INTERIOR_REASON_ZH[reason] || ("操作失败（" + cleanText(reason, 40) + "）");
+      var verb = action === "enter" ? "进入 " : "离开 ";
+      var msg = verb + label + " 失败：" + reasonText;
+      addLog("warn", msg, { tag: "室内", kind: "interior", title: "interior event · " + reason });
+      announce(msg);
+      showToast(msg, "err");
+      state.lastInteriorFailure = { action: action, buildingId: buildingId, reason: reason, text: reasonText, at: Date.now() };
+      state.indexDirty = true;
+      syncInteriorView(ensureDerived(), true);
     }
   }
 
@@ -4258,6 +5168,46 @@
             (Number.isFinite(purSpent) ? "（" + formatInt(purSpent) + " 币）" : ""),
           icon: "🛍"
         };
+      }
+      case "housing": {
+        var hUp = Array.isArray(p.upgrades) ? p.upgrades.filter(function (u) { return u && typeof u === "object"; }) : [];
+        var hMeta = ensureInteriorMeta();
+        function hHomeName(homeId) {
+          var hDef = homeId ? hMeta.byId[homeId] : null;
+          return hDef ? interiorZh(hDef) : (homeId ? placeName(homeId) : "住宅");
+        }
+        function hTierName(tier) {
+          var tn = Math.round(Number(tier) || 1);
+          var td = hMeta.tierByNumber[tn] || tierDefFor(tn);
+          if (td) return (td.zh || td.label || ("第 " + tn + " 级")) + "（T" + td.tier + "）";
+          return "T" + tn;
+        }
+        if (hUp.length === 1) {
+          var hu = hUp[0];
+          var hWho = typeof hu.residentName === "string" && hu.residentName
+            ? hu.residentName
+            : (hu.residentId ? eventResidentName(hu.residentId, "") : "居民");
+          var hText = hWho + " 将 " + hHomeName(hu.homeId) + " 升级为 " + hTierName(hu.tier);
+          var hCost = [];
+          if (Number.isFinite(Number(hu.cost))) hCost.push(formatInt(hu.cost) + " 币");
+          if (hu.materials && Number.isFinite(Number(hu.materials.timber)) && Number(hu.materials.timber) > 0) {
+            hCost.push("木材 ×" + Number(hu.materials.timber));
+          }
+          if (hCost.length) hText += "（花费 " + hCost.join(" + ") + "）";
+          return { text: hText, icon: "🏠" };
+        }
+        if (hUp.length > 0) {
+          var hCount = Number.isFinite(Number(p.count)) ? Number(p.count) : hUp.length;
+          return {
+            text: hCount + " 户家庭升级了住宅（第 " + (p.day === undefined || p.day === null ? "—" : cleanText(p.day, 12)) + " 天）：" +
+              hUp.slice(0, 4).map(function (u) { return hHomeName(u.homeId) + "→" + hTierName(u.tier); }).join("、") +
+              (hUp.length > 4 ? " 等" : ""),
+            icon: "🏠"
+          };
+        }
+        if (typeof p.text === "string" && p.text) return { text: p.text, icon: "🏠" };
+        var hFallbackCount = Number.isFinite(Number(p.count)) ? Number(p.count) : 1;
+        return { text: hFallbackCount + " 户家庭更新了住房（第 " + (p.day === undefined || p.day === null ? "—" : cleanText(p.day, 12)) + " 天）", icon: "🏠" };
       }
       default:
         return { text: typeof p.text === "string" && p.text ? p.text : "小镇事件" };
@@ -4556,6 +5506,8 @@
     var d = {
       clock: null, weather: null, stats: null, ai: null, forage: null,
       economy: null, crops: null, hasEconomyStats: false, hasEconomyData: false, hasResidentEconomy: false,
+      interiors: null, hasInteriors: false, hasHousingStats: false, hasHousingData: false,
+      occupantsByBuilding: {},
       wallets: { count: 0, sum: 0, avg: 0, median: 0, min: 0, max: 0, zero: 0, totalEarned: 0, totalSpent: 0 },
       residents: [], animals: [], visitors: [],
       byRid: new Map(), byEid: new Map(),
@@ -4643,6 +5595,16 @@
             d.hasEconomyStats = true;
             d.hasEconomyData = true;
           }
+          if (Number.isFinite(Number(c.TownStats.interiorVisits)) || Number.isFinite(Number(c.TownStats.homeUpgrades)) ||
+              Number.isFinite(Number(c.TownStats.furnitureBought)) || Number.isFinite(Number(c.TownStats.homeCleanings)) ||
+              Number.isFinite(Number(c.TownStats.homeRepairs))) {
+            d.hasHousingStats = true;
+          }
+        }
+        if (c.TownInteriors && typeof c.TownInteriors === "object" && !Array.isArray(c.TownInteriors) &&
+            c.TownInteriors.buildings && typeof c.TownInteriors.buildings === "object") {
+          d.interiors = c.TownInteriors;
+          d.hasInteriors = true;
         }
         if (c.TownEconomy && typeof c.TownEconomy === "object" && !Array.isArray(c.TownEconomy)) {
           d.economy = c.TownEconomy;
@@ -4764,6 +5726,11 @@
           if (rItem.state.activity) d.activityCounts[rItem.state.activity] = (d.activityCounts[rItem.state.activity] || 0) + 1;
           if (rItem.state.indoor && rItem.state.placeId) {
             d.placeIndoorCounts[rItem.state.placeId] = (d.placeIndoorCounts[rItem.state.placeId] || 0) + 1;
+            if (rItem.state.activity !== "commuting") {
+              var occPid = String(rItem.state.placeId);
+              if (!d.occupantsByBuilding[occPid]) d.occupantsByBuilding[occPid] = { residents: [], visitors: [] };
+              d.occupantsByBuilding[occPid].residents.push(rItem);
+            }
           }
         } else {
           d.bt += 1;
@@ -4789,12 +5756,21 @@
         return;
       }
       if (ent.kind === "visitor") {
+        var vIndoor = c.VisitorIndoor && typeof c.VisitorIndoor === "object" &&
+          typeof c.VisitorIndoor.buildingId === "string" && c.VisitorIndoor.buildingId
+          ? { buildingId: c.VisitorIndoor.buildingId, enteredTick: Number(c.VisitorIndoor.enteredTick) }
+          : null;
         var vItem = {
           type: "visitor", eid: ent.id, ent: ent,
-          info: c.VisitorInfo || null, transform: ent.transform || null
+          info: c.VisitorInfo || null, transform: ent.transform || null, indoor: vIndoor
         };
         d.visitors.push(vItem);
         d.byEid.set(ent.id, vItem);
+        if (vIndoor) {
+          var occVid = String(vIndoor.buildingId);
+          if (!d.occupantsByBuilding[occVid]) d.occupantsByBuilding[occVid] = { residents: [], visitors: [] };
+          d.occupantsByBuilding[occVid].visitors.push(vItem);
+        }
         return;
       }
       if (c.AnimalInfo && typeof c.AnimalInfo === "object") {
@@ -4914,7 +5890,9 @@
     socAgg.roleSkillAvg = socAgg.roleSkillCount > 0 ? socAgg.roleSkillSum / socAgg.roleSkillCount : 0;
     d.hasSocialLayer = socAgg.hasMemory || socAgg.hasRelationships || socAgg.hasSkills || d.hasSocialStats;
     d.hasSocietyData = d.hasResidentLifecycle || d.hasResidentFamily || d.hasSocietyStats || d.hasSocialLayer;
-    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent || d.hasSocietyData || d.hasEconomyData;
+    var interiorMetaForDerived = ensureInteriorMeta();
+    d.hasHousingData = !!(d.hasInteriors || d.hasHousingStats || interiorMetaForDerived.available);
+    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent || d.hasSocietyData || d.hasEconomyData || d.hasHousingData;
     d.residents.sort(function (a, b) {
       return String(a.info.id).localeCompare(String(b.info.id));
     });
@@ -5197,11 +6175,18 @@
         var vt = ownVis.transform;
         var pos = vt && Number.isFinite(vt.x) && Number.isFinite(vt.y)
           ? "(" + vt.x.toFixed(1) + ", " + vt.y.toFixed(1) + ")" : "(—, —)";
-        setText(el.hudVisitor, "访客 " + cleanText(vname, 24) + " @ " + pos);
+        var ownIndoorInfo = ownVis.indoor || null;
+        var ownIndoorName = "";
+        if (ownIndoorInfo) {
+          var ownIndoorDef = interiorDefForId(ownIndoorInfo.buildingId);
+          ownIndoorName = ownIndoorDef ? interiorZh(ownIndoorDef) : ownIndoorInfo.buildingId;
+        }
+        setText(el.hudVisitor, "访客 " + cleanText(vname, 24) + (ownIndoorInfo ? " · 室内 " + cleanText(ownIndoorName, 20) : "") + " @ " + pos);
         var visitorNames = d.visitors.map(function (v) {
           return ((v.info && v.info.name) || "访客") + (v.eid === state.ownEntityId ? "（你）" : "");
         }).join("、");
-        setTitle(el.hudVisitor.parentNode, "在线访客 " + d.visitors.length + " 人：" + (visitorNames || "—"));
+        setTitle(el.hudVisitor.parentNode, "在线访客 " + d.visitors.length + " 人：" + (visitorNames || "—") +
+          (ownIndoorInfo ? " · 当前位于室内：" + ownIndoorName : ""));
       } else {
         setText(el.hudVisitor, state.ownEntityId === null ? "访客未绑定" : "等待访客实体 #" + state.ownEntityId);
       }
@@ -5215,6 +6200,7 @@
 
     updateSpeciesCounts();
     updateEvoPanel(d);
+    updateInteriorUi(d);
 
     // Average needs
     if (d.avgNeeds) {
@@ -5252,6 +6238,430 @@
     var disabled = !state.joined;
     if (el.chatInput.disabled !== disabled) el.chatInput.disabled = disabled;
     if (el.sendChatBtn.disabled !== disabled) el.sendChatBtn.disabled = disabled;
+  }
+
+  // =====================================================================
+  // Interiors UI: building picker, nearby prompt, inside overlay
+  // =====================================================================
+  function populateBuildingSelect() {
+    if (!el.buildingSelect || !el.buildingPickerWrap) return;
+    var meta = ensureInteriorMeta();
+    if (!meta.available || !state.content) {
+      setHidden(el.buildingPickerWrap, true);
+      if (state.buildingPickerSig !== "" || (el.buildingSelect && el.buildingSelect.options.length > 1)) {
+        state.buildingPickerSig = "";
+        el.buildingSelect.textContent = "";
+        var ph0 = document.createElement("option");
+        ph0.value = "";
+        ph0.textContent = "选择建筑…";
+        el.buildingSelect.appendChild(ph0);
+      }
+      return;
+    }
+    var selectedId = state.selected && state.selected.kind === "building" ? String(state.selected.buildingId) : "";
+    var sorted = meta.interiors.slice().sort(function (a, b) {
+      function rank(d) { return d.access === "public" ? 0 : (d.access === "staff" ? 1 : 2); }
+      return rank(a) - rank(b) || interiorZh(a).localeCompare(interiorZh(b)) ||
+        String(a.buildingId).localeCompare(String(b.buildingId));
+    });
+    var sig = sorted.map(function (d) { return d.buildingId + "|" + d.access + "|" + d.zh + "|" + d.name; }).join("~");
+    if (state.buildingPickerSig !== sig) {
+      state.buildingPickerSig = sig;
+      el.buildingSelect.textContent = "";
+      var ph = document.createElement("option");
+      ph.value = "";
+      ph.textContent = "选择建筑…";
+      el.buildingSelect.appendChild(ph);
+      var groups = [
+        { key: "public", label: "公共建筑（可进入）" },
+        { key: "staff", label: "员工专用建筑" },
+        { key: "private", label: "私人住宅" }
+      ];
+      groups.forEach(function (grp) {
+        var defs = sorted.filter(function (d) { return d.access === grp.key; });
+        if (!defs.length) return;
+        var og = document.createElement("optgroup");
+        og.label = grp.label;
+        defs.forEach(function (d) {
+          var opt = document.createElement("option");
+          opt.value = d.buildingId;
+          opt.textContent = interiorFullName(d);
+          og.appendChild(opt);
+        });
+        el.buildingSelect.appendChild(og);
+      });
+    }
+    setHidden(el.buildingPickerWrap, false);
+    el.buildingSelect.value = selectedId;
+    if (el.buildingSelect.value !== selectedId) el.buildingSelect.value = "";
+  }
+
+  function selectBuilding(buildingId, center) {
+    if (!buildingId) return;
+    state.selected = { kind: "building", buildingId: String(buildingId) };
+    if (center) centerOnSelected();
+    if (el.buildingSelect) {
+      var has = false;
+      for (var i = 0; i < el.buildingSelect.options.length; i += 1) {
+        if (el.buildingSelect.options[i].value === String(buildingId)) { has = true; break; }
+      }
+      el.buildingSelect.value = has ? String(buildingId) : "";
+    }
+    updateDetail(true);
+    updateRoster(true);
+  }
+
+  function requestEnterBuilding(buildingId) {
+    if (!buildingId) return;
+    if (!state.joined) { addLog("warn", "尚未加入世界，无法进入建筑", { tag: "警告" }); return; }
+    var d = ensureDerived();
+    var own = ownVisitor(d);
+    if (own && own.indoor) {
+      var meta = ensureInteriorMeta();
+      var cur = meta.byId[own.indoor.buildingId] || null;
+      addLog("info", "已在室内：" + (cur ? interiorFullName(cur) : own.indoor.buildingId), { tag: "室内" });
+      return;
+    }
+    if (sendCommand("enter", { buildingId: String(buildingId) }, false)) {
+      state.interiorPending = { action: "enter", buildingId: String(buildingId), at: Date.now() };
+      state.lastInteriorFailure = null;
+      updateNearbyPrompt(d);
+      updateDetail(true);
+      announce("正在进入建筑…");
+    }
+  }
+
+  function requestExitBuilding() {
+    if (!state.joined) { addLog("warn", "尚未加入世界，无法离开", { tag: "警告" }); return; }
+    if (state.interiorPending && state.interiorPending.action === "exit" && Date.now() - state.interiorPending.at < 500) return;
+    if (sendCommand("exit", undefined, false)) {
+      state.interiorPending = { action: "exit", at: Date.now() };
+      if (el.interiorViewStatus) setText(el.interiorViewStatus, "正在离开…");
+      announce("正在离开建筑…");
+    }
+  }
+
+  function updateNearbyPrompt(d) {
+    if (!el.interiorBar) return;
+    var meta = ensureInteriorMeta();
+    if (!meta.available || !state.joined) {
+      setHidden(el.interiorBar, true);
+      setHidden(el.nearbyPrompt, true);
+      state.nearDoorId = null;
+      return;
+    }
+    setHidden(el.interiorBar, false);
+    var own = ownVisitor(d);
+    if (!own || own.indoor || !own.transform ||
+        !Number.isFinite(Number(own.transform.x)) || !Number.isFinite(Number(own.transform.y))) {
+      setHidden(el.nearbyPrompt, true);
+      setText(el.nearbyStatus, "");
+      state.nearDoorId = null;
+      return;
+    }
+    var px = Number(own.transform.x), py = Number(own.transform.y);
+    var best = null;
+    for (var i = 0; i < meta.interiors.length; i += 1) {
+      var def = meta.interiors[i];
+      var door = interiorDoorFor(def);
+      if (!door) continue;
+      var dx = px - (Number(door.x) + 0.5);
+      var dy = py - (Number(door.y) + 0.5);
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= meta.enterRadius + 1e-6 && (!best || dist < best.dist)) {
+        best = { def: def, dist: dist, door: door };
+      }
+    }
+    if (!best) {
+      setHidden(el.nearbyPrompt, true);
+      setText(el.nearbyStatus, "");
+      state.nearDoorId = null;
+      return;
+    }
+    var defB = best.def;
+    state.nearDoorId = defB.buildingId;
+    setHidden(el.nearbyPrompt, false);
+    var openInfoB = interiorOpenInfo(defB, d);
+    var statusBits = [interiorAccessZh(defB.access)];
+    if (defB.access === "public") statusBits.push(openInfoB.text);
+    else if (defB.access === "private") statusBits.push("不对外开放");
+    else if (defB.access === "staff") statusBits.push("访客不可进入");
+    setText(el.nearbyText, "附近：" + interiorFullName(defB) + "（" + statusBits.join(" · ") + "）");
+    setTitle(el.nearbyPrompt, "建筑 #" + defB.buildingId + " · 开放时间 " + openInfoB.hours +
+      " · 门口距离 " + best.dist.toFixed(2) + " 格（进入半径 " + meta.enterRadius + "）");
+    setText(el.nearbyEnterBtn, "进入 " + interiorZh(defB));
+    el.nearbyEnterBtn.disabled = false;
+    var fail = state.lastInteriorFailure;
+    if (fail && fail.action === "enter" && fail.buildingId === defB.buildingId) {
+      setText(el.nearbyStatus, "无法进入：" + fail.text);
+    } else if (state.interiorPending && state.interiorPending.action === "enter" &&
+               state.interiorPending.buildingId === defB.buildingId) {
+      setText(el.nearbyStatus, "正在进入…");
+    } else {
+      setText(el.nearbyStatus, "");
+    }
+  }
+
+  function interiorLayoutFor(def, st, meta) {
+    if (!def) return { id: "", layout: null };
+    var layoutId = def.layout || "";
+    if (Array.isArray(def.tierLayouts) && def.tierLayouts.length) {
+      var tier = st && Number.isFinite(Number(st.tier)) && Number(st.tier) > 0 ? Math.round(Number(st.tier)) : 1;
+      var idx = Math.max(0, Math.min(def.tierLayouts.length - 1, tier - 1));
+      layoutId = def.tierLayouts[idx] || layoutId;
+    }
+    var lay = layoutId && meta.layouts && meta.layouts[layoutId] ? meta.layouts[layoutId] : null;
+    return { id: layoutId, layout: lay };
+  }
+
+  function interiorLayoutHtml(layoutInfo) {
+    var lay = layoutInfo ? layoutInfo.layout : null;
+    if (!lay || !Array.isArray(lay.rooms) || !Number.isFinite(Number(lay.width)) ||
+        !Number.isFinite(Number(lay.height)) || Number(lay.width) <= 0 || Number(lay.height) <= 0) {
+      return {
+        html: '<div class="evo-note">未提供房间布局数据（' + esc((layoutInfo && layoutInfo.id) || "—") + "）。</div>",
+        label: "房间布局数据不可用",
+        key: layoutInfo && layoutInfo.id ? "none:" + layoutInfo.id : "none"
+      };
+    }
+    var W = Number(lay.width), H = Number(lay.height);
+    var rooms = lay.rooms.filter(function (r) {
+      return r && Number.isFinite(Number(r.x)) && Number.isFinite(Number(r.y)) &&
+        Number.isFinite(Number(r.w)) && Number.isFinite(Number(r.h)) && Number(r.w) > 0 && Number(r.h) > 0;
+    });
+    var names = [];
+    var sigParts = [];
+    var html = "";
+    rooms.forEach(function (r) {
+      var zh = typeof r.zh === "string" && r.zh ? r.zh : (r.label || r.id || "房间");
+      var label = typeof r.label === "string" && r.label ? r.label : "";
+      if (zh) names.push(zh);
+      var x = clamp(Number(r.x), 0, W), y = clamp(Number(r.y), 0, H);
+      var w = clamp(Number(r.w), 0.1, W - x), h = clamp(Number(r.h), 0.1, H - y);
+      var kind = String(r.kind || "room").replace(/[^a-z0-9_-]/gi, "");
+      sigParts.push(String(r.id || zh) + ":" + x + "," + y + "," + w + "," + h + ":" + kind);
+      html += '<div class="iv-room kind-' + esc(kind) + '" style="left:' + ((x / W) * 100).toFixed(3) +
+        '%;top:' + ((y / H) * 100).toFixed(3) + '%;width:' + ((w / W) * 100).toFixed(3) +
+        '%;height:' + ((h / H) * 100).toFixed(3) + '%;" title="' +
+        esc(zh + (label ? " · " + label : "") + "（" + (r.kind || "room") + "）") + '"><b>' + esc(zh) + "</b>" +
+        (label ? "<span>" + esc(label) + "</span>" : "") + "</div>";
+    });
+    var aria = "房间布局" + (names.length ? "：" + names.join("、") : "");
+    if (!rooms.length) html = '<div class="evo-note" style="padding:8px;">布局无房间数据</div>';
+    return {
+      html: '<div class="iv-grid" style="aspect-ratio: ' + W + " / " + H + ';" role="img" aria-label="' + esc(aria) + '">' + html + "</div>",
+      label: aria,
+      key: (layoutInfo.id || "layout") + "|" + W + "x" + H + "|" + sigParts.join(";")
+    };
+  }
+
+  function updateInteriorViewDynamic(buildingId, def, indoor, d, meta) {
+    var st = interiorStateFor(d, buildingId);
+    var openInfo = def ? interiorOpenInfo(def, d) : { status: "unknown", text: "—", hours: "—", open: false };
+    var occ = buildingOccupants(d, buildingId);
+    var totalOcc = occ.residents.length + occ.visitors.length;
+    var cap = def && Number.isFinite(Number(def.capacity)) ? Number(def.capacity) : 0;
+    var typeZh = def ? (BUILDING_TYPE_ZH[def.type] || def.type || "建筑") : "建筑";
+    var layoutInfo = def ? interiorLayoutFor(def, st, meta) : { id: "", layout: null };
+
+    var zh = def ? interiorZh(def) : (buildingId || "室内");
+    setText(el.interiorViewTitle, "室内视图 · " + zh);
+    setText(el.interiorViewSub, (def ? interiorFullName(def) + " · " : "") + typeZh +
+      (def ? " · " + interiorAccessZh(def.access) : ""));
+    var badgeCls = "iv-badge";
+    var badgeTxt = def ? interiorAccessZh(def.access) : "室内";
+    if (def && def.access === "public") {
+      badgeCls += " " + (openInfo.status === "open" ? "open" : (openInfo.status === "closed" ? "closed" : ""));
+      badgeTxt += " · " + openInfo.text;
+    } else if (def && def.access === "private") {
+      badgeCls += " private";
+      badgeTxt = "私人住宅";
+    } else if (def && def.access === "staff") {
+      badgeCls += " private";
+      badgeTxt = "员工专用";
+    }
+    setClass(el.interiorViewAccess, badgeCls);
+    setText(el.interiorViewAccess, badgeTxt);
+
+    var metaBits = [];
+    metaBits.push('<span class="iv-chip">类型 <b>' + esc(typeZh) + "</b></span>");
+    if (def) {
+      metaBits.push('<span class="iv-chip">开放 <b>' + esc(openInfo.text + " · " + openInfo.hours) + "</b></span>");
+      metaBits.push('<span class="iv-chip">人数 <b>' + esc(totalOcc + " / " + cap) + "</b></span>");
+      metaBits.push('<span class="iv-chip">居民 <b>' + esc(occ.residents.length) + "</b> · 访客 <b>" + esc(occ.visitors.length) + "</b></span>");
+    }
+    if (indoor && Number.isFinite(Number(indoor.enteredTick))) {
+      metaBits.push('<span class="iv-chip">进入 <b>' + esc(tickDayTime(Number(indoor.enteredTick))) + "</b></span>");
+    }
+    if (isInteriorHomeDef(def) && st) {
+      var tier = Number.isFinite(Number(st.tier)) && Number(st.tier) > 0 ? Math.round(Number(st.tier)) : 1;
+      var td = tierDefFor(tier);
+      metaBits.push('<span class="iv-chip">等级 <b>T' + esc(tier) + (td && (td.zh || td.label) ? " " + esc(td.zh || td.label) : "") + "</b></span>");
+    }
+    setHtml(el.interiorViewMeta, metaBits.join(""));
+
+    var bars = [
+      { node: el.ivComfort, valNode: el.ivComfortVal, key: "comfort", ok: 70, warn: 45 },
+      { node: el.ivClean, valNode: el.ivCleanVal, key: "cleanliness", ok: 65, warn: 40 },
+      { node: el.ivCond, valNode: el.ivCondVal, key: "condition", ok: 70, warn: 45 }
+    ];
+    bars.forEach(function (b) {
+      var raw = st ? Number(st[b.key]) : NaN;
+      if (Number.isFinite(raw)) {
+        var v = clamp(Math.round(raw), 0, 100);
+        setText(b.valNode, String(v));
+        updateBar(b.node, v, interiorLevel(v, b.ok, b.warn));
+        setTitle(b.valNode, b.key + " " + v + " / 100");
+      } else {
+        setText(b.valNode, "—");
+        updateBar(b.node, 0, "");
+        setTitle(b.valNode, "TownInteriors 暂无数据");
+      }
+    });
+
+    var layoutHtml = interiorLayoutHtml(layoutInfo);
+    var layoutKey = buildingId + "|" + layoutHtml.key;
+    if (state.insideView.layoutKey !== layoutKey) {
+      state.insideView.layoutKey = layoutKey;
+      setHtml(el.interiorViewLayout, layoutHtml.html);
+      el.interiorViewLayout.setAttribute("aria-label", layoutHtml.label);
+    }
+
+    var svcHtml = "";
+    if (def && Array.isArray(def.services) && def.services.length) {
+      def.services.forEach(function (s) {
+        var label = interiorServiceZh(s.kind);
+        var sc = Number.isFinite(Number(s.capacity)) ? Number(s.capacity) : 0;
+        var usage = deriveServiceUsage(def, d, s.kind);
+        var head;
+        var barHtml = "";
+        if (usage !== null) {
+          var pct = sc > 0 ? clamp((usage / sc) * 100, 0, 100) : 0;
+          var lvl = pct >= 85 ? "lvl-danger" : (pct >= 60 ? "lvl-warn" : "lvl-ok");
+          head = "<span>" + esc(label) + "</span><span>使用 <b>" + esc(usage) + " / " + esc(sc) + "</b></span>";
+          barHtml = '<div class="bar"><div class="bar-fill ' + lvl + '" style="width:' + pct.toFixed(1) + '%;"></div></div>';
+        } else {
+          head = "<span>" + esc(label) + "</span><span>容量 <b>" + esc(sc) + "</b></span>";
+        }
+        svcHtml += '<div class="iv-service" title="' +
+          esc(label + " · " + s.kind + " 容量 " + sc + (usage !== null ? " · 当前使用 " + usage : " · 使用量不可推导")) + '">' +
+          '<div class="iv-svc-head">' + head + "</div>" + barHtml + "</div>";
+      });
+    } else {
+      svcHtml = '<div class="evo-note">此建筑未登记服务设施。</div>';
+    }
+    if (state.insideView.servicesSig !== svcHtml) {
+      state.insideView.servicesSig = svcHtml;
+      setHtml(el.interiorViewServices, svcHtml);
+    }
+
+    var occHtml = "";
+    occ.residents.forEach(function (r) {
+      var info = r.info || {};
+      var stt = r.state || {};
+      var nm = info.name || info.id || "居民";
+      var role = roleZh(info.role);
+      var act = activityZh(stt.activity);
+      occHtml += '<button type="button" class="iv-occ iv-occ-resident" data-select-rid="' + esc(info.id || "") +
+        '" title="点击查看居民详情：' + esc(nm + "（" + (info.id || "") + "）· " + role + " · " + act) + '">' +
+        "<b>" + esc(nm) + "</b><span>" + esc(role + " · " + act) + "</span></button>";
+    });
+    occ.visitors.forEach(function (v) {
+      var vi = v.info || {};
+      var isOwn = v.eid === state.ownEntityId;
+      var vn = vi.name || (isOwn ? state.participantKey : null) || "访客";
+      occHtml += '<span class="iv-occ iv-occ-visitor"><b>' + esc(vn) + (isOwn ? "（你）" : "") +
+        "</b><span>访客 · #" + esc(v.eid) + "</span></span>";
+    });
+    if (!occHtml) occHtml = '<div class="evo-note">室内暂无人员。</div>';
+    if (state.insideView.occSig !== occHtml) {
+      state.insideView.occSig = occHtml;
+      setHtml(el.interiorViewOccupants, occHtml);
+    }
+    setText(el.interiorViewOccNote, "居民 " + occ.residents.length + " · 访客 " + occ.visitors.length);
+
+    var fail = state.lastInteriorFailure;
+    if (fail && fail.action === "exit") {
+      setText(el.interiorViewStatus, "离开失败：" + fail.text);
+    } else if (state.interiorPending && state.interiorPending.action === "exit") {
+      setText(el.interiorViewStatus, "正在离开…");
+    } else {
+      setText(el.interiorViewStatus, "");
+    }
+    setText(el.interiorViewFoot, "室内无法使用 WASD 移动 · 可继续聊天 · 点击「离开」或按 Esc 返回门口" +
+      (def && def.door ? " · 门口 (" + Number(def.door.x) + ", " + Number(def.door.y) + ")" : ""));
+  }
+
+  function showInteriorView(buildingId, indoor, d) {
+    var iv = state.insideView;
+    var meta = ensureInteriorMeta();
+    var def = meta.byId[buildingId] || null;
+    var isNew = iv.buildingId !== buildingId;
+    if (isNew) {
+      iv.buildingId = buildingId;
+      iv.layoutKey = "";
+      iv.layoutSig = "";
+      iv.servicesSig = "";
+      iv.occSig = "";
+      iv.metaSig = "";
+      var active = document.activeElement;
+      iv.returnFocus = active && active !== document.body && active !== el.canvas ? active : null;
+      state.pressed.clear();
+      state.lastIntent = { dx: 0, dy: 0 };
+    }
+    setHidden(el.interiorView, false);
+    updateInteriorViewDynamic(buildingId, def, indoor, d, meta);
+    if (isNew) {
+      try { el.interiorView.focus({ preventScroll: true }); } catch (_) { try { el.interiorView.focus(); } catch (_) {} }
+      if (state.suppressNextInsideAnnounce) {
+        state.suppressNextInsideAnnounce = false;
+      } else {
+        var nm = def ? interiorFullName(def) : buildingId;
+        addLog("info", "室内状态：" + nm, { tag: "室内", kind: "interior", icon: "🚪" });
+        announce("当前位于室内：" + nm);
+      }
+    }
+  }
+
+  function hideInteriorView(restoreFocus) {
+    var iv = state.insideView;
+    if (!iv) return;
+    var wasShown = !!iv.buildingId || (el.interiorView && !el.interiorView.classList.contains("hidden"));
+    iv.buildingId = null;
+    iv.layoutKey = "";
+    iv.layoutSig = "";
+    iv.servicesSig = "";
+    iv.occSig = "";
+    iv.metaSig = "";
+    if (el.interiorView) setHidden(el.interiorView, true);
+    if (el.interiorViewStatus) setText(el.interiorViewStatus, "");
+    state.pressed.clear();
+    state.lastIntent = { dx: 0, dy: 0 };
+    var rf = iv.returnFocus;
+    iv.returnFocus = null;
+    if (restoreFocus && wasShown) {
+      if (rf && document.contains(rf) && !(rf.closest && rf.closest(".hidden")) && rf.offsetParent !== null) {
+        try { rf.focus({ preventScroll: true }); } catch (_) { try { rf.focus(); } catch (_) {} }
+      } else if (el.canvas && el.canvas.focus) {
+        try { el.canvas.focus({ preventScroll: true }); } catch (_) {}
+      }
+    }
+  }
+
+  function syncInteriorView(d) {
+    var indoor = ownVisitorIndoor(d);
+    var buildingId = indoor && indoor.buildingId ? String(indoor.buildingId) : null;
+    if (!buildingId) {
+      if (state.insideView.buildingId) hideInteriorView(true);
+      return;
+    }
+    showInteriorView(buildingId, indoor, d);
+  }
+
+  function updateInteriorUi(d) {
+    populateBuildingSelect();
+    syncInteriorView(d);
+    updateNearbyPrompt(d);
   }
 
   // =====================================================================
@@ -5622,6 +7032,30 @@
     if (el.ecoPriceDetails) el.ecoPriceDetails.open = true;
     if (el.ecoTrendNote) setText(el.ecoTrendNote, "尚无采样");
     syncCropFilterChip(null);
+
+    // Housing / interiors panel reset
+    state.housingBuilt = false;
+    state.housingHistory = [];
+    state.housingHistoryCount = 0;
+    state.housingLastSampleAt = 0;
+    state.housingTotalHomes = 0;
+    if (el.evoHousingDetails) setHidden(el.evoHousingDetails, true);
+    if (el.evoHousingLegacy) setHidden(el.evoHousingLegacy, true);
+    if (el.evoHousingContent) setHidden(el.evoHousingContent, true);
+    ["housingAvg", "housingHomeCond", "housingPublicCond", "housingOcc", "housingFurniture", "housingAlertsCount"].forEach(function (key) {
+      if (el[key]) setText(el[key], "—");
+    });
+    if (el.housingNote) setText(el.housingNote, "");
+    if (el.housingTiers) setHtml(el.housingTiers, "");
+    if (el.housingFurnitureChips) setHtml(el.housingFurnitureChips, "");
+    if (el.housingAlertList) setHtml(el.housingAlertList, "");
+    if (el.housingStats) setHtml(el.housingStats, "");
+    if (el.housingTrendSpark) {
+      var hctx = el.housingTrendSpark.getContext("2d");
+      if (hctx) hctx.clearRect(0, 0, el.housingTrendSpark.width, el.housingTrendSpark.height);
+      delete el.housingTrendSpark.__sampleCount;
+    }
+    if (el.housingTrendNote) setText(el.housingTrendNote, "尚无采样");
   }
 
   function drawSocietyTrend(canvas, history, sampleCount) {
@@ -6642,10 +8076,180 @@
       (mh !== null ? formatInt(mh) : "—") + "/" + (mp !== null ? formatInt(mp) : "—"));
   }
 
+  function drawHousingTrend(canvas, history, sampleCount) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    var baseY = h - 5, topPad = 4;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, baseY);
+    ctx.lineTo(w - 5, baseY);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+    ctx.beginPath();
+    ctx.moveTo(5, topPad);
+    ctx.lineTo(w - 5, topPad);
+    ctx.stroke();
+    if (!history || !history.length) return;
+    function drawSeries(key, color) {
+      var pts = [];
+      for (var j = 0; j < history.length; j += 1) {
+        var v = history[j][key];
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) continue;
+        var x = history.length > 1 ? 6 + j * ((w - 12) / (history.length - 1)) : w / 2;
+        var y = baseY - (clamp(Number(v), 0, 100) / 100) * (baseY - topPad);
+        pts.push([x, y]);
+      }
+      if (!pts.length) return;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (var k = 0; k < pts.length; k += 1) {
+        if (k === 0) ctx.moveTo(pts[k][0], pts[k][1]); else ctx.lineTo(pts[k][0], pts[k][1]);
+      }
+      ctx.stroke();
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0][0], pts[0][1], 2.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+    drawSeries("home", "#4ade80");
+    drawSeries("pub", "#38bdf8");
+    drawSeries("clean", "#fbbf24");
+  }
+
+  function updateHousingSection(d) {
+    if (!el.evoHousingDetails) return;
+    var meta = ensureInteriorMeta();
+    var anyServer = !!(state.content || state.map || d.stats || d.hasInteriors);
+    if (!anyServer) {
+      setHidden(el.evoHousingDetails, true);
+      return;
+    }
+    setHidden(el.evoHousingDetails, false);
+    var hasAny = !!d.hasHousingData;
+    setHidden(el.evoHousingLegacy, hasAny);
+    setHidden(el.evoHousingContent, !hasAny);
+    if (!hasAny) {
+      setText(el.housingNote, "");
+      return;
+    }
+    var sum = computeHousingSummary(d);
+    function hf(v) {
+      return v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(1);
+    }
+    setText(el.housingAvg, (sum.avgTier === null ? "—" : sum.avgTier.toFixed(2)) + " / " + hf(sum.avgHomeComfort));
+    setTitle(el.housingAvgCard, "住宅平均等级 " + (sum.avgTier === null ? "—" : sum.avgTier.toFixed(2)) +
+      "（" + sum.homeStateCount + " 户有状态 / 共 " + sum.homeTotal + " 户）· 平均舒适 " + hf(sum.avgHomeComfort) + " / 100");
+    setText(el.housingHomeCond, hf(sum.avgHomeClean) + " / " + hf(sum.avgHomeCond));
+    setTitle(el.housingHomeCondCard, "住宅平均清洁 " + hf(sum.avgHomeClean) + " / 100 · 平均完好 " + hf(sum.avgHomeCond) + " / 100");
+    setText(el.housingPublicCond, hf(sum.avgPublicComfort) + " / " + hf(sum.avgPublicClean));
+    setTitle(el.housingPublicCard, "公共/员工建筑平均舒适 " + hf(sum.avgPublicComfort) + " / 100 · 平均清洁 " +
+      hf(sum.avgPublicClean) + " / 100 · 平均完好 " + hf(sum.avgPublicCond) + " / 100（" + sum.publicStateCount + "/" + sum.publicTotal + " 有状态）");
+    setText(el.housingOcc, sum.occupiedHomes + " / " + sum.overcrowded);
+    setTitle(el.housingOccCard, "有人居住的住宅 " + sum.occupiedHomes + " 户 · 住户超过等级容量的超员住宅 " + sum.overcrowded + " 户");
+    setText(el.housingFurniture, sum.furniture.beds + " / " + sum.furniture.tables + " / " + sum.furniture.decor);
+    setTitle(el.housingFurnitureCard, "全城住宅家具总量：床 " + sum.furniture.beds + " · 桌子 " + sum.furniture.tables +
+      " · 装饰 " + sum.furniture.decor + " · 合计 " + (sum.furniture.beds + sum.furniture.tables + sum.furniture.decor));
+    setText(el.housingAlertsCount, sum.lowClean.length + " / " + sum.lowRepair.length);
+    setTitle(el.housingAlertCard, "公共建筑待清洁（清洁 < " + meta.cleaning.publicCleanThreshold + "）" + sum.lowClean.length +
+      " 栋 · 待维修（完好 < " + meta.cleaning.publicRepairThreshold + "）" + sum.lowRepair.length + " 栋");
+    setText(el.housingNote, "住宅 " + sum.homeStateCount + "/" + sum.homeTotal + " 有状态 · 公共 " +
+      sum.publicStateCount + "/" + sum.publicTotal + " · 舒适均值 住宅 " + hf(sum.avgHomeComfort) + " / 公共 " + hf(sum.avgPublicComfort));
+    setTitle(el.housingNote, "TownInteriors 动态状态 · 阈值：公共清洁 < " + meta.cleaning.publicCleanThreshold +
+      " · 公共维修 < " + meta.cleaning.publicRepairThreshold + " · 最低完好 " + meta.cleaning.minCondition);
+
+    var tierTotal = 0;
+    meta.tiers.forEach(function (t) { tierTotal += Number(sum.tierCounts[t.tier]) || 0; });
+    var tierHtml = "";
+    meta.tiers.forEach(function (t) {
+      var n = Number(sum.tierCounts[t.tier]) || 0;
+      var pct = tierTotal > 0 ? Math.round((n / tierTotal) * 100) : 0;
+      var tname = t.zh || t.label || ("第 " + t.tier + " 级");
+      var fullName = t.zh && t.label && t.zh !== t.label ? t.zh + " " + t.label : tname;
+      tierHtml += '<div class="soc-row housing-tier-row" title="' +
+        esc("T" + t.tier + " " + fullName + " · 容量 " + t.capacity + " · " + n + " 户（" + pct + "%）") + '">' +
+        '<span class="soc-label">T' + esc(t.tier) + " " + esc(tname) + "</span>" +
+        '<div class="soc-bar"><div class="soc-fill tier-' + esc(t.tier) + '" style="width:' + pct + '%;"></div></div>' +
+        '<span class="soc-count">' + esc(n) + "</span></div>";
+    });
+    if (!tierHtml) tierHtml = '<div class="evo-note">暂无住宅等级数据</div>';
+    setHtml(el.housingTiers, tierHtml);
+
+    var fChips = [];
+    meta.furniture.forEach(function (f) {
+      var val = f.kind === "bed" ? sum.furniture.beds : (f.kind === "table" ? sum.furniture.tables : (f.kind === "decor" ? sum.furniture.decor : 0));
+      var fname = f.zh || f.label || f.kind;
+      fChips.push('<span class="evo-chip" title="' + esc(fname + " · 单件舒适 +" + (Number(f.comfort) || 0) +
+        " · 全城住宅总量 " + val) + '"><span>' + esc(fname) + '</span> <b>' + esc(val) + "</b></span>");
+    });
+    fChips.push('<span class="evo-chip" title="床 + 桌子 + 装饰 全城住宅总量"><span>合计</span> <b>' +
+      esc(sum.furniture.beds + sum.furniture.tables + sum.furniture.decor) + "</b></span>");
+    setHtml(el.housingFurnitureChips, fChips.join(""));
+
+    var alertHtml = "";
+    sum.lowClean.forEach(function (a) {
+      alertHtml += '<span class="housing-alert warn" title="' + esc(a.name + " 清洁度 " + a.value +
+        " / 100，低于公共清洁阈值 " + meta.cleaning.publicCleanThreshold) + '">待清洁 <b>' + esc(a.name) + " " + esc(a.value) + "</b></span>";
+    });
+    sum.lowRepair.forEach(function (a) {
+      alertHtml += '<span class="housing-alert" title="' + esc(a.name + " 完好度 " + a.value +
+        " / 100，低于公共维修阈值 " + meta.cleaning.publicRepairThreshold) + '">待维修 <b>' + esc(a.name) + " " + esc(a.value) + "</b></span>";
+    });
+    if (!alertHtml) alertHtml = '<span class="evo-chip">公共建筑状态良好（无待清洁或待维修项）</span>';
+    setHtml(el.housingAlertList, alertHtml);
+
+    var statDefs = [
+      { key: "interiorVisits", label: "室内到访" },
+      { key: "homeUpgrades", label: "住宅升级" },
+      { key: "furnitureBought", label: "家具购入" },
+      { key: "homeCleanings", label: "住宅清洁" },
+      { key: "homeRepairs", label: "住宅维修" }
+    ];
+    var statHtml = statDefs.map(function (sd) {
+      var v = sum.stats[sd.key];
+      return '<div class="housing-stat" title="TownStats.' + esc(sd.key + " = " + (v === null ? "—" : v)) +
+        '"><span class="k">' + esc(sd.label) + '</span><span class="v">' + esc(v === null ? "—" : formatInt(v)) + "</span></div>";
+    }).join("");
+    setHtml(el.housingStats, statHtml);
+
+    var sample = { home: sum.avgHomeComfort, pub: sum.avgPublicComfort, clean: sum.avgHomeClean };
+    var hasSample = sample.home !== null || sample.pub !== null || sample.clean !== null;
+    var nowMs = Date.now();
+    if (hasSample) {
+      if (state.housingHistoryCount === 0) {
+        state.housingHistory.push(sample);
+        state.housingHistoryCount += 1;
+        state.housingLastSampleAt = nowMs;
+      } else if (nowMs - state.housingLastSampleAt >= 600) {
+        state.housingHistory.push(sample);
+        while (state.housingHistory.length > 48) state.housingHistory.shift();
+        state.housingHistoryCount += 1;
+        state.housingLastSampleAt = nowMs;
+      }
+    }
+    drawHousingTrend(el.housingTrendSpark, state.housingHistory, state.housingHistoryCount);
+    setText(el.housingTrendNote, state.housingHistory.length
+      ? "最近 " + state.housingHistory.length + " 次采样（约 0.6 秒/次）：住宅舒适 " + hf(sum.avgHomeComfort) +
+        " · 公共舒适 " + hf(sum.avgPublicComfort) + " · 住宅清洁 " + hf(sum.avgHomeClean)
+      : "尚无采样（等待 TownInteriors / 住宅数据）");
+  }
+
   function updateEvoPanel(d) {
     if (!el.evoBirths) return;
     ensureEvoStructure();
     updateEconomySection(d);
+    updateHousingSection(d);
     var stats = d.stats;
     var ag = d.animalGen;
     var hasStats = !!stats;
@@ -7326,6 +8930,236 @@
     setText(el.detFamilyNote, famBits.join(" · "));
   }
 
+  function renderResidentHousing(res, d, info) {
+    if (!el.detResidentHousingSection) return;
+    var meta = ensureInteriorMeta();
+    var homeId = (res.family && res.family.homeId) || (info && info.homeId) || "";
+    var def = homeId ? meta.byId[homeId] || null : null;
+    var st = homeId ? interiorStateFor(d, homeId) : null;
+    var hasAny = meta.available && !!homeId && (!!def || !!st);
+    if (!hasAny) {
+      setHidden(el.detHousingContent, true);
+      setHidden(el.detHousingLegacy, false);
+      setText(el.detHousingNote, homeId ? placeLabel(homeId) : "");
+      return;
+    }
+    setHidden(el.detHousingLegacy, true);
+    setHidden(el.detHousingContent, false);
+    var tier = st && Number.isFinite(Number(st.tier)) && Number(st.tier) > 0 ? Math.round(Number(st.tier)) : 1;
+    if (tier < 1) tier = 1;
+    var td = tierDefFor(tier);
+    var cap = td && Number.isFinite(Number(td.capacity)) && Number(td.capacity) > 0
+      ? Number(td.capacity) : (def && Number(def.capacity) ? Number(def.capacity) : 4);
+    var members = householdMembers(d, homeId);
+    var size = members.length;
+    if (size === 0 && res) size = 1;
+    var over = size > cap;
+    var homeName = def ? interiorZh(def) : placeLabel(homeId);
+    setText(el.detHousingNote, "T" + tier + (td ? " " + (td.zh || td.label || "") : "") + " · " + size + "/" + cap + " 人" + (over ? " · 超员" : ""));
+    setTitle(el.detHousingNote, "TownInteriors[" + homeId + "] · tier " + tier + " · 容量 " + cap);
+    setText(el.detHousingHome, placeLabel(homeId) + (def && interiorZh(def) !== placeName(homeId) ? " · " + homeName : ""));
+    setTitle(el.detHousingHome, "homeId = " + homeId + " · " + (def ? interiorFullName(def) : homeId));
+    setText(el.detHousingTier, "T" + tier + (td ? " " + (td.zh || td.label || "") : "") + " · 容量 " + cap);
+    setTitle(el.detHousingTier, "住宅等级 tier=" + tier + (td ? "（" + (td.zh || td.label || "") + "）" : "") + " · 容量 " + cap + " 人");
+    var furn = st && st.furniture && typeof st.furniture === "object" ? st.furniture : null;
+    if (furn) {
+      var fb = Number.isFinite(Number(furn.beds)) ? Math.round(Number(furn.beds)) : 0;
+      var ft = Number.isFinite(Number(furn.tables)) ? Math.round(Number(furn.tables)) : 0;
+      var fd = Number.isFinite(Number(furn.decor)) ? Math.round(Number(furn.decor)) : 0;
+      setText(el.detHousingFurniture, furnitureZh("bed") + " ×" + fb + " · " + furnitureZh("table") + " ×" + ft + " · " + furnitureZh("decor") + " ×" + fd);
+      setTitle(el.detHousingFurniture, "住宅家具 " + furnitureZh("bed") + " " + fb + " · " + furnitureZh("table") + " " + ft + " · " + furnitureZh("decor") + " " + fd);
+    } else {
+      setText(el.detHousingFurniture, "—");
+      setTitle(el.detHousingFurniture, "暂无家具数据");
+    }
+    var memberNames = members.map(function (m) { return (m.info && m.info.name) || (m.info && m.info.id) || ""; }).filter(Boolean);
+    setText(el.detHousingHousehold, size + " / " + cap + " 人" + (over ? " · 超员 +" + (size - cap) : " · 未超员"));
+    setTitle(el.detHousingHousehold, "同住居民 " + size + " 人 · 等级容量 " + cap +
+      (memberNames.length ? "：" + memberNames.join("、") : ""));
+    var bars = [
+      { node: el.detHousingComfort, valNode: el.detHousingComfortVal, key: "comfort", ok: 70, warn: 45 },
+      { node: el.detHousingClean, valNode: el.detHousingCleanVal, key: "cleanliness", ok: 65, warn: 40 },
+      { node: el.detHousingCond, valNode: el.detHousingCondVal, key: "condition", ok: 70, warn: 45 }
+    ];
+    bars.forEach(function (b) {
+      var raw = st ? Number(st[b.key]) : NaN;
+      if (Number.isFinite(raw)) {
+        var v = clamp(Math.round(raw), 0, 100);
+        setText(b.valNode, String(v));
+        updateBar(b.node, v, interiorLevel(v, b.ok, b.warn));
+        setTitle(b.valNode, b.key + " " + v + " / 100");
+      } else {
+        setText(b.valNode, "—");
+        updateBar(b.node, 0, "");
+        setTitle(b.valNode, "TownInteriors 暂无数据");
+      }
+    });
+    var dayBits = [];
+    if (st && Number.isFinite(Number(st.lastCleanDay))) dayBits.push("最近清理 第 " + Math.floor(Number(st.lastCleanDay)) + " 天");
+    if (st && Number.isFinite(Number(st.lastRepairDay))) dayBits.push("最近维修 第 " + Math.floor(Number(st.lastRepairDay)) + " 天");
+    if (st && Number.isFinite(Number(st.lastUpgradeDay))) dayBits.push("最近升级 第 " + Math.floor(Number(st.lastUpgradeDay)) + " 天");
+    setText(el.detHousingDays, dayBits.join(" · ") || "尚无维护 / 升级记录");
+  }
+
+  function renderBuildingDetail(b, d) {
+    if (!b) return;
+    var meta = ensureInteriorMeta();
+    var def = meta.available ? (meta.byId[b.id] || null) : null;
+    var zh = def ? interiorZh(def) : (b.name || b.id || "建筑");
+    var en = (def && def.name) || b.name || "";
+    var typeZh = BUILDING_TYPE_ZH[(def && def.type) || b.type] || (def && def.type) || b.type || "建筑";
+    setText(el.detBuildingName, zh);
+    var subBits = [typeZh + " · #" + b.id];
+    if (en && en !== zh) subBits.push(en);
+    setText(el.detBuildingSub, subBits.join(" · "));
+    setText(el.detailSub, zh);
+    var openInfo = def ? interiorOpenInfo(def, d) : { status: "unknown", text: "—", hours: "—" };
+    var accessCls = "iv-badge";
+    var accessText = def ? interiorAccessZh(def.access) : "建筑";
+    if (def) {
+      if (def.access === "public") {
+        accessCls += " " + openInfo.status;
+        accessText = "公共 · " + openInfo.text;
+      } else if (def.access === "private") {
+        accessCls += " private";
+        accessText = "私人住宅";
+      } else if (def.access === "staff") {
+        accessCls += " private";
+        accessText = "员工专用";
+      }
+    }
+    setClass(el.detBuildingAccess, accessCls);
+    setText(el.detBuildingAccess, accessText);
+    var occ = buildingOccupants(d, b.id);
+    var totalOcc = occ.residents.length + occ.visitors.length;
+    setText(el.detBuildingType, typeZh);
+    if (def) {
+      var accBits = [interiorAccessZh(def.access)];
+      if (def.access === "public") accBits.push(openInfo.text);
+      else accBits.push("访客不可进入");
+      accBits.push(openInfo.hours);
+      setText(el.detBuildingHours, accBits.join(" · "));
+      setTitle(el.detBuildingHours, "access=" + def.access + " · " + openInfo.hours);
+      setText(el.detBuildingCapacity, totalOcc + " / " + (def.capacity || "—") + " 人");
+      setTitle(el.detBuildingCapacity, "室内居民 " + occ.residents.length + " · 访客 " + occ.visitors.length + " · 容量 " + def.capacity);
+      var svcTxt = Array.isArray(def.services) && def.services.length
+        ? def.services.map(function (s) { return interiorServiceZh(s.kind) + " " + s.capacity; }).join(" · ")
+        : "无";
+      setText(el.detBuildingServices, svcTxt);
+      setTitle(el.detBuildingServices, svcTxt);
+    } else {
+      setText(el.detBuildingHours, "—");
+      setTitle(el.detBuildingHours, "");
+      setText(el.detBuildingCapacity, totalOcc + " 人");
+      setTitle(el.detBuildingCapacity, "室内人数 " + totalOcc);
+      setText(el.detBuildingServices, "—");
+      setTitle(el.detBuildingServices, "");
+    }
+    if (meta.available && def) {
+      setHidden(el.detBuildingInteriorContent, false);
+      setHidden(el.detBuildingInteriorLegacy, true);
+      var st = interiorStateFor(d, b.id);
+      setText(el.detBuildingInteriorNote, st ? "TownInteriors" : "等待 TownInteriors");
+      setTitle(el.detBuildingInteriorNote, "动态室内状态：清洁 / 完好 / 舒适" + (isInteriorHomeDef(def) ? " · 住宅等级 / 家具 / 住户" : ""));
+      var bars = [
+        { node: el.detBuildingComfort, valNode: el.detBuildingComfortVal, key: "comfort", ok: 70, warn: 45 },
+        { node: el.detBuildingClean, valNode: el.detBuildingCleanVal, key: "cleanliness", ok: 65, warn: 40 },
+        { node: el.detBuildingCond, valNode: el.detBuildingCondVal, key: "condition", ok: 70, warn: 45 }
+      ];
+      bars.forEach(function (b2) {
+        var raw = st ? Number(st[b2.key]) : NaN;
+        if (Number.isFinite(raw)) {
+          var v = clamp(Math.round(raw), 0, 100);
+          setText(b2.valNode, String(v));
+          updateBar(b2.node, v, interiorLevel(v, b2.ok, b2.warn));
+          setTitle(b2.valNode, b2.key + " " + v + " / 100");
+        } else {
+          setText(b2.valNode, "—");
+          updateBar(b2.node, 0, "");
+          setTitle(b2.valNode, "TownInteriors 暂无数据");
+        }
+      });
+      var isHome = isInteriorHomeDef(def);
+      setHidden(el.detBuildingTierWrap, !isHome);
+      setHidden(el.detBuildingFurnitureWrap, !isHome);
+      setHidden(el.detBuildingHouseholdWrap, !isHome);
+      if (isHome) {
+        var tier = st && Number.isFinite(Number(st.tier)) && Number(st.tier) > 0 ? Math.round(Number(st.tier)) : 1;
+        var td = tierDefFor(tier);
+        var cap = td && Number.isFinite(Number(td.capacity)) ? Number(td.capacity) : (def.capacity || 4);
+        setText(el.detBuildingTier, "T" + tier + (td ? " " + (td.zh || td.label || "") : ""));
+        setTitle(el.detBuildingTier, "tier " + tier + " · 容量 " + cap);
+        var f = st && st.furniture && typeof st.furniture === "object" ? st.furniture : null;
+        setText(el.detBuildingFurniture, f
+          ? (Number(f.beds) || 0) + " / " + (Number(f.tables) || 0) + " / " + (Number(f.decor) || 0)
+          : "—");
+        var members = householdMembers(d, b.id);
+        var mSize = members.length;
+        setText(el.detBuildingHousehold, mSize + " / " + cap + " 人" + (mSize > cap ? " · 超员" : " · 未超员"));
+        setTitle(el.detBuildingHousehold, "同住居民 " + mSize + " 人" +
+          (members.length ? "：" + members.map(function (m) { return (m.info && m.info.name) || ""; }).filter(Boolean).join("、") : ""));
+      }
+      var layoutInfo = interiorLayoutFor(def, st, meta);
+      var lay = layoutInfo.layout;
+      var roomNames = lay && Array.isArray(lay.rooms)
+        ? lay.rooms.map(function (r) { return (r && (r.zh || r.label || r.id)) || ""; }).filter(Boolean) : [];
+      setText(el.detBuildingLayoutNote, "布局：" + (roomNames.length ? roomNames.join("、") : (layoutInfo.id || "—")));
+      setTitle(el.detBuildingLayoutNote, "interior layout " + (layoutInfo.id || "—") + " · " + roomNames.join(" / "));
+      var occHtml = "";
+      occ.residents.forEach(function (r) {
+        var oi = r.info || {};
+        var os = r.state || {};
+        occHtml += '<span class="eco-item-chip" title="居民 ' +
+          esc((oi.id || "") + " · " + roleZh(oi.role) + " · " + activityZh(os.activity)) + '"><b>' +
+          esc(oi.name || oi.id || "居民") + "</b> " + esc(activityZh(os.activity)) + "</span>";
+      });
+      occ.visitors.forEach(function (v) {
+        var vi = v.info || {};
+        var isOwn = v.eid === state.ownEntityId;
+        occHtml += '<span class="eco-item-chip" title="访客 #' + esc(v.eid) + '"><b>' +
+          esc((vi.name || "访客") + (isOwn ? "（你）" : "")) + "</b> 访客</span>";
+      });
+      if (!occHtml) occHtml = '<span class="evo-note">室内暂无人员</span>';
+      setHtml(el.detBuildingOccupants, occHtml);
+    } else {
+      setHidden(el.detBuildingInteriorContent, true);
+      setHidden(el.detBuildingInteriorLegacy, meta.available && !!def);
+      setText(el.detBuildingInteriorNote, "");
+      setHtml(el.detBuildingOccupants, "");
+    }
+    if (el.btnBuildingEnter) {
+      el.btnBuildingEnter.textContent = def ? "进入 " + interiorZh(def) : "进入建筑";
+      var own = ownVisitor(d);
+      var ownIndoor = own && own.indoor ? own.indoor : null;
+      el.btnBuildingEnter.disabled = !state.joined || !meta.available || !def || !!ownIndoor;
+      if (ownIndoor && ownIndoor.buildingId === b.id) el.btnBuildingEnter.textContent = "已在室内";
+      var titleBits = [];
+      if (!state.joined) titleBits.push("尚未加入世界");
+      else if (!meta.available) titleBits.push("旧版服务器未提供室内数据");
+      else if (!def) titleBits.push("该建筑无室内信息");
+      else if (ownIndoor) titleBits.push("当前已在室内");
+      else titleBits.push("访客进入（服务端校验距离 / 开放时间 / 人数）");
+      setTitle(el.btnBuildingEnter, titleBits.join(" · "));
+    }
+    var msg = "";
+    var msgCls = "building-enter-msg";
+    var ownNow = ownVisitor(d);
+    var ownIndoorNow = ownNow && ownNow.indoor ? ownNow.indoor : null;
+    if (ownIndoorNow && ownIndoorNow.buildingId === b.id) {
+      msg = "你正在此建筑内（室内视图已打开）";
+      msgCls += " ok";
+    } else if (state.lastInteriorFailure && state.lastInteriorFailure.action === "enter" &&
+               state.lastInteriorFailure.buildingId === b.id) {
+      msg = "无法进入：" + state.lastInteriorFailure.text;
+    } else if (state.interiorPending && state.interiorPending.action === "enter" &&
+               state.interiorPending.buildingId === b.id) {
+      msg = "正在进入…";
+      msgCls += " ok";
+    }
+    setText(el.detBuildingEnterMsg, msg);
+    setClass(el.detBuildingEnterMsg, msgCls);
+  }
+
   function renderResidentEconomy(res, d, info) {
     if (!el.detResidentEconomySection) return;
     var econ = res.economy && typeof res.economy === "object" ? res.economy : null;
@@ -7970,9 +9804,9 @@
   function updateDetail(force) {
     var d = ensureDerived();
     var sel = state.selected;
-    var res = null, animal = null, vis = null;
+    var res = null, animal = null, vis = null, building = null;
     var kindShown = null;
-    var emptyMsg = "点击地图上的居民、动物或访客，或从下方名册选择居民。";
+    var emptyMsg = "点击地图上的居民、动物、访客或建筑，或从下方名册选择居民。";
     if (sel) {
       if (sel.kind === "resident") {
         res = d.byRid.get(sel.rid) || null;
@@ -8001,6 +9835,10 @@
         var iv = d.byEid.get(sel.eid);
         if (iv && iv.type === "visitor") { vis = iv; kindShown = "visitor"; }
         else emptyMsg = "所选访客已离开。";
+      } else if (sel.kind === "building") {
+        var bSel = findBuildingById(sel.buildingId);
+        if (bSel) { building = bSel; kindShown = "building"; }
+        else emptyMsg = "所选建筑已不存在。";
       }
     }
     setHidden(el.detailEmpty, !!kindShown);
@@ -8008,6 +9846,7 @@
     setHidden(el.detailResident, kindShown !== "resident");
     setHidden(el.detailAnimal, kindShown !== "animal");
     setHidden(el.detailVisitor, kindShown !== "visitor");
+    setHidden(el.detailBuilding, kindShown !== "building");
     setHidden(el.deselectBtn, !sel);
 
     if (kindShown === "resident") {
@@ -8038,6 +9877,7 @@
 
       renderResidentLifecycle(res, d, info);
       renderResidentFamily(res, d, info);
+      renderResidentHousing(res, d, info);
       renderResidentEconomy(res, d, info);
       renderResidentSocialChips(res, d, info);
       renderResidentMemory(res, d, info);
@@ -8247,10 +10087,21 @@
       setText(el.detailSub, vname2 + " #" + vis.eid);
       setText(el.detVisitorPos, vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y)
         ? "(" + vtr.x.toFixed(1) + ", " + vtr.y.toFixed(1) + ") · " + (vtr.space || "default") : "—");
+      if (vis.indoor && vis.indoor.buildingId) {
+        var vDef = interiorDefForId(vis.indoor.buildingId);
+        setText(el.detVisitorIndoor, vDef ? interiorFullName(vDef) : String(vis.indoor.buildingId));
+      } else {
+        setText(el.detVisitorIndoor, "室外");
+      }
+      setText(el.detVisitorMove, vis.indoor ? "室内（已停用）" : "WASD / 方向键");
+    } else if (kindShown === "building") {
+      renderBuildingDetail(building, d);
     } else {
       setText(el.detailSub, "未选择");
     }
-    var selKey = sel ? (sel.kind + ":" + (sel.kind === "resident" ? sel.rid : sel.eid)) : "";
+    var selKey = sel
+      ? (sel.kind + ":" + (sel.kind === "resident" ? sel.rid : (sel.kind === "building" ? sel.buildingId : sel.eid)))
+      : "";
     if (selKey !== state.lastAnnouncedSel) {
       state.lastAnnouncedSel = selKey;
       if (kindShown === "resident" && res) {
@@ -8266,6 +10117,10 @@
         state.hasAnnouncedSelection = true;
         var vInfo = vis.info || {};
         announce("已选择访客：" + (vInfo.name || (vis.eid === state.ownEntityId ? state.participantKey : null) || "访客"));
+      } else if (kindShown === "building" && building) {
+        state.hasAnnouncedSelection = true;
+        var bInfoDef = interiorDefForId(building.id);
+        announce("已选择建筑：" + (bInfoDef ? interiorFullName(bInfoDef) : (building.name || building.id)));
       } else if (sel && !kindShown) {
         announce(emptyMsg);
       } else if (!sel && state.hasAnnouncedSelection) {
@@ -8308,11 +10163,22 @@
     if (!state.map) return;
     var d = ensureDerived();
     var s = resolvedSelected(d);
-    if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
+    var tx = NaN, ty = NaN;
+    if (state.selected && state.selected.kind === "building") {
+      var b = findBuildingById(state.selected.buildingId);
+      if (b && Number.isFinite(Number(b.x)) && Number.isFinite(Number(b.y))) {
+        tx = Number(b.x) + (Number.isFinite(Number(b.w)) ? Number(b.w) : 1) / 2;
+        ty = Number(b.y) + (Number.isFinite(Number(b.h)) ? Number(b.h) : 1) / 2;
+      }
+    } else if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
+      tx = s.x;
+      ty = s.y;
+    }
+    if (Number.isFinite(tx) && Number.isFinite(ty)) {
       var targetScale = Math.max(state.cam.scale, state.fitScale * DETAIL_ZOOM_FACTOR);
       state.cam.scale = clamp(targetScale, Math.max(1.2, state.fitScale * 0.8), 48);
-      state.cam.cx = s.x;
-      state.cam.cy = s.y;
+      state.cam.cx = tx;
+      state.cam.cy = ty;
       clampCam();
       updateZoomLabel();
     }
@@ -9253,7 +11119,9 @@
     var showTypeLabel = scale >= 5.8;
     var showHomeLabel = scale >= 14;
     var selPlace = selectedPlaceId(d);
+    var selBuildingId = state.selected && state.selected.kind === "building" ? String(state.selected.buildingId) : null;
     var hoverId = state.hover && state.hover.kind === "building" ? state.hover.building.id : null;
+    var metaB = ensureInteriorMeta();
     for (var i = 0; i < map.buildings.length; i += 1) {
       var b = map.buildings[i];
       var bxTile = Number(b.x), byTile = Number(b.y), bwTile = Number(b.w), bhTile = Number(b.h);
@@ -9332,7 +11200,7 @@
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (selPlace === b.id) {
+      if (selPlace === b.id || selBuildingId === b.id) {
         var pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
         rr(ctx, sx + 1, sy + 1, sw - 2, sh - 2, 4);
         ctx.strokeStyle = "rgba(251,191,36," + (0.75 + pulse * 0.25).toFixed(2) + ")";
@@ -9371,6 +11239,44 @@
           bg: "rgba(7,12,22,0.68)",
           color: "#dbe4f3"
         });
+      }
+      if (metaB.available && scale >= 5) {
+        var iDef = metaB.byId[b.id] || null;
+        if (iDef && iDef.access === "public") {
+          var openInfoM = interiorOpenInfo(iDef, d);
+          var occM = buildingOccupantCount(d, b.id);
+          ctx.save();
+          var mDotX = x + w - clamp(scale * 0.35, 2.5, 5);
+          var mDotY = y + clamp(scale * 0.35, 2.5, 5);
+          var mDotR = clamp(scale * 0.16, 2, 3.6);
+          ctx.beginPath();
+          ctx.arc(mDotX, mDotY, mDotR, 0, TAU);
+          ctx.fillStyle = openInfoM.open ? "#22c55e" : "#94a3b8";
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = "#041018";
+          ctx.stroke();
+          if (occM > 0 && scale >= 7.5) {
+            var badgeTxt = String(occM);
+            var bf = clamp(scale * 0.72, 9.5, 11.5);
+            ctx.font = "700 " + bf.toFixed(1) + "px " + FONT_STACK;
+            var bw = Math.max(bf + 5, ctx.measureText(badgeTxt).width + 7);
+            var bh = bf + 4;
+            var bx = x + w - bw - 1;
+            var by = y + 1;
+            rr(ctx, bx, by, bw, bh, 4);
+            ctx.fillStyle = openInfoM.open ? "rgba(120, 53, 15, 0.92)" : "rgba(51, 65, 85, 0.92)";
+            ctx.fill();
+            ctx.strokeStyle = "#041018";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = "#fef3c7";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(badgeTxt, bx + bw / 2, by + bh / 2 + 0.5);
+          }
+          ctx.restore();
+        }
       }
     }
   }
@@ -9874,10 +11780,46 @@
       var zh = BUILDING_TYPE_ZH[b.type] || "建筑";
       var inside = d.placeIndoorCounts[b.id] || 0;
       var bline = regionTooltipLine(Number(b.x) + Number(b.w) / 2, Number(b.y) + Number(b.h) / 2);
-      return '<div class="tt-title">' + esc(zh) + ' <span class="tt-sub">' + esc(b.name || b.id) + '</span></div>' +
+      var bText = '<div class="tt-title">' + esc(zh) + ' <span class="tt-sub">' + esc(b.name || b.id) + '</span></div>' +
         '<div class="tt-row">建筑 #' + esc(b.id) + ' · ' + esc(b.w) + '×' + esc(b.h) + ' 格' +
         (b.door && Number.isFinite(Number(b.door.x)) ? ' · 门 (' + esc(b.door.x) + ', ' + esc(b.door.y) + ')' : '') + '</div>' +
-        '<div class="tt-row">室内居民：' + inside + ' 人</div>' + bline;
+        '<div class="tt-row">室内居民：' + inside + ' 人</div>';
+      var tMeta = ensureInteriorMeta();
+      var tDef = tMeta.available ? (tMeta.byId[b.id] || null) : null;
+      if (tDef) {
+        var tOpen = interiorOpenInfo(tDef, d);
+        var tOcc = buildingOccupants(d, b.id);
+        var tState = interiorStateFor(d, b.id);
+        bText += '<div class="tt-row">室内：' + esc(interiorAccessZh(tDef.access) + (tDef.access === "public" ? " · " + tOpen.text : "") +
+          " · " + tOpen.hours) + '</div>';
+        bText += '<div class="tt-row">容量 ' + esc(tDef.capacity) + ' · 当前 ' +
+          (tOcc.residents.length + tOcc.visitors.length) + ' 人（居民 ' + tOcc.residents.length + ' · 访客 ' + tOcc.visitors.length + '）</div>';
+        if (Array.isArray(tDef.services) && tDef.services.length) {
+          bText += '<div class="tt-row">服务：' + esc(tDef.services.map(function (s) {
+            return interiorServiceZh(s.kind) + " " + s.capacity;
+          }).join(" · ")) + '</div>';
+        }
+        if (tState) {
+          var tBits = [];
+          if (Number.isFinite(Number(tState.comfort))) tBits.push("舒适 " + Math.round(Number(tState.comfort)));
+          if (Number.isFinite(Number(tState.cleanliness))) tBits.push("清洁 " + Math.round(Number(tState.cleanliness)));
+          if (Number.isFinite(Number(tState.condition))) tBits.push("完好 " + Math.round(Number(tState.condition)));
+          if (isInteriorHomeDef(tDef)) {
+            var tTier = Number.isFinite(Number(tState.tier)) && Number(tState.tier) > 0 ? Math.round(Number(tState.tier)) : 1;
+            var tTd = tierDefFor(tTier);
+            tBits.push("等级 T" + tTier + (tTd && (tTd.zh || tTd.label) ? " " + (tTd.zh || tTd.label) : ""));
+            var tF = tState.furniture && typeof tState.furniture === "object" ? tState.furniture : null;
+            if (tF) tBits.push("家具 床" + (Number(tF.beds) || 0) + "/桌" + (Number(tF.tables) || 0) + "/饰" + (Number(tF.decor) || 0));
+          }
+          if (tBits.length) bText += '<div class="tt-row">' + esc(tBits.join(" · ")) + '</div>';
+        } else {
+          bText += '<div class="tt-row tt-muted">室内状态：—（等待 TownInteriors）</div>';
+        }
+        bText += '<div class="tt-sub">点击查看建筑详情</div>';
+      } else if (!tMeta.available) {
+        bText += '<div class="tt-sub">点击查看建筑详情</div>';
+      }
+      return bText + bline;
     }
     if (hit.kind === "poi") {
       var p = hit.poi;
@@ -9923,6 +11865,8 @@
       }
       updateDetail(true);
       updateRoster(true);
+    } else if (hit && hit.kind === "building") {
+      selectBuilding(hit.building.id, false);
     } else if (!hit) {
       clearSelection();
     }
@@ -9936,7 +11880,14 @@
   // =====================================================================
   // Visitor movement (WASD / arrows)
   // =====================================================================
+  function interiorMoveLocked() {
+    if (isInsideViewActive()) return true;
+    if (state.derived && ownVisitorIndoor(state.derived)) return true;
+    return false;
+  }
+
   function computeIntent() {
+    if (interiorMoveLocked()) return { dx: 0, dy: 0 };
     var dx = 0, dy = 0;
     state.pressed.forEach(function (code) {
       var v = MOVE_KEYS[code];
@@ -9955,6 +11906,12 @@
   }
 
   function syncMovement() {
+    if (interiorMoveLocked()) {
+      if (state.lastIntent.dx !== 0 || state.lastIntent.dy !== 0) {
+        if (state.joined && sendCommand("move", { dx: 0, dy: 0 }, true)) state.lastIntent = { dx: 0, dy: 0 };
+      }
+      return;
+    }
     var next = computeIntent();
     if (next.dx === state.lastIntent.dx && next.dy === state.lastIntent.dy) return;
     if (!state.joined) return;
@@ -9979,6 +11936,7 @@
     var code = e.code;
     if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
       e.preventDefault();
+      if (interiorMoveLocked()) return;
       if (!state.pressed.has(code)) {
         state.pressed.add(code);
         syncMovement();
@@ -9989,6 +11947,8 @@
     if (code === "Escape") {
       if (!el.legendPopover.classList.contains("hidden")) {
         setLegendOpen(false);
+      } else if (isInsideViewActive() || (state.derived && ownVisitorIndoor(state.derived))) {
+        requestExitBuilding();
       } else if (state.selected) {
         clearSelection();
       }
@@ -10079,6 +12039,13 @@
     item(g, "#4ade80", "生长中的蔬菜（填充高度=生长）", "tile");
     item(g, "#fde047", "成熟可收获（ripe，✓ 标记）", "tile");
     item(g, "linear-gradient(90deg, #86efac, #f87171)", "健康条（高→低，放大后显示）", "tile");
+    var imLegend = ensureInteriorMeta();
+    if (imLegend.available) {
+      g = section("室内与住房（Interiors · 公共建筑标记）");
+      item(g, "#22c55e", "公共建筑开放中（右上角绿点）");
+      item(g, "#94a3b8", "公共建筑已打烊（右上角灰点）");
+      item(g, "#fbbf24", "右上角数字 = 当前室内人数（放大显示）");
+    }
   }
 
   // =====================================================================
@@ -10250,6 +12217,38 @@
     var locateBtns = document.querySelectorAll(".js-locate");
     for (var i = 0; i < locateBtns.length; i += 1) {
       locateBtns[i].addEventListener("click", function () { centerOnSelected(); });
+    }
+    if (el.nearbyEnterBtn) {
+      el.nearbyEnterBtn.addEventListener("click", function () {
+        if (state.nearDoorId) requestEnterBuilding(state.nearDoorId);
+      });
+    }
+    if (el.buildingSelect) {
+      el.buildingSelect.addEventListener("change", function () {
+        var bid = el.buildingSelect.value;
+        if (bid) selectBuilding(bid, false);
+      });
+    }
+    if (el.interiorExitBtn) {
+      el.interiorExitBtn.addEventListener("click", function () { requestExitBuilding(); });
+    }
+    if (el.interiorViewOccupants) {
+      el.interiorViewOccupants.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-select-rid]") : null;
+        if (!btn) return;
+        var rid = btn.getAttribute("data-select-rid");
+        if (!rid) return;
+        var d = ensureDerived();
+        if (d.byRid.has(rid)) {
+          selectResident(rid, false);
+          announce("已选择居民：" + residentNameById(rid, d));
+        }
+      });
+    }
+    if (el.btnBuildingEnter) {
+      el.btnBuildingEnter.addEventListener("click", function () {
+        if (state.selected && state.selected.kind === "building") requestEnterBuilding(state.selected.buildingId);
+      });
     }
 
     el.chatForm.addEventListener("submit", function (e) {

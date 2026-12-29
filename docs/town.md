@@ -2038,10 +2038,9 @@ time/`Math.random`).
   and handle scoped `interior` events vs global `town-event.housing` toasts.
   Legacy servers omit these components/content/commands — hide interior/
   housing panels and tolerate missing optional fields. Full contract:
-  [docs/town-interiors-housing.md](town-interiors-housing.md) §10. The 2.2
-  interiors/housing dashboard UI is being implemented in parallel and is not
-  described in this doc version; the contract (also summarized in Client
-  contract below) is the source of truth for that UI.
+  [docs/town-interiors-housing.md](town-interiors-housing.md) §10; the
+  dashboard implementation is described under Client contract below
+  (`clients/town` renders the 2.2 layer, verified 84/84 CDP checks).
 
 ## Animals (`planner.ts`, `systems.ts`, `content.ts`)
 
@@ -3243,11 +3242,12 @@ shapes stay backward-compatible; new fields/kinds are additive).
 - **Commands**: no new commands in 2.1 (2.2 adds visitor `enter`/`exit`;
   residents remain server-driven and 2.3 adds player–resident interaction).
 
-### Building interiors & housing — client contract (dashboard UI pending)
+### Building interiors & housing — client contract and dashboard UI
 
-The 2.2 interiors/housing dashboard UI is being implemented in a parallel lane;
-it is not yet present in the dashboard described below and is not covered in
-this doc version. The server data/command contract (full version:
+`clients/town/index.html` renders the 2.2 layer (headless Chrome CDP: 84/84
+checks passed, 0 JS errors; legacy servers without interiors/content hide the
+UI gracefully; screenshot `docs/screenshots/town-interiors.png`). The server
+data/command contract (full version:
 [docs/town-interiors-housing.md](town-interiors-housing.md) §10) is:
 
 - **Content** (`content` event on join): `content.interiors` (33 entries keyed
@@ -3286,9 +3286,28 @@ this doc version. The server data/command contract (full version:
   notification/toast. Tolerate absent 2.2 components/content/commands on legacy
   servers by hiding interior/housing panels; older clients ignore unknown
   components/commands/events safely and `VisitorInfo` remains `{name}`.
-- **Dashboard UI contract note**: when implemented, the threshold/overlay
-  controls and panel ids are owned by the parallel dashboard lane; this doc
-  records only the server contract and does not claim dashboard support yet.
+- **Dashboard implementation**: nearby-door prompt (`附近：…` + `进入 <建筑>`)
+  using `content.housing.enterRadius` (fallback 1.6) and open/access state;
+  building picker `<select>` grouped public/staff/private; **室内视图** overlay
+  (`#inside-view`) showing name/type/access/hours/capacity, comfort/cleanliness/
+  condition bars, room layout from `content.interiorLayouts`/`tierLayouts`,
+  service usage, resident occupant buttons + visitor list, and `离开` button
+  (Esc exits, focus moves into/out of the panel); reload/reconnect with
+  `VisitorIndoor` restores the view from replicated state; WASD/arrow movement
+  suppressed inside; chat stays enabled; scoped `interior` events show toast +
+  log + live-region announcement with Chinese reason map; building click opens
+  a `detail-building` panel and enriches tooltips (type/access/hours/capacity/
+  services/occupants/comfort/cleanliness/condition/home tier/furniture);
+  resident detail gains a `住宅 Housing` section (home, tier/capacity, furniture
+  counts, household size/overcrowded, comfort/cleanliness/condition bars,
+  recent clean/repair/upgrade days); housing panel `#evo-housing-details`
+  (tier distribution, avg tier/comfort/cleanliness/condition for homes and
+  public buildings, furniture totals, `interiorVisits`, `homeUpgrades`,
+  `furnitureBought`, `homeCleanings`, `homeRepairs`, low-clean/repair alerts,
+  comfort sparkline); map markers add public-building open/closed dots and
+  occupancy badges when zoomed; `town-event` kind `housing` renders tag `住房`
+  with upgrade names/tier/cost, `interior` events log with `室内` tag; legacy
+  fallback hides interior bar/picker/inside view and shows “旧版服务器…” notes.
 
 ### Memory, relationships & skills — client contract and dashboard UI
 

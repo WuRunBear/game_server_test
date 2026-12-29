@@ -74,8 +74,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       resident occupancy + service gating; 18 homes tiers 4/6/8, furniture (beds/tables/decor),
       conserved upgrades/cleaning/repairs, comfort effects on rest/hygiene/joy; lifecycle
       capacity/inheritance + AI/offline integration; 30d: avg comfort 85.5, 21 upgrades,
-      75 furniture, invariants 0, 848 tests pass; dashboard/observer UI and docs merge next
-      (`docs/town-interiors-housing.md`).
+      75 furniture, invariants 0, 848 tests pass; dashboard inside-view/detail/housing panel
+      (84/84 CDP checks, `town-interiors.png`), observer interiors panel + 6 charts (54/54),
+      `docs/town.md` merged (`docs/town-interiors-housing.md`).
 - [ ] **2.3 Player–resident interaction** — visitor commands to talk/trade/help/gift/quest;
       resident dialogue/needs responses; visitor inventory and money; dashboard UI.
 - [ ] **2.4 Seasons, weather extremes & hazards** — four seasons, storms/drought/heat/cold,
