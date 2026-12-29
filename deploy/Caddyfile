@@ -1,0 +1,72 @@
+# Caddy reverse proxy for the persistent world server (primary TLS example).
+#
+# Provided by docker-compose.prod.yml:
+#   DOMAIN             public hostname (e.g. world.example.com)
+#   ACME_EMAIL         Let's Encrypt account email
+#   DEFAULT_UPSTREAM   upstream for "/" (default world-town:3000)
+#   TOWN_UPSTREAM      upstream for /worlds/town (default world-town:3000)
+#   SURVIVAL_UPSTREAM  upstream for /worlds/survival (default world-survival:3000)
+#
+# Caddy obtains and renews TLS certificates automatically once DNS points at
+# this host and ports 80/443 are reachable from the internet. Caddy's
+# reverse_proxy handles WebSocket upgrades (Connection/Upgrade headers) and
+# streaming automatically. Only the WebSocket game port is proxied; the ops
+# HTTP port (3001) is never exposed through Caddy.
+{
+	email {$ACME_EMAIL}
+	# Uncomment while testing DNS/cert issuance to avoid Let's Encrypt rate limits:
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Optional HTTP Basic auth in front of the WebSocket endpoint. Prefer the
+	# server's own ACCOUNTS_FILE/AUTH_TOKEN auth for game clients; if you need
+	# proxy-level Basic auth, generate a hash with `caddy hash-password` and add:
+	# basic_auth {
+	# 	operator <bcrypt-hash>
+	# }
+
+	# Separate single-world containers expect WebSocket upgrades on "/", so
+	# strip the /worlds/<id> prefix. (If the backend itself runs in multi-world
+	# WORLDS=... mode, proxy /worlds/* without handle_path instead.)
+	handle_path /worlds/town* {
+		reverse_proxy {$TOWN_UPSTREAM:world-town:3000} {
+			flush_interval -1
+			transport http {
+				read_timeout 24h
+				write_timeout 24h
+			}
+		}
+	}
+
+	handle_path /worlds/survival* {
+		reverse_proxy {$SURVIVAL_UPSTREAM:world-survival:3000} {
+			flush_interval -1
+			transport http {
+				read_timeout 24h
+				write_timeout 24h
+			}
+		}
+	}
+
+	# Default world (wss://DOMAIN/).
+	handle {
+		reverse_proxy {$DEFAULT_UPSTREAM:world-town:3000} {
+			flush_interval -1
+			transport http {
+				read_timeout 24h
+				write_timeout 24h
+			}
+		}
+	}
+}

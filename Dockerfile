@@ -7,6 +7,15 @@
 #   builder    install all deps (incl. dev) and compile TypeScript to dist/
 #   prod-deps  install runtime dependencies only (ws, zod)
 #   runtime    Node 22 slim, non-root `node` user, compiled JS + prod deps only
+#
+# The runtime entrypoint is compiled JS (`node dist/src/main.js`); production
+# does not need tsx, TypeScript sources, tests or the pnpm toolchain. Node 22
+# ships `node:sqlite`, so the optional sqlite store works without extra packages.
+#
+# Image metadata can be supplied by CI (all optional):
+#   VERSION   image version string (default "dev")
+#   REVISION  source revision / git sha (default "unknown")
+#   OCI_SOURCE source repository URL for OCI labels (default empty)
 
 ARG NODE_VERSION=22
 ARG PNPM_VERSION=11.22.0
@@ -19,7 +28,8 @@ RUN npm install -g pnpm@${PNPM_VERSION} \
 
 FROM base AS builder
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
 
 COPY tsconfig.json ./
 COPY src ./src
@@ -35,16 +45,30 @@ RUN pnpm build \
 
 FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --prod --frozen-lockfile \
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --prod --frozen-lockfile \
     && node -e "for (const m of ['ws', 'zod']) require.resolve(m)" \
     && test ! -d node_modules/typescript
 
 FROM node:${NODE_VERSION}-slim AS runtime
+ARG NODE_VERSION
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG OCI_SOURCE=""
+
+# OCI image metadata. CI/release builds also pass docker/metadata-action labels.
+LABEL org.opencontainers.image.title="persistent-world-server" \
+      org.opencontainers.image.description="Headless persistent multi-participant game world server" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="${OCI_SOURCE}" \
+      org.opencontainers.image.base.name="docker.io/library/node:${NODE_VERSION}-slim"
 
 # Production defaults. OPS_HOST=0.0.0.0 makes the ops port reachable through a
 # Docker port mapping and the in-container healthcheck; publish it to host
-# loopback only (see docker-compose.yml / docs/deployment.md). Admin ops
-# endpoints stay disabled until ADMIN_TOKEN is set.
+# loopback only (see docker-compose.yml / docker-compose.prod.yml /
+# docs/deployment.md). Admin ops endpoints stay disabled until ADMIN_TOKEN is
+# set.
 ENV NODE_ENV=production \
     WORLD_DATA_DIR=/data \
     PORT=3000 \
@@ -54,8 +78,10 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 # Owned by the unprivileged `node` user (uid 1000), including a fresh named
-# volume mounted at /data.
-RUN mkdir -p /data && chown node:node /data
+# volume mounted at /data. The root filesystem can be mounted read-only at
+# runtime as long as /data is writable and /tmp is a tmpfs.
+RUN mkdir -p /data && chown node:node /data \
+    && node -e "require('node:sqlite')"
 
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json ./

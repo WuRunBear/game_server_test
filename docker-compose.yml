@@ -5,6 +5,9 @@ services:
       dockerfile: Dockerfile
     image: persistent-world-server:latest
     restart: unless-stopped
+    # Use Docker's init as PID 1 so SIGTERM reaches Node cleanly and orphaned
+    # child processes (e.g. from TOWN_AI helpers) are reaped.
+    init: true
     ports:
       # WebSocket game port. Override the host port with PORT=3080 docker compose up -d.
       - "${PORT:-3000}:3000"
@@ -28,6 +31,7 @@ services:
       VIEW_RADIUS: "24"
       SAVE_INTERVAL_TICKS: "1200"
       SNAPSHOT_BACKUPS: "2"
+      SNAPSHOT_COMPRESSION: gzip
       OFFLINE_CATCHUP: "1"
       OFFLINE_MAX_HOURS: "24"
       # Optional live evolution trace (survival only; written under /data):
@@ -54,6 +58,12 @@ services:
     #   start_period: 10s
     # Allow time for connections to close and the final snapshot to flush on SIGTERM.
     stop_grace_period: 30s
+    # Optional log rotation for long-running hosts:
+    # logging:
+    #   driver: json-file
+    #   options:
+    #     max-size: "10m"
+    #     max-file: "3"
 
 volumes:
   world-data:

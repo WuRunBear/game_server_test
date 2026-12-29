@@ -42,3 +42,113 @@ jobs:
 
       - name: SDK codegen check
         run: pnpm sdk:check
+
+  docker:
+    name: Docker image build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: verify
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          tags: persistent-world-server:ci
+          build-args: |
+            VERSION=ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=docker-ci
+          cache-to: type=gha,mode=max,scope=docker-ci
+
+      - name: Setup Node.js for WebSocket smoke test
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Smoke test container (health, metrics, WebSocket, SQLite save, shutdown)
+        run: |
+          set -euo pipefail
+          cleanup() {
+            docker rm -f world-ci >/dev/null 2>&1 || true
+            docker volume rm ci-world-data >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker run -d --name world-ci --init \
+            -p 127.0.0.1:3000:3000 \
+            -p 127.0.0.1:3101:3001 \
+            -v ci-world-data:/data \
+            -e GAME=town \
+            -e WORLD_ID=town-ci \
+            -e WORLD_STORE=sqlite \
+            -e SNAPSHOT_COMPRESSION=gzip \
+            -e SNAPSHOT_BACKUPS=2 \
+            -e ADMIN_TOKEN=ci-admin-token \
+            persistent-world-server:ci
+
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3101/health > /tmp/health.json 2>/dev/null; then
+              ready=1
+              break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' world-ci)" != "true" ]; then
+              echo "container exited during startup"
+              docker logs world-ci
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "1" ]; then
+            echo "server did not become healthy in time"
+            docker logs world-ci
+            exit 1
+          fi
+          grep -q '"ok":true' /tmp/health.json
+          cat /tmp/health.json
+          echo
+
+          curl -fsS http://127.0.0.1:3101/metrics | grep -q '^pws_tick'
+
+          node - <<'NODE'
+          const ws = new WebSocket("ws://127.0.0.1:3000/");
+          const timer = setTimeout(() => {
+            console.error("websocket smoke timed out");
+            process.exit(1);
+          }, 5000);
+          ws.addEventListener("open", () => {
+            ws.send(JSON.stringify({ type: "hello", protocol: 2, participantKey: "ci-smoke" }));
+          });
+          ws.addEventListener("message", (event) => {
+            const msg = JSON.parse(String(event.data));
+            if (msg.type === "welcome") {
+              clearTimeout(timer);
+              console.log("welcome received", { protocol: msg.protocol, tick: msg.tick });
+              ws.close();
+              process.exit(0);
+            }
+            if (msg.type === "reject") {
+              console.error("hello rejected:", msg.reason);
+              process.exit(1);
+            }
+          });
+          ws.addEventListener("error", (event) => {
+            console.error("websocket error:", event.message ?? event);
+            process.exit(1);
+          });
+          NODE
+
+          curl -fsS -X POST -H 'Authorization: Bearer ci-admin-token' \
+            http://127.0.0.1:3101/admin/save | grep -q '"ok":true'
+          docker exec world-ci test -s /data/worlds.sqlite
+
+          docker stop -t 30 world-ci
+          docker logs world-ci | grep -q 'shutdown complete'

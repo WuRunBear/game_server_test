@@ -91,8 +91,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 
 ## Phase 5 — Operations & release
 
-- [ ] **5.1 Production deployment** — production Docker/Compose profiles, TLS/reverse proxy
-      example, CI release workflow.
+- [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
+      survival profile, loopback ops, optional `.env`), Caddy automatic TLS + nginx WS configs,
+      CI Docker build/smoke job, GHCR release workflow, deployment docs.
 - [ ] **5.2 Docs & screenshots** — keep README, AGENTS.md, docs/*, screenshots current with
       every phase (part of each item's gate).
 

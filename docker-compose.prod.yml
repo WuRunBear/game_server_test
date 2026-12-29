@@ -1,0 +1,178 @@
+# Production Compose example for the persistent world server.
+#
+# Topology:
+#   internet -> caddy (80/443, automatic HTTPS) -> world-town:3000      (default route /)
+#                                                -> world-survival:3000  (profile "survival", route /worlds/survival)
+#                                                -> world-town:3000      (route /worlds/town)
+#   ops HTTP (3001) is NEVER published publicly; each world publishes it on
+#   host loopback only (127.0.0.1:3101 / 127.0.0.1:3102) for local operators.
+#
+# Quick start (see docs/deployment.md "Production deployment"):
+#   1. Create a gitignored `.env` in this directory with at least:
+#        DOMAIN=world.example.com
+#        ACME_EMAIL=ops@example.com
+#        ADMIN_TOKEN=<long random secret>      # optional: enables /admin/*
+#        # TOWN_AI_API_KEY=...                 # optional, passed via env_file
+#        # WORLD_STORE=sqlite                  # optional: file (default) or sqlite
+#   2. Point DNS A/AAAA for DOMAIN at this host and allow inbound 80/443 only.
+#   3. docker compose -f docker-compose.prod.yml up -d --build
+#      # survival container is opt-in:
+#      # docker compose -f docker-compose.prod.yml --profile survival up -d --build
+#      # or put COMPOSE_PROFILES=survival in .env to start both by default.
+#
+# Secrets: `.env` is gitignored and listed in .dockerignore. The optional
+# env_file block passes TOWN_AI_* / token/account settings into the server
+# without baking them into the image. Explicit `environment` entries below win
+# over env_file values.
+
+name: persistent-world-prod
+
+x-world-common: &world-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      VERSION: "${WORLD_VERSION:-dev}"
+      REVISION: "${WORLD_REVISION:-unknown}"
+  image: "${WORLD_IMAGE:-persistent-world-server:prod}"
+  restart: unless-stopped
+  # Docker init as PID 1: forwards SIGTERM to Node and reaps orphaned children.
+  init: true
+  # Hardening: root filesystem is read-only; /data (volume) and /tmp (tmpfs)
+  # are the only writable paths. The server runs as uid/gid 1000 (node).
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  # Grace period for closing connections and flushing the final snapshot.
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD", "node", "-e", "const ops=process.env.OPS_PORT??'3001';fetch('http://127.0.0.1:'+ops+'/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1));"]
+    interval: 15s
+    timeout: 3s
+    retries: 3
+    start_period: 10s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  # Resource limits are intentionally conservative defaults; raise them for
+  # larger worlds / more players. Compose V2 applies these limits locally.
+  deploy:
+    resources:
+      limits:
+        cpus: "1.0"
+        memory: 512M
+      reservations:
+        memory: 128M
+  env_file:
+    # Optional: loads TOWN_AI_* (and any token overrides) from the gitignored
+    # `.env` file when it exists. Missing `.env` is not an error; compose still
+    # uses shell/DOMAIN interpolation values documented above.
+    - path: .env
+      required: false
+  environment: &world-env
+    NODE_ENV: production
+    HOST: 0.0.0.0
+    PORT: "3000"
+    OPS_HOST: 0.0.0.0
+    OPS_PORT: "3001"
+    WORLD_DATA_DIR: /data
+    # Optional SQLite backend: set WORLD_STORE=sqlite in .env (DB at
+    # /data/worlds.sqlite unless WORLD_DB_PATH is set).
+    WORLD_STORE: "${WORLD_STORE:-file}"
+    SNAPSHOT_BACKUPS: "${SNAPSHOT_BACKUPS:-5}"
+    SNAPSHOT_COMPRESSION: "${SNAPSHOT_COMPRESSION:-gzip}"
+    SAVE_INTERVAL_TICKS: "${SAVE_INTERVAL_TICKS:-1200}"
+    OFFLINE_CATCHUP: "${OFFLINE_CATCHUP:-1}"
+    OFFLINE_MAX_HOURS: "${OFFLINE_MAX_HOURS:-24}"
+    SLOW_TICK_MS: "${SLOW_TICK_MS:-50}"
+    SLOW_TICK_COOLDOWN_MS: "${SLOW_TICK_COOLDOWN_MS:-5000}"
+    SLOW_TICK_TOP_SYSTEMS: "${SLOW_TICK_TOP_SYSTEMS:-5}"
+    # Persistent per-account auth (SHA-256 hashes in /data/accounts.json).
+    # Set ACCOUNTS_FILE= (empty) in .env to disable accounts and allow open
+    # guest joins; set AUTH_TOKEN in .env for a shared join token instead.
+    ACCOUNTS_FILE: "${ACCOUNTS_FILE-/data/accounts.json}"
+    ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+    AUTH_TOKEN: "${AUTH_TOKEN:-}"
+
+services:
+  world-town:
+    <<: *world-common
+    environment:
+      <<: *world-env
+      GAME: town
+      WORLD_ID: "${TOWN_WORLD_ID:-town}"
+      # TOWN_AI_* come from the optional env_file (.env); never hardcode keys:
+      # TOWN_AI_BASE_URL, TOWN_AI_API_KEY, TOWN_AI_MODEL, TOWN_AI_RESIDENTS
+    volumes:
+      - town-data:/data
+    # Ops published on host loopback only. The WebSocket port is not published
+    # at all; Caddy reaches it over the internal compose network.
+    ports:
+      - "127.0.0.1:${TOWN_OPS_PORT:-3101}:3001"
+
+  world-survival:
+    <<: *world-common
+    # Opt-in profile: start with `--profile survival` (or COMPOSE_PROFILES=survival).
+    profiles: ["survival"]
+    environment:
+      <<: *world-env
+      GAME: survival
+      WORLD_ID: "${SURVIVAL_WORLD_ID:-survival-island}"
+      VIEW_RADIUS: "24"
+      # Optional live evolution trace (written under /data):
+      # TRACE_RECORD_PATH: /data/live.jsonl
+      # TRACE_SAMPLE_EVERY: "120"
+    volumes:
+      - survival-data:/data
+    ports:
+      - "127.0.0.1:${SURVIVAL_OPS_PORT:-3102}:3001"
+
+  caddy:
+    # Primary TLS reverse proxy. Automatic HTTPS via Let's Encrypt using DOMAIN
+    # and ACME_EMAIL. Alternative Nginx config: deploy/nginx/persistent-world.conf.
+    image: caddy:2-alpine
+    restart: unless-stopped
+    init: true
+    # Only the TLS front is public. Do not publish 3000/3001 here.
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: "${DOMAIN:?set DOMAIN in .env (e.g. world.example.com)}"
+      ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env for Let's Encrypt}"
+      # Default route "/" and /worlds/<id> targets. For a survival-only host,
+      # set DEFAULT_UPSTREAM=world-survival:3000 and start caddy + world-survival.
+      DEFAULT_UPSTREAM: "${DEFAULT_UPSTREAM:-world-town:3000}"
+      TOWN_UPSTREAM: "${TOWN_UPSTREAM:-world-town:3000}"
+      SURVIVAL_UPSTREAM: "${SURVIVAL_UPSTREAM:-world-survival:3000}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+        reservations:
+          memory: 64M
+
+volumes:
+  town-data:
+  survival-data:
+  caddy-data:
+  caddy-config:

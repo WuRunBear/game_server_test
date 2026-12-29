@@ -17,14 +17,19 @@ coverage
 data
 logs
 tmp
+backups
 *.tsbuildinfo
 *.log
 
 # Secrets and local env files (never bake tokens into the image)
 .env
 .env.*
+*.pem
+*.key
 
 # Not needed to compile or run the headless server
 clients
 docs
 examples
+deploy
+docker-compose*.yml

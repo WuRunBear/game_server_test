@@ -125,6 +125,8 @@ docker run -d --name world --restart unless-stopped \
 
 The image runs as non-root `node` (uid 1000), exposes WebSocket on `3000` and ops HTTP on `3001` (mapped to host loopback only; admin routes require `ADMIN_TOKEN`), and persists snapshots/accounts/live traces under `/data` (`WORLD_DATA_DIR=/data`). `docker stop` sends `SIGTERM` and flushes a final snapshot (Compose `stop_grace_period: 30s`); local `pnpm` workflows are unchanged. Full build, backup/restore, healthcheck, trace/observer, multi-world and security guide: [`docs/deployment.md`](docs/deployment.md).
 
+For production, `docker-compose.prod.yml` runs hardened read-only town (and opt-in `--profile survival`) containers with loopback-only ops ports behind Caddy automatic HTTPS (`deploy/Caddyfile`; nginx alternative in `deploy/nginx/`), persisting `/data` volumes and loading optional secrets (`TOWN_AI_*`, tokens) from the gitignored `.env`. `.github/workflows/ci.yml` also builds/smoke-tests the Docker image, and `.github/workflows/release.yml` publishes multi-arch images to GHCR on `v*` tags/manual dispatch. See `docs/deployment.md` §Production deployment.
+
 ## AI agent participants (MCP)
 
 ```bash

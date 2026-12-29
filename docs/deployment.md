@@ -7,8 +7,12 @@ The world server ships as a production-ready container image:
   `dist/scripts/restore-backup.js`, `package.json` and production
   `node_modules` (`ws`, `zod`);
 - runs as the non-root `node` user (uid/gid `1000`);
+- runs compiled JS (`node dist/src/main.js`) with no `tsx`/TypeScript in the runtime stage; Node 22's built-in `node:sqlite` supports the optional `WORLD_STORE=sqlite` backend;
 - persistent data lives in the `/data` volume (`WORLD_DATA_DIR=/data`);
-- WebSocket on `3000`, HTTP ops on `3001`.
+- WebSocket on `3000`, HTTP ops on `3001`;
+- a production Compose + TLS reverse-proxy example lives in
+  `docker-compose.prod.yml` and `deploy/` (see
+  [Production deployment](#production-deployment-compose--tls)).
 
 Local `pnpm` development workflows (`pnpm start`, `pnpm test`, etc.) are
 unchanged. Environment variables are documented in the
@@ -76,6 +80,386 @@ Host port overrides in Compose (container ports stay `3000`/`3001`):
 PORT=3080 OPS_PORT=3101 docker compose up -d
 # host 3080 -> container 3000, host 127.0.0.1:3101 -> container 3001
 ```
+
+For internet-facing deployments use
+[`docker-compose.prod.yml`](#production-deployment-compose--tls): only Caddy's
+`80`/`443` are published, the WebSocket port stays on the internal Compose
+network, and ops remains on host loopback (`127.0.0.1:3101`/`3102`).
+
+## Production deployment (Compose + TLS)
+
+The production example (`docker-compose.prod.yml`) runs the game server
+behind a TLS-terminating reverse proxy (Caddy with automatic HTTPS by
+default; an Nginx + certbot alternative is provided) and hardens the world
+containers. Only ports `80` and `443` are public; the WebSocket port (`3000`)
+is internal to the Compose network and the ops port (`3001`) is published on
+host loopback only.
+
+### Files
+
+| File | Purpose |
+|---|---|
+| `docker-compose.prod.yml` | Production stack: `world-town` (default), `world-survival` (profile `survival`), `caddy` TLS front, named data volumes |
+| `deploy/Caddyfile` | Caddy config (automatic HTTPS, WebSocket proxy, security headers, `/worlds/<id>` prefix stripping) |
+| `deploy/nginx/persistent-world.conf` | Nginx + certbot alternative config |
+| `Dockerfile` | Multi-stage hardened runtime image (OCI labels, compiled entry, `node:sqlite` check) |
+| `.dockerignore` | Excludes `.env*`, certs/keys, data, docs, clients, examples; `tests` stay in the build context because `tsc` typechecks them, while runtime copies only `dist/src`, `dist/games`, `dist/scripts/restore-backup.js`, `package.json`, prod `node_modules` |
+| `.github/workflows/ci.yml` | Verify job + Docker build/smoke job |
+| `.github/workflows/release.yml` | Tag/manual GHCR image build and push |
+
+### Topology
+
+```
+internet ── 80/443 ──▶ caddy ──┬─ /                     ─▶ world-town:3000 (default)
+                               ├─ /worlds/town          ─▶ world-town:3000 (prefix stripped)
+                               └─ /worlds/survival      ─▶ world-survival:3000 (profile survival)
+
+operators ── SSH tunnel / localhost ──▶ 127.0.0.1:3101 (world-town ops)
+                                        127.0.0.1:3102 (world-survival ops)
+```
+
+- `world-town` sets `GAME=town`, `WORLD_ID=town`, `WORLD_DATA_DIR=/data`,
+  `OPS_PORT=3001`, `ACCOUNTS_FILE=/data/accounts.json`,
+  `SNAPSHOT_BACKUPS=5`, `SNAPSHOT_COMPRESSION=gzip`, `SLOW_TICK_MS=50`,
+  `SLOW_TICK_COOLDOWN_MS=5000`, `SLOW_TICK_TOP_SYSTEMS=5`, `WORLD_STORE=file`
+  (override with `WORLD_STORE=sqlite` in `.env`).
+- `world-survival` uses the same settings with `GAME=survival`,
+  `WORLD_ID=survival-island`, `VIEW_RADIUS=24`, and a separate
+  `survival-data` volume. It is behind the `survival` profile so a town-only
+  host does not pay for it.
+- Both worlds run with `restart: unless-stopped`, `init: true`,
+  `read_only: true` root filesystem, `tmpfs` at `/tmp`, `cap_drop: [ALL]`,
+  `no-new-privileges`, image/Compose healthchecks, `stop_grace_period: 30s`,
+  JSON-file log rotation (`10m` × 3), and Compose resource limits
+  (`cpus: 1.0`, `memory: 512M` per world; raise for larger populations or
+  player counts).
+- `caddy` publishes `80/tcp`, `443/tcp`, `443/udp` (HTTP/3) only. It stores
+  certificates/ACME state in the `caddy-data` and `caddy-config` volumes.
+
+### First-time setup
+
+1. **DNS and firewall.** Point an `A`/`AAAA` record for your domain at the
+   host, then allow only SSH plus HTTP/HTTPS inbound. Never open `3000`,
+   `3001`, `3101` or `3102` to the internet. Example with `ufw`:
+
+   ```bash
+   sudo ufw allow OpenSSH
+   sudo ufw allow 80/tcp
+   sudo ufw allow 443/tcp
+   # optional HTTP/3:
+   sudo ufw allow 443/udp
+   sudo ufw enable
+   ```
+
+2. **Create `.env`** in the repository root (gitignored and excluded from the
+   Docker build context; restrict permissions with `chmod 600 .env`):
+
+   ```bash
+   cat > .env <<'EOF'
+   DOMAIN=world.example.com
+   ACME_EMAIL=ops@example.com
+   ADMIN_TOKEN=replace-with-openssl-rand-base64-32
+   # Optional: persistent per-account auth is enabled by default via
+   # ACCOUNTS_FILE=/data/accounts.json in docker-compose.prod.yml.
+   # Set ACCOUNTS_FILE= (empty) for open guest joins, or use AUTH_TOKEN for a
+   # shared join token instead (AUTH_TOKEN is ignored when accounts are enabled).
+   # ACCOUNTS_FILE=
+   # AUTH_TOKEN=replace-with-shared-join-token
+
+   # Optional persistence/store tuning:
+   # WORLD_STORE=sqlite
+   # SNAPSHOT_BACKUPS=5
+   # SNAPSHOT_COMPRESSION=gzip
+
+   # Optional town LLM brains (passed to the container via the optional
+   # env_file: .env block; never hardcode these in compose or the image):
+   # TOWN_AI_BASE_URL=https://api.openai.com/v1
+   # TOWN_AI_API_KEY=...
+   # TOWN_AI_MODEL=gpt-4o-mini
+   # TOWN_AI_RESIDENTS=all
+
+   # Optional image selection for upgrades (build locally by default):
+   # WORLD_IMAGE=ghcr.io/<owner>/<repo>:v0.1.0
+   EOF
+   chmod 600 .env
+   ```
+
+   `.env` only supplies Compose interpolation (`DOMAIN`, `ACME_EMAIL`,
+   `ADMIN_TOKEN`, `WORLD_*` overrides) and acts as the optional `env_file`
+   for the world containers (`TOWN_AI_*`, tokens). Explicit `environment`
+   entries in `docker-compose.prod.yml` win over `env_file` values. No real
+   secret is committed anywhere in the repository.
+
+3. **Start the stack** (builds the image locally unless you set
+   `WORLD_IMAGE` to a pulled tag):
+
+   ```bash
+   # Town + Caddy (default):
+   docker compose -f docker-compose.prod.yml up -d --build
+
+   # Town + survival + Caddy (both worlds):
+   docker compose -f docker-compose.prod.yml --profile survival up -d --build
+   # ...or add COMPOSE_PROFILES=survival to .env and use the plain command.
+
+   # Survival only (set DEFAULT_UPSTREAM=world-survival:3000 in .env first):
+   docker compose -f docker-compose.prod.yml --profile survival up -d --build caddy world-survival
+   ```
+
+   Validate the rendered configuration without starting containers:
+
+   ```bash
+   DOMAIN=world.example.com ACME_EMAIL=ops@example.com \
+     docker compose -f docker-compose.prod.yml --profile survival config -q
+   ```
+
+4. **Verify health and TLS** (ops stays on host loopback):
+
+   ```bash
+   docker compose -f docker-compose.prod.yml ps
+   curl -fsS http://127.0.0.1:3101/health        # world-town
+   curl -fsS http://127.0.0.1:3102/health        # world-survival (if started)
+   curl -fsS http://127.0.0.1:3101/metrics | grep pws_tick
+   docker compose -f docker-compose.prod.yml logs -f --tail=100 caddy world-town
+
+   # WebSocket over TLS (expect HTTP/1.1 101 Switching Protocols):
+   curl --http1.1 -i --max-time 5 \
+     -H "Connection: Upgrade" -H "Upgrade: websocket" \
+     -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" \
+     "https://${DOMAIN}/"
+   ```
+
+   Do not expect `/health` on `https://DOMAIN/`: the reverse proxy only
+   forwards the game WebSocket endpoint, never the ops API.
+
+### Accounts and authentication bootstrap
+
+The production compose defaults to `ACCOUNTS_FILE=/data/accounts.json`
+(persisted in the world volume), which enables per-account token auth and
+`/admin/accounts*`. Clients must then present `hello.token`. Create the first
+account through the loopback ops port; `ADMIN_TOKEN` must be set in `.env`:
+
+```bash
+curl -fsS -X POST \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"alice","roles":["player"]}' \
+  http://127.0.0.1:3101/admin/accounts
+```
+
+The response contains the plaintext account token exactly once; only its
+SHA-256 hash is stored in `/data/accounts.json`. Rotate/disable/delete accounts
+via `/admin/accounts/<name>/rotate|disable|enable` (DELETE to remove). If
+`ACCOUNTS_FILE` is enabled with an empty account list, joins are rejected with
+`unauthorized` until an account is created — set `ACCOUNTS_FILE=` in `.env`
+(and recreate the container) for open guest joins, or use `AUTH_TOKEN` with
+accounts disabled. Never reuse the admin token as a client token.
+
+### TLS reverse proxy
+
+**Caddy (default).** `deploy/Caddyfile` obtains and renews certificates
+automatically once DNS points at the host and ports 80/443 are reachable
+(Let's Encrypt HTTP-01/TLS-ALPN). Certificates and ACME account state live in
+the `caddy-data`/`caddy-config` volumes; keep `caddy-data` in backups or let
+Caddy re-issue on a new host (mind rate limits). If DNS or firewall changes
+are still in progress, uncomment the `acme_ca` staging line in
+`deploy/Caddyfile` to avoid production rate limits, then remove it.
+
+- Route `/` goes to `DEFAULT_UPSTREAM` (`world-town:3000` by default).
+- `/worlds/town` and `/worlds/survival` are forwarded by `handle_path`, which
+  strips the prefix because each single-world container accepts WebSocket
+  upgrades on `/`. If you instead run one backend in multi-world mode
+  (`WORLDS=town:town,survival:survival`), proxy `/worlds/*` without stripping
+  the prefix.
+- `reverse_proxy` handles WebSocket `Connection`/`Upgrade` headers
+  automatically; `flush_interval -1` disables response buffering and
+  `read_timeout`/`write_timeout` are set to `24h` for long-lived sessions.
+  Security headers (`Strict-Transport-Security`, `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`) are set on proxied responses.
+- **Ops is never proxied.** Caddy has no route to port `3001`; only the
+  loopback port mappings (`127.0.0.1:3101`, `127.0.0.1:3102`) reach ops.
+  For remote administration, tunnel over SSH
+  (`ssh -L 3101:127.0.0.1:3101 host`) or use a private network/VPN.
+- **Optional HTTP Basic auth** can be layered in front of the WebSocket route
+  with `basic_auth` in `deploy/Caddyfile` (hash via
+  `docker run --rm caddy:2-alpine caddy hash-password`). Prefer the server's
+  `ACCOUNTS_FILE`/`AUTH_TOKEN` auth for game clients and bots, which send
+  `hello.token` natively; Basic auth must be supported by every client.
+
+**Nginx + certbot (alternative).** `deploy/nginx/persistent-world.conf` is a
+drop-in `conf.d` server block for `nginx:1.27-alpine` (or host Nginx):
+
+1. Replace `world.example.com` in the file with your `DOMAIN` and adjust the
+   certificate paths if needed.
+2. Issue certificates with certbot webroot:
+   `certbot certonly --webroot -w /var/www/certbot -d "$DOMAIN" --email "$ACME_EMAIL" --agree-tos`
+   (renew with `certbot renew --deploy-hook 'nginx -s reload'`).
+3. Mount the file at `/etc/nginx/conf.d/persistent-world.conf`; the upstream
+   names `world-town:3000`/`world-survival:3000` assume the Compose network
+   (replace with `127.0.0.1:3000` etc. for host Nginx). The config sends
+   `Upgrade`/`Connection` with `proxy_http_version 1.1`, disables buffering,
+   sets `proxy_read_timeout`/`proxy_send_timeout` to `24h`, forwards
+   `Host`/`X-Real-IP`/`X-Forwarded-For`/`X-Forwarded-Proto`, sets the same
+   security headers, redirects HTTP to HTTPS, strips `/worlds/<id>` prefixes,
+   and never proxies ops. Validate with `nginx -t`.
+
+### Hardening, resources and logs
+
+- **Hardening:** non-root uid/gid `1000`; `read_only: true` root filesystem
+  with writable `/data` volume and `tmpfs` `/tmp`; `cap_drop: [ALL]`;
+  `no-new-privileges:true`; `init: true` for signal forwarding/zombie reaping;
+  `stop_grace_period: 30s` for final snapshot flush. Host bind mounts (if you
+  replace named volumes) must be writable by uid/gid `1000`:
+  `chown -R 1000:1000 /path/to/data`.
+- **Resources:** tune `deploy.resources.limits` in `docker-compose.prod.yml`.
+  Memory is the main constraint for larger worlds/populations (town defaults
+  to 210 entities on a 128×128 map); CPU matters for high tick rates. SQLite
+  commits block the event loop briefly, so keep headroom if `WORLD_STORE=sqlite`.
+- **Log rotation:** Compose config uses the `json-file` driver with
+  `max-size: 10m`, `max-file: 3`; logs are structured JSON lines
+  (`ts`, `level`, `scope`, `message`, plus fields) on stdout/stderr and can be
+  followed with `docker compose -f docker-compose.prod.yml logs -f world-town`.
+  Secrets and tokens are never logged; audit events use scope `audit`.
+
+### Observability and healthchecks
+
+- **Healthchecks:** the image `HEALTHCHECK` (and the Compose override every
+  `15s`, `start_period: 10s`) probes `http://127.0.0.1:$OPS_PORT/health` and
+  falls back to a TCP check on `$PORT` when `OPS_PORT=-1|0`. Check status with
+  `docker compose -f docker-compose.prod.yml ps` or
+  `docker inspect --format '{{.State.Health.Status}}' <container>`.
+- **Public (via loopback ops port only):** `GET /health` (liveness/world
+  summary), `GET /metrics` (Prometheus: `pws_tick`, `pws_tick_ms`,
+  `pws_tick_ema_ms`, `pws_tick_max_ms`, `pws_ticks_total`,
+  `pws_slow_ticks_total`, `pws_slow_tick_threshold_ms`, `pws_system_*`,
+  `pws_save_*`), `GET /worlds`.
+- **Admin (Bearer `ADMIN_TOKEN`):** `GET /status` (system timings, `saveStatus`),
+  `POST /admin/save`, `POST /admin/save-all`, `POST /admin/kick`,
+  `/admin/accounts*`, `GET /admin/audit`. Admin routes are `503 admin_disabled`
+  without `ADMIN_TOKEN`.
+- **Slow ticks:** configure via `SLOW_TICK_MS` (default `50`),
+  `SLOW_TICK_COOLDOWN_MS` (`5000`), `SLOW_TICK_TOP_SYSTEMS` (`5`); slow-tick
+  warnings include the slowest systems. Scrape `/metrics` with your Prometheus
+  instance over an SSH tunnel/private network, never by exposing ops publicly.
+
+### Backups, restore and upgrades
+
+Production Compose uses fixed project name `persistent-world-prod`, so named
+volumes are `persistent-world-prod_town-data`,
+`persistent-world-prod_survival-data` (when used), plus
+`persistent-world-prod_caddy-data`/`_caddy-config`. The world volume contains
+snapshots (`<worldId>.json` or `worlds.sqlite`), rotated backups
+(`SNAPSHOT_BACKUPS`), `accounts.json` and optional trace files.
+
+```bash
+# Logical backup (stop the world first for the cleanest snapshot/SQLite WAL):
+docker compose -f docker-compose.prod.yml stop world-town
+mkdir -p backups
+docker run --rm \
+  -v persistent-world-prod_town-data:/data \
+  -v "$PWD/backups":/backup \
+  alpine:3.20 tar czf /backup/town-data-$(date +%Y%m%d-%H%M%S).tar.gz -C /data .
+docker compose -f docker-compose.prod.yml start world-town
+
+# Restore (keep the container stopped):
+docker compose -f docker-compose.prod.yml stop world-town
+docker run --rm \
+  -v persistent-world-prod_town-data:/data \
+  -v "$PWD/backups":/backup \
+  alpine:3.20 sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/<archive>.tar.gz -C /data && chown -R 1000:1000 /data'
+docker compose -f docker-compose.prod.yml start world-town
+
+# Built-in previous-snapshot recovery (dry-run first; --apply offline):
+docker compose -f docker-compose.prod.yml exec world-town \
+  node dist/scripts/restore-backup.js --backend file --data-dir /data --world town --steps 1
+docker compose -f docker-compose.prod.yml stop world-town
+docker compose -f docker-compose.prod.yml run --rm --no-deps world-town \
+  node dist/scripts/restore-backup.js --backend file --data-dir /data --world town --steps 1 --apply
+docker compose -f docker-compose.prod.yml start world-town
+# For WORLD_STORE=sqlite use --backend sqlite --data-dir /data instead.
+```
+
+Upgrade checklist:
+
+1. Take a backup (above) and note the currently deployed image tag/digest.
+2. Pull or build the new image (`docker compose -f docker-compose.prod.yml pull`
+   for a GHCR tag, or `up -d --build`); `docker compose -f docker-compose.prod.yml up -d`
+   recreates containers and sends `SIGTERM` with the 30s grace period, flushing
+   a final snapshot.
+3. Snapshot format is versioned (`version: 2`, container format
+   `persistent-world-snapshot-container` v1) and older snapshots are migrated
+   sequentially on load; newer/unknown versions, corrupt containers or
+   validation errors fail fast and never silently reset the world.
+   `SNAPSHOT_COMPRESSION=gzip` is the default; `none` is for debugging only.
+   A failed upgrade leaves the pre-upgrade snapshot/volume intact — roll back
+   the image tag and, if a migration had run, restore the backup.
+4. Check `health`, `/status` (`saveStatus`, `resumedTick` in startup logs) and
+   metrics after the restart. Offline catch-up (`OFFLINE_CATCHUP=1`,
+   `OFFLINE_MAX_HOURS=24`) applies elapsed time on restore.
+
+### CI and release (GHCR)
+
+- `.github/workflows/ci.yml`: `verify` runs typecheck/tests/build/SDK check;
+  `docker` builds the image with Buildx + GHA cache, then starts a hardened
+  container (`GAME=town`, `WORLD_STORE=sqlite`, `ADMIN_TOKEN`) and smoke-tests
+  `/health`, `/metrics`, a WebSocket `hello`→`welcome` handshake, `/admin/save`,
+  the SQLite file under `/data`, and graceful `shutdown complete` on SIGTERM.
+- `.github/workflows/release.yml`: triggers on version tags `v*` and manual
+  `workflow_dispatch` (input `platforms`: `linux/amd64` default, or
+  `linux/amd64,linux/arm64`). Uses `docker/login-action` with `GITHUB_TOKEN`
+  (`packages: write`), `docker/metadata-action` (semver tags for `vX.Y.Z`,
+  `latest` for stable version tags, `sha-*`, branch tag on manual dispatch),
+  and `docker/build-push-action` pushing to
+  `ghcr.io/${{ github.repository }}` with GHA layer cache. No extra repository
+  secrets are required; `GITHUB_TOKEN` is provided by GitHub Actions. Pull a
+  released image with `docker pull ghcr.io/<owner>/<repo>:v<version>` (make
+  the GHCR package public or `docker login ghcr.io` for private packages) and
+  set `WORLD_IMAGE` in `.env`. A local run cannot verify GHCR push; validate
+  workflows with `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/release.yml'))"` and inspect the Actions run after pushing a tag.
+
+### Troubleshooting (production)
+
+| Symptom | Likely cause / fix |
+|---|---|
+| Caddy logs ACME errors / no certificate | DNS not pointing at host, port 80/443 blocked by firewall/cloud security group, or rate limit. Fix DNS/firewall; use the `acme_ca` staging line while testing. |
+| `502`/`503` from Caddy | Upstream container not running or unhealthy. Start the right profile (`--profile survival` for `world-survival`) or check `DEFAULT_UPSTREAM`/`TOWN_UPSTREAM`/`SURVIVAL_UPSTREAM`. |
+| WebSocket 401/unauthorized after startup | `ACCOUNTS_FILE` default is enabled with no accounts. Bootstrap an account with `ADMIN_TOKEN` (see above) or set `ACCOUNTS_FILE=` in `.env` and recreate. |
+| `admin_disabled` (503) on `/admin/*` | `ADMIN_TOKEN` is empty in `.env`/environment; set it and `docker compose -f docker-compose.prod.yml up -d`. |
+| Ops port unreachable from workstation | Expected: it is bound to `127.0.0.1:3101`/`3102` on the server. Use SSH tunnel or run curl on the host; never publish `3001` publicly. |
+| Container exits with `EACCES`/read-only errors | Keep `/data` as a writable volume, keep the `/tmp` tmpfs, and ensure host bind mounts are owned by uid/gid `1000`. |
+| Healthcheck stays `unhealthy` | Check logs; verify `OPS_HOST=0.0.0.0`, `OPS_PORT` not set to `-1`/`0` (or rely on TCP fallback), and allow `start_period` on slow hosts. |
+| SQLite `database is locked`/WAL restore issues | Stop the world container before copying/restoring the volume; raise memory/disk headroom; or use the file backend when event-loop latency matters. |
+| Container OOM-killed / slow ticks | Raise `deploy.resources.limits.memory`/`cpus`, lower `TOWN_*_COUNT` or `TICK_RATE`, inspect `/metrics` `pws_slow_ticks_total` and `/status` timings. |
+| Port 80/443 already in use | Stop the conflicting host service (e.g. another web server) or change Caddy port mappings and put an external LB in front. |
+
+### Local production verification (tested)
+
+The following checks were run locally (Docker 29.9.2, Compose v5.6.1) on
+the working tree:
+
+```bash
+docker build --progress=plain -t pws:test .            # cold build 84s, exit 0
+docker image inspect pws:test --format '{{.Size}}'     # 232509757 bytes (~233 MB)
+docker compose config -q                               # default compose OK
+DOMAIN=world.example.com ACME_EMAIL=ops@example.com \
+  docker compose -f docker-compose.prod.yml --profile survival config -q  # OK
+# Caddyfile validation and live TLS/WebSocket proxy test (localhost internal CA):
+docker run --rm -e DOMAIN=world.example.com -e ACME_EMAIL=ops@example.com \
+  -e DEFAULT_UPSTREAM=world-town:3000 -e TOWN_UPSTREAM=world-town:3000 \
+  -e SURVIVAL_UPSTREAM=world-survival:3000 \
+  -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+# nginx -t with dummy certs + hosts for upstream names: syntax ok
+# Hardened container smoke (read-only rootfs, cap_drop ALL, tmpfs /tmp, sqlite):
+#   /health -> {"ok":true,"status":"ok","worldId":"town-smoke","gameId":"town",...}
+#   WS hello -> welcome (protocol 2), /admin/save -> {"ok":true,"persisted":true,...}
+#   /data/worlds.sqlite created, SIGTERM logs "shutdown complete"
+# Caddy TLS smoke: HTTPS / -> 101 Switching Protocols; /worlds/town -> 101;
+#   HTTP :80 -> 308 redirect to HTTPS; security headers present.
+python3 -c "import yaml; [yaml.safe_load(open(f)) for f in ['.github/workflows/ci.yml','.github/workflows/release.yml']]"
+```
+
+Not verified locally: real Let's Encrypt issuance (requires public DNS/ports)
+and GHCR image push (requires GitHub Actions/GITHUB_TOKEN).
 
 ## Environment configuration
 
@@ -389,7 +773,10 @@ client reconnects with the same `participantKey`.
   tokens are never logged. Prefer environment injection or secrets management.
 - **TLS**: the server speaks plain WebSocket/HTTP; terminate TLS at a reverse
   proxy (Nginx/Caddy/Traefik) in front of port `3000` for internet-facing
-  deployments, and restrict ops traffic to trusted networks.
+  deployments, and restrict ops traffic to trusted networks. Ready-to-use
+  configs are in `deploy/Caddyfile` and
+  `deploy/nginx/persistent-world.conf` (see
+  [Production deployment](#production-deployment-compose--tls)).
 - **Persistence safety**: corrupt, truncated-gzip, mismatched or unknown/newer
   snapshot versions fail fast instead of being overwritten; backups rotate after
   the atomic swap with leftovers cleaned automatically; use the backup restore
