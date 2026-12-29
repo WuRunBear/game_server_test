@@ -59,6 +59,10 @@ describe("protocol manifest", () => {
       requestIdMax: 64,
     });
     expect(PROTOCOL_MANIFEST.worldRoutePrefix).toBe("/worlds");
+    expect(PROTOCOL_MANIFEST.encodings).toEqual(["json", "binary"]);
+    expect(PROTOCOL_MANIFEST.defaultEncoding).toBe("json");
+    expect(PROTOCOL_MANIFEST.binaryFormatVersion).toBe(1);
+    expect(PROTOCOL_MANIFEST.binaryMagic).toBe("PW");
     for (const description of Object.values(PROTOCOL_MANIFEST.rejectReasons)) {
       expect(typeof description).toBe("string");
       expect(description.length).toBeGreaterThan(0);
@@ -108,6 +112,20 @@ describe("SDK code generation", () => {
       Object.keys(PROTOCOL_MANIFEST.commandErrorCodes),
     );
     expect(TsProtocol.LIMITS).toEqual(PROTOCOL_MANIFEST.limits);
+    expect([...TsProtocol.ENCODINGS]).toEqual([...PROTOCOL_MANIFEST.encodings]);
+    expect(TsProtocol.DEFAULT_ENCODING).toBe(PROTOCOL_MANIFEST.defaultEncoding);
+    expect(TsProtocol.BINARY_FORMAT_VERSION).toBe(PROTOCOL_MANIFEST.binaryFormatVersion);
+    expect(TsProtocol.BINARY_MAGIC).toBe(PROTOCOL_MANIFEST.binaryMagic);
+    expect(TsProtocol.buildHello({ encoding: "binary" })).toEqual({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      encoding: "binary",
+    });
+    expect("encoding" in TsProtocol.buildHello()).toBe(false);
+    const files = generateSdkFiles();
+    expect(files["sdk/ts/binary.ts"]).toContain('from "./protocol.js"');
+    expect(files["sdk/ts/binary.ts"]).toContain("encodeBinaryClientMessage");
+    expect(files["sdk/ts/binary.ts"]).not.toContain('from "./messages.js"');
   });
 
   it("emits key constants and builders in Godot and C# SDKs", () => {
@@ -117,6 +135,10 @@ describe("SDK code generation", () => {
     expect(gdProtocol).toContain("const PROTOCOL_VERSION := 2");
     expect(gdProtocol).toContain("const DEFAULT_MAX_MESSAGE_BYTES := 65536");
     expect(gdProtocol).toContain('const WORLD_ROUTE_PREFIX := "/worlds"');
+    expect(gdProtocol).toContain('const ENCODINGS := ["json", "binary"]');
+    expect(gdProtocol).toContain('const DEFAULT_ENCODING := "json"');
+    expect(gdProtocol).toContain("const BINARY_FORMAT_VERSION := 1");
+    expect(gdProtocol).toContain('const BINARY_MAGIC := "PW"');
     expect(gdProtocol).toContain('const MESSAGE_COMMAND_RESULT := "commandResult"');
     expect(gdProtocol).toContain('const REJECT_PROTOCOL_MISMATCH := "protocol_mismatch"');
     expect(gdProtocol).toContain('const ERROR_UNKNOWN_COMMAND := "unknown_command"');
@@ -151,6 +173,11 @@ describe("SDK code generation", () => {
     expect(cs).toContain("public const int ProtocolVersion = 2;");
     expect(cs).toContain("public const int DefaultMaxMessageBytes = 65536;");
     expect(cs).toContain('public const string WorldRoutePrefix = "/worlds";');
+    expect(cs).toContain('public const string EncodingJson = "json";');
+    expect(cs).toContain('public const string EncodingBinary = "binary";');
+    expect(cs).toContain('public const string DefaultEncoding = "json";');
+    expect(cs).toContain("public const int BinaryFormatVersion = 1;");
+    expect(cs).toContain('public const string BinaryMagic = "PW";');
     expect(cs).toContain('public const string RejectProtocolMismatch = "protocol_mismatch";');
     expect(cs).toContain('public const string ErrorHandlerError = "handler_error";');
     expect(cs).toContain('public const string ErrorForbidden = "forbidden";');

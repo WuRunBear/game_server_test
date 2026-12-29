@@ -20,6 +20,7 @@
  *   OFFLINE_MAX_HOURS        max offline time applied on load, in hours
  *                            (default 24; finite >= 0)
  *   MAX_COMMANDS_PER_TICK    per-participant command budget per tick (default 8)
+ *   MAX_MESSAGES_PER_TICK    inbound frame budget per connection per tick (default 128)
  *   MAX_CONNECTIONS          max concurrent WebSocket connections (0 = unlimited, default 0)
  *   HEARTBEAT_INTERVAL_MS    WebSocket ping interval; 0 disables dead-client detection (default 30000)
  *   MAX_BUFFERED_BYTES       max queued outbound bytes per client before the socket is
@@ -91,6 +92,12 @@
  *   SLOW_TICK_COOLDOWN_MS    minimum ms between slow-tick warnings (default 5000)
  *   SLOW_TICK_TOP_SYSTEMS    number of slowest systems included in slow warnings
  *                            (default 5; integer >= 1)
+ *   SIGHUP                   reload allowlisted runtime config keys (SLOW_TICK_*,
+ *                            VIEW_RADIUS, MAX_COMMANDS_PER_TICK,
+ *                            MAX_MESSAGES_PER_TICK) from TOWN_ENV_FILE/.env
+ *                            (only those keys; invalid values keep old config)
+ *   POST /admin/config/reload admin route to apply partial overrides or
+ *                            reload allowlisted keys from process env
  *   TRANSFER_TICKET_TTL_TICKS transfer ticket lifetime in destination-world ticks
  *                            (default 1200; positive integer)
  *   SHARD_TRANSFER_ENDPOINTS JSON object mapping target worldId -> internal
@@ -120,6 +127,7 @@ import {
   type TransferTargetResolver,
 } from "./server/transfer.js";
 import { WorldManager, type ManagedWorldEntry } from "./server/world-manager.js";
+import { reloadRuntimeConfigEnvFile } from "./server/runtime-config.js";
 import { WsGateway } from "./server/ws-gateway.js";
 
 const WORLD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -424,6 +432,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const viewRadius = envNumber("VIEW_RADIUS", await gameDefaultViewRadius(gameName));
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
+  const maxMessagesPerTick = envInt("MAX_MESSAGES_PER_TICK", 128);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
   const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
   const maxBufferedBytes = parseMaxBufferedBytes();
@@ -470,6 +479,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
       tickRate,
       viewRadius,
       maxCommandsPerTick,
+      maxMessagesPerTick,
       ...(authenticate !== undefined ? { authenticate } : {}),
       ...(transferEnv.ticketTtlTicks !== undefined
         ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
@@ -665,6 +675,31 @@ async function runSingleWorld(log: Logger): Promise<void> {
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGHUP", () => {
+    if (shuttingDown) return;
+    try {
+      const result = reloadRuntimeConfigEnvFile({
+        ...(process.env.TOWN_ENV_FILE !== undefined
+          ? { envFile: process.env.TOWN_ENV_FILE }
+          : {}),
+        env: process.env,
+      });
+      const config = host.reloadConfig(result.patch);
+      log.info("runtime config reloaded", {
+        source: "SIGHUP",
+        envFile: result.envFile,
+        fileLoaded: result.fileLoaded,
+        changed: Object.keys(result.patch),
+        worldId,
+        config,
+      });
+    } catch (err) {
+      log.error("runtime config reload failed", {
+        source: "SIGHUP",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
 }
 
 async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): Promise<void> {
@@ -681,6 +716,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const tickRate = envNumber("TICK_RATE", 20);
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
+  const maxMessagesPerTick = envInt("MAX_MESSAGES_PER_TICK", 128);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
   const heartbeatIntervalMs = envInt("HEARTBEAT_INTERVAL_MS", 30000);
   const maxBufferedBytes = parseMaxBufferedBytes();
@@ -760,6 +796,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
           tickRate,
           viewRadius,
           maxCommandsPerTick,
+          maxMessagesPerTick,
           ...(authenticate !== undefined ? { authenticate } : {}),
           ...(transferEnv.ticketTtlTicks !== undefined
             ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
@@ -1005,6 +1042,34 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGHUP", () => {
+    if (shuttingDown) return;
+    try {
+      const result = reloadRuntimeConfigEnvFile({
+        ...(process.env.TOWN_ENV_FILE !== undefined
+          ? { envFile: process.env.TOWN_ENV_FILE }
+          : {}),
+        env: process.env,
+      });
+      const hosts = activeManager.list();
+      const configs = hosts.map((host) => ({
+        worldId: host.worldId,
+        config: host.reloadConfig(result.patch),
+      }));
+      log.info("runtime config reloaded", {
+        source: "SIGHUP",
+        envFile: result.envFile,
+        fileLoaded: result.fileLoaded,
+        changed: Object.keys(result.patch),
+        worlds: configs.map((entry) => ({ worldId: entry.worldId, config: entry.config })),
+      });
+    } catch (err) {
+      log.error("runtime config reload failed", {
+        source: "SIGHUP",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
 }
 
 /**

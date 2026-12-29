@@ -12,6 +12,11 @@ namespace PersistentWorld
         public const int ProtocolVersion = 2;
         public const int DefaultMaxMessageBytes = 65536;
         public const string WorldRoutePrefix = "/worlds";
+        public const string EncodingJson = "json";
+        public const string EncodingBinary = "binary";
+        public const string DefaultEncoding = "json";
+        public const int BinaryFormatVersion = 1;
+        public const string BinaryMagic = "PW";
 
         public const string MessageHello = "hello";
         public const string MessageCommand = "command";
@@ -48,7 +53,8 @@ namespace PersistentWorld
             string? participantKey = null,
             string? token = null,
             int protocolVersion = ProtocolVersion,
-            string? transferTicket = null)
+            string? transferTicket = null,
+            string? encoding = null)
         {
             var message = new Dictionary<string, object?>
             {
@@ -66,6 +72,10 @@ namespace PersistentWorld
             if (!string.IsNullOrEmpty(transferTicket))
             {
                 message["transferTicket"] = transferTicket;
+            }
+            if (!string.IsNullOrEmpty(encoding))
+            {
+                message["encoding"] = encoding;
             }
             return JsonSerializer.Serialize(message);
         }

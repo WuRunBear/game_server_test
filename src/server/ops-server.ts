@@ -14,10 +14,15 @@
  * - POST /admin/save                   Flush snapshot(s) (Bearer auth)
  * - POST /admin/save-all               Flush all worlds (Bearer auth)
  * - POST /admin/kick                   Kick a session by id or participant key (Bearer auth)
+ * - POST /admin/config/reload          Hot-reload allowlisted runtime config (Bearer auth)
  * - GET  /worlds/<id>/status           Per-world detailed status (Bearer auth)
  * - POST /worlds/<id>/admin/save       Flush one world's snapshot (Bearer auth)
  * - POST /worlds/<id>/admin/kick       Kick a session in one world (Bearer auth)
+ * - POST /worlds/<id>/admin/config/reload  Hot-reload one world's runtime config (Bearer auth)
  * - GET  /admin/audit                  Recent structured audit entries (Bearer auth)
+ *
+ * `/status` includes bounded bandwidth totals/per-session stats and the
+ * current runtime config; `/metrics` includes outbound traffic counters.
  *
  * Admin account endpoints (when an AccountService is configured):
  * - GET    /admin/accounts             List public accounts (never token hashes)
@@ -49,6 +54,12 @@ import {
 import { TRANSFER_TICKET_MAX_LENGTH } from "../protocol/messages.js";
 import type { WorldHost } from "./host.js";
 import { hasAdminRole } from "./rbac.js";
+import {
+  RuntimeConfigError,
+  parseRuntimeConfigEnv,
+  validateRuntimeConfigPatch,
+  type RuntimeConfigPatch,
+} from "./runtime-config.js";
 import { TransferError } from "./transfer.js";
 import type { ManagedWorldStatus, WorldManager } from "./world-manager.js";
 
@@ -85,6 +96,8 @@ export interface OpsServerOptions {
    * logger.
    */
   audit?: AuditLog;
+  /** Environment source for `POST /admin/config/reload {fromEnv:true}` (default process.env). */
+  env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   /** Optional uptime baseline (epoch ms); defaults to the time start() completes. */
   startedAt?: number;
@@ -241,6 +254,8 @@ type RouteMatch =
   | { name: "worldKick"; method: "POST"; admin: true; worldId: string }
   | { name: "adminTransfer"; method: "POST"; admin: true; worldId: undefined }
   | { name: "worldTransfer"; method: "POST"; admin: true; worldId: string }
+  | { name: "adminConfigReload"; method: "POST"; admin: true; worldId: undefined }
+  | { name: "worldConfigReload"; method: "POST"; admin: true; worldId: string }
   | { name: "internalTransferHandoff"; method: "POST"; admin: false; internal: true }
   | { name: "internalTransferAbort"; method: "POST"; admin: false; internal: true }
   | { name: "audit"; method: "GET"; admin: true }
@@ -283,10 +298,29 @@ function matchRoute(segments: readonly string[]): RouteMatch | null {
         return null;
     }
   }
+  if (
+    segments.length === 3 &&
+    segments[0] === "admin" &&
+    segments[1] === "config" &&
+    segments[2] === "reload"
+  ) {
+    return { name: "adminConfigReload", method: "POST", admin: true, worldId: undefined };
+  }
   if (segments.length === 3 && segments[0] === "admin" && segments[1] === "accounts") {
     const accountName = segments[2]!;
     if (accountName.length === 0) return null;
     return { name: "accountDelete", method: "DELETE", admin: true, accountName };
+  }
+  if (
+    segments.length === 5 &&
+    segments[0] === "worlds" &&
+    segments[2] === "admin" &&
+    segments[3] === "config" &&
+    segments[4] === "reload"
+  ) {
+    const worldId = segments[1]!;
+    if (worldId.length === 0) return null;
+    return { name: "worldConfigReload", method: "POST", admin: true, worldId };
   }
   if (
     segments.length === 4 &&
@@ -418,6 +452,7 @@ export class OpsServer {
   private readonly internalToken: string | undefined;
   private readonly accounts: AccountService | undefined;
   private readonly audit: AuditLog;
+  private readonly env: Readonly<Record<string, string | undefined>>;
   private readonly logger: Logger;
   private readonly configuredStartedAt: number | undefined;
 
@@ -512,6 +547,10 @@ export class OpsServer {
         ? options.internalToken
         : undefined;
     this.accounts = options.accounts;
+    if (options.env !== undefined && (options.env === null || typeof options.env !== "object")) {
+      throw new Error("OpsServer: env must be an object when provided");
+    }
+    this.env = options.env ?? process.env;
     this.logger = options.logger ?? createLogger("ops-server");
     const hostAudit = options.host?.auditLog;
     const managerAudit = options.manager?.auditLog;
@@ -772,6 +811,10 @@ export class OpsServer {
       case "worldTransfer":
         await this.handleAdminTransfer(res, rawBody, route.worldId);
         return;
+      case "adminConfigReload":
+      case "worldConfigReload":
+        this.handleConfigReload(res, rawBody, route.worldId);
+        return;
       case "internalTransferHandoff":
         await this.handleInternalTransferHandoff(res, rawBody);
         return;
@@ -881,6 +924,12 @@ export class OpsServer {
       for (const host of this.manager.list()) {
         saveStatus[host.worldId] = host.getSaveStatus();
       }
+      const bandwidth: Record<string, unknown> = {};
+      const runtimeConfig: Record<string, unknown> = {};
+      for (const host of this.manager.list()) {
+        bandwidth[host.worldId] = host.server.getBandwidthStats();
+        runtimeConfig[host.worldId] = host.server.getRuntimeConfig();
+      }
       sendJson(res, 200, {
         multiWorld: true,
         startedAt,
@@ -888,6 +937,8 @@ export class OpsServer {
         worlds: this.manager.list().map(detailedWorldStatus),
         timings,
         saveStatus,
+        bandwidth,
+        runtimeConfig,
       });
       return;
     }
@@ -909,6 +960,8 @@ export class OpsServer {
       sessions: summarizeSessions(host),
       systemTimings: timing.systemTimings,
       tickTiming: timing.tickTiming,
+      bandwidth: host.server.getBandwidthStats(),
+      runtimeConfig: host.server.getRuntimeConfig(),
     });
   }
 
@@ -1167,6 +1220,172 @@ export class OpsServer {
         message,
       );
     }
+  }
+
+  private handleConfigReload(
+    res: ServerResponse,
+    rawBody: Buffer,
+    pathWorldId: string | undefined,
+  ): void {
+    const fail = (
+      status: number,
+      error: string,
+      extra: Record<string, unknown> = {},
+      worldId?: string,
+      message?: string,
+    ): void => {
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.config.reload",
+        outcome: "failure",
+        ...(worldId !== undefined ? { worldId, target: worldId } : {}),
+        details: { error, ...extra },
+      });
+      sendJson(res, status, {
+        error,
+        ...(message !== undefined ? { message } : {}),
+      });
+    };
+
+    const rawText = rawBody.toString(UTF8).trim();
+    let parsed: unknown = {};
+    if (rawText.length > 0) {
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        fail(400, "invalid_json");
+        return;
+      }
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      fail(400, "invalid_json");
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+    const allowedKeys = new Set<string>([
+      "fromEnv",
+      "worldId",
+      "slowTickMs",
+      "slowTickCooldownMs",
+      "slowTickTopSystems",
+      "viewRadius",
+      "maxCommandsPerTick",
+      "maxMessagesPerTick",
+    ]);
+    for (const key of Object.keys(body)) {
+      if (!allowedKeys.has(key)) {
+        fail(400, "invalid_request", {}, undefined, `unexpected field "${key}"`);
+        return;
+      }
+    }
+    let worldIdHint: string | undefined = pathWorldId;
+    if (body.worldId !== undefined) {
+      if (typeof body.worldId !== "string" || body.worldId.length === 0) {
+        fail(400, "invalid_request", {}, worldIdHint, "worldId must be a non-empty string");
+        return;
+      }
+      if (pathWorldId !== undefined && body.worldId !== pathWorldId) {
+        fail(404, "unknown_world", { requestedWorldId: pathWorldId }, pathWorldId);
+        return;
+      }
+      worldIdHint = body.worldId;
+    }
+    if (body.fromEnv !== undefined && typeof body.fromEnv !== "boolean") {
+      fail(400, "invalid_request", {}, worldIdHint, "fromEnv must be a boolean");
+      return;
+    }
+    const overrides: Record<string, unknown> = {};
+    for (const key of [
+      "slowTickMs",
+      "slowTickCooldownMs",
+      "slowTickTopSystems",
+      "viewRadius",
+      "maxCommandsPerTick",
+      "maxMessagesPerTick",
+    ]) {
+      if (body[key] !== undefined) overrides[key] = body[key];
+    }
+    const hasOverrides = Object.keys(overrides).length > 0;
+    const fromEnv = body.fromEnv === undefined ? !hasOverrides : body.fromEnv === true;
+
+    let validated: RuntimeConfigPatch;
+    try {
+      const envPatch = fromEnv ? parseRuntimeConfigEnv(this.env) : {};
+      validated = validateRuntimeConfigPatch({ ...envPatch, ...overrides });
+    } catch (err) {
+      const message = err instanceof RuntimeConfigError ? err.message : String(err);
+      fail(400, "invalid_request", {}, worldIdHint, message);
+      return;
+    }
+
+    let targets: WorldHost[];
+    let explicitWorldId: string | undefined;
+    if (pathWorldId !== undefined) {
+      const host = this.resolveHost(pathWorldId);
+      if (host === undefined) {
+        fail(404, "unknown_world", {}, pathWorldId);
+        return;
+      }
+      targets = [host];
+      explicitWorldId = host.worldId;
+    } else if (this.manager !== undefined) {
+      if (body.worldId !== undefined) {
+        const host = this.resolveHost(body.worldId as string);
+        if (host === undefined) {
+          fail(404, "unknown_world", {}, body.worldId as string);
+          return;
+        }
+        targets = [host];
+        explicitWorldId = host.worldId;
+      } else {
+        targets = this.manager.list();
+      }
+    } else {
+      const host = this.host!;
+      if (body.worldId !== undefined && body.worldId !== host.worldId) {
+        fail(404, "unknown_world", {}, String(body.worldId));
+        return;
+      }
+      targets = [host];
+      explicitWorldId = host.worldId;
+    }
+
+    let worlds: Array<{ worldId: string; config: ReturnType<WorldHost["reloadConfig"]> }>;
+    try {
+      worlds = targets.map((host) => ({
+        worldId: host.worldId,
+        config: host.reloadConfig(validated),
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error("runtime config reload failed", { error: describeError(err) });
+      fail(500, "config_reload_failed", {}, explicitWorldId, message);
+      return;
+    }
+
+    this.recordAudit({
+      actor: "admin",
+      action: "admin.config.reload",
+      outcome: "success",
+      ...(explicitWorldId !== undefined
+        ? { worldId: explicitWorldId, target: explicitWorldId }
+        : {}),
+      details: {
+        ...(explicitWorldId === undefined ? { multiWorld: true } : {}),
+        worldIds: worlds.map((entry) => entry.worldId),
+        fromEnv,
+        changed: Object.keys(validated),
+      },
+    });
+    if (explicitWorldId !== undefined) {
+      sendJson(res, 200, {
+        ok: true,
+        worldId: explicitWorldId,
+        config: worlds[0]!.config,
+      });
+      return;
+    }
+    sendJson(res, 200, { ok: true, multiWorld: true, worlds });
   }
 
   private async handleInternalTransferHandoff(
@@ -1995,6 +2214,9 @@ export class OpsServer {
       ["pws_slow_ticks_total", "counter", "Number of ticks exceeding the slow tick threshold.", tickTiming.slowTicks],
       ["pws_slow_ticks_suppressed_total", "counter", "Number of slow ticks whose warning was throttled by the cooldown.", tickTiming.suppressedSlowTicks],
       ["pws_slow_tick_threshold_ms", "gauge", "Configured slow tick threshold in milliseconds.", tickTiming.slowTickMs],
+      ["pws_traffic_bytes_sent_total", "counter", "Encoded outbound protocol payload bytes sent to clients.", timing.bandwidth.bytesSent],
+      ["pws_traffic_frames_total", "counter", "Outbound protocol frames sent to clients.", timing.bandwidth.frames],
+      ["pws_traffic_state_frames_total", "counter", "Outbound state frames sent to clients.", timing.bandwidth.stateFrames],
     ];
 
     const lines: string[] = [];
@@ -2051,9 +2273,17 @@ export class OpsServer {
     const lines: string[] = [];
     const timingsByWorld = new Map<string, HostTimingSnapshot | undefined>();
     const saveStatusByWorld = new Map<string, ReturnType<WorldHost["getSaveStatus"]> | undefined>();
+    const hostMetricsByWorld = new Map<string, ReturnType<WorldHost["getMetrics"]> | undefined>();
     for (const status of statuses) {
       const host = this.manager!.get(status.worldId);
-      timingsByWorld.set(status.worldId, host === undefined ? undefined : hostTimingSnapshot(host));
+      const metrics = host?.getMetrics();
+      hostMetricsByWorld.set(status.worldId, metrics);
+      timingsByWorld.set(
+        status.worldId,
+        metrics === undefined
+          ? undefined
+          : { systemTimings: metrics.systemTimings, tickTiming: metrics.tickTiming },
+      );
       saveStatusByWorld.set(status.worldId, host?.getSaveStatus());
     }
     const perWorldMetric = (
@@ -2206,6 +2436,27 @@ export class OpsServer {
       "gauge",
       "Configured slow tick threshold in milliseconds.",
       (status) => timingsByWorld.get(status.worldId)?.tickTiming.slowTickMs ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_traffic_bytes_sent_total",
+      "counter",
+      "Encoded outbound protocol payload bytes sent to clients.",
+      (status) => hostMetricsByWorld.get(status.worldId)?.bandwidth.bytesSent ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_traffic_frames_total",
+      "counter",
+      "Outbound protocol frames sent to clients.",
+      (status) => hostMetricsByWorld.get(status.worldId)?.bandwidth.frames ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_traffic_state_frames_total",
+      "counter",
+      "Outbound state frames sent to clients.",
+      (status) => hostMetricsByWorld.get(status.worldId)?.bandwidth.stateFrames ?? 0,
       false,
     );
 

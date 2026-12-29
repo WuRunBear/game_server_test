@@ -19,6 +19,7 @@ import {
   DEFAULT_MAX_BUFFERED_BYTES,
   sendWithBackpressure,
 } from "./backpressure.js";
+import { rawDataToBytes } from "./ws-gateway.js";
 import type { ClientConnection } from "./connection.js";
 import type { WorldHost } from "./host.js";
 import type { WorldManager } from "./world-manager.js";
@@ -534,7 +535,7 @@ export class WorldGateway {
     const id = `c${this.nextConnId++}`;
     const connection: ClientConnection = {
       id,
-      send: (raw: string) => {
+      send: (raw: string | Uint8Array) => {
         sendWithBackpressure(ws, raw, {
           maxBufferedBytes: this.maxBufferedBytes,
           logger: this.logger,
@@ -585,13 +586,13 @@ export class WorldGateway {
     });
 
     ws.on("message", (data: RawData, isBinary: boolean) => {
-      if (isBinary) {
-        connection.close(1003, "text frames only");
-        return;
-      }
-      const raw = typeof data === "string" ? data : data.toString("utf8");
+      const frame = isBinary
+        ? rawDataToBytes(data)
+        : typeof data === "string"
+          ? data
+          : Buffer.from(rawDataToBytes(data)).toString("utf8");
       try {
-        host.server.handleRawMessage(connection, raw);
+        host.server.handleRawMessage(connection, frame);
       } catch (err) {
         this.logger.error("unhandled error while processing client message", {
           connectionId: id,

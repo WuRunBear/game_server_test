@@ -458,6 +458,13 @@ strings).
     `bufferedAmount > maxBufferedBytes` before a send, the warning is logged,
     the socket is terminated (cleanup via the close handler) and the frame is
     dropped; send failures also terminate. Entrypoint env: `MAX_BUFFERED_BYTES`.
+  - Frame encodings: gateways forward WebSocket text and binary frames to
+    `WorldServer.handleRawMessage` (`ClientConnection.send` accepts a JSON
+    string or `Uint8Array`). JSON remains the default; a binary frame is only
+    accepted after the connection's JSON `hello` requested
+    `encoding: "binary"` (see "Optional binary wire encoding" below). Wrong
+    frame kind / malformed binary frames use the normal `invalid_message` close
+    path; binary frames are not blanket-rejected by the transport anymore.
 - **OpsServer** (`src/server/ops-server.ts`) optionally exposes HTTP operations
   on a separate port/host (default `127.0.0.1:3001`; `OPS_PORT=-1` disables).
   It accepts either `{ host }` (single world) or `{ manager }` (multi-world):
@@ -472,6 +479,8 @@ strings).
     `GET /worlds/<id>/status`; `POST /worlds/<id>/admin/save`;
     `POST /admin/kick` and `POST /worlds/<id>/admin/kick`
     (`{sessionId?|participantKey?, worldId?, reason?}` JSON body);
+    `POST /admin/config/reload` and `POST /worlds/<id>/admin/config/reload`
+    (hot runtime config, see "Hot runtime configuration reload" below);
     `GET /admin/audit` (recent audit entries, see Observability and audit
     below). Non-admin account tokens get `403 forbidden`; invalid/disabled
     credentials get `401 unauthorized`.
@@ -594,8 +603,9 @@ strings).
     join failure), `connection.flood`, `connection.forbidden` (command name
     and roles, never payloads/tokens);
   - `OpsServer` admin mutations: `admin.save`, `admin.save-all`,
-    `admin.kick`, `admin.account.create`, `admin.account.rotate`,
-    `admin.account.disable`, `admin.account.enable`, `admin.account.delete`
+    `admin.kick`, `admin.config.reload`, `admin.account.create`,
+    `admin.account.rotate`, `admin.account.disable`, `admin.account.enable`,
+    `admin.account.delete`
     (each with success/failure/error outcome and error code, never returned
     tokens); failed admin authorization records `admin.auth` failure with
     method/path and reason (`unauthorized` / `forbidden` / `admin_disabled`),
@@ -609,6 +619,145 @@ strings).
   retained count). Response (no-store JSON):
   `{entries: AuditEntry[], capacity, size, total}` with newest entries first.
   The route is global ops scope (not per-world prefixed).
+
+### Bandwidth accounting and optional binary wire encoding
+
+- **Accounting (bounded scalars).** `WorldServer` counts every successfully
+  sent outbound frame: `bytesSent` (encoded payload bytes, no WebSocket framing
+  overhead), `frames`, and `stateFrames` (frames with `type: "state"`; JSON
+  UTF-8 byte length or binary byte length). Totals are cumulative; per-active-
+  session rows (`sessionId`, `participantKey`, `encoding`, counters) are
+  exposed by `WorldServer.getBandwidthStats()` (rows disappear on leave while
+  totals stay cumulative). `WorldServer.getMetrics()` includes aggregate
+  `bandwidth` + `runtimeConfig`; `WorldHost.getMetrics()` forwards them.
+  `OpsServer` admin `GET /status` adds top-level `bandwidth` (single world:
+  `getBandwidthStats()` incl. sessions; multi-world: per-world map) and
+  `runtimeConfig`; `/metrics` adds `pws_traffic_bytes_sent_total`,
+  `pws_traffic_frames_total` and `pws_traffic_state_frames_total` (unlabeled
+  single-world, `world_id` labeled multi-world). Existing endpoints/shapes are
+  unchanged (`GET /worlds/<id>/status` still has the original fields).
+- **Optional binary encoding.** Protocol v2 stays at `PROTOCOL_VERSION = 2`;
+  `hello.encoding?: "json" | "binary"` (default `"json"`) is additive and
+  opt-in. A client sends a JSON text `hello` with `encoding: "binary"`; once it
+  validates, every subsequent server frame (including the `welcome`/reject for
+  that hello) and every client frame on that connection are WebSocket binary
+  frames using `src/protocol/binary.ts` (`PW` magic, format version 1,
+  little-endian LEB128 varints, per-frame string table, immediate small ints,
+  tagged generic JSON values, message-specific layouts; strict bounded decode
+  returning `invalid_binary: ...` errors that map to `invalid_message` +
+  close). Wrong frame kind before/after negotiation, malformed/truncated/
+  oversized frames are rejected on the same safe path as malformed JSON (never
+  crash the server, no raw payload/token logging). `hello` validation is shared
+  via zod so binary and JSON client errors are equivalent. The JSON contract
+  and all existing JSON clients/gateways/agents/scripts are unchanged. Full
+  wire spec: `docs/protocol.md` §1.1/2.2/3.3. Generated TS SDK:
+  `sdk/ts/binary.ts` + `WorldClient({ encoding: "binary" })`; Godot/C# only get
+  the new manifest constants/optional hello encoding arg (JSON default, no
+  binary codec generated) — see `docs/sdk.md`.
+- **Measured JSON vs binary state frames** (`scripts/bandwidth-bench.ts`, Node
+  22, real in-process `WorldServer` + game definitions, full first state vs
+  one delta frame, encode/decode averaged over 10–500 iterations; `synthetic`
+  = synthetic prop game with transforms + replicated components, `survival` =
+  real `games/survival` with join `map`/`content` events, 20 tps):
+
+| Scenario | Entities | Frame (upsert/events) | JSON bytes | Binary bytes | Savings | JSON→binary encode ms | JSON→binary decode ms |
+|---|---|---|---|---|---|---|---|
+| synthetic 200 | 201 | full (201/0) | 30,753 | 4,962 | 83.86% | 0.076→0.206 | 0.137→0.224 |
+| synthetic 200 | 201 | delta (1/0) | 180 | 64 | 64.44% | 0.0007→0.0027 | 0.0009→0.0031 |
+| synthetic 2,601 | 2,601 | full (2,601/0) | 404,756 | 70,058 | 82.69% | 1.039→1.135 | 1.646→2.568 |
+| synthetic 2,601 | 2,601 | delta (1/0) | 182 | 64 | 64.84% | 0.0007→0.0027 | 0.0009→0.0020 |
+| synthetic 10,001 | 10,001 | full (10,001/0) | 1,573,091 | 279,562 | 82.23% | 3.568→4.561 | 6.304→8.825 |
+| synthetic 10,001 | 10,001 | delta (1/0) | 184 | 64 | 65.22% | 0.0007→0.0026 | 0.0008→0.0021 |
+| survival scale 1 | 164 | full (110/2) | 36,603 | 15,360 | 58.04% | 0.108→0.401 | 0.140→0.346 |
+| survival scale 1 | 164 | delta (18/0) | 4,151 | 1,534 | 63.05% | 0.0193→0.0542 | 0.0176→0.0418 |
+| survival scale 4 | 2,549 | full (1,700/2) | 418,904 | 147,260 | 64.85% | 1.408→1.568 | 1.877→2.076 |
+| survival scale 4 | 2,549 | delta (258/0) | 42,410 | 10,191 | 75.97% | 0.141→0.118 | 0.186→0.252 |
+| survival scale 8 | 10,181 | full (6,788/2) | 1,659,746 | 569,336 | 65.70% | 5.172→4.435 | 6.122→7.136 |
+| survival scale 8 | 10,181 | delta (1,026/0) | 164,688 | 37,839 | 77.02% | 0.521→0.291 | 0.690→0.900 |
+| survival scale 8, AOI 24 | 10,181 | full (106/2) | 644,408 | 328,793 | 48.98% | 1.930→2.600 | 2.416→2.406 |
+| survival scale 8, AOI 24 | 10,181 | delta (3/0) | 1,808 | 1,039 | 42.53% | 0.0039→0.0368 | 0.0061→0.0317 |
+
+  Profiling finding: the existing JSON sync path already skips empty states and
+  sends only changed entities; the remaining payload is dominated by repeated
+  field/component/kind/space names and, in survival joins, the `map`/`content`
+  event payloads (arrays of small numbers/short strings). The binary string
+  table + immediate small-int tags cut full frames by ~48–84% and deltas by
+  ~42–77%, while preserving exact message semantics; no JSON wire-shape or AOI
+  change was needed. Binary JS encode/decode is within roughly 0.5–2× JSON
+  native speed depending on frame shape (slightly slower for large frames,
+  sometimes faster for 2.6k/survival deltas); it trades modest CPU for large
+  bandwidth savings. Reproduce with
+  `tsx scripts/bandwidth-bench.ts --game synthetic --entities 10000 --json` or
+  `tsx scripts/bandwidth-bench.ts --game survival --scale 8 [--view-radius 24] --json`
+  (JSON report; `--game demo` also supported). The benchmark verifies
+  deep-equality of binary-decoded wire state against JSON before reporting.
+  Tests: `tests/protocol-binary.test.ts` (roundtrips, strict decode/fuzz,
+  src↔SDK parity), `tests/protocol-binary-e2e.test.ts` (JSON vs binary
+  sessions, binary commands/ping, generated `WorldClient` binary option,
+  malformed/oversized hardening + log redaction, legacy JSON client),
+  `tests/bandwidth-metrics.test.ts` (per-session/aggregate accounting, Ops
+  status/metrics), plus existing suites.
+
+### Hot runtime configuration reload
+
+- **Allowlist (safe, live-effective kernel settings):**
+  `slowTickMs`, `slowTickCooldownMs`, `slowTickTopSystems` (also update the live
+  `TickMetrics` thresholds/cooldown via `TickMetrics.updateOptions`),
+  `viewRadius` (AOI radius), `maxCommandsPerTick` and `maxMessagesPerTick`.
+  Deliberately not reloadable: ports/hosts, `tickRate`, auth tokens/accounts,
+  persistence/store settings, shard registry/transfer settings,
+  `maxMessageBytes` (gateway `ws` maxPayload is fixed at start),
+  `maxBufferedBytes`/gateway socket limits, game/world structural config. Env
+  names: `SLOW_TICK_MS`, `SLOW_TICK_COOLDOWN_MS`, `SLOW_TICK_TOP_SYSTEMS`,
+  `VIEW_RADIUS`, `MAX_COMMANDS_PER_TICK`, `MAX_MESSAGES_PER_TICK` (entrypoint
+  now also passes `MAX_MESSAGES_PER_TICK`, default 128, into `WorldServer`).
+- **Programmatic API:** `WorldServer.updateRuntimeConfig(partial)` and
+  `WorldHost.reloadConfig(partial)` validate the whole patch first
+  (`validateRuntimeConfigPatch`, throws `RuntimeConfigError` on bad
+  object/keys/values; checks are finite/integer/range with `viewRadius`
+  allowing `Infinity`), apply atomically (a failed patch leaves every field and
+  thresholds unchanged), return the new `RuntimeConfig`, and log
+  `runtime config updated` (changed keys + config, no secrets).
+  `getRuntimeConfig()` is exposed on both and included in `getMetrics()`.
+  Changes take effect on the next tick/frame (viewRadius changes remove/upsert
+  AOI entities on the next sync; maxMessages/maxCommands immediately govern the
+  next inbound frames/commands; slow-tick threshold/cooldown/top systems affect
+  the next `recordTick`/warning while preserving counters).
+- **Ops admin route:** `POST /admin/config/reload` (single or multi-world) and
+  `POST /worlds/<id>/admin/config/reload`, same auth as other admin routes
+  (`ADMIN_TOKEN` or admin-role account bearer; non-admin `403`, bad/missing
+  `401`, admin disabled `503`, non-POST `405` before auth). Body is optional
+  JSON: empty/`{}` (no override keys and `fromEnv` unset) reloads allowlisted
+  keys from process env (`OpsServerOptions.env`, default `process.env`);
+  explicit partial overrides (`slowTickMs`, `slowTickCooldownMs`,
+  `slowTickTopSystems`, `viewRadius`, `maxCommandsPerTick`,
+  `maxMessagesPerTick`) apply atomically; `{fromEnv:true}` merges env then
+  overrides (overrides win); `{fromEnv:false}` with no overrides is a no-op.
+  Optional `worldId` targets one multi-world host; per-world path rejects a
+  mismatching body `worldId`/unknown world with `404 unknown_world`; invalid
+  JSON `400 invalid_json`; unknown fields/invalid values/invalid env values
+  `400 invalid_request` with a message and the old config kept. Response:
+  single/targeted `{ok:true, worldId, config}`; multi-world all hosts
+  `{ok:true, multiWorld:true, worlds:[{worldId, config}]}`. Audit action
+  `admin.config.reload` on success (`worldIds`, `fromEnv`, changed keys) and
+  failure (`error`), never including tokens/secrets.
+- **SIGHUP (`src/main.ts`):** single- and multi-world processes register
+  `SIGHUP`; `reloadRuntimeConfigEnvFile` reads `TOWN_ENV_FILE`/`.env` (if
+  present), copies **only** the six allowlisted env keys from the file into
+  `process.env` (other keys such as `AUTH_TOKEN` are never copied/touched),
+  then parses allowlisted env values and applies the validated patch to all
+  hosts. Missing/blank keys leave the current host value unchanged; invalid
+  file/env values log `runtime config reload failed` and keep the old config.
+  Missing `.env` is not an error (falls back to current process env allowlisted
+  keys). Service/container deployment note: restart is still required for
+  non-allowlisted settings; see parent report for `docs/deployment.md` if
+  desired.
+- **Tests:** `tests/runtime-config.test.ts` covers `TickMetrics.updateOptions`,
+  atomic validation/rollback, live slow-tick warning/threshold behavior, live
+  `viewRadius` AOI remove/upsert, live command/message limits,
+  `WorldHost.reloadConfig`, Ops route auth/RBAC/audit/validation/fromEnv/
+  multi-world/per-world, env helper (allowlist/atomic failure) and a real
+  child-process `SIGHUP` reload keeping old config on invalid values.
 
 ## Multi-world hosting
 
@@ -624,9 +773,11 @@ strings).
   when `defaultWorldId` is configured. Query strings are ignored. Unmatched
   upgrades get HTTP 404 JSON (`unknown_world` / `not_found`); normal HTTP
   requests also get `404 {"error":"not_found"}`. It mirrors `WsGateway`:
-  control-frame heartbeat, `maxPayloadBytes`, binary-frame rejection, and
-  connection caps (`maxConnectionsPerWorld`, total `maxConnections`) closing
-  excess sockets with 1013 before attaching them to a `WorldServer`.
+  control-frame heartbeat, `maxPayloadBytes`, JSON/binary frame forwarding
+  (binary frames are only accepted by `WorldServer` after `hello.encoding:
+  "binary"` negotiation), and connection caps (`maxConnectionsPerWorld`, total
+  `maxConnections`) closing excess sockets with 1013 before attaching them to a
+  `WorldServer`.
 - The entrypoint enables multi-world mode via `WORLDS="id:game,id2:game2"`
   (first entry is the default world). Multi-world mode shares one `WorldStore`
   (file directory or SQLite DB keyed by world id) and applies the same
@@ -942,19 +1093,26 @@ passed.
 
 - `src/protocol/manifest.ts` is the machine-readable summary of protocol
   facts (version, message names, reject reasons, command error codes, limits,
-  route prefix) importing `PROTOCOL_VERSION`/`DEFAULT_MAX_MESSAGE_BYTES` from
-  `messages.ts`.
+  route prefix, encodings `["json","binary"]` + default `"json"`, binary format
+  version/magic) importing `PROTOCOL_VERSION`/`DEFAULT_MAX_MESSAGE_BYTES` and
+  encoding/binary constants from `messages.ts`/`binary.ts`.
 - `scripts/generate-sdk.ts` deterministically generates client SDKs from that
-  manifest: `sdk/ts/protocol.ts` + `sdk/ts/WorldClient.ts` (typed client with
-  entity cache, events, automatic `requestId`), `sdk/godot/WorldProtocol.gd` +
-  `sdk/godot/WorldClient.gd` (Godot 4 `WebSocketPeer` client, buffering packets
-  before emitting close so reject frames are not lost), and
-  `sdk/csharp/WorldProtocol.cs` (constants + JSON builders). The Godot files are
-  also written byte-identically into the self-contained `examples/godot/sdk/`
-  example project. `pnpm sdk:gen` writes all 7 files; `pnpm sdk:check` fails
-  when checked-in files are stale (tested in `tests/sdk-codegen.test.ts` and
-  `tests/godot-example.test.ts`). Never hand-edit `sdk/` or
-  `examples/godot/sdk/`.
+  manifest: `sdk/ts/protocol.ts` (constants/builders/types, including
+  `ENCODINGS`/`DEFAULT_ENCODING`/`BINARY_FORMAT_VERSION`/`BINARY_MAGIC` and
+  `buildHello({ encoding })`), `sdk/ts/binary.ts` (emitted verbatim from
+  self-contained `src/protocol/binary.ts` with only the type import path
+  rewritten), `sdk/ts/WorldClient.ts` (typed client with entity cache, events,
+  automatic `requestId`, optional `encoding: "binary"` negotiation/framing),
+  `sdk/godot/WorldProtocol.gd` + `sdk/godot/WorldClient.gd` (Godot 4
+  `WebSocketPeer` client, buffering packets before emitting close so reject
+  frames are not lost; binary encoding constants + optional `encoding` arg on
+  `build_hello`, no Godot binary codec), and `sdk/csharp/WorldProtocol.cs`
+  (constants + JSON builders incl. optional `encoding` arg, no C# binary
+  codec). The Godot files are also written byte-identically into the
+  self-contained `examples/godot/sdk/` example project. `pnpm sdk:gen` writes
+  all 8 files; `pnpm sdk:check` fails when checked-in files are stale (tested
+  in `tests/sdk-codegen.test.ts` and `tests/godot-example.test.ts`). Never
+  hand-edit `sdk/` or `examples/godot/sdk/`.
 - Any breaking protocol change requires bumping `PROTOCOL_VERSION`, updating
   manifest + generator, regenerating the SDKs, and updating `docs/protocol.md`.
   Additive optional v2 fields (such as `hello.transferTicket` / the `transfer`
@@ -982,7 +1140,9 @@ after rejection/disconnect. See `docs/agent-mcp.md`.
 
 ## Replication non-goals in v0
 
-- No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
+- No client prediction / lag compensation; no Udp/WebRTC. JSON remains the
+  default wire encoding; the optional per-connection binary codec is additive
+  in protocol v2 (see "Bandwidth accounting and optional binary wire encoding").
 - Accounts are local file-backed (`AccountService`, opt-in via `ACCOUNTS_FILE`)
   with built-in RBAC for gameplay commands (`player`/`observer`/`admin`) and
   ops admin routes, but no OAuth/SSO or password login; TLS termination remains

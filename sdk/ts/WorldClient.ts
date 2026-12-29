@@ -14,12 +14,14 @@ import {
   type ServerMessage,
   type StateMessage,
   type WelcomeMessage,
+  type WireEncoding,
   type WireEntity,
 } from "./protocol.js";
+import { decodeBinaryServerMessage, encodeBinaryClientMessage } from "./binary.js";
 
 export interface WebSocketLike {
   readonly readyState: number;
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   onopen: ((event: any) => void) | null;
   onmessage: ((event: any) => void) | null;
@@ -47,21 +49,27 @@ export interface WorldClientOptions {
   token?: string;
   /** One-time cross-world transfer ticket; sent in the first hello and then cleared. */
   transferTicket?: string;
+  /** Wire encoding negotiated via JSON hello: "json" (default) or "binary" (additive v2). */
+  encoding?: WireEncoding;
   WebSocket?: WebSocketCtor;
   protocolVersion?: number;
 }
 
 const SOCKET_OPEN = 1;
 
-function decodeFrameData(data: unknown): string {
-  if (typeof data === "string") return data;
-  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
+type IncomingFrame =
+  | { kind: "text"; text: string }
+  | { kind: "binary"; bytes: Uint8Array };
+
+function decodeFrameData(data: unknown): IncomingFrame {
+  if (typeof data === "string") return { kind: "text", text: data };
+  if (data instanceof ArrayBuffer) return { kind: "binary", bytes: new Uint8Array(data) };
   if (ArrayBuffer.isView(data)) {
     const view = data as ArrayBufferView;
     const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-    return new TextDecoder().decode(bytes);
+    return { kind: "binary", bytes };
   }
-  return String(data);
+  return { kind: "text", text: String(data) };
 }
 
 function toError(value: unknown): Error {
@@ -80,6 +88,7 @@ export class WorldClient {
   private helloTransferTicket: string | undefined;
   private readonly webSocketCtor: WebSocketCtor | undefined;
   private readonly protocolVersion: number;
+  private readonly encodingValue: WireEncoding;
 
   private socket: WebSocketLike | null = null;
   private readonly listeners = new Map<keyof WorldClientEventMap, Set<(payload: unknown) => void>>();
@@ -106,6 +115,18 @@ export class WorldClient {
     this.helloTransferTicket = options.transferTicket;
     this.webSocketCtor = options.WebSocket;
     this.protocolVersion = options.protocolVersion ?? PROTOCOL_VERSION;
+    if (
+      options.encoding !== undefined &&
+      options.encoding !== "json" &&
+      options.encoding !== "binary"
+    ) {
+      throw new Error('WorldClient: options.encoding must be "json" or "binary"');
+    }
+    this.encodingValue = options.encoding ?? "json";
+  }
+
+  get encoding(): WireEncoding {
+    return this.encodingValue;
   }
 
   get entities(): ReadonlyMap<number, WireEntity> {
@@ -175,6 +196,7 @@ export class WorldClient {
         ...(this.helloParticipantKey !== undefined ? { participantKey: this.helloParticipantKey } : {}),
         ...(this.helloToken !== undefined ? { token: this.helloToken } : {}),
         ...(transferTicket !== undefined ? { transferTicket } : {}),
+        ...(this.encodingValue === "binary" ? { encoding: this.encodingValue } : {}),
       });
       try {
         socket.send(JSON.stringify(hello));
@@ -190,7 +212,17 @@ export class WorldClient {
       if (this.socket !== socket) return;
       let message: ServerMessage;
       try {
-        message = parseServerMessage(decodeFrameData(event.data));
+        const frame = decodeFrameData(event.data);
+        if (frame.kind === "binary") {
+          if (this.encodingValue !== "binary") {
+            throw new Error("WorldClient: unexpected binary frame on JSON connection");
+          }
+          const decoded = decodeBinaryServerMessage(frame.bytes);
+          if (!decoded.ok) throw new Error(decoded.error);
+          message = decoded.value;
+        } else {
+          message = parseServerMessage(frame.text);
+        }
       } catch (error) {
         this.emit("clientError", toError(error));
         return;
@@ -233,18 +265,24 @@ export class WorldClient {
         ? requestId
         : "r" + String(++this.requestCounter);
     const message = buildCommand(name, payload, id);
-    socket.send(JSON.stringify(message));
+    socket.send(this.encodeClientFrame(message));
     return id;
   }
 
   sendPing(t?: number): void {
     const socket = this.requireOpenSocket();
-    socket.send(JSON.stringify(buildPing(t)));
+    socket.send(this.encodeClientFrame(buildPing(t)));
   }
 
   sendRaw(message: ClientMessage): void {
     const socket = this.requireOpenSocket();
-    socket.send(JSON.stringify(message));
+    socket.send(this.encodeClientFrame(message));
+  }
+
+  private encodeClientFrame(message: ClientMessage): string | Uint8Array {
+    return this.encodingValue === "binary"
+      ? encodeBinaryClientMessage(message)
+      : JSON.stringify(message);
   }
 
   private resetConnectionState(): void {

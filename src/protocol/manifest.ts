@@ -6,16 +6,24 @@
  * wire types at compile time below.
  */
 import {
+  DEFAULT_HELLO_ENCODING,
   DEFAULT_MAX_MESSAGE_BYTES,
+  HELLO_ENCODINGS,
   PROTOCOL_VERSION,
   TRANSFER_TICKET_MAX_LENGTH,
   type ClientMessage,
   type ServerMessage,
 } from "./messages.js";
+import { BINARY_FORMAT_VERSION, BINARY_MAGIC_0, BINARY_MAGIC_1 } from "./binary.js";
 
 export const PROTOCOL_MANIFEST = {
   protocolVersion: PROTOCOL_VERSION,
   defaultMaxMessageBytes: DEFAULT_MAX_MESSAGE_BYTES,
+
+  encodings: HELLO_ENCODINGS,
+  defaultEncoding: DEFAULT_HELLO_ENCODING,
+  binaryFormatVersion: BINARY_FORMAT_VERSION,
+  binaryMagic: String.fromCharCode(BINARY_MAGIC_0, BINARY_MAGIC_1),
 
   clientMessages: ["hello", "command", "ping"],
   serverMessages: ["welcome", "reject", "state", "commandResult", "pong", "error"],

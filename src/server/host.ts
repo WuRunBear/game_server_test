@@ -26,6 +26,7 @@ import {
   validateSnapshot,
 } from "../persistence/snapshot.js";
 import type { WorldSnapshot, WorldStore } from "../persistence/types.js";
+import type { RuntimeConfig, RuntimeConfigPatch } from "./runtime-config.js";
 import { FixedTicker } from "./ticker.js";
 import {
   TransferError,
@@ -34,7 +35,11 @@ import {
   type TransferReceipt,
   type TransferTargetResolver,
 } from "./transfer.js";
-import { WorldServer, type WorldServerOptions } from "./world-server.js";
+import {
+  WorldServer,
+  type BandwidthTotals,
+  type WorldServerOptions,
+} from "./world-server.js";
 
 export interface HostParticipantTransferOptions extends ParticipantTransferRequestOptions {
   /** Explicit destination handoff; overrides the configured resolver. */
@@ -70,6 +75,8 @@ export interface WorldHostMetrics {
   systemTimings: SystemTimingSnapshot[];
   tickTiming: TickTimingSummary;
   saveStatus: WorldHostSaveStatus;
+  bandwidth: BandwidthTotals;
+  runtimeConfig: RuntimeConfig;
 }
 
 interface SaveWaiter {
@@ -380,7 +387,22 @@ export class WorldHost {
       systemTimings: metrics.systemTimings,
       tickTiming: metrics.tickTiming,
       saveStatus: this.getSaveStatus(),
+      bandwidth: metrics.bandwidth,
+      runtimeConfig: metrics.runtimeConfig,
     };
+  }
+
+  /** Current hot-reloadable runtime configuration snapshot. */
+  getRuntimeConfig(): RuntimeConfig {
+    return this.server.getRuntimeConfig();
+  }
+
+  /**
+   * Validate and apply a partial hot runtime configuration update (atomic;
+   * invalid values throw and leave the old config in place).
+   */
+  reloadConfig(patch: RuntimeConfigPatch): RuntimeConfig {
+    return this.server.updateRuntimeConfig(patch);
   }
 
   get metrics(): WorldHostMetrics {

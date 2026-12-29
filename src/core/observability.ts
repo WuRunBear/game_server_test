@@ -179,8 +179,8 @@ function nextEma(previous: number, sample: number, samplesBefore: number, alpha:
  */
 export class TickMetrics {
   private readonly nowFn: () => number;
-  private readonly slowTickMs: number;
-  private readonly slowTickCooldownMs: number;
+  private slowTickMs: number;
+  private slowTickCooldownMs: number;
   private readonly emaAlpha: number;
   private readonly systems: SystemTimingState[];
   private ticks = 0;
@@ -240,6 +240,34 @@ export class TickMetrics {
 
   get slowCooldownMs(): number {
     return this.slowTickCooldownMs;
+  }
+
+  /**
+   * Update slow-tick threshold/cooldown live (hot config reload). All supplied
+   * values are validated before any is applied; counters and timing history
+   * are preserved. Throws on invalid input.
+   */
+  updateOptions(options: { slowTickMs?: number; slowTickCooldownMs?: number } = {}): void {
+    if (options === null || typeof options !== "object") {
+      throw new Error("TickMetrics.updateOptions: options must be an object");
+    }
+    let nextSlowTickMs = this.slowTickMs;
+    let nextSlowTickCooldownMs = this.slowTickCooldownMs;
+    if (options.slowTickMs !== undefined) {
+      nextSlowTickMs = validateFiniteNumber("slowTickMs", options.slowTickMs, {
+        min: 0,
+        exclusiveMin: true,
+      });
+    }
+    if (options.slowTickCooldownMs !== undefined) {
+      nextSlowTickCooldownMs = validateFiniteNumber(
+        "slowTickCooldownMs",
+        options.slowTickCooldownMs,
+        { min: 0 },
+      );
+    }
+    this.slowTickMs = nextSlowTickMs;
+    this.slowTickCooldownMs = nextSlowTickCooldownMs;
   }
 
   get systemNames(): readonly string[] {

@@ -4,6 +4,12 @@ export const PROTOCOL_VERSION = 2;
 export const DEFAULT_MAX_MESSAGE_BYTES = 65536;
 export const WORLD_ROUTE_PREFIX = "/worlds";
 
+export const ENCODINGS = ["json","binary"] as const;
+export type WireEncoding = (typeof ENCODINGS)[number];
+export const DEFAULT_ENCODING: WireEncoding = "json";
+export const BINARY_FORMAT_VERSION = 1;
+export const BINARY_MAGIC = "PW";
+
 export const CLIENT_MESSAGES = ["hello","command","ping"] as const;
 export const SERVER_MESSAGES = ["welcome","reject","state","commandResult","pong","error"] as const;
 
@@ -54,6 +60,7 @@ export interface HelloMessage {
   participantKey?: string;
   token?: string;
   transferTicket?: string;
+  encoding?: WireEncoding;
 }
 
 export interface CommandMessage {
@@ -154,6 +161,7 @@ export interface BuildHelloOptions {
   participantKey?: string;
   token?: string;
   transferTicket?: string;
+  encoding?: WireEncoding;
 }
 
 export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
@@ -169,6 +177,9 @@ export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
   }
   if (typeof opts.transferTicket === "string" && opts.transferTicket.length > 0) {
     message.transferTicket = opts.transferTicket;
+  }
+  if (opts.encoding === "json" || opts.encoding === "binary") {
+    message.encoding = opts.encoding;
   }
   return message;
 }

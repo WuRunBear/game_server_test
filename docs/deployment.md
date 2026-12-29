@@ -935,3 +935,8 @@ docker start world-test                                    # logs "resumedTick";
 curl -fsS -H "Authorization: Bearer test-admin" http://127.0.0.1:3147/status
 docker rm -f world-test && docker volume rm world-data-test
 ```
+
+## Hot runtime configuration, bandwidth and binary protocol
+
+- **Hot reload (no restart)**: allowlisted runtime keys `SLOW_TICK_MS`, `SLOW_TICK_COOLDOWN_MS`, `SLOW_TICK_TOP_SYSTEMS`, `VIEW_RADIUS`, `MAX_COMMANDS_PER_TICK`, `MAX_MESSAGES_PER_TICK` can be changed via `POST /admin/config/reload` (admin bearer; optional partial JSON body or `{"fromEnv":true}`) or by sending `SIGHUP` to a `pnpm start` process (re-reads allowlisted keys from `.env`, existing env wins). Invalid values are rejected atomically (HTTP 400 / logged warning) and keep the previous config; reloads are audit-logged as `admin.config.reload`. Ports, tick rate, auth/accounts, persistence and shard/transfer settings still require a restart.
+- **Bandwidth**: `GET /status` reports per-session/aggregate `bandwidth` (`bytesSent`, `frames`, `stateFrames`) and `/metrics` exports `pws_traffic_*`; `pnpm bench:bandwidth` compares JSON vs binary state frame sizes/latency on synthetic and survival worlds. Clients can opt into binary frames with `hello.encoding = "binary"` (TS SDK `encoding` option); JSON remains the default. In Docker, signals can be sent with `docker kill -s HUP <container>`; ops endpoints remain loopback-only as before.

@@ -37,6 +37,12 @@ export interface WsGatewayAddress {
   port: number;
 }
 
+export function rawDataToBytes(data: RawData): Uint8Array {
+  if (Array.isArray(data)) return Buffer.concat(data);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  return data;
+}
+
 interface TrackedSocket {
   connection: ClientConnection;
   alive: boolean;
@@ -229,7 +235,7 @@ export class WsGateway {
     const id = `c${this.nextConnId++}`;
     const connection: ClientConnection = {
       id,
-      send: (raw: string) => {
+      send: (raw: string | Uint8Array) => {
         sendWithBackpressure(ws, raw, {
           maxBufferedBytes: this.maxBufferedBytes,
           logger: this.logger,
@@ -255,13 +261,13 @@ export class WsGateway {
     });
 
     ws.on("message", (data: RawData, isBinary: boolean) => {
-      if (isBinary) {
-        connection.close(1003, "text frames only");
-        return;
-      }
-      const raw = typeof data === "string" ? data : data.toString("utf8");
+      const frame = isBinary
+        ? rawDataToBytes(data)
+        : typeof data === "string"
+          ? data
+          : Buffer.from(rawDataToBytes(data)).toString("utf8");
       try {
-        this.server.handleRawMessage(connection, raw);
+        this.server.handleRawMessage(connection, frame);
       } catch (err) {
         this.logger.error("unhandled error while processing client message", {
           connectionId: id,

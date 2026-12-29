@@ -6,6 +6,10 @@ extends RefCounted
 const PROTOCOL_VERSION := 2
 const DEFAULT_MAX_MESSAGE_BYTES := 65536
 const WORLD_ROUTE_PREFIX := "/worlds"
+const ENCODINGS := ["json", "binary"]
+const DEFAULT_ENCODING := "json"
+const BINARY_FORMAT_VERSION := 1
+const BINARY_MAGIC := "PW"
 
 const MESSAGE_HELLO := "hello"
 const MESSAGE_COMMAND := "command"
@@ -55,7 +59,7 @@ const REQUEST_ID_MAX := 64
 const TRANSFER_TICKET_MAX := 256
 
 
-static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "") -> Dictionary:
+static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "") -> Dictionary:
     var message: Dictionary = {
         "type": MESSAGE_HELLO,
         "protocol": PROTOCOL_VERSION,
@@ -66,6 +70,8 @@ static func build_hello(participant_key: String = "", token: String = "", transf
         message["token"] = token
     if not transfer_ticket.is_empty():
         message["transferTicket"] = transfer_ticket
+    if not encoding.is_empty():
+        message["encoding"] = encoding
     return message
 
 

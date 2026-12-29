@@ -9,11 +9,16 @@
  * engine (Godot, browser, bot) can implement it from docs/protocol.md.
  */
 import { z } from "zod";
+import { decodeBinaryClientMessage } from "./binary.js";
 
 export const PROTOCOL_VERSION = 2;
 export const DEFAULT_MAX_MESSAGE_BYTES = 64 * 1024;
 /** Maximum length of hello.transferTicket (one-time cross-world transfer credential). */
 export const TRANSFER_TICKET_MAX_LENGTH = 256;
+/** Wire encodings a connection may negotiate in hello.encoding. */
+export const HELLO_ENCODINGS = ["json", "binary"] as const;
+export type HelloEncoding = (typeof HELLO_ENCODINGS)[number];
+export const DEFAULT_HELLO_ENCODING: HelloEncoding = "json";
 
 // ---------------------------------------------------------------------------
 // Client -> server
@@ -40,6 +45,14 @@ export interface HelloMessage {
    * successful join. Never logged.
    */
   transferTicket?: string;
+  /**
+   * Optional wire frame encoding request (additive in protocol v2). Default
+   * "json". When "binary", after this hello all frames in both directions on
+   * the connection use the compact binary codec (including welcome/reject for
+   * this hello). Requires a JSON text-frame hello (binary negotiation starts
+   * from JSON).
+   */
+  encoding?: HelloEncoding;
 }
 
 export interface CommandMessage {
@@ -88,6 +101,7 @@ const HelloSchema = z
     participantKey: participantKeySchema.optional(),
     token: tokenSchema.optional(),
     transferTicket: transferTicketSchema.optional(),
+    encoding: z.enum(HELLO_ENCODINGS).optional(),
   })
   .strict();
 
@@ -204,6 +218,23 @@ export function parseClientMessage(raw: string): ParseResult<ClientMessage> {
     return { ok: false, error: "invalid_json" };
   }
   const parsed = ClientMessageSchema.safeParse(json);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const path = issue?.path.length ? issue.path.join(".") : "(root)";
+    return { ok: false, error: `invalid_message: ${path}: ${issue?.message ?? "validation failed"}` };
+  }
+  return { ok: true, value: parsed.data as ClientMessage };
+}
+
+/**
+ * Parse and validate one inbound binary frame. Binary decoding is strict and
+ * bounded; decoded client messages go through the same zod schema as JSON
+ * frames so validation and error wording stay identical.
+ */
+export function parseClientMessageBinary(raw: Uint8Array): ParseResult<ClientMessage> {
+  const decoded = decodeBinaryClientMessage(raw);
+  if (!decoded.ok) return { ok: false, error: decoded.error };
+  const parsed = ClientMessageSchema.safeParse(decoded.value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path = issue?.path.length ? issue.path.join(".") : "(root)";

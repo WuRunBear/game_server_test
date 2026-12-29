@@ -88,8 +88,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       scale up to 8 (~10k entities, p50 3.22 ms with LOD), `scripts/soak-test.ts`
       (`bench:scale`/`soak:test`/`chaos:test`), 10k-entity benchmark/soak/chaos-recovery runs,
       fast vitest coverage; docs design/survival-validation updated.
-- [ ] **3.6 Protocol & bandwidth** — binary encoding option, AOI/bandwidth optimization,
-      hot configuration reload.
+- [x] **3.6 Protocol & bandwidth** — opt-in binary WebSocket codec (hello `encoding:"binary"`,
+      strict bounded decoder, TS SDK support, 58–84% full / 43–77% delta byte savings),
+      per-session bandwidth metrics + `bench:bandwidth`, hot runtime config reload
+      (`/admin/config/reload`, SIGHUP, atomic validation, audit).
 
 ## Phase 4 — Clients & participants
 

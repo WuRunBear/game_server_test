@@ -10,7 +10,7 @@ import type { Logger } from "../core/logger.js";
 export interface BackpressureSocket {
   readonly readyState: number;
   readonly bufferedAmount: number;
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   terminate(): void;
 }
 
@@ -65,7 +65,7 @@ function safeTerminate(ws: BackpressureSocket): void {
 
 export function sendWithBackpressure(
   ws: BackpressureSocket,
-  raw: string,
+  raw: string | Uint8Array,
   options: BackpressureOptions,
 ): SendOutcome {
   if (options === null || typeof options !== "object") {

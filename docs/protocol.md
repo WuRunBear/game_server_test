@@ -5,7 +5,11 @@ clients (for example a Godot, browser, or bot client). It is implemented by the
 server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`.
 
 - **Protocol version:** `2` (`PROTOCOL_VERSION = 2`).
-- **Transport:** WebSocket, one JSON message per **text frame**, UTF-8 encoded.
+- **Transport:** WebSocket. By default one JSON message per **text frame**, UTF-8
+  encoded. A connection may optionally negotiate the compact **binary** frame
+  codec with `hello.encoding: "binary"` (additive optional field in v2; see
+  sections 1.1, 2.2 and 3.3). JSON remains the default and existing JSON
+  clients are unchanged.
   - Single-world `WsGateway` accepts any path (it binds one `WorldServer`).
   - Multi-world `WorldGateway` routes by URL path: `/worlds/<worldId>`
     (URL-encoded single segment; query ignored); `/` and `/worlds` route to the
@@ -22,26 +26,34 @@ server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`
   - Reference SDKs (TS, Godot GDScript, C# helpers) are generated into `sdk/`
     by `scripts/generate-sdk.ts` from `src/protocol/manifest.ts`; run
     `pnpm sdk:check` after protocol edits. See `docs/sdk.md`.
-- **Default maximum message size:** `maxMessageBytes = 65536` bytes (UTF-8 length
-  of the text frame, `DEFAULT_MAX_MESSAGE_BYTES`).
+- **Default maximum message size:** `maxMessageBytes = 65536` bytes (UTF-8
+  length of a JSON text frame, or byte length of a binary frame,
+  `DEFAULT_MAX_MESSAGE_BYTES`; it applies to both encodings).
 - **Direction:** Client → Server: `hello`, `command`, `ping`.
   Server → Client: `welcome`, `reject`, `state`, `commandResult`, `pong`, `error`.
 
 Any **breaking** change to message shapes, field names/types, or semantics
 requires bumping `PROTOCOL_VERSION` to a new value and publishing a new protocol
 version. Version 2 uses optional additive fields documented below (notably
-`hello.transferTicket` and the `transfer` event); existing v2 clients that omit
+`hello.transferTicket`, the `transfer` event, and the opt-in
+`hello.encoding: "binary"` frame codec); existing v2 JSON clients that omit
 them continue to work, and clients must ignore unknown Server → Client fields.
-A client must send `protocol: 2` in `hello`; the server rejects any other
-protocol integer with `reject {reason: "protocol_mismatch"}`.
+`PROTOCOL_VERSION` stays `2` for the optional binary encoding because it is
+strictly opt-in per connection and all JSON frames keep their v2 contract. A
+binary client requires a server that supports `hello.encoding` (older strict v2
+servers reject the unknown `hello` field with `invalid_message`). A client must
+send `protocol: 2` in `hello`; the server rejects any other protocol integer
+with `reject {reason: "protocol_mismatch"}`.
 
 ---
 
 ## 1. Transport and framing
 
-- Every protocol message is a single UTF-8 JSON **object** in one WebSocket text
-  frame. Do not send arrays, primitives, binary frames, or multiple messages in
-  one frame.
+- Every JSON protocol message is a single UTF-8 JSON **object** in one WebSocket
+  text frame. In JSON mode do not send arrays, primitives, binary frames, or
+  multiple messages in one frame. (An optional negotiated binary encoding is
+  described in section 1.1; a connection is either JSON or binary, never
+  mixed.)
 - Client → Server messages are validated strictly: **unknown top-level fields are
   rejected**, not ignored. Send only the fields documented for each message.
 - Clients should ignore unknown fields in Server → Client messages they do not
@@ -54,9 +66,10 @@ protocol integer with `reject {reason: "protocol_mismatch"}`.
 - `state.upsert` and `WireEntity.components` are JSON objects keyed by strings:
   entity ids are represented as decimal strings in object keys (for example
   `"12"`), while `WireEntity.id` and `state.remove` entries are JSON numbers.
-- Frame size: if an inbound text frame's UTF-8 byte length exceeds
-  `maxMessageBytes` (default 65536), the server sends
-  `error {code: "message_too_large"}` and closes the connection.
+- Frame size: if an inbound text frame's UTF-8 byte length (or a negotiated
+  binary frame's byte length) exceeds `maxMessageBytes` (default 65536), the
+  server sends `error {code: "message_too_large"}` and closes the connection
+  (WebSocket close code 1009).
 - WebSocket control-frame ping/pong is a transport concern and separate from the
   JSON `ping` / `pong` messages defined below. The reference gateway pings every
   `heartbeatIntervalMs` (default 30000, `0` disables) and terminates sockets that
@@ -64,6 +77,48 @@ protocol integer with `reject {reason: "protocol_mismatch"}`.
   automatically.
 - The reference gateway may enforce `maxConnections`; when full, new sockets are
   closed with WebSocket close code 1013 ("try again later") before joining.
+
+### 1.1 Optional binary frame encoding (additive in v2)
+
+- **Default:** JSON text frames. Clients that never send `hello.encoding` keep
+  the exact JSON behaviour described in this document.
+- **Negotiation:** a client opts in by sending its first `hello` as a **JSON
+  text frame** with `"encoding": "binary"` (section 2.2). `hello.encoding` is
+  the only negotiation signal; the server does not infer encoding from frame
+  type and offers no `welcome` field for it.
+- **After negotiation:** the connection uses **WebSocket binary frames** in
+  both directions for every subsequent message. The `welcome` (or `reject` /
+  `error`) produced in response to that `hello` is already binary. Client
+  `command` and `ping` frames must be binary; server `welcome`, `reject`,
+  `state`, `commandResult`, `pong` and `error` frames are binary.
+- **Frame boundary:** one protocol message per WebSocket binary frame (same
+  one-message-per-frame rule as JSON). The binary codec is specified in section
+  3.3; it is deterministic for a given message value/key order, compact
+  (per-frame string table + immediate small integers), self-describing
+  (magic/version/type ids) and strictly validated.
+- **Strictness / errors:**
+  - A binary frame received before negotiation, a JSON text frame received
+    after binary negotiation, or a malformed/truncated/oversized binary frame
+    is rejected exactly like malformed JSON: the server sends
+    `error {code: "invalid_message"}` (in the connection's current encoding,
+    with a message starting `invalid_binary:` for codec failures) and closes
+    the connection. Oversized frames use `message_too_large` + close code 1009.
+    Malformed binary input never crashes the server and is never logged with
+    raw payload bytes.
+  - Decoded binary client messages are validated by the same schema/rules as
+    JSON client messages (unknown/extra data cannot be expressed by the codec,
+    but field constraints such as length/control characters/protocol integer
+    still apply) and produce the same error wording.
+  - A binary frame may not be used to negotiate (`hello` must be JSON text on
+    an unjoined connection). A second `hello` on an already-joined binary
+    connection is encoded binary and still produces `already_joined`.
+  - The negotiated encoding is fixed for the connection's lifetime.
+- **Compatibility:** `PROTOCOL_VERSION` remains `2`. Optional reference SDK
+  support is generated for TypeScript (`sdk/ts/binary.ts` and
+  `WorldClient({ encoding: "binary" })`); Godot/C# generated constants include
+  `ENCODINGS` / `DEFAULT_ENCODING` / `BINARY_FORMAT_VERSION` / `BINARY_MAGIC`
+  and `build_hello(..., encoding)`, while their binary codec is not generated
+  (they use JSON by default). See `docs/sdk.md`.
 
 ---
 
@@ -178,6 +233,39 @@ hook.
   ops admin routes). `participantKey` itself remains an identity/resume key, not
   a credential.
 
+### 2.2 Binary encoding negotiation
+
+Binary encoding is negotiated once per connection and has no effect on JSON
+connections:
+
+1. While unjoined, the client sends a **JSON text frame** `hello` with
+   `"encoding": "binary"` (optional `participantKey`/`token`/`transferTicket`
+   as usual). Malformed JSON or a schema-invalid `hello` (including an
+   unsupported `encoding` value) still produces a JSON
+   `error {code: "invalid_message"}` and closes the connection, because
+   negotiation did not succeed.
+2. Once the JSON `hello` parses and validates, the server marks the connection
+   as binary **before** processing the join, so the response to that `hello` —
+   `welcome` on success, or `reject` (`protocol_mismatch`, `unauthorized`,
+   `participant_online`, `transfer_*`, `join_failed`) on failure — is a binary
+   WebSocket frame. The session's first `state` and every later server frame
+   are binary too.
+3. From that point onward, every client frame on the connection must be a
+   WebSocket binary frame (`command`, `ping`, or a duplicate binary `hello`).
+   A JSON text frame after negotiation produces `error {code:
+   "invalid_message"}` encoded as a binary frame and closes the connection.
+4. A binary frame before negotiation (including as the very first frame)
+   produces a JSON `error {code: "invalid_message"}` and closes. A connection
+   can never switch encoding after negotiation.
+5. The binary frame codec, type ids, string table and per-message layouts are
+   specified in section 3.3. Errors from codec validation use the normal
+   `error {code: "invalid_message", message: "invalid_binary: ..."}` frame
+   (binary on a binary connection) followed by close; oversized frames use
+   `error {code: "message_too_large"}` and close code 1009.
+
+The generated TypeScript `WorldClient` option `encoding: "binary"` performs
+this handshake automatically (the hello is still sent as JSON text).
+
 ---
 
 ## 3. Message reference
@@ -198,6 +286,7 @@ Request to join the world. Must be sent once per connection before any
 | `participantKey` | string  | no       | Stable participant identity, 1–128 chars, no control chars `U+0000`–`U+001F`. If omitted, the server generates a guest key (or uses the participant bound to `transferTicket`). |
 | `token`          | string  | no       | Optional authentication credential, 1–512 chars, no control chars `U+0000`–`U+001F`. Required when the server has an authentication hook that demands it; ignored when no auth is configured. |
 | `transferTicket` | string  | no       | Optional one-time cross-world transfer ticket, 1–256 chars, no control chars `U+0000`–`U+001F`, received in a `transfer` event from the source world. Single-use and TTL-bounded in destination ticks. Never logged. |
+| `encoding`       | string  | no       | Optional wire encoding request: `"json"` (default) or `"binary"`. `"binary"` switches the connection to binary WebSocket frames after this JSON hello (section 1.1/2.2). Any other value is `invalid_message`. |
 
 With a participant key:
 
@@ -226,6 +315,17 @@ Without a participant key (request a generated guest key):
 {
   "type": "hello",
   "protocol": 2
+}
+```
+
+Negotiating the optional binary encoding (JSON hello; subsequent frames binary):
+
+```json
+{
+  "type": "hello",
+  "protocol": 2,
+  "participantKey": "alice",
+  "encoding": "binary"
 }
 ```
 
@@ -684,8 +784,8 @@ Protocol or command error report.
 
 | `code`               | When | Connection |
 | -------------------- | ---- | ---------- |
-| `invalid_message`    | Inbound frame is malformed JSON or fails schema validation (unknown type, missing/invalid field, unknown top-level field, etc.). `message` carries the parser detail (for malformed JSON the parser detail string is `invalid_json`; for schema failures it starts with `invalid_message: <path>: <reason>`). | Server sends `error`, then closes the connection. |
-| `message_too_large`  | Inbound text frame exceeds `maxMessageBytes` UTF-8 bytes (default 65536). | Server sends `error`, then closes the connection (WebSocket close code 1009). |
+| `invalid_message`    | Inbound frame is malformed JSON, a malformed/truncated binary frame, the wrong frame kind for the negotiated encoding, or fails schema validation (unknown type, missing/invalid field, unknown top-level field, etc.). `message` carries the parser detail (for malformed JSON the parser detail string is `invalid_json`; for schema failures it starts with `invalid_message: <path>: <reason>`; for binary codec failures it starts with `invalid_binary: <detail>`). | Server sends `error`, then closes the connection. |
+| `message_too_large`  | Inbound text frame exceeds `maxMessageBytes` UTF-8 bytes (default 65536), or a binary frame exceeds it in byte length. | Server sends `error`, then closes the connection (WebSocket close code 1009). |
 | `not_joined`         | A `command` (any non-`hello`, non-`ping` message) arrives before the connection completed `hello`/`welcome`. | Server sends `error`, then closes the connection. |
 | `already_joined`     | A second `hello` arrives on a connection that is already joined. | Connection **stays open** and joined; the duplicate `hello` is ignored. |
 | `unknown_command`    | A `command` without a `requestId` names a command the game has not registered. Sent while processing the command queue on a tick. | Connection **stays open**; the command is ignored. With a `requestId`, `commandResult {ok:false, error:"unknown_command"}` is sent instead of `error`. |
@@ -751,6 +851,121 @@ Notes:
 }
 ```
 
+### 3.3 Binary frame encoding (optional, `hello.encoding: "binary"`)
+
+Reference implementation: `src/protocol/binary.ts` (also emitted as
+`sdk/ts/binary.ts` by `scripts/generate-sdk.ts`). The encoding is deterministic
+for a given message value and key insertion order.
+
+#### 3.3.1 Frame header and primitives
+
+```text
+byte 0      0x50 'P'
+byte 1      0x57 'W'
+byte 2      0x01 binary format version (BINARY_FORMAT_VERSION)
+byte 3      message type id (see below)
+bytes 4..   message payload (no separate length prefix; frame boundary is the
+            WebSocket message; trailing bytes are rejected)
+```
+
+Message type ids:
+
+| Direction | Type | Id |
+| --------- | ---- | -- |
+| Client → Server | `hello` | `0x01` |
+| Client → Server | `command` | `0x02` |
+| Client → Server | `ping` | `0x03` |
+| Server → Client | `welcome` | `0x81` |
+| Server → Client | `reject` | `0x82` |
+| Server → Client | `state` | `0x83` |
+| Server → Client | `commandResult` | `0x84` |
+| Server → Client | `pong` | `0x85` |
+| Server → Client | `error` | `0x86` |
+
+Primitives (all multi-byte integers are little-endian/LEB128):
+
+- **`uvarint`**: unsigned LEB128 over 1–8 bytes, canonical (overlong forms such
+  as `0x80 0x00` are rejected), values up to `Number.MAX_SAFE_INTEGER`.
+  Used for ticks, ids, counts and string lengths.
+- **String**: per-frame string table. First occurrence:
+  `0x05 uvarint(byteLength) utf8Bytes` (strict UTF-8; invalid UTF-8 rejected;
+  added to the table in encounter order). Repeated occurrence:
+  `0x06 uvarint(tableIndex)`. Out-of-range indices are rejected. Object keys
+  and component/event names use the same string encoding.
+- **Number** (typed numeric positions such as transform `x`/`y`, `tickRate`,
+  `ping.t`, and generic JSON numbers): small integers are immediate:
+  - `0x10..0x3F` = integers `0..47` (byte value minus `0x10`);
+  - `0x40..0x5F` = integers `-1..-32` (negative of byte value minus `0x3F`);
+  - `0x03 uvarint(zigzag(n))` for other safe integers in
+    `[-4503599627370495, 4503599627370495]`;
+  - `0x04 float64LE` for other finite numbers (non-finite floats are rejected
+    on decode).
+- **Generic JSON value** (used for `command.payload`, `WireEntity.components`
+  values, `WireEvent.payload`):
+  - `0x00` null, `0x01` false, `0x02` true;
+  - numbers as above (encoder maps non-finite generic numbers to null like
+    `JSON.stringify`; `-0` becomes `0`);
+  - strings as above;
+  - `0x07 uvarint(count)` followed by `count` values (array);
+  - `0x08 uvarint(pairCount)` followed by `pairCount` × (`string` key, value)
+    (object; encoder preserves key insertion order and omits properties whose
+    value is `undefined`/function/symbol; arrays encode those as null).
+  - Nesting depth is limited to 64 (encode throws/decode rejects with
+    `invalid_binary` above the limit). Object keys are decoded with safe own
+    property definitions (no prototype pollution).
+
+#### 3.3.2 Message layouts
+
+Layouts list fields in exact wire order; `[x]` means present only when the
+corresponding flag bit is set. Optional fields follow the JSON rules (absent
+fields are omitted, not null, unless explicitly nullable).
+
+- **`hello` (`0x01`)**: `flags:u8` (bit0 `participantKey`, bit1 `token`,
+  bit2 `transferTicket`, bit3 `encoding`), `protocol:Number`, `[participantKey:
+  string]`, `[token:string]`, `[transferTicket:string]`, `[encoding:u8
+  (0="json", 1="binary")]`.
+- **`command` (`0x02`)**: `flags:u8` (bit0 `payload`, bit1 `requestId`),
+  `name:string`, `[payload:value]`, `[requestId:string]`.
+- **`ping` (`0x03`)**: `flags:u8` (bit0 `t`), `[t:Number]`.
+- **`welcome` (`0x81`)**: `protocol:uvarint`, `sessionId:string`,
+  `participantKey:string`, `entityFlag:u8` (`0` = `entityId: null`, `1` =
+  `entityId:uvarint`), `tick:uvarint`, `tickRate:Number`.
+- **`reject` (`0x82`)**: `reason:string`.
+- **`state` (`0x83`)**: `tick:uvarint`, `flags:u8` (bit0 `full: true` present,
+  bit1 `events` present), `upsertCount:uvarint`, then for each upserted entity:
+  `entityFlags:u8` (bit0 transform present), `id:uvarint` (positive safe
+  integer; the JSON upsert key is `String(id)` and must equal `entity.id`),
+  `kind:string`, `[transformX:Number transformY:Number space:string]`,
+  `componentCount:uvarint`, then `componentCount` × (`name:string`,
+  `value:value`); then `removeCount:uvarint`, then `removeCount` × `id:uvarint`
+  (positive); if the events flag is set: `eventCount:uvarint`, then
+  `eventCount` × (`name:string`, `payloadFlag:u8` (`0` absent / `1` present),
+  `[payload:value]`). Empty `remove`/`events`/`upsert` are still encoded with
+  count 0; `full` absent encodes as flags bit0=0; `events` absent vs `[]` is
+  preserved by bit1.
+- **`commandResult` (`0x84`)**: `flags:u8` (bit0 `ok`, bit1 `error`),
+  `requestId:string`, `name:string`, `tick:uvarint`, `[error:string]`.
+- **`pong` (`0x85`)**: `flags:u8` (bit0 `t`), `tick:uvarint`, `[t:Number]`.
+- **`error` (`0x86`)**: `code:string`, `message:string`.
+
+#### 3.3.3 Validation limits and errors
+
+- The frame is checked against `maxMessageBytes` before decoding (byte length).
+- Decoder rejects with `invalid_binary: <detail>` (mapped to
+  `error {code: "invalid_message"}`): frames shorter than 4 bytes, bad magic,
+  unsupported version, unknown/wrong-direction type id, truncated fields,
+  trailing bytes, non-canonical/overflowing/overlong varints, invalid UTF-8,
+  invalid string-ref indices, unknown flag bits/tags, reserved/invalid flag
+  values, non-finite float64, impossible counts (larger than remaining frame
+  bytes allow), nesting depth > 64, non-positive entity/remove ids, and state
+  upsert keys not matching entity ids on encode.
+- Decoder operand errors never include raw payload contents, never throw out of
+  the server message loop and never allocate unbounded containers. Client
+  messages are afterwards validated with the same schema as JSON; errors keep
+  the `invalid_message: <path>: <reason>` wording.
+- A client-side decoder should treat any `{ok:false}` binary decode as a
+  protocol error (`clientError` in the reference SDK) and not apply the frame.
+
 ---
 
 ## 4. Timing model
@@ -773,8 +988,10 @@ Notes:
   frames are processed by the transport, between ticks. `welcome`, `reject`,
   `pong`, and `error` are sent immediately in response to the triggering frame;
   `state` is sent during the sync phase.
-- There is no client prediction, lag compensation, or binary encoding in
+- There is no client prediction, lag compensation or UDP/WebRTC transport in
   version 2. The server is authoritative; clients render the latest state cache.
+  JSON is the default wire encoding; the optional per-connection binary codec
+  (section 1.1/3.3) changes only framing, not timing or semantics.
 
 ---
 
@@ -949,7 +1166,9 @@ way before sending:
 - `hello`: `protocol` integer; `participantKey` optional string, length 1–128,
   no characters in `U+0000`–`U+001F`; `token` optional string, length 1–512,
   no characters in `U+0000`–`U+001F`; `transferTicket` optional string, length
-  1–256, no characters in `U+0000`–`U+001F`.
+  1–256, no characters in `U+0000`–`U+001F`; `encoding` optional `"json"` or
+  `"binary"` (default `"json"`). Binary frames are accepted only after a JSON
+  `hello` negotiated `"binary"`; see sections 1.1, 2.2 and 3.3.
 - `command`: `name` string length 1–64; `payload` optional and may be any JSON
   value (`null`, boolean, number, string, array, object); `requestId` optional
   string length 1–64, no control characters.
@@ -958,3 +1177,7 @@ way before sending:
   frames) is invalid JSON → `invalid_message` with parser detail `invalid_json`.
 - JSON numbers that overflow to non-finite values (for example `1e999` in
   `ping.t`) are rejected by validation as `invalid_message`.
+- Binary frames add magic/version/type checks, strict primitive/value/flag
+  validation, length/count/depth bounds and exact trailing-byte checks; see
+  section 3.3.3. Binary client messages are validated by the same per-field
+  schema as JSON after decoding.

@@ -62,9 +62,24 @@ export {
 } from "./accounts.js";
 export {
   WorldServer,
+  type BandwidthStats,
+  type BandwidthTotals,
+  type SessionBandwidthStats,
   type WorldServerOptions,
   type WorldServerMetrics,
 } from "./world-server.js";
+export {
+  RUNTIME_CONFIG_ENV_KEYS,
+  RUNTIME_CONFIG_KEYS,
+  RuntimeConfigError,
+  parseRuntimeConfigEnv,
+  reloadRuntimeConfigEnvFile,
+  validateRuntimeConfigPatch,
+  type RuntimeConfig,
+  type RuntimeConfigPatch,
+  type RuntimeEnvReloadOptions,
+  type RuntimeEnvReloadResult,
+} from "./runtime-config.js";
 export { WorldHost, type WorldHostOptions, type WorldHostMetrics } from "./host.js";
 export { FixedTicker, type FixedTickerOptions, type TimerHandle } from "./ticker.js";
 export { WsGateway, type WsGatewayOptions, type WsGatewayAddress } from "./ws-gateway.js";

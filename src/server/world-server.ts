@@ -34,7 +34,10 @@ import {
   TRANSFER_TICKET_MAX_LENGTH,
   encodeServerMessage,
   parseClientMessage,
+  parseClientMessageBinary,
+  type ClientMessage,
   type CommandMessage,
+  type HelloEncoding,
   type HelloMessage,
   type PongMessage,
   type ServerMessage,
@@ -42,6 +45,12 @@ import {
   type WireEntity,
   type WireEvent,
 } from "../protocol/messages.js";
+import { encodeBinaryServerMessage } from "../protocol/binary.js";
+import {
+  validateRuntimeConfigPatch,
+  type RuntimeConfig,
+  type RuntimeConfigPatch,
+} from "./runtime-config.js";
 import { restoreWorld, validateSnapshot } from "../persistence/snapshot.js";
 import type { WorldSnapshot } from "../persistence/types.js";
 import type { ClientConnection } from "./connection.js";
@@ -110,11 +119,34 @@ export interface WorldServerOptions {
   maxTransferTickets?: number;
 }
 
+export interface BandwidthTotals {
+  /** Total encoded outbound protocol payload bytes (no WebSocket framing). */
+  bytesSent: number;
+  /** Total outbound protocol frames. */
+  frames: number;
+  /** Outbound `state` frames. */
+  stateFrames: number;
+}
+
+export interface SessionBandwidthStats extends BandwidthTotals {
+  sessionId: string;
+  participantKey: string;
+  encoding: HelloEncoding;
+}
+
+export interface BandwidthStats {
+  totals: BandwidthTotals;
+  /** Bounded by the number of active sessions. */
+  sessions: SessionBandwidthStats[];
+}
+
 export interface WorldServerMetrics {
   tick: number;
   tickRate: number;
   systemTimings: SystemTimingSnapshot[];
   tickTiming: TickTimingSummary;
+  bandwidth: BandwidthTotals;
+  runtimeConfig: RuntimeConfig;
 }
 
 interface SystemRunner {
@@ -127,6 +159,7 @@ interface ConnectionState {
   sessionId: string | null;
   messagesThisTick: number;
   flooded: boolean;
+  encoding: HelloEncoding;
 }
 
 interface QueuedCommand {
@@ -168,6 +201,9 @@ class SessionState {
   queuedCommands = 0;
   events: WireEvent[] = [];
   needsFull = true;
+  bytesSent = 0;
+  framesSent = 0;
+  stateFramesSent = 0;
   readonly lastSent = new Map<EntityId, number>();
   /** Reusable per-sync scratch storage (cleared before use). */
   readonly candidateIds: EntityId[] = [];
@@ -202,16 +238,19 @@ export class WorldServer {
   private readonly logger: Logger;
   private readonly worldIdValue: string;
   private readonly tickRateValue: number;
-  private readonly viewRadius: number;
-  private readonly maxCommandsPerTick: number;
-  private readonly maxMessagesPerTick: number;
+  private viewRadius: number;
+  private maxCommandsPerTick: number;
+  private maxMessagesPerTick: number;
   private readonly maxMessageBytes: number;
   private readonly authenticate: Authenticator | undefined;
   private readonly nowFn: () => number;
   private readonly tickMetrics: TickMetrics;
   private readonly systemRunners: readonly SystemRunner[];
   private readonly systemDurationsMs: number[];
-  private readonly slowTickTopSystems: number;
+  private slowTickTopSystems: number;
+  private totalBytesSent = 0;
+  private totalFramesSent = 0;
+  private totalStateFramesSent = 0;
   private readonly transferTickets: TransferTicketStore;
   private readonly activeTransferKeys = new Set<string>();
 
@@ -440,7 +479,80 @@ export class WorldServer {
       tickRate: this.tickRateValue,
       systemTimings: systems,
       tickTiming,
+      bandwidth: this.bandwidthTotals(),
+      runtimeConfig: this.getRuntimeConfig(),
     };
+  }
+
+  private bandwidthTotals(): BandwidthTotals {
+    return {
+      bytesSent: this.totalBytesSent,
+      frames: this.totalFramesSent,
+      stateFrames: this.totalStateFramesSent,
+    };
+  }
+
+  /** Current hot-reloadable runtime configuration snapshot. */
+  getRuntimeConfig(): RuntimeConfig {
+    return {
+      slowTickMs: this.tickMetrics.slowThresholdMs,
+      slowTickCooldownMs: this.tickMetrics.slowCooldownMs,
+      slowTickTopSystems: this.slowTickTopSystems,
+      viewRadius: this.viewRadius,
+      maxCommandsPerTick: this.maxCommandsPerTick,
+      maxMessagesPerTick: this.maxMessagesPerTick,
+    };
+  }
+
+  /**
+   * Validate and apply a partial hot runtime config update atomically. Invalid
+   * patches throw RuntimeConfigError and leave the previous config intact.
+   * Takes effect on the next tick/frame (no restart, no world reset).
+   */
+  updateRuntimeConfig(patch: RuntimeConfigPatch): RuntimeConfig {
+    const validated = validateRuntimeConfigPatch(patch);
+    if (validated.slowTickMs !== undefined || validated.slowTickCooldownMs !== undefined) {
+      this.tickMetrics.updateOptions({
+        ...(validated.slowTickMs !== undefined ? { slowTickMs: validated.slowTickMs } : {}),
+        ...(validated.slowTickCooldownMs !== undefined
+          ? { slowTickCooldownMs: validated.slowTickCooldownMs }
+          : {}),
+      });
+    }
+    if (validated.slowTickTopSystems !== undefined) {
+      this.slowTickTopSystems = validated.slowTickTopSystems;
+    }
+    if (validated.viewRadius !== undefined) this.viewRadius = validated.viewRadius;
+    if (validated.maxCommandsPerTick !== undefined) {
+      this.maxCommandsPerTick = validated.maxCommandsPerTick;
+    }
+    if (validated.maxMessagesPerTick !== undefined) {
+      this.maxMessagesPerTick = validated.maxMessagesPerTick;
+    }
+    const config = this.getRuntimeConfig();
+    this.logger.info("runtime config updated", {
+      worldId: this.worldIdValue,
+      changed: Object.keys(validated),
+      config,
+    });
+    return config;
+  }
+
+  /** Outbound bandwidth counters: bounded totals + per-active-session stats. */
+  getBandwidthStats(): BandwidthStats {
+    const sessions: SessionBandwidthStats[] = [...this.sessions.values()]
+      .map((session) => ({
+        sessionId: session.sessionId,
+        participantKey: session.participantKey,
+        encoding: this.connections.get(session.connection)?.encoding ?? "json",
+        bytesSent: session.bytesSent,
+        frames: session.framesSent,
+        stateFrames: session.stateFramesSent,
+      }))
+      .sort((left, right) =>
+        left.sessionId < right.sessionId ? -1 : left.sessionId > right.sessionId ? 1 : 0,
+      );
+    return { totals: this.bandwidthTotals(), sessions };
   }
 
   listSessions(): SessionInfo[] {
@@ -466,6 +578,7 @@ export class WorldServer {
       sessionId: null,
       messagesThisTick: 0,
       flooded: false,
+      encoding: "json",
     });
   }
 
@@ -532,7 +645,12 @@ export class WorldServer {
     session.lastSent.clear();
   }
 
-  handleRawMessage(conn: ClientConnection, raw: string): void {
+  /**
+   * Handle one inbound protocol frame: a JSON string or (after binary
+   * negotiation) a Uint8Array binary frame. Other values are rejected as
+   * invalid_message. Never throws on malformed input.
+   */
+  handleRawMessage(conn: ClientConnection, raw: string | Uint8Array): void {
     const connectionState = this.connections.get(conn);
     if (connectionState === undefined) {
       this.logger.warn("ignoring message from unattached connection", {
@@ -552,17 +670,22 @@ export class WorldServer {
       return;
     }
 
-    if (typeof raw !== "string") {
+    const isText = typeof raw === "string";
+    const isBinary = !isText && raw instanceof Uint8Array;
+    if (!isText && !isBinary) {
       this.sendMessage(connectionState.connection, {
         type: "error",
         code: "invalid_message",
-        message: "Message must be a text frame",
+        message: "Message must be a text or binary frame",
       });
       this.closeConnection(connectionState.connection);
       return;
     }
 
-    if (Buffer.byteLength(raw, "utf8") > this.maxMessageBytes) {
+    const byteLength = isText
+      ? Buffer.byteLength(raw as string, "utf8")
+      : (raw as Uint8Array).byteLength;
+    if (byteLength > this.maxMessageBytes) {
       this.sendMessage(connectionState.connection, {
         type: "error",
         code: "message_too_large",
@@ -572,18 +695,60 @@ export class WorldServer {
       return;
     }
 
-    const parsed = parseClientMessage(raw);
-    if (!parsed.ok) {
-      this.sendMessage(connectionState.connection, {
-        type: "error",
-        code: "invalid_message",
-        message: parsed.error,
-      });
-      this.closeConnection(connectionState.connection);
-      return;
+    let message: ClientMessage;
+    if (isText) {
+      if (connectionState.encoding === "binary") {
+        this.sendMessage(connectionState.connection, {
+          type: "error",
+          code: "invalid_message",
+          message: "Expected binary frame on binary-encoded connection",
+        });
+        this.closeConnection(connectionState.connection);
+        return;
+      }
+      const parsed = parseClientMessage(raw as string);
+      if (!parsed.ok) {
+        this.sendMessage(connectionState.connection, {
+          type: "error",
+          code: "invalid_message",
+          message: parsed.error,
+        });
+        this.closeConnection(connectionState.connection);
+        return;
+      }
+      message = parsed.value;
+    } else {
+      if (connectionState.encoding !== "binary") {
+        this.sendMessage(connectionState.connection, {
+          type: "error",
+          code: "invalid_message",
+          message: "Binary frame received before binary encoding negotiation",
+        });
+        this.closeConnection(connectionState.connection);
+        return;
+      }
+      const parsed = parseClientMessageBinary(raw as Uint8Array);
+      if (!parsed.ok) {
+        this.sendMessage(connectionState.connection, {
+          type: "error",
+          code: "invalid_message",
+          message: parsed.error,
+        });
+        this.closeConnection(connectionState.connection);
+        return;
+      }
+      message = parsed.value;
     }
 
-    const message = parsed.value;
+    // Binary encoding is negotiated by a JSON hello when still unjoined; all
+    // frames after that hello (including welcome/reject) use binary encoding.
+    if (
+      message.type === "hello" &&
+      connectionState.sessionId === null &&
+      message.encoding !== undefined
+    ) {
+      connectionState.encoding = message.encoding;
+    }
 
     if (message.type === "ping") {
       const pong: PongMessage = {
@@ -2018,12 +2183,18 @@ export class WorldServer {
   // ---------------------------------------------------------------------------
 
   private sendMessage(conn: ClientConnection, message: ServerMessage): void {
-    let encoded: string;
+    const connectionState = this.connections.get(conn);
+    const encoding: HelloEncoding = connectionState?.encoding ?? "json";
+    let encoded: string | Uint8Array;
     try {
-      encoded = encodeServerMessage(message);
+      encoded =
+        encoding === "binary"
+          ? encodeBinaryServerMessage(message)
+          : encodeServerMessage(message);
     } catch (error) {
       this.logger.error("failed to encode server message", {
         type: message.type,
+        encoding,
         error: describeError(error),
       });
       return;
@@ -2034,8 +2205,24 @@ export class WorldServer {
       this.logger.error("failed to send server message", {
         type: message.type,
         connectionId: conn.id,
+        encoding,
         error: describeError(error),
       });
+      return;
+    }
+    const bytes =
+      typeof encoded === "string" ? Buffer.byteLength(encoded, "utf8") : encoded.byteLength;
+    this.totalBytesSent += bytes;
+    this.totalFramesSent += 1;
+    if (message.type === "state") this.totalStateFramesSent += 1;
+    const session =
+      connectionState?.sessionId !== null && connectionState?.sessionId !== undefined
+        ? this.sessions.get(connectionState.sessionId)
+        : undefined;
+    if (session !== undefined) {
+      session.bytesSent += bytes;
+      session.framesSent += 1;
+      if (message.type === "state") session.stateFramesSent += 1;
     }
   }
 
