@@ -11,11 +11,14 @@ import type { GameContext } from "../../src/game/definition.js";
 import {
   AnimalInfo,
   AnimalMotion,
+  AnimalPreferences,
   AnimalState,
+  Emotions,
   ResidentDirective,
   ResidentInfo,
   ResidentMotion,
   ResidentNeeds,
+  ResidentPreferences,
   ResidentState,
   TownAIStats,
   TownClock,
@@ -26,15 +29,19 @@ import {
   VisitorIntent,
   type AnimalInfoComponent,
   type AnimalMotionComponent,
+  type AnimalPreferencesComponent,
   type AnimalStateComponent,
+  type EmotionsComponent,
   type ResidentInfoComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
+  type ResidentPreferencesComponent,
   type ResidentStateComponent,
   type TownAIStatsComponent,
   type TownRuntimeComponent,
   type TownStatsComponent,
 } from "./components.js";
+import { zeroEmotionAcc, initialResidentEmotions, initialAnimalEmotions } from "./emotions.js";
 import {
   ACTIVITY_CODES,
   DOMESTIC_SPECIES,
@@ -322,6 +329,7 @@ export function buildResidentMotion(seed: number, info: ResidentInfoComponent): 
     lastSocialEventTick: -10000,
     lastShelterEventTick: -10000,
     lastWashDay: 0,
+    emotionAcc: zeroEmotionAcc(),
     aiAppliedKey: null,
   };
 }
@@ -357,6 +365,7 @@ export function buildAnimalMotion(homeTile: number): AnimalMotionComponent {
     repathTick: 0,
     lastHuntDay: 0,
     busyUntilTick: 0,
+    emotionAcc: zeroEmotionAcc(),
   };
 }
 
@@ -541,6 +550,7 @@ export function canStandAt(map: TownMap, x: number, y: number, radius: number): 
 
 export interface ResidentPlan {
   info: ResidentInfoComponent;
+  preferences: ResidentPreferencesComponent;
   homeTile: number;
 }
 
@@ -550,7 +560,9 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
     transform: { x: center.x, y: center.y, space: TOWN_SPACE },
     components: [
       [ResidentInfo, plan.info],
+      [ResidentPreferences, plan.preferences],
       [ResidentNeeds, { ...INITIAL_NEEDS }],
+      [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences)],
       [
         ResidentState,
         makeResidentState("sleeping", "sleep", plan.info.homeId, "bt", true),
@@ -561,6 +573,7 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
 
 export interface AnimalPlan {
   info: AnimalInfoComponent;
+  preferences: AnimalPreferencesComponent;
   species: AnimalSpecies;
   tile: number;
   behavior: AnimalBehavior;
@@ -574,7 +587,9 @@ export function spawnAnimal(world: World, sim: TownSim, plan: AnimalPlan): Entit
     transform: { x, y, space: TOWN_SPACE },
     components: [
       [AnimalInfo, plan.info],
+      [AnimalPreferences, plan.preferences],
       [AnimalState, { behavior: plan.behavior }],
+      [Emotions, initialAnimalEmotions(sim.seed, plan.species, plan.preferences)],
     ],
   });
 }

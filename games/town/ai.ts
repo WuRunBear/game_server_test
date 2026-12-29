@@ -21,10 +21,12 @@ import type { Logger } from "../../src/core/logger.js";
 import { silentLogger } from "../../src/core/logger.js";
 import type { World } from "../../src/core/world.js";
 import {
+  Emotions,
   ResidentDirective,
   ResidentInfo,
   ResidentMotion,
   ResidentNeeds,
+  ResidentPreferences,
   ResidentState,
   TownAIStats,
   TownClock,
@@ -36,6 +38,7 @@ import {
 import { AI_ACTIONS, clockForTick, type AiAction } from "./content.js";
 import { TOWN_PLACE_IDS, TOWN_PLACE_ID_LIST } from "./map.js";
 import { getWorldEntity, patchResidentState } from "./helpers.js";
+import { dominantEmotion } from "./emotions.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -429,6 +432,9 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "- eat/drink/sleep/work: use target place id or null for the sensible default (home/workplace/nearest food).",
   "- socialize: target may be a resident id/name or a place id, or null to mingle at a social place.",
   "- wander/shelter/wait: target optional (valid place id or null).",
+  "Use the resident's preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends) and current emotions (fear, joy, anger, sadness, disgust; dominant) as guidance:",
+  "  fearful -> seek safety/home/indoor comfort; angry -> avoid crowds/conflict and choose quiet places;",
+  "  sad -> seek friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
   "Target must be a place id listed in validPlaces or a resident's id/name; keep reason under 140 characters.",
 ].join("\n");
@@ -459,6 +465,23 @@ export interface TownAIObservation {
       hygiene: number;
     };
   };
+  preferences: {
+    favoriteSocialPlace: string;
+    favoriteLeisurePlace: string;
+    favoriteMealVenue: string;
+    favoriteWeather: string;
+    trait: string;
+    friends: string[];
+    emotionalSensitivity: number;
+  };
+  emotions: {
+    fear: number;
+    joy: number;
+    anger: number;
+    sadness: number;
+    disgust: number;
+    dominant: string;
+  };
   position: { x: number; y: number };
   nearbyResidents: Array<{ id: string; name: string; activity: string }>;
   validPlaces: string[];
@@ -476,8 +499,10 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   const info = world.getComponent(eid, ResidentInfo);
   const state = world.getComponent(eid, ResidentState);
   const needs = world.getComponent(eid, ResidentNeeds);
+  const prefs = world.getComponent(eid, ResidentPreferences);
+  const emo = world.getComponent(eid, Emotions);
   const transform = world.getTransform(eid);
-  if (!info || !state || !needs || !transform) return null;
+  if (!info || !state || !needs || !prefs || !emo || !transform) return null;
   const worldEid = getWorldEntity(world);
   const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(world.tick);
   const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
@@ -524,6 +549,23 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
         social: needs.social,
         hygiene: needs.hygiene,
       },
+    },
+    preferences: {
+      favoriteSocialPlace: prefs.favoriteSocialPlace,
+      favoriteLeisurePlace: prefs.favoriteLeisurePlace,
+      favoriteMealVenue: prefs.favoriteMealVenue,
+      favoriteWeather: prefs.favoriteWeather,
+      trait: prefs.trait,
+      friends: [...prefs.friends],
+      emotionalSensitivity: prefs.emotionalSensitivity,
+    },
+    emotions: {
+      fear: emo.fear,
+      joy: emo.joy,
+      anger: emo.anger,
+      sadness: emo.sadness,
+      disgust: emo.disgust,
+      dominant: dominantEmotion(emo),
     },
     position: { x: Math.floor(transform.x), y: Math.floor(transform.y) },
     nearbyResidents: nearby.slice(0, 5).map((n) => ({ id: n.id, name: n.name, activity: n.activity })),

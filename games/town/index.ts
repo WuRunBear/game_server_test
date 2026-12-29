@@ -70,6 +70,8 @@ export * from "./map.js";
 export * from "./pathfinding.js";
 export * from "./behavior-tree.js";
 export * from "./helpers.js";
+export * from "./preferences.js";
+export * from "./emotions.js";
 export * from "./planner.js";
 export * from "./brains.js";
 export * from "./systems.js";
@@ -161,6 +163,13 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
     homeId: plan.info.homeId,
     workplaceId: plan.info.workplaceId,
     household: plan.info.household,
+    favoriteSocialPlace: plan.preferences.favoriteSocialPlace,
+    favoriteLeisurePlace: plan.preferences.favoriteLeisurePlace,
+    favoriteMealVenue: plan.preferences.favoriteMealVenue,
+    favoriteWeather: plan.preferences.favoriteWeather,
+    trait: plan.preferences.trait,
+    friends: [...plan.preferences.friends],
+    emotionalSensitivity: plan.preferences.emotionalSensitivity,
   }));
 
   const systems: readonly System[] = createTownSystems(sim);
@@ -262,5 +271,5 @@ export const TOWN_DEFAULTS = {
   domesticCount: DEFAULT_DOMESTIC_COUNT,
 } as const;
 
-/** Default area-of-interest radius for town (covers the whole 80x80 map). */
-export const TOWN_DEFAULT_VIEW_RADIUS = 128;
+/** Default area-of-interest radius for town (covers the whole 128x128 map from any point; max distance < 180). */
+export const TOWN_DEFAULT_VIEW_RADIUS = 192;

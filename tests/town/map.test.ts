@@ -23,6 +23,8 @@ import {
   TILE_SAND,
   TILE_WATER,
   TILE_LEGEND,
+  POND_CENTER,
+  TOWN_DEFAULT_VIEW_RADIUS,
   TOWN_MAP_HEIGHT,
   TOWN_MAP_WIDTH,
   TOWN_PLACE_IDS,
@@ -61,9 +63,13 @@ describe("town map generation", () => {
     expect(a.tiles).toEqual(b.tiles);
     expect(a.width).toBe(TOWN_MAP_WIDTH);
     expect(a.height).toBe(TOWN_MAP_HEIGHT);
-    expect(a.width).toBe(80);
-    expect(a.height).toBe(80);
-    expect(a.tiles).toHaveLength(6400);
+    expect(a.width).toBe(128);
+    expect(a.height).toBe(128);
+    expect(a.tiles).toHaveLength(16384);
+    // Default AOI radius covers the whole square map from any point.
+    expect(TOWN_DEFAULT_VIEW_RADIUS).toBeGreaterThanOrEqual(
+      Math.hypot(TOWN_MAP_WIDTH - 1, TOWN_MAP_HEIGHT - 1),
+    );
     expect(a.buildings).toEqual(b.buildings);
     expect(a.pois).toEqual(b.pois);
 
@@ -110,13 +116,13 @@ describe("town map generation", () => {
     expect(isWalkableTileCode(TILE_BUILDING)).toBe(false);
     expect(isWalkableTileCode(TILE_DOOR)).toBe(true);
     // Pond water exists west of the center.
-    const pondCenterIndex = 49 * map.width + 26;
+    const pondCenterIndex = POND_CENTER.y * map.width + POND_CENTER.x;
     expect(map.tiles[pondCenterIndex]).toBe(TILE_WATER);
 
     expect(Object.keys(TILE_LEGEND).sort()).toEqual(
       ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].sort(),
     );
-    expect(TOWN_SPAWN).toEqual({ x: 41, y: 41 });
+    expect(TOWN_SPAWN).toEqual({ x: 64, y: 64 });
     expect(isWalkableTile(map, TOWN_SPAWN.x, TOWN_SPAWN.y)).toBe(true);
   });
 
@@ -196,7 +202,16 @@ describe("town map generation", () => {
     const { map, sim } = setup();
     // Water and building tiles are unreachable goals.
     const waterTile = 10 * map.width + map.river.x0;
-    const buildingTile = 5 * map.width + 24;
+    const building = map.buildings[0]!;
+    let buildingTile = -1;
+    for (let y = building.y; y < building.y + building.h && buildingTile < 0; y += 1) {
+      for (let x = building.x; x < building.x + building.w; x += 1) {
+        if (map.tiles[y * map.width + x] === TILE_BUILDING) {
+          buildingTile = y * map.width + x;
+          break;
+        }
+      }
+    }
     expect(map.tiles[buildingTile]).toBe(TILE_BUILDING);
     expect(sim.pathfinder.findPath(TOWN_SPAWN.y * map.width + TOWN_SPAWN.x, waterTile)).toBeNull();
     expect(sim.pathfinder.findPath(TOWN_SPAWN.y * map.width + TOWN_SPAWN.x, buildingTile)).toBeNull();
@@ -214,12 +229,12 @@ describe("town map generation", () => {
     expect(path).not.toBeNull();
     const bridgeCount = path.filter((t) => map.tiles[t] === TILE_BRIDGE).length;
     expect(bridgeCount).toBeGreaterThanOrEqual(4);
-    // Bridges only exist at y=38..39.
+    // Bridges only exist at the authored bridge rows.
     for (const tile of path) {
       const code = map.tiles[tile]!;
       if (code === TILE_BRIDGE) {
         const ty = Math.floor(tile / map.width);
-        expect(ty === 38 || ty === 39).toBe(true);
+        expect(ty === map.bridge.y0 || ty === map.bridge.y1).toBe(true);
       }
       expect(isWalkableTileCode(code)).toBe(true);
     }
@@ -242,18 +257,24 @@ describe("town map generation", () => {
     const { map } = setup();
     const payload = buildTownMapPayload(map) as Record<string, any>;
     expect(payload.game).toBe("town");
-    expect(payload.width).toBe(80);
-    expect(payload.height).toBe(80);
-    expect(payload.tiles).toHaveLength(6400);
+    expect(payload.width).toBe(128);
+    expect(payload.height).toBe(128);
+    expect(payload.tiles).toHaveLength(16384);
     expect(payload.tiles).not.toBe(map.tiles); // fresh copy
     expect(payload.legend["2"]).toEqual({ name: "road", walkable: true, cost: 0.6 });
     expect(payload.legend["0"].walkable).toBe(false);
     expect(payload.buildings).toHaveLength(33);
     expect(payload.pois).toHaveLength(POI_SPECS.length);
+    expect(payload.pois).toHaveLength(13);
+    for (const poiId of ["north-meadow", "south-grove", "fishery"]) {
+      expect(payload.pois.some((p: { id: string }) => p.id === poiId)).toBe(true);
+    }
     expect(payload.buildings[0]).toHaveProperty("door");
     expect(payload.places).toHaveLength(map.places.length);
-    expect(payload.spawn).toEqual({ x: 41, y: 41 });
-    expect(JSON.stringify(payload).length).toBeLessThan(40000);
+    expect(payload.places).toHaveLength(46);
+    expect(payload.spawn).toEqual({ x: 64, y: 64 });
+    const payloadBytes = JSON.stringify(payload).length;
+    expect(payloadBytes).toBeLessThan(60000);
   });
 });
 

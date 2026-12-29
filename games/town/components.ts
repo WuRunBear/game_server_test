@@ -10,11 +10,16 @@ import type {
   ActivityCode,
   AgeGroup,
   AiAction,
+  AnimalActivityCycle,
   AnimalBehavior,
+  AnimalBiomePreference,
+  AnimalRestPreference,
   AnimalSpecies,
   BrainMode,
   GoalCode,
+  MealVenue,
   ResidentRole,
+  ResidentTrait,
   TownPhase,
   WeatherKind,
 } from "./content.js";
@@ -53,6 +58,20 @@ export interface ResidentDirectiveComponent {
   untilTick: number;
 }
 
+export interface ResidentPreferencesComponent {
+  /** Favorite social venue id (one of the social place pool). */
+  favoriteSocialPlace: string;
+  /** Favorite leisure place id (one of the leisure place pool). */
+  favoriteLeisurePlace: string;
+  favoriteMealVenue: MealVenue;
+  favoriteWeather: WeatherKind;
+  trait: ResidentTrait;
+  /** 2-4 other resident ids this resident likes spending time with (directed affinity). */
+  friends: string[];
+  /** Scales emotional appraisal deltas (0.65..1.35). */
+  emotionalSensitivity: number;
+}
+
 export interface ResidentMotionComponent {
   wakeOffset: number;
   bedOffset: number;
@@ -77,6 +96,8 @@ export interface ResidentMotionComponent {
   lastShelterEventTick: number;
   /** Day number of the last completed wash (morning or urgent). */
   lastWashDay: number;
+  /** Fractional emotion accumulators (transient; persisted values are integer 0..100). */
+  emotionAcc: EmotionsComponent;
   /** Key of the AI directive effect already applied (e.g. "tick:eat"). */
   aiAppliedKey: string | null;
 }
@@ -101,6 +122,30 @@ export interface AnimalStateComponent {
   behavior: AnimalBehavior;
 }
 
+export interface AnimalPreferencesComponent {
+  favoriteBiome: AnimalBiomePreference;
+  favoriteRest: AnimalRestPreference;
+  /** Predator prey preference (one of the species' prey); null for non-predators. */
+  favoritePrey: AnimalSpecies | null;
+  /** 0..100: high values seek group/buddy company, low values prefer solitude. */
+  sociability: number;
+  /** Preferred companion group key (same species + group); drives herding/attraction. */
+  buddyGroup: string;
+  favoriteWeather: WeatherKind;
+  activityCycle: AnimalActivityCycle;
+  /** Scales emotional appraisal deltas (0.65..1.35). */
+  emotionalSensitivity: number;
+}
+
+/** Shared basic-emotion state for every creature (residents and animals), integers 0..100. */
+export interface EmotionsComponent {
+  fear: number;
+  joy: number;
+  anger: number;
+  sadness: number;
+  disgust: number;
+}
+
 export interface AnimalMotionComponent {
   homeTile: number;
   path: number[];
@@ -117,6 +162,8 @@ export interface AnimalMotionComponent {
   repathTick: number;
   lastHuntDay: number;
   busyUntilTick: number;
+  /** Fractional emotion accumulators (transient). */
+  emotionAcc: EmotionsComponent;
 }
 
 export interface TownClockComponent {
@@ -179,9 +226,19 @@ export const ResidentDirective = defineComponent<ResidentDirectiveComponent>(
   { replicated: true, persist: true },
 );
 
+export const ResidentPreferences = defineComponent<ResidentPreferencesComponent>(
+  "ResidentPreferences",
+  { replicated: true, persist: true },
+);
+
 export const ResidentMotion = defineComponent<ResidentMotionComponent>("ResidentMotion", {
   replicated: false,
   persist: false,
+});
+
+export const Emotions = defineComponent<EmotionsComponent>("Emotions", {
+  replicated: true,
+  persist: true,
 });
 
 export const VisitorInfo = defineComponent<VisitorInfoComponent>("VisitorInfo", {
@@ -203,6 +260,11 @@ export const AnimalState = defineComponent<AnimalStateComponent>("AnimalState", 
   replicated: true,
   persist: true,
 });
+
+export const AnimalPreferences = defineComponent<AnimalPreferencesComponent>(
+  "AnimalPreferences",
+  { replicated: true, persist: true },
+);
 
 export const AnimalMotion = defineComponent<AnimalMotionComponent>("AnimalMotion", {
   replicated: false,
@@ -239,13 +301,16 @@ export const ALL_TOWN_COMPONENTS = [
   ResidentInfo,
   ResidentState,
   ResidentNeeds,
+  ResidentPreferences,
   ResidentDirective,
   ResidentMotion,
   VisitorInfo,
   VisitorIntent,
   AnimalInfo,
   AnimalState,
+  AnimalPreferences,
   AnimalMotion,
+  Emotions,
   TownClock,
   TownWeather,
   TownStats,

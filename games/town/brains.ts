@@ -13,11 +13,15 @@ import type { World } from "../../src/core/world.js";
 import type { GameContext } from "../../src/game/definition.js";
 import {
   ResidentInfo,
+  ResidentNeeds,
+  ResidentState,
   TownStats,
+  type EmotionsComponent,
   type ResidentDirectiveComponent,
   type ResidentInfoComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
+  type ResidentPreferencesComponent,
   type ResidentStateComponent,
   type TownRuntimeComponent,
 } from "./components.js";
@@ -46,6 +50,11 @@ import {
   REST_COOLDOWN_TICKS,
   REST_DURATION_TICKS,
   REST_ENERGY_THRESHOLD,
+  RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD,
+  RESIDENT_DISGUST_WASH_THRESHOLD,
+  RESIDENT_FEAR_SAFE_THRESHOLD,
+  RESIDENT_JOY_BOOST_THRESHOLD,
+  RESIDENT_SADNESS_COMFORT_THRESHOLD,
   ROLE_DEFS,
   SHELTER_EVENT_COOLDOWN_TICKS,
   SHOP_CHANCE_PER_DAY,
@@ -83,6 +92,14 @@ import {
   updateTownStats,
   type TownSim,
 } from "./helpers.js";
+import { nudgeEmotions } from "./emotions.js";
+import {
+  chooseDinnerVenue,
+  chooseFromWeighted,
+  chooseGenericLunchVenue,
+  chooseWeightedPlace,
+  residentPlaceWeight,
+} from "./preferences.js";
 import type { PlaceDef, TownMap } from "./map.js";
 import { hash32, hashString } from "./random.js";
 import {
@@ -281,8 +298,12 @@ export interface ResidentBrainContext {
   info: ResidentInfoComponent;
   state: ResidentStateComponent;
   needs: ResidentNeedsComponent;
+  preferences: ResidentPreferencesComponent;
+  emotions: EmotionsComponent;
   motion: ResidentMotionComponent;
   directive: ResidentDirectiveComponent | null;
+  /** Resident id -> entity id for the current tick (friends lookup). */
+  residentById: ReadonlyMap<string, EntityId>;
   day: number;
   minute: number;
   phase: TownPhase;
@@ -523,47 +544,159 @@ function chooseLunchOutPlace(ctx: ResidentBrainContext): string | null {
   return out.id;
 }
 
+function resolveResidentPlaceId(ctx: ResidentBrainContext, placeId: string): string {
+  return placeId === "home" ? ctx.info.homeId : placeId;
+}
+
+function friendAwakePlaces(ctx: ResidentBrainContext): string[] {
+  const places: string[] = [];
+  for (const friendId of ctx.preferences.friends) {
+    const friendEid = ctx.residentById.get(friendId);
+    if (friendEid === undefined || friendEid === ctx.eid) continue;
+    const friendState = ctx.world.getComponent(friendEid, ResidentState);
+    if (friendState === undefined) continue;
+    if (friendState.activity === "commuting" || friendState.activity === "sleeping") continue;
+    if (friendState.placeId === null) continue;
+    if (!getSimPlace(ctx.sim, friendState.placeId)) continue;
+    if (!places.includes(friendState.placeId)) places.push(friendState.placeId);
+  }
+  return places;
+}
+
+function isFavoriteMealPlace(ctx: ResidentBrainContext, placeId: string): boolean {
+  const fav = ctx.preferences.favoriteMealVenue;
+  if (fav === "home") return placeId === ctx.info.homeId;
+  return placeId === fav;
+}
+
+function socialSaturationThreshold(ctx: ResidentBrainContext): number {
+  let threshold = ctx.preferences.trait === "socialite" ? 96 : 92;
+  if (ctx.emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) threshold = Math.min(98, threshold + 2);
+  return threshold;
+}
+
+function uniqueValidPlaces(
+  ctx: ResidentBrainContext,
+  candidates: readonly string[],
+): string[] {
+  const out: string[] = [];
+  for (const raw of candidates) {
+    const placeId = resolveResidentPlaceId(ctx, raw);
+    if (out.includes(placeId)) continue;
+    if (!getSimPlace(ctx.sim, placeId)) continue;
+    out.push(placeId);
+  }
+  return out;
+}
+
 function chooseSocialPlace(ctx: ResidentBrainContext): string {
   const category = ctx.routine.roleDef.category;
-  let candidates: readonly string[];
-  if (category === "retiree") candidates = ["plaza", "pond", "tavern", "orchard", "library"];
-  else if (category === "child") candidates = ["plaza", "orchard", "pond", "plaza", "home"];
-  else if (category === "student") candidates = ["plaza", "tavern", "pond", "orchard", "library"];
-  else candidates = ["plaza", "tavern", "plaza", "pond", "orchard"];
-  const placeId = pickByHash(ctx, candidates, 512);
-  return getSimPlace(ctx.sim, placeId) ? placeId : "plaza";
+  let base: readonly string[];
+  if (category === "retiree") {
+    base = ["plaza", "pond", "tavern", "orchard", "library", "home"];
+  } else if (category === "child") {
+    base = ["plaza", "orchard", "pond", "home"];
+  } else if (category === "student") {
+    base = ["plaza", "tavern", "pond", "orchard", "library"];
+  } else {
+    base = ["plaza", "tavern", "pond", "orchard", "home", "market"];
+  }
+  const friendPlaces = friendAwakePlaces(ctx);
+  const candidates = uniqueValidPlaces(ctx, [
+    ...base,
+    ctx.preferences.favoriteSocialPlace,
+    ...friendPlaces,
+  ]);
+  if (candidates.length === 0) return "plaza";
+  const block = Math.floor(ctx.minute / 240);
+  const roll = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, block, 512) / 4294967296;
+  return chooseWeightedPlace(
+    candidates,
+    ctx.preferences,
+    {
+      kind: "social",
+      weather: ctx.weather,
+      emotions: ctx.emotions,
+      friendPlaces,
+      homePlaceId: ctx.info.homeId,
+    },
+    roll,
+  );
 }
 
 function chooseLeisurePlace(ctx: ResidentBrainContext): string {
+  const category = ctx.routine.roleDef.category;
+  let base: readonly string[];
+  if (ctx.emotions.anger >= RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD) {
+    // Angry residents prefer quiet places over crowded venues.
+    base = ["home", "library", "pond"];
+  } else if (category === "retiree") {
+    base = ["pond", "orchard", "library", "plaza", "home", "north-meadow", "fishery"];
+  } else if (category === "child") {
+    base = ["plaza", "orchard", "pond", "home", "south-grove"];
+  } else if (category === "student") {
+    base = ["plaza", "library", "pond", "orchard", "home", "south-grove"];
+  } else {
+    base = ["plaza", "pond", "orchard", "library", "home", "tavern", "market", "fishery", "north-meadow"];
+  }
+  const friendPlaces = friendAwakePlaces(ctx);
+  const candidates = uniqueValidPlaces(ctx, [
+    ...base,
+    ctx.preferences.favoriteLeisurePlace,
+    ...friendPlaces,
+  ]);
+  if (candidates.length === 0) return "plaza";
+  const placeCtx = {
+    kind: "leisure" as const,
+    weather: ctx.weather,
+    emotions: ctx.emotions,
+    friendPlaces,
+    homePlaceId: ctx.info.homeId,
+  };
+  const weights = candidates.map((placeId) => residentPlaceWeight(placeId, ctx.preferences, placeCtx));
   // Wind down at home in the ~2 hours before bed.
   if (ctx.minute >= ctx.routine.bedMin - 120 && ctx.minute < ctx.routine.bedMin) {
-    const evening = ["home", "home", "library", "home"] as const;
-    const idx = (hash32(ctx.sim.seed, residentHash(ctx), ctx.day, Math.floor(ctx.minute / 60), 514) % evening.length);
-    return evening[idx]!;
+    for (let i = 0; i < candidates.length; i += 1) {
+      weights[i] = candidates[i] === ctx.info.homeId ? weights[i]! * 3 : weights[i]! * 0.3;
+    }
   }
-  const category = ctx.routine.roleDef.category;
-  let candidates: readonly string[];
-  if (category === "retiree") candidates = ["pond", "orchard", "library", "plaza", "home"];
-  else if (category === "child") candidates = ["plaza", "orchard", "pond", "home"];
-  else if (category === "student") candidates = ["plaza", "library", "pond", "orchard", "home"];
-  else candidates = ["plaza", "pond", "orchard", "library", "home", "tavern"];
-  const placeId = pickByHash(ctx, candidates, 513);
-  return getSimPlace(ctx.sim, placeId) ? placeId : "plaza";
+  const block = Math.floor(ctx.minute / 240);
+  const roll = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, block, 513) / 4294967296;
+  return chooseFromWeighted(candidates, weights, roll);
+}
+
+function chooseComfortPlace(ctx: ResidentBrainContext): string {
+  if (ctx.minute >= ctx.routine.bedMin - 90 && ctx.minute < ctx.routine.bedMin) {
+    return ctx.info.homeId;
+  }
+  const friendPlaces = friendAwakePlaces(ctx);
+  if (friendPlaces.length > 0) return friendPlaces[0]!;
+  const favorite = resolveResidentPlaceId(ctx, ctx.preferences.favoriteLeisurePlace);
+  return getSimPlace(ctx.sim, favorite) ? favorite : ctx.info.homeId;
 }
 
 /**
  * Bad-weather shelter venue: children go home; students go to the library;
  * adults/retirees/workers head to the nearest indoor social venue (tavern or
- * library) so rainy stretches become indoor social time instead of isolated
- * idling. `sheltering` at a social venue counts as socializing for needs and
- * encounter events.
+ * library), preferring a favorite social venue if it is close. `sheltering` at
+ * a social venue counts as socializing for needs and encounter events.
  */
 function chooseShelterPlace(ctx: ResidentBrainContext): string {
   const category = ctx.routine.roleDef.category;
   if (category === "child") return ctx.info.homeId;
   if (category === "student") return "library";
-  const venue = nearestPlace(ctx, ["tavern", "library"]);
-  return venue?.id ?? ctx.info.homeId;
+  const nearest = nearestPlace(ctx, ["tavern", "library"]);
+  const favorite = ctx.preferences.favoriteSocialPlace;
+  if (favorite === "tavern" || favorite === "library") {
+    const favPlace = getSimPlace(ctx.sim, favorite);
+    if (favPlace && nearest) {
+      const from = currentTile(ctx);
+      const favDist = tileDistance(ctx.sim.map, from, placeTile(ctx.sim.map, favPlace));
+      const nearDist = tileDistance(ctx.sim.map, from, placeTile(ctx.sim.map, nearest));
+      if (favDist <= nearDist + 14) return favorite;
+    }
+  }
+  return nearest?.id ?? ctx.info.homeId;
 }
 
 // ---------------------------------------------------------------------------
@@ -671,11 +804,19 @@ function eatAtPlace(
     thirst: ctx.needs.thirst + EAT_THIRST_RESTORE,
   });
   ctx.needs = needs;
+  let updatedNeeds = needs;
   if (placeId === "tavern") {
-    ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, needs, {
-      social: needs.social + 5,
+    updatedNeeds = patchResidentNeeds(ctx.world, ctx.eid, updatedNeeds, {
+      social: updatedNeeds.social + 5,
     });
   }
+  if (isFavoriteMealPlace(ctx, placeId)) {
+    updatedNeeds = patchResidentNeeds(ctx.world, ctx.eid, updatedNeeds, {
+      social: updatedNeeds.social + 4,
+    });
+    ctx.emotions = nudgeEmotions(ctx.world, ctx.eid, ctx.emotions, { joy: 6, sadness: -2 });
+  }
+  ctx.needs = updatedNeeds;
   startBusy(ctx, "eating", EAT_DURATION_TICKS);
   incrementMeals(ctx);
   recordMealEvent(ctx, goal, place.name);
@@ -722,6 +863,7 @@ const actionWash: BtNode<ResidentBrainContext> = action("wash", (ctx) => {
     hygiene: ctx.needs.hygiene + WASH_RESTORE,
   });
   ctx.motion.lastWashDay = ctx.day;
+  ctx.emotions = nudgeEmotions(ctx.world, ctx.eid, ctx.emotions, { disgust: -20, joy: 2 });
   startBusy(ctx, "washing", WASH_DURATION_TICKS);
   return "running";
 });
@@ -807,15 +949,18 @@ const actionLunch: BtNode<ResidentBrainContext> = action("lunch", (ctx) => {
 });
 
 const actionGenericLunch: BtNode<ResidentBrainContext> = action("lunch-out", (ctx) => {
-  const tavern = hashRoll(ctx, 421) < 0.2 && ctx.routine.roleDef.category !== "child";
-  const placeId = tavern ? "tavern" : ctx.info.homeId;
+  const venue = chooseGenericLunchVenue(
+    ctx.preferences,
+    ctx.routine.roleDef.category === "child",
+    hashRoll(ctx, 421),
+  );
+  const placeId = venue === "tavern" ? "tavern" : venue === "bakery" ? "bakery" : ctx.info.homeId;
   return eatAtPlace(ctx, placeId, "lunch", eatRestoreFor(placeId), "bt", true);
 });
 
 const actionDinner: BtNode<ResidentBrainContext> = action("dinner", (ctx) => {
-  const chance = ctx.routine.roleDef.tavernDinnerChance;
-  const tavern = chance > 0 && hashRoll(ctx, 431) < chance;
-  const placeId = tavern ? "tavern" : ctx.info.homeId;
+  const venue = chooseDinnerVenue(ctx.preferences, ctx.routine.roleDef, hashRoll(ctx, 431));
+  const placeId = venue === "tavern" ? "tavern" : venue === "bakery" ? "bakery" : ctx.info.homeId;
   return eatAtPlace(ctx, placeId, "dinner", eatRestoreFor(placeId), "bt", true);
 });
 
@@ -839,6 +984,21 @@ const actionRest: BtNode<ResidentBrainContext> = action("rest-at-home", (ctx) =>
   if (status === "moving") return "running";
   ctx.motion.lastRestTick = ctx.tick;
   startBusy(ctx, "resting", REST_DURATION_TICKS);
+  return "running";
+});
+
+const actionCalmAtHome: BtNode<ResidentBrainContext> = action("fear-calm-at-home", (ctx) => {
+  const { status } = travelToPlace(ctx, ctx.info.homeId, "leisure", "leisure");
+  if (status === "unreachable") return "failure";
+  return "running";
+});
+
+const actionComfort: BtNode<ResidentBrainContext> = action("sadness-comfort", (ctx) => {
+  const placeId = chooseComfortPlace(ctx);
+  const primary = travelToPlace(ctx, placeId, "leisure", "leisure");
+  if (primary.status !== "unreachable") return "running";
+  const fallback = travelToPlace(ctx, ctx.info.homeId, "leisure", "leisure");
+  if (fallback.status === "unreachable") return "failure";
   return "running";
 });
 
@@ -893,7 +1053,12 @@ export const RESIDENT_BEHAVIOR_TREE: BtNode<ResidentBrainContext> = selector(
     ),
     sequence(
       [
-        condition("urgent-hygiene", (ctx) => ctx.needs.hygiene <= URGENT_HYGIENE),
+        condition(
+          "urgent-hygiene",
+          (ctx) =>
+            ctx.needs.hygiene <= URGENT_HYGIENE ||
+            ctx.emotions.disgust >= RESIDENT_DISGUST_WASH_THRESHOLD,
+        ),
         actionWash,
       ],
       "hygiene-branch",
@@ -906,11 +1071,23 @@ export const RESIDENT_BEHAVIOR_TREE: BtNode<ResidentBrainContext> = selector(
             ctx.needs.social <= URGENT_SOCIAL &&
             !isNightPhase(ctx) &&
             !isInSleepWindow(ctx) &&
-            !isBadWeather(ctx.weather),
+            !isBadWeather(ctx.weather) &&
+            ctx.emotions.anger < RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD &&
+            ctx.emotions.fear < RESIDENT_FEAR_SAFE_THRESHOLD,
         ),
         actionSocialize,
       ],
       "urgent-social-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "high-fear",
+          (ctx) => ctx.emotions.fear >= RESIDENT_FEAR_SAFE_THRESHOLD,
+        ),
+        actionCalmAtHome,
+      ],
+      "fear-branch",
     ),
     sequence(
       [
@@ -1013,11 +1190,26 @@ export const RESIDENT_BEHAVIOR_TREE: BtNode<ResidentBrainContext> = selector(
     sequence(
       [
         condition(
+          "sadness-comfort",
+          (ctx) =>
+            ctx.emotions.sadness >= RESIDENT_SADNESS_COMFORT_THRESHOLD &&
+            !isInSleepWindow(ctx) &&
+            ctx.emotions.fear < RESIDENT_FEAR_SAFE_THRESHOLD,
+        ),
+        actionComfort,
+      ],
+      "comfort-branch",
+    ),
+    sequence(
+      [
+        condition(
           "social-window",
           (ctx) =>
             inSocialWindow(ctx) &&
-            ctx.needs.social < 92 &&
-            !isBadWeather(ctx.weather),
+            ctx.needs.social < socialSaturationThreshold(ctx) &&
+            !isBadWeather(ctx.weather) &&
+            ctx.emotions.anger < RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD &&
+            ctx.emotions.fear < RESIDENT_FEAR_SAFE_THRESHOLD,
         ),
         actionSocialize,
       ],
@@ -1047,9 +1239,11 @@ export function shouldShop(ctx: ResidentBrainContext): boolean {
   const { routine, minute } = ctx;
   if (routine.shopStartMin === null || routine.shopEndMin === null) return false;
   if (routine.roleDef.category === "child") return false;
+  if (ctx.emotions.anger >= RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD) return false;
   if (minute < routine.shopStartMin || minute >= routine.shopEndMin) return false;
   if (ctx.motion.lastShopDay === ctx.day) return false;
-  return hashRoll(ctx, 601) < SHOP_CHANCE_PER_DAY;
+  const chance = ctx.preferences.trait === "diligent" ? 0.45 : SHOP_CHANCE_PER_DAY;
+  return hashRoll(ctx, 601) < chance;
 }
 
 /** Evaluate the resident behavior tree for this tick. */

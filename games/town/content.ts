@@ -960,6 +960,183 @@ export function defaultDomesticCounts(): Record<AnimalSpecies, number> {
 }
 
 // ---------------------------------------------------------------------------
+// Creature preferences, traits and emotions
+// ---------------------------------------------------------------------------
+
+export type ResidentTrait = "socialite" | "homebody" | "outdoorsy" | "diligent";
+export const RESIDENT_TRAITS: readonly ResidentTrait[] = [
+  "socialite",
+  "homebody",
+  "outdoorsy",
+  "diligent",
+];
+
+export type MealVenue = "home" | "tavern" | "bakery";
+export const MEAL_VENUES: readonly MealVenue[] = ["home", "tavern", "bakery"];
+
+/** Candidate place ids for resident favorites (all are valid map places). */
+export const RESIDENT_SOCIAL_PLACE_POOL: readonly string[] = [
+  "plaza",
+  "tavern",
+  "pond",
+  "orchard",
+  "library",
+  "home",
+  "market",
+];
+export const RESIDENT_LEISURE_PLACE_POOL: readonly string[] = [
+  "plaza",
+  "pond",
+  "orchard",
+  "library",
+  "home",
+  "tavern",
+  "market",
+  "fishery",
+  "north-meadow",
+  "south-grove",
+];
+
+/** Shared emotion axes (integers 0..100, persisted & replicated). */
+export type EmotionKey = "fear" | "joy" | "anger" | "sadness" | "disgust";
+export const EMOTION_KEYS: readonly EmotionKey[] = ["fear", "joy", "anger", "sadness", "disgust"];
+
+export type AnimalBiomePreference =
+  | "forest"
+  | "grass"
+  | "meadow"
+  | "farmland"
+  | "orchard"
+  | "pasture"
+  | "yard"
+  | "home"
+  | "plaza"
+  | "sand";
+export const ANIMAL_BIOME_PREFERENCES: readonly AnimalBiomePreference[] = [
+  "forest",
+  "grass",
+  "meadow",
+  "farmland",
+  "orchard",
+  "pasture",
+  "yard",
+  "home",
+  "plaza",
+  "sand",
+];
+export type AnimalRestPreference =
+  | "forest"
+  | "grass"
+  | "meadow"
+  | "farmland"
+  | "orchard"
+  | "pasture"
+  | "yard"
+  | "home"
+  | "sand";
+export const ANIMAL_REST_PREFERENCES: readonly AnimalRestPreference[] = [
+  "forest",
+  "grass",
+  "meadow",
+  "farmland",
+  "orchard",
+  "pasture",
+  "yard",
+  "home",
+  "sand",
+];
+export type AnimalActivityCycle = "diurnal" | "crepuscular" | "nocturnal";
+export const ANIMAL_ACTIVITY_CYCLES: readonly AnimalActivityCycle[] = [
+  "diurnal",
+  "crepuscular",
+  "nocturnal",
+];
+
+/** Species-compatible favorite biomes (preference is always drawn from this set). */
+export const SPECIES_PREFERENCE_BIOMES: Readonly<
+  Record<AnimalSpecies, readonly AnimalBiomePreference[]>
+> = {
+  deer: ["forest", "meadow", "grass"],
+  rabbit: ["grass", "meadow", "farmland", "forest"],
+  fox: ["forest", "orchard", "farmland", "grass"],
+  wolf: ["forest", "meadow", "grass"],
+  bird: ["forest", "grass", "meadow", "orchard"],
+  dog: ["home", "grass", "plaza", "yard"],
+  cat: ["home", "grass", "sand", "forest", "orchard"],
+  cow: ["pasture"],
+  sheep: ["pasture"],
+  chicken: ["yard", "grass", "farmland"],
+  horse: ["pasture"],
+};
+
+export const SPECIES_PREFERENCE_RESTS: Readonly<
+  Record<AnimalSpecies, readonly AnimalRestPreference[]>
+> = {
+  deer: ["forest", "meadow", "grass"],
+  rabbit: ["grass", "meadow", "farmland"],
+  fox: ["forest", "orchard"],
+  wolf: ["forest", "meadow"],
+  bird: ["forest", "orchard", "grass"],
+  dog: ["home", "grass", "yard"],
+  cat: ["home", "grass", "sand", "orchard"],
+  cow: ["pasture"],
+  sheep: ["pasture"],
+  chicken: ["yard", "farmland"],
+  horse: ["pasture"],
+};
+
+/** Species activity-cycle tendencies (one is picked deterministically per animal). */
+export const SPECIES_ACTIVITY_CYCLES: Readonly<
+  Record<AnimalSpecies, readonly AnimalActivityCycle[]>
+> = {
+  deer: ["crepuscular", "diurnal", "diurnal"],
+  rabbit: ["crepuscular", "crepuscular", "nocturnal"],
+  fox: ["nocturnal", "crepuscular", "diurnal"],
+  wolf: ["nocturnal", "crepuscular", "nocturnal"],
+  bird: ["diurnal", "diurnal", "crepuscular"],
+  dog: ["diurnal", "diurnal", "crepuscular"],
+  cat: ["nocturnal", "crepuscular", "diurnal"],
+  cow: ["diurnal"],
+  sheep: ["diurnal"],
+  chicken: ["diurnal"],
+  horse: ["diurnal"],
+};
+
+/** Sociability range [min, max] (0..100) used when generating animal preferences. */
+export const SPECIES_SOCIABILITY_RANGE: Readonly<Record<AnimalSpecies, readonly [number, number]>> = {
+  deer: [55, 95],
+  rabbit: [30, 75],
+  fox: [10, 55],
+  wolf: [60, 95],
+  bird: [55, 95],
+  dog: [50, 90],
+  cat: [10, 60],
+  cow: [45, 90],
+  sheep: [65, 98],
+  chicken: [50, 90],
+  horse: [45, 85],
+};
+
+export const PREFERENCE_WEATHER_WEIGHTS: readonly (readonly [WeatherKind, number])[] = [
+  ["clear", 0.38],
+  ["overcast", 0.24],
+  ["rain", 0.22],
+  ["storm", 0.16],
+];
+
+// Emotion thresholds used by decision rules.
+export const RESIDENT_FEAR_SAFE_THRESHOLD = 65;
+export const RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD = 65;
+export const RESIDENT_SADNESS_COMFORT_THRESHOLD = 60;
+export const RESIDENT_DISGUST_WASH_THRESHOLD = 55;
+export const RESIDENT_JOY_BOOST_THRESHOLD = 65;
+export const ANIMAL_HIGH_FEAR_THRESHOLD = 60;
+export const ANIMAL_HIGH_ANGER_THRESHOLD = 60;
+export const ANIMAL_HIGH_SADNESS_THRESHOLD = 60;
+export const ANIMAL_HIGH_JOY_THRESHOLD = 60;
+export const ANIMAL_HIGH_DISGUST_THRESHOLD = 50;
+
+// ---------------------------------------------------------------------------
 // Needs / movement / interaction tuning
 // ---------------------------------------------------------------------------
 
@@ -1028,7 +1205,7 @@ export const NAP_RECOVER_ENERGY = 40;
 export const REST_ENERGY_THRESHOLD = 35;
 export const REST_COOLDOWN_TICKS = 400;
 
-export const RESIDENT_STEP = 0.6; // tiles per tick (12 tiles/s real; ~1 tile per game minute)
+export const RESIDENT_STEP = 0.95; // tiles per tick (19 tiles/s real; ~1.58 tiles per game minute)
 export const VISITOR_STEP = 0.7;
 export const VISITOR_RADIUS = 0.28;
 export const AGE_SPEED_FACTOR: Readonly<Record<AgeGroup, number>> = {
@@ -1039,7 +1216,7 @@ export const AGE_SPEED_FACTOR: Readonly<Record<AgeGroup, number>> = {
 };
 
 export const COMMUTE_MARGIN_MINUTES = 8;
-export const COMMUTE_DISTANCE_FACTOR = 1.3;
+export const COMMUTE_DISTANCE_FACTOR = 0.8;
 export const BREAKFAST_WINDOW_MINUTES = 40;
 export const BREAKFAST_HUNGER_THRESHOLD = 86;
 export const LUNCH_HUNGER_THRESHOLD = 86;
@@ -1121,6 +1298,13 @@ export interface ContentResident {
   homeId: string;
   workplaceId: string | null;
   household: number;
+  favoriteSocialPlace: string;
+  favoriteLeisurePlace: string;
+  favoriteMealVenue: MealVenue;
+  favoriteWeather: WeatherKind;
+  trait: ResidentTrait;
+  friends: string[];
+  emotionalSensitivity: number;
 }
 
 /**
@@ -1155,17 +1339,29 @@ export function buildTownContentPayload(
       baseCount: def.baseCount,
       prey: [...def.prey],
       nocturnalHunter: def.nocturnalHunter,
+      preferenceBiomes: [...SPECIES_PREFERENCE_BIOMES[s]],
+      preferenceRests: [...SPECIES_PREFERENCE_RESTS[s]],
+      activityCycles: [...SPECIES_ACTIVITY_CYCLES[s]],
+      sociabilityRange: [...SPECIES_SOCIABILITY_RANGE[s]],
     };
   });
   return {
     game: "town",
     roles,
-    residents: residents.map((r) => ({ ...r })),
+    residents: residents.map((r) => ({ ...r, friends: [...r.friends] })),
+    residentTraits: [...RESIDENT_TRAITS],
+    mealVenues: [...MEAL_VENUES],
+    residentSocialPlaces: [...RESIDENT_SOCIAL_PLACE_POOL],
+    residentLeisurePlaces: [...RESIDENT_LEISURE_PLACE_POOL],
+    emotionKeys: [...EMOTION_KEYS],
     activities: [...ACTIVITY_CODES],
     goals: [...GOAL_CODES],
     aiActions: [...AI_ACTIONS],
     animalSpecies: species,
     animalBehaviors: [...ANIMAL_BEHAVIORS],
+    animalPreferenceBiomes: [...ANIMAL_BIOME_PREFERENCES],
+    animalPreferenceRests: [...ANIMAL_REST_PREFERENCES],
+    animalActivityCycles: [...ANIMAL_ACTIVITY_CYCLES],
     weatherKinds: [...WEATHER_KINDS],
     phases: ["night", "dawn", "day", "dusk"],
     places: places.map((p) => ({

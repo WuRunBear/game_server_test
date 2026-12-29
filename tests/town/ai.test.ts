@@ -4,6 +4,7 @@ import { createLogger, silentLogger, type Logger } from "../../src/core/logger.j
 import { serializeWorld } from "../../src/persistence/snapshot.js";
 import { WorldServer } from "../../src/server/world-server.js";
 import {
+  TOWN_DEFAULT_VIEW_RADIUS,
   DEFAULT_TOWN_SEED,
   ResidentDirective,
   ResidentInfo,
@@ -50,7 +51,7 @@ function makeWorld(options: { residentCount?: number; wildlifeCount?: number; do
     game,
     worldId: "town-ai-test",
     tickRate: 20,
-    viewRadius: 128,
+    viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
     logger: silentLogger(),
   });
   return { game, server, world: server.world, worldEid: server.world.findByKind("world")[0]! };
@@ -309,7 +310,7 @@ describe("town AI decision parsing and application", () => {
       game,
       worldId: "town-ai-snap",
       tickRate: 20,
-      viewRadius: 128,
+      viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
       snapshot,
       logger: silentLogger(),
     });
@@ -397,6 +398,20 @@ describe("TownAIService", () => {
       expect(observation.resident.needs).toHaveProperty("hygiene");
       expect(Array.isArray(observation.nearbyResidents)).toBe(true);
       expect(observation.clock ?? observation.time).toBeTruthy();
+      expect(typeof observation.preferences.favoriteSocialPlace).toBe("string");
+      expect(typeof observation.preferences.favoriteLeisurePlace).toBe("string");
+      expect(typeof observation.preferences.favoriteMealVenue).toBe("string");
+      expect(typeof observation.preferences.favoriteWeather).toBe("string");
+      expect(typeof observation.preferences.trait).toBe("string");
+      expect(Array.isArray(observation.preferences.friends)).toBe(true);
+      for (const key of ["fear", "joy", "anger", "sadness", "disgust"]) {
+        expect(typeof observation.emotions[key]).toBe("number");
+        expect(observation.emotions[key]).toBeGreaterThanOrEqual(0);
+        expect(observation.emotions[key]).toBeLessThanOrEqual(100);
+      }
+      expect(typeof observation.emotions.dominant).toBe("string");
+      expect(body.messages[0]!.content.toLowerCase()).toContain("preferences");
+      expect(body.messages[0]!.content.toLowerCase()).toContain("emotions");
     }
     const observedIds = calls
       .map((c) => JSON.parse(JSON.parse(c.init.body).messages[1].content).resident.id)
@@ -461,7 +476,7 @@ describe("TownAIService", () => {
       game,
       worldId: "ai-fallback",
       tickRate: 20,
-      viewRadius: 128,
+      viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
       logger: silentLogger(),
     });
     const world = server.world;

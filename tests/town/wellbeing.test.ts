@@ -3,6 +3,7 @@ import { silentLogger } from "../../src/core/logger.js";
 import { serializeWorld } from "../../src/persistence/snapshot.js";
 import { WorldServer } from "../../src/server/world-server.js";
 import {
+  TOWN_DEFAULT_VIEW_RADIUS,
   DEFAULT_TOWN_SEED,
   ResidentInfo,
   ResidentNeeds,
@@ -91,7 +92,7 @@ function simulateDays(residents: number, days: number): { days: DaySummary[]; sn
     game,
     worldId: "town-wellbeing",
     tickRate: 20,
-    viewRadius: 128,
+    viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
     logger: silentLogger(),
   });
   const world = server.world;
@@ -332,7 +333,7 @@ describe("town multi-day wellbeing (social/hygiene tuning regression)", () => {
       game,
       worldId: "town-rain-venues",
       tickRate: 20,
-      viewRadius: 128,
+      viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
       logger: silentLogger(),
     });
     const world = server.world;

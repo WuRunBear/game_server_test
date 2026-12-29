@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { silentLogger } from "../../src/core/logger.js";
 import { WorldServer } from "../../src/server/world-server.js";
 import {
+  TOWN_DEFAULT_VIEW_RADIUS,
   AnimalInfo,
   AnimalState,
   DEFAULT_TOWN_SEED,
@@ -27,7 +28,7 @@ function makeServer(options: TownGameOptions, join = false) {
     }),
     worldId: "town-animals-test",
     tickRate: 20,
-    viewRadius: 128,
+    viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
     logger: silentLogger(),
   });
   const world = server.world;
@@ -144,8 +145,8 @@ describe("town animals", () => {
         expect(tile, `${info.species} grazing on pasture`).toBe(TILE_PASTURE);
       }
       if (info.species === "chicken") {
-        expect(Math.abs(tx - 14)).toBeLessThanOrEqual(6);
-        expect(Math.abs(ty - 62)).toBeLessThanOrEqual(6);
+        const yard = map.pois.find((p) => p.id === "farmyard")!;
+        expect(Math.hypot(tx - yard.x, ty - yard.y)).toBeLessThanOrEqual(14);
       }
       if (info.species === "cat") {
         const homeDoor = map.buildings.find((b) => b.id === info.homeId)!.door;

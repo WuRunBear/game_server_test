@@ -3,6 +3,7 @@ import { createLogger } from "../../src/core/logger.js";
 import { serializeWorld } from "../../src/persistence/snapshot.js";
 import { WorldServer } from "../../src/server/world-server.js";
 import {
+  TOWN_DEFAULT_VIEW_RADIUS,
   DEFAULT_TOWN_SEED,
   ResidentInfo,
   TownStats,
@@ -28,7 +29,7 @@ describe("town performance & scaling", () => {
       }),
       worldId: "town-perf",
       tickRate: 20,
-      viewRadius: 128,
+      viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
       logger,
     });
     const world = server.world;
@@ -107,7 +108,7 @@ describe("town performance & scaling", () => {
       game,
       worldId: "town-max",
       tickRate: 20,
-      viewRadius: 128,
+      viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
       logger: TOWN_LOG,
     });
     const world = server.world;

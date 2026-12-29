@@ -33,6 +33,8 @@ import {
   DEFAULT_TOWN_SEED,
   DEFAULT_WILDLIFE_COUNT,
   DOMESTIC_SPECIES,
+  EMOTION_KEYS,
+  Emotions,
   MAX_DOMESTIC_COUNT,
   MAX_RESIDENT_COUNT,
   MAX_WILDLIFE_COUNT,
@@ -57,6 +59,8 @@ import {
   weatherForTick,
   type ActivityCode,
   type BrainMode,
+  type EmotionKey,
+  type EmotionsComponent,
   type GoalCode,
   type ResidentRole,
   type TownAIStatsComponent,
@@ -87,6 +91,7 @@ const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const
 const BASE_TOWN_EVENT_KINDS = ["work", "meal", "social", "shelter", "hunt", "restock"] as const;
 
 type NeedKey = (typeof NEED_KEYS)[number];
+type EmotionAverages = Record<EmotionKey, number>;
 
 // ---------------------------------------------------------------------------
 // Public option / result types
@@ -138,6 +143,20 @@ export interface TownNeedsStats {
   max: TownNeedsAverages;
 }
 
+export interface TownEmotionsAverages {
+  fear: number;
+  joy: number;
+  anger: number;
+  sadness: number;
+  disgust: number;
+}
+
+export interface TownEmotionsStats {
+  avg: TownEmotionsAverages;
+  min: TownEmotionsAverages;
+  max: TownEmotionsAverages;
+}
+
 export interface TownResidentSample {
   id: string;
   name: string;
@@ -148,6 +167,7 @@ export interface TownResidentSample {
   placeId: string | null;
   indoor: boolean;
   needs: TownNeedsAverages;
+  emotions: TownEmotionsAverages;
   x: number;
   y: number;
 }
@@ -217,6 +237,10 @@ export interface TownDayMetrics {
   needs: TownNeedsStats;
   /** Needs stats across every resident observation collected during the day. */
   observedNeeds: TownNeedsStats;
+  /** Emotions stats across every resident observation collected during the day. */
+  observedEmotions: TownEmotionsStats;
+  /** Emotions averages at the end-of-day snapshot. */
+  endEmotions: TownEmotionsAverages;
   brainCounts: { bt: number; ai: number };
   aiDirectives: number;
   animals: TownDayAnimals;
@@ -273,6 +297,8 @@ export interface TownSimSummary {
   };
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
+  /** Emotions stats across residents at the end of the final simulated day. */
+  emotions: TownEmotionsStats;
   /** Activity histogram aggregated across all days. */
   activityCounts: Record<ActivityCode, number>;
   activitiesSeen: ActivityCode[];
@@ -328,6 +354,7 @@ export interface TownTraceSample {
   brainCounts: { bt: number; ai: number };
   aiDirectives: number;
   needsAvg: TownNeedsAverages;
+  emotionsAvg: TownEmotionsAverages;
   entityTotal: number;
   stats: TownStatsComponent;
   msPerTick: number;
@@ -502,6 +529,10 @@ function emptyNeeds(): TownNeedsAverages {
   return { hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 };
 }
 
+function emptyEmotions(): TownEmotionsAverages {
+  return { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
+}
+
 function emptyActivityCounts(): Record<ActivityCode, number> {
   const out = {} as Record<ActivityCode, number>;
   for (const code of ACTIVITY_CODES) out[code] = 0;
@@ -556,6 +587,23 @@ function needsStatsFrom(
   };
 }
 
+function emotionsStatsFrom(
+  sums: TownEmotionsAverages,
+  count: number,
+  min: TownEmotionsAverages | null,
+  max: TownEmotionsAverages | null,
+): TownEmotionsStats {
+  const avg = emptyEmotions();
+  if (count > 0) {
+    for (const key of EMOTION_KEYS) avg[key] = roundTo(sums[key] / count, 2);
+  }
+  return {
+    avg,
+    min: min !== null ? { ...min } : emptyEmotions(),
+    max: max !== null ? { ...max } : emptyEmotions(),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Observation and trace builders
 // ---------------------------------------------------------------------------
@@ -590,6 +638,9 @@ interface Observation {
   needsSums: TownNeedsAverages;
   needsMin: TownNeedsAverages | null;
   needsMax: TownNeedsAverages | null;
+  emotionSums: TownEmotionsAverages;
+  emotionMin: TownEmotionsAverages | null;
+  emotionMax: TownEmotionsAverages | null;
   residents: TownResidentSample[];
   animals: TownAnimalCounts;
   countsByKind: Record<string, number>;
@@ -675,6 +726,9 @@ function observeWorld(
   const needsSums = emptyNeeds();
   let needsMin: TownNeedsAverages | null = null;
   let needsMax: TownNeedsAverages | null = null;
+  const emotionSums = emptyEmotions();
+  let emotionMin: TownEmotionsAverages | null = null;
+  let emotionMax: TownEmotionsAverages | null = null;
   const residents: TownResidentSample[] = [];
 
   const residentEids = world.query(ResidentInfo);
@@ -717,6 +771,27 @@ function observeWorld(
         if (needs[key] > needsMax[key]) needsMax[key] = needs[key];
       }
     }
+    const emotions = world.getComponent(eid, Emotions) as EmotionsComponent | undefined;
+    const emo: TownEmotionsAverages =
+      emotions !== undefined
+        ? {
+            fear: emotions.fear,
+            joy: emotions.joy,
+            anger: emotions.anger,
+            sadness: emotions.sadness,
+            disgust: emotions.disgust,
+          }
+        : emptyEmotions();
+    for (const key of EMOTION_KEYS) emotionSums[key] += emo[key];
+    if (emotionMin === null || emotionMax === null) {
+      emotionMin = { ...emo };
+      emotionMax = { ...emo };
+    } else {
+      for (const key of EMOTION_KEYS) {
+        if (emo[key] < emotionMin[key]) emotionMin[key] = emo[key];
+        if (emo[key] > emotionMax[key]) emotionMax[key] = emo[key];
+      }
+    }
     activityCounts[state.activity] = (activityCounts[state.activity] ?? 0) + 1;
     brainCounts[state.brain] = (brainCounts[state.brain] ?? 0) + 1;
     if (world.hasComponent(eid, ResidentDirective)) aiDirectives += 1;
@@ -736,6 +811,7 @@ function observeWorld(
         social: needs.social,
         hygiene: needs.hygiene,
       },
+      emotions: emo,
       x: roundTo(transform?.x ?? 0, 2),
       y: roundTo(transform?.y ?? 0, 2),
     });
@@ -791,6 +867,9 @@ function observeWorld(
     needsSums,
     needsMin,
     needsMax,
+    emotionSums,
+    emotionMin,
+    emotionMax,
     residents,
     animals: {
       total: totalAnimals,
@@ -809,6 +888,15 @@ function observeWorld(
 
 function observationNeedsStats(obs: Observation): TownNeedsStats {
   return needsStatsFrom(obs.needsSums, obs.residentsCount, obs.needsMin, obs.needsMax);
+}
+
+function observationEmotionsStats(obs: Observation): TownEmotionsStats {
+  return emotionsStatsFrom(
+    obs.emotionSums,
+    obs.residentsCount,
+    obs.emotionMin,
+    obs.emotionMax,
+  );
 }
 
 function buildTownTraceSample(
@@ -832,6 +920,7 @@ function buildTownTraceSample(
     brainCounts: { ...obs.brainCounts },
     aiDirectives: obs.aiDirectives,
     needsAvg: observationNeedsStats(obs).avg,
+    emotionsAvg: observationEmotionsStats(obs).avg,
     entityTotal: obs.entityTotal,
     stats: { ...obs.stats },
     msPerTick: roundTo(msPerTick, 3),
@@ -898,6 +987,10 @@ interface DayAccumulator {
   needsCount: number;
   needsMin: TownNeedsAverages | null;
   needsMax: TownNeedsAverages | null;
+  emotionSums: TownEmotionsAverages;
+  emotionCount: number;
+  emotionMin: TownEmotionsAverages | null;
+  emotionMax: TownEmotionsAverages | null;
   minAnimalTotal: number;
   maxAnimalTotal: number;
   minWildlife: number;
@@ -918,6 +1011,10 @@ function createDayAccumulator(day: number): DayAccumulator {
     needsCount: 0,
     needsMin: null,
     needsMax: null,
+    emotionSums: emptyEmotions(),
+    emotionCount: 0,
+    emotionMin: null,
+    emotionMax: null,
     minAnimalTotal: Infinity,
     maxAnimalTotal: -Infinity,
     minWildlife: Infinity,
@@ -958,6 +1055,19 @@ function accumulateObservation(acc: DayAccumulator, obs: Observation): void {
     }
     for (const key of NEED_KEYS) acc.needsSums[key] += obs.needsSums[key];
     acc.needsCount += obs.residentsCount;
+    if (obs.emotionMin !== null && obs.emotionMax !== null) {
+      if (acc.emotionMin === null || acc.emotionMax === null) {
+        acc.emotionMin = { ...obs.emotionMin };
+        acc.emotionMax = { ...obs.emotionMax };
+      } else {
+        for (const key of EMOTION_KEYS) {
+          if (obs.emotionMin[key] < acc.emotionMin[key]) acc.emotionMin[key] = obs.emotionMin[key];
+          if (obs.emotionMax[key] > acc.emotionMax[key]) acc.emotionMax[key] = obs.emotionMax[key];
+        }
+      }
+    }
+    for (const key of EMOTION_KEYS) acc.emotionSums[key] += obs.emotionSums[key];
+    acc.emotionCount += obs.residentsCount;
   }
   acc.lastObservation = obs;
 }
@@ -979,6 +1089,12 @@ function finalizeDayMetrics(
     }
   }
   const observedNeeds = needsStatsFrom(acc.needsSums, acc.needsCount, acc.needsMin, acc.needsMax);
+  const observedEmotions = emotionsStatsFrom(
+    acc.emotionSums,
+    acc.emotionCount,
+    acc.emotionMin,
+    acc.emotionMax,
+  );
   return {
     day,
     weekday: weekdayForDay(day),
@@ -993,6 +1109,8 @@ function finalizeDayMetrics(
     observations: acc.observations,
     needs: observationNeedsStats(endObs),
     observedNeeds,
+    observedEmotions,
+    endEmotions: observationEmotionsStats(endObs).avg,
     brainCounts: { ...endObs.brainCounts },
     aiDirectives: endObs.aiDirectives,
     animals: {
@@ -1331,6 +1449,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       animals: cloneAnimalCounts(finalObservation.animals),
       animalsMinMax: minMax,
       needs: observationNeedsStats(finalObservation),
+      emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
       activitiesSeen,
       events: sortRecord(eventCounts),
@@ -1375,6 +1494,7 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     `Day ${String(metrics.day).padStart(2)} ${weekday}${metrics.weekend ? "*" : " "}` +
     ` weather=${weather} residents=${metrics.residents}` +
     ` activities[${activities}] needs(end avg)[${needs}]` +
+    ` emotions(obs avg)[${EMOTION_KEYS.map((key) => `${key}=${metrics.observedEmotions.avg[key]}`).join(",")}]` +
     ` brains[bt=${metrics.brainCounts.bt},ai=${metrics.brainCounts.ai}]` +
     ` animals=${metrics.animals.total}(wild=${metrics.animals.wildlife},domestic=${metrics.animals.domestic},range=${metrics.animals.minTotal}..${metrics.animals.maxTotal})` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
@@ -1405,10 +1525,17 @@ export function formatSummary(summary: TownSimSummary): string {
       ` domestic[${DOMESTIC_SPECIES.map((s) => `${s}=${summary.animals.domesticBySpecies[s] ?? 0}`).join(",")}]`,
   );
   lines.push(`activities seen: ${summary.activitiesSeen.join(",") || "none"}`);
+  // (emotion line printed after needs below)
   lines.push(
     `needs (final avg/min/max): ${NEED_KEYS.map(
       (key) =>
         `${key}=${summary.needs.avg[key]}/${summary.needs.min[key]}/${summary.needs.max[key]}`,
+    ).join(" ")}`,
+  );
+  lines.push(
+    `emotions (final avg/min/max): ${EMOTION_KEYS.map(
+      (key) =>
+        `${key}=${summary.emotions.avg[key]}/${summary.emotions.min[key]}/${summary.emotions.max[key]}`,
     ).join(" ")}`,
   );
   const events =

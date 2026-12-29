@@ -21,6 +21,7 @@ import type { AnimalInfoComponent, ResidentInfoComponent } from "./components.js
 import { placeTargetTile, type TownMap } from "./map.js";
 import { mulberry32, shuffled } from "./random.js";
 import type { AnimalPlan, ResidentPlan, TownSim } from "./helpers.js";
+import { buildAnimalPreferences, buildResidentPreferences } from "./preferences.js";
 
 function homeBuildingIds(map: TownMap): string[] {
   const homes = map.buildings.filter((b) => b.type === "home").map((b) => b.id);
@@ -58,7 +59,8 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
     for (let k = 0; k < size; k += 1) homeForIndex.push(h);
   }
 
-  const plans: ResidentPlan[] = [];
+  const infos: ResidentInfoComponent[] = [];
+  const homeTiles: number[] = [];
   for (let i = 0; i < count; i += 1) {
     const role: ResidentRole = ROLE_TEMPLATE[i % ROLE_TEMPLATE.length]!;
     const def = ROLE_DEFS[role];
@@ -69,7 +71,7 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
     if (def.workplaceId !== null && !sim.places.has(def.workplaceId)) {
       throw new Error(`town: role ${role} workplace "${def.workplaceId}" missing from map`);
     }
-    const info: ResidentInfoComponent = {
+    infos.push({
       id: `r${String(i + 1).padStart(2, "0")}`,
       name: names[i]!,
       role,
@@ -77,8 +79,15 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
       homeId,
       workplaceId: def.workplaceId,
       household: homeIndex + 1,
-    };
-    plans.push({ info, homeTile });
+    });
+    homeTiles.push(homeTile);
+  }
+  const rosterRefs = infos.map((info) => ({ id: info.id, household: info.household }));
+  const plans: ResidentPlan[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const info = infos[i]!;
+    const preferences = buildResidentPreferences(sim.seed, i, info, rosterRefs);
+    plans.push({ info, preferences, homeTile: homeTiles[i]! });
   }
   return plans;
 }
@@ -145,6 +154,7 @@ export function planAnimals(
       };
       plans.push({
         info,
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile,
         behavior: initialAnimalBehavior(species),
@@ -159,6 +169,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: true, homeId: "meadow", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -169,18 +180,12 @@ export function planAnimals(
     const species: AnimalSpecies = "fox";
     const count = wildlifeCounts[species] ?? 0;
     // Foxes roam the south fringe / orchard / farm edge / west edge.
-    const pool = zones.grassForestTiles.filter((idx) => {
-      const x = idx % map.width;
-      const y = Math.floor(idx / map.width);
-      if (y >= 50 && y <= 63 && x >= 8 && x <= 66) return true;
-      if (x <= 3) return true;
-      if (x >= 53 && x <= 59 && y >= 60 && y <= 63) return true;
-      return false;
-    });
+    const pool = zones.foxHabitatTiles;
     const tiles = pickTiles(map, pool.length > 0 ? pool : zones.grassForestTiles, count, seed, 0xf0e);
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: true, homeId: "orchard", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -195,6 +200,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: true, homeId: "woods", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -208,6 +214,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: true, homeId: "meadow", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -238,7 +245,13 @@ export function planAnimals(
         ownerResidentId: ownerEntry?.p.info.id ?? null,
       };
       const tile = ownerEntry?.p.homeTile ?? placeTargetTile(map, "plaza") ?? 0;
-      plans.push({ info, species, tile, behavior: initialAnimalBehavior(species) });
+      plans.push({
+        info,
+        preferences: buildAnimalPreferences(seed, species, i),
+        species,
+        tile,
+        behavior: initialAnimalBehavior(species),
+      });
     }
   }
   {
@@ -248,6 +261,7 @@ export function planAnimals(
       const homeIndex = i % homes.length;
       plans.push({
         info: { species, wild: false, homeId: homes[homeIndex]!, ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: homeTiles[homeIndex]!,
         behavior: initialAnimalBehavior(species),
@@ -261,6 +275,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: false, homeId: "pasture", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -275,6 +290,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: false, homeId: "pasture", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -288,6 +304,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: false, homeId: "farmyard", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),
@@ -309,6 +326,7 @@ export function planAnimals(
     for (let i = 0; i < tiles.length; i += 1) {
       plans.push({
         info: { species, wild: false, homeId: "stable", ownerResidentId: null },
+        preferences: buildAnimalPreferences(seed, species, i),
         species,
         tile: tiles[i]!,
         behavior: initialAnimalBehavior(species),

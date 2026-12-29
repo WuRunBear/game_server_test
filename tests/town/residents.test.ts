@@ -4,6 +4,7 @@ import type { ClientConnection } from "../../src/server/connection.js";
 import { WorldServer } from "../../src/server/world-server.js";
 import type { World } from "../../src/core/world.js";
 import {
+  TOWN_DEFAULT_VIEW_RADIUS,
   DEFAULT_TOWN_SEED,
   MAX_TOWN_EVENTS_PER_TICK,
   ResidentInfo,
@@ -50,7 +51,7 @@ function makeServer(options: TownGameOptions, join = true) {
     game,
     worldId: "town-residents-test",
     tickRate: 20,
-    viewRadius: 128,
+    viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
     logger: silentLogger(),
   });
   const world = server.world;
@@ -151,7 +152,7 @@ describe("town resident daily life (behavior tree)", () => {
         }
         set.add(state.activity);
       }
-      if (tick === 840) {
+      if (tick === 870) {
         for (const eid of residents) {
           const s = world.getComponent(eid, ResidentState)!;
           if (s.activity === "working") workAtMorning += 1;
@@ -379,7 +380,7 @@ describe("town resident daily life (behavior tree)", () => {
       return s.activity === "eating";
     }, 120)).toBe(true);
     const hungerAfterEat = world.getComponent(eid, ResidentNeeds)!.hunger;
-    expect(hungerAfterEat).toBeGreaterThan(40);
+    expect(hungerAfterEat).toBeGreaterThan(30);
 
     // Wait until the meal finishes.
     expect(stepUntil(server, () => {

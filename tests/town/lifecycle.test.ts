@@ -6,6 +6,7 @@ import { WorldServer } from "../../src/server/world-server.js";
 import { MemoryWorldStore } from "../../src/persistence/memory-store.js";
 import { serializeWorld } from "../../src/persistence/snapshot.js";
 import {
+  TOWN_DEFAULT_VIEW_RADIUS,
   AnimalInfo,
   AnimalState,
   DEFAULT_TOWN_SEED,
@@ -131,7 +132,7 @@ async function makeHost(
       game: createTownGame(options),
       worldId: extra.worldId ?? "town-life",
       tickRate: 20,
-      viewRadius: 128,
+      viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
       logger: silentLogger(),
     },
     store,
@@ -160,13 +161,13 @@ describe("town join, visibility and visitor commands", () => {
     expect(contentEvent).toBeDefined();
     const mapPayload = mapEvent!.payload;
     expect(mapPayload.game).toBe("town");
-    expect(mapPayload.width).toBe(80);
-    expect(mapPayload.height).toBe(80);
-    expect(mapPayload.tiles).toHaveLength(6400);
+    expect(mapPayload.width).toBe(128);
+    expect(mapPayload.height).toBe(128);
+    expect(mapPayload.tiles).toHaveLength(16384);
     expect(mapPayload.legend["0"].walkable).toBe(false);
     expect(mapPayload.buildings).toHaveLength(33);
     expect(mapPayload.pois.length).toBeGreaterThanOrEqual(10);
-    expect(mapPayload.spawn).toEqual({ x: 41, y: 41 });
+    expect(mapPayload.spawn).toEqual({ x: 64, y: 64 });
 
     const content = contentEvent!.payload;
     expect(content.game).toBe("town");
@@ -182,7 +183,7 @@ describe("town join, visibility and visitor commands", () => {
     expect(content.counts).toEqual({ residents: 12, wildlife: 20, domestic: 12 });
 
     const view = conn.view();
-    // 1 world + 12 residents + 32 animals + 1 visitor = 46 entities (viewRadius 128 covers 80x80).
+    // 1 world + 12 residents + 32 animals + 1 visitor = 46 entities (default view radius covers 128x128).
     expect(view.size).toBe(46);
     const kinds: Record<string, number> = {};
     for (const entity of view.values()) {
@@ -348,14 +349,18 @@ describe("town join, visibility and visitor commands", () => {
     expect(names).toContain("content");
 
     // Collision: river water is not walkable; moving east from the sand bank stops before water.
-    host.server.world.setTransform(aliceEid, { x: 66.5, y: 40.5, space: TOWN_SPACE });
+    const riverMap = generateTownMap(DEFAULT_TOWN_SEED);
+    host.server.world.setTransform(aliceEid, {
+      x: riverMap.river.x0 - 0.5,
+      y: riverMap.bridge.y1 + 1.5,
+      space: TOWN_SPACE,
+    });
     step(host, 2);
     sendCommand(host, aliceConn2, "move", { dx: 1, dy: 0 });
-    step(host, 30);
+    step(host, 50);
     const blocked = host.server.world.getTransform(aliceEid)!;
-    const map = generateTownMap(DEFAULT_TOWN_SEED);
-    expect(blocked.x).toBeLessThan(67);
-    expect(isWalkableTile(map, Math.floor(blocked.x + 0.28), Math.floor(blocked.y))).toBe(true);
+    expect(blocked.x).toBeLessThan(riverMap.river.x0);
+    expect(isWalkableTile(riverMap, Math.floor(blocked.x + 0.28), Math.floor(blocked.y))).toBe(true);
     // Bob leaving clears his intent and leaves his entity too.
     host.server.detachConnection(bobConn);
     step(host, 1);
@@ -502,7 +507,7 @@ describe("town persistence, restore and offline evolution", () => {
         game,
         worldId: "town-det",
         tickRate: 20,
-        viewRadius: 128,
+        viewRadius: TOWN_DEFAULT_VIEW_RADIUS,
         logger: silentLogger(),
       });
       for (let i = 0; i < ticks; i += 1) server.step();

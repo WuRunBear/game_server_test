@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   ACTIVITY_CODES,
   DEFAULT_DOMESTIC_COUNT,
+  EMOTION_KEYS,
   DEFAULT_RESIDENT_COUNT,
   DEFAULT_TOWN_SEED,
   DEFAULT_WILDLIFE_COUNT,
@@ -373,6 +374,16 @@ describe("town-sim headless simulation lab", () => {
       expect.arrayContaining(["sleeping", "eating", "working", "commuting", "socializing"]),
     );
     expect(summary.needs.avg).not.toEqual({ hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 });
+    for (const key of EMOTION_KEYS) {
+      expect(summary.emotions.avg[key]).toBeGreaterThanOrEqual(0);
+      expect(summary.emotions.avg[key]).toBeLessThanOrEqual(100);
+      expect(summary.emotions.min[key]).toBeLessThanOrEqual(summary.emotions.avg[key]);
+      expect(summary.emotions.max[key]).toBeGreaterThanOrEqual(summary.emotions.avg[key]);
+      expect(day.observedEmotions.avg[key]).toBeGreaterThanOrEqual(0);
+      expect(day.observedEmotions.avg[key]).toBeLessThanOrEqual(100);
+      expect(day.endEmotions[key]).toBeGreaterThanOrEqual(0);
+      expect(day.endEmotions[key]).toBeLessThanOrEqual(100);
+    }
     expect(summary.daysMetrics).toEqual(resultA.dayMetrics);
     expect(resultA.tracePath).toBe(traceA);
     expect(resultA.samples).toBe(21);
@@ -398,10 +409,10 @@ describe("town-sim headless simulation lab", () => {
     expect(meta.days).toBe(1);
     expect(Number.isFinite(meta.recordedAt)).toBe(true);
     expect(meta.recordedAt).toBeGreaterThan(0);
-    expect(meta.map.width).toBe(80);
-    expect(meta.map.height).toBe(80);
-    expect(meta.map.tiles).toHaveLength(6400);
-    expect(meta.map.spawn).toEqual({ x: 41, y: 41 });
+    expect(meta.map.width).toBe(128);
+    expect(meta.map.height).toBe(128);
+    expect(meta.map.tiles).toHaveLength(16384);
+    expect(meta.map.spawn).toEqual({ x: 64, y: 64 });
 
     const samples = traceARead.samples;
     expect(samples).toHaveLength(21);
@@ -436,10 +447,16 @@ describe("town-sim headless simulation lab", () => {
         expect(["bt", "ai"]).toContain(resident.brain);
         expect(resident.needs.hunger).toBeGreaterThanOrEqual(0);
         expect(resident.needs.hunger).toBeLessThanOrEqual(100);
+        for (const key of EMOTION_KEYS) {
+          expect(resident.emotions[key]).toBeGreaterThanOrEqual(0);
+          expect(resident.emotions[key]).toBeLessThanOrEqual(100);
+          expect(sample.emotionsAvg[key]).toBeGreaterThanOrEqual(0);
+          expect(sample.emotionsAvg[key]).toBeLessThanOrEqual(100);
+        }
         expect(resident.x).toBeGreaterThanOrEqual(0);
-        expect(resident.x).toBeLessThan(80);
+        expect(resident.x).toBeLessThan(128);
         expect(resident.y).toBeGreaterThanOrEqual(0);
-        expect(resident.y).toBeLessThan(80);
+        expect(resident.y).toBeLessThan(128);
       }
     }
     const sampleActivities = new Set<string>();
@@ -473,6 +490,8 @@ describe("town-sim headless simulation lab", () => {
     const summaryText = formatSummary(summary);
     expect(summaryText).toContain("--- summary ---");
     expect(summaryText).toContain(`trace: ${traceA} samples=21`);
+    expect(summaryText).toContain("emotions (final avg/min/max):");
+    expect(formatDayLine(day)).toContain("emotions(obs avg)");
   }, 20000);
 
   it("writes a final sample when sampleEvery does not divide the day and supports zero animals", () => {
