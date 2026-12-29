@@ -1,4 +1,8 @@
-use super::{Body, FoxStats, deposit, herds};
+use super::{
+    Body, FoxStats, deposit,
+    herds::{Kind, RABBIT, VOLE},
+    predation::{Predation, Prey},
+};
 use crate::ecology::{EcologySave, Fox, MAX_SAFE, draw};
 use crate::terrain::Terrain;
 use bevy_ecs::prelude::{Component, Entity, World};
@@ -9,17 +13,41 @@ const DAILY_COST: u16 = 8;
 const MOVE_COST: u16 = 2;
 const BREED_ENERGY: u16 = 76;
 const CUB_SHARE: u16 = 2;
-const CAPACITY: Body = Body {
-    energy: 100,
-    nutrients: 12,
+
+// Measure territory food in half-rabbit units, including odd vole counts.
+const RABBIT_PREY: Prey = Prey {
+    herd: &RABBIT,
+    food_units: 2,
+    catch_base: 14,
+    catch_per_animal: 13,
+    grass_divisor: 6,
+};
+const VOLE_PREY: Prey = Prey {
+    herd: &VOLE,
+    food_units: 1,
+    catch_base: 18,
+    catch_per_animal: 10,
+    grass_divisor: 4,
+};
+const FOX_PREDATION: Predation = Predation {
+    diet: &[RABBIT_PREY, VOLE_PREY],
+    hunt_below: BREED_ENERGY,
+    capacity: Body {
+        energy: 100,
+        nutrients: 12,
+    },
+    energy_percent: 70,
+    nutrient_divisor: 2,
 };
 
 pub(super) fn founders(s: &mut EcologySave, t: &Terrain) {
+    // The initial map places foxes near rabbit colonies. Once the clock
+    // starts, every search for food uses the individual's full diet.
     let mut candidates: Vec<_> = t
         .land
         .iter()
         .copied()
-        .filter(|&i| s.cells[i][3] > 0 && s.cells[i][4] <= 20)
+        .filter(|&i| RABBIT.count(s, i) > 0 && s.cells[i][4] <= 20)
         .map(|i| (draw(s.seed ^ 0x43fb, 0, i), i))
         .collect();
     candidates.sort_unstable();
@@ -45,7 +73,7 @@ struct Individual {
 struct Location(usize);
 
 #[derive(Component)]
-struct Hunter {
+struct Upkeep {
     due: u16,
 }
 
@@ -116,14 +144,21 @@ impl Pack {
                     energy: u16::from(fox.energy),
                     nutrients: u16::from(fox.nutrients),
                 },
-                Hunter { due: DAILY_COST },
+                Upkeep { due: DAILY_COST },
+                FOX_PREDATION,
             ))
             .id();
         self.occupied[fox.cell] = Some(entity);
     }
 
-    pub(super) fn present(&self, i: usize) -> bool {
+    fn present(&self, i: usize) -> bool {
         self.occupied[i].is_some()
+    }
+
+    pub(super) fn threatens(&self, i: usize, species: Kind) -> bool {
+        self.occupied[i]
+            .and_then(|entity| self.world.get::<Predation>(entity))
+            .is_some_and(|predation| predation.threatens(species))
     }
 
     pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain) {
@@ -158,10 +193,10 @@ impl Pack {
         self.available.fill(false);
         let mut morning = self
             .world
-            .query::<(&mut Individual, &Location, &Body, &mut Hunter)>();
-        for (mut animal, location, body, mut hunter) in morning.iter_mut(&mut self.world) {
+            .query::<(&mut Individual, &Location, &Body, &mut Upkeep)>();
+        for (mut animal, location, body, mut upkeep) in morning.iter_mut(&mut self.world) {
             animal.age += 1;
-            hunter.due = DAILY_COST;
+            upkeep.due = DAILY_COST;
             self.available[location.0] = self.seek_mates
                 && (MATURE..LIFESPAN).contains(&animal.age)
                 && body.energy >= BREED_ENERGY + DAILY_COST + MOVE_COST
@@ -169,19 +204,25 @@ impl Pack {
                 && s.burn_age[location.0] != 1;
         }
 
-        let score = |i: usize| {
-            if s.burn_age[i] == 1 {
-                return -10_000;
-            }
-            5 * herds::food_twice(s, i) as i16 - i16::from(s.cells[i][4])
-        };
-        let mut movers = self.world.query::<(Entity, &Individual, &Location)>();
-        for (entity, animal, location) in movers.iter(&self.world) {
+        let mut movers = self
+            .world
+            .query::<(Entity, &Individual, &Location, &Predation)>();
+        for (entity, animal, location, predation) in movers.iter(&self.world) {
             if animal.age >= LIFESPAN {
                 continue;
             }
             let id = animal.id;
             let from = location.0;
+            let assess = |i: usize| {
+                let food = predation.food(s, i);
+                let score = if s.burn_age[i] == 1 {
+                    -10_000
+                } else {
+                    5 * food as i16 - i16::from(s.cells[i][4])
+                };
+                (score, food)
+            };
+            let (mut best_score, food_here) = assess(from);
             let near_mate = |i: usize| {
                 self.available[from]
                     && t.neighbours[i]
@@ -201,11 +242,13 @@ impl Pack {
                 if beside_mate && !candidate {
                     continue;
                 }
+                let (score, _) = assess(i);
                 if candidate != beside_mate
-                    || score(i) > score(best)
-                    || (best == from && herds::food_twice(s, best) == 0 && score(i) == score(best))
+                    || score > best_score
+                    || (best == from && food_here == 0 && score == best_score)
                 {
                     best = i;
+                    best_score = score;
                     beside_mate = candidate;
                 }
             }
@@ -226,7 +269,7 @@ impl Pack {
             self.occupied[location.0] = None;
             location.0 = i;
             self.occupied[i] = Some(entity);
-            self.world.get_mut::<Hunter>(entity).unwrap().due += MOVE_COST;
+            self.world.get_mut::<Upkeep>(entity).unwrap().due += MOVE_COST;
             s.events.fox_moves += 1;
         }
     }
@@ -235,23 +278,21 @@ impl Pack {
         self.survivors.clear();
         // Only one hunter occupies each cell. Its prey and carcass are local,
         // so query iteration order cannot affect another hunter's meal.
-        let mut hunters = self
-            .world
-            .query::<(Entity, &Individual, &Location, &Hunter, &mut Body)>();
-        for (entity, animal, location, hunter, mut body) in hunters.iter_mut(&mut self.world) {
+        let mut hunters = self.world.query::<(
+            Entity,
+            &Individual,
+            &Location,
+            &Predation,
+            &Upkeep,
+            &mut Body,
+        )>();
+        for (entity, animal, location, predation, upkeep, mut body) in
+            hunters.iter_mut(&mut self.world)
+        {
             let i = location.0;
-            let mut meal = Body::default();
-            if s.burn_age[i] != 1
-                && animal.age < LIFESPAN
-                && body.energy < BREED_ENERGY + hunter.due
-                && let Some(catch) = herds::hunt(s, i, animal.id)
-            {
+            if animal.age < LIFESPAN && predation.feed(s, i, animal.id, &mut body, upkeep.due) {
                 self.stats.hunts += 1;
-                meal = catch;
-                meal.energy = meal.edible_energy();
             }
-            let waste = body.digest(meal, CAPACITY, hunter.due, 2);
-            deposit(s, i, waste);
             if body.energy > 0 && animal.age < LIFESPAN {
                 self.survivors.push((animal.id, entity));
             } else {
@@ -288,12 +329,8 @@ impl Pack {
         }
     }
 
-    fn den(&self, s: &EcologySave, t: &Terrain, i: usize) -> Den {
-        if self.present(i)
-            || s.burn_age[i] != 0
-            || s.cells[i][4] > 10
-            || herds::food_twice(s, i) < 4
-        {
+    fn den(&self, s: &EcologySave, t: &Terrain, i: usize, predation: &Predation) -> Den {
+        if self.present(i) || s.burn_age[i] != 0 || s.cells[i][4] > 10 || predation.food(s, i) < 4 {
             return Den::Unusable;
         }
         // Count each reachable patch once within two land steps. Only
@@ -311,7 +348,7 @@ impl Pack {
         let mut food = 0;
         let mut mouths = 1;
         for j in territory {
-            food += herds::food_twice(s, j);
+            food += predation.food(s, j);
             mouths += u16::from(self.present(j));
         }
         if food >= mouths * 14 {
@@ -351,14 +388,18 @@ impl Pack {
                 continue;
             };
             let mut has_site = false;
-            let Some(&cell) = neighbours.iter().find(|&&j| match self.den(s, t, j) {
-                Den::Unusable => false,
-                Den::LowPrey => {
-                    has_site = true;
-                    false
-                }
-                Den::Suitable => true,
-            }) else {
+            let predation = self.world.get::<Predation>(entity).unwrap();
+            let Some(&cell) = neighbours
+                .iter()
+                .find(|&&j| match self.den(s, t, j, predation) {
+                    Den::Unusable => false,
+                    Den::LowPrey => {
+                        has_site = true;
+                        false
+                    }
+                    Den::Suitable => true,
+                })
+            else {
                 if has_site {
                     self.stats.low_prey += 1;
                 } else {
@@ -424,6 +465,121 @@ mod tests {
         let mut pack = Pack::new(&s);
         pack.advance(&mut s, &t);
         pack.stats
+    }
+
+    const VOLES_ONLY: Predation = Predation {
+        diet: &[VOLE_PREY],
+        ..FOX_PREDATION
+    };
+
+    fn with_diet(s: &EcologySave, predation: Predation) -> Pack {
+        let mut pack = Pack::new(s);
+        let entity = pack.occupied[0].unwrap();
+        pack.world.entity_mut(entity).insert(predation);
+        pack
+    }
+
+    #[test]
+    fn diet_drives_movement_den_food_and_which_herd_is_in_danger() {
+        let mut s = meadow(1, 1, 0);
+        s.cells[1][3] = 16;
+        s.rabbit_energy[1] = 480;
+        s.rabbit_nutrients[1] = 64;
+        s.voles[8] = 4;
+        s.vole_energy[8] = 72;
+        s.vole_nutrients[8] = 12;
+        let t = Terrain::new(&s.cells, s.cols);
+        let mut restricted = with_diet(&s, VOLES_ONLY);
+        assert!(!restricted.threatens(0, Kind::Rabbit));
+        assert!(restricted.threatens(0, Kind::Vole));
+        assert!(matches!(
+            restricted.den(&s, &t, 1, &VOLES_ONLY),
+            Den::Unusable
+        ));
+        assert!(matches!(
+            restricted.den(&s, &t, 8, &VOLES_ONLY),
+            Den::LowPrey
+        ));
+
+        let mut usual = Pack::new(&s);
+        assert!(matches!(
+            usual.den(&s, &t, 8, &FOX_PREDATION),
+            Den::Suitable
+        ));
+        let mut both = s.clone();
+        usual.advance(&mut both, &t);
+        restricted.advance(&mut s, &t);
+        assert_eq!(both.foxes[0].cell, 1);
+        assert_eq!(s.foxes[0].cell, 8);
+    }
+
+    #[test]
+    fn only_an_edible_herd_can_lose_a_member_and_fund_a_meal() {
+        // Seed 1 hits either target. A rabbit yields more expected energy.
+        let mut s = meadow(1, 1, 0);
+        s.cells[0][3] = 1;
+        s.rabbit_energy[0] = 30;
+        s.rabbit_nutrients[0] = 4;
+        s.voles[0] = 1;
+        s.vole_energy[0] = 18;
+        s.vole_nutrients[0] = 3;
+        s.foxes[0].energy = 60;
+        let t = Terrain::new(&s.cells, s.cols);
+        let mut both = s.clone();
+        Pack::new(&both).advance(&mut both, &t);
+        assert_eq!((both.events.kills, both.events.vole_kills), (1, 0));
+        assert_eq!((both.foxes[0].energy, both.foxes[0].nutrients), (73, 10));
+        assert_eq!(both.litter[0], 2);
+
+        let mut pack = with_diet(&s, VOLES_ONLY);
+        pack.advance(&mut s, &t);
+        assert_eq!((s.events.kills, s.events.vole_kills), (0, 1));
+        assert_eq!(
+            (s.voles[0], s.vole_energy[0], s.vole_nutrients[0]),
+            (0, 0, 0)
+        );
+        assert_eq!((s.foxes[0].energy, s.foxes[0].nutrients), (64, 9));
+        assert_eq!(s.litter[0], 2);
+
+        // No eligible prey left. Even the next hungry visitor gets nothing.
+        let mut visitor = Body {
+            energy: 60,
+            nutrients: 8,
+        };
+        assert!(!VOLES_ONLY.feed(&mut s, 0, 2, &mut visitor, DAILY_COST));
+        assert_eq!((visitor.energy, visitor.nutrients), (52, 8));
+        assert_eq!(
+            (s.cells[0][3], s.rabbit_energy[0], s.rabbit_nutrients[0]),
+            (1, 30, 4)
+        );
+        assert_eq!(s.litter[0], 2);
+    }
+
+    #[test]
+    fn tied_returns_use_diet_order_and_the_hunters_conversion_rate() {
+        // Twelve grass gives either prey a 25% catch chance at equal energy.
+        let mut initial = meadow(1, 1, 0);
+        initial.cells[0] = [40, 55, 12, 1, 0];
+        initial.rabbit_energy[0] = 18;
+        initial.rabbit_nutrients[0] = 4;
+        initial.voles[0] = 1;
+        initial.vole_energy[0] = 18;
+        initial.vole_nutrients[0] = 3;
+        initial.foxes[0].energy = 60;
+        let t = Terrain::new(&initial.cells, initial.cols);
+        let other = Predation {
+            diet: &[VOLE_PREY, RABBIT_PREY],
+            energy_percent: 50,
+            ..FOX_PREDATION
+        };
+        for (profile, expected) in [(FOX_PREDATION, (1, 0, 64)), (other, (0, 1, 61))] {
+            let mut s = initial.clone();
+            with_diet(&s, profile).advance(&mut s, &t);
+            assert_eq!(
+                (s.events.kills, s.events.vole_kills, s.foxes[0].energy),
+                expected
+            );
+        }
     }
 
     #[test]

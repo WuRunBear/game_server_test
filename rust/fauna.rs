@@ -3,6 +3,7 @@
 
 mod herds;
 mod hunters;
+mod predation;
 
 use crate::ecology::{EcologySave, draw};
 use crate::terrain::Terrain;
@@ -44,10 +45,6 @@ impl Body {
         let kept = (meal.nutrients / absorb_divisor).min(capacity.nutrients - self.nutrients);
         self.nutrients += kept;
         meal.nutrients - kept
-    }
-
-    fn edible_energy(self) -> u16 {
-        self.energy * 7 / 10
     }
 }
 

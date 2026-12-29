@@ -2,22 +2,20 @@ use super::{Body, deposit, hunters::Pack};
 use crate::ecology::{EcologySave, draw};
 use crate::terrain::{Terrain, suitability, vole_suitability};
 
-#[derive(Clone, Copy)]
-enum Kind {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
     Rabbit,
     Vole,
 }
 
-struct Species {
-    kind: Kind,
+pub(super) struct Species {
+    pub(super) kind: Kind,
+    habitat: fn(&EcologySave, &Terrain, usize) -> u8,
     capacity: Body,
     upkeep: u16,
     birth_cost: u16,
     nursery: u16,
     heads_per_grass: u16,
-    catch_base: u16,
-    catch_per_animal: u16,
-    grass_divisor: u16,
     risk: u16,
     crowding: u16,
     grass: u8,
@@ -26,8 +24,9 @@ struct Species {
     seed_offset: u32,
 }
 
-const RABBIT: Species = Species {
+pub(super) const RABBIT: Species = Species {
     kind: Kind::Rabbit,
+    habitat: suitability,
     capacity: Body {
         nutrients: 6,
         energy: 40,
@@ -36,9 +35,6 @@ const RABBIT: Species = Species {
     birth_cost: 8,
     nursery: 12,
     heads_per_grass: 1,
-    catch_base: 14,
-    catch_per_animal: 13,
-    grass_divisor: 6,
     risk: 3,
     crowding: 5,
     grass: 36,
@@ -47,8 +43,9 @@ const RABBIT: Species = Species {
     seed_offset: 0,
 };
 
-const VOLE: Species = Species {
+pub(super) const VOLE: Species = Species {
     kind: Kind::Vole,
+    habitat: vole_suitability,
     capacity: Body {
         nutrients: 4,
         energy: 24,
@@ -57,9 +54,6 @@ const VOLE: Species = Species {
     birth_cost: 5,
     nursery: 7,
     heads_per_grass: 2,
-    catch_base: 18,
-    catch_per_animal: 10,
-    grass_divisor: 4,
     risk: 4,
     crowding: 3,
     grass: 40,
@@ -68,10 +62,13 @@ const VOLE: Species = Species {
     seed_offset: 0x8be1,
 };
 
+// Stable order for splitting the last unit of grass and advancing the herds.
+const GRAZERS: [&Species; 2] = [&RABBIT, &VOLE];
+
 // Borrow the existing v8 population layers. There is no second copy of the
 // herds to synchronize with the land or rebuild after loading a save.
 impl Species {
-    fn count(&self, s: &EcologySave, i: usize) -> u16 {
+    pub(super) fn count(&self, s: &EcologySave, i: usize) -> u16 {
         u16::from(match self.kind {
             Kind::Rabbit => s.cells[i][3],
             Kind::Vole => s.voles[i],
@@ -132,6 +129,20 @@ impl Species {
         leaving
     }
 
+    pub(super) fn sample(&self, s: &EcologySave, i: usize) -> Option<(u16, Body)> {
+        let count = self.count(s, i);
+        (count > 0).then(|| (count, portion(self.body(s, i), count, 1)))
+    }
+
+    pub(super) fn capture(&self, s: &mut EcologySave, i: usize) -> Body {
+        let meal = self.remove(s, i, 1);
+        match self.kind {
+            Kind::Rabbit => s.events.kills += 1,
+            Kind::Vole => s.events.vole_kills += 1,
+        }
+        meal
+    }
+
     fn breed(&self, s: &mut EcologySave, i: usize, rating: u16, roll: u32) -> bool {
         let count = self.count(s, i);
         if !(2..100).contains(&count)
@@ -166,11 +177,11 @@ fn portion(body: Body, count: u16, n: u16) -> Body {
 }
 
 fn graze(s: &mut EcologySave, i: usize) {
-    let claims = [&RABBIT, &VOLE].map(|species| {
+    let claims = GRAZERS.map(|species| {
         let demand = species.count(s, i).div_ceil(species.heads_per_grass);
         (species, demand)
     });
-    let total = claims[0].1 + claims[1].1;
+    let total: u16 = claims.iter().map(|(_, demand)| demand).sum();
     if total == 0 {
         return;
     }
@@ -190,41 +201,6 @@ fn graze(s: &mut EcologySave, i: usize) {
             remainder %= total;
         }
     }
-}
-
-// Half-rabbit units keep a vole's weight exact even for odd counts.
-pub(super) fn food_twice(s: &EcologySave, i: usize) -> u16 {
-    2 * RABBIT.count(s, i) + VOLE.count(s, i)
-}
-
-// No prey means no attempt. A failed roll still counts as a hunt.
-pub(super) fn hunt(s: &mut EcologySave, i: usize, fox_id: u64) -> Option<Body> {
-    let [_, _, grass, _, water] = s.cells[i];
-    let cover = u16::from(water / 2 + s.canopy[i] / 12);
-    let mut best = None;
-    for species in [&RABBIT, &VOLE] {
-        let count = species.count(s, i);
-        if count == 0 {
-            continue;
-        }
-        let chance = (species.catch_base + species.catch_per_animal * count)
-            .min(90)
-            .saturating_sub(u16::from(grass) / species.grass_divisor + cover);
-        let meal = portion(species.body(s, i), count, 1);
-        let expected = chance * meal.edible_energy();
-        if best.is_none_or(|(_, _, value)| expected > value) {
-            best = Some((species, chance, expected));
-        }
-    }
-    let (species, chance, _) = best?;
-    if draw(s.seed ^ 0x37ab, s.day, fox_id as usize) % 100 < u32::from(chance) {
-        match species.kind {
-            Kind::Rabbit => s.events.kills += 1,
-            Kind::Vole => s.events.vole_kills += 1,
-        }
-        return Some(species.remove(s, i, 1));
-    }
-    Some(Body::default())
 }
 
 #[derive(Default, Clone, Copy)]
@@ -266,14 +242,17 @@ impl HerdDynamics {
         for &i in &t.land {
             graze(s, i);
         }
-        let rabbits = self.advance_species(s, t, pack, &RABBIT);
-        let voles = self.advance_species(s, t, pack, &VOLE);
-        s.events.births = rabbits.births;
-        s.events.deaths = rabbits.deaths;
-        s.events.moves = rabbits.moves;
-        s.events.vole_births = voles.births;
-        s.events.vole_deaths = voles.deaths;
-        s.events.vole_moves = voles.moves;
+        for species in GRAZERS {
+            let changes = self.advance_species(s, t, pack, species);
+            let e = &mut s.events;
+            let (births, deaths, moves) = match species.kind {
+                Kind::Rabbit => (&mut e.births, &mut e.deaths, &mut e.moves),
+                Kind::Vole => (&mut e.vole_births, &mut e.vole_deaths, &mut e.vole_moves),
+            };
+            *births = changes.births;
+            *deaths = changes.deaths;
+            *moves = changes.moves;
+        }
     }
 
     fn advance_species(
@@ -285,10 +264,7 @@ impl HerdDynamics {
     ) -> Changes {
         let mut changes = Changes::default();
         for &i in &t.land {
-            self.ratings[i] = match species.kind {
-                Kind::Rabbit => suitability(s, t, i),
-                Kind::Vole => vole_suitability(s, t, i),
-            };
+            self.ratings[i] = (species.habitat)(s, t, i);
             let count = species.count(s, i);
             if count == 0 {
                 continue;
@@ -315,7 +291,11 @@ impl HerdDynamics {
             }
             i16::from(self.ratings[j])
                 - (species.crowding * species.count(s, j)) as i16
-                - if pack.present(j) { 16 } else { 0 }
+                - if pack.threatens(j, species.kind) {
+                    16
+                } else {
+                    0
+                }
         };
         for &i in &t.land {
             let count = species.count(s, i);
