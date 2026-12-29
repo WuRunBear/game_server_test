@@ -45,6 +45,7 @@ import { restoreWorld, validateSnapshot } from "../persistence/snapshot.js";
 import type { WorldSnapshot } from "../persistence/types.js";
 import type { ClientConnection } from "./connection.js";
 import type { Authenticator } from "./auth.js";
+import { DEFAULT_AUTH_ROLES, canExecuteGameplayCommands, normalizeAuthRoles } from "./rbac.js";
 
 const DEFAULT_TICK_RATE = 20;
 const DEFAULT_VIEW_RADIUS = 32;
@@ -153,6 +154,7 @@ class SessionState {
     public entityId: EntityId | null,
     readonly connectedAtTick: number,
     readonly connection: ClientConnection,
+    readonly roles: readonly string[],
   ) {
     const state = this;
     this.view = {
@@ -637,6 +639,7 @@ export class WorldServer {
     }
 
     let requestedKey = message.participantKey;
+    let sessionRoles: readonly string[] = DEFAULT_AUTH_ROLES;
     if (this.authenticate !== undefined) {
       const authRequest = {
         connectionId: conn.id,
@@ -706,6 +709,23 @@ export class WorldServer {
         }
         requestedKey = override;
       }
+      const normalizedRoles = normalizeAuthRoles(authResult.roles);
+      if (normalizedRoles === null) {
+        this.logger.error("authentication returned invalid roles", {
+          connectionId: conn.id,
+        });
+        this.recordAudit({
+          actor: "anonymous",
+          action: "auth.error",
+          outcome: "error",
+          target: conn.id,
+          details: { connectionId: conn.id, reason: "invalid_roles" },
+        });
+        this.sendMessage(conn, { type: "reject", reason: "auth_error" });
+        this.closeConnection(conn);
+        return;
+      }
+      sessionRoles = normalizedRoles;
       this.recordAudit({
         actor: requestedKey ?? "anonymous",
         action: "auth.success",
@@ -714,6 +734,7 @@ export class WorldServer {
         details: {
           connectionId: conn.id,
           ...(requestedKey !== undefined ? { participantKey: requestedKey } : {}),
+          roles: [...sessionRoles],
         },
       });
     }
@@ -753,6 +774,7 @@ export class WorldServer {
       boundEntity ?? null,
       this.world.tick,
       conn,
+      sessionRoles,
     );
     connectionState.sessionId = sessionId;
     this.sessions.set(sessionId, session);
@@ -807,6 +829,7 @@ export class WorldServer {
         participantKey,
         sessionId,
         entityId: session.entityId,
+        roles: [...session.roles],
       },
     });
   }
@@ -827,6 +850,39 @@ export class WorldServer {
           ok: false,
           error: "rate_limited",
           tick: this.world.tick,
+        });
+      }
+      return;
+    }
+    if (!canExecuteGameplayCommands(session.roles)) {
+      this.recordAudit({
+        actor: session.participantKey,
+        action: "connection.forbidden",
+        outcome: "failure",
+        target: session.sessionId,
+        details: {
+          connectionId: session.connection.id,
+          sessionId: session.sessionId,
+          participantKey: session.participantKey,
+          command: message.name,
+          roles: [...session.roles],
+          reason: "forbidden",
+        },
+      });
+      if (message.requestId !== undefined) {
+        this.sendMessage(session.connection, {
+          type: "commandResult",
+          requestId: message.requestId,
+          name: message.name,
+          ok: false,
+          error: "forbidden",
+          tick: this.world.tick,
+        });
+      } else {
+        this.sendMessage(session.connection, {
+          type: "error",
+          code: "forbidden",
+          message: `Role lacks permission to run command "${message.name}"`,
         });
       }
       return;

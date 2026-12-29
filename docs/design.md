@@ -60,6 +60,9 @@ Every tick has a fixed `dtMs = 1000 / tickRate` (default tickRate 20).
 2. Drain queued client commands in arrival order and call matching handlers.
    - Each participant may queue at most `maxCommandsPerTick` (default 8)
      commands between steps; excess commands are dropped (logged).
+   - Role authorization happens at receipt after envelope validation and rate
+     limiting; forbidden commands are never queued or passed to handlers (see
+     RBAC below).
    - Unknown command names send `error {code:"unknown_command"}` to that session.
    - A throwing handler is logged; the tick continues.
 3. Run `game.systems` in declared order. A throwing system is logged; remaining
@@ -77,10 +80,12 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
   absent the server generates a guest key and returns it in `welcome`. If the
   server has an `authenticate` hook configured, it validates `hello.token`
   before the duplicate-key/guest steps and may supply the participant identity
-  itself (`participantKey` override); failure closes with `reject`.
+  itself (`participantKey` override) and roles (`roles`, defaulting to
+  `["player"]`); failure closes with `reject`.
 - Duplicate active participant key → `reject {reason:"participant_online"}`.
 - On accepted join:
-  1. A session is allocated (`sessionId`, `participantKey`, `connectedAtTick`).
+  1. A session is allocated (`sessionId`, `participantKey`, `connectedAtTick`,
+     plus the resolved roles stored server-side).
   2. If the world already has an entity whose `ownerKey === participantKey`
      (e.g. persisted before a restart), it is bound automatically.
   3. `game.onJoin(ctx, session)` runs. The game may create/spawn an entity and
@@ -92,6 +97,58 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
   stays in the world and is rebound on the next join with the same key.
 - If a bound entity is destroyed during a tick, the session becomes unbound
   (`entityId = null`); the game can spawn a replacement and bind it.
+
+## RBAC and permissions
+
+- **Roles**: accounts and `AuthResult.roles` carry role strings. Standard roles
+  are `player`, `observer` and `admin`; `AccountService` defaults new accounts
+  to `["player"]`. Unknown/custom roles remain valid account labels but grant no
+  implicit permissions.
+- **Auth resolution**: `WorldServer` resolves a session's roles during `hello`.
+  `createAccountAuthenticator` returns the verified, enabled account's roles;
+  `createTokenAuthenticator` and open-guest joins omit roles and therefore
+  default to `["player"]`, preserving existing `AUTH_TOKEN`/guest behavior.
+  Authenticator roles are validated (non-empty array, at most 64 entries, each
+  matching `[A-Za-z0-9_-]{1,32}`), copied and deduped; malformed role data
+  rejects the handshake with `reject {reason:"auth_error"}` and audit
+  `auth.error` reason `invalid_roles`. Disabled accounts fail verification and
+  are rejected `unauthorized`. `hello` has no role field, so clients cannot
+  supply roles or escalate privileges; roles come only from the trusted
+  authenticator/account store. Reconnecting re-authenticates and resolves the
+  account's roles again.
+- **Multiple roles**: permissions are combined by union (for example `observer`
+  + `player` may execute commands; `observer` + `admin` may execute commands
+  and use ops admin routes).
+- **Enforcement order**: frame/schema validation → per-tick command rate limit
+  (`maxCommandsPerTick`) → role authorization → queue/execute on the next tick.
+  Roles are stored on the session and checked by the kernel without
+  game-specific command names.
+
+| Role | Join / receive state + events | Execute gameplay `command` | Ops admin routes (with `ADMIN_TOKEN` configured) |
+| --- | --- | --- | --- |
+| `player` | yes | yes | no (`403 forbidden`) |
+| `observer` | yes (read-only) | no (`forbidden`) | no (`403 forbidden`) |
+| `admin` | yes | yes (includes player) | yes (account bearer token) |
+| custom / unknown | yes | no (`forbidden`) | no (`403 forbidden`) |
+
+- **Forbidden commands**: never queued and never invoke game handlers (no world
+  mutation from the attempt); state/events keep flowing to the session and the
+  connection stays open. With `requestId` the server immediately sends
+  `commandResult {ok:false, error:"forbidden", tick:<current tick>}`; without a
+  `requestId` it sends the legacy non-fatal `error {code:"forbidden"}` frame.
+  Each rejection records `connection.forbidden` in the audit log (connection,
+  session, participant, command name, roles; no payload or secrets).
+- **Ops admin auth**: admin routes are disabled (`503 admin_disabled`) unless
+  `ADMIN_TOKEN` is configured. When enabled, a Bearer token is accepted if it
+  matches `ADMIN_TOKEN` in constant time **or** verifies via the configured
+  `AccountService` as an enabled account carrying role `admin`. Valid account
+  tokens lacking `admin` (`player`, `observer`, custom) get `403 forbidden`;
+  missing/invalid/disabled credentials get `401 unauthorized` with
+  `WWW-Authenticate: Bearer`. Failed authorization records `admin.auth` failure
+  with reason `unauthorized`, `forbidden` or `admin_disabled`, never the token.
+  Account tokens do not enable admin routes when `ADMIN_TOKEN` is unset/empty.
+  The shared `AccountService` is already passed to `OpsServer` in both
+  single-world and multi-world modes in `src/main.ts`.
 
 ## Visibility, interest and state sync
 
@@ -253,11 +310,14 @@ strings).
 
 - **Authentication hook**: `WorldServerOptions.authenticate` receives
   `{connectionId, token?, participantKey?}` on `hello` and returns
-  `{ok:true, participantKey?}` or `{ok:false, reason}`; dependency-free helper
-  `createTokenAuthenticator(expectedToken)` compares a shared token in constant
-  time. Failures send `reject {reason: "unauthorized" | <reason>}` (or
-  `auth_error` when the hook throws) and close; tokens are never logged. The
-  entrypoint exposes this as `AUTH_TOKEN`; when unset, `token` is ignored.
+  `{ok:true, participantKey?, roles?}` or `{ok:false, reason}`; omitted roles
+  default to `["player"]` and malformed roles fail with `auth_error`.
+  Dependency-free helper `createTokenAuthenticator(expectedToken)` compares a
+  shared token in constant time (default player role). Failures send
+  `reject {reason: "unauthorized" | <reason>}` (or `auth_error` when the hook
+  throws/returns an invalid identity or roles) and close; tokens are never
+  logged. The entrypoint exposes this as `AUTH_TOKEN`; when unset, `token` is
+  ignored.
 - **Persistent accounts** (`src/server/accounts.ts`, enabled by
   `ACCOUNTS_FILE`): `AccountService` stores accounts `{name, roles, disabled,
   createdAt, tokenHash}` in an atomically written JSON file (optional in-memory
@@ -265,20 +325,21 @@ strings).
   save failure. Tokens are 32 random bytes (base64url), returned once on
   `createAccount`/`rotateToken`, and only their SHA-256 hash is stored.
   `verifyToken` rejects unknown/disabled accounts; `createAccountAuthenticator`
-  maps a valid token to `participantKey = account.name`. Ops admin routes (same
-  `ADMIN_TOKEN` auth) manage accounts: `GET/POST /admin/accounts`,
+  maps a valid token to `participantKey = account.name` and
+  `roles = account.roles`. Ops admin routes (`ADMIN_TOKEN` or admin-role account
+  bearer token) manage accounts: `GET/POST /admin/accounts`,
   `POST /admin/accounts/<name>/rotate|disable|enable`,
   `DELETE /admin/accounts/<name>`; creation/rotation return the token once,
   listings never expose hashes. `ACCOUNTS_FILE` takes precedence over
   `AUTH_TOKEN` (warning logged); single-world and multi-world hosts share the
   same account service.
-- **Command acknowledgements**: commands may carry `requestId` (1..64 chars).
+- **Command acknowledgements / RBAC**: commands may carry `requestId` (1..64 chars).
   Each such command produces exactly one `commandResult {requestId, name, ok,
   error?, tick}`: `ok:true` on dispatch, or `ok:false` with `error` one of
-  `rate_limited`, `unknown_command`, `handler_error`. Commands without
-  `requestId` keep the legacy v1 behavior (no result; `error` on unknown
-  command). `ok:true` confirms dispatch only; gameplay outcome remains in events
-  and state.
+  `rate_limited`, `unknown_command`, `handler_error`, `forbidden`. Commands
+  without `requestId` keep the legacy v1 behavior (no result; `error` on
+  unknown/forbidden command). `ok:true` confirms dispatch only; gameplay
+  outcome remains in events and state.
 
 ## Operations and connection hardening
 
@@ -301,13 +362,16 @@ strings).
     `GET /worlds`, `GET /worlds/<id>/health`, `GET /metrics` (single unlabeled
     series; multi-world labeled per `world_id`/`game_id` plus `pws_worlds_total`),
     `pws_uptime_seconds`.
-  - Admin (Bearer `ADMIN_TOKEN`, constant-time compare; no token configured →
-    `503 admin_disabled`): `GET /status`; `POST /admin/save` (single host or all
-    worlds in multi-world); `POST /admin/save-all`; `GET /worlds/<id>/status`;
-    `POST /worlds/<id>/admin/save`; `POST /admin/kick` and
-    `POST /worlds/<id>/admin/kick` (`{sessionId?|participantKey?, worldId?,
-    reason?}` JSON body); `GET /admin/audit` (recent audit entries, see
-    Observability and audit below).
+  - Admin (Bearer `ADMIN_TOKEN` matched in constant time, or an enabled
+    `AccountService` account bearer with role `admin`; no `ADMIN_TOKEN`
+    configured → `503 admin_disabled`): `GET /status`; `POST /admin/save`
+    (single host or all worlds in multi-world); `POST /admin/save-all`;
+    `GET /worlds/<id>/status`; `POST /worlds/<id>/admin/save`;
+    `POST /admin/kick` and `POST /worlds/<id>/admin/kick`
+    (`{sessionId?|participantKey?, worldId?, reason?}` JSON body);
+    `GET /admin/audit` (recent audit entries, see Observability and audit
+    below). Non-admin account tokens get `403 forbidden`; invalid/disabled
+    credentials get `401 unauthorized`.
   - `WorldServer.kickSession(sessionId, reason?)` /
     `kickParticipant(participantKey, reason?)` run `onLeave` once, drop queued
     commands/events, detach the session/connection, close with WebSocket code
@@ -424,18 +488,20 @@ strings).
 - Audited actions:
   - `WorldServer`: `auth.success`, `auth.failure`, `auth.error`,
     `session.join`, `session.reject` (protocol mismatch, duplicate online,
-    join failure), `connection.flood`;
+    join failure), `connection.flood`, `connection.forbidden` (command name
+    and roles, never payloads/tokens);
   - `OpsServer` admin mutations: `admin.save`, `admin.save-all`,
     `admin.kick`, `admin.account.create`, `admin.account.rotate`,
     `admin.account.disable`, `admin.account.enable`, `admin.account.delete`
     (each with success/failure/error outcome and error code, never returned
     tokens); failed admin authorization records `admin.auth` failure with
-    method/path and reason (`unauthorized` / `admin_disabled`), never the
-    Authorization header. Read-only status/account-list/audit GETs are not
-    audited.
-- Admin endpoint `GET /admin/audit?limit=N` (same `ADMIN_TOKEN` bearer auth as
-  other admin routes; `503 admin_disabled` when unset, `401 unauthorized` on
-  bad/missing token, `405` for non-GET before auth): `limit` must be a
+    method/path and reason (`unauthorized` / `forbidden` / `admin_disabled`),
+    never the Authorization header or token. Read-only status/account-list/audit
+    GETs are not audited.
+- Admin endpoint `GET /admin/audit?limit=N` (same admin bearer auth as other
+  admin routes: `ADMIN_TOKEN` or admin-role account token; `503 admin_disabled`
+  when `ADMIN_TOKEN` unset, `401 unauthorized` / `403 forbidden`, `405` for
+  non-GET before auth): `limit` must be a
   positive integer (invalid -> `400 invalid_request`; otherwise sliced to the
   retained count). Response (no-store JSON):
   `{entries: AuditEntry[], capacity, size, total}` with newest entries first.
@@ -507,9 +573,9 @@ after rejection/disconnect. See `docs/agent-mcp.md`.
 
 - No client prediction / lag compensation; no binary encoding; no Udp/WebRTC.
 - Accounts are local file-backed (`AccountService`, opt-in via `ACCOUNTS_FILE`)
-  with role strings but no built-in role-based authorization policies,
-  OAuth/SSO or password login; TLS termination remains a deployment/proxy
-  concern.
+  with built-in RBAC for gameplay commands (`player`/`observer`/`admin`) and
+  ops admin routes, but no OAuth/SSO or password login; TLS termination remains
+  a deployment/proxy concern.
 - No multi-process sharding; one process can host multiple worlds via
   `WorldManager`/`WorldGateway`, but each `WorldHost` is still a single-process
   world instance and there is no cross-process handoff/sharding.

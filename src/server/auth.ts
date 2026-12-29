@@ -9,7 +9,18 @@ export interface AuthRequest {
   participantKey?: string;
 }
 
-export type AuthResult = { ok: true; participantKey?: string } | { ok: false; reason: string };
+export type AuthResult =
+  | {
+      ok: true;
+      participantKey?: string;
+      /**
+       * Roles granted to the session. Omitted defaults to `["player"]`;
+       * WorldServer validates/dedupes supplied values and rejects malformed
+       * role data with `auth_error`.
+       */
+      roles?: string[];
+    }
+  | { ok: false; reason: string };
 
 export type Authenticator = (request: AuthRequest) => AuthResult;
 

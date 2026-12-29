@@ -31,6 +31,7 @@ export const PROTOCOL_MANIFEST = {
     rate_limited: "The participant queued too many commands between ticks.",
     unknown_command: "No command with this name is registered by the game.",
     handler_error: "The command handler threw an error.",
+    forbidden: "The session's roles do not permit executing gameplay commands.",
   },
 
   limits: {

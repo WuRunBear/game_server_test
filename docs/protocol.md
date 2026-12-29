@@ -90,17 +90,24 @@ Handshake rules:
    (`2`), the server sends `reject {reason: "protocol_mismatch"}` and closes.
 4. If the server has an authentication hook configured (`AUTH_TOKEN` in the
    reference entrypoint, or a custom `authenticate` hook in code), it validates
-   `hello.token` (and optionally overrides the participant identity). Missing or
-   invalid credentials produce `reject {reason: "unauthorized"}` (or a custom
-   reason) and close; a throwing hook produces `reject {reason: "auth_error"}`
-   and close. When no hook is configured, `hello.token` is ignored.
+   `hello.token` (and optionally overrides the participant identity and grants
+   roles). Missing or invalid credentials produce `reject {reason: "unauthorized"}`
+   (or a custom reason) and close; a throwing hook, an invalid identity or
+   malformed role data produces `reject {reason: "auth_error"}` and close. The
+   hook's optional `roles` default to `["player"]` when omitted; standard roles
+   are `player`, `observer` and `admin`, and role permissions are enforced
+   server-side (for example `observer` may join and receive state/events but
+   gameplay commands are rejected with `forbidden`). `hello` has no client role
+   field. When no hook is configured, `hello.token` is ignored and the session
+   is a `player`.
 5. If `hello.participantKey` matches an already-active participant session, the
    server sends `reject {reason: "participant_online"}` and closes.
 6. If the participant identity was omitted (and not supplied by the auth hook),
    the server generates a guest key and returns it in `welcome.participantKey`.
    The key format is opaque; store it if you want to resume later.
 7. On acceptance the server allocates a session (`sessionId`, `participantKey`,
-   `connectedAtTick`). If the world already contains an entity whose `ownerKey`
+   `connectedAtTick` and its resolved roles, stored server-side). If the world
+   already contains an entity whose `ownerKey`
    equals the `participantKey` (for example from a saved world or a previous
    connection), that entity is bound to the session automatically.
 8. The game's join hook runs. It may create and bind an entity for the session.
@@ -138,8 +145,10 @@ hook.
   enables a shared join token when `AUTH_TOKEN` is set; clients then send
   `hello.token`. Authentication is a deployment/application concern: custom
   servers may plug arbitrary credential verification into the auth hook and may
-  override the participant identity it returns. `participantKey` itself remains
-  an identity/resume key, not a credential.
+  override the participant identity and roles it returns (omitted roles default
+  to `["player"]`; `observer` is read-only; `admin` includes player commands and
+  ops admin routes). `participantKey` itself remains an identity/resume key, not
+  a credential.
 
 ---
 
@@ -243,6 +252,14 @@ Command processing rules:
 - On each tick, queued commands for each participant are drained in arrival
   order and passed to the matching handler. They take effect before the tick's
   systems run and are observed in that tick's state sync.
+- Role authorization happens after schema validation and the per-tick rate
+  limit, before a command is queued: sessions whose roles do not grant gameplay
+  commands (for example `observer` or an unknown/custom role) are forbidden.
+  Forbidden commands never reach game handlers and do not mutate world state.
+  With a `requestId` the server immediately sends
+  `commandResult {ok: false, error: "forbidden"}`; without a `requestId` it sends
+  the legacy non-fatal `error {code: "forbidden"}` frame. The connection stays
+  open, and state/events continue to be delivered.
 - Unknown command names: with a `requestId` the server sends
   `commandResult {ok: false, error: "unknown_command"}` (no legacy `error`
   frame); without a `requestId` it sends the legacy `error {code: "unknown_command"}`.
@@ -535,8 +552,8 @@ is produced per such command, matching the `requestId` and `name`.
 | `requestId` | string  | yes      | The `requestId` sent with the command. |
 | `name`      | string  | yes      | The command name sent with the command. |
 | `ok`        | boolean | yes      | `true` when the handler was invoked and returned normally; `false` otherwise. |
-| `error`     | string  | no       | Stable error code when `ok` is `false`: `rate_limited`, `unknown_command`, or `handler_error`. Omitted when `ok` is `true`. |
-| `tick`      | integer | yes      | World tick at which the command was handled (or, for `rate_limited`, the current tick when dropped). |
+| `error`     | string  | no       | Stable error code when `ok` is `false`: `rate_limited`, `unknown_command`, `handler_error`, or `forbidden`. Omitted when `ok` is `true`. |
+| `tick`      | integer | yes      | World tick at which the command was handled (or, for `rate_limited` or `forbidden`, the current tick when rejected at receipt). |
 
 `ok: true` only confirms dispatch; gameplay outcomes are still communicated via
 `state` updates and `events` (for example `notice`, `gather`, `craft`).
@@ -547,6 +564,10 @@ is produced per such command, matching the `requestId` and `name`.
 
 ```json
 { "type": "commandResult", "requestId": "r43", "name": "craft", "ok": false, "error": "rate_limited", "tick": 128 }
+```
+
+```json
+{ "type": "commandResult", "requestId": "r44", "name": "craft", "ok": false, "error": "forbidden", "tick": 128 }
 ```
 
 #### `pong`
@@ -584,6 +605,7 @@ Protocol or command error report.
 | `not_joined`         | A `command` (any non-`hello`, non-`ping` message) arrives before the connection completed `hello`/`welcome`. | Server sends `error`, then closes the connection. |
 | `already_joined`     | A second `hello` arrives on a connection that is already joined. | Connection **stays open** and joined; the duplicate `hello` is ignored. |
 | `unknown_command`    | A `command` without a `requestId` names a command the game has not registered. Sent while processing the command queue on a tick. | Connection **stays open**; the command is ignored. With a `requestId`, `commandResult {ok:false, error:"unknown_command"}` is sent instead of `error`. |
+| `forbidden`          | A `command` without a `requestId` came from a session whose roles lack gameplay command permission (for example `observer` or an unknown/custom role). Sent immediately after rate-limit checks. | Connection **stays open**; the command is ignored and state/events continue. With a `requestId`, `commandResult {ok:false, error:"forbidden"}` is sent instead of `error`. |
 
 Notes:
 
@@ -599,8 +621,8 @@ Notes:
   close code (`1009`); otherwise the close code/reason is implementation-defined
   — rely on `error.code` (or `reject.reason`).
 - `reject` (handshake refusal) is likewise followed by connection close.
-- Non-fatal errors are `unknown_command` and `already_joined`: the connection
-  remains open (and, for `already_joined`, remains joined).
+- Non-fatal errors are `unknown_command`, `forbidden` and `already_joined`: the
+  connection remains open (and, for `already_joined`, remains joined).
 - A client receiving `invalid_message`, `message_too_large`, or `not_joined`
   should not retry the same frame blindly; it indicates a bug or protocol
   mismatch and the connection is being closed.
@@ -656,7 +678,8 @@ Notes:
   1. Tick counter advances.
   2. Queued client commands are drained per participant in arrival order and
      dispatched to game handlers (up to `maxCommandsPerTick`, default 8, per
-     participant between steps).
+     participant between steps). Forbidden commands are rejected on receipt
+     before queueing (see command processing rules).
   3. Game systems run in declared order.
   4. Sync phase: sessions whose bound entity vanished are unbound, replicated
      wire states are rebuilt, per-session visibility/deltas are computed, and
@@ -822,6 +845,10 @@ event with payload `{entityId, value}` where `value` is the player's new score.
 - Sending a command with an unregistered name while joined:
   `error {code: "unknown_command"}`; connection remains open and the session
   keeps receiving `state` messages.
+- Sending a command without `requestId` as an `observer` (or unknown role):
+  `error {code: "forbidden"}`; connection remains open, the command is not
+  executed, and `state`/`events` continue normally. With `requestId` the reply is
+  `commandResult {ok:false, error:"forbidden"}`.
 - Sending a valid `ping` at any time (joined or not) returns `pong`; it never
   closes the connection.
 

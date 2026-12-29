@@ -162,6 +162,7 @@ const COMMAND_ERROR_TEXT := {
 	"rate_limited": "操作过快，请稍后再试",
 	"unknown_command": "服务器不支持该操作",
 	"handler_error": "服务器执行操作失败",
+	"forbidden": "当前角色无权执行该操作",
 }
 const MOVE_BY_KEY := {
 	KEY_W: Vector2(0, -1),

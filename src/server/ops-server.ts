@@ -7,7 +7,9 @@
  * - GET /worlds/<id>/health     JSON per-world liveness summary
  * - GET /metrics                Prometheus text exposition format
  *
- * Admin endpoints (disabled unless an adminToken is configured):
+ * Admin endpoints (disabled unless an adminToken is configured; Bearer auth
+ * accepts either the configured adminToken in constant time or an enabled
+ * AccountService account token carrying the `admin` role):
  * - GET  /status                       JSON detailed status + sessions (Bearer auth)
  * - POST /admin/save                   Flush snapshot(s) (Bearer auth)
  * - POST /admin/save-all               Flush all worlds (Bearer auth)
@@ -45,6 +47,7 @@ import {
   type AccountService,
 } from "./accounts.js";
 import type { WorldHost } from "./host.js";
+import { hasAdminRole } from "./rbac.js";
 import type { ManagedWorldStatus, WorldManager } from "./world-manager.js";
 
 interface HostTimingSnapshot {
@@ -63,7 +66,11 @@ export interface OpsServerOptions {
   bindHost?: string;
   /** Bearer token enabling admin endpoints; absent or empty disables them. */
   adminToken?: string;
-  /** Optional account service enabling /admin/accounts management endpoints. */
+  /**
+   * Optional account service enabling /admin/accounts management endpoints and
+   * admin-role account bearer auth on admin routes (requires adminToken to be
+   * configured; absent/empty adminToken still disables all admin routes).
+   */
   accounts?: AccountService;
   /**
    * Optional shared structured audit log. Defaults to the host/manager audit
@@ -442,6 +449,7 @@ export class OpsServer {
         typeof candidate.listAccounts !== "function" ||
         typeof candidate.createAccount !== "function" ||
         typeof candidate.rotateToken !== "function" ||
+        typeof candidate.verifyToken !== "function" ||
         typeof candidate.setDisabled !== "function" ||
         typeof candidate.deleteAccount !== "function"
       ) {
@@ -865,17 +873,32 @@ export class OpsServer {
       sendJson(res, 503, { error: "admin_disabled" });
       return false;
     }
-    if (!this.isAuthorized(req.headers.authorization, this.adminToken)) {
-      this.recordAudit({
-        actor: "anonymous",
-        action: "admin.auth",
-        outcome: "failure",
-        details: { method: req.method ?? "", path: pathname, reason: "unauthorized" },
-      });
-      sendJson(res, 401, { error: "unauthorized" }, { "WWW-Authenticate": "Bearer" });
-      return false;
+    const bearer = this.parseBearerToken(req.headers.authorization);
+    if (bearer !== undefined) {
+      if (this.matchesAdminToken(bearer, this.adminToken)) return true;
+      if (this.accounts !== undefined) {
+        const account = this.accounts.verifyToken(bearer);
+        if (account !== null) {
+          if (hasAdminRole(account.roles)) return true;
+          this.recordAudit({
+            actor: "anonymous",
+            action: "admin.auth",
+            outcome: "failure",
+            details: { method: req.method ?? "", path: pathname, reason: "forbidden" },
+          });
+          sendJson(res, 403, { error: "forbidden" });
+          return false;
+        }
+      }
     }
-    return true;
+    this.recordAudit({
+      actor: "anonymous",
+      action: "admin.auth",
+      outcome: "failure",
+      details: { method: req.method ?? "", path: pathname, reason: "unauthorized" },
+    });
+    sendJson(res, 401, { error: "unauthorized" }, { "WWW-Authenticate": "Bearer" });
+    return false;
   }
 
   private recordAudit(input: AuditInput): void {
@@ -928,14 +951,18 @@ export class OpsServer {
     });
   }
 
-  private isAuthorized(header: string | string[] | undefined, expectedToken: string): boolean {
-    if (typeof header !== "string") return false;
+  private parseBearerToken(header: string | string[] | undefined): string | undefined {
+    if (typeof header !== "string") return undefined;
     const space = header.indexOf(" ");
-    if (space <= 0) return false;
+    if (space <= 0) return undefined;
     const scheme = header.slice(0, space);
-    if (scheme.toLowerCase() !== "bearer") return false;
+    if (scheme.toLowerCase() !== "bearer") return undefined;
     const provided = header.slice(space + 1);
-    if (provided.length === 0) return false;
+    if (provided.length === 0) return undefined;
+    return provided;
+  }
+
+  private matchesAdminToken(provided: string, expectedToken: string): boolean {
     // Hash both sides so the comparison is constant-time regardless of length.
     const expectedDigest = createHash("sha256").update(expectedToken, UTF8).digest();
     const providedDigest = createHash("sha256").update(provided, UTF8).digest();

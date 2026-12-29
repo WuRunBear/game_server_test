@@ -213,7 +213,7 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin
 # Also: /enable, DELETE /admin/accounts/<name>
 ```
 
-Account tokens are returned once on create/rotate (only hashes are stored); clients send them as `hello.token`, which authenticates as `participantKey = account name` (with roles exposed server-side).
+Account tokens are returned once on create/rotate (only hashes are stored); clients send them as `hello.token`, which authenticates as `participantKey = account name`. Account roles enforce kernel RBAC: `player` joins and executes gameplay commands, `observer` is read-only (commands rejected with `commandResult` error `forbidden`), `admin` includes player rights and — once `ADMIN_TOKEN` is configured — can also call ops admin routes with the account token; custom roles grant no implicit permissions. Tokens/roles are never logged; failed/forbidden actions are recorded in the audit log. See `docs/design.md` §RBAC and permissions.
 
 Kernel observability: `/status` reports per-system tick timings (`systemTimings`) and tick summaries (`tickTiming`); `/metrics` exports `pws_tick_*`/`pws_system_*_ms` series and `pws_slow_ticks_total`; ticks above `SLOW_TICK_MS` (default 50, warning cooldown `SLOW_TICK_COOLDOWN_MS`, top systems `SLOW_TICK_TOP_SYSTEMS`) emit a throttled structured `slow tick` warning. Security/ops actions (auth, joins/floods, admin saves/kicks/account changes) are recorded in a bounded redacted audit ring buffer with structured `audit` logs, readable via `GET /admin/audit`. See `docs/design.md` §Observability and audit.
 

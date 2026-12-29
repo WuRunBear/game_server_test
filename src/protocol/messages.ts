@@ -161,7 +161,7 @@ export interface CommandResultMessage {
   requestId: string;
   name: string;
   ok: boolean;
-  /** Stable error code when ok=false: "rate_limited" | "unknown_command" | "handler_error" (string). Omitted when ok=true. */
+  /** Stable error code when ok=false: "rate_limited" | "unknown_command" | "handler_error" | "forbidden" (string). Omitted when ok=true. */
   error?: string;
   /** World tick at which the command was handled (or dropped, for rate_limited). */
   tick: number;

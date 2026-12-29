@@ -64,8 +64,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 - [x] **3.1 Observability & audit** — per-system tick timing, slow-tick/query traces, metrics
       endpoint, audit log for admin/account/security actions (`TickMetrics`, `AuditLog`,
       `/metrics` timing series, `GET /admin/audit`, `SLOW_TICK_*`).
-- [ ] **3.2 RBAC** — roles (player/observer/admin) with scoped tokens/permissions across
-      commands, joins and ops routes.
+- [x] **3.2 RBAC** — roles (`player`/`observer`/`admin`; custom roles no implicit perms),
+      account authenticator returns roles, observer commands rejected with `forbidden`,
+      admin account tokens accepted on ops routes (when `ADMIN_TOKEN` configured),
+      audit-logged; manifest/SDK error code `forbidden`.
 - [ ] **3.3 Incremental/async persistence** — background snapshot writes with atomic swap,
       snapshot compression, versioned migrations, crash-recovery tests.
 - [ ] **3.4 Multi-process / sharding** — world hosting across processes, cross-world gateway

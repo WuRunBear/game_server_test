@@ -462,6 +462,14 @@ describe("encodeServerMessage", () => {
         error: "handler_error",
         tick: 5,
       },
+      {
+        type: "commandResult",
+        requestId: "req-5",
+        name: "move",
+        ok: false,
+        error: "forbidden",
+        tick: 6,
+      },
     ];
     for (const failure of failures) {
       expect(JSON.parse(encodeServerMessage(failure))).toEqual(failure);

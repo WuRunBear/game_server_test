@@ -11,7 +11,9 @@ pnpm sdk:check   # fail if any generated SDK/example copy is stale (CI/test)
 
 The generator reads protocol constants from `src/protocol/messages.ts` through
 `src/protocol/manifest.ts`, so protocol version, limits, message names, reject
-reasons and command error codes stay in one place.
+reasons and command error codes stay in one place. Command error codes include
+`rate_limited`, `unknown_command`, `handler_error` and the RBAC-denied
+`forbidden` code.
 
 ## TypeScript (`sdk/ts/`)
 

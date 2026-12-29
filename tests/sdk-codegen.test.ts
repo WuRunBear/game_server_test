@@ -45,6 +45,7 @@ describe("protocol manifest", () => {
       "rate_limited",
       "unknown_command",
       "handler_error",
+      "forbidden",
     ]);
     expect(PROTOCOL_MANIFEST.limits).toEqual({
       participantKeyMin: 1,
@@ -116,6 +117,7 @@ describe("SDK code generation", () => {
     expect(gdProtocol).toContain('const MESSAGE_COMMAND_RESULT := "commandResult"');
     expect(gdProtocol).toContain('const REJECT_PROTOCOL_MISMATCH := "protocol_mismatch"');
     expect(gdProtocol).toContain('const ERROR_UNKNOWN_COMMAND := "unknown_command"');
+    expect(gdProtocol).toContain('const ERROR_FORBIDDEN := "forbidden"');
     expect(gdProtocol).toContain("const PARTICIPANT_KEY_MAX := 128");
     expect(gdProtocol).toContain("static func build_hello");
     expect(gdProtocol).toContain("static func build_command");
@@ -148,6 +150,7 @@ describe("SDK code generation", () => {
     expect(cs).toContain('public const string WorldRoutePrefix = "/worlds";');
     expect(cs).toContain('public const string RejectProtocolMismatch = "protocol_mismatch";');
     expect(cs).toContain('public const string ErrorHandlerError = "handler_error";');
+    expect(cs).toContain('public const string ErrorForbidden = "forbidden";');
     expect(cs).toContain("public const int RequestIdMax = 64;");
     expect(cs).toContain("public static string BuildHello");
     expect(cs).toContain("public static string BuildCommand");

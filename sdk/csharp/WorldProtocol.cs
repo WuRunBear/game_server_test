@@ -32,6 +32,7 @@ namespace PersistentWorld
         public const string ErrorRateLimited = "rate_limited";
         public const string ErrorUnknownCommand = "unknown_command";
         public const string ErrorHandlerError = "handler_error";
+        public const string ErrorForbidden = "forbidden";
 
         public const int ParticipantKeyMin = 1;
         public const int ParticipantKeyMax = 128;

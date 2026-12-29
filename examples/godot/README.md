@@ -121,7 +121,7 @@ controls. Buttons use `FOCUS_NONE` and all input is read from raw keys in
 - **连接** — URL / participant key / token fields, Connect/Disconnect button,
   detailed status text (reject reasons: `protocol_mismatch`, `unauthorized`,
   `auth_error`, `participant_online`, `join_failed`; command errors:
-  `rate_limited`, `unknown_command`, `handler_error`; server errors and client
+  `rate_limited`, `unknown_command`, `handler_error`, `forbidden`; server errors and client
   errors), identity/entity/session meta, and quick-start hint.
 - **状态与动作** — own `Health`, `Needs.hunger`, `Needs.thirst` progress bars
   with values; condition badge derived from `Status` (`温暖` when `nearFire`,

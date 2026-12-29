@@ -41,6 +41,16 @@ export {
   type Authenticator,
 } from "./auth.js";
 export {
+  DEFAULT_AUTH_ROLES,
+  MAX_AUTH_ROLES,
+  ROLE_NAME_PATTERN,
+  STANDARD_ROLES,
+  canExecuteGameplayCommands,
+  hasAdminRole,
+  normalizeAuthRoles,
+  type StandardRole,
+} from "./rbac.js";
+export {
   AccountService,
   createAccountAuthenticator,
   AccountExistsError,

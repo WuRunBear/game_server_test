@@ -38,6 +38,7 @@ const REJECT_JOIN_FAILED := "join_failed"
 const ERROR_RATE_LIMITED := "rate_limited"
 const ERROR_UNKNOWN_COMMAND := "unknown_command"
 const ERROR_HANDLER_ERROR := "handler_error"
+const ERROR_FORBIDDEN := "forbidden"
 
 const PARTICIPANT_KEY_MIN := 1
 const PARTICIPANT_KEY_MAX := 128

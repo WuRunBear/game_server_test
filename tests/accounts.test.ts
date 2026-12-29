@@ -482,7 +482,7 @@ describe("createAccountAuthenticator and WorldServer integration", () => {
 
     expect(
       auth({ connectionId: "c1", token: alice.token, participantKey: "mallory" }),
-    ).toEqual({ ok: true, participantKey: "alice" });
+    ).toEqual({ ok: true, participantKey: "alice", roles: ["player"] });
     expect(auth({ connectionId: "c1" })).toEqual({ ok: false, reason: "unauthorized" });
     expect(auth({ connectionId: "c1", token: "" })).toEqual({
       ok: false,

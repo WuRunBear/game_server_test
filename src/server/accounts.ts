@@ -471,6 +471,6 @@ export function createAccountAuthenticator(service: AccountService): Authenticat
     if (account === null) {
       return { ok: false, reason: "unauthorized" };
     }
-    return { ok: true, participantKey: account.name };
+    return { ok: true, participantKey: account.name, roles: [...account.roles] };
   };
 }
