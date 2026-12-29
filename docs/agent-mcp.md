@@ -7,6 +7,11 @@ JSON-RPC 2.0 over stdio, built on the generated TypeScript SDK
 and other clients — same auth token, world routing, AOI state and command
 results.
 
+For a scripted, non-LLM autonomous survival participant that drives the same
+live world over the WebSocket SDK, see [`docs/autopilot.md`](autopilot.md)
+(`scripts/autopilot.ts`, `pnpm agent:auto`). The MCP server here remains the
+interface for LLM agents.
+
 ## Run
 
 Start a world server first (`pnpm start`, or multi-world `WORLDS=... pnpm start`),

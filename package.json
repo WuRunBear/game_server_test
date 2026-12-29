@@ -16,7 +16,8 @@
     "sdk:check": "tsx scripts/generate-sdk.ts --check",
     "load:test": "tsx scripts/load-test.ts",
     "sim:world": "tsx scripts/world-evolution-sim.ts",
-    "agent:mcp": "tsx agents/mcp-server.ts"
+    "agent:mcp": "tsx agents/mcp-server.ts",
+    "agent:auto": "tsx scripts/autopilot.ts"
   },
   "engines": {
     "node": ">=22"
