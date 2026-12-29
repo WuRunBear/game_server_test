@@ -10,6 +10,8 @@ pub use crate::{fauna::FoxStats, terrain::Flows};
 pub enum Variation {
     Normal,
     NoRabbits,
+    NoDecomposers,
+    NoDecomposition,
     NoFoxes,
     NoFire,
     NoFeedback,
@@ -29,6 +31,10 @@ pub struct Totals {
     pub soil_water: u64,
     pub surface: u64,
     pub grass: u64,
+    pub producers: u64,
+    pub decomposers: u64,
+    pub tree_tissue: u64,
+    pub fungus_tissue: u64,
     pub nutrients: u64,
     pub litter: u64,
     pub rabbits: u64,
@@ -57,6 +63,8 @@ impl Totals {
     }
     pub fn material(&self) -> u64 {
         self.grass
+            + self.tree_tissue
+            + self.fungus_tissue
             + self.nutrients
             + self.litter
             + self.rabbit_tissue
@@ -67,19 +75,49 @@ impl Totals {
 
 impl Study {
     pub fn new(initial: &EcologySave, variation: Variation) -> Result<Self, String> {
-        let mut s = initial.clone();
-        if matches!(variation, Variation::NoRabbits | Variation::NoFoxes) && s.day != 0 {
-            return Err("founder comparisons require day zero".into());
+        Self::start(initial, variation, false)
+    }
+
+    /// Reproduce the original v8 data only for the frozen migration reports.
+    #[doc(hidden)]
+    pub fn migration_baseline(initial: &EcologySave, variation: Variation) -> Result<Self, String> {
+        if initial.version != 8 {
+            return Err("expected frozen v8 inputs".into());
         }
-        if variation == Variation::NoRabbits {
-            s.cells.iter_mut().for_each(|c| c[3] = 0);
-            s.rabbit_nutrients.fill(0);
-            s.rabbit_energy.fill(0);
+        Self::start(initial, variation, true)
+    }
+
+    fn start(initial: &EcologySave, variation: Variation, baseline: bool) -> Result<Self, String> {
+        let mut s = initial.clone();
+        if matches!(
+            variation,
+            Variation::NoRabbits | Variation::NoFoxes | Variation::NoDecomposers
+        ) && s.day != 0
+        {
+            return Err("founder comparisons require day zero".into());
         }
         if variation == Variation::NoFoxes {
             s.foxes.clear()
         }
         let mut eco = Ecology::open(s.seed, s.cols, s.day, Some(s))?;
+        if !baseline {
+            eco.enable_life(false, 0)?;
+            if variation == Variation::NoDecomposers {
+                let s = &mut eco.state;
+                s.rooted.as_mut().unwrap().return_fungi(&mut s.nutrients);
+            }
+        }
+        if variation == Variation::NoRabbits {
+            // Remove the founders after assigning IDs to the other animals.
+            let s = &mut eco.state;
+            if let Some(w) = &mut s.wildlife {
+                w.exclude_rabbits()
+            }
+            s.cells.iter_mut().for_each(|c| c[3] = 0);
+            s.rabbit_nutrients.fill(0);
+            s.rabbit_energy.fill(0);
+        }
+        eco.terrain.disable_decomposition = variation == Variation::NoDecomposition;
         eco.terrain.disable_fire = variation == Variation::NoFire;
         eco.terrain.disable_retention =
             matches!(variation, Variation::NoFeedback | Variation::NoRetention);
@@ -121,6 +159,7 @@ impl Study {
         if self.eco.state.day >= MAX_SAFE / CYCLE {
             return Err("world clock exhausted".into());
         }
+        self.eco.travel(0, CYCLE);
         self.eco.dawn(&[], Default::default());
         Ok(())
     }
@@ -212,7 +251,11 @@ impl Study {
     }
     pub fn totals(&self) -> Totals {
         let s = self.snapshot();
+        let (producers, decomposers, fungus_tissue) = s.rooted_totals();
         let mut t = Totals {
+            producers,
+            decomposers,
+            fungus_tissue,
             land: self.eco.terrain.land.len() as u64,
             forested: self.eco.forested as u64,
             burning: self.eco.burning as u64,
@@ -245,6 +288,9 @@ impl Study {
             t.fox_energy += u64::from(f.energy);
             t.fox_tissue += u64::from(f.nutrients);
         }
+        if s.rooted.is_some() {
+            t.tree_tissue = t.canopy
+        }
         t
     }
 }
@@ -254,6 +300,30 @@ mod tests {
     use super::*;
     use crate::ecology::weather_seed;
     use crate::food::{GroundFood, SERVING};
+
+    #[test]
+    fn disabling_decomposition_preserves_the_founders_and_only_diverges_with_food() {
+        let initial = Ecology::open(weather_seed("wilds"), 32, 0, None).unwrap();
+        let mut normal = Study::new(initial.snapshot(), Variation::Normal).unwrap();
+        let mut blocked = Study::new(initial.snapshot(), Variation::NoDecomposition).unwrap();
+        assert!(normal.snapshot() == blocked.snapshot());
+        for day in 1..=40 {
+            let a = normal.checked_day(normal.totals()).unwrap();
+            let b = blocked.checked_day(blocked.totals()).unwrap();
+            assert_eq!(normal.flows().rain, blocked.flows().rain);
+            assert_eq!(blocked.flows().mineralized, 0);
+            if day == 1 {
+                assert!(normal.snapshot() == blocked.snapshot())
+            }
+            if day == 2 {
+                assert!(normal.flows().mineralized > 0 && a.litter < b.litter)
+            }
+            if day == 40 {
+                assert!(a.decomposers > 0);
+                assert_eq!(b.decomposers, 0)
+            }
+        }
+    }
 
     #[test]
     fn gathered_tissue_balances_with_herds_soil_fire_and_runoff() {
@@ -266,13 +336,14 @@ mod tests {
             let s = &mut trial.eco.state;
             for &i in &trial.eco.terrain.land {
                 if (day + i) % 5 == 0 && s.burn_age[i] != 1 && s.cells[i][2] >= SERVING.units {
-                    s.cells[i][2] -= SERVING.units;
+                    s.harvest(i, SERVING.units);
                     food.place(food.slot(i).unwrap_err(), i);
                     served += 1;
                 }
             }
             // The same tissue moves out of live grass and into public food.
             // No new inflow is available to pay for any extra digestion.
+            trial.eco.travel(0, CYCLE);
             trial.eco.dawn(&[], food);
             totals = trial.check_balance(totals).unwrap();
         }
@@ -289,6 +360,7 @@ mod tests {
             Variation::NoFeedback,
             Variation::NoFoxes,
             Variation::NoRabbits,
+            Variation::NoDecomposers,
             Variation::NoFire,
             Variation::NoFilter,
             Variation::NoRetention,
@@ -305,6 +377,9 @@ mod tests {
                     Variation::NoTransport => assert_eq!(t.moved, 0),
                     Variation::NoFoxes => assert_eq!(t.foxes, 0),
                     Variation::NoRabbits => assert_eq!(t.rabbits, 0),
+                    Variation::NoDecomposers => {
+                        assert_eq!((t.decomposers, trial.flows().mineralized), (0, 0))
+                    }
                     Variation::NoFire => assert_eq!(t.burning, 0),
                     _ => {}
                 }

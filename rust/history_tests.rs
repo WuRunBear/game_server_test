@@ -36,7 +36,7 @@ fn replay_original_saves_and_fresh_scenarios() {
             };
             serde_json::from_str::<WorldSave>(json).unwrap()
         });
-        let mut world = World::open(&id, &game, cols, start).unwrap();
+        let mut world = World::load(&id, &game, cols, start, true).unwrap();
         let mut digest = Sha256::new();
         for day in 0..=days {
             if day > 0 {
@@ -63,11 +63,12 @@ fn replay_original_saves_and_fresh_scenarios() {
                 );
             }
             if day == days / 2 {
-                world = World::open(
+                world = World::load(
                     &id,
                     &game,
                     cols,
                     Some(serde_json::from_value(data).unwrap()),
+                    true,
                 )
                 .unwrap();
             }

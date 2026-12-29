@@ -137,11 +137,14 @@ impl TownSave {
         tick: u64,
         ids: &[String],
     ) -> Result<(Ecology, Town), String> {
-        let eco = Ecology::open(seed, COLS, tick / CYCLE, Some(self.ecology))?;
+        if !matches!((self.version, self.ecology.version), (1..=3, 8) | (4, 9)) {
+            return Err("invalid town ecology version".into());
+        }
+        let mut eco = Ecology::open(seed, COLS, tick / CYCLE, Some(self.ecology))?;
+        eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
         let s = &eco.state;
-        if !matches!(self.version, 1..=3)
-            || t.stores.yards.len() != HOMES.len()
+        if t.stores.yards.len() != HOMES.len()
             || t.stores.granary > PUBLIC_CAP
             || t.stores
                 .yards
@@ -204,11 +207,7 @@ fn delay(index: usize, day: u64) -> u64 {
 impl Town {
     pub(crate) fn new(s: &mut EcologySave) -> Self {
         // Initial provisions come from the settlement sites, once, on founding.
-        let mut harvest = |i: usize| {
-            let amount = s.cells[i][2].min(20);
-            s.cells[i][2] -= amount;
-            u16::from(amount)
-        };
+        let mut harvest = |i: usize| u16::from(s.harvest(i, 20));
         let yards = HOMES
             .into_iter()
             .map(|i| {
@@ -241,7 +240,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 3,
+            version: 4,
             ecology,
             settlement: self.clone(),
         }

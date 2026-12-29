@@ -2,6 +2,7 @@
 //! Bevy entity handles are local to one runtime and rebuilt after loading.
 use crate::fauna::{self, Fauna};
 use crate::food::GroundFood;
+use crate::rooted::Rooted;
 use crate::terrain::{self, Terrain};
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +73,11 @@ pub struct EcologySave {
     pub vole_energy: Vec<u16>,
     pub foxes: Vec<Fox>,
     pub next_fox_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) rooted: Option<Rooted>,
+    // Town v3 already owns its own roster. Never create two copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) wildlife: Option<fauna::Wildlife>,
 }
 
 pub struct Ecology {
@@ -87,6 +93,20 @@ pub struct Ecology {
 }
 
 impl EcologySave {
+    /// All harvesting, including grazing, pays from the same live shoots.
+    pub(crate) fn harvest(&mut self, i: usize, requested: u8) -> u8 {
+        let units = requested.min(self.cells[i][2]);
+        if let Some(life) = &mut self.rooted {
+            life.harvest(i, units);
+        }
+        self.cells[i][2] -= units;
+        units
+    }
+
+    pub fn rooted_totals(&self) -> (u64, u64, u64) {
+        self.rooted.as_ref().map_or((0, 0, 0), Rooted::totals)
+    }
+
     fn validate(
         &self,
         seed: u32,
@@ -96,7 +116,9 @@ impl EcologySave {
         initial: &[[u8; 5]],
     ) -> Result<(), String> {
         let n = cols * cols;
-        if self.version != 8
+        if !matches!(self.version, 8 | 9)
+            || (self.version == 9) != self.rooted.is_some()
+            || (self.version == 8 && self.wildlife.is_some())
             || self.seed != seed
             || self.day != day
             || self.cols != cols
@@ -223,6 +245,8 @@ impl Ecology {
                 vole_energy: vec![0; n],
                 foxes: vec![],
                 next_fox_id: 1,
+                rooted: None,
+                wildlife: None,
             };
             terrain.found(&mut s);
             fauna::founders(&mut s, &terrain);
@@ -242,6 +266,41 @@ impl Ecology {
         };
         sim.reindex();
         Ok(sim)
+    }
+
+    /// Only v8 imports may have no individual history. Once upgraded, a
+    /// missing roster or disagreement with the spatial index is corruption.
+    pub(crate) fn enable_life(&mut self, town: bool, phase: u64) -> Result<(), String> {
+        let s = &mut self.state;
+        if s.version == 8 {
+            s.rooted = Some(Rooted::found(s));
+            if !town {
+                s.wildlife = Some(fauna::Wildlife::from_layers(s));
+            }
+            s.version = 9;
+        }
+        s.rooted
+            .as_ref()
+            .ok_or("missing rooted life")?
+            .validate(s)?;
+        if s.wildlife.is_some() == town {
+            return Err("invalid wildlife owner".into());
+        }
+        if let Some(mut w) = s.wildlife.take() {
+            w.restore(3, s, phase)?;
+            s.wildlife = Some(w);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn travel(&mut self, from: u64, to: u64) {
+        let s = &mut self.state;
+        if let Some(mut w) = s.wildlife.take() {
+            for phase in (from + 1).max(200)..=to.min(CYCLE - 1) {
+                w.step(phase, s, &self.terrain, &self.fauna);
+            }
+            s.wildlife = Some(w);
+        }
     }
 
     fn reindex(&mut self) {
@@ -307,10 +366,22 @@ impl Ecology {
     ) {
         self.state.day += 1;
         self.state.events = Events::default();
-        let meals = fauna::forage(&mut self.state, food);
-        self.terrain.advance(&mut self.state, structures);
-        self.fauna
-            .advance(&mut self.state, &self.terrain, meals, town);
+        if let Some((moved, w)) = town {
+            self.terrain.advance(&mut self.state, structures);
+            self.fauna
+                .advance_individuals(&mut self.state, &self.terrain, Some(moved), w);
+        } else if let Some(mut w) = self.state.wildlife.take() {
+            w.eat_leftovers(&mut self.state, food);
+            self.terrain.advance(&mut self.state, structures);
+            self.fauna
+                .advance_individuals(&mut self.state, &self.terrain, None, &mut w);
+            self.state.wildlife = Some(w);
+        } else {
+            // v8 is retained for the frozen migration experiments only.
+            let meals = fauna::forage(&mut self.state, food);
+            self.terrain.advance(&mut self.state, structures);
+            self.fauna.advance(&mut self.state, &self.terrain, meals);
+        }
         self.reindex();
     }
 }

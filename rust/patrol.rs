@@ -26,7 +26,7 @@ fn restart(w: &World) -> Result<World, String> {
 }
 
 fn state(w: &World) -> Value {
-    json!(w.save())["game"]["state"].take()
+    w.outpost_state().expect("outpost experiment")
 }
 
 fn advance_to(w: &mut World, tick: u64) -> Result<(), String> {

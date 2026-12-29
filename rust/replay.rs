@@ -17,10 +17,20 @@ const PAGE: &str = include_str!("../client/ecology.html");
 const MARKER: &str = "/*ECOLOGY_DATA*/null";
 
 pub fn evolve(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    render(dir, false)
+}
+
+fn render(dir: &Path, historical: bool) -> Result<(), Box<dyn std::error::Error>> {
     use Variation::*;
     let initial = Ecology::open(weather_seed("wilds"), 32, 0, None)?;
     let mut studies = [Normal, NoRabbits, NoFoxes, NoFire, NoFeedback]
-        .map(|v| Study::new(initial.snapshot(), v))
+        .map(|v| {
+            if historical {
+                Study::migration_baseline(initial.snapshot(), v)
+            } else {
+                Study::new(initial.snapshot(), v)
+            }
+        })
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
     let mut totals: Vec<_> = studies.iter().map(Study::totals).collect();
@@ -158,9 +168,12 @@ pub fn audit(dir: &Path, id: &str, days: u64) -> Result<(), Box<dyn std::error::
     let mut csv = BufWriter::new(fs::File::create(&path)?);
     writeln!(
         csv,
-        "island,trial,day,water,rain,evaporation,drainage,discharge,overflow,uptake,nutrientTotal,deposited,leached,fireLoss,litterMoved,litterToSea,grass,litter,available,rabbits,voles,foxes,rabbitTissue,voleTissue,foxTissue,rabbitEnergy,voleEnergy,foxEnergy"
+        "island,trial,day,water,rain,evaporation,drainage,discharge,overflow,uptake,nutrientTotal,deposited,leached,fireLoss,litterMoved,litterToSea,grass,litter,available,rabbits,voles,foxes,rabbitTissue,voleTissue,foxTissue,rabbitEnergy,voleEnergy,foxEnergy,producers,decomposers,treeTissue,fungusTissue,mineralized"
     )?;
     let initial = Ecology::open(weather_seed(id), 32, 0, None)?;
+    // Keep the visual comparison bounded even for a long CSV audit.
+    let stride = days.div_ceil(1440);
+    let mut series = Vec::new();
     for variant in [
         Normal,
         NoTransport,
@@ -170,12 +183,34 @@ pub fn audit(dir: &Path, id: &str, days: u64) -> Result<(), Box<dyn std::error::
         NoFire,
         NoRabbits,
         NoFoxes,
+        NoDecomposition,
+        NoDecomposers,
     ] {
         let mut sim = Study::new(initial.snapshot(), variant)?;
         let mut t = sim.totals();
+        let mut rows = Vec::new();
+        let mut released = 0;
         for day in 1..=days {
             t = sim.checked_day(t)?;
             let f = sim.flows();
+            released += f.mineralized;
+            if matches!(variant, Normal | NoDecomposition | NoDecomposers)
+                && (day == 1 || day.is_multiple_of(stride) || day == days)
+            {
+                rows.push([
+                    day,
+                    t.grass,
+                    t.litter,
+                    t.nutrients,
+                    t.rabbits,
+                    t.voles,
+                    t.foxes,
+                    t.producers,
+                    t.decomposers,
+                    f.mineralized,
+                    released,
+                ]);
+            }
             write!(csv, "{id},{variant:?},{day}")?;
             for v in [
                 t.water(),
@@ -203,6 +238,11 @@ pub fn audit(dir: &Path, id: &str, days: u64) -> Result<(), Box<dyn std::error::
                 t.rabbit_energy,
                 t.vole_energy,
                 t.fox_energy,
+                t.producers,
+                t.decomposers,
+                t.tree_tissue,
+                t.fungus_tissue,
+                f.mineralized,
             ] {
                 write!(csv, ",{v}")?
             }
@@ -210,6 +250,9 @@ pub fn audit(dir: &Path, id: &str, days: u64) -> Result<(), Box<dyn std::error::
             if day == days / 2 && variant == Normal {
                 sim = Study::new(sim.snapshot(), Normal)?;
             }
+        }
+        if !rows.is_empty() {
+            series.push(rows)
         }
         println!(
             "{variant:?} 第 {days} 天，水 {}，养分 {}，兔 {}，田鼠 {}，狐狸 {}",
@@ -221,7 +264,15 @@ pub fn audit(dir: &Path, id: &str, days: u64) -> Result<(), Box<dyn std::error::
         );
     }
     csv.flush()?;
-    println!("逐日收支核对通过。{}", path.display());
+    let report = include_str!("../client/cycle.html")
+        .replace("/*DATA*/null", &serde_json::to_string(&series)?)
+        .replace("<!--WORLD-->", id);
+    fs::write(dir.join("cycle.html"), report)?;
+    println!(
+        "逐日收支核对通过。{}，分解对照见 {}",
+        path.display(),
+        dir.join("cycle.html").display()
+    );
     Ok(())
 }
 
@@ -230,10 +281,31 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     #[test]
+    fn audit_matches_its_individual_cycle_comparison() {
+        let dir = tempfile::tempdir().unwrap();
+        audit(dir.path(), "wilds", 2).unwrap();
+        let csv = fs::read_to_string(dir.path().join("audit.csv")).unwrap();
+        assert_eq!(csv.lines().count(), 21);
+        let html = fs::read_to_string(dir.path().join("cycle.html")).unwrap();
+        let rows: Vec<Vec<[u64; 11]>> = serde_json::from_str(
+            html.split_once("const trials=")
+                .unwrap()
+                .1
+                .split_once(';')
+                .unwrap()
+                .0,
+        )
+        .unwrap();
+        assert_eq!(rows[0][0], rows[1][0]);
+        assert_eq!(rows[2][0][8], 0);
+        assert!(rows[0][1][9] > 0);
+        assert_eq!(rows[1][1][9], 0);
+    }
+    #[test]
     #[ignore = "full 240 day HTML and CSV replay"]
     fn replay_matches_all_original_daily_totals() {
         let dir = tempfile::tempdir().unwrap();
-        evolve(dir.path()).unwrap();
+        render(dir.path(), true).unwrap();
         let csv = fs::read(dir.path().join("ecology.csv")).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(csv)),

@@ -124,6 +124,13 @@ enum Den {
     Suitable,
 }
 
+pub(super) enum Travel<'a> {
+    // Frozen migration reports used food and water alone to rank ground.
+    Historical,
+    Dawn,
+    Completed(&'a [u64]),
+}
+
 // Runtime entity handles never leave this world. All order-dependent choices
 // use persistent ids, including ties between simultaneous movement claims.
 pub(super) struct Pack {
@@ -192,7 +199,7 @@ impl Pack {
         &mut self,
         s: &mut EcologySave,
         t: &Terrain,
-        moved: Option<&[u64]>,
+        travel: Travel<'_>,
         quarry: &mut impl Quarry,
     ) {
         self.stats = FoxStats::default();
@@ -204,9 +211,8 @@ impl Pack {
         if s.foxes.is_empty() {
             return;
         }
-        // Some([]) means nobody crossed a boundary. Only the daily simulation
-        // without real-time travel should choose and apply moves here.
-        if let Some(ids) = moved {
+        // An empty list of completed journeys means nobody actually moved.
+        if let Travel::Completed(ids) = travel {
             for id in ids {
                 let index = s
                     .foxes
@@ -215,7 +221,7 @@ impl Pack {
                 self.charge_move(s, s.foxes[index].cell);
             }
         } else {
-            self.choose_moves(s, t, false);
+            self.choose_moves(s, t, s.day, matches!(travel, Travel::Dawn));
             while let Some(to) = self.destinations.pop() {
                 let claim = self.claims[to].take().unwrap();
                 self.relocate(claim.from, to);
@@ -240,7 +246,7 @@ impl Pack {
     }
 
     pub(super) fn routes(&mut self, s: &EcologySave, t: &Terrain) -> Vec<(u64, usize, usize)> {
-        self.choose_moves(s, t, true);
+        self.choose_moves(s, t, s.day + 1, true);
         let mut routes = Vec::with_capacity(self.destinations.len());
         for to in self.destinations.drain(..) {
             let claim = self.claims[to].take().unwrap();
@@ -264,9 +270,7 @@ impl Pack {
         s.events.fox_moves += 1;
     }
 
-    fn choose_moves(&mut self, s: &EcologySave, t: &Terrain, town: bool) {
-        // Real-time routes are planned the evening before the daily hunt.
-        let day = s.day + u64::from(town);
+    fn choose_moves(&mut self, s: &EcologySave, t: &Terrain, day: u64, use_affect: bool) {
         self.available.fill(false);
         let mut morning = self.world.query::<(&Individual, &Location, &Body)>();
         for (animal, location, body) in morning.iter(&self.world) {
@@ -286,7 +290,7 @@ impl Pack {
             }
             let id = animal.id;
             let from = location.0;
-            let mood = town.then(|| hunter_affect(s, id, from, body.energy as u8, predation));
+            let mood = use_affect.then(|| hunter_affect(s, id, from, body.energy as u8, predation));
             let assess = |i: usize| {
                 let food = predation.food(s, i);
                 let score = if s.burn_age[i] == 1 {
@@ -541,7 +545,7 @@ mod tests {
     fn survey(mut s: EcologySave) -> FoxStats {
         let t = Terrain::new(&s.cells, s.cols);
         let mut pack = Pack::new(&s);
-        pack.advance(&mut s, &t, None, &mut ());
+        pack.advance(&mut s, &t, Travel::Historical, &mut ());
         pack.stats
     }
 
@@ -628,8 +632,8 @@ mod tests {
             Den::Suitable
         ));
         let mut both = s.clone();
-        usual.advance(&mut both, &t, None, &mut ());
-        restricted.advance(&mut s, &t, None, &mut ());
+        usual.advance(&mut both, &t, Travel::Historical, &mut ());
+        restricted.advance(&mut s, &t, Travel::Historical, &mut ());
         assert_eq!(both.foxes[0].cell, 1);
         assert_eq!(s.foxes[0].cell, 8);
     }
@@ -647,13 +651,13 @@ mod tests {
         s.foxes[0].energy = 60;
         let t = Terrain::new(&s.cells, s.cols);
         let mut both = s.clone();
-        Pack::new(&both).advance(&mut both, &t, None, &mut ());
+        Pack::new(&both).advance(&mut both, &t, Travel::Historical, &mut ());
         assert_eq!((both.events.kills, both.events.vole_kills), (1, 0));
         assert_eq!((both.foxes[0].energy, both.foxes[0].nutrients), (73, 10));
         assert_eq!(both.litter[0], 2);
 
         let mut pack = with_diet(&s, VOLES_ONLY);
-        pack.advance(&mut s, &t, None, &mut ());
+        pack.advance(&mut s, &t, Travel::Historical, &mut ());
         assert_eq!((s.events.kills, s.events.vole_kills), (0, 1));
         assert_eq!(
             (s.voles[0], s.vole_energy[0], s.vole_nutrients[0]),
@@ -695,7 +699,7 @@ mod tests {
         };
         for (profile, expected) in [(FOX_PREDATION, (1, 0, 64)), (other, (0, 1, 61))] {
             let mut s = initial.clone();
-            with_diet(&s, profile).advance(&mut s, &t, None, &mut ());
+            with_diet(&s, profile).advance(&mut s, &t, Travel::Historical, &mut ());
             assert_eq!(
                 (s.events.kills, s.events.vole_kills, s.foxes[0].energy),
                 expected
@@ -824,7 +828,7 @@ mod tests {
         assert!(pack.threatens(9, Kind::Rabbit));
         assert!(!pack.threatens(10, Kind::Rabbit));
         s.day += 1;
-        pack.advance(&mut s, &t, None, &mut ());
+        pack.advance(&mut s, &t, Travel::Historical, &mut ());
         assert_eq!(s.events.fox_moves, 1);
         assert_eq!(
             s.foxes[0],
@@ -848,8 +852,8 @@ mod tests {
         for _ in 0..15 {
             s.day += 1;
             saved.day += 1;
-            pack.advance(&mut s, &t, None, &mut ());
-            restored.advance(&mut saved, &t, None, &mut ());
+            pack.advance(&mut s, &t, Travel::Historical, &mut ());
+            restored.advance(&mut saved, &t, Travel::Historical, &mut ());
             assert_eq!(s, saved);
         }
         assert!(s.foxes.is_empty());

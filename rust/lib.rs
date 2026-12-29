@@ -6,6 +6,7 @@ mod fauna;
 mod food;
 mod island;
 mod motion;
+mod rooted;
 pub mod survey;
 mod terrain;
 mod town;

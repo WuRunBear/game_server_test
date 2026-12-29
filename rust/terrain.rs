@@ -5,7 +5,7 @@ use crate::ecology::{EcologySave, draw};
 pub const FOREST: u8 = 50;
 const RECOVERY: u8 = 12;
 // Grass and dissolved nutrients share the root zone. Surface litter is separate.
-const CAPACITY: u8 = 200;
+pub(crate) const CAPACITY: u8 = 200;
 
 pub fn climate(day: u64) -> (&'static str, u32, u32) {
     // Day zero is a survey, day one starts the first ten-day season.
@@ -59,6 +59,7 @@ pub struct Flows {
     pub deposited: u64,
     pub leached: u64,
     pub fire_loss: u64,
+    pub mineralized: u64,
 }
 
 pub struct Terrain {
@@ -67,14 +68,15 @@ pub struct Terrain {
     pub disable_retention: bool,
     pub disable_filter: bool,
     pub disable_transport: bool,
+    pub disable_decomposition: bool,
     pub land: Vec<usize>,
     pub neighbours: Vec<Vec<usize>>,
     pub cover: Vec<u8>,
     pub drain: Vec<usize>,
     slope: Vec<u8>,
-    tree_limit: Vec<u8>,
+    pub(crate) tree_limit: Vec<u8>,
     // Reused scratch buffers. Only the stocks and yesterday's outlets are saved.
-    rain: Vec<u8>,
+    pub(crate) rain: Vec<u8>,
     runoff: Vec<u16>,
     incoming: Vec<u16>,
     next_canopy: Vec<u8>,
@@ -90,6 +92,7 @@ impl Terrain {
             disable_retention: false,
             disable_filter: false,
             disable_transport: false,
+            disable_decomposition: false,
             land: Vec::new(),
             neighbours: vec![Vec::new(); n],
             cover: vec![0; n],
@@ -246,6 +249,9 @@ impl Terrain {
             let surface = u16::from(cell[4]) + self.runoff[i];
             self.flows.overflow += u64::from(surface.saturating_sub(100));
             cell[4] = surface.min(100) as u8;
+            if s.rooted.is_some() {
+                continue;
+            }
             let moisture = cell[1];
             let trees = s.canopy[i];
             cell[1] = cell[1].saturating_sub((trees + 25) / 50);
@@ -254,6 +260,13 @@ impl Terrain {
             self.flows.uptake += u64::from(moisture - s.cells[i][1]);
             // Neither fresh litter from wilting nor incoming litter can decay today.
             s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
+        }
+        if let Some(mut life) = s.rooted.take() {
+            life.advance(s, self, heat);
+            s.rooted = Some(life);
+            for &i in &self.land {
+                s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
+            }
         }
     }
 
@@ -283,8 +296,14 @@ impl Terrain {
             if !self.disable_fire && (spread || spark) {
                 ignitions += u32::from(spark);
                 self.next_age[i] = 1;
-                self.next_canopy[i] = trees / 5;
-                let burned = u64::from(grass) + u64::from(s.litter[i]) + u64::from(roof);
+                let tissue = if let Some(life) = &mut s.rooted {
+                    self.next_canopy[i] = 0;
+                    life.burn(i)
+                } else {
+                    self.next_canopy[i] = trees / 5;
+                    u64::from(grass)
+                };
+                let burned = tissue + u64::from(s.litter[i]) + u64::from(roof);
                 let ash = (burned * 3 / 4).min(u64::from(CAPACITY - s.nutrients[i]));
                 self.flows.fire_loss += burned - ash;
                 s.nutrients[i] += ash as u8;
@@ -293,6 +312,10 @@ impl Terrain {
                 continue;
             }
 
+            if s.rooted.is_some() {
+                self.next_canopy[i] = trees;
+                continue;
+            }
             let limit = self.tree_limit[i];
             self.next_canopy[i] = if trees > limit || surface > 20 {
                 trees.saturating_sub(3)

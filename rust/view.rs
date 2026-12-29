@@ -109,10 +109,16 @@ impl World {
                 if let Some(c) = &land.camp {
                     extend(&mut habitat, c.site(i))
                 }
+                if let Some(life) = &s.rooted {
+                    habitat["organisms"] = Value::Array(life.entities(s, i, nearby));
+                }
                 entities.push(habitat);
             }
         }
         let here = cell(observer, cols);
+        if let Some(w) = &s.wildlife {
+            entities.extend(w.entities(nearby, s, &e.fauna));
+        }
         let mut personal = if s.cells[here][0] > 0 {
             json!({"terrain":"land","cellId":format!("h{here}")})
         } else {

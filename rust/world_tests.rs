@@ -42,6 +42,10 @@ fn forage_world(energy: u8) -> (World, String) {
         {"playerId":id,"stamina":2,"carrying":0,"restDay":null}
     ]);
     // The only available patch can feed someone but cannot be cut for thatch.
+    state["version"] = json!(4);
+    state["ecology"]["version"] = json!(8);
+    state["ecology"].as_object_mut().unwrap().remove("wildlife");
+    state["ecology"].as_object_mut().unwrap().remove("rooted");
     for i in [496, 527, 528, 529, 560] {
         state["ecology"]["cells"][i][2] = json!(if i == 528 { 12 } else { 0 });
     }
@@ -195,6 +199,22 @@ fn occupied_bucket_is_not_a_proxy_for_visibility() {
 }
 
 #[test]
+fn audit_and_unattended_world_observe_the_same_individuals() {
+    use crate::{
+        ecology::{Ecology, weather_seed},
+        survey::{Study, Variation},
+    };
+    let initial = Ecology::open(weather_seed("wilds"), 32, 0, None).unwrap();
+    let mut study = Study::new(initial.snapshot(), Variation::Normal).unwrap();
+    let mut world = World::open("wilds", "wilds", 32, None).unwrap();
+    for _ in 0..10 {
+        study.checked_day(study.totals()).unwrap();
+        world.advance_empty(CYCLE).unwrap();
+        assert!(world.ecology().unwrap() == study.snapshot());
+    }
+}
+
+#[test]
 fn malformed_history_is_rejected_without_regeneration() {
     let world = World::open("one", "outpost", 32, None).unwrap();
     let original = json!(world.save());
@@ -207,6 +227,13 @@ fn malformed_history_is_rejected_without_regeneration() {
         ("/game/state/ecology/cells/0/0", json!(200)),
         ("/game/state/ecology/voles/0", json!(200)),
         ("/game/state/ecology/foxes/0/cell", json!(99999)),
+        ("/game/state/ecology/rooted", Value::Null),
+        ("/game/state/ecology/rooted/nextId", json!(1)),
+        ("/game/state/ecology/rooted/patches/528/0/biomass", json!(0)),
+        ("/game/state/ecology/rooted/patches/528/0/id", json!(1)),
+        ("/game/state/ecology/rooted/patches/528", json!([])),
+        ("/game/state/ecology/wildlife", Value::Null),
+        ("/game/state/ecology/wildlife/animals", json!([])),
         ("/game/state/ranger/cell", json!(99999)),
     ] {
         let mut data = original.clone();
@@ -225,6 +252,79 @@ fn malformed_history_is_rejected_without_regeneration() {
         if let Ok(save) = serde_json::from_value::<WorldSave>(data) {
             assert!(World::open("one", "outpost", 32, Some(save)).is_err());
         }
+    }
+}
+
+#[test]
+fn migrating_the_frozen_islands_keeps_stocks_and_assigns_identities_only_once() {
+    for (game, raw) in [
+        ("outpost", include_str!("fixtures/outpost.json")),
+        ("wilds", include_str!("fixtures/wilds.json")),
+    ] {
+        let old: WorldSave = serde_json::from_str(raw).unwrap();
+        let baseline = World::load(old.id(), game, 32, Some(old.clone()), true).unwrap();
+        let mut current = World::open(old.id(), game, 32, Some(old.clone())).unwrap();
+        let before = baseline.ecology().unwrap();
+        let after = current.ecology().unwrap();
+        assert_eq!(after.version, 9);
+        assert_eq!(before.cells, after.cells);
+        assert_eq!(before.canopy, after.canopy);
+        assert_eq!(before.litter, after.litter);
+        assert_eq!(before.rabbit_energy, after.rabbit_energy);
+        assert_eq!(before.vole_nutrients, after.vole_nutrients);
+        let minerals = |s: &crate::ecology::EcologySave| {
+            s.nutrients.iter().map(|&v| u64::from(v)).sum::<u64>()
+        };
+        assert_eq!(minerals(before), minerals(after) + after.rooted_totals().2);
+        let mut resumed = restored(&current.save(), game, 32);
+        assert!(current.save() == resumed.save());
+        current.advance_empty(CYCLE).unwrap();
+        resumed.advance_empty(CYCLE).unwrap();
+        assert!(current.save() == resumed.save());
+    }
+}
+
+#[test]
+fn public_habitats_contain_local_individuals_and_harvesting_removes_real_shoots() {
+    for (game, range) in [("town", 720.), ("outpost", 240.), ("wilds", 240.)] {
+        let mut w = World::open("town", game, 32, None).unwrap();
+        let (id, _) = w.connect(None).unwrap();
+        let visible = |w: &World| {
+            let view = w.project(&id).unwrap().0;
+            let list = view["entities"].as_array().unwrap();
+            let mut ids = std::collections::HashSet::new();
+            for a in list
+                .iter()
+                .filter_map(|e| e["organisms"].as_array())
+                .flatten()
+            {
+                assert!(ids.insert(a["id"].as_str().unwrap()));
+                assert!(
+                    (a["x"].as_f64().unwrap() - 1600.).hypot(a["y"].as_f64().unwrap() - 1600.)
+                        <= range
+                );
+            }
+            assert!(!ids.is_empty());
+            let home = list.iter().find(|e| e["id"] == "h528").unwrap();
+            let shoots: Vec<_> = home["organisms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["kind"] == "grass")
+                .collect();
+            let grass = shoots
+                .iter()
+                .map(|e| e["biomass"].as_u64().unwrap())
+                .sum::<u64>();
+            assert_eq!(home["grass"], grass);
+            grass
+        };
+        let before = visible(&w);
+        let command = if game == "town" { "forage" } else { "clear" };
+        assert_eq!(w.act(&id, 1, command, "h528", None), "ok");
+        assert!(visible(&w) < before);
+        let loaded = restored(&w.save(), game, 32);
+        assert!(loaded.save() == w.save());
     }
 }
 

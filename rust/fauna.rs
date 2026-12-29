@@ -1,5 +1,5 @@
-//! Populations share a patch of vegetation. Only animals with an individual
-//! identity need an ECS entity. The grid is the home of aggregated herds.
+//! Live worlds share individual grazers and hunters. The historical population
+//! model is kept separate so migration fixtures can replay the old rules.
 
 mod herds;
 mod hunters;
@@ -12,8 +12,8 @@ use bevy_ecs::prelude::Component;
 use herds::HerdDynamics;
 pub(crate) use herds::forage;
 pub(crate) use herds::individuals::Wildlife;
-use hunters::Pack;
 pub(crate) use hunters::fox_affect;
+use hunters::{Pack, Travel};
 
 fn exposure(s: &EcologySave, i: usize) -> u8 {
     if s.burn_age[i] == 1 {
@@ -109,7 +109,7 @@ pub fn founders(s: &mut EcologySave, t: &Terrain) {
 }
 
 pub struct Fauna {
-    herds: HerdDynamics,
+    historical: Option<HerdDynamics>,
     pack: Pack,
 }
 
@@ -124,7 +124,7 @@ impl Fauna {
 
     pub fn new(s: &EcologySave, _t: &Terrain) -> Self {
         Self {
-            herds: HerdDynamics::new(s.cells.len()),
+            historical: None,
             pack: Pack::new(s),
         }
     }
@@ -137,20 +137,24 @@ impl Fauna {
         self.pack.relocate(from, to);
     }
 
-    pub fn advance(
+    pub(crate) fn advance_individuals(
         &mut self,
         s: &mut EcologySave,
         t: &Terrain,
-        meals: herds::Meals,
-        town: Option<(&[u64], &mut Wildlife)>,
+        moved: Option<&[u64]>,
+        wildlife: &mut Wildlife,
     ) {
-        if let Some((moved, wildlife)) = town {
-            wildlife.settle(s, t);
-            self.pack.advance(s, t, Some(moved), wildlife);
-        } else {
-            self.herds.advance(s, t, &self.pack, meals);
-            self.pack.advance(s, t, None, &mut ());
-        }
+        wildlife.settle(s, t);
+        wildlife.hunt(s, t, moved, &mut self.pack);
+        s.events.deaths += s.events.kills;
+        s.events.vole_deaths += s.events.vole_kills;
+    }
+
+    pub(crate) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, meals: herds::Meals) {
+        self.historical
+            .get_or_insert_with(|| HerdDynamics::new(s.cells.len()))
+            .advance(s, t, &self.pack, meals);
+        self.pack.advance(s, t, Travel::Historical, &mut ());
         s.events.deaths += s.events.kills;
         s.events.vole_deaths += s.events.vole_kills;
     }

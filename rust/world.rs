@@ -187,6 +187,17 @@ impl World {
         cols: usize,
         saved: Option<WorldSave>,
     ) -> Result<Self, String> {
+        Self::load(id, game, cols, saved, false)
+    }
+
+    // Only the migration test calls this with historical rules.
+    pub(crate) fn load(
+        id: &str,
+        game: &str,
+        cols: usize,
+        saved: Option<WorldSave>,
+        historical: bool,
+    ) -> Result<Self, String> {
         let valid = match game {
             "wilds" => (8..=128).contains(&cols),
             "outpost" | "town" => cols == 32,
@@ -243,6 +254,7 @@ impl World {
                     Some(GameSave::Town(save)) => save.restore(seed, tick, &ids())?,
                     None => {
                         let mut eco = Ecology::open(seed, cols, 0, None)?;
+                        eco.enable_life(true, 0)?;
                         let town = Town::new(&mut eco.state);
                         (eco, town)
                     }
@@ -257,13 +269,19 @@ impl World {
             (game, saved) => {
                 let (land, site) = match saved {
                     Some(GameSave::Wilds(e)) if game == "wilds" => (Some(*e), None),
-                    Some(GameSave::Outpost(o)) if game == "outpost" && o.version == 4 => {
+                    Some(GameSave::Outpost(o))
+                        if game == "outpost"
+                            && matches!((o.version, o.ecology.version), (4, 8) | (5, 9)) =>
+                    {
                         (Some(o.ecology), Some(o.site))
                     }
                     None if game == "wilds" || game == "outpost" => (None, None),
                     _ => return Err("incompatible scenario or version".into()),
                 };
-                let eco = Ecology::open(seed, cols, tick / CYCLE, land)?;
+                let mut eco = Ecology::open(seed, cols, tick / CYCLE, land)?;
+                if !historical {
+                    eco.enable_life(false, tick % CYCLE)?;
+                }
                 let camp = match site {
                     Some(data) => Some(Camp::restore(data, tick, &eco.state, &ids())?),
                     None => (game == "outpost").then(Camp::new),
@@ -307,6 +325,13 @@ impl World {
         } else {
             None
         }
+    }
+    /// Offline patrol reports need only the outpost, never the player records.
+    pub fn outpost_state(&self) -> Option<Value> {
+        let Scene::Landscape(l) = &self.scene else {
+            return None;
+        };
+        Some(serde_json::json!(l.camp.as_ref()?.save()))
     }
     pub fn observe(&self, event_only: bool) -> Option<Value> {
         let Scene::Landscape(l) = &self.scene else {
@@ -364,7 +389,7 @@ impl World {
                     GameSave::Town(Box::new(t.save(ecology)))
                 } else if let Some(c) = &l.camp {
                     GameSave::Outpost(Box::new(OutpostSave {
-                        version: 4,
+                        version: if ecology.version == 9 { 5 } else { 4 },
                         ecology,
                         site: c.save(),
                     }))
@@ -597,6 +622,7 @@ impl World {
                 CYCLE
             };
             let next = self.tick - phase + boundary;
+            land.eco.travel(phase, phase + next.min(to) - self.tick);
             self.tick = next.min(to);
             if next > to {
                 break;

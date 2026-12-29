@@ -64,6 +64,69 @@ fn one_blade_cannot_feed_two_rabbits_or_pay_twice_for_a_vole_pair() {
 }
 
 #[test]
+fn only_hungry_neighbours_take_leftovers_and_uneaten_tissue_returns_to_litter() {
+    let (mut s, _, mut w) = patch(3, 0);
+    s.cells[PATCH][2] = 1;
+    w.graze(&mut s, 430);
+    let fed = w.animals.iter().find(|a| a.ate).unwrap().clone();
+    let mut greens = GroundFood::default();
+    greens.place(0, PATCH);
+    greens.place(1, PATCH + 1);
+    w.eat_leftovers(&mut s, greens);
+    assert!(w.animals.iter().all(|a| a.ate && a.body == fed.body));
+    assert!(w.animals.contains(&fed));
+    assert_eq!((s.litter[PATCH], s.litter[PATCH + 1]), (2, 4));
+    assert_eq!(s.cells[PATCH][2], 0);
+    assert_eq!(
+        (s.rabbit_nutrients[PATCH], s.rabbit_energy[PATCH]),
+        (12, 78)
+    );
+}
+
+#[test]
+fn a_shared_serving_has_a_finite_number_of_bites_and_must_be_reachable() {
+    let (mut s, _, mut w) = patch(0, 10);
+    let mut greens = GroundFood::default();
+    greens.place(0, PATCH);
+    let grass = s.cells[PATCH][2];
+    let before = w.clone();
+    s.cells[PATCH][4] = 21;
+    w.eat_leftovers(&mut s, greens.clone());
+    assert!(w.animals.iter().all(|a| !a.ate));
+    assert_eq!(s.litter[PATCH], 4);
+    s.cells[PATCH][4] = 0;
+    w.eat_leftovers(&mut s, greens.clone());
+    assert_eq!(w.animals.iter().filter(|a| a.ate).count(), 8);
+    assert_eq!((s.vole_nutrients[PATCH], s.vole_energy[PATCH]), (34, 176));
+    assert_eq!((s.cells[PATCH][2], s.litter[PATCH]), (grass, 4));
+    let (mut fresh, _, _) = patch(0, 10);
+    let mut replay = before;
+    replay.eat_leftovers(&mut fresh, greens);
+    assert_eq!(w.animals, replay.animals);
+}
+
+#[test]
+fn departures_recover_the_same_priority_when_many_animals_move() {
+    let (mut s, t, mut w) = patch(100, 100);
+    let f = Fauna::new(&s, &t);
+    for phase in 200..=205 {
+        w.step(phase, &mut s, &t, &f);
+    }
+    assert!(w.active.windows(2).any(|pair| pair[0] > pair[1]));
+    let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
+    resumed.restore(3, &s, 205).unwrap();
+    assert_eq!(resumed, w);
+    let mut saved = s.clone();
+    for phase in 206..430 {
+        w.step(phase, &mut s, &t, &f);
+        resumed.step(phase, &mut saved, &t, &f);
+    }
+    assert!(w.active.is_empty());
+    assert_eq!(w, resumed);
+    assert_eq!(s, saved);
+}
+
+#[test]
 fn a_predator_changes_individual_choices_and_the_index_only_moves_on_crossing() {
     let (mut s, t, mut w) = patch(1, 1);
     let quiet = Fauna::new(&s, &t);
@@ -142,7 +205,7 @@ fn a_catch_removes_the_sampled_body_and_leaves_the_other_rabbit_untouched() {
         age: 4,
     });
     let mut f = Fauna::new(&s, &t);
-    f.pack.advance(&mut s, &t, Some(&[]), &mut w);
+    w.hunt(&mut s, &t, Some(&[]), &mut f.pack);
     assert_eq!(w.animals, [survivor]);
     assert_eq!(
         (s.events.kills, s.cells[PATCH][3], s.rabbit_energy[PATCH]),
@@ -153,6 +216,36 @@ fn a_catch_removes_the_sampled_body_and_leaves_the_other_rabbit_untouched() {
         (s.foxes[0].energy, s.foxes[0].nutrients, s.litter[PATCH]),
         (17, 5, 1)
     );
+    w.restore(3, &s, 0).unwrap();
+}
+
+#[test]
+fn dawn_hunters_remove_their_own_targets_even_after_another_capture() {
+    let (mut s, mut t, mut w) = patch(4, 0);
+    for a in &mut w.animals[2..] {
+        a.remove(&mut s);
+        a.position.x += 100.;
+        a.add(&mut s);
+    }
+    let seed = s.seed ^ 0x37ab;
+    let mut winners = (1..100).filter(|&id| draw(seed, 0, id) % 100 < 40);
+    for i in [PATCH, PATCH + 1] {
+        t.neighbours[i].clear();
+        s.cells[i][2] = 0;
+        s.foxes.push(Fox {
+            id: winners.next().unwrap() as u64,
+            cell: i,
+            energy: 20,
+            nutrients: 4,
+            age: 4,
+        });
+    }
+    let mut f = Fauna::new(&s, &t);
+    w.hunt(&mut s, &t, None, &mut f.pack);
+    assert_eq!(s.events.kills, 2);
+    assert_eq!(w.animals.len(), 2);
+    assert_eq!(w.animals[0].cell(&s), PATCH);
+    assert_eq!(w.animals[1].cell(&s), PATCH + 1);
     w.restore(3, &s, 0).unwrap();
 }
 

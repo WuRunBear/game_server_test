@@ -187,9 +187,7 @@ impl Access {
                 deposit(s, self.cell, amount);
             }
             Forage => {
-                let grass = &mut s.cells[self.cell][2];
-                let amount = (*grass).min((b.capacity - b.carrying) as u8);
-                *grass -= amount;
+                let amount = s.harvest(self.cell, (b.capacity - b.carrying) as u8);
                 b.carrying += u16::from(amount);
                 b.stamina -= 2;
             }

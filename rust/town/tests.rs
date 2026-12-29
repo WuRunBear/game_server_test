@@ -230,10 +230,12 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     town.residents[0].walk(&s);
     assert_ne!(town.residents[0].motion.position, start);
     assert_eq!(town.residents[0].body.stamina, 10);
+    s.version = 9;
+    s.rooted = Some(crate::rooted::Rooted::found(&mut s));
     let mut t = town.save(s.clone()).restore(s.seed, 201, &[]).unwrap().1;
     assert_eq!(t.residents[0].motion, town.residents[0].motion);
     let mut other = Human::new(8, 0);
-    s.cells[i][2] = 8;
+    s.harvest(i, s.cells[i][2] - 8);
     Access {
         home: None,
         cell: i,
@@ -368,7 +370,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     w.advance_empty(1060).unwrap();
     let mut save = json!(w.save());
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 3);
+    assert_eq!(state["version"], 4);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
     t.as_object_mut().unwrap().remove("fox_routes");
@@ -380,6 +382,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let open = |v: Value| World::open("town", "town", 32, Some(serde_json::from_value(v).unwrap()));
     assert!(open(save.clone()).is_err());
     save["game"]["state"]["version"] = json!(1);
+    as_legacy_ecology(&mut save["game"]["state"]["ecology"]);
     let mut upgraded = open(save).unwrap();
     for r in &settlement(&upgraded).residents {
         assert_eq!(r.motion, Motion::at(travel::center(r.cell)));
@@ -390,6 +393,46 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let town = &mut invalid["game"]["state"]["settlement"];
     town["residents"][0]["motion"]["position"]["x"] = json!(3201);
     assert!(open(invalid).is_err());
+}
+
+fn as_legacy_ecology(eco: &mut Value) {
+    eco["version"] = json!(8);
+    let life = eco.as_object_mut().unwrap().remove("rooted").unwrap();
+    for (i, patch) in life["patches"].as_array().unwrap().iter().enumerate() {
+        let tissue: u64 = patch
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["kind"] == "fungus")
+            .map(|a| a["biomass"].as_u64().unwrap())
+            .sum();
+        eco["nutrients"][i] = json!(eco["nutrients"][i].as_u64().unwrap() + tissue);
+    }
+}
+
+#[test]
+fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
+    let mut w = world();
+    w.advance_empty(287).unwrap();
+    let mut old = json!(w.save());
+    let state = &mut old["game"]["state"];
+    state["version"] = json!(3);
+    as_legacy_ecology(&mut state["ecology"]);
+    let upgraded = World::open(
+        "town",
+        "town",
+        32,
+        Some(serde_json::from_value(old).unwrap()),
+    )
+    .unwrap();
+    assert!(settlement(&upgraded).wildlife == settlement(&w).wildlife);
+    let mut resumed = restored(&upgraded);
+    let mut direct = upgraded;
+    direct.advance_empty(CYCLE).unwrap();
+    for _ in 0..CYCLE {
+        resumed.step().unwrap()
+    }
+    assert!(direct.save() == resumed.save());
 }
 
 #[test]
@@ -413,11 +456,14 @@ fn old_populations_split_once_and_invalid_individuals_never_reseed() {
         .unwrap();
     eco["rabbitEnergy"][first] = json!(eco["rabbitEnergy"][first].as_u64().unwrap() - 1);
     eco["rabbitNutrients"][first] = json!(eco["rabbitNutrients"][first].as_u64().unwrap() - 1);
+    as_legacy_ecology(eco);
+    let expected = eco.clone();
     let converted = open(old.clone()).unwrap();
-    assert_eq!(
-        json!(converted.ecology().unwrap()),
-        old["game"]["state"]["ecology"]
-    );
+    // The old town can only preserve the amount of standing vegetation.
+    // It has no identities for the shoots that survived the opening harvest.
+    let mut imported = json!(converted.ecology().unwrap());
+    as_legacy_ecology(&mut imported);
+    assert_eq!(imported, expected);
     assert!(converted.save() == restored(&converted).save());
     let saved = json!(converted.save());
     let animals = &saved["game"]["state"]["settlement"]["wildlife"]["animals"];
@@ -583,6 +629,8 @@ fn inventory(w: &World) -> u64 {
             .sum::<u64>()
         + total(&s.rabbit_nutrients)
         + total(&s.vole_nutrients)
+        + s.canopy.iter().map(|&b| u64::from(b)).sum::<u64>()
+        + s.rooted_totals().2
         + s.foxes.iter().map(|f| u64::from(f.nutrients)).sum::<u64>()
 }
 

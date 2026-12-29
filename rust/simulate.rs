@@ -92,6 +92,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "rabbits",
             "voles",
             "foxes",
+            "producers",
+            "decomposers",
         ];
         let mut out = io::BufWriter::new(io::stdout().lock());
         writeln!(out, "{}", fields.join(","))?;

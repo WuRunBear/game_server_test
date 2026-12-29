@@ -1,10 +1,15 @@
-//! Individual grazers in town. The v8 layers are a spatial index, never a
+//! Individual grazers in each landscape. The count layers are a spatial index, never a
 //! second population. Every transfer uses the actual animal's body.
 use super::{Body, GRAZERS, Kind, RABBIT, Species, VOLE, company, deposit};
 use crate::{
     affect::Affect,
-    ecology::{EcologySave, MAX_SAFE, draw},
-    fauna::{Fauna, appraise, exposure, predation::Quarry},
+    ecology::{CYCLE, EcologySave, MAX_SAFE, draw},
+    fauna::{
+        Fauna, appraise, exposure,
+        hunters::{Pack, Travel},
+        predation::Quarry,
+    },
+    food::{GroundFood, PlantFood, PlantSource, SERVING},
     motion::Point,
     terrain::Terrain,
 };
@@ -48,7 +53,8 @@ struct Grazer {
 pub(crate) struct Wildlife {
     next_id: u64,
     animals: Vec<Grazer>,
-    // Stable indices until dawn. Only travelling animals need work every tick.
+    // Only travelling animals need work each tick. Keep departure order, then
+    // persistent ID. Indices stay valid until the last trip ends before dawn.
     #[serde(skip)]
     active: Vec<usize>,
 }
@@ -220,7 +226,7 @@ impl Wildlife {
         });
     }
 
-    /// Used once at founding or when importing a v1/v2 settlement. Even
+    /// Used once at founding or when importing a population save. Even
     /// indivisible remainders stay in their original species and patch.
     pub(crate) fn from_layers(s: &EcologySave) -> Self {
         let mut w = Self {
@@ -248,6 +254,13 @@ impl Wildlife {
         w
     }
 
+    /// Study-only founder comparison, before any movement or feeding.
+    /// Keep the identities of the remaining animals and the next birth ID.
+    pub(crate) fn exclude_rabbits(&mut self) {
+        debug_assert!(self.active.is_empty());
+        self.animals.retain(|a| a.kind != Kind::Rabbit);
+    }
+
     pub(crate) fn restore(
         &mut self,
         version: u8,
@@ -265,7 +278,7 @@ impl Wildlife {
             return Err("invalid wildlife sequence".into());
         }
         let mut totals = vec![[(0u16, Body::default()); 2]; s.cells.len()];
-        self.active.clear();
+        let mut journeys = Vec::new();
         let mut last = 0;
         let inside = |p: Point| {
             (0.0..(s.cols * 100) as f64).contains(&p.x)
@@ -292,28 +305,28 @@ impl Wildlife {
             }
             if let Some(goal) = a.goal {
                 let j = goal.cell(s.cols);
+                let depart = departures
+                    .into_iter()
+                    .find(|&depart| (depart..depart + 50).contains(&phase))
+                    .ok_or("grazer travelling outside decision window")?;
                 if !inside(goal)
                     || !dry(s, j)
                     || goal == a.position
                     || (i % s.cols).abs_diff(j % s.cols) + (i / s.cols).abs_diff(j / s.cols) > 1
                     || (i != j && a.crossings >= rounds + u8::from(departures.contains(&phase)))
-                    || !departures.into_iter().any(|depart| {
-                        phase >= depart
-                            && phase < depart + 50
-                            && a.position
-                                .toward(goal, (depart + 50 - phase) as f64 * a.kind.speed())
-                                == goal
-                            && goal
-                                == stop(
-                                    j,
-                                    s.cols,
-                                    draw(s.seed ^ a.id as u32, s.day, depart as usize),
-                                )
-                    })
+                    || a.position
+                        .toward(goal, (depart + 50 - phase) as f64 * a.kind.speed())
+                        != goal
+                    || goal
+                        != stop(
+                            j,
+                            s.cols,
+                            draw(s.seed ^ a.id as u32, s.day, depart as usize),
+                        )
                 {
                     return Err("invalid grazer journey".into());
                 }
-                self.active.push(k);
+                journeys.push((depart, k));
             }
             last = a.id;
             let (n, b) = &mut totals[i][a.kind as usize];
@@ -331,6 +344,8 @@ impl Wildlife {
                 }
             }
         }
+        journeys.sort_unstable();
+        self.active = journeys.into_iter().map(|(_, k)| k).collect();
         Ok(())
     }
 
@@ -351,8 +366,7 @@ impl Wildlife {
                     let a = &mut self.animals[k];
                     a.decide(s, t, fauna, phase);
                     if a.goal.is_some() {
-                        let index = self.active.partition_point(|&n| n < k);
-                        self.active.insert(index, k);
+                        self.active.push(k);
                     }
                 }
             }
@@ -360,32 +374,73 @@ impl Wildlife {
     }
 
     fn graze(&mut self, s: &mut EcologySave, phase: u64) {
-        // One unit of grass feeds a rabbit or up to two voles present at
-        // this meal. The second portion carries energy, never a second unit
-        // of matter. An unclaimed half's energy dissipates.
-        let mut portions = vec![0u16; s.cells.len()];
+        let bite = PlantFood {
+            source: PlantSource::Standing,
+            units: 1,
+        };
+        self.feed(s, phase, bite, |s, i| s.harvest(i, 1) == 1);
+    }
+
+    /// At dawn a serving is no longer reserved for anyone. Hungry animals
+    /// actually present can use it before the uneaten tissue goes to litter.
+    pub(crate) fn eat_leftovers(&mut self, s: &mut EcologySave, food: GroundFood) {
+        let mut servings = food.into_portions().peekable();
+        if servings.peek().is_none() {
+            return;
+        }
+        let mut left = vec![0; s.cells.len()];
+        for (i, food) in servings {
+            left[i] = food.units;
+        }
+        self.feed(s, CYCLE, SERVING, |_, i| {
+            if left[i] == 0 {
+                return false;
+            }
+            left[i] -= 1;
+            true
+        });
+        for (i, amount) in left.into_iter().enumerate() {
+            if amount != 0 {
+                deposit(s, i, u16::from(amount));
+            }
+        }
+    }
+
+    fn feed(
+        &mut self,
+        s: &mut EcologySave,
+        phase: u64,
+        food: PlantFood,
+        mut take_unit: impl FnMut(&mut EcologySave, usize) -> bool,
+    ) {
         let mut queue = Vec::new();
-        for (k, a) in self.animals.iter().enumerate().filter(|(_, a)| !a.ate) {
-            queue.push((draw(s.seed ^ phase as u32, s.day, a.id as usize), k));
+        for (k, a) in self.animals.iter().enumerate() {
+            if !a.ate && a.kind.profile().diet.accepts(food) {
+                queue.push((draw(s.seed ^ phase as u32, s.day, a.id as usize), k));
+            }
+        }
+        if queue.is_empty() {
+            return;
         }
         queue.sort_unstable();
+        // One unit of either food feeds one rabbit or up to two voles
+        // present at this meal. An unclaimed share of energy dissipates.
+        let mut portions = vec![[0u16; GRAZERS.len()]; s.cells.len()];
         for (_, k) in queue {
             let a = &mut self.animals[k];
             let i = a.cell(s);
             let p = a.kind.profile();
-            let shared = p.heads_per_grass > 1 && portions[i] > 0;
-            if !dry(s, i) || (!shared && p.grass_food(s, i) == 0) {
+            let remaining = &mut portions[i][a.kind as usize];
+            let shared = *remaining > 0;
+            if !dry(s, i) || (!shared && !take_unit(s, i)) {
                 a.activity = Activity::Hungry;
                 continue;
             }
             a.remove(s);
             if shared {
-                portions[i] -= 1;
+                *remaining -= 1;
             } else {
-                s.cells[i][2] -= 1;
-                if p.heads_per_grass > 1 {
-                    portions[i] = p.heads_per_grass - 1;
-                }
+                *remaining = p.heads_per_grass - 1;
             }
             let waste = a.body.digest(
                 Body {
@@ -490,18 +545,34 @@ impl Wildlife {
         }
     }
 
-    // A fox samples and removes the very same vulnerable prey. Each hunter
-    // occupies a different patch and the roster stays sorted by stable ID.
-    fn victim(&self, s: &EcologySave, p: &Species, i: usize) -> Option<usize> {
-        if p.count(s, i) == 0 {
-            return None;
+    // At most one hunter per cell. Index the most vulnerable animal of
+    // each kind once, avoiding a full-world search and list shift per bite.
+    pub(in crate::fauna) fn hunt(
+        &mut self,
+        s: &mut EcologySave,
+        t: &Terrain,
+        moved: Option<&[u64]>,
+        pack: &mut Pack,
+    ) {
+        let mut prey = PreyIndex::default();
+        if !s.foxes.is_empty() && !self.animals.is_empty() {
+            let rank = |a: &Grazer| (a.body.energy, draw(s.seed, s.day, a.id as usize), a.id);
+            prey.targets.resize(s.cells.len(), [None; GRAZERS.len()]);
+            for a in &self.animals {
+                let target = &mut prey.targets[a.cell(s)][a.kind as usize];
+                if target.is_none_or(|other| rank(a) < rank(other)) {
+                    *target = Some(a);
+                }
+            }
         }
-        self.animals
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a.kind == p.kind && a.cell(s) == i)
-            .min_by_key(|(_, a)| (a.body.energy, draw(s.seed, s.day, a.id as usize), a.id))
-            .map(|(k, _)| k)
+        let travel = moved.map_or(Travel::Dawn, Travel::Completed);
+        pack.advance(s, t, travel, &mut prey);
+        if !prey.caught.is_empty() {
+            let mut caught = prey.caught;
+            caught.sort_unstable();
+            self.animals
+                .retain(|a| caught.binary_search(&a.id).is_err());
+        }
     }
 
     pub(crate) fn entities(
@@ -510,24 +581,42 @@ impl Wildlife {
         s: &EcologySave,
         fauna: &Fauna,
     ) -> Vec<Value> {
-        self.animals.iter().filter(|a|nearby(a.position.x,a.position.y)).map(|a|{
-            let kind=match a.kind {Kind::Rabbit=>"rabbit",Kind::Vole=>"vole"};
-            json!({"kind":kind,"id":format!("{kind}-{}",a.id),"cellId":format!("h{}",a.cell(s)),
-                "x":a.position.x,"y":a.position.y,"moving":a.goal.is_some(),"activity":a.activity,
-                "age":a.age,"energy":a.body.energy,"nutrients":a.body.nutrients,"affect":a.affect(s,fauna)})
-        }).collect()
+        self.animals
+            .iter()
+            .filter(|a| nearby(a.position.x, a.position.y))
+            .map(|a| {
+                let kind = match a.kind {
+                    Kind::Rabbit => "rabbit",
+                    Kind::Vole => "vole",
+                };
+                json!({
+                    "kind": kind, "id": format!("{kind}-{}",a.id), "cellId": format!("h{}",a.cell(s)),
+                    "x": a.position.x, "y": a.position.y, "moving": a.goal.is_some(),
+                    "activity": a.activity, "age": a.age, "energy": a.body.energy,
+                    "nutrients": a.body.nutrients, "affect": a.affect(s,fauna)
+                })
+            })
+            .collect()
     }
 }
 
-impl Quarry for Wildlife {
+#[derive(Default)]
+struct PreyIndex<'a> {
+    targets: Vec<[Option<&'a Grazer>; GRAZERS.len()]>,
+    caught: Vec<u64>,
+}
+
+impl Quarry for PreyIndex<'_> {
     fn sample(&self, s: &EcologySave, species: &Species, i: usize) -> Option<(u16, Body)> {
-        self.victim(s, species, i)
-            .map(|k| (species.count(s, i), self.animals[k].body))
+        let a = self.targets.get(i)?[species.kind as usize]?;
+        Some((species.count(s, i), a.body))
     }
     fn capture(&mut self, s: &mut EcologySave, species: &Species, i: usize) -> Body {
-        let k = self.victim(s, species, i).expect("sampled animal");
-        let a = self.animals.remove(k);
+        let a = self.targets[i][species.kind as usize]
+            .take()
+            .expect("sampled animal");
         a.remove(s);
+        self.caught.push(a.id);
         match a.kind {
             Kind::Rabbit => s.events.kills += 1,
             Kind::Vole => s.events.vole_kills += 1,

@@ -37,8 +37,14 @@ fn survey(
     seek: bool,
     rain: &mut Vec<u32>,
     csv: &mut String,
+    historical: bool,
 ) -> Result<Series, String> {
-    let mut island = Study::new(
+    let build = if historical {
+        Study::migration_baseline
+    } else {
+        Study::new
+    };
+    let mut island = build(
         initial,
         if seek {
             Variation::Normal
@@ -157,13 +163,13 @@ fn outcome(series: &Series) -> String {
     )
 }
 
-fn compare(name: String, csv: &mut String) -> Result<Survey, String> {
+fn compare(name: String, csv: &mut String, historical: bool) -> Result<Survey, String> {
     let initial = Ecology::open(weather_seed(&name), 32, 0, None)?
         .snapshot()
         .clone();
     let mut rain = Vec::with_capacity(DAYS + 1);
-    let baseline = survey(&name, &initial, false, &mut rain, csv)?;
-    let seek = survey(&name, &initial, true, &mut rain, csv)?;
+    let baseline = survey(&name, &initial, false, &mut rain, csv, historical)?;
+    let seek = survey(&name, &initial, true, &mut rain, csv, historical)?;
     println!(
         "{name}　觅食优先组{}。寻偶组{}。",
         outcome(&baseline),
@@ -198,19 +204,22 @@ fn attempts(islands: &[Survey], seek: bool) -> (u64, u64) {
 }
 
 pub fn run(dir: &Path, extended: bool) -> Result<(), String> {
+    report(dir, extended, false)
+}
+fn report(dir: &Path, extended: bool, historical: bool) -> Result<(), String> {
     if TEMPLATE.matches(MARKER).count() != 1 {
         return Err("invalid fox report template".into());
     }
     let mut csv = String::from(HEADER);
-    let mut islands = vec![compare("wilds".into(), &mut csv)?];
+    let mut islands = vec![compare("wilds".into(), &mut csv, historical)?];
     for i in 1..=12 {
-        islands.push(compare(format!("survey-{i}"), &mut csv)?);
+        islands.push(compare(format!("survey-{i}"), &mut csv, historical)?);
     }
     summarize(&islands);
     if extended {
         let start = islands.len();
         for i in 1..=24 {
-            islands.push(compare(format!("coast-{i}"), &mut csv)?);
+            islands.push(compare(format!("coast-{i}"), &mut csv, historical)?);
         }
         summarize(&islands[start..]);
         summarize(&islands);
@@ -248,7 +257,7 @@ mod tests {
     fn extended_fox_survey_matches_every_reference_row() {
         use sha2::{Digest, Sha256};
         let dir = tempfile::tempdir().unwrap();
-        run(dir.path(), true).unwrap();
+        report(dir.path(), true, true).unwrap();
         let csv = fs::read(dir.path().join("foxes.csv")).unwrap();
         // Whole-file digest of the original 37-island CSV, including its UTF-8 BOM.
         assert_eq!(
@@ -263,7 +272,7 @@ mod tests {
     #[test]
     fn wilds_reproduces_the_reference_decline_with_distinct_strategy_histories() {
         let mut csv = String::from(HEADER);
-        let island = compare("wilds".into(), &mut csv).unwrap();
+        let island = compare("wilds".into(), &mut csv, true).unwrap();
         assert_eq!(csv.lines().count(), 1 + 2 * (DAYS + 1));
         assert_eq!(
             csv.lines().nth(2),

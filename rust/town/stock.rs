@@ -226,7 +226,7 @@ impl Animal {
             if !profile.diet.accepts(meal) {
                 return;
             }
-            eco.cells[i][2] -= meal.units;
+            eco.harvest(i, meal.units);
             self.activity = Activity::Grazing;
         }
         self.eaten += meal.units;

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>大岛观察 · 养分循环</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 20px 44px;max-width:1020px;color:#1f3831;background:#eff2e9;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{padding:22px 28px;border:1px solid #d3dcd1;background:#fffefa;border-radius:18px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(23px,4vw,32px);margin:6px 0;letter-spacing:.02em}
+p{margin:8px 0 20px;color:#4f625b}
+small{color:#586b63;font-size:13px;overflow-wrap:anywhere}
+select,button{font:inherit;border-radius:8px;color:inherit;background:#f7f9f4;padding:6px 10px;border:1px solid #c1cec3;cursor:pointer}
+button:disabled{opacity:.4}
+select{background:white;font-weight:600}
+strong{font-size:18px}
+svg,input{width:100%;display:block;accent-color:#11765e;cursor:pointer}
+svg{margin:8px 0 0;overflow:visible}
+input{margin:4px 0 12px}
+table{width:100%;border-collapse:collapse;text-align:right}
+td,th{border-bottom:1px solid #e3e7dd;padding:7px 8px}
+tr :first-child{text-align:left}
+th i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+th:nth-child(2) i{background:#10765d}th:nth-child(3) i{background:#c45f2f}
+tbody tr{cursor:pointer}
+tbody tr:hover,tbody .selected{background:#e1efe6}
+aside{font-size:14px;color:#53645a;margin:18px 4px}
+#legend{color:#9e4725}
+@media(max-width:600px){body{padding:14px 10px}main{padding:14px}th,td{padding:6px 2px}table{font-size:13px}small{font-size:12px}}
+</style>
+<header><small>世界记录　/　<!--WORLD-->　/　32 × 32</small><small id="span"></small></header>
+<h1>如果真菌无法分解残体，岛上会发生什么？</h1>
+<p>两座岛共享初始地形与天气。拖动日期查看同一天的差异，点击表内指标切换曲线。</p>
+<main>
+<div class="row"><select id="metric" aria-label="观察指标"></select><select id="case" aria-label="对照条件"><option value="1">关闭分解能力</option><option value="2">移除初始真菌</option></select></div>
+<svg id="plot" viewBox="0 0 860 234" role="img" aria-label="两组逐日变化曲线"></svg>
+<input id="date" type="range" min="0" aria-label="观测日">
+<div class="row"><button id="back">← 上一期</button><strong id="day"></strong><button id="next">下一期 →</button></div>
+<table><thead><tr><th>指标</th><th><i></i>正常演化</th><th id="legend"><i></i><span id="alt"></span></th></tr></thead><tbody id="readout"></tbody></table>
+</main>
+<aside id="note"></aside>
+<aside>分解释放量按回到土壤的养分点数计。活草是所有草株的组织总量，生产者数量包含草与树。降雨沉降、淋失、火灾和入海也会改变岛上的养分存量。每次模拟均逐日核对水和养分收支。</aside>
+<script>
+const trials=/*DATA*/null;
+const $=id=>document.getElementById(id), slider=$('date'),metric=$('metric'),control=$('case');
+const names=['日期','活草组织','枯落物','土壤可用养分','野兔','田鼠','狐狸','生产者','分解真菌','当日分解释放','累计分解释放'];
+const base=trials[0],end=base.at(-1)[0],fmt=n=>n.toLocaleString('zh-CN');
+slider.max=base.length-1;slider.value=slider.max;
+$('span').textContent='连续 '+fmt(end)+' 天 · '+(base.length===end?'逐日记录':'间隔取样');
+const rows=names.slice(1).map((name,k)=>{
+  metric.add(new Option(name,k+1));
+  const row=$('readout').insertRow();
+  row.insertCell().textContent=name;row.insertCell();row.insertCell();
+  row.onclick=()=>{metric.value=k+1;draw()};
+  return row;
+});
+const x=day=>48+790*(day-1)/Math.max(1,end-1);
+let cached='';
+function draw(){
+  const other=trials[control.value],idx=+slider.value,m=+metric.value,day=base[idx][0];
+  $('day').textContent='第 '+day+' 天';
+  $('back').disabled=!idx;$('next').disabled=idx===base.length-1;
+  rows.forEach((row,k)=>{
+    row.cells[1].textContent=fmt(base[idx][k+1]);
+    row.cells[2].textContent=fmt(other[idx][k+1]);
+    row.className=k+1===m?'selected':'';
+  });
+  const key=m+'-'+control.value;
+  if(cached!==key){
+    cached=key;
+    $('alt').textContent=control.selectedOptions[0].text;
+    $('note').textContent=control.value==='1'?'开局个体、位置和储备相同。对照组的真菌无法取食残体，仍会消耗储能，耗尽后死亡。':'对照组建岛时不放入真菌，原本构成菌体的养分留在土壤中。两组初始养分总量相同。';
+    const max=Math.max(1,...base.map(a=>a[m]),...other.map(a=>a[m]));
+    const y=v=>202-178*v/max;
+    let html=[0,.5,1].map(f=>'<path stroke="#dfe5dc" d="M48 '+y(max*f)+'h790"/><text text-anchor="end" font-size="13" fill="#61736a" x="44" y="'+(y(max*f)+4)+'">'+Intl.NumberFormat('zh-CN',{notation:'compact'}).format(max*f)+'</text>').join('');
+    [base,other].forEach((a,j)=>{
+      html+='<path fill="none" stroke="'+(j?'#c45f2f':'#10765d')+'" stroke-width="2.7" '+(j?'stroke-dasharray="6 3"':'')+' d="M'+a.map(b=>x(b[0])+','+y(b[m])).join('L')+'"/>';
+      html+='<circle id="point'+j+'" r="5" stroke="white" stroke-width="2" fill="'+(j?'#c45f2f':'#10765d')+'"/>';
+    });
+    $('plot').innerHTML='<text x="48" y="225" fill="#61736a">第 1 天</text><text text-anchor="end" x="838" y="225" fill="#61736a">第 '+end+' 天</text><path id="cursor" stroke="#586961" stroke-dasharray="3 3"/>'+html;
+    $('plot').dataset.max=max;
+  }
+  $('cursor').setAttribute('d','M'+x(day)+' 12v193');
+  [base,other].forEach((a,j)=>{$('point'+j).setAttribute('cx',x(day));$('point'+j).setAttribute('cy',202-178*a[idx][m]/$('plot').dataset.max)});
+}
+$('back').onclick=()=>{slider.stepDown();draw()};
+$('next').onclick=()=>{slider.stepUp();draw()};
+$('plot').onclick=e=>{const rect=$('plot').getBoundingClientRect();slider.value=Math.round(((e.clientX-rect.left)*860/rect.width-48)/790*(base.length-1));draw()};
+slider.oninput=metric.onchange=control.onchange=draw;draw();
+</script>
+</html>

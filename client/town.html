@@ -54,6 +54,17 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 #map.summary .tile{border:1px solid #0c211f42;display:grid;place-content:center;font-size:clamp(9px,calc(var(--tile)*.14),13px);text-align:center}
 .tally{background:#0f1c30df;color:#fff9db;padding:2px 4px;border-radius:3px;white-space:pre-line}
 #map.summary #actors,#map:not(.summary) .tally{display:none}
+#roots{position:absolute;inset:0;isolation:isolate;pointer-events:none}
+.sprig{display:inline-block;position:relative;width:1em;height:1em;font-size:15px;vertical-align:-.1em}
+.sprig:before,.sprig:after{content:"";box-sizing:border-box;position:absolute;border:1px solid #172f2b}
+.grass:before,.grass:after{width:58%;height:74%;bottom:5%;left:0;background:#93cd54;border-radius:0 100% 0 100%}
+.grass:after{left:43%;height:88%;border-radius:100% 0 100% 0;background:#cdf986}
+.tree:before,.fungus:before{width:34%;height:55%;bottom:0;left:33%;background:#d5a36e}
+.tree:after{width:90%;height:78%;left:5%;top:0;border-radius:50% 50% 30% 30%;background:#48d2a1;box-shadow:inset 0 -2px #179472}
+.fungus:before{background:#fff5c8}
+.fungus:after{width:100%;height:62%;left:0;top:4%;border-radius:65% 65% 20% 20%;background:#ff91ae}
+#roots .sprig{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:clamp(8px,calc(var(--tile)*.15),17px);pointer-events:auto;cursor:pointer}
+#roots .sprig:is(:hover,.pinned){z-index:1;outline:2px solid #fff9c4;outline-offset:2px;border-radius:50%;background:#102c2b}
 .marker,.entity{border:1.5px solid #162035;background:#af9bf7;border-radius:50%;box-shadow:0 1px 2px #0e1c34a6}
 .marker{width:14px;height:14px}
 #map .marker,#goal{position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none}
@@ -94,6 +105,10 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 .reading b{min-width:24px;text-align:right}
 #subject h3{margin:10px 0 0;padding-top:10px;border-top:1px solid #385161;font-size:13px;letter-spacing:1px}
 #subject h3 b{color:#ffce77;float:right}
+#reserves{display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin:10px 0;padding-top:10px;border-top:1px solid #385161;font-size:13px;color:#b7cdd1}
+#reserves b{color:#fff;margin-left:6px;font-size:15px}
+#reserves em{font-style:normal;margin-left:5px;font-size:12px;color:#ffb192}
+#reserves .gain{color:#91dfac}
 #subject[hidden]+section{margin-top:0}
 #intro{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;gap:12px}
 .joined #intro{display:none}
@@ -105,6 +120,16 @@ code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10p
 .legend .band{background:linear-gradient(90deg,#a09751,#397d4c);width:40px;border-radius:2px}
 .legend .you{position:relative}
 .legend .you:before{inset:2px}
+.legend .root-key:not([hidden]){display:flex;gap:7px}
+#flora{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#flora summary{font-weight:650;cursor:pointer}
+#flora summary small{margin-left:8px;font-weight:400;font-size:12px}
+#specimens{margin-top:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:204px;overflow-y:auto}
+#specimens button{font-weight:500;background:#eff3e9;color:var(--ink);font-size:12px;text-align:left;padding:6px}
+#specimens button[aria-pressed=true]{background:#d3ecdc;border-color:#247263}
+#specimens button:hover{background:#c4e1d1}
+#specimens .sprig{margin-right:4px}
+#specimens small{display:block;font-size:12px}
 #members button{width:100%;border-radius:0;text-align:left;color:inherit;background:transparent}
 #members button:hover{background:#e7eee6}
 #members button[aria-pressed=true]{background:#e7eee6;box-shadow:inset 3px 0 #247263;padding-left:9px}
@@ -123,8 +148,9 @@ code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10p
 #period,#motion{font-weight:650}
 #motion{min-width:5.8em}
 #nearby{flex:1;overflow:hidden;text-overflow:ellipsis}
-#rhythm label{cursor:pointer;font-size:inherit;margin-left:auto}
-#summary{width:15px;height:15px;margin:0;padding:0;accent-color:var(--forest);cursor:pointer}
+#rhythm label{cursor:pointer;font-size:inherit}
+#rhythm label:first-of-type{margin-left:auto}
+#rhythm input{width:15px;height:15px;margin:0;padding:0;accent-color:var(--forest);cursor:pointer}
 #notice{margin-top:12px;min-height:21px}
 #notice.error{color:#9b341e}
 select{padding:5px 8px;max-width:60%;font-size:13px}
@@ -152,7 +178,7 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
 }
 @media(max-width:540px){
   article .title{flex-wrap:wrap}
-  #rhythm{flex-wrap:wrap;font-size:12px}
+  #rhythm{flex-wrap:wrap;font-size:12px;column-gap:9px}
   #nearby{flex-basis:100%;order:1}
   #actors .moving{box-shadow:0 0 0 1px #fff,0 0 0 2px #143c35bb}
   #zoom button{padding:5px 10px}
@@ -201,12 +227,14 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
       </div>
       <div id="rhythm">
         <span id="period"></span><span id="motion"></span><span id="nearby"></span>
+        <label><input type="checkbox" id="showRoots">草木与真菌</label>
         <label><input type="checkbox" id="summary">按地块统计</label>
       </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="附近地块，方向键移动，Esc 停止">
         <div id="scene">
           <canvas id="landscape" aria-hidden="true"></canvas>
+          <div id="roots" aria-hidden="true"></div>
           <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
         </div>
         <div id="me" class="marker you" hidden></div>
@@ -223,16 +251,22 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
         <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
-        <span>草量 <i class="band"></i>多</span><span>白圈表示移动中</span><span>点标记查看情绪</span>
+        <span>草量 <i class="band"></i>多</span><span>白圈表示移动中</span><span>点标记查看详情</span>
+        <span id="rootKey" class="root-key" hidden>
+          <span><i class="sprig grass"></i>草</span><span><i class="sprig tree"></i>树</span><span><i class="sprig fungus"></i>真菌</span>
+        </span>
       </div>
     </article>
     <aside>
       <section id="subject" hidden>
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
         <small id="subjectInfo"></small><small id="habitat"></small>
-        <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
-        <h3>当前偏好<b id="drive"></b></h3><div id="wants"></div>
-        <p id="motive"></p>
+        <div id="affect">
+          <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
+          <h3>当前偏好<b id="drive"></b></h3><div id="wants"></div>
+          <p id="motive"></p>
+        </div>
+        <div id="botany" hidden><div id="reserves"></div><small id="since"></small></div>
       </section>
       <section>
         <div class="title"><h2>我的行动</h2><div id="location"><span id="here">—</span><button id="stop" hidden>停止</button></div></div>
@@ -247,8 +281,13 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
       </section>
       <section>
         <div class="title"><h2>地块见闻</h2><select id="selection" aria-label="查看地块"><option value="">跟随脚下</option></select></div>
-        <p id="terrain">选择附近地块可逐个查看居民和动物。</p>
-        <p id="stores"></p><div id="members"></div>
+        <p id="terrain">选择附近地块可逐个查看居民、动物、草木与真菌。</p>
+        <p id="stores"></p>
+        <details id="flora" hidden>
+          <summary>草木与真菌<small id="rootCount"></small></summary>
+          <div id="specimens"></div>
+        </details>
+        <div id="members"></div>
       </section>
     </aside>
   </div>
@@ -265,6 +304,8 @@ const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', 
   grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'吃饲料', sheltering:'避灾', stranded:'被困'};
 const wildlife = {rabbit:'野兔', vole:'田鼠', fox:'狐狸'};
 const animalNames = {...wildlife, chicken:'鸡', sheep:'羊'};
+const plants = {grass:'草',tree:'树',fungus:'真菌'};
+const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const errors = {
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
   too_far:'请站到目标格再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
@@ -342,9 +383,21 @@ function prune(nodes,keep) {
     nodes.delete(id);
   }
 }
-$('summary').onchange = () => {
+function layers() {
   map.classList.toggle('summary',$('summary').checked);
+  $('rootKey').hidden=!$('showRoots').checked;
   if (snapshot) render();
+}
+$('summary').onchange = () => {
+  if ($('summary').checked) $('showRoots').checked=false;
+  layers();
+};
+$('showRoots').onchange = () => {
+  if ($('showRoots').checked) {
+    $('summary').checked=false;
+    $('flora').open=true;
+  }
+  layers();
 };
 $('summary').onchange();
 let scale, halfWidth, halfHeight;
@@ -409,9 +462,11 @@ function clearMap() {
   terrainCache.clear();
   markers.clear();
   others.clear();
+  $('flora').hidden=true;
+  specimenKey = null;
   memberKey = optionsKey = null;
   $('me').hidden = true;
-  for (const id of ['tiles','actors','others','members']) $(id).replaceChildren();
+  for (const id of ['tiles','actors','roots','others','members','specimens']) $(id).replaceChildren();
   for (const id of ['period','motion','nearby','terrain','stores']) text(id,'');
   $('selection').length = 1;
   $('selection').options[0].text = '跟随脚下';
@@ -431,7 +486,7 @@ function leave(message) {
   text('season','季节');
   $('elapsed').style.width = '0%';
   text('availability','广场公仓可以存取粮食，民居饲槽可添加鲜草。');
-  text('terrain','选择附近地块可逐个查看居民和动物。');
+  text('terrain','选择附近地块可逐个查看居民、动物、草木与真菌。');
   notice('到达目标格后可就地行动。');
 }
 $('login').onsubmit = event => {
@@ -513,6 +568,17 @@ function make(tag,content,cls='') {
   node.textContent = content;
   return node;
 }
+// A delta replaces the entire habitat. Reuse its observers' records while
+// only the animals move. The server remains the source of positions and IDs.
+const rooted = new WeakMap();
+function plot(land) {
+  if (!rooted.has(land)) {
+    const rows = (land.organisms || []).map(e=>({...e,cellId:land.id}));
+    const signature = rows.map(e=>[e.id,e.x,e.y,e.biomass].join(',')).join(';');
+    rooted.set(land,{rows,signature});
+  }
+  return rooted.get(land);
+}
 // A single pixel-art surface travels with the actor layer. Only terrain and
 // sites can invalidate it. Coordinates seed the texture, so it never twinkles.
 const landscape = $('landscape'), unit = 48;
@@ -521,7 +587,7 @@ const atlas = document.createElement('canvas');
 let groundKey = '';
 function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
-  const key = surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture].join('/')).join(';')
+  const key = surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature].join('/')).join(';')
     + '|' + sites.map(p=>p.cellId).join();
   if (key === groundKey) return;
   groundKey = key;
@@ -578,7 +644,7 @@ function paintGround(surroundings,sites) {
   for (const [i,p] of land) {
     const x = i%cols*unit, y = Math.floor(i/cols)*unit;
     const offsets=[0,-1,1,-cols,cols];
-    const signature=offsets.map(d=>tones.get(i+d)).join('|')+'|'+p.canopy;
+    const signature=offsets.map(d=>tones.get(i+d)).join('|')+'|'+p.canopy+'|'+!!p.organisms;
     if (terrainCache.get(i)===signature) continue;
     terrainCache.set(i,signature);
     seed = i*3929+519;
@@ -617,7 +683,8 @@ function paintGround(surroundings,sites) {
         rect(xx,yy,2,1,'#a0ad88');
       }
     }
-    // Sparse clumps of grass and a separate canopy, based on living cover.
+    // Older snapshots only contained the total ground and canopy cover.
+    if (p.organisms) continue;
     for (let j=0;j<Math.floor(p.grass/12);j++) {
       const xx=x+3+roll(42), yy=y+3+roll(42);
       rect(xx-2,yy,5,2,'#234f3899');
@@ -635,6 +702,24 @@ function paintGround(surroundings,sites) {
   }
 
   const pos = site=>[Math.round(site.x*unit/100),Math.round(site.y*unit/100)];
+  // Draw once into the terrain, underneath roads and roofs. The optional
+  // inspection layer uses the same positions, including obscured specimens.
+  for (const p of surroundings) for (const e of plot(p).rows) {
+    const [x,y] = pos(e);
+    if (e.kind==='tree') tree(x,y,e.biomass>=10);
+    if (e.kind==='grass') {
+      const h=e.biomass>=8?3:2;
+      rect(x-2,y,5,1,'#244c3999');
+      rect(x-2,y-h,1,h,'#366d40');
+      rect(x,y-h-1,1,h+1,'#99c765');
+      rect(x+1,y-2,1,2,'#528141');
+    }
+    if (e.kind==='fungus') {
+      rect(x-1,y,3,1,'#183728aa');
+      rect(x,y-2,1,2,'#dacaaa');
+      rect(x-1,y-2,3,1,'#c18972');
+    }
+  }
   const plaza = sites.find(p=>p.kind==='granary');
   // The street drawing connects visible doorways, with no movement bonus.
   if (plaza) {
@@ -710,7 +795,7 @@ const moods = {joy:'喜悦',fear:'恐惧',anger:'愤怒',sadness:'悲伤',disgus
 const drives = {appetite:'觅食',shelter:'避险',social:'结伴',curiosity:'探索'};
 const topKey = (values,labels) => Object.keys(labels).reduce((a,b)=>values[a]>=values[b]?a:b);
 const subjects = new Map(), habitats = new Map(), peek = $('peek');
-let pinned, hovered, detailKey, hoverKey;
+let pinned, hovered, detailKey, hoverKey, specimenKey, initialStocks;
 function buildReadings(id,labels,colors) {
   for(const [k,label] of Object.entries(labels)) {
     const row = make('div',label,'reading'), bar=make('span',''), fill=make('i','');
@@ -726,6 +811,7 @@ function buildReadings(id,labels,colors) {
 buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
 buildReadings('wants',drives,[]);
 function subjectInfo(e) {
+  if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',e.cellId,activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
   const description = [kind,e.cellId,activity(e),e.home && '家 '+e.home,
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
@@ -736,9 +822,29 @@ function surroundings(e) {
   if (!p) return '';
   const terrain=p.burnAge===1?'起火':p.surface>20?'淹水地':p.canopy>=50?'林地':p.grass<12?'稀草地':'草地';
   const facts=[terrain,'草 '+p.grass,'积水 '+p.surface];
+  if (plants[e.kind]) facts.push('土壤水 '+p.moisture);
   if ((e.kind==='rabbit' || e.kind==='vole') && p.fox) facts.push('同地有狐狸');
   if (e.kind==='fox' && (p.rabbits || p.voles)) facts.push('同地有猎物');
   return facts.join(' · ');
+}
+function stocks(e) {
+  const p=habitats.get(e.cellId);
+  return {体内养分:e.biomass,储能:e.energy,土壤养分:p.nutrients,枯落物:p.litter};
+}
+function showStocks(values) {
+  // These are comparisons between two observations, not a causal estimate
+  // of this organism's share of the change in local soil and litter.
+  if (!initialStocks) {
+    initialStocks=values;
+    text('since','变化量从第 '+snapshot.game.state.day+' 天选中时算起');
+  }
+  const entries=Object.entries(values).map(([label,value])=>{
+    const row=make('div',label), delta=value-initialStocks[label];
+    row.append(make('b',value));
+    if (delta) row.append(make('em',delta>0?'+'+delta:delta,delta>0?'gain':''));
+    return row;
+  });
+  $('reserves').replaceChildren(...entries);
 }
 function inspectLife() {
   const e = subjects.get(pinned), f = subjects.get(hovered);
@@ -746,32 +852,30 @@ function inspectLife() {
   $('subject').hidden=!e;
   if (e) {
     text('habitat',surroundings(e));
-    const a = e.affect, key = JSON.stringify([actorName(e),subjectInfo(e),a]);
+    const a = e.affect, values=plants[e.kind]?stocks(e):null;
+    const key = JSON.stringify([actorName(e),subjectInfo(e),a,values]);
     if (key !== detailKey) {
       detailKey = key;
       text('subjectName',actorName(e));
       text('subjectInfo',subjectInfo(e));
-      text('mood',moods[topKey(a,moods)]);
-      const primary = topKey(a,drives);
-      text('drive',drives[primary]);
-      for(const k in {...moods,...drives}) {
-        text('val-'+k,a[k]);
-        $('fill-'+k).style.width=a[k]+'%';
-      }
-      const reasons = {
-        appetite:e.kind==='fox'?'更看重可捕食的猎物。':'更看重可取食的资源。',
-        shelter:'更看重有遮蔽、风险低的落脚处。',
-        social:'更偏好有同伴且不过度拥挤的地方。',
-        curiosity:'更愿意探索开阔地带。'
-      };
-      text('motive',e.kind==='me'?'感受仅供参考，行动由你决定。':'当前倾向'+drives[primary]+'，'+reasons[primary]);
+      $('affect').hidden=!a;
+      $('botany').hidden=!values;
+      if (values) showStocks(values);
+      if (a) showAffect(e);
     }
   }
   peek.hidden=!f || pinned===hovered;
   if (!peek.hidden) {
-    const a=f.affect, key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a]);
+    const a=f.affect, values=plants[f.kind]?stocks(f):null;
+    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values]);
     if (hoverKey===key) return;
     hoverKey=key;
+    if (values) {
+      peek.replaceChildren(make('strong',actorName(f)),make('div',subjectInfo(f)),
+        make('div',Object.entries(values).map(([label,n])=>label+' '+n).join(' · ')),
+        make('small','点击跟踪个体与土壤变化'));
+      return;
+    }
     const line = labels=>Object.entries(labels).map(([k,v])=>v[0]+a[k]).join(' ');
     const priority=topKey(a,drives);
     peek.replaceChildren(make('strong',actorName(f)+' · '+moods[topKey(a,moods)]),
@@ -780,10 +884,28 @@ function inspectLife() {
       make('small','点击查看动态情绪与偏好'));
   }
 }
+function showAffect(e) {
+  const a=e.affect;
+  text('mood',moods[topKey(a,moods)]);
+  const primary = topKey(a,drives);
+  text('drive',drives[primary]);
+  for(const k in {...moods,...drives}) {
+    text('val-'+k,a[k]);
+    $('fill-'+k).style.width=a[k]+'%';
+  }
+  const reasons = {
+    appetite:e.kind==='fox'?'更看重可捕食的猎物。':'更看重可取食的资源。',
+    shelter:'更看重有遮蔽、风险低的落脚处。',
+    social:'更偏好有同伴且不过度拥挤的地方。',
+    curiosity:'更愿意探索开阔地带。'
+  };
+  text('motive',e.kind==='me'?'感受仅供参考，行动由你决定。':'当前倾向'+drives[primary]+'，'+reasons[primary]);
+}
 function pin(id) {
   const select = key=>key==='me'?$('me'):markers.get(key);
   select(pinned)?.classList.remove('pinned');
   pinned=id;
+  detailKey=initialStocks=null;
   select(id)?.classList.add('pinned');
   // The list lets the user select another individual even if their markers
   // coincide. Follow the selected ID, never a count or a patch index.
@@ -812,10 +934,11 @@ map.onpointerout=event=>{if (event.target.dataset.actor===hovered) map.onpointer
 function actorName(e) {
   if (e.kind === 'me') return '我';
   if (e.kind === 'resident') return e.name;
-  const species = animalNames[e.species || e.kind];
+  const species = plants[e.kind] || animalNames[e.species || e.kind];
   return species+' #'+e.id.split('-').pop();
 }
 function activity(e) {
+  if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
   if (e.activity==='roaming' && wildlife[e.kind]) return e.moving?'游走':'停留';
@@ -826,12 +949,14 @@ function activity(e) {
 // Position and movement come from the same server tick, even within a cell.
 function marker(e) {
   let el = markers.get(e.id);
+  const plant=plants[e.kind];
   if (!el) {
-    el = make('i','','entity '+(e.species || e.kind));
+    el = make('i','',(plant?'sprig ':'entity ')+(e.species || e.kind));
     el.dataset.actor = e.id;
+    if (pinned===e.id) el.classList.add('pinned');
     if(e.kind==='resident') el.dataset.name=e.name;
     markers.set(e.id,el);
-    $('actors').append(el);
+    $(plant?'roots':'actors').append(el);
   }
   // Deltas keep the same record for unchanged individuals. A zoom or
   // resynchronisation clears poses and therefore repositions every marker.
@@ -839,7 +964,7 @@ function marker(e) {
     position(el,e);
     el.classList.toggle('moving',!!e.moving || paths.has(el));
   }
-  if (e.affect) subjects.set(e.id,e);
+  if (e.affect || plant) subjects.set(e.id,e);
 }
 function livestockLabel(group) {
   const chickens = group.filter(a => a.species === 'chicken').length;
@@ -864,11 +989,36 @@ function tile(cell, focus) {
   const label=amounts.join('\n');
   if (el.textContent!==label) el.replaceChildren(...(label?[make('b',label,'tally')]:[]));
 }
+function inspectPlot(land) {
+  $('flora').hidden=!land?.organisms;
+  if (!land?.organisms) return;
+  const rows=plot(land).rows;
+  const key=JSON.stringify([pinned,rows],['id','activity','biomass']);
+  if (key===specimenKey) return;
+  specimenKey=key;
+  const counts=Object.entries(plants).map(([kind,label])=>
+    label+' '+rows.filter(e=>e.kind===kind).length);
+  text('rootCount','可见 '+counts.join(' · '));
+  const list=rows.map(e=>{
+    const button=make('button','');
+    button.setAttribute('aria-pressed',pinned===e.id);
+    button.append(make('i','','sprig '+e.kind),actorName(e),
+      make('small',activity(e)+' · 养分 '+e.biomass));
+    button.onclick=()=>{
+      pin(pinned===e.id?null:e.id);
+      if (pinned) $('subject').scrollIntoView({block:'nearest'});
+    };
+    return button;
+  });
+  if (!list.length) list.push(make('small','未看到草木或真菌。'));
+  $('specimens').replaceChildren(...list);
+}
 function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
-  text('terrain',land ? [land.id,'草 '+land.grass,'树冠 '+land.canopy,'土壤水 '+land.moisture,'积水 '+land.surface,
+  text('terrain',land ? [land.id,'草量 '+land.grass,'树冠 '+land.canopy,'土壤水 '+land.moisture,'积水 '+land.surface,
     people.length && '居民 '+people.length,livestockLabel(stock),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
   text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed : '广场粮仓 '+site.food);
+  inspectPlot(land);
   // Moving actors publish new coordinates at 20 Hz. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
   const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','age','energy','nutrients','brood','produced']);
@@ -925,6 +1075,7 @@ function render(redraw = true) {
   const inView = (p,margin=0) => Math.abs(p.x-player.x) < halfWidth+margin &&
     Math.abs(p.y-player.y) < halfHeight+margin;
   const counts = new Map(), kept = new Set(), ground = [], sites = [];
+  const showRoots=$('showRoots').checked;
   for (const land of snapshot.entities) {
     if (land.kind==='house' || land.kind==='granary') sites.push(land);
     if (land.kind!=='habitat') continue;
@@ -932,6 +1083,16 @@ function render(redraw = true) {
     ground.push(land);
     habitats.set(land.id,land);
     cells.set(land.id,{land,people:[],stock:[],wild:[]});
+    if (showRoots) {
+      for (const e of plot(land).rows) {
+        marker(e);
+        kept.add(e.id);
+      }
+    } else if (pinned) {
+      // Tracking from the list also works when the overlay is switched off.
+      const selected=plot(land).rows.find(e=>e.id===pinned);
+      if (selected) subjects.set(selected.id,selected);
+    }
   }
   paintGround(ground,sites);
   let moving = 0;

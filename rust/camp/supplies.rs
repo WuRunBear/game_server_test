@@ -103,8 +103,7 @@ fn recycle(eco: &mut EcologySave, i: usize, amount: u8) {
 }
 
 pub(super) fn clear(eco: &mut EcologySave, i: usize) -> Option<u8> {
-    let grass = &mut eco.cells[i][2];
-    (*grass >= MIN_GRASS).then(|| std::mem::take(grass))
+    (eco.cells[i][2] >= MIN_GRASS).then(|| eco.harvest(i, u8::MAX))
 }
 
 impl Supplies {
@@ -230,12 +229,12 @@ impl Supplies {
     ) -> Result<(), Refusal> {
         match self.resolve(action, *stamina, i, eco, greens)? {
             Effect::Cut(mut site) => {
-                site.cut_grass += std::mem::take(&mut eco.cells[i][2]);
+                site.cut_grass += eco.harvest(i, u8::MAX);
                 self.store(site);
                 *stamina -= 1;
             }
             Effect::Pick(at) => {
-                eco.cells[i][2] -= SERVING.units;
+                eco.harvest(i, SERVING.units);
                 greens.place(at, i);
                 *stamina -= 1;
             }

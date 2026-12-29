@@ -25,6 +25,9 @@ impl crate::World {
         let mut row = t.summary(&l.eco.state);
         row["day"] = json!(l.eco.state.day);
         row["foxes"] = json!(l.eco.state.foxes.len());
+        let (producers, decomposers, _) = l.eco.state.rooted_totals();
+        row["producers"] = json!(producers);
+        row["decomposers"] = json!(decomposers);
         row["food"] = json!(t.stores.yards.iter().map(|y| y.food).sum::<u16>());
         row["feed"] = json!(t.stores.yards.iter().map(|y| y.feed).sum::<u16>());
         Some(row)
