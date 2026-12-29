@@ -1,20 +1,23 @@
 import type { Cell } from "./habitat.js";
 import { draw } from "./environment.js";
+import { divideFood } from "./foraging.js";
 import type { Soil, SoilDiagnostics } from "./soil.js";
 import { bounded } from "./survival.js";
 
 export type HerdSave = { rabbitNutrients: number[]; rabbitEnergy: number[] };
 export type VoleSave = { voles: number[]; voleNutrients: number[]; voleEnergy: number[] };
-export type Prey = "rabbit" | "vole";
+export type Prey = typeof rabbit.kind | typeof vole.kind;
 export type Consumers = ReturnType<typeof createConsumers>;
 type Body = { nutrients: number; energy: number };
 
 const rabbit = {
   kind: "rabbit", nutrients: 6, energy: 40, upkeep: 10, birthCost: 8, nursery: 12,
+  grassRation: 1, preyWeight: 1, catchBase: 14, catchPerAnimal: 13, grassDivisor: 6,
   risk: 3, crowding: 5, grass: 36, moisture: 25, birthDenominator: 4, seedOffset: 0,
 } as const;
 const vole = {
   kind: "vole", nutrients: 4, energy: 24, upkeep: 5, birthCost: 5, nursery: 7,
+  grassRation: 0.5, preyWeight: 0.5, catchBase: 18, catchPerAnimal: 10, grassDivisor: 4,
   risk: 4, crowding: 3, grass: 40, moisture: 30, birthDenominator: 3, seedOffset: 0x8be1,
 } as const;
 export const FOX_CAPACITY = 12;
@@ -170,30 +173,35 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
   const voles = createHerd(cells, soil, vole, counts,
     rodents && { nutrients: rodents.voleNutrients, energy: rodents.voleEnergy }, stats);
 
-  // Withdraw once. Proportional rounding uses a keyed draw so the first species
-  // has no permanent advantage when there is only one blade left.
+  const grazers = [rabbits, voles] as const;
+  // Reuse the world's scratch space. Withdraw only once per site, then feed
+  // every herd, including those with an empty ration that still owe upkeep.
+  const claims = grazers.map(herd => ({ herd, demand: 0, share: 0 }));
   function feed(i: number, seed: number, day: number) {
-    const a = rabbits.countAt(i), b = Math.ceil(voles.countAt(i) / 2);
-    const demand = a + b;
+    let demand = 0, hungry = 0;
+    for (const claim of claims) {
+      const { herd } = claim;
+      claim.demand = Math.ceil(herd.countAt(i) * herd.traits.grassRation);
+      claim.share = claim.demand;
+      demand += claim.demand;
+      if (claim.demand) hungry++;
+    }
     if (!demand) return;
     const eaten = soil.graze(i, demand);
-    const contested = a > 0 && b > 0 && eaten > 0 && eaten < demand;
-    const rabbitShare = contested ? Math.floor((eaten * a + draw(seed ^ 0x7a13, day, i) % demand) / demand)
-      : Math.min(a, eaten);
-    rabbits.feed(i, rabbitShare);
-    voles.feed(i, eaten - rabbitShare);
-    if (stats) {
-      stats.voleGrazed += eaten - rabbitShare;
-      if (contested) {
-        stats.contested++;
-        stats.rabbitDisplaced += Math.min(a, eaten) - rabbitShare;
-        stats.voleDisplaced += Math.min(b, eaten) - (eaten - rabbitShare);
+    if (eaten < demand) divideFood(claims, eaten, draw(seed ^ 0x7a13, day, i));
+    if (stats && hungry > 1 && eaten > 0 && eaten < demand) stats.contested++;
+    for (const { herd, demand: requested, share } of claims) {
+      if (!requested) continue;
+      herd.feed(i, share);
+      if (stats) {
+        stats[`${herd.traits.kind}Displaced`] += Math.min(requested, eaten) - share;
+        if (herd.traits.kind === "vole") stats.voleGrazed += share;
       }
     }
   }
 
   function feedFox(i: number, fox: Body, cost: number, caught?: Prey) {
-    const prey = caught ? (caught === "vole" ? voles : rabbits).remove(i, 1) : { nutrients: 0, energy: 0 };
+    const prey = caught ? grazers.find(herd => herd.traits.kind === caught)!.remove(i, 1) : { nutrients: 0, energy: 0 };
     const { gain, spent, waste } = digest(fox, { nutrients: prey.nutrients, energy: digestibleEnergy(prey.energy) },
       { nutrients: FOX_CAPACITY, energy: 100 }, cost, 0.5);
     soil.deposit(i, waste);
@@ -221,7 +229,7 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
   }
 
   return {
-    feed, rabbits, voles, feedFox, foxDeath,
+    feed, rabbits, voles, grazers, feedFox, foxDeath,
     at: (i: number) => ({ rabbitNutrients: rabbits.tissue[i]!, rabbitEnergy: rabbits.energy[i]!,
       voles: counts[i]!, voleNutrients: voles.tissue[i]!, voleEnergy: voles.energy[i]! }),
     save: (): HerdSave & VoleSave => ({ rabbitNutrients: Array.from(rabbits.tissue), rabbitEnergy: Array.from(rabbits.energy),

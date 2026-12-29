@@ -1,5 +1,6 @@
 import { draw } from "./environment.js";
 import { FOUNDER_NUTRIENTS, FOX_CAPACITY, type Consumers, type Prey } from "./consumers.js";
+import { huntingDiet } from "./foraging.js";
 import type { Woodland } from "./forest.js";
 import type { Cell, Terrain } from "./habitat.js";
 import { bounded, fields } from "./survival.js";
@@ -68,20 +69,7 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], consum
     occupied[f.cell] = copy;
   }
 
-  // At a distance use visible abundance. At the hunting site compare expected
-  // energy from one attempt, including concealment and local body condition.
-  const voleCount = (i: number) => huntVoles ? consumers.voles.countAt(i) : 0;
-  const food = (i: number) => cells[i]![3] + voleCount(i) / 2;
-  function target(i: number, canopy: number): { kind: Prey; chance: number } {
-    const [, , grass, rabbits, water] = cells[i]!;
-    const voles = voleCount(i);
-    const cover = Math.floor(water / 2) + Math.floor(canopy / 12);
-    const rabbitChance = Math.max(0, Math.min(90, 14 + 13 * rabbits) - Math.floor(grass / 6) - cover);
-    const voleChance = Math.max(0, Math.min(90, 18 + 10 * voles) - Math.floor(grass / 4) - cover);
-    const fromVole = voles && (!rabbits ||
-      voleChance * consumers.voles.mealEnergy(i) > rabbitChance * consumers.rabbits.mealEnergy(i));
-    return fromVole ? { kind: "vole", chance: voleChance } : { kind: "rabbit", chance: rabbitChance };
-  }
+  const { food, target } = huntingDiet(consumers.grazers.filter(h => huntVoles || h.traits.kind !== "vole"));
 
   function advance(day: number, woods?: Woodland, stats?: FoxDiagnostics) {
     let kills = 0, voleKills = 0, foxMoves = 0, foxBirths = 0;
@@ -132,9 +120,11 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], consum
     foxes = foxes.filter(fox => {
       const cost = DAILY_COST + (claims.get(fox.cell)?.fox === fox ? MOVE_COST : 0);
       let caught: Prey | undefined;
-      if (!burning(fox.cell) && fox.age < LIFESPAN && fox.energy - cost < BREED_ENERGY && food(fox.cell)) {
+      const cell = cells[fox.cell]!;
+      const prey = !burning(fox.cell) && fox.age < LIFESPAN && fox.energy - cost < BREED_ENERGY
+        ? target(fox.cell, cell[2], cell[4], woods?.canopy[fox.cell] ?? 0) : undefined;
+      if (prey) {
         if (stats) stats.hunts++;
-        const prey = target(fox.cell, woods?.canopy[fox.cell] ?? 0);
         if (draw(seed ^ 0x37ab, day, fox.id) % 100 < prey.chance) {
           caught = prey.kind;
           if (caught === "vole") voleKills++;
