@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>生存岛 · 协议参考客户端</title>
 <style>
   :root {
@@ -281,6 +282,39 @@
   }
   .cond-badge.warm { color: #fed7aa; background: rgba(249, 115, 22, 0.2); border-color: rgba(251, 146, 60, 0.55); }
   .cond-badge.cold { color: #bfdbfe; background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.6); }
+
+  /* ---------- Ecology ---------- */
+  .eco-list { display: flex; flex-direction: column; gap: 8px; }
+  .eco-row {
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(34, 48, 77, 0.75);
+    background: #0e1729;
+  }
+  .eco-row.current { border-color: rgba(74, 222, 128, 0.34); background: rgba(16, 32, 28, 0.55); }
+  .eco-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 8px; margin-bottom: 4px; flex-wrap: wrap; }
+  .eco-name { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: #dbe6f6; min-width: 0; }
+  .eco-tag {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 0 5px;
+    border-radius: 999px;
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.4);
+    white-space: nowrap;
+  }
+  .eco-val { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .eco-val b { color: #bbf7d0; font-weight: 600; }
+  .eco-bar { height: 7px; }
+  .bar-eco { background: linear-gradient(90deg, #15803d, #4ade80); }
+  .bar-eco.eco-warn { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .bar-eco.eco-danger { background: linear-gradient(90deg, #b91c1c, #f87171); }
+  .eco-counts { display: flex; flex-wrap: wrap; gap: 1px 12px; margin-top: 5px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .eco-counts b { color: #e2e8f0; font-weight: 600; }
+  .eco-counts b.eco-bad { color: #fca5a5; }
+  .eco-counts b.eco-warn { color: #fcd34d; }
 
   /* ---------- Actions ---------- */
   .actions-grid {
@@ -645,6 +679,12 @@
         <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。<kbd>Y</kbd> 钓鱼 · <kbd>G</kbd> 搜刮遗体 · <kbd>T</kbd> 给篝火添柴 · <kbd>H</kbd> 设重生点 · <kbd>X</kbd> 拆除。焦点在输入框时不会触发快捷键。</p>
       </section>
 
+      <section class="panel hidden" id="ecology-panel">
+        <h2 class="panel-title">生态 <span class="panel-sub">各区域植被与食草动物</span></h2>
+        <div class="eco-list" id="ecology-list"></div>
+        <p class="hint">植被随季节恢复，野兔/野猪每日啃食；低于 30% 抑制出生，低于 15% 停止补充。</p>
+      </section>
+
       <section class="panel">
         <h2 class="panel-title">背包 <span class="panel-sub">点击槽位使用 / 装备</span></h2>
         <div class="equip-row"><span>工具：<b id="equip-tool">无</b></span><span>武器：<b id="equip-weapon">无</b></span></div>
@@ -692,6 +732,15 @@
   var TILE = 22;
   var MAX_LOG_ENTRIES = 300;
   var CROP_MATURE_GROWTH = 400;
+  // Closed-loop vegetation ecology (games/survival): server capacity is
+  // ECOLOGY_CAPACITY_PER_AREA * (space map area / base map area).
+  var ECOLOGY_CAPACITY_PER_AREA = 100;
+  var ECOLOGY_BIRTH_SCARCITY_RATIO = 0.3;
+  var ECOLOGY_FLOOR_SCARCITY_RATIO = 0.15;
+  var ECOLOGY_SPACE_BASE = {
+    default: { width: 64, height: 64 },
+    islet: { width: 32, height: 32 }
+  };
 
   var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
   var LABEL_FONT = "600 11px " + FONT_STACK;
@@ -839,6 +888,8 @@
     tradePanel: $("trade-panel"),
     tradeSub: $("trade-sub"),
     tradeList: $("trade-list"),
+    ecologyPanel: $("ecology-panel"),
+    ecologyList: $("ecology-list"),
     craftList: $("craft-list"),
     log: $("log"),
     chatForm: $("chat-form"),
@@ -896,7 +947,8 @@
     lastInvSig: "",
     lastCraftSig: "",
     lastChestSig: "",
-    lastTradeSig: ""
+    lastTradeSig: "",
+    lastEcologySig: ""
   };
   var view = { w: 0, h: 0, dpr: 1 };
 
@@ -1020,6 +1072,87 @@
 
   function getTide() {
     return comp(worldEntity(), "Tide");
+  }
+
+  function getEcology() {
+    var c = comp(worldEntity(), "Ecology");
+    if (!c || !c.spaces || typeof c.spaces !== "object" || Array.isArray(c.spaces)) return null;
+    return c;
+  }
+
+  function ecologyBaseDims(space) {
+    var key = normalizeSpace(space);
+    if (Object.prototype.hasOwnProperty.call(ECOLOGY_SPACE_BASE, key)) {
+      return ECOLOGY_SPACE_BASE[key];
+    }
+    return ECOLOGY_SPACE_BASE.default;
+  }
+
+  // Ecology component only carries the vegetation pool, not capacity. Derive
+  // capacity from cached map dimensions (same formula as the server) and, before
+  // a space's map arrives, infer the world scale from any cached map.
+  function ecologyCapacity(space) {
+    var key = normalizeSpace(space);
+    var base = ecologyBaseDims(key);
+    var map = Object.prototype.hasOwnProperty.call(state.maps, key) ? state.maps[key] : null;
+    if (map && Number.isFinite(map.width) && Number.isFinite(map.height) &&
+        map.width > 0 && map.height > 0) {
+      return ECOLOGY_CAPACITY_PER_AREA * (map.width * map.height) / (base.width * base.height);
+    }
+    var mapKeys = Object.keys(state.maps);
+    for (var i = 0; i < mapKeys.length; i += 1) {
+      var cached = state.maps[mapKeys[i]];
+      if (!cached || !Number.isFinite(cached.width) || !Number.isFinite(cached.height) ||
+          cached.width <= 0 || cached.height <= 0) continue;
+      var cachedBase = ecologyBaseDims(cached.space || mapKeys[i]);
+      var sw = cached.width / cachedBase.width;
+      var sh = cached.height / cachedBase.height;
+      if (Number.isFinite(sw) && Number.isFinite(sh) && sw > 0 && sh > 0) {
+        var scale = (sw + sh) / 2;
+        return ECOLOGY_CAPACITY_PER_AREA * scale * scale;
+      }
+    }
+    return ECOLOGY_CAPACITY_PER_AREA;
+  }
+
+  function ecologySpaceName(space) {
+    var key = normalizeSpace(space);
+    var map = Object.prototype.hasOwnProperty.call(state.maps, key) ? state.maps[key] : null;
+    if (map && typeof map.name === "string" && map.name) return map.name;
+    return regionLabel(key);
+  }
+
+  function parseEcologySpaces(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    var keys = ["default", "islet"];
+    var rawKeys = Object.keys(raw);
+    for (var r = 0; r < rawKeys.length; r += 1) {
+      if (keys.indexOf(rawKeys[r]) === -1) keys.push(rawKeys[r]);
+    }
+    var rows = [];
+    for (var i = 0; i < keys.length; i += 1) {
+      var key = keys[i];
+      if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+      var entry = raw[key];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      var vegRaw = Number(entry.vegetation);
+      if (!Number.isFinite(vegRaw)) continue;
+      var capacity = ecologyCapacity(key);
+      if (!(capacity > 0)) capacity = ECOLOGY_CAPACITY_PER_AREA;
+      var vegetation = Math.max(0, Math.min(capacity, vegRaw));
+      var deathsRaw = Number(entry.starvationDeaths);
+      var suppressedRaw = Number(entry.birthsSuppressed);
+      rows.push({
+        space: key,
+        name: ecologySpaceName(key),
+        vegetation: vegetation,
+        capacity: capacity,
+        ratio: capacity > 0 ? vegetation / capacity : 0,
+        starvationDeaths: Number.isFinite(deathsRaw) && deathsRaw > 0 ? Math.floor(deathsRaw) : 0,
+        birthsSuppressed: Number.isFinite(suppressedRaw) && suppressedRaw > 0 ? Math.floor(suppressedRaw) : 0
+      });
+    }
+    return rows;
   }
 
   function tideLabel(level) {
@@ -1893,6 +2026,25 @@
     return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
   }
 
+  function eventDayNumber(value) {
+    var n = Number(value);
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null;
+  }
+
+  function eventStamp(dayValue, spaceValue) {
+    var day = eventDayNumber(dayValue);
+    var stamp = day === null ? "新的一天" : "第 " + day + " 天";
+    var spaceName = typeof spaceValue === "string" && spaceValue ? ecologySpaceName(spaceValue) : "";
+    if (spaceName) stamp += " [" + spaceName + "]";
+    return stamp;
+  }
+
+  function wildlifeReturnText(species, p) {
+    var spawned = eventItemCount(p.spawned);
+    return eventStamp(p.day, p.space) + " " + species + "回到了岛上" +
+      (spawned > 0 ? "（新增 " + spawned + " 只）" : "");
+  }
+
   function handleEvent(ev) {
     if (!ev || typeof ev !== "object") return;
     var name = typeof ev.name === "string" ? ev.name : "";
@@ -2064,9 +2216,24 @@
       case "crop-ripe":
         addLog("event", "一株作物成熟了，可以收获");
         break;
-      case "boars-returned": {
-        var boarsSpace = typeof p.space === "string" && p.space ? "（" + regionLabel(p.space) + "）" : "";
-        addLog("event", "新的一天，野猪回到了岛上" + boarsSpace);
+      case "boars-returned":
+        addLog("event", wildlifeReturnText("野猪", p));
+        break;
+      case "starvation": {
+        var starveStamp = eventStamp(p.day, p.space);
+        var starveKind = typeof p.kind === "string" && p.kind ? p.kind : "";
+        var starveLabel = starveKind ? kindLabel(starveKind) : "动物";
+        var starveCount = eventItemCount(p.count);
+        if (starveCount <= 0) {
+          addLog("event", starveStamp + " 食物短缺");
+          break;
+        }
+        var starveVegRaw = Number(p.vegetation);
+        var starveVegText = Number.isFinite(starveVegRaw)
+          ? "（植被 " + fmtNum(Math.max(0, starveVegRaw)) + "）"
+          : "";
+        addLog("warn", starveStamp + " 食物短缺：饥荒死亡 " + starveCount + " 只" + starveLabel + starveVegText);
+        toast("warn", "食物短缺：饥荒死亡 " + starveCount + " 只" + starveLabel);
         break;
       }
       case "fire-out":
@@ -2167,11 +2334,9 @@
       case "corpse-expired":
         addLog("event", "遗体消失了");
         break;
-      case "rabbits-returned": {
-        var rabbitsSpace = typeof p.space === "string" && p.space ? "（" + regionLabel(p.space) + "）" : "";
-        addLog("event", "新的一天，野兔回到了岛上" + rabbitsSpace);
+      case "rabbits-returned":
+        addLog("event", wildlifeReturnText("野兔", p));
         break;
-      }
       case "hunted": {
         var predatorKind = typeof p.predatorKind === "string" ? cleanText(p.predatorKind, 24) : "";
         var preyKind = typeof p.preyKind === "string" ? cleanText(p.preyKind, 24) : "";
@@ -2206,6 +2371,96 @@
     barEl.style.width = pct.toFixed(1) + "%";
     barEl.classList.toggle("low", pct <= 25);
     valEl.textContent = Math.round(c) + " / " + Math.round(max);
+  }
+
+  function updateEcologyPanel() {
+    var ecology = getEcology();
+    var rows = ecology ? parseEcologySpaces(ecology.spaces) : [];
+    if (rows.length === 0) {
+      el.ecologyPanel.classList.add("hidden");
+      if (state.lastEcologySig !== "") {
+        state.lastEcologySig = "";
+        el.ecologyList.replaceChildren();
+      }
+      return;
+    }
+    var curSpace = currentSpace();
+    var sigParts = [curSpace];
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      sigParts.push([
+        row.space,
+        row.name,
+        row.vegetation,
+        row.capacity,
+        row.starvationDeaths,
+        row.birthsSuppressed
+      ].join("|"));
+    }
+    var sig = sigParts.join(";");
+    el.ecologyPanel.classList.remove("hidden");
+    if (sig === state.lastEcologySig) return;
+    state.lastEcologySig = sig;
+    el.ecologyList.replaceChildren();
+    rows.forEach(function (row) {
+      var ratio = Math.max(0, Math.min(1, row.ratio));
+      var pct = Math.round(ratio * 100);
+      var rowEl = document.createElement("div");
+      rowEl.className = "eco-row" + (row.space === curSpace ? " current" : "");
+      var headEl = document.createElement("div");
+      headEl.className = "eco-head";
+      var nameEl = document.createElement("span");
+      nameEl.className = "eco-name";
+      var nameText = document.createElement("span");
+      nameText.textContent = cleanText(row.name, 20);
+      nameEl.appendChild(nameText);
+      if (row.space === curSpace) {
+        var tagEl = document.createElement("span");
+        tagEl.className = "eco-tag";
+        tagEl.textContent = "当前";
+        nameEl.appendChild(tagEl);
+      }
+      var valEl = document.createElement("span");
+      valEl.className = "eco-val";
+      var vegEl = document.createElement("b");
+      vegEl.textContent = fmtNum(row.vegetation);
+      valEl.appendChild(document.createTextNode("植被 "));
+      valEl.appendChild(vegEl);
+      valEl.appendChild(document.createTextNode(" / " + fmtNum(row.capacity) + "（" + pct + "%）"));
+      headEl.appendChild(nameEl);
+      headEl.appendChild(valEl);
+      var barEl = document.createElement("div");
+      barEl.className = "bar eco-bar";
+      var fillEl = document.createElement("div");
+      fillEl.className = "bar-fill bar-eco" +
+        (ratio < ECOLOGY_FLOOR_SCARCITY_RATIO ? " eco-danger" :
+          (ratio < ECOLOGY_BIRTH_SCARCITY_RATIO ? " eco-warn" : ""));
+      fillEl.style.width = (ratio * 100).toFixed(1) + "%";
+      barEl.appendChild(fillEl);
+      var countsEl = document.createElement("div");
+      countsEl.className = "eco-counts";
+      var deathsEl = document.createElement("span");
+      deathsEl.appendChild(document.createTextNode("饥饿死亡 "));
+      var deathsVal = document.createElement("b");
+      if (row.starvationDeaths > 0) deathsVal.className = "eco-bad";
+      deathsVal.textContent = String(row.starvationDeaths);
+      deathsEl.appendChild(deathsVal);
+      var suppEl = document.createElement("span");
+      suppEl.appendChild(document.createTextNode("抑制出生 "));
+      var suppVal = document.createElement("b");
+      if (row.birthsSuppressed > 0) suppVal.className = "eco-warn";
+      suppVal.textContent = String(row.birthsSuppressed);
+      suppEl.appendChild(suppVal);
+      countsEl.appendChild(deathsEl);
+      countsEl.appendChild(suppEl);
+      rowEl.appendChild(headEl);
+      rowEl.appendChild(barEl);
+      rowEl.appendChild(countsEl);
+      rowEl.title = row.name + " · 植被 " + fmtNum(row.vegetation) + " / " + fmtNum(row.capacity) +
+        "（" + pct + "%）· 累计饥饿死亡 " + row.starvationDeaths +
+        " · 累计抑制出生 " + row.birthsSuppressed;
+      el.ecologyList.appendChild(rowEl);
+    });
   }
 
   function syncPlacementUi() {
@@ -2778,6 +3033,9 @@
     var rttText = state.rtt === null ? "—" : Math.round(state.rtt) + " ms";
     el.hudNet.textContent = "tick " + (state.tick === null ? "—" : state.tick) +
       " · " + (Number.isFinite(state.tickRate) ? Math.round(state.tickRate) : "—") + " Hz · RTT " + rttText;
+
+    // Closed-loop vegetation ecology (global entity kind "world", component Ecology)
+    updateEcologyPanel();
 
     // Own player stats
     var own = ownEntity();
