@@ -103,22 +103,32 @@ test("fire accounts for unretained ash and extreme litter inputs cannot wrap the
 test("an upstream rake changes downstream regrowth through runoff and survives a mid-storm restart", () => {
   const seed = weatherSeed("wilds");
   const origin = createEcology(seed, 32, 0);
-  origin.advanceTo(167);
+  origin.advanceTo(129);
   const saved = origin.save();
   function compare(transportLitter: boolean, rake: boolean) {
     const start = createEcology(seed, 32, saved.day, saved, { transportLitter });
     if (rake) assert.equal(start.rake(371), "ok");
-    start.advanceTo(168);
+    start.advanceTo(130);
     const before = start.flow(372);
-    assert.equal(before.litterIn, transportLitter && !rake ? 9 : 0);
-    assert.equal(before.litterOut, transportLitter ? 10 : 0);
-    const resumed = createEcology(seed, 32, 168, JSON.parse(JSON.stringify(start.save())), { transportLitter });
+    assert.equal(before.litterIn, transportLitter && !rake ? 6 : 0);
+    assert.equal(start.flow(371).litterOut, before.litterIn);
+    assert.equal(before.litterOut, transportLitter ? 7 : 0);
+    const resumed = createEcology(seed, 32, 130, JSON.parse(JSON.stringify(start.save())), { transportLitter });
     assert.deepEqual(resumed.flow(372), before);
-    resumed.advanceTo(175);
-    start.advanceTo(175);
+    const history = [];
+    for (let day = 130; day <= 137; day++) {
+      resumed.advanceTo(day);
+      const [, moisture, grass, , surface] = resumed.cell(372);
+      history.push({ ...resumed.soil(372), moisture, surface, grass });
+    }
+    start.advanceTo(137);
     assert.deepEqual(resumed.save(), start.save());
-    return resumed.cell(372)[2];
+    return history;
   }
-  assert.equal(compare(false, false), compare(false, true));
-  assert(compare(true, false) > compare(true, true));
+  // With the same water feedback but no litter movement, even the water stocks match here.
+  assert.deepEqual(compare(false, false), compare(false, true));
+  const kept = compare(true, false), cleared = compare(true, true);
+  assert.deepEqual(kept[0], { ...cleared[0], litter: cleared[0]!.litter + 6 });
+  assert(kept[1]!.nutrients > cleared[1]!.nutrients);
+  assert(kept.at(-1)!.grass > cleared.at(-1)!.grass);
 });

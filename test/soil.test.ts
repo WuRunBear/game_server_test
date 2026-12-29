@@ -122,7 +122,8 @@ test("every island day balances external flows, including a harvest, fire and a 
       + foxes.reduce((sum, fox) => sum + fox.nutrients, 0);
   }
   const initial = stock();
-  for (let day = 1; day <= 120; day++) {
+  // The first litter export to sea in this run occurs on day 168.
+  for (let day = 1; day <= 180; day++) {
     island.advanceTo(day);
     control.advanceTo(day);
     if (day === 30) {

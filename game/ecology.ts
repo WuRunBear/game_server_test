@@ -1,5 +1,5 @@
 import { bounded, fields } from "./survival.js";
-import { suitability, terrainOf, voleSuitability, waterDay, type Cell } from "./habitat.js";
+import { groundCover, suitability, terrainOf, voleSuitability, waterDay, type Cell, type WaterOptions } from "./habitat.js";
 import { draw } from "./environment.js";
 import { createFoxes, type FoxDiagnostics, type FoxSave } from "./foxes.js";
 import { createForest, type ForestSave } from "./forest.js";
@@ -114,8 +114,8 @@ function restore(value: object, seed: number, cols: number, day: number, initial
 
 // Store only daily state. Reconstruct the drainage graph and other scratch space on load.
 export function createEcology(seed: number, cols: number, day: number, saved?: object,
-                              { wildfires = true, seekMates = true, huntVoles = true, transportLitter = true, soilStats }:
-                              { wildfires?: boolean; seekMates?: boolean; huntVoles?: boolean;
+                              { wildfires = true, seekMates = true, huntVoles = true, transportLitter = true, soilStats, ...water }:
+                              WaterOptions & { wildfires?: boolean; seekMates?: boolean; huntVoles?: boolean;
                                 transportLitter?: boolean; soilStats?: SoilDiagnostics } = {}) {
   const cells = Array.from({ length: cols * cols }, (_, i) => initial(seed, cols, i));
   const loaded = saved === undefined ? undefined : restore(saved, seed, cols, day, cells);
@@ -182,7 +182,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
       const distance = Math.abs((front & 256 ? x : y) - center) / cols;
       localRain[i] = Math.round(rain * (1.2 - distance + cells[i]![0] / 250) * (0.6 + (front >>> 16) % 9 / 10));
       return localRain[i]!;
-    }, soil, forest.canopy);
+    }, soil, forest.canopy, water);
     const ignitions = forest.advance(day, heat, localRain, wildfires);
 
     for (const { i, cover } of land) {
@@ -213,6 +213,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
     },
     rake: (i: number) => ground(i) ?? soil.rake(i),
     soil: soil.at,
+    groundCover: (i: number) => groundCover(cells[i]![2], soil.litterAt(i)),
     flow: (i: number) => ({ ...soil.flowAt(i), drainTo: outlets[i]! }),
     herd: consumers.at,
     advanceTo(target: number, diagnostics?: FoxDiagnostics) {

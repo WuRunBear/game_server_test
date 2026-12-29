@@ -10,7 +10,7 @@ import { audit, stores, sum } from "./budget.js";
 const seed = weatherSeed("wilds");
 const upstream = 371, downstream = 372;
 const world = createEcology(seed, 32, 0);
-world.advanceTo(167);
+world.advanceTo(129);
 const initial = world.save();
 const terrain = terrainOf(initial.cells, initial.cols);
 assert.equal(world.flow(upstream).drainTo, "h" + downstream);
@@ -41,15 +41,15 @@ for (const transportLitter of [true, false]) {
       const delivered = terrain.reduce((n, site) => n + island.flow(site.i).litterIn, 0);
       assert.equal(sum(saved.litterOut), view.litterMoved);
       assert.equal(delivered + view.litterToSea, view.litterMoved);
-      // Day 167 is the archive's last observation, before either intervention.
+      // The initial day's flow belongs to the archive, before either intervention.
       if (!transportLitter && day > initial.day) assert.equal(view.litterMoved, 0);
       rows.push([day, +transportLitter, +rake, view.rain, island.soil(upstream).litter, src.litterOut, dst.litterIn,
         dst.litterOut, litter, nutrients, grass, rabbits, view.litterMoved, delivered, view.litterToSea, total].join(","));
-      if ([168, 171, 175, 240].includes(day)) {
+      if ([130, 131, 133, 137, 240].includes(day)) {
         console.log(transportLitter ? "开" : "关", rake ? "清理" : "保留", day, src.litterOut, dst.litterIn,
           dst.litterOut, litter, nutrients, grass);
       }
-      if (day === 168) {
+      if (day === initial.day + 1) {
         island = open(JSON.parse(JSON.stringify(saved)));
         assert.deepEqual(island.view(), view);
         assert.deepEqual(island.flow(downstream), dst);
@@ -60,7 +60,7 @@ for (const transportLitter of [true, false]) {
   }
 }
 await writeFile("build/runoff.csv", "\ufeff" + rows.join("\n") + "\n");
-console.log("已核对每组收支、每日去向与第 168 天重启后的状态。", resolve("build/runoff.csv"));
+console.log("已核对每组收支、每日去向与第 %d 天重启后的状态。", initial.day + 1, resolve("build/runoff.csv"));
 
 if (process.argv.includes("--extended")) {
   const samples = ["island,transport,day,grass,litter,nutrients,poorCells,peakLitter,rabbits,voles,foxes," +

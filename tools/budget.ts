@@ -1,8 +1,36 @@
 import assert from "node:assert/strict";
 import type { EcologySave } from "../game/ecology.js";
+import type { waterDiagnostics } from "../game/habitat.js";
 import { CAPACITY, MAX_LITTER, type SoilDiagnostics } from "../game/soil.js";
 
 export const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
+
+export function waterStores({ cells }: EcologySave) {
+  let soil = 0, surface = 0;
+  for (const [z, moisture, , , pond] of cells) {
+    for (const n of [moisture, pond]) assert(Number.isInteger(n) && n >= 0 && n <= (z ? 100 : 0));
+    soil += moisture;
+    surface += pond;
+  }
+  return { soil, surface };
+}
+
+export function auditWater(initial: ReturnType<typeof waterStores>, saved: EcologySave,
+                           water: ReturnType<typeof waterDiagnostics>, stats: SoilDiagnostics) {
+  const now = waterStores(saved);
+  const { rainfall, evaporated, surfaceEvaporation, infiltrated, surfaceFlow, discharged,
+    seepage, surfaceOverflow, uptake } = water;
+  // Inland transfers cancel. Infiltration leaves one reservoir and enters the other.
+  assert.equal(now.surface, initial.surface + rainfall - surfaceEvaporation - infiltrated - discharged - surfaceOverflow);
+  assert.equal(now.soil, initial.soil + infiltrated - (evaporated - surfaceEvaporation) - (seepage - surfaceOverflow) - uptake);
+  assert(surfaceFlow >= discharged && evaporated >= surfaceEvaporation && seepage >= surfaceOverflow);
+  assert.equal(uptake, water.grassUptake + water.treeUptake);
+  // Each plot rounds the water cost of growing up to three units of grass upward.
+  assert(water.grassUptake <= stats.absorbed && stats.absorbed <= 3 * water.grassUptake);
+  assert(4 * (stats.litterMoved + stats.litterTrapped) <= surfaceFlow);
+  assert(4 * stats.litterToSea <= discharged);
+  return now;
+}
 
 export function stores({ cells, nutrients, litter, rabbitNutrients, rabbitEnergy, voles, voleNutrients, voleEnergy, foxes }: EcologySave) {
   let available = 0, debris = 0, grass = 0, empty = 0;

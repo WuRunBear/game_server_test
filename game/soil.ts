@@ -14,7 +14,7 @@ export function soilDiagnostics() {
   return { deposited: 0, leached: 0, decomposed: 0, absorbed: 0, wilted: 0, grazed: 0,
     burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, raked: 0,
     rabbitWaste: 0, rabbitCarcasses: 0, preyNutrients: 0, foxWaste: 0, foxCarcasses: 0, overflow: 0,
-    litterMoved: 0, litterArrived: 0, litterToSea: 0, ashLost: 0,
+    litterMoved: 0, litterArrived: 0, litterToSea: 0, litterTrapped: 0, ashLost: 0,
     rabbitIntake: 0, rabbitMaintenance: 0, rabbitBirthCost: 0, rabbitDeathEnergy: 0,
     preyEnergy: 0, foxIntake: 0, foxMaintenance: 0, foxDeathEnergy: 0,
     contested: 0, rabbitDisplaced: 0, voleDisplaced: 0, voleGrazed: 0, rabbitStarved: 0, voleStarved: 0,
@@ -63,12 +63,18 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     if (cells[drain]![0]) incoming[drain]! += amount;
     else litterToSea += amount;
   }
-  function wash(site: Terrain, flow: number) {
+  function wash(site: Terrain, flow: number, day: number, filter: boolean) {
     if (!transportLitter || flow < 4 || !litter[site.i]) return;
-    const amount = Math.min(litter[site.i]!, Math.floor(flow / 4), MAX_CARRY);
+    const movable = Math.min(litter[site.i]!, Math.floor(flow / 4), MAX_CARRY);
+    // Living stems retain a share even at the same discharge. Round separately
+    // for each plot and day so even a one-unit pulse can be trapped.
+    const grass = cells[site.i]![2];
+    const trapped = filter && grass ? Math.floor((movable * grass + draw(seed ^ 0x262f, day, site.i) % 160) / 160) : 0;
+    const amount = movable - trapped;
     litter[site.i]! -= amount;
     route(site, amount);
     if (stats) {
+      stats.litterTrapped += trapped;
       stats.litterMoved += amount;
       if (!cells[site.drain]![0]) stats.litterToSea += amount;
     }
@@ -156,6 +162,7 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
   return {
     exchange, grow, graze, deposit, burn, beginRunoff, wash, settle, restoreRunoff,
     runoff: () => ({ litterMoved, litterToSea }),
+    litterAt: (i: number) => litter[i]!,
     flowAt: (i: number) => ({ litterIn: incoming[i]!, litterOut: outgoing[i]! }),
     dryFuel: (i: number) => Math.floor(litter[i]! / 2),
     clear(i: number) {

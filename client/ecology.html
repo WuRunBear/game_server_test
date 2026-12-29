@@ -213,6 +213,7 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
     <div class="daily" id="soilStats" hidden>
       <div><small>降雨指数</small><b id="soilRain"></b></div><div><small>平均可用养分</small><b id="meanNutrients"></b></div>
       <div><small>平均枯落物</small><b id="meanLitter"></b></div><div id="soilFire"><small>过火格数</small><b id="soilBurning"></b></div>
+      <div id="cover" hidden><small>地表覆盖度</small><b id="meanCover"></b></div>
       <div id="transport" hidden><small>当日搬运</small><b id="litterMoved"></b></div>
       <div id="export" hidden><small>其中入海</small><b id="litterToSea"></b></div>
     </div>
@@ -263,7 +264,9 @@ function replay({size,cols,drain,days}) {
   const soil=days[0].cells.some(cell=>cell.length>=10);
   const herds=days[0].cells.some(cell=>cell.length>=12);
   const web=days[0].cells.some(cell=>cell.length>=15);
-  const runoff=Array.isArray(drain),OUT=15,IN=16;
+  const runoff=Array.isArray(drain),OUT=15,IN=16,COVER=17;
+  const noFeedback=days.every(d=>Number.isFinite(d.noFeedback?.moisture))?days.map(d=>d.noFeedback.moisture):null;
+  const showingWater=()=>layer===1&&!!noFeedback;
   const showingFlow=()=>runoff&&layer===LITTER;
   const soilLayer=n=>n===NUTRIENTS||n===LITTER;
   const grazers=n=>n===3||n===VOLE;
@@ -361,8 +364,8 @@ function replay({size,cols,drain,days}) {
     const labels={3:'野兔 / 只',5:'野兔适宜度 · 不计拥挤',[FOX]:web?'兔鼠合计 / 只':'底色 · 野兔 / 只',
       [VOLE]:'田鼠 / 只',[FOREST]:'林冠 ≥50 成林'};
     text('legend',labels[n]??name);text('max',max);
-    $('events').hidden=n===FOREST||soilLayer(n);$('forestStats').hidden=n!==FOREST;
-    $('soilStats').hidden=!soilLayer(n);
+    $('soilStats').hidden=!soilLayer(n)&&!showingWater();
+    $('events').hidden=n===FOREST||!$('soilStats').hidden;$('forestStats').hidden=n!==FOREST;
     map.setAttribute('aria-label',n===FOX?'点选狐狸或按编号跟踪，底色表示该格猎物总数':
       showingFlow()?'蓝箭头表示枯落物搬运方向，点选地块查看收发量':'点击陆地观察地块');
     $('track').hidden=n!==FOX;$('hunt').hidden=!predators;
@@ -489,6 +492,7 @@ function replay({size,cols,drain,days}) {
       const fox=layer===FOX&&days[index].foxes.find(f=>f.cell===hover);
       const name=layer===FOX?(web?'兔鼠合计':'野兔'):layers[layer].name;
       text('tip',showingFlow()?'h'+hover+' · 存量 '+fmt(cells[hover][LITTER])+' · 收到 '+cells[hover][IN]+' · 冲出 '+cells[hover][OUT]:
+        showingWater()?'h'+hover+' · 水分 '+cells[hover][1]+' · 地表覆盖度 '+cells[hover][COVER]+'%':
         fox?'狐狸 #'+fox.id+' · 能量 '+fox.energy+' · '+fox.age+' 日龄':
         place(hover)+' · '+(layer===FOREST?forestState(cells[hover]):name+' '+fmt(localValue(cells[hover]))));
       tip.style.left=Math.min(w-tip.offsetWidth-5,x0+(hover%cols+1)*s+6)+'px';
@@ -518,6 +522,7 @@ function replay({size,cols,drain,days}) {
     } else {
       label=grazers(layer)?'全岛'+name+'总数':'全岛平均'+name;
       series=totals.map(t=>t.values[layer]);
+      if(showingWater()) {reference=noFeedback;caption='无反馈组'}
       if(layer===2&&withoutRabbits.every(Number.isFinite)) {reference=withoutRabbits;caption='无兔对照'}
       if(layer===3) {reference=foxFree;caption='无狐对照'}
       if(layer===VOLE) {reference=days.map(d=>d.rabbitFree.voles);caption='无兔对照'}
@@ -616,7 +621,8 @@ function replay({size,cols,drain,days}) {
     text('unit','蓝箭头 · 当日搬运方向');
     if(selected===null) {
       text('place','枯落物随径流移动');
-      text('readout','底色表示日末存量。今天收到的枯落物最早明天才能继续向下游移动。点选地块查看流入和流出。');
+      const comparison=noFeedback?'无反馈组今天搬运 '+fmt(d.noFeedback.litterMoved)+' 点，其中入海 '+fmt(d.noFeedback.litterToSea)+' 点。':'';
+      text('readout',comparison+'底色表示日末存量。今天收到的枯落物最早明天才能继续向下游移动。点选地块查看流入和流出。');
       return;
     }
     const cell=d.cells[selected],to=drain[selected];
@@ -632,6 +638,21 @@ function replay({size,cols,drain,days}) {
       $('readout').append(button);
     }
   }
+  function inspectWater(d) {
+    text('meanCover',fmt(d.groundCover)+'%');
+    text('land','日末地表覆盖度供次日结算');
+    if(selected===null) {
+      text('unit','每格 '+size/cols+' × '+size/cols);
+      text('place','草与枯落物怎样影响水分？');
+      text('readout','虚线组关闭地表覆盖对水分的影响和草对枯落物的拦截，保留林冠遮阴和草木耗水。点选陆地查看覆盖度。');
+      return;
+    }
+    const cell=d.cells[selected];
+    text('unit',place(selected)+' · '+cell[1]);
+    text('place',place(selected)+' · h'+selected+'　海拔 '+cell[0]);
+    readings(['地表覆盖度 '+cell[COVER]+'%','土壤水分 '+cell[1],'草量 '+cell[2],'枯落物 '+fmt(cell[LITTER]),
+      '积水 '+cell[4],'林冠 '+cell[6]]);
+  }
   function render() {
     const d=days[index],{land,occupied,voleOccupied,shared,values}=totals[index];
     const sites=layer===VOLE?voleOccupied:layer===FOX?occupied+voleOccupied-shared:occupied;
@@ -640,10 +661,11 @@ function replay({size,cols,drain,days}) {
     text('waterAvg',fmt(values[1]));text('grass',fmt(values[2]));text('rabbits',fmt(values[3]));
     if(web) text('voles',fmt(values[VOLE]));
     if(extended) {text('surface',fmt(values[4]));text('suitability',fmt(values[5]))}
-    if(soilLayer(layer)) {
+    if(soilLayer(layer)||showingWater()) {
       text('soilRain',fmt(d.rain));text('soilBurning',fmt(d.burning));
       text('meanNutrients',fmt(values[NUTRIENTS]));text('meanLitter',fmt(values[LITTER]));
-      $('soilFire').hidden=showingFlow();
+      $('soilFire').hidden=showingFlow()||showingWater();
+      $('cover').hidden=!showingWater();
       $('transport').hidden=$('export').hidden=!showingFlow();
     }
     if(predators) {
@@ -669,6 +691,8 @@ function replay({size,cols,drain,days}) {
       inspectFox(d);
     } else if(showingFlow()) {
       inspectRunoff(d);
+    } else if(showingWater()) {
+      inspectWater(d);
     } else if(selected===null) {
       text('unit','每格 '+size/cols+' × '+size/cols);
       text('place','地块观测');
@@ -689,11 +713,12 @@ function replay({size,cols,drain,days}) {
     }
     drawMap();drawChart();
     let summary=$('day').textContent+'，'+d.season+'，'+$('title').textContent+' '+$('value').textContent;
-    if((layer===FOX&&track)||(grazers(layer)&&herds&&selected!==null)||showingFlow()) {
+    if((layer===FOX&&track)||(grazers(layer)&&herds&&selected!==null)||showingFlow()||showingWater()) {
       const parts=Array.from($('readout').children,part=>part.textContent);
       summary+='，'+$('place').textContent+'，'+(parts.length?parts.join('，'):$('readout').textContent);
     }
     if(showingFlow()) summary+='，全岛搬运 '+d.litterMoved+' 点，其中入海 '+d.litterToSea+' 点';
+    if(showingWater()) summary+='，全岛地表覆盖度 '+$('meanCover').textContent+'，'+$('reference').textContent;
     if(layer===FOREST) summary+=selected===null?'，当天过火 '+d.burning+' 格，恢复中 '+totals[index].recovering+' 格':'，'+$('unit').textContent;
     $('date').setAttribute('aria-valuetext',summary);
   }

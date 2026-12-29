@@ -18,6 +18,7 @@
     "foodweb": "pnpm build && node build/tools/foodweb.js",
     "soil": "pnpm build && node build/tools/soil.js",
     "runoff": "pnpm build && node build/tools/runoff.js",
+    "cover": "pnpm build && node build/tools/cover.js",
     "foxes": "pnpm build && node build/tools/foxes.js",
     "play": "pnpm build && node build/tools/play.js",
     "verify": "pnpm build && node build/tools/verify.js",

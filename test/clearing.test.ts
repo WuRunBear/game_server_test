@@ -26,11 +26,11 @@ test("clearing rejects invalid ground and scarce grass, and accepts exactly 15 e
 
 test("clearing north of a wildfire alters its spread and the difference survives a restart", () => {
   const island = createEcology(seed, 32, 0);
-  island.advanceTo(146);
+  island.advanceTo(108);
   const saved = island.save();
   const control = createEcology(seed, 32, saved.day, saved);
   const cleared = createEcology(seed, 32, saved.day, saved);
-  const i = 180;
+  const i = 693;
   assert.equal(cleared.clear(i + saved.cols), "burning");
   assert.deepEqual(cleared.save(), saved);
   assert.equal(cleared.clear(i), "ok");
@@ -58,12 +58,14 @@ test("clearing north of a wildfire alters its spread and the difference survives
   assert.equal(resumed.clear(i), "ok");
 });
 
-test("neighbouring plots differ in whether the remaining litter can carry the fire", () => {
+test("plots beside the same wildfire differ in whether the remaining litter can carry the fire", () => {
   const island = createEcology(seed, 32, 0);
-  for (const [day, i, needsRaking] of [[107, 758, false], [108, 759, true]] as const) {
-    island.advanceTo(day);
-    const saved = island.save();
-    assert.equal(saved.burnAge[i - 1], 1);
+  island.advanceTo(229);
+  const saved = island.save();
+  const { day, cols } = saved;
+  const fire = 178;
+  assert.equal(saved.burnAge[fire], 1);
+  for (const [i, needsRaking] of [[fire + cols, false], [fire - 1, true]] as const) {
     for (const clear of [false, true]) {
       for (const rake of [false, true]) {
         const trial = createEcology(seed, 32, day, saved);

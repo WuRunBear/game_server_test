@@ -51,25 +51,51 @@ export function voleSuitability([, moisture, grass, , surface]: Cell, cover: num
     - 2 * Math.max(0, 30 - moisture) - (burnAge ? 13 - burnAge : 0));
 }
 
+// Litter covers part of the ground left bare by grass. A deeper pile cannot
+// protect more than 70% of that area. Canopy shade is accounted for separately.
+export function groundCover(grass: number, litter: number) {
+  return grass + Math.floor((100 - grass) * Math.min(70, litter) / 100);
+}
+
+export function waterDiagnostics() {
+  return { rainfall: 0, evaporated: 0, surfaceEvaporation: 0, infiltrated: 0,
+    surfaceFlow: 0, discharged: 0, seepage: 0, surfaceOverflow: 0, uptake: 0, treeUptake: 0, grassUptake: 0 };
+}
+
+export interface WaterOptions {
+  waterFeedback?: boolean;
+  litterFilter?: boolean;
+  waterStats?: ReturnType<typeof waterDiagnostics>;
+}
+
 /** Reservoirs are soil and surface water. Only yesterday's inflow can leave a cell today. */
 export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32Array,
-                         day: number, heat: number, rainAt: (site: Terrain) => number, soil: Soil, canopy?: Uint8Array) {
-  let rainfall = 0, evaporated = 0, discharged = 0, seepage = 0, uptake = 0;
+                         day: number, heat: number, rainAt: (site: Terrain) => number, soil: Soil, canopy?: Uint8Array,
+                         { waterFeedback = true, litterFilter = true, waterStats }: WaterOptions = {}) {
+  let rainfall = 0, evaporated = 0, discharged = 0, seepage = 0, infiltrated = 0, surfaceFlow = 0;
+  let surfaceEvaporation = 0, surfaceOverflow = 0, treeUptake = 0, grassUptake = 0;
   runoff.fill(0);
   soil.beginRunoff();
   for (const site of land) {
     const { i, slope, drain } = site;
     const cell = cells[i]!;
+    // Read yesterday's ground cover before today's litter wash, growth or fire.
+    const protection = waterFeedback ? groundCover(cell[2], soil.litterAt(i)) : 0;
     const rain = rainAt(site);
     rainfall += rain;
     let surface = cell[4] + rain;
     const shade = Math.floor((canopy?.[i] ?? 0) / 45);
-    const evaporation = Math.min(cell[1] + surface, Math.max(0, heat - Math.floor(cell[0] / 25) - shade));
-    evaporated += evaporation;
-    cell[1] -= Math.max(0, evaporation - surface);
-    surface = Math.max(0, surface - evaporation);
+    const demand = Math.max(0, heat - Math.floor(cell[0] / 25) - shade);
+    const openWater = Math.min(surface, demand);
+    surfaceEvaporation += openWater;
+    const fromSoil = Math.min(cell[1], Math.max(0, demand - openWater - Math.floor(protection / 40)));
+    evaporated += openWater + fromSoil;
+    surface -= openWater;
+    cell[1] -= fromSoil;
 
-    const absorbed = Math.min(surface, 100 - cell[1], 24 - Math.floor(slope / 2));
+    const capacity = 24 - Math.floor(slope / 2) + Math.floor(6 * protection / 100);
+    const absorbed = Math.min(surface, 100 - cell[1], capacity);
+    infiltrated += absorbed;
     cell[1] += absorbed;
     surface -= absorbed;
     // Above field capacity some water drains below the roots, even on a dry day.
@@ -77,8 +103,11 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
     seepage += drainage;
     cell[1] -= drainage;
     soil.exchange(i, day, rain, drainage);
-    const flow = drain === i ? 0 : Math.floor(surface * (60 + slope * 2) / 100);
-    soil.wash(site, flow);
+    // Slower runoff stays in surface storage. No water is created by cover.
+    const rate = 60 + slope * 2 - Math.floor(protection / 4);
+    const flow = drain === i ? 0 : Math.floor(surface * rate / 100);
+    surfaceFlow += flow;
+    soil.wash(site, flow, day, litterFilter);
     cell[4] = surface - flow;
     if (cells[drain]![0]) runoff[drain]! += flow;
     else discharged += flow;
@@ -88,11 +117,11 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
     const cell = cells[i]!;
     const surface = cell[4] + runoff[i]!;
     // Excess beyond the surface reservoir percolates out of the simulated root zone.
-    seepage += Math.max(0, surface - 100);
+    surfaceOverflow += Math.max(0, surface - 100);
     cell[4] = Math.min(100, surface);
     const trees = canopy?.[i] ?? 0;
     const transpiration = Math.min(cell[1], Math.floor((trees + 25) / 50));
-    uptake += transpiration;
+    treeUptake += transpiration;
     cell[1] -= transpiration;
     const limit = Math.max(0, cover - Math.floor(trees / 3) - 2 * Math.max(0, cell[4] - 20));
     const potential = cell[1] < 20 ? -Math.ceil((20 - cell[1]) / 3)
@@ -101,7 +130,12 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
     const used = Math.ceil(soil.grow(i, potential, heat) / 3);
     soil.settle(i);
     cell[1] -= used;
-    uptake += used;
+    grassUptake += used;
   }
-  return { rainfall, evaporated, discharged, seepage, uptake };
+  const budget = { rainfall, evaporated, surfaceEvaporation, infiltrated, surfaceFlow, discharged,
+    seepage: seepage + surfaceOverflow, surfaceOverflow, uptake: treeUptake + grassUptake, treeUptake, grassUptake };
+  if (waterStats) {
+    for (const key of Object.keys(budget) as (keyof typeof budget)[]) waterStats[key] += budget[key];
+  }
+  return budget;
 }

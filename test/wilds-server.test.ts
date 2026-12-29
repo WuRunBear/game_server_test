@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { EcologySave } from "../game/ecology.js";
 import { CYCLE } from "../game/environment.js";
-import { terrainOf } from "../game/habitat.js";
+import { groundCover, terrainOf } from "../game/habitat.js";
 import { wilds } from "../game/wilds.js";
 import { TICK_MS, type Action, type EntityView, type Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
@@ -17,6 +17,7 @@ import { World } from "../src/world.js";
 const worldId = "wilds-test";
 type Habitat = EntityView & {
   elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
+  groundCover: number;
   canopy: number; burnAge: number; nutrients: number; litter: number; litterIn: number; litterOut: number; drainTo: string | null;
   rabbitNutrients: number; rabbitEnergy: number;
   voles: number; voleNutrients: number; voleEnergy: number;
@@ -70,6 +71,7 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
     assert.equal(cell.burnAge, saved.burnAge[index]);
     assert.equal(cell.nutrients, saved.nutrients[index]);
     assert.equal(cell.litter, saved.litter[index]);
+    assert.equal(cell.groundCover, groundCover(cell.grass, cell.litter));
     assert.equal(cell.litterIn, incoming[index]);
     assert.equal(cell.litterOut, saved.litterOut[index]);
     assert.equal(cell.drainTo, drains[index]);
@@ -328,6 +330,7 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     const clear = { name: "clear", target: "h528" };
     assert.equal(a.self.cellId, clear.target);
     assert.equal(b.self.cellId, clear.target);
+    assert.equal(checkView(a, a.playerId, ecology).get(clear.target)?.groundCover, 25);
     assert.equal((await a.act({ name: "clear" })).code, "invalid_target");
     assert.equal((await a.act({ ...clear, item: "wood" })).code, "invalid_target");
     assert.equal((await a.act({ ...clear, name: "gather" })).code, "invalid_action");
@@ -346,6 +349,7 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     const rakedView = checkView(await a.state(afterRake), a.playerId, ecology);
     assert.deepEqual(checkView(await b.state(afterRake), b.playerId, ecology), rakedView);
     assert.equal(rakedView.get(rake.target)?.grass, 15);
+    assert.equal(rakedView.get(rake.target)?.groundCover, 15);
 
     const results = await Promise.all([a.act(clear), b.act(clear)]);
     assert.deepEqual(results.map(r => r.code).sort(), ["depleted", "ok"]);
@@ -354,6 +358,7 @@ test("only one observer can clear the occupied cell and nearby clients see it af
     const near = checkView(await a.state(next), a.playerId, ecology);
     assert.deepEqual(checkView(await b.state(next), b.playerId, ecology), near);
     assert.equal(near.get(clear.target)?.grass, 0);
+    assert.equal(near.get(clear.target)?.groundCover, 0);
     assert(!checkView(await sea.state(next), sea.playerId, ecology).has(clear.target));
 
     await a.walkTo(1700);
