@@ -52,6 +52,7 @@ aside{grid-area:side;padding:clamp(16px,2.7vh,26px) clamp(16px,2vw,26px);display
 .predators .metrics svg{display:none}
 .predators .daily,#forestStats{grid-template-columns:repeat(5,1fr)}
 #soilStats{grid-template-columns:repeat(4,1fr)}
+#soilStats:has(#transport:not([hidden])){grid-template-columns:repeat(5,1fr)}
 .daily b{display:block;font-size:18px}
 .daily div+div{border-left:1px solid var(--line)}
 .trend{border-top:1px solid var(--line);padding-top:13px;display:flex;flex-direction:column;flex:1;gap:9px}
@@ -66,6 +67,7 @@ aside{grid-area:side;padding:clamp(16px,2.7vh,26px) clamp(16px,2vw,26px);display
 #reset{color:#16664e;min-height:26px;padding:0 4px;font-size:13px}
 #readout{font-size:13px;color:#46655d;display:flex;flex-wrap:wrap;gap:0 15px}
 #readout span{white-space:nowrap}
+#downstream{min-height:24px;padding:0;color:#176785;text-decoration:underline;text-underline-offset:3px}
 footer{grid-area:time;display:flex;align-items:center;gap:22px;padding:17px 22px}
 footer .row{gap:5px}
 #play{border-radius:50%;width:46px;height:46px;background:#14694f;color:white}
@@ -79,6 +81,9 @@ footer .row{gap:5px}
 #jump{min-width:158px;white-space:nowrap;background:#fff0dc;color:#9c3a19;font-size:13px}
 #jump:hover{background:#ffe0ba}
 #jump svg{width:16px;color:#e45820;fill:currentColor}
+#jump.flow{background:#dff1f5;color:#125673}
+#jump.flow:hover{background:#cae8f1}
+#jump.flow svg{display:none}
 #fireKey{margin-left:auto;display:flex;gap:6px;align-items:center}
 #fireKey i{width:12px;height:12px;background:#eb5630;border:1px solid #ffd998;border-radius:3px}
 #fireKey i+i{background:repeating-linear-gradient(-45deg,#ffbc52 0 2px,#854721 2px 4px)}
@@ -207,7 +212,9 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
     </div>
     <div class="daily" id="soilStats" hidden>
       <div><small>降雨指数</small><b id="soilRain"></b></div><div><small>平均可用养分</small><b id="meanNutrients"></b></div>
-      <div><small>平均枯落物</small><b id="meanLitter"></b></div><div><small>过火格数</small><b id="soilBurning"></b></div>
+      <div><small>平均枯落物</small><b id="meanLitter"></b></div><div id="soilFire"><small>过火格数</small><b id="soilBurning"></b></div>
+      <div id="transport" hidden><small>当日搬运</small><b id="litterMoved"></b></div>
+      <div id="export" hidden><small>其中入海</small><b id="litterToSea"></b></div>
     </div>
     <div class="trend">
       <div class="row"><h2 id="title"></h2><span id="reference" hidden></span><b id="value"></b></div>
@@ -246,7 +253,7 @@ select{font-size:13px;background:#f4f7f3;border:1px solid var(--line);padding:8p
 const data=/*ECOLOGY_DATA*/null;
 if(data?.days?.length) replay(data);
 
-function replay({size,cols,days}) {
+function replay({size,cols,drain,days}) {
   const $=id=>document.getElementById(id), text=(id,s)=>$(id).textContent=s;
   const last=days.length-1, map=$('map'), chart=$('chart');
   const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
@@ -256,14 +263,20 @@ function replay({size,cols,days}) {
   const soil=days[0].cells.some(cell=>cell.length>=10);
   const herds=days[0].cells.some(cell=>cell.length>=12);
   const web=days[0].cells.some(cell=>cell.length>=15);
+  const runoff=Array.isArray(drain),OUT=15,IN=16;
+  const showingFlow=()=>runoff&&layer===LITTER;
   const soilLayer=n=>n===NUTRIENTS||n===LITTER;
   const grazers=n=>n===3||n===VOLE;
   const prey=cell=>cell[3]+(cell[12]??0);
   if(soil) document.querySelector('main').classList.add('soil');
   if(web) document.querySelector('main').classList.add('web');
   const fireDays=forests?days.map((d,i)=>d.burning?i:-1).filter(i=>i>=0):[];
-  const nextFire=()=>fireDays.find(i=>i>index)??fireDays[0];
-  $('jump').hidden=!fireDays.length;
+  function nextEvent() {
+    if(!showingFlow()) return fireDays.find(i=>i>index)??fireDays[0];
+    const active=d=>selected===null?d.litterMoved:d.cells[selected][OUT]||d.cells[selected][IN];
+    const next=days.findIndex((d,i)=>i>index&&active(d));
+    return next>=0?next:days.findIndex((d,i)=>i<index&&active(d));
+  }
   let index=0,layer=2,selected=null,hover=null,timer=null,grid,graph;
   // 编号跨日不变；离场后的空白不补零，也不沿用最后位置。
   const predators=Array.isArray(days[0].foxes),tracks=new Map();
@@ -350,7 +363,8 @@ function replay({size,cols,days}) {
     text('legend',labels[n]??name);text('max',max);
     $('events').hidden=n===FOREST||soilLayer(n);$('forestStats').hidden=n!==FOREST;
     $('soilStats').hidden=!soilLayer(n);
-    map.setAttribute('aria-label',n===FOX?'点选狐狸或按编号跟踪，底色表示该格猎物总数':'点击陆地观察地块');
+    map.setAttribute('aria-label',n===FOX?'点选狐狸或按编号跟踪，底色表示该格猎物总数':
+      showingFlow()?'蓝箭头表示枯落物搬运方向，点选地块查看收发量':'点击陆地观察地块');
     $('track').hidden=n!==FOX;$('hunt').hidden=!predators;
     if(predators) {
       const prefix=n===FOX?'狐狸':n===VOLE?'田鼠':'野兔';
@@ -393,6 +407,24 @@ function replay({size,cols,days}) {
       g.fillStyle='#482419';g.fillRect(-5,-1,3,3);g.fillRect(2,-1,3,3);g.fillRect(-1.5,5,3,3);
       g.restore();
     }
+  }
+  function drawRunoff(g,cells,s) {
+    g.save();g.lineCap='round';g.lineJoin='round';
+    cells.forEach((cell,i)=>{
+      if(!cell[OUT]) return;
+      const j=drain[i];
+      g.globalAlpha=selected===null||i===selected||j===selected?1:.25;
+      const x=(i%cols+.5)*s,y=(Math.floor(i/cols)+.5)*s;
+      const dx=(j%cols-i%cols)*s,dy=(Math.floor(j/cols)-Math.floor(i/cols))*s;
+      const tipX=x+.83*dx,tipY=y+.83*dy;
+      g.beginPath();g.moveTo(x+.1*dx,y+.1*dy);g.lineTo(tipX,tipY);
+      for(const side of [-.2,.2]) {
+        g.moveTo(tipX,tipY);g.lineTo(x+.59*dx+side*dy,y+.59*dy-side*dx);
+      }
+      g.strokeStyle='#f5fffe';g.lineWidth=s*.25;g.stroke();
+      g.strokeStyle='#00648e';g.lineWidth=s*.13;g.stroke();
+    });
+    g.restore();
   }
   function forestState(cell) {
     const canopy=cell[6],age=cell[7];
@@ -450,12 +482,14 @@ function replay({size,cols,days}) {
       g.lineWidth=4;g.strokeStyle='#0c342f';g.strokeRect(x,y,s,s);
       g.lineWidth=2;g.strokeStyle=id===focus?'#ffdc66':'white';g.strokeRect(x,y,s,s);
     }
+    if(showingFlow()) drawRunoff(g,cells,s);
     g.restore();
     const tip=$('tip');tip.hidden=hover===null;
     if(hover!==null) {
       const fox=layer===FOX&&days[index].foxes.find(f=>f.cell===hover);
       const name=layer===FOX?(web?'兔鼠合计':'野兔'):layers[layer].name;
-      text('tip',fox?'狐狸 #'+fox.id+' · 能量 '+fox.energy+' · '+fox.age+' 日龄':
+      text('tip',showingFlow()?'h'+hover+' · 存量 '+fmt(cells[hover][LITTER])+' · 收到 '+cells[hover][IN]+' · 冲出 '+cells[hover][OUT]:
+        fox?'狐狸 #'+fox.id+' · 能量 '+fox.energy+' · '+fox.age+' 日龄':
         place(hover)+' · '+(layer===FOREST?forestState(cells[hover]):name+' '+fmt(localValue(cells[hover]))));
       tip.style.left=Math.min(w-tip.offsetWidth-5,x0+(hover%cols+1)*s+6)+'px';
       const y=y0+Math.floor(hover/cols)*s;
@@ -576,6 +610,28 @@ function replay({size,cols,days}) {
       text('readout',lastFire+'。红色标出过火日，橙色为火后恢复期。');
     }
   }
+  function inspectRunoff(d) {
+    text('litterMoved',fmt(d.litterMoved));text('litterToSea',fmt(d.litterToSea));
+    text('land','陆地接收 '+fmt(d.litterMoved-d.litterToSea)+' 点枯落物');
+    text('unit','蓝箭头 · 当日搬运方向');
+    if(selected===null) {
+      text('place','枯落物随径流移动');
+      text('readout','底色表示日末存量。今天收到的枯落物最早明天才能继续向下游移动。点选地块查看流入和流出。');
+      return;
+    }
+    const cell=d.cells[selected],to=drain[selected];
+    text('place',place(selected)+' · h'+selected+'　海拔 '+cell[0]);
+    const details=['收到 '+cell[IN],'冲出 '+cell[OUT],'存量 '+fmt(cell[LITTER]),'可用养分 '+fmt(cell[NUTRIENTS]),'草量 '+cell[2]];
+    if(to===selected||!d.cells[to][0]) {
+      readings([...details,to===selected?'洼地 · 无出口':'排水去向 · 入海']);
+    } else {
+      readings(details);
+      const button=document.createElement('button');
+      button.id='downstream';button.textContent='查看下游 h'+to+' →';
+      button.onclick=()=>{selected=to;render()};
+      $('readout').append(button);
+    }
+  }
   function render() {
     const d=days[index],{land,occupied,voleOccupied,shared,values}=totals[index];
     const sites=layer===VOLE?voleOccupied:layer===FOX?occupied+voleOccupied-shared:occupied;
@@ -587,6 +643,8 @@ function replay({size,cols,days}) {
     if(soilLayer(layer)) {
       text('soilRain',fmt(d.rain));text('soilBurning',fmt(d.burning));
       text('meanNutrients',fmt(values[NUTRIENTS]));text('meanLitter',fmt(values[LITTER]));
+      $('soilFire').hidden=showingFlow();
+      $('transport').hidden=$('export').hidden=!showingFlow();
     }
     if(predators) {
       text('foxCount',fmt(d.foxes.length));
@@ -602,11 +660,15 @@ function replay({size,cols,days}) {
     $('reset').hidden=selected===null||layer===FOX;
     $('fireKey').hidden=layer!==FOREST||selected!==null;
     $('unit').hidden=!$('fireKey').hidden;
-    if(fireDays.length) text('jumpLabel','查看第 '+days[nextFire()].day+' 天的山火');
+    const next=nextEvent();
+    $('jump').hidden=!days[next];$('jump').classList.toggle('flow',showingFlow());
+    if(days[next]) text('jumpLabel','查看第 '+days[next].day+' 天的'+(showingFlow()?'搬运':'山火'));
     if(layer===FOREST) {
       inspectForest(d);
     } else if(layer===FOX) {
       inspectFox(d);
+    } else if(showingFlow()) {
+      inspectRunoff(d);
     } else if(selected===null) {
       text('unit','每格 '+size/cols+' × '+size/cols);
       text('place','地块观测');
@@ -627,10 +689,11 @@ function replay({size,cols,days}) {
     }
     drawMap();drawChart();
     let summary=$('day').textContent+'，'+d.season+'，'+$('title').textContent+' '+$('value').textContent;
-    if((layer===FOX&&track)||(grazers(layer)&&herds&&selected!==null)) {
+    if((layer===FOX&&track)||(grazers(layer)&&herds&&selected!==null)||showingFlow()) {
       const parts=Array.from($('readout').children,part=>part.textContent);
       summary+='，'+$('place').textContent+'，'+(parts.length?parts.join('，'):$('readout').textContent);
     }
+    if(showingFlow()) summary+='，全岛搬运 '+d.litterMoved+' 点，其中入海 '+d.litterToSea+' 点';
     if(layer===FOREST) summary+=selected===null?'，当天过火 '+d.burning+' 格，恢复中 '+totals[index].recovering+' 格':'，'+$('unit').textContent;
     $('date').setAttribute('aria-valuetext',summary);
   }
@@ -674,8 +737,9 @@ function replay({size,cols,days}) {
   $('track').onchange=e=>{track=e.target.value===''?null:tracks.get(Number(e.target.value));render()};
   $('reset').onclick=()=>{selected=null;render()};
   $('jump').onclick=()=>{
+    if(showingFlow()) {seek(nextEvent());return}
     if(layer!==FOREST) selected=null;
-    index=nextFire();stop();changeLayer(FOREST);
+    index=nextEvent();stop();changeLayer(FOREST);
   };
   chart.onclick=e=>seek(Math.round((e.offsetX-graph.left)/(graph.right-graph.left)*last));
   $('prev').onclick=()=>seek(index-1);$('next').onclick=()=>seek(index+1);

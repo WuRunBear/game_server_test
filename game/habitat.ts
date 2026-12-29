@@ -56,6 +56,7 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
                          day: number, heat: number, rainAt: (site: Terrain) => number, soil: Soil, canopy?: Uint8Array) {
   let rainfall = 0, evaporated = 0, discharged = 0, seepage = 0, uptake = 0;
   runoff.fill(0);
+  soil.beginRunoff();
   for (const site of land) {
     const { i, slope, drain } = site;
     const cell = cells[i]!;
@@ -77,6 +78,7 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
     cell[1] -= drainage;
     soil.exchange(i, day, rain, drainage);
     const flow = drain === i ? 0 : Math.floor(surface * (60 + slope * 2) / 100);
+    soil.wash(site, flow);
     cell[4] = surface - flow;
     if (cells[drain]![0]) runoff[drain]! += flow;
     else discharged += flow;
@@ -97,6 +99,7 @@ export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32A
       : cell[2] > limit ? -Math.ceil((cell[2] - limit) / 4)
       : Math.ceil((limit - cell[2]) * cell[1] / 550);
     const used = Math.ceil(soil.grow(i, potential, heat) / 3);
+    soil.settle(i);
     cell[1] -= used;
     uptake += used;
   }

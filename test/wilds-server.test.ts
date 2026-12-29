@@ -6,6 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { EcologySave } from "../game/ecology.js";
+import { CYCLE } from "../game/environment.js";
+import { terrainOf } from "../game/habitat.js";
 import { wilds } from "../game/wilds.js";
 import { TICK_MS, type Action, type EntityView, type Snapshot } from "../src/contracts.js";
 import { startServer } from "../src/server.js";
@@ -15,7 +17,7 @@ import { World } from "../src/world.js";
 const worldId = "wilds-test";
 type Habitat = EntityView & {
   elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
-  canopy: number; burnAge: number; nutrients: number; litter: number;
+  canopy: number; burnAge: number; nutrients: number; litter: number; litterIn: number; litterOut: number; drainTo: string | null;
   rabbitNutrients: number; rabbitEnergy: number;
   voles: number; voleNutrients: number; voleEnergy: number;
   fox: { id: number; age: number; energy: number; nutrients: number } | null;
@@ -30,10 +32,20 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
   const state = snapshot.game.state as EcologySave["events"] & { season: string };
   const forested = saved.canopy.filter(cover => cover >= 50).length;
   const burning = saved.burnAge.filter(age => age === 1).length;
+  const incoming = saved.cells.map(() => 0);
+  const drains: (string | null)[] = [];
+  let litterMoved = 0, litterToSea = 0;
+  for (const { i, drain } of terrainOf(saved.cells, saved.cols)) {
+    drains[i] = i === drain ? null : saved.cells[drain]![0] ? "h" + drain : "sea";
+    const amount = saved.litterOut[i]!;
+    litterMoved += amount;
+    if (saved.cells[drain]![0]) incoming[drain]! += amount;
+    else litterToSea += amount;
+  }
   assert.equal(typeof state.season, "string");
   assert.deepEqual(state, {
-    size: 3200, cols: 32, day: Math.floor(snapshot.tick / 1200), season: state.season,
-    foxes: saved.foxes.length, forested, burning, ...saved.events,
+    size: 3200, cols: 32, day: Math.floor(snapshot.tick / CYCLE), season: state.season,
+    foxes: saved.foxes.length, forested, burning, litterMoved, litterToSea, ...saved.events,
   });
   assert(Number.isInteger(state.ignitions) && state.ignitions >= 0 && state.ignitions <= burning);
   for (const n of [state.kills, state.foxBirths, state.foxDeaths, state.foxMoves,
@@ -58,6 +70,9 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
     assert.equal(cell.burnAge, saved.burnAge[index]);
     assert.equal(cell.nutrients, saved.nutrients[index]);
     assert.equal(cell.litter, saved.litter[index]);
+    assert.equal(cell.litterIn, incoming[index]);
+    assert.equal(cell.litterOut, saved.litterOut[index]);
+    assert.equal(cell.drainTo, drains[index]);
     assert.equal(cell.rabbitNutrients, saved.rabbitNutrients[index]);
     assert.equal(cell.rabbitEnergy, saved.rabbitEnergy[index]);
     assert.equal(cell.voles, saved.voles[index]);
@@ -209,7 +224,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert(before?.version === 2 && before.size === 3200);
     assert.deepEqual(before.game.state, start);
     const expected = new World(worldId, structuredClone(before), wilds);
-    const elapsed = 6 * 1200;
+    const elapsed = 6 * CYCLE;
     expected.advanceEmpty(elapsed);
 
     const idle = await boot(elapsed * TICK_MS);
@@ -234,7 +249,7 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.deepEqual(visitor.snapshot.players, far.snapshot.players);
     assert.deepEqual(resident.snapshot.players, home.snapshot.players);
     const saved = after.game.state as EcologySave;
-    assert.equal(saved.version, 7);
+    assert.equal(saved.version, 8);
     assert.notDeepEqual(saved.voleEnergy, start.voleEnergy);
     const west = checkView(resident, resident.playerId, saved);
     const east = checkView(visitor, visitor.playerId, saved);
@@ -242,6 +257,49 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert(west.get("h" + sharedFire)!.burnAge > 1, "The shared burn scar should still be recovering");
     const visible = [...west.values(), ...east.values()];
     assert(visible.some(cell => cell.surface > 0), "Expected standing water after the rainy days");
+  });
+
+test("two clients see the same inland transfer and remote sea loss across a rake and a restart",
+  { timeout: 15000 }, async t => {
+    const { boot, store } = await fixture(t);
+    const initial = new World(worldId, undefined, wilds).save();
+    assert(initial.version === 2);
+    const start = initial.game.state as EcologySave;
+    const land = terrainOf(start.cells, start.cols);
+    const source = land.find(site => site.i === 528)!;
+    const coast = land.find(site => !start.cells[site.drain]![0])!;
+    assert.equal(source.drain, 529);
+    for (const { i } of [source, coast]) {
+      start.cells[i]![1] = start.cells[i]![4] = 100;
+      start.litter[i] = 300;
+    }
+    const island = new World(worldId, initial, wilds);
+    island.advanceEmpty(CYCLE);
+    const checkpoint = island.save();
+    assert(checkpoint.version === 2);
+    const saved = checkpoint.game.state as EcologySave;
+    const inland = saved.litterOut[source.i]!, exported = saved.litterOut[coast.i]!;
+    assert(inland > 0 && exported > 0 && saved.litter[source.i]! > 200);
+    await store.save(checkpoint);
+    const live = await boot();
+    const a = await joinWilds(live.port, t.signal);
+    const b = await joinWilds(live.port, t.signal);
+    const visible = checkView(a, a.playerId, saved);
+    assert.deepEqual(visible, checkView(b, b.playerId, saved));
+    assert.equal(visible.get("h528")?.litterOut, inland);
+    assert.equal(visible.get("h528")?.drainTo, "h529");
+    assert.equal(visible.get("h529")?.litterIn, inland);
+    assert(!visible.has("h" + coast.i));
+    const action = await a.act({ name: "rake", target: "h528" });
+    assert.equal(action.code, "ok");
+    saved.litter[source.i] = 0;
+    const raked = checkView(await b.state(action.tick + 1), b.playerId, saved);
+    assert.equal(raked.get("h528")?.litterOut, inland);
+    await live.close();
+    assert.deepEqual((await store.load())?.game?.state, saved);
+    const restored = await boot();
+    const back = await joinWilds(restored.port, t.signal, a.token);
+    assert.deepEqual(checkView(back, back.playerId, saved), raked);
   });
 
 test("only one observer can clear the occupied cell and nearby clients see it after restart",

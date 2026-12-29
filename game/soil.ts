@@ -1,15 +1,20 @@
 import { draw } from "./environment.js";
-import type { Cell } from "./habitat.js";
+import type { Cell, Terrain } from "./habitat.js";
 import { bounded } from "./survival.js";
 
 // One unit of grass binds one unit of plant nutrient. Canopy is a cover index, outside this budget.
 export type SoilSave = { nutrients: number[]; litter: number[] };
 export type Soil = ReturnType<typeof createSoil>;
-const CAPACITY = 200;
+// Grass and soluble nutrients share root-zone capacity. Surface litter can
+// accumulate independently, including on saturated soil.
+export const CAPACITY = 200;
+export const MAX_LITTER = 0xffff_ffff;
+const MAX_CARRY = 50;
 export function soilDiagnostics() {
   return { deposited: 0, leached: 0, decomposed: 0, absorbed: 0, wilted: 0, grazed: 0,
     burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, raked: 0,
     rabbitWaste: 0, rabbitCarcasses: 0, preyNutrients: 0, foxWaste: 0, foxCarcasses: 0, overflow: 0,
+    litterMoved: 0, litterArrived: 0, litterToSea: 0, ashLost: 0,
     rabbitIntake: 0, rabbitMaintenance: 0, rabbitBirthCost: 0, rabbitDeathEnergy: 0,
     preyEnergy: 0, foxIntake: 0, foxMaintenance: 0, foxDeathEnergy: 0,
     contested: 0, rabbitDisplaced: 0, voleDisplaced: 0, voleGrazed: 0, rabbitStarved: 0, voleStarved: 0,
@@ -18,8 +23,9 @@ export function soilDiagnostics() {
 }
 export type SoilDiagnostics = ReturnType<typeof soilDiagnostics>;
 
-export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?: SoilDiagnostics) {
-  const nutrients = new Uint8Array(cells.length), litter = new Uint8Array(cells.length);
+export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?: SoilDiagnostics,
+                           { transportLitter = true, legacy = false } = {}) {
+  const nutrients = new Uint8Array(cells.length), litter = new Uint32Array(cells.length);
   if (saved && ![saved.nutrients, saved.litter].every(a => Array.isArray(a) && a.length === cells.length)) {
     throw new Error("Invalid ecology soil");
   }
@@ -28,11 +34,61 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     const available = saved ? saved.nutrients[i]! : height ? 80 : 0;
     const debris = saved ? saved.litter[i]! : 0;
     const capacity = height ? CAPACITY - grass : 0;
-    if (!bounded(available, 0, capacity) || !bounded(debris, 0, capacity - available)) {
+    const limit = legacy ? capacity - available : height ? MAX_LITTER : 0;
+    if (!bounded(available, 0, capacity) || !bounded(debris, 0, limit)) {
       throw new Error("Invalid ecology soil cell");
     }
     nutrients[i] = available;
     litter[i] = debris;
+  }
+
+  function deposit(i: number, amount: number) {
+    const accepted = Math.min(amount, MAX_LITTER - litter[i]!);
+    litter[i]! += accepted;
+    if (stats) stats.overflow += amount - accepted;
+  }
+
+  // Record each outlet once. Incoming material is not available for a second
+  // downstream step or for decomposition until tomorrow.
+  const outgoing = new Uint8Array(cells.length), incoming = new Uint16Array(cells.length);
+  let litterMoved = 0, litterToSea = 0;
+  function beginRunoff() {
+    outgoing.fill(0);
+    incoming.fill(0);
+    litterMoved = litterToSea = 0;
+  }
+  function route({ i, drain }: Terrain, amount: number) {
+    outgoing[i] = amount;
+    litterMoved += amount;
+    if (cells[drain]![0]) incoming[drain]! += amount;
+    else litterToSea += amount;
+  }
+  function wash(site: Terrain, flow: number) {
+    if (!transportLitter || flow < 4 || !litter[site.i]) return;
+    const amount = Math.min(litter[site.i]!, Math.floor(flow / 4), MAX_CARRY);
+    litter[site.i]! -= amount;
+    route(site, amount);
+    if (stats) {
+      stats.litterMoved += amount;
+      if (!cells[site.drain]![0]) stats.litterToSea += amount;
+    }
+  }
+  function settle(i: number) {
+    if (!incoming[i]) return;
+    deposit(i, incoming[i]!);
+    if (stats) stats.litterArrived += incoming[i]!;
+  }
+  function restoreRunoff(land: readonly Terrain[], history: number[]) {
+    // The saved stocks already include the transfer. Rebuild observations only.
+    if (!Array.isArray(history) || history.length !== cells.length) throw new Error("Invalid ecology litter runoff");
+    for (let i = 0; i < cells.length; i++) {
+      if (!bounded(history[i]!, 0, cells[i]![0] ? MAX_CARRY : 0)) throw new Error("Invalid ecology litter runoff");
+    }
+    for (const site of land) {
+      const n = history[site.i]!;
+      if (n && site.i === site.drain) throw new Error("Invalid ecology litter outlet");
+      if (n) route(site, n);
+    }
   }
 
   function exchange(i: number, day: number, rain: number, drainage: number) {
@@ -54,7 +110,8 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     // Only yesterday's residue can decompose. Dry soil stalls decay, flooding reduces it.
     if (litter[i] && cell[1] >= 10) {
       const slow = cell[1] < 20 || cell[4] > 20;
-      const released = Math.ceil(litter[i]! * heat / (slow ? 200 : 50));
+      const room = CAPACITY - nutrients[i]! - cell[2];
+      const released = Math.min(room, Math.ceil(litter[i]! * heat / (slow ? 200 : 50)));
       litter[i]! -= released;
       nutrients[i]! += released;
       if (stats) stats.decomposed += released;
@@ -62,7 +119,7 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     if (potential < 0) {
       const wilted = Math.min(cell[2], -potential);
       cell[2] -= wilted;
-      litter[i]! += wilted;
+      deposit(i, wilted);
       if (stats) stats.wilted += wilted;
       return 0;
     }
@@ -81,28 +138,25 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     return eaten;
   }
 
-  function deposit(i: number, amount: number) {
-    // Animals may bring material to a full plot. Account for residue outside the surface reservoir.
-    const room = CAPACITY - cells[i]![2] - nutrients[i]! - litter[i]!;
-    litter[i]! += Math.min(room, amount);
-    if (stats) stats.overflow += Math.max(0, amount - room);
-  }
-
   function burn(i: number) {
     const fuel = cells[i]![2] + litter[i]!;
-    const lost = Math.ceil(fuel / 4);
+    const residue = fuel - Math.ceil(fuel / 4);
+    const retained = Math.min(CAPACITY - nutrients[i]!, residue);
     if (stats) {
       stats.burntGrass += cells[i]![2];
       stats.burntLitter += litter[i]!;
-      stats.ash += fuel - lost;
-      stats.fireLoss += lost;
+      stats.ash += retained;
+      stats.ashLost += residue - retained;
+      stats.fireLoss += fuel - retained;
     }
     cells[i]![2] = litter[i] = 0;
-    nutrients[i]! += fuel - lost;
+    nutrients[i]! += retained;
   }
 
   return {
-    exchange, grow, graze, deposit, burn,
+    exchange, grow, graze, deposit, burn, beginRunoff, wash, settle, restoreRunoff,
+    runoff: () => ({ litterMoved, litterToSea }),
+    flowAt: (i: number) => ({ litterIn: incoming[i]!, litterOut: outgoing[i]! }),
     dryFuel: (i: number) => Math.floor(litter[i]! / 2),
     clear(i: number) {
       if (stats) stats.cleared += cells[i]![2];
@@ -115,6 +169,6 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
       return "ok";
     },
     at: (i: number) => ({ nutrients: nutrients[i]!, litter: litter[i]! }),
-    save: (): SoilSave => ({ nutrients: Array.from(nutrients), litter: Array.from(litter) }),
+    save: () => ({ nutrients: Array.from(nutrients), litter: Array.from(litter), litterOut: Array.from(outgoing) }),
   };
 }

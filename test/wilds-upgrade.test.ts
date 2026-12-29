@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { EcologySave } from "../game/ecology.js";
 import { CYCLE } from "../game/environment.js";
+import { terrainOf } from "../game/habitat.js";
 import { CELL, createWilds } from "../game/wilds.js";
 import { FileStore } from "../src/storage.js";
 import { World } from "../src/world.js";
@@ -47,7 +48,12 @@ function records() {
     ...soil, version: 6, rabbitNutrients: cells.map(row => 3 * row[3]!), rabbitEnergy: cells.map(row => 19 * row[3]!),
     foxes: soil.foxes.map(fox => ({ ...fox, nutrients: 5 })),
   };
-  return { initial, current, legacy, wet, tracked, wooded, soil, reserves, land, sea };
+  const web = {
+    ...reserves, version: 7, events: { ...reserves.events, ...noVoleEvents, voleBirths: 1, voleMoves: 2 },
+    voles: cells.map((_, i) => i === land ? 2 : 0), voleEnergy: cells.map((_, i) => i === land ? 36 : 0),
+    voleNutrients: cells.map((_, i) => i === land ? 7 : 0),
+  };
+  return { initial, current, legacy, wet, tracked, wooded, soil, reserves, web, land, sea };
 }
 
 async function temporaryStore(t: TestContext) {
@@ -60,11 +66,11 @@ async function temporaryStore(t: TestContext) {
   return new FileStore(dir, worldId);
 }
 
-for (const version of [1, 2, 3, 4, 5, 6]) {
-  test(`v${version} preserves history and initializes missing stocks only once without introducing voles`, async t => {
+for (const version of [1, 2, 3, 4, 5, 6, 7]) {
+  test(`v${version} preserves history and initializes missing stocks once without inventing runoff`, async t => {
     const store = await temporaryStore(t);
-    const { legacy, wet, tracked, wooded, soil, reserves, initial } = records();
-    const source = ([legacy, wet, tracked, wooded, soil, reserves] as const)[version - 1]!;
+    const { legacy, wet, tracked, wooded, soil, reserves, web, initial } = records();
+    const source = ([legacy, wet, tracked, wooded, soil, reserves, web] as const)[version - 1]!;
     await store.save({ worldId, tick, version: 2, players: [], game: { id: scenario.id, state: source } });
     const input = await store.load();
     assert(input?.version === 2);
@@ -77,14 +83,14 @@ for (const version of [1, 2, 3, 4, 5, 6]) {
     assert.deepEqual(upgraded.game.state, {
       canopy: initial.canopy, burnAge: cells.map(() => 0), nutrients: initial.nutrients, litter: initial.litter,
       rabbitNutrients: cells.map(row => 4 * row[3]!), rabbitEnergy: cells.map(row => 30 * row[3]!),
-      ...source, version: 7, cells, ...noVoles(cells),
-      events: { ...noFoxEvents, ignitions: 0, ...source.events, ...noVoleEvents },
+      ...noVoles(cells), ...source, version: 8, cells, litterOut: cells.map(() => 0),
+      events: { ...noFoxEvents, ignitions: 0, ...noVoleEvents, ...source.events },
       ...("foxes" in source ? { foxes: source.foxes.map(f => ({ nutrients: 8, ...f })) } : { foxes, nextFoxId }),
     });
     assert(foxes.length > 0);
     for (const [i, fox] of foxes.entries()) {
       assert(fox.id > (foxes[i - 1]?.id ?? 0) && fox.id < nextFoxId);
-      assert.equal(fox.nutrients, version === 6 ? 5 : 8);
+      assert.equal(fox.nutrients, version >= 6 ? 5 : 8);
       assert(cells[fox.cell]![0] && cells[fox.cell]![4]! <= 20);
     }
     assert.equal(new Set(foxes.map(f => f.cell)).size, foxes.length);
@@ -102,8 +108,10 @@ for (const version of [1, 2, 3, 4, 5, 6]) {
     assert(later.version === 2);
     const state = later.game.state as EcologySave;
     assert.notDeepEqual(state.nutrients, initial.nutrients);
-    assert(state.voles.every(n => n === 0));
-    assert.equal(state.events.voleBirths, 0);
+    if (version < 7) {
+      assert(state.voles.every(n => n === 0));
+      assert.equal(state.events.voleBirths, 0);
+    }
     assert.deepEqual(new World(worldId, later, scenario).save(), later);
   });
 }
@@ -122,7 +130,8 @@ test("founders need prey and unflooded land, and an empty v3 population stays ex
   const record = await store.load();
   assert(record?.version === 2);
   const upgraded = restore(record.game.state).save();
-  assert.deepEqual(upgraded, { ...empty, version: 7, canopy: initial.canopy, ...noVoles(empty.cells),
+  assert.deepEqual(upgraded, { ...empty, version: 8, canopy: initial.canopy, ...noVoles(empty.cells),
+    litterOut: empty.cells.map(() => 0),
     nutrients: initial.nutrients, litter: initial.litter,
     rabbitNutrients: empty.cells.map(row => 4 * row[3]!), rabbitEnergy: empty.cells.map(row => 30 * row[3]!),
     burnAge: empty.cells.map(() => 0), events: { ...empty.events, ignitions: 0, ...noVoleEvents } });
@@ -134,8 +143,8 @@ test("founders need prey and unflooded land, and an empty v3 population stays ex
   assert.equal(later.events.foxBirths, 0);
 });
 
-test("v5 through v7 require both soil layers, integer land stocks and a shared budget including living grass", () => {
-  const { initial, current, legacy, wet, tracked, wooded, soil, reserves, land, sea } = records();
+test("v5 through v7 cap total surface stocks while v8 separates litter from the grass and nutrient budget", () => {
+  const { initial, current, legacy, wet, tracked, wooded, soil, reserves, web, land, sea } = records();
   const { nutrients, litter } = current;
   assert.deepEqual(initial.nutrients, initial.cells.map(([height]) => height ? 80 : 0));
   assert.deepEqual(initial.litter, initial.cells.map(() => 0));
@@ -144,7 +153,7 @@ test("v5 through v7 require both soil layers, integer land stocks and a shared b
       assert.throws(() => restore({ ...old, ...extra }));
     }
   }
-  for (const state of [soil, reserves, current]) {
+  for (const state of [soil, reserves, web, current]) {
     const { nutrients, litter, ...base } = state;
     for (const missing of [base, { ...base, litter }, { ...base, nutrients }]) assert.throws(() => restore(missing));
     const available = 200 - state.cells[land]![2]!;
@@ -154,13 +163,62 @@ test("v5 through v7 require both soil layers, integer land stocks and a shared b
       const record = (n: unknown) => ({ ...state,
         [key]: layer.map((v, i) => i === land ? n : v), [other]: state[other].with(land, 13),
       });
-      for (const n of [0, available - 13]) assert.deepEqual(restore(record(n)).save()[key], layer.with(land, n));
-      for (const n of [-1, available - 12, 0.5, NaN, Infinity, "1", null]) assert.throws(() => restore(record(n)));
+      const max = state.version < 8 ? available - 13 : key === "litter" ? 0xffff_ffff : available;
+      for (const n of [0, max]) assert.deepEqual(restore(record(n)).save()[key], layer.with(land, n));
+      for (const n of [-1, max + 1, 0.5, NaN, Infinity, "1", null]) assert.throws(() => restore(record(n)));
       for (const bad of [null, layer.slice(1), [...layer, 0], layer.with(sea, 1)]) {
         assert.throws(() => restore({ ...state, [key]: bad }));
       }
     }
   }
+});
+
+test("v8 requires a complete outflow layer confined to land with an outlet", () => {
+  const { initial, current, legacy, wet, tracked, wooded, soil, reserves, web, sea } = records();
+  const { litterOut, ...missing } = current;
+  const land = terrainOf(current.cells, current.cols);
+  const basin = land.find(site => site.i === site.drain);
+  const source = land.find(site => site.i !== site.drain && current.cells[site.drain]![0]);
+  assert(basin && source);
+  assert.deepEqual(initial.litterOut, initial.cells.map(() => 0));
+  assert.throws(() => restore(missing));
+  for (const old of [legacy, wet, tracked, wooded, soil, reserves, web]) {
+    assert.throws(() => restore({ ...old, litterOut }));
+  }
+  for (const invalid of [null, litterOut.slice(1), [...litterOut, 0], litterOut.with(sea, 1), litterOut.with(basin.i, 1)]) {
+    assert.throws(() => restore({ ...current, litterOut: invalid }));
+  }
+  for (const n of [-1, 0.5, 51, 256, NaN, Infinity, "1", null]) {
+    assert.throws(() => restore({ ...current, litterOut: litterOut.map((v, i) => i === source.i ? n : v) }));
+  }
+  const largest = { ...current, litterOut: litterOut.with(source.i, 50) };
+  assert.deepEqual(restore(largest).save(), largest);
+});
+
+test("a restored outflow is visible history and never a second deposit or withdrawal", () => {
+  const { current } = records();
+  const land = terrainOf(current.cells, current.cols);
+  const inland = land.find(t => t.i !== t.drain && current.cells[t.drain]![0]);
+  const coast = land.find(t => !current.cells[t.drain]![0]);
+  assert(inland && coast);
+  const blank = { ...current, litterOut: current.cells.map(() => 0) };
+  const saved = { ...current, litterOut: blank.litterOut.with(inland.i, 17).with(coast.i, 4) };
+  const expected = structuredClone(saved);
+  const game = restore(saved), control = restore(blank);
+  saved.litterOut.fill(0);
+  game.save().litterOut.fill(0);
+  const point = { id: "observer", x: 0, y: 0 };
+  const view = game.nearby(point, scenario.size * 2);
+  assert.equal(game.view().litterMoved, 21);
+  assert.equal(game.view().litterToSea, 4);
+  assert.equal(view.find(cell => cell.id === "h" + inland.i)!.litterOut, 17);
+  assert.equal(view.find(cell => cell.id === "h" + inland.drain)!.litterIn, 17);
+  assert.equal(view.reduce((sum, cell) => sum + cell.litterIn, 0), 17);
+  assert.deepEqual(game.save(), expected);
+  for (const island of [game, control]) island.advanceEmpty(tick, tick + CYCLE);
+  assert.deepEqual(game.save(), control.save());
+  assert.deepEqual(game.view(), control.view());
+  assert.deepEqual(game.nearby(point, scenario.size * 2), control.nearby(point, scenario.size * 2));
 });
 
 test("animal stocks match the local population and old saves cannot contain partial v6 data", () => {
@@ -204,7 +262,7 @@ test("animal stocks match the local population and old saves cannot contain part
   }
 });
 
-test("v7 requires complete land-bound vole populations with matching nutrients and energy", () => {
+test("vole populations require complete land-bound stocks with matching nutrients and energy", () => {
   const { legacy, wet, tracked, wooded, soil, reserves, land, sea } = records();
   const saved = restore(reserves).save();
   const { voles, voleEnergy, voleNutrients } = saved;
@@ -297,17 +355,17 @@ test("wilds rejects mixed row formats, invalid surface water and changes to the 
   }
 });
 
-test("v3 through v7 validate fox identity order, occupancy, lifetime, energy and event totals", () => {
-  const { current, tracked, wooded, soil, reserves, land, sea } = records();
+test("v3 through v8 validate fox identity order, occupancy, lifetime, energy and event totals", () => {
+  const { current, tracked, wooded, soil, reserves, web, land, sea } = records();
   const other = current.cells.findIndex(([elevation], i) => elevation > 0 && i !== land);
-  for (const source of [tracked, wooded, soil, reserves, current]) {
+  for (const source of [tracked, wooded, soil, reserves, web, current]) {
     const first = { id: 2, cell: land, age: 0, energy: 100, ...(source.version >= 6 && { nutrients: 1 }) };
     const last = { id: 7, cell: other, age: 119, energy: 1, ...(source.version >= 6 && { nutrients: 12 }) };
-    const events = { ...source.events, ...noFoxEvents, ...(source.version === 7 && { voleKills: 0 }) };
+    const events = { ...source.events, ...noFoxEvents, ...(source.version >= 7 && { voleKills: 0 }) };
     const state = { ...source, events, foxes: [first, last], nextFoxId: 9 };
     const restored = restore(state).save();
     assert.deepEqual(restored.foxes, state.foxes.map(f => ({ nutrients: 8, ...f })));
-    if (source.version === 7) assert.deepEqual(restored, state);
+    if (source.version === 8) assert.deepEqual(restored, state);
     const reject = (patch: object) => assert.throws(() => restore({ ...state, ...patch }));
     for (const nextFoxId of [0, 7, 9.5, Number.MAX_SAFE_INTEGER + 1]) reject({ nextFoxId });
     for (const foxes of [null, [null], [last, first], [first, { ...last, id: first.id }],
@@ -325,21 +383,23 @@ test("v3 through v7 validate fox identity order, occupancy, lifetime, energy and
   }
 });
 
-test("v6 and v7 can record the last hunter dying after a kill", () => {
+test("v6 through v8 can record the last hunter dying after a kill", () => {
   const { soil, reserves } = records();
   const events = { ...soil.events, kills: 1, foxDeaths: 1 };
   assert.throws(() => restore({ ...soil, foxes: [], events }));
   const old = { ...reserves, foxes: [], events };
-  const saved = { ...old, version: 7, ...noVoles(old.cells), events: { ...events, ...noVoleEvents } };
+  const web = { ...old, version: 7, ...noVoles(old.cells), events: { ...events, ...noVoleEvents } };
+  const saved = { ...web, version: 8, litterOut: old.cells.map(() => 0) };
   assert.deepEqual(restore(old).save(), saved);
+  assert.deepEqual(restore(web).save(), saved);
   assert.deepEqual(restore(saved).save(), saved);
-  for (const state of [old, saved]) {
+  for (const state of [old, web, saved]) {
     assert.throws(() => restore({ ...state, events: { ...state.events, kills: 2 } }));
     assert.throws(() => restore({ ...state, events: { ...state.events, foxDeaths: 0 } }));
   }
 });
 
-test("v7 counts kills per prey species but only allows one kill per hunter in total", () => {
+test("kills count per prey species but only allow one kill per hunter in total", () => {
   const { reserves } = records();
   const saved = restore(reserves).save();
   const events = { ...saved.events, kills: 0, voleKills: 1, voleDeaths: 1 };
@@ -360,14 +420,14 @@ test("v7 counts kills per prey species but only allows one kill per hunter in to
   }
 });
 
-test("v4 through v7 validate both forest layers, ignition counts and version boundaries", () => {
-  const { current, legacy, wet, tracked, wooded, soil, reserves, land, sea } = records();
+test("v4 through v8 validate both forest layers, ignition counts and version boundaries", () => {
+  const { current, legacy, wet, tracked, wooded, soil, reserves, web, land, sea } = records();
   const { canopy, burnAge, events, ...base } = current;
   const fire = { ...base, canopy, burnAge: burnAge.map((_, i) => i === land ? 1 : 0), events: { ...events, ignitions: 1 } };
   assert.deepEqual(restore(fire).save(), fire);
   assert.throws(() => restore({ ...base, events, canopy }));
   assert.throws(() => restore({ ...base, events, burnAge }));
-  for (const old of [wooded, soil, reserves]) {
+  for (const old of [wooded, soil, reserves, web]) {
     assert.throws(() => restore({ ...old, canopy: null }));
     assert.throws(() => restore({ ...old, burnAge: canopy.map(() => 0) }));
   }

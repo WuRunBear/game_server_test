@@ -90,7 +90,7 @@ test("saturated ground cannot swallow unrecorded waste or carcasses", () => {
   assert.equal(stats.rabbitIntake, 10);
   assert.equal(animals.rabbits.mortality(0, 1), 1);
   assert.equal(stats.rabbitCarcasses, 6);
-  assert.equal(stats.overflow, 6);
-  assert.deepEqual(soil.at(0), { nutrients: 100, litter: 100 });
+  assert.equal(stats.overflow, 0);
+  assert.deepEqual(soil.at(0), { nutrients: 100, litter: 106 });
   assert.equal(stats.rabbitDeathEnergy, 40);
 });

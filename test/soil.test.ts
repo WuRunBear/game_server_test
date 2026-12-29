@@ -132,9 +132,10 @@ test("every island day balances external flows, including a harvest, fire and a 
       }
     }
     if (day === 37) island = createEcology(seed, 32, day, JSON.parse(JSON.stringify(island.save())), { soilStats: stats });
-    const { deposited, leached, fireLoss, cleared, raked, overflow } = stats;
-    assert.equal(stock(), initial + deposited - leached - fireLoss - cleared - raked - overflow);
+    const { deposited, leached, fireLoss, cleared, raked, overflow, litterToSea } = stats;
+    assert.equal(stock(), initial + deposited - leached - fireLoss - cleared - raked - overflow - litterToSea);
   }
-  for (const [key, amount] of Object.entries(stats)) if (key !== "overflow") assert(amount > 0, key);
+  for (const [key, amount] of Object.entries(stats)) if (!["overflow", "ashLost"].includes(key)) assert(amount > 0, key);
+  assert.equal(stats.overflow, 0);
   assert.deepEqual(island.save(), control.save());
 });

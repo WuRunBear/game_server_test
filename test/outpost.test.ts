@@ -67,12 +67,14 @@ test("a committed walk survives restart and races a human through the same clear
   assert(halfway.ecology.cells[529]![2] > 0);
 });
 
-test("both outpost versions accept ecology v4 through v7 without discarding an ongoing walk or introducing voles", () => {
+test("both outpost versions accept ecology v4 through v8 without losing a walk or inventing voles or runoff", () => {
   const game = start();
   assert(game.submit(0, east));
   game.advanceEmpty(0, 220);
   const saved = game.save();
-  const { voles, voleNutrients, voleEnergy, events, ...rest } = saved.ecology;
+  const { litterOut, ...previous } = saved.ecology;
+  const web = { ...previous, version: 7 };
+  const { voles, voleNutrients, voleEnergy, events, ...rest } = web;
   assert(voles.some(n => n > 0));
   const { voleBirths, voleDeaths, voleMoves, voleKills, ...history } = events;
   const reserves = { ...rest, version: 6, events: history };
@@ -86,17 +88,17 @@ test("both outpost versions accept ecology v4 through v7 without discarding an o
   const withoutVoles = start(220, older);
   withoutVoles.advanceEmpty(220, CYCLE);
   game.advanceEmpty(220, CYCLE);
-  for (const ecology of [legacy, soil, reserves, saved.ecology]) {
+  for (const ecology of [legacy, soil, reserves, web, saved.ecology]) {
     for (const record of [{ version: 1, ranger: saved.ranger, ecology }, { ...saved, ecology }]) {
       const resumed = start(220, record);
-      assert.deepEqual(resumed.save(), ecology.version === 7 ? saved : older);
+      assert.deepEqual(resumed.save(), ecology.version >= 7 ? saved : older);
       resumed.advanceEmpty(220, CYCLE);
-      assert.deepEqual(resumed.save(), (ecology.version === 7 ? game : withoutVoles).save());
+      assert.deepEqual(resumed.save(), (ecology.version >= 7 ? game : withoutVoles).save());
     }
   }
   for (const ecology of [{ ...legacy, litter }, { ...legacy, version: 5, nutrients },
     { ...soil, rabbitNutrients }, { ...soil, version: 6, foxes, rabbitEnergy }, { ...reserves, voles },
-    { ...reserves, version: 7, events, voleNutrients, voleEnergy }]) {
+    { ...reserves, version: 7, events, voleNutrients, voleEnergy }, { ...web, litterOut }, previous]) {
     assert.throws(() => start(220, { ...saved, ecology }));
   }
 });

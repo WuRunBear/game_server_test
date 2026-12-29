@@ -100,8 +100,11 @@ if (process.argv.includes("--extended")) {
     for (const day of [1440, 7200, 14400]) {
       island.advanceTo(day);
       const { total, empty } = audit(start, island.save(), soilStats);
-      console.log("%s 第 %d 天，初始 %d + 雨带入 %d − 淋失 %d − 火损 %d − 残体溢出 %d = %d，地表三项全空 %d 格。",
-        name, day, start.total, soilStats.deposited, soilStats.leached, soilStats.fireLoss, soilStats.overflow, total, empty);
+      assert.equal(soilStats.overflow, 0);
+      console.log("%s 第 %d 天，初始 %d + 雨带入 %d − 淋失 %d − 火损 %d − 入海 %d = %d，地表三项全空 %d 格。" +
+        "陆地接收 %d，火损中流失灰烬 %d。",
+        name, day, start.total, soilStats.deposited, soilStats.leached, soilStats.fireLoss, soilStats.litterToSea,
+        total, empty, soilStats.litterArrived, soilStats.ashLost);
     }
   }
 }

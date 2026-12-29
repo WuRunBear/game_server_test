@@ -57,7 +57,7 @@ export function createWilds(cols = 32) {
               const [elevation, moisture, grass, rabbits, surface] = ecology.cell(i);
               if (elevation) rows.push({ id: "h" + i, kind: "habitat", x, y, elevation, moisture, grass, rabbits,
                 surface, suitability: ecology.suitability(i), fox: ecology.fox(i),
-                ...ecology.woodland(i), ...ecology.soil(i), ...ecology.herd(i) });
+                ...ecology.woodland(i), ...ecology.soil(i), ...ecology.flow(i), ...ecology.herd(i) });
             }
           }
           return rows;
