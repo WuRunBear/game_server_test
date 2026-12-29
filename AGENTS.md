@@ -44,7 +44,7 @@ examples/traces/  Recorded evolution trace(s) for the observer dashboard
 sdk/              AUTO-GENERATED TS / Godot GDScript / C# protocol SDKs — edit scripts/generate-sdk.ts + manifest, never edit sdk/ by hand
 agents/           MCP stdio agent server (AI participants: world_status/observe/command/wait)
 tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + tests/town + SDK/MCP/autopilot/live-trace/stability)
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, town-memory-relationships.md, town-economy.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, town-memory-relationships.md, town-economy.md, town-interiors-housing.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md
 scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, soak-test.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts, serve-shards.ts
 Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
 docker-compose.yml Compose service (world + world-data volume, ops on host loopback)

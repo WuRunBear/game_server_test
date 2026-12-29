@@ -347,4 +347,4 @@ deploy/           Caddy automatic-HTTPS + Nginx WebSocket reverse-proxy examples
 - TLS termination and OAuth/SSO/password login are external (reverse-proxy examples provided); built-in auth is hashed bearer tokens, accounts file and RBAC roles.
 - Static world→shard mapping; no live resharding or automatic world migration between shards (cross-world participant transfer moves one owned entity between compatible games).
 - Offline progression is game-defined (`GameDefinition.advanceOffline`), closed-form and capped by `OFFLINE_MAX_HOURS`; arbitrary worlds without a hook simply resume from the saved tick.
-- No web-based content editor or JSON content DSL: game logic/content st
+- No web-based content editor or JSON content DSL: game logic/content stays code-first TypeScript.
