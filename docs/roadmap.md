@@ -77,13 +77,13 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       75 furniture, invariants 0, 848 tests pass; dashboard inside-view/detail/housing panel
       (84/84 CDP checks, `town-interiors.png`), observer interiors panel + 6 charts (54/54),
       `docs/town.md` merged (`docs/town-interiors-housing.md`).
-- [x] **2.3 Player–resident interaction (backend)** — `VisitorProfile` wallet (30 coins from
+- [x] **2.3 Player–resident interaction** — `VisitorProfile` wallet (30 coins from
       external, conserved with visitor wallets)/inventory/standing; `talk` deterministic
       contextual Chinese dialogue + memory/emotion/bonds (≤8/resident); `trade` buy/sell/gift at
       venues (conserved, reserve rules); 7-template daily `quest` board (3 offers, max 3 active,
       progress from talk/trade/gift/enter, giver→treasury rewards); 7 visitor stats, scoped
-      events, offline bond decay; 865 tests pass; doc `docs/town-interaction.md`; dashboard
-      interaction UI (4.1) + docs merge next.
+      events, offline bond decay; dashboard interaction UI (`town-interaction.png`) + docs
+      `docs/town-interaction.md`.
 - [x] **2.4 Seasons, weather extremes & hazards** — 32-day 4-season year + temperature bands;
       `TownHazards` deterministic heatwave/drought/coldsnap/flood (1–3d, severity) stressing
       crops/forage/market + needs/emotions/shelter; `ResidentHealth`/`TownHealth` illness
@@ -92,7 +92,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       predator sighting), guard prevention/resolution, patrols; 10 counters, `town-hazard`/
       `town-season` + health/security events/memories/AI/offline; lab 30d: 2 hazards/6d,
       14 illnesses/11 recoveries/5 clinic visits, 3 incidents resolved, conserved, invariants 0;
-      882 tests pass; `docs/town-hazards.md`; dashboard/observer/docs UI merge next.
+      dashboard UI (65/65 fixture + 33/33 regression checks, `town-hazards.png`), observer
+      environment/health/security panel + 6 charts (`town-observer-hazards.png`, 98 assertions),
+      docs `docs/town-hazards.md` + merged `docs/town.md`.
 - [x] **2.5 Deeper LLM integration** — admin-only `ai` command (`status|assign|unassign|
       pause|resume|set|reload`, RBAC admin + audit, no secrets), programmatic runtime control,
       enriched bounded observations (season/hazard/health/security/memories/bonds/home/economy/
@@ -154,8 +156,12 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
       survival profile, loopback ops, optional `.env`), Caddy automatic TLS + nginx WS configs,
       CI Docker build/smoke job, GHCR release workflow, deployment docs.
-- [ ] **5.2 Docs & screenshots** — keep README, AGENTS.md, docs/*, screenshots current with
-      every phase (part of each item's gate).
+- [x] **5.2 Docs & screenshots** — README, AGENTS.md, docs/* (design, protocol, sdk, deployment,
+      accessibility, survival-validation, evolution-trace, town + 7 companion deep-dives,
+      agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
+      observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
+      observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
+      links/tables/fences checked); final `pnpm test` 897 / typecheck / build / sdk:check green.
 
 ## Phase 6 — Survival Island depth
 

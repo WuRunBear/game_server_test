@@ -30,7 +30,12 @@ contagion, conserved clinic fees, severe untreated illness death through the
 human death/estate/succession hooks), town security/guard incidents
 (theft/dispute/accident/predator sighting with guard prevention/response,
 security level and conserved external-counterparty theft losses), an external
-OpenAI-compatible AI brain bridge, commands, events and performance at 50
+OpenAI-compatible AI brain bridge with deeper LLM integration (admin-only
+runtime `ai` control over RBAC, enriched bounded observations, validated
+multi-step `ResidentAIPlan` goals/plans executed in simulation ticks, provider
+token and daily request-budget accounting, sleep skipping, a
+consecutive-failure circuit breaker with capped exponential backoff, and
+secret-free status/smoke tooling), commands, events and performance at 50
 residents + ~160 expanding animals on a 128×128 map.
 
 Detailed companions (implementation deep-dives): [docs/town-human-lifecycle.md](town-human-lifecycle.md)
@@ -38,9 +43,10 @@ Detailed companions (implementation deep-dives): [docs/town-human-lifecycle.md](
 (memory/relationships/skills, 1.7), [docs/town-economy.md](town-economy.md)
 (economy, 2.1), [docs/town-interiors-housing.md](town-interiors-housing.md)
 (building interiors & housing, 2.2), [docs/town-interaction.md](town-interaction.md)
-(visitor interaction, 2.3) and [docs/town-hazards.md](town-hazards.md)
-(seasons, hazards, health & security, 2.4). This file is the merged,
-authoritative summary; keep the companions in sync for exhaustive formulas/tests.
+(visitor interaction, 2.3), [docs/town-hazards.md](town-hazards.md)
+(seasons, hazards, health & security, 2.4) and [docs/town-llm.md](town-llm.md)
+(deeper LLM integration, 2.5). This file is the merged, authoritative summary;
+keep the companions in sync for exhaustive formulas/tests.
 
 ## Quick start
 
@@ -56,6 +62,9 @@ WORLDS=alpha:town,beta:demo pnpm start        # connect to /worlds/alpha
 # External AI brain for two residents (OpenAI-compatible endpoint)
 TOWN_AI_BASE_URL=http://127.0.0.1:11434/v1 TOWN_AI_MODEL=qwen2.5:7b \
 TOWN_AI_RESIDENTS="r01,林晓梅" GAME=town pnpm start
+
+# Admin runtime AI control smoke helper (token from OpsServer /admin/accounts)
+TOWN_AI_SMOKE_TOKEN=... pnpm ai:smoke --url ws://127.0.0.1:3000 --assign r01,r02
 
 # Town tests only
 pnpm exec vitest run tests/town
@@ -96,14 +105,14 @@ configuration is not persisted in the snapshot.
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
 | `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, deterministic founder wallets (`ResidentPlan.economy`), empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
-| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth` and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
-| `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
+| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
+| `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats, `defaultTownAIStats`/`ensureAiStats`), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
 | `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
-| `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (seasonal/hazard forage regrowth), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
-| `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade` and `quest` command handlers (interaction handlers live in `interaction.ts`; movement ignored while inside) |
+| `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (seasonal/hazard forage regrowth), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
+| `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade`, `quest` and admin-only `ai` command handlers (`ai` omitted from public visitor `content.commands`; interaction handlers live in `interaction.ts`; `ai` handler lives in `ai.ts`; movement ignored while inside) |
 | `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests; 2.4 conservative hazards sync/expiry, capped 3-day health, capped 3-day security with no new hazards/stress/stats/events/money movement) |
-| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, compact economy + `home`/`interiors` + 2.4 season/hazard/health/security observation fields + prompt guidance, `TownAIService` (required User-Agent/session headers, dead-assigned pruning) |
-| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors`/2.4 `TownHazards`/`TownHealth`/`TownSecurity` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), re-exports (incl. `economy.js`, `interiors.js`, `interaction.js`, `hazards.js`, `health.js`, `security.js`) |
+| `ai.ts` | Full 2.5 bridge: `parseTownAIConfig`/`normalizeTownAIConfig`/`applyTownAIConfigPatch`/`describeTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`, budgets/circuit/skip-sleeping/plan keys), `TownAIService` (secret-free, runtime update/assign/unassign/pause/resume/reload, token budgets, circuit breaker, timer/generation lifecycle, `WeakMap<World, TownAIService>` registry, dead-assigned pruning), `buildObservation` (enriched bounded deterministic context), `TOWN_AI_SYSTEM_PROMPT`, `buildChatRequestBody`, `parseAiDecision`/`validateDecisionTarget`/`validatePlanDecision`/`applyAiDecision`/`applyAiPlan`/`extractUsage`, `createAiPlanSystem` (tick-time multi-step `ResidentAIPlan`), `townAiCommand` (admin `ai`), required User-Agent/per-resident session headers |
+| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors`/2.4 `TownHazards`/`TownHealth`/`TownSecurity` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), re-exports (incl. `economy.js`, `interiors.js`, `interaction.js`, `hazards.js`, `health.js`, `security.js`, `ai.js`) |
 
 ## Configuration / environment variables
 
@@ -126,8 +135,10 @@ exported for tests). Invalid values throw descriptive errors at startup.
 
 `main.ts` picks `townGame` for `GAME=town` and for `WORLDS=...:<id>:town` (game
 name `town`), and uses `TOWN_DEFAULT_VIEW_RADIUS = 192` as the town default.
-`TOWN_AI_*` env is parsed only when at least one `town` world runs (see AI
-bridge below). `TOWN_*` constants are exported from `games/town/config.ts`
+`TOWN_AI_*` env is parsed by `parseTownAIConfig` only when at least one `town`
+world runs; the full 18-key table (including the 2.5 budget, circuit-breaker,
+skip-sleeping, plan-step/max-steps and max-output-token keys) is in the AI
+bridge section below. `TOWN_*` constants are exported from `games/town/config.ts`
 (`TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`,
 `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`,
 `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`,
@@ -153,7 +164,10 @@ cap) is likewise fixed in `content.ts`/`interaction.ts`; 2.3 adds no new
 calendar, seasonal weather weights/temperature bands, hazard definitions/grace/
 cooldown, health/illness/clinic and security/incident constants) is likewise
 fixed in `content.ts`; 2.4 adds no new `TOWN_*` env knobs, and `TownHazards`,
-`TownHealth`, `TownSecurity` and `ResidentHealth` persist in snapshots.
+`TownHealth`, `TownSecurity` and `ResidentHealth` persist in snapshots. 2.5
+adds only optional `TOWN_AI_*` cost/control knobs (all defaulted; see AI bridge
+below); it adds no persisted components, no content metadata and no non-AI
+`TOWN_*` env knobs.
 
 ## Time model
 
@@ -493,11 +507,12 @@ Sent on every join via `ctx.emitTo(sessionId, "map", buildTownMapPayload(map))`
 the default 128×128 map; the first `state` frame including map+content events
 and all entities was **~294 KB** before the human-lifecycle additions (~310 KB
 after 1.6; ~355 KB with 2.1; 375,192 B with 2.2; 378,572 B with 2.3 visitor
-interaction components + content metadata; **387,171 B** with 2.4
-hazards/health/security components + content metadata); join map+content event
+interaction components + content metadata; 387,171 B with 2.4
+hazards/health/security components + content metadata; **387,379 B** with 2.5
+(+208 B expanded transient `TownAIStats`)); join map+content event
 payloads totaled ~86.2 KB before 1.7 content metadata, ~107 KB with 2.2
-content, ~110 KB with 2.3 content, and ~114 KB with 2.4 content (content alone
-**61,674 B** in 2.4, 58,411 B in 2.3)):
+content, ~110 KB with 2.3 content, and ~114 KB with 2.4/2.5 content (content
+alone **61,674 B** in 2.4/2.5, 58,411 B in 2.3)):
 
 ```jsonc
 {
@@ -539,7 +554,8 @@ is empty, with each resident's preferences:
 `residentSocialPlaces`, `residentLeisurePlaces`, `emotionKeys` (`fear`, `joy`,
 `anger`, `sadness`, `disgust`), `biomeLabels` (Chinese/English labels for every
 tile/biome code 0..16, e.g. `"11": { name: "deep_forest", label: "Deep Forest",
-zh: "深林" }`), `activities` (13), `goals`, `aiActions` (9), `animalSpecies` (11,
+zh: "深林" }`), `activities` (13), `goals`, `aiActions` (9; unchanged in 2.5),
+`animalSpecies` (11,
 each with `preferenceBiomes`, `preferenceRests`, `activityCycles`,
 `sociabilityRange`, `prey`, `nocturnalHunter` and `lifecycle`
 `{maturityTicks, lifespanTicks, gestationTicks, matingCooldownTicks, maxLitter,
@@ -548,7 +564,9 @@ objects `{id,label,zh,effect}`), `residentGeneLoci` (5 metadata objects),
 `forageBiomes` (9), `animalPreferenceBiomes` (13 incl. `deep_forest`, `meadow`,
 `wetland`, `rock`, `orchard`), `animalPreferenceRests`, `animalActivityCycles`,
 `weatherKinds`, `phases`, `places` (51), `counts`, `ticksPerDay`, the
-`commands` catalog (`enter`, `exit`, `move`, `quest`, `say`, `talk`, `trade`),
+`commands` catalog (`enter`, `exit`, `move`, `quest`, `say`, `talk`, `trade`;
+the admin-only `ai` runtime-control command is intentionally omitted from the
+public visitor catalog),
 additive 2.1 economy metadata: `goods` (14 `{ id, label, zh, basePrice,
 targetStock, food }`), `crops` (`wheat`/`vegetables` `{ id, label, zh, good,
 growDays, baseYield }`), `privateWorkplaces` (9 ids), and `recipes`
@@ -2150,7 +2168,10 @@ time/`Math.random`).
   blocks plus one prompt guidance line (comfortable/upgraded homes restore
   energy/hygiene and lift mood; tavern meals need a free seat and bakery meals
   a free counter else choose home; clinic beds aid recovery; avoid dirty/
-  crowded interiors). Directives work indoors/outdoors: `wait` preserves
+  crowded interiors). 2.5 extends the observation with `interiors.venues` (9
+  public venues open/occupancy/free), `clinicOpen`, `clinicStaffed`, and
+  `resident.directive`/`resident.plan` progress (see External AI brain
+  bridge). Directives work indoors/outdoors: `wait` preserves
   `placeId`/`indoor`, `go_to` travels normally, `eat` applies the tavern/
   bakery service gate.
 - **Offline** (`advanceTownInteriorsOffline`, called from
@@ -2218,8 +2239,9 @@ time/`Math.random`).
     895), purchases 4119, retailSpent 8221, wages 8227, crops 2152, produced
     3001; public avg comfort 69.33 / cleanliness 78.33 / condition 66.80;
     overcrowdedHomes 0; indoor 67 at home at day end.
-  - Content/first-state budget (2.4 current): `content` 61,674 B, map 51,903 B,
-    first full state frame 387,171 B (perf-test ceiling 395,000 B, ~7.8 KB
+  - Content/first-state budget (2.5 current): `content` 61,674 B, map 51,903 B,
+    first full state frame **387,379 B** (2.4 was 387,171 B; +208 B from
+    expanded transient `TownAIStats`; perf-test ceiling 395,000 B, ~7.6 KB
     headroom; 2.3 was 58,411 B / 378,572 B / 380,000 B); 1000-tick/
     200-resident perf tests pass.
 - **Client contract**: all interior/housing data is additive replicated state +
@@ -2482,10 +2504,12 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   lastTick unchanged; `lastDecayDay` set to resume day; zero-edge components
   only update `lastDecayDay`. No events, no `TownStats` changes; money/goods
   untouched; deterministic. Bonds do not decay online daily yet.
-- **AI**: no dedicated visitor block was added to `TownAIObservation`; AI
-  residents see interaction `social`/`help` memories through existing
-  `memories.top`, and resident mood/needs/relationships continue to drive
-  behavior. Visitor `say` chat is ignored by residents.
+- **AI**: 2.3 added no dedicated visitor observation block; AI residents see
+  interaction `social`/`help` memories through `memories.top`/`recent`/
+  `important`, and resident mood/needs/relationships continue to drive
+  behavior. 2.5 adds compact `relationships.visitorBonds` (top 3 by recent
+  contact) and prompt guidance (see External AI brain bridge). Visitor `say`
+  chat is ignored by residents.
 - **Security/bounds**: every payload validated; proximity from authoritative
   transforms/`VisitorIndoor`; all command responses scoped to the acting
   session (`ctx.emitTo`); no secrets/credentials in dialogue/events/logs;
@@ -2519,8 +2543,8 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   external −60, `moneySupply 2111 + external −60 = initialMoney 2051`
   conserved; all invariants 0 incl. `invalidInteraction` (101/601/601 samples).
   Content 58,411 B in 2.3 (+~3 KB vs 2.2), first full 50-resident state frame
-  378,572 B (2.4 current: content 61,674 B, first state 387,171 B under the
-  395,000 B perf-test ceiling); full default lab flows
+  378,572 B (2.5 current: content 61,674 B, first state **387,379 B** under
+  the 395,000 B perf-test ceiling; 2.4 was 387,171 B); full default lab flows
   otherwise match the 2.2 baseline (passive observer).
 - **Tests**: `tests/town/interaction.test.ts` 17 tests covers funding/
   conservation/reconnect, talk validation/dialogue/effects/eviction, trade
@@ -2529,9 +2553,10 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   `tests/town/lifecycle.test.ts` catalog expectation includes
   `quest`/`talk`/`trade`; `tests/town/wellbeing.test.ts` had a test-only timeout
   bump 15s→30s for its 7-day 24-resident regression (assertions unchanged).
-  Counts at HEAD: `tests/town` 16 files / 158 tests, + `tests/town-sim.test.ts`
-  (7) = 17 files / 165 tests, path filter incl. `tests/town-autopilot.test.ts`
-  (10) = 18 files / 175 tests; full suite 87 files / 882 tests.
+  Counts at HEAD: `tests/town` 17 files / 173 tests (16 files / 158 before +
+  `ai-deep.test.ts` 15), + `tests/town-sim.test.ts` (7) = 18 files / 180 tests,
+  path filter incl. `tests/town-autopilot.test.ts` (10) = 19 files / 190 tests;
+  full suite 88 files / 897 tests.
 
 ## Seasons, hazards, health & security (`hazards.ts`, `health.ts`, `security.ts`, 2.4)
 
@@ -2809,13 +2834,18 @@ injuryHealthLoss }`.
 6. `societySystem` — memory/relationship/skill daily and per-tick practice.
 7. `securitySystem` (`security.ts`) — pending incident resolution when due and
    daily 18:00 incident roll/prevention.
-8. `residentSystem` — needs/emotions/BT movement; receives hazard/temperature/
+8. `aiPlanSystem` (`createAiPlanSystem` from `ai.ts`, 2.5) — advances/expires
+   `ResidentAIPlan` steps in simulation tick time before residents (duration/
+   target validation/expired/mismatched directive triggers next step, fresh
+   `ResidentDirective` per step, `planSteps`/`planCompletions`, clears to BT
+   when exhausted; no-op scan when no plans exist).
+9. `residentSystem` — needs/emotions/BT movement; receives hazard/temperature/
    health context and clinic availability; symptom rest/clinic behavior.
-9. `economySystem` — work accrual + daily settlement with 4-season crops and
-   seasonal weather.
-10. `interiorsSystem` — daily housing pass + deferred `housing` event.
-11. `animalSystem` — animal lifecycle/forage/predation.
-12. `visitorSystem` — visitor movement (skip `VisitorIndoor`).
+10. `economySystem` — work accrual + daily settlement with 4-season crops and
+    seasonal weather.
+11. `interiorsSystem` — daily housing pass + deferred `housing` event.
+12. `animalSystem` — animal lifecycle/forage/predation.
+13. `visitorSystem` — visitor movement (skip `VisitorIndoor`).
 
 ### AI, offline, lab, client & tests (2.4)
 
@@ -2827,7 +2857,11 @@ injuryHealthLoss }`.
   16 °C mild, no hazard; health 100/immunity 45; security level 70/no active).
   `TOWN_AI_SYSTEM_PROMPT` adds guidance to shelter indoors during hazards/extreme
   temperatures and to rest at home/visit the clinic when symptomatic, avoid
-  work/outdoor exertion while severely ill.
+  work/outdoor exertion while severely ill. 2.5 extends the observation with
+  `hazardDaysRemaining`, `security.incident` (active incident details) and
+  `security.guards` (`count, onDuty, preventChance`), plus the 2.5 memories/
+  bonds/venues/directive/plan fields and prompt guidance (see External AI
+  brain bridge).
 - **Offline** (`advanceTownOffline` after clock/weather sync):
   `advanceTownHazardsOffline` syncs calendar/temperature/band, clears an active
   hazard whose `endDay` passed (updating `lastHazardEndDay`), advances
@@ -2889,9 +2923,11 @@ injuryHealthLoss }`.
     ~40 s in the new test) observes all four seasons, hazards, illnesses/
     recoveries and incidents with all invariants zero.
   - Perf ceiling: `tests/town/perf.test.ts` first-state bound raised 380 KB →
-    **395,000 B**; measured first full state **387,171 B** at 50 residents
-    (+8.6 KB: 3 world singletons, 50 `ResidentHealth`, content metadata; 1000-
-    tick snapshot remains < 400,000 B). Content payload **61,674 B**.
+    **395,000 B**; measured first full state **387,171 B** at 50 residents in
+    2.4 (+8.6 KB: 3 world singletons, 50 `ResidentHealth`, content metadata;
+    1000-tick snapshot remains < 400,000 B). 2.5 measures **387,379 B** (+208 B
+    from expanded transient `TownAIStats`). Content payload **61,674 B**
+    (unchanged in 2.5).
 - **Tests**: new `tests/town/hazards-health-security.test.ts` (17 tests) covers
   calendar/season cycle and day-1 weather, hazard schedule/grace/cooldown/
   window/expiry, day-8 flood stress + snapshot/restore, pure hazard damage
@@ -2901,13 +2937,13 @@ injuryHealthLoss }`.
   symptomatic rest/clinic behavior, security prevention/resolution effects,
   unresolved theft external conservation, conservative offline behavior, AI
   observation fields, content metadata, deterministic forced state, and the
-  32-day small-town lab. Counts at HEAD: `tests/town` **16 files / 158 tests**
-  (15 files / 141 before + 17), with `tests/town-sim.test.ts` (7) **17 files /
-  165 tests**, and the `tests/town` path filter including
-  `tests/town-autopilot.test.ts` (10) **18 files / 175 tests**; full suite 87
-  files / 882 tests. `perf.test.ts` updated to the 395 KB ceiling;
-  `tests/town-sim.test.ts` checks the new fields/formatters/resident health/
-  invariants.
+  32-day small-town lab. Counts at HEAD: `tests/town` **17 files / 173 tests**
+  (16 files / 158 before + `ai-deep.test.ts` 15), with
+  `tests/town-sim.test.ts` (7) **18 files / 180 tests**, and the `tests/town`
+  path filter including `tests/town-autopilot.test.ts` (10) **19 files / 190
+  tests**; full suite **88 files / 897 tests**. `perf.test.ts` updated to the
+  395 KB ceiling; `tests/town-sim.test.ts` checks the new fields/formatters/
+  resident health/invariants.
 - **Client contract & UI (implemented)**: all 2.4 state is replicated plain
   JSON and content metadata is additive. Observer (`clients/observer`) renders
   environment/health/security cards + 6 linked charts + season/hazard band
@@ -3210,8 +3246,8 @@ natural deaths). Births are suppressed when global live count reaches
 All values are plain JSON. `replicated: true` components are sent to every
 session that can see the entity; `persist: true` components are stored in
 snapshots. `TownRuntime` (incl. `pendingHousingEvent`), paths/motions, visitor
-intents, `VisitorInteractionRuntime` and AI stats are transient
-(`persist: false`). 2.2 adds `TownInteriors` (world), `VisitorIndoor`
+intents, `VisitorInteractionRuntime`, `TownAIStats` and `ResidentAIPlan` are
+transient (`persist: false`). 2.2 adds `TownInteriors` (world), `VisitorIndoor`
 (visitor), 5 `TownStats` counters and the optional
 `TownRuntime.pendingHousingEvent` field. 2.3 adds `VisitorProfile` and
 `VisitorQuests` (visitor), `ResidentVisitorBonds` (resident, lazy-created),
@@ -3222,6 +3258,10 @@ compatible (`VisitorInfo` remains `{ name }`, `TownEconomy` unchanged,
 `TownHazards`, `TownHealth` and `TownSecurity` (world), `ResidentHealth`
 (resident), 10 `TownStats` counters and 5 `MemoryKind` values; all are
 persisted+replicated plain JSON with no transient fields and no new entity kinds.
+2.5 adds only transient replicated `ResidentAIPlan` (resident multi-step plan
+progress) and expands transient `TownAIStats`; runtime config/budgets/circuit
+breaker live in the `TownAIService` process, no persisted component/content
+metadata or entity kind is added (snapshot bytes unchanged in kind).
 
 | Component | Shape | replicated | persist | Notes |
 |---|---|---|---|---|
@@ -3239,7 +3279,8 @@ persisted+replicated plain JSON with no transient fields and no new entity kinds
 | `ResidentEconomy` | `{ wallet, workTicksToday, totalEarned, totalSpent }` | true | true | integer coins; wallet always >= 0; `workTicksToday` resets at daily settlement; totals are cumulative net earnings / retail spending |
 | `ResidentHealth` | `{ health: 1..100, immunity: 0..100, illness: ResidentIllness \| null, lastCheckDay, lastClinicDay }`; `ResidentIllness = { kind: "cold"\|"flu"\|"heatstroke"\|"foodborne"\|"injury", severity: 1\|2\|3, startDay, symptomDay, endDay, treated, treatmentDay }` | true | true | 2.4 per-resident health/immunity/one active illness; spawns `health=100`, deterministic immunity 40..55, `illness=null`, `lastClinicDay=0`; see Seasons/hazards/health |
 | `Emotions` | `{ fear, joy, anger, sadness, disgust }` (0..100 ints) | true | true | shared by residents and all animals; dynamic basic emotions |
-| `ResidentDirective` | `{ action, target: string\|null, reason, issuedTick, untilTick }` | true | true | present only while an AI directive is active; expiry = `tick + ttlTicks` |
+| `ResidentDirective` | `{ action, target: string\|null, reason, issuedTick, untilTick }` | true | true | present only while an AI directive is active; single-action expiry = `tick + ttlTicks`; each accepted plan step is written as a fresh directive expiring at `stepUntilTick` |
+| `ResidentAIPlan` | `{ goal, steps: [{ action, target: string\|null, reason, untilTicks }], index, issuedTick, stepStartedTick, stepUntilTick, updatedTick }` | true | false | 2.5 transient multi-step AI plan progress; replicated for dashboards; dropped on snapshot restore (the active `ResidentDirective` still runs to its stored expiry, then the resident returns to BT and the next poll asks for a fresh decision/plan); advanced/expired by `createAiPlanSystem` |
 | `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, skillAcc, economyWorkAcc, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore; fractional need/emotion/skill accumulators reset; `economyWorkAcc` transient work-tick accumulator flushed every 20 ticks |
 | `VisitorInfo` | `{ name }` (participant key) | true | true | visitor avatar identity (unchanged) |
 | `VisitorIndoor` | `{ buildingId, enteredTick }` | true | true | present **only while inside** a building; removed on `exit`, persists across disconnect/reconnect and restore |
@@ -3264,7 +3305,7 @@ persisted+replicated plain JSON with no transient fields and no new entity kinds
 | `TownEconomy` | `{ lastSettledDay, initialMoney, treasury, externalBalance, market: { cash, stock }, workplaces: Record<workplaceId, { cash, stock }>, households: Record<homeId, { stock }>, prices: Record<GoodId, number>, populationScale }` | true | true | world singleton accounts/stocks/prices (unchanged by 2.3); `stock` sparse `Partial<Record<GoodId, number>>` positive ints; `prices` holds all 14 goods; household pantries keyed `home-01..18`; conservation includes visitor wallets (`MoneyAudit.visitors`, `sumVisitorWallets`) |
 | `TownCrops` | `{ lastGrowthDay, plots: CropPlot[] }`; `CropPlot = { id, x, y, crop: CropKind\|null, stage: "fallow"\|"growing"\|"ripe", growth: 0..100, health: 0..100 }` | true | true | world singleton 16 farmland plot states persisted/replicated for client overlay |
 | `TownInteriors` | `{ lastDailyDay, buildings: Record<buildingId, InteriorState> }`; `InteriorState = { cleanliness: 0..100, condition: 20..100, comfort: 0..100, tier: 1..3 (homes) \| 0 (public/staff), furniture?: { beds, tables, decor }, lastUpgradeDay?, lastCleanDay?, lastRepairDay? }` | true | true | world singleton dynamic state for all 33 interiors (static rooms/access/capacities remain in `content.ts`); homes have `furniture`; optional day fields omitted until set; ~3–4 KB in snapshots |
-| `TownAIStats` | `{ enabled, assigned, requests, ok, invalid, errors, fallbacks, avgLatencyMs }` | true | false | world singleton; updated by `TownAIService`; reset to zeros on restore |
+| `TownAIStats` | `{ enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState: "closed"\|"open"\|"half_open", consecutiveFailures }` | true | false | world singleton; updated by `TownAIService`; reset to defaults on restore (`enabled:false`, `paused:false`, `model:""`, `circuitState:"closed"`, counters 0); `getStats()` additionally exposes `totalLatencyMs` and `completed` |
 | `TownRuntime` | `{ eventBudget, lastEventTick: Record<string, number>, pendingHousingEvent?: { text, extra, queuedTick } }` | false | false | server-only scratch, lazily ensured (no restock timer); `pendingHousingEvent` defers one housing summary when day-boundary event budget is exhausted (dropped after 8 ticks if still blocked) |
 
 Entity kinds:
@@ -3278,7 +3319,7 @@ Entity kinds:
   `ResidentFamily`, `ResidentMemory`, `ResidentRelationships`,
   `ResidentSkills`, `ResidentEconomy`, `ResidentHealth`, `Emotions`, optional
   `ResidentDirective`, optional lazy `ResidentVisitorBonds`; transient
-  `ResidentMotion`.
+  `ResidentMotion` and optional transient `ResidentAIPlan`.
 - `<species>` (`deer`, `rabbit`, `fox`, `wolf`, `bird`, `dog`, `cat`, `cow`,
   `sheep`, `chicken`, `horse`) — transform + `AnimalInfo`, `AnimalState`,
   `AnimalPreferences`, `AnimalGenome`, `AnimalLifecycle`, `Emotions`; transient
@@ -3338,7 +3379,17 @@ Executed in order every tick after queued commands:
    memories/stats/events); once per day at/after 18:00 runs the daily incident
    roll (guard coverage prevention or pending incident + `security` report).
    See Security above.
-8. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
+8. `aiPlanSystem` (`createAiPlanSystem` from `ai.ts`, 2.5): iterates residents
+   with transient `ResidentAIPlan`; when `tick >= stepUntilTick`, the directive
+   is missing/expired/mismatched, or the current step target became invalid,
+   finds the next valid step (skipping invalid targets), writes it as a fresh
+   `ResidentDirective` (`issuedTick = tick`, `untilTick = tick + step.untilTicks`),
+   updates `index/stepStartedTick/stepUntilTick/updatedTick` and increments
+   `TownAIStats.planSteps`; when none remain, clears plan+directive, returns
+   `brain` to `"bt"` and increments `planCompletions`. Runs before
+   `residentSystem` so a new step is live the same tick; scans zero entities
+   when no plans exist.
+9. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
    creation); expire/remove `ResidentDirective` past `untilTick`; build per-tick
    awake place occupants (companions/dynamic friends/rivals) and resident id
    map; derive per-resident interior comfort/cleanliness context when indoors at
@@ -3353,22 +3404,22 @@ Executed in order every tick after queued commands:
    harsh-environment shelter branches); advance along path; social encounter
    event check (encounter appraisal updates relationships/memories/emotions/
    skills).
-9. `economySystem`: ensure `TownEconomy`/`TownCrops` and missing
-   `ResidentEconomy`; when `clock.day > lastSettledDay` run deterministic
-   `settleTownDay` for the completed day (4-season crops → production → bakery
-   surplus → shop restock → price adjust/trade → wages → civic transfers →
-   allowances → provisioning → business levy → treasury rebate →
-   commit/stats/events); accrue `working` adult-worker ticks in transient
-   `economyWorkAcc` into persisted `workTicksToday` every 20 ticks. See Economy
-   above.
-10. `interiorsSystem` (2.2, `createInteriorsSystem` after economy): ensure
+10. `economySystem`: ensure `TownEconomy`/`TownCrops` and missing
+    `ResidentEconomy`; when `clock.day > lastSettledDay` run deterministic
+    `settleTownDay` for the completed day (4-season crops → production → bakery
+    surplus → shop restock → price adjust/trade → wages → civic transfers →
+    allowances → provisioning → business levy → treasury rebate →
+    commit/stats/events); accrue `working` adult-worker ticks in transient
+    `economyWorkAcc` into persisted `workTicksToday` every 20 ticks. See Economy
+    above.
+11. `interiorsSystem` (2.2, `createInteriorsSystem` after economy): ensure
     `TownInteriors` (deterministic fallback for legacy/manual worlds); when
     `clock.day > lastDailyDay` run `runDailyInteriorsPass` (home/public decay,
     household cleaning/repairs, home upgrades + furniture purchases, conserved
     transfers, stats/`moneySupply`, bounded `housing` event); flush a deferred
     `TownRuntime.pendingHousingEvent` on the next tick with event budget (drop
     after 8 ticks if still blocked). See Building interiors & housing above.
-11. `animalSystem`: clone/read `TownForage`; build resident/human/predator
+12. `animalSystem`: clone/read `TownForage`; build resident/human/predator
     lookup; collect animal entries and species positions; for each animal in
     ascending id: age + old-age death check; pet/domestic daily provisioning;
     forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
@@ -3380,7 +3431,7 @@ Executed in order every tick after queued commands:
     mother); advance along path; persist forage pools if consumed; refresh
     `TownStats` population counts. Hunt/birth/starvation/old-age all update
     stats and emit bounded events.
-12. `visitorSystem`: for each visitor with `VisitorIntent` and no
+13. `visitorSystem`: for each visitor with `VisitorIntent` and no
     `VisitorIndoor` component, move with non-zero direction using
     `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
     circle collision (`VISITOR_RADIUS = 0.28`) and axis slide. Visitors with
@@ -3389,7 +3440,10 @@ Executed in order every tick after queued commands:
 Visitor interaction (2.3) adds no per-tick system: `talk`/`trade`/`quest`
 handlers run when queued commands are drained, `enter` calls
 `onVisitorEnteredBuilding` for visit quests, and `advanceTownOffline` calls
-`advanceTownInteractionOffline` for capped bond decay.
+`advanceTownInteractionOffline` for capped bond decay. 2.5 adds only the
+`aiPlanSystem` step above before `residentSystem`; external requests remain
+asynchronous off-tick, and admin runtime control runs in the queued `ai`
+command handler.
 
 ## Participant lifecycle & commands (`commands.ts`, `index.ts`)
 
@@ -3406,8 +3460,10 @@ handlers run when queued commands are drained, `enter` calls
   in the world (reconnect re-binds it; position, profile, inventory, standing,
   quests and bonds persist). A visitor inside a building keeps `VisitorIndoor`
   across disconnect/reconnect; `exit` works after reconnect.
-- Commands (also listed in `content.commands`: `enter`, `exit`, `move`,
-  `quest`, `say`, `talk`, `trade`; `createTownCommands(sim)`):
+- Commands (`createTownCommands(sim)` registers `move`, `say`, `enter`, `exit`,
+  `talk`, `trade`, `quest` and the admin-only `ai` runtime-control command;
+  public `content.commands` lists only `enter`, `exit`, `move`, `quest`, `say`,
+  `talk`, `trade` — `ai` is intentionally omitted from the visitor catalog):
   - `move` `{ dx: number, dy: number }` (finite; vector clamped to length ≤ 1;
     malformed payloads ignored). Sets the visitor's intent; collision keeps
     visitors out of water/buildings/out of bounds (axis slide on obstacles).
@@ -3482,11 +3538,59 @@ handlers run when queued commands are drained, `enter` calls
     `quest` event only to the acting session (`list`/`accept`/`abandon`/
     `turnin`, plus `progress` emitted by talk/trade/gift/enter hooks). Details
     in Visitor interaction.
+  - `ai` `{ action: "status"|"assign"|"unassign"|"pause"|"resume"|"set"|"reload", ... }`
+    — admin-only runtime control of the running `TownAIService` (2.5,
+    omitted from `content.commands`). Payloads: `status` none; `assign`
+    `{ residents: "none"|"all"|"id1,id2" }`; `unassign`
+    `{ residents?: "all"|"id1,name2" }` (omitted/`all` clears all); `pause`/
+    `resume` none; `set` `{ config: { <runtime config keys> } }`; `reload`
+    none. Requires the real RBAC `admin` role via the additive kernel
+    `SessionInfo.roles?: readonly string[]` (non-enumerable live getter
+    populated from validated WorldServer session roles; missing/unreadable
+    roles deny by default). `player`/open-join guests (default `["player"]`)
+    reach the handler and receive `{ ok:false, error:"forbidden",
+    reason:"admin_role_required", roles }`; `observer` is rejected by kernel
+    RBAC before the handler (`commandResult` `ok:false, error:"forbidden"` +
+    kernel audit `connection.forbidden`, no `ai` event). Every response is a
+    scoped `ai` event (`ctx.emitTo(sessionId, "ai", payload)`) including
+    `tick`; success payloads `{ ok:true, action, ... }` (`status` → `status`;
+    `assign` → `assigned, assignedEntityIds, unknown, status`; `unassign` →
+    `removed, removedIds, assigned, assignedEntityIds, unknown, status`;
+    `pause`/`resume` → `status`; `set` → `changedKeys, config, status`;
+    `reload` → `config, status`), failures `{ ok:false, action, error, reason?,
+    message? }` with `error` one of `forbidden`, `invalid_payload`,
+    `unknown_action`, `ai_unavailable`, `invalid_request`; the handler never
+    throws. `set` accepts only runtime keys (`model, residents, intervalMs,
+    timeoutMs, maxConcurrency, temperature, reasoningEffort,
+    maxRequestsPerDay, maxRequestsPerResidentPerDay, maxConsecutiveFailures,
+    circuitCooldownMs, circuitMaxCooldownMs, skipSleeping, planStepTicks,
+    maxPlanSteps, maxOutputTokens`), rejects `baseUrl`/`apiKey`/`enabled` as
+    server-side, validates atomically (rejected patch leaves config/timers/
+    circuit unchanged), and never returns URLs/keys/secrets. Service lookup
+    uses the `WeakMap<World, TownAIService>` registry
+    (`getTownAIServiceForWorld`), so the live instance is found in single- and
+    multi-world runs and even with `TOWN_AI_RESIDENTS=none`; a missing service
+    returns `ai_unavailable` (`reason: "no_ai_service"`). Runtime changes
+    apply immediately: timers rescheduled only when needed (never
+    duplicated), generation bumped and in-flight requests aborted (stale
+    results ignored), assignment removal/unassign clears removed residents'
+    plans+directives (back to BT), `pause` clears active plans+their
+    directives and skips polls, `resume` resets the circuit breaker and
+    resumes polling, `reload` re-reads allowlisted `TOWN_AI_*` from process env
+    plus env file (`TOWN_ENV_FILE` or `.env`; file keys override process env
+    for allowlisted keys), validates before applying, may change
+    `baseUrl`/`apiKey` server-side, and clears plans+directives if AI becomes
+    disabled. Allowed/denied admin attempts emit structured
+    `town AI runtime control` audit log entries (scope `town-ai`; actor,
+    action, outcome, sanitized details; never secrets/URLs). See External AI
+    brain bridge and [docs/town-llm.md](town-llm.md) §3 for exhaustive detail.
   - Protocol-level `commandResult` acknowledgements work as usual when
-    `requestId` is supplied (handled `enter`/`exit`/`talk`/`trade`/`quest`
-    failures still return `ok: true` at the protocol layer; business results
-    are in the scoped `interior`/`dialogue`/`trade`/`quest` events).
-    Residents/animals are server-driven and cannot be commanded directly.
+    `requestId` is supplied (handled `enter`/`exit`/`talk`/`trade`/`quest`/`ai`
+    failures still return `ok: true` at the protocol layer — except the
+    kernel-blocked observer `ai` call, which returns `forbidden`; business
+    results are in the scoped `interior`/`dialogue`/`trade`/`quest`/`ai`
+    events). Residents/animals are server-driven and cannot be commanded
+    directly.
 
 ## Events
 
@@ -3494,9 +3598,9 @@ All events are transient and delivered attached to the session's next `state`
 message. `town-event` payloads include `kind`, `text`, `tick`, plus
 kind-specific fields; only 4 `town-event`s can be emitted per tick
 (`MAX_TOWN_EVENTS_PER_TICK`) and per-kind cooldowns suppress chatter.
-`interior`, `dialogue`, `trade` and `quest` are **scoped** session events
-delivered via `ctx.emitTo` only to the acting session (never broadcast as
-`town-event`, no global event budget/cooldown).
+`interior`, `dialogue`, `trade`, `quest` and `ai` are **scoped** session
+events delivered via `ctx.emitTo` only to the acting session (never broadcast
+as `town-event`, no global event budget/cooldown).
 
 | Event | When | Payload |
 |---|---|---|
@@ -3506,6 +3610,7 @@ delivered via `ctx.emitTo` only to the acting session (never broadcast as
 | `dialogue` | scoped to acting session on `talk` success/failure (never global) | success `{ action:"talk", ok:true, residentId, residentName, topic, text (≤240 chars), affinity, bond:{familiarity,trust,affection,talkCount}, standing, mood?, tick }`; failure `{ action:"talk", ok:false, reason, tick, topic?, residentId?, residentName?, retryAfterTicks? }` (`reason`: `invalid_payload`, `unknown_topic`, `no_session_entity`, `not_visitor`, `unknown_resident`, `sleeping`, `commuting`, `resident_not_here`, `resident_indoors`, `too_far`, `cooldown`) |
 | `trade` | scoped to acting session on `trade` command success/failure; distinct from `town-event` kind `trade` (daily caravan) | `list`: `{ action:"list", ok:true, wallet, inventory, inventoryUnits, maxUnits, maxStack, standing, accessibleVenueId, venues:[...], tick }`; `buy`/`sell`: `{ action, ok:true, venueId, buildingId, goodId, qty, unitPrice, total, wallet, inventory, inventoryUnits, stock, tick }`; `gift`: `{ action:"gift", ok:true, goodId, qty, residentId, residentName, text, bond:{familiarity,trust,affection,gifts}, standing, inventory, tick }`; failure `{ action, ok:false, reason, tick, ...context }` (`reason`: `invalid_payload`, `unknown_action`, `no_session_entity`, `not_visitor`, `unknown_good`, `invalid_qty`, `unknown_venue`, `closed`, `not_at_venue`, `not_inside`, `too_far`, `unknown_resident`, `resident_not_here`, `resident_indoors`, `sleeping`, `commuting`, `cooldown`, `insufficient_funds`, `insufficient_stock`, `inventory_full`, `inventory_stack_full`, `insufficient_items`, `venue_does_not_buy`, `venue_stock_full`, `venue_cash_low`) |
 | `quest` | scoped to acting session on `quest` command and successful `enter` visit-quest hook | `list`: `{ action:"list", ok:true, offers, active, completedCount, standing, tick }`; `accept`: `{ action:"accept", ok:true, quest, activeCount, tick }`; `abandon`: `{ action:"abandon", ok:true, questId, activeCount, tick }`; `turnin`: `{ action:"turnin", ok:true, quest, paidCoins, paidByGiver, paidByTreasury, rewardStanding, standing, wallet, activeCount, completedCount, bond:{familiarity,trust,affection}, tick }`; `progress`: `{ action:"progress", ok:true, questId, templateId, title, progress, target, ready, tick }`; failure `{ action, ok:false, reason, questId?, tick, ... }` (`reason`: `invalid_payload`, `unknown_action`, `no_session_entity`, `not_visitor`, `cooldown`, `already_active`, `unknown_offer`, `too_many_active`, `too_far`, `not_active`, `not_complete`, `giver_unavailable`, `resident_not_here`, `resident_indoors`, `sleeping`, `commuting`) |
+| `ai` | scoped to requesting session on admin `ai` command success/failure (never broadcast; observer blocked by kernel RBAC before handler, no `ai` event) | success `{ ok:true, action, tick, ... }` (`status` → `status`; `assign` → `assigned, assignedEntityIds, unknown, status`; `unassign` → `removed, removedIds, assigned, assignedEntityIds, unknown, status`; `pause`/`resume` → `status`; `set` → `changedKeys, config, status`; `reload` → `config, status`; `status` is secret-free `TownAIStatus` with `running/paused/timerScheduled/inFlight/assignedEntityIds/unknownResidents/config/stats/circuit/budgets`, `config` is `describeTownAIConfig`); failure `{ ok:false, action, tick, error, reason?, message? }` (`error`: `forbidden` with `reason:"admin_role_required"` + `roles`, `invalid_payload`, `unknown_action`, `ai_unavailable` with `reason:"no_ai_service"`, `invalid_request`) |
 | `town-day` | day increments | `{ day, weekday }` |
 | `town-phase` | night↔dawn↔day↔dusk change | `{ phase, day, minuteOfDay }` |
 | `town-weather` | weather kind change | `{ kind, day, minuteOfDay }` |
@@ -3553,40 +3658,187 @@ exported 1 goods."`, `"<name> bought new clothes at Tailor Shop."`,
 market."`, `"Guards resolved a theft at market."`, `"Guard r07 prevented a
 dispute at tavern."`, `"<name> died after a severe illness (14 days)."`.
 
-## External AI brain bridge (`ai.ts`)
+## External AI brain bridge (`ai.ts`, 2.5)
 
 Default: every resident uses the deterministic behavior tree
-(`ResidentState.brain === "bt"`). Setting `TOWN_AI_BASE_URL` enables
+(`ResidentState.brain === "bt"`). Setting `TOWN_AI_BASE_URL` enables a
 `TownAIService` in `main.ts` for town worlds and assigns the residents named by
 `TOWN_AI_RESIDENTS` to the external model. Residents not assigned stay on BT.
+2.5 deeper LLM integration adds admin-only runtime control, enriched bounded
+observations, validated multi-step plans, token/daily budgets, sleep skipping,
+a circuit breaker and live smoke tooling; exhaustive detail lives in
+[docs/town-llm.md](town-llm.md).
+
+### Architecture & kernel touchpoint
+
+- `ai.ts`: config/parser (`parseTownAIConfig`, `normalizeTownAIConfig`,
+  `applyTownAIConfigPatch`, `describeTownAIConfig`), `TownAIService`,
+  observation/request/prompt (`buildObservation`, `buildChatRequestBody`,
+  `TOWN_AI_SYSTEM_PROMPT`), decision/plan parsing/validation/application
+  (`parseAiDecision`, `validateDecisionTarget`, `validatePlanDecision`,
+  `applyAiDecision`, `applyAiPlan`, `extractUsage`, `clearResidentAiPlan`,
+  `clearResidentAiState`), tick-time `createAiPlanSystem`, and the admin
+  `townAiCommand`.
+- Service registry: `WeakMap<World, TownAIService>` in `ai.ts`;
+  `getTownAIServiceForWorld(world)` lets the game command find the running
+  instance without kernel coupling. Constructor registers, `dispose()`
+  removes. `main.ts` already constructs one service per town world whenever
+  `TOWN_AI_BASE_URL` is set and calls `start()`/`stop()` (no 2.5 wiring
+  change); `TOWN_AI_RESIDENTS=none` still constructs and starts a
+  zero-assignment service ready for runtime `assign`.
+- Command: `commands.ts` registers `ai` alongside `move/say/enter/exit/talk/
+  trade/quest`; intentionally omitted from the public `content.commands`
+  visitor catalog.
+- Components/system: `ResidentAIPlan` (`replicated: true`, `persist: false`)
+  and expanded `TownAIStats` in `components.ts`; `createAiPlanSystem()` runs
+  in `createTownSystems` before `createResidentSystem`.
+- Kernel RBAC touchpoint (additive): `SessionInfo.roles?: readonly string[]`
+  in `src/game/definition.ts`, populated in `src/server/world-server.ts` from
+  validated session roles as a non-enumerable live getter on the session view
+  (existing session-view equality/snapshots unchanged). Open/auth-token joins
+  without an authenticator default to `["player"]`; `observer` is blocked by
+  kernel RBAC before handlers; the town `ai` command requires `admin` and
+  denies absent/unreadable roles by default.
+- Smoke helper: `scripts/town-ai-smoke.ts` (`pnpm ai:smoke`), using the admin
+  account token from `TOWN_AI_SMOKE_TOKEN`; never prints tokens/keys/URLs.
 
 ### AI environment variables
 
 | Env | Values / range | Default | Notes |
 |---|---|---|---|
-| `TOWN_AI_BASE_URL` | `http://` or `https://` URL | unset/empty = disabled | OpenAI-compatible **API base** (e.g. `http://127.0.0.1:11434/v1`); `/chat/completions` is appended. A trailing `/chat/completions` is stripped/normalized. |
-| `TOWN_AI_API_KEY` | string | unset | optional Bearer token; sent only in `Authorization` header; never logged/stored in stats/errors |
-| `TOWN_AI_MODEL` | non-empty ≤120 chars | `gpt-4o-mini` | model name |
-| `TOWN_AI_RESIDENTS` | `none`, `all`, or comma-separated resident ids/names | `none` | case-insensitive match against `ResidentInfo.id` or `ResidentInfo.name`; entries separated by commas (names may contain spaces); unknown entries are warned and ignored |
-| `TOWN_AI_INTERVAL_MS` | integer `10..3600000` | `3000` | polling interval wall-clock ms per assigned batch |
+| `TOWN_AI_BASE_URL` | `http://` or `https://` URL | unset/empty = disabled | OpenAI-compatible **API base** (e.g. `http://127.0.0.1:11434/v1`); `/chat/completions` is appended. A trailing `/chat/completions` is stripped/normalized. Server-side only (not runtime-settable except `reload`). |
+| `TOWN_AI_API_KEY` | string | unset | optional Bearer token; sent only in `Authorization` header; never logged/stored in stats/errors. Server-side only. |
+| `TOWN_AI_MODEL` | non-empty ≤120 chars | `gpt-4o-mini` | model name; runtime-settable |
+| `TOWN_AI_RESIDENTS` | `none`, `all`, or comma-separated resident ids/names | `none` | case-insensitive match against `ResidentInfo.id` or `ResidentInfo.name`; entries separated by commas (names may contain spaces); unknown entries are warned and ignored; runtime `assign`/`unassign` |
+| `TOWN_AI_INTERVAL_MS` | integer `10..3600000` | `3000` | polling interval wall-clock ms per assigned batch; runtime change replaces the timer cleanly |
 | `TOWN_AI_TIMEOUT_MS` | integer `10..600000` | `5000` | per-request timeout ms |
-| `TOWN_AI_MAX_CONCURRENCY` | integer `1..64` | `4` | max in-flight requests per service |
+| `TOWN_AI_MAX_CONCURRENCY` | integer `1..64` | `4` | max in-flight requests per service; runtime change applies to subsequent polls |
 | `TOWN_AI_TEMPERATURE` | finite `0..2` | `0.2` | sampling temperature |
-| `TOWN_AI_REASONING_EFFORT` | `none`, `minimal`, `low`, `medium`, `high`, `max` (case-insensitive, trimmed) | unset → `null` | optional chat-completions `reasoning_effort` (included in request body only when non-null; empty/whitespace = omit; invalid value errors with `Invalid TOWN_AI_REASONING_EFFORT`). Useful for reasoning-capable endpoints (e.g. `none` prevents reasoning tokens consuming `max_tokens`). |
+| `TOWN_AI_REASONING_EFFORT` | `none`, `minimal`, `low`, `medium`, `high`, `max` (case-insensitive, trimmed) | unset → `null` | optional chat-completions `reasoning_effort` (included in request body only when non-null; empty/whitespace = omit; invalid value errors with `Invalid TOWN_AI_REASONING_EFFORT`). Useful for reasoning-capable endpoints (e.g. `none` prevents reasoning tokens consuming `max_tokens`); runtime `null`/empty omits. |
+| `TOWN_AI_MAX_REQUESTS_PER_DAY` | integer `0..1000000` (`0` = unlimited) | `500` | global wall-clock UTC-day cap across assigned residents; reset at UTC date change |
+| `TOWN_AI_MAX_REQUESTS_PER_RESIDENT_PER_DAY` | integer `0..100000` (`0` = unlimited) | `200` | per-resident wall-clock UTC-day cap |
+| `TOWN_AI_MAX_CONSECUTIVE_FAILURES` | integer `0..100` (`0` disables breaker) | `5` | consecutive transport/HTTP/timeout errors (invalid model content does not count) before opening circuit |
+| `TOWN_AI_CIRCUIT_COOLDOWN_MS` | integer `100..3600000` | `30000` | base cooldown when the breaker opens |
+| `TOWN_AI_CIRCUIT_MAX_COOLDOWN_MS` | integer `100..3600000`, `>= TOWN_AI_CIRCUIT_COOLDOWN_MS` | `300000` | cap for exponential backoff (`base * 2^(openCount-1)`) |
+| `TOWN_AI_SKIP_SLEEPING` | `1`/`true`/`0`/`false` (case-insensitive) | `false` | when true, poll skips residents with `ResidentState.activity === "sleeping"` (counted in `skipped`); default false keeps legacy behavior |
+| `TOWN_AI_PLAN_STEP_TICKS` | integer `1..600` | `60` | default duration ticks for a plan step without `until` (captured per step at acceptance) |
+| `TOWN_AI_MAX_PLAN_STEPS` | integer `1..4` | `4` | maximum accepted plan length (larger plans are `invalid` with `plan_too_long`) |
+| `TOWN_AI_MAX_OUTPUT_TOKENS` | integer `16..1024` | `120` | `max_tokens` sent in chat-completions request (legacy default preserves provider/test behavior; raise for multi-step plans if needed) |
 
+Optional 2.5 keys are omitted from `parseTownAIConfig({})` so the legacy
+config object shape stays compatible, and are resolved to defaults by
+`normalizeTownAIConfig`/`TownAIService`/`describeTownAIConfig`.
 `parseTownAIConfig(env)` validates eagerly; error messages never echo the API
 key or raw base URL. `describeTownAIConfig(config)` returns a secret-free
 summary (`enabled, model, residents, intervalMs, timeoutMs, maxConcurrency,
-temperature, reasoningEffort, baseUrlConfigured, apiKeyConfigured`) used in
-logs. `TownAIService` always sends `user-agent: persistent-world-server/0.1`
+temperature, reasoningEffort, maxRequestsPerDay,
+maxRequestsPerResidentPerDay, maxConsecutiveFailures, circuitCooldownMs,
+circuitMaxCooldownMs, skipSleeping, planStepTicks, maxPlanSteps,
+maxOutputTokens, baseUrlConfigured, apiKeyConfigured`; booleans only for
+baseUrl/key) used in logs/status. Runtime patch validation
+(`applyTownAIConfigPatch`) accepts only runtime keys (`model, residents,
+intervalMs, timeoutMs, maxConcurrency, temperature, reasoningEffort,
+maxRequestsPerDay, maxRequestsPerResidentPerDay, maxConsecutiveFailures,
+circuitCooldownMs, circuitMaxCooldownMs, skipSleeping, planStepTicks,
+maxPlanSteps, maxOutputTokens`) and rejects unknown keys and server-side
+`baseUrl`/`apiKey`/`enabled`; validation is atomic. `TownAIService` always
+sends `user-agent: persistent-world-server/0.1`
 and a stable per-resident `x-opencode-session: town-<worldId or default>-<residentId
 or eid>` header (e.g. `town-town-ai-test-r01`; no secrets); some
 OpenAI-compatible gateways require these to avoid missing-session errors.
 `buildChatRequestBody` includes `reasoning_effort` only when
-`config.reasoningEffort !== null`.
+`config.reasoningEffort !== null` and sends `max_tokens =
+config.maxOutputTokens ?? 120` (stream false).
 `resolveResidentSelection(world, spec)` returns `{ eids, unknown }`; if no
 resident matches, the service still starts logically but warns and issues no
 requests (all residents remain on BT). `apiKey` is `null` when unset/empty.
+
+### Runtime control (admin-only `ai` command, 2.5)
+
+The `ai` command is handled by `townAiCommand` against the live service from
+the `WeakMap<World, TownAIService>` registry. Every response is a scoped `ai`
+event to the requester (plus `tick`); the handler never throws. Failure shape
+`{ ok:false, action, error, reason?, message? }` with `error` ∈ `forbidden`,
+`invalid_payload`, `unknown_action`, `ai_unavailable`, `invalid_request`.
+Payloads/results:
+
+| Action | Payload | Result event payload |
+|---|---|---|
+| `status` | — | `{ ok:true, action:"status", status }` |
+| `assign` | `{ residents: "none"\|"all"\|"id1,id2" }` | `{ ok:true, action:"assign", assigned, assignedEntityIds, unknown, status }` |
+| `unassign` | `{ residents?: "all"\|"id1,name2" }` (omitted/`all` clears all) | `{ ok:true, action:"unassign", removed, removedIds, assigned, assignedEntityIds, unknown, status }` |
+| `pause` | — | `{ ok:true, action:"pause", status }` |
+| `resume` | — | `{ ok:true, action:"resume", status }` (also resets circuit breaker) |
+| `set` | `{ config: { <runtime config keys> } }` | `{ ok:true, action:"set", changedKeys, config: describeTownAIConfig, status }` |
+| `reload` | — | `{ ok:true, action:"reload", config: describeTownAIConfig, status }` |
+
+Authorization/audit:
+
+- Requires real RBAC `admin` from the additive kernel `SessionInfo.roles`
+  (`session.roles.includes("admin")`). Missing/unreadable roles deny by
+  default.
+- `player`/open-join guests (default `["player"]`) reach the handler and get
+  `{ ok:false, error:"forbidden", reason:"admin_role_required", roles }`
+  without mutation. `observer` is blocked by kernel RBAC before the handler
+  (`commandResult ok:false, error:"forbidden"`, kernel audit
+  `connection.forbidden`, no `ai` event).
+- Allowed and denied admin attempts emit structured `town AI runtime control`
+  audit log entries through the `TownAIService` logger (scope `town-ai`; actor,
+  action, outcome, sanitized assigned/changed keys/counts; never secrets/URLs).
+  Kernel audit covers authentication session roles and observer blocks.
+  `ai_unavailable` (no service attached) cannot log via a service logger.
+- `set` validates before mutation (atomic; rejected patch leaves config,
+  timers and circuit unchanged) and rejects server-side keys `baseUrl`,
+  `apiKey`, `enabled`; no response contains URLs/keys/secrets.
+
+Runtime apply semantics on the live service:
+
+- Config patches validated atomically, timers rescheduled only when needed
+  (interval change, assignment, pause/resume; never duplicated); `stop()`/
+  `dispose()`/`pause()` clear the timer.
+- Config/assignment changes bump the request generation and abort in-flight
+  requests; late/stale results from an old generation are ignored entirely
+  (no directive applied, no stats/token outcome).
+- Assignment changes clear plans + directives for removed residents (back to
+  BT); kept residents continue. `assign`/`unassign` are the dedicated commands;
+  `set.config.residents` (and programmatic `updateConfig({residents})`) also
+  works and behaves like assign.
+- `pause()` stops the timer, aborts in-flight requests, clears active
+  multi-step plans and their directives, and skips polls (`skipped`
+  increments); existing single-action directives from earlier decisions expire
+  naturally.
+- `resume()` clears the paused flag, resets the circuit breaker (manual
+  recovery), reschedules the timer and resumes polling.
+- `reload` (`reloadFromEnv`) re-reads allowlisted `TOWN_AI_*` keys
+  (`TOWN_AI_ENV_KEYS`, all 18 keys above) from process env plus env file
+  (`TOWN_ENV_FILE` or `.env`; file keys override process env for allowlisted
+  keys), validates fully before applying, may change `baseUrl`/`apiKey`
+  server-side, and only reports/logs the sanitized config. If the reloaded
+  config disables AI (no `baseUrl`), the timer stops, in-flight requests abort,
+  and plans + directives are cleared so residents return to BT. If
+  `TOWN_AI_RESIDENTS=none` is in `.env`, `reload` resets assignment to `none`.
+
+Programmatic API (`TownAIService`):
+
+- `updateConfig(partial: TownAIConfigPatch): ResolvedTownAIConfig` — atomic
+  patch + immediate apply, returns new resolved config.
+- `assignResidents(spec): TownAIAssignResult` — `{ assigned,
+  assignedEntityIds, unknown }`.
+- `unassignResidents(spec?): TownAIUnassignResult` — adds `{ removed,
+  removedIds }`; omitted/`all` clears all.
+- `pause(): void`, `resume(): void`.
+- `getStatus(): TownAIStatus` — `{ running, paused, timerScheduled, inFlight,
+  assignedEntityIds, unknownResidents, config: describeTownAIConfig, stats,
+  circuit: { state, consecutiveFailures, openUntilMs, openCount }, budgets:
+  { day, globalUsed, globalLimit, perResidentLimit } }`; secret-free.
+- `reloadFromEnv(options?)` — injectable `{ env, envFile, useEnvFile, exists,
+  readFile }` for tests; returns resolved config.
+- `getStats()`, `start()`, `stop()`, `dispose()`, `whenIdle()`, `poll()`;
+  `directiveTtlTicks` follows the runtime `intervalMs` unless an explicit
+  constructor override is supplied.
+- Registry/helpers: `getTownAIServiceForWorld(world)`, `hasTownAIAdminRole(session)`,
+  `extractUsage(envelope)`, `applyTownAIConfigPatch(current, patch)`.
+  `applyAiDecision`/`applyAiPlan` are exported for tests/operators.
 
 ### Service lifecycle (`TownAIService`)
 
@@ -3597,34 +3849,41 @@ setTimeoutFn?, clearTimeoutFn? })` — all timers/fetch/clock injectable for tes
 `await whenIdle()`).
 
 - `start()`: idempotent; marks running, syncs `TownAIStats` (`enabled: true,
-  assigned`), logs secret-free start config, warns for unknown resident entries
-  and for zero matches, then (if `autoSchedule` and assigned > 0) starts the
-  interval timer calling `poll()`. Calling after `dispose()` throws.
-- `poll()`: round-robin cursor over assigned residents, skipping in-flight or
-  vanished residents, launching requests until `maxConcurrency` in-flight or a
-  full scan. Assigned entity ids that died/disappeared are pruned from the
-  assignment list (`TownAIStats.assigned` updated); any late in-flight result
-  for a dead entity is ignored via the existing `hasEntity`/apply guards. New
-  births stay on the behavior tree unless explicitly selected (selection is
-  resolved at service construction).
-- `stop()` (async, idempotent) / `dispose()` (`stop` + forbids restart):
-  clears the timer, aborts all in-flight `AbortController`s, awaits settled
-  requests, clears in-flight state, syncs `TownAIStats.enabled = false`. A
-  generation counter invalidates any late/late-resolving result: results that
-  complete after stop (or after an abort) are never applied and do not change
-  stats.
+  paused: false, model, assigned`), logs secret-free start config, warns for
+  unknown resident entries and for zero matches, then (if `autoSchedule`,
+  enabled, not paused and assigned > 0) starts the interval timer calling
+  `poll()`. Calling after `dispose()` throws.
+- `poll()`: checks `active`/disposed/enabled/baseUrl; refreshes UTC budget day;
+  prunes dead/disappeared assigned residents (`TownAIStats.assigned` updated);
+  skips (incrementing `skipped`) when paused, circuit open, half-open with
+  in-flight work, active plan, `skipSleeping` sleeping, or daily budget cap;
+  otherwise round-robin cursor over assigned residents skipping in-flight,
+  vanished, active-plan, sleeping, budget-blocked and already-in-flight ones,
+  launching up to `maxConcurrency` requests (half-open: concurrency 1, at most
+  one probe when nothing in flight). Any late in-flight result for a dead
+  entity is ignored via `hasEntity`/apply guards. Initial assignment is
+  resolved at construction; runtime `assign all`/`assignResidents("all")`
+  refreshes to currently living residents; newborns otherwise stay on BT.
+- `stop()` (async, idempotent) / `dispose()` (`stop` + forbids restart): clears
+  the timer, aborts all in-flight `AbortController`s, awaits settled requests,
+  clears in-flight state, syncs `TownAIStats.enabled = false`, and clears
+  active `ResidentAIPlan`s (with their directives) for assigned residents. A
+  generation counter invalidates late/aborted results: they never apply, do
+  not change stats/tokens and emit no directives.
 - `whenIdle()`: awaits currently in-flight requests (testing helper).
-- `getStats()` returns a copy including counters, `avgLatencyMs`,
-  `totalLatencyMs`, `completed`; `TownAIStats` (world component, replicated,
-  transient) mirrors the counters without latency totals.
+- `getStats()` returns a copy of all `TownAIStats` fields plus
+  `totalLatencyMs` and `completed`; `TownAIStats` (world component, replicated,
+  transient) mirrors the secret-free counters without latency totals.
 - Directive TTL default:
   `directiveTtlTicks = max(2, round(intervalMs / (1000 / tickRate) * 2))` (at
-  default 3000 ms & 20 tps = 120 ticks).
+  default 3000 ms & 20 tps = 120 ticks); follows runtime `intervalMs` unless
+  constructor `directiveTtlTicks` override is set.
 
 ### Observation & request
 
-Each request captures a compact observation at launch (in the service, off the
-simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
+Each request captures a compact, deterministic observation at launch (in the
+service, off the simulation tick; fixed key order and sorted/capped arrays) and
+POSTs JSON to `${baseUrl}/chat/completions`:
 
 ```jsonc
 // Request body
@@ -3635,17 +3894,18 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     { "role": "user", "content": "<observation JSON string>" }
   ],
   "temperature": 0.2,
-  "max_tokens": 120,
+  "max_tokens": 120, /* = TOWN_AI_MAX_OUTPUT_TOKENS (default 120) */
   "stream": false,
   "reasoning_effort": "none" /* optional: present only when TOWN_AI_REASONING_EFFORT is set */
 }
 
-// Observation JSON (user message content)
+// Observation JSON (user message content; 2.5 enriched fields shown)
 {
   "tick": 120, "day": 1, "time": "08:12", "phase": "day", "weather": "clear", "weekday": 0,
   "season": "spring", "year": 1, "dayOfSeason": 1,
   "temperature": 18, "temperatureBand": "mild",
   "hazard": null /* or { "kind": "heatwave", "severity": 2, "startDay": 9, "endDay": 11 } */,
+  "hazardDaysRemaining": null /* = max(0, endDay - day + 1) when active */,
   "resident": {
     "id": "r01", "name": "林晓梅", "role": "farmer", "ageGroup": "adult",
     "activity": "commuting", "goal": "work", "placeId": "farm-field", "indoor": false,
@@ -3653,6 +3913,10 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "sex": "female", "lifeStage": "adult", "ageDays": 14,
     "spouseId": null, "spouseName": null, "childrenCount": 0,
     "parentIds": [], "pregnant": false, "pregnancyDueDay": null,
+    "widowed": false, "courtshipPartnerId": null,
+    "directive": null /* or { action, target, untilTick, remainingTicks } */,
+    "plan": null /* or { goal, index, totalSteps, remainingSteps,
+                    currentStep: { action, target, reason, untilTick, remainingTicks } } */,
     "needs": { "hunger": 74, "thirst": 71, "energy": 88, "social": 62, "hygiene": 80 },
     "health": 100, "immunity": 48, "ill": false, "illnessKind": null,
     "illnessSeverity": 0, "illnessTreated": false, "symptomatic": false
@@ -3669,15 +3933,20 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
   },
   "position": { "x": 49, "y": 34 },
   "nearbyResidents": [{ "id": "r07", "name": "周子涵", "activity": "commuting" }],
+  "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."],
   "memories": {
     "count": 12,
     "top": [{ "day": 1, "kind": "meal", "importance": 15, "valence": 10,
-              "placeId": "home-01", "summary": "d1 meal @home-01 (imp 15, +10)" }]
+              "placeId": "home-01", "summary": "d1 meal @home-01 (imp 15, +10)" }],
+    "recent": [ /* up to 3 newest memories, same row shape */ ],
+    "important": [ /* up to 3 highest-importance memories, same row shape */ ]
   },
   "relationships": {
     "edges": 9, "friends": ["r07"], "closeFriends": [], "rivals": [],
     "top": [{ "id": "r07", "kind": "friend", "familiarity": 55, "trust": 44,
-              "affection": 58, "conflict": 0 }]
+              "affection": 58, "conflict": 0 }],
+    "visitorBonds": [ /* up to 3 by lastTick desc, visitorKey asc:
+      { visitorKey, familiarity, trust, affection, gifts, talkCount, lastDay } */ ]
   },
   "skills": {
     "top": [{ "id": "farming", "level": 31 }],
@@ -3700,106 +3969,179 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "services": {
       "tavernSeatsFree": 12, "clinicBedsFree": 3,
       "schoolDesksFree": 20, "shopCountersFree": 3
-    }
+    },
+    "venues": [ /* all 9 public interiors sorted by id:
+      { "id": "bakery", "type": "bakery", "open": true, "capacity": 10,
+        "occupants": 1, "free": 9 }, ... */ ],
+    "clinicOpen": true,
+    "clinicStaffed": true
   },
-  "security": { "level": 70, "activeIncident": null /* or incident kind */ },
-  "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
+  "security": {
+    "level": 70, "activeIncident": null /* or incident kind */,
+    "incident": null /* or { kind, placeId, severity, day, status } */,
+    "guards": { "count": 4, "onDuty": 2, "preventChance": 0.42 }
+  }
 }
 ```
 
 `nearbyResidents` = up to 5 other residents within 6 tiles sorted by distance
-then id. 2.4 top-level fields (`season`, `year`, `dayOfSeason`, `temperature`,
+then id. Top-level fields (`season`, `year`, `dayOfSeason`, `temperature`,
 `temperatureBand`, `hazard {kind, severity, startDay, endDay} | null`) derive
 from `TownHazards` (fallbacks spring/year 1/day 1, 16 °C mild, no hazard);
-resident health fields (`health`, `immunity`, `ill`, `illnessKind`,
+`hazardDaysRemaining` = `max(0, endDay - day + 1)` for an active hazard, else
+`null`. Resident health fields (`health`, `immunity`, `ill`, `illnessKind`,
 `illnessSeverity`, `illnessTreated`, `symptomatic`) derive from
-`ResidentHealth` (fallbacks 100/45/false/null/0/false/false); top-level
-`security { level, activeIncident (kind|null) }` derives from `TownSecurity`
-(fallbacks level 70/null). `resident` lifecycle fields (`sex`, `lifeStage`, `ageDays`,
-`spouseId`/`spouseName`, `childrenCount`, `parentIds`, `pregnant`,
-`pregnancyDueDay` = `floor(dueTick/2400)+1`) are additive summaries derived from
-`ResidentLifecycle`/`ResidentFamily` (fallback values when absent);
-`preferences` mirrors `ResidentPreferences`; `emotions` carries the five axes
-plus `dominant` (`dominantEmotion`); `temperament` is the expressed 0..1
-`ResidentGenome` phenotype summary (fearfulness/sociability/diligence/
-curiosity/metabolism). `memories` has `count` and top 5 recall
-memories (`day`, `kind`, `importance`, `valence`, optional `placeId`/
-`residentIds`, derived `summary` ≤120 chars); `relationships` has edge count,
-dynamic friends/closeFriends/rivals (up to 5 each) and top 5 edges by score with
-classification; `skills` has top 4 skills, role primary skill
-(`roleSkill` or null), `social` and `learning` levels. `economy` adds the
-resident's `wallet`, total `householdFood` units in the shared pantry, total
-items in the current `workplaceStock` (0 if none) and six reference prices
-(`bread`, `meal`, `ale`, `vegetables`, `eggs`, `milk`; safe defaults if the
-world economy is absent). `home` summarizes the resident's home interior
-(`tier` 1..3, `capacity`, `comfort`, `cleanliness`, `condition`, furniture
-counts, `householdSize`, `overcrowded`); `interiors.current` is the current
-indoor interior (`null` when not indoors at one) with its derived `occupants`,
-and `interiors.services` reports free tavern seats / clinic beds / school desks /
-shop counters (`0` if absent); missing components use safe defaults (tier 1,
-comfort 50, cleanliness/condition 80, zero furniture/service capacities), and
-all summaries are compact. `TOWN_AI_SYSTEM_PROMPT` asks
-for one strict JSON object and nothing else, listing all allowed actions,
-default targets, reason length (<140) and requiring targets from `validPlaces`
-(or a resident id/name for `socialize`). It instructs the model to use
-life stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds,
-pregnant; children/teens attend school, adults work/court/marry/raise families,
-elders retire, pregnant residents stay near home/comfort), preferences
-(favorite places, meal venue, weather, trait, friends), heritable temperament
-(fearfulness/sociability/diligence/curiosity/metabolism), current emotions
-(fearful → seek safety/home; angry → avoid crowds/conflict; sad → seek close
-friends or favorite comfort; joyful → socialize/leisure; disgusted → wash/leave
-dirty or crowded spots), recent memories (prefer places/people with positive
-memories), dynamic relationships (trusted friends, avoid rivals), skills
-(skilled workers happier at work, teach/learn faster), economy (work shifts
-to earn wages, buy groceries/meals when affordable, choose affordable food
-venues; a town safety net prevents starvation) and housing/interiors (comfortable/
-upgraded homes restore energy/hygiene and lift mood; tavern meals need a free
-seat and bakery meals a free counter else choose home; clinic beds aid recovery;
-avoid dirty/crowded interiors) plus 2.4 season/hazards (during heatwave/
-drought/coldsnap/flood or extreme temperatures seek indoor shelter and avoid
-prolonged outdoor exposure) and health (when symptomatic rest at home or visit
-the clinic when staffed; avoid work/outdoor exertion while severely ill) as
-guidance, while still respecting needs, schedule, health and bad weather. The
-`security` block is observational context (no dedicated security prompt line).
+`ResidentHealth` (fallbacks 100/45/false/null/0/false/false). `resident`
+lifecycle fields (`sex`, `lifeStage`, `ageDays`, `spouseId`/`spouseName`,
+`childrenCount`, `parentIds`, `pregnant`, `pregnancyDueDay` =
+`floor(dueTick/2400)+1`, `widowed`, `courtshipPartnerId`) are additive summaries
+derived from `ResidentLifecycle`/`ResidentFamily` (fallback values when
+absent). `resident.directive` = `{action, target, untilTick, remainingTicks}`
+from active `ResidentDirective` (else null); `resident.plan` = `{goal, index,
+totalSteps, remainingSteps, currentStep: {action, target, reason, untilTick,
+remainingTicks}}` from active `ResidentAIPlan` (else null). `preferences`
+mirrors `ResidentPreferences`; `emotions` carries the five axes plus `dominant`
+(`dominantEmotion`); `temperament` is the expressed 0..1 `ResidentGenome`
+phenotype summary (fearfulness/sociability/diligence/curiosity/metabolism).
 
-Visitor interaction (2.3) adds no dedicated visitor observation block to
-`TownAIObservation`: resident memories of visitor `talk`/`gift`/quest turn-in
-appear in `memories.top` (kind `social`/`help`; visitor key in `summary`), and
-`TOWN_AI_SYSTEM_PROMPT` guidance is unchanged. Visitor `say` chat is not
-included in AI observations or processed by AI residents.
+`memories` has `count`, top 5 recall memories (`top`), up to 3 newest
+(`recent`) and up to 3 highest-importance (`important`); each row is `{day,
+kind, importance, valence, placeId?, residentIds?, summary}` with derived
+`summary` ≤120 chars. `relationships` has edge count, dynamic
+friends/closeFriends/rivals (up to 5 each), top 5 edges by score with
+classification, and `visitorBonds` (up to 3 `ResidentVisitorBonds` edges sorted
+`lastTick` desc then `visitorKey` asc: `{visitorKey, familiarity, trust,
+affection, gifts, talkCount, lastDay}`; empty when no bonds). `skills` has top
+4 skills, role primary skill (`roleSkill` or null), `social` and `learning`
+levels. `economy` adds the resident's `wallet`, total `householdFood` units in
+the shared pantry, total items in the current `workplaceStock` (0 if none) and
+six reference prices (`bread`, `meal`, `ale`, `vegetables`, `eggs`, `milk`;
+safe defaults if the world economy is absent). `home` summarizes the resident's
+home interior (`tier` 1..3, `capacity`, `comfort`, `cleanliness`, `condition`,
+furniture counts, `householdSize`, `overcrowded`). `interiors.current` is the
+current indoor interior (`null` when not indoors at one) with its derived
+`occupants`; `interiors.services` reports free tavern seats / clinic beds /
+school desks / shop counters (`0` if absent); `interiors.venues` lists the 9
+public interiors sorted by id with `{id, type, open, capacity, occupants,
+free}` (`open` from current minute/weekday opening hours, `free = max(0,
+capacity - occupants)`); `interiors.clinicOpen` and `clinicStaffed` (living
+doctor exists). `security` has `level` and `activeIncident` (kind|null) from
+`TownSecurity` (fallback level 70/null), plus `incident` `{kind, placeId,
+severity, day, status}|null` for the active incident and `guards` `{count,
+onDuty, preventChance}` from `guardCoveragePreview`. Missing components use
+safe defaults (tier 1, comfort 50, cleanliness/condition 80, zero
+furniture/service capacities, no bonds/plans/incidents). Caps keep the JSON
+compact and bounded: baseline 50-resident observation measures ~4.1 KB (empty
+memories/plan); tests enforce `JSON.stringify(observation).length <=
+MAX_AI_OBSERVATION_CHARS` (`12000`).
+
+`TOWN_AI_SYSTEM_PROMPT` asks for one strict JSON object and nothing else,
+listing all 9 allowed actions, default targets, reason length (<140) and
+requiring targets from `validPlaces` (or a resident id/name for `socialize`),
+plus the optional `goal`/`plan` contract (1..4 steps, first applied
+immediately, optional `until` 1..600 ticks). It instructs the model to use life
+stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds,
+pregnant, widowed, courtshipPartnerId; children/teens attend school, adults
+work/court/marry/raise families, elders retire, pregnant residents stay near
+home/comfort, widowed residents may grieve or value close friends),
+preferences (favorite places, meal venue, weather, trait, friends), heritable
+temperament (fearfulness/sociability/diligence/curiosity/metabolism), current
+emotions (fearful → seek safety/home; angry → avoid crowds/conflict; sad →
+seek close friends or favorite comfort; joyful → socialize/leisure; disgusted →
+wash/leave dirty or crowded spots), memories (`top`/`recent`/`important`:
+prefer places/people with positive memories), dynamic relationships (trusted
+friends, avoid rivals, `visitorBonds` friendly visitors worth greeting),
+skills (skilled workers happier at work, teach/learn faster), economy (work
+shifts to earn wages, buy groceries/meals when affordable, choose affordable
+food venues; a town safety net prevents starvation), housing/interiors
+(comfortable/upgraded homes restore energy/hygiene and lift mood; tavern meals
+need a free seat and bakery meals a free counter else choose home; clinic beds
+aid recovery and treatment needs an open staffed clinic; check
+`interiors.venues` before choosing them; avoid dirty/crowded interiors),
+season/hazards (`season, dayOfSeason, temperatureBand, temperature, hazard,
+hazardDaysRemaining`: seek indoor shelter and avoid prolonged outdoor exposure),
+health (when symptomatic rest at home or visit the clinic when staffed; avoid
+work/outdoor exertion while severely ill), security (`level, activeIncident,
+incident, guards`: avoid incident place, stay near home/guard coverage, stay
+indoors/populated when security is low), and `resident.directive`/`plan`
+continuity (stay consistent with the plan unless needs/safety/health require
+changing it), while still respecting needs, schedule, health and bad weather.
+
+Visitor interaction (2.3) `social`/`help` memories appear in memories rows
+(visitor key in `summary`) and 2.5 adds `relationships.visitorBonds` (top 3)
+plus prompt guidance. Visitor `say` chat is not included in AI observations or
+processed by AI residents.
 
 ### Response contract, validation & fallback
 
-The assistant content (`choices[0].message.content` string or text parts;
-legacy `choices[0].text`) is parsed as a single JSON object
-(`parseAiDecision`):
+Backward-compatible single-action response (the assistant content from
+`choices[0].message.content` string or text parts; legacy `choices[0].text`):
 
 ```json
 { "action": "go_to", "target": "plaza", "reason": "enjoy the plaza" }
 ```
 
-- Markdown fences (```` ```json ... ``` ````) are stripped; if there is prose
-  around a single `{...}` the object is extracted. Must be a plain JSON object.
-- `action`: required string, trimmed/lowercased, one of `go_to`, `eat`, `drink`,
-  `sleep`, `work`, `socialize`, `wander`, `wait`, `shelter`.
+Optional multi-step plan (still one JSON object; markdown fences stripped,
+prose around a single `{...}` tolerated):
+
+```json
+{
+  "action": "go_to",
+  "target": "clinic",
+  "reason": "get care",
+  "goal": "recover",
+  "plan": [
+    { "action": "go_to", "target": "clinic", "reason": "go", "until": 4 },
+    { "action": "wait", "target": null, "reason": "rest" },
+    { "action": "eat", "target": null, "reason": "lunch", "until": 2 }
+  ]
+}
+```
+
+Rules (`parseAiDecision` / `validatePlanDecision`, exact errors in
+[docs/town-llm.md](town-llm.md) §5):
+
+- Must be a plain JSON object; non-JSON/unparseable, empty, non-object or
+  missing action are `invalid`.
+- `action`: required string (trimmed/lowercased), one of `go_to`, `eat`,
+  `drink`, `sleep`, `work`, `socialize`, `wander`, `wait`, `shelter`.
 - `target`: optional string/null; trimmed; ≤64 chars, no control characters;
   empty/null → `null`. `go_to` requires a non-null target.
 - `reason`: optional string/null; control chars replaced by spaces, trimmed,
   truncated to 160 chars; non-string invalid.
-- `validateDecisionTarget`: target must be a known place id (`TOWN_PLACE_IDS`);
-  for `socialize` a resident id or full name (case-insensitive) is also
-  accepted. Unknown target → invalid.
+- `goal`: optional string/null; control chars → spaces, trimmed, ≤120 chars;
+  non-string → `invalid_goal`.
+- `plan`: optional array; if present must have 1..4 steps
+  (`invalid_plan`/`plan_too_long`). Each step is a plain object with a required
+  valid action, optional `target`/`reason` (same rules, `go_to` target
+  required) and optional `until` integer ticks `1..600` (`invalid_plan_until`);
+  malformed steps → `invalid_plan`.
+- If both top-level `action` and `plan` are present, top-level action must
+  equal the first step action (`plan_mismatch`); if top-level action is omitted
+  with a plan, the first step supplies `action/target/reason` for the returned
+  decision (plan without top-level action is accepted; top-level target/reason
+  are ignored when a plan is present).
+- `validateDecisionTarget(world, decision)`: target must be a known place id
+  (`TOWN_PLACE_IDS`); for `socialize` a resident id or full name
+  (case-insensitive) is also accepted. Unknown target → invalid
+  (`unknown_target`; single action invalid).
+- `validatePlanDecision(world, decision, maxPlanSteps)` enforces configured
+  `maxPlanSteps` and validates every step target with `validateDecisionTarget`;
+  any invalid target at acceptance makes the whole response `invalid`
+  (`invalid_plan_target`), and no plan/directive is applied (`apply_failed` if
+  applying fails).
 - Non-JSON/unparseable decision text, unknown action, invalid target, missing
   assistant content and unparseable response-envelope JSON count as `invalid`.
   Network/transport errors, timeouts (request race with `TOWN_AI_TIMEOUT_MS`
   and `AbortController`), non-2xx HTTP status and responses > 64 KiB count as
-  `errors`. `requests` increments when a request is launched.
-- On a valid decision, `applyAiDecision(world, eid, decision, { tick:
-  world.tick, ttlTicks })` writes `ResidentDirective { action, target, reason,
+  `errors`. `requests`/`totalRequests` increment when a request is launched.
+- On a valid single decision, `applyAiDecision(world, eid, decision, { tick:
+  world.tick, ttlTicks })` validates the target, removes any active
+  `ResidentAIPlan`, writes `ResidentDirective { action, target, reason,
   issuedTick, untilTick }`, sets `ResidentState.brain = "ai"` immediately and
   clears transient busy state so the next tick follows the directive.
-  Accepting a decision increments `ok`.
+  Accepting a single decision or plan increments `ok`; accepting a plan also
+  increments `planSteps` for its initial step.
 - **Fallback**: the behavior tree always continues if there is no active
   directive. A failed/invalid request increments `fallbacks` only when the
   resident has no unexpired active directive at completion time. Expired
@@ -3807,6 +4149,87 @@ legacy `choices[0].text`) is parsed as a single JSON object
   `brain: "bt"`. Requests run asynchronously off the tick; results are applied
   between steps using the current world tick. No unhandled rejections (timeout
   and abort races attach catches).
+
+### Multi-step plan execution (`ResidentAIPlan`, 2.5)
+
+- Accepted plans write `ResidentAIPlan { goal, steps:[{action, target, reason,
+  untilTicks}], index, issuedTick, stepStartedTick, stepUntilTick,
+  updatedTick }` and immediately write the first step as `ResidentDirective`
+  via `applyAiPlan` (same validation/target rules, busy-state clear, brain
+  `ai`). `untilTicks = step.until ?? config.planStepTicks` is captured per
+  step at acceptance; later config changes do not rewrite stored plans. `goal`
+  defaults to the first step reason or `plan:<action>`.
+- `createAiPlanSystem` runs before `residentSystem` each tick:
+  - advances to the next valid step when `tick >= stepUntilTick`, the directive
+    is missing/expired/mismatched, or the current step target is invalid;
+  - skips subsequent steps whose target became invalid (e.g. a `socialize`
+    resident target died/disappeared); if none remain, removes
+    `ResidentAIPlan` + directive, clears busy state and sets brain `bt`;
+  - applies each new step as a fresh `ResidentDirective` with `issuedTick =
+    tick`, `untilTick = tick + step.untilTicks`;
+  - increments `TownAIStats.planSteps` on every applied step (including the
+    initial step) and `planCompletions` when a plan ends/skips out.
+- Steps are duration-driven in simulation ticks; action completion itself does
+  not shorten a step (no early-completion detection). Every step is validated
+  by the same action/target rules; there are no shortcuts around validation.
+- While a resident has an active `ResidentAIPlan`, `poll()` does not launch a
+  model request for that resident (counted in `skipped`), so a plan runs to
+  completion and the next poll asks the model for a new decision/plan. Lower
+  `TOWN_AI_PLAN_STEP_TICKS`/`until` for faster plans.
+- A new AI decision (single action or new plan) replaces an existing plan
+  cleanly (`applyAiDecision` removes `ResidentAIPlan`; `applyAiPlan` overwrites
+  it). `pause()`, `unassign`/assignment removal, `stop()` and `reload`
+  disabling AI clear active plans (and directives for removed/unassigned
+  residents; pause clears plan directives too; reload disabling clears all
+  plans + directives) so residents safely return to BT.
+- Persistence: `ResidentAIPlan` is `replicated: true, persist: false`
+  (transient). Snapshots keep `ResidentDirective` but drop the plan; after
+  restore the restored directive runs to its stored expiry and the resident
+  returns to BT; the next service poll asks for a fresh decision/plan. This is
+  covered by `tests/town/ai-deep.test.ts`.
+
+### Cost, budgets, circuit breaker & stats controls
+
+- **Token usage**: OpenAI-compatible `usage` is parsed tolerantly by
+  `extractUsage`: `prompt_tokens`, `completion_tokens`, `total_tokens`
+  (missing fields count 0; missing `total_tokens` falls back to
+  prompt+completion; invalid/negative values ignored). Tokens accumulate for
+  valid and invalid model-content responses whose envelope parsed (stale/
+  aborted results are ignored entirely). No hardcoded price/cost estimate is
+  computed; token counts are the cost signal.
+- **Daily budgets**: caps use injected clock `now()` mapped to UTC date
+  `YYYY-MM-DD`; counters reset at date change. Caps `0 = unlimited`. Requests
+  increment global and per-resident counters at launch (aborted requests still
+  count as launched). Polls consult caps before launch and count blocked
+  candidates in `skipped`; no model call is made.
+- **Sleep skipping**: `skipSleeping` (default `false`) skips residents whose
+  current activity is `sleeping` (`skipped` increments). `paused` polls,
+  active-plan residents, circuit-open skips, budget caps and sleeping skips all
+  increment `skipped` without making requests.
+- **Circuit breaker**: counts consecutive **error** outcomes (non-2xx HTTP
+  including 429, network errors, timeouts, oversized responses). Invalid model
+  content/unknown targets count as `invalid`, reset consecutive failures and
+  close a half-open breaker (provider was reachable), falling back to BT
+  without tripping the breaker; `rateLimited` increments on HTTP 429. When
+  `consecutiveFailures >= maxConsecutiveFailures` (threshold > 0), circuit
+  opens until `now + min(circuitMaxCooldownMs, circuitCooldownMs *
+  2^(openCount-1))`; while open polls skip all assigned residents. After
+  cooldown, state becomes `half_open`; `poll()` launches at most one probe
+  (concurrency 1, only when nothing is in flight). Success (ok or invalid)
+  closes/resets the circuit; an error re-opens with next doubled backoff
+  capped at `circuitMaxCooldownMs`. `resume()` (programmatic or admin command)
+  and changing any circuit config field reset the breaker manually; `pause()`
+  stops the timer, `resume()` reschedules it. State is transient per service
+  process (not persisted across restart). Existing directives keep stored
+  `untilTick`; changing `intervalMs` changes `directiveTtlTicks` for new
+  single-action directives unless an explicit constructor override is used.
+- **Stats**: `TownAIStats` (world component, replicated, transient)
+  and `TownAIService.getStats()` expose `enabled, paused, model, assigned,
+  requests, totalRequests (alias), ok, invalid, errors, fallbacks, skipped,
+  rateLimited, planSteps, planCompletions, promptTokens, completionTokens,
+  totalTokens, avgLatencyMs, circuitState, consecutiveFailures`; service stats
+  also include `totalLatencyMs` and `completed`. Stats are secret-free and
+  `main.ts` logs use `describeTownAIConfig`.
 
 Directive action semantics (`brains.ts → runAiDirective`, while active and not
 in a short busy action):
@@ -3829,26 +4252,117 @@ still pause actions; after they finish the directive continues until expiry.
 
 ### Security & logging
 
-- API key is read from env and only placed in the `Authorization: Bearer ...`
-  request header. It is never included in `describeTownAIConfig`, service
-  stats, `TownAIStats`, error strings returned/logged, or debug logs. Error
-  text is truncated to 160 chars, `Bearer ...` patterns and any literal key
+- API key/base URL stay server-side: `apiKey` is only placed in the
+  `Authorization: Bearer ...` request header; `set` rejects `baseUrl`/`apiKey`/
+  `enabled` as server-side keys; `status`/`getStats`/`describeTownAIConfig`
+  never return keys or URLs (configured booleans only); `reload` reads them
+  only from server-side env/env file and logs only sanitized config. Error
+  strings are truncated to 160 chars, `Bearer ...` patterns and any literal key
   occurrences are replaced with `[redacted]`. Raw prompts, observations and
   model responses are never logged (debug logs only outcome category/action,
   resident id, latency).
+- Admin-only control uses kernel RBAC `admin` role through `SessionInfo.roles`;
+  open joins default to `player` and cannot control AI; `observer` is
+  kernel-forbidden before the handler (kernel audit `connection.forbidden`).
+  Runtime control log entries (scope `town-ai`, message `town AI runtime
+  control`) record actor/action/outcome and sanitized details; forbidden admin
+  attempts are logged too. Kernel audit records auth success/failure and
+  observer blocks.
 - Service logs: start (sanitized config, assigned count, TTL), unknown-resident
-  warnings, zero-match warning, poll failure warnings, per-request debug logs.
+  warnings, zero-match warning, poll failure warnings, per-request debug logs,
+  runtime config update/assign/pause/resume/reload lines (all sanitized).
 - `main.ts` wires `TownAIService` only for town worlds: in single-world mode
   when `GAME=town` and `TOWN_AI_BASE_URL` is set, and in multi-world mode one
-  service per `town` world sharing the parsed config. It logs the sanitized
-  config summary, and stops/disposes all services before closing hosts on
-  shutdown or startup/ops failures. If the base URL is unset it logs that town
-  AI is disabled (BT only) and starts no service/timer. If configured but no
-  resident matches, the service logs a warning and makes no requests.
-- There is intentionally no runtime command to switch a resident's brain
-  (avoiding unauthenticated control of NPCs); assignment is env-driven.
-  `applyAiDecision`/`TownAIService` are exported for tests, the lab and future
-  operator tooling.
+  service per `town` world sharing the parsed config (logger scope `town-ai`).
+  It logs the sanitized config summary, and stops/disposes all services before
+  closing hosts on shutdown or startup/ops failures. If the base URL is unset
+  it logs that town AI is disabled (BT only) and starts no service/timer. If
+  configured but no resident matches, the service still starts (ready for
+  runtime `assign`) and warns with zero requests until assigned.
+- No game-protocol path can supply a new base URL/API key or enable AI from
+  disabled: `set` rejects those keys and `reload` only reads server-side
+  env/env file. `applyAiDecision`/`applyAiPlan`/`TownAIService` and helpers are
+  exported for tests, the lab and operator tooling.
+
+### Live verification & smoke helper (2.5)
+
+`scripts/town-ai-smoke.ts` (`pnpm ai:smoke`) is an optional live client using
+an admin account token from `TOWN_AI_SMOKE_TOKEN`; it connects over WebSocket,
+sends `ai` commands (`status`/`set`/`assign`/`pause`/`resume`/`unassign`), and
+prints a JSON summary with stats, sample directives/plans and budget/circuit
+status. It never prints tokens, API keys or provider URLs.
+
+```bash
+# create/obtain an admin account token via OpsServer /admin/accounts, then:
+TOWN_AI_SMOKE_TOKEN=... pnpm exec tsx scripts/town-ai-smoke.ts \
+  --url ws://127.0.0.1:3300 --assign r01,r02 --seconds 12 \
+  --interval-ms 1500 --max-output-tokens 300 --pause-seconds 2 \
+  [--bad-model-probe] [--bad-model invalid-model-smoke-probe]
+# package alias: TOWN_AI_SMOKE_TOKEN=... pnpm ai:smoke --url ... --assign ...
+```
+
+Live verification against the real `.env` provider (`deepseek-v4.1-flash`,
+`reasoningEffort: "none"`, real API key/base URL; temporary server on
+`127.0.0.1:3311`/ops `3312`, temp data/accounts, `TOWN_AI_RESIDENTS=none`,
+`TOWN_RESIDENT_COUNT=20`, wildlife 10, domestic 10, `OFFLINE_CATCHUP=0`,
+`SAVE_INTERVAL_TICKS=0`, runtime `set` `intervalMs:1500, maxConcurrency:2,
+maxOutputTokens:300`; `.env` untouched/unprinted, temporary admin account,
+token only via env):
+
+- Run 1 (`r01,r02` assigned 20 s): pause froze requests at 24 then resume
+  reached 27; final `requests=27, ok=24, invalid=0, errors=0, fallbacks=0,
+  skipped=1, rateLimited=0, planSteps=1, planCompletions=0, promptTokens=57,588,
+  completionTokens=777, totalTokens=58,365, avgLatencyMs=1,266`; `unassign all`
+  left `assigned=0`, timer unscheduled.
+- Run 2 (`r03,r04` assigned 28 s): cumulative `requests=37, ok=30, invalid=2,
+  errors=0, fallbacks=1, skipped=24, planSteps=13, planCompletions=3,
+  promptTokens=78,592, completionTokens=1,559, totalTokens=80,151,
+  avgLatencyMs=1,376` (run delta +10 requests/+6 ok/+2 invalid/+1 fallback/
+  +12 planSteps/+3 completions). Real multi-step plan samples captured:
+  `r03` goal `"Start shopkeeping shift"`, index 0/3, step `go_to shop`
+  (`untilTicks:30`); `r04` goal `"Start baking shift at the bakery"`, index
+  1/3, step `work bakery` (`untilTicks:240`). Invalid responses fell back to
+  BT/directives (`fallbacks=1`).
+- Invalid-model/circuit probe (`r05,r06`): `set` model to
+  `invalid-model-smoke-probe` with `maxConsecutiveFailures=2,
+  circuitCooldownMs=5000` produced provider errors `+2` per probe and opened
+  the circuit (`state=open`, `openCount=1`, `openUntilMs` set,
+  `consecutiveFailures=2`) with fallbacks; switching back via `set` to
+  `deepseek-v4.1-flash` + `reasoningEffort=none` and `resume` reset the circuit
+  (`state=closed`, `consecutiveFailures=0`, `openUntilMs=null`) and subsequent
+  real calls succeeded (`ok` +1). Final cumulative: `requests=50,
+  totalRequests=50, ok=34, invalid=2, errors=4, fallbacks=3, skipped=29,
+  rateLimited=0, planSteps=15, planCompletions=3, promptTokens=90,060,
+  completionTokens=1,773, totalTokens=91,833, avgLatencyMs=1,319,
+  completed=40, circuitState=closed`.
+- Secret scan over server log, four smoke summaries and stderr: **0 matches**
+  for the real API key, base URL, admin token or smoke account token; no
+  literal `Bearer` header in logs; 0 error log lines, 1 expected warning
+  (`residents=none` startup); audit lines `town AI runtime control` present
+  with actor/action/outcome and no secrets. Server stopped (SIGTERM), temp
+  data/accounts/log/token files removed, ports freed.
+- 5-day default lab check (`TOWN_AI_RESIDENTS=none`, 50 residents/100
+  wildlife/60 domestic): elapsed ~24.6 s, ~2.05 ms/tick, snapshot ~425 KB
+  (transient `TownAIStats`/`ResidentAIPlan` are `persist:false`, so snapshot
+  and determinism are unaffected; plan system scans zero entities when no
+  plans exist).
+
+`tests/town/ai-deep.test.ts` (15 tests, deterministic mock fetch/clock/timers,
+fast) covers new env parsing/defaults/ranges (including `TOWN_AI_SKIP_SLEEPING`
+1/true/0/false validation), `normalizeTownAIConfig`,
+`applyTownAIConfigPatch` atomic/secret rejection, admin `ai` command through
+`WorldServer` with admin/player/observer/open-join guest roles, scoped `ai`
+events, kernel observer `forbidden`, atomic invalid updates, timer replacement,
+pause/resume, in-flight abort/late-result ignore on unassign, registry/dispose,
+`reloadFromEnv`/command reload from temp env file, enriched observation
+schema/caps/sorting/determinism/bounds/prompt, plan parsing/validation/
+execution/skips/replacement/pause/unassign cleanup/snapshot drop, token
+accumulation/stats, UTC daily budgets/reset, circuit breaker 429/5xx/backoff/
+half-open/recovery/manual resume, `skipSleeping` default/enabled, stale in-flight
+invalidation/model switch, and secret-free `getStatus`. Existing
+`tests/town/ai.test.ts` passes unchanged (legacy config shape, `max_tokens:
+120`, headers/secret checks, concurrency, stop/abort, HTTP mock,
+timeout/fallback).
 
 ## Persistence, determinism & offline evolution
 
@@ -3863,7 +4377,9 @@ still pause actions; after they finish the directive continues until expiry.
   extended `TownStats`; transient `ResidentMotion` (incl. `skillAcc`,
   `economyWorkAcc`), `AnimalMotion`, `VisitorIntent`,
   `VisitorInteractionRuntime`, `TownRuntime` (incl. `pendingHousingEvent`),
-  `TownAIStats` are omitted from snapshots.
+  `TownAIStats` and `ResidentAIPlan` are omitted from snapshots. 2.5 adds no
+  persisted components/content (runtime AI config/budgets/circuit live in the
+  service process only).
 - On restore (`WorldServer` constructs world from snapshot, `onCreate` is not
   called): residents/animals/visitors/world components come back exactly,
   including genomes, human lifecycles (pregnancy with deep-cloned
@@ -3891,11 +4407,16 @@ still pause actions; after they finish the directive continues until expiry.
   interior components on manually built worlds are lazily ensured without
   minting money; missing society components are lazily created by
   `societySystem`; legacy visitors get `VisitorProfile`/`VisitorQuests` lazily
-  on join/action); AI stats reset to zeros; a persisted active
-  `ResidentDirective` (with absolute `untilTick`) survives and resumes, and
-  expires when tick reaches `untilTick`. `VisitorIntent` resets (restored
-  visitors stand still until a new `move`), while `VisitorIndoor` persists (a
-  visitor inside remains inside and `exit` works after restore/reconnect). A
+  on join/action); AI stats reset to defaults (`enabled:false`, `paused:false`,
+  `model:""`, counters 0, `circuitState:"closed"`, `consecutiveFailures:0`);
+  a persisted active `ResidentDirective` (with absolute `untilTick`) survives
+  and resumes, and expires when tick reaches `untilTick`. Transient
+  `ResidentAIPlan` is dropped on restore: the restored directive runs to its
+  stored expiry, then the resident returns to BT (`brain: "bt"`), and the next
+  service poll asks the model for a fresh decision/plan. `VisitorIntent` resets
+  (restored visitors stand still until a new `move`), while `VisitorIndoor`
+  persists (a visitor inside remains inside and `exit` works after
+  restore/reconnect). A
   mid-pregnancy snapshot restores and gives birth normally at `dueTick` without
   needing the living father: animal mid-pregnancy in
   `tests/town/evolution.test.ts`, human
@@ -4027,6 +4548,10 @@ still pause actions; after they finish the directive continues until expiry.
   (~513 KiB) after 30 days** (245 entities: 65 residents, 178 animals, world +
   visitor) — +~5.9 KB each vs 2.3 (3 world singletons + per-resident
   `ResidentHealth` + 10 stats counters); 32-day 16-resident lab <350,000 B.
+  2.5 adds no persisted state (`ResidentAIPlan`/expanded `TownAIStats` are
+  transient `persist:false`), so 5-day/30-day snapshots remain **425,201 B /
+  525,162 B** in kind (5-day 2.5 verification lab ~425 KB, ~24.6 s, ~2.05
+  ms/tick on its machine).
   Growth is bounded (`TownCrops` 16 plots,
   sparse `TownEconomy` stocks/pantries/accounts/prices, `ResidentEconomy`/
   `ResidentHealth` per resident, compact `TownInteriors` for 33 buildings ~3–4
@@ -4037,11 +4562,12 @@ still pause actions; after they finish the directive continues until expiry.
   snapshot growth sub-linear in days; plain JSON persistence/fail-fast
   validation rules are unchanged. First full `state` frame was ~294 KB before
   1.6, ~310,026 B after 1.6, ~354,983 B with 2.1 economy/crops, 375,192 B with
-  2.2 interiors/housing, 378,572 B with 2.3 interaction, and measures
-  **387,171 B** with 2.4 hazards/health/security components + content metadata
-  (perf-test ceiling 395,000 B; ~7.8 KB headroom); map payload ~51.9 KB and
-  content payload **61,674 B** (58,411 B in 2.3; 55,402 B in 2.2; ~40 KB before
-  2.2; pre-1.7 ~33,815 chars + 2.1 economy metadata).
+  2.2 interiors/housing, 378,572 B with 2.3 interaction, 387,171 B with 2.4
+  hazards/health/security components + content metadata, and measures
+  **387,379 B** with 2.5 (expanded transient `TownAIStats`; +208 B;
+  perf-test ceiling 395,000 B; ~7.6 KB headroom); map payload ~51.9 KB and
+  content payload **61,674 B** (unchanged in 2.5; 58,411 B in 2.3; 55,402 B in
+  2.2; ~40 KB before 2.2; pre-1.7 ~33,815 chars + 2.1 economy metadata).
 
 ## Performance reference
 
@@ -4052,8 +4578,8 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 
 | Scenario | Ticks | Lab ms/tick | Connected bench ms/tick | Entities | Snapshot bytes |
 |---|---|---|---|---|---|
-| default 50 residents + 211 animals, 5-day lab (2.4 current: + hazards/health/security, passive observer) | 12000 | **2.347** | — | 263 | **425,201 B** (~415 KiB) |
-| default 65 residents + 178 animals, 30-day lab (2.4 current: + hazards/health/security, passive observer) | 72000 | **2.72** | — | 245 | **525,162 B** (~513 KiB) |
+| default 50 residents + 211 animals, 5-day lab (2.4/2.5 current persisted state: + hazards/health/security; 2.5 AI transient-only, passive observer) | 12000 | **2.347** | — | 263 | **425,201 B** (~415 KiB) |
+| default 65 residents + 178 animals, 30-day lab (2.4/2.5 current persisted state: + hazards/health/security; 2.5 AI transient-only, passive observer) | 72000 | **2.72** | — | 245 | **525,162 B** (~513 KiB) |
 | default 50 residents + 211 animals, 5-day lab (2.3 previous: + interaction, passive observer) | 12000 | 2.085 | — | 263 | 419,304 B (~409 KiB) |
 | default 67 residents + 173 animals, 30-day lab (2.3 previous: + interaction, passive observer) | 72000 | 2.93 | — | 242 | 519,253 B (~507 KiB) |
 | small 8-resident 30-day lab (2.3 interaction test) | 72000 | ~0.27 | — | 19 | **89,815 B** |
@@ -4071,10 +4597,11 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 | 200 residents max connected bench (pre-1.6 baseline) | 60 | — | ~1.17 | 202 | ~186.3 KB |
 
 Lab ms/tick is ~2.35–2.72 ms/tick at the default 50 founders + growing
-~160-212 animals (2.4 5-day run 2.347 ms/tick, 30-day 2.72 ms/tick; within the
-<3.5 ms/tick target; pre-optimization 2.4 30-day was 3.114 before moving lazy
-`ResidentHealth` creation to the 20-tick clinic cadence; 1.7 30-day run ~164 s
-wall time on this machine); the connected bench is higher because it serializes
+~160-212 animals (2.4 5-day run 2.347 ms/tick, 30-day 2.72 ms/tick; 2.5
+verification 5-day run ~2.05 ms/tick / ~24.6 s on its machine, timing varies;
+within the <3.5 ms/tick target; pre-optimization 2.4 30-day was 3.114 before
+moving lazy `ResidentHealth` creation to the 20-tick clinic cadence; 1.7
+30-day run ~164 s wall time on this machine); the connected bench is higher because it serializes
 AOI state deltas to a live client each tick (connected rows above were measured
 before 1.6/1.7/2.1/2.2/2.3/2.4 and will be higher now). Pre-1.6 fresh snapshot
 ~205.6 KB; after 1.7 5-day/30-day snapshots were ~398 KB / ~504 KB; with 2.1
@@ -4087,21 +4614,23 @@ singletons, capped inventory/bonds/quests; small 30-day 8-resident lab 0.27
 ms/tick, 89,815 B, 19 entities; 32-day 16-resident lab under 350,000 B and
 <10 ms/tick). First full `state` message was ~310,026 B after 1.6, ~354,983 B
 with 2.1 economy/crops, 375,192 B with 2.2 interiors/housing, 378,572 B with
-2.3 interaction, and **387,171 B** with 2.4 hazards/health/security components
-+ content metadata (perf-test ceiling 395,000 B, ~7.8 KB headroom; map payload
+2.3 interaction, **387,171 B** with 2.4 hazards/health/security components
++ content metadata, and **387,379 B** with 2.5 (expanded transient
+`TownAIStats`; +208 B; perf-test ceiling 395,000 B, ~7.6 KB headroom; map payload
 ~51.9 KB, content payload 61,674 B from ~33,815 chars pre-1.7 + economy +
 interiors + interaction + 2.4 metadata, entities the rest).
+2.5 adds no persisted state and `createAiPlanSystem` scans zero entities when
+no plans exist, so default-lab tick overhead is unchanged.
 Economy/interiors/interaction/2.4 per-tick overhead is small: per-tick work
 accrual batches persisted writes every 20 ticks, clinic checks run every 20
 ticks, meal/shopping/interaction actions are command/event-driven (no per-tick
 interaction system), daily settlement, hazard/health/security daily passes and
 the housing pass run once per 2400 ticks, and interior comfort/occupancy/
 temperature lookups are O(1)/small per resident. Town tests: `tests/town/`
-**16 files / 158 tests** (15 files / 141 before + `hazards-health-security.test.ts`
-17 tests); adding `tests/town-sim.test.ts` (7 tests) gives **17 files / 165
-tests**, and the `tests/town` path filter also matches
-`tests/town-autopilot.test.ts` (10 tests) → **18 files / 175 tests** (full
-suite 87 files / 882 tests).
+**17 files / 173 tests** (16 files / 158 before + `ai-deep.test.ts` 15 tests);
+adding `tests/town-sim.test.ts` (7 tests) gives **18 files / 180 tests**, and
+the `tests/town` path filter also matches `tests/town-autopilot.test.ts` (10
+tests) → **19 files / 190 tests** (full suite 88 files / 897 tests).
 Timings vary by machine/load; all bounds are deliberately generous.
 
 ## Client contract (for the future town web dashboard)
@@ -4179,14 +4708,17 @@ receive them again). Recommended rendering/state use:
     interaction counters; the final 10 are additive 2.4 hazards/health/security
     counters; `residentDeaths = residentOldAgeDeaths + illnessDeaths`; treat
     missing counters as 0 on legacy servers),
-    `TownAIStats {enabled, assigned, requests, ok, invalid, errors, fallbacks,
-    avgLatencyMs}`.
+    `TownAIStats {enabled, paused, model, assigned, requests, totalRequests,
+    ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps,
+    planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs,
+    circuitState, consecutiveFailures}` (transient; treat missing fields as 0
+    or defaults on legacy servers).
   - `kind === "resident"`: position `transform {x,y}`; `ResidentInfo` (id,
     name, role, ageGroup, homeId, workplaceId, household); `ResidentState`
     (`activity`, `goal`, `placeId`, `brain`, `indoor`) for labels/animations
     (e.g. sleeping Z, speech bubble for socializing, rain shelter icon when
     `activity === "sheltering"`, AI badge when `brain === "ai"` or
-    `ResidentDirective` present); `ResidentNeeds` bars (0..100);
+    `ResidentDirective`/`ResidentAIPlan` present); `ResidentNeeds` bars (0..100);
     `ResidentPreferences` (favorite social/leisure place, favorite meal venue,
     favorite weather, trait, friends, emotionalSensitivity) for profile/favorite
     icons and highlighting favorite places; `ResidentGenome` (5 diploid
@@ -4194,7 +4726,8 @@ receive them again). Recommended rendering/state use:
     express 0..1 for temperament UI: fearfulness/sociability/diligence/
     curiosity/metabolism); `Emotions` (fear, joy, anger, sadness, disgust
     0..100; `dominantEmotion` for mood indicator); optional `ResidentDirective`
-    tooltip (action/target/reason); `ResidentLifecycle` (`sex: "male"|"female"`,
+    tooltip (action/target/reason) and optional transient `ResidentAIPlan`
+    (goal/index/steps/stepUntilTick) for plan/goal status; `ResidentLifecycle` (`sex: "male"|"female"`,
     `ageTicks`, `lifeStage: "child"|"teen"|"adult"|"elder"`, `lifespanTicks`,
     `pregnancy: {dueTick, conceivedTick, fatherId, fatherEntityId, fatherName,
     fatherGenome, litterSize} | null`, `reproductionCooldownUntilTick`) and
@@ -4445,10 +4978,11 @@ shapes stay backward-compatible; new fields/kinds are additive).
   wallet/price/Food/crop panels, 14-good price/stock table with change arrows
   and 9 linked charts (see `docs/evolution-trace.md`).
 - **Commands**: no new commands in 2.1 (2.2 added visitor `enter`/`exit`; 2.3
-  adds `talk`/`trade`/`quest` — see Visitor interaction and Client contract
-  above; residents remain server-driven; the dashboard's 2.3 interaction
-  panels are pending the 4.1 UI lane and are not described in this doc
-  version).
+  adds `talk`/`trade`/`quest`; 2.5 adds admin-only `ai` runtime control,
+  omitted from the public visitor `content.commands` catalog — see Visitor
+  interaction, Participant lifecycle & commands, and Client contract above;
+  residents remain server-driven; the dashboard's 2.3 interaction panels are
+  implemented and described above/under Town live dashboard).
 
 ### Building interiors & housing — client contract and dashboard UI
 
@@ -4779,8 +5313,8 @@ top-level `season, year, dayOfSeason, temperature, temperatureBand, hazard,
 healthAvg, sickCount, securityLevel, activeIncidentKind` plus cloned
 `environment`/`health`/`security` summaries and resident `health, immunity,
 illnessKind, illnessSeverity, illnessTreated, symptomatic`; old observers
-ignore them safely (observer/dashboard 2.4 UI is being implemented in
-parallel lanes). Town traces contain no animal/visitor coordinates (only aggregate
+ignore them safely. 2.4 observer/dashboard UI is implemented (see above).
+Town traces contain no animal/visitor coordinates (only aggregate
 animal stats), so the observer does not fabricate animal markers; playback
 controls, timeline scrub, speed, chart hover/click, keyboard shortcuts
 (space/←/→), zoom/pan, and `?follow=1` live tail work the same as for Survival
@@ -4789,13 +5323,12 @@ traces. Survival trace rendering is unchanged. Example screenshot:
 
 ## Tests (`tests/town/`)
 
-Town test suites: `tests/town/` has **16 files / 158 tests** (15 previous
-files / 141 tests + `hazards-health-security.test.ts` 17 tests); adding
-`tests/town-sim.test.ts` (7 tests) gives **17 files / 165 tests**, and the
-`tests/town` path filter also matches `tests/town-autopilot.test.ts` (10
-tests) → **18 files / 175 tests** (`vitest list` counts at HEAD; full suite
-87 files / 882 tests). Counts below are per-file; keep tests deterministic and
-fast.
+Town test suites: `tests/town/` has **17 files / 173 tests** (16 files / 158
+before + `ai-deep.test.ts` 15 tests); adding `tests/town-sim.test.ts` (7
+tests) gives **18 files / 180 tests**, and the `tests/town` path filter also
+matches `tests/town-autopilot.test.ts` (10 tests) → **19 files / 190 tests**
+(`vitest list` counts at HEAD; full suite 88 files / 897 tests). Counts below
+are per-file; keep tests deterministic and fast.
 
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
   conditions/actions/inverter/succeeder, cooldown arming/reset, reactive
@@ -4827,7 +5360,28 @@ fast.
   `x-opencode-session` headers, stats/component, logs),
   invalid/unknown/HTTP/reject/timeout fallbacks, concurrency & round-robin,
   stop abort/late-result invalidation, zero-match warning, real local HTTP
-  server with interval timer, dead assigned-resident pruning.
+  server with interval timer, dead assigned-resident pruning (passes unchanged
+  in 2.5; legacy config shape, `max_tokens: 120`).
+- `ai-deep.test.ts` — 15 tests for 2.5: new env parsing/defaults/ranges and
+  `normalizeTownAIConfig`/`applyTownAIConfigPatch` atomic validation/secret
+  rejection; admin `ai` command through `WorldServer` with admin/player/
+  observer/open-join guest roles, scoped `ai` events, kernel observer
+  `forbidden`, atomic invalid updates, secret/URL non-leakage, timer single
+  ownership/replacement, pause/resume, in-flight abort/late-result ignore on
+  unassign, service registry/dispose; `reloadFromEnv`/command reload from temp
+  env file + invalid atomic reload; enriched observation schema/caps/sorting/
+  determinism/bounds/prompt (memories recent/important, visitor bonds, venues,
+  clinic open/staffed, hazard remaining, security incident/guards,
+  directive/plan progress); plan parsing/validation (plain/fenced/goal/until/
+  invalid cases), step-by-step execution in tick time, poll skipping while
+  active, completion/next single action, malformed/too-long plans, runtime
+  invalid target skip, replacement, pause/unassign clearing, snapshot drops
+  plan keeps directive and restores to BT; token usage accumulation
+  (missing/invalid tolerant) and stats fields; per-resident/global UTC daily
+  budgets/reset; circuit breaker 503/429/backoff cap/half-open probe/recovery/
+  manual `resume`; skip-sleeping default false vs enabled; stale in-flight
+  invalidation on model config update, atomic invalid patch, new model in next
+  request body, runtime concurrency change; secret-free `getStatus`.
 - `human-lifecycle.test.ts` — 10 tests: founder lifecycle/family determinism,
   role/age consistency, sex balance, lifespan derivation/range and stage
   helpers; aging/stage transitions/new-adult job assignment/retirement/old-age
@@ -4933,9 +5487,9 @@ fast.
   evolution content/replication join payloads; byte-identical fresh snapshots.
 - `perf.test.ts` — 1000-tick default world run with error-free logs, full state
   (`<395_000` bytes after lifecycle/family/economy/interiors/interaction plus
-  2.4 hazards/health/security components + content metadata; measured
-  387,171 B, ~7.8 KB headroom) and snapshot (`<400_000` bytes)
-  size bounds, 200-resident max config sanity.
+  2.4 hazards/health/security components + content metadata and 2.5 expanded
+  transient `TownAIStats`; measured **387,379 B**, ~7.6 KB headroom) and
+  snapshot (`<400_000` bytes) size bounds, 200-resident max config sanity.
 - `hazards-health-security.test.ts` (17 tests) — season/calendar cycle and
   day-1 weather stability; hazard schedule/grace/cooldown/window plus day-8
   flood crop/forage/market stress/temp band/live snapshot restore/expiry; pure
@@ -4973,7 +5527,8 @@ fast.
 - `tests/town-sim.test.ts` (outside `tests/town/`, 7 tests) — CLI arg parsing/
   defaults/validation/usage/runner options; deterministic 1-day simulation with
   `residentLifecycle`/`society`/`economy` plus 2.4 `environment`/`health`/
-  `security` summaries, trace meta/sample schema
+  `security` summaries, `brainCounts`/`aiDirectives`/`aiStats` (`enabled: false`
+  in the passive lab), trace meta/sample schema
   (including resident/society/lifecycle/health fields, `economy` summary,
   per-resident `wallet`), invariant counters/formatting (incl.
   `invalidEconomy`/`invalidCrops` and 2.4 `invalidHazards`/`invalidHealth`/
@@ -4982,7 +5537,7 @@ fast.
 - `tests/town-autopilot.test.ts` (outside `tests/town/`, 10 tests) — town
   autopilot map/content parsing, navigation/regions/targets, bounded chat,
   CLI args/exit codes and live join/move/chat smoke; included by the
-  `tests/town` path filter (part of the 18 files / 175 tests count above).
+  `tests/town` path filter (part of the 19 files / 190 tests count above).
 
 ## Limitations & future work
 
@@ -5011,15 +5566,18 @@ fast.
   observations include compact summaries only; legacy worlds lacking
   `TownInteriors` get a lazily created fallback (first-tick lifecycle uses the
   8-capacity fallback). 2.2 content grew ~15 KB; 2.3 adds ~3 KB (58,411 B);
-  2.4 adds ~3.3 KB (61,674 B), first full state 387,171 B is under the 395,000
-  B perf ceiling with ~7.8 KB headroom (revisit the ceiling/trim labels before
-  adding more content metadata).
+  2.4 adds ~3.3 KB (61,674 B); 2.5 adds no content metadata (still 61,674 B),
+  first full state is **387,379 B** (2.4 387,171 B + 208 B expanded transient
+  `TownAIStats`) under the 395,000 B perf ceiling with ~7.6 KB headroom
+  (revisit the ceiling/trim labels before adding more content metadata).
 - **Visitor interaction (2.3) limitations** (see
   [docs/town-interaction.md](town-interaction.md) §11): dialogue is
   deterministic templated Chinese from live resident state (7 fixed topics,
   ≤240 chars), not LLM-generated; free-form visitor `say` chat is not processed
-  by residents and there is no dedicated visitor block in AI observations
-  (interaction memories appear via `memories.top`). Quests are 7 code-first
+  by residents and AI observations only expose interaction memories (via
+  `memories.top`/`recent`/`important`) plus 2.5's compact
+  `relationships.visitorBonds` (top 3) — no full visitor profile/quest block.
+  Quests are 7 code-first
   templates with 3 deterministic daily offers, max 3 active, no branching
   story, no quest item rewards (coins/standing/bond only), no expiry and no
   abandon penalty; `visit_places`/`town_tour` share the distinct public-interior
@@ -5064,7 +5622,7 @@ fast.
   counterparty, conserved); offline security is bookkeeping-only with no money/
   injury movement. Minor health loss from accidents is not rolled into illness
   onset/healthcare systems beyond direct health decrement. 2.4 dashboard and
-  observer UI are being implemented in parallel lanes.
+  observer UI are implemented (see above and `docs/town-hazards.md` §10).
 - Remaining general gaps: individual carried resident inventory/item quality,
   predator attacks on residents beyond abstract `predator_sighting` incidents;
   dogs follow owners but do not herd or defend; chickens flee foxes/people with
@@ -5098,9 +5656,10 @@ fast.
   surviving spouse keeps the home, otherwise oldest adult child may move in
   when space allows, empty homes stay available to later marriage placement);
   names use the existing Chinese surname × given-name pools with uniqueness
-  checked among living residents; AI assignment is snapshot-at-service-start
-  (newborns stay behavior-tree driven unless a future service supports dynamic
-  `all` refresh; dead assigned residents are pruned safely on polling); offline
+  checked among living residents; initial AI assignment is resolved at service
+  start (newborns stay behavior-tree driven unless assigned explicitly or via
+  runtime `assign all`/`assignResidents("all")`; dead assigned residents are
+  pruned safely on polling); offline
   evolution pauses human biology and shifts timers rather than running an
   online-equivalent closed form; population can drift below the initial target
   over long horizons (60-day lab ended at 45 residents, bounded by housing/cap
@@ -5126,11 +5685,9 @@ fast.
   2.1 raises these to 416,784 B / 526,593 B), though 24-memory/24-edge caps and
   integer skill bounds keep growth sub-linear over time; no legacy snapshot
   conversion layer is kept (additive components are lazily created and new
-  stats default to zero); the memory/relationship/skill and economy UI render
-  in the dashboard (see above), while the 2.2 interiors/housing UI and 2.3
-  interaction UI are being implemented in parallel dashboard lanes (server
-  contracts above; 2.3 UI is roadmap 4.1; 2.4 UI is being implemented in
-  parallel dashboard/observer lanes).
+  stats default to zero); the memory/relationship/skill, economy,
+  2.2 interiors/housing, 2.3 interaction and 2.4 hazards/health/security UI all
+  render in the dashboard/observer (see above and 4.1).
 - **Economy limitations**: shared household pantry keyed by `homeId` (no
   individual resident carried food inventory, household pantry spoilage,
   quality or theft; 2.4 adds perishable market stock spoilage and unresolved
@@ -5164,12 +5721,30 @@ fast.
   tiles/tick (~1.58 tiles per game minute at 20 tps) so travel on the 128×128
   map fits meals/shifts/weekend social time. Weekend behavior is modeled via
   role weekend shifts/school off; no holiday calendar.
-- External AI: one decision per interval per assigned resident; decisions are
-  high-level directives (not free-form path/command control); TTL is fixed from
-  interval/tickRate; prompt/response caching, token accounting and per-request
-  cost limits are not implemented. AI-dependent state (`TownAIStats`) is
+- **External AI / deeper LLM (2.5) limitations** (see
+  [docs/town-llm.md](town-llm.md) §11): runtime `ai` control requires a running
+  `TownAIService`, created only when `TOWN_AI_BASE_URL` is configured at server
+  startup; no game-protocol path can supply a new base URL/API key (`set`
+  rejects `baseUrl`/`apiKey`/`enabled`; `reload` only reads server-side
+  env/env file). Budgets and circuit breaker state are wall-clock/in-memory per
+  service process; restart resets counters/budgets/circuit and stats. The daily
+  budget uses UTC date from injected `now()` (not in-game day). Plan steps are
+  duration-based in simulation ticks; there is no explicit early-completion
+  detector (validation failures skip immediately). `ResidentAIPlan` is
+  transient (not persisted) and replicated for observability; snapshot restore
+  drops plan progress while preserving the current directive until expiry. Plan
+  acceptance validates every step target, but future/closed venue semantics are
+  not treated as invalid targets (only known place/resident checks; runtime
+  invalidation uses the same target rules each advance). No price/cost
+  estimation is included (tokens are tracked raw); no new actions were added
+  (still the 9 existing actions); `skipSleeping` defaults off to preserve
+  legacy behavior; observation is bounded (≤12,000 chars, 50-resident baseline
+  ~4.1 KB) and can approach the ceiling only with maximal memory/bond/venue
+  data. Prompt/response caching and hard per-request cost limits are still not
+  implemented. AI-dependent state (`TownAIStats`, `ResidentAIPlan`) is
   transient; directives are persisted with absolute tick expiry. Runtime
-  switching of a resident's brain is env-only. Requests always send
+  switching of residents is admin-only via `ai` (RBAC) or programmatic API,
+  still bound to a service configured at startup. Requests always send
   `user-agent: persistent-world-server/0.1` and a stable per-resident
   `x-opencode-session` header; `TOWN_AI_REASONING_EFFORT` is optional and
   omitted unless configured (useful for gateway endpoints that otherwise spend
@@ -5205,12 +5780,13 @@ fast.
   economy/crops components + content metadata it is ~354,983 B; with 2.2
   interiors/housing components + content metadata it is 375,192 B; with 2.3
   interaction components + content metadata it is 378,572 B; with 2.4
-  hazards/health/security components + content metadata it is 387,171 B
-  (perf-test ceiling 395,000 B, content 61,674 B); snapshots measured 5-day
+  hazards/health/security components + content metadata it is 387,171 B; with
+  2.5 it is **387,379 B** (+208 B expanded transient `TownAIStats`; perf-test
+  ceiling 395,000 B, content 61,674 B); snapshots measured 5-day
   397,817 B / 30-day 504,405 B after 1.7, 416,784 B / 526,593 B after 2.1,
   418,938 B / 518,887 B after 2.2, 419,304 B / 519,253 B after 2.3, and
-  425,201 B / 525,162 B after 2.4 (pre-1.6 fresh
-  ~205.6 KB); no RLE is used. Region
+  425,201 B / 525,162 B after 2.4/2.5 (2.5 adds no persisted state; pre-1.6
+  fresh ~205.6 KB); no RLE is used. Region
   metadata rectangles are coarse bounding boxes (not per-tile masks) and can
   intentionally overlap for nested sub-regions; the Orchard/Hilltop/East Meadow
   sub-areas sit inside or beside larger woods regions.
@@ -5224,17 +5800,18 @@ fast.
   and the observer (`clients/observer/index.html`) replays or live-follows town
   traces; `createTownGame`, planners, map payloads, systems, economy/interaction/
   hazards/health/security helpers and AI service are exported for them.
-- **Remaining roadmap (Phase 2)**: 2.1 economy, 2.2 interiors & housing,
+- **Roadmap status**: all Phase 2 items 2.1 economy, 2.2 interiors & housing,
   2.3 visitor interaction (backend + dashboard UI), 2.4 seasons/hazards/
-  health/security (backend + observer UI + dashboard UI pass) and 4.1 town
-  interactive web gameplay are implemented; remaining item is **2.5 Deeper LLM
-  integration** (runtime switching, richer observations, multi-step goals,
-  budget/rate limits; doc `docs/town-llm.md`) and final docs/validation.
-  Optional follow-ups:
+  health/security (backend + observer UI + dashboard UI), **2.5 deeper LLM
+  integration** (`docs/town-llm.md`) and Phase 4.1 town interactive web
+  gameplay are implemented and verified; final docs/validation are merged
+  (no pending feature lanes). Optional follow-ups:
   room-level movement, invited home visits/ownership deeds, more public service
-  gating; visitor needs/consumption/crafting, AI observation visitor block,
-  haggling/reputation discounts, shopkeeper presence, online bond decay, quest
-  item rewards, and client interaction panels.
+  gating; visitor needs/consumption/crafting, full AI observation visitor
+  block, haggling/reputation discounts, shopkeeper presence, online bond decay,
+  quest item rewards; durable AI service budget/circuit state across restarts,
+  prompt/response caching, provider cost estimation, and richer early plan
+  completion detection.
 
 ## Headless simulation lab
 
@@ -5367,9 +5944,9 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   `production`, `trade`, `purchase`, `housing`, `hazard`, `illness`, `clinic`,
   `security`, `incident`; `town-event.housing` is initialized to 0 even when
   none fire) captured from the observer (join `map`/`content` are excluded and
-  reported in `observer`; scoped `interior`/`dialogue`/`trade`/`quest` events
-  are not broadcast to the observer; the lab observer issues no interaction
-  commands, so interaction event/stat counts are 0).
+  reported in `observer`; scoped `interior`/`dialogue`/`trade`/`quest`/`ai`
+  events are not broadcast to the observer; the lab observer issues no
+  interaction commands, so interaction event/stat counts are 0).
   Counts are **emitted** events (subject to cooldowns and the per-tick budget),
   not raw state transitions; `TownStats` carries the exact cumulative counters
   (human births/deaths/marriages, animal births/deaths, society, economy,
@@ -5424,7 +6001,12 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   - `observedEmotions` (avg/min/max across every resident observation in the
     day) and `endEmotions` (averages at the end-of-day snapshot).
   - `brainCounts: { bt, ai }`, `aiDirectives` (active `ResidentDirective`
-    count), `aiStats` (`TownAIStats` copy), `stats` (`TownStats` copy),
+    count; `ResidentAIPlan` progress is transient), `aiStats` (full expanded
+    `TownAIStats` copy: `enabled, paused, model, assigned, requests,
+    totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited,
+    planSteps, planCompletions, promptTokens, completionTokens, totalTokens,
+    avgLatencyMs, circuitState, consecutiveFailures`), `stats` (`TownStats`
+    copy),
     `economy` (end-of-day `TownEconomySummary`; same shape as summary
     `economy`), `interiors` (end-of-day `TownInteriorSummary`; same shape as
     summary `interiors`), `interaction` (end-of-day `TownInteractionSummary`;
@@ -5595,7 +6177,10 @@ are covered by `tests/town/interaction.test.ts` (trace samples also include
 `interaction` and `invalidInteraction`), and forced hazard/illness/incident
 fresh runs are byte-identical (`tests/town/hazards-health-security.test.ts`;
 trace samples also include `environment`, `health`, `security` and
-`invalidHazards`/`invalidHealth`/`invalidSecurity`).
+`invalidHazards`/`invalidHealth`/`invalidSecurity`). 2.5 adds no simulation
+randomness or persisted state; the default lab has no AI service attached
+(`TownAIStats` transient, `ResidentAIPlan` absent), so runs remain
+deterministic and snapshots unchanged.
 
 ### Measured benchmarks & default behavior
 
@@ -5621,7 +6206,9 @@ earlier evolution-only baseline (kept for trend reference).
 - **5-day 2.4 run** (2.347 ms/tick; 425,201 B snapshot; 263 entities = 50
   residents + 211 animals + world + visitor): money conserved `2686 + 11 =
   2697`; all health/security counters 0; season/year/day/temperature synced
-  daily; first full state 387,171 B (perf ceiling 395,000 B), content 61,674 B.
+  daily; 2.5 current first full state **387,379 B** (2.4 was 387,171 B; perf
+  ceiling 395,000 B), content 61,674 B; 2.5 verification run (same persisted
+  state) measured ~24.6 s / ~2.05 ms/tick on its machine, snapshot ~425 KB.
 - **30-day 2.4 run** (2.72 ms/tick; 525,162 B snapshot; 245 entities = 65
   residents + 178 animals + world + visitor): population 65 (21 births, 6
   old-age deaths, 0 illness deaths, 26 marriages), all worker roles staffed,
@@ -5919,3 +6506,9 @@ phenotype trend reference; values differ in current runs)**
   and snapshots so trace recording does not skew tick timing.
 - `pnpm exec vitest run tests/town-sim.test.ts` runs the fast CLI/simulation/
   trace/emotion-metrics/determinism tests (short 1-day runs).
+- For 2.5 AI runtime behavior, run `pnpm exec vitest run tests/town/ai.test.ts
+  tests/town/ai-deep.test.ts` (mock fetch/clock/timers; fast) and, against a
+  live server with a configured provider, `scripts/town-ai-smoke.ts`
+  (`pnpm ai:smoke`; see External AI brain bridge). The default lab does not
+  attach a `TownAIService`, so `daysMetrics[].aiStats` stays disabled/zeros
+  unless an external service drives the world.

@@ -119,6 +119,13 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
 - **Multiple roles**: permissions are combined by union (for example `observer`
   + `player` may execute commands; `observer` + `admin` may execute commands
   and use ops admin routes).
+- **Game handler visibility**: `SessionInfo.roles` exposes the resolved roles
+  as a read-only, non-enumerable live getter (so existing session-view
+  equality/JSON shapes are unchanged). Games may use it for additional
+  admin-gated actions without kernel changes (e.g. the town's admin-only `ai`
+  runtime-control command checks `roles.includes("admin")`; non-admin commands
+  return scoped `forbidden` feedback and are audit logged). The kernel itself
+  never grants permissions from role names supplied by clients.
 - **Enforcement order**: frame/schema validation → per-tick command rate limit
   (`maxCommandsPerTick`) → role authorization → queue/execute on the next tick.
   Roles are stored on the session and checked by the kernel without
