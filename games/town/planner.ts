@@ -14,6 +14,7 @@ import {
   ageGroupForRole,
   allocateSpeciesCounts,
   initialAnimalBehavior,
+  initialResidentWallet,
   type AnimalSpecies,
   type ResidentRole,
 } from "./content.js";
@@ -133,6 +134,12 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
       skills,
       memory,
       relationships,
+      economy: {
+        wallet: initialResidentWallet(sim.seed, info),
+        workTicksToday: 0,
+        totalEarned: 0,
+        totalSpent: 0,
+      },
       homeTile: homeTiles[i]!,
     });
   }

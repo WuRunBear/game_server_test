@@ -21,6 +21,7 @@ import {
   ResidentGenome,
   ResidentInfo,
   ResidentLifecycle,
+  ResidentEconomy,
   ResidentMemory,
   ResidentMotion,
   ResidentNeeds,
@@ -44,6 +45,7 @@ import {
   type EmotionsComponent,
   type ResidentFamilyComponent,
   type ResidentGenomeComponent,
+  type ResidentEconomyComponent,
   type ResidentInfoComponent,
   type ResidentLifecycleComponent,
   type ResidentMemoryComponent,
@@ -240,6 +242,21 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     skillLevelUps: 0,
     relationshipEdgesFormed: 0,
     relationshipEdgesPruned: 0,
+    moneySupply: 0,
+    wagesPaid: 0,
+    taxesCollected: 0,
+    subsidiesPaid: 0,
+    reliefSpent: 0,
+    purchases: 0,
+    retailSpent: 0,
+    mealsHome: 0,
+    mealsPurchased: 0,
+    mealsRelief: 0,
+    cropsHarvested: 0,
+    goodsProduced: 0,
+    goodsConsumed: 0,
+    tradeImports: 0,
+    tradeExports: 0,
   };
 }
 
@@ -277,7 +294,22 @@ export function updateTownStats(
     next.conflicts !== current.conflicts ||
     next.skillLevelUps !== current.skillLevelUps ||
     next.relationshipEdgesFormed !== current.relationshipEdgesFormed ||
-    next.relationshipEdgesPruned !== current.relationshipEdgesPruned
+    next.relationshipEdgesPruned !== current.relationshipEdgesPruned ||
+    next.moneySupply !== current.moneySupply ||
+    next.wagesPaid !== current.wagesPaid ||
+    next.taxesCollected !== current.taxesCollected ||
+    next.subsidiesPaid !== current.subsidiesPaid ||
+    next.reliefSpent !== current.reliefSpent ||
+    next.purchases !== current.purchases ||
+    next.retailSpent !== current.retailSpent ||
+    next.mealsHome !== current.mealsHome ||
+    next.mealsPurchased !== current.mealsPurchased ||
+    next.mealsRelief !== current.mealsRelief ||
+    next.cropsHarvested !== current.cropsHarvested ||
+    next.goodsProduced !== current.goodsProduced ||
+    next.goodsConsumed !== current.goodsConsumed ||
+    next.tradeImports !== current.tradeImports ||
+    next.tradeExports !== current.tradeExports
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;
@@ -410,6 +442,7 @@ export function buildResidentMotion(seed: number, info: ResidentInfoComponent): 
     emotionAcc: zeroEmotionAcc(),
     aiAppliedKey: null,
     skillAcc: {},
+    economyWorkAcc: 0,
   };
 }
 
@@ -637,6 +670,7 @@ export interface ResidentPlan {
   skills?: ResidentSkillsComponent;
   memory?: ResidentMemoryComponent;
   relationships?: ResidentRelationshipsComponent;
+  economy?: ResidentEconomyComponent;
 }
 
 export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): EntityId {
@@ -656,6 +690,10 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
         plan.relationships ?? { edges: [], lastDecayDay: day },
       ],
       [ResidentSkills, plan.skills ?? { levels: {}, progress: {} }],
+      [
+        ResidentEconomy,
+        plan.economy ?? { wallet: 0, workTicksToday: 0, totalEarned: 0, totalSpent: 0 },
+      ],
       [ResidentNeeds, { ...INITIAL_NEEDS }],
       [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences, plan.genome)],
       [

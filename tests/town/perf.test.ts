@@ -62,8 +62,9 @@ describe("town performance & scaling", () => {
     server.step();
     expect(joined).toBe(true);
     void joinEventBytes;
-    // Lifecycle/family components add ~15 KB per full state for 50 residents.
-    expect(firstStateBytes).toBeLessThan(350_000);
+    // Lifecycle/family/economy/crops components plus content economy metadata
+    // add ~15-20 KB per full state for 50 residents (previous bound 350 KB).
+    expect(firstStateBytes).toBeLessThan(380_000);
     expect(errors).toEqual([]);
 
     const TICKS = 1000;

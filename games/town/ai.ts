@@ -31,11 +31,13 @@ import {
   ResidentMotion,
   ResidentNeeds,
   ResidentPreferences,
+  ResidentEconomy,
   ResidentRelationships,
   ResidentSkills,
   ResidentState,
   TownAIStats,
   TownClock,
+  TownEconomy,
   TownWeather,
   type ResidentInfoComponent,
   type ResidentStateComponent,
@@ -474,6 +476,7 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "  fearful -> seek safety/home/indoor comfort; angry -> avoid crowds/conflict and choose quiet places;",
   "  sad -> seek close friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
   "  memories/relationships/skills -> prefer places and people with positive memories and trusted friends, avoid rivals and negative-memory places; skilled workers are happier at work and teach/learn faster.",
+  "  economy (wallet, householdFood, workplaceStock, prices) -> work shifts to earn wages, buy groceries/meals when affordable, and choose affordable food venues; a town safety net prevents starvation.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
   "Target must be a place id listed in validPlaces or a resident's id/name; keep reason under 140 characters.",
 ].join("\n");
@@ -573,6 +576,20 @@ export interface TownAIObservation {
     social: number;
     learning: number;
   };
+  /** Compact economy context (wallet, household food units, workplace stock, key prices). */
+  economy: {
+    wallet: number;
+    householdFood: number;
+    workplaceStock: number;
+    prices: {
+      bread: number;
+      meal: number;
+      ale: number;
+      vegetables: number;
+      eggs: number;
+      milk: number;
+    };
+  };
 }
 
 function formatClockTime(minuteOfDay: number): string {
@@ -653,6 +670,36 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   );
   const relSummary = summarizeRelationships(relationships, prefs, 5);
   const primarySkill = rolePrimarySkillFor(info.role);
+  const resEconomy = world.getComponent(eid, ResidentEconomy);
+  const townEconomy = world.getComponent(worldEid, TownEconomy);
+  let householdFood = 0;
+  let workplaceStock = 0;
+  const prices = { bread: 2, meal: 3, ale: 3, vegetables: 2, eggs: 2, milk: 2 };
+  if (townEconomy !== undefined) {
+    const pantry = townEconomy.households[info.homeId];
+    if (pantry !== undefined) {
+      for (const value of Object.values(pantry.stock)) {
+        if (typeof value === "number" && value > 0) householdFood += value;
+      }
+    }
+    if (info.workplaceId !== null) {
+      const wp =
+        info.workplaceId === "market"
+          ? townEconomy.market
+          : townEconomy.workplaces[info.workplaceId];
+      if (wp !== undefined) {
+        for (const value of Object.values(wp.stock)) {
+          if (typeof value === "number" && value > 0) workplaceStock += value;
+        }
+      }
+    }
+    prices.bread = townEconomy.prices.bread;
+    prices.meal = townEconomy.prices.meal;
+    prices.ale = townEconomy.prices.ale;
+    prices.vegetables = townEconomy.prices.vegetables;
+    prices.eggs = townEconomy.prices.eggs;
+    prices.milk = townEconomy.prices.milk;
+  }
 
   return {
     tick: world.tick,
@@ -732,6 +779,12 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
       roleSkill: primarySkill !== null ? { id: primarySkill, level: skillLevel(skills, primarySkill) } : null,
       social: skillLevel(skills, "social"),
       learning: skillLevel(skills, "learning"),
+    },
+    economy: {
+      wallet: resEconomy?.wallet ?? 0,
+      householdFood,
+      workplaceStock,
+      prices,
     },
   };
 }

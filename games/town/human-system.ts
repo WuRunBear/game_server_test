@@ -98,6 +98,7 @@ import {
   roleSkillLevel,
   skillLevel,
 } from "./skills.js";
+import { handleResidentBirthEconomy, handleResidentEstate } from "./economy.js";
 
 interface LivingResident {
   eid: EntityId;
@@ -589,6 +590,8 @@ function runDaily(
     // Memory/relationship grief hooks must run before family links are cleared
     // and before the entity is destroyed.
     handleResidentDeathHook(world, entry.eid, entry.info, entry.family, ctx.tick);
+    // Estate inheritance (spouse -> children -> treasury; conserved transfer).
+    handleResidentEstate(world, entry.eid, entry.info, entry.family);
     // Surviving spouse becomes widowed.
     if (entry.family.spouseId !== null) {
       const spouse = byId.get(entry.family.spouseId);
@@ -1205,7 +1208,7 @@ function processDueBirths(
       const homeTile =
         placeTargetTile(sim.map, homeId) ?? sim.map.spawn.y * sim.map.width + sim.map.spawn.x;
       const birthDay = Math.floor(ctx.tick / TOWN_TICKS_PER_DAY) + 1;
-      spawnResident(world, sim, {
+      const childEntityId = spawnResident(world, sim, {
         info,
         preferences: prefs,
         genome,
@@ -1264,6 +1267,12 @@ function processDueBirths(
           freshChild!.info,
           homeId,
           ctx.tick,
+        );
+        handleResidentBirthEconomy(
+          world,
+          freshMotherNow?.eid ?? mother.eid,
+          freshFatherNow?.eid ?? null,
+          childEntityId,
         );
       }
       if (stats !== undefined) {

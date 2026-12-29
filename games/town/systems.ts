@@ -199,6 +199,7 @@ import {
   recordEncounterMemory,
 } from "./social-system.js";
 import { createHumanLifecycleSystem } from "./human-system.js";
+import { createEconomySystem } from "./economy.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -2096,6 +2097,7 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createHumanLifecycleSystem(sim),
     createSocietySystem(sim),
     createResidentSystem(sim),
+    createEconomySystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),
   ];

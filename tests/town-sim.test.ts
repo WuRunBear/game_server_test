@@ -453,6 +453,12 @@ describe("town-sim headless simulation lab", () => {
     expect(summary.invariants.relationshipOverCapacity).toBe(0);
     expect(summary.invariants.relationshipsWithDeadEdges).toBe(0);
     expect(summary.invariants.invalidSkills).toBe(0);
+    expect(summary.invariants.invalidEconomy).toBe(0);
+    expect(summary.invariants.invalidCrops).toBe(0);
+    expect(summary.economy.conserved).toBe(true);
+    expect(summary.economy.moneySupply).toBeGreaterThan(0);
+    expect(summary.economy.crops.plots).toBe(16);
+    expect(day.economy.conserved).toBe(true);
     expect(summary.society).toEqual(day.society);
     expect(summary.activitiesSeen).toEqual(
       expect.arrayContaining(["sleeping", "eating", "working", "commuting", "socializing"]),
@@ -515,6 +521,9 @@ describe("town-sim headless simulation lab", () => {
       expect(sample.counts.resident).toBe(10);
       expect(sample.counts.visitor).toBe(1);
       expect(sample.counts.world).toBe(1);
+      expect(sample.economy.conserved).toBe(true);
+      expect(sample.economy.crops.plots).toBe(16);
+      expect(sample.economy.priceIndex).toBeGreaterThan(0);
       expect(sample.entityTotal).toBe(1 + 10 + 1 + sample.animalCounts.total);
       expect(sample.animalCounts.total).toBe(
         sample.animalCounts.wildlife + sample.animalCounts.domestic,
@@ -555,6 +564,8 @@ describe("town-sim headless simulation lab", () => {
         expect(resident.avgTrust).toBeGreaterThanOrEqual(0);
         expect(resident.roleSkill).toBeGreaterThanOrEqual(0);
         expect(resident.socialSkill).toBeGreaterThanOrEqual(0);
+        expect(resident.wallet).toBeGreaterThanOrEqual(0);
+        expect(Number.isInteger(resident.wallet)).toBe(true);
         expect(["bt", "ai"]).toContain(resident.brain);
         expect(resident.needs.hunger).toBeGreaterThanOrEqual(0);
         expect(resident.needs.hunger).toBeLessThanOrEqual(100);

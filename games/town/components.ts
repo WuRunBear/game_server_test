@@ -16,6 +16,9 @@ import type {
   AnimalRestPreference,
   AnimalSpecies,
   AnimalGeneLocus,
+  CropKind,
+  CropStage,
+  GoodId,
   ResidentGeneLocus,
   AnimalSex,
   DiploidPair,
@@ -110,6 +113,8 @@ export interface ResidentMotionComponent {
   aiAppliedKey: string | null;
   /** Fractional skill-practice accumulators (transient; persisted values are integers). */
   skillAcc: Partial<Record<SkillId, number>>;
+  /** Fractional work ticks accrued since the last economy flush (transient). */
+  economyWorkAcc: number;
 }
 
 export interface VisitorInfoComponent {
@@ -296,6 +301,73 @@ export interface ResidentSkillsComponent {
   progress: Partial<Record<SkillId, number>>;
 }
 
+/** Persisted, replicated per-resident wallet and work attendance (economy). */
+export interface ResidentEconomyComponent {
+  /** Integer coins, always >= 0. */
+  wallet: number;
+  /** Work ticks accumulated for the current day (reset at daily settlement). */
+  workTicksToday: number;
+  /** Cumulative net earnings (coins, integer). */
+  totalEarned: number;
+  /** Cumulative spending on meals/groceries/luxuries (coins, integer). */
+  totalSpent: number;
+}
+
+/** Persisted, replicated one farmland crop plot (compact client overlay state). */
+export interface CropPlot {
+  id: number;
+  /** Tile coordinates of the farmland tile. */
+  x: number;
+  y: number;
+  crop: CropKind | null;
+  stage: CropStage;
+  /** Growth progress 0..100 (starts at 0 when planted, ripe at 100). */
+  growth: number;
+  /** Soil/crop health 0..100 (storms reduce, fair weather recovers). */
+  health: number;
+}
+
+/** Persisted, replicated town crop field state (world singleton). */
+export interface TownCropsComponent {
+  /** Last simulated day whose growth/harvest pass completed. */
+  lastGrowthDay: number;
+  plots: CropPlot[];
+}
+
+/** Persisted, replicated stock/cash state for one workplace. */
+export interface WorkplaceEconomyState {
+  /** Account balance in integer coins (>= 0). */
+  cash: number;
+  stock: Partial<Record<GoodId, number>>;
+}
+
+/** Persisted, replicated household shared pantry (keyed by homeId). */
+export interface HouseholdPantryState {
+  stock: Partial<Record<GoodId, number>>;
+}
+
+/** Persisted, replicated town economy singleton (accounts, stocks, prices). */
+export interface TownEconomyComponent {
+  /** Last settled simulated day (daily wages/crops/production/restock run at day change). */
+  lastSettledDay: number;
+  /** Total money in town + external counterparty balance at creation (conservation constant). */
+  initialMoney: number;
+  /** Town treasury account (taxes, subsidies, public wages, relief). */
+  treasury: number;
+  /** Signed external counterparty balance (town money + this stays constant under trade). */
+  externalBalance: number;
+  /** Central market warehouse/retail account. */
+  market: WorkplaceEconomyState;
+  /** Private workplace accounts/stocks (keyed by workplace place id). */
+  workplaces: Record<string, WorkplaceEconomyState>;
+  /** Household shared pantries keyed by homeId. */
+  households: Record<string, HouseholdPantryState>;
+  /** Current integer retail/reference prices per good. */
+  prices: Record<GoodId, number>;
+  /** Living-population scale used for stock targets/imports (clamped 0.25..4). */
+  populationScale: number;
+}
+
 /** Persisted, replicated global demography bookkeeping (world singleton). */
 export interface TownDemographyComponent {
   /** Next resident number for births (`rNN`); rstarts at residentCount + 1. */
@@ -393,6 +465,36 @@ export interface TownStatsComponent {
   relationshipEdgesFormed: number;
   /** Relationship edges removed by decay/pruning/death cleanup. */
   relationshipEdgesPruned: number;
+  /** Current town money supply (resident wallets + accounts + treasury; excludes external). */
+  moneySupply: number;
+  /** Cumulative gross wages paid to workers. */
+  wagesPaid: number;
+  /** Cumulative taxes/levies collected by the treasury. */
+  taxesCollected: number;
+  /** Cumulative treasury subsidies covering employer wage shortfalls. */
+  subsidiesPaid: number;
+  /** Cumulative treasury spending on safety-net relief meals. */
+  reliefSpent: number;
+  /** Cumulative retail purchase transactions (meals/items/luxuries). */
+  purchases: number;
+  /** Cumulative coins spent by residents on retail purchases. */
+  retailSpent: number;
+  /** Meals eaten from household pantries. */
+  mealsHome: number;
+  /** Meals purchased at tavern/bakery. */
+  mealsPurchased: number;
+  /** Safety-net relief meals provided when a resident/household cannot pay. */
+  mealsRelief: number;
+  /** Crop units harvested from town fields. */
+  cropsHarvested: number;
+  /** Goods units produced by workplace recipes. */
+  goodsProduced: number;
+  /** Goods/meal units consumed by residents. */
+  goodsConsumed: number;
+  /** Goods units imported from the external caravan. */
+  tradeImports: number;
+  /** Goods units exported to the external caravan. */
+  tradeExports: number;
 }
 
 export interface TownAIStatsComponent {
@@ -538,6 +640,21 @@ export const ResidentSkills = defineComponent<ResidentSkillsComponent>("Resident
   persist: true,
 });
 
+export const ResidentEconomy = defineComponent<ResidentEconomyComponent>("ResidentEconomy", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownEconomy = defineComponent<TownEconomyComponent>("TownEconomy", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownCrops = defineComponent<TownCropsComponent>("TownCrops", {
+  replicated: true,
+  persist: true,
+});
+
 export const TownDemography = defineComponent<TownDemographyComponent>("TownDemography", {
   replicated: true,
   persist: true,
@@ -575,6 +692,9 @@ export const ALL_TOWN_COMPONENTS = [
   ResidentMemory,
   ResidentRelationships,
   ResidentSkills,
+  ResidentEconomy,
+  TownEconomy,
+  TownCrops,
   TownDemography,
   TownForage,
   Emotions,

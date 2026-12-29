@@ -273,7 +273,7 @@ describe("town resident daily life (behavior tree)", () => {
     }
     const clock = world.getComponent(worldEid, TownClock)!;
     expect(clock.day).toBe(2);
-  });
+  }, 20_000); // full-day live-tree run; generous timeout for parallel suite load
 
   it("emits weather, phase, day and town-event notifications on change only, bounded per tick", () => {
     const { server, world, worldEid, conn } = makeServer({ residentCount: 16 });

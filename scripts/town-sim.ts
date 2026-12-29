@@ -50,7 +50,11 @@ import {
   RELATIONSHIP_KINDS,
   RELATIONSHIP_MAX_EDGES,
   SKILL_IDS,
+  CROP_KINDS,
+  GOOD_IDS,
+  GOOD_DEFS,
   ResidentDirective,
+  ResidentEconomy,
   ResidentFamily,
   ResidentGenome,
   ResidentInfo,
@@ -60,14 +64,19 @@ import {
   ResidentRelationships,
   ResidentSkills,
   ResidentState,
+  TownCrops,
   TownDemography,
   TOWN_TICKS_PER_DAY,
   TownAIStats,
   TownClock,
+  TownEconomy,
   TownForage,
   TownStats,
   TownWeather,
+  TILE_FARMLAND,
   WILDLIFE_SPECIES,
+  auditTownMoney,
+  priceBounds,
   ageClassFor,
   allocateSpeciesCounts,
   buildTownMapPayload,
@@ -105,11 +114,15 @@ import {
   type EmotionsComponent,
   type ForageBiome,
   type GoalCode,
+  type CropKind,
+  type GoodId,
   type ResidentFamilyComponent,
   type ResidentGeneLocus,
   type ResidentLifecycleComponent,
   type ResidentRole,
   type ResidentSex,
+  type TownCropsComponent,
+  type TownEconomyComponent,
   type TownForageComponent,
   type TownAIStatsComponent,
   type TownClockComponent,
@@ -297,6 +310,8 @@ export interface TownResidentSample {
   topSkill: { id: SkillId; level: number } | null;
   roleSkill: number;
   socialSkill: number;
+  /** Current wallet in coins (economy). */
+  wallet: number;
   x: number;
   y: number;
 }
@@ -355,6 +370,45 @@ export interface TownForageSummary {
   totalBiomass: number;
   totalCapacity: number;
   pools: Record<ForageBiome, { biomass: number; capacity: number }>;
+}
+
+export interface TownWalletSummary {
+  total: number;
+  avg: number;
+  median: number;
+  min: number;
+  max: number;
+  zero: number;
+}
+
+export interface TownCropSummary {
+  plots: number;
+  growing: number;
+  ripe: number;
+  fallow: number;
+  byCrop: Record<CropKind, number>;
+  avgGrowth: number;
+  avgHealth: number;
+}
+
+export interface TownEconomySummary {
+  moneySupply: number;
+  totalMoney: number;
+  initialMoney: number;
+  conserved: boolean;
+  accounts: {
+    residents: number;
+    market: number;
+    workplaces: number;
+    treasury: number;
+    external: number;
+  };
+  wallets: TownWalletSummary;
+  prices: Record<GoodId, number>;
+  priceIndex: number;
+  stocks: Record<GoodId, number>;
+  householdsFood: number;
+  crops: TownCropSummary;
 }
 
 export interface TownResidentTemperamentSummary {
@@ -427,6 +481,10 @@ export interface TownInvariantReport {
   relationshipsWithDeadEdges: number;
   /** Missing/invalid ResidentSkills values. */
   invalidSkills: number;
+  /** Invalid economy state (missing/negative/non-finite money, bad prices/stocks, broken conservation). */
+  invalidEconomy: number;
+  /** Missing/invalid crop plots (stage/crop mismatch, out-of-range growth/health, non-farmland tile). */
+  invalidCrops: number;
   /** True when every violation counter above is zero. */
   ok: boolean;
 }
@@ -469,6 +527,8 @@ export interface TownDayMetrics {
   residentLifecycle: TownResidentLifecycleSummary;
   /** End-of-day long-term memory/relationship/skill summary. */
   society: TownSocietySummary;
+  /** End-of-day economy accounts/wallets/prices/stocks/crops summary. */
+  economy: TownEconomySummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -526,6 +586,8 @@ export interface TownSimSummary {
   residentLifecycle: TownResidentLifecycleSummary;
   /** End-of-run long-term memory/relationship/skill summary. */
   society: TownSocietySummary;
+  /** Final economy accounts/wallets/prices/stocks/crops summary. */
+  economy: TownEconomySummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -594,6 +656,7 @@ export interface TownTraceSample {
   residentTemperamentAvg: Record<ResidentGeneLocus, number>;
   residentLifecycle: TownResidentLifecycleSummary;
   society: TownSocietySummary;
+  economy: TownEconomySummary;
   msPerTick: number;
   residents: TownResidentSample[];
 }
@@ -1151,6 +1214,8 @@ interface InvariantCounters {
   relationshipOverCapacity: number;
   relationshipsWithDeadEdges: number;
   invalidSkills: number;
+  invalidEconomy: number;
+  invalidCrops: number;
 }
 
 interface Observation {
@@ -1173,6 +1238,7 @@ interface Observation {
   residentTemperament: TownResidentTemperamentSummary;
   residentLifecycle: TownResidentLifecycleSummary;
   society: TownSocietySummary;
+  economy: TownEconomySummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -1206,6 +1272,21 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       skillLevelUps: 0,
       relationshipEdgesFormed: 0,
       relationshipEdgesPruned: 0,
+      moneySupply: 0,
+      wagesPaid: 0,
+      taxesCollected: 0,
+      subsidiesPaid: 0,
+      reliefSpent: 0,
+      purchases: 0,
+      retailSpent: 0,
+      mealsHome: 0,
+      mealsPurchased: 0,
+      mealsRelief: 0,
+      cropsHarvested: 0,
+      goodsProduced: 0,
+      goodsConsumed: 0,
+      tradeImports: 0,
+      tradeExports: 0,
     }
   );
 }
@@ -1221,6 +1302,244 @@ function defaultAiStats(): TownAIStatsComponent {
     fallbacks: 0,
     avgLatencyMs: 0,
   };
+}
+
+function emptyWalletSummary(): TownWalletSummary {
+  return { total: 0, avg: 0, median: 0, min: 0, max: 0, zero: 0 };
+}
+
+function emptyCropSummary(): TownCropSummary {
+  return {
+    plots: 0,
+    growing: 0,
+    ripe: 0,
+    fallow: 0,
+    byCrop: { wheat: 0, vegetables: 0 },
+    avgGrowth: 0,
+    avgHealth: 0,
+  };
+}
+
+function emptyEconomySummary(): TownEconomySummary {
+  const prices = {} as Record<GoodId, number>;
+  const stocks = {} as Record<GoodId, number>;
+  for (const good of GOOD_IDS) {
+    prices[good] = GOOD_DEFS[good].basePrice;
+    stocks[good] = 0;
+  }
+  return {
+    moneySupply: 0,
+    totalMoney: 0,
+    initialMoney: 0,
+    conserved: true,
+    accounts: { residents: 0, market: 0, workplaces: 0, treasury: 0, external: 0 },
+    wallets: emptyWalletSummary(),
+    prices,
+    priceIndex: 1,
+    stocks,
+    householdsFood: 0,
+    crops: emptyCropSummary(),
+  };
+}
+
+function cloneEconomySummary(summary: TownEconomySummary): TownEconomySummary {
+  return {
+    moneySupply: summary.moneySupply,
+    totalMoney: summary.totalMoney,
+    initialMoney: summary.initialMoney,
+    conserved: summary.conserved,
+    accounts: { ...summary.accounts },
+    wallets: { ...summary.wallets },
+    prices: { ...summary.prices },
+    priceIndex: summary.priceIndex,
+    stocks: { ...summary.stocks },
+    householdsFood: summary.householdsFood,
+    crops: {
+      ...summary.crops,
+      byCrop: { ...summary.crops.byCrop },
+    },
+  };
+}
+
+function buildEconomySummary(
+  world: World,
+  worldEid: number,
+  map: TownMap,
+  stats: TownStatsComponent,
+  invariants: InvariantCounters,
+): TownEconomySummary {
+  const summary = emptyEconomySummary();
+  const economy = world.getComponent(worldEid, TownEconomy);
+  const crops = world.getComponent(worldEid, TownCrops);
+  const wallets: number[] = [];
+  for (const eid of world.query(ResidentInfo)) {
+    const econ = world.getComponent(eid, ResidentEconomy);
+    if (econ === undefined) {
+      invariants.invalidEconomy += 1;
+      continue;
+    }
+    if (
+      !Number.isFinite(econ.wallet) ||
+      !Number.isInteger(econ.wallet) ||
+      econ.wallet < 0 ||
+      !Number.isFinite(econ.workTicksToday) ||
+      econ.workTicksToday < 0 ||
+      !Number.isFinite(econ.totalEarned) ||
+      !Number.isFinite(econ.totalSpent)
+    ) {
+      invariants.invalidEconomy += 1;
+    }
+    wallets.push(Math.max(0, Math.trunc(econ.wallet)));
+  }
+  wallets.sort((a, b) => a - b);
+  const walletTotal = wallets.reduce((sum, value) => sum + value, 0);
+  const count = wallets.length;
+  summary.wallets = {
+    total: walletTotal,
+    avg: count > 0 ? roundTo(walletTotal / count, 2) : 0,
+    median:
+      count > 0
+        ? count % 2 === 1
+          ? wallets[Math.floor(count / 2)]!
+          : roundTo((wallets[count / 2 - 1]! + wallets[count / 2]!) / 2, 2)
+        : 0,
+    min: count > 0 ? wallets[0]! : 0,
+    max: count > 0 ? wallets[count - 1]! : 0,
+    zero: wallets.filter((value) => value === 0).length,
+  };
+  if (economy === undefined) {
+    invariants.invalidEconomy += 1;
+    summary.moneySupply = stats.moneySupply ?? 0;
+    return summary;
+  }
+  const audit = auditTownMoney(world);
+  if (audit === null) {
+    invariants.invalidEconomy += 1;
+  } else {
+    summary.moneySupply = audit.townMoney;
+    summary.totalMoney = audit.total;
+    summary.initialMoney = audit.initialMoney;
+    summary.conserved = audit.conserved;
+    summary.accounts = {
+      residents: audit.residents,
+      market: audit.market,
+      workplaces: audit.workplaces,
+      treasury: audit.treasury,
+      external: audit.external,
+    };
+    if (!audit.conserved) invariants.invalidEconomy += 1;
+    if (audit.residents !== walletTotal) invariants.invalidEconomy += 1;
+    if (stats.moneySupply !== audit.townMoney) invariants.invalidEconomy += 1;
+    if (!Number.isInteger(audit.treasury) || audit.treasury < 0) invariants.invalidEconomy += 1;
+    if (!Number.isInteger(audit.market) || audit.market < 0) invariants.invalidEconomy += 1;
+    if (!Number.isFinite(audit.external)) invariants.invalidEconomy += 1;
+    for (const id of Object.keys(economy.workplaces)) {
+      const wp = economy.workplaces[id]!;
+      if (!Number.isInteger(wp.cash) || wp.cash < 0) invariants.invalidEconomy += 1;
+    }
+  }
+  let priceRatioSum = 0;
+  for (const good of GOOD_IDS) {
+    const price = economy.prices[good];
+    const def = GOOD_DEFS[good];
+    if (!Number.isFinite(price) || !Number.isInteger(price)) {
+      invariants.invalidEconomy += 1;
+      summary.prices[good] = def.basePrice;
+    } else {
+      const bounds = priceBounds(good);
+      if (price < bounds.min || price > bounds.max) invariants.invalidEconomy += 1;
+      summary.prices[good] = price;
+      priceRatioSum += price / def.basePrice;
+    }
+    let total = economy.market.stock[good] ?? 0;
+    for (const id of Object.keys(economy.workplaces)) {
+      total += economy.workplaces[id]!.stock[good] ?? 0;
+    }
+    for (const id of Object.keys(economy.households)) {
+      const qty = economy.households[id]!.stock[good] ?? 0;
+      if (!Number.isFinite(qty) || qty < 0) invariants.invalidEconomy += 1;
+      if (GOOD_DEFS[good].food) summary.householdsFood += qty;
+    }
+    if (!Number.isFinite(total) || total < 0) {
+      invariants.invalidEconomy += 1;
+      summary.stocks[good] = 0;
+    } else {
+      summary.stocks[good] = total;
+    }
+  }
+  for (const id of Object.keys(economy.workplaces)) {
+    const stock = economy.workplaces[id]!.stock;
+    for (const good of GOOD_IDS) {
+      const qty = stock[good] ?? 0;
+      if (!Number.isFinite(qty) || qty < 0) invariants.invalidEconomy += 1;
+    }
+  }
+  for (const good of GOOD_IDS) {
+    const qty = economy.market.stock[good] ?? 0;
+    if (!Number.isFinite(qty) || qty < 0) invariants.invalidEconomy += 1;
+  }
+  summary.priceIndex = GOOD_IDS.length > 0 ? roundTo(priceRatioSum / GOOD_IDS.length, 4) : 1;
+
+  if (crops === undefined) {
+    invariants.invalidCrops += 1;
+  } else {
+    const seenIds = new Set<number>();
+    let growthSum = 0;
+    let healthSum = 0;
+    for (const plot of crops.plots) {
+      summary.crops.plots += 1;
+      if (
+        !Number.isInteger(plot.id) ||
+        seenIds.has(plot.id) ||
+        !Number.isFinite(plot.x) ||
+        !Number.isFinite(plot.y) ||
+        plot.x < 0 ||
+        plot.y < 0 ||
+        plot.x >= map.width ||
+        plot.y >= map.height ||
+        map.tiles[plot.y * map.width + plot.x] !== TILE_FARMLAND
+      ) {
+        invariants.invalidCrops += 1;
+      }
+      seenIds.add(plot.id);
+      if (
+        !Number.isFinite(plot.growth) ||
+        plot.growth < 0 ||
+        plot.growth > 100 ||
+        !Number.isFinite(plot.health) ||
+        plot.health < 0 ||
+        plot.health > 100
+      ) {
+        invariants.invalidCrops += 1;
+      }
+      const validCrop =
+        plot.crop === null || (CROP_KINDS as readonly string[]).includes(plot.crop);
+      if (!validCrop) invariants.invalidCrops += 1;
+      if (plot.stage === "fallow") {
+        summary.crops.fallow += 1;
+        if (plot.crop !== null || plot.growth !== 0) invariants.invalidCrops += 1;
+      } else if (plot.stage === "ripe") {
+        summary.crops.ripe += 1;
+        if (plot.crop === null || plot.growth < 100) invariants.invalidCrops += 1;
+      } else if (plot.stage === "growing") {
+        summary.crops.growing += 1;
+        if (plot.crop === null || plot.growth >= 100) invariants.invalidCrops += 1;
+      } else {
+        invariants.invalidCrops += 1;
+      }
+      if (plot.crop !== null) {
+        summary.crops.byCrop[plot.crop] += 1;
+      }
+      growthSum += Number.isFinite(plot.growth) ? plot.growth : 0;
+      healthSum += Number.isFinite(plot.health) ? plot.health : 0;
+    }
+    if (summary.crops.plots === 0) invariants.invalidCrops += 1;
+    summary.crops.avgGrowth =
+      summary.crops.plots > 0 ? roundTo(growthSum / summary.crops.plots, 2) : 0;
+    summary.crops.avgHealth =
+      summary.crops.plots > 0 ? roundTo(healthSum / summary.crops.plots, 2) : 0;
+  }
+  return summary;
 }
 
 function checkSpatialPosition(
@@ -1498,6 +1817,7 @@ function observeWorld(
       societyAcc.roleSkillCount += 1;
     }
     const residentTopSkill = topSkills(skills, 1)[0] ?? null;
+    const residentEconomy = world.getComponent(eid, ResidentEconomy);
 
     residents.push({
       id: info.id,
@@ -1531,6 +1851,7 @@ function observeWorld(
       topSkill: residentTopSkill !== null ? { ...residentTopSkill } : null,
       roleSkill,
       socialSkill,
+      wallet: Math.max(0, Math.trunc(residentEconomy?.wallet ?? 0)),
       x: roundTo(transform?.x ?? 0, 2),
       y: roundTo(transform?.y ?? 0, 2),
     });
@@ -1780,6 +2101,8 @@ function observeWorld(
     },
   };
 
+  const economy = buildEconomySummary(world, worldEid, map, stats, invariants);
+
   return {
     tick,
     clock: { ...clock },
@@ -1821,6 +2144,7 @@ function observeWorld(
     residentTemperament,
     residentLifecycle,
     society: societySummary,
+    economy,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -1870,6 +2194,7 @@ function buildTownTraceSample(
     residentTemperamentAvg: { ...obs.residentTemperament.avg },
     residentLifecycle: cloneResidentLifecycle(obs.residentLifecycle),
     society: cloneSocietySummary(obs.society),
+    economy: cloneEconomySummary(obs.economy),
     msPerTick: roundTo(msPerTick, 3),
     residents: obs.residents.map((row) => ({
       ...row,
@@ -2077,6 +2402,7 @@ function finalizeDayMetrics(
     residentTemperament: cloneTemperamentSummary(endObs.residentTemperament),
     residentLifecycle: cloneResidentLifecycle(endObs.residentLifecycle),
     society: cloneSocietySummary(endObs.society),
+    economy: cloneEconomySummary(endObs.economy),
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -2216,6 +2542,8 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     relationshipOverCapacity: 0,
     relationshipsWithDeadEdges: 0,
     invalidSkills: 0,
+    invalidEconomy: 0,
+    invalidCrops: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -2419,7 +2747,9 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.invalidRelationships === 0 &&
         invariants.relationshipOverCapacity === 0 &&
         invariants.relationshipsWithDeadEdges === 0 &&
-        invariants.invalidSkills === 0,
+        invariants.invalidSkills === 0 &&
+        invariants.invalidEconomy === 0 &&
+        invariants.invalidCrops === 0,
     };
     const summary: TownSimSummary = {
       gameId: "town",
@@ -2443,6 +2773,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       residentTemperament: cloneTemperamentSummary(finalObservation.residentTemperament),
       residentLifecycle: cloneResidentLifecycle(finalObservation.residentLifecycle),
       society: cloneSocietySummary(finalObservation.society),
+      economy: cloneEconomySummary(finalObservation.economy),
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
@@ -2487,6 +2818,7 @@ export function formatDayLine(metrics: TownDayMetrics): string {
   const weather = metrics.weatherSequence.join(">");
   const weekday = WEEKDAY_NAMES[metrics.weekday] ?? "?";
   const rl = metrics.residentLifecycle;
+  const eco = metrics.economy;
   return (
     `Day ${String(metrics.day).padStart(2)} ${weekday}${metrics.weekend ? "*" : " "}` +
     ` weather=${weather} residents=${metrics.residents}` +
@@ -2504,6 +2836,12 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     ` society[mem=${metrics.society.memories.total}(avgImp=${metrics.society.memories.avgImportance}),` +
     `edges=${metrics.society.relationships.edges}(friend=${metrics.society.relationships.friends},rival=${metrics.society.relationships.rivals}),` +
     `skill=${metrics.society.skills.avgRoleSkill}/max${metrics.society.skills.maxLevel}]` +
+    ` economy[money=${eco.moneySupply} wallets=${eco.wallets.avg}/${eco.wallets.median}` +
+    ` treasury=${eco.accounts.treasury} priceIdx=${eco.priceIndex}` +
+    ` meals[h=${metrics.stats.mealsHome},p=${metrics.stats.mealsPurchased},r=${metrics.stats.mealsRelief}]` +
+    ` crops[ripe=${eco.crops.ripe},growing=${eco.crops.growing}]` +
+    ` goods[harvest=${metrics.stats.cropsHarvested},prod=${metrics.stats.goodsProduced}]` +
+    ` trade[in=${metrics.stats.tradeImports},out=${metrics.stats.tradeExports}]]` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
     ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
   );
@@ -2569,6 +2907,35 @@ export function formatSummary(summary: TownSimSummary): string {
     `society skills: avgRoleSkill=${soc.skills.avgRoleSkill} avgSocial=${soc.skills.avgSocial} avgLearning=${soc.skills.avgLearning} max=${soc.skills.maxLevel} levelUps=${soc.stats.skillLevelUps}` +
       ` top[${soc.skills.topSkills.map((row) => `${row.id}=${row.avg}`).join(",")}]`,
   );
+  const eco = summary.economy;
+  lines.push(
+    `economy money: supply=${eco.moneySupply} total=${eco.totalMoney} initial=${eco.initialMoney} conserved=${eco.conserved}` +
+      ` accounts[residents=${eco.accounts.residents},market=${eco.accounts.market},workplaces=${eco.accounts.workplaces},treasury=${eco.accounts.treasury},external=${eco.accounts.external}]`,
+  );
+  lines.push(
+    `economy wallets: total=${eco.wallets.total} avg=${eco.wallets.avg} median=${eco.wallets.median} min=${eco.wallets.min} max=${eco.wallets.max} zero=${eco.wallets.zero}`,
+  );
+  lines.push(
+    `economy flows: wages=${summary.stats.wagesPaid} taxes=${summary.stats.taxesCollected} subsidies=${summary.stats.subsidiesPaid}` +
+      ` relief=${summary.stats.reliefSpent} purchases=${summary.stats.purchases} retailSpent=${summary.stats.retailSpent}` +
+      ` meals[home=${summary.stats.mealsHome},purchased=${summary.stats.mealsPurchased},relief=${summary.stats.mealsRelief}]` +
+      ` harvest=${summary.stats.cropsHarvested} produced=${summary.stats.goodsProduced} consumed=${summary.stats.goodsConsumed}` +
+      ` trade[imports=${summary.stats.tradeImports},exports=${summary.stats.tradeExports}]`,
+  );
+  lines.push(
+    `economy prices: index=${eco.priceIndex} ` +
+      GOOD_IDS.map((good) => `${good}=${eco.prices[good]}`).join(" "),
+  );
+  lines.push(
+    `economy stocks: ` +
+      GOOD_IDS.map((good) => `${good}=${eco.stocks[good]}`).join(" ") +
+      ` householdsFood=${eco.householdsFood}`,
+  );
+  lines.push(
+    `economy crops: plots=${eco.crops.plots} growing=${eco.crops.growing} ripe=${eco.crops.ripe} fallow=${eco.crops.fallow}` +
+      ` wheat=${eco.crops.byCrop.wheat} vegetables=${eco.crops.byCrop.vegetables}` +
+      ` avgGrowth=${eco.crops.avgGrowth} avgHealth=${eco.crops.avgHealth}`,
+  );
   lines.push(
     `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
       ` mean=${summary.animals.generations.mean} maxGeneration=${summary.animals.generations.maxGeneration}` +
@@ -2625,7 +2992,8 @@ export function formatSummary(summary: TownSimSummary): string {
       ` invalidForage=${inv.invalidForage}` +
       ` invalidMemory=${inv.invalidMemory} memoryOverCapacity=${inv.memoryOverCapacity}` +
       ` invalidRelationships=${inv.invalidRelationships} relationshipOverCapacity=${inv.relationshipOverCapacity}` +
-      ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}`,
+      ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}` +
+      ` invalidEconomy=${inv.invalidEconomy} invalidCrops=${inv.invalidCrops}`,
   );
   lines.push(
     `observer: participant=${summary.observer.participantKey}` +

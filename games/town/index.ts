@@ -22,7 +22,9 @@ import {
   ResidentPreferences,
   TownAIStats,
   TownClock,
+  TownCrops,
   TownDemography,
+  TownEconomy,
   TownForage,
   TownRuntime,
   TownStats,
@@ -69,6 +71,7 @@ import { createTownSystems } from "./systems.js";
 import { createTownCommands } from "./commands.js";
 import { advanceTownOffline } from "./offline.js";
 import { createInitialForage } from "./lifecycle.js";
+import { createInitialCrops, createInitialEconomy } from "./economy.js";
 import type { System } from "../../src/game/definition.js";
 
 export * from "./random.js";
@@ -94,6 +97,7 @@ export * from "./brains.js";
 export * from "./systems.js";
 export * from "./commands.js";
 export * from "./offline.js";
+export * from "./economy.js";
 export * from "./ai.js";
 
 export interface TownGameOptions {
@@ -223,6 +227,17 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
     wildlife: animalPlans.filter((a) => a.info.wild).length,
     domestic: animalPlans.filter((a) => !a.info.wild).length,
   });
+  const initialResidentMoney = residentPlans.reduce(
+    (sum, plan) => sum + (plan.economy?.wallet ?? 0),
+    0,
+  );
+  const initialEconomy = createInitialEconomy(
+    sim,
+    residentPlans.map((plan) => plan.info),
+    initialResidentMoney,
+  );
+  const initialCrops = createInitialCrops(map, resolved.seed);
+  initialStats.moneySupply = initialEconomy.initialMoney;
 
   const contentPlaces: ContentPlace[] = map.places.map((p) => ({
     id: p.id,
@@ -263,6 +278,8 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           [TownClock, clockForTick(0)],
           [TownWeather, { kind: weatherForTick(0, sim.seed) }],
           [TownForage, createInitialForage(sim.map)],
+          [TownEconomy, initialEconomy],
+          [TownCrops, initialCrops],
           [TownStats, { ...initialStats }],
           [
             TownDemography,

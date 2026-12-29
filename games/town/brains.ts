@@ -119,6 +119,13 @@ import {
 } from "./social-system.js";
 import { hash32, hashString } from "./random.js";
 import {
+  conductShopping,
+  consumeDrink,
+  consumeMeal,
+  householdFoodUnits,
+  householdSize,
+} from "./economy.js";
+import {
   action,
   condition,
   selector,
@@ -251,33 +258,35 @@ export function buildRoutine(
     }
   }
 
-  // Errand window.
+  // Errand window: after work/school before dinner/social time, so early and
+  // late shifts and clear/overcast afternoons can still run errands.
   let shopStartMin: number | null = null;
   let shopEndMin: number | null = null;
+  const errandEnd = 17 * 60 + 45;
   if (roleDef.category === "worker") {
     if (shift !== null) {
-      const start = Math.max(15 * 60, shift.endMin + 5);
-      if (start + 20 < 17 * 60 + 30) {
+      const start = Math.max(10 * 60, shift.endMin + 5);
+      if (start + 20 < errandEnd) {
         shopStartMin = start;
-        shopEndMin = 17 * 60 + 30;
+        shopEndMin = errandEnd;
       }
     } else {
       shopStartMin = 10 * 60 + 30;
-      shopEndMin = 16 * 60;
+      shopEndMin = errandEnd;
     }
   } else if (roleDef.category === "retiree") {
     shopStartMin = 10 * 60;
-    shopEndMin = 16 * 60;
+    shopEndMin = errandEnd;
   } else if (roleDef.category === "student") {
     if (school !== null) {
-      const start = Math.max(15 * 60, school.endMin + 10);
-      if (start + 20 < 17 * 60 + 30) {
+      const start = Math.max(10 * 60, school.endMin + 10);
+      if (start + 20 < errandEnd) {
         shopStartMin = start;
-        shopEndMin = 17 * 60 + 30;
+        shopEndMin = errandEnd;
       }
     } else {
       shopStartMin = 10 * 60;
-      shopEndMin = 16 * 60;
+      shopEndMin = errandEnd;
     }
   }
 
@@ -861,6 +870,7 @@ function eatAtPlace(
     else if (goal === "lunch") ctx.motion.lastLunchDay = ctx.day;
     else if (goal === "dinner") ctx.motion.lastDinnerDay = ctx.day;
   }
+  const mealEconomy = consumeMeal(ctx.world, ctx.sim, ctx.eid, ctx.info, placeId);
   const needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
     hunger: ctx.needs.hunger + restore,
     thirst: ctx.needs.thirst + EAT_THIRST_RESTORE,
@@ -877,6 +887,9 @@ function eatAtPlace(
       social: updatedNeeds.social + 4,
     });
     ctx.emotions = nudgeEmotions(ctx.world, ctx.eid, ctx.emotions, { joy: 6, sadness: -2 });
+  }
+  if (mealEconomy.paid > 0) {
+    ctx.emotions = nudgeEmotions(ctx.world, ctx.eid, ctx.emotions, { joy: 2, sadness: -1 });
   }
   ctx.needs = updatedNeeds;
   startBusy(ctx, "eating", EAT_DURATION_TICKS);
@@ -908,6 +921,9 @@ const actionUrgentDrink: BtNode<ResidentBrainContext> = action("drink", (ctx) =>
   const { status, place: arrived } = travelToPlace(ctx, placeId, "drink", "drinking");
   if (status === "unreachable" || arrived === null) return "failure";
   if (status === "moving") return "running";
+  if (placeId === "tavern") {
+    consumeDrink(ctx.world, ctx.sim, ctx.eid, ctx.info, placeId);
+  }
   const needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
     thirst: ctx.needs.thirst + DRINK_RESTORE,
     ...(placeId === "tavern" ? { social: ctx.needs.social + 3 } : {}),
@@ -1021,6 +1037,7 @@ const actionLunch: BtNode<ResidentBrainContext> = action("lunch", (ctx) => {
   if (status === "unreachable" || place === null) return "failure";
   if (status === "moving") return "running";
   ctx.motion.lastLunchDay = ctx.day;
+  consumeMeal(ctx.world, ctx.sim, ctx.eid, ctx.info, ctx.info.homeId);
   ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
     hunger: ctx.needs.hunger + EAT_RESTORE_PACKED,
   });
@@ -1047,15 +1064,41 @@ const actionDinner: BtNode<ResidentBrainContext> = action("dinner", (ctx) => {
 });
 
 const actionShop: BtNode<ResidentBrainContext> = action("errands", (ctx) => {
-  const index =
-    hash32(ctx.sim.seed, residentHash(ctx), ctx.day, 441) % 4;
-  const candidates = ["shop", "market", "bakery", "tailor"] as const;
-  let placeId: string = candidates[index]!;
+  let placeId: string;
+  const householdFood = householdFoodUnits(ctx.world, ctx.info.homeId);
+  const homeMembers = householdSize(ctx.world, ctx.info.homeId);
+  if (householdFood < homeMembers * 3.5) {
+    // Low pantry: prioritize grocery venues (shop/market) over tailor/bakery.
+    placeId = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, 442) % 2 === 0 ? "shop" : "market";
+  } else {
+    const index = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, 441) % 4;
+    const candidates = ["shop", "market", "bakery", "tailor"] as const;
+    placeId = candidates[index]!;
+  }
   if (!getSimPlace(ctx.sim, placeId)) placeId = "shop";
   const { status, place } = travelToPlace(ctx, placeId, "shop", "shopping");
   if (status === "unreachable" || place === null) return "failure";
   if (status === "moving") return "running";
   ctx.motion.lastShopDay = ctx.day;
+  const shopping = conductShopping(ctx.world, ctx.sim, ctx.eid, ctx.info, placeId, ctx.day);
+  if (shopping.major !== null) {
+    ctx.emotions = nudgeEmotions(ctx.world, ctx.eid, ctx.emotions, { joy: 2 });
+    emitEvent(
+      ctx,
+      "purchase",
+      240,
+      shopping.major === "clothes"
+        ? `${ctx.info.name} bought new clothes at ${place.name}.`
+        : `${ctx.info.name} bought furniture at ${place.name}.`,
+      {
+        residentId: ctx.info.id,
+        residentName: ctx.info.name,
+        placeId,
+        item: shopping.major,
+        spent: shopping.totalSpent,
+      },
+    );
+  }
   startBusy(ctx, "shopping", SHOP_DURATION_TICKS);
   return "running";
 });
@@ -1342,7 +1385,7 @@ export function shouldShop(ctx: ResidentBrainContext): boolean {
   if (ctx.emotions.anger >= RESIDENT_ANGER_AVOID_SOCIAL_THRESHOLD) return false;
   if (minute < routine.shopStartMin || minute >= routine.shopEndMin) return false;
   if (ctx.motion.lastShopDay === ctx.day) return false;
-  const chance = ctx.preferences.trait === "diligent" ? 0.45 : SHOP_CHANCE_PER_DAY;
+  const chance = ctx.preferences.trait === "diligent" ? 0.9 : SHOP_CHANCE_PER_DAY;
   return hashRoll(ctx, 601) < chance;
 }
 
@@ -1460,9 +1503,13 @@ export function runAiDirective(ctx: ResidentBrainContext): void {
       const key = `${directive.issuedTick}:eat`;
       if (ctx.motion.aiAppliedKey !== key) {
         ctx.motion.aiAppliedKey = key;
+        const mealEconomy = consumeMeal(ctx.world, ctx.sim, ctx.eid, ctx.info, placeId);
         ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
           hunger: ctx.needs.hunger + 45,
         });
+        if (mealEconomy.paid > 0) {
+          ctx.emotions = nudgeEmotions(ctx.world, ctx.eid, ctx.emotions, { joy: 2 });
+        }
         startBusy(ctx, "eating", EAT_DURATION_TICKS);
         incrementMeals(ctx);
         recordMealEvent(ctx, "eat", place.name);

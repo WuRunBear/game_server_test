@@ -4,7 +4,7 @@
  * Code-first: roles, names, schedules, species, timings and the content event
  * payload all live in TypeScript. Nothing here touches the world or env.
  */
-import { hash32 } from "./random.js";
+import { hash32, hashString } from "./random.js";
 
 // ---------------------------------------------------------------------------
 // Tile / biome display metadata (shared by map payload and content payload)
@@ -1775,7 +1775,7 @@ export const REST_RESTORE = 10; // via RESTING_ENERGY_BONUS over 40 ticks
 
 export const LUNCH_OUT_MAX_TILES = 8; // nearest food place within this distance of work
 export const LUNCH_OUT_CHANCE = 0.4;
-export const SHOP_CHANCE_PER_DAY = 1 / 3;
+export const SHOP_CHANCE_PER_DAY = 0.85;
 export const TAVERN_DINNER_BONUS = 0.15;
 
 export const SOCIAL_EVENT_COOLDOWN_TICKS = 400;
@@ -1794,6 +1794,272 @@ export const RESTOCK_MAX_DOMESTIC_PER_DAY = 2;
 export const ANIMAL_PREY_FOR_FLEE: readonly AnimalSpecies[] = ["fox", "wolf"];
 
 export const TOWN_RESTOCK_CHECK_EVERY_TICKS = 1;
+
+// ---------------------------------------------------------------------------
+// Economy: goods, crops, production recipes, wages (roadmap 2.1)
+// ---------------------------------------------------------------------------
+
+/** Tradeable/consumable goods (code-first definitions; no JSON content). */
+export type GoodId =
+  | "grain"
+  | "flour"
+  | "vegetables"
+  | "eggs"
+  | "milk"
+  | "wool"
+  | "fish"
+  | "bread"
+  | "meal"
+  | "ale"
+  | "cloth"
+  | "clothes"
+  | "timber"
+  | "furniture";
+
+export const GOOD_IDS: readonly GoodId[] = [
+  "grain",
+  "flour",
+  "vegetables",
+  "eggs",
+  "milk",
+  "wool",
+  "fish",
+  "bread",
+  "meal",
+  "ale",
+  "cloth",
+  "clothes",
+  "timber",
+  "furniture",
+];
+
+export interface GoodDef {
+  id: GoodId;
+  label: string;
+  zh: string;
+  /** Retail reference price in integer coins (bounds scale from this). */
+  basePrice: number;
+  /** Target town stock at the default 50-resident scale (scaled by population). */
+  targetStock: number;
+  /** True for food/serving goods that can satisfy a home meal. */
+  food: boolean;
+}
+
+export const GOOD_DEFS: Readonly<Record<GoodId, GoodDef>> = {
+  grain: { id: "grain", label: "Grain", zh: "谷物", basePrice: 2, targetStock: 24, food: true },
+  flour: { id: "flour", label: "Flour", zh: "面粉", basePrice: 2, targetStock: 12, food: true },
+  vegetables: { id: "vegetables", label: "Vegetables", zh: "蔬菜", basePrice: 2, targetStock: 24, food: true },
+  eggs: { id: "eggs", label: "Eggs", zh: "鸡蛋", basePrice: 2, targetStock: 16, food: true },
+  milk: { id: "milk", label: "Milk", zh: "牛奶", basePrice: 2, targetStock: 16, food: true },
+  wool: { id: "wool", label: "Wool", zh: "羊毛", basePrice: 2, targetStock: 14, food: false },
+  fish: { id: "fish", label: "Fish", zh: "鱼", basePrice: 2, targetStock: 16, food: true },
+  bread: { id: "bread", label: "Bread", zh: "面包", basePrice: 2, targetStock: 18, food: true },
+  meal: { id: "meal", label: "Cooked Meal", zh: "餐食", basePrice: 3, targetStock: 16, food: true },
+  ale: { id: "ale", label: "Ale", zh: "麦酒", basePrice: 3, targetStock: 12, food: false },
+  cloth: { id: "cloth", label: "Cloth", zh: "布匹", basePrice: 3, targetStock: 10, food: false },
+  clothes: { id: "clothes", label: "Clothes", zh: "衣物", basePrice: 6, targetStock: 5, food: false },
+  timber: { id: "timber", label: "Timber", zh: "木材", basePrice: 2, targetStock: 12, food: false },
+  furniture: { id: "furniture", label: "Furniture", zh: "家具", basePrice: 8, targetStock: 3, food: false },
+};
+
+/** Preferred order when a household meal is taken from the shared pantry. */
+export const FOOD_GOODS: readonly GoodId[] = [
+  "meal",
+  "bread",
+  "fish",
+  "vegetables",
+  "eggs",
+  "milk",
+  "grain",
+  "flour",
+];
+
+/** Goods bought on grocery errands (shop/market/bakery). */
+export const GROCERY_GOODS: readonly GoodId[] = [
+  "bread",
+  "vegetables",
+  "eggs",
+  "milk",
+  "fish",
+  "grain",
+];
+
+/** Goods the central market imports from the external caravan when short. */
+export const IMPORTABLE_GOODS: readonly GoodId[] = [
+  "grain",
+  "vegetables",
+  "eggs",
+  "milk",
+  "wool",
+  "fish",
+  "bread",
+  "timber",
+];
+
+/** Daily full-attendance base wage per role (integer coins). */
+export const ROLE_DAILY_WAGE: Readonly<Record<ResidentRole, number>> = {
+  farmer: 9,
+  baker: 10,
+  fisher: 9,
+  shopkeeper: 10,
+  merchant: 10,
+  tavern_keeper: 10,
+  guard: 9,
+  doctor: 11,
+  teacher: 10,
+  carpenter: 9,
+  smith: 10,
+  clerk: 9,
+  tailor: 9,
+  stablehand: 9,
+  student: 0,
+  child: 0,
+  retiree: 0,
+};
+
+/** Private (self-financing) workplaces; all other worker roles are civic/treasury. */
+export const PRIVATE_WORKPLACES: readonly string[] = [
+  "farm-field",
+  "stable",
+  "riverbank",
+  "bakery",
+  "tavern",
+  "market",
+  "shop",
+  "tailor",
+  "carpentry",
+];
+
+export function isPublicRole(role: ResidentRole): boolean {
+  return ROLE_DEFS[role].category === "worker" && !PRIVATE_WORKPLACES.includes(ROLE_DEFS[role].workplaceId ?? "");
+}
+
+export function isPrivateWorkplace(workplaceId: string | null): boolean {
+  return workplaceId !== null && PRIVATE_WORKPLACES.includes(workplaceId);
+}
+
+/** Deterministic founder starting wallet by role/age (no wallets for newborns). */
+export function initialResidentWallet(
+  seed: number,
+  info: Pick<{ id: string; role: ResidentRole; ageGroup: AgeGroup }, "id" | "role" | "ageGroup">,
+): number {
+  const h = hashString(info.id);
+  if (info.role === "child" || info.ageGroup === "child") return 2 + (hash32(seed, h, 0xe0) % 3);
+  if (info.role === "student" || info.ageGroup === "teen") return 5 + (hash32(seed, h, 0xe1) % 4);
+  if (info.role === "retiree" || info.ageGroup === "elder") return 22 + (hash32(seed, h, 0xe2) % 7);
+  return 12 + (hash32(seed, h, 0xe3) % 9);
+}
+
+export type CropKind = "wheat" | "vegetables";
+export const CROP_KINDS: readonly CropKind[] = ["wheat", "vegetables"];
+export type CropStage = "fallow" | "growing" | "ripe";
+
+export interface CropDef {
+  id: CropKind;
+  label: string;
+  zh: string;
+  good: GoodId;
+  /** Days at neutral weather/season to reach ripe (100 growth). */
+  growDays: number;
+  /** Base harvest yield per plot at full health/skill. */
+  baseYield: number;
+}
+
+export const CROP_DEFS: Readonly<Record<CropKind, CropDef>> = {
+  wheat: { id: "wheat", label: "Wheat", zh: "小麦", good: "grain", growDays: 4, baseYield: 22 },
+  vegetables: { id: "vegetables", label: "Vegetables", zh: "蔬菜", good: "vegetables", growDays: 5, baseYield: 20 },
+};
+
+export interface ProductionRecipeDef {
+  id: string;
+  label: string;
+  inputs: Partial<Record<GoodId, number>>;
+  outputs: Partial<Record<GoodId, number>>;
+  /** Production batches per unit of full-attendance labor (before skill factor). */
+  batchesPerLabor: number;
+}
+
+/**
+ * Code-first workplace recipes. `farm-field` (crops), `market` and `shop`
+ * (commerce) intentionally have no transform recipes.
+ */
+export const WORKPLACE_RECIPES: Readonly<Record<string, readonly ProductionRecipeDef[]>> = {
+  stable: [
+    {
+      id: "livestock",
+      label: "Livestock produce",
+      inputs: { grain: 1 },
+      outputs: { eggs: 5, milk: 4, wool: 3 },
+      batchesPerLabor: 6,
+    },
+  ],
+  riverbank: [
+    {
+      id: "fishing",
+      label: "Fishing",
+      inputs: {},
+      outputs: { fish: 8 },
+      batchesPerLabor: 5,
+    },
+  ],
+  bakery: [
+    {
+      id: "mill",
+      label: "Mill grain to flour",
+      inputs: { grain: 2 },
+      outputs: { flour: 2 },
+      batchesPerLabor: 4,
+    },
+    {
+      id: "bake",
+      label: "Bake flour to bread",
+      inputs: { flour: 2 },
+      outputs: { bread: 4 },
+      batchesPerLabor: 4,
+    },
+  ],
+  tavern: [
+    {
+      id: "cook",
+      label: "Cook meals",
+      inputs: { vegetables: 2, grain: 1, eggs: 1 },
+      outputs: { meal: 5 },
+      batchesPerLabor: 2.5,
+    },
+    {
+      id: "brew",
+      label: "Brew ale",
+      inputs: { grain: 2 },
+      outputs: { ale: 4 },
+      batchesPerLabor: 0.5,
+    },
+  ],
+  tailor: [
+    {
+      id: "weave",
+      label: "Weave cloth",
+      inputs: { wool: 2 },
+      outputs: { cloth: 2 },
+      batchesPerLabor: 2,
+    },
+    {
+      id: "sew",
+      label: "Sew clothes",
+      inputs: { cloth: 2 },
+      outputs: { clothes: 1 },
+      batchesPerLabor: 2.5,
+    },
+  ],
+  carpentry: [
+    {
+      id: "furniture",
+      label: "Craft furniture",
+      inputs: { timber: 2 },
+      outputs: { furniture: 1 },
+      batchesPerLabor: 1.2,
+    },
+  ],
+};
 
 // ---------------------------------------------------------------------------
 // Command catalog / content payload
@@ -1912,6 +2178,19 @@ export function buildTownContentPayload(
     animalPreferenceRests: [...ANIMAL_REST_PREFERENCES],
     animalActivityCycles: [...ANIMAL_ACTIVITY_CYCLES],
     weatherKinds: [...WEATHER_KINDS],
+    goods: GOOD_IDS.map((id) => ({ ...GOOD_DEFS[id] })),
+    crops: CROP_KINDS.map((id) => ({ ...CROP_DEFS[id] })),
+    privateWorkplaces: [...PRIVATE_WORKPLACES],
+    recipes: Object.entries(WORKPLACE_RECIPES).map(([workplaceId, list]) => ({
+      workplaceId,
+      recipes: list.map((recipe) => ({
+        id: recipe.id,
+        label: recipe.label,
+        inputs: { ...recipe.inputs },
+        outputs: { ...recipe.outputs },
+        batchesPerLabor: recipe.batchesPerLabor,
+      })),
+    })),
     phases: ["night", "dawn", "day", "dusk"],
     places: places.map((p) => ({
       id: p.id,
