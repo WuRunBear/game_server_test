@@ -67,7 +67,7 @@ test("a committed walk survives restart and races a human through the same clear
   assert(halfway.ecology.cells[529]![2] > 0);
 });
 
-test("outpost v1 to v3 accept ecology v4 through v8 without losing a walk or inventing voles or runoff", () => {
+test("outpost v1 to v4 accept ecology v4 through v8 without losing a walk or inventing voles, food or runoff", () => {
   const game = start();
   assert(game.submit(0, east));
   game.advanceEmpty(0, 220);
@@ -90,7 +90,8 @@ test("outpost v1 to v3 accept ecology v4 through v8 without losing a walk or inv
   game.advanceEmpty(220, CYCLE);
   for (const ecology of [legacy, soil, reserves, web, saved.ecology]) {
     const legacyPost = { version: 1, ranger: saved.ranger, ecology };
-    for (const record of [legacyPost, { ...legacyPost, version: 2, cooperation: saved.cooperation }, { ...saved, ecology }]) {
+    const partners = { ...legacyPost, version: 2, cooperation: saved.cooperation };
+    for (const record of [legacyPost, partners, { ...partners, version: 3, camp: saved.camp }, { ...saved, ecology }]) {
       const resumed = start(220, record);
       assert.deepEqual(resumed.save(), ecology.version >= 7 ? saved : older);
       resumed.advanceEmpty(220, CYCLE);
@@ -201,7 +202,7 @@ test("reject damaged outpost records and impossible plans without replacing the 
   const saved = start().save();
   const invalid = (changes: object, tick = 0) =>
     assert.throws(() => start(tick, { ...saved, ranger: { ...saved.ranger, ...changes } }), /ranger|outpost/);
-  for (const bad of [null, {}, saved.ecology, { ...saved, version: 4 }, { ...saved, ecology: null },
+  for (const bad of [null, {}, saved.ecology, { ...saved, version: 5 }, { ...saved, ecology: null },
     { ...saved, ranger: null }, { ...saved, ecology: { ...saved.ecology, seed: 0 } }]) {
     assert.throws(() => start(0, bad as OutpostSave));
   }

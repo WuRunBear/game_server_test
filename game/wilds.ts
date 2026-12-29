@@ -36,6 +36,7 @@ export function createWilds(cols = 32) {
       return {
         viewRadius: 240,
         workSite,
+        gather: ecology.gather,
         recycle: ecology.recycle,
         grassAt: (i: number) => ecology.cell(i)[2],
         burning: (i: number) => ecology.woodland(i).burnAge === 1,

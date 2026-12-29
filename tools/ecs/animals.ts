@@ -1,4 +1,4 @@
-import { digest, digestibleEnergy } from "../../game/consumers.js";
+import { digestibleEnergy, plantMeal, preyMeal } from "../../game/consumers.js";
 import { draw } from "../../game/environment.js";
 import { catchChance, divideFood } from "../../game/foraging.js";
 import { MAX_LITTER } from "../../game/soil.js";
@@ -88,12 +88,10 @@ export function createFeeding(input: FeedingSave, backend: Backend = "ecs") {
     const due: number[] = [];
     for (const eid of select()) {
       const a = bodies[eid]!, { count, body } = a;
-      const cost = count * body.upkeep, grass = rations[eid] ?? 0;
-      const meal = digest(a, { energy: grass * 14, nutrients: grass },
-        { energy: count * body.energy, nutrients: count * body.nutrients }, cost);
+      const meal = plantMeal(a, body, count, rations[eid] ?? 0);
       deposit(a.cell, meal.waste, stats);
       stats.spent += meal.spent;
-      if (hunters[eid] !== undefined) due[eid] = cost - meal.spent;
+      if (hunters[eid] !== undefined) due[eid] = meal.due;
       else starve(eid, stats);
     }
     return due;
@@ -123,7 +121,7 @@ export function createFeeding(input: FeedingSave, backend: Backend = "ecs") {
         v.count--;
         v.energy -= energy;
         v.nutrients -= nutrients;
-        const meal = digest(a, { energy: digestibleEnergy(energy), nutrients }, a.body, due[eid]!, 0.5);
+        const meal = preyMeal(a, a.body, { energy, nutrients }, due[eid]!);
         deposit(a.cell, meal.waste, stats);
         stats.spent += meal.spent;
         stats.kills++;

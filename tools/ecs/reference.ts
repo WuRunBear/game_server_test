@@ -24,11 +24,11 @@ function project(save: EcologySave, advance: boolean): FeedingSave {
     for (let i = 0; i < cells.length; i++) {
       if (!cells[i]![0]) continue;
       consumers.feed(i, seed, day);
-      for (const herd of consumers.grazers) herd.mortality(i, 0);
+      for (const herd of consumers.herds) herd.mortality(i, 0);
     }
   }
 
-  const { target } = huntingDiet(consumers.grazers);
+  const { target } = huntingDiet(consumers.sources);
   const hunters: Animal[] = [];
   for (const fox of save.foxes) {
     const { cell: i, id } = fox;
@@ -51,7 +51,7 @@ function project(save: EcologySave, advance: boolean): FeedingSave {
   // keep their positive island IDs, so their random draws remain unchanged.
   const animals: Animal[] = [];
   const sites = cells.map((cell, i) => {
-    for (const herd of consumers.grazers) {
+    for (const herd of consumers.herds) {
       const count = herd.countAt(i);
       if (!count) continue;
       const { kind, energy, nutrients, upkeep, grassRation, catchBase, catchPerAnimal, grassDivisor } = herd.traits;

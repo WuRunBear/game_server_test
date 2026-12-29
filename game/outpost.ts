@@ -4,16 +4,16 @@ import { MIN_GRASS, type EcologySave } from "./ecology.js";
 import { CYCLE } from "./environment.js";
 import type { SoilDiagnostics } from "./soil.js";
 import { bounded, fields } from "./survival.js";
-import { createCamp, restedEnergy, STAMINA, type CampSave } from "./thatch.js";
+import { createCamp, fedEnergy, restedEnergy, STAMINA, type CampSave } from "./thatch.js";
 import { CELL, wilds } from "./wilds.js";
 
 const DECIDE = 200, WALK = 40, FINISH = DECIDE + WALK, BUILD = 600;
-const results = ["none", "rested", "ok", "depleted", "fled", "trapped", "pile_full"] as const;
+const results = ["none", "rested", "ok", "depleted", "fled", "trapped", "pile_full", "ate", "missed_meal"] as const;
 
 interface Ranger {
   cell: number; // Last settled cell. Position en route is derived from the clock.
   energy: number;
-  plan: number | "rest" | { restAt: number } | null;
+  plan: number | "rest" | { restAt: number } | { eatAt: number } | null;
   last: typeof results[number];
 }
 
@@ -26,9 +26,13 @@ interface PartnerSave extends Omit<OriginalSave, "version"> {
   version: 2;
   cooperation: CooperationSave;
 }
-export interface OutpostSave extends Omit<PartnerSave, "version"> {
+interface ShelterSave extends Omit<PartnerSave, "version"> {
   version: 3;
   camp: CampSave;
+}
+export interface OutpostSave extends Omit<ShelterSave, "version"> {
+  version: 4;
+  greens: number[];
 }
 
 function copyRanger(r: Ranger): Ranger {
@@ -41,9 +45,10 @@ function center(i: number): PlayerView {
 }
 
 function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scenario["create"]>[0], soilStats?: SoilDiagnostics) {
-  const data = saved as OriginalSave | PartnerSave | OutpostSave | undefined;
+  const data = saved as OriginalSave | PartnerSave | ShelterSave | OutpostSave | undefined;
   if (data !== undefined && (!fields(data, "version", "ecology", "ranger", ...(data?.version === 1 ? [] : ["cooperation"]),
-      ...(data?.version === 3 ? ["camp"] : [])) || ![1, 2, 3].includes(data.version) ||
+      ...(data?.version === 3 || data?.version === 4 ? ["camp"] : []), ...(data?.version === 4 ? ["greens"] : [])) ||
+      ![1, 2, 3, 4].includes(data.version) ||
       (data.version !== 1 && !data.cooperation) ||
       ![4, 5, 6, 7, 8].includes(data.ecology?.version) || !fields(data.ranger, "cell", "energy", "plan", "last"))) {
     throw new Error("Invalid outpost save");
@@ -66,22 +71,30 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
   }
 
   const land = (i: number) => bounded(i, 0, cols * cols - 1) && base.personal("ranger-1", center(i)).terrain === "land";
-  if (data?.version === 3) camp.restore(data.camp, playerIds, day(), i => land(i) && !base.burning(i));
+  const usable = (i: number) => land(i) && !base.burning(i);
+  const hasCamp = data?.version === 3 || data?.version === 4;
+  if (hasCamp) camp.restore(data.camp, playerIds, day(), usable);
+  if (data?.version === 4) camp.restoreGreens(data.greens, usable);
   if (!land(ranger.cell) || !bounded(ranger.energy, 0, STAMINA) || !results.includes(ranger.last) ||
-      (data?.version !== 3 && ranger.last === "pile_full")) {
+      (!hasCamp && ranger.last === "pile_full") ||
+      (data?.version !== 4 && (ranger.last === "ate" || ranger.last === "missed_meal"))) {
     throw new Error("Invalid ranger");
   }
   let escape = phase() < FINISH ? escapeRoute() : undefined;
   const plan = ranger.plan;
-  // The player may have cut the grass after a valid order. Check grass again on arrival.
+  // Players can take grass or food while the ranger walks. Only the destination
+  // must still be reachable on load. Recheck consumable stocks on arrival.
   if (phase() >= FINISH || escape !== undefined) {
     if (plan !== null) throw new Error("Unexpected ranger plan");
   } else if (plan === null) {
     if (phase() >= DECIDE) throw new Error("Missing ranger plan");
   } else if (typeof plan === "object") {
-    if (data?.version !== 3 || !fields(plan, "restAt") || phase() < DECIDE || ranger.energy || plan.restAt === ranger.cell ||
-        !camp.thatch(plan.restAt) || !local().some(h => h.id === "h" + plan.restAt)) {
-      throw new Error("Invalid ranger shelter");
+    const eating = "eatAt" in plan;
+    const target = eating ? plan.eatAt : plan.restAt;
+    const validPlan = eating ? data?.version === 4 && fields(plan, "eatAt")
+      : hasCamp && fields(plan, "restAt") && target !== ranger.cell && camp.thatch(target);
+    if (!validPlan || phase() < DECIDE || ranger.energy || !usable(target) || !local().some(h => h.id === "h" + target)) {
+      throw new Error("Invalid ranger destination");
     }
   } else if (plan !== "rest" && (!ranger.energy || !Number.isSafeInteger(plan) ||
       !local().some(h => h.id === "h" + plan && h.burnAge !== 1))) {
@@ -128,7 +141,8 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
 
   function position() {
     const from = center(ranger.cell);
-    const target = escape ?? (ranger.plan && typeof ranger.plan === "object" ? ranger.plan.restAt : ranger.plan);
+    const plan = ranger.plan;
+    const target = escape ?? (plan && typeof plan === "object" ? ("eatAt" in plan ? plan.eatAt : plan.restAt) : plan);
     if (typeof target !== "number") return from;
     const to = center(target);
     const t = Math.max(0, Math.min(1, (phase() - (escape === undefined ? DECIDE : 0)) / WALK));
@@ -153,9 +167,11 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
       return cooperation.propose(player.id, Number(action.target.slice(1)));
     }
     if (action.name === "rake") return base.act(now, player, action);
-    if (!["clear", "take", "drop", "build", "rest"].includes(action.name)) return "invalid_action";
+    if (!["clear", "take", "drop", "build", "rest", "forage", "eat"].includes(action.name)) return "invalid_action";
     const i = base.workSite(player, action);
     if (typeof i !== "number") return i;
+    if (action.name === "forage") return camp.forage(i, player.id, () => base.gather(i));
+    if (action.name === "eat") return camp.eat(i, player.id, base.recycle);
     if (action.name !== "clear") return camp.act(day(), player.id, i, action.name);
     const code = cut(now, player, i, player.id);
     if (code === "ok" && visible) cooperation.witnessed(player.id, "h" + i);
@@ -179,7 +195,10 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
   function localPlan(): Ranger["plan"] {
     if (!ranger.energy) {
       const roof = shelter();
-      return roof === undefined || roof === ranger.cell ? "rest" : { restAt: roof };
+      if (roof !== undefined) return roof === ranger.cell ? "rest" : { restAt: roof };
+      if (camp.greens(ranger.cell)) return { eatAt: ranger.cell };
+      const meal = local().find(h => camp.greens(Number(h.id.slice(1))));
+      return meal ? { eatAt: Number(meal.id.slice(1)) } : "rest";
     }
     const options = choices().sort((a, b) => (b.grass - b.moisture) - (a.grass - a.moisture));
     let best = options[0];
@@ -204,6 +223,11 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
       ranger.cell = ranger.plan;
       ranger.energy--;
       ranger.last = code;
+    } else if (ranger.plan && typeof ranger.plan === "object" && "eatAt" in ranger.plan) {
+      ranger.cell = ranger.plan.eatAt;
+      const ate = camp.consume(ranger.cell, base.recycle);
+      ranger.energy = ate ? fedEnergy(ranger.energy) : restedEnergy(ranger.energy, !!camp.thatch(ranger.cell));
+      ranger.last = ate ? "ate" : "missed_meal";
     } else {
       if (ranger.plan && typeof ranger.plan === "object") ranger.cell = ranger.plan.restAt;
       ranger.energy = restedEnergy(ranger.energy, !!camp.thatch(ranger.cell));
@@ -242,12 +266,17 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
     if (phase() < DECIDE) return "watching";
     if (phase() >= FINISH) return "idle";
     if (ranger.plan === "rest") return "resting";
+    if (ranger.plan && typeof ranger.plan === "object" && "eatAt" in ranger.plan &&
+        ranger.plan.eatAt === ranger.cell) return "waiting";
     return ranger.plan === ranger.cell ? "working" : "walking";
   }
 
   function nearby(observer: PlayerView, radius: number) {
     const rows: EntityView[] = base.nearby(observer, radius)
-      .map(h => ({ ...h, ...camp.at(Number(h.id.slice(1))) }));
+      .map(h => {
+        const i = Number(h.id.slice(1));
+        return { ...h, ...camp.at(i), greens: camp.greens(i) };
+      });
     const here = position();
     if (Math.hypot(here.x - observer.x, here.y - observer.y) <= radius) {
       const body = { ...here, kind: "ranger", activity: activity(), last: ranger.last };
@@ -257,8 +286,8 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
   }
 
   return { ...base, act, personal, observe, submit, nearby, step: (next: number) => advanceEmpty(tick, next), advanceEmpty,
-    save: (): OutpostSave => ({ version: 3, ecology: base.save(), ranger: copyRanger(ranger),
-      cooperation: cooperation.save(), camp: camp.save() }) };
+    save: (): OutpostSave => ({ version: 4, ecology: base.save(), ranger: copyRanger(ranger),
+      cooperation: cooperation.save(), camp: camp.save(), greens: camp.saveGreens() }) };
 }
 
 export const outpost = { id: "outpost", size: wilds.size, create } satisfies Scenario;

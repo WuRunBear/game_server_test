@@ -47,6 +47,57 @@ function shareHarvest() {
   }
 }
 
+// Take the building supplies elsewhere on the first three shifts. The same
+// tired ranger will then see a meal one step away, with no nearby shelter.
+function shareGreens() {
+  const world = new World("outpost", undefined, outpost);
+  const { playerId, token } = world.connect();
+  const state = (w: World) => w.save().game!.state as OutpostSave;
+  let seq = 0;
+  function work(cell: number, name: string) {
+    const target = "h" + cell;
+    const x = (cell % 32 + 0.5) * 100, y = (Math.floor(cell / 32) + 0.5) * 100;
+    for (let n = 0; n < 80; n++) {
+      if ((world.personal(playerId) as { cellId: string }).cellId === target) break;
+      assert(world.move(playerId, { seq: ++seq, toward: true, x, y }));
+      world.step();
+    }
+    assert.equal(world.act(playerId, { seq: ++seq, name, target }).code, "ok");
+  }
+  for (let day = 0; day < 3; day++) {
+    while (world.snapshot().tick < day * CYCLE + 240) world.step();
+    const { cell } = state(world).ranger;
+    work(cell, "take");
+    work(cell + 1, "drop");
+  }
+  while (world.snapshot().tick < 3 * CYCLE) world.step();
+  work(433, "forage");
+  for (let n = 0; n < 220; n++) world.step();
+  const halfway = world.save();
+  assert.deepEqual(state(world).ranger.plan, { eatAt: 433 });
+  console.log("前三天玩家把草料移到东邻格。第 3 天在 h433 采一份野菜，巡林员从 h432 走到半途。");
+  for (const take of [false, true]) {
+    const trial = new World("outpost", halfway, outpost);
+    trial.connect(token);
+    if (take) assert.equal(trial.act(playerId, { seq: 1, name: "eat", target: "h433" }).code, "ok");
+    trial.disconnect(playerId);
+    const saved = trial.save();
+    const resumed = new World("outpost", JSON.parse(JSON.stringify(saved)), outpost);
+    resumed.advanceEmpty(20);
+    const { ranger, greens } = state(resumed);
+    assert.equal(ranger.last, take ? "missed_meal" : "ate");
+    assert.equal(greens.length, 0);
+    resumed.advanceEmpty(2 * CYCLE);
+    const shift = state(resumed).ranger;
+    resumed.advanceEmpty(5 * CYCLE - 240);
+    trial.advanceEmpty(10 * CYCLE - saved.tick);
+    assert.deepEqual(resumed.save(), trial.save());
+    console.log("%s，巡林员到场后体力 %d，第 5 天在 h%d %s，第 10 天 h433 草量 %d。",
+      take ? "玩家先吃" : "留给巡林员", ranger.energy, shift.cell, shift.last === "ok" ? "割草" : "休息",
+      state(resumed).ecology.cells[433]![2]);
+  }
+}
+
 function compare(worldId: string) {
   const context = { worldId, tick: 0, playerIds: [] };
   const control = wilds.create(context);
@@ -105,5 +156,6 @@ function compare(worldId: string) {
 
 console.log("仅使用本地规则和固定策略，不调用模型，不读写玩家存档。");
 shareHarvest();
+shareGreens();
 for (const id of ["outpost", "wilds", "survey-1"]) compare(id);
 console.log("\n已核对每日降雨、休息组与无人岛的生态，以及重放后的完整存档。");

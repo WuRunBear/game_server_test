@@ -1,6 +1,6 @@
 import type { Cell } from "./habitat.js";
 import { draw } from "./environment.js";
-import { divideFood } from "./foraging.js";
+import { grazing } from "./foraging.js";
 import type { Soil, SoilDiagnostics } from "./soil.js";
 import { bounded } from "./survival.js";
 
@@ -26,13 +26,23 @@ export const digestibleEnergy = (energy: number) => Math.floor(energy * 7 / 10);
 
 // Both herds and individual hunters can meet today's costs from today's meal.
 // Unabsorbed nutrients stay at the feeding site. Unused energy cannot become soil fertility.
-export function digest(body: Body, meal: Body, capacity: Body, cost: number, nutrientFraction = 1) {
+function digest(body: Body, meal: Body, capacity: Body, cost: number, nutrientFraction = 1) {
   const gain = Math.min(meal.energy, capacity.energy + cost - body.energy);
   const spent = Math.min(cost, body.energy + gain);
   const kept = Math.min(capacity.nutrients - body.nutrients, Math.floor(meal.nutrients * nutrientFraction));
   body.energy += gain - spent;
   body.nutrients += kept;
-  return { gain, spent, waste: meal.nutrients - kept };
+  return { gain, spent, waste: meal.nutrients - kept, due: cost - spent };
+}
+
+// Pay upkeep once. An omnivore can carry just the unpaid part into a hunt.
+export function plantMeal(body: Body, perHead: Body & { upkeep: number }, count: number, grass: number) {
+  return digest(body, { nutrients: grass, energy: grass * 14 },
+    { nutrients: perHead.nutrients * count, energy: perHead.energy * count }, perHead.upkeep * count);
+}
+
+export function preyMeal(body: Body, capacity: Body, prey: Body, due: number) {
+  return digest(body, { nutrients: prey.nutrients, energy: digestibleEnergy(prey.energy) }, capacity, due, 0.5);
 }
 
 // A moving or dying subgroup takes its share once. Integer remainders stay with the source.
@@ -75,16 +85,17 @@ function createHerd(cells: Cell[], soil: Soil, traits: typeof rabbit | typeof vo
     energy[i] = reserve;
   }
 
-  function feed(i: number, eaten: number) {
+  function receive(i: number, eaten: number, displaced: number) {
     const count = countAt(i);
     if (!count) return;
     const herd = { nutrients: tissue[i]!, energy: energy[i]! };
-    const { gain, spent, waste } = digest(herd, { nutrients: eaten, energy: 14 * eaten },
-      { nutrients: traits.nutrients * count, energy: traits.energy * count }, traits.upkeep * count);
+    const { gain, spent, waste } = plantMeal(herd, traits, count, eaten);
     tissue[i] = herd.nutrients;
     energy[i] = herd.energy;
     soil.deposit(i, waste);
     if (stats) {
+      stats[`${kind}Displaced`] += displaced;
+      if (kind === "vole") stats.voleGrazed += eaten;
       stats[`${kind}Waste`] += waste;
       stats[`${kind}Intake`] += gain;
       stats[`${kind}Maintenance`] += spent;
@@ -153,8 +164,10 @@ function createHerd(cells: Cell[], soil: Soil, traits: typeof rabbit | typeof vo
     numbers[i] = bodies[i] = reserves[i] = 0;
   }
 
-  return { traits, countAt, feed, remove, mortality, breed, migrate, settle, energy, tissue,
+  const grazer = { ration: traits.grassRation, countAt, receive };
+  const prey = { traits, countAt, remove,
     mealEnergy: (i: number) => countAt(i) ? digestibleEnergy(Math.floor(energy[i]! / countAt(i))) : 0 };
+  return { traits, countAt, grazer, prey, mortality, breed, migrate, settle, energy, tissue };
 }
 
 export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, stats?: SoilDiagnostics,
@@ -173,37 +186,13 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
   const voles = createHerd(cells, soil, vole, counts,
     rodents && { nutrients: rodents.voleNutrients, energy: rodents.voleEnergy }, stats);
 
-  const grazers = [rabbits, voles] as const;
-  // Reuse the world's scratch space. Withdraw only once per site, then feed
-  // every herd, including those with an empty ration that still owe upkeep.
-  const claims = grazers.map(herd => ({ herd, demand: 0, share: 0 }));
-  function feed(i: number, seed: number, day: number) {
-    let demand = 0, hungry = 0;
-    for (const claim of claims) {
-      const { herd } = claim;
-      claim.demand = Math.ceil(herd.countAt(i) * herd.traits.grassRation);
-      claim.share = claim.demand;
-      demand += claim.demand;
-      if (claim.demand) hungry++;
-    }
-    if (!demand) return;
-    const eaten = soil.graze(i, demand);
-    if (eaten < demand) divideFood(claims, eaten, draw(seed ^ 0x7a13, day, i));
-    if (stats && hungry > 1 && eaten > 0 && eaten < demand) stats.contested++;
-    for (const { herd, demand: requested, share } of claims) {
-      if (!requested) continue;
-      herd.feed(i, share);
-      if (stats) {
-        stats[`${herd.traits.kind}Displaced`] += Math.min(requested, eaten) - share;
-        if (herd.traits.kind === "vole") stats.voleGrazed += share;
-      }
-    }
-  }
+  const herds = [rabbits, voles] as const;
+  const sources = [rabbits.prey, voles.prey] as const;
+  const feed = grazing([rabbits.grazer, voles.grazer], soil.graze, stats && (() => stats.contested++));
 
   function feedFox(i: number, fox: Body, cost: number, caught?: Prey) {
-    const prey = caught ? grazers.find(herd => herd.traits.kind === caught)!.remove(i, 1) : { nutrients: 0, energy: 0 };
-    const { gain, spent, waste } = digest(fox, { nutrients: prey.nutrients, energy: digestibleEnergy(prey.energy) },
-      { nutrients: FOX_CAPACITY, energy: 100 }, cost, 0.5);
+    const prey = caught ? sources.find(source => source.traits.kind === caught)!.remove(i, 1) : { nutrients: 0, energy: 0 };
+    const { gain, spent, waste } = preyMeal(fox, { nutrients: FOX_CAPACITY, energy: 100 }, prey, cost);
     soil.deposit(i, waste);
     if (stats) {
       stats.preyNutrients += prey.nutrients;
@@ -229,7 +218,7 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
   }
 
   return {
-    feed, rabbits, voles, grazers, feedFox, foxDeath,
+    feed, rabbits, voles, herds, sources, feedFox, foxDeath,
     at: (i: number) => ({ rabbitNutrients: rabbits.tissue[i]!, rabbitEnergy: rabbits.energy[i]!,
       voles: counts[i]!, voleNutrients: voles.tissue[i]!, voleEnergy: voles.energy[i]! }),
     save: (): HerdSave & VoleSave => ({ rabbitNutrients: Array.from(rabbits.tissue), rabbitEnergy: Array.from(rabbits.energy),

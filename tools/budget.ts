@@ -57,14 +57,14 @@ export function stores({ cells, nutrients, litter, rabbitNutrients, rabbitEnergy
 // Audit each pool independently so an accidental transfer cannot hide behind a balanced island total.
 export function audit(initial: ReturnType<typeof stores>, saved: EcologySave, stats: SoilDiagnostics) {
   const now = stores(saved);
-  const { deposited, leached, decomposed, absorbed, wilted, grazed, burntGrass, burntLitter,
+  const { deposited, leached, decomposed, absorbed, wilted, grazed, gathered, burntGrass, burntLitter,
     ash, fireLoss, cleared, raked, overflow, litterMoved, litterArrived, litterToSea,
     rabbitWaste, rabbitCarcasses, preyNutrients, foxWaste, foxCarcasses,
     rabbitIntake, rabbitMaintenance, rabbitBirthCost, rabbitDeathEnergy, preyEnergy,
     voleGrazed, voleWaste, voleCarcasses, volePreyNutrients, volePreyEnergy, voleFoxIntake,
     voleIntake, voleMaintenance, voleBirthCost, voleDeathEnergy,
     foxIntake, foxMaintenance, foxDeathEnergy } = stats;
-  assert.equal(now.grass, initial.grass + absorbed - wilted - grazed - burntGrass - cleared);
+  assert.equal(now.grass, initial.grass + absorbed - wilted - grazed - burntGrass - cleared - gathered);
   const residues = rabbitWaste + rabbitCarcasses + voleWaste + voleCarcasses + foxWaste + foxCarcasses;
   assert.equal(litterMoved, litterArrived + litterToSea);
   assert.equal(now.debris, initial.debris + wilted + residues + stats.returned - overflow - decomposed - burntLitter - raked
@@ -75,8 +75,8 @@ export function audit(initial: ReturnType<typeof stores>, saved: EcologySave, st
   assert.equal(now.rodents, initial.rodents + voleGrazed - voleWaste - voleCarcasses - volePreyNutrients);
   assert.equal(now.predators, initial.predators + preyNutrients - foxWaste - foxCarcasses);
   assert.equal(ash + fireLoss, burntGrass + burntLitter + stats.burntStructures);
-  const fromStructures = stats.returned + stats.burntStructures;
-  assert.equal(now.total, initial.total + deposited - leached - fireLoss - cleared - raked - overflow - litterToSea + fromStructures);
+  const fromCamp = stats.returned + stats.burntStructures;
+  assert.equal(now.total, initial.total + deposited - leached - fireLoss - cleared - gathered - raked - overflow - litterToSea + fromCamp);
   assert(rabbitIntake <= 14 * rabbitGrazed && voleIntake <= 14 * voleGrazed);
   assert(voleFoxIntake * 10 <= 7 * volePreyEnergy);
   assert((foxIntake - voleFoxIntake) * 10 <= 7 * (preyEnergy - volePreyEnergy));

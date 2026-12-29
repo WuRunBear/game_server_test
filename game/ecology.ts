@@ -3,6 +3,7 @@ import { groundCover, suitability, terrainOf, voleSuitability, waterDay, type Ce
 import { draw } from "./environment.js";
 import { createFoxes, type FoxDiagnostics, type FoxSave } from "./foxes.js";
 import { createForest, type ForestSave } from "./forest.js";
+import { GREENS } from "./foraging.js";
 import { createSoil, type SoilDiagnostics, type SoilSave } from "./soil.js";
 import { createConsumers, voleFounders, FOUNDER_NUTRIENTS, type HerdSave, type VoleSave } from "./consumers.js";
 
@@ -205,6 +206,13 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
   }
 
   return {
+    gather(i: number) {
+      const error = ground(i);
+      if (error) return error;
+      if (!soil.gather(i, GREENS)) return "depleted";
+      ratings[i] = rate(i);
+      return "ok";
+    },
     clear(i: number) {
       const error = ground(i);
       if (error) return error;

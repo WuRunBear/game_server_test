@@ -1,8 +1,10 @@
+import { GREENS } from "./foraging.js";
 import { bounded, fields } from "./survival.js";
 
 export const STAMINA = 3;
 export const ROOF = 30;
 const CARRY = 100, PILE = 200;
+type Recycle = (i: number, amount: number) => void;
 
 interface Site {
   cell: number;
@@ -26,10 +28,23 @@ export function restedEnergy(energy: number, sheltered: boolean) {
   return sheltered ? STAMINA : Math.min(STAMINA, energy + 1);
 }
 
-// A unit belongs to exactly one place: ground pile, carrier, roof or the ecology.
+export function fedEnergy(energy: number) {
+  return Math.min(STAMINA, energy + 2);
+}
+
+// A unit belongs to exactly one place: ground pile, meal, carrier, roof or the ecology.
 export function createCamp() {
   const sites = new Map<number, Site>();
   const workers = new Map<string, Worker>();
+  const meals = new Set<number>();
+
+  function restoreGreens(saved: number[], usable: (i: number) => boolean) {
+    if (!Array.isArray(saved) || new Set(saved).size !== saved.length) throw new Error("Invalid greens");
+    for (const i of saved) {
+      if (!Number.isSafeInteger(i) || i < 0 || meals.has(i) || !usable(i)) throw new Error("Invalid greens site");
+    }
+    for (const i of saved) meals.add(i);
+  }
 
   function restore(saved: CampSave, playerIds: readonly string[], day: number, usable: (i: number) => boolean) {
     const known = new Set(playerIds);
@@ -87,6 +102,34 @@ export function createCamp() {
     return "ok";
   }
 
+  function forage(i: number, playerId: string, gather: () => string) {
+    const w = worker(playerId);
+    if (!w.stamina) return "exhausted";
+    if (meals.has(i)) return "food_waiting";
+    const result = gather();
+    if (result !== "ok") return result;
+    meals.add(i);
+    w.stamina--;
+    workers.set(playerId, w);
+    return "ok";
+  }
+
+  // Players and residents consume the same serving. Only energy stays with the eater.
+  function consume(i: number, recycle: Recycle) {
+    if (!meals.delete(i)) return false;
+    recycle(i, GREENS);
+    return true;
+  }
+
+  function eat(i: number, playerId: string, recycle: Recycle) {
+    const w = worker(playerId);
+    if (w.stamina === STAMINA) return "not_tired";
+    if (!consume(i, recycle)) return "depleted";
+    w.stamina = fedEnergy(w.stamina);
+    workers.set(playerId, w);
+    return "ok";
+  }
+
   function act(day: number, playerId: string, i: number, name: string) {
     const w = worker(playerId);
     switch (name) {
@@ -120,14 +163,17 @@ export function createCamp() {
   }
 
   return {
-    restore, harvest, fits, build, act, thatch,
+    restore, harvest, fits, build, act, thatch, forage, consume, eat, restoreGreens,
+    greens: (i: number) => meals.has(i) ? 1 : 0,
+    saveGreens: () => [...meals].sort((a, b) => a - b),
     at: (i: number) => ({ cutGrass: pile(i), thatch: thatch(i) }),
     personal(playerId: string, day: number) {
       const { carrying, stamina, restDay } = worker(playerId);
       return { carrying, stamina, rested: restDay === day };
     },
-    // Loose grass and one weathered unit per roof join the next day's litter.
-    beforeDawn(recycle: (i: number, amount: number) => void) {
+    // Uneaten greens, loose grass and one unit per roof join the next day's litter.
+    beforeDawn(recycle: Recycle) {
+      for (const i of meals) consume(i, recycle);
       for (const s of sites.values()) {
         recycle(s.cell, s.cutGrass + (s.thatch ? 1 : 0));
         s.cutGrass = 0;

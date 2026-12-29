@@ -1,3 +1,8 @@
+import { draw } from "./environment.js";
+
+// One prepared portion comes from the same standing plants the herds eat.
+export const GREENS = 4;
+
 // Round cumulative shares with one common offset. Each claimant can win the
 // last unit, and the final cumulative share is exactly the food withdrawn.
 export function divideFood(claims: { demand: number; share: number }[], amount: number, roll: number) {
@@ -9,6 +14,39 @@ export function divideFood(claims: { demand: number; share: number }[], amount: 
     claim.share = total ? Math.floor(remainder / total) : 0;
     remainder -= claim.share * total;
   }
+}
+
+// A grazing capability can represent a herd or a single animal. It does not
+// require the consumer to also be prey, or specify how its reserves are stored.
+interface Grazer {
+  ration: number;
+  countAt(i: number): number;
+  receive(i: number, portion: number, displaced: number): void;
+}
+
+export function grazing(grazers: readonly Grazer[], withdraw: (i: number, demand: number) => number,
+                        onContest?: () => void) {
+  const claims = grazers.map(grazer => ({ grazer, demand: 0, share: 0 }));
+  return function feed(i: number, seed: number, day: number) {
+    let demand = 0, hungry = 0;
+    for (const claim of claims) {
+      const { grazer } = claim;
+      claim.demand = Math.ceil(grazer.countAt(i) * grazer.ration);
+      claim.share = claim.demand;
+      demand += claim.demand;
+      if (claim.demand) hungry++;
+    }
+    if (!demand) return;
+    const eaten = withdraw(i, demand);
+    if (eaten < demand) {
+      divideFood(claims, eaten, draw(seed ^ 0x7a13, day, i));
+      if (hungry > 1 && eaten) onContest?.();
+    }
+    // Even a consumer with a zero ration still owes today's upkeep.
+    for (const { grazer, demand: requested, share } of claims) {
+      if (requested) grazer.receive(i, share, Math.min(requested, eaten) - share);
+    }
+  };
 }
 
 export interface PreyTraits {

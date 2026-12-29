@@ -1,6 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { divideFood, huntingDiet } from "../game/foraging.js";
+import { createConsumers, plantMeal, preyMeal } from "../game/consumers.js";
+import { divideFood, grazing, huntingDiet } from "../game/foraging.js";
+import type { Cell } from "../game/habitat.js";
+import { createSoil } from "../game/soil.js";
+
+test("an individual can join herd grazing without becoming prey and pay only the outstanding upkeep on a catch", () => {
+  const cells: Cell[] = [[50, 60, 3, 1, 0]];
+  const soil = createSoil(cells, 1);
+  const { rabbits, voles, sources } = createConsumers(cells, soil, undefined, undefined,
+    { voles: [2], voleEnergy: [36], voleNutrients: [6] });
+  const individual = { energy: 2, nutrients: 3 };
+  const capacity = { energy: 100, nutrients: 12, upkeep: 20 };
+  let due = 0;
+  const feed = grazing([rabbits.grazer, voles.grazer, {
+    ration: 1, countAt: () => 1,
+    receive(_cell, portion) {
+      due = plantMeal(individual, capacity, 1, portion).due;
+    },
+  }], soil.graze);
+  feed(0, 1, 1);
+  assert.equal(cells[0]![2], 0);
+  assert.equal(rabbits.energy[0], 34);
+  assert.equal(voles.energy[0], 40);
+  assert.equal(due, 4);
+  assert.equal(huntingDiet(sources).food(0), 2);
+  const meal = preyMeal(individual, capacity, rabbits.prey.remove(0, 1), due);
+  soil.deposit(0, meal.waste);
+  assert.equal(meal.spent, 4);
+  assert.deepEqual(individual, { energy: 19, nutrients: 6 });
+  assert.equal(soil.litterAt(0), 3);
+  assert.equal(huntingDiet(sources).food(0), 1);
+});
 
 test("three herds share one stock without bias, double spending or feeding an absent herd", () => {
   for (const demands of [[2, 3, 7], [7, 0, 2, 3], [1, 1, 1]]) {

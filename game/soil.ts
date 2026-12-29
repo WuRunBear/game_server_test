@@ -12,7 +12,7 @@ export const MAX_LITTER = 0xffff_ffff;
 const MAX_CARRY = 50;
 export function soilDiagnostics() {
   return { deposited: 0, leached: 0, decomposed: 0, absorbed: 0, wilted: 0, grazed: 0,
-    burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, raked: 0,
+    burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, gathered: 0, raked: 0,
     rabbitWaste: 0, rabbitCarcasses: 0, preyNutrients: 0, foxWaste: 0, foxCarcasses: 0, overflow: 0,
     litterMoved: 0, litterArrived: 0, litterToSea: 0, litterTrapped: 0, ashLost: 0,
     rabbitIntake: 0, rabbitMaintenance: 0, rabbitBirthCost: 0, rabbitDeathEnergy: 0,
@@ -136,12 +136,16 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     return growth;
   }
 
-  function graze(i: number, demand: number) {
+  // All live plant withdrawals share one stock. Herds can split a short
+  // ration, while gathering a meal requires a complete portion.
+  function withdraw(i: number, demand: number, use: "grazed" | "cleared" | "gathered") {
+    if (!Number.isSafeInteger(demand) || demand < 0) throw new Error("Invalid plant demand");
     const cell = cells[i]!;
-    const eaten = Math.min(cell[2], demand);
-    cell[2] -= eaten;
-    if (stats) stats.grazed += eaten;
-    return eaten;
+    if (use === "gathered" && cell[2] < demand) return 0;
+    const taken = Math.min(cell[2], demand);
+    cell[2] -= taken;
+    if (stats) stats[use] += taken;
+    return taken;
   }
 
   function burn(i: number, structures = 0) {
@@ -161,7 +165,9 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
   }
 
   return {
-    exchange, grow, graze, deposit, burn, beginRunoff, wash, settle, restoreRunoff,
+    exchange, grow, deposit, burn, beginRunoff, wash, settle, restoreRunoff,
+    graze: (i: number, demand: number) => withdraw(i, demand, "grazed"),
+    gather: (i: number, amount: number) => withdraw(i, amount, "gathered"),
     runoff: () => ({ litterMoved, litterToSea }),
     litterAt: (i: number) => litter[i]!,
     recycle(i: number, amount: number) {
@@ -172,8 +178,7 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     flowAt: (i: number) => ({ litterIn: incoming[i]!, litterOut: outgoing[i]! }),
     dryFuel: (i: number) => Math.floor(litter[i]! / 2),
     clear(i: number) {
-      if (stats) stats.cleared += cells[i]![2];
-      cells[i]![2] = 0;
+      withdraw(i, cells[i]![2], "cleared");
     },
     rake(i: number) {
       if (!litter[i]) return "depleted";

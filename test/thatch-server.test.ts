@@ -1,62 +1,16 @@
 import assert from "node:assert/strict";
-import { on } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { outpost, type OutpostSave } from "../game/outpost.js";
-import type { EntityView, Snapshot } from "../src/contracts.js";
+import type { EntityView } from "../src/contracts.js";
 import { startOutpost } from "../src/outpost-server.js";
 import { FileStore } from "../src/storage.js";
 import { World } from "../src/world.js";
+import { joinPost, type Identity, type View } from "./outpost-client.js";
 
 const worldId = "outpost";
-type Identity = { playerId: string; token: string };
-type View = { snapshot: Snapshot; self: { cellId: string; stamina: number; carrying: number; rested: boolean } };
-type Reply = ({ type: "welcome" } & Identity & View) | ({ type: "state" } & View)
-  | { type: "result"; seq: number; tick: number; code: string } | { type: "error"; code: string };
-
-async function joinPost(port: number, signal: AbortSignal, previous?: Identity) {
-  const socket = new WebSocket("ws://127.0.0.1:" + port);
-  const messages = on(socket, "message", { signal, close: ["close", "error"] });
-  const send = (packet: object) => socket.send(JSON.stringify(packet));
-  socket.onopen = () => send({ type: "join", worldId, gameId: "outpost", token: previous?.token });
-  async function read(): Promise<Reply> {
-    const { done, value } = await messages.next();
-    assert(!done, "Unexpected disconnect");
-    const reply: Reply = JSON.parse(value[0].data);
-    if ("snapshot" in reply) {
-      assert(!/"(carrying|stamina|rested|token|tokenHash)":/.test(JSON.stringify(reply.snapshot)));
-    }
-    return reply;
-  }
-  const hello = await read();
-  assert.equal(hello.type, "welcome");
-  if (previous) assert(hello.playerId === previous.playerId && hello.token === previous.token);
-  let seq = 0;
-  async function act(name: string, target: string) {
-    send({ type: "act", seq: ++seq, name, target });
-    let reply = await read();
-    while (reply.type === "state") reply = await read();
-    assert.equal(reply.type, "result");
-    assert.equal(reply.seq, seq);
-    return reply;
-  }
-  async function state(after: number) {
-    for (;;) {
-      const frame = await read();
-      assert.equal(frame.type, "state");
-      if (frame.snapshot.tick > after) return frame;
-    }
-  }
-  async function west() {
-    send({ type: "move", seq: 1, x: -1, y: 0 });
-    let frame = await state(-1);
-    while (frame.self.cellId === "h528") frame = await state(frame.snapshot.tick);
-    assert.equal(frame.self.cellId, "h527");
-  }
-  return { ...hello, act, state, west };
-}
 
 function checkSite({ snapshot }: View, id: string, cutGrass: number, thatch: number) {
   const site = snapshot.entities?.find(e => e.id === id) as
@@ -108,7 +62,7 @@ test("two outpost clients carry one contested harvest across restart and build a
 
     const carrier = claims[0].code === "ok" ? resumed[0] : resumed[1];
     assert.equal((await carrier.act("drop", "h527")).code, "too_far");
-    await Promise.all(resumed.map(client => client.west()));
+    await Promise.all(resumed.map(client => client.move(-1, "h527")));
     assert.equal((await resumed[0].act("clear", "h527")).code, "ok");
     const dropped = await carrier.act("drop", "h527");
     assert.equal(dropped.code, "ok");

@@ -69,7 +69,7 @@ export function createFoxes(seed: number, cells: Cell[], land: Terrain[], consum
     occupied[f.cell] = copy;
   }
 
-  const { food, target } = huntingDiet(consumers.grazers.filter(h => huntVoles || h.traits.kind !== "vole"));
+  const { food, target } = huntingDiet(consumers.sources.filter(h => huntVoles || h.traits.kind !== "vole"));
 
   function advance(day: number, woods?: Woodland, stats?: FoxDiagnostics) {
     let kills = 0, voleKills = 0, foxMoves = 0, foxBirths = 0;
