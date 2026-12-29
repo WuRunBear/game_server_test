@@ -196,6 +196,7 @@
   .sw-domestic { background: #86efac; }
   .sw-building { background: #a78bfa; }
   .sw-poi { background: #67e8f9; }
+  .sw-region { background: transparent; border: 1.5px dashed #5eead4; }
   .zoom-label {
     font-family: var(--mono);
     font-size: 11px;
@@ -390,6 +391,9 @@
   .lg-sw { width: 10px; height: 10px; border-radius: 999px; flex: none; border: 1px solid rgba(0, 0, 0, 0.5); }
   .lg-sw.ring { background: transparent !important; border: 2px solid; width: 11px; height: 11px; }
   .lg-sw.diamond { transform: rotate(45deg); border-radius: 2px; }
+  .lg-sw.tile { border-radius: 3px; width: 11px; height: 11px; border-color: rgba(255, 255, 255, 0.16); }
+  .lg-sw.region { background: transparent !important; border: 2px dashed; border-radius: 3px; width: 12px; height: 10px; }
+  .lg-note { font-size: 10.5px; color: #6f83a6; margin: 2px 0 0; line-height: 1.45; }
   .key-hint {
     position: absolute;
     left: 8px;
@@ -723,6 +727,7 @@
           <button class="filter-chip active" type="button" data-filter="domestic" aria-pressed="true" title="显示/隐藏家养动物"><span class="sw sw-domestic"></span>家养</button>
           <button class="filter-chip active" type="button" data-filter="buildings" aria-pressed="true" title="显示/隐藏建筑"><span class="sw sw-building"></span>建筑</button>
           <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi"></span>POI</button>
+          <button class="filter-chip active" type="button" data-filter="regions" aria-pressed="true" title="显示/隐藏命名区域边界、淡色覆盖与标签"><span class="sw sw-region"></span>区域</button>
         </div>
         <div class="tb-group">
           <button id="btn-follow" class="btn btn-small" type="button" aria-pressed="false" title="镜头跟随所选目标">跟随</button>
@@ -1040,12 +1045,14 @@
   var POI_TYPE_ZH = {
     plaza: "广场", well: "水井", pond: "池塘", riverbank: "河岸", farm_field: "农田",
     pasture: "牧场", yard: "农家院", orchard: "果园", woods: "树林", meadow: "草甸",
-    grove: "树丛", fishery: "渔场"
+    grove: "树丛", fishery: "渔场", landmark: "地标", wetland: "湿地", rock: "岩地"
   };
   var POI_SHORT_ZH = {
     plaza: "广场", well: "水井", pond: "池塘", riverbank: "河岸", "farm-field": "农田",
     pasture: "牧场", farmyard: "农家院", orchard: "果园", woods: "东林",
-    "east-meadow": "东草甸", "north-meadow": "北草甸", "south-grove": "南树丛", fishery: "渔场"
+    "east-meadow": "东草甸", "north-meadow": "北草甸", "south-grove": "南树丛", fishery: "渔场",
+    "great-woods": "大林海", "old-oak": "老橡树", marsh: "芦苇荡",
+    "wildflower-meadow": "野花甸", hilltop: "山顶岩"
   };
   var TOWN_EVENT_ZH = { work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", restock: "补充" };
   var NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"];
@@ -1057,8 +1064,10 @@
   var TRAIT_ZH = { socialite: "社交达人", homebody: "居家型", outdoorsy: "户外型", diligent: "勤勉型" };
   var MEAL_VENUE_ZH = { home: "家", tavern: "酒馆", bakery: "面包房" };
   var BIOME_PREF_ZH = {
-    forest: "森林", grass: "草地", meadow: "草甸", farmland: "农田", orchard: "果园",
-    pasture: "牧场", yard: "农家院", home: "家", plaza: "广场", sand: "沙地"
+    water: "水域", forest: "森林", deep_forest: "深林", grass: "草地", meadow: "草甸",
+    wetland: "湿地", rock: "岩地", farmland: "农田", orchard: "果园", pasture: "牧场",
+    yard: "农家院", home: "家", plaza: "广场", sand: "沙地", road: "道路",
+    bridge: "桥", trail: "林间小径", building: "建筑", door: "门口"
   };
   var ACTIVITY_CYCLE_ZH = { diurnal: "昼行", crepuscular: "晨昏活动", nocturnal: "夜行" };
   var FAV_COLOR = "#f472b6";
@@ -1096,11 +1105,51 @@
   var TILE_RGB = {
     water: [27, 77, 116], grass: [59, 118, 72], road: [92, 101, 112], plaza: [129, 118, 98],
     forest: [31, 84, 57], farmland: [116, 99, 58], pasture: [76, 120, 73],
-    building: [42, 49, 66], door: [200, 158, 86], sand: [176, 154, 106], bridge: [133, 102, 66]
+    building: [42, 49, 66], door: [200, 158, 86], sand: [176, 154, 106], bridge: [133, 102, 66],
+    deep_forest: [18, 64, 45], meadow: [100, 148, 78], wetland: [58, 104, 92],
+    rock: [122, 120, 112], orchard: [82, 134, 70], trail: [150, 122, 84]
   };
+  var UNKNOWN_TILE_RGB = [108, 114, 106];
+  var BOARDWALK_RGB = [124, 96, 66];
   var TILE_FALLBACK_CODES = {
     0: "water", 1: "grass", 2: "road", 3: "plaza", 4: "forest", 5: "farmland",
-    6: "pasture", 7: "building", 8: "door", 9: "sand", 10: "bridge"
+    6: "pasture", 7: "building", 8: "door", 9: "sand", 10: "bridge",
+    11: "deep_forest", 12: "meadow", 13: "wetland", 14: "rock", 15: "orchard", 16: "trail"
+  };
+  var TILE_LABEL_FALLBACK = {
+    water: { label: "Water", zh: "水域" }, grass: { label: "Grass", zh: "草地" },
+    road: { label: "Road", zh: "道路" }, plaza: { label: "Plaza", zh: "广场" },
+    forest: { label: "Forest", zh: "森林" }, farmland: { label: "Farmland", zh: "农田" },
+    pasture: { label: "Pasture", zh: "牧场" }, building: { label: "Building", zh: "建筑" },
+    door: { label: "Door", zh: "门口" }, sand: { label: "Sand", zh: "沙地" },
+    bridge: { label: "Bridge", zh: "桥" }, deep_forest: { label: "Deep Forest", zh: "深林" },
+    meadow: { label: "Meadow", zh: "草甸" }, wetland: { label: "Wetland", zh: "湿地" },
+    rock: { label: "Rock", zh: "岩地" }, orchard: { label: "Orchard", zh: "果园" },
+    trail: { label: "Trail", zh: "林间小径" }
+  };
+  var REGION_COLORS = {
+    woods: "#4ade80", meadow: "#fde047", rock: "#cbd5e1", town: "#fbbf24",
+    park: "#5eead4", wetland: "#38bdf8", orchard: "#fb923c", yard: "#fcd34d",
+    farmland: "#eab308", pasture: "#a3e635", grove: "#34d399", river: "#60a5fa"
+  };
+  var REGION_ANCHORS = {
+    "north-great-woods": [15, 21],
+    "north-meadow": [48, 3.0],
+    "wildflower-meadow": [55.5, 38],
+    "town-center": [64, 69.5],
+    "east-great-woods": [115.5, 56],
+    "rocky-ridge": [120, 20.3],
+    "east-meadow": [120, 92.5],
+    "old-oak-woods": [14, 71.5],
+    "pond-park": [46, 68.5],
+    "south-meadow": [78, 88],
+    "reed-marsh": [94.5, 96.5],
+    "orchard": [72, 99.5],
+    "farmyard": [23, 98.3],
+    "farmlands": [27, 118.5],
+    "pasture": [71, 118.5],
+    "south-grove": [82, 124.8],
+    "river-valley": [100, 44]
   };
   var BUILDING_COLORS = {
     home: "#8a4b3c", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
@@ -1111,7 +1160,8 @@
   var POI_COLORS = {
     plaza: "#fcd34d", well: "#93c5fd", pond: "#67e8f9", riverbank: "#38bdf8",
     farm_field: "#a3e635", pasture: "#86efac", yard: "#fbbf24", orchard: "#f472b6",
-    woods: "#4ade80", meadow: "#2dd4bf", grove: "#84cc16", fishery: "#22d3ee"
+    woods: "#4ade80", meadow: "#2dd4bf", grove: "#84cc16", fishery: "#22d3ee",
+    landmark: "#f59e0b", wetland: "#2dd4bf", rock: "#cbd5e1"
   };
   var PHASE_TINT = {
     night: "rgba(9, 20, 56, 0.42)",
@@ -1180,6 +1230,7 @@
     el.detAnimalEmoFills[k] = $("det-animal-emo-" + k);
     el.detAnimalEmoVals[k] = $("det-animal-emo-" + k + "-val");
   });
+  el.regionFilterBtn = el.filterGroup ? el.filterGroup.querySelector('[data-filter="regions"]') : null;
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function esc(value) {
@@ -1267,7 +1318,12 @@
   function weatherZh(kind) { return WEATHER_ZH[kind] || kind || "—"; }
   function phaseZh(phase) { return PHASE_ZH[phase] || phase || "—"; }
   function traitZh(trait) { return TRAIT_ZH[trait] || trait || "—"; }
-  function biomeZh(biome) { return BIOME_PREF_ZH[biome] || biome || "—"; }
+  function biomeZh(biome) {
+    if (!biome) return "—";
+    var dyn = state.biomeLabels && state.biomeLabels[String(biome)];
+    if (dyn && dyn.zh) return dyn.zh;
+    return BIOME_PREF_ZH[biome] || biome;
+  }
   function cycleZh(cycle) { return ACTIVITY_CYCLE_ZH[cycle] || cycle || "—"; }
 
   function normEmotions(raw) {
@@ -1411,6 +1467,163 @@
     return "♥ " + parts.join("·") + "最爱";
   }
 
+  // ---------------------------------------------------------------------
+  // Dynamic biome / tile / region helpers
+  // ---------------------------------------------------------------------
+  function rebuildBiomeLabels() {
+    var byName = {};
+    var byCode = {};
+    function add(code, entry, nameHint) {
+      var key = code === undefined || code === null ? null : String(code);
+      var name = (entry && typeof entry.name === "string" && entry.name) || nameHint ||
+        (state.map && state.map.biomes && key && state.map.biomes[key]) ||
+        (key && TILE_FALLBACK_CODES[Number(key)]) || null;
+      if (!name) return;
+      var fb = TILE_LABEL_FALLBACK[name] || {};
+      var label = (entry && typeof entry.label === "string" && entry.label) || fb.label || name;
+      var zh = (entry && typeof entry.zh === "string" && entry.zh) || fb.zh || label || name;
+      var info = { name: name, label: label, zh: zh };
+      byName[name] = info;
+      if (key) byCode[key] = info;
+    }
+    var c = state.content;
+    if (c && c.biomeLabels && typeof c.biomeLabels === "object") {
+      Object.keys(c.biomeLabels).forEach(function (k) { add(k, c.biomeLabels[k]); });
+    }
+    var m = state.map;
+    if (m) {
+      if (m.biomes && typeof m.biomes === "object") {
+        Object.keys(m.biomes).forEach(function (k) { add(k, null, m.biomes[k]); });
+      }
+      if (m.legend && typeof m.legend === "object") {
+        Object.keys(m.legend).forEach(function (k) { add(k, m.legend[k]); });
+      }
+    }
+    state.biomeLabels = byName;
+    state.biomeLabelsByCode = byCode;
+  }
+
+  function tileDisplayInfo(code) {
+    var key = String(code);
+    var dyn = state.biomeLabelsByCode && state.biomeLabelsByCode[key];
+    if (dyn && dyn.name) return dyn;
+    var map = state.map;
+    var entry = map && map.legend ? map.legend[key] : null;
+    var name = (entry && typeof entry.name === "string" && entry.name) ||
+      (map && map.biomes && map.biomes[key]) ||
+      TILE_FALLBACK_CODES[Number(code)] || ("code-" + key);
+    var fb = TILE_LABEL_FALLBACK[name] || {};
+    return {
+      name: name,
+      zh: (entry && typeof entry.zh === "string" && entry.zh) || fb.zh || name,
+      label: (entry && typeof entry.label === "string" && entry.label) || fb.label || name
+    };
+  }
+
+  function tileLegendEntries() {
+    var entries = [];
+    var seen = {};
+    function add(code, entry) {
+      var key = String(code);
+      if (seen[key]) return;
+      var info = tileDisplayInfo(key);
+      if (entry) {
+        info = {
+          name: (typeof entry.name === "string" && entry.name) || info.name,
+          zh: (typeof entry.zh === "string" && entry.zh) || info.zh,
+          label: (typeof entry.label === "string" && entry.label) || info.label
+        };
+      }
+      if (!info || !info.name) return;
+      var rgb = TILE_RGB[info.name] || UNKNOWN_TILE_RGB;
+      entries.push({
+        code: Number(code), name: info.name, zh: info.zh || info.name, label: info.label || info.name,
+        color: "rgb(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ")"
+      });
+      seen[key] = true;
+    }
+    var m = state.map;
+    if (m) {
+      if (m.legend) Object.keys(m.legend).forEach(function (k) { add(k, m.legend[k]); });
+      if (m.biomes) Object.keys(m.biomes).forEach(function (k) { add(k, null); });
+    }
+    if (state.content && state.content.biomeLabels) {
+      Object.keys(state.content.biomeLabels).forEach(function (k) { add(k, state.content.biomeLabels[k]); });
+    }
+    if (!entries.length) {
+      for (var c = 0; c <= 16; c += 1) add(c, null);
+    }
+    entries.sort(function (a, b) { return a.code - b.code; });
+    return entries;
+  }
+
+  var rgbaCache = {};
+  function hexToRgba(hex, alpha) {
+    var key = String(hex) + "|" + alpha;
+    if (rgbaCache[key]) return rgbaCache[key];
+    var h = String(hex || "#94a3b8").replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var num = parseInt(h, 16);
+    if (!Number.isFinite(num)) return "rgba(148,163,184," + alpha + ")";
+    var out = "rgba(" + ((num >> 16) & 255) + "," + ((num >> 8) & 255) + "," + (num & 255) + "," + alpha + ")";
+    rgbaCache[key] = out;
+    return out;
+  }
+
+  function validRegions() {
+    return state.map && Array.isArray(state.map.regions) ? state.map.regions : [];
+  }
+  function regionArea(r) { return (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1); }
+  function regionColor(r) { return REGION_COLORS[r.type] || "#94a3b8"; }
+  function regionDisplayName(r) { return r.zh || r.name || r.id || "区域"; }
+  function regionScreenAnchor(r) {
+    var a = REGION_ANCHORS[r.id];
+    var ax, ay;
+    if (a) { ax = a[0]; ay = a[1]; } else { ax = (r.x0 + r.x1 + 1) / 2; ay = (r.y0 + r.y1 + 1) / 2; }
+    var loX = r.x0 + 0.6, hiX = r.x1 + 0.4, loY = r.y0 + 0.6, hiY = r.y1 + 0.4;
+    if (loX > hiX) { loX = r.x0; hiX = r.x1 + 1; }
+    if (loY > hiY) { loY = r.y0; hiY = r.y1 + 1; }
+    return [clamp(ax, loX, hiX), clamp(ay, loY, hiY)];
+  }
+  function regionAtWorld(wx, wy) {
+    var regions = validRegions();
+    if (!regions.length || !Number.isFinite(wx) || !Number.isFinite(wy)) return null;
+    var tx = Math.floor(wx), ty = Math.floor(wy);
+    var best = null, bestArea = Infinity;
+    for (var i = 0; i < regions.length; i += 1) {
+      var r = regions[i];
+      if (tx >= r.x0 && tx <= r.x1 && ty >= r.y0 && ty <= r.y1) {
+        var area = regionArea(r);
+        if (area < bestArea) { bestArea = area; best = r; }
+      }
+    }
+    return best;
+  }
+  function tileInfoAtWorld(wx, wy) {
+    var map = state.map;
+    if (!map || !Number.isFinite(wx) || !Number.isFinite(wy)) return null;
+    var tx = Math.floor(wx), ty = Math.floor(wy);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return null;
+    var code = map.tiles[ty * map.width + tx];
+    var info = tileDisplayInfo(code);
+    return { code: code, name: info.name, zh: info.zh || info.name, label: info.label || info.name, tx: tx, ty: ty };
+  }
+  function regionTooltipLine(wx, wy) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return "";
+    var reg = regionAtWorld(wx, wy);
+    var tile = tileInfoAtWorld(wx, wy);
+    var parts = [];
+    if (reg) parts.push("区域 " + (reg.zh || reg.name || reg.id));
+    if (tile) parts.push("地形 " + tile.zh);
+    if (!parts.length) return "";
+    return '<div class="tt-row tt-muted">' + esc(parts.join(" · ")) + '</div>';
+  }
+  function syncRegionFilterChip() {
+    if (!el.regionFilterBtn) return;
+    var hasRegions = !state.map || validRegions().length > 0;
+    el.regionFilterBtn.classList.toggle("hidden", !hasRegions);
+  }
+
   // =====================================================================
   // State
   // =====================================================================
@@ -1438,12 +1651,14 @@
     placesById: new Map(),
     rolesById: new Map(),
     speciesById: new Map(),
+    biomeLabels: {},
+    biomeLabelsByCode: {},
     derived: null,
     indexDirty: true,
     selected: null,
     hover: null,
     follow: false,
-    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true },
+    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true },
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     terrainCanvas: null,
@@ -1754,6 +1969,8 @@
     state.placesById = new Map();
     state.rolesById = new Map();
     state.speciesById = new Map();
+    state.biomeLabels = {};
+    state.biomeLabelsByCode = {};
     state.terrainCanvas = null;
     state.terrainReady = false;
     state.camReady = false;
@@ -1776,6 +1993,8 @@
     updateRoster(true);
     updateDetail(true);
     updateZoomLabel();
+    buildLegend();
+    syncRegionFilterChip();
     updateHud(true);
     updateMapEmpty();
   }
@@ -2021,23 +2240,42 @@
     var pois = (Array.isArray(payload.pois) ? payload.pois : []).filter(function (q) {
       return q && typeof q === "object" && Number.isFinite(Number(q.x)) && Number.isFinite(Number(q.y));
     });
+    var regions = (Array.isArray(payload.regions) ? payload.regions : []).filter(function (r) {
+      return r && typeof r === "object" && r.id &&
+        Number.isFinite(Number(r.x0)) && Number.isFinite(Number(r.y0)) &&
+        Number.isFinite(Number(r.x1)) && Number.isFinite(Number(r.y1)) &&
+        Number(r.x1) >= Number(r.x0) && Number(r.y1) >= Number(r.y0);
+    }).map(function (r) {
+      return {
+        id: String(r.id),
+        name: typeof r.name === "string" && r.name ? r.name : String(r.id),
+        zh: typeof r.zh === "string" && r.zh ? r.zh : "",
+        type: typeof r.type === "string" ? r.type : "",
+        x0: Number(r.x0), y0: Number(r.y0), x1: Number(r.x1), y1: Number(r.y1)
+      };
+    });
     state.map = {
       width: width, height: height, seed: payload.seed,
       tiles: tiles, biomes: payload.biomes && typeof payload.biomes === "object" ? payload.biomes : {},
       legend: payload.legend && typeof payload.legend === "object" ? payload.legend : {},
       buildings: buildings, pois: pois,
       places: Array.isArray(payload.places) ? payload.places : [],
+      regions: regions,
       spawn: payload.spawn && typeof payload.spawn === "object" ? payload.spawn : null,
       river: payload.river || null, bridge: payload.bridge || null
     };
     buildPlacesLookup();
+    rebuildBiomeLabels();
     buildTerrain();
+    buildLegend();
+    syncRegionFilterChip();
     state.camReady = false;
     fitTown();
     showMapEmpty(false);
     hideTooltip();
     state.hover = null;
-    addLog("info", "地图已加载：" + width + "×" + height + "，建筑 " + buildings.length + "，地点 " + pois.length + "，种子 " + cleanText(payload.seed, 20), { tag: "地图" });
+    addLog("info", "地图已加载：" + width + "×" + height + "，建筑 " + buildings.length + "，地点 " + pois.length +
+      (regions.length ? "，区域 " + regions.length : "") + "，种子 " + cleanText(payload.seed, 20), { tag: "地图" });
   }
 
   function onContentEvent(payload) {
@@ -2061,6 +2299,8 @@
       }
     }
     buildPlacesLookup();
+    rebuildBiomeLabels();
+    buildLegend();
     buildSpeciesStrip();
     populateRoleSelect();
     state.rosterBuilt = false;
@@ -2069,7 +2309,8 @@
     addLog("info", "内容已加载：居民 " + (Array.isArray(payload.residents) ? payload.residents.length : 0) +
       "，角色 " + (Array.isArray(payload.roles) ? payload.roles.length : 0) +
       "，物种 " + (Array.isArray(payload.animalSpecies) ? payload.animalSpecies.length : 0) +
-      (Array.isArray(payload.emotionKeys) && payload.emotionKeys.length ? "，含偏好与情绪" : ""), { tag: "内容" });
+      (Array.isArray(payload.emotionKeys) && payload.emotionKeys.length ? "，含偏好与情绪" : "") +
+      (payload.biomeLabels && typeof payload.biomeLabels === "object" ? "，地形标签 " + Object.keys(payload.biomeLabels).length : ""), { tag: "内容" });
     updateHud(true);
     updateDetail(true);
   }
@@ -2143,8 +2384,125 @@
   // =====================================================================
   // Terrain pre-render
   // =====================================================================
-  function drawTileDetail(g, name, px, py, x, y, hv) {
+  function drawTileDetail(g, name, px, py, x, y, hv, isBoardwalk) {
     var T = TILE_PX;
+    if (name === "deep_forest") {
+      // dense multi-layer canopy (three overlapping crowns)
+      var d1x = T * (0.22 + (hv % 5) * 0.04), d1y = T * (0.24 + ((hv >> 3) % 5) * 0.04);
+      g.fillStyle = "rgba(6, 28, 19, 0.62)";
+      g.beginPath(); g.arc(px + d1x, py + d1y, T * 0.3, 0, TAU); g.fill();
+      g.fillStyle = "rgba(12, 42, 29, 0.58)";
+      g.beginPath(); g.arc(px + T * (0.68 + ((hv >> 5) % 4) * 0.04), py + T * (0.62 + ((hv >> 7) % 4) * 0.04), T * 0.27, 0, TAU); g.fill();
+      g.fillStyle = "rgba(8, 35, 24, 0.55)";
+      g.beginPath(); g.arc(px + T * (0.4 + ((hv >> 9) % 4) * 0.05), py + T * 0.76, T * 0.23, 0, TAU); g.fill();
+      g.fillStyle = "rgba(110, 185, 125, 0.16)";
+      g.beginPath(); g.arc(px + d1x - T * 0.07, py + d1y - T * 0.07, T * 0.14, 0, TAU); g.fill();
+      g.beginPath(); g.arc(px + T * 0.66, py + T * 0.6, T * 0.1, 0, TAU); g.fill();
+      return;
+    }
+    if (name === "meadow") {
+      g.strokeStyle = "rgba(220, 245, 175, 0.28)";
+      g.lineWidth = 1;
+      var m1x = T * (0.16 + (hv % 10) * 0.07), m1y = T * (0.5 + ((hv >> 4) % 8) * 0.05);
+      g.beginPath(); g.moveTo(px + m1x, py + m1y); g.lineTo(px + m1x + T * 0.04, py + m1y - T * 0.24); g.stroke();
+      g.beginPath(); g.moveTo(px + m1x + T * 0.16, py + m1y); g.lineTo(px + m1x + T * 0.14, py + m1y - T * 0.2); g.stroke();
+      var flowerColors = ["rgba(255,250,210,0.9)", "rgba(253,200,225,0.9)", "rgba(255,225,120,0.9)", "rgba(230,205,255,0.9)", "rgba(255,255,255,0.85)"];
+      var flw = Math.max(1.2, T * 0.085);
+      for (var fi = 0; fi < 3; fi += 1) {
+        var fx = T * (0.16 + (((hv >> (fi * 3)) % 11) * 0.07));
+        var fy = T * (0.2 + (((hv >> (fi * 3 + 5)) % 9) * 0.07));
+        g.fillStyle = flowerColors[(hv + fi * 2 + x + y) % flowerColors.length];
+        g.beginPath(); g.arc(px + fx, py + fy, flw, 0, TAU); g.fill();
+      }
+      return;
+    }
+    if (name === "wetland") {
+      g.fillStyle = "rgba(20, 62, 92, 0.55)";
+      g.beginPath();
+      g.ellipse(px + T * 0.5, py + T * 0.55, T * 0.34, T * 0.22, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = "rgba(210, 230, 235, 0.12)";
+      g.beginPath(); g.ellipse(px + T * 0.44, py + T * 0.5, T * 0.16, T * 0.06, 0, 0, TAU); g.fill();
+      g.strokeStyle = "rgba(196, 224, 150, 0.55)";
+      g.lineWidth = 1;
+      for (var ri = 0; ri < 3; ri += 1) {
+        var rx = T * (0.14 + (((hv >> (ri * 4)) % 9) * 0.085));
+        var ry = T * (0.6 + (((hv >> (ri * 3 + 4)) % 4) * 0.06));
+        var rh = T * (0.3 + ((hv >> (ri * 2 + 8)) % 3) * 0.06);
+        g.beginPath(); g.moveTo(px + rx, py + ry); g.lineTo(px + rx + T * 0.02, py + ry - rh); g.stroke();
+        g.fillStyle = "rgba(164, 120, 74, 0.75)";
+        g.fillRect(px + rx - 0.5, py + ry - rh - T * 0.08, Math.max(1.5, T * 0.1), Math.max(2, T * 0.14));
+      }
+      g.fillStyle = "rgba(30, 40, 30, 0.16)";
+      g.fillRect(px + T * (0.16 + (hv % 4) * 0.08), py + T * 0.82, Math.max(2, T * 0.16), Math.max(1.5, T * 0.08));
+      return;
+    }
+    if (name === "rock") {
+      var ox = T * (0.2 + (hv % 4) * 0.08), oy = T * (0.26 + ((hv >> 3) % 4) * 0.07);
+      var rw = T * (0.34 + ((hv >> 5) % 3) * 0.06), rh2 = T * (0.3 + ((hv >> 7) % 3) * 0.05);
+      g.fillStyle = "rgba(66, 66, 62, 0.55)";
+      g.beginPath();
+      g.moveTo(px + ox - rw * 0.9, py + oy + rh2 * 0.8);
+      g.lineTo(px + ox - rw * 0.45, py + oy - rh2 * 0.75);
+      g.lineTo(px + ox + rw * 0.45, py + oy - rh2 * 0.55);
+      g.lineTo(px + ox + rw, py + oy + rh2 * 0.6);
+      g.lineTo(px + ox + rw * 0.3, py + oy + rh2);
+      g.lineTo(px + ox - rw * 0.5, py + oy + rh2 * 0.95);
+      g.closePath(); g.fill();
+      g.fillStyle = "rgba(232, 232, 224, 0.28)";
+      g.beginPath();
+      g.moveTo(px + ox - rw * 0.45, py + oy - rh2 * 0.75);
+      g.lineTo(px + ox + rw * 0.45, py + oy - rh2 * 0.55);
+      g.lineTo(px + ox + rw * 0.1, py + oy + rh2 * 0.1);
+      g.lineTo(px + ox - rw * 0.55, py + oy + rh2 * 0.05);
+      g.closePath(); g.fill();
+      g.fillStyle = "rgba(0, 0, 0, 0.2)";
+      g.beginPath();
+      g.moveTo(px + ox + rw * 0.1, py + oy + rh2 * 0.1);
+      g.lineTo(px + ox + rw, py + oy + rh2 * 0.6);
+      g.lineTo(px + ox + rw * 0.3, py + oy + rh2);
+      g.closePath(); g.fill();
+      g.fillStyle = "rgba(80, 80, 76, 0.42)";
+      g.beginPath(); g.arc(px + T * 0.78, py + T * 0.76, T * 0.11, 0, TAU); g.fill();
+      return;
+    }
+    if (name === "orchard") {
+      g.strokeStyle = "rgba(0, 0, 0, 0.1)";
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(px, py + T * 0.5); g.lineTo(px + T, py + T * 0.5); g.stroke();
+      var ocx = px + T * (0.5 + (((x + y) % 2 === 0) ? -0.12 : 0.12));
+      var ocy = py + T * 0.5;
+      g.fillStyle = "rgba(24, 72, 34, 0.58)";
+      g.beginPath(); g.arc(ocx, ocy, T * 0.3, 0, TAU); g.fill();
+      g.fillStyle = "rgba(150, 205, 130, 0.25)";
+      g.beginPath(); g.arc(ocx - T * 0.08, ocy - T * 0.08, T * 0.14, 0, TAU); g.fill();
+      var fruitCols = ["rgba(248, 113, 113, 0.95)", "rgba(251, 191, 36, 0.95)", "rgba(251, 146, 60, 0.95)"];
+      g.fillStyle = fruitCols[(x * 3 + y * 5 + hv) % fruitCols.length];
+      g.beginPath(); g.arc(ocx - T * 0.15, ocy + T * 0.08, Math.max(1.1, T * 0.07), 0, TAU); g.fill();
+      g.beginPath(); g.arc(ocx + T * 0.14, ocy - T * 0.05, Math.max(1.1, T * 0.07), 0, TAU); g.fill();
+      return;
+    }
+    if (name === "trail") {
+      if (isBoardwalk) {
+        g.fillStyle = "rgba(0, 0, 0, 0.25)";
+        for (var bp = T * 0.14; bp < T; bp += Math.max(3, T * 0.27)) {
+          g.fillRect(px, py + bp, T, 1);
+        }
+        g.fillStyle = "rgba(255, 255, 255, 0.12)";
+        var rail2 = Math.max(1.5, T * 0.1);
+        g.fillRect(px + T * 0.08, py, rail2, T);
+        g.fillRect(px + T * 0.92 - rail2, py, rail2, T);
+        return;
+      }
+      var peb = Math.max(1.2, T * 0.08);
+      g.fillStyle = "rgba(255, 240, 200, 0.12)";
+      g.fillRect(px + T * (0.14 + (hv % 12) * 0.06), py + T * (0.16 + ((hv >> 4) % 10) * 0.07), peb, peb);
+      g.fillStyle = "rgba(60, 42, 22, 0.18)";
+      g.fillRect(px + T * (0.3 + ((hv >> 8) % 8) * 0.06), py + T * (0.3 + ((hv >> 12) % 8) * 0.06), peb, peb);
+      g.fillStyle = "rgba(255, 240, 200, 0.1)";
+      g.beginPath(); g.arc(px + T * (0.55 + ((hv >> 2) % 4) * 0.08), py + T * (0.7 - ((hv >> 6) % 3) * 0.08), peb * 0.8, 0, TAU); g.fill();
+      return;
+    }
     if (name === "water") {
       if ((x + y * 2) % 4 === 0) {
         var wy = py + T * (0.3 + (hv % 5) * 0.1);
@@ -2225,7 +2583,24 @@
       g.fillRect(px + T * (0.12 + (hv % 16) * 0.045), py + T * (0.18 + ((hv >> 5) % 16) * 0.04), sp, sp);
       g.fillStyle = "rgba(0,0,0,0.12)";
       g.fillRect(px + T * (0.5 + ((hv >> 8) % 8) * 0.045), py + T * (0.5 + ((hv >> 12) % 8) * 0.04), sp, sp);
+      return;
     }
+    // Unknown future tile code: neutral walkable fallback with subtle speck pattern.
+    var us = Math.max(1.5, T * 0.1);
+    g.fillStyle = "rgba(255,255,255,0.1)";
+    g.fillRect(px + T * 0.25, py + T * 0.25, us, us);
+    g.fillRect(px + T * 0.62, py + T * 0.62, us, us);
+  }
+
+  function neighborIsBoardwalk(tiles, w, h, x, y) {
+    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (var i = 0; i < dirs.length; i += 1) {
+      var nx = x + dirs[i][0], ny = y + dirs[i][1];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      var c = tiles[ny * w + nx];
+      if (c === 0 || c === 13) return true;
+    }
+    return false;
   }
 
   function buildTerrain() {
@@ -2242,16 +2617,19 @@
       for (var x = 0; x < w; x += 1) {
         var code = tiles[y * w + x];
         var key = String(code);
-        var name = (map.biomes && typeof map.biomes[key] === "string") ? map.biomes[key]
-          : (TILE_FALLBACK_CODES[code] || (map.legend && map.legend[key] && map.legend[key].name) || "grass");
-        var rgb = TILE_RGB[name] || [90, 100, 110];
+        var entry = map.legend && map.legend[key] ? map.legend[key] : null;
+        var name = (entry && typeof entry.name === "string" && entry.name)
+          ? entry.name
+          : (TILE_FALLBACK_CODES[code] || (map.biomes && typeof map.biomes[key] === "string" ? map.biomes[key] : null) || "unknown");
+        var isBoardwalk = name === "trail" && neighborIsBoardwalk(tiles, w, h, x, y);
+        var rgb = isBoardwalk ? BOARDWALK_RGB : (TILE_RGB[name] || UNKNOWN_TILE_RGB);
         var hv = hash2(x, y);
         var d = ((hv & 15) - 7.5) * 0.9;
         var px = x * TILE_PX, py = y * TILE_PX;
         g.fillStyle = "rgb(" + clamp(Math.round(rgb[0] + d), 0, 255) + "," +
           clamp(Math.round(rgb[1] + d), 0, 255) + "," + clamp(Math.round(rgb[2] + d), 0, 255) + ")";
         g.fillRect(px, py, TILE_PX, TILE_PX);
-        drawTileDetail(g, name, px, py, x, y, hv);
+        drawTileDetail(g, name, px, py, x, y, hv, isBoardwalk);
       }
     }
     state.terrainCanvas = c;
@@ -3127,7 +3505,7 @@
   function resetView() {
     state.follow = false;
     syncFollowButton();
-    state.filters = { residents: true, wild: true, domestic: true, buildings: true, pois: true };
+    state.filters = { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true };
     updateFiltersDom();
     fitTown();
   }
@@ -3288,6 +3666,53 @@
     add(prefs.favoriteLeisurePlace, "leisure");
     add(prefs.favoriteMealVenue, "meal");
     return favorites.size ? favorites : null;
+  }
+
+  function drawRegions(ctx, now) {
+    var regions = validRegions();
+    if (!regions.length) return;
+    var v = state.view, scale = v.scale;
+    var ordered = regions.slice().sort(function (a, b) { return regionArea(b) - regionArea(a); });
+    var i, r, color, x, y, w, h, area, nested;
+    // 1) subtle tint + boundary overlays (broad regions first, smaller nested overlays on top)
+    for (i = 0; i < ordered.length; i += 1) {
+      r = ordered[i];
+      area = regionArea(r);
+      x = v.left + r.x0 * scale;
+      y = v.top + r.y0 * scale;
+      w = (r.x1 - r.x0 + 1) * scale;
+      h = (r.y1 - r.y0 + 1) * scale;
+      if (x + w < -12 || y + h < -12 || x > v.W + 12 || y > v.H + 12) continue;
+      color = regionColor(r);
+      nested = area < 420;
+      ctx.fillStyle = hexToRgba(color, nested ? 0.07 : 0.038);
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = hexToRgba(color, nested ? 0.55 : 0.3);
+      ctx.lineWidth = nested ? 1.4 : 1;
+      ctx.setLineDash(nested ? [4, 3] : []);
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.max(1, Math.round(w) - 1), Math.max(1, Math.round(h) - 1));
+      ctx.setLineDash([]);
+    }
+    // 2) labels (skip on small mobile overview; big regions first so nested labels stack above)
+    var showAll = scale >= 7.4;
+    var showBig = scale >= 4.1;
+    if (!showBig) return;
+    for (i = ordered.length - 1; i >= 0; i -= 1) {
+      r = ordered[i];
+      area = regionArea(r);
+      if (!showAll && area < 150) continue;
+      var anchor = regionScreenAnchor(r);
+      var ax = v.left + anchor[0] * scale;
+      var ay = v.top + anchor[1] * scale;
+      if (ax < -55 || ay < -30 || ax > v.W + 55 || ay > v.H + 30) continue;
+      color = regionColor(r);
+      drawLabelPill(ctx, regionDisplayName(r), ax, ay, {
+        size: clamp(scale * 0.72, 8.5, 11),
+        bg: "rgba(7, 12, 22, 0.6)",
+        stroke: hexToRgba(color, 0.42),
+        color: color
+      });
+    }
   }
 
   function baseMarkerRadius(scale) { return clamp(scale * 0.36, 2.4, 7.2); }
@@ -3952,6 +4377,7 @@
     ctx.lineWidth = 1;
     ctx.strokeRect(left + 0.5, top + 0.5, mapW - 1, mapH - 1);
 
+    if (state.filters.regions) drawRegions(ctx, now);
     var favs = selectedFavoritePlaces(d);
     if (state.filters.pois) drawPois(ctx, now, favs);
     if (state.filters.buildings) drawBuildings(ctx, now, favs);
@@ -4076,6 +4502,10 @@
         if (dir) {
           lines.push('<div class="tt-row">AI 指令：' + esc(aiActionZh(dir.action)) + ' → ' + esc(formatTarget(dir.target, d)) + '</div>');
         }
+        if (item.transform) {
+          var rline = regionTooltipLine(item.transform.x, item.transform.y);
+          if (rline) lines.push(rline);
+        }
         lines.push('<div class="tt-sub">点击查看详情</div>');
         return lines.join("");
       }
@@ -4111,31 +4541,39 @@
         } else {
           alines.push('<div class="tt-row tt-muted">喜好：—</div>');
         }
+        if (item.transform) {
+          var aline = regionTooltipLine(item.transform.x, item.transform.y);
+          if (aline) alines.push(aline);
+        }
         alines.push('<div class="tt-sub">点击查看详情</div>');
         return alines.join("");
       }
       var vinfo = item.info || {};
       var vname = vinfo.name || (item.eid === state.ownEntityId ? state.participantKey : null) || "访客";
       var vtr = item.transform;
+      var vline = vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y) ? regionTooltipLine(vtr.x, vtr.y) : "";
       return '<div class="tt-title">' + esc(vname) + (item.eid === state.ownEntityId ? ' <span class="tt-sub">（你）</span>' : '') + '</div>' +
         '<div class="tt-row">访客 · 实体 #' + esc(item.eid) +
         (vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y) ? ' · (' + vtr.x.toFixed(1) + ', ' + vtr.y.toFixed(1) + ')' : '') + '</div>' +
+        vline +
         '<div class="tt-sub">WASD / 方向键 移动</div>';
     }
     if (hit.kind === "building") {
       var b = hit.building;
       var zh = BUILDING_TYPE_ZH[b.type] || "建筑";
       var inside = d.placeIndoorCounts[b.id] || 0;
+      var bline = regionTooltipLine(Number(b.x) + Number(b.w) / 2, Number(b.y) + Number(b.h) / 2);
       return '<div class="tt-title">' + esc(zh) + ' <span class="tt-sub">' + esc(b.name || b.id) + '</span></div>' +
         '<div class="tt-row">建筑 #' + esc(b.id) + ' · ' + esc(b.w) + '×' + esc(b.h) + ' 格' +
         (b.door && Number.isFinite(Number(b.door.x)) ? ' · 门 (' + esc(b.door.x) + ', ' + esc(b.door.y) + ')' : '') + '</div>' +
-        '<div class="tt-row">室内居民：' + inside + ' 人</div>';
+        '<div class="tt-row">室内居民：' + inside + ' 人</div>' + bline;
     }
     if (hit.kind === "poi") {
       var p = hit.poi;
       var pzh = poiShortLabel(p);
+      var pline = regionTooltipLine(Number(p.x) + 0.5, Number(p.y) + 0.5);
       return '<div class="tt-title">' + esc(pzh) + ' <span class="tt-sub">' + esc(p.name || p.id) + '</span></div>' +
-        '<div class="tt-row">地点 #' + esc(p.id) + ' · 坐标 (' + esc(p.x) + ', ' + esc(p.y) + ')</div>';
+        '<div class="tt-row">地点 #' + esc(p.id) + ' · 坐标 (' + esc(p.x) + ', ' + esc(p.y) + ')</div>' + pline;
     }
     return "";
   }
@@ -4280,12 +4718,25 @@
       var sw = document.createElement("span");
       sw.className = "lg-sw" + (shape ? " " + shape : "");
       sw.style.background = color;
-      if (shape === "ring") sw.style.borderColor = color;
+      if (shape === "ring" || shape === "region") sw.style.borderColor = color;
       var tx = document.createElement("span");
       tx.textContent = label;
       it.appendChild(sw);
       it.appendChild(tx);
       grid.appendChild(it);
+    }
+    var tileEntries = tileLegendEntries();
+    if (tileEntries.length) {
+      var gt = section("地形（Tiles · " + tileEntries.length + " 种）");
+      tileEntries.forEach(function (t) { item(gt, t.color, t.zh + " · " + t.label, "tile"); });
+    }
+    var regions = validRegions();
+    if (regions.length) {
+      var gr = section("命名区域（Regions · " + regions.length + " 个）");
+      regions.forEach(function (r) {
+        var zh = regionDisplayName(r);
+        item(gr, regionColor(r), r.name && r.name !== zh ? zh + " · " + r.name : zh, "region");
+      });
     }
     var g = section("活动状态（居民外环颜色）");
     Object.keys(ACTIVITY_ZH).forEach(function (code) { item(g, ACTIVITY_RING[code], ACTIVITY_ZH[code], "ring"); });

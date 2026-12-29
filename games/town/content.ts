@@ -699,17 +699,19 @@ export const HOME_NAMES: readonly string[] = [
   "Orchard End",
 ];
 
+/** Given-name pool (used as the second part of Chinese full names). */
 export const FIRST_NAMES: readonly string[] = [
-  "Mira", "Tomas", "Elena", "Bram", "Clara", "Dorian", "Freya", "Gideon", "Hazel", "Ivo",
-  "Juna", "Kellan", "Lena", "Milo", "Nora", "Oren", "Petra", "Quin", "Rhea", "Silas",
-  "Tessa", "Ulric", "Vera", "Wren", "Xander", "Yara", "Zane", "Anya", "Bennet", "Cora",
-  "Dax", "Etta", "Finn", "Greta", "Hugo", "Iris", "Jasper", "Kira", "Liam", "Maren",
+  "晓梅", "建国", "秀英", "志强", "丽娜", "文博", "雨桐", "子涵", "明轩", "思远",
+  "静怡", "浩然", "嘉怡", "宇航", "欣怡", "俊杰", "佳琪", "晨曦", "语嫣", "天宇",
+  "若曦", "子墨", "梦琪", "诗涵", "一鸣", "紫萱", "欣妍", "泽宇", "春燕", "玉兰",
+  "国庆", "海洋", "雪梅", "金龙", "美玲", "德明", "淑芬", "卫东", "丽华", "晓东",
 ];
 
+/** Surname pool (used as the first part of Chinese full names). */
 export const LAST_NAMES: readonly string[] = [
-  "Ashford", "Barrow", "Caldwell", "Dunmore", "Everly", "Fairfax", "Grove", "Holloway",
-  "Ingram", "Juniper", "Kettle", "Larkspur", "Marlow", "Nettle", "Oakley", "Pryce",
-  "Quill", "Riverton", "Sable", "Thorne", "Underhill", "Vale", "Whitlock", "Yarrow", "Zeller",
+  "李", "王", "张", "刘", "陈", "杨", "黄", "赵", "吴", "周",
+  "徐", "孙", "马", "朱", "胡", "郭", "何", "高", "林", "罗",
+  "郑", "梁", "谢", "宋", "唐",
 ];
 
 // ---------------------------------------------------------------------------

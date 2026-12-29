@@ -22,7 +22,7 @@ WORLDS=alpha:town,beta:demo pnpm start        # connect to /worlds/alpha
 
 # External AI brain for two residents (OpenAI-compatible endpoint)
 TOWN_AI_BASE_URL=http://127.0.0.1:11434/v1 TOWN_AI_MODEL=qwen2.5:7b \
-TOWN_AI_RESIDENTS="r01,Mira Pryce" GAME=town pnpm start
+TOWN_AI_RESIDENTS="r01,林晓梅" GAME=town pnpm start
 
 # Town tests only
 pnpm exec vitest run tests/town
@@ -453,7 +453,8 @@ label: "Deep Forest", zh: "深林" }`), `activities` (13), `goals`, `aiActions`
 - **Count**: default 50, configurable 1..200 (`TOWN_RESIDENT_COUNT` or
   `createTownGame({ residentCount })`).
 - **Ids / names**: `r01..rNN`; distinct full names drawn deterministically from
-  `FIRST_NAMES` (40) × `LAST_NAMES` (25) shuffled with `mulberry32(seed ^
+  `FIRST_NAMES` (40 given names) × `LAST_NAMES` (25 surnames), combined as
+  Chinese full names `surname + given` (e.g. `林晓梅`), shuffled with `mulberry32(seed ^
   0x9a11f00d)` (deterministic, same for a seed).
 - **Homes**: 18 homes (`home-01..home-18`). Household distribution:
   `base = floor(count/18)`, `rem = count % 18`; homes `0..rem-1` get `base+1`
@@ -1068,9 +1069,9 @@ kind-specific fields; only 4 `town-event`s can be emitted per tick
 | `town-event` kind `restock` | daily restock spawned animals | `{ kind, text, tick, count }` |
 | `chat` | `say` command | `{ from, entityId, text }` |
 
-Example texts: `"Mira Pryce started a shift at General Store."`, `"Lena Riverton
-is having lunch at The Hearth Tavern."`, `"Tessa Ashford and Freya Grove
-chatted at Town Plaza."`, `"Freya Grove took shelter at The Hearth Tavern from
+Example texts: `"林晓梅 started a shift at General Store."`, `"周子涵
+is having lunch at The Hearth Tavern."`, `"王嘉怡 and 陈思远
+chatted at Town Plaza."`, `"陈思远 took shelter at The Hearth Tavern from
 the rain."`, `"A fox caught a rabbit."`, `"3 animals returned to the town wilds
 and farms."`.
 
@@ -1153,7 +1154,7 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
 {
   "tick": 120, "day": 1, "time": "08:12", "phase": "day", "weather": "clear", "weekday": 0,
   "resident": {
-    "id": "r01", "name": "Lena Riverton", "role": "farmer", "ageGroup": "adult",
+    "id": "r01", "name": "林晓梅", "role": "farmer", "ageGroup": "adult",
     "activity": "commuting", "goal": "work", "placeId": "farm-field", "indoor": false,
     "homeId": "home-01", "workplaceId": "farm-field",
       "needs": { "hunger": 74, "thirst": 71, "energy": 88, "social": 62, "hygiene": 80 }
@@ -1165,7 +1166,7 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
   },
   "emotions": { "fear": 8, "joy": 67, "anger": 18, "sadness": 9, "disgust": 12, "dominant": "joy" },
   "position": { "x": 49, "y": 34 },
-  "nearbyResidents": [{ "id": "r07", "name": "Wren Dunmore", "activity": "commuting" }],
+  "nearbyResidents": [{ "id": "r07", "name": "周子涵", "activity": "commuting" }],
   "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
 }
 ```

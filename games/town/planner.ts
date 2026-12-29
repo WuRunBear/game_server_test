@@ -41,11 +41,11 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
     throw new Error(`town: expected ${HOME_COUNT} homes, found ${homes.length}`);
   }
 
-  // Distinct deterministic full names from the fixed pool.
+  // Distinct deterministic Chinese full names (surname + given name) from the fixed pool.
   const namePool: string[] = [];
-  for (const first of FIRST_NAMES) {
-    for (const last of LAST_NAMES) {
-      namePool.push(`${first} ${last}`);
+  for (const surname of LAST_NAMES) {
+    for (const given of FIRST_NAMES) {
+      namePool.push(`${surname}${given}`);
     }
   }
   const rng = mulberry32((sim.seed ^ 0x9a11f00d) >>> 0);
