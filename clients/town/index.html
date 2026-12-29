@@ -217,6 +217,7 @@
   .sw-poi { background: #67e8f9; }
   .sw-region { background: transparent; border: 1.5px dashed #5eead4; }
   .sw-forage { background: linear-gradient(90deg, #84cc16, #ef4444); }
+  .sw-crops { background: linear-gradient(135deg, #a3e635 0 35%, #facc15 35% 68%, #92400e 68%); }
   .sw-rel { background: linear-gradient(90deg, #fbbf24, #4ade80, #f87171); }
   .zoom-label {
     font-family: var(--mono);
@@ -485,6 +486,11 @@
   .log-ev-marriage .log-tag { color: #fbcfe8; border-color: rgba(244, 114, 182, 0.5); background: rgba(131, 24, 67, 0.4); }
   .log-ev-resident-aged .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.36); }
   .log-ev-relationship .log-tag { color: #5eead4; border-color: rgba(45, 212, 191, 0.45); background: rgba(19, 78, 74, 0.32); }
+  .log-ev-wage .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.34); }
+  .log-ev-harvest .log-tag { color: #bef264; border-color: rgba(163, 230, 53, 0.5); background: rgba(54, 83, 20, 0.36); }
+  .log-ev-production .log-tag { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.5); background: rgba(12, 74, 110, 0.36); }
+  .log-ev-trade .log-tag { color: #fdba74; border-color: rgba(251, 146, 60, 0.5); background: rgba(124, 45, 18, 0.34); }
+  .log-ev-purchase .log-tag { color: #f9a8d4; border-color: rgba(244, 114, 182, 0.5); background: rgba(131, 24, 67, 0.36); }
   .log-icon { flex: none; font-size: 11px; line-height: 1.5; }
   .log-chat .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.26); }
   .log-chat .log-from { color: #fcd34d; font-weight: 700; }
@@ -912,6 +918,105 @@
   }
   .roster-chip.is-role { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.38); }
 
+  /* ---------- Economy / crops panel & resident detail ---------- */
+  .eco-headline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; min-width: 0; }
+  .eco-invariant {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 700; line-height: 1.5;
+    padding: 1px 8px; border-radius: 999px;
+    background: #0d1628; border: 1px solid #5570a6; color: #dbeafe;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .eco-invariant.ok { color: #86efac; border-color: rgba(74, 222, 128, 0.55); background: rgba(20, 83, 45, 0.32); }
+  .eco-invariant.bad { color: #fca5a5; border-color: rgba(248, 113, 113, 0.6); background: rgba(127, 29, 29, 0.38); }
+  .eco-account-chips { margin: 0 0 5px; }
+  .eco-flow-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; margin: 4px 0 6px; }
+  .eco-flow {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
+    min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px;
+    padding: 2px 6px; font-size: 10px;
+  }
+  .eco-flow .k { color: #93a7c7; white-space: nowrap; }
+  .eco-flow .v { color: #e2e8f0; font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .eco-stack {
+    display: flex; height: 8px; width: 100%;
+    background: #0a1222; border: 1px solid #1b2944; border-radius: 999px; overflow: hidden;
+  }
+  .eco-stack-seg { height: 100%; width: 0%; transition: width 0.15s linear; }
+  .eco-stack-seg.home { background: #4ade80; }
+  .eco-stack-seg.purchased { background: #fb923c; }
+  .eco-stack-seg.relief { background: #60a5fa; }
+  .eco-stack-seg.fallow { background: #8a6a3f; }
+  .eco-stack-seg.growing { background: #4ade80; }
+  .eco-stack-seg.ripe { background: #fde047; }
+  .eco-meal-legend { margin: 4px 0 0; }
+  .eco-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex: none; }
+  .eco-dot.wallet { background: #fbbf24; }
+  .eco-dot.price { background: #38bdf8; }
+  .eco-dot.treasury { background: #c4b5fd; }
+  .eco-dot.home { background: #4ade80; }
+  .eco-dot.purchased { background: #fb923c; }
+  .eco-dot.relief { background: #60a5fa; }
+  .eco-trends .soc-spark { height: 44px; }
+  .eco-sub-details { margin-top: 4px; border-top: 1px solid rgba(34, 48, 77, 0.75); padding-top: 4px; }
+  .eco-sub-details > summary {
+    cursor: pointer; user-select: none; list-style: none;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8ea0bd;
+  }
+  .eco-sub-details > summary::-webkit-details-marker { display: none; }
+  .eco-sub-details > summary::before { content: "▸ "; color: #93a7c7; font-weight: 500; }
+  .eco-sub-details[open] > summary::before { content: "▾ "; }
+  .eco-sub-details[open] > summary { margin-bottom: 4px; }
+  .eco-table-wrap { max-width: 100%; overflow-x: auto; margin: 2px 0 5px; }
+  .eco-price-table {
+    width: 100%; min-width: 270px; border-collapse: collapse;
+    font-size: 10.5px; font-variant-numeric: tabular-nums;
+  }
+  .eco-price-table th {
+    text-align: left; font-weight: 600; color: #93a7c7; font-size: 9.5px;
+    padding: 2px 3px; border-bottom: 1px solid #1b2944; white-space: nowrap;
+  }
+  .eco-price-table td { padding: 2px 3px; border-bottom: 1px solid rgba(27, 41, 68, 0.65); color: #cbd5e1; white-space: nowrap; }
+  .eco-price-table tr:last-child td { border-bottom: 0; }
+  .eco-price-table th.num, .eco-price-table td.num { text-align: right; }
+  .eco-price-table td.eco-price-name { color: #dbe4f3; font-weight: 600; }
+  .eco-price-val { font-weight: 700; color: #f1f5f9; }
+  .eco-delta { margin-left: 3px; font-size: 9px; font-weight: 700; }
+  .eco-delta.up { color: #fca5a5; }
+  .eco-delta.down { color: #86efac; }
+  .eco-price-row.is-cheap td.eco-price-val { color: #86efac; }
+  .eco-price-row.is-high td.eco-price-val { color: #fdba74; }
+  .eco-price-row.is-cheap td.eco-price-mark { color: #86efac; }
+  .eco-price-row.is-high td.eco-price-mark { color: #fdba74; }
+  .eco-price-row td.eco-price-mark { color: #93a7c7; font-size: 10px; }
+  .eco-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
+    padding: 3px 5px; margin-bottom: 3px; min-width: 0;
+    background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; font-size: 10.5px;
+  }
+  .eco-row-name { font-weight: 700; color: #e2e8f0; white-space: nowrap; }
+  .eco-row-cash { color: #fde68a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .eco-row-items { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; }
+  .eco-more { font-size: 9.5px; color: #93a7c7; white-space: nowrap; }
+  .eco-item-chip {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 0 5px; border-radius: 999px;
+    background: #0d1628; border: 1px solid #1b2944; color: #b6c4dc;
+    font-size: 10px; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .eco-item-chip b { color: #dbe4f3; font-weight: 600; }
+  .eco-crop-bars { margin-top: 4px; }
+  .eco-crop-bars .need-row { grid-template-columns: 44px minmax(0, 1fr) 34px; }
+  .eco-crop-bars .bar-fill.growth { background: linear-gradient(90deg, #15803d, #86efac); }
+  .eco-crop-bars .bar-fill.health { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .econ-block { margin-top: 4px; min-width: 0; }
+  .econ-block-title {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+    font-size: 10px; font-weight: 600; color: #93a7c7; margin-bottom: 2px;
+  }
+  .econ-block-title span { font-weight: 400; color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .econ-chip-list { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; }
+
   /* ---------- UI component contrast ---------- */
   .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .filter-chip, .roster-row,
   input[type="text"], input[type="password"], input[type="search"], select { border-color: #5570a6; }
@@ -952,6 +1057,7 @@
     .kv-grid { gap: 3px 5px; }
     .hud-chip { max-width: 100%; }
     .forage-row { grid-template-columns: 40px minmax(0, 1fr) 54px 26px 42px; gap: 3px; }
+    .eco-price-table { font-size: 10px; min-width: 250px; }
   }
   /* Touch targets: >=44px on narrow screens or coarse pointers */
   @media (max-width: 980px), (pointer: coarse) {
@@ -965,7 +1071,7 @@
     .roster-row { padding-top: 8px; padding-bottom: 8px; }
     .rel-link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; padding: 6px 8px; }
     .conn-settings > summary, .hint-details > summary,
-    .evo-details > summary, .evo-sub > summary {
+    .evo-details > summary, .evo-sub > summary, .eco-sub-details > summary {
       min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
     }
     .chat-form input, .roster-controls input, .roster-controls select { font-size: 16px; }
@@ -985,7 +1091,8 @@
     .btn, .filter-chip, .panel, input, select, .hud-chip, .kv, .pref-item,
     .evo-stat, .roster-row, .legend-popover, .tooltip, .log, .state-pill,
     .mem-item, .rel-item, .soc-skill-cell, .soc-avg-row .bar, .mem-val-track,
-    .roster-chip, .rel-badge, .skill-badge, .mem-badge {
+    .roster-chip, .rel-badge, .skill-badge, .mem-badge, .eco-flow, .eco-row,
+    .eco-item-chip, .eco-invariant, .eco-stack, .eco-price-table td {
       border-color: #6b83b5;
     }
     .btn:focus-visible, .filter-chip:focus-visible, .roster-row:focus-visible,
@@ -1056,6 +1163,7 @@
           <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi" aria-hidden="true"></span>POI</button>
           <button class="filter-chip active" type="button" data-filter="regions" aria-pressed="true" title="显示/隐藏命名区域边界、淡色覆盖与标签"><span class="sw sw-region" aria-hidden="true"></span>区域</button>
           <button class="filter-chip" type="button" data-filter="forage" aria-pressed="false" title="显示/隐藏觅食丰富度覆盖（绿=充足，红=枯竭，来自 TownForage 各生物群系池）"><span class="sw sw-forage" aria-hidden="true"></span>草场</button>
+          <button class="filter-chip hidden" type="button" data-filter="crops" aria-pressed="false" title="显示/隐藏农田作物地块（休耕/生长/成熟，填充高度=生长进度，变暗=健康较低，来自 TownCrops 16 块地）"><span class="sw sw-crops" aria-hidden="true"></span>作物</button>
           <button class="filter-chip" type="button" data-filter="relationships" aria-pressed="false" title="显示/隐藏所选居民的关系网连线（密友/朋友/对手/熟人，来自 ResidentRelationships）"><span class="sw sw-rel" aria-hidden="true"></span>关系网</button>
         </div>
         <div class="tb-group" role="group" aria-label="视角与图例">
@@ -1206,6 +1314,28 @@
               </div>
             </div>
             <div class="evo-note hidden" id="det-family-legacy">旧版服务器未提供家庭数据（ResidentFamily）。</div>
+          </div>
+          <div class="sub-section" id="det-resident-economy-section">
+            <div class="sub-head">
+              <span class="sub-title">经济 Economy</span>
+              <span class="sub-note" id="det-economy-note"></span>
+            </div>
+            <div id="det-economy-content">
+              <div class="kv-grid compact">
+                <div class="kv"><span class="k">钱包</span><span class="v" id="det-econ-wallet">—</span></div>
+                <div class="kv"><span class="k">今日工时</span><span class="v" id="det-econ-work">—</span></div>
+                <div class="kv"><span class="k">累计收入</span><span class="v" id="det-econ-earned">—</span></div>
+                <div class="kv"><span class="k">累计支出</span><span class="v" id="det-econ-spent">—</span></div>
+              </div>
+              <div class="econ-block" id="det-econ-pantry-wrap">
+                <div class="econ-block-title">家庭储藏 <span id="det-econ-pantry-note"></span></div>
+                <div class="econ-chip-list" id="det-econ-pantry"></div>
+              </div>
+              <div class="econ-block hidden" id="det-econ-workplace-wrap">
+                <div class="econ-block-title">工作场所 <span id="det-econ-workplace-note"></span></div>
+                <div class="econ-chip-list" id="det-econ-workplace"></div>
+              </div>
+            </div>
           </div>
           <div class="sub-section" id="det-resident-memory-section">
             <div class="sub-head">
@@ -1394,6 +1524,103 @@
           <div class="evo-body" id="evo-body">
             <div id="evo-legacy-note" class="detail-empty hidden">旧版服务器未提供演化/生态数据（AnimalGenome / AnimalLifecycle / TownForage）。</div>
             <div id="evo-society-legacy" class="evo-note hidden">旧版服务器未提供人口/家庭数据（ResidentLifecycle / ResidentFamily / 居民 TownStats）。</div>
+            <div id="evo-economy-legacy" class="evo-note hidden">旧版服务器未提供经济数据（TownEconomy / ResidentEconomy / 经济统计）。</div>
+            <details class="evo-sub" id="evo-economy-details" open>
+              <summary>经济与作物（Economy · TownEconomy / TownCrops）</summary>
+              <div id="evo-economy-section">
+                <div class="eco-headline">
+                  <span class="eco-invariant" id="eco-invariant" title="客户端核算：居民钱包 + 集市现金 + 职场现金 + 财政 + 外部余额 与 initialMoney 比较">资金守恒: —</span>
+                  <span class="sub-note" id="eco-invariant-detail"></span>
+                </div>
+                <div class="evo-grid">
+                  <div class="evo-stat" id="eco-supply-card" title="TownStats.moneySupply / TownEconomy.initialMoney"><div class="k">货币供应</div><div class="v" id="eco-supply">—</div></div>
+                  <div class="evo-stat" id="eco-treasury-card" title="TownEconomy.treasury"><div class="k">财政金库</div><div class="v" id="eco-treasury">—</div></div>
+                  <div class="evo-stat" id="eco-market-cash-card" title="TownEconomy.market.cash"><div class="k">集市现金</div><div class="v" id="eco-market-cash">—</div></div>
+                  <div class="evo-stat" id="eco-wallet-card" title="居民钱包均值 / 中位数（ResidentEconomy.wallet）"><div class="k">钱包 均/中位</div><div class="v" id="eco-wallet-avg">—</div></div>
+                  <div class="evo-stat" id="eco-wallet-range-card" title="居民钱包最小 / 最大"><div class="k">钱包 低/高</div><div class="v" id="eco-wallet-range">—</div></div>
+                  <div class="evo-stat" id="eco-price-index-card" title="价格指数：14 种商品 现价/基准价 的平均值"><div class="k">价格指数</div><div class="v" id="eco-price-index">—</div></div>
+                  <div class="evo-stat" id="eco-external-card" title="TownEconomy.externalBalance（外部商队往来余额，可为负）"><div class="k">外部余额</div><div class="v" id="eco-external">—</div></div>
+                  <div class="evo-stat" id="eco-pop-scale-card" title="TownEconomy.populationScale（库存目标/贸易缩放）"><div class="k">人口规模</div><div class="v" id="eco-pop-scale">—</div></div>
+                  <div class="evo-stat" id="eco-zero-card" title="钱包为 0 的居民数 / 有经济组件居民数"><div class="k">零余额</div><div class="v" id="eco-zero">—</div></div>
+                </div>
+                <div class="evo-line eco-account-chips" id="eco-accounts-chips" aria-label="资金账户分布"></div>
+                <div class="eco-flow-grid" aria-label="经济流量累计统计">
+                  <div class="eco-flow" title="TownStats.wagesPaid"><span class="k">工资</span><span class="v" id="eco-wages">—</span></div>
+                  <div class="eco-flow" title="TownStats.taxesCollected"><span class="k">税收</span><span class="v" id="eco-taxes">—</span></div>
+                  <div class="eco-flow" title="TownStats.subsidiesPaid"><span class="k">补贴</span><span class="v" id="eco-subsidies">—</span></div>
+                  <div class="eco-flow" title="TownStats.reliefSpent"><span class="k">救济支出</span><span class="v" id="eco-relief">—</span></div>
+                  <div class="eco-flow" title="TownStats.purchases"><span class="k">购买次数</span><span class="v" id="eco-purchases">—</span></div>
+                  <div class="eco-flow" title="TownStats.retailSpent"><span class="k">零售支出</span><span class="v" id="eco-retail">—</span></div>
+                  <div class="eco-flow" title="TownStats.cropsHarvested"><span class="k">作物收获</span><span class="v" id="eco-harvest">—</span></div>
+                  <div class="eco-flow" title="TownStats.goodsProduced"><span class="k">制品产出</span><span class="v" id="eco-produced">—</span></div>
+                  <div class="eco-flow" title="TownStats.goodsConsumed"><span class="k">物品消耗</span><span class="v" id="eco-consumed">—</span></div>
+                  <div class="eco-flow" title="TownStats.tradeImports"><span class="k">进口</span><span class="v" id="eco-imports">—</span></div>
+                  <div class="eco-flow" title="TownStats.tradeExports"><span class="k">出口</span><span class="v" id="eco-exports">—</span></div>
+                </div>
+                <div class="sub-head">
+                  <span class="sub-title">用餐结构</span>
+                  <span class="sub-note" id="eco-meals-note"></span>
+                </div>
+                <div class="eco-stack" id="eco-meals-bar" role="img" aria-label="用餐结构暂无数据">
+                  <div class="eco-stack-seg home" id="eco-meal-home-seg"></div>
+                  <div class="eco-stack-seg purchased" id="eco-meal-purchased-seg"></div>
+                  <div class="eco-stack-seg relief" id="eco-meal-relief-seg"></div>
+                </div>
+                <div class="evo-line eco-meal-legend">
+                  <span class="evo-chip"><span class="eco-dot home" aria-hidden="true"></span>家常 <b id="eco-meals-home">—</b></span>
+                  <span class="evo-chip"><span class="eco-dot purchased" aria-hidden="true"></span>外购 <b id="eco-meals-purchased">—</b></span>
+                  <span class="evo-chip"><span class="eco-dot relief" aria-hidden="true"></span>救济 <b id="eco-meals-relief">—</b></span>
+                </div>
+                <div class="soc-trend eco-trends">
+                  <div class="soc-subtitle">近期趋势（本客户端采样 · 钱包均 / 价格指数 / 财政）</div>
+                  <div class="evo-line" style="margin:2px 0 0;">
+                    <span class="soc-legend"><span class="eco-dot wallet" aria-hidden="true"></span>钱包均</span>
+                    <span class="soc-legend"><span class="eco-dot price" aria-hidden="true"></span>价格指数</span>
+                    <span class="soc-legend"><span class="eco-dot treasury" aria-hidden="true"></span>财政</span>
+                  </div>
+                  <canvas id="eco-trend-spark" class="soc-spark" width="340" height="44" aria-hidden="true"></canvas>
+                  <div class="soc-subtitle">用餐累计（家常 vs 外购）</div>
+                  <div class="evo-line" style="margin:2px 0 0;">
+                    <span class="soc-legend"><span class="eco-dot home" aria-hidden="true"></span>家常</span>
+                    <span class="soc-legend"><span class="eco-dot purchased" aria-hidden="true"></span>外购</span>
+                  </div>
+                  <canvas id="eco-meals-spark" class="soc-spark" width="340" height="44" aria-hidden="true"></canvas>
+                  <div class="evo-note soc-trend-note" id="eco-trend-note">尚无采样</div>
+                </div>
+                <details class="eco-sub-details" id="eco-price-details" open>
+                  <summary>商品价格（14 种 · 现价 / 基准 / 区间）</summary>
+                  <div class="eco-table-wrap">
+                    <table class="eco-price-table" aria-label="商品价格表">
+                      <thead>
+                        <tr>
+                          <th scope="col">商品</th>
+                          <th scope="col" class="num">现价</th>
+                          <th scope="col" class="num">基准</th>
+                          <th scope="col" class="num">区间</th>
+                          <th scope="col">标记</th>
+                        </tr>
+                      </thead>
+                      <tbody id="eco-price-body"></tbody>
+                    </table>
+                  </div>
+                </details>
+                <div class="sub-head">
+                  <span class="sub-title">市场 · 商店 · 职场库存</span>
+                  <span class="sub-note" id="eco-stock-note"></span>
+                </div>
+                <div id="eco-stocks" class="eco-list"></div>
+                <div class="sub-head">
+                  <span class="sub-title">家庭储藏</span>
+                  <span class="sub-note" id="eco-pantry-note"></span>
+                </div>
+                <div id="eco-pantries" class="eco-list"></div>
+                <div class="sub-head">
+                  <span class="sub-title">农田作物（Crop plots）</span>
+                  <span class="sub-note" id="eco-crop-note"></span>
+                </div>
+                <div id="eco-crops-summary" class="eco-crop-summary"></div>
+              </div>
+            </details>
             <div class="sub-section" id="evo-society-section">
               <div class="sub-head">
                 <span class="sub-title">人口 · 家庭 · 社会</span>
@@ -1631,8 +1858,43 @@
   };
   var TOWN_EVENT_ZH = {
     work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充",
-    "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长", relationship: "关系"
+    "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长", relationship: "关系",
+    wage: "工资", harvest: "收获", production: "生产", trade: "贸易", purchase: "购买"
   };
+  var GOOD_ORDER_FALLBACK = ["grain", "flour", "vegetables", "eggs", "milk", "wool", "fish", "bread", "meal", "ale", "cloth", "clothes", "timber", "furniture"];
+  var GOOD_FALLBACK = [
+    { id: "grain", label: "Grain", zh: "谷物", basePrice: 2, targetStock: 24, food: true },
+    { id: "flour", label: "Flour", zh: "面粉", basePrice: 2, targetStock: 12, food: true },
+    { id: "vegetables", label: "Vegetables", zh: "蔬菜", basePrice: 2, targetStock: 24, food: true },
+    { id: "eggs", label: "Eggs", zh: "鸡蛋", basePrice: 2, targetStock: 16, food: true },
+    { id: "milk", label: "Milk", zh: "牛奶", basePrice: 2, targetStock: 16, food: true },
+    { id: "wool", label: "Wool", zh: "羊毛", basePrice: 2, targetStock: 14, food: false },
+    { id: "fish", label: "Fish", zh: "鱼", basePrice: 2, targetStock: 16, food: true },
+    { id: "bread", label: "Bread", zh: "面包", basePrice: 2, targetStock: 18, food: true },
+    { id: "meal", label: "Cooked Meal", zh: "餐食", basePrice: 3, targetStock: 16, food: true },
+    { id: "ale", label: "Ale", zh: "麦酒", basePrice: 3, targetStock: 12, food: false },
+    { id: "cloth", label: "Cloth", zh: "布匹", basePrice: 3, targetStock: 10, food: false },
+    { id: "clothes", label: "Clothes", zh: "衣物", basePrice: 6, targetStock: 5, food: false },
+    { id: "timber", label: "Timber", zh: "木材", basePrice: 2, targetStock: 12, food: false },
+    { id: "furniture", label: "Furniture", zh: "家具", basePrice: 8, targetStock: 3, food: false }
+  ];
+  var CROP_FALLBACK = [
+    { id: "wheat", label: "Wheat", zh: "小麦", good: "grain", growDays: 4, baseYield: 22 },
+    { id: "vegetables", label: "Vegetables", zh: "蔬菜", good: "vegetables", growDays: 5, baseYield: 20 }
+  ];
+  var CROP_STAGE_ZH = { fallow: "休耕", growing: "生长", ripe: "成熟" };
+  var WORKPLACE_ZH = {
+    "farm-field": "农田", stable: "马厩", riverbank: "河岸", bakery: "面包房", tavern: "酒馆",
+    market: "集市", shop: "商店", tailor: "裁缝铺", carpentry: "木工坊",
+    "guard-post": "警卫站", clinic: "诊所", school: "学校", smithy: "铁匠铺", "town-hall": "市政厅"
+  };
+  var ROLE_DAILY_WAGE_FALLBACK = {
+    farmer: 9, baker: 10, fisher: 9, shopkeeper: 10, merchant: 10, tavern_keeper: 10,
+    guard: 9, doctor: 11, teacher: 10, carpenter: 9, smith: 10, clerk: 9, tailor: 9,
+    stablehand: 9, student: 0, child: 0, retiree: 0
+  };
+  var FOOD_GOOD_FALLBACK = ["meal", "bread", "fish", "vegetables", "eggs", "milk", "grain", "flour"];
+  var STAPLE_GOODS_FALLBACK = ["bread", "vegetables", "eggs", "milk", "fish", "grain"];
   var SKILL_IDS = ["farming", "cooking", "fishing", "trade", "guarding", "care", "teaching", "crafting", "clerical", "husbandry", "learning", "social"];
   var SKILL_ZH_FALLBACK = {
     farming: "农耕", cooking: "烹饪", fishing: "捕鱼", trade: "商贸", guarding: "守卫", care: "医护",
@@ -1895,6 +2157,35 @@
     detFamilyContent: $("det-family-content"), detFamilySpouse: $("det-family-spouse"),
     detFamilyParents: $("det-family-parents"), detFamilyChildren: $("det-family-children"),
     detFamilyHome: $("det-family-home"), detFamilyCourt: $("det-family-court"), detFamilyLegacy: $("det-family-legacy"),
+    detResidentEconomySection: $("det-resident-economy-section"), detEconomyNote: $("det-economy-note"),
+    detEconWallet: $("det-econ-wallet"), detEconWork: $("det-econ-work"),
+    detEconEarned: $("det-econ-earned"), detEconSpent: $("det-econ-spent"),
+    detEconPantryWrap: $("det-econ-pantry-wrap"), detEconPantryNote: $("det-econ-pantry-note"),
+    detEconPantry: $("det-econ-pantry"),
+    detEconWorkplaceWrap: $("det-econ-workplace-wrap"), detEconWorkplaceNote: $("det-econ-workplace-note"),
+    detEconWorkplace: $("det-econ-workplace"),
+    evoEconomyLegacy: $("evo-economy-legacy"), evoEconomyDetails: $("evo-economy-details"),
+    evoEconomySection: $("evo-economy-section"),
+    ecoInvariant: $("eco-invariant"), ecoInvariantDetail: $("eco-invariant-detail"),
+    ecoSupply: $("eco-supply"), ecoSupplyCard: $("eco-supply-card"),
+    ecoTreasury: $("eco-treasury"), ecoMarketCash: $("eco-market-cash"),
+    ecoWalletAvg: $("eco-wallet-avg"), ecoWalletRange: $("eco-wallet-range"),
+    ecoPriceIndex: $("eco-price-index"), ecoExternal: $("eco-external"),
+    ecoPopScale: $("eco-pop-scale"), ecoZero: $("eco-zero"),
+    ecoAccountsChips: $("eco-accounts-chips"),
+    ecoWages: $("eco-wages"), ecoTaxes: $("eco-taxes"), ecoSubsidies: $("eco-subsidies"),
+    ecoRelief: $("eco-relief"), ecoPurchases: $("eco-purchases"), ecoRetail: $("eco-retail"),
+    ecoHarvest: $("eco-harvest"), ecoProduced: $("eco-produced"), ecoConsumed: $("eco-consumed"),
+    ecoImports: $("eco-imports"), ecoExports: $("eco-exports"),
+    ecoMealsNote: $("eco-meals-note"), ecoMealsBar: $("eco-meals-bar"),
+    ecoMealHomeSeg: $("eco-meal-home-seg"), ecoMealPurchasedSeg: $("eco-meal-purchased-seg"),
+    ecoMealReliefSeg: $("eco-meal-relief-seg"),
+    ecoMealsHome: $("eco-meals-home"), ecoMealsPurchased: $("eco-meals-purchased"), ecoMealsRelief: $("eco-meals-relief"),
+    ecoTrendSpark: $("eco-trend-spark"), ecoMealsSpark: $("eco-meals-spark"), ecoTrendNote: $("eco-trend-note"),
+    ecoPriceDetails: $("eco-price-details"),
+    ecoPriceBody: $("eco-price-body"), ecoStockNote: $("eco-stock-note"), ecoStocks: $("eco-stocks"),
+    ecoPantryNote: $("eco-pantry-note"), ecoPantries: $("eco-pantries"),
+    ecoCropNote: $("eco-crop-note"), ecoCropsSummary: $("eco-crops-summary"),
     detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
     rosterMood: $("roster-mood"), rosterSort: $("roster-sort"), rosterList: $("roster-list"), rosterStageChips: $("roster-stage-chips"),
@@ -1914,6 +2205,7 @@
     el.detAnimalEmoVals[k] = $("det-animal-emo-" + k + "-val");
   });
   el.regionFilterBtn = el.filterGroup ? el.filterGroup.querySelector('[data-filter="regions"]') : null;
+  el.cropFilterBtn = el.filterGroup ? el.filterGroup.querySelector('[data-filter="crops"]') : null;
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function esc(value) {
@@ -1996,6 +2288,207 @@
   function statDisplay(stats, key) {
     var v = statNumber(stats, key);
     return v === null ? "—" : String(v);
+  }
+
+  // ---------------------------------------------------------------------
+  // Economy / crop metadata & formatting helpers
+  // ---------------------------------------------------------------------
+  function ensureEconomyMeta() {
+    if (state.ecoMeta && state.ecoMetaVersion === state.contentVersion) return state.ecoMeta;
+    var goodsSrc = state.content && Array.isArray(state.content.goods) && state.content.goods.length
+      ? state.content.goods : GOOD_FALLBACK;
+    var goods = [];
+    var goodsById = {};
+    var goodIndex = {};
+    var seen = {};
+    var fbById = {};
+    GOOD_FALLBACK.forEach(function (fb) { fbById[fb.id] = fb; });
+    goodsSrc.forEach(function (g) {
+      if (!g || !g.id) return;
+      var id = String(g.id);
+      if (seen[id]) return;
+      seen[id] = true;
+      var fb = fbById[id] || null;
+      var basePrice = Number(g.basePrice);
+      if (!Number.isFinite(basePrice) || basePrice <= 0) basePrice = fb ? fb.basePrice : 1;
+      var zh = typeof g.zh === "string" && g.zh ? g.zh : (fb ? fb.zh : (typeof g.label === "string" && g.label ? g.label : id));
+      var label = typeof g.label === "string" && g.label ? g.label : (fb ? fb.label : zh);
+      var target = Number(g.targetStock);
+      if (!Number.isFinite(target) || target <= 0) target = fb ? fb.targetStock : 10;
+      goods.push({
+        id: id, label: label, zh: zh, basePrice: basePrice, targetStock: target,
+        food: g.food !== undefined ? !!g.food : (fb ? fb.food : false)
+      });
+    });
+    GOOD_FALLBACK.forEach(function (fb) {
+      if (seen[fb.id]) return;
+      seen[fb.id] = true;
+      goods.push({ id: fb.id, label: fb.label, zh: fb.zh, basePrice: fb.basePrice, targetStock: fb.targetStock, food: fb.food });
+    });
+    goods.forEach(function (g, idx) {
+      goodsById[g.id] = g;
+      goodIndex[g.id] = idx;
+    });
+    var cropsSrc = state.content && Array.isArray(state.content.crops) && state.content.crops.length
+      ? state.content.crops : CROP_FALLBACK;
+    var crops = [];
+    var cropsById = {};
+    var seenCrops = {};
+    var cropFb = {};
+    CROP_FALLBACK.forEach(function (c) { cropFb[c.id] = c; });
+    cropsSrc.forEach(function (c) {
+      if (!c || !c.id) return;
+      var id = String(c.id);
+      if (seenCrops[id]) return;
+      seenCrops[id] = true;
+      var fb = cropFb[id] || null;
+      crops.push({
+        id: id,
+        label: typeof c.label === "string" && c.label ? c.label : (fb ? fb.label : id),
+        zh: typeof c.zh === "string" && c.zh ? c.zh : (fb ? fb.zh : id),
+        good: typeof c.good === "string" && c.good ? c.good : (fb ? fb.good : id),
+        growDays: Number.isFinite(Number(c.growDays)) ? Number(c.growDays) : (fb ? fb.growDays : 1),
+        baseYield: Number.isFinite(Number(c.baseYield)) ? Number(c.baseYield) : (fb ? fb.baseYield : 1)
+      });
+    });
+    CROP_FALLBACK.forEach(function (fb) {
+      if (seenCrops[fb.id]) return;
+      seenCrops[fb.id] = true;
+      crops.push({ id: fb.id, label: fb.label, zh: fb.zh, good: fb.good, growDays: fb.growDays, baseYield: fb.baseYield });
+    });
+    crops.forEach(function (c) { cropsById[c.id] = c; });
+    var foodGoods = goods.filter(function (g) { return g.food; }).map(function (g) { return g.id; });
+    if (!foodGoods.length) foodGoods = FOOD_GOOD_FALLBACK.filter(function (id) { return !!goodsById[id]; });
+    var stapleGoods = STAPLE_GOODS_FALLBACK.filter(function (id) { return !!goodsById[id]; });
+    var meta = {
+      goods: goods, goodsById: goodsById, goodIndex: goodIndex,
+      crops: crops, cropsById: cropsById,
+      foodGoods: foodGoods, stapleGoods: stapleGoods
+    };
+    state.ecoMeta = meta;
+    state.ecoMetaVersion = state.contentVersion;
+    return meta;
+  }
+  function goodMeta(id) {
+    var meta = ensureEconomyMeta();
+    return id ? (meta.goodsById[String(id)] || null) : null;
+  }
+  function goodZh(id) {
+    var m = goodMeta(id);
+    return m ? m.zh : String(id || "—");
+  }
+  function cropMeta(id) {
+    if (!id) return null;
+    var meta = ensureEconomyMeta();
+    return meta.cropsById[String(id)] || null;
+  }
+  function cropZh(id) {
+    if (!id) return "休耕";
+    var m = cropMeta(id);
+    return m ? m.zh : String(id);
+  }
+  function workplaceZh(id) {
+    if (!id) return "—";
+    if (WORKPLACE_ZH[id]) return WORKPLACE_ZH[id];
+    return placeName(id);
+  }
+  function formatInt(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    var neg = n < 0;
+    var s = String(Math.round(Math.abs(n)));
+    return (neg ? "-" : "") + s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  function stockEntries(stock, byMeta) {
+    var meta = ensureEconomyMeta();
+    var entries = [];
+    if (!stock || typeof stock !== "object") return entries;
+    meta.goods.forEach(function (g) {
+      var qty = Number(stock[g.id]);
+      if (Number.isFinite(qty) && qty > 0) entries.push({ good: g.id, name: g.zh, qty: Math.round(qty) });
+    });
+    Object.keys(stock).forEach(function (k) {
+      if (meta.goodsById[k]) return;
+      var qty = Number(stock[k]);
+      if (Number.isFinite(qty) && qty > 0) entries.push({ good: k, name: k, qty: Math.round(qty) });
+    });
+    entries.sort(function (a, b) {
+      if (byMeta) {
+        var ai = meta.goodIndex[a.good] === undefined ? 999 : meta.goodIndex[a.good];
+        var bi = meta.goodIndex[b.good] === undefined ? 999 : meta.goodIndex[b.good];
+        return ai - bi;
+      }
+      if (b.qty !== a.qty) return b.qty - a.qty;
+      var a2 = meta.goodIndex[a.good] === undefined ? 999 : meta.goodIndex[a.good];
+      var b2 = meta.goodIndex[b.good] === undefined ? 999 : meta.goodIndex[b.good];
+      return a2 - b2;
+    });
+    return entries;
+  }
+  function stockSum(stock) {
+    if (!stock || typeof stock !== "object") return 0;
+    var total = 0;
+    Object.keys(stock).forEach(function (k) {
+      var qty = Number(stock[k]);
+      if (Number.isFinite(qty) && qty > 0) total += qty;
+    });
+    return total;
+  }
+  function stockFoodUnits(stock) {
+    if (!stock || typeof stock !== "object") return 0;
+    var meta = ensureEconomyMeta();
+    var total = 0;
+    meta.foodGoods.forEach(function (id) {
+      var qty = Number(stock[id]);
+      if (Number.isFinite(qty) && qty > 0) total += qty;
+    });
+    return total;
+  }
+  function sumObjectValues(obj) {
+    if (!obj || typeof obj !== "object") return 0;
+    var total = 0;
+    Object.keys(obj).forEach(function (k) {
+      var v = Number(obj[k]);
+      if (Number.isFinite(v) && v > 0) total += v;
+    });
+    return total;
+  }
+  function stockMapSummary(map, limit) {
+    var meta = ensureEconomyMeta();
+    var entries = [];
+    if (map && typeof map === "object") {
+      Object.keys(map).forEach(function (k) {
+        var qty = Number(map[k]);
+        if (!Number.isFinite(qty) || qty <= 0) return;
+        entries.push({ good: k, name: goodZh(k), qty: Math.round(qty), idx: meta.goodIndex[k] === undefined ? 999 : meta.goodIndex[k] });
+      });
+    }
+    entries.sort(function (a, b) { return b.qty - a.qty || a.idx - b.idx; });
+    var total = 0;
+    entries.forEach(function (e) { total += e.qty; });
+    var top = limit && entries.length > limit ? entries.slice(0, limit) : entries;
+    var text = top.map(function (e) { return e.name + " ×" + e.qty; }).join("、");
+    if (limit && entries.length > limit) text += " 等 " + entries.length + " 种";
+    return { total: total, text: text, entries: entries };
+  }
+  function roleShiftTicks(role) {
+    var def = state.rolesById ? state.rolesById.get(role) : null;
+    var sh = def && def.shift && typeof def.shift === "object" ? def.shift : null;
+    if (!sh) return null;
+    var start = Number(sh.startMin), end = Number(sh.endMin);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+    var ticks = Math.round((end - start) * 2400 / 1440);
+    return ticks > 0 ? ticks : null;
+  }
+  function syncCropFilterChip(d) {
+    if (!el.cropFilterBtn) return;
+    var plots = d && d.crops && Array.isArray(d.crops.plots) ? d.crops.plots : null;
+    var hasPlots = !!(plots && plots.length);
+    el.cropFilterBtn.classList.toggle("hidden", !hasPlots);
+    if (!hasPlots && state.filters.crops) {
+      state.filters.crops = false;
+      updateFiltersDom();
+    }
   }
 
   function roleZh(role) {
@@ -2743,8 +3236,17 @@
     selected: null,
     hover: null,
     follow: false,
-    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false, relationships: false },
-    defaultFilters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false, relationships: false },
+    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false, crops: false, relationships: false },
+    defaultFilters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false, crops: false, relationships: false },
+    ecoMeta: null,
+    ecoMetaVersion: -1,
+    ecoBuilt: false,
+    ecoPriceRows: null,
+    ecoPrevPrices: {},
+    ecoPriceChanges: {},
+    economyHistory: [],
+    economyHistoryCount: 0,
+    economyLastSampleAt: 0,
     forageHistory: {},
     forageHistoryCount: 0,
     forageLastSampleAt: 0,
@@ -2828,6 +3330,17 @@
     }
     if (state.selected) {
       parts.push("当前已选择：" + (el.detailSub && el.detailSub.textContent ? el.detailSub.textContent : "目标") + "。");
+    }
+    if (state.filters.crops && d.crops && Array.isArray(d.crops.plots) && d.crops.plots.length) {
+      var cropStages = { fallow: 0, growing: 0, ripe: 0 };
+      for (var ci = 0; ci < d.crops.plots.length; ci += 1) {
+        var cplS = d.crops.plots[ci];
+        if (!cplS) continue;
+        var stgS = cplS.stage === "growing" || cplS.stage === "ripe" ? cplS.stage : "fallow";
+        cropStages[stgS] += 1;
+      }
+      parts.push("作物图层已开启：" + d.crops.plots.length + " 块农田地块（休耕 " + cropStages.fallow +
+        "，生长 " + cropStages.growing + "，成熟 " + cropStages.ripe + "）。");
     }
     parts.push("键盘操作：WASD 或方向键移动访客，Esc 关闭图例或取消选择，Tab 访问工具栏与侧栏控件。");
     var text = parts.join(" ");
@@ -3675,6 +4188,77 @@
         if (p.placeId && place && place !== "—") rText += "（" + place + "）";
         return { text: rText, icon: (rChange === "conflict" || rChange === "rival") ? "⚔" : "🤝" };
       }
+      case "wage": {
+        if (!Number.isFinite(Number(p.workers)) || !Number.isFinite(Number(p.paid))) {
+          return { text: typeof p.text === "string" && p.text ? p.text : "发薪", icon: "💰" };
+        }
+        var wDay = Number.isFinite(Number(p.day)) ? "第 " + Number(p.day) + " 天" : "";
+        var wText = wDay + (wDay ? " " : "") + "发薪：" + Number(p.workers) + " 人 · 工资 " + formatInt(p.paid) + " 币";
+        var wBits = [];
+        if (Number.isFinite(Number(p.tax))) wBits.push("税 " + formatInt(p.tax));
+        if (Number.isFinite(Number(p.subsidies))) wBits.push("补贴 " + formatInt(p.subsidies));
+        if (wBits.length) wText += "（" + wBits.join(" · ") + "）";
+        return { text: wText, icon: "💰" };
+      }
+      case "harvest": {
+        var hSummary = stockMapSummary(p.goods, 4);
+        if (!hSummary.total) {
+          var hCropEntries = [];
+          if (p.crops && typeof p.crops === "object") {
+            Object.keys(p.crops).forEach(function (k) {
+              var qtv = Number(p.crops[k]);
+              if (Number.isFinite(qtv) && qtv > 0) hCropEntries.push({ name: cropZh(k), qty: Math.round(qtv) });
+            });
+          }
+          hCropEntries.sort(function (a, b) { return b.qty - a.qty; });
+          if (hCropEntries.length) {
+            hSummary = {
+              total: hCropEntries.reduce(function (s, e) { return s + e.qty; }, 0),
+              text: hCropEntries.slice(0, 4).map(function (e) { return e.name + " ×" + e.qty; }).join("、")
+            };
+          }
+        }
+        if (!hSummary.total) return { text: typeof p.text === "string" && p.text ? p.text : "农田收获", icon: "🌾" };
+        var hDay = Number.isFinite(Number(p.day)) ? "第 " + Number(p.day) + " 天 " : "";
+        return { text: hDay + "农田收获 " + hSummary.total + " 单位：" + hSummary.text, icon: "🌾" };
+      }
+      case "production": {
+        var prSummary = stockMapSummary(p.produced, 5);
+        if (!prSummary.total) return { text: typeof p.text === "string" && p.text ? p.text : "作坊生产", icon: "🛠" };
+        var prDay = Number.isFinite(Number(p.day)) ? "第 " + Number(p.day) + " 天 " : "";
+        return { text: prDay + "作坊产出 " + prSummary.total + " 单位：" + prSummary.text, icon: "🛠" };
+      }
+      case "trade": {
+        var trImports = stockMapSummary(p.imports, 3);
+        var trExports = stockMapSummary(p.exports, 3);
+        if (!trImports.total && !trExports.total) {
+          return { text: typeof p.text === "string" && p.text ? p.text : "商队贸易", icon: "🚚" };
+        }
+        var trDay = Number.isFinite(Number(p.day)) ? "第 " + Number(p.day) + " 天 " : "";
+        var trBits = [];
+        trBits.push("进口 " + trImports.total + " 件" +
+          (Number.isFinite(Number(p.importValue)) ? "/" + formatInt(p.importValue) + " 币" : "") +
+          (trImports.total ? "（" + trImports.text + "）" : ""));
+        trBits.push("出口 " + trExports.total + " 件" +
+          (Number.isFinite(Number(p.exportValue)) ? "/" + formatInt(p.exportValue) + " 币" : "") +
+          (trExports.total ? "（" + trExports.text + "）" : ""));
+        return { text: trDay + "商队贸易：" + trBits.join(" · "), icon: "🚚" };
+      }
+      case "purchase": {
+        if (!p.residentId && !p.residentName && !p.item) {
+          return { text: typeof p.text === "string" && p.text ? p.text : "居民购买", icon: "🛍" };
+        }
+        var purName = eventResidentName(p.residentId, typeof p.residentName === "string" ? p.residentName : "");
+        var purPlace = p.placeId ? placeName(p.placeId) : "商店";
+        var purItem = typeof p.item === "string" ? p.item : "";
+        var purItemZh = purItem === "clothes" ? "衣物" : (purItem === "furniture" ? "家具" : (purItem ? goodZh(purItem) : "物品"));
+        var purSpent = Number(p.spent);
+        return {
+          text: purName + " 在 " + purPlace + " 购买 " + purItemZh +
+            (Number.isFinite(purSpent) ? "（" + formatInt(purSpent) + " 币）" : ""),
+          icon: "🛍"
+        };
+      }
       default:
         return { text: typeof p.text === "string" && p.text ? p.text : "小镇事件" };
     }
@@ -3971,6 +4555,8 @@
   function rebuildDerived() {
     var d = {
       clock: null, weather: null, stats: null, ai: null, forage: null,
+      economy: null, crops: null, hasEconomyStats: false, hasEconomyData: false, hasResidentEconomy: false,
+      wallets: { count: 0, sum: 0, avg: 0, median: 0, min: 0, max: 0, zero: 0, totalEarned: 0, totalSpent: 0 },
       residents: [], animals: [], visitors: [],
       byRid: new Map(), byEid: new Map(),
       speciesCounts: {}, wild: 0, domestic: 0,
@@ -4051,6 +4637,20 @@
               Number.isFinite(Number(c.TownStats.relationshipEdgesPruned))) {
             d.hasSocialStats = true;
           }
+          if (Number.isFinite(Number(c.TownStats.moneySupply)) || Number.isFinite(Number(c.TownStats.wagesPaid)) ||
+              Number.isFinite(Number(c.TownStats.taxesCollected)) || Number.isFinite(Number(c.TownStats.mealsHome)) ||
+              Number.isFinite(Number(c.TownStats.goodsProduced)) || Number.isFinite(Number(c.TownStats.tradeImports))) {
+            d.hasEconomyStats = true;
+            d.hasEconomyData = true;
+          }
+        }
+        if (c.TownEconomy && typeof c.TownEconomy === "object" && !Array.isArray(c.TownEconomy)) {
+          d.economy = c.TownEconomy;
+          d.hasEconomyData = true;
+        }
+        if (c.TownCrops && typeof c.TownCrops === "object" && Array.isArray(c.TownCrops.plots)) {
+          d.crops = c.TownCrops;
+          d.hasEconomyData = true;
         }
         if (c.TownDemography) d.demography = c.TownDemography;
         if (c.TownAIStats) d.ai = c.TownAIStats;
@@ -4072,8 +4672,14 @@
           ? c.ResidentRelationships : null;
         var rsk = c.ResidentSkills && typeof c.ResidentSkills === "object" &&
           c.ResidentSkills.levels && typeof c.ResidentSkills.levels === "object" ? c.ResidentSkills : null;
+        var recon = c.ResidentEconomy && typeof c.ResidentEconomy === "object" &&
+          Number.isFinite(Number(c.ResidentEconomy.wallet)) ? c.ResidentEconomy : null;
         if (rlc) d.hasResidentLifecycle = true;
         if (rfam) d.hasResidentFamily = true;
+        if (recon) {
+          d.hasResidentEconomy = true;
+          d.hasEconomyData = true;
+        }
         if (info.id && info.name) state.knownResidents.set(String(info.id), String(info.name));
         var rItem = {
           type: "resident", eid: ent.id, ent: ent, info: info,
@@ -4086,6 +4692,7 @@
           memory: rmem,
           relationships: rrel,
           skills: rsk,
+          economy: recon,
           emotions: normEmotions(c.Emotions)
         };
         d.residents.push(rItem);
@@ -4256,6 +4863,38 @@
     ag.phenoMeans.overall = phenoBucketMean(ag.pheno.overall);
     ag.phenoMeans.wild = phenoBucketMean(ag.pheno.wild);
     ag.phenoMeans.domestic = phenoBucketMean(ag.pheno.domestic);
+    var walletVals = [];
+    var walletEarned = 0;
+    var walletSpent = 0;
+    for (var wi = 0; wi < d.residents.length; wi += 1) {
+      var we = d.residents[wi].economy;
+      if (!we) continue;
+      var wv = Number(we.wallet);
+      if (!Number.isFinite(wv)) continue;
+      wv = Math.max(0, Math.round(wv));
+      walletVals.push(wv);
+      if (Number.isFinite(Number(we.totalEarned))) walletEarned += Number(we.totalEarned);
+      if (Number.isFinite(Number(we.totalSpent))) walletSpent += Number(we.totalSpent);
+    }
+    walletVals.sort(function (a, b) { return a - b; });
+    var wCount = walletVals.length;
+    var wSum = 0;
+    var wZero = 0;
+    for (var wsi = 0; wsi < wCount; wsi += 1) {
+      wSum += walletVals[wsi];
+      if (walletVals[wsi] === 0) wZero += 1;
+    }
+    var wMedian = 0;
+    if (wCount > 0) {
+      wMedian = wCount % 2 === 1
+        ? walletVals[(wCount - 1) / 2]
+        : (walletVals[wCount / 2 - 1] + walletVals[wCount / 2]) / 2;
+    }
+    d.wallets = {
+      count: wCount, sum: wSum, avg: wCount > 0 ? wSum / wCount : 0, median: wMedian,
+      min: wCount > 0 ? walletVals[0] : 0, max: wCount > 0 ? walletVals[wCount - 1] : 0,
+      zero: wZero, totalEarned: walletEarned, totalSpent: walletSpent
+    };
     var socAgg = d.social;
     var resCountAvg = d.residents.length;
     socAgg.memoryAvgPerResident = resCountAvg > 0 ? socAgg.memoryTotal / resCountAvg : 0;
@@ -4275,7 +4914,7 @@
     socAgg.roleSkillAvg = socAgg.roleSkillCount > 0 ? socAgg.roleSkillSum / socAgg.roleSkillCount : 0;
     d.hasSocialLayer = socAgg.hasMemory || socAgg.hasRelationships || socAgg.hasSkills || d.hasSocialStats;
     d.hasSocietyData = d.hasResidentLifecycle || d.hasResidentFamily || d.hasSocietyStats || d.hasSocialLayer;
-    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent || d.hasSocietyData;
+    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent || d.hasSocietyData || d.hasEconomyData;
     d.residents.sort(function (a, b) {
       return String(a.info.id).localeCompare(String(b.info.id));
     });
@@ -4869,6 +5508,15 @@
     state.evoForageRows = new Map();
     state.evoPhenoRows = {};
     state.evoCoatBins = [];
+    state.ecoMeta = null;
+    state.ecoMetaVersion = -1;
+    state.ecoBuilt = false;
+    state.ecoPriceRows = null;
+    state.ecoPrevPrices = {};
+    state.ecoPriceChanges = {};
+    state.economyHistory = [];
+    state.economyHistoryCount = 0;
+    state.economyLastSampleAt = 0;
     state.socChips = null;
     state.socStageRows = null;
     state.socGenSig = "";
@@ -4936,6 +5584,44 @@
       if (el[key]) setText(el[key], "—");
     });
     if (el.socMemCard) setTitle(el.socMemCard, "ResidentMemory 聚合");
+
+    // Economy / crops panel reset
+    if (el.evoEconomyDetails) setHidden(el.evoEconomyDetails, true);
+    if (el.evoEconomyLegacy) setHidden(el.evoEconomyLegacy, true);
+    if (el.ecoInvariant) { setText(el.ecoInvariant, "资金守恒: —"); setClass(el.ecoInvariant, "eco-invariant"); }
+    if (el.ecoInvariantDetail) setText(el.ecoInvariantDetail, "");
+    ["ecoSupply", "ecoTreasury", "ecoMarketCash", "ecoWalletAvg", "ecoWalletRange", "ecoPriceIndex",
+      "ecoExternal", "ecoPopScale", "ecoZero", "ecoWages", "ecoTaxes", "ecoSubsidies",
+      "ecoRelief", "ecoPurchases", "ecoRetail", "ecoHarvest", "ecoProduced", "ecoConsumed",
+      "ecoImports", "ecoExports", "ecoMealsHome", "ecoMealsPurchased", "ecoMealsRelief"].forEach(function (key) {
+      if (el[key]) setText(el[key], "—");
+    });
+    if (el.ecoAccountsChips) el.ecoAccountsChips.textContent = "";
+    if (el.ecoMealsNote) setText(el.ecoMealsNote, "");
+    if (el.ecoMealsBar) el.ecoMealsBar.setAttribute("aria-label", "用餐结构暂无数据");
+    ["ecoMealHomeSeg", "ecoMealPurchasedSeg", "ecoMealReliefSeg"].forEach(function (key) {
+      if (el[key]) { el[key].__w = null; el[key].style.width = "0%"; }
+    });
+    if (el.ecoStocks) el.ecoStocks.textContent = "";
+    if (el.ecoStockNote) setText(el.ecoStockNote, "");
+    if (el.ecoPantries) el.ecoPantries.textContent = "";
+    if (el.ecoPantryNote) setText(el.ecoPantryNote, "");
+    if (el.ecoPriceBody) el.ecoPriceBody.textContent = "";
+    if (el.ecoCropsSummary) el.ecoCropsSummary.textContent = "";
+    if (el.ecoCropNote) setText(el.ecoCropNote, "");
+    if (el.ecoTrendSpark) {
+      var ectx = el.ecoTrendSpark.getContext("2d");
+      if (ectx) ectx.clearRect(0, 0, el.ecoTrendSpark.width, el.ecoTrendSpark.height);
+      delete el.ecoTrendSpark.__sampleCount;
+    }
+    if (el.ecoMealsSpark) {
+      var emctx = el.ecoMealsSpark.getContext("2d");
+      if (emctx) emctx.clearRect(0, 0, el.ecoMealsSpark.width, el.ecoMealsSpark.height);
+      delete el.ecoMealsSpark.__sampleCount;
+    }
+    if (el.ecoPriceDetails) el.ecoPriceDetails.open = true;
+    if (el.ecoTrendNote) setText(el.ecoTrendNote, "尚无采样");
+    syncCropFilterChip(null);
   }
 
   function drawSocietyTrend(canvas, history, sampleCount) {
@@ -5388,9 +6074,578 @@
     }
   }
 
+  function ensureEconomyStructure() {
+    if (state.ecoBuilt) return;
+    state.ecoBuilt = true;
+    var meta = ensureEconomyMeta();
+    state.ecoPriceRows = new Map();
+    var body = el.ecoPriceBody;
+    if (!body) return;
+    body.textContent = "";
+    meta.goods.forEach(function (good) {
+      var tr = document.createElement("tr");
+      tr.className = "eco-price-row";
+      tr.setAttribute("data-good", good.id);
+      var tdName = document.createElement("td");
+      tdName.className = "eco-price-name";
+      tdName.textContent = good.zh;
+      var tdPrice = document.createElement("td");
+      tdPrice.className = "num";
+      var priceVal = document.createElement("span");
+      priceVal.className = "eco-price-val";
+      priceVal.textContent = "—";
+      var deltaEl = document.createElement("span");
+      deltaEl.className = "eco-delta";
+      deltaEl.textContent = "";
+      tdPrice.appendChild(priceVal);
+      tdPrice.appendChild(deltaEl);
+      var base = Math.max(1, Math.round(Number(good.basePrice) || 1));
+      var min = Math.max(1, Math.round(base * 0.6));
+      var max = Math.max(min + 1, Math.round(base * 1.6));
+      var tdBase = document.createElement("td");
+      tdBase.className = "num";
+      tdBase.textContent = String(base);
+      var tdBounds = document.createElement("td");
+      tdBounds.className = "num";
+      tdBounds.textContent = min + "–" + max;
+      var tdMark = document.createElement("td");
+      tdMark.className = "eco-price-mark";
+      tdMark.textContent = "—";
+      tr.appendChild(tdName);
+      tr.appendChild(tdPrice);
+      tr.appendChild(tdBase);
+      tr.appendChild(tdBounds);
+      tr.appendChild(tdMark);
+      body.appendChild(tr);
+      state.ecoPriceRows.set(good.id, {
+        row: tr, name: tdName, priceVal: priceVal, delta: deltaEl,
+        base: tdBase, bounds: tdBounds, mark: tdMark,
+        basePrice: base, min: min, max: max
+      });
+    });
+  }
+
+  function drawEconomyTrend(canvas, history, sampleCount) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    var baseY = h - 5;
+    var topPad = 4;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, baseY);
+    ctx.lineTo(w - 5, baseY);
+    ctx.stroke();
+    if (!history || !history.length) return;
+    function drawSeries(key, color) {
+      var min = Infinity, max = -Infinity;
+      for (var i = 0; i < history.length; i += 1) {
+        var v = Number(history[i][key]);
+        if (!Number.isFinite(v)) continue;
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      if (!Number.isFinite(min) || !Number.isFinite(max)) return;
+      var span = max - min;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      var firstX = 0, firstY = 0;
+      for (var j = 0; j < history.length; j += 1) {
+        var val = Number(history[j][key]);
+        if (!Number.isFinite(val)) val = min;
+        var t = span > 1e-9 ? (val - min) / span : 0.5;
+        var x = history.length > 1 ? 6 + j * ((w - 12) / (history.length - 1)) : w / 2;
+        var y = baseY - (0.08 + 0.84 * t) * (baseY - topPad);
+        if (j === 0) { ctx.moveTo(x, y); firstX = x; firstY = y; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (history.length === 1) {
+        ctx.beginPath();
+        ctx.arc(firstX, firstY, 2.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+    drawSeries("wallet", "#fbbf24");
+    drawSeries("pi", "#38bdf8");
+    drawSeries("treasury", "#c4b5fd");
+  }
+
+  function drawEconomyMealsTrend(canvas, history, sampleCount) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    var baseY = h - 5;
+    var topPad = 4;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, baseY);
+    ctx.lineTo(w - 5, baseY);
+    ctx.stroke();
+    if (!history || !history.length) return;
+    var maxY = 1;
+    for (var i = 0; i < history.length; i += 1) {
+      var mh = Number(history[i].mh) || 0;
+      var mp = Number(history[i].mp) || 0;
+      if (mh > maxY) maxY = mh;
+      if (mp > maxY) maxY = mp;
+    }
+    function drawSeries(key, color) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (var j = 0; j < history.length; j += 1) {
+        var val = clamp(Number(history[j][key]) || 0, 0, maxY);
+        var x = history.length > 1 ? 6 + j * ((w - 12) / (history.length - 1)) : w / 2;
+        var y = baseY - (val / maxY) * (baseY - topPad);
+        if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (history.length === 1) {
+        var y1 = baseY - (clamp(Number(history[0][key]) || 0, 0, maxY) / maxY) * (baseY - topPad);
+        ctx.beginPath();
+        ctx.arc(w / 2, y1, 2.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+    drawSeries("mh", "#4ade80");
+    drawSeries("mp", "#fb923c");
+  }
+
+  function ecoStockRowHtml(name, cash, stock, limit) {
+    var entries = stockEntries(stock, false);
+    var total = 0;
+    for (var i = 0; i < entries.length; i += 1) total += entries[i].qty;
+    var top = entries.slice(0, limit);
+    var chips = top.map(function (e) {
+      return '<span class="eco-item-chip"><b>' + esc(e.name) + '</b> ×' + esc(e.qty) + '</span>';
+    }).join("");
+    if (entries.length > limit) chips += '<span class="eco-more">+' + (entries.length - limit) + ' 种</span>';
+    if (!entries.length) chips = '<span class="eco-more">无库存</span>';
+    var cashNum = Number(cash);
+    var cashStr = Number.isFinite(cashNum) ? "现金 " + formatInt(cashNum) + " 币" : "现金 —";
+    var fullStock = entries.map(function (e) { return e.name + " ×" + e.qty; }).join("、") || "无库存";
+    var title = name + " · " + cashStr + " · 库存合计 " + formatInt(total) + " 件（" + fullStock + "）";
+    return '<div class="eco-row" title="' + esc(title) + '">' +
+      '<span class="eco-row-name">' + esc(name) + '</span>' +
+      '<span class="eco-row-cash">' + esc(cashStr) + '</span>' +
+      '<span class="eco-row-items">' + chips + '</span></div>';
+  }
+
+  function setEcoSeg(node, pct) {
+    if (!node) return;
+    var w = clamp(Number(pct) || 0, 0, 100).toFixed(1) + "%";
+    if (node.__w !== w) { node.__w = w; node.style.width = w; }
+  }
+
+  function updateEconomySection(d) {
+    if (!el.evoEconomyDetails) return;
+    var show = !!d.hasEconomyData;
+    setHidden(el.evoEconomyDetails, !show);
+    setHidden(el.evoEconomyLegacy, show || !(state.content || state.map));
+    syncCropFilterChip(d);
+    if (!show) return;
+    ensureEconomyStructure();
+    var meta = ensureEconomyMeta();
+    var econ = d.economy && typeof d.economy === "object" && !Array.isArray(d.economy) ? d.economy : null;
+    var stats = d.stats;
+    var wallets = d.wallets || { count: 0, sum: 0, avg: 0, median: 0, min: 0, max: 0, zero: 0 };
+    var wCount = Number(wallets.count) || 0;
+
+    var market = econ && econ.market && typeof econ.market === "object" && !Array.isArray(econ.market) ? econ.market : null;
+    var marketCash = market && Number.isFinite(Number(market.cash)) ? Math.round(Number(market.cash)) : null;
+    var treasury = econ && Number.isFinite(Number(econ.treasury)) ? Math.round(Number(econ.treasury)) : null;
+    var external = econ && Number.isFinite(Number(econ.externalBalance)) ? Math.round(Number(econ.externalBalance)) : null;
+    var initial = econ && Number.isFinite(Number(econ.initialMoney)) ? Math.round(Number(econ.initialMoney)) : null;
+    var workplaces = econ && econ.workplaces && typeof econ.workplaces === "object" && !Array.isArray(econ.workplaces) ? econ.workplaces : null;
+    var workplacesCash = null;
+    if (workplaces) {
+      workplacesCash = 0;
+      Object.keys(workplaces).forEach(function (id) {
+        var wp = workplaces[id];
+        if (wp && Number.isFinite(Number(wp.cash))) workplacesCash += Number(wp.cash);
+      });
+      workplacesCash = Math.round(workplacesCash);
+    }
+    var populationScale = econ && Number.isFinite(Number(econ.populationScale)) ? Number(econ.populationScale) : null;
+    var prices = econ && econ.prices && typeof econ.prices === "object" && !Array.isArray(econ.prices) ? econ.prices : null;
+
+    // Price index & town-wide stock totals per good.
+    var piSum = 0, piCount = 0;
+    var stockTotals = {};
+    meta.goods.forEach(function (g) {
+      if (prices) {
+        var pr = Number(prices[g.id]);
+        if (Number.isFinite(pr) && g.basePrice > 0) {
+          piSum += pr / g.basePrice;
+          piCount += 1;
+        }
+      }
+      var tot = market && market.stock && typeof market.stock === "object"
+        ? Math.max(0, Number(market.stock[g.id]) || 0) : 0;
+      if (workplaces) {
+        Object.keys(workplaces).forEach(function (id) {
+          var wp = workplaces[id];
+          if (wp && wp.stock && typeof wp.stock === "object") {
+            var q = Number(wp.stock[g.id]);
+            if (Number.isFinite(q) && q > 0) tot += q;
+          }
+        });
+      }
+      stockTotals[g.id] = tot;
+    });
+    var priceIndex = piCount > 0 ? piSum / piCount : null;
+
+    // Conservation invariant (client-side ledger audit).
+    var supplyStat = statNumber(stats, "moneySupply");
+    var supplyComputed = marketCash !== null && workplacesCash !== null && treasury !== null
+      ? Math.round(wallets.sum) + marketCash + workplacesCash + treasury : null;
+    var supply = supplyStat !== null ? Math.round(supplyStat) : supplyComputed;
+    if (!econ) {
+      setText(el.ecoInvariant, "资金守恒: —");
+      setClass(el.ecoInvariant, "eco-invariant");
+      setTitle(el.ecoInvariant, "旧版服务器/数据不完整：未找到 TownEconomy 组件");
+      setText(el.ecoInvariantDetail, stats ? "仅 TownStats 可用" : "");
+    } else if (initial === null || marketCash === null || workplacesCash === null || treasury === null || external === null || wCount === 0) {
+      setText(el.ecoInvariant, "资金守恒: 待数据");
+      setClass(el.ecoInvariant, "eco-invariant");
+      setTitle(el.ecoInvariant, "等待居民钱包与 TownEconomy 账户数据齐全（初始资金 " +
+        (initial === null ? "—" : formatInt(initial)) + "）");
+      setText(el.ecoInvariantDetail, initial === null ? "" : "初始 " + formatInt(initial));
+    } else {
+      var totalAccounted = Math.round(wallets.sum) + marketCash + workplacesCash + treasury + external;
+      var diff = totalAccounted - initial;
+      var ok = Math.abs(diff) < 1e-6;
+      setText(el.ecoInvariant, "资金守恒: " + formatInt(initial) + (ok ? " ✓" : " ✗"));
+      setClass(el.ecoInvariant, "eco-invariant " + (ok ? "ok" : "bad"));
+      setTitle(el.ecoInvariant,
+        "居民钱包 " + formatInt(wallets.sum) + " + 集市 " + formatInt(marketCash) +
+        " + 职场 " + formatInt(workplacesCash) + " + 财政 " + formatInt(treasury) +
+        " + 外部 " + formatInt(external) + " = " + formatInt(totalAccounted) +
+        " · 初始 initialMoney " + formatInt(initial) +
+        (ok ? "（守恒）" : " · 差额 " + (diff > 0 ? "+" : "") + formatInt(diff)) +
+        (supplyStat !== null ? " · TownStats.moneySupply " + formatInt(supplyStat) : ""));
+      setText(el.ecoInvariantDetail, "账户合计 " + formatInt(totalAccounted) +
+        " · 初始 " + formatInt(initial) + " · 外部 " + (external > 0 ? "+" : "") + formatInt(external) +
+        (ok ? "" : " · 差额 " + (diff > 0 ? "+" : "") + formatInt(diff)));
+    }
+
+    // Account distribution chips.
+    var accChips = [];
+    if (wCount > 0) accChips.push('<span class="evo-chip">居民 <b>' + esc(formatInt(wallets.sum)) + '</b></span>');
+    if (marketCash !== null) accChips.push('<span class="evo-chip">集市 <b>' + esc(formatInt(marketCash)) + '</b></span>');
+    if (workplacesCash !== null) accChips.push('<span class="evo-chip">职场 <b>' + esc(formatInt(workplacesCash)) + '</b></span>');
+    if (treasury !== null) accChips.push('<span class="evo-chip">财政 <b>' + esc(formatInt(treasury)) + '</b></span>');
+    if (external !== null) accChips.push('<span class="evo-chip">外部 <b>' + esc((external > 0 ? "+" : "") + formatInt(external)) + '</b></span>');
+    if (initial !== null) accChips.push('<span class="evo-chip">初始 <b>' + esc(formatInt(initial)) + '</b></span>');
+    setHtml(el.ecoAccountsChips, accChips.join(""));
+
+    // Cards.
+    setText(el.ecoSupply, supply === null ? "—" : formatInt(supply));
+    setTitle(el.ecoSupplyCard, "TownStats.moneySupply = " + (supplyStat === null ? "—" : formatInt(supplyStat)) +
+      " · 账户计算供应 " + (supplyComputed === null ? "—" : formatInt(supplyComputed)) +
+      " · 初始资金 initialMoney = " + (initial === null ? "—" : formatInt(initial)) +
+      " · 外部余额 externalBalance = " + (external === null ? "—" : formatInt(external)));
+    setText(el.ecoTreasury, treasury === null ? "—" : formatInt(treasury));
+    setTitle(el.ecoTreasury.parentNode, "TownEconomy.treasury = " + (treasury === null ? "—" : formatInt(treasury)));
+    setText(el.ecoMarketCash, marketCash === null ? "—" : formatInt(marketCash));
+    setTitle(el.ecoMarketCash.parentNode, "TownEconomy.market.cash = " + (marketCash === null ? "—" : formatInt(marketCash)));
+    if (wCount > 0) {
+      setText(el.ecoWalletAvg, wallets.avg.toFixed(1) + " / " + wallets.median.toFixed(1));
+      setTitle(el.ecoWalletAvg.parentNode, "居民钱包（" + wCount + " 人）· 均值 " + wallets.avg.toFixed(2) +
+        " · 中位数 " + wallets.median.toFixed(2) + " · 合计 " + formatInt(wallets.sum) +
+        " · 累计收入 " + formatInt(wallets.totalEarned) + " / 累计支出 " + formatInt(wallets.totalSpent));
+      setText(el.ecoWalletRange, wallets.min + " / " + wallets.max);
+      setTitle(el.ecoWalletRange.parentNode, "居民钱包最小 " + wallets.min + " · 最大 " + wallets.max + " · 合计 " + formatInt(wallets.sum));
+      setText(el.ecoZero, wallets.zero + " / " + wCount);
+      setTitle(el.ecoZero.parentNode, "零余额居民 " + wallets.zero + " / " + wCount + " 人");
+    } else {
+      setText(el.ecoWalletAvg, "—");
+      setTitle(el.ecoWalletAvg.parentNode, "居民钱包均值 / 中位数（无 ResidentEconomy 数据）");
+      setText(el.ecoWalletRange, "—");
+      setTitle(el.ecoWalletRange.parentNode, "居民钱包最小 / 最大");
+      setText(el.ecoZero, "—");
+      setTitle(el.ecoZero.parentNode, "零余额居民");
+    }
+    setText(el.ecoPriceIndex, priceIndex === null ? "—" : priceIndex.toFixed(2));
+    setTitle(el.ecoPriceIndex.parentNode, "价格指数（现价/基准价 平均，共 " + piCount + " 种商品）" + (priceIndex === null ? "" : " = " + priceIndex.toFixed(3)));
+    setText(el.ecoExternal, external === null ? "—" : (external > 0 ? "+" : "") + formatInt(external));
+    setTitle(el.ecoExternal.parentNode, "TownEconomy.externalBalance = " + (external === null ? "—" : formatInt(external)) +
+      "（外部商队往来余额，可为负；townMoneySupply = initialMoney - externalBalance）");
+    setText(el.ecoPopScale, populationScale === null ? "—" : populationScale.toFixed(2));
+    setTitle(el.ecoPopScale.parentNode, "TownEconomy.populationScale = " + (populationScale === null ? "—" : populationScale.toFixed(3)) +
+      "（存活居民数 / 50，clamp 0.25..4）");
+
+    // Flow counters.
+    var flowPairs = [
+      [el.ecoWages, "wagesPaid"], [el.ecoTaxes, "taxesCollected"], [el.ecoSubsidies, "subsidiesPaid"],
+      [el.ecoRelief, "reliefSpent"], [el.ecoPurchases, "purchases"], [el.ecoRetail, "retailSpent"],
+      [el.ecoHarvest, "cropsHarvested"], [el.ecoProduced, "goodsProduced"], [el.ecoConsumed, "goodsConsumed"],
+      [el.ecoImports, "tradeImports"], [el.ecoExports, "tradeExports"]
+    ];
+    flowPairs.forEach(function (pair) {
+      var v = statNumber(stats, pair[1]);
+      setText(pair[0], v === null ? "—" : formatInt(v));
+      setTitle(pair[0].parentNode, "TownStats." + pair[1] + " = " + (v === null ? "—" : formatInt(v)));
+    });
+
+    // Meals breakdown.
+    var mh = statNumber(stats, "mealsHome");
+    var mp = statNumber(stats, "mealsPurchased");
+    var mr = statNumber(stats, "mealsRelief");
+    var hasMeals = mh !== null || mp !== null || mr !== null;
+    if (!hasMeals) {
+      setText(el.ecoMealsNote, "");
+      setText(el.ecoMealsHome, "—"); setText(el.ecoMealsPurchased, "—"); setText(el.ecoMealsRelief, "—");
+      setEcoSeg(el.ecoMealHomeSeg, 0); setEcoSeg(el.ecoMealPurchasedSeg, 0); setEcoSeg(el.ecoMealReliefSeg, 0);
+      if (el.ecoMealsBar) el.ecoMealsBar.setAttribute("aria-label", "用餐结构暂无数据");
+    } else {
+      var mhV = mh === null ? 0 : Math.max(0, mh);
+      var mpV = mp === null ? 0 : Math.max(0, mp);
+      var mrV = mr === null ? 0 : Math.max(0, mr);
+      var mSum = mhV + mpV + mrV;
+      var hPct = mSum > 0 ? (mhV / mSum) * 100 : 0;
+      var pPct = mSum > 0 ? (mpV / mSum) * 100 : 0;
+      var rPct = mSum > 0 ? (mrV / mSum) * 100 : 0;
+      setEcoSeg(el.ecoMealHomeSeg, hPct);
+      setEcoSeg(el.ecoMealPurchasedSeg, pPct);
+      setEcoSeg(el.ecoMealReliefSeg, rPct);
+      setText(el.ecoMealsHome, mh === null ? "—" : formatInt(mh));
+      setText(el.ecoMealsPurchased, mp === null ? "—" : formatInt(mp));
+      setText(el.ecoMealsRelief, mr === null ? "—" : formatInt(mr));
+      setTitle(el.ecoMealsHome.parentNode, "TownStats.mealsHome = " + (mh === null ? "—" : formatInt(mh)) + "（" + Math.round(hPct) + "%）");
+      setTitle(el.ecoMealsPurchased.parentNode, "TownStats.mealsPurchased = " + (mp === null ? "—" : formatInt(mp)) + "（" + Math.round(pPct) + "%）");
+      setTitle(el.ecoMealsRelief.parentNode, "TownStats.mealsRelief = " + (mr === null ? "—" : formatInt(mr)) + "（" + Math.round(rPct) + "%）");
+      setText(el.ecoMealsNote, "合计 " + formatInt(mSum) + " 餐 · 家常 " + Math.round(hPct) + "% / 外购 " +
+        Math.round(pPct) + "% / 救济 " + Math.round(rPct) + "%");
+      if (el.ecoMealsBar) {
+        el.ecoMealsBar.setAttribute("aria-label", "用餐结构：家常 " + formatInt(mhV) + "（" + Math.round(hPct) +
+          "%）、外购 " + formatInt(mpV) + "（" + Math.round(pPct) + "%）、救济 " + formatInt(mrV) + "（" + Math.round(rPct) + "%）");
+      }
+    }
+
+    // Prices table with client-side previous price tracking.
+    if (state.ecoPriceRows) {
+      state.ecoPriceRows.forEach(function (ref, goodId) {
+        var g = meta.goodsById[goodId];
+        if (!g) return;
+        var raw = prices ? Number(prices[goodId]) : NaN;
+        var hasPrice = Number.isFinite(raw);
+        var cur = hasPrice ? Math.round(raw) : null;
+        var prev = state.ecoPrevPrices[goodId];
+        var delta = 0;
+        if (hasPrice) {
+          if (Number.isFinite(Number(prev))) delta = cur - Number(prev);
+          state.ecoPrevPrices[goodId] = cur;
+          if (delta !== 0) state.ecoPriceChanges[goodId] = delta;
+        }
+        setText(ref.priceVal, cur === null ? "—" : String(cur));
+        var lastChange = state.ecoPriceChanges[goodId] || 0;
+        if (lastChange !== 0) {
+          setText(ref.delta, (lastChange > 0 ? "▲" : "▼") + Math.abs(lastChange));
+          setClass(ref.delta, "eco-delta " + (lastChange > 0 ? "up" : "down"));
+        } else {
+          setText(ref.delta, "");
+          setClass(ref.delta, "eco-delta");
+        }
+        var markText = "—";
+        if (cur !== null) markText = cur < g.basePrice ? "低 ▼" : (cur > g.basePrice ? "高 ▲" : "平");
+        setText(ref.mark, markText);
+        var rowCls = "eco-price-row" + (cur !== null && cur < g.basePrice ? " is-cheap" : "") +
+          (cur !== null && cur > g.basePrice ? " is-high" : "");
+        setClass(ref.row, rowCls);
+        setText(ref.name, g.zh);
+        setText(ref.base, String(ref.basePrice));
+        setText(ref.bounds, ref.min + "–" + ref.max);
+        var prevText = Number.isFinite(Number(prev)) ? Number(prev) : "—";
+        var changeText = delta !== 0 ? (delta > 0 ? "+" + delta : String(delta)) : (lastChange !== 0 ? "上次 " + (lastChange > 0 ? "+" : "") + lastChange : "无变化");
+        var target = Math.round(g.targetStock * (populationScale === null ? 1 : populationScale));
+        var stockNow = stockTotals[goodId] === undefined ? "—" : formatInt(stockTotals[goodId]);
+        var boundTag = cur !== null && cur <= ref.min ? " · 最低价" : (cur !== null && cur >= ref.max ? " · 最高价" : "");
+        ref.row.title = g.zh + "（" + g.label + "）· 现价 " + (cur === null ? "—" : cur) + " 币" +
+          (cur !== null && cur < g.basePrice ? "（低于基准）" : (cur !== null && cur > g.basePrice ? "（高于基准）" : "")) +
+          boundTag + " · 基准 " + ref.basePrice + " · 区间 " + ref.min + "–" + ref.max +
+          " · 上次 " + prevText + " · 变化 " + changeText +
+          " · 镇内库存 " + stockNow + " / 目标 " + target +
+          (g.food ? " · 食品" : " · 非食品");
+      });
+    }
+
+    // Market / shop / workplace stocks.
+    if (!econ || !market) {
+      setText(el.ecoStockNote, "TownEconomy 不可用");
+      setHtml(el.ecoStocks, '<div class="evo-note">暂无市场与职场库存数据（TownEconomy 不可用）。</div>');
+    } else {
+      var stockRows = [ecoStockRowHtml("集市", marketCash, market.stock, 5)];
+      var wpIds = workplaces ? Object.keys(workplaces).sort() : [];
+      if (workplaces && workplaces.shop) {
+        stockRows.push(ecoStockRowHtml("商店", workplaces.shop.cash, workplaces.shop.stock, 5));
+      }
+      wpIds.forEach(function (id) {
+        if (id === "shop" || id === "market") return;
+        var wp = workplaces[id];
+        if (!wp) return;
+        stockRows.push(ecoStockRowHtml(workplaceZh(id), wp.cash, wp.stock, 3));
+      });
+      var accountCash = (marketCash === null ? 0 : marketCash) + (workplacesCash === null ? 0 : workplacesCash);
+      var displayedWpCount = wpIds.filter(function (id) { return id !== "market"; }).length;
+      setText(el.ecoStockNote, "集市 + " + displayedWpCount + " 职场 · 现金合计 " + formatInt(accountCash) + " 币");
+      setHtml(el.ecoStocks, stockRows.join(""));
+    }
+
+    // Household pantries.
+    if (!econ || !econ.households || typeof econ.households !== "object" || Array.isArray(econ.households)) {
+      setText(el.ecoPantryNote, "TownEconomy 不可用");
+      setHtml(el.ecoPantries, '<div class="evo-note">暂无家庭储藏数据（TownEconomy.households 不可用）。</div>');
+    } else {
+      var hh = econ.households;
+      var homeIds = Object.keys(hh).sort();
+      var hRows = homeIds.map(function (id) {
+        var st = hh[id] && hh[id].stock && typeof hh[id].stock === "object" ? hh[id].stock : {};
+        return { id: id, food: stockFoodUnits(st), total: stockSum(st), entries: stockEntries(st, false) };
+      });
+      var withStock = 0, totalFood = 0;
+      hRows.forEach(function (r) {
+        if (r.total > 0) withStock += 1;
+        totalFood += r.food;
+      });
+      var avgFood = homeIds.length > 0 ? totalFood / homeIds.length : 0;
+      setText(el.ecoPantryNote, homeIds.length + " 户 · 有储藏 " + withStock + " · 均 " +
+        avgFood.toFixed(1) + " 食品/户 · 总 " + formatInt(totalFood));
+      if (!homeIds.length) {
+        setHtml(el.ecoPantries, '<div class="evo-note">暂无家庭记录。</div>');
+      } else {
+        hRows.sort(function (a, b) { return b.food - a.food || b.total - a.total || a.id.localeCompare(b.id); });
+        var pantryHtml = "";
+        if (withStock > 0) {
+          pantryHtml = hRows.slice(0, 3).map(function (r) {
+            var chips = r.entries.slice(0, 3).map(function (e) {
+              return '<span class="eco-item-chip"><b>' + esc(e.name) + '</b> ×' + esc(e.qty) + '</span>';
+            }).join("");
+            if (r.entries.length > 3) chips += '<span class="eco-more">+' + (r.entries.length - 3) + ' 种</span>';
+            if (!r.total) chips = '<span class="eco-more">空</span>';
+            var full = r.entries.map(function (e) { return e.name + " ×" + e.qty; }).join("、") || "空";
+            var pTitle = placeName(r.id) + "（" + r.id + "）· 食品 " + r.food + " 份 · 总库存 " + r.total + " 件（" + full + "）";
+            return '<div class="eco-row" title="' + esc(pTitle) + '">' +
+              '<span class="eco-row-name">' + esc(placeName(r.id)) + '</span>' +
+              '<span class="eco-row-cash">食品 ' + esc(r.food) + '</span>' +
+              '<span class="eco-row-items">' + chips + '</span></div>';
+          }).join("");
+        } else {
+          pantryHtml = '<div class="evo-note">所有家庭储藏均为空。</div>';
+        }
+        setHtml(el.ecoPantries, pantryHtml);
+      }
+    }
+
+    // Crop plots summary.
+    var plots = d.crops && Array.isArray(d.crops.plots) ? d.crops.plots : null;
+    if (!plots || !plots.length) {
+      setText(el.ecoCropNote, "TownCrops 不可用");
+      setHtml(el.ecoCropsSummary, '<div class="evo-note">旧版服务器未提供作物数据（TownCrops）。</div>');
+    } else {
+      var stageCounts = { fallow: 0, growing: 0, ripe: 0 };
+      var cropCounts = {};
+      var growthSum = 0, healthSum = 0, plotN = 0;
+      plots.forEach(function (pl) {
+        if (!pl || typeof pl !== "object") return;
+        plotN += 1;
+        var stage = pl.stage === "growing" || pl.stage === "ripe" ? pl.stage : "fallow";
+        stageCounts[stage] += 1;
+        if (pl.crop) {
+          var ck = String(pl.crop);
+          cropCounts[ck] = (cropCounts[ck] || 0) + 1;
+        }
+        var gv = Number(pl.growth), hv = Number(pl.health);
+        if (Number.isFinite(gv)) growthSum += clamp(gv, 0, 100);
+        if (Number.isFinite(hv)) healthSum += clamp(hv, 0, 100);
+      });
+      var avgGrowth = plotN > 0 ? growthSum / plotN : 0;
+      var avgHealth = plotN > 0 ? healthSum / plotN : 0;
+      var domCrop = null, domCount = 0;
+      meta.crops.forEach(function (c) {
+        var cnt = cropCounts[c.id] || 0;
+        if (cnt > domCount) { domCount = cnt; domCrop = c.id; }
+      });
+      Object.keys(cropCounts).forEach(function (id) {
+        if (domCrop === null && cropCounts[id] > 0) { domCrop = id; domCount = cropCounts[id]; }
+      });
+      var lastGrowth = d.crops.lastGrowthDay !== undefined && Number.isFinite(Number(d.crops.lastGrowthDay))
+        ? " · 最近生长日 D" + Number(d.crops.lastGrowthDay) : "";
+      setText(el.ecoCropNote, "休耕 " + stageCounts.fallow + " · 生长 " + stageCounts.growing +
+        " · 成熟 " + stageCounts.ripe + (domCrop ? " · 主栽 " + cropZh(domCrop) + " " + domCount : "") +
+        " · 均生长 " + Math.round(avgGrowth) + "% / 健康 " + Math.round(avgHealth) + "%" + lastGrowth);
+      var fPct = plotN > 0 ? (stageCounts.fallow / plotN) * 100 : 0;
+      var gPct = plotN > 0 ? (stageCounts.growing / plotN) * 100 : 0;
+      var rPct2 = plotN > 0 ? (stageCounts.ripe / plotN) * 100 : 0;
+      var ariaCrop = "作物地块 " + plotN + " 块：休耕 " + stageCounts.fallow + "、生长 " + stageCounts.growing +
+        "、成熟 " + stageCounts.ripe + "；均生长 " + Math.round(avgGrowth) + "%，均健康 " + Math.round(avgHealth) + "%";
+      var cropHtml = '<div class="eco-stack" role="img" aria-label="' + esc(ariaCrop) + '">' +
+        '<div class="eco-stack-seg fallow" style="width:' + fPct.toFixed(1) + '%"></div>' +
+        '<div class="eco-stack-seg growing" style="width:' + gPct.toFixed(1) + '%"></div>' +
+        '<div class="eco-stack-seg ripe" style="width:' + rPct2.toFixed(1) + '%"></div>' +
+        '</div>' +
+        '<div class="evo-line eco-meal-legend">' +
+        '<span class="evo-chip"><span class="eco-dot" style="background:#8a6a3f" aria-hidden="true"></span>休耕 <b>' + esc(stageCounts.fallow) + '</b></span>' +
+        '<span class="evo-chip"><span class="eco-dot" style="background:#4ade80" aria-hidden="true"></span>生长 <b>' + esc(stageCounts.growing) + '</b></span>' +
+        '<span class="evo-chip"><span class="eco-dot" style="background:#fde047" aria-hidden="true"></span>成熟 <b>' + esc(stageCounts.ripe) + '</b></span>' +
+        (domCrop ? '<span class="evo-chip">主栽 <b>' + esc(cropZh(domCrop)) + ' ' + esc(domCount) + '</b></span>' : "") +
+        '</div>' +
+        '<div class="eco-crop-bars">' +
+        '<div class="need-row"><span class="need-label">均生长</span><div class="bar"><div class="bar-fill growth" style="width:' + Math.round(clamp(avgGrowth, 0, 100)) + '%"></div></div><span class="need-val">' + Math.round(avgGrowth) + '%</span></div>' +
+        '<div class="need-row"><span class="need-label">均健康</span><div class="bar"><div class="bar-fill health" style="width:' + Math.round(clamp(avgHealth, 0, 100)) + '%"></div></div><span class="need-val">' + Math.round(avgHealth) + '%</span></div>' +
+        '</div>';
+      setHtml(el.ecoCropsSummary, cropHtml);
+    }
+
+    // Client-sampled trend history (~0.6s cadence, max 48 points).
+    var sample = {
+      wallet: wCount > 0 ? wallets.avg : 0,
+      pi: priceIndex !== null ? priceIndex : 1,
+      treasury: treasury !== null ? treasury : 0,
+      mh: mh !== null ? mh : 0,
+      mp: mp !== null ? mp : 0
+    };
+    var nowMs = Date.now();
+    if (state.economyHistoryCount === 0) {
+      state.economyHistory.push(sample);
+      state.economyHistoryCount += 1;
+      state.economyLastSampleAt = nowMs;
+    } else if (nowMs - state.economyLastSampleAt >= 600) {
+      state.economyHistory.push(sample);
+      while (state.economyHistory.length > 48) state.economyHistory.shift();
+      state.economyHistoryCount += 1;
+      state.economyLastSampleAt = nowMs;
+    }
+    drawEconomyTrend(el.ecoTrendSpark, state.economyHistory, state.economyHistoryCount);
+    drawEconomyMealsTrend(el.ecoMealsSpark, state.economyHistory, state.economyHistoryCount);
+    setText(el.ecoTrendNote, "最近 " + state.economyHistory.length + " 次采样（约 0.6 秒/次）：钱包均 " +
+      (wCount > 0 ? wallets.avg.toFixed(1) : "—") + " · 价格指数 " +
+      (priceIndex !== null ? priceIndex.toFixed(2) : "—") + " · 财政 " +
+      (treasury !== null ? formatInt(treasury) : "—") + " · 家常/外购 " +
+      (mh !== null ? formatInt(mh) : "—") + "/" + (mp !== null ? formatInt(mp) : "—"));
+  }
+
   function updateEvoPanel(d) {
     if (!el.evoBirths) return;
     ensureEvoStructure();
+    updateEconomySection(d);
     var stats = d.stats;
     var ag = d.animalGen;
     var hasStats = !!stats;
@@ -6071,6 +7326,99 @@
     setText(el.detFamilyNote, famBits.join(" · "));
   }
 
+  function renderResidentEconomy(res, d, info) {
+    if (!el.detResidentEconomySection) return;
+    var econ = res.economy && typeof res.economy === "object" ? res.economy : null;
+    var world = d.economy && typeof d.economy === "object" ? d.economy : null;
+    var homeId = (res.family && res.family.homeId) || (info && info.homeId) || "";
+    var household = world && homeId && world.households && typeof world.households === "object"
+      ? world.households[homeId] : null;
+    var pantryStock = household && household.stock && typeof household.stock === "object" ? household.stock : null;
+    var wpId = info && info.workplaceId ? String(info.workplaceId) : "";
+    var wpEntry = null;
+    if (world && wpId) {
+      if (wpId === "market" && world.market && typeof world.market === "object") wpEntry = world.market;
+      else if (world.workplaces && typeof world.workplaces === "object" && world.workplaces[wpId]) wpEntry = world.workplaces[wpId];
+    }
+    var hasAny = !!(econ || pantryStock || wpEntry);
+    setHidden(el.detResidentEconomySection, !hasAny);
+    if (!hasAny) {
+      setText(el.detEconomyNote, "");
+      return;
+    }
+    var noteBits = [];
+    if (pantryStock) noteBits.push("家庭储藏 " + formatInt(stockSum(pantryStock)) + " 份");
+    if (wpEntry) noteBits.push("职场 " + workplaceZh(wpId));
+    setText(el.detEconomyNote, noteBits.join(" · "));
+    setTitle(el.detEconomyNote, "ResidentEconomy" + (world ? " + TownEconomy" : "（无 TownEconomy）"));
+
+    if (econ) {
+      setText(el.detEconWallet, formatInt(econ.wallet) + " 币");
+      setTitle(el.detEconWallet, "ResidentEconomy.wallet = " + formatInt(econ.wallet) + " 币");
+      var workTicks = Number.isFinite(Number(econ.workTicksToday)) ? Math.max(0, Math.round(Number(econ.workTicksToday))) : 0;
+      var shiftTicks = roleShiftTicks(info && info.role);
+      var workPct = shiftTicks ? Math.max(0, Math.round((workTicks / shiftTicks) * 100)) : null;
+      setText(el.detEconWork, formatInt(workTicks) + " tick" + (workPct !== null ? "（" + workPct + "% 班次）" : ""));
+      setTitle(el.detEconWork, "ResidentEconomy.workTicksToday = " + formatInt(workTicks) + " tick" +
+        (shiftTicks ? " · 当班班次约 " + formatInt(shiftTicks) + " tick（" + workPct + "%）" : " · 该角色无固定班次") +
+        " · 每日结算时重置");
+      setText(el.detEconEarned, formatInt(econ.totalEarned) + " 币");
+      setTitle(el.detEconEarned, "ResidentEconomy.totalEarned = " + formatInt(econ.totalEarned) + " 币（累计净收入）");
+      setText(el.detEconSpent, formatInt(econ.totalSpent) + " 币");
+      setTitle(el.detEconSpent, "ResidentEconomy.totalSpent = " + formatInt(econ.totalSpent) + " 币（累计消费）");
+    } else {
+      setText(el.detEconWallet, "—"); setTitle(el.detEconWallet, "ResidentEconomy 不可用");
+      setText(el.detEconWork, "—"); setTitle(el.detEconWork, "ResidentEconomy 不可用");
+      setText(el.detEconEarned, "—"); setTitle(el.detEconEarned, "ResidentEconomy 不可用");
+      setText(el.detEconSpent, "—"); setTitle(el.detEconSpent, "ResidentEconomy 不可用");
+    }
+
+    if (pantryStock) {
+      setHidden(el.detEconPantryWrap, false);
+      var pEntries = stockEntries(pantryStock, true);
+      var pTotal = stockSum(pantryStock);
+      setText(el.detEconPantryNote, placeName(homeId) + " · " + formatInt(pTotal) + " 份");
+      setTitle(el.detEconPantryNote, "TownEconomy.households[" + homeId + "].stock · 家庭共享储藏");
+      if (!pEntries.length) {
+        setHtml(el.detEconPantry, '<span class="evo-note">储藏为空。</span>');
+      } else {
+        setHtml(el.detEconPantry, pEntries.map(function (e) {
+          var gm = goodMeta(e.good);
+          return '<span class="eco-item-chip" title="' + esc(e.name + (gm ? "（" + gm.label + "）" : "") + " ×" + e.qty) +
+            '"><b>' + esc(e.name) + '</b> ×' + esc(e.qty) + '</span>';
+        }).join(""));
+      }
+    } else {
+      setHidden(el.detEconPantryWrap, true);
+      setText(el.detEconPantryNote, "");
+      el.detEconPantry.textContent = "";
+    }
+
+    if (wpEntry) {
+      setHidden(el.detEconWorkplaceWrap, false);
+      var wpCash = Number(wpEntry.cash);
+      var wpStock = wpEntry.stock && typeof wpEntry.stock === "object" ? wpEntry.stock : {};
+      var wpEntries = stockEntries(wpStock, false);
+      setText(el.detEconWorkplaceNote, workplaceZh(wpId) + " · 现金 " +
+        (Number.isFinite(wpCash) ? formatInt(wpCash) : "—") + " 币");
+      setTitle(el.detEconWorkplaceNote, placeName(wpId) + " · TownEconomy.workplaces[" + wpId + "] · 现金 " +
+        (Number.isFinite(wpCash) ? formatInt(wpCash) : "—") + " 币");
+      if (!wpEntries.length) {
+        setHtml(el.detEconWorkplace, '<span class="evo-note">库存为空。</span>');
+      } else {
+        var wpChips = wpEntries.slice(0, 8).map(function (e) {
+          return '<span class="eco-item-chip"><b>' + esc(e.name) + '</b> ×' + esc(e.qty) + '</span>';
+        }).join("");
+        if (wpEntries.length > 8) wpChips += '<span class="eco-more">+' + (wpEntries.length - 8) + ' 种</span>';
+        setHtml(el.detEconWorkplace, wpChips);
+      }
+    } else {
+      setHidden(el.detEconWorkplaceWrap, true);
+      setText(el.detEconWorkplaceNote, "");
+      el.detEconWorkplace.textContent = "";
+    }
+  }
+
   function resetDetailSocialDom() {
     state.detailSocialRid = null;
     state.detailMemorySig = "";
@@ -6690,6 +8038,7 @@
 
       renderResidentLifecycle(res, d, info);
       renderResidentFamily(res, d, info);
+      renderResidentEconomy(res, d, info);
       renderResidentSocialChips(res, d, info);
       renderResidentMemory(res, d, info);
       renderResidentRelationships(res, d, info);
@@ -7063,6 +8412,7 @@
     state.filters = Object.assign({}, state.defaultFilters);
     updateFiltersDom();
     fitTown();
+    updateMapSummary();
   }
 
   function updateFiltersDom() {
@@ -7700,6 +9050,127 @@
     }
   }
 
+  function drawCropsOverlay(ctx, d) {
+    if (!state.filters.crops || !d || !d.crops || !Array.isArray(d.crops.plots)) return;
+    var v = state.view, scale = v.scale;
+    var hoverId = state.hover && state.hover.kind === "crop" && state.hover.plot ? state.hover.plot.id : null;
+    var plots = d.crops.plots;
+    for (var i = 0; i < plots.length; i += 1) {
+      var pl = plots[i];
+      if (!pl || typeof pl !== "object") continue;
+      var px = Number(pl.x), py = Number(pl.y);
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+      var sx = v.left + px * scale, sy = v.top + py * scale;
+      if (sx + scale < -6 || sy + scale < -6 || sx > v.W + 6 || sy > v.H + 6) continue;
+      var stage = pl.stage === "growing" || pl.stage === "ripe" ? pl.stage : "fallow";
+      var crop = pl.crop ? String(pl.crop) : null;
+      var growth = clamp(Number(pl.growth) || 0, 0, 100);
+      var health = clamp(Number(pl.health) || 0, 0, 100);
+      var pad = Math.max(0.75, Math.min(2.2, scale * 0.1));
+      var x = sx + pad, y = sy + pad;
+      var w = Math.max(2.5, scale - pad * 2);
+      var h = w;
+      var rad = Math.min(2, w * 0.2);
+      ctx.save();
+      if (stage === "fallow") {
+        ctx.fillStyle = "rgba(74, 52, 28, 0.9)";
+        rr(ctx, x, y, w, h, rad);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(196, 154, 98, 0.78)";
+        ctx.lineWidth = Math.max(0.75, scale * 0.05);
+        ctx.setLineDash([Math.max(1.5, scale * 0.18), Math.max(1.2, scale * 0.14)]);
+        rr(ctx, x, y, w, h, rad);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (scale >= 9) {
+          ctx.strokeStyle = "rgba(40, 26, 12, 0.55)";
+          ctx.lineWidth = 1;
+          for (var f = 1; f <= 2; f += 1) {
+            var fy = y + (h * f) / 3;
+            ctx.beginPath();
+            ctx.moveTo(x + w * 0.16, fy);
+            ctx.lineTo(x + w * 0.84, fy);
+            ctx.stroke();
+          }
+        }
+      } else {
+        var isWheat = crop === "wheat" || crop === "grain";
+        var baseColor = isWheat ? "#facc15" : "#4ade80";
+        var ripeColor = isWheat ? "#fde047" : "#86efac";
+        ctx.fillStyle = "rgba(34, 26, 16, 0.86)";
+        rr(ctx, x, y, w, h, rad);
+        ctx.fill();
+        var frac = stage === "ripe" ? 1 : clamp(growth / 100, 0.06, 1);
+        var fh = Math.max(1.5, h * frac);
+        var fy2 = y + h - fh;
+        ctx.globalAlpha = stage === "ripe" ? 1 : (0.5 + 0.5 * (health / 100));
+        ctx.fillStyle = stage === "ripe" ? ripeColor : baseColor;
+        rr(ctx, x + Math.max(0.6, w * 0.12), fy2, w - Math.max(1.2, w * 0.24), fh, Math.min(1.5, w * 0.14));
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        if (health < 70) {
+          ctx.fillStyle = "rgba(120, 64, 22, " + ((70 - health) / 100 * 0.9).toFixed(2) + ")";
+          rr(ctx, x, y, w, h, rad);
+          ctx.fill();
+        }
+        ctx.strokeStyle = stage === "ripe" ? "rgba(255, 251, 204, 0.95)"
+          : (isWheat ? "rgba(250, 204, 21, 0.65)" : "rgba(74, 222, 128, 0.65)");
+        ctx.lineWidth = stage === "ripe" ? Math.max(1.25, scale * 0.1) : Math.max(0.8, scale * 0.055);
+        rr(ctx, x, y, w, h, rad);
+        ctx.stroke();
+        if (scale >= 7.5) {
+          var hbW = Math.max(1, w - 2);
+          ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+          ctx.fillRect(x + 1, y + h - 2.4, hbW, 1.6);
+          ctx.fillStyle = health >= 66 ? "#86efac" : (health >= 40 ? "#fbbf24" : "#f87171");
+          ctx.fillRect(x + 1, y + h - 2.4, hbW * (health / 100), 1.6);
+        }
+        if (stage === "ripe") {
+          var mr = Math.max(1.6, w * 0.16);
+          ctx.fillStyle = "#fffbeb";
+          ctx.beginPath();
+          ctx.arc(x + w / 2, y + h / 2, mr, 0, TAU);
+          ctx.fill();
+          if (scale >= 10) {
+            ctx.fillStyle = "#713f12";
+            ctx.font = "700 " + Math.max(7, Math.round(scale * 0.55)) + "px " + FONT_STACK;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("✓", x + w / 2, y + h / 2 + 0.5);
+          }
+        }
+        if (scale >= 16) {
+          ctx.font = "700 " + Math.max(8, Math.round(scale * 0.42)) + "px " + FONT_STACK;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = "rgba(7, 12, 22, 0.85)";
+          var gTxt = Math.round(growth) + "%";
+          ctx.strokeText(gTxt, x + w / 2, y + h + 2);
+          ctx.fillStyle = "#fef3c7";
+          ctx.fillText(gTxt, x + w / 2, y + h + 2);
+        }
+      }
+      var isHover = hoverId !== null && pl.id === hoverId;
+      if (isHover) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
+        ctx.lineWidth = Math.max(1.2, scale * 0.12);
+        ctx.setLineDash([3, 2]);
+        rr(ctx, sx + 0.5, sy + 0.5, Math.max(2, scale - 1), Math.max(2, scale - 1), 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        var pill = (crop ? cropZh(crop) : "休耕") + " " + Math.round(growth) + "%";
+        drawLabelPill(ctx, pill, sx + scale / 2, sy - 9, {
+          size: clamp(scale * 0.75, 9, 11),
+          bg: "rgba(7, 12, 22, 0.92)",
+          stroke: "rgba(250, 204, 21, 0.7)",
+          color: "#fef3c7"
+        });
+      }
+      ctx.restore();
+    }
+  }
+
   function drawPois(ctx, now, favorites) {
     var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
     var showLabel = scale >= 4.3;
@@ -8079,6 +9550,8 @@
       }
     }
 
+    if (state.filters.crops) drawCropsOverlay(ctx, d);
+
     ctx.strokeStyle = "rgba(148,163,184,0.25)";
     ctx.lineWidth = 1;
     ctx.strokeRect(left + 0.5, top + 0.5, mapW - 1, mapH - 1);
@@ -8142,6 +9615,15 @@
 
     var wx = state.cam.cx + (sx - W / 2) / scale;
     var wy = state.cam.cy + (sy - H / 2) / scale;
+    if (state.filters.crops && d.crops && Array.isArray(d.crops.plots)) {
+      var cropTx = Math.floor(wx), cropTy = Math.floor(wy);
+      for (i = 0; i < d.crops.plots.length; i += 1) {
+        var cpl = d.crops.plots[i];
+        if (cpl && Math.floor(Number(cpl.x)) === cropTx && Math.floor(Number(cpl.y)) === cropTy) {
+          return { kind: "crop", plot: cpl };
+        }
+      }
+    }
     if (state.filters.buildings && Array.isArray(state.map.buildings)) {
       for (i = state.map.buildings.length - 1; i >= 0; i -= 1) {
         var b = state.map.buildings[i];
@@ -8206,6 +9688,16 @@
         if (needs) {
           lines.push('<div class="tt-row">饥 ' + esc(needs.hunger) + ' · 渴 ' + esc(needs.thirst) + ' · 精 ' + esc(needs.energy) +
             ' · 社 ' + esc(needs.social) + ' · 洁 ' + esc(needs.hygiene) + '</div>');
+        }
+        if (item.economy) {
+          var te = item.economy;
+          var teBits = ["钱包 " + formatInt(te.wallet) + " 币", "今日工时 " + formatInt(te.workTicksToday) + " tick"];
+          var teWage = ROLE_DAILY_WAGE_FALLBACK[info.role];
+          if (teWage !== undefined) {
+            teBits.push(teWage > 0 ? "基础日薪 " + teWage + " 币（按出勤/技能）" : "无薪角色");
+          }
+          teBits.push("累计收 " + formatInt(te.totalEarned) + " / 支 " + formatInt(te.totalSpent));
+          lines.push('<div class="tt-row">经济：' + esc(teBits.join(" · ")) + '</div>');
         }
         if (item.emotions) {
           var rdom = dominantEmotion(item.emotions);
@@ -8359,6 +9851,23 @@
         (vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y) ? ' · (' + vtr.x.toFixed(1) + ', ' + vtr.y.toFixed(1) + ')' : '') + '</div>' +
         vline +
         '<div class="tt-sub">WASD / 方向键 移动</div>';
+    }
+    if (hit.kind === "crop") {
+      var cplT = hit.plot || {};
+      var cStage = cplT.stage === "growing" || cplT.stage === "ripe" ? cplT.stage : "fallow";
+      var cCrop = cplT.crop ? cropMeta(cplT.crop) : null;
+      var cGrowth = Math.round(clamp(Number(cplT.growth) || 0, 0, 100));
+      var cHealth = Math.round(clamp(Number(cplT.health) || 0, 0, 100));
+      var cTitle = cCrop ? cCrop.zh : "休耕";
+      var cSub = (cplT.crop ? String(cplT.crop) : "fallow") + " · 地块 #" + cplT.id;
+      var cGoodTxt = cCrop && cCrop.good ? " · 产出 " + goodZh(cCrop.good) : "";
+      var cLine = regionTooltipLine(Number(cplT.x) + 0.5, Number(cplT.y) + 0.5);
+      return '<div class="tt-title">' + esc(cTitle) + ' <span class="tt-sub">' + esc(cSub) + '</span></div>' +
+        '<div class="tt-row">阶段：' + esc(CROP_STAGE_ZH[cStage] || cStage) +
+        ' · 生长 ' + cGrowth + '% · 健康 ' + cHealth + '%</div>' +
+        '<div class="tt-row">坐标：(' + esc(cplT.x) + ', ' + esc(cplT.y) + ') · 地块 #' + esc(cplT.id) + esc(cGoodTxt) + '</div>' +
+        cLine +
+        '<div class="tt-sub">农田作物图层（TownCrops）</div>';
     }
     if (hit.kind === "building") {
       var b = hit.building;
@@ -8564,6 +10073,12 @@
     item(g, REL_KIND_COLOR.friend, "朋友（绿）", "ring");
     item(g, REL_KIND_COLOR.rival, "对手（红 · 虚线）", "ring");
     item(g, REL_KIND_COLOR.acquaintance, "熟人（蓝 · 虚线）", "ring");
+    g = section("农田与作物（Crops · 作物开关）");
+    item(g, "#6b4f2a", "休耕（fallow，虚线边框）", "tile");
+    item(g, "#facc15", "生长中的小麦（填充高度=生长，变暗=健康低）", "tile");
+    item(g, "#4ade80", "生长中的蔬菜（填充高度=生长）", "tile");
+    item(g, "#fde047", "成熟可收获（ripe，✓ 标记）", "tile");
+    item(g, "linear-gradient(90deg, #86efac, #f87171)", "健康条（高→低，放大后显示）", "tile");
   }
 
   // =====================================================================
@@ -8600,6 +10115,12 @@
       if (!key || !Object.prototype.hasOwnProperty.call(state.filters, key)) return;
       state.filters[key] = !state.filters[key];
       updateFiltersDom();
+      updateMapSummary();
+      if (key === "crops") {
+        var cd = ensureDerived();
+        var cPlots = cd.crops && Array.isArray(cd.crops.plots) ? cd.crops.plots : [];
+        announce(state.filters.crops ? "已开启作物图层：" + cPlots.length + " 块农田地块" : "已关闭作物图层");
+      }
     });
     el.followBtn.addEventListener("click", function () {
       state.follow = !state.follow;

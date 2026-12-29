@@ -2683,7 +2683,12 @@ receive them again). Recommended rendering/state use:
   gracefully. Unknown future `town-event` kinds must still fall back to their
   `text` payload.
 
-### Economy — client contract (future dashboard UI layer)
+### Economy — client contract and dashboard UI
+
+`clients/town/index.html` renders the 2.1 layer (headless Chrome CDP: 99/99
+checks across live state 35, crop overlay 12, resident/regression 22,
+a11y/mobile/contrast 17, legacy fallback 13; 0 JS errors; legacy servers
+without economy components hide the sections):
 
 All persisted economy state is replicated plain JSON (`replicated: true,
 persist: true`) with a conservative additive contract (existing component/event
@@ -2716,14 +2721,29 @@ shapes stay backward-compatible; new fields/kinds are additive).
   `conserved`, `accounts`, `wallets`, `prices`, `priceIndex`, `stocks`,
   `householdsFood`, `crops`) and per-resident `wallet`; `TOWN_TRACE_VERSION`
   stays 1 (additive schema) and old observer clients ignore additive fields.
-- **Suggested panels**: top-bar economy HUD (money supply, avg/median wallet,
-  treasury, price index, conservation badge), market table (14 prices/stock/
-  reserve/import-export highlights), crops panel (stage counts, avg growth/
-  health, top ripe plots), household/resident panel (`ResidentEconomy` +
-  pantry from `TownEconomy.households[homeId]`), crop map overlay and event
-  feed filtered to `wage`/`harvest`/`production`/`trade`/`purchase`.
-- **Commands**: no new commands; residents remain server-driven and visitors
-  stay `move`/`say` observers/participants.
+- **Dashboard implementation**: resident detail section
+  `#det-resident-economy-section` (wallet, today work ticks + shift %, total
+  earned/spent, household pantry chips from `households[homeId]`, workplace/market
+  cash+stock) and resident tooltip economy line; crop map filter
+  `[data-filter="crops"]` (`作物`, default off, hidden without `TownCrops`, reset
+  by 重置视图; draws 16 plots with fallow/growing/ripe styling, growth fill,
+  health dimming/bar, ripe ✓, hover/click tooltip with crop/stage/growth/health/
+  coords/plot id; legend `农田与作物`); collapsible economy panel
+  `#evo-economy-details` (legacy `#evo-economy-legacy`) with conservation badge
+  `#eco-invariant` (`资金守恒: N ✓/✗`), account chips, wallet avg/median/min/max/
+  zero, price index, 11 flow counters, meals stacked bar, price table
+  `#eco-price-body` (base/bounds/cheap/high markers + client-tracked ▲/▼),
+  market/shop/workplace stock rows `#eco-stocks`, pantry summary
+  `#eco-pantries`, crop summary `#eco-crops-summary`, client-sampled sparklines
+  `#eco-trend-spark` (wallet/price index/treasury) and `#eco-meals-spark`
+  (home vs purchased, 0.6 s cadence, max 48 points); event tags/icons
+  `wage 工资 💰`, `harvest 收获 🌾`, `production 生产 🛠`, `trade 贸易 🚚`,
+  `purchase 购买 🛍` with `text`/unknown fallback.
+- **Observer**: town trace `economy` aggregate renders cards, account stack,
+  wallet/price/Food/crop panels, 14-good price/stock table with change arrows
+  and 9 linked charts (see `docs/evolution-trace.md`).
+- **Commands**: no new commands in 2.1; residents remain server-driven and
+  visitors stay `move`/`say` observers/participants (2.3 adds interaction).
 
 ### Memory, relationships & skills — client contract and dashboard UI
 
