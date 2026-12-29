@@ -335,7 +335,7 @@ examples/traces/  Recorded evolution traces (demo trace for the observer dashboa
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, town-memory-relationships.md, town-economy.md, town-interiors-housing.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md, screenshots/
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, town-memory-relationships.md, town-economy.md, town-interiors-housing.md, town-interaction.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md, screenshots/
 scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, soak-test.ts, bandwidth-bench.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts, serve-shards.ts
 Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
 docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
