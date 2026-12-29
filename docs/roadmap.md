@@ -1,0 +1,110 @@
+# Roadmap — from living town to a persistent virtual world
+
+Status legend: `[x]` done and verified; `[~]` in progress; `[ ]` not started.
+Every item follows the same gate: implementation + tests + docs + full
+`pnpm test` / `pnpm typecheck` / `pnpm build` / (protocol changes: `pnpm sdk:gen`)
++ client smoke test when the wire contract changes + commit/push to `rewrite`.
+Live demo artifacts (data, processes, keys) never enter git.
+
+Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
+
+## Phase 0 — Baseline (complete)
+
+- [x] Kernel: fixed-tick deterministic world, entities/components, spatial hash, AOI replication, events, sessions
+- [x] Persistence: snapshots, file/SQLite stores, backups, offline catch-up, accounts/auth
+- [x] Protocol v2 + generated TS/Godot/C# SDKs, MCP agent, autopilot, ops HTTP server
+- [x] Survival Island validation game (ecology, base building, multi-region travel, traces, observer)
+- [x] Town validation game (128×128 rich region map, 50 residents, 160 animals, preferences, emotions,
+      behavior trees, external AI hook, headless lab, live dashboard, headless-Chrome verification)
+- [x] `.env` auto-loading for local configuration (`.env.example` committed, `.env` gitignored)
+
+## Phase 1 — Biology: multi-generation evolution & carrying capacity
+
+- [ ] **1.1 Animal genome** — diploid 9-locus genome (`speed`, `fearfulness`, `sociability`,
+      `metabolism`, `foraging`, `fertility`, `longevity`, `size`, `coat`) with generation,
+      lineage, parent ids, birth tick; deterministic founder genomes; phenotype helpers.
+- [ ] **1.2 Animal lifecycle** — sex, aging (juvenile/adult/elder), maturity, courtship/mating,
+      pregnancy with persisted paternal genome, litter birth, mutation (`TOWN_MUTATION_RATE`),
+      old-age/starvation/predation deaths; remove daily magical restock.
+- [ ] **1.3 Carrying capacity** — persisted `TownForage` biomass pools per biome (17-tile map),
+      weather-dependent regrowth, grazing/hunting/pet feeding food paths, satiety links to
+      survival and fertility; population persists without explosion or extinction.
+- [ ] **1.4 Resident temperament genome** — heritable diploid temperament loci affecting
+      emotional sensitivity, preferences, work/leisure tendencies and need decay; persisted
+      and replicated.
+- [ ] **1.5 Evolution lab** — `town-sim` metrics for generations, phenotype means/ranges,
+      births/deaths by cause and species, forage biomass; 30-day multi-generation run and
+      selection experiment proving heritable trait shift; snapshot/restore mid-pregnancy;
+      determinism; performance target.
+- [ ] **1.6 Human lifecycle** — resident aging, courtship/marriage, pregnancy/birth (inherited
+      temperament + names), household/home/job inheritance, death and replacement; keeps
+      town stable over long runs and honest with fixed-roster defaults.
+- [ ] **1.7 Memory, learning & relationships** — persistent individual memories, skill growth,
+      dynamic friendship/family/conflict edges that evolve from encounters and affect choices.
+- [ ] **1.8 Evolution observability** — dashboard animal detail (generation, genome/phenotypes,
+      lineage), town evolution charts (births/deaths/generation/forage), forage overlay;
+      observer supports town traces.
+
+## Phase 2 — Town gameplay loop
+
+- [ ] **2.1 Economy** — money balances, inventory, wages from work, crop growth on farmland,
+      production (bakery/kitchen), shop stock/prices, purchase/consumption, town stats.
+- [ ] **2.2 Interiors & housing** — enterable building/interior spaces or lot state, resident
+      homes with contents/beds/ownership, household storage, housing inheritance.
+- [ ] **2.3 Player–resident interaction** — visitor commands to talk/trade/help/gift/quest;
+      resident dialogue/needs responses; visitor inventory and money; dashboard UI.
+- [ ] **2.4 Seasons, weather extremes & hazards** — four seasons, storms/drought/heat/cold,
+      disease/health/clinic, security/guard incidents, crop/forage coupling.
+- [ ] **2.5 Deeper LLM integration** — runtime provider/model/resident switching, richer
+      observations (memory/relationships/economy), multi-step goals, budget/rate limits,
+      local LLM smoke test when a key is present.
+
+## Phase 3 — Kernel, persistence & scale
+
+- [ ] **3.1 Observability & audit** — per-system tick timing, slow-tick/query traces, metrics
+      endpoint, audit log for admin/account/security actions.
+- [ ] **3.2 RBAC** — roles (player/observer/admin) with scoped tokens/permissions across
+      commands, joins and ops routes.
+- [ ] **3.3 Incremental/async persistence** — background snapshot writes with atomic swap,
+      snapshot compression, versioned migrations, crash-recovery tests.
+- [ ] **3.4 Multi-process / sharding** — world hosting across processes, cross-world gateway
+      routing, cross-world teleport with state handoff.
+- [ ] **3.5 LOD & scale** — region activity levels / dormant simulation for far regions,
+      10k-entity soak, long-run stability, load and chaos tests.
+- [ ] **3.6 Protocol & bandwidth** — binary encoding option, AOI/bandwidth optimization,
+      hot configuration reload.
+
+## Phase 4 — Clients & participants
+
+- [ ] **4.1 Town interactive web gameplay** — visit/enter buildings, talk/trade/quests, items,
+      build/plant actions, visitor money/inventory UI.
+- [ ] **4.2 MCP + autopilot town support** — `world_content`/commands for town, autonomous town
+      visitor bot, MCP town playbook.
+- [ ] **4.3 Mobile & accessibility polish** — dashboard responsive/ARIA/keyboard improvements.
+- [ ] **4.4 Godot verification client** — keep the minimal Godot client protocol-compatible
+      (test-only; no feature investment).
+
+## Phase 5 — Operations & release
+
+- [ ] **5.1 Production deployment** — production Docker/Compose profiles, TLS/reverse proxy
+      example, CI release workflow.
+- [ ] **5.2 Docs & screenshots** — keep README, AGENTS.md, docs/*, screenshots current with
+      every phase (part of each item's gate).
+
+## Phase 6 — Survival Island depth
+
+- [ ] **6.1 Quests, achievements & factions** — code-first quest chains, achievements,
+      faction/reputation hooks with events and dashboard support.
+- [ ] **6.2 Living ecology depth** — weather effects on vegetation, animal migration,
+      disease/epidemic events with offline parity and trace metrics.
+
+## Execution order
+
+1. Phase 1.1–1.5 (animal evolution core + lab) — then dashboard/observer (1.8)
+2. Phase 1.6–1.7 (human lifecycle, memory/learning/relationships)
+3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
+4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
+5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
+6. Phase 6.1–6.2 (survival content) interleaved when independent
+7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
+   default lab and soak run, release notes.

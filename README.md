@@ -27,7 +27,9 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Interactive evolution observer** (`clients/observer/index.html`) — single-file dashboard that loads recorded JSONL world-evolution traces: timeline play/pause/scrub/speeds, region map with tides and entities (zoom/pan/hover/filters), season/weather bands, population/resource/death/vegetation-ecology charts with linked selection, live follow mode (`&follow=1` with `pnpm serve:observer`). Traces are produced by `pnpm sim:world --record <file.jsonl> --sample-every <ticks>` and include per-space ecology state; a recorded demo trace is included at `examples/traces/evolution-demo.jsonl` (8 days, 4 players, 81 samples).
 - **Godot 4 example client** (`examples/godot/`) — runnable Godot project using the generated GDScript SDK: connection panel/auth, Canvas map/entities/HUD, inventory/durability/spoilage counts, tide/season/weather, WASD movement, gather/attack/drink/loot/refuel and chat. See [`examples/godot/README.md`](examples/godot/README.md).
 
-Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [`AGENTS.md`](AGENTS.md).
+Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [`AGENTS.md`](AGENTS.md). Roadmap of remaining work: [`docs/roadmap.md`](docs/roadmap.md).
+
+Local configuration can live in a gitignored `.env` (auto-loaded by `src/main.ts`; existing shell env wins; see the committed `.env.example`), including the optional `TOWN_AI_*` town-brain endpoint/key/model.
 
 ## Quick start
 

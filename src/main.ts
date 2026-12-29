@@ -84,6 +84,7 @@
  *   TOWN_AI_MAX_CONCURRENCY  max in-flight AI requests, 1..64 (default 4)
  *   TOWN_AI_TEMPERATURE      sampling temperature, 0..2 (default 0.2)
  */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { demoGame } from "../games/demo/index.js";
 import {
@@ -859,7 +860,19 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
 }
 
+/**
+ * Load a `.env` file (cwd by default, or `TOWN_ENV_FILE`) into `process.env`
+ * before reading configuration. Existing environment variables always win;
+ * a missing file is not an error. Uses Node's built-in parser (no dependency).
+ */
+function loadDotEnv(): void {
+  const file = process.env.TOWN_ENV_FILE ?? ".env";
+  if (!existsSync(file)) return;
+  process.loadEnvFile(file);
+}
+
 async function main(): Promise<void> {
+  loadDotEnv();
   const log = createLogger("main");
   const rawWorlds = process.env.WORLDS;
   if (rawWorlds !== undefined && rawWorlds.trim() !== "") {

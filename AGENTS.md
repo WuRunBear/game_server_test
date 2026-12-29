@@ -19,7 +19,8 @@ Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
 - **Replicated/persisted component values and `gameState` must be JSON-serializable plain data.** Serializer throws otherwise.
 - **Replication/persistence policy is explicit** via `defineComponent(name, { replicated: true | "owner" | false, persist?: boolean })`. Visibility: AOI radius in same `space` + global entities (no transform) + own bound entity; `"owner"` components are only sent to the owning participant. `persist: false` omits transient server-only state (e.g. input intents) from snapshots.
 - **Determinism where it matters.** Simulation uses fixed `dtMs = 1000 / tickRate` and world tick; avoid wall-clock time in game systems. Use `ctx.dtMs` / `ctx.tick`.
-- **Ask before adding dependencies.** Current runtime deps: `ws`, `zod`; tests/dev: TypeScript, tsx, vitest.
+- **Ask before adding dependencies.** Current runtime deps: `ws`, `zod`; tests/dev: TypeScript, tsx, vitest. Local secrets/config belong in gitignored `.env` (auto-loaded by `src/main.ts`; `.env.example` documents keys like `TOWN_AI_*`); never commit `.env` or log secrets.
+- **Roadmap:** `docs/roadmap.md` is the working checklist; mark items done only after tests/docs/commit are pushed.
 - **ESM + TypeScript strict.** Relative imports MUST include the `.js` extension (`import { World } from "../core/world.js"`).
 - **Docs drift is a bug.** When you change protocol/persistence semantics, update `docs/protocol.md` / `docs/design.md` / this file in the same change. Protocol changes also require bumping `PROTOCOL_VERSION`, updating `src/protocol/manifest.ts` + `scripts/generate-sdk.ts`, running `pnpm sdk:gen`, and passing `pnpm sdk:check`. Never hand-edit files under `sdk/`.
 - **Commit and push** working increments to the `rewrite` branch (remote `origin`).
