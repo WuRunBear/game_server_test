@@ -42,9 +42,12 @@ docker run -d --name world --restart unless-stopped \
 ```
 
 `docker stop -t 30 world` (or Compose's 30s grace period) lets the server close
-connections and flush its final snapshot. `docker kill` skips the final save;
-unsaved progress since the last auto-save is lost (`SAVE_INTERVAL_TICKS=1200`
-at 20 Hz = 60 s).
+connections, wait for any in-flight/coalesced snapshot save, and flush its final
+snapshot. `docker kill` skips the final save; unsaved progress since the last
+auto-save is lost (`SAVE_INTERVAL_TICKS=1200` at 20 Hz = 60 s). Auto-saves run
+in the background without blocking the tick loop, are single-flight with
+coalesced pending triggers, and expose status via authenticated `/status`
+(`saveStatus`) and Prometheus save metrics.
 
 Build args: `NODE_VERSION` (default `22`) and `PNPM_VERSION` (default
 `11.22.0`). Behind an HTTP proxy pass
@@ -85,14 +88,18 @@ Image defaults:
 | `PORT` | `3000` | WebSocket listen port |
 | `OPS_PORT` | `3001` | `-1` disables ops, `0` picks ephemeral port |
 | `OPS_HOST` | `0.0.0.0` | Container-scoped bind; see port exposure above |
+| `SNAPSHOT_COMPRESSION` | `gzip` | Snapshot container payload compression: `gzip` or `none`; invalid values fail startup/store construction |
 
 `docker-compose.yml` also sets `GAME=survival`, `WORLD_ID=survival-island`,
 `WORLD_STORE=file`, `TICK_RATE=20`, `VIEW_RADIUS=24`, `SAVE_INTERVAL_TICKS=1200`,
-`SNAPSHOT_BACKUPS=2`, `OFFLINE_CATCHUP=1`, `OFFLINE_MAX_HOURS=24`. Optional
-variables are listed as comments in `docker-compose.yml`:
+`SNAPSHOT_BACKUPS=2`, `OFFLINE_CATCHUP=1`, `OFFLINE_MAX_HOURS=24` and
+`SNAPSHOT_COMPRESSION=gzip` (the last defaults to `gzip` when unset/empty).
+Optional variables are listed as comments in `docker-compose.yml`:
 `TRACE_RECORD_PATH`, `TRACE_SAMPLE_EVERY`, `SURVIVAL_WORLD_SCALE`,
 `SURVIVAL_MAP_SEED`, `SURVIVAL_ISLET_SEED`, `SURVIVAL_ACTIVE_RADIUS`,
-`WORLDS`, `AUTH_TOKEN`, `ADMIN_TOKEN`, `ACCOUNTS_FILE`.
+`WORLDS`, `AUTH_TOKEN`, `ADMIN_TOKEN`, `ACCOUNTS_FILE`. A gitignored `.env`
+file is auto-loaded by `src/main.ts` before store construction, so
+`SNAPSHOT_COMPRESSION` and the other variables can be set there too.
 
 Example with `docker run` environment flags:
 
@@ -123,22 +130,53 @@ uncommented:
 Everything the server persists is under `/data` (named volume `world-data` in
 Compose, or a host bind mount):
 
+- **Snapshot container and compression**: stored snapshots are versioned JSON
+  containers (`format: "persistent-world-snapshot-container"`, container
+  `version: 1`) carrying compression, snapshot format/version, world/game id and
+  payload. The default `gzip` compression (async `node:zlib`, base64-wrapped)
+  shrinks validation snapshots to roughly 15% of raw JSON; set
+  `SNAPSHOT_COMPRESSION=none` only for debugging/inspection (larger files).
+  Legacy uncompressed raw snapshot JSON from older versions is auto-detected,
+  migrated and validated on load. Corrupt/truncated gzip, container metadata
+  mismatches, unknown/newer snapshot versions and schema-invalid data fail fast
+  with a clear error; they are never replaced with an empty world.
 - **File backend (default, `WORLD_STORE=file`)**: `/data/<worldId>.json` (e.g.
-  `survival-island.json`) plus rotated previous snapshots
-  `/data/<worldId>.json.bak.1` … `.bak.N` (`N = SNAPSHOT_BACKUPS`, default 2).
-  Writes are atomic (temp file + fsync + rename); loading a corrupt snapshot
-  fails fast and never silently falls back.
+  `survival-island.json`, now the compressed JSON container) plus rotated
+  previous snapshots `/data/<worldId>.json.bak.1` … `.bak.N`
+  (`N = SNAPSHOT_BACKUPS`, default 2; `0` disables backups). Writes serialize per
+  store: temp file in the same directory + fsync + directory sync, stage the
+  old primary, atomic rename new primary into place, then rotate backups and
+  sync. A crash leaves either the old or new complete primary, never a partial
+  one. Crash leftovers (`.worldId.tmp.<pid>.<seq>`, `.worldId.bak.tmp...`,
+  legacy `.worldId.<pid>.<seq>.tmp`, where `worldId` is the actual world id) are ignored and best-effort cleaned on
+  subsequent load/save. A failure before rename leaves the prior primary/backups
+  untouched; a rotation failure after the swap leaves the new valid primary and
+  rejects so the save can be retried. Loading a corrupt primary fails fast and
+  never silently falls back to a backup.
 - **SQLite backend (`WORLD_STORE=sqlite`)**: `/data/worlds.sqlite` (plus WAL/SHM
-  files), with history rows controlled by `SNAPSHOT_BACKUPS`; override with
-  `WORLD_DB_PATH`.
+  files), storing the same compressed container text in `world_snapshots` and
+  history rows in `world_snapshot_history` (controlled by `SNAPSHOT_BACKUPS`;
+  override with `WORLD_DB_PATH`). WAL + `synchronous=FULL`; saves run in one
+  transaction after async validation/gzip. `node:sqlite` is synchronous during
+  its commit and briefly blocks the event loop; file snapshots are fully async.
+- **Versioned migrations**: snapshot `version` is bumped on structural changes
+  and migrated sequentially on load (`v1 -> v2` canonicalizes legacy ordering)
+  before validation/restore. Unknown/newer versions or migration failures reject
+  loudly; there are no legacy gameplay fallbacks. See `docs/design.md`.
 - **Accounts** (when `ACCOUNTS_FILE=/data/accounts.json`): SHA-256 token hashes
   and account metadata.
 - **Live trace** (optional, `TRACE_RECORD_PATH=/data/live.jsonl` or a directory
   in multi-world mode): JSONL evolution trace.
 
-Auto-saves run every `SAVE_INTERVAL_TICKS`; graceful stop always flushes a final
-snapshot. Use `POST /admin/save` (requires `ADMIN_TOKEN`) to force one at any
-time.
+Auto-saves run every `SAVE_INTERVAL_TICKS` in the background without blocking
+simulation ticks; saves are single-flight and triggers during a write coalesce
+into at most one pending follow-up (full snapshots, not per-entity incremental
+deltas). Graceful stop waits for in-flight/pending saves and always flushes a
+final snapshot. Save failures are logged and do not crash the tick loop; inspect
+save state via `GET /status` (`saveStatus`: `lastSaveTick`,
+`lastSaveDurationMs`, `inFlight`, `pending`, `saves`, `failedSaves`,
+`lastError`) or `/metrics`. Use `POST /admin/save` (requires `ADMIN_TOKEN`) to
+force one at any time.
 
 ### Back up the volume
 
@@ -177,8 +215,10 @@ The image includes the compiled backup restore CLI at
 `dist/scripts/restore-backup.js` (same options as
 `scripts/restore-backup.ts`; dry-run by default, `--apply` writes the restored
 backup as the new primary, and the previous primary is retained per backup
-depth). Stop the server before using `--apply` so its shutdown save cannot
-overwrite the restored primary.
+depth). It reads compressed containers and legacy raw snapshots, validates and
+migrates the chosen snapshot, and writes a current compressed container. Stop
+the server before using `--apply` so its shutdown save cannot overwrite the
+restored primary.
 
 ```bash
 # Dry-run (read-only; safe while running) - inspect the most recent backup
@@ -213,9 +253,9 @@ docker inspect --format '{{.State.Health.Status}}' world   # starting -> healthy
 docker compose ps                                          # shows health status
 
 curl http://127.0.0.1:3001/health                          # public liveness/world summary
-curl http://127.0.0.1:3001/metrics                         # Prometheus text (pws_tick, pws_tick_ms, pws_system_*, ...)
+curl http://127.0.0.1:3001/metrics                         # Prometheus text (pws_tick, pws_tick_ms, pws_save_*, pws_system_*, ...)
 curl http://127.0.0.1:3001/worlds                          # world list (one entry in single-world mode)
-curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status   # includes systemTimings/tickTiming
+curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status   # includes systemTimings/tickTiming/saveStatus
 curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/audit?limit=50
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save
 ```
@@ -350,8 +390,11 @@ client reconnects with the same `participantKey`.
 - **TLS**: the server speaks plain WebSocket/HTTP; terminate TLS at a reverse
   proxy (Nginx/Caddy/Traefik) in front of port `3000` for internet-facing
   deployments, and restrict ops traffic to trusted networks.
-- **Persistence safety**: corrupt, legacy-version or mismatched snapshots fail
-  fast instead of being overwritten; use the backup restore tool for recovery.
+- **Persistence safety**: corrupt, truncated-gzip, mismatched or unknown/newer
+  snapshot versions fail fast instead of being overwritten; backups rotate after
+  the atomic swap with leftovers cleaned automatically; use the backup restore
+  tool for recovery. Persistence is full-snapshot (no incremental deltas), so
+  save interval/cost scales with world state size.
   Keep volume backups protected (they contain full world state and account
   hashes).
 

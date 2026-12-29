@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  decodeSnapshotStorage,
   FileWorldStore,
   SNAPSHOT_FORMAT,
   SNAPSHOT_VERSION,
@@ -409,7 +410,9 @@ describe("restoreBackup (file backend)", () => {
     });
     expect(lines.join("\n")).toContain("applied");
     expect(await store.load("demo")).toEqual(makeSnapshot("demo", 1));
-    expect(JSON.parse(await readFile(primaryPath, "utf8"))).toEqual(makeSnapshot("demo", 1));
+    expect(await decodeSnapshotStorage(await readFile(primaryPath, "utf8"))).toEqual(
+      makeSnapshot("demo", 1),
+    );
 
     // Saving the restored backup retained the previous primary as .bak.1.
     expect(await store.listBackups("demo")).toEqual([

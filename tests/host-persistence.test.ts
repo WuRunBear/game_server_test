@@ -85,6 +85,14 @@ async function flushMicrotasks(rounds = 16): Promise<void> {
   }
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error("waitFor timed out");
+    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 describe("WorldHost persistence coalescing", () => {
   it("coalesces interval triggers into one follow-up snapshot at the latest tick", async () => {
     const store = new DeferredWorldStore();
@@ -170,7 +178,7 @@ describe("WorldHost persistence coalescing", () => {
     expect(host.saves).toBe(2);
   });
 
-  it("runs explicit saveNow alongside an in-flight auto-save without affecting coalescing", async () => {
+  it("coalesces explicit saveNow behind an in-flight auto-save without overlapping writes", async () => {
     const store = new DeferredWorldStore();
     const host = await WorldHost.create({
       server: { game: makeGame(), worldId: "explicit", tickRate: 20 },
@@ -182,31 +190,34 @@ describe("WorldHost persistence coalescing", () => {
 
     host.step(); // tick 1 starts auto-save #0
     expect(store.writes).toHaveLength(1);
+    expect(host.getSaveStatus()).toMatchObject({ inFlight: true, pending: false });
 
-    const explicit = host.saveNow(); // immediate explicit write #1
-    expect(store.writes).toHaveLength(2);
-    expect(store.writes[1]!.snapshot.tick).toBe(1);
+    const explicit = host.saveNow(); // coalesced behind the in-flight write
+    expect(store.writes).toHaveLength(1);
+    expect(host.getSaveStatus()).toMatchObject({ inFlight: true, pending: true });
 
-    host.step(); // tick 2 coalesced behind the in-flight auto-save
-    expect(store.writes).toHaveLength(2);
-
-    // Settling the explicit save must not clear the auto slot or start a follow-up.
-    store.resolve(1);
-    await explicit;
-    await flushMicrotasks();
-    expect(host.saves).toBe(1);
-    expect(store.writes).toHaveLength(2);
+    host.step(); // tick 2 also coalesched into the same single pending follow-up
+    expect(store.writes).toHaveLength(1);
 
     store.resolve(0);
     await flushMicrotasks();
-    expect(store.writes).toHaveLength(3);
-    expect(store.writes[2]!.snapshot.tick).toBe(2);
-    expect(host.saves).toBe(2);
+    expect(store.writes).toHaveLength(2);
+    expect(store.writes[1]!.snapshot.tick).toBe(2);
+    expect(host.saves).toBe(1);
+    expect(host.getSaveStatus()).toMatchObject({ inFlight: true, pending: false });
 
-    store.resolve(2);
+    store.resolve(1);
+    await explicit;
     await flushMicrotasks();
-    expect(store.writes).toHaveLength(3);
-    expect(host.saves).toBe(3);
+    expect(host.saves).toBe(2);
+    expect(store.writes).toHaveLength(2);
+    expect(host.getSaveStatus()).toMatchObject({
+      inFlight: false,
+      pending: false,
+      saves: 2,
+      lastSaveTick: 2,
+    });
+    expect(host.getSaveStatus().lastSaveDurationMs).toBeGreaterThanOrEqual(0);
   });
 
   it("stop() waits for an in-flight auto-save and flushes a final snapshot instead of a coalesced follow-up", async () => {
@@ -248,10 +259,10 @@ describe("WorldHost persistence coalescing", () => {
     expect(host.saves).toBe(2);
   });
 
-  it("stop() with saveOnStop=false drops a pending coalesced auto-save", async () => {
+  it("stop() with saveOnStop=false still waits for an in-flight and pending coalesced save", async () => {
     const store = new DeferredWorldStore();
     const host = await WorldHost.create({
-      server: { game: makeGame(), worldId: "stop-drop", tickRate: 20 },
+      server: { game: makeGame(), worldId: "stop-pending", tickRate: 20 },
       store,
       saveIntervalTicks: 1,
       saveOnStop: false,
@@ -269,12 +280,26 @@ describe("WorldHost persistence coalescing", () => {
     expect(store.writes).toHaveLength(1);
 
     store.resolve(0);
+    await flushMicrotasks();
+    // Pending coalesced save runs once during stop; stop waits for it.
+    expect(stopped).toBe(false);
+    expect(store.writes).toHaveLength(2);
+    expect(store.writes[1]!.snapshot.tick).toBe(2);
+    expect(host.saves).toBe(1);
+
+    store.resolve(1);
     await stopPromise;
     await flushMicrotasks();
     expect(stopped).toBe(true);
     expect(host.tick).toBe(2);
-    expect(host.saves).toBe(1);
-    expect(store.writes).toHaveLength(1);
+    expect(host.saves).toBe(2);
+    expect(store.writes).toHaveLength(2);
+
+    // No new auto-save starts after stop().
+    host.step();
+    await flushMicrotasks();
+    expect(store.writes).toHaveLength(2);
+    expect(host.saves).toBe(2);
   });
 
   it("auto-saves on the normal interval cadence with a fast store", async () => {
@@ -291,13 +316,13 @@ describe("WorldHost persistence coalescing", () => {
     host.step(); // tick 1
     expect(store.has("cadence")).toBe(false);
     host.step(); // tick 2 -> save
-    await flushMicrotasks();
+    await waitFor(() => host.saves === 1);
     expect(host.saves).toBe(1);
     expect((await store.load("cadence"))!.tick).toBe(2);
 
     host.step(); // tick 3
     host.step(); // tick 4 -> save
-    await flushMicrotasks();
+    await waitFor(() => host.saves === 2);
     expect(host.saves).toBe(2);
     const saved = await store.load("cadence");
     expect(saved!.tick).toBe(4);

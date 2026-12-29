@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  decodeSnapshotStorage,
   FileWorldStore,
   SNAPSHOT_FORMAT,
   SNAPSHOT_VERSION,
@@ -30,7 +31,7 @@ function makeSnapshot(tick: number, worldId = "demo"): WorldSnapshot {
 }
 
 async function readJson(path: string): Promise<WorldSnapshot> {
-  return JSON.parse(await readFile(path, "utf8")) as WorldSnapshot;
+  return decodeSnapshotStorage(await readFile(path, "utf8"));
 }
 
 async function captureAsyncError(fn: () => Promise<unknown>): Promise<Error> {
@@ -231,10 +232,11 @@ describe("FileWorldStore backups", () => {
     const primaryPath = join(dir, "demo.json");
     const bak1Path = join(dir, "demo.json.bak.1");
     const bak2Path = join(dir, "demo.json.bak.2");
-    const primaryBytes = await readFile(primaryPath, "utf8");
-    const bak1Bytes = await readFile(bak1Path, "utf8");
 
     // A directory at the rotation destination makes renaming .bak.1 -> .bak.2 fail.
+    // The primary swap already happened atomically before rotation, so the new
+    // primary is valid and the old backups remain intact; the save rejects and
+    // stresses cleanup of temp files/staging.
     await mkdir(bak2Path);
     const error = await captureAsyncError(() => store.save(makeSnapshot(3)));
     expect(error.message).toMatch(/failed to save world "demo"/);
@@ -244,18 +246,18 @@ describe("FileWorldStore backups", () => {
       "demo.json.bak.1",
       "demo.json.bak.2",
     ]);
-    expect(await readFile(primaryPath, "utf8")).toBe(primaryBytes);
-    expect(await readFile(bak1Path, "utf8")).toBe(bak1Bytes);
+    expect(await readJson(primaryPath)).toEqual(makeSnapshot(3));
+    expect(await readJson(bak1Path)).toEqual(makeSnapshot(1));
 
     await rm(bak2Path, { recursive: true, force: true });
-    await store.save(makeSnapshot(3));
+    await store.save(makeSnapshot(4));
     expect((await readdir(dir)).sort()).toEqual([
       "demo.json",
       "demo.json.bak.1",
       "demo.json.bak.2",
     ]);
-    expect(await readJson(primaryPath)).toEqual(makeSnapshot(3));
-    expect(await readJson(bak1Path)).toEqual(makeSnapshot(2));
+    expect(await readJson(primaryPath)).toEqual(makeSnapshot(4));
+    expect(await readJson(bak1Path)).toEqual(makeSnapshot(3));
     expect(await readJson(bak2Path)).toEqual(makeSnapshot(1));
   });
 

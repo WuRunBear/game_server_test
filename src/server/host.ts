@@ -5,12 +5,15 @@
  * - Load an existing snapshot on startup (or create a fresh world).
  * - Drive WorldServer.step() from a fixed-rate, drift-compensated ticker.
  * - Auto-save every N ticks and support explicit saves / graceful stop.
- *   Auto-saves are coalesced: at most one automatic save is in flight, and
- *   interval triggers during that write collapse into a single follow-up save
- *   serialized from the latest world state once the current write settles.
+ *   All saves are single-flight: at most one snapshot write is in flight per
+ *   host, and triggers arriving during a write (interval ticks and explicit
+ *   saveNow() calls) coalesce into at most one pending follow-up serialized
+ *   from the latest world state once the current write settles. The tick loop
+ *   never awaits the write.
  *
  * Persistence failures never crash the tick loop; explicit saveNow()/stop()
- * reject so callers can react.
+ * reject so callers can react. Save status (last tick/duration, in-flight,
+ * pending, counters, bounded last error) is exposed via `getSaveStatus()`.
  */
 import { AuditLog, isAuditLogLike } from "../core/audit.js";
 import { createLogger, createScopedLogger, type Logger } from "../core/logger.js";
@@ -26,6 +29,23 @@ import type { WorldSnapshot, WorldStore } from "../persistence/types.js";
 import { FixedTicker } from "./ticker.js";
 import { WorldServer, type WorldServerOptions } from "./world-server.js";
 
+export interface WorldHostSaveStatus {
+  /** Tick of the most recent successful snapshot, or null before any save. */
+  lastSaveTick: number | null;
+  /** Wall-clock duration of the most recent save attempt in ms, or null before any save. */
+  lastSaveDurationMs: number | null;
+  /** True while a store.save() is executing. */
+  inFlight: boolean;
+  /** True when triggers arrived during the in-flight write and coalesced into one follow-up. */
+  pending: boolean;
+  /** Successful saves initiated by this host. */
+  saves: number;
+  /** Failed save attempts (auto or explicit) since host creation. */
+  failedSaves: number;
+  /** Bounded error message from the most recent failed attempt; cleared on success. */
+  lastError: string | null;
+}
+
 export interface WorldHostMetrics {
   worldId: string;
   gameId: string;
@@ -33,6 +53,29 @@ export interface WorldHostMetrics {
   tickRate: number;
   systemTimings: SystemTimingSnapshot[];
   tickTiming: TickTimingSummary;
+  saveStatus: WorldHostSaveStatus;
+}
+
+interface SaveWaiter {
+  resolve(): void;
+  reject(error: unknown): void;
+}
+
+interface SaveCycleMeta {
+  auto: boolean;
+}
+
+function formatBoundedSaveError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const singleLine = raw.replace(/\s+/g, " ").trim();
+  const limit = 300;
+  return singleLine.length > limit ? `${singleLine.slice(0, limit)}...` : singleLine;
+}
+
+function nowMs(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
 }
 
 export interface WorldHostOptions {
@@ -128,14 +171,22 @@ export class WorldHost {
   private readonly saveOnStop: boolean;
   private afterStepHook: ((server: WorldServer) => void) | undefined;
   private readonly ticker: FixedTicker;
-  private readonly inFlightSaves = new Set<Promise<void>>();
   private saveCount = 0;
-  /** True while the automatic (interval-triggered) save chain is in flight. */
-  private autoSaveInFlight = false;
-  /** True when one or more intervals fired while an auto-save was in flight. */
-  private autoSavePending = false;
+  private failedSaveCount = 0;
+  private lastSaveTick: number | null = null;
+  private lastSaveDurationMs: number | null = null;
+  private lastSaveError: string | null = null;
+  /** True while a save cycle (build + store.save) is in flight. */
+  private saveInFlight = false;
+  /** Active save cycle promise (always settles, never rejects). */
+  private activeSavePromise: Promise<void> | null = null;
+  /** Coalesced follow-up requested by interval triggers or saveNow while busy. */
+  private savePending = false;
+  private pendingAuto = false;
+  private pendingWaiters: SaveWaiter[] = [];
   /** Set by stop(); suppresses new auto-saves and coalesced follow-ups. */
   private stopping = false;
+  private stopPromise: Promise<void> | null = null;
 
   private constructor(options: WorldHostOptions, server: WorldServer, logger: Logger) {
     this.server = server;
@@ -278,6 +329,23 @@ export class WorldHost {
     return this.saveCount;
   }
 
+  /** Current save coordination state and bounded counters (no sensitive data). */
+  getSaveStatus(): WorldHostSaveStatus {
+    return {
+      lastSaveTick: this.lastSaveTick,
+      lastSaveDurationMs: this.lastSaveDurationMs,
+      inFlight: this.saveInFlight,
+      pending: this.savePending,
+      saves: this.saveCount,
+      failedSaves: this.failedSaveCount,
+      lastError: this.lastSaveError,
+    };
+  }
+
+  get saveStatus(): WorldHostSaveStatus {
+    return this.getSaveStatus();
+  }
+
   /** Status/metrics snapshot including bounded system/tick timing fields. */
   getMetrics(): WorldHostMetrics {
     const metrics = this.server.getMetrics();
@@ -288,6 +356,7 @@ export class WorldHost {
       tickRate: metrics.tickRate,
       systemTimings: metrics.systemTimings,
       tickTiming: metrics.tickTiming,
+      saveStatus: this.getSaveStatus(),
     };
   }
 
@@ -359,106 +428,182 @@ export class WorldHost {
   }
 
   /**
-   * Stop the ticker, wait for in-flight saves and (by default) flush a final
-   * snapshot when a store is configured. Save failures reject.
+   * Stop the ticker, wait for any in-flight save, and flush persistence.
    *
-   * stop() suppresses the coalescing follow-up: a pending coalesced auto-save
-   * is not started separately because (when saveOnStop is enabled) the final
-   * saveNow() snapshot covers the latest state. With saveOnStop disabled, a
-   * pending coalesced auto-save is intentionally dropped on stop.
+   * All saves are single-flight. A coalesced pending save that arrived while
+   * an in-flight write was running is waited for: with `saveOnStop` enabled it
+   * is superseded by one final save covering the latest state; with
+   * `saveOnStop` disabled the pending coalesced save is executed once. Save
+   * failures reject stop() when the final save fails.
    */
   async stop(): Promise<void> {
     this.stopping = true;
-    this.autoSavePending = false;
     this.ticker.stop();
-    await Promise.allSettled([...this.inFlightSaves]);
-    if (this.store && this.saveOnStop) {
-      await this.saveNow();
+    if (this.stopPromise !== null) return this.stopPromise;
+    this.stopPromise = this.stopInternal();
+    return this.stopPromise;
+  }
+
+  private async stopInternal(): Promise<void> {
+    let didFinalFlush = false;
+    for (;;) {
+      while (this.activeSavePromise !== null) {
+        const active = this.activeSavePromise;
+        // Active cycles resolve even on failure; failure is recorded/logged/rejected
+        // to explicit waiters inside the cycle.
+        await active;
+      }
+
+      const pendingWaiters = this.pendingWaiters.splice(0);
+      const hadPending = this.savePending;
+      const pendingWasAuto = this.pendingAuto;
+      this.savePending = false;
+      this.pendingAuto = false;
+
+      if (this.store === undefined) return;
+
+      if (!didFinalFlush && this.saveOnStop) {
+        // Final flush covers latest state and supersedes any pending auto-save.
+        didFinalFlush = true;
+        await this.runExclusiveSave(pendingWaiters, { auto: false });
+        continue;
+      }
+      if (hadPending || pendingWaiters.length > 0) {
+        // No final flush requested (or a saveNow() arrived during the final
+        // flush): execute/await the coalesced pending save once.
+        try {
+          await this.runExclusiveSave(pendingWaiters, { auto: pendingWasAuto });
+        } catch (error) {
+          if (!pendingWasAuto) throw error;
+          // Auto pending failures were already logged by runExclusiveSave.
+        }
+        continue;
+      }
+      return;
     }
   }
 
   /** Build and persist a snapshot now. Resolves after the store has written it. */
   saveNow(): Promise<void> {
     if (!this.store) return Promise.resolve();
-    return this.track(this.buildSnapshotAndSave());
+    return new Promise<void>((resolve, reject) => {
+      const waiter: SaveWaiter = { resolve, reject };
+      if (!this.saveInFlight) {
+        const cycle = this.startSaveCycle([waiter], { auto: false });
+        // The waiter promise carries the rejection; swallow the internal cycle
+        // rejection so it never becomes an unhandled rejection.
+        void cycle.catch(() => {});
+        return;
+      }
+      // Single-flight: coalesce behind the in-flight write. All callers waiting
+      // on this coalesced follow-up resolve/reject together.
+      this.savePending = true;
+      this.pendingWaiters.push(waiter);
+    });
   }
 
   private onAutoSaveInterval(): void {
-    if (this.stopping) return;
-    if (this.autoSaveInFlight) {
-      // Coalesce multiple interval triggers behind the current write. Do not
-      // build a snapshot here: the follow-up serializes the latest state when
-      // it actually starts.
-      this.autoSavePending = true;
+    if (this.stopping || this.store === undefined) return;
+    if (this.saveInFlight) {
+      // Coalesce multiple triggers behind the current write. Do not build a
+      // snapshot here: the follow-up serializes the latest state when it starts.
+      this.savePending = true;
+      this.pendingAuto = true;
       return;
     }
-    this.startAutoSave();
+    const cycle = this.startSaveCycle([], { auto: true });
+    void cycle.catch(() => {});
   }
 
   /**
-   * Start one automatic save. Snapshot building is synchronous on the current
-   * tick; store.save may settle later. Failures are logged via the auto-save
-   * path and still release the in-flight slot so a pending follow-up runs.
+   * Run one exclusive save cycle. Validation/encoding/writes are deferred to
+   * the store task; this only builds the snapshot synchronously when the cycle
+   * starts (documented full-snapshot tradeoff) and schedules the async write.
+   * The returned promise rejects on failure for callers that need it, while
+   * the internal active cycle promise always resolves after finalization.
    */
-  private startAutoSave(): void {
-    if (!this.store || this.stopping) return;
-    this.autoSaveInFlight = true;
+  private startSaveCycle(waiters: SaveWaiter[], meta: SaveCycleMeta): Promise<void> {
+    const store = this.store;
+    if (store === undefined) {
+      for (const waiter of waiters) waiter.resolve();
+      return Promise.resolve();
+    }
+    this.saveInFlight = true;
+    const startedAt = nowMs();
+    let snapshotTick: number | null = null;
+    let writePromise: Promise<void>;
 
-    let write: Promise<void>;
     try {
-      write = this.buildSnapshotAndSave();
-    } catch (err) {
-      // Route synchronous snapshot/store errors through the same non-fatal
-      // auto-save path so in-flight/pending state is always released.
-      write = Promise.reject(err);
+      const gameState = this.server.game.saveState?.(this.server.world);
+      const snapshot = serializeWorld(this.server.world, {
+        worldId: this.worldId,
+        gameId: this.gameId,
+        ...(gameState !== undefined ? { gameState } : {}),
+      });
+      snapshotTick = snapshot.tick;
+      writePromise = Promise.resolve(store.save(snapshot));
+    } catch (error) {
+      writePromise = Promise.reject(error);
     }
 
-    const save = write
-      .catch((err: unknown) => {
-        this.logger.error("auto-save failed", {
-          worldId: this.worldId,
-          tick: this.server.tick,
-          error: err instanceof Error ? err.stack : String(err),
-        });
-      })
-      .then(() => {
-        this.autoSaveInFlight = false;
-        if (!this.autoSavePending) return;
-        this.autoSavePending = false;
-        if (!this.stopping) {
-          // All interval triggers during the in-flight write coalesce into
-          // this one follow-up, built from the world as it is now.
-          this.startAutoSave();
-        }
-      });
-    this.track(save);
-  }
-
-  private buildSnapshotAndSave(): Promise<void> {
-    const store = this.store;
-    if (!store) return Promise.resolve();
-    const gameState = this.server.game.saveState?.(this.server.world);
-    const snapshot = serializeWorld(this.server.world, {
-      worldId: this.worldId,
-      gameId: this.gameId,
-      ...(gameState !== undefined ? { gameState } : {}),
-    });
-    const write = store.save(snapshot).then(() => {
-      this.saveCount += 1;
-    });
-    return write;
-  }
-
-  private track(promise: Promise<void>): Promise<void> {
-    this.inFlightSaves.add(promise);
-    promise.then(
+    const settled = writePromise.then(
       () => {
-        this.inFlightSaves.delete(promise);
+        this.saveCount += 1;
+        this.lastSaveTick = snapshotTick;
+        this.lastSaveDurationMs = Math.max(0, nowMs() - startedAt);
+        this.lastSaveError = null;
       },
-      () => {
-        this.inFlightSaves.delete(promise);
+      (error: unknown) => {
+        this.failedSaveCount += 1;
+        this.lastSaveDurationMs = Math.max(0, nowMs() - startedAt);
+        this.lastSaveError = formatBoundedSaveError(error);
+        if (meta.auto) {
+          this.logger.error("auto-save failed", {
+            worldId: this.worldId,
+            tick: this.server.tick,
+            error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+          });
+        }
+        throw error;
       },
     );
-    return promise;
+
+    const finalized = settled.then(
+      () => {
+        this.finishSaveCycle();
+        for (const waiter of waiters) waiter.resolve();
+      },
+      (error: unknown) => {
+        this.finishSaveCycle();
+        for (const waiter of waiters) waiter.reject(error);
+        throw error;
+      },
+    );
+    this.activeSavePromise = finalized.then(
+      () => undefined,
+      () => undefined,
+    );
+    return finalized;
+  }
+
+  private finishSaveCycle(): void {
+    this.saveInFlight = false;
+    this.activeSavePromise = null;
+    if (this.savePending && !this.stopping) {
+      const waiters = this.pendingWaiters.splice(0);
+      const auto = this.pendingAuto;
+      this.savePending = false;
+      this.pendingAuto = false;
+      const cycle = this.startSaveCycle(waiters, { auto });
+      void cycle.catch(() => {});
+    }
+  }
+
+  private runExclusiveSave(waiters: SaveWaiter[], meta: SaveCycleMeta): Promise<void> {
+    if (this.store === undefined) {
+      for (const waiter of waiters) waiter.resolve();
+      return Promise.resolve();
+    }
+    return this.startSaveCycle(waiters, meta);
   }
 }

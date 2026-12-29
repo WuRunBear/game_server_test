@@ -10,6 +10,7 @@ import {
   SNAPSHOT_FORMAT,
   SNAPSHOT_VERSION,
   SnapshotValidationError,
+  decodeSnapshotStorage,
   restoreWorld,
   serializeWorld,
   validateSnapshot,
@@ -335,7 +336,7 @@ describe("validateSnapshot", () => {
   it("rejects invalid envelope and scalar fields", () => {
     runInvalidCases([
       ["wrong format", (s) => { s.format = "other"; }, /snapshot\.format/],
-      ["wrong version", (s) => { s.version = 2; }, /snapshot\.version/],
+      ["wrong version", (s) => { s.version = 99; }, /snapshot\.version/],
       ["missing worldId", (s) => { delete s.worldId; }, /snapshot\.worldId/],
       ["empty worldId", (s) => { s.worldId = ""; }, /snapshot\.worldId/],
       ["non-string worldId", (s) => { s.worldId = 5; }, /snapshot\.worldId/],
@@ -659,7 +660,7 @@ describe("FileWorldStore", () => {
 
     await store.save(snapshot);
     const filePath = join(dir, "demo.json");
-    const onDisk = JSON.parse(await readFile(filePath, "utf8")) as WorldSnapshot;
+    const onDisk = await decodeSnapshotStorage(await readFile(filePath, "utf8"));
     expect(onDisk).toEqual(snapshot);
 
     const loaded = await store.load("demo");
@@ -677,7 +678,9 @@ describe("FileWorldStore", () => {
 
     // Default backups=1: the overwritten snapshot is kept as .bak.1.
     expect((await readdir(dir)).sort()).toEqual(["demo.json", "demo.json.bak.1"]);
-    expect(JSON.parse(await readFile(join(dir, "demo.json.bak.1"), "utf8"))).toEqual(snapshot);
+    expect(
+      await decodeSnapshotStorage(await readFile(join(dir, "demo.json.bak.1"), "utf8")),
+    ).toEqual(snapshot);
   });
 
   it("returns null only when the file is missing and creates the directory on save", async () => {
@@ -711,7 +714,9 @@ describe("FileWorldStore", () => {
     expect(loaded!.tick).toBe(8);
     expect(loaded!.entities[0]!.components.Score).toEqual({ value: 8 });
     expect((await readdir(dir)).sort()).toEqual(["demo.json", "demo.json.bak.1"]);
-    const backup = JSON.parse(await readFile(join(dir, "demo.json.bak.1"), "utf8")) as WorldSnapshot;
+    const backup = await decodeSnapshotStorage(
+      await readFile(join(dir, "demo.json.bak.1"), "utf8"),
+    );
     expect(backup.tick).toBe(7);
     expect(backup.entities[0]!.components.Score).toEqual({ value: 7 });
   });

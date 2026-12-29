@@ -6,7 +6,7 @@
 import type { EntityId, Transform } from "../core/types.js";
 
 export const SNAPSHOT_FORMAT = "persistent-world-snapshot" as const;
-export const SNAPSHOT_VERSION = 1 as const;
+export const SNAPSHOT_VERSION = 2 as const;
 
 export interface SnapshotEntity {
   id: EntityId;
@@ -72,8 +72,8 @@ export interface WorldStore {
 }
 
 export class SnapshotValidationError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "SnapshotValidationError";
   }
 }

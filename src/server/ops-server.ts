@@ -825,17 +825,23 @@ export class OpsServer {
       for (const host of this.manager.list()) {
         timings[host.worldId] = hostTimingSnapshot(host);
       }
+      const saveStatus: Record<string, unknown> = {};
+      for (const host of this.manager.list()) {
+        saveStatus[host.worldId] = host.getSaveStatus();
+      }
       sendJson(res, 200, {
         multiWorld: true,
         startedAt,
         uptimeMs,
         worlds: this.manager.list().map(detailedWorldStatus),
         timings,
+        saveStatus,
       });
       return;
     }
     const host = this.host!;
     const timing = hostTimingSnapshot(host);
+    const saveStatus = host.getSaveStatus();
     sendJson(res, 200, {
       worldId: host.worldId,
       gameId: host.gameId,
@@ -844,7 +850,8 @@ export class OpsServer {
       running: host.running,
       uptimeMs,
       startedAt,
-      saves: host.saves,
+      ...saveStatus,
+      saveStatus,
       entities: host.server.world.entityCount(),
       connections: host.server.connectionCount,
       sessions: summarizeSessions(host),
@@ -1595,6 +1602,7 @@ export class OpsServer {
     const host = this.host!;
     const timing = host.getMetrics();
     const tickTiming = timing.tickTiming;
+    const saveStatus = host.getSaveStatus();
     const metrics: Array<readonly [name: string, type: string, help: string, value: number]> = [
       ["pws_tick", "gauge", "Current world tick.", host.tick],
       ["pws_tick_rate", "gauge", "Configured simulation tick rate in Hz.", host.server.tickRate],
@@ -1602,6 +1610,11 @@ export class OpsServer {
       ["pws_sessions", "gauge", "Number of active sessions.", host.server.listSessions().length],
       ["pws_connections", "gauge", "Number of attached client connections.", host.server.connectionCount],
       ["pws_saves_total", "counter", "Successful snapshot saves initiated by the host.", host.saves],
+      ["pws_saves_failed_total", "counter", "Failed snapshot save attempts.", saveStatus.failedSaves],
+      ["pws_save_in_flight", "gauge", "Whether a snapshot save is currently in flight (1 or 0).", saveStatus.inFlight ? 1 : 0],
+      ["pws_save_pending", "gauge", "Whether a coalesced follow-up save is pending (1 or 0).", saveStatus.pending ? 1 : 0],
+      ["pws_last_save_tick", "gauge", "Tick of the most recent successful snapshot (0 before first save).", saveStatus.lastSaveTick ?? 0],
+      ["pws_last_save_duration_ms", "gauge", "Duration of the most recent save attempt in milliseconds.", saveStatus.lastSaveDurationMs ?? 0],
       ["pws_running", "gauge", "Whether the world host ticker is running (1 or 0).", host.running ? 1 : 0],
       ["pws_uptime_seconds", "gauge", "Ops server uptime in seconds.", uptimeSeconds],
       ["pws_ticks_total", "counter", "Number of measured simulation ticks.", tickTiming.ticks],
@@ -1666,9 +1679,11 @@ export class OpsServer {
     const statuses = this.manager!.status();
     const lines: string[] = [];
     const timingsByWorld = new Map<string, HostTimingSnapshot | undefined>();
+    const saveStatusByWorld = new Map<string, ReturnType<WorldHost["getSaveStatus"]> | undefined>();
     for (const status of statuses) {
       const host = this.manager!.get(status.worldId);
       timingsByWorld.set(status.worldId, host === undefined ? undefined : hostTimingSnapshot(host));
+      saveStatusByWorld.set(status.worldId, host?.getSaveStatus());
     }
     const perWorldMetric = (
       name: string,
@@ -1729,6 +1744,41 @@ export class OpsServer {
       "counter",
       "Successful snapshot saves initiated by the host.",
       (status) => status.saves,
+      false,
+    );
+    perWorldMetric(
+      "pws_saves_failed_total",
+      "counter",
+      "Failed snapshot save attempts.",
+      (status) => saveStatusByWorld.get(status.worldId)?.failedSaves ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_save_in_flight",
+      "gauge",
+      "Whether a snapshot save is currently in flight (1 or 0).",
+      (status) => (saveStatusByWorld.get(status.worldId)?.inFlight ? 1 : 0),
+      false,
+    );
+    perWorldMetric(
+      "pws_save_pending",
+      "gauge",
+      "Whether a coalesced follow-up save is pending (1 or 0).",
+      (status) => (saveStatusByWorld.get(status.worldId)?.pending ? 1 : 0),
+      false,
+    );
+    perWorldMetric(
+      "pws_last_save_tick",
+      "gauge",
+      "Tick of the most recent successful snapshot (0 before first save).",
+      (status) => saveStatusByWorld.get(status.worldId)?.lastSaveTick ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_last_save_duration_ms",
+      "gauge",
+      "Duration of the most recent save attempt in milliseconds.",
+      (status) => saveStatusByWorld.get(status.worldId)?.lastSaveDurationMs ?? 0,
       false,
     );
     perWorldMetric(

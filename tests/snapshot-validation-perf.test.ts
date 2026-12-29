@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  decodeSnapshotStorage,
   FileWorldStore,
   MemoryWorldStore,
   SNAPSHOT_FORMAT,
@@ -148,7 +149,7 @@ describe("validateSnapshot clone:false", () => {
 
     const cases: InvalidCase[] = [
       ["wrong format", (s) => { s.format = "other"; }, /snapshot\.format/],
-      ["wrong version", (s) => { s.version = 2; }, /snapshot\.version/],
+      ["wrong version", (s) => { s.version = 99; }, /snapshot\.version/],
       ["empty worldId", (s) => { s.worldId = ""; }, /snapshot\.worldId/],
       ["empty gameId", (s) => { s.gameId = ""; }, /snapshot\.gameId/],
       ["negative tick", (s) => { s.tick = -1; }, /snapshot\.tick/],
@@ -263,7 +264,7 @@ describe("store save paths with clone:false validation", () => {
 
     const file = new FileWorldStore(dir);
     await file.save(snapshot);
-    const onDisk = JSON.parse(await readFile(join(dir, "demo.json"), "utf8")) as WorldSnapshot;
+    const onDisk = await decodeSnapshotStorage(await readFile(join(dir, "demo.json"), "utf8"));
     expect(onDisk).toEqual(makeValidSnapshot());
     expect(await file.load("demo")).toEqual(makeValidSnapshot());
 

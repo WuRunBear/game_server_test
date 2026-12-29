@@ -378,7 +378,7 @@ describe("SqliteWorldStore validation and atomicity", () => {
 
     const wrongVersion = {
       ...makeSnapshot("demo", 3),
-      version: 2,
+      version: 99,
     } as unknown as WorldSnapshot;
     await expect(store.save(wrongVersion)).rejects.toThrow(SnapshotValidationError);
 
@@ -445,7 +445,7 @@ describe("SqliteWorldStore concurrency", () => {
     try {
       raw.exec(`
         CREATE TRIGGER fail_save BEFORE INSERT ON world_snapshots
-        WHEN NEW.world_id = 'demo' AND NEW.snapshot_json LIKE '%"tick":999%'
+        WHEN NEW.world_id = 'demo' AND NEW.updated_at = 1700000000999
         BEGIN
           SELECT RAISE(ABORT, 'simulated save failure');
         END;

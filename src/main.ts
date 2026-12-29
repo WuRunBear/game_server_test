@@ -10,6 +10,7 @@
  *   WORLD_STORE              persistence backend: "file" (default) or "sqlite"
  *   WORLD_DB_PATH            SQLite database path (default "${WORLD_DATA_DIR}/worlds.sqlite")
  *   SNAPSHOT_BACKUPS         previous snapshots retained per world (default 2; 0 disables)
+ *   SNAPSHOT_COMPRESSION     snapshot storage compression: "gzip" (default) or "none"
  *   TICK_RATE                simulation ticks per second (default 20)
  *   VIEW_RADIUS              area-of-interest radius (default: 32 demo, 24 survival,
  *                            128 town; town's 128 covers the whole 80x80 map)

@@ -21,6 +21,12 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import {
+  decodeSnapshotStorage,
+  encodeSnapshotStorage,
+  resolveSnapshotCompression,
+  type SnapshotCompression,
+} from "./codec.js";
 import { validateSnapshot } from "./snapshot.js";
 import {
   SnapshotValidationError,
@@ -55,6 +61,11 @@ export interface SqliteWorldStoreOptions {
    * history retention.
    */
   history?: number;
+  /**
+   * Snapshot payload compression: "gzip" (default) or "none". Falls back to
+   * SNAPSHOT_COMPRESSION env (gzip when unset/empty); invalid values throw.
+   */
+  compression?: SnapshotCompression;
 }
 
 function describeValue(value: unknown): string {
@@ -94,6 +105,7 @@ export class SqliteWorldStore implements WorldStore {
   private readonly db: DatabaseSync;
   private readonly dbPath: string;
   private readonly history: number;
+  private readonly compression: SnapshotCompression;
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -102,6 +114,10 @@ export class SqliteWorldStore implements WorldStore {
       throw new Error("SqliteWorldStore: dbPath must be a non-empty string");
     }
     const history = resolveHistory(options);
+    const compression = resolveSnapshotCompression(
+      options?.compression,
+      "SqliteWorldStore compression",
+    );
 
     if (dbPath !== MEMORY_DB_PATH) {
       mkdirSync(dirname(dbPath), { recursive: true });
@@ -133,6 +149,7 @@ export class SqliteWorldStore implements WorldStore {
     this.db = db;
     this.dbPath = dbPath;
     this.history = history;
+    this.compression = compression;
   }
 
   async load(worldId: string): Promise<WorldSnapshot | null> {
@@ -156,20 +173,25 @@ export class SqliteWorldStore implements WorldStore {
       );
     }
 
-    return this.parseSnapshotJson(json, `world "${worldId}"`);
+    return this.parseSnapshotJson(json, `snapshot for world "${worldId}"`);
   }
 
-  async save(snapshot: WorldSnapshot): Promise<void> {
-    this.assertOpen();
-    // Serialized immediately below; validate without deep-cloning the snapshot.
-    const validated = validateSnapshot(snapshot, { clone: false });
-    const worldId = validated.worldId;
-    assertValidWorldId(worldId);
-    const json = JSON.stringify(validated);
-
-    const saveTask = this.queue.then(() => {
+  save(snapshot: WorldSnapshot): Promise<void> {
+    try {
       this.assertOpen();
-      this.saveSync(worldId, json, validated.savedAt);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+
+    const saveTask = this.queue.then(async () => {
+      this.assertOpen();
+      // Serialized immediately below; validate without deep-cloning the snapshot.
+      const validated = validateSnapshot(snapshot, { clone: false });
+      const worldId = validated.worldId;
+      assertValidWorldId(worldId);
+      const encoded = await encodeSnapshotStorage(validated, this.compression);
+      this.assertOpen();
+      this.saveSync(worldId, encoded, validated.savedAt);
     });
     // The queue must survive a failed save so later saves still run.
     this.queue = saveTask.then(
@@ -248,7 +270,7 @@ export class SqliteWorldStore implements WorldStore {
       const rawJson = row.snapshot_json;
       const rawSavedAt = row.saved_at;
       try {
-        const snapshot = this.parseSnapshotJson(
+        const snapshot = await this.parseSnapshotJson(
           rawJson,
           `backup snapshot for world "${worldId}" (stepsBack=${stepsBack})`,
         );
@@ -287,22 +309,17 @@ export class SqliteWorldStore implements WorldStore {
     }
   }
 
-  private parseSnapshotJson(json: unknown, label: string): WorldSnapshot {
+  private parseSnapshotJson(json: unknown, label: string): Promise<WorldSnapshot> {
     if (typeof json !== "string") {
-      throw new SnapshotValidationError(
-        `SqliteWorldStore: corrupt ${label} in "${this.dbPath}": snapshot_json is not text`,
+      return Promise.reject(
+        new SnapshotValidationError(
+          `SqliteWorldStore: corrupt ${label} in "${this.dbPath}": snapshot_json is not text`,
+        ),
       );
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(json);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new SnapshotValidationError(
-        `SqliteWorldStore: corrupt snapshot JSON for ${label} in "${this.dbPath}": ${reason}`,
-      );
-    }
-    return validateSnapshot(parsed);
+    return decodeSnapshotStorage(json, {
+      source: `SqliteWorldStore: ${label} in "${this.dbPath}"`,
+    });
   }
 
   private saveSync(worldId: string, json: string, savedAt: number): void {

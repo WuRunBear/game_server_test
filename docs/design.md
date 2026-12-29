@@ -187,12 +187,14 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
 
 ## Persistence
 
+### Snapshot document and migrations
+
 Snapshot document (`src/persistence/types.ts`):
 
 ```jsonc
 {
   "format": "persistent-world-snapshot",
-  "version": 1,
+  "version": 2,
   "worldId": "demo",
   "gameId": "demo",
   "tick": 123,
@@ -211,68 +213,169 @@ Snapshot document (`src/persistence/types.ts`):
 }
 ```
 
-- `serializeWorld(world, { worldId, gameId, gameState?, now? })` builds a detached
-  plain-JSON snapshot.
-- `validateSnapshot(raw, { worldId?, gameId?, clone? })` validates the envelope,
-  version, required fields and expected ids; throws `SnapshotValidationError`
-  on any problem. Corrupt or mismatched snapshots are never silently discarded
-  or overwritten. `clone` defaults to `true` (returns a detached canonical
-  snapshot for loads/restores); save paths pass `clone: false`, which runs the
-  same validation and JSON-serializability checks but skips the full deep clone
-  and returns a shallow canonical wrapper (input is never mutated), avoiding a
-  redundant deep copy before `JSON.stringify`.
+- `serializeWorld(world, { worldId, gameId, gameState?, now? })` builds a
+  detached deterministic plain-JSON snapshot (entities sorted by id, component
+  keys sorted, no envelope timestamps).
+- `validateSnapshot(raw, { worldId?, gameId?, clone? })` validates the current
+  snapshot version, required fields and expected ids; throws
+  `SnapshotValidationError` on any problem. Corrupt, legacy-version or
+  mismatched snapshots are never silently discarded or overwritten. `clone`
+  defaults to `true` (returns a detached canonical snapshot for loads/restores);
+  save paths pass `clone: false`, which runs the same validation and
+  JSON-serializability checks but skips the full deep clone and returns a
+  shallow canonical wrapper (input is never mutated), avoiding a redundant deep
+  copy before `JSON.stringify`.
+- **Versioned migrations** (`src/persistence/migrations.ts`): snapshot version
+  changes are structural and explicit. `SNAPSHOT_VERSION` is `2`; the ordered
+  `SNAPSHOT_MIGRATIONS` table maps a source version to the next-version
+  transform (`1 -> 2` canonicalizes legacy entity-id/component-key ordering;
+  optional fields missing from older payloads such as `gameState`, `ownerKey`
+  or `transform` remain absent). On load, stored payloads are migrated
+  sequentially to the current version, then fully validated before restore;
+  `migrateSnapshotDocument` throws `SnapshotMigrationError` (a
+  `SnapshotValidationError` subclass) on missing/unknown versions, versions
+  newer than supported, a missing migration link, or a migration error.
+  Adding a future structural change means bumping `SNAPSHOT_VERSION` and adding
+  the next ordered migration; old payloads are never invented or reset to a
+  fresh world.
 - `restoreWorld(world, snapshot)` requires an empty world; restores entities
   with their original ids/components/transforms/owners, tick and nextEntityId.
   Every component name in the snapshot must be registered on the world (game
   components are registered by `WorldServer`; unregistered names throw).
+
+### Storage container and compression
+
+Stored snapshots are wrapped in a versioned JSON container envelope
+(`src/persistence/codec.ts`) in files, SQLite TEXT rows and the memory store:
+
+```jsonc
+{
+  "format": "persistent-world-snapshot-container",
+  "version": 1,
+  "compression": "gzip",          // "gzip" (default) | "none"
+  "payloadEncoding": "base64",    // "base64" for gzip, "utf8" for none
+  "snapshotFormat": "persistent-world-snapshot",
+  "snapshotVersion": 2,
+  "worldId": "demo",
+  "gameId": "demo",
+  "payload": "H4sI..."            // base64(gzip(snapshot JSON)) or raw JSON text
+}
+```
+
+- Compression is gzip via async `node:zlib` (`gzip`/`gunzip`) for saves and
+  loads, base64-wrapped so the container remains valid JSON text for files and
+  SQLite. The container carries snapshot format/version/game/world metadata and
+  no timestamps; snapshot JSON content stays deterministic (wall-clock only in
+  the snapshot's existing `savedAt` field). Typical validation snapshots
+  compress to ~15% of raw JSON.
+- Configure via `SNAPSHOT_COMPRESSION=gzip|none` (read by store constructors
+  after `.env` loading; default `gzip`) or store option `compression`. Invalid
+  values fail constructor validation.
+- Loads auto-detect legacy raw (uncompressed, non-container) snapshot JSON
+  from earlier repository versions, migrate it, and validate it transparently.
+  Corrupt/truncated gzip, invalid base64/container fields, metadata mismatches
+  between container and payload, unknown container versions, unknown/newer
+  snapshot versions and invalid snapshots fail fast with
+  `SnapshotValidationError`/`SnapshotMigrationError` naming the file/DB/world
+  source; they never silently replace a world with a fresh one and never
+  overwrite stored bytes.
 - `WorldStore` implementations:
-  - `MemoryWorldStore`: in-memory JSON round-trip, for tests.
-  - `FileWorldStore(dir, { backups? })`: one JSON file per world id
-    (`<worldId>.json`), writes serialized through a queue, written to a temp
-    file in the same directory, fsynced and atomically renamed. Validation,
-    worldId checks and `JSON.stringify` run inside the queued async task (the
-    caller only schedules the write). Before replacing an existing primary, the
-    previous snapshot is copied to `<worldId>.json.bak.1` and older backups
-    rotate up to `.bak.<backups>` (default 1; `0` disables). Backup rotation
-    happens after the new temp is durable and before the primary rename; a
-    failure leaves the primary intact. `load` returns null only on ENOENT and
-    throws on unreadable/corrupt primary even when backups exist (no silent
-    fallback).
-  - Both stores implement optional backup helpers (`WorldStore` optional
-    methods): `listBackups(worldId): Promise<BackupInfo[]>` (stepsBack ascending,
-    valid flag + short error for unreadable backups) and
+  - `MemoryWorldStore({ compression? })`: in-memory container JSON round-trip
+    using the same codec, for tests.
+  - `FileWorldStore(dir, { backups?, compression? })`: one container file per
+    world id (`<worldId>.json`), writes serialized through an internal queue.
+    Validation, encoding/gzip and file I/O run inside the queued async task (the
+    caller only schedules the write and the tick loop does not wait). Write
+    sequence: temp file in the same directory (`.world.tmp.<pid>.<seq>`) →
+    write + fsync + directory sync → stage old primary (hard link, durable copy
+    fallback) → **atomic rename** temp over primary → sync → rotate backups
+    (stage old primary becomes `.bak.1`, older `.bak.n` shift up to
+    `backups`, default 1; `0` disables) → sync/prune. A failure before rename
+    leaves the previous primary and backups untouched and cleans temp files; a
+    failure during post-rename rotation still leaves the new valid primary in
+    place and rejects so callers can retry. Crash leftovers
+    (`.world.tmp.*`, `.world.bak.tmp.*`, legacy `.world.<pid>.<seq>.tmp`) are
+    ignored by loads/backup listing and best-effort cleaned on subsequent
+    load/save; the corrupt primary itself is never touched. `load` returns null
+    only on ENOENT and throws on unreadable/corrupt primary even when backups
+    exist (no silent fallback).
+  - Both file and SQLite stores implement optional backup helpers
+    (`WorldStore` optional methods): `listBackups(worldId): Promise<BackupInfo[]>`
+    (stepsBack ascending, valid flag + short error for unreadable backups) and
     `loadBackup(worldId, stepsBack = 1): Promise<WorldSnapshot | null>`
-    (throws `SnapshotValidationError` for a corrupt chosen backup). `FileWorldStore`
-    reads `<worldId>.json.bak.<n>`; `SqliteWorldStore` reads history rows.
-    `scripts/restore-backup.ts` is a dry-run-by-default offline CLI to inspect
-    or apply (`--apply`) a backup as the new primary (validated, expected
-    worldId/gameId checks; current primary is retained per backup/history depth).
-  - `SqliteWorldStore(dbPath, { history? })`: Node built-in `node:sqlite`
-    (`DatabaseSync`) backend; WAL + `synchronous=FULL` for file DBs. Tables
-    `world_snapshots` (primary) and `world_snapshot_history` (previous
-    snapshots retained per world, default 2, `0` disables). Saves are queued and
-    run in a `BEGIN IMMEDIATE` transaction (previous primary → history, upsert
-    new primary, prune old history); `loadBackup(worldId, stepsBack)` reads
-    history. Loads validate JSON/schema and throw `SnapshotValidationError` on
-    corrupt rows. `close()` is idempotent; `node:sqlite` is still experimental
-    in Node 22 and prints an ExperimentalWarning on import.
+    (validates/decodes/migrates; throws `SnapshotValidationError` for a corrupt
+    chosen backup). `FileWorldStore` reads `<worldId>.json.bak.<n>`;
+    `SqliteWorldStore` reads history rows. `scripts/restore-backup.ts` is a
+    dry-run-by-default offline CLI to inspect or apply (`--apply`) a backup as
+    the new primary (validated, expected worldId/gameId checks; current primary
+    retained per backup/history depth); it works with compressed containers and
+    legacy raw snapshots.
+  - `SqliteWorldStore(dbPath, { history?, compression? })`: Node built-in
+    `node:sqlite` (`DatabaseSync`) backend; WAL + `synchronous=FULL` for file
+    DBs. Tables `world_snapshots` (primary) and `world_snapshot_history`
+    (previous snapshots retained per world, default 2, `0` disables) store the
+    same compressed container TEXT. Saves queue validation/async gzip and then
+    run a short synchronous `BEGIN IMMEDIATE` transaction (previous primary →
+    history, upsert new primary, prune old history). `loadBackup(worldId,
+    stepsBack)` reads history; loads decode/migrate and throw on corrupt
+    rows/containers without modifying them. `close()` is idempotent;
+    `node:sqlite` is still experimental in Node 22 and prints an
+    ExperimentalWarning on import. (SQLite's commit itself is synchronous and
+    briefly blocks the event loop; file backend writes and both backends'
+    validation/gzip work are async.)
 - On startup (`WorldHost.create`):
-  - if a snapshot exists → validate, create the world from it, call
-    `game.restoreState(world, gameState)` (when `gameState !== undefined`);
-    `onCreate` is not called.
+  - if a snapshot exists → load/decode/migrate/validate, create the world from
+    it, call `game.restoreState(world, gameState)` (when `gameState !==
+    undefined`); `onCreate` is not called.
   - if no snapshot → create a fresh world and call `game.onCreate(world)`.
+  - load errors reject startup before any ticker/network starts; the primary
+    file/row is left untouched for offline recovery with `restore-backup`.
 - `WorldHost` owns the real-time fixed ticker, optional auto-save every
-  `saveIntervalTicks` ticks, `saveNow()`, and `stop()` (stops the ticker; when a
-  store is configured and `saveOnStop` is true, flushes a final save).
-- Auto-save builds the snapshot synchronously on the tick thread (v0 tradeoff)
-  and writes asynchronously through the store; save failures are logged and never
-  crash the tick loop. Explicit `saveNow()` rejects on failure.
-- Auto-saves are **coalesced**: while an auto-save is in flight, later auto-save
-  intervals only set a single pending flag (no extra snapshot/queue entry); when
-  the in-flight write settles, one follow-up snapshot is built from the latest
-  world state. Explicit `saveNow()` can overlap. `stop()` awaits in-flight saves;
-  if `saveOnStop` is true it flushes a final snapshot (superseding any pending
-  coalesced auto-save), otherwise a pending coalesced auto-save is dropped.
+  `saveIntervalTicks` ticks, `saveNow()`, and `stop()`.
+
+### Background, coalesced saves and status
+
+- **Single-flight saves**: at most one snapshot write (auto or explicit) is in
+  flight per host, so snapshots never overlap in a snapshot stream; the tick
+  loop continues advancing while the async write (validation/compression/disk
+  I/O) runs. Interval triggers and `saveNow()` calls arriving while a write is
+  in flight coalesce into at most **one** pending follow-up (a boolean flag plus
+  shared waiter list, never an unbounded queue entry per trigger). When the
+  in-flight write settles, one follow-up snapshot is built from the latest
+  world state; all coalesced `saveNow()` promises settle with that follow-up.
+- Snapshot building (`game.saveState` + `serializeWorld`) still runs
+  synchronously on the tick thread when a save cycle starts; only validation,
+  encoding/compression and storage I/O are deferred/async. Saves are **full
+  snapshots** each cycle — there is no per-entity incremental delta log (compression
+  reduces storage size, not serialization work). This is the deliberate 3.3
+  approximation.
+- Failure handling: a failed save never crashes the tick loop; auto-save
+  failures are logged and release the in-flight slot so pending/later triggers
+  can retry. Stores keep the last good primary (failures before atomic rename
+  leave it untouched) and do not delete valid snapshots. Explicit `saveNow()`
+  rejects on failure; `stop()` rejects when the final flush fails.
+- `stop()` stops the ticker, waits for in-flight saves, then: with
+  `saveOnStop` enabled (default) flushes one final snapshot covering the latest
+  state (superseding any pending coalesced auto-save, and settling pending
+  `saveNow()` waiters); with `saveOnStop` disabled, executes/waits for a pending
+  coalesced save once rather than dropping it. No new auto-save starts after
+  stop.
+- Save status API: `host.getSaveStatus()` / `host.saveStatus` (also included as
+  `saveStatus` in `host.getMetrics()`) returns
+  `{ lastSaveTick, lastSaveDurationMs, inFlight, pending, saves, failedSaves,
+  lastError }`; `lastError` is a bounded single-line message (no stack/secrets)
+  cleared by the next success. `OpsServer` exposes it in authenticated
+  `/status` (single-world `saveStatus` object/spread fields and multi-world
+  `saveStatus` map) and Prometheus metrics (`pws_saves_failed_total`,
+  `pws_save_in_flight`, `pws_save_pending`, `pws_last_save_tick`,
+  `pws_last_save_duration_ms`).
+- **Crash recovery**: atomic rename means a crash leaves either the previous
+  or new complete primary, never a partially written primary; temp/staging
+  leftovers are ignored and cleaned on the next load/save. A corrupt/truncated
+  primary fails startup fast (no auto-fallback and no fresh-world overwrite);
+  operators inspect/restore backups with `scripts/restore-backup.ts` and the
+  server restores the promoted snapshot. Interrupted-file/crash-restart tests
+  live in `tests/persistence-hardening.test.ts` and `tests/stability.test.ts`.
 - **Offline evolution** (`WorldHostOptions.offlineProgress`):
   - `false`/absent disables it (default library behavior). When an object is
     supplied, it is enabled by default (`enabled?: boolean`), with

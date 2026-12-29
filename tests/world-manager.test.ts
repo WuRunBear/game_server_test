@@ -4,6 +4,7 @@ import { silentLogger } from "../src/core/logger.js";
 import { MemoryWorldStore } from "../src/persistence/memory-store.js";
 import {
   SNAPSHOT_FORMAT,
+  SNAPSHOT_VERSION,
   SnapshotValidationError,
   type WorldSnapshot,
   type WorldStore,
@@ -185,7 +186,7 @@ describe("WorldManager", () => {
     const alphaStore = new MemoryWorldStore();
     const badSnapshot: WorldSnapshot = {
       format: SNAPSHOT_FORMAT,
-      version: 1,
+      version: SNAPSHOT_VERSION,
       worldId: "beta",
       gameId: "not-demo",
       tick: 0,

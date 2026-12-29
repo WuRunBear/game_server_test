@@ -68,8 +68,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       account authenticator returns roles, observer commands rejected with `forbidden`,
       admin account tokens accepted on ops routes (when `ADMIN_TOKEN` configured),
       audit-logged; manifest/SDK error code `forbidden`.
-- [ ] **3.3 Incremental/async persistence** — background snapshot writes with atomic swap,
-      snapshot compression, versioned migrations, crash-recovery tests.
+- [x] **3.3 Incremental/async persistence** — single-flight background saves with coalescing,
+      atomic temp+fsync+rename swap + backup rotation, async gzip container (~6× smaller),
+      snapshot v2 migrations (`v1→v2` framework), crash-recovery tests (full snapshots, not
+      per-entity deltas — documented).
 - [ ] **3.4 Multi-process / sharding** — world hosting across processes, cross-world gateway
       routing, cross-world teleport with state handoff.
 - [ ] **3.5 LOD & scale** — region activity levels / dormant simulation for far regions,

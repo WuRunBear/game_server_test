@@ -394,7 +394,7 @@ describe("WorldServer constructor", () => {
     ).toThrow();
     expect(() =>
       makeServer(game, {
-        snapshot: makeSnapshot({ version: 99 as unknown as 1 }),
+        snapshot: makeSnapshot({ version: 99 as unknown as typeof SNAPSHOT_VERSION }),
       }),
     ).toThrow();
 

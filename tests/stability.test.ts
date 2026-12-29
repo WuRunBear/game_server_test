@@ -14,6 +14,7 @@ import { defineComponent, type ComponentType } from "../src/core/component.js";
 import { silentLogger } from "../src/core/logger.js";
 import { World } from "../src/core/world.js";
 import { defineGame, type GameDefinition, type SessionInfo } from "../src/game/definition.js";
+import { decodeSnapshotStorage } from "../src/persistence/codec.js";
 import { FileWorldStore } from "../src/persistence/file-store.js";
 import { MemoryWorldStore } from "../src/persistence/memory-store.js";
 import { restoreWorld, serializeWorld, validateSnapshot } from "../src/persistence/snapshot.js";
@@ -1513,7 +1514,7 @@ describe("stability: snapshot validation and recovery", () => {
     }
 
     const protoPolluted = JSON.parse(
-      '{"__proto__":{"polluted":true},"format":"persistent-world-snapshot","version":1,"worldId":"fuzz-world","gameId":"fuzz-game","tick":2,"nextEntityId":3,"savedAt":1700000000000,"entities":[{"id":1,"kind":"global","components":{"__proto__":{"polluted":true},"StabilityTag":"x"}}],"gameState":{"__proto__":{"polluted":true}}}',
+      `{"__proto__":{"polluted":true},"format":"persistent-world-snapshot","version":${SNAPSHOT_VERSION},"worldId":"fuzz-world","gameId":"fuzz-game","tick":2,"nextEntityId":3,"savedAt":1700000000000,"entities":[{"id":1,"kind":"global","components":{"__proto__":{"polluted":true},"StabilityTag":"x"}}],"gameState":{"__proto__":{"polluted":true}}}`,
     ) as unknown;
     push("proto-pollution-keys", protoPolluted);
 
@@ -1608,7 +1609,7 @@ describe("stability: snapshot validation and recovery", () => {
 
     const primaryPath = join(dir, "backup-world.json");
     const backupPath = join(dir, "backup-world.json.bak.1");
-    expect(JSON.parse(await readFile(backupPath, "utf8"))).toEqual(v1);
+    expect(await decodeSnapshotStorage(await readFile(backupPath, "utf8"))).toEqual(v1);
 
     const garbage = Buffer.from([0x00, 0xff, 0x7b, 0x22, 0x62, 0x61, 0x64, 0x0a]);
     await writeFile(primaryPath, garbage);
@@ -1623,7 +1624,7 @@ describe("stability: snapshot validation and recovery", () => {
     expect(thrown instanceof Error ? thrown.message : "").toMatch(/corrupt snapshot JSON/);
     // The corrupt primary stays untouched: no silent fallback or auto-overwrite.
     expect(await readFile(primaryPath)).toEqual(garbage);
-    expect(JSON.parse(await readFile(backupPath, "utf8"))).toEqual(v1);
+    expect(await decodeSnapshotStorage(await readFile(backupPath, "utf8"))).toEqual(v1);
 
     // Manually promoting the backup restores service.
     await copyFile(backupPath, primaryPath);
@@ -1717,8 +1718,8 @@ describe("stability: host crash/restart recovery", () => {
 
     const primaryPath = join(dir, "recovery.json");
     const backupPath = join(dir, "recovery.json.bak.1");
-    const savedV2 = JSON.parse(await readFile(primaryPath, "utf8")) as WorldSnapshot;
-    const savedV1 = JSON.parse(await readFile(backupPath, "utf8")) as WorldSnapshot;
+    const savedV2 = await decodeSnapshotStorage(await readFile(primaryPath, "utf8"));
+    const savedV1 = await decodeSnapshotStorage(await readFile(backupPath, "utf8"));
     expect(savedV2.tick).toBe(7);
     expect(savedV1.tick).toBe(3);
     expect(savedV1.gameState).toEqual({ label: "stable", tick: 3 });
@@ -1742,7 +1743,7 @@ describe("stability: host crash/restart recovery", () => {
     expect(logFail.onCreate).toBe(0);
     expect(logFail.restoreState).toEqual([]);
     expect(await readFile(primaryPath, "utf8")).toBe(garbage);
-    expect(JSON.parse(await readFile(backupPath, "utf8"))).toEqual(savedV1);
+    expect(await decodeSnapshotStorage(await readFile(backupPath, "utf8"))).toEqual(savedV1);
 
     // Operator promotes the backup to primary; restart resumes tick/state/entities.
     await copyFile(backupPath, primaryPath);

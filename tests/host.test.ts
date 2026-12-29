@@ -6,6 +6,7 @@ import { MemoryWorldStore } from "../src/persistence/memory-store.js";
 import { serializeWorld } from "../src/persistence/snapshot.js";
 import {
   SNAPSHOT_FORMAT,
+  SNAPSHOT_VERSION,
   SnapshotValidationError,
   type WorldSnapshot,
   type WorldStore,
@@ -225,7 +226,7 @@ describe("WorldHost", () => {
   it("fails fast on corrupt or mismatched snapshots", async () => {
     const badSnapshot: WorldSnapshot = {
       format: SNAPSHOT_FORMAT,
-      version: 1,
+      version: SNAPSHOT_VERSION,
       worldId: "w",
       gameId: "other-game",
       tick: 0,

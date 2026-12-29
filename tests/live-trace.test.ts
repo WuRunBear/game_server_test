@@ -208,7 +208,10 @@ describe("live world trace recording", () => {
       host.step();
     }).not.toThrow();
     expect(host.tick).toBe(2);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const deadline = Date.now() + 2000;
+    while (host.saves < 1 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
     expect(errors).toContain("step hook failed");
     expect(host.saves).toBe(1);
     expect((await store.load("hook-error"))!.tick).toBe(2);

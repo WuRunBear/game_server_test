@@ -213,6 +213,11 @@ describe("OpsServer", () => {
         "pws_sessions",
         "pws_connections",
         "pws_saves_total",
+        "pws_saves_failed_total",
+        "pws_save_in_flight",
+        "pws_save_pending",
+        "pws_last_save_tick",
+        "pws_last_save_duration_ms",
         "pws_running",
         "pws_uptime_seconds",
         "pws_ticks_total",
@@ -238,6 +243,11 @@ describe("OpsServer", () => {
     expect(metrics.get("pws_sessions")).toBe(0);
     expect(metrics.get("pws_connections")).toBe(0);
     expect(metrics.get("pws_saves_total")).toBe(0);
+    expect(metrics.get("pws_saves_failed_total")).toBe(0);
+    expect(metrics.get("pws_save_in_flight")).toBe(0);
+    expect(metrics.get("pws_save_pending")).toBe(0);
+    expect(metrics.get("pws_last_save_tick")).toBe(0);
+    expect(metrics.get("pws_last_save_duration_ms")).toBe(0);
     expect(metrics.get("pws_running")).toBe(0);
     expect(metrics.get("pws_ticks_total")).toBe(0);
     expect(metrics.get("pws_tick_ms")).toBe(0);
@@ -257,6 +267,11 @@ describe("OpsServer", () => {
     expect(updated.get("pws_sessions")).toBe(1);
     expect(updated.get("pws_connections")).toBe(1);
     expect(updated.get("pws_saves_total")).toBe(1);
+    expect(updated.get("pws_saves_failed_total")).toBe(0);
+    expect(updated.get("pws_save_in_flight")).toBe(0);
+    expect(updated.get("pws_save_pending")).toBe(0);
+    expect(updated.get("pws_last_save_tick")).toBe(1);
+    expect(updated.get("pws_last_save_duration_ms")).toBeGreaterThanOrEqual(0);
     expect(updated.get("pws_ticks_total")).toBe(1);
     expect(updated.get("pws_entities")).toBe(host.server.world.entityCount());
     expect(updated.get('pws_system_last_ms{system="movementSystem"}')).toBeGreaterThanOrEqual(0);
@@ -344,6 +359,15 @@ describe("OpsServer", () => {
       saves: 0,
       entities: host.server.world.entityCount(),
       connections: 1,
+      saveStatus: {
+        lastSaveTick: null,
+        lastSaveDurationMs: null,
+        inFlight: false,
+        pending: false,
+        saves: 0,
+        failedSaves: 0,
+        lastError: null,
+      },
     });
     expect(typeof status.uptimeMs).toBe("number");
     expect(status.uptimeMs).toBeGreaterThanOrEqual(0);
