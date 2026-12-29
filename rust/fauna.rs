@@ -11,6 +11,7 @@ use crate::terrain::Terrain;
 use bevy_ecs::prelude::Component;
 use herds::HerdDynamics;
 pub(crate) use herds::forage;
+pub(crate) use herds::individuals::Wildlife;
 use hunters::Pack;
 pub(crate) use hunters::fox_affect;
 
@@ -121,11 +122,6 @@ impl Fauna {
         self.pack.stats
     }
 
-    pub(crate) fn herd_affect(&self, s: &EcologySave, i: usize, vole: bool) -> Affect {
-        let species = if vole { &herds::VOLE } else { &herds::RABBIT };
-        species.affect(s, i, &self.pack)
-    }
-
     pub fn new(s: &EcologySave, _t: &Terrain) -> Self {
         Self {
             herds: HerdDynamics::new(s.cells.len()),
@@ -146,10 +142,15 @@ impl Fauna {
         s: &mut EcologySave,
         t: &Terrain,
         meals: herds::Meals,
-        moved: Option<&[u64]>,
+        town: Option<(&[u64], &mut Wildlife)>,
     ) {
-        self.herds.advance(s, t, &self.pack, meals, moved.is_some());
-        self.pack.advance(s, t, moved);
+        if let Some((moved, wildlife)) = town {
+            wildlife.settle(s, t);
+            self.pack.advance(s, t, Some(moved), wildlife);
+        } else {
+            self.herds.advance(s, t, &self.pack, meals);
+            self.pack.advance(s, t, None, &mut ());
+        }
         s.events.deaths += s.events.kills;
         s.events.vole_deaths += s.events.vole_kills;
     }

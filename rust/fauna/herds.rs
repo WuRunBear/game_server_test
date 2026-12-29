@@ -1,10 +1,11 @@
 use super::{Body, deposit, hunters::Pack};
-use crate::affect::Affect;
+pub(super) mod individuals;
 use crate::ecology::{EcologySave, draw};
 use crate::food::{GroundFood, PlantDiet, PlantFood, PlantSource};
 use crate::terrain::{Terrain, suitability, vole_suitability};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(super) enum Kind {
     Rabbit,
     Vole,
@@ -105,26 +106,6 @@ impl Species {
         }
     }
 
-    pub(super) fn affect(&self, s: &EcologySave, i: usize, pack: &Pack) -> Affect {
-        let count = self.count(s, i);
-        let capacity = self.capacity.energy * count.max(1);
-        let fullness = u32::from(self.body(s, i).energy) * 100 / u32::from(capacity);
-        let danger = if pack.threatens(i, self.kind) {
-            100
-        } else {
-            super::exposure(s, i)
-        };
-        // The patch identifies an aggregate, never a tracked individual.
-        super::appraise(
-            s.seed ^ self.seed_offset ^ 0x643a,
-            i as u64,
-            fullness as u8,
-            self.grass_food(s, i),
-            danger,
-            company(count.saturating_sub(1)),
-        )
-    }
-
     fn store(&self, s: &mut EcologySave, i: usize, count: u16, body: Body) {
         match self.kind {
             Kind::Rabbit => {
@@ -180,17 +161,21 @@ impl Species {
         meal
     }
 
-    fn breed(&self, s: &mut EcologySave, i: usize, rating: u16, roll: u32) -> bool {
+    fn nursery_available(&self, s: &EcologySave, i: usize, rating: u16, roll: u32) -> bool {
         let count = self.count(s, i);
-        if !(2..100).contains(&count)
-            || count * 2 * self.crowding >= rating
-            || rating < 50
-            || s.cells[i][2] < self.grass
-            || s.cells[i][1] < self.moisture
-            || !(roll >> 10).is_multiple_of(self.birth_denominator)
-        {
+        (2..100).contains(&count)
+            && count * 2 * self.crowding < rating
+            && rating >= 50
+            && s.cells[i][2] >= self.grass
+            && s.cells[i][1] >= self.moisture
+            && (roll >> 10).is_multiple_of(self.birth_denominator)
+    }
+
+    fn breed(&self, s: &mut EcologySave, i: usize, rating: u16, roll: u32) -> bool {
+        if !self.nursery_available(s, i, rating, roll) {
             return false;
         }
+        let count = self.count(s, i);
         let mut body = self.body(s, i);
         if body.nutrients < 2 * (count + 1)
             || body.energy < self.birth_cost + self.nursery * (count + 1)
@@ -319,14 +304,7 @@ impl HerdDynamics {
         }
     }
 
-    pub(super) fn advance(
-        &mut self,
-        s: &mut EcologySave,
-        t: &Terrain,
-        pack: &Pack,
-        meals: Meals,
-        town: bool,
-    ) {
+    pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, pack: &Pack, meals: Meals) {
         // Both lists are sorted by cell, so sparse meals need no full map.
         let mut meals = meals.0.into_iter().peekable();
         for &i in &t.land {
@@ -338,7 +316,7 @@ impl HerdDynamics {
         }
         debug_assert!(meals.next().is_none());
         for species in GRAZERS {
-            let changes = self.advance_species(s, t, pack, species, town);
+            let changes = self.advance_species(s, t, pack, species);
             let e = &mut s.events;
             let (births, deaths, moves) = match species.kind {
                 Kind::Rabbit => (&mut e.births, &mut e.deaths, &mut e.moves),
@@ -356,7 +334,6 @@ impl HerdDynamics {
         t: &Terrain,
         pack: &Pack,
         species: &Species,
-        town: bool,
     ) -> Changes {
         let mut changes = Changes::default();
         for &i in &t.land {
@@ -386,25 +363,15 @@ impl HerdDynamics {
             if count == 0 {
                 continue;
             }
-            let mood = town.then(|| species.affect(s, i, pack));
             let score = |j: usize| {
                 if s.burn_age[j] == 1 {
                     return -10_000;
                 }
                 let occupants = species.count(s, j);
                 let hunted = pack.threatens(j, species.kind);
-                let preference = mood.map_or(0, |a| {
-                    a.attraction(
-                        species.grass_food(s, j),
-                        s.canopy[j].max(s.cells[j][2]),
-                        company(occupants - u16::from(i == j)),
-                        if hunted { 100 } else { super::exposure(s, j) },
-                    )
-                });
                 i32::from(self.ratings[j])
                     - i32::from(species.crowding * occupants)
                     - if hunted { 16 } else { 0 }
-                    + preference / 3
             };
             let mut best = i;
             let here = score(i);

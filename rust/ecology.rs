@@ -295,17 +295,22 @@ impl Ecology {
         self.state.foxes[index].cell = to;
     }
 
-    pub(crate) fn town_dawn(&mut self, moved: &[u64]) {
-        self.finish_day(&[], GroundFood::default(), Some(moved));
+    pub(crate) fn town_dawn(&mut self, moved: &[u64], wildlife: &mut fauna::Wildlife) {
+        self.finish_day(&[], GroundFood::default(), Some((moved, wildlife)));
     }
 
-    fn finish_day(&mut self, structures: &[u8], food: GroundFood, moved: Option<&[u64]>) {
+    fn finish_day(
+        &mut self,
+        structures: &[u8],
+        food: GroundFood,
+        town: Option<(&[u64], &mut fauna::Wildlife)>,
+    ) {
         self.state.day += 1;
         self.state.events = Events::default();
         let meals = fauna::forage(&mut self.state, food);
         self.terrain.advance(&mut self.state, structures);
         self.fauna
-            .advance(&mut self.state, &self.terrain, meals, moved);
+            .advance(&mut self.state, &self.terrain, meals, town);
         self.reindex();
     }
 }
@@ -336,7 +341,8 @@ mod tests {
         assert_eq!(live.state, s);
 
         let mut stopped = Ecology::open(seed, 32, 0, Some(s)).unwrap();
-        stopped.town_dawn(&[]);
+        let mut animals = fauna::Wildlife::from_layers(&stopped.state);
+        stopped.town_dawn(&[], &mut animals.clone());
         assert_eq!(stopped.state.events.fox_moves, 0);
         assert_eq!(stopped.state.foxes[0].cell, from);
         assert_eq!(stopped.state.foxes[0].energy, 92);
@@ -346,13 +352,13 @@ mod tests {
         assert_eq!(live.state.foxes[0].cell, to);
         assert_eq!(live.state.foxes[0].energy, 100);
         let mut restored = Ecology::open(seed, 32, 0, Some(live.state.clone())).unwrap();
-        live.town_dawn(&[id]);
-        restored.town_dawn(&[id]);
+        live.town_dawn(&[id], &mut animals);
+        restored.town_dawn(&[id], &mut fauna::Wildlife::from_layers(&restored.state));
         assert_eq!(live.state, restored.state);
         assert_eq!(live.state.events.fox_moves, 1);
         assert_eq!(live.state.foxes[0].cell, to);
         assert_eq!(live.state.foxes[0].energy, 90);
-        live.town_dawn(&[]);
+        live.town_dawn(&[], &mut animals);
         assert_eq!(live.state.foxes[0].energy, 82);
     }
 }

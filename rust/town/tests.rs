@@ -42,15 +42,13 @@ fn emotions_follow_the_same_life_in_views_decisions_and_restarts() {
     assert!(personal["affect"]["appetite"].is_number());
     for row in rows {
         match row["kind"].as_str().unwrap() {
-            "livestock" | "resident" | "fox" => {
+            "livestock" | "resident" | "fox" | "rabbit" | "vole" => {
                 let a = row["affect"].as_object().unwrap();
                 assert_eq!(a.len(), 10);
                 assert!(a.values().all(|v| v.as_u64().unwrap() <= 100));
             }
             "habitat" => {
-                for (count, key) in [("rabbits", "rabbitAffect"), ("voles", "voleAffect")] {
-                    assert_eq!(row[count].as_u64().unwrap() > 0, row[key].is_object());
-                }
+                assert!(row.get("rabbitAffect").is_none() && row.get("voleAffect").is_none());
             }
             _ => {}
         }
@@ -115,7 +113,14 @@ fn living_town_is_not_fifty_player_sessions() {
     );
     assert_eq!(p["cellId"], "h528");
     let entities = v["entities"].as_array().unwrap();
-    for kind in ["resident", "livestock", "house", "granary"] {
+    for kind in [
+        "resident",
+        "livestock",
+        "house",
+        "granary",
+        "rabbit",
+        "vole",
+    ] {
         assert!(entities.iter().any(|e| e["kind"] == kind));
     }
     let mut ids = std::collections::HashSet::new();
@@ -363,8 +368,9 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     w.advance_empty(1060).unwrap();
     let mut save = json!(w.save());
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 2);
+    assert_eq!(state["version"], 3);
     let t = &mut state["settlement"];
+    t.as_object_mut().unwrap().remove("wildlife");
     t.as_object_mut().unwrap().remove("fox_routes");
     for path in ["/residents", "/stock/animals"] {
         for a in t.pointer_mut(path).unwrap().as_array_mut().unwrap() {
@@ -384,6 +390,57 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let town = &mut invalid["game"]["state"]["settlement"];
     town["residents"][0]["motion"]["position"]["x"] = json!(3201);
     assert!(open(invalid).is_err());
+}
+
+#[test]
+fn old_populations_split_once_and_invalid_individuals_never_reseed() {
+    let w = world();
+    let mut old = json!(w.save());
+    let state = &mut old["game"]["state"];
+    state["settlement"]
+        .as_object_mut()
+        .unwrap()
+        .remove("wildlife");
+    let open = |v: Value| World::open("town", "town", 32, Some(serde_json::from_value(v).unwrap()));
+    assert!(open(old.clone()).is_err());
+    old["game"]["state"]["version"] = json!(2);
+    let eco = &mut old["game"]["state"]["ecology"];
+    let first = eco["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|row| row[3].as_u64().unwrap() >= 2)
+        .unwrap();
+    eco["rabbitEnergy"][first] = json!(eco["rabbitEnergy"][first].as_u64().unwrap() - 1);
+    eco["rabbitNutrients"][first] = json!(eco["rabbitNutrients"][first].as_u64().unwrap() - 1);
+    let converted = open(old.clone()).unwrap();
+    assert_eq!(
+        json!(converted.ecology().unwrap()),
+        old["game"]["state"]["ecology"]
+    );
+    assert!(converted.save() == restored(&converted).save());
+    let saved = json!(converted.save());
+    let animals = &saved["game"]["state"]["settlement"]["wildlife"]["animals"];
+    assert_eq!(animals.as_array().unwrap().len(), 511 + 561);
+    let n = old["game"]["state"]["ecology"]["cells"][first][3]
+        .as_u64()
+        .unwrap() as usize;
+    assert_eq!(animals[0]["body"], json!({"energy":30,"nutrients":4}));
+    assert_eq!(animals[n - 1]["body"], json!({"energy":29,"nutrients":3}));
+    for (path, bad) in [
+        ("/animals/1/id", json!(1)),
+        ("/animals/0/body/energy", json!(2)),
+        ("/animals/0/position/x", json!(-1)),
+        ("/animals/0/goal", json!({"x":125,"y":125})),
+        ("/animals", json!([])),
+        ("/next_id", json!(1)),
+    ] {
+        let mut corrupt = saved.clone();
+        *corrupt["game"]["state"]["settlement"]["wildlife"]
+            .pointer_mut(path)
+            .unwrap() = bad;
+        assert!(open(corrupt).is_err(), "{path}");
+    }
 }
 
 #[test]

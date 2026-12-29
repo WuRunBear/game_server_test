@@ -109,14 +109,6 @@ impl World {
                 if let Some(c) = &land.camp {
                     extend(&mut habitat, c.site(i))
                 }
-                if land.town.is_some() {
-                    if rabbits > 0 {
-                        habitat["rabbitAffect"] = json!(e.fauna.herd_affect(s, i, false));
-                    }
-                    if s.voles[i] > 0 {
-                        habitat["voleAffect"] = json!(e.fauna.herd_affect(s, i, true));
-                    }
-                }
                 entities.push(habitat);
             }
         }
@@ -136,7 +128,7 @@ impl World {
         if let Some(town) = &land.town {
             extend(&mut state, town.summary(s));
             extend(&mut personal, town.personal(s, self.tick, id, here));
-            entities.extend(town.entities(nearby, s, self.tick));
+            entities.extend(town.entities(nearby, e, self.tick));
         }
         Some((snapshot(state, entities), personal))
     }

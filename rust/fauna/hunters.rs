@@ -1,7 +1,7 @@
 use super::{
     Body, FoxStats, deposit,
     herds::{Kind, RABBIT, VOLE},
-    predation::{Predation, Prey},
+    predation::{Predation, Prey, Quarry},
 };
 use crate::affect::Affect;
 use crate::ecology::{EcologySave, Fox, MAX_SAFE, draw};
@@ -188,7 +188,13 @@ impl Pack {
             .is_some_and(|predation| predation.threatens(species))
     }
 
-    pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, moved: Option<&[u64]>) {
+    pub(super) fn advance(
+        &mut self,
+        s: &mut EcologySave,
+        t: &Terrain,
+        moved: Option<&[u64]>,
+        quarry: &mut impl Quarry,
+    ) {
         self.stats = FoxStats::default();
         s.events.fox_births = 0;
         s.events.fox_deaths = 0;
@@ -216,7 +222,7 @@ impl Pack {
                 self.charge_move(s, to);
             }
         }
-        self.feed(s);
+        self.feed(s, quarry);
         self.breed(s, t);
 
         s.foxes.clear();
@@ -344,7 +350,7 @@ impl Pack {
         }
     }
 
-    fn feed(&mut self, s: &mut EcologySave) {
+    fn feed(&mut self, s: &mut EcologySave, quarry: &mut impl Quarry) {
         self.survivors.clear();
         // Only one hunter occupies each cell. Its prey and carcass are local,
         // so query iteration order cannot affect another hunter's meal.
@@ -362,7 +368,7 @@ impl Pack {
             animal.age += 1;
             let i = location.0;
             let due = std::mem::replace(&mut upkeep.due, DAILY_COST);
-            if animal.age < LIFESPAN && predation.feed(s, i, animal.id, &mut body, due) {
+            if animal.age < LIFESPAN && predation.feed(s, i, animal.id, &mut body, due, quarry) {
                 self.stats.hunts += 1;
             }
             if body.energy > 0 && animal.age < LIFESPAN {
@@ -535,7 +541,7 @@ mod tests {
     fn survey(mut s: EcologySave) -> FoxStats {
         let t = Terrain::new(&s.cells, s.cols);
         let mut pack = Pack::new(&s);
-        pack.advance(&mut s, &t, None);
+        pack.advance(&mut s, &t, None, &mut ());
         pack.stats
     }
 
@@ -574,48 +580,23 @@ mod tests {
     }
 
     #[test]
-    fn alarm_changes_both_herds_destination_only_when_they_are_prey() {
-        use crate::fauna::{Fauna, forage};
-        use crate::food::GroundFood;
-
-        // Both destinations have identical habitat ratings. Only the second
-        // offers a woodland refuge. Both herds see a fox at departure.
-        let trial = |vole, diet, town: bool| {
-            let mut s = meadow(1, 1, 0);
-            s.cells[0][2] = 1;
-            s.cells[1][2] = 40;
-            s.cells[8][2] = 40;
-            s.canopy[8] = 76;
-            if vole {
-                s.voles[0] = 1;
-                s.vole_energy[0] = 24;
-                s.vole_nutrients[0] = 4;
-            } else {
-                s.cells[0][3] = 1;
-                s.rabbit_energy[0] = 40;
-                s.rabbit_nutrients[0] = 6;
-            }
-            let t = Terrain::new(&s.cells, s.cols);
-            let mut fauna = Fauna::new(&s, &t);
-            fauna.pack = with_diet(&s, diet);
-            let before = fauna.herd_affect(&s, 0, vole);
-            let meals = forage(&mut s, GroundFood::default());
-            fauna.advance(&mut s, &t, meals, town.then_some(&[]));
-            let herd = if vole { &VOLE } else { &RABBIT };
-            (before, herd.count(&s, 1), herd.count(&s, 8))
-        };
+    fn a_threat_depends_on_both_the_hunters_diet_and_its_current_location() {
+        let s = meadow(1, 1, 0);
         let rabbits_only = Predation {
             diet: &[RABBIT_PREY],
             ..FOX_PREDATION
         };
-        for (vole, harmless) in [(false, VOLES_ONLY), (true, rabbits_only)] {
-            let (calm, open, wooded) = trial(vole, harmless, true);
-            assert_eq!((open, wooded), (1, 0));
-            let (alarmed, open, wooded) = trial(vole, FOX_PREDATION, true);
-            assert!(alarmed.fear > calm.fear && alarmed.shelter > calm.shelter);
-            assert_eq!((open, wooded), (0, 1));
-            let (_, open, wooded) = trial(vole, FOX_PREDATION, false);
-            assert_eq!((open, wooded), (1, 0));
+        for (diet, prey, safe) in [
+            (VOLES_ONLY, Kind::Vole, Kind::Rabbit),
+            (rabbits_only, Kind::Rabbit, Kind::Vole),
+        ] {
+            let mut pack = with_diet(&s, diet);
+            assert!(pack.threatens(0, prey));
+            assert!(!pack.threatens(0, safe));
+            pack.relocate(0, 1);
+            assert!(!pack.threatens(0, prey));
+            assert!(pack.threatens(1, prey));
+            assert!(!pack.threatens(1, safe));
         }
     }
 
@@ -647,8 +628,8 @@ mod tests {
             Den::Suitable
         ));
         let mut both = s.clone();
-        usual.advance(&mut both, &t, None);
-        restricted.advance(&mut s, &t, None);
+        usual.advance(&mut both, &t, None, &mut ());
+        restricted.advance(&mut s, &t, None, &mut ());
         assert_eq!(both.foxes[0].cell, 1);
         assert_eq!(s.foxes[0].cell, 8);
     }
@@ -666,13 +647,13 @@ mod tests {
         s.foxes[0].energy = 60;
         let t = Terrain::new(&s.cells, s.cols);
         let mut both = s.clone();
-        Pack::new(&both).advance(&mut both, &t, None);
+        Pack::new(&both).advance(&mut both, &t, None, &mut ());
         assert_eq!((both.events.kills, both.events.vole_kills), (1, 0));
         assert_eq!((both.foxes[0].energy, both.foxes[0].nutrients), (73, 10));
         assert_eq!(both.litter[0], 2);
 
         let mut pack = with_diet(&s, VOLES_ONLY);
-        pack.advance(&mut s, &t, None);
+        pack.advance(&mut s, &t, None, &mut ());
         assert_eq!((s.events.kills, s.events.vole_kills), (0, 1));
         assert_eq!(
             (s.voles[0], s.vole_energy[0], s.vole_nutrients[0]),
@@ -686,7 +667,7 @@ mod tests {
             energy: 60,
             nutrients: 8,
         };
-        assert!(!VOLES_ONLY.feed(&mut s, 0, 2, &mut visitor, DAILY_COST));
+        assert!(!VOLES_ONLY.feed(&mut s, 0, 2, &mut visitor, DAILY_COST, &mut ()));
         assert_eq!((visitor.energy, visitor.nutrients), (52, 8));
         assert_eq!(
             (s.cells[0][3], s.rabbit_energy[0], s.rabbit_nutrients[0]),
@@ -714,7 +695,7 @@ mod tests {
         };
         for (profile, expected) in [(FOX_PREDATION, (1, 0, 64)), (other, (0, 1, 61))] {
             let mut s = initial.clone();
-            with_diet(&s, profile).advance(&mut s, &t, None);
+            with_diet(&s, profile).advance(&mut s, &t, None, &mut ());
             assert_eq!(
                 (s.events.kills, s.events.vole_kills, s.foxes[0].energy),
                 expected
@@ -843,7 +824,7 @@ mod tests {
         assert!(pack.threatens(9, Kind::Rabbit));
         assert!(!pack.threatens(10, Kind::Rabbit));
         s.day += 1;
-        pack.advance(&mut s, &t, None);
+        pack.advance(&mut s, &t, None, &mut ());
         assert_eq!(s.events.fox_moves, 1);
         assert_eq!(
             s.foxes[0],
@@ -867,8 +848,8 @@ mod tests {
         for _ in 0..15 {
             s.day += 1;
             saved.day += 1;
-            pack.advance(&mut s, &t, None);
-            restored.advance(&mut saved, &t, None);
+            pack.advance(&mut s, &t, None, &mut ());
+            restored.advance(&mut saved, &t, None, &mut ());
             assert_eq!(s, saved);
         }
         assert!(s.foxes.is_empty());

@@ -10,7 +10,7 @@ mod travel;
 mod view;
 
 use crate::ecology::{CYCLE, Ecology, EcologySave};
-use crate::fauna::deposit;
+use crate::fauna::{Wildlife, deposit};
 use actions::{Action, Human, Intent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -115,6 +115,8 @@ pub(crate) struct Town {
     stores: Stores,
     residents: Vec<Resident>,
     stock: Stock,
+    #[serde(default)]
+    wildlife: Wildlife,
     visitors: BTreeMap<String, Human>,
     #[serde(default)]
     fox_routes: Option<Vec<foxes::Route>>,
@@ -138,7 +140,7 @@ impl TownSave {
         let eco = Ecology::open(seed, COLS, tick / CYCLE, Some(self.ecology))?;
         let mut t = self.settlement;
         let s = &eco.state;
-        if !matches!(self.version, 1 | 2)
+        if !matches!(self.version, 1..=3)
             || t.stores.yards.len() != HOMES.len()
             || t.stores.granary > PUBLIC_CAP
             || t.stores
@@ -181,6 +183,7 @@ impl TownSave {
         }
         t.stock.restore_motion(self.version)?;
         t.stock.validate(&HOMES, s)?;
+        t.wildlife.restore(self.version, s, tick % CYCLE)?;
         t.restore_foxes(self.version, tick % CYCLE, &eco)?;
         Ok((eco, t))
     }
@@ -231,13 +234,14 @@ impl Town {
             },
             residents,
             stock: Stock::new(&HOMES),
+            wildlife: Wildlife::from_layers(s),
             visitors: BTreeMap::new(),
             fox_routes: None,
         }
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 2,
+            version: 3,
             ecology,
             settlement: self.clone(),
         }
@@ -281,7 +285,7 @@ impl Town {
                 .into_iter()
                 .map(|r| r.id)
                 .collect::<Vec<_>>();
-            eco.town_dawn(&moved);
+            eco.town_dawn(&moved, &mut self.wildlife);
             self.stores.spoil(&mut eco.state);
         }
         if matches!(phase, 0 | 700) {
@@ -297,6 +301,8 @@ impl Town {
             return;
         }
         self.advance_foxes(phase, eco);
+        self.wildlife
+            .step(phase, &mut eco.state, &eco.terrain, &eco.fauna);
         for r in &mut self.residents {
             if r.motion.goal.is_some() {
                 r.walk(&eco.state);

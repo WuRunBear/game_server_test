@@ -1,4 +1,4 @@
-//! A hunter's diet determines which herds it can pursue, how easily it
+//! A hunter's diet determines which prey it can pursue, how easily it
 //! catches them and how much of a catch it can use.
 
 use super::{
@@ -7,6 +7,24 @@ use super::{
 };
 use crate::ecology::{EcologySave, draw};
 use bevy_ecs::prelude::Component;
+
+/// Sample the local supply without reserving a meal. On a successful
+/// catch, remove the sampled animal and account for its death exactly once.
+pub(super) trait Quarry {
+    fn sample(&self, s: &EcologySave, species: &Species, i: usize) -> Option<(u16, Body)>;
+    fn capture(&mut self, s: &mut EcologySave, species: &Species, i: usize) -> Body;
+}
+
+// Aggregated populations keep all of their state in the ecology layers.
+impl Quarry for () {
+    fn sample(&self, s: &EcologySave, species: &Species, i: usize) -> Option<(u16, Body)> {
+        species.sample(s, i)
+    }
+
+    fn capture(&mut self, s: &mut EcologySave, species: &Species, i: usize) -> Body {
+        species.capture(s, i)
+    }
+}
 
 pub(super) struct Prey {
     pub herd: &'static Species,
@@ -41,19 +59,19 @@ impl Predation {
         meal.energy * self.energy_percent / 100
     }
 
-    fn target(&self, s: &EcologySave, i: usize) -> Option<(&Species, u16)> {
+    fn target(&self, s: &EcologySave, i: usize, quarry: &impl Quarry) -> Option<(&Species, u16)> {
         let [_, _, grass, _, water] = s.cells[i];
         let cover = u16::from(water / 2 + s.canopy[i] / 12);
         let mut best = None;
         for prey in self.diet {
-            let Some((count, meal)) = prey.herd.sample(s, i) else {
+            let Some((count, meal)) = quarry.sample(s, prey.herd, i) else {
                 continue;
             };
             let chance = (prey.catch_base + prey.catch_per_animal * count)
                 .min(90)
                 .saturating_sub(u16::from(grass) / prey.grass_divisor + cover);
             let expected = chance * self.usable_energy(meal);
-            // Equal returns retain diet order. Only the chosen herd can lose an animal.
+            // Equal returns retain diet order. Only the chosen species can lose an animal.
             if best.is_none_or(|(_, _, value)| expected > value) {
                 best = Some((prey.herd, chance, expected));
             }
@@ -70,16 +88,17 @@ impl Predation {
         id: u64,
         body: &mut Body,
         due: u16,
+        quarry: &mut impl Quarry,
     ) -> bool {
         let mut meal = Body::default();
         let mut attempted = false;
         if s.burn_age[i] != 1
             && body.energy.saturating_sub(due) < self.hunt_below
-            && let Some((herd, chance)) = self.target(s, i)
+            && let Some((species, chance)) = self.target(s, i, quarry)
         {
             attempted = true;
             if draw(s.seed ^ 0x37ab, s.day, id as usize) % 100 < u32::from(chance) {
-                meal = herd.capture(s, i);
+                meal = quarry.capture(s, species, i);
                 meal.energy = self.usable_energy(meal);
             }
         }

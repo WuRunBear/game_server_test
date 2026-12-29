@@ -71,7 +71,8 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 .rabbit{--color:#79e4dc}
 .vole{--color:#e3a278}
 #actors .entity{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:clamp(7px,calc(var(--tile)*.126),15px);aspect-ratio:1;pointer-events:auto;cursor:pointer}
-#actors .chicken{width:clamp(5px,calc(var(--tile)*.092),11px)}
+#actors :is(.chicken,.rabbit){width:clamp(6px,calc(var(--tile)*.092),11px)}
+#actors .vole{width:clamp(5px,calc(var(--tile)*.075),9px)}
 #actors :is(.fox,.rabbit,.vole){transform:translate(-50%,-50%) rotate(45deg)}
 #actors .moving{z-index:1;box-shadow:0 0 0 1.5px #fff9ca,0 0 0 2.5px #183c4999;will-change:translate}
 #actors.names .resident.moving:after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 6px);translate:-50% 0;border-radius:4px;background:#121f32e8;color:#fff6ce;font:600 12px/1.5 system-ui;padding:0 5px;white-space:nowrap;pointer-events:none}
@@ -106,6 +107,7 @@ code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10p
 .legend .you:before{inset:2px}
 #members button{width:100%;border-radius:0;text-align:left;color:inherit;background:transparent}
 #members button:hover{background:#e7eee6}
+#members button[aria-pressed=true]{background:#e7eee6;box-shadow:inset 3px 0 #247263;padding-left:9px}
 #location{justify-content:space-between;gap:8px}
 #location button{font-size:12px;padding:3px 7px}
 .vitals{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
@@ -220,7 +222,7 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
         <span><i class="marker you"></i>自己</span><span><i class="marker"></i>其他玩家</span>
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
-        <span><i class="entity rabbit"></i>兔群</span><span><i class="entity vole"></i>田鼠群</span>
+        <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
         <span>草量 <i class="band"></i>多</span><span>白圈表示移动中</span><span>点标记查看情绪</span>
       </div>
     </article>
@@ -245,7 +247,7 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
       </section>
       <section>
         <div class="title"><h2>地块见闻</h2><select id="selection" aria-label="查看地块"><option value="">跟随脚下</option></select></div>
-        <p id="terrain">选择附近地块可查看居民和家畜。</p>
+        <p id="terrain">选择附近地块可逐个查看居民和动物。</p>
         <p id="stores"></p><div id="members"></div>
       </section>
     </aside>
@@ -259,7 +261,10 @@ const text = (id, value) => {
 };
 const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉'};
 const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', sleeping:'休息', roaming:'寻找草场',
+  resting:'休息', fleeing:'逃离危险',
   grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'吃饲料', sheltering:'避灾', stranded:'被困'};
+const wildlife = {rabbit:'野兔', vole:'田鼠', fox:'狐狸'};
+const animalNames = {...wildlife, chicken:'鸡', sheep:'羊'};
 const errors = {
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
   too_far:'请站到目标格再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
@@ -409,6 +414,7 @@ function clearMap() {
   for (const id of ['tiles','actors','others','members']) $(id).replaceChildren();
   for (const id of ['period','motion','nearby','terrain','stores']) text(id,'');
   $('selection').length = 1;
+  $('selection').options[0].text = '跟随脚下';
   for (const button of $('actions').children) button.disabled = true;
 }
 function leave(message) {
@@ -425,7 +431,7 @@ function leave(message) {
   text('season','季节');
   $('elapsed').style.width = '0%';
   text('availability','广场公仓可以存取粮食，民居饲槽可添加鲜草。');
-  text('terrain','选择附近地块可查看居民和家畜。');
+  text('terrain','选择附近地块可逐个查看居民和动物。');
   notice('到达目标格后可就地行动。');
 }
 $('login').onsubmit = event => {
@@ -720,10 +726,9 @@ function buildReadings(id,labels,colors) {
 buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
 buildReadings('wants',drives,[]);
 function subjectInfo(e) {
-  const group = e.kind==='herd', fox = e.kind==='fox', self=e.kind==='me';
-  const kind = group?'地块种群':fox?'野生动物':e.kind==='resident'?'居民':self?'玩家':'家养动物';
-  const action = group?'日界迁移决策':fox?(e.moving?'前往猎场':'停留'):self?'由你控制':activity(e);
-  const description = [kind,e.cellId,action,e.home && '家 '+e.home,e.energy!=null && '能量 '+e.energy];
+  const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
+  const description = [kind,e.cellId,activity(e),e.home && '家 '+e.home,
+    e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
   return description.filter(Boolean).join(' · ');
 }
 function surroundings(e) {
@@ -731,8 +736,8 @@ function surroundings(e) {
   if (!p) return '';
   const terrain=p.burnAge===1?'起火':p.surface>20?'淹水地':p.canopy>=50?'林地':p.grass<12?'稀草地':'草地';
   const facts=[terrain,'草 '+p.grass,'积水 '+p.surface];
-  if (e.kind==='herd' && p.fox) facts.push('同地有狐狸');
-  if (e.kind==='fox') facts.push('兔 '+p.rabbits,'鼠 '+p.voles);
+  if ((e.kind==='rabbit' || e.kind==='vole') && p.fox) facts.push('同地有狐狸');
+  if (e.kind==='fox' && (p.rabbits || p.voles)) facts.push('同地有猎物');
   return facts.join(' · ');
 }
 function inspectLife() {
@@ -780,7 +785,11 @@ function pin(id) {
   select(pinned)?.classList.remove('pinned');
   pinned=id;
   select(id)?.classList.add('pinned');
-  inspectLife();
+  // The list lets the user select another individual even if their markers
+  // coincide. Follow the selected ID, never a count or a patch index.
+  if (pinned) $('selection').value = '';
+  if (snapshot) render();
+  else inspectLife();
 }
 $('unpin').onclick=()=>pin(null);
 $('me').dataset.actor='me';
@@ -800,22 +809,16 @@ map.onpointermove = event=>{
 };
 map.onpointerleave=()=>{hovered=null;peek.hidden=true};
 map.onpointerout=event=>{if (event.target.dataset.actor===hovered) map.onpointerleave()};
-// A diamond is one real patch population. Its offset is cartographic only.
-function herd(p,species,count,affect) {
-  const rabbit=species==='rabbit';
-  return {kind:'herd',species,count,cellId:p.id,id:species+'-'+p.id,
-    x:p.x+(rabbit?-24:24),y:p.y+25,moving:false,affect,
-    energy:rabbit?p.rabbitEnergy:p.voleEnergy};
-}
-
 function actorName(e) {
   if (e.kind === 'me') return '我';
-  if (e.kind === 'herd') return (e.species==='rabbit'?'野兔群':'田鼠群')+' · '+e.count+' 只';
   if (e.kind === 'resident') return e.name;
-  const species = e.kind === 'fox' ? '狐狸' : e.species === 'sheep' ? '羊' : '鸡';
+  const species = animalNames[e.species || e.kind];
   return species+' #'+e.id.split('-').pop();
 }
 function activity(e) {
+  if (e.kind==='me') return '由你控制';
+  if (e.kind==='fox') return e.moving?'前往猎场':'停留';
+  if (e.activity==='roaming' && wildlife[e.kind]) return e.moving?'游走':'停留';
   // A walk can end before the next decision replaces the last action.
   if (!e.moving && ['walk','returning','roaming'].includes(e.activity)) return '停留';
   return activities[e.activity] || e.activity;
@@ -830,8 +833,12 @@ function marker(e) {
     markers.set(e.id,el);
     $('actors').append(el);
   }
-  position(el,e);
-  el.classList.toggle('moving',!!e.moving || paths.has(el));
+  // Deltas keep the same record for unchanged individuals. A zoom or
+  // resynchronisation clears poses and therefore repositions every marker.
+  if (poses.get(el)!==e) {
+    position(el,e);
+    el.classList.toggle('moving',!!e.moving || paths.has(el));
+  }
   if (e.affect) subjects.set(e.id,e);
 }
 function livestockLabel(group) {
@@ -858,34 +865,31 @@ function tile(cell, focus) {
   if (el.textContent!==label) el.replaceChildren(...(label?[make('b',label,'tally')]:[]));
 }
 function inspect(cell) {
-  const {land,site,people,stock,fox,herds} = cell || {people:[],stock:[],herds:[]};
+  const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
   text('terrain',land ? [land.id,'草 '+land.grass,'树冠 '+land.canopy,'土壤水 '+land.moisture,'积水 '+land.surface,
-    people.length && '居民 '+people.length,livestockLabel(stock),'野兔 '+land.rabbits,'田鼠 '+land.voles,
-    '狐狸 '+Number(!!land.fox),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '脚下没有可查看的陆地。');
+    people.length && '居民 '+people.length,livestockLabel(stock),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
   text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed : '广场粮仓 '+site.food);
   // Moving actors publish new coordinates at 20 Hz. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([people,stock,fox,herds],['count','id','moving','activity','age','energy','brood','produced']);
+  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','age','energy','nutrients','brood','produced']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];
-  for (const a of [...people,...stock]) {
+  for (const a of [...people,...stock,...wild]) {
     const person = a.kind === 'resident';
-    let detail = person ? a.id : (a.female ? '雌' : '雄')+' · 日龄 '+a.age+' · 能量 '+a.energy;
-    if (a.brood === 'expecting') detail += a.species === 'chicken' ? ' · 孵化中' : ' · 怀孕';
-    if (a.brood === 'nursing') detail += a.species === 'chicken' ? ' · 育雏' : ' · 哺乳';
-    if (a.produced) detail += a.species === 'chicken' ? ' · 已产蛋' : ' · 已产奶';
+    const detail = person ? [a.id] : [
+      a.female!=null && (a.female?'雌':'雄'), '日龄 '+a.age, '能量 '+a.energy, a.nutrients!=null && '养分 '+a.nutrients
+    ];
+    if (a.brood === 'expecting') detail.push(a.species === 'chicken' ? '孵化中' : '怀孕');
+    if (a.brood === 'nursing') detail.push(a.species === 'chicken' ? '育雏' : '哺乳');
+    if (a.produced) detail.push(a.species === 'chicken' ? '已产蛋' : '已产奶');
+    if (a.home) detail.push('家 '+a.home);
     const row = make('button','',person ? 'member' : 'member animal');
-    row.onclick=()=>pin(a.id);
+    row.setAttribute('aria-pressed',a.id===pinned);
+    row.onclick=()=>pin(pinned===a.id?null:a.id);
     const info = make('div','');
-    info.append(make('span',actorName(a)),make('small',detail+' · 家 '+a.home));
+    info.append(make('span',actorName(a)),make('small',detail.filter(Boolean).join(' · ')));
     row.append(info,make('em',activity(a)));
-    list.push(row);
-  }
-  for(const a of [...herds,...(fox?[fox]:[])]) {
-    const row = make('button','','member animal');
-    row.append(make('span',actorName(a)),make('em',a.kind==='herd'?'地块种群':a.moving?'移动中':'停留'));
-    row.onclick=()=>pin(a.id);
     list.push(row);
   }
   $('members').replaceChildren(...list);
@@ -927,19 +931,14 @@ function render(redraw = true) {
     if (!inView(land,100)) continue;
     ground.push(land);
     habitats.set(land.id,land);
-    const herds=[];
-    if(land.rabbits) herds.push(herd(land,'rabbit',land.rabbits,land.rabbitAffect));
-    if(land.voles) herds.push(herd(land,'vole',land.voles,land.voleAffect));
-    cells.set(land.id,{land,people:[],stock:[],herds});
-    for(const group of herds) {
-      marker(group);
-      kept.add(group.id);
-    }
+    cells.set(land.id,{land,people:[],stock:[],wild:[]});
   }
   paintGround(ground,sites);
   let moving = 0;
   for (const e of snapshot.entities) {
-    if ((e.kind === 'resident' || e.kind === 'livestock' || e.kind === 'fox') && inView(e,50)) {
+    // A partly visible tile can have a selectable resident or animal at
+    // its far edge. Keep a full tile's margin for the inspection list.
+    if ((e.kind === 'resident' || e.kind === 'livestock' || wildlife[e.kind]) && inView(e,100)) {
       marker(e);
       kept.add(e.id);
       if (inView(e) && e.moving) moving++;
@@ -952,7 +951,7 @@ function render(redraw = true) {
     if (!cell) continue;
     if (e.kind === 'resident') cell.people.push(e);
     if (e.kind === 'livestock') cell.stock.push(e);
-    if (e.kind === 'fox') cell.fox = e;
+    if (wildlife[e.kind]) cell.wild.push(e);
     if (e.kind === 'house' || e.kind === 'granary') cell.site = e;
   }
   prune(markers,kept);
@@ -970,7 +969,10 @@ function render(redraw = true) {
     for (const title of choices) selection.add(new Option(title,title.split(' ')[0]));
     selection.value = cells.has(previous) && inView(cells.get(previous).land,50) ? previous : '';
   }
-  const focus = selection.value || personal.cellId;
+  const follow = subjects.get(pinned);
+  const label = follow && follow.kind!=='me'?'跟随 '+actorName(follow):'跟随脚下';
+  if(selection.options[0].text!==label) selection.options[0].text=label;
+  const focus = selection.value || follow?.cellId || personal.cellId;
   for (const [id,el] of tiles) if (!cells.has(id)) { el.remove(); tiles.delete(id); }
   for (const c of cells.values()) tile(c,selection.value || ($('summary').checked ? focus : null));
   inspect(cells.get(focus));

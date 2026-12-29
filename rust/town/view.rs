@@ -46,14 +46,16 @@ impl Town {
     pub(crate) fn entities(
         &self,
         nearby: impl Fn(f64, f64) -> bool,
-        s: &EcologySave,
+        eco: &Ecology,
         tick: u64,
     ) -> Vec<Value> {
+        let s = &eco.state;
         let visible = |cell| {
             let (x, y) = position(cell);
             nearby(x as f64, y as f64)
         };
         let mut result = self.stock.entities(&nearby, s);
+        result.extend(self.wildlife.entities(&nearby, s, &eco.fauna));
         for fox in &s.foxes {
             let (p, moving) = self.fox_position(fox, tick % CYCLE);
             if nearby(p.x, p.y) {
