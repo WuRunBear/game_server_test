@@ -60,6 +60,7 @@ import {
   ResidentEconomy,
   ResidentFamily,
   ResidentGenome,
+  ResidentHealth,
   ResidentInfo,
   ResidentLifecycle,
   ResidentMemory,
@@ -70,6 +71,9 @@ import {
   ResidentVisitorBonds,
   TownCrops,
   TownDemography,
+  TownHazards,
+  TownHealth,
+  TownSecurity,
   TOWN_TICKS_PER_DAY,
   TownAIStats,
   TownClock,
@@ -112,8 +116,18 @@ import {
   weekdayForDay,
   weatherForTick,
   WORKER_ROLES,
+  HAZARD_KINDS,
+  ILLNESS_KINDS,
+  INCIDENT_KINDS,
+  SEASON_DAYS,
+  SEASONS,
+  temperatureBandFor,
   type ActivityCode,
   type AgeGroup,
+  type HazardKind,
+  type IncidentKind,
+  type IllnessKind,
+  type Season,
   type MemoryKind,
   type RelationshipKind,
   type ResidentMemoryComponent,
@@ -139,11 +153,14 @@ import {
   type TownCropsComponent,
   type TownEconomyComponent,
   type TownForageComponent,
+  type TownHazardsComponent,
   type TownAIStatsComponent,
   type TownClockComponent,
   type TownMap,
   type TownPhase,
+  type TownSecurityComponent,
   type TownStatsComponent,
+  type SecurityIncident,
   type WeatherKind,
 } from "../games/town/index.js";
 import { silentLogger } from "../src/core/logger.js";
@@ -178,6 +195,11 @@ const BASE_TOWN_EVENT_KINDS = [
   "resident-aged",
   "relationship",
   "housing",
+  "hazard",
+  "illness",
+  "clinic",
+  "incident",
+  "security",
 ] as const;
 
 type NeedKey = (typeof NEED_KEYS)[number];
@@ -328,9 +350,17 @@ export interface TownResidentSample {
   socialSkill: number;
   /** Current wallet in coins (economy). */
   wallet: number;
+  /** Health/illness state (roadmap 2.4). */
+  health: number;
+  immunity: number;
+  illnessKind: string | null;
+  illnessSeverity: number;
+  illnessTreated: boolean;
+  symptomatic: boolean;
   x: number;
   y: number;
 }
+
 
 export interface TownResidentLifecycleSummary {
   population: number;
@@ -428,6 +458,67 @@ export interface TownEconomySummary {
   crops: TownCropSummary;
 }
 
+export interface TownHazardView {
+  kind: HazardKind;
+  severity: number;
+  startDay: number;
+  endDay: number;
+}
+
+export interface TownEnvironmentSummary {
+  season: Season;
+  year: number;
+  dayOfSeason: number;
+  temperature: number;
+  temperatureBand: string;
+  hazard: TownHazardView | null;
+  hazardsStarted: number;
+  hazardDays: number;
+}
+
+export interface TownHealthSummary {
+  avgHealth: number;
+  minHealth: number;
+  maxHealth: number;
+  avgImmunity: number;
+  sick: number;
+  symptomatic: number;
+  incubating: number;
+  illnesses: number;
+  recoveries: number;
+  illnessDeaths: number;
+  clinicVisits: number;
+}
+
+export interface TownIncidentView {
+  id: string;
+  kind: IncidentKind;
+  day: number;
+  placeId: string;
+  severity: number;
+  status: string;
+  victimId: string | null;
+  otherId: string | null;
+  responderId: string | null;
+  reportedTick: number;
+  resolveTick: number;
+  resolvedTick: number | null;
+  lossCoins: number;
+  injuryHealthLoss: number;
+}
+
+export interface TownSecuritySummary {
+  level: number;
+  activeIncident: TownIncidentView | null;
+  lastIncident: TownIncidentView | null;
+  lastIncidentDay: number;
+  cooldownUntilDay: number;
+  patrols: number;
+  incidents: number;
+  resolved: number;
+  prevented: number;
+}
+
 export interface TownResidentTemperamentSummary {
   avg: Record<ResidentGeneLocus, number>;
   min: Record<ResidentGeneLocus, number>;
@@ -510,6 +601,12 @@ export interface TownInvariantReport {
   visitorsIndoorInvalid: number;
   /** Missing/invalid visitor profile, inventory, quests or visitor bond state (incl. non-conserved visitor wallets). */
   invalidInteraction: number;
+  /** Missing/invalid TownHazards state (season/date/temperature/hazard window). */
+  invalidHazards: number;
+  /** Missing/invalid ResidentHealth/TownHealth state (ranges, illness fields). */
+  invalidHealth: number;
+  /** Missing/invalid TownSecurity state (level, incidents, ranges). */
+  invalidSecurity: number;
   /** True when every violation counter above is zero. */
   ok: boolean;
 }
@@ -558,6 +655,12 @@ export interface TownDayMetrics {
   interiors: TownInteriorSummary;
   /** End-of-day visitor interaction aggregate summary (profiles/quests/bonds). */
   interaction: TownInteractionSummary;
+  /** End-of-day season/temperature/hazard summary. */
+  environment: TownEnvironmentSummary;
+  /** End-of-day health/illness/clinic summary. */
+  health: TownHealthSummary;
+  /** End-of-day security/incident summary. */
+  security: TownSecuritySummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -621,6 +724,12 @@ export interface TownSimSummary {
   interiors: TownInteriorSummary;
   /** Final visitor interaction aggregate summary. */
   interaction: TownInteractionSummary;
+  /** Final season/temperature/hazard summary. */
+  environment: TownEnvironmentSummary;
+  /** Final health/illness/clinic summary. */
+  health: TownHealthSummary;
+  /** Final security/incident summary. */
+  security: TownSecuritySummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -675,6 +784,20 @@ export interface TownTraceSample {
   phase: TownPhase;
   weekday: number;
   weather: WeatherKind;
+  /** Additive season/extreme-weather/health/security trace fields (roadmap 2.4). */
+  season: Season;
+  year: number;
+  dayOfSeason: number;
+  temperature: number;
+  temperatureBand: string;
+  hazard: TownHazardView | null;
+  healthAvg: number;
+  sickCount: number;
+  securityLevel: number;
+  activeIncidentKind: string | null;
+  environment: TownEnvironmentSummary;
+  health: TownHealthSummary;
+  security: TownSecuritySummary;
   /** Entity counts by kind (world, resident, visitor and each animal species kind). */
   counts: Record<string, number>;
   animalCounts: TownAnimalCounts;
@@ -881,6 +1004,8 @@ function emptyEventCounts(): TownEventCounts {
     "town-day",
     "town-phase",
     "town-weather",
+    "town-season",
+    "town-hazard",
     ...BASE_TOWN_EVENT_KINDS.map((kind) => `town-event.${kind}`),
   ]) {
     out[key] = 0;
@@ -1255,6 +1380,9 @@ interface InvariantCounters {
   homeOverCapacity: number;
   visitorsIndoorInvalid: number;
   invalidInteraction: number;
+  invalidHazards: number;
+  invalidHealth: number;
+  invalidSecurity: number;
 }
 
 interface Observation {
@@ -1280,6 +1408,9 @@ interface Observation {
   economy: TownEconomySummary;
   interiors: TownInteriorSummary;
   interaction: TownInteractionSummary;
+  environment: TownEnvironmentSummary;
+  health: TownHealthSummary;
+  security: TownSecuritySummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -1340,6 +1471,16 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       visitorQuestsCompleted: 0,
       visitorCoinsSpent: 0,
       visitorCoinsEarned: 0,
+      hazards: 0,
+      hazardDays: 0,
+      illnesses: 0,
+      recoveries: 0,
+      illnessDeaths: 0,
+      clinicVisits: 0,
+      incidents: 0,
+      incidentsResolved: 0,
+      incidentsPrevented: 0,
+      patrols: 0,
     }
   );
 }
@@ -1869,6 +2010,281 @@ function buildInteractionSummary(
   };
 }
 
+function cloneHazardView(hazard: TownHazardView | null): TownHazardView | null {
+  return hazard === null ? null : { ...hazard };
+}
+
+function cloneEnvironmentSummary(summary: TownEnvironmentSummary): TownEnvironmentSummary {
+  return { ...summary, hazard: cloneHazardView(summary.hazard) };
+}
+
+function cloneHealthSummary(summary: TownHealthSummary): TownHealthSummary {
+  return { ...summary };
+}
+
+function cloneIncidentView(incident: TownIncidentView | null): TownIncidentView | null {
+  return incident === null ? null : { ...incident };
+}
+
+function cloneSecuritySummary(summary: TownSecuritySummary): TownSecuritySummary {
+  return {
+    ...summary,
+    activeIncident: cloneIncidentView(summary.activeIncident),
+    lastIncident: cloneIncidentView(summary.lastIncident),
+  };
+}
+
+function isIntIn(value: unknown, min: number, max: number): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+  );
+}
+
+function toIncidentView(incident: SecurityIncident | null | undefined): TownIncidentView | null {
+  if (incident === null || incident === undefined) return null;
+  return {
+    id: incident.id,
+    kind: incident.kind,
+    day: incident.day,
+    placeId: incident.placeId,
+    severity: incident.severity,
+    status: incident.status,
+    victimId: incident.victimId,
+    otherId: incident.otherId,
+    responderId: incident.responderId,
+    reportedTick: incident.reportedTick,
+    resolveTick: incident.resolveTick,
+    resolvedTick: incident.resolvedTick,
+    lossCoins: incident.lossCoins,
+    injuryHealthLoss: incident.injuryHealthLoss,
+  };
+}
+
+function buildEnvironmentSummary(
+  world: World,
+  worldEid: number,
+  stats: TownStatsComponent,
+  invariants: InvariantCounters,
+): TownEnvironmentSummary {
+  const component = world.getComponent(worldEid, TownHazards) as
+    | TownHazardsComponent
+    | undefined;
+  if (component === undefined || typeof component !== "object" || component === null) {
+    invariants.invalidHazards += 1;
+    return {
+      season: "spring",
+      year: 1,
+      dayOfSeason: 1,
+      temperature: 16,
+      temperatureBand: "mild",
+      hazard: null,
+      hazardsStarted: stats.hazards ?? 0,
+      hazardDays: stats.hazardDays ?? 0,
+    };
+  }
+  if (!(SEASONS as readonly string[]).includes(component.season)) invariants.invalidHazards += 1;
+  if (!isIntIn(component.year, 1, 1_000_000)) invariants.invalidHazards += 1;
+  if (!isIntIn(component.dayOfSeason, 1, SEASON_DAYS)) invariants.invalidHazards += 1;
+  if (!isIntIn(component.temperature, -20, 45)) invariants.invalidHazards += 1;
+  if (component.temperatureBand !== temperatureBandFor(component.temperature)) {
+    invariants.invalidHazards += 1;
+  }
+  if (!isIntIn(component.lastDailyDay, 1, 1_000_000)) invariants.invalidHazards += 1;
+  if (!isIntIn(component.lastHazardDay, 0, 1_000_000)) invariants.invalidHazards += 1;
+  if (!isIntIn(component.lastHazardEndDay, 0, 1_000_000)) invariants.invalidHazards += 1;
+  let hazard: TownHazardView | null = null;
+  if (component.activeHazard !== null && component.activeHazard !== undefined) {
+    const h = component.activeHazard;
+    const kindOk = (HAZARD_KINDS as readonly string[]).includes(h.kind);
+    const severityOk = isIntIn(h.severity, 1, 3);
+    const startOk = isIntIn(h.startDay, 1, 1_000_000);
+    const endOk = isIntIn(h.endDay, 1, 1_000_000);
+    if (!kindOk || !severityOk || !startOk || !endOk || h.endDay < h.startDay) {
+      invariants.invalidHazards += 1;
+    }
+    const clock = world.getComponent(worldEid, TownClock);
+    if (clock !== undefined && h.endDay < clock.day) invariants.invalidHazards += 1;
+    hazard = {
+      kind: h.kind,
+      severity: h.severity,
+      startDay: h.startDay,
+      endDay: h.endDay,
+    };
+  }
+  return {
+    season: component.season,
+    year: component.year,
+    dayOfSeason: component.dayOfSeason,
+    temperature: component.temperature,
+    temperatureBand: component.temperatureBand,
+    hazard,
+    hazardsStarted: stats.hazards ?? 0,
+    hazardDays: stats.hazardDays ?? 0,
+  };
+}
+
+function buildHealthSummary(
+  world: World,
+  worldEid: number,
+  stats: TownStatsComponent,
+  invariants: InvariantCounters,
+): TownHealthSummary {
+  const day = world.getComponent(worldEid, TownClock)?.day ?? 1;
+  const townHealth = world.getComponent(worldEid, TownHealth);
+  if (townHealth === undefined) {
+    invariants.invalidHealth += 1;
+  } else {
+    if (!isIntIn(townHealth.lastDailyDay, 1, 1_000_000)) invariants.invalidHealth += 1;
+    if (!isIntIn(townHealth.lastOnsetDay, 0, 1_000_000)) invariants.invalidHealth += 1;
+  }
+  let count = 0;
+  let sumHealth = 0;
+  let sumImmunity = 0;
+  let minHealth = Infinity;
+  let maxHealth = -Infinity;
+  let sick = 0;
+  let symptomatic = 0;
+  let incubating = 0;
+  for (const eid of world.query(ResidentInfo)) {
+    const health = world.getComponent(eid, ResidentHealth);
+    if (health === undefined) {
+      invariants.invalidHealth += 1;
+      continue;
+    }
+    count += 1;
+    if (!isIntIn(health.health, 1, 100)) invariants.invalidHealth += 1;
+    if (!isIntIn(health.immunity, 0, 100)) invariants.invalidHealth += 1;
+    if (!isIntIn(health.lastCheckDay, 1, 1_000_000)) invariants.invalidHealth += 1;
+    if (!isIntIn(health.lastClinicDay, 0, 1_000_000)) invariants.invalidHealth += 1;
+    const h = isIntIn(health.health, 1, 100) ? health.health : 100;
+    const im = isIntIn(health.immunity, 0, 100) ? health.immunity : 0;
+    sumHealth += h;
+    sumImmunity += im;
+    if (h < minHealth) minHealth = h;
+    if (h > maxHealth) maxHealth = h;
+    if (health.illness !== null && health.illness !== undefined) {
+      sick += 1;
+      const ill = health.illness;
+      const valid =
+        (ILLNESS_KINDS as readonly string[]).includes(ill.kind) &&
+        isIntIn(ill.severity, 1, 3) &&
+        isIntIn(ill.startDay, 1, 1_000_000) &&
+        isIntIn(ill.symptomDay, 1, 1_000_000) &&
+        isIntIn(ill.endDay, 1, 1_000_000) &&
+        ill.symptomDay >= ill.startDay &&
+        ill.endDay >= ill.symptomDay &&
+        typeof ill.treated === "boolean" &&
+        isIntIn(ill.treatmentDay, 0, 1_000_000) &&
+        (!ill.treated || ill.treatmentDay >= ill.startDay) &&
+        (ill.treated || ill.treatmentDay === 0);
+      if (!valid) invariants.invalidHealth += 1;
+      if (day >= ill.symptomDay && day <= ill.endDay) symptomatic += 1;
+      else if (day < ill.symptomDay) incubating += 1;
+    }
+  }
+  return {
+    avgHealth: count > 0 ? roundTo(sumHealth / count, 2) : 0,
+    minHealth: count > 0 ? minHealth : 0,
+    maxHealth: count > 0 ? maxHealth : 0,
+    avgImmunity: count > 0 ? roundTo(sumImmunity / count, 2) : 0,
+    sick,
+    symptomatic,
+    incubating,
+    illnesses: stats.illnesses ?? 0,
+    recoveries: stats.recoveries ?? 0,
+    illnessDeaths: stats.illnessDeaths ?? 0,
+    clinicVisits: stats.clinicVisits ?? 0,
+  };
+}
+
+function validateIncidentView(
+  incident: SecurityIncident,
+  expectPending: boolean,
+  invariants: InvariantCounters,
+): void {
+  const statuses = expectPending
+    ? ["pending"]
+    : ["resolved", "prevented", "unresolved"];
+  const valid =
+    typeof incident.id === "string" &&
+    incident.id.length > 0 &&
+    (INCIDENT_KINDS as readonly string[]).includes(incident.kind) &&
+    isIntIn(incident.day, 1, 1_000_000) &&
+    typeof incident.placeId === "string" &&
+    incident.placeId.length > 0 &&
+    isIntIn(incident.severity, 1, 3) &&
+    statuses.includes(incident.status) &&
+    (incident.victimId === null || typeof incident.victimId === "string") &&
+    (incident.otherId === null || typeof incident.otherId === "string") &&
+    (incident.responderId === null || typeof incident.responderId === "string") &&
+    isIntIn(incident.reportedTick, 0, Number.MAX_SAFE_INTEGER) &&
+    isIntIn(incident.resolveTick, 0, Number.MAX_SAFE_INTEGER) &&
+    incident.resolveTick >= incident.reportedTick &&
+    (incident.resolvedTick === null ||
+      (isIntIn(incident.resolvedTick, 0, Number.MAX_SAFE_INTEGER) &&
+        incident.resolvedTick >= incident.reportedTick)) &&
+    isIntIn(incident.lossCoins, 0, 1000) &&
+    isIntIn(incident.injuryHealthLoss, 0, 100);
+  if (!valid) invariants.invalidSecurity += 1;
+}
+
+function buildSecuritySummary(
+  world: World,
+  worldEid: number,
+  stats: TownStatsComponent,
+  invariants: InvariantCounters,
+): TownSecuritySummary {
+  const component = world.getComponent(worldEid, TownSecurity) as
+    | TownSecurityComponent
+    | undefined;
+  if (component === undefined || typeof component !== "object" || component === null) {
+    invariants.invalidSecurity += 1;
+    return {
+      level: 70,
+      activeIncident: null,
+      lastIncident: null,
+      lastIncidentDay: 0,
+      cooldownUntilDay: 0,
+      patrols: 0,
+      incidents: stats.incidents ?? 0,
+      resolved: stats.incidentsResolved ?? 0,
+      prevented: stats.incidentsPrevented ?? 0,
+    };
+  }
+  if (!isIntIn(component.securityLevel, 0, 100)) invariants.invalidSecurity += 1;
+  if (!isIntIn(component.lastDailyDay, 1, 1_000_000)) invariants.invalidSecurity += 1;
+  if (!isIntIn(component.lastIncidentDay, 0, 1_000_000)) invariants.invalidSecurity += 1;
+  if (!isIntIn(component.cooldownUntilDay, 0, 1_000_000)) invariants.invalidSecurity += 1;
+  if (!isIntIn(component.patrols, 0, 1_000_000)) invariants.invalidSecurity += 1;
+  if (component.activeIncident !== null && component.activeIncident !== undefined) {
+    validateIncidentView(component.activeIncident, true, invariants);
+  }
+  if (component.lastIncident !== null && component.lastIncident !== undefined) {
+    validateIncidentView(component.lastIncident, false, invariants);
+  }
+  if ((stats.incidentsResolved ?? 0) > (stats.incidents ?? 0)) {
+    invariants.invalidSecurity += 1;
+  }
+  if ((stats.incidentsPrevented ?? 0) > (stats.incidentsResolved ?? 0)) {
+    invariants.invalidSecurity += 1;
+  }
+  return {
+    level: component.securityLevel,
+    activeIncident: toIncidentView(component.activeIncident),
+    lastIncident: toIncidentView(component.lastIncident),
+    lastIncidentDay: component.lastIncidentDay,
+    cooldownUntilDay: component.cooldownUntilDay,
+    patrols: component.patrols,
+    incidents: stats.incidents ?? 0,
+    resolved: stats.incidentsResolved ?? 0,
+    prevented: stats.incidentsPrevented ?? 0,
+  };
+}
+
 function checkSpatialPosition(
   map: TownMap,
   transform: { readonly x: number; readonly y: number } | undefined,
@@ -2145,6 +2561,12 @@ function observeWorld(
     }
     const residentTopSkill = topSkills(skills, 1)[0] ?? null;
     const residentEconomy = world.getComponent(eid, ResidentEconomy);
+    const residentHealth = world.getComponent(eid, ResidentHealth);
+    const residentIllness = residentHealth?.illness ?? null;
+    const residentSymptomatic =
+      residentIllness !== null &&
+      clock.day >= residentIllness.symptomDay &&
+      clock.day <= residentIllness.endDay;
 
     residents.push({
       id: info.id,
@@ -2179,6 +2601,12 @@ function observeWorld(
       roleSkill,
       socialSkill,
       wallet: Math.max(0, Math.trunc(residentEconomy?.wallet ?? 0)),
+      health: residentHealth?.health ?? 100,
+      immunity: residentHealth?.immunity ?? 45,
+      illnessKind: residentIllness?.kind ?? null,
+      illnessSeverity: residentIllness?.severity ?? 0,
+      illnessTreated: residentIllness?.treated ?? false,
+      symptomatic: residentSymptomatic,
       x: roundTo(transform?.x ?? 0, 2),
       y: roundTo(transform?.y ?? 0, 2),
     });
@@ -2431,6 +2859,9 @@ function observeWorld(
   const economy = buildEconomySummary(world, worldEid, map, stats, invariants);
   const interiors = buildInteriorSummary(world, map, worldEid, invariants);
   const interaction = buildInteractionSummary(world, invariants);
+  const environment = buildEnvironmentSummary(world, worldEid, stats, invariants);
+  const healthSummary = buildHealthSummary(world, worldEid, stats, invariants);
+  const security = buildSecuritySummary(world, worldEid, stats, invariants);
 
   return {
     tick,
@@ -2476,6 +2907,9 @@ function observeWorld(
     economy,
     interiors,
     interaction,
+    environment,
+    health: healthSummary,
+    security,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -2512,6 +2946,16 @@ function buildTownTraceSample(
     phase: obs.clock.phase,
     weekday: obs.clock.weekday,
     weather: obs.weather,
+    season: obs.environment.season,
+    year: obs.environment.year,
+    dayOfSeason: obs.environment.dayOfSeason,
+    temperature: obs.environment.temperature,
+    temperatureBand: obs.environment.temperatureBand,
+    hazard: cloneHazardView(obs.environment.hazard),
+    healthAvg: obs.health.avgHealth,
+    sickCount: obs.health.sick,
+    securityLevel: obs.security.level,
+    activeIncidentKind: obs.security.activeIncident?.kind ?? null,
     counts: { ...obs.countsByKind },
     animalCounts: cloneAnimalCounts(obs.animals),
     activityCounts: { ...obs.activityCounts },
@@ -2528,6 +2972,9 @@ function buildTownTraceSample(
     economy: cloneEconomySummary(obs.economy),
     interiors: cloneInteriorSummary(obs.interiors),
     interaction: { ...obs.interaction },
+    environment: cloneEnvironmentSummary(obs.environment),
+    health: cloneHealthSummary(obs.health),
+    security: cloneSecuritySummary(obs.security),
     msPerTick: roundTo(msPerTick, 3),
     residents: obs.residents.map((row) => ({
       ...row,
@@ -2738,6 +3185,9 @@ function finalizeDayMetrics(
     economy: cloneEconomySummary(endObs.economy),
     interiors: cloneInteriorSummary(endObs.interiors),
     interaction: { ...endObs.interaction },
+    environment: cloneEnvironmentSummary(endObs.environment),
+    health: cloneHealthSummary(endObs.health),
+    security: cloneSecuritySummary(endObs.security),
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -2883,6 +3333,9 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     homeOverCapacity: 0,
     visitorsIndoorInvalid: 0,
     invalidInteraction: 0,
+    invalidHazards: 0,
+    invalidHealth: 0,
+    invalidSecurity: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -3092,7 +3545,10 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.invalidInteriors === 0 &&
         invariants.homeOverCapacity === 0 &&
         invariants.visitorsIndoorInvalid === 0 &&
-        invariants.invalidInteraction === 0,
+        invariants.invalidInteraction === 0 &&
+        invariants.invalidHazards === 0 &&
+        invariants.invalidHealth === 0 &&
+        invariants.invalidSecurity === 0,
     };
     const summary: TownSimSummary = {
       gameId: "town",
@@ -3119,6 +3575,9 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       economy: cloneEconomySummary(finalObservation.economy),
       interiors: cloneInteriorSummary(finalObservation.interiors),
       interaction: { ...finalObservation.interaction },
+      environment: cloneEnvironmentSummary(finalObservation.environment),
+      health: cloneHealthSummary(finalObservation.health),
+      security: cloneSecuritySummary(finalObservation.security),
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
@@ -3197,6 +3656,14 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     `quests=${metrics.interaction.activeQuests}/${metrics.interaction.offers},` +
     `talk=${metrics.stats.visitorTalks},trade=${metrics.stats.visitorTrades},gift=${metrics.stats.visitorGifts},` +
     `q=${metrics.stats.visitorQuestsAccepted}/${metrics.stats.visitorQuestsCompleted}]` +
+    ` env[season=${metrics.environment.season},day=${metrics.environment.dayOfSeason},` +
+    `temp=${metrics.environment.temperature}C(${metrics.environment.temperatureBand}),` +
+    `hazard=${metrics.environment.hazard ? `${metrics.environment.hazard.kind}:${metrics.environment.hazard.severity}@${metrics.environment.hazard.startDay}-${metrics.environment.hazard.endDay}` : "none"},` +
+    `hazardDays=${metrics.environment.hazardDays}]` +
+    ` health[avg=${metrics.health.avgHealth},sick=${metrics.health.sick}(sym=${metrics.health.symptomatic},inc=${metrics.health.incubating}),` +
+    `new=${metrics.stats.illnesses},rec=${metrics.stats.recoveries},deaths=${metrics.stats.illnessDeaths},clinic=${metrics.stats.clinicVisits}]` +
+    ` security[level=${metrics.security.level},inc=${metrics.stats.incidents},res=${metrics.stats.incidentsResolved},` +
+    `prev=${metrics.stats.incidentsPrevented},patrols=${metrics.security.patrols},active=${metrics.security.activeIncident?.kind ?? "none"}]` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
     ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
   );
@@ -3319,6 +3786,26 @@ export function formatSummary(summary: TownSimSummary): string {
       `questsAccepted=${summary.stats.visitorQuestsAccepted},questsCompleted=${summary.stats.visitorQuestsCompleted},` +
       `coinsSpent=${summary.stats.visitorCoinsSpent},coinsEarned=${summary.stats.visitorCoinsEarned}]`,
   );
+  const envSummary = summary.environment;
+  lines.push(
+    `environment: season=${envSummary.season} year=${envSummary.year} dayOfSeason=${envSummary.dayOfSeason}` +
+      ` temperature=${envSummary.temperature}C (${envSummary.temperatureBand})` +
+      ` hazard=${envSummary.hazard ? `${envSummary.hazard.kind} severity=${envSummary.hazard.severity} days=${envSummary.hazard.startDay}..${envSummary.hazard.endDay}` : "none"}` +
+      ` hazardsStarted=${envSummary.hazardsStarted} hazardDays=${envSummary.hazardDays}`,
+  );
+  const hs = summary.health;
+  lines.push(
+    `health: avg=${hs.avgHealth} min=${hs.minHealth} max=${hs.maxHealth} immunity=${hs.avgImmunity}` +
+      ` sick=${hs.sick} symptomatic=${hs.symptomatic} incubating=${hs.incubating}` +
+      ` illnesses=${hs.illnesses} recoveries=${hs.recoveries} illnessDeaths=${hs.illnessDeaths} clinicVisits=${hs.clinicVisits}`,
+  );
+  const sec = summary.security;
+  lines.push(
+    `security: level=${sec.level} incidents=${sec.incidents} resolved=${sec.resolved} prevented=${sec.prevented}` +
+      ` patrols=${sec.patrols} lastIncidentDay=${sec.lastIncidentDay}` +
+      ` active=${sec.activeIncident ? `${sec.activeIncident.kind}@${sec.activeIncident.placeId}` : "none"}` +
+      ` last=${sec.lastIncident ? `${sec.lastIncident.kind}@${sec.lastIncident.placeId}:${sec.lastIncident.status}` : "none"}`,
+  );
   lines.push(
     `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
       ` mean=${summary.animals.generations.mean} maxGeneration=${summary.animals.generations.maxGeneration}` +
@@ -3378,7 +3865,9 @@ export function formatSummary(summary: TownSimSummary): string {
       ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}` +
       ` invalidEconomy=${inv.invalidEconomy} invalidCrops=${inv.invalidCrops}` +
       ` invalidInteriors=${inv.invalidInteriors} homeOverCapacity=${inv.homeOverCapacity}` +
-      ` visitorsIndoorInvalid=${inv.visitorsIndoorInvalid} invalidInteraction=${inv.invalidInteraction}`,
+      ` visitorsIndoorInvalid=${inv.visitorsIndoorInvalid} invalidInteraction=${inv.invalidInteraction}` +
+      ` invalidHazards=${inv.invalidHazards} invalidHealth=${inv.invalidHealth}` +
+      ` invalidSecurity=${inv.invalidSecurity}`,
   );
   lines.push(
     `observer: participant=${summary.observer.participantKey}` +

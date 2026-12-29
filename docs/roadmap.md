@@ -84,8 +84,15 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       progress from talk/trade/gift/enter, giver→treasury rewards); 7 visitor stats, scoped
       events, offline bond decay; 865 tests pass; doc `docs/town-interaction.md`; dashboard
       interaction UI (4.1) + docs merge next.
-- [ ] **2.4 Seasons, weather extremes & hazards** — four seasons, storms/drought/heat/cold,
-      disease/health/clinic, security/guard incidents, crop/forage coupling.
+- [x] **2.4 Seasons, weather extremes & hazards** — 32-day 4-season year + temperature bands;
+      `TownHazards` deterministic heatwave/drought/coldsnap/flood (1–3d, severity) stressing
+      crops/forage/market + needs/emotions/shelter; `ResidentHealth`/`TownHealth` illness
+      transmission/incubation/recovery/immunity + clinic treatment (conserved fee, doctor care,
+      rare illness death via lifecycle); `TownSecurity` incidents (theft/dispute/accident/
+      predator sighting), guard prevention/resolution, patrols; 10 counters, `town-hazard`/
+      `town-season` + health/security events/memories/AI/offline; lab 30d: 2 hazards/6d,
+      14 illnesses/11 recoveries/5 clinic visits, 3 incidents resolved, conserved, invariants 0;
+      882 tests pass; `docs/town-hazards.md`; dashboard/observer/docs UI merge next.
 - [ ] **2.5 Deeper LLM integration** — runtime provider/model/resident switching, richer
       observations (memory/relationships/economy), multi-step goals, budget/rate limits,
       local LLM smoke test when a key is present.

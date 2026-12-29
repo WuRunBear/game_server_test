@@ -63,8 +63,11 @@ describe("town performance & scaling", () => {
     expect(joined).toBe(true);
     void joinEventBytes;
     // Lifecycle/family/economy/crops components plus content economy metadata
-    // add ~15-20 KB per full state for 50 residents (previous bound 350 KB).
-    expect(firstStateBytes).toBeLessThan(380_000);
+    // add ~15-20 KB per full state for 50 residents. Roadmap 2.4 adds the
+    // TownHazards/TownHealth/TownSecurity singletons, per-resident
+    // ResidentHealth and season/hazard/health/security content metadata
+    // (~8.6 KB at 50 residents: measured 387,171 B), so the bound is 395 KB.
+    expect(firstStateBytes).toBeLessThan(395_000);
     expect(errors).toEqual([]);
 
     const TICKS = 1000;

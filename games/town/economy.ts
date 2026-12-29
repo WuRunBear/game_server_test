@@ -54,6 +54,7 @@ import {
   MINUTES_PER_DAY,
   ROLE_DAILY_WAGE,
   ROLE_DEFS,
+  SEASON_CROP_GROWTH,
   TOWN_TICKS_PER_DAY,
   WORKPLACE_RECIPES,
   chooseFurnitureKind,
@@ -63,6 +64,7 @@ import {
   initialResidentWallet,
   isPrivateWorkplace,
   isWeekendDay,
+  seasonForDay,
   weatherForTick,
   type CropKind,
   type GoodId,
@@ -131,7 +133,13 @@ export const CROP_WEATHER_HEALTH: Readonly<Record<WeatherKind, number>> = {
   storm: -6,
 };
 
-export const SEASON_FACTORS: readonly number[] = [0.9, 0.94, 0.98, 1.02, 1.08, 1.12, 1.08, 1.02];
+/** Seasonal crop growth factor (spring, summer, autumn, winter). */
+export const SEASON_FACTORS: readonly number[] = [
+  SEASON_CROP_GROWTH.spring,
+  SEASON_CROP_GROWTH.summer,
+  SEASON_CROP_GROWTH.autumn,
+  SEASON_CROP_GROWTH.winter,
+];
 
 export const WORKPLACE_INITIAL_CASH: Readonly<Record<string, number>> = {
   "farm-field": 70,
@@ -728,8 +736,7 @@ export interface CropDayResult {
 }
 
 function cropSeasonFactor(day: number): number {
-  const idx = ((Math.max(1, day) - 1) % SEASON_FACTORS.length + SEASON_FACTORS.length) % SEASON_FACTORS.length;
-  return SEASON_FACTORS[idx] ?? 1;
+  return SEASON_CROP_GROWTH[seasonForDay(day)];
 }
 
 export function seasonYieldFactor(day: number): number {

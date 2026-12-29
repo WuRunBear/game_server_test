@@ -16,8 +16,10 @@ import {
   ResidentNeeds,
   ResidentState,
   TownStats,
+  type ActiveHazard,
   type EmotionsComponent,
   type ResidentDirectiveComponent,
+  type ResidentHealthComponent,
   type ResidentInfoComponent,
   type ResidentMemoryComponent,
   type ResidentMotionComponent,
@@ -73,12 +75,15 @@ import {
   WASH_RESTORE,
   WORK_EVENT_COOLDOWN_TICKS,
   isBadWeather,
+  isHarshEnvironment,
   isWeekendDay,
+  weekdayForDay,
   type ActivityCode,
   type AiAction,
   type GoalCode,
   type RoleDef,
   type ShiftDef,
+  type TemperatureBand,
   type TownPhase,
   type WeatherKind,
 } from "./content.js";
@@ -118,6 +123,7 @@ import {
   recordWorkOrStudyMemory,
 } from "./social-system.js";
 import { hash32, hashString } from "./random.js";
+import { isClinicOpen } from "./health.js";
 import {
   conductShopping,
   consumeDrink,
@@ -338,6 +344,11 @@ export interface ResidentBrainContext {
   minute: number;
   phase: TownPhase;
   weather: WeatherKind;
+  /** Active hazard/season/health context (optional for direct brain tests). */
+  hazard?: ActiveHazard | null;
+  temperatureBand?: TemperatureBand;
+  health?: ResidentHealthComponent | null;
+  clinicAvailable?: boolean;
   routine: ResidentRoutine;
 }
 
@@ -982,16 +993,29 @@ const actionShelter: BtNode<ResidentBrainContext> = action("shelter", (ctx) => {
   const { status, place } = travelToPlace(ctx, placeId, "shelter", "sheltering");
   if (status === "unreachable" || place === null) return "failure";
   if (status === "arrived" && !wasSheltering) {
-    recordShelterMemory(ctx.world, ctx.eid, placeId, ctx.tick, ctx.weather);
+    const hazard = ctx.hazard ?? null;
+    const weatherKey =
+      hazard !== null
+        ? hazard.severity >= 2
+          ? "storm"
+          : "rain"
+        : ctx.weather;
+    recordShelterMemory(ctx.world, ctx.eid, placeId, ctx.tick, weatherKey);
     if (
       ctx.tick - ctx.motion.lastShelterEventTick >= SHELTER_EVENT_COOLDOWN_TICKS
     ) {
+      const reason = hazard !== null ? hazard.kind : ctx.weather;
       const emitted = emitEvent(
         ctx,
         "shelter",
         SHELTER_EVENT_COOLDOWN_TICKS,
-        `${ctx.info.name} took shelter at ${place.name} from the ${ctx.weather}.`,
-        { residentId: ctx.info.id, residentName: ctx.info.name, placeId },
+        `${ctx.info.name} took shelter at ${place.name} from the ${reason}.`,
+        {
+          residentId: ctx.info.id,
+          residentName: ctx.info.name,
+          placeId,
+          ...(hazard !== null ? { hazard: hazard.kind } : {}),
+        },
       );
       if (emitted) ctx.motion.lastShelterEventTick = ctx.tick;
     }
@@ -1144,6 +1168,45 @@ const actionRest: BtNode<ResidentBrainContext> = action("rest-at-home", (ctx) =>
   return "running";
 });
 
+function activeSymptomaticIllness(ctx: ResidentBrainContext) {
+  const health = ctx.health ?? null;
+  if (health === null || health.illness === null) return null;
+  if (ctx.day < health.illness.symptomDay || ctx.day > health.illness.endDay) return null;
+  return health.illness;
+}
+
+function needsClinicVisit(ctx: ResidentBrainContext): boolean {
+  const illness = activeSymptomaticIllness(ctx);
+  if (illness === null || illness.treated) return false;
+  if (ctx.clinicAvailable === false) return false;
+  // Already resting at the clinic: stay until treated.
+  if (
+    ctx.state.placeId === "clinic" &&
+    ctx.state.indoor &&
+    (ctx.state.activity === "resting" || ctx.state.activity === "sleeping")
+  ) {
+    return true;
+  }
+  if (!isClinicOpen(ctx.minute, weekdayForDay(ctx.day))) return false;
+  if (ctx.state.goal === "rest" && ctx.state.placeId === "clinic") return true;
+  return illness.severity >= 2 || ctx.day > illness.symptomDay;
+}
+
+const actionClinic: BtNode<ResidentBrainContext> = action("clinic-visit", (ctx) => {
+  const { status } = travelToPlace(ctx, "clinic", "rest", "resting");
+  if (status === "unreachable") return "failure";
+  return "running";
+});
+
+const actionIllnessRest: BtNode<ResidentBrainContext> = action("illness-rest", (ctx) => {
+  const { status, place } = travelToPlace(ctx, ctx.info.homeId, "rest", "resting");
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "moving") return "running";
+  ctx.motion.lastRestTick = ctx.tick;
+  startBusy(ctx, "resting", REST_DURATION_TICKS);
+  return "running";
+});
+
 const actionCalmAtHome: BtNode<ResidentBrainContext> = action("fear-calm-at-home", (ctx) => {
   const { status } = travelToPlace(ctx, ctx.info.homeId, "leisure", "leisure");
   if (status === "unreachable") return "failure";
@@ -1266,9 +1329,31 @@ export const RESIDENT_BEHAVIOR_TREE: BtNode<ResidentBrainContext> = selector(
     ),
     sequence(
       [
+        condition("illness-clinic", (ctx) => needsClinicVisit(ctx)),
+        actionClinic,
+      ],
+      "illness-clinic-branch",
+    ),
+    sequence(
+      [
         condition(
-          "bad-weather-outdoors",
-          (ctx) => isBadWeather(ctx.weather) && !scheduleIsIndoor(ctx),
+          "illness-rest",
+          (ctx) => activeSymptomaticIllness(ctx) !== null,
+        ),
+        actionIllnessRest,
+      ],
+      "illness-rest-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "harsh-environment-outdoors",
+          (ctx) =>
+            isHarshEnvironment(
+              ctx.weather,
+              (ctx.hazard ?? null)?.kind ?? null,
+              ctx.temperatureBand ?? "mild",
+            ) && !scheduleIsIndoor(ctx),
         ),
         actionShelter,
       ],

@@ -35,6 +35,8 @@ import {
   isBadWeather,
   type AnimalSpecies,
   type EmotionKey,
+  type HazardKind,
+  type TemperatureBand,
   type TownPhase,
   type WeatherKind,
 } from "./content.js";
@@ -266,6 +268,11 @@ export interface ResidentEmotionParams {
     publicCleanliness: number;
     clinic: boolean;
   } | null;
+  /** Optional seasonal/extreme-weather and illness appraisal inputs (roadmap 2.4). */
+  temperatureBand?: TemperatureBand;
+  hazardKind?: HazardKind | null;
+  illnessSeverity?: number;
+  illnessTreated?: boolean;
 }
 
 export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsComponent {
@@ -395,6 +402,42 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
     } else if (interior.publicComfort >= 70) {
       a.joy += PUBLIC_HIGH_COMFORT_JOY;
     }
+  }
+
+  // Seasonal temperature extremes, hazard exposure and illness discomfort.
+  const temperatureBand = params.temperatureBand ?? "mild";
+  const hazardKind = params.hazardKind ?? null;
+  if (temperatureBand === "freezing" || temperatureBand === "cold") {
+    if (!indoor) {
+      const cold = temperatureBand === "freezing" ? 0.018 : 0.008;
+      a.sadness += cold;
+      a.fear += cold * 0.4;
+    }
+  } else if (temperatureBand === "scorching" || temperatureBand === "hot") {
+    if (!indoor) {
+      const heat = temperatureBand === "scorching" ? 0.016 : 0.007;
+      a.anger += heat;
+      a.fear += heat * 0.3;
+      a.joy -= heat * 0.7;
+    }
+  }
+  if (hazardKind !== null) {
+    if (!indoor) {
+      a.fear += 0.015;
+      a.sadness += 0.01;
+    } else if (interior !== null && interior.atHome && interior.homeComfort >= 65) {
+      a.fear -= 0.006;
+      a.sadness -= 0.004;
+    }
+  }
+  const illnessSeverity = Math.max(0, params.illnessSeverity ?? 0);
+  if (illnessSeverity > 0) {
+    const factor = (params.illnessTreated === true ? 0.5 : 1) * illnessSeverity;
+    const resting = activity === "resting" || activity === "sleeping";
+    a.sadness += (resting ? 0.006 : 0.012) * factor;
+    a.joy -= 0.012 * factor;
+    a.fear += 0.005 * factor;
+    a.anger += 0.004 * factor;
   }
 
   // Crowding.

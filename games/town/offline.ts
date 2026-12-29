@@ -47,6 +47,9 @@ import { offlineAgeSkills } from "./skills.js";
 import { advanceTownEconomyOffline } from "./economy.js";
 import { advanceTownInteriorsOffline } from "./interiors.js";
 import { advanceTownInteractionOffline } from "./interaction.js";
+import { advanceTownHazardsOffline } from "./hazards.js";
+import { advanceTownHealthOffline } from "./health.js";
+import { advanceTownSecurityOffline } from "./security.js";
 
 export function advanceTownOffline(
   world: World,
@@ -57,6 +60,11 @@ export function advanceTownOffline(
   const clock = clockForTick(context.toTick);
   world.setComponent(worldEid, TownClock, clock);
   world.setComponent(worldEid, TownWeather, { kind: weatherForTick(context.toTick, seed) });
+  // Season/hazard state syncs conservatively to the resume clock (no events,
+  // no stats, no crop/forage stress offline); health/security advance bounded.
+  advanceTownHazardsOffline(world, seed, context.fromTick, context.toTick);
+  advanceTownHealthOffline(world, seed, context.fromTick, context.toTick);
+  advanceTownSecurityOffline(world, seed, context.fromTick, context.toTick);
   // Drop transient runtime (event budget/cooldown scratch); no catch-up
   // reproduction or restock runs on resume.
   if (world.hasComponent(worldEid, TownRuntime)) {

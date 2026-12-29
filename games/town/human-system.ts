@@ -507,6 +507,138 @@ function countWorkerRoles(entries: readonly LivingResident[]): Record<ResidentRo
 }
 
 /**
+ * Process an illness-caused resident death with the same hooks as old-age
+ * death: grief memories/emotions, estate conservation, widowhood, parent child
+ * lists, home inheritance, worker vacancy succession, stats and a bounded
+ * `resident-died` event (`cause: "illness"`). Returns false when the resident
+ * is already gone. Deterministic and safe to call from the health system.
+ */
+export function handleResidentIllnessDeath(
+  ctx: GameContext,
+  world: World,
+  sim: TownSim,
+  residentId: string,
+): boolean {
+  const worldEid = getWorldEntity(world);
+  const runtime = ensureRuntime(world);
+  const entries = collectResidents(world);
+  const entry = entries.find((e) => e.info.id === residentId);
+  if (entry === undefined || !world.hasEntity(entry.eid)) return false;
+  const byId = new Map<string, LivingResident>();
+  for (const other of entries) {
+    if (other.info.id === residentId) continue;
+    byId.set(other.info.id, other);
+  }
+  const survivingForOccupancy = entries.filter((e) => e.info.id !== residentId);
+  const occupancy = homeOccupancy(survivingForOccupancy);
+  const oldRole = entry.info.role;
+  const oldHome = entry.info.homeId;
+
+  handleResidentDeathHook(world, entry.eid, entry.info, entry.family, ctx.tick);
+  handleResidentEstate(world, entry.eid, entry.info, entry.family);
+
+  if (entry.family.spouseId !== null) {
+    const spouse = byId.get(entry.family.spouseId);
+    if (spouse !== undefined) {
+      writeFamily(world, spouse, {
+        ...spouse.family,
+        spouseId: null,
+        widowed: true,
+        courtshipPartnerId: null,
+        courtshipStartTick: null,
+      });
+    }
+  }
+  for (const parentId of entry.family.parentIds) {
+    const parent = byId.get(parentId);
+    if (parent === undefined) continue;
+    if (!parent.family.childrenIds.includes(entry.info.id)) continue;
+    writeFamily(world, parent, {
+      ...parent.family,
+      childrenIds: parent.family.childrenIds.filter((id) => id !== entry.info.id),
+    });
+  }
+  const hasSurvivingSpouse =
+    entry.family.spouseId !== null && byId.has(entry.family.spouseId);
+  if (!hasSurvivingSpouse) {
+    const adultChildren = entry.family.childrenIds
+      .map((id) => byId.get(id))
+      .filter(
+        (child): child is LivingResident =>
+          child !== undefined &&
+          child.lifecycle.lifeStage === "adult" &&
+          child.info.homeId !== oldHome,
+      )
+      .sort(
+        (a, b) =>
+          b.lifecycle.ageTicks - a.lifecycle.ageTicks || compareResidents(a.info, b.info),
+      );
+    if (adultChildren.length > 0) {
+      for (const child of adultChildren) {
+        const group = collectDependentGroup(child, byId);
+        if (group.length === 0) continue;
+        const targetOcc = occupancy.get(oldHome) ?? 0;
+        if (targetOcc + group.length <= homeCapacity(world, oldHome)) {
+          const oldHomeId = child.info.homeId;
+          moveGroup(world, group, oldHome);
+          occupancy.set(oldHome, targetOcc + group.length);
+          occupancy.set(
+            oldHomeId,
+            Math.max(0, (occupancy.get(oldHomeId) ?? group.length) - group.length),
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  const vacated: Vacancy[] = [];
+  if (isWorkerRole(oldRole)) {
+    vacated.push({
+      role: oldRole,
+      formerId: entry.info.id,
+      formerChildrenIds: [...entry.family.childrenIds],
+    });
+  }
+  world.destroyEntity(entry.eid);
+  byId.delete(entry.info.id);
+  const current = world.getComponent(worldEid, TownStats);
+  if (current) {
+    updateTownStats(world, {
+      residents: Math.max(0, current.residents - 1),
+      residentDeaths: current.residentDeaths + 1,
+      illnessDeaths: current.illnessDeaths + 1,
+    });
+  }
+  emitTownEvent(
+    ctx,
+    runtime,
+    "resident-died",
+    10,
+    `${entry.info.name} died after a severe illness (${residentAgeDays(entry.lifecycle)} days).`,
+    {
+      residentId: entry.info.id,
+      residentName: entry.info.name,
+      cause: "illness",
+      ageDays: Math.floor(entry.lifecycle.ageTicks / TOWN_TICKS_PER_DAY),
+      generation: entry.genome.generation,
+      homeId: oldHome,
+      sex: entry.lifecycle.sex,
+    },
+  );
+
+  const survivors = collectResidents(world);
+  const survivorById = new Map<string, LivingResident>();
+  for (const survivor of survivors) survivorById.set(survivor.info.id, survivor);
+  runJobSuccession(world, sim, survivors, survivorById, [], vacated);
+  const stats = world.getComponent(worldEid, TownStats);
+  if (stats !== undefined && stats.residents !== survivors.length) {
+    updateTownStats(world, { residents: survivors.length });
+  }
+  return true;
+}
+
+/**
  * Daily lifecycle system factory.
  */
 export function createHumanLifecycleSystem(sim: TownSim): System {

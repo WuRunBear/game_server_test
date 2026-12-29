@@ -52,6 +52,13 @@ export const TICKS_PER_GAME_HOUR = TICKS_PER_HOUR;
 export type WeatherKind = "clear" | "overcast" | "rain" | "storm";
 export type TownPhase = "night" | "dawn" | "day" | "dusk";
 
+export type Season = "spring" | "summer" | "autumn" | "winter";
+export const SEASONS: readonly Season[] = ["spring", "summer", "autumn", "winter"];
+/** Days per season (4 seasons = 32-day year; fast enough for short labs). */
+export const SEASON_DAYS = 8;
+export const SEASONS_PER_YEAR = 4;
+export const YEAR_DAYS = SEASON_DAYS * SEASONS_PER_YEAR;
+
 export interface TownClockValue {
   day: number;
   minuteOfDay: number;
@@ -107,17 +114,110 @@ export function clockForTick(tick: number): TownClockValue {
 }
 
 // ---------------------------------------------------------------------------
-// Weather (deterministic schedule)
+// Seasons / calendar (deterministic 32-day year: 4 seasons x 8 days)
+// ---------------------------------------------------------------------------
+
+export function seasonForDay(day: number): Season {
+  const index = Math.floor(((Math.max(1, day) - 1) % YEAR_DAYS) / SEASON_DAYS);
+  return SEASONS[index] ?? "spring";
+}
+
+export function yearForDay(day: number): number {
+  return Math.floor((Math.max(1, day) - 1) / YEAR_DAYS) + 1;
+}
+
+/** 1-based day within the current 8-day season. */
+export function dayOfSeasonForDay(day: number): number {
+  return ((Math.max(1, day) - 1) % SEASON_DAYS) + 1;
+}
+
+/** Draft crop growth multiplier per season (aligned with hazard effects). */
+export const SEASON_CROP_GROWTH: Readonly<Record<Season, number>> = Object.freeze({
+  spring: 1.0,
+  summer: 1.15,
+  autumn: 0.95,
+  winter: 0.5,
+});
+
+/** Daily forage regrowth multiplier per season. */
+export const SEASON_FORAGE_REGROWTH: Readonly<Record<Season, number>> = Object.freeze({
+  spring: 1.1,
+  summer: 1.05,
+  autumn: 0.9,
+  winter: 0.5,
+});
+
+export const SEASON_BASE_TEMPERATURE: Readonly<Record<Season, number>> = Object.freeze({
+  spring: 16,
+  summer: 28,
+  autumn: 14,
+  winter: 2,
+});
+
+export type TemperatureBand =
+  | "freezing"
+  | "cold"
+  | "cool"
+  | "mild"
+  | "warm"
+  | "hot"
+  | "scorching";
+export const TEMPERATURE_BANDS: readonly TemperatureBand[] = [
+  "freezing",
+  "cold",
+  "cool",
+  "mild",
+  "warm",
+  "hot",
+  "scorching",
+];
+
+export function temperatureBandFor(temperature: number): TemperatureBand {
+  if (temperature <= -5) return "freezing";
+  if (temperature <= 5) return "cold";
+  if (temperature <= 14) return "cool";
+  if (temperature <= 22) return "mild";
+  if (temperature <= 29) return "warm";
+  if (temperature <= 36) return "hot";
+  return "scorching";
+}
+
+// ---------------------------------------------------------------------------
+// Weather (deterministic schedule, seasonal weights)
 // ---------------------------------------------------------------------------
 
 export const WEATHER_SEGMENT_TICKS = 300; // 3 in-game hours
 export const WEATHER_KINDS: readonly WeatherKind[] = ["clear", "overcast", "rain", "storm"];
+/** Base weights (also spring weights) preserve the original day-1 schedule. */
 export const WEATHER_WEIGHTS: ReadonlyArray<readonly [WeatherKind, number]> = [
   ["clear", 0.47],
   ["overcast", 0.25],
   ["rain", 0.18],
   ["storm", 0.1],
 ];
+export const SEASON_WEATHER_WEIGHTS: Readonly<
+  Record<Season, ReadonlyArray<readonly [WeatherKind, number]>>
+> = Object.freeze({
+  spring: WEATHER_WEIGHTS,
+  summer: [
+    ["clear", 0.54],
+    ["overcast", 0.16],
+    ["rain", 0.12],
+    ["storm", 0.18],
+  ],
+  autumn: [
+    ["clear", 0.42],
+    ["overcast", 0.26],
+    ["rain", 0.22],
+    ["storm", 0.1],
+  ],
+  winter: [
+    ["clear", 0.34],
+    ["overcast", 0.3],
+    ["rain", 0.14],
+    ["storm", 0.22],
+  ],
+});
 
 export function isBadWeather(kind: WeatherKind): boolean {
   return kind === "rain" || kind === "storm";
@@ -126,19 +226,258 @@ export function isBadWeather(kind: WeatherKind): boolean {
 /**
  * Pure deterministic weather for a tick. The first segment of day 1 is always
  * clear; later 300-tick segments pick a kind by weighted hash of
- * (seed, segment).
+ * (seed, segment) using the current season's distribution.
  */
 export function weatherForTick(tick: number, seed: number): WeatherKind {
   if (tick < WEATHER_SEGMENT_TICKS) return "clear";
   const segment = Math.floor(tick / WEATHER_SEGMENT_TICKS);
   const roll = hash32(seed ^ 0x5eed, segment, 17) / 4294967296;
+  const weights = SEASON_WEATHER_WEIGHTS[seasonForDay(dayForTick(tick))];
   let cumulative = 0;
-  for (const [kind, weight] of WEATHER_WEIGHTS) {
+  for (const [kind, weight] of weights) {
     cumulative += weight;
     if (roll < cumulative) return kind;
   }
   return "clear";
 }
+
+// ---------------------------------------------------------------------------
+// Extreme weather hazards (roadmap 2.4)
+// ---------------------------------------------------------------------------
+
+export type HazardKind = "heatwave" | "drought" | "coldsnap" | "flood";
+export const HAZARD_KINDS: readonly HazardKind[] = ["heatwave", "drought", "coldsnap", "flood"];
+export type SeverityLevel = 1 | 2 | 3;
+export type HazardSeverity = SeverityLevel;
+export const HAZARD_MIN_SEVERITY = 1;
+export const HAZARD_MAX_SEVERITY = 3;
+export const HAZARD_MIN_DURATION_DAYS = 1;
+export const HAZARD_MAX_DURATION_DAYS = 3;
+/** Daily hazard roll runs at 07:00 (after human lifecycle 06:00). */
+export const HAZARD_DAILY_MINUTE = 420;
+/** No hazard can start before day 3 (grace for short tests / fresh worlds). */
+export const HAZARD_GRACE_DAYS = 2;
+/** Minimum hazard-free days between hazard windows. */
+export const HAZARD_COOLDOWN_DAYS = 1;
+
+export interface HazardDef {
+  id: HazardKind;
+  label: string;
+  zh: string;
+  /** Seasons in which the hazard can start (weighted table below). */
+  seasons: readonly Season[];
+  /** Temperature offset per severity point (integer degrees C). */
+  tempOffsetPerSeverity: number;
+  cropHealthLossPerSeverity: number;
+  cropGrowthLossPerSeverity: number;
+  /** Fraction of forage biomass lost per active hazard day per severity. */
+  forageLossPerSeverity: number;
+  /** Multiplier applied to daily forage regrowth while this hazard is active. */
+  forageRegrowthFactor: number;
+  /** Units of perishable market stock lost per active hazard day per severity. */
+  marketSpoilPerSeverity: number;
+}
+
+export const HAZARD_DEFS: Readonly<Record<HazardKind, HazardDef>> = Object.freeze({
+  heatwave: {
+    id: "heatwave",
+    label: "Heatwave",
+    zh: "热浪",
+    seasons: ["summer"],
+    tempOffsetPerSeverity: 7,
+    cropHealthLossPerSeverity: 5,
+    cropGrowthLossPerSeverity: 5,
+    forageLossPerSeverity: 0.02,
+    forageRegrowthFactor: 0.85,
+    marketSpoilPerSeverity: 1,
+  },
+  drought: {
+    id: "drought",
+    label: "Drought",
+    zh: "干旱",
+    seasons: ["summer"],
+    tempOffsetPerSeverity: 5,
+    cropHealthLossPerSeverity: 4,
+    cropGrowthLossPerSeverity: 8,
+    forageLossPerSeverity: 0.05,
+    forageRegrowthFactor: 0.45,
+    marketSpoilPerSeverity: 1,
+  },
+  coldsnap: {
+    id: "coldsnap",
+    label: "Cold Snap",
+    zh: "寒潮",
+    seasons: ["winter"],
+    tempOffsetPerSeverity: -8,
+    cropHealthLossPerSeverity: 6,
+    cropGrowthLossPerSeverity: 16,
+    forageLossPerSeverity: 0.03,
+    forageRegrowthFactor: 0.55,
+    marketSpoilPerSeverity: 0,
+  },
+  flood: {
+    id: "flood",
+    label: "Flood",
+    zh: "洪涝",
+    seasons: ["spring", "autumn"],
+    tempOffsetPerSeverity: -3,
+    cropHealthLossPerSeverity: 12,
+    cropGrowthLossPerSeverity: 18,
+    forageLossPerSeverity: 0.04,
+    forageRegrowthFactor: 0.75,
+    marketSpoilPerSeverity: 2,
+  },
+});
+
+/** Per-season daily hazard probability table: [kind, probability]. */
+export const SEASON_HAZARD_TABLE: Readonly<
+  Record<Season, ReadonlyArray<readonly [HazardKind, number]>>
+> = Object.freeze({
+  spring: [["flood", 0.055]],
+  summer: [
+    ["heatwave", 0.075],
+    ["drought", 0.045],
+  ],
+  autumn: [["flood", 0.06]],
+  winter: [["coldsnap", 0.1]],
+});
+
+/** Perishable market goods spoiled by heat/drought/flood hazards. */
+export const HAZARD_SPOIL_GOODS: readonly string[] = [
+  "vegetables",
+  "eggs",
+  "milk",
+  "fish",
+  "bread",
+  "meal",
+];
+
+export function isHarshEnvironment(
+  weather: WeatherKind,
+  hazard: HazardKind | null,
+  temperatureBand: TemperatureBand,
+): boolean {
+  return (
+    isBadWeather(weather) ||
+    hazard !== null ||
+    temperatureBand === "freezing" ||
+    temperatureBand === "scorching"
+  );
+}
+
+/** Compute the displayed integer temperature and band from deterministic inputs. */
+export function computeTemperature(
+  day: number,
+  weather: WeatherKind,
+  hazard: { kind: HazardKind; severity: number } | null,
+  phase: TownPhase,
+): { temperature: number; temperatureBand: TemperatureBand } {
+  const season = seasonForDay(day);
+  let temperature = SEASON_BASE_TEMPERATURE[season];
+  if (weather === "clear") temperature += 2;
+  else if (weather === "overcast") temperature -= 1;
+  else if (weather === "rain") temperature -= 3;
+  else if (weather === "storm") temperature -= 5;
+  if (phase === "night") temperature -= 4;
+  else if (phase === "day") temperature += 2;
+  if (hazard !== null) {
+    temperature += HAZARD_DEFS[hazard.kind].tempOffsetPerSeverity * hazard.severity;
+  }
+  temperature = Math.max(-20, Math.min(45, Math.round(temperature)));
+  return { temperature, temperatureBand: temperatureBandFor(temperature) };
+}
+
+// ---------------------------------------------------------------------------
+// Health / illness & clinic (roadmap 2.4)
+// ---------------------------------------------------------------------------
+
+export type IllnessKind = "cold" | "flu" | "heatstroke" | "foodborne" | "injury";
+export const ILLNESS_KINDS: readonly IllnessKind[] = [
+  "cold",
+  "flu",
+  "heatstroke",
+  "foodborne",
+  "injury",
+];
+
+export interface IllnessDef {
+  id: IllnessKind;
+  label: string;
+  zh: string;
+  /** Base symptomatic days at severity 1. */
+  baseDurationDays: number;
+}
+
+export const ILLNESS_DEFS: Readonly<Record<IllnessKind, IllnessDef>> = Object.freeze({
+  cold: { id: "cold", label: "Cold", zh: "感冒", baseDurationDays: 2 },
+  flu: { id: "flu", label: "Flu", zh: "流感", baseDurationDays: 3 },
+  heatstroke: { id: "heatstroke", label: "Heatstroke", zh: "中暑", baseDurationDays: 1 },
+  foodborne: { id: "foodborne", label: "Foodborne Illness", zh: "肠胃炎", baseDurationDays: 1 },
+  injury: { id: "injury", label: "Injury", zh: "外伤", baseDurationDays: 2 },
+});
+
+export const HEALTH_MIN = 1;
+export const HEALTH_MAX = 100;
+export const HEALTH_INITIAL = 100;
+export const HEALTH_DAILY_MINUTE = 420; // 07:00
+export const HEALTH_GRACE_DAYS = 2;
+export const HEALTH_DAILY_BASE_RISK = 0.0045;
+/** At most this fraction of living residents may be sick from new onsets. */
+export const HEALTH_MAX_SICK_FRACTION = 0.18;
+/** At most ceil(living * fraction) new onsets per day (min 1). */
+export const HEALTH_MAX_NEW_ONSETS_FRACTION = 0.06;
+export const HEALTH_INITIAL_IMMUNITY_MIN = 40;
+export const HEALTH_INITIAL_IMMUNITY_MAX = 55;
+export const HEALTH_RECOVERY_IMMUNITY_BOOST = 25;
+export const HEALTH_IMMUNITY_DECAY_FLOOR = 35;
+export const CLINIC_DAILY_CAPACITY = 3;
+export const CLINIC_TREATMENT_FEE = 2;
+export const CLINIC_TREATMENT_REDUCTION_DAYS = 1;
+
+// ---------------------------------------------------------------------------
+// Security / guard incidents (roadmap 2.4)
+// ---------------------------------------------------------------------------
+
+export type IncidentKind = "theft" | "dispute" | "accident" | "predator_sighting";
+export const INCIDENT_KINDS: readonly IncidentKind[] = [
+  "theft",
+  "dispute",
+  "accident",
+  "predator_sighting",
+];
+
+export interface IncidentDef {
+  id: IncidentKind;
+  label: string;
+  zh: string;
+  /** Base contribution to the daily incident roll weight. */
+  weight: number;
+}
+
+export const INCIDENT_DEFS: Readonly<Record<IncidentKind, IncidentDef>> = Object.freeze({
+  theft: { id: "theft", label: "Theft", zh: "盗窃", weight: 1 },
+  dispute: { id: "dispute", label: "Dispute", zh: "纠纷", weight: 1.1 },
+  accident: { id: "accident", label: "Accident", zh: "意外", weight: 0.8 },
+  predator_sighting: { id: "predator_sighting", label: "Predator Sighting", zh: "野兽出没", weight: 0.6 },
+});
+
+export const SECURITY_INITIAL_LEVEL = 70;
+export const SECURITY_INCIDENT_MINUTE = 1080; // 18:00, while the day guard shift is active
+export const SECURITY_GRACE_DAYS = 2;
+export const SECURITY_COOLDOWN_DAYS = 4;
+export const SECURITY_RESPONSE_TICKS = 60; // ~36 game minutes
+export const SECURITY_BASE_INCIDENT_CHANCE = 0.16;
+export const SECURITY_MAX_THEFT_LOSS = 3;
+export const SECURITY_MAX_INJURY_HEALTH_LOSS = 8;
+export const SECURITY_INCIDENT_PLACES: readonly string[] = [
+  "market",
+  "tavern",
+  "shop",
+  "plaza",
+  "bakery",
+  "farm-field",
+  "orchard",
+];
 
 // ---------------------------------------------------------------------------
 // Shared gameplay enums
@@ -1452,7 +1791,12 @@ export type MemoryKind =
   | "wedding"
   | "birth"
   | "death"
-  | "milestone";
+  | "milestone"
+  | "illness"
+  | "recovery"
+  | "clinic"
+  | "hazard"
+  | "incident";
 
 export const MEMORY_KINDS: readonly MemoryKind[] = [
   "social",
@@ -1467,6 +1811,11 @@ export const MEMORY_KINDS: readonly MemoryKind[] = [
   "birth",
   "death",
   "milestone",
+  "illness",
+  "recovery",
+  "clinic",
+  "hazard",
+  "incident",
 ];
 
 export type RelationshipKind =
@@ -3260,6 +3609,44 @@ export function buildTownContentPayload(
     animalPreferenceRests: [...ANIMAL_REST_PREFERENCES],
     animalActivityCycles: [...ANIMAL_ACTIVITY_CYCLES],
     weatherKinds: [...WEATHER_KINDS],
+    seasons: SEASONS.map((id) => ({
+      id,
+      days: SEASON_DAYS,
+      baseTemperature: SEASON_BASE_TEMPERATURE[id],
+      weatherWeights: SEASON_WEATHER_WEIGHTS[id].map(([kind, weight]) => ({ kind, weight })),
+      hazardWeights: SEASON_HAZARD_TABLE[id].map(([kind, weight]) => ({ kind, weight })),
+      cropGrowth: SEASON_CROP_GROWTH[id],
+      forageRegrowth: SEASON_FORAGE_REGROWTH[id],
+    })),
+    calendar: {
+      daysPerSeason: SEASON_DAYS,
+      seasonsPerYear: SEASONS_PER_YEAR,
+      yearDays: YEAR_DAYS,
+    },
+    hazards: HAZARD_KINDS.map((id) => ({
+      ...HAZARD_DEFS[id],
+      seasons: [...HAZARD_DEFS[id].seasons],
+    })),
+    temperatureBands: [...TEMPERATURE_BANDS],
+    illnesses: ILLNESS_KINDS.map((id) => ({ ...ILLNESS_DEFS[id] })),
+    incidents: INCIDENT_KINDS.map((id) => ({ ...INCIDENT_DEFS[id] })),
+    health: {
+      min: HEALTH_MIN,
+      max: HEALTH_MAX,
+      initial: HEALTH_INITIAL,
+      dailyMinute: HEALTH_DAILY_MINUTE,
+      dailyBaseRisk: HEALTH_DAILY_BASE_RISK,
+      maxSickFraction: HEALTH_MAX_SICK_FRACTION,
+      clinicDailyCapacity: CLINIC_DAILY_CAPACITY,
+      clinicTreatmentFee: CLINIC_TREATMENT_FEE,
+    },
+    security: {
+      initialLevel: SECURITY_INITIAL_LEVEL,
+      incidentMinute: SECURITY_INCIDENT_MINUTE,
+      cooldownDays: SECURITY_COOLDOWN_DAYS,
+      responseTicks: SECURITY_RESPONSE_TICKS,
+      baseIncidentChance: SECURITY_BASE_INCIDENT_CHANCE,
+    },
     goods: GOOD_IDS.map((id) => ({ ...GOOD_DEFS[id] })),
     crops: CROP_KINDS.map((id) => ({ ...CROP_DEFS[id] })),
     privateWorkplaces: [...PRIVATE_WORKPLACES],

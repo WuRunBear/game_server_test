@@ -455,6 +455,19 @@ describe("town-sim headless simulation lab", () => {
     expect(summary.invariants.invalidSkills).toBe(0);
     expect(summary.invariants.invalidEconomy).toBe(0);
     expect(summary.invariants.invalidCrops).toBe(0);
+    expect(summary.invariants.invalidHazards).toBe(0);
+    expect(summary.invariants.invalidHealth).toBe(0);
+    expect(summary.invariants.invalidSecurity).toBe(0);
+    expect(summary.environment.season).toBe("spring");
+    expect(summary.environment.year).toBe(1);
+    expect(typeof summary.environment.temperatureBand).toBe("string");
+    expect(summary.health.avgHealth).toBeGreaterThan(0);
+    expect(summary.health.incubating).toBeGreaterThanOrEqual(0);
+    expect(summary.security.level).toBeGreaterThanOrEqual(0);
+    expect(summary.security.incidents).toBeGreaterThanOrEqual(0);
+    expect(day.environment.season).toBe("spring");
+    expect(day.health.sick).toBeGreaterThanOrEqual(0);
+    expect(day.security.activeIncident === null || typeof day.security.activeIncident === "object").toBe(true);
     expect(summary.economy.conserved).toBe(true);
     expect(summary.economy.moneySupply).toBeGreaterThan(0);
     expect(summary.economy.crops.plots).toBe(16);
@@ -533,6 +546,19 @@ describe("town-sim headless simulation lab", () => {
       expect(sample.needsAvg.hunger).toBeLessThanOrEqual(100);
       expect(sample.brainCounts.bt + sample.brainCounts.ai).toBe(10);
       expect(sample.msPerTick).toBeGreaterThanOrEqual(0);
+      expect(sample.season).toBe(sample.environment.season);
+      expect(sample.year).toBeGreaterThanOrEqual(1);
+      expect(sample.dayOfSeason).toBeGreaterThanOrEqual(1);
+      expect(sample.dayOfSeason).toBeLessThanOrEqual(8);
+      expect(sample.temperature).toBeGreaterThanOrEqual(-20);
+      expect(sample.temperature).toBeLessThanOrEqual(45);
+      expect(typeof sample.temperatureBand).toBe("string");
+      expect(sample.healthAvg).toBeGreaterThanOrEqual(1);
+      expect(sample.healthAvg).toBeLessThanOrEqual(100);
+      expect(sample.sickCount).toBeGreaterThanOrEqual(0);
+      expect(sample.securityLevel).toBeGreaterThanOrEqual(0);
+      expect(sample.health).toBeDefined();
+      expect(sample.security).toBeDefined();
       expect(sample.forage.totalBiomass).toBeGreaterThanOrEqual(0);
       expect(sample.residentTemperamentAvg.fearfulness).toBeGreaterThanOrEqual(0);
       expect(sample.society.memories.capacity).toBe(MEMORY_MAX_ENTRIES);
@@ -566,6 +592,12 @@ describe("town-sim headless simulation lab", () => {
         expect(resident.socialSkill).toBeGreaterThanOrEqual(0);
         expect(resident.wallet).toBeGreaterThanOrEqual(0);
         expect(Number.isInteger(resident.wallet)).toBe(true);
+        expect(resident.health).toBeGreaterThanOrEqual(1);
+        expect(resident.health).toBeLessThanOrEqual(100);
+        expect(resident.immunity).toBeGreaterThanOrEqual(0);
+        expect(resident.immunity).toBeLessThanOrEqual(100);
+        expect(typeof resident.symptomatic).toBe("boolean");
+        expect(resident.illnessKind === null || typeof resident.illnessKind === "string").toBe(true);
         expect(["bt", "ai"]).toContain(resident.brain);
         expect(resident.needs.hunger).toBeGreaterThanOrEqual(0);
         expect(resident.needs.hunger).toBeLessThanOrEqual(100);
@@ -631,6 +663,12 @@ describe("town-sim headless simulation lab", () => {
     expect(summaryText).toContain("society relationships:");
     expect(summaryText).toContain("society skills:");
     expect(formatDayLine(day)).toContain("society[");
+    expect(formatDayLine(day)).toContain("env[season=");
+    expect(formatDayLine(day)).toContain("health[avg=");
+    expect(formatDayLine(day)).toContain("security[level=");
+    expect(summaryText).toContain("environment:");
+    expect(summaryText).toContain("health:");
+    expect(summaryText).toContain("security:");
   }, 20000);
 
   it("writes a final sample when sampleEvery does not divide the day and supports zero animals", () => {

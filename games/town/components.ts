@@ -34,6 +34,12 @@ import type {
   SkillId,
   TownPhase,
   WeatherKind,
+  HazardKind,
+  HazardSeverity,
+  IllnessKind,
+  IncidentKind,
+  Season,
+  TemperatureBand,
 } from "./content.js";
 
 export interface ResidentInfoComponent {
@@ -543,6 +549,114 @@ export interface TownWeatherComponent {
   kind: WeatherKind;
 }
 
+/** One active seasonal hazard window (persisted in TownHazards). */
+export interface ActiveHazard {
+  kind: HazardKind;
+  severity: HazardSeverity;
+  /** 1-based simulated day the hazard starts. */
+  startDay: number;
+  /** Last simulated day the hazard is active (inclusive). */
+  endDay: number;
+}
+
+/** Persisted/replicated season, temperature band and active hazard singleton. */
+export interface TownHazardsComponent {
+  season: Season;
+  year: number;
+  /** 1-based day inside the 8-day season. */
+  dayOfSeason: number;
+  /** Representative integer temperature in degrees C (-20..45). */
+  temperature: number;
+  temperatureBand: TemperatureBand;
+  activeHazard: ActiveHazard | null;
+  /** Day the most recent hazard started (0 = none yet). */
+  lastHazardDay: number;
+  /** Last day a hazard ended (0 = none yet); used for cooldown. */
+  lastHazardEndDay: number;
+  /** Last simulated day whose hazard daily roll/stress pass ran. */
+  lastDailyDay: number;
+}
+
+/** One active/recent illness episode on a resident (bounded fields only). */
+export interface ResidentIllness {
+  kind: IllnessKind;
+  severity: HazardSeverity;
+  /** Simulated day the illness was contracted/exposed. */
+  startDay: number;
+  /** First simulated day symptoms/contagiousness apply (startDay or startDay+1). */
+  symptomDay: number;
+  /** Expected recovery day (inclusive end of symptomatic period). */
+  endDay: number;
+  /** True once a doctor treated this episode at the clinic. */
+  treated: boolean;
+  /** Day of treatment (0 when untreated). */
+  treatmentDay: number;
+}
+
+/** Persisted/replicated per-resident health, immunity and illness state. */
+export interface ResidentHealthComponent {
+  /** General condition 1..100. */
+  health: number;
+  /** Resistance 0..100 (raised by recovery, slowly decays toward ~35). */
+  immunity: number;
+  illness: ResidentIllness | null;
+  /** Last simulated day whose daily health pass ran. */
+  lastCheckDay: number;
+  /** Last day a clinic visit treated this resident. */
+  lastClinicDay: number;
+}
+
+/** Persisted/replicated town health bookkeeping singleton. */
+export interface TownHealthComponent {
+  /** Last simulated day whose daily health pass completed. */
+  lastDailyDay: number;
+  /** Last day with one or more new illness onsets (0 = none). */
+  lastOnsetDay: number;
+}
+
+export type IncidentStatus = "pending" | "resolved" | "prevented" | "unresolved";
+
+/** One security incident (bounded state; persisted in active/last incident). */
+export interface SecurityIncident {
+  id: string;
+  kind: IncidentKind;
+  day: number;
+  placeId: string;
+  severity: HazardSeverity;
+  status: IncidentStatus;
+  /** Primary resident involved (victim/participant), or null if none. */
+  victimId: string | null;
+  /** Secondary resident for disputes, or null. */
+  otherId: string | null;
+  /** Guard who responded/resolved, or null when prevented at patrol level. */
+  responderId: string | null;
+  reportedTick: number;
+  /** Tick at which the guard response resolves (reportedTick + responseTicks). */
+  resolveTick: number;
+  resolvedTick: number | null;
+  /** Coins permanently lost in an unresolved theft (0 otherwise). */
+  lossCoins: number;
+  /** Health lost by injured residents (0 otherwise). */
+  injuryHealthLoss: number;
+}
+
+/** Persisted/replicated security state singleton (patrol/trust/active incident). */
+export interface TownSecurityComponent {
+  /** Last simulated day whose daily incident roll ran. */
+  lastDailyDay: number;
+  /** Town safety/trust level 0..100. */
+  securityLevel: number;
+  /** Pending incident awaiting guard response (null when none). */
+  activeIncident: SecurityIncident | null;
+  /** Most recent resolved/prevented/unresolved incident (for UI/trace). */
+  lastIncident: SecurityIncident | null;
+  lastIncidentDay: number;
+  /** Earliest simulated day a new incident may start. */
+  cooldownUntilDay: number;
+  /** Cumulative guard patrol responses/resolutions (persisted bookkeeping). */
+  patrols: number;
+}
+
 export interface TownStatsComponent {
   residents: number;
   wildlife: number;
@@ -635,6 +749,26 @@ export interface TownStatsComponent {
   visitorCoinsSpent: number;
   /** Cumulative coins earned by visitors (sales + quest rewards). */
   visitorCoinsEarned: number;
+  /** Hazard windows started (roadmap 2.4). */
+  hazards: number;
+  /** Simulated hazard-active days elapsed (one increment per active hazard day). */
+  hazardDays: number;
+  /** New resident illness onsets. */
+  illnesses: number;
+  /** Residents who recovered from an illness episode. */
+  recoveries: number;
+  /** Resident deaths caused by illness. */
+  illnessDeaths: number;
+  /** Clinic treatments performed by doctors. */
+  clinicVisits: number;
+  /** Security incidents generated (including prevented). */
+  incidents: number;
+  /** Incidents resolved or prevented by guards. */
+  incidentsResolved: number;
+  /** Incidents prevented by guard patrols/coverage before escalation. */
+  incidentsPrevented: number;
+  /** Cumulative guard patrol/resolution responses. */
+  patrols: number;
 }
 
 export interface TownAIStatsComponent {
@@ -786,6 +920,26 @@ export const TownWeather = defineComponent<TownWeatherComponent>("TownWeather", 
   persist: true,
 });
 
+export const TownHazards = defineComponent<TownHazardsComponent>("TownHazards", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentHealth = defineComponent<ResidentHealthComponent>("ResidentHealth", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownHealth = defineComponent<TownHealthComponent>("TownHealth", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownSecurity = defineComponent<TownSecurityComponent>("TownSecurity", {
+  replicated: true,
+  persist: true,
+});
+
 export const TownStats = defineComponent<TownStatsComponent>("TownStats", {
   replicated: true,
   persist: true,
@@ -851,6 +1005,7 @@ export const ALL_TOWN_COMPONENTS = [
   ResidentInfo,
   ResidentState,
   ResidentNeeds,
+  ResidentHealth,
   ResidentPreferences,
   ResidentDirective,
   ResidentMotion,
@@ -882,6 +1037,9 @@ export const ALL_TOWN_COMPONENTS = [
   Emotions,
   TownClock,
   TownWeather,
+  TownHazards,
+  TownHealth,
+  TownSecurity,
   TownStats,
   TownAIStats,
   TownRuntime,

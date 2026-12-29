@@ -21,6 +21,7 @@ import {
   Emotions,
   ResidentDirective,
   ResidentGenome,
+  ResidentHealth,
   ResidentInfo,
   ResidentMemory,
   ResidentNeeds,
@@ -30,6 +31,7 @@ import {
   ResidentState,
   TownClock,
   TownForage,
+  TownHazards,
   TownInteriors,
   TownStats,
   TownWeather,
@@ -37,11 +39,13 @@ import {
   VisitorIntent,
   type AnimalGenomeComponent,
   type AnimalInfoComponent,
+  type ActiveHazard,
   type AnimalLifecycleComponent,
   type AnimalMotionComponent,
   type AnimalPreferencesComponent,
   type AnimalStateComponent,
   type EmotionsComponent,
+  type ResidentHealthComponent,
   type ResidentInfoComponent,
   type ResidentMemoryComponent,
   type ResidentMotionComponent,
@@ -69,6 +73,7 @@ import {
   HOME_SLEEP_ENERGY_COMFORT_BONUS,
   PUBLIC_CLEAN_HYGIENE_BONUS,
   FLEE_DURATION_TICKS,
+  HAZARD_DEFS,
   HUNT_CHECK_INTERVAL,
   HUNT_EAT_TICKS,
   MAX_TOWN_EVENTS_PER_TICK,
@@ -76,6 +81,7 @@ import {
   RESIDENT_JOY_BOOST_THRESHOLD,
   RESIDENT_STEP,
   RESTING_ENERGY_BONUS,
+  SEASON_FORAGE_REGROWTH,
   SLEEP_RATES,
   SOCIALIZING_SOCIAL_BONUS,
   SOCIAL_COMPANY_BONUS,
@@ -91,9 +97,12 @@ import {
   initialAnimalBehavior,
   isBadWeather,
   isSocialVenuePlace,
+  seasonForDay,
   weatherForTick,
   type AnimalBehavior,
   type AnimalSpecies,
+  type HazardKind,
+  type TemperatureBand,
   type WeatherKind,
 } from "./content.js";
 import {
@@ -208,6 +217,9 @@ import {
 import { createHumanLifecycleSystem } from "./human-system.js";
 import { createEconomySystem } from "./economy.js";
 import { createInteriorsSystem, type ResidentInteriorContext } from "./interiors.js";
+import { createHazardsSystem } from "./hazards.js";
+import { createHealthSystem, hasLivingDoctor, isSymptomatic } from "./health.js";
+import { createSecuritySystem } from "./security.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -276,7 +288,13 @@ export function createEcologySystem(sim: TownSim): System {
     }
     if (clock.day > forage.lastRegrowthDay) {
       const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
-      forage = regrowForageForDay(forage, clock.day, weather);
+      const hazards = world.getComponent(worldEid, TownHazards);
+      const seasonFactor = SEASON_FORAGE_REGROWTH[seasonForDay(clock.day)];
+      const hazardFactor =
+        hazards?.activeHazard != null
+          ? HAZARD_DEFS[hazards.activeHazard.kind].forageRegrowthFactor
+          : 1;
+      forage = regrowForageForDay(forage, clock.day, weather, seasonFactor, hazardFactor);
       world.setComponent(worldEid, TownForage, forage);
     }
   };
@@ -310,17 +328,61 @@ function updateNeeds(
   emotions: EmotionsComponent,
   metabolismPhenotype: number = 0.5,
   interior: ResidentInteriorContext | null = null,
+  environment: {
+    temperatureBand?: TemperatureBand;
+    hazardKind?: HazardKind | null;
+    illnessSeverity?: number;
+    illnessTreated?: boolean;
+  } | null = null,
 ): ResidentNeedsComponent {
   const sleeping = activity === "sleeping";
   const metabolismScale = 0.9 + 0.2 * clamp(metabolismPhenotype, 0, 1);
   const hungerRate = (sleeping ? SLEEP_RATES.hunger : NEED_RATES.hunger) * metabolismScale;
-  const thirstRate = (sleeping ? SLEEP_RATES.thirst : NEED_RATES.thirst) * metabolismScale;
+  let thirstRate = (sleeping ? SLEEP_RATES.thirst : NEED_RATES.thirst) * metabolismScale;
   let energyRate = (sleeping ? SLEEP_RATES.energy : NEED_RATES.energy) * metabolismScale;
   const socialRate = sleeping ? SLEEP_RATES.social : NEED_RATES.social;
   let hygieneRate = sleeping ? SLEEP_RATES.hygiene : NEED_RATES.hygiene;
   if (!sleeping && activity === "resting") energyRate += RESTING_ENERGY_BONUS;
   if (!sleeping && emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) energyRate += 0.008;
   if (!sleeping && emotions.sadness >= 60) energyRate -= 0.006;
+  // Seasonal temperature and extreme-weather exposure (home/public comfort
+  // and insulation mitigate indoor penalties; outdoors is harsher).
+  const band = environment?.temperatureBand ?? "mild";
+  const hazardKind = environment?.hazardKind ?? null;
+  const effectiveIndoor = indoor;
+  const atHome = interior !== null && interior.atHome;
+  const comfortMitigation =
+    interior === null ? 0 : atHome ? clamp(interior.homeComfort, 0, 100) / 100 : 0.35;
+  const coldOutdoor = band === "freezing" ? 1 : band === "cold" ? 0.5 : 0;
+  if (coldOutdoor > 0) {
+    const exposure = effectiveIndoor ? 1 - 0.65 * comfortMitigation : 1;
+    if (!sleeping) energyRate -= 0.05 * coldOutdoor * exposure;
+    if (hazardKind === "coldsnap") {
+      energyRate -= (sleeping ? 0.008 : 0.02) * exposure;
+      hygieneRate -= 0.002 * exposure;
+    }
+  }
+  const heat = band === "scorching" ? 1 : band === "hot" ? 0.5 : band === "warm" ? 0.2 : 0;
+  if (heat > 0) {
+    const exposure = effectiveIndoor ? 1 - 0.5 * comfortMitigation : 1;
+    thirstRate -= 0.035 * heat * exposure;
+    if (!sleeping) energyRate -= 0.01 * heat * exposure;
+  }
+  if (hazardKind === "heatwave" || hazardKind === "drought") {
+    const exposure = effectiveIndoor ? 0.5 - 0.25 * comfortMitigation : 1;
+    thirstRate -= 0.02 * exposure;
+    if (!sleeping) energyRate -= 0.004 * exposure;
+  }
+  if (hazardKind === "flood") {
+    hygieneRate -= effectiveIndoor ? 0.001 : 0.006;
+  }
+  // Illness symptoms deplete energy and slow overnight recovery.
+  const illnessSeverity = Math.max(0, environment?.illnessSeverity ?? 0);
+  if (illnessSeverity > 0) {
+    const treatedFactor = environment?.illnessTreated === true ? 0.5 : 1;
+    energyRate -= (sleeping ? 0.015 : 0.008) * illnessSeverity * treatedFactor;
+    if (!sleeping) hygieneRate -= 0.003 * illnessSeverity;
+  }
   // Interior comfort: homes boost sleep/rest energy recovery and slow hygiene
   // decay; public interiors give minor cleanliness hygiene comfort, and the
   // clinic supports recovery while resting/sleeping.
@@ -615,6 +677,10 @@ export function createResidentSystem(sim: TownSim): System {
     const runtime = ensureRuntime(world);
     const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(ctx.tick);
     const weatherKind = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
+    const hazardsComponent = world.getComponent(worldEid, TownHazards);
+    const activeHazard: ActiveHazard | null = hazardsComponent?.activeHazard ?? null;
+    const temperatureBand: TemperatureBand = hazardsComponent?.temperatureBand ?? "mild";
+    const clinicAvailable = hasLivingDoctor(world);
 
     // Awake residents sharing a place (home/tavern/library/plaza/etc.):
     // occupancy drives co-location/company bonuses; residentById lets the
@@ -664,6 +730,12 @@ export function createResidentSystem(sim: TownSim): System {
       const memory = world.getComponent(eid, ResidentMemory) ?? null;
       const relationships = world.getComponent(eid, ResidentRelationships) ?? null;
       const skills = world.getComponent(eid, ResidentSkills) ?? null;
+      const health: ResidentHealthComponent | null = world.getComponent(eid, ResidentHealth) ?? null;
+      const symptomatic = isSymptomatic(health, clock.day);
+      const sickSeverity = symptomatic && health?.illness !== null && health?.illness !== undefined
+        ? health.illness.severity
+        : 0;
+      const sickTreated = health?.illness?.treated === true;
 
       let state = stateBase;
       let directive = world.getComponent(eid, ResidentDirective) ?? null;
@@ -720,6 +792,12 @@ export function createResidentSystem(sim: TownSim): System {
         emotions,
         temperament.metabolism,
         interiorContext,
+        {
+          temperatureBand,
+          hazardKind: activeHazard?.kind ?? null,
+          illnessSeverity: sickSeverity,
+          illnessTreated: sickTreated,
+        },
       );
       const favoriteSocial =
         prefs.favoriteSocialPlace === "home" ? info.homeId : prefs.favoriteSocialPlace;
@@ -779,6 +857,10 @@ export function createResidentSystem(sim: TownSim): System {
         studySkill,
         rivalPresent,
         interior: interiorContext,
+        temperatureBand,
+        hazardKind: activeHazard?.kind ?? null,
+        illnessSeverity: sickSeverity,
+        illnessTreated: sickTreated,
       });
 
       if (motion.busyUntilTick > ctx.tick && motion.busyAction !== null) {
@@ -818,6 +900,10 @@ export function createResidentSystem(sim: TownSim): System {
         minute: clock.minuteOfDay,
         phase: clock.phase,
         weather: weatherKind,
+        hazard: activeHazard,
+        temperatureBand,
+        health,
+        clinicAvailable,
         routine,
       };
 
@@ -2145,9 +2231,12 @@ export function createVisitorSystem(sim: TownSim): System {
 export function createTownSystems(sim: TownSim): readonly System[] {
   return [
     createClockSystem(sim),
+    createHazardsSystem(sim),
     createEcologySystem(sim),
     createHumanLifecycleSystem(sim),
+    createHealthSystem(sim),
     createSocietySystem(sim),
+    createSecuritySystem(sim),
     createResidentSystem(sim),
     createEconomySystem(sim),
     createInteriorsSystem(sim),

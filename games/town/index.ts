@@ -26,8 +26,11 @@ import {
   TownDemography,
   TownEconomy,
   TownForage,
+  TownHazards,
+  TownHealth,
   TownInteriors,
   TownRuntime,
+  TownSecurity,
   TownStats,
   TownWeather,
   VisitorInfo,
@@ -76,6 +79,8 @@ import { createInitialForage } from "./lifecycle.js";
 import { createInitialCrops, createInitialEconomy } from "./economy.js";
 import { createInitialInteriors } from "./interiors.js";
 import { ensureVisitorProfile } from "./interaction.js";
+import { createInitialHazards } from "./hazards.js";
+import { createInitialSecurity } from "./security.js";
 import type { System } from "../../src/game/definition.js";
 
 export * from "./random.js";
@@ -104,6 +109,9 @@ export * from "./offline.js";
 export * from "./economy.js";
 export * from "./interiors.js";
 export * from "./interaction.js";
+export * from "./hazards.js";
+export * from "./health.js";
+export * from "./security.js";
 export * from "./ai.js";
 
 export interface TownGameOptions {
@@ -283,6 +291,9 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
         components: [
           [TownClock, clockForTick(0)],
           [TownWeather, { kind: weatherForTick(0, sim.seed) }],
+          [TownHazards, createInitialHazards(sim.seed)],
+          [TownHealth, { lastDailyDay: 1, lastOnsetDay: 0 }],
+          [TownSecurity, createInitialSecurity(1)],
           [TownForage, createInitialForage(sim.map)],
           [TownEconomy, initialEconomy],
           [TownCrops, initialCrops],

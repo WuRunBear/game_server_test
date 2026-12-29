@@ -19,6 +19,7 @@ import {
   ResidentDirective,
   ResidentFamily,
   ResidentGenome,
+  ResidentHealth,
   ResidentInfo,
   ResidentLifecycle,
   ResidentEconomy,
@@ -46,6 +47,7 @@ import {
   type ResidentFamilyComponent,
   type ResidentGenomeComponent,
   type ResidentEconomyComponent,
+  type ResidentHealthComponent,
   type ResidentInfoComponent,
   type ResidentLifecycleComponent,
   type ResidentMemoryComponent,
@@ -269,6 +271,33 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     visitorQuestsCompleted: 0,
     visitorCoinsSpent: 0,
     visitorCoinsEarned: 0,
+    hazards: 0,
+    hazardDays: 0,
+    illnesses: 0,
+    recoveries: 0,
+    illnessDeaths: 0,
+    clinicVisits: 0,
+    incidents: 0,
+    incidentsResolved: 0,
+    incidentsPrevented: 0,
+    patrols: 0,
+  };
+}
+
+/** Deterministic initial ResidentHealth (fresh spawn / fallback for legacy worlds). */
+export function makeInitialResidentHealth(
+  seed: number,
+  id: string,
+  day: number,
+): ResidentHealthComponent {
+  const h = hashString(id);
+  const immunity = 40 + (hash32(seed, h, 0x4ea1) % 16);
+  return {
+    health: 100,
+    immunity,
+    illness: null,
+    lastCheckDay: Math.max(1, Math.floor(day)),
+    lastClinicDay: 0,
   };
 }
 
@@ -333,7 +362,17 @@ export function updateTownStats(
     next.visitorQuestsAccepted !== current.visitorQuestsAccepted ||
     next.visitorQuestsCompleted !== current.visitorQuestsCompleted ||
     next.visitorCoinsSpent !== current.visitorCoinsSpent ||
-    next.visitorCoinsEarned !== current.visitorCoinsEarned
+    next.visitorCoinsEarned !== current.visitorCoinsEarned ||
+    next.hazards !== current.hazards ||
+    next.hazardDays !== current.hazardDays ||
+    next.illnesses !== current.illnesses ||
+    next.recoveries !== current.recoveries ||
+    next.illnessDeaths !== current.illnessDeaths ||
+    next.clinicVisits !== current.clinicVisits ||
+    next.incidents !== current.incidents ||
+    next.incidentsResolved !== current.incidentsResolved ||
+    next.incidentsPrevented !== current.incidentsPrevented ||
+    next.patrols !== current.patrols
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;
@@ -719,6 +758,7 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
         plan.economy ?? { wallet: 0, workTicksToday: 0, totalEarned: 0, totalSpent: 0 },
       ],
       [ResidentNeeds, { ...INITIAL_NEEDS }],
+      [ResidentHealth, makeInitialResidentHealth(sim.seed, plan.info.id, day)],
       [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences, plan.genome)],
       [
         ResidentState,

@@ -280,17 +280,20 @@ export function cloneForage(forage: TownForageComponent): TownForageComponent {
   return { lastRegrowthDay: forage.lastRegrowthDay, biomes };
 }
 
-/** Daily deterministic regrowth with weather influence; clamped to capacity. */
+/** Daily deterministic regrowth with weather + seasonal/hazard influence; clamped to capacity. */
 export function regrowForageForDay(
   forage: TownForageComponent,
   day: number,
   weather: WeatherKind,
+  seasonFactor = 1,
+  hazardFactor = 1,
 ): TownForageComponent {
   const next = cloneForage(forage);
   const weatherFactor = FORAGE_WEATHER_REGROWTH[weather] ?? 1;
+  const combined = weatherFactor * Math.max(0, seasonFactor) * Math.max(0, hazardFactor);
   for (const biome of FORAGE_BIOMES) {
     const pool = next.biomes[biome];
-    const growth = pool.capacity * FORAGE_REGROWTH_RATE * weatherFactor;
+    const growth = pool.capacity * FORAGE_REGROWTH_RATE * combined;
     pool.biomass = Math.round(Math.min(pool.capacity, pool.biomass + growth) * 1000) / 1000;
   }
   next.lastRegrowthDay = day;

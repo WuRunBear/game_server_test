@@ -24,6 +24,7 @@ import {
   Emotions,
   ResidentDirective,
   ResidentFamily,
+  ResidentHealth,
   ResidentInfo,
   ResidentLifecycle,
   ResidentGenome,
@@ -38,7 +39,9 @@ import {
   TownAIStats,
   TownClock,
   TownEconomy,
+  TownHazards,
   TownInteriors,
+  TownSecurity,
   TownWeather,
   type ResidentInfoComponent,
   type ResidentStateComponent,
@@ -482,6 +485,8 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "  memories/relationships/skills -> prefer places and people with positive memories and trusted friends, avoid rivals and negative-memory places; skilled workers are happier at work and teach/learn faster.",
   "  economy (wallet, householdFood, workplaceStock, prices) -> work shifts to earn wages, buy groceries/meals when affordable, and choose affordable food venues; a town safety net prevents starvation.",
   "  housing/interiors (home tier, comfort, furniture, cleanliness; tavernSeatsFree, clinicBedsFree, schoolDesksFree, shopCountersFree, current indoor cleanliness/occupants) -> comfortable/upgraded homes restore energy and hygiene and lift mood; tavern meals need a free seat and bakery meals a free counter (otherwise choose home); clinic beds aid recovery; avoid dirty/crowded interiors when possible.",
+  "  season/hazards (season, temperatureBand, hazard) -> during heatwave/drought/coldsnap/flood or extreme temperatures seek indoor shelter (shelter/go_to a building) and avoid prolonged outdoor exposure.",
+  "  health (health 0..100, immunity, illnessKind, illnessSeverity, treated, symptomatic) -> when symptomatic rest at home or visit the clinic (clinic provides treatment when staffed); avoid work/outdoor exertion while severely ill.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
   "Target must be a place id listed in validPlaces or a resident's id/name; keep reason under 140 characters.",
 ].join("\n");
@@ -493,6 +498,18 @@ export interface TownAIObservation {
   phase: string;
   weather: string;
   weekday: number;
+  /** Additive season/extreme-weather context (roadmap 2.4). */
+  season: string;
+  year: number;
+  dayOfSeason: number;
+  temperature: number;
+  temperatureBand: string;
+  hazard: {
+    kind: string;
+    severity: number;
+    startDay: number;
+    endDay: number;
+  } | null;
   resident: {
     id: string;
     name: string;
@@ -521,6 +538,14 @@ export interface TownAIObservation {
       social: number;
       hygiene: number;
     };
+    /** Additive health/illness summary (roadmap 2.4). */
+    health: number;
+    immunity: number;
+    ill: boolean;
+    illnessKind: string | null;
+    illnessSeverity: number;
+    illnessTreated: boolean;
+    symptomatic: boolean;
   };
   preferences: {
     favoriteSocialPlace: string;
@@ -623,6 +648,11 @@ export interface TownAIObservation {
       shopCountersFree: number;
     };
   };
+  /** Additive town safety context (roadmap 2.4). */
+  security: {
+    level: number;
+    activeIncident: string | null;
+  };
 }
 
 function formatClockTime(minuteOfDay: number): string {
@@ -647,6 +677,9 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   const worldEid = getWorldEntity(world);
   const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(world.tick);
   const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
+  const hazards = world.getComponent(worldEid, TownHazards);
+  const security = world.getComponent(worldEid, TownSecurity);
+  const residentHealth = world.getComponent(eid, ResidentHealth);
 
   const nearby: Array<{ id: string; name: string; activity: string; dist: number }> = [];
   const nearbyIds = world.queryRadius(transform.space, transform.x, transform.y, 6);
@@ -766,6 +799,20 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
     phase: clock.phase,
     weather,
     weekday: clock.weekday,
+    season: hazards?.season ?? "spring",
+    year: hazards?.year ?? 1,
+    dayOfSeason: hazards?.dayOfSeason ?? 1,
+    temperature: hazards?.temperature ?? 16,
+    temperatureBand: hazards?.temperatureBand ?? "mild",
+    hazard:
+      hazards?.activeHazard != null
+        ? {
+            kind: hazards.activeHazard.kind,
+            severity: hazards.activeHazard.severity,
+            startDay: hazards.activeHazard.startDay,
+            endDay: hazards.activeHazard.endDay,
+          }
+        : null,
     resident: {
       id: info.id,
       name: info.name,
@@ -796,6 +843,16 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
         social: needs.social,
         hygiene: needs.hygiene,
       },
+      health: residentHealth?.health ?? 100,
+      immunity: residentHealth?.immunity ?? 45,
+      ill: residentHealth?.illness != null,
+      illnessKind: residentHealth?.illness?.kind ?? null,
+      illnessSeverity: residentHealth?.illness?.severity ?? 0,
+      illnessTreated: residentHealth?.illness?.treated ?? false,
+      symptomatic:
+        residentHealth?.illness != null &&
+        clock.day >= residentHealth.illness.symptomDay &&
+        clock.day <= residentHealth.illness.endDay,
     },
     preferences: {
       favoriteSocialPlace: prefs.favoriteSocialPlace,
@@ -877,6 +934,10 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
         schoolDesksFree: freeService("school", "desks"),
         shopCountersFree: freeService("shop", "counters"),
       },
+    },
+    security: {
+      level: security?.securityLevel ?? 70,
+      activeIncident: security?.activeIncident?.kind ?? null,
     },
   };
 }
