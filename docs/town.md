@@ -7,10 +7,17 @@ persistence, snapshot/restore, offline catch-up, multi-participant visibility,
 deterministic fixed-tick simulation, A* pathfinding, a behavior-tree NPC brain,
 per-creature deterministic preferences/traits and dynamic basic emotions,
 multi-generation animal genetics (diploid genomes, mutation, lifecycle,
-predation and forage-driven carrying capacity) plus heritable resident
-temperament genomes, an external OpenAI-compatible AI brain bridge, commands,
-events and performance at 50 residents + ~160 expanding animals on a 128×128
-map.
+predation and forage-driven carrying capacity), heritable resident
+temperament genomes with a full human lifecycle (aging, courtship, marriage,
+pregnancy/birth, old-age death, home/job inheritance and succession), bounded
+long-term memory/dynamic relationships/skill growth, an external
+OpenAI-compatible AI brain bridge, commands, events and performance at 50
+residents + ~160 expanding animals on a 128×128 map.
+
+Detailed companions (implementation deep-dives): [docs/town-human-lifecycle.md](town-human-lifecycle.md)
+(human lifecycle, 1.6) and [docs/town-memory-relationships.md](town-memory-relationships.md)
+(memory/relationships/skills, 1.7). This file is the merged, authoritative
+summary; keep the companions in sync for exhaustive formulas/tests.
 
 ## Quick start
 
@@ -33,34 +40,41 @@ pnpm exec vitest run tests/town
 
 `townGame` is the default singleton built once at module load from `TOWN_*`
 env. `createTownGame({ seed, residentCount, wildlifeCount, domesticCount,
-mutationRate })` creates isolated configurations for tests and the headless
-town lab. Snapshots are portable across restarts **only with the same
-configuration (seed/counts/mutationRate)** — configuration is not persisted in
-the snapshot.
+mutationRate, human })` creates isolated configurations for tests and the
+headless town lab (`human` overrides `{ lifespanDays, gestationDays,
+childDays, teenDays, courtshipDays }`). Snapshots are portable across restarts
+**only with the same configuration (seed/counts/mutationRate/human)** —
+configuration is not persisted in the snapshot.
 
 ## Module layout (`games/town/`)
 
 | File | Contents |
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
-| `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE` |
-| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `buildTownContentPayload` |
+| `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
+| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, `buildTownContentPayload` |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics, genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
-| `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`, bounded `mutateAllele`, litter/sex helpers |
+| `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`/`inheritResidentGenome`, bounded `mutateAllele`, litter/sex helpers, `cloneResidentGenome` |
 | `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake, `TownForage` capacity/initial/regrowth/consume helpers |
+| `human-lifecycle.ts` | Pure deterministic human lifecycle helpers/constants: effective lifespan/elder boundary/stage helpers, founder/newborn lifecycle & family, sex/birth helpers, conception chance & litter size, pregnancy creation/clone, newborn naming, close-kin/courtship compatibility, `WORKER_ROLES` |
+| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry |
+| `memory.ts` | Bounded episodic memory helpers/constants: record/consolidate/decay/forget/retrieve/place & person bias/recall emotion tint/AI summary/offline aging |
+| `relationships.ts` | Bounded directed relationship helpers/constants: initial/newborn edges, classification thresholds, encounter quality appraisal, delta/trim, daily decay/prune, dynamic friend/close-friend/rival helpers, offline aging |
+| `skills.ts` | 12 skill ids/`ROLE_PRIMARY_SKILL` mapping, founder/newborn profiles, learning-rate/diminishing-return/practice arithmetic, top skills, offline practice |
+| `social-system.ts` | `createSocietySystem(sim)`: per-tick work/study skill practice (teacher bonus), daily memory/relationship pass & co-working bonds; marriage/birth/death hooks and memory helpers for meals/shelter/favorites/work |
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
-| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; wildlife spawns choose pool tiles matching each animal's favorite biome |
+| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
 | `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` |
 | `helpers.ts` | World singleton/runtime/stats helpers, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
-| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter |
-| `systems.ts` | `createTownSystems`: clock, ecology (forage regrowth), residents, animals (lifecycle/birth/death/forage/predation), visitors |
+| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks) |
+| `systems.ts` | `createTownSystems`: clock, ecology (forage regrowth), human lifecycle, society (memory/relationships/skills), residents, animals (lifecycle/birth/death/forage/predation), visitors |
 | `commands.ts` | `move` and `say` command handlers |
-| `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution |
-| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, `TownAIService` (required User-Agent/session headers) |
-| `index.ts` | `createTownGame`, `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, re-exports |
+| `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging) |
+| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, `TownAIService` (required User-Agent/session headers, dead-assigned pruning) |
+| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, re-exports |
 
 ## Configuration / environment variables
 
@@ -73,7 +87,12 @@ exported for tests). Invalid values throw descriptive errors at startup.
 | `TOWN_RESIDENT_COUNT` | integer `1..200` | `50` | max 200 |
 | `TOWN_WILDLIFE_COUNT` | integer `0..400` | `100` | allocated across deer/rabbit/fox/wolf/bird |
 | `TOWN_DOMESTIC_COUNT` | integer `0..300` | `60` | allocated across dog/cat/cow/sheep/chicken/horse |
-| `TOWN_MUTATION_RATE` | finite `0..1` | `0.05` | per-allele mutation probability for newborn animals (`0` = no mutation; `1` = every allele mutates by 1..`MUTATION_MAX_DELTA`=90, clamped 0..1000) |
+| `TOWN_MUTATION_RATE` | finite `0..1` | `0.05` | per-allele mutation probability for newborn animals and humans (`0` = no mutation; `1` = every allele mutates by 1..`MUTATION_MAX_DELTA`=90, clamped 0..1000) |
+| `TOWN_HUMAN_LIFESPAN_DAYS` | integer `10..200` | `60` | base human lifespan in sim days before genome/hash scaling (effective ~42–80 days at default) |
+| `TOWN_GESTATION_DAYS` | integer `1..30` | `4` | human conception → birth delay in sim days |
+| `TOWN_HUMAN_CHILD_DAYS` | integer `1..30` | `3` | child stage duration (birth → teen) in sim days |
+| `TOWN_HUMAN_TEEN_DAYS` | integer `1..30` | `6` | teen stage duration (teen → adult) in sim days |
+| `TOWN_HUMAN_COURTSHIP_DAYS` | integer `0..30` | `2` | courtship duration before marriage in sim days (`0` = immediate next daily step) |
 | `VIEW_RADIUS` (kernel/main) | number `>= 0` | `192` for town | 192 covers any point of the 128×128 map from any other (max diagonal distance < 180; `Infinity` also works) |
 
 `main.ts` picks `townGame` for `GAME=town` and for `WORLDS=...:<id>:town` (game
@@ -81,8 +100,13 @@ name `town`), and uses `TOWN_DEFAULT_VIEW_RADIUS = 192` as the town default.
 `TOWN_AI_*` env is parsed only when at least one `town` world runs (see AI
 bridge below). `TOWN_*` constants are exported from `games/town/config.ts`
 (`TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`,
-`TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`) and `TOWN_DEFAULTS`,
-`TOWN_DEFAULT_VIEW_RADIUS`, `TOWN_TICKS_PER_DAY` from the index.
+`TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`,
+`TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`,
+`TOWN_HUMAN_COURTSHIP_DAYS`) and `TOWN_DEFAULTS` (incl. `human`),
+`TOWN_DEFAULT_VIEW_RADIUS`, `TOWN_TICKS_PER_DAY` from the index. The same
+human timing options can be overridden per game via
+`createTownGame({ human: { lifespanDays, gestationDays, childDays, teenDays,
+courtshipDays } })`; values are validated in `resolveTownGameOptions`.
 
 Town is run on `space: "default"` (constant `TOWN_SPACE`).
 
@@ -407,7 +431,9 @@ tiles. `north-meadow`, `great-woods`, `old-oak`, `marsh`,
 Sent on every join via `ctx.emitTo(sessionId, "map", buildTownMapPayload(map))`
 (fresh copy per call; **~51.7 KB** / 51,725 JSON bytes for the default
 128×128 map; the first `state` frame including map+content events and all
-entities is **~294 KB**; join map+content event payloads total ~86.2 KB):
+entities was **~294 KB** before the human-lifecycle additions (~310 KB after
+1.6; larger with 1.7 components); join map+content event payloads totaled
+~86.2 KB before 1.7 content metadata):
 
 ```jsonc
 {
@@ -438,23 +464,32 @@ entities is **~294 KB**; join map+content event payloads total ~86.2 KB):
 ```
 
 The `content` event payload (`buildTownContentPayload`, sent to every session on
-join) includes `roles` (17), `residents` (directory with each resident's
-preferences: `favoriteSocialPlace`, `favoriteLeisurePlace`, `favoriteMealVenue`,
+join) includes `roles` (17; each role carries `primarySkill` — one of the 12
+skill ids or `null` for `retiree`), `residents` (join-time directory built from
+the current living roster, falling back to the planned founders if the roster
+is empty, with each resident's preferences:
+`favoriteSocialPlace`, `favoriteLeisurePlace`, `favoriteMealVenue`,
 `favoriteWeather`, `trait`, `friends`, `emotionalSensitivity`), `residentTraits`,
-`mealVenues`, `residentSocialPlaces`, `residentLeisurePlaces`, `emotionKeys`
-(`fear`, `joy`, `anger`, `sadness`, `disgust`), `biomeLabels` (Chinese/English
-labels for every tile/biome code 0..16, e.g. `"11": { name: "deep_forest",
-label: "Deep Forest", zh: "深林" }`), `activities` (13), `goals`, `aiActions`
-(9), `animalSpecies` (11, each with `preferenceBiomes`, `preferenceRests`,
-`activityCycles`, `sociabilityRange`, `prey`, `nocturnalHunter` and `lifecycle`
+`skills` (12 `{id, label, zh}` skill metadata), `memoryKinds` (12), `relationshipKinds`
+(5: `stranger`, `acquaintance`, `friend`, `close_friend`, `rival`), `mealVenues`,
+`residentSocialPlaces`, `residentLeisurePlaces`, `emotionKeys` (`fear`, `joy`,
+`anger`, `sadness`, `disgust`), `biomeLabels` (Chinese/English labels for every
+tile/biome code 0..16, e.g. `"11": { name: "deep_forest", label: "Deep Forest",
+zh: "深林" }`), `activities` (13), `goals`, `aiActions` (9), `animalSpecies` (11,
+each with `preferenceBiomes`, `preferenceRests`, `activityCycles`,
+`sociabilityRange`, `prey`, `nocturnalHunter` and `lifecycle`
 `{maturityTicks, lifespanTicks, gestationTicks, matingCooldownTicks, maxLitter,
 pet, forageBiomes}`), `animalBehaviors`, `animalGeneLoci` (9 gene metadata
 objects `{id,label,zh,effect}`), `residentGeneLoci` (5 metadata objects),
 `forageBiomes` (9), `animalPreferenceBiomes` (13 incl. `deep_forest`, `meadow`,
 `wetland`, `rock`, `orchard`), `animalPreferenceRests`, `animalActivityCycles`,
 `weatherKinds`, `phases`, `places` (51), `counts`, `ticksPerDay` and the
-`commands` catalog. It is **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50
-residents + 18 POIs.
+`commands` catalog. `content.residents` and `counts` reflect the living roster
+and live wildlife/domestic counts at join time (births/deaths after join still
+arrive only via entity state; clients must maintain the live roster from
+entities). The payload was **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50
+residents + 18 POIs before 1.7 added `skills`/`memoryKinds`/`relationshipKinds`
+and `roles[].primarySkill`.
 
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
@@ -466,11 +501,14 @@ residents + 18 POIs.
   `FIRST_NAMES` (40 given names) × `LAST_NAMES` (25 surnames), combined as
   Chinese full names `surname + given` (e.g. `林晓梅`), shuffled with `mulberry32(seed ^
   0x9a11f00d)` (deterministic, same for a seed).
-- **Homes**: 18 homes (`home-01..home-18`). Household distribution:
+- **Homes**: 18 homes (`home-01..home-18`). Founder household distribution:
   `base = floor(count/18)`, `rem = count % 18`; homes `0..rem-1` get `base+1`
   residents, the rest `base` (for 50: 14 homes × 3, 4 homes × 2;
   `household = homeIndex + 1`). Residents spawn at their home door tile and
-  start asleep (`sleeping`/`sleep`, `brain: "bt"`, `indoor: true`).
+  start asleep (`sleeping`/`sleep`, `brain: "bt"`, `indoor: true`). Households
+  are dynamic after founders: marriages merge/move households and births join
+  the mother's home, capped at `HUMAN_HOUSEHOLD_MAX_SIZE = 8` (18 homes → max
+  144 residents); see Human lifecycle below.
 - **Roles** (`ResidentRole`, 17): farmer, baker, fisher, shopkeeper, merchant,
   tavern_keeper, guard, doctor, teacher, carpenter, smith, clerk, tailor,
   stablehand, student, child, retiree. `ROLE_TEMPLATE` is a fixed 50-slot
@@ -478,10 +516,14 @@ residents + 18 POIs.
   tavern_keeper 2, guard 4, doctor 1, teacher 2, carpenter 2, smith 2, clerk 2,
   tailor 1, stablehand 1, student 6, child 5, retiree 6); resident `i` gets
   `ROLE_TEMPLATE[i % 50]` (counts > 50 cycle; counts < 50 take the prefix,
-  which is role-diverse).
+  which is role-diverse). Roles are dynamic after founders: aging promotes
+  child→student, teen→adult worker, adult→retiree, and daily job succession
+  fills vacancies; `ROLE_TEMPLATE` still defines initial role targets.
 - **Age groups**: child (children), teen (students), elder (retirees), adult
   (workers). Movement speed factor child 0.85, teen 0.95, adult 1.0, elder 0.75
   of `RESIDENT_STEP = 0.95` tiles/tick (≈1.58 tiles per game minute at 20 tps).
+  Founders are initialized into the age group matching their role; newborn
+  residents start as `child` at age 0 (see Human lifecycle below).
 - **Workplaces**: `farmer → farm-field`, `fisher → riverbank`, `baker →
   bakery`, `shopkeeper → shop`, `merchant → market`, `tavern_keeper → tavern`,
   `guard → guard-post`, `doctor → clinic`, `teacher → school`, `carpenter →
@@ -531,7 +573,7 @@ buffers (`Math.trunc` carry; reset after restore).
 | hunger | −0.06 | −0.02 | +48 home meal, +55 tavern, +38 bakery, +42 packed lunch, +45 AI eat |
 | thirst | −0.065 | −0.03 | +22 with any meal, +45 drink |
 | energy | −0.055 | +0.11 | +0.25/tick while `resting` |
-| social | −0.028 | −0.005 | active socializing/social-venue shelter +0.14/tick, +0.06 more with company at the same place, +0.03 more with a friend, +0.015 more when joy ≥ 65; awake indoor co-location with other residents (not at work/school) +0.02/tick; social encounter +5 immediately for both participants (+3 extra for a known friend) |
+| social | −0.028 | −0.005 | active socializing/social-venue shelter +0.14/tick, +0.06 more with company at the same place, +0.03 more with a dynamic friend, +0.015 more when joy ≥ 65; awake indoor co-location with other residents (not at work/school) +0.02/tick; social encounter outcome-dependent immediate boost (positive +5 for both, +3 extra for a dynamic friend, +up to 2 social-skill bonus; help +1 more; conflict +1; tense +2; see Memory/relationships) |
 | hygiene | −0.03 | −0.008 | +62 per wash (morning routine or urgent) |
 | energy modifiers | — | — | joy ≥ 65 reduces awake energy decay by 0.008/tick; sadness ≥ 60 increases it by 0.006/tick |
 
@@ -585,7 +627,7 @@ as decision criteria.
 | `favoriteMealVenue` | `"home" \| "tavern" \| "bakery"` | biases dinner/generic-lunch venue (`chooseDinnerVenue`/`chooseGenericLunchVenue`); eating at the favorite venue gives +4 social and a +6 joy nudge |
 | `favoriteWeather` | `clear \| overcast \| rain \| storm` | matching current weather raises joy; disliking rain/storm raises sadness/fear outdoors; boosts matching-weather place weight |
 | `trait` | `socialite \| homebody \| outdoorsy \| diligent` | socialite: social plan saturation 96, +25% social place weight, extra friend joy; homebody: home weight ×3.0, extra home joy; outdoorsy: outdoor place weight ×1.6 and clear/overcast joy; diligent: library/home weight ×1.35, errand chance 0.45 instead of 1/3 |
-| `friends` | 2–4 other resident ids (directed affinity; fewer only when fewer residents exist) | awake friends' current places are added as candidates and boost weight (+1.4 per friend); friend company adds +0.03/tick social while socializing-like; a social encounter with a friend gives +3 extra social to the resident who counts the other as friend and +4 joy instead of +2; friend presence adds joy appraisal; sadness comfort prefers an awake friend's place |
+| `friends` | 2–4 other resident ids for founders (directed affinity; fewer only when fewer residents exist; marriage/birth family links may add more) | static/legacy friendship list: seeds initial `ResidentRelationships` edges and remains the fallback when relationship data is absent. Runtime behavior uses dynamic relationship classifications (friend/close_friend/rival): awake friends' current places are added as candidates and boost weight (+1.4 per friend); friend company adds +0.03/tick social while socializing-like; social encounters with a friend add +3 extra social and +4 joy instead of +2; close friends are preferred for sadness comfort; rivals are avoided |
 | `emotionalSensitivity` | `0.65..1.35` (2 decimals) | scales all emotional appraisal deltas (baseline relaxation is not scaled) |
 
 #### `AnimalPreferences` (replicated, persisted; all 11 species)
@@ -663,6 +705,10 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
 | sleeping | fear −0.02, sadness −0.01 |
 | indoors at home | fear −0.04 |
 | crowded place (≥ 4 other awake residents) | anger +0.025×(extra), disgust +0.018×(extra) |
+| working with role primary skill level s (0..1) | joy +0.02×s, anger −0.008×s (guards also fear −0.006×s) |
+| studying with learning skill level s (0..1) | joy +0.02×s, anger −0.006×s |
+| rival among co-located awake residents | anger +0.025, joy −0.012, fear +0.006 |
+| daily memory recall tint (society daily pass) | top-3 recall weighted valence ≥ 0.25 → joy +1..2; ≤ −0.25 → sadness +1..2; conflict memory age ≤ 2d → anger +1; death memory age ≤ 2d → sadness +1 (bounded ≤ 2/axis) |
 | trait colouring | outdoorsy clear/overcast outdoor joy +0.015; diligent working/studying joy +0.01; socialite socializing with company joy +0.01 |
 
 **Animal appraisal inputs**
@@ -694,8 +740,8 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
     leisure places (home/library/pond) and avoids crowded/plaza/market/tavern
     candidates via place weights.
   - **Sadness ≥ 60** → comfort branch before planned socializing: visits an
-    awake friend's place if available, otherwise favorite leisure place (or
-    home in the 90 min before bed).
+    awake close friend's place (dynamic `close_friend`; fallback to favorite
+    leisure place or home in the 90 min before bed).
   - **Joy ≥ 65** → planned socializing continues up to social 98 (+2 threshold,
     socialite 96+2), adds +0.015 social/tick while socializing-like and slows
     awake energy decay by 0.008/tick.
@@ -805,23 +851,25 @@ residents, driven by per-tick context):
     students after shift/school from max(15:00, end+5) to 17:30; off-day/
     retirees 10:00–16:00/10:30–16:00; children never). Skipped when anger ≥ 65.
     Picks shop/market/bakery/tailor by hash; `shopping` 20 ticks at the door.
-14. **Sadness comfort** (sadness ≥ 60): visit an awake friend's current place
-    if available, otherwise favoriteLeisurePlace (or home in the 90 min before
-    bed); `leisure`/`leisure`.
+14. **Sadness comfort** (sadness ≥ 60): visit an awake close friend's current
+    place if available, otherwise favoriteLeisurePlace (or home in the 90 min
+    before bed); `leisure`/`leisure`.
 15. **Social (planned)**: inside a free-time social window, social need below
     saturation (92, socialite 96, +2 if joy ≥ 65, max 98), not bad weather,
     anger < 65, fear < 65. Social place chosen by weighted roll over
-    category candidates + favoriteSocialPlace + awake friends' places, weighted
-    by `residentPlaceWeight` (favorites ×2.6, friends +1.4 each, trait, weather,
+    category candidates + favoriteSocialPlace + awake dynamic friends' places,
+    weighted by `residentPlaceWeight` (favorites ×2.6, friends +1.4 each,
+    rival places ×0.45, memory place bias ×0.4..1.6, trait, weather,
     emotions). On arrival `socializing`/`socialize`.
 16. **Daytime rest**: outside sleep window, before bed−60 min, energy < 35,
     at least 400 ticks since last rest: go home, `resting` 40 ticks (+10 energy
     via +0.25/tick).
 17. **Leisure**: place chosen by weighted roll over category candidates +
-    favoriteLeisurePlace + awake friends' places, weighted by
-    `residentPlaceWeight`; angry (≥ 65) residents restrict candidates to
-    home/library/pond; in the last 2h before bed home weight ×3 and others ×0.3;
-    travel then `leisure`/`leisure`.
+    favoriteLeisurePlace + awake dynamic friends' places, weighted by
+    `residentPlaceWeight` (rival penalty and memory place bias included);
+    angry (≥ 65) residents restrict candidates to home/library/pond; in the
+    last 2h before bed home weight ×3 and others ×0.3; travel then
+    `leisure`/`leisure`.
 18. **Wander** fallback: cycles plaza/pond/orchard/home (2h blocks).
 
 Every action goes through `travelToPlace`/`goToPlace`: while traveling the
@@ -835,15 +883,24 @@ A* path (`advanceAlongPath`).
 is within `SOCIAL_COMPANY_RADIUS = 3` tiles (spatial query), the resident has
 not emitted a social event in the last 400 ticks and global cooldown 25 ticks +
 event budget allow, a `town-event` kind `social` is emitted with both names and
-`friends: boolean` (whether either resident lists the other as friend),
-`TownStats.socialEncounters` increments, and **both participants immediately
-gain +5 social (+3 extra if they are friends)** plus a joy nudge (+2, or +4 if
-friends). Company also adds +0.06/tick social (+0.03 more with a friend)
-while socializing-like when at least one other awake non-commuting resident
-shares the same place (computed once per tick from `ResidentState.placeId`
-occupancy); awake non-working/non-studying residents sharing an indoor place
-get +0.02/tick co-location (slows decay). The base socializing gain itself does
-not require company.
+`friends: boolean` (whether either resident is a dynamic friend of the other),
+and `TownStats.socialEncounters` increments. The deterministic encounter
+outcome quality (based on both directed edges, social skills, mood, trait/
+sociability compatibility, partner memory bias and hash jitter) selects a
+branch (see Memory/relationships/skills below): **positive** → both gain +5
+social (+3 extra if friends, plus up to +2 social-skill bonus) and joy +2/+4
+(friends); **help** → one-sided care/social support with +6 social +1 extra,
+joy/anger relief; **tense** → +2 social, joy −1/sadness +1; **conflict** → +1
+social, anger +8/joy −4/sadness +3. Outcomes update both directed
+relationship edges, record `social`/`help`/`conflict` memories on both sides,
+practice the `social` skill once per encounter, and may emit a bounded
+`relationship` event on notable transitions. Company also adds +0.06/tick
+social (+0.03 more with a dynamic friend) while socializing-like when at least
+one other awake non-commuting resident shares the same place (computed once
+per tick from `ResidentState.placeId` occupancy); awake non-working/non-studying
+residents sharing an indoor place get +0.02/tick co-location (slows decay).
+The base socializing gain itself does not require company. A co-located rival
+adds anger +0.025/joy −0.012/fear +0.006 per tick instead of the friend bonus.
 
 **Meals**: `eatAtPlace` patches hunger/thirst, sets `busyUntilTick = tick+12`
 (`eating`), increments `TownStats.meals`, and emits a `meal` event (global
@@ -851,17 +908,22 @@ cooldown 18, budget). While busy (`busyUntilTick > tick`) the resident does not
 run the BT; after busy ends the tree re-evaluates (sticky meal goals guarantee
 the resident completes the trip even if the window closes mid-walk).
 
-### `ResidentGenome` (replicated, persisted; foundation for future human generations)
+### `ResidentGenome` (replicated, persisted; heritable 5-locus temperament genome)
 
 Residents carry a diploid 5-locus temperament genome:
 `loci: Record<"fearfulness"|"sociability"|"diligence"|"curiosity"|"metabolism",
 [number, number]>` (alleles integer 0..1000, phenotype = mean/1000 in 0..1),
-plus metadata `{ generation: 0, lineageId: "resident-L<index+1>", parentIds:
-[null, null], birthTick: 0 }`. Founder genomes are deterministic from
-`seed/index/resident id` (`founderResidentGenome`) and visible/replicated;
-human births/aging/housing are intentionally **not** implemented this round
-(fixed resident roster) — see Roadmap/limitations. Gene effects are deliberately
-measurable through existing systems:
+plus metadata `{ generation, lineageId, parentIds: [number|null, number|null],
+birthTick }`. Founder genomes are deterministic from
+`seed/index/resident id` (`founderResidentGenome`, generation 0, lineage
+`resident-L<index+1>`, `parentIds: [null, null]`, `birthTick: 0`); human
+births now implement Mendelian inheritance with per-allele mutation
+(`inheritResidentGenome`, `TOWN_MUTATION_RATE`, bounded delta 90) — child
+generation = `max(mother.generation, fatherGenome.generation) + 1`, lineage id
+inherited from the mother, `parentIds = [motherEid, fatherEntityId]` (entity
+ids), `birthTick = tick`; child lifespans/traits/preferences/emotions derive
+from the inherited genome (see Human lifecycle below). Gene effects are
+deliberately measurable through existing systems:
 
 | Resident locus | Behavioral/physiological influence |
 |---|---|
@@ -874,8 +936,396 @@ measurable through existing systems:
 Founder traits/preferences remain deterministic: `buildResidentPreferences(seed,
 index, info, roster, genome)` uses the genome for weighted trait/venue/friend/
 weather choices; `residentPhenotype(genome,locus)`/`expressResidentGenome`
-expose 0..1 phenotypes. The AI observation includes a compact `temperament`
-object (same five expressed 0..1 loci).
+expose 0..1 phenotypes. Newborns use the same preference builder with their
+inherited genome, then add living parents/siblings as friends. The AI
+observation includes a compact `temperament` object (same five expressed 0..1
+loci). The `generation`/`lineageId`/`parentIds`/`birthTick` metadata is now
+shared with human births and drives client pedigree/lifecycle views.
+
+### Human lifecycle (`human-lifecycle.ts`, `human-system.ts`)
+
+Deterministic, fixed-tick, plain-JSON lifecycle for residents; exhaustive
+helpers/formulas/tests live in the companion
+[docs/town-human-lifecycle.md](town-human-lifecycle.md). New persisted
+components are `ResidentLifecycle` and `ResidentFamily` (resident) and
+`TownDemography` (world singleton); `TownStats` gains `residentBirths`,
+`residentDeaths`, `residentOldAgeDeaths`, `marriages`, `residentMaxGeneration`.
+Founders keep their ids/names/roles/homes/workplaces/ageGroups/preferences/
+schedules; the roster is dynamic after world creation.
+
+**Timescale & tuning (defaults)**: child 0–3d, teen 3–9d, adult 9d–elder,
+elder at 75% of individual lifespan (`HUMAN_ELDER_FRACTION`), old-age death at
+individual lifespan (~42–80 days at default base 60, depending on heritable
+metabolism and deterministic ±6% variation). Env / `createTownGame({ human })`
+overrides: `TOWN_HUMAN_LIFESPAN_DAYS=60` (10..200),
+`TOWN_GESTATION_DAYS=4` (1..30), `TOWN_HUMAN_CHILD_DAYS=3` (1..30),
+`TOWN_HUMAN_TEEN_DAYS=6` (1..30), `TOWN_HUMAN_COURTSHIP_DAYS=2` (0..30). Fixed
+constants (`content.ts`): `HUMAN_HOUSEHOLD_MAX_SIZE=8` (18 homes → max 144
+residents; births/merges defer when full), `HUMAN_TWINS_CHANCE=0.04`,
+`HUMAN_ELDER_FRACTION=0.75`, `HUMAN_FOUNDER_ELDER_MIN_REMAINING_DAYS=8`,
+`HUMAN_LIFECYCLE_MINUTE=360` (06:00 game time), `HUMAN_BIRTH_COOLDOWN_DAYS=2`,
+`HUMAN_CONCEPTION_BASE_CHANCE=0.28`. Soft population target = initial resident
+count; hard cap = `max(20, initial, round(initial * 1.35))` (68 for default
+50). Daily processing runs once when
+`clock.day > TownDemography.lastLifecycleDay && minuteOfDay >= 360` (fresh
+`TownDemography`: `nextResidentNumber = residentCount + 1`, `lastLifecycleDay =
+1`; first daily pass is day 2 06:00), then sets `lastLifecycleDay = clock.day`.
+Due births are checked every tick.
+
+**Founder initialization** (`planResidents` → `founderResidentLifecycle` /
+`founderResidentFamily`):
+
+- **Sex**: `hash32(seed, index, hashString(id), 0x5e6) % 2` (even female, odd
+  male; default 50 → 24 female / 26 male).
+- **Lifespan**: `lifespanDays * (1.25 - 0.5*metabolism) * (0.94 + 0.12*u)` where
+  `u` is a deterministic seed/id hash in `[0,1)` and `metabolism` is the
+  `ResidentGenome` phenotype 0..1 (low metabolism lives longer).
+- **Age by role ageGroup**: child `childDays * (0.12 + 0.58*u)` (default
+  ~0.36–2.1d); teen `childDays+0.2 .. childDays+teenDays-0.25` (~3.2–8.75d);
+  adult `childDays+teenDays+0.25 .. min(elderDays-1, adultAge+10)` (~9.25–19d);
+  elder `elderDays+0.25 .. lifespanDays-8` with at least
+  `HUMAN_FOUNDER_ELDER_MIN_REMAINING_DAYS` remaining.
+- **Family**: all founders start single (`spouseId=null`, `marriageTick=null`,
+  `widowed=false`, no courtship), generation 0, no kin (`parentIds=[]`,
+  `childrenIds=[]`), `homeId` synced with `ResidentInfo.homeId`; founder
+  genomes/lineages unchanged.
+
+**Daily pass order (06:00)**: (1) age every living resident by 2400 ticks and
+recompute `lifeStage`, queueing old-age deaths; (2) process old-age deaths;
+(3) stage transitions; (4) courtship progression/marriage and new courtships;
+(5) job succession; (6) conception for married adult couples; (7) every tick:
+due births / deferred-pregnancy retry.
+
+- **Aging & stage transitions**: `residentLifeStageForAge` = child below
+  `childDays`, teen below `childDays + teenDays`, elder at
+  `max(childDays + teenDays, round(lifespanTicks * 0.75))` or later, else
+  adult. child→teen: role `student`, `ageGroup="teen"`,
+  `workplaceId="school"`. teen→adult: `ageGroup="adult"` + worker role via job
+  succession. adult→elder: role `retiree`, `ageGroup="elder"`,
+  `workplaceId=null`, active courtship cleared, worker vacancy recorded. Each
+  transition emits bounded `resident-aged` (cooldown 40). Old-age death is the
+  only death cause currently.
+- **Courtship & marriage**: eligible = living `adult`, `spouseId === null`,
+  no current courtship partner (widowed adults may remarry), opposite sex, not
+  close kin (`areCloseKin`: self/parent/child/sibling sharing a parent), not
+  already in a valid courtship. Deterministic daily matching (no spatial
+  requirement; favorites are affinity signals) scores pairs
+  `hash(seed,day,idA,idB)*1.5 + 2.5*(A friends B) + 2.5*(B friends A) +
+  0.35*(same household) + 0.4*(same trait) + 0.3*(same favorite social place) -
+  ageGapDays/30 - 0.5*|sociabilityA - sociabilityB|`, sorted score desc/tie
+  pair key, greedy disjoint selection up to
+  `max(1, round(singleAdults * 0.12))` new pairs/day. Reciprocal
+  `courtshipPartnerId`/`courtshipStartTick` are set; a valid courtship
+  progresses after `courtshipDays * 2400` ticks (default 2d → earliest marriage
+  day 4 06:00); invalid courtships (death, stage change, kin, marriage) clear
+  both sides. Marriage requires both still single/adult/opposite sex/not kin and
+  chooses a shared home: same home → no move; otherwise keep the partner home
+  that fits the mover plus their living co-resident spouse/minor children
+  (≤ `HUMAN_HOUSEHOLD_MAX_SIZE`, preferring a home with minor children then
+  lower occupancy), else scan `home-01..home-18` for a home fitting both
+  groups; if none fits the marriage is deferred (courtship remains). On
+  marriage: reciprocal `spouseId`, `marriageTick`, `widowed=false`, courtship
+  cleared, `ResidentInfo.homeId`/`household` and `ResidentFamily.homeId`
+  synced, spouse added to both static `friends` lists, spouse relationship
+  bonds raised + wedding memories/emotion nudges (via society hooks),
+  `TownStats.marriages++`, bounded `marriage` event (cooldown 10).
+- **Conception & pregnancy**: daily check for each living married female adult:
+  no active pregnancy, `tick >= reproductionCooldownUntilTick`, husband living
+  male adult with reciprocal `spouseId`, same home, home room > 0, living
+  population below hard cap. Daily chance:
+  ```text
+  chance = clamp(0.28
+    * populationFactor            // 1 below target; above target linear (live-target)/(cap-target), clamped 0.05..1; conception skipped at/above cap
+    * (0.45 + 0.55 * nutrition)   // (hunger + thirst) / 200
+    * (0.45 + 0.55 * mood)        // (joy + (100-sadness) + 0.5*(100-fear)) / 250
+    * (0.8 + 0.4 * temperament)   // avg sociability+diligence+(1-metabolism) of both parents
+    * ageFactor, 0, 0.85)         // 0.55 if mother age >= 70% of elder threshold, else 1
+  ```
+  Roll `hash32(seed, day, motherEid, fatherEid, 0xc0ce) / 2^32 < chance`.
+  Pregnancy stores `dueTick = tick + gestationDays*2400`, `conceivedTick`,
+  `fatherId`, `fatherEntityId`, `fatherName`, deep-cloned `fatherGenome`
+  (`cloneResidentGenome`, survives father death/restore) and `litterSize` (1,
+  or 2 on `HUMAN_TWINS_CHANCE=4%`). Mother cooldown = `dueTick + 2*2400`;
+  normal needs/schedule continue (no special pregnancy schedule).
+- **Birth**: checked every tick; a living female with `pregnancy !== null &&
+  tick >= dueTick` gives birth if home room ≥ litter size and population cap
+  allows, otherwise the pregnancy is deferred (`dueTick = tick + 600`, 6 game
+  hours); twins are born together in one litter. Each child gets: an id from
+  persisted `TownDemography.nextResidentNumber` (`rNN`, zero-padded ≥2 digits,
+  skipping existing ids); a name preferring the father's surname (from saved
+  `fatherName`, else mother's) + deterministic `FIRST_NAMES` given name,
+  retried until unique among living residents (deterministic suffix fallback);
+  genome via `inheritResidentGenome` (Mendelian one allele/locus from each
+  parent + per-allele mutation using `TOWN_MUTATION_RATE`, bounded
+  `MUTATION_MAX_DELTA=90`, maternal lineage, generation
+  `max(parents)+1`, `parentIds=[motherEid, fatherEntityId]`); deterministic
+  ~50/50 sex; `ResidentLifecycle` (`ageTicks=0`, lifeStage child, lifespan from
+  child genome); `ResidentFamily` (`parentIds=[motherId, fatherId]`, mother's
+  home, single); `ResidentInfo` role `child`, ageGroup `child`,
+  `workplaceId=null`, parents' home/household; preferences from
+  `buildResidentPreferences(seed, number, info, roster, genome)` plus living
+  parents/siblings added as friends both ways; fresh `ResidentSkills` (empty —
+  no inherited skills), empty `ResidentMemory`, and initial
+  `ResidentRelationships` (parents/siblings/housemates; society birth hook);
+  spawned sleeping at the home door like founders. Stats `residentBirths++`,
+  `residents` synced, `residentMaxGeneration` updated; bounded `resident-born`
+  event (cooldown 5; twins share a tick so cooldown may emit one event with
+  `twins: true`). Mother's pregnancy clears and cooldown is at least
+  `tick + 2*2400`.
+- **Old-age death**: during daily aging, `ageTicks >= lifespanTicks` queues
+  death. Before family links clear, the society grief hook records death
+  memories/emotions/edge cleanup. Surviving spouse keeps the home, becomes
+  `spouseId=null`, `widowed=true`, courtship cleared. Deceased removed from
+  living parents' `childrenIds` (children keep historical `parentIds`). If no
+  surviving spouse, the oldest living adult child not already in the home may
+  move into it with their co-resident spouse/minor children if
+  `occupancy + group size <= HUMAN_HOUSEHOLD_MAX_SIZE`; otherwise nothing
+  moves and an empty home stays available to later marriage placement. A
+  worker role vacancy is recorded with the deceased's `childrenIds` for family
+  job succession. Entity destroyed; `residents--`, `residentDeaths++`,
+  `residentOldAgeDeaths++`; bounded `resident-died` event (cooldown 10).
+- **Job succession**: 17 roles with 14 worker roles (`WORKER_ROLES`, excluding
+  `student`/`child`/`retiree`); initial role targets come from
+  `initialResidentRoleCounts(residentCount)` / `ROLE_TEMPLATE` (for 50: 33
+  worker slots incl. 8 farmer, 4 guard, 2 teacher, 1 doctor, 1 tailor, 1
+  stablehand). Daily after stage transitions: (a) named vacancies — an adult
+  child of the former holder inherits if their current worker role has >1
+  holder, candidates ranked role skill desc, age desc, resident id; (b) new adults —
+  underfilled parental role first, else largest underfilled worker-role
+  deficit preferring higher target-role skill, else parent role or
+  deterministic role hash; (c) essential coverage — if a target role has 0
+  living holders, reassign a worker from a role with >1 holder (ranked surplus
+  desc, target-role skill desc, donor role size desc, resident id); (d)
+  rebalance — fill underfilled target roles from above-target surplus roles
+  (>1 holder) with donor preference for higher target-role skill. `assignRole`
+  updates role/workplace/ageGroup and applies a small aptitude floor
+  `min(45, round(learning*0.3) + 8)` to the new primary skill (never lowers
+  it). Default 50-resident labs keep all 14 worker roles staffed
+  (`missingWorkerRoles=[]` over 5/30/60 days).
+- **Stages & existing behavior**: child (`child`, school 09:00–12:00) and
+  teen (`student`, school 08:30–14:30) never run a work branch; adults use
+  their worker shift or retiree schedule; elders are `retiree` (no workplace).
+  Newborns are normal resident entities for needs, behavior tree, spatial
+  queries, social encounters, replication, AI observations and snapshots.
+
+### Long-term memory, dynamic relationships & skills (`memory.ts`, `relationships.ts`, `skills.ts`, `social-system.ts`)
+
+Deterministic, code-first, fully replicated/persisted per-resident state added
+in 1.7; exhaustive formulas/tests live in the companion
+[docs/town-memory-relationships.md](town-memory-relationships.md). Founders get
+empty `ResidentMemory`, deterministic `ResidentSkills` and initial
+`ResidentRelationships` edges from `planResidents`/`spawnResident`; newborns
+get empty skills/memory and parent/sibling/housemate edges. Existing
+`ResidentPreferences.friends` remains unchanged for compatibility; runtime
+behavior uses dynamic relationship classifications with static friends as
+initial ties/fallback when relationship data is absent.
+
+#### `ResidentMemory` (replicated, persisted)
+
+`{ memories: MemoryRecord[], lastDecayDay }`, at most
+`MEMORY_MAX_ENTRIES=24` records:
+`{ tick, kind, importance: 1..100, valence: -100..100, placeId?: string (≤40
+chars), residentIds?: string[] (sorted unique, each ≤32 chars), summary?: string
+(≤80 chars) }`. `kind` is one of 12 `MEMORY_KINDS`: `social`, `conflict`,
+`help`, `work`, `study`, `meal`, `leisure`, `shelter`, `wedding`, `birth`,
+`death`, `milestone`. Only major events store `summary`; routine memories are
+compact and derive one-line summaries at read time (`memorySummaryLine`).
+Records may reference dead resident ids safely.
+
+- **Recording** (`recordResidentMemory`): normalizes ranges/optional fields;
+  missing component or dead entity is a no-op. **Consolidation**: routine kinds
+  (`social`, `conflict`, `help`, `work`, `study`, `meal`, `leisure`, `shelter`)
+  merge with an existing entry of the same kind, same `placeId` (incl. both
+  absent), same `residentIds` set within `MEMORY_CONSOLIDATION_TICKS = 2 days`
+  (and existing memory age ≤2 days): tick = newest, importance =
+  `min(100, max(old, new) + 2)`, valence = `round(old*0.4 + new*0.6)`, optional
+  fields kept/replaced. Major kinds (`wedding`/`birth`/`death`/`milestone`)
+  never consolidate. **Capacity**: over 24 entries, keep the top 24 by
+  retention score `importance * (0.55 + 0.45 * (1 - min(1, ageTicks/(45d))))`
+  (ties newer tick), counting evictions as forgotten. Every accepted record
+  increments `memoriesRecorded`; evictions increment `memoriesForgotten`.
+- **Daily forgetting** (`decayMemoryComponent` when `lastDecayDay < day`):
+  `daysPassed = day - lastDecayDay`; for entries with age > 2 days importance
+  −= `daysPassed`, valence moves toward 0 by `daysPassed`; drop when importance
+  ≤ 0 or (`ageDays >= 45` and importance ≤ 10); enforce capacity again; set
+  `lastDecayDay = day`.
+- **Retrieval & bias**: helpers `recentMemories`, `importantMemories`,
+  `topMemoriesForRecall` (score `importance*0.7 + recency*30`, recency linear
+  over `MEMORY_RECALL_BIAS_DAYS=30` days), `positiveMemories`,
+  `negativeMemories`, `memoriesAboutPlace`, `memoriesAboutResident`,
+  `memoryPlaceBias`/`memoryPlaceBiasMap`, `memoryPersonBias`,
+  `memoryEmotionDelta`, `memorySummaryLine`. Place bias = weighted valence
+  sum `(importance/100) * (0.35 + 0.65 * recency)` scaled `×1.6`, clamped
+  `[-1,1]`; brain place weighting multiplies candidate weight by
+  `clamp(1 + bias*0.5, 0.4, 1.6)`. Person bias similarly weighted per resident
+  and used at `×0.25` in social encounter quality.
+- **Daily recall tint**: top 3 recall memories weighted by importance/recency
+  produce a small bounded emotion nudge: weighted valence ≥ 0.25 → joy +1..2;
+  ≤ −0.25 → sadness +1..2; conflict memory age ≤ 2d → anger +1; death memory
+  age ≤ 2d → sadness +1 (≤2 per axis).
+- **Recorded sources**: social encounters → `social`/`conflict`/`help`;
+  work/school arrival → `work`/`study` (valence from role/learning skill,
+  `diligent` trait, mood); meals → `meal` only for dinner or favorite venue
+  (importance 15/26); favorite social/leisure arrivals → `social`/`leisure`
+  (importance 24/14, valence 22/12; favorite only); weather shelter →
+  `shelter` (storm 26/−8, other 19/−3); marriage hook → `wedding` for couple
+  (70/70) and friends/family guests (45/55); birth hook → `birth` for parents
+  (65/65–70) and siblings (42/50); death hook → `death` for qualifying
+  survivors (importance 40..95, valence −25..−90 by closeness); offline resume
+  → one `milestone` per resident per offline advance (importance 12, valence
+  0, `"resumed after N days away"`). No `memory` event is emitted (major
+  memories piggyback on existing events).
+
+#### `ResidentRelationships` (replicated, persisted)
+
+`{ edges: RelationshipEdge[], lastDecayDay }`, at most
+`RELATIONSHIP_MAX_EDGES=24` directed edges
+`{ id, familiarity, trust, affection, conflict, lastContactDay }` (scores
+integers 0..100; `id` = other resident's stable id, never self). Reciprocal
+interactions update both residents' edges. Classification precedence:
+`rival` (`conflict >= 35`) → `close_friend` (`affection >= 70`, `trust >= 55`,
+`conflict < 25`) → `friend` (`affection >= 55`, `trust >= 40`,
+`conflict < 35`) → `acquaintance` (`familiarity >= 15`) → `stranger`.
+
+- **Initial edges** (`buildInitialRelationships`/`buildNewbornRelationships`,
+  deterministic, sorted by id, trimmed to 24 by retention score):
+  static `ResidentPreferences.friends` 48/48/60/0 (friend); spouse 70/65/75/0
+  (close friend); parent/child family 60/55/65/0 (close friend); same household
+  32/30/32/0 (acquaintance); same workplace (worker roles, up to 4 sorted
+  colleagues) 24/24/18/0 (acquaintance); newborn → living parent 55/55/70/0
+  (close friend), sibling 40/40/50/0 (friend), other housemate 25/25/28/0
+  (acquaintance).
+- **Runtime updates** (`applyRelationshipDelta`/`updateResidentRelationship`):
+  additive deltas clamped 0..100, set `lastContactDay = day`, create missing
+  edge (counts `relationshipEdgesFormed`), trim over capacity by retention
+  score `familiarity*0.3 + trust*0.35 + affection*0.35 - conflict*0.25`
+  (evictions count `relationshipEdgesPruned`), increment `friendshipsFormed`
+  when classification crosses from non-friend to `friend`/`close_friend`.
+- **Social encounter quality** (`evaluateSocialEncounter`, deterministic hash
+  jitter ±0.12):
+  ```text
+  edgeBias(edge) = ((affection-35)/65)*0.25 + ((trust-30)/70)*0.15
+                   - (conflict/100)*0.9 + ((familiarity-40)/60)*0.05
+  mood(emotions) = (joy*0.7 - anger*0.85 - sadness*0.5 - fear*0.25 - disgust*0.35)/100
+  quality = clamp(0.14 + avg(edgeBias A→B, edgeBias B→A)
+    + ((socialA + socialB)/200)*0.35 + (avg(moodA, moodB))*0.25
+    + (same trait ? +0.05 : 0) - |sociabilityA - sociabilityB|*0.06
+    + avg(memoryPersonBiasA(B), memoryPersonBiasB(A))*0.25 + jitter, -1, 1)
+  ```
+
+  | Branch | Condition | Deltas (both sides) | Memory / emotion / social effect |
+  |---|---|---|---|
+  | conflict | `quality <= -0.22` | familiarity +4, trust `-(8+6*severity)`, affection `-(10+10*severity)`, conflict `+(12+10*severity)`, `severity=clamp(-quality,0,1)` | `conflict` memory valence `round(quality*70)` clamp −80..−20, importance 40..70; anger +8, joy −4, sadness +3; social +1; `stats.conflicts++` |
+  | help | not conflict, `quality >= 0.42`, other in distress (`sadness>=40` or `fear>=50` or `anger>=45` or `disgust>=45`), helper `care>=40` or `social>=50` | familiarity +8, trust +9, affection +7, conflict −6 | `help` memory valence 30..60, importance 34; helper joy +4/anger −2, other joy +6/sadness −4/fear −2; social boost +1 over the base positive boost |
+  | tense | not conflict/help, `quality <= 0.02` | familiarity +3, trust −2, affection −3, conflict +4 | `social` memory valence ≤0, importance 18; social +2, joy −1, sadness +1 |
+  | positive | otherwise | familiarity +7, trust `3+round(quality*4)`, affection `4+round(quality*5)`, conflict −2 | `social` memory valence `15+quality*45`, importance 18..40; social `5 + friend?3 + min(2, round((socialA+socialB)/200))`; joy +2 (+4 if dynamic friend) |
+  Both participants practice `social` skill (base hundredths
+  `max(4, round(8 + max(0, quality)*8))`). The existing `social` event remains
+  the per-encounter gate (cooldown 25, resident 400, shared event budget); a
+  separate optional `relationship` event (cooldown 80) is emitted only on
+  notable friendship/rival/conflict transitions with `change` in
+  `friend|close_friend|rival|conflict`.
+- **Other relationship updates**: shared meal bond (`recordSharedMealBond`:
+  when another resident is already eating/drinking at the same place, both
+  edges familiarity +1 and on even days affection +1); daily co-working
+  (each workplace group sorted by id; each worker contacts next 2 colleagues:
+  familiarity +1 daily, trust +1 every 2nd day and affection +1 every 3rd day
+  when conflict ≤ 10, plus conflict −1 fading); marriage hook raises spouse
+  bonds to familiarity ≥75/trust ≥70/affection ≥80/conflict ≤5 and nudges the
+  couple joy +8/sadness −4/fear −2; birth hook connects newborn with parents/
+  siblings/housemates and raises reciprocal parent/sibling edges; death hook
+  (before entity destroy) computes closeness
+  (spouse 1.0, parent/child 0.85, sibling 0.7, else
+  `clamp((aff*0.5 + trust*0.35 + fam*0.15)/100 - conflict/300, 0, 1)`),
+  qualifying survivors = family/friend/close_friend/familiarity ≥15 record a
+  `death` memory and receive sadness
+  `round((5 + closeness*18) * sensitivity * (1 - careMitigation))`, joy loss
+  `round(2 + closeness*10)`, small fear for spouse/child; `careMitigation =
+  best living doctor's care skill / 100 * 0.25`; edges to the deceased are
+  removed (`relationshipEdgesPruned++`); memories referencing dead ids remain
+  safe history.
+- **Daily decay** (`decayRelationshipsComponent` on day change): conflict −1
+  every 2 idle days; familiarity −1 every 2 idle days once idle ≥2; affection
+  −1 every 3 days once idle ≥3; trust −1 every 4 days once idle ≥4 (idle =
+  `day - lastContactDay`); prune when `conflict===0 && ((idle>=14 && fam<=8 &&
+  aff<=15 && trust<=15) || (fam<=1 && aff<=5 && trust<=5))`; dead-edge sweep
+  removes edges to non-living ids (counts pruned).
+- **Dynamic friend/rival helpers**: `dynamicFriendIds` ranks friend/close
+  edges by `affection*0.5 + trust*0.3 + familiarity*0.2 - conflict*0.6`
+  (fallback static prefs when no edges/friend edges exist), `closeFriendIds`,
+  `rivalIds`,
+  `isDynamicFriendOf`, `isRivalOf`. Brains use dynamic friends for place
+  joining/social weighting, close friends only for sadness comfort (fallback
+  favorite leisure), rival awake places penalize candidate weight ×0.45, and
+  rival presence co-located adds anger/joy/fear appraisal; friend presence
+  drives friend-company social/emotion bonuses.
+
+#### `ResidentSkills` (replicated, persisted)
+
+`{ levels: Partial<Record<SkillId, number>>, progress: Partial<Record<SkillId,
+number>> }`; 12 `SkillId`s: `farming`, `cooking`, `fishing`, `trade`,
+`guarding`, `care`, `teaching`, `crafting`, `clerical`, `husbandry`,
+`learning`, `social` (`SKILL_META` has English/Chinese labels). Levels are
+integer 0..100; `progress` is integer 0..99 hundredths of a level toward the
+next; missing key = 0; only practiced skills are stored (newborn/child
+snapshots stay small). `ResidentMotion.skillAcc` transiently accumulates
+fractional practice and is reset on restore/offline.
+
+Role primary skill (`ROLE_PRIMARY_SKILL`, also `content.roles[].primarySkill`):
+
+| Role | Primary skill | Role | Primary skill |
+|---|---|---|---|
+| farmer | farming | carpenter | crafting |
+| baker | cooking | smith | crafting |
+| fisher | fishing | clerk | clerical |
+| shopkeeper | trade | tailor | crafting |
+| merchant | trade | stablehand | husbandry |
+| tavern_keeper | cooking | student | learning |
+| guard | guarding | child | learning |
+| doctor | care | retiree | null |
+| teacher | teaching | | |
+
+- **Initial values**: founder primary skill
+  `22 + hash%12 + round(diligence*6) + (diligent trait ? 2 : 0)` (~22..42);
+  founder social `12 + hash%10 + (socialite ? 6 : 0)`; founder learning
+  `8 + hash%8 + round(curiosity*4)`. Children/teens start small
+  (learning/social ~2..20, children tiny farming exposure); retirees get broad
+  social + one deterministic hobby from
+  `farming/cooking/crafting/teaching/care/trade`; all workers also start with
+  modest social/learning. Newborns start with no skill levels/progress (no
+  skill inheritance; learning rate comes from genome/trait/age).
+- **Learning formula**: rate multiplier =
+  `ageFactor * (diligent trait ? 1.12 : 1) * (0.75 + 0.45*diligence + 0.2*curiosity)`
+  with ageFactor child 1.5, teen 1.3, adult 1.0, elder 0.55 (diligence/
+  curiosity expressed genome phenotypes, default 0.5 if genome missing).
+  Diminishing returns `diminishingFactor(level) = max(0.05, 1 - level/100)`.
+  Practice rates (hundredths of a level per active tick, before rate and
+  diminishing): work `0.25` on role primary skill while `working` at own
+  workplace; study `0.30` on `learning` while `studying` at school, multiplied
+  by `1 + 0.35 * (best working teacher's teaching skill / 100)`; social
+  encounters `max(4, round(8 + max(0, quality)*8))` hundredths once per
+  encounter; offline `110` hundredths per simulated day (workers practice
+  their role primary skill; students and children practice `learning`).
+  Progress arithmetic: 100 progress units =
+  one level, carry into levels, clamp 100, delete zero progress/level-100
+  progress; each level-up increments `TownStats.skillLevelUps`.
+- **Observable effects**: working adds joy `+0.02*(skill/100)`, anger
+  `−0.008*(skill/100)` and for guards fear `−0.006*(skill/100)` per tick;
+  studying adds joy `+0.02*(skill/100)`, anger `−0.006*(skill/100)`. Working
+  teachers at school boost student learning; living doctors' highest `care`
+  skill mitigates death grief sadness by up to 25% (`careMitigation`); `care`
+  >=40 or `social` >=50 enables `help` encounter outcomes; job succession
+  orders candidates/donors by target-role skill and applies the aptitude floor
+  `min(45, round(learning*0.3)+8)` on assignment; work/study memories use
+  skill/trait/mood-informed valence.
+
+**Behavior integration**: `societySystem` runs after human lifecycle and before
+resident/animal systems so skill/emotion/relationship updates apply in the
+same tick; `brains.ts`/`systems.ts` use dynamic friend/rival lists, memory
+place bias, close-friend comfort, rival avoidance and skill-driven satisfaction,
+and record memories on work/study/meal/shelter/favorite/social hooks. AI
+directives run unchanged through `ResidentDirective` (their meals/arrivals
+record memories through shared action code).
 
 ## Animals (`planner.ts`, `systems.ts`, `content.ts`)
 
@@ -1141,14 +1591,19 @@ transient (`persist: false`).
 
 | Component | Shape | replicated | persist | Notes |
 |---|---|---|---|---|
-| `ResidentInfo` | `{ id, name, role, ageGroup, homeId, workplaceId: string\|null, household }` | true | true | persistent identity |
+| `ResidentInfo` | `{ id, name, role, ageGroup, homeId, workplaceId: string\|null, household }` | true | true | persistent identity; `role`/`ageGroup`/`homeId`/`household` can change via lifecycle/marriage/inheritance/succession |
 | `ResidentState` | `{ activity, goal, placeId: string\|null, brain: "bt"\|"ai", indoor: boolean }` | true | true | `activity`/`goal` from enums above; `placeId` target/current place |
 | `ResidentNeeds` | `{ hunger, thirst, energy, social, hygiene }` (0..100 ints) | true | true | |
-| `ResidentPreferences` | `{ favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends: string[], emotionalSensitivity }` | true | true | deterministic identity traits (biased by `ResidentGenome`); see Preferences section |
-| `ResidentGenome` | `{ generation, lineageId, parentIds: [number\|null, number\|null], birthTick, loci: Record<"fearfulness"\|"sociability"\|"diligence"\|"curiosity"\|"metabolism", [number, number]> }` | true | true | diploid 5-locus temperament genome; founder generation 0; no human births yet |
+| `ResidentPreferences` | `{ favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends: string[], emotionalSensitivity }` | true | true | deterministic identity traits (biased by `ResidentGenome`); `friends` is static/legacy seed + fallback for dynamic relationships; see Preferences section |
+| `ResidentGenome` | `{ generation, lineageId, parentIds: [number\|null, number\|null], birthTick, loci: Record<"fearfulness"\|"sociability"\|"diligence"\|"curiosity"\|"metabolism", [number, number]> }` | true | true | diploid 5-locus temperament genome; founders generation 0; human offspring recombine + mutate |
+| `ResidentLifecycle` | `{ sex: "male"\|"female", ageTicks, lifeStage: "child"\|"teen"\|"adult"\|"elder", lifespanTicks, pregnancy: { dueTick, conceivedTick, fatherId, fatherEntityId, fatherName, fatherGenome, litterSize }\|null, reproductionCooldownUntilTick }` | true | true | persisted age/stage/lifespan/pregnancy; `fatherGenome` is a deep clone so restore/father death mid-pregnancy works |
+| `ResidentFamily` | `{ spouseId: string\|null, marriageTick: number\|null, widowed: boolean, courtshipPartnerId: string\|null, courtshipStartTick: number\|null, parentIds: string[], childrenIds: string[], homeId: string }` | true | true | stable resident ids (`rNN`), not entity ids; `childrenIds` = living children; `homeId` synced with `ResidentInfo` |
+| `ResidentMemory` | `{ memories: MemoryRecord[], lastDecayDay }` (≤24 records: `{ tick, kind, importance 1..100, valence -100..100, placeId?, residentIds?, summary? }`) | true | true | bounded episodic memory; kinds `social\|conflict\|help\|work\|study\|meal\|leisure\|shelter\|wedding\|birth\|death\|milestone` |
+| `ResidentRelationships` | `{ edges: RelationshipEdge[], lastDecayDay }` (≤24 directed edges: `{ id, familiarity, trust, affection, conflict, lastContactDay }`, scores 0..100) | true | true | bounded directed relationships; classification friend/close_friend/rival/acquaintance/stranger |
+| `ResidentSkills` | `{ levels: Partial<Record<SkillId, number>>, progress: Partial<Record<SkillId, number>> }` (levels 0..100, progress 0..99 hundredths) | true | true | 12 skills; missing key = 0; only practiced skills stored |
 | `Emotions` | `{ fear, joy, anger, sadness, disgust }` (0..100 ints) | true | true | shared by residents and all animals; dynamic basic emotions |
 | `ResidentDirective` | `{ action, target: string\|null, reason, issuedTick, untilTick }` | true | true | present only while an AI directive is active; expiry = `tick + ttlTicks` |
-| `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore |
+| `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, skillAcc, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore; fractional need/emotion/skill accumulators reset |
 | `VisitorInfo` | `{ name }` (participant key) | true | true | visitor avatar identity |
 | `VisitorIntent` | `{ dx, dy }` | false | false | transient movement input, cleared on leave |
 | `AnimalInfo` | `{ species, wild, homeId, ownerResidentId: string\|null }` | true | true | |
@@ -1159,7 +1614,8 @@ transient (`persist: false`).
 | `AnimalMotion` | homeTile, path/dest, decision/flee/hunt timers, targetEid/targetTile, lastHuntDay, busyUntilTick, emotion accumulators | false | false | lazily rebuilt after restore |
 | `TownClock` | `{ day, minuteOfDay, phase, weekday }` | true | true | world singleton |
 | `TownWeather` | `{ kind: "clear"\|"overcast"\|"rain"\|"storm" }` | true | true | world singleton |
-| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration }` | true | true | world singleton; naturalDeaths = starvationDeaths + oldAgeDeaths (predation counted in hunts) |
+| `TownDemography` | `{ nextResidentNumber, lastLifecycleDay }` | true | true | world singleton human demography bookkeeping; fresh world starts at `residentCount + 1` and `lastLifecycleDay: 1` |
+| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration, residentBirths, residentDeaths, residentOldAgeDeaths, marriages, residentMaxGeneration, memoriesRecorded, memoriesForgotten, friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed, relationshipEdgesPruned }` | true | true | world singleton; animal `naturalDeaths = starvationDeaths + oldAgeDeaths` (predation counted in hunts); `residentDeaths` currently = `residentOldAgeDeaths` (old age only) |
 | `TownForage` | `{ lastRegrowthDay, biomes: Record<"grass"\|"meadow"\|"forest"\|"deep_forest"\|"wetland"\|"orchard"\|"farmland"\|"pasture"\|"yard", { biomass, capacity }> }` | true | true | world singleton forage biomass pools / daily regrowth |
 | `TownAIStats` | `{ enabled, assigned, requests, ok, invalid, errors, fallbacks, avgLatencyMs }` | true | false | world singleton; updated by `TownAIService`; reset to zeros on restore |
 | `TownRuntime` | `{ eventBudget, lastEventTick: Record<string, number> }` | false | false | server-only scratch, lazily ensured (no restock timer) |
@@ -1167,10 +1623,12 @@ transient (`persist: false`).
 Entity kinds:
 
 - `world` — global singleton (no transform): `TownClock`, `TownWeather`,
-  `TownForage`, `TownStats`, `TownAIStats`, `TownRuntime`.
+  `TownDemography`, `TownForage`, `TownStats`, `TownAIStats`, `TownRuntime`.
 - `resident` — transform + `ResidentInfo`, `ResidentState`, `ResidentNeeds`,
-  `ResidentPreferences`, `ResidentGenome`, `Emotions`, optional
-  `ResidentDirective`; transient `ResidentMotion`.
+  `ResidentPreferences`, `ResidentGenome`, `ResidentLifecycle`,
+  `ResidentFamily`, `ResidentMemory`, `ResidentRelationships`,
+  `ResidentSkills`, `Emotions`, optional `ResidentDirective`; transient
+  `ResidentMotion`.
 - `<species>` (`deer`, `rabbit`, `fox`, `wolf`, `bird`, `dog`, `cat`, `cow`,
   `sheep`, `chicken`, `horse`) — transform + `AnimalInfo`, `AnimalState`,
   `AnimalPreferences`, `AnimalGenome`, `AnimalLifecycle`, `Emotions`; transient
@@ -1192,14 +1650,32 @@ Executed in order every tick after queued commands:
 2. `ecologySystem`: ensures `TownForage`; on a day change
    (`clock.day > lastRegrowthDay`) applies deterministic weather-scaled daily
    regrowth to every biome pool (clamped to capacity), sets `lastRegrowthDay`.
-3. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
+3. `humanLifecycleSystem`: ensures missing `ResidentLifecycle`/`ResidentFamily`/
+   `TownDemography` for fallback/manually built worlds; once per day at/after
+   06:00 (`clock.day > lastLifecycleDay && minuteOfDay >= 360`) runs aging,
+   old-age deaths, stage transitions, courtship/marriage, job succession and
+   conception, then sets `lastLifecycleDay`; every tick checks and processes due
+   births/deferred pregnancies. See Human lifecycle above.
+4. `societySystem`: lazily ensures missing `ResidentSkills`/`ResidentMemory`/
+   `ResidentRelationships`; computes highest working teacher `teaching` skill;
+   per tick iterates residents to apply work/study skill practice (fractional
+   gain in `ResidentMotion.skillAcc`, integer hundredths applied to persisted
+   progress/levels with teacher bonus); residents with stale `lastDecayDay` get
+   the daily pass: memory decay/forgetting + recall emotion tint, relationship
+   decay/pruning + dead-edge sweep, light same-workplace co-working bonds;
+   writes batched `TownStats` updates for level-ups/forgotten memories/edge
+   changes. Runs before resident/animal systems so society/emotion/skill effects
+   apply the same tick.
+5. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
    creation); expire/remove `ResidentDirective` past `untilTick`; build per-tick
-   awake place occupants (companions/friends) and resident id map; update needs
-   (trait/emotion/friend/company + genome metabolism modifier); appraise
-   resident emotions (including genome temperament baseline and staggered
-   predator proximity check); if busy skip; else AI directive or BT; advance
-   along path; social encounter event check.
-4. `animalSystem`: clone/read `TownForage`; build resident/human/predator
+   awake place occupants (companions/dynamic friends/rivals) and resident id
+   map; update needs (trait/emotion/friend/company + genome metabolism modifier);
+   appraise resident emotions (including genome temperament baseline, skill
+   work/study effects, rival presence and staggered predator proximity check);
+   if busy skip; else AI directive or BT (using memory/relationship/skills);
+   advance along path; social encounter event check (encounter appraisal updates
+   relationships/memories/emotions/skills).
+6. `animalSystem`: clone/read `TownForage`; build resident/human/predator
    lookup; collect animal entries and species positions; for each animal in
    ascending id: age + old-age death check; pet/domestic daily provisioning;
    forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
@@ -1211,7 +1687,7 @@ Executed in order every tick after queued commands:
    mother); advance along path; persist forage pools if consumed; refresh
    `TownStats` population counts. Hunt/birth/starvation/old-age all update
    stats and emit bounded events.
-5. `visitorSystem`: for each `VisitorIntent` with non-zero direction, move
+7. `visitorSystem`: for each `VisitorIntent` with non-zero direction, move
    `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
    circle collision (`VISITOR_RADIUS = 0.28`) and axis slide.
 
@@ -1251,18 +1727,25 @@ kind-specific fields; only 4 `town-event`s can be emitted per tick
 | `town-weather` | weather kind change | `{ kind, day, minuteOfDay }` |
 | `town-event` kind `work` | resident starts/returns to work or school | `{ kind, text, tick, residentId, residentName, placeId }` (cooldown 8) |
 | `town-event` kind `meal` | resident starts eating breakfast/lunch/dinner/snack | `{ kind, text, tick, residentId, residentName, placeId }` (cooldown 18) |
-| `town-event` kind `social` | two residents near each other while socializing or sheltering at tavern/library | `{ kind, text, tick, residentId, residentName, otherResidentId, otherResidentName, placeId, friends: boolean }` (global cooldown 25, resident 400; both participants gain +5 social, +3 extra if they are friends, plus joy nudge) |
+| `town-event` kind `social` | two residents near each other while socializing or sheltering at tavern/library | `{ kind, text, tick, residentId, residentName, otherResidentId, otherResidentName, placeId, friends: boolean }` (global cooldown 25, resident 400; `friends` = either is a dynamic friend; outcome-dependent social/relationship/memory/emotion effects, see Memory/relationships) |
 | `town-event` kind `shelter` | resident arrives at shelter during rain/storm | `{ kind, text, tick, residentId, residentName, placeId }` (cooldowns 40) |
 | `town-event` kind `hunt` | predator catches prey | `{ kind, text, tick, predator, prey, predatorEntityId, preyEntityId }` |
 | `town-event` kind `birth` | litter born after pregnancy (cooldown 20; budget-bounded) | `{ kind, text, tick, species, motherId, fatherId, count, generation, litterSize }` |
 | `town-event` kind `death` | starvation or old age removes an animal (cooldown 20; budget-bounded) | `{ kind, text, tick, species, animalEntityId, cause: "starvation"\|"old_age", generation }` |
+| `town-event` kind `marriage` | couple marries (cooldown 10; budget-bounded) | `{ kind, text, tick, residentId, residentName, spouseId, spouseName, homeId, marriageTick }` |
+| `town-event` kind `resident-aged` | resident stage transition child→teen, teen→adult, adult→elder (cooldown 40; budget-bounded) | `{ kind, text, tick, residentId, residentName, fromStage, toStage, ageDays, role }` |
+| `town-event` kind `resident-born` | human birth(s) (cooldown 5; budget-bounded; twins share one tick/event with `twins: true`; some births may only exist in components/stats due to cooldown/budget) | `{ kind, text, tick, residentId, residentName, motherId, motherName, fatherId, fatherName, sex, generation, homeId, birthTick, twins }` |
+| `town-event` kind `resident-died` | human old-age death (cooldown 10; budget-bounded) | `{ kind, text, tick, residentId, residentName, cause: "old_age", ageDays, generation, homeId, sex }` |
+| `town-event` kind `relationship` | notable friendship/rival/conflict transition (cooldown 80; budget-bounded) | `{ kind, text, tick, residentId, otherResidentId, change: "friend"\|"close_friend"\|"rival"\|"conflict", placeId }` |
 | `chat` | `say` command | `{ from, entityId, text }` |
 
 Example texts: `"林晓梅 started a shift at General Store."`, `"周子涵
 is having lunch at The Hearth Tavern."`, `"王嘉怡 and 陈思远
 chatted at Town Plaza."`, `"陈思远 took shelter at The Hearth Tavern from
 the rain."`, `"A fox caught a rabbit."`, `"A rabbit gave birth to 2 rabbits."`,
-`"A fox starved."`, `"A deer died of old age."`.
+`"A fox starved."`, `"A deer died of old age."`, `"<name> and <name> married at
+Cedar Cottage."`, `"<name> gave birth to <child>."`, `"<name> died peacefully at
+home of old age (<N> days)."`, `"<name> and <name> grew closer at Town Plaza."`.
 
 ## External AI brain bridge (`ai.ts`)
 
@@ -1313,7 +1796,11 @@ setTimeoutFn?, clearTimeoutFn? })` — all timers/fetch/clock injectable for tes
   interval timer calling `poll()`. Calling after `dispose()` throws.
 - `poll()`: round-robin cursor over assigned residents, skipping in-flight or
   vanished residents, launching requests until `maxConcurrency` in-flight or a
-  full scan.
+  full scan. Assigned entity ids that died/disappeared are pruned from the
+  assignment list (`TownAIStats.assigned` updated); any late in-flight result
+  for a dead entity is ignored via the existing `hasEntity`/apply guards. New
+  births stay on the behavior tree unless explicitly selected (selection is
+  resolved at service construction).
 - `stop()` (async, idempotent) / `dispose()` (`stop` + forbids restart):
   clears the timer, aborts all in-flight `AbortController`s, awaits settled
   requests, clears in-flight state, syncs `TownAIStats.enabled = false`. A
@@ -1354,7 +1841,10 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "id": "r01", "name": "林晓梅", "role": "farmer", "ageGroup": "adult",
     "activity": "commuting", "goal": "work", "placeId": "farm-field", "indoor": false,
     "homeId": "home-01", "workplaceId": "farm-field",
-      "needs": { "hunger": 74, "thirst": 71, "energy": 88, "social": 62, "hygiene": 80 }
+    "sex": "female", "lifeStage": "adult", "ageDays": 14,
+    "spouseId": null, "spouseName": null, "childrenCount": 0,
+    "parentIds": [], "pregnant": false, "pregnancyDueDay": null,
+    "needs": { "hunger": 74, "thirst": 71, "energy": 88, "social": 62, "hygiene": 80 }
   },
   "preferences": {
     "favoriteSocialPlace": "tavern", "favoriteLeisurePlace": "pond",
@@ -1368,24 +1858,54 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
   },
   "position": { "x": 49, "y": 34 },
   "nearbyResidents": [{ "id": "r07", "name": "周子涵", "activity": "commuting" }],
+  "memories": {
+    "count": 12,
+    "top": [{ "day": 1, "kind": "meal", "importance": 15, "valence": 10,
+              "placeId": "home-01", "summary": "d1 meal @home-01 (imp 15, +10)" }]
+  },
+  "relationships": {
+    "edges": 9, "friends": ["r07"], "closeFriends": [], "rivals": [],
+    "top": [{ "id": "r07", "kind": "friend", "familiarity": 55, "trust": 44,
+              "affection": 58, "conflict": 0 }]
+  },
+  "skills": {
+    "top": [{ "id": "farming", "level": 31 }],
+    "roleSkill": { "id": "farming", "level": 31 },
+    "social": 14, "learning": 9
+  },
   "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
 }
 ```
 
 `nearbyResidents` = up to 5 other residents within 6 tiles sorted by distance
-then id. `preferences` mirrors `ResidentPreferences`; `emotions` carries the
-five axes plus `dominant` (`dominantEmotion`); `temperament` is the expressed
-0..1 `ResidentGenome` phenotype summary (fearfulness/sociability/diligence/
-curiosity/metabolism). `TOWN_AI_SYSTEM_PROMPT` asks for
-one strict JSON object and nothing else, listing all allowed actions, default
-targets, reason length (<140) and requiring targets from `validPlaces` (or a
-resident id/name for `socialize`). It instructs the model to use preferences
+then id. `resident` lifecycle fields (`sex`, `lifeStage`, `ageDays`,
+`spouseId`/`spouseName`, `childrenCount`, `parentIds`, `pregnant`,
+`pregnancyDueDay` = `floor(dueTick/2400)+1`) are additive summaries derived from
+`ResidentLifecycle`/`ResidentFamily` (fallback values when absent);
+`preferences` mirrors `ResidentPreferences`; `emotions` carries the five axes
+plus `dominant` (`dominantEmotion`); `temperament` is the expressed 0..1
+`ResidentGenome` phenotype summary (fearfulness/sociability/diligence/
+curiosity/metabolism). `memories` has `count` and top 5 recall
+memories (`day`, `kind`, `importance`, `valence`, optional `placeId`/
+`residentIds`, derived `summary` ≤120 chars); `relationships` has edge count,
+dynamic friends/closeFriends/rivals (up to 5 each) and top 5 edges by score with
+classification; `skills` has top 4 skills, role primary skill
+(`roleSkill` or null), `social` and `learning` levels. All three are compact
+summaries (missing components default to empty/0). `TOWN_AI_SYSTEM_PROMPT` asks
+for one strict JSON object and nothing else, listing all allowed actions,
+default targets, reason length (<140) and requiring targets from `validPlaces`
+(or a resident id/name for `socialize`). It instructs the model to use
+life stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds,
+pregnant; children/teens attend school, adults work/court/marry/raise families,
+elders retire, pregnant residents stay near home/comfort), preferences
 (favorite places, meal venue, weather, trait, friends), heritable temperament
-(fearfulness/sociability/diligence/curiosity/metabolism) and current emotions
-(fearful → seek safety/home; angry → avoid crowds/conflict; sad → seek friends
-or favorite comfort; joyful → socialize/leisure; disgusted → wash/leave dirty
-or crowded spots) as guidance, while still respecting needs, schedule, health
-and bad weather.
+(fearfulness/sociability/diligence/curiosity/metabolism), current emotions
+(fearful → seek safety/home; angry → avoid crowds/conflict; sad → seek close
+friends or favorite comfort; joyful → socialize/leisure; disgusted → wash/leave
+dirty or crowded spots), recent memories (prefer places/people with positive
+memories), dynamic relationships (trusted friends, avoid rivals) and skills
+(skilled workers happier at work, teach/learn faster) as guidance, while still
+respecting needs, schedule, health and bad weather.
 
 ### Response contract, validation & fallback
 
@@ -1471,53 +1991,88 @@ still pause actions; after they finish the directive continues until expiry.
 ## Persistence, determinism & offline evolution
 
 - Persisted components: everything marked `persist:true` in the component
-  table — including `ResidentGenome`, `AnimalGenome`, `AnimalLifecycle`,
-  `TownForage`, `ResidentPreferences`, `AnimalPreferences`, `Emotions` and the
-  extended `TownStats`; transient `ResidentMotion`, `AnimalMotion`,
-  `VisitorIntent`, `TownRuntime`, `TownAIStats` are omitted from snapshots.
+  table — including `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
+  `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`, `AnimalGenome`,
+  `AnimalLifecycle`, `TownDemography`, `TownForage`, `ResidentPreferences`,
+  `AnimalPreferences`, `Emotions` and the extended `TownStats`; transient
+  `ResidentMotion` (incl. `skillAcc`), `AnimalMotion`, `VisitorIntent`,
+  `TownRuntime`, `TownAIStats` are omitted from snapshots.
 - On restore (`WorldServer` constructs world from snapshot, `onCreate` is not
   called): residents/animals/visitors/world components come back exactly,
-  including genomes, lifecycles, pregnancies with `sireLoci`/`sireGeneration`/
-  `litterSize`/`dueTick`, and forage pools with `lastRegrowthDay`; motions/
-  runtime and fractional emotion/need accumulators are recreated lazily on the
-  next tick; AI stats reset to zeros; a persisted active `ResidentDirective`
-  (with absolute `untilTick`) survives and resumes, and expires when tick
-  reaches `untilTick`. `VisitorIntent` resets (restored visitors stand still
-  until a new `move`). A mid-pregnancy snapshot restores and gives birth
-  normally at `dueTick` without needing the living father (tested in
-  `tests/town/evolution.test.ts`).
+  including genomes, human lifecycles (pregnancy with deep-cloned
+  `fatherGenome`, `dueTick`, `litterSize`, father id/name/entity id), family
+  links (`spouseId`, `marriageTick`, `widowed`, courtship, `parentIds`,
+  `childrenIds`, `homeId`), `TownDemography` (`nextResidentNumber`,
+  `lastLifecycleDay`), memory/relationship/skill components, animal
+  lifecycles/pregnancies with `sireLoci`/`sireGeneration`/`litterSize`/
+  `dueTick`, and forage pools with `lastRegrowthDay`; motions/runtime and
+  fractional emotion/need/skill accumulators are recreated lazily on the next
+  tick (missing society components on manually built worlds are lazily created
+  by `societySystem`); AI stats reset to zeros; a persisted active
+  `ResidentDirective` (with absolute `untilTick`) survives and resumes, and
+  expires when tick reaches `untilTick`. `VisitorIntent` resets (restored
+  visitors stand still until a new `move`). A mid-pregnancy snapshot restores
+  and gives birth normally at `dueTick` without needing the living father:
+  animal mid-pregnancy in `tests/town/evolution.test.ts`, human
+  mid-pregnancy/father-death/mid-marriage/mid-childhood in
+  `tests/town/human-lifecycle.test.ts`, and memory/relationship/skill mid-state
+  in `tests/town/memory-relationships.test.ts`.
 - Determinism: no `Math.random`, `Date.now` or wall-clock time in the game
   simulation; all randomness is deterministic hashing of tick/seed/ids.
   Two fresh runs with identical config/tick count produce identical snapshot
   entities (`tests/town/lifecycle.test.ts`);
   `tests/town/evolution.test.ts` verifies deterministic founder genomes,
   inheritance/mutation, forage and evolution metrics; identical fresh runs
-  produce byte-identical evolution snapshots. After
-  snapshot restore, paths and fractional need/emotion accumulators are reset,
-  so continuation is behaviorally close
-  to (not byte-identical with) an uninterrupted run: clock/weather/counts exact,
-  goal/place agreement high (test asserts ≥ 8/12 with 12 residents), needs
-  evolve normally.
+  produce byte-identical evolution snapshots. Human lifecycle 60-day fast-forward
+  runs are byte-identical across fresh runs
+  (`tests/town/human-lifecycle.test.ts`), and 1-day memory/relationship/skill
+  state/stats are identical across fresh runs
+  (`tests/town/memory-relationships.test.ts`). After snapshot restore, paths and
+  fractional need/emotion/skill accumulators are reset, so continuation is
+  behaviorally close to (not byte-identical with) an uninterrupted run:
+  clock/weather/counts exact, goal/place agreement high (test asserts ≥ 8/12
+  with 12 residents), needs/society evolve normally.
 - Offline (`advanceOffline` → `advanceTownOffline(world, context, seed)`, used
   by `WorldHost` `OFFLINE_CATCHUP=1` default): closed-form, no events, no
   per-tick replay. Sets `TownClock` and `TownWeather` to `toTick`, drops
   `TownRuntime`, removes expired `ResidentDirective`s (brain back to `bt`),
-  removes transient motion components, and pauses all biological processes:
-  resident needs/emotions/positions and animal aging/satiety/positions remain
-  frozen; `TownForage` biomass is unchanged and `lastRegrowthDay` is moved to
-  the new day (no regrowth backlog); pregnancy/cooldown remaining ticks are
-  shifted to `toTick` (so a near-term pregnancy does not explode into a birth
-  on resume and obstetric timing is preserved); no hunts, births, deaths,
-  starvations or meals occur offline; `TownStats` is unchanged. A capped jump
-  of days is O(residents+animals+forage pools), no loops.
-- Snapshot size for the default 128×128 world: **~205.6 KB fresh** (160
-  founders), **~256.8 KB after 5 days** (207 animals), and **~223.9 KB after
-  30 days** (173 animals); 50 residents only ~47.2 KB; 200 residents only
-  ~186.3 KB. Heritable genomes/lifecycles plus `TownForage` add ~90 KB to the
-  previous snapshot; plain JSON persistence/fail-fast validation rules are
-  unchanged. First full `state` frame is ~294 KB (map ~51.7 KB, content
-  ~33.8 KB / 33,815 chars, entities/preferences/emotions/genomes/lifecycles
-  the rest).
+  removes transient motion components (incl. `skillAcc`), and pauses biological
+  processes: resident needs/emotions/positions and human `ageTicks`, animal
+  aging/satiety/positions remain frozen; `TownForage` biomass is unchanged and
+  `lastRegrowthDay` is moved to the new day (no regrowth backlog). Human/animal
+  pregnancy and cooldown remaining ticks are shifted to `toTick` (human
+  pregnancy `dueTick`/`conceivedTick`, `reproductionCooldownUntilTick`, courtship
+  `courtshipStartTick`; `marriageTick` unchanged; so near-term pregnancies do
+  not explode on resume and reproductive timing is preserved).
+  `TownDemography.lastLifecycleDay` is aligned forward to the resume clock
+  (`clock.day` if resumed at/after 06:00, else `clock.day - 1`) so the next daily
+  lifecycle runs at the next 06:00 boundary with no backlog aging/births/deaths
+  burst. No hunts, births, deaths, starvations or meals occur offline;
+  `TownStats` is unchanged. For full simulated days elapsed
+  (`floor((toTick - fromTick)/2400)`), capped at `OFFLINE_MAX_AGED_DAYS = 120`:
+  memory ages by closed-form decay/forgetting/capacity trim plus one compact
+  `milestone` reflection per resident per advance; relationships loop the daily
+  decay/prune rules; skills take one simplified practice step per simulated day
+  for workers/students (learning/role primary skill, level cap 100). These
+  offline aging paths emit no events and do not modify `TownStats` or replay
+  population/lifecycle events. A capped jump of days is
+  O(residents+animals+forage pools), no unbounded loops; deterministic and safe
+  after extreme jumps. Full online-vs-offline parity is not expected because
+  biology is paused by design and social aging is a simplified closed form.
+- Snapshot size for the default 128×128 world (measured; timings/sizes vary
+  with state): pre-1.6 baseline ~205.6 KB fresh (160 founder animals), ~256.8 KB
+  after 5 days (207 animals), ~223.9 KB after 30 days (173 animals); after
+  human lifecycle (1.6): 5 days ~275.6 KB, 30 days ~240.9 KB (66 residents),
+  60 days ~236.7 KB (144k ticks, 45 residents); after memory/relationships/
+  skills (1.7): **397,817 B (~388 KiB) after 5 days** (259 entities, 50
+  residents, 207 animals) and **504,405 B (~493 KiB) after 30 days** (237
+  entities, 66 residents, 169 animals; ~7.6 KB per resident average including
+  all pre-existing state). The bounded memory/relationship/skill caps (24
+  memories, 24 edges, skill levels 0..100) keep snapshot growth sub-linear in
+  days; plain JSON persistence/fail-fast validation rules are unchanged. First
+  full `state` frame was ~294 KB before 1.6 and ~310,026 B after 1.6 (perf-test
+  ceiling 350,000 B), and is larger with 1.7 replicated components; plan the
+  map payload at ~51.7 KB and content payload above its pre-1.7 ~33,815 chars.
 
 ## Performance reference
 
@@ -1528,21 +2083,25 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 
 | Scenario | Ticks | Lab ms/tick | Connected bench ms/tick | Entities | Snapshot bytes |
 |---|---|---|---|---|---|
-| default 50 + 100 wild + 60 domestic, 5-day lab (growth to ~207 animals) | 12000 | **~1.60–1.71** | — | 259 | ~256.8 KB |
-| default, 30-day lab (population turnover 282 births / 209 natural deaths) | 72000 | **~1.42** | — | 225 | ~223.9 KB |
-| default, 1000 ticks connected bench | 1000 | — | ~3.09 | 206 | ~206.9 KB |
-| default, 1 day connected bench | 2400 | — | ~2.85 | 226 | ~224.1 KB |
-| 50 residents only connected bench | 2400 | — | ~0.50 | 52 | ~47.2 KB |
-| 200 residents max connected bench | 60 | — | ~1.17 | 202 | ~186.3 KB |
+| default 50 residents + 207 animals, 5-day lab (1.7 current: human lifecycle + society) | 12000 | **~1.78–1.86** | — | 259 | ~397.8 KB |
+| default 66 residents + 169 animals, 30-day lab (1.7 current) | 72000 | **~2.28** | — | 237 | ~504.4 KB |
+| default 50 residents, 5-day lab (1.6 human lifecycle, before society components) | 12000 | ~1.47 | — | 261 | ~275.6 KB |
+| default 45 residents, 60-day lab (1.6 human lifecycle) | 144000 | ~1.51 | — | 220 | ~236.7 KB |
+| default 1000 ticks connected bench (pre-1.6 baseline) | 1000 | — | ~3.09 | 206 | ~206.9 KB |
+| default 1 day connected bench (pre-1.6 baseline) | 2400 | — | ~2.85 | 226 | ~224.1 KB |
+| 50 residents only connected bench (pre-1.6 baseline) | 2400 | — | ~0.50 | 52 | ~47.2 KB |
+| 200 residents max connected bench (pre-1.6 baseline) | 60 | — | ~1.17 | 202 | ~186.3 KB |
 
-Lab ms/tick stays **<2 ms/tick** at the default 50 residents + growing ~160-207
-animals (30-day run ~102 s wall time on this machine); the connected bench is
-higher because it serializes AOI state deltas to a live client each tick. Fresh
-snapshot ~205.6 KB; first full `state` message ~294 KB (map payload ~51.7 KB,
-content payload ~33.8 KB (33,815 chars), entities the rest), 200 residents ~322 KB. Town tests
-(`tests/town/`): **10 files, 75 tests**; with `tests/town-sim.test.ts`:
-**11 files, 82 tests** (see final validation; timings vary by machine/load). All
-bounds are deliberately generous.
+Lab ms/tick is ~1.8–2.3 ms/tick at the default 50 residents + growing ~160-207
+animals (1.7 30-day run ~164 s wall time on this machine); the connected bench
+is higher because it serializes AOI state deltas to a live client each tick
+(connected rows above were measured before 1.6/1.7 and will be higher now).
+Pre-1.6 fresh snapshot ~205.6 KB; after 1.7 5-day/30-day snapshots are ~398 KB /
+~504 KB; first full `state` message was ~310,026 B after 1.6 (map payload
+~51.7 KB, content payload grew from ~33,815 chars, entities the rest). Town
+tests: **13 files, 105 tests** (`tests/town/`: 12 files / 98 tests; plus
+`tests/town-sim.test.ts`: 7 tests; timings vary by machine/load). All bounds are
+deliberately generous.
 
 ## Client contract (for the future town web dashboard)
 
@@ -1589,7 +2148,10 @@ receive them again). Recommended rendering/state use:
     `TownStats {residents, wildlife, domestic, hunts, socialEncounters, meals,
     births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration,
     residentBirths, residentDeaths, residentOldAgeDeaths, marriages,
-    residentMaxGeneration}` (resident* fields are additive human counters),
+    residentMaxGeneration, memoriesRecorded, memoriesForgotten,
+    friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed,
+    relationshipEdgesPruned}` (resident* fields are additive human counters;
+    the last seven are additive society counters),
     `TownAIStats {enabled, assigned, requests, ok, invalid, errors, fallbacks,
     avgLatencyMs}`.
   - `kind === "resident"`: position `transform {x,y}`; `ResidentInfo` (id,
@@ -1621,7 +2183,14 @@ receive them again). Recommended rendering/state use:
     snapshot only (roster/counts at join), so clients must maintain the live
     roster from entities: newborns appear automatically and deceased residents
     disappear from map/roster; relatives missing from live entities are shown
-    as `已故/未知`.
+    as `已故/未知`. `ResidentMemory` (`{memories: [{tick, kind, importance,
+    valence, placeId?, residentIds?, summary?}], lastDecayDay}`, ≤24),
+    `ResidentRelationships` (`{edges: [{id, familiarity, trust, affection,
+    conflict, lastContactDay}], lastDecayDay}`, ≤24 directed edges) and
+    `ResidentSkills` (`{levels, progress}` keyed by 12 skill ids; levels 0..100,
+    progress 0..99 hundredths; missing key = 0) are also replicated/persisted
+    plain JSON for future memory/relationship/skill UI (current dashboard still
+    renders enum `ResidentPreferences.friends`; see future UI note below).
   - animal entities (any other spatial kind): `AnimalInfo {species, wild,
     homeId, ownerResidentId}`, `AnimalState {behavior}`,
     `AnimalPreferences` (favoriteBiome, favoriteRest, favoritePrey,
@@ -1656,11 +2225,17 @@ receive them again). Recommended rendering/state use:
   - `marriage` (cooldown 10): `residentId`, `residentName`, `spouseId`,
     `spouseName`, `homeId`, `marriageTick`;
   - `resident-aged` (cooldown 40): `residentId`, `residentName`, `fromStage`,
-    `toStage`, `ageDays`, `role`.
+    `toStage`, `ageDays`, `role`;
+  - `relationship` (cooldown 80): `residentId`, `otherResidentId`, `change`
+    (`"friend"|"close_friend"|"rival"|"conflict"`), `placeId` — emitted only
+    for notable friendship/rival/conflict transitions and budget-bounded; the
+    existing `social` event still fires for encounters with `friends: boolean`
+    (dynamic friend check).
   `chat` for messages; `map`/`content` for static setup. `content` additionally
   exposes `animalGeneLoci` (id/label/zh/effect), `residentGeneLoci`,
-  `forageBiomes`, and each species' `lifecycle` metadata
-  (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes).
+  `forageBiomes`, `skills` (`{id, label, zh}`), `memoryKinds`,
+  `relationshipKinds`, `roles[].primarySkill`, and each species' `lifecycle`
+  metadata (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes).
 - **Commands**: send `command` `move {dx,dy}` each tick/change to walk (visitor
   entity walks with collision, speed 0.7 tiles/tick); `say {text}` to chat.
   Optional `requestId` gives a `commandResult`.
@@ -1671,15 +2246,47 @@ receive them again). Recommended rendering/state use:
   80×80 coordinates, old POI coordinates or 13 POIs / 43/46 places.
 - **Legacy evolution fallback**: older servers omit `AnimalGenome`,
   `AnimalLifecycle`, `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
-  `TownDemography`, `TownForage`, new `TownStats` fields (including the
-  resident* counters), content gene metadata, and emit `restock` instead of
-  `birth`/`death`; clients should render absent genome/lifecycle/forage/society
-  panels conditionally, hide life-stage roster filters/badges and show legacy
-  notes in resident detail when lifecycle/family components are absent, treat
-  missing stats counters as 0 when doing arithmetic (the dashboard displays
-  placeholders `—` for absent fields), and handle both `restock` (legacy) and
-  `birth`/`death` (current) event kinds gracefully. Unknown future `town-event`
-  kinds must still fall back to their `text` payload.
+  `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`,
+  `TownDemography`, `TownForage`, new `TownStats` fields (resident* and society
+  counters), content gene/skill metadata (`skills`, `memoryKinds`,
+  `relationshipKinds`, `roles[].primarySkill`), and emit `restock` instead of
+  `birth`/`death`; clients should render absent genome/lifecycle/forage/society/
+  memory panels conditionally, hide life-stage roster filters/badges and show
+  legacy notes in resident detail when lifecycle/family/memory components are
+  absent, treat missing stats counters as 0 when doing arithmetic (the dashboard
+  displays placeholders `—` for absent fields), and handle both `restock`
+  (legacy) and `birth`/`death`/`relationship` (current) event kinds gracefully.
+  Unknown future `town-event` kinds must still fall back to their `text` payload.
+
+### Memory, relationships & skills — contract for future UI
+
+The current `clients/town/index.html` was not modified for 1.7: it ignores
+unknown replicated components and still renders static
+`ResidentPreferences.friends`. The future UI can consume:
+
+- **Per-resident components** via state upsert: `ResidentMemory.memories[]`
+  (`tick, kind, importance, valence, placeId?, residentIds?, summary?`),
+  `ResidentRelationships.edges[]` (`id, familiarity, trust, affection, conflict,
+  lastContactDay`) and `ResidentSkills.levels`/`progress` keyed by `SkillId`.
+  Missing skill keys mean 0; memory `residentIds` may reference dead residents
+  safely, but relationship edges only reference living resident ids.
+- **Derived labels**: classification (`stranger|acquaintance|friend|close_friend|
+  rival`; thresholds: rival conflict ≥35, close friend affection ≥70/trust ≥55/
+  conflict <25, friend affection ≥55/trust ≥40/conflict <35, acquaintance
+  familiarity ≥15); `SKILL_META[id].label/zh` / `content.skills`; memory kinds
+  and relationship kinds from `content.memoryKinds`/`relationshipKinds`.
+  Suggested styling: friends green, close friends gold, rivals red,
+  acquaintances muted; memory valence sign drives positive/negative styling;
+  show top recall memories/importance and skill level bars/tooltips.
+- **Content payload**: `skills` legend, `memoryKinds`, `relationshipKinds`,
+  `roles[].primarySkill` for labels/tooltips.
+- **Events**: `town-event` kind `relationship` fields above; existing `social`
+  event payload unchanged with `friends` boolean.
+- **AI observation** fields `memories`/`relationships`/`skills` (top-N compact)
+  are safe to render in an inspector panel; **lab/trace** `society` aggregates
+  and new resident sample fields can power sparklines (memories total/avg
+  importance, edges/friends/rivals/affection/trust, avg role skill/max,
+  formed/pruned, friendshipsFormed/conflicts/skillLevelUps).
 
 ### Town live dashboard (`clients/town/index.html`)
 
@@ -1806,7 +2413,9 @@ strip shows live counts for all 11 species.
   recent births/deaths trend sparkline (cumulative `residentBirths` /
   `residentDeaths` deltas sampled about every 600 ms, max 48 points, green
   births / red deaths) with a textual sample/cumulative note. The section hides
-  and shows a legacy note when those components/counters are absent.
+  and shows a legacy note when those components/counters are absent. The 1.7
+  memory/relationship/skill components are replicated for future UI but are not
+  yet rendered in this dashboard (see the future UI contract above).
 - **Events**: `town-event` renders `work`/`meal`/`social`/`shelter`/`hunt`
   (`物种 捕到了 物种`) plus `birth` (`物种 新生 N 只（第 G 代 · 母 #id 父 #id）`)
   and `death` (`物种 #id 饿死|老死（第 G 代）`); legacy `restock` remains
@@ -1870,6 +2479,11 @@ Example screenshot: `docs/screenshots/town-observer.png`.
 
 ## Tests (`tests/town/`)
 
+Town test suites: `tests/town/` has **12 files / 98 tests**; with
+`tests/town-sim.test.ts` (7 tests) that is **13 files / 105 tests**
+(`pnpm exec vitest run tests/town tests/town-sim.test.ts`). Counts below are
+per-file; keep tests deterministic and fast.
+
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
   conditions/actions/inverter/succeeder, cooldown arming/reset, reactive
   priority preemption.
@@ -1895,11 +2509,45 @@ Example screenshot: `docs/screenshots/town-observer.png`.
   & secret-free describe, resident selection, decision parser (fences/strict
   validation), target validation, directive apply/expiry/snapshot persistence,
   service success path (request shape incl. optional `reasoning_effort`,
-  observation fields incl. temperament, Authorization + User-Agent +
-  per-resident `x-opencode-session` headers, stats/component, logs),
-  invalid/unknown/HTTP/reject/timeout fallbacks, concurrency & round-robin,
-  stop abort/late-result invalidation, zero-match warning, real local HTTP
-  server with interval timer.
+  observation fields incl. temperament/lifecycle/family/memories/relationships/
+  skills, Authorization + User-Agent + per-resident `x-opencode-session`
+  headers, stats/component, logs), invalid/unknown/HTTP/reject/timeout
+  fallbacks, concurrency & round-robin, stop abort/late-result invalidation,
+  zero-match warning, real local HTTP server with interval timer, dead
+  assigned-resident pruning.
+- `human-lifecycle.test.ts` — 10 tests: founder lifecycle/family determinism,
+  role/age consistency, sex balance, lifespan derivation/range and stage
+  helpers; aging/stage transitions/new-adult job assignment/retirement/old-age
+  death/stats/bounded events; courtship → marriage (reciprocal spouse links,
+  shared home, friend links), pregnancies only for married adult couples, no
+  births/deaths in first 7 days; natural conception with saved paternal genome,
+  mid-pregnancy snapshot restore, father dying before due birth, birth
+  names/home/genome lineage/Mendelian alleles/mutation bounds/twins; child/teen
+  school schedule (studying, never working) and elder retirement; old-age
+  death cleanup, widowed spouse, home+job inheritance by adult child, fallback
+  essential-role coverage; offline pause/timer-shift boundedness (60-day jump:
+  no stats/entity changes, no backlog on resume); 60-day deterministic
+  fast-forward stability (identical snapshots, population 25..68,
+  births/deaths/marriages, generations ≥2, all age groups, home sync/capacity,
+  essential roles staffed); mid-marriage/mid-childhood snapshot restore +
+  human option validation; AI observation lifecycle fields and dead
+  assigned-resident cleanup.
+- `memory-relationships.test.ts` — 13 tests: memory recording/consolidation/
+  capacity/forgetting/retrieval/bias/daily recall/AI summary/snapshot restore
+  and place-rival weight effects; relationship initialization from static
+  friends/family/housemates/co-workers, classification thresholds, capacity
+  trimming, positive/negative interaction updates, friend/rival crossing,
+  decay/pruning and deterministic social encounter appraisal
+  (positive/conflict/help); live behavior (sad residents seek close friends,
+  rival/memory place weights, natural marriage hook memories/spouse bonds,
+  newborn fresh skills/memory/parent edges, death grief/emotion/edge cleanup,
+  skill-based job succession); skills role mapping/founder determinism/newborn
+  empty, age/genome/trait learning rates, diminishing returns/bounds, live
+  work/study growth, teacher-bonus data path and high-skill work joy/anger
+  effect; 1-day determinism, mid-state snapshot restore, AI observation/prompt
+  fields, offline aging safety/determinism/extreme jumps, pure offline helpers
+  and a 30-day small-town lab run (6 residents, 0 animals, sampleEvery 2400;
+  invariants/bounds/evolution/health/perf/snapshot).
 - `lifecycle.test.ts` — join map/content/full state, viewRadius 192 and Infinity, multi-participant
   visibility, move/say commands & validation, collision at river, leave/reconnect
   without duplicate visitors, snapshot save/restore mid-day (no transient
@@ -1917,7 +2565,8 @@ Example screenshot: `docs/screenshots/town-observer.png`.
   trait/preferences/friend/emotion/need-decay influence and persistence;
   evolution content/replication join payloads; byte-identical fresh snapshots.
 - `perf.test.ts` — 1000-tick default world run with error-free logs, full state
-  and snapshot size bounds, 200-resident max config sanity.
+  (`<350_000` bytes after lifecycle components) and snapshot (`<400_000` bytes)
+  size bounds, 200-resident max config sanity.
 - `wellbeing.test.ts` — 7-day scaled regression (24 residents, no animals, Mon-Sun
   incl. weekend and rainy days): social/hygiene stay healthy, hunger/thirst/
   energy vary without saturating, rainy-day shelter venues (adults at
@@ -1936,15 +2585,22 @@ Example screenshot: `docs/screenshots/town-observer.png`.
   cycles, animal emotion appraisal, calm-vs-fearful rabbit flee-radius
   integration; replication, snapshot save/restore, content payload
   (`biomeLabels`, new biomes) and AI observation/prompt checks.
+- `tests/town-sim.test.ts` (outside `tests/town/`, 7 tests) — CLI arg parsing/
+  defaults/validation/usage/runner options; deterministic 1-day simulation with
+  `residentLifecycle`/`society` summaries, trace meta/sample schema
+  (including new resident/society/lifecycle fields), invariant counters/
+  formatting and formatted day-line/summary output; zero-animal and
+  non-dividing `sampleEvery` final-sample edge cases.
 
 ## Limitations & future work
 
 - Building interiors are abstracted to door tiles + `indoor` flag; no room
   layout, interior pathfinding or visitor entry interactions.
-- No resident health/death, money/wallet/inventory, shopping purchases, crop
-  growth, seasons, livestock products or predator attacks on residents; dogs
-  follow owners but do not herd or defend; chickens flee foxes/people with a
-  small base radius but have no dedicated coop entity.
+- No resident health/illness, non-old-age death (only old age is implemented),
+  money/wallet/inventory, shopping purchases, crop growth, seasons, livestock
+  products or predator attacks on residents; dogs follow owners but do not
+  herd or defend; chickens flee foxes/people with a small base radius but have
+  no dedicated coop entity.
 - Preferences/emotions are deterministic appraisal approximations: favorites
   enter weighted choice/scoring rather than hard constraints; urgent
   needs/weather safety override them. Animals now have a satiety/vitals meter
@@ -1952,11 +2608,51 @@ Example screenshot: `docs/screenshots/town-observer.png`.
   nine aggregate per-biome pools (`TownForage`) rather than per-tile biomass,
   and predation/hunting is not a full food-web simulation (no carcasses, no
   disease, no age-structured demography beyond maturity/elder/old-age).
-  `ResidentGenome` is a foundation only: the resident roster stays fixed, with
-  no human births, aging, mating, household formation or housing changes yet
-  (future roadmap: reuse diploid inheritance/lifecycle mechanics for residents
-  with household/rearing stages and genome-driven occupation/relationship
-  evolution).
+  Human lifecycle now implements diploid resident inheritance (Mendelian +
+  mutation), aging, courtship, opposite-sex marriage, pregnancy/birth,
+  old-age death and home/job succession; memory/relationships/skills add
+  bounded episodic memory, directed relationship edges and skill growth with
+  behavior/AI effects. See the dedicated limitations below.
+- **Human lifecycle limitations**: couples are opposite-sex only (no
+  configurable pairing switch); no divorce, illness, starvation/maternal
+  mortality, stillbirth, fertility treatment or inherited wealth — death is
+  old age only (widowed residents may remarry through the same courtship
+  logic); no separate infancy stage (newborns are `child` role and follow the
+  existing child school/play schedule immediately; no childcare need or parent
+  escorting requirement); home ownership is occupancy-based (no deed registry:
+  surviving spouse keeps the home, otherwise oldest adult child may move in
+  when space allows, empty homes stay available to later marriage placement);
+  names use the existing Chinese surname × given-name pools with uniqueness
+  checked among living residents; AI assignment is snapshot-at-service-start
+  (newborns stay behavior-tree driven unless a future service supports dynamic
+  `all` refresh; dead assigned residents are pruned safely on polling); offline
+  evolution pauses human biology and shifts timers rather than running an
+  online-equivalent closed form; population can drift below the initial target
+  over long horizons (60-day lab ended at 45 residents, bounded by housing/cap
+  with no extinction or explosion).
+- **Memory/relationships/skills limitations**: memories are structured episodic
+  records with derived summaries (no generative free-text diary or memory
+  replay scene; only major events persist a short `summary` string); social
+  encounter partner selection still uses the existing deterministic first
+  nearby resident (dynamic rankings affect place choice, sadness comfort,
+  rival/memory weighting and appraisal, not a dedicated target picker);
+  conflict/help outcomes are compact deterministic approximations and conflicts
+  are rare in default runs (40 over 30 days) though rivalry/conflict edges and
+  memories do form and fade; skills affect work satisfaction, teaching bonus,
+  care grief mitigation, social encounter outcomes and job succession
+  preference/aptitude, but there is no full economy, task-completion speed,
+  inventory quality or wage system; memory/relationship caps (24/24) use
+  retention-score eviction (evicted entries are forgotten rather than
+  summarized into coarser long-term facts beyond periodic consolidation);
+  offline social aging is simplified to capped 120-day loops with one
+  reflection memory and increments no cumulative `TownStats`; persisted
+  memory/relationship/skill components grow snapshots (1.7: ~398 KB at 5 days
+  and ~504 KB at 30 days vs ~276 KB/241 KB for 1.6), though 24-memory/24-edge
+  caps and integer skill bounds keep growth sub-linear over time; no legacy
+  snapshot conversion layer is kept (additive components are lazily created
+  and new stats default to zero); the memory/relationship/skill UI surface is
+  a future client lane — the current dashboard still renders static
+  `ResidentPreferences.friends`.
 - Residents/animals do not collide with each other (they may overlap at doors
   or while socializing); visitors collide with terrain/buildings only.
 - Schedules are compressed to a 120-second day at 20 tps; movement is 0.95
@@ -1974,19 +2670,26 @@ Example screenshot: `docs/screenshots/town-observer.png`.
   omitted unless configured (useful for gateway endpoints that otherwise spend
   `max_tokens` on reasoning).
 - Offline evolution is coarse and deliberately conservative: clock/weather
-  advance and expired directives are cleared, while needs/positions, animal
-  aging/satiety/reproduction, deaths and forage regrowth pause; pregnancy/
-  cooldown timers are shifted to the resume tick and `TownForage.lastRegrowthDay`
-  is set to the new day so no offline backlog births/regrowth/explosions occur.
-  Snapshot portability requires the same seed/count/mutationRate configuration.
+  advance and expired directives are cleared, while needs/positions, human
+  aging/courtship/birth/death, animal aging/satiety/reproduction, deaths and
+  forage regrowth pause; human/animal pregnancy/cooldown/courtship timers are
+  shifted to the resume tick, `TownDemography.lastLifecycleDay` is aligned to
+  the resume clock, and `TownForage.lastRegrowthDay` is set to the new day so
+  no offline backlog births/regrowth/explosions occur. Memory/relationship/
+  skill aging runs as simplified closed-form daily passes for full elapsed days
+  capped at 120 days (one reflection memory per resident, no events/stats);
+  full online-vs-offline parity is not expected. Snapshot portability requires
+  the same seed/count/mutationRate/human configuration.
 - Map layout is an authored 128×128 plan with named regions; only terrain
   scatter/texture variation is seed-driven. The rich map increases the join map
   payload to ~51.7 KB (raw 16,384-code array + legend labels/zh + 17-region
-  metadata); combined with genomes/lifecycles/forage, first full state is
-  **~294 KB** (default 50 residents) and fresh snapshot ~205.6 KB; no RLE is
-  used. Region metadata rectangles are coarse bounding boxes (not per-tile
-  masks) and can intentionally overlap for nested sub-regions; the Orchard/
-  Hilltop/East Meadow sub-areas sit inside or beside larger woods regions.
+  metadata); combined with genomes/lifecycles/forage/society components, first
+  full state was ~294 KB before 1.6 and ~310,026 B after 1.6 (perf-test ceiling
+  350,000 B), larger with 1.7 components; snapshots measured 5-day 397.8 KB /
+  30-day 504.4 KB after 1.7 (pre-1.6 fresh ~205.6 KB); no RLE is used. Region
+  metadata rectangles are coarse bounding boxes (not per-tile masks) and can
+  intentionally overlap for nested sub-regions; the Orchard/Hilltop/East
+  Meadow sub-areas sit inside or beside larger woods regions.
 - New biomes are implemented as tile codes + habitat/scoring/preference rules;
   there are no separate 3D terrain layers, elevation model, or harvestable
   resources in the sim (rock is walkable slow terrain with cover 0.3; trails
@@ -2003,7 +2706,8 @@ Example screenshot: `docs/screenshots/town-observer.png`.
 without sockets for N simulated days, printing per-day and overall metrics and
 optionally streaming a JSONL trace. It builds an isolated configuration via
 `createTownGame({ seed, residentCount, wildlifeCount, domesticCount,
-mutationRate })` (mutationRate defaults to `DEFAULT_TOWN_MUTATION_RATE=0.05`),
+mutationRate })` (mutationRate defaults to `DEFAULT_TOWN_MUTATION_RATE=0.05`;
+human lifecycle uses `DEFAULT_TOWN_HUMAN_LIFECYCLE` — no human-timing CLI flags),
 so `TOWN_*` environment variables do not affect the run. One silent observer
 participant (`town-sim-observer`) is attached to capture emitted events and to
 verify the join `map`/`content` payloads; the observer spawns one `visitor`
@@ -2067,6 +2771,19 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   per-locus avg}`), `animalsMinMax` (per-tick min/max totals/wildlife/domestic
   across all days), `forage` `{totalBiomass,totalCapacity,pools}`,
   `residentTemperament` `{avg,min,max}` per resident locus.
+- `residentLifecycle`: final human summary `{ population, ageGroups
+  {child,teen,adult,elder}, sex {male,female}, generations {min,max,mean,
+  maxGeneration,counts}, households, couples, pregnancies, occupations,
+  targetOccupations, missingWorkerRoles }`.
+- `society`: final memory/relationship/skill summary `{ memories {total,
+  avgPerResident, maxPerResident, capacity, avgImportance, kinds},
+  relationships {edges, avgPerResident, maxPerResident, maxEdges,
+  avgAffection, avgTrust, avgFamiliarity, avgConflict, friends, closeFriends,
+  rivals}, skills {avgBySkill, topSkills, avgRoleSkill, avgSocial, avgLearning,
+  maxLevel}, stats {memoriesRecorded, memoriesForgotten, friendshipsFormed,
+  conflicts, skillLevelUps, relationshipEdgesFormed,
+  relationshipEdgesPruned} }`.
+- Final world `stats` (full `TownStats`: animal + human + society counters).
 - Needs at the end of the final day: `needs: { avg, min, max }` per need
   (`hunger`, `thirst`, `energy`, `social`, `hygiene`).
 - `activityCounts` (all 13 activity codes summed across all day observations),
@@ -2075,18 +2792,24 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   `invariants`.
 - `events` counts emitted `chat`, `town-day`, `town-phase`, `town-weather` and
   `town-event.<kind>` (`work`, `meal`, `social`, `shelter`, `hunt`, `birth`,
-  `death`) captured from the observer (join `map`/`content` are excluded and
-  reported in `observer`). Counts are **emitted** events (subject to cooldowns
-  and the per-tick budget), not raw state transitions; `TownStats` carries the
-  exact birth/death counters.
+  `death`, `marriage`, `resident-aged`, `resident-born`, `resident-died`,
+  `relationship`) captured from the observer (join `map`/`content` are
+  excluded and reported in `observer`). Counts are **emitted** events (subject
+  to cooldowns and the per-tick budget), not raw state transitions; `TownStats`
+  carries the exact cumulative counters (human births/deaths/marriages and
+  animal births/deaths, plus society counters).
 - `invariants`: checked at every observation (initial, sampled, day-end):
   `samples`, `missingTransforms`, `outOfBounds`, `unwalkableResidents`,
-  `unwalkableAnimals`, `invalidNeeds`, `residentCountMismatch`,
-  `speciesOverBase` (now: exceeds the hard per-species cap
-  `ceil(baseAllocation*1.35)`), `animalCountOverBase` (exceeds the hard global
-  cap `floor/round initial total*1.35`), `invalidGenomes`,
-  `invalidLifecycles`, `invalidForage`, and `ok` (true when every violation is
-  zero). Violations are reported, not thrown.
+  `unwalkableAnimals`, `invalidNeeds`, `residentCountMismatch` (live residents
+  vs `TownStats.residents`; configured count is no longer fixed),
+  `residentCountOverCap`, `invalidResidentLifecycles`, `speciesOverBase` (now:
+  exceeds the hard per-species cap `ceil(baseAllocation*1.35)`),
+  `animalCountOverBase` (exceeds the hard global cap `floor/round initial
+  total*1.35`), `invalidGenomes`, `invalidLifecycles`, `invalidForage`,
+  `invalidMemory`, `memoryOverCapacity`, `invalidRelationships`,
+  `relationshipOverCapacity`, `relationshipsWithDeadEdges`, `invalidSkills`,
+  and `ok` (true when every violation is zero). Violations are reported, not
+  thrown.
 - `observer`: `{ participantKey, visitorEntityId, mapSeen, contentSeen,
   mapBytes, contentBytes }`.
 - `daysMetrics`: one `TownDayMetrics` per day:
@@ -2108,10 +2831,11 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
     `wildBySpecies`/`domesticBySpecies` (all 11 species keys present, zeros
     included), `ageClasses`/`ageClassesBySpecies`, `generations`,
     `phenotypes`, plus per-tick `minTotal`/`maxTotal`, `minWildlife`/
-    `maxWildlife`, `minDomestic`/`maxDomestic`. End-of-day `forage` and
-    `residentTemperament` summaries; `stats` now includes all `TownStats`
-    evolution counters (`births`, natural/starvation/oldAge deaths,
-    `maxGeneration`).
+    `maxWildlife`, `minDomestic`/`maxDomestic`. End-of-day `forage`,
+    `residentTemperament`, `residentLifecycle` and `society` summaries; `stats`
+    includes all `TownStats` counters (animal evolution counters, human
+    `residentBirths`/`residentDeaths`/`residentOldAgeDeaths`/`marriages`/
+    `residentMaxGeneration`, and society counters).
   - `entityTotal`, `snapshotBytes` (end-of-day snapshot), `events` (events
     during that day's stepping; boundary tick included in the day stepped),
     `elapsedMs`, `msPerTick`.
@@ -2156,16 +2880,26 @@ The first line is `meta` and every following line is `sample`:
   "needsAvg": { "hunger": 82, "thirst": 80, "energy": 92, "social": 70, "hygiene": 88 },
   "emotionsAvg": { "fear": 12, "joy": 48, "anger": 10, "sadness": 9, "disgust": 8 },
   "entityTotal": 212,
-  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0 },
+  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0, "residentBirths": 0, "residentDeaths": 0, "residentOldAgeDeaths": 0, "marriages": 0, "residentMaxGeneration": 0, "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0 },
   "forage": { "totalBiomass": 7148.3, "totalCapacity": 10997.4, "pools": { ... } },
   "residentTemperamentAvg": { "fearfulness": 0.5, "sociability": 0.5, "diligence": 0.5, "curiosity": 0.5, "metabolism": 0.5 },
+  "residentLifecycle": { "population": 50, "ageGroups": { "child": 5, "teen": 6, "adult": 33, "elder": 6 }, "sex": { "male": 26, "female": 24 }, "generations": { "min": 0, "max": 0, "mean": 0, "maxGeneration": 0, "counts": { "0": 50 } }, "households": 18, "couples": 0, "pregnancies": 0, "occupations": { ... }, "targetOccupations": { ... }, "missingWorkerRoles": [] },
+  "society": {
+    "memories": { "total": 0, "avgPerResident": 0, "maxPerResident": 0, "capacity": 24, "avgImportance": 0, "kinds": {} },
+    "relationships": { "edges": ..., "avgPerResident": ..., "maxPerResident": ..., "maxEdges": 24, "avgAffection": ..., "avgTrust": ..., "avgFamiliarity": ..., "avgConflict": ..., "friends": ..., "closeFriends": ..., "rivals": ... },
+    "skills": { "avgBySkill": { ... }, "topSkills": [ ... ], "avgRoleSkill": ..., "avgSocial": ..., "avgLearning": ..., "maxLevel": ... },
+    "stats": { "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0 }
+  },
   "msPerTick": 0,
   "residents": [
-    { "id": "r01", "name": "...", "role": "farmer", "activity": "sleeping",
-      "goal": "sleep", "brain": "bt", "placeId": "home-01", "indoor": true,
+    { "id": "r01", "name": "...", "role": "farmer", "ageGroup": "adult", "sex": "female",
+      "ageDays": ..., "generation": 0, "spouseId": null, "childrenCount": 0,
+      "activity": "sleeping", "goal": "sleep", "brain": "bt", "placeId": "home-01", "indoor": true,
       "needs": { "hunger": 82, "thirst": 80, "energy": 92, "social": 70, "hygiene": 88 },
       "emotions": { "fear": 8, "joy": 52, "anger": 9, "sadness": 7, "disgust": 6 },
-      "x": 6.5, "y": 8.5 }
+      "memoryCount": 0, "relationshipCount": ..., "friendCount": ..., "rivalCount": 0,
+      "avgAffection": ..., "avgTrust": ..., "topSkill": ..., "roleSkill": ...,
+      "socialSkill": ..., "x": 6.5, "y": 8.5 }
   ]
 }
 ```
@@ -2174,14 +2908,18 @@ Samples are recorded at tick `0`, every `sampleEveryTicks` ticks, and at the
 final tick if it was not already recorded:
 `1 + floor(totalTicks / sampleEveryTicks) + (totalTicks % sampleEveryTicks !== 0 ? 1 : 0)`
 sample lines (e.g. 21 samples for 1 day at 120; 61 for 3 days). Each sample
-contains a compact resident array (id, name, role, activity, goal, brain,
-placeId, indoor, needs, emotions, x, y), `emotionsAvg`, `animalCounts` with
-species/age/generation/phenotype summaries, `forage` pool summary and
-`residentTemperamentAvg`; 1-day default traces are larger than before because
-of the rich 128×128 meta map (~51.7 KB), extra preference/emotion fields and
-genome/lifecycle/phenotype metrics (still practical). `counts`, `animalCounts`,
-`needsAvg`, `emotionsAvg`, `stats` and `forage` are enough for aggregate
-analysis without reading the resident array.
+contains a compact resident array (`id`, `name`, `role`, `ageGroup`, `sex`,
+`ageDays`, `generation`, `spouseId`, `childrenCount`, `activity`, `goal`,
+`brain`, `placeId`, `indoor`, `needs`, `emotions`, `memoryCount`,
+`relationshipCount`, `friendCount`, `rivalCount`, `avgAffection`, `avgTrust`,
+`topSkill`, `roleSkill`, `socialSkill`, `x`, `y`), `emotionsAvg`,
+`animalCounts` with species/age/generation/phenotype summaries, `forage` pool
+summary, `residentTemperamentAvg`, `residentLifecycle` and `society`; 1-day
+default traces are larger than before because of the rich 128×128 meta map
+(~51.7 KB), extra preference/emotion/lifecycle/society fields and genome/
+lifecycle/phenotype metrics (still practical). `counts`, `animalCounts`,
+`needsAvg`, `emotionsAvg`, `stats`, `forage`, `residentLifecycle` and `society`
+are enough for aggregate analysis without reading the resident array.
 
 ### Determinism
 
@@ -2192,99 +2930,180 @@ and seed, two runs produce identical day metrics (ignoring `elapsedMs` /
 per-sample `msPerTick`) and `meta` (ignoring `recordedAt`). The observer
 participant key and visitor spawn are fixed, so observer presence is
 deterministic. `tests/town-sim.test.ts` verifies determinism across two recorded
-runs plus arg parsing/defaults/validation, trace schema/counts (including resident emotion averages and per-sample
+runs plus arg parsing/defaults/validation, trace schema/counts (including
+resident lifecycle/society summaries, trace resident fields and per-sample
 `emotionsAvg`), zero-animal and non-dividing `sampleEvery` final-sample edge
-cases.
+cases. Human lifecycle 60-day fast-forward runs are byte-identical across fresh
+runs (`tests/town/human-lifecycle.test.ts`), and 1-day memory/relationship/
+skill rows/stats are identical across fresh runs
+(`tests/town/memory-relationships.test.ts`).
 
 ### Measured benchmarks & default behavior
 
 Measured in this workspace (Node 22, 20 tps, single process, no sockets;
 timings vary by machine/load), default seed 0x70a1d0 on the rich 128×128 map
 with evolution/forage. Observer visitor is included in end entities/snapshot
-bytes; resident emotion averages cover the 50 residents. Map composition is
-unchanged (deep forest 3,131 = 19.11%, forest 1,973 = 12.04% → combined 5,104 =
-31.15%; meadow 1,479; wetland 734; rock 183; orchard 161; trail 500; water 723;
-farmland 560; pasture 688).
+bytes. Map composition is unchanged (deep forest 3,131 = 19.11%, forest 1,973 =
+12.04% → combined 5,104 = 31.15%; meadow 1,479; wetland 734; rock 183; orchard
+161; trail 500; water 723; farmland 560; pasture 688). Numbers below separate
+the current 1.7 lifecycle+society runs from the 1.6 human-lifecycle run and the
+earlier evolution-only baseline (kept for animal/forage/phenotype trend
+reference).
+
+**Current 1.7 default runs (50 founders + 100 wildlife + 60 domestic)**:
+
+| Scenario | Ticks | ms/tick | Elapsed | Snapshot bytes | End entities | End residents | End animals (wild/domestic) | Resident births/deaths/marriages | Society highlights |
+|---|---|---|---|---|---|---|---|---|---|
+| 5 days | 12000 | 1.78–1.86 | 21,400–22,300 ms | 397,817 | 259 | 50 | 207 (123/84) | 0 / 0 / 7 | 719 memories, 529 edges, friends 156/close 26/rivals 2, avg role skill 32.18 (from ~27.3), max 47 |
+| 30 days | 72000 | 2.28 | ~164,200 ms | 504,405 | 237 | 66 | 169 (122/47) | 22 / 6 / 26 | 1,502 memories, 973 edges, friends 213/close 143/rivals 4, avg role skill 39.08, max 71 |
+
+- **5-day 1.7 run** (1.78–1.86 ms/tick; ~21.4–22.3 s; invariants zero across
+  101 observations): memories **719** (avg 14.38/resident, max 24/24, avg
+  importance 28.77; kinds `social 389, meal 96, shelter 95, wedding 52, work 38,
+  leisure 28, study 11, conflict 10`); relationships **529 edges** (avg 10.58,
+  max 23/24; avg affection 27.32, trust 23.47, familiarity 26.64, conflict
+  0.62; friends 156, close friends 26, rivals 2); skills avg role skill
+  **32.18**, max level **47**, social avg 16.74, learning 14.16, top skill
+  averages social 16.74, learning 14.16, farming 5.82, crafting 4.50, cooking
+  3.98; stats `memoriesRecorded 2046, memoriesForgotten 34, friendshipsFormed 6,
+  conflicts 6, skillLevelUps 292, relationshipEdgesFormed 399,
+  relationshipEdgesPruned 138`; `socialEncounters 246, meals 706`; final needs
+  avg hunger 70.48, thirst 45.64, energy 41.94, social 78.10, hygiene 48.62;
+  final emotions avg fear 3.86, joy 69.14, anger 19.38, sadness 7.56, disgust
+  14.34; no missing worker roles. Emitted events include `social 246`,
+  `work 233`, `meal 178`, `shelter 81`, `relationship 5`, `birth 49`,
+  `death 15`, `marriage 2`, `resident-aged 4` (all within 4/tick).
+- **30-day 1.7 run** (2.28 ms/tick; ~164.2 s; invariants zero across 601
+  observations): memories **1,502** (avg 22.76/resident, max 24/24, avg
+  importance 32.67; kinds `social 678, shelter 225, meal 143, wedding 117, work
+  96, leisure 82, birth 53, conflict 39, study 35, death 32, help 2`);
+  relationships **973 edges** (avg 14.74, max 24/24; avg affection 28.03, trust
+  23.90, familiarity 28.70, conflict 0.70; friends 213, close friends 143,
+  rivals 4); skills avg role skill **39.08** (from 27.32), max level **71**,
+  avg social 13.58, avg learning 15.47, top averages learning 15.47, social
+  13.58, farming 7.83, crafting 6.97, cooking 6.41; cumulative stats
+  `memoriesRecorded 13,416, memoriesForgotten 3,217, friendshipsFormed 105,
+  conflicts 40, skillLevelUps 1,834, relationshipEdgesFormed 2,455,
+  relationshipEdgesPruned 1,793`, `socialEncounters 1,423`, resident births 22,
+  resident deaths 6, marriages 26. Trajectory (day → memories/avg, edges,
+  friends, close, rivals, avg role skill, friendshipsFormed, conflicts):
+  d1: 238 / 4.76, 318, 150, 1, 0, 27.32, 0, 1;
+  d5: 719 / 14.38, 529, 156, 26, 2, 32.18, 6, 6;
+  d10: 1127 / 20.13, 789, 196, 68, 3, 32.14, 34, 14;
+  d15: 1191 / 22.06, 738, 194, 90, 2, 35.45, 57, 18;
+  d20: 1294 / 20.54, 851, 190, 123, 6, 34.21, 82, 28;
+  d25: 1419 / 21.50, 927, 204, 130, 8, 37.51, 95, 35;
+  d30: 1502 / 22.76, 973, 213, 143, 4, 39.08, 105, 40. Final needs avg hunger
+  60.09, thirst 44.92, energy 44.12, social 80.27, hygiene 55.23; final
+  emotions avg fear 5.65, joy 70.18, anger 50.09, sadness 7.11, disgust 35.36;
+  population 66 with no missing worker roles and all essential worker roles
+  staffed (26 couples, 13 elders, 3 teens); 48 emitted `relationship` events
+  over 30 days (cooldown/budget bounded). Small test lab (6 residents, 0
+  animals, 30 days): ~0.13 ms/tick, ~50.6 KB snapshot, 11 residents end,
+  invariants ok, memories bounded at 24/resident, friendships/skills evolved.
+
+**Human lifecycle lab (1.6 run; 5/30/60 days)** — snapshot/ms figures were
+measured before the 1.7 memory/relationship/skill components were added; the
+1.7 current 5/30-day runs above supersede operational metrics, while the 60-day
+demography trajectory is the latest 60-day measurement:
+
+| Run | Ticks | ms/tick | Elapsed | Snapshot bytes (1.6) | End entities | End residents | Resident births / deaths / marriages | Max resident gen |
+|---|---|---|---|---|---|---|---|---|
+| 5 days | 12000 | 1.466 | 17,588 ms | 275,633 | 261 | 50 | 0 / 0 / 7 | 0 |
+| 30 days | 72000 | 1.573 | 113,238 ms | 240,868 | 219 | 66 | 22 / 6 / 26 | 1 |
+| 60 days | 144000 | 1.514 | 217,974 ms | 236,743 | 220 | 45 | 41 / 46 / 36 | 2 |
+
+- **5-day**: ageGroups `{child:0, teen:6, adult:38, elder:6}`, households 18,
+  couples 7, pregnancies 4, generations `{0:50}`, `missingWorkerRoles=[]`;
+  events `marriage=2, resident-aged=4, resident-born=0, resident-died=0`
+  (cooldowns suppress some); needs avg hunger 69.22, thirst 45.00, energy 41.06,
+  social 76.72, hygiene 48.28; emotions avg fear 4.26, joy 67.84, anger 19.30,
+  sadness 7.52, disgust 14.34; invariants zero; default behavior stays ~50
+  residents with no births/deaths.
+- **30-day**: population 50 → 66 (capped ≤68), ageGroups `{child:0, teen:3,
+  adult:50, elder:13}`, generations `{0:44, 1:22}` (min 0, max 1, mean 0.333),
+  households 13, couples 26, pregnancies 1, `missingWorkerRoles=[]`; events
+  `marriage=16, resident-born=10, resident-died=5, resident-aged=25`; needs avg
+  hunger 64.89, thirst 47.17, energy 42.88, social 76.35, hygiene 58.21;
+  emotions avg fear 2.71, joy 68.68, anger 49.39, sadness 7.98, disgust 34.09;
+  invariants ok.
+- **60-day**: population trajectory 50 → 66 (d30) → 59 (d45) → 45 (d60);
+  ageGroups `{child:1, teen:8, adult:21, elder:15}`, generations `{0:4, 1:25,
+  2:16}` (min 0, max 2, mean 1.267), households 10, couples 15, pregnancies 0,
+  `missingWorkerRoles=[]`; events `marriage=26, resident-born=25,
+  resident-died=27, resident-aged=53`; needs avg hunger 70.00, thirst 42.02,
+  energy 43.67, social 81.44, hygiene 50.78; emotions avg fear 6.60, joy 68.49,
+  anger 18.51, sadness 6.18, disgust 13.56; invariants ok; multiple generations
+  + succession (all 14 worker roles staffed by 21 adults); no
+  extinction/explosion; population remains below target at day 60 (45) with 41
+  births and 46 old-age deaths cumulative.
+
+**Earlier evolution-only baseline (before 1.6/1.7; kept for animal/forage/
+phenotype trend reference; values differ in current runs)**
 
 | Scenario | Ticks | ms/tick | Elapsed | Snapshot bytes | End entities | End animals (wild/domestic) | Events (hunts/births/natural deaths) |
 |---|---|---|---|---|---|---|---|
 | default 50 + 100 wild + 60 domestic, 5 days | 12000 | 1.604–1.711 | 19,245–20,537 ms | 256,761 | 259 | 207 (123/84) | 17 / 78 / 14 |
 | default, 30 days | 72000 | 1.423 | 102,427 ms | 223,880 | 225 | 173 (125/48) | 60 / 282 / 209 |
 
-**Default 5-day run** (all invariants zero across 101 observations; final
-snapshot 256.8 KB; end entities 259):
-
-- Animals end **207** = 123 wild (`deer 20, rabbit 45, fox 12, wolf 8, bird
-  38`) + 84 domestic (`dog 14, cat 19, cow 11, sheep 17, chicken 17, horse 6`);
-  age classes `{juvenile:8, adult:199, elder:0}`; generations
-  `{min:0,max:3,mean:0.42,maxGeneration:3, counts: {"0":134,"1":60,"2":12,"3":1}}`.
-- Vital stats: `births 78`, `naturalDeaths 14` (`starvationDeaths 14`,
-  `oldAgeDeaths 0`), `hunts 17`; emitted event counts (cooldown/budget bounded)
-  include `birth 49`, `death 14`, `hunt 17`, `meal 177`, `shelter 82`, `social
-  256`, `work 236`.
-- Phenotype means (overall, 9 loci): speed 0.478, fearfulness 0.530,
-  sociability 0.497, metabolism 0.476, foraging 0.499, fertility 0.499,
-  longevity 0.524, size 0.493, coat 0.482; wild subset fearfulness 0.539,
-  foraging 0.512, metabolism 0.497. Forage total biomass at day end
-  9,465.1 / 10,997.4 capacity (some pools drawn down: orchard 70.9/193.2,
-  farmland 246.8/672, pasture 353.6/963.2, yard 117.4/320; grass/deep_forest
-  near capacity due regrowth).
-- Residents: final needs avg hunger 67.06 / thirst 47.86 / energy 43.40 /
-  social 74.20 / hygiene 49.68; observed daily social 68.83–78.62 and end
-  social 72.98–85.04; observed hygiene 67.46–76.92 and end hygiene 49.68–60.52;
-  observed hunger 69.58–80.34, thirst 46.91–57.25, energy 60.35–68.87; observed
-  emotion averages fear 7.03–7.53, joy 63.11–69.22, anger 23.85–35.82, sadness
-  7.50–9.76, disgust 16.67–22.37; final emotion averages {fear 5.16, joy 66.66,
-  anger 18.68, sadness 8.78, disgust 13.76}. Resident temperament means
-  (fearfulness 0.508, sociability 0.513, diligence 0.504, curiosity 0.486,
-  metabolism 0.491; min/max span 0.02–0.95 across founders).
-- Day-1 activity histogram over 21 observations (1,050 resident-observations):
-  sleeping 394, commuting 264, working 182, sheltering 60, leisure 41, eating
-  39, studying 35, socializing 18, resting 11, drinking 3, washing 3.
-
-**Default 30-day run** (all invariants zero across 601 observations; 1.42
-ms/tick; ~102 s; final snapshot 223.9 KB; end entities 225; observer included):
-
-- Population persists at **173 animals** = 125 wild (`deer 29, rabbit 46, fox 6,
-  wolf 6, bird 38`) + 48 domestic (`dog 13, cat 8, cow 3, sheep 4, chicken 17,
-  horse 3`), no species extinct and no cap violation. Age classes
-  `{juvenile:15, adult:135, elder:23}`; generations span **0..8**, mean 3.387,
-  maxGeneration 8, histogram `{0:2,1:15,2:32,3:46,4:41,5:23,6:10,7:2,8:2}`.
-- Cumulative vital stats: **births 282**, **naturalDeaths 209**
-  (`starvationDeaths 41`, `oldAgeDeaths 168`), **hunts 60**; emitted events
-  `birth 220`, `death 186`, `hunt 60`, `meal 1067`, `shelter 310`, `social
-  1416`, `work 1347`. Population trajectory: 174 (d1) → 207 (d5) → 209 (d10)
-  → 212 (d15) → 207 (d20) → 179 (d25) → 173 (d30), bounded by forage/caps and
-  species-specific turnover.
-- **Selection signal** (means shift from the ~0.50 founder baseline under
-  combined forage scarcity + predation + aging): overall foraging **0.623**
+- **Baseline 5-day run** (all invariants zero across 101 observations; final
+  snapshot 256.8 KB; end entities 259): animals end **207** = 123 wild (`deer
+  20, rabbit 45, fox 12, wolf 8, bird 38`) + 84 domestic (`dog 14, cat 19, cow
+  11, sheep 17, chicken 17, horse 6`); age classes `{juvenile:8, adult:199,
+  elder:0}`; generations `{min:0,max:3,mean:0.42,maxGeneration:3,
+  counts: {"0":134,"1":60,"2":12,"3":1}}`. Vital stats `births 78`,
+  `naturalDeaths 14` (`starvationDeaths 14`, `oldAgeDeaths 0`), `hunts 17`;
+  emitted events include `birth 49, death 14, hunt 17, meal 177, shelter 82,
+  social 256, work 236`. Phenotype means (overall, 9 loci): speed 0.478,
+  fearfulness 0.530, sociability 0.497, metabolism 0.476, foraging 0.499,
+  fertility 0.499, longevity 0.524, size 0.493, coat 0.482; wild subset
+  fearfulness 0.539, foraging 0.512, metabolism 0.497. Forage total biomass
+  9,465.1 / 10,997.4 (orchard 70.9/193.2, farmland 246.8/672, pasture
+  353.6/963.2, yard 117.4/320 drawn down). Residents final needs avg hunger
+  67.06 / thirst 47.86 / energy 43.40 / social 74.20 / hygiene 49.68; observed
+  daily social 68.83–78.62, end social 72.98–85.04, observed hygiene
+  67.46–76.92, end hygiene 49.68–60.52, observed hunger 69.58–80.34, thirst
+  46.91–57.25, energy 60.35–68.87; final emotions {fear 5.16, joy 66.66, anger
+  18.68, sadness 8.78, disgust 13.76}; temperament means (fearfulness 0.508,
+  sociability 0.513, diligence 0.504, curiosity 0.486, metabolism 0.491).
+  Day-1 activity histogram over 21 observations (1,050
+  resident-observations): sleeping 394, commuting 264, working 182, sheltering
+  60, leisure 41, eating 39, studying 35, socializing 18, resting 11, drinking
+  3, washing 3.
+- **Baseline 30-day run** (all invariants zero across 601 observations): 173
+  animals = 125 wild (`deer 29, rabbit 46, fox 6, wolf 6, bird 38`) + 48
+  domestic (`dog 13, cat 8, cow 3, sheep 4, chicken 17, horse 3`), no species
+  extinct; age classes `{juvenile:15, adult:135, elder:23}`; generations 0..8,
+  mean 3.387; cumulative `births 282`, `naturalDeaths 209`
+  (`starvationDeaths 41, oldAgeDeaths 168`), `hunts 60`; events `birth 220,
+  death 186, hunt 60, meal 1067, shelter 310, social 1416, work 1347`;
+  population trajectory 174 (d1) → 207 (d5) → 209 (d10) → 212 (d15) → 207
+  (d20) → 179 (d25) → 173 (d30). Selection signal: overall foraging **0.623**
   (wild 0.641), metabolism **0.374** (wild 0.361), fearfulness **0.598** (wild
   0.663), longevity **0.562**, speed 0.450, sociability 0.466, fertility 0.500,
-  size 0.494, neutral coat 0.492 (no systematic shift). Domestic subset shows
-  the same direction on foraging 0.575 / metabolism 0.409 / longevity 0.619 but
-  lower fearfulness 0.429 (provisioned livestock/pets); wild prey/predators
-  retain higher fearfulness. This is an observed default-pressure selection
-  signal; `tests/town/evolution.test.ts` additionally runs a controlled
+  size 0.494, neutral coat 0.492; domestic foraging 0.575 / metabolism 0.409 /
+  longevity 0.619 / fearfulness 0.429 (wild prey/predators retain higher
+  fearfulness). `tests/town/evolution.test.ts` additionally runs a controlled
   low-satiety forage-pressure experiment (low-foraging rabbits starve while
   high-foraging survivors breed, shifting mean foraging from 0.5 to >0.8) and a
-  deterministic 5-generation truncation-selection loop that raises mean
-  foraging by >0.15 while neutral coat remains variable.
-- Forage at day 30: total 9,961.4 / 10,997.4 (farmland 293.8/672, pasture
-  497.4/963.2, yard 139.9/320 remain drawn down; grass/deep_forest/wetland/
-  orchard mostly regrown).
-- Residents remain healthy: final needs avg hunger 60.66 / thirst 50.74 /
-  energy 44.08 / social 79.78 / hygiene 55.48; across 30 days observed social
-  63.47–82.43 / end 65.90–87.92, observed hygiene 66.28–76.92 / end
-  49.68–60.52, observed hunger 69.33–80.34, thirst 46.58–57.25, energy
-  59.72–68.87 (end 40.46–48.66). Final emotions avg fear 3.52 / joy 68.80 /
-  anger 44.26 / sadness 8.32 / disgust 31.46 (individual axes remain 0..100);
-  no resident count mismatch/needs issues.
-- Determinism: same options/seed produce identical summaries/day metrics/trace
-  (ignoring timestamps/timing), and evolution snapshots are byte-identical
-  across fresh runs (`tests/town-sim.test.ts`, `tests/town/evolution.test.ts`).
-- Regression guards: `tests/town/evolution.test.ts` (genetics/lifecycle/forage/
-  selection/restore/offline/resident genome), `tests/town/wellbeing.test.ts`
-  (7-day resident needs/schedules), `tests/town/map.test.ts` (rich regions),
+  5-generation truncation-selection loop raising mean foraging by >0.15 while
+  neutral coat stays variable. Forage at day 30: 9,961.4 / 10,997.4 (farmland
+  293.8/672, pasture 497.4/963.2, yard 139.9/320 drawn down). Residents healthy:
+  final needs avg hunger 60.66 / thirst 50.74 / energy 44.08 / social 79.78 /
+  hygiene 55.48; final emotions avg fear 3.52 / joy 68.80 / anger 44.26 /
+  sadness 8.32 / disgust 31.46.
+- **Determinism & regression guards**: same options/seed produce identical
+  summaries/day metrics/trace (ignoring timestamps/timing); evolution snapshots
+  are byte-identical across fresh runs (`tests/town-sim.test.ts`,
+  `tests/town/evolution.test.ts`); human lifecycle 60-day snapshots are
+  byte-identical (`tests/town/human-lifecycle.test.ts`); 1-day society state is
+  deterministic (`tests/town/memory-relationships.test.ts`). Regression
+  guards: `tests/town/evolution.test.ts` (genetics/lifecycle/forage/selection/
+  restore/offline/resident genome), `tests/town/human-lifecycle.test.ts`
+  (aging/marriage/birth/death/succession/offline/AI),
+  `tests/town/memory-relationships.test.ts` (memory/relationships/skills/
+  offline), `tests/town/wellbeing.test.ts` (7-day resident needs/schedules),
+  `tests/town/map.test.ts` (rich regions),
   `tests/town/preferences-emotions.test.ts` (preferences/emotions/AI) and
   `tests/town/animals.test.ts` (natural turnover/no restock).
 
@@ -2292,10 +3111,12 @@ ms/tick; ~102 s; final snapshot 223.9 KB; end entities 225; observer included):
 
 - Run `pnpm exec tsx scripts/town-sim.ts --days 3 --json` before/after a
   game/content/system change and diff `daysMetrics` (activities, observed
-  needs, animal species counts, events) and `invariants`; use `--seed` to test
-  other weather/routine schedules.
-- Use `--record /tmp/town-trace.jsonl` for per-sample resident/needs/activity
-  timelines; strip `msPerTick`/`recordedAt` to compare runs for determinism.
+  needs, animal species counts, events, `residentLifecycle`, `society`) and
+  `invariants` (incl. human-lifecycle/memory/relationship/skill checks); use
+  `--seed` to test other weather/routine schedules.
+- Use `--record /tmp/town-trace.jsonl` for per-sample resident/needs/activity/
+  lifecycle/society timelines; strip `msPerTick`/`recordedAt` to compare runs
+  for determinism.
 - Benchmark with `--residents`, `--wildlife`, `--domestic` and `--days` (for
   example `--residents 100 --days 3 --json`); `msPerTick` excludes trace I/O
   and snapshots so trace recording does not skew tick timing.
