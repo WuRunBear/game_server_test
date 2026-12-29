@@ -343,6 +343,9 @@ fn share_harvest() -> Result<(), String> {
 }
 
 fn share_greens() -> Result<(), String> {
+    // On day three the exhausted ranger is at h463. Put the serving one
+    // cell north, so someone can take it before the ranger arrives.
+    const MEAL: usize = 431;
     let mut initial = World::open("outpost", "outpost", COLS, None)?;
     let (id, token) = initial.connect(None)?;
     let mut seq = 0;
@@ -359,18 +362,18 @@ fn share_greens() -> Result<(), String> {
     while initial.tick() < 3 * CYCLE {
         initial.step()?
     }
-    work(&mut initial, &id, &mut seq, 433, "forage")?;
+    work(&mut initial, &id, &mut seq, MEAL, "forage")?;
     initial.disconnect(&id);
     advance_to(&mut initial, 3 * CYCLE + 220)?;
     check(
-        state(&initial)["ranger"]["plan"] == json!({"eatAt":433}),
+        state(&initial)["ranger"]["plan"] == json!({"eatAt":MEAL}),
         "巡林员未前往取食",
     )?;
     for taken in [false, true] {
         let mut branch = load(initial.save())?;
         if taken {
             branch.connect(Some(&token))?;
-            act(&mut branch, &id, 1, "eat", "h433")?;
+            act(&mut branch, &id, 1, "eat", &format!("h{MEAL}"))?;
             branch.disconnect(&id);
         }
         let mut resumed = restart(&branch)?;
@@ -390,9 +393,9 @@ fn share_greens() -> Result<(), String> {
             "留给巡林员"
         };
         println!(
-            "{who}，巡林员到达后体力 {}，第 10 天 h433 草量 {}。",
+            "{who}，巡林员到达后体力 {}，第 10 天 h{MEAL} 草量 {}。",
             arrival["ranger"]["energy"],
-            resumed.ecology().unwrap().cells[433][2]
+            resumed.ecology().unwrap().cells[MEAL][2]
         );
     }
     Ok(())

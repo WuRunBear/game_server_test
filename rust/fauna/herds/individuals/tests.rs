@@ -29,11 +29,34 @@ fn patch(rabbits: u16, voles: u16) -> (EcologySave, Terrain, Wildlife) {
     (s, t, w)
 }
 
+// Put the first animal one step outside contact and the others at the
+// shoot. The first two will arrive in the same tick despite the stagger.
+fn pasture(rabbits: u16, voles: u16, grass: u8) -> (EcologySave, Terrain, Wildlife) {
+    let (mut s, mut t, mut w) = patch(rabbits, voles);
+    t.neighbours[PATCH].clear();
+    s.cells[PATCH][2] = grass;
+    s.rooted = Some(Rooted::found(&mut s));
+    let (_, pos) = s
+        .rooted
+        .as_ref()
+        .unwrap()
+        .nearest_grass(&s, PATCH, w.animals[0].position)
+        .unwrap();
+    for a in &mut w.animals {
+        a.position = pos;
+    }
+    w.animals[0].position.x += if pos.x < 450. { 10. } else { -10. };
+    (s, t, w)
+}
+
 #[test]
 fn one_blade_cannot_feed_two_rabbits_or_pay_twice_for_a_vole_pair() {
-    let (mut s, _, mut w) = patch(2, 0);
-    s.cells[PATCH][2] = 1;
-    w.graze(&mut s, 430);
+    let (mut s, t, mut w) = pasture(2, 0, 1);
+    let f = Fauna::new(&s, &t);
+    w.step(200, &mut s, &t, &f);
+    assert_eq!(s.cells[PATCH][2], 1);
+    assert!(w.animals[0].shoot.is_some());
+    w.step(201, &mut s, &t, &f);
     let fed = w.animals.iter().position(|a| a.ate).unwrap();
     assert_eq!(
         w.animals[fed].body,
@@ -50,24 +73,132 @@ fn one_blade_cannot_feed_two_rabbits_or_pay_twice_for_a_vole_pair() {
         }
     );
     assert!(!w.animals[1 - fed].ate);
-    s.cells[PATCH][2] = 2;
-    w.graze(&mut s, 840);
-    assert_eq!(s.cells[PATCH][2], 1);
-    assert!(w.animals.iter().all(|a| a.ate && a.body.energy == 26));
-    w.restore(3, &s, 840).unwrap();
-    let (mut s, _, mut w) = patch(0, 2);
-    s.cells[PATCH][2] = 1;
-    w.graze(&mut s, 430);
+    assert_eq!(s.cells[PATCH][2], 0);
+    w.restore(3, &s, 201).unwrap();
+    let (mut s, t, mut w) = pasture(0, 2, 1);
+    let f = Fauna::new(&s, &t);
+    w.step(200, &mut s, &t, &f);
+    w.step(201, &mut s, &t, &f);
     assert!(w.animals.iter().all(|a| a.ate && a.body.energy == 19));
     assert_eq!((s.cells[PATCH][2], s.vole_nutrients[PATCH]), (0, 7));
-    w.restore(3, &s, 430).unwrap();
+    w.restore(3, &s, 201).unwrap();
+}
+
+#[test]
+fn a_late_trip_pays_for_one_specific_shoot_and_survives_interruption() {
+    let (mut s, t, mut w) = pasture(1, 0, 2);
+    let f = Fauna::new(&s, &t);
+    for phase in [430, 840] {
+        w.step(phase, &mut s, &t, &f);
+        assert_eq!(s.cells[PATCH][2], 2);
+        assert!(!w.animals[0].ate);
+    }
+    w.step(1050, &mut s, &t, &f);
+    let id = w.animals[0].shoot.unwrap();
+    let view = w.entities(|_, _| true, &s, &f);
+    assert_eq!(view[0]["shootId"], format!("life-{id}"));
+    assert!(w.entities(|x, _| x == w.animals[0].position.x, &s, &f)[0]["shootId"].is_null());
+    let mut corrupt = w.clone();
+    corrupt.animals[0].shoot = None;
+    assert!(corrupt.restore(3, &s, 1050).is_err());
+    let mut corrupt = w.clone();
+    corrupt.animals[0].shoot = Some(MAX_SAFE);
+    assert!(corrupt.restore(3, &s, 1050).is_err());
+
+    for interruption in ["none", "harvest", "fire", "predator"] {
+        let mut state = s.clone();
+        let mut direct = w.clone();
+        match interruption {
+            "harvest" => assert_eq!(state.harvest(PATCH, 2), 2),
+            "predator" => state.foxes.push(Fox {
+                id: 1,
+                cell: PATCH,
+                energy: 30,
+                nutrients: 5,
+                age: 1,
+            }),
+            _ => {}
+        }
+        let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
+        resumed.restore(3, &state, 1050).unwrap();
+        if interruption == "fire" {
+            state.burn_age[PATCH] = 1;
+        }
+        let mut copy = state.clone();
+        let f = Fauna::new(&state, &t);
+        direct.step(1051, &mut state, &t, &f);
+        resumed.step(1051, &mut copy, &t, &f);
+        assert_eq!(direct, resumed);
+        assert_eq!(state, copy);
+        let a = &direct.animals[0];
+        assert!(a.shoot.is_none() && a.goal.is_none());
+        assert_eq!(a.ate, interruption == "none");
+        assert_eq!(a.body.energy, if a.ate { 26 } else { 12 });
+        assert_eq!(
+            state.cells[PATCH][2],
+            match interruption {
+                "harvest" => 0,
+                "none" => 1,
+                _ => 2,
+            }
+        );
+        state.rooted.as_ref().unwrap().validate(&state).unwrap();
+    }
+}
+
+#[test]
+fn a_missing_shoot_cannot_be_replaced_by_another_until_a_new_decision() {
+    let (mut s, t, mut w) = pasture(1, 0, 15);
+    let f = Fauna::new(&s, &t);
+    let plants = |s: &EcologySave| s.rooted.as_ref().unwrap().entities(s, PATCH, |_, _| true);
+    let before = plants(&s);
+    let at = |k: usize| Point {
+        x: before[k]["x"].as_f64().unwrap(),
+        y: before[k]["y"].as_f64().unwrap(),
+    };
+    let (larger, smaller) = (at(0), at(1));
+    assert!(larger.distance_squared(smaller) > REACH * REACH);
+    // Even with a larger blade elsewhere, choose the one at our feet.
+    w.animals[0].position = smaller;
+    let mut nearby = w.clone();
+    let mut state = s.clone();
+    nearby.step(200, &mut state, &t, &f);
+    assert_eq!(plants(&state)[0]["biomass"], 8);
+    assert_eq!(plants(&state)[1]["biomass"], 6);
+    for phase in 201..CYCLE {
+        nearby.step(phase, &mut state, &t, &f);
+    }
+    assert_eq!(state.cells[PATCH][2], 14);
+
+    // Approach the larger one from beyond reach, then let someone else
+    // take that entire shoot. The other one is still alive in this patch.
+    w.animals[0].position = Point {
+        x: larger.x + if larger.x > smaller.x { 9. } else { -9. },
+        y: larger.y,
+    };
+    assert_eq!(w.animals[0].cell(&s), PATCH);
+    w.step(200, &mut s, &t, &f);
+    assert_eq!(w.animals[0].goal, Some(larger));
+    assert_eq!(s.harvest(PATCH, 8), 8);
+    for phase in 201..560 {
+        w.step(phase, &mut s, &t, &f);
+    }
+    assert!(!w.animals[0].ate);
+    assert_eq!(s.cells[PATCH][2], 7);
+    for phase in 560..620 {
+        w.step(phase, &mut s, &t, &f);
+    }
+    assert!(w.animals[0].ate);
+    assert_eq!(s.cells[PATCH][2], 6);
+    assert!(w.animals[0].position.distance_squared(smaller) <= REACH * REACH);
 }
 
 #[test]
 fn only_hungry_neighbours_take_leftovers_and_uneaten_tissue_returns_to_litter() {
-    let (mut s, _, mut w) = patch(3, 0);
-    s.cells[PATCH][2] = 1;
-    w.graze(&mut s, 430);
+    let (mut s, t, mut w) = pasture(3, 0, 1);
+    let f = Fauna::new(&s, &t);
+    w.step(200, &mut s, &t, &f);
+    w.step(201, &mut s, &t, &f);
     let fed = w.animals.iter().find(|a| a.ate).unwrap().clone();
     let mut greens = GroundFood::default();
     greens.place(0, PATCH);

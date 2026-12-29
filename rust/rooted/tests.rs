@@ -31,7 +31,9 @@ fn an_actual_bite_passes_through_a_decomposer_and_back_to_the_same_plant() {
     let mut grazers = Wildlife::from_layers(&s);
     let fauna = Fauna::new(&s, &t);
     let shoot = s.rooted.as_ref().unwrap().patches[I][0].id;
-    grazers.step(430, &mut s, &t, &fauna);
+    for phase in 200..260 {
+        grazers.step(phase, &mut s, &t, &fauna);
+    }
     assert_eq!((s.cells[I][2], s.litter[I], s.rabbit_energy[I]), (1, 1, 24));
     s.day = 1;
     let mut with = s.rooted.take().unwrap();

@@ -413,11 +413,23 @@ fn as_legacy_ecology(eco: &mut Value) {
 #[test]
 fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
     let mut w = world();
+    // v3 had no plant identities. Run the departures with just the cover
+    // index, so these are genuine walks, not new trips to deleted IDs.
+    let Scene::Landscape(l) = &mut w.scene else {
+        panic!()
+    };
+    let s = &mut l.eco.state;
+    s.rooted.take().unwrap().return_fungi(&mut s.nutrients);
+    s.version = 8;
     w.advance_empty(287).unwrap();
     let mut old = json!(w.save());
     let state = &mut old["game"]["state"];
     state["version"] = json!(3);
-    as_legacy_ecology(&mut state["ecology"]);
+    let animals = state["settlement"]["wildlife"]["animals"]
+        .as_array()
+        .unwrap();
+    assert!(animals.iter().any(|a| !a["goal"].is_null()));
+    assert!(animals.iter().all(|a| a.get("shoot").is_none()));
     let upgraded = World::open(
         "town",
         "town",

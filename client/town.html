@@ -65,6 +65,7 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 .fungus:after{width:100%;height:62%;left:0;top:4%;border-radius:65% 65% 20% 20%;background:#ff91ae}
 #roots .sprig{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:clamp(8px,calc(var(--tile)*.15),17px);pointer-events:auto;cursor:pointer}
 #roots .sprig:is(:hover,.pinned){z-index:1;outline:2px solid #fff9c4;outline-offset:2px;border-radius:50%;background:#102c2b}
+#roots .sprig.sought{z-index:1;outline:2px dashed #fff9c4;outline-offset:3px;border-radius:50%;background:#102c2b}
 .marker,.entity{border:1.5px solid #162035;background:#af9bf7;border-radius:50%;box-shadow:0 1px 2px #0e1c34a6}
 .marker{width:14px;height:14px}
 #map .marker,#goal{position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none}
@@ -795,7 +796,7 @@ const moods = {joy:'喜悦',fear:'恐惧',anger:'愤怒',sadness:'悲伤',disgus
 const drives = {appetite:'觅食',shelter:'避险',social:'结伴',curiosity:'探索'};
 const topKey = (values,labels) => Object.keys(labels).reduce((a,b)=>values[a]>=values[b]?a:b);
 const subjects = new Map(), habitats = new Map(), peek = $('peek');
-let pinned, hovered, detailKey, hoverKey, specimenKey, initialStocks;
+let pinned, hovered, detailKey, hoverKey, specimenKey, initialStocks, sought;
 function buildReadings(id,labels,colors) {
   for(const [k,label] of Object.entries(labels)) {
     const row = make('div',label,'reading'), bar=make('span',''), fill=make('i','');
@@ -824,6 +825,8 @@ function surroundings(e) {
   const facts=[terrain,'草 '+p.grass,'积水 '+p.surface];
   if (plants[e.kind]) facts.push('土壤水 '+p.moisture);
   if ((e.kind==='rabbit' || e.kind==='vole') && p.fox) facts.push('同地有狐狸');
+  const shoot=subjects.get(e.shootId);
+  if (shoot) facts.push('距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)));
   if (e.kind==='fox' && (p.rabbits || p.voles)) facts.push('同地有猎物');
   return facts.join(' · ');
 }
@@ -848,6 +851,12 @@ function showStocks(values) {
 }
 function inspectLife() {
   const e = subjects.get(pinned), f = subjects.get(hovered);
+  const target = markers.get(e?.shootId);
+  if (sought !== target) {
+    sought?.classList.remove('sought');
+    target?.classList.add('sought');
+    sought=target;
+  }
   if (!e) pinned = null;
   $('subject').hidden=!e;
   if (e) {
@@ -941,6 +950,7 @@ function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
+  if (e.shootId) return (e.activity==='fleeing'?'避敌去往':'走向')+'草株 #'+e.shootId.split('-').pop();
   if (e.activity==='roaming' && wildlife[e.kind]) return e.moving?'游走':'停留';
   // A walk can end before the next decision replaces the last action.
   if (!e.moving && ['walk','returning','roaming'].includes(e.activity)) return '停留';
@@ -1021,7 +1031,7 @@ function inspect(cell) {
   inspectPlot(land);
   // Moving actors publish new coordinates at 20 Hz. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','age','energy','nutrients','brood','produced']);
+  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','shootId','age','energy','nutrients','brood','produced']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];

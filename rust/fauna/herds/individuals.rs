@@ -11,17 +11,25 @@ use crate::{
     },
     food::{GroundFood, PlantFood, PlantSource, SERVING},
     motion::Point,
+    rooted::Rooted,
     terrain::Terrain,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 #[cfg(test)]
 mod tests;
 
-// Each window is followed by at least 50 steps before meals or dawn.
+// A trip to the far edge of a cardinal neighbour takes at most 53
+// steps at speed 4, including shoots nearer the boundary than a rest stop.
 const DECISIONS: [(u64, usize); 3] = [(200, 160), (560, 160), (1050, 90)];
-const MEALS: [u64; 2] = [430, 840];
+const TRIP_STEPS: u64 = 53;
+const REACH: f64 = 8.;
+const BITE: PlantFood = PlantFood {
+    source: PlantSource::Standing,
+    units: 1,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,6 +51,10 @@ struct Grazer {
     position: Point,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     goal: Option<Point>,
+    // Remember an intention, never a reservation. Older journeys just
+    // have a destination and remain ordinary walks on restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shoot: Option<u64>,
     activity: Activity,
     ate: bool,
     crossings: u8,
@@ -74,8 +86,7 @@ impl Kind {
     }
 }
 
-// A bounded interior point keeps a cardinal trip under 50 steps even for
-// the slower animal. The clock can therefore skip the pre-dawn interval.
+// Ordinary walks end inside the patch, away from its edges.
 fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
     Point {
         x: (cell % cols * 100 + 11 + (entropy % 79) as usize) as f64,
@@ -133,13 +144,21 @@ impl Grazer {
         let score = |j: usize| {
             let hunted = fauna.pack.threatens(j, self.kind);
             let peers = p.count(s, j) - u16::from(i == j);
+            let food = p.grass_food(s, j);
+            // When hungry even the last bite matters, regardless of how
+            // little shade or forage this patch could offer a whole herd.
+            let meal = if !self.ate && food > 0 && !hunted {
+                i32::from(mood.appetite) / 2
+            } else {
+                0
+            };
             let desirability = mood.attraction(
-                p.grass_food(s, j),
+                food,
                 s.canopy[j].max(s.cells[j][2]),
                 company(peers),
                 if hunted { 100 } else { exposure(s, j) },
             );
-            let value = i32::from((p.habitat)(s, t, j)) + desirability
+            let value = i32::from((p.habitat)(s, t, j)) + desirability + meal
                 - i32::from(p.crowding * peers)
                 - if hunted { 60 } else { 0 };
             (value, draw(roll, s.day, j))
@@ -167,15 +186,32 @@ impl Grazer {
             };
             return;
         }
-        let goal = stop(to, s.cols, roll);
-        if self.position != goal {
+        let target = s
+            .rooted
+            .as_ref()
+            .filter(|_| {
+                !self.ate && p.grass_food(s, to) > 0 && !fauna.pack.threatens(to, self.kind)
+            })
+            .and_then(|life| life.nearest_grass(s, to, self.position));
+        self.shoot = target.map(|(id, _)| id);
+        let goal = target.map_or_else(|| stop(to, s.cols, roll), |(_, point)| point);
+        if !self.reached(goal, s.cols) {
             self.goal = Some(goal);
             self.activity = if alarm {
                 Activity::Fleeing
             } else {
                 Activity::Roaming
             };
+        } else if !self.ate {
+            self.activity = Activity::Hungry;
         }
+    }
+
+    fn reached(&self, goal: Point, cols: usize) -> bool {
+        self.position == goal
+            || (self.shoot.is_some()
+                && self.position.cell(cols) == goal.cell(cols)
+                && self.position.distance_squared(goal) <= REACH * REACH)
     }
 
     fn walk(&mut self, s: &mut EcologySave) {
@@ -186,6 +222,7 @@ impl Grazer {
             || (dest != self.cell(s) && self.kind.profile().count(s, dest) >= 100)
         {
             self.goal = None;
+            self.shoot = None;
         } else {
             if dest != self.cell(s) {
                 self.remove(s);
@@ -195,7 +232,7 @@ impl Grazer {
             } else {
                 self.position = next;
             }
-            if next == goal {
+            if self.reached(goal, s.cols) {
                 self.goal = None;
             }
         }
@@ -220,6 +257,7 @@ impl Wildlife {
             body,
             position: stop(cell, s.cols, draw(s.seed ^ 0x197b, id, cell)),
             goal: None,
+            shoot: None,
             activity: Activity::Resting,
             ate: false,
             crossings: 0,
@@ -279,6 +317,7 @@ impl Wildlife {
         }
         let mut totals = vec![[(0u16, Body::default()); 2]; s.cells.len()];
         let mut journeys = Vec::new();
+        let mut targets = HashMap::new();
         let mut last = 0;
         let inside = |p: Point| {
             (0.0..(s.cols * 100) as f64).contains(&p.x)
@@ -297,7 +336,9 @@ impl Wildlife {
                 || !(1..=cap.energy).contains(&a.body.energy)
                 || !(1..=cap.nutrients).contains(&a.body.nutrients)
                 || a.crossings > rounds
-                || (a.ate && phase < MEALS[0])
+                || (a.ate && phase < departures[0])
+                || (a.shoot.is_some()
+                    && (a.goal.is_none() || a.ate || !a.kind.profile().diet.accepts(BITE)))
                 || (a.activity == Activity::Grazing && !a.ate)
                 || a.goal.is_some() != matches!(a.activity, Activity::Roaming | Activity::Fleeing)
             {
@@ -307,22 +348,30 @@ impl Wildlife {
                 let j = goal.cell(s.cols);
                 let depart = departures
                     .into_iter()
-                    .find(|&depart| (depart..depart + 50).contains(&phase))
+                    .find(|&depart| (depart..depart + TRIP_STEPS).contains(&phase))
                     .ok_or("grazer travelling outside decision window")?;
+                let expected = match a.shoot {
+                    Some(id) => {
+                        if targets.insert(id, j).is_some_and(|cell| cell != j) {
+                            return Err("inconsistent shoot location".into());
+                        }
+                        Rooted::position(s, j, id)
+                    }
+                    None => stop(
+                        j,
+                        s.cols,
+                        draw(s.seed ^ a.id as u32, s.day, depart as usize),
+                    ),
+                };
                 if !inside(goal)
                     || !dry(s, j)
-                    || goal == a.position
+                    || a.reached(goal, s.cols)
                     || (i % s.cols).abs_diff(j % s.cols) + (i / s.cols).abs_diff(j / s.cols) > 1
                     || (i != j && a.crossings >= rounds + u8::from(departures.contains(&phase)))
                     || a.position
-                        .toward(goal, (depart + 50 - phase) as f64 * a.kind.speed())
+                        .toward(goal, (depart + TRIP_STEPS - phase) as f64 * a.kind.speed())
                         != goal
-                    || goal
-                        != stop(
-                            j,
-                            s.cols,
-                            draw(s.seed ^ a.id as u32, s.day, depart as usize),
-                        )
+                    || goal != expected
                 {
                     return Err("invalid grazer journey".into());
                 }
@@ -344,20 +393,35 @@ impl Wildlife {
                 }
             }
         }
+        if !targets.is_empty()
+            && !s
+                .rooted
+                .as_ref()
+                .is_some_and(|life| life.validate_targets(&targets))
+        {
+            return Err("invalid grazer target".into());
+        }
         journeys.sort_unstable();
         self.active = journeys.into_iter().map(|(_, k)| k).collect();
         Ok(())
     }
 
     pub(crate) fn step(&mut self, phase: u64, s: &mut EcologySave, t: &Terrain, fauna: &Fauna) {
+        let mut arrivals = Vec::new();
+        let mut travelling = |a: &mut Grazer, index| {
+            if a.goal.is_some() {
+                return true;
+            }
+            if let Some(id) = a.shoot.take() {
+                arrivals.push((id, index));
+            }
+            false
+        };
         self.active.retain(|&index| {
             let a = &mut self.animals[index];
             a.walk(s);
-            a.goal.is_some()
+            travelling(a, index)
         });
-        if MEALS.contains(&phase) {
-            self.graze(s, phase);
-        }
         // A stable stagger distributes the decisions without walking every
         // animal on every tick. Nobody is inserted or removed before dawn.
         for (start, width) in DECISIONS {
@@ -365,20 +429,21 @@ impl Wildlife {
                 for k in ((phase - start) as usize..self.animals.len()).step_by(width) {
                     let a = &mut self.animals[k];
                     a.decide(s, t, fauna, phase);
-                    if a.goal.is_some() {
+                    if travelling(a, k) {
                         self.active.push(k);
                     }
                 }
             }
         }
-    }
-
-    fn graze(&mut self, s: &mut EcologySave, phase: u64) {
-        let bite = PlantFood {
-            source: PlantSource::Standing,
-            units: 1,
-        };
-        self.feed(s, phase, bite, |s, i| s.harvest(i, 1) == 1);
+        // All arrivals this tick compete together, including animals
+        // already within reach when they made their decision.
+        arrivals.retain(|&(id, k)| {
+            let a = &self.animals[k];
+            let i = a.cell(s);
+            !fauna.pack.threatens(i, a.kind)
+                && a.position.distance_squared(Rooted::position(s, i, id)) <= REACH * REACH
+        });
+        self.feed(s, phase, BITE, arrivals, |s, i, id| s.bite(i, id));
     }
 
     /// At dawn a serving is no longer reserved for anyone. Hungry animals
@@ -392,7 +457,16 @@ impl Wildlife {
         for (i, food) in servings {
             left[i] = food.units;
         }
-        self.feed(s, CYCLE, SERVING, |_, i| {
+        let queue = self
+            .animals
+            .iter()
+            .enumerate()
+            .filter_map(|(k, a)| {
+                let i = a.cell(s);
+                (!a.ate && left[i] > 0).then_some((i as u64, k))
+            })
+            .collect();
+        self.feed(s, CYCLE, SERVING, queue, |_, i, _| {
             if left[i] == 0 {
                 return false;
             }
@@ -411,28 +485,31 @@ impl Wildlife {
         s: &mut EcologySave,
         phase: u64,
         food: PlantFood,
-        mut take_unit: impl FnMut(&mut EcologySave, usize) -> bool,
+        mut queue: Vec<(u64, usize)>,
+        mut take_unit: impl FnMut(&mut EcologySave, usize, u64) -> bool,
     ) {
-        let mut queue = Vec::new();
-        for (k, a) in self.animals.iter().enumerate() {
-            if !a.ate && a.kind.profile().diet.accepts(food) {
-                queue.push((draw(s.seed ^ phase as u32, s.day, a.id as usize), k));
+        queue.sort_unstable_by_key(|&(source, k)| {
+            let id = self.animals[k].id;
+            (source, draw(s.seed ^ phase as u32, s.day, id as usize), id)
+        });
+        // Only arrivals at this exact source in the same tick can share
+        // energy. Nutrients transfer once. Unclaimed energy dissipates.
+        let mut portions = [0u16; GRAZERS.len()];
+        let mut previous = None;
+        for (source, k) in queue {
+            if previous != Some(source) {
+                portions.fill(0);
+                previous = Some(source);
             }
-        }
-        if queue.is_empty() {
-            return;
-        }
-        queue.sort_unstable();
-        // One unit of either food feeds one rabbit or up to two voles
-        // present at this meal. An unclaimed share of energy dissipates.
-        let mut portions = vec![[0u16; GRAZERS.len()]; s.cells.len()];
-        for (_, k) in queue {
             let a = &mut self.animals[k];
             let i = a.cell(s);
             let p = a.kind.profile();
-            let remaining = &mut portions[i][a.kind as usize];
+            if a.ate || !p.diet.accepts(food) {
+                continue;
+            }
+            let remaining = &mut portions[a.kind as usize];
             let shared = *remaining > 0;
-            if !dry(s, i) || (!shared && !take_unit(s, i)) {
+            if !dry(s, i) || (!shared && !take_unit(s, i, source)) {
                 a.activity = Activity::Hungry;
                 continue;
             }
@@ -592,6 +669,8 @@ impl Wildlife {
                 json!({
                     "kind": kind, "id": format!("{kind}-{}",a.id), "cellId": format!("h{}",a.cell(s)),
                     "x": a.position.x, "y": a.position.y, "moving": a.goal.is_some(),
+                    "shootId": a.shoot.filter(|_| a.goal.is_some_and(|p| nearby(p.x,p.y)))
+                        .map(|id| format!("life-{id}")),
                     "activity": a.activity, "age": a.age, "energy": a.body.energy,
                     "nutrients": a.body.nutrients, "affect": a.affect(s,fauna)
                 })

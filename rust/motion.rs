@@ -12,6 +12,10 @@ pub(crate) struct Point {
 }
 
 impl Point {
+    pub fn distance_squared(self, other: Self) -> f64 {
+        (self.x - other.x).powi(2) + (self.y - other.y).powi(2)
+    }
+
     pub fn toward(self, goal: Self, budget: f64) -> Self {
         let (dx, dy) = (goal.x - self.x, goal.y - self.y);
         let distance = dx.hypot(dy);

@@ -1,6 +1,7 @@
 //! Stationary organisms own their tissue. A patch is a spatial bucket and
 //! a source of shared light, water, minerals and detritus, never a spawner.
 use crate::ecology::{EcologySave, MAX_SAFE, draw};
+use crate::motion::Point;
 use crate::terrain::{CAPACITY, Terrain};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -215,6 +216,61 @@ impl Life {
 }
 
 impl Rooted {
+    /// Plants do not move. Rendering, route recovery and feeding all refer
+    /// to this same point throughout the life of the organism.
+    pub(crate) fn position(s: &EcologySave, i: usize, id: u64) -> Point {
+        let roll = draw(s.seed ^ 0xa3fb, id, i);
+        Point {
+            x: (i % s.cols * 100 + 5 + (roll % 90) as usize) as f64,
+            y: (i / s.cols * 100 + 5 + ((roll >> 16) % 90) as usize) as f64,
+        }
+    }
+
+    pub(crate) fn nearest_grass(
+        &self,
+        s: &EcologySave,
+        i: usize,
+        from: Point,
+    ) -> Option<(u64, Point)> {
+        self.patches[i]
+            .iter()
+            .filter(|a| a.kind == Kind::Grass)
+            .map(|a| (a.id, Self::position(s, i, a.id)))
+            .min_by(|(a, x), (b, y)| {
+                from.distance_squared(*x)
+                    .total_cmp(&from.distance_squared(*y))
+                    .then(a.cmp(b))
+            })
+    }
+
+    /// A trip can outlive its target. A surviving target, however, must
+    /// be a grass plant in the remembered patch.
+    pub(crate) fn validate_targets(&self, targets: &std::collections::HashMap<u64, usize>) -> bool {
+        targets.keys().all(|id| (1..self.next_id).contains(id))
+            && self.patches.iter().enumerate().all(|(i, patch)| {
+                patch.iter().all(|a| {
+                    targets
+                        .get(&a.id)
+                        .is_none_or(|&cell| cell == i && a.kind == Kind::Grass)
+                })
+            })
+    }
+
+    pub(crate) fn bite(&mut self, i: usize, id: u64) -> bool {
+        let patch = &mut self.patches[i];
+        let Some(k) = patch
+            .iter()
+            .position(|a| a.id == id && a.kind == Kind::Grass)
+        else {
+            return false;
+        };
+        patch[k].biomass -= 1;
+        if patch[k].biomass == 0 {
+            patch.remove(k);
+        }
+        true
+    }
+
     // The old canopy is opening tree tissue. Founder fungi sequester one
     // existing unit of mineral per body, even during a legacy import.
     pub(crate) fn found(s: &mut EcologySave) -> Self {
@@ -410,11 +466,9 @@ impl Rooted {
         self.patches[i]
             .iter()
             .filter_map(|a| {
-                let roll = draw(s.seed ^ 0xa3fb, a.id, i);
-                let x = i % s.cols * 100 + 5 + (roll % 90) as usize;
-                let y = i / s.cols * 100 + 5 + ((roll >> 16) % 90) as usize;
-                nearby(x as f64, y as f64).then(|| {
-                    json!({"id":format!("life-{}",a.id),"kind":a.kind,"x":x,"y":y,
+                let Point { x, y } = Self::position(s, i, a.id);
+                nearby(x, y).then(|| {
+                    json!({"id":format!("life-{}",a.id),"kind":a.kind,"x":x as usize,"y":y as usize,
                 "age":a.age,"biomass":a.biomass,"energy":a.energy,"activity":a.activity})
                 })
             })

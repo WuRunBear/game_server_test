@@ -93,6 +93,15 @@ pub struct Ecology {
 }
 
 impl EcologySave {
+    /// A traveller cannot substitute another plant when this one is gone.
+    pub(crate) fn bite(&mut self, i: usize, id: u64) -> bool {
+        if self.rooted.as_mut().is_some_and(|life| life.bite(i, id)) {
+            self.cells[i][2] -= 1;
+            return true;
+        }
+        false
+    }
+
     /// All harvesting, including grazing, pays from the same live shoots.
     pub(crate) fn harvest(&mut self, i: usize, requested: u8) -> u8 {
         let units = requested.min(self.cells[i][2]);
