@@ -125,8 +125,14 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 
 ## Phase 4 — Clients & participants
 
-- [ ] **4.1 Town interactive web gameplay** — visit/enter buildings, talk/trade/quests, items,
-      build/plant actions, visitor money/inventory UI.
+- [x] **4.1 Town interactive web gameplay** — visitor HUD/panel (wallet/standing/inventory/quests),
+      enter/exit + interior view, resident talk topics + bond + inline dialogue, trade/gift
+      dialogs (venue-aware prices/stock/failure reasons), quest board (accept/progress/
+      turn-in/abandon), indoor interaction bar, modal focus/Esc/a11y/mobile; live CDP verified
+      with real market/tavern/trade/gift/quest/turn-in flows (no JS errors), legacy fallback;
+      screenshot `docs/screenshots/town-interaction.png`. Visitor construction/planting is not
+      included (town farmland/crops are managed by farmer NPCs; visitors interact through
+      trade, gifts, quests and buildings).
 - [x] **4.2 MCP + autopilot town support** — town-aware `world_status`/`world_map` (17-tile
       ASCII, windows, region/POI summary)/`world_content` (resident summary)/`world_observe`/
       `world_command`; `pnpm agent:town` BFS visitor bot with chat, places/regions, JSON summary

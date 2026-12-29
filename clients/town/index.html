@@ -1147,6 +1147,165 @@
   .building-enter-msg:empty { display: none; }
   .building-enter-msg.ok { color: #86efac; }
 
+  /* ---------- Visitor interaction (dialogue / trade / gifts / quests) ---------- */
+  .ix-block { margin-top: 5px; min-width: 0; }
+  .ix-block .econ-block-title { margin-bottom: 2px; }
+  .ix-hint { font-size: 10.5px; color: #93a7c7; line-height: 1.45; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .ix-hint strong { color: #fde68a; font-weight: 600; }
+  .ix-bond { background: #0a1324; border: 1px solid #1b2944; border-radius: 8px; padding: 4px 6px; margin-bottom: 5px; min-width: 0; }
+  .ix-bond-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; font-size: 10.5px; color: #cbd5e1; min-width: 0; }
+  .ix-bond-level { font-size: 10px; font-weight: 700; color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.32); border-radius: 999px; padding: 0 7px; line-height: 1.6; white-space: nowrap; }
+  .ix-bond-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 6px; margin-top: 3px; }
+  .ix-bond-meter { min-width: 0; font-size: 9.5px; color: #93a7c7; }
+  .ix-bond-meter-head { display: flex; justify-content: space-between; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ix-bond-meter-head b { color: #e2e8f0; font-weight: 600; }
+  .ix-bond-meter .bar { height: 5px; margin-top: 1px; }
+  .ix-bond-foot { font-size: 9.5px; color: #93a7c7; line-height: 1.45; margin-top: 2px; overflow-wrap: anywhere; }
+  .ix-topics { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; min-width: 0; }
+  .ix-topic {
+    appearance: none; background: #12203a; border: 1px solid #5570a6; color: #dbeafe;
+    border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px; font-weight: 600;
+    cursor: pointer; line-height: 1.4; transition: background 0.12s, border-color 0.12s;
+  }
+  .ix-topic:hover { background: #1a2c4d; border-color: #7c9bd1; }
+  .ix-topic.pending { border-color: #fbbf24; color: #fde68a; background: rgba(120, 53, 15, 0.34); }
+  .ix-topic:disabled { opacity: 0.55; cursor: not-allowed; }
+  .ix-dialogue {
+    font-size: 11px; line-height: 1.5; color: #dbe4f3; background: #0a1324;
+    border: 1px solid #22304d; border-radius: 8px; padding: 5px 7px; margin-bottom: 5px;
+    overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0;
+  }
+  .ix-dialogue:empty { display: none; }
+  .ix-dialogue.ok { border-color: rgba(74, 222, 128, 0.45); }
+  .ix-dialogue.err { border-color: rgba(248, 113, 113, 0.55); color: #fecaca; }
+  .ix-dialogue-meta { display: block; font-size: 9.5px; color: #93a7c7; margin-bottom: 2px; white-space: normal; }
+  .ix-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+  .ix-inv-chips { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; }
+  .ix-inv-chip {
+    appearance: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px;
+    border-radius: 999px; background: #0e1a30; border: 1px solid #5570a6; color: #dbe4f3;
+    font: inherit; font-size: 10.5px; line-height: 1.5; cursor: pointer; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .ix-inv-chip:hover { background: #182744; border-color: #7c9bd1; }
+  .ix-inv-chip b { color: #f1f5f9; font-weight: 600; }
+  .ix-stats-line { margin: 0; }
+  .ix-stats-line .evo-chip { font-size: 9.5px; padding: 0 6px; }
+  .ix-active-list { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .ix-track-item {
+    appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    width: 100%; min-width: 0; text-align: left; background: #0a1324; border: 1px solid #22304d;
+    border-radius: 6px; padding: 3px 6px; color: #dbe4f3; font: inherit; font-size: 10.5px; cursor: pointer;
+  }
+  .ix-track-item:hover { border-color: #3b5688; background: #13203a; }
+  .ix-track-item .ix-track-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ix-track-item.ready { border-color: rgba(74, 222, 128, 0.6); }
+  .ix-track-prog { flex: none; color: #fde68a; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 10px; }
+  .ix-track-item.ready .ix-track-prog { color: #86efac; }
+  .ix-last-dialogue {
+    margin-top: 5px; font-size: 10.5px; color: #cbd5e1; background: #0a1324;
+    border: 1px solid #1b2944; border-radius: 6px; padding: 4px 6px; overflow-wrap: anywhere; line-height: 1.45;
+  }
+  .ix-iv-venue { font-size: 10.5px; color: #fde68a; overflow-wrap: anywhere; }
+  .iv-interact {
+    border: 1px solid #22304d; background: rgba(10, 19, 36, 0.7); border-radius: 8px;
+    padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  }
+  .iv-interact-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .ix-iv-hint { margin: 0; }
+
+  dialog.ix-dialog {
+    width: min(720px, calc(100vw - 20px)); max-height: min(88vh, 860px); max-height: min(88dvh, 860px);
+    padding: 0; border: 1px solid #5570a6; border-radius: 12px; background: #0d1628; color: var(--text);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65); overflow: hidden;
+  }
+  dialog.ix-dialog::backdrop { background: rgba(3, 7, 16, 0.72); }
+  dialog.ix-dialog[open] { display: flex; flex-direction: column; }
+  .ix-dialog-inner { display: flex; flex-direction: column; width: 100%; max-height: inherit; min-height: 0; min-width: 0; }
+  .ix-dialog-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 9px 12px 7px; border-bottom: 1px solid var(--border); background: #111a2e; flex: none; min-width: 0;
+  }
+  .ix-dialog-title { margin: 0; font-size: 14px; font-weight: 800; color: #f8fafc; letter-spacing: 0.02em; }
+  .ix-dialog-sub { font-size: 11px; color: #93a7c7; margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
+  .ix-head-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; flex: none; }
+  .ix-dialog-body {
+    padding: 9px 12px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
+    min-width: 0; min-height: 0; scrollbar-width: thin; scrollbar-color: #2a3a5c transparent;
+  }
+  .ix-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; min-width: 0; }
+  .ix-access { font-size: 11px; color: #fde68a; line-height: 1.45; overflow-wrap: anywhere; flex: 1 1 200px; min-width: 0; }
+  .ix-venue-list { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .ix-venue-btn {
+    appearance: none; display: inline-flex; align-items: center; gap: 4px; background: #0e1729;
+    border: 1px solid #5570a6; color: #cbd5e1; border-radius: 8px; padding: 4px 8px;
+    font: inherit; font-size: 11px; cursor: pointer; text-align: left; line-height: 1.35; min-width: 0;
+  }
+  .ix-venue-btn:hover { background: #16243f; border-color: #7c9bd1; color: #e6edf7; }
+  .ix-venue-btn[aria-pressed="true"] { background: #1a2c4d; border-color: #fbbf24; color: #fde68a; box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.35); }
+  .ix-venue-btn .ix-venue-state { font-size: 9.5px; color: #93a7c7; }
+  .ix-venue-btn.ok .ix-venue-state { color: #86efac; }
+  .ix-venue-btn.closed .ix-venue-state { color: #fca5a5; }
+  .ix-venue-btn.enter .ix-venue-state { color: #fde68a; }
+  .ix-venue-btn.far .ix-venue-state, .ix-venue-btn.other .ix-venue-state { color: #93a7c7; }
+  .ix-venue-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 5px 7px;
+    background: #0a1324; border: 1px solid #1b2944; border-radius: 8px; font-size: 11.5px; color: #dbe4f3; min-width: 0;
+  }
+  .ix-venue-head .ix-venue-name { font-weight: 700; color: #f8fafc; }
+  .ix-venue-head .evo-note { margin: 0; }
+  .ix-qty-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; font-size: 11.5px; color: #cbd5e1; min-width: 0; }
+  .ix-qty-row label { color: #93a7c7; font-size: 11px; }
+  .ix-dialog input[type="number"] {
+    width: 76px; min-width: 64px; background: #0a1222; color: var(--text); border: 1px solid #5570a6;
+    border-radius: 7px; padding: 5px 7px; font-size: 12.5px; font-family: inherit; outline: none;
+  }
+  .ix-dialog input[type="number"]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
+  .ix-dialog input[type="number"]:disabled { opacity: 0.6; cursor: not-allowed; }
+  .ix-goods { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ix-goods-section { background: #0a1324; border: 1px solid #1b2944; border-radius: 8px; padding: 5px 7px; min-width: 0; }
+  .ix-goods-title { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #93a7c7; margin-bottom: 3px; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .ix-good-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 0; border-top: 1px solid rgba(27, 41, 68, 0.65); font-size: 11px; color: #cbd5e1; min-width: 0; }
+  .ix-good-row:first-child { border-top: 0; }
+  .ix-good-name { font-weight: 700; color: #e6edf7; min-width: 66px; overflow-wrap: anywhere; }
+  .ix-good-meta { color: #93a7c7; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ix-good-meta b { color: #f1f5f9; font-weight: 600; }
+  .ix-good-owned { color: #86efac; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ix-good-row .btn { margin-left: auto; }
+  .ix-status { margin: 0; font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; min-height: 0; }
+  .ix-status:empty { display: none; }
+  .ix-status.ok { color: #86efac; }
+  .ix-status.err { color: #fecaca; }
+  .ix-status.info { color: #bfdbfe; }
+  .ix-dialog-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ix-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; min-width: 0; }
+  .ix-form-grid .field { margin-bottom: 0; }
+  .ix-form-grid .field:first-child { grid-column: 1 / -1; }
+  .ix-quest-section { min-width: 0; }
+  .ix-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 4px; min-width: 0; }
+  .ix-section-title { font-size: 11px; font-weight: 700; color: #cbd5e1; letter-spacing: 0.03em; }
+  .ix-quest-list { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .ix-quest-card { background: #0a1324; border: 1px solid #1b2944; border-left: 3px solid #5570a6; border-radius: 8px; padding: 6px 8px; min-width: 0; }
+  .ix-quest-card.active { border-left-color: #fbbf24; }
+  .ix-quest-card.ready { border-left-color: #4ade80; }
+  .ix-quest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+  .ix-quest-title { font-size: 12px; font-weight: 700; color: #f8fafc; overflow-wrap: anywhere; min-width: 0; }
+  .ix-quest-badge { font-size: 9.5px; font-weight: 700; padding: 0 6px; border-radius: 999px; border: 1px solid #5570a6; background: #16233c; color: #dbeafe; white-space: nowrap; line-height: 1.6; }
+  .ix-quest-badge.tpl { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.32); }
+  .ix-quest-badge.ready { color: #86efac; border-color: rgba(74, 222, 128, 0.55); background: rgba(20, 83, 45, 0.32); }
+  .ix-quest-desc { font-size: 11px; color: #cbd5e1; line-height: 1.45; margin-top: 2px; overflow-wrap: anywhere; }
+  .ix-quest-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 10px; color: #93a7c7; margin-top: 3px; line-height: 1.45; }
+  .ix-quest-meta b { color: #dbe4f3; font-weight: 600; }
+  .ix-quest-progress { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 10px; color: #cbd5e1; min-width: 0; }
+  .ix-quest-progress .bar { flex: 1 1 auto; height: 6px; }
+  .ix-quest-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+  .lg-quest-empty { font-size: 11px; color: #93a7c7; padding: 5px 4px; line-height: 1.5; overflow-wrap: anywhere; }
+  .log-ev-dialogue .log-tag { color: #a5f3fc; border-color: rgba(34, 211, 238, 0.5); background: rgba(8, 51, 68, 0.4); }
+  .log-ev-quest .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.36); }
+  .log-ev-trade.log-warn .log-tag { color: #fecaca; }
+  .log-ev-dialogue.log-warn .log-tag { color: #fecaca; }
+  .log-ev-quest.log-warn .log-tag { color: #fecaca; }
+
   /* ---------- UI component contrast ---------- */
   .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .filter-chip, .roster-row,
   input[type="text"], input[type="password"], input[type="search"], select { border-color: #5570a6; }
@@ -1195,6 +1354,12 @@
     .iv-room span { display: none; }
     .iv-room { padding: 2px; }
     .iv-occ span { white-space: normal; }
+    dialog.ix-dialog { width: calc(100vw - 12px); max-height: 92vh; max-height: 92dvh; }
+    .ix-dialog-head { padding: 8px 10px 6px; }
+    .ix-dialog-body { padding: 8px 10px 10px; }
+    .ix-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .ix-form-grid .field:first-child { grid-column: auto; }
+    .ix-good-name { min-width: 0; }
   }
   /* Touch targets: >=44px on narrow screens or coarse pointers */
   @media (max-width: 980px), (pointer: coarse) {
@@ -1214,6 +1379,11 @@
     .chat-form input, .roster-controls input, .roster-controls select { font-size: 16px; }
     button.iv-occ { min-height: 44px; }
     .building-picker select { min-height: 44px; font-size: 16px; }
+    .ix-topic, .ix-inv-chip, .ix-track-item, .ix-venue-btn,
+    .ix-dialog .btn, .ix-dialog select, .ix-dialog input[type="number"] { min-height: 44px; }
+    .ix-topic, .ix-dialog .btn { min-width: 44px; }
+    .ix-dialog select, .ix-dialog input[type="number"] { font-size: 16px; }
+    .ix-dialog input[type="number"] { width: 88px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -1233,15 +1403,20 @@
     .roster-chip, .rel-badge, .skill-badge, .mem-badge, .eco-flow, .eco-row,
     .eco-item-chip, .eco-invariant, .eco-stack, .eco-price-table td,
     .interior-view, .iv-bar, .iv-service, .iv-occ, .iv-chip, .iv-room, .toast, .housing-stat,
-    .housing-alert, .interior-bar .nearby-prompt {
+    .housing-alert, .interior-bar .nearby-prompt, .ix-topic, .ix-inv-chip, .ix-venue-btn,
+    .ix-track-item, .ix-dialog, .ix-dialogue, .ix-bond, .ix-quest-card, .ix-goods-section,
+    .ix-venue-head, .iv-interact, .ix-dialog input[type="number"], .ix-dialog select {
       border-color: #6b83b5;
     }
     .btn:focus-visible, .filter-chip:focus-visible, .roster-row:focus-visible,
     summary:focus-visible, input:focus-visible, select:focus-visible,
-    a:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
+    a:focus-visible, .ix-topic:focus-visible, .ix-inv-chip:focus-visible,
+    .ix-venue-btn:focus-visible, .ix-track-item:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
     .btn-primary { background: #1d4ed8; }
     .panel-sub, .hint, .conn-meta, .detail-empty, .lg-note, .evo-note,
-    .map-empty, .sub-note, .roster-empty, .tooltip .tt-sub { color: #cbd5e1; }
+    .map-empty, .sub-note, .roster-empty, .tooltip .tt-sub, .ix-hint, .ix-access,
+    .ix-good-meta, .ix-quest-meta, .ix-dialog-sub, .ix-bond-foot, .ix-bond-meter,
+    .lg-quest-empty { color: #cbd5e1; }
     .key-hint { color: #f8fafc; background: rgba(7, 12, 22, 0.96); border-color: #8ea0bd; }
     .hud-chip .sep { color: #93a7c7; }
   }
@@ -1283,6 +1458,9 @@
         </div>
         <div class="hud-chip" title="访客身份与位置（VisitorInfo / transform）">
           <span id="hud-visitor">访客 —</span>
+        </div>
+        <div class="hud-chip hidden" id="hud-interaction-chip" title="访客钱包 / 声望 / 委托（VisitorProfile / VisitorQuests）">
+          <span id="hud-interaction">钱包 — · 声望 — · 任务 —</span>
         </div>
         <div class="hud-chip" title="连接状态">
           <span id="conn-dot" class="dot dot-off" aria-hidden="true"></span><span id="hud-status">未连接</span>
@@ -1366,6 +1544,18 @@
                 </div>
               </div>
               <div class="iv-status" id="interior-view-status" role="status" aria-live="polite"></div>
+              <div class="iv-interact hidden" id="interior-view-interact">
+                <div class="iv-interact-head">
+                  <span class="iv-section-title" style="margin:0;">访客互动 Interactions</span>
+                  <span class="ix-iv-venue" id="iv-venue-note">—</span>
+                </div>
+                <div class="ix-quick" role="group" aria-label="室内互动">
+                  <button type="button" class="btn btn-small btn-accent" id="iv-btn-trade">交易 / 买卖</button>
+                  <button type="button" class="btn btn-small" id="iv-btn-gift">赠礼</button>
+                  <button type="button" class="btn btn-small" id="iv-btn-quest">委托任务</button>
+                </div>
+                <div class="evo-note ix-iv-hint" id="iv-interact-hint">点击室内人员可在详情面板选择话题交谈；公共交易场所内可直接买卖。</div>
+              </div>
               <div class="iv-body">
                 <div class="iv-layout-wrap">
                   <div class="iv-section-title">房间布局 Rooms</div>
@@ -1433,6 +1623,34 @@
         </details>
       </section>
 
+      <section class="panel hidden" id="visitor-panel" aria-labelledby="visitor-title">
+        <h2 class="panel-title" id="visitor-title">访客档案 <span class="panel-sub" id="visitor-panel-sub">VisitorProfile</span></h2>
+        <div class="kv-grid compact ix-visitor-grid">
+          <div class="kv"><span class="k">钱包</span><span class="v" id="visitor-wallet">—</span></div>
+          <div class="kv"><span class="k">声望</span><span class="v" id="visitor-standing">—</span></div>
+          <div class="kv"><span class="k">进行中委托</span><span class="v" id="visitor-quest-count">—</span></div>
+          <div class="kv"><span class="k">背包</span><span class="v" id="visitor-inv-count">—</span></div>
+        </div>
+        <div class="ix-block">
+          <div class="econ-block-title">背包 Inventory <span id="visitor-inv-note"></span></div>
+          <div class="ix-inv-chips" id="visitor-inventory" aria-label="访客背包物品"></div>
+        </div>
+        <div class="ix-block">
+          <div class="econ-block-title">互动统计 <span id="visitor-stats-note"></span></div>
+          <div class="evo-line ix-stats-line" id="visitor-stats"></div>
+        </div>
+        <div class="ix-block hidden" id="visitor-active-wrap">
+          <div class="econ-block-title">委托追踪 Quests <span id="visitor-active-note"></span></div>
+          <div id="visitor-active-quests" class="ix-active-list"></div>
+        </div>
+        <div class="ix-last-dialogue hidden" id="visitor-last-dialogue"></div>
+        <div class="ix-quick" role="group" aria-label="访客互动">
+          <button type="button" class="btn btn-small btn-accent" id="btn-open-trade">交易</button>
+          <button type="button" class="btn btn-small" id="btn-open-gift">赠礼</button>
+          <button type="button" class="btn btn-small" id="btn-open-quests">任务</button>
+        </div>
+      </section>
+
       <section class="panel" id="detail-panel" aria-labelledby="detail-title">
         <h2 class="panel-title" id="detail-title">详情 <span class="panel-sub" id="detail-sub">未选择</span>
           <button id="btn-deselect" class="btn btn-mini btn-ghost hidden" type="button" title="取消当前选择（Esc）">取消选择</button>
@@ -1462,6 +1680,24 @@
             <span class="state-pill" id="det-goal">—</span>
             <span class="state-pill" id="det-place">—</span>
             <span class="state-pill" id="det-indoor">—</span>
+          </div>
+          <div class="sub-section hidden" id="det-interaction-section">
+            <div class="sub-head">
+              <span class="sub-title">访客互动 Interaction</span>
+              <span class="sub-note" id="det-interaction-note"></span>
+            </div>
+            <div id="det-interaction-content">
+              <div class="ix-hint" id="det-interaction-hint"></div>
+              <div class="ix-bond" id="det-interaction-bond" aria-label="访客与该居民的关系"></div>
+              <div class="ix-topics" id="det-interaction-topics" role="group" aria-label="交谈话题"></div>
+              <div class="ix-dialogue" id="det-dialogue-box" role="status" aria-live="polite"></div>
+              <div class="ix-quick" role="group" aria-label="互动快捷操作">
+                <button type="button" class="btn btn-small" id="det-ix-gift">赠送礼物</button>
+                <button type="button" class="btn btn-small" id="det-ix-trade">交易</button>
+                <button type="button" class="btn btn-small" id="det-ix-quest">任务</button>
+              </div>
+            </div>
+            <div class="evo-note hidden" id="det-interaction-legacy">旧版服务器未提供访客互动数据（VisitorProfile / content.interaction）。</div>
           </div>
           <div class="soc-chips hidden" id="det-society-chips" aria-label="记忆、关系与技能摘要">
             <span class="evo-chip" id="det-chip-mem" title="记忆条数"><span>记忆</span> <b id="det-chip-mem-val">—</b></span>
@@ -2066,6 +2302,104 @@
     </aside>
   </main>
 </div>
+
+<dialog id="trade-dialog" class="ix-dialog" aria-labelledby="trade-dialog-title">
+  <div class="ix-dialog-inner">
+    <div class="ix-dialog-head">
+      <div>
+        <h2 class="ix-dialog-title" id="trade-dialog-title">交易市场 Trade</h2>
+        <div class="ix-dialog-sub" id="trade-summary">钱包 — · 声望 — · 背包 —</div>
+      </div>
+      <button type="button" class="btn btn-small ix-close" data-ix-close="trade-dialog" aria-label="关闭交易面板">关闭</button>
+    </div>
+    <div class="ix-dialog-body">
+      <div class="ix-toolbar">
+        <div class="ix-access" id="trade-access-note">—</div>
+        <button type="button" class="btn btn-small" id="btn-trade-refresh">刷新行情</button>
+      </div>
+      <div class="ix-venue-list" id="trade-venues" role="group" aria-label="交易场所列表"></div>
+      <div class="ix-venue-head" id="trade-venue-head"></div>
+      <div class="ix-qty-row">
+        <label for="trade-qty">数量</label>
+        <input id="trade-qty" type="number" inputmode="numeric" min="1" max="20" step="1" value="1" aria-describedby="trade-qty-hint">
+        <span class="evo-note" id="trade-qty-hint" style="margin:0;"></span>
+      </div>
+      <div id="trade-goods" class="ix-goods"></div>
+      <p id="trade-status" class="ix-status" role="status" aria-live="polite"></p>
+      <div class="ix-dialog-actions">
+        <button type="button" class="btn btn-small" id="btn-trade-gift">赠送礼物…</button>
+        <button type="button" class="btn btn-small" id="btn-trade-quests">委托任务…</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="gift-dialog" class="ix-dialog" aria-labelledby="gift-dialog-title">
+  <div class="ix-dialog-inner">
+    <div class="ix-dialog-head">
+      <div>
+        <h2 class="ix-dialog-title" id="gift-dialog-title">赠送礼物 Gift</h2>
+        <div class="ix-dialog-sub" id="gift-summary">—</div>
+      </div>
+      <button type="button" class="btn btn-small ix-close" data-ix-close="gift-dialog" aria-label="关闭赠礼面板">关闭</button>
+    </div>
+    <form class="ix-dialog-body" id="gift-form" autocomplete="off" novalidate>
+      <div class="ix-form-grid">
+        <div class="field">
+          <label for="gift-resident">赠送给居民</label>
+          <select id="gift-resident"></select>
+        </div>
+        <div class="field">
+          <label for="gift-good">礼物（背包物品）</label>
+          <select id="gift-good"></select>
+        </div>
+        <div class="field">
+          <label for="gift-qty">数量（1–20）</label>
+          <input id="gift-qty" type="number" inputmode="numeric" min="1" max="20" step="1" value="1">
+        </div>
+      </div>
+      <p class="evo-note" id="gift-hint">需靠近居民（≤2.5 格，或同处一栋公共建筑室内）；礼物会放入居民家庭储藏并提升关系与喜悦。</p>
+      <div class="ix-dialog-actions">
+        <button type="submit" class="btn btn-primary" id="btn-gift-submit">赠送</button>
+        <button type="button" class="btn btn-small" id="btn-gift-trade">打开交易…</button>
+        <button type="button" class="btn btn-small" id="btn-gift-quests">委托任务…</button>
+      </div>
+      <p id="gift-status" class="ix-status" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="quest-dialog" class="ix-dialog" aria-labelledby="quest-dialog-title">
+  <div class="ix-dialog-inner">
+    <div class="ix-dialog-head">
+      <div>
+        <h2 class="ix-dialog-title" id="quest-dialog-title">委托任务 Quests</h2>
+        <div class="ix-dialog-sub" id="quest-summary">—</div>
+      </div>
+      <div class="ix-head-actions">
+        <button type="button" class="btn btn-small" id="btn-quest-refresh">刷新列表</button>
+        <button type="button" class="btn btn-small ix-close" data-ix-close="quest-dialog" aria-label="关闭委托面板">关闭</button>
+      </div>
+    </div>
+    <div class="ix-dialog-body" id="quest-panel">
+      <p class="evo-note" id="quest-hint">接受委托：在广场 / 市政厅或发布人 4 格内；交付：在发布人 3 格内（或同处室内）且进度已满。放弃无惩罚。</p>
+      <div class="ix-quest-section">
+        <div class="ix-section-head"><span class="ix-section-title">进行中 Active</span><span class="sub-note" id="quest-active-note"></span></div>
+        <div id="quest-active" class="ix-quest-list"></div>
+      </div>
+      <div class="ix-quest-section">
+        <div class="ix-section-head"><span class="ix-section-title">今日委托 Offers</span><span class="sub-note" id="quest-offers-note"></span></div>
+        <div id="quest-offers" class="ix-quest-list"></div>
+      </div>
+      <p id="quest-status" class="ix-status" role="status" aria-live="polite"></p>
+      <div class="ix-dialog-actions">
+        <button type="button" class="btn btn-small" id="btn-quest-trade">交易…</button>
+        <button type="button" class="btn btn-small" id="btn-quest-gift">赠礼…</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <div id="toast" class="toast hidden" aria-hidden="true"></div>
 
 <script>
@@ -2179,6 +2513,25 @@
     staff_only: "员工专用区域，访客不可进入",
     closed: "当前已打烊（不在开放时间）",
     full: "建筑内人数已满"
+  };
+  var IX_TOPIC_FALLBACK = [
+    { id: "greet", zh: "问候" }, { id: "work", zh: "工作" }, { id: "family", zh: "家庭" },
+    { id: "town", zh: "小镇" }, { id: "mood", zh: "心情" }, { id: "quest", zh: "委托" },
+    { id: "help", zh: "帮助" }
+  ];
+  var IX_TOPIC_HINT_ZH = {
+    greet: "打招呼并了解近况",
+    work: "聊聊职业、工作地点与技能",
+    family: "聊聊家庭、住所与居住条件",
+    town: "聊聊小镇天气、朋友与声望",
+    mood: "聊聊心情、需求与近况",
+    quest: "询问委托与当前进度",
+    help: "获取交易场所、委托板与赠礼指引"
+  };
+  var IX_LIMITS_FALLBACK = {
+    initialWallet: 30, inventoryMaxUnits: 24, inventoryMaxStack: 9, bondMaxEdges: 8,
+    talkRadius: 2.5, tradeDoorRadius: 2, maxTradeQty: 20, questMaxActive: 3,
+    questOfferCount: 3, questAcceptRadius: 4, questTurninRadius: 3
   };
   var HOME_TIER_FALLBACK = [
     { tier: 1, label: "Cottage", zh: "小屋", capacity: 4, baseComfort: 30, upgradeCoins: 0, upgradeTimber: 0, layout: "home-tier-1" },
@@ -2562,6 +2915,38 @@
     housingTrendSpark: $("housing-trend-spark"), housingTrendNote: $("housing-trend-note"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
     rosterMood: $("roster-mood"), rosterSort: $("roster-sort"), rosterList: $("roster-list"), rosterStageChips: $("roster-stage-chips"),
+    hudInteraction: $("hud-interaction"), hudInteractionChip: $("hud-interaction-chip"),
+    visitorPanel: $("visitor-panel"), visitorPanelSub: $("visitor-panel-sub"),
+    visitorWallet: $("visitor-wallet"), visitorStanding: $("visitor-standing"),
+    visitorQuestCount: $("visitor-quest-count"), visitorInvCount: $("visitor-inv-count"),
+    visitorInventory: $("visitor-inventory"), visitorInvNote: $("visitor-inv-note"),
+    visitorStats: $("visitor-stats"), visitorStatsNote: $("visitor-stats-note"),
+    visitorActiveWrap: $("visitor-active-wrap"), visitorActiveQuests: $("visitor-active-quests"),
+    visitorActiveNote: $("visitor-active-note"), visitorLastDialogue: $("visitor-last-dialogue"),
+    btnOpenTrade: $("btn-open-trade"), btnOpenGift: $("btn-open-gift"), btnOpenQuests: $("btn-open-quests"),
+    detResidentInteractionSection: $("det-interaction-section"), detInteractionNote: $("det-interaction-note"),
+    detInteractionHint: $("det-interaction-hint"), detInteractionBond: $("det-interaction-bond"),
+    detInteractionTopics: $("det-interaction-topics"), detDialogueBox: $("det-dialogue-box"),
+    detInteractionLegacy: $("det-interaction-legacy"),
+    detIxGift: $("det-ix-gift"), detIxTrade: $("det-ix-trade"), detIxQuest: $("det-ix-quest"),
+    interiorViewInteract: $("interior-view-interact"), ivVenueNote: $("iv-venue-note"),
+    ivInteractHint: $("iv-interact-hint"), ivBtnTrade: $("iv-btn-trade"), ivBtnGift: $("iv-btn-gift"),
+    ivBtnQuest: $("iv-btn-quest"),
+    tradeDialog: $("trade-dialog"), tradeSummary: $("trade-summary"), tradeAccessNote: $("trade-access-note"),
+    btnTradeRefresh: $("btn-trade-refresh"), tradeVenues: $("trade-venues"), tradeVenueHead: $("trade-venue-head"),
+    tradeQty: $("trade-qty"), tradeQtyHint: $("trade-qty-hint"), tradeGoods: $("trade-goods"),
+    tradeStatus: $("trade-status"), btnTradeGift: $("btn-trade-gift"), btnTradeQuests: $("btn-trade-quests"),
+    tradeClose: document.querySelector('[data-ix-close="trade-dialog"]'),
+    giftDialog: $("gift-dialog"), giftSummary: $("gift-summary"), giftForm: $("gift-form"),
+    giftResident: $("gift-resident"), giftGood: $("gift-good"), giftQty: $("gift-qty"),
+    giftHint: $("gift-hint"), btnGiftSubmit: $("btn-gift-submit"), btnGiftTrade: $("btn-gift-trade"),
+    btnGiftQuests: $("btn-gift-quests"), giftStatus: $("gift-status"),
+    giftClose: document.querySelector('[data-ix-close="gift-dialog"]'),
+    questDialog: $("quest-dialog"), questSummary: $("quest-summary"), questPanel: $("quest-panel"),
+    questHint: $("quest-hint"), questActiveNote: $("quest-active-note"), questOffersNote: $("quest-offers-note"),
+    questActive: $("quest-active"), questOffers: $("quest-offers"), questStatus: $("quest-status"),
+    btnQuestRefresh: $("btn-quest-refresh"), btnQuestTrade: $("btn-quest-trade"), btnQuestGift: $("btn-quest-gift"),
+    questClose: document.querySelector('[data-ix-close="quest-dialog"]'),
     detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {},
     detEmoFills: {}, detEmoVals: {}, detAnimalEmoFills: {}, detAnimalEmoVals: {}
   };
@@ -3681,7 +4066,33 @@
     lastMouse: null,
     reducedMotion: false,
     lastAnnouncedSel: "",
-    hasAnnouncedSelection: false
+    hasAnnouncedSelection: false,
+    interactionMeta: null,
+    interactionMetaVersion: -1,
+    interaction: {
+      tradeList: null,
+      questList: null,
+      lastDialogue: null,
+      lastTalkByResident: {},
+      lastTradeEvent: null,
+      lastGiftEvent: null,
+      lastQuestEvent: null,
+      tradeStatus: { text: "", kind: "" },
+      giftStatus: { text: "", kind: "" },
+      questStatus: { text: "", kind: "" },
+      pendingTalk: null,
+      pendingTalkTimer: null,
+      tradeListPending: false,
+      tradeListTimer: null,
+      questListPending: false,
+      questListTimer: null,
+      questListRetry: 0,
+      questListRetryTimer: null,
+      selectedVenueId: null,
+      giftResidentId: "",
+      giftGoodId: "",
+      giftResSig: ""
+    }
   };
 
   function prefersReducedMotion() {
@@ -4054,6 +4465,7 @@
     state.nearDoorId = null;
     state.buildingPickerSig = "";
     state.housingTotalHomes = 0;
+    resetInteractionState();
     hideInteriorView(false);
     if (el.nearbyPrompt) setHidden(el.nearbyPrompt, true);
     if (el.interiorBar) setHidden(el.interiorBar, true);
@@ -4868,6 +5280,7 @@
     state.contentVersion = (state.contentVersion || 0) + 1;
     state.interiorMeta = null;
     state.interiorMetaVersion = -1;
+    state.interaction.giftResSig = "";
     buildPlacesLookup();
     rebuildBiomeLabels();
     buildLegend();
@@ -4934,6 +5347,15 @@
         break;
       case "interior":
         handleInteriorEvent(p);
+        break;
+      case "dialogue":
+        handleDialogueEvent(p);
+        break;
+      case "trade":
+        handleTradeEvent(p);
+        break;
+      case "quest":
+        handleQuestEvent(p);
         break;
       case "chat":
         if (p && typeof p === "object") {
@@ -5636,6 +6058,8 @@
           c.ResidentSkills.levels && typeof c.ResidentSkills.levels === "object" ? c.ResidentSkills : null;
         var recon = c.ResidentEconomy && typeof c.ResidentEconomy === "object" &&
           Number.isFinite(Number(c.ResidentEconomy.wallet)) ? c.ResidentEconomy : null;
+        var rbonds = c.ResidentVisitorBonds && typeof c.ResidentVisitorBonds === "object" &&
+          Array.isArray(c.ResidentVisitorBonds.edges) ? c.ResidentVisitorBonds : null;
         if (rlc) d.hasResidentLifecycle = true;
         if (rfam) d.hasResidentFamily = true;
         if (recon) {
@@ -5655,6 +6079,7 @@
           relationships: rrel,
           skills: rsk,
           economy: recon,
+          bonds: rbonds,
           emotions: normEmotions(c.Emotions)
         };
         d.residents.push(rItem);
@@ -5760,9 +6185,14 @@
           typeof c.VisitorIndoor.buildingId === "string" && c.VisitorIndoor.buildingId
           ? { buildingId: c.VisitorIndoor.buildingId, enteredTick: Number(c.VisitorIndoor.enteredTick) }
           : null;
+        var vProfile = c.VisitorProfile && typeof c.VisitorProfile === "object" && !Array.isArray(c.VisitorProfile)
+          ? c.VisitorProfile : null;
+        var vQuests = c.VisitorQuests && typeof c.VisitorQuests === "object" && !Array.isArray(c.VisitorQuests)
+          ? c.VisitorQuests : null;
         var vItem = {
           type: "visitor", eid: ent.id, ent: ent,
-          info: c.VisitorInfo || null, transform: ent.transform || null, indoor: vIndoor
+          info: c.VisitorInfo || null, transform: ent.transform || null, indoor: vIndoor,
+          profile: vProfile, quests: vQuests
         };
         d.visitors.push(vItem);
         d.byEid.set(ent.id, vItem);
@@ -6201,6 +6631,7 @@
     updateSpeciesCounts();
     updateEvoPanel(d);
     updateInteriorUi(d);
+    updateInteractionUi(d);
 
     // Average needs
     if (d.avgNeeds) {
@@ -6665,6 +7096,1671 @@
   }
 
   // =====================================================================
+  // Visitor interaction: profile HUD, dialogue, trade/gifts, quests
+  // =====================================================================
+  function interactionMeta() {
+    if (state.interactionMeta && state.interactionMetaVersion === state.contentVersion) return state.interactionMeta;
+    var content = state.content && typeof state.content === "object" ? state.content : null;
+    var raw = content && content.interaction && typeof content.interaction === "object" &&
+      !Array.isArray(content.interaction) ? content.interaction : null;
+    var topics = [];
+    if (raw && Array.isArray(raw.topics)) {
+      raw.topics.forEach(function (t) {
+        if (!t || !t.id) return;
+        var id = cleanText(t.id, 24);
+        if (!id) return;
+        topics.push({ id: id, zh: cleanText(t.zh || id, 24) || id });
+      });
+    }
+    if (!topics.length) topics = IX_TOPIC_FALLBACK.slice();
+    var venues = [];
+    if (raw && Array.isArray(raw.venues)) {
+      raw.venues.forEach(function (v) {
+        if (!v || !v.id) return;
+        var vid = cleanText(v.id, 32);
+        if (!vid) return;
+        venues.push({
+          id: vid,
+          buildingId: cleanText(v.buildingId || v.id, 64) || vid,
+          zh: cleanText(v.zh || v.name || v.id, 40) || vid,
+          requiresInside: v.requiresInside !== false,
+          buys: Array.isArray(v.buys) ? v.buys.map(function (g) { return String(g); }) : []
+        });
+      });
+    }
+    var templates = [];
+    if (raw && Array.isArray(raw.questTemplates)) {
+      raw.questTemplates.forEach(function (q) {
+        if (!q || !q.id) return;
+        templates.push({ id: String(q.id), zh: cleanText(q.zh || q.id, 30) || String(q.id) });
+      });
+    }
+    var limits = {};
+    Object.keys(IX_LIMITS_FALLBACK).forEach(function (k) {
+      var n = raw ? Number(raw[k]) : NaN;
+      limits[k] = Number.isFinite(n) && n > 0 ? n : IX_LIMITS_FALLBACK[k];
+    });
+    var commands = content && content.commands && typeof content.commands === "object" ? content.commands : null;
+    var hasCmds = !!(commands && (commands.talk || commands.trade || commands.quest));
+    var meta = {
+      raw: raw,
+      topics: topics,
+      venues: venues,
+      templates: templates,
+      initialWallet: limits.initialWallet,
+      inventoryMaxUnits: limits.inventoryMaxUnits,
+      inventoryMaxStack: limits.inventoryMaxStack,
+      bondMaxEdges: limits.bondMaxEdges,
+      talkRadius: limits.talkRadius,
+      tradeDoorRadius: limits.tradeDoorRadius,
+      maxTradeQty: limits.maxTradeQty,
+      questMaxActive: limits.questMaxActive,
+      questOfferCount: limits.questOfferCount,
+      questAcceptRadius: limits.questAcceptRadius,
+      questTurninRadius: limits.questTurninRadius,
+      hasRaw: !!raw,
+      hasCommands: hasCmds,
+      available: !!(raw || hasCmds)
+    };
+    state.interactionMeta = meta;
+    state.interactionMetaVersion = state.contentVersion;
+    return meta;
+  }
+
+  function interactionSupported(d) {
+    var meta = interactionMeta();
+    if (meta.available) return true;
+    var own = d ? ownVisitor(d) : null;
+    return !!(own && (own.profile || own.quests));
+  }
+
+  function ownVisitorKey(d) {
+    var own = ownVisitor(d);
+    if (own && own.info && typeof own.info.name === "string" && own.info.name) return own.info.name;
+    return state.participantKey || "";
+  }
+
+  function visitorBondFor(res, d) {
+    var key = ownVisitorKey(d);
+    if (!res || !res.bonds || !Array.isArray(res.bonds.edges) || !key) return null;
+    for (var i = 0; i < res.bonds.edges.length; i += 1) {
+      var edge = res.bonds.edges[i];
+      if (edge && edge.visitorKey === key) return edge;
+    }
+    return null;
+  }
+
+  function topicZhLabel(topic) {
+    var meta = interactionMeta();
+    var id = String(topic || "");
+    for (var i = 0; i < meta.topics.length; i += 1) {
+      if (meta.topics[i].id === id) return meta.topics[i].zh;
+    }
+    for (var j = 0; j < IX_TOPIC_FALLBACK.length; j += 1) {
+      if (IX_TOPIC_FALLBACK[j].id === id) return IX_TOPIC_FALLBACK[j].zh;
+    }
+    return id || "—";
+  }
+
+  function questTemplateZh(tplId) {
+    var meta = interactionMeta();
+    var id = String(tplId || "");
+    for (var i = 0; i < meta.templates.length; i += 1) {
+      if (meta.templates[i].id === id) return meta.templates[i].zh;
+    }
+    return id || "委托";
+  }
+
+  function tradeVenueZh(venueId, buildingId) {
+    var meta = interactionMeta();
+    var list = state.interaction.tradeList && Array.isArray(state.interaction.tradeList.venues)
+      ? state.interaction.tradeList.venues : [];
+    var targetId = venueId ? String(venueId) : "";
+    var targetBid = buildingId ? String(buildingId) : targetId;
+    var i;
+    for (i = 0; i < list.length; i += 1) {
+      var lv = list[i];
+      if (!lv) continue;
+      if ((targetId && (lv.id === targetId || lv.buildingId === targetId)) ||
+          (targetBid && (lv.id === targetBid || lv.buildingId === targetBid))) {
+        return cleanText(lv.zh || lv.name || lv.id || targetId, 40) || targetId || "场所";
+      }
+    }
+    for (i = 0; i < meta.venues.length; i += 1) {
+      var mv = meta.venues[i];
+      if ((targetId && (mv.id === targetId || mv.buildingId === targetId)) ||
+          (targetBid && (mv.id === targetBid || mv.buildingId === targetBid))) {
+        return mv.zh || mv.id;
+      }
+    }
+    var def = interiorDefForId(targetBid || targetId);
+    if (def) return interiorZh(def);
+    var place = placeName(targetBid || targetId);
+    return place && place !== "—" ? place : (targetId || "场所");
+  }
+
+  function interactionReasonText(reason, p, opts) {
+    p = p || {};
+    opts = opts || {};
+    var code = typeof reason === "string" && reason ? reason : "unknown";
+    var meta = interactionMeta();
+    var ctx = opts.context || "";
+    var detail = "";
+    switch (code) {
+      case "invalid_payload": return "请求内容无效";
+      case "unknown_topic": return "未知的交谈话题";
+      case "no_session_entity": return "访客实体尚未就绪，请稍候重试";
+      case "not_visitor": return "当前身份不是访客";
+      case "unknown_resident": return "未找到该居民（可能已离开或已故）";
+      case "sleeping": return "居民正在睡觉，暂时无法互动";
+      case "commuting": return "居民正在赶路，暂时无法互动";
+      case "resident_not_here": return "该居民不在当前建筑内（室内互动需与其同处一栋建筑）";
+      case "resident_indoors": return "居民在室内，请先进入其所在建筑后再互动";
+      case "too_far":
+        if (ctx === "talk") return "距离太远（需在 " + meta.talkRadius + " 格内）";
+        if (ctx === "gift") return "距离居民太远（需在 " + meta.talkRadius + " 格内或同处室内）";
+        if (ctx === "trade") return "不在交易场所范围内（需进入公共建筑或靠近木工坊门口）";
+        if (ctx === "quest_accept") return "距离太远（需在广场 / 市政厅，或发布人 " + meta.questAcceptRadius + " 格内）";
+        if (ctx === "quest_turnin") return "距离发布人太远（需在 " + meta.questTurninRadius + " 格内或同处室内）";
+        return "距离太远";
+      case "cooldown": {
+        var ticks = Number(p.retryAfterTicks);
+        if (Number.isFinite(ticks) && ticks > 0) {
+          var secs = ticks / (state.tickRate || 20);
+          return "操作太快，请稍后再试（还需 " + Math.ceil(ticks) + " tick" + (secs >= 1 ? "，约 " + secs.toFixed(1) + " 秒" : "") + "）";
+        }
+        return "操作太快，请稍后再试";
+      }
+      case "unknown_action": return "未知操作";
+      case "unknown_good": return "未知商品";
+      case "invalid_qty": return "数量无效（需为 1–" + meta.maxTradeQty + " 的整数）";
+      case "unknown_venue": return "未知的交易场所";
+      case "closed": return "该场所当前已打烊（不在营业时间）";
+      case "not_at_venue": return "当前所在建筑不是交易场所";
+      case "not_inside": return "需先进入该建筑后才能交易";
+      case "insufficient_funds":
+        if (Number.isFinite(Number(p.total)) && Number.isFinite(Number(p.wallet))) {
+          return "金币不足（需 " + formatInt(p.total) + " 币，现有 " + formatInt(p.wallet) + " 币）";
+        }
+        return "金币不足";
+      case "insufficient_stock": {
+        var avail = Number(p.available);
+        return "场所库存不足" + (Number.isFinite(avail) ? "（仅剩 " + avail + " 件）" : "");
+      }
+      case "inventory_full": {
+        var mu = Number(p.maxUnits);
+        return "背包已满" + (Number.isFinite(mu) ? "（上限 " + mu + " 件）" : "");
+      }
+      case "inventory_stack_full": {
+        var ms = Number(p.maxStack);
+        return "该商品已达单格上限" + (Number.isFinite(ms) ? "（" + ms + " 件）" : "");
+      }
+      case "insufficient_items": {
+        var have = Number(p.available);
+        return "背包中该商品数量不足" + (Number.isFinite(have) ? "（仅有 " + have + " 件）" : "");
+      }
+      case "venue_does_not_buy": return "该场所不收购此商品";
+      case "venue_stock_full": {
+        var cap = Number(p.capacity);
+        var stk = Number(p.stock);
+        return "该场所库存已满" + (Number.isFinite(cap) ? "（上限 " + cap + (Number.isFinite(stk) ? "，现有 " + stk : "") + "）" : "");
+      }
+      case "venue_cash_low": {
+        var cash = Number(p.availableCash);
+        return "该场所现金不足" + (Number.isFinite(cash) ? "（现有 " + formatInt(cash) + " 币）" : "");
+      }
+      case "already_active": return "该委托已在进行中";
+      case "unknown_offer": return "该委托已失效或不存在（请刷新列表）";
+      case "too_many_active": {
+        var ma = Number(p.maxActive);
+        return "进行中的委托已达上限" + (Number.isFinite(ma) ? "（" + ma + " 项）" : "");
+      }
+      case "not_active": return "该委托未在进行中";
+      case "not_complete":
+        if (Number.isFinite(Number(p.progress)) && Number.isFinite(Number(p.target))) {
+          return "委托尚未完成（进度 " + Number(p.progress) + "/" + Number(p.target) + "）";
+        }
+        return "委托尚未完成";
+      case "giver_unavailable": return "委托发布人已不可用（可能已故或离开）";
+      default:
+        detail = cleanText(code, 40);
+        return "操作失败（" + (detail || "unknown") + "）";
+    }
+  }
+
+  function ixInventoryQty(inv, goodId) {
+    if (!inv || typeof inv !== "object") return 0;
+    var n = Number(inv[goodId]);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  function ixInventoryUnits(inv) {
+    if (!inv || typeof inv !== "object") return 0;
+    var total = 0;
+    Object.keys(inv).forEach(function (k) {
+      var n = Number(inv[k]);
+      if (Number.isFinite(n) && n > 0) total += Math.floor(n);
+    });
+    return total;
+  }
+
+  function bondLevelLabel(edge) {
+    if (!edge) return "尚未相识";
+    var fam = Number(edge.familiarity) || 0;
+    var trust = Number(edge.trust) || 0;
+    var aff = Number(edge.affection) || 0;
+    var total = fam + trust + aff;
+    if (total < 8) return "初识";
+    if (total < 20) return "面熟";
+    if (total < 40) return "熟络";
+    if (total < 80) return "友好";
+    return "亲近";
+  }
+
+  function bondMeterHtml(label, value, barClass) {
+    var v = clamp(Math.round(Number(value) || 0), 0, 100);
+    return '<div class="ix-bond-meter"><div class="ix-bond-meter-head"><span>' + esc(label) + "</span><b>" + esc(v) +
+      '</b></div><div class="bar"><div class="bar-fill ' + esc(barClass) + '" style="width:' + v + '%;"></div></div></div>';
+  }
+
+  function residentTalkHint(res, d) {
+    var meta = interactionMeta();
+    var own = ownVisitor(d);
+    if (!own) return "访客实体尚未就绪，等待服务器绑定后再互动。";
+    var st = res.state || {};
+    var unavailable = "";
+    if (st.activity === "sleeping") unavailable = "居民正在睡觉，暂时无法交谈";
+    else if (st.activity === "commuting") unavailable = "居民正在赶路，暂时无法交谈";
+    var ownIndoor = own.indoor && own.indoor.buildingId ? String(own.indoor.buildingId) : null;
+    if (ownIndoor) {
+      var def = interiorDefForId(ownIndoor);
+      var label = def ? interiorZh(def) : ownIndoor;
+      if (st.indoor && String(st.placeId) === ownIndoor) {
+        if (unavailable) return unavailable + "；同处 " + label + "，稍后可交谈";
+        return "同处 " + label + "，可以交谈";
+      }
+      if (st.indoor) {
+        var otherDef = interiorDefForId(st.placeId);
+        return (unavailable ? unavailable + "；" : "") + "居民在其他建筑（" +
+          (otherDef ? interiorZh(otherDef) : placeName(st.placeId)) + "），需与其同处室内";
+      }
+      return (unavailable ? unavailable + "；" : "") + "居民在室外，需先离开 " + label + " 再接近交谈";
+    }
+    if (st.indoor) {
+      var pdef = interiorDefForId(st.placeId);
+      return (unavailable ? unavailable + "；" : "") + "居民在室内（" +
+        (pdef ? interiorZh(pdef) : placeName(st.placeId)) + "），请先进入该公共建筑";
+    }
+    if (unavailable) return unavailable + "（可稍后重试）";
+    var ot = own.transform, rt = res.transform;
+    if (ot && rt && Number.isFinite(Number(ot.x)) && Number.isFinite(Number(ot.y)) &&
+        Number.isFinite(Number(rt.x)) && Number.isFinite(Number(rt.y))) {
+      var dist = Math.hypot(Number(ot.x) - Number(rt.x), Number(ot.y) - Number(rt.y));
+      if (dist > meta.talkRadius) return "距离 " + dist.toFixed(1) + " 格（需 ≤ " + meta.talkRadius + " 格）；可用 WASD 靠近";
+      return "距离 " + dist.toFixed(1) + " 格，可以交谈";
+    }
+    return "距离未知；靠近居民后可交谈";
+  }
+
+  function renderResidentInteraction(res, d, info) {
+    var supported = interactionSupported(d);
+    setHidden(el.detResidentInteractionSection, !supported);
+    if (!supported || !res) return;
+    var meta = interactionMeta();
+    var rid = String((info && info.id) || (res.info && res.info.id) || "");
+    var rname = (info && info.name) || (res.info && res.info.name) || rid || "居民";
+    setText(el.detInteractionNote, "访客互动 · 交谈 / 赠礼 / 委托");
+    setText(el.detInteractionHint, residentTalkHint(res, d));
+    setTitle(el.detInteractionHint, "交谈需距离 ≤ " + meta.talkRadius + " 格（或同处一栋公共建筑室内）；睡眠/赶路中的居民暂不可交谈。");
+    var topicsHtml = "";
+    meta.topics.forEach(function (t) {
+      var hint = IX_TOPIC_HINT_ZH[t.id] || t.zh;
+      topicsHtml += '<button type="button" class="ix-topic" data-talk-topic="' + esc(t.id) + '" data-talk-rid="' + esc(rid) +
+        '" title="' + esc("与 " + rname + " 聊「" + t.zh + "」：" + hint) + '">' + esc(t.zh) + "</button>";
+    });
+    setHtml(el.detInteractionTopics, topicsHtml);
+    setTitle(el.detInteractionTopics, "与 " + rname + " 交谈的话题");
+    var pending = state.interaction.pendingTalk;
+    if (pending && pending.rid === rid) {
+      var pbtns = el.detInteractionTopics.querySelectorAll("[data-talk-topic]");
+      for (var pi = 0; pi < pbtns.length; pi += 1) {
+        if (pbtns[pi].getAttribute("data-talk-topic") === pending.topic) pbtns[pi].classList.add("pending");
+      }
+    }
+    var edge = visitorBondFor(res, d);
+    if (edge) {
+      var html = '<div class="ix-bond-head"><span>你与 ' + esc(rname) + ' 的关系</span><span class="ix-bond-level">' +
+        esc(bondLevelLabel(edge)) + "</span></div>" +
+        '<div class="ix-bond-meters">' +
+        bondMeterHtml("熟悉", edge.familiarity, "rel-fam") +
+        bondMeterHtml("信任", edge.trust, "rel-trust") +
+        bondMeterHtml("好感", edge.affection, "rel-aff") +
+        "</div>" +
+        '<div class="ix-bond-foot">交谈 ' + esc(Number.isFinite(Number(edge.talkCount)) ? Number(edge.talkCount) : 0) +
+        " 次 · 赠礼 " + esc(Number.isFinite(Number(edge.gifts)) ? Number(edge.gifts) : 0) + " 次" +
+        (Number.isFinite(Number(edge.lastTick)) ? " · 最近 tick " + esc(Number(edge.lastTick)) : "") + "</div>";
+      setHtml(el.detInteractionBond, html);
+    } else {
+      setHtml(el.detInteractionBond, '<div class="ix-bond-foot">尚无往来记录：首次交谈或赠礼会建立你与 ' +
+        esc(rname) + " 的联系。</div>");
+    }
+    var last = state.interaction.lastTalkByResident[rid];
+    if (last) {
+      if (last.ok) {
+        var metaText = (last.topicZh || topicZhLabel(last.topic)) +
+          (last.tick !== undefined && last.tick !== null ? " · tick " + last.tick : "");
+        setHtml(el.detDialogueBox, '<span class="ix-dialogue-meta">' + esc(metaText) + "</span>" + esc(last.text || ""));
+        setClass(el.detDialogueBox, "ix-dialogue ok");
+      } else {
+        var metaErr = "交谈失败 · 话题 " + (last.topicZh || topicZhLabel(last.topic));
+        setHtml(el.detDialogueBox, '<span class="ix-dialogue-meta">' + esc(metaErr) + "</span>" + esc(last.text || ""));
+        setClass(el.detDialogueBox, "ix-dialogue err");
+      }
+    } else {
+      setHtml(el.detDialogueBox, "");
+      setClass(el.detDialogueBox, "ix-dialogue");
+    }
+  }
+
+  function clearTalkPending() {
+    var ix = state.interaction;
+    if (ix.pendingTalkTimer !== null) {
+      window.clearTimeout(ix.pendingTalkTimer);
+      ix.pendingTalkTimer = null;
+    }
+    ix.pendingTalk = null;
+    if (el.detInteractionTopics) {
+      var nodes = el.detInteractionTopics.querySelectorAll(".ix-topic.pending");
+      for (var i = 0; i < nodes.length; i += 1) nodes[i].classList.remove("pending");
+    }
+  }
+
+  function setTalkPending(rid, topic) {
+    var ix = state.interaction;
+    if (ix.pendingTalkTimer !== null) window.clearTimeout(ix.pendingTalkTimer);
+    ix.pendingTalk = { rid: String(rid), topic: String(topic) };
+    if (el.detInteractionTopics) {
+      var nodes = el.detInteractionTopics.querySelectorAll("[data-talk-topic]");
+      for (var i = 0; i < nodes.length; i += 1) {
+        var b = nodes[i];
+        var match = b.getAttribute("data-talk-rid") === String(rid) && b.getAttribute("data-talk-topic") === String(topic);
+        b.classList.toggle("pending", match);
+      }
+    }
+    ix.pendingTalkTimer = window.setTimeout(function () {
+      var cur = state.interaction.pendingTalk;
+      if (!cur || cur.rid !== String(rid) || cur.topic !== String(topic)) return;
+      clearTalkPending();
+    }, 2200);
+  }
+
+  function sendTalk(rid, topic) {
+    if (!rid) return;
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法交谈", { tag: "警告" });
+      return;
+    }
+    if (sendCommand("talk", { residentId: String(rid), topic: String(topic) }, false)) {
+      setTalkPending(rid, topic);
+    }
+  }
+
+  function isDialogOpen(dlg) { return !!(dlg && dlg.open); }
+  function isInteractionDialogOpen() {
+    return isDialogOpen(el.tradeDialog) || isDialogOpen(el.giftDialog) || isDialogOpen(el.questDialog);
+  }
+  function closeOtherInteractionDialogs(keep) {
+    [el.tradeDialog, el.giftDialog, el.questDialog].forEach(function (dlg) {
+      if (dlg && dlg !== keep && dlg.open) {
+        try { dlg.close(); } catch (_) { /* ignore */ }
+      }
+    });
+  }
+
+  function captureIxFocus(dialog) {
+    var active = document.activeElement;
+    if (!dialog || !active || !dialog.contains(active)) return null;
+    return active.getAttribute ? active.getAttribute("data-ix-focus") : null;
+  }
+  function restoreIxFocus(dialog, key) {
+    if (!key || !dialog || !dialog.open) return;
+    var node = dialog.querySelector('[data-ix-focus="' + String(key).replace(/"/g, '\\"') + '"]');
+    if (node && !node.disabled) {
+      try { node.focus({ preventScroll: true }); } catch (_) { try { node.focus(); } catch (_) {} }
+    }
+  }
+
+  function applyIxStatus(node, status, baseClass) {
+    if (!node) return;
+    var s = status && status.text ? String(status.text) : "";
+    var k = status && status.kind ? String(status.kind) : "";
+    setText(node, s);
+    setClass(node, (baseClass || "ix-status") + (k ? " " + k : ""));
+  }
+  function setTradeStatus(text, kind) {
+    state.interaction.tradeStatus = { text: text || "", kind: kind || "" };
+    applyIxStatus(el.tradeStatus, state.interaction.tradeStatus, "ix-status");
+  }
+  function setGiftStatus(text, kind) {
+    state.interaction.giftStatus = { text: text || "", kind: kind || "" };
+    applyIxStatus(el.giftStatus, state.interaction.giftStatus, "ix-status");
+  }
+  function setQuestStatus(text, kind) {
+    state.interaction.questStatus = { text: text || "", kind: kind || "" };
+    applyIxStatus(el.questStatus, state.interaction.questStatus, "ix-status");
+  }
+
+  function requestTradeList(force) {
+    if (!state.joined) return;
+    var ix = state.interaction;
+    if (!force && ix.tradeListPending) return;
+    if (!sendCommand("trade", { action: "list" }, true)) return;
+    ix.tradeListPending = true;
+    if (ix.tradeListTimer !== null) window.clearTimeout(ix.tradeListTimer);
+    ix.tradeListTimer = window.setTimeout(function () {
+      ix.tradeListTimer = null;
+      if (!ix.tradeListPending) return;
+      ix.tradeListPending = false;
+      if (isDialogOpen(el.tradeDialog)) renderTradeDialog(true);
+    }, 2500);
+    if (isDialogOpen(el.tradeDialog)) renderTradeDialog(true);
+  }
+
+  function requestQuestList(force) {
+    if (!state.joined) return;
+    var ix = state.interaction;
+    if (!force && ix.questListPending) return;
+    if (ix.questListRetryTimer !== null) {
+      window.clearTimeout(ix.questListRetryTimer);
+      ix.questListRetryTimer = null;
+    }
+    if (!sendCommand("quest", { action: "list" }, true)) return;
+    ix.questListPending = true;
+    if (ix.questListTimer !== null) window.clearTimeout(ix.questListTimer);
+    ix.questListTimer = window.setTimeout(function () {
+      ix.questListTimer = null;
+      if (!ix.questListPending) return;
+      ix.questListPending = false;
+      if (isDialogOpen(el.questDialog)) renderQuestDialog(true);
+    }, 2500);
+    if (isDialogOpen(el.questDialog)) renderQuestDialog(true);
+  }
+
+  function venueAccessInfo(entry, d, meta) {
+    var def = interiorDefForId(entry.buildingId);
+    var openInfo = def ? interiorOpenInfo(def, d) : null;
+    var open = openInfo && openInfo.status !== "unknown" ? openInfo.open : entry.open === true;
+    var own = ownVisitor(d);
+    var indoor = own && own.indoor && own.indoor.buildingId ? String(own.indoor.buildingId) : null;
+    var posOk = !!(own && own.transform &&
+      Number.isFinite(Number(own.transform.x)) && Number.isFinite(Number(own.transform.y)));
+    var door = def ? interiorDoorFor(def) : null;
+    var dist = null;
+    if (!indoor && posOk && door) {
+      dist = Math.hypot(Number(own.transform.x) - (Number(door.x) + 0.5),
+        Number(own.transform.y) - (Number(door.y) + 0.5));
+    }
+    var nearDoor = dist !== null && dist <= meta.tradeDoorRadius + 1e-6;
+    var hoursText = openInfo ? openInfo.hours : "";
+    var stateCode = "far", label = "不在附近", detail = "";
+    if (indoor) {
+      if (indoor === entry.buildingId) {
+        if (!entry.requiresInside) {
+          stateCode = "other"; label = "需在门外"; detail = "员工专用建筑，请在门口交易";
+        } else if (!open) {
+          stateCode = "closed"; label = "已打烊"; detail = "当前不在营业时间" + (hoursText ? "（" + hoursText + "）" : "");
+        } else {
+          stateCode = "ok"; label = "营业中 · 可交易"; detail = "你已在该场所室内，可买卖";
+        }
+      } else {
+        var curDef = interiorDefForId(indoor);
+        stateCode = "other"; label = "需前往";
+        detail = "你当前在" + (curDef ? interiorZh(curDef) : indoor) + "，需前往 " + entry.zh;
+      }
+    } else if (!entry.requiresInside) {
+      if (dist === null) {
+        stateCode = "far"; label = "需靠近门口"; detail = "需靠近门口（≤ " + meta.tradeDoorRadius + " 格）";
+      } else if (!nearDoor) {
+        stateCode = "far"; label = "不在附近"; detail = "距门口 " + dist.toFixed(1) + " 格（需 ≤ " + meta.tradeDoorRadius + " 格）";
+      } else if (!open) {
+        stateCode = "closed"; label = "已打烊"; detail = "当前不在营业时间" + (hoursText ? "（" + hoursText + "）" : "");
+      } else {
+        stateCode = "ok"; label = "门口可交易 · 营业中"; detail = "已在门口交易范围（" + dist.toFixed(1) + " 格）";
+      }
+    } else {
+      if (dist === null) {
+        stateCode = "far"; label = "需进入"; detail = "需进入 " + entry.zh + " 后交易";
+      } else if (!nearDoor) {
+        stateCode = "far"; label = "不在附近"; detail = "距门口 " + dist.toFixed(1) + " 格；需进入 " + entry.zh + " 后交易";
+      } else if (!open) {
+        stateCode = "closed"; label = "已打烊"; detail = "当前不在营业时间" + (hoursText ? "（" + hoursText + "）" : "");
+      } else {
+        stateCode = "enter"; label = "需进入"; detail = "已到门口，请先进入 " + entry.zh + " 后交易";
+      }
+    }
+    return {
+      state: stateCode, label: label, detail: detail, open: open, openInfo: openInfo,
+      def: def, dist: dist, nearDoor: nearDoor, hoursText: hoursText
+    };
+  }
+
+  function buildTradeVenues(d, meta, tradeList) {
+    var map = {};
+    var order = [];
+    meta.venues.forEach(function (mv) {
+      if (!mv || !mv.id || map[mv.id]) return;
+      map[mv.id] = {
+        id: mv.id, buildingId: mv.buildingId || mv.id, zh: mv.zh || mv.id,
+        requiresInside: mv.requiresInside !== false, open: null
+      };
+      order.push(mv.id);
+    });
+    var listVenues = tradeList && Array.isArray(tradeList.venues) ? tradeList.venues : [];
+    listVenues.forEach(function (lv) {
+      if (!lv || !lv.id) return;
+      var id = String(lv.id);
+      var entry = map[id];
+      if (!entry) {
+        entry = { id: id, buildingId: String(lv.buildingId || id), zh: "", requiresInside: lv.requiresInside !== false, open: null };
+        map[id] = entry;
+        order.push(id);
+      }
+      if (lv.buildingId) entry.buildingId = String(lv.buildingId);
+      if (lv.zh || lv.name) entry.zh = cleanText(lv.zh || lv.name, 40);
+      if (lv.requiresInside !== undefined) entry.requiresInside = lv.requiresInside !== false;
+      if (typeof lv.open === "boolean") entry.open = lv.open;
+    });
+    return order.map(function (id) {
+      var entry = map[id];
+      if (!entry.zh) {
+        var def = interiorDefForId(entry.buildingId);
+        entry.zh = def ? interiorZh(def) : (placeName(entry.buildingId) || id);
+      }
+      entry.access = venueAccessInfo(entry, d, meta);
+      return entry;
+    });
+  }
+
+  function chooseDefaultVenue(venues, d, preferId) {
+    if (!venues || !venues.length) return null;
+    if (preferId) {
+      for (var i = 0; i < venues.length; i += 1) {
+        if (venues[i].id === String(preferId) || venues[i].buildingId === String(preferId)) return venues[i].id;
+      }
+    }
+    for (var j = 0; j < venues.length; j += 1) {
+      if (venues[j].access && venues[j].access.state === "ok") return venues[j].id;
+    }
+    var own = ownVisitor(d);
+    var indoor = own && own.indoor && own.indoor.buildingId ? String(own.indoor.buildingId) : null;
+    if (indoor) {
+      for (var k = 0; k < venues.length; k += 1) {
+        if (venues[k].buildingId === indoor || venues[k].id === indoor) return venues[k].id;
+      }
+    }
+    return venues[0].id;
+  }
+
+  function openTradeDialog(venueId) {
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法打开交易面板", { tag: "警告" });
+      return;
+    }
+    var d = ensureDerived();
+    if (!interactionSupported(d)) return;
+    closeOtherInteractionDialogs(el.tradeDialog);
+    var ix = state.interaction;
+    if (venueId) ix.selectedVenueId = String(venueId);
+    if (!el.tradeDialog.open) {
+      setTradeStatus("", "");
+      try { el.tradeDialog.showModal(); } catch (_) { return; }
+    }
+    var meta = interactionMeta();
+    var venues = buildTradeVenues(d, meta, ix.tradeList);
+    ix.selectedVenueId = chooseDefaultVenue(venues, d, ix.selectedVenueId);
+    renderTradeDialog(true);
+    requestTradeList(true);
+  }
+
+  function renderTradeDialog(force) {
+    if (!el.tradeDialog) return;
+    if (!el.tradeDialog.open && !force) return;
+    var d = ensureDerived();
+    var meta = interactionMeta();
+    var ix = state.interaction;
+    var own = ownVisitor(d);
+    var profile = own && own.profile ? own.profile : null;
+    var tradeList = ix.tradeList;
+    var venues = buildTradeVenues(d, meta, tradeList);
+    var focusKey = captureIxFocus(el.tradeDialog);
+    var selectedId = ix.selectedVenueId;
+    var selected = null;
+    for (var si = 0; si < venues.length; si += 1) {
+      if (venues[si].id === selectedId) { selected = venues[si]; break; }
+    }
+    if (!selected && venues.length) {
+      selectedId = chooseDefaultVenue(venues, d, null);
+      ix.selectedVenueId = selectedId;
+      for (var sj = 0; sj < venues.length; sj += 1) {
+        if (venues[sj].id === selectedId) { selected = venues[sj]; break; }
+      }
+    }
+    var inv = profile && profile.inventory ? profile.inventory : (tradeList && tradeList.inventory ? tradeList.inventory : null);
+    var wallet = profile && Number.isFinite(Number(profile.wallet)) ? Number(profile.wallet) :
+      (tradeList && Number.isFinite(Number(tradeList.wallet)) ? Number(tradeList.wallet) : null);
+    var standing = profile && Number.isFinite(Number(profile.standing)) ? Number(profile.standing) :
+      (tradeList && Number.isFinite(Number(tradeList.standing)) ? Number(tradeList.standing) : null);
+    var units = profile ? ixInventoryUnits(inv) :
+      (tradeList && Number.isFinite(Number(tradeList.inventoryUnits)) ? Number(tradeList.inventoryUnits) : ixInventoryUnits(inv));
+    var maxUnits = tradeList && Number.isFinite(Number(tradeList.maxUnits)) ? Number(tradeList.maxUnits) : meta.inventoryMaxUnits;
+    var okVenue = null;
+    venues.forEach(function (v) { if (!okVenue && v.access && v.access.state === "ok") okVenue = v; });
+    setText(el.tradeSummary, "钱包 " + (wallet === null ? "—" : formatInt(wallet) + " 币") +
+      " · 声望 " + (standing === null ? "—" : Math.round(standing)) +
+      " · 背包 " + units + "/" + maxUnits + " 件 · " +
+      (okVenue ? "可交易场所：" + okVenue.zh : "当前无可交易场所"));
+    if (el.tradeQty) {
+      var maxAttr = String(meta.maxTradeQty);
+      if (el.tradeQty.getAttribute("max") !== maxAttr) el.tradeQty.setAttribute("max", maxAttr);
+    }
+    setText(el.tradeQtyHint, "可输入 1–" + meta.maxTradeQty + "；超过库存 / 金币 / 背包上限时服务器会返回中文提示。");
+    if (selected) {
+      var acc = selected.access;
+      setText(el.tradeAccessNote, "当前选择：" + selected.zh + " · " + acc.label +
+        (acc.hoursText ? "（" + acc.hoursText + "）" : "") + " — " + acc.detail);
+    } else {
+      setText(el.tradeAccessNote, "当前没有可用的交易场所数据。");
+    }
+    var vHtml = "";
+    venues.forEach(function (v) {
+      var pressed = v.id === selectedId;
+      vHtml += '<button type="button" class="ix-venue-btn ' + esc(v.access.state) + '" data-venue-id="' + esc(v.id) +
+        '" data-ix-focus="venue:' + esc(v.id) + '" aria-pressed="' + (pressed ? "true" : "false") +
+        '" title="' + esc(v.zh + " · " + v.access.label + " — " + v.access.detail) + '"><span>' + esc(v.zh) +
+        '</span><span class="ix-venue-state">' + esc(v.access.label) + "</span></button>";
+    });
+    setHtml(el.tradeVenues, vHtml);
+    var headHtml = "";
+    if (selected) {
+      var accessLine = selected.access.state === "ok" ? "可买卖" :
+        (selected.access.state === "closed" ? "已打烊" :
+          (selected.access.state === "enter" ? "需进入建筑后交易" :
+            (selected.access.state === "far" ? "不在交易范围" : "当前不可交易")));
+      var badgeCls = selected.access.state === "ok" ? "open" : (selected.access.state === "closed" ? "closed" : "");
+      headHtml = '<span class="ix-venue-name">' + esc(selected.zh) + '</span><span class="iv-badge ' + badgeCls + '">' +
+        esc(accessLine) + "</span>" + (selected.access.hoursText ? '<span class="evo-note">开放 ' + esc(selected.access.hoursText) + "</span>" : "") +
+        '<span class="evo-note">' + esc(selected.access.detail) + "</span>";
+    } else {
+      headHtml = '<span class="evo-note">未选择场所</span>';
+    }
+    setHtml(el.tradeVenueHead, headHtml);
+    var goodsHtml = "";
+    var canTrade = !!(selected && selected.access.state === "ok" && tradeList);
+    if (!tradeList) {
+      goodsHtml = '<div class="lg-quest-empty">' + (ix.tradeListPending ? "正在获取场所价格与库存…" : "尚未获取场所行情，点击「刷新行情」重试。") + "</div>";
+    } else if (!selected) {
+      goodsHtml = '<div class="lg-quest-empty">没有可显示的场所。</div>';
+    } else {
+      var lv = null;
+      var lvs = Array.isArray(tradeList.venues) ? tradeList.venues : [];
+      for (var li = 0; li < lvs.length; li += 1) {
+        if (lvs[li] && (lvs[li].id === selected.id || lvs[li].buildingId === selected.buildingId)) { lv = lvs[li]; break; }
+      }
+      if (!lv) {
+        goodsHtml = '<div class="lg-quest-empty">该场所暂无行情数据；请刷新行情或前往对应场所。</div>';
+      } else {
+        var disabledAttr = canTrade ? "" : ' disabled aria-disabled="true"';
+        var disableTitle = canTrade ? "" : " · " + selected.access.label + "（" + selected.access.detail + "）";
+        var sells = Array.isArray(lv.sells) ? lv.sells : [];
+        var buys = Array.isArray(lv.buys) ? lv.buys : [];
+        goodsHtml += '<div class="ix-goods-section"><div class="ix-goods-title"><span>买入（零售价）</span><span>' +
+          esc(selected.zh) + " · 库存为可售数量</span></div>";
+        if (!sells.length) {
+          goodsHtml += '<div class="lg-quest-empty">当前无货可售。</div>';
+        } else {
+          sells.forEach(function (s) {
+            if (!s || !s.goodId) return;
+            var gid = String(s.goodId);
+            var price = Number(s.price);
+            var stock = Number(s.stock);
+            goodsHtml += '<div class="ix-good-row"><span class="ix-good-name">' + esc(goodZh(gid)) +
+              '</span><span class="ix-good-meta">单价 <b>' + esc(Number.isFinite(price) ? price : "—") +
+              "</b> 币 · 库存 <b>" + esc(Number.isFinite(stock) ? stock : "—") +
+              '</b></span><button type="button" class="btn btn-small btn-accent" data-trade-action="buy" data-good-id="' +
+              esc(gid) + '" data-ix-focus="trade:buy:' + esc(gid) + '"' + disabledAttr +
+              ' title="' + esc("买入 " + goodZh(gid) + "（单价 " + (Number.isFinite(price) ? price : "—") + " 币）" + disableTitle) +
+              '">买入</button></div>';
+          });
+        }
+        goodsHtml += "</div>";
+        goodsHtml += '<div class="ix-goods-section"><div class="ix-goods-title"><span>卖出（收购价）</span><span>背包持有 / 场所库存·上限</span></div>';
+        if (!buys.length) {
+          goodsHtml += '<div class="lg-quest-empty">该场所不收购商品。</div>';
+        } else {
+          buys.forEach(function (b) {
+            if (!b || !b.goodId) return;
+            var bgid = String(b.goodId);
+            var bprice = Number(b.price);
+            var bstock = Number(b.stock);
+            var bcap = Number(b.cap);
+            var owned = ixInventoryQty(inv, bgid);
+            goodsHtml += '<div class="ix-good-row"><span class="ix-good-name">' + esc(goodZh(bgid)) +
+              '</span><span class="ix-good-meta">单价 <b>' + esc(Number.isFinite(bprice) ? bprice : "—") +
+              "</b> 币 · 库存 <b>" + esc(Number.isFinite(bstock) ? bstock : "—") + "</b>" +
+              (Number.isFinite(bcap) ? " / 上限 " + esc(bcap) : "") +
+              '</span><span class="ix-good-owned">持有 ' + esc(owned) +
+              '</span><button type="button" class="btn btn-small" data-trade-action="sell" data-good-id="' +
+              esc(bgid) + '" data-ix-focus="trade:sell:' + esc(bgid) + '"' + disabledAttr +
+              ' title="' + esc("卖出 " + goodZh(bgid) + "（收购价 " + (Number.isFinite(bprice) ? bprice : "—") +
+                " 币，持有 " + owned + "）" + disableTitle) + '">卖出</button></div>';
+          });
+        }
+        goodsHtml += "</div>";
+        if (!canTrade) {
+          goodsHtml += '<div class="lg-quest-empty">' + esc("当前不可在此场所交易：" + selected.access.label + " — " + selected.access.detail) + "</div>";
+        }
+      }
+    }
+    setHtml(el.tradeGoods, goodsHtml);
+    applyIxStatus(el.tradeStatus, ix.tradeStatus, "ix-status");
+    restoreIxFocus(el.tradeDialog, focusKey);
+  }
+
+  function sendTradeAction(action, goodId, qty, venueId) {
+    if (!state.joined) {
+      setTradeStatus("尚未加入世界，无法交易", "err");
+      return;
+    }
+    var payload = { action: action, goodId: goodId, qty: qty };
+    if (venueId) payload.buildingId = String(venueId);
+    if (sendCommand("trade", payload, false)) {
+      setTradeStatus("正在" + (action === "buy" ? "买入 " : "卖出 ") + goodZh(goodId) + " ×" +
+        (Number.isFinite(qty) ? qty : "?") + "…", "info");
+    }
+  }
+
+  function openGiftDialog(residentId, goodId) {
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法打开赠礼面板", { tag: "警告" });
+      return;
+    }
+    var d = ensureDerived();
+    if (!interactionSupported(d)) return;
+    closeOtherInteractionDialogs(el.giftDialog);
+    var ix = state.interaction;
+    if (residentId) ix.giftResidentId = String(residentId);
+    else if (state.selected && state.selected.kind === "resident") ix.giftResidentId = String(state.selected.rid);
+    if (goodId) ix.giftGoodId = String(goodId);
+    if (!el.giftDialog.open) {
+      setGiftStatus("", "");
+      try { el.giftDialog.showModal(); } catch (_) { return; }
+    }
+    updateGiftDialog(true);
+  }
+
+  function updateGiftDialog(force) {
+    if (!el.giftDialog) return;
+    if (!el.giftDialog.open && !force) return;
+    var d = ensureDerived();
+    var meta = interactionMeta();
+    var ix = state.interaction;
+    var own = ownVisitor(d);
+    var profile = own && own.profile ? own.profile : null;
+    var tradeList = ix.tradeList;
+    var inv = profile && profile.inventory ? profile.inventory : (tradeList && tradeList.inventory ? tradeList.inventory : null);
+    var units = ixInventoryUnits(inv);
+    var maxUnits = tradeList && Number.isFinite(Number(tradeList.maxUnits)) ? Number(tradeList.maxUnits) : meta.inventoryMaxUnits;
+    var wallet = profile && Number.isFinite(Number(profile.wallet)) ? Number(profile.wallet) :
+      (tradeList && Number.isFinite(Number(tradeList.wallet)) ? Number(tradeList.wallet) : null);
+    setText(el.giftSummary, (profile || tradeList ? "钱包 " + (wallet === null ? "—" : formatInt(wallet) + " 币") +
+      " · 背包 " + units + "/" + maxUnits + " 件" : "等待访客档案数据…") +
+      " · 需距居民 ≤ " + meta.talkRadius + " 格或同处室内");
+    var activeId = document.activeElement && el.giftDialog.contains(document.activeElement) ? document.activeElement.id : "";
+    var ownIndoor = own && own.indoor && own.indoor.buildingId ? String(own.indoor.buildingId) : null;
+    var rows = d.residents.map(function (r) {
+      var st = r.state || {};
+      var dist = null;
+      if (own && own.transform && r.transform && !ownIndoor && !st.indoor &&
+          Number.isFinite(Number(own.transform.x)) && Number.isFinite(Number(own.transform.y)) &&
+          Number.isFinite(Number(r.transform.x)) && Number.isFinite(Number(r.transform.y))) {
+        dist = Math.hypot(Number(own.transform.x) - Number(r.transform.x),
+          Number(own.transform.y) - Number(r.transform.y));
+      }
+      var sameIndoor = !!(ownIndoor && st.indoor && String(st.placeId) === ownIndoor);
+      var near = sameIndoor || (dist !== null && dist <= meta.talkRadius);
+      return {
+        rid: String(r.info.id || ""), name: r.info.name || r.info.id || "居民", role: r.info.role || "",
+        st: st, dist: dist, sameIndoor: sameIndoor, near: near
+      };
+    });
+    rows.sort(function (a, b) {
+      var an = a.near ? 0 : 1, bn = b.near ? 0 : 1;
+      if (an !== bn) return an - bn;
+      if (a.sameIndoor !== b.sameIndoor) return a.sameIndoor ? -1 : 1;
+      if (a.dist !== null && b.dist !== null && a.dist !== b.dist) return a.dist - b.dist;
+      return a.rid.localeCompare(b.rid);
+    });
+    var sig = rows.map(function (row) {
+      return row.rid + "|" + row.name + "|" + row.role + "|" +
+        (row.st.indoor ? "i:" + String(row.st.placeId || "") : "o");
+    }).join(";");
+    if (el.giftResident && (force || ix.giftResSig !== sig)) {
+      ix.giftResSig = sig;
+      var opts = "";
+      if (!rows.length) {
+        opts = '<option value="">（暂无可见居民）</option>';
+      } else {
+        rows.forEach(function (row) {
+          var statusBits = [];
+          if (row.sameIndoor) statusBits.push("同室内 · 可赠送");
+          else if (row.st.indoor) statusBits.push("室内" + (row.st.placeId ? "·" + placeName(row.st.placeId) : ""));
+          else if (row.dist !== null) statusBits.push("距离 " + row.dist.toFixed(1) + " 格" + (row.near ? " · 可赠送" : " · 较远"));
+          if (row.st.activity === "sleeping") statusBits.push("睡眠");
+          else if (row.st.activity === "commuting") statusBits.push("赶路");
+          opts += '<option value="' + esc(row.rid) + '">' +
+            esc(row.name + " · " + roleZh(row.role) + (statusBits.length ? " · " + statusBits.join(" ") : "")) + "</option>";
+        });
+      }
+      setHtml(el.giftResident, opts);
+    }
+    if (rows.length) {
+      var desiredRid = ix.giftResidentId;
+      if (!desiredRid && state.selected && state.selected.kind === "resident") desiredRid = String(state.selected.rid);
+      var hasDesired = false;
+      if (desiredRid) {
+        for (var ri = 0; ri < rows.length; ri += 1) {
+          if (rows[ri].rid === desiredRid) { hasDesired = true; break; }
+        }
+      }
+      if (!hasDesired) desiredRid = rows[0].rid;
+      ix.giftResidentId = desiredRid;
+      if (el.giftResident.value !== desiredRid) el.giftResident.value = desiredRid;
+    } else {
+      ix.giftResidentId = "";
+    }
+    var invKeys = inv ? Object.keys(inv).filter(function (k) { return Number(inv[k]) > 0; }) : [];
+    var ecoMeta = ensureEconomyMeta();
+    invKeys.sort(function (a, b) {
+      var ai = ecoMeta.goodIndex[a], bi = ecoMeta.goodIndex[b];
+      if (ai === undefined) ai = 999;
+      if (bi === undefined) bi = 999;
+      return ai - bi || String(a).localeCompare(String(b));
+    });
+    var hasItems = invKeys.length > 0;
+    setHtml(el.giftGood, hasItems ? invKeys.map(function (id) {
+      return '<option value="' + esc(id) + '">' + esc(goodZh(id) + " ×" + Math.floor(Number(inv[id]))) + "</option>";
+    }).join("") : '<option value="">（背包为空）</option>');
+    if (hasItems) {
+      var desiredGood = ix.giftGoodId;
+      if (!desiredGood || invKeys.indexOf(desiredGood) < 0) desiredGood = invKeys[0];
+      ix.giftGoodId = desiredGood;
+      if (el.giftGood.value !== desiredGood) el.giftGood.value = desiredGood;
+    } else {
+      ix.giftGoodId = "";
+    }
+    if (el.btnGiftSubmit) el.btnGiftSubmit.disabled = !hasItems || !state.joined;
+    setTitle(el.btnGiftSubmit, hasItems ? "赠送所选物品给居民" : "背包为空，请先到交易场所购买商品");
+    setText(el.giftHint, "需靠近居民（≤" + meta.talkRadius + " 格，或同处一栋公共建筑室内）；礼物会放入居民家庭储藏并提升关系与喜悦。");
+    applyIxStatus(el.giftStatus, ix.giftStatus, "ix-status");
+    if (activeId === "gift-resident" && el.giftResident) {
+      try { el.giftResident.focus({ preventScroll: true }); } catch (_) {}
+    } else if (activeId === "gift-good" && el.giftGood) {
+      try { el.giftGood.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+
+  function submitGiftForm(e) {
+    if (e) e.preventDefault();
+    if (!state.joined) {
+      setGiftStatus("尚未加入世界，无法赠送", "err");
+      return;
+    }
+    var residentId = el.giftResident ? el.giftResident.value : "";
+    var goodId = el.giftGood ? el.giftGood.value : "";
+    var qtyRaw = el.giftQty ? String(el.giftQty.value).trim() : "1";
+    var qty = qtyRaw === "" ? NaN : Number(qtyRaw);
+    if (!residentId) {
+      setGiftStatus("请先选择要赠送的居民", "err");
+      return;
+    }
+    if (!goodId) {
+      setGiftStatus("背包为空，请先购买商品后再赠送", "err");
+      return;
+    }
+    if (sendCommand("trade", { action: "gift", goodId: goodId, qty: qty, residentId: residentId }, false)) {
+      state.interaction.giftResidentId = residentId;
+      state.interaction.giftGoodId = goodId;
+      setGiftStatus("正在赠送 " + goodZh(goodId) + " ×" + (Number.isFinite(qty) ? qty : qtyRaw) + " 给 " +
+        eventResidentName(residentId, "") + "…", "info");
+    }
+  }
+
+  function questTitleById(questId, ix) {
+    if (!questId) return "";
+    var d = ensureDerived();
+    var own = ownVisitor(d);
+    var sources = [];
+    if (own && own.quests) sources.push(own.quests);
+    if (ix && ix.questList) sources.push(ix.questList);
+    for (var s = 0; s < sources.length; s += 1) {
+      var src = sources[s];
+      var lists = [src.offers, src.active];
+      for (var l = 0; l < lists.length; l += 1) {
+        var list = lists[l];
+        if (!Array.isArray(list)) continue;
+        for (var i = 0; i < list.length; i += 1) {
+          if (list[i] && String(list[i].id) === String(questId) && list[i].title) return String(list[i].title);
+        }
+      }
+    }
+    return "";
+  }
+
+  function openQuestDialog() {
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法打开委托面板", { tag: "警告" });
+      return;
+    }
+    if (!interactionSupported(ensureDerived())) return;
+    closeOtherInteractionDialogs(el.questDialog);
+    var ix = state.interaction;
+    if (!el.questDialog.open) {
+      setQuestStatus("", "");
+      ix.questListRetry = 0;
+      try { el.questDialog.showModal(); } catch (_) { return; }
+    }
+    if (ix.questListTimer !== null) {
+      window.clearTimeout(ix.questListTimer);
+      ix.questListTimer = null;
+    }
+    ix.questListPending = false;
+    renderQuestDialog(true);
+    requestQuestList(true);
+  }
+
+  function renderQuestDialog(force) {
+    if (!el.questDialog) return;
+    if (!el.questDialog.open && !force) return;
+    var d = ensureDerived();
+    var meta = interactionMeta();
+    var ix = state.interaction;
+    var own = ownVisitor(d);
+    var profile = own && own.profile ? own.profile : null;
+    var quests = own && own.quests ? own.quests : null;
+    var ql = ix.questList;
+    var liveHas = !!(quests && (Number(quests.offersDay) > 0 ||
+      (Array.isArray(quests.active) && quests.active.length) ||
+      (Array.isArray(quests.offers) && quests.offers.length) ||
+      Number(quests.completedCount) > 0));
+    var offers = liveHas ? (Array.isArray(quests.offers) ? quests.offers : []) :
+      (ql && Array.isArray(ql.offers) ? ql.offers : (quests && Array.isArray(quests.offers) ? quests.offers : []));
+    var active = liveHas ? (Array.isArray(quests.active) ? quests.active : []) :
+      (ql && Array.isArray(ql.active) ? ql.active : (quests && Array.isArray(quests.active) ? quests.active : []));
+    var completedCount = liveHas && quests ? (Number(quests.completedCount) || 0) :
+      (ql && Number.isFinite(Number(ql.completedCount)) ? Number(ql.completedCount) : (quests ? Number(quests.completedCount) || 0 : 0));
+    var standing = profile && Number.isFinite(Number(profile.standing)) ? Number(profile.standing) :
+      (ql && Number.isFinite(Number(ql.standing)) ? Number(ql.standing) : null);
+    var loading = !liveHas && !ql && !!ix.questListPending;
+    setText(el.questSummary, "已完成 " + completedCount + " · 声望 " + (standing === null ? "—" : Math.round(standing)) +
+      " · 进行中 " + active.length + "/" + meta.questMaxActive + " · 可接 " + offers.length);
+    var focusKey = captureIxFocus(el.questDialog);
+    var activeHtml = "";
+    if (!active.length) {
+      activeHtml = '<div class="lg-quest-empty">' + (loading ? "正在获取委托数据…" : "暂无进行中的委托。可在下方接受今日委托。") + "</div>";
+    } else {
+      active.forEach(function (q) {
+        if (!q) return;
+        var qid = String(q.id || "");
+        var tpl = questTemplateZh(q.templateId);
+        var title = typeof q.title === "string" && q.title ? q.title : (qid || "委托");
+        var giver = q.giverName || eventResidentName(q.giverId, "");
+        var prog = Number(q.progress) || 0;
+        var target = Number(q.target) || 0;
+        var ready = target > 0 && prog >= target;
+        var pct = target > 0 ? clamp(Math.round((prog / target) * 100), 0, 100) : 0;
+        var rewardCoins = Number.isFinite(Number(q.rewardCoins)) ? Number(q.rewardCoins) : "—";
+        var rewardStanding = Number.isFinite(Number(q.rewardStanding)) ? Number(q.rewardStanding) : "—";
+        var detailBits = [];
+        if (q.goodId) detailBits.push("物品 " + goodZh(q.goodId));
+        activeHtml += '<div class="ix-quest-card active' + (ready ? " ready" : "") + '">' +
+          '<div class="ix-quest-head"><span class="ix-quest-title">' + esc(title) +
+          '</span><span class="ix-quest-badge tpl">' + esc(tpl) + "</span>" +
+          (ready ? '<span class="ix-quest-badge ready">可交付</span>' : "") + "</div>" +
+          '<div class="ix-quest-desc">' + esc(q.description || "") + "</div>" +
+          '<div class="ix-quest-meta"><span>发布人 <b>' + esc(giver) + "</b></span><span>进度 <b>" +
+          esc(prog + "/" + target) + "</b></span>" + (detailBits.length ? "<span>" + esc(detailBits.join(" · ")) + "</span>" : "") +
+          "<span>奖励 <b>" + esc(rewardCoins) + " 币</b> · 声望 <b>+" + esc(rewardStanding) + "</b></span></div>" +
+          '<div class="ix-quest-progress"><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' +
+          esc(target) + '" aria-valuenow="' + esc(Math.min(prog, target)) + '" aria-label="' +
+          esc(title + " 进度") + '"><div class="bar-fill ' + (ready ? "" : "lvl-warn") + '" style="width:' + pct +
+          '%;"></div></div><span>' + esc(prog + "/" + target) + "</span></div>" +
+          '<div class="ix-quest-actions"><button type="button" class="btn btn-small btn-accent" data-quest-action="turnin" data-quest-id="' +
+          esc(qid) + '" data-ix-focus="quest:turnin:' + esc(qid) + '" title="' +
+          esc(ready ? "向发布人交付委托（需靠近发布人 ≤" + meta.questTurninRadius + " 格或同处室内）" : "进度未满，交付会被服务器拒绝") +
+          '">交付</button><button type="button" class="btn btn-small" data-quest-action="abandon" data-quest-id="' +
+          esc(qid) + '" data-ix-focus="quest:abandon:' + esc(qid) + '" title="放弃该委托（无惩罚）">放弃</button></div></div>';
+      });
+    }
+    setHtml(el.questActive, activeHtml);
+    var offersHtml = "";
+    if (!offers.length) {
+      offersHtml = '<div class="lg-quest-empty">' +
+        (loading ? "正在加载今日委托…" : "暂无可接委托（今日委托可能已全部接受，或点击「刷新列表」获取）。") + "</div>";
+    } else {
+      offers.forEach(function (q) {
+        if (!q) return;
+        var qid2 = String(q.id || "");
+        var tpl2 = questTemplateZh(q.templateId);
+        var title2 = typeof q.title === "string" && q.title ? q.title : (qid2 || "委托");
+        var giver2 = q.giverName || eventResidentName(q.giverId, "");
+        var target2 = Number(q.target) || 0;
+        var rewardCoins2 = Number.isFinite(Number(q.rewardCoins)) ? Number(q.rewardCoins) : "—";
+        var rewardStanding2 = Number.isFinite(Number(q.rewardStanding)) ? Number(q.rewardStanding) : "—";
+        var detailBits2 = [];
+        if (target2 > 0) detailBits2.push("目标 " + target2);
+        if (q.goodId) detailBits2.push("物品 " + goodZh(q.goodId));
+        offersHtml += '<div class="ix-quest-card">' +
+          '<div class="ix-quest-head"><span class="ix-quest-title">' + esc(title2) +
+          '</span><span class="ix-quest-badge tpl">' + esc(tpl2) + "</span></div>" +
+          '<div class="ix-quest-desc">' + esc(q.description || "") + "</div>" +
+          '<div class="ix-quest-meta"><span>发布人 <b>' + esc(giver2) + "</b></span>" +
+          (detailBits2.length ? "<span>" + esc(detailBits2.join(" · ")) + "</span>" : "") +
+          "<span>奖励 <b>" + esc(rewardCoins2) + " 币</b> · 声望 <b>+" + esc(rewardStanding2) + "</b></span></div>" +
+          '<div class="ix-quest-actions"><button type="button" class="btn btn-small btn-primary" data-quest-action="accept" data-quest-id="' +
+          esc(qid2) + '" data-ix-focus="quest:accept:' + esc(qid2) + '" title="' +
+          esc("接受委托（需在广场 / 市政厅或发布人 " + meta.questAcceptRadius + " 格内）") + '">接受</button></div></div>';
+      });
+    }
+    setHtml(el.questOffers, offersHtml);
+    setText(el.questActiveNote, active.length + " / " + meta.questMaxActive + " 项进行中");
+    setText(el.questOffersNote, offers.length + " 项可接 · 每日刷新");
+    setText(el.questHint, "接受：在广场 / 市政厅或发布人 " + meta.questAcceptRadius +
+      " 格内；交付：在发布人 " + meta.questTurninRadius + " 格内（或同处室内）且进度已满。放弃无惩罚。");
+    applyIxStatus(el.questStatus, ix.questStatus, "ix-status");
+    restoreIxFocus(el.questDialog, focusKey);
+  }
+
+  function sendQuestAction(action, questId) {
+    if (!state.joined) {
+      setQuestStatus("尚未加入世界，无法操作委托", "err");
+      return;
+    }
+    if (!questId) {
+      setQuestStatus("缺少委托编号", "err");
+      return;
+    }
+    if (sendCommand("quest", { action: action, questId: String(questId) }, false)) {
+      var verb = action === "accept" ? "接受" : (action === "abandon" ? "放弃" : (action === "turnin" ? "交付" : "处理"));
+      setQuestStatus("正在" + verb + "委托「" + (questTitleById(questId, state.interaction) || questId) + "」…", "info");
+    }
+  }
+
+  function updateInteriorInteract(d, supported) {
+    if (!el.interiorViewInteract) return;
+    var show = !!(supported && state.joined);
+    setHidden(el.interiorViewInteract, !show);
+    if (!show) return;
+    var own = ownVisitor(d);
+    var indoor = own && own.indoor && own.indoor.buildingId ? String(own.indoor.buildingId) : null;
+    var meta = interactionMeta();
+    var def = indoor ? interiorDefForId(indoor) : null;
+    var venue = null;
+    if (indoor) {
+      var venues = buildTradeVenues(d, meta, state.interaction.tradeList);
+      for (var i = 0; i < venues.length; i += 1) {
+        if (venues[i].buildingId === indoor || venues[i].id === indoor) { venue = venues[i]; break; }
+      }
+    }
+    if (venue && venue.access) {
+      setText(el.ivVenueNote, "当前场所：" + venue.zh + " · " + venue.access.label +
+        (venue.access.state === "ok" ? " · 可买卖" : " · 暂不可交易"));
+      setTitle(el.ivVenueNote, venue.access.detail);
+      setTitle(el.ivBtnTrade, "打开交易面板（当前：" + venue.zh + "）");
+    } else {
+      setText(el.ivVenueNote, (def ? "当前在 " + interiorZh(def) : "当前室内") + " · 非交易场所 · 可交谈/赠礼");
+      setTitle(el.ivVenueNote, "公共交易场所内可买卖；其他建筑内可交谈或赠礼同室居民");
+      setTitle(el.ivBtnTrade, "打开交易面板");
+    }
+    setText(el.ivInteractHint, "点击室内人员可在详情面板选择话题交谈；公共交易场所内可直接买卖。");
+  }
+
+  function updateVisitorPanel(d, supported, meta) {
+    var own = ownVisitor(d);
+    var profile = own && own.profile ? own.profile : null;
+    var quests = own && own.quests ? own.quests : null;
+    var ix = state.interaction;
+    var tradeList = ix.tradeList;
+    var inv = profile && profile.inventory ? profile.inventory : (tradeList && tradeList.inventory ? tradeList.inventory : null);
+    var wallet = profile && Number.isFinite(Number(profile.wallet)) ? Number(profile.wallet) :
+      (tradeList && Number.isFinite(Number(tradeList.wallet)) ? Number(tradeList.wallet) : null);
+    var standing = profile && Number.isFinite(Number(profile.standing)) ? Number(profile.standing) :
+      (tradeList && Number.isFinite(Number(tradeList.standing)) ? Number(tradeList.standing) :
+        (ix.questList && Number.isFinite(Number(ix.questList.standing)) ? Number(ix.questList.standing) : null));
+    var active = quests && Array.isArray(quests.active) ? quests.active :
+      (ix.questList && Array.isArray(ix.questList.active) ? ix.questList.active : []);
+    var units = ixInventoryUnits(inv);
+    var maxUnits = tradeList && Number.isFinite(Number(tradeList.maxUnits)) ? Number(tradeList.maxUnits) : meta.inventoryMaxUnits;
+    setText(el.visitorWallet, wallet === null ? "—" : formatInt(wallet) + " 币");
+    setText(el.visitorStanding, standing === null ? "—" : Math.round(standing) + " / 100");
+    setText(el.visitorQuestCount, active.length + " / " + meta.questMaxActive);
+    setText(el.visitorInvCount, units + " / " + maxUnits + " 件");
+    setText(el.visitorPanelSub, profile ? "VisitorProfile · VisitorQuests" : (supported ? "等待访客档案数据…" : ""));
+    var ecoMeta = ensureEconomyMeta();
+    var invKeys = inv ? Object.keys(inv).filter(function (k) { return Number(inv[k]) > 0; }) : [];
+    invKeys.sort(function (a, b) {
+      var ai = ecoMeta.goodIndex[a], bi = ecoMeta.goodIndex[b];
+      if (ai === undefined) ai = 999;
+      if (bi === undefined) bi = 999;
+      return ai - bi || String(a).localeCompare(String(b));
+    });
+    var invHtml = "";
+    if (!invKeys.length) {
+      invHtml = '<span class="evo-note" style="margin:0;">背包为空 · 可在集市 / 商店等交易场所购买商品</span>';
+    } else {
+      invKeys.forEach(function (id) {
+        invHtml += '<button type="button" class="ix-inv-chip" data-gift-good="' + esc(id) +
+          '" data-ix-focus="gift-good:' + esc(id) + '" title="' +
+          esc("点击打开赠礼面板并选择 " + goodZh(id)) + '"><b>' + esc(goodZh(id)) + "</b> ×" +
+          esc(Math.floor(Number(inv[id]))) + "</button>";
+      });
+    }
+    setHtml(el.visitorInventory, invHtml);
+    setText(el.visitorInvNote, invKeys.length ? invKeys.length + " 种 · 单件上限 " + meta.inventoryMaxStack : "");
+    setTitle(el.visitorInventory, "点击物品可打开赠礼面板；背包上限 " + maxUnits + " 件，单件最多 " + meta.inventoryMaxStack + " 件");
+    var stats = d.stats;
+    var talks = profile && Number.isFinite(Number(profile.talks)) ? Number(profile.talks) : statNumber(stats, "visitorTalks");
+    var trades = profile && Number.isFinite(Number(profile.trades)) ? Number(profile.trades) : statNumber(stats, "visitorTrades");
+    var gifts = profile && Number.isFinite(Number(profile.gifts)) ? Number(profile.gifts) : statNumber(stats, "visitorGifts");
+    var qDone = profile && Number.isFinite(Number(profile.questsCompleted)) ? Number(profile.questsCompleted) : statNumber(stats, "visitorQuestsCompleted");
+    var spent = profile && Number.isFinite(Number(profile.totalSpent)) ? Number(profile.totalSpent) : statNumber(stats, "visitorCoinsSpent");
+    var earned = profile && Number.isFinite(Number(profile.totalEarned)) ? Number(profile.totalEarned) : statNumber(stats, "visitorCoinsEarned");
+    function statChip(label, val) {
+      return '<span class="evo-chip">' + esc(label) + " <b>" +
+        esc(val === null || val === undefined ? "—" : val) + "</b></span>";
+    }
+    setHtml(el.visitorStats, statChip("交谈", talks) + statChip("交易", trades) + statChip("赠礼", gifts) +
+      statChip("完成委托", qDone) + statChip("支出", spent) + statChip("收入", earned));
+    var titleBits = [];
+    if (stats) {
+      ["visitorTalks", "visitorTrades", "visitorGifts", "visitorQuestsAccepted", "visitorQuestsCompleted",
+        "visitorCoinsSpent", "visitorCoinsEarned"].forEach(function (k) {
+        var v = statNumber(stats, k);
+        if (v !== null) titleBits.push(k + " " + v);
+      });
+    }
+    setTitle(el.visitorStats, titleBits.length ? "TownStats 访客互动累计：" + titleBits.join(" · ") : "个人互动统计（VisitorProfile）");
+    setText(el.visitorStatsNote, profile ? "VisitorProfile" : "");
+    if (active.length) {
+      setHidden(el.visitorActiveWrap, false);
+      setText(el.visitorActiveNote, active.length + " / " + meta.questMaxActive + " 项");
+      var actHtml = "";
+      active.forEach(function (q) {
+        if (!q) return;
+        var prog = Number(q.progress) || 0;
+        var target = Number(q.target) || 0;
+        var ready = target > 0 && prog >= target;
+        var title = typeof q.title === "string" && q.title ? q.title : (q.id || "委托");
+        actHtml += '<button type="button" class="ix-track-item' + (ready ? " ready" : "") +
+          '" data-open-quests="1" data-ix-focus="track:' + esc(q.id || "") + '" title="' +
+          esc(title + " · 进度 " + prog + "/" + target + (q.giverName ? " · 发布人 " + q.giverName : "") + "（点击打开委托面板）") +
+          '"><span class="ix-track-title">' + esc(title) + (q.giverName ? " · " + esc(q.giverName) : "") +
+          '</span><span class="ix-track-prog">' + esc(prog + "/" + target) + (ready ? " ✓" : "") + "</span></button>";
+      });
+      setHtml(el.visitorActiveQuests, actHtml);
+    } else {
+      setHidden(el.visitorActiveWrap, true);
+      setHtml(el.visitorActiveQuests, "");
+      setText(el.visitorActiveNote, "");
+    }
+    if (ix.lastDialogue) {
+      setHidden(el.visitorLastDialogue, false);
+      var ld = ix.lastDialogue;
+      setText(el.visitorLastDialogue, "💬 " + (ld.residentName || "居民") + "（" +
+        (ld.topicZh || topicZhLabel(ld.topic)) + "）：" + (ld.text || ""));
+      setTitle(el.visitorLastDialogue, "最近一次成功对话" +
+        (ld.tick !== undefined && ld.tick !== null ? " · tick " + ld.tick : ""));
+    } else {
+      setHidden(el.visitorLastDialogue, true);
+      setText(el.visitorLastDialogue, "");
+    }
+    setHidden(el.hudInteractionChip, false);
+    setText(el.hudInteraction, "钱包 " + (wallet === null ? "—" : formatInt(wallet)) +
+      " · 声望 " + (standing === null ? "—" : Math.round(standing)) + " · 任务 " + active.length + "/" + meta.questMaxActive);
+    setTitle(el.hudInteractionChip, "访客档案：钱包 " + (wallet === null ? "—" : formatInt(wallet)) + " 币 · 声望 " +
+      (standing === null ? "—" : Math.round(standing)) + "/100 · 进行中委托 " + active.length + "/" + meta.questMaxActive +
+      " · 背包 " + units + "/" + maxUnits + " 件（VisitorProfile / VisitorQuests）");
+  }
+
+  function updateInteractionUi(d) {
+    d = d || ensureDerived();
+    var meta = interactionMeta();
+    var supported = interactionSupported(d);
+    var show = !!(supported && state.joined);
+    setHidden(el.visitorPanel, !show);
+    setHidden(el.hudInteractionChip, !show);
+    if (!show) {
+      updateInteriorInteract(d, false);
+      setHidden(el.detResidentInteractionSection, true);
+      if (isInteractionDialogOpen()) closeOtherInteractionDialogs(null);
+      return;
+    }
+    updateVisitorPanel(d, supported, meta);
+    updateInteriorInteract(d, true);
+    if (isDialogOpen(el.tradeDialog)) renderTradeDialog(false);
+    if (isDialogOpen(el.giftDialog)) updateGiftDialog(false);
+    if (isDialogOpen(el.questDialog)) renderQuestDialog(false);
+  }
+
+  function patchTradeListFromEvent(p) {
+    var tl = state.interaction.tradeList;
+    if (!tl || !p) return;
+    if (Number.isFinite(Number(p.wallet))) tl.wallet = Number(p.wallet);
+    if (p.inventory && typeof p.inventory === "object") tl.inventory = p.inventory;
+    if (Number.isFinite(Number(p.inventoryUnits))) tl.inventoryUnits = Number(p.inventoryUnits);
+    if (Number.isFinite(Number(p.standing))) tl.standing = Number(p.standing);
+    if ((p.action === "buy" || p.action === "sell") && Array.isArray(tl.venues)) {
+      var vid = p.venueId ? String(p.venueId) : "";
+      var bid = p.buildingId ? String(p.buildingId) : "";
+      for (var i = 0; i < tl.venues.length; i += 1) {
+        var lv = tl.venues[i];
+        if (!lv) continue;
+        if (!(lv.id === vid || lv.buildingId === vid || lv.id === bid || lv.buildingId === bid)) continue;
+        var key = p.action === "buy" ? "sells" : "buys";
+        var rows = Array.isArray(lv[key]) ? lv[key] : [];
+        for (var j = 0; j < rows.length; j += 1) {
+          if (rows[j] && String(rows[j].goodId) === String(p.goodId) && Number.isFinite(Number(p.stock))) {
+            rows[j].stock = Number(p.stock);
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  function handleDialogueEvent(p) {
+    if (!p || typeof p !== "object") return;
+    var ix = state.interaction;
+    clearTalkPending();
+    var ok = p.ok === true;
+    var rid = typeof p.residentId === "string" && p.residentId ? p.residentId : "";
+    var rname = eventResidentName(rid || null, typeof p.residentName === "string" ? p.residentName : "");
+    var topic = typeof p.topic === "string" && p.topic ? p.topic : "greet";
+    var tzh = topicZhLabel(topic);
+    if (ok) {
+      var text = typeof p.text === "string" ? p.text : "";
+      var bond = p.bond && typeof p.bond === "object" ? p.bond : null;
+      var entry = {
+        ok: true, residentId: rid, residentName: rname, topic: topic, topicZh: tzh,
+        text: text, bond: bond, standing: p.standing, mood: p.mood || null, tick: p.tick,
+        at: Date.now()
+      };
+      if (rid) ix.lastTalkByResident[rid] = entry;
+      ix.lastDialogue = entry;
+      if (rid && rname) state.knownResidents.set(rid, rname);
+      addLog("event", "与 " + rname + "（" + tzh + "）：" + text, {
+        tag: "对话", kind: "dialogue", icon: "💬",
+        title: "dialogue · talk · " + (rid || "—") + (p.tick !== undefined ? " · tick " + p.tick : "")
+      });
+      showToast(rname + "（" + tzh + "）：" + text, "ok");
+      announce("与" + rname + "交谈：" + text);
+    } else {
+      var reasonText = interactionReasonText(p.reason, p, { context: "talk" });
+      if (rid) {
+        ix.lastTalkByResident[rid] = {
+          ok: false, residentId: rid, residentName: rname, topic: topic, topicZh: tzh,
+          reason: p.reason, text: reasonText, tick: p.tick, at: Date.now()
+        };
+      }
+      addLog("warn", "与 " + (rid || rname ? rname : "居民") + " 交谈失败：" + reasonText, {
+        tag: "对话", kind: "dialogue", icon: "💬",
+        title: "dialogue · talk · " + (p.reason || "error")
+      });
+      showToast("交谈失败：" + reasonText, "err");
+      announce("交谈失败：" + reasonText);
+    }
+    updateInteractionUi(ensureDerived());
+    updateDetail(true);
+  }
+
+  function handleTradeEvent(p) {
+    if (!p || typeof p !== "object") return;
+    var ix = state.interaction;
+    var action = typeof p.action === "string" ? p.action : "";
+    if (action === "list") {
+      if (ix.tradeListTimer !== null) {
+        window.clearTimeout(ix.tradeListTimer);
+        ix.tradeListTimer = null;
+      }
+      ix.tradeListPending = false;
+      if (p.ok === true) {
+        ix.tradeList = p;
+        if (isDialogOpen(el.tradeDialog)) renderTradeDialog(true);
+      } else {
+        var listErr = interactionReasonText(p.reason, p, { context: "trade" });
+        setTradeStatus("刷新行情失败：" + listErr, "err");
+        if (isDialogOpen(el.tradeDialog)) showToast("刷新行情失败：" + listErr, "err");
+      }
+      updateInteractionUi(ensureDerived());
+      return;
+    }
+    var ok = p.ok === true;
+    var goodId = typeof p.goodId === "string" ? p.goodId : "";
+    var gzh = goodId ? goodZh(goodId) : "商品";
+    var qty = Number.isFinite(Number(p.qty)) ? Number(p.qty) : null;
+    if (ok) {
+      if (action === "gift") ix.lastGiftEvent = p; else ix.lastTradeEvent = p;
+      patchTradeListFromEvent(p);
+      if (action === "gift") {
+        var rname = eventResidentName(p.residentId, typeof p.residentName === "string" ? p.residentName : "");
+        var text = typeof p.text === "string" ? p.text : "";
+        var msgGift = "赠送 " + gzh + " ×" + (qty === null ? "?" : qty) + " 给 " + rname +
+          (text ? "：" + text : "") + (p.standing !== undefined && p.standing !== null ? "（声望 " + p.standing + "）" : "");
+        setGiftStatus(msgGift, "ok");
+        addLog("event", msgGift, {
+          tag: "赠礼", kind: "trade", icon: "🎁", title: "trade · gift · " + (p.residentId || "")
+        });
+        showToast("已赠送 " + gzh + " 给 " + rname, "ok");
+        announce("已赠送" + gzh + "给" + rname + "：" + text);
+      } else if (action === "buy" || action === "sell") {
+        var venueZh = tradeVenueZh(p.venueId, p.buildingId);
+        var verb = action === "buy" ? "买入" : "卖出";
+        var msgTrade = "在 " + venueZh + " " + verb + " " + gzh + " ×" + (qty === null ? "?" : qty) +
+          "，单价 " + p.unitPrice + " 币，合计 " + p.total + " 币；余额 " + p.wallet + " 币" +
+          (p.stock !== undefined && p.stock !== null ? "，场所库存 " + p.stock : "");
+        setTradeStatus(msgTrade, "ok");
+        addLog("event", msgTrade, {
+          tag: "交易", kind: "trade", icon: action === "buy" ? "🛒" : "💰",
+          title: "trade · " + action + " · " + (p.venueId || "") + " · " + goodId
+        });
+        showToast((action === "buy" ? "已买入 " : "已卖出 ") + gzh + " ×" + (qty === null ? "?" : qty) +
+          " · " + (action === "buy" ? "-" : "+") + p.total + " 币", "ok");
+        announce(msgTrade);
+      } else {
+        setTradeStatus("交易成功", "ok");
+      }
+      requestTradeList(false);
+    } else {
+      var reasonText = interactionReasonText(p.reason, p, { context: action === "gift" ? "gift" : "trade" });
+      var failPrefix = action === "gift" ? "赠礼失败：" : (action === "buy" ? "买入失败：" : (action === "sell" ? "卖出失败：" : "交易失败："));
+      if (action === "gift") setGiftStatus(failPrefix + reasonText, "err");
+      else setTradeStatus(failPrefix + reasonText, "err");
+      addLog("warn", failPrefix + (goodId ? gzh + (qty !== null ? " ×" + qty : "") + " — " : "") + reasonText, {
+        tag: action === "gift" ? "赠礼" : "交易", kind: "trade",
+        icon: action === "gift" ? "🎁" : "🛒", title: "trade · " + action + " · " + (p.reason || "")
+      });
+      showToast(failPrefix + reasonText, "err");
+      announce(failPrefix + reasonText);
+    }
+    updateInteractionUi(ensureDerived());
+    updateDetail(true);
+  }
+
+  function handleQuestEvent(p) {
+    if (!p || typeof p !== "object") return;
+    var ix = state.interaction;
+    var action = typeof p.action === "string" ? p.action : "";
+    if (action === "list") {
+      if (ix.questListTimer !== null) {
+        window.clearTimeout(ix.questListTimer);
+        ix.questListTimer = null;
+      }
+      ix.questListPending = false;
+      if (p.ok === true) {
+        ix.questList = p;
+        ix.questListRetry = 0;
+        if (isDialogOpen(el.questDialog)) renderQuestDialog(true);
+      } else if (p.reason === "cooldown" && ix.questListRetry < 3) {
+        ix.questListRetry += 1;
+        var waitMs = Math.max(70, Math.min(800, Math.ceil(((Number(p.retryAfterTicks) || 1) * 1000) /
+          (state.tickRate || 20) + 50)));
+        if (ix.questListRetryTimer !== null) window.clearTimeout(ix.questListRetryTimer);
+        ix.questListRetryTimer = window.setTimeout(function () {
+          ix.questListRetryTimer = null;
+          if (state.joined && isDialogOpen(el.questDialog)) requestQuestList(true);
+        }, waitMs);
+        if (isDialogOpen(el.questDialog)) renderQuestDialog(true);
+        updateInteractionUi(ensureDerived());
+        return;
+      } else {
+        var listErr = interactionReasonText(p.reason, p, { context: "quest" });
+        setQuestStatus("刷新委托列表失败：" + listErr, "err");
+        addLog("warn", "刷新委托列表失败：" + listErr, { tag: "委托", kind: "quest", title: "quest · list · " + (p.reason || "") });
+        if (isDialogOpen(el.questDialog)) showToast("刷新委托列表失败：" + listErr, "err");
+      }
+      updateInteractionUi(ensureDerived());
+      return;
+    }
+    if (action === "progress") {
+      var titleP = typeof p.title === "string" && p.title ? p.title : (p.templateId || "委托");
+      var prog = Number(p.progress) || 0;
+      var target = Number(p.target) || 0;
+      var ready = p.ready === true || (target > 0 && prog >= target);
+      var msgP = (ready ? "委托可交付：" : "委托进度：") + titleP + "（" + prog + "/" + target + "）";
+      setQuestStatus(msgP, ready ? "ok" : "info");
+      addLog("event", msgP, {
+        tag: "委托", kind: "quest", icon: ready ? "✅" : "📜",
+        title: "quest · progress · " + (p.questId || "")
+      });
+      showToast(msgP, ready ? "ok" : "info");
+      announce(msgP);
+      updateInteractionUi(ensureDerived());
+      updateDetail(true);
+      return;
+    }
+    var ok = p.ok === true;
+    if (ok) {
+      ix.lastQuestEvent = p;
+      if (action === "accept") {
+        var q = p.quest || {};
+        var titleA = typeof q.title === "string" && q.title ? q.title : (p.questId || "委托");
+        var giver = q.giverName || eventResidentName(q.giverId, "");
+        var msgA = "已接受委托「" + titleA + "」（发布人 " + giver + "）";
+        setQuestStatus(msgA + (p.activeCount !== undefined && p.activeCount !== null ? "，进行中 " + p.activeCount + " 项" : ""), "ok");
+        addLog("event", msgA, { tag: "委托", kind: "quest", icon: "📜", title: "quest · accept · " + (p.questId || q.id || "") });
+        showToast(msgA, "ok");
+        announce(msgA);
+      } else if (action === "abandon") {
+        var titleB = questTitleById(p.questId, ix) || p.questId || "委托";
+        var msgB = "已放弃委托「" + titleB + "」";
+        setQuestStatus(msgB, "info");
+        addLog("event", msgB, { tag: "委托", kind: "quest", icon: "📜", title: "quest · abandon · " + (p.questId || "") });
+        showToast(msgB, "info");
+        announce(msgB);
+      } else if (action === "turnin") {
+        var qc = p.quest || {};
+        var titleC = typeof qc.title === "string" && qc.title ? qc.title : (p.questId || "委托");
+        var paid = Number.isFinite(Number(p.paidCoins)) ? Number(p.paidCoins) : 0;
+        var paidG = Number.isFinite(Number(p.paidByGiver)) ? Number(p.paidByGiver) : 0;
+        var paidT = Number.isFinite(Number(p.paidByTreasury)) ? Number(p.paidByTreasury) : 0;
+        var msgC = "完成委托「" + titleC + "」：获得 " + paid + " 币（发布人 " + paidG + " + 财政 " + paidT +
+          "），声望 +" + (p.rewardStanding !== undefined && p.rewardStanding !== null ? p.rewardStanding : "—") +
+          "（现 " + (p.standing !== undefined && p.standing !== null ? p.standing : "—") + "），余额 " +
+          (p.wallet !== undefined && p.wallet !== null ? p.wallet : "—") + " 币";
+        setQuestStatus(msgC, "ok");
+        addLog("event", msgC, { tag: "委托", kind: "quest", icon: "🏅", title: "quest · turnin · " + (p.questId || qc.id || "") });
+        showToast("委托完成：" + titleC + " · +" + paid + " 币 · 声望 +" +
+          (p.rewardStanding !== undefined && p.rewardStanding !== null ? p.rewardStanding : 0), "ok");
+        announce(msgC);
+      } else {
+        setQuestStatus("委托操作成功", "ok");
+      }
+    } else {
+      var qctx = action === "accept" ? "quest_accept" : (action === "turnin" ? "quest_turnin" : "quest");
+      var reasonQ = interactionReasonText(p.reason, p, { context: qctx, action: action });
+      var verbQ = action === "accept" ? "接受委托" : (action === "abandon" ? "放弃委托" : (action === "turnin" ? "交付委托" : "委托操作"));
+      var msgQ = verbQ + "失败：" + (action !== "quest" && p.questId ? "「" + (questTitleById(p.questId, ix) || p.questId) + "」" : "") + reasonQ;
+      setQuestStatus(msgQ, "err");
+      addLog("warn", msgQ, { tag: "委托", kind: "quest", icon: "📜", title: "quest · " + action + " · " + (p.reason || "") });
+      showToast(msgQ, "err");
+      announce(msgQ);
+    }
+    updateInteractionUi(ensureDerived());
+    updateDetail(true);
+  }
+
+  function resetInteractionState() {
+    var ix = state.interaction;
+    if (!ix) return;
+    clearTalkPending();
+    if (ix.tradeListTimer !== null) { window.clearTimeout(ix.tradeListTimer); ix.tradeListTimer = null; }
+    if (ix.questListTimer !== null) { window.clearTimeout(ix.questListTimer); ix.questListTimer = null; }
+    if (ix.questListRetryTimer !== null) { window.clearTimeout(ix.questListRetryTimer); ix.questListRetryTimer = null; }
+    [el.tradeDialog, el.giftDialog, el.questDialog].forEach(function (dlg) {
+      if (dlg && dlg.open) { try { dlg.close(); } catch (_) { /* ignore */ } }
+    });
+    ix.tradeList = null;
+    ix.questList = null;
+    ix.lastDialogue = null;
+    ix.lastTalkByResident = {};
+    ix.lastTradeEvent = null;
+    ix.lastGiftEvent = null;
+    ix.lastQuestEvent = null;
+    ix.tradeStatus = { text: "", kind: "" };
+    ix.giftStatus = { text: "", kind: "" };
+    ix.questStatus = { text: "", kind: "" };
+    ix.pendingTalk = null;
+    ix.tradeListPending = false;
+    ix.questListPending = false;
+    ix.questListRetry = 0;
+    ix.selectedVenueId = null;
+    ix.giftResidentId = "";
+    ix.giftGoodId = "";
+    ix.giftResSig = "";
+    ["tradeVenues", "tradeVenueHead", "tradeGoods", "giftResident", "giftGood", "questActive",
+      "questOffers", "visitorInventory", "visitorStats", "visitorActiveQuests", "detInteractionTopics",
+      "detInteractionBond", "detDialogueBox"].forEach(function (k) {
+      var n = el[k];
+      if (n) { n.__html = null; n.__t = null; n.textContent = ""; }
+    });
+    ["tradeStatus", "giftStatus", "questStatus", "tradeSummary", "tradeAccessNote", "tradeQtyHint",
+      "giftSummary", "giftHint", "questSummary", "questActiveNote", "questOffersNote", "questHint",
+      "visitorWallet", "visitorStanding", "visitorQuestCount", "visitorInvCount", "visitorPanelSub",
+      "visitorInvNote", "visitorStatsNote", "visitorActiveNote", "visitorLastDialogue", "hudInteraction",
+      "detInteractionNote", "detInteractionHint", "ivVenueNote", "ivInteractHint"].forEach(function (k) {
+      var n = el[k];
+      if (n) { n.__t = null; n.textContent = ""; }
+    });
+    if (el.tradeStatus) el.tradeStatus.className = "ix-status";
+    if (el.giftStatus) el.giftStatus.className = "ix-status";
+    if (el.questStatus) el.questStatus.className = "ix-status";
+    if (el.detDialogueBox) el.detDialogueBox.className = "ix-dialogue";
+    if (el.visitorActiveWrap) { el.visitorActiveWrap.__h = null; setHidden(el.visitorActiveWrap, true); }
+    if (el.visitorLastDialogue) { el.visitorLastDialogue.__h = null; setHidden(el.visitorLastDialogue, true); }
+    if (el.visitorPanel) { el.visitorPanel.__h = null; setHidden(el.visitorPanel, true); }
+    if (el.hudInteractionChip) { el.hudInteractionChip.__h = null; setHidden(el.hudInteractionChip, true); }
+    if (el.detResidentInteractionSection) { el.detResidentInteractionSection.__h = null; setHidden(el.detResidentInteractionSection, true); }
+    if (el.interiorViewInteract) { el.interiorViewInteract.__h = null; setHidden(el.interiorViewInteract, true); }
+    if (el.tradeQty) el.tradeQty.value = "1";
+    if (el.giftQty) el.giftQty.value = "1";
+    if (el.btnGiftSubmit) el.btnGiftSubmit.disabled = false;
+  }
+
+  function wireInteractionEvents() {
+    if (el.btnOpenTrade) el.btnOpenTrade.addEventListener("click", function () { openTradeDialog(); });
+    if (el.btnOpenGift) el.btnOpenGift.addEventListener("click", function () { openGiftDialog(); });
+    if (el.btnOpenQuests) el.btnOpenQuests.addEventListener("click", function () { openQuestDialog(); });
+    if (el.visitorInventory) {
+      el.visitorInventory.addEventListener("click", function (e) {
+        var chip = e.target && e.target.closest ? e.target.closest("[data-gift-good]") : null;
+        if (!chip) return;
+        openGiftDialog(null, chip.getAttribute("data-gift-good"));
+      });
+    }
+    if (el.visitorActiveQuests) {
+      el.visitorActiveQuests.addEventListener("click", function (e) {
+        var item = e.target && e.target.closest ? e.target.closest("[data-open-quests]") : null;
+        if (!item) return;
+        openQuestDialog();
+      });
+    }
+    if (el.detInteractionTopics) {
+      el.detInteractionTopics.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-talk-topic]") : null;
+        if (!btn) return;
+        var rid = btn.getAttribute("data-talk-rid");
+        var topic = btn.getAttribute("data-talk-topic");
+        if (rid && topic) sendTalk(rid, topic);
+      });
+    }
+    if (el.detIxGift) {
+      el.detIxGift.addEventListener("click", function () {
+        var rid = state.selected && state.selected.kind === "resident" ? state.selected.rid : "";
+        openGiftDialog(rid || null);
+      });
+    }
+    if (el.detIxTrade) el.detIxTrade.addEventListener("click", function () { openTradeDialog(); });
+    if (el.detIxQuest) el.detIxQuest.addEventListener("click", function () { openQuestDialog(); });
+    if (el.ivBtnTrade) el.ivBtnTrade.addEventListener("click", function () { openTradeDialog(); });
+    if (el.ivBtnGift) el.ivBtnGift.addEventListener("click", function () { openGiftDialog(); });
+    if (el.ivBtnQuest) el.ivBtnQuest.addEventListener("click", function () { openQuestDialog(); });
+    [el.tradeDialog, el.giftDialog, el.questDialog].forEach(function (dlg) {
+      if (!dlg) return;
+      var closeBtn = dlg.querySelector("[data-ix-close]");
+      if (closeBtn) closeBtn.addEventListener("click", function () { try { dlg.close(); } catch (_) {} });
+      dlg.addEventListener("click", function (e) {
+        if (e.target === dlg) { try { dlg.close(); } catch (_) {} }
+      });
+    });
+    if (el.btnTradeRefresh) {
+      el.btnTradeRefresh.addEventListener("click", function () {
+        setTradeStatus("正在刷新行情…", "info");
+        requestTradeList(true);
+      });
+    }
+    if (el.tradeVenues) {
+      el.tradeVenues.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-venue-id]") : null;
+        if (!btn) return;
+        state.interaction.selectedVenueId = btn.getAttribute("data-venue-id");
+        renderTradeDialog(true);
+      });
+    }
+    if (el.tradeGoods) {
+      el.tradeGoods.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-trade-action]") : null;
+        if (!btn || btn.disabled) return;
+        var action = btn.getAttribute("data-trade-action");
+        var goodId = btn.getAttribute("data-good-id");
+        var raw = el.tradeQty ? String(el.tradeQty.value).trim() : "1";
+        var qty = raw === "" ? NaN : Number(raw);
+        if (action && goodId) sendTradeAction(action, goodId, qty, state.interaction.selectedVenueId);
+      });
+    }
+    if (el.btnTradeGift) el.btnTradeGift.addEventListener("click", function () { openGiftDialog(); });
+    if (el.btnTradeQuests) el.btnTradeQuests.addEventListener("click", function () { openQuestDialog(); });
+    if (el.giftForm) el.giftForm.addEventListener("submit", submitGiftForm);
+    if (el.giftResident) {
+      el.giftResident.addEventListener("change", function () {
+        state.interaction.giftResidentId = el.giftResident.value || "";
+      });
+    }
+    if (el.giftGood) {
+      el.giftGood.addEventListener("change", function () {
+        state.interaction.giftGoodId = el.giftGood.value || "";
+      });
+    }
+    if (el.btnGiftTrade) el.btnGiftTrade.addEventListener("click", function () { openTradeDialog(); });
+    if (el.btnGiftQuests) el.btnGiftQuests.addEventListener("click", function () { openQuestDialog(); });
+    if (el.btnQuestRefresh) {
+      el.btnQuestRefresh.addEventListener("click", function () {
+        setQuestStatus("正在刷新委托列表…", "info");
+        state.interaction.questListRetry = 0;
+        requestQuestList(true);
+      });
+    }
+    if (el.questDialog) {
+      el.questDialog.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-quest-action]") : null;
+        if (!btn) return;
+        var action = btn.getAttribute("data-quest-action");
+        var questId = btn.getAttribute("data-quest-id");
+        if (action && questId) sendQuestAction(action, questId);
+      });
+    }
+    if (el.btnQuestTrade) el.btnQuestTrade.addEventListener("click", function () { openTradeDialog(); });
+    if (el.btnQuestGift) el.btnQuestGift.addEventListener("click", function () { openGiftDialog(); });
+  }
+
+  // =====================================================================
   // Evolution / ecology panel
   // =====================================================================
   function speciesOrderList() {
@@ -7006,18 +9102,18 @@
       "ecoImports", "ecoExports", "ecoMealsHome", "ecoMealsPurchased", "ecoMealsRelief"].forEach(function (key) {
       if (el[key]) setText(el[key], "—");
     });
-    if (el.ecoAccountsChips) el.ecoAccountsChips.textContent = "";
+    if (el.ecoAccountsChips) { el.ecoAccountsChips.__html = null; el.ecoAccountsChips.textContent = ""; }
     if (el.ecoMealsNote) setText(el.ecoMealsNote, "");
     if (el.ecoMealsBar) el.ecoMealsBar.setAttribute("aria-label", "用餐结构暂无数据");
     ["ecoMealHomeSeg", "ecoMealPurchasedSeg", "ecoMealReliefSeg"].forEach(function (key) {
       if (el[key]) { el[key].__w = null; el[key].style.width = "0%"; }
     });
-    if (el.ecoStocks) el.ecoStocks.textContent = "";
+    if (el.ecoStocks) { el.ecoStocks.__html = null; el.ecoStocks.textContent = ""; }
     if (el.ecoStockNote) setText(el.ecoStockNote, "");
-    if (el.ecoPantries) el.ecoPantries.textContent = "";
+    if (el.ecoPantries) { el.ecoPantries.__html = null; el.ecoPantries.textContent = ""; }
     if (el.ecoPantryNote) setText(el.ecoPantryNote, "");
-    if (el.ecoPriceBody) el.ecoPriceBody.textContent = "";
-    if (el.ecoCropsSummary) el.ecoCropsSummary.textContent = "";
+    if (el.ecoPriceBody) { el.ecoPriceBody.__html = null; el.ecoPriceBody.textContent = ""; }
+    if (el.ecoCropsSummary) { el.ecoCropsSummary.__html = null; el.ecoCropsSummary.textContent = ""; }
     if (el.ecoCropNote) setText(el.ecoCropNote, "");
     if (el.ecoTrendSpark) {
       var ectx = el.ecoTrendSpark.getContext("2d");
@@ -9883,6 +11979,7 @@
       renderResidentMemory(res, d, info);
       renderResidentRelationships(res, d, info);
       renderResidentSkills(res, d, info);
+      renderResidentInteraction(res, d, info);
 
       if (dir) {
         setHidden(el.detDirective, false);
@@ -11932,6 +14029,7 @@
 
   function onKeyDown(e) {
     if (isTypingTarget(e.target)) return;
+    if (isInteractionDialogOpen()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var code = e.code;
     if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
@@ -12263,6 +14361,8 @@
       el.log.textContent = "";
       setText(el.logSub, "0 条 · 上限 " + MAX_LOG_ENTRIES);
     });
+
+    wireInteractionEvents();
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
