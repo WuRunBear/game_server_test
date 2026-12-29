@@ -6,6 +6,7 @@ use std::{
     time::Instant,
 };
 use world_runtime::{World, ecology::CYCLE};
+mod patrol;
 
 #[derive(Component)]
 struct Animal {
@@ -60,6 +61,15 @@ fn stress(count: usize) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["foxes"] || args == ["foxes", "--extended"] {
+        world_runtime::fox_report::run(std::path::Path::new("build"), args.len() == 2)?;
+        return Ok(());
+    }
+    if args.first().is_some_and(|a| a == "patrol") && args.len() <= 2 {
+        let days = args.get(1).map(|x| x.parse()).transpose()?.unwrap_or(240);
+        patrol::run(days)?;
+        return Ok(());
+    }
     if args == ["stress"] {
         for n in [100_000, 1_000_000] {
             stress(n)
@@ -68,7 +78,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost> <id> <cols> <days> [--restore|--time] | stress".into(),
+            "usage: simulate <wilds|outpost|island> <id> <cols> <days> [--restore|--time] | stress"
+                .into(),
         );
     }
     let days = args[3].parse::<u64>()?;
@@ -83,7 +94,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
         world.advance_empty(days.checked_mul(CYCLE).ok_or("invalid interval")?)?;
         let elapsed = start.elapsed();
-        let s = world.ecology();
+        let Some(s) = world.ecology() else {
+            println!(
+                "{} {} days, {:.2} ms",
+                world.game(),
+                days,
+                elapsed.as_secs_f64() * 1000.
+            );
+            return Ok(());
+        };
         println!(
             "{} {}x{}, {} days, {:.2} ms, {} foxes, {} rabbits, {} voles",
             world.game(),

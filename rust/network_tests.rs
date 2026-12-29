@@ -3,11 +3,11 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-async fn send(ws: &mut Socket, input: Value) {
+pub(super) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(super) async fn send(ws: &mut Socket, input: Value) {
     ws.send(Message::text(input.to_string())).await.unwrap()
 }
-async fn packet(ws: &mut Socket, kind: &str) -> Value {
+pub(super) async fn packet(ws: &mut Socket, kind: &str) -> Value {
     timeout(Duration::from_secs(4), async {
         loop {
             if let Message::Text(m) = ws.next().await.unwrap().unwrap() {
@@ -30,9 +30,15 @@ async fn independent_clients_delta_and_restart() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (done, stop) = oneshot::channel::<()>();
-    let simulate = serve(listener, store, world, async {
-        let _ = stop.await;
-    });
+    let simulate = serve(
+        listener,
+        store,
+        world,
+        Control::new("rules", None).unwrap(),
+        async {
+            let _ = stop.await;
+        },
+    );
     let clients = async {
         time::sleep(Duration::from_millis(110)).await;
         let (mut a, _) = connect_async(&url).await.unwrap();

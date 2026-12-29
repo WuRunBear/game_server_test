@@ -1,0 +1,219 @@
+//! Loopback-only connections. The controller owns model I/O and never forwards
+//! the world credential or an arbitrary request target to the model.
+use serde_json::{Value, json};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpStream,
+};
+use tokio_tungstenite::tungstenite::http::Uri;
+
+const LIMIT: usize = 65536;
+const HEADERS: usize = 16384;
+
+const INSTRUCTION: &str = concat!(
+    "你是巡林员。按附近的草量和林冠从 options 选一格清草维护防火带，也可以休息。",
+    "offer.target 是玩家承诺负责的地块。清理另一格表示同意分工，选同一格或休息表示拒绝。",
+    "offer.previous 为 kept 表示上次已履约，unconfirmed 表示未确认，不能据此断定违约，null 表示没有记录。",
+    r#"只返回 JSON，格式为 {"action":"clear","target":"h123"} 或 {"action":"rest"}，使用实际可选地块 ID。"#
+);
+
+pub(super) struct Endpoint {
+    pub uri: Uri,
+    addresses: Vec<SocketAddr>,
+}
+impl Endpoint {
+    pub fn parse(value: &str, scheme: &str) -> Option<Self> {
+        if value.contains('#') || !value.starts_with(&format!("{scheme}://")) {
+            return None;
+        }
+        let uri: Uri = value.parse().ok()?;
+        let authority = uri.authority()?;
+        let host = authority.host().to_ascii_lowercase();
+        let port = authority.port_u16().unwrap_or(80);
+        let expected = if authority.port().is_some() {
+            format!("{host}:{port}")
+        } else {
+            host.clone()
+        };
+        if !authority.as_str().eq_ignore_ascii_case(&expected) {
+            return None;
+        }
+        let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+        let addresses = match host.as_str() {
+            "127.0.0.1" => vec![v4],
+            "[::1]" => vec![v6],
+            "localhost" => vec![v4, v6],
+            _ => return None,
+        };
+        Some(Self { uri, addresses })
+    }
+
+    pub async fn connect(&self) -> std::io::Result<TcpStream> {
+        TcpStream::connect(self.addresses.as_slice()).await
+    }
+
+    pub async fn ask(&self, model: &str, view: Value) -> Option<Value> {
+        let body = json!({"model":model,"messages":[
+            {"role":"system","content":INSTRUCTION},
+            {"role":"user","content":view.to_string()}
+        ]})
+        .to_string();
+        let path = self.uri.path_and_query().map_or("/", |p| p.as_str());
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            self.uri.authority()?,
+            body.len(),
+            body
+        );
+        let mut stream = self.connect().await.ok()?;
+        stream.write_all(request.as_bytes()).await.ok()?;
+        let bytes = response(stream).await?;
+        let reply: Value = serde_json::from_slice(&bytes).ok()?;
+        let content = reply["choices"][0]["message"]["content"].as_str()?;
+        let answer: Value = serde_json::from_str(content).ok()?;
+        answer.is_object().then_some(answer)
+    }
+}
+
+// Only non-streaming, uncompressed Chat Completions responses are accepted.
+// Bound both decoded data and framing overhead, including unterminated lines.
+async fn response(stream: impl tokio::io::AsyncRead + Unpin) -> Option<Vec<u8>> {
+    let mut reader = BufReader::new(stream.take((LIMIT + HEADERS * 2) as u64));
+    let mut line = String::new();
+    let mut header_bytes = reader.read_line(&mut line).await.ok()?;
+    let mut status = line.split_whitespace();
+    if !matches!(status.next(), Some("HTTP/1.0" | "HTTP/1.1"))
+        || !(200..300).contains(&status.next()?.parse::<u16>().ok()?)
+    {
+        return None;
+    }
+    let mut length = None;
+    let mut chunked = false;
+    loop {
+        line.clear();
+        let count = reader.read_line(&mut line).await.ok()?;
+        header_bytes += count;
+        if count == 0 || header_bytes > HEADERS {
+            return None;
+        }
+        if line == "\r\n" {
+            break;
+        }
+        let (name, value) = line.split_once(':')?;
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => {
+                if length.is_some() || chunked {
+                    return None;
+                }
+                length = Some(value.trim().parse::<usize>().ok()?);
+            }
+            "transfer-encoding" => {
+                if chunked || length.is_some() || !value.trim().eq_ignore_ascii_case("chunked") {
+                    return None;
+                }
+                chunked = true;
+            }
+            _ => {}
+        }
+    }
+    let mut data = Vec::new();
+    if chunked {
+        let mut framing = 0;
+        loop {
+            line.clear();
+            framing += reader.read_line(&mut line).await.ok()? + 2;
+            if framing > HEADERS {
+                return None;
+            }
+            let amount =
+                usize::from_str_radix(line.strip_suffix("\r\n")?.split(';').next()?, 16).ok()?;
+            if amount > LIMIT - data.len() {
+                return None;
+            }
+            let from = data.len();
+            data.resize(from + amount, 0);
+            reader.read_exact(&mut data[from..]).await.ok()?;
+            let mut crlf = [0; 2];
+            reader.read_exact(&mut crlf).await.ok()?;
+            if &crlf != b"\r\n" {
+                return None;
+            }
+            if amount == 0 {
+                break;
+            }
+        }
+    } else if let Some(n) = length {
+        if n > LIMIT {
+            return None;
+        }
+        data.resize(n, 0);
+        reader.read_exact(&mut data).await.ok()?;
+    } else {
+        reader
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut data)
+            .await
+            .ok()?;
+        if data.len() > LIMIT {
+            return None;
+        }
+    }
+    Some(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_literal_loopback_and_localhost_are_supported() {
+        for ok in [
+            "http://127.0.0.1",
+            "http://localhost:3000/v1/chat/completions",
+            "http://[::1]:4000/path",
+        ] {
+            assert!(Endpoint::parse(ok, "http").is_some());
+        }
+        for bad in [
+            "https://localhost",
+            "http://other.invalid",
+            "http://remote@127.0.0.1",
+            "http://127.0.0.1@remote.invalid",
+            "http://localhost/#test",
+            "http://localhost:65536",
+            "http://localhost\r\nX: extra",
+            "http://127.0.0.1.evil.invalid",
+            "http://[::2]",
+        ] {
+            assert!(Endpoint::parse(bad, "http").is_none());
+        }
+    }
+    #[tokio::test]
+    async fn bounded_http_handles_chunked_and_fixed_bodies_but_rejects_redirects() {
+        for (input, valid) in [
+            ("200 OK\r\nContent-Length: 3\r\n\r\nabc", true),
+            (
+                "200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n1\r\nc\r\n0\r\n\r\n",
+                true,
+            ),
+            ("200 OK\r\n\r\nabc", true),
+            ("307 Redirect\r\nLocation: /elsewhere\r\n\r\nabc", false),
+            ("503 Busy\r\n\r\nabc", false),
+            ("200 OK\r\nContent-Length: 4\r\n\r\nabc", false),
+            ("200 OK\r\nContent-Length: 65537\r\n\r\n", false),
+            (
+                "200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10001\r\n",
+                false,
+            ),
+            (
+                "200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\nabc",
+                false,
+            ),
+        ] {
+            let wire = format!("HTTP/1.1 {input}");
+            let bytes = response(wire.as_bytes()).await;
+            assert_eq!(bytes, valid.then(|| b"abc".to_vec()));
+        }
+    }
+}

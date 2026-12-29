@@ -197,7 +197,8 @@ pub(super) fn food_twice(s: &EcologySave, i: usize) -> u16 {
     2 * RABBIT.count(s, i) + VOLE.count(s, i)
 }
 
-pub(super) fn hunt(s: &mut EcologySave, i: usize, fox_id: u64) -> Body {
+// No prey means no attempt. A failed roll still counts as a hunt.
+pub(super) fn hunt(s: &mut EcologySave, i: usize, fox_id: u64) -> Option<Body> {
     let [_, _, grass, _, water] = s.cells[i];
     let cover = u16::from(water / 2 + s.canopy[i] / 12);
     let mut best = None;
@@ -215,16 +216,15 @@ pub(super) fn hunt(s: &mut EcologySave, i: usize, fox_id: u64) -> Body {
             best = Some((species, chance, expected));
         }
     }
-    if let Some((species, chance, _)) = best
-        && draw(s.seed ^ 0x37ab, s.day, fox_id as usize) % 100 < u32::from(chance)
-    {
+    let (species, chance, _) = best?;
+    if draw(s.seed ^ 0x37ab, s.day, fox_id as usize) % 100 < u32::from(chance) {
         match species.kind {
             Kind::Rabbit => s.events.kills += 1,
             Kind::Vole => s.events.vole_kills += 1,
         }
-        return species.remove(s, i, 1);
+        return Some(species.remove(s, i, 1));
     }
-    Body::default()
+    Some(Body::default())
 }
 
 #[derive(Default, Clone, Copy)]

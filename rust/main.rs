@@ -1,5 +1,8 @@
+mod control;
+mod play;
 mod protocol;
 mod store;
+use control::Control;
 
 use futures_util::{SinkExt, StreamExt};
 use protocol::Client;
@@ -21,6 +24,7 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 
 struct Connection {
     client: Client,
+    first: bool,
     sender: mpsc::Sender<Message>,
     since: Instant,
 }
@@ -96,6 +100,7 @@ async fn serve(
     listener: TcpListener,
     store: Store,
     mut world: World,
+    mut control: Control,
     stop: impl Future<Output = ()>,
 ) -> Result<(), String> {
     let store = Arc::new(store);
@@ -112,8 +117,17 @@ async fn serve(
             _=&mut stop=>break Ok(()),
             _=clock.tick()=>{
                 if let Err(e)=world.step(){break Err(e)}
-                clients.retain(|_,c|{
-                    if !c.client.joined() {return c.since.elapsed()<TIMEOUT}
+                clients.retain(|key,c|{
+                    if control.owns(*key) {
+                        let ok=control.poll(&world).into_iter().all(|p|c.deliver(Some(p)));
+                        if !ok {control.detach(*key)}
+                        return ok
+                    }
+                    if !c.client.joined() {
+                        if c.since.elapsed()<TIMEOUT{return true}
+                        control.detach(*key);
+                        return false
+                    }
                     let packet=c.client.publish(&world);
                     if c.deliver(packet) {return true}
                     std::mem::take(&mut c.client).detach(&mut world);
@@ -135,16 +149,22 @@ async fn serve(
             Some((key,event))=input.recv()=>{
                 match event {
                     Event::Open(sender)=>{
-                        clients.insert(key,Connection{client:Client::default(),sender,since:Instant::now()});
+                        clients.insert(key,Connection{client:Client::default(),first:true,sender,since:Instant::now()});
                         continue
                     }
                     Event::Text(text)=>{
                         let Some(c)=clients.get_mut(&key) else {continue};
-                        let response=c.client.receive(&mut world,&text);
-                        if c.deliver(response){continue}
+                        let first=std::mem::take(&mut c.first);
+                        if let Some(packets)=control.receive(key,first,&mut world,&text) {
+                            if packets.into_iter().all(|p|c.deliver(Some(p))){continue}
+                        } else {
+                            let response=c.client.receive(&mut world,&text);
+                            if c.deliver(response){continue}
+                        }
                     }
                     Event::Closed=>{}
                 }
+                control.detach(key);
                 if let Some(c)=clients.remove(&key){c.client.detach(&mut world)}
             }
         }
@@ -175,12 +195,36 @@ async fn shutdown() {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), String> {
     let option = |key: &str, default: &str| env::var(key).unwrap_or_else(|_| default.into());
-    let game = env::args()
+    let command = env::args()
         .nth(1)
         .unwrap_or_else(|| option("GAME", "outpost"));
-    let id = option("WORLD_ID", &game);
-    let cols = option("COLS", "32").parse().map_err(|_| "invalid COLS")?;
-    let host = option("HOST", "127.0.0.1");
+    let demo = command == "play";
+    let game = if demo { "island".to_owned() } else { command };
+    let id = option("WORLD_ID", if game == "empty" { "main" } else { &game });
+    let cols = option(
+        "COLS",
+        if matches!(game.as_str(), "island" | "empty") {
+            "8"
+        } else {
+            "32"
+        },
+    )
+    .parse()
+    .map_err(|_| "invalid COLS")?;
+    let host = if demo {
+        "127.0.0.1".to_owned()
+    } else {
+        option("HOST", "127.0.0.1")
+    };
+    let control = if game == "outpost" {
+        let key = env::var("RANGER_KEY").ok();
+        Control::new(
+            &option("RANGER_MODE", if key.is_some() { "event" } else { "rules" }),
+            key,
+        )?
+    } else {
+        Control::new("rules", None)?
+    };
     let port = option("PORT", "3000")
         .parse::<u16>()
         .map_err(|_| "invalid PORT")?;
@@ -189,13 +233,22 @@ async fn main() -> Result<(), String> {
     let listener = TcpListener::bind((host.as_str(), port))
         .await
         .map_err(|e| e.to_string())?;
+    if demo {
+        play::start(
+            listener.local_addr().map_err(|e| e.to_string())?.port(),
+            &id,
+        )
+        .await?;
+    }
     println!(
         "World {id} ready at ws://{} (tick {})",
         listener.local_addr().unwrap(),
         world.tick()
     );
-    serve(listener, store, world, shutdown()).await
+    serve(listener, store, world, control, shutdown()).await
 }
 
+#[cfg(test)]
+mod island_network;
 #[cfg(test)]
 mod network_tests;

@@ -10,6 +10,24 @@ use bevy_ecs::prelude::Component;
 use herds::HerdDynamics;
 use hunters::Pack;
 
+/// Diagnostics for the most recent day only. No counters or experimental
+/// strategy overrides belong to the saved population.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+pub(crate) struct FoxStats {
+    pub hunts: u32,
+    pub old_age: u32,
+    pub starved: u32,
+    pub immature: u32,
+    pub tired: u32,
+    pub low_nutrients: u32,
+    pub firebound: u32,
+    pub skipped: u32,
+    pub no_mate: u32,
+    pub no_den: u32,
+    pub low_prey: u32,
+    pub births: u32,
+}
+
 #[derive(Component, Default, Clone, Copy)]
 struct Body {
     energy: u16,
@@ -60,6 +78,14 @@ pub struct Fauna {
 }
 
 impl Fauna {
+    pub(crate) fn set_seek_mates(&mut self, enabled: bool) {
+        self.pack.seek_mates = enabled;
+    }
+
+    pub(crate) fn fox_stats(&self) -> FoxStats {
+        self.pack.stats
+    }
+
     pub fn new(s: &EcologySave, _t: &Terrain) -> Self {
         Self {
             herds: HerdDynamics::new(s.cells.len()),

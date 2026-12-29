@@ -320,6 +320,63 @@ impl Camp {
         self.state.clone()
     }
 
+    fn can_decide(&self, tick: u64, eco: &EcologySave) -> bool {
+        let ranger = &self.state.ranger;
+        tick % CYCLE < DECIDE && ranger.plan.is_none() && ranger.escape(eco).is_none()
+    }
+
+    pub fn observe(&self, tick: u64, eco: &EcologySave, event_only: bool) -> Option<Value> {
+        if !self.can_decide(tick, eco) {
+            return None;
+        }
+        let offer = self.state.cooperation.observation();
+        if event_only && offer.is_none() {
+            return None;
+        }
+        let options:Vec<_> = self.state.choices(eco).map(|i| {
+            let [_,moisture,grass,rabbits,_] = eco.cells[i];
+            json!({"id":format!("h{i}"),"grass":grass,"canopy":eco.canopy[i],"moisture":moisture,"rabbits":rabbits})
+        }).collect();
+        if options.is_empty() {
+            return None;
+        }
+        let r = &self.state.ranger;
+        let day = tick / CYCLE;
+        let mut view = json!({"day":day, "season":crate::terrain::climate(day).0,"cell":format!("h{}", r.cell),
+            "energy":r.energy, "last":r.last, "options":options});
+        if let Some(offer) = offer {
+            view["offer"] = offer;
+        }
+        Some(view)
+    }
+
+    // Advice is a proposal. Nearby grass, storage and the time window can all
+    // change between observation and submission.
+    pub fn submit(&mut self, tick: u64, eco: &EcologySave, day: u64, answer: &Value) -> bool {
+        if day != tick / CYCLE || !self.can_decide(tick, eco) {
+            return false;
+        }
+        let Some(fields) = answer.as_object() else {
+            return false;
+        };
+        let choice = match (answer["action"].as_str(), fields.len()) {
+            (Some("rest"), 1) if self.state.choices(eco).next().is_some() => Plan::Rest,
+            (Some("clear"), 2) => {
+                let Some(target) = answer["target"].as_str() else {
+                    return false;
+                };
+                let Some(index) = self.state.choices(eco).find(|i| target == format!("h{i}"))
+                else {
+                    return false;
+                };
+                Plan::Clear(index)
+            }
+            _ => return false,
+        };
+        self.state.ranger.plan = Some(choice);
+        true
+    }
+
     pub fn site(&self, i: usize) -> Value {
         let site = self.state.camp.site(i);
         json!({"cutGrass": site.cut_grass, "thatch": site.thatch,

@@ -160,5 +160,5 @@ fn extinctions_survive_restart() {
     }
     let mut back = restored(&serde_json::from_value(data).unwrap(), "wilds", 8);
     back.advance_empty(30 * CYCLE).unwrap();
-    assert!(back.ecology().foxes.is_empty());
+    assert!(back.ecology().unwrap().foxes.is_empty());
 }

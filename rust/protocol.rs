@@ -88,6 +88,14 @@ fn changes(before: &Value, after: &Value) -> Option<Value> {
     Some(delta)
 }
 
+fn frame(snapshot: &Value, personal: &Value) -> Value {
+    let mut frame = json!({"type":"state","snapshot":snapshot});
+    if !personal.is_null() {
+        frame["self"] = personal.clone()
+    }
+    frame
+}
+
 struct Baseline {
     full_at: u64,
     snapshot: Value,
@@ -100,7 +108,7 @@ impl Baseline {
         let from = prev["tick"].as_u64().unwrap();
         let packet = if tick != from + 1 || tick - self.full_at >= 100 {
             self.full_at = tick;
-            json!({"type":"state","snapshot":snapshot,"self":personal})
+            frame(&snapshot, &personal)
         } else {
             let mut delta = json!({"type":"delta","from":from,"tick":tick});
             for key in ["entities", "players"] {
@@ -111,7 +119,7 @@ impl Baseline {
             if snapshot["onlineCount"] != prev["onlineCount"] {
                 delta["onlineCount"] = snapshot["onlineCount"].clone();
             }
-            for (key, value) in snapshot["game"]["state"].as_object().unwrap() {
+            for (key, value) in snapshot["game"]["state"].as_object().into_iter().flatten() {
                 if *value != prev["game"]["state"][key] {
                     delta["game"][key] = value.clone();
                 }
@@ -148,7 +156,7 @@ impl Client {
     pub fn publish(&mut self, world: &World) -> Option<Value> {
         let (snapshot, personal) = world.project(self.player.as_deref()?)?;
         Some(match &mut self.baseline {
-            None => json!({"type":"state","snapshot":snapshot,"self":personal}),
+            None => frame(&snapshot, &personal),
             Some(b) => b.encode(world.tick(), snapshot, personal),
         })
     }
@@ -166,7 +174,8 @@ impl Client {
             if self.joined() {
                 return error("already_joined");
             }
-            if expected.is_some_and(|x| x != world.id()) || game.is_some_and(|g| g != world.game())
+            if expected.is_some_and(|x| x != world.id())
+                || game.is_some_and(|g| world.game() == "empty" || g != world.game())
             {
                 return error("world_mismatch");
             }
@@ -174,7 +183,11 @@ impl Client {
                 return error("join_rejected");
             };
             let (snapshot, personal) = world.project(&id).unwrap();
-            let welcome = json!({"type":"welcome","playerId":id,"token":token,"snapshot":snapshot,"self":personal});
+            let mut welcome =
+                json!({"type":"welcome","playerId":id,"token":token,"snapshot":snapshot});
+            if !personal.is_null() {
+                welcome["self"] = personal.clone();
+            }
             self.player = Some(id);
             if sync.is_some() {
                 self.baseline = Some(Baseline {
@@ -219,6 +232,41 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_world_has_no_game_or_private_state() {
+        let mut w = World::open("main", "empty", 8, None).unwrap();
+        let mut c = Client::default();
+        let p = c
+            .receive(&mut w, r#"{"type":"join","sync":"delta"}"#)
+            .unwrap();
+        assert!(p.get("self").is_none() && p["snapshot"].get("game").is_none());
+        assert_eq!(p["snapshot"]["players"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            c.receive(&mut w, r#"{"type":"act","name":"eat","seq":1}"#)
+                .unwrap()["code"],
+            "no_game"
+        );
+        w.step().unwrap();
+        assert_eq!(
+            c.publish(&w).unwrap(),
+            json!({"type":"delta","from":0,"tick":1})
+        );
+        c.detach(&mut w);
+        let saved = json!(w.save());
+        assert_eq!(saved["version"], 1);
+        assert!(saved.get("game").is_none());
+        let mut restored = World::open(
+            "main",
+            "empty",
+            8,
+            Some(serde_json::from_value(saved).unwrap()),
+        )
+        .unwrap();
+        restored.advance_empty(100).unwrap();
+        assert_eq!(restored.tick(), 1);
+        assert!(World::open("main", "island", 8, Some(restored.save())).is_err());
+    }
 
     #[test]
     fn delta_drops_hidden_rows_and_resynchronizes_after_a_gap_or_100_ticks() {

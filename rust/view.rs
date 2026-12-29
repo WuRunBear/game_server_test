@@ -1,7 +1,7 @@
 //! Only public, nearby state leaves the world. The personal record is separate.
 use crate::{
     World, terrain,
-    world::{cell, column},
+    world::{Scene, cell, column},
 };
 use serde_json::{Value, json};
 
@@ -14,28 +14,65 @@ fn extend(base: &mut Value, extra: Value) {
 impl World {
     pub fn project(&self, id: &str) -> Option<(Value, Value)> {
         let observer = &self.players[self.online.get(id)?.player];
-        let nearby = |x: f64, y: f64| (x - observer.x).hypot(y - observer.y) <= RADIUS;
+        if matches!(self.scene, Scene::Empty) {
+            let players: Vec<_> = self
+                .online
+                .values()
+                .map(|c| {
+                    let p = &self.players[c.player];
+                    json!({"id":p.id,"x":p.x,"y":p.y})
+                })
+                .collect();
+            return Some((
+                json!({"worldId":self.id,"tick":self.tick,"players":players}),
+                Value::Null,
+            ));
+        }
+        let cols = self.cols;
+        let radius = if matches!(self.scene, Scene::Island(_)) {
+            160.
+        } else {
+            RADIUS
+        };
+        let nearby = |x: f64, y: f64| (x - observer.x).hypot(y - observer.y) <= radius;
+        let range = |p| column(p - radius, cols)..=column(p + radius, cols);
         let mut players = vec![];
-        let e = &self.eco;
-        let s = &e.state;
-        let cols = s.cols;
-        let mut state = json!({"size":cols*100,"cols":cols,"day":s.day,"season":terrain::climate(s.day).0,
-            "foxes":s.foxes.len(),"forested":e.forested,"burning":e.burning,
-            "litterMoved":e.moved,"litterToSea":e.to_sea});
-        extend(&mut state, json!(s.events));
-        let mut entities = vec![];
-        let range = |p| column(p - RADIUS, cols)..=column(p + RADIUS, cols);
         for row in range(observer.y) {
             for col in range(observer.x) {
-                let i = row * cols + col;
-                // An occupant can be visible even when the cell center is not,
-                // and sea cells allow swimming but have no habitat entity.
-                for &index in &self.occupants[i] {
+                for &index in &self.occupants[row * cols + col] {
                     let p = &self.players[index];
                     if nearby(p.x, p.y) {
                         players.push(json!({"id":p.id,"x":p.x,"y":p.y}));
                     }
                 }
+            }
+        }
+        let snapshot = |state: Value, entities: Vec<Value>| {
+            json!({"worldId":self.id,"tick":self.tick,"onlineCount":self.online.len(),
+            "players":players,"entities":entities,"game":{"id":self.game(),"state":state}})
+        };
+        let land = match &self.scene {
+            Scene::Island(island) => {
+                let entities = island.nearby(self.tick, observer.x, observer.y);
+                return Some((
+                    snapshot(island.view(self.tick), entities),
+                    island.personal(self.tick, id, observer.x, observer.y),
+                ));
+            }
+            Scene::Landscape(land) => land,
+            Scene::Empty => unreachable!(),
+        };
+        let e = &land.eco;
+        let s = &e.state;
+        let mut state = json!({"size":cols*100,"cols":cols,"day":s.day,"season":terrain::climate(s.day).0,
+            "foxes":s.foxes.len(),"forested":e.forested,"burning":e.burning,
+            "litterMoved":e.moved,"litterToSea":e.to_sea});
+        extend(&mut state, json!(s.events));
+        let mut entities = vec![];
+
+        for row in range(observer.y) {
+            for col in range(observer.x) {
+                let i = row * cols + col;
                 let x = (col * 100 + 50) as f64;
                 let y = (row * 100 + 50) as f64;
                 let [elevation, moisture, grass, rabbits, surface] = s.cells[i];
@@ -62,7 +99,7 @@ impl World {
                     "litter":s.litter[i],"litterIn":e.incoming[i],"litterOut":s.litter_out[i],
                     "drainTo":drain,"rabbitNutrients":s.rabbit_nutrients[i],"rabbitEnergy":s.rabbit_energy[i],
                     "voles":s.voles[i],"voleNutrients":s.vole_nutrients[i],"voleEnergy":s.vole_energy[i]});
-                if let Some(c) = &self.camp {
+                if let Some(c) = &land.camp {
                     extend(&mut habitat, c.site(i))
                 }
                 entities.push(habitat);
@@ -74,15 +111,13 @@ impl World {
         } else {
             json!({"terrain":"sea","cellId":null})
         };
-        if let Some(c) = &self.camp {
+        if let Some(c) = &land.camp {
             extend(&mut personal, c.personal(self.tick, id));
             let r = c.ranger(self.tick, s);
             if nearby(r["x"].as_f64().unwrap(), r["y"].as_f64().unwrap()) {
                 entities.push(r)
             }
         }
-        let snapshot = json!({"worldId":self.id,"tick":self.tick,"onlineCount":self.online.len(),
-            "players":players,"entities":entities,"game":{"id":self.game(),"state":state}});
-        Some((snapshot, personal))
+        Some((snapshot(state, entities), personal))
     }
 }

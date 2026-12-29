@@ -1,6 +1,8 @@
 use crate::camp::{Camp, CampSave, wilds_act};
 use crate::ecology::{CYCLE, Ecology, EcologySave, MAX_SAFE, weather_seed};
+use crate::island::{Island, navigation::Navigation};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -30,6 +32,7 @@ struct OutpostSave {
     deny_unknown_fields
 )]
 enum GameSave {
+    Island(Value),
     Wilds(Box<EcologySave>),
     Outpost(Box<OutpostSave>),
 }
@@ -42,27 +45,35 @@ pub struct WorldSave {
     tick: u64,
     #[serde(
         default,
-        deserialize_with = "optional_number",
+        deserialize_with = "optional_field",
         skip_serializing_if = "Option::is_none"
     )]
     size: Option<usize>,
     #[serde(
         default,
-        deserialize_with = "optional_number",
+        deserialize_with = "optional_field",
         skip_serializing_if = "Option::is_none"
     )]
     pub saved_at_ms: Option<u64>,
     players: Vec<Player>,
-    game: GameSave,
+    #[serde(
+        default,
+        deserialize_with = "optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    game: Option<GameSave>,
 }
 
-// Both fields may be omitted. An explicit null must not reset size or downtime.
-fn optional_number<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+// Omitted optional fields are valid. Explicit nulls would erase history.
+fn optional_field<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
 impl WorldSave {
+    pub fn durable_clock(&self) -> bool {
+        self.version == 2
+    }
     pub fn id(&self) -> &str {
         &self.world_id
     }
@@ -73,6 +84,7 @@ pub(crate) struct Session {
     last_move: u64,
     last_action: u64,
     pending: Option<Movement>,
+    route: Option<Route>,
 }
 struct Movement {
     x: f64,
@@ -80,11 +92,55 @@ struct Movement {
     toward: bool,
 }
 
+struct Route {
+    version: u64,
+    destination: (f64, f64),
+    points: std::vec::IntoIter<(f64, f64)>,
+    waypoint: Option<(f64, f64)>,
+}
+impl Session {
+    fn waypoint(
+        &mut self,
+        map: &Navigation,
+        from: (f64, f64),
+        goal: (f64, f64),
+    ) -> Option<(f64, f64)> {
+        if self
+            .route
+            .as_ref()
+            .is_none_or(|p| p.version != map.version() || p.destination != goal)
+        {
+            let mut points = map.route(from, goal).into_iter();
+            self.route = Some(Route {
+                version: map.version(),
+                destination: goal,
+                waypoint: points.next(),
+                points,
+            });
+        }
+        let route = self.route.as_mut()?;
+        while route.waypoint == Some(from) {
+            route.waypoint = route.points.next();
+        }
+        route.waypoint
+    }
+}
+
+pub(crate) struct Landscape {
+    pub eco: Ecology,
+    pub camp: Option<Camp>,
+}
+pub(crate) enum Scene {
+    Empty,
+    Island(Box<Island>),
+    Landscape(Box<Landscape>),
+}
+
 pub struct World {
     pub(crate) id: String,
     pub(crate) tick: u64,
-    pub(crate) eco: Ecology,
-    pub(crate) camp: Option<Camp>,
+    pub(crate) scene: Scene,
+    pub(crate) cols: usize,
     pub(crate) players: Vec<Player>,
     pub(crate) online: BTreeMap<String, Session>,
     // Stable player indices. Only connected players appear in spatial buckets.
@@ -127,16 +183,24 @@ impl World {
         cols: usize,
         saved: Option<WorldSave>,
     ) -> Result<Self, String> {
-        if !identifier(id)
-            || !(8..=128).contains(&cols)
-            || !(game == "wilds" || (game == "outpost" && cols == 32))
-        {
+        let valid = match game {
+            "wilds" => (8..=128).contains(&cols),
+            "outpost" => cols == 32,
+            "island" | "empty" => cols == 8,
+            _ => false,
+        };
+        if !identifier(id) || !valid {
             return Err("invalid world, scenario or grid".into());
         }
         let size = cols * 100;
         let mut by_hash = HashMap::new();
-        let (tick, players, history, site) = if let Some(s) = saved {
-            if s.version != 2
+        let (tick, players, history) = if let Some(s) = saved {
+            if (game == "empty"
+                && (s.version != 1
+                    || s.game.is_some()
+                    || s.size.is_some()
+                    || s.saved_at_ms.is_some()))
+                || (game != "empty" && (s.version != 2 || s.game.is_none()))
                 || s.world_id != id
                 || s.size.unwrap_or(800) != size
                 || s.tick > MAX_SAFE
@@ -155,29 +219,43 @@ impl World {
                     return Err("invalid or duplicate player".into());
                 }
             }
-            let (eco, site) = match s.game {
-                GameSave::Wilds(e) if game == "wilds" => (*e, None),
-                GameSave::Outpost(o) if game == "outpost" && o.version == 4 => {
-                    (o.ecology, Some(o.site))
-                }
-                _ => return Err("incompatible scenario or version".into()),
-            };
-            (s.tick, s.players, Some(eco), site)
+            (s.tick, s.players, s.game)
         } else {
-            (0, vec![], None, None)
+            (0, vec![], None)
         };
-        let eco = Ecology::open(weather_seed(id), cols, tick / CYCLE, history)?;
-        let camp = if let Some(data) = site {
-            let ids: Vec<_> = players.iter().map(|p| p.id.clone()).collect();
-            Some(Camp::restore(data, tick, &eco.state, &ids)?)
-        } else {
-            (game == "outpost").then(Camp::new)
+        let ids = || players.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        let seed = weather_seed(id);
+        let scene = match (game, history) {
+            ("empty", None) => Scene::Empty,
+            ("island", saved @ (None | Some(GameSave::Island(_)))) => {
+                let data = match saved {
+                    Some(GameSave::Island(value)) => Some(value),
+                    _ => None,
+                };
+                Scene::Island(Box::new(Island::open(seed, tick, &ids(), data)?))
+            }
+            (game, saved) => {
+                let (land, site) = match saved {
+                    Some(GameSave::Wilds(e)) if game == "wilds" => (Some(*e), None),
+                    Some(GameSave::Outpost(o)) if game == "outpost" && o.version == 4 => {
+                        (Some(o.ecology), Some(o.site))
+                    }
+                    None if game == "wilds" || game == "outpost" => (None, None),
+                    _ => return Err("incompatible scenario or version".into()),
+                };
+                let eco = Ecology::open(seed, cols, tick / CYCLE, land)?;
+                let camp = match site {
+                    Some(data) => Some(Camp::restore(data, tick, &eco.state, &ids())?),
+                    None => (game == "outpost").then(Camp::new),
+                };
+                Scene::Landscape(Box::new(Landscape { eco, camp }))
+            }
         };
         Ok(Self {
             id: id.into(),
             tick,
-            eco,
-            camp,
+            scene,
+            cols,
             players,
             by_hash,
             occupants: vec![BTreeSet::new(); cols * cols],
@@ -188,31 +266,58 @@ impl World {
         &self.id
     }
     pub fn game(&self) -> &'static str {
-        if self.camp.is_some() {
-            "outpost"
-        } else {
-            "wilds"
+        match &self.scene {
+            Scene::Empty => "empty",
+            Scene::Island(_) => "island",
+            Scene::Landscape(l) if l.camp.is_some() => "outpost",
+            Scene::Landscape(_) => "wilds",
         }
     }
     pub fn tick(&self) -> u64 {
         self.tick
     }
-    pub fn ecology(&self) -> &EcologySave {
-        self.eco.snapshot()
+    pub fn ecology(&self) -> Option<&EcologySave> {
+        if let Scene::Landscape(l) = &self.scene {
+            Some(l.eco.snapshot())
+        } else {
+            None
+        }
+    }
+    pub fn observe(&self, event_only: bool) -> Option<Value> {
+        let Scene::Landscape(l) = &self.scene else {
+            return None;
+        };
+        l.camp
+            .as_ref()?
+            .observe(self.tick, &l.eco.state, event_only)
+    }
+    pub fn submit(&mut self, day: u64, answer: &Value) -> bool {
+        let Scene::Landscape(l) = &mut self.scene else {
+            return false;
+        };
+        l.camp
+            .as_mut()
+            .is_some_and(|c| c.submit(self.tick, &l.eco.state, day, answer))
     }
     pub fn save(&self) -> WorldSave {
-        let size = self.eco.state.cols * 100;
-        let ecology = self.eco.state.clone();
-        let game = match &self.camp {
-            None => GameSave::Wilds(Box::new(ecology)),
-            Some(c) => GameSave::Outpost(Box::new(OutpostSave {
-                version: 4,
-                ecology,
-                site: c.save(),
-            })),
+        let size = self.cols * 100;
+        let game = match &self.scene {
+            Scene::Empty => None,
+            Scene::Island(island) => Some(GameSave::Island(island.save())),
+            Scene::Landscape(l) => {
+                let ecology = l.eco.state.clone();
+                Some(match &l.camp {
+                    None => GameSave::Wilds(Box::new(ecology)),
+                    Some(c) => GameSave::Outpost(Box::new(OutpostSave {
+                        version: 4,
+                        ecology,
+                        site: c.save(),
+                    })),
+                })
+            }
         };
         WorldSave {
-            version: 2,
+            version: if game.is_some() { 2 } else { 1 },
             world_id: self.id.clone(),
             tick: self.tick,
             size: (size != 800).then_some(size),
@@ -233,9 +338,12 @@ impl World {
         } else {
             let token = secret()?;
             let id = secret()?[..32].to_string();
-            let mid = (self.eco.state.cols * 50) as f64;
+            let mid = (self.cols * 50) as f64;
             let token_hash = hash(&token);
             self.by_hash.insert(token_hash.clone(), self.players.len());
+            if let Scene::Island(i) = &mut self.scene {
+                i.create_player(&id);
+            }
             self.players.push(Player {
                 id,
                 x: mid,
@@ -248,7 +356,7 @@ impl World {
         if self.online.contains_key(&id) {
             return Err("join_rejected");
         }
-        self.occupants[cell(&self.players[player], self.eco.state.cols)].insert(player);
+        self.occupants[cell(&self.players[player], self.cols)].insert(player);
         self.online.insert(
             id.clone(),
             Session {
@@ -256,13 +364,14 @@ impl World {
                 last_action: 0,
                 last_move: 0,
                 pending: None,
+                route: None,
             },
         );
         Ok((id, token))
     }
     pub fn disconnect(&mut self, id: &str) {
         if let Some(session) = self.online.remove(id) {
-            let i = cell(&self.players[session.player], self.eco.state.cols);
+            let i = cell(&self.players[session.player], self.cols);
             self.occupants[i].remove(&session.player);
         }
     }
@@ -275,7 +384,7 @@ impl World {
             || !x.is_finite()
             || !y.is_finite()
             || (if toward {
-                !in_bounds(x, y, (self.eco.state.cols * 100) as f64)
+                !in_bounds(x, y, (self.cols * 100) as f64)
             } else {
                 x.abs() > 1. || y.abs() > 1.
             })
@@ -302,17 +411,23 @@ impl World {
         }
         session.last_action = seq;
         let p = &self.players[session.player];
-        let target = if item.is_some() { "" } else { target };
-        match &mut self.camp {
-            Some(c) => c.act(self.tick, &mut self.eco.state, id, p.x, p.y, name, target),
-            None => wilds_act(&mut self.eco.state, p.x, p.y, name, target),
+        match &mut self.scene {
+            Scene::Empty => "no_game",
+            Scene::Island(i) => i.act(self.tick, id, p.x, p.y, name, target, item),
+            Scene::Landscape(l) => {
+                let target = if item.is_some() { "" } else { target };
+                match &mut l.camp {
+                    Some(c) => c.act(self.tick, &mut l.eco.state, id, p.x, p.y, name, target),
+                    None => wilds_act(&mut l.eco.state, p.x, p.y, name, target),
+                }
+            }
         }
     }
     pub fn step(&mut self) -> Result<(), String> {
         if self.tick >= MAX_SAFE {
             return Err("world clock exhausted".into());
         }
-        let cols = self.eco.state.cols;
+        let cols = self.cols;
         let size = (cols * 100) as f64;
         for session in self.online.values_mut() {
             let Some(m) = session.pending.take() else {
@@ -320,25 +435,41 @@ impl World {
             };
             let p = &mut self.players[session.player];
             let from = cell(p, cols);
-            let budget = if self.eco.state.cells[from][0] == 0 {
-                2.25
-            } else {
-                5.0
+            let pos = (p.x, p.y);
+            let (budget, map) = match &self.scene {
+                Scene::Island(island) => (
+                    5. * island.movement_scale(self.tick + 1, p.x, p.y),
+                    Some(island.navigation()),
+                ),
+                Scene::Landscape(l) if l.eco.state.cells[from][0] == 0 => (2.25, None),
+                _ => (5., None),
             };
-            let (dx, dy) = if m.toward {
-                (m.x - p.x, m.y - p.y)
+            let goal = (m.x, m.y);
+            let (x, y) = if m.toward {
+                if let Some(nav) = map {
+                    let Some(point) = session.waypoint(nav, pos, goal) else {
+                        continue;
+                    };
+                    point
+                } else {
+                    goal
+                }
             } else {
-                (m.x, m.y)
+                session.route = None;
+                goal
             };
+            let (dx, dy) = if m.toward { (x - p.x, y - p.y) } else { (x, y) };
             let dist = dx.hypot(dy);
-            if m.toward && dist <= budget {
-                p.x = m.x;
-                p.y = m.y;
+            let end = if m.toward && dist <= budget {
+                (x, y)
             } else {
                 let scale = budget / if m.toward { dist } else { dist.max(1.) };
-                p.x = (p.x + dx * scale).clamp(0., size);
-                p.y = (p.y + dy * scale).clamp(0., size);
-            }
+                (
+                    (p.x + dx * scale).clamp(0., size),
+                    (p.y + dy * scale).clamp(0., size),
+                )
+            };
+            (p.x, p.y) = map.map_or(end, |nav| nav.clip(pos, end));
             let to = cell(p, cols);
             if from != to {
                 self.occupants[from].remove(&session.player);
@@ -346,20 +477,40 @@ impl World {
             }
         }
         self.advance_to(self.tick + 1);
+        if let Scene::Island(i) = &mut self.scene {
+            for session in self.online.values() {
+                let p = &self.players[session.player];
+                i.live(self.tick, &p.id, p.x, p.y)
+            }
+        }
         Ok(())
     }
     pub fn advance_empty(&mut self, ticks: u64) -> Result<(), String> {
         if !self.online.is_empty() || ticks > MAX_SAFE - self.tick {
             return Err("cannot skip time".into());
         }
-        self.advance_to(self.tick + ticks);
+        if !matches!(self.scene, Scene::Empty) {
+            self.advance_to(self.tick + ticks);
+        }
         Ok(())
     }
     // Empty time skips only intervals that have no scheduled work.
     fn advance_to(&mut self, to: u64) {
+        let land = match &mut self.scene {
+            Scene::Empty => {
+                self.tick = to;
+                return;
+            }
+            Scene::Island(island) => {
+                island.advance(self.tick, to);
+                self.tick = to;
+                return;
+            }
+            Scene::Landscape(l) => l,
+        };
         while self.tick < to {
             let phase = self.tick % CYCLE;
-            let boundary = if self.camp.is_some() {
+            let boundary = if land.camp.is_some() {
                 [200, 240, 600, CYCLE]
                     .into_iter()
                     .find(|&b| b > phase)
@@ -373,17 +524,17 @@ impl World {
                 break;
             }
             if boundary == CYCLE {
-                let fuel = self
+                let fuel = land
                     .camp
                     .as_mut()
-                    .map(|c| c.before_dawn(&mut self.eco.state))
+                    .map(|c| c.before_dawn(&mut land.eco.state))
                     .unwrap_or_default();
-                self.eco.dawn(&fuel);
-                if let Some(c) = &mut self.camp {
-                    c.after_dawn(self.tick, &self.eco.state)
+                land.eco.dawn(&fuel);
+                if let Some(c) = &mut land.camp {
+                    c.after_dawn(self.tick, &land.eco.state)
                 }
-            } else if let Some(c) = &mut self.camp {
-                c.event(self.tick, &mut self.eco.state)
+            } else if let Some(c) = &mut land.camp {
+                c.event(self.tick, &mut land.eco.state)
             }
         }
     }

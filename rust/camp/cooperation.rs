@@ -115,6 +115,13 @@ impl Cooperation {
         self.memories.iter().find(|m| m.player_id == id)
     }
 
+    // Partner identity and the witness flag never leave the simulation.
+    pub(super) fn observation(&self) -> Option<Value> {
+        let offer = self.offer.as_ref()?;
+        let previous = self.prior(&offer.player_id).map(|m| m.result);
+        Some(json!({"target": format!("h{}",offer.target),"previous": previous}))
+    }
+
     pub(super) fn prefers(&self, i: usize, day: u64) -> bool {
         let Some(o) = &self.offer else { return true };
         let check = self

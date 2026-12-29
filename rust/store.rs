@@ -92,7 +92,9 @@ impl Store {
         if snapshot.id() != self.id {
             return Err("cannot write another world".into());
         }
-        snapshot.saved_at_ms = Some(now.max(self.last_saved.fetch_max(now, Ordering::Relaxed)));
+        if snapshot.durable_clock() {
+            snapshot.saved_at_ms = Some(now.max(self.last_saved.fetch_max(now, Ordering::Relaxed)));
+        }
         let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
         let tmp = self
             .file

@@ -76,7 +76,7 @@ pub struct EcologySave {
 pub struct Ecology {
     pub(crate) state: EcologySave,
     pub(crate) terrain: Terrain,
-    fauna: Fauna,
+    pub(crate) fauna: Fauna,
     pub(crate) incoming: Vec<u16>,
     pub(crate) fox_at: Vec<Option<usize>>,
     pub(crate) forested: usize,

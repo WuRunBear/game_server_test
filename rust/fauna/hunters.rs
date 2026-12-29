@@ -1,4 +1,4 @@
-use super::{Body, deposit, herds};
+use super::{Body, FoxStats, deposit, herds};
 use crate::ecology::{EcologySave, Fox, MAX_SAFE, draw};
 use crate::terrain::Terrain;
 use bevy_ecs::prelude::{Component, Entity, World};
@@ -56,9 +56,24 @@ struct Claim {
     id: u64,
 }
 
+enum Blocked {
+    Immature,
+    Tired,
+    LowNutrients,
+    Firebound,
+}
+
+enum Den {
+    Unusable,
+    LowPrey,
+    Suitable,
+}
+
 // Runtime entity handles never leave this world. All order-dependent choices
 // use persistent ids, including ties between simultaneous movement claims.
 pub(super) struct Pack {
+    pub(super) stats: FoxStats,
+    pub(super) seek_mates: bool,
     world: World,
     occupied: Vec<Option<Entity>>,
     available: Vec<bool>,
@@ -72,6 +87,8 @@ impl Pack {
     pub(super) fn new(s: &EcologySave) -> Self {
         let n = s.cells.len();
         let mut pack = Self {
+            stats: FoxStats::default(),
+            seek_mates: true,
             world: World::new(),
             occupied: vec![None; n],
             available: vec![false; n],
@@ -110,6 +127,7 @@ impl Pack {
     }
 
     pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain) {
+        self.stats = FoxStats::default();
         s.events.fox_births = 0;
         s.events.fox_deaths = 0;
         s.events.fox_moves = 0;
@@ -144,7 +162,8 @@ impl Pack {
         for (mut animal, location, body, mut hunter) in morning.iter_mut(&mut self.world) {
             animal.age += 1;
             hunter.due = DAILY_COST;
-            self.available[location.0] = (MATURE..LIFESPAN).contains(&animal.age)
+            self.available[location.0] = self.seek_mates
+                && (MATURE..LIFESPAN).contains(&animal.age)
                 && body.energy >= BREED_ENERGY + DAILY_COST + MOVE_COST
                 && body.nutrients > CUB_SHARE
                 && s.burn_age[location.0] != 1;
@@ -225,8 +244,10 @@ impl Pack {
             if s.burn_age[i] != 1
                 && animal.age < LIFESPAN
                 && body.energy < BREED_ENERGY + hunter.due
+                && let Some(catch) = herds::hunt(s, i, animal.id)
             {
-                meal = herds::hunt(s, i, animal.id);
+                self.stats.hunts += 1;
+                meal = catch;
                 meal.energy = meal.edible_energy();
             }
             let waste = body.digest(meal, CAPACITY, hunter.due, 2);
@@ -238,6 +259,11 @@ impl Pack {
                 self.occupied[i] = None;
                 self.dead.push(entity);
                 s.events.fox_deaths += 1;
+                if animal.age >= LIFESPAN {
+                    self.stats.old_age += 1;
+                } else {
+                    self.stats.starved += 1;
+                }
             }
         }
         for entity in self.dead.drain(..) {
@@ -245,23 +271,30 @@ impl Pack {
         }
     }
 
-    fn ready(&self, s: &EcologySave, entity: Entity) -> bool {
+    fn blocked(&self, s: &EcologySave, entity: Entity) -> Option<Blocked> {
         let animal = self.world.get::<Individual>(entity).unwrap();
         let body = self.world.get::<Body>(entity).unwrap();
         let location = self.world.get::<Location>(entity).unwrap();
-        animal.age >= MATURE
-            && body.energy >= BREED_ENERGY
-            && body.nutrients > CUB_SHARE
-            && s.burn_age[location.0] != 1
+        if animal.age < MATURE {
+            Some(Blocked::Immature)
+        } else if body.energy < BREED_ENERGY {
+            Some(Blocked::Tired)
+        } else if body.nutrients <= CUB_SHARE {
+            Some(Blocked::LowNutrients)
+        } else if s.burn_age[location.0] == 1 {
+            Some(Blocked::Firebound)
+        } else {
+            None
+        }
     }
 
-    fn den(&self, s: &EcologySave, t: &Terrain, i: usize) -> bool {
+    fn den(&self, s: &EcologySave, t: &Terrain, i: usize) -> Den {
         if self.present(i)
             || s.burn_age[i] != 0
             || s.cells[i][4] > 10
             || herds::food_twice(s, i) < 4
         {
-            return false;
+            return Den::Unusable;
         }
         // Count each reachable patch once within two land steps. Only
         // prospective dens need this check, so avoid a grid of territories.
@@ -281,7 +314,11 @@ impl Pack {
             food += herds::food_twice(s, j);
             mouths += u16::from(self.present(j));
         }
-        food >= mouths * 14
+        if food >= mouths * 14 {
+            Den::Suitable
+        } else {
+            Den::LowPrey
+        }
     }
 
     fn breed(&mut self, s: &mut EcologySave, t: &Terrain) {
@@ -290,10 +327,17 @@ impl Pack {
         self.survivors.sort_unstable_by_key(|&(id, _)| id);
         for n in 0..self.survivors.len() {
             let (id, entity) = self.survivors[n];
-            if !self.ready(s, entity)
-                || s.next_fox_id >= MAX_SAFE
-                || draw(s.seed ^ 0x8d91, s.day, id as usize) % 100 >= 25
-            {
+            if let Some(reason) = self.blocked(s, entity) {
+                match reason {
+                    Blocked::Immature => self.stats.immature += 1,
+                    Blocked::Tired => self.stats.tired += 1,
+                    Blocked::LowNutrients => self.stats.low_nutrients += 1,
+                    Blocked::Firebound => self.stats.firebound += 1,
+                }
+                continue;
+            }
+            if s.next_fox_id >= MAX_SAFE || draw(s.seed ^ 0x8d91, s.day, id as usize) % 100 >= 25 {
+                self.stats.skipped += 1;
                 continue;
             }
             let i = self.world.get::<Location>(entity).unwrap().0;
@@ -301,11 +345,25 @@ impl Pack {
             let Some(mate) = neighbours
                 .iter()
                 .filter_map(|&j| self.occupied[j])
-                .find(|&other| self.ready(s, other))
+                .find(|&other| self.blocked(s, other).is_none())
             else {
+                self.stats.no_mate += 1;
                 continue;
             };
-            let Some(&cell) = neighbours.iter().find(|&&j| self.den(s, t, j)) else {
+            let mut has_site = false;
+            let Some(&cell) = neighbours.iter().find(|&&j| match self.den(s, t, j) {
+                Den::Unusable => false,
+                Den::LowPrey => {
+                    has_site = true;
+                    false
+                }
+                Den::Suitable => true,
+            }) else {
+                if has_site {
+                    self.stats.low_prey += 1;
+                } else {
+                    self.stats.no_den += 1;
+                }
                 continue;
             };
             for parent in [entity, mate] {
@@ -322,6 +380,7 @@ impl Pack {
             });
             s.next_fox_id += 1;
             s.events.fox_births += 1;
+            self.stats.births += 1;
         }
     }
 }
@@ -330,6 +389,122 @@ impl Pack {
 mod tests {
     use super::*;
     use crate::ecology::Ecology;
+
+    fn meadow(seed: u32, foxes: usize, prey: u8) -> EcologySave {
+        let mut s = Ecology::open(seed, 8, 0, None).unwrap().state;
+        s.day = 1;
+        s.cells.fill([40, 55, 0, prey, 0]);
+        s.canopy.fill(0);
+        s.burn_age.fill(0);
+        s.litter.fill(0);
+        s.voles.fill(0);
+        s.vole_energy.fill(0);
+        s.vole_nutrients.fill(0);
+        s.rabbit_energy.fill(30 * u16::from(prey));
+        s.rabbit_nutrients.fill(4 * u16::from(prey));
+        s.foxes = (0..foxes)
+            .map(|cell| Fox {
+                id: 1 + cell as u64,
+                cell,
+                age: 20,
+                energy: 100,
+                nutrients: 8,
+            })
+            .collect();
+        s.next_fox_id = foxes as u64 + 1;
+        s
+    }
+
+    fn survey(mut s: EcologySave) -> FoxStats {
+        let t = Terrain::new(&s.cells, s.cols);
+        let mut pack = Pack::new(&s);
+        pack.advance(&mut s, &t);
+        pack.stats
+    }
+
+    #[test]
+    fn a_failed_hunt_counts_and_age_takes_precedence_over_starvation() {
+        let mut s = meadow(1, 4, 8);
+        s.cells[4..].fill([0; 5]);
+        s.cells[1] = [40, 55, 100, 1, 100];
+        s.rabbit_nutrients[1] = 4;
+        s.rabbit_energy[1] = 30;
+        for f in &mut s.foxes[..3] {
+            f.energy = 1;
+        }
+        s.foxes[2].age = 119;
+        s.foxes[3].age = 5;
+        assert_eq!(
+            survey(s),
+            FoxStats {
+                hunts: 2,
+                old_age: 1,
+                starved: 1,
+                immature: 1,
+                tired: 1,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn each_survivor_reports_only_the_first_breeding_blocker_or_a_birth() {
+        let pair = meadow(4, 2, 8);
+        assert_eq!(
+            survey(pair.clone()),
+            FoxStats {
+                births: 1,
+                tired: 1,
+                ..Default::default()
+            }
+        );
+        let mut burning = pair.clone();
+        burning.burn_age.fill(1);
+        burning.foxes[1].energy = 60;
+        assert_eq!(
+            survey(burning),
+            FoxStats {
+                firebound: 1,
+                tired: 1,
+                ..Default::default()
+            }
+        );
+        let mut thin = pair.clone();
+        thin.foxes[1].nutrients = 2;
+        assert_eq!(
+            survey(thin),
+            FoxStats {
+                no_mate: 1,
+                low_nutrients: 1,
+                ..Default::default()
+            }
+        );
+        let mut flooded = pair;
+        for cell in &mut flooded.cells {
+            cell[4] = 11;
+        }
+        assert_eq!(
+            survey(flooded),
+            FoxStats {
+                no_den: 2,
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            survey(meadow(4, 2, 2)),
+            FoxStats {
+                low_prey: 2,
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            survey(meadow(1, 2, 8)),
+            FoxStats {
+                skipped: 2,
+                ..Default::default()
+            }
+        );
+    }
 
     #[test]
     fn movement_ties_use_persisted_id_even_after_entity_reordering() {

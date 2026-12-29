@@ -4,6 +4,45 @@ use crate::ecology::Ecology;
 const HOME: usize = 528;
 const NORTH: usize = HOME - COLS;
 
+#[test]
+fn decisions_require_a_current_option_and_survive_restart() {
+    let mut eco = island();
+    let mut camp = Camp::new();
+    assert_eq!(camp.observe(0, &eco, false), None);
+    eco.cells[NORTH][2] = 40;
+    eco.cells[HOME][2] = 60;
+    assert!(camp.observe(0, &eco, true).is_none());
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", HOME, "offer"), "ok");
+    let view = camp.observe(0, &eco, true).unwrap();
+    assert_eq!(view["cell"], "h528");
+    assert_eq!(view["offer"], json!({"target":"h528","previous":null}));
+    assert_eq!(view["options"][0]["id"], "h496");
+    let proposal = json!({"action":"clear","target":"h496"});
+    assert!(!camp.submit(0, &eco, 1, &proposal));
+    assert!(!camp.submit(DECIDE, &eco, 0, &proposal));
+    assert!(!camp.submit(0, &eco, 0, &json!({"action":"clear","target":"h0496"})));
+    assert!(!camp.submit(0, &eco, 0, &json!({"action":"rest","target":"h496"})));
+    eco.cells[NORTH][2] = 0;
+    assert!(!camp.submit(0, &eco, 0, &proposal));
+    eco.cells[NORTH][2] = 40;
+    assert!(camp.submit(0, &eco, 0, &proposal));
+    let mut resumed = reload(&camp, &eco, 12);
+    assert!(resumed.observe(12, &eco, false).is_none());
+    assert!(!resumed.submit(12, &eco, 0, &json!({"action":"rest"})));
+    resumed.event(DECIDE, &mut eco);
+    resumed.event(FINISH, &mut eco);
+    assert_eq!(resumed.save().ranger.cell, NORTH);
+    assert_eq!(eco.cells[NORTH][2], 0);
+    resumed.after_dawn(CYCLE, &eco);
+    eco.cells[NORTH][2] = 20;
+    assert_eq!(act(&mut resumed, &mut eco, CYCLE, "p", HOME, "offer"), "ok");
+    let next = resumed.observe(CYCLE, &eco, true).unwrap();
+    assert_eq!(
+        next["offer"],
+        json!({"target":"h528","previous":"unconfirmed"})
+    );
+}
+
 fn island() -> EcologySave {
     let mut eco = Ecology::open(42, COLS, 0, None).unwrap().state;
     for i in local(HOME) {
