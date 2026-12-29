@@ -2,9 +2,12 @@
 //! Only mate preference during movement changes. Feeding and breeding still run
 //! in the ordinary simulation, with diagnostics collected during each attempt.
 
-use crate::ecology::{Ecology, EcologySave, weather_seed};
 use serde::Serialize;
 use std::{fmt::Write, fs, path::Path};
+use world_runtime::{
+    ecology::{Ecology, EcologySave, weather_seed},
+    survey::{Study, Variation},
+};
 
 const DAYS: usize = 1440;
 const HEADER: &str = "\u{feff}island,strategy,day,rain,rabbits,foxes,hunts,kills,births,oldAge,starved,immature,tired,firebound,skipped,noMate,noDen,lowPrey,lowNutrients,voles,voleKills\n";
@@ -35,20 +38,26 @@ fn survey(
     rain: &mut Vec<u32>,
     csv: &mut String,
 ) -> Result<Series, String> {
-    let mut island = Ecology::open(initial.seed, initial.cols, 0, Some(initial.clone()))?;
-    island.fauna.set_seek_mates(seek);
+    let mut island = Study::new(
+        initial,
+        if seek {
+            Variation::Normal
+        } else {
+            Variation::ForageFirst
+        },
+    )?;
     let strategy = if seek { "seek" } else { "baseline" };
     let mut series = Vec::with_capacity(DAYS + 1);
     let (mut rabbits, mut voles) = counts(initial);
     for day in 0..=DAYS {
-        let before = island.state.foxes.len() as u32;
+        let before = island.snapshot().foxes.len() as u32;
         if day > 0 {
-            island.dawn(&[]);
+            island.advance()?;
         }
         let state = island.snapshot();
         let e = state.events;
         let foxes = state.foxes.len() as u32;
-        let d = island.fauna.fox_stats();
+        let d = island.fox_stats();
         if !seek {
             rain.push(e.rain);
         }
@@ -149,7 +158,9 @@ fn outcome(series: &Series) -> String {
 }
 
 fn compare(name: String, csv: &mut String) -> Result<Survey, String> {
-    let initial = Ecology::open(weather_seed(&name), 32, 0, None)?.state;
+    let initial = Ecology::open(weather_seed(&name), 32, 0, None)?
+        .snapshot()
+        .clone();
     let mut rain = Vec::with_capacity(DAYS + 1);
     let baseline = survey(&name, &initial, false, &mut rain, csv)?;
     let seek = survey(&name, &initial, true, &mut rain, csv)?;

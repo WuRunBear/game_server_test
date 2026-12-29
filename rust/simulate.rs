@@ -6,7 +6,9 @@ use std::{
     time::Instant,
 };
 use world_runtime::{World, ecology::CYCLE};
+mod fox_report;
 mod patrol;
+mod replay;
 
 #[derive(Component)]
 struct Animal {
@@ -61,8 +63,16 @@ fn stress(count: usize) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["evolve"] {
+        return replay::evolve(std::path::Path::new("build"));
+    }
+    if args.first().is_some_and(|a| a == "audit") && args.len() <= 3 {
+        let id = args.get(1).map_or("wilds", String::as_str);
+        let days = args.get(2).map(|x| x.parse()).transpose()?.unwrap_or(240);
+        return replay::audit(std::path::Path::new("build"), id, days);
+    }
     if args == ["foxes"] || args == ["foxes", "--extended"] {
-        world_runtime::fox_report::run(std::path::Path::new("build"), args.len() == 2)?;
+        fox_report::run(std::path::Path::new("build"), args.len() == 2)?;
         return Ok(());
     }
     if args.first().is_some_and(|a| a == "patrol") && args.len() <= 2 {
@@ -78,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|island> <id> <cols> <days> [--restore|--time] | stress"
+            "usage: simulate <wilds|outpost|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days]"
                 .into(),
         );
     }

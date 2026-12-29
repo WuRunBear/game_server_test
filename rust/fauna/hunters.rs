@@ -393,7 +393,11 @@ mod tests {
     fn meadow(seed: u32, foxes: usize, prey: u8) -> EcologySave {
         let mut s = Ecology::open(seed, 8, 0, None).unwrap().state;
         s.day = 1;
-        s.cells.fill([40, 55, 0, prey, 0]);
+        // Limit the reachable territory to the 3 x 3 reference meadow.
+        s.cells.fill([0; 5]);
+        for row in s.cells.as_chunks_mut::<8>().0.iter_mut().take(3) {
+            row[..3].fill([40, 55, 0, prey, 0]);
+        }
         s.canopy.fill(0);
         s.burn_age.fill(0);
         s.litter.fill(0);
@@ -425,6 +429,7 @@ mod tests {
     #[test]
     fn a_failed_hunt_counts_and_age_takes_precedence_over_starvation() {
         let mut s = meadow(1, 4, 8);
+        s.cells[3] = [40, 55, 0, 8, 0];
         s.cells[4..].fill([0; 5]);
         s.cells[1] = [40, 55, 100, 1, 100];
         s.rabbit_nutrients[1] = 4;

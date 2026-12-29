@@ -2,8 +2,8 @@
 mod camp;
 pub mod ecology;
 mod fauna;
-pub mod fox_report;
 mod island;
+pub mod survey;
 mod terrain;
 mod view;
 mod world;

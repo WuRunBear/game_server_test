@@ -13,7 +13,7 @@ use hunters::Pack;
 /// Diagnostics for the most recent day only. No counters or experimental
 /// strategy overrides belong to the saved population.
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
-pub(crate) struct FoxStats {
+pub struct FoxStats {
     pub hunts: u32,
     pub old_age: u32,
     pub starved: u32,

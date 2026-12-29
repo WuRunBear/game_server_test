@@ -47,7 +47,26 @@ pub fn initial(seed: u32, cols: usize) -> Vec<[u8; 5]> {
         .collect()
 }
 
+/// Diagnostic flows measured at their source, never serialized or fed back as stocks.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Flows {
+    pub rain: u64,
+    pub evaporation: u64,
+    pub drainage: u64,
+    pub discharge: u64,
+    pub overflow: u64,
+    pub uptake: u64,
+    pub deposited: u64,
+    pub leached: u64,
+    pub fire_loss: u64,
+}
+
 pub struct Terrain {
+    pub flows: Flows,
+    pub disable_fire: bool,
+    pub disable_retention: bool,
+    pub disable_filter: bool,
+    pub disable_transport: bool,
     pub land: Vec<usize>,
     pub neighbours: Vec<Vec<usize>>,
     pub cover: Vec<u8>,
@@ -66,6 +85,11 @@ impl Terrain {
     pub fn new(cells: &[[u8; 5]], cols: usize) -> Self {
         let n = cells.len();
         let mut terrain = Self {
+            flows: Flows::default(),
+            disable_fire: false,
+            disable_retention: false,
+            disable_filter: false,
+            disable_transport: false,
             land: Vec::new(),
             neighbours: vec![Vec::new(); n],
             cover: vec![0; n],
@@ -137,6 +161,7 @@ impl Terrain {
     }
 
     pub fn advance(&mut self, s: &mut EcologySave, structures: &[u8]) {
+        self.flows = Flows::default();
         let (_, rain, heat) = climate(s.day);
         self.water(s, rain, heat);
         self.forest(s, heat, structures);
@@ -166,14 +191,20 @@ impl Terrain {
                 (rain as f64 * (1.2 - distance + height as f64 / 250.0) * strength).round() as u32;
             self.rain[i] = local as u8;
             rainfall += local;
-            let protection = u32::from(ground_cover(grass, s.litter[i]));
+            let protection = if self.disable_retention {
+                0
+            } else {
+                u32::from(ground_cover(grass, s.litter[i]))
+            };
             let slope = u32::from(self.slope[i]);
             let mut surface = u32::from(surface) + local;
             let demand = heat.saturating_sub(u32::from(height / 25 + s.canopy[i] / 45));
             let open_water = demand.min(surface);
             surface -= open_water;
-            let mut moisture = u32::from(moisture)
-                .saturating_sub(demand.saturating_sub(open_water + protection / 40));
+            let start = u32::from(moisture);
+            let mut moisture =
+                start.saturating_sub(demand.saturating_sub(open_water + protection / 40));
+            self.flows.evaporation += u64::from(start - moisture + open_water);
 
             let capacity = 24 - slope / 2 + 6 * protection / 100;
             let absorbed = surface.min(100 - moisture).min(capacity);
@@ -181,16 +212,21 @@ impl Terrain {
             moisture += absorbed;
             let drainage = moisture.saturating_sub(52) * (18 + slope) / 100;
             s.cells[i][1] = (moisture - drainage) as u8;
-            exchange(s, i, local, drainage);
+            self.flows.drainage += u64::from(drainage);
+            exchange(s, i, local, drainage, &mut self.flows);
 
             let drain = self.drain[i];
             let rate = 60 + slope * 2 - protection / 4;
             let flow = if drain == i { 0 } else { surface * rate / 100 };
             s.cells[i][4] = (surface - flow) as u8;
-            if flow >= 4 && s.litter[i] > 0 {
+            if !self.disable_transport && flow >= 4 && s.litter[i] > 0 {
                 let movable = s.litter[i].min(flow / 4).min(50);
                 let roll = draw(s.seed ^ 0x262f, s.day, i) % 160;
-                let trapped = (movable * u32::from(grass) + roll) / 160;
+                let trapped = if self.disable_filter {
+                    0
+                } else {
+                    (movable * u32::from(grass) + roll) / 160
+                };
                 let washed = movable - trapped;
                 s.litter[i] -= washed;
                 s.litter_out[i] = washed as u8;
@@ -198,17 +234,24 @@ impl Terrain {
             if s.cells[drain][0] > 0 {
                 self.runoff[drain] += flow as u16;
                 self.incoming[drain] += u16::from(s.litter_out[i]);
+            } else {
+                self.flows.discharge += u64::from(flow);
             }
         }
+        self.flows.rain = u64::from(rainfall);
         s.events.rain = (rainfall + self.land.len() as u32 / 2) / self.land.len() as u32;
 
         for &i in &self.land {
             let cell = &mut s.cells[i];
-            cell[4] = (u16::from(cell[4]) + self.runoff[i]).min(100) as u8;
+            let surface = u16::from(cell[4]) + self.runoff[i];
+            self.flows.overflow += u64::from(surface.saturating_sub(100));
+            cell[4] = surface.min(100) as u8;
+            let moisture = cell[1];
             let trees = s.canopy[i];
             cell[1] = cell[1].saturating_sub((trees + 25) / 50);
             let limit = self.cover[i].saturating_sub(trees / 3 + 2 * cell[4].saturating_sub(20));
             grow(s, i, limit, heat);
+            self.flows.uptake += u64::from(moisture - s.cells[i][1]);
             // Neither fresh litter from wilting nor incoming litter can decay today.
             s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
         }
@@ -237,12 +280,14 @@ impl Terrain {
                 && heat >= 10
                 && trees >= FOREST
                 && draw(s.seed ^ 0xad19, s.day, i).is_multiple_of(540);
-            if spread || spark {
+            if !self.disable_fire && (spread || spark) {
                 ignitions += u32::from(spark);
                 self.next_age[i] = 1;
                 self.next_canopy[i] = trees / 5;
                 let burned = u64::from(grass) + u64::from(s.litter[i]) + u64::from(roof);
-                s.nutrients[i] += (burned * 3 / 4).min(u64::from(CAPACITY - s.nutrients[i])) as u8;
+                let ash = (burned * 3 / 4).min(u64::from(CAPACITY - s.nutrients[i]));
+                self.flows.fire_loss += burned - ash;
+                s.nutrients[i] += ash as u8;
                 s.cells[i][2] = 0;
                 s.litter[i] = 0;
                 continue;
@@ -281,7 +326,7 @@ impl Terrain {
     }
 }
 
-fn exchange(s: &mut EcologySave, i: usize, rain: u32, drainage: u32) {
+fn exchange(s: &mut EcologySave, i: usize, rain: u32, drainage: u32, flows: &mut Flows) {
     // Stochastic rounding from disjoint halves of a draw. No fractions to save.
     let roll = draw(s.seed ^ 0x31ba, s.day, i);
     let nutrients = &mut s.nutrients[i];
@@ -289,9 +334,11 @@ fn exchange(s: &mut EcologySave, i: usize, rain: u32, drainage: u32) {
         && s.litter[i] < u32::from(CAPACITY - *nutrients - s.cells[i][2])
     {
         *nutrients += 1;
+        flows.deposited += 1;
     }
     if (roll >> 16) * 12000 < drainage * u32::from(*nutrients) * 65536 {
         *nutrients -= 1;
+        flows.leached += 1;
     }
 }
 
@@ -380,7 +427,7 @@ mod tests {
         let mut reverse = s.clone();
         let mut other = Terrain::new(&s.cells, 8);
         other.land.reverse();
-        // Expectations from the TypeScript waterDay and soil exchange rules.
+        // Historical water and soil exchange values from the migration baseline.
         for (day, water, litter, out) in [
             (1, [48, 39, 0], [101, 10, 0], [5, 0, 0]),
             (2, [19, 21, 4], [89, 10, 1], [2, 1, 0]),
