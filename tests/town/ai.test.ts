@@ -13,6 +13,7 @@ import {
   TownAIStats,
   TownAIService,
   applyAiDecision,
+  buildChatRequestBody,
   createTownGame,
   describeTownAIConfig,
   extractChatContent,
@@ -83,6 +84,7 @@ function baseConfig(overrides: Partial<TownAIConfig> = {}): TownAIConfig {
     timeoutMs: 1000,
     maxConcurrency: 4,
     temperature: 0.2,
+    reasoningEffort: null,
     ...overrides,
   };
 }
@@ -112,6 +114,7 @@ describe("town AI config", () => {
       timeoutMs: 5000,
       maxConcurrency: 4,
       temperature: 0.2,
+      reasoningEffort: null,
     });
 
     const cfg = parseTownAIConfig({
@@ -123,6 +126,7 @@ describe("town AI config", () => {
       TOWN_AI_TIMEOUT_MS: "900",
       TOWN_AI_MAX_CONCURRENCY: "2",
       TOWN_AI_TEMPERATURE: "0.7",
+      TOWN_AI_REASONING_EFFORT: " none ",
     });
     expect(cfg.enabled).toBe(true);
     expect(cfg.baseUrl).toBe("http://127.0.0.1:11434/v1");
@@ -133,6 +137,7 @@ describe("town AI config", () => {
     expect(cfg.timeoutMs).toBe(900);
     expect(cfg.maxConcurrency).toBe(2);
     expect(cfg.temperature).toBe(0.7);
+    expect(cfg.reasoningEffort).toBe("none");
 
     // Full chat-completions URL is normalized to its base.
     expect(
@@ -159,6 +164,11 @@ describe("town AI config", () => {
     expect(() => parseTownAIConfig({ TOWN_AI_TEMPERATURE: "3" })).toThrow(/TOWN_AI_TEMPERATURE/);
     expect(() => parseTownAIConfig({ TOWN_AI_RESIDENTS: "a,,b" })).toThrow(/TOWN_AI_RESIDENTS/);
     expect(() => parseTownAIConfig({ TOWN_AI_MODEL: "x".repeat(121) })).toThrow(/TOWN_AI_MODEL/);
+    expect(() => parseTownAIConfig({ TOWN_AI_REASONING_EFFORT: "turbo" })).toThrow(
+      /TOWN_AI_REASONING_EFFORT/,
+    );
+    expect(parseTownAIConfig({ TOWN_AI_REASONING_EFFORT: "  " }).reasoningEffort).toBeNull();
+    expect(parseTownAIConfig({ TOWN_AI_REASONING_EFFORT: "HIGH" }).reasoningEffort).toBe("high");
 
     // describeTownAIConfig never includes the API key or URL.
     const described = JSON.stringify(describeTownAIConfig(cfg));
@@ -170,7 +180,88 @@ describe("town AI config", () => {
       model: "local-model",
       apiKeyConfigured: true,
       baseUrlConfigured: true,
+      reasoningEffort: "none",
     });
+  });
+
+  it("builds chat request bodies with optional reasoning_effort and includes it only when set", () => {
+    const cfg = parseTownAIConfig({});
+    const observation = {
+      tick: 0,
+      day: 1,
+      time: "00:00",
+      phase: "night",
+      weather: "clear",
+      weekday: 0,
+      resident: {
+        id: "r01",
+        name: "Test",
+        role: "farmer",
+        ageGroup: "adult",
+        activity: "sleeping",
+        goal: "sleep",
+        placeId: "home-01",
+        indoor: true,
+        homeId: "home-01",
+        workplaceId: "farm-field",
+        needs: { hunger: 80, thirst: 80, energy: 80, social: 70, hygiene: 80 },
+      },
+      preferences: {
+        favoriteSocialPlace: "plaza",
+        favoriteLeisurePlace: "pond",
+        favoriteMealVenue: "home",
+        favoriteWeather: "clear",
+        trait: "homebody",
+        friends: [],
+        emotionalSensitivity: 1,
+      },
+      emotions: { fear: 10, joy: 50, anger: 10, sadness: 10, disgust: 10, dominant: "joy" },
+      temperament: { fearfulness: 0.5, sociability: 0.5, diligence: 0.5, curiosity: 0.5, metabolism: 0.5 },
+      position: { x: 0, y: 0 },
+      nearbyResidents: [],
+      validPlaces: [],
+    } as any;
+    const without = buildChatRequestBody(cfg, observation) as unknown as Record<string, unknown>;
+    expect(without).not.toHaveProperty("reasoning_effort");
+    const withEffort = parseTownAIConfig({ TOWN_AI_REASONING_EFFORT: "none" });
+    const body = buildChatRequestBody(withEffort, observation) as unknown as Record<string, unknown>;
+    expect(body.reasoning_effort).toBe("none");
+    // Stable per-resident session header across repeated requests.
+    const cfgSession = parseTownAIConfig({
+      TOWN_AI_BASE_URL: "http://mock.local/v1",
+      TOWN_AI_RESIDENTS: "r01",
+      TOWN_AI_MAX_CONCURRENCY: "1",
+    });
+    const sentHeaders: Array<Record<string, string>> = [];
+    const fetchImpl: FetchLike = async (_url, init) => {
+      sentHeaders.push({ ...init.headers });
+      return okResponse('{"action":"wait","target":null,"reason":"rest"}');
+    };
+    const { world } = makeWorld({ residentCount: 4 });
+    const service = new TownAIService({
+      config: cfgSession,
+      world,
+      worldId: "sess",
+      fetchImpl,
+      autoSchedule: false,
+      directiveTtlTicks: 10,
+    });
+    service.start();
+    service.poll();
+    service.poll();
+    const second = service.poll();
+    void second;
+    // Two polls in flight for the same resident are skipped by inFlight; poll again after idle.
+    return (async () => {
+      await service.whenIdle();
+      service.poll();
+      await service.whenIdle();
+      await service.stop();
+      expect(sentHeaders.length).toBeGreaterThanOrEqual(2);
+      expect(sentHeaders[0]!["user-agent"]).toBe("persistent-world-server/0.1");
+      expect(sentHeaders[0]!["x-opencode-session"]).toBe("town-sess-r01");
+      expect(sentHeaders[1]!["x-opencode-session"]).toBe("town-sess-r01");
+    })();
   });
 
   it("resolves resident selection by id or name (case-insensitive) and reports unknown entries", () => {
@@ -375,6 +466,8 @@ describe("TownAIService", () => {
       expect(call.init.method).toBe("POST");
       expect(call.init.headers.authorization).toBe("Bearer sk-secret-key-123");
       expect(call.init.headers["content-type"]).toBe("application/json");
+      expect(call.init.headers["user-agent"]).toBe("persistent-world-server/0.1");
+      expect(call.init.headers["x-opencode-session"]).toMatch(/^town-ai-success-r\d+$/);
       const body = JSON.parse(call.init.body) as {
         model: string;
         messages: Array<{ role: string; content: string }>;
@@ -410,6 +503,15 @@ describe("TownAIService", () => {
         expect(observation.emotions[key]).toBeLessThanOrEqual(100);
       }
       expect(typeof observation.emotions.dominant).toBe("string");
+      for (const locus of ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"]) {
+        expect(typeof observation.temperament[locus]).toBe("number");
+        expect(observation.temperament[locus]).toBeGreaterThanOrEqual(0);
+        expect(observation.temperament[locus]).toBeLessThanOrEqual(1);
+      }
+      expect(call.init.headers["x-opencode-session"]).toBe(
+        `town-ai-success-${observation.resident.id}`,
+      );
+      expect(body).not.toHaveProperty("reasoning_effort");
       expect(body.messages[0]!.content.toLowerCase()).toContain("preferences");
       expect(body.messages[0]!.content.toLowerCase()).toContain("emotions");
     }

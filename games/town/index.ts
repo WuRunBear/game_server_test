@@ -19,6 +19,7 @@ import {
   ALL_TOWN_COMPONENTS,
   TownAIStats,
   TownClock,
+  TownForage,
   TownRuntime,
   TownStats,
   TownWeather,
@@ -41,6 +42,7 @@ import {
   MAX_RESIDENT_COUNT,
   MAX_WILDLIFE_COUNT,
   TOWN_ENV,
+  TOWN_MUTATION_RATE,
 } from "./config.js";
 import {
   buildTownMapPayload,
@@ -60,6 +62,7 @@ import {
 import { createTownSystems } from "./systems.js";
 import { createTownCommands } from "./commands.js";
 import { advanceTownOffline } from "./offline.js";
+import { createInitialForage } from "./lifecycle.js";
 import type { System } from "../../src/game/definition.js";
 
 export * from "./random.js";
@@ -72,6 +75,8 @@ export * from "./behavior-tree.js";
 export * from "./helpers.js";
 export * from "./preferences.js";
 export * from "./emotions.js";
+export * from "./genetics.js";
+export * from "./lifecycle.js";
 export * from "./planner.js";
 export * from "./brains.js";
 export * from "./systems.js";
@@ -84,6 +89,8 @@ export interface TownGameOptions {
   residentCount?: number;
   wildlifeCount?: number;
   domesticCount?: number;
+  /** Per-allele mutation probability 0..1 (defaults to TOWN_MUTATION_RATE/0.05). */
+  mutationRate?: number;
 }
 
 export interface ResolvedTownGameOptions {
@@ -91,11 +98,19 @@ export interface ResolvedTownGameOptions {
   residentCount: number;
   wildlifeCount: number;
   domesticCount: number;
+  mutationRate: number;
 }
 
 function validateCount(name: string, value: number, min: number, max: number): number {
   if (!Number.isSafeInteger(value) || value < min || value > max) {
     throw new Error(`Invalid town ${name}: ${String(value)} (expected an integer in ${min}..${max})`);
+  }
+  return value;
+}
+
+function validateMutationRate(value: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`Invalid town mutationRate: ${String(value)} (expected a number in 0..1)`);
   }
   return value;
 }
@@ -125,6 +140,7 @@ export function resolveTownGameOptions(options: TownGameOptions = {}): ResolvedT
       0,
       MAX_DOMESTIC_COUNT,
     ),
+    mutationRate: validateMutationRate(options.mutationRate ?? TOWN_ENV.mutationRate),
   };
 }
 
@@ -135,11 +151,16 @@ export function resolveTownGameOptions(options: TownGameOptions = {}): ResolvedT
 export function createTownGame(options: TownGameOptions = {}): GameDefinition {
   const resolved = resolveTownGameOptions(options);
   const map: TownMap = generateTownMap(resolved.seed);
-  const sim = createTownSim(resolved.seed, map, {
-    residents: resolved.residentCount,
-    wildlife: resolved.wildlifeCount,
-    domestic: resolved.domesticCount,
-  });
+  const sim = createTownSim(
+    resolved.seed,
+    map,
+    {
+      residents: resolved.residentCount,
+      wildlife: resolved.wildlifeCount,
+      domestic: resolved.domesticCount,
+    },
+    resolved.mutationRate,
+  );
   const residentPlans: ResidentPlan[] = planResidents(sim, resolved.residentCount);
   const animalPlans: AnimalPlan[] = planAnimals(sim, residentPlans);
   const initialStats = defaultTownStats({
@@ -186,6 +207,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
         components: [
           [TownClock, clockForTick(0)],
           [TownWeather, { kind: weatherForTick(0, sim.seed) }],
+          [TownForage, createInitialForage(sim.map)],
           [TownStats, { ...initialStats }],
           [
             TownAIStats,
@@ -205,7 +227,6 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
             {
               eventBudget: MAX_TOWN_EVENTS_PER_TICK,
               lastEventTick: {},
-              lastRestockDay: 1,
             },
           ],
         ],
@@ -269,6 +290,7 @@ export const TOWN_DEFAULTS = {
   residentCount: DEFAULT_RESIDENT_COUNT,
   wildlifeCount: DEFAULT_WILDLIFE_COUNT,
   domesticCount: DEFAULT_DOMESTIC_COUNT,
+  mutationRate: TOWN_MUTATION_RATE,
 } as const;
 
 /** Default area-of-interest radius for town (covers the whole 128x128 map from any point; max distance < 180). */

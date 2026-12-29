@@ -15,6 +15,11 @@ import type {
   AnimalBiomePreference,
   AnimalRestPreference,
   AnimalSpecies,
+  AnimalGeneLocus,
+  ResidentGeneLocus,
+  AnimalSex,
+  DiploidPair,
+  ForageBiome,
   BrainMode,
   GoalCode,
   MealVenue,
@@ -137,6 +142,69 @@ export interface AnimalPreferencesComponent {
   emotionalSensitivity: number;
 }
 
+export type AnimalGenomeLoci = Record<AnimalGeneLocus, DiploidPair>;
+export type ResidentGenomeLoci = Record<ResidentGeneLocus, DiploidPair>;
+
+/** Persisted, replicated diploid genome for every animal (all 11 species). */
+export interface AnimalGenomeComponent {
+  species: AnimalSpecies;
+  /** Founders are generation 0; offspring are max(parent generations) + 1. */
+  generation: number;
+  /** Maternal lineage id inherited from the mother; founders get deterministic ids. */
+  lineageId: string;
+  /** [motherEntityId, fatherEntityId] or null for founders (immutable). */
+  parentIds: [number | null, number | null];
+  birthTick: number;
+  loci: AnimalGenomeLoci;
+}
+
+/** Saved paternal genetic material for a pregnancy (survives father death/restore). */
+export interface AnimalPregnancyComponent {
+  dueTick: number;
+  conceivedTick: number;
+  sireId: number | null;
+  sireGeneration: number;
+  sireLoci: AnimalGenomeLoci;
+  litterSize: number;
+}
+
+/** Persisted, replicated animal lifecycle/vitals state. */
+export interface AnimalLifecycleComponent {
+  sex: AnimalSex;
+  ageTicks: number;
+  maturityTicks: number;
+  lifespanTicks: number;
+  /** 0..100 satiety (forage/hunt/pet feeding restores; metabolism drains). */
+  satiety: number;
+  /** Mating cooldown; females also cannot conceive while pregnant. */
+  reproductionCooldownUntilTick: number;
+  pregnancy: AnimalPregnancyComponent | null;
+  /** Consecutive ticks at zero satiety (death at STARVATION_DEATH_TICKS). */
+  starveTicks: number;
+  /** Last day the household provisioned a pet (dog/cat). */
+  lastFedDay: number;
+}
+
+/** Persisted, replicated heritable temperament genome for residents (future human generations). */
+export interface ResidentGenomeComponent {
+  generation: number;
+  lineageId: string;
+  parentIds: [number | null, number | null];
+  birthTick: number;
+  loci: ResidentGenomeLoci;
+}
+
+export interface ForagePoolComponent {
+  biomass: number;
+  capacity: number;
+}
+
+/** Persisted global forage/ecology pools per biome. */
+export interface TownForageComponent {
+  lastRegrowthDay: number;
+  biomes: Record<ForageBiome, ForagePoolComponent>;
+}
+
 /** Shared basic-emotion state for every creature (residents and animals), integers 0..100. */
 export interface EmotionsComponent {
   fear: number;
@@ -184,6 +252,13 @@ export interface TownStatsComponent {
   hunts: number;
   socialEncounters: number;
   meals: number;
+  births: number;
+  /** Non-predation deaths (starvation + old age). */
+  naturalDeaths: number;
+  starvationDeaths: number;
+  oldAgeDeaths: number;
+  /** Highest generation currently/past born (founders = 0). */
+  maxGeneration: number;
 }
 
 export interface TownAIStatsComponent {
@@ -202,8 +277,6 @@ export interface TownRuntimeComponent {
   eventBudget: number;
   /** Last tick each event kind was emitted (per-kind cooldowns). */
   lastEventTick: Record<string, number>;
-  /** Day for which daily animal restocking was last processed. */
-  lastRestockDay: number;
 }
 
 export const ResidentInfo = defineComponent<ResidentInfoComponent>("ResidentInfo", {
@@ -266,6 +339,26 @@ export const AnimalPreferences = defineComponent<AnimalPreferencesComponent>(
   { replicated: true, persist: true },
 );
 
+export const AnimalGenome = defineComponent<AnimalGenomeComponent>("AnimalGenome", {
+  replicated: true,
+  persist: true,
+});
+
+export const AnimalLifecycle = defineComponent<AnimalLifecycleComponent>("AnimalLifecycle", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentGenome = defineComponent<ResidentGenomeComponent>("ResidentGenome", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownForage = defineComponent<TownForageComponent>("TownForage", {
+  replicated: true,
+  persist: true,
+});
+
 export const AnimalMotion = defineComponent<AnimalMotionComponent>("AnimalMotion", {
   replicated: false,
   persist: false,
@@ -309,7 +402,11 @@ export const ALL_TOWN_COMPONENTS = [
   AnimalInfo,
   AnimalState,
   AnimalPreferences,
+  AnimalGenome,
+  AnimalLifecycle,
   AnimalMotion,
+  ResidentGenome,
+  TownForage,
   Emotions,
   TownClock,
   TownWeather,

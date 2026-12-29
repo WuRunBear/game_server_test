@@ -33,10 +33,17 @@ import {
   type WeatherKind,
 } from "./content.js";
 import type {
+  AnimalGenomeComponent,
   AnimalPreferencesComponent,
   EmotionsComponent,
+  ResidentGenomeComponent,
   ResidentPreferencesComponent,
 } from "./components.js";
+import {
+  animalPhenotype,
+  expressResidentGenome,
+  founderResidentGenome,
+} from "./genetics.js";
 import {
   BUILDING_SPECS,
   TILE_DEEP_FOREST,
@@ -84,33 +91,145 @@ function pickMealVenue(roll: number): MealVenue {
   return "bakery";
 }
 
+const NEW_OUTDOOR_LEISURE_PLACES: ReadonlySet<string> = new Set([
+  "great-woods",
+  "old-oak",
+  "marsh",
+  "wildflower-meadow",
+  "hilltop",
+  "pond",
+  "orchard",
+  "fishery",
+  "north-meadow",
+  "south-grove",
+]);
+
+function pickWeightedPool(
+  pool: readonly string[],
+  weights: ReadonlyMap<string, number>,
+  roll: number,
+): string {
+  let total = 0;
+  for (const item of pool) total += Math.max(0.05, weights.get(item) ?? 0.5);
+  let threshold = clamp(roll, 0, 0.999999) * total;
+  for (const item of pool) {
+    threshold -= Math.max(0.05, weights.get(item) ?? 0.5);
+    if (threshold < 0) return item;
+  }
+  return pool[pool.length - 1]!;
+}
+
+function pickTraitFromGenome(
+  seed: number,
+  index: number,
+  h: number,
+  temperament: ReturnType<typeof expressResidentGenome>,
+): ResidentTrait {
+  const weights: Record<ResidentTrait, number> = {
+    socialite: 0.65 + 2.0 * temperament.sociability,
+    homebody: 0.65 + 1.6 * (1 - temperament.sociability) + 0.4 * (1 - temperament.curiosity),
+    outdoorsy: 0.65 + 1.8 * temperament.curiosity,
+    diligent: 0.65 + 1.8 * temperament.diligence,
+  };
+  let total = 0;
+  for (const trait of RESIDENT_TRAITS) total += weights[trait];
+  let threshold = ((hash32(seed, index, h, 205) >>> 0) / 4294967296) * total;
+  for (const trait of RESIDENT_TRAITS) {
+    threshold -= weights[trait];
+    if (threshold < 0) return trait;
+  }
+  return RESIDENT_TRAITS[RESIDENT_TRAITS.length - 1]!;
+}
+
+function pickWeatherFromGenome(
+  seed: number,
+  index: number,
+  h: number,
+  fearfulness: number,
+): WeatherKind {
+  const weights: Record<WeatherKind, number> = {
+    clear: 0.38 * (0.9 + 0.35 * fearfulness),
+    overcast: 0.24 * (0.9 + 0.25 * fearfulness),
+    rain: 0.22 * (0.9 + 0.35 * (1 - fearfulness)),
+    storm: 0.16 * (0.9 + 0.45 * (1 - fearfulness)),
+  };
+  let total = 0;
+  for (const kind of WEATHER_KINDS) total += weights[kind];
+  let threshold = ((hash32(seed, index, h, 204) >>> 0) / 4294967296) * total;
+  for (const kind of WEATHER_KINDS) {
+    threshold -= weights[kind];
+    if (threshold < 0) return kind;
+  }
+  return "clear";
+}
+
 export function buildResidentPreferences(
   seed: number,
   index: number,
   info: { id: string; household: number },
   allResidents: ReadonlyArray<{ id: string; household: number }>,
+  genomeOverride?: ResidentGenomeComponent,
 ): ResidentPreferencesComponent {
   const h = hashString(info.id);
-  const favoriteSocialPlace =
-    RESIDENT_SOCIAL_PLACE_POOL[hash32(seed, index, h, 201) % RESIDENT_SOCIAL_PLACE_POOL.length]!;
-  const favoriteLeisurePlace =
-    RESIDENT_LEISURE_PLACE_POOL[hash32(seed, index, h, 202) % RESIDENT_LEISURE_PLACE_POOL.length]!;
-  const favoriteMealVenue = pickMealVenue((hash32(seed, index, h, 203) % 100) / 100);
-  const favoriteWeather = pickWeightedWeather((hash32(seed, index, h, 204) % 1000) / 1000);
-  const trait = RESIDENT_TRAITS[hash32(seed, index, h, 205) % RESIDENT_TRAITS.length]!;
-  const emotionalSensitivity = Math.round(
-    (0.65 + (hash32(seed, index, h, 206) % 71) / 100) * 100,
-  ) / 100;
+  const genome = genomeOverride ?? founderResidentGenome(seed, index, info);
+  const temperament = expressResidentGenome(genome);
+  const soc = temperament.sociability;
+  const curiosity = temperament.curiosity;
 
-  // 2-4 directed friends: at least one same-household member when possible,
-  // then deterministic stride picks over the other residents.
+  // Sociability/curiosity bias venue sets while keeping every option possible.
+  const socialWeights = new Map<string, number>();
+  for (const place of RESIDENT_SOCIAL_PLACE_POOL) {
+    let weight = 0.55;
+    if (place === "home") weight = 0.55 + 1.3 * (1 - soc);
+    else if (place === "library") weight = 0.55 + 0.7 * (1 - soc) + 0.25 * temperament.diligence;
+    else if (place === "tavern" || place === "plaza" || place === "market") {
+      weight = 0.55 + 1.5 * soc;
+    } else if (place === "pond" || place === "orchard") {
+      weight = 0.65 + 0.9 * curiosity;
+    }
+    socialWeights.set(place, weight);
+  }
+  const favoriteSocialPlace = pickWeightedPool(
+    RESIDENT_SOCIAL_PLACE_POOL,
+    socialWeights,
+    (hash32(seed, index, h, 201) >>> 0) / 4294967296,
+  );
+
+  const leisureWeights = new Map<string, number>();
+  for (const place of RESIDENT_LEISURE_PLACE_POOL) {
+    const indoor = place === "home" || place === "library" || place === "tavern" || place === "market";
+    let weight = indoor
+      ? 0.55 + 1.15 * (1 - curiosity) + (place === "library" ? 0.35 * temperament.diligence : 0)
+      : 0.55 + 1.5 * curiosity;
+    if (NEW_OUTDOOR_LEISURE_PLACES.has(place)) weight += 0.35 + 0.85 * curiosity;
+    if (place === "plaza") weight += 0.25 + 0.45 * soc;
+    if (place === "home") weight += 0.35 * (1 - soc);
+    leisureWeights.set(place, weight);
+  }
+  const favoriteLeisurePlace = pickWeightedPool(
+    RESIDENT_LEISURE_PLACE_POOL,
+    leisureWeights,
+    (hash32(seed, index, h, 202) >>> 0) / 4294967296,
+  );
+  const favoriteMealVenue = pickMealVenue((hash32(seed, index, h, 203) % 100) / 100);
+  const favoriteWeather = pickWeatherFromGenome(seed, index, h, temperament.fearfulness);
+  const trait = pickTraitFromGenome(seed, index, h, temperament);
+  const noise = (hash32(seed, index, h, 206) % 101) / 100;
+  const emotionalSensitivity =
+    Math.round(
+      clamp(0.65 + 0.55 * temperament.fearfulness + 0.15 * noise, 0.65, 1.35) * 100,
+    ) / 100;
+
+  // 2-4 directed friends: sociability raises the desired circle; at least one
+  // same-household member when possible, then deterministic stride picks.
   const friends: string[] = [];
-  const want = Math.min(Math.max(0, allResidents.length - 1), 2 + (hash32(seed, index, h, 207) % 3));
+  const desiredRaw = Math.round(2 + soc * 2 + (((hash32(seed, index, h, 207) % 100) / 100) - 0.5) * 0.8);
+  const want = Math.min(Math.max(0, allResidents.length - 1), clamp(desiredRaw, 2, 4));
   if (want > 0) {
     const sameHousehold = allResidents.find(
       (r) => r.id !== info.id && r.household === info.household,
     );
-    if (sameHousehold !== undefined && hash32(seed, index, h, 208) % 100 < 70) {
+    if (sameHousehold !== undefined && hash32(seed, index, h, 208) % 100 < 45 + soc * 45) {
       friends.push(sameHousehold.id);
     }
     const start = hash32(seed, index, h, 210) % allResidents.length;
@@ -430,6 +549,8 @@ export interface AnimalScoreContext {
   sameSpecies: ReadonlyArray<{ x: number; y: number; sameBuddy: boolean }>;
   /** Small deterministic tie-breaking jitter in [0, 2). */
   jitter?: number;
+  /** Optional heritable genome; sociability phenotype blends with preferences. */
+  genome?: AnimalGenomeComponent;
 }
 
 function tilePoint(map: TownMap, tile: number): { x: number; y: number } {
@@ -478,7 +599,16 @@ export function scoreAnimalDestination(
   let nearestBuddy = nearestBuddySq === Infinity ? Infinity : Math.sqrt(nearestBuddySq);
   const nearestSame = nearestSameSq === Infinity ? Infinity : Math.sqrt(nearestSameSq);
   if (nearestBuddy === Infinity) nearestBuddy = nearestSame;
-  const sociability = prefs.sociability;
+  const sociability =
+    ctx.genome !== undefined
+      ? clamp(
+          Math.round(
+            prefs.sociability * 0.4 + animalPhenotype(ctx.genome, "sociability") * 100 * 0.6,
+          ),
+          0,
+          100,
+        )
+      : prefs.sociability;
   if (sociability >= 50 && Number.isFinite(nearestBuddy)) {
     const groupBonus = (sociability / 100) * Math.max(0, 26 - nearestBuddy * 2.2);
     score += groupBonus;

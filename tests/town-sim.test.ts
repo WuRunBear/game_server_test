@@ -259,9 +259,34 @@ describe("town-sim headless simulation lab", () => {
     // 1 world + 10 residents + live animals + 1 observer visitor.
     expect(summary.residents).toBe(10);
     expect(summary.animals.total).toBe(summary.animals.wildlife + summary.animals.domestic);
-    expect(summary.animals.wildlife).toBeLessThanOrEqual(10);
-    expect(summary.animals.domestic).toBeLessThanOrEqual(8);
-    expect(summary.animals.total).toBeLessThanOrEqual(18);
+    // Natural births can grow the population up to the hard safety cap (1.35x initial).
+    const animalCap = Math.max(20, Math.round((10 + 8) * 1.35));
+    expect(summary.animals.wildlife).toBeGreaterThanOrEqual(0);
+    expect(summary.animals.domestic).toBeGreaterThanOrEqual(0);
+    expect(summary.animals.total).toBeLessThanOrEqual(animalCap);
+    expect(summary.animals.ageClasses.juvenile + summary.animals.ageClasses.adult + summary.animals.ageClasses.elder).toBe(
+      summary.animals.total,
+    );
+    expect(summary.animals.generations.min).toBeLessThanOrEqual(summary.animals.generations.max);
+    expect(summary.animals.generations.mean).toBeGreaterThanOrEqual(summary.animals.generations.min);
+    expect(summary.animals.generations.mean).toBeLessThanOrEqual(summary.animals.generations.max);
+    for (const locus of ["speed", "fearfulness", "sociability", "metabolism", "foraging", "fertility", "longevity", "size", "coat"]) {
+      const stat = summary.animals.phenotypes.overall[locus as keyof typeof summary.animals.phenotypes.overall];
+      expect(stat.avg).toBeGreaterThanOrEqual(0);
+      expect(stat.avg).toBeLessThanOrEqual(1);
+      expect(stat.min).toBeLessThanOrEqual(stat.avg);
+      expect(stat.max).toBeGreaterThanOrEqual(stat.avg);
+    }
+    expect(summary.forage.totalBiomass).toBeGreaterThanOrEqual(0);
+    expect(summary.forage.totalCapacity).toBeGreaterThan(0);
+    expect(summary.forage.totalBiomass).toBeLessThanOrEqual(summary.forage.totalCapacity + 0.01);
+    expect(Object.keys(summary.forage.pools)).toHaveLength(9);
+    for (const locus of ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"] as const) {
+      expect(summary.residentTemperament.avg[locus]).toBeGreaterThanOrEqual(0);
+      expect(summary.residentTemperament.avg[locus]).toBeLessThanOrEqual(1);
+      expect(summary.residentTemperament.min[locus]).toBeLessThanOrEqual(summary.residentTemperament.avg[locus]);
+      expect(summary.residentTemperament.max[locus]).toBeGreaterThanOrEqual(summary.residentTemperament.avg[locus]);
+    }
     expect(summary.entityTotal).toBe(1 + 10 + 1 + summary.animals.total);
     expect(summary.entitiesByKind.resident).toBe(10);
     expect(summary.entitiesByKind.world).toBe(1);
@@ -275,7 +300,7 @@ describe("town-sim headless simulation lab", () => {
       expect(summary.animals.domesticBySpecies).toHaveProperty(species);
     }
     expect(summary.animalsMinMax.minTotal).toBeLessThanOrEqual(summary.animalsMinMax.maxTotal);
-    expect(summary.animalsMinMax.maxTotal).toBeLessThanOrEqual(18);
+    expect(summary.animalsMinMax.maxTotal).toBeLessThanOrEqual(animalCap);
 
     // Observer join was verified and map/content events were captured.
     expect(summary.observer.participantKey).toBe("town-sim-observer");
@@ -340,6 +365,15 @@ describe("town-sim headless simulation lab", () => {
     expect(day.stats.residents).toBe(10);
     expect(day.stats.meals).toBeGreaterThan(0);
     expect(day.stats.socialEncounters).toBeGreaterThan(0);
+    expect(day.stats.births).toBeGreaterThanOrEqual(0);
+    expect(day.stats.naturalDeaths).toBeGreaterThanOrEqual(0);
+    expect(day.stats.starvationDeaths + day.stats.oldAgeDeaths).toBeLessThanOrEqual(day.stats.naturalDeaths);
+    expect(day.forage.totalCapacity).toBeGreaterThan(0);
+    expect(day.residentTemperament.avg.fearfulness).toBeGreaterThanOrEqual(0);
+    expect(day.animals.generations.counts).toBeDefined();
+    expect(day.animals.ageClasses.juvenile + day.animals.ageClasses.adult + day.animals.ageClasses.elder).toBe(
+      day.animals.total,
+    );
     expect(day.animals.total).toBe(summary.animals.total);
     expect(day.snapshotBytes).toBe(summary.snapshotBytes);
     expect(day.entityTotal).toBe(day.animals.total + 10 + 1 + 1);
@@ -370,6 +404,9 @@ describe("town-sim headless simulation lab", () => {
     expect(summary.invariants.residentCountMismatch).toBe(0);
     expect(summary.invariants.speciesOverBase).toBe(0);
     expect(summary.invariants.animalCountOverBase).toBe(0);
+    expect(summary.invariants.invalidGenomes).toBe(0);
+    expect(summary.invariants.invalidLifecycles).toBe(0);
+    expect(summary.invariants.invalidForage).toBe(0);
     expect(summary.activitiesSeen).toEqual(
       expect.arrayContaining(["sleeping", "eating", "working", "commuting", "socializing"]),
     );
@@ -440,6 +477,13 @@ describe("town-sim headless simulation lab", () => {
       expect(sample.needsAvg.hunger).toBeLessThanOrEqual(100);
       expect(sample.brainCounts.bt + sample.brainCounts.ai).toBe(10);
       expect(sample.msPerTick).toBeGreaterThanOrEqual(0);
+      expect(sample.forage.totalBiomass).toBeGreaterThanOrEqual(0);
+      expect(sample.residentTemperamentAvg.fearfulness).toBeGreaterThanOrEqual(0);
+      expect(sample.animalCounts.ageClasses.juvenile + sample.animalCounts.ageClasses.adult + sample.animalCounts.ageClasses.elder).toBe(
+        sample.animalCounts.total,
+      );
+      expect(sample.animalCounts.generations.max).toBeGreaterThanOrEqual(0);
+      expect(sample.animalCounts.phenotypes.overall.foraging.avg).toBeGreaterThanOrEqual(0);
       for (const resident of sample.residents) {
         expect(typeof resident.id).toBe("string");
         expect(typeof resident.name).toBe("string");
@@ -491,7 +535,14 @@ describe("town-sim headless simulation lab", () => {
     expect(summaryText).toContain("--- summary ---");
     expect(summaryText).toContain(`trace: ${traceA} samples=21`);
     expect(summaryText).toContain("emotions (final avg/min/max):");
+    expect(summaryText).toContain("forage: biomass=");
+    expect(summaryText).toContain("animal generations:");
+    expect(summaryText).toContain("animal ages:");
+    expect(summaryText).toContain("phenotypes (avg):");
+    expect(summaryText).toContain("temperament (avg):");
     expect(formatDayLine(day)).toContain("emotions(obs avg)");
+    expect(formatDayLine(day)).toContain("ages[");
+    expect(formatDayLine(day)).toContain("forage=");
   }, 20000);
 
   it("writes a final sample when sampleEvery does not divide the day and supports zero animals", () => {
@@ -511,6 +562,9 @@ describe("town-sim headless simulation lab", () => {
     expect(summary.animals.total).toBe(0);
     expect(summary.animals.wildlife).toBe(0);
     expect(summary.animals.domestic).toBe(0);
+    expect(summary.animals.ageClasses).toEqual({ juvenile: 0, adult: 0, elder: 0 });
+    expect(summary.animals.generations.max).toBe(0);
+    expect(summary.forage.totalBiomass).toBeGreaterThan(0);
     expect(summary.entityTotal).toBe(1 + 4 + 1);
     expect(summary.invariants.ok).toBe(true);
     expect(result.dayMetrics[0]!.observations).toBe(4); // tick 0, 1000, 2000, day-end 2400

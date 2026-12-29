@@ -157,9 +157,15 @@ describe("town animals", () => {
       }
     }
     const stats = world.getComponent(worldEid, TownStats)!;
-    expect(stats.wildlife + stats.domestic).toBeLessThanOrEqual(160);
-    expect(stats.wildlife).toBeGreaterThan(70);
-    expect(stats.domestic).toBeGreaterThan(50);
+    const liveAnimals = (world.query(AnimalInfo) as number[]).length;
+    expect(stats.wildlife + stats.domestic).toBe(liveAnimals);
+    // Natural reproduction can grow the population up to the hard safety cap (1.35x initial).
+    expect(stats.wildlife + stats.domestic).toBeGreaterThanOrEqual(140);
+    expect(stats.wildlife + stats.domestic).toBeLessThanOrEqual(
+      Math.max(20, Math.round((100 + 60) * 1.35)),
+    );
+    expect(stats.wildlife).toBeGreaterThan(60);
+    expect(stats.domestic).toBeGreaterThan(45);
   });
 
   it("hunts prey with fox/wolf events, updates stats and keeps population stable over two days", () => {
@@ -183,56 +189,52 @@ describe("town animals", () => {
     const liveAfter = (world.query(AnimalInfo) as number[]).length;
     expect(liveAfter).toBe(initialTotal - stats.hunts);
 
-    // Continue through day 1 into day 2: restocking keeps species from vanishing.
+    // Continue through day 1 into day 2: natural births/deaths drive turnover
+    // (no magical restock), while every species persists.
     for (let t = 101; t <= 2400 * 2 + 5; t += 1) server.step();
     const counts = speciesCounts(world);
     let total = 0;
     for (const species of Object.keys(SPECIES_DEFS)) {
-      const base = SPECIES_DEFS[species as keyof typeof SPECIES_DEFS].baseCount;
-      expect(counts[species] ?? 0, `${species} population`).toBeGreaterThanOrEqual(
-        Math.floor(base * 0.5),
-      );
+      expect(counts[species] ?? 0, `${species} population`).toBeGreaterThan(0);
       total += counts[species] ?? 0;
     }
     expect(total).toBeGreaterThanOrEqual(135);
     const statsEnd = world.getComponent(worldEid, TownStats)!;
+    expect(statsEnd.births).toBeGreaterThan(0);
     expect(statsEnd.wildlife + statsEnd.domestic).toBe(total);
+    expect(statsEnd.wildlife + statsEnd.domestic).toBeLessThanOrEqual(
+      Math.max(20, Math.round((100 + 60) * 1.35)),
+    );
     server.step();
-    // No runaway growth: one more day never exceeds base totals by much.
-    expect(total).toBeLessThanOrEqual(165);
-  });
+    // No runaway growth: stays bounded by the hard population cap.
+    expect(total).toBeLessThanOrEqual(Math.max(20, Math.round((100 + 60) * 1.35)));
+  }, 30000);
 
-  it("restocks missing animals once per day up to the base counts and emits a bounded event", () => {
+  it("removes magical restock: destroyed animals are not respawned, natural births still occur", () => {
     const { server, world, worldEid, events } = makeServer(
       { residentCount: 4, wildlifeCount: 100, domesticCount: 60 },
       true,
     );
-    const rabbits: number[] = [];
     const chickens: number[] = [];
     for (const eid of world.query(AnimalInfo) as number[]) {
       const info = world.getComponent(eid, AnimalInfo)!;
-      if (info.species === "rabbit") rabbits.push(eid);
       if (info.species === "chicken") chickens.push(eid);
     }
-    for (const eid of rabbits.slice(0, 3)) world.destroyEntity(eid);
-    for (const eid of chickens.slice(0, 2)) world.destroyEntity(eid);
-    // Advance into day 2 (tick 2400 boundary); runtime lastRestockDay = 1.
-    world.setTick(2399);
-    server.step(); // tick 2400 -> day 2, restock happens in animalSystem
-    server.step(); // tick 2401
+    expect(chickens.length).toBeGreaterThan(0);
+    for (const eid of chickens) world.destroyEntity(eid);
+    // Advance through two day boundaries; no restock event or chicken reappears.
+    world.setTick(2390);
+    server.step();
+    server.step();
+    for (let i = 0; i < 200; i += 1) server.step();
     const counts = speciesCounts(world);
-    expect(counts.rabbit).toBe(34 - 3 + 2); // capped at 2 wild/day
-    expect(counts.chicken).toBe(12); // 10 + 2 (capped at base)
-    const restockEvents = events.filter((e) => e.name === "town-event" && e.payload?.kind === "restock");
-    expect(restockEvents).toHaveLength(1);
-    expect(restockEvents[0]!.payload.count).toBe(4);
-    // Step further on the same day: no extra restock burst (hunts may still reduce counts).
-    for (let i = 0; i < 30; i += 1) server.step();
-    expect(speciesCounts(world).chicken).toBeLessThanOrEqual(12);
-    expect(speciesCounts(world).rabbit).toBeLessThanOrEqual(33);
-    expect(events.filter((e) => e.name === "town-event" && e.payload?.kind === "restock")).toHaveLength(1);
-    // Stats reflect actual live counts after restock.
+    expect(counts.chicken ?? 0).toBe(0);
+    expect(events.filter((e) => e.name === "town-event" && e.payload?.kind === "restock")).toHaveLength(0);
     const stats = world.getComponent(worldEid, TownStats)!;
+    expect(stats.births).toBeGreaterThan(0);
+    expect(stats.naturalDeaths).toBeGreaterThanOrEqual(0);
+    expect(stats.starvationDeaths + stats.oldAgeDeaths).toBeLessThanOrEqual(stats.naturalDeaths);
+    // Stats reflect actual live counts after births/deaths.
     let wild = 0;
     let domestic = 0;
     for (const eid of world.query(AnimalInfo) as number[]) {

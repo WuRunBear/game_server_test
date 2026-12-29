@@ -3,7 +3,7 @@
  *
  * 1. `clockSystem`      — TownClock / TownWeather / day / phase / weather events
  * 2. `residentSystem`   — needs, behavior tree or AI directive, movement, social
- * 3. `animalSystem`     — wildlife/domestic behavior, hunting/fleeing, restock
+ * 3. `animalSystem`     — wildlife/domestic behavior, hunting/fleeing, lifecycle, forage regrowth
  * 4. `visitorSystem`    — participant visitor movement with collision
  *
  * Tick-based determinism: all rates/steps are per logical tick, independent of
@@ -15,18 +15,24 @@ import type { GameContext, System } from "../../src/game/definition.js";
 import {
   AnimalInfo,
   AnimalPreferences,
+  AnimalGenome,
+  AnimalLifecycle,
   AnimalState,
   Emotions,
   ResidentDirective,
+  ResidentGenome,
   ResidentInfo,
   ResidentNeeds,
   ResidentPreferences,
   ResidentState,
   TownClock,
+  TownForage,
   TownStats,
   TownWeather,
   VisitorIntent,
+  type AnimalGenomeComponent,
   type AnimalInfoComponent,
+  type AnimalLifecycleComponent,
   type AnimalMotionComponent,
   type AnimalPreferencesComponent,
   type AnimalStateComponent,
@@ -36,6 +42,7 @@ import {
   type ResidentNeedsComponent,
   type ResidentPreferencesComponent,
   type ResidentStateComponent,
+  type TownForageComponent,
   type TownRuntimeComponent,
 } from "./components.js";
 import {
@@ -56,8 +63,6 @@ import {
   RESIDENT_JOY_BOOST_THRESHOLD,
   RESIDENT_STEP,
   RESTING_ENERGY_BONUS,
-  RESTOCK_MAX_DOMESTIC_PER_DAY,
-  RESTOCK_MAX_WILD_PER_DAY,
   SLEEP_RATES,
   SOCIALIZING_SOCIAL_BONUS,
   SOCIAL_COMPANY_BONUS,
@@ -83,7 +88,10 @@ import {
   clearDestination,
   emitTownEvent,
   ensureAiStats,
+  ensureAnimalGenome,
+  ensureAnimalLifecycle,
   ensureAnimalMotion,
+  ensureResidentGenome,
   ensureResidentMotion,
   ensureRuntime,
   getSimPlace,
@@ -115,6 +123,41 @@ import {
   type TownMap,
 } from "./map.js";
 import { clamp, hash32, roundTo3 } from "./random.js";
+import {
+  animalPhenotype,
+  cloneAnimalLoci,
+  conceiveLitterSize,
+  expressAnimalGenome,
+  expressResidentGenome,
+  inheritAnimalGenome,
+  sexForBirth,
+} from "./genetics.js";
+import {
+  ANIMAL_SATIETY_MAX,
+  HUNT_SATIETY_RESTORE,
+  MATING_CHECK_INTERVAL,
+  MATING_RADIUS,
+  MATING_SATIETY_MIN,
+  PET_DAILY_FEED_SATIETY,
+  PET_SCAVENGE_SATIETY_THRESHOLD,
+  DOMESTIC_DAILY_PROVISION_SATIETY,
+  STARVATION_DEATH_TICKS,
+  ageClassFor,
+  ageSpeedFactor,
+  cloneForage,
+  consumeForage,
+  createInitialForage,
+  forageBiomeAtTile,
+  forageIntakePerTick,
+  gestationTicksFor,
+  isPetSpecies,
+  makePregnancy,
+  matingCooldownTicksFor,
+  newbornAnimalLifecycle,
+  regrowForageForDay,
+  satietyDecayPerTick,
+  speciesCanForageBiome,
+} from "./lifecycle.js";
 import {
   animalCoverScore,
   animalRestChance,
@@ -185,6 +228,30 @@ export function createClockSystem(sim: TownSim): System {
 }
 
 // ---------------------------------------------------------------------------
+// 1b. Ecology (daily forage regrowth)
+// ---------------------------------------------------------------------------
+
+export function createEcologySystem(sim: TownSim): System {
+  return (ctx: GameContext): void => {
+    const { world } = ctx;
+    const worldEid = getWorldEntity(world);
+    const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(ctx.tick);
+    let forage = world.getComponent(worldEid, TownForage);
+    if (forage === undefined) {
+      forage = createInitialForage(sim.map);
+      forage.lastRegrowthDay = clock.day;
+      world.setComponent(worldEid, TownForage, forage);
+      return;
+    }
+    if (clock.day > forage.lastRegrowthDay) {
+      const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
+      forage = regrowForageForDay(forage, clock.day, weather);
+      world.setComponent(worldEid, TownForage, forage);
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
 // 2. Residents
 // ---------------------------------------------------------------------------
 
@@ -210,11 +277,13 @@ function updateNeeds(
   hasCompanions: boolean,
   friendPresent: boolean,
   emotions: EmotionsComponent,
+  metabolismPhenotype: number = 0.5,
 ): ResidentNeedsComponent {
   const sleeping = activity === "sleeping";
-  const hungerRate = sleeping ? SLEEP_RATES.hunger : NEED_RATES.hunger;
-  const thirstRate = sleeping ? SLEEP_RATES.thirst : NEED_RATES.thirst;
-  let energyRate = sleeping ? SLEEP_RATES.energy : NEED_RATES.energy;
+  const metabolismScale = 0.9 + 0.2 * clamp(metabolismPhenotype, 0, 1);
+  const hungerRate = (sleeping ? SLEEP_RATES.hunger : NEED_RATES.hunger) * metabolismScale;
+  const thirstRate = (sleeping ? SLEEP_RATES.thirst : NEED_RATES.thirst) * metabolismScale;
+  let energyRate = (sleeping ? SLEEP_RATES.energy : NEED_RATES.energy) * metabolismScale;
   const socialRate = sleeping ? SLEEP_RATES.social : NEED_RATES.social;
   const hygieneRate = sleeping ? SLEEP_RATES.hygiene : NEED_RATES.hygiene;
   if (!sleeping && activity === "resting") energyRate += RESTING_ENERGY_BONUS;
@@ -376,16 +445,18 @@ export function createResidentSystem(sim: TownSim): System {
       const needsBase = world.getComponent(eid, ResidentNeeds);
       const transform = world.getTransform(eid);
       if (!info || !stateBase || !needsBase || !transform) continue;
+      const genome = ensureResidentGenome(world, eid, sim.seed, index, info);
       let prefs = world.getComponent(eid, ResidentPreferences);
       if (prefs === undefined) {
-        prefs = buildResidentPreferences(sim.seed, index, info, rosterRefs);
+        prefs = buildResidentPreferences(sim.seed, index, info, rosterRefs, genome);
         world.setComponent(eid, ResidentPreferences, prefs);
       }
       let emotions = world.getComponent(eid, Emotions);
       if (emotions === undefined) {
-        emotions = initialResidentEmotions(sim.seed, info, prefs);
+        emotions = initialResidentEmotions(sim.seed, info, prefs, genome);
         world.setComponent(eid, Emotions, emotions);
       }
+      const temperament = expressResidentGenome(genome);
       const motion = ensureResidentMotion(world, eid, info, sim.seed);
 
       let state = stateBase;
@@ -422,6 +493,7 @@ export function createResidentSystem(sim: TownSim): System {
         companions >= 1,
         friendPresent,
         emotions,
+        temperament.metabolism,
       );
       const favoriteSocial =
         prefs.favoriteSocialPlace === "home" ? info.homeId : prefs.favoriteSocialPlace;
@@ -466,6 +538,7 @@ export function createResidentSystem(sim: TownSim): System {
         nearPredator,
         atFavoritePlace,
         socializingLike: socializingLikeForEmotion,
+        genome,
       });
 
       if (motion.busyUntilTick > ctx.tick && motion.busyAction !== null) {
@@ -529,209 +602,6 @@ export function createResidentSystem(sim: TownSim): System {
 // ---------------------------------------------------------------------------
 // 3. Animals
 // ---------------------------------------------------------------------------
-
-const ALL_SPECIES: readonly AnimalSpecies[] = [...WILDLIFE_SPECIES, ...DOMESTIC_SPECIES];
-
-function pickRandomFrom<T>(
-  items: readonly T[],
-  seed: number,
-  a: number,
-  b: number,
-  c: number,
-  d: number,
-): T | undefined {
-  if (items.length === 0) return undefined;
-  const idx = hash32(seed, a, b, c, d) % items.length;
-  return items[idx];
-}
-
-/** Pick a walkable tile within `radius` of `centerTile` that has tile code `code`. */
-function pickNearbyTileOfCode(
-  map: TownMap,
-  centerTile: number,
-  radius: number,
-  code: number,
-  seed: number,
-  a: number,
-  b: number,
-): number | null {
-  const cx = centerTile % map.width;
-  const cy = Math.floor(centerTile / map.width);
-  const span = radius * 2 + 1;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const h = hash32(seed, a, b, attempt, 0x9a7);
-    const dx = (h % span) - radius;
-    const dy = (Math.floor(h / 97) % span) - radius;
-    const tx = cx + dx;
-    const ty = cy + dy;
-    if (isWalkableTile(map, tx, ty) && map.tiles[ty * map.width + tx] === code) {
-      return ty * map.width + tx;
-    }
-  }
-  return null;
-}
-
-function pickNearbyWalkable(
-  map: TownMap,
-  centerTile: number,
-  radius: number,
-  seed: number,
-  a: number,
-  b: number,
-): number {
-  const cx = centerTile % map.width;
-  const cy = Math.floor(centerTile / map.width);
-  const span = radius * 2 + 1;
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const h = hash32(seed, a, b, attempt);
-    const dx = (h % span) - radius;
-    const dy = (Math.floor(h / 97) % span) - radius;
-    const tx = cx + dx;
-    const ty = cy + dy;
-    if (isWalkableTile(map, tx, ty)) return ty * map.width + tx;
-  }
-  return centerTile;
-}
-
-function restockSpeciesTile(
-  sim: TownSim,
-  species: AnimalSpecies,
-  day: number,
-  k: number,
-  prefs: AnimalPreferencesComponent,
-): number {
-  const map = sim.map;
-  const fallback = map.spawn.y * map.width + map.spawn.x;
-  const pickFromPool = (pool: readonly number[], salt: number): number => {
-    if (pool.length === 0) return fallback;
-    let first: number | null = null;
-    let restMatch: number | null = null;
-    for (let attempt = 0; attempt < 48; attempt += 1) {
-      const tile = pool[hash32(sim.seed, day, k, salt, attempt) % pool.length]!;
-      if (first === null) first = tile;
-      if (tileMatchesAnimalBiome(map, tile, prefs.favoriteBiome)) return tile;
-      if (restMatch === null && tileMatchesAnimalRest(map, tile, prefs.favoriteRest)) {
-        restMatch = tile;
-      }
-    }
-    return restMatch ?? first ?? fallback;
-  };
-  switch (species) {
-    case "deer":
-    case "wolf":
-      return pickFromPool(
-        map.zones.eastWoodsTiles.length > 0 ? map.zones.eastWoodsTiles : map.zones.grassForestTiles,
-        1,
-      );
-    case "fox": {
-      const foxTiles = map.zones.foxHabitatTiles;
-      return pickFromPool(
-        foxTiles.length > 0 ? foxTiles : map.zones.grassForestTiles,
-        2,
-      );
-    }
-    case "rabbit":
-      return pickFromPool(map.zones.grassForestTiles.concat(map.zones.farmTiles), 3);
-    case "bird":
-      return pickFromPool(map.zones.grassForestTiles, 3);
-    case "cow":
-    case "sheep":
-    case "horse":
-      return pickFromPool(map.zones.pastureTiles, 4);
-    case "chicken":
-      return pickFromPool(map.zones.yardTiles, 5);
-    case "dog":
-    case "cat": {
-      const homes = map.buildings.filter((b) => b.type === "home");
-      const home = pickRandomFrom(homes, sim.seed, day, k, 6, 0);
-      return home ? (placeTargetTile(map, home.id) ?? fallback) : fallback;
-    }
-  }
-}
-
-function restockAnimals(
-  ctx: GameContext,
-  sim: TownSim,
-  world: World,
-  runtime: TownRuntimeComponent,
-  day: number,
-): void {
-  const counts: Record<string, number> = {};
-  for (const eid of world.query(AnimalInfo)) {
-    const info = world.getComponent(eid, AnimalInfo);
-    if (!info) continue;
-    counts[info.species] = (counts[info.species] ?? 0) + 1;
-  }
-  const residents = world.query(ResidentInfo);
-  let spawned = 0;
-  let k = 0;
-  for (const species of ALL_SPECIES) {
-    const def = SPECIES_DEFS[species];
-    const base = def.wild
-      ? (sim.baseWildlifeCounts[species] ?? 0)
-      : (sim.baseDomesticCounts[species] ?? 0);
-    if (base <= 0) continue;
-    const have = counts[species] ?? 0;
-    const deficit = base - have;
-    if (deficit <= 0) continue;
-    const maxSpawn = def.wild ? RESTOCK_MAX_WILD_PER_DAY : RESTOCK_MAX_DOMESTIC_PER_DAY;
-    const n = Math.min(deficit, maxSpawn);
-    for (let i = 0; i < n; i += 1) {
-      k += 1;
-      const variant = hash32(sim.seed, day, k, 0x9a1) >>> 0;
-      const preferences = buildAnimalPreferences(sim.seed, species, variant);
-      let tile = restockSpeciesTile(sim, species, day, k, preferences);
-      let homeId = "meadow";
-      let ownerResidentId: string | null = null;
-      if (species === "dog") {
-        const ownerEid =
-          residents.length > 0
-            ? residents[hash32(sim.seed, day, k, 7) % residents.length]
-            : undefined;
-        const ownerInfo =
-          ownerEid !== undefined ? world.getComponent(ownerEid, ResidentInfo) : undefined;
-        if (ownerInfo) {
-          homeId = ownerInfo.homeId;
-          ownerResidentId = ownerInfo.id;
-          tile = placeTargetTile(sim.map, homeId) ?? tile;
-        } else {
-          homeId = "plaza";
-        }
-      } else if (species === "cat") {
-        const homes = sim.map.buildings.filter((b) => b.type === "home");
-        const home = pickRandomFrom(homes, sim.seed, day, k, 8, 0);
-        homeId = home?.id ?? "plaza";
-        tile = placeTargetTile(sim.map, homeId) ?? tile;
-      } else if (species === "chicken") {
-        homeId = "farmyard";
-      } else if (species === "cow" || species === "sheep") {
-        homeId = "pasture";
-      } else if (species === "horse") {
-        homeId = "stable";
-      }
-      const plan: AnimalPlan = {
-        info: { species, wild: def.wild, homeId, ownerResidentId },
-        preferences,
-        species,
-        tile,
-        behavior: initialAnimalBehavior(species),
-      };
-      spawnAnimal(world, sim, plan);
-      counts[species] = have + i + 1;
-      spawned += 1;
-    }
-  }
-  if (spawned > 0) {
-    emitTownEvent(
-      ctx,
-      runtime,
-      "restock",
-      0,
-      `${spawned} animal${spawned === 1 ? "" : "s"} returned to the town wilds and farms.`,
-      { count: spawned },
-    );
-  }
-}
 
 function findThreat(
   world: World,
@@ -966,21 +836,75 @@ function selectBestAnimalCandidate(
   seed: number,
   eid: EntityId,
   tick: number,
+  foraging?: {
+    species: AnimalSpecies;
+    genome: AnimalGenomeComponent;
+    lifecycle: AnimalLifecycleComponent;
+    forage: TownForageComponent;
+  },
 ): number {
   let bestTile = candidates[0] ?? context.currentTile;
   let bestScore = -Infinity;
   for (const tile of candidates) {
     const jitter = (hash32(seed, eid, tick, tile, 0x5c0) % 100) / 100;
-    const score = scoreAnimalDestination(map, tile, prefs, emotions, {
+    let score = scoreAnimalDestination(map, tile, prefs, emotions, {
       ...context,
       jitter,
+      genome: foraging?.genome,
     });
+    if (foraging !== undefined && foraging.lifecycle.satiety < 65) {
+      const biome = forageBiomeAtTile(map, tile);
+      if (
+        biome !== null &&
+        speciesCanForageBiome(foraging.species, biome) &&
+        foraging.forage.biomes[biome].biomass > 0
+      ) {
+        let bonus = 10 + Math.min(12, foraging.forage.biomes[biome].biomass * 0.06);
+        if (biome === prefs.favoriteBiome) bonus += 4;
+        score += bonus * (1 - foraging.lifecycle.satiety / 65);
+      }
+    }
     if (score > bestScore + 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && tile < bestTile)) {
       bestScore = score;
       bestTile = tile;
     }
   }
   return bestTile;
+}
+
+function findBirthTile(
+  map: TownMap,
+  centerTile: number,
+  seed: number,
+  tick: number,
+  motherId: number,
+  offspringIndex: number,
+): number {
+  const cx = centerTile % map.width;
+  const cy = Math.floor(centerTile / map.width);
+  const offsets: ReadonlyArray<readonly [number, number]> = [
+    [0, 0],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [2, 0],
+    [-2, 0],
+    [0, 2],
+    [0, -2],
+  ];
+  const start = hash32(seed, tick, motherId, offspringIndex, 0x61a7) % offsets.length;
+  for (let i = 0; i < offsets.length; i += 1) {
+    const [dx, dy] = offsets[(start + i) % offsets.length]!;
+    const tx = cx + dx;
+    const ty = cy + dy;
+    if (isWalkableTile(map, tx, ty)) return ty * map.width + tx;
+  }
+  return centerTile;
 }
 
 function defaultWanderBehavior(species: AnimalSpecies): AnimalBehavior {
@@ -1009,16 +933,13 @@ export function createAnimalSystem(sim: TownSim): System {
     const map = sim.map;
 
     let populationDirty = false;
-    // --- Daily restocking (once per in-game day) ---
-    if (clock.day > runtime.lastRestockDay) {
-      runtime.lastRestockDay = clock.day;
-      restockAnimals(ctx, sim, world, runtime, clock.day);
-      populationDirty = true;
-    }
-
     const minute = clock.minuteOfDay;
     const phase = clock.phase;
     const huntingTime = minute >= 19 * 60 || minute < 6 * 60;
+
+    const forageRaw = world.getComponent(worldEid, TownForage) ?? createInitialForage(map);
+    const forage: TownForageComponent = cloneForage(forageRaw);
+    let forageDirty = false;
 
     // Resident lookup for dog owners and human-fear appraisal.
     const residentById = new Map<string, { eid: EntityId; x: number; y: number }>();
@@ -1032,7 +953,7 @@ export function createAnimalSystem(sim: TownSim): System {
       }
     }
 
-    // First pass: ensure preference/emotion components and collect positions.
+    // First pass: ensure preference/genome/lifecycle/emotion components and collect positions.
     interface AnimalEntry {
       eid: EntityId;
       species: AnimalSpecies;
@@ -1050,8 +971,14 @@ export function createAnimalSystem(sim: TownSim): System {
         prefs = buildAnimalPreferences(sim.seed, info.species, (eid * 131 + 17) >>> 0);
         world.setComponent(eid, AnimalPreferences, prefs);
       }
+      const genome = ensureAnimalGenome(world, eid, sim.seed, info);
+      ensureAnimalLifecycle(world, eid, sim.seed, info, genome);
       if (world.getComponent(eid, Emotions) === undefined) {
-        world.setComponent(eid, Emotions, initialAnimalEmotions(sim.seed, info.species, prefs));
+        world.setComponent(
+          eid,
+          Emotions,
+          initialAnimalEmotions(sim.seed, info.species, prefs, animalPhenotype(genome, "fearfulness")),
+        );
       }
       entries.push({
         eid,
@@ -1073,8 +1000,135 @@ export function createAnimalSystem(sim: TownSim): System {
       if (entry.species === "fox" || entry.species === "wolf") predatorPositions.push(entry);
     }
 
+    const recordNaturalDeath = (
+      eid: EntityId,
+      species: AnimalSpecies,
+      cause: "starvation" | "old_age",
+      generation: number,
+    ): void => {
+      world.destroyEntity(eid);
+      populationDirty = true;
+      const current = world.getComponent(worldEid, TownStats);
+      if (current !== undefined) {
+        updateTownStats(world, {
+          naturalDeaths: current.naturalDeaths + 1,
+          ...(cause === "starvation"
+            ? { starvationDeaths: current.starvationDeaths + 1 }
+            : { oldAgeDeaths: current.oldAgeDeaths + 1 }),
+        });
+      }
+      const label = SPECIES_DEFS[species].label.toLowerCase();
+      const text =
+        cause === "starvation"
+          ? `A ${label} starved.`
+          : `A ${label} died of old age.`;
+      emitTownEvent(ctx, runtime, "death", 20, text, {
+        species,
+        animalEntityId: eid,
+        cause,
+        generation,
+      });
+    };
+
+    const giveBirth = (
+      motherEid: EntityId,
+      info: AnimalInfoComponent,
+      genome: AnimalGenomeComponent,
+      lifecycle: AnimalLifecycleComponent,
+      motherTile: number,
+    ): { born: number; maxGeneration: number } => {
+      const pregnancy = lifecycle.pregnancy;
+      if (pregnancy === null) return { born: 0, maxGeneration: 0 };
+      const species = info.species;
+      let born = 0;
+      let maxGeneration = 0;
+      let liveCount = world.query(AnimalInfo).length;
+      const cap = sim.animalCap;
+      let speciesCount = 0;
+      for (const eid of world.query(AnimalInfo)) {
+        if (world.getComponent(eid, AnimalInfo)?.species === species) speciesCount += 1;
+      }
+      const baseSpeciesCount = info.wild
+        ? (sim.baseWildlifeCounts[species] ?? 0)
+        : (sim.baseDomesticCounts[species] ?? 0);
+      const speciesCap = Math.max(2, Math.ceil(baseSpeciesCount * 1.35));
+      for (let i = 0; i < pregnancy.litterSize; i += 1) {
+        if (cap > 0 && liveCount + born >= cap) break;
+        if (speciesCount + born >= speciesCap) break;
+        const offspringGenome = inheritAnimalGenome({
+          seed: sim.seed,
+          species,
+          motherGenome: genome,
+          motherId: motherEid,
+          sireLoci: pregnancy.sireLoci,
+          sireId: pregnancy.sireId,
+          sireGeneration: pregnancy.sireGeneration,
+          birthTick: ctx.tick,
+          litterIndex: 0,
+          offspringIndex: i,
+          mutationRate: sim.mutationRate,
+        });
+        const sex = sexForBirth(sim.seed, ctx.tick, motherEid, i);
+        const offspringLifecycle = newbornAnimalLifecycle(
+          species,
+          offspringGenome,
+          ctx.tick,
+          sex,
+          clock.day,
+        );
+        const variant = hash32(sim.seed, ctx.tick, motherEid, i, 0x0b1) >>> 0;
+        const preferences = buildAnimalPreferences(sim.seed, species, variant);
+        const tile = findBirthTile(map, motherTile, sim.seed, ctx.tick, motherEid, i);
+        const plan: AnimalPlan = {
+          info: {
+            species,
+            wild: info.wild,
+            homeId: info.homeId,
+            ownerResidentId: info.ownerResidentId,
+          },
+          preferences,
+          genome: offspringGenome,
+          lifecycle: offspringLifecycle,
+          species,
+          tile,
+          behavior: initialAnimalBehavior(species),
+        };
+        spawnAnimal(world, sim, plan);
+        born += 1;
+        if (offspringGenome.generation > maxGeneration) maxGeneration = offspringGenome.generation;
+      }
+      if (born > 0) {
+        populationDirty = true;
+        const current = world.getComponent(worldEid, TownStats);
+        if (current !== undefined) {
+          updateTownStats(world, {
+            births: current.births + born,
+            maxGeneration: Math.max(current.maxGeneration, maxGeneration),
+          });
+        }
+        const label = SPECIES_DEFS[species].label.toLowerCase();
+        emitTownEvent(
+          ctx,
+          runtime,
+          "birth",
+          20,
+          `A ${label} gave birth to ${born} ${label}${born === 1 ? "" : "s"}.`,
+          {
+            species,
+            motherId: motherEid,
+            fatherId: pregnancy.sireId,
+            count: born,
+            generation: maxGeneration,
+            litterSize: pregnancy.litterSize,
+          },
+        );
+      }
+      return { born, maxGeneration };
+    };
+
     for (const entry of entries) {
       const eid = entry.eid;
+      if (!world.hasEntity(eid)) continue;
       const info = world.getComponent(eid, AnimalInfo);
       let state = world.getComponent(eid, AnimalState);
       const transform = world.getTransform(eid);
@@ -1085,10 +1139,211 @@ export function createAnimalSystem(sim: TownSim): System {
       }
       const species = info.species;
       const def = SPECIES_DEFS[species];
-      const prefs = world.getComponent(eid, AnimalPreferences)!;
-      let emotions = world.getComponent(eid, Emotions)!;
+      const prefs = world.getComponent(eid, AnimalPreferences);
+      if (prefs === undefined) continue;
+      let emotions = world.getComponent(eid, Emotions);
+      if (emotions === undefined) continue;
       const motion = ensureAnimalMotion(world, eid, info, map);
+      const genome = ensureAnimalGenome(world, eid, sim.seed, info);
+      let lifecycle = ensureAnimalLifecycle(world, eid, sim.seed, info, genome);
+      const phenotypes = expressAnimalGenome(genome);
       const tile = tileOfPosition(map, transform.x, transform.y);
+
+      // --- Lifecycle: aging, old age, satiety/forage/pet feeding, starvation ---
+      lifecycle = { ...lifecycle, ageTicks: lifecycle.ageTicks + 1 };
+      if (lifecycle.ageTicks >= lifecycle.lifespanTicks) {
+        recordNaturalDeath(eid, species, "old_age", genome.generation);
+        continue;
+      }
+      const predatorDecayFactor = def.prey.length > 0 ? 0.08 : 1;
+      let satiety = lifecycle.satiety;
+      if (clock.day > lifecycle.lastFedDay) {
+        if (isPetSpecies(species)) {
+          satiety = Math.max(satiety, PET_DAILY_FEED_SATIETY);
+          lifecycle = { ...lifecycle, lastFedDay: clock.day };
+        } else if (!info.wild) {
+          // Households/farms provision domestic livestock and poultry once a day.
+          satiety = Math.max(satiety, DOMESTIC_DAILY_PROVISION_SATIETY);
+          lifecycle = { ...lifecycle, lastFedDay: clock.day };
+        }
+      }
+      if (
+        state.behavior !== "fleeing" &&
+        state.behavior !== "hunting" &&
+        satiety < ANIMAL_SATIETY_MAX - 5
+      ) {
+        const pet = isPetSpecies(species);
+        const scavenging = pet && satiety < PET_SCAVENGE_SATIETY_THRESHOLD;
+        if (!pet || scavenging) {
+          const biome = forageBiomeAtTile(map, tile);
+          if (biome !== null && speciesCanForageBiome(species, biome)) {
+            const intake = forageIntakePerTick(species, genome, scavenging);
+            const result = consumeForage(forage, biome, intake.biomass);
+            if (result.eaten > 0) {
+              satiety = Math.min(
+                ANIMAL_SATIETY_MAX,
+                satiety + result.eaten * (intake.satiety / intake.biomass),
+              );
+              forageDirty = true;
+            }
+          }
+        }
+      }
+      const satietyDecay =
+        satietyDecayPerTick(genome) *
+        predatorDecayFactor *
+        (state.behavior === "sleeping" ? 0.6 : 1);
+      satiety = Math.max(0, satiety - satietyDecay);
+      lifecycle = { ...lifecycle, satiety: Math.round(clamp(satiety, 0, ANIMAL_SATIETY_MAX) * 1000) / 1000 };
+      if (lifecycle.satiety <= 0) {
+        lifecycle = { ...lifecycle, starveTicks: lifecycle.starveTicks + 1 };
+      } else if (lifecycle.starveTicks !== 0) {
+        lifecycle = { ...lifecycle, starveTicks: 0 };
+      }
+      if (lifecycle.starveTicks >= STARVATION_DEATH_TICKS) {
+        recordNaturalDeath(eid, species, "starvation", genome.generation);
+        continue;
+      }
+
+      // --- Birth at due tick (pregnancy stored on mother, sire loci persisted) ---
+      if (lifecycle.pregnancy !== null && ctx.tick >= lifecycle.pregnancy.dueTick) {
+        giveBirth(eid, info, genome, lifecycle, tile);
+        lifecycle = {
+          ...lifecycle,
+          pregnancy: null,
+          reproductionCooldownUntilTick: Math.max(
+            lifecycle.reproductionCooldownUntilTick,
+            ctx.tick + matingCooldownTicksFor(species, phenotypes.fertility),
+          ),
+        };
+      }
+
+      // --- Mating (spatial query; opposite sex, mature, fed, cooldown ready) ---
+      if (
+        (ctx.tick + eid) % MATING_CHECK_INTERVAL === 0 &&
+        lifecycle.pregnancy === null &&
+        ctx.tick >= lifecycle.reproductionCooldownUntilTick &&
+        lifecycle.satiety >= MATING_SATIETY_MIN &&
+        lifecycle.ageTicks >= lifecycle.maturityTicks &&
+        state.behavior !== "fleeing" &&
+        state.behavior !== "hunting"
+      ) {
+        const nearby = world.queryRadius(transform.space, transform.x, transform.y, MATING_RADIUS);
+        let mateEid: EntityId | null = null;
+        let bestDist = Infinity;
+        for (const otherEid of nearby) {
+          if (otherEid === eid || !world.hasEntity(otherEid)) continue;
+          const otherInfo = world.getComponent(otherEid, AnimalInfo);
+          if (otherInfo === undefined || otherInfo.species !== species) continue;
+          const otherLife = world.getComponent(otherEid, AnimalLifecycle);
+          if (
+            otherLife === undefined ||
+            otherLife.sex === lifecycle.sex ||
+            otherLife.pregnancy !== null ||
+            otherLife.ageTicks < otherLife.maturityTicks ||
+            ctx.tick < otherLife.reproductionCooldownUntilTick ||
+            otherLife.satiety < MATING_SATIETY_MIN
+          ) {
+            continue;
+          }
+          const otherTr = world.getTransform(otherEid);
+          if (!otherTr) continue;
+          const dist = Math.hypot(otherTr.x - transform.x, otherTr.y - transform.y);
+          if (dist > MATING_RADIUS) continue;
+          if (dist < bestDist - 1e-9 || (Math.abs(dist - bestDist) <= 1e-9 && (mateEid === null || otherEid < mateEid))) {
+            bestDist = dist;
+            mateEid = otherEid;
+          }
+        }
+        if (mateEid !== null) {
+          const mateInfo = world.getComponent(mateEid, AnimalInfo);
+          if (mateInfo !== undefined) {
+            const mateGenome = ensureAnimalGenome(world, mateEid, sim.seed, mateInfo);
+            const mateRawLife = ensureAnimalLifecycle(world, mateEid, sim.seed, mateInfo, mateGenome);
+            const currentIsFemale = lifecycle.sex === "female";
+            const motherId = currentIsFemale ? eid : mateEid;
+            const fatherId = currentIsFemale ? mateEid : eid;
+            const motherGenome = currentIsFemale ? genome : mateGenome;
+            const fatherGenome = currentIsFemale ? mateGenome : genome;
+            let motherLife = currentIsFemale ? lifecycle : mateRawLife;
+            let fatherLife = currentIsFemale ? mateRawLife : lifecycle;
+            const motherFert = animalPhenotype(motherGenome, "fertility");
+            const fatherFert = animalPhenotype(fatherGenome, "fertility");
+            const motherElderFactor = ageClassFor(motherLife) === "elder" ? 0.5 : 1;
+            const fatherElderFactor = ageClassFor(fatherLife) === "elder" ? 0.5 : 1;
+            const avgFert = clamp(
+              (motherFert * motherElderFactor + fatherFert * fatherElderFactor) / 2,
+              0,
+              1,
+            );
+            const minSatiety = Math.min(motherLife.satiety, fatherLife.satiety);
+            const satietyFactor =
+              0.5 +
+              0.5 *
+                clamp(
+                  (minSatiety - MATING_SATIETY_MIN) /
+                    (ANIMAL_SATIETY_MAX - MATING_SATIETY_MIN),
+                  0,
+                  1,
+                );
+            const chance = clamp((0.18 + 0.45 * avgFert) * satietyFactor, 0.06, 0.75);
+            const roll =
+              (hash32(sim.seed, ctx.tick, motherId, fatherId, 0x0c0) >>> 0) / 4294967296;
+            const motherCooldown = matingCooldownTicksFor(species, motherFert);
+            const fatherCooldown = matingCooldownTicksFor(species, fatherFert);
+            if (roll < chance) {
+              const gestation = gestationTicksFor(species, avgFert);
+              const litterSize = conceiveLitterSize(
+                sim.seed,
+                species,
+                avgFert,
+                ctx.tick,
+                motherId,
+                fatherId,
+              );
+              motherLife = {
+                ...motherLife,
+                pregnancy: makePregnancy({
+                  dueTick: ctx.tick + gestation,
+                  conceivedTick: ctx.tick,
+                  sireId: fatherId,
+                  sireGeneration: fatherGenome.generation,
+                  sireLoci: cloneAnimalLoci(fatherGenome.loci),
+                  litterSize,
+                }),
+                reproductionCooldownUntilTick: ctx.tick + gestation + motherCooldown,
+              };
+              fatherLife = {
+                ...fatherLife,
+                reproductionCooldownUntilTick: ctx.tick + fatherCooldown,
+              };
+            } else {
+              motherLife = {
+                ...motherLife,
+                reproductionCooldownUntilTick: Math.max(
+                  motherLife.reproductionCooldownUntilTick,
+                  ctx.tick + 600,
+                ),
+              };
+              fatherLife = {
+                ...fatherLife,
+                reproductionCooldownUntilTick: Math.max(
+                  fatherLife.reproductionCooldownUntilTick,
+                  ctx.tick + 600,
+                ),
+              };
+            }
+            if (currentIsFemale) {
+              lifecycle = motherLife;
+              world.setComponent(fatherId, AnimalLifecycle, fatherLife);
+            } else {
+              lifecycle = fatherLife;
+              world.setComponent(motherId, AnimalLifecycle, motherLife);
+            }
+          }
+        }
+      }
+      world.setComponent(eid, AnimalLifecycle, lifecycle);
 
       // --- Per-tick emotion appraisal inputs ---
       const group = positionsBySpecies.get(species) ?? [];
@@ -1098,7 +1353,7 @@ export function createAnimalSystem(sim: TownSim): System {
       const tx = transform.x;
       const ty = transform.y;
       for (const other of group) {
-        if (other.eid === eid) continue;
+        if (other.eid === eid || !world.hasEntity(other.eid)) continue;
         const dx = other.x - tx;
         const dy = other.y - ty;
         const dSq = dx * dx + dy * dy;
@@ -1109,7 +1364,7 @@ export function createAnimalSystem(sim: TownSim): System {
       const nearestBuddyDist = nearestBuddySq === Infinity ? null : Math.sqrt(nearestBuddySq);
       let nearestPredatorSq = Infinity;
       for (const predator of predatorPositions) {
-        if (predator.eid === eid) continue;
+        if (predator.eid === eid || !world.hasEntity(predator.eid)) continue;
         const dx = predator.x - tx;
         const dy = predator.y - ty;
         const dSq = dx * dx + dy * dy;
@@ -1155,7 +1410,14 @@ export function createAnimalSystem(sim: TownSim): System {
         atFavoriteBiome,
         atFavoriteRest,
         atCover,
+        fearfulness: phenotypes.fearfulness,
       });
+
+      const speedFactor =
+        (0.75 + 0.5 * phenotypes.speed) *
+        ageSpeedFactor(lifecycle) *
+        (lifecycle.satiety < 15 ? 0.8 : 1);
+      const foragingContext = { species, genome, lifecycle, forage };
 
       // Busy (eating after a hunt) — stand still.
       if (motion.busyUntilTick > ctx.tick) continue;
@@ -1166,7 +1428,9 @@ export function createAnimalSystem(sim: TownSim): System {
       }
 
       // --- Prey flee check (fear widens radius / lengthens and speeds fleeing) ---
-      const effectiveFleeRadius = baseFleeRadius * (1 + emotions.fear / 150);
+      const fleeRadiusFactor = 0.8 + 0.4 * phenotypes.fearfulness;
+      const effectiveFleeRadius =
+        baseFleeRadius * fleeRadiusFactor * (1 + emotions.fear / 150);
       if (fleeCapable && ctx.tick >= motion.nextFleeCheckTick && motion.targetEid === null) {
         motion.nextFleeCheckTick = ctx.tick + FLEE_CHECK_INTERVAL + (eid % 7);
         if (ctx.tick >= motion.fleeUntilTick) {
@@ -1232,6 +1496,7 @@ export function createAnimalSystem(sim: TownSim): System {
               sim.seed,
               eid,
               ctx.tick,
+              foragingContext,
             );
             if (
               best !== tile &&
@@ -1247,7 +1512,13 @@ export function createAnimalSystem(sim: TownSim): System {
       }
       const isFleeing = motion.fleeUntilTick > ctx.tick && state.behavior === "fleeing";
       if (isFleeing) {
-        advanceAlongPath(world, eid, motion, def.fleeSpeed * (1 + emotions.fear / 300), map);
+        advanceAlongPath(
+          world,
+          eid,
+          motion,
+          def.fleeSpeed * (1 + emotions.fear / 300) * speedFactor,
+          map,
+        );
         continue;
       }
       if (state.behavior === "fleeing" && ctx.tick >= motion.fleeUntilTick) {
@@ -1256,7 +1527,7 @@ export function createAnimalSystem(sim: TownSim): System {
         state = setAnimalBehavior(world, eid, state, initialAnimalBehavior(species));
       }
 
-      // --- Predator chase / hunting (emotions modulate eagerness, prey choice, cooldown) ---
+      // --- Predator chase / hunting (emotions/genes modulate eagerness, prey choice, capture, cooldown) ---
       if (def.prey.length > 0) {
         if (motion.targetEid !== null) {
           const target = motion.targetEid;
@@ -1272,7 +1543,17 @@ export function createAnimalSystem(sim: TownSim): System {
           if (!giveUp && targetInfo !== undefined && targetTransform !== undefined) {
             const dist = Math.hypot(targetTransform.x - transform.x, targetTransform.y - transform.y);
             if (dist > 18) giveUp = true;
-            if (dist <= 1.15) {
+            const preyGenome = world.hasEntity(target)
+              ? world.getComponent(target, AnimalGenome)
+              : undefined;
+            const preySize =
+              preyGenome !== undefined ? animalPhenotype(preyGenome, "size") : 0.5;
+            const captureRadius = clamp(
+              1.15 + 0.35 * (phenotypes.size - 0.5) - 0.25 * (preySize - 0.5),
+              0.75,
+              1.75,
+            );
+            if (dist <= captureRadius) {
               // Catch: prey is consumed and removed from the world.
               world.destroyEntity(target);
               populationDirty = true;
@@ -1284,6 +1565,13 @@ export function createAnimalSystem(sim: TownSim): System {
               motion.huntReadyTick = ctx.tick + Math.round(def.huntCooldownTicks * cooldownFactor);
               motion.busyUntilTick = ctx.tick + HUNT_EAT_TICKS;
               clearDestination(motion);
+              const satietyGain = HUNT_SATIETY_RESTORE * (0.7 + 0.6 * preySize);
+              lifecycle = {
+                ...lifecycle,
+                satiety: Math.min(ANIMAL_SATIETY_MAX, lifecycle.satiety + satietyGain),
+                starveTicks: 0,
+              };
+              world.setComponent(eid, AnimalLifecycle, lifecycle);
               emotions = nudgeEmotions(world, eid, emotions, { joy: 12, anger: -8, fear: -5 });
               state = setAnimalBehavior(world, eid, state, "eating");
               const stats = world.getComponent(worldEid, TownStats);
@@ -1316,7 +1604,7 @@ export function createAnimalSystem(sim: TownSim): System {
               if (!giveUp) {
                 state = setAnimalBehavior(world, eid, state, "hunting");
                 const aggression = emotions.anger >= ANIMAL_HIGH_ANGER_THRESHOLD ? 1.1 : 1;
-                advanceAlongPath(world, eid, motion, def.speed * 1.15 * aggression, map);
+                advanceAlongPath(world, eid, motion, def.speed * 1.15 * aggression * speedFactor, map);
                 continue;
               }
             }
@@ -1331,15 +1619,19 @@ export function createAnimalSystem(sim: TownSim): System {
         } else if (
           ctx.tick >= motion.nextHuntCheckTick &&
           ctx.tick >= motion.huntReadyTick &&
-          motion.lastHuntDay !== clock.day &&
+          lifecycle.satiety < 80 &&
+          (motion.lastHuntDay !== clock.day || lifecycle.satiety < 30) &&
           (!def.nocturnalHunter || huntingTime)
         ) {
           motion.nextHuntCheckTick = ctx.tick + HUNT_CHECK_INTERVAL + (eid % 19);
+          const hungry = lifecycle.satiety < 55;
           const willingThreshold =
-            emotions.anger >= ANIMAL_HIGH_ANGER_THRESHOLD ? 70 : 35;
-          const willing = hash32(sim.seed, eid, clock.day, 733) % 100 < willingThreshold;
+            emotions.anger >= ANIMAL_HIGH_ANGER_THRESHOLD || hungry ? 65 : 30;
+          const willing =
+            hash32(sim.seed, eid, clock.day, ctx.tick, 733) % 100 < willingThreshold;
           if (willing) {
-            const prey = findPrey(world, eid, transform, def.prey, def.huntRadius, prefs, emotions);
+            const huntRadius = def.huntRadius + (hungry ? 4 : 0);
+            const prey = findPrey(world, eid, transform, def.prey, huntRadius, prefs, emotions);
             if (prey !== null) {
               const preyTransform = world.getTransform(prey);
               if (preyTransform) {
@@ -1349,7 +1641,7 @@ export function createAnimalSystem(sim: TownSim): System {
                   motion.targetTile = preyTile;
                   motion.repathTick = ctx.tick + 10;
                   state = setAnimalBehavior(world, eid, state, "hunting");
-                  advanceAlongPath(world, eid, motion, def.speed * 1.15, map);
+                  advanceAlongPath(world, eid, motion, def.speed * 1.15 * speedFactor, map);
                   continue;
                 }
               }
@@ -1389,14 +1681,56 @@ export function createAnimalSystem(sim: TownSim): System {
           }
         }
 
+        if (!handled && lifecycle.ageTicks < lifecycle.maturityTicks) {
+          const motherId = genome.parentIds[0];
+          if (motherId !== null && world.hasEntity(motherId)) {
+            const motherTr = world.getTransform(motherId);
+            if (motherTr) {
+              const dist = Math.hypot(motherTr.x - transform.x, motherTr.y - transform.y);
+              if (dist > 2.2) {
+                dest = tileOfPosition(map, motherTr.x, motherTr.y);
+                behavior = "following";
+                handled = true;
+              }
+            }
+          }
+        }
+
+        // Hungry predators roam toward the nearest available prey (then hunt
+        // once it enters huntRadius / a chase trigger fires).
+        if (!handled && def.prey.length > 0 && lifecycle.satiety < 65) {
+          let nearestPreyEid: EntityId | null = null;
+          let nearestPreyDist = Infinity;
+          let nearestPreyTile: number | null = null;
+          for (const otherEid of world.query(AnimalInfo)) {
+            if (otherEid === eid) continue;
+            const otherInfo = world.getComponent(otherEid, AnimalInfo);
+            if (otherInfo === undefined || !def.prey.includes(otherInfo.species)) continue;
+            const otherTr = world.getTransform(otherEid);
+            if (!otherTr) continue;
+            const d = Math.hypot(otherTr.x - transform.x, otherTr.y - transform.y);
+            if (d < nearestPreyDist - 1e-9 || (Math.abs(d - nearestPreyDist) <= 1e-9 && (nearestPreyEid === null || otherEid < nearestPreyEid))) {
+              nearestPreyDist = d;
+              nearestPreyEid = otherEid;
+              nearestPreyTile = tileOfPosition(map, otherTr.x, otherTr.y);
+            }
+          }
+          if (nearestPreyTile !== null && nearestPreyDist > 1.5) {
+            dest = nearestPreyTile;
+            behavior = "wandering";
+            handled = true;
+          }
+        }
+
         if (!handled) {
-          const restChance = animalRestChance(
+          let restChance = animalRestChance(
             species,
             prefs,
             emotions,
             cycleActive,
             weatherKind,
           );
+          if (lifecycle.satiety < 35) restChance = Math.max(5, restChance - 25);
           const wantsCover =
             badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover;
           const restBehavior: AnimalBehavior =
@@ -1431,6 +1765,7 @@ export function createAnimalSystem(sim: TownSim): System {
                 sim.seed,
                 eid,
                 ctx.tick,
+                foragingContext,
               );
               if (best !== tile && animalCoverScore(map, best, prefs) > animalCoverScore(map, tile, prefs)) {
                 dest = best;
@@ -1470,6 +1805,7 @@ export function createAnimalSystem(sim: TownSim): System {
               sim.seed,
               eid,
               ctx.tick,
+              foragingContext,
             );
             if (best !== tile) dest = best;
             else clear = true;
@@ -1488,7 +1824,11 @@ export function createAnimalSystem(sim: TownSim): System {
         state = setAnimalBehavior(world, eid, state, behavior);
       }
 
-      advanceAlongPath(world, eid, motion, def.speed, map);
+      advanceAlongPath(world, eid, motion, def.speed * speedFactor, map);
+    }
+
+    if (forageDirty) {
+      world.setComponent(worldEid, TownForage, forage);
     }
 
     if (populationDirty) {
@@ -1549,6 +1889,7 @@ export function createVisitorSystem(sim: TownSim): System {
 export function createTownSystems(sim: TownSim): readonly System[] {
   return [
     createClockSystem(sim),
+    createEcologySystem(sim),
     createResidentSystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),

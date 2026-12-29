@@ -462,6 +462,7 @@ describe("town environment configuration", () => {
       residentCount: 50,
       wildlifeCount: 100,
       domesticCount: 60,
+      mutationRate: 0.05,
     });
     expect(
       parseTownGameEnv({
@@ -469,8 +470,9 @@ describe("town environment configuration", () => {
         TOWN_RESIDENT_COUNT: "12",
         TOWN_WILDLIFE_COUNT: "0",
         TOWN_DOMESTIC_COUNT: "0",
+        TOWN_MUTATION_RATE: "0.25",
       }),
-    ).toEqual({ seed: 42, residentCount: 12, wildlifeCount: 0, domesticCount: 0 });
+    ).toEqual({ seed: 42, residentCount: 12, wildlifeCount: 0, domesticCount: 0, mutationRate: 0.25 });
     expect(() => parseTownGameEnv({ TOWN_SEED: "-1" })).toThrow(/Invalid TOWN_SEED/);
     expect(() => parseTownGameEnv({ TOWN_SEED: "1.5" })).toThrow(/Invalid TOWN_SEED/);
     expect(() => parseTownGameEnv({ TOWN_RESIDENT_COUNT: "0" })).toThrow(/Invalid TOWN_RESIDENT_COUNT/);
@@ -478,6 +480,11 @@ describe("town environment configuration", () => {
     expect(() => parseTownGameEnv({ TOWN_RESIDENT_COUNT: "abc" })).toThrow(/Invalid TOWN_RESIDENT_COUNT/);
     expect(() => parseTownGameEnv({ TOWN_WILDLIFE_COUNT: "-1" })).toThrow(/Invalid TOWN_WILDLIFE_COUNT/);
     expect(() => parseTownGameEnv({ TOWN_DOMESTIC_COUNT: "301" })).toThrow(/Invalid TOWN_DOMESTIC_COUNT/);
+    expect(() => parseTownGameEnv({ TOWN_MUTATION_RATE: "-0.1" })).toThrow(/Invalid TOWN_MUTATION_RATE/);
+    expect(() => parseTownGameEnv({ TOWN_MUTATION_RATE: "1.1" })).toThrow(/Invalid TOWN_MUTATION_RATE/);
+    expect(() => parseTownGameEnv({ TOWN_MUTATION_RATE: "abc" })).toThrow(/Invalid TOWN_MUTATION_RATE/);
+    expect(parseTownGameEnv({ TOWN_MUTATION_RATE: "0" }).mutationRate).toBe(0);
+    expect(parseTownGameEnv({ TOWN_MUTATION_RATE: "1" }).mutationRate).toBe(1);
   });
 });
 

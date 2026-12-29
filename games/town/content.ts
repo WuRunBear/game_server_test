@@ -928,6 +928,306 @@ export const DOMESTIC_SPECIES: readonly AnimalSpecies[] = [
   "horse",
 ];
 
+// ---------------------------------------------------------------------------
+// Heritable genomes, lifecycle and forage/ecology definitions
+// ---------------------------------------------------------------------------
+
+/** Pair of diploid alleles (integer 0..1000) for one gene locus. */
+export type DiploidPair = [number, number];
+
+export type AnimalGeneLocus =
+  | "speed"
+  | "fearfulness"
+  | "sociability"
+  | "metabolism"
+  | "foraging"
+  | "fertility"
+  | "longevity"
+  | "size"
+  | "coat";
+
+export const ANIMAL_GENE_LOCI: readonly AnimalGeneLocus[] = [
+  "speed",
+  "fearfulness",
+  "sociability",
+  "metabolism",
+  "foraging",
+  "fertility",
+  "longevity",
+  "size",
+  "coat",
+];
+
+export interface GeneMeta {
+  id: string;
+  label: string;
+  zh: string;
+  effect: string;
+}
+
+export const ANIMAL_GENE_META: Readonly<Record<AnimalGeneLocus, GeneMeta>> = {
+  speed: {
+    id: "speed",
+    label: "Speed",
+    zh: "速度",
+    effect: "movement, flee and chase speed multiplier (0.75..1.25)",
+  },
+  fearfulness: {
+    id: "fearfulness",
+    label: "Fearfulness",
+    zh: "警觉",
+    effect: "flee-radius multiplier and fear reactivity (0.8..1.2)",
+  },
+  sociability: {
+    id: "sociability",
+    label: "Sociability",
+    zh: "群居性",
+    effect: "buddy/herd attraction and crowding tolerance",
+  },
+  metabolism: {
+    id: "metabolism",
+    label: "Metabolism",
+    zh: "代谢",
+    effect: "satiety decay rate (higher = faster drain)",
+  },
+  foraging: {
+    id: "foraging",
+    label: "Foraging",
+    zh: "觅食",
+    effect: "biomass intake efficiency and satiety gain",
+  },
+  fertility: {
+    id: "fertility",
+    label: "Fertility",
+    zh: "繁殖力",
+    effect: "conception chance, litter size and mating cooldown",
+  },
+  longevity: {
+    id: "longevity",
+    label: "Longevity",
+    zh: "寿命",
+    effect: "lifespan multiplier (0.8..1.25)",
+  },
+  size: {
+    id: "size",
+    label: "Body Size",
+    zh: "体型",
+    effect: "capture reach, satiety demand and visual scale hint",
+  },
+  coat: {
+    id: "coat",
+    label: "Coat Hue",
+    zh: "毛色",
+    effect: "neutral visual/drift marker (no fitness effect)",
+  },
+};
+
+export type ResidentGeneLocus =
+  | "fearfulness"
+  | "sociability"
+  | "diligence"
+  | "curiosity"
+  | "metabolism";
+
+export const RESIDENT_GENE_LOCI: readonly ResidentGeneLocus[] = [
+  "fearfulness",
+  "sociability",
+  "diligence",
+  "curiosity",
+  "metabolism",
+];
+
+export const RESIDENT_GENE_META: Readonly<Record<ResidentGeneLocus, GeneMeta>> = {
+  fearfulness: {
+    id: "fearfulness",
+    label: "Fearfulness",
+    zh: "警觉",
+    effect: "emotional sensitivity, fear baseline and weather-wariness",
+  },
+  sociability: {
+    id: "sociability",
+    label: "Sociability",
+    zh: "社交性",
+    effect: "friend count, trait weighting and social/group venue preference",
+  },
+  diligence: {
+    id: "diligence",
+    label: "Diligence",
+    zh: "勤勉",
+    effect: "diligent trait weighting and errand/work place affinity",
+  },
+  curiosity: {
+    id: "curiosity",
+    label: "Curiosity",
+    zh: "好奇心",
+    effect: "outdoorsy trait weighting and leisure/new-POI preference",
+  },
+  metabolism: {
+    id: "metabolism",
+    label: "Metabolism",
+    zh: "代谢",
+    effect: "slight hunger/thirst/energy need-rate multiplier (0.9..1.1)",
+  },
+};
+
+export type AnimalSex = "male" | "female";
+export type AnimalAgeClass = "juvenile" | "adult" | "elder";
+
+export type ForageBiome =
+  | "grass"
+  | "meadow"
+  | "forest"
+  | "deep_forest"
+  | "wetland"
+  | "orchard"
+  | "farmland"
+  | "pasture"
+  | "yard";
+
+export const FORAGE_BIOMES: readonly ForageBiome[] = [
+  "grass",
+  "meadow",
+  "forest",
+  "deep_forest",
+  "wetland",
+  "orchard",
+  "farmland",
+  "pasture",
+  "yard",
+];
+
+export interface SpeciesLifecycleDef {
+  /** Ticks from birth to reproductive maturity (20 tps, 2400 ticks/day). */
+  maturityTicks: number;
+  /** Base adult lifespan in ticks before longevity phenotype scaling. */
+  lifespanTicks: number;
+  /** Base gestation in ticks before fertility scaling. */
+  gestationTicks: number;
+  /** Base post-conception mating cooldown in ticks. */
+  matingCooldownTicks: number;
+  /** Maximum litter size (at high fertility). */
+  maxLitter: number;
+  /** Household pets are provisioned daily and may scavenge from yard/grass. */
+  pet: boolean;
+  /** Forage biomes this species can eat from (empty for strict predators). */
+  forageBiomes: readonly ForageBiome[];
+}
+
+export const SPECIES_LIFECYCLE: Readonly<Record<AnimalSpecies, SpeciesLifecycleDef>> = {
+  deer: {
+    maturityTicks: 3600,
+    lifespanTicks: 57600,
+    gestationTicks: 1800,
+    matingCooldownTicks: 3600,
+    maxLitter: 2,
+    pet: false,
+    forageBiomes: ["deep_forest", "forest", "meadow", "grass"],
+  },
+  rabbit: {
+    maturityTicks: 2400,
+    lifespanTicks: 48000,
+    gestationTicks: 1200,
+    matingCooldownTicks: 2400,
+    maxLitter: 4,
+    pet: false,
+    forageBiomes: ["meadow", "grass", "farmland", "orchard", "forest"],
+  },
+  fox: {
+    maturityTicks: 3600,
+    lifespanTicks: 57600,
+    gestationTicks: 1800,
+    matingCooldownTicks: 3600,
+    maxLitter: 3,
+    pet: false,
+    forageBiomes: [],
+  },
+  wolf: {
+    maturityTicks: 4800,
+    lifespanTicks: 67200,
+    gestationTicks: 2400,
+    matingCooldownTicks: 4800,
+    maxLitter: 3,
+    pet: false,
+    forageBiomes: [],
+  },
+  bird: {
+    maturityTicks: 2400,
+    lifespanTicks: 48000,
+    gestationTicks: 1200,
+    matingCooldownTicks: 2400,
+    maxLitter: 2,
+    pet: false,
+    forageBiomes: ["meadow", "wetland", "orchard", "farmland", "grass", "forest", "deep_forest"],
+  },
+  dog: {
+    maturityTicks: 3600,
+    lifespanTicks: 67200,
+    gestationTicks: 1800,
+    matingCooldownTicks: 3600,
+    maxLitter: 3,
+    pet: true,
+    forageBiomes: ["yard", "grass"],
+  },
+  cat: {
+    maturityTicks: 3600,
+    lifespanTicks: 67200,
+    gestationTicks: 1800,
+    matingCooldownTicks: 3600,
+    maxLitter: 3,
+    pet: true,
+    forageBiomes: ["yard", "grass"],
+  },
+  cow: {
+    maturityTicks: 4800,
+    lifespanTicks: 67200,
+    gestationTicks: 2400,
+    matingCooldownTicks: 4800,
+    maxLitter: 2,
+    pet: false,
+    forageBiomes: ["pasture", "grass", "meadow"],
+  },
+  sheep: {
+    maturityTicks: 3600,
+    lifespanTicks: 57600,
+    gestationTicks: 1800,
+    matingCooldownTicks: 3600,
+    maxLitter: 2,
+    pet: false,
+    forageBiomes: ["pasture", "grass", "meadow"],
+  },
+  chicken: {
+    maturityTicks: 2400,
+    lifespanTicks: 48000,
+    gestationTicks: 1200,
+    matingCooldownTicks: 2400,
+    maxLitter: 3,
+    pet: false,
+    forageBiomes: ["yard", "farmland", "orchard", "meadow", "grass"],
+  },
+  horse: {
+    maturityTicks: 4800,
+    lifespanTicks: 67200,
+    gestationTicks: 2400,
+    matingCooldownTicks: 4800,
+    maxLitter: 2,
+    pet: false,
+    forageBiomes: ["pasture", "grass", "meadow"],
+  },
+};
+
+/** Relative forage density per map tile (capacity = tiles * density). */
+export const FORAGE_BIOME_DENSITY: Readonly<Record<ForageBiome, number>> = {
+  grass: 0.8,
+  meadow: 1.0,
+  forest: 0.9,
+  deep_forest: 0.75,
+  wetland: 0.9,
+  orchard: 1.2,
+  farmland: 1.2,
+  pasture: 1.4,
+  yard: 4.0,
+};
+
 /**
  * Allocate `total` animals across species proportionally to their base counts
  * using largest remainder, deterministic tie-break by list order.
@@ -1393,6 +1693,15 @@ export function buildTownContentPayload(
       preferenceRests: [...SPECIES_PREFERENCE_RESTS[s]],
       activityCycles: [...SPECIES_ACTIVITY_CYCLES[s]],
       sociabilityRange: [...SPECIES_SOCIABILITY_RANGE[s]],
+      lifecycle: {
+        maturityTicks: SPECIES_LIFECYCLE[s].maturityTicks,
+        lifespanTicks: SPECIES_LIFECYCLE[s].lifespanTicks,
+        gestationTicks: SPECIES_LIFECYCLE[s].gestationTicks,
+        matingCooldownTicks: SPECIES_LIFECYCLE[s].matingCooldownTicks,
+        maxLitter: SPECIES_LIFECYCLE[s].maxLitter,
+        pet: SPECIES_LIFECYCLE[s].pet,
+        forageBiomes: [...SPECIES_LIFECYCLE[s].forageBiomes],
+      },
     };
   });
   return {
@@ -1409,6 +1718,9 @@ export function buildTownContentPayload(
     aiActions: [...AI_ACTIONS],
     animalSpecies: species,
     animalBehaviors: [...ANIMAL_BEHAVIORS],
+    animalGeneLoci: ANIMAL_GENE_LOCI.map((locus) => ({ ...ANIMAL_GENE_META[locus] })),
+    residentGeneLoci: RESIDENT_GENE_LOCI.map((locus) => ({ ...RESIDENT_GENE_META[locus] })),
+    forageBiomes: [...FORAGE_BIOMES],
     biomeLabels: Object.fromEntries(
       Object.entries(TOWN_BIOME_LABELS).map(([code, b]) => [code, { ...b }]),
     ),

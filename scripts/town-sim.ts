@@ -27,42 +27,60 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import {
   ACTIVITY_CODES,
+  ANIMAL_GENE_LOCI,
+  AnimalGenome,
   AnimalInfo,
+  AnimalLifecycle,
   DEFAULT_DOMESTIC_COUNT,
   DEFAULT_RESIDENT_COUNT,
+  DEFAULT_TOWN_MUTATION_RATE,
   DEFAULT_TOWN_SEED,
   DEFAULT_WILDLIFE_COUNT,
   DOMESTIC_SPECIES,
   EMOTION_KEYS,
   Emotions,
+  FORAGE_BIOMES,
   MAX_DOMESTIC_COUNT,
   MAX_RESIDENT_COUNT,
   MAX_WILDLIFE_COUNT,
+  RESIDENT_GENE_LOCI,
   ResidentDirective,
+  ResidentGenome,
   ResidentInfo,
   ResidentNeeds,
   ResidentState,
   TOWN_TICKS_PER_DAY,
   TownAIStats,
   TownClock,
+  TownForage,
   TownStats,
   TownWeather,
   WILDLIFE_SPECIES,
+  ageClassFor,
   allocateSpeciesCounts,
   buildTownMapPayload,
   clockForTick,
   createTownGame,
+  expressAnimalGenome,
+  expressResidentGenome,
   generateTownMap,
   isWeekendDay,
   isWalkableTile,
   weekdayForDay,
   weatherForTick,
   type ActivityCode,
+  type AnimalAgeClass,
+  type AnimalGeneLocus,
+  type AnimalGenomeComponent,
+  type AnimalLifecycleComponent,
   type BrainMode,
   type EmotionKey,
   type EmotionsComponent,
+  type ForageBiome,
   type GoalCode,
+  type ResidentGeneLocus,
   type ResidentRole,
+  type TownForageComponent,
   type TownAIStatsComponent,
   type TownClockComponent,
   type TownMap,
@@ -88,7 +106,7 @@ const OBSERVER_PARTICIPANT_KEY = "town-sim-observer";
 const OBSERVER_CONNECTION_ID = "town-sim-observer-conn";
 const NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"] as const;
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const BASE_TOWN_EVENT_KINDS = ["work", "meal", "social", "shelter", "hunt", "restock"] as const;
+const BASE_TOWN_EVENT_KINDS = ["work", "meal", "social", "shelter", "hunt", "birth", "death"] as const;
 
 type NeedKey = (typeof NEED_KEYS)[number];
 type EmotionAverages = Record<EmotionKey, number>;
@@ -121,6 +139,8 @@ export interface TownSimOptions {
   domestic?: number;
   /** Non-negative safe integer seed. Default the town default (7377360). */
   seed?: number;
+  /** Per-allele mutation rate 0..1; defaults to DEFAULT_TOWN_MUTATION_RATE (lab is isolated from env). */
+  mutationRate?: number;
   /** Sampling/metrics interval in ticks (positive integer). Default 120. */
   sampleEvery?: number;
   /** Write a JSONL trace to this path (parent dirs created; truncated). */
@@ -172,12 +192,59 @@ export interface TownResidentSample {
   y: number;
 }
 
+export interface TownAnimalAgeClasses {
+  juvenile: number;
+  adult: number;
+  elder: number;
+}
+
+export interface TownAnimalGenerations {
+  min: number;
+  max: number;
+  mean: number;
+  maxGeneration: number;
+  counts: Record<string, number>;
+}
+
+export interface PhenotypeStat {
+  avg: number;
+  min: number;
+  max: number;
+}
+
+export type PhenotypeStats = Record<AnimalGeneLocus, PhenotypeStat>;
+export type PhenotypeAverages = Record<AnimalGeneLocus, number>;
+
+export interface TownAnimalPhenotypes {
+  overall: PhenotypeStats;
+  wild: PhenotypeStats;
+  domestic: PhenotypeStats;
+  /** Per-species mean expressed phenotype (0..1) per locus. */
+  bySpecies: Record<string, PhenotypeAverages>;
+}
+
+export interface TownForageSummary {
+  totalBiomass: number;
+  totalCapacity: number;
+  pools: Record<ForageBiome, { biomass: number; capacity: number }>;
+}
+
+export interface TownResidentTemperamentSummary {
+  avg: Record<ResidentGeneLocus, number>;
+  min: Record<ResidentGeneLocus, number>;
+  max: Record<ResidentGeneLocus, number>;
+}
+
 export interface TownAnimalCounts {
   total: number;
   wildlife: number;
   domestic: number;
   wildBySpecies: Record<string, number>;
   domesticBySpecies: Record<string, number>;
+  ageClasses: TownAnimalAgeClasses;
+  ageClassesBySpecies: Record<string, TownAnimalAgeClasses>;
+  generations: TownAnimalGenerations;
+  phenotypes: TownAnimalPhenotypes;
 }
 
 export interface TownDayAnimals extends TownAnimalCounts {
@@ -206,10 +273,16 @@ export interface TownInvariantReport {
   invalidNeeds: number;
   /** Observations where the resident count differed from the configured count. */
   residentCountMismatch: number;
-  /** Species observations where the live count exceeded its base allocation. */
+  /** Species observations where the live count exceeded its hard population cap. */
   speciesOverBase: number;
-  /** Observations where wildlife/domestic counts exceeded the configured totals. */
+  /** Observations where total live animals exceeded the hard global population cap. */
   animalCountOverBase: number;
+  /** Animals with invalid genome alleles/metadata. */
+  invalidGenomes: number;
+  /** Animals with invalid lifecycle/vitals state. */
+  invalidLifecycles: number;
+  /** Missing/invalid TownForage component or pools. */
+  invalidForage: number;
   /** True when every violation counter above is zero. */
   ok: boolean;
 }
@@ -244,6 +317,10 @@ export interface TownDayMetrics {
   brainCounts: { bt: number; ai: number };
   aiDirectives: number;
   animals: TownDayAnimals;
+  /** End-of-day forage biomass pools and capacities. */
+  forage: TownForageSummary;
+  /** End-of-day resident genome temperament averages. */
+  residentTemperament: TownResidentTemperamentSummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -295,6 +372,8 @@ export interface TownSimSummary {
     minDomestic: number;
     maxDomestic: number;
   };
+  forage: TownForageSummary;
+  residentTemperament: TownResidentTemperamentSummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -357,6 +436,8 @@ export interface TownTraceSample {
   emotionsAvg: TownEmotionsAverages;
   entityTotal: number;
   stats: TownStatsComponent;
+  forage: TownForageSummary;
+  residentTemperamentAvg: Record<ResidentGeneLocus, number>;
   msPerTick: number;
   residents: TownResidentSample[];
 }
@@ -560,14 +641,148 @@ function formatTimeOfDay(minuteOfDay: number): string {
   return `${hh}:${mm}`;
 }
 
+function emptyPhenotypeAverages(): PhenotypeAverages {
+  const out = {} as PhenotypeAverages;
+  for (const locus of ANIMAL_GENE_LOCI) out[locus] = 0;
+  return out;
+}
+
+function emptyPhenotypeStats(): PhenotypeStats {
+  const out = {} as PhenotypeStats;
+  for (const locus of ANIMAL_GENE_LOCI) out[locus] = { avg: 0, min: 0, max: 0 };
+  return out;
+}
+
+function clonePhenotypeStats(stats: PhenotypeStats): PhenotypeStats {
+  const out = {} as PhenotypeStats;
+  for (const locus of ANIMAL_GENE_LOCI) out[locus] = { ...stats[locus] };
+  return out;
+}
+
 function cloneAnimalCounts(counts: TownAnimalCounts): TownAnimalCounts {
+  const ageBySpecies: Record<string, TownAnimalAgeClasses> = {};
+  for (const [species, ages] of Object.entries(counts.ageClassesBySpecies)) {
+    ageBySpecies[species] = { ...ages };
+  }
+  const bySpecies: Record<string, PhenotypeAverages> = {};
+  for (const [species, values] of Object.entries(counts.phenotypes.bySpecies)) {
+    bySpecies[species] = { ...values };
+  }
   return {
     total: counts.total,
     wildlife: counts.wildlife,
     domestic: counts.domestic,
     wildBySpecies: { ...counts.wildBySpecies },
     domesticBySpecies: { ...counts.domesticBySpecies },
+    ageClasses: { ...counts.ageClasses },
+    ageClassesBySpecies: ageBySpecies,
+    generations: {
+      ...counts.generations,
+      counts: { ...counts.generations.counts },
+    },
+    phenotypes: {
+      overall: clonePhenotypeStats(counts.phenotypes.overall),
+      wild: clonePhenotypeStats(counts.phenotypes.wild),
+      domestic: clonePhenotypeStats(counts.phenotypes.domestic),
+      bySpecies,
+    },
   };
+}
+
+function cloneForageSummary(summary: TownForageSummary): TownForageSummary {
+  const pools = {} as Record<ForageBiome, { biomass: number; capacity: number }>;
+  for (const biome of FORAGE_BIOMES) {
+    const pool = summary.pools[biome] ?? { biomass: 0, capacity: 0 };
+    pools[biome] = { biomass: pool.biomass, capacity: pool.capacity };
+  }
+  return {
+    totalBiomass: summary.totalBiomass,
+    totalCapacity: summary.totalCapacity,
+    pools,
+  };
+}
+
+function cloneTemperamentSummary(
+  summary: TownResidentTemperamentSummary,
+): TownResidentTemperamentSummary {
+  return {
+    avg: { ...summary.avg },
+    min: { ...summary.min },
+    max: { ...summary.max },
+  };
+}
+
+function emptyTemperamentSummary(): TownResidentTemperamentSummary {
+  const avg = {} as Record<ResidentGeneLocus, number>;
+  const min = {} as Record<ResidentGeneLocus, number>;
+  const max = {} as Record<ResidentGeneLocus, number>;
+  for (const locus of RESIDENT_GENE_LOCI) {
+    avg[locus] = 0;
+    min[locus] = 0;
+    max[locus] = 0;
+  }
+  return { avg, min, max };
+}
+
+function summarizeForage(
+  forage: TownForageComponent | undefined,
+): TownForageSummary {
+  const pools = {} as Record<ForageBiome, { biomass: number; capacity: number }>;
+  let totalBiomass = 0;
+  let totalCapacity = 0;
+  for (const biome of FORAGE_BIOMES) {
+    const raw = forage?.biomes?.[biome];
+    const biomass = raw !== undefined && Number.isFinite(raw.biomass) ? roundTo(raw.biomass, 3) : 0;
+    const capacity = raw !== undefined && Number.isFinite(raw.capacity) ? roundTo(raw.capacity, 3) : 0;
+    pools[biome] = { biomass, capacity };
+    totalBiomass += biomass;
+    totalCapacity += capacity;
+  }
+  return {
+    totalBiomass: roundTo(totalBiomass, 3),
+    totalCapacity: roundTo(totalCapacity, 3),
+    pools,
+  };
+}
+
+function isValidGenomeComponent(genome: AnimalGenomeComponent | undefined): boolean {
+  if (genome === undefined) return false;
+  if (!Number.isInteger(genome.generation) || genome.generation < 0) return false;
+  if (!Number.isInteger(genome.birthTick) || genome.birthTick < 0) return false;
+  if (typeof genome.lineageId !== "string" || genome.lineageId.length === 0) return false;
+  for (const locus of ANIMAL_GENE_LOCI) {
+    const pair = genome.loci?.[locus];
+    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    for (const allele of pair) {
+      if (!Number.isInteger(allele) || allele < 0 || allele > 1000) return false;
+    }
+  }
+  return true;
+}
+
+function isValidLifecycleComponent(life: AnimalLifecycleComponent | undefined): boolean {
+  if (life === undefined) return false;
+  if (life.sex !== "male" && life.sex !== "female") return false;
+  if (!Number.isFinite(life.satiety) || life.satiety < 0 || life.satiety > 100) return false;
+  if (!Number.isInteger(life.ageTicks) || life.ageTicks < 0) return false;
+  if (!Number.isInteger(life.maturityTicks) || life.maturityTicks <= 0) return false;
+  if (!Number.isInteger(life.lifespanTicks) || life.lifespanTicks <= 0) return false;
+  if (!Number.isInteger(life.reproductionCooldownUntilTick) || life.reproductionCooldownUntilTick < 0) return false;
+  if (!Number.isInteger(life.starveTicks) || life.starveTicks < 0) return false;
+  if (life.pregnancy !== null) {
+    const p = life.pregnancy;
+    if (!Number.isInteger(p.dueTick) || !Number.isInteger(p.conceivedTick)) return false;
+    if (!Number.isInteger(p.litterSize) || p.litterSize < 1 || p.litterSize > 8) return false;
+    if (!Number.isInteger(p.sireGeneration) || p.sireGeneration < 0) return false;
+    for (const locus of ANIMAL_GENE_LOCI) {
+      const pair = p.sireLoci?.[locus];
+      if (!Array.isArray(pair) || pair.length !== 2) return false;
+      for (const allele of pair) {
+        if (!Number.isInteger(allele) || allele < 0 || allele > 1000) return false;
+      }
+    }
+  }
+  return true;
 }
 
 function needsStatsFrom(
@@ -613,6 +828,8 @@ interface SimExpectations {
   wildlife: number;
   domestic: number;
   baseSpecies: Record<string, number>;
+  speciesCaps: Record<string, number>;
+  animalCap: number;
 }
 
 interface InvariantCounters {
@@ -625,6 +842,9 @@ interface InvariantCounters {
   residentCountMismatch: number;
   speciesOverBase: number;
   animalCountOverBase: number;
+  invalidGenomes: number;
+  invalidLifecycles: number;
+  invalidForage: number;
 }
 
 interface Observation {
@@ -643,6 +863,8 @@ interface Observation {
   emotionMax: TownEmotionsAverages | null;
   residents: TownResidentSample[];
   animals: TownAnimalCounts;
+  forage: TownForageSummary;
+  residentTemperament: TownResidentTemperamentSummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -659,6 +881,11 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       hunts: 0,
       socialEncounters: 0,
       meals: 0,
+      births: 0,
+      naturalDeaths: 0,
+      starvationDeaths: 0,
+      oldAgeDeaths: 0,
+      maxGeneration: 0,
     }
   );
 }
@@ -731,6 +958,18 @@ function observeWorld(
   let emotionMax: TownEmotionsAverages | null = null;
   const residents: TownResidentSample[] = [];
 
+  const residentTempAcc = {
+    sum: {} as Record<ResidentGeneLocus, number>,
+    min: {} as Record<ResidentGeneLocus, number>,
+    max: {} as Record<ResidentGeneLocus, number>,
+    count: 0,
+  };
+  for (const locus of RESIDENT_GENE_LOCI) {
+    residentTempAcc.sum[locus] = 0;
+    residentTempAcc.min[locus] = Infinity;
+    residentTempAcc.max[locus] = -Infinity;
+  }
+
   const residentEids = world.query(ResidentInfo);
   if (residentEids.length !== expected.residents) {
     invariants.residentCountMismatch += 1;
@@ -792,6 +1031,17 @@ function observeWorld(
         if (emo[key] > emotionMax[key]) emotionMax[key] = emo[key];
       }
     }
+    const residentGenome = world.getComponent(eid, ResidentGenome);
+    if (residentGenome !== undefined) {
+      const temperament = expressResidentGenome(residentGenome);
+      residentTempAcc.count += 1;
+      for (const locus of RESIDENT_GENE_LOCI) {
+        const value = temperament[locus]!;
+        residentTempAcc.sum[locus] += value;
+        if (value < residentTempAcc.min[locus]) residentTempAcc.min[locus] = value;
+        if (value > residentTempAcc.max[locus]) residentTempAcc.max[locus] = value;
+      }
+    }
     activityCounts[state.activity] = (activityCounts[state.activity] ?? 0) + 1;
     brainCounts[state.brain] = (brainCounts[state.brain] ?? 0) + 1;
     if (world.hasComponent(eid, ResidentDirective)) aiDirectives += 1;
@@ -821,6 +1071,40 @@ function observeWorld(
   for (const species of WILDLIFE_SPECIES) wildBySpecies[species] = 0;
   const domesticBySpecies: Record<string, number> = {};
   for (const species of DOMESTIC_SPECIES) domesticBySpecies[species] = 0;
+  const ageClasses: TownAnimalAgeClasses = { juvenile: 0, adult: 0, elder: 0 };
+  const ageClassesBySpecies: Record<string, TownAnimalAgeClasses> = {};
+  for (const species of [...WILDLIFE_SPECIES, ...DOMESTIC_SPECIES]) {
+    ageClassesBySpecies[species] = { juvenile: 0, adult: 0, elder: 0 };
+  }
+  let genMin = Infinity;
+  let genMax = -Infinity;
+  let genSum = 0;
+  let genCount = 0;
+  const genCounts: Record<string, number> = {};
+  const phenoOverall = { sum: emptyPhenotypeAverages(), min: {} as PhenotypeAverages, max: {} as PhenotypeAverages, count: 0 };
+  const phenoWild = { sum: emptyPhenotypeAverages(), min: {} as PhenotypeAverages, max: {} as PhenotypeAverages, count: 0 };
+  const phenoDomestic = { sum: emptyPhenotypeAverages(), min: {} as PhenotypeAverages, max: {} as PhenotypeAverages, count: 0 };
+  for (const locus of ANIMAL_GENE_LOCI) {
+    phenoOverall.min[locus] = Infinity;
+    phenoOverall.max[locus] = -Infinity;
+    phenoWild.min[locus] = Infinity;
+    phenoWild.max[locus] = -Infinity;
+    phenoDomestic.min[locus] = Infinity;
+    phenoDomestic.max[locus] = -Infinity;
+  }
+  const speciesPheno = new Map<string, { sum: PhenotypeAverages; count: number }>();
+  const addPheno = (
+    bucket: { sum: PhenotypeAverages; min: PhenotypeAverages; max: PhenotypeAverages; count: number },
+    values: PhenotypeAverages,
+  ): void => {
+    bucket.count += 1;
+    for (const locus of ANIMAL_GENE_LOCI) {
+      const value = values[locus]!;
+      bucket.sum[locus] += value;
+      if (value < bucket.min[locus]) bucket.min[locus] = value;
+      if (value > bucket.max[locus]) bucket.max[locus] = value;
+    }
+  };
   let totalAnimals = 0;
   let wildlifeCount = 0;
   let domesticCount = 0;
@@ -836,17 +1120,95 @@ function observeWorld(
       domesticCount += 1;
       domesticBySpecies[info.species] = (domesticBySpecies[info.species] ?? 0) + 1;
     }
+    const genome = world.getComponent(eid, AnimalGenome);
+    const lifecycle = world.getComponent(eid, AnimalLifecycle);
+    if (!isValidGenomeComponent(genome)) invariants.invalidGenomes += 1;
+    if (!isValidLifecycleComponent(lifecycle)) invariants.invalidLifecycles += 1;
+    const ageClass: AnimalAgeClass = lifecycle !== undefined ? ageClassFor(lifecycle) : "adult";
+    const speciesAges = ageClassesBySpecies[info.species]!;
+    ageClasses[ageClass] += 1;
+    speciesAges[ageClass] += 1;
+    if (genome !== undefined && isValidGenomeComponent(genome)) {
+      genCount += 1;
+      genSum += genome.generation;
+      if (genome.generation < genMin) genMin = genome.generation;
+      if (genome.generation > genMax) genMax = genome.generation;
+      const key = String(genome.generation);
+      genCounts[key] = (genCounts[key] ?? 0) + 1;
+      const phenotype = expressAnimalGenome(genome);
+      addPheno(phenoOverall, phenotype);
+      addPheno(info.wild ? phenoWild : phenoDomestic, phenotype);
+      let sp = speciesPheno.get(info.species);
+      if (sp === undefined) {
+        sp = { sum: emptyPhenotypeAverages(), count: 0 };
+        speciesPheno.set(info.species, sp);
+      }
+      sp.count += 1;
+      for (const locus of ANIMAL_GENE_LOCI) sp.sum[locus] += phenotype[locus]!;
+    }
   }
-  for (const species of WILDLIFE_SPECIES) {
-    const base = expected.baseSpecies[species] ?? 0;
-    if ((wildBySpecies[species] ?? 0) > base) invariants.speciesOverBase += 1;
+  for (const species of [...WILDLIFE_SPECIES, ...DOMESTIC_SPECIES]) {
+    const cap = expected.speciesCaps[species] ?? 0;
+    if ((wildBySpecies[species] ?? 0) + (domesticBySpecies[species] ?? 0) > cap) {
+      invariants.speciesOverBase += 1;
+    }
   }
-  for (const species of DOMESTIC_SPECIES) {
-    const base = expected.baseSpecies[species] ?? 0;
-    if ((domesticBySpecies[species] ?? 0) > base) invariants.speciesOverBase += 1;
-  }
-  if (wildlifeCount > expected.wildlife || domesticCount > expected.domestic) {
+  if (totalAnimals > expected.animalCap) {
     invariants.animalCountOverBase += 1;
+  }
+
+  const statsFromBucket = (
+    bucket: { sum: PhenotypeAverages; min: PhenotypeAverages; max: PhenotypeAverages; count: number },
+  ): PhenotypeStats => {
+    const out = emptyPhenotypeStats();
+    if (bucket.count === 0) return out;
+    for (const locus of ANIMAL_GENE_LOCI) {
+      out[locus] = {
+        avg: roundTo(bucket.sum[locus] / bucket.count, 4),
+        min: roundTo(bucket.min[locus], 4),
+        max: roundTo(bucket.max[locus], 4),
+      };
+    }
+    return out;
+  };
+  const bySpeciesPhenotypes: Record<string, PhenotypeAverages> = {};
+  for (const [species, entry] of speciesPheno.entries()) {
+    if (entry.count === 0) continue;
+    const avg = emptyPhenotypeAverages();
+    for (const locus of ANIMAL_GENE_LOCI) avg[locus] = roundTo(entry.sum[locus] / entry.count, 4);
+    bySpeciesPhenotypes[species] = avg;
+  }
+
+  const forageComponent = world.getComponent(worldEid, TownForage);
+  const forageSummary = summarizeForage(forageComponent);
+  if (forageComponent === undefined) {
+    invariants.invalidForage += 1;
+  } else {
+    for (const biome of FORAGE_BIOMES) {
+      const pool = forageComponent.biomes?.[biome];
+      if (
+        pool === undefined ||
+        !Number.isFinite(pool.biomass) ||
+        !Number.isFinite(pool.capacity) ||
+        pool.biomass < -1e-6 ||
+        pool.capacity < 0 ||
+        pool.biomass > pool.capacity + 1e-3
+      ) {
+        invariants.invalidForage += 1;
+      }
+    }
+  }
+
+  const residentTemperament: TownResidentTemperamentSummary = emptyTemperamentSummary();
+  if (residentTempAcc.count > 0) {
+    for (const locus of RESIDENT_GENE_LOCI) {
+      residentTemperament.avg[locus] = roundTo(
+        residentTempAcc.sum[locus] / residentTempAcc.count,
+        4,
+      );
+      residentTemperament.min[locus] = roundTo(residentTempAcc.min[locus], 4);
+      residentTemperament.max[locus] = roundTo(residentTempAcc.max[locus], 4);
+    }
   }
 
   const counts: Record<string, number> = {};
@@ -877,7 +1239,24 @@ function observeWorld(
       domestic: domesticCount,
       wildBySpecies,
       domesticBySpecies,
+      ageClasses,
+      ageClassesBySpecies,
+      generations: {
+        min: genCount > 0 ? genMin : 0,
+        max: genCount > 0 ? genMax : 0,
+        mean: genCount > 0 ? roundTo(genSum / genCount, 3) : 0,
+        maxGeneration: stats.maxGeneration,
+        counts: sortRecord(genCounts),
+      },
+      phenotypes: {
+        overall: statsFromBucket(phenoOverall),
+        wild: statsFromBucket(phenoWild),
+        domestic: statsFromBucket(phenoDomestic),
+        bySpecies: bySpeciesPhenotypes,
+      },
     },
+    forage: forageSummary,
+    residentTemperament,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -923,6 +1302,8 @@ function buildTownTraceSample(
     emotionsAvg: observationEmotionsStats(obs).avg,
     entityTotal: obs.entityTotal,
     stats: { ...obs.stats },
+    forage: cloneForageSummary(obs.forage),
+    residentTemperamentAvg: { ...obs.residentTemperament.avg },
     msPerTick: roundTo(msPerTick, 3),
     residents: obs.residents.map((row) => ({ ...row, needs: { ...row.needs } })),
   };
@@ -1122,6 +1503,8 @@ function finalizeDayMetrics(
       minDomestic: acc.minDomestic,
       maxDomestic: acc.maxDomestic,
     },
+    forage: cloneForageSummary(endObs.forage),
+    residentTemperament: cloneTemperamentSummary(endObs.residentTemperament),
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -1198,11 +1581,16 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
   }
 
   const map = generateTownMap(seed);
+  const mutationRate = options.mutationRate ?? DEFAULT_TOWN_MUTATION_RATE;
+  if (!Number.isFinite(mutationRate) || mutationRate < 0 || mutationRate > 1) {
+    throw new Error(`runTownSim: mutationRate must be a finite number in 0..1, got ${String(mutationRate)}`);
+  }
   const game = createTownGame({
     seed,
     residentCount: residents,
     wildlifeCount: wildlife,
     domesticCount: domestic,
+    mutationRate,
   });
   const server = new WorldServer({
     game,
@@ -1217,14 +1605,22 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
   const worldEid = world.findByKind("world")[0];
   if (worldEid === undefined) throw new Error("runTownSim: town world singleton missing");
 
+  const baseSpecies = {
+    ...allocateSpeciesCounts(wildlife, WILDLIFE_SPECIES),
+    ...allocateSpeciesCounts(domestic, DOMESTIC_SPECIES),
+  };
+  const speciesCaps: Record<string, number> = {};
+  for (const [species, base] of Object.entries(baseSpecies)) {
+    speciesCaps[species] = Math.max(2, Math.ceil(base * 1.35));
+  }
+  const totalInitial = wildlife + domestic;
   const expected: SimExpectations = {
     residents,
     wildlife,
     domestic,
-    baseSpecies: {
-      ...allocateSpeciesCounts(wildlife, WILDLIFE_SPECIES),
-      ...allocateSpeciesCounts(domestic, DOMESTIC_SPECIES),
-    },
+    baseSpecies,
+    speciesCaps,
+    animalCap: totalInitial <= 0 ? 0 : Math.max(20, Math.round(totalInitial * 1.35)),
   };
   const invariants: InvariantCounters = {
     samples: 0,
@@ -1236,6 +1632,9 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     residentCountMismatch: 0,
     speciesOverBase: 0,
     animalCountOverBase: 0,
+    invalidGenomes: 0,
+    invalidLifecycles: 0,
+    invalidForage: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -1428,7 +1827,10 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.invalidNeeds === 0 &&
         invariants.residentCountMismatch === 0 &&
         invariants.speciesOverBase === 0 &&
-        invariants.animalCountOverBase === 0,
+        invariants.animalCountOverBase === 0 &&
+        invariants.invalidGenomes === 0 &&
+        invariants.invalidLifecycles === 0 &&
+        invariants.invalidForage === 0,
     };
     const summary: TownSimSummary = {
       gameId: "town",
@@ -1448,6 +1850,8 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       residents: finalObservation.residentsCount,
       animals: cloneAnimalCounts(finalObservation.animals),
       animalsMinMax: minMax,
+      forage: cloneForageSummary(finalObservation.forage),
+      residentTemperament: cloneTemperamentSummary(finalObservation.residentTemperament),
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
@@ -1497,6 +1901,9 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     ` emotions(obs avg)[${EMOTION_KEYS.map((key) => `${key}=${metrics.observedEmotions.avg[key]}`).join(",")}]` +
     ` brains[bt=${metrics.brainCounts.bt},ai=${metrics.brainCounts.ai}]` +
     ` animals=${metrics.animals.total}(wild=${metrics.animals.wildlife},domestic=${metrics.animals.domestic},range=${metrics.animals.minTotal}..${metrics.animals.maxTotal})` +
+    ` ages[j=${metrics.animals.ageClasses.juvenile},a=${metrics.animals.ageClasses.adult},e=${metrics.animals.ageClasses.elder}]` +
+    ` gens=${metrics.animals.generations.min}..${metrics.animals.generations.max}(mean=${metrics.animals.generations.mean})` +
+    ` forage=${metrics.forage.totalBiomass}/${metrics.forage.totalCapacity}` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
     ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
   );
@@ -1524,6 +1931,32 @@ export function formatSummary(summary: TownSimSummary): string {
     `animals by species: wild[${WILDLIFE_SPECIES.map((s) => `${s}=${summary.animals.wildBySpecies[s] ?? 0}`).join(",")}]` +
       ` domestic[${DOMESTIC_SPECIES.map((s) => `${s}=${summary.animals.domesticBySpecies[s] ?? 0}`).join(",")}]`,
   );
+  lines.push(
+    `animal ages: juvenile=${summary.animals.ageClasses.juvenile} adult=${summary.animals.ageClasses.adult} elder=${summary.animals.ageClasses.elder}`,
+  );
+  lines.push(
+    `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
+      ` mean=${summary.animals.generations.mean} maxGeneration=${summary.animals.generations.maxGeneration}` +
+      ` histogram[${Object.entries(summary.animals.generations.counts)
+        .map(([gen, count]) => `${gen}:${count}`)
+        .join(",")}]`,
+  );
+  lines.push(
+    `forage: biomass=${summary.forage.totalBiomass}/${summary.forage.totalCapacity} ` +
+      FORAGE_BIOMES.map(
+        (biome) => `${biome}=${summary.forage.pools[biome].biomass}/${summary.forage.pools[biome].capacity}`,
+      ).join(","),
+  );
+  lines.push(
+    `phenotypes (avg): ${ANIMAL_GENE_LOCI.map(
+      (locus) => `${locus}=${summary.animals.phenotypes.overall[locus].avg}`,
+    ).join(" ")}`,
+  );
+  lines.push(
+    `temperament (avg): ${RESIDENT_GENE_LOCI.map(
+      (locus) => `${locus}=${summary.residentTemperament.avg[locus]}`,
+    ).join(" ")}`,
+  );
   lines.push(`activities seen: ${summary.activitiesSeen.join(",") || "none"}`);
   // (emotion line printed after needs below)
   lines.push(
@@ -1550,7 +1983,9 @@ export function formatSummary(summary: TownSimSummary): string {
       ` outOfBounds=${inv.outOfBounds} unwalkableResidents=${inv.unwalkableResidents}` +
       ` unwalkableAnimals=${inv.unwalkableAnimals} invalidNeeds=${inv.invalidNeeds}` +
       ` residentCountMismatch=${inv.residentCountMismatch}` +
-      ` speciesOverBase=${inv.speciesOverBase} animalCountOverBase=${inv.animalCountOverBase}`,
+      ` speciesOverBase=${inv.speciesOverBase} animalCountOverBase=${inv.animalCountOverBase}` +
+      ` invalidGenomes=${inv.invalidGenomes} invalidLifecycles=${inv.invalidLifecycles}` +
+      ` invalidForage=${inv.invalidForage}`,
   );
   lines.push(
     `observer: participant=${summary.observer.participantKey}` +

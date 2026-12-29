@@ -12,6 +12,7 @@ export const DEFAULT_TOWN_SEED = 0x70a1d0; // 7377360
 export const DEFAULT_RESIDENT_COUNT = 50;
 export const DEFAULT_WILDLIFE_COUNT = 100;
 export const DEFAULT_DOMESTIC_COUNT = 60;
+export const DEFAULT_TOWN_MUTATION_RATE = 0.05;
 
 export const MAX_RESIDENT_COUNT = 200;
 export const MAX_WILDLIFE_COUNT = 400;
@@ -22,6 +23,7 @@ export interface TownGameEnv {
   readonly residentCount: number;
   readonly wildlifeCount: number;
   readonly domesticCount: number;
+  readonly mutationRate: number;
 }
 
 function parseInteger(
@@ -41,6 +43,18 @@ function parseInteger(
   ) {
     throw new Error(
       `Invalid ${name}: ${JSON.stringify(raw)} (expected an integer in ${min}..${max})`,
+    );
+  }
+  return value;
+}
+
+function parseMutationRate(env: Record<string, string | undefined>): number {
+  const raw = env.TOWN_MUTATION_RATE;
+  if (raw === undefined || raw === "") return DEFAULT_TOWN_MUTATION_RATE;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(
+      `Invalid TOWN_MUTATION_RATE: ${JSON.stringify(raw)} (expected a number in 0..1)`,
     );
   }
   return value;
@@ -85,6 +99,7 @@ export function parseTownGameEnv(env: Record<string, string | undefined>): TownG
       0,
       MAX_DOMESTIC_COUNT,
     ),
+    mutationRate: parseMutationRate(env),
   };
 }
 
@@ -94,3 +109,4 @@ export const TOWN_SEED = TOWN_ENV.seed;
 export const TOWN_RESIDENT_COUNT = TOWN_ENV.residentCount;
 export const TOWN_WILDLIFE_COUNT = TOWN_ENV.wildlifeCount;
 export const TOWN_DOMESTIC_COUNT = TOWN_ENV.domesticCount;
+export const TOWN_MUTATION_RATE = TOWN_ENV.mutationRate;

@@ -20,22 +20,22 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 
 ## Phase 1 — Biology: multi-generation evolution & carrying capacity
 
-- [ ] **1.1 Animal genome** — diploid 9-locus genome (`speed`, `fearfulness`, `sociability`,
+- [x] **1.1 Animal genome** — diploid 9-locus genome (`speed`, `fearfulness`, `sociability`,
       `metabolism`, `foraging`, `fertility`, `longevity`, `size`, `coat`) with generation,
       lineage, parent ids, birth tick; deterministic founder genomes; phenotype helpers.
-- [ ] **1.2 Animal lifecycle** — sex, aging (juvenile/adult/elder), maturity, courtship/mating,
+- [x] **1.2 Animal lifecycle** — sex, aging (juvenile/adult/elder), maturity, courtship/mating,
       pregnancy with persisted paternal genome, litter birth, mutation (`TOWN_MUTATION_RATE`),
-      old-age/starvation/predation deaths; remove daily magical restock.
-- [ ] **1.3 Carrying capacity** — persisted `TownForage` biomass pools per biome (17-tile map),
-      weather-dependent regrowth, grazing/hunting/pet feeding food paths, satiety links to
-      survival and fertility; population persists without explosion or extinction.
-- [ ] **1.4 Resident temperament genome** — heritable diploid temperament loci affecting
-      emotional sensitivity, preferences, work/leisure tendencies and need decay; persisted
-      and replicated.
-- [ ] **1.5 Evolution lab** — `town-sim` metrics for generations, phenotype means/ranges,
-      births/deaths by cause and species, forage biomass; 30-day multi-generation run and
-      selection experiment proving heritable trait shift; snapshot/restore mid-pregnancy;
-      determinism; performance target.
+      old-age/starvation/predation deaths; daily magical restock removed.
+- [x] **1.3 Carrying capacity** — persisted `TownForage` biomass pools per biome (9 forage
+      biomes on the 17-tile map), weather-scaled regrowth, grazing/hunting/pet-feeding paths,
+      satiety links to survival and fertility; 30-day run keeps all 11 species alive with caps.
+- [x] **1.4 Resident temperament genome** — heritable diploid 5-locus temperament affecting
+      emotional sensitivity, preferences, friend count and need decay; persisted and replicated
+      (human births are 1.6).
+- [x] **1.5 Evolution lab** — `town-sim` metrics for generations, phenotype means, births/deaths
+      by cause, forage; 30-day run shows selection shift + controlled selection test; snapshot
+      mid-pregnancy; determinism; ~1.4–1.7 ms/tick default. AI client sends Go endpoint headers
+      and `TOWN_AI_REASONING_EFFORT`.
 - [ ] **1.6 Human lifecycle** — resident aging, courtship/marriage, pregnancy/birth (inherited
       temperament + names), household/home/job inheritance, death and replacement; keeps
       town stable over long runs and honest with fixed-roster defaults.

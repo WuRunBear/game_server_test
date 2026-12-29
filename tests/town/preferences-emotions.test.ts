@@ -340,6 +340,7 @@ describe("resident preferences and emotions in choices", () => {
       ticks = 80,
     ): EmotionsComponent => {
       ensureMotion();
+      motion.emotionAcc = { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
       let emo: EmotionsComponent = { ...neutralEmotions() };
       const baseParams = {
         world,

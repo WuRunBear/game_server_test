@@ -5,9 +5,12 @@ Town is a code-first validation game for the persistent world kernel
 JSON content DSL, no editor metadata, no kernel changes. It exercises
 persistence, snapshot/restore, offline catch-up, multi-participant visibility,
 deterministic fixed-tick simulation, A* pathfinding, a behavior-tree NPC brain,
-per-creature preferences/traits and dynamic basic emotions, population
-restocking, an external OpenAI-compatible AI brain bridge, commands, events and
-performance at 50 residents + 160 animals on a 128×128 map.
+per-creature deterministic preferences/traits and dynamic basic emotions,
+multi-generation animal genetics (diploid genomes, mutation, lifecycle,
+predation and forage-driven carrying capacity) plus heritable resident
+temperament genomes, an external OpenAI-compatible AI brain bridge, commands,
+events and performance at 50 residents + ~160 expanding animals on a 128×128
+map.
 
 ## Quick start
 
@@ -29,31 +32,34 @@ pnpm exec vitest run tests/town
 ```
 
 `townGame` is the default singleton built once at module load from `TOWN_*`
-env. `createTownGame({ seed, residentCount, wildlifeCount, domesticCount })`
-creates isolated configurations for tests and the future headless town lab.
-Snapshots are portable across restarts **only with the same configuration
-(seed/counts)** — the seed/counts are not persisted in the snapshot.
+env. `createTownGame({ seed, residentCount, wildlifeCount, domesticCount,
+mutationRate })` creates isolated configurations for tests and the headless
+town lab. Snapshots are portable across restarts **only with the same
+configuration (seed/counts/mutationRate)** — configuration is not persisted in
+the snapshot.
 
 ## Module layout (`games/town/`)
 
 | File | Contents |
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
-| `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT` |
-| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `buildTownContentPayload` |
+| `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE` |
+| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `buildTownContentPayload` |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
-| `preferences.ts` | deterministic resident/animal preference generation, place weighting/meal choice, animal destination scoring and prey selection |
-| `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics, `dominantEmotion`, `nudgeEmotions` |
+| `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
+| `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics, genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
+| `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`, bounded `mutateAllele`, litter/sex helpers |
+| `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake, `TownForage` capacity/initial/regrowth/consume helpers |
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
-| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences; wildlife spawns choose pool tiles matching each animal's favorite biome |
+| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; wildlife spawns choose pool tiles matching each animal's favorite biome |
 | `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` |
 | `helpers.ts` | World singleton/runtime/stats helpers, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
 | `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter |
-| `systems.ts` | `createTownSystems`: clock, residents, animals, visitors |
+| `systems.ts` | `createTownSystems`: clock, ecology (forage regrowth), residents, animals (lifecycle/birth/death/forage/predation), visitors |
 | `commands.ts` | `move` and `say` command handlers |
 | `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution |
-| `ai.ts` | `parseTownAIConfig`, `describeTownAIConfig`, decision parsing/validation/application, `TownAIService` |
+| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, `TownAIService` (required User-Agent/session headers) |
 | `index.ts` | `createTownGame`, `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, re-exports |
 
 ## Configuration / environment variables
@@ -63,10 +69,11 @@ exported for tests). Invalid values throw descriptive errors at startup.
 
 | Env | Range / values | Default | Notes |
 |---|---|---|---|
-| `TOWN_SEED` | non-negative safe integer | `0x70a1d0` = `7377360` | map scatter, names, routine offsets, weather, animal spawns, restock |
+| `TOWN_SEED` | non-negative safe integer | `0x70a1d0` = `7377360` | map scatter, names, routine offsets, weather, animal founder spawns/genomes |
 | `TOWN_RESIDENT_COUNT` | integer `1..200` | `50` | max 200 |
 | `TOWN_WILDLIFE_COUNT` | integer `0..400` | `100` | allocated across deer/rabbit/fox/wolf/bird |
 | `TOWN_DOMESTIC_COUNT` | integer `0..300` | `60` | allocated across dog/cat/cow/sheep/chicken/horse |
+| `TOWN_MUTATION_RATE` | finite `0..1` | `0.05` | per-allele mutation probability for newborn animals (`0` = no mutation; `1` = every allele mutates by 1..`MUTATION_MAX_DELTA`=90, clamped 0..1000) |
 | `VIEW_RADIUS` (kernel/main) | number `>= 0` | `192` for town | 192 covers any point of the 128×128 map from any other (max diagonal distance < 180; `Infinity` also works) |
 
 `main.ts` picks `townGame` for `GAME=town` and for `WORLDS=...:<id>:town` (game
@@ -74,8 +81,8 @@ name `town`), and uses `TOWN_DEFAULT_VIEW_RADIUS = 192` as the town default.
 `TOWN_AI_*` env is parsed only when at least one `town` world runs (see AI
 bridge below). `TOWN_*` constants are exported from `games/town/config.ts`
 (`TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`,
-`TOWN_DOMESTIC_COUNT`) and `TOWN_DEFAULTS`, `TOWN_DEFAULT_VIEW_RADIUS`,
-`TOWN_TICKS_PER_DAY` from the index.
+`TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`) and `TOWN_DEFAULTS`,
+`TOWN_DEFAULT_VIEW_RADIUS`, `TOWN_TICKS_PER_DAY` from the index.
 
 Town is run on `space: "default"` (constant `TOWN_SPACE`).
 
@@ -400,7 +407,7 @@ tiles. `north-meadow`, `great-woods`, `old-oak`, `marsh`,
 Sent on every join via `ctx.emitTo(sessionId, "map", buildTownMapPayload(map))`
 (fresh copy per call; **~51.7 KB** / 51,725 JSON bytes for the default
 128×128 map; the first `state` frame including map+content events and all
-entities is **~199 KB**; join map+content event payloads total ~82.7 KB):
+entities is **~294 KB**; join map+content event payloads total ~86.2 KB):
 
 ```jsonc
 {
@@ -439,12 +446,15 @@ preferences: `favoriteSocialPlace`, `favoriteLeisurePlace`, `favoriteMealVenue`,
 labels for every tile/biome code 0..16, e.g. `"11": { name: "deep_forest",
 label: "Deep Forest", zh: "深林" }`), `activities` (13), `goals`, `aiActions`
 (9), `animalSpecies` (11, each with `preferenceBiomes`, `preferenceRests`,
-`activityCycles`, `sociabilityRange`, `prey`, `nocturnalHunter`),
-`animalBehaviors`, `animalPreferenceBiomes` (13 incl. `deep_forest`,
-`meadow`, `wetland`, `rock`, `orchard`), `animalPreferenceRests`,
-`animalActivityCycles`, `weatherKinds`, `phases`, `places` (51), `counts`,
-`ticksPerDay` and the `commands` catalog. It is **~30.6 KB** (30,581 bytes) for
-50 residents + 18 POIs.
+`activityCycles`, `sociabilityRange`, `prey`, `nocturnalHunter` and `lifecycle`
+`{maturityTicks, lifespanTicks, gestationTicks, matingCooldownTicks, maxLitter,
+pet, forageBiomes}`), `animalBehaviors`, `animalGeneLoci` (9 gene metadata
+objects `{id,label,zh,effect}`), `residentGeneLoci` (5 metadata objects),
+`forageBiomes` (9), `animalPreferenceBiomes` (13 incl. `deep_forest`, `meadow`,
+`wetland`, `rock`, `orchard`), `animalPreferenceRests`, `animalActivityCycles`,
+`weatherKinds`, `phases`, `places` (51), `counts`, `ticksPerDay` and the
+`commands` catalog. It is **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50
+residents + 18 POIs.
 
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
@@ -559,9 +569,12 @@ Residents never die from neglected needs; urgent branches keep needs bounded.
 ### Preferences, traits & basic emotions
 
 Every creature carries persisted, replicated plain-JSON preference and emotion
-components. Preferences are deterministic from seed + stable index/id; emotions
-are dynamic integer states (0..100) driven by preferences, needs, weather,
-company, crowding and predators, and in turn act as decision criteria.
+components, and both residents and animals carry diploid heritable genomes.
+Preferences are deterministic from seed + stable index/id (with resident
+preference generation biased by `ResidentGenome`); emotions are dynamic integer
+states (0..100) driven by preferences, needs, weather, company, crowding,
+predators, genome temperament and — for animals — fearfulness, and in turn act
+as decision criteria.
 
 #### `ResidentPreferences` (replicated, persisted)
 
@@ -579,8 +592,8 @@ company, crowding and predators, and in turn act as decision criteria.
 
 | Field | Type / range | Meaning & behavioral use |
 |---|---|---|
-| `favoriteBiome` | species-compatible set in `SPECIES_PREFERENCE_BIOMES` (`forest`, `deep_forest`, `grass`, `meadow`, `wetland`, `rock`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `plaza`, `sand`) | +34 destination score on matching tiles (major factor alongside home/current distance, weather, buddies, emotions); preferred rest/grazing/pecking; wildlife spawns/restocks prefer matching tiles |
-| `favoriteRest` | species-compatible set in `SPECIES_PREFERENCE_RESTS` (rest options include `deep_forest`, `forest`, `grass`, `meadow`, `wetland`, `rock`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `sand`) | +9 destination score, rest-spot emphasis at inactive cycle / sadness comfort; restocking uses it as secondary match |
+| `favoriteBiome` | species-compatible set in `SPECIES_PREFERENCE_BIOMES` (`forest`, `deep_forest`, `grass`, `meadow`, `wetland`, `rock`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `plaza`, `sand`) | +34 destination score on matching tiles (major factor alongside home/current distance, weather, buddies, emotions); preferred rest/grazing/pecking; wildlife founder spawns and offspring choose matching habitats where possible |
+| `favoriteRest` | species-compatible set in `SPECIES_PREFERENCE_RESTS` (rest options include `deep_forest`, `forest`, `grass`, `meadow`, `wetland`, `rock`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `sand`) | +9 destination score, rest-spot emphasis at inactive cycle / sadness comfort; newborn animals inherit heritable preferences separately via AnimalGenome |
 | `favoritePrey` | one of `SPECIES_DEFS[species].prey` for fox (`rabbit`/`chicken`) and wolf (`deer`/`rabbit`); `null` otherwise | prey selection distance multiplier 0.58 (0.42 when angry ≥ 60, 0.95 when joyful ≥ 60 and already on favorite prey) |
 | `sociability` | 0..100 (species range in `SPECIES_SOCIABILITY_RANGE`) | ≥ 50: attraction to same-buddy-group companions (up to +26 shared between candidate scoring when a buddy is near; extra under joy/sadness); < 50: prefers solitude away from same-species crowding; also affects sadness from buddy separation and crowding tolerance |
 | `buddyGroup` | `${species}-0..2` | companion group key used for buddy attraction / herd cohesion |
@@ -611,9 +624,10 @@ pasture tiles, buddy groups, weather and cycle).
 
 `buildAnimalPreferences` derives favorite biome/rest/prey/sociability/
 buddyGroup/weather/cycle/sensitivity deterministically from
-`hash32(seed, variant, speciesCode, salt)`; variants used by spawn planning
-are species-local indices `0..count-1`, restock uses `hash32(seed, day, k,
-0x9a1)` so each restocked animal has fresh deterministic preferences.
+`hash32(seed, variant, speciesCode, salt)`; founder spawn planning uses
+species-local indices `0..count-1`; each newborn receives a deterministic fresh
+preference variant derived from `hash32(seed, birthTick, motherId,
+offspringIndex)` (heritable genes live in `AnimalGenome`).
 
 #### `Emotions` (replicated, persisted; shared by residents and all animals)
 
@@ -621,9 +635,11 @@ are species-local indices `0..count-1`, restock uses `hash32(seed, day, k,
 Fractional accumulators live in transient `ResidentMotion.emotionAcc` /
 `AnimalMotion.emotionAcc` (reset on restore). `dominantEmotion(emotions)`
 returns the highest axis. Initial values are deterministic from
-seed/id/species/preferences; every creature has an individual baseline
-temperament derived from traits/preferences/id hash (and `emotionalSensitivity`)
-so creatures differ. Each tick emotions relax toward baseline (rate 0.0016 per
+seed/id/species/preferences/genome; every creature has an individual baseline
+temperament derived from traits/preferences/id hash, resident `ResidentGenome`
+(fearfulness/sociability baseline shifts) and animal genome `fearfulness`
+(baseline fear `+(p-0.5)*10`; positive fear appraisals ×`(0.75+0.5*p)`) so
+creatures differ. Each tick emotions relax toward baseline (rate 0.0016 per
 tick of the difference) and receive appraisal deltas (scaled by sensitivity):
 
 **Resident appraisal inputs**
@@ -835,6 +851,32 @@ cooldown 18, budget). While busy (`busyUntilTick > tick`) the resident does not
 run the BT; after busy ends the tree re-evaluates (sticky meal goals guarantee
 the resident completes the trip even if the window closes mid-walk).
 
+### `ResidentGenome` (replicated, persisted; foundation for future human generations)
+
+Residents carry a diploid 5-locus temperament genome:
+`loci: Record<"fearfulness"|"sociability"|"diligence"|"curiosity"|"metabolism",
+[number, number]>` (alleles integer 0..1000, phenotype = mean/1000 in 0..1),
+plus metadata `{ generation: 0, lineageId: "resident-L<index+1>", parentIds:
+[null, null], birthTick: 0 }`. Founder genomes are deterministic from
+`seed/index/resident id` (`founderResidentGenome`) and visible/replicated;
+human births/aging/housing are intentionally **not** implemented this round
+(fixed resident roster) — see Roadmap/limitations. Gene effects are deliberately
+measurable through existing systems:
+
+| Resident locus | Behavioral/physiological influence |
+|---|---|
+| `fearfulness` | raises `emotionalSensitivity` (`0.65 + 0.55*fearfulness + 0.15*hash` clamped 0.65..1.35), raises emotion-baseline fear and lowers joy, biases favorite weather toward clear/overcast, and increases fear reactivity appraisal (`updateEmotions` baseline fear `+(fearfulness-0.5)*10`, cautious weather wariness) |
+| `sociability` | weights `trait` selection toward `socialite`/away from `homebody`, biases favorite social venue toward tavern/plaza/market, increases desired friend count (`2..4`) and same-household friend probability, lowers home favorite weight |
+| `diligence` | weights `trait` selection toward `diligent` (higher errand chance 0.45 and library/home weights), raises library weight |
+| `curiosity` | weights `trait` selection toward `outdoorsy`, biases favorite leisure toward outdoor/new POIs (`great-woods`, `old-oak`, `marsh`, `wildflower-meadow`, `hilltop`, `pond`, `orchard`, etc.) and outdoor place weights |
+| `metabolism` | scales awake/sleeping hunger, thirst and energy decay rates by `0.9 + 0.2*metabolism` in `updateNeeds` (slight: 0.9x..1.1x) |
+
+Founder traits/preferences remain deterministic: `buildResidentPreferences(seed,
+index, info, roster, genome)` uses the genome for weighted trait/venue/friend/
+weather choices; `residentPhenotype(genome,locus)`/`expressResidentGenome`
+expose 0..1 phenotypes. The AI observation includes a compact `temperament`
+object (same five expressed 0..1 loci).
+
 ## Animals (`planner.ts`, `systems.ts`, `content.ts`)
 
 Default total 160 (100 wild + 60 domestic). Counts for arbitrary
@@ -868,9 +910,9 @@ by largest remainder with stable species-order tie-break
   south fringe y96..105 and river buffer x93..98), `northMeadowTiles`,
   `southGroveTiles`, `yardTiles` (walkable non-road tiles in `YARD_RECT`),
   `pastureTiles`, `farmTiles`, `eastBankTiles` (x≥103), `walkableTiles`.
-  Wild species spawn via preference-aware deterministic pools; each wild
-  animal's spawn tile matches its favorite biome whenever that biome exists in
-  the pool:
+  Wild species founder spawns use preference-aware deterministic pools; each
+  wild animal's spawn tile matches its favorite biome whenever that biome
+  exists in the pool:
   - **deer, wolf**: East Great Woods natural pool (`eastWoodsTiles`: deep
     forest/forest/meadow/grass); homeId `woods`.
   - **rabbit**: meadow + grass + forest + orchard + farmland pool; homeId
@@ -884,77 +926,211 @@ by largest remainder with stable species-order tie-break
     7); **cat**: home doors round-robin; **cow/sheep**: `pastureTiles`;
     **chicken**: yard tiles in `YARD_RECT` `x18..29,y96..103` around
     `(24,101)` (road tiles excluded); **horse**: pasture tiles near the stable
-    door.
-  - Default-seed wildlife distribution: 100 wild animals all spawn on their
-    favorite biome; spawn biomes cover deep_forest, forest, meadow, wetland,
-    orchard, grassland and farmland (e.g. 22 deer across grass/meadow/forest/
-    deep forest; 34 rabbits incl. orchard/farmland/meadow/forest/grass; 10
-    foxes incl. wetland/orchard/deep forest/forest/meadow; 6 wolves on deep
-    forest/forest/meadow; 28 birds incl. deep forest/wetland/orchard/meadow).
-    Restocking uses 48 deterministic attempts to land on a tile matching
-    favoriteBiome (then favoriteRest, else first sampled) from the species
-    pool.
+    door. Domestic newborns inherit `wild=false`, `homeId` and
+    `ownerResidentId` from the mother.
+  - Default-seed founders: 100 wild + 60 domestic; each spawns on its favorite
+    biome, covering deep forest/forest/meadow/wetland/orchard/grass/farmland.
+    `TownStats` counts, ids/generations, genomes and lifecycles are
+    deterministic from seed/counts.
 - **Preferences & emotions in the loop**: every animal has
-  `AnimalPreferences` and `Emotions` (see above). Each tick appraises emotions
+  `AnimalPreferences`, `AnimalGenome`, `AnimalLifecycle` and `Emotions` (see
+  above and genetics/lifecycle sections below). Each tick appraises emotions
   from nearby predators/humans, weather, cover, favorite biome/rest, buddies,
-  crowding, rest and hunting. Normal decisions (every `decisionMin..Max` ticks,
-  modified by joy +25% interval / fear −25%) sample species-specific
-  destination candidates (deer/wolf from east-bank woods pool; fox from
-  fox-habitat pool + nearby; rabbit/bird/dog/cat/chicken from nearby walkable
-  tiles around home anchor; grazers from nearby **pasture** tiles within 4–5
-  tiles) and pick the best `scoreAnimalDestination` candidate: favorite biome
-  +34, favorite rest +9, home/current distance penalties, buddy attraction
-  when sociability ≥ 50 (or solitude when < 50), weather-sensitive cover bonus
-  (+26 × cover for bad weather disliked), and emotional biases (fear/joy/
+  crowding, rest, hunting, **genome fearfulness** and **genome sociability**
+  (scoring blends 40% preference / 60% expressed sociability). Normal decisions
+  (every `decisionMin..Max` ticks, modified by joy +25% interval / fear −25%)
+  sample species-specific destination candidates (deer/wolf from east-bank
+  woods pool; fox from fox-habitat pool + nearby; rabbit/bird/dog/cat/chicken
+  from nearby walkable tiles around home anchor; grazers from nearby
+  **pasture** tiles within 4–5 tiles), add a forage-availability bonus when
+  hungry (`satiety<65`, preferred/suitable biome with biomass >0), and pick the
+  best `scoreAnimalDestination` candidate: favorite biome +34, favorite rest
+  +9, home/current distance penalties, buddy attraction when sociability ≥ 50
+  (or solitude when < 50), weather-sensitive cover bonus (+26 × cover for bad
+  weather disliked), genome sociability blend and emotional biases (fear/joy/
   anger/sadness/disgust). Rest is chosen via `animalRestChance` (species base,
-  activityCycle ±, sadness +18, joy −10, fear −5 when active, bad weather +12)
-  and sleeps (`sleeping`) when the activity cycle is inactive for cats/birds/
-  dogs; on rest with disliked bad weather and no cover, the animal first moves
-  to the best cover candidate. Low fear (< 25) extends nearby wander radius by
-  2 tiles. Dogs follow their owner within 2.2 tiles during the owner's active
-  cycle, otherwise patrol/rest by home; grazers stay on pasture tiles
-  (`TILE_PASTURE`). Behavior labels: `grazing`, `wandering`, `resting`,
-  `sleeping`, `pecking`, `patrolling`, `following`, `fleeing`, `hunting`,
-  `eating`, `herding`.
+  activityCycle ±, sadness +18, joy −10, fear −5 when active, bad weather +12;
+  hungry animals (<35 satiety) get −25 rest chance), and sleeps (`sleeping`)
+  when the activity cycle is inactive for cats/birds/dogs; on rest with disliked
+  bad weather and no cover, the animal first moves to the best cover candidate.
+  Low fear (<25) extends nearby wander radius by 2 tiles. Dogs follow their
+  owner within 2.2 tiles during the owner's active cycle, otherwise patrol/rest
+  by home; juveniles (<maturity) follow their living mother (`parentIds[0]`)
+  when farther than ~2.2 tiles; grazers stay on pasture tiles (`TILE_PASTURE`).
+  Behavior labels: `grazing`, `wandering`, `resting`, `sleeping`, `pecking`,
+  `patrolling`, `following`, `fleeing`, `hunting`, `eating`, `herding`.
 - **Fleeing**: prey check every `12 + eid % 7` ticks for flee-capable species
   (deer, rabbit, bird, and chickens with base radius 3); a fox/wolf (or
   resident/visitor for prey) within the effective radius
-  `baseFleeRadius × (1 + fear/150)` triggers a flee path away from the threat
-  (`35 + round(fear × 0.2)` ticks, speed `fleeSpeed × (1 + fear/300)`,
-  `fleeing`, fear nudge +6). High fear (≥ 60) without an immediate threat and
-  not on cover triggers a retreat toward the best cover candidate. A calm
-  rabbit at 5 tiles from a fox stays; a fearful one flees.
-- **Hunting**: a predator checks every `50 + eid % 19` ticks if
-  `huntReadyTick <= tick`, it has not hunted today (`lastHuntDay !== day`),
-  and (for wolves) it is dusk/night. The hash gate is 35% (70% when anger ≥ 60).
-  Prey within `huntRadius` (spatial query) are scored by
-  `selectPreyByPreference`: distance × 0.58 for favoritePrey (×0.42 when anger
-  ≥ 60, ×0.95 when joyful ≥ 60), then it chases (repath every 10 ticks, speed
-  × 1.15, +10% when anger ≥ 60). Within 1.15 tiles it catches: prey entity
-  destroyed, predator busy eating 40 ticks, `huntReadyTick = tick + cooldown`
-  (× 0.6 when anger ≥ 60), `lastHuntDay = day`, emotions joy +12 / anger −8 /
-  fear −5, a `town-event` kind `hunt` is emitted (`predator`, `prey`, entity
-  ids, `"A fox caught a rabbit."`), and `TownStats.hunts` increments. Chases are
-  abandoned if prey disappears, leaves radius (> 18 tiles, species mismatch),
-  the wolf's hunting window ends, or the path is unreachable.
-- **Restocking**: at a day change (`clock.day > runtime.lastRestockDay`), for
-  each species whose live count is below its base count, spawn up to 2 animals
-  (wild or domestic) with deterministic fresh preferences
-  (`buildAnimalPreferences(seed, species, hash(seed, day, k))`) at preference-
-  matching habitat tiles / home doors, capped at the base count; emit one
-  `restock` town-event and refresh `TownStats` counts.
-  Restock pools: deer/wolf `eastWoodsTiles`; fox `foxHabitatTiles`; rabbit
-  `grassForestTiles + farmTiles`; bird `grassForestTiles`; cow/sheep/horse
-  `pastureTiles`; chicken `yardTiles`; dog/cat home doors. `pickFromPool`
-  samples up to 48 deterministic positions to match `favoriteBiome` (then
-  `favoriteRest`, else the first sample).
-  `TownRuntime.lastRestockDay` is initialized to the current day on a
-  restore/offline jump, so no restock burst happens immediately after restoring
-  a snapshot.
-- **Population outcome (default seed, 128×128, 50 residents + 160 animals)**:
-  day 1 has ~4 hunts; over 5 days ~20 hunts with daily restock: final
-  wildlife ~97 / domestic 60 (total ~157); species never exceed base and do not
-  vanish in normal play (tested over two days/ten-day lab runs).
+  `baseFleeRadius × (0.8 + 0.4*fearfulness) × (1 + fear/150)` triggers a flee
+  path away from the threat (`35 + round(fear × 0.2)` ticks, speed
+  `fleeSpeed × (1 + fear/300) × speedGeneFactor × ageSpeedFactor`, `fleeing`,
+  fear nudge +6). High fear (≥60) without an immediate threat and not on cover
+  triggers a retreat toward the best cover candidate. A calm low-fear rabbit at
+  5 tiles from a fox stays; a fearful/high-fearfulness one flees.
+- **Hunting & predators**: predators (`fox`, `wolf`) check every
+  `50 + eid % 19` ticks when `huntReadyTick <= tick`, `satiety < 80`,
+  (`lastHuntDay !== day` or `satiety < 30` emergency), and (for wolves) it is
+  dusk/night (19:00–06:00). The per-check hash gate is 30% (65% when
+  `anger ≥ 60` or hungry `satiety < 55`); hungry predators (`satiety < 55`) also
+  get `huntRadius + 4` (fox 13, wolf 15). Prey within hunt radius are scored by
+  `selectPreyByPreference` (favoritePrey distance ×0.58, ×0.42 when anger ≥60,
+  ×0.95 when joyful ≥60 and already favorite), then the predator chases/repaths
+  every 10 ticks at speed `def.speed × 1.15 × aggression (1.1 when anger ≥60) ×
+  speedGeneFactor × ageSpeedFactor`. Capture radius is
+  `clamp(1.15 + 0.35*(predatorSize-0.5) - 0.25*(preySize-0.5), 0.75, 1.75)`
+  using expressed `size` phenotypes. A catch destroys the prey entity
+  (`hunts++`, population update), sets predator busy eating 40 ticks,
+  `huntReadyTick = tick + cooldown` (×0.6 when anger ≥60), `lastHuntDay = day`,
+  restores predator satiety `95 × (0.7 + 0.6*preySize)` (clamped 100), emotions
+  joy +12/anger −8/fear −5, and emits `town-event` kind `hunt`
+  (`predator`, `prey`, entity ids, `"A fox caught a rabbit."`). Chases are
+  abandoned if prey disappears, leaves radius (>18 tiles, species mismatch),
+  the wolf hunting window ends, or the path is unreachable. A hungry predator
+  whose normal decision fires (`satiety < 65`) roams toward the nearest
+  available prey (deterministic entity scan) until it enters hunt radius.
+- **Natural lifecycle instead of restock**: the old daily restock mechanism is
+  **removed** (no `restock` event or up-to-base spawning). Founders start as
+  generation-0 adults (age `maturity + hash % ((lifespan-maturity)*0.08)`,
+  sex alternating female/male by founder index, satiety 65..90); population
+  turnover comes only from natural births, predation, starvation and old age.
+  Hard safety caps prevent unbounded growth: global live-animal cap
+  `max(20, round((wildlife+domestic)*1.35))` and per-species cap
+  `max(2, ceil(baseAllocation*1.35))` (births beyond cap are suppressed).
+  Default 5-day lab: **207 animals** (123 wild + 84 domestic), births 78,
+  starvation deaths 14, hunts 17, max generation 3; all 11 species persist.
+
+## Genetics, evolution & forage (`genetics.ts`, `lifecycle.ts`)
+
+### `AnimalGenome` (replicated, persisted; all 11 species)
+
+Diploid genome component: `{ species, generation, lineageId, parentIds:
+[number|null, number|null], birthTick, loci: Record<AnimalGeneLocus,
+[alleleA, alleleB]> }`. Alleles are integers 0..1000; phenotype per locus =
+`(alleleA + alleleB) / 2000` in 0..1 (`pairPhenotype`). Metadata: founders have
+`generation: 0`, `parentIds: [null, null]`, `birthTick: 0`, deterministic
+`lineageId` `${species}-L<variant>`; offspring `generation = max(mother.gen,
+sire.gen)+1`, `lineageId` inherited from mother, `parentIds = [motherEid,
+sireEid]` (ids may reference a dead father; the persisted pregnancy stores his
+loci), `birthTick` = birth tick.
+
+| Locus | Phenotype effect (helper formulas) |
+|---|---|
+| `speed` | movement/flee/chase multiplier `0.75 + 0.5*p` (0.75..1.25) |
+| `fearfulness` | flee radius `× (0.8 + 0.4*p)`; positive fear appraisal `× (0.75 + 0.5*p)`; emotion baseline fear `+(p-0.5)*10` |
+| `sociability` | destination scoring effective sociability `round(0.4*prefs.sociability + 0.6*p*100)`; drives buddy attraction/crowding behavior |
+| `metabolism` | satiety decay multiplier `(0.7 + 0.6*p)` and forage gain `(1.1 - 0.25*p)` (higher = faster drain / lower conversion) |
+| `foraging` | biomass satiety conversion `(0.85 + 0.65*p)` (higher = more satiety per unit forage) |
+| `fertility` | conception chance (`avgFert`), litter size, gestation/cooldown scaling (higher = larger litters & shorter cycles) |
+| `longevity` | lifespan `baseLifespan × (0.8 + 0.45*p)` |
+| `size` | biomass intake/demand factor `0.8 + 0.4*p`, satiety decay `×(0.8 + 0.35*p)`, capture radius `+0.35*(predSize-0.5) - 0.25*(preySize-0.5)`; also exposed as visual scale hint (never changes transform coordinates) |
+| `coat` | neutral 0..1 phenotype/visual hue marker for drift visualization; **no fitness/behavior effect** |
+
+Deterministic helpers: `founderAnimalGenome(seed, species, variant)` draws two
+alleles per locus from `hash32(seed, speciesCode, variant, locusIndex,
+side, 1001) % 1001`; `expressAnimalGenome` returns all nine 0..1 phenotypes;
+`inheritAnimalGenome` picks one random allele from each parent per locus and
+applies mutation with probability `sim.mutationRate` (env `TOWN_MUTATION_RATE`,
+default 0.05) per allele, bounded delta `MUTATION_MAX_DELTA = 90`, clamped
+0..1000; `conceiveLitterSize(seed, species, fertility, tick, motherId,
+sireId)` computes deterministic litter size in `1..maxLitter`;
+`sexForBirth` gives deterministic 50/50 sex.
+
+### `AnimalLifecycle` (replicated, persisted)
+
+`{ sex: "male"|"female", ageTicks, maturityTicks, lifespanTicks, satiety
+(0..100), reproductionCooldownUntilTick, pregnancy: AnimalPregnancy|null,
+starveTicks, lastFedDay }` where pregnancy is `{ dueTick, conceivedTick, sireId,
+sireGeneration, sireLoci: AnimalGenomeLoci, litterSize }`. Transient motion
+(`AnimalMotion`) stays `persist:false`; fractional satiety uses round-3
+precision in the component. Age increments every tick; `ageClassFor` is
+`juvenile` (<maturity), `adult`, or `elder` (≥80% lifespan). Aging effects:
+juvenile cannot mate and moves at ×0.65 speed; elder moves at ×0.75 speed and
+has ×0.5 fertility; old-age death at `ageTicks >= lifespanTicks`.
+
+| Species | Maturity (ticks/days) | Base lifespan | Gestation | Cooldown | Max litter | Forage biomes / feeding |
+|---|---|---|---|---|---|---|
+| deer | 3600 / 1.5d | 57600 / 24d | 1800 | 3600 | 2 | deep_forest, forest, meadow, grass |
+| rabbit | 2400 / 1d | 48000 / 20d | 1200 | 2400 | 4 | meadow, grass, farmland, orchard, forest |
+| fox | 3600 / 1.5d | 57600 / 24d | 1800 | 3600 | 3 | predator (hunts only) |
+| wolf | 4800 / 2d | 67200 / 28d | 2400 | 4800 | 3 | predator (hunts only) |
+| bird | 2400 / 1d | 48000 / 20d | 1200 | 2400 | 2 | meadow, wetland, orchard, farmland, grass, forest, deep_forest |
+| dog | 3600 / 1.5d | 67200 / 28d | 1800 | 3600 | 3 | pet: daily home feed to ≥85 + scavenge yard/grass if <20 |
+| cat | 3600 / 1.5d | 67200 / 28d | 1800 | 3600 | 3 | pet: daily home feed to ≥85 + scavenge yard/grass if <20 |
+| cow | 4800 / 2d | 67200 / 28d | 2400 | 4800 | 2 | pasture, grass, meadow + daily provision ≥60 |
+| sheep | 3600 / 1.5d | 57600 / 24d | 1800 | 3600 | 2 | pasture, grass, meadow + daily provision ≥60 |
+| chicken | 2400 / 1d | 48000 / 20d | 1200 | 2400 | 3 | yard, farmland, orchard, meadow, grass + daily provision ≥60 |
+| horse | 4800 / 2d | 67200 / 28d | 2400 | 4800 | 2 | pasture, grass, meadow + daily provision ≥60 |
+
+(Ticks at 20 tps, 2400 ticks/day; actual lifespan =
+base × (0.8 + 0.45*longevity phenotype).)
+
+**Mating, pregnancy & birth**: every 60 ticks (`MATING_CHECK_INTERVAL`,
+`(tick+eid)%60===0`) an adult, non-pregnant, cooldown-ready animal with
+`satiety ≥ 55` (not fleeing/hunting) does a `world.queryRadius` spatial query
+within `MATING_RADIUS = 16` for the nearest opposite-sex mature same-species
+partner (nearest distance, tie-break eid) also meeting cooldown/satiety/
+pregnancy constraints. Conception roll uses
+`avgFert = (motherFertility*elderFactor + fatherFertility*elderFactor)/2`
+(clamped 0..1), `satietyFactor = 0.5 + 0.5*clamp((min(satiety)-55)/45,0,1)`,
+`chance = clamp((0.18 + 0.45*avgFert) * satietyFactor, 0.06, 0.75)` with
+`hash32(seed, tick, motherId, fatherId, 0x0c0)`. On success:
+`gestation = max(120, round(baseGestation * (1.1 - 0.2*avgFert)))`, litter
+`1 + floor(clamp(fertilityScaled*(0.85 + 0.3*roll),0,1) * (maxLitter-1))`
+clamped 1..maxLitter; mother gets pengnancy `{dueTick: tick+gestation,
+conceivedTick: tick, sireId, sireGeneration, sireLoci: clone, litterSize}` and
+cooldown `tick + gestation + cooldownFor(motherFertility)`;
+father cooldown `tick + cooldownFor(fatherFertility)`; failure sets both
+cooldowns to `tick + 600`. `cooldownFor = max(240, round(baseCooldown *
+(1.25 - 0.5*fertility)))`. At `tick >= dueTick`, the mother gives birth to
+`litterSize` newborns on deterministic nearby walkable tiles (`findBirthTile`),
+each with `inheritAnimalGenome` (seed mutation rate), deterministic sex, fresh
+preferences, `newbornAnimalLifecycle` (`ageTicks=0`, `maturityTicks=base`,
+`lifespanTicks` from its longevity, `satiety=58`, cooldown until maturity),
+respecting global/per-species caps. Mother pregnancy clears and cooldown is at
+least `tick + cooldownFor`. `TownStats.births += born`,
+`maxGeneration` updates, `town-event` kind `birth` emitted (cooldown 20 ticks,
+budget-bounded) with `{ species, motherId, fatherId, count, generation,
+litterSize }`. Newborns are juveniles, follow their mother when >2.2 tiles
+away (normal follow decision), and cannot mate until mature.
+
+### `TownForage` & carrying capacity (persisted global `TownForage`)
+
+`TownForage` component on the world entity:
+`{ lastRegrowthDay, biomes: Record<ForageBiome, { biomass, capacity }> }` for
+nine biomes mapped from rich-map tiles: `grass` (grass outside yard),
+`meadow`, `forest`, `deep_forest`, `wetland`, `orchard`, `farmland`, `pasture`,
+`yard` (grass inside `YARD_RECT`). Capacities = tile count × density
+(`grass 0.8, meadow 1.0, forest 0.9, deep_forest 0.75, wetland 0.9, orchard
+1.2, farmland 1.2, pasture 1.4, yard 4.0`; default total capacity 10,997.4
+units); starting biomass is 65% of capacity. **`createEcologySystem`** runs
+after the clock system: when `clock.day > lastRegrowthDay`, each pool regrows
+`capacity * 0.35 * weatherFactor` (clamped to capacity; weather factors clear
+1.05, overcast 0.95, rain 1.25, storm 0.80) and `lastRegrowthDay` updates.
+`consumeForage` deducts biomass with 0.001 precision.
+
+Satiety decay per tick is `0.016 * (0.7+0.6*metabolism) * (0.8+0.35*size)` ×
+sleeping 0.6 × predator 0.08, applied **after** feeding/forage each tick.
+Herbivores (and pets scavenging below 20 satiety) on a tile whose biome is in
+their species forage set and `satiety < 95` (not fleeing/hunting) consume
+`0.012 * (0.8+0.4*size) * (petScavenge ? 0.5 : 1)` biomass and gain satiety
+`eaten * (0.85+0.65*foraging) * (1.1-0.25*metabolism) * 1.35`. If the biome
+pool is empty, no intake; low `foraging`/high `metabolism` animals lose satiety
+and can starve (selective pressure), while high `foraging`/low `metabolism`
+maintain positive energy balance. Pets (dog/cat) are fed by their household
+once per day to at least 85 satiety; domestic livestock/poultry (cow/sheep/
+horse/chicken) are provisioned once per day to at least 60 satiety (they still
+graze pasture/yard/farmland/etc.); predators (fox/wolf) gain satiety only from
+successful hunts (`95 × (0.7 + 0.6*preySize)`, capped 100). Satiety 0 for
+`STARVATION_DEATH_TICKS = 360` consecutive ticks causes starvation death
+(`satiety > 0` resets `starveTicks`); `ageTicks >= lifespanTicks` causes
+old-age death. Both destroy the entity, increment `TownStats.naturalDeaths`
+and `starvationDeaths`/`oldAgeDeaths`, and emit `town-event` kind `death`
+(cooldown 20 ticks) `{ species, animalEntityId, cause: "starvation"|"old_age",
+generation }`. Predation destroys prey and increments `hunts` (separate from
+natural deaths). Births are suppressed when global live count reaches
+`max(20, round((wildlifeCount+domesticCount)*1.35))` or a species reaches
+`max(2, ceil(baseSpeciesAllocation*1.35))`.
 
 ## Components (`games/town/components.ts`)
 
@@ -968,7 +1144,8 @@ transient (`persist: false`).
 | `ResidentInfo` | `{ id, name, role, ageGroup, homeId, workplaceId: string\|null, household }` | true | true | persistent identity |
 | `ResidentState` | `{ activity, goal, placeId: string\|null, brain: "bt"\|"ai", indoor: boolean }` | true | true | `activity`/`goal` from enums above; `placeId` target/current place |
 | `ResidentNeeds` | `{ hunger, thirst, energy, social, hygiene }` (0..100 ints) | true | true | |
-| `ResidentPreferences` | `{ favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends: string[], emotionalSensitivity }` | true | true | deterministic identity traits; see Preferences section |
+| `ResidentPreferences` | `{ favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends: string[], emotionalSensitivity }` | true | true | deterministic identity traits (biased by `ResidentGenome`); see Preferences section |
+| `ResidentGenome` | `{ generation, lineageId, parentIds: [number\|null, number\|null], birthTick, loci: Record<"fearfulness"\|"sociability"\|"diligence"\|"curiosity"\|"metabolism", [number, number]> }` | true | true | diploid 5-locus temperament genome; founder generation 0; no human births yet |
 | `Emotions` | `{ fear, joy, anger, sadness, disgust }` (0..100 ints) | true | true | shared by residents and all animals; dynamic basic emotions |
 | `ResidentDirective` | `{ action, target: string\|null, reason, issuedTick, untilTick }` | true | true | present only while an AI directive is active; expiry = `tick + ttlTicks` |
 | `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore |
@@ -977,23 +1154,27 @@ transient (`persist: false`).
 | `AnimalInfo` | `{ species, wild, homeId, ownerResidentId: string\|null }` | true | true | |
 | `AnimalState` | `{ behavior }` (11 codes: grazing, wandering, resting, fleeing, hunting, eating, following, patrolling, pecking, herding, sleeping) | true | true | |
 | `AnimalPreferences` | `{ favoriteBiome, favoriteRest, favoritePrey: species\|null, sociability, buddyGroup, favoriteWeather, activityCycle, emotionalSensitivity }` | true | true | deterministic per animal; see Preferences section |
+| `AnimalGenome` | `{ species, generation, lineageId, parentIds: [number\|null, number\|null], birthTick, loci: Record<"speed"\|"fearfulness"\|"sociability"\|"metabolism"\|"foraging"\|"fertility"\|"longevity"\|"size"\|"coat", [number, number]> }` | true | true | diploid 9-locus genome, alleles 0..1000; founders generation 0, offspring recombine + mutate |
+| `AnimalLifecycle` | `{ sex: "male"\|"female", ageTicks, maturityTicks, lifespanTicks, satiety, reproductionCooldownUntilTick, pregnancy: { dueTick, conceivedTick, sireId, sireGeneration, sireLoci, litterSize }\|null, starveTicks, lastFedDay }` | true | true | persisted vitals/reproduction; pregnancy stores paternal loci so restore mid-pregnancy works |
 | `AnimalMotion` | homeTile, path/dest, decision/flee/hunt timers, targetEid/targetTile, lastHuntDay, busyUntilTick, emotion accumulators | false | false | lazily rebuilt after restore |
 | `TownClock` | `{ day, minuteOfDay, phase, weekday }` | true | true | world singleton |
 | `TownWeather` | `{ kind: "clear"\|"overcast"\|"rain"\|"storm" }` | true | true | world singleton |
-| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals }` | true | true | world singleton |
+| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration }` | true | true | world singleton; naturalDeaths = starvationDeaths + oldAgeDeaths (predation counted in hunts) |
+| `TownForage` | `{ lastRegrowthDay, biomes: Record<"grass"\|"meadow"\|"forest"\|"deep_forest"\|"wetland"\|"orchard"\|"farmland"\|"pasture"\|"yard", { biomass, capacity }> }` | true | true | world singleton forage biomass pools / daily regrowth |
 | `TownAIStats` | `{ enabled, assigned, requests, ok, invalid, errors, fallbacks, avgLatencyMs }` | true | false | world singleton; updated by `TownAIService`; reset to zeros on restore |
-| `TownRuntime` | `{ eventBudget, lastEventTick: Record<string, number>, lastRestockDay }` | false | false | server-only scratch, lazily ensured |
+| `TownRuntime` | `{ eventBudget, lastEventTick: Record<string, number> }` | false | false | server-only scratch, lazily ensured (no restock timer) |
 
 Entity kinds:
 
 - `world` — global singleton (no transform): `TownClock`, `TownWeather`,
-  `TownStats`, `TownAIStats`, `TownRuntime`.
+  `TownForage`, `TownStats`, `TownAIStats`, `TownRuntime`.
 - `resident` — transform + `ResidentInfo`, `ResidentState`, `ResidentNeeds`,
-  `ResidentPreferences`, `Emotions`, optional `ResidentDirective`; transient
-  `ResidentMotion`.
+  `ResidentPreferences`, `ResidentGenome`, `Emotions`, optional
+  `ResidentDirective`; transient `ResidentMotion`.
 - `<species>` (`deer`, `rabbit`, `fox`, `wolf`, `bird`, `dog`, `cat`, `cow`,
   `sheep`, `chicken`, `horse`) — transform + `AnimalInfo`, `AnimalState`,
-  `AnimalPreferences`, `Emotions`; transient `AnimalMotion`.
+  `AnimalPreferences`, `AnimalGenome`, `AnimalLifecycle`, `Emotions`; transient
+  `AnimalMotion`.
 - `visitor` — transform + `VisitorInfo`; transient `VisitorIntent`; owned by
   the participant (`ownerKey = participantKey`).
 
@@ -1008,22 +1189,29 @@ Executed in order every tick after queued commands:
    writes `TownClock`/`TownWeather` from pure tick functions and emits
    `town-day` (day change), `town-phase` (phase change), `town-weather` (kind
    change) only on change.
-2. `residentSystem`: ensure prefs/emotions/motion (fallback creation if
-   missing); expire/remove `ResidentDirective` past `untilTick`; build per-tick
+2. `ecologySystem`: ensures `TownForage`; on a day change
+   (`clock.day > lastRegrowthDay`) applies deterministic weather-scaled daily
+   regrowth to every biome pool (clamped to capacity), sets `lastRegrowthDay`.
+3. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
+   creation); expire/remove `ResidentDirective` past `untilTick`; build per-tick
    awake place occupants (companions/friends) and resident id map; update needs
-   (with emotion/friend/company modifiers); appraise resident emotions
-   (including staggered predator proximity check); if busy skip (keeps state);
-   else run AI directive (`brain: "ai"`) or the behavior tree (`brain: "bt"`);
-   advance along path; social encounter event check (friend boost + joy nudge).
-3. `animalSystem`: daily preference-aware restock check; build resident/human
-   and predator lookup; collect animal entries and per-species positions, ensure
-   AnimalPreferences/Emotions/motion; for each animal in ascending id appraise
-   emotions (predator/human distance, buddy/crowding, weather/cover, favorites,
-   behavior), then busy check, fear-scaled prey flee/retreat, anger-scaled
-   predator chase/hunt with favorite-prey weighting, preference/emotion-scored
-   destination or rest decision, advance along path; refresh `TownStats` when a
-   hunt/restock changed populations.
-4. `visitorSystem`: for each `VisitorIntent` with non-zero direction, move
+   (trait/emotion/friend/company + genome metabolism modifier); appraise
+   resident emotions (including genome temperament baseline and staggered
+   predator proximity check); if busy skip; else AI directive or BT; advance
+   along path; social encounter event check.
+4. `animalSystem`: clone/read `TownForage`; build resident/human/predator
+   lookup; collect animal entries and species positions; for each animal in
+   ascending id: age + old-age death check; pet/domestic daily provisioning;
+   forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
+   counter/death check; due-birth litter creation; spatial-query mating and
+   pregnancy update; write `AnimalLifecycle`; appraise emotions (with genome
+   fearfulness); busy check; fear/speed-gene-scaled prey flee/retreat; predatory
+   prey-seeking/hunting with favorite-prey, anger, size-capture and satiety; or
+   preference/forage/emotion-scored destination/rest decision (juveniles follow
+   mother); advance along path; persist forage pools if consumed; refresh
+   `TownStats` population counts. Hunt/birth/starvation/old-age all update
+   stats and emit bounded events.
+5. `visitorSystem`: for each `VisitorIntent` with non-zero direction, move
    `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
    circle collision (`VISITOR_RADIUS = 0.28`) and axis slide.
 
@@ -1066,14 +1254,15 @@ kind-specific fields; only 4 `town-event`s can be emitted per tick
 | `town-event` kind `social` | two residents near each other while socializing or sheltering at tavern/library | `{ kind, text, tick, residentId, residentName, otherResidentId, otherResidentName, placeId, friends: boolean }` (global cooldown 25, resident 400; both participants gain +5 social, +3 extra if they are friends, plus joy nudge) |
 | `town-event` kind `shelter` | resident arrives at shelter during rain/storm | `{ kind, text, tick, residentId, residentName, placeId }` (cooldowns 40) |
 | `town-event` kind `hunt` | predator catches prey | `{ kind, text, tick, predator, prey, predatorEntityId, preyEntityId }` |
-| `town-event` kind `restock` | daily restock spawned animals | `{ kind, text, tick, count }` |
+| `town-event` kind `birth` | litter born after pregnancy (cooldown 20; budget-bounded) | `{ kind, text, tick, species, motherId, fatherId, count, generation, litterSize }` |
+| `town-event` kind `death` | starvation or old age removes an animal (cooldown 20; budget-bounded) | `{ kind, text, tick, species, animalEntityId, cause: "starvation"\|"old_age", generation }` |
 | `chat` | `say` command | `{ from, entityId, text }` |
 
 Example texts: `"林晓梅 started a shift at General Store."`, `"周子涵
 is having lunch at The Hearth Tavern."`, `"王嘉怡 and 陈思远
 chatted at Town Plaza."`, `"陈思远 took shelter at The Hearth Tavern from
-the rain."`, `"A fox caught a rabbit."`, `"3 animals returned to the town wilds
-and farms."`.
+the rain."`, `"A fox caught a rabbit."`, `"A rabbit gave birth to 2 rabbits."`,
+`"A fox starved."`, `"A deer died of old age."`.
 
 ## External AI brain bridge (`ai.ts`)
 
@@ -1094,11 +1283,18 @@ Default: every resident uses the deterministic behavior tree
 | `TOWN_AI_TIMEOUT_MS` | integer `10..600000` | `5000` | per-request timeout ms |
 | `TOWN_AI_MAX_CONCURRENCY` | integer `1..64` | `4` | max in-flight requests per service |
 | `TOWN_AI_TEMPERATURE` | finite `0..2` | `0.2` | sampling temperature |
+| `TOWN_AI_REASONING_EFFORT` | `none`, `minimal`, `low`, `medium`, `high`, `max` (case-insensitive, trimmed) | unset → `null` | optional chat-completions `reasoning_effort` (included in request body only when non-null; empty/whitespace = omit; invalid value errors with `Invalid TOWN_AI_REASONING_EFFORT`). Useful for reasoning-capable endpoints (e.g. `none` prevents reasoning tokens consuming `max_tokens`). |
 
 `parseTownAIConfig(env)` validates eagerly; error messages never echo the API
 key or raw base URL. `describeTownAIConfig(config)` returns a secret-free
 summary (`enabled, model, residents, intervalMs, timeoutMs, maxConcurrency,
-temperature, baseUrlConfigured, apiKeyConfigured`) used in logs.
+temperature, reasoningEffort, baseUrlConfigured, apiKeyConfigured`) used in
+logs. `TownAIService` always sends `user-agent: persistent-world-server/0.1`
+and a stable per-resident `x-opencode-session: town-<worldId or default>-<residentId
+or eid>` header (e.g. `town-town-ai-test-r01`; no secrets); some
+OpenAI-compatible gateways require these to avoid missing-session errors.
+`buildChatRequestBody` includes `reasoning_effort` only when
+`config.reasoningEffort !== null`.
 `resolveResidentSelection(world, spec)` returns `{ eids, unknown }`; if no
 resident matches, the service still starts logically but warns and issues no
 requests (all residents remain on BT). `apiKey` is `null` when unset/empty.
@@ -1147,7 +1343,8 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
   ],
   "temperature": 0.2,
   "max_tokens": 120,
-  "stream": false
+  "stream": false,
+  "reasoning_effort": "none" /* optional: present only when TOWN_AI_REASONING_EFFORT is set */
 }
 
 // Observation JSON (user message content)
@@ -1165,6 +1362,10 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "friends": ["r07", "r14"], "emotionalSensitivity": 1.02
   },
   "emotions": { "fear": 8, "joy": 67, "anger": 18, "sadness": 9, "disgust": 12, "dominant": "joy" },
+  "temperament": {
+    "fearfulness": 0.52, "sociability": 0.61, "diligence": 0.48,
+    "curiosity": 0.57, "metabolism": 0.5
+  },
   "position": { "x": 49, "y": 34 },
   "nearbyResidents": [{ "id": "r07", "name": "周子涵", "activity": "commuting" }],
   "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
@@ -1173,11 +1374,14 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
 
 `nearbyResidents` = up to 5 other residents within 6 tiles sorted by distance
 then id. `preferences` mirrors `ResidentPreferences`; `emotions` carries the
-five axes plus `dominant` (`dominantEmotion`). `TOWN_AI_SYSTEM_PROMPT` asks for
+five axes plus `dominant` (`dominantEmotion`); `temperament` is the expressed
+0..1 `ResidentGenome` phenotype summary (fearfulness/sociability/diligence/
+curiosity/metabolism). `TOWN_AI_SYSTEM_PROMPT` asks for
 one strict JSON object and nothing else, listing all allowed actions, default
 targets, reason length (<140) and requiring targets from `validPlaces` (or a
 resident id/name for `socialize`). It instructs the model to use preferences
-(favorite places, meal venue, weather, trait, friends) and current emotions
+(favorite places, meal venue, weather, trait, friends), heritable temperament
+(fearfulness/sociability/diligence/curiosity/metabolism) and current emotions
 (fearful → seek safety/home; angry → avoid crowds/conflict; sad → seek friends
 or favorite comfort; joyful → socialize/leisure; disgusted → wash/leave dirty
 or crowded spots) as guidance, while still respecting needs, schedule, health
@@ -1267,22 +1471,28 @@ still pause actions; after they finish the directive continues until expiry.
 ## Persistence, determinism & offline evolution
 
 - Persisted components: everything marked `persist:true` in the component
-  table; transient `ResidentMotion`, `AnimalMotion`, `VisitorIntent`,
-  `TownRuntime`, `TownAIStats` are omitted from snapshots.
+  table — including `ResidentGenome`, `AnimalGenome`, `AnimalLifecycle`,
+  `TownForage`, `ResidentPreferences`, `AnimalPreferences`, `Emotions` and the
+  extended `TownStats`; transient `ResidentMotion`, `AnimalMotion`,
+  `VisitorIntent`, `TownRuntime`, `TownAIStats` are omitted from snapshots.
 - On restore (`WorldServer` constructs world from snapshot, `onCreate` is not
-  called): residents/animals/visitors/world components — including
-  `ResidentPreferences`, `AnimalPreferences` and `Emotions` — come back
-  exactly; motions/runtime and fractional emotion/need accumulators are
-  recreated lazily on the next tick; AI stats reset to zeros; a persisted active
-  `ResidentDirective` (with absolute `untilTick`) survives and resumes, and
-  expires when tick reaches `untilTick`. `VisitorIntent` resets (restored
-  visitors stand still until a new `move`).
+  called): residents/animals/visitors/world components come back exactly,
+  including genomes, lifecycles, pregnancies with `sireLoci`/`sireGeneration`/
+  `litterSize`/`dueTick`, and forage pools with `lastRegrowthDay`; motions/
+  runtime and fractional emotion/need accumulators are recreated lazily on the
+  next tick; AI stats reset to zeros; a persisted active `ResidentDirective`
+  (with absolute `untilTick`) survives and resumes, and expires when tick
+  reaches `untilTick`. `VisitorIntent` resets (restored visitors stand still
+  until a new `move`). A mid-pregnancy snapshot restores and gives birth
+  normally at `dueTick` without needing the living father (tested in
+  `tests/town/evolution.test.ts`).
 - Determinism: no `Math.random`, `Date.now` or wall-clock time in the game
   simulation; all randomness is deterministic hashing of tick/seed/ids.
   Two fresh runs with identical config/tick count produce identical snapshot
   entities (`tests/town/lifecycle.test.ts`);
-  `tests/town/preferences-emotions.test.ts` verifies preference/emotion
-  planning, replication, snapshot round-trip and appraisal determinism. After
+  `tests/town/evolution.test.ts` verifies deterministic founder genomes,
+  inheritance/mutation, forage and evolution metrics; identical fresh runs
+  produce byte-identical evolution snapshots. After
   snapshot restore, paths and fractional need/emotion accumulators are reset,
   so continuation is behaviorally close
   to (not byte-identical with) an uninterrupted run: clock/weather/counts exact,
@@ -1291,42 +1501,48 @@ still pause actions; after they finish the directive continues until expiry.
 - Offline (`advanceOffline` → `advanceTownOffline(world, context, seed)`, used
   by `WorldHost` `OFFLINE_CATCHUP=1` default): closed-form, no events, no
   per-tick replay. Sets `TownClock` and `TownWeather` to `toTick`, drops
-  `TownRuntime` (so the next tick initializes `lastRestockDay` to the current
-  day — no restock burst), removes expired `ResidentDirective`s (brain back to
-  `bt`), and removes transient motion components so the next tick re-plans.
-  Resident needs/emotions/positions and animal emotions/positions pause while
-  offline; no hunts or meals occur offline. A capped jump of days is
-  O(residents+animals), no loops.
-- Snapshot size for the default 128×128 world is ~114-115 KB (~36 KB for 50
-  residents with 0 animals; ~150 KB for 100 residents + animals; ~142 KB for
-  200 residents only) because preferences and emotions are persisted for every
-  creature. `validateSnapshot`/fail-fast persistence rules are unchanged kernel
-  behavior.
+  `TownRuntime`, removes expired `ResidentDirective`s (brain back to `bt`),
+  removes transient motion components, and pauses all biological processes:
+  resident needs/emotions/positions and animal aging/satiety/positions remain
+  frozen; `TownForage` biomass is unchanged and `lastRegrowthDay` is moved to
+  the new day (no regrowth backlog); pregnancy/cooldown remaining ticks are
+  shifted to `toTick` (so a near-term pregnancy does not explode into a birth
+  on resume and obstetric timing is preserved); no hunts, births, deaths,
+  starvations or meals occur offline; `TownStats` is unchanged. A capped jump
+  of days is O(residents+animals+forage pools), no loops.
+- Snapshot size for the default 128×128 world: **~205.6 KB fresh** (160
+  founders), **~256.8 KB after 5 days** (207 animals), and **~223.9 KB after
+  30 days** (173 animals); 50 residents only ~47.2 KB; 200 residents only
+  ~186.3 KB. Heritable genomes/lifecycles plus `TownForage` add ~90 KB to the
+  previous snapshot; plain JSON persistence/fail-fast validation rules are
+  unchanged. First full `state` frame is ~294 KB (map ~51.7 KB, content
+  ~33.8 KB / 33,815 chars, entities/preferences/emotions/genomes/lifecycles
+  the rest).
 
 ## Performance reference
 
-Measured on Node 22, 20 tps, single process, 128×128 rich-region map (see
-`tests/town/perf.test.ts` for non-flaky ceilings; `--json` lab timing excludes
-snapshots/sampling, the standalone bench measures a server with one connected
-`viewRadius=192` client and snapshot serialization after the loop):
+Measured on Node 22, 20 tps, single process, rich 128×128 map with evolution
+(see `tests/town/perf.test.ts` for non-flaky ceilings; `--json` lab timing
+excludes snapshots/sampling, the standalone bench measures a server with one
+connected `viewRadius=192` client and snapshot serialization after the loop):
 
 | Scenario | Ticks | Lab ms/tick | Connected bench ms/tick | Entities | Snapshot bytes |
 |---|---|---|---|---|---|
-| default 50 residents + 100 wild + 60 domestic, 1000 ticks | 1000 | — | ~1.31 | 209 | ~113.6 KB |
-| default 50 residents + 160 animals (full day) | 2400 | ~0.79 (1-day lab) | ~1.01 | 212 | ~115.1 KB |
-| default 50 residents + 160 animals (3-day lab) | 7200 | ~0.67 | — | 210 | ~114.2 KB |
-| default 50 residents + 160 animals (5-day lab) | 12000 | ~0.62 | — | 210 | ~114.1 KB |
-| 50 residents only | 2400 | — | ~0.39 | 52 | ~35.7 KB |
-| 100 residents + 100 wild + 60 domestic (3-day lab) | 7200 | ~0.95 | — | 262 | ~150.4 KB |
-| 200 residents (max) | 60 | — | ~0.99 | 202 | ~141.9 KB |
+| default 50 + 100 wild + 60 domestic, 5-day lab (growth to ~207 animals) | 12000 | **~1.60–1.71** | — | 259 | ~256.8 KB |
+| default, 30-day lab (population turnover 282 births / 209 natural deaths) | 72000 | **~1.42** | — | 225 | ~223.9 KB |
+| default, 1000 ticks connected bench | 1000 | — | ~3.09 | 206 | ~206.9 KB |
+| default, 1 day connected bench | 2400 | — | ~2.85 | 226 | ~224.1 KB |
+| 50 residents only connected bench | 2400 | — | ~0.50 | 52 | ~47.2 KB |
+| 200 residents max connected bench | 60 | — | ~1.17 | 202 | ~186.3 KB |
 
-First full `state` message for a joining client with `viewRadius 192`
-(including the attached `map` + `content` events): **~199 KB** for the default
-world (map payload ~51.7 KB / 51,725 JSON bytes with regions + Chinese labels;
-content payload ~30.6 KB / 30,581 bytes; remaining entities/preferences/emotions;
-200 residents ~275 KB). Town tests (`tests/town/`): **9 files, 63 tests**
-(~4-5 s; with `tests/town-sim.test.ts`: **10 files, 70 tests**). All bounds are
-deliberately generous; measured numbers vary by machine/load.
+Lab ms/tick stays **<2 ms/tick** at the default 50 residents + growing ~160-207
+animals (30-day run ~102 s wall time on this machine); the connected bench is
+higher because it serializes AOI state deltas to a live client each tick. Fresh
+snapshot ~205.6 KB; first full `state` message ~294 KB (map payload ~51.7 KB,
+content payload ~33.8 KB (33,815 chars), entities the rest), 200 residents ~322 KB. Town tests
+(`tests/town/`): **10 files, 75 tests**; with `tests/town-sim.test.ts`:
+**11 files, 82 tests** (see final validation; timings vary by machine/load). All
+bounds are deliberately generous.
 
 ## Client contract (for the future town web dashboard)
 
@@ -1368,9 +1584,11 @@ receive them again). Recommended rendering/state use:
   derive all geometry from the payload.
 - **Entities** (`state.upsert` / `state.remove` deltas, rebuild on `full`):
   - `kind === "world"` (no `transform`): `TownClock {day, minuteOfDay, phase,
-    weekday}`, `TownWeather {kind}`, `TownStats {residents, wildlife, domestic,
-    hunts, socialEncounters, meals}`, `TownAIStats {enabled, assigned, requests,
-    ok, invalid, errors, fallbacks, avgLatencyMs}`.
+    weekday}`, `TownWeather {kind}`, `TownForage {lastRegrowthDay, biomes}`,
+    `TownStats {residents, wildlife, domestic, hunts, socialEncounters, meals,
+    births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration}`,
+    `TownAIStats {enabled, assigned, requests, ok, invalid, errors, fallbacks,
+    avgLatencyMs}`.
   - `kind === "resident"`: position `transform {x,y}`; `ResidentInfo` (id,
     name, role, ageGroup, homeId, workplaceId, household); `ResidentState`
     (`activity`, `goal`, `placeId`, `brain`, `indoor`) for labels/animations
@@ -1379,28 +1597,52 @@ receive them again). Recommended rendering/state use:
     `ResidentDirective` present); `ResidentNeeds` bars (0..100);
     `ResidentPreferences` (favorite social/leisure place, favorite meal venue,
     favorite weather, trait, friends, emotionalSensitivity) for profile/favorite
-    icons and highlighting favorite places; `Emotions` (fear, joy, anger,
-    sadness, disgust 0..100; `dominantEmotion` for mood indicator); optional
-    `ResidentDirective` tooltip (action/target/reason).
+    icons and highlighting favorite places; `ResidentGenome` (5 diploid
+    temperament loci `[a,b]` 0..1000 + generation/lineageId/parentIds/birthTick;
+    express 0..1 for temperament UI: fearfulness/sociability/diligence/
+    curiosity/metabolism); `Emotions` (fear, joy, anger, sadness, disgust
+    0..100; `dominantEmotion` for mood indicator); optional `ResidentDirective`
+    tooltip (action/target/reason).
   - animal entities (any other spatial kind): `AnimalInfo {species, wild,
     homeId, ownerResidentId}`, `AnimalState {behavior}`,
     `AnimalPreferences` (favoriteBiome, favoriteRest, favoritePrey,
     sociability, buddyGroup, favoriteWeather, activityCycle,
-    emotionalSensitivity) and `Emotions` — sprite species + behavior animation,
-    wild vs livestock/pet distinction, mood icons and preference tooltips.
+    emotionalSensitivity), `AnimalGenome` (species, generation, lineageId,
+    parentIds, birthTick, 9 diploid loci `[a,b]` 0..1000 — speed, fearfulness,
+    sociability, metabolism, foraging, fertility, longevity, size, neutral coat
+    hue), `AnimalLifecycle` (sex, ageTicks, maturityTicks, lifespanTicks,
+    satiety, reproductionCooldownUntilTick, pregnancy|null with
+    dueTick/sireLoci/litterSize, starveTicks, lastFedDay), and `Emotions` —
+    sprite species + behavior animation, wild vs livestock/pet distinction,
+    juvenile/adult/elder visual scale from age phenotype, body-size/coat
+    visual hints from expressed genome (never mutate transform coordinates
+    from genome data), pregnancy/mood status, generation/lineage tooltips and
+    forage/energy bars. `AnimalGenome.generation`/`parentIds` allow pedigree
+    views; `AnimalLifecycle.pregnancy` is plain JSON and replicated.
   - `kind === "visitor"`: `VisitorInfo {name}` (own entity is
     `welcome.entityId`, transform updated as you move).
 - **Events**: `town-weather`/`town-phase`/`town-day` for HUD banners;
-  `town-event` (`kind`: work/meal/social/shelter/hunt/restock, `text` is
-  display-ready); `chat` for messages; `map`/`content` for static setup.
+  `town-event` (`kind`: work/meal/social/shelter/hunt/birth/death; `text` is
+  display-ready; birth carries species/motherId/fatherId/count/generation,
+  death carries species/animalEntityId/cause/generation); clients should
+  tolerate unknown future kinds. `chat` for messages; `map`/`content` for
+  static setup. `content` additionally exposes `animalGeneLoci` (id/label/zh/
+  effect), `residentGeneLoci`, `forageBiomes`, and each species' `lifecycle`
+  metadata (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes).
 - **Commands**: send `command` `move {dx,dy}` each tick/change to walk (visitor
   entity walks with collision, speed 0.7 tiles/tick); `say {text}` to chat.
   Optional `requestId` gives a `commandResult`.
 - Whole town visibility: join with viewRadius 192 (server default) or larger;
   AOI still works if the operator lowers `VIEW_RADIUS`.
 - Map dimensions are 128×128 (`spawn {x:64,y:64}`), with 33 buildings, **18
-  POIs**, 51 places and 17 named regions; a dashboard must not assume the old
+  POIs**, 51 places and 17 named regions; a dashboard must not assume old
   80×80 coordinates, old POI coordinates or 13 POIs / 43/46 places.
+- **Legacy evolution fallback**: older servers omit `AnimalGenome`,
+  `AnimalLifecycle`, `ResidentGenome`, `TownForage`, new `TownStats` fields,
+  content gene metadata, and emit `restock` instead of `birth`/`death`; clients
+  should render absent genome/lifecycle/forage panels conditionally, treat
+  missing stats counters as 0, and handle both `restock` (legacy) and
+  `birth`/`death` (current) event kinds gracefully.
 
 ## Tests (`tests/town/`)
 
@@ -1423,19 +1665,33 @@ receive them again). Recommended rendering/state use:
   urgent-override tests (hunger/thirst/hygiene/energy), fresh-run determinism.
 - `animals.test.ts` — species mix & configurable counts, movement/behaviors,
   walkable tiles, livestock/chicken/cat zones, hunting events/stats, two-day
-  population stability, daily restock caps & stats/events.
-- `ai.test.ts` — config parse/defaults/validation & secret-free describe,
-  resident selection, decision parser (fences/strict validation), target
-  validation, directive apply/expiry/snapshot persistence, service success
-  path (request shape, observation fields, auth header, stats/component,
-  logs), invalid/unknown/HTTP/reject/timeout fallbacks, concurrency &
-  round-robin, stop abort/late-result invalidation, zero-match warning, real
-  local HTTP server with interval timer.
+  natural population persistence (bounded by caps), removal of magical restock
+  (destroyed animals are not magically respawned while natural births occur).
+- `ai.test.ts` — config parse/defaults/validation (`TOWN_AI_REASONING_EFFORT`)
+  & secret-free describe, resident selection, decision parser (fences/strict
+  validation), target validation, directive apply/expiry/snapshot persistence,
+  service success path (request shape incl. optional `reasoning_effort`,
+  observation fields incl. temperament, Authorization + User-Agent +
+  per-resident `x-opencode-session` headers, stats/component, logs),
+  invalid/unknown/HTTP/reject/timeout fallbacks, concurrency & round-robin,
+  stop abort/late-result invalidation, zero-match warning, real local HTTP
+  server with interval timer.
 - `lifecycle.test.ts` — join map/content/full state, viewRadius 192 and Infinity, multi-participant
   visibility, move/say commands & validation, collision at river, leave/reconnect
   without duplicate visitors, snapshot save/restore mid-day (no transient
   components, state equality, resumption, fresh-vs-restored tolerance),
-  deterministic fresh runs, offline cap/clock/weather/no restock burst.
+  deterministic fresh runs, offline cap/clock/weather/no backlog burst.
+- `evolution.test.ts` — 11 tests: founder genome determinism/diversity and
+  diploid phenotype helpers; Mendelian recombination, mutation bounds/
+  determinism, generation/lineage/parents, fertility-dependent litter size;
+  controlled low-forage viability selection + offspring inheritance and a
+  five-generation pure-selection shift of foraging; juvenile maturation/mating
+  cooldown/pregnancy/average gestation/birth/event/stats, restored
+  mid-pregnancy with paternal loci and juvenile following; old-age and
+  starvation deaths/stats/events; forage consumption/clamp/weather regrowth;
+  offline timer/forage pause; resident temperament genome determinism,
+  trait/preferences/friend/emotion/need-decay influence and persistence;
+  evolution content/replication join payloads; byte-identical fresh snapshots.
 - `perf.test.ts` — 1000-tick default world run with error-free logs, full state
   and snapshot size bounds, 200-resident max config sanity.
 - `wellbeing.test.ts` — 7-day scaled regression (24 residents, no animals, Mon-Sun
@@ -1465,12 +1721,18 @@ receive them again). Recommended rendering/state use:
   growth, seasons, livestock products or predator attacks on residents; dogs
   follow owners but do not herd or defend; chickens flee foxes/people with a
   small base radius but have no dedicated coop entity.
-- Preferences/emotions are deterministic appraisal approximations: there is no
-  planning/search over preferences (favorites enter weighted choice and scoring
-  rather than hard constraints; urgent needs/weather safety override them), no
-  long-term mood memory beyond decaying axes + baseline temperament, and animals
-  do not have a literal hunger/food meter (predator drive comes from hunting
-  cooldown/activity cycle/anger; forage preference uses favorite biome/rest).
+- Preferences/emotions are deterministic appraisal approximations: favorites
+  enter weighted choice/scoring rather than hard constraints; urgent
+  needs/weather safety override them. Animals now have a satiety/vitals meter
+  (`AnimalLifecycle.satiety`) and heritable genomes; forage is represented as
+  nine aggregate per-biome pools (`TownForage`) rather than per-tile biomass,
+  and predation/hunting is not a full food-web simulation (no carcasses, no
+  disease, no age-structured demography beyond maturity/elder/old-age).
+  `ResidentGenome` is a foundation only: the resident roster stays fixed, with
+  no human births, aging, mating, household formation or housing changes yet
+  (future roadmap: reuse diploid inheritance/lifecycle mechanics for residents
+  with household/rearing stages and genome-driven occupation/relationship
+  evolution).
 - Residents/animals do not collide with each other (they may overlap at doors
   or while socializing); visitors collide with terrain/buildings only.
 - Schedules are compressed to a 120-second day at 20 tps; movement is 0.95
@@ -1482,14 +1744,22 @@ receive them again). Recommended rendering/state use:
   interval/tickRate; prompt/response caching, token accounting and per-request
   cost limits are not implemented. AI-dependent state (`TownAIStats`) is
   transient; directives are persisted with absolute tick expiry. Runtime
-  switching of a resident's brain is env-only.
-- Offline evolution is coarse: clock/weather advance and expired directives are
-  cleared, but needs/positions/animals pause (no population simulation while
-  offline). Snapshot portability requires the same seed/count configuration.
+  switching of a resident's brain is env-only. Requests always send
+  `user-agent: persistent-world-server/0.1` and a stable per-resident
+  `x-opencode-session` header; `TOWN_AI_REASONING_EFFORT` is optional and
+  omitted unless configured (useful for gateway endpoints that otherwise spend
+  `max_tokens` on reasoning).
+- Offline evolution is coarse and deliberately conservative: clock/weather
+  advance and expired directives are cleared, while needs/positions, animal
+  aging/satiety/reproduction, deaths and forage regrowth pause; pregnancy/
+  cooldown timers are shifted to the resume tick and `TownForage.lastRegrowthDay`
+  is set to the new day so no offline backlog births/regrowth/explosions occur.
+  Snapshot portability requires the same seed/count/mutationRate configuration.
 - Map layout is an authored 128×128 plan with named regions; only terrain
   scatter/texture variation is seed-driven. The rich map increases the join map
   payload to ~51.7 KB (raw 16,384-code array + legend labels/zh + 17-region
-  metadata) and first full state to ~199 KB (default 50 residents); no RLE is
+  metadata); combined with genomes/lifecycles/forage, first full state is
+  **~294 KB** (default 50 residents) and fresh snapshot ~205.6 KB; no RLE is
   used. Region metadata rectangles are coarse bounding boxes (not per-tile
   masks) and can intentionally overlap for nested sub-regions; the Orchard/
   Hilltop/East Meadow sub-areas sit inside or beside larger woods regions.
@@ -1507,8 +1777,9 @@ receive them again). Recommended rendering/state use:
 `scripts/town-sim.ts` runs the real town game definition on `WorldServer`
 without sockets for N simulated days, printing per-day and overall metrics and
 optionally streaming a JSONL trace. It builds an isolated configuration via
-`createTownGame({ seed, residentCount, wildlifeCount, domesticCount })`, so
-`TOWN_*` environment variables do not affect the run. One silent observer
+`createTownGame({ seed, residentCount, wildlifeCount, domesticCount,
+mutationRate })` (mutationRate defaults to `DEFAULT_TOWN_MUTATION_RATE=0.05`),
+so `TOWN_*` environment variables do not affect the run. One silent observer
 participant (`town-sim-observer`) is attached to capture emitted events and to
 verify the join `map`/`content` payloads; the observer spawns one `visitor`
 entity at the plaza (included in entity counts and snapshots) and uses AOI
@@ -1546,7 +1817,7 @@ is still printed); `--json` prints only the summary JSON object.
 | `--residents` | `1..200`, default `50` | `residentCount` passed to `createTownGame` |
 | `--wildlife` | `0..400`, default `100` | `wildlifeCount` passed to `createTownGame` |
 | `--domestic` | `0..300`, default `60` | `domesticCount` passed to `createTownGame` |
-| `--seed` | non-negative safe integer, default `DEFAULT_TOWN_SEED` (`0x70a1d0`) | Map scatter, names, routines, weather, spawns, restock |
+| `--seed` | non-negative safe integer, default `DEFAULT_TOWN_SEED` (`0x70a1d0`) | Map scatter, names, routines, weather, founder spawns/genomes |
 | `--sample-every` | positive integer ticks, default `120` | Trace sample cadence and day-metric observation cadence (tick 0 and each day-end are also observed for day metrics) |
 | `--record <path>` | path (non-empty, not starting with `--`) | Stream `meta` + `sample` JSONL lines; summary gains `tracePath` and `samples` |
 | `--quiet` | flag | No per-day human lines |
@@ -1565,8 +1836,12 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   sampling, snapshots and trace writes are excluded; non-deterministic),
   `snapshotMs`, `snapshotBytes` (end-of-run snapshot), `entityTotal`,
   `entitiesByKind`, `residents`, `animals` (final `total`, `wildlife`,
-  `domestic`, `wildBySpecies`, `domesticBySpecies`), `animalsMinMax` (per-tick
-  min/max totals/wildlife/domestic across all days).
+  `domestic`, `wildBySpecies`, `domesticBySpecies`, `ageClasses` +
+  `ageClassesBySpecies`, `generations` `{min,max,mean,maxGeneration,counts}`,
+  `phenotypes` `{overall,wild,domestic: per-locus avg/min/max, bySpecies:
+  per-locus avg}`), `animalsMinMax` (per-tick min/max totals/wildlife/domestic
+  across all days), `forage` `{totalBiomass,totalCapacity,pools}`,
+  `residentTemperament` `{avg,min,max}` per resident locus.
 - Needs at the end of the final day: `needs: { avg, min, max }` per need
   (`hunger`, `thirst`, `energy`, `social`, `hygiene`).
 - `activityCounts` (all 13 activity codes summed across all day observations),
@@ -1574,15 +1849,19 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   avg/min/max for fear/joy/anger/sadness/disgust across residents),
   `invariants`.
 - `events` counts emitted `chat`, `town-day`, `town-phase`, `town-weather` and
-  `town-event.<kind>` (`work`, `meal`, `social`, `shelter`, `hunt`, `restock`)
-  captured from the observer (join `map`/`content` are excluded and reported in
-  `observer`). Counts are **emitted** events (subject to cooldowns and the
-  per-tick budget), not raw state transitions.
+  `town-event.<kind>` (`work`, `meal`, `social`, `shelter`, `hunt`, `birth`,
+  `death`) captured from the observer (join `map`/`content` are excluded and
+  reported in `observer`). Counts are **emitted** events (subject to cooldowns
+  and the per-tick budget), not raw state transitions; `TownStats` carries the
+  exact birth/death counters.
 - `invariants`: checked at every observation (initial, sampled, day-end):
   `samples`, `missingTransforms`, `outOfBounds`, `unwalkableResidents`,
   `unwalkableAnimals`, `invalidNeeds`, `residentCountMismatch`,
-  `speciesOverBase`, `animalCountOverBase`, and `ok` (true when every violation
-  is zero). Violations are reported, not thrown.
+  `speciesOverBase` (now: exceeds the hard per-species cap
+  `ceil(baseAllocation*1.35)`), `animalCountOverBase` (exceeds the hard global
+  cap `floor/round initial total*1.35`), `invalidGenomes`,
+  `invalidLifecycles`, `invalidForage`, and `ok` (true when every violation is
+  zero). Violations are reported, not thrown.
 - `observer`: `{ participantKey, visitorEntityId, mapSeen, contentSeen,
   mapBytes, contentBytes }`.
 - `daysMetrics`: one `TownDayMetrics` per day:
@@ -1602,8 +1881,12 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
     count), `aiStats` (`TownAIStats` copy), `stats` (`TownStats` copy).
   - `animals`: end-of-day `total`/`wildlife`/`domestic` +
     `wildBySpecies`/`domesticBySpecies` (all 11 species keys present, zeros
-    included) plus per-tick `minTotal`/`maxTotal`, `minWildlife`/`maxWildlife`,
-    `minDomestic`/`maxDomestic`.
+    included), `ageClasses`/`ageClassesBySpecies`, `generations`,
+    `phenotypes`, plus per-tick `minTotal`/`maxTotal`, `minWildlife`/
+    `maxWildlife`, `minDomestic`/`maxDomestic`. End-of-day `forage` and
+    `residentTemperament` summaries; `stats` now includes all `TownStats`
+    evolution counters (`births`, natural/starvation/oldAge deaths,
+    `maxGeneration`).
   - `entityTotal`, `snapshotBytes` (end-of-day snapshot), `events` (events
     during that day's stepping; boundary tick included in the day stepped),
     `elapsedMs`, `msPerTick`.
@@ -1634,14 +1917,23 @@ The first line is `meta` and every following line is `sample`:
   "animalCounts": {
     "total": 160, "wildlife": 100, "domestic": 60,
     "wildBySpecies": { "deer": 22, "rabbit": 34, "fox": 10, "wolf": 6, "bird": 28 },
-    "domesticBySpecies": { "dog": 10, "cat": 14, "cow": 8, "sheep": 12, "chicken": 12, "horse": 4 }
+    "domesticBySpecies": { "dog": 10, "cat": 14, "cow": 8, "sheep": 12, "chicken": 12, "horse": 4 },
+    "ageClasses": { "juvenile": 0, "adult": 160, "elder": 0 },
+    "ageClassesBySpecies": { "deer": { "juvenile": 0, "adult": 22, "elder": 0 }, ... },
+    "generations": { "min": 0, "max": 0, "mean": 0, "maxGeneration": 0, "counts": { "0": 160 } },
+    "phenotypes": {
+      "overall": { "speed": { "avg": 0.5, "min": 0.1, "max": 0.9 }, ... },
+      "wild": { ... }, "domestic": { ... }, "bySpecies": { "rabbit": { "foraging": 0.5, ... }, ... }
+    }
   },
   "activityCounts": { "sleeping": 50, "eating": 0, ... /* all 13 codes */ },
   "brainCounts": { "bt": 50, "ai": 0 }, "aiDirectives": 0,
   "needsAvg": { "hunger": 82, "thirst": 80, "energy": 92, "social": 70, "hygiene": 88 },
   "emotionsAvg": { "fear": 12, "joy": 48, "anger": 10, "sadness": 9, "disgust": 8 },
   "entityTotal": 212,
-  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0 },
+  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0 },
+  "forage": { "totalBiomass": 7148.3, "totalCapacity": 10997.4, "pools": { ... } },
+  "residentTemperamentAvg": { "fearfulness": 0.5, "sociability": 0.5, "diligence": 0.5, "curiosity": 0.5, "metabolism": 0.5 },
   "msPerTick": 0,
   "residents": [
     { "id": "r01", "name": "...", "role": "farmer", "activity": "sleeping",
@@ -1658,12 +1950,13 @@ final tick if it was not already recorded:
 `1 + floor(totalTicks / sampleEveryTicks) + (totalTicks % sampleEveryTicks !== 0 ? 1 : 0)`
 sample lines (e.g. 21 samples for 1 day at 120; 61 for 3 days). Each sample
 contains a compact resident array (id, name, role, activity, goal, brain,
-placeId, indoor, needs, emotions, x, y), `emotionsAvg` per sample and animal
-counts by species; 1-day default traces are larger than before because of the
-rich 128×128 meta map (~51.7 KB) and extra preference/emotion fields (still
-roughly a few hundred KB). `counts`, `animalCounts`, `needsAvg` and
-`emotionsAvg` are enough for aggregate analysis without reading the resident
-array.
+placeId, indoor, needs, emotions, x, y), `emotionsAvg`, `animalCounts` with
+species/age/generation/phenotype summaries, `forage` pool summary and
+`residentTemperamentAvg`; 1-day default traces are larger than before because
+of the rich 128×128 meta map (~51.7 KB), extra preference/emotion fields and
+genome/lifecycle/phenotype metrics (still practical). `counts`, `animalCounts`,
+`needsAvg`, `emotionsAvg`, `stats` and `forage` are enough for aggregate
+analysis without reading the resident array.
 
 ### Determinism
 
@@ -1681,80 +1974,94 @@ cases.
 ### Measured benchmarks & default behavior
 
 Measured in this workspace (Node 22, 20 tps, single process, no sockets;
-timings vary by machine/load; `snapshotMs` ~1 ms), default seed 0x70a1d0 on the
-rich 128×128 map. Observer visitor is included in end entities/snapshot bytes
-and resident emotion averages. Map composition: deep forest 3,131 (19.11%),
-forest 1,973 (12.04%) → combined 5,104 (31.15%); meadow 1,479 (9.03%),
-wetland 734 (4.48%), rock 183 (1.12%), orchard 161 (0.98%), trail 500 (3.05%),
-water 723 (4.41%), farmland 560 (3.42%), pasture 688 (4.20%).
+timings vary by machine/load), default seed 0x70a1d0 on the rich 128×128 map
+with evolution/forage. Observer visitor is included in end entities/snapshot
+bytes; resident emotion averages cover the 50 residents. Map composition is
+unchanged (deep forest 3,131 = 19.11%, forest 1,973 = 12.04% → combined 5,104 =
+31.15%; meadow 1,479; wetland 734; rock 183; orchard 161; trail 500; water 723;
+farmland 560; pasture 688).
 
-| Scenario | Ticks | ms/tick | Elapsed | Snapshot bytes | End entities | End animals (wild/domestic) | Events (hunts/meals/restock) |
+| Scenario | Ticks | ms/tick | Elapsed | Snapshot bytes | End entities | End animals (wild/domestic) | Events (hunts/births/natural deaths) |
 |---|---|---|---|---|---|---|---|
-| default 50 + 100 wild + 60 domestic, 1 day | 2400 | 0.793 | 1904 ms | 115,154 | 212 | 160 (100/60) | 4 / 32 / 1 |
-| default, 3 days | 7200 | 0.669 | 4817 ms | 114,162 | 210 | 158 (98/60) | 13 / 105 / 3 |
-| default, 5 days | 12000 | 0.621 | 7453 ms | 114,127 | 210 | 158 (98/60) | 20 / 180 / 5 |
-| 100 residents + 100 wild + 60 domestic, 3 days | 7200 | 0.945 | 6804 ms | 150,425 | 262 | 160 (100/60) | 11 / 121 / 3 |
+| default 50 + 100 wild + 60 domestic, 5 days | 12000 | 1.604–1.711 | 19,245–20,537 ms | 256,761 | 259 | 207 (123/84) | 17 / 78 / 14 |
+| default, 30 days | 72000 | 1.423 | 102,427 ms | 223,880 | 225 | 173 (125/48) | 60 / 282 / 209 |
 
-Default 50/100/60, 5-day run observations (all invariants zero across 101
-observations; 10-day run also all-zero invariants across 201 observations,
-`ms/tick` ~0.617, snapshot ~114.7 KB):
+**Default 5-day run** (all invariants zero across 101 observations; final
+snapshot 256.8 KB; end entities 259):
 
-- Day 1 (Mon, `clear>rain>clear>rain>overcast>rain>clear`): activity histogram
-  over 21 observations (1050 resident-observations): sleeping 399, commuting
-  256, working 187, sheltering 59, leisure 48, eating 37, studying 35,
-  socializing 17, resting 6, drinking 3, washing 3. End of day: hunger 72.78 /
-  thirst 41.62 / energy 47.32 / social 74.04 / hygiene 53.32. Observed avg
-  hunger 80.29 / thirst 57.18 / energy 68.9 / social 68.69 / hygiene 77.13.
-  Observed emotions avg fear 7.0 / joy 63.18 / anger 24.31 / sadness 7.06 /
-  disgust 16.94 (observed max fear 69, anger 81, joy 100, disgust 55 — the
-  fear/anger/disgust thresholds do fire for some residents).
-- Day 2 (Tue, `clear>storm>rain>clear>rain`): observed avg hunger 70.85 /
-  thirst 47.89 / energy 63.09 / social 70.53 / hygiene 67.3; end-of-day avg
-  social 73.82 / hygiene 51.18; observed emotions avg fear 7.07 / joy 68.15 /
-  anger 28.3 / sadness 6.71 / disgust 18.67.
-- Day 3 (Wed): observed avg hunger 69.06 / thirst 46.54 / energy 60.8 / social
-  71.28 / hygiene 67.6; end social 77.06 / hygiene 53.46; observed emotions
-  fear 7.5 / joy 66.99 / anger 31.54 / sadness 8.52 / disgust 20.96.
-- Day 4 / Day 5: observed social 72.93 / 77.37, end social 84.08 / 73.12;
-  observed hygiene 67.59 / 67.68, end hygiene 57.82 / 50.12; final avg hunger
-  70.38 / thirst 46.46 / energy 46.36 / social 73.12 / hygiene 50.12; final
-  emotions avg fear 4.96 / joy 65.46 / anger 18.96 / sadness 8.26 / disgust
-  14.1 (final min fear 0 / joy 44 / anger 7 / sadness 0 / disgust 7, max
-  fear 26 / joy 95 / anger 29 / sadness 31 / disgust 23). Cumulative 5-day
-  event totals: hunts 20, meals 180, restock 5, shelter 77, social 250,
-  work 232, weather 30, phase 20, day 5.
-- 10-day run (two full weeks incl. weekend days 6-7, `ms/tick` ~0.617):
-  observed social 68.69–81.71 and end-of-day social 69.80–84.08 every day
-  (weekend days: observed 77.54 / 81.71, end 83.62 / 82.36), observed hygiene
-  66.67–77.13 with end-of-day avg 50.12–57.82; observed hunger 67.45–80.29,
-  thirst 46.33–57.18, energy 59.57–68.9 (end energy 41.3–49.74) with regular
-  pre-meal/bed dips, so needs stay meaningful and never trivially maxed.
-  Resident observed emotion averages stay in a stable band: fear ~6.4–11.4,
-  joy ~63.2–69.1, anger ~21.5–35.5, sadness ~6.0–8.5, disgust ~14.0–22.4,
-  with individual spikes reaching fear 43–84, anger 74–89, joy 98–100,
-  disgust 49–58. Brief individual low-social dips occur but never persist for
-  a day; socializing, sheltering, work, school, meals and sleep all continue
-  normally on rain-heavy and weekend days.
-- Animals: hunts draw down wildlife (total 160→158 over 5 days; domestic stays
-  60) while daily restock (1 event/day, max 2/species) keeps species from
-  vanishing; species never exceed base allocation (`speciesOverBase = 0`).
-  All 100 wild animals spawn on their favorite biome across deep forest,
-  forest, meadow, wetland, orchard, grass and farmland; restock uses 48
-  preference-matching attempts.
-- Multi-day wellbeing and preference/emotion behavior are guarded by
-  `tests/town/wellbeing.test.ts` (7 scaled days incl. weekend/rain, needs
-  stability, determinism), `tests/town/map.test.ts` (region richness/forest
-  proportions/contiguity/reachability) and
-  `tests/town/preferences-emotions.test.ts` (preference planning, new-biome
-  spawn/matching, appraisal, behavioral overrides, animal scoring/flee,
-  replication/persistence/AI observation).
-- Earlier social/hygiene tuning history (superseded): social used to decay
-  ~0.04/tick awake against only +0.06/tick net socializing and was blocked by
-  rain while shelter isolated residents; hygiene only washed at ≤15 with +55
-  restore. That was fixed by rebalanced rates, indoor social-venue sheltering,
-  company/friend/co-location bonuses, both-participant encounter boosts and the
-  daily morning wash (+62, urgent threshold 28); the labs above confirm the fix
-  holds after the 128×128 rich-region map and preferences/emotions additions.
+- Animals end **207** = 123 wild (`deer 20, rabbit 45, fox 12, wolf 8, bird
+  38`) + 84 domestic (`dog 14, cat 19, cow 11, sheep 17, chicken 17, horse 6`);
+  age classes `{juvenile:8, adult:199, elder:0}`; generations
+  `{min:0,max:3,mean:0.42,maxGeneration:3, counts: {"0":134,"1":60,"2":12,"3":1}}`.
+- Vital stats: `births 78`, `naturalDeaths 14` (`starvationDeaths 14`,
+  `oldAgeDeaths 0`), `hunts 17`; emitted event counts (cooldown/budget bounded)
+  include `birth 49`, `death 14`, `hunt 17`, `meal 177`, `shelter 82`, `social
+  256`, `work 236`.
+- Phenotype means (overall, 9 loci): speed 0.478, fearfulness 0.530,
+  sociability 0.497, metabolism 0.476, foraging 0.499, fertility 0.499,
+  longevity 0.524, size 0.493, coat 0.482; wild subset fearfulness 0.539,
+  foraging 0.512, metabolism 0.497. Forage total biomass at day end
+  9,465.1 / 10,997.4 capacity (some pools drawn down: orchard 70.9/193.2,
+  farmland 246.8/672, pasture 353.6/963.2, yard 117.4/320; grass/deep_forest
+  near capacity due regrowth).
+- Residents: final needs avg hunger 67.06 / thirst 47.86 / energy 43.40 /
+  social 74.20 / hygiene 49.68; observed daily social 68.83–78.62 and end
+  social 72.98–85.04; observed hygiene 67.46–76.92 and end hygiene 49.68–60.52;
+  observed hunger 69.58–80.34, thirst 46.91–57.25, energy 60.35–68.87; observed
+  emotion averages fear 7.03–7.53, joy 63.11–69.22, anger 23.85–35.82, sadness
+  7.50–9.76, disgust 16.67–22.37; final emotion averages {fear 5.16, joy 66.66,
+  anger 18.68, sadness 8.78, disgust 13.76}. Resident temperament means
+  (fearfulness 0.508, sociability 0.513, diligence 0.504, curiosity 0.486,
+  metabolism 0.491; min/max span 0.02–0.95 across founders).
+- Day-1 activity histogram over 21 observations (1,050 resident-observations):
+  sleeping 394, commuting 264, working 182, sheltering 60, leisure 41, eating
+  39, studying 35, socializing 18, resting 11, drinking 3, washing 3.
+
+**Default 30-day run** (all invariants zero across 601 observations; 1.42
+ms/tick; ~102 s; final snapshot 223.9 KB; end entities 225; observer included):
+
+- Population persists at **173 animals** = 125 wild (`deer 29, rabbit 46, fox 6,
+  wolf 6, bird 38`) + 48 domestic (`dog 13, cat 8, cow 3, sheep 4, chicken 17,
+  horse 3`), no species extinct and no cap violation. Age classes
+  `{juvenile:15, adult:135, elder:23}`; generations span **0..8**, mean 3.387,
+  maxGeneration 8, histogram `{0:2,1:15,2:32,3:46,4:41,5:23,6:10,7:2,8:2}`.
+- Cumulative vital stats: **births 282**, **naturalDeaths 209**
+  (`starvationDeaths 41`, `oldAgeDeaths 168`), **hunts 60**; emitted events
+  `birth 220`, `death 186`, `hunt 60`, `meal 1067`, `shelter 310`, `social
+  1416`, `work 1347`. Population trajectory: 174 (d1) → 207 (d5) → 209 (d10)
+  → 212 (d15) → 207 (d20) → 179 (d25) → 173 (d30), bounded by forage/caps and
+  species-specific turnover.
+- **Selection signal** (means shift from the ~0.50 founder baseline under
+  combined forage scarcity + predation + aging): overall foraging **0.623**
+  (wild 0.641), metabolism **0.374** (wild 0.361), fearfulness **0.598** (wild
+  0.663), longevity **0.562**, speed 0.450, sociability 0.466, fertility 0.500,
+  size 0.494, neutral coat 0.492 (no systematic shift). Domestic subset shows
+  the same direction on foraging 0.575 / metabolism 0.409 / longevity 0.619 but
+  lower fearfulness 0.429 (provisioned livestock/pets); wild prey/predators
+  retain higher fearfulness. This is an observed default-pressure selection
+  signal; `tests/town/evolution.test.ts` additionally runs a controlled
+  low-satiety forage-pressure experiment (low-foraging rabbits starve while
+  high-foraging survivors breed, shifting mean foraging from 0.5 to >0.8) and a
+  deterministic 5-generation truncation-selection loop that raises mean
+  foraging by >0.15 while neutral coat remains variable.
+- Forage at day 30: total 9,961.4 / 10,997.4 (farmland 293.8/672, pasture
+  497.4/963.2, yard 139.9/320 remain drawn down; grass/deep_forest/wetland/
+  orchard mostly regrown).
+- Residents remain healthy: final needs avg hunger 60.66 / thirst 50.74 /
+  energy 44.08 / social 79.78 / hygiene 55.48; across 30 days observed social
+  63.47–82.43 / end 65.90–87.92, observed hygiene 66.28–76.92 / end
+  49.68–60.52, observed hunger 69.33–80.34, thirst 46.58–57.25, energy
+  59.72–68.87 (end 40.46–48.66). Final emotions avg fear 3.52 / joy 68.80 /
+  anger 44.26 / sadness 8.32 / disgust 31.46 (individual axes remain 0..100);
+  no resident count mismatch/needs issues.
+- Determinism: same options/seed produce identical summaries/day metrics/trace
+  (ignoring timestamps/timing), and evolution snapshots are byte-identical
+  across fresh runs (`tests/town-sim.test.ts`, `tests/town/evolution.test.ts`).
+- Regression guards: `tests/town/evolution.test.ts` (genetics/lifecycle/forage/
+  selection/restore/offline/resident genome), `tests/town/wellbeing.test.ts`
+  (7-day resident needs/schedules), `tests/town/map.test.ts` (rich regions),
+  `tests/town/preferences-emotions.test.ts` (preferences/emotions/AI) and
+  `tests/town/animals.test.ts` (natural turnover/no restock).
 
 ### Using the lab to validate changes
 

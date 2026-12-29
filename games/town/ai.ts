@@ -24,6 +24,7 @@ import {
   Emotions,
   ResidentDirective,
   ResidentInfo,
+  ResidentGenome,
   ResidentMotion,
   ResidentNeeds,
   ResidentPreferences,
@@ -35,6 +36,7 @@ import {
   type ResidentStateComponent,
   type TownAIStatsComponent,
 } from "./components.js";
+import { expressResidentGenome } from "./genetics.js";
 import { AI_ACTIONS, clockForTick, type AiAction } from "./content.js";
 import { TOWN_PLACE_IDS, TOWN_PLACE_ID_LIST } from "./map.js";
 import { getWorldEntity, patchResidentState } from "./helpers.js";
@@ -50,6 +52,9 @@ export const DEFAULT_TOWN_AI_TIMEOUT_MS = 5000;
 export const DEFAULT_TOWN_AI_MAX_CONCURRENCY = 4;
 export const DEFAULT_TOWN_AI_TEMPERATURE = 0.2;
 export const DEFAULT_TOWN_AI_RESIDENTS = "none";
+export const TOWN_AI_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "max"] as const;
+export type TownAIReasoningEffort = (typeof TOWN_AI_REASONING_EFFORTS)[number];
+export const USER_AGENT = "persistent-world-server/0.1";
 export const MAX_AI_RESPONSE_CHARS = 65536;
 export const MAX_AI_TARGET_CHARS = 64;
 export const MAX_AI_REASON_CHARS = 160;
@@ -68,6 +73,8 @@ export interface TownAIConfig {
   timeoutMs: number;
   maxConcurrency: number;
   temperature: number;
+  /** Optional chat-completions reasoning_effort (null = omit from request body). */
+  reasoningEffort: string | null;
 }
 
 function envString(env: Record<string, string | undefined>, name: string): string | undefined {
@@ -197,6 +204,18 @@ export function parseTownAIConfig(
     temperature = value;
   }
 
+  let reasoningEffort: string | null = null;
+  const rawReasoning = env.TOWN_AI_REASONING_EFFORT;
+  if (rawReasoning !== undefined && rawReasoning.trim() !== "") {
+    const value = rawReasoning.trim().toLowerCase();
+    if (!(TOWN_AI_REASONING_EFFORTS as readonly string[]).includes(value)) {
+      throw new Error(
+        `Invalid TOWN_AI_REASONING_EFFORT: ${JSON.stringify(rawReasoning)} (expected one of ${TOWN_AI_REASONING_EFFORTS.join(", ")})`,
+      );
+    }
+    reasoningEffort = value;
+  }
+
   return {
     enabled: baseUrl !== null,
     baseUrl,
@@ -207,6 +226,7 @@ export function parseTownAIConfig(
     timeoutMs,
     maxConcurrency,
     temperature,
+    reasoningEffort,
   };
 }
 
@@ -220,6 +240,7 @@ export function describeTownAIConfig(config: TownAIConfig): Record<string, unkno
     timeoutMs: config.timeoutMs,
     maxConcurrency: config.maxConcurrency,
     temperature: config.temperature,
+    reasoningEffort: config.reasoningEffort,
     baseUrlConfigured: config.baseUrl !== null,
     apiKeyConfigured: config.apiKey !== null,
   };
@@ -432,7 +453,7 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "- eat/drink/sleep/work: use target place id or null for the sensible default (home/workplace/nearest food).",
   "- socialize: target may be a resident id/name or a place id, or null to mingle at a social place.",
   "- wander/shelter/wait: target optional (valid place id or null).",
-  "Use the resident's preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends) and current emotions (fear, joy, anger, sadness, disgust; dominant) as guidance:",
+  "Use the resident's preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends), heritable temperament (fearfulness, sociability, diligence, curiosity, metabolism; 0..1) and current emotions (fear, joy, anger, sadness, disgust; dominant) as guidance:",
   "  fearful -> seek safety/home/indoor comfort; angry -> avoid crowds/conflict and choose quiet places;",
   "  sad -> seek friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
@@ -482,6 +503,13 @@ export interface TownAIObservation {
     disgust: number;
     dominant: string;
   };
+  temperament: {
+    fearfulness: number;
+    sociability: number;
+    diligence: number;
+    curiosity: number;
+    metabolism: number;
+  };
   position: { x: number; y: number };
   nearbyResidents: Array<{ id: string; name: string; activity: string }>;
   validPlaces: string[];
@@ -501,6 +529,7 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   const needs = world.getComponent(eid, ResidentNeeds);
   const prefs = world.getComponent(eid, ResidentPreferences);
   const emo = world.getComponent(eid, Emotions);
+  const genome = world.getComponent(eid, ResidentGenome);
   const transform = world.getTransform(eid);
   if (!info || !state || !needs || !prefs || !emo || !transform) return null;
   const worldEid = getWorldEntity(world);
@@ -567,6 +596,10 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
       disgust: emo.disgust,
       dominant: dominantEmotion(emo),
     },
+    temperament:
+      genome !== undefined
+        ? expressResidentGenome(genome)
+        : { fearfulness: 0.5, sociability: 0.5, diligence: 0.5, curiosity: 0.5, metabolism: 0.5 },
     position: { x: Math.floor(transform.x), y: Math.floor(transform.y) },
     nearbyResidents: nearby.slice(0, 5).map((n) => ({ id: n.id, name: n.name, activity: n.activity })),
     validPlaces: [...TOWN_PLACE_ID_LIST],
@@ -579,13 +612,14 @@ export interface TownAIChatRequestBody {
   temperature: number;
   max_tokens: number;
   stream: false;
+  reasoning_effort?: string;
 }
 
 export function buildChatRequestBody(
   config: TownAIConfig,
   observation: TownAIObservation,
 ): TownAIChatRequestBody {
-  return {
+  const body: TownAIChatRequestBody = {
     model: config.model,
     messages: [
       { role: "system", content: TOWN_AI_SYSTEM_PROMPT },
@@ -595,6 +629,10 @@ export function buildChatRequestBody(
     max_tokens: 120,
     stream: false,
   };
+  if (config.reasoningEffort !== null) {
+    body.reasoning_effort = config.reasoningEffort;
+  }
+  return body;
 }
 
 /** Extract assistant text from an OpenAI-compatible chat-completions response. */
@@ -938,7 +976,11 @@ export class TownAIService {
     timeoutPromise.catch(() => {});
 
     try {
-      const headers: Record<string, string> = { "content-type": "application/json" };
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        "user-agent": USER_AGENT,
+        "x-opencode-session": `town-${this.worldId || "default"}-${observation.resident.id || eid}`,
+      };
       if (this.config.apiKey !== null) {
         headers.authorization = `Bearer ${this.config.apiKey}`;
       }

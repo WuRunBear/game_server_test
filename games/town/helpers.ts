@@ -9,12 +9,15 @@ import type { EntityId } from "../../src/core/types.js";
 import type { World } from "../../src/core/world.js";
 import type { GameContext } from "../../src/game/definition.js";
 import {
+  AnimalGenome,
   AnimalInfo,
+  AnimalLifecycle,
   AnimalMotion,
   AnimalPreferences,
   AnimalState,
   Emotions,
   ResidentDirective,
+  ResidentGenome,
   ResidentInfo,
   ResidentMotion,
   ResidentNeeds,
@@ -27,11 +30,14 @@ import {
   TownWeather,
   VisitorInfo,
   VisitorIntent,
+  type AnimalGenomeComponent,
   type AnimalInfoComponent,
+  type AnimalLifecycleComponent,
   type AnimalMotionComponent,
   type AnimalPreferencesComponent,
   type AnimalStateComponent,
   type EmotionsComponent,
+  type ResidentGenomeComponent,
   type ResidentInfoComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
@@ -42,6 +48,9 @@ import {
   type TownStatsComponent,
 } from "./components.js";
 import { zeroEmotionAcc, initialResidentEmotions, initialAnimalEmotions } from "./emotions.js";
+import { DEFAULT_TOWN_MUTATION_RATE } from "./config.js";
+import { expressAnimalGenome, founderAnimalGenome, founderResidentGenome } from "./genetics.js";
+import { founderAnimalLifecycle } from "./lifecycle.js";
 import {
   ACTIVITY_CODES,
   DOMESTIC_SPECIES,
@@ -88,15 +97,21 @@ export interface TownSim {
   counts: TownCounts;
   baseWildlifeCounts: Record<string, number>;
   baseDomesticCounts: Record<string, number>;
+  /** Per-allele mutation probability (TOWN_MUTATION_RATE, 0..1). */
+  mutationRate: number;
+  /** Hard safety ceiling for natural population growth (2x initial counts, min 20). */
+  animalCap: number;
 }
 
 export function createTownSim(
   seed: number,
   map: TownMap,
   counts: TownCounts,
+  mutationRate: number = DEFAULT_TOWN_MUTATION_RATE,
 ): TownSim {
   const places = new Map<string, PlaceDef>();
   for (const place of map.places) places.set(place.id, place);
+  const totalInitial = counts.wildlife + counts.domestic;
   return {
     seed,
     map,
@@ -105,6 +120,8 @@ export function createTownSim(
     counts,
     baseWildlifeCounts: allocateSpeciesCounts(counts.wildlife, WILDLIFE_SPECIES),
     baseDomesticCounts: allocateSpeciesCounts(counts.domestic, DOMESTIC_SPECIES),
+    mutationRate: Math.max(0, Math.min(1, mutationRate)),
+    animalCap: totalInitial <= 0 ? 0 : Math.max(20, Math.round(totalInitial * 1.35)),
   };
 }
 
@@ -134,11 +151,10 @@ export function currentMinute(world: World): number {
   return clock?.minuteOfDay ?? 0;
 }
 
-function defaultRuntime(day: number): TownRuntimeComponent {
+function defaultRuntime(_day: number): TownRuntimeComponent {
   return {
     eventBudget: MAX_TOWN_EVENTS_PER_TICK,
     lastEventTick: {},
-    lastRestockDay: day,
   };
 }
 
@@ -179,6 +195,11 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     hunts: 0,
     socialEncounters: 0,
     meals: 0,
+    births: 0,
+    naturalDeaths: 0,
+    starvationDeaths: 0,
+    oldAgeDeaths: 0,
+    maxGeneration: 0,
   };
 }
 
@@ -199,7 +220,12 @@ export function updateTownStats(
     next.domestic !== current.domestic ||
     next.hunts !== current.hunts ||
     next.socialEncounters !== current.socialEncounters ||
-    next.meals !== current.meals
+    next.meals !== current.meals ||
+    next.births !== current.births ||
+    next.naturalDeaths !== current.naturalDeaths ||
+    next.starvationDeaths !== current.starvationDeaths ||
+    next.oldAgeDeaths !== current.oldAgeDeaths ||
+    next.maxGeneration !== current.maxGeneration
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;
@@ -551,6 +577,7 @@ export function canStandAt(map: TownMap, x: number, y: number, radius: number): 
 export interface ResidentPlan {
   info: ResidentInfoComponent;
   preferences: ResidentPreferencesComponent;
+  genome: ResidentGenomeComponent;
   homeTile: number;
 }
 
@@ -561,8 +588,9 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
     components: [
       [ResidentInfo, plan.info],
       [ResidentPreferences, plan.preferences],
+      [ResidentGenome, plan.genome],
       [ResidentNeeds, { ...INITIAL_NEEDS }],
-      [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences)],
+      [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences, plan.genome)],
       [
         ResidentState,
         makeResidentState("sleeping", "sleep", plan.info.homeId, "bt", true),
@@ -574,6 +602,8 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
 export interface AnimalPlan {
   info: AnimalInfoComponent;
   preferences: AnimalPreferencesComponent;
+  genome: AnimalGenomeComponent;
+  lifecycle: AnimalLifecycleComponent;
   species: AnimalSpecies;
   tile: number;
   behavior: AnimalBehavior;
@@ -588,8 +618,18 @@ export function spawnAnimal(world: World, sim: TownSim, plan: AnimalPlan): Entit
     components: [
       [AnimalInfo, plan.info],
       [AnimalPreferences, plan.preferences],
+      [AnimalGenome, plan.genome],
+      [AnimalLifecycle, plan.lifecycle],
       [AnimalState, { behavior: plan.behavior }],
-      [Emotions, initialAnimalEmotions(sim.seed, plan.species, plan.preferences)],
+      [
+        Emotions,
+        initialAnimalEmotions(
+          sim.seed,
+          plan.species,
+          plan.preferences,
+          expressAnimalGenome(plan.genome).fearfulness,
+        ),
+      ],
     ],
   });
 }
@@ -636,6 +676,53 @@ export function spawnVisitor(
       [VisitorIntent, { dx: 0, dy: 0 }],
     ],
   });
+}
+
+/** Ensure a resident has a deterministic founder-style genome (fallback for manual worlds). */
+export function ensureResidentGenome(
+  world: World,
+  eid: EntityId,
+  seed: number,
+  index: number,
+  info: ResidentInfoComponent,
+): ResidentGenomeComponent {
+  let genome = world.getComponent(eid, ResidentGenome);
+  if (genome === undefined) {
+    genome = founderResidentGenome(seed, index, info);
+    world.setComponent(eid, ResidentGenome, genome);
+  }
+  return genome;
+}
+
+/** Ensure an animal has a deterministic genome (fallback for manual/restored worlds). */
+export function ensureAnimalGenome(
+  world: World,
+  eid: EntityId,
+  seed: number,
+  info: AnimalInfoComponent,
+): AnimalGenomeComponent {
+  let genome = world.getComponent(eid, AnimalGenome);
+  if (genome === undefined) {
+    genome = founderAnimalGenome(seed, info.species, eid >>> 0);
+    world.setComponent(eid, AnimalGenome, genome);
+  }
+  return genome;
+}
+
+/** Ensure an animal has lifecycle/vitals state (fallback for manual/restored worlds). */
+export function ensureAnimalLifecycle(
+  world: World,
+  eid: EntityId,
+  seed: number,
+  info: AnimalInfoComponent,
+  genome: AnimalGenomeComponent,
+): AnimalLifecycleComponent {
+  let lifecycle = world.getComponent(eid, AnimalLifecycle);
+  if (lifecycle === undefined) {
+    lifecycle = founderAnimalLifecycle(seed, info.species, eid >>> 0, genome);
+    world.setComponent(eid, AnimalLifecycle, lifecycle);
+  }
+  return lifecycle;
 }
 
 export function countAnimalSpecies(world: World): Record<string, number> {

@@ -18,10 +18,12 @@ import type {
   EmotionsComponent,
   ResidentInfoComponent,
   ResidentMotionComponent,
+  ResidentGenomeComponent,
   ResidentNeedsComponent,
   ResidentPreferencesComponent,
   ResidentStateComponent,
 } from "./components.js";
+import { expressResidentGenome } from "./genetics.js";
 import {
   EMOTION_KEYS,
   SPECIES_DEFS,
@@ -60,6 +62,7 @@ export function residentEmotionBaseline(
   seed: number,
   info: { id: string; ageGroup: string },
   prefs: ResidentPreferencesComponent,
+  genome?: ResidentGenomeComponent,
 ): EmotionsComponent {
   const h = hashString(info.id);
   let joy = 42 + (hash32(seed, h, 401) % 12);
@@ -94,6 +97,15 @@ export function residentEmotionBaseline(
   }
   if (prefs.favoriteWeather === "storm") joy += 1;
   if (prefs.favoriteWeather === "rain") joy += 1;
+  if (genome !== undefined) {
+    const temperament = expressResidentGenome(genome);
+    fear += Math.round((temperament.fearfulness - 0.5) * 10);
+    joy += Math.round((temperament.sociability - 0.5) * 4);
+    if (temperament.fearfulness > 0.65) {
+      // Cautious residents dislike storms/rain a little more.
+      joy -= 1;
+    }
+  }
   return {
     fear: emotionClamp(fear),
     joy: emotionClamp(joy),
@@ -107,8 +119,9 @@ export function initialResidentEmotions(
   seed: number,
   info: { id: string; ageGroup: string },
   prefs: ResidentPreferencesComponent,
+  genome?: ResidentGenomeComponent,
 ): EmotionsComponent {
-  const base = residentEmotionBaseline(seed, info, prefs);
+  const base = residentEmotionBaseline(seed, info, prefs, genome);
   const h = hashString(info.id);
   const off = (salt: number): number => (hash32(seed, h, salt) % 11) - 5;
   return {
@@ -125,6 +138,7 @@ export function animalEmotionBaseline(
   seed: number,
   species: AnimalSpecies,
   prefs: AnimalPreferencesComponent,
+  fearfulness: number = 0.5,
 ): EmotionsComponent {
   const sp = hashString(species);
   const bg = hashString(prefs.buddyGroup);
@@ -138,6 +152,7 @@ export function animalEmotionBaseline(
   if (prefs.sociability >= 65) joy += 2;
   else if (prefs.sociability <= 30) fear += 2;
   if (isBadWeather(prefs.favoriteWeather)) joy += 1;
+  fear += Math.round((fearfulness - 0.5) * 10);
   return {
     fear: emotionClamp(fear),
     joy: emotionClamp(joy),
@@ -151,8 +166,9 @@ export function initialAnimalEmotions(
   seed: number,
   species: AnimalSpecies,
   prefs: AnimalPreferencesComponent,
+  fearfulness: number = 0.5,
 ): EmotionsComponent {
-  const base = animalEmotionBaseline(seed, species, prefs);
+  const base = animalEmotionBaseline(seed, species, prefs, fearfulness);
   const h = hash32(
     seed,
     hashString(species),
@@ -230,6 +246,8 @@ export interface ResidentEmotionParams {
   nearPredator: boolean;
   atFavoritePlace: boolean;
   socializingLike: boolean;
+  /** Optional heritable temperament genome (affects baseline fear/joy). */
+  genome?: ResidentGenomeComponent | null;
 }
 
 export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsComponent {
@@ -250,8 +268,9 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
     nearPredator,
     atFavoritePlace,
     socializingLike,
+    genome,
   } = params;
-  const base = residentEmotionBaseline(seed, info, prefs);
+  const base = residentEmotionBaseline(seed, info, prefs, genome ?? undefined);
   const relax = 0.0016;
   let dFear = (base.fear - emotions.fear) * relax;
   let dJoy = (base.joy - emotions.joy) * relax;
@@ -414,6 +433,8 @@ export interface AnimalEmotionParams {
   atFavoriteBiome: boolean;
   atFavoriteRest: boolean;
   atCover: boolean;
+  /** Optional fearfulness phenotype 0..1 (default neutral 0.5). */
+  fearfulness?: number;
 }
 
 export function updateAnimalEmotions(params: AnimalEmotionParams): EmotionsComponent {
@@ -435,9 +456,10 @@ export function updateAnimalEmotions(params: AnimalEmotionParams): EmotionsCompo
     atFavoriteBiome,
     atFavoriteRest,
     atCover,
+    fearfulness = 0.5,
   } = params;
   const def = SPECIES_DEFS[info.species];
-  const base = animalEmotionBaseline(seed, info.species, prefs);
+  const base = animalEmotionBaseline(seed, info.species, prefs, fearfulness);
   const relax = 0.0016;
   let dFear = (base.fear - emotions.fear) * relax;
   let dJoy = (base.joy - emotions.joy) * relax;
@@ -524,7 +546,8 @@ export function updateAnimalEmotions(params: AnimalEmotionParams): EmotionsCompo
   if (badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover) a.disgust += 0.05;
 
   const sens = prefs.emotionalSensitivity;
-  dFear += a.fear * sens;
+  const fearScale = a.fear > 0 ? 0.75 + 0.5 * fearfulness : 1;
+  dFear += a.fear * sens * fearScale;
   dJoy += a.joy * sens;
   dAnger += a.anger * sens;
   dSadness += a.sadness * sens;
