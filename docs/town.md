@@ -10,14 +10,20 @@ multi-generation animal genetics (diploid genomes, mutation, lifecycle,
 predation and forage-driven carrying capacity), heritable resident
 temperament genomes with a full human lifecycle (aging, courtship, marriage,
 pregnancy/birth, old-age death, home/job inheritance and succession), bounded
-long-term memory/dynamic relationships/skill growth, an external
-OpenAI-compatible AI brain bridge, commands, events and performance at 50
-residents + ~160 expanding animals on a 128×128 map.
+long-term memory/dynamic relationships/skill growth, a closed economy loop
+(per-resident wallets and accounts with strict money conservation, attendance/
+skill wages with 15% income tax, subsidies/transfers/pensions/benefits/estates,
+shared household pantries with home/purchased/relief meals, 14 goods, 16
+weather/season-sensitive farmland crop plots, workplace production recipes,
+market/shop stock and bounded prices, and a capped external caravan), an
+external OpenAI-compatible AI brain bridge, commands, events and performance at
+50 residents + ~160 expanding animals on a 128×128 map.
 
 Detailed companions (implementation deep-dives): [docs/town-human-lifecycle.md](town-human-lifecycle.md)
-(human lifecycle, 1.6) and [docs/town-memory-relationships.md](town-memory-relationships.md)
-(memory/relationships/skills, 1.7). This file is the merged, authoritative
-summary; keep the companions in sync for exhaustive formulas/tests.
+(human lifecycle, 1.6), [docs/town-memory-relationships.md](town-memory-relationships.md)
+(memory/relationships/skills, 1.7) and [docs/town-economy.md](town-economy.md)
+(economy, 2.1). This file is the merged, authoritative summary; keep the
+companions in sync for exhaustive formulas/tests.
 
 ## Quick start
 
@@ -52,29 +58,30 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, `buildTownContentPayload` |
+| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), `buildTownContentPayload` |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics, genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
 | `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`/`inheritResidentGenome`, bounded `mutateAllele`, litter/sex helpers, `cloneResidentGenome` |
 | `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake, `TownForage` capacity/initial/regrowth/consume helpers |
 | `human-lifecycle.ts` | Pure deterministic human lifecycle helpers/constants: effective lifespan/elder boundary/stage helpers, founder/newborn lifecycle & family, sex/birth helpers, conception chance & litter size, pregnancy creation/clone, newborn naming, close-kin/courtship compatibility, `WORKER_ROLES` |
-| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry |
+| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry; conserved birth-gift and estate economy hooks |
 | `memory.ts` | Bounded episodic memory helpers/constants: record/consolidate/decay/forget/retrieve/place & person bias/recall emotion tint/AI summary/offline aging |
 | `relationships.ts` | Bounded directed relationship helpers/constants: initial/newborn edges, classification thresholds, encounter quality appraisal, delta/trim, daily decay/prune, dynamic friend/close-friend/rival helpers, offline aging |
 | `skills.ts` | 12 skill ids/`ROLE_PRIMARY_SKILL` mapping, founder/newborn profiles, learning-rate/diminishing-return/practice arithmetic, top skills, offline practice |
 | `social-system.ts` | `createSocietySystem(sim)`: per-tick work/study skill practice (teacher bonus), daily memory/relationship pass & co-working bonds; marriage/birth/death hooks and memory helpers for meals/shelter/favorites/work |
+| `economy.ts` | Money accounts/conservation audit, wages/taxes/subsidies/transfers, shared household pantries, meal/drink/shopping, 16 crop plots, workplace production, shop restock, bounded prices and external caravan trade, birth-gift/estate hooks, `createEconomySystem`, `advanceTownEconomyOffline`, economy helpers/constants (see [docs/town-economy.md](town-economy.md)) |
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
-| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
-| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` |
-| `helpers.ts` | World singleton/runtime/stats helpers, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
-| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks) |
-| `systems.ts` | `createTownSystems`: clock, ecology (forage regrowth), human lifecycle, society (memory/relationships/skills), residents, animals (lifecycle/birth/death/forage/predation), visitors |
+| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, deterministic founder wallets (`ResidentPlan.economy`), empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
+| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. `ResidentEconomy`, `TownEconomy`, `TownCrops` and 15 additive `TownStats` counters) |
+| `helpers.ts` | World singleton/runtime/stats helpers (economy stats defaults/comparison, spawn `ResidentEconomy`), resident/animal/visitor spawn, path movement, event emission, `TownSim` |
+| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, economy-aware errands, major-purchase event) |
+| `systems.ts` | `createTownSystems`: clock, ecology (forage regrowth), human lifecycle, society (memory/relationships/skills), residents, economy (work accrual + daily settlement), animals (lifecycle/birth/death/forage/predation), visitors |
 | `commands.ts` | `move` and `say` command handlers |
-| `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging) |
-| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, `TownAIService` (required User-Agent/session headers, dead-assigned pruning) |
-| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, re-exports |
+| `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy) |
+| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, compact economy observation + prompt guidance, `TownAIService` (required User-Agent/session headers, dead-assigned pruning) |
+| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops world-singleton creation, re-exports (incl. `economy.js`) |
 
 ## Configuration / environment variables
 
@@ -108,7 +115,10 @@ human timing options can be overridden per game via
 `createTownGame({ human: { lifespanDays, gestationDays, childDays, teenDays,
 courtshipDays } })`; values are validated in `resolveTownGameOptions`.
 
-Town is run on `space: "default"` (constant `TOWN_SPACE`).
+Town is run on `space: "default"` (constant `TOWN_SPACE`). Economy tuning
+(wages, prices/production reserves, levies/transfers, crop/offline caps) is
+fixed in `content.ts` and `economy.ts` (no dedicated `TOWN_*` env knobs); all
+economy state is persisted in snapshots.
 
 ## Time model
 
@@ -304,7 +314,9 @@ or prioritize smaller `type` overlays).
   `yardTiles` excludes road). West meadow fringe `x=0..9, y=106..121` with
   forest/deep border `x=0..2`; central grass strip `x=45..49, y=106..121`
   carries the 2-wide trail `x=47..48, y=106..127` into South Grove; river
-  buffer `x=93..98, y=106..121` is wetland/grass.
+  buffer `x=93..98, y=106..121` is wetland/grass. The economy's 16 `TownCrops`
+  plots use unique farmland tiles nearest a deterministic 4×4 target grid
+  (`x = 13 + 8*gx`, `y = 108 + 3*gy`) in this region (see Economy below).
 - **South Grove**: forest belt `x=0..95, y=122..127` below the farm lane;
   deep-forest blocks `x=8..43, y=123..127` and `x=52..88, y=123..127`;
   occasional meadow/forest hash swaps; central trail `x=47..48`; POI
@@ -483,13 +495,18 @@ pet, forageBiomes}`), `animalBehaviors`, `animalGeneLoci` (9 gene metadata
 objects `{id,label,zh,effect}`), `residentGeneLoci` (5 metadata objects),
 `forageBiomes` (9), `animalPreferenceBiomes` (13 incl. `deep_forest`, `meadow`,
 `wetland`, `rock`, `orchard`), `animalPreferenceRests`, `animalActivityCycles`,
-`weatherKinds`, `phases`, `places` (51), `counts`, `ticksPerDay` and the
-`commands` catalog. `content.residents` and `counts` reflect the living roster
-and live wildlife/domestic counts at join time (births/deaths after join still
-arrive only via entity state; clients must maintain the live roster from
-entities). The payload was **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50
-residents + 18 POIs before 1.7 added `skills`/`memoryKinds`/`relationshipKinds`
-and `roles[].primarySkill`.
+`weatherKinds`, `phases`, `places` (51), `counts`, `ticksPerDay`, the
+`commands` catalog, and additive 2.1 economy metadata: `goods` (14
+`{ id, label, zh, basePrice, targetStock, food }`), `crops` (`wheat`/
+`vegetables` `{ id, label, zh, good, growDays, baseYield }`), `privateWorkplaces`
+(9 ids), and `recipes` (`[{ workplaceId, recipes: [{ id, label, inputs,
+outputs, batchesPerLabor }] }]` for the six recipe workplaces).
+`content.residents` and `counts` reflect the living roster and live wildlife/
+domestic counts at join time (births/deaths after join still arrive only via
+entity state; clients must maintain the live roster from entities). The payload
+was **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50 residents + 18 POIs before
+1.7 added `skills`/`memoryKinds`/`relationshipKinds` and
+`roles[].primarySkill` (2.1 adds further economy metadata).
 
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
@@ -582,6 +599,10 @@ social ≤ 18 (daytime, not raining, anger < 65, fear < 65), energy ≤ 8 (nap).
 outside the bedtime window. Durations: eating 12 ticks, drinking 6, washing 12,
 shopping 20, resting 40 (rest once per 400 ticks, only before bed−60 min).
 Residents never die from neglected needs; urgent branches keep needs bounded.
+Meals settle through the economy's `consumeMeal` (shared household pantry,
+tavern/bakery purchase, or in-kind relief): restore values and
+`TownStats.meals` above are unchanged, a paid meal adds +2 joy/−1 sadness, and
+urgent drinks at the tavern buy ale via `consumeDrink` (see Economy below).
 
 **Wellbeing balance (multi-day stability)**:
 
@@ -626,7 +647,7 @@ as decision criteria.
 | `favoriteLeisurePlace` | place id in `RESIDENT_LEISURE_PLACE_POOL` (15 options: `plaza`, `pond`, `orchard`, `library`, `home`, `tavern`, `market`, `fishery`, `north-meadow`, `south-grove`, `great-woods`, `old-oak`, `marsh`, `wildflower-meadow`, `hilltop`) | ×2.6 weight for leisure place choice |
 | `favoriteMealVenue` | `"home" \| "tavern" \| "bakery"` | biases dinner/generic-lunch venue (`chooseDinnerVenue`/`chooseGenericLunchVenue`); eating at the favorite venue gives +4 social and a +6 joy nudge |
 | `favoriteWeather` | `clear \| overcast \| rain \| storm` | matching current weather raises joy; disliking rain/storm raises sadness/fear outdoors; boosts matching-weather place weight |
-| `trait` | `socialite \| homebody \| outdoorsy \| diligent` | socialite: social plan saturation 96, +25% social place weight, extra friend joy; homebody: home weight ×3.0, extra home joy; outdoorsy: outdoor place weight ×1.6 and clear/overcast joy; diligent: library/home weight ×1.35, errand chance 0.45 instead of 1/3 |
+| `trait` | `socialite \| homebody \| outdoorsy \| diligent` | socialite: social plan saturation 96, +25% social place weight, extra friend joy; homebody: home weight ×3.0, extra home joy; outdoorsy: outdoor place weight ×1.6 and clear/overcast joy; diligent: library/home weight ×1.35, errand chance 0.9 instead of 0.85 |
 | `friends` | 2–4 other resident ids for founders (directed affinity; fewer only when fewer residents exist; marriage/birth family links may add more) | static/legacy friendship list: seeds initial `ResidentRelationships` edges and remains the fallback when relationship data is absent. Runtime behavior uses dynamic relationship classifications (friend/close_friend/rival): awake friends' current places are added as candidates and boost weight (+1.4 per friend); friend company adds +0.03/tick social while socializing-like; social encounters with a friend add +3 extra social and +4 joy instead of +2; close friends are preferred for sadness comfort; rivals are avoided |
 | `emotionalSensitivity` | `0.65..1.35` (2 decimals) | scales all emotional appraisal deltas (baseline relaxation is not scaled) |
 
@@ -826,7 +847,8 @@ residents, driven by per-tick context):
      lunch today; sticky goal `lunch`. Workers have a 40% chance per day
      (`hashRoll < 0.4`) to walk to the nearest of tavern/bakery/home if it is
      within 8 tiles of the workplace; otherwise (and for students) packed lunch
-     at the workplace/school (+42 hunger, +22 thirst, 12 ticks).
+     at the workplace/school (+42 hunger, +22 thirst, 12 ticks) consumes one
+     household pantry unit (or relief if empty).
    - **Work / school**: travel to workplace (or school). On arrival:
      `working`/`work` for workers, `studying`/`school` for students/children,
      `indoor = building`. Emits a `work` event on arrival transitions
@@ -845,12 +867,17 @@ residents, driven by per-tick context):
     adjusted by favoriteMealVenue (tavern +0.35 capped 0.85; home ×0.35;
     bakery ×0.5 and 22% bakery dinner for non-children), otherwise home.
     +48/+55/+38 hunger (+22 thirst; tavern +5 social; favorite venue +4
-    social and +6 joy).
-13. **Errands/shopping**: deterministic daily preference (1/3 of days, or 0.45
-    for diligent, hash of seed+resident+day), in errand window (workers/
-    students after shift/school from max(15:00, end+5) to 17:30; off-day/
-    retirees 10:00–16:00/10:30–16:00; children never). Skipped when anger ≥ 65.
-    Picks shop/market/bakery/tailor by hash; `shopping` 20 ticks at the door.
+    social and +6 joy). Venue meals consume pantry units or buy tavern
+    meal/bakery bread when stocked and affordable, else fall back to relief
+    (paid meals add +2 joy/−1 sadness; see Economy).
+13. **Errands/shopping**: deterministic daily roll in the errand window
+    (`shouldShop` chance 0.85/day, 0.9 for diligent; once per resident/day;
+    workers from max(10:00, shift end+5), students from max(10:00, school
+    end+10), off-day workers 10:30, retirees 10:00, ending 17:45; children
+    never). Skipped when anger ≥ 65. If household food units <
+    householdSize×3.5 picks `shop`/`market` by hash; otherwise hashes among
+    `shop`/`market`/`bakery`/`tailor`. On arrival `shopping` 20 ticks at the
+    door and `conductShopping` buys a grocery basket/luxury item (see Economy).
 14. **Sadness comfort** (sadness ≥ 60): visit an awake close friend's current
     place if available, otherwise favoriteLeisurePlace (or home in the 90 min
     before bed); `leisure`/`leisure`.
@@ -902,11 +929,13 @@ residents sharing an indoor place get +0.02/tick co-location (slows decay).
 The base socializing gain itself does not require company. A co-located rival
 adds anger +0.025/joy −0.012/fear +0.006 per tick instead of the friend bonus.
 
-**Meals**: `eatAtPlace` patches hunger/thirst, sets `busyUntilTick = tick+12`
-(`eating`), increments `TownStats.meals`, and emits a `meal` event (global
-cooldown 18, budget). While busy (`busyUntilTick > tick`) the resident does not
-run the BT; after busy ends the tree re-evaluates (sticky meal goals guarantee
-the resident completes the trip even if the window closes mid-walk).
+**Meals**: `eatAtPlace` calls `consumeMeal` (household pantry / tavern or
+bakery purchase / relief), patches hunger/thirst, sets
+`busyUntilTick = tick+12` (`eating`), increments `TownStats.meals`, and emits
+a `meal` event (global cooldown 18, budget). A paid meal adds +2 joy/−1
+sadness. While busy (`busyUntilTick > tick`) the resident does not run the BT;
+after busy ends the tree re-evaluates (sticky meal goals guarantee the resident
+completes the trip even if the window closes mid-walk).
 
 ### `ResidentGenome` (replicated, persisted; heritable 5-locus temperament genome)
 
@@ -929,7 +958,7 @@ deliberately measurable through existing systems:
 |---|---|
 | `fearfulness` | raises `emotionalSensitivity` (`0.65 + 0.55*fearfulness + 0.15*hash` clamped 0.65..1.35), raises emotion-baseline fear and lowers joy, biases favorite weather toward clear/overcast, and increases fear reactivity appraisal (`updateEmotions` baseline fear `+(fearfulness-0.5)*10`, cautious weather wariness) |
 | `sociability` | weights `trait` selection toward `socialite`/away from `homebody`, biases favorite social venue toward tavern/plaza/market, increases desired friend count (`2..4`) and same-household friend probability, lowers home favorite weight |
-| `diligence` | weights `trait` selection toward `diligent` (higher errand chance 0.45 and library/home weights), raises library weight |
+| `diligence` | weights `trait` selection toward `diligent` (higher errand chance 0.9 vs 0.85 and library/home weights), raises library weight |
 | `curiosity` | weights `trait` selection toward `outdoorsy`, biases favorite leisure toward outdoor/new POIs (`great-woods`, `old-oak`, `marsh`, `wildflower-meadow`, `hilltop`, `pond`, `orchard`, etc.) and outdoor place weights |
 | `metabolism` | scales awake/sleeping hunger, thirst and energy decay rates by `0.9 + 0.2*metabolism` in `updateNeeds` (slight: 0.9x..1.1x) |
 
@@ -1067,14 +1096,19 @@ due births / deferred-pregnancy retry.
   parents/siblings added as friends both ways; fresh `ResidentSkills` (empty —
   no inherited skills), empty `ResidentMemory`, and initial
   `ResidentRelationships` (parents/siblings/housemates; society birth hook);
-  spawned sleeping at the home door like founders. Stats `residentBirths++`,
-  `residents` synced, `residentMaxGeneration` updated; bounded `resident-born`
-  event (cooldown 5; twins share a tick so cooldown may emit one event with
-  `twins: true`). Mother's pregnancy clears and cooldown is at least
-  `tick + 2*2400`.
+  spawned sleeping at the home door like founders. Newborns start with wallet
+  `0`; each parent transfers a conserved birth gift `min(2, parent.wallet)`
+  (`handleResidentBirthEconomy`, called right after the birth hook). Stats
+  `residentBirths++`, `residents` synced, `residentMaxGeneration` updated;
+  bounded `resident-born` event (cooldown 5; twins share a tick so cooldown may
+  emit one event with `twins: true`). Mother's pregnancy clears and cooldown is
+  at least `tick + 2*2400`.
 - **Old-age death**: during daily aging, `ageTicks >= lifespanTicks` queues
   death. Before family links clear, the society grief hook records death
-  memories/emotions/edge cleanup. Surviving spouse keeps the home, becomes
+  memories/emotions/edge cleanup, then `handleResidentEstate` distributes the
+  wallet (living spouse → living children split equally with remainder to
+  lowest id → treasury; conserved, deceased wallet zeroed). Surviving spouse
+  keeps the home, becomes
   `spouseId=null`, `widowed=true`, courtship cleared. Deceased removed from
   living parents' `childrenIds` (children keep historical `parentIds`). If no
   surviving spouse, the oldest living adult child not already in the home may
@@ -1326,6 +1360,307 @@ place bias, close-friend comfort, rival avoidance and skill-driven satisfaction,
 and record memories on work/study/meal/shelter/favorite/social hooks. AI
 directives run unchanged through `ResidentDirective` (their meals/arrivals
 record memories through shared action code).
+
+## Economy — money, crops, production, shops & trade (`economy.ts`, 2.1)
+
+Code-first closed economy: deterministic fixed-tick (no wall-clock time or
+`Math.random`; variation from `sim.seed`, day/tick and resident/plot ids), no
+new dependencies, all state plain JSON in replicated + persisted components.
+Exhaustive formulas/tables/implementation notes live in the companion
+[docs/town-economy.md](town-economy.md). New components/fields are
+`ResidentEconomy`, `TownEconomy`, `TownCrops` (+ `CropPlot`),
+`ResidentMotion.economyWorkAcc` (transient), `ResidentPlan.economy` (founder
+wallet seeding) and 15 additive `TownStats` counters (see Components); content
+adds `goods`, `crops`, `privateWorkplaces`, `recipes`.
+
+### Goods & prices
+
+14 `GoodId`s (`GOOD_DEFS` in `content.ts`); `targetStock` is for the default
+50 residents and scales with `populationScale`:
+
+| Good | Label / 中文 | Base price | Target stock @50 | Food |
+|---|---|---:|---:|---|
+| `grain` | Grain / 谷物 | 2 | 24 | yes |
+| `flour` | Flour / 面粉 | 2 | 12 | yes (intermediate) |
+| `vegetables` | Vegetables / 蔬菜 | 2 | 24 | yes |
+| `eggs` | Eggs / 鸡蛋 | 2 | 16 | yes |
+| `milk` | Milk / 牛奶 | 2 | 16 | yes |
+| `wool` | Wool / 羊毛 | 2 | 14 | no |
+| `fish` | Fish / 鱼 | 2 | 16 | yes |
+| `bread` | Bread / 面包 | 2 | 18 | yes |
+| `meal` | Cooked Meal / 餐食 | 3 | 16 | yes |
+| `ale` | Ale / 麦酒 | 3 | 12 | no |
+| `cloth` | Cloth / 布匹 | 3 | 10 | no |
+| `clothes` | Clothes / 衣物 | 6 | 5 | no |
+| `timber` | Timber / 木材 | 2 | 12 | no |
+| `furniture` | Furniture / 家具 | 8 | 3 | no |
+
+- `FOOD_GOODS` household meal priority: `meal, bread, fish, vegetables, eggs,
+  milk, grain, flour`; `GROCERY_GOODS` errand list: `bread, vegetables, eggs,
+  milk, fish, grain`; `IMPORTABLE_GOODS`: `grain, vegetables, eggs, milk, wool,
+  fish, bread, timber`. `flour` is a bakery-only intermediate (not bought by
+  households, not restocked by the shop, not imported).
+- `prices[good]` is the integer reference/retail price (all 14 keys always
+  present; starts at `basePrice`). **Wholesale** = `max(1, prices[good] - 1)`
+  (market pays local producers, charges processors for inputs, and prices
+  external trade symmetrically). **Retail**: market, bakery, tavern, tailor and
+  carpentry sell at `prices[good]`; shop adds `SHOP_MARKUP = 1`.
+- **Bounds**: `min = max(1, round(basePrice*0.6))`,
+  `max = max(min+1, round(basePrice*1.6))` (base 2 → 1..3, base 3 → 2..5,
+  base 6 → 4..10, base 8 → 5..13).
+- **Daily adjustment** (`adjustPrices`): total town stock = market stock + all
+  workplace stocks; target = `max(2, targetStock * populationScale)` where
+  `populationScale = clamp(livingResidents / 50, 0.25, 4)` refreshed at each
+  daily settlement. Below `0.55*target` price +1 (clamp max); above
+  `0.85*target` price −1 (clamp min); otherwise unchanged (≤ ±1/good/day).
+
+### Accounts, wages & fiscal/lifecycle flows
+
+- **Conservation** (`auditTownMoney`, lab `invalidEconomy`): every coin lives
+  in resident wallets, treasury, market cash, workplace cash or the signed
+  external counterparty balance:
+  ```text
+  sum(wallets) + treasury + market.cash + sum(workplace.cash) + externalBalance === initialMoney  (always)
+  moneySupply = sum(wallets) + treasury + market.cash + sum(workplace.cash)
+              = initialMoney - externalBalance
+  ```
+  `initialMoney` (default 50 residents ≈ **2,697** coins) is founder wallets
+  (`initialResidentWallet`: child 2–4, student 5–8, retiree 22–28, adult worker
+  12–20 by hash) + market 500 + 8 initial workplace accounts (70–100 each:
+  `farm-field, stable, riverbank, bakery, tavern, shop, tailor, carpentry`) +
+  treasury 800. `TownStats.moneySupply` mirrors `townMoneySupply`; external
+  caravan trade is the only town-money-supply change.
+- **Work accrual** (`createEconomySystem`): each tick an adult (`ageGroup ===
+  "adult"`) worker in a `worker` role with `ResidentState.activity ===
+  "working"` and `placeId === workplaceId` increments transient
+  `ResidentMotion.economyWorkAcc`; every 20 ticks it flushes into persisted
+  `ResidentEconomy.workTicksToday` (the daily settlement captures any
+  remainder and resets `workTicksToday` to 0).
+- **Wages** (daily settlement): for each adult worker with `workTicksToday > 0`
+  and a scheduled shift, `attendance = clamp(workTicks / scheduledShiftTicks(role,
+  settledDay), 0, 1)` (weekday shift, or weekend shift when the settled day is
+  a weekend; `scheduledShiftTicks = max(1, round((endMin - startMin) * 2400 /
+  1440))`), `skill = roleSkillLevel(skills, role)`, `skillFactor = 0.7 +
+  0.6*skill/100`, `gross = round(ROLE_DAILY_WAGE[role] * attendance *
+  skillFactor)`. Base daily wages: farmer 9, baker 10, fisher 9, shopkeeper 10,
+  merchant 10, tavern_keeper 10, guard 9, doctor 11, teacher 10, carpenter 9,
+  smith 10, clerk 9, tailor 9, stablehand 9; student/child/retiree 0. No wage
+  for zero work ticks, children/students/retirees, zero-wage roles or
+  shift-less roles; days off, bad weather shelter and absence reduce
+  attendance/pay.
+- **Income tax & employer funding**: `tax = floor(paid*0.15)` withheld to the
+  treasury; `net = paid - tax` credited to wallet (`totalEarned += net`).
+  Public roles (`guard, doctor, teacher, smith, clerk`) are paid from the
+  treasury (limited by available treasury cash). Private workplaces
+  (`farm-field, stable, riverbank, bakery, tavern, market, shop, tailor,
+  carpentry`) pay from their workplace account (`workplaces[workplaceId]`; no
+  pre-funded `market` workplace account exists, so merchant pay is
+  treasury-subsidized); if short, the treasury tops up the shortfall
+  (`subsidiesPaid`), and if both are exhausted the worker receives partial pay
+  (`paid = min(account + subsidy, gross)`). No account can go negative. First
+  wage (`totalEarned == 0` before payment) records a `milestone` memory
+  ("Earned first wage", importance 32, valence 24).
+- **Business levy**: during settlement, each private account above its
+  operating float (`market` float 180, other workplaces 50) pays
+  `floor((cash - float)*0.25)` to the treasury (included in
+  `taxesCollected`).
+- **Civic transfers** (from treasury, only while it has cash): elder pension
+  `PENSION_PER_ELDER = 2`/day to residents with role `retiree` or ageGroup
+  `elder`; child benefit `CHILD_BENEFIT = 1`/day to `child`/`teen` age groups.
+- **Parent allowance**: each child/teen whose sorted `ResidentFamily.parentIds`
+  includes a co-resident parent (`homeId` equal) whose wallet exceeds
+  `ALLOWANCE_PARENT_RESERVE + DAILY_ALLOWANCE = 4` receives `DAILY_ALLOWANCE = 1`
+  coin/day from the lowest-id qualifying parent.
+- **Treasury rebate**: when `treasury > TREASURY_TARGET (350) +
+  livingResidents`, every resident receives `min(TREASURY_MAX_DIVIDEND (3),
+  floor((treasury - 350) / livingResidents))` coins from the treasury.
+- **Birth gift**: newborns start with wallet `0`; each present parent transfers
+  `min(BIRTH_GIFT (2), parent.wallet)` to the child (conserved).
+- **Marriage**: co-residents share the household pantry (`homeId`), wallets
+  stay individual.
+- **Death/estate** (before entity destruction, after the society grief hook):
+  deceased wallet goes to the living spouse, else living children sorted by id
+  split equally with remainder to the lowest id(s), else the treasury; wallet
+  zeroed, total conserved.
+
+### Meals, shopping & household provisioning
+
+- **Pantries**: `TownEconomy.households[homeId].stock` is shared by all
+  co-residents; founder households start with seeded `bread`/`vegetables`
+  (`2 + floor(size/2)`), `eggs` (`1 + (size>=3 ? 1 : 0)`), `milk` 1 and
+  `grain` 1.
+- **Meals** (`consumeMeal`, called from `eatAtPlace`, packed lunch and AI
+  `eat`; hunger/thirst restore values and `TownStats.meals` unchanged):
+  home/packed lunch removes 1 unit from the pantry in `FOOD_GOODS` order
+  (`mealsHome`, `goodsConsumed`, no wallet change); tavern buys 1 `meal`,
+  bakery buys 1 `bread` at its retail price if stock > 0 and `wallet >= price`
+  (transfer wallet → venue account, decrement stock, `mealsPurchased`,
+  `goodsConsumed`, `purchases`, `retailSpent`; paid BT meal adds +2 joy/−1
+  sadness, AI `eat` +2 joy). If pantry/stock is unavailable or unaffordable,
+  **in-kind relief**
+  feeds the resident anyway: `mealsRelief`, `goodsConsumed`, wallet unchanged,
+  venue stock not decremented; if `treasury >= RELIEF_COST (1)` the treasury
+  pays 1 coin to the responsible venue/market account (`reliefSpent`). Relief
+  never mints money or creates negative wallets.
+- **Drinks**: urgent tavern drinks call `consumeDrink` (buy 1 `ale` at tavern
+  price if stocked and affordable → `purchases`, `retailSpent`,
+  `goodsConsumed`); home/well drinks remain free.
+- **Errands** (`conductShopping` from the BT shopping action; window/chance see
+  Behavior tree): shop/market/bakery buy groceries from `GROCERY_GOODS` (bakery
+  only `bread`) lowest-pantry-first toward `perGoodTarget = max(2,
+  round(householdSize*0.85))`, up to `basketLimit = min(12, max(5,
+  ceil(householdSize*3.5)))` items/trip, only in-stock goods with `wallet >=
+  price + GROCERY_RESERVE (2)`; market purchases additionally respect the
+  production reserve. Tailor buys 1 `clothes` if `wallet >= price +
+  LUXURY_RESERVE (3)` and stocked. Shop/market optionally buy 1 `furniture`
+  when stocked, `wallet >= price + FURNITURE_RESERVE (12)` and deterministic
+  roll `hash32(hashString(residentId), day, 0xf00d) % 100 < 18`. Major
+  purchases (`clothes`/`furniture`) record a `milestone` memory (importance 24,
+  valence 18), nudge joy +2 and emit bounded `purchase` event.
+- **Household provisioning fallback** (daily settlement): each occupied
+  household with food units below `size*4` tops up up to 10 units/day, lowest
+  pantry count first, from the shop (retail) then the market above its
+  production reserve, paid by the richest member's wallet while keeping
+  `PROVISION_RESERVE = 2`; stock/cash/wallet/stats (`purchases`,
+  `retailSpent`) transfer normally (no free goods).
+
+### Crops & farmland plots
+
+- `TownCrops` holds 16 `CropPlot`s (`id, x, y, crop, stage, growth 0..100,
+  health 0..100`) on unique `farmland` tiles nearest the deterministic 4×4
+  grid `(13+8*gx, 108+3*gy)` in the farmlands region; initial crops are growing
+  wheat/vegetables (`growth = 30 + hash32(seed,x,y,0xc40)%55`, health 100).
+  Crop definitions: `wheat` → `grain`, `growDays 4`, `baseYield 22`;
+  `vegetables` → `vegetables`, `growDays 5`, `baseYield 20`.
+- **Daily growth** (`advanceCropsDay`, once per settlement using deterministic
+  weather at 06:00 of the settled day, tick `(day-1)*2400 + 600`): growth
+  factors clear 1.05 / overcast
+  0.9 / rain 1.35 / storm 0.6; health deltas clear +1 / overcast +1 / rain +2 /
+  storm −6, clamped `[CROP_HEALTH_FLOOR 30, 100]` (storms cannot wipe fields);
+  8-day gentle season cycle `(day-1)%8` → `[0.9, 0.94, 0.98, 1.02, 1.08, 1.12,
+  1.08, 1.02]` with `seasonYieldFactor = 0.85 + 0.3*season`. Growth step =
+  `round((100/growDays) * weatherGrowth * season * (0.6 + 0.4*health/100))`
+  clamped 0..100; stage becomes `ripe` at 100.
+- **Farmer labor**: same labor formula as production using actual farmer work
+  ticks (`attendance` clamp 0..1.1, `attendance * (0.6 + 0.8*skill/100)` per
+  farmer; average skill factor-weighted). Harvest slots = `max(1,
+  floor(farmLabor / 0.4))`, or when `farmLabor == 0` at most one ripe plot on
+  days with `hash32(seed, day, 0xfa11) % 3 === 0`; yield = `max(1,
+  round(baseYield * (0.7 + 0.6*skill/100) * (0.4 + 0.6*health/100) *
+  seasonYieldFactor(day) * (farmLabor > 0 ? 1 : 0.75)))`. Harvested goods enter
+  market stock and pay `farm-field` `min(market.cash, qty * wholesalePrice)`
+  (`cropsHarvested`); plot resets to fallow (`crop=null, stage="fallow",
+  growth=0, health=100`). Planting slots = `max(1, floor(farmLabor / 0.3))`
+  (or ≤1 fallow plot on `hash32(seed, day, 0x91a7) % 2 === 0` with zero labor);
+  crop alternates by `(plot.id + day) % 2 === 0 ? "wheat" : "vegetables"` and
+  starts `growth=0, health=100`.
+
+### Workplace production
+
+`WORKPLACE_RECIPES` (code-first in `content.ts`; `PRIVATE_WORKPLACES` = 9
+workplace ids incl. commerce-only `market`/`shop`; `farm-field` uses crops):
+
+| Workplace (role) | Recipe | Inputs | Outputs | Batches/labor | Output destination |
+|---|---|---|---|---|---:|---|
+| `stable` (stablehand) | livestock | `grain 1` | `eggs 5, milk 4, wool 3` | 6 | market (wholesale credit) |
+| `riverbank` (fisher) | fishing | none | `fish 8` | 5 | market (wholesale credit) |
+| `bakery` (baker) | mill | `grain 2` | `flour 2` | 4 | bakery stock |
+| `bakery` (baker) | bake | `flour 2` | `bread 4` | 4 | bakery stock |
+| `tavern` (tavern_keeper) | cook | `vegetables 2, grain 1, eggs 1` | `meal 5` | 2.5 | tavern stock |
+| `tavern` (tavern_keeper) | brew | `grain 2` | `ale 4` | 0.5 | tavern stock |
+| `tailor` (tailor) | weave | `wool 2` | `cloth 2` | 2 | tailor stock |
+| `tailor` (tailor) | sew | `cloth 2` | `clothes 1` | 2.5 | tailor stock |
+| `carpentry` (carpenter) | furniture | `timber 2` | `furniture 1` | 1.2 | market (wholesale credit) |
+
+- **Production labor**: for adult workers in worker roles with work ticks,
+  `attendance = clamp(workTicks / scheduledShiftTicks(role, settledDay), 0,
+  1.1)`, `workerFactor = attendance * (0.6 + 0.8*roleSkill/100)`; a workplace's
+  `labor` is the sum of factors and its `skill` the factor-weighted average of
+  role skill. Recipes per workplace run in declaration order (mill before bake,
+  weave before sew); each computes `maxBatches = min(14, floor(labor *
+  batchesPerLabor * (0.75 + 0.5*skill/100)))`.
+- **Batches** stop safely when output stock room (workplace cap `max(4,
+  round(targetStock*scale*1.25))`, market cap `max(12, round(targetStock*scale*
+  2.5))`), input availability or workplace cash is insufficient. Inputs use
+  the workplace's own stock first (e.g. bakery `flour`, tailor `cloth`), then
+  buy the remainder from the central market at market price (paid to market
+  cash); missing input/stock/cash stops the batch with no partial state.
+- **Outputs**: processor outputs add to workplace stock; raw producers
+  (`stable`, `riverbank`, `carpentry`) deliver to market and receive
+  `min(market.cash, qty*wholesalePrice(good))` wholesale credit (partial if the
+  market is temporarily cash-poor). After production, bakery `bread` above
+  `max(6, round(8*populationScale))` is sold to the market at wholesale within
+  market room/cash. Workplaces are settled in sorted order `bakery, carpentry,
+  riverbank, stable, tailor, tavern`. Skills grow via the existing society
+  work-practice system and feed wages/production/harvest quality.
+
+### Shop restock, reserves, external caravan & integration
+
+- **Shop restock** (daily, before trade): for `bread, vegetables, eggs, milk,
+  fish, grain, furniture` (no `flour`), the shop buys toward `max(1,
+  round(targetStock * popScale * (furniture ? 0.4 : 0.6)))` from market stock
+  above the production reserve, paying market price (limited by shop cash);
+  the shop sells at `prices + 1`.
+- **Production reserves** protect next-day inputs in market stock: shop
+  restocking, household provisioning from the market and market errands may
+  not dip below `grain 5, flour 2, vegetables 4, eggs 3, milk 2, wool 3,
+  timber 2`, scaled `max(1, round(base * clamp(popScale, 0.5, 1.5)))`.
+- **External caravan** (`runExternalTrade`, once/day): exports first for goods
+  with total town stock (market + workplaces) `> 1.6*target` and market stock
+  `> round(marketTarget*1.3)` (`marketTarget = max(2, round(0.6*target))`), up
+  to `min(marketStock - round(marketTarget*1.3), 6 units/good, value room to
+  80/day)` at wholesale → proceeds to market cash, `externalBalance -=
+  proceeds`, `tradeExports`. Imports (only
+  `IMPORTABLE_GOODS`) when town stock `< 0.55*target` and market stock
+  `< 0.8*marketTarget`, up to `min(fill to 0.8*marketTarget, 6 units/good)`
+  limited by market cash, remaining daily value cap 80 and net-outflow budget
+  `exportValue + 20 - importValue` → paid from market cash, `externalBalance +=
+  cost`, `tradeImports`. Trade is symmetric at wholesale; net town outflow ≤20
+  coins/day, keeps supply bounded.
+- **Events** (shared 4/tick budget + per-kind cooldowns): `wage` (cooldown 1200
+  ticks; `{day, workers, paid, tax, subsidies}`), `harvest` (300; `{day, crops,
+  goods}`), `production` (220; `{day, produced}`), `trade` (400; `{day,
+  imports, exports, importValue, exportValue}` — imports/exports are quantity
+  maps), `purchase` (240; `{residentId, residentName, placeId, item, spent}`).
+  See Events table for full payloads.
+- **Integration**: AI observation adds compact `economy: {wallet,
+  householdFood, workplaceStock, prices:{bread,meal,ale,vegetables,eggs,milk}}`
+  and a prompt guidance line; `eat` uses `consumeMeal` (paid meal +2 joy).
+  Memory hooks: first wage + major clothes/furniture purchases; paid-meal and
+  shared-meal bond behavior unchanged. Human lifecycle hooks: wallet-0 births
+  with parent gifts, elder pensions, estate distribution. Offline: bounded
+  ≤3-day simplified economy (see Persistence, determinism & offline evolution).
+- **Measured lab summary** (default seed/config, `scripts/town-sim.ts`; details
+  in Headless simulation lab): 5 days ~1.89 ms/tick, ~417 KB snapshot, money
+  conserved (`moneySupply 2682 + external 15 = initial 2697`), wallets avg
+  25.74 / min 7, meals 554 home / 91 purchased / 55 relief, harvest 325 /
+  produced 537 / trade 45 in / 51 out, priceIndex 0.958, 16 active plots;
+  30 days ~2.35 ms/tick, ~527 KB snapshot, population 66, money conserved
+  (`2542 + external 155 = 2697`), wallets avg 21.82 / min 1, meals 3450 home /
+  546 purchased / 918 relief, harvest 2142 / produced 2869 / trade 341 in /
+  393 out, priceIndex 1.199, invariants zero.
+
+### Economy system & daily settlement order
+
+`createEconomySystem` runs in the tick order after `residentSystem` and before
+`animalSystem` (see Systems). Each tick it ensures `TownEconomy`/`TownCrops`
+and missing `ResidentEconomy` components; when `clock.day >
+economy.lastSettledDay` it runs `settleTownDay(lastSettledDay, clock.day)`;
+then it accrues work ticks and flushes every 20 ticks.
+
+`settleTownDay` order (deterministic): (1) gather living residents, flush work
+accumulators, compute workplace/farm labor & skill; (2) grow
+crops/harvest/plant (weather at 06:00 of the settled day) → market stock + farm
+wholesale credit; (3) workplace production in sorted order; (4) sell bakery
+bread surplus to market; (5) shop restock from market above production reserve;
+(6) adjust prices ±1 then external caravan trade (exports first, imports
+bounded); (7) wages (15% withheld, private accounts with treasury subsidy,
+public roles from treasury, first-wage memories, reset `workTicksToday`);
+(8) civic transfers (elder pension, child benefit); (9) parent allowances;
+(10) household provisioning fallback; (11) business levy on private cash above
+floats; (12) treasury surplus rebate; (13) commit residents/`TownEconomy`/
+`TownCrops`, update `TownStats` (`moneySupply` + flow deltas) and emit bounded
+summary events (`wage`, `harvest`, `production`, `trade`).
 
 ## Animals (`planner.ts`, `systems.ts`, `content.ts`)
 
@@ -1601,9 +1936,10 @@ transient (`persist: false`).
 | `ResidentMemory` | `{ memories: MemoryRecord[], lastDecayDay }` (≤24 records: `{ tick, kind, importance 1..100, valence -100..100, placeId?, residentIds?, summary? }`) | true | true | bounded episodic memory; kinds `social\|conflict\|help\|work\|study\|meal\|leisure\|shelter\|wedding\|birth\|death\|milestone` |
 | `ResidentRelationships` | `{ edges: RelationshipEdge[], lastDecayDay }` (≤24 directed edges: `{ id, familiarity, trust, affection, conflict, lastContactDay }`, scores 0..100) | true | true | bounded directed relationships; classification friend/close_friend/rival/acquaintance/stranger |
 | `ResidentSkills` | `{ levels: Partial<Record<SkillId, number>>, progress: Partial<Record<SkillId, number>> }` (levels 0..100, progress 0..99 hundredths) | true | true | 12 skills; missing key = 0; only practiced skills stored |
+| `ResidentEconomy` | `{ wallet, workTicksToday, totalEarned, totalSpent }` | true | true | integer coins; wallet always >= 0; `workTicksToday` resets at daily settlement; totals are cumulative net earnings / retail spending |
 | `Emotions` | `{ fear, joy, anger, sadness, disgust }` (0..100 ints) | true | true | shared by residents and all animals; dynamic basic emotions |
 | `ResidentDirective` | `{ action, target: string\|null, reason, issuedTick, untilTick }` | true | true | present only while an AI directive is active; expiry = `tick + ttlTicks` |
-| `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, skillAcc, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore; fractional need/emotion/skill accumulators reset |
+| `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, skillAcc, economyWorkAcc, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore; fractional need/emotion/skill accumulators reset; `economyWorkAcc` transient work-tick accumulator flushed every 20 ticks |
 | `VisitorInfo` | `{ name }` (participant key) | true | true | visitor avatar identity |
 | `VisitorIntent` | `{ dx, dy }` | false | false | transient movement input, cleared on leave |
 | `AnimalInfo` | `{ species, wild, homeId, ownerResidentId: string\|null }` | true | true | |
@@ -1615,20 +1951,23 @@ transient (`persist: false`).
 | `TownClock` | `{ day, minuteOfDay, phase, weekday }` | true | true | world singleton |
 | `TownWeather` | `{ kind: "clear"\|"overcast"\|"rain"\|"storm" }` | true | true | world singleton |
 | `TownDemography` | `{ nextResidentNumber, lastLifecycleDay }` | true | true | world singleton human demography bookkeeping; fresh world starts at `residentCount + 1` and `lastLifecycleDay: 1` |
-| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration, residentBirths, residentDeaths, residentOldAgeDeaths, marriages, residentMaxGeneration, memoriesRecorded, memoriesForgotten, friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed, relationshipEdgesPruned }` | true | true | world singleton; animal `naturalDeaths = starvationDeaths + oldAgeDeaths` (predation counted in hunts); `residentDeaths` currently = `residentOldAgeDeaths` (old age only) |
+| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration, residentBirths, residentDeaths, residentOldAgeDeaths, marriages, residentMaxGeneration, memoriesRecorded, memoriesForgotten, friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed, relationshipEdgesPruned, moneySupply, wagesPaid, taxesCollected, subsidiesPaid, reliefSpent, purchases, retailSpent, mealsHome, mealsPurchased, mealsRelief, cropsHarvested, goodsProduced, goodsConsumed, tradeImports, tradeExports }` | true | true | world singleton; animal `naturalDeaths = starvationDeaths + oldAgeDeaths` (predation counted in hunts); `residentDeaths` currently = `residentOldAgeDeaths` (old age only); 15 additive economy counters track money supply and cumulative flows (see Economy) |
 | `TownForage` | `{ lastRegrowthDay, biomes: Record<"grass"\|"meadow"\|"forest"\|"deep_forest"\|"wetland"\|"orchard"\|"farmland"\|"pasture"\|"yard", { biomass, capacity }> }` | true | true | world singleton forage biomass pools / daily regrowth |
+| `TownEconomy` | `{ lastSettledDay, initialMoney, treasury, externalBalance, market: { cash, stock }, workplaces: Record<workplaceId, { cash, stock }>, households: Record<homeId, { stock }>, prices: Record<GoodId, number>, populationScale }` | true | true | world singleton accounts/stocks/prices; `stock` sparse `Partial<Record<GoodId, number>>` positive ints; `prices` holds all 14 goods; household pantries keyed `home-01..18` |
+| `TownCrops` | `{ lastGrowthDay, plots: CropPlot[] }`; `CropPlot = { id, x, y, crop: CropKind\|null, stage: "fallow"\|"growing"\|"ripe", growth: 0..100, health: 0..100 }` | true | true | world singleton 16 farmland plot states persisted/replicated for client overlay |
 | `TownAIStats` | `{ enabled, assigned, requests, ok, invalid, errors, fallbacks, avgLatencyMs }` | true | false | world singleton; updated by `TownAIService`; reset to zeros on restore |
 | `TownRuntime` | `{ eventBudget, lastEventTick: Record<string, number> }` | false | false | server-only scratch, lazily ensured (no restock timer) |
 
 Entity kinds:
 
 - `world` — global singleton (no transform): `TownClock`, `TownWeather`,
-  `TownDemography`, `TownForage`, `TownStats`, `TownAIStats`, `TownRuntime`.
+  `TownDemography`, `TownForage`, `TownEconomy`, `TownCrops`, `TownStats`,
+  `TownAIStats`, `TownRuntime`.
 - `resident` — transform + `ResidentInfo`, `ResidentState`, `ResidentNeeds`,
   `ResidentPreferences`, `ResidentGenome`, `ResidentLifecycle`,
   `ResidentFamily`, `ResidentMemory`, `ResidentRelationships`,
-  `ResidentSkills`, `Emotions`, optional `ResidentDirective`; transient
-  `ResidentMotion`.
+  `ResidentSkills`, `ResidentEconomy`, `Emotions`, optional
+  `ResidentDirective`; transient `ResidentMotion`.
 - `<species>` (`deer`, `rabbit`, `fox`, `wolf`, `bird`, `dog`, `cat`, `cow`,
   `sheep`, `chicken`, `horse`) — transform + `AnimalInfo`, `AnimalState`,
   `AnimalPreferences`, `AnimalGenome`, `AnimalLifecycle`, `Emotions`; transient
@@ -1675,7 +2014,14 @@ Executed in order every tick after queued commands:
    if busy skip; else AI directive or BT (using memory/relationship/skills);
    advance along path; social encounter event check (encounter appraisal updates
    relationships/memories/emotions/skills).
-6. `animalSystem`: clone/read `TownForage`; build resident/human/predator
+6. `economySystem`: ensure `TownEconomy`/`TownCrops` and missing
+   `ResidentEconomy`; when `clock.day > lastSettledDay` run deterministic
+   `settleTownDay` for the completed day (crops → production → bakery surplus →
+   shop restock → price adjust/trade → wages → civic transfers → allowances →
+   provisioning → business levy → treasury rebate → commit/stats/events); accrue
+   `working` adult-worker ticks in transient `economyWorkAcc` into persisted
+   `workTicksToday` every 20 ticks. See Economy above.
+7. `animalSystem`: clone/read `TownForage`; build resident/human/predator
    lookup; collect animal entries and species positions; for each animal in
    ascending id: age + old-age death check; pet/domestic daily provisioning;
    forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
@@ -1687,7 +2033,7 @@ Executed in order every tick after queued commands:
    mother); advance along path; persist forage pools if consumed; refresh
    `TownStats` population counts. Hunt/birth/starvation/old-age all update
    stats and emit bounded events.
-7. `visitorSystem`: for each `VisitorIntent` with non-zero direction, move
+8. `visitorSystem`: for each `VisitorIntent` with non-zero direction, move
    `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
    circle collision (`VISITOR_RADIUS = 0.28`) and axis slide.
 
@@ -1737,6 +2083,11 @@ kind-specific fields; only 4 `town-event`s can be emitted per tick
 | `town-event` kind `resident-born` | human birth(s) (cooldown 5; budget-bounded; twins share one tick/event with `twins: true`; some births may only exist in components/stats due to cooldown/budget) | `{ kind, text, tick, residentId, residentName, motherId, motherName, fatherId, fatherName, sex, generation, homeId, birthTick, twins }` |
 | `town-event` kind `resident-died` | human old-age death (cooldown 10; budget-bounded) | `{ kind, text, tick, residentId, residentName, cause: "old_age", ageDays, generation, homeId, sex }` |
 | `town-event` kind `relationship` | notable friendship/rival/conflict transition (cooldown 80; budget-bounded) | `{ kind, text, tick, residentId, otherResidentId, change: "friend"\|"close_friend"\|"rival"\|"conflict", placeId }` |
+| `town-event` kind `wage` | daily settlement with ≥1 paid worker (cooldown 1200; budget-bounded) | `{ kind, text, tick, day, workers, paid, tax, subsidies }` (`paid` = gross wages incl. withheld tax) |
+| `town-event` kind `harvest` | daily settlement with crop harvests (cooldown 300; budget-bounded) | `{ kind, text, tick, day, crops: Partial<Record<CropKind, number>>, goods: Partial<Record<GoodId, number>> }` |
+| `town-event` kind `production` | daily settlement with workplace output (cooldown 220; budget-bounded) | `{ kind, text, tick, day, produced: Partial<Record<GoodId, number>> }` |
+| `town-event` kind `trade` | daily settlement with imports/exports (cooldown 400; budget-bounded) | `{ kind, text, tick, day, imports, exports, importValue, exportValue }` (`imports`/`exports` are `Partial<Record<GoodId, number>>` maps) |
+| `town-event` kind `purchase` | major clothes/furniture purchase from the shopping action (cooldown 240; budget-bounded) | `{ kind, text, tick, residentId, residentName, placeId, item: "clothes"\|"furniture", spent }` (`spent` = total shopping trip cost) |
 | `chat` | `say` command | `{ from, entityId, text }` |
 
 Example texts: `"林晓梅 started a shift at General Store."`, `"周子涵
@@ -1745,7 +2096,10 @@ chatted at Town Plaza."`, `"陈思远 took shelter at The Hearth Tavern from
 the rain."`, `"A fox caught a rabbit."`, `"A rabbit gave birth to 2 rabbits."`,
 `"A fox starved."`, `"A deer died of old age."`, `"<name> and <name> married at
 Cedar Cottage."`, `"<name> gave birth to <child>."`, `"<name> died peacefully at
-home of old age (<N> days)."`, `"<name> and <name> grew closer at Town Plaza."`.
+home of old age (<N> days)."`, `"<name> and <name> grew closer at Town Plaza."`,
+`"Payday: 33 workers earned 47 coins."`, `"Farmers harvested 12 crops from the
+fields."`, `"Town workshops produced 9 goods."`, `"Market caravans imported 2 and
+exported 1 goods."`, `"<name> bought new clothes at Tailor Shop."`.
 
 ## External AI brain bridge (`ai.ts`)
 
@@ -1873,6 +2227,10 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "roleSkill": { "id": "farming", "level": 31 },
     "social": 14, "learning": 9
   },
+  "economy": {
+    "wallet": 25, "householdFood": 12, "workplaceStock": 0,
+    "prices": { "bread": 2, "meal": 3, "ale": 3, "vegetables": 2, "eggs": 2, "milk": 2 }
+  },
   "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
 }
 ```
@@ -1890,8 +2248,12 @@ memories (`day`, `kind`, `importance`, `valence`, optional `placeId`/
 `residentIds`, derived `summary` ≤120 chars); `relationships` has edge count,
 dynamic friends/closeFriends/rivals (up to 5 each) and top 5 edges by score with
 classification; `skills` has top 4 skills, role primary skill
-(`roleSkill` or null), `social` and `learning` levels. All three are compact
-summaries (missing components default to empty/0). `TOWN_AI_SYSTEM_PROMPT` asks
+(`roleSkill` or null), `social` and `learning` levels. `economy` adds the
+resident's `wallet`, total `householdFood` units in the shared pantry, total
+items in the current `workplaceStock` (0 if none) and six reference prices
+(`bread`, `meal`, `ale`, `vegetables`, `eggs`, `milk`; safe defaults if the
+world economy is absent). All summaries are compact (missing components default
+to empty/0). `TOWN_AI_SYSTEM_PROMPT` asks
 for one strict JSON object and nothing else, listing all allowed actions,
 default targets, reason length (<140) and requiring targets from `validPlaces`
 (or a resident id/name for `socialize`). It instructs the model to use
@@ -1903,8 +2265,10 @@ elders retire, pregnant residents stay near home/comfort), preferences
 (fearful → seek safety/home; angry → avoid crowds/conflict; sad → seek close
 friends or favorite comfort; joyful → socialize/leisure; disgusted → wash/leave
 dirty or crowded spots), recent memories (prefer places/people with positive
-memories), dynamic relationships (trusted friends, avoid rivals) and skills
-(skilled workers happier at work, teach/learn faster) as guidance, while still
+memories), dynamic relationships (trusted friends, avoid rivals), skills
+(skilled workers happier at work, teach/learn faster) and economy (work shifts
+to earn wages, buy groceries/meals when affordable, choose affordable food
+venues; a town safety net prevents starvation) as guidance, while still
 respecting needs, schedule, health and bad weather.
 
 ### Response contract, validation & fallback
@@ -1952,8 +2316,8 @@ in a short busy action):
 | Action | Behavior |
 |---|---|
 | `go_to` | Travel to target place; on arrival `leisure`/`ai`/target (indoor if building) |
-| `eat` | Travel to target or nearest of home/tavern/bakery; on arrival `eating`/`ai`, +45 hunger (+22 thirst), 12-tick busy, once per directive (`aiAppliedKey`), counts as meal/event |
-| `drink` | Travel to target or nearest of home/well/tavern; on arrival `drinking`/`ai`, +45 thirst, 6-tick busy, once per directive |
+| `eat` | Travel to target or nearest of home/tavern/bakery; on arrival `eating`/`ai`, `consumeMeal` (pantry/tavern/bakery purchase or relief; paid meal +2 joy), +45 hunger (+22 thirst), 12-tick busy, once per directive (`aiAppliedKey`), counts as meal/event |
+| `drink` | Travel to target or nearest of home/well/tavern; on arrival `drinking`/`ai`, +45 thirst, 6-tick busy, once per directive (AI `drink` is free; tavern `consumeDrink` ale purchase applies to urgent BT drinks) |
 | `sleep` | Travel to target or home; on arrival `sleeping`/`ai` (energy restores via needs) |
 | `work` | Travel to target or workplace (fallback plaza); on arrival `working`/`ai` |
 | `socialize` | Target resident id/name → follow to within 2 tiles and `socializing`/`ai`; target place → socialize there; null/unknown resident → default social place |
@@ -1992,31 +2356,38 @@ still pause actions; after they finish the directive continues until expiry.
 
 - Persisted components: everything marked `persist:true` in the component
   table — including `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
-  `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`, `AnimalGenome`,
+  `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`,
+  `ResidentEconomy`, `TownEconomy`, `TownCrops`, `AnimalGenome`,
   `AnimalLifecycle`, `TownDemography`, `TownForage`, `ResidentPreferences`,
   `AnimalPreferences`, `Emotions` and the extended `TownStats`; transient
-  `ResidentMotion` (incl. `skillAcc`), `AnimalMotion`, `VisitorIntent`,
-  `TownRuntime`, `TownAIStats` are omitted from snapshots.
+  `ResidentMotion` (incl. `skillAcc`, `economyWorkAcc`), `AnimalMotion`,
+  `VisitorIntent`, `TownRuntime`, `TownAIStats` are omitted from snapshots.
 - On restore (`WorldServer` constructs world from snapshot, `onCreate` is not
   called): residents/animals/visitors/world components come back exactly,
   including genomes, human lifecycles (pregnancy with deep-cloned
   `fatherGenome`, `dueTick`, `litterSize`, father id/name/entity id), family
   links (`spouseId`, `marriageTick`, `widowed`, courtship, `parentIds`,
   `childrenIds`, `homeId`), `TownDemography` (`nextResidentNumber`,
-  `lastLifecycleDay`), memory/relationship/skill components, animal
-  lifecycles/pregnancies with `sireLoci`/`sireGeneration`/`litterSize`/
-  `dueTick`, and forage pools with `lastRegrowthDay`; motions/runtime and
-  fractional emotion/need/skill accumulators are recreated lazily on the next
-  tick (missing society components on manually built worlds are lazily created
-  by `societySystem`); AI stats reset to zeros; a persisted active
-  `ResidentDirective` (with absolute `untilTick`) survives and resumes, and
-  expires when tick reaches `untilTick`. `VisitorIntent` resets (restored
-  visitors stand still until a new `move`). A mid-pregnancy snapshot restores
-  and gives birth normally at `dueTick` without needing the living father:
-  animal mid-pregnancy in `tests/town/evolution.test.ts`, human
+  `lastLifecycleDay`), memory/relationship/skill components, economy/crops
+  state (`TownEconomy` accounts/stocks/pantries/prices/external balance,
+  `TownCrops` plots, `ResidentEconomy` wallets/earnings/spending and the 15
+  economy `TownStats` counters), animal lifecycles/pregnancies with
+  `sireLoci`/`sireGeneration`/`litterSize`/`dueTick`, and forage pools with
+  `lastRegrowthDay`; motions/runtime and fractional emotion/need/skill
+  accumulators are recreated lazily on the next tick (missing economy/crops
+  components on manually built worlds are lazily ensured without minting
+  money; missing society components are lazily created by `societySystem`); AI
+  stats reset to zeros; a persisted active `ResidentDirective` (with absolute
+  `untilTick`) survives and resumes, and expires when tick reaches `untilTick`.
+  `VisitorIntent` resets (restored visitors stand still until a new `move`). A
+  mid-pregnancy snapshot restores and gives birth normally at `dueTick` without
+  needing the living father: animal mid-pregnancy in
+  `tests/town/evolution.test.ts`, human
   mid-pregnancy/father-death/mid-marriage/mid-childhood in
-  `tests/town/human-lifecycle.test.ts`, and memory/relationship/skill mid-state
-  in `tests/town/memory-relationships.test.ts`.
+  `tests/town/human-lifecycle.test.ts`, memory/relationship/skill mid-state in
+  `tests/town/memory-relationships.test.ts`, and mid-day economy/crops/
+  production state with deterministic continuation in
+  `tests/town/economy.test.ts`.
 - Determinism: no `Math.random`, `Date.now` or wall-clock time in the game
   simulation; all randomness is deterministic hashing of tick/seed/ids.
   Two fresh runs with identical config/tick count produce identical snapshot
@@ -2025,18 +2396,21 @@ still pause actions; after they finish the directive continues until expiry.
   inheritance/mutation, forage and evolution metrics; identical fresh runs
   produce byte-identical evolution snapshots. Human lifecycle 60-day fast-forward
   runs are byte-identical across fresh runs
-  (`tests/town/human-lifecycle.test.ts`), and 1-day memory/relationship/skill
+  (`tests/town/human-lifecycle.test.ts`), 1-day memory/relationship/skill
   state/stats are identical across fresh runs
-  (`tests/town/memory-relationships.test.ts`). After snapshot restore, paths and
-  fractional need/emotion/skill accumulators are reset, so continuation is
-  behaviorally close to (not byte-identical with) an uninterrupted run:
-  clock/weather/counts exact, goal/place agreement high (test asserts ≥ 8/12
-  with 12 residents), needs/society evolve normally.
+  (`tests/town/memory-relationships.test.ts`), and economy/crops state is
+  byte-identical across fresh runs (`tests/town/economy.test.ts`). After
+  snapshot restore, paths and fractional need/emotion/skill accumulators are
+  reset, so continuation is behaviorally close to (not byte-identical with) an
+  uninterrupted run: clock/weather/counts exact, goal/place agreement high
+  (test asserts ≥ 8/12 with 12 residents), needs/society/economy evolve
+  normally.
 - Offline (`advanceOffline` → `advanceTownOffline(world, context, seed)`, used
   by `WorldHost` `OFFLINE_CATCHUP=1` default): closed-form, no events, no
   per-tick replay. Sets `TownClock` and `TownWeather` to `toTick`, drops
   `TownRuntime`, removes expired `ResidentDirective`s (brain back to `bt`),
-  removes transient motion components (incl. `skillAcc`), and pauses biological
+  removes transient motion components (incl. `skillAcc`, `economyWorkAcc`),
+  and pauses biological
   processes: resident needs/emotions/positions and human `ageTicks`, animal
   aging/satiety/positions remain frozen; `TownForage` biomass is unchanged and
   `lastRegrowthDay` is moved to the new day (no regrowth backlog). Human/animal
@@ -2047,32 +2421,50 @@ still pause actions; after they finish the directive continues until expiry.
   `TownDemography.lastLifecycleDay` is aligned forward to the resume clock
   (`clock.day` if resumed at/after 06:00, else `clock.day - 1`) so the next daily
   lifecycle runs at the next 06:00 boundary with no backlog aging/births/deaths
-  burst. No hunts, births, deaths, starvations or meals occur offline;
+  burst. No hunts, births, deaths, starvations or online meals occur offline;
   `TownStats` is unchanged. For full simulated days elapsed
   (`floor((toTick - fromTick)/2400)`), capped at `OFFLINE_MAX_AGED_DAYS = 120`:
   memory ages by closed-form decay/forgetting/capacity trim plus one compact
   `milestone` reflection per resident per advance; relationships loop the daily
   decay/prune rules; skills take one simplified practice step per simulated day
-  for workers/students (learning/role primary skill, level cap 100). These
-  offline aging paths emit no events and do not modify `TownStats` or replay
-  population/lifecycle events. A capped jump of days is
+  for workers/students (learning/role primary skill, level cap 100).
+  `advanceTownEconomyOffline` also runs for at most `OFFLINE_ECONOMY_MAX_DAYS =
+  3` whole elapsed days: crops grow with deterministic weather and are
+  partially harvested/planted (simplified farm labor 0.5 when farmers exist,
+  else fallback), workplaces run simplified production at
+  `OFFLINE_PRODUCTION_LABOR_FACTOR = 0.4 * workerCount` labor (same
+  recipes/input/cash rules, no wages), and households consume up to one pantry
+  unit per resident per day (no relief); wages, taxes, prices, trade, events
+  and `TownStats` are frozen, `TownEconomy.lastSettledDay` and
+  `TownCrops.lastGrowthDay` move to the resume day so no backlog settlement
+  burst occurs, and only internal production/harvest transfers move money
+  (conserved). These offline paths emit no events and do not modify
+  `TownStats` or replay population/lifecycle events. A capped jump of days is
   O(residents+animals+forage pools), no unbounded loops; deterministic and safe
   after extreme jumps. Full online-vs-offline parity is not expected because
-  biology is paused by design and social aging is a simplified closed form.
+  biology is paused by design and social/economy aging are simplified closed
+  forms.
 - Snapshot size for the default 128×128 world (measured; timings/sizes vary
   with state): pre-1.6 baseline ~205.6 KB fresh (160 founder animals), ~256.8 KB
   after 5 days (207 animals), ~223.9 KB after 30 days (173 animals); after
   human lifecycle (1.6): 5 days ~275.6 KB, 30 days ~240.9 KB (66 residents),
   60 days ~236.7 KB (144k ticks, 45 residents); after memory/relationships/
-  skills (1.7): **397,817 B (~388 KiB) after 5 days** (259 entities, 50
-  residents, 207 animals) and **504,405 B (~493 KiB) after 30 days** (237
-  entities, 66 residents, 169 animals; ~7.6 KB per resident average including
-  all pre-existing state). The bounded memory/relationship/skill caps (24
-  memories, 24 edges, skill levels 0..100) keep snapshot growth sub-linear in
-  days; plain JSON persistence/fail-fast validation rules are unchanged. First
-  full `state` frame was ~294 KB before 1.6 and ~310,026 B after 1.6 (perf-test
-  ceiling 350,000 B), and is larger with 1.7 replicated components; plan the
-  map payload at ~51.7 KB and content payload above its pre-1.7 ~33,815 chars.
+  skills (1.7): 397,817 B (~388 KiB) after 5 days (259 entities, 50 residents,
+  207 animals) and 504,405 B (~493 KiB) after 30 days (237 entities, 66
+  residents, 169 animals; ~7.6 KB per resident average including all
+  pre-existing state). After the 2.1 economy: **416,784 B (~407 KiB) after 5
+  days** (264 entities: 50 residents, 212 animals, world + observer) and
+  **526,593 B (~514 KiB) after 30 days** (252 entities: 66 residents, 184
+  animals, world + observer) — about +19 KB / +22 KB over 1.7. Economy growth
+  is bounded (`TownCrops` 16 plots, sparse `TownEconomy` stocks/pantries/
+  accounts/prices, `ResidentEconomy` per resident; no arrays grow with time).
+  The bounded memory/relationship/skill caps (24 memories, 24 edges, skill
+  levels 0..100) keep snapshot growth sub-linear in days; plain JSON
+  persistence/fail-fast validation rules are unchanged. First full `state`
+  frame was ~294 KB before 1.6, ~310,026 B after 1.6, and measures ~354,983 B
+  (~347 KiB) with economy/crops components + content metadata (perf-test
+  ceiling 380,000 B); plan the map payload at ~51.7 KB and content payload
+  above its pre-1.7 ~33,815 chars plus 2.1 economy metadata.
 
 ## Performance reference
 
@@ -2083,8 +2475,10 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 
 | Scenario | Ticks | Lab ms/tick | Connected bench ms/tick | Entities | Snapshot bytes |
 |---|---|---|---|---|---|
-| default 50 residents + 207 animals, 5-day lab (1.7 current: human lifecycle + society) | 12000 | **~1.78–1.86** | — | 259 | ~397.8 KB |
-| default 66 residents + 169 animals, 30-day lab (1.7 current) | 72000 | **~2.28** | — | 237 | ~504.4 KB |
+| default 50 residents + 212 animals, 5-day lab (2.1 current: + economy) | 12000 | **~1.89** (1.886) | — | 264 | **416,784 B** (~407 KiB) |
+| default 66 residents + 184 animals, 30-day lab (2.1 current: + economy) | 72000 | **~2.35** (2.349) | — | 252 | **526,593 B** (~514 KiB) |
+| default 50 residents + 207 animals, 5-day lab (1.7 pre-economy baseline) | 12000 | ~1.78–1.86 | — | 259 | ~397.8 KB |
+| default 66 residents + 169 animals, 30-day lab (1.7 pre-economy baseline) | 72000 | ~2.28 | — | 237 | ~504.4 KB |
 | default 50 residents, 5-day lab (1.6 human lifecycle, before society components) | 12000 | ~1.47 | — | 261 | ~275.6 KB |
 | default 45 residents, 60-day lab (1.6 human lifecycle) | 144000 | ~1.51 | — | 220 | ~236.7 KB |
 | default 1000 ticks connected bench (pre-1.6 baseline) | 1000 | — | ~3.09 | 206 | ~206.9 KB |
@@ -2092,16 +2486,25 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 | 50 residents only connected bench (pre-1.6 baseline) | 2400 | — | ~0.50 | 52 | ~47.2 KB |
 | 200 residents max connected bench (pre-1.6 baseline) | 60 | — | ~1.17 | 202 | ~186.3 KB |
 
-Lab ms/tick is ~1.8–2.3 ms/tick at the default 50 residents + growing ~160-207
-animals (1.7 30-day run ~164 s wall time on this machine); the connected bench
-is higher because it serializes AOI state deltas to a live client each tick
-(connected rows above were measured before 1.6/1.7 and will be higher now).
-Pre-1.6 fresh snapshot ~205.6 KB; after 1.7 5-day/30-day snapshots are ~398 KB /
-~504 KB; first full `state` message was ~310,026 B after 1.6 (map payload
-~51.7 KB, content payload grew from ~33,815 chars, entities the rest). Town
-tests: **13 files, 105 tests** (`tests/town/`: 12 files / 98 tests; plus
-`tests/town-sim.test.ts`: 7 tests; timings vary by machine/load). All bounds are
-deliberately generous.
+Lab ms/tick is ~1.8–2.35 ms/tick at the default 50 residents + growing ~160-212
+animals (2.1 30-day run 2.349 ms/tick; 1.7 30-day run ~164 s wall time on this
+machine); the connected bench is higher because it serializes AOI state deltas
+to a live client each tick (connected rows above were measured before
+1.6/1.7/2.1 and will be higher now). Pre-1.6 fresh snapshot ~205.6 KB; after
+1.7 5-day/30-day snapshots were ~398 KB / ~504 KB; with 2.1 economy they are
+**416,784 B / 526,593 B** (+~19 KB / +~22 KB; bounded by compact 16-plot crops,
+sparse stocks/pantries and per-resident `ResidentEconomy`). First full `state`
+message was ~310,026 B after 1.6 and ~354,983 B with economy/crops components +
+content metadata (perf-test ceiling 380,000 B; map payload ~51.7 KB, content
+payload grew from ~33,815 chars, entities the rest). Economy per-tick overhead
+is small: per-tick work accrual batches persisted writes every 20 ticks, meal/
+shopping actions are event-driven, and daily settlement runs once per 2400
+ticks. Town tests: `tests/town/` **13 files / 111 tests** (12 previous files /
+98 tests + `economy.test.ts` 13 tests); with `tests/town-sim.test.ts` (7
+tests) **14 files / 118 tests**; the `tests/town` path filter also matches
+`tests/town-autopilot.test.ts` (10 tests) → **15 files / 128 tests**
+(`pnpm exec vitest run tests/town tests/town-sim.test.ts` reports 15/128).
+Timings vary by machine/load; all bounds are deliberately generous.
 
 ## Client contract (for the future town web dashboard)
 
@@ -2145,13 +2548,22 @@ receive them again). Recommended rendering/state use:
   - `kind === "world"` (no `transform`): `TownClock {day, minuteOfDay, phase,
     weekday}`, `TownWeather {kind}`, `TownForage {lastRegrowthDay, biomes}`,
     `TownDemography {nextResidentNumber, lastLifecycleDay}`,
+    `TownEconomy {lastSettledDay, initialMoney, treasury, externalBalance,
+    market: {cash, stock}, workplaces: Record<workplaceId, {cash, stock}>,
+    households: Record<homeId, {stock}>, prices: Record<GoodId, number>,
+    populationScale}`, `TownCrops {lastGrowthDay, plots: [{id, x, y, crop,
+    stage, growth, health}]}`,
     `TownStats {residents, wildlife, domestic, hunts, socialEncounters, meals,
     births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration,
     residentBirths, residentDeaths, residentOldAgeDeaths, marriages,
     residentMaxGeneration, memoriesRecorded, memoriesForgotten,
     friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed,
-    relationshipEdgesPruned}` (resident* fields are additive human counters;
-    the last seven are additive society counters),
+    relationshipEdgesPruned, moneySupply, wagesPaid, taxesCollected,
+    subsidiesPaid, reliefSpent, purchases, retailSpent, mealsHome,
+    mealsPurchased, mealsRelief, cropsHarvested, goodsProduced, goodsConsumed,
+    tradeImports, tradeExports}` (resident* fields are additive human counters;
+    the first seven after `residentMaxGeneration` are additive society counters;
+    the final 15 are additive economy counters),
     `TownAIStats {enabled, assigned, requests, ok, invalid, errors, fallbacks,
     avgLatencyMs}`.
   - `kind === "resident"`: position `transform {x,y}`; `ResidentInfo` (id,
@@ -2188,9 +2600,10 @@ receive them again). Recommended rendering/state use:
     `ResidentRelationships` (`{edges: [{id, familiarity, trust, affection,
     conflict, lastContactDay}], lastDecayDay}`, ≤24 directed edges) and
     `ResidentSkills` (`{levels, progress}` keyed by 12 skill ids; levels 0..100,
-    progress 0..99 hundredths; missing key = 0) are also replicated/persisted
-    plain JSON for future memory/relationship/skill UI (current dashboard still
-    renders enum `ResidentPreferences.friends`; see future UI note below).
+    progress 0..99 hundredths; missing key = 0) and `ResidentEconomy` (`{wallet,
+    workTicksToday, totalEarned, totalSpent}`; integer coins, wallet >= 0) are
+    also replicated/persisted plain JSON (current dashboard renders the society
+    sections below; economy UI contract is in the next subsection).
   - animal entities (any other spatial kind): `AnimalInfo {species, wild,
     homeId, ownerResidentId}`, `AnimalState {behavior}`,
     `AnimalPreferences` (favoriteBiome, favoriteRest, favoritePrey,
@@ -2231,11 +2644,19 @@ receive them again). Recommended rendering/state use:
     for notable friendship/rival/conflict transitions and budget-bounded; the
     existing `social` event still fires for encounters with `friends: boolean`
     (dynamic friend check).
+  - economy `town-event`s (budget/cooldown bounded, payloads in Events table):
+    `wage` (`day, workers, paid, tax, subsidies`), `harvest` (`day, crops,
+    goods`), `production` (`day, produced`), `trade` (`day, imports, exports,
+    importValue, exportValue`), `purchase` (`residentId, residentName,
+    placeId, item, spent`).
   `chat` for messages; `map`/`content` for static setup. `content` additionally
   exposes `animalGeneLoci` (id/label/zh/effect), `residentGeneLoci`,
   `forageBiomes`, `skills` (`{id, label, zh}`), `memoryKinds`,
-  `relationshipKinds`, `roles[].primarySkill`, and each species' `lifecycle`
-  metadata (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes).
+  `relationshipKinds`, `roles[].primarySkill`, each species' `lifecycle`
+  metadata (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes),
+  and economy metadata: `goods` (`id/label/zh/basePrice/targetStock/food`),
+  `crops` (`id/label/zh/good/growDays/baseYield`), `privateWorkplaces`, and
+  `recipes` grouped by `workplaceId` (`id/label/inputs/outputs/batchesPerLabor`).
 - **Commands**: send `command` `move {dx,dy}` each tick/change to walk (visitor
   entity walks with collision, speed 0.7 tiles/tick); `say {text}` to chat.
   Optional `requestId` gives a `commandResult`.
@@ -2247,16 +2668,62 @@ receive them again). Recommended rendering/state use:
 - **Legacy evolution fallback**: older servers omit `AnimalGenome`,
   `AnimalLifecycle`, `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
   `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`,
-  `TownDemography`, `TownForage`, new `TownStats` fields (resident* and society
-  counters), content gene/skill metadata (`skills`, `memoryKinds`,
-  `relationshipKinds`, `roles[].primarySkill`), and emit `restock` instead of
-  `birth`/`death`; clients should render absent genome/lifecycle/forage/society/
-  memory panels conditionally, hide life-stage roster filters/badges and show
-  legacy notes in resident detail when lifecycle/family/memory components are
-  absent, treat missing stats counters as 0 when doing arithmetic (the dashboard
+  `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownDemography`, `TownForage`,
+  new `TownStats` fields (resident*, society and economy counters), content
+  gene/skill/economy metadata (`skills`, `memoryKinds`, `relationshipKinds`,
+  `roles[].primarySkill`, `goods`, `crops`, `privateWorkplaces`, `recipes`),
+  and emit `restock` instead of `birth`/`death`; clients should render absent
+  genome/lifecycle/forage/society/memory/economy panels conditionally, hide
+  life-stage roster filters/badges and show legacy notes in resident detail
+  when lifecycle/family/memory components are absent, hide crop/economy
+  overlays and wallet/price panels when economy components/content are absent,
+  treat missing stats counters as 0 when doing arithmetic (the dashboard
   displays placeholders `—` for absent fields), and handle both `restock`
-  (legacy) and `birth`/`death`/`relationship` (current) event kinds gracefully.
-  Unknown future `town-event` kinds must still fall back to their `text` payload.
+  (legacy) and `birth`/`death`/`relationship`/economy (current) event kinds
+  gracefully. Unknown future `town-event` kinds must still fall back to their
+  `text` payload.
+
+### Economy — client contract (future dashboard UI layer)
+
+All persisted economy state is replicated plain JSON (`replicated: true,
+persist: true`) with a conservative additive contract (existing component/event
+shapes stay backward-compatible; new fields/kinds are additive).
+
+- **World entity** (`kind === "world"`, global, visible at any AOI radius):
+  - `TownEconomy`: use `prices` (14 goods), `market.stock`, `workplaces[id].stock`,
+    `households[homeId].stock`, `treasury`, `market.cash`, `workplaces[id].cash`
+    and `externalBalance` for market/treasury/trade panels; `audit` conservation
+    is derivable (`sum(wallets) + market.cash + sum(workplaces.cash) + treasury
+    + externalBalance === initialMoney`); `lastSettledDay`/`populationScale` are
+    metadata.
+  - `TownCrops`: draw a field overlay at tile `(x, y)` on the same grid as
+    `map.tiles` (16 farmland plots near `farm-field`/`farmhouse`/`barn`): color
+    by `crop` (`wheat` gold / `vegetables` green); show `stage` (`fallow` bare
+    soil, `growing` progress from `growth/100`, `ripe` harvest marker); reflect
+    storm damage via `health/100` (dim/brown); tooltip with crop label from
+    `content.crops`, growth, health and plot id.
+- **Resident entities**: `ResidentEconomy` → wallet badge/tooltip, daily work
+  progress (`workTicksToday` vs shift) and earnings/spending profile; wallet is
+  always a non-negative integer.
+- **Content payload**: `goods` (labels, base price, target stock, food flag),
+  `crops`, `privateWorkplaces`, `recipes` per workplace (see above). Clients
+  should tolerate missing economy fields from older servers and ignore unknown
+  future fields/events.
+- **Events/stats/trace**: existing `town-event` budget/cooldowns unchanged; add
+  `wage`, `harvest`, `production`, `trade`, `purchase` event rendering, the 15
+  `TownStats` economy counters, and observer/trace compatibility: trace samples
+  add a compact `economy` summary (`moneySupply`, `totalMoney`, `initialMoney`,
+  `conserved`, `accounts`, `wallets`, `prices`, `priceIndex`, `stocks`,
+  `householdsFood`, `crops`) and per-resident `wallet`; `TOWN_TRACE_VERSION`
+  stays 1 (additive schema) and old observer clients ignore additive fields.
+- **Suggested panels**: top-bar economy HUD (money supply, avg/median wallet,
+  treasury, price index, conservation badge), market table (14 prices/stock/
+  reserve/import-export highlights), crops panel (stage counts, avg growth/
+  health, top ripe plots), household/resident panel (`ResidentEconomy` +
+  pantry from `TownEconomy.households[homeId]`), crop map overlay and event
+  feed filtered to `wage`/`harvest`/`production`/`trade`/`purchase`.
+- **Commands**: no new commands; residents remain server-driven and visitors
+  stay `move`/`say` observers/participants.
 
 ### Memory, relationships & skills — client contract and dashboard UI
 
@@ -2500,10 +2967,13 @@ Example screenshot: `docs/screenshots/town-observer.png`.
 
 ## Tests (`tests/town/`)
 
-Town test suites: `tests/town/` has **12 files / 98 tests**; with
-`tests/town-sim.test.ts` (7 tests) that is **13 files / 105 tests**
-(`pnpm exec vitest run tests/town tests/town-sim.test.ts`). Counts below are
-per-file; keep tests deterministic and fast.
+Town test suites: `tests/town/` has **13 files / 111 tests** (12 previous
+files / 98 tests + `economy.test.ts` 13 tests); with `tests/town-sim.test.ts`
+(7 tests) that is **14 files / 118 tests**. The `tests/town` path filter also
+matches `tests/town-autopilot.test.ts` (10 tests), so
+`pnpm exec vitest run tests/town tests/town-sim.test.ts` reports **15 files /
+128 tests** (`vitest list` counts). Counts below are per-file; keep tests
+deterministic and fast.
 
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
   conditions/actions/inverter/succeeder, cooldown arming/reset, reactive
@@ -2531,11 +3001,11 @@ per-file; keep tests deterministic and fast.
   validation), target validation, directive apply/expiry/snapshot persistence,
   service success path (request shape incl. optional `reasoning_effort`,
   observation fields incl. temperament/lifecycle/family/memories/relationships/
-  skills, Authorization + User-Agent + per-resident `x-opencode-session`
-  headers, stats/component, logs), invalid/unknown/HTTP/reject/timeout
-  fallbacks, concurrency & round-robin, stop abort/late-result invalidation,
-  zero-match warning, real local HTTP server with interval timer, dead
-  assigned-resident pruning.
+  skills, Authorization + User-Agent + per-resident
+  `x-opencode-session` headers, stats/component, logs),
+  invalid/unknown/HTTP/reject/timeout fallbacks, concurrency & round-robin,
+  stop abort/late-result invalidation, zero-match warning, real local HTTP
+  server with interval timer, dead assigned-resident pruning.
 - `human-lifecycle.test.ts` — 10 tests: founder lifecycle/family determinism,
   role/age consistency, sex balance, lifespan derivation/range and stage
   helpers; aging/stage transitions/new-adult job assignment/retirement/old-age
@@ -2569,6 +3039,19 @@ per-file; keep tests deterministic and fast.
   fields, offline aging safety/determinism/extreme jumps, pure offline helpers
   and a 30-day small-town lab run (6 residents, 0 animals, sampleEvery 2400;
   invariants/bounds/evolution/health/perf/snapshot).
+- `economy.test.ts` — 13 tests: deterministic initial wallets/accounts/prices/
+  crops with conserved money; wages only for actual work ticks with skill
+  scaling and no child/student pay; estate spouse→children→treasury and
+  conserved birth gifts; parent allowance/child benefit/elder pension; home
+  pantry vs tavern/bakery purchases, relief safety net and ale drinks; grocery
+  errands/reserves/luxury and broke-resident no-op; crop weather/season growth,
+  storm health, skill yield, fallback and long-run bounds; production
+  input→output, missing-input pause, skill scaling and raw market delivery;
+  shop restock/production reserve, price bounds, bounded export/import trade
+  and conservation; full direct settlement conservation/counters; mid-day
+  snapshot restore + deterministic continuation; identical fresh-run
+  byte-identical economy/crops state; capped deterministic offline bounds with
+  unchanged `TownStats`; 30-day small-town lab stability/performance/snapshot.
 - `lifecycle.test.ts` — join map/content/full state, viewRadius 192 and Infinity, multi-participant
   visibility, move/say commands & validation, collision at river, leave/reconnect
   without duplicate visitors, snapshot save/restore mid-day (no transient
@@ -2586,8 +3069,9 @@ per-file; keep tests deterministic and fast.
   trait/preferences/friend/emotion/need-decay influence and persistence;
   evolution content/replication join payloads; byte-identical fresh snapshots.
 - `perf.test.ts` — 1000-tick default world run with error-free logs, full state
-  (`<350_000` bytes after lifecycle components) and snapshot (`<400_000` bytes)
-  size bounds, 200-resident max config sanity.
+  (`<380_000` bytes after lifecycle/family/economy components + content
+  metadata; measured ~354,983 B) and snapshot (`<400_000` bytes) size bounds,
+  200-resident max config sanity.
 - `wellbeing.test.ts` — 7-day scaled regression (24 residents, no animals, Mon-Sun
   incl. weekend and rainy days): social/hygiene stay healthy, hunger/thirst/
   energy vary without saturating, rainy-day shelter venues (adults at
@@ -2608,20 +3092,26 @@ per-file; keep tests deterministic and fast.
   (`biomeLabels`, new biomes) and AI observation/prompt checks.
 - `tests/town-sim.test.ts` (outside `tests/town/`, 7 tests) — CLI arg parsing/
   defaults/validation/usage/runner options; deterministic 1-day simulation with
-  `residentLifecycle`/`society` summaries, trace meta/sample schema
-  (including new resident/society/lifecycle fields), invariant counters/
-  formatting and formatted day-line/summary output; zero-animal and
+  `residentLifecycle`/`society`/`economy` summaries, trace meta/sample schema
+  (including resident/society/lifecycle fields, `economy` summary, per-resident
+  `wallet`), invariant counters/formatting (incl. `invalidEconomy`/
+  `invalidCrops`) and formatted day-line/summary output; zero-animal and
   non-dividing `sampleEvery` final-sample edge cases.
+- `tests/town-autopilot.test.ts` (outside `tests/town/`, 10 tests) — town
+  autopilot map/content parsing, navigation/regions/targets, bounded chat,
+  CLI args/exit codes and live join/move/chat smoke; included by the
+  `tests/town` path filter (hence the 15 files / 128 tests count above).
 
 ## Limitations & future work
 
 - Building interiors are abstracted to door tiles + `indoor` flag; no room
   layout, interior pathfinding or visitor entry interactions.
 - No resident health/illness, non-old-age death (only old age is implemented),
-  money/wallet/inventory, shopping purchases, crop growth, seasons, livestock
-  products or predator attacks on residents; dogs follow owners but do not
-  herd or defend; chickens flee foxes/people with a small base radius but have
-  no dedicated coop entity.
+  individual carried inventory/item quality, full four-season weather or
+  predator attacks on residents; dogs follow owners but do not herd or defend;
+  chickens flee foxes/people with a small base radius but have no dedicated
+  coop entity. Money, shopping, crop growth, livestock produce and workplace
+  production are implemented by the 2.1 economy (see its limitations below).
 - Preferences/emotions are deterministic appraisal approximations: favorites
   enter weighted choice/scoring rather than hard constraints; urgent
   needs/weather safety override them. Animals now have a satiety/vitals meter
@@ -2636,9 +3126,11 @@ per-file; keep tests deterministic and fast.
   behavior/AI effects. See the dedicated limitations below.
 - **Human lifecycle limitations**: couples are opposite-sex only (no
   configurable pairing switch); no divorce, illness, starvation/maternal
-  mortality, stillbirth, fertility treatment or inherited wealth — death is
-  old age only (widowed residents may remarry through the same courtship
-  logic); no separate infancy stage (newborns are `child` role and follow the
+  mortality, stillbirth or fertility treatment — death is old age only
+  (widowed residents may remarry through the same courtship logic); wealth
+  moves only through conserved birth gifts, daily allowances and estate
+  inheritance (spouse → children → treasury; no wills/dowries/deeds) — no
+  separate infancy stage (newborns are `child` role and follow the
   existing child school/play schedule immediately; no childcare need or parent
   escorting requirement); home ownership is occupancy-based (no deed registry:
   surviving spouse keeps the home, otherwise oldest adult child may move in
@@ -2660,20 +3152,44 @@ per-file; keep tests deterministic and fast.
   conflict/help outcomes are compact deterministic approximations and conflicts
   are rare in default runs (40 over 30 days) though rivalry/conflict edges and
   memories do form and fade; skills affect work satisfaction, teaching bonus,
-  care grief mitigation, social encounter outcomes and job succession
-  preference/aptitude, but there is no full economy, task-completion speed,
-  inventory quality or wage system; memory/relationship caps (24/24) use
-  retention-score eviction (evicted entries are forgotten rather than
-  summarized into coarser long-term facts beyond periodic consolidation);
+  care grief mitigation, social encounter outcomes, job succession
+  preference/aptitude and 2.1 wage/production/harvest quality, but there is no
+  task-completion speed or item-quality system; memory/relationship caps
+  (24/24) use retention-score eviction (evicted entries are forgotten rather
+  than summarized into coarser long-term facts beyond periodic consolidation);
   offline social aging is simplified to capped 120-day loops with one
   reflection memory and increments no cumulative `TownStats`; persisted
-  memory/relationship/skill components grow snapshots (1.7: ~398 KB at 5 days
-  and ~504 KB at 30 days vs ~276 KB/241 KB for 1.6), though 24-memory/24-edge
-  caps and integer skill bounds keep growth sub-linear over time; no legacy
-  snapshot conversion layer is kept (additive components are lazily created
-  and new stats default to zero); the memory/relationship/skill UI surface is
-  a future client lane — the current dashboard still renders static
-  `ResidentPreferences.friends`.
+  memory/relationship/skill components grow snapshots (1.7 pre-economy:
+  397,817 B at 5 days and 504,405 B at 30 days vs ~276 KB/241 KB for 1.6;
+  2.1 raises these to 416,784 B / 526,593 B), though 24-memory/24-edge caps and
+  integer skill bounds keep growth sub-linear over time; no legacy snapshot
+  conversion layer is kept (additive components are lazily created and new
+  stats default to zero); the memory/relationship/skill UI renders in the
+  dashboard (see above) while the economy overlay/panels are the next client
+  layer (contract above).
+- **Economy limitations**: shared household pantry keyed by `homeId` (no
+  individual carried food inventory, spoilage, quality or theft; wallets are
+  individual and only move via transfers/gifts/allowances/estates); one
+  town-wide reference price per good with a +1 shop markup, bounded ±1/day —
+  no per-venue auctions, haggling, debt/credit/interest or supply-chain
+  routing; flat 15% income tax, fixed daily wages/levies/pensions/benefits/
+  allowances/dividends and only partial pay when both employer and treasury
+  are empty; safety-net relief is in-kind (no venue stock decrement, no money
+  mint, no negative wallets; `reliefSpent` counts only affordable 1-coin
+  treasury→venue transfers) and is a non-trivial share of meals in long runs
+  (~8% of meals in the default 5-day lab, ~18% in 30 days as aging/non-working
+  households grow); external caravan trade is once-daily, symmetric at
+  wholesale, capped at 6 units/good, 80 value/side and net outflow 20
+  coins/day — a stabilizing bound, not a trade simulation; luxury goods can
+  sit near price bounds when supply exceeds low demand; only the 15 listed
+  `TownStats` economy flows have dedicated counters (public wages/pensions/
+  benefits/dividends are accounted in the ledger/accounts and `moneySupply`
+  always conserves exactly); offline economy is capped at 3 whole days of
+  simplified crops/production/pantry consumption with wages/taxes/prices/
+  trade/events/`TownStats` frozen; crop "seasons" are the 8-day yield/growth
+  factor only (real seasonal weather/hazards remain 2.4); recipes are fixed
+  code-first data with batch caps (14) and stock caps, no production quality
+  tiers.
 - Residents/animals do not collide with each other (they may overlap at doors
   or while socializing); visitors collide with terrain/buildings only.
 - Schedules are compressed to a 120-second day at 20 tps; movement is 0.95
@@ -2699,27 +3215,43 @@ per-file; keep tests deterministic and fast.
   no offline backlog births/regrowth/explosions occur. Memory/relationship/
   skill aging runs as simplified closed-form daily passes for full elapsed days
   capped at 120 days (one reflection memory per resident, no events/stats);
-  full online-vs-offline parity is not expected. Snapshot portability requires
-  the same seed/count/mutationRate/human configuration.
+  economy offline runs capped 3-day simplified crops/production/pantry
+  consumption with no wages/taxes/prices/trade/events/`TownStats` and resume
+  markers (`lastSettledDay`/`lastGrowthDay`) aligned to the new day. Full
+  online-vs-offline parity is not expected. Snapshot portability requires the
+  same seed/count/mutationRate/human configuration.
 - Map layout is an authored 128×128 plan with named regions; only terrain
   scatter/texture variation is seed-driven. The rich map increases the join map
   payload to ~51.7 KB (raw 16,384-code array + legend labels/zh + 17-region
   metadata); combined with genomes/lifecycles/forage/society components, first
-  full state was ~294 KB before 1.6 and ~310,026 B after 1.6 (perf-test ceiling
-  350,000 B), larger with 1.7 components; snapshots measured 5-day 397.8 KB /
-  30-day 504.4 KB after 1.7 (pre-1.6 fresh ~205.6 KB); no RLE is used. Region
-  metadata rectangles are coarse bounding boxes (not per-tile masks) and can
-  intentionally overlap for nested sub-regions; the Orchard/Hilltop/East
-  Meadow sub-areas sit inside or beside larger woods regions.
+  full state was ~294 KB before 1.6 and ~310,026 B after 1.6; with 2.1
+  economy/crops components + content metadata it is ~354,983 B (perf-test
+  ceiling 380,000 B); snapshots measured 5-day 397,817 B / 30-day 504,405 B
+  after 1.7 and 416,784 B / 526,593 B after 2.1 (pre-1.6 fresh ~205.6 KB); no
+  RLE is used. Region metadata rectangles are coarse bounding boxes (not
+  per-tile masks) and can intentionally overlap for nested sub-regions; the
+  Orchard/Hilltop/East Meadow sub-areas sit inside or beside larger woods
+  regions.
 - New biomes are implemented as tile codes + habitat/scoring/preference rules;
-  there are no separate 3D terrain layers, elevation model, or harvestable
-  resources in the sim (rock is walkable slow terrain with cover 0.3; trails
-  are fast travel tiles that are not biome preferences).
+  there are no separate 3D terrain layers, elevation model, or per-tile
+  harvestable resources in the sim (rock is walkable slow terrain with cover
+  0.3; trails are fast travel tiles that are not biome preferences; crops are
+  the 16 aggregate `TownCrops` plots).
 - The headless town lab lives in `scripts/town-sim.ts` (see Headless
   simulation lab below); the web dashboard lives in `clients/town/index.html`
   and the observer (`clients/observer/index.html`) replays or live-follows town
-  traces; `createTownGame`, planners, map payloads, systems and AI service are
-  exported for them.
+  traces; `createTownGame`, planners, map payloads, systems, economy helpers
+  and AI service are exported for them.
+- **Remaining roadmap (Phase 2, 2.2+)**: 2.1 economy is implemented; remaining
+  items are **2.2 Interiors & housing** (enterable interiors/lot state, home
+  contents/beds/ownership, household storage, housing inheritance), **2.3
+  Player–resident interaction** (visitor talk/trade/help/gift/quest commands,
+  dialogue/needs responses, visitor inventory/money, dashboard UI), **2.4
+  Seasons, weather extremes & hazards** (four seasons, storms/drought/heat/
+  cold, disease/health/clinic, security incidents, crop/forage coupling) and
+  **2.5 Deeper LLM integration** (runtime provider/model/resident switching,
+  richer memory/relationship/economy observations, multi-step goals,
+  budget/rate limits).
 
 ## Headless simulation lab
 
@@ -2804,7 +3336,14 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   maxLevel}, stats {memoriesRecorded, memoriesForgotten, friendshipsFormed,
   conflicts, skillLevelUps, relationshipEdgesFormed,
   relationshipEdgesPruned} }`.
-- Final world `stats` (full `TownStats`: animal + human + society counters).
+- `economy`: final `TownEconomySummary` `{ moneySupply, totalMoney,
+  initialMoney, conserved, accounts {residents, market, workplaces, treasury,
+  external}, wallets {total, avg, median, min, max, zero}, prices, priceIndex
+  (mean price/basePrice across 14 goods), stocks (town total per good: market +
+  workplaces), householdsFood (food units in all pantries), crops {plots,
+  growing, ripe, fallow, byCrop, avgGrowth, avgHealth} }`.
+- Final world `stats` (full `TownStats`: animal + human + society + 15 economy
+  counters).
 - Needs at the end of the final day: `needs: { avg, min, max }` per need
   (`hunger`, `thirst`, `energy`, `social`, `hygiene`).
 - `activityCounts` (all 13 activity codes summed across all day observations),
@@ -2814,11 +3353,12 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
 - `events` counts emitted `chat`, `town-day`, `town-phase`, `town-weather` and
   `town-event.<kind>` (`work`, `meal`, `social`, `shelter`, `hunt`, `birth`,
   `death`, `marriage`, `resident-aged`, `resident-born`, `resident-died`,
-  `relationship`) captured from the observer (join `map`/`content` are
-  excluded and reported in `observer`). Counts are **emitted** events (subject
-  to cooldowns and the per-tick budget), not raw state transitions; `TownStats`
-  carries the exact cumulative counters (human births/deaths/marriages and
-  animal births/deaths, plus society counters).
+  `relationship`, `wage`, `harvest`, `production`, `trade`, `purchase`)
+  captured from the observer (join `map`/`content` are excluded and reported in
+  `observer`). Counts are **emitted** events (subject to cooldowns and the
+  per-tick budget), not raw state transitions; `TownStats` carries the exact
+  cumulative counters (human births/deaths/marriages, animal births/deaths,
+  society and economy flows).
 - `invariants`: checked at every observation (initial, sampled, day-end):
   `samples`, `missingTransforms`, `outOfBounds`, `unwalkableResidents`,
   `unwalkableAnimals`, `invalidNeeds`, `residentCountMismatch` (live residents
@@ -2829,8 +3369,12 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   total*1.35`), `invalidGenomes`, `invalidLifecycles`, `invalidForage`,
   `invalidMemory`, `memoryOverCapacity`, `invalidRelationships`,
   `relationshipOverCapacity`, `relationshipsWithDeadEdges`, `invalidSkills`,
-  and `ok` (true when every violation is zero). Violations are reported, not
-  thrown.
+  `invalidEconomy` (missing/bad accounts, negative/non-integer wallets/cash,
+  price out of bounds, negative stock, `moneySupply` mismatch or broken
+  conservation), `invalidCrops` (missing/empty crops, duplicate/invalid id,
+  bad tile/range/stage consistency, plot not on a farmland tile), and `ok`
+  (true when every violation is zero, incl. `invalidEconomy`/`invalidCrops`).
+  Violations are reported, not thrown.
 - `observer`: `{ participantKey, visitorEntityId, mapSeen, contentSeen,
   mapBytes, contentBytes }`.
 - `daysMetrics`: one `TownDayMetrics` per day:
@@ -2847,16 +3391,19 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   - `observedEmotions` (avg/min/max across every resident observation in the
     day) and `endEmotions` (averages at the end-of-day snapshot).
   - `brainCounts: { bt, ai }`, `aiDirectives` (active `ResidentDirective`
-    count), `aiStats` (`TownAIStats` copy), `stats` (`TownStats` copy).
+    count), `aiStats` (`TownAIStats` copy), `stats` (`TownStats` copy),
+    `economy` (end-of-day `TownEconomySummary`; same shape as summary
+    `economy`).
   - `animals`: end-of-day `total`/`wildlife`/`domestic` +
     `wildBySpecies`/`domesticBySpecies` (all 11 species keys present, zeros
     included), `ageClasses`/`ageClassesBySpecies`, `generations`,
     `phenotypes`, plus per-tick `minTotal`/`maxTotal`, `minWildlife`/
     `maxWildlife`, `minDomestic`/`maxDomestic`. End-of-day `forage`,
-    `residentTemperament`, `residentLifecycle` and `society` summaries; `stats`
-    includes all `TownStats` counters (animal evolution counters, human
-    `residentBirths`/`residentDeaths`/`residentOldAgeDeaths`/`marriages`/
-    `residentMaxGeneration`, and society counters).
+    `residentTemperament`, `residentLifecycle`, `society` and `economy`
+    summaries; `stats` includes all `TownStats` counters (animal evolution
+    counters, human `residentBirths`/`residentDeaths`/`residentOldAgeDeaths`/
+    `marriages`/`residentMaxGeneration`, society counters and the 15 economy
+    counters).
   - `entityTotal`, `snapshotBytes` (end-of-day snapshot), `events` (events
     during that day's stepping; boundary tick included in the day stepped),
     `elapsedMs`, `msPerTick`.
@@ -2901,7 +3448,7 @@ The first line is `meta` and every following line is `sample`:
   "needsAvg": { "hunger": 82, "thirst": 80, "energy": 92, "social": 70, "hygiene": 88 },
   "emotionsAvg": { "fear": 12, "joy": 48, "anger": 10, "sadness": 9, "disgust": 8 },
   "entityTotal": 212,
-  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0, "residentBirths": 0, "residentDeaths": 0, "residentOldAgeDeaths": 0, "marriages": 0, "residentMaxGeneration": 0, "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0 },
+  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0, "residentBirths": 0, "residentDeaths": 0, "residentOldAgeDeaths": 0, "marriages": 0, "residentMaxGeneration": 0, "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0, "moneySupply": 2697, "wagesPaid": 0, "taxesCollected": 0, "subsidiesPaid": 0, "reliefSpent": 0, "purchases": 0, "retailSpent": 0, "mealsHome": 0, "mealsPurchased": 0, "mealsRelief": 0, "cropsHarvested": 0, "goodsProduced": 0, "goodsConsumed": 0, "tradeImports": 0, "tradeExports": 0 },
   "forage": { "totalBiomass": 7148.3, "totalCapacity": 10997.4, "pools": { ... } },
   "residentTemperamentAvg": { "fearfulness": 0.5, "sociability": 0.5, "diligence": 0.5, "curiosity": 0.5, "metabolism": 0.5 },
   "residentLifecycle": { "population": 50, "ageGroups": { "child": 5, "teen": 6, "adult": 33, "elder": 6 }, "sex": { "male": 26, "female": 24 }, "generations": { "min": 0, "max": 0, "mean": 0, "maxGeneration": 0, "counts": { "0": 50 } }, "households": 18, "couples": 0, "pregnancies": 0, "occupations": { ... }, "targetOccupations": { ... }, "missingWorkerRoles": [] },
@@ -2910,6 +3457,16 @@ The first line is `meta` and every following line is `sample`:
     "relationships": { "edges": ..., "avgPerResident": ..., "maxPerResident": ..., "maxEdges": 24, "avgAffection": ..., "avgTrust": ..., "avgFamiliarity": ..., "avgConflict": ..., "friends": ..., "closeFriends": ..., "rivals": ... },
     "skills": { "avgBySkill": { ... }, "topSkills": [ ... ], "avgRoleSkill": ..., "avgSocial": ..., "avgLearning": ..., "maxLevel": ... },
     "stats": { "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0 }
+  },
+  "economy": {
+    "moneySupply": 2697, "totalMoney": 2697, "initialMoney": 2697, "conserved": true,
+    "accounts": { "residents": 747, "market": 500, "workplaces": 650, "treasury": 800, "external": 0 },
+    "wallets": { "total": 747, "avg": 14.94, "median": ..., "min": ..., "max": ..., "zero": 0 },
+    "prices": { "grain": 2, "flour": 2, "vegetables": 2, "eggs": 2, "milk": 2, "wool": 2,
+                "fish": 2, "bread": 2, "meal": 3, "ale": 3, "cloth": 3, "clothes": 6,
+                "timber": 2, "furniture": 8 },
+    "priceIndex": 1, "stocks": { ... }, "householdsFood": ...,
+    "crops": { "plots": 16, "growing": 16, "ripe": 0, "fallow": 0, "byCrop": { "wheat": 8, "vegetables": 8 }, "avgGrowth": ..., "avgHealth": 100 }
   },
   "msPerTick": 0,
   "residents": [
@@ -2920,7 +3477,7 @@ The first line is `meta` and every following line is `sample`:
       "emotions": { "fear": 8, "joy": 52, "anger": 9, "sadness": 7, "disgust": 6 },
       "memoryCount": 0, "relationshipCount": ..., "friendCount": ..., "rivalCount": 0,
       "avgAffection": ..., "avgTrust": ..., "topSkill": ..., "roleSkill": ...,
-      "socialSkill": ..., "x": 6.5, "y": 8.5 }
+      "socialSkill": ..., "wallet": 14, "x": 6.5, "y": 8.5 }
   ]
 }
 ```
@@ -2933,14 +3490,15 @@ contains a compact resident array (`id`, `name`, `role`, `ageGroup`, `sex`,
 `ageDays`, `generation`, `spouseId`, `childrenCount`, `activity`, `goal`,
 `brain`, `placeId`, `indoor`, `needs`, `emotions`, `memoryCount`,
 `relationshipCount`, `friendCount`, `rivalCount`, `avgAffection`, `avgTrust`,
-`topSkill`, `roleSkill`, `socialSkill`, `x`, `y`), `emotionsAvg`,
+`topSkill`, `roleSkill`, `socialSkill`, `wallet`, `x`, `y`), `emotionsAvg`,
 `animalCounts` with species/age/generation/phenotype summaries, `forage` pool
-summary, `residentTemperamentAvg`, `residentLifecycle` and `society`; 1-day
-default traces are larger than before because of the rich 128×128 meta map
-(~51.7 KB), extra preference/emotion/lifecycle/society fields and genome/
-lifecycle/phenotype metrics (still practical). `counts`, `animalCounts`,
-`needsAvg`, `emotionsAvg`, `stats`, `forage`, `residentLifecycle` and `society`
-are enough for aggregate analysis without reading the resident array.
+summary, `residentTemperamentAvg`, `residentLifecycle`, `society` and
+`economy`; 1-day default traces are larger than before because of the rich
+128×128 meta map (~51.7 KB), extra preference/emotion/lifecycle/society fields,
+economy summary/wallet fields and genome/lifecycle/phenotype metrics (still
+practical). `counts`, `animalCounts`, `needsAvg`, `emotionsAvg`, `stats`,
+`forage`, `residentLifecycle`, `society` and `economy` are enough for aggregate
+analysis without reading the resident array.
 
 ### Determinism
 
@@ -2952,12 +3510,15 @@ per-sample `msPerTick`) and `meta` (ignoring `recordedAt`). The observer
 participant key and visitor spawn are fixed, so observer presence is
 deterministic. `tests/town-sim.test.ts` verifies determinism across two recorded
 runs plus arg parsing/defaults/validation, trace schema/counts (including
-resident lifecycle/society summaries, trace resident fields and per-sample
-`emotionsAvg`), zero-animal and non-dividing `sampleEvery` final-sample edge
-cases. Human lifecycle 60-day fast-forward runs are byte-identical across fresh
-runs (`tests/town/human-lifecycle.test.ts`), and 1-day memory/relationship/
-skill rows/stats are identical across fresh runs
-(`tests/town/memory-relationships.test.ts`).
+resident lifecycle/society/economy summaries, per-resident `wallet`, trace
+resident fields and per-sample `emotionsAvg`), economy/crop invariant checks
+(`invalidEconomy`/`invalidCrops` zero), zero-animal and non-dividing
+`sampleEvery` final-sample edge cases. Human lifecycle 60-day fast-forward runs
+are byte-identical across fresh runs (`tests/town/human-lifecycle.test.ts`),
+1-day memory/relationship/skill rows/stats are identical across fresh runs
+(`tests/town/memory-relationships.test.ts`), and economy/crops state is
+byte-identical across fresh runs + deterministic after mid-day restore
+(`tests/town/economy.test.ts`).
 
 ### Measured benchmarks & default behavior
 
@@ -2967,18 +3528,51 @@ with evolution/forage. Observer visitor is included in end entities/snapshot
 bytes. Map composition is unchanged (deep forest 3,131 = 19.11%, forest 1,973 =
 12.04% → combined 5,104 = 31.15%; meadow 1,479; wetland 734; rock 183; orchard
 161; trail 500; water 723; farmland 560; pasture 688). Numbers below separate
-the current 1.7 lifecycle+society runs from the 1.6 human-lifecycle run and the
-earlier evolution-only baseline (kept for animal/forage/phenotype trend
-reference).
+the current 2.1 economy-enabled runs from the 1.7 pre-economy lifecycle+society
+baseline, the 1.6 human-lifecycle run and the earlier evolution-only baseline
+(kept for trend reference).
 
-**Current 1.7 default runs (50 founders + 100 wildlife + 60 domestic)**:
+**Current 2.1 default runs (50 founders + 100 wildlife + 60 domestic; economy enabled)**:
+
+| Run | Ticks | ms/tick | Snapshot bytes | End entities | End residents | End animals | Economy highlights |
+|---|---|---|---|---|---|---|---|
+| 5 days | 12000 | 1.886 | 416,784 | 264 | 50 | 212 | moneySupply 2682 + external 15 = 2697; wallets avg 25.74 / median 24.5 / min 7 / max 54 / zero 0; wages 1097 / taxes 1110 / subsidies 84 / relief 55; meals 554 home / 91 purchased / 55 relief (716 consumed); harvest 325 / produced 537 / trade 45 in / 51 out; priceIndex 0.958; 16 active plots avg growth 45.19 / health 98.13; invariants 0 |
+| 30 days | 72000 | 2.349 | 526,593 | 252 | 66 | 184 | moneySupply 2542 + external 155 = 2697; accounts residents 1440 / market 311 / workplaces 582 / treasury 209; wallets avg 21.82 / median 13 / min 1 / zero 0; wages 7915 / taxes 5960 / subsidies 1857 / relief 918; meals 3450 home / 546 purchased / 918 relief (5002 consumed); harvest 2142 / produced 2869 / trade 341 in / 393 out; priceIndex 1.199; crops 16 plots avg growth 71.5 / health 100; invariants 0 |
+
+- **5-day 2.1 run** (1.886 ms/tick; 416,784 B snapshot; 264 entities = 50
+  residents + 212 animals + world + observer): exact money conservation
+  `2682 + 15 = 2697`; accounts residents 1287 / market 247 / workplaces 669 /
+  treasury 479; `purchases 675`, `retailSpent 1298`, `goodsProduced 537`,
+  `goodsConsumed 716`; prices bounded (grain 2, flour 2, vegetables 1, eggs 1,
+  milk 1, wool 1, fish 3, bread 1, meal 2, ale 5, cloth 5, clothes 4, timber 3,
+  furniture 10); stocks (grain 5, flour 10, vegetables 4, eggs 3, milk 2, wool
+  17, fish 0, bread 8, meal 19, ale 4, cloth 6, clothes 6, timber 6, furniture
+  3) and `householdsFood 187`; healthy needs avg hunger 68.34 / thirst 45.38 /
+  energy 41.98 / social 76.44 / hygiene 48.90, emotions joy 69.1 / anger 19.1;
+  population 50 with 7 marriages / 4 pregnancies, all worker roles staffed
+  (`missingWorkerRoles=none`), all invariants (incl. `invalidEconomy`/
+  `invalidCrops`) zero; bounded events 5× wage/harvest/production/trade, 2
+  purchase + existing meal/work/social/shelter/animal events (926 captures
+  over 5 days).
+- **30-day 2.1 run** (2.349 ms/tick; 526,593 B snapshot; 252 entities = 66
+  residents + 184 animals + world + observer): population 66 (50 adult, 13
+  elder, 3 teen), 22 births, 6 old-age deaths, 26 marriages, no missing worker
+  roles; needs avg hunger 58.32 / thirst 44.00 / energy 44.23 / social 79.35 /
+  hygiene 57.76, joy 70.2 / anger 49.4 / fear 4.4; all invariants zero.
+  External trade balanced (341 imports / 393 exports units over 30 days; net
+  outflow ≤20 coins/day); meals 5002 consumed with relief 918 (~18% safety-net
+  support for aging/non-working households, no starvation); all 14 prices
+  inside bounds (priceIndex 1.199); 16 plots (8 wheat / 8 vegetables, all
+  growing at end, avg growth 71.5 / health 100).
+
+**1.7 pre-economy default runs (50 founders + 100 wildlife + 60 domestic; kept for comparison)**:
 
 | Scenario | Ticks | ms/tick | Elapsed | Snapshot bytes | End entities | End residents | End animals (wild/domestic) | Resident births/deaths/marriages | Society highlights |
 |---|---|---|---|---|---|---|---|---|---|
 | 5 days | 12000 | 1.78–1.86 | 21,400–22,300 ms | 397,817 | 259 | 50 | 207 (123/84) | 0 / 0 / 7 | 719 memories, 529 edges, friends 156/close 26/rivals 2, avg role skill 32.18 (from ~27.3), max 47 |
 | 30 days | 72000 | 2.28 | ~164,200 ms | 504,405 | 237 | 66 | 169 (122/47) | 22 / 6 / 26 | 1,502 memories, 973 edges, friends 213/close 143/rivals 4, avg role skill 39.08, max 71 |
 
-- **5-day 1.7 run** (1.78–1.86 ms/tick; ~21.4–22.3 s; invariants zero across
+- **5-day 1.7 pre-economy run** (1.78–1.86 ms/tick; ~21.4–22.3 s; invariants zero across
   101 observations): memories **719** (avg 14.38/resident, max 24/24, avg
   importance 28.77; kinds `social 389, meal 96, shelter 95, wedding 52, work 38,
   leisure 28, study 11, conflict 10`); relationships **529 edges** (avg 10.58,
@@ -2994,7 +3588,7 @@ reference).
   14.34; no missing worker roles. Emitted events include `social 246`,
   `work 233`, `meal 178`, `shelter 81`, `relationship 5`, `birth 49`,
   `death 15`, `marriage 2`, `resident-aged 4` (all within 4/tick).
-- **30-day 1.7 run** (2.28 ms/tick; ~164.2 s; invariants zero across 601
+- **30-day 1.7 pre-economy run** (2.28 ms/tick; ~164.2 s; invariants zero across 601
   observations): memories **1,502** (avg 22.76/resident, max 24/24, avg
   importance 32.67; kinds `social 678, shelter 225, meal 143, wedding 117, work
   96, leisure 82, birth 53, conflict 39, study 35, death 32, help 2`);
@@ -3024,9 +3618,9 @@ reference).
   invariants ok, memories bounded at 24/resident, friendships/skills evolved.
 
 **Human lifecycle lab (1.6 run; 5/30/60 days)** — snapshot/ms figures were
-measured before the 1.7 memory/relationship/skill components were added; the
-1.7 current 5/30-day runs above supersede operational metrics, while the 60-day
-demography trajectory is the latest 60-day measurement:
+measured before the 1.7 memory/relationship/skill components and 2.1 economy
+were added; the 2.1 5/30-day runs above supersede operational metrics, while
+the 60-day demography trajectory is the latest 60-day measurement:
 
 | Run | Ticks | ms/tick | Elapsed | Snapshot bytes (1.6) | End entities | End residents | Resident births / deaths / marriages | Max resident gen |
 |---|---|---|---|---|---|---|---|---|
@@ -3118,13 +3712,16 @@ phenotype trend reference; values differ in current runs)**
   are byte-identical across fresh runs (`tests/town-sim.test.ts`,
   `tests/town/evolution.test.ts`); human lifecycle 60-day snapshots are
   byte-identical (`tests/town/human-lifecycle.test.ts`); 1-day society state is
-  deterministic (`tests/town/memory-relationships.test.ts`). Regression
+  deterministic (`tests/town/memory-relationships.test.ts`); economy/crops
+  state is byte-identical across fresh runs and deterministic after mid-day
+  restore (`tests/town/economy.test.ts`). Regression
   guards: `tests/town/evolution.test.ts` (genetics/lifecycle/forage/selection/
   restore/offline/resident genome), `tests/town/human-lifecycle.test.ts`
   (aging/marriage/birth/death/succession/offline/AI),
   `tests/town/memory-relationships.test.ts` (memory/relationships/skills/
-  offline), `tests/town/wellbeing.test.ts` (7-day resident needs/schedules),
-  `tests/town/map.test.ts` (rich regions),
+  offline), `tests/town/economy.test.ts` (accounts/wages/meals/crops/
+  production/trade/offline/restore), `tests/town/wellbeing.test.ts` (7-day
+  resident needs/schedules), `tests/town/map.test.ts` (rich regions),
   `tests/town/preferences-emotions.test.ts` (preferences/emotions/AI) and
   `tests/town/animals.test.ts` (natural turnover/no restock).
 
@@ -3132,9 +3729,10 @@ phenotype trend reference; values differ in current runs)**
 
 - Run `pnpm exec tsx scripts/town-sim.ts --days 3 --json` before/after a
   game/content/system change and diff `daysMetrics` (activities, observed
-  needs, animal species counts, events, `residentLifecycle`, `society`) and
-  `invariants` (incl. human-lifecycle/memory/relationship/skill checks); use
-  `--seed` to test other weather/routine schedules.
+  needs, animal species counts, events, `residentLifecycle`, `society`,
+  `economy`) and `invariants` (incl. human-lifecycle/memory/relationship/skill
+  and `invalidEconomy`/`invalidCrops` checks); use `--seed` to test other
+  weather/routine schedules.
 - Use `--record /tmp/town-trace.jsonl` for per-sample resident/needs/activity/
   lifecycle/society timelines; strip `msPerTick`/`recordedAt` to compare runs
   for determinism.
