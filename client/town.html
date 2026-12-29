@@ -8,6 +8,7 @@
 <style>
 :root{--paper:#fffef8;--ink:#173b35;--muted:#526c63;--line:#ced8ca;--forest:#164f42;--sun:#ffcf72;--content:1500px}
 *{box-sizing:border-box}
+html{scrollbar-gutter:stable}
 body{margin:0;color:var(--ink);background:#f1f3ea;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 header,form,label,.brand,.title,.stats,.stats div,.actions,.legend,#location,.member{display:flex;align-items:center}
 header{background:#123b34;color:var(--paper);padding:8px max(18px,calc((100% - var(--content))/2));gap:16px;justify-content:space-between;flex-wrap:wrap}
@@ -47,9 +48,9 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 #map{position:relative;overflow:hidden;aspect-ratio:5/3;isolation:isolate;user-select:none;touch-action:manipulation;background:#d6e0d6}
 #map:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,transparent 0 10px,#56736411 10px 12px)}
 .joined #map{cursor:crosshair}
-#map .tile{position:absolute;width:var(--tile);height:var(--tile);transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;padding:2px 1px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,calc(var(--tile)*.13),13px);line-height:1.2;white-space:nowrap;container-type:size;overflow:hidden}
+#scene{position:absolute;left:50%;top:50%;width:100%;height:100%;will-change:transform}
+#map .tile{position:absolute;width:var(--tile);height:var(--tile);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;padding:2px 1px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,calc(var(--tile)*.13),13px);line-height:1.2;white-space:nowrap;container-type:size;overflow:hidden}
 .tile.focus{box-shadow:inset 0 0 0 3px #ffe198}
-.tile:before{content:"";position:absolute;inset:0;opacity:.2;background:radial-gradient(ellipse at 50% 80%,#254419 0 1px,transparent 1.5px);background-size:13px 11px;z-index:-1}
 #map.summary .tile{justify-content:center}
 #map:not(.summary) .tile .people,#map:not(.summary) .tile .animals,#map.summary #actors .entity:not(.moving){display:none}
 .tile .place{border-radius:4px;padding:1px 4px;background:#83482f;color:white;font-weight:600}
@@ -62,7 +63,8 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 }
 @container (width < 45px){#map.summary .tile :nth-child(n+3){display:none}}
 .marker{width:14px;height:14px;border:2px solid white;border-radius:50%;background:#5a447f;box-shadow:0 1px 4px #0005}
-#map .marker,#goal{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
+#map .marker,#goal{position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none}
+#map #me{left:50%;top:50%}
 .marker.you{background:#1261c4;border-color:white;box-shadow:0 0 0 3px #186be33d,0 1px 5px #0004}
 #actors{position:absolute;inset:0;isolation:isolate;pointer-events:none}
 .entity{background:var(--color);border:1px solid white;border-radius:50%;box-shadow:0 1px 2px #173b3577}
@@ -70,8 +72,9 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 .chicken{--color:#f4b731;border-color:#754214}
 .sheep{--color:#fffaf2;border-color:#524876;border-radius:24%}
 .fox{--color:#c83616;border-radius:2px;transform:rotate(45deg)}
-#actors .entity{position:absolute;translate:-50% -50%;width:clamp(5px,calc(var(--tile)*.1),12px);aspect-ratio:1;pointer-events:auto}
-#actors .moving{z-index:1;box-shadow:0 0 0 2px #fff,0 0 0 4px #143c35bb}
+#actors .entity{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:clamp(5px,calc(var(--tile)*.1),12px);aspect-ratio:1;pointer-events:auto}
+#actors .fox{transform:translate(-50%,-50%) rotate(45deg)}
+#actors .moving{z-index:1;box-shadow:0 0 0 2px #fff,0 0 0 4px #143c35bb;will-change:translate}
 #actors.names .resident.moving:after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 5px);translate:-50% 0;border-radius:5px;background:var(--color);color:white;font:600 12px/1.5 system-ui;padding:0 4px;white-space:nowrap;pointer-events:none}
 #goal{width:24px;height:24px;border-radius:50%;border:3px solid #ffe893;box-shadow:0 0 0 1px #594b25}
 #intro{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;gap:12px}
@@ -95,6 +98,7 @@ code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10p
 #rhythm{display:none;padding:7px 14px;gap:4px 16px;font-size:13px;background:#e7eee6;white-space:nowrap}
 .joined #rhythm{display:flex}
 #period,#motion{font-weight:650}
+#motion{min-width:5.8em}
 #nearby{flex:1;overflow:hidden;text-overflow:ellipsis}
 #rhythm label{cursor:pointer;font-size:inherit;margin-left:auto}
 #summary{width:15px;height:15px;margin:0;padding:0;accent-color:var(--forest);cursor:pointer}
@@ -178,7 +182,9 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
       </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="附近地块，方向键移动，Esc 停止">
-        <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
+        <div id="scene">
+          <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
+        </div>
         <div id="me" class="marker you" hidden></div>
         <div id="intro">
           <h2>从镇中心的粮仓出发</h2>
@@ -231,9 +237,75 @@ const errors = {
   no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'请前往广场公仓。', not_tired:'体力已满。',
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
-const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map();
+const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map(), others = new Map();
 let socket, actor, snapshot, personal, player, target, pending, seq = 0, memberKey, optionsKey;
-const map = $('map');
+const map = $('map'), scene = $('scene');
+// Render one server step behind live time, with a small allowance for packet
+// jitter. Never extrapolate positions or feed visual coordinates back to rules.
+const tickMs = 50, paths = new Map(), poses = new Map();
+let camera, frame = 0, startTime = 0, endTime = 0;
+function resetMotion() {
+  cancelAnimationFrame(frame);
+  frame = startTime = endTime = 0;
+  paths.clear();
+  poses.clear();
+  camera = null;
+}
+function beginSample(previousTick) {
+  const now = performance.now();
+  if (previousTick == null || snapshot.tick !== previousTick+1 ||
+      document.hidden || now-endTime > 150) resetMotion();
+  startTime = endTime;
+  // Keep the server cadence on normal traffic. Bound the backlog after a stall.
+  endTime = startTime ? Math.max(now+tickMs,Math.min(now+tickMs+30,startTime+tickMs)) : now+tickMs+15;
+}
+function place(el,x,y) {
+  if (el === scene) {
+    camera = {x,y};
+    scene.style.transform = 'translate3d('+(-x*scale)+'px,'+(-y*scale)+'px,0)';
+  } else {
+    el.style.translate = (x*scale)+'px '+(y*scale)+'px';
+  }
+}
+function animate(now) {
+  frame = 0;
+  for (const [el,path] of paths) {
+    // A stationary tick can leave a gap between two queued segments.
+    while (path.length > 1 && now >= path[0].end) path.shift();
+    const {from,to,start,end} = path[0];
+    if (now >= end) {
+      place(el,to.x,to.y);
+      paths.delete(el);
+      if (poses.get(el).moving === false) el.classList.remove('moving');
+    } else {
+      const f = now <= start ? 0 : (now-start)/(end-start);
+      place(el,from.x+(to.x-from.x)*f,from.y+(to.y-from.y)*f);
+    }
+  }
+  if (paths.size) frame = requestAnimationFrame(animate);
+}
+function position(el,p) {
+  const old = poses.get(el);
+  poses.set(el,p);
+  if (!old || !startTime) {
+    place(el,p.x,p.y);
+  } else if (old.x !== p.x || old.y !== p.y) {
+    if (!paths.has(el)) paths.set(el,[]);
+    const path = paths.get(el);
+    path.push({from:old,to:p,start:startTime,end:endTime});
+    // A suspended tab must not replay a queue of obsolete movements.
+    if (path.length > 3) path.shift();
+    if (!frame) frame = requestAnimationFrame(animate);
+  }
+}
+function prune(nodes,keep) {
+  for (const [id,el] of nodes) if (!keep.has(id)) {
+    paths.delete(el);
+    poses.delete(el);
+    el.remove();
+    nodes.delete(id);
+  }
+}
 $('summary').onchange = () => map.classList.toggle('summary',$('summary').checked);
 $('summary').onchange();
 let scale, halfWidth, halfHeight;
@@ -245,10 +317,13 @@ function resizeMap() {
   // One uniform scale for square terrain, entity positions and click targets.
   scale = width / (cols * 100);
   halfWidth = cols * 50;
-  halfHeight = Math.round(height / (2 * scale));
+  halfHeight = height / (2 * scale);
   map.style.setProperty('--tile',scale * 100+'px');
   $('actors').classList.toggle('names',scale >= 1.1);
-  if (snapshot) render();
+  if (snapshot) {
+    resetMotion();
+    render();
+  }
 }
 for (const button of $('zoom').children) {
   button.onclick = () => {
@@ -283,8 +358,10 @@ function stop() {
 }
 function clearMap() {
   stop();
+  resetMotion();
   tiles.clear();
   markers.clear();
+  others.clear();
   memberKey = optionsKey = null;
   $('me').hidden = true;
   for (const id of ['tiles','actors','others','members']) $(id).replaceChildren();
@@ -345,6 +422,7 @@ $('login').onsubmit = event => {
       notice(m.code === 'ok' ? actions[pending.name]+'成功' : errors[m.code] || '行动失败 · '+m.code, m.code !== 'ok');
       pending = null;
     }
+    const previousTick = snapshot?.tick;
     if (m.type === 'delta') {
       if (!snapshot || snapshot.tick !== m.from) {
         snapshot = player = personal = null;
@@ -376,14 +454,11 @@ $('login').onsubmit = event => {
     }
     player = snapshot.players.find(p => p.id === actor);
     if (!player) return leave('缺少自己的位置信息。');
-    render(m.type !== 'delta' || !!(m.entities || m.players || m.self));
+    beginSample(previousTick);
+    render(m.type !== 'delta' || !camera || !!(m.entities || m.players || m.self));
   };
 };
 
-function position(el,p) {
-  el.style.left = 50+(p.x-player.x)*50/halfWidth+'%';
-  el.style.top = 50+(p.y-player.y)*50/halfHeight+'%';
-}
 function make(tag,content,cls='') {
   const node = document.createElement(tag);
   node.className = cls;
@@ -410,7 +485,7 @@ function marker(e) {
     $('actors').append(el);
   }
   position(el,e);
-  el.classList.toggle('moving',!!e.moving);
+  el.classList.toggle('moving',!!e.moving || paths.has(el));
   const title = el.dataset.name+' · '+e.cellId+(e.moving ? ' · 移动中' : '');
   if (el.title !== title) el.title = title;
 }
@@ -424,10 +499,12 @@ function tile(cell, focus) {
   let el = tiles.get(land.id);
   if (!el) {
     el = make('div','','tile');
+    // Grid coordinates stay fixed while the camera moves the entire scene.
+    el.style.left = 'calc(var(--tile) * '+((land.x-50)/100)+')';
+    el.style.top = 'calc(var(--tile) * '+((land.y-50)/100)+')';
     tiles.set(land.id,el);
     $('tiles').append(el);
   }
-  position(el,land);
   el.classList.toggle('focus',land.id === focus);
   const grass = Math.min(1,land.grass/65);
   el.style.background = land.burnAge === 1 ? '#e08a57' : land.surface > 20 ? '#9cc5c3'
@@ -497,20 +574,23 @@ function render(redraw = true) {
     if (b.value === 'sleep') b.hidden = !personal.actions.includes('sleep');
   }
   if (!redraw) return;
+  position(scene,player);
   const cells = new Map();
+  // Keep a margin through the camera's short interpolation window. The map
+  // clips it and the chooser still lists only tiles in the current viewport.
+  const inView = (p,margin=0) => Math.abs(p.x-player.x) < halfWidth+margin &&
+    Math.abs(p.y-player.y) < halfHeight+margin;
   for (const land of snapshot.entities) {
-    if (land.kind === 'habitat' && Math.abs(land.x-player.x) < halfWidth+50 &&
-        Math.abs(land.y-player.y) < halfHeight+50) cells.set(land.id,{land,people:[],stock:[]});
+    if (land.kind === 'habitat' && inView(land,100)) cells.set(land.id,{land,people:[],stock:[]});
   }
-  const counts = new Map(), visible = new Set();
+  const counts = new Map(), kept = new Set();
   let moving = 0;
   for (const e of snapshot.entities) {
-    if ((e.kind === 'resident' || e.kind === 'livestock' || e.kind === 'fox') &&
-        Math.abs(e.x-player.x) <= halfWidth && Math.abs(e.y-player.y) <= halfHeight) {
+    if ((e.kind === 'resident' || e.kind === 'livestock' || e.kind === 'fox') && inView(e,50)) {
       marker(e);
-      visible.add(e.id);
-      if (e.moving) moving++;
-      if (e.kind === 'resident') {
+      kept.add(e.id);
+      if (inView(e) && e.moving) moving++;
+      if (inView(e) && e.kind === 'resident') {
         const label = activity(e);
         counts.set(label,(counts.get(label) || 0)+1);
       }
@@ -522,31 +602,38 @@ function render(redraw = true) {
     if (e.kind === 'fox') cell.fox = e;
     if (e.kind === 'house' || e.kind === 'granary') cell.site = e;
   }
-  for (const [id,el] of markers) if (!visible.has(id)) { el.remove(); markers.delete(id); }
+  prune(markers,kept);
   text('motion','移动中 '+moving);
   const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);
   text('nearby',summary.length ? '附近居民上次行动 · '+summary.join('　') : '画面内没有居民');
   const selection = $('selection');
-  const choices = [...cells].sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
+  const choices = [...cells].filter(([,c])=>inView(c.land,50)).sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
     .map(([id,c]) => id+(c.site ? (c.site.kind === 'house' ? ' 民居' : ' 公仓') : ''));
   if (optionsKey !== choices.join()) {
     const previous = selection.value;
     optionsKey = choices.join();
     selection.length = 1;
     for (const title of choices) selection.add(new Option(title,title.split(' ')[0]));
-    selection.value = cells.has(previous) ? previous : '';
+    selection.value = cells.has(previous) && inView(cells.get(previous).land,50) ? previous : '';
   }
   const focus = selection.value || personal.cellId;
   for (const [id,el] of tiles) if (!cells.has(id)) { el.remove(); tiles.delete(id); }
   for (const c of cells.values()) tile(c,focus);
   inspect(cells.get(focus));
-  position($('me'),player);
-  $('others').replaceChildren(...snapshot.players.filter(p=>p.id!==actor).map(p=>{
-    const el = make('div','','marker'); position(el,p); return el;
-  }));
+  const online = new Set();
+  for (const p of snapshot.players) if (p.id !== actor) {
+    online.add(p.id);
+    if (!others.has(p.id)) {
+      const el = make('div','','marker');
+      $('others').append(el);
+      others.set(p.id,el);
+    }
+    position(others.get(p.id),p);
+  }
+  prune(others,online);
   if (target) {
     if (Math.hypot(target.x-player.x,target.y-player.y)<0.1) stop();
-    else position($('goal'),target);
+    else place($('goal'),target.x,target.y);
   }
 }
 $('selection').onchange = () => { if (snapshot) render(); };
@@ -569,12 +656,12 @@ map.onclick = event => {
   if (!player) return;
   const rect = map.getBoundingClientRect();
   const clamp = n => Math.max(0,Math.min(snapshot.game.state.size,n));
-  target = {x:clamp(player.x+(event.clientX-rect.left-rect.width/2)/scale),
-    y:clamp(player.y+(event.clientY-rect.top-rect.height/2)/scale)};
+  target = {x:clamp(camera.x+(event.clientX-rect.left-rect.width/2)/scale),
+    y:clamp(camera.y+(event.clientY-rect.top-rect.height/2)/scale)};
   keys.clear();
   $('selection').value = '';
   $('goal').hidden = $('stop').hidden = false;
-  position($('goal'),target);
+  place($('goal'),target.x,target.y);
   text('movement','移动中 · Esc 停止');
 };
 document.addEventListener('keydown', event => {
