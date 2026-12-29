@@ -56,7 +56,7 @@ variants) or configure BuildKit/Docker proxy settings.
 | Port | Purpose | Exposure |
 |---|---|---|
 | `3000/tcp` | WebSocket game protocol v2 (`/` single-world, `/worlds/<id>` multi-world) | Publish as needed (`-p 3000:3000`) |
-| `3001/tcp` | Ops HTTP: `/health`, `/worlds`, `/worlds/<id>/health`, `/metrics` (public); `/status`, `/admin/*`, `/admin/accounts*` (Bearer `ADMIN_TOKEN`) | Publish to **host loopback only**: `-p 127.0.0.1:3001:3001` |
+| `3001/tcp` | Ops HTTP: `/health`, `/worlds`, `/worlds/<id>/health`, `/metrics` (public); `/status`, `/admin/*`, `/admin/accounts*`, `/admin/audit` (Bearer `ADMIN_TOKEN`) | Publish to **host loopback only**: `-p 127.0.0.1:3001:3001` |
 
 The image sets `OPS_HOST=0.0.0.0` because Docker port publishing targets the
 container network interface, not container loopback; `docker-compose.yml`
@@ -213,18 +213,31 @@ docker inspect --format '{{.State.Health.Status}}' world   # starting -> healthy
 docker compose ps                                          # shows health status
 
 curl http://127.0.0.1:3001/health                          # public liveness/world summary
-curl http://127.0.0.1:3001/metrics                         # Prometheus text (pws_tick, pws_entities, ...)
+curl http://127.0.0.1:3001/metrics                         # Prometheus text (pws_tick, pws_tick_ms, pws_system_*, ...)
 curl http://127.0.0.1:3001/worlds                          # world list (one entry in single-world mode)
-curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status
+curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status   # includes systemTimings/tickTiming
+curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/audit?limit=50
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save
 ```
 
 Admin routes (`/status`, `/admin/save`, `/admin/save-all`, `/admin/kick`,
-`/admin/accounts*`) return `503 admin_disabled` unless `ADMIN_TOKEN` is set and
-`401` for a missing/wrong bearer token. In multi-world mode, per-world routes
-are `/worlds/<id>/health`, `/worlds/<id>/status`, `/worlds/<id>/admin/save`,
-`/worlds/<id>/admin/kick`. If `OPS_PORT=-1` is set, there is no HTTP health
-endpoint; rely on the TCP fallback healthcheck and container logs.
+`/admin/accounts*`, `/admin/audit`) return `503 admin_disabled` unless
+`ADMIN_TOKEN` is set and `401` for a missing/wrong bearer token. In multi-world
+mode, per-world routes are `/worlds/<id>/health`, `/worlds/<id>/status`,
+`/worlds/<id>/admin/save`, `/worlds/<id>/admin/kick`; `/admin/audit` remains a
+global ops route. `/metrics` exposes per-system tick timings
+(`pws_system_last_ms`, `pws_system_ema_ms`, `pws_system_max_ms`,
+`pws_system_total_ms`) and total tick/slow-tick counters (`pws_tick_ms`,
+`pws_tick_ema_ms`, `pws_tick_max_ms`, `pws_ticks_total`, `pws_slow_ticks_total`,
+`pws_slow_ticks_suppressed_total`, `pws_slow_tick_threshold_ms`). If
+`OPS_PORT=-1` is set, there is no HTTP health endpoint; rely on the TCP
+fallback healthcheck and container logs.
+
+Slow-tick warnings are controlled by `SLOW_TICK_MS` (default `50`),
+`SLOW_TICK_COOLDOWN_MS` (default `5000`), and `SLOW_TICK_TOP_SYSTEMS` (default
+`5`); invalid values fail startup. Audit entries are also emitted to the
+structured log with scope `audit`; recent entries are bounded in memory and
+available at `GET /admin/audit`.
 
 ## Live trace and observer dashboard
 
@@ -303,6 +316,8 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
 - `TICK_RATE`, `VIEW_RADIUS`, `SAVE_INTERVAL_TICKS`, `SNAPSHOT_BACKUPS`,
   `MAX_CONNECTIONS`, `MAX_BUFFERED_BYTES`, `HEARTBEAT_INTERVAL_MS` tune kernel
   runtime behavior.
+- `SLOW_TICK_MS`, `SLOW_TICK_COOLDOWN_MS`, `SLOW_TICK_TOP_SYSTEMS` control
+  slow-tick warning thresholds/cooldown/top-system count.
 - `OFFLINE_CATCHUP` / `OFFLINE_MAX_HOURS` control closed-form evolution applied
   from elapsed wall-clock time after a restore (default 1 / 24 hours).
 

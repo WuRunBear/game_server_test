@@ -306,7 +306,8 @@ strings).
     worlds in multi-world); `POST /admin/save-all`; `GET /worlds/<id>/status`;
     `POST /worlds/<id>/admin/save`; `POST /admin/kick` and
     `POST /worlds/<id>/admin/kick` (`{sessionId?|participantKey?, worldId?,
-    reason?}` JSON body).
+    reason?}` JSON body); `GET /admin/audit` (recent audit entries, see
+    Observability and audit below).
   - `WorldServer.kickSession(sessionId, reason?)` /
     `kickParticipant(participantKey, reason?)` run `onLeave` once, drop queued
     commands/events, detach the session/connection, close with WebSocket code
@@ -315,6 +316,130 @@ strings).
     never logged.
   - Multi-world mode in `main.ts` now starts `OpsServer({ manager })` on the
     same `OPS_PORT`/`OPS_HOST`/`ADMIN_TOKEN` configuration.
+
+## Observability and audit
+
+### Per-system tick timing
+
+- `WorldServer.step()` measures monotonic-clock durations (in milliseconds) for
+  each game system and for the whole tick pipeline (advance tick, command
+  drain, systems, reconcile, sync, per-tick counters). The clock is
+  `WorldServerOptions.now` (default `performance.now`; injectable for
+  deterministic tests and accepted through `WorldHostOptions.server.now`).
+- Systems stay game-agnostic: the kernel only reads system function names
+  (`Function.name`); anonymous systems get a stable declaration-order name
+  `system-<index>` (`system-0`, `system-1`, ...). Duplicate names are
+  disambiguated with `#2`, `#3`, ... suffixes. No gameplay concepts are
+  involved.
+- Metrics are bounded scalar accumulators only (no per-tick history):
+  - per system: `lastMs`, `emaMs` (EMA factor `0.2`, first sample seeds the
+    EMA), `maxMs`, `totalMs`, `samples`, `errors` (throwing systems keep
+    running as before; the error is counted);
+  - total tick: `lastMs`, `emaMs`, `maxMs`, `ticks`, `slowTicks`,
+    `suppressedSlowTicks`, `slowTickMs`, `slowTickCooldownMs`.
+  Memory is O(number of systems) regardless of tick count.
+- Snapshot APIs:
+  - `WorldServer.getTickTiming()` / `getMetrics()` and getters
+    `systemTimings` / `tickTiming` (returns
+    `{tick, tickRate, systemTimings, tickTiming}`);
+  - `WorldHost.getMetrics()` / getter `metrics` plus `systemTimings` /
+    `tickTiming` getters (adds `worldId`, `gameId`).
+- `OpsServer` `/status` exposes the timing snapshot:
+  - single-world: top-level `systemTimings` array and `tickTiming` summary;
+  - multi-world: top-level `timings` object keyed by `worldId`, each value
+    `{systemTimings, tickTiming}` (existing `worlds` entries and
+    `/worlds/<id>/status` keep their existing shapes).
+- `OpsServer` `/metrics` adds timing samples (unlabeled single-world, labeled
+  with `world_id` multi-world):
+  - scalar: `pws_ticks_total` (counter), `pws_tick_ms`, `pws_tick_ema_ms`,
+    `pws_tick_max_ms`, `pws_slow_ticks_total` (counter),
+    `pws_slow_ticks_suppressed_total` (counter),
+    `pws_slow_tick_threshold_ms`;
+  - per-system (with `system` label; multi-world also `world_id`):
+    `pws_system_last_ms`, `pws_system_ema_ms`, `pws_system_max_ms`,
+    `pws_system_total_ms` (counter).
+  Non-finite values are formatted as `0`.
+- `TickMetrics` and `resolveSlowTickOptions` live in
+  `src/core/observability.ts` and are exported for direct use/tests.
+
+### Slow tick tracing
+
+- Options on `WorldServerOptions` and `WorldHostOptions` (host options win;
+  `WorldManager` entries forward them):
+  - `slowTickMs` — tick duration threshold in ms, default `50` (finite `> 0`);
+  - `slowTickCooldownMs` — minimum ms between slow-tick warnings, default
+    `5000` (finite `>= 0`; `0` warns on every slow tick);
+  - `slowTickTopSystems` — number of slowest systems attached to a warning,
+    default `5` (integer `>= 1`).
+- Environment fallbacks when the corresponding option is omitted:
+  `SLOW_TICK_MS`, `SLOW_TICK_COOLDOWN_MS`, `SLOW_TICK_TOP_SYSTEMS` (blank
+  uses the default; invalid values throw eagerly at server construction, so
+  startup fails fast). Because `WorldServer` resolves them at construction,
+  `.env` auto-loading in `src/main.ts` applies without extra wiring; host-level
+  options override env/server options.
+- When a tick's total duration exceeds `slowTickMs`, `slowTicks` increments.
+  If the cooldown elapsed (or no warning was emitted yet), a structured
+  warning is logged:
+  `logger.warn("slow tick", {worldId, tick, totalMs, thresholdMs, slowTicks,
+  suppressedSlowTicks, topSystems: [{name, ms}, ...]})`, where `topSystems`
+  holds up to `slowTickTopSystems` systems with positive duration, sorted
+  slowest first (ties keep declaration order). Slow ticks inside the cooldown
+  increment `suppressedSlowTicks` instead of logging, preventing log floods.
+
+### Structured audit log
+
+- `src/core/audit.ts` provides `AuditLog`: a bounded in-memory circular ring
+  (default capacity `200`, positive integer) of immutable entries with
+  monotonic ids and wall-clock `timestamp` (`now`, default `Date.now`).
+  API: `record(input)`, `recent(limit?)` (newest first, immutable entries),
+  `size`, `capacity`, `total` (ever recorded), plus `isAuditLogLike` /
+  `sanitizeAuditDetails`. `recent()` / `recent(limit)` retains at most
+  `capacity` entries; old entries are evicted from memory only.
+- Entry shape: `{id, timestamp, actor, action, outcome, target?, worldId?,
+  details?}` with `outcome` one of `success | failure | error`.
+- Every recorded entry is emitted to a structured logger with scope `audit`
+  (success -> `info`, failure -> `warn`, error -> `error`; message = action)
+  in addition to the optional `sink` callback. Emitting happens for every
+  entry even after ring eviction (durable structured log / custom sink),
+  while the in-memory view stays bounded.
+- Logging scopes: `createScopedLogger("audit", parent)` (in
+  `src/core/logger.ts`) reuses the parent logger's sink/level with scope
+  `audit`. `WorldServer`/`WorldHost`/`WorldManager` default to a scoped
+  `audit` logger built from their configured logger; `OpsServer` falls back to
+  `createScopedLogger("audit", options.logger)`. An explicit `AuditLog` can be
+  injected via `audit` on `WorldServerOptions`, `WorldHostOptions`,
+  `WorldManagerOptions`/`ManagedWorldEntry`, or `OpsServerOptions`.
+- Sharing: `WorldHost` exposes `auditLog`; `WorldManager` creates one shared
+  `auditLog` for its hosts and exposes it; `OpsServer` reuses the host/manager
+  audit log by default, so client auth events from `WorldServer` and ops
+  actions from `OpsServer` appear in the same recent audit list.
+- Redaction: `sanitizeAuditDetails` deep-copies details, replacing keys
+  matching token/password/passwd/secret/authorization/credential/cookie/api-key
+  with `"[redacted]"`, redacting `Bearer <...>` fragments inside strings, and
+  dropping unknown top-level fields. Size is capped (depth 5, 100 array/object
+  items, 2048-char strings); cycles become `"[circular]"`, non-finite numbers
+  become `null`. Callers still never pass tokens, passwords or Authorization
+  headers; stored audit records only include connection ids, participant/
+  account names, roles, request method/path, error codes and reasons.
+- Audited actions:
+  - `WorldServer`: `auth.success`, `auth.failure`, `auth.error`,
+    `session.join`, `session.reject` (protocol mismatch, duplicate online,
+    join failure), `connection.flood`;
+  - `OpsServer` admin mutations: `admin.save`, `admin.save-all`,
+    `admin.kick`, `admin.account.create`, `admin.account.rotate`,
+    `admin.account.disable`, `admin.account.enable`, `admin.account.delete`
+    (each with success/failure/error outcome and error code, never returned
+    tokens); failed admin authorization records `admin.auth` failure with
+    method/path and reason (`unauthorized` / `admin_disabled`), never the
+    Authorization header. Read-only status/account-list/audit GETs are not
+    audited.
+- Admin endpoint `GET /admin/audit?limit=N` (same `ADMIN_TOKEN` bearer auth as
+  other admin routes; `503 admin_disabled` when unset, `401 unauthorized` on
+  bad/missing token, `405` for non-GET before auth): `limit` must be a
+  positive integer (invalid -> `400 invalid_request`; otherwise sliced to the
+  retained count). Response (no-store JSON):
+  `{entries: AuditEntry[], capacity, size, total}` with newest entries first.
+  The route is global ops scope (not per-world prefixed).
 
 ## Multi-world hosting
 

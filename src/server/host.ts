@@ -12,7 +12,12 @@
  * Persistence failures never crash the tick loop; explicit saveNow()/stop()
  * reject so callers can react.
  */
-import { createLogger, type Logger } from "../core/logger.js";
+import { AuditLog, isAuditLogLike } from "../core/audit.js";
+import { createLogger, createScopedLogger, type Logger } from "../core/logger.js";
+import type {
+  SystemTimingSnapshot,
+  TickTimingSummary,
+} from "../core/observability.js";
 import {
   serializeWorld,
   validateSnapshot,
@@ -20,6 +25,15 @@ import {
 import type { WorldSnapshot, WorldStore } from "../persistence/types.js";
 import { FixedTicker } from "./ticker.js";
 import { WorldServer, type WorldServerOptions } from "./world-server.js";
+
+export interface WorldHostMetrics {
+  worldId: string;
+  gameId: string;
+  tick: number;
+  tickRate: number;
+  systemTimings: SystemTimingSnapshot[];
+  tickTiming: TickTimingSummary;
+}
 
 export interface WorldHostOptions {
   /** Server options; the snapshot is loaded by the host from the store. */
@@ -40,6 +54,14 @@ export interface WorldHostOptions {
    * tick loop or interrupt stepping/saving.
    */
   onAfterStep?: (server: WorldServer) => void;
+  /** Slow-tick warning threshold in ms; overrides server option/env (SLOW_TICK_MS, default 50). */
+  slowTickMs?: number;
+  /** Cooldown between slow-tick warnings in ms; overrides server option/env (default 5000). */
+  slowTickCooldownMs?: number;
+  /** Max slow systems included in a slow-tick warning; overrides server option/env (default 5). */
+  slowTickTopSystems?: number;
+  /** Optional shared audit log; defaults to server.audit or a bounded "audit"-scoped log. */
+  audit?: AuditLog;
   /**
    * Optional closed-form offline progress applied after a stored snapshot is
    * restored. Disabled by default; supplying an object enables it unless
@@ -98,6 +120,8 @@ export class WorldHost {
   readonly store?: WorldStore;
   readonly worldId: string;
   readonly gameId: string;
+  /** Shared structured audit log used by the server and (by default) OpsServer. */
+  readonly auditLog: AuditLog;
 
   private readonly logger: Logger;
   private readonly saveIntervalTicks: number;
@@ -118,6 +142,7 @@ export class WorldHost {
     this.store = options.store;
     this.worldId = options.server.worldId;
     this.gameId = server.game.id;
+    this.auditLog = server.auditLog;
     this.logger = logger;
     this.saveIntervalTicks = options.saveIntervalTicks ?? 0;
     this.saveOnStop = options.saveOnStop ?? true;
@@ -149,6 +174,12 @@ export class WorldHost {
         `WorldHost.create: onAfterStep must be a function, got ${String(options.onAfterStep)}`,
       );
     }
+    if (options.audit !== undefined && !isAuditLogLike(options.audit)) {
+      throw new Error("WorldHost.create: audit must be an AuditLog");
+    }
+    if (options.server.audit !== undefined && !isAuditLogLike(options.server.audit)) {
+      throw new Error("WorldHost.create: server.audit must be an AuditLog");
+    }
     const logger = options.logger ?? options.server.logger ?? createLogger("world-host");
     const worldId = options.server.worldId;
     const gameId = options.server.game?.id;
@@ -164,10 +195,22 @@ export class WorldHost {
       }
     }
 
+    const audit =
+      options.audit ??
+      options.server.audit ??
+      new AuditLog({ logger: createScopedLogger("audit", logger) });
     const server = new WorldServer({
       ...options.server,
       snapshot,
       logger,
+      audit,
+      ...(options.slowTickMs !== undefined ? { slowTickMs: options.slowTickMs } : {}),
+      ...(options.slowTickCooldownMs !== undefined
+        ? { slowTickCooldownMs: options.slowTickCooldownMs }
+        : {}),
+      ...(options.slowTickTopSystems !== undefined
+        ? { slowTickTopSystems: options.slowTickTopSystems }
+        : {}),
     });
 
     // Offline progress only applies when a stored snapshot was restored and
@@ -233,6 +276,31 @@ export class WorldHost {
   /** Number of successful snapshot writes initiated by this host. */
   get saves(): number {
     return this.saveCount;
+  }
+
+  /** Status/metrics snapshot including bounded system/tick timing fields. */
+  getMetrics(): WorldHostMetrics {
+    const metrics = this.server.getMetrics();
+    return {
+      worldId: this.worldId,
+      gameId: this.gameId,
+      tick: metrics.tick,
+      tickRate: metrics.tickRate,
+      systemTimings: metrics.systemTimings,
+      tickTiming: metrics.tickTiming,
+    };
+  }
+
+  get metrics(): WorldHostMetrics {
+    return this.getMetrics();
+  }
+
+  get systemTimings(): SystemTimingSnapshot[] {
+    return this.server.systemTimings;
+  }
+
+  get tickTiming(): TickTimingSummary {
+    return this.server.tickTiming;
   }
 
   /**

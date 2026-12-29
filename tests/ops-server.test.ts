@@ -215,6 +215,21 @@ describe("OpsServer", () => {
         "pws_saves_total",
         "pws_running",
         "pws_uptime_seconds",
+        "pws_ticks_total",
+        "pws_tick_ms",
+        "pws_tick_ema_ms",
+        "pws_tick_max_ms",
+        "pws_slow_ticks_total",
+        "pws_slow_ticks_suppressed_total",
+        "pws_slow_tick_threshold_ms",
+        'pws_system_last_ms{system="movementSystem"}',
+        'pws_system_ema_ms{system="movementSystem"}',
+        'pws_system_max_ms{system="movementSystem"}',
+        'pws_system_total_ms{system="movementSystem"}',
+        'pws_system_last_ms{system="collectSystem"}',
+        'pws_system_ema_ms{system="collectSystem"}',
+        'pws_system_max_ms{system="collectSystem"}',
+        'pws_system_total_ms{system="collectSystem"}',
       ]),
     );
     expect(metrics.get("pws_tick")).toBe(0);
@@ -224,6 +239,10 @@ describe("OpsServer", () => {
     expect(metrics.get("pws_connections")).toBe(0);
     expect(metrics.get("pws_saves_total")).toBe(0);
     expect(metrics.get("pws_running")).toBe(0);
+    expect(metrics.get("pws_ticks_total")).toBe(0);
+    expect(metrics.get("pws_tick_ms")).toBe(0);
+    expect(metrics.get("pws_slow_tick_threshold_ms")).toBe(50);
+    expect(metrics.get('pws_system_last_ms{system="movementSystem"}')).toBe(0);
     const uptime = metrics.get("pws_uptime_seconds");
     expect(uptime).toBeDefined();
     expect(Number.isInteger(uptime)).toBe(true);
@@ -238,7 +257,9 @@ describe("OpsServer", () => {
     expect(updated.get("pws_sessions")).toBe(1);
     expect(updated.get("pws_connections")).toBe(1);
     expect(updated.get("pws_saves_total")).toBe(1);
+    expect(updated.get("pws_ticks_total")).toBe(1);
     expect(updated.get("pws_entities")).toBe(host.server.world.entityCount());
+    expect(updated.get('pws_system_last_ms{system="movementSystem"}')).toBeGreaterThanOrEqual(0);
 
     host.start();
     const running = parseMetrics(await (await fetch(`${base}/metrics`)).text());

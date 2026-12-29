@@ -15,6 +15,7 @@
  * - GET  /worlds/<id>/status           Per-world detailed status (Bearer auth)
  * - POST /worlds/<id>/admin/save       Flush one world's snapshot (Bearer auth)
  * - POST /worlds/<id>/admin/kick       Kick a session in one world (Bearer auth)
+ * - GET  /admin/audit                  Recent structured audit entries (Bearer auth)
  *
  * Admin account endpoints (when an AccountService is configured):
  * - GET    /admin/accounts             List public accounts (never token hashes)
@@ -31,7 +32,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { createLogger, type Logger } from "../core/logger.js";
+import { AuditLog, isAuditLogLike, type AuditInput } from "../core/audit.js";
+import { createLogger, createScopedLogger, type Logger } from "../core/logger.js";
+import type {
+  SystemTimingSnapshot,
+  TickTimingSummary,
+} from "../core/observability.js";
 import {
   AccountExistsError,
   AccountNotFoundError,
@@ -40,6 +46,11 @@ import {
 } from "./accounts.js";
 import type { WorldHost } from "./host.js";
 import type { ManagedWorldStatus, WorldManager } from "./world-manager.js";
+
+interface HostTimingSnapshot {
+  systemTimings: SystemTimingSnapshot[];
+  tickTiming: TickTimingSummary;
+}
 
 export interface OpsServerOptions {
   /** Single-world host. Exactly one of host or manager is required. */
@@ -54,6 +65,12 @@ export interface OpsServerOptions {
   adminToken?: string;
   /** Optional account service enabling /admin/accounts management endpoints. */
   accounts?: AccountService;
+  /**
+   * Optional shared structured audit log. Defaults to the host/manager audit
+   * log when available, otherwise a bounded "audit"-scoped log on OpsServer's
+   * logger.
+   */
+  audit?: AuditLog;
   logger?: Logger;
   /** Optional uptime baseline (epoch ms); defaults to the time start() completes. */
   startedAt?: number;
@@ -206,6 +223,7 @@ type RouteMatch =
   | { name: "worldStatus"; method: "GET"; admin: true; worldId: string }
   | { name: "worldSave"; method: "POST"; admin: true; worldId: string }
   | { name: "worldKick"; method: "POST"; admin: true; worldId: string }
+  | { name: "audit"; method: "GET"; admin: true }
   | { name: "accounts"; methods: readonly ["GET", "POST"]; admin: true }
   | { name: "accountDelete"; method: "DELETE"; admin: true; accountName: string }
   | { name: "accountRotate"; method: "POST"; admin: true; accountName: string }
@@ -237,6 +255,8 @@ function matchRoute(segments: readonly string[]): RouteMatch | null {
         return { name: "adminKick", method: "POST", admin: true, worldId: undefined };
       case "accounts":
         return { name: "accounts", methods: ["GET", "POST"], admin: true };
+      case "audit":
+        return { name: "audit", method: "GET", admin: true };
       default:
         return null;
     }
@@ -345,6 +365,14 @@ function detailedWorldStatus(host: WorldHost): Record<string, unknown> {
   };
 }
 
+function hostTimingSnapshot(host: WorldHost): HostTimingSnapshot {
+  const metrics = host.getMetrics();
+  return {
+    systemTimings: metrics.systemTimings,
+    tickTiming: metrics.tickTiming,
+  };
+}
+
 export class OpsServer {
   private readonly host: WorldHost | undefined;
   private readonly manager: WorldManager | undefined;
@@ -352,6 +380,7 @@ export class OpsServer {
   private readonly bindHost: string;
   private readonly adminToken: string | undefined;
   private readonly accounts: AccountService | undefined;
+  private readonly audit: AuditLog;
   private readonly logger: Logger;
   private readonly configuredStartedAt: number | undefined;
 
@@ -425,6 +454,9 @@ export class OpsServer {
     ) {
       throw new Error("OpsServer: startedAt must be a finite number when provided");
     }
+    if (options.audit !== undefined && !isAuditLogLike(options.audit)) {
+      throw new Error("OpsServer: audit must be an AuditLog when provided");
+    }
 
     this.host = options.host;
     this.manager = options.manager;
@@ -436,6 +468,17 @@ export class OpsServer {
         : undefined;
     this.accounts = options.accounts;
     this.logger = options.logger ?? createLogger("ops-server");
+    const hostAudit = options.host?.auditLog;
+    const managerAudit = options.manager?.auditLog;
+    if (options.audit !== undefined) {
+      this.audit = options.audit;
+    } else if (isAuditLogLike(hostAudit)) {
+      this.audit = hostAudit;
+    } else if (isAuditLogLike(managerAudit)) {
+      this.audit = managerAudit;
+    } else {
+      this.audit = new AuditLog({ logger: createScopedLogger("audit", this.logger) });
+    }
     this.configuredStartedAt = options.startedAt;
   }
 
@@ -608,9 +651,11 @@ export class OpsServer {
     const rawBody = bodyResult.body;
 
     let pathname: string;
+    let searchParams: URLSearchParams;
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
       pathname = url.pathname;
+      searchParams = url.searchParams;
     } catch {
       sendJson(res, 400, { error: "bad_request" });
       return;
@@ -634,7 +679,7 @@ export class OpsServer {
       sendJson(res, 405, { error: "method_not_allowed" }, { Allow: allowedMethods.join(", ") });
       return;
     }
-    if (route.admin && !this.authorizeAdmin(req, res)) return;
+    if (route.admin && !this.authorizeAdmin(req, res, pathname)) return;
 
     switch (route.name) {
       case "health":
@@ -651,6 +696,9 @@ export class OpsServer {
         return;
       case "status":
         this.handleStatus(res);
+        return;
+      case "audit":
+        this.handleAudit(res, searchParams);
         return;
       case "adminSave":
         await this.handleManualSave(res);
@@ -765,15 +813,21 @@ export class OpsServer {
     const startedAt = this.startedAtMs ?? Date.now();
     const uptimeMs = Math.max(0, Date.now() - startedAt);
     if (this.manager !== undefined) {
+      const timings: Record<string, HostTimingSnapshot> = {};
+      for (const host of this.manager.list()) {
+        timings[host.worldId] = hostTimingSnapshot(host);
+      }
       sendJson(res, 200, {
         multiWorld: true,
         startedAt,
         uptimeMs,
         worlds: this.manager.list().map(detailedWorldStatus),
+        timings,
       });
       return;
     }
     const host = this.host!;
+    const timing = hostTimingSnapshot(host);
     sendJson(res, 200, {
       worldId: host.worldId,
       gameId: host.gameId,
@@ -786,6 +840,8 @@ export class OpsServer {
       entities: host.server.world.entityCount(),
       connections: host.server.connectionCount,
       sessions: summarizeSessions(host),
+      systemTimings: timing.systemTimings,
+      tickTiming: timing.tickTiming,
     });
   }
 
@@ -798,16 +854,78 @@ export class OpsServer {
     sendJson(res, 200, detailedWorldStatus(host));
   }
 
-  private authorizeAdmin(req: IncomingMessage, res: ServerResponse): boolean {
+  private authorizeAdmin(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
     if (this.adminToken === undefined) {
+      this.recordAudit({
+        actor: "anonymous",
+        action: "admin.auth",
+        outcome: "failure",
+        details: { method: req.method ?? "", path: pathname, reason: "admin_disabled" },
+      });
       sendJson(res, 503, { error: "admin_disabled" });
       return false;
     }
     if (!this.isAuthorized(req.headers.authorization, this.adminToken)) {
+      this.recordAudit({
+        actor: "anonymous",
+        action: "admin.auth",
+        outcome: "failure",
+        details: { method: req.method ?? "", path: pathname, reason: "unauthorized" },
+      });
       sendJson(res, 401, { error: "unauthorized" }, { "WWW-Authenticate": "Bearer" });
       return false;
     }
     return true;
+  }
+
+  private recordAudit(input: AuditInput): void {
+    try {
+      this.audit.record(input);
+    } catch (error) {
+      this.logger.error("audit record failed", {
+        action: input.action,
+        error: describeError(error),
+      });
+    }
+  }
+
+  private handleAudit(res: ServerResponse, searchParams: URLSearchParams): void {
+    const rawLimit = searchParams.get("limit");
+    let limit: number | undefined;
+    if (rawLimit !== null) {
+      if (!/^[1-9][0-9]*$/.test(rawLimit)) {
+        sendJson(res, 400, {
+          error: "invalid_request",
+          message: "limit must be a positive integer",
+        });
+        return;
+      }
+      const parsed = Number(rawLimit);
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        sendJson(res, 400, {
+          error: "invalid_request",
+          message: "limit must be a positive integer",
+        });
+        return;
+      }
+      limit = parsed;
+    }
+    let entries;
+    try {
+      entries = limit === undefined ? this.audit.recent() : this.audit.recent(limit);
+    } catch {
+      sendJson(res, 400, {
+        error: "invalid_request",
+        message: "limit must be a positive integer",
+      });
+      return;
+    }
+    sendJson(res, 200, {
+      entries,
+      capacity: this.audit.capacity,
+      size: this.audit.size,
+      total: this.audit.total,
+    });
   }
 
   private isAuthorized(header: string | string[] | undefined, expectedToken: string): boolean {
@@ -826,7 +944,7 @@ export class OpsServer {
 
   private async handleManualSave(res: ServerResponse): Promise<void> {
     if (this.manager !== undefined) {
-      await this.saveAllWorlds(res);
+      await this.saveAllWorlds(res, "admin.save");
       return;
     }
     const host = this.host!;
@@ -838,9 +956,29 @@ export class OpsServer {
         worldId: host.worldId,
         error: describeError(err),
       });
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.save",
+        outcome: "error",
+        worldId: host.worldId,
+        target: host.worldId,
+        details: { error: "save_failed" },
+      });
       sendJson(res, 500, { ok: false, error: "save_failed", message });
       return;
     }
+    this.recordAudit({
+      actor: "admin",
+      action: "admin.save",
+      outcome: "success",
+      worldId: host.worldId,
+      target: host.worldId,
+      details: {
+        persisted: host.store !== undefined,
+        tick: host.tick,
+        saves: host.saves,
+      },
+    });
     sendJson(res, 200, {
       ok: true,
       persisted: host.store !== undefined,
@@ -851,7 +989,7 @@ export class OpsServer {
 
   private async handleSaveAll(res: ServerResponse): Promise<void> {
     if (this.manager !== undefined) {
-      await this.saveAllWorlds(res);
+      await this.saveAllWorlds(res, "admin.save-all");
       return;
     }
     const host = this.host!;
@@ -863,9 +1001,33 @@ export class OpsServer {
         worldId: host.worldId,
         error: describeError(err),
       });
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.save-all",
+        outcome: "error",
+        worldId: host.worldId,
+        target: host.worldId,
+        details: { error: "save_failed" },
+      });
       sendJson(res, 500, { ok: false, error: "save_failed", message });
       return;
     }
+    this.recordAudit({
+      actor: "admin",
+      action: "admin.save-all",
+      outcome: "success",
+      worldId: host.worldId,
+      target: host.worldId,
+      details: {
+        worlds: [
+          {
+            worldId: host.worldId,
+            tick: host.tick,
+            saves: host.saves,
+          },
+        ],
+      },
+    });
     sendJson(res, 200, {
       ok: true,
       multiWorld: false,
@@ -879,7 +1041,7 @@ export class OpsServer {
     });
   }
 
-  private async saveAllWorlds(res: ServerResponse): Promise<void> {
+  private async saveAllWorlds(res: ServerResponse, action: string): Promise<void> {
     const manager = this.manager!;
     try {
       await manager.saveAll();
@@ -889,23 +1051,44 @@ export class OpsServer {
         multiWorld: true,
         error: describeError(err),
       });
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "error",
+        details: { multiWorld: true, error: "save_failed" },
+      });
       sendJson(res, 500, { ok: false, error: "save_failed", message });
       return;
     }
+    const worlds = manager.list().map((host) => ({
+      worldId: host.worldId,
+      tick: host.tick,
+      saves: host.saves,
+    }));
+    this.recordAudit({
+      actor: "admin",
+      action,
+      outcome: "success",
+      details: { multiWorld: true, worlds },
+    });
     sendJson(res, 200, {
       ok: true,
       multiWorld: true,
-      worlds: manager.list().map((host) => ({
-        worldId: host.worldId,
-        tick: host.tick,
-        saves: host.saves,
-      })),
+      worlds,
     });
   }
 
   private async handleWorldSave(res: ServerResponse, worldId: string): Promise<void> {
     const host = this.resolveHost(worldId);
     if (host === undefined) {
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.save",
+        outcome: "failure",
+        worldId,
+        target: worldId,
+        details: { error: "unknown_world" },
+      });
       sendJson(res, 404, { error: "unknown_world" });
       return;
     }
@@ -917,9 +1100,29 @@ export class OpsServer {
         worldId: host.worldId,
         error: describeError(err),
       });
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.save",
+        outcome: "error",
+        worldId: host.worldId,
+        target: host.worldId,
+        details: { error: "save_failed" },
+      });
       sendJson(res, 500, { ok: false, error: "save_failed", message });
       return;
     }
+    this.recordAudit({
+      actor: "admin",
+      action: "admin.save",
+      outcome: "success",
+      worldId: host.worldId,
+      target: host.worldId,
+      details: {
+        persisted: host.store !== undefined,
+        tick: host.tick,
+        saves: host.saves,
+      },
+    });
     sendJson(res, 200, {
       ok: true,
       persisted: host.store !== undefined,
@@ -933,15 +1136,26 @@ export class OpsServer {
     rawBody: Buffer,
     pathWorldId: string | undefined,
   ): void {
+    const fail = (status: number, error: string, extra?: Record<string, unknown>): void => {
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.kick",
+        outcome: "failure",
+        ...(pathWorldId !== undefined ? { worldId: pathWorldId } : {}),
+        details: { error, ...(extra ?? {}) },
+      });
+      sendJson(res, status, { error });
+    };
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawBody.toString(UTF8));
     } catch {
-      sendJson(res, 400, { error: "invalid_json" });
+      fail(400, "invalid_json");
       return;
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      sendJson(res, 400, { error: "invalid_json" });
+      fail(400, "invalid_json");
       return;
     }
     const body = parsed as Record<string, unknown>;
@@ -949,7 +1163,7 @@ export class OpsServer {
     let sessionId: string | undefined;
     if (body.sessionId !== undefined) {
       if (typeof body.sessionId !== "string" || body.sessionId.length === 0) {
-        sendJson(res, 400, { error: "invalid_request" });
+        fail(400, "invalid_request");
         return;
       }
       sessionId = body.sessionId;
@@ -957,19 +1171,19 @@ export class OpsServer {
     let participantKey: string | undefined;
     if (body.participantKey !== undefined) {
       if (typeof body.participantKey !== "string" || body.participantKey.length === 0) {
-        sendJson(res, 400, { error: "invalid_request" });
+        fail(400, "invalid_request");
         return;
       }
       participantKey = body.participantKey;
     }
     if (sessionId === undefined && participantKey === undefined) {
-      sendJson(res, 400, { error: "invalid_request" });
+      fail(400, "invalid_request");
       return;
     }
     let reason: string | undefined;
     if (body.reason !== undefined) {
       if (typeof body.reason !== "string" || body.reason.length > MAX_KICK_REASON_LENGTH) {
-        sendJson(res, 400, { error: "invalid_request" });
+        fail(400, "invalid_request");
         return;
       }
       reason = body.reason;
@@ -979,9 +1193,9 @@ export class OpsServer {
     if (body.worldId !== undefined) {
       if (typeof body.worldId !== "string") {
         if (this.manager !== undefined) {
-          sendJson(res, 400, { error: "unknown_world" });
+          fail(400, "unknown_world");
         } else {
-          sendJson(res, 400, { error: "invalid_request" });
+          fail(400, "invalid_request");
         }
         return;
       }
@@ -991,26 +1205,26 @@ export class OpsServer {
     let host: WorldHost | undefined;
     if (pathWorldId !== undefined) {
       if (requestedWorldId !== undefined && requestedWorldId !== pathWorldId) {
-        sendJson(res, 404, { error: "unknown_world" });
+        fail(404, "unknown_world", { requestedWorldId });
         return;
       }
       host = this.resolveHost(pathWorldId);
     } else if (this.manager !== undefined) {
       if (requestedWorldId === undefined || requestedWorldId.length === 0) {
-        sendJson(res, 400, { error: "unknown_world" });
+        fail(400, "unknown_world");
         return;
       }
       host = this.manager.get(requestedWorldId);
     } else {
       const singleHost = this.host!;
       if (requestedWorldId !== undefined && requestedWorldId !== singleHost.worldId) {
-        sendJson(res, 404, { error: "unknown_world" });
+        fail(404, "unknown_world", { requestedWorldId });
         return;
       }
       host = singleHost;
     }
     if (host === undefined) {
-      sendJson(res, 404, { error: "unknown_world" });
+      fail(404, "unknown_world", requestedWorldId !== undefined ? { requestedWorldId } : undefined);
       return;
     }
 
@@ -1020,7 +1234,10 @@ export class OpsServer {
         ? sessions.find((session) => session.participantKey === participantKey)
         : sessions.find((session) => session.sessionId === sessionId);
     if (target === undefined) {
-      sendJson(res, 404, { error: "session_not_found" });
+      fail(404, "session_not_found", {
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        ...(participantKey !== undefined ? { participantKey } : {}),
+      });
       return;
     }
 
@@ -1029,9 +1246,26 @@ export class OpsServer {
         ? host.server.kickParticipant(participantKey, reason)
         : host.server.kickSession(sessionId!, reason);
     if (!kicked) {
-      sendJson(res, 404, { error: "session_not_found" });
+      fail(404, "session_not_found", {
+        worldId: host.worldId,
+        sessionId: target.sessionId,
+        participantKey: target.participantKey,
+      });
       return;
     }
+    this.recordAudit({
+      actor: "admin",
+      action: "admin.kick",
+      outcome: "success",
+      worldId: host.worldId,
+      target: target.participantKey,
+      details: {
+        worldId: host.worldId,
+        sessionId: target.sessionId,
+        participantKey: target.participantKey,
+        ...(reason !== undefined ? { reason } : {}),
+      },
+    });
     sendJson(res, 200, {
       ok: true,
       worldId: host.worldId,
@@ -1041,8 +1275,19 @@ export class OpsServer {
     });
   }
 
-  private requireAccounts(res: ServerResponse): AccountService | undefined {
+  private requireAccounts(
+    res: ServerResponse,
+    auditAction?: string,
+  ): AccountService | undefined {
     if (this.accounts === undefined) {
+      if (auditAction !== undefined) {
+        this.recordAudit({
+          actor: "admin",
+          action: auditAction,
+          outcome: "failure",
+          details: { error: "accounts_disabled" },
+        });
+      }
       sendJson(res, 503, { error: "accounts_disabled" });
       return undefined;
     }
@@ -1061,6 +1306,16 @@ export class OpsServer {
       ...(accountName !== undefined ? { account: accountName } : {}),
       error: describeError(err),
     });
+    this.recordAudit({
+      actor: "admin",
+      action: `admin.account.${action}`,
+      outcome: "error",
+      ...(accountName !== undefined ? { target: accountName } : {}),
+      details: {
+        error: "persistence_failed",
+        ...(accountName !== undefined ? { account: accountName } : {}),
+      },
+    });
     sendJson(res, 500, { error: "persistence_failed", message });
   }
 
@@ -1071,28 +1326,54 @@ export class OpsServer {
   }
 
   private async handleAccountCreate(res: ServerResponse, rawBody: Buffer): Promise<void> {
-    const accounts = this.requireAccounts(res);
+    const action = "admin.account.create";
+    const accounts = this.requireAccounts(res, action);
     if (accounts === undefined) return;
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawBody.toString(UTF8));
     } catch {
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "failure",
+        details: { error: "invalid_json" },
+      });
       sendJson(res, 400, { error: "invalid_json" });
       return;
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "failure",
+        details: { error: "invalid_request" },
+      });
       sendJson(res, 400, { error: "invalid_request", message: "body must be a JSON object" });
       return;
     }
     const body = parsed as Record<string, unknown>;
     if (typeof body.name !== "string") {
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "failure",
+        details: { error: "invalid_request" },
+      });
       sendJson(res, 400, { error: "invalid_request", message: "name must be a string" });
       return;
     }
     let roles: string[] | undefined;
     if (body.roles !== undefined) {
       if (!Array.isArray(body.roles) || !body.roles.every((role) => typeof role === "string")) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: body.name,
+          details: { error: "invalid_request", account: body.name },
+        });
         sendJson(res, 400, {
           error: "invalid_request",
           message: "roles must be an array of strings",
@@ -1104,13 +1385,38 @@ export class OpsServer {
 
     try {
       const created = await accounts.createAccount(body.name, roles);
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "success",
+        target: created.account.name,
+        details: {
+          account: created.account.name,
+          roles: created.account.roles,
+          disabled: created.account.disabled,
+        },
+      });
       sendJson(res, 201, { account: created.account, token: created.token });
     } catch (err) {
       if (err instanceof AccountExistsError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: body.name,
+          details: { error: "account_exists", account: body.name },
+        });
         sendJson(res, 409, { error: "account_exists" });
         return;
       }
       if (err instanceof AccountValidationError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: body.name,
+          details: { error: "invalid_request", account: body.name },
+        });
         sendJson(res, 400, { error: "invalid_request", message: err.message });
         return;
       }
@@ -1119,17 +1425,39 @@ export class OpsServer {
   }
 
   private async handleAccountRotate(res: ServerResponse, accountName: string): Promise<void> {
-    const accounts = this.requireAccounts(res);
+    const action = "admin.account.rotate";
+    const accounts = this.requireAccounts(res, action);
     if (accounts === undefined) return;
     try {
       const rotated = await accounts.rotateToken(accountName);
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "success",
+        target: rotated.account.name,
+        details: { account: rotated.account.name, roles: rotated.account.roles },
+      });
       sendJson(res, 200, { account: rotated.account, token: rotated.token });
     } catch (err) {
       if (err instanceof AccountNotFoundError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: accountName,
+          details: { error: "account_not_found", account: accountName },
+        });
         sendJson(res, 404, { error: "account_not_found" });
         return;
       }
       if (err instanceof AccountValidationError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: accountName,
+          details: { error: "invalid_request", account: accountName },
+        });
         sendJson(res, 400, { error: "invalid_request", message: err.message });
         return;
       }
@@ -1142,17 +1470,39 @@ export class OpsServer {
     accountName: string,
     disabled: boolean,
   ): Promise<void> {
-    const accounts = this.requireAccounts(res);
+    const action = disabled ? "admin.account.disable" : "admin.account.enable";
+    const accounts = this.requireAccounts(res, action);
     if (accounts === undefined) return;
     try {
       const account = await accounts.setDisabled(accountName, disabled);
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "success",
+        target: account.name,
+        details: { account: account.name, disabled: account.disabled, roles: account.roles },
+      });
       sendJson(res, 200, { account });
     } catch (err) {
       if (err instanceof AccountNotFoundError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: accountName,
+          details: { error: "account_not_found", account: accountName },
+        });
         sendJson(res, 404, { error: "account_not_found" });
         return;
       }
       if (err instanceof AccountValidationError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: accountName,
+          details: { error: "invalid_request", account: accountName },
+        });
         sendJson(res, 400, { error: "invalid_request", message: err.message });
         return;
       }
@@ -1166,17 +1516,39 @@ export class OpsServer {
   }
 
   private async handleAccountDelete(res: ServerResponse, accountName: string): Promise<void> {
-    const accounts = this.requireAccounts(res);
+    const action = "admin.account.delete";
+    const accounts = this.requireAccounts(res, action);
     if (accounts === undefined) return;
     try {
       const deleted = await accounts.deleteAccount(accountName);
       if (!deleted) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: accountName,
+          details: { error: "account_not_found", account: accountName },
+        });
         sendJson(res, 404, { error: "account_not_found" });
         return;
       }
+      this.recordAudit({
+        actor: "admin",
+        action,
+        outcome: "success",
+        target: accountName,
+        details: { account: accountName, deleted: true },
+      });
       sendJson(res, 200, { ok: true, deleted: true });
     } catch (err) {
       if (err instanceof AccountValidationError) {
+        this.recordAudit({
+          actor: "admin",
+          action,
+          outcome: "failure",
+          target: accountName,
+          details: { error: "invalid_request", account: accountName },
+        });
         sendJson(res, 400, { error: "invalid_request", message: err.message });
         return;
       }
@@ -1194,6 +1566,8 @@ export class OpsServer {
 
   private renderSingleWorldMetrics(uptimeSeconds: number): string {
     const host = this.host!;
+    const timing = host.getMetrics();
+    const tickTiming = timing.tickTiming;
     const metrics: Array<readonly [name: string, type: string, help: string, value: number]> = [
       ["pws_tick", "gauge", "Current world tick.", host.tick],
       ["pws_tick_rate", "gauge", "Configured simulation tick rate in Hz.", host.server.tickRate],
@@ -1203,6 +1577,13 @@ export class OpsServer {
       ["pws_saves_total", "counter", "Successful snapshot saves initiated by the host.", host.saves],
       ["pws_running", "gauge", "Whether the world host ticker is running (1 or 0).", host.running ? 1 : 0],
       ["pws_uptime_seconds", "gauge", "Ops server uptime in seconds.", uptimeSeconds],
+      ["pws_ticks_total", "counter", "Number of measured simulation ticks.", tickTiming.ticks],
+      ["pws_tick_ms", "gauge", "Duration of the last simulation tick in milliseconds.", tickTiming.lastMs],
+      ["pws_tick_ema_ms", "gauge", "Exponentially weighted moving average tick duration in milliseconds.", tickTiming.emaMs],
+      ["pws_tick_max_ms", "gauge", "Maximum observed simulation tick duration in milliseconds.", tickTiming.maxMs],
+      ["pws_slow_ticks_total", "counter", "Number of ticks exceeding the slow tick threshold.", tickTiming.slowTicks],
+      ["pws_slow_ticks_suppressed_total", "counter", "Number of slow ticks whose warning was throttled by the cooldown.", tickTiming.suppressedSlowTicks],
+      ["pws_slow_tick_threshold_ms", "gauge", "Configured slow tick threshold in milliseconds.", tickTiming.slowTickMs],
     ];
 
     const lines: string[] = [];
@@ -1211,12 +1592,57 @@ export class OpsServer {
       lines.push(`# TYPE ${name} ${type}`);
       lines.push(`${name} ${formatMetricValue(value)}`);
     }
+    const systemMetrics: Array<{
+      name: string;
+      type: string;
+      help: string;
+      value: (system: SystemTimingSnapshot) => number;
+    }> = [
+      {
+        name: "pws_system_last_ms",
+        type: "gauge",
+        help: "Duration of the last tick per system in milliseconds.",
+        value: (system) => system.lastMs,
+      },
+      {
+        name: "pws_system_ema_ms",
+        type: "gauge",
+        help: "Exponentially weighted moving average tick duration per system in milliseconds.",
+        value: (system) => system.emaMs,
+      },
+      {
+        name: "pws_system_max_ms",
+        type: "gauge",
+        help: "Maximum observed tick duration per system in milliseconds.",
+        value: (system) => system.maxMs,
+      },
+      {
+        name: "pws_system_total_ms",
+        type: "counter",
+        help: "Cumulative tick time per system in milliseconds.",
+        value: (system) => system.totalMs,
+      },
+    ];
+    for (const metric of systemMetrics) {
+      lines.push(`# HELP ${metric.name} ${metric.help}`);
+      lines.push(`# TYPE ${metric.name} ${metric.type}`);
+      for (const system of timing.systemTimings) {
+        lines.push(
+          `${metric.name}{${formatMetricLabels([["system", system.name]])}} ${formatMetricValue(metric.value(system))}`,
+        );
+      }
+    }
     return `${lines.join("\n")}\n`;
   }
 
   private renderMultiWorldMetrics(uptimeSeconds: number): string {
     const statuses = this.manager!.status();
     const lines: string[] = [];
+    const timingsByWorld = new Map<string, HostTimingSnapshot | undefined>();
+    for (const status of statuses) {
+      const host = this.manager!.get(status.worldId);
+      timingsByWorld.set(status.worldId, host === undefined ? undefined : hostTimingSnapshot(host));
+    }
     const perWorldMetric = (
       name: string,
       type: string,
@@ -1285,6 +1711,103 @@ export class OpsServer {
       (status) => (status.running ? 1 : 0),
       false,
     );
+    perWorldMetric(
+      "pws_ticks_total",
+      "counter",
+      "Number of measured simulation ticks.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.ticks ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_tick_ms",
+      "gauge",
+      "Duration of the last simulation tick in milliseconds.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.lastMs ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_tick_ema_ms",
+      "gauge",
+      "Exponentially weighted moving average tick duration in milliseconds.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.emaMs ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_tick_max_ms",
+      "gauge",
+      "Maximum observed simulation tick duration in milliseconds.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.maxMs ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_slow_ticks_total",
+      "counter",
+      "Number of ticks exceeding the slow tick threshold.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.slowTicks ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_slow_ticks_suppressed_total",
+      "counter",
+      "Number of slow ticks whose warning was throttled by the cooldown.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.suppressedSlowTicks ?? 0,
+      false,
+    );
+    perWorldMetric(
+      "pws_slow_tick_threshold_ms",
+      "gauge",
+      "Configured slow tick threshold in milliseconds.",
+      (status) => timingsByWorld.get(status.worldId)?.tickTiming.slowTickMs ?? 0,
+      false,
+    );
+
+    const systemMetrics: Array<{
+      name: string;
+      type: string;
+      help: string;
+      value: (system: SystemTimingSnapshot) => number;
+    }> = [
+      {
+        name: "pws_system_last_ms",
+        type: "gauge",
+        help: "Duration of the last tick per system in milliseconds.",
+        value: (system) => system.lastMs,
+      },
+      {
+        name: "pws_system_ema_ms",
+        type: "gauge",
+        help: "Exponentially weighted moving average tick duration per system in milliseconds.",
+        value: (system) => system.emaMs,
+      },
+      {
+        name: "pws_system_max_ms",
+        type: "gauge",
+        help: "Maximum observed tick duration per system in milliseconds.",
+        value: (system) => system.maxMs,
+      },
+      {
+        name: "pws_system_total_ms",
+        type: "counter",
+        help: "Cumulative tick time per system in milliseconds.",
+        value: (system) => system.totalMs,
+      },
+    ];
+    for (const metric of systemMetrics) {
+      lines.push(`# HELP ${metric.name} ${metric.help}`);
+      lines.push(`# TYPE ${metric.name} ${metric.type}`);
+      for (const status of statuses) {
+        const timing = timingsByWorld.get(status.worldId);
+        if (timing === undefined) continue;
+        for (const system of timing.systemTimings) {
+          lines.push(
+            `${metric.name}{${formatMetricLabels([
+              ["world_id", status.worldId],
+              ["system", system.name],
+            ])}} ${formatMetricValue(metric.value(system))}`,
+          );
+        }
+      }
+    }
 
     lines.push("# HELP pws_uptime_seconds Ops server uptime in seconds.");
     lines.push("# TYPE pws_uptime_seconds gauge");

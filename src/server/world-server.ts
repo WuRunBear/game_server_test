@@ -8,8 +8,17 @@
  * The server only exchanges raw JSON text frames with ClientConnection
  * implementations; it has no dependency on WebSockets, timers or the network.
  */
+import { AuditLog, isAuditLogLike, type AuditInput } from "../core/audit.js";
 import type { ComponentType } from "../core/component.js";
-import { createLogger, type Logger } from "../core/logger.js";
+import { createLogger, createScopedLogger, type Logger } from "../core/logger.js";
+import {
+  TickMetrics,
+  resolveSlowTickOptions,
+  resolveSystemNames,
+  type SystemTimingSnapshot,
+  type TickTimingSnapshot,
+  type TickTimingSummary,
+} from "../core/observability.js";
 import type { EntityId } from "../core/types.js";
 import { World } from "../core/world.js";
 import type {
@@ -17,6 +26,7 @@ import type {
   GameContext,
   GameDefinition,
   SessionInfo,
+  System,
 } from "../game/definition.js";
 import {
   DEFAULT_MAX_MESSAGE_BYTES,
@@ -62,6 +72,28 @@ export interface WorldServerOptions {
   snapshot?: WorldSnapshot | null;
   /** Optional hello authenticator. When omitted, hello.token is ignored. */
   authenticate?: Authenticator;
+  /** Monotonic clock in milliseconds for tick timing (default performance.now). */
+  now?: () => number;
+  /** Slow-tick warning threshold in ms; defaults to SLOW_TICK_MS or 50. */
+  slowTickMs?: number;
+  /** Cooldown between slow-tick warnings in ms; defaults to SLOW_TICK_COOLDOWN_MS or 5000. */
+  slowTickCooldownMs?: number;
+  /** Max slow systems included in a slow-tick warning; defaults to SLOW_TICK_TOP_SYSTEMS or 5. */
+  slowTickTopSystems?: number;
+  /** Optional shared structured audit log sink. */
+  audit?: AuditLog;
+}
+
+export interface WorldServerMetrics {
+  tick: number;
+  tickRate: number;
+  systemTimings: SystemTimingSnapshot[];
+  tickTiming: TickTimingSummary;
+}
+
+interface SystemRunner {
+  readonly name: string;
+  readonly run: System;
 }
 
 interface ConnectionState {
@@ -137,6 +169,8 @@ class SessionState {
 export class WorldServer {
   readonly world: World;
   readonly game: GameDefinition;
+  /** Shared structured audit log (bounded in-memory ring + logger scope "audit"). */
+  readonly auditLog: AuditLog;
 
   private readonly logger: Logger;
   private readonly worldIdValue: string;
@@ -146,6 +180,11 @@ export class WorldServer {
   private readonly maxMessagesPerTick: number;
   private readonly maxMessageBytes: number;
   private readonly authenticate: Authenticator | undefined;
+  private readonly nowFn: () => number;
+  private readonly tickMetrics: TickMetrics;
+  private readonly systemRunners: readonly SystemRunner[];
+  private readonly systemDurationsMs: number[];
+  private readonly slowTickTopSystems: number;
 
   private readonly connections = new Map<ClientConnection, ConnectionState>();
   private readonly sessions = new Map<string, SessionState>();
@@ -237,6 +276,55 @@ export class WorldServer {
     }
     this.authenticate = options.authenticate;
 
+    const now = options.now ?? (() => performance.now());
+    if (typeof now !== "function") {
+      throw new Error("WorldServer: now must be a function");
+    }
+    if (options.audit !== undefined && !isAuditLogLike(options.audit)) {
+      throw new Error("WorldServer: audit must be an AuditLog");
+    }
+    const slowTick = resolveSlowTickOptions({
+      ...(options.slowTickMs !== undefined ? { slowTickMs: options.slowTickMs } : {}),
+      ...(options.slowTickCooldownMs !== undefined
+        ? { slowTickCooldownMs: options.slowTickCooldownMs }
+        : {}),
+      ...(options.slowTickTopSystems !== undefined
+        ? { slowTickTopSystems: options.slowTickTopSystems }
+        : {}),
+    });
+    this.nowFn = now;
+    this.auditLog =
+      options.audit ?? new AuditLog({ logger: createScopedLogger("audit", this.logger) });
+    const rawSystems = (game.systems ?? []) as readonly unknown[];
+    const systemNames = resolveSystemNames(rawSystems);
+    this.systemRunners = rawSystems.map((rawSystem, index) => {
+      const name = systemNames[index]!;
+      if (typeof rawSystem === "function") {
+        return { name, run: rawSystem as System };
+      }
+      if (
+        rawSystem !== null &&
+        typeof rawSystem === "object" &&
+        typeof (rawSystem as { run?: unknown }).run === "function"
+      ) {
+        const run = (rawSystem as { run: System }).run;
+        return { name, run: (ctx) => run.call(rawSystem, ctx) };
+      }
+      return {
+        name,
+        run: (() => {
+          throw new Error(`system "${name}" is not a function`);
+        }) as System,
+      };
+    });
+    this.systemDurationsMs = new Array<number>(this.systemRunners.length).fill(0);
+    this.slowTickTopSystems = slowTick.slowTickTopSystems;
+    this.tickMetrics = new TickMetrics(systemNames, {
+      now,
+      slowTickMs: slowTick.slowTickMs,
+      slowTickCooldownMs: slowTick.slowTickCooldownMs,
+    });
+
     const world = new World(options.cellSize !== undefined ? { cellSize: options.cellSize } : {});
     for (const type of game.components ?? []) {
       world.registerComponentType(type);
@@ -280,6 +368,33 @@ export class WorldServer {
 
   get connectionCount(): number {
     return this.connections.size;
+  }
+
+  /** Bounded per-system and total tick timing snapshot. */
+  getTickTiming(): TickTimingSnapshot {
+    return this.tickMetrics.snapshot();
+  }
+
+  /** Per-system timing rows (same order as game.systems). */
+  get systemTimings(): SystemTimingSnapshot[] {
+    return this.tickMetrics.snapshot().systems;
+  }
+
+  /** Total tick timing summary (last / EMA / max / counters). */
+  get tickTiming(): TickTimingSummary {
+    return this.tickMetrics.summary();
+  }
+
+  /** Status/metrics snapshot for the world server. */
+  getMetrics(): WorldServerMetrics {
+    const snapshot = this.tickMetrics.snapshot();
+    const { systems, ...tickTiming } = snapshot;
+    return {
+      tick: this.world.tick,
+      tickRate: this.tickRateValue,
+      systemTimings: systems,
+      tickTiming,
+    };
   }
 
   listSessions(): SessionInfo[] {
@@ -472,6 +587,13 @@ export class WorldServer {
       connectionId: conn.id,
       limit: this.maxMessagesPerTick,
     });
+    this.recordAudit({
+      actor: "anonymous",
+      action: "connection.flood",
+      outcome: "failure",
+      target: conn.id,
+      details: { connectionId: conn.id, limit: this.maxMessagesPerTick },
+    });
     this.sendMessage(conn, {
       type: "error",
       code: "message_flood",
@@ -494,6 +616,16 @@ export class WorldServer {
   private handleHello(connectionState: ConnectionState, message: HelloMessage): void {
     const conn = connectionState.connection;
     if (message.protocol !== PROTOCOL_VERSION) {
+      this.recordAudit({
+        actor:
+          typeof message.participantKey === "string" && message.participantKey.length > 0
+            ? message.participantKey
+            : "anonymous",
+        action: "session.reject",
+        outcome: "failure",
+        target: conn.id,
+        details: { connectionId: conn.id, reason: "protocol_mismatch" },
+      });
       this.sendMessage(conn, { type: "reject", reason: "protocol_mismatch" });
       this.closeConnection(conn);
       return;
@@ -519,6 +651,13 @@ export class WorldServer {
           connectionId: conn.id,
           error: describeError(error),
         });
+        this.recordAudit({
+          actor: "anonymous",
+          action: "auth.error",
+          outcome: "error",
+          target: conn.id,
+          details: { connectionId: conn.id, reason: "auth_error" },
+        });
         this.sendMessage(conn, { type: "reject", reason: "auth_error" });
         this.closeConnection(conn);
         return;
@@ -531,6 +670,13 @@ export class WorldServer {
         this.logger.warn("authentication rejected", {
           connectionId: conn.id,
           reason,
+        });
+        this.recordAudit({
+          actor: "anonymous",
+          action: "auth.failure",
+          outcome: "failure",
+          target: conn.id,
+          details: { connectionId: conn.id, reason },
         });
         this.sendMessage(conn, { type: "reject", reason });
         this.closeConnection(conn);
@@ -547,12 +693,29 @@ export class WorldServer {
           this.logger.error("authentication returned invalid participantKey", {
             connectionId: conn.id,
           });
+          this.recordAudit({
+            actor: "anonymous",
+            action: "auth.error",
+            outcome: "error",
+            target: conn.id,
+            details: { connectionId: conn.id, reason: "invalid_participant_key" },
+          });
           this.sendMessage(conn, { type: "reject", reason: "auth_error" });
           this.closeConnection(conn);
           return;
         }
         requestedKey = override;
       }
+      this.recordAudit({
+        actor: requestedKey ?? "anonymous",
+        action: "auth.success",
+        outcome: "success",
+        target: conn.id,
+        details: {
+          connectionId: conn.id,
+          ...(requestedKey !== undefined ? { participantKey: requestedKey } : {}),
+        },
+      });
     }
 
     let participantKey: string;
@@ -569,6 +732,13 @@ export class WorldServer {
     }
 
     if (onlineKeys.has(participantKey)) {
+      this.recordAudit({
+        actor: participantKey,
+        action: "session.reject",
+        outcome: "failure",
+        target: conn.id,
+        details: { connectionId: conn.id, participantKey, reason: "participant_online" },
+      });
       this.sendMessage(conn, { type: "reject", reason: "participant_online" });
       this.closeConnection(conn);
       return;
@@ -595,6 +765,13 @@ export class WorldServer {
         participantKey,
         error: describeError(error),
       });
+      this.recordAudit({
+        actor: participantKey,
+        action: "session.reject",
+        outcome: "failure",
+        target: conn.id,
+        details: { connectionId: conn.id, participantKey, reason: "join_failed" },
+      });
       this.sessions.delete(sessionId);
       if (connectionState.sessionId === sessionId) {
         connectionState.sessionId = null;
@@ -619,6 +796,18 @@ export class WorldServer {
       entityId: session.entityId,
       tick: this.world.tick,
       tickRate: this.tickRateValue,
+    });
+    this.recordAudit({
+      actor: participantKey,
+      action: "session.join",
+      outcome: "success",
+      target: sessionId,
+      details: {
+        connectionId: conn.id,
+        participantKey,
+        sessionId,
+        entityId: session.entityId,
+      },
     });
   }
 
@@ -655,90 +844,153 @@ export class WorldServer {
   // ---------------------------------------------------------------------------
 
   step(): void {
-    this.world.advanceTick();
+    const tickStart = this.readClock();
+    this.systemDurationsMs.fill(0);
+    try {
+      this.world.advanceTick();
 
-    const commands = this.pendingCommands;
-    this.pendingCommands = [];
-    for (const command of commands) {
-      const session = this.sessions.get(command.sessionId);
-      if (session === undefined) continue;
-      const handler = this.findCommandHandler(command.name);
-      if (handler === undefined) {
-        if (command.requestId !== undefined) {
-          this.sendMessage(session.connection, {
-            type: "commandResult",
-            requestId: command.requestId,
-            name: command.name,
-            ok: false,
-            error: "unknown_command",
-            tick: this.world.tick,
-          });
-        } else {
-          this.sendMessage(session.connection, {
-            type: "error",
-            code: "unknown_command",
-            message: `Unknown command "${command.name}"`,
-          });
+      const commands = this.pendingCommands;
+      this.pendingCommands = [];
+      for (const command of commands) {
+        const session = this.sessions.get(command.sessionId);
+        if (session === undefined) continue;
+        const handler = this.findCommandHandler(command.name);
+        if (handler === undefined) {
+          if (command.requestId !== undefined) {
+            this.sendMessage(session.connection, {
+              type: "commandResult",
+              requestId: command.requestId,
+              name: command.name,
+              ok: false,
+              error: "unknown_command",
+              tick: this.world.tick,
+            });
+          } else {
+            this.sendMessage(session.connection, {
+              type: "error",
+              code: "unknown_command",
+              message: `Unknown command "${command.name}"`,
+            });
+          }
+          continue;
         }
-        continue;
-      }
-      try {
-        handler(this.ctx, session.view, command.payload);
-      } catch (error) {
-        this.logger.error("command handler threw", {
-          command: command.name,
-          sessionId: session.sessionId,
-          error: describeError(error),
-        });
+        try {
+          handler(this.ctx, session.view, command.payload);
+        } catch (error) {
+          this.logger.error("command handler threw", {
+            command: command.name,
+            sessionId: session.sessionId,
+            error: describeError(error),
+          });
+          if (command.requestId !== undefined && this.sessions.get(command.sessionId) === session) {
+            this.sendMessage(session.connection, {
+              type: "commandResult",
+              requestId: command.requestId,
+              name: command.name,
+              ok: false,
+              error: "handler_error",
+              tick: this.world.tick,
+            });
+          }
+          continue;
+        }
         if (command.requestId !== undefined && this.sessions.get(command.sessionId) === session) {
           this.sendMessage(session.connection, {
             type: "commandResult",
             requestId: command.requestId,
             name: command.name,
-            ok: false,
-            error: "handler_error",
+            ok: true,
             tick: this.world.tick,
           });
         }
-        continue;
       }
-      if (command.requestId !== undefined && this.sessions.get(command.sessionId) === session) {
-        this.sendMessage(session.connection, {
-          type: "commandResult",
-          requestId: command.requestId,
-          name: command.name,
-          ok: true,
-          tick: this.world.tick,
-        });
+
+      for (const session of this.sessions.values()) {
+        session.queuedCommands = 0;
       }
-    }
 
-    for (const session of this.sessions.values()) {
-      session.queuedCommands = 0;
-    }
+      for (let index = 0; index < this.systemRunners.length; index += 1) {
+        const runner = this.systemRunners[index]!;
+        const start = this.readClock();
+        let failed = false;
+        try {
+          runner.run(this.ctx);
+        } catch (error) {
+          failed = true;
+          this.logger.error("system threw", { error: describeError(error) });
+        }
+        const elapsedMs = this.elapsedSince(start);
+        this.systemDurationsMs[index] = elapsedMs;
+        this.tickMetrics.recordSystem(index, elapsedMs, failed);
+      }
 
-    for (const system of this.game.systems ?? []) {
+      for (const session of this.sessions.values()) {
+        if (session.entityId !== null && !this.world.hasEntity(session.entityId)) {
+          session.entityId = null;
+        }
+      }
+
       try {
-        system(this.ctx);
+        this.syncAll();
       } catch (error) {
-        this.logger.error("system threw", { error: describeError(error) });
+        this.logger.error("sync phase threw", { error: describeError(error) });
       }
-    }
 
-    for (const session of this.sessions.values()) {
-      if (session.entityId !== null && !this.world.hasEntity(session.entityId)) {
-        session.entityId = null;
+      for (const connectionState of this.connections.values()) {
+        connectionState.messagesThisTick = 0;
       }
+    } finally {
+      this.finishTick(this.elapsedSince(tickStart));
     }
+  }
 
+  private readClock(): number {
+    const value = this.nowFn();
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  }
+
+  private elapsedSince(start: number): number {
+    const end = this.readClock();
+    const elapsed = end - start;
+    return Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0;
+  }
+
+  private finishTick(totalMs: number): void {
+    const result = this.tickMetrics.recordTick(totalMs);
+    if (!result.warned) return;
+    const summary = this.tickMetrics.summary();
+    this.logger.warn("slow tick", {
+      worldId: this.worldIdValue,
+      tick: this.world.tick,
+      totalMs,
+      thresholdMs: summary.slowTickMs,
+      slowTicks: summary.slowTicks,
+      suppressedSlowTicks: summary.suppressedSlowTicks,
+      topSystems: this.collectTopSystems(),
+    });
+  }
+
+  private collectTopSystems(): Array<{ name: string; ms: number }> {
+    const ranked: Array<{ index: number; ms: number }> = [];
+    for (let index = 0; index < this.systemDurationsMs.length; index += 1) {
+      const ms = this.systemDurationsMs[index]!;
+      if (ms > 0) ranked.push({ index, ms });
+    }
+    ranked.sort((left, right) => right.ms - left.ms || left.index - right.index);
+    return ranked.slice(0, this.slowTickTopSystems).map((entry) => ({
+      name: this.systemRunners[entry.index]!.name,
+      ms: entry.ms,
+    }));
+  }
+
+  private recordAudit(input: AuditInput): void {
     try {
-      this.syncAll();
+      this.auditLog.record({ ...input, worldId: input.worldId ?? this.worldIdValue });
     } catch (error) {
-      this.logger.error("sync phase threw", { error: describeError(error) });
-    }
-
-    for (const connectionState of this.connections.values()) {
-      connectionState.messagesThisTick = 0;
+      this.logger.error("audit record failed", {
+        action: input.action,
+        error: describeError(error),
+      });
     }
   }
 

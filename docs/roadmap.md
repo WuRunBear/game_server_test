@@ -61,8 +61,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 
 ## Phase 3 — Kernel, persistence & scale
 
-- [ ] **3.1 Observability & audit** — per-system tick timing, slow-tick/query traces, metrics
-      endpoint, audit log for admin/account/security actions.
+- [x] **3.1 Observability & audit** — per-system tick timing, slow-tick/query traces, metrics
+      endpoint, audit log for admin/account/security actions (`TickMetrics`, `AuditLog`,
+      `/metrics` timing series, `GET /admin/audit`, `SLOW_TICK_*`).
 - [ ] **3.2 RBAC** — roles (player/observer/admin) with scoped tokens/permissions across
       commands, joins and ops routes.
 - [ ] **3.3 Incremental/async persistence** — background snapshot writes with atomic swap,

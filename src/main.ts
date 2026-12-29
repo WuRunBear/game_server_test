@@ -83,6 +83,13 @@
  *   TOWN_AI_TIMEOUT_MS       per-request timeout in ms, 10..600000 (default 5000)
  *   TOWN_AI_MAX_CONCURRENCY  max in-flight AI requests, 1..64 (default 4)
  *   TOWN_AI_TEMPERATURE      sampling temperature, 0..2 (default 0.2)
+ *   TOWN_AI_REASONING_EFFORT optional reasoning effort field sent in town AI chat
+ *                            requests ("none", "low", ...); unset omits it
+ *   SLOW_TICK_MS             tick duration above which a tick counts/logs as slow
+ *                            (default 50; finite > 0)
+ *   SLOW_TICK_COOLDOWN_MS    minimum ms between slow-tick warnings (default 5000)
+ *   SLOW_TICK_TOP_SYSTEMS    number of slowest systems included in slow warnings
+ *                            (default 5; integer >= 1)
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";

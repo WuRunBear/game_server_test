@@ -197,6 +197,7 @@ curl http://127.0.0.1:3001/metrics                 # Prometheus text (labeled pe
 curl http://127.0.0.1:3001/worlds/alpha/health     # public per-world health
 # Admin (requires ADMIN_TOKEN):
 curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/status
+curl -H "Authorization: Bearer $ADMIN_TOKEN" 'http://127.0.0.1:3001/admin/audit?limit=50'
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin/save-all
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
@@ -213,6 +214,8 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:3001/admin
 ```
 
 Account tokens are returned once on create/rotate (only hashes are stored); clients send them as `hello.token`, which authenticates as `participantKey = account name` (with roles exposed server-side).
+
+Kernel observability: `/status` reports per-system tick timings (`systemTimings`) and tick summaries (`tickTiming`); `/metrics` exports `pws_tick_*`/`pws_system_*_ms` series and `pws_slow_ticks_total`; ticks above `SLOW_TICK_MS` (default 50, warning cooldown `SLOW_TICK_COOLDOWN_MS`, top systems `SLOW_TICK_TOP_SYSTEMS`) emit a throttled structured `slow tick` warning. Security/ops actions (auth, joins/floods, admin saves/kicks/account changes) are recorded in a bounded redacted audit ring buffer with structured `audit` logs, readable via `GET /admin/audit`. See `docs/design.md` §Observability and audit.
 
 Kicked connections close with WebSocket close code `4001`; the session's
 `onLeave` hook runs once, the entity remains owned and the participant key can

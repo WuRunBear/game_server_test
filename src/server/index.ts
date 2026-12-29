@@ -1,5 +1,32 @@
 export type { ClientConnection } from "./connection.js";
 export {
+  AuditLog,
+  DEFAULT_AUDIT_CAPACITY,
+  isAuditLogLike,
+  sanitizeAuditDetails,
+  type AuditEntry,
+  type AuditInput,
+  type AuditLogOptions,
+  type AuditOutcome,
+} from "../core/audit.js";
+export {
+  DEFAULT_SLOW_TICK_COOLDOWN_MS,
+  DEFAULT_SLOW_TICK_MS,
+  DEFAULT_SLOW_TICK_TOP_SYSTEMS,
+  TickMetrics,
+  resolveSlowTickOptions,
+  resolveSystemName,
+  resolveSystemNames,
+  type ResolvedSlowTickOptions,
+  type SlowTickOptions,
+  type SystemTimingSnapshot,
+  type TickMetricsOptions,
+  type TickRecordResult,
+  type TickTimingSnapshot,
+  type TickTimingSummary,
+} from "../core/observability.js";
+export { createScopedLogger } from "../core/logger.js";
+export {
   DEFAULT_MAX_BUFFERED_BYTES,
   WS_OPEN_STATE,
   sendWithBackpressure,
@@ -23,8 +50,12 @@ export {
   type CreatedAccount,
   type AccountServiceOptions,
 } from "./accounts.js";
-export { WorldServer, type WorldServerOptions } from "./world-server.js";
-export { WorldHost, type WorldHostOptions } from "./host.js";
+export {
+  WorldServer,
+  type WorldServerOptions,
+  type WorldServerMetrics,
+} from "./world-server.js";
+export { WorldHost, type WorldHostOptions, type WorldHostMetrics } from "./host.js";
 export { FixedTicker, type FixedTickerOptions, type TimerHandle } from "./ticker.js";
 export { WsGateway, type WsGatewayOptions, type WsGatewayAddress } from "./ws-gateway.js";
 export {

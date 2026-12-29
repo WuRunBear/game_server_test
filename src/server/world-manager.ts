@@ -6,7 +6,8 @@
  * list up front, creates every host before starting anything, and aggregates
  * start/stop/save failures without hiding secondary errors.
  */
-import type { Logger } from "../core/logger.js";
+import { AuditLog, isAuditLogLike } from "../core/audit.js";
+import { createLogger, createScopedLogger, type Logger } from "../core/logger.js";
 import type { WorldStore } from "../persistence/types.js";
 import { WorldHost, type WorldHostOptions } from "./host.js";
 import type { WorldServerOptions } from "./world-server.js";
@@ -19,6 +20,11 @@ export interface ManagedWorldEntry {
   saveIntervalTicks?: number;
   saveOnStop?: boolean;
   maxCatchUpSteps?: number;
+  /** Optional per-world audit log override (defaults to the manager's shared audit log). */
+  audit?: AuditLog;
+  slowTickMs?: number;
+  slowTickCooldownMs?: number;
+  slowTickTopSystems?: number;
   /** Optional closed-form offline progress applied after restoring a snapshot. */
   offlineProgress?: WorldHostOptions["offlineProgress"];
 }
@@ -26,6 +32,8 @@ export interface ManagedWorldEntry {
 export interface WorldManagerOptions {
   worlds: readonly ManagedWorldEntry[];
   logger?: Logger;
+  /** Optional shared audit log across all managed worlds (and default OpsServer audit). */
+  audit?: AuditLog;
 }
 
 export interface ManagedWorldStatus {
@@ -42,9 +50,12 @@ export interface ManagedWorldStatus {
 
 export class WorldManager {
   private readonly hosts: Map<string, WorldHost>;
+  /** Shared structured audit log across managed worlds. */
+  readonly auditLog: AuditLog;
 
-  private constructor(hosts: Map<string, WorldHost>) {
+  private constructor(hosts: Map<string, WorldHost>, auditLog: AuditLog) {
     this.hosts = hosts;
+    this.auditLog = auditLog;
   }
 
   static async create(options: WorldManagerOptions): Promise<WorldManager> {
@@ -53,6 +64,9 @@ export class WorldManager {
     }
     if (!Array.isArray(options.worlds) || options.worlds.length === 0) {
       throw new Error("WorldManager: options.worlds must be a non-empty array");
+    }
+    if (options.audit !== undefined && !isAuditLogLike(options.audit)) {
+      throw new Error("WorldManager: audit must be an AuditLog");
     }
 
     const seen = new Set<string>();
@@ -72,8 +86,21 @@ export class WorldManager {
           `WorldManager: world "${entry.worldId}" must provide a server options object`,
         );
       }
+      if (entry.audit !== undefined && !isAuditLogLike(entry.audit)) {
+        throw new Error(
+          `WorldManager: world "${entry.worldId}" audit must be an AuditLog`,
+        );
+      }
     }
 
+    const audit =
+      options.audit ??
+      new AuditLog({
+        logger: createScopedLogger(
+          "audit",
+          options.logger ?? createLogger("world-manager"),
+        ),
+      });
     const hosts = new Map<string, WorldHost>();
     for (const entry of options.worlds) {
       const logger = options.logger ?? entry.server.logger;
@@ -91,6 +118,14 @@ export class WorldManager {
         ...(entry.maxCatchUpSteps !== undefined
           ? { maxCatchUpSteps: entry.maxCatchUpSteps }
           : {}),
+        ...(entry.audit !== undefined ? { audit: entry.audit } : { audit }),
+        ...(entry.slowTickMs !== undefined ? { slowTickMs: entry.slowTickMs } : {}),
+        ...(entry.slowTickCooldownMs !== undefined
+          ? { slowTickCooldownMs: entry.slowTickCooldownMs }
+          : {}),
+        ...(entry.slowTickTopSystems !== undefined
+          ? { slowTickTopSystems: entry.slowTickTopSystems }
+          : {}),
         ...(entry.offlineProgress !== undefined
           ? { offlineProgress: entry.offlineProgress }
           : {}),
@@ -98,7 +133,7 @@ export class WorldManager {
       });
       hosts.set(entry.worldId, host);
     }
-    return new WorldManager(hosts);
+    return new WorldManager(hosts, audit);
   }
 
   get(worldId: string): WorldHost | undefined {
