@@ -49,6 +49,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       (12 role skills, practice/diminishing returns/teaching/skill-aware work & succession);
       AI/offline integration; 30d lab: 1.5k memories, 973 edges, 213 friends, 143 close, 4 rivals,
       avg skill 39, 105 friendships/40 conflicts; doc `docs/town-memory-relationships.md`.
+      Dashboard UI: resident memory/relationship/skill sections, roster sort/indicators,
+      society cards/meters/skill grid/trend, 关系网 map overlay, relationship events (44/44 CDP
+      checks, screenshot `docs/screenshots/town-society.png`); observer lifecycle/society charts
+      (37/37 checks, `town-observer.png`).
 - [x] **1.8 Evolution observability** — dashboard animal detail (generation, genome/phenotypes,
       lineage, lifecycle/pregnancy), resident temperament genome, evolution/ecology panel with
       forge sparklines + richness overlay, birth/death events; observer supports town traces

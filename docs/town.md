@@ -2258,11 +2258,11 @@ receive them again). Recommended rendering/state use:
   (legacy) and `birth`/`death`/`relationship` (current) event kinds gracefully.
   Unknown future `town-event` kinds must still fall back to their `text` payload.
 
-### Memory, relationships & skills — contract for future UI
+### Memory, relationships & skills — client contract and dashboard UI
 
-The current `clients/town/index.html` was not modified for 1.7: it ignores
-unknown replicated components and still renders static
-`ResidentPreferences.friends`. The future UI can consume:
+`clients/town/index.html` renders the 1.7 layer (headless Chrome CDP:
+25/25 feature + 8/8 regression/a11y + 5/5 legacy + 6/6 partial-content checks
+passed, 0 JS errors; legacy servers without these components hide the sections):
 
 - **Per-resident components** via state upsert: `ResidentMemory.memories[]`
   (`tick, kind, importance, valence, placeId?, residentIds?, summary?`),
@@ -2270,23 +2270,43 @@ unknown replicated components and still renders static
   lastContactDay`) and `ResidentSkills.levels`/`progress` keyed by `SkillId`.
   Missing skill keys mean 0; memory `residentIds` may reference dead residents
   safely, but relationship edges only reference living resident ids.
-- **Derived labels**: classification (`stranger|acquaintance|friend|close_friend|
-  rival`; thresholds: rival conflict ≥35, close friend affection ≥70/trust ≥55/
-  conflict <25, friend affection ≥55/trust ≥40/conflict <35, acquaintance
-  familiarity ≥15); `SKILL_META[id].label/zh` / `content.skills`; memory kinds
-  and relationship kinds from `content.memoryKinds`/`relationshipKinds`.
-  Suggested styling: friends green, close friends gold, rivals red,
-  acquaintances muted; memory valence sign drives positive/negative styling;
-  show top recall memories/importance and skill level bars/tooltips.
-- **Content payload**: `skills` legend, `memoryKinds`, `relationshipKinds`,
-  `roles[].primarySkill` for labels/tooltips.
-- **Events**: `town-event` kind `relationship` fields above; existing `social`
-  event payload unchanged with `friends` boolean.
-- **AI observation** fields `memories`/`relationships`/`skills` (top-N compact)
-  are safe to render in an inspector panel; **lab/trace** `society` aggregates
-  and new resident sample fields can power sparklines (memories total/avg
-  importance, edges/friends/rivals/affection/trust, avg role skill/max,
-  formed/pruned, friendshipsFormed/conflicts/skillLevelUps).
+- **Resident detail**: summary chips (`#det-society-chips`); **记忆** section
+  (`#det-resident-memory-section`) lists newest-first memories with Chinese kind
+  label/icon, absolute day/time + relative age, importance/valence badges+bars,
+  server `summary` (or derived Chinese summary), place name and clickable
+  resident links (`已故/未知` fallback), plus count/avg note; **人际关系**
+  (`#det-resident-rel-section`) sorted by affinity shows clickable other
+  resident, classification badge (rival conflict ≥35, close friend affection
+  ≥70/trust ≥55/conflict <25, friend affection ≥55/trust ≥40/conflict <35,
+  acquaintance familiarity ≥15, else stranger), familiarity/trust/affection/
+  conflict bars + values and last-contact day; **技能**
+  (`#det-resident-skill-section`) lists all 12 skills in fixed order with level
+  bar + progress segment + numeric `level.xx`, `本职` from
+  `content.roles[].primarySkill` and `最高` badge. Sections hide when the
+  component is absent; missing content labels fall back to built-in Chinese
+  dictionaries (`SKILL_ZH_FALLBACK`, `ROLE_PRIMARY_SKILL_FALLBACK`,
+  `MEMORY_KIND_ZH`, `REL_KIND_ZH`).
+- **Roster**: `#roster-sort` (`id|skill|friends|relations|memories`), top-skill
+  chip, `友N 敌N 忆N` sub-line indicators, search haystack includes skill names
+  and social terms; sorted rows reorder DOM preserving focus/scroll.
+- **Society panel** (`#soc-social-section` inside `#evo-society-section`):
+  memory total/avg/peak/recorded/forgotten/avg valence, relationship edges/
+  friends/close/rivals/formed/pruned/friendshipsFormed/conflicts + average
+  meters, skill role/social/learning/max averages + 12-skill grid + level-ups,
+  and a client-sampled trend sparkline (`#soc-social-spark`: memories/resident,
+  edges/resident, role-skill avg; ~0.6 s cadence, max 48 points). Hidden when
+  neither social components nor new stats exist.
+- **Map / tooltip / events**: toolbar filter `[data-filter="relationships"]`
+  (`关系网`, default off, reset by 重置视图) draws selected resident's outgoing
+  relationship edges to visible residents (close friend gold, friend green,
+  rival red dashed, acquaintance blue dashed; strangers skipped) and compact
+  memory/relationship/skill rows in resident tooltips; `town-event` kind
+  `relationship` renders tag `关系`, 🤝/⚔ icons and Chinese
+  `成为朋友/成为密友/成为对手/发生冲突` with resolved names/place. Classification
+  thresholds and event payloads match the server definitions above.
+- **AI/lab/trace**: AI observation fields `memories`/`relationships`/`skills`
+  (top-N compact); lab/trace `society` aggregates and resident sample fields
+  (also visualized by the observer).
 
 ### Town live dashboard (`clients/town/index.html`)
 
@@ -2414,8 +2434,9 @@ strip shows live counts for all 11 species.
   `residentDeaths` deltas sampled about every 600 ms, max 48 points, green
   births / red deaths) with a textual sample/cumulative note. The section hides
   and shows a legacy note when those components/counters are absent. The 1.7
-  memory/relationship/skill components are replicated for future UI but are not
-  yet rendered in this dashboard (see the future UI contract above).
+  memory/relationship/skill components render in the resident detail sections
+  and the society panel (`#soc-social-section`, see the contract above); the
+  population/society trend sparkline sits next to the births/deaths trend.
 - **Events**: `town-event` renders `work`/`meal`/`social`/`shelter`/`hunt`
   (`物种 捕到了 物种`) plus `birth` (`物种 新生 N 只（第 G 代 · 母 #id 父 #id）`)
   and `death` (`物种 #id 饿死|老死（第 G 代）`); legacy `restock` remains

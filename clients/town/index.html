@@ -217,6 +217,7 @@
   .sw-poi { background: #67e8f9; }
   .sw-region { background: transparent; border: 1.5px dashed #5eead4; }
   .sw-forage { background: linear-gradient(90deg, #84cc16, #ef4444); }
+  .sw-rel { background: linear-gradient(90deg, #fbbf24, #4ade80, #f87171); }
   .zoom-label {
     font-family: var(--mono);
     font-size: 11px;
@@ -483,6 +484,7 @@
   .log-ev-resident-died .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.34); }
   .log-ev-marriage .log-tag { color: #fbcfe8; border-color: rgba(244, 114, 182, 0.5); background: rgba(131, 24, 67, 0.4); }
   .log-ev-resident-aged .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.36); }
+  .log-ev-relationship .log-tag { color: #5eead4; border-color: rgba(45, 212, 191, 0.45); background: rgba(19, 78, 74, 0.32); }
   .log-icon { flex: none; font-size: 11px; line-height: 1.5; }
   .log-chat .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.26); }
   .log-chat .log-from { color: #fcd34d; font-weight: 700; }
@@ -652,7 +654,116 @@
   .preg-line { margin-top: 2px; font-size: 11px; color: #fce7f3; line-height: 1.5; overflow-wrap: anywhere; }
   .sub-note.warn-note { color: #fde68a; }
 
+  /* ---------- Resident social / memory / relationship / skill detail ---------- */
+  .soc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; margin: 0 0 6px; min-width: 0; }
+  .soc-chips .evo-chip { font-size: 10px; padding: 1px 6px; }
+  .mem-list, .rel-list {
+    display: flex; flex-direction: column; gap: 4px;
+    max-height: 196px; overflow-y: auto; padding-right: 2px;
+    scrollbar-width: thin; scrollbar-color: #2a3a5c transparent;
+    border-radius: 6px;
+  }
+  .mem-list:focus-visible, .rel-list:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .mem-item, .rel-item {
+    min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-left: 3px solid #64748b;
+    border-radius: 7px; padding: 4px 6px;
+  }
+  .mem-item.val-pos { border-left-color: #4ade80; }
+  .mem-item.val-neg { border-left-color: #f87171; }
+  .mem-item.val-zero { border-left-color: #94a3b8; }
+  .mem-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; min-width: 0; }
+  .mem-kind { font-size: 11px; font-weight: 700; color: #e2e8f0; white-space: nowrap; }
+  .mem-kind.kind-conflict, .mem-kind.kind-death { color: #fca5a5; }
+  .mem-kind.kind-wedding, .mem-kind.kind-birth { color: #fbcfe8; }
+  .mem-kind.kind-help, .mem-kind.kind-social, .mem-kind.kind-leisure { color: #86efac; }
+  .mem-kind.kind-work, .mem-kind.kind-study { color: #fde68a; }
+  .mem-time { font-size: 9.5px; color: #8ea0bd; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mem-age { font-size: 9.5px; color: #93c5fd; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mem-badge {
+    font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+    border: 1px solid; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .mem-badge.mem-imp { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.32); }
+  .mem-badge.mem-val.val-pos { color: #86efac; border-color: rgba(74, 222, 128, 0.5); background: rgba(20, 83, 45, 0.32); }
+  .mem-badge.mem-val.val-neg { color: #fca5a5; border-color: rgba(248, 113, 113, 0.5); background: rgba(127, 29, 29, 0.36); }
+  .mem-badge.mem-val.val-zero { color: #cbd5e1; border-color: #475569; background: rgba(30, 41, 59, 0.6); }
+  .mem-summary { font-size: 11px; color: #d6e0f0; line-height: 1.45; margin-top: 2px; overflow-wrap: anywhere; }
+  .mem-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; font-size: 10px; color: #93a7c7; margin-top: 2px; line-height: 1.5; min-width: 0; }
+  .mem-meta .k { color: #8ea0bd; }
+  .mem-meta .rel-link { font-size: 10px; padding: 0 1px; }
+  .mem-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; margin-top: 3px; }
+  .mem-meter { display: grid; grid-template-columns: 16px minmax(0, 1fr) 24px; align-items: center; gap: 4px; font-size: 9.5px; color: #93a7c7; min-width: 0; }
+  .mem-meter .bar { height: 5px; }
+  .mem-meter .mem-meter-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar-fill.mem-imp { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .mem-val-track { position: relative; height: 5px; background: #0a1222; border: 1px solid #1b2944; border-radius: 999px; overflow: hidden; min-width: 0; }
+  .mem-val-track::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(148, 163, 184, 0.55); }
+  .mem-val-fill { position: absolute; top: 0; bottom: 0; }
+  .mem-val-fill.pos { background: linear-gradient(90deg, #16a34a, #4ade80); }
+  .mem-val-fill.neg { background: linear-gradient(90deg, #f87171, #b91c1c); }
+  .rel-item.kind-close_friend { border-left-color: #fbbf24; }
+  .rel-item.kind-friend { border-left-color: #4ade80; }
+  .rel-item.kind-rival { border-left-color: #f87171; }
+  .rel-item.kind-acquaintance { border-left-color: #60a5fa; }
+  .rel-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; min-width: 0; }
+  .rel-name { min-width: 0; font-size: 11px; line-height: 1.4; }
+  .rel-name .rel-link { font-weight: 700; padding: 0 1px; }
+  .rel-badge {
+    flex: none; font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+    border: 1px solid; line-height: 1.5; white-space: nowrap;
+  }
+  .rel-badge.kind-close_friend { color: #fde68a; border-color: rgba(251, 191, 36, 0.6); background: rgba(120, 53, 15, 0.36); }
+  .rel-badge.kind-friend { color: #86efac; border-color: rgba(74, 222, 128, 0.5); background: rgba(20, 83, 45, 0.32); }
+  .rel-badge.kind-acquaintance { color: #bfdbfe; border-color: rgba(96, 165, 250, 0.45); background: rgba(30, 58, 138, 0.32); }
+  .rel-badge.kind-rival { color: #fca5a5; border-color: rgba(248, 113, 113, 0.55); background: rgba(127, 29, 29, 0.4); }
+  .rel-badge.kind-stranger { color: #cbd5e1; border-color: #475569; background: rgba(30, 41, 59, 0.6); }
+  .rel-contact { margin-left: auto; font-size: 9.5px; color: #8ea0bd; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .rel-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; margin-top: 3px; }
+  .rel-meter { display: grid; grid-template-columns: 26px minmax(0, 1fr) 22px; align-items: center; gap: 4px; font-size: 9.5px; color: #93a7c7; min-width: 0; }
+  .rel-meter .bar { height: 5px; }
+  .rel-meter .rm-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar-fill.rel-fam { background: linear-gradient(90deg, #0369a1, #38bdf8); }
+  .bar-fill.rel-trust { background: linear-gradient(90deg, #0f766e, #34d399); }
+  .bar-fill.rel-aff { background: linear-gradient(90deg, #be185d, #f472b6); }
+  .bar-fill.rel-conflict { background: linear-gradient(90deg, #b91c1c, #f87171); }
+  .skill-list { display: flex; flex-direction: column; gap: 3px; }
+  .skill-row {
+    display: grid; grid-template-columns: 86px minmax(0, 1fr) 48px; align-items: center; gap: 5px;
+    font-size: 10.5px; padding: 1px 3px; border-radius: 5px; min-width: 0;
+  }
+  .skill-row.is-role { background: rgba(120, 53, 15, 0.22); }
+  .skill-row.is-top { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.38); }
+  .skill-name { color: #cbd5e1; display: flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skill-badge {
+    flex: none; font-size: 8.5px; font-weight: 700; padding: 0 4px; border-radius: 999px;
+    line-height: 1.45; border: 1px solid; white-space: nowrap;
+  }
+  .skill-badge.role { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.4); }
+  .skill-badge.top { color: #a5f3fc; border-color: rgba(34, 211, 238, 0.5); background: rgba(8, 51, 68, 0.55); }
+  .skill-bar { position: relative; height: 6px; }
+  .skill-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+  .skill-fill.lvl { left: 0; background: linear-gradient(90deg, #0e7490, #22d3ee); }
+  .skill-row.is-role .skill-fill.lvl { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .skill-fill.prog { background: #f8fafc; opacity: 0.82; min-width: 1px; }
+  .skill-row.is-role .skill-fill.prog { background: #fef3c7; }
+  .skill-val { text-align: right; color: #e2e8f0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .skill-val .skill-prog { color: #93c5fd; font-size: 9.5px; }
+  .skill-row.is-role .skill-val .skill-prog { color: #fde68a; }
+
   /* ---------- Population / society panel ---------- */
+  .soc-social { margin-top: 6px; border-top: 1px solid rgba(34, 48, 77, 0.75); padding-top: 5px; min-width: 0; }
+  .soc-avg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; margin: 3px 0 5px; }
+  .soc-avg-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 26px; align-items: center; gap: 4px; font-size: 10px; color: #8ea0bd; min-width: 0; }
+  .soc-avg-row .bar { height: 5px; }
+  .soc-avg-row .soc-avg-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .soc-skill-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 5px; margin: 3px 0 5px; }
+  .soc-skill-cell { min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 2px 5px 3px; }
+  .soc-skill-cell.is-top { border-color: rgba(251, 191, 36, 0.55); }
+  .soc-skill-head { display: flex; justify-content: space-between; gap: 3px; font-size: 9.5px; color: #93a7c7; white-space: nowrap; }
+  .soc-skill-head b { color: #cbd5e1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .soc-skill-cell .bar { height: 5px; margin-top: 2px; }
+  .soc-skill-cell .bar-fill { background: linear-gradient(90deg, #0e7490, #22d3ee); }
+  .soc-skill-cell.is-top .bar-fill { background: linear-gradient(90deg, #b45309, #fbbf24); }
   .roster-stage-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; margin-bottom: 6px; min-width: 0; }
   .roster-stage-chips .filter-chip { padding: 1px 8px; font-size: 11px; }
   .soc-live { margin-bottom: 5px; }
@@ -741,7 +852,7 @@
 
   /* ---------- Roster ---------- */
   .roster-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 6px; margin-bottom: 6px; min-width: 0; }
-  .roster-controls #roster-search { grid-column: 1 / -1; }
+  .roster-controls #roster-search, .roster-controls #roster-sort { grid-column: 1 / -1; }
   .avg-needs {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -793,6 +904,13 @@
   .roster-name { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .roster-top .rid { flex: none; font-size: 10px; color: #8a9bb8; font-family: var(--mono); }
   .roster-sub { font-size: 11px; color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roster-chip {
+    flex: none; font-size: 9px; font-weight: 700; line-height: 1.5; padding: 0 4px;
+    border-radius: 999px; border: 1px solid rgba(34, 211, 238, 0.45);
+    background: rgba(8, 51, 68, 0.55); color: #a5f3fc; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .roster-chip.is-role { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.38); }
 
   /* ---------- UI component contrast ---------- */
   .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .filter-chip, .roster-row,
@@ -865,7 +983,9 @@
   @media (prefers-contrast: more) {
     :root { --muted: #b8c6de; --border: #4b5f88; --panel-2: #1a2942; }
     .btn, .filter-chip, .panel, input, select, .hud-chip, .kv, .pref-item,
-    .evo-stat, .roster-row, .legend-popover, .tooltip, .log, .state-pill {
+    .evo-stat, .roster-row, .legend-popover, .tooltip, .log, .state-pill,
+    .mem-item, .rel-item, .soc-skill-cell, .soc-avg-row .bar, .mem-val-track,
+    .roster-chip, .rel-badge, .skill-badge, .mem-badge {
       border-color: #6b83b5;
     }
     .btn:focus-visible, .filter-chip:focus-visible, .roster-row:focus-visible,
@@ -936,6 +1056,7 @@
           <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi" aria-hidden="true"></span>POI</button>
           <button class="filter-chip active" type="button" data-filter="regions" aria-pressed="true" title="显示/隐藏命名区域边界、淡色覆盖与标签"><span class="sw sw-region" aria-hidden="true"></span>区域</button>
           <button class="filter-chip" type="button" data-filter="forage" aria-pressed="false" title="显示/隐藏觅食丰富度覆盖（绿=充足，红=枯竭，来自 TownForage 各生物群系池）"><span class="sw sw-forage" aria-hidden="true"></span>草场</button>
+          <button class="filter-chip" type="button" data-filter="relationships" aria-pressed="false" title="显示/隐藏所选居民的关系网连线（密友/朋友/对手/熟人，来自 ResidentRelationships）"><span class="sw sw-rel" aria-hidden="true"></span>关系网</button>
         </div>
         <div class="tb-group" role="group" aria-label="视角与图例">
           <button id="btn-follow" class="btn btn-small" type="button" aria-pressed="false" title="镜头跟随所选目标">跟随</button>
@@ -1040,6 +1161,11 @@
             <span class="state-pill" id="det-place">—</span>
             <span class="state-pill" id="det-indoor">—</span>
           </div>
+          <div class="soc-chips hidden" id="det-society-chips" aria-label="记忆、关系与技能摘要">
+            <span class="evo-chip" id="det-chip-mem" title="记忆条数"><span>记忆</span> <b id="det-chip-mem-val">—</b></span>
+            <span class="evo-chip" id="det-chip-rel" title="关系数量"><span>关系</span> <b id="det-chip-rel-val">—</b></span>
+            <span class="evo-chip" id="det-chip-skill" title="最高技能"><span>技能</span> <b id="det-chip-skill-val">—</b></span>
+          </div>
           <div class="sub-section" id="det-resident-life-section">
             <div class="sub-head">
               <span class="sub-title">生命史 Lifecycle</span>
@@ -1080,6 +1206,35 @@
               </div>
             </div>
             <div class="evo-note hidden" id="det-family-legacy">旧版服务器未提供家庭数据（ResidentFamily）。</div>
+          </div>
+          <div class="sub-section" id="det-resident-memory-section">
+            <div class="sub-head">
+              <span class="sub-title">记忆 Memories</span>
+              <span class="sub-note" id="det-memory-note"></span>
+            </div>
+            <div id="det-memory-content">
+              <div class="mem-list" id="det-memory-list" tabindex="0" role="list" aria-label="居民记忆列表"></div>
+              <div class="evo-note hidden" id="det-memory-empty">尚无记忆记录。</div>
+            </div>
+          </div>
+          <div class="sub-section" id="det-resident-rel-section">
+            <div class="sub-head">
+              <span class="sub-title">人际关系 Relationships</span>
+              <span class="sub-note" id="det-rel-note"></span>
+            </div>
+            <div id="det-rel-content">
+              <div class="rel-list" id="det-rel-list" tabindex="0" role="list" aria-label="居民关系列表"></div>
+              <div class="evo-note hidden" id="det-rel-empty">尚无关系记录。</div>
+            </div>
+          </div>
+          <div class="sub-section" id="det-resident-skill-section">
+            <div class="sub-head">
+              <span class="sub-title">技能 Skills</span>
+              <span class="sub-note" id="det-skill-note"></span>
+            </div>
+            <div id="det-skill-content">
+              <div class="skill-list" id="det-skill-list" role="list" aria-label="居民技能列表"></div>
+            </div>
           </div>
           <div class="directive hidden" id="det-directive">
             <div class="directive-title">AI 指令 <span id="det-directive-ttl"></span></div>
@@ -1267,6 +1422,45 @@
                 <canvas id="soc-trend-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
                 <div class="evo-note soc-trend-note" id="soc-trend-note">尚无采样</div>
               </div>
+              <div class="soc-social" id="soc-social-section">
+                <div class="sub-head">
+                  <span class="sub-title">社会 · 记忆 · 技能</span>
+                  <span class="sub-note" id="soc-social-note"></span>
+                </div>
+                <div id="soc-social-content">
+                  <div class="evo-grid">
+                    <div class="evo-stat" id="soc-mem-card" title="ResidentMemory 聚合"><div class="k">记忆 总/均</div><div class="v" id="soc-mem-total">—</div></div>
+                    <div class="evo-stat" title="每人记忆峰值 / 平均重要度"><div class="k">峰值 / 均重</div><div class="v" id="soc-mem-peak">—</div></div>
+                    <div class="evo-stat" title="TownStats.memoriesRecorded / memoriesForgotten"><div class="k">记录 / 遗忘</div><div class="v" id="soc-mem-recorded">—</div></div>
+                    <div class="evo-stat" title="ResidentRelationships 边总数 / 人均"><div class="k">关系 边/均</div><div class="v" id="soc-rel-edges">—</div></div>
+                    <div class="evo-stat" title="密友 / 朋友 / 对手边数"><div class="k">密友/朋友/对手</div><div class="v" id="soc-rel-kinds">—</div></div>
+                    <div class="evo-stat" title="TownStats.relationshipEdgesFormed / relationshipEdgesPruned"><div class="k">新边 / 剪除</div><div class="v" id="soc-rel-edge-ops">—</div></div>
+                    <div class="evo-stat" title="ResidentSkills 本职技能平均等级"><div class="k">本职技能均</div><div class="v" id="soc-skill-role">—</div></div>
+                    <div class="evo-stat" title="社交 / 学识平均等级"><div class="k">社交 / 学识</div><div class="v" id="soc-skill-general">—</div></div>
+                    <div class="evo-stat" title="最高技能等级 / TownStats.skillLevelUps"><div class="k">最高 / 升级</div><div class="v" id="soc-skill-max">—</div></div>
+                  </div>
+                  <div class="evo-line soc-social-chips" id="soc-social-chips" aria-label="社会累计统计">
+                    <span class="evo-chip">均价 <b id="soc-mem-avg-val">—</b></span>
+                    <span class="evo-chip">新友 <b id="soc-friendships-formed">—</b></span>
+                    <span class="evo-chip">冲突 <b id="soc-conflicts">—</b></span>
+                    <span class="evo-chip">升级 <b id="soc-skill-levelups">—</b></span>
+                  </div>
+                  <div class="soc-subtitle">关系均值（熟悉 / 信任 / 好感 / 冲突）</div>
+                  <div class="soc-avg-grid" id="soc-rel-avg-bars"></div>
+                  <div class="soc-subtitle">技能均值（12 项 · ResidentSkills）</div>
+                  <div class="soc-skill-grid" id="soc-skill-bars"></div>
+                  <div class="soc-trend">
+                    <div class="soc-subtitle">社会 / 技能趋势（本客户端采样）</div>
+                    <div class="evo-line" style="margin:2px 0 0;">
+                      <span class="soc-legend"><span class="sw" style="background:#38bdf8" aria-hidden="true"></span>记忆人均</span>
+                      <span class="soc-legend"><span class="sw" style="background:#a78bfa" aria-hidden="true"></span>关系人均</span>
+                      <span class="soc-legend"><span class="sw" style="background:#fbbf24" aria-hidden="true"></span>本职技能均</span>
+                    </div>
+                    <canvas id="soc-social-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
+                    <div class="evo-note soc-trend-note" id="soc-social-trend-note">尚无采样</div>
+                  </div>
+                </div>
+              </div>
             </div>
             <div class="sub-section" id="evo-pop-section">
               <div class="sub-head">
@@ -1315,6 +1509,13 @@
             <option value="sadness">主调 悲伤</option>
             <option value="disgust">主调 厌恶</option>
             <option value="none">无情绪数据</option>
+          </select>
+          <select id="roster-sort" aria-label="居民排序方式">
+            <option value="id">排序：默认编号</option>
+            <option value="skill">排序：最高技能</option>
+            <option value="friends">排序：好友最多</option>
+            <option value="relations">排序：关系最多</option>
+            <option value="memories">排序：记忆最多</option>
           </select>
         </div>
         <div class="roster-stage-chips hidden" id="roster-stage-chips" role="group" aria-label="按生命阶段筛选">
@@ -1430,8 +1631,30 @@
   };
   var TOWN_EVENT_ZH = {
     work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充",
-    "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长"
+    "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长", relationship: "关系"
   };
+  var SKILL_IDS = ["farming", "cooking", "fishing", "trade", "guarding", "care", "teaching", "crafting", "clerical", "husbandry", "learning", "social"];
+  var SKILL_ZH_FALLBACK = {
+    farming: "农耕", cooking: "烹饪", fishing: "捕鱼", trade: "商贸", guarding: "守卫", care: "医护",
+    teaching: "教学", crafting: "工艺", clerical: "文书", husbandry: "畜牧", learning: "学识", social: "社交"
+  };
+  var ROLE_PRIMARY_SKILL_FALLBACK = {
+    farmer: "farming", baker: "cooking", fisher: "fishing", shopkeeper: "trade", merchant: "trade",
+    tavern_keeper: "cooking", guard: "guarding", doctor: "care", teacher: "teaching",
+    carpenter: "crafting", smith: "crafting", clerk: "clerical", tailor: "crafting",
+    stablehand: "husbandry", student: "learning", child: "learning", retiree: null
+  };
+  var MEMORY_KIND_ZH = {
+    social: "社交", conflict: "冲突", help: "帮助", work: "工作", study: "学习", meal: "用餐",
+    leisure: "休闲", shelter: "避雨", wedding: "婚礼", birth: "新生", death: "离世", milestone: "里程碑"
+  };
+  var MEMORY_KIND_ICON = {
+    social: "💬", conflict: "⚡", help: "🤝", work: "🛠", study: "📖", meal: "🍽",
+    leisure: "🎨", shelter: "🏠", wedding: "💍", birth: "👶", death: "🕯", milestone: "⭐"
+  };
+  var REL_KIND_ZH = { stranger: "陌生", acquaintance: "熟人", friend: "朋友", close_friend: "密友", rival: "对手" };
+  var REL_KIND_COLOR = { close_friend: "#fbbf24", friend: "#4ade80", rival: "#f87171", acquaintance: "#60a5fa", stranger: "#94a3b8" };
+  var REL_KIND_ORDER = { rival: 0, close_friend: 1, friend: 2, acquaintance: 3, stranger: 4 };
   var ANIMAL_LOCI_ORDER = ["speed", "fearfulness", "sociability", "metabolism", "foraging", "fertility", "longevity", "size", "coat"];
   var RESIDENT_LOCI_ORDER = ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"];
   var ANIMAL_LOCI_ZH = {
@@ -1643,6 +1866,25 @@
     socMarriages: $("soc-marriages"), socMaxGen: $("soc-max-gen"), socSex: $("soc-sex"), socSexCard: $("soc-sex-card"),
     socLiveChips: $("soc-live-chips"), socStageBars: $("soc-stage-bars"), socGenBars: $("soc-gen-bars"),
     socTrendSpark: $("soc-trend-spark"), socTrendNote: $("soc-trend-note"),
+    socSocialSection: $("soc-social-section"), socSocialNote: $("soc-social-note"),
+    socSocialChips: $("soc-social-chips"),
+    socMemCard: $("soc-mem-card"), socMemTotal: $("soc-mem-total"), socMemPeak: $("soc-mem-peak"),
+    socMemRecorded: $("soc-mem-recorded"), socMemAvgVal: $("soc-mem-avg-val"),
+    socRelEdges: $("soc-rel-edges"), socRelKinds: $("soc-rel-kinds"), socRelEdgeOps: $("soc-rel-edge-ops"),
+    socRelAvgBars: $("soc-rel-avg-bars"), socSkillRole: $("soc-skill-role"),
+    socSkillGeneral: $("soc-skill-general"), socSkillMax: $("soc-skill-max"),
+    socSkillBars: $("soc-skill-bars"), socFriendshipsFormed: $("soc-friendships-formed"),
+    socConflicts: $("soc-conflicts"), socSkillLevelups: $("soc-skill-levelups"),
+    socSocialSpark: $("soc-social-spark"), socSocialTrendNote: $("soc-social-trend-note"),
+    detSocietyChips: $("det-society-chips"), detChipMem: $("det-chip-mem"), detChipMemVal: $("det-chip-mem-val"),
+    detChipRel: $("det-chip-rel"), detChipRelVal: $("det-chip-rel-val"),
+    detChipSkill: $("det-chip-skill"), detChipSkillVal: $("det-chip-skill-val"),
+    detResidentMemorySection: $("det-resident-memory-section"), detMemoryNote: $("det-memory-note"),
+    detMemoryList: $("det-memory-list"), detMemoryEmpty: $("det-memory-empty"),
+    detResidentRelSection: $("det-resident-rel-section"), detRelNote: $("det-rel-note"),
+    detRelList: $("det-rel-list"), detRelEmpty: $("det-rel-empty"),
+    detResidentSkillSection: $("det-resident-skill-section"), detSkillNote: $("det-skill-note"),
+    detSkillList: $("det-skill-list"),
     detLifeBadges: $("det-life-badges"), detLifeBadge: $("det-life-badge"), detSexBadge: $("det-sex-badge"),
     detResidentLifeSection: $("det-resident-life-section"), detLifeNote: $("det-life-note"),
     detLifeContent: $("det-life-content"), detLifeStage: $("det-life-stage"), detLifeAge: $("det-life-age"),
@@ -1655,7 +1897,7 @@
     detFamilyHome: $("det-family-home"), detFamilyCourt: $("det-family-court"), detFamilyLegacy: $("det-family-legacy"),
     detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
-    rosterMood: $("roster-mood"), rosterList: $("roster-list"), rosterStageChips: $("roster-stage-chips"),
+    rosterMood: $("roster-mood"), rosterSort: $("roster-sort"), rosterList: $("roster-list"), rosterStageChips: $("roster-stage-chips"),
     detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {},
     detEmoFills: {}, detEmoVals: {}, detAnimalEmoFills: {}, detAnimalEmoVals: {}
   };
@@ -1760,6 +2002,101 @@
     if (ROLE_ZH[role]) return ROLE_ZH[role];
     var def = state.rolesById.get(role);
     return def && def.label ? def.label : String(role || "—");
+  }
+  function primarySkillForRole(role) {
+    if (!role) return null;
+    var def = state.rolesById ? state.rolesById.get(role) : null;
+    if (def && Object.prototype.hasOwnProperty.call(def, "primarySkill")) {
+      var ps = def.primarySkill;
+      return typeof ps === "string" && SKILL_IDS.indexOf(ps) >= 0 ? ps : null;
+    }
+    if (Object.prototype.hasOwnProperty.call(ROLE_PRIMARY_SKILL_FALLBACK, role)) {
+      return ROLE_PRIMARY_SKILL_FALLBACK[role];
+    }
+    return null;
+  }
+  function skillMeta(id) {
+    var meta = state.skillsById ? state.skillsById.get(id) : null;
+    return meta && typeof meta === "object" ? meta : null;
+  }
+  function skillZh(id) {
+    var meta = skillMeta(id);
+    if (meta && typeof meta.zh === "string" && meta.zh) return meta.zh;
+    return SKILL_ZH_FALLBACK[id] || String(id || "—");
+  }
+  function skillLabel(id) {
+    var meta = skillMeta(id);
+    if (meta && typeof meta.label === "string" && meta.label) return meta.label;
+    return skillZh(id);
+  }
+  function skillLevelOf(skills, id) {
+    if (!skills || !skills.levels || typeof skills.levels !== "object") return 0;
+    var v = Number(skills.levels[id]);
+    return Number.isFinite(v) ? clamp(Math.floor(v), 0, 100) : 0;
+  }
+  function skillProgressOf(skills, id) {
+    if (!skills || !skills.progress || typeof skills.progress !== "object") return 0;
+    var v = Number(skills.progress[id]);
+    return Number.isFinite(v) ? clamp(Math.floor(v), 0, 99) : 0;
+  }
+  function residentTopSkill(skills) {
+    if (!skills) return null;
+    var best = null;
+    for (var i = 0; i < SKILL_IDS.length; i += 1) {
+      var id = SKILL_IDS[i];
+      var level = skillLevelOf(skills, id);
+      var progress = skillProgressOf(skills, id);
+      if (level <= 0 && progress <= 0) continue;
+      if (!best || level > best.level || (level === best.level && progress > best.progress)) {
+        best = { id: id, level: level, progress: progress };
+      }
+    }
+    return best;
+  }
+  function fmtSkillLevel(level, progress) {
+    var l = clamp(Math.floor(Number(level) || 0), 0, 100);
+    var p = clamp(Math.floor(Number(progress) || 0), 0, 99);
+    if (l >= 100 || p === 0) return String(l);
+    return l + "." + pad2(p);
+  }
+  function classifyRelationship(edge) {
+    if (!edge || typeof edge !== "object") return "stranger";
+    var familiarity = Number.isFinite(Number(edge.familiarity)) ? Number(edge.familiarity) : 0;
+    var trust = Number.isFinite(Number(edge.trust)) ? Number(edge.trust) : 0;
+    var affection = Number.isFinite(Number(edge.affection)) ? Number(edge.affection) : 0;
+    var conflict = Number.isFinite(Number(edge.conflict)) ? Number(edge.conflict) : 0;
+    if (conflict >= 35) return "rival";
+    if (affection >= 70 && trust >= 55 && conflict < 25) return "close_friend";
+    if (affection >= 55 && trust >= 40 && conflict < 35) return "friend";
+    if (familiarity >= 15) return "acquaintance";
+    return "stranger";
+  }
+  function relationshipCounts(edges) {
+    var out = { total: 0, friends: 0, close: 0, rivals: 0, acquaintances: 0, strangers: 0 };
+    if (!Array.isArray(edges)) return out;
+    out.total = edges.length;
+    for (var i = 0; i < edges.length; i += 1) {
+      var kind = classifyRelationship(edges[i]);
+      if (kind === "close_friend") out.close += 1;
+      if (kind === "friend" || kind === "close_friend") out.friends += 1;
+      if (kind === "rival") out.rivals += 1;
+      else if (kind === "acquaintance") out.acquaintances += 1;
+      else if (kind === "stranger") out.strangers += 1;
+    }
+    return out;
+  }
+  function fmtSigned(v) {
+    var n = Math.round(Number(v) || 0);
+    return (n > 0 ? "+" : "") + n;
+  }
+  function fmtRelativeAge(tick, nowTick) {
+    var t = Number(tick);
+    var now = nowTick === null || nowTick === undefined ? NaN : Number(nowTick);
+    if (!Number.isFinite(t) || !Number.isFinite(now)) return "";
+    var delta = Math.max(0, now - t);
+    if (delta < 50) return "刚刚";
+    if (delta < 2400) return Math.max(1, Math.round(delta / 100)) + " 小时前";
+    return (delta / 2400).toFixed(1) + " 天前";
   }
   function speciesZh(sp) {
     if (SPECIES_ZH[sp]) return SPECIES_ZH[sp];
@@ -2388,13 +2725,26 @@
     speciesById: new Map(),
     biomeLabels: {},
     biomeLabelsByCode: {},
+    skillsById: new Map(),
+    contentVersion: 0,
+    placesVersion: 0,
+    socialHistory: [],
+    socialHistoryCount: 0,
+    socialLastSampleAt: 0,
+    socRelAvgRows: null,
+    socSkillCells: null,
+    detailSocialRid: null,
+    detailMemorySig: "",
+    detailMemoryAgeNodes: [],
+    detailRelSig: "",
+    detailSkillSig: "",
     derived: null,
     indexDirty: true,
     selected: null,
     hover: null,
     follow: false,
-    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false },
-    defaultFilters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false },
+    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false, relationships: false },
+    defaultFilters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false, relationships: false },
     forageHistory: {},
     forageHistoryCount: 0,
     forageLastSampleAt: 0,
@@ -2785,6 +3135,10 @@
     state.placesById = new Map();
     state.rolesById = new Map();
     state.speciesById = new Map();
+    state.skillsById = new Map();
+    state.contentVersion = 0;
+    state.placesVersion = 0;
+    resetDetailSocialDom();
     state.biomeLabels = {};
     state.biomeLabelsByCode = {};
     state.terrainCanvas = null;
@@ -3015,6 +3369,7 @@
       }
     }
     state.placesById = map;
+    state.placesVersion = (state.placesVersion || 0) + 1;
   }
 
   function placeName(id) {
@@ -3130,6 +3485,14 @@
         if (sp && sp.id) state.speciesById.set(sp.id, sp);
       }
     }
+    state.skillsById = new Map();
+    if (Array.isArray(payload.skills)) {
+      for (var sk = 0; sk < payload.skills.length; sk += 1) {
+        var sm = payload.skills[sk];
+        if (sm && sm.id) state.skillsById.set(String(sm.id), sm);
+      }
+    }
+    state.contentVersion = (state.contentVersion || 0) + 1;
     buildPlacesLookup();
     rebuildBiomeLabels();
     buildLegend();
@@ -3202,6 +3565,23 @@
       default:
         break;
     }
+  }
+
+  function eventResidentName(rid, fallbackName) {
+    if (typeof fallbackName === "string" && fallbackName) return fallbackName;
+    if (!rid) return "居民";
+    var key = String(rid);
+    var d = ensureDerived();
+    var live = d && d.byRid ? d.byRid.get(key) : null;
+    if (live && live.info && live.info.name) return String(live.info.name);
+    if (state.knownResidents && state.knownResidents.has(key)) return String(state.knownResidents.get(key));
+    if (state.content && Array.isArray(state.content.residents)) {
+      for (var i = 0; i < state.content.residents.length; i += 1) {
+        var cr = state.content.residents[i];
+        if (cr && String(cr.id) === key && cr.name) return String(cr.name);
+      }
+    }
+    return key;
   }
 
   function formatTownEvent(kind, p) {
@@ -3278,6 +3658,22 @@
         if (p.homeId) dInfo.push(placeName(p.homeId));
         var dCause = p.cause === "old_age" ? "寿终正寝（老死）" : (DEATH_CAUSE_ZH[p.cause] || "离世");
         return { text: dName + (dInfo.length ? "（" + dInfo.join(" · ") + "）" : "") + " " + dCause, icon: "🕯" };
+      }
+      case "relationship": {
+        var ra = eventResidentName(p.residentId, typeof p.residentName === "string" ? p.residentName : "");
+        var rb = eventResidentName(p.otherResidentId, typeof p.otherResidentName === "string" ? p.otherResidentName : "");
+        var rChange = typeof p.change === "string" ? p.change : "";
+        var rText;
+        if (rChange === "conflict") rText = ra + " 与 " + rb + " 发生冲突";
+        else if (rChange === "rival") rText = ra + " 与 " + rb + " 成为对手";
+        else if (rChange === "close_friend") rText = ra + " 与 " + rb + " 成为密友";
+        else if (rChange === "friend") rText = ra + " 与 " + rb + " 成为朋友";
+        else {
+          rText = ra + " 与 " + rb + " 关系发生变化";
+          if (typeof p.text === "string" && p.text) rText += "：" + cleanText(p.text, 80);
+        }
+        if (p.placeId && place && place !== "—") rText += "（" + place + "）";
+        return { text: rText, icon: (rChange === "conflict" || rChange === "rival") ? "⚔" : "🤝" };
       }
       default:
         return { text: typeof p.text === "string" && p.text ? p.text : "小镇事件" };
@@ -3583,6 +3979,21 @@
       avgEmotions: null, moodCounts: {}, emotionResidentCount: 0,
       hasForageComponent: false, hasGenomeComponent: false, hasLifecycleComponent: false, hasNewStats: false,
       hasResidentLifecycle: false, hasResidentFamily: false, hasSocietyStats: false, hasSocietyData: false,
+      hasSocialStats: false, hasSocialLayer: false,
+      social: {
+        hasMemory: false, hasRelationships: false, hasSkills: false,
+        residentsWithMemory: 0, residentsWithRelationships: 0, residentsWithSkills: 0,
+        memoryTotal: 0, memoryMax: 0, memoryImportanceSum: 0, memoryValenceSum: 0,
+        memoryAvgPerResident: 0, memoryAvgImportance: 0, memoryAvgValence: 0, memoryKinds: {},
+        relEdges: 0, relMax: 0, relEdgeCount: 0,
+        relSumFamiliarity: 0, relSumTrust: 0, relSumAffection: 0, relSumConflict: 0,
+        relAvgPerResident: 0, relAvgFamiliarity: 0, relAvgTrust: 0, relAvgAffection: 0, relAvgConflict: 0,
+        relFriends: 0, relClose: 0, relRivals: 0, relAcquaintances: 0, relStrangers: 0,
+        skillSumBySkill: {}, skillAvgBySkill: {}, skillMaxBySkill: {}, skillTopCountById: {},
+        skillSumSocial: 0, skillSumLearning: 0, skillMax: 0,
+        roleSkillSum: 0, roleSkillCount: 0, roleSkillAvg: 0,
+        skillAvgSocial: 0, skillAvgLearning: 0
+      },
       demography: null,
       residentSociety: {
         total: 0, stageCounts: { child: 0, teen: 0, adult: 0, elder: 0 }, stageCounted: 0,
@@ -3610,6 +4021,12 @@
     var emoCount = 0;
     var moodCounts = { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
     var ag = d.animalGen;
+    for (var ski = 0; ski < SKILL_IDS.length; ski += 1) {
+      var skid = SKILL_IDS[ski];
+      d.social.skillSumBySkill[skid] = 0;
+      d.social.skillMaxBySkill[skid] = 0;
+      d.social.skillTopCountById[skid] = 0;
+    }
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent !== "object") return;
       var c = ent.components && typeof ent.components === "object" ? ent.components : {};
@@ -3628,6 +4045,12 @@
               Number.isFinite(Number(c.TownStats.residentMaxGeneration))) {
             d.hasSocietyStats = true;
           }
+          if (Number.isFinite(Number(c.TownStats.memoriesRecorded)) || Number.isFinite(Number(c.TownStats.memoriesForgotten)) ||
+              Number.isFinite(Number(c.TownStats.friendshipsFormed)) || Number.isFinite(Number(c.TownStats.conflicts)) ||
+              Number.isFinite(Number(c.TownStats.skillLevelUps)) || Number.isFinite(Number(c.TownStats.relationshipEdgesFormed)) ||
+              Number.isFinite(Number(c.TownStats.relationshipEdgesPruned))) {
+            d.hasSocialStats = true;
+          }
         }
         if (c.TownDemography) d.demography = c.TownDemography;
         if (c.TownAIStats) d.ai = c.TownAIStats;
@@ -3643,6 +4066,12 @@
         var rg = c.ResidentGenome && typeof c.ResidentGenome === "object" && c.ResidentGenome.loci ? c.ResidentGenome : null;
         var rlc = c.ResidentLifecycle && typeof c.ResidentLifecycle === "object" ? c.ResidentLifecycle : null;
         var rfam = c.ResidentFamily && typeof c.ResidentFamily === "object" ? c.ResidentFamily : null;
+        var rmem = c.ResidentMemory && typeof c.ResidentMemory === "object" && Array.isArray(c.ResidentMemory.memories)
+          ? c.ResidentMemory : null;
+        var rrel = c.ResidentRelationships && typeof c.ResidentRelationships === "object" && Array.isArray(c.ResidentRelationships.edges)
+          ? c.ResidentRelationships : null;
+        var rsk = c.ResidentSkills && typeof c.ResidentSkills === "object" &&
+          c.ResidentSkills.levels && typeof c.ResidentSkills.levels === "object" ? c.ResidentSkills : null;
         if (rlc) d.hasResidentLifecycle = true;
         if (rfam) d.hasResidentFamily = true;
         if (info.id && info.name) state.knownResidents.set(String(info.id), String(info.name));
@@ -3654,11 +4083,75 @@
           genome: rg,
           lifecycle: rlc,
           family: rfam,
+          memory: rmem,
+          relationships: rrel,
+          skills: rsk,
           emotions: normEmotions(c.Emotions)
         };
         d.residents.push(rItem);
         if (info.id) d.byRid.set(info.id, rItem);
         d.byEid.set(ent.id, rItem);
+        var socAcc = d.social;
+        if (rmem) {
+          socAcc.hasMemory = true;
+          socAcc.residentsWithMemory += 1;
+          var memList = rmem.memories;
+          socAcc.memoryTotal += memList.length;
+          if (memList.length > socAcc.memoryMax) socAcc.memoryMax = memList.length;
+          for (var mmi = 0; mmi < memList.length; mmi += 1) {
+            var mm = memList[mmi];
+            if (!mm || typeof mm !== "object") continue;
+            var mImp = Number(mm.importance);
+            var mVal = Number(mm.valence);
+            if (Number.isFinite(mImp)) socAcc.memoryImportanceSum += mImp;
+            if (Number.isFinite(mVal)) socAcc.memoryValenceSum += mVal;
+            var mKind = typeof mm.kind === "string" && mm.kind ? mm.kind : "unknown";
+            socAcc.memoryKinds[mKind] = (socAcc.memoryKinds[mKind] || 0) + 1;
+          }
+        }
+        if (rrel) {
+          socAcc.hasRelationships = true;
+          socAcc.residentsWithRelationships += 1;
+          var edgeList = rrel.edges;
+          socAcc.relEdges += edgeList.length;
+          if (edgeList.length > socAcc.relMax) socAcc.relMax = edgeList.length;
+          for (var mri = 0; mri < edgeList.length; mri += 1) {
+            var edge = edgeList[mri];
+            if (!edge || typeof edge !== "object") continue;
+            var eKind = classifyRelationship(edge);
+            if (eKind === "close_friend") { socAcc.relClose += 1; socAcc.relFriends += 1; }
+            else if (eKind === "friend") socAcc.relFriends += 1;
+            else if (eKind === "rival") socAcc.relRivals += 1;
+            else if (eKind === "acquaintance") socAcc.relAcquaintances += 1;
+            else socAcc.relStrangers += 1;
+            var eFam = Number(edge.familiarity), eTrust = Number(edge.trust), eAff = Number(edge.affection), eConf = Number(edge.conflict);
+            if (Number.isFinite(eFam)) socAcc.relSumFamiliarity += eFam;
+            if (Number.isFinite(eTrust)) socAcc.relSumTrust += eTrust;
+            if (Number.isFinite(eAff)) socAcc.relSumAffection += eAff;
+            if (Number.isFinite(eConf)) socAcc.relSumConflict += eConf;
+            socAcc.relEdgeCount += 1;
+          }
+        }
+        if (rsk) {
+          socAcc.hasSkills = true;
+          socAcc.residentsWithSkills += 1;
+          for (var msi = 0; msi < SKILL_IDS.length; msi += 1) {
+            var sid = SKILL_IDS[msi];
+            var slvl = skillLevelOf(rsk, sid);
+            socAcc.skillSumBySkill[sid] += slvl;
+            if (slvl > socAcc.skillMaxBySkill[sid]) socAcc.skillMaxBySkill[sid] = slvl;
+            if (slvl > socAcc.skillMax) socAcc.skillMax = slvl;
+          }
+          socAcc.skillSumSocial += skillLevelOf(rsk, "social");
+          socAcc.skillSumLearning += skillLevelOf(rsk, "learning");
+          var primarySkill = primarySkillForRole(info.role);
+          if (primarySkill !== null) {
+            socAcc.roleSkillCount += 1;
+            socAcc.roleSkillSum += skillLevelOf(rsk, primarySkill);
+          }
+          var rTop = residentTopSkill(rsk);
+          if (rTop) socAcc.skillTopCountById[rTop.id] = (socAcc.skillTopCountById[rTop.id] || 0) + 1;
+        }
         if (rItem.state) {
           if (rItem.state.brain === "ai") d.aiBrains += 1; else d.bt += 1;
           if (rItem.state.activity) d.activityCounts[rItem.state.activity] = (d.activityCounts[rItem.state.activity] || 0) + 1;
@@ -3763,7 +4256,25 @@
     ag.phenoMeans.overall = phenoBucketMean(ag.pheno.overall);
     ag.phenoMeans.wild = phenoBucketMean(ag.pheno.wild);
     ag.phenoMeans.domestic = phenoBucketMean(ag.pheno.domestic);
-    d.hasSocietyData = d.hasResidentLifecycle || d.hasResidentFamily || d.hasSocietyStats;
+    var socAgg = d.social;
+    var resCountAvg = d.residents.length;
+    socAgg.memoryAvgPerResident = resCountAvg > 0 ? socAgg.memoryTotal / resCountAvg : 0;
+    socAgg.memoryAvgImportance = socAgg.memoryTotal > 0 ? socAgg.memoryImportanceSum / socAgg.memoryTotal : 0;
+    socAgg.memoryAvgValence = socAgg.memoryTotal > 0 ? socAgg.memoryValenceSum / socAgg.memoryTotal : 0;
+    socAgg.relAvgPerResident = resCountAvg > 0 ? socAgg.relEdges / resCountAvg : 0;
+    socAgg.relAvgFamiliarity = socAgg.relEdgeCount > 0 ? socAgg.relSumFamiliarity / socAgg.relEdgeCount : 0;
+    socAgg.relAvgTrust = socAgg.relEdgeCount > 0 ? socAgg.relSumTrust / socAgg.relEdgeCount : 0;
+    socAgg.relAvgAffection = socAgg.relEdgeCount > 0 ? socAgg.relSumAffection / socAgg.relEdgeCount : 0;
+    socAgg.relAvgConflict = socAgg.relEdgeCount > 0 ? socAgg.relSumConflict / socAgg.relEdgeCount : 0;
+    for (var savi = 0; savi < SKILL_IDS.length; savi += 1) {
+      var savId = SKILL_IDS[savi];
+      socAgg.skillAvgBySkill[savId] = resCountAvg > 0 ? socAgg.skillSumBySkill[savId] / resCountAvg : 0;
+    }
+    socAgg.skillAvgSocial = resCountAvg > 0 ? socAgg.skillSumSocial / resCountAvg : 0;
+    socAgg.skillAvgLearning = resCountAvg > 0 ? socAgg.skillSumLearning / resCountAvg : 0;
+    socAgg.roleSkillAvg = socAgg.roleSkillCount > 0 ? socAgg.roleSkillSum / socAgg.roleSkillCount : 0;
+    d.hasSocialLayer = socAgg.hasMemory || socAgg.hasRelationships || socAgg.hasSkills || d.hasSocialStats;
+    d.hasSocietyData = d.hasResidentLifecycle || d.hasResidentFamily || d.hasSocietyStats || d.hasSocialLayer;
     d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent || d.hasSocietyData;
     d.residents.sort(function (a, b) {
       return String(a.info.id).localeCompare(String(b.info.id));
@@ -4171,6 +4682,67 @@
       if (tctx) tctx.clearRect(0, 0, el.socTrendSpark.width, el.socTrendSpark.height);
       delete el.socTrendSpark.__sampleCount;
     }
+    if (el.socSocialSpark) {
+      var sctx = el.socSocialSpark.getContext("2d");
+      if (sctx) sctx.clearRect(0, 0, el.socSocialSpark.width, el.socSocialSpark.height);
+      delete el.socSocialSpark.__sampleCount;
+    }
+    if (el.socRelAvgBars) {
+      el.socRelAvgBars.textContent = "";
+      state.socRelAvgRows = {};
+      [
+        { id: "familiarity", label: "熟悉", cls: "rel-fam" },
+        { id: "trust", label: "信任", cls: "rel-trust" },
+        { id: "affection", label: "好感", cls: "rel-aff" },
+        { id: "conflict", label: "冲突", cls: "rel-conflict" }
+      ].forEach(function (def) {
+        var row = document.createElement("div");
+        row.className = "soc-avg-row";
+        var lbl = document.createElement("span");
+        lbl.className = "soc-label";
+        lbl.textContent = def.label;
+        var bar = document.createElement("div");
+        bar.className = "bar";
+        var fill = document.createElement("div");
+        fill.className = "bar-fill " + def.cls;
+        fill.style.width = "0%";
+        bar.appendChild(fill);
+        var val = document.createElement("span");
+        val.className = "soc-avg-val";
+        val.textContent = "—";
+        row.appendChild(lbl);
+        row.appendChild(bar);
+        row.appendChild(val);
+        el.socRelAvgBars.appendChild(row);
+        state.socRelAvgRows[def.id] = { row: row, fill: fill, val: val };
+      });
+    }
+    if (el.socSkillBars) {
+      el.socSkillBars.textContent = "";
+      state.socSkillCells = {};
+      SKILL_IDS.forEach(function (id) {
+        var cell = document.createElement("div");
+        cell.className = "soc-skill-cell";
+        var head = document.createElement("div");
+        head.className = "soc-skill-head";
+        var lbl = document.createElement("span");
+        lbl.textContent = skillZh(id);
+        var val = document.createElement("b");
+        val.textContent = "—";
+        head.appendChild(lbl);
+        head.appendChild(val);
+        var bar = document.createElement("div");
+        bar.className = "bar";
+        var fill = document.createElement("div");
+        fill.className = "bar-fill";
+        fill.style.width = "0%";
+        bar.appendChild(fill);
+        cell.appendChild(head);
+        cell.appendChild(bar);
+        el.socSkillBars.appendChild(cell);
+        state.socSkillCells[id] = { cell: cell, label: lbl, val: val, fill: fill };
+      });
+    }
   }
 
   function ensureEvoStructure() {
@@ -4306,6 +4878,11 @@
     state.societyPrevStats = null;
     state.societyRecentBirths = 0;
     state.societyRecentDeaths = 0;
+    state.socialHistory = [];
+    state.socialHistoryCount = 0;
+    state.socialLastSampleAt = 0;
+    state.socRelAvgRows = null;
+    state.socSkillCells = null;
     state.forageHistory = {};
     state.forageHistoryCount = 0;
     state.forageLastSampleAt = 0;
@@ -4343,6 +4920,22 @@
     });
     if (el.socPopCard) setTitle(el.socPopCard, "当前存活居民（实体 / TownStats.residents）");
     if (el.socSexCard) setTitle(el.socSexCard, "ResidentLifecycle.sex");
+    if (el.socSocialSection) setHidden(el.socSocialSection, true);
+    if (el.socSocialNote) setText(el.socSocialNote, "");
+    if (el.socRelAvgBars) el.socRelAvgBars.textContent = "";
+    if (el.socSkillBars) el.socSkillBars.textContent = "";
+    if (el.socSocialSpark) {
+      var sctx0 = el.socSocialSpark.getContext("2d");
+      if (sctx0) sctx0.clearRect(0, 0, el.socSocialSpark.width, el.socSocialSpark.height);
+      delete el.socSocialSpark.__sampleCount;
+    }
+    if (el.socSocialTrendNote) setText(el.socSocialTrendNote, "尚无采样");
+    ["socMemTotal", "socMemPeak", "socMemRecorded", "socMemAvgVal", "socRelEdges", "socRelKinds",
+      "socRelEdgeOps", "socSkillRole", "socSkillGeneral", "socSkillMax", "socFriendshipsFormed",
+      "socConflicts", "socSkillLevelups"].forEach(function (key) {
+      if (el[key]) setText(el[key], "—");
+    });
+    if (el.socMemCard) setTitle(el.socMemCard, "ResidentMemory 聚合");
   }
 
   function drawSocietyTrend(canvas, history, sampleCount) {
@@ -4389,6 +4982,185 @@
     }
     drawSeries("births", "#4ade80");
     drawSeries("deaths", "#f87171");
+  }
+
+  function drawSocialTrend(canvas, history, sampleCount) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    var baseY = h - 6;
+    var topPad = 4;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, baseY);
+    ctx.lineTo(w - 5, baseY);
+    ctx.stroke();
+    if (!history || !history.length) return;
+    var maxY = 1;
+    for (var i = 0; i < history.length; i += 1) {
+      if (history[i].mem > maxY) maxY = history[i].mem;
+      if (history[i].rel > maxY) maxY = history[i].rel;
+      if (history[i].skill > maxY) maxY = history[i].skill;
+    }
+    function drawSeries(key, color) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (var j = 0; j < history.length; j += 1) {
+        var x = history.length > 1 ? 6 + j * ((w - 12) / (history.length - 1)) : w / 2;
+        var y = baseY - (clamp(Number(history[j][key]) || 0, 0, maxY) / maxY) * (baseY - topPad);
+        if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (history.length === 1) {
+        var y1 = baseY - (clamp(Number(history[0][key]) || 0, 0, maxY) / maxY) * (baseY - topPad);
+        ctx.beginPath();
+        ctx.arc(w / 2, y1, 2.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+    drawSeries("mem", "#38bdf8");
+    drawSeries("rel", "#a78bfa");
+    drawSeries("skill", "#fbbf24");
+  }
+
+  function updateSocietySocialSection(d) {
+    if (!el.socSocialSection) return;
+    var show = !!d.hasSocialLayer;
+    setHidden(el.socSocialSection, !show);
+    if (!show) {
+      setText(el.socSocialNote, "");
+      return;
+    }
+    var soc = d.social;
+    var stats = d.stats;
+    var memTotal = soc.memoryTotal;
+    var memAvg = soc.memoryAvgPerResident;
+    var memMax = soc.memoryMax;
+    var memImp = soc.memoryAvgImportance;
+    var memVal = soc.memoryAvgValence;
+    var recorded = statNumber(stats, "memoriesRecorded");
+    var forgotten = statNumber(stats, "memoriesForgotten");
+    var formed = statNumber(stats, "relationshipEdgesFormed");
+    var pruned = statNumber(stats, "relationshipEdgesPruned");
+    var friendships = statNumber(stats, "friendshipsFormed");
+    var conflicts = statNumber(stats, "conflicts");
+    var levelUps = statNumber(stats, "skillLevelUps");
+    var friendOnly = Math.max(0, soc.relFriends - soc.relClose);
+    setText(el.socMemTotal, memTotal + " / " + memAvg.toFixed(1));
+    setTitle(el.socMemCard, "ResidentMemory · 总数 " + memTotal + " 条 · 人均 " + memAvg.toFixed(2) +
+      " · 峰值 " + memMax + "/24 · 均重 " + memImp.toFixed(1) + " · 均价 " + fmtSigned(memVal) +
+      " · 有记忆居民 " + soc.residentsWithMemory);
+    setText(el.socMemPeak, memMax + " / " + memImp.toFixed(1));
+    setTitle(el.socMemPeak.parentNode, "每人记忆峰值 " + memMax + " / 24 · 平均重要度 " + memImp.toFixed(2) +
+      " · 平均情绪价 " + memVal.toFixed(2));
+    setText(el.socMemRecorded, (recorded === null ? "—" : recorded) + " / " + (forgotten === null ? "—" : forgotten));
+    setTitle(el.socMemRecorded.parentNode, "累计记录 " + (recorded === null ? "—" : recorded) +
+      " · 遗忘 " + (forgotten === null ? "—" : forgotten));
+    setText(el.socRelEdges, soc.relEdges + " / " + soc.relAvgPerResident.toFixed(1));
+    setTitle(el.socRelEdges.parentNode, "关系边 " + soc.relEdges + " · 人均 " + soc.relAvgPerResident.toFixed(2) +
+      " · 单人最大 " + soc.relMax + "/24 · 平均熟悉 " + soc.relAvgFamiliarity.toFixed(1) +
+      " · 平均信任 " + soc.relAvgTrust.toFixed(1) + " · 平均好感 " + soc.relAvgAffection.toFixed(1) +
+      " · 平均冲突 " + soc.relAvgConflict.toFixed(1));
+    setText(el.socRelKinds, soc.relClose + "/" + friendOnly + "/" + soc.relRivals);
+    setTitle(el.socRelKinds.parentNode, "密友 " + soc.relClose + " · 朋友 " + friendOnly +
+      " · 对手 " + soc.relRivals + " · 熟人 " + soc.relAcquaintances + " · 陌生 " + soc.relStrangers);
+    setText(el.socRelEdgeOps, (formed === null ? "—" : formed) + " / " + (pruned === null ? "—" : pruned));
+    setTitle(el.socRelEdgeOps.parentNode, "累计新增关系边 " + (formed === null ? "—" : formed) +
+      " · 剪除 " + (pruned === null ? "—" : pruned));
+    setText(el.socSkillRole, soc.roleSkillCount > 0 ? soc.roleSkillAvg.toFixed(1) : "—");
+    setTitle(el.socSkillRole.parentNode, "本职技能平均等级 " + (soc.roleSkillCount > 0 ? soc.roleSkillAvg.toFixed(2) : "—") +
+      "（" + soc.roleSkillCount + " 人有本职技能）");
+    setText(el.socSkillGeneral, soc.skillAvgSocial.toFixed(1) + " / " + soc.skillAvgLearning.toFixed(1));
+    setTitle(el.socSkillGeneral.parentNode, "社交平均 " + soc.skillAvgSocial.toFixed(2) +
+      " · 学识平均 " + soc.skillAvgLearning.toFixed(2));
+    setText(el.socSkillMax, soc.skillMax + " / " + (levelUps === null ? "—" : levelUps));
+    setTitle(el.socSkillMax.parentNode, "最高技能等级 " + soc.skillMax + " · 累计升级 " + (levelUps === null ? "—" : levelUps));
+    setText(el.socMemAvgVal, fmtSigned(memVal));
+    setTitle(el.socMemAvgVal.parentNode, "平均情绪价 " + memVal.toFixed(2) + "（-100..100）");
+    setText(el.socFriendshipsFormed, friendships === null ? "—" : String(friendships));
+    setTitle(el.socFriendshipsFormed.parentNode, "TownStats.friendshipsFormed = " + (friendships === null ? "—" : friendships));
+    setText(el.socConflicts, conflicts === null ? "—" : String(conflicts));
+    setTitle(el.socConflicts.parentNode, "TownStats.conflicts = " + (conflicts === null ? "—" : conflicts));
+    setText(el.socSkillLevelups, levelUps === null ? "—" : String(levelUps));
+    setTitle(el.socSkillLevelups.parentNode, "TownStats.skillLevelUps = " + (levelUps === null ? "—" : levelUps));
+    setText(el.socSocialNote, "记忆 " + memTotal + " · 关系 " + soc.relEdges + " · 本职均 " +
+      (soc.roleSkillCount > 0 ? soc.roleSkillAvg.toFixed(1) : "—"));
+    setTitle(el.socSocialNote, "ResidentMemory " + soc.residentsWithMemory + " 人 · ResidentRelationships " +
+      soc.residentsWithRelationships + " 人 · ResidentSkills " + soc.residentsWithSkills + " 人");
+
+    var avgMap = {
+      familiarity: soc.relAvgFamiliarity,
+      trust: soc.relAvgTrust,
+      affection: soc.relAvgAffection,
+      conflict: soc.relAvgConflict
+    };
+    if (state.socRelAvgRows) {
+      ["familiarity", "trust", "affection", "conflict"].forEach(function (id) {
+        var row = state.socRelAvgRows[id];
+        if (!row) return;
+        var v = Number(avgMap[id]) || 0;
+        setText(row.val, v.toFixed(1));
+        var w = Math.round(clamp(v, 0, 100)) + "%";
+        if (row.fill.__w !== w) { row.fill.__w = w; row.fill.style.width = w; }
+        row.row.title = "关系平均" + { familiarity: "熟悉度", trust: "信任", affection: "好感", conflict: "冲突" }[id] +
+          " " + v.toFixed(2) + " / 100（" + soc.relEdgeCount + " 条边）";
+      });
+    }
+    if (state.socSkillCells) {
+      var ordered = SKILL_IDS.slice().sort(function (a, b) {
+        return (soc.skillAvgBySkill[b] || 0) - (soc.skillAvgBySkill[a] || 0) || SKILL_IDS.indexOf(a) - SKILL_IDS.indexOf(b);
+      });
+      var topAvgId = ordered.length && (soc.skillAvgBySkill[ordered[0]] || 0) > 0 ? ordered[0] : null;
+      ordered.forEach(function (id, idx) {
+        var cellRef = state.socSkillCells[id];
+        if (!cellRef) return;
+        var avg = Number(soc.skillAvgBySkill[id]) || 0;
+        var maxL = Number(soc.skillMaxBySkill[id]) || 0;
+        var topCount = Number(soc.skillTopCountById[id]) || 0;
+        if (cellRef.cell.__ord !== idx) { cellRef.cell.__ord = idx; cellRef.cell.style.order = String(idx); }
+        setText(cellRef.label, skillZh(id));
+        setText(cellRef.val, avg.toFixed(1));
+        var w = Math.round(clamp(avg, 0, 100)) + "%";
+        if (cellRef.fill.__w !== w) { cellRef.fill.__w = w; cellRef.fill.style.width = w; }
+        var isTop = id === topAvgId;
+        if (cellRef.cell.__top !== isTop) {
+          cellRef.cell.__top = isTop;
+          cellRef.cell.classList.toggle("is-top", isTop);
+        }
+        cellRef.cell.title = skillZh(id) + "（" + skillLabel(id) + "）· 平均 " + avg.toFixed(1) +
+          " / 100 · 最高 " + maxL + " · " + topCount + " 人最高技能";
+      });
+    }
+
+    var sample = {
+      mem: memAvg,
+      rel: soc.relAvgPerResident,
+      skill: soc.roleSkillCount > 0 ? soc.roleSkillAvg : 0
+    };
+    var nowMs = Date.now();
+    if (state.socialHistoryCount === 0) {
+      state.socialHistory.push(sample);
+      state.socialHistoryCount += 1;
+      state.socialLastSampleAt = nowMs;
+    } else if (nowMs - state.socialLastSampleAt >= 600) {
+      state.socialHistory.push(sample);
+      while (state.socialHistory.length > 48) state.socialHistory.shift();
+      state.socialHistoryCount += 1;
+      state.socialLastSampleAt = nowMs;
+    }
+    drawSocialTrend(el.socSocialSpark, state.socialHistory, state.socialHistoryCount);
+    setText(el.socSocialTrendNote, "最近 " + state.socialHistory.length + " 次采样：记忆人均 " + memAvg.toFixed(1) +
+      " · 关系人均 " + soc.relAvgPerResident.toFixed(1) + " · 本职技能均 " +
+      (soc.roleSkillCount > 0 ? soc.roleSkillAvg.toFixed(1) : "—"));
   }
 
   function renderResidentGenBars(soc, stats) {
@@ -4507,6 +5279,7 @@
       });
     }
     renderResidentGenBars(soc, stats);
+    updateSocietySocialSection(d);
 
     if (births === null && deaths === null) {
       setText(el.socTrendNote, "TownStats 未提供居民出生/死亡计数");
@@ -4806,7 +5579,9 @@
     state.rosterLiveSeen = false;
     syncRosterStageChips();
     setHidden(el.rosterStageChips, true);
+    if (el.rosterSort) el.rosterSort.value = "id";
     el.rosterList.textContent = "";
+    el.rosterList.__orderSig = "";
     var ph = document.createElement("div");
     ph.className = "roster-empty";
     ph.textContent = "连接后显示居民名册";
@@ -4843,6 +5618,8 @@
     sex.className = "sex-mark hidden";
     var fam = document.createElement("span");
     fam.className = "family-chip hidden";
+    var socChip = document.createElement("span");
+    socChip.className = "roster-chip hidden";
     var mood = document.createElement("span");
     mood.className = "mood-chip mood-none";
     mood.textContent = "—";
@@ -4856,6 +5633,7 @@
     top.appendChild(stage);
     top.appendChild(sex);
     top.appendChild(fam);
+    top.appendChild(socChip);
     top.appendChild(mood);
     top.appendChild(badge);
     top.appendChild(ridEl);
@@ -4867,7 +5645,7 @@
     btn.appendChild(dot);
     btn.appendChild(main);
     return {
-      btn: btn, dot: dot, name: name, stage: stage, sex: sex, fam: fam,
+      btn: btn, dot: dot, name: name, stage: stage, sex: sex, fam: fam, soc: socChip,
       mood: mood, badge: badge, sub: sub, info: info, sig: ""
     };
   }
@@ -4948,6 +5726,8 @@
     var stageFilter = hasLifecycleData ? state.rosterStage : "";
     var total = state.rosterRows.size;
     var shown = 0;
+    var sortMode = el.rosterSort ? el.rosterSort.value : "id";
+    var orderEntries = [];
     state.rosterRows.forEach(function (row, rid) {
       var res = d.byRid.get(rid) || null;
       var info = res ? res.info : row.info;
@@ -4970,9 +5750,38 @@
       var traitText = prefs && prefs.trait ? traitZh(prefs.trait) : "";
       var stageText = stage ? AGE_ZH[stage] : "";
       var sexText = sex ? RESIDENT_SEX_ZH[sex] : "";
+      var rmem = res && res.memory ? res.memory : null;
+      var rrel = res && res.relationships ? res.relationships : null;
+      var rsk = res && res.skills ? res.skills : null;
+      var memCount = rmem && Array.isArray(rmem.memories) ? rmem.memories.length : 0;
+      var relCounts = rrel ? relationshipCounts(rrel.edges) : null;
+      var topSkill = rsk ? residentTopSkill(rsk) : null;
+      var rolePrimary = primarySkillForRole(role);
+      var roleLevel = rsk && rolePrimary ? skillLevelOf(rsk, rolePrimary) : null;
+      var relAffinity = 0;
+      if (rrel && Array.isArray(rrel.edges)) {
+        for (var rei = 0; rei < rrel.edges.length; rei += 1) {
+          var redge = rrel.edges[rei];
+          if (!redge) continue;
+          relAffinity += (Number(redge.affection) || 0) * 0.5 + (Number(redge.trust) || 0) * 0.3 +
+            (Number(redge.familiarity) || 0) * 0.2 - (Number(redge.conflict) || 0) * 0.6;
+        }
+      }
+      var skillScore = topSkill ? topSkill.level * 100 + topSkill.progress
+        : (roleLevel !== null ? roleLevel * 100 + skillProgressOf(rsk, rolePrimary) : 0);
+      orderEntries.push({
+        rid: rid, row: row,
+        skillScore: skillScore,
+        friendCount: relCounts ? relCounts.friends : -1,
+        relCount: rrel ? rrel.edges.length : -1,
+        relAffinity: relAffinity,
+        memCount: rmem ? memCount : -1
+      });
       var hay = (name + " " + rid + " " + role + " " + rZh + " " + activity + " " + goalText + " " + place + " " +
         (dom ? EMOTION_ZH[dom.key] + " " + EMOTION_SHORT[dom.key] : "") + " " + traitText + " " +
-        stageText + " " + (stage || "") + " " + sexText + " " + (famInfo.text || "") + " " + (family ? "家庭 " + (info && info.household !== undefined ? info.household : "") : "")).toLowerCase();
+        stageText + " " + (stage || "") + " " + sexText + " " + (famInfo.text || "") + " " + (family ? "家庭 " + (info && info.household !== undefined ? info.household : "") : "") + " " +
+        (topSkill ? skillZh(topSkill.id) + " " + skillLabel(topSkill.id) + " 技能" : "") + " " +
+        (rrel ? "关系 好友 对手" : "") + " " + (rmem ? "记忆" : "")).toLowerCase();
       var visible = (!q || hay.indexOf(q) >= 0) && (!roleFilter || role === roleFilter) &&
         (!moodFilter || (moodFilter === "none" ? !dom : !!(dom && dom.key === moodFilter))) &&
         (!stageFilter || stage === stageFilter);
@@ -4985,15 +5794,24 @@
         row.btn.__sc = selCls;
         row.btn.className = selCls;
       }
+      var socBits = [];
+      if (rmem) socBits.push("记忆 " + memCount);
+      if (rrel) socBits.push("关系 " + rrel.edges.length + "（密友" + relCounts.close + " 朋友" +
+        Math.max(0, relCounts.friends - relCounts.close) + " 对手" + relCounts.rivals + "）");
+      if (rsk && topSkill) socBits.push("最高技能 " + skillZh(topSkill.id) + " " + fmtSkillLevel(topSkill.level, topSkill.progress));
+      if (rsk && rolePrimary) socBits.push("本职 " + skillZh(rolePrimary) + " " + fmtSkillLevel(skillLevelOf(rsk, rolePrimary), skillProgressOf(rsk, rolePrimary)));
+      var socChipText = topSkill ? "技" + topSkill.level : "";
       var subText = (famInfo.text ? famInfo.text + " · " : "") + rZh + " · " + activity +
         (goalText ? " · 目标 " + goalText : "") + (place ? " · " + place : "");
+      if (rrel) subText += " · 友" + relCounts.friends + (relCounts.rivals > 0 ? " 敌" + relCounts.rivals : "");
+      if (rmem && memCount > 0) subText += " · 忆" + memCount;
       var badgeText = brain;
       var moodKey = dom ? dom.key : "none";
       var moodText = dom ? (EMOTION_SHORT[dom.key] + dom.value) : "—";
       var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + moodKey + "|" + moodText +
         "|" + traitText + "|" + (stage || "") + "|" + sex + "|" + famInfo.text + "|" + famInfo.short + "|" +
         (family ? (family.spouseId || "") + ":" + (family.childrenIds ? family.childrenIds.length : 0) + ":" + (family.widowed ? "w" : "") : "-") +
-        "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0");
+        "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0") + "|" + socChipText + "|" + socBits.join("~");
       if (force || row.sig !== sig) {
         row.sig = sig;
         setText(row.name, name);
@@ -5030,6 +5848,16 @@
           setHidden(row.fam, true);
           setText(row.fam, "");
         }
+        if (topSkill) {
+          setHidden(row.soc, false);
+          setText(row.soc, socChipText);
+          setClass(row.soc, "roster-chip" + (rolePrimary && topSkill.id === rolePrimary ? " is-role" : ""));
+          setTitle(row.soc, "最高技能 " + skillZh(topSkill.id) + " " + fmtSkillLevel(topSkill.level, topSkill.progress) +
+            (rolePrimary ? " · 本职 " + skillZh(rolePrimary) + " " + fmtSkillLevel(skillLevelOf(rsk, rolePrimary), skillProgressOf(rsk, rolePrimary)) : ""));
+        } else {
+          setHidden(row.soc, true);
+          setText(row.soc, "");
+        }
         setTitle(row.dot, rZh);
         setText(row.sub, subText);
         setText(row.badge, badgeText);
@@ -5039,12 +5867,41 @@
           (info && info.household !== undefined && info.household !== null ? " · 第 " + info.household + " 户" : "") +
           (famInfo.text ? " · " + famInfo.text : "") +
           " · " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "") +
-          (dom ? " · 情绪 主调" + EMOTION_ZH[dom.key] + dom.value : "") + (traitText ? " · 特质 " + traitText : "");
+          (dom ? " · 情绪 主调" + EMOTION_ZH[dom.key] + dom.value : "") + (traitText ? " · 特质 " + traitText : "") +
+          (socBits.length ? " · " + socBits.join(" · ") : "");
         row.btn.title = title;
         row.btn.setAttribute("aria-label", title);
         row.btn.setAttribute("aria-pressed", selected ? "true" : "false");
       }
     });
+    orderEntries.sort(function (a, b) {
+      var cmp = 0;
+      if (sortMode === "skill") cmp = b.skillScore - a.skillScore || b.relAffinity - a.relAffinity;
+      else if (sortMode === "friends") cmp = b.friendCount - a.friendCount || b.relCount - a.relCount || b.relAffinity - a.relAffinity;
+      else if (sortMode === "relations") cmp = b.relCount - a.relCount || b.relAffinity - a.relAffinity;
+      else if (sortMode === "memories") cmp = b.memCount - a.memCount;
+      if (cmp !== 0) return cmp;
+      return String(a.rid).localeCompare(String(b.rid));
+    });
+    for (var oi = 0; oi < orderEntries.length; oi += 1) {
+      var ordBtn = orderEntries[oi].row.btn;
+      var ordStr = String(oi);
+      if (ordBtn.__ord !== ordStr) { ordBtn.__ord = ordStr; }
+    }
+    var orderSig = orderEntries.map(function (entry) { return entry.rid; }).join("|");
+    if (el.rosterList && el.rosterList.__orderSig !== orderSig) {
+      el.rosterList.__orderSig = orderSig;
+      var activeEl = document.activeElement;
+      var keepFocus = !!(activeEl && activeEl.classList && activeEl.classList.contains("roster-row"));
+      var keepScroll = el.rosterList.scrollTop;
+      for (var mi = 0; mi < orderEntries.length; mi += 1) {
+        el.rosterList.appendChild(orderEntries[mi].row.btn);
+      }
+      el.rosterList.scrollTop = keepScroll;
+      if (keepFocus && activeEl && typeof activeEl.focus === "function") {
+        try { activeEl.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+      }
+    }
     setText(el.rosterCount, shown + " / " + total);
   }
 
@@ -5214,6 +6071,554 @@
     setText(el.detFamilyNote, famBits.join(" · "));
   }
 
+  function resetDetailSocialDom() {
+    state.detailSocialRid = null;
+    state.detailMemorySig = "";
+    state.detailRelSig = "";
+    state.detailSkillSig = "";
+    state.detailMemoryAgeNodes = [];
+    if (el.detSocietyChips) setHidden(el.detSocietyChips, true);
+    if (el.detResidentMemorySection) setHidden(el.detResidentMemorySection, true);
+    if (el.detResidentRelSection) setHidden(el.detResidentRelSection, true);
+    if (el.detResidentSkillSection) setHidden(el.detResidentSkillSection, true);
+    if (el.detMemoryList) { el.detMemoryList.textContent = ""; el.detMemoryList.__rid = ""; }
+    if (el.detRelList) { el.detRelList.textContent = ""; el.detRelList.__rid = ""; }
+    if (el.detSkillList) el.detSkillList.textContent = "";
+    if (el.detChipMemVal) setText(el.detChipMemVal, "—");
+    if (el.detChipRelVal) setText(el.detChipRelVal, "—");
+    if (el.detChipSkillVal) setText(el.detChipSkillVal, "—");
+    if (el.detMemoryNote) setText(el.detMemoryNote, "");
+    if (el.detRelNote) setText(el.detRelNote, "");
+    if (el.detSkillNote) setText(el.detSkillNote, "");
+  }
+
+  function appendResidentSocialLink(parent, rid, d) {
+    var st = relativeStatus(rid, d, "");
+    if (!st.rid) {
+      var unk = document.createElement("span");
+      unk.className = "rel-dead";
+      unk.textContent = "未知";
+      parent.appendChild(unk);
+      return;
+    }
+    if (st.live) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "rel-link";
+      btn.setAttribute("data-select-rid", st.rid);
+      btn.textContent = st.name || st.rid;
+      btn.title = "选择 " + st.text;
+      parent.appendChild(btn);
+    } else {
+      var span = document.createElement("span");
+      span.className = "rel-dead";
+      span.textContent = st.text;
+      parent.appendChild(span);
+    }
+  }
+
+  function memoryPeopleNames(ids, d, limit) {
+    if (!Array.isArray(ids) || !ids.length) return "";
+    var out = [];
+    for (var i = 0; i < ids.length; i += 1) {
+      var st = relativeStatus(ids[i], d, "");
+      if (st && (st.name || st.rid)) out.push(st.name || st.text || st.rid);
+    }
+    if (!out.length) return "";
+    if (limit && out.length > limit) return out.slice(0, limit).join("、") + " 等" + out.length + "人";
+    return out.join("、");
+  }
+
+  function memoryDerivedSummary(mem, d) {
+    var kind = typeof mem.kind === "string" ? mem.kind : "";
+    var place = mem.placeId ? placeName(mem.placeId) : "";
+    var hasPlace = place && place !== "—";
+    var ppl = memoryPeopleNames(mem.residentIds, d, 3);
+    switch (kind) {
+      case "social": {
+        if (ppl && hasPlace) return "与 " + ppl + " 在 " + place + " 相处";
+        if (ppl) return "与 " + ppl + " 社交";
+        return "在 " + (hasPlace ? place : "镇上") + " 社交";
+      }
+      case "conflict":
+        return "与 " + (ppl || "他人") + " 发生冲突" + (hasPlace ? "（" + place + "）" : "");
+      case "help":
+        return "帮助了 " + (ppl || "他人") + (hasPlace ? "（" + place + "）" : "");
+      case "work":
+        return "在 " + (hasPlace ? place : "工作地点") + " 工作";
+      case "study":
+        return "在 " + (hasPlace ? place : "学校") + " 学习";
+      case "meal":
+        return "在 " + (hasPlace ? place : "用餐地点") + " 用餐" + (ppl ? "（与 " + ppl + "）" : "");
+      case "leisure":
+        return "在 " + (hasPlace ? place : "休闲地点") + " 休闲";
+      case "shelter":
+        return "在 " + (hasPlace ? place : "室内") + " 避雨";
+      case "wedding":
+        return "参加了婚礼" + (ppl ? "（" + ppl + "）" : "") + (hasPlace ? " @ " + place : "");
+      case "birth":
+        return "迎来了新生命" + (ppl ? "（" + ppl + "）" : "") + (hasPlace ? " @ " + place : "");
+      case "death":
+        return "送别了 " + (ppl || "亲友") + (hasPlace ? "（" + place + "）" : "");
+      case "milestone":
+        return "人生里程碑" + (hasPlace ? " · " + place : "");
+      default:
+        return (MEMORY_KIND_ZH[kind] || kind || "记忆") + (hasPlace ? " @ " + place : "");
+    }
+  }
+
+  function memorySummaryText(mem, d) {
+    var s = typeof mem.summary === "string" ? cleanText(mem.summary, 120) : "";
+    if (s) return s;
+    return memoryDerivedSummary(mem, d);
+  }
+
+  function updateMemoryAgeNodes() {
+    var nodes = state.detailMemoryAgeNodes;
+    if (!nodes || !nodes.length) return;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var item = nodes[i];
+      if (!item || !item.el) continue;
+      setText(item.el, fmtRelativeAge(item.tick, state.tick));
+    }
+  }
+
+  function renderResidentSocialChips(res, d, info) {
+    var hasAny = !!(res.memory || res.relationships || res.skills);
+    setHidden(el.detSocietyChips, !hasAny);
+    if (!hasAny) return;
+    if (res.memory) {
+      setHidden(el.detChipMem, false);
+      var memList = Array.isArray(res.memory.memories) ? res.memory.memories : [];
+      var impSum = 0, valSum = 0;
+      for (var mi = 0; mi < memList.length; mi += 1) {
+        if (!memList[mi]) continue;
+        impSum += Number(memList[mi].importance) || 0;
+        valSum += Number(memList[mi].valence) || 0;
+      }
+      setText(el.detChipMemVal, String(memList.length));
+      setTitle(el.detChipMem, "ResidentMemory · " + memList.length + " 条" +
+        (memList.length ? " · 平均重要度 " + Math.round(impSum / memList.length) + " · 平均情绪价 " + fmtSigned(valSum / memList.length) : ""));
+    } else {
+      setHidden(el.detChipMem, true);
+      setText(el.detChipMemVal, "");
+    }
+    if (res.relationships) {
+      setHidden(el.detChipRel, false);
+      var edges = Array.isArray(res.relationships.edges) ? res.relationships.edges : [];
+      var counts = relationshipCounts(edges);
+      setText(el.detChipRelVal, String(edges.length));
+      setTitle(el.detChipRel, "ResidentRelationships · " + edges.length + " 条（密友 " + counts.close +
+        " · 朋友 " + Math.max(0, counts.friends - counts.close) + " · 熟人 " + counts.acquaintances + " · 对手 " + counts.rivals + "）");
+    } else {
+      setHidden(el.detChipRel, true);
+      setText(el.detChipRelVal, "");
+    }
+    if (res.skills) {
+      setHidden(el.detChipSkill, false);
+      var top = residentTopSkill(res.skills);
+      var rolePrimary = primarySkillForRole(info && info.role);
+      setText(el.detChipSkillVal, top ? skillZh(top.id) + " " + fmtSkillLevel(top.level, top.progress) : "—");
+      var skillTitle = "ResidentSkills";
+      if (top) skillTitle += " · 最高 " + skillZh(top.id) + " " + fmtSkillLevel(top.level, top.progress);
+      if (rolePrimary) skillTitle += " · 本职 " + skillZh(rolePrimary) + " " +
+        fmtSkillLevel(skillLevelOf(res.skills, rolePrimary), skillProgressOf(res.skills, rolePrimary));
+      skillTitle += " · 社交 " + fmtSkillLevel(skillLevelOf(res.skills, "social"), skillProgressOf(res.skills, "social"));
+      setTitle(el.detChipSkill, skillTitle);
+    } else {
+      setHidden(el.detChipSkill, true);
+      setText(el.detChipSkillVal, "");
+    }
+  }
+
+  function renderResidentMemory(res, d, info) {
+    var comp = res.memory;
+    if (!comp) {
+      setHidden(el.detResidentMemorySection, true);
+      setText(el.detMemoryNote, "");
+      el.detMemoryList.textContent = "";
+      el.detMemoryList.__rid = "";
+      state.detailMemorySig = "";
+      state.detailMemoryAgeNodes = [];
+      setHidden(el.detMemoryEmpty, true);
+      return;
+    }
+    setHidden(el.detResidentMemorySection, false);
+    var rid = String(info && info.id !== undefined ? info.id : "");
+    var rawList = Array.isArray(comp.memories) ? comp.memories.filter(function (m) { return m && typeof m === "object"; }) : [];
+    rawList = rawList.slice().sort(function (a, b) {
+      var ta = Number(a.tick) || 0, tb = Number(b.tick) || 0;
+      if (tb !== ta) return tb - ta;
+      return (Number(b.importance) || 0) - (Number(a.importance) || 0);
+    });
+    var rows = [];
+    var impSum = 0, valSum = 0;
+    for (var i = 0; i < rawList.length; i += 1) {
+      var raw = rawList[i];
+      var kind = typeof raw.kind === "string" && raw.kind ? raw.kind : "unknown";
+      var imp = clamp(Math.round(Number(raw.importance) || 0), 1, 100);
+      var val = clamp(Math.round(Number(raw.valence) || 0), -100, 100);
+      var tick = Number(raw.tick);
+      if (!Number.isFinite(tick)) tick = 0;
+      impSum += imp;
+      valSum += val;
+      var people = Array.isArray(raw.residentIds) ? raw.residentIds.filter(function (x) { return x !== null && x !== undefined && x !== ""; }).map(String) : [];
+      var peopleSig = people.map(function (pid) {
+        var st = relativeStatus(pid, d, "");
+        return pid + ":" + st.text + ":" + (st.live ? "1" : "0");
+      }).join(",");
+      rows.push({
+        raw: raw, kind: kind, imp: imp, val: val, tick: tick,
+        summary: memorySummaryText(raw, d),
+        placeId: raw.placeId ? String(raw.placeId) : "",
+        placeText: raw.placeId ? placeLabel(raw.placeId) : "",
+        people: people, peopleSig: peopleSig
+      });
+    }
+    var noteText = rows.length === 0 ? "0 条" : rows.length + " 条 · 均重 " + Math.round(impSum / rows.length) +
+      " · 均价 " + fmtSigned(valSum / rows.length);
+    setText(el.detMemoryNote, noteText);
+    setTitle(el.detMemoryNote, "ResidentMemory · " + rows.length + " / 24 条 · 平均重要度 " +
+      (rows.length ? (impSum / rows.length).toFixed(1) : "—") + " · 平均情绪价 " +
+      (rows.length ? fmtSigned(valSum / rows.length) : "—") + " · 最新在前");
+    setHidden(el.detMemoryEmpty, rows.length > 0);
+    setHidden(el.detMemoryList, rows.length === 0);
+    var sig = rid + "|" + state.contentVersion + "|" + state.placesVersion + "|" + rows.map(function (r) {
+      return r.kind + ":" + r.imp + ":" + r.val + ":" + r.tick + ":" + r.summary + ":" + r.placeId + ":" + r.placeText + ":" + r.peopleSig;
+    }).join("||");
+    if (state.detailMemorySig === sig) {
+      updateMemoryAgeNodes();
+      return;
+    }
+    state.detailMemorySig = sig;
+    var list = el.detMemoryList;
+    var prevTop = list.__rid === rid ? list.scrollTop : 0;
+    list.textContent = "";
+    list.__rid = rid;
+    state.detailMemoryAgeNodes = [];
+    rows.forEach(function (row) {
+      var li = document.createElement("div");
+      li.className = "mem-item " + (row.val > 0 ? "val-pos" : (row.val < 0 ? "val-neg" : "val-zero"));
+      li.setAttribute("role", "listitem");
+      var top = document.createElement("div");
+      top.className = "mem-top";
+      var kindEl = document.createElement("span");
+      kindEl.className = "mem-kind kind-" + row.kind;
+      var iconEl = document.createElement("span");
+      iconEl.setAttribute("aria-hidden", "true");
+      iconEl.textContent = (MEMORY_KIND_ICON[row.kind] || "•") + " ";
+      kindEl.appendChild(iconEl);
+      kindEl.appendChild(document.createTextNode(MEMORY_KIND_ZH[row.kind] || row.kind));
+      var timeEl = document.createElement("span");
+      timeEl.className = "mem-time";
+      timeEl.textContent = tickDayTime(row.tick);
+      timeEl.title = "tick " + row.tick + " · " + tickDayTime(row.tick);
+      var ageEl = document.createElement("span");
+      ageEl.className = "mem-age";
+      ageEl.textContent = fmtRelativeAge(row.tick, state.tick);
+      state.detailMemoryAgeNodes.push({ el: ageEl, tick: row.tick });
+      var impBadge = document.createElement("span");
+      impBadge.className = "mem-badge mem-imp";
+      impBadge.textContent = "重 " + row.imp;
+      impBadge.title = "重要度 importance = " + row.imp + " / 100";
+      var valBadge = document.createElement("span");
+      valBadge.className = "mem-badge mem-val " + (row.val > 0 ? "val-pos" : (row.val < 0 ? "val-neg" : "val-zero"));
+      valBadge.textContent = fmtSigned(row.val);
+      valBadge.title = "情绪价 valence = " + fmtSigned(row.val) + "（-100..100）";
+      top.appendChild(kindEl);
+      top.appendChild(timeEl);
+      top.appendChild(ageEl);
+      top.appendChild(impBadge);
+      top.appendChild(valBadge);
+      li.appendChild(top);
+      var sumEl = document.createElement("div");
+      sumEl.className = "mem-summary";
+      sumEl.textContent = row.summary || (MEMORY_KIND_ZH[row.kind] || "记忆");
+      li.appendChild(sumEl);
+      if (row.placeId || row.people.length) {
+        var meta = document.createElement("div");
+        meta.className = "mem-meta";
+        if (row.placeId) {
+          var pk = document.createElement("span");
+          pk.className = "k";
+          pk.textContent = "地点";
+          var pv = document.createElement("span");
+          pv.textContent = row.placeText || row.placeId;
+          pv.title = "placeId " + row.placeId;
+          meta.appendChild(pk);
+          meta.appendChild(pv);
+        }
+        if (row.people.length) {
+          var rk = document.createElement("span");
+          rk.className = "k";
+          rk.textContent = "人物";
+          meta.appendChild(rk);
+          row.people.forEach(function (pid, idx) {
+            if (idx > 0) {
+              var sep = document.createElement("span");
+              sep.className = "rel-sep";
+              sep.textContent = "、";
+              meta.appendChild(sep);
+            }
+            appendResidentSocialLink(meta, pid, d);
+          });
+        }
+        li.appendChild(meta);
+      }
+      var meters = document.createElement("div");
+      meters.className = "mem-meters";
+      var impMeter = document.createElement("div");
+      impMeter.className = "mem-meter";
+      var impLbl = document.createElement("span");
+      impLbl.textContent = "重";
+      var impBar = document.createElement("div");
+      impBar.className = "bar";
+      var impFill = document.createElement("div");
+      impFill.className = "bar-fill mem-imp";
+      impFill.style.width = row.imp + "%";
+      impBar.appendChild(impFill);
+      var impVal = document.createElement("span");
+      impVal.className = "mem-meter-val";
+      impVal.textContent = String(row.imp);
+      impMeter.appendChild(impLbl);
+      impMeter.appendChild(impBar);
+      impMeter.appendChild(impVal);
+      impMeter.title = "重要度 " + row.imp + " / 100";
+      var valMeter = document.createElement("div");
+      valMeter.className = "mem-meter";
+      var valLbl = document.createElement("span");
+      valLbl.textContent = "价";
+      var valTrack = document.createElement("div");
+      valTrack.className = "mem-val-track";
+      if (row.val !== 0) {
+        var valFill = document.createElement("div");
+        valFill.className = "mem-val-fill " + (row.val > 0 ? "pos" : "neg");
+        var half = Math.abs(row.val) / 2;
+        valFill.style.width = half + "%";
+        valFill.style.left = (row.val > 0 ? 50 : 50 - half) + "%";
+        valTrack.appendChild(valFill);
+      }
+      var valVal = document.createElement("span");
+      valVal.className = "mem-meter-val";
+      valVal.textContent = fmtSigned(row.val);
+      valMeter.appendChild(valLbl);
+      valMeter.appendChild(valTrack);
+      valMeter.appendChild(valVal);
+      valMeter.title = "情绪价 " + fmtSigned(row.val) + "（-100..100）";
+      meters.appendChild(impMeter);
+      meters.appendChild(valMeter);
+      li.appendChild(meters);
+      list.appendChild(li);
+    });
+    list.scrollTop = prevTop;
+  }
+
+  function renderResidentRelationships(res, d, info) {
+    var comp = res.relationships;
+    if (!comp) {
+      setHidden(el.detResidentRelSection, true);
+      setText(el.detRelNote, "");
+      el.detRelList.textContent = "";
+      el.detRelList.__rid = "";
+      state.detailRelSig = "";
+      setHidden(el.detRelEmpty, true);
+      return;
+    }
+    setHidden(el.detResidentRelSection, false);
+    var rid = String(info && info.id !== undefined ? info.id : "");
+    var edges = Array.isArray(comp.edges) ? comp.edges.filter(function (e) { return e && typeof e === "object" && e.id !== undefined && e.id !== null && e.id !== ""; }) : [];
+    var counts = relationshipCounts(edges);
+    var noteText = edges.length === 0 ? "0 人" : edges.length + " 人 · 友 " + counts.friends +
+      (counts.rivals > 0 ? " · 敌 " + counts.rivals : "");
+    setText(el.detRelNote, noteText);
+    setTitle(el.detRelNote, "ResidentRelationships · " + edges.length + " / 24 条 · 密友 " + counts.close +
+      " · 朋友 " + Math.max(0, counts.friends - counts.close) + " · 熟人 " + counts.acquaintances +
+      " · 对手 " + counts.rivals + " · 陌生 " + counts.strangers);
+    setHidden(el.detRelEmpty, edges.length > 0);
+    setHidden(el.detRelList, edges.length === 0);
+    var mapped = edges.map(function (edge) {
+      var otherId = String(edge.id);
+      var other = relativeStatus(otherId, d, "");
+      var kind = classifyRelationship(edge);
+      var fam = clamp(Math.round(Number(edge.familiarity) || 0), 0, 100);
+      var trust = clamp(Math.round(Number(edge.trust) || 0), 0, 100);
+      var aff = clamp(Math.round(Number(edge.affection) || 0), 0, 100);
+      var conf = clamp(Math.round(Number(edge.conflict) || 0), 0, 100);
+      var contactDay = Number(edge.lastContactDay);
+      return {
+        edge: edge, otherId: otherId, other: other, kind: kind,
+        fam: fam, trust: trust, aff: aff, conf: conf,
+        contactDay: Number.isFinite(contactDay) ? Math.floor(contactDay) : null,
+        score: aff * 0.5 + trust * 0.3 + fam * 0.2 - conf * 0.6
+      };
+    });
+    mapped.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      var ca = a.contactDay === null ? -1 : a.contactDay;
+      var cb = b.contactDay === null ? -1 : b.contactDay;
+      if (cb !== ca) return cb - ca;
+      return String(a.other.name || a.otherId).localeCompare(String(b.other.name || b.otherId)) || a.otherId.localeCompare(b.otherId);
+    });
+    var sig = rid + "|" + mapped.map(function (m) {
+      return m.otherId + ":" + m.other.text + ":" + (m.other.live ? "1" : "0") + ":" + m.kind + ":" +
+        m.fam + ":" + m.trust + ":" + m.aff + ":" + m.conf + ":" + m.contactDay;
+    }).join("||");
+    if (state.detailRelSig === sig) return;
+    state.detailRelSig = sig;
+    var list = el.detRelList;
+    var prevTop = list.__rid === rid ? list.scrollTop : 0;
+    list.textContent = "";
+    list.__rid = rid;
+    mapped.forEach(function (m) {
+      var li = document.createElement("div");
+      li.className = "rel-item kind-" + m.kind;
+      li.setAttribute("role", "listitem");
+      var top = document.createElement("div");
+      top.className = "rel-top";
+      var nameWrap = document.createElement("span");
+      nameWrap.className = "rel-name";
+      appendResidentSocialLink(nameWrap, m.otherId, d);
+      var badge = document.createElement("span");
+      badge.className = "rel-badge kind-" + m.kind;
+      badge.textContent = REL_KIND_ZH[m.kind] || m.kind;
+      var contact = document.createElement("span");
+      contact.className = "rel-contact";
+      contact.textContent = m.contactDay === null ? "最近 —" : "最近 D" + m.contactDay;
+      contact.title = "lastContactDay = " + (m.contactDay === null ? "—" : m.contactDay);
+      top.appendChild(nameWrap);
+      top.appendChild(badge);
+      top.appendChild(contact);
+      li.appendChild(top);
+      var meters = document.createElement("div");
+      meters.className = "rel-meters";
+      [
+        ["熟悉", m.fam, "rel-fam"],
+        ["信任", m.trust, "rel-trust"],
+        ["好感", m.aff, "rel-aff"],
+        ["冲突", m.conf, "rel-conflict"]
+      ].forEach(function (def) {
+        var meter = document.createElement("div");
+        meter.className = "rel-meter";
+        var lbl = document.createElement("span");
+        lbl.textContent = def[0];
+        var bar = document.createElement("div");
+        bar.className = "bar";
+        var fill = document.createElement("div");
+        fill.className = "bar-fill " + def[2];
+        fill.style.width = def[1] + "%";
+        bar.appendChild(fill);
+        var val = document.createElement("span");
+        val.className = "rm-val";
+        val.textContent = String(def[1]);
+        meter.appendChild(lbl);
+        meter.appendChild(bar);
+        meter.appendChild(val);
+        meter.title = def[0] + " " + def[1] + " / 100";
+        meters.appendChild(meter);
+      });
+      li.appendChild(meters);
+      li.title = "关系对象 " + m.otherId + " · " + (REL_KIND_ZH[m.kind] || m.kind) +
+        " · 熟悉 " + m.fam + " 信任 " + m.trust + " 好感 " + m.aff + " 冲突 " + m.conf +
+        " · 最近接触 D" + (m.contactDay === null ? "—" : m.contactDay);
+      list.appendChild(li);
+    });
+    list.scrollTop = prevTop;
+  }
+
+  function renderResidentSkills(res, d, info) {
+    var comp = res.skills;
+    if (!comp) {
+      setHidden(el.detResidentSkillSection, true);
+      setText(el.detSkillNote, "");
+      el.detSkillList.textContent = "";
+      state.detailSkillSig = "";
+      return;
+    }
+    setHidden(el.detResidentSkillSection, false);
+    var rid = String(info && info.id !== undefined ? info.id : "");
+    var role = info && info.role ? info.role : "";
+    var rolePrimary = primarySkillForRole(role);
+    var top = residentTopSkill(comp);
+    var levels = comp.levels && typeof comp.levels === "object" ? comp.levels : {};
+    var progress = comp.progress && typeof comp.progress === "object" ? comp.progress : {};
+    var levelSum = 0, practiced = 0;
+    for (var i = 0; i < SKILL_IDS.length; i += 1) {
+      var lv = skillLevelOf(comp, SKILL_IDS[i]);
+      levelSum += lv;
+      if (lv > 0 || skillProgressOf(comp, SKILL_IDS[i]) > 0) practiced += 1;
+    }
+    var avgLevel = levelSum / SKILL_IDS.length;
+    var noteBits = [];
+    if (top) noteBits.push("最高 " + skillZh(top.id) + " " + fmtSkillLevel(top.level, top.progress));
+    if (rolePrimary) noteBits.push("本职 " + skillZh(rolePrimary));
+    noteBits.push("均 " + avgLevel.toFixed(1));
+    setText(el.detSkillNote, noteBits.join(" · "));
+    setTitle(el.detSkillNote, "ResidentSkills · 12 项平均 " + avgLevel.toFixed(2) + " · 已练习 " + practiced +
+      " 项" + (rolePrimary ? " · 本职技能 " + skillZh(rolePrimary) + " " +
+      fmtSkillLevel(skillLevelOf(comp, rolePrimary), skillProgressOf(comp, rolePrimary)) : ""));
+    var sig = rid + "|" + state.contentVersion + "|" + role + "|" + (rolePrimary || "") + "|" +
+      JSON.stringify(levels) + "|" + JSON.stringify(progress);
+    if (state.detailSkillSig === sig) return;
+    state.detailSkillSig = sig;
+    var list = el.detSkillList;
+    list.textContent = "";
+    SKILL_IDS.forEach(function (id) {
+      var level = skillLevelOf(comp, id);
+      var prog = skillProgressOf(comp, id);
+      var isRole = rolePrimary === id;
+      var isTop = !!top && top.id === id;
+      var row = document.createElement("div");
+      row.className = "skill-row" + (isRole ? " is-role" : "") + (isTop ? " is-top" : "");
+      row.setAttribute("role", "listitem");
+      var nameEl = document.createElement("span");
+      nameEl.className = "skill-name";
+      nameEl.appendChild(document.createTextNode(skillZh(id)));
+      if (isRole) {
+        var roleBadge = document.createElement("span");
+        roleBadge.className = "skill-badge role";
+        roleBadge.textContent = "本职";
+        nameEl.appendChild(roleBadge);
+      }
+      if (isTop) {
+        var topBadge = document.createElement("span");
+        topBadge.className = "skill-badge top";
+        topBadge.textContent = "最高";
+        nameEl.appendChild(topBadge);
+      }
+      var bar = document.createElement("div");
+      bar.className = "bar skill-bar";
+      var lvlFill = document.createElement("div");
+      lvlFill.className = "skill-fill lvl";
+      lvlFill.style.width = level + "%";
+      bar.appendChild(lvlFill);
+      if (prog > 0 && level < 100) {
+        var progFill = document.createElement("div");
+        progFill.className = "skill-fill prog";
+        progFill.style.left = level + "%";
+        progFill.style.width = (prog / 100) + "%";
+        bar.appendChild(progFill);
+      }
+      var valEl = document.createElement("span");
+      valEl.className = "skill-val";
+      if (prog > 0 && level < 100) {
+        valEl.appendChild(document.createTextNode(String(level)));
+        var progSpan = document.createElement("span");
+        progSpan.className = "skill-prog";
+        progSpan.textContent = "." + pad2(prog);
+        valEl.appendChild(progSpan);
+      } else {
+        valEl.textContent = String(level);
+      }
+      row.title = skillZh(id) + "（" + skillLabel(id) + "）· 等级 " + level + " / 100 · 进度 " + prog +
+        "%（下一级）" + (isRole ? " · 本职技能（" + roleZh(role) + "）" : "") + (isTop ? " · 当前最高技能" : "");
+      bar.title = row.title;
+      row.appendChild(nameEl);
+      row.appendChild(bar);
+      row.appendChild(valEl);
+      list.appendChild(row);
+    });
+  }
+
   function updateDetail(force) {
     var d = ensureDerived();
     var sel = state.selected;
@@ -5285,6 +6690,10 @@
 
       renderResidentLifecycle(res, d, info);
       renderResidentFamily(res, d, info);
+      renderResidentSocialChips(res, d, info);
+      renderResidentMemory(res, d, info);
+      renderResidentRelationships(res, d, info);
+      renderResidentSkills(res, d, info);
 
       if (dir) {
         setHidden(el.detDirective, false);
@@ -6248,6 +7657,49 @@
     }
   }
 
+  function drawRelationshipOverlay(ctx, d) {
+    if (!state.selected || state.selected.kind !== "resident") return;
+    var sel = d.byRid.get(state.selected.rid);
+    if (!sel || !sel.transform || !sel.relationships || !Array.isArray(sel.relationships.edges)) return;
+    var tr0 = sel.transform;
+    if (!Number.isFinite(tr0.x) || !Number.isFinite(tr0.y)) return;
+    var v = state.view, scale = v.scale;
+    var x0 = v.left + tr0.x * scale;
+    var y0 = v.top + tr0.y * scale;
+    if (x0 < -40 || y0 < -40 || x0 > v.W + 40 || y0 > v.H + 40) return;
+    var edges = sel.relationships.edges;
+    for (var i = 0; i < edges.length; i += 1) {
+      var edge = edges[i];
+      if (!edge || edge.id === undefined || edge.id === null) continue;
+      var other = d.byRid.get(String(edge.id));
+      if (!other || !other.transform) continue;
+      var tr1 = other.transform;
+      if (!Number.isFinite(tr1.x) || !Number.isFinite(tr1.y)) continue;
+      var kind = classifyRelationship(edge);
+      if (kind === "stranger") continue;
+      var x1 = v.left + tr1.x * scale;
+      var y1 = v.top + tr1.y * scale;
+      if (x1 < -50 || y1 < -50 || x1 > v.W + 50 || y1 > v.H + 50) continue;
+      var color = REL_KIND_COLOR[kind] || "#94a3b8";
+      ctx.save();
+      ctx.globalAlpha = kind === "acquaintance" ? 0.55 : 0.78;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = kind === "close_friend" ? 2.2 : (kind === "acquaintance" ? 1.1 : 1.7);
+      ctx.setLineDash(kind === "acquaintance" ? [4, 4] : (kind === "rival" ? [7, 3] : []));
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      var mr = markerRadiusForItem(other, scale);
+      ctx.beginPath();
+      ctx.arc(x1, y1, mr + 3.6, 0, TAU);
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function drawPois(ctx, now, favorites) {
     var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
     var showLabel = scale >= 4.3;
@@ -6635,6 +8087,7 @@
     var favs = selectedFavoritePlaces(d);
     if (state.filters.pois) drawPois(ctx, now, favs);
     if (state.filters.buildings) drawBuildings(ctx, now, favs);
+    if (state.filters.relationships && state.filters.residents) drawRelationshipOverlay(ctx, d);
     drawEntities(ctx, now);
     drawWeatherParticles(ctx, weather, now, left, top, mapW, mapH);
   }
@@ -6776,6 +8229,45 @@
           }
         } else {
           lines.push('<div class="tt-row tt-muted">喜好：—</div>');
+        }
+        if (item.memory) {
+          var tMemList = Array.isArray(item.memory.memories) ? item.memory.memories : [];
+          var tMemLine = "记忆：" + tMemList.length + " 条";
+          if (tMemList.length > 0) {
+            var tImpSum = 0, tValSum = 0, tBestMem = null;
+            for (var tmi = 0; tmi < tMemList.length; tmi += 1) {
+              var tmm = tMemList[tmi];
+              if (!tmm || typeof tmm !== "object") continue;
+              tImpSum += Number(tmm.importance) || 0;
+              tValSum += Number(tmm.valence) || 0;
+              if (!tBestMem || (Number(tmm.importance) || 0) > (Number(tBestMem.importance) || 0)) tBestMem = tmm;
+            }
+            tMemLine += " · 均重 " + Math.round(tImpSum / tMemList.length) + " · 均价 " + fmtSigned(tValSum / tMemList.length);
+            if (tBestMem) {
+              var tBestText = memorySummaryText(tBestMem, d);
+              if (tBestText) tMemLine += " · 最重：" + (tBestText.length > 36 ? tBestText.slice(0, 36) + "…" : tBestText);
+            }
+          }
+          lines.push('<div class="tt-row">' + esc(tMemLine) + '</div>');
+        }
+        if (item.relationships) {
+          var tRelEdges = Array.isArray(item.relationships.edges) ? item.relationships.edges : [];
+          var tRelCounts = relationshipCounts(tRelEdges);
+          lines.push('<div class="tt-row">关系：' + tRelEdges.length + ' 人 · 密友 ' + tRelCounts.close +
+            ' · 朋友 ' + Math.max(0, tRelCounts.friends - tRelCounts.close) + ' · 对手 ' + tRelCounts.rivals + '</div>');
+        }
+        if (item.skills) {
+          var tTopSkill = residentTopSkill(item.skills);
+          var tRolePrimary = primarySkillForRole(info.role);
+          var tSkillBits = [];
+          if (tRolePrimary) {
+            tSkillBits.push("本职 " + skillZh(tRolePrimary) + " " +
+              fmtSkillLevel(skillLevelOf(item.skills, tRolePrimary), skillProgressOf(item.skills, tRolePrimary)));
+          }
+          if (tTopSkill) tSkillBits.push("最高 " + skillZh(tTopSkill.id) + " " + fmtSkillLevel(tTopSkill.level, tTopSkill.progress));
+          tSkillBits.push("社交 " + fmtSkillLevel(skillLevelOf(item.skills, "social"), skillProgressOf(item.skills, "social")));
+          tSkillBits.push("学识 " + fmtSkillLevel(skillLevelOf(item.skills, "learning"), skillProgressOf(item.skills, "learning")));
+          lines.push('<div class="tt-row">技能：' + esc(tSkillBits.join(" · ")) + '</div>');
         }
         if (item.genome) {
           var rtg = item.genome;
@@ -7067,6 +8559,11 @@
     item(g, GEN_RING_COLORS[1], "第 1 代及后代（动物外圈 / 放大显示 Gx）", "ring");
     item(g, coatColor(0.25), "毛色表型色块（coat，中性）", "tile");
     item(g, "#94a3b8", "动物体型随 size 表型轻微缩放");
+    g = section("关系网（选中居民 · 关系网开关）");
+    item(g, REL_KIND_COLOR.close_friend, "密友（金）", "ring");
+    item(g, REL_KIND_COLOR.friend, "朋友（绿）", "ring");
+    item(g, REL_KIND_COLOR.rival, "对手（红 · 虚线）", "ring");
+    item(g, REL_KIND_COLOR.acquaintance, "熟人（蓝 · 虚线）", "ring");
   }
 
   // =====================================================================
@@ -7200,6 +8697,7 @@
     el.rosterSearch.addEventListener("input", function () { updateRoster(true); });
     el.rosterRole.addEventListener("change", function () { updateRoster(true); });
     el.rosterMood.addEventListener("change", function () { updateRoster(true); });
+    if (el.rosterSort) el.rosterSort.addEventListener("change", function () { updateRoster(true); });
     if (el.rosterStageChips) {
       el.rosterStageChips.addEventListener("click", function (e) {
         var btn = e.target && e.target.closest ? e.target.closest("[data-stage]") : null;
@@ -7220,9 +8718,9 @@
         var d = ensureDerived();
         if (d.byRid.has(rid)) {
           selectResident(rid, true);
-          announce("已选择亲属：" + residentNameById(rid, d));
+          announce("已选择居民：" + residentNameById(rid, d));
         } else {
-          addLog("info", "该亲属当前不在居民列表中（已故或未知）", { tag: "选择" });
+          addLog("info", "该居民当前不在居民列表中（已故或未知）", { tag: "选择" });
         }
       });
     }
