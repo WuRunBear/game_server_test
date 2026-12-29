@@ -339,6 +339,12 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
    `type:"sample"`, `sampleIndex`, `tick`, `day`, `minuteOfDay` (0..1439),
    `timeOfDay` (**"HH:MM" string**), `phase` (`night|dawn|day|dusk`),
    `weekday` (0=Mon..6=Sun), `weather` (`clear|overcast|rain|storm`),
+   `season` (`spring|summer|autumn|winter`), `year`, `dayOfSeason` (1..8 within
+   an 8-day season / 32-day year), `temperature` (integer °C),
+   `temperatureBand` (`freezing|cold|cool|mild|warm|hot|scorching`), `hazard`
+   (`{kind,severity,startDay,endDay}` or `null`), `healthAvg`, `sickCount`,
+   `securityLevel`, `activeIncidentKind` (additive season/hazard/health/security
+   shorthand mirrors; see below),
    `counts` (entity counts by kind incl. `world`, `resident`, `visitor` and all
    11 animal species), `animalCounts` (`total`, `wildlife`, `domestic`,
    `wildBySpecies`, `domesticBySpecies`, `ageClasses: {juvenile,adult,elder}`,
@@ -349,18 +355,22 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
    `emotionsAvg` (5 emotions), `stats` (the full `TownStats`: residents,
    wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths,
    starvationDeaths, oldAgeDeaths, maxGeneration, plus the additive resident /
-   society counters listed below, the 15 economy counters and the 5
-   interiors/housing counters), `forage`
+   society counters listed below, the 15 economy counters, the 5
+   interiors/housing counters and the 10 hazard/health/security counters), `forage`
    (`totalBiomass`, `totalCapacity`, `pools` per 9 biomes `{biomass,capacity}`),
    `residentTemperamentAvg` (5 loci 0..1), `msPerTick`, `entityTotal`,
    `residentLifecycle`, `society`, `economy` (money/accounts/wallets/prices/
    stocks/food/crops summary, additive optional), `interiors`
-   (interiors/housing aggregate summary, additive optional), and `residents` — a compact
+   (interiors/housing aggregate summary, additive optional), `environment`
+   (season/temperature/active-hazard summary, additive optional), `health`
+   (health/illness/clinic summary, additive optional), `security`
+   (security/incident summary, additive optional), and `residents` — a compact
    array of the residents (initial count plus births, id-keyed): `{id,name,
    role,ageGroup,sex,ageDays,generation,spouseId,childrenCount,activity,goal,
    brain,placeId,indoor,needs,emotions,memoryCount,relationshipCount,
    friendCount,rivalCount,avgAffection,avgTrust,topSkill,roleSkill,socialSkill,
-   wallet,x,y}` (`wallet` is additive optional, current coins).
+   wallet,health,immunity,illnessKind,illnessSeverity,illnessTreated,symptomatic,
+   x,y}` (`wallet` and the health fields are additive, current per-resident values).
 
    **Additive resident lifecycle, society and stats fields** (present in current
    recordings; older traces without them remain valid and load in the observer):
@@ -439,6 +449,46 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
      cleaning actions) and `homeRepairs` (household-funded repairs). Older
      recordings without interiors fields remain valid and load in the observer
      with interiors UI hidden.
+   - `environment` (additive optional snapshot built by `buildEnvironmentSummary`
+     in `scripts/town-sim.ts`): `{season, year, dayOfSeason, temperature,
+     temperatureBand, hazard, hazardsStarted, hazardDays}`. `season` is
+     `spring|summer|autumn|winter` over an 8-day season and 32-day year
+     (`dayOfSeason` 1..8); `temperature` is the integer °C after season,
+     weather, phase and hazard offsets; `temperatureBand` is
+     `freezing|cold|cool|mild|warm|hot|scorching`; `hazard` is the active
+     extreme-weather window `{kind, severity, startDay, endDay}` (`kind` is
+     `heatwave|drought|coldsnap|flood`, `severity` 1..3, inclusive
+     `startDay..endDay`) or `null`; `hazardsStarted` / `hazardDays` are the
+     cumulative since-start counters. Top-level `season`, `year`,
+     `dayOfSeason`, `temperature`, `temperatureBand` and `hazard` mirror the
+     summary.
+   - `health` (additive optional snapshot built by `buildHealthSummary`):
+     `{avgHealth, minHealth, maxHealth, avgImmunity, sick, symptomatic,
+     incubating, illnesses, recoveries, illnessDeaths, clinicVisits}`.
+     `avgHealth` / `minHealth` / `maxHealth` are over living residents and
+     `avgImmunity` is the mean immunity (0..100); `sick` is currently ill
+     residents split into `symptomatic` and `incubating`; `illnesses`,
+     `recoveries`, `illnessDeaths` and `clinicVisits` are cumulative counters.
+     Top-level `healthAvg` and `sickCount` mirror current values.
+   - Per-resident health fields: `health` (1..100), `immunity` (0..100),
+     `illnessKind` (`cold|flu|heatstroke|foodborne|injury` or `null`),
+     `illnessSeverity` (0..3), `illnessTreated` (boolean) and `symptomatic`
+     (boolean).
+   - `security` (additive optional snapshot built by `buildSecuritySummary`):
+     `{level, activeIncident, lastIncident, lastIncidentDay, cooldownUntilDay,
+     patrols, incidents, resolved, prevented}`. `level` is the 0..100 security
+     level; `activeIncident` / `lastIncident` are incident views `{id, kind,
+     day, placeId, severity, status, victimId, otherId, responderId,
+     reportedTick, resolveTick, resolvedTick, lossCoins, injuryHealthLoss}` or
+     `null`, where `kind` is `theft|dispute|accident|predator_sighting` and
+     `status` is `pending|resolved|prevented|unresolved`; `patrols` and the
+     incident counters are cumulative. Top-level `securityLevel` and
+     `activeIncidentKind` mirror current values.
+   - `stats` adds the 10 cumulative hazard/health/security counters:
+     `hazards`, `hazardDays`, `illnesses`, `recoveries`, `illnessDeaths`,
+     `clinicVisits`, `incidents`, `incidentsResolved`, `incidentsPrevented`
+     and `patrols`. Older recordings without environment/health/security fields
+     remain valid and load in the observer with the corresponding UI hidden.
 
 **Town trace data limitations**
 
@@ -460,9 +510,9 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   counters (cards/panel and optional cumulative chart series) and does not draw
   per-event timeline bands/markers.
 - Town samples use the town shape above (no survival `resources`, `ecology`,
-  `countsBySpace`, `deer`/etc spatial entities, `season`, or `tide`).
-  `msPerTick` is diagnostic wall-clock time and must not drive playback timing
-  (use `tick` / `sampleIndex`).
+  `countsBySpace`, spatial `entities`, or `tide`; town `season` comes from the
+  additive environment summary). `msPerTick` is diagnostic wall-clock time and
+  must not drive playback timing (use `tick` / `sampleIndex`).
 - Economy data is **summary only**: the trace has aggregate accounts, wallet
   quantiles, prices, stocks and crop stage counts, not per-resident ledgers,
   per-good price history beyond one value per sample, per-household pantries
@@ -479,6 +529,16 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   samples carry no home fields (only `indoor` and `placeId`), so the observer
   never invents per-resident home tier/comfort for map tooltips and charts
   only what `interiors` / `stats` provide.
+- Environment/health/security data is **summary only**: `environment` carries
+  the current season/temperature/active hazard window and cumulative hazard
+  counters, not a weather/hazard event timeline beyond the samples; `health`
+  carries aggregate health/illness counters plus only current per-resident
+  health/illness fields (no diagnosis/treatment event log); `security` carries
+  only the active and last incident detail plus cumulative counters (no full
+  incident list or per-place history). There is no event log in trace lines.
+  Legacy traces without these fields still load with the new UI hidden;
+  partially missing summary fields render placeholders (`—`) instead of
+  invented values.
 - `days` in `meta` is the planned run length; samples are at tick 0, every
   `sampleEveryTicks`, and the final tick if not already sampled. The town lab
   writes synchronously line-by-line, so the observer's live-follow mode works
@@ -510,14 +570,18 @@ accordingly while keeping the same playback/live controls:
    needs and emotions; when the newer fields are present it also shows life
    stage / sex / age days / generation, spouse / children, memory and
    relationship counts with friends / rivals, average affection / trust, and
-   top / role / social skill. When per-resident lifecycle or society fields
-   exist, the filter row adds a **居民高亮** selector (全部居民 / 儿童与青少年 /
-   老年居民 / 已婚居民 / 高技能前 10 / 社交活跃好友 ≥ 4) that dims other
-   markers and adds a highlight ring plus a match count in `#map-summary`; it is
-   absent on legacy traces. The map header and overlay badge explicitly state
-   that animals are aggregate-only. Timeline/toolbar chips show weekday, phase
-   (`night|dawn|day|dusk`) and weather (`timeOfDay` is parsed from `minuteOfDay`
-   or the `"HH:MM"` string).
+   top / role / social skill; when per-resident health fields exist it adds
+   `健康 / 免疫` (`health` / `immunity`) and `疾病状态` (illness kind, severity,
+   treated and symptomatic status, or `无`). When per-resident lifecycle or
+   society fields exist, the filter row adds a **居民高亮** selector (全部居民 /
+   儿童与青少年 / 老年居民 / 已婚居民 / 高技能前 10 / 社交活跃好友 ≥ 4) that
+   dims other markers and adds a highlight ring plus a match count in
+   `#map-summary`; it is absent on legacy traces. The map header and overlay
+   badge explicitly state that animals are aggregate-only. Timeline/toolbar
+   chips show weekday, phase (`night|dawn|day|dusk`) and weather (`timeOfDay` is
+   parsed from `minuteOfDay` or the `"HH:MM"` string), plus season/year/day-of-
+   season, temperature/band (and active hazard when present), health average/
+   sick count and security level/active incident when the new summaries exist.
 4. Iterate `sample` lines by `sampleIndex`. Each sample is self-contained:
    - **Survival:** draw `entities` by `space`/`kind`/coordinates (optionally
      interpolating positions between consecutive samples using `tick`), show
@@ -569,10 +633,17 @@ accordingly while keeping the same playback/live controls:
      timeline selection line, hover crosshair/tooltip, click-to-select sample,
      focus/arrow key stepping, accessible summaries, and per-series legend
      toggle buttons (`aria-pressed`). The time band shows phase and weather with
-     a weekday/phase/weather hover tooltip. Legacy town traces (without
-     `residentLifecycle`, `society`, or the new per-resident fields) gracefully
-     hide the new sections, cards, chart group and highlight selector; partially
-     missing per-sample fields render placeholders; unknown fields are ignored.
+     a weekday/phase/weather hover tooltip; when the environment summary exists
+     it adds a season row and a hazard row (active hazard days colored by kind
+     and severity, dark when no hazard), expands its height for town traces,
+     adds season/hazard chips to `#band-legend`, retitles the band, and extends
+     the hover tooltip with season/year/day-of-season, temperature/band and a
+     highlighted active-hazard row (remaining days or ended). Legacy town traces
+     keep the original two-row (phase/weather) 44px band, and survival bands are
+     unchanged. Legacy town traces (without `residentLifecycle`, `society`, or
+     the new per-resident fields) gracefully hide the new sections, cards,
+     chart group and highlight selector; partially missing per-sample fields
+     render placeholders; unknown fields are ignored.
    - **Town economy (only when `sample.economy` exists):** a new
      `#town-economy-section` panel renders 9 economy cards (money supply,
      total/initial money, conservation ✓/⚠ status, wallet avg/median/min/max,
@@ -643,14 +714,67 @@ accordingly while keeping the same playback/live controls:
      comfort/tier because town resident samples carry no home fields.
      `docs/screenshots/town-observer-interiors.png` shows the six interiors
      charts for a 5-day town trace at sample #100.
+   - **Town seasons/hazards/health/security (only when the corresponding
+     `environment` / `health` / `security` fields exist):** a combined
+     `#town-environment-section` panel (`#town-environment`) shows only the
+     groups present in the trace. The **environment** group renders cards for
+     season / year / day-of-season, temperature + band (`°C` and Chinese band
+     label, e.g. `44 °C · 酷热`), and active hazard (kind / severity / remaining
+     inclusive days or `已结束` / `无`), plus cumulative hazard count and hazard
+     days (`hazardsStarted`/`hazardDays`, falling back to `stats.hazards`/
+     `stats.hazardDays`), start day when active, and a warning note for an
+     active hazard or freezing/scorching temperature (or a no-active-hazard
+     confirmation). The **health** group renders cards for average / minimum
+     health, current sick count with symptomatic/incubating split, cumulative
+     illnesses / recoveries, and illness deaths / clinic visits, plus chips for
+     average immunity, maximum health, symptomatic and incubating counts and
+     average/minimum health meters; it warns on average health below 85, any
+     current illness (or high burden at ≥ 5 sick or ≥ 10% of residents) and
+     cumulative illness deaths, otherwise confirms normal health. The
+     **security** group renders cards for security level (`/100`), active
+     incident (kind / severity / day / status or `无`), last incident (with
+     lastIncidentDay fallback), cumulative incidents / resolved / prevented and
+     patrols, plus chips for last incident day, incident cooldown day and active
+     incident place/loss/injury, and a security-level meter; it warns on an
+     active incident, security level below 50, ≥ 3 cumulative incidents or
+     unresolved incidents, otherwise confirms normal security. Main stat cards
+     add compact season/temperature, active hazard, health and security cards;
+     toolbar chips, map summary and the screen-reader chart summary include the
+     same metrics, and town resident map tooltips add health/immunity and
+     illness state when per-resident health fields exist. A fourth independent
+     collapsible section (`#town-environment-charts`, 收起/展开 button
+     `#town-environment-toggle` with `aria-expanded` / `aria-controls`) adds 6
+     charts in the same 2-column responsive grid: `envTemp` (temperature line
+     with seasonal background bands and translucent hazard shading; optional
+     `hazardSeverity` toggle; y-axis supports sub-zero temperatures), `envHazards`
+     (cumulative `hazards` and `hazardDays` plus optional active
+     `hazardSeverity`), `healthVitals` (`healthAvg` / `healthMin` / `sick` plus
+     optional `symptomatic`), `illnessFlow` (cumulative `illnesses` /
+     `recoveries` / `illnessDeaths` / `clinicVisits`), `securityLevel`
+     (`securityLevel` plus optional active-incident 0/1 flag) and `securityFlow`
+     (cumulative `incidents` / `incidentsResolved` / `incidentsPrevented` /
+     `patrols`). Every chart shares the timeline selection line, hover
+     crosshair/tooltip (env charts add season / temperature band / active hazard
+     rows; securityLevel adds active/last incident rows), click-to-select
+     sample, focus/arrow-key stepping, accessible summaries and `aria-pressed`
+     legend toggles. Legacy town traces without these fields (and survival
+     traces) hide the panel, chart section, legend/toolbar chips and band rows
+     entirely; partially missing fields render `—` placeholders and only the
+     groups/charts whose capability is present; live-followed town traces that
+     start legacy and later append `environment`/`health`/`security` samples
+     reveal the panel, charts, legends and cards when the new fields arrive
+     (same caps-change path as lifecycle/society/economy/interiors).
+     `docs/screenshots/town-observer-hazards.png` shows the six charts for a
+     30-day town trace at sample #78 (active summer drought, high temperature,
+     illness and security counters visible).
 5. Entity ids are stable across samples in Survival traces, so entities can be
    joined from sample to sample; destroyed entities simply disappear and newly
    spawned ones appear with new ids. Town residents are joined by `id` across
    samples (initial roster plus births; dead residents drop out) and markers are
    drawn from each sample's `residents` array. Live-followed town traces that
    start with legacy lines and later append lifecycle/society/economy/interiors
-   fields reveal the new panels, charts, cards, legends and highlight selector
-   when the new fields arrive.
+   or environment/health/security fields reveal the new panels, charts, cards,
+   legends, band rows and highlight selector when the new fields arrive.
    Unknown optional fields should be ignored for forward compatibility.
 
 Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is

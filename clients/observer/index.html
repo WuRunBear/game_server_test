@@ -760,6 +760,15 @@
   .town-chart-grid .chart-wrap { height: 190px; }
   .town-econ-cards { margin-top: 6px; }
   .town-interior-cards { margin-top: 6px; }
+  .town-env-cards { margin-top: 6px; }
+  .town-env-cards .stat-card { min-width: 0; }
+  .town-env-cards .stat-k { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+  .town-env-cards .stat-v { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; overflow-wrap: anywhere; }
+  .town-env-group { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(34, 48, 77, 0.75); }
+  .town-env-group:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+  .town-env-group .town-subhead { margin-top: 0; }
+  .tip-row.tip-hazard .tip-val { color: #fca5a5; font-weight: 700; }
+  .econ-section-gap { margin-top: 4px; }
   .econ-ok-text { color: #86efac; }
   .econ-warn-text { color: #fca5a5; }
   .econ-up { color: #fca5a5; font-weight: 600; }
@@ -1048,6 +1057,10 @@
       <div class="sub-section hidden" id="town-interiors-section">
         <h3 class="sub-title">住房与室内 <span class="sub-hint">interiors · 等级 / 舒适 / 家具 / 公共建筑 / 室内流量</span></h3>
         <div id="town-interiors"></div>
+      </div>
+      <div class="sub-section hidden" id="town-environment-section">
+        <h3 class="sub-title">季节、灾害、健康与安全 <span class="sub-hint">environment · health · security</span></h3>
+        <div id="town-environment"></div>
       </div>
       <div class="sub-section hidden" id="town-needs-section">
         <h3 class="sub-title">居民平均需求与情绪 <span class="sub-hint">needsAvg · emotionsAvg · temperament</span></h3>
@@ -1411,6 +1424,79 @@
         </div>
       </div>
     </div>
+    <div class="town-chart-section hidden" id="town-environment-charts">
+      <div class="town-chart-section-head">
+        <h3 class="chart-title" id="town-environment-charts-title">城镇环境、健康与安全（季节 / 灾害 / 疾病 / 治安）</h3>
+        <button id="town-environment-toggle" class="btn btn-small" type="button" aria-expanded="true" aria-controls="town-environment-body">收起</button>
+      </div>
+      <div id="town-environment-body">
+        <div id="town-environment-charts-wrap" class="town-chart-subgroup">
+          <div class="chart-subhead">气温与灾害、健康与疾病、安全与事件（environment / health / security / TownStats）</div>
+          <div class="town-chart-grid">
+            <div class="chart-block" id="town-envTemp-block" data-town-cap="environment">
+              <div class="chart-head">
+                <h3 class="chart-title">气温与季节 <span class="chart-hint">背景 = 季节 / 活跃灾害</span></h3>
+                <div class="chart-legend-toggles" id="town-envTemp-legend" role="group" aria-label="气温与季节数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-envTemp-wrap">
+                <canvas id="town-envTemp-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="气温与季节时间序列折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-envTemp-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-envHazards-block" data-town-cap="environment">
+              <div class="chart-head">
+                <h3 class="chart-title">灾害次数与灾害日 <span class="chart-hint">累计</span></h3>
+                <div class="chart-legend-toggles" id="town-envHazards-legend" role="group" aria-label="灾害次数与灾害日数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-envHazards-wrap">
+                <canvas id="town-envHazards-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="累计灾害次数与灾害日折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-envHazards-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-healthVitals-block" data-town-cap="health">
+              <div class="chart-head">
+                <h3 class="chart-title">居民健康与当前患病</h3>
+                <div class="chart-legend-toggles" id="town-healthVitals-legend" role="group" aria-label="居民健康与当前患病数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-healthVitals-wrap">
+                <canvas id="town-healthVitals-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="居民平均健康、最低健康与当前患病人数折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-healthVitals-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-illnessFlow-block" data-town-cap="health">
+              <div class="chart-head">
+                <h3 class="chart-title">疾病与就诊流量 <span class="chart-hint">累计</span></h3>
+                <div class="chart-legend-toggles" id="town-illnessFlow-legend" role="group" aria-label="疾病与就诊流量数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-illnessFlow-wrap">
+                <canvas id="town-illnessFlow-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="累计患病、康复、病亡与就诊折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-illnessFlow-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-securityLevel-block" data-town-cap="security">
+              <div class="chart-head">
+                <h3 class="chart-title">安全等级 <span class="chart-hint">0..100</span></h3>
+                <div class="chart-legend-toggles" id="town-securityLevel-legend" role="group" aria-label="安全等级数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-securityLevel-wrap">
+                <canvas id="town-securityLevel-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="城镇安全等级折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-securityLevel-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-securityFlow-block" data-town-cap="security">
+              <div class="chart-head">
+                <h3 class="chart-title">治安事件与巡逻 <span class="chart-hint">累计</span></h3>
+                <div class="chart-legend-toggles" id="town-securityFlow-legend" role="group" aria-label="治安事件与巡逻数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-securityFlow-wrap">
+                <canvas id="town-securityFlow-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="累计治安事件、已解决、已预防与巡逻折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-securityFlow-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div id="chart-summary" class="sr-only"></div>
   </section>
 </div>
@@ -1581,6 +1667,26 @@
   var TOWN_PHASE_COLORS = { night: "#818cf8", dawn: "#fda4af", day: "#fde68a", dusk: "#fb923c" };
   var TOWN_PHASE_SHORT = { night: "夜", dawn: "晨", day: "昼", dusk: "昏" };
   var TOWN_WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  var TOWN_HAZARD_ZH = { heatwave: "热浪", drought: "干旱", coldsnap: "寒潮", flood: "洪涝" };
+  var TOWN_HAZARD_SHORT = { heatwave: "热", drought: "旱", coldsnap: "寒", flood: "洪" };
+  var TOWN_HAZARD_COLORS = { heatwave: "#fb923c", drought: "#f59e0b", coldsnap: "#93c5fd", flood: "#38bdf8" };
+  var TOWN_TEMP_BAND_ZH = {
+    freezing: "严寒", cold: "寒冷", cool: "凉爽", mild: "温和",
+    warm: "温暖", hot: "炎热", scorching: "酷热"
+  };
+  var TOWN_TEMP_BAND_COLORS = {
+    freezing: "#93c5fd", cold: "#7dd3fc", cool: "#67e8f9", mild: "#86efac",
+    warm: "#fde047", hot: "#fb923c", scorching: "#f87171"
+  };
+  var TOWN_ILLNESS_ZH = {
+    cold: "感冒", flu: "流感", heatstroke: "中暑", foodborne: "肠胃炎", injury: "外伤"
+  };
+  var TOWN_INCIDENT_ZH = {
+    theft: "盗窃", dispute: "纠纷", accident: "意外", predator_sighting: "野兽出没"
+  };
+  var TOWN_INCIDENT_STATUS_ZH = {
+    pending: "处理中", resolved: "已解决", prevented: "已预防", unresolved: "未解决"
+  };
   var TOWN_FORAGE_BIOMES = ["grass", "meadow", "forest", "deep_forest", "wetland", "orchard", "farmland", "pasture", "yard"];
   var TOWN_FORAGE_ZH = {
     grass: "草地", meadow: "草甸", forest: "森林", deep_forest: "深林", wetland: "湿地",
@@ -1679,7 +1785,10 @@
   var TOWN_INTERIOR_CHART_KEYS = [
     "intQuality", "intTiers", "intTierCounts", "intFurniture", "intCounters", "intOccupancy"
   ];
-  var TOWN_CHART_KEYS = TOWN_SOCIETY_CHART_KEYS.concat(TOWN_ECONOMY_CHART_KEYS, TOWN_INTERIOR_CHART_KEYS);
+  var TOWN_ENV_CHART_KEYS = [
+    "envTemp", "envHazards", "healthVitals", "illnessFlow", "securityLevel", "securityFlow"
+  ];
+  var TOWN_CHART_KEYS = TOWN_SOCIETY_CHART_KEYS.concat(TOWN_ECONOMY_CHART_KEYS, TOWN_INTERIOR_CHART_KEYS, TOWN_ENV_CHART_KEYS);
   var TOWN_CHART_DEFS = {
     life: [
       { id: "lifecyclePopulation", label: "总人口", color: "#fbbf24" },
@@ -1820,6 +1929,37 @@
       { id: "visitorsIndoor", label: "室内访客", color: "#f472b6" },
       { id: "occupiedHomes", label: "已入住住宅", color: "#a78bfa" },
       { id: "overcrowdedHomes", label: "拥挤住宅", color: "#f87171" }
+    ],
+    envTemp: [
+      { id: "temperature", label: "气温 (°C)", color: "#fbbf24" },
+      { id: "hazardSeverity", label: "活跃灾害等级 (0-3)", color: "#f87171", defaultOn: false }
+    ],
+    envHazards: [
+      { id: "hazards", label: "累计灾害次数", color: "#f87171" },
+      { id: "hazardDays", label: "累计灾害日", color: "#fb923c" },
+      { id: "hazardSeverity", label: "当前灾害等级", color: "#fbbf24", defaultOn: false }
+    ],
+    healthVitals: [
+      { id: "healthAvg", label: "平均健康", color: "#4ade80" },
+      { id: "healthMin", label: "最低健康", color: "#fbbf24" },
+      { id: "sick", label: "当前患病", color: "#fb923c" },
+      { id: "symptomatic", label: "有症状", color: "#f87171", defaultOn: false }
+    ],
+    illnessFlow: [
+      { id: "illnesses", label: "累计患病", color: "#fb923c" },
+      { id: "recoveries", label: "累计康复", color: "#4ade80" },
+      { id: "illnessDeaths", label: "累计病亡", color: "#f87171" },
+      { id: "clinicVisits", label: "累计就诊", color: "#38bdf8" }
+    ],
+    securityLevel: [
+      { id: "securityLevel", label: "安全等级", color: "#60a5fa" },
+      { id: "securityIncidentActive", label: "活跃事件 (1=有)", color: "#f87171", defaultOn: false }
+    ],
+    securityFlow: [
+      { id: "incidents", label: "累计事件", color: "#f87171" },
+      { id: "incidentsResolved", label: "累计解决", color: "#4ade80" },
+      { id: "incidentsPrevented", label: "累计预防", color: "#38bdf8" },
+      { id: "patrols", label: "累计巡逻", color: "#a78bfa" }
     ]
   };
 
@@ -1990,6 +2130,12 @@
     townInteriorsToggle: byId("town-interiors-toggle"),
     townInteriorsBody: byId("town-interiors-body"),
     townInteriorsChartsWrap: byId("town-interiors-charts-wrap"),
+    townEnvironmentSection: byId("town-environment-section"),
+    townEnvironment: byId("town-environment"),
+    townEnvironmentCharts: byId("town-environment-charts"),
+    townEnvironmentToggle: byId("town-environment-toggle"),
+    townEnvironmentBody: byId("town-environment-body"),
+    townEnvironmentChartsWrap: byId("town-environment-charts-wrap"),
     ecologySection: byId("ecology-section"),
     ecologyList: byId("ecology-list"),
     resourceSection: byId("resource-section"),
@@ -2058,13 +2204,16 @@
       econMoney: null, econAccounts: null, econWallets: null, econPrices: null,
       econGoodPrices: null, econFood: null, econCrops: null, econFlows: null, econGoods: null,
       intQuality: null, intTiers: null, intTierCounts: null, intFurniture: null,
-      intCounters: null, intOccupancy: null
+      intCounters: null, intOccupancy: null,
+      envTemp: null, envHazards: null, healthVitals: null, illnessFlow: null,
+      securityLevel: null, securityFlow: null
     },
     townSeries: {},
     residentHighlight: "all",
     townChartsCollapsed: false,
     economyChartsCollapsed: false,
     interiorsChartsCollapsed: false,
+    environmentChartsCollapsed: false,
     mapRenderList: [],
     playTimer: null,
     status: null,
@@ -2091,7 +2240,9 @@
     econMoney: null, econAccounts: null, econWallets: null, econPrices: null,
     econGoodPrices: null, econFood: null, econCrops: null, econFlows: null, econGoods: null,
     intQuality: null, intTiers: null, intTierCounts: null, intFurniture: null,
-    intCounters: null, intOccupancy: null
+    intCounters: null, intOccupancy: null,
+    envTemp: null, envHazards: null, healthVitals: null, illnessFlow: null,
+    securityLevel: null, securityFlow: null
   };
   var bandGeom = null;
   var sampleAnnounceTimer = null;
@@ -2143,6 +2294,7 @@
     return Number.isFinite(n) ? n : null;
   }
   function isPlainObject(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  function hasOwnProp(obj, key) { return !!obj && Object.prototype.hasOwnProperty.call(obj, key); }
   function pad2(n) { return String(n).padStart(2, "0"); }
   function labelOf(map, value) {
     if (value === null || value === undefined || value === "") return "—";
@@ -2533,6 +2685,12 @@
         Object.prototype.hasOwnProperty.call(r, "topSkill") ||
         Object.prototype.hasOwnProperty.call(r, "roleSkill") ||
         Object.prototype.hasOwnProperty.call(r, "socialSkill");
+      var hasHealth = Object.prototype.hasOwnProperty.call(r, "health") ||
+        Object.prototype.hasOwnProperty.call(r, "immunity") ||
+        Object.prototype.hasOwnProperty.call(r, "illnessKind") ||
+        Object.prototype.hasOwnProperty.call(r, "illnessSeverity") ||
+        Object.prototype.hasOwnProperty.call(r, "illnessTreated") ||
+        Object.prototype.hasOwnProperty.call(r, "symptomatic");
       var topSkill = null;
       if (isPlainObject(r.topSkill) && typeof r.topSkill.id === "string" && r.topSkill.id) {
         var topLevel = finiteOrNull(r.topSkill.level);
@@ -2557,6 +2715,7 @@
         y: finiteOrNull(r.y),
         hasLifecycle: hasLifecycle,
         hasSociety: hasSociety,
+        hasHealth: hasHealth,
         ageGroup: ageGroup,
         sex: sex,
         ageDays: optInt(r.ageDays),
@@ -2572,7 +2731,20 @@
         topSkill: topSkill,
         roleSkill: finiteOrNull(r.roleSkill),
         socialSkill: finiteOrNull(r.socialSkill),
-        wallet: optInt(r.wallet)
+        wallet: optInt(r.wallet),
+        health: (function () {
+          var hv = finiteOrNull(r.health);
+          return hv === null ? null : clamp(hv, 0, 100);
+        })(),
+        immunity: (function () {
+          var iv = finiteOrNull(r.immunity);
+          return iv === null ? null : clamp(iv, 0, 100);
+        })(),
+        illnessKind: typeof r.illnessKind === "string" && r.illnessKind ? r.illnessKind : null,
+        illnessKnown: hasOwnProp(r, "illnessKind"),
+        illnessSeverity: optInt(r.illnessSeverity),
+        illnessTreated: typeof r.illnessTreated === "boolean" ? r.illnessTreated : null,
+        symptomatic: typeof r.symptomatic === "boolean" ? r.symptomatic : null
       });
     }
     return out;
@@ -2924,6 +3096,164 @@
     };
   }
 
+  function normalizeTownHazard(raw) {
+    if (!isPlainObject(raw)) return null;
+    var kind = typeof raw.kind === "string" && raw.kind ? raw.kind : null;
+    if (!kind) return null;
+    return {
+      kind: kind,
+      severity: optInt(raw.severity),
+      startDay: optInt(raw.startDay),
+      endDay: optInt(raw.endDay)
+    };
+  }
+
+  function normalizeTownIncident(raw) {
+    if (!isPlainObject(raw)) return null;
+    var kind = typeof raw.kind === "string" && raw.kind ? raw.kind : null;
+    if (!kind) return null;
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : null,
+      kind: kind,
+      day: optInt(raw.day),
+      placeId: typeof raw.placeId === "string" && raw.placeId ? raw.placeId : null,
+      severity: optInt(raw.severity),
+      status: typeof raw.status === "string" && raw.status ? raw.status : null,
+      victimId: typeof raw.victimId === "string" && raw.victimId ? raw.victimId : null,
+      otherId: typeof raw.otherId === "string" && raw.otherId ? raw.otherId : null,
+      responderId: typeof raw.responderId === "string" && raw.responderId ? raw.responderId : null,
+      reportedTick: optInt(raw.reportedTick),
+      resolveTick: optInt(raw.resolveTick),
+      resolvedTick: optInt(raw.resolvedTick),
+      lossCoins: optInt(raw.lossCoins),
+      injuryHealthLoss: optInt(raw.injuryHealthLoss)
+    };
+  }
+
+  function normalizeTownEnvironment(raw, top) {
+    var envRaw = isPlainObject(raw) ? raw : null;
+    var topRaw = isPlainObject(top) ? top : null;
+    var topHas = !!topRaw && (
+      hasOwnProp(topRaw, "season") || hasOwnProp(topRaw, "year") ||
+      hasOwnProp(topRaw, "dayOfSeason") || hasOwnProp(topRaw, "temperature") ||
+      hasOwnProp(topRaw, "temperatureBand") || hasOwnProp(topRaw, "hazard")
+    );
+    if (!envRaw && !topHas) return null;
+    function pick(key) {
+      if (envRaw && hasOwnProp(envRaw, key) && envRaw[key] !== undefined) {
+        return { present: true, value: envRaw[key] };
+      }
+      if (topRaw && hasOwnProp(topRaw, key) && topRaw[key] !== undefined) {
+        return { present: true, value: topRaw[key] };
+      }
+      return { present: false, value: null };
+    }
+    var seasonPick = pick("season");
+    var season = typeof seasonPick.value === "string" && seasonPick.value ? seasonPick.value : "unknown";
+    var bandPick = pick("temperatureBand");
+    var hazardPick = pick("hazard");
+    return {
+      season: season,
+      year: optInt(pick("year").value),
+      dayOfSeason: optInt(pick("dayOfSeason").value),
+      temperature: finiteOrNull(pick("temperature").value),
+      temperatureBand: typeof bandPick.value === "string" && bandPick.value ? bandPick.value : null,
+      hazard: normalizeTownHazard(hazardPick.value),
+      hazardKnown: hazardPick.present,
+      hazardsStarted: optInt(pick("hazardsStarted").value),
+      hazardDays: optInt(pick("hazardDays").value)
+    };
+  }
+
+  function normalizeTownHealth(raw, top, stats) {
+    var healthRaw = isPlainObject(raw) ? raw : null;
+    var topRaw = isPlainObject(top) ? top : null;
+    var topHas = !!topRaw && (hasOwnProp(topRaw, "healthAvg") || hasOwnProp(topRaw, "sickCount"));
+    if (!healthRaw && !topHas) return null;
+    function pickNum(key, topKey) {
+      if (healthRaw && hasOwnProp(healthRaw, key)) {
+        var hv = finiteOrNull(healthRaw[key]);
+        if (hv !== null) return hv;
+      }
+      if (topRaw && topKey && hasOwnProp(topRaw, topKey)) return finiteOrNull(topRaw[topKey]);
+      return null;
+    }
+    function pickInt(key, topKey) {
+      var n = pickNum(key, topKey);
+      return n === null ? null : Math.max(0, Math.round(n));
+    }
+    function counter(key) {
+      var v = healthRaw && hasOwnProp(healthRaw, key) ? optInt(healthRaw[key]) : null;
+      if (v === null && stats && stats[key] !== undefined && stats[key] !== null) v = stats[key];
+      return v;
+    }
+    return {
+      avgHealth: pickNum("avgHealth", "healthAvg"),
+      minHealth: pickNum("minHealth", null),
+      maxHealth: pickNum("maxHealth", null),
+      avgImmunity: pickNum("avgImmunity", null),
+      sick: pickInt("sick", "sickCount"),
+      symptomatic: pickInt("symptomatic", null),
+      incubating: pickInt("incubating", null),
+      illnesses: counter("illnesses"),
+      recoveries: counter("recoveries"),
+      illnessDeaths: counter("illnessDeaths"),
+      clinicVisits: counter("clinicVisits")
+    };
+  }
+
+  function normalizeTownSecurity(raw, top, stats) {
+    var secRaw = isPlainObject(raw) ? raw : null;
+    var topRaw = isPlainObject(top) ? top : null;
+    var topHas = !!topRaw && (hasOwnProp(topRaw, "securityLevel") || hasOwnProp(topRaw, "activeIncidentKind"));
+    if (!secRaw && !topHas) return null;
+    function pickNum(key, topKey) {
+      if (secRaw && hasOwnProp(secRaw, key)) {
+        var sv = finiteOrNull(secRaw[key]);
+        if (sv !== null) return sv;
+      }
+      if (topRaw && topKey && hasOwnProp(topRaw, topKey)) return finiteOrNull(topRaw[topKey]);
+      return null;
+    }
+    function pickInt(key, topKey) {
+      var n = pickNum(key, topKey);
+      return n === null ? null : Math.max(0, Math.round(n));
+    }
+    function counter(key, statKey) {
+      var v = secRaw && hasOwnProp(secRaw, key) ? optInt(secRaw[key]) : null;
+      if (v === null && stats && statKey && stats[statKey] !== undefined && stats[statKey] !== null) {
+        v = stats[statKey];
+      }
+      return v;
+    }
+    var activeKnown = !!secRaw && hasOwnProp(secRaw, "activeIncident");
+    var activeIncident = activeKnown ? normalizeTownIncident(secRaw.activeIncident) : null;
+    if (!activeIncident && !secRaw && topRaw && typeof topRaw.activeIncidentKind === "string" && topRaw.activeIncidentKind) {
+      activeIncident = {
+        id: null, kind: topRaw.activeIncidentKind, day: null, placeId: null, severity: null,
+        status: null, victimId: null, otherId: null, responderId: null,
+        reportedTick: null, resolveTick: null, resolvedTick: null, lossCoins: null, injuryHealthLoss: null
+      };
+      activeKnown = true;
+    }
+    var lastKnown = !!secRaw && hasOwnProp(secRaw, "lastIncident");
+    var level = pickNum("level", "securityLevel");
+    if (level !== null) level = clamp(level, 0, 100);
+    return {
+      level: level,
+      activeIncident: activeIncident,
+      activeIncidentKnown: activeKnown,
+      lastIncident: lastKnown ? normalizeTownIncident(secRaw.lastIncident) : null,
+      lastIncidentKnown: lastKnown,
+      lastIncidentDay: pickInt("lastIncidentDay", null),
+      cooldownUntilDay: pickInt("cooldownUntilDay", null),
+      patrols: counter("patrols", "patrols"),
+      incidents: counter("incidents", "incidents"),
+      resolved: counter("resolved", "incidentsResolved"),
+      prevented: counter("prevented", "incidentsPrevented")
+    };
+  }
+
   function normalizeTownAnimalCounts(raw, counts) {
     var ac = isPlainObject(raw) ? raw : {};
     var wildBy = normalizeCountMap(ac.wildBySpecies);
@@ -3047,7 +3377,17 @@
       homeUpgrades: optInt(st.homeUpgrades),
       furnitureBought: optInt(st.furnitureBought),
       homeCleanings: optInt(st.homeCleanings),
-      homeRepairs: optInt(st.homeRepairs)
+      homeRepairs: optInt(st.homeRepairs),
+      hazards: optInt(st.hazards),
+      hazardDays: optInt(st.hazardDays),
+      illnesses: optInt(st.illnesses),
+      recoveries: optInt(st.recoveries),
+      illnessDeaths: optInt(st.illnessDeaths),
+      clinicVisits: optInt(st.clinicVisits),
+      incidents: optInt(st.incidents),
+      incidentsResolved: optInt(st.incidentsResolved),
+      incidentsPrevented: optInt(st.incidentsPrevented),
+      patrols: optInt(st.patrols)
     };
   }
 
@@ -3099,6 +3439,13 @@
     var entityTotal = totalRaw !== null ? Math.max(0, totalRaw) : Object.keys(counts).reduce(function (s, k) { return s + counts[k]; }, 0);
     var phase = typeof raw.phase === "string" && raw.phase ? raw.phase : "day";
     var weather = typeof raw.weather === "string" && raw.weather ? raw.weather : "unknown";
+    var environment = normalizeTownEnvironment(raw.environment, raw);
+    if (environment) {
+      if (environment.hazardsStarted === null) environment.hazardsStarted = stats.hazards;
+      if (environment.hazardDays === null) environment.hazardDays = stats.hazardDays;
+    }
+    var health = normalizeTownHealth(raw.health, raw, stats);
+    var security = normalizeTownSecurity(raw.security, raw, stats);
     return {
       _order: order,
       sampleIndex: sampleIndex,
@@ -3108,7 +3455,7 @@
       timeOfDay: timeOfDay,
       weekday: weekday,
       phase: phase,
-      season: "unknown",
+      season: environment && environment.season ? environment.season : "unknown",
       weather: weather,
       tide: "unknown",
       playersAlive: stats.residents,
@@ -3133,6 +3480,9 @@
       society: normalizeTownSociety(raw.society),
       economy: normalizeTownEconomy(raw.economy),
       interiors: normalizeTownInteriors(raw.interiors),
+      environment: environment,
+      health: health,
+      security: security,
       residents: residents
     };
   }
@@ -3608,6 +3958,11 @@
       intBuildings: [], intHomes: [], intPublicBuildings: [],
       residentsIndoor: [], residentsAtHome: [], residentsInPublic: [], visitorsIndoor: [],
       visitorsAtHome: [], visitorsInPublic: [], occupiedHomes: [], overcrowdedHomes: [],
+      temperature: [], hazardSeverity: [], hazards: [], hazardDays: [],
+      healthAvg: [], healthMin: [], healthMax: [], avgImmunity: [], sick: [], symptomatic: [], incubating: [],
+      illnesses: [], recoveries: [], illnessDeaths: [], clinicVisits: [],
+      securityLevel: [], securityIncidentActive: [],
+      incidents: [], incidentsResolved: [], incidentsPrevented: [], patrols: [],
       forageTotal: [], forageCapacity: [], forage: {},
       needs: {}, emotions: {}, temperament: {}
     };
@@ -3621,7 +3976,8 @@
       residentLifecycle: false, residentSociety: false,
       economy: false, economyAccounts: false, economyWallets: false,
       economyPrices: false, economyCrops: false, economyCounters: false,
-      interiors: false, interiorCounters: false
+      interiors: false, interiorCounters: false,
+      environment: false, health: false, security: false
     };
     var biomeKeys = [];
     samples.forEach(function (s) {
@@ -3840,6 +4196,43 @@
         if (iv !== null) caps.interiorCounters = true;
       });
 
+      // Environment / health / security series (null for legacy town traces without the fields).
+      var env = s.environment || null;
+      if (env) caps.environment = true;
+      var envHazard = env ? env.hazard : null;
+      town.temperature.push(env ? env.temperature : null);
+      town.hazardSeverity.push(env ? (envHazard ? envHazard.severity : (env.hazardKnown ? 0 : null)) : null);
+      var envHazards = env && env.hazardsStarted !== null ? env.hazardsStarted : null;
+      if (envHazards === null) envHazards = st.hazards !== undefined ? st.hazards : null;
+      town.hazards.push(envHazards);
+      var envHazardDays = env && env.hazardDays !== null ? env.hazardDays : null;
+      if (envHazardDays === null) envHazardDays = st.hazardDays !== undefined ? st.hazardDays : null;
+      town.hazardDays.push(envHazardDays);
+
+      var h = s.health || null;
+      if (h) caps.health = true;
+      town.healthAvg.push(h ? h.avgHealth : null);
+      town.healthMin.push(h ? h.minHealth : null);
+      town.healthMax.push(h ? h.maxHealth : null);
+      town.avgImmunity.push(h ? h.avgImmunity : null);
+      town.sick.push(h ? h.sick : null);
+      town.symptomatic.push(h ? h.symptomatic : null);
+      town.incubating.push(h ? h.incubating : null);
+      ["illnesses", "recoveries", "illnessDeaths", "clinicVisits"].forEach(function (k) {
+        var hv = h && h[k] !== null && h[k] !== undefined ? h[k] : null;
+        if (hv === null && st[k] !== undefined) hv = st[k];
+        town[k].push(hv);
+      });
+
+      var sec = s.security || null;
+      if (sec) caps.security = true;
+      town.securityLevel.push(sec ? sec.level : null);
+      town.securityIncidentActive.push(sec ? (sec.activeIncident ? 1 : (sec.activeIncidentKnown ? 0 : null)) : null);
+      town.incidents.push(sec && sec.incidents !== null ? sec.incidents : (st.incidents !== undefined ? st.incidents : null));
+      town.incidentsResolved.push(sec && sec.resolved !== null ? sec.resolved : (st.incidentsResolved !== undefined ? st.incidentsResolved : null));
+      town.incidentsPrevented.push(sec && sec.prevented !== null ? sec.prevented : (st.incidentsPrevented !== undefined ? st.incidentsPrevented : null));
+      town.patrols.push(sec && sec.patrols !== null ? sec.patrols : (st.patrols !== undefined ? st.patrols : null));
+
       if (Array.isArray(s.residents)) {
         s.residents.forEach(function (r) {
           if (r.hasLifecycle) caps.residentLifecycle = true;
@@ -3934,7 +4327,8 @@
     return ["lifecycle", "society", "societyMemories", "societyRelationships", "societySkills",
       "lifecycleStats", "societyStats", "residentLifecycle", "residentSociety",
       "economy", "economyAccounts", "economyWallets", "economyPrices",
-      "economyCrops", "economyCounters", "interiors", "interiorCounters"].map(function (k) {
+      "economyCrops", "economyCounters", "interiors", "interiorCounters",
+      "environment", "health", "security"].map(function (k) {
       return caps[k] ? "1" : "0";
     }).join("");
   }
@@ -3942,6 +4336,7 @@
   function isTownSocietyChartKey(key) { return TOWN_SOCIETY_CHART_KEYS.indexOf(key) !== -1; }
   function isTownEconomyChartKey(key) { return TOWN_ECONOMY_CHART_KEYS.indexOf(key) !== -1; }
   function isTownInteriorChartKey(key) { return TOWN_INTERIOR_CHART_KEYS.indexOf(key) !== -1; }
+  function isTownEnvironmentChartKey(key) { return TOWN_ENV_CHART_KEYS.indexOf(key) !== -1; }
   function townChartCapKey(chartKey) {
     if (chartKey === "life" || chartKey === "gen" || chartKey === "family") return "lifecycle";
     if (chartKey === "memory" || chartKey === "memoryAvg") return "societyMemories";
@@ -3956,6 +4351,9 @@
     if (chartKey === "intQuality" || chartKey === "intTiers" || chartKey === "intTierCounts" ||
         chartKey === "intFurniture" || chartKey === "intOccupancy") return "interiors";
     if (chartKey === "intCounters") return "interiorCounters";
+    if (chartKey === "envTemp" || chartKey === "envHazards") return "environment";
+    if (chartKey === "healthVitals" || chartKey === "illnessFlow") return "health";
+    if (chartKey === "securityLevel" || chartKey === "securityFlow") return "security";
     return null;
   }
   function townChartCapAvailable(chartKey, caps) {
@@ -4019,6 +4417,7 @@
     state.townChartsCollapsed = false;
     state.economyChartsCollapsed = false;
     state.interiorsChartsCollapsed = false;
+    state.environmentChartsCollapsed = false;
     state.filters = trace.mode === "town"
       ? { residents: true, buildings: true, pois: true, regions: true }
       : { players: true, animals: true, resources: true, structures: true, other: true };
@@ -4087,6 +4486,7 @@
       updateTownDerivedVisibility();
       buildFilters();
       renderTownChartLegends();
+      buildBandLegend();
       keysChanged = true;
     }
     renderMetaChips();
@@ -4188,6 +4588,7 @@
     state.townChartsCollapsed = false;
     state.economyChartsCollapsed = false;
     state.interiorsChartsCollapsed = false;
+    state.environmentChartsCollapsed = false;
     chartGeom.eco = null;
     chartGeom.needs = null;
     chartGeom.emotions = null;
@@ -4598,6 +4999,32 @@
       var phaseChip = el("span", "mini-badge phase-" + sample.phase, "时段：" + (TOWN_PHASE_ZH[sample.phase] || sample.phase));
       var townWeatherChip = el("span", "mini-badge weather-" + sample.weather, "天气：" + weatherLabel(sample.weather));
       chips.push(weekdayChip, phaseChip, townWeatherChip);
+      if (sample.environment) {
+        var envChipCore = [];
+        if (sample.environment.season && sample.environment.season !== "unknown") envChipCore.push(seasonLabel(sample.environment.season));
+        if (sample.environment.year !== null) envChipCore.push("第" + sample.environment.year + "年");
+        if (sample.environment.dayOfSeason !== null) envChipCore.push("季内第" + sample.environment.dayOfSeason + "天");
+        if (envChipCore.length > 0) {
+          chips.push(el("span", "mini-badge season-" + sample.environment.season, "季节：" + envChipCore.join(" · ")));
+        }
+        var tempChip = "气温：" + (sample.environment.temperature !== null ? fmtValue(sample.environment.temperature) + "°C" : "—");
+        if (sample.environment.temperatureBand) tempChip += " · " + townTempBandLabel(sample.environment.temperatureBand);
+        if (sample.environment.hazard) {
+          tempChip += " · ⚠ " + townHazardLabel(sample.environment.hazard.kind) +
+            (sample.environment.hazard.severity !== null ? " 强度" + fmtValue(sample.environment.hazard.severity) : "");
+        }
+        chips.push(el("span", "mini-badge", tempChip));
+      }
+      if (sample.health) {
+        chips.push(el("span", "mini-badge", "健康：" + fmtValue(sample.health.avgHealth) + " · 病 " + fmtValue(sample.health.sick)));
+      }
+      if (sample.security) {
+        var secChip = "安全：" + fmtValue(sample.security.level);
+        if (sample.security.activeIncident) {
+          secChip += " · ⚠ " + (TOWN_INCIDENT_ZH[sample.security.activeIncident.kind] || sample.security.activeIncident.kind);
+        }
+        chips.push(el("span", "mini-badge", secChip));
+      }
       if (sample.stats) {
         chips.push(el("span", "mini-badge", "居民 " + fmtValue(sample.stats.residents) + " · 动物 " +
           fmtValue(sample.animalCounts ? sample.animalCounts.total : null)));
@@ -4733,6 +5160,13 @@
   function buildBandLegend() {
     clear(dom.bandLegend);
     if (isTownTrace()) {
+      var townCapsVal = townCaps();
+      var hasTownEnv = !!(townCapsVal && townCapsVal.environment);
+      if (hasTownEnv) {
+        dom.bandLegend.append(el("span", "legend-title", "季节"));
+        SEASON_ORDER.forEach(function (k) { dom.bandLegend.append(legendChip(SEASON_COLORS[k], SEASON_LABELS[k])); });
+        dom.bandLegend.append(el("span", "legend-gap", ""));
+      }
       dom.bandLegend.append(el("span", "legend-title", "时段"));
       ["night", "dawn", "day", "dusk"].forEach(function (k) {
         dom.bandLegend.append(legendChip(TOWN_PHASE_COLORS[k], TOWN_PHASE_ZH[k]));
@@ -4740,6 +5174,13 @@
       dom.bandLegend.append(el("span", "legend-gap", ""));
       dom.bandLegend.append(el("span", "legend-title", "天气"));
       WEATHER_ORDER.forEach(function (k) { dom.bandLegend.append(legendChip(WEATHER_COLORS[k], WEATHER_LABELS[k])); });
+      if (hasTownEnv) {
+        dom.bandLegend.append(el("span", "legend-gap", ""));
+        dom.bandLegend.append(el("span", "legend-title", "灾害"));
+        Object.keys(TOWN_HAZARD_ZH).forEach(function (k) {
+          dom.bandLegend.append(legendChip(TOWN_HAZARD_COLORS[k], TOWN_HAZARD_ZH[k]));
+        });
+      }
       return;
     }
     dom.bandLegend.append(el("span", "legend-title", "季节"));
@@ -5261,6 +5702,11 @@
   function updateTownDerivedVisibility() {
     var town = isTownTrace();
     var caps = town ? townCaps() : null;
+    if (dom.bandTitle) {
+      dom.bandTitle.textContent = town && caps && caps.environment
+        ? "季节、时段、天气与灾害时间带"
+        : (town ? "时段与天气时间带" : "季节与天气时间带");
+    }
     var hasLifecycle = !!(town && caps && caps.lifecycle);
     var hasSociety = !!(town && caps && (caps.society || caps.societyMemories || caps.societyRelationships || caps.societySkills));
     if (dom.townLifecycleSection) dom.townLifecycleSection.classList.toggle("hidden", !hasLifecycle);
@@ -5269,6 +5715,8 @@
     if (dom.townEconomySection) dom.townEconomySection.classList.toggle("hidden", !hasEconomy);
     var hasInteriors = !!(town && caps && caps.interiors);
     if (dom.townInteriorsSection) dom.townInteriorsSection.classList.toggle("hidden", !hasInteriors);
+    var hasEnvironmentPanel = !!(town && caps && (caps.environment || caps.health || caps.security));
+    if (dom.townEnvironmentSection) dom.townEnvironmentSection.classList.toggle("hidden", !hasEnvironmentPanel);
     var hasLifecycleCharts = !!(town && caps && caps.lifecycle);
     var hasSocietyCharts = !!(town && caps && (caps.societyMemories || caps.societyRelationships || caps.societySkills));
     if (dom.townLifecycleChartsWrap) dom.townLifecycleChartsWrap.classList.toggle("hidden", !hasLifecycleCharts);
@@ -5280,7 +5728,9 @@
     if (dom.townEconomyCharts) dom.townEconomyCharts.classList.toggle("hidden", !hasEconomyCharts);
     var hasInteriorCharts = !!(town && caps && caps.interiors);
     if (dom.townInteriorsCharts) dom.townInteriorsCharts.classList.toggle("hidden", !hasInteriorCharts);
-    [dom.townSocietyCharts, dom.townEconomyCharts, dom.townInteriorsCharts].forEach(function (container) {
+    var hasEnvironmentCharts = !!(town && caps && (caps.environment || caps.health || caps.security));
+    if (dom.townEnvironmentCharts) dom.townEnvironmentCharts.classList.toggle("hidden", !hasEnvironmentCharts);
+    [dom.townSocietyCharts, dom.townEconomyCharts, dom.townInteriorsCharts, dom.townEnvironmentCharts].forEach(function (container) {
       if (!container) return;
       var blocks = container.querySelectorAll("[data-town-cap]");
       for (var i = 0; i < blocks.length; i += 1) {
@@ -5292,6 +5742,7 @@
     syncTownChartsCollapseUi();
     syncEconomyChartsCollapseUi();
     syncInteriorsChartsCollapseUi();
+    syncEnvironmentChartsCollapseUi();
   }
 
   function syncTownChartsCollapseUi() {
@@ -5321,6 +5772,16 @@
       dom.townInteriorsToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
       dom.townInteriorsToggle.textContent = collapsed ? "展开" : "收起";
       dom.townInteriorsToggle.setAttribute("aria-label", collapsed ? "展开住房与室内图表" : "收起住房与室内图表");
+    }
+  }
+
+  function syncEnvironmentChartsCollapseUi() {
+    var collapsed = !!state.environmentChartsCollapsed;
+    if (dom.townEnvironmentBody) dom.townEnvironmentBody.classList.toggle("hidden", collapsed);
+    if (dom.townEnvironmentToggle) {
+      dom.townEnvironmentToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      dom.townEnvironmentToggle.textContent = collapsed ? "展开" : "收起";
+      dom.townEnvironmentToggle.setAttribute("aria-label", collapsed ? "展开城镇环境、健康与安全图表" : "收起城镇环境、健康与安全图表");
     }
   }
 
@@ -5360,6 +5821,21 @@
     if (!state.trace || !isTownTrace()) return;
     if (state.interiorsChartsCollapsed) {
       TOWN_INTERIOR_CHART_KEYS.forEach(function (key) {
+        state.chartHover[key] = null;
+        var parts = dom.townCharts[key];
+        if (parts) hideTipEl(parts.tip);
+      });
+    } else {
+      renderCanvases();
+    }
+  }
+
+  function setEnvironmentChartsCollapsed(collapsed) {
+    state.environmentChartsCollapsed = !!collapsed;
+    syncEnvironmentChartsCollapseUi();
+    if (!state.trace || !isTownTrace()) return;
+    if (state.environmentChartsCollapsed) {
+      TOWN_ENV_CHART_KEYS.forEach(function (key) {
         state.chartHover[key] = null;
         var parts = dom.townCharts[key];
         if (parts) hideTipEl(parts.tip);
@@ -5694,6 +6170,29 @@
           "、完好度 " + fmtValue(mapIntr.avgHomeCondition) + "，公共建筑 " + fmtValue(mapIntr.publicBuildings) +
           " 处；拥挤住宅 " + fmtValue(mapIntr.overcrowdedHomes) + " 户；");
       }
+      var mapEnv = sample.environment;
+      if (mapEnv) {
+        var mapHazardBit = mapEnv.hazard ? "活跃灾害 " + townHazardStatus(mapEnv.hazard, sample.day) : "无活跃灾害";
+        parts.push("环境：季节 " + townEnvSeasonText(mapEnv) + "，气温 " + fmtValue(mapEnv.temperature) + "°C" +
+          (mapEnv.temperatureBand ? "（" + townTempBandLabel(mapEnv.temperatureBand) + "）" : "") + "，" +
+          mapHazardBit + "，累计灾害 " + fmtValue(mapEnv.hazardsStarted) + " 次 / " + fmtValue(mapEnv.hazardDays) + " 天；");
+      }
+      var mapHealth = sample.health;
+      if (mapHealth) {
+        parts.push("健康：平均 " + fmtValue(mapHealth.avgHealth) + "、最低 " + fmtValue(mapHealth.minHealth) +
+          "，当前患病 " + fmtValue(mapHealth.sick) + " 人，累计患病 " + fmtValue(mapHealth.illnesses) +
+          "、康复 " + fmtValue(mapHealth.recoveries) + "、病亡 " + fmtValue(mapHealth.illnessDeaths) +
+          "、就诊 " + fmtValue(mapHealth.clinicVisits) + "；");
+      }
+      var mapSec = sample.security;
+      if (mapSec) {
+        var mapActiveInc = mapSec.activeIncidentKnown
+          ? (mapSec.activeIncident ? townIncidentText(mapSec.activeIncident) : "无")
+          : "—";
+        parts.push("治安：等级 " + fmtValue(mapSec.level) + "，活跃事件 " + mapActiveInc +
+          "，累计事件 " + fmtValue(mapSec.incidents) + "（已解决 " + fmtValue(mapSec.resolved) +
+          "、已预防 " + fmtValue(mapSec.prevented) + "）、巡逻 " + fmtValue(mapSec.patrols) + "；");
+      }
       parts.push("动物仅有聚合统计。");
     } else {
       parts.push("区域地图：" + def.name + "，" + def.width + "×" + def.height + " 格，缩放 " + view.zoom.toFixed(1) + "×。");
@@ -6027,6 +6526,61 @@
     return String(id);
   }
 
+  function townHazardLabel(kind) {
+    return kind && Object.prototype.hasOwnProperty.call(TOWN_HAZARD_ZH, kind)
+      ? TOWN_HAZARD_ZH[kind] : (kind || "—");
+  }
+
+  function townHazardStatus(hazard, day) {
+    if (!hazard) return "无";
+    var bits = [townHazardLabel(hazard.kind)];
+    bits.push(hazard.severity !== null ? "强度 " + fmtValue(hazard.severity) : "强度 —");
+    if (hazard.endDay !== null) {
+      var curDay = finiteOrNull(day);
+      if (curDay !== null) {
+        var remaining = hazard.endDay - curDay + 1;
+        if (remaining <= 0) bits.push("已结束（第 " + fmtValue(hazard.endDay) + " 天）");
+        else bits.push("剩余 " + remaining + " 天（至第 " + fmtValue(hazard.endDay) + " 天）");
+      } else {
+        bits.push("至第 " + fmtValue(hazard.endDay) + " 天");
+      }
+    } else {
+      bits.push("结束日 —");
+    }
+    return bits.join(" · ");
+  }
+
+  function townIncidentText(inc) {
+    if (!inc) return "无";
+    var bits = [Object.prototype.hasOwnProperty.call(TOWN_INCIDENT_ZH, inc.kind)
+      ? TOWN_INCIDENT_ZH[inc.kind] : inc.kind];
+    if (inc.severity !== null) bits.push("强度 " + fmtValue(inc.severity));
+    if (inc.day !== null) bits.push("第 " + fmtValue(inc.day) + " 天");
+    if (inc.status) bits.push(TOWN_INCIDENT_STATUS_ZH[inc.status] || inc.status);
+    return bits.join(" · ");
+  }
+
+  function townPlaceLabel(placeId) {
+    if (!placeId) return "—";
+    var info = currentSpaceInfo();
+    if (info && info.render) return townPlaceName(info.render, placeId);
+    return String(placeId);
+  }
+
+  function townEnvSeasonText(env) {
+    if (!env) return "—";
+    var bits = [];
+    if (env.season && env.season !== "unknown") bits.push(seasonLabel(env.season));
+    if (env.year !== null) bits.push("第 " + env.year + " 年");
+    if (env.dayOfSeason !== null) bits.push("季内第 " + env.dayOfSeason + " 天");
+    return bits.length ? bits.join(" · ") : "—";
+  }
+
+  function townTempBandLabel(band) {
+    if (!band) return "—";
+    return Object.prototype.hasOwnProperty.call(TOWN_TEMP_BAND_ZH, band) ? TOWN_TEMP_BAND_ZH[band] : band;
+  }
+
   function showTownResidentTooltip(ent, cx, cy) {
     var tip = dom.mapTooltip;
     clear(tip);
@@ -6039,6 +6593,20 @@
     tip.append(tipRow("角色", TOWN_ROLE_ZH[ent.role] || ent.role || "—"));
     if (r.wallet !== null && r.wallet !== undefined) {
       tip.append(tipRow("钱包", fmtValue(r.wallet) + " 金币"));
+    }
+    if (r.hasHealth) {
+      tip.append(tipRow("健康 / 免疫", fmtValue(r.health) + " / " + fmtValue(r.immunity)));
+      if (r.illnessKind) {
+        var illBits = [TOWN_ILLNESS_ZH[r.illnessKind] || r.illnessKind];
+        if (r.illnessSeverity !== null) illBits.push("严重度 " + fmtValue(r.illnessSeverity));
+        if (r.illnessTreated !== null) illBits.push(r.illnessTreated ? "已就医" : "未就医");
+        if (r.symptomatic !== null) illBits.push(r.symptomatic ? "有症状" : "无症状/潜伏");
+        tip.append(tipRow("疾病状态", illBits.join(" · ")));
+      } else if (r.illnessKnown) {
+        tip.append(tipRow("疾病状态", "无"));
+      } else {
+        tip.append(tipRow("疾病状态", "—"));
+      }
     }
     if (r.hasLifecycle) {
       var stageBits = [];
@@ -6288,6 +6856,228 @@
     if (shown === 0) dom.ecologyList.append(el("div", "placeholder", "当前采样无有效生态数据"));
   }
 
+  function renderTownEnvironment(sample) {
+    if (!dom.townEnvironment) return;
+    clear(dom.townEnvironment);
+    var caps = townCaps() || {};
+    if (!sample || !(caps.environment || caps.health || caps.security)) {
+      dom.townEnvironment.append(el("div", "placeholder", "当前轨迹无环境、健康或治安数据"));
+      return;
+    }
+    var st = sample.stats || {};
+    function envCard(k, v, cls) {
+      var card = el("div", "stat-card");
+      card.append(el("div", "stat-k", k), el("div", "stat-v " + (cls || "small"), v));
+      return card;
+    }
+    function fmtMaybe(v, suffix) {
+      return v === null || v === undefined ? "—" : fmtValue(v) + (suffix || "");
+    }
+    function envMeter(label, value, color) {
+      var cell = el("div");
+      var lab = el("div", "town-meter-label");
+      lab.append(el("span", "", label), el("b", "", value === null || value === undefined ? "—" : fmtValue(value)));
+      var bar = el("div", "res-bar");
+      var fill = el("div", "res-bar-fill" + (value !== null && value < 40 ? " bad" : (value !== null && value < 70 ? " warn" : "")));
+      fill.style.width = (value === null || value === undefined ? 0 : Math.round(clamp(value, 0, 100))) + "%";
+      fill.style.background = color;
+      bar.append(fill);
+      cell.append(lab, bar);
+      return cell;
+    }
+    function noteNode(className, text) {
+      var node = el("div", className, text);
+      node.setAttribute("role", "note");
+      return node;
+    }
+
+    if (caps.environment) {
+      var envGroup = el("div", "town-env-group");
+      envGroup.append(el("div", "town-subhead", "季节与极端天气（environment）"));
+      var env = sample.environment;
+      if (!env) {
+        envGroup.append(el("div", "placeholder", "当前采样无环境数据（部分字段或旧格式采样）"));
+      } else {
+        var hazardCounters = env.hazardsStarted !== null ? env.hazardsStarted : (st.hazards !== undefined ? st.hazards : null);
+        var hazardDays = env.hazardDays !== null ? env.hazardDays : (st.hazardDays !== undefined ? st.hazardDays : null);
+        var tempText = (env.temperature !== null ? fmtValue(env.temperature) + " °C" : "—") + " · " +
+          (env.temperatureBand ? townTempBandLabel(env.temperatureBand) : "—");
+        var hazardText = !env.hazardKnown ? "—" : (env.hazard ? townHazardStatus(env.hazard, sample.day) : "无");
+        var envCards = el("div", "stat-cards town-env-cards");
+        envCards.append(
+          envCard("季节 / 年份 / 季内日", townEnvSeasonText(env),
+            env.season && env.season !== "unknown" ? "small season-" + env.season : "small"),
+          envCard("气温 / 温度带", tempText, "small"),
+          envCard("活跃灾害", hazardText, env.hazard ? "small econ-warn-text" : "small")
+        );
+        envGroup.append(envCards);
+        var envChips = el("div", "town-chip-line");
+        envChips.append(
+          townChip("累计灾害", fmtMaybe(hazardCounters, " 次")),
+          townChip("累计灾害日", fmtMaybe(hazardDays, " 天"))
+        );
+        if (env.hazard && env.hazard.startDay !== null) {
+          envChips.append(townChip("开始日", "第 " + fmtValue(env.hazard.startDay) + " 天"));
+        }
+        envGroup.append(envChips);
+        var envWarn = [];
+        if (env.hazard) {
+          envWarn.push("活跃灾害：" + townHazardStatus(env.hazard, sample.day) + "（作物、觅食与市场库存承压）");
+        }
+        if (env.temperatureBand === "freezing" || env.temperatureBand === "scorching") {
+          envWarn.push("极端气温：" + fmtValue(env.temperature) + " °C（" + townTempBandLabel(env.temperatureBand) + "）");
+        }
+        if (envWarn.length > 0) {
+          envGroup.append(noteNode("town-alert", "⚠ " + envWarn.join("；") + "。"));
+        } else if (env.hazardKnown) {
+          envGroup.append(noteNode("town-ok", "✓ 当前无活跃灾害" +
+            (hazardCounters !== null || hazardDays !== null
+              ? "（累计 " + fmtMaybe(hazardCounters, " 次") + " / " + fmtMaybe(hazardDays, " 天") + "）"
+              : "") + "。"));
+        } else {
+          envGroup.append(el("div", "town-note", "当前采样未包含活跃灾害字段（—）。"));
+        }
+      }
+      dom.townEnvironment.append(envGroup);
+    }
+
+    if (caps.health) {
+      var healthGroup = el("div", "town-env-group");
+      healthGroup.append(el("div", "town-subhead", "居民健康与疾病（health）"));
+      var h = sample.health;
+      if (!h) {
+        healthGroup.append(el("div", "placeholder", "当前采样无健康数据（部分字段或旧格式采样）"));
+      } else {
+        var popNum = finiteOrNull(sample.residents && sample.residents.length ? sample.residents.length : st.residents);
+        var healthCards = el("div", "stat-cards town-env-cards");
+        healthCards.append(
+          envCard("平均 / 最低健康", fmtValue(h.avgHealth) + " / " + fmtValue(h.minHealth),
+            "small" + (h.avgHealth !== null && h.avgHealth < 85 ? " econ-warn-text" : "")),
+          envCard("当前患病", fmtValue(h.sick) + " 人" +
+            (h.symptomatic !== null || h.incubating !== null
+              ? "（症状 " + fmtValue(h.symptomatic) + " · 潜伏 " + fmtValue(h.incubating) + "）" : ""),
+            "small" + (h.sick !== null && h.sick > 0 ? " econ-warn-text" : "")),
+          envCard("累计患病 / 康复", fmtValue(h.illnesses) + " / " + fmtValue(h.recoveries), "small"),
+          envCard("病亡 / 就诊", fmtValue(h.illnessDeaths) + " / " + fmtValue(h.clinicVisits), "small")
+        );
+        healthGroup.append(healthCards);
+        var healthChips = el("div", "town-chip-line");
+        healthChips.append(
+          townChip("平均免疫", fmtValue(h.avgImmunity)),
+          townChip("最高健康", fmtValue(h.maxHealth)),
+          townChip("有症状", fmtValue(h.symptomatic)),
+          townChip("潜伏期", fmtValue(h.incubating))
+        );
+        healthGroup.append(healthChips);
+        var healthMeters = el("div", "town-meter-grid");
+        healthMeters.append(
+          envMeter("平均健康", h.avgHealth, "#4ade80"),
+          envMeter("最低健康", h.minHealth, "#fbbf24")
+        );
+        healthGroup.append(healthMeters);
+        var healthWarn = [];
+        if (h.avgHealth !== null && h.avgHealth < 85) {
+          healthWarn.push("平均健康偏低（" + fmtValue(h.avgHealth) + " / 100，最低 " + fmtValue(h.minHealth) + "）");
+        }
+        if (h.sick !== null && h.sick > 0) {
+          var highSick = h.sick >= 5 || (popNum !== null && popNum > 0 && h.sick / popNum >= 0.1);
+          var sickText = (highSick ? "患病率偏高：" : "当前患病：") + fmtValue(h.sick) + " 人";
+          if (popNum !== null && popNum > 0) sickText += "（" + Math.round(h.sick / popNum * 100) + "% 居民）";
+          if (h.symptomatic !== null) sickText += "，有症状 " + fmtValue(h.symptomatic) + " 人";
+          healthWarn.push(sickText);
+        }
+        if (h.illnessDeaths !== null && h.illnessDeaths > 0) {
+          healthWarn.push("累计病亡 " + fmtValue(h.illnessDeaths) + " 人");
+        }
+        if (healthWarn.length > 0) {
+          healthGroup.append(noteNode("town-alert", "⚠ " + healthWarn.join("；") + "。"));
+        } else if (h.sick === 0 && h.avgHealth !== null) {
+          healthGroup.append(noteNode("town-ok", "✓ 居民健康状态正常：平均健康 " +
+            fmtValue(h.avgHealth) + "，无当前患病居民。"));
+        } else {
+          healthGroup.append(el("div", "town-note", "健康字段部分缺失（以 — 显示）。"));
+        }
+      }
+      dom.townEnvironment.append(healthGroup);
+    }
+
+    if (caps.security) {
+      var secGroup = el("div", "town-env-group");
+      secGroup.append(el("div", "town-subhead", "治安与事件（security）"));
+      var sec = sample.security;
+      if (!sec) {
+        secGroup.append(el("div", "placeholder", "当前采样无治安数据（部分字段或旧格式采样）"));
+      } else {
+        var activeText = !sec.activeIncidentKnown ? "—"
+          : (sec.activeIncident ? townIncidentText(sec.activeIncident) : "无");
+        var lastText;
+        if (!sec.lastIncidentKnown) lastText = "—";
+        else if (sec.lastIncident) lastText = townIncidentText(sec.lastIncident);
+        else if (sec.lastIncidentDay !== null && sec.lastIncidentDay > 0) {
+          lastText = "第 " + fmtValue(sec.lastIncidentDay) + " 天（无详情）";
+        } else lastText = "无";
+        var secCards = el("div", "stat-cards town-env-cards");
+        secCards.append(
+          envCard("安全等级", sec.level !== null ? fmtValue(sec.level) + " / 100" : "—",
+            "small" + (sec.level !== null && sec.level < 50 ? " econ-warn-text" : "")),
+          envCard("活跃事件", activeText, "small" + (sec.activeIncident ? " econ-warn-text" : "")),
+          envCard("最近事件", lastText, "small"),
+          envCard("累计事件（事件 / 解决 / 预防）",
+            fmtValue(sec.incidents) + " / " + fmtValue(sec.resolved) + " / " + fmtValue(sec.prevented), "small"),
+          envCard("累计巡逻", fmtValue(sec.patrols), "small")
+        );
+        secGroup.append(secCards);
+        var secChips = el("div", "town-chip-line");
+        if (sec.lastIncidentDay !== null && sec.lastIncidentDay > 0) {
+          secChips.append(townChip("最近事件日", "第 " + fmtValue(sec.lastIncidentDay) + " 天"));
+        }
+        if (sec.cooldownUntilDay !== null && sec.cooldownUntilDay > 0) {
+          secChips.append(townChip("事件冷却至", "第 " + fmtValue(sec.cooldownUntilDay) + " 天"));
+        }
+        if (sec.activeIncident) {
+          if (sec.activeIncident.placeId) {
+            secChips.append(townChip("事件地点", townPlaceLabel(sec.activeIncident.placeId)));
+          }
+          if (sec.activeIncident.lossCoins !== null) {
+            secChips.append(townChip("损失金币", fmtValue(sec.activeIncident.lossCoins)));
+          }
+          if (sec.activeIncident.injuryHealthLoss !== null) {
+            secChips.append(townChip("受伤健康损失", fmtValue(sec.activeIncident.injuryHealthLoss)));
+          }
+        }
+        if (secChips.childNodes.length > 0) secGroup.append(secChips);
+        var secMeterGrid = el("div", "town-meter-grid");
+        secMeterGrid.append(envMeter("安全等级", sec.level, "#60a5fa"));
+        secGroup.append(secMeterGrid);
+        var secWarn = [];
+        if (sec.activeIncident) {
+          var activeDetail = townIncidentText(sec.activeIncident);
+          if (sec.activeIncident.placeId) activeDetail += "（地点 " + townPlaceLabel(sec.activeIncident.placeId) + "）";
+          secWarn.push("进行中的事件：" + activeDetail);
+        }
+        if (sec.level !== null && sec.level < 50) {
+          secWarn.push("安全等级偏低（" + fmtValue(sec.level) + " / 100）");
+        }
+        if (sec.incidents !== null && sec.incidents >= 3) {
+          secWarn.push("累计事件偏多：" + fmtValue(sec.incidents) + " 起（已解决 " +
+            fmtValue(sec.resolved) + "、已预防 " + fmtValue(sec.prevented) + "）");
+        }
+        if (sec.incidents !== null && sec.resolved !== null && sec.incidents > sec.resolved) {
+          secWarn.push("未结事件：" + (sec.incidents - sec.resolved) + " 起");
+        }
+        if (secWarn.length > 0) {
+          secGroup.append(noteNode("town-alert", "⚠ " + secWarn.join("；") + "。"));
+        } else if (sec.activeIncidentKnown && !sec.activeIncident && sec.level !== null) {
+          secGroup.append(noteNode("town-ok", "✓ 治安状态正常：安全等级 " + fmtValue(sec.level) +
+            " / 100，无进行中事件。"));
+        } else {
+          secGroup.append(el("div", "town-note", "治安字段部分缺失（以 — 显示）。"));
+        }
+      }
+      dom.townEnvironment.append(secGroup);
+    }
+  }
+
   function renderTownStats(sample) {
     var clock = formatClock(sample.timeOfDay);
     var ac = sample.animalCounts || {};
@@ -6372,6 +7162,41 @@
           cls: "small econ-warn-text"
         });
       }
+    }
+    var envSummary = sample.environment || null;
+    if (envSummary) {
+      cards.push({
+        k: "季节 / 气温",
+        v: (envSummary.season && envSummary.season !== "unknown" ? seasonLabel(envSummary.season) : "—") + " · " +
+          (envSummary.temperature !== null ? fmtValue(envSummary.temperature) + "°C" : "—") +
+          (envSummary.temperatureBand ? " " + townTempBandLabel(envSummary.temperatureBand) : ""),
+        cls: "small" + (envSummary.season && envSummary.season !== "unknown" ? " season-" + envSummary.season : "")
+      });
+      if (envSummary.hazard) {
+        cards.push({
+          k: "活跃灾害",
+          v: "⚠ " + townHazardStatus(envSummary.hazard, sample.day),
+          cls: "small econ-warn-text"
+        });
+      }
+    }
+    var healthSummary = sample.health || null;
+    if (healthSummary) {
+      cards.push({
+        k: "健康（均 / 最低 / 病）",
+        v: fmtValue(healthSummary.avgHealth) + " / " + fmtValue(healthSummary.minHealth) + " / " + fmtValue(healthSummary.sick),
+        cls: "small" + (healthSummary.sick !== null && healthSummary.sick > 0 ? " econ-warn-text" : "")
+      });
+    }
+    var securitySummary = sample.security || null;
+    if (securitySummary) {
+      cards.push({
+        k: "安全等级 / 活跃事件",
+        v: fmtValue(securitySummary.level) + " · " +
+          (!securitySummary.activeIncidentKnown ? "—"
+            : (securitySummary.activeIncident ? "⚠ " + (TOWN_INCIDENT_ZH[securitySummary.activeIncident.kind] || securitySummary.activeIncident.kind) : "无")),
+        cls: "small" + (securitySummary.activeIncident ? " econ-warn-text" : "")
+      });
     }
     dom.statCards.replaceChildren.apply(dom.statCards, cards.map(function (c) {
       var card = el("div", "stat-card");
@@ -6588,6 +7413,11 @@
     if (dom.townInteriors) {
       if (townCaps() && townCaps().interiors) renderTownInteriors(sample);
       else clear(dom.townInteriors);
+    }
+    if (dom.townEnvironment) {
+      var envCaps = townCaps();
+      if (envCaps && (envCaps.environment || envCaps.health || envCaps.security)) renderTownEnvironment(sample);
+      else clear(dom.townEnvironment);
     }
   }
 
@@ -7558,7 +8388,8 @@
         return;
       }
       var chartBody = isTownEconomyChartKey(chartKey) ? dom.townEconomyBody
-        : (isTownInteriorChartKey(chartKey) ? dom.townInteriorsBody : dom.townSocietyBody);
+        : (isTownInteriorChartKey(chartKey) ? dom.townInteriorsBody
+          : (isTownEnvironmentChartKey(chartKey) ? dom.townEnvironmentBody : dom.townSocietyBody));
       if (chartBody && chartBody.classList.contains("hidden")) {
         chartGeom[chartKey] = null;
         return;
@@ -7586,22 +8417,50 @@
     var trace = state.trace, samples = trace.samples, n = samples.length;
     chartGeom[chartKey] = { l: m.l, t: m.t, plotW: plotW, plotH: plotH, n: n };
     var active = activeSeriesFor(chartKey);
-    var maxVal = 0;
+    var maxVal = 0, minVal = 0;
     active.forEach(function (s) {
       for (var i = 0; i < n; i += 1) {
         var v = s.values[i];
-        if (typeof v === "number" && Number.isFinite(v) && v > maxVal) maxVal = v;
+        if (typeof v === "number" && Number.isFinite(v)) {
+          if (v > maxVal) maxVal = v;
+          if (v < minVal) minVal = v;
+        }
       }
     });
     var yMax = active.length ? niceMax(maxVal) : 1;
+    var yMin = 0;
+    if (chartKey === "envTemp" && minVal < 0) yMin = -niceMax(-minVal);
+    var ySpan = Math.max(1e-9, yMax - yMin);
     function xAt(i) { return n <= 1 ? m.l + plotW / 2 : m.l + (i / (n - 1)) * plotW; }
-    function yAt(v) { return m.t + plotH * (1 - clamp(v, 0, yMax) / yMax); }
+    function yAt(v) { return m.t + plotH * (1 - (clamp(v, yMin, yMax) - yMin) / ySpan); }
+
+    // Seasonal and active-hazard background bands for the temperature chart.
+    if (chartKey === "envTemp") {
+      for (var bi = 0; bi < n; bi += 1) {
+        var bs = samples[bi];
+        var bEnv = bs.environment;
+        var bx0 = n <= 1 ? m.l : clamp(xAt(bi - 0.5), m.l, m.l + plotW);
+        var bx1 = n <= 1 ? m.l + plotW : clamp(xAt(bi + 0.5), m.l, m.l + plotW);
+        var bw = Math.max(1, bx1 - bx0);
+        if (bEnv && bEnv.season && SEASON_COLORS[bEnv.season]) {
+          ctx.fillStyle = rgbaFromHexLocal(SEASON_COLORS[bEnv.season], 0.10);
+          ctx.fillRect(bx0, m.t, bw, plotH);
+        }
+        if (bEnv && bEnv.hazard) {
+          var bColor = TOWN_HAZARD_COLORS[bEnv.hazard.kind] || "#f87171";
+          var bSev = finiteOrNull(bEnv.hazard.severity);
+          var bAlpha = bSev !== null ? clamp(0.18 + bSev * 0.08, 0.18, 0.42) : 0.26;
+          ctx.fillStyle = rgbaFromHexLocal(bColor, bAlpha);
+          ctx.fillRect(bx0, m.t, bw, plotH);
+        }
+      }
+    }
 
     // Grid + y labels
     ctx.font = "11px " + FONT_STACK;
     ctx.textBaseline = "middle";
     for (var k = 0; k <= 4; k += 1) {
-      var val = (yMax * k) / 4;
+      var val = yMin + (ySpan * k) / 4;
       var gy = Math.round(yAt(val)) + 0.5;
       ctx.strokeStyle = k === 0 ? "rgba(148,163,184,0.28)" : "rgba(148,163,184,0.11)";
       ctx.lineWidth = 1;
@@ -7735,25 +8594,35 @@
   }
 
   function drawBand() {
+    if (!state.trace) return;
+    var trace = state.trace, samples = trace.samples, n = samples.length;
+    var town = isTownTrace();
+    var hasTownEnv = town && !!(townCaps() && townCaps().environment);
+    var rowsDef;
+    if (town) {
+      rowsDef = [];
+      if (hasTownEnv) rowsDef.push({ label: "季节", key: "season", colors: SEASON_COLORS, shorts: SEASON_SHORT });
+      rowsDef.push({ label: "时段", key: "phase", colors: TOWN_PHASE_COLORS, shorts: TOWN_PHASE_SHORT });
+      rowsDef.push({ label: "天气", key: "weather", colors: WEATHER_COLORS, shorts: WEATHER_SHORT });
+      if (hasTownEnv) rowsDef.push({ label: "灾害", kind: "hazard" });
+    } else {
+      rowsDef = [
+        { label: "季节", key: "season", colors: SEASON_COLORS, shorts: SEASON_SHORT },
+        { label: "天气", key: "weather", colors: WEATHER_COLORS, shorts: WEATHER_SHORT }
+      ];
+    }
+    var wantHeight = rowsDef.length <= 2 ? "" : Math.min(86, 12 + rowsDef.length * 18) + "px";
+    if (dom.bandWrap.style.height !== wantHeight) dom.bandWrap.style.height = wantHeight;
     var sized = ensureCanvasSize(dom.bandCanvas);
-    if (!sized || !state.trace) return;
+    if (!sized) return;
     var ctx = sized.ctx, w = sized.w, h = sized.h;
     ctx.clearRect(0, 0, w, h);
     var l = CHART_MARGIN.l, r = CHART_MARGIN.r;
     var plotW = w - l - r;
     bandGeom = null;
     if (plotW < 30) return;
-    var trace = state.trace, samples = trace.samples, n = samples.length;
     bandGeom = { l: l, t: 0, plotW: plotW, plotH: Math.max(8, h - 8), n: n };
     var top = 5, rowH = 12, gap = 5;
-    var town = isTownTrace();
-    var rowsDef = town ? [
-      { label: "时段", key: "phase", colors: TOWN_PHASE_COLORS, shorts: TOWN_PHASE_SHORT },
-      { label: "天气", key: "weather", colors: WEATHER_COLORS, shorts: WEATHER_SHORT }
-    ] : [
-      { label: "季节", key: "season", colors: SEASON_COLORS, shorts: SEASON_SHORT },
-      { label: "天气", key: "weather", colors: WEATHER_COLORS, shorts: WEATHER_SHORT }
-    ];
     function xAt(t) { return n <= 1 ? l + plotW / 2 : l + (t / (n - 1)) * plotW; }
     ctx.font = "11px " + FONT_STACK;
     ctx.fillStyle = "#7f92b3";
@@ -7769,12 +8638,28 @@
       var sw = Math.max(1, x1 - x0);
       for (var rr = 0; rr < rowsDef.length; rr += 1) {
         var def = rowsDef[rr];
-        var val = s[def.key];
         var y = top + rr * (rowH + gap);
-        ctx.fillStyle = Object.prototype.hasOwnProperty.call(def.colors, val) ? def.colors[val] : UNKNOWN_COLOR;
+        var fillColor = UNKNOWN_COLOR;
+        var shortLabel = "?";
+        if (def.kind === "hazard") {
+          var hz = s.environment ? s.environment.hazard : null;
+          if (hz) {
+            var hzColor = TOWN_HAZARD_COLORS[hz.kind] || "#f87171";
+            var sev = finiteOrNull(hz.severity);
+            fillColor = rgbaFromHexLocal(hzColor, sev !== null ? clamp(0.5 + sev * 0.16, 0.5, 1) : 0.75);
+            shortLabel = TOWN_HAZARD_SHORT[hz.kind] || "!";
+          } else {
+            fillColor = "#111d33";
+            shortLabel = "";
+          }
+        } else {
+          var val = s[def.key];
+          fillColor = def.colors && Object.prototype.hasOwnProperty.call(def.colors, val) ? def.colors[val] : UNKNOWN_COLOR;
+          shortLabel = def.shorts ? (def.shorts[val] || "?") : "";
+        }
+        ctx.fillStyle = fillColor;
         ctx.fillRect(x0, y, sw, rowH);
-        if (sw >= 16) {
-          var shortLabel = def.shorts[val] || "?";
+        if (sw >= 16 && shortLabel) {
           ctx.fillStyle = "#081120";
           ctx.textAlign = "center";
           ctx.font = "700 9px " + FONT_STACK;
@@ -7876,6 +8761,26 @@
         row.append(left, el("span", "tip-val", fmtValue(tv === undefined || tv === null ? "—" : tv)));
         tip.append(row);
       });
+      if ((chartKey === "envTemp" || chartKey === "envHazards") && sample.environment) {
+        var tipEnv = sample.environment;
+        tip.append(tipRow("季节", townEnvSeasonText(tipEnv)));
+        if (tipEnv.temperatureBand) tip.append(tipRow("温度带", townTempBandLabel(tipEnv.temperatureBand)));
+        if (tipEnv.hazardKnown) {
+          tip.append(tipRow("活跃灾害", tipEnv.hazard ? townHazardStatus(tipEnv.hazard, sample.day) : "无"));
+        }
+      }
+      if (chartKey === "securityLevel" && sample.security) {
+        var tipSec = sample.security;
+        if (tipSec.activeIncidentKnown) {
+          tip.append(tipRow("活跃事件", tipSec.activeIncident ? townIncidentText(tipSec.activeIncident) : "无"));
+        }
+        if (tipSec.lastIncidentKnown && tipSec.lastIncident) {
+          tip.append(tipRow("最近事件", townIncidentText(tipSec.lastIncident)));
+        }
+      }
+      if (chartKey === "healthVitals" && sample.health && sample.health.avgImmunity !== null) {
+        tip.append(tipRow("平均免疫", fmtValue(sample.health.avgImmunity)));
+      }
       if (chartKey === "econMoney" && sample.economy) {
         var cFlag = sample.economy.conserved;
         tip.append(tipRow("守恒状态", cFlag === true ? "✓ 守恒" : (cFlag === false ? "⚠ 不守恒" : "—")));
@@ -7894,17 +8799,52 @@
     var title = el("div", "tip-title");
     title.append(el("span", "", "采样 #" + sample.sampleIndex), el("span", "tip-sub", "第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)));
     tip.append(title);
-    var bandEntries = isTownTrace() ? [
-      ["星期", TOWN_WEEKDAY_ZH[sample.weekday] || "—", null],
-      ["时段", TOWN_PHASE_ZH[sample.phase] || sample.phase, TOWN_PHASE_COLORS[sample.phase]],
-      ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]]
-    ] : [
-      ["季节", seasonLabel(sample.season), SEASON_COLORS[sample.season]],
-      ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]],
-      ["潮汐", tideLabel(sample.tide), null]
-    ];
+    var bandEntries;
+    if (isTownTrace()) {
+      bandEntries = [
+        ["星期", TOWN_WEEKDAY_ZH[sample.weekday] || "—", null],
+        ["时段", TOWN_PHASE_ZH[sample.phase] || sample.phase, TOWN_PHASE_COLORS[sample.phase]],
+        ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]]
+      ];
+      var bandEnv = sample.environment;
+      if (bandEnv) {
+        bandEntries.push([
+          "季节",
+          townEnvSeasonText(bandEnv),
+          bandEnv.season && SEASON_COLORS[bandEnv.season] ? SEASON_COLORS[bandEnv.season] : null
+        ]);
+        if (bandEnv.temperature !== null || bandEnv.temperatureBand) {
+          bandEntries.push([
+            "气温",
+            (bandEnv.temperature !== null ? fmtValue(bandEnv.temperature) + " °C" : "—") +
+              (bandEnv.temperatureBand ? " · " + townTempBandLabel(bandEnv.temperatureBand) : ""),
+            bandEnv.temperatureBand ? (TOWN_TEMP_BAND_COLORS[bandEnv.temperatureBand] || null) : null
+          ]);
+        }
+        if (bandEnv.hazardKnown) {
+          if (bandEnv.hazard) {
+            bandEntries.push([
+              "灾害",
+              townHazardStatus(bandEnv.hazard, sample.day),
+              TOWN_HAZARD_COLORS[bandEnv.hazard.kind] || "#f87171",
+              "tip-hazard"
+            ]);
+          } else {
+            bandEntries.push(["灾害", "无", null]);
+          }
+        } else {
+          bandEntries.push(["灾害", "—", null]);
+        }
+      }
+    } else {
+      bandEntries = [
+        ["季节", seasonLabel(sample.season), SEASON_COLORS[sample.season]],
+        ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]],
+        ["潮汐", tideLabel(sample.tide), null]
+      ];
+    }
     bandEntries.forEach(function (entry) {
-      var row = el("div", "tip-row");
+      var row = el("div", "tip-row" + (entry[3] ? " " + entry[3] : ""));
       var left = el("span", "tip-left");
       if (entry[2]) {
         var dot = el("span", "tip-dot");
@@ -8039,6 +8979,18 @@
         addChart("intOccupancy", "室内占用", 6);
       }
       if (caps && caps.interiorCounters) addChart("intCounters", "住房与室内累计", 5);
+      if (caps && caps.environment) {
+        addChart("envTemp", "气温与季节", 2);
+        addChart("envHazards", "灾害", 3);
+      }
+      if (caps && caps.health) {
+        addChart("healthVitals", "居民健康", 4);
+        addChart("illnessFlow", "疾病流量", 4);
+      }
+      if (caps && caps.security) {
+        addChart("securityLevel", "安全等级", 2);
+        addChart("securityFlow", "治安流量", 4);
+      }
     }
     var text = parts.join("；") + "。";
     if (dom.chartSummary.textContent !== text) dom.chartSummary.textContent = text;
@@ -8278,6 +9230,11 @@
         setInteriorsChartsCollapsed(!state.interiorsChartsCollapsed);
       });
     }
+    if (dom.townEnvironmentToggle) {
+      dom.townEnvironmentToggle.addEventListener("click", function () {
+        setEnvironmentChartsCollapsed(!state.environmentChartsCollapsed);
+      });
+    }
     function handleTownChartLegendClick(ev) {
       var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-town-chart]") : null;
       if (!btn || !state.trace) return;
@@ -8301,6 +9258,7 @@
     if (dom.townSocietyCharts) dom.townSocietyCharts.addEventListener("click", handleTownChartLegendClick);
     if (dom.townEconomyCharts) dom.townEconomyCharts.addEventListener("click", handleTownChartLegendClick);
     if (dom.townInteriorsCharts) dom.townInteriorsCharts.addEventListener("click", handleTownChartLegendClick);
+    if (dom.townEnvironmentCharts) dom.townEnvironmentCharts.addEventListener("click", handleTownChartLegendClick);
     dom.resToggles.addEventListener("click", function (ev) {
       var target = ev.target;
       var btn = target && target.closest ? target.closest("button[data-series]") : null;
