@@ -40,9 +40,11 @@ examples/godot/   Godot 4 example client project (self-contained; SDK copies und
 examples/traces/  Recorded evolution trace(s) for the observer dashboard
 sdk/              AUTO-GENERATED TS / Godot GDScript / C# protocol SDKs — edit scripts/generate-sdk.ts + manifest, never edit sdk/ by hand
 agents/           MCP stdio agent server (AI participants: world_status/observe/command/wait)
-tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + SDK/MCP/stability)
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, survival-validation.md
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts
+tests/            Vitest suites (kernel unit/in-memory/WS e2e + tests/survival + SDK/MCP/autopilot/live-trace/stability)
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, evolution-trace.md, deployment.md
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, observer-server.ts, autopilot.ts
+Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
+docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
 ```
 
 ## Core model cheat sheet
@@ -53,7 +55,8 @@ scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup
 - Sessions are bound to at most one entity; `ctx.bindEntity(sessionId, eid)` sets `ownerKey = participantKey`. Entities persist and auto-rebind by `ownerKey` on reconnect/restart unless the game destroys them. Optional `authenticate` hook validates `hello.token` before joining and may override the participant key; tokens are never logged. Commands may carry `requestId` to get a `commandResult` (`ok`/`error`: `rate_limited`, `unknown_command`, `handler_error`); without it legacy behavior applies.
 - Tick order: `world.advanceTick()` → drain queued commands → game systems in order → reconcile destroyed bound entities → per-client delta sync. Each connection has an inbound frame budget `maxMessagesPerTick` (default 128): exceeding it sends `message_flood`, leaves the session, and closes 1008; counters reset every `step()`. Snapshot validation supports `clone: false` for save paths (same rules, no redundant deep clone).
 - Offline evolution: `WorldHostOptions.offlineProgress` advances the tick by capped wall-clock elapsed time after snapshot restore and calls optional `GameDefinition.advanceOffline(world, ctx)` (closed-form, no events, hook errors reject startup); entrypoint enables it via `OFFLINE_CATCHUP`/`OFFLINE_MAX_HOURS`. The survival game implements it in `games/survival/offline.ts`.
-- AI participants join as normal clients: `agents/mcp-server.ts` wraps generated TS `WorldClient` in a stdio MCP server (`pnpm agent:mcp`); docs in `docs/agent-mcp.md`.
+- AI participants join as normal clients: `agents/mcp-server.ts` wraps generated TS `WorldClient` in a stdio MCP server (`pnpm agent:mcp`); docs in `docs/agent-mcp.md`. A scripted autonomous survival participant (`scripts/autopilot.ts`, `pnpm agent:auto`) uses the same SDK/WebSocket path; docs in `docs/autopilot.md`.
+- Evolution traces (JSONL) are produced by the headless lab (`pnpm sim:world --record`, shared builder in `games/survival/trace.ts`) and optionally by a live server (`TRACE_RECORD_PATH` / `TRACE_SAMPLE_EVERY`, wired from `src/main.ts` through the game-agnostic `WorldHost` `onAfterStep` hook); the observer (`pnpm serve:observer`, live tail via `/api/trace`) replays or follows them. See `docs/evolution-trace.md`.
 - Interest/state sync: per-entity replicated wire version; per-session last-sent version; first state `full: true`, later delta `upsert`/`remove`; `events` attached to the next state. See `docs/design.md` §Visibility.
 
 ## Workflow
@@ -65,9 +68,11 @@ pnpm build       # tsc emit to dist/
 pnpm sdk:check   # generated SDK files match manifest/generator
 pnpm load:test   # manual WebSocket load test (see scripts/load-test.ts --help)
 pnpm sim:world   # headless long-run world evolution lab (scripts/world-evolution-sim.ts --help)
+pnpm serve:observer # static + live-tail observer server (default 127.0.0.1:5174; docs/evolution-trace.md)
 pnpm agent:mcp   # MCP stdio agent participant server (docs/agent-mcp.md)
+pnpm agent:auto  # scripted autonomous survival WebSocket participant (docs/autopilot.md)
 pnpm dev         # run server with tsx watch
-pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world)
+pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world; TRACE_RECORD_PATH optional live trace)
 ```
 
 Checks expected before committing: `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm sdk:check` for protocol changes (CI runs the same on Node 22 + pnpm 11; see `.github/workflows/ci.yml`). `tests/stability.test.ts` covers soak/fuzz/crash-recovery/AOI scale/multi-world; keep tests deterministic and fast, use `silentLogger()`.
