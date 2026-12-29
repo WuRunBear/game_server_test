@@ -80,6 +80,48 @@ export {
   type WorldGatewayAddress,
 } from "./world-gateway.js";
 export {
+  ShardRouter,
+  type ShardRouterOptions,
+  type ShardRouterShard,
+  type ShardRouterAddress,
+  type ShardRouteInfo,
+  type ShardRuntimeStatus,
+} from "./shard-router.js";
+export {
+  ShardSupervisor,
+  type ShardSupervisorOptions,
+  type ShardSupervisorStatus,
+  type ShardSupervisorPublicOptions,
+  type ShardSupervisorRestartPolicy,
+  type ShardWorkerSpec,
+  type ShardWorkerStatus,
+  type ShardWorkerState,
+} from "./shard-supervisor.js";
+export {
+  DEFAULT_MAX_TRANSFER_TICKETS,
+  DEFAULT_TRANSFER_TICKET_TTL_TICKS,
+  TRANSFER_CLOSE_CODE,
+  TRANSFER_CLOSE_REASON,
+  TransferError,
+  TransferTicketStore,
+  createHttpTransferResolver,
+  validateTransferPayload,
+  type TransferErrorCode,
+  type TransferEntityState,
+  type ParticipantTransferPayload,
+  type ParticipantTransferRequestOptions,
+  type ParticipantTransferServerOptions,
+  type ParticipantTransferImportResult,
+  type TransferAcceptance,
+  type TransferHandoff,
+  type TransferHandoffOptions,
+  type TransferReceipt,
+  type TransferTarget,
+  type TransferTargetResolver,
+  type HttpTransferClusterOptions,
+} from "./transfer.js";
+export type { HostParticipantTransferOptions } from "./host.js";
+export {
   OpsServer,
   type OpsServerOptions,
   type OpsServerAddress,

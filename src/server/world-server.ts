@@ -31,6 +31,7 @@ import type {
 import {
   DEFAULT_MAX_MESSAGE_BYTES,
   PROTOCOL_VERSION,
+  TRANSFER_TICKET_MAX_LENGTH,
   encodeServerMessage,
   parseClientMessage,
   type CommandMessage,
@@ -46,6 +47,26 @@ import type { WorldSnapshot } from "../persistence/types.js";
 import type { ClientConnection } from "./connection.js";
 import type { Authenticator } from "./auth.js";
 import { DEFAULT_AUTH_ROLES, canExecuteGameplayCommands, normalizeAuthRoles } from "./rbac.js";
+import {
+  DEFAULT_MAX_TRANSFER_TICKETS,
+  DEFAULT_TRANSFER_TICKET_TTL_TICKS,
+  TRANSFER_CLOSE_CODE,
+  TRANSFER_CLOSE_REASON,
+  TransferError,
+  TransferTicketStore,
+  buildParticipantTransferPayload,
+  hashTransferTicket,
+  isValidParticipantKey,
+  transferFingerprintFromHash,
+  transferTicketFingerprint,
+  validateTransferPayload,
+  type ParticipantTransferImportResult,
+  type ParticipantTransferPayload,
+  type ParticipantTransferServerOptions,
+  type TransferHandoff,
+  type TransferReceipt,
+  type TransferTicketLookup,
+} from "./transfer.js";
 
 const DEFAULT_TICK_RATE = 20;
 const DEFAULT_VIEW_RADIUS = 32;
@@ -83,6 +104,10 @@ export interface WorldServerOptions {
   slowTickTopSystems?: number;
   /** Optional shared structured audit log sink. */
   audit?: AuditLog;
+  /** Default destination-world tick TTL for issued transfer tickets (default 1200). */
+  transferTicketTtlTicks?: number;
+  /** Maximum outstanding transfer tickets retained by this server (default 1024). */
+  maxTransferTickets?: number;
 }
 
 export interface WorldServerMetrics {
@@ -187,6 +212,8 @@ export class WorldServer {
   private readonly systemRunners: readonly SystemRunner[];
   private readonly systemDurationsMs: number[];
   private readonly slowTickTopSystems: number;
+  private readonly transferTickets: TransferTicketStore;
+  private readonly activeTransferKeys = new Set<string>();
 
   private readonly connections = new Map<ClientConnection, ConnectionState>();
   private readonly sessions = new Map<string, SessionState>();
@@ -293,6 +320,23 @@ export class WorldServer {
       ...(options.slowTickTopSystems !== undefined
         ? { slowTickTopSystems: options.slowTickTopSystems }
         : {}),
+    });
+    const transferTicketTtlTicks =
+      options.transferTicketTtlTicks ?? DEFAULT_TRANSFER_TICKET_TTL_TICKS;
+    if (!Number.isInteger(transferTicketTtlTicks) || transferTicketTtlTicks < 1) {
+      throw new Error(
+        `WorldServer: transferTicketTtlTicks must be a positive integer, got ${String(transferTicketTtlTicks)}`,
+      );
+    }
+    const maxTransferTickets = options.maxTransferTickets ?? DEFAULT_MAX_TRANSFER_TICKETS;
+    if (!Number.isInteger(maxTransferTickets) || maxTransferTickets < 1) {
+      throw new Error(
+        `WorldServer: maxTransferTickets must be a positive integer, got ${String(maxTransferTickets)}`,
+      );
+    }
+    this.transferTickets = new TransferTicketStore({
+      ttlTicks: transferTicketTtlTicks,
+      maxTickets: maxTransferTickets,
     });
     this.nowFn = now;
     this.auditLog =
@@ -739,6 +783,60 @@ export class WorldServer {
       });
     }
 
+    let transferLookup: Extract<TransferTicketLookup, { ok: true }> | undefined;
+    if (message.transferTicket !== undefined) {
+      const lookup = this.transferTickets.lookup(message.transferTicket, this.world.tick);
+      if (!lookup.ok) {
+        const reason = lookup.reason === "expired" ? "transfer_expired" : "transfer_invalid";
+        this.logger.warn("transfer ticket rejected", {
+          connectionId: conn.id,
+          reason,
+          ...(lookup.fingerprint !== undefined ? { transferDigest: lookup.fingerprint } : {}),
+        });
+        this.recordAudit({
+          actor: requestedKey ?? "anonymous",
+          action: "session.reject",
+          outcome: "failure",
+          target: conn.id,
+          details: {
+            connectionId: conn.id,
+            ...(requestedKey !== undefined ? { participantKey: requestedKey } : {}),
+            reason,
+            transfer: true,
+            ...(lookup.fingerprint !== undefined ? { transferDigest: lookup.fingerprint } : {}),
+          },
+        });
+        this.sendMessage(conn, { type: "reject", reason });
+        this.closeConnection(conn);
+        return;
+      }
+      const ticketParticipant = lookup.record.participantKey;
+      if (requestedKey !== undefined && requestedKey !== ticketParticipant) {
+        this.logger.warn("transfer ticket rejected: participant mismatch", {
+          connectionId: conn.id,
+          transferDigest: lookup.fingerprint,
+        });
+        this.recordAudit({
+          actor: requestedKey,
+          action: "session.reject",
+          outcome: "failure",
+          target: conn.id,
+          details: {
+            connectionId: conn.id,
+            participantKey: requestedKey,
+            reason: "transfer_invalid",
+            transfer: true,
+            transferDigest: lookup.fingerprint,
+          },
+        });
+        this.sendMessage(conn, { type: "reject", reason: "transfer_invalid" });
+        this.closeConnection(conn);
+        return;
+      }
+      requestedKey = ticketParticipant;
+      transferLookup = lookup;
+    }
+
     let participantKey: string;
     if (requestedKey !== undefined) {
       participantKey = requestedKey;
@@ -809,6 +907,25 @@ export class WorldServer {
       return;
     }
 
+    if (transferLookup !== undefined) {
+      // Consume only after the join hook accepted the session so a failed join
+      // can be retried with the same ticket (still subject to TTL/one-time use).
+      this.transferTickets.take(transferLookup.hash);
+      this.recordAudit({
+        actor: participantKey,
+        action: "transfer.consume",
+        outcome: "success",
+        target: this.worldIdValue,
+        details: {
+          connectionId: conn.id,
+          participantKey,
+          sessionId,
+          entityId: session.entityId,
+          transferDigest: transferLookup.fingerprint,
+        },
+      });
+    }
+
     session.needsFull = true;
     this.sendMessage(conn, {
       type: "welcome",
@@ -830,8 +947,479 @@ export class WorldServer {
         sessionId,
         entityId: session.entityId,
         roles: [...session.roles],
+        ...(transferLookup !== undefined
+          ? { transfer: true, transferDigest: transferLookup.fingerprint }
+          : {}),
       },
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cross-world participant transfer
+  // ---------------------------------------------------------------------------
+
+  /** Number of outstanding (unused) transfer tickets currently retained. */
+  get transferTicketCount(): number {
+    return this.transferTickets.size;
+  }
+
+  private findSessionByParticipantKey(participantKey: string): SessionState | undefined {
+    for (const session of this.sessions.values()) {
+      if (session.participantKey === participantKey) return session;
+    }
+    return undefined;
+  }
+
+  /**
+   * Export one participant's owned entity state as a detached plain-JSON
+   * payload. Only persisted components (`persist !== false`) are included.
+   * Does not mutate the source world.
+   */
+  exportParticipantTransfer(
+    participantKey: string,
+    targetWorldId: string,
+  ): ParticipantTransferPayload {
+    if (!isValidParticipantKey(participantKey)) {
+      throw new TransferError("invalid_payload", "participantKey is invalid");
+    }
+    if (typeof targetWorldId !== "string" || targetWorldId.length === 0) {
+      throw new TransferError("invalid_payload", "targetWorldId must be a non-empty string");
+    }
+    if (targetWorldId === this.worldIdValue) {
+      throw new TransferError("same_world", "source and target worlds are the same");
+    }
+    const owned = this.world.findByOwnerKey(participantKey);
+    const session = this.findSessionByParticipantKey(participantKey);
+    if (owned === undefined && session === undefined) {
+      throw new TransferError(
+        "participant_not_found",
+        `participant "${participantKey}" was not found in world "${this.worldIdValue}"`,
+      );
+    }
+    return buildParticipantTransferPayload({
+      world: this.world,
+      gameId: this.game.id,
+      sourceWorldId: this.worldIdValue,
+      targetWorldId,
+      participantKey,
+      entityId: owned,
+    });
+  }
+
+  /**
+   * Validate and import a transfer payload into this world, then issue a
+   * one-time ticket bound to the transferred participant. All validation and
+   * conflict checks happen before any world mutation; if ticket issuance fails
+   * the created entity is removed so the world stays untouched.
+   */
+  importParticipantTransfer(
+    rawPayload: unknown,
+    options: { ttlTicks?: number } = {},
+  ): ParticipantTransferImportResult {
+    let validated: ParticipantTransferPayload | undefined;
+    try {
+      if (options === null || typeof options !== "object") {
+        throw new TransferError("invalid_payload", "transfer import options must be an object");
+      }
+      if (
+        options.ttlTicks !== undefined &&
+        (!Number.isInteger(options.ttlTicks) || options.ttlTicks < 1)
+      ) {
+        throw new TransferError("invalid_payload", "ttlTicks must be a positive integer");
+      }
+      const payload = validateTransferPayload(rawPayload);
+      validated = payload;
+      if (payload.targetWorldId !== this.worldIdValue) {
+        throw new TransferError(
+          "unknown_world",
+          `transfer payload targets world "${payload.targetWorldId}", not "${this.worldIdValue}"`,
+        );
+      }
+      if (payload.gameId !== this.game.id) {
+        throw new TransferError(
+          "incompatible_game",
+          `transfer game "${payload.gameId}" is incompatible with destination game "${this.game.id}"`,
+        );
+      }
+
+      const entries: Array<[ComponentType<any>, unknown]> = [];
+      if (payload.entity !== null) {
+        const missing: string[] = [];
+        const transient: string[] = [];
+        for (const [name, value] of Object.entries(payload.entity.components)) {
+          const type = this.world.getComponentType(name);
+          if (type === undefined) {
+            missing.push(name);
+          } else if (type.persist === false) {
+            transient.push(name);
+          } else {
+            entries.push([type, value]);
+          }
+        }
+        if (missing.length > 0) {
+          throw new TransferError(
+            "incompatible_components",
+            `destination world "${this.worldIdValue}" (game "${this.game.id}") is missing component(s): ${missing.join(", ")}`,
+          );
+        }
+        if (transient.length > 0) {
+          throw new TransferError(
+            "incompatible_components",
+            `destination component(s) are transient (persist:false): ${transient.join(", ")}`,
+          );
+        }
+      }
+
+      if (
+        this.world.findByOwnerKey(payload.participantKey) !== undefined ||
+        this.findSessionByParticipantKey(payload.participantKey) !== undefined
+      ) {
+        throw new TransferError(
+          "destination_conflict",
+          `destination world "${this.worldIdValue}" already has a participant or entity for "${payload.participantKey}"`,
+        );
+      }
+
+      this.transferTickets.ensureCapacity(this.world.tick);
+
+      let entityId: EntityId | null = null;
+      if (payload.entity !== null) {
+        const entity = payload.entity;
+        entityId = this.world.createEntity(entity.kind, {
+          ownerKey: payload.participantKey,
+          ...(entity.transform !== undefined ? { transform: { ...entity.transform } } : {}),
+          components: entries,
+        });
+      }
+
+      let issued;
+      try {
+        issued = this.transferTickets.issue({
+          participantKey: payload.participantKey,
+          entityId,
+          currentTick: this.world.tick,
+          ...(options.ttlTicks !== undefined ? { ttlTicks: options.ttlTicks } : {}),
+          sourceWorldId: payload.sourceWorldId,
+        });
+      } catch (error) {
+        if (entityId !== null && this.world.hasEntity(entityId)) {
+          this.world.destroyEntity(entityId);
+        }
+        throw error;
+      }
+
+      this.recordAudit({
+        actor: payload.participantKey,
+        action: "transfer.import",
+        outcome: "success",
+        target: this.worldIdValue,
+        details: {
+          participantKey: payload.participantKey,
+          sourceWorldId: payload.sourceWorldId,
+          targetWorldId: this.worldIdValue,
+          gameId: this.game.id,
+          entityId,
+          entityTransferred: payload.entity !== null,
+          expiresAtTick: issued.expiresAtTick,
+          transferDigest: issued.fingerprint,
+        },
+      });
+      return {
+        entityId,
+        ticket: issued.ticket,
+        expiresAtTick: issued.expiresAtTick,
+        fingerprint: issued.fingerprint,
+        rollback: () => this.abortParticipantTransfer(issued.ticket),
+      };
+    } catch (error) {
+      const code = error instanceof TransferError ? error.code : "invalid_payload";
+      this.recordAudit({
+        actor: "system",
+        action: "transfer.import",
+        outcome: "failure",
+        target: this.worldIdValue,
+        details: {
+          reason: code,
+          ...(validated !== undefined
+            ? {
+                participantKey: validated.participantKey,
+                sourceWorldId: validated.sourceWorldId,
+                targetWorldId: validated.targetWorldId,
+              }
+            : {}),
+        },
+      });
+      if (error instanceof TransferError) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      throw new TransferError("invalid_payload", message);
+    }
+  }
+
+  /** Alias for `importParticipantTransfer` (destination-side handoff naming). */
+  receiveParticipantTransfer(
+    rawPayload: unknown,
+    options: { ttlTicks?: number } = {},
+  ): ParticipantTransferImportResult {
+    return this.importParticipantTransfer(rawPayload, options);
+  }
+
+  /**
+   * Abort an unused transfer ticket and remove the entity it imported (unless
+   * a session is already bound to that entity). Returns false when unknown.
+   */
+  abortParticipantTransfer(ticket: string): boolean {
+    if (
+      typeof ticket !== "string" ||
+      ticket.length < 1 ||
+      ticket.length > TRANSFER_TICKET_MAX_LENGTH
+    ) {
+      return false;
+    }
+    const hash = hashTransferTicket(ticket);
+    const record = this.transferTickets.take(hash);
+    if (record === undefined) return false;
+    let entityRemoved = false;
+    if (
+      record.entityId !== null &&
+      this.world.hasEntity(record.entityId) &&
+      this.world.getOwnerKey(record.entityId) === record.participantKey
+    ) {
+      let bound = false;
+      for (const session of this.sessions.values()) {
+        if (session.entityId === record.entityId) {
+          bound = true;
+          break;
+        }
+      }
+      if (!bound) {
+        entityRemoved = this.world.destroyEntity(record.entityId);
+      }
+    }
+    const fingerprint = transferFingerprintFromHash(hash);
+    this.recordAudit({
+      actor: "system",
+      action: "transfer.abort",
+      outcome: "success",
+      target: this.worldIdValue,
+      details: {
+        participantKey: record.participantKey,
+        entityId: record.entityId,
+        entityRemoved,
+        transferDigest: fingerprint,
+      },
+    });
+    return true;
+  }
+
+  /**
+   * Move a participant from this world to another world.
+   *
+   * Export and destination import happen first; if the destination rejects the
+   * payload the source world is untouched. On success, the source queues a
+   * `transfer` event, flushes it in an immediate `state` frame, runs leave
+   * cleanup, destroys the source entity, closes the source connection, and
+   * returns the one-time ticket receipt.
+   */
+  async requestParticipantTransfer(
+    participantKey: string,
+    targetWorldId: string,
+    handoff: TransferHandoff,
+    options: ParticipantTransferServerOptions = {},
+  ): Promise<TransferReceipt> {
+    if (!isValidParticipantKey(participantKey)) {
+      throw new TransferError("invalid_payload", "participantKey is invalid");
+    }
+    if (typeof targetWorldId !== "string" || targetWorldId.length === 0) {
+      throw new TransferError("invalid_payload", "targetWorldId must be a non-empty string");
+    }
+    if (typeof handoff !== "function") {
+      throw new TransferError("invalid_payload", "handoff must be a function");
+    }
+    if (options === null || typeof options !== "object") {
+      throw new TransferError("invalid_payload", "transfer options must be an object");
+    }
+    if (options.ttlTicks !== undefined && (!Number.isInteger(options.ttlTicks) || options.ttlTicks < 1)) {
+      throw new TransferError("invalid_payload", "ttlTicks must be a positive integer");
+    }
+    if (options.endpoint !== undefined && (typeof options.endpoint !== "string" || options.endpoint.length === 0)) {
+      throw new TransferError("invalid_payload", "endpoint must be a non-empty string when provided");
+    }
+    const closeCode = options.closeCode ?? TRANSFER_CLOSE_CODE;
+    if (!Number.isInteger(closeCode) || closeCode < 1000 || closeCode > 4999) {
+      throw new TransferError("invalid_payload", "closeCode must be an integer in [1000, 4999]");
+    }
+    const closeReason = options.closeReason ?? TRANSFER_CLOSE_REASON;
+    if (typeof closeReason !== "string" || Buffer.byteLength(closeReason, "utf8") > 123) {
+      throw new TransferError("invalid_payload", "closeReason must be a string of at most 123 UTF-8 bytes");
+    }
+    if (targetWorldId === this.worldIdValue) {
+      throw new TransferError("same_world", "source and target worlds are the same");
+    }
+    if (this.activeTransferKeys.has(participantKey)) {
+      throw new TransferError(
+        "transfer_in_progress",
+        `a transfer for participant "${participantKey}" is already in progress`,
+      );
+    }
+    this.activeTransferKeys.add(participantKey);
+    try {
+      const payload = this.exportParticipantTransfer(participantKey, targetWorldId);
+      const initialSession = this.findSessionByParticipantKey(participantKey);
+      const handoffCall = handoff(
+        payload,
+        options.ttlTicks !== undefined ? { ttlTicks: options.ttlTicks } : undefined,
+      );
+      const acceptance = isPromiseLike(handoffCall) ? await handoffCall : handoffCall;
+      if (
+        acceptance === null ||
+        typeof acceptance !== "object" ||
+        typeof acceptance.ticket !== "string" ||
+        acceptance.ticket.length < 1 ||
+        acceptance.ticket.length > TRANSFER_TICKET_MAX_LENGTH ||
+        /[\u0000-\u001f]/.test(acceptance.ticket) ||
+        typeof acceptance.expiresAtTick !== "number" ||
+        !Number.isInteger(acceptance.expiresAtTick) ||
+        acceptance.expiresAtTick < 0
+      ) {
+        if (
+          acceptance !== null &&
+          typeof acceptance === "object" &&
+          typeof (acceptance as { rollback?: unknown }).rollback === "function"
+        ) {
+          try {
+            await (acceptance as { rollback: () => unknown }).rollback();
+          } catch {
+            // best effort compensation for a malformed acceptance
+          }
+        }
+        throw new TransferError(
+          "invalid_response",
+          "transfer handoff returned an invalid acceptance",
+        );
+      }
+
+      // Revalidate the source after an async handoff: if the participant state
+      // or session changed while waiting, compensate the destination import and
+      // keep the source untouched.
+      const currentSession = this.findSessionByParticipantKey(participantKey);
+      let sourceChanged = currentSession !== initialSession;
+      if (!sourceChanged) {
+        try {
+          const currentPayload = this.exportParticipantTransfer(participantKey, targetWorldId);
+          sourceChanged = JSON.stringify(currentPayload) !== JSON.stringify(payload);
+        } catch {
+          sourceChanged = true;
+        }
+      }
+      if (sourceChanged) {
+        if (acceptance.rollback !== undefined) {
+          try {
+            await acceptance.rollback();
+          } catch (error) {
+            this.logger.warn("transfer rollback failed", {
+              worldId: this.worldIdValue,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+        throw new TransferError(
+          "source_changed",
+          "participant state changed during transfer; source state was kept",
+        );
+      }
+
+      const activeSession = currentSession;
+      const ownedEntityId = this.world.findByOwnerKey(participantKey);
+      const entityTransferred = payload.entity !== null;
+      let delivered = false;
+      if (activeSession !== undefined) {
+        activeSession.events.push({
+          name: "transfer",
+          payload: {
+            targetWorldId,
+            ticket: acceptance.ticket,
+            expiresAtTick: acceptance.expiresAtTick,
+            ...(options.endpoint !== undefined ? { endpoint: options.endpoint } : {}),
+          },
+        });
+        this.flushSessionEvents(activeSession);
+        const connectionState = this.connections.get(activeSession.connection);
+        this.leaveSession(activeSession);
+        if (connectionState !== undefined) connectionState.sessionId = null;
+        this.connections.delete(activeSession.connection);
+        if (ownedEntityId !== undefined && this.world.hasEntity(ownedEntityId)) {
+          this.world.destroyEntity(ownedEntityId);
+        }
+        this.closeConnection(activeSession.connection, closeCode, closeReason);
+        delivered = true;
+      } else if (ownedEntityId !== undefined && this.world.hasEntity(ownedEntityId)) {
+        this.world.destroyEntity(ownedEntityId);
+      }
+
+      const fingerprint = transferTicketFingerprint(acceptance.ticket);
+      const receipt: TransferReceipt = {
+        sourceWorldId: this.worldIdValue,
+        targetWorldId,
+        participantKey,
+        ticket: acceptance.ticket,
+        ticketFingerprint: fingerprint,
+        expiresAtTick: acceptance.expiresAtTick,
+        ...(options.endpoint !== undefined ? { endpoint: options.endpoint } : {}),
+        delivered,
+        entityTransferred,
+      };
+      this.recordAudit({
+        actor: participantKey,
+        action: "transfer.request",
+        outcome: "success",
+        target: targetWorldId,
+        worldId: this.worldIdValue,
+        details: {
+          participantKey,
+          sourceWorldId: this.worldIdValue,
+          targetWorldId,
+          entityTransferred,
+          delivered,
+          expiresAtTick: acceptance.expiresAtTick,
+          transferDigest: fingerprint,
+        },
+      });
+      return receipt;
+    } catch (error) {
+      const code = error instanceof TransferError ? error.code : "invalid_payload";
+      this.recordAudit({
+        actor: participantKey,
+        action: "transfer.request",
+        outcome: "failure",
+        target: targetWorldId,
+        worldId: this.worldIdValue,
+        details: {
+          participantKey,
+          sourceWorldId: this.worldIdValue,
+          targetWorldId,
+          reason: code,
+          message: error instanceof Error ? error.message : String(error),
+        },
+      });
+      throw error;
+    } finally {
+      this.activeTransferKeys.delete(participantKey);
+    }
+  }
+
+  private flushSessionEvents(session: SessionState): boolean {
+    const events = session.events;
+    if (events.length === 0) return false;
+    session.events = [];
+    const message: StateMessage = {
+      type: "state",
+      tick: this.world.tick,
+      upsert: {},
+      remove: [],
+      events,
+    };
+    this.sendMessage(session.connection, message);
+    return true;
   }
 
   private handleCommand(session: SessionState, message: CommandMessage): void {
@@ -904,6 +1492,7 @@ export class WorldServer {
     this.systemDurationsMs.fill(0);
     try {
       this.world.advanceTick();
+      this.transferTickets.purge(this.world.tick);
 
       const commands = this.pendingCommands;
       this.pendingCommands = [];
@@ -1466,6 +2055,14 @@ export class WorldServer {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
 }
 
 const OMIT_VALUE = Symbol("canonical-omit");

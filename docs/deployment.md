@@ -717,6 +717,98 @@ first world. Snapshots are `/data/alpha.json` and `/data/beta.json`; ops exposes
 `/worlds`, `/worlds/<id>/health`, `/metrics` with per-world labels, and
 `/admin/save-all`.
 
+### Multi-process sharding
+
+`scripts/serve-shards.ts` runs a supervisor process with N worker processes,
+each hosting a disjoint subset of `WORLDS`, behind one public WebSocket
+gateway (`ShardRouter`). It is game-agnostic and reuses the same
+`src/main.ts` worker entrypoint (including auth, stores, trace, ops, and
+transfer env vars). Run it directly:
+
+```bash
+WORLDS="alpha:survival,beta:survival,gamma:demo" \
+SHARD_COUNT=2 SHARD_PORTS=3101,3102 SHARD_OPS_PORT_BASE=3201 \
+PORT=3000 HOST=0.0.0.0 WORLD_DATA_DIR=/data \
+ADMIN_TOKEN="$ADMIN_TOKEN" \
+pnpm exec tsx scripts/serve-shards.ts
+# clients: ws://host:3000/worlds/alpha | /worlds/beta | /worlds/gamma | / (default = alpha)
+curl -fsS http://127.0.0.1:3000/health   # routing map + worker pids/state/restarts
+```
+
+`WORLDS` entries are partitioned round-robin in listed order (with 3 worlds and
+`SHARD_COUNT=2`, `shard-0` hosts entries 0 and 2, `shard-1` hosts entry 1; the
+first `WORLDS` entry is the default `/` world). Workers are spawned with
+`node --import tsx src/main.ts` (single process per worker, no tsx CLI wrapper)
+and get a disjoint `WORLDS` subset plus overrides below. The public router only
+starts after every worker is healthy (worker ops `/health` verifies all expected
+worlds when ops ports are enabled, otherwise a TCP probe of the worker port).
+Supervisor/worker logs are structured JSON with `shardId`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WORLDS` | required | Comma list `<worldId>:<game>`; partitioned across shards. |
+| `PORT` / `HOST` | `3000` / `0.0.0.0` | Public shard gateway (`ShardRouter`) bind. |
+| `SHARD_COUNT` | `1` | Number of worker processes (`1..WORLDS.count`). Inferred from `SHARD_PORTS` if omitted. |
+| `SHARD_PORTS` | — | Comma list of exact internal worker WebSocket ports (`1..65535`, unique). Cannot be combined with `SHARD_BASE_PORT`. |
+| `SHARD_BASE_PORT` | `3100` | Base internal worker port when `SHARD_PORTS` is unset; worker `i` uses `base+i`. |
+| `SHARD_OPS_PORT_BASE` | disabled (`OPS_PORT=-1`) | Optional base loopback worker ops port (`base+i`); enables worker `/health`, per-shard ops/admin, and **cross-shard transfer handoff**. |
+| `SHARD_HOST` | `127.0.0.1` | Internal worker WebSocket bind host. |
+| `WORLD_DATA_DIR` | `data/worlds` | Shared data directory by default. |
+| `SHARD_DATA_MODE` | `shared` | `shared` (same `WORLD_DATA_DIR`) or `per-shard` (each worker gets `WORLD_DATA_DIR/shard-<i>` and its own `WORLD_DB_PATH`). |
+| `SHARD_TRANSFER_SECRET` | generated if ops enabled | Shared internal bearer secret for `/internal/transfers/*` on worker ops. Passed to workers with a generated per-world `SHARD_TRANSFER_ENDPOINTS` map; never logged. |
+| `SHARD_READY_TIMEOUT_MS` | `30000` | Max wait for all workers healthy before startup fails. |
+| `SHARD_SHUTDOWN_GRACE_MS` | `30000` | Grace period for worker SIGTERM/final saves before SIGKILL. |
+| `SHARD_RESTART_INITIAL_MS` / `SHARD_RESTART_MAX_DELAY_MS` | `200` / `5000` | Exponential restart backoff bounds for unexpected worker exit. |
+| `SHARD_MAX_RESTARTS` | `5` | Max consecutive restarts before marking a shard `failed` (consecutive count resets after `SHARD_RESTART_RESET_MS`). |
+| `SHARD_RESTART_RESET_MS` | `10000` | Stable-ready time before resetting consecutive restart failures. |
+| `TRANSFER_TICKET_TTL_TICKS` | `1200` | Inherited by workers; destination-world tick lifetime of transfer tickets. |
+| `SHARD_WORKER_COMMAND` / `SHARD_WORKER_ARGS` | — | Test/override hook: executable and JSON array or whitespace-separated args to spawn per worker instead of the default entrypoint. |
+
+`ADMIN_TOKEN`, `AUTH_TOKEN`, `ACCOUNTS_FILE`, `WORLD_STORE`, `WORLD_DB_PATH`
+(shared mode), `SNAPSHOT_*`, `TICK_RATE`, `TRACE_RECORD_PATH`, town AI env vars
+and other runtime settings are inherited by workers. Each worker's ops port
+listens on `127.0.0.1` (`OPS_HOST` is forced to loopback); use per-shard ops
+ports for admin access (`/worlds/<id>/admin/transfer`, `/admin/audit`, etc.).
+The public router returns `GET /health` (registry/routes/connection counts plus
+`supervisor.shards` with pids/states/restarts); other HTTP paths return 404
+JSON. Unknown worlds fail the upgrade with HTTP 404 `{error:"unknown_world"}`;
+an unreachable worker returns HTTP 502 `{error:"upstream_unavailable"}`.
+Close codes/frames are proxied unchanged. `SIGINT`/`SIGTERM` to the supervisor
+closes the public router, sends `SIGTERM` to workers for final saves, then
+SIGKILLs stragglers.
+
+**Caveats and failure semantics**
+
+- **Data stores.** `shared` mode is safe for `FileWorldStore` (one
+  `<worldId>.json` per world, disjoint per worker). Sharing one SQLite database
+  file across multiple worker processes is not supported/safe for concurrent
+  writers; use `SHARD_DATA_MODE=per-shard` (each shard gets its own
+  `WORLD_DATA_DIR/shard-<i>` and `WORLD_DB_PATH`) with `WORLD_STORE=sqlite`.
+  Backups/restore and per-shard ops APIs remain per worker.
+- **Transfer scope.** Cross-world transfers move one participant's owned entity
+  plus its persisted components (`persist !== false`) to a world with the same
+  game id and compatible component definitions; no `gameState`, other entities,
+  or cross-game conversion. Destination existing entity/session for the
+  participant → `destination_conflict` (no merge). Transfers are materialized
+  in the destination before reconnect; stale/expired tickets reject with
+  `transfer_expired` but the destination entity is retained. In-flight tickets
+  are in-memory and lost on worker restart (entities persist via snapshots).
+  Cross-shard migration requires `SHARD_OPS_PORT_BASE` (or an equivalent
+  external `SHARD_TRANSFER_ENDPOINTS` + `SHARD_TRANSFER_SECRET` topology);
+  same-shard transfers work without it. Authenticated destinations still
+  require normal `hello.token`/account auth plus the matching ticket.
+- **Supervision limits.** World→shard routing is static: no dynamic sharding or
+  live migration of whole worlds; restarting a worker drops its WebSocket
+  clients (clients reconnect through the still-running public router once the
+  worker is ready) and resets in-memory transfer tickets. A shard that exceeds
+  `SHARD_MAX_RESTARTS` stays `failed` until the supervisor is restarted.
+  `SHARD_WORKER_COMMAND` wrappers that spawn grandchild processes are not
+  process-group tracked; the default single-process worker command is
+  recommended. `ACCOUNTS_FILE` is loaded per worker at startup; account
+  mutations made through one shard's ops port are not live-propagated to
+  sibling workers until they restart (shared `AUTH_TOKEN` is checked per
+  request on every worker).
+
 ### Authentication and accounts
 
 ```bash

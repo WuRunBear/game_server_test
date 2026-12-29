@@ -32,7 +32,7 @@ src/core/         World, entities, typed components, transforms, spatial hash, l
 src/game/         GameDefinition / GameContext / SessionInfo contracts (code-first game API)
 src/protocol/     Wire messages, zod inbound validation, manifest (single source for SDK gen)
 src/persistence/  Snapshot serialize/validate/restore, MemoryWorldStore, FileWorldStore (backups), SqliteWorldStore (node:sqlite)
-src/server/       WorldServer, WorldHost (ticker + autosave), WsGateway/WorldGateway + backpressure, WorldManager, OpsServer, auth, accounts
+src/server/       WorldServer, WorldHost (ticker + autosave), WsGateway/WorldGateway + backpressure, WorldManager, ShardRouter/ShardSupervisor + cross-world transfer, OpsServer, auth, accounts, RBAC
 games/demo/       Minimal sample game (movement, orbs, score)
 games/survival/   Survival Island validation game (code-first TS; spec in docs/survival-validation.md)
 games/town/       Town validation game: 50 residents + wildlife/domestic animals, behavior-tree/AI brains, A* paths (docs/town.md)
@@ -80,6 +80,7 @@ pnpm agent:mcp   # MCP stdio agent participant server (docs/agent-mcp.md)
 pnpm agent:auto  # scripted autonomous survival WebSocket participant (docs/autopilot.md)
 pnpm dev         # run server with tsx watch
 pnpm start       # run server (GAME=survival default; WORLDS=... for multi-world; TRACE_RECORD_PATH optional live trace)
+pnpm serve:shards # multi-process sharded worlds behind ShardRouter + one-time-ticket cross-world transfer (SHARD_* env)
 ```
 
 Checks expected before committing: `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm sdk:check` for protocol changes (CI runs the same on Node 22 + pnpm 11; see `.github/workflows/ci.yml`). `tests/stability.test.ts` covers soak/fuzz/crash-recovery/AOI scale/multi-world; keep tests deterministic and fast, use `silentLogger()`.

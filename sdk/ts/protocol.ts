@@ -13,6 +13,8 @@ export const REJECT_REASONS = {
   auth_error: "The authentication hook failed or returned an invalid identity.",
   participant_online: "Another active session already uses this participantKey.",
   join_failed: "The server failed to accept the join (for example the game's join hook threw).",
+  transfer_invalid: "hello.transferTicket is unknown, already used, or does not match this world/participant.",
+  transfer_expired: "hello.transferTicket has expired.",
 } as const;
 export type RejectReason = keyof typeof REJECT_REASONS;
 
@@ -29,6 +31,7 @@ export const LIMITS = {
   participantKeyMax: 128,
   tokenMin: 1,
   tokenMax: 512,
+  transferTicketMax: 256,
   commandNameMax: 64,
   requestIdMax: 64,
 } as const;
@@ -39,6 +42,7 @@ export const TOKEN_MIN = LIMITS.tokenMin;
 export const TOKEN_MAX = LIMITS.tokenMax;
 export const COMMAND_NAME_MAX = LIMITS.commandNameMax;
 export const REQUEST_ID_MAX = LIMITS.requestIdMax;
+export const TRANSFER_TICKET_MAX = LIMITS.transferTicketMax;
 
 // ---------------------------------------------------------------------------
 // Client -> server messages
@@ -49,6 +53,7 @@ export interface HelloMessage {
   protocol: number;
   participantKey?: string;
   token?: string;
+  transferTicket?: string;
 }
 
 export interface CommandMessage {
@@ -148,6 +153,7 @@ export interface BuildHelloOptions {
   protocol?: number;
   participantKey?: string;
   token?: string;
+  transferTicket?: string;
 }
 
 export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
@@ -160,6 +166,9 @@ export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
   }
   if (typeof opts.token === "string" && opts.token.length > 0) {
     message.token = opts.token;
+  }
+  if (typeof opts.transferTicket === "string" && opts.transferTicket.length > 0) {
+    message.transferTicket = opts.transferTicket;
   }
   return message;
 }

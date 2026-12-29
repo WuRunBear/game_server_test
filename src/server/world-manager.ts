@@ -9,7 +9,12 @@
 import { AuditLog, isAuditLogLike } from "../core/audit.js";
 import { createLogger, createScopedLogger, type Logger } from "../core/logger.js";
 import type { WorldStore } from "../persistence/types.js";
-import { WorldHost, type WorldHostOptions } from "./host.js";
+import {
+  WorldHost,
+  type HostParticipantTransferOptions,
+  type WorldHostOptions,
+} from "./host.js";
+import type { TransferReceipt, TransferTargetResolver } from "./transfer.js";
 import type { WorldServerOptions } from "./world-server.js";
 
 export interface ManagedWorldEntry {
@@ -34,6 +39,8 @@ export interface WorldManagerOptions {
   logger?: Logger;
   /** Optional shared audit log across all managed worlds (and default OpsServer audit). */
   audit?: AuditLog;
+  /** Optional resolver for transfers targeting worlds hosted outside this manager. */
+  transferResolver?: TransferTargetResolver;
 }
 
 export interface ManagedWorldStatus {
@@ -67,6 +74,9 @@ export class WorldManager {
     }
     if (options.audit !== undefined && !isAuditLogLike(options.audit)) {
       throw new Error("WorldManager: audit must be an AuditLog");
+    }
+    if (options.transferResolver !== undefined && typeof options.transferResolver !== "function") {
+      throw new Error("WorldManager: transferResolver must be a function when provided");
     }
 
     const seen = new Set<string>();
@@ -133,6 +143,20 @@ export class WorldManager {
       });
       hosts.set(entry.worldId, host);
     }
+    const resolveTransferTarget: TransferTargetResolver = (targetWorldId) => {
+      const targetHost = hosts.get(targetWorldId);
+      if (targetHost !== undefined) {
+        const server = targetHost.server;
+        return {
+          handoff: (payload, handoffOptions) =>
+            server.importParticipantTransfer(payload, handoffOptions ?? {}),
+        };
+      }
+      return options.transferResolver?.(targetWorldId);
+    };
+    for (const host of hosts.values()) {
+      host.setTransferResolver(resolveTransferTarget);
+    }
     return new WorldManager(hosts, audit);
   }
 
@@ -188,6 +212,21 @@ export class WorldManager {
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     if (rejected !== undefined) throw rejected.reason;
+  }
+
+  /**
+   * Request a cross-world transfer of one participant from `sourceWorldId` to
+   * `targetWorldId`. Sibling worlds in this manager are handed off in-process;
+   * targets outside the manager use the configured transfer resolver.
+   */
+  async requestParticipantTransfer(
+    sourceWorldId: string,
+    participantKey: string,
+    targetWorldId: string,
+    options: HostParticipantTransferOptions = {},
+  ): Promise<TransferReceipt> {
+    const sourceHost = this.require(sourceWorldId);
+    return sourceHost.requestParticipantTransfer(participantKey, targetWorldId, options);
   }
 
   /** Save every world now, awaiting all writes; throws the first rejection after all settle. */

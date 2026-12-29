@@ -35,6 +35,12 @@ const REJECT_PARTICIPANT_ONLINE := "participant_online"
 const REJECT_JOIN_FAILED := "join_failed"
 # The server failed to accept the join (for example the game's join hook threw).
 
+const REJECT_TRANSFER_INVALID := "transfer_invalid"
+# hello.transferTicket is unknown, already used, or does not match this world/participant.
+
+const REJECT_TRANSFER_EXPIRED := "transfer_expired"
+# hello.transferTicket has expired.
+
 const ERROR_RATE_LIMITED := "rate_limited"
 const ERROR_UNKNOWN_COMMAND := "unknown_command"
 const ERROR_HANDLER_ERROR := "handler_error"
@@ -46,9 +52,10 @@ const TOKEN_MIN := 1
 const TOKEN_MAX := 512
 const COMMAND_NAME_MAX := 64
 const REQUEST_ID_MAX := 64
+const TRANSFER_TICKET_MAX := 256
 
 
-static func build_hello(participant_key: String = "", token: String = "") -> Dictionary:
+static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "") -> Dictionary:
     var message: Dictionary = {
         "type": MESSAGE_HELLO,
         "protocol": PROTOCOL_VERSION,
@@ -57,6 +64,8 @@ static func build_hello(participant_key: String = "", token: String = "") -> Dic
         message["participantKey"] = participant_key
     if not token.is_empty():
         message["token"] = token
+    if not transfer_ticket.is_empty():
+        message["transferTicket"] = transfer_ticket
     return message
 
 

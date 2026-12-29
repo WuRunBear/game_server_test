@@ -40,6 +40,8 @@ describe("protocol manifest", () => {
       "auth_error",
       "participant_online",
       "join_failed",
+      "transfer_invalid",
+      "transfer_expired",
     ]);
     expect(Object.keys(PROTOCOL_MANIFEST.commandErrorCodes)).toEqual([
       "rate_limited",
@@ -52,6 +54,7 @@ describe("protocol manifest", () => {
       participantKeyMax: 128,
       tokenMin: 1,
       tokenMax: 512,
+      transferTicketMax: 256,
       commandNameMax: 64,
       requestIdMax: 64,
     });

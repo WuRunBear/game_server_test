@@ -18,11 +18,17 @@ reasons and command error codes stay in one place. Command error codes include
 ## TypeScript (`sdk/ts/`)
 
 - `protocol.ts`: constants, wire types, `buildHello/buildCommand/buildPing`,
-  `parseServerMessage(raw)`, `worldUrl(baseUrl, worldId)`.
+  `parseServerMessage(raw)`, `worldUrl(baseUrl, worldId)`. `buildHello` accepts
+  optional `participantKey`, `token`, and `transferTicket` (protocol v2
+  additive field; see `TRANSFER_TICKET_MAX = 256`).
 - `WorldClient.ts`: dependency-free WebSocket client (uses global `WebSocket`,
   or pass `{ WebSocket }`), entity cache applying `full`/`upsert`/`remove`,
   typed `on(event, handler)` events, `sendCommand(name, payload?, requestId?)`
-  with auto-generated request ids, `sendPing`, `connect`, `close`.
+  with auto-generated request ids, `sendPing`, `connect`, `close`. Pass
+  `transferTicket` in the client options to send it in the first `hello`; the
+  client clears it after sending (tickets are single-use). Infer/forward a
+  `"transfer"` event from `state.events`, then create a new `WorldClient` for
+  `/worlds/<targetWorldId>` with `transferTicket` set.
 
 ```ts
 import { WorldClient } from "../sdk/ts/WorldClient.js";
@@ -46,11 +52,13 @@ The SDK is compiled/typechecked with the repo and integration-tested in
 ## Godot 4 GDScript (`sdk/godot/`)
 
 - `WorldProtocol.gd` (`class_name WorldProtocol`): protocol constants,
-  `build_hello`, `build_command`, `build_ping`, `parse_server_message`,
-  `world_url`.
+  `build_hello(participant_key, token, transfer_ticket)`, `build_command`,
+  `build_ping`, `parse_server_message`, `world_url`.
 - `WorldClient.gd` (`class_name WorldClient extends Node`): `WebSocketPeer`
   client. Add a `WorldClient` node to the scene tree, call
-  `connect_to_world(url, participant_key, token)`, connect the signals
+  `connect_to_world(url, participant_key, token, transfer_ticket = "")` (the
+  fourth argument is the optional one-time cross-world ticket, cleared after
+  the first `hello`), connect the signals
   (`connected_to_world`, `joined_rejected`, `state_received`,
   `command_result_received`, `server_error_received`, `pong_received`,
   `connection_closed`, `client_error`), read `entities` (Dictionary id →
@@ -65,8 +73,10 @@ is guarded by `tests/sdk-codegen.test.ts`.
 ## C# (`sdk/csharp/WorldProtocol.cs`)
 
 Static `PersistentWorld.WorldProtocol` constants and JSON builders
-(`BuildHello`, `BuildCommand`, `BuildPing`, `WorldUrl`) using
-`System.Text.Json`; works in Godot C# or plain .NET. The environment used to
+(`BuildHello(participantKey, token, protocolVersion, transferTicket)`,
+`BuildCommand`, `BuildPing`, `WorldUrl`) using `System.Text.Json`; works in
+Godot C# or plain .NET. `TransferTicketMax = 256` and the transfer reject
+reasons are generated from the manifest. The environment used to
 generate this repo has no `dotnet` toolchain, so this file is generated and
 content-checked but not compiler-tested here.
 

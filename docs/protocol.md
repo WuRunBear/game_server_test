@@ -13,6 +13,12 @@ server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`
     upgrade with HTTP 404 (`{"error":"unknown_world"}`), other paths with
     `{"error":"not_found"}`. `sdk/ts/protocol.ts` exposes `worldUrl(baseUrl,
     worldId)` to build this URL.
+  - A sharded deployment fronts the same URL contract with `ShardRouter`, which
+    proxies the upgrade/frames to the worker hosting `/worlds/<worldId>` (and
+    `/` to the configured default world). Unknown worlds still get HTTP 404
+    before the upgrade; an unreachable worker returns HTTP 502
+    (`{"error":"upstream_unavailable"}`). Clients use the same URLs and protocol
+    through either gateway.
   - Reference SDKs (TS, Godot GDScript, C# helpers) are generated into `sdk/`
     by `scripts/generate-sdk.ts` from `src/protocol/manifest.ts`; run
     `pnpm sdk:check` after protocol edits. See `docs/sdk.md`.
@@ -21,11 +27,13 @@ server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`
 - **Direction:** Client → Server: `hello`, `command`, `ping`.
   Server → Client: `welcome`, `reject`, `state`, `commandResult`, `pong`, `error`.
 
-Any change to message shapes, field names/types, or semantics requires bumping
-`PROTOCOL_VERSION` to a new value and publishing a new protocol version. Servers
-within version 2 must not silently add or change fields. A client must send
-`protocol: 2` in `hello`; the server rejects any other protocol integer with
-`reject {reason: "protocol_mismatch"}`.
+Any **breaking** change to message shapes, field names/types, or semantics
+requires bumping `PROTOCOL_VERSION` to a new value and publishing a new protocol
+version. Version 2 uses optional additive fields documented below (notably
+`hello.transferTicket` and the `transfer` event); existing v2 clients that omit
+them continue to work, and clients must ignore unknown Server → Client fields.
+A client must send `protocol: 2` in `hello`; the server rejects any other
+protocol integer with `reject {reason: "protocol_mismatch"}`.
 
 ---
 
@@ -100,24 +108,44 @@ Handshake rules:
    gameplay commands are rejected with `forbidden`). `hello` has no client role
    field. When no hook is configured, `hello.token` is ignored and the session
    is a `player`.
-5. If `hello.participantKey` matches an already-active participant session, the
+5. If `hello.transferTicket` is present (optional cross-world transfer
+   credential, 1–256 chars, no control characters):
+   - The server looks up the ticket hash in the destination world's outstanding
+     transfer tickets. Unknown, already-used or wrong-world tickets produce
+     `reject {reason: "transfer_invalid"}`; expired tickets produce
+     `reject {reason: "transfer_expired"}`.
+   - The ticket is bound to one `participantKey` and target world. If
+     `hello.participantKey` is also present it must equal the ticket's
+     participant; if omitted, the ticket supplies the participant identity.
+     A mismatch is rejected with `transfer_invalid` without consuming the
+     ticket (prevents cross-participant hijacking).
+   - If the destination has an authentication hook (`AUTH_TOKEN`, accounts, or
+     custom), normal authentication still runs first; the client should send
+     its usual `hello.token` alongside `transferTicket`. The authenticated
+     identity must match the ticket's participant.
+   - On a successful join the ticket is consumed (single-use). A failed join
+     (for example `participant_online` or a throwing join hook) leaves it
+     unused until TTL expiry.
+6. If `hello.participantKey` matches an already-active participant session, the
    server sends `reject {reason: "participant_online"}` and closes.
-6. If the participant identity was omitted (and not supplied by the auth hook),
-   the server generates a guest key and returns it in `welcome.participantKey`.
-   The key format is opaque; store it if you want to resume later.
-7. On acceptance the server allocates a session (`sessionId`, `participantKey`,
+7. If the participant identity was omitted (and not supplied by the auth hook or
+   transfer ticket), the server generates a guest key and returns it in
+   `welcome.participantKey`. The key format is opaque; store it if you want to
+   resume later.
+8. On acceptance the server allocates a session (`sessionId`, `participantKey`,
    `connectedAtTick` and its resolved roles, stored server-side). If the world
    already contains an entity whose `ownerKey`
-   equals the `participantKey` (for example from a saved world or a previous
-   connection), that entity is bound to the session automatically.
-8. The game's join hook runs. It may create and bind an entity for the session.
+   equals the `participantKey` (for example from a saved world, a transferred
+   entity imported before reconnect, or a previous connection), that entity is
+   bound to the session automatically.
+9. The game's join hook runs. It may create and bind an entity for the session.
    If joining fails (for example the game hook throws), the server sends
    `reject {reason: "join_failed"}` and closes the connection.
-9. The server sends `welcome` with the resulting `entityId` (or `null` if no
-   entity is bound).
-10. On the next sync phase the session receives its first `state` message with
+10. The server sends `welcome` with the resulting `entityId` (or `null` if no
+    entity is bound).
+11. On the next sync phase the session receives its first `state` message with
     `"full": true`, containing every currently visible entity.
-11. A second `hello` on an already-joined connection produces
+12. A second `hello` on an already-joined connection produces
     `error {code: "already_joined"}`. The error is non-fatal: the connection
     stays open and the existing session continues unchanged.
 
@@ -167,8 +195,9 @@ Request to join the world. Must be sent once per connection before any
 | ---------------- | ------- | -------- | ----------- |
 | `type`           | string  | yes      | Must be `"hello"`. |
 | `protocol`       | integer | yes      | Protocol version. Must be `2`; any other value yields `reject` with `reason: "protocol_mismatch"`. |
-| `participantKey` | string  | no       | Stable participant identity, 1–128 chars, no control chars `U+0000`–`U+001F`. If omitted, the server generates a guest key. |
+| `participantKey` | string  | no       | Stable participant identity, 1–128 chars, no control chars `U+0000`–`U+001F`. If omitted, the server generates a guest key (or uses the participant bound to `transferTicket`). |
 | `token`          | string  | no       | Optional authentication credential, 1–512 chars, no control chars `U+0000`–`U+001F`. Required when the server has an authentication hook that demands it; ignored when no auth is configured. |
+| `transferTicket` | string  | no       | Optional one-time cross-world transfer ticket, 1–256 chars, no control chars `U+0000`–`U+001F`, received in a `transfer` event from the source world. Single-use and TTL-bounded in destination ticks. Never logged. |
 
 With a participant key:
 
@@ -197,6 +226,19 @@ Without a participant key (request a generated guest key):
 {
   "type": "hello",
   "protocol": 2
+}
+```
+
+Reconnecting to the destination world with a one-time transfer ticket (the
+ticket's bound participant identity is used if `participantKey` is omitted; if
+the destination requires auth, include `token` as usual):
+
+```json
+{
+  "type": "hello",
+  "protocol": 2,
+  "participantKey": "alice",
+  "transferTicket": "8Kd...one-time-random-ticket..."
 }
 ```
 
@@ -354,6 +396,8 @@ afterwards; no session is created and no `welcome` or `state` follows.
 | `auth_error`         | The configured authentication hook threw or returned an invalid identity. | Closed after `reject`. |
 | `participant_online` | Another active session already uses this `participantKey`. | Closed after `reject`. |
 | `join_failed`        | The server failed to accept the join (for example the game's join hook threw). | Closed after `reject`. |
+| `transfer_invalid`   | `hello.transferTicket` is unknown, already used, not valid for this world, or does not match the supplied/authenticated participant. | Closed after `reject`. |
+| `transfer_expired`   | `hello.transferTicket` has expired (TTL in destination ticks). | Closed after `reject`. |
 
 Clients should branch on `reason` and treat unrecognized reasons as a generic
 join refusal.
@@ -401,8 +445,48 @@ sync phase; at most one `state` per session per tick.
 
 | Field     | Type   | Required | Description |
 | --------- | ------ | -------- | ----------- |
-| `name`    | string | yes      | Game-defined event name (e.g. `"collected"`). |
-| `payload` | any JSON value | no | Optional game-defined event payload; omitted if the game emitted no payload. |
+| `name`    | string | yes      | Game-defined event name (e.g. `"collected"`) or the kernel `"transfer"` event. |
+| `payload` | any JSON value | no | Optional game-defined event payload (for `transfer`: see below); omitted if the game emitted no payload. |
+
+**Kernel `transfer` event.** When a participant is transferred to another
+world, the source server queues an event named `"transfer"` on the participant's
+session and flushes it immediately in a `state` message (tick = current source
+tick, empty `upsert`/`remove`, `events: [{name:"transfer", payload:...}]`), then
+closes the source connection with WebSocket close code **4002** and reason
+`"transferred"`:
+
+```json
+{
+  "name": "transfer",
+  "payload": {
+    "targetWorldId": "beta",
+    "ticket": "8Kd...one-time-random-ticket...",
+    "expiresAtTick": 1200,
+    "endpoint": "wss://example.com/worlds/beta"
+  }
+}
+```
+
+- `targetWorldId` (string, required): destination world id in the same sharded
+  cluster/gateway.
+- `ticket` (string, required): one-time random credential for the destination's
+  `hello.transferTicket`; never log it. The source's own state/entity is already
+  removed when the event is delivered.
+- `expiresAtTick` (integer, optional): destination world tick after which the
+  ticket is rejected with `reject {reason:"transfer_expired"}`. Clients should
+  reconnect promptly.
+- `endpoint` (string, optional): client-facing endpoint hint when configured;
+  when omitted, connect to the same gateway using
+  `/worlds/<targetWorldId>` (or the shard router's public base URL).
+
+Reconnect flow: close/ignore the source connection -> connect to
+`ws://<gateway>/worlds/<targetWorldId>` -> send `hello` with
+`transferTicket` (plus `participantKey` and `token` if normally used). The
+destination materialized the participant's owned entity during the handoff, so
+the ticket join binds the preserved entity (`welcome.entityId`) and the first
+`state` (`full: true`) reflects the transferred components. Tickets are
+single-use: a second join attempt with the same ticket is rejected with
+`transfer_invalid`.
 
 Full state (first state after join; abridged — a real full state contains every
 currently visible entity, here only orb `1` and player `6` are shown):
@@ -864,7 +948,8 @@ way before sending:
 - **Strict fields:** any additional top-level key causes `invalid_message`.
 - `hello`: `protocol` integer; `participantKey` optional string, length 1–128,
   no characters in `U+0000`–`U+001F`; `token` optional string, length 1–512,
-  no characters in `U+0000`–`U+001F`.
+  no characters in `U+0000`–`U+001F`; `transferTicket` optional string, length
+  1–256, no characters in `U+0000`–`U+001F`.
 - `command`: `name` string length 1–64; `payload` optional and may be any JSON
   value (`null`, boolean, number, string, array, object); `requestId` optional
   string length 1–64, no control characters.

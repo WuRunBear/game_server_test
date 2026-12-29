@@ -91,25 +91,21 @@
  *   SLOW_TICK_COOLDOWN_MS    minimum ms between slow-tick warnings (default 5000)
  *   SLOW_TICK_TOP_SYSTEMS    number of slowest systems included in slow warnings
  *                            (default 5; integer >= 1)
+ *   TRANSFER_TICKET_TTL_TICKS transfer ticket lifetime in destination-world ticks
+ *                            (default 1200; positive integer)
+ *   SHARD_TRANSFER_ENDPOINTS JSON object mapping target worldId -> internal
+ *                            destination base URL (e.g.
+ *                            {"beta":"http://127.0.0.1:3201"}) for cross-shard
+ *                            transfers. Must be paired with SHARD_TRANSFER_SECRET.
+ *   SHARD_TRANSFER_SECRET    shared internal bearer secret for destination
+ *                            `/internal/transfers/*` endpoints; never logged.
+ *                            Absent/empty disables internal transfer endpoints.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { demoGame } from "../games/demo/index.js";
-import {
-  LiveTraceRecorder,
-  parseTraceRecordPath,
-  parseTraceSampleEvery,
-  survivalGame,
-} from "../games/survival/index.js";
-import {
-  TOWN_DEFAULT_VIEW_RADIUS,
-  TownAIService,
-  describeTownAIConfig,
-  parseTownAIConfig,
-  townGame,
-  type TownAIConfig,
-} from "../games/town/index.js";
 import { createLogger, type Logger } from "./core/logger.js";
+import type { World } from "./core/world.js";
+import type { TownAIConfig } from "../games/town/index.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import type { WorldStore } from "./persistence/types.js";
@@ -119,6 +115,10 @@ import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
 import { DEFAULT_MAX_BUFFERED_BYTES } from "./server/backpressure.js";
 import { WorldGateway, type WorldGatewayAddress } from "./server/world-gateway.js";
+import {
+  createHttpTransferResolver,
+  type TransferTargetResolver,
+} from "./server/transfer.js";
 import { WorldManager, type ManagedWorldEntry } from "./server/world-manager.js";
 import { WsGateway } from "./server/ws-gateway.js";
 
@@ -178,6 +178,68 @@ function parseOfflineMaxHours(raw: string | undefined): number {
   return parsed;
 }
 
+interface TransferEnvConfig {
+  transferResolver?: TransferTargetResolver;
+  internalSecret?: string;
+  ticketTtlTicks?: number;
+}
+
+function parseTransferEnv(): TransferEnvConfig {
+  const rawEndpoints = process.env.SHARD_TRANSFER_ENDPOINTS;
+  const rawSecret = process.env.SHARD_TRANSFER_SECRET;
+  const hasEndpoints = rawEndpoints !== undefined && rawEndpoints.trim().length > 0;
+  const hasSecret = rawSecret !== undefined && rawSecret.length > 0;
+  if (hasEndpoints !== hasSecret) {
+    throw new Error(
+      "SHARD_TRANSFER_ENDPOINTS and SHARD_TRANSFER_SECRET must be configured together",
+    );
+  }
+  let transferResolver: TransferTargetResolver | undefined;
+  let internalSecret: string | undefined;
+  if (hasEndpoints && hasSecret) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawEndpoints!);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Invalid SHARD_TRANSFER_ENDPOINTS JSON: ${reason}`);
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid SHARD_TRANSFER_ENDPOINTS: expected a JSON object");
+    }
+    const endpoints: Record<string, string> = {};
+    for (const [worldId, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (worldId.length === 0 || typeof value !== "string" || value.length === 0) {
+        throw new Error(
+          `Invalid SHARD_TRANSFER_ENDPOINTS entry for "${worldId}": expected a non-empty URL string`,
+        );
+      }
+      endpoints[worldId] = value;
+    }
+    if (Object.keys(endpoints).length === 0) {
+      throw new Error("Invalid SHARD_TRANSFER_ENDPOINTS: must contain at least one world endpoint");
+    }
+    transferResolver = createHttpTransferResolver({ endpoints, secret: rawSecret! });
+    internalSecret = rawSecret!;
+  }
+  let ticketTtlTicks: number | undefined;
+  const rawTtl = process.env.TRANSFER_TICKET_TTL_TICKS;
+  if (rawTtl !== undefined && rawTtl !== "") {
+    const parsed = Number(rawTtl);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw new Error(
+        `Invalid TRANSFER_TICKET_TTL_TICKS: ${rawTtl} (expected a positive integer)`,
+      );
+    }
+    ticketTtlTicks = parsed;
+  }
+  return {
+    ...(transferResolver !== undefined ? { transferResolver } : {}),
+    ...(internalSecret !== undefined ? { internalSecret } : {}),
+    ...(ticketTtlTicks !== undefined ? { ticketTtlTicks } : {}),
+  };
+}
+
 interface OfflineConfig {
   enabled: boolean;
   maxHours: number;
@@ -207,17 +269,67 @@ function parseOpsPort(raw: string | undefined): number {
   return parsed;
 }
 
-function pickGame(name: string): GameDefinition {
-  if (name === "survival") return survivalGame;
-  if (name === "demo") return demoGame;
-  if (name === "town") return townGame;
+type DemoModule = typeof import("../games/demo/index.js");
+type SurvivalModule = typeof import("../games/survival/index.js");
+type TownModule = typeof import("../games/town/index.js");
+
+let demoModulePromise: Promise<DemoModule> | undefined;
+let survivalModulePromise: Promise<SurvivalModule> | undefined;
+let townModulePromise: Promise<TownModule> | undefined;
+
+function loadDemoModule(): Promise<DemoModule> {
+  demoModulePromise ??= import("../games/demo/index.js");
+  return demoModulePromise;
+}
+
+function loadSurvivalModule(): Promise<SurvivalModule> {
+  survivalModulePromise ??= import("../games/survival/index.js");
+  return survivalModulePromise;
+}
+
+function loadTownModule(): Promise<TownModule> {
+  townModulePromise ??= import("../games/town/index.js");
+  return townModulePromise;
+}
+
+async function pickGame(name: string): Promise<GameDefinition> {
+  if (name === "survival") return (await loadSurvivalModule()).survivalGame;
+  if (name === "demo") return (await loadDemoModule()).demoGame;
+  if (name === "town") return (await loadTownModule()).townGame;
   throw new Error(`Unknown GAME "${name}" (expected "survival", "demo" or "town")`);
 }
 
-function gameDefaultViewRadius(gameName: string): number {
+async function gameDefaultViewRadius(gameName: string): Promise<number> {
   if (gameName === "survival") return 24;
-  if (gameName === "town") return TOWN_DEFAULT_VIEW_RADIUS;
+  if (gameName === "town") return (await loadTownModule()).TOWN_DEFAULT_VIEW_RADIUS;
   return 32;
+}
+
+const DEFAULT_TRACE_SAMPLE_EVERY_TICKS = 120;
+
+function parseTraceSampleEvery(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return DEFAULT_TRACE_SAMPLE_EVERY_TICKS;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`Invalid TRACE_SAMPLE_EVERY: ${raw} (expected a positive integer)`);
+  }
+  return value;
+}
+
+function parseTraceRecordPath(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  if (raw.includes("\0")) {
+    throw new Error("Invalid TRACE_RECORD_PATH: path must not contain NUL bytes");
+  }
+  return raw;
+}
+
+interface TownAIServiceLike {
+  readonly worldId: string;
+  readonly assignedEntityIds: readonly number[];
+  readonly unknownResidents: readonly string[];
+  start(): void;
+  stop(): Promise<void>;
 }
 
 function parseWorldsList(raw: string): ParsedWorldEntry[] {
@@ -295,7 +407,8 @@ async function openStore(
 
 async function runSingleWorld(log: Logger): Promise<void> {
   const gameName = process.env.GAME ?? "survival";
-  const game = pickGame(gameName);
+  const game = await pickGame(gameName);
+  const townModule = gameName === "town" ? await loadTownModule() : undefined;
   const port = envInt("PORT", 3000);
   const hostname = process.env.HOST ?? "0.0.0.0";
   const worldId = process.env.WORLD_ID ?? game.id;
@@ -308,7 +421,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
   if (dbPath.length === 0) throw new Error("Invalid WORLD_DB_PATH: must be non-empty");
   const snapshotBackups = envInt("SNAPSHOT_BACKUPS", 2);
   const tickRate = envNumber("TICK_RATE", 20);
-  const viewRadius = envNumber("VIEW_RADIUS", gameDefaultViewRadius(gameName));
+  const viewRadius = envNumber("VIEW_RADIUS", await gameDefaultViewRadius(gameName));
   const saveIntervalTicks = envInt("SAVE_INTERVAL_TICKS", 1200);
   const maxCommandsPerTick = envInt("MAX_COMMANDS_PER_TICK", 8);
   const maxConnections = envInt("MAX_CONNECTIONS", 0);
@@ -327,8 +440,9 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const accountsFile =
     rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
   const offline = parseOfflineConfig();
+  const transferEnv = parseTransferEnv();
   const townAiConfig: TownAIConfig | undefined =
-    gameName === "town" ? parseTownAIConfig(process.env) : undefined;
+    townModule !== undefined ? townModule.parseTownAIConfig(process.env) : undefined;
   const tracePath = parseTraceRecordPath(process.env.TRACE_RECORD_PATH);
   const traceSampleEvery = parseTraceSampleEvery(process.env.TRACE_SAMPLE_EVERY);
   if (tracePath !== undefined && gameName !== "survival") {
@@ -357,30 +471,37 @@ async function runSingleWorld(log: Logger): Promise<void> {
       viewRadius,
       maxCommandsPerTick,
       ...(authenticate !== undefined ? { authenticate } : {}),
+      ...(transferEnv.ticketTtlTicks !== undefined
+        ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
+        : {}),
       logger: createLogger("world-server"),
     },
     store: storeHandle.store,
     saveIntervalTicks,
     offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
+    ...(transferEnv.transferResolver !== undefined
+      ? { transferResolver: transferEnv.transferResolver }
+      : {}),
     logger: createLogger("world-host"),
   });
-  let townAi: TownAIService | undefined;
-  if (townAiConfig !== undefined && townAiConfig.enabled) {
-    townAi = new TownAIService({
+  let townAi: TownAIServiceLike | undefined;
+  if (townModule !== undefined && townAiConfig !== undefined && townAiConfig.enabled) {
+    townAi = new townModule.TownAIService({
       config: townAiConfig,
       world: host.server.world,
       worldId,
       logger: createLogger("town-ai"),
     });
-  } else if (townAiConfig !== undefined) {
+  } else if (townModule !== undefined && townAiConfig !== undefined) {
     log.info("town AI disabled; all residents use the behavior tree", {
       worldId,
-      ...describeTownAIConfig(townAiConfig),
+      ...townModule.describeTownAIConfig(townAiConfig),
     });
   }
-  let traceRecorder: LiveTraceRecorder | undefined;
+  let traceRecorder: { finish(world: World): void } | undefined;
   if (tracePath !== undefined) {
-    const recorder = new LiveTraceRecorder({
+    const survivalModule = await loadSurvivalModule();
+    const recorder = new survivalModule.LiveTraceRecorder({
       path: tracePath,
       worldId,
       gameId: game.id,
@@ -425,7 +546,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
     townAi.start();
     log.info("town AI service initialized", {
       worldId,
-      ...describeTownAIConfig(townAiConfig),
+      ...(townModule !== undefined ? townModule.describeTownAIConfig(townAiConfig) : {}),
       assigned: townAi.assignedEntityIds.length,
       unknownResidents: townAi.unknownResidents.length,
     });
@@ -455,6 +576,9 @@ async function runSingleWorld(log: Logger): Promise<void> {
       port: opsPort,
       bindHost: opsHost,
       ...(adminToken !== undefined ? { adminToken } : {}),
+      ...(transferEnv.internalSecret !== undefined
+        ? { internalToken: transferEnv.internalSecret }
+        : {}),
       ...(accounts !== undefined ? { accounts } : {}),
       logger: createLogger("ops-server"),
     });
@@ -573,11 +697,12 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const accountsFile =
     rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
   const offline = parseOfflineConfig();
-  const townAiConfig: TownAIConfig | undefined = worlds.some(
-    (entry) => entry.gameName === "town",
-  )
-    ? parseTownAIConfig(process.env)
+  const transferEnv = parseTransferEnv();
+  const townModule = worlds.some((entry) => entry.gameName === "town")
+    ? await loadTownModule()
     : undefined;
+  const townAiConfig: TownAIConfig | undefined =
+    townModule !== undefined ? townModule.parseTownAIConfig(process.env) : undefined;
   const traceRoot = parseTraceRecordPath(process.env.TRACE_RECORD_PATH);
   const traceSampleEvery = parseTraceSampleEvery(process.env.TRACE_SAMPLE_EVERY);
   if (traceRoot !== undefined && !worlds.some((entry) => entry.gameName === "survival")) {
@@ -585,6 +710,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
       "TRACE_RECORD_PATH is set but WORLDS contains no survival world to record",
     );
   }
+  const traceSurvivalModule = traceRoot !== undefined ? await loadSurvivalModule() : undefined;
   if (accountsFile !== undefined && authToken !== undefined) {
     log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
   }
@@ -602,7 +728,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   let manager: WorldManager | null = null;
   let gateway: WorldGateway | null = null;
   let address: WorldGatewayAddress | null = null;
-  const townAiServices: TownAIService[] = [];
+  const townAiServices: TownAIServiceLike[] = [];
   const stopTownAiServices = async (): Promise<unknown> => {
     let firstError: unknown = null;
     const services = townAiServices.splice(0);
@@ -612,7 +738,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     }
     return firstError;
   };
-  const traceRecorders = new Map<string, LiveTraceRecorder>();
+  const traceRecorders = new Map<string, { finish(world: World): void }>();
   const finishTraceRecorders = (): void => {
     if (manager !== null) {
       for (const [worldId, recorder] of traceRecorders) {
@@ -623,10 +749,11 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     traceRecorders.clear();
   };
   try {
-    const entries: ManagedWorldEntry[] = worlds.map(({ worldId, gameName }) => {
-      const game = pickGame(gameName);
-      const viewRadius = envNumber("VIEW_RADIUS", gameDefaultViewRadius(gameName));
-      return {
+    const entries: ManagedWorldEntry[] = [];
+    for (const { worldId, gameName } of worlds) {
+      const game = await pickGame(gameName);
+      const viewRadius = envNumber("VIEW_RADIUS", await gameDefaultViewRadius(gameName));
+      entries.push({
         worldId,
         server: {
           game,
@@ -634,14 +761,20 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
           viewRadius,
           maxCommandsPerTick,
           ...(authenticate !== undefined ? { authenticate } : {}),
+          ...(transferEnv.ticketTtlTicks !== undefined
+            ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
+            : {}),
         },
         store: storeHandle.store,
         saveIntervalTicks,
         offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
-      };
-    });
+      });
+    }
     const createdManager = await WorldManager.create({
       worlds: entries,
+      ...(transferEnv.transferResolver !== undefined
+        ? { transferResolver: transferEnv.transferResolver }
+        : {}),
       logger: createLogger("world-host"),
     });
     manager = createdManager;
@@ -651,7 +784,10 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         const host = createdManager.get(entry.worldId);
         if (host === undefined) continue;
         const tracePath = join(traceRoot, `${entry.worldId}.jsonl`);
-        const recorder = new LiveTraceRecorder({
+        if (traceSurvivalModule === undefined) {
+          throw new Error("trace recorder module was not loaded");
+        }
+        const recorder = new traceSurvivalModule.LiveTraceRecorder({
           path: tracePath,
           worldId: entry.worldId,
           gameId: host.gameId,
@@ -697,12 +833,12 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     });
     address = await gateway.start();
     manager.start();
-    if (townAiConfig !== undefined && townAiConfig.enabled) {
+    if (townModule !== undefined && townAiConfig !== undefined && townAiConfig.enabled) {
       for (const entry of worlds) {
         if (entry.gameName !== "town") continue;
         const townHost = createdManager.get(entry.worldId);
         if (townHost === undefined) continue;
-        const service = new TownAIService({
+        const service = new townModule.TownAIService({
           config: townAiConfig,
           world: townHost.server.world,
           worldId: entry.worldId,
@@ -712,16 +848,16 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         townAiServices.push(service);
       }
       log.info("town AI services initialized", {
-        ...describeTownAIConfig(townAiConfig),
+        ...townModule.describeTownAIConfig(townAiConfig),
         worlds: townAiServices.map((service) => ({
           worldId: service.worldId,
           assigned: service.assignedEntityIds.length,
           unknownResidents: service.unknownResidents.length,
         })),
       });
-    } else if (townAiConfig !== undefined) {
+    } else if (townModule !== undefined && townAiConfig !== undefined) {
       log.info("town AI disabled; all residents use the behavior tree", {
-        ...describeTownAIConfig(townAiConfig),
+        ...townModule.describeTownAIConfig(townAiConfig),
       });
     }
   } catch (err) {
@@ -781,6 +917,9 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         port: opsPort,
         bindHost: opsHost,
         ...(adminToken !== undefined ? { adminToken } : {}),
+        ...(transferEnv.internalSecret !== undefined
+          ? { internalToken: transferEnv.internalSecret }
+          : {}),
         ...(accounts !== undefined ? { accounts } : {}),
         logger: createLogger("ops-server"),
       });

@@ -115,6 +115,13 @@ describe("generated TS protocol helpers", () => {
     });
     expect("participantKey" in buildHello({ participantKey: "" })).toBe(false);
     expect(buildHello({ protocol: 999 })).toEqual({ type: "hello", protocol: 999 });
+    expect(buildHello({ participantKey: "alice", transferTicket: "one-time-ticket" })).toEqual({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      participantKey: "alice",
+      transferTicket: "one-time-ticket",
+    });
+    expect("transferTicket" in buildHello({ transferTicket: "" })).toBe(false);
 
     expect(buildCommand("move", { dx: 1, dy: 0 })).toEqual({
       type: "command",

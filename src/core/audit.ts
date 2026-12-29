@@ -49,7 +49,7 @@ export interface AuditLogOptions {
 }
 
 const SENSITIVE_KEY_PATTERN =
-  /token|password|passwd|secret|authorization|credential|cookie|api[_-]?key/i;
+  /token|password|passwd|secret|authorization|credential|cookie|api[_-]?key|ticket/i;
 
 const BEARER_PATTERN = /\bBearer\s+[^\s,;]+/gi;
 

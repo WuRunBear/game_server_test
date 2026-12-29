@@ -46,8 +46,10 @@ import {
   AccountValidationError,
   type AccountService,
 } from "./accounts.js";
+import { TRANSFER_TICKET_MAX_LENGTH } from "../protocol/messages.js";
 import type { WorldHost } from "./host.js";
 import { hasAdminRole } from "./rbac.js";
+import { TransferError } from "./transfer.js";
 import type { ManagedWorldStatus, WorldManager } from "./world-manager.js";
 
 interface HostTimingSnapshot {
@@ -66,6 +68,11 @@ export interface OpsServerOptions {
   bindHost?: string;
   /** Bearer token enabling admin endpoints; absent or empty disables them. */
   adminToken?: string;
+  /**
+   * Shared internal secret enabling `/internal/transfers/*` shard handoff
+   * endpoints; absent/empty disables them (404). Never logged.
+   */
+  internalToken?: string;
   /**
    * Optional account service enabling /admin/accounts management endpoints and
    * admin-role account bearer auth on admin routes (requires adminToken to be
@@ -90,7 +97,9 @@ export interface OpsServerAddress {
 
 const DEFAULT_BIND_HOST = "127.0.0.1";
 const MAX_REQUEST_BODY_BYTES = 64 * 1024;
+const MAX_INTERNAL_REQUEST_BODY_BYTES = 1024 * 1024;
 const MAX_KICK_REASON_LENGTH = 200;
+const MAX_TRANSFER_TICKET_TTL_TICKS = 10_000_000;
 const UTF8 = "utf8";
 
 type BodyReadResult =
@@ -230,6 +239,10 @@ type RouteMatch =
   | { name: "worldStatus"; method: "GET"; admin: true; worldId: string }
   | { name: "worldSave"; method: "POST"; admin: true; worldId: string }
   | { name: "worldKick"; method: "POST"; admin: true; worldId: string }
+  | { name: "adminTransfer"; method: "POST"; admin: true; worldId: undefined }
+  | { name: "worldTransfer"; method: "POST"; admin: true; worldId: string }
+  | { name: "internalTransferHandoff"; method: "POST"; admin: false; internal: true }
+  | { name: "internalTransferAbort"; method: "POST"; admin: false; internal: true }
   | { name: "audit"; method: "GET"; admin: true }
   | { name: "accounts"; methods: readonly ["GET", "POST"]; admin: true }
   | { name: "accountDelete"; method: "DELETE"; admin: true; accountName: string }
@@ -260,6 +273,8 @@ function matchRoute(segments: readonly string[]): RouteMatch | null {
         return { name: "adminSaveAll", method: "POST", admin: true };
       case "kick":
         return { name: "adminKick", method: "POST", admin: true, worldId: undefined };
+      case "transfer":
+        return { name: "adminTransfer", method: "POST", admin: true, worldId: undefined };
       case "accounts":
         return { name: "accounts", methods: ["GET", "POST"], admin: true };
       case "audit":
@@ -311,8 +326,22 @@ function matchRoute(segments: readonly string[]): RouteMatch | null {
         return { name: "worldSave", method: "POST", admin: true, worldId };
       case "kick":
         return { name: "worldKick", method: "POST", admin: true, worldId };
+      case "transfer":
+        return { name: "worldTransfer", method: "POST", admin: true, worldId };
       default:
         return null;
+    }
+  }
+  if (
+    segments.length === 3 &&
+    segments[0] === "internal" &&
+    segments[1] === "transfers"
+  ) {
+    if (segments[2] === "handoff") {
+      return { name: "internalTransferHandoff", method: "POST", admin: false, internal: true };
+    }
+    if (segments[2] === "abort") {
+      return { name: "internalTransferAbort", method: "POST", admin: false, internal: true };
     }
   }
   return null;
@@ -386,6 +415,7 @@ export class OpsServer {
   private readonly port: number;
   private readonly bindHost: string;
   private readonly adminToken: string | undefined;
+  private readonly internalToken: string | undefined;
   private readonly accounts: AccountService | undefined;
   private readonly audit: AuditLog;
   private readonly logger: Logger;
@@ -441,6 +471,9 @@ export class OpsServer {
     if (options.adminToken !== undefined && typeof options.adminToken !== "string") {
       throw new Error("OpsServer: adminToken must be a string when provided");
     }
+    if (options.internalToken !== undefined && typeof options.internalToken !== "string") {
+      throw new Error("OpsServer: internalToken must be a string when provided");
+    }
     if (options.accounts !== undefined) {
       const candidate = options.accounts as AccountService | null;
       if (
@@ -473,6 +506,10 @@ export class OpsServer {
     this.adminToken =
       options.adminToken !== undefined && options.adminToken.length > 0
         ? options.adminToken
+        : undefined;
+    this.internalToken =
+      options.internalToken !== undefined && options.internalToken.length > 0
+        ? options.internalToken
         : undefined;
     this.accounts = options.accounts;
     this.logger = options.logger ?? createLogger("ops-server");
@@ -650,14 +687,6 @@ export class OpsServer {
   }
 
   private async dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const bodyResult = await readRequestBody(req, MAX_REQUEST_BODY_BYTES);
-    if (bodyResult.kind === "aborted") return;
-    if (bodyResult.kind === "too_large") {
-      sendJson(res, 413, { error: "payload_too_large" }, { Connection: "close" });
-      return;
-    }
-    const rawBody = bodyResult.body;
-
     let pathname: string;
     let searchParams: URLSearchParams;
     try {
@@ -670,11 +699,21 @@ export class OpsServer {
     }
 
     const segments = parsePathSegments(pathname);
+    const route = segments !== null ? matchRoute(segments) : null;
+    const isInternal = route !== null && "internal" in route && route.internal === true;
+    const maxBodyBytes = isInternal ? MAX_INTERNAL_REQUEST_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
+    const bodyResult = await readRequestBody(req, maxBodyBytes);
+    if (bodyResult.kind === "aborted") return;
+    if (bodyResult.kind === "too_large") {
+      sendJson(res, 413, { error: "payload_too_large" }, { Connection: "close" });
+      return;
+    }
+    const rawBody = bodyResult.body;
+
     if (segments === null) {
       sendJson(res, 404, { error: "not_found" });
       return;
     }
-    const route = matchRoute(segments);
     if (route === null) {
       sendJson(res, 404, { error: "not_found" });
       return;
@@ -688,6 +727,7 @@ export class OpsServer {
       return;
     }
     if (route.admin && !this.authorizeAdmin(req, res, pathname)) return;
+    if (isInternal && !this.authorizeInternal(req, res, pathname)) return;
 
     switch (route.name) {
       case "health":
@@ -725,6 +765,18 @@ export class OpsServer {
         return;
       case "worldKick":
         this.handleKick(res, rawBody, route.worldId);
+        return;
+      case "adminTransfer":
+        await this.handleAdminTransfer(res, rawBody, route.worldId);
+        return;
+      case "worldTransfer":
+        await this.handleAdminTransfer(res, rawBody, route.worldId);
+        return;
+      case "internalTransferHandoff":
+        await this.handleInternalTransferHandoff(res, rawBody);
+        return;
+      case "internalTransferAbort":
+        this.handleInternalTransferAbort(res, rawBody);
         return;
       case "accounts":
         if (method === "GET") {
@@ -906,6 +958,325 @@ export class OpsServer {
     });
     sendJson(res, 401, { error: "unauthorized" }, { "WWW-Authenticate": "Bearer" });
     return false;
+  }
+
+  private authorizeInternal(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+  ): boolean {
+    if (this.internalToken === undefined) {
+      sendJson(res, 404, { error: "not_found" });
+      return false;
+    }
+    const bearer = this.parseBearerToken(req.headers.authorization);
+    if (bearer !== undefined && this.matchesAdminToken(bearer, this.internalToken)) {
+      return true;
+    }
+    this.recordAudit({
+      actor: "internal",
+      action: "internal.auth",
+      outcome: "failure",
+      details: { method: req.method ?? "", path: pathname, reason: "unauthorized" },
+    });
+    sendJson(res, 401, { error: "unauthorized" }, { "WWW-Authenticate": "Bearer" });
+    return false;
+  }
+
+  private transferErrorStatus(code: string): number {
+    switch (code) {
+      case "unknown_world":
+      case "participant_not_found":
+        return 404;
+      case "destination_conflict":
+      case "incompatible_game":
+      case "incompatible_components":
+      case "transfer_in_progress":
+      case "source_changed":
+        return 409;
+      case "target_unavailable":
+      case "invalid_response":
+        return 502;
+      case "transfer_capacity":
+      case "not_configured":
+        return 503;
+      default:
+        return 400;
+    }
+  }
+
+  private async handleAdminTransfer(
+    res: ServerResponse,
+    rawBody: Buffer,
+    pathWorldId: string | undefined,
+  ): Promise<void> {
+    const fail = (
+      status: number,
+      error: string,
+      extra: Record<string, unknown> = {},
+      worldId?: string,
+      message?: string,
+    ): void => {
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.transfer",
+        outcome: "failure",
+        ...(worldId !== undefined ? { worldId } : {}),
+        details: { error, ...extra },
+      });
+      sendJson(res, status, {
+        error,
+        ...(message !== undefined ? { message } : {}),
+      });
+    };
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody.toString(UTF8));
+    } catch {
+      fail(400, "invalid_json");
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      fail(400, "invalid_json");
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+    const participantKey = body.participantKey;
+    if (
+      typeof participantKey !== "string" ||
+      participantKey.length === 0 ||
+      participantKey.length > 128 ||
+      /[\u0000-\u001f]/.test(participantKey)
+    ) {
+      fail(400, "invalid_request", {}, undefined, "participantKey must be a valid participant key");
+      return;
+    }
+    const targetWorldId = body.targetWorldId;
+    if (typeof targetWorldId !== "string" || targetWorldId.length === 0) {
+      fail(400, "invalid_request", {}, undefined, "targetWorldId must be a non-empty string");
+      return;
+    }
+    let ttlTicks: number | undefined;
+    if (body.ttlTicks !== undefined) {
+      if (
+        typeof body.ttlTicks !== "number" ||
+        !Number.isInteger(body.ttlTicks) ||
+        body.ttlTicks < 1 ||
+        body.ttlTicks > MAX_TRANSFER_TICKET_TTL_TICKS
+      ) {
+        fail(400, "invalid_request", {}, undefined, "ttlTicks must be a positive integer");
+        return;
+      }
+      ttlTicks = body.ttlTicks;
+    }
+
+    let sourceWorldId: string;
+    if (this.manager !== undefined) {
+      if (pathWorldId !== undefined) {
+        if (body.worldId !== undefined && body.worldId !== pathWorldId) {
+          fail(404, "unknown_world", { requestedWorldId: pathWorldId }, pathWorldId);
+          return;
+        }
+        sourceWorldId = pathWorldId;
+      } else {
+        if (typeof body.worldId !== "string" || body.worldId.length === 0) {
+          fail(400, "unknown_world");
+          return;
+        }
+        sourceWorldId = body.worldId;
+      }
+      if (this.manager.get(sourceWorldId) === undefined) {
+        fail(404, "unknown_world", { sourceWorldId }, sourceWorldId);
+        return;
+      }
+    } else {
+      const host = this.host!;
+      if (pathWorldId !== undefined && pathWorldId !== host.worldId) {
+        fail(404, "unknown_world", { sourceWorldId: pathWorldId }, pathWorldId);
+        return;
+      }
+      if (body.worldId !== undefined && body.worldId !== host.worldId) {
+        fail(404, "unknown_world", { sourceWorldId: String(body.worldId) }, host.worldId);
+        return;
+      }
+      sourceWorldId = host.worldId;
+    }
+
+    try {
+      const options = ttlTicks !== undefined ? { ttlTicks } : {};
+      const receipt =
+        this.manager !== undefined
+          ? await this.manager.requestParticipantTransfer(
+              sourceWorldId,
+              participantKey,
+              targetWorldId,
+              options,
+            )
+          : await this.host!.requestParticipantTransfer(participantKey, targetWorldId, options);
+      this.recordAudit({
+        actor: "admin",
+        action: "admin.transfer",
+        outcome: "success",
+        worldId: sourceWorldId,
+        target: targetWorldId,
+        details: {
+          sourceWorldId,
+          targetWorldId,
+          participantKey,
+          delivered: receipt.delivered,
+          entityTransferred: receipt.entityTransferred,
+          expiresAtTick: receipt.expiresAtTick,
+          transferDigest: receipt.ticketFingerprint,
+          ...(receipt.endpoint !== undefined ? { endpoint: receipt.endpoint } : {}),
+        },
+      });
+      sendJson(res, 200, {
+        ok: true,
+        sourceWorldId,
+        targetWorldId,
+        participantKey,
+        ticketFingerprint: receipt.ticketFingerprint,
+        expiresAtTick: receipt.expiresAtTick,
+        delivered: receipt.delivered,
+        entityTransferred: receipt.entityTransferred,
+        ...(receipt.endpoint !== undefined ? { endpoint: receipt.endpoint } : {}),
+      });
+    } catch (err) {
+      if (err instanceof TransferError) {
+        fail(
+          this.transferErrorStatus(err.code),
+          err.code,
+          { sourceWorldId, targetWorldId, participantKey },
+          sourceWorldId,
+          err.message,
+        );
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error("admin transfer failed", {
+        sourceWorldId,
+        targetWorldId,
+        error: describeError(err),
+      });
+      fail(
+        500,
+        "transfer_failed",
+        { sourceWorldId, targetWorldId, participantKey },
+        sourceWorldId,
+        message,
+      );
+    }
+  }
+
+  private async handleInternalTransferHandoff(
+    res: ServerResponse,
+    rawBody: Buffer,
+  ): Promise<void> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody.toString(UTF8));
+    } catch {
+      sendJson(res, 400, { error: "invalid_payload", message: "invalid JSON body" });
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: "invalid_payload", message: "body must be a JSON object" });
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+    for (const key of Object.keys(body)) {
+      if (key !== "payload" && key !== "ttlTicks") {
+        sendJson(res, 400, { error: "invalid_payload", message: `unexpected field "${key}"` });
+        return;
+      }
+    }
+    const payload = body.payload;
+    let targetWorldId: string | undefined;
+    if (payload !== null && typeof payload === "object" && !Array.isArray(payload)) {
+      const candidate = (payload as Record<string, unknown>).targetWorldId;
+      if (typeof candidate === "string" && candidate.length > 0) targetWorldId = candidate;
+    }
+    if (targetWorldId === undefined) {
+      sendJson(res, 400, { error: "invalid_payload", message: "payload.targetWorldId is required" });
+      return;
+    }
+    let ttlTicks: number | undefined;
+    if (body.ttlTicks !== undefined) {
+      if (
+        typeof body.ttlTicks !== "number" ||
+        !Number.isInteger(body.ttlTicks) ||
+        body.ttlTicks < 1 ||
+        body.ttlTicks > MAX_TRANSFER_TICKET_TTL_TICKS
+      ) {
+        sendJson(res, 400, { error: "invalid_payload", message: "ttlTicks must be a positive integer" });
+        return;
+      }
+      ttlTicks = body.ttlTicks;
+    }
+    const host = this.resolveHost(targetWorldId);
+    if (host === undefined) {
+      sendJson(res, 404, { error: "unknown_world", message: "target world is not hosted here" });
+      return;
+    }
+    try {
+      const result = host.server.importParticipantTransfer(
+        payload,
+        ttlTicks !== undefined ? { ttlTicks } : {},
+      );
+      sendJson(res, 200, {
+        ok: true,
+        ticket: result.ticket,
+        expiresAtTick: result.expiresAtTick,
+      });
+    } catch (err) {
+      if (err instanceof TransferError) {
+        sendJson(res, this.transferErrorStatus(err.code), {
+          error: err.code,
+          message: err.message,
+        });
+        return;
+      }
+      this.logger.error("internal transfer handoff failed", {
+        worldId: targetWorldId,
+        error: describeError(err),
+      });
+      sendJson(res, 500, { error: "internal_error" });
+    }
+  }
+
+  private handleInternalTransferAbort(res: ServerResponse, rawBody: Buffer): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody.toString(UTF8));
+    } catch {
+      sendJson(res, 400, { error: "invalid_payload" });
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: "invalid_payload" });
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+    const worldId = body.worldId;
+    const ticket = body.ticket;
+    if (
+      typeof worldId !== "string" ||
+      worldId.length === 0 ||
+      typeof ticket !== "string" ||
+      ticket.length === 0 ||
+      ticket.length > TRANSFER_TICKET_MAX_LENGTH
+    ) {
+      sendJson(res, 400, { error: "invalid_request" });
+      return;
+    }
+    const host = this.resolveHost(worldId);
+    if (host === undefined) {
+      sendJson(res, 404, { error: "unknown_world" });
+      return;
+    }
+    const aborted = host.server.abortParticipantTransfer(ticket);
+    sendJson(res, 200, { ok: true, aborted });
   }
 
   private recordAudit(input: AuditInput): void {

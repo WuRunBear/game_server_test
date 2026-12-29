@@ -27,7 +27,23 @@ import {
 } from "../persistence/snapshot.js";
 import type { WorldSnapshot, WorldStore } from "../persistence/types.js";
 import { FixedTicker } from "./ticker.js";
+import {
+  TransferError,
+  type ParticipantTransferRequestOptions,
+  type TransferHandoff,
+  type TransferReceipt,
+  type TransferTargetResolver,
+} from "./transfer.js";
 import { WorldServer, type WorldServerOptions } from "./world-server.js";
+
+export interface HostParticipantTransferOptions extends ParticipantTransferRequestOptions {
+  /** Explicit destination handoff; overrides the configured resolver. */
+  handoff?: TransferHandoff;
+  /** WebSocket close code used on the source connection (default 4002). */
+  closeCode?: number;
+  /** WebSocket close reason used on the source connection (default "transferred"). */
+  closeReason?: string;
+}
 
 export interface WorldHostSaveStatus {
   /** Tick of the most recent successful snapshot, or null before any save. */
@@ -120,6 +136,8 @@ export interface WorldHostOptions {
         /** Wall clock source (default Date.now); must return finite ms. */
         now?: () => number;
       };
+  /** Optional cross-world transfer target resolver (local manager or remote shards). */
+  transferResolver?: TransferTargetResolver;
 }
 
 const DEFAULT_MAX_OFFLINE_MS = 86_400_000;
@@ -169,6 +187,7 @@ export class WorldHost {
   private readonly logger: Logger;
   private readonly saveIntervalTicks: number;
   private readonly saveOnStop: boolean;
+  private transferResolver: TransferTargetResolver | undefined;
   private afterStepHook: ((server: WorldServer) => void) | undefined;
   private readonly ticker: FixedTicker;
   private saveCount = 0;
@@ -197,6 +216,7 @@ export class WorldHost {
     this.logger = logger;
     this.saveIntervalTicks = options.saveIntervalTicks ?? 0;
     this.saveOnStop = options.saveOnStop ?? true;
+    this.transferResolver = options.transferResolver;
     this.afterStepHook = options.onAfterStep;
     this.ticker = new FixedTicker({
       tickRate: server.tickRate,
@@ -230,6 +250,9 @@ export class WorldHost {
     }
     if (options.server.audit !== undefined && !isAuditLogLike(options.server.audit)) {
       throw new Error("WorldHost.create: server.audit must be an AuditLog");
+    }
+    if (options.transferResolver !== undefined && typeof options.transferResolver !== "function") {
+      throw new Error("WorldHost.create: transferResolver must be a function when provided");
     }
     const logger = options.logger ?? options.server.logger ?? createLogger("world-host");
     const worldId = options.server.worldId;
@@ -370,6 +393,53 @@ export class WorldHost {
 
   get tickTiming(): TickTimingSummary {
     return this.server.tickTiming;
+  }
+
+  /**
+   * Replace or clear the cross-world transfer target resolver. Used by
+   * `WorldManager` to route to sibling worlds and by the entrypoint for remote
+   * shards.
+   */
+  setTransferResolver(resolver: TransferTargetResolver | undefined): void {
+    if (resolver !== undefined && typeof resolver !== "function") {
+      throw new Error("WorldHost.setTransferResolver: resolver must be a function or undefined");
+    }
+    this.transferResolver = resolver;
+  }
+
+  /**
+   * Request a game-agnostic cross-world transfer of one participant. The
+   * destination is resolved through the configured transfer resolver unless an
+   * explicit `handoff` option is supplied.
+   */
+  async requestParticipantTransfer(
+    participantKey: string,
+    targetWorldId: string,
+    options: HostParticipantTransferOptions = {},
+  ): Promise<TransferReceipt> {
+    if (options === null || typeof options !== "object") {
+      throw new TransferError("invalid_payload", "transfer options must be an object");
+    }
+    let handoff = options.handoff;
+    let resolvedEndpoint: string | undefined;
+    if (handoff === undefined) {
+      const target = this.transferResolver?.(targetWorldId);
+      if (target === undefined) {
+        throw new TransferError(
+          "target_unavailable",
+          `no transfer route configured for target world "${targetWorldId}"`,
+        );
+      }
+      handoff = target.handoff;
+      resolvedEndpoint = target.endpoint;
+    }
+    const endpoint = options.endpoint ?? resolvedEndpoint;
+    return this.server.requestParticipantTransfer(participantKey, targetWorldId, handoff, {
+      ...(options.ttlTicks !== undefined ? { ttlTicks: options.ttlTicks } : {}),
+      ...(endpoint !== undefined ? { endpoint } : {}),
+      ...(options.closeCode !== undefined ? { closeCode: options.closeCode } : {}),
+      ...(options.closeReason !== undefined ? { closeReason: options.closeReason } : {}),
+    });
   }
 
   /**

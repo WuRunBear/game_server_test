@@ -11,7 +11,7 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Multi-participant sessions** — `hello`/`welcome` handshake, guest keys, duplicate-key rejection, entity ownership binding (`ownerKey`), reconnect/resume after restart, `onJoin`/`onLeave` hooks.
 - **Interest management & delta sync** — per-client AOI filtering (same `space`, `viewRadius`), global entities, own entity always visible, `"owner"`-only components, per-entity versioning, first-state `full` + subsequent `upsert`/`remove`/`events`.
 - **Versioned wire protocol v2** — JSON over WebSocket text frames; transport-neutral `WorldServer` core; optional `hello.token` auth hook (`AUTH_TOKEN`), per-command `requestId` + `commandResult` acknowledgements; full spec in [`docs/protocol.md`](docs/protocol.md).
-- **Multi-world hosting** — `WorldManager` runs several `WorldHost`s in one process; `WorldGateway` routes a single WebSocket port by URL path (`/worlds/<worldId>`) with per-world/total connection caps and heartbeat; entrypoint supports `WORLDS="alpha:survival,beta:demo"`.
+- **Multi-world hosting & multi-process sharding** — `WorldManager` runs several `WorldHost`s in one process; `WorldGateway` routes a single WebSocket port by URL path (`/worlds/<worldId>`) with per-world/total connection caps and heartbeat; entrypoint supports `WORLDS="alpha:survival,beta:demo"`. For scale, `pnpm serve:shards` (`scripts/serve-shards.ts`) supervises worker processes partitioned by `WORLDS` + `SHARD_COUNT`/`SHARD_PORTS`, fronts them with `ShardRouter` (path→shard WebSocket proxy, `/health`, 404/502 for unknown/unreachable worlds, restart/backoff supervision) and enables **cross-world participant transfer** with state handoff: one owned entity's persisted components move via one-time hashed TTL ticket (`hello.transferTicket`, source `transfer` event + close `4002`), preserving inventory/position/components across worlds/shards of the same compatible game. Admin endpoint `POST /admin/transfer` and kernel APIs (`WorldServer`/`WorldHost`/`WorldManager.requestParticipantTransfer`). See `docs/design.md` §Sharding and cross-world transfer, `docs/protocol.md` and `docs/deployment.md`.
 - **Persistent accounts** — optional `ACCOUNTS_FILE` enables per-participant accounts (`AccountService`): random bearer tokens stored only as SHA-256 hashes, roles, disable/enable, rotate/delete; tokens resolve to stable `participantKey = account name`; managed via Ops admin endpoints (`/admin/accounts...`).
 - **Generated client SDKs** — single protocol manifest + `scripts/generate-sdk.ts` emits TypeScript (`sdk/ts`), Godot GDScript (`sdk/godot`) and C# protocol helpers (`sdk/csharp`); `pnpm sdk:gen` / `pnpm sdk:check` guard drift. See [`docs/sdk.md`](docs/sdk.md).
 - **AI agent participants (MCP)** — dependency-free stdio MCP server (`agents/mcp-server.ts`) using the TS SDK: AI agents join as real participants with tools `world_status`, `world_observe`, `world_map`, `world_content`, `world_command`, `world_wait` for both Survival Island and the town (town-aware map ASCII/window, content summary, entities/commands). See [`docs/agent-mcp.md`](docs/agent-mcp.md).
@@ -181,6 +181,8 @@ WORLDS="alpha:survival,beta:demo" pnpm start
 
 `WorldManager` composes multiple `WorldHost`s (each with its own game, ticker, sessions, snapshots); `WorldGateway` routes one WebSocket port to the right world by URL path, with `MAX_CONNECTIONS` applied per world and the same heartbeat. Both worlds share one persistence store (file directory or SQLite database, keyed by world id). Programmatic usage keys off `src/server/index.ts`. In multi-world mode `OpsServer` exposes aggregate plus per-world endpoints (`/worlds`, `/worlds/<id>/health`, `/status`, labeled `/metrics`, `/admin/save-all`, `/admin/kick`, `/worlds/<id>/...`); the HTTP ops panels stay on `OPS_PORT`/`OPS_HOST`.
 
+Multi-process sharding: `WORLDS="alpha:survival,beta:survival,gamma:town" SHARD_COUNT=2 pnpm serve:shards` spawns one worker per shard (explicit ports via `SHARD_PORTS` or `SHARD_BASE_PORT`), fronts them with `ShardRouter` on `PORT`/`HOST` (`/` default world, `/worlds/<id>`, `/health`), restarts crashed workers with backoff and graceful SIGTERM flushing. Cross-world transfer (`POST /admin/transfer` or kernel `requestParticipantTransfer`) exports the participant's owned entity + persisted components to the destination (same `gameId`/compatible components), returns a one-time ticket via a `transfer` event and closes the source connection with `4002`; the client reconnects to the target world with `hello.transferTicket`. Tickets are hash-only, TTL-bounded, one-time, and source state is only cleaned up after destination staging succeeds (dedicated doc sections cover failure/rollback semantics). See `docs/deployment.md` for `SHARD_*`/`SHARD_TRANSFER_*` env tables and caveats.
+
 ### Client SDKs
 
 ```bash
@@ -297,7 +299,7 @@ src/core/         World, typed components, spatial hash, logger
 src/game/         GameDefinition / GameContext / SessionInfo contracts
 src/protocol/     Protocol v2 messages, zod inbound validation, manifest
 src/persistence/  Snapshot serialize/validate/restore, memory/file (backups) + SQLite stores
-src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, WorldManager, WorldGateway, OpsServer, auth, accounts
+src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, WorldManager, WorldGateway, ShardRouter, ShardSupervisor, transfer, OpsServer, auth, accounts, RBAC
 games/demo/       Minimal demo game (kernel tests + smallest example)
 games/survival/   Survival Island validation game (code-first TS)
 games/town/       Realistic town validation game: 50 residents + animals, behavior-tree/AI brains, headless lab
@@ -310,7 +312,7 @@ sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
 docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, evolution-trace.md, deployment.md, roadmap.md, screenshots/
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts, serve-shards.ts
 Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
 docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
 .github/          CI workflow (typecheck, tests, build, sdk:check)

@@ -45,6 +45,8 @@ export interface WorldClientOptions {
   url: string;
   participantKey?: string;
   token?: string;
+  /** One-time cross-world transfer ticket; sent in the first hello and then cleared. */
+  transferTicket?: string;
   WebSocket?: WebSocketCtor;
   protocolVersion?: number;
 }
@@ -75,6 +77,7 @@ export class WorldClient {
   private readonly url: string;
   private readonly helloParticipantKey: string | undefined;
   private readonly helloToken: string | undefined;
+  private helloTransferTicket: string | undefined;
   private readonly webSocketCtor: WebSocketCtor | undefined;
   private readonly protocolVersion: number;
 
@@ -100,6 +103,7 @@ export class WorldClient {
     this.url = options.url;
     this.helloParticipantKey = options.participantKey;
     this.helloToken = options.token;
+    this.helloTransferTicket = options.transferTicket;
     this.webSocketCtor = options.WebSocket;
     this.protocolVersion = options.protocolVersion ?? PROTOCOL_VERSION;
   }
@@ -165,13 +169,16 @@ export class WorldClient {
 
     socket.onopen = () => {
       if (this.socket !== socket) return;
+      const transferTicket = this.helloTransferTicket;
       const hello = buildHello({
         protocol: this.protocolVersion,
         ...(this.helloParticipantKey !== undefined ? { participantKey: this.helloParticipantKey } : {}),
         ...(this.helloToken !== undefined ? { token: this.helloToken } : {}),
+        ...(transferTicket !== undefined ? { transferTicket } : {}),
       });
       try {
         socket.send(JSON.stringify(hello));
+        this.helloTransferTicket = undefined;
       } catch (error) {
         this.emit("clientError", toError(error));
         return;

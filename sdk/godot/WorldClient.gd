@@ -25,15 +25,17 @@ var _connecting: bool = false
 var _hello_sent: bool = false
 var _request_counter: int = 0
 var _token: String = ""
+var _transfer_ticket: String = ""
 
 
-func connect_to_world(url: String, participant_key: String = "", token: String = "") -> int:
+func connect_to_world(url: String, participant_key: String = "", token: String = "", transfer_ticket: String = "") -> int:
     if _socket != null:
         close_connection()
         _socket = null
     _reset_state()
     self.participant_key = participant_key
     _token = token
+    _transfer_ticket = transfer_ticket
     _socket = WebSocketPeer.new()
     _connecting = true
     _hello_sent = false
@@ -87,6 +89,7 @@ func _reset_state() -> void:
     session_id = ""
     participant_key = ""
     _token = ""
+    _transfer_ticket = ""
     own_entity_id = -1
     current_tick = 0
     tick_rate = 0
@@ -104,7 +107,9 @@ func _process(_delta: float) -> void:
     if state == WebSocketPeer.STATE_OPEN and not _hello_sent:
         _hello_sent = true
         _connecting = false
-        _send_json(WorldProtocol.build_hello(participant_key, _token))
+        var ticket := _transfer_ticket
+        _transfer_ticket = ""
+        _send_json(WorldProtocol.build_hello(participant_key, _token, ticket))
     # Drain packets in every state: a server may send reject/error and close
     # immediately, and WebSocketPeer can report STATE_CLOSED before the last
     # packet is read. Read buffered packets before emitting connection_closed.

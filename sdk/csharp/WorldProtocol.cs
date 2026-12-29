@@ -28,6 +28,8 @@ namespace PersistentWorld
         public const string RejectAuthError = "auth_error";
         public const string RejectParticipantOnline = "participant_online";
         public const string RejectJoinFailed = "join_failed";
+        public const string RejectTransferInvalid = "transfer_invalid";
+        public const string RejectTransferExpired = "transfer_expired";
 
         public const string ErrorRateLimited = "rate_limited";
         public const string ErrorUnknownCommand = "unknown_command";
@@ -38,13 +40,15 @@ namespace PersistentWorld
         public const int ParticipantKeyMax = 128;
         public const int TokenMin = 1;
         public const int TokenMax = 512;
+        public const int TransferTicketMax = 256;
         public const int CommandNameMax = 64;
         public const int RequestIdMax = 64;
 
         public static string BuildHello(
             string? participantKey = null,
             string? token = null,
-            int protocolVersion = ProtocolVersion)
+            int protocolVersion = ProtocolVersion,
+            string? transferTicket = null)
         {
             var message = new Dictionary<string, object?>
             {
@@ -58,6 +62,10 @@ namespace PersistentWorld
             if (!string.IsNullOrEmpty(token))
             {
                 message["token"] = token;
+            }
+            if (!string.IsNullOrEmpty(transferTicket))
+            {
+                message["transferTicket"] = transferTicket;
             }
             return JsonSerializer.Serialize(message);
         }

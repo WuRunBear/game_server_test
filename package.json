@@ -9,6 +9,7 @@
     "serve:client": "python3 -m http.server 5173 --directory clients/web",
     "serve:town": "python3 -m http.server 5175 --directory clients/town",
     "serve:observer": "tsx scripts/observer-server.ts",
+    "serve:shards": "tsx scripts/serve-shards.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",

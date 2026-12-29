@@ -12,6 +12,8 @@ import { z } from "zod";
 
 export const PROTOCOL_VERSION = 2;
 export const DEFAULT_MAX_MESSAGE_BYTES = 64 * 1024;
+/** Maximum length of hello.transferTicket (one-time cross-world transfer credential). */
+export const TRANSFER_TICKET_MAX_LENGTH = 256;
 
 // ---------------------------------------------------------------------------
 // Client -> server
@@ -31,6 +33,13 @@ export interface HelloMessage {
    * authenticator configured; never logged.
    */
   token?: string;
+  /**
+   * Optional one-time cross-world transfer ticket. When present the server
+   * validates it against its outstanding transfer tickets, binds the session
+   * to the transferred participant identity, and consumes the ticket on a
+   * successful join. Never logged.
+   */
+  transferTicket?: string;
 }
 
 export interface CommandMessage {
@@ -66,12 +75,19 @@ const requestIdSchema = z
   .max(64)
   .regex(/^[^\u0000-\u001f]+$/, "requestId must not contain control characters");
 
+const transferTicketSchema = z
+  .string()
+  .min(1)
+  .max(TRANSFER_TICKET_MAX_LENGTH)
+  .regex(/^[^\u0000-\u001f]+$/, "transferTicket must not contain control characters");
+
 const HelloSchema = z
   .object({
     type: z.literal("hello"),
     protocol: z.number().int(),
     participantKey: participantKeySchema.optional(),
     token: tokenSchema.optional(),
+    transferTicket: transferTicketSchema.optional(),
   })
   .strict();
 

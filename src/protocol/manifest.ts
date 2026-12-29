@@ -8,6 +8,7 @@
 import {
   DEFAULT_MAX_MESSAGE_BYTES,
   PROTOCOL_VERSION,
+  TRANSFER_TICKET_MAX_LENGTH,
   type ClientMessage,
   type ServerMessage,
 } from "./messages.js";
@@ -25,6 +26,9 @@ export const PROTOCOL_MANIFEST = {
     auth_error: "The authentication hook failed or returned an invalid identity.",
     participant_online: "Another active session already uses this participantKey.",
     join_failed: "The server failed to accept the join (for example the game's join hook threw).",
+    transfer_invalid:
+      "hello.transferTicket is unknown, already used, or does not match this world/participant.",
+    transfer_expired: "hello.transferTicket has expired.",
   },
 
   commandErrorCodes: {
@@ -39,6 +43,7 @@ export const PROTOCOL_MANIFEST = {
     participantKeyMax: 128,
     tokenMin: 1,
     tokenMax: 512,
+    transferTicketMax: TRANSFER_TICKET_MAX_LENGTH,
     commandNameMax: 64,
     requestIdMax: 64,
   },

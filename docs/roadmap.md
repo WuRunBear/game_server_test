@@ -72,8 +72,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       atomic temp+fsync+rename swap + backup rotation, async gzip container (~6× smaller),
       snapshot v2 migrations (`v1→v2` framework), crash-recovery tests (full snapshots, not
       per-entity deltas — documented).
-- [ ] **3.4 Multi-process / sharding** — world hosting across processes, cross-world gateway
-      routing, cross-world teleport with state handoff.
+- [x] **3.4 Multi-process / sharding** — `ShardSupervisor`/`scripts/serve-shards.ts` (partitioned
+      `WORLDS`, restart/backoff, graceful shutdown), `ShardRouter` path→shard WS proxy, cross-world
+      transfer with one-time hashed TTL ticket (`hello.transferTicket`, `transfer` event, close
+      `4002`), `POST /admin/transfer`, source cleanup/rollback, in-process + real 2-worker tests.
 - [ ] **3.5 LOD & scale** — region activity levels / dormant simulation for far regions,
       10k-entity soak, long-run stability, load and chaos tests.
 - [ ] **3.6 Protocol & bandwidth** — binary encoding option, AOI/bandwidth optimization,
