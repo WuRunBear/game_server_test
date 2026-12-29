@@ -32,10 +32,12 @@ import { fileURLToPath } from "node:url";
 import {
   Dead,
   DEFAULT_SAMPLE_EVERY_TICKS,
+  Ecology,
   Health,
   HuntCycle,
   ISLET_SPACE,
   JsonlTraceWriter,
+  normalizeEcology,
   RESOURCE_KINDS,
   ResourceNode,
   Season,
@@ -52,6 +54,8 @@ import {
   findIsletSpawnPoint,
   survivalGame,
   traceEcologyFromRaw,
+  type DiseaseOutbreakState,
+  type EcologyMigrationRecord,
   type SeasonName,
   type TraceEcology,
   type TraceEntity,
@@ -190,6 +194,23 @@ export interface DayMetrics {
   boars: number;
   maxWolves: number;
   depletedResources: number;
+  /** Additive ecology-depth fields (weather coupling, migration, disease). */
+  vegetationDefault: number;
+  vegetationIslet: number;
+  weatherModifierDefault: number;
+  weatherModifierIslet: number;
+  migrationEvents: number;
+  migrationTotalIn: number;
+  migrationTotalOut: number;
+  migrationSeason: string | null;
+  migrationLast: EcologyMigrationRecord | null;
+  diseaseOutbreaks: number;
+  diseaseDeaths: number;
+  diseaseRecovered: number;
+  diseaseActiveDefault: boolean;
+  diseaseActiveIslet: boolean;
+  diseasePrevalenceDefault: number;
+  diseasePrevalenceIslet: number;
 }
 
 export interface EvolutionSummary {
@@ -218,6 +239,33 @@ export interface EvolutionSummary {
   };
   healthSample: Array<number | null>;
   daysMetrics: DayMetrics[];
+  /** Additive final ecology-depth summary. */
+  vegetation: {
+    default: number;
+    islet: number;
+  };
+  weatherModifiers: {
+    default: number;
+    islet: number;
+  };
+  migration: {
+    events: number;
+    totalIn: number;
+    totalOut: number;
+    lastSeason: string | null;
+    last: EcologyMigrationRecord | null;
+  };
+  disease: {
+    activeSpaces: number;
+    outbreaks: number;
+    deaths: number;
+    recovered: number;
+    birthsSuppressed: number;
+    prevalence: {
+      default: number;
+      islet: number;
+    };
+  };
   tracePath?: string;
   samples?: number;
 }
@@ -239,6 +287,11 @@ export interface EvolutionRunResult {
   dayMetrics: DayMetrics[];
   samples: number;
   tracePath?: string;
+}
+
+function diseasePrevalence(state: DiseaseOutbreakState | undefined): number {
+  if (!state || !state.active || !(state.population > 0)) return 0;
+  return Number(Math.min(1, state.infected / state.population).toFixed(3));
 }
 
 export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRunResult {
@@ -381,6 +434,7 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
       const weather = world.getComponent(worldEid, Weather);
       const tide = world.getComponent(worldEid, Tide);
       const hunt = world.getComponent(worldEid, HuntCycle);
+      const ecology = normalizeEcology(world.getComponent(worldEid, Ecology));
       const alive = countLivingPlayers();
       let depletedNodes = 0;
       for (const kind of RESOURCE_KINDS) {
@@ -389,6 +443,8 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
           if (node && node.remaining <= 0) depletedNodes += 1;
         }
       }
+      const diseaseDefault = ecology.disease[DEFAULT_SPACE];
+      const diseaseIslet = ecology.disease[ISLET_SPACE];
       const metrics: DayMetrics = {
         day,
         season: season?.name ?? "unknown",
@@ -400,6 +456,24 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
         boars: countAll("boar"),
         maxWolves,
         depletedResources: depletedNodes,
+        vegetationDefault: ecology.spaces[DEFAULT_SPACE]?.vegetation ?? 0,
+        vegetationIslet: ecology.spaces[ISLET_SPACE]?.vegetation ?? 0,
+        weatherModifierDefault: ecology.weather[DEFAULT_SPACE]?.modifier ?? 0,
+        weatherModifierIslet: ecology.weather[ISLET_SPACE]?.modifier ?? 0,
+        migrationEvents: ecology.migration.events,
+        migrationTotalIn: ecology.migration.totalIn,
+        migrationTotalOut: ecology.migration.totalOut,
+        migrationSeason: ecology.migration.last?.season ?? ecology.migration.lastSeason ?? null,
+        migrationLast: ecology.migration.last,
+        diseaseOutbreaks:
+          (diseaseDefault?.outbreaks ?? 0) + (diseaseIslet?.outbreaks ?? 0),
+        diseaseDeaths: (diseaseDefault?.deaths ?? 0) + (diseaseIslet?.deaths ?? 0),
+        diseaseRecovered:
+          (diseaseDefault?.recovered ?? 0) + (diseaseIslet?.recovered ?? 0),
+        diseaseActiveDefault: diseaseDefault?.active === true,
+        diseaseActiveIslet: diseaseIslet?.active === true,
+        diseasePrevalenceDefault: diseasePrevalence(diseaseDefault),
+        diseasePrevalenceIslet: diseasePrevalence(diseaseIslet),
       };
       dayMetrics.push(metrics);
       options.onDay?.(
@@ -421,6 +495,12 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
     const last = dayMetrics[dayMetrics.length - 1];
     const defaultMapPayload = buildMapPayload(DEFAULT_SPACE);
     const isletMapPayload = buildMapPayload(ISLET_SPACE);
+    const finalWorldEid = world.findByKind("world")[0];
+    const finalEcology = normalizeEcology(
+      finalWorldEid !== undefined ? world.getComponent(finalWorldEid, Ecology) : undefined,
+    );
+    const finalDiseaseDefault = finalEcology.disease[DEFAULT_SPACE];
+    const finalDiseaseIslet = finalEcology.disease[ISLET_SPACE];
 
     const summary: EvolutionSummary = {
       days,
@@ -447,6 +527,39 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
         islet: { width: isletMapPayload.width, height: isletMapPayload.height },
       },
       healthSample: playerIds.slice(0, 4).map((eid) => world.getComponent(eid, Health)?.current ?? null),
+      vegetation: {
+        default: finalEcology.spaces[DEFAULT_SPACE]?.vegetation ?? 0,
+        islet: finalEcology.spaces[ISLET_SPACE]?.vegetation ?? 0,
+      },
+      weatherModifiers: {
+        default: finalEcology.weather[DEFAULT_SPACE]?.modifier ?? 0,
+        islet: finalEcology.weather[ISLET_SPACE]?.modifier ?? 0,
+      },
+      migration: {
+        events: finalEcology.migration.events,
+        totalIn: finalEcology.migration.totalIn,
+        totalOut: finalEcology.migration.totalOut,
+        lastSeason:
+          finalEcology.migration.last?.season ?? finalEcology.migration.lastSeason ?? null,
+        last: finalEcology.migration.last,
+      },
+      disease: {
+        activeSpaces:
+          (finalDiseaseDefault?.active === true ? 1 : 0) +
+          (finalDiseaseIslet?.active === true ? 1 : 0),
+        outbreaks:
+          (finalDiseaseDefault?.outbreaks ?? 0) + (finalDiseaseIslet?.outbreaks ?? 0),
+        deaths: (finalDiseaseDefault?.deaths ?? 0) + (finalDiseaseIslet?.deaths ?? 0),
+        recovered:
+          (finalDiseaseDefault?.recovered ?? 0) + (finalDiseaseIslet?.recovered ?? 0),
+        birthsSuppressed:
+          (finalDiseaseDefault?.birthsSuppressed ?? 0) +
+          (finalDiseaseIslet?.birthsSuppressed ?? 0),
+        prevalence: {
+          default: diseasePrevalence(finalDiseaseDefault),
+          islet: diseasePrevalence(finalDiseaseIslet),
+        },
+      },
       ...(recordPath !== undefined ? { tracePath: recordPath, samples: recordedSamples } : {}),
       daysMetrics: dayMetrics,
     };
@@ -489,7 +602,11 @@ function main(): void {
             console.log(
               `Day ${String(metrics.day).padStart(2)} ${String(metrics.season).padEnd(6)} ${String(metrics.weather).padEnd(8)} tide=${String(metrics.tide).padEnd(4)}` +
                 ` players=${metrics.playersAlive} deaths=${metrics.deaths} rabbits=${metrics.rabbits} boars=${metrics.boars}` +
-                ` maxWolves=${metrics.maxWolves} depleted=${metrics.depletedResources}${huntInfo}`,
+                ` maxWolves=${metrics.maxWolves} depleted=${metrics.depletedResources}${huntInfo}` +
+                ` veg=${metrics.vegetationDefault}/${metrics.vegetationIslet}` +
+                ` wxMod=${metrics.weatherModifierDefault}/${metrics.weatherModifierIslet}` +
+                ` mig=${metrics.migrationEvents}` +
+                ` dis=${metrics.diseaseOutbreaks}/${metrics.diseaseDeaths}`,
             );
           },
   });

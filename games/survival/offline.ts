@@ -50,6 +50,7 @@ import {
   applyDailyRabbitsWithEcology,
   ensureEcology,
 } from "./ecology.js";
+import { applyDailyWildlifeDynamics } from "./wildlife-dynamics.js";
 import { spoilSlotsAt } from "./inventory.js";
 import { applyOfflineNightSurvival } from "./progression.js";
 import {
@@ -298,7 +299,9 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   const firstDay = Math.floor(firstTick / DAY_LENGTH_TICKS) + 1;
   const finalDay = day;
   for (let d = firstDay; d <= finalDay; d += 1) {
+    let dailyRolled = false;
     if (hunt.lastDay !== d) {
+      dailyRolled = true;
       hunt.lastDay = d;
       huntChanged = true;
       // Mirror clockSystem order exactly: vegetation/grazing/starvation, then
@@ -309,11 +312,16 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
       }
     }
     if (hunt.lastBoarDay !== d) {
+      dailyRolled = true;
       hunt.lastBoarDay = d;
       huntChanged = true;
       for (const space of SPACE_IDS) {
         applyDailyBoarsWithEcology(world, worldEid, d, space);
       }
+    }
+    if (dailyRolled) {
+      // Migration + disease phase for day d (events discarded offline).
+      applyDailyWildlifeDynamics(world, worldEid, d);
     }
     // No early stop: vegetation/regrowth and starvation can still change state
     // even while every space is at both population caps.

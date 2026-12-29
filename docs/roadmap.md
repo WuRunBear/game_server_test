@@ -104,8 +104,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 - [x] **6.1 Quests, achievements & factions** — code-first quest chains (`quest` command,
       5 quests), 12 achievements, 2 factions with reputation + daily supply perk; persisted
       per participant, offline-aware, events (`quest*`, `achievement`, `reputation`, `faction`).
-- [ ] **6.2 Living ecology depth** — weather effects on vegetation, animal migration,
-      disease/epidemic events with offline parity and trace metrics.
+- [x] **6.2 Living ecology depth** — weather modifiers on vegetation (`Ecology.weather`),
+      scarcity-driven bounded herd migration between island/islet (`migration` events),
+      deterministic wildlife disease outbreaks (`disease` events, immunity, birth suppression),
+      exact online/offline parity, additive trace/day metrics; 60-day labs measured.
 
 ## Execution order
 

@@ -12,7 +12,9 @@ fuel-burning campfires, farming/crops, mining/smithing tiers and healing herbs,
 item durability and food spoilage, simple
 AI/combat, predator/prey interactions, passive wildlife (rabbits), seasonal
 population growth with per-space caps, closed-loop vegetation/herbivore ecology
-(per-space vegetation pool, grazing, birth suppression, starvation), crafting/building,
+(per-space vegetation pool, grazing, birth suppression, starvation), deterministic
+weather–vegetation coupling, resource-triggered herd migration between spaces,
+population-level wildlife disease/epidemics, crafting/building,
 barter trading with a trader NPC, death/respawn, corpse looting, snapshot
 save/restore, reconnect/resume and closed-form offline evolution, code-first
 quests/achievements/factions progression, plus a machine-readable command
@@ -221,7 +223,7 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `Portal` | `{ targetSpace: string; targetX: number; targetY: number }` | `true` | `true` |
 | `Trader` | `{ name: string }` | `true` | `true` |
 | `HuntCycle` | `{ lastNightDay: number; lastDay: number; lastBoarDay: number }` | `false` | `true` |
-| `Ecology` | `{ spaces: Record<space, { vegetation: number; starvationDeaths: number; birthsSuppressed: number }> }` (all `SPACE_IDS`) | `true` | `true` |
+| `Ecology` | `{ spaces: Record<space, { vegetation: number; starvationDeaths: number; birthsSuppressed: number }>; weather: Record<space, { kind: WeatherKind; modifier: number }>; migration: { lastDay, lastSeason, totalIn, totalOut, events, bySpace: Record<space, { in, out, lastSeason }>, last: MigrationRecord \| null }; disease: Record<space, { active, kind, infected, peakInfected, population, startedDay, endedDay, outbreaks, deaths, recovered, birthsSuppressed, immunityDays, lastDay }> }` (all `SPACE_IDS`; `weather`/`migration`/`disease` optional in legacy snapshots and normalized by `ensureEcology`) | `true` | `true` |
 | `Intent` | `{ dx: number; dy: number }` | `false` | `false` |
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
 | `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number; portalReadyTick: number; fishReadyTick: number }` | `false` | `false` |
@@ -901,20 +903,36 @@ trader is not duplicated).
   `ECOLOGY_INITIAL_VEGETATION_RATIO = 0.85`,
   `ECOLOGY_SEASON_GROWTH_RATIO = { spring: 0.20, summer: 0.14, autumn: 0.04,
   winter: -0.04 }` (fraction of capacity added on that day's transition;
-  negative means decline), `ECOLOGY_RABBIT_GRAZE = 0.25`,
+  negative means decline), `ECOLOGY_WEATHER_GROWTH_RATIO = { clear: 0,
+  overcast: -0.01, rain: 0.04, storm: 0.07 }` (additive growth-ratio modifier
+  applied on top of the seasonal ratio), `ECOLOGY_RABBIT_GRAZE = 0.25`,
   `ECOLOGY_BOAR_GRAZE = 0.9` (vegetation units consumed per living animal per
   day), `ECOLOGY_BIRTH_SCARCITY_RATIO = 0.30`,
   `ECOLOGY_FLOOR_SCARCITY_RATIO = 0.15`,
   `ECOLOGY_MAX_STARVATION_PER_DAY = 2` (base per space/day, scaled with
-  `scaleCount(base, areaScale)`). Weather does not directly modulate
-  vegetation: regrowth is season-only (`seasonForDay(day)`) and deterministic.
+  `scaleCount(base, areaScale)`).
+- Weather–vegetation coupling: daily vegetation growth for day `D` uses
+  `effectiveRatio = ECOLOGY_SEASON_GROWTH_RATIO[seasonForDay(D)] +
+  ECOLOGY_WEATHER_GROWTH_RATIO[ecologyWeatherForDay(D)]`, where
+  `ecologyWeatherForDay(D) = weatherForTick((D - 1) * 1200)` (the weather kind
+  at that day boundary; pure and identical online/offline). Patchy sun/clear is
+  neutral, overcast adds slight shade stress, rain/storm add a moisture bonus
+  that also softens winter decline (e.g. winter storm: `-0.04 + 0.07 = +0.03`
+  capacity; summer rain: `0.14 + 0.04 = 0.18`). `seasonalVegetationGrowth(space,
+  season, weather = "clear")`, `stepVegetation({ ..., weather? })` and
+  `applyDailyEcologyForDay(world, eid, day, weatherOverride?)` extend the
+  existing formulas; `weatherGrowthModifier(kind)` returns the additive delta.
+  After each daily step `Ecology.weather[space]` is updated to
+  `{ kind, modifier }` (persisted/replicated); fresh worlds start at
+  `{ kind: "clear", modifier: 0 }`. Weather does not change crop growth or
+  thirst/cold rules (those remain season-only / separately weather-scaled).
 - Daily order at the transition to day `D` (same in online `clockSystem` when
   `HuntCycle.lastDay !== D` and offline `advanceSurvivalOffline` for each
   crossed day `D`; per space in `SPACE_IDS` order):
   1. Read living rabbits and boars in the space (`Health.current > 0`); wolves
      do not graze. Counts are taken before any births/starvation removals.
-  2. Regrow: `available = clamp(round3(vegetation + capacity *
-     growthRatio[season]), 0, capacity)`.
+  2. Regrow: `available = clamp(round3(vegetation + capacity * (seasonRatio +
+     weatherModifier)), 0, capacity)`.
   3. Graze: `demand = round3(rabbits * 0.25 + boars * 0.9)`. If
      `demand <= available`, `vegetation = round3(available - demand)` and
      `deficit = 0`; otherwise `vegetation = 0` and
@@ -926,46 +944,193 @@ trader is not duplicated).
      proportionally to each species' grazing demand (largest-remainder
      rounding, ties to rabbits), never exceeding living counts. Within each
      species, remove the lowest `Health.current` first, ties ascending entity
-     id (`world.destroyEntity`). `starvationDeaths` increases by the number
-     actually removed; online emits one event per affected species
+     id (`world.removeWeakestLivingSpecies` / `world.destroyEntity`).
+     `starvationDeaths` increases by the number actually removed; online emits
+     one event per affected species
      `starvation { day, space, kind: "rabbit" | "boar", count, vegetation }`
      (`ctx.emitAll`), while offline performs the identical removals with no
      events.
   5. Write `Ecology.spaces[space] = { vegetation, starvationDeaths,
-     birthsSuppressed }` (`vegetation` rounded to 3 decimals).
+     birthsSuppressed }` (`vegetation` rounded to 3 decimals) and
+     `Ecology.weather[space] = { kind, modifier }`.
   6. Rabbit daily update for day `D` (same day): floor refill toward
      `rabbitMinPerDay(space)` is skipped when `vegetation / capacity < 0.15`
      (severe scarcity); seasonal births toward `rabbitCap(space)` are skipped
-     when `vegetation / capacity < 0.30`. Skipped floor animals and skipped
-     seasonal room are added to `birthsSuppressed`. When allowed, the existing
+     when `vegetation / capacity < 0.30`, and multiplied by `(1 -
+     ECOLOGY_DISEASE_FERTILITY_REDUCTION)` while that species has an active
+     outbreak in the space. Skipped floor animals and skipped seasonal room
+     are added to `birthsSuppressed`; disease-reduced births are added to
+     `Ecology.disease[space].birthsSuppressed`. When allowed, the existing
      deterministic spawn planners create rabbits and `rabbits-returned` is
      emitted per space only when `spawned > 0`.
   7. Boar daily update for day `D` (`HuntCycle.lastBoarDay !== D`) uses the
-     same two thresholds; floor refill is still capped at `BOAR_DAILY_SPAWN`
-     per day/space and `boars-returned` is unchanged.
+     same two thresholds and disease fertility reduction; floor refill is
+     still capped at `BOAR_DAILY_SPAWN` per day/space and `boars-returned` is
+     unchanged.
+  8. Migration + disease daily dynamics for day `D` run once after the boar
+     update (both online `clockSystem` and offline day loop, events emitted
+     online only): resource-triggered cross-space herd migration first, then
+     per-space disease progression (detailed below). Both phases are guarded
+     by persisted day markers (`Ecology.migration.lastDay` and
+     `Ecology.disease[space].lastDay`), so same-day restores never duplicate
+     and lagging snapshots catch up deterministically.
 - Vegetation is always a finite number clamped to `0..capacity`; all state is
   plain JSON, deterministic, closed-form/day-stepped and invariant across
   world scales (counts and capacity both scale with area). Helpers exported via
-  `ecology.ts`/game index: `ecologyAreaScale`, `ecologyCapacity`,
-  `ecologyInitialVegetation`, `initialEcology`, `normalizeEcology`,
-  `ensureEcology`, `grazingDemand`, `seasonalVegetationGrowth`,
-  `vegetationRatio`, `stepVegetation`, `applyDailyEcologyForDay`,
-  `applyDailyRabbitsWithEcology`, `applyDailyBoarsWithEcology`.
+  `ecology.ts`/`wildlife-dynamics.ts`/game index: `ecologyAreaScale`,
+  `ecologyCapacity`, `ecologyInitialVegetation`, `initialEcology`,
+  `normalizeEcology`, `ensureEcology`, `weatherGrowthModifier`,
+  `ecologyWeatherForDay`, `grazingDemand`, `seasonalVegetationGrowth`,
+  `vegetationRatio`, `stepVegetation`, `removeWeakestLivingSpecies`,
+  `applyDailyEcologyForDay`, `applyDailyRabbitsWithEcology`,
+  `applyDailyBoarsWithEcology`, `diseaseOutbreakProbability`,
+  `diseaseOutbreakRoll`, `applyDailyWildlifeDynamics`.
+- Herd migration (`wildlife-dynamics.ts`): triggered once per day when a
+  source space's vegetation ratio is `<= ECOLOGY_MIGRATION_SOURCE_RATIO
+  (0.35)`, the other space's ratio is `>= ECOLOGY_MIGRATION_DEST_RATIO (0.55)`,
+  and the gradient is `>= ECOLOGY_MIGRATION_MIN_GRADIENT (0.20)`. For each
+  species (`rabbit`, `boar` in that order) and each ordered space pair in
+  `SPACE_IDS` order: only surplus above the source daily floor
+  (`rabbitMinPerDay`/`boarMinPerDay`) may leave, at most
+  `scaleCount(ECOLOGY_MIGRATION_MAX_PER_DAY = 2, areaScale)` per species per
+  trigger, and only while the destination is below its bounded herd ceiling
+  `cap + max(1, round(cap * ECOLOGY_MIGRATION_OVER_CAP_RATIO (0.20)))`.
+  Deterministic living source entities (ascending entity id) are moved to
+  deterministic landing tiles near the destination space's portal (or spawn
+  center if no portal): grass/forest walkable, non-floodable, safe from tide at
+  player radius, at least `1.0` tile from every existing transformed entity in
+  the destination (resources, buildings, walls, portals, players, animals),
+  nearest-first then y/x order with full-map fallback. Movement uses
+  `world.updateTransform(eid, { x, y, space })` (same spatial/AOI transition
+  path as portal travel, so old-space visibility removes and new-space adds
+  through normal sync) and re-anchors `EnemyBrain` home/target at the landing
+  tile. Each species move emits `migration` (`ctx.emitAll`) and updates
+  persisted `Ecology.migration` (`lastDay`, `lastSeason`, `totalIn`,
+  `totalOut`, `events`, `bySpace[from/to]`, `last`); offline runs identical
+  moves with no events. Because migration may lift a destination above its
+  birth cap by at most the 20% herd ceiling (bounded, never unbounded growth),
+  births for that species simply stop until population falls back below cap.
+- Wildlife disease (`wildlife-dynamics.ts`): each space has a persisted
+  population-level outbreak state in `Ecology.disease[space]`
+  (`active`, `kind: "rabbit" | "boar" | null`, `infected`, `peakInfected`,
+  `population`, `startedDay`, `endedDay`, `outbreaks`, `deaths`, `recovered`,
+  `birthsSuppressed`, `immunityDays`, `lastDay`). Tuning (`content.ts`):
+  `ECOLOGY_DISEASE_BASE_OUTBREAK_CHANCE = 0.08`, rain bonus `0.06`, storm
+  bonus `0.10`, autumn bonus `0.03`, winter bonus `0.05`,
+  `ECOLOGY_DISEASE_OUTBREAK_SEED = 143` (chosen so no outbreak roll triggers
+  on days 2..12), `ECOLOGY_DISEASE_SPECIES_SEED = 0x5f356495`,
+  `ECOLOGY_DISEASE_INITIAL_PREVALENCE = 0.25`,
+  `ECOLOGY_DISEASE_TRANSMISSION_RATE = 0.30`,
+  `ECOLOGY_DISEASE_RECOVERY_RATE = 0.28`,
+  `ECOLOGY_DISEASE_MORTALITY_RATE = 0.10`,
+  `ECOLOGY_DISEASE_MAX_DEATHS_PER_DAY = 2` (area-scaled),
+  `ECOLOGY_DISEASE_MIN_SPECIES_FLOOR = 2`,
+  `ECOLOGY_DISEASE_MIN_POPULATION = 3`,
+  `ECOLOGY_DISEASE_MAX_DURATION_DAYS = 8`,
+  `ECOLOGY_DISEASE_IMMUNITY_DAYS = 6`,
+  `ECOLOGY_DISEASE_FERTILITY_REDUCTION = 0.5`. When inactive and
+  `immunityDays === 0`, the daily outbreak probability from that day's
+  weather/season is compared to `diseaseOutbreakRoll(day, space) =
+  hash32(day, spaceIndex, 143) / 2^32`; eligible species need at least 3 living
+  animals, species selection is a deterministic hash bit, and initial infected
+  is `clamp(round(living * 0.25), 1, living - 2)`. Active outbreaks: daily new
+  infections `min(susceptible, ceil(infected * 0.30))`, deaths
+  `ceil(infected * 0.10)` capped by area-scaled daily cap, remaining living
+  above floor 2, and infected pool (actual removals use lowest-health then
+  ascending entity id), recovery `max(1, ceil(remainingInfected * 0.28))`,
+  then `infectedNext = remaining - recovered`. An outbreak ends when
+  `infectedNext <= 0`, living `<= 2`, or duration reaches 8 days; ending clears
+  `infected`/`active`, records `endedDay`, grants `immunityDays = 6` (decremented
+  on inactive days), and emits `ended`. Active outbreaks also reduce that
+  species' seasonal births by 50% in that space (recorded in
+  `disease.birthsSuppressed`). Online emits bounded `disease` events per
+  space/day: one `outbreak`, an optional daily `recovered` when any recover,
+  and one `ended`; offline performs identical state/entity mutations with no
+  events. Deaths never reduce a species below floor 2 due to disease and
+  outbreaks never start below population 3.
+- Individual `Ecology` sub-objects stay plain JSON and backward-compatible:
+  per-space `spaces[space]` keeps exactly the original three counters; fresh
+  worlds initialize `weather` clear/0, `migration` at `lastDay: 1` with zero
+  counters/`last: null`, and `disease` at inactive zero state. Legacy snapshots
+  missing the depth fields are normalized deterministically by `ensureEcology`.
 - Short-run compatibility: through day 12 a default world with near-cap
-  populations keeps the original season-only counts/events; default reaches 18
-  rabbits / 10 boars and islet 9 / 5 by day 12 with no starvation and zero
-  `birthsSuppressed` (default vegetation `54.55` at day 12). Measured long-run
-  day-transition evolution (`SURVIVAL_WORLD_SCALE=1`, 60 days): default
-  vegetation peaks at `92.1` (day 2), falls through autumn/winter to `0`
-  (day 22), starvation starts day 22 (`starvationDeaths` 14 total: 7 rabbits +
-  7 boars; `birthsSuppressed` 54 by day 60), default population dips from
-  18/10 to 15/7, then spring/summer regrowth lifts vegetation to `32.4` by day
-  36 and births resume (days 36, 44, 52, ...), stabilizing around 17 rabbits /
-  6 boars; islet stays below carrying capacity with seasonal vegetation
-  `66.25..97.2` and no starvation. At `SURVIVAL_WORLD_SCALE=2` over the same
-  60 days default vegetation scales exactly (`368.4` at day 2, `0` at day 22),
-  with `starvationDeaths` 56 (24 rabbits + 32 boars) and `birthsSuppressed`
-  187; islet vegetation swings `265..388.8` with no starvation.
+  populations keeps the original season-only counts/events (disease salt yields
+  no outbreak rolls and vegetation stays above migration thresholds); default
+  reaches 18 rabbits / 10 boars and islet 9 / 5 by day 12 with no starvation,
+  zero `birthsSuppressed`, no migration and no disease (default vegetation
+  `68.55` at day 12 with weather bonuses; scale 2 `274.2`). Measured 60-day
+  closed-loop evolution (`SURVIVAL_WORLD_SCALE=1`, day transitions only):
+  default vegetation peaks at `92.1` (day 2), hits `0` from day 24, starvation
+  starts day 24 (`starvationDeaths` 10 total; `birthsSuppressed` 35), default
+  ends at 18 rabbits / 10 boars with vegetation `56.15`; islet vegetation
+  swings `65.25..97.2` with no starvation and ends at 10 rabbits / 6 boars
+  (temporary herd-ceiling over-cap from migration); 4 migration events move 5
+  animals default→islet (days 15, 25, 26), 4 disease outbreaks occur (days 13,
+  23, 51, 59; 10 disease deaths, 11 recovered, 3 births suppressed) and day 60
+  ends with an active islet rabbit outbreak (2/10 infected). At scale 2
+  (capacity 400): default vegetation `274.2` day 12, `0` day 24, final `209.5`;
+  starvation deaths `32`, births suppressed `126`; islet vegetation
+  `246.25..388.8`, final `367.65`; 8 migration events move 17 animals
+  default→islet; 4 outbreaks cause 28 deaths, 59 recoveries and 20 suppressed
+  births; default/islet end at 72/39 and 41/24 animals. Online vs offline
+  60-day closed-loop advancement is byte-identical for normalized `Ecology`,
+  `HuntCycle` and all rabbit/boar entity ids/transforms at both scales.
+  (Earlier season-only baseline numbers are superseded by these weather-coupled
+  results; `weather`/`migration`/`disease` fields are additive to
+  `Ecology`.)
+
+#### Ecology depth metrics, traces and measured lab runs
+
+- `scripts/world-evolution-sim.ts` extends `DayMetrics` additively with
+  `vegetationDefault`, `vegetationIslet`, `weatherModifierDefault`,
+  `weatherModifierIslet`, `migrationEvents`, `migrationTotalIn`,
+  `migrationTotalOut`, `migrationSeason`, `migrationLast`,
+  `diseaseOutbreaks`, `diseaseDeaths`, `diseaseRecovered`,
+  `diseaseActiveDefault`, `diseaseActiveIslet`, `diseasePrevalenceDefault`,
+  `diseasePrevalenceIslet`; existing day fields keep their names/meaning. The
+  final summary adds `vegetation`, `weatherModifiers`, `migration` and
+  `disease` objects (cumulative totals/last migration/prevalence), and the
+  per-day CLI line appends `veg=`, `wxMod=`, `mig=` and `dis=` diagnostics.
+  Existing `--json` fields remain compatible; `--record` samples from
+  `buildTraceSample` add optional per-space `ecology` fields when non-default:
+  `weatherModifier` + `weather`, `migrationIn`/`migrationOut`/
+  `migrationSeason`, and (`diseaseActive`, `diseaseKind`, `diseaseInfected`,
+  `diseasePrevalence`, `diseaseOutbreaks`, `diseaseDeaths`,
+  `diseaseRecovered`, `diseaseBirthsSuppressed` once a space has disease
+  activity). Default/neutral values are omitted, so fresh legacy samples keep
+  exactly the original four per-space fields (`vegetation`, `capacity`,
+  `starvationDeaths`, `birthsSuppressed`); `traceEcologyFromRaw` still returns
+  that legacy shape and the observer ignores unknown additive fields.
+- Measured 60-day headless lab (`pnpm sim:world --days 60 --players 8
+  --json`, Node 22): default scale — `0.401 ms/tick`, `28.9 s`, `184` total
+  entities, snapshot `1 ms` / `30,757` bytes; final vegetation default
+  `77.1` / islet `91.95` (day-end ranges default `4.05..92.1`, islet
+  `61.25..97.45`), final rabbits `21` / boars `14` (max sampled `29`/`16`,
+  `maxWolves 4`), final weather modifier rain `+0.04`, migration `3` events /
+  `4` animals moved (last day 31 winter boar 1 default→islet), disease `4`
+  outbreaks / `9` deaths / `9` recovered / `3` births suppressed (day 60 ends
+  with active islet rabbit outbreak, prevalence `0.111`). At
+  `SURVIVAL_WORLD_SCALE=2` — `0.745 ms/tick`, `53.7 s`, `718` entities,
+  snapshot `1 ms` / `106,874` bytes; final vegetation default `346.55` /
+  islet `373.5` (ranges `156..370.85` / `268..390.7`), final rabbits `107` /
+  boars `51` (max sampled `108`/`54`, `maxWolves 8`), final weather modifier
+  `+0.04`, migration `0` events in this hunted run (vegetation stayed above the
+  `0.35` scarcity trigger; closed-loop scale 2 does migrate 8 events / 17
+  animals), disease `4` outbreaks / `27` deaths / `56` recovered / `22`
+  suppressed births (active islet prevalence `0.171`).
+- Measured 60-day closed-loop online/offline parity (day transitions only,
+  no players): default — normalized `Ecology` and `HuntCycle` plus every
+  rabbit/boar entity id/transform are exactly equal; offline advance takes
+  `~18.6 ms` (`offlineMs`), final default vegetation `56.15` with 18 rabbits /
+  10 boars, islet `91.85` with 10 rabbits / 6 boars, 10 starvation deaths / 35
+  suppressed births, migration 4 events / 5 animals, disease 4 outbreaks (10
+  deaths / 11 recovered / 3 births suppressed). Scale 2 — exact parity too,
+  offline advance `~71.7 ms`, capacity 400, final default vegetation `209.5`
+  with 72 rabbits / 39 boars, islet `367.65` with 41 rabbits / 24 boars,
+  starvation 32 / suppressed 126, migration 8 events / 17 animals, disease 4
+  outbreaks (28 deaths / 59 recovered / 20 suppressed births). All measured
+  numbers exclude wall-clock-free simulation overhead aside from `msPerTick`
+  and offline durations, which are diagnostic.
 
 ### Day/night, wolves, boars and rabbits
 
@@ -1475,14 +1640,26 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
    per space with seed = day + space, away from surviving living
    players/entities in that space at the end tick, avoiding
    portals/spawns/floodable tiles); update global `HuntCycle.lastDay` and
-   `lastBoarDay`. The loop is bounded by the number of crossed days (24h
+   `lastBoarDay`. For each processed day it then calls the same
+   `applyDailyWildlifeDynamics(world, worldEid, d)` phase used online:
+   resource-triggered cross-space herd migration (same vegetation thresholds,
+   bounded counts, landing planner, `world.updateTransform` space changes,
+   `EnemyBrain` re-anchoring) and per-space disease progression (same seeded
+   outbreak roll, transmission, bounded deaths, recovery, immunity and
+   `birthsSuppressed` updates), with returned migration/disease events ignored.
+   Persisted `Ecology.migration.lastDay` and `Ecology.disease[space].lastDay`
+   ensure restored snapshots do not replay or skip a day's phase. Weather for
+   each crossed day's vegetation step is the same pure
+   `ecologyWeatherForDay(d)` schedule and updates `Ecology.weather[space]`.
+   The loop is bounded by the number of crossed days (24h
    offline cap default = at most 1440 days) and has **no early-stop
    optimization**: vegetation regrowth/grazing and starvation can still change
    `Ecology` and populations even at population caps, so every crossed day runs
    the same daily transition as online. Offline emits no
-   `starvation`/`rabbits-returned`/`boars-returned` events; counts,
-   `Ecology` state, starvation removals and deterministic spawn positions/ids
-   match online day transitions.
+   `starvation`/`rabbits-returned`/`boars-returned`/`migration`/`disease`
+   events; counts, `Ecology` state, weather/migration/disease state, removals,
+   moved entity spaces/transforms and deterministic spawn positions/ids match
+   online day transitions.
 4. **Final wolves state**: if `toTick` is night and
    `HuntCycle.lastNightDay !== finalDay`, replace any old wolves and spawn 2
    deterministic wolves per occupied space (spaces with at least one living
@@ -1494,7 +1671,8 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
 
 Ordering is clock/season/weather/tide → resources/crops/campfires/spoilage/
 corpses/dead respawn (with offline progression night survival evaluated before
-dead respawn) → day transitions/ecology+wildlife → final wolves. The hook uses
+dead respawn) → day transitions/ecology+wildlife (weather-coupled vegetation,
+starvation, rabbits, boars, migration, disease) → final wolves. The hook uses
 only game modules/constants (no closure state, no wall clock, no `Math.random`).
 
 ## Commands summary (client → server `command` name/payload)
@@ -1546,6 +1724,8 @@ descriptions and payload field hints, is advertised machine-readably in the
 | `rabbits-returned` | all | `{ day, spawned, space: "default" \| "islet" }` (`spawned` = floor replenishment + seasonal births) |
 | `boars-returned` | all | `{ day, spawned, space: "default" \| "islet" }` (`spawned` = floor replenishment + seasonal births) |
 | `starvation` | all | `{ day, space: "default" \| "islet", kind: "rabbit" \| "boar", count, vegetation }` (daily vegetation scarcity; one per affected species/space) |
+| `migration` | all | `{ day, season, kind: "rabbit" \| "boar", count, fromSpace: "default" \| "islet", toSpace: "default" \| "islet", reason: "scarcity" }` (bounded herd movement, at most `ECOLOGY_MIGRATION_MAX_PER_DAY` per species/trigger) |
+| `disease` | all | `{ day, space, phase: "outbreak" \| "recovered" \| "ended", kind: "rabbit" \| "boar", infected, prevalence, population?, count?, deaths?, recovered?, durationDays? }` (`outbreak` carries `population`; daily `recovered` carries `count`; `ended` carries `deaths`, `recovered`, `durationDays`) |
 | `planted` | all | `{ entityId, by, x, y }` |
 | `crop-ripe` | all | `{ entityId }` |
 | `stored` | all | `{ by, entityId, itemId, count }` (player → chest) |
@@ -1571,9 +1751,13 @@ descriptions and payload field hints, is advertised machine-readably in the
    (`rabbits-returned` with `space`, vegetation-threshold suppressed) and
    per-space daily boar replenishment/births (`boars-returned` with `space`,
    vegetation-threshold suppressed), including seasonal births up to per-space
-   caps; per-occupied-space night wolf spawn (once per night, sets global
-   `lastNightDay`) / day wolf despawn across all spaces. On a day rollover
-   (`HuntCycle.lastDay !== day`, `day >= 2`) it also runs
+   caps; then daily ecology depth (`applyDailyWildlifeDynamics`: bounded
+   scarcity-triggered herd `migration` events default↔islet on safe landing
+   tiles, followed by per-space disease `outbreak`/`recovered`/`ended`
+   progression and fertility suppression; persisted day markers prevent
+   same-day replay); per-occupied-space night wolf spawn (once per night, sets
+   global `lastNightDay`) / day wolf despawn across all spaces. On a day
+   rollover (`HuntCycle.lastDay !== day`, `day >= 2`) it also runs
    `recordNightSurvival`: living players advance active `survive_night` quest
    objectives and unlock `first_night_survived` (actor-scoped events).
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
@@ -1773,6 +1957,38 @@ Commands are drained by the kernel before systems run each tick.
   suppresses seasonal births while allowing floor refill, severe scarcity
   suppresses floor refill and increments `birthsSuppressed`; pure helpers
   `grazingDemand`/`stepVegetation`/`ecologyCapacity` scale-checked.
+- Ecology depth — weather coupling, migration, disease and metrics
+  (`tests/survival/ecology-depth.test.ts`, 13 tests):
+  weather modifier constants/pure helpers (`weatherGrowthModifier`,
+  `ecologyWeatherForDay`, `seasonalVegetationGrowth`, `stepVegetation`
+  clear/overcast/rain/storm ordering and neutral default), daily
+  `Ecology.weather` updates (day 3 rain `+0.04` -> 68 vs clear 64; day 8 winter
+  storm `+0.07` -> 43 from 40) and online/offline day-8 equality; migration
+  trigger from scarce source to lush destination, bounded counts/events and
+  destination herd ceiling, source floor preserved, deterministic moved entity
+  ids/transforms, landing tiles walkable/non-floodable/tide-safe/grass-or-forest
+  within landing radius and >=1.0 from pre-existing entities including a wall,
+  fresh `EnemyBrain` homes, persisted `Ecology.migration` counters/bySpace/last,
+  same-day no-op, snapshot restore round-trip without replay, bounded online
+  `migration` events and offline parity, destination-ceiling/source-floor
+  no-move cases; disease salt has no outbreak rolls days 2..12, day 13 default
+  deterministic outbreak event/state, active-outbreak transmission (peak >
+  initial), recoveries, bounded deaths capped at species floor 2, ended event
+  and immunity, duplicate-run determinism, 50% fertility reduction with
+  `disease.birthsSuppressed`, snapshot restore mid-outbreak continuation
+  equality; 120-day deterministic bounded sim (populations never extinct and
+  within migration herd ceilings, vegetation within capacity, weather
+  modifiers all seen, migration/disease events bounded, snapshot
+  serializable); 60-day online/offline deep parity (identical normalized
+  `Ecology`, `HuntCycle`, rabbit/boar ids/transforms with real migrations and
+  outbreaks); additive trace sample fields (`weatherModifier`/`weather`,
+  `migrationIn`/`Out`/`Season`, disease active/kind/infected/prevalence/
+  outbreaks/deaths/recovered/birthsSuppressed; legacy fresh samples keep the
+  original 4 per-space fields and `traceEcologyFromRaw` stays legacy-exact)
+  and `runEvolutionSim` daily/summary additive metrics.
+  The survival suite now has 21 test files / 239 tests (226 existing + 13 new);
+  all pass alongside `typecheck`, `build`, trace/offline-advance/stability and
+  persistence-policy suites.
 - Quests, achievements and factions (`tests/survival/quests-achievements-factions.test.ts`):
   content payload quests/achievements/factions/commands/fresh copies, component
   policies and spawn defaults, legacy normalization, quest status/accept/locked

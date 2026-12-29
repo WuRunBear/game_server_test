@@ -943,8 +943,10 @@ export const ISLET_BOAR_CAP = scaleCount(5, ISLET_AREA_SCALE);
 
 // Closed-loop vegetation ecology tuning. Capacity/regrowth scale with each
 // space's area; herbivore demand comes from live counts (already area-scaled),
-// so demand/capacity ratios stay invariant across world scales. Weather does
-// not directly modulate vegetation (season-only model, deterministic).
+// so demand/capacity ratios stay invariant across world scales. Weather adds a
+// deterministic additive fraction of capacity on top of the seasonal growth
+// ratio (clear = neutral, overcast = slight shade stress, rain/storm = moisture
+// bonus that also softens winter decline).
 export const ECOLOGY_CAPACITY_PER_AREA = 100;
 export const ECOLOGY_INITIAL_VEGETATION_RATIO = 0.85;
 export const ECOLOGY_SEASON_GROWTH_RATIO: Readonly<Record<SeasonName, number>> = {
@@ -952,6 +954,13 @@ export const ECOLOGY_SEASON_GROWTH_RATIO: Readonly<Record<SeasonName, number>> =
   summer: 0.14,
   autumn: 0.04,
   winter: -0.04,
+};
+/** Additive daily vegetation growth-ratio modifier by weather kind. */
+export const ECOLOGY_WEATHER_GROWTH_RATIO: Readonly<Record<WeatherKind, number>> = {
+  clear: 0,
+  overcast: -0.01,
+  rain: 0.04,
+  storm: 0.07,
 };
 export const ECOLOGY_RABBIT_GRAZE = 0.25;
 export const ECOLOGY_BOAR_GRAZE = 0.9;
@@ -961,6 +970,39 @@ export const ECOLOGY_BIRTH_SCARCITY_RATIO = 0.3;
 export const ECOLOGY_FLOOR_SCARCITY_RATIO = 0.15;
 /** Base per-day starvation cap per space (scaled by area, minimum 1). */
 export const ECOLOGY_MAX_STARVATION_PER_DAY = 2;
+
+// Resource-triggered herd migration between spaces (bounded per trigger/day).
+export const ECOLOGY_MIGRATION_SOURCE_RATIO = 0.35;
+export const ECOLOGY_MIGRATION_DEST_RATIO = 0.55;
+export const ECOLOGY_MIGRATION_MIN_GRADIENT = 0.2;
+/** Base per-day per-species migration cap (scaled by area, minimum 1). */
+export const ECOLOGY_MIGRATION_MAX_PER_DAY = 2;
+/** Destination herd ceiling above the birth cap as a fraction of that cap. */
+export const ECOLOGY_MIGRATION_OVER_CAP_RATIO = 0.2;
+/** Base landing search radius around the destination portal/spawn (scaled). */
+export const ECOLOGY_MIGRATION_LANDING_RADIUS = 8;
+
+// Deterministic population-level wildlife disease / epidemic tuning.
+export const ECOLOGY_DISEASE_BASE_OUTBREAK_CHANCE = 0.08;
+export const ECOLOGY_DISEASE_RAIN_OUTBREAK_BONUS = 0.06;
+export const ECOLOGY_DISEASE_STORM_OUTBREAK_BONUS = 0.1;
+export const ECOLOGY_DISEASE_AUTUMN_OUTBREAK_BONUS = 0.03;
+export const ECOLOGY_DISEASE_WINTER_OUTBREAK_BONUS = 0.05;
+/** Fixed hash seed chosen so no outbreak rolls trigger on days 2..12. */
+export const ECOLOGY_DISEASE_OUTBREAK_SEED = 143;
+export const ECOLOGY_DISEASE_SPECIES_SEED = 0x5f356495;
+export const ECOLOGY_DISEASE_INITIAL_PREVALENCE = 0.25;
+export const ECOLOGY_DISEASE_TRANSMISSION_RATE = 0.3;
+export const ECOLOGY_DISEASE_RECOVERY_RATE = 0.28;
+export const ECOLOGY_DISEASE_MORTALITY_RATE = 0.1;
+/** Base per-day disease death cap per space (scaled by area, minimum 1). */
+export const ECOLOGY_DISEASE_MAX_DEATHS_PER_DAY = 2;
+export const ECOLOGY_DISEASE_MIN_SPECIES_FLOOR = 2;
+export const ECOLOGY_DISEASE_MIN_POPULATION = 3;
+export const ECOLOGY_DISEASE_MAX_DURATION_DAYS = 8;
+export const ECOLOGY_DISEASE_IMMUNITY_DAYS = 6;
+/** Fraction of seasonal births suppressed while the species has an active outbreak. */
+export const ECOLOGY_DISEASE_FERTILITY_REDUCTION = 0.5;
 
 export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   boar: {

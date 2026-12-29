@@ -92,6 +92,7 @@ import {
 export * from "./components.js";
 export * from "./content.js";
 export * from "./ecology.js";
+export * from "./wildlife-dynamics.js";
 export * from "./inventory.js";
 export * from "./map.js";
 export * from "./helpers.js";

@@ -74,6 +74,7 @@ import {
   applyDailyRabbitsWithEcology,
   ensureEcology,
 } from "./ecology.js";
+import { applyDailyWildlifeDynamics } from "./wildlife-dynamics.js";
 import {
   applyPlayerDeath,
   buildActivePlayerIndex,
@@ -176,7 +177,9 @@ export const clockSystem: System = (ctx: GameContext): void => {
     huntChanged = true;
   }
 
+  let dailyRolled = false;
   if (hunt.lastDay !== day) {
+    dailyRolled = true;
     hunt = { ...hunt, lastDay: day };
     huntChanged = true;
     // Daily closed-loop vegetation/grazing/starvation phase runs before the
@@ -196,6 +199,7 @@ export const clockSystem: System = (ctx: GameContext): void => {
   }
 
   if (hunt.lastBoarDay !== day) {
+    dailyRolled = true;
     hunt = { ...hunt, lastBoarDay: day };
     huntChanged = true;
     for (const space of SPACE_IDS) {
@@ -204,6 +208,12 @@ export const clockSystem: System = (ctx: GameContext): void => {
         ctx.emitAll("boars-returned", { day, spawned, space });
       }
     }
+  }
+
+  if (dailyRolled) {
+    const dynamics = applyDailyWildlifeDynamics(world, worldEid, day);
+    for (const event of dynamics.migration) ctx.emitAll("migration", event);
+    for (const event of dynamics.disease) ctx.emitAll("disease", event);
   }
 
   if (phase === "night") {

@@ -155,9 +155,71 @@ export interface SpaceEcologyState {
   birthsSuppressed: number;
 }
 
+/** Last daily weather kind used by ecology and its effective growth modifier. */
+export interface EcologyWeatherState {
+  kind: WeatherKind;
+  /** Additive vegetation growth-ratio delta applied on the last daily step. */
+  modifier: number;
+}
+
+export interface EcologyMigrationSpaceState {
+  in: number;
+  out: number;
+  lastSeason: SeasonName | null;
+}
+
+export interface EcologyMigrationRecord {
+  day: number;
+  season: SeasonName;
+  kind: "rabbit" | "boar";
+  count: number;
+  fromSpace: string;
+  toSpace: string;
+  reason: "scarcity";
+}
+
+/** Persisted deterministic migration scheduler and cumulative counters. */
+export interface EcologyMigrationState {
+  lastDay: number;
+  lastSeason: SeasonName | null;
+  totalIn: number;
+  totalOut: number;
+  events: number;
+  bySpace: Record<string, EcologyMigrationSpaceState>;
+  last: EcologyMigrationRecord | null;
+}
+
+/** Persisted population-level outbreak state for one space. */
+export interface DiseaseOutbreakState {
+  active: boolean;
+  kind: "rabbit" | "boar" | null;
+  infected: number;
+  peakInfected: number;
+  population: number;
+  startedDay: number;
+  endedDay: number;
+  outbreaks: number;
+  deaths: number;
+  recovered: number;
+  birthsSuppressed: number;
+  immunityDays: number;
+  lastDay: number;
+}
+
 /** Closed-loop vegetation/herbivore state for every survival space. */
 export interface EcologyComponent {
   spaces: Record<string, SpaceEcologyState>;
+  /** Optional in legacy snapshots; normalized to defaults by ensureEcology. */
+  weather?: Record<string, EcologyWeatherState>;
+  migration?: EcologyMigrationState;
+  disease?: Record<string, DiseaseOutbreakState>;
+}
+
+/** Ecology component with all depth fields present after normalization. */
+export interface NormalizedEcologyComponent extends EcologyComponent {
+  weather: Record<string, EcologyWeatherState>;
+  migration: EcologyMigrationState;
+  disease: Record<string, DiseaseOutbreakState>;
 }
 
 export interface IntentComponent {

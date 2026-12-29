@@ -53,6 +53,23 @@ export interface TraceSpaceEcology {
   capacity: number;
   starvationDeaths: number;
   birthsSuppressed: number;
+  /** Last daily weather modifier when nonzero (omitted for neutral/legacy). */
+  weatherModifier?: number;
+  /** Weather kind paired with weatherModifier when it is present. */
+  weather?: string;
+  /** Cumulative animals migrated into/out of this space (omitted when zero). */
+  migrationIn?: number;
+  migrationOut?: number;
+  migrationSeason?: string;
+  /** Present only once the space has disease activity (legacy samples stay unchanged). */
+  diseaseActive?: boolean;
+  diseaseKind?: string;
+  diseaseInfected?: number;
+  diseasePrevalence?: number;
+  diseaseOutbreaks?: number;
+  diseaseDeaths?: number;
+  diseaseRecovered?: number;
+  diseaseBirthsSuppressed?: number;
 }
 
 /** Per-space ecology state keyed by space id (`default`, `islet`). */
@@ -208,10 +225,58 @@ export function buildTraceSample(
   const season = worldEid !== undefined ? world.getComponent(worldEid, Season) : undefined;
   const weather = worldEid !== undefined ? world.getComponent(worldEid, Weather) : undefined;
   const tide = worldEid !== undefined ? world.getComponent(worldEid, Tide) : undefined;
+  const rawEcology =
+    worldEid !== undefined ? world.getComponent(worldEid, Ecology) : undefined;
   const ecology =
-    worldEid !== undefined
-      ? traceEcologyFromRaw(world.getComponent(worldEid, Ecology))
-      : undefined;
+    rawEcology !== undefined ? traceEcologyFromRaw(rawEcology) : undefined;
+  if (ecology !== undefined && rawEcology !== undefined) {
+    const normalized = normalizeEcology(rawEcology);
+    for (const space of SPACE_IDS) {
+      const entry = ecology[space];
+      if (!entry) continue;
+      const weatherState = normalized.weather[space];
+      if (
+        weatherState &&
+        (weatherState.modifier !== 0 || weatherState.kind !== "clear")
+      ) {
+        entry.weatherModifier = roundTo(weatherState.modifier, 3);
+        entry.weather = weatherState.kind;
+      }
+      const migrationState = normalized.migration.bySpace[space];
+      if (migrationState && (migrationState.in > 0 || migrationState.out > 0)) {
+        entry.migrationIn = migrationState.in;
+        entry.migrationOut = migrationState.out;
+        if (migrationState.lastSeason !== null) {
+          entry.migrationSeason = migrationState.lastSeason;
+        }
+      }
+      const diseaseState = normalized.disease[space];
+      if (
+        diseaseState &&
+        (diseaseState.active ||
+          diseaseState.outbreaks > 0 ||
+          diseaseState.deaths > 0 ||
+          diseaseState.recovered > 0)
+      ) {
+        entry.diseaseActive = diseaseState.active;
+        if (diseaseState.kind !== null) entry.diseaseKind = diseaseState.kind;
+        entry.diseaseInfected = diseaseState.active ? diseaseState.infected : 0;
+        entry.diseasePrevalence =
+          diseaseState.active && diseaseState.population > 0
+            ? roundTo(
+                Math.min(1, diseaseState.infected / diseaseState.population),
+                3,
+              )
+            : 0;
+        entry.diseaseOutbreaks = diseaseState.outbreaks;
+        entry.diseaseDeaths = diseaseState.deaths;
+        entry.diseaseRecovered = diseaseState.recovered;
+        if (diseaseState.birthsSuppressed > 0) {
+          entry.diseaseBirthsSuppressed = diseaseState.birthsSuppressed;
+        }
+      }
+    }
+  }
 
   const counts: Record<string, number> = {};
   const countsBySpace: Record<string, Record<string, number>> = {};
