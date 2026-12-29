@@ -47,7 +47,7 @@ impl Intent {
         }
         match self.action {
             Walk => gap > 0 && (self.target == home || self.target == COMMON),
-            Forage => gap <= 1,
+            Forage => gap <= 2,
             Take => self.target == COMMON,
             Feed => self.target == home,
             Store => self.target == home || self.target == COMMON,

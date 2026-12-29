@@ -4,6 +4,7 @@ pub mod ecology;
 mod fauna;
 mod food;
 mod island;
+mod motion;
 pub mod survey;
 mod terrain;
 mod town;

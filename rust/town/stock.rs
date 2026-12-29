@@ -2,7 +2,7 @@
 //! withdraw real biomass at the time of each meal. A trough can cover a
 //! shortfall after they return, but does not give them a second appetite.
 
-use super::{CAP, COLS, Yard, behavior::distance, land, neighbours, safe};
+use super::{CAP, COLS, Motion, Yard, behavior::distance, land, neighbours, place, safe};
 use crate::{
     ecology::{EcologySave, MAX_SAFE, draw},
     fauna::{Body, deposit},
@@ -86,6 +86,8 @@ struct Animal {
     id: u64,
     home: usize,
     cell: usize,
+    #[serde(default)]
+    motion: Motion,
     species: Species,
     female: bool,
     age: u16,
@@ -103,6 +105,7 @@ impl Animal {
             id,
             home,
             cell: home,
+            motion: Motion::at(place(home, 5 + id as usize % 20)),
             species,
             female,
             age: 0,
@@ -115,6 +118,12 @@ impl Animal {
             brood: Brood::Ready,
             produced: false,
         }
+    }
+
+    fn head_for(&mut self, cell: usize, activity: Activity) {
+        let goal = place(cell, 5 + self.id as usize % 20);
+        self.motion.goal = (self.motion.position != goal).then_some(goal);
+        self.activity = activity;
     }
 
     fn pasture(&mut self, eco: &EcologySave) {
@@ -135,8 +144,7 @@ impl Animal {
                 )
             });
         if let Some(i) = target {
-            self.cell = i;
-            self.activity = Activity::Roaming;
+            self.head_for(i, Activity::Roaming);
         } else {
             self.activity = Activity::Stranded;
         }
@@ -148,8 +156,7 @@ impl Animal {
             .filter(|&i| safe(eco, i) && distance(i, self.home) < remaining)
             .min_by_key(|&i| eco.cells[i][4]);
         if let Some(i) = target {
-            self.cell = i;
-            self.activity = Activity::Returning;
+            self.head_for(i, Activity::Returning);
         } else if !safe(eco, self.cell) {
             self.activity = Activity::Stranded;
         } else if self.cell != self.home {
@@ -259,6 +266,15 @@ impl Stock {
         }
     }
 
+    pub(super) fn restore_motion(&mut self, version: u8) -> Result<(), String> {
+        for a in &mut self.animals {
+            if !a.motion.restore(version, a.cell) {
+                return Err("invalid livestock position".into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn validate(&self, homes: &[usize], eco: &EcologySave) -> Result<(), String> {
         let mut last = 0;
         if !(1..=MAX_SAFE).contains(&self.next_id) || self.animals.len() > homes.len() * 12 {
@@ -271,6 +287,15 @@ impl Stock {
                 || a.id >= self.next_id
                 || !homes.contains(&a.home)
                 || !land(eco, a.cell)
+                || a.motion.position.cell(COLS) != a.cell
+                || a.motion.goal.is_some_and(|p| {
+                    let i = p.cell(COLS);
+                    !safe(eco, i)
+                        || distance(i, a.cell) > 1
+                        || distance(i, a.home) > 2
+                        || p != place(i, 5 + a.id as usize % 20)
+                        || !matches!(a.activity, Activity::Roaming | Activity::Returning)
+                })
                 || distance(a.cell, a.home) > 2
                 || a.age >= t.lifespan
                 || a.eaten > t.ration
@@ -382,12 +407,26 @@ impl Stock {
                     self.night(eco, yard, species);
                 }
             }
-        } else if matches!(phase, 200 | 400 | 800 | 900 | 1000) {
-            // Rotate first access to scarce forage without changing stored ID order.
-            let offset = draw(eco.seed, eco.day, phase as usize) as usize % self.animals.len();
-            let (first, last) = self.animals.split_at_mut(offset);
-            for a in last.iter_mut().chain(first) {
-                match phase {
+        } else {
+            let window = phase - phase % 100;
+            for a in &mut self.animals {
+                if a.motion.goal.is_some() {
+                    let speed = match a.species {
+                        Species::Chicken => 2.5,
+                        Species::Sheep => 3.,
+                    };
+                    if !a.motion.advance(eco, &mut a.cell, speed) {
+                        a.activity = Activity::Stranded;
+                    }
+                    continue;
+                }
+                // Stagger departures and access to forage, independently each day.
+                if phase % 100 >= 20
+                    || phase % 100 != u64::from(draw(eco.seed, eco.day, a.id as usize) % 20)
+                {
+                    continue;
+                }
+                match window {
                     200 => a.pasture(eco),
                     400 => a.eat(eco, None),
                     800 if distance(a.cell, a.home) > 1 => a.return_step(eco),
@@ -405,11 +444,11 @@ impl Stock {
         }
     }
 
-    pub(super) fn entities(&self, visible: impl Fn(usize) -> bool) -> Vec<Value> {
-        self.animals.iter().filter(|a|visible(a.cell)).map(|a| json!({
+    pub(super) fn entities(&self, nearby: impl Fn(f64, f64) -> bool) -> Vec<Value> {
+        self.animals.iter().filter(|a|nearby(a.motion.position.x,a.motion.position.y)).map(|a| json!({
             "id":format!("livestock-{}",a.id), "kind":"livestock", "species":a.species,
             "cellId":format!("h{}",a.cell), "home":format!("h{}",a.home),
-            "x":(a.cell % COLS)*100+50, "y":(a.cell / COLS)*100+50, "activity":a.activity,
+            "x":a.motion.position.x, "y":a.motion.position.y, "moving":a.motion.goal.is_some(), "activity":a.activity,
             "age":a.age,"female":a.female,"energy":a.body.energy,"nutrients":a.body.nutrients,
             "produced":a.produced,
             "brood":match a.brood {Brood::Ready=>"ready", Brood::Expecting(_)=>"expecting", Brood::Nursing(_)=>"nursing"}
@@ -461,6 +500,13 @@ mod tests {
 
     const HOME: usize = super::super::HOMES[0];
 
+    impl Stock {
+        fn window(&mut self, start: u64, eco: &mut EcologySave, yards: &mut [Yard]) {
+            for phase in start..start + 100 {
+                self.step(phase, eco, yards);
+            }
+        }
+    }
     fn farm() -> (EcologySave, Stock, [Yard; 1]) {
         let mut eco = Ecology::open(4, COLS, 0, None).unwrap().state;
         for (i, cell) in eco.cells.iter_mut().enumerate() {
@@ -485,18 +531,38 @@ mod tests {
         let (mut eco, mut stock, mut yards) = farm();
         yards[0].feed = 10;
         eco.cells[HOME + 1][2] = 20;
-        stock.step(200, &mut eco, &mut yards);
-        assert!(stock.animals.iter().all(|a| a.cell == HOME + 1));
+        let initial = stock.clone();
+        for phase in 200..=220 {
+            stock.step(phase, &mut eco, &mut yards);
+        }
+        assert!(
+            stock
+                .animals
+                .iter()
+                .zip(&initial.animals)
+                .any(|(a, b)| a.cell == HOME
+                    && a.motion.position != b.motion.position
+                    && a.motion.goal.is_some())
+        );
         eco.cells[HOME + 1][2] = 3;
         let before = matter(&eco, &stock, &yards[0]);
-        stock.step(400, &mut eco, &mut yards);
+        for phase in 221..400 {
+            stock.step(phase, &mut eco, &mut yards);
+        }
+        assert!(
+            stock
+                .animals
+                .iter()
+                .all(|a| a.cell == HOME + 1 && a.motion.goal.is_none())
+        );
+        stock.window(400, &mut eco, &mut yards);
         assert_eq!(eco.cells[HOME + 1][2], 0);
         let mut restored: Stock = serde_json::from_value(json!(stock)).unwrap();
         restored.validate(&[HOME], &eco).unwrap();
         let (mut copy, mut pens) = (eco.clone(), yards.clone());
         for phase in [900, 1000, 1100] {
-            stock.step(phase, &mut eco, &mut yards);
-            restored.step(phase, &mut copy, &mut pens);
+            stock.window(phase, &mut eco, &mut yards);
+            restored.window(phase, &mut copy, &mut pens);
         }
         assert_eq!(yards[0].feed, 3);
         assert_eq!(before, matter(&eco, &stock, &yards[0]));
@@ -513,7 +579,7 @@ mod tests {
             yards[0].food = 0;
             let before = matter(&eco, &stock, &yards[0]);
             for phase in [200, 400, 900, 1000, 1100] {
-                stock.step(phase, &mut eco, &mut yards);
+                stock.window(phase, &mut eco, &mut yards);
             }
             let (eggs, milk) = stock.products();
             totals.0 += eggs;
@@ -533,15 +599,16 @@ mod tests {
         let (mut eco, mut stock, mut yards) = farm();
         for a in &mut stock.animals {
             a.cell = HOME + 1;
+            a.motion = Motion::at(place(a.cell, 5 + a.id as usize));
         }
         eco.cells[HOME][4] = 50;
         eco.cells[HOME + 1][4] = 35;
         eco.cells[HOME + 2][2] = 24;
-        stock.step(200, &mut eco, &mut yards);
+        stock.window(200, &mut eco, &mut yards);
         assert!(stock.animals.iter().all(|a| a.cell == HOME + 2));
         stock.validate(&[HOME], &eco).unwrap();
         for phase in [400, 800, 900, 1000, 1100] {
-            stock.step(phase, &mut eco, &mut yards);
+            stock.window(phase, &mut eco, &mut yards);
         }
         assert!(
             stock
@@ -551,9 +618,9 @@ mod tests {
         );
         eco.cells[HOME][4] = 0;
         eco.cells[HOME + 1][4] = 0;
-        stock.step(800, &mut eco, &mut yards);
+        stock.window(800, &mut eco, &mut yards);
         assert!(stock.animals.iter().all(|a| a.cell == HOME + 1));
-        stock.step(900, &mut eco, &mut yards);
+        stock.window(900, &mut eco, &mut yards);
         assert!(stock.animals.iter().all(|a| a.cell == HOME));
     }
 
@@ -565,7 +632,7 @@ mod tests {
         }
         let before = matter(&eco, &stock, &yards[0]);
         for phase in [200, 400, 800, 900, 1000, 1100] {
-            stock.step(phase, &mut eco, &mut yards);
+            stock.window(phase, &mut eco, &mut yards);
         }
         assert_eq!(stock.counts(), (4, 2));
         assert_eq!(stock.animals[0].body.energy, 28);
@@ -573,7 +640,7 @@ mod tests {
         eco.cells[HOME][4] = 0;
         eco.burn_age[HOME] = 1;
         for phase in [200, 400, 800, 900, 1000, 1100] {
-            stock.step(phase, &mut eco, &mut yards);
+            stock.window(phase, &mut eco, &mut yards);
         }
         assert_eq!(stock.counts(), (0, 0));
         assert_eq!(before, matter(&eco, &stock, &yards[0]));
@@ -590,7 +657,7 @@ mod tests {
         for day in 0..5 {
             eco.day = day;
             for phase in [200, 400, 900, 1000, 1100] {
-                stock.step(phase, &mut eco, &mut yards);
+                stock.window(phase, &mut eco, &mut yards);
             }
         }
         assert_eq!(yards[0].feed, CAP);
@@ -599,7 +666,7 @@ mod tests {
         let mut restored: Stock = serde_json::from_value(json!(stock)).unwrap();
         restored.validate(&[HOME], &eco).unwrap();
         eco.cells[HOME][4] = 0;
-        restored.step(1100, &mut eco, &mut yards);
+        restored.window(1100, &mut eco, &mut yards);
         assert_eq!(restored.counts(), (0, 0));
     }
 }

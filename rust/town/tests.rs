@@ -156,25 +156,171 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     town.turn(0, 200, &mut s);
     assert_eq!(
         (town.residents[0].cell, town.residents[0].activity),
-        (i, Walk)
+        (h, Walk)
     );
-    let mut t = town.save(s.clone()).restore(s.seed, 200, &[]).unwrap().1;
-    let before = t.residents[0].body.clone();
+    let start = town.residents[0].motion.position;
+    town.residents[0].walk(&s);
+    assert_ne!(town.residents[0].motion.position, start);
+    assert_eq!(town.residents[0].body.stamina, 10);
+    let mut t = town.save(s.clone()).restore(s.seed, 201, &[]).unwrap().1;
+    assert_eq!(t.residents[0].motion, town.residents[0].motion);
     let mut other = Human::new(8, 0);
     s.cells[i][2] = 8;
     Access {
         home: None,
         cell: i,
-        tick: 250,
+        tick: 202,
     }
     .execute(&mut s, &mut t.stores, &mut other, Forage)
     .unwrap();
+    for _ in 202..250 {
+        t.residents[0].walk(&s);
+    }
+    let before = t.residents[0].body.clone();
+    assert_eq!(before.stamina, 9);
+    assert_eq!(t.residents[0].cell, i);
+    assert!(t.residents[0].motion.goal.is_none());
     t.turn(0, 300, &mut s);
     assert_eq!(other.carrying, 8);
     assert_eq!(t.residents[0].activity, Blocked);
     assert_eq!(t.residents[0].body, before);
     assert_eq!(s.cells[i][2], 0);
     assert!(t.residents[0].plan.is_none());
+}
+
+#[test]
+fn a_walk_uses_actual_coordinates_and_crosses_only_once() {
+    let mut w = world();
+    for n in 1..=2 {
+        assert!(w.submit_actor(
+            &format!("resident-{n}"),
+            0,
+            &json!({"action":"walk","target":"h461"})
+        ));
+    }
+    let start = settlement(&w).residents[0].motion.position;
+    w.advance_empty(200).unwrap();
+    assert_eq!(settlement(&w).residents[0].motion.position, start);
+    assert!(settlement(&w).residents[1].order.is_some());
+    let mut replica = restored(&w);
+    // Replay the very same destination with a player, starting side by side.
+    let (id, token) = w.connect(None).unwrap();
+    w.disconnect(&id);
+    (w.players[0].x, w.players[0].y) = (start.x, start.y);
+    w.connect(Some(&token)).unwrap();
+    let goal = place(home(0) + 1, 0);
+    let mut previous = start;
+    let mut steps = 0;
+    for t in 201..=245 {
+        assert!(w.movement(&id, t, goal.x, goal.y, true));
+        w.step().unwrap();
+        replica.advance_empty(1).unwrap();
+        if matches!(t, 204 | 210 | 219 | 231) {
+            replica = restored(&replica);
+        }
+        let r = &settlement(&w).residents[0];
+        assert!(r == &settlement(&replica).residents[0]);
+        let p = r.motion.position;
+        assert_eq!((w.players[0].x, w.players[0].y), (p.x, p.y));
+        assert_eq!(settlement(&w).visitors[&id].stamina, r.body.stamina);
+        assert_eq!(r.cell, p.cell(COLS));
+        assert_eq!(r.body.stamina, if r.cell == home(0) { 10 } else { 9 });
+        let dist = (p.x - previous.x).hypot(p.y - previous.y);
+        assert!(dist <= crate::motion::HUMAN_STEP + 1e-9);
+        steps += usize::from(dist > 0.);
+        previous = p;
+        let (v, _) = w.project(&id).unwrap();
+        let row = v["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "resident-1")
+            .unwrap();
+        assert_eq!(row["x"], p.x);
+        assert_eq!(row["y"], p.y);
+        assert_eq!(row["cellId"], format!("h{}", r.cell));
+        assert_eq!(row["moving"], r.motion.goal.is_some());
+        if r.motion.goal.is_none() {
+            break;
+        }
+    }
+    assert!(steps > 5);
+    assert_eq!(previous, goal);
+}
+
+#[test]
+fn danger_and_depletion_interrupt_real_journeys_without_teleporting() {
+    for danger in [true, false] {
+        let (mut s, mut t) = fixture();
+        let target = home(0) + 1;
+        s.cells[target][2] = 10;
+        assert!(t.submit(&s, 0, 0, 0, &json!({"action":"forage","target":"h461"})));
+        t.turn(0, 200, &mut s);
+        t.residents[0].walk(&s);
+        let before = t.residents[0].motion.position;
+        if danger {
+            s.burn_age[target] = 1;
+            t.residents[0].walk(&s);
+        } else {
+            s.cells[target][2] = 0;
+            t.turn(0, 220, &mut s);
+        }
+        let r = &t.residents[0];
+        assert_eq!(r.motion.position, before);
+        assert_eq!(r.activity, Blocked);
+        assert_eq!(r.body.stamina, 10);
+        assert_eq!(r.body.carrying, 0);
+        assert!(r.motion.goal.is_none() && r.plan.is_none());
+    }
+}
+
+#[test]
+fn live_catch_up_and_mid_route_restarts_agree_through_dawn() {
+    let mut live = world();
+    let mut offline = world();
+    let mut resumed = world();
+    for tick in 1..=2 * CYCLE {
+        live.step().unwrap();
+        if matches!(
+            tick % CYCLE,
+            201 | 213 | 233 | 318 | 337 | 816 | 915 | 1000 | 1016 | 1051 | 1099 | 1125 | 1199 | 0
+        ) {
+            resumed.advance_empty(tick - resumed.tick()).unwrap();
+            resumed = restored(&resumed);
+            assert!(live.save() == resumed.save(), "tick {tick}");
+        }
+    }
+    offline.advance_empty(2 * CYCLE).unwrap();
+    assert!(live.save() == offline.save());
+}
+
+#[test]
+fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
+    let mut w = world();
+    w.advance_empty(1060).unwrap();
+    let mut save = json!(w.save());
+    let state = &mut save["game"]["state"];
+    assert_eq!(state["version"], 2);
+    let t = &mut state["settlement"];
+    t.as_object_mut().unwrap().remove("fox_routes");
+    for path in ["/residents", "/stock/animals"] {
+        for a in t.pointer_mut(path).unwrap().as_array_mut().unwrap() {
+            a.as_object_mut().unwrap().remove("motion");
+        }
+    }
+    let open = |v: Value| World::open("town", "town", 32, Some(serde_json::from_value(v).unwrap()));
+    assert!(open(save.clone()).is_err());
+    save["game"]["state"]["version"] = json!(1);
+    let mut upgraded = open(save).unwrap();
+    for r in &settlement(&upgraded).residents {
+        assert_eq!(r.motion, Motion::at(travel::center(r.cell)));
+    }
+    upgraded.advance_empty(2 * CYCLE).unwrap();
+    assert!(upgraded.save() == restored(&upgraded).save());
+    let mut invalid = json!(upgraded.save());
+    let town = &mut invalid["game"]["state"]["settlement"];
+    town["residents"][0]["motion"]["position"]["x"] = json!(3201);
+    assert!(open(invalid).is_err());
 }
 
 #[test]
@@ -199,6 +345,10 @@ fn danger_changes_choices_and_a_safe_external_escape_is_honored() {
         &json!({"action":"walk","target":format!("h{east}")})
     ));
     town.turn(0, 200, &mut s);
+    assert_eq!(town.residents[0].cell, h);
+    for _ in 0..40 {
+        town.residents[0].walk(&s);
+    }
     assert_eq!(town.residents[0].cell, east);
     assert_eq!(town.residents[0].body.stamina, 9);
 }

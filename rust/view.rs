@@ -88,9 +88,15 @@ impl World {
                 } else {
                     json!(format!("h{outlet}"))
                 };
-                let fox = e.fox_at[i].map(|k| {
+                let fox = e.fox_at[i].and_then(|k| {
                     let f = s.foxes[k];
-                    json!({"id":f.id,"age":f.age,"energy":f.energy,"nutrients":f.nutrients})
+                    if let Some(town) = &land.town {
+                        let (p, _) = town.fox_position(&f, self.tick % crate::ecology::CYCLE);
+                        if !nearby(p.x, p.y) {
+                            return None;
+                        }
+                    }
+                    Some(json!({"id":f.id,"age":f.age,"energy":f.energy,"nutrients":f.nutrients}))
                 });
                 let mut habitat = json!({"id":format!("h{i}"),"kind":"habitat","x":x,"y":y,
                     "elevation":elevation,"moisture":moisture,"grass":grass,"rabbits":rabbits,
@@ -122,7 +128,7 @@ impl World {
         if let Some(town) = &land.town {
             extend(&mut state, town.summary(s));
             extend(&mut personal, town.personal(s, self.tick, id, here));
-            entities.extend(town.entities(nearby));
+            entities.extend(town.entities(nearby, s, self.tick));
         }
         Some((snapshot(state, entities), personal))
     }

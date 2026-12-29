@@ -1,6 +1,7 @@
 use crate::camp::{Camp, CampSave, wilds_act};
 use crate::ecology::{CYCLE, Ecology, EcologySave, MAX_SAFE, weather_seed};
 use crate::island::{Island, navigation::Navigation};
+use crate::motion::{HUMAN_STEP, Point};
 use crate::town::{Town, TownSave};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -176,7 +177,7 @@ pub(crate) fn column(p: f64, cols: usize) -> usize {
     ((p / 100.0) as usize).min(cols - 1)
 }
 pub(crate) fn cell(p: &Player, cols: usize) -> usize {
-    column(p.y, cols) * cols + column(p.x, cols)
+    Point { x: p.x, y: p.y }.cell(cols)
 }
 
 impl World {
@@ -513,7 +514,7 @@ impl World {
                     Some(island.navigation()),
                 ),
                 Scene::Landscape(l) if l.eco.state.cells[from][0] == 0 => (2.25, None),
-                _ => (5., None),
+                _ => (HUMAN_STEP, None),
             };
             let goal = (m.x, m.y);
             let (x, y) = if m.toward {
@@ -529,17 +530,13 @@ impl World {
                 session.route = None;
                 goal
             };
-            let (dx, dy) = if m.toward { (x - p.x, y - p.y) } else { (x, y) };
-            let dist = dx.hypot(dy);
-            let end = if m.toward && dist <= budget {
-                (x, y)
+            let start = Point { x: p.x, y: p.y };
+            let next = if m.toward {
+                start.toward(Point { x, y }, budget)
             } else {
-                let scale = budget / if m.toward { dist } else { dist.max(1.) };
-                (
-                    (p.x + dx * scale).clamp(0., size),
-                    (p.y + dy * scale).clamp(0., size),
-                )
+                start.steer(x, y, budget)
             };
+            let end = (next.x.clamp(0., size), next.y.clamp(0., size));
             (p.x, p.y) = map.map_or(end, |nav| nav.clip(pos, end));
             let to = cell(p, cols);
             if from != to {
@@ -584,11 +581,14 @@ impl World {
             }
             Scene::Landscape(l) => l,
         };
+        if let Some(town) = &mut land.town {
+            town.advance(self.tick, to, &mut land.eco);
+            self.tick = to;
+            return;
+        }
         while self.tick < to {
             let phase = self.tick % CYCLE;
-            let boundary = if land.town.is_some() {
-                (phase / crate::town::SLOT + 1) * crate::town::SLOT
-            } else if land.camp.is_some() {
+            let boundary = if land.camp.is_some() {
                 crate::camp::BOUNDARIES
                     .into_iter()
                     .find(|&b| b > phase)
@@ -601,9 +601,7 @@ impl World {
             if next > to {
                 break;
             }
-            if let Some(town) = &mut land.town {
-                town.step(self.tick, &mut land.eco);
-            } else if boundary == CYCLE {
+            if boundary == CYCLE {
                 let (fuel, food) = land
                     .camp
                     .as_mut()

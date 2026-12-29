@@ -100,9 +100,23 @@ impl Fauna {
         }
     }
 
-    pub fn advance(&mut self, s: &mut EcologySave, t: &Terrain, meals: herds::Meals) {
+    pub(crate) fn plan_foxes(&mut self, s: &EcologySave, t: &Terrain) -> Vec<(u64, usize, usize)> {
+        self.pack.routes(s, t)
+    }
+
+    pub(crate) fn move_fox(&mut self, from: usize, to: usize) {
+        self.pack.relocate(from, to);
+    }
+
+    pub fn advance(
+        &mut self,
+        s: &mut EcologySave,
+        t: &Terrain,
+        meals: herds::Meals,
+        moved: Option<&[u64]>,
+    ) {
         self.herds.advance(s, t, &self.pack, meals);
-        self.pack.advance(s, t);
+        self.pack.advance(s, t, moved);
         s.events.deaths += s.events.kills;
         s.events.vole_deaths += s.events.vole_kills;
     }

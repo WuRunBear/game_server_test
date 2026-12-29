@@ -47,33 +47,32 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 #map{position:relative;overflow:hidden;aspect-ratio:5/3;isolation:isolate;user-select:none;touch-action:manipulation;background:#d6e0d6}
 #map:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,transparent 0 10px,#56736411 10px 12px)}
 .joined #map{cursor:crosshair}
-#map .tile{position:absolute;width:var(--tile);height:var(--tile);transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,calc(var(--tile)*.15),14px);line-height:1.2;container-type:size;overflow:hidden}
+#map .tile{position:absolute;width:var(--tile);height:var(--tile);transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;padding:2px 1px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,calc(var(--tile)*.13),13px);line-height:1.2;white-space:nowrap;container-type:size;overflow:hidden}
 .tile.focus{box-shadow:inset 0 0 0 3px #ffe198}
 .tile:before{content:"";position:absolute;inset:0;opacity:.2;background:radial-gradient(ellipse at 50% 80%,#254419 0 1px,transparent 1.5px);background-size:13px 11px;z-index:-1}
-.tile .place{border-radius:4px;padding:1px 5px;background:#83482f;color:white;font-weight:600}
-.tile .tally{border-radius:10px;padding:1px 4px;background:#ffffffc9;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#map.summary .tile{justify-content:center}
+#map:not(.summary) .tile .people,#map:not(.summary) .tile .animals,#map.summary #actors .entity:not(.moving){display:none}
+.tile .place{border-radius:4px;padding:1px 4px;background:#83482f;color:white;font-weight:600}
+.tile .tally{border-radius:10px;padding:1px 3px;background:#ffffffc9;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tile .people{color:#114c46;background:#effff4}
 .tile .animals{color:#70460c;background:#fff2ce}
 @container (width < 65px){
   .tile .tally,.tile .place{padding:0 2px}
-  .tile :nth-child(n+4){display:none}
+  #map.summary .tile :nth-child(n+4){display:none}
 }
-@container (width < 42px){.tile :nth-child(n+3){display:none}}
+@container (width < 45px){#map.summary .tile :nth-child(n+3){display:none}}
 .marker{width:14px;height:14px;border:2px solid white;border-radius:50%;background:#5a447f;box-shadow:0 1px 4px #0005}
 #map .marker,#goal{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
 .marker.you{background:#1261c4;border-color:white;box-shadow:0 0 0 3px #186be33d,0 1px 5px #0004}
-#travel{pointer-events:none}
-.trip{position:absolute;width:var(--tile);height:var(--tile);translate:-50% -50%;display:flex;flex-direction:column;align-items:center;justify-content:center;animation:travel 3s linear both}
-.trip b{position:relative;white-space:nowrap;border:1.5px solid white;border-radius:12px;padding:2px 5px;line-height:1.3;font-size:clamp(11px,calc(var(--tile)*.16),14px);background:#075f56;color:white;box-shadow:0 2px 5px #173b3566}
-.trip b:after{content:"➜";display:inline-block;margin-left:3px;transform:rotate(var(--direction))}
-.trip .animals{background:#925017}
-.trip .fox{background:#b53718}
-@keyframes travel{
-  0%{transform:var(--from);opacity:0}
-  20%,80%{opacity:1}
-  100%{transform:translate(0,0);opacity:0}
-}
-@media(prefers-reduced-motion:reduce){.trip{animation-name:arrival}@keyframes arrival{to{opacity:0}}}
+#actors{position:absolute;inset:0;isolation:isolate;pointer-events:none}
+.entity{background:var(--color);border:1px solid white;border-radius:50%;box-shadow:0 1px 2px #173b3577}
+.resident{--color:#005348}
+.chicken{--color:#f4b731;border-color:#754214}
+.sheep{--color:#fffaf2;border-color:#524876;border-radius:24%}
+.fox{--color:#c83616;border-radius:2px;transform:rotate(45deg)}
+#actors .entity{position:absolute;translate:-50% -50%;width:clamp(5px,calc(var(--tile)*.1),12px);aspect-ratio:1;pointer-events:auto}
+#actors .moving{z-index:1;box-shadow:0 0 0 2px #fff,0 0 0 4px #143c35bb}
+#actors.names .resident.moving:after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 5px);translate:-50% 0;border-radius:5px;background:var(--color);color:white;font:600 12px/1.5 system-ui;padding:0 4px;white-space:nowrap;pointer-events:none}
 #goal{width:24px;height:24px;border-radius:50%;border:3px solid #ffe893;box-shadow:0 0 0 1px #594b25}
 #intro{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;gap:12px}
 .joined #intro{display:none}
@@ -95,8 +94,10 @@ code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10p
 #clock div{height:100%;background:#e3b054}
 #rhythm{display:none;padding:7px 14px;gap:4px 16px;font-size:13px;background:#e7eee6;white-space:nowrap}
 .joined #rhythm{display:flex}
-#period{font-weight:650}
-#nearby{overflow:hidden;text-overflow:ellipsis}
+#period,#motion{font-weight:650}
+#nearby{flex:1;overflow:hidden;text-overflow:ellipsis}
+#rhythm label{cursor:pointer;font-size:inherit;margin-left:auto}
+#summary{width:15px;height:15px;margin:0;padding:0;accent-color:var(--forest);cursor:pointer}
 #notice{margin-top:12px;min-height:21px}
 #notice.error{color:#9b341e}
 select{padding:5px 8px;max-width:60%;font-size:13px}
@@ -124,8 +125,9 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
 }
 @media(max-width:540px){
   article .title{flex-wrap:wrap}
-  #rhythm{flex-direction:column;font-size:12px}
-  .trip b{font-size:10px;padding:1px 3px}
+  #rhythm{flex-wrap:wrap;font-size:12px}
+  #nearby{flex-basis:100%;order:1}
+  #actors .moving{box-shadow:0 0 0 1px #fff,0 0 0 2px #143c35bb}
   #zoom button{padding:5px 10px}
   #movement{order:1;width:100%;font-size:12px}
   .legend{gap:5px}
@@ -170,10 +172,13 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
           <button aria-pressed="false" data-cols="12" data-small="10">远景</button>
         </div>
       </div>
-      <div id="rhythm"><span id="period"></span><span id="nearby"></span></div>
+      <div id="rhythm">
+        <span id="period"></span><span id="motion"></span><span id="nearby"></span>
+        <label><input type="checkbox" id="summary">按地块统计</label>
+      </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="附近地块，方向键移动，Esc 停止">
-        <div id="tiles"></div><div id="travel" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
+        <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
         <div id="me" class="marker you" hidden></div>
         <div id="intro">
           <h2>从镇中心的粮仓出发</h2>
@@ -184,7 +189,9 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
       </div>
       <div class="legend">
         <span><i class="marker you"></i>自己</span><span><i class="marker"></i>其他玩家</span>
-        <span>草量 <i class="band"></i>多</span><span>斜纹为未显示地块</span><span>移动标记回放刚发生的换格</span>
+        <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
+        <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
+        <span>带圈表示移动中</span><span>草量 <i class="band"></i>多</span><span>斜纹为未显示地块</span>
       </div>
     </article>
     <aside>
@@ -224,9 +231,11 @@ const errors = {
   no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'请前往广场公仓。', not_tired:'体力已满。',
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
-const memory = new Map(), keys = new Set(), tiles = new Map();
+const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map();
 let socket, actor, snapshot, personal, player, target, pending, seq = 0, memberKey, optionsKey;
 const map = $('map');
+$('summary').onchange = () => map.classList.toggle('summary',$('summary').checked);
+$('summary').onchange();
 let scale, halfWidth, halfHeight;
 function resizeMap() {
   const {width,height} = map.getBoundingClientRect();
@@ -238,6 +247,7 @@ function resizeMap() {
   halfWidth = cols * 50;
   halfHeight = Math.round(height / (2 * scale));
   map.style.setProperty('--tile',scale * 100+'px');
+  $('actors').classList.toggle('names',scale >= 1.1);
   if (snapshot) render();
 }
 for (const button of $('zoom').children) {
@@ -271,27 +281,29 @@ function stop() {
   $('goal').hidden = $('stop').hidden = true;
   text('movement', '点击前往 · 方向键移动');
 }
+function clearMap() {
+  stop();
+  tiles.clear();
+  markers.clear();
+  memberKey = optionsKey = null;
+  $('me').hidden = true;
+  for (const id of ['tiles','actors','others','members']) $(id).replaceChildren();
+  for (const id of ['period','motion','nearby','terrain','stores']) text(id,'');
+  $('selection').length = 1;
+  for (const button of $('actions').children) button.disabled = true;
+}
 function leave(message) {
   const old = socket;
-  socket = actor = snapshot = personal = player = pending = memberKey = optionsKey = null;
+  socket = actor = snapshot = personal = player = pending = null;
   old?.close();
-  stop();
+  clearMap();
   document.body.classList.remove('joined');
   text('connection', '未连接');
   text('connect', '进入小镇');
   text('help', message);
   $('port').disabled = $('world').disabled = false;
-  $('me').hidden = true;
-  tiles.clear();
-  clearTravel();
-  for (const id of ['tiles','others','members']) $(id).replaceChildren();
-  $('selection').length = 1;
-  for (const button of $('actions').children) button.disabled = true;
   for (const id of ['residents','hungry','granary','stock','rabbits','voles','foxes','here','stamina','hunger','carrying','day']) text(id,'—');
-  text('stores','');
   text('season','季节');
-  text('period','');
-  text('nearby','');
   $('elapsed').style.width = '0%';
   text('availability','广场公仓可以存取粮食，民居饲槽可添加鲜草。');
   text('terrain','选择附近地块可查看居民和家畜。');
@@ -333,15 +345,11 @@ $('login').onsubmit = event => {
       notice(m.code === 'ok' ? actions[pending.name]+'成功' : errors[m.code] || '行动失败 · '+m.code, m.code !== 'ok');
       pending = null;
     }
-    const previousTick = snapshot?.tick;
     if (m.type === 'delta') {
       if (!snapshot || snapshot.tick !== m.from) {
         snapshot = player = personal = null;
-        clearTravel();
+        clearMap();
         text('period','同步中');
-        text('nearby','');
-        stop();
-        for (const button of $('actions').children) button.disabled = true;
         return notice('正在重新同步地图…');
       }
       snapshot.tick = m.tick;
@@ -355,6 +363,7 @@ $('login').onsubmit = event => {
       if (actor && !snapshot) notice('地图已同步。');
       snapshot = m.snapshot;
       personal = m.self;
+      $('me').hidden = false;
     }
     if (m.type === 'welcome') {
       actor = m.playerId;
@@ -364,14 +373,9 @@ $('login').onsubmit = event => {
       document.body.classList.add('joined');
       text('connection','已连接 · '+worldId);
       text('connect','离开小镇');
-      $('me').hidden = false;
     }
     player = snapshot.players.find(p => p.id === actor);
     if (!player) return leave('缺少自己的位置信息。');
-    if (m.type !== 'delta' || m.entities) {
-      if (previousTick == null || snapshot.tick !== previousTick + 1) clearTravel();
-      trackTravel(snapshot.entities);
-    }
     render(m.type !== 'delta' || !!(m.entities || m.players || m.self));
   };
 };
@@ -386,71 +390,34 @@ function make(tag,content,cls='') {
   node.textContent = content;
   return node;
 }
-// Only consecutive observations of the same individual establish a move.
-// The server has already settled the destination. Keep tallies authoritative.
-let lastSeen = new Map();
-const trips = new Set();
-function clearTravel() {
-  lastSeen.clear();
-  trips.clear();
-  $('travel').replaceChildren();
+function actorName(e) {
+  if (e.kind === 'resident') return e.name;
+  const species = e.kind === 'fox' ? '狐狸' : e.species === 'sheep' ? '羊' : '鸡';
+  return species+' #'+e.id.split('-').pop();
 }
-function trackTravel(entities) {
-  const current = new Map(), routes = new Map();
-  for (const e of entities) {
-    if (e.kind !== 'resident' && e.kind !== 'livestock' && !e.fox) continue;
-    const id = e.fox ? 'fox-'+e.fox.id : e.id;
-    current.set(id,e);
-    const from = lastSeen.get(id);
-    if (!from || (from.x === e.x && from.y === e.y)) continue;
-    const key = [from.x,from.y,e.x,e.y].join();
-    if (!routes.has(key)) routes.set(key,{from,to:e,ids:[]});
-    routes.get(key).ids.push(id);
+function activity(e) {
+  // A walk can end before the next decision replaces the last action.
+  if (!e.moving && ['walk','returning','roaming'].includes(e.activity)) return '停留';
+  return activities[e.activity] || e.activity;
+}
+// Position and movement come from the same server tick, even within a cell.
+function marker(e) {
+  let el = markers.get(e.id);
+  if (!el) {
+    el = make('i','','entity '+(e.species || e.kind));
+    el.dataset.name = actorName(e);
+    markers.set(e.id,el);
+    $('actors').append(el);
   }
-  lastSeen = current;
-  for (const trip of trips) {
-    const remaining = trip.ids.filter(id => {
-      const e = current.get(id);
-      return e && e.x === trip.to.x && e.y === trip.to.y;
-    });
-    if (!remaining.length) {
-      trip.el.remove();
-      trips.delete(trip);
-    } else if (remaining.length !== trip.ids.length) {
-      trip.ids = remaining;
-      labelTrip(trip);
-    }
-  }
-  for (const trip of routes.values()) {
-    const {from,to} = trip;
-    const el = trip.el = make('div','','trip');
-    labelTrip(trip);
-    // One tile spans 100 world units. Percent offsets follow zoom and camera motion.
-    el.style.setProperty('--from','translate('+(from.x-to.x)+'%,'+(from.y-to.y)+'%)');
-    el.style.setProperty('--direction',Math.atan2(to.y-from.y,to.x-from.x)+'rad');
-    // Separate opposite journeys, even when the tile totals stay identical.
-    if (routes.has([to.x,to.y,from.x,from.y].join())) {
-      el.style.marginLeft = Math.sign(from.y-to.y)*26+'px';
-      el.style.marginTop = Math.sign(to.x-from.x)*14+'px';
-    }
-    el.onanimationend = () => { trips.delete(trip); el.remove(); };
-    trips.add(trip);
-    $('travel').append(el);
-  }
+  position(el,e);
+  el.classList.toggle('moving',!!e.moving);
+  const title = el.dataset.name+' · '+e.cellId+(e.moving ? ' · 移动中' : '');
+  if (el.title !== title) el.title = title;
 }
 function livestockLabel(group) {
   const chickens = group.filter(a => a.species === 'chicken').length;
   const sheep = group.filter(a => a.species === 'sheep').length;
   return [chickens && '鸡'+chickens,sheep && '羊'+sheep].filter(Boolean).join(' ');
-}
-function labelTrip({el,ids}) {
-  const group = ids.map(id=>lastSeen.get(id));
-  const people = group.filter(e=>e.kind === 'resident');
-  const animals = livestockLabel(group);
-  el.replaceChildren();
-  if (people.length) el.append(make('b',people.length === 1 ? people[0].name : people.length+'人'));
-  if (animals) el.append(make('b',animals,'animals'));
-  if (group.some(e=>e.fox)) el.append(make('b','狐','fox'));
 }
 function tile(cell, focus) {
   const {land,site,people,stock} = cell;
@@ -479,25 +446,32 @@ function tile(cell, focus) {
   }
 }
 function inspect(cell) {
-  const {land,site,people,stock} = cell || {people:[],stock:[]};
+  const {land,site,people,stock,fox} = cell || {people:[],stock:[]};
   text('terrain',land ? [land.id,'草 '+land.grass,'土壤水 '+land.moisture,'积水 '+land.surface,
-    '野兔 '+land.rabbits,'田鼠 '+land.voles,'狐狸 '+Number(!!land.fox),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '脚下没有可查看的陆地。');
+    people.length && '居民 '+people.length,livestockLabel(stock),'野兔 '+land.rabbits,'田鼠 '+land.voles,
+    '狐狸 '+Number(!!land.fox),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '脚下没有可查看的陆地。');
   text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed : '广场粮仓 '+site.food);
-  const key = JSON.stringify([people,stock]);
+  // Moving actors publish new coordinates at 20 Hz. Only refresh the
+  // inspection rows when a displayed attribute or membership changes.
+  const key = JSON.stringify([people,stock,fox],['id','moving','activity','age','energy','brood','produced']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];
   for (const a of [...people,...stock]) {
     const person = a.kind === 'resident';
-    const label = person ? a.name : (a.species === 'sheep' ? '羊' : '鸡')+' #'+a.id.split('-').pop();
     let detail = person ? a.id : (a.female ? '雌' : '雄')+' · 日龄 '+a.age+' · 能量 '+a.energy;
     if (a.brood === 'expecting') detail += a.species === 'chicken' ? ' · 孵化中' : ' · 怀孕';
     if (a.brood === 'nursing') detail += a.species === 'chicken' ? ' · 育雏' : ' · 哺乳';
     if (a.produced) detail += a.species === 'chicken' ? ' · 已产蛋' : ' · 已产奶';
     const row = make('div','',person ? 'member' : 'member animal');
     const info = make('div','');
-    info.append(make('span',label),make('small',detail+' · 家 '+a.home));
-    row.append(info,make('em',activities[a.activity] || a.activity));
+    info.append(make('span',actorName(a)),make('small',detail+' · 家 '+a.home));
+    row.append(info,make('em',activity(a)));
+    list.push(row);
+  }
+  if (fox) {
+    const row = make('div','','member animal');
+    row.append(make('span',actorName(fox)),make('em',fox.moving ? '移动中' : '停留'));
     list.push(row);
   }
   $('members').replaceChildren(...list);
@@ -509,8 +483,7 @@ function render(redraw = true) {
   const phase = snapshot.tick%1200;
   $('elapsed').style.width = phase/12+'%';
   const period = phase < 200 || phase >= 1100 ? '夜间' : phase < 400 ? '清晨' : phase < 900 ? '白天' : '傍晚';
-  const next = phase < 200 ? 200 : phase >= 1100 ? 1400 : phase-phase%100+100;
-  text('period',period+' · '+Math.ceil((next-phase)/20)+' 秒后居民决策');
+  text('period',period);
   text('stock',state.chickens+' / '+state.sheep);
   text('here',personal.cellId || '海上');
   text('stamina',personal.stamina+' / 10');
@@ -529,18 +502,29 @@ function render(redraw = true) {
     if (land.kind === 'habitat' && Math.abs(land.x-player.x) < halfWidth+50 &&
         Math.abs(land.y-player.y) < halfHeight+50) cells.set(land.id,{land,people:[],stock:[]});
   }
-  const counts = new Map();
+  const counts = new Map(), visible = new Set();
+  let moving = 0;
   for (const e of snapshot.entities) {
+    if ((e.kind === 'resident' || e.kind === 'livestock' || e.kind === 'fox') &&
+        Math.abs(e.x-player.x) <= halfWidth && Math.abs(e.y-player.y) <= halfHeight) {
+      marker(e);
+      visible.add(e.id);
+      if (e.moving) moving++;
+      if (e.kind === 'resident') {
+        const label = activity(e);
+        counts.set(label,(counts.get(label) || 0)+1);
+      }
+    }
     const cell = cells.get(e.cellId);
     if (!cell) continue;
-    if (e.kind === 'resident') {
-      cell.people.push(e);
-      counts.set(e.activity,(counts.get(e.activity) || 0)+1);
-    }
+    if (e.kind === 'resident') cell.people.push(e);
     if (e.kind === 'livestock') cell.stock.push(e);
+    if (e.kind === 'fox') cell.fox = e;
     if (e.kind === 'house' || e.kind === 'granary') cell.site = e;
   }
-  const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>(activities[name] || name)+' '+n);
+  for (const [id,el] of markers) if (!visible.has(id)) { el.remove(); markers.delete(id); }
+  text('motion','移动中 '+moving);
+  const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);
   text('nearby',summary.length ? '附近居民上次行动 · '+summary.join('　') : '画面内没有居民');
   const selection = $('selection');
   const choices = [...cells].sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
@@ -555,7 +539,6 @@ function render(redraw = true) {
   const focus = selection.value || personal.cellId;
   for (const [id,el] of tiles) if (!cells.has(id)) { el.remove(); tiles.delete(id); }
   for (const c of cells.values()) tile(c,focus);
-  for (const trip of trips) position(trip.el,trip.to);
   inspect(cells.get(focus));
   position($('me'),player);
   $('others').replaceChildren(...snapshot.players.filter(p=>p.id!==actor).map(p=>{

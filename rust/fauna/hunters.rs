@@ -79,7 +79,7 @@ struct Upkeep {
 
 #[derive(Clone, Copy)]
 struct Claim {
-    entity: Entity,
+    from: usize,
     rank: u32,
     id: u64,
 }
@@ -161,7 +161,7 @@ impl Pack {
             .is_some_and(|predation| predation.threatens(species))
     }
 
-    pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain) {
+    pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, moved: Option<&[u64]>) {
         self.stats = FoxStats::default();
         s.events.fox_births = 0;
         s.events.fox_deaths = 0;
@@ -171,7 +171,24 @@ impl Pack {
         if s.foxes.is_empty() {
             return;
         }
-        self.move_hunters(s, t);
+        // Some([]) means nobody crossed a boundary. Only the daily simulation
+        // without real-time travel should choose and apply moves here.
+        if let Some(ids) = moved {
+            for id in ids {
+                let index = s
+                    .foxes
+                    .binary_search_by_key(id, |fox| fox.id)
+                    .expect("living fox");
+                self.charge_move(s, s.foxes[index].cell);
+            }
+        } else {
+            self.choose_moves(s, t, s.day);
+            while let Some(to) = self.destinations.pop() {
+                let claim = self.claims[to].take().unwrap();
+                self.relocate(claim.from, to);
+                self.charge_move(s, to);
+            }
+        }
         self.feed(s);
         self.breed(s, t);
 
@@ -189,26 +206,45 @@ impl Pack {
         s.foxes.sort_unstable_by_key(|fox| fox.id);
     }
 
-    fn move_hunters(&mut self, s: &mut EcologySave, t: &Terrain) {
+    pub(super) fn routes(&mut self, s: &EcologySave, t: &Terrain) -> Vec<(u64, usize, usize)> {
+        self.choose_moves(s, t, s.day + 1);
+        let mut routes = Vec::with_capacity(self.destinations.len());
+        for to in self.destinations.drain(..) {
+            let claim = self.claims[to].take().unwrap();
+            routes.push((claim.id, claim.from, to));
+        }
+        routes.sort_unstable_by_key(|route| route.0);
+        routes
+    }
+
+    // All winning destinations were unoccupied when the claims were resolved.
+    pub(super) fn relocate(&mut self, from: usize, to: usize) {
+        let entity = self.occupied[from].take().expect("fox at departure");
+        debug_assert!(self.occupied[to].is_none());
+        self.world.get_mut::<Location>(entity).unwrap().0 = to;
+        self.occupied[to] = Some(entity);
+    }
+
+    fn charge_move(&mut self, s: &mut EcologySave, to: usize) {
+        let entity = self.occupied[to].expect("fox at destination");
+        self.world.get_mut::<Upkeep>(entity).unwrap().due += MOVE_COST;
+        s.events.fox_moves += 1;
+    }
+
+    fn choose_moves(&mut self, s: &EcologySave, t: &Terrain, day: u64) {
         self.available.fill(false);
-        let mut morning = self
-            .world
-            .query::<(&mut Individual, &Location, &Body, &mut Upkeep)>();
-        for (mut animal, location, body, mut upkeep) in morning.iter_mut(&mut self.world) {
-            animal.age += 1;
-            upkeep.due = DAILY_COST;
+        let mut morning = self.world.query::<(&Individual, &Location, &Body)>();
+        for (animal, location, body) in morning.iter(&self.world) {
             self.available[location.0] = self.seek_mates
-                && (MATURE..LIFESPAN).contains(&animal.age)
+                && (MATURE..LIFESPAN).contains(&(animal.age + 1))
                 && body.energy >= BREED_ENERGY + DAILY_COST + MOVE_COST
                 && body.nutrients > CUB_SHARE
                 && s.burn_age[location.0] != 1;
         }
 
-        let mut movers = self
-            .world
-            .query::<(Entity, &Individual, &Location, &Predation)>();
-        for (entity, animal, location, predation) in movers.iter(&self.world) {
-            if animal.age >= LIFESPAN {
+        let mut movers = self.world.query::<(&Individual, &Location, &Predation)>();
+        for (animal, location, predation) in movers.iter(&self.world) {
+            if animal.age + 1 >= LIFESPAN {
                 continue;
             }
             let id = animal.id;
@@ -229,7 +265,7 @@ impl Pack {
                         .iter()
                         .any(|&j| j != from && self.available[j])
             };
-            let rank = draw(s.seed ^ 0x573a, s.day, id as usize);
+            let rank = draw(s.seed ^ 0x573a, day, id as usize);
             let options = &t.neighbours[from];
             let mut best = from;
             let mut beside_mate = near_mate(best);
@@ -258,19 +294,9 @@ impl Pack {
                     self.destinations.push(best);
                 }
                 if claim.is_none_or(|old| rank > old.rank || (rank == old.rank && id < old.id)) {
-                    *claim = Some(Claim { entity, rank, id });
+                    *claim = Some(Claim { from, rank, id });
                 }
             }
-        }
-        // Destinations were all empty at dawn, so these writes commute.
-        for i in self.destinations.drain(..) {
-            let entity = self.claims[i].take().unwrap().entity;
-            let mut location = self.world.get_mut::<Location>(entity).unwrap();
-            self.occupied[location.0] = None;
-            location.0 = i;
-            self.occupied[i] = Some(entity);
-            self.world.get_mut::<Upkeep>(entity).unwrap().due += MOVE_COST;
-            s.events.fox_moves += 1;
         }
     }
 
@@ -280,17 +306,19 @@ impl Pack {
         // so query iteration order cannot affect another hunter's meal.
         let mut hunters = self.world.query::<(
             Entity,
-            &Individual,
+            &mut Individual,
             &Location,
             &Predation,
-            &Upkeep,
+            &mut Upkeep,
             &mut Body,
         )>();
-        for (entity, animal, location, predation, upkeep, mut body) in
+        for (entity, mut animal, location, predation, mut upkeep, mut body) in
             hunters.iter_mut(&mut self.world)
         {
+            animal.age += 1;
             let i = location.0;
-            if animal.age < LIFESPAN && predation.feed(s, i, animal.id, &mut body, upkeep.due) {
+            let due = std::mem::replace(&mut upkeep.due, DAILY_COST);
+            if animal.age < LIFESPAN && predation.feed(s, i, animal.id, &mut body, due) {
                 self.stats.hunts += 1;
             }
             if body.energy > 0 && animal.age < LIFESPAN {
@@ -463,7 +491,7 @@ mod tests {
     fn survey(mut s: EcologySave) -> FoxStats {
         let t = Terrain::new(&s.cells, s.cols);
         let mut pack = Pack::new(&s);
-        pack.advance(&mut s, &t);
+        pack.advance(&mut s, &t, None);
         pack.stats
     }
 
@@ -507,8 +535,8 @@ mod tests {
             Den::Suitable
         ));
         let mut both = s.clone();
-        usual.advance(&mut both, &t);
-        restricted.advance(&mut s, &t);
+        usual.advance(&mut both, &t, None);
+        restricted.advance(&mut s, &t, None);
         assert_eq!(both.foxes[0].cell, 1);
         assert_eq!(s.foxes[0].cell, 8);
     }
@@ -526,13 +554,13 @@ mod tests {
         s.foxes[0].energy = 60;
         let t = Terrain::new(&s.cells, s.cols);
         let mut both = s.clone();
-        Pack::new(&both).advance(&mut both, &t);
+        Pack::new(&both).advance(&mut both, &t, None);
         assert_eq!((both.events.kills, both.events.vole_kills), (1, 0));
         assert_eq!((both.foxes[0].energy, both.foxes[0].nutrients), (73, 10));
         assert_eq!(both.litter[0], 2);
 
         let mut pack = with_diet(&s, VOLES_ONLY);
-        pack.advance(&mut s, &t);
+        pack.advance(&mut s, &t, None);
         assert_eq!((s.events.kills, s.events.vole_kills), (0, 1));
         assert_eq!(
             (s.voles[0], s.vole_energy[0], s.vole_nutrients[0]),
@@ -574,7 +602,7 @@ mod tests {
         };
         for (profile, expected) in [(FOX_PREDATION, (1, 0, 64)), (other, (0, 1, 61))] {
             let mut s = initial.clone();
-            with_diet(&s, profile).advance(&mut s, &t);
+            with_diet(&s, profile).advance(&mut s, &t, None);
             assert_eq!(
                 (s.events.kills, s.events.vole_kills, s.foxes[0].energy),
                 expected
@@ -699,8 +727,11 @@ mod tests {
         pack.spawn(first);
         s.foxes = vec![first, last];
         s.next_fox_id = last.id + 1;
+        assert_eq!(pack.routes(&s, &t), vec![(first.id, 9, 10)]);
+        assert!(pack.threatens(9, Kind::Rabbit));
+        assert!(!pack.threatens(10, Kind::Rabbit));
         s.day += 1;
-        pack.advance(&mut s, &t);
+        pack.advance(&mut s, &t, None);
         assert_eq!(s.events.fox_moves, 1);
         assert_eq!(
             s.foxes[0],
@@ -724,8 +755,8 @@ mod tests {
         for _ in 0..15 {
             s.day += 1;
             saved.day += 1;
-            pack.advance(&mut s, &t);
-            restored.advance(&mut saved, &t);
+            pack.advance(&mut s, &t, None);
+            restored.advance(&mut saved, &t, None);
             assert_eq!(s, saved);
         }
         assert!(s.foxes.is_empty());

@@ -4,6 +4,7 @@
 use super::actions::{Access, Action::*, LOCAL};
 use super::*;
 use crate::ecology::draw;
+use crate::motion::HUMAN_STEP;
 use serde_json::{Value, json};
 
 pub(super) fn distance(a: usize, b: usize) -> usize {
@@ -208,7 +209,7 @@ impl Decision<'_> {
                 .or_else(|| self.escape());
         }
         // Higher-priority branches interrupt a running sequence. A failed
-        // arrival costs a time slot, never a duplicate meal or harvest.
+        // arrival never grants a duplicate meal or harvest.
         self.r
             .order
             .or_else(|| self.meal())
@@ -217,6 +218,36 @@ impl Decision<'_> {
             .or_else(|| self.evening())
             .or_else(|| self.work())
     }
+}
+
+impl Resident {
+    pub(super) fn walk(&mut self, s: &EcologySave) {
+        let old = self.cell;
+        if !self.motion.advance(s, &mut self.cell, HUMAN_STEP) {
+            self.activity = Blocked;
+            self.plan = None;
+            return;
+        }
+        if old != self.cell {
+            self.body.travel(old, self.cell);
+        }
+        if self.motion.goal.is_none() && self.plan.is_none() {
+            self.activity = Idle;
+        }
+    }
+}
+
+// Travel straight to nearby work, including diagonal approaches when both
+// sides of the corner are clear. Longer journeys reconsider each waypoint.
+fn waypoint(s: &EcologySave, start: usize, target: usize) -> Option<usize> {
+    let gap = distance(start, target);
+    let closer = || neighbours(start).filter(|&i| distance(i, target) < gap);
+    if gap <= 2 && safe(s, target) && closer().all(|i| safe(s, i)) {
+        return Some(target);
+    }
+    closer()
+        .filter(|&i| safe(s, i))
+        .min_by_key(|&i| s.cells[i][4])
 }
 
 impl Town {
@@ -263,6 +294,7 @@ impl Town {
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
             "name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
+            "x":r.motion.position.x,"y":r.motion.position.y,
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
@@ -293,6 +325,26 @@ impl Town {
         true
     }
     pub(super) fn turn(&mut self, index: usize, tick: u64, s: &mut EcologySave) {
+        let r = &mut self.residents[index];
+        if r.motion.goal.is_some() {
+            // Notice a patch picked clean within sight before reaching it.
+            // Nothing has been reserved, and completed travel is never refunded.
+            if let Some(Intent {
+                action: Forage,
+                target,
+            }) = r.plan
+                && visible(s, r.cell).contains(&target)
+                && s.cells[target][2] < crate::food::SERVING.units
+            {
+                r.plan = None;
+                r.motion.goal = None;
+                r.activity = Blocked;
+            }
+            return;
+        }
+        if r.body.ready_at > tick && safe(s, r.cell) {
+            return;
+        }
         let d = self.decision(s, tick, index);
         let intent = d.select();
         let r = &mut self.residents[index];
@@ -304,15 +356,9 @@ impl Town {
         };
         let target = task.target;
         if r.cell != target {
-            let gap = distance(r.cell, target);
-            let next = neighbours(r.cell)
-                .filter(|&i| safe(s, i) && distance(i, target) < gap)
-                .min_by_key(|&i| s.cells[i][4]);
-            if let Some(i) = next {
-                r.body.travel(r.cell, i);
-                r.cell = i;
+            if let Some(i) = waypoint(s, r.cell, target) {
+                r.motion.goal = Some(place(i, index % FAMILY));
                 r.activity = Walk;
-                r.body.ready_at = tick + SLOT;
                 if i != target || task.action != Walk {
                     r.plan = Some(task);
                 }

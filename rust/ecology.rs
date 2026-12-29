@@ -276,11 +276,83 @@ impl Ecology {
     }
 
     pub(crate) fn dawn(&mut self, structures: &[u8], food: GroundFood) {
+        self.finish_day(structures, food, None);
+    }
+
+    /// Town hunters compete for empty ground before travelling there in real time.
+    pub(crate) fn plan_foxes(&mut self) -> Vec<(u64, usize, usize)> {
+        self.fauna.plan_foxes(&self.state, &self.terrain)
+    }
+
+    /// Update the persisted position and both runtime indexes on the same step.
+    pub(crate) fn move_fox(&mut self, id: u64, from: usize, to: usize) {
+        let index = self.fox_at[from].expect("fox at departure");
+        assert_eq!(self.state.foxes[index].id, id);
+        assert!(self.fox_at[to].is_none());
+        self.fauna.move_fox(from, to);
+        self.fox_at[from] = None;
+        self.fox_at[to] = Some(index);
+        self.state.foxes[index].cell = to;
+    }
+
+    pub(crate) fn town_dawn(&mut self, moved: &[u64]) {
+        self.finish_day(&[], GroundFood::default(), Some(moved));
+    }
+
+    fn finish_day(&mut self, structures: &[u8], food: GroundFood, moved: Option<&[u64]>) {
         self.state.day += 1;
         self.state.events = Events::default();
         let meals = fauna::forage(&mut self.state, food);
         self.terrain.advance(&mut self.state, structures);
-        self.fauna.advance(&mut self.state, &self.terrain, meals);
+        self.fauna
+            .advance(&mut self.state, &self.terrain, meals, moved);
         self.reindex();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fox_crossing_updates_occupancy_and_only_completed_travel_costs_energy() {
+        let seed = weather_seed("town");
+        let initial = Ecology::open(seed, 32, 0, None).unwrap();
+        let mut s = initial.state;
+        let from = s.foxes[0].cell;
+        let to = initial.terrain.neighbours[from][0];
+        let id = s.foxes[0].id;
+        s.foxes.truncate(1);
+        s.foxes[0].energy = 100;
+        s.cells[to][3] = 50;
+        s.rabbit_energy[to] = 1500;
+        s.rabbit_nutrients[to] = 200;
+
+        let mut live = Ecology::open(seed, 32, 0, Some(s.clone())).unwrap();
+        live.state.burn_age[to] = 1;
+        assert!(live.plan_foxes().iter().all(|route| route.2 != to));
+        live.state.burn_age[to] = 0;
+        assert_eq!(live.plan_foxes(), vec![(id, from, to)]);
+        assert_eq!(live.state, s);
+
+        let mut stopped = Ecology::open(seed, 32, 0, Some(s)).unwrap();
+        stopped.town_dawn(&[]);
+        assert_eq!(stopped.state.events.fox_moves, 0);
+        assert_eq!(stopped.state.foxes[0].cell, from);
+        assert_eq!(stopped.state.foxes[0].energy, 92);
+
+        live.move_fox(id, from, to);
+        assert_eq!((live.fox_at[from], live.fox_at[to]), (None, Some(0)));
+        assert_eq!(live.state.foxes[0].cell, to);
+        assert_eq!(live.state.foxes[0].energy, 100);
+        let mut restored = Ecology::open(seed, 32, 0, Some(live.state.clone())).unwrap();
+        live.town_dawn(&[id]);
+        restored.town_dawn(&[id]);
+        assert_eq!(live.state, restored.state);
+        assert_eq!(live.state.events.fox_moves, 1);
+        assert_eq!(live.state.foxes[0].cell, to);
+        assert_eq!(live.state.foxes[0].energy, 90);
+        live.town_dawn(&[]);
+        assert_eq!(live.state.foxes[0].energy, 82);
     }
 }

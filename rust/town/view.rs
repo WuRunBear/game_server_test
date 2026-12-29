@@ -43,20 +43,32 @@ impl Town {
             "granary":self.stores.granary,"eggs":eggs,"milk":milk
         })
     }
-    pub(crate) fn entities(&self, nearby: impl Fn(f64, f64) -> bool) -> Vec<Value> {
+    pub(crate) fn entities(
+        &self,
+        nearby: impl Fn(f64, f64) -> bool,
+        s: &EcologySave,
+        tick: u64,
+    ) -> Vec<Value> {
         let visible = |cell| {
             let (x, y) = position(cell);
             nearby(x as f64, y as f64)
         };
-        let mut result = self.stock.entities(visible);
+        let mut result = self.stock.entities(&nearby);
+        for fox in &s.foxes {
+            let (p, moving) = self.fox_position(fox, tick % CYCLE);
+            if nearby(p.x, p.y) {
+                result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
+                    "x":p.x,"y":p.y,"moving":moving}));
+            }
+        }
         for (index, r) in self.residents.iter().enumerate() {
-            if !visible(r.cell) {
+            let p = r.motion.position;
+            if !nearby(p.x, p.y) {
                 continue;
             }
-            let (x, y) = position(r.cell);
             result.push(
                 json!({"id":format!("resident-{}",index+1),"kind":"resident",
-                "x":x,"y":y,"name":name(index),"home":format!("h{}",home(index)),
+                "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":name(index),"home":format!("h{}",home(index)),
                 "cellId":format!("h{}",r.cell),"activity":r.activity}),
             );
         }
