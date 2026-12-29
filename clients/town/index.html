@@ -108,6 +108,46 @@
   .wx-dot.wx-overcast { background: #94a3b8; }
   .wx-dot.wx-rain { background: #60a5fa; }
   .wx-dot.wx-storm { background: #a78bfa; }
+  .hud-env-details { position: relative; min-width: 0; max-width: 100%; }
+  .hud-env-details > summary {
+    list-style: none; cursor: pointer; user-select: none;
+    gap: 4px 6px; flex-wrap: wrap; white-space: normal; overflow: visible;
+  }
+  .hud-env-details > summary::-webkit-details-marker { display: none; }
+  .hud-env-details > summary::after { content: "▾"; color: #93a7c7; font-size: 10px; margin-left: 1px; }
+  .hud-env-details[open] > summary::after { content: "▴"; }
+  .hud-env-details[open] > summary { border-color: #f59e0b; background: #1a2338; }
+  .env-season { color: #fde68a; font-weight: 600; }
+  .env-temp { color: #bfdbfe; }
+  .env-hazard {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 0 6px; border-radius: 999px; border: 1px solid;
+    font-weight: 700; line-height: 1.5; white-space: nowrap;
+  }
+  .env-hazard.sev-1 { color: #fde68a; border-color: rgba(245, 158, 11, 0.7); background: rgba(120, 53, 15, 0.5); }
+  .env-hazard.sev-2 { color: #fed7aa; border-color: rgba(251, 146, 60, 0.8); background: rgba(154, 52, 18, 0.55); }
+  .env-hazard.sev-3 { color: #fecaca; border-color: rgba(248, 113, 113, 0.85); background: rgba(127, 29, 29, 0.6); }
+  .hud-env-pop {
+    width: min(340px, calc(100vw - 20px)); max-width: 100%; margin-top: 4px;
+    padding: 6px 8px; background: rgba(9, 15, 28, 0.98); border: 1px solid #334a75;
+    border-radius: 9px; font-size: 11px; color: #cbd5e1; line-height: 1.55;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); white-space: normal;
+  }
+  .hud-env-pop .env-kv { display: flex; flex-wrap: wrap; gap: 1px 5px; margin-bottom: 2px; }
+  .hud-env-pop .env-kv .k { color: #93a7c7; flex: none; }
+  .hud-env-pop .env-kv .v { color: #e2e8f0; overflow-wrap: anywhere; min-width: 0; }
+  .hud-env-pop .env-kv .v.warn { color: #fecaca; }
+  .hud-env-pop .env-kv .v.ok { color: #86efac; }
+  .hazard-banner {
+    display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
+    padding: 4px max(14px, env(safe-area-inset-right)) 4px max(14px, env(safe-area-inset-left));
+    border-bottom: 1px solid; font-size: 12px; font-weight: 600; line-height: 1.45;
+  }
+  .hazard-banner.sev-1 { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.45); }
+  .hazard-banner.sev-2 { color: #fed7aa; border-color: rgba(251, 146, 60, 0.55); background: rgba(124, 45, 18, 0.5); }
+  .hazard-banner.sev-3 { color: #fecaca; border-color: rgba(248, 113, 113, 0.65); background: rgba(127, 29, 29, 0.55); }
+  .hazard-banner .hb-icon { flex: none; }
+  .hazard-banner #hazard-banner-text { min-width: 0; overflow-wrap: anywhere; }
   #hud-brain { color: #bfdbfe; }
   #hud-ai { color: #c4b5fd; }
   #hud-visitor { color: #fde68a; }
@@ -491,6 +531,14 @@
   .log-ev-production .log-tag { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.5); background: rgba(12, 74, 110, 0.36); }
   .log-ev-trade .log-tag { color: #fdba74; border-color: rgba(251, 146, 60, 0.5); background: rgba(124, 45, 18, 0.34); }
   .log-ev-purchase .log-tag { color: #f9a8d4; border-color: rgba(244, 114, 182, 0.5); background: rgba(131, 24, 67, 0.36); }
+  .log-ev-season .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.32); }
+  .log-ev-hazard .log-tag { color: #fecaca; border-color: rgba(239, 68, 68, 0.55); background: rgba(127, 29, 29, 0.4); }
+  .log-ev-illness .log-tag { color: #fecdd3; border-color: rgba(244, 63, 94, 0.5); background: rgba(136, 19, 55, 0.36); }
+  .log-ev-clinic .log-tag { color: #99f6e4; border-color: rgba(45, 212, 191, 0.5); background: rgba(19, 78, 74, 0.36); }
+  .log-ev-security .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.36); }
+  .log-ev-incident .log-tag { color: #fecaca; border-color: rgba(248, 113, 113, 0.55); background: rgba(127, 29, 29, 0.38); }
+  .log-ev-weather .log-tag { color: #bfdbfe; }
+  .log-ev-day .log-tag { color: #cbd5e1; }
   .log-icon { flex: none; font-size: 11px; line-height: 1.5; }
   .log-chat .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.26); }
   .log-chat .log-from { color: #fcd34d; font-weight: 700; }
@@ -660,6 +708,28 @@
   .preg-line { margin-top: 2px; font-size: 11px; color: #fce7f3; line-height: 1.5; overflow-wrap: anywhere; }
   .sub-note.warn-note { color: #fde68a; }
 
+  /* ---------- Resident health detail (2.4) ---------- */
+  .health-badge {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    font-size: 10px; font-weight: 700; line-height: 1.5; padding: 1px 7px;
+    border-radius: 999px; border: 1px solid; white-space: nowrap;
+  }
+  .health-badge.health-ok { color: #86efac; border-color: rgba(74, 222, 128, 0.55); background: rgba(20, 83, 45, 0.36); }
+  .health-badge.health-recovering { color: #bfdbfe; border-color: rgba(96, 165, 250, 0.55); background: rgba(30, 58, 138, 0.4); }
+  .health-badge.health-incubating { color: #fde68a; border-color: rgba(245, 158, 11, 0.6); background: rgba(120, 53, 15, 0.45); }
+  .health-badge.health-sick { color: #fecaca; border-color: rgba(248, 113, 113, 0.7); background: rgba(127, 29, 29, 0.5); }
+  .health-badge.health-treated { color: #99f6e4; border-color: rgba(45, 212, 191, 0.6); background: rgba(19, 78, 74, 0.5); }
+  #det-health-immunity-bar { background: linear-gradient(90deg, #0e7490, #22d3ee); }
+  .health-sick-note { color: #fca5a5; }
+  .sick-chip {
+    flex: none; font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+    border: 1px solid; line-height: 1.5; white-space: nowrap;
+  }
+  .sick-chip.sick-symptomatic { color: #fecaca; border-color: rgba(248, 113, 113, 0.7); background: rgba(127, 29, 29, 0.5); }
+  .sick-chip.sick-incubating { color: #fde68a; border-color: rgba(245, 158, 11, 0.65); background: rgba(120, 53, 15, 0.45); }
+  .sick-chip.sick-treated { color: #99f6e4; border-color: rgba(45, 212, 191, 0.6); background: rgba(19, 78, 74, 0.5); }
+  .tt-warn { color: #fca5a5 !important; }
+
   /* ---------- Resident social / memory / relationship / skill detail ---------- */
   .soc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; margin: 0 0 6px; min-width: 0; }
   .soc-chips .evo-chip { font-size: 10px; padding: 1px 6px; }
@@ -790,6 +860,32 @@
   .soc-legend .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
   .soc-trend-note { margin: 0; }
   .gen-fill.soc { background: linear-gradient(90deg, #7c3aed, #f472b6); }
+
+  /* ---------- Environment / hazards / health / security panel (2.4) ---------- */
+  .env-warn-list { display: flex; flex-direction: column; gap: 3px; margin: 4px 0 6px; }
+  .env-warn {
+    display: flex; align-items: flex-start; gap: 4px; padding: 3px 6px; border-radius: 6px;
+    border: 1px solid rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.32);
+    color: #fde68a; font-size: 10.5px; line-height: 1.45; overflow-wrap: anywhere;
+  }
+  .env-warn.critical { color: #fecaca; background: rgba(127, 29, 29, 0.38); border-color: rgba(248, 113, 113, 0.55); }
+  .env-warn.ok { color: #86efac; background: rgba(20, 83, 45, 0.3); border-color: rgba(74, 222, 128, 0.45); }
+  .env-warn.info { color: #bfdbfe; background: rgba(30, 58, 138, 0.32); border-color: rgba(96, 165, 250, 0.45); }
+  .evo-stat.env-danger { border-color: rgba(248, 113, 113, 0.65); background: rgba(60, 20, 26, 0.6); }
+  .evo-stat.env-danger .v { color: #fecaca; }
+  .evo-stat.env-warn { border-color: rgba(245, 158, 11, 0.6); background: rgba(60, 37, 12, 0.55); }
+  .evo-stat.env-warn .v { color: #fde68a; }
+  .evo-stat.env-ok { border-color: rgba(74, 222, 128, 0.45); }
+  .env-sub-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8ea0bd; margin: 6px 0 3px; }
+  .env-detail-card {
+    background: #0a1324; border: 1px solid #1b2944; border-radius: 7px;
+    padding: 5px 7px; margin-bottom: 5px; font-size: 10.5px; line-height: 1.5;
+    color: #cbd5e1; overflow-wrap: anywhere;
+  }
+  .env-detail-card.hazard { border-color: rgba(248, 113, 113, 0.55); background: rgba(70, 20, 24, 0.45); color: #fecaca; }
+  .env-detail-card.hazard.sev-1 { border-color: rgba(245, 158, 11, 0.55); background: rgba(60, 37, 12, 0.45); color: #fde68a; }
+  .env-detail-card.hazard.sev-2 { border-color: rgba(251, 146, 60, 0.6); background: rgba(70, 32, 12, 0.5); color: #fed7aa; }
+  .env-trend .soc-spark { height: 40px; }
 
   /* ---------- Evolution / ecology panel ---------- */
   .evo-details > summary { cursor: pointer; user-select: none; margin-bottom: 0; list-style: none; }
@@ -1373,7 +1469,8 @@
     .roster-row { padding-top: 8px; padding-bottom: 8px; }
     .rel-link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; padding: 6px 8px; }
     .conn-settings > summary, .hint-details > summary,
-    .evo-details > summary, .evo-sub > summary, .eco-sub-details > summary {
+    .evo-details > summary, .evo-sub > summary, .eco-sub-details > summary,
+    .hud-env-details > summary {
       min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
     }
     .chat-form input, .roster-controls input, .roster-controls select { font-size: 16px; }
@@ -1405,7 +1502,8 @@
     .interior-view, .iv-bar, .iv-service, .iv-occ, .iv-chip, .iv-room, .toast, .housing-stat,
     .housing-alert, .interior-bar .nearby-prompt, .ix-topic, .ix-inv-chip, .ix-venue-btn,
     .ix-track-item, .ix-dialog, .ix-dialogue, .ix-bond, .ix-quest-card, .ix-goods-section,
-    .ix-venue-head, .iv-interact, .ix-dialog input[type="number"], .ix-dialog select {
+    .ix-venue-head, .iv-interact, .ix-dialog input[type="number"], .ix-dialog select,
+    .hud-env-pop, .env-detail-card, .env-warn, .health-badge, .sick-chip, .hazard-banner {
       border-color: #6b83b5;
     }
     .btn:focus-visible, .filter-chip:focus-visible, .roster-row:focus-visible,
@@ -1416,7 +1514,7 @@
     .panel-sub, .hint, .conn-meta, .detail-empty, .lg-note, .evo-note,
     .map-empty, .sub-note, .roster-empty, .tooltip .tt-sub, .ix-hint, .ix-access,
     .ix-good-meta, .ix-quest-meta, .ix-dialog-sub, .ix-bond-foot, .ix-bond-meter,
-    .lg-quest-empty { color: #cbd5e1; }
+    .lg-quest-empty, .env-sub-title, .hud-env-pop .env-kv .k { color: #cbd5e1; }
     .key-hint { color: #f8fafc; background: rgba(7, 12, 22, 0.96); border-color: #8ea0bd; }
     .hud-chip .sep { color: #93a7c7; }
   }
@@ -1441,6 +1539,21 @@
         <div class="hud-chip" title="天气（TownWeather）">
           <span id="hud-wx-dot" class="wx-dot" aria-hidden="true"></span><span id="hud-weather">天气 —</span>
         </div>
+        <details class="hud-env-details hidden" id="hud-env-details">
+          <summary class="hud-chip" id="hud-env-chip" title="季节与环境（TownHazards）· 点击展开详情">
+            <span class="env-season" id="hud-env-season">季节 —</span><span class="sep">·</span>
+            <span class="env-temp" id="hud-env-temp">—°C —</span>
+            <span class="env-hazard hidden" id="hud-env-hazard">⚠ 灾害</span>
+          </summary>
+          <div class="hud-env-pop" id="hud-env-detail" role="region" aria-label="季节与环境详情">
+            <div class="env-kv"><span class="k">季节 / 日期</span><span class="v" id="hud-env-detail-season">—</span></div>
+            <div class="env-kv"><span class="k">温度 / 天气</span><span class="v" id="hud-env-detail-temp">—</span></div>
+            <div class="env-kv"><span class="k">活跃灾害</span><span class="v" id="hud-env-detail-hazard">—</span></div>
+            <div class="env-kv"><span class="k">灾害窗口</span><span class="v" id="hud-env-detail-hazard-window">—</span></div>
+            <div class="env-kv"><span class="k">灾害影响</span><span class="v" id="hud-env-detail-hazard-effects">—</span></div>
+            <div class="env-kv"><span class="k">历史记录</span><span class="v" id="hud-env-detail-last">—</span></div>
+          </div>
+        </details>
         <div class="hud-chip" id="hud-counts-chip" title="人口（TownStats）">
           <span id="hud-counts">居民 — · 家养 — · 野生 —</span>
         </div>
@@ -1470,6 +1583,10 @@
     </div>
     <div class="species-strip" id="species-strip" role="group" aria-label="物种数量"></div>
   </header>
+
+  <div id="hazard-banner" class="hazard-banner hidden" role="status" aria-live="polite">
+    <span class="hb-icon" aria-hidden="true">⚠</span><span id="hazard-banner-text">—</span>
+  </div>
 
   <main class="layout" id="main" tabindex="-1">
     <div class="left-col">
@@ -1728,6 +1845,32 @@
               <div class="evo-note hidden" id="det-life-cooldown"></div>
             </div>
             <div class="evo-note hidden" id="det-life-legacy">旧版服务器未提供生命周期数据（ResidentLifecycle）。</div>
+          </div>
+          <div class="sub-section hidden" id="det-health-section">
+            <div class="sub-head">
+              <span class="sub-title">健康 Health</span>
+              <span class="health-badge health-ok hidden" id="det-health-badge">—</span>
+              <span class="sub-note" id="det-health-note"></span>
+            </div>
+            <div id="det-health-content">
+              <div class="kv-grid compact">
+                <div class="kv"><span class="k">状态</span><span class="v" id="det-health-status">—</span></div>
+                <div class="kv"><span class="k">疾病 / 强度</span><span class="v" id="det-health-illness">—</span></div>
+                <div class="kv"><span class="k">病程 / 康复</span><span class="v" id="det-health-timeline">—</span></div>
+                <div class="kv"><span class="k">最近就诊</span><span class="v" id="det-health-clinic">—</span></div>
+              </div>
+              <div class="need-row" style="margin-top:4px; grid-template-columns: 34px minmax(0, 1fr) 34px;">
+                <span class="need-label">健康</span>
+                <div class="bar"><div class="bar-fill" id="det-health-bar"></div></div>
+                <span class="need-val" id="det-health-val">—</span>
+              </div>
+              <div class="need-row" style="grid-template-columns: 34px minmax(0, 1fr) 34px;">
+                <span class="need-label">免疫</span>
+                <div class="bar"><div class="bar-fill" id="det-health-immunity-bar"></div></div>
+                <span class="need-val" id="det-health-immunity-val">—</span>
+              </div>
+              <div class="evo-note" id="det-health-effects"></div>
+            </div>
           </div>
           <div class="sub-section" id="det-resident-family-section">
             <div class="sub-head">
@@ -2027,6 +2170,62 @@
             <div id="evo-legacy-note" class="detail-empty hidden">旧版服务器未提供演化/生态数据（AnimalGenome / AnimalLifecycle / TownForage）。</div>
             <div id="evo-society-legacy" class="evo-note hidden">旧版服务器未提供人口/家庭数据（ResidentLifecycle / ResidentFamily / 居民 TownStats）。</div>
             <div id="evo-economy-legacy" class="evo-note hidden">旧版服务器未提供经济数据（TownEconomy / ResidentEconomy / 经济统计）。</div>
+            <details class="evo-sub hidden" id="evo-env-details" open>
+              <summary>季节 · 灾害 · 健康 · 治安（Environment / Health / Security）</summary>
+              <div id="evo-env-section">
+                <div class="evo-line"><span class="sub-note" id="env-panel-note"></span></div>
+                <div id="env-warnings" class="env-warn-list" aria-label="环境与健康警示"></div>
+                <div class="env-sub-title">当前环境 Environment · TownHazards</div>
+                <div class="evo-grid">
+                  <div class="evo-stat" id="env-season-card" title="季节 / 季内第几天 / 年份（TownHazards）"><div class="k">季节 / 日期</div><div class="v" id="env-season">—</div></div>
+                  <div class="evo-stat" id="env-temp-card" title="温度与体感区间（TownHazards.temperature / temperatureBand）"><div class="k">温度 / 区间</div><div class="v" id="env-temp">—</div></div>
+                  <div class="evo-stat" id="env-hazard-card" title="活跃灾害（TownHazards.activeHazard）"><div class="k">活跃灾害</div><div class="v" id="env-hazard">—</div></div>
+                  <div class="evo-stat" id="env-hazard-window-card" title="灾害起止日与剩余天数"><div class="k">灾害窗口 / 剩余</div><div class="v" id="env-hazard-window">—</div></div>
+                  <div class="evo-stat" id="env-clinic-card" title="诊所开放时间与诊费（content.health / TownInteriors）"><div class="k">诊所 状态/诊费</div><div class="v" id="env-clinic">—</div></div>
+                  <div class="evo-stat" id="env-clinic-today-card" title="今日就诊人数 / 每日床位容量"><div class="k">今日就诊 / 床位</div><div class="v" id="env-clinic-today">—</div></div>
+                </div>
+                <div class="env-detail-card" id="env-hazard-detail">—</div>
+                <div class="evo-note" id="env-clinic-note">—</div>
+                <div class="env-sub-title">居民健康 Health · ResidentHealth / TownStats</div>
+                <div class="evo-grid">
+                  <div class="evo-stat" id="env-health-avg-card" title="居民健康均值 / 最低值（ResidentHealth.health）"><div class="k">健康 均/低</div><div class="v" id="env-health-avg">—</div></div>
+                  <div class="evo-stat" id="env-health-sick-card" title="当前有症状患病人数（day >= symptomDay）"><div class="k">患病 现有</div><div class="v" id="env-health-sick">—</div></div>
+                  <div class="evo-stat" id="env-health-incubating-card" title="当前潜伏期人数（day < symptomDay）"><div class="k">潜伏期</div><div class="v" id="env-health-incubating">—</div></div>
+                  <div class="evo-stat" id="env-health-immune-card" title="平均免疫力 0..100"><div class="k">免疫 均值</div><div class="v" id="env-health-immune">—</div></div>
+                  <div class="evo-stat" id="env-health-illnesses-card" title="TownStats.illnesses"><div class="k">新发疾病</div><div class="v" id="env-health-illnesses">—</div></div>
+                  <div class="evo-stat" id="env-health-recoveries-card" title="TownStats.recoveries"><div class="k">康复</div><div class="v" id="env-health-recoveries">—</div></div>
+                  <div class="evo-stat" id="env-health-deaths-card" title="TownStats.illnessDeaths"><div class="k">病亡</div><div class="v" id="env-health-deaths">—</div></div>
+                  <div class="evo-stat" id="env-health-clinicvisits-card" title="TownStats.clinicVisits"><div class="k">诊所就诊</div><div class="v" id="env-health-clinicvisits">—</div></div>
+                  <div class="evo-stat" id="env-health-treated-card" title="当前患病且已治疗人数"><div class="k">已治疗 现存</div><div class="v" id="env-health-treated">—</div></div>
+                </div>
+                <div class="env-sub-title">治安 Security · TownSecurity / TownStats</div>
+                <div class="evo-grid">
+                  <div class="evo-stat" id="env-security-level-card" title="治安等级 0..100 与状态标签"><div class="k">治安等级</div><div class="v" id="env-security-level">—</div></div>
+                  <div class="evo-stat" id="env-security-active-card" title="待处置警情（TownSecurity.activeIncident）"><div class="k">待处置警情</div><div class="v" id="env-security-active">—</div></div>
+                  <div class="evo-stat" id="env-security-last-card" title="最近警情（TownSecurity.lastIncident）"><div class="k">最近警情</div><div class="v" id="env-security-last">—</div></div>
+                  <div class="evo-stat" id="env-security-patrols-card" title="TownStats.patrols"><div class="k">巡逻/处置</div><div class="v" id="env-security-patrols">—</div></div>
+                </div>
+                <div class="evo-grid">
+                  <div class="evo-stat" id="env-security-incidents-card" title="TownStats.incidents"><div class="k">警情总数</div><div class="v" id="env-security-incidents">—</div></div>
+                  <div class="evo-stat" id="env-security-resolved-card" title="TownStats.incidentsResolved（含预防）"><div class="k">已处置/预防</div><div class="v" id="env-security-resolved">—</div></div>
+                  <div class="evo-stat" id="env-security-prevented-card" title="TownStats.incidentsPrevented"><div class="k">巡逻预防</div><div class="v" id="env-security-prevented">—</div></div>
+                </div>
+                <div class="env-detail-card" id="env-security-detail">—</div>
+                <div class="soc-trend env-trend">
+                  <div class="soc-subtitle">环境与健康趋势（本客户端采样约 0.6 秒/次 · 最多 48 点）</div>
+                  <div class="evo-line" style="margin:2px 0 0;">
+                    <span class="soc-legend"><span class="sw" style="background:#fbbf24" aria-hidden="true"></span>温度 °C（-20..45）</span>
+                    <span class="soc-legend"><span class="sw" style="background:#4ade80" aria-hidden="true"></span>健康均值（0..100）</span>
+                    <span class="soc-legend"><span class="sw" style="background:#fb923c" aria-hidden="true"></span>患病人数（自适应）</span>
+                    <span class="soc-legend"><span class="sw" style="background:#60a5fa" aria-hidden="true"></span>治安等级（0..100）</span>
+                  </div>
+                  <canvas id="env-temp-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
+                  <canvas id="env-health-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
+                  <canvas id="env-security-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
+                  <div class="evo-note soc-trend-note" id="env-trend-note">尚无采样</div>
+                </div>
+              </div>
+            </details>
             <details class="evo-sub" id="evo-economy-details" open>
               <summary>经济与作物（Economy · TownEconomy / TownCrops）</summary>
               <div id="evo-economy-section">
@@ -2262,7 +2461,7 @@
       <section class="panel" id="roster-panel" aria-labelledby="roster-title">
         <h2 class="panel-title" id="roster-title">居民名册 <span class="panel-sub" id="roster-count" aria-live="polite">0 / 0</span></h2>
         <div class="roster-controls">
-          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 阶段 / 活动 / 地点 / 情绪…" aria-label="搜索居民" autocomplete="off" spellcheck="false" enterkeyhint="search">
+          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 阶段 / 活动 / 地点 / 情绪 / 健康…" aria-label="搜索居民" autocomplete="off" spellcheck="false" enterkeyhint="search">
           <select id="roster-role" aria-label="按职业筛选"><option value="">全部职业</option></select>
           <select id="roster-mood" aria-label="按主调情绪筛选">
             <option value="">全部情绪</option>
@@ -2472,6 +2671,19 @@
   };
   var WEATHER_ZH = { clear: "晴朗", overcast: "多云", rain: "下雨", storm: "暴雨" };
   var PHASE_ZH = { night: "夜晚", dawn: "黎明", day: "白天", dusk: "黄昏" };
+  var SEASON_ZH = { spring: "春季", summer: "夏季", autumn: "秋季", winter: "冬季" };
+  var SEASON_ICON = { spring: "🌸", summer: "☀️", autumn: "🍂", winter: "❄️" };
+  var SEASON_ORDER = ["spring", "summer", "autumn", "winter"];
+  var TEMP_BAND_ZH = {
+    freezing: "严寒", cold: "寒冷", cool: "凉爽", mild: "温和",
+    warm: "暖和", hot: "炎热", scorching: "酷热"
+  };
+  var HAZARD_KIND_ZH = { heatwave: "热浪", drought: "干旱", coldsnap: "寒潮", flood: "洪涝" };
+  var HAZARD_KIND_ICON = { heatwave: "🔥", drought: "🌵", coldsnap: "🥶", flood: "🌊" };
+  var ILLNESS_KIND_ZH = { cold: "感冒", flu: "流感", heatstroke: "中暑", foodborne: "肠胃炎", injury: "外伤" };
+  var ILLNESS_KIND_ICON = { cold: "🤧", flu: "🤒", heatstroke: "🥵", foodborne: "🤢", injury: "🤕" };
+  var INCIDENT_KIND_ZH = { theft: "盗窃", dispute: "纠纷", accident: "意外", predator_sighting: "野兽出没" };
+  var INCIDENT_STATUS_ZH = { pending: "待处置", resolved: "已解决", prevented: "已预防", unresolved: "未解决" };
   var WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   var BUILDING_TYPE_ZH = {
     home: "住宅", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
@@ -2494,7 +2706,8 @@
   var TOWN_EVENT_ZH = {
     work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充",
     "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长", relationship: "关系",
-    wage: "工资", harvest: "收获", production: "生产", trade: "贸易", purchase: "购买", housing: "住房"
+    wage: "工资", harvest: "收获", production: "生产", trade: "贸易", purchase: "购买", housing: "住房",
+    hazard: "灾害", illness: "疾病", clinic: "诊所", security: "治安", incident: "警情"
   };
   var INTERIOR_ACCESS_ZH = { public: "公共", private: "私人住宅", staff: "员工专用" };
   var INTERIOR_SERVICE_ZH = {
@@ -2590,11 +2803,13 @@
   };
   var MEMORY_KIND_ZH = {
     social: "社交", conflict: "冲突", help: "帮助", work: "工作", study: "学习", meal: "用餐",
-    leisure: "休闲", shelter: "避雨", wedding: "婚礼", birth: "新生", death: "离世", milestone: "里程碑"
+    leisure: "休闲", shelter: "避雨", wedding: "婚礼", birth: "新生", death: "离世", milestone: "里程碑",
+    illness: "患病", recovery: "康复", clinic: "就诊", hazard: "灾害", incident: "警情"
   };
   var MEMORY_KIND_ICON = {
     social: "💬", conflict: "⚡", help: "🤝", work: "🛠", study: "📖", meal: "🍽",
-    leisure: "🎨", shelter: "🏠", wedding: "💍", birth: "👶", death: "🕯", milestone: "⭐"
+    leisure: "🎨", shelter: "🏠", wedding: "💍", birth: "👶", death: "🕯", milestone: "⭐",
+    illness: "🤒", recovery: "🌿", clinic: "🏥", hazard: "⚠️", incident: "🚨"
   };
   var REL_KIND_ZH = { stranger: "陌生", acquaintance: "熟人", friend: "朋友", close_friend: "密友", rival: "对手" };
   var REL_KIND_COLOR = { close_friend: "#fbbf24", friend: "#4ade80", rival: "#f87171", acquaintance: "#60a5fa", stranger: "#94a3b8" };
@@ -2623,7 +2838,7 @@
   };
   var AGE_CLASS_ZH = { juvenile: "幼年", adult: "成年", elder: "老年" };
   var SEX_ZH = { male: "雄性", female: "雌性" };
-  var DEATH_CAUSE_ZH = { starvation: "饿死", old_age: "老死", oldAge: "老死" };
+  var DEATH_CAUSE_ZH = { starvation: "饿死", old_age: "老死", oldAge: "老死", illness: "病逝" };
   var GEN_RING_COLORS = ["#64748b", "#38bdf8", "#a78bfa", "#f472b6", "#fbbf24", "#34d399"];
   var COAT_BIN_COLORS = ["#b45309", "#ca8a04", "#65a30d", "#0d9488", "#2563eb", "#9333ea"];
   var NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"];
@@ -2752,7 +2967,14 @@
     statusText: $("status-text"), connMeta: $("conn-meta"), connSettings: $("conn-settings"),
     hudStatus: $("hud-status"), connDot: $("conn-dot"),
     hudTime: $("hud-time"), hudDay: $("hud-day"), hudWeekday: $("hud-weekday"), hudPhase: $("hud-phase"),
-    hudWeather: $("hud-weather"), hudWxDot: $("hud-wx-dot"), hudCounts: $("hud-counts"),
+    hudWeather: $("hud-weather"), hudWxDot: $("hud-wx-dot"),
+    hudEnvDetails: $("hud-env-details"), hudEnvChip: $("hud-env-chip"),
+    hudEnvSeason: $("hud-env-season"), hudEnvTemp: $("hud-env-temp"), hudEnvHazard: $("hud-env-hazard"),
+    hudEnvDetailSeason: $("hud-env-detail-season"), hudEnvDetailTemp: $("hud-env-detail-temp"),
+    hudEnvDetailHazard: $("hud-env-detail-hazard"), hudEnvDetailHazardWindow: $("hud-env-detail-hazard-window"),
+    hudEnvDetailHazardEffects: $("hud-env-detail-hazard-effects"), hudEnvDetailLast: $("hud-env-detail-last"),
+    hazardBanner: $("hazard-banner"), hazardBannerText: $("hazard-banner-text"),
+    hudCounts: $("hud-counts"),
     hudCountsChip: $("hud-counts-chip"), hudBrain: $("hud-brain"), hudMood: $("hud-mood"),
     hudMoodChip: $("hud-mood-chip"), hudMoodDot: $("hud-mood-dot"), hudAi: $("hud-ai"), hudAiChip: $("hud-ai-chip"),
     hudVisitor: $("hud-visitor"), hudNet: $("hud-net"), speciesStrip: $("species-strip"),
@@ -2894,6 +3116,38 @@
     detBuildingHouseholdWrap: $("det-building-household-wrap"), detBuildingHousehold: $("det-building-household"),
     detBuildingLayoutNote: $("det-building-layout-note"), detBuildingOccupants: $("det-building-occupants"),
     detBuildingEnterMsg: $("det-building-enter-msg"), btnBuildingEnter: $("btn-building-enter"),
+    detHealthSection: $("det-health-section"), detHealthBadge: $("det-health-badge"),
+    detHealthNote: $("det-health-note"), detHealthContent: $("det-health-content"),
+    detHealthStatus: $("det-health-status"), detHealthIllness: $("det-health-illness"),
+    detHealthTimeline: $("det-health-timeline"), detHealthClinic: $("det-health-clinic"),
+    detHealthBar: $("det-health-bar"), detHealthVal: $("det-health-val"),
+    detHealthImmunityBar: $("det-health-immunity-bar"), detHealthImmunityVal: $("det-health-immunity-val"),
+    detHealthEffects: $("det-health-effects"),
+    evoEnvDetails: $("evo-env-details"), envPanelNote: $("env-panel-note"),
+    envWarnings: $("env-warnings"), envSeason: $("env-season"), envTemp: $("env-temp"),
+    envTempCard: $("env-temp-card"), envHazard: $("env-hazard"), envHazardCard: $("env-hazard-card"),
+    envHazardWindow: $("env-hazard-window"), envClinic: $("env-clinic"), envClinicCard: $("env-clinic-card"),
+    envClinicToday: $("env-clinic-today"), envClinicTodayCard: $("env-clinic-today-card"),
+    envHazardDetail: $("env-hazard-detail"), envClinicNote: $("env-clinic-note"),
+    envHealthAvg: $("env-health-avg"), envHealthAvgCard: $("env-health-avg-card"),
+    envHealthSick: $("env-health-sick"), envHealthSickCard: $("env-health-sick-card"),
+    envHealthIncubating: $("env-health-incubating"), envHealthIncubatingCard: $("env-health-incubating-card"),
+    envHealthImmune: $("env-health-immune"), envHealthImmuneCard: $("env-health-immune-card"),
+    envHealthIllnesses: $("env-health-illnesses"), envHealthIllnessesCard: $("env-health-illnesses-card"),
+    envHealthRecoveries: $("env-health-recoveries"), envHealthRecoveriesCard: $("env-health-recoveries-card"),
+    envHealthDeaths: $("env-health-deaths"), envHealthDeathsCard: $("env-health-deaths-card"),
+    envHealthClinicVisits: $("env-health-clinicvisits"), envHealthClinicVisitsCard: $("env-health-clinicvisits-card"),
+    envHealthTreated: $("env-health-treated"), envHealthTreatedCard: $("env-health-treated-card"),
+    envSecurityLevel: $("env-security-level"), envSecurityLevelCard: $("env-security-level-card"),
+    envSecurityActive: $("env-security-active"), envSecurityActiveCard: $("env-security-active-card"),
+    envSecurityLast: $("env-security-last"), envSecurityLastCard: $("env-security-last-card"),
+    envSecurityPatrols: $("env-security-patrols"), envSecurityPatrolsCard: $("env-security-patrols-card"),
+    envSecurityIncidents: $("env-security-incidents"), envSecurityIncidentsCard: $("env-security-incidents-card"),
+    envSecurityResolved: $("env-security-resolved"), envSecurityResolvedCard: $("env-security-resolved-card"),
+    envSecurityPrevented: $("env-security-prevented"), envSecurityPreventedCard: $("env-security-prevented-card"),
+    envSecurityDetail: $("env-security-detail"),
+    envTempSpark: $("env-temp-spark"), envHealthSpark: $("env-health-spark"),
+    envSecuritySpark: $("env-security-spark"), envTrendNote: $("env-trend-note"),
     detResidentHousingSection: $("det-resident-housing-section"), detHousingNote: $("det-housing-note"),
     detHousingContent: $("det-housing-content"), detHousingLegacy: $("det-housing-legacy"),
     detHousingHome: $("det-housing-home"), detHousingTier: $("det-housing-tier"),
@@ -3360,6 +3614,199 @@
   function behaviorZh(code) { return BEHAVIOR_ZH[code] || code || "—"; }
   function weatherZh(kind) { return WEATHER_ZH[kind] || kind || "—"; }
   function phaseZh(phase) { return PHASE_ZH[phase] || phase || "—"; }
+  function seasonZh(id) { return SEASON_ZH[id] || id || "—"; }
+  function tempBandZh(id) { return TEMP_BAND_ZH[id] || id || "—"; }
+  function contentMetaById(listName, id) {
+    var c = state.content;
+    var list = c && Array.isArray(c[listName]) ? c[listName] : null;
+    if (!list) return null;
+    for (var i = 0; i < list.length; i += 1) {
+      var it = list[i];
+      if (it && typeof it === "object" && it.id === id) return it;
+    }
+    return null;
+  }
+  function seasonMeta(id) { return contentMetaById("seasons", id); }
+  function contentHasEnvMeta() {
+    var c = state.content;
+    if (!c || typeof c !== "object") return false;
+    return !!(
+      (Array.isArray(c.seasons) && c.seasons.length) ||
+      (Array.isArray(c.hazards) && c.hazards.length) ||
+      (Array.isArray(c.illnesses) && c.illnesses.length) ||
+      (Array.isArray(c.incidents) && c.incidents.length) ||
+      (c.health && typeof c.health === "object") ||
+      (c.security && typeof c.security === "object")
+    );
+  }
+  function hazardMeta(id) { return contentMetaById("hazards", id); }
+  function hazardZh(id) {
+    var m = hazardMeta(id);
+    if (m && m.zh) return String(m.zh);
+    return HAZARD_KIND_ZH[id] || (id ? String(id) : "—");
+  }
+  function hazardLabel(id) {
+    var m = hazardMeta(id);
+    if (m && m.label) return String(m.label);
+    return id ? String(id) : "";
+  }
+  function hazardIcon(id) { return HAZARD_KIND_ICON[id] || "⚠️"; }
+  function illnessMeta(id) { return contentMetaById("illnesses", id); }
+  function illnessZh(id) {
+    var m = illnessMeta(id);
+    if (m && m.zh) return String(m.zh);
+    return ILLNESS_KIND_ZH[id] || (id ? String(id) : "疾病");
+  }
+  function illnessIcon(id) { return ILLNESS_KIND_ICON[id] || "🤒"; }
+  function incidentZh(id) {
+    var m = contentMetaById("incidents", id);
+    if (m && m.zh) return String(m.zh);
+    return INCIDENT_KIND_ZH[id] || (id ? String(id) : "警情");
+  }
+  function incidentStatusZh(status) { return INCIDENT_STATUS_ZH[status] || status || "—"; }
+  function severityLabel(sev) {
+    var n = Number(sev);
+    if (!Number.isFinite(n)) return "—";
+    return "强度 " + Math.round(n) + "/3";
+  }
+  function hazardRemainingDays(hazard, day) {
+    if (!hazard || typeof hazard !== "object") return null;
+    var end = Number(hazard.endDay);
+    if (!Number.isFinite(end)) return null;
+    var d = Number(day);
+    if (!Number.isFinite(d)) return null;
+    return Math.max(0, Math.floor(end) - Math.floor(d) + 1);
+  }
+  function hazardEffectsText(meta, severity) {
+    if (!meta || typeof meta !== "object") return "—";
+    var sev = Math.max(1, Math.round(Number(severity) || 1));
+    var parts = [];
+    var off = Number(meta.tempOffsetPerSeverity);
+    if (Number.isFinite(off)) parts.push("温度 " + (off * sev >= 0 ? "+" : "") + (off * sev) + "°C");
+    var ch = Number(meta.cropHealthLossPerSeverity);
+    if (Number.isFinite(ch)) parts.push("作物健康 -" + (ch * sev) + "/日");
+    var cg = Number(meta.cropGrowthLossPerSeverity);
+    if (Number.isFinite(cg)) parts.push("生长 -" + (cg * sev) + "/日");
+    var fl = Number(meta.forageLossPerSeverity);
+    if (Number.isFinite(fl)) parts.push("牧草 -" + Math.round(fl * sev * 100) + "%/日");
+    var fr = Number(meta.forageRegrowthFactor);
+    if (Number.isFinite(fr)) parts.push("牧草回补 ×" + fr);
+    var ms = Number(meta.marketSpoilPerSeverity);
+    if (Number.isFinite(ms) && ms > 0) parts.push("市集损耗 " + (ms * sev) + "/日");
+    return parts.length ? parts.join(" · ") : "—";
+  }
+  function securityLevelLabel(level) {
+    var v = Number(level);
+    if (!Number.isFinite(v)) return "—";
+    if (v >= 85) return "安宁";
+    if (v >= 70) return "稳定";
+    if (v >= 50) return "一般";
+    if (v >= 30) return "不安";
+    return "危险";
+  }
+  function residentDay(d) {
+    return d && d.clock && Number.isFinite(Number(d.clock.day)) ? Number(d.clock.day) : null;
+  }
+  function healthStatusInfo(health, day) {
+    if (!health || typeof health !== "object" || Array.isArray(health)) return null;
+    var hvRaw = Number(health.health);
+    if (!Number.isFinite(hvRaw)) return null;
+    var hv = clamp(Math.round(hvRaw), 0, 100);
+    var immRaw = Number(health.immunity);
+    var imm = Number.isFinite(immRaw) ? clamp(Math.round(immRaw), 0, 100) : null;
+    var dayNum = Number.isFinite(Number(day)) ? Number(day) : null;
+    var ill = health.illness && typeof health.illness === "object" && !Array.isArray(health.illness)
+      ? health.illness : null;
+    var lastClinic = Number(health.lastClinicDay);
+    var lastCheck = Number(health.lastCheckDay);
+    var out = {
+      health: hv, immunity: imm, ill: ill, incubating: false, symptomatic: false, treated: false,
+      hasActiveIllness: false, hasIllness: false, severity: null, kind: "",
+      label: "健康", statusShort: "健康", badgeClass: "health-ok",
+      statusText: "", illnessText: "无", timeline: "无活跃病程", clinicText: "从未就诊",
+      effects: "", healthLevel: hv >= 70 ? "lvl-ok" : (hv >= 40 ? "lvl-warn" : "lvl-danger"),
+      sickChipText: "", sickChipClass: "", illnessShort: "", searchText: ""
+    };
+    if (ill) {
+      out.hasIllness = true;
+      out.kind = typeof ill.kind === "string" ? ill.kind : "";
+      var sevN = Number(ill.severity);
+      out.severity = Number.isFinite(sevN) ? Math.round(sevN) : 1;
+      out.treated = ill.treated === true;
+      var symDay = Number(ill.symptomDay), endDay = Number(ill.endDay), startDay = Number(ill.startDay);
+      var treatDay = Number(ill.treatmentDay);
+      var ended = dayNum !== null && Number.isFinite(endDay) && dayNum > endDay;
+      out.incubating = !ended && dayNum !== null && Number.isFinite(symDay) && dayNum < symDay;
+      out.symptomatic = !ended && !out.incubating;
+      out.hasActiveIllness = !ended;
+      out.z = illnessZh(out.kind);
+      out.icon = illnessIcon(out.kind);
+      out.illnessShort = out.z + " Lv" + out.severity + (out.treated ? " 已治疗" : "");
+      if (ended) {
+        out.label = "康复中"; out.badgeClass = "health-recovering";
+        out.statusText = "康复中 · " + out.z + " 病程结束（健康 " + hv + "/100）";
+        out.illnessText = out.z + "（" + (out.kind || "?") + "）· " + severityLabel(out.severity) + " · 等待康复结算";
+        out.timeline = "病程到第 " + endDay + " 天 · 等待每日健康结算";
+        out.effects = "恢复期：每日健康 +2（至 100），免疫逐步回落（下限 35）。";
+        out.sickChipText = ""; out.sickChipClass = "";
+        out.searchText = "健康 免疫 康复 康复中 " + out.z;
+      } else if (out.incubating) {
+        out.label = "潜伏期"; out.badgeClass = "health-incubating";
+        var incDay = dayNum !== null && Number.isFinite(startDay) ? Math.max(1, dayNum - startDay + 1) : 1;
+        out.statusText = "潜伏期 · " + out.z + "（" + severityLabel(out.severity) + "）" +
+          (imm === null ? "" : " · 免疫 " + imm);
+        out.illnessText = out.z + "（" + out.kind + "）· " + severityLabel(out.severity) + " · 未发病" +
+          (out.treated ? " · 已治疗" : "");
+        out.timeline = "潜伏第 " + incDay + " 天 · 预计第 " + (Number.isFinite(symDay) ? symDay : "—") + " 天发病" +
+          (Number.isFinite(endDay) ? " · 预计第 " + endDay + " 天康复" : "");
+        out.effects = "潜伏期：暂无健康损耗，仍具传染性（约 50%）；发病后出现症状并可能就诊。";
+        out.sickChipText = "潜"; out.sickChipClass = "sick-incubating";
+        out.searchText = "健康 免疫 潜伏期 患病 生病 " + out.z + " " + out.kind;
+      } else {
+        out.label = out.treated ? "患病（已治疗）" : "患病";
+        out.badgeClass = out.treated ? "health-treated" : "health-sick";
+        var totalSym = Number.isFinite(endDay) && Number.isFinite(symDay) ? Math.max(1, endDay - symDay + 1) : null;
+        var symDayCount = dayNum !== null && Number.isFinite(symDay)
+          ? Math.max(1, dayNum - symDay + 1) : 1;
+        if (totalSym !== null) symDayCount = Math.min(symDayCount, totalSym);
+        out.statusText = out.label + " · " + out.z + "（" + severityLabel(out.severity) + "）" +
+          (imm === null ? "" : " · 免疫 " + imm);
+        out.illnessText = out.z + "（" + out.kind + "）· " + severityLabel(out.severity) + " · " +
+          (out.treated ? "已治疗（第 " + (Number.isFinite(treatDay) ? treatDay : "—") + " 天）" : "未治疗");
+        out.timeline = "患病第 " + symDayCount + (totalSym !== null ? " / " + totalSym : "") + " 天" +
+          (Number.isFinite(endDay) ? " · 预计第 " + endDay + " 天康复" : "") +
+          (out.treated ? " · 已治疗" : " · 未治疗");
+        out.effects = out.treated
+          ? "症状影响（已治疗减半）：精力恢复减慢、卫生略降、恐惧/悲伤升高；康复周期已缩短。"
+          : "症状影响：精力恢复减慢、卫生略降、恐惧/悲伤升高；未治疗每日损耗健康，重症可能危及生命。";
+        out.sickChipText = out.treated ? "治" : "病";
+        out.sickChipClass = out.treated ? "sick-treated" : "sick-symptomatic";
+        out.searchText = "健康 免疫 患病 生病 疾病 " + out.z + " " + out.kind + (out.treated ? " 已治疗" : " 未治疗");
+      }
+    } else if (hv < 100) {
+      out.label = "康复中"; out.badgeClass = "health-recovering";
+      out.statusText = "康复中 · 健康 " + hv + "/100" + (imm === null ? "" : " · 免疫 " + imm);
+      out.illnessText = "无活跃疾病";
+      out.timeline = "无活跃病程 · 健康每日 +2（至 100）";
+      out.effects = "恢复期：每日健康 +2；免疫随偶数日缓慢回落（下限 35）。";
+      out.searchText = "健康 免疫 康复 康复中";
+    } else {
+      out.label = "健康"; out.badgeClass = "health-ok";
+      var immLabel = imm === null ? "—" : (imm >= 60 ? "免疫较强" : (imm >= 35 ? "免疫一般" : "免疫偏低"));
+      out.statusText = "健康 · " + immLabel + (imm === null ? "" : "（" + imm + "）");
+      out.illnessText = "无";
+      out.timeline = "无活跃病程 · 健康 100/100";
+      out.effects = "健康：每日保持；免疫随偶数日 -1（下限 35），康复可提升免疫。";
+      out.searchText = "健康 免疫 健康";
+    }
+    out.statusShort = out.label;
+    out.clinicText = Number.isFinite(lastClinic) && lastClinic > 0
+      ? "第 " + Math.floor(lastClinic) + " 天" + (dayNum !== null && Math.floor(lastClinic) === Math.floor(dayNum) ? "（今日）" : "")
+      : "从未就诊";
+    out.checkDay = Number.isFinite(lastCheck) && lastCheck > 0 ? Math.floor(lastCheck) : null;
+    out.lastClinicDay = Number.isFinite(lastClinic) ? lastClinic : 0;
+    return out;
+  }
   function traitZh(trait) { return TRAIT_ZH[trait] || trait || "—"; }
   function biomeZh(biome) {
     if (!biome) return "—";
@@ -4026,6 +4473,10 @@
     forageLastSampleAt: 0,
     forageSig: "",
     forageOverlay: null,
+    envHistory: [],
+    envHistoryCount: 0,
+    envLastSampleAt: 0,
+    lastHazardNotice: null,
     evoBuilt: false,
     evoSpeciesRows: new Map(),
     evoForageRows: new Map(),
@@ -4127,6 +4578,18 @@
       parts.push("当前显示：居民 " + d.residents.length + "，野生动物 " + d.wild + "，家养动物 " + d.domestic + "。");
     } else {
       parts.push("地图尚未加载。连接并加入 town 世界后显示小镇地图。");
+    }
+    if (d.townHazards && typeof d.townHazards === "object") {
+      var mhz = d.townHazards;
+      var mhazard = mhz.activeHazard && typeof mhz.activeHazard === "object" ? mhz.activeHazard : null;
+      parts.push("环境：" + seasonZh(mhz.season) + " 第" + (Number.isFinite(Number(mhz.dayOfSeason)) ? Math.floor(Number(mhz.dayOfSeason)) : "—") +
+        "天 · " + (Number.isFinite(Number(mhz.temperature)) ? Math.round(Number(mhz.temperature)) : "—") + "°C " +
+        tempBandZh(mhz.temperatureBand) +
+        (mhazard ? " · 活跃灾害 " + hazardZh(mhazard.kind) + " Lv" + clamp(Math.round(Number(mhazard.severity) || 1), 1, 3) : " · 无活跃灾害") + "。");
+    }
+    if (d.healthSummary && d.healthSummary.withHealth > 0) {
+      parts.push("居民健康：均 " + (d.healthSummary.avgHealth === null ? "—" : d.healthSummary.avgHealth.toFixed(1)) +
+        " · 患病 " + d.healthSummary.sick + " · 潜伏 " + d.healthSummary.incubating + "。");
     }
     if (state.selected) {
       parts.push("当前已选择：" + (el.detailSub && el.detailSub.textContent ? el.detailSub.textContent : "目标") + "。");
@@ -4493,6 +4956,12 @@
     state.forageLastSampleAt = 0;
     state.forageSig = "";
     state.forageOverlay = null;
+    state.envHistory = [];
+    state.envHistoryCount = 0;
+    state.envLastSampleAt = 0;
+    state.lastHazardNotice = null;
+    if (el.hudEnvDetails) el.hudEnvDetails.open = false;
+    if (el.hazardBanner) { setHidden(el.hazardBanner, true); setText(el.hazardBannerText, ""); }
     clearTimeout(state.releaseTimer || 0);
     syncFollowButton();
     hideTooltip();
@@ -5324,16 +5793,76 @@
           addLog("event", "天气变化：" + weatherZh(p.kind), { tag: "天气", kind: "weather" });
         }
         break;
+      case "town-season":
+        if (p && typeof p === "object") {
+          var sKey = typeof p.season === "string" ? p.season : "";
+          var sText = "季节更替：" + seasonZh(sKey) +
+            (Number.isFinite(Number(p.dayOfSeason)) ? " · 第 " + Math.floor(Number(p.dayOfSeason)) + " 天" : "") +
+            (Number.isFinite(Number(p.year)) ? " · 第 " + Math.floor(Number(p.year)) + " 年" : "") +
+            (Number.isFinite(Number(p.day)) ? "（全年第 " + Math.floor(Number(p.day)) + " 天）" : "");
+          addLog("event", sText, {
+            tag: "季节", kind: "season", icon: SEASON_ICON[sKey] || "🍃",
+            title: "town-season · " + (sKey || "—") + (Number.isFinite(Number(p.year)) ? " · year " + p.year : "")
+          });
+        }
+        break;
+      case "town-hazard":
+        if (p && typeof p === "object") {
+          var hzAction = p.action === "end" ? "end" : "start";
+          var hzKindEv = typeof p.kind === "string" ? p.kind : "";
+          var hzSevRaw = Number(p.severity);
+          var hzSevEv = Number.isFinite(hzSevRaw) ? clamp(Math.round(hzSevRaw), 1, 3) : null;
+          var hzWinEv = (Number.isFinite(Number(p.startDay)) && Number.isFinite(Number(p.endDay)))
+            ? "第 " + Math.floor(Number(p.startDay)) + "–" + Math.floor(Number(p.endDay)) + " 天" : "";
+          var hzLabelEv = hazardZh(hzKindEv || (typeof p.label === "string" ? p.label : ""));
+          if (typeof p.label === "string" && p.label && hzKindEv && !HAZARD_KIND_ZH[hzKindEv] && !hazardMeta(hzKindEv)) {
+            hzLabelEv = p.label;
+          }
+          var hzTextEv = hzAction === "start"
+            ? "灾害预警：" + hzLabelEv + (hzSevEv !== null ? "（" + severityLabel(hzSevEv) + "）" : "") +
+              (hzWinEv ? " · " + hzWinEv : "") + "，请居民进入室内避险"
+            : "灾害解除：" + hzLabelEv + (hzSevEv !== null ? "（" + severityLabel(hzSevEv) + "）" : "") +
+              (hzWinEv ? " · " + hzWinEv : "");
+          state.lastHazardNotice = {
+            key: [hzAction, hzKindEv, hzSevEv === null ? 0 : hzSevEv,
+              Number.isFinite(Number(p.startDay)) ? Math.floor(Number(p.startDay)) : 0,
+              Number.isFinite(Number(p.endDay)) ? Math.floor(Number(p.endDay)) : 0].join("|"),
+            at: Date.now()
+          };
+          addLog("event", hzTextEv, {
+            tag: "灾害", kind: "hazard", icon: hzAction === "start" ? "⚠️" : "✅",
+            title: "town-hazard · " + (hzKindEv || p.label || "—") + " · " + hzAction
+          });
+          showToast(hzTextEv, hzAction === "start" ? "warn" : "ok");
+          announce(hzTextEv);
+        }
+        break;
       case "town-event":
         if (p && typeof p === "object") {
           var kind = typeof p.kind === "string" ? p.kind : "event";
           var info = formatTownEvent(kind, p);
-          addLog("event", info.text, {
-            tag: TOWN_EVENT_ZH[kind] || "事件",
-            kind: kind,
-            icon: info.icon || "",
-            title: (typeof p.text === "string" ? p.text : "") + (typeof p.tick === "number" ? " · tick " + p.tick : "")
-          });
+          var skipEvLog = false;
+          if (kind === "hazard") {
+            var hzDKey = [
+              p.action === "end" ? "end" : "start",
+              typeof p.hazard === "string" ? p.hazard : "",
+              Number.isFinite(Number(p.severity)) ? Math.round(Number(p.severity)) : 0,
+              Number.isFinite(Number(p.startDay)) ? Math.floor(Number(p.startDay)) : 0,
+              Number.isFinite(Number(p.endDay)) ? Math.floor(Number(p.endDay)) : 0
+            ].join("|");
+            var lastHazNotice = state.lastHazardNotice;
+            if (lastHazNotice && lastHazNotice.key === hzDKey && (Date.now() - lastHazNotice.at) < 2500) {
+              skipEvLog = true;
+            }
+          }
+          if (!skipEvLog) {
+            addLog("event", info.text, {
+              tag: TOWN_EVENT_ZH[kind] || "事件",
+              kind: kind,
+              icon: info.icon || "",
+              title: (typeof p.text === "string" ? p.text : "") + (typeof p.tick === "number" ? " · tick " + p.tick : "")
+            });
+          }
           if (kind === "resident-born" && typeof p.residentId === "string") {
             if (typeof p.residentName === "string" && p.residentName) state.knownResidents.set(p.residentId, p.residentName);
           } else if (kind === "resident-died" && typeof p.residentId === "string") {
@@ -5440,6 +5969,9 @@
       case "social":
         return { text: name + " 与 " + (typeof p.otherResidentName === "string" && p.otherResidentName ? p.otherResidentName : "邻居") + " 在 " + place + " 聊天" };
       case "shelter":
+        if (typeof p.hazard === "string" && p.hazard) {
+          return { text: name + " 到 " + place + " 躲避灾害（" + hazardZh(p.hazard) + "）", icon: "⛺" };
+        }
         return { text: name + " 到 " + place + " 避雨" };
       case "hunt":
         return { text: speciesZh(p.predator) + " 捕到了 " + speciesZh(p.prey) };
@@ -5501,7 +6033,8 @@
         if (Number.isFinite(Number(p.ageDays))) dInfo.push("享年 " + Math.floor(Number(p.ageDays)) + " 天");
         if (Number.isFinite(Number(p.generation))) dInfo.push("第 " + Number(p.generation) + " 代");
         if (p.homeId) dInfo.push(placeName(p.homeId));
-        var dCause = p.cause === "old_age" ? "寿终正寝（老死）" : (DEATH_CAUSE_ZH[p.cause] || "离世");
+        var dCause = p.cause === "illness" ? "因病逝世"
+          : (p.cause === "old_age" ? "寿终正寝（老死）" : (DEATH_CAUSE_ZH[p.cause] || "离世"));
         return { text: dName + (dInfo.length ? "（" + dInfo.join(" · ") + "）" : "") + " " + dCause, icon: "🕯" };
       }
       case "relationship": {
@@ -5630,6 +6163,88 @@
         if (typeof p.text === "string" && p.text) return { text: p.text, icon: "🏠" };
         var hFallbackCount = Number.isFinite(Number(p.count)) ? Number(p.count) : 1;
         return { text: hFallbackCount + " 户家庭更新了住房（第 " + (p.day === undefined || p.day === null ? "—" : cleanText(p.day, 12)) + " 天）", icon: "🏠" };
+      }
+      case "hazard": {
+        var hzKind2 = typeof p.hazard === "string" ? p.hazard
+          : (typeof p.kind === "string" && p.kind !== "hazard" ? p.kind : "");
+        if (!hzKind2 && typeof p.text === "string" && p.text) return { text: p.text, icon: "⚠️" };
+        var hzZh2 = hzKind2 ? hazardZh(hzKind2) : (typeof p.label === "string" && p.label ? p.label : "灾害");
+        var hzSev2 = Number.isFinite(Number(p.severity)) ? clamp(Math.round(Number(p.severity)), 1, 3) : null;
+        var hAct = p.action === "end" ? "end" : "start";
+        var hWin = "";
+        if (Number.isFinite(Number(p.startDay)) && Number.isFinite(Number(p.endDay))) {
+          hWin = " · 第 " + Math.floor(Number(p.startDay)) + "–" + Math.floor(Number(p.endDay)) + " 天";
+        }
+        var hTxt2 = (hAct === "end" ? "灾害解除：" : "灾害来袭：") + hzZh2 +
+          (hzSev2 !== null ? " Lv" + hzSev2 : "") + hWin;
+        if (hAct === "start" && Number.isFinite(Number(p.day))) {
+          hTxt2 += "（第 " + Math.floor(Number(p.day)) + " 天）";
+        }
+        return { text: hTxt2, icon: hAct === "end" ? "✅" : "⚠️" };
+      }
+      case "illness": {
+        var illParts = [];
+        var onsets = Number(p.newOnsets);
+        if (Number.isFinite(onsets) && onsets > 0) {
+          var kindBits = [];
+          if (p.kinds && typeof p.kinds === "object" && !Array.isArray(p.kinds)) {
+            Object.keys(p.kinds).forEach(function (k) {
+              var n = Number(p.kinds[k]);
+              if (Number.isFinite(n) && n > 0) kindBits.push(illnessZh(k) + " " + n);
+            });
+          }
+          illParts.push("新增 " + onsets + " 例" + (kindBits.length ? "（" + kindBits.join("、") + "）" : ""));
+        }
+        var recN = Number(p.recoveries);
+        if (Number.isFinite(recN) && recN > 0) illParts.push("康复 " + recN + " 人");
+        var deathN = Number(p.deaths);
+        if (Number.isFinite(deathN) && deathN > 0) illParts.push("病亡 " + deathN + " 人");
+        if (!illParts.length) return { text: typeof p.text === "string" && p.text ? p.text : "疾病通报", icon: "🤒" };
+        var dayIll = Number.isFinite(Number(p.day)) ? "（第 " + Math.floor(Number(p.day)) + " 天）" : "";
+        return { text: "疾病通报" + dayIll + "：" + illParts.join(" · "), icon: "🤒" };
+      }
+      case "clinic": {
+        var treatedN = Number(p.treated);
+        if (!Number.isFinite(treatedN)) return { text: typeof p.text === "string" && p.text ? p.text : "诊所通报", icon: "🏥" };
+        var feeN = Number(p.fee);
+        var cTxt = "诊所接诊 " + treatedN + " 人" +
+          (Number.isFinite(feeN) ? " · 诊费 " + formatInt(feeN) + " 币" : "");
+        if (p.doctorId) cTxt += " · 医生 " + eventResidentName(p.doctorId, "");
+        if (Number.isFinite(Number(p.day))) cTxt += "（第 " + Math.floor(Number(p.day)) + " 天）";
+        return { text: cTxt, icon: "🏥" };
+      }
+      case "security": {
+        var sKind = typeof p.incident === "string" ? p.incident : "";
+        if (!sKind) return { text: typeof p.text === "string" && p.text ? p.text : "治安通报", icon: "🚨" };
+        var sPlace = p.placeId ? placeName(p.placeId) : "—";
+        var sTxt = "治安通报：" + sPlace + " 发生" + incidentZh(sKind) + " · " + severityLabel(p.severity) +
+          " · " + incidentStatusZh(p.status || "pending");
+        if (p.victimId) sTxt += " · 当事人 " + eventResidentName(p.victimId, "");
+        if (p.otherId) sTxt += " / " + eventResidentName(p.otherId, "");
+        if (Number.isFinite(Number(p.day))) sTxt += "（第 " + Math.floor(Number(p.day)) + " 天）";
+        return { text: sTxt, icon: "🚨" };
+      }
+      case "incident": {
+        var iKind = typeof p.incident === "string" ? p.incident : "";
+        if (!iKind) return { text: typeof p.text === "string" && p.text ? p.text : "警情通报", icon: "🛡" };
+        var iStatus = typeof p.status === "string" ? p.status : "";
+        var iPlace = p.placeId ? placeName(p.placeId) : "—";
+        var iResp = p.responderId ? eventResidentName(p.responderId, "") : "";
+        var iTxt;
+        if (iStatus === "prevented") {
+          iTxt = "警情预防：" + (iResp ? "守卫 " + iResp + " " : "") + "在 " + iPlace + " 预防了" + incidentZh(iKind);
+        } else if (iStatus === "resolved") {
+          iTxt = "警情处置：" + (iResp ? "守卫 " + iResp + " " : "") + "解决了 " + iPlace + " 的" + incidentZh(iKind);
+        } else {
+          iTxt = "警情未决：" + iPlace + " 的" + incidentZh(iKind) + "未能解决";
+        }
+        iTxt += " · " + severityLabel(p.severity);
+        if (p.victimId) iTxt += " · 当事 " + eventResidentName(p.victimId, "");
+        if (p.otherId) iTxt += " / " + eventResidentName(p.otherId, "");
+        if (Number(p.lossCoins) > 0) iTxt += " · 损失 " + formatInt(p.lossCoins) + " 币";
+        if (Number(p.injuryHealthLoss) > 0) iTxt += " · 受伤 -" + Math.round(Number(p.injuryHealthLoss)) + " 健康";
+        if (Number.isFinite(Number(p.day))) iTxt += "（第 " + Math.floor(Number(p.day)) + " 天）";
+        return { text: iTxt, icon: iStatus === "unresolved" ? "⚠️" : "🛡" };
       }
       default:
         return { text: typeof p.text === "string" && p.text ? p.text : "小镇事件" };
@@ -5940,6 +6555,14 @@
       hasForageComponent: false, hasGenomeComponent: false, hasLifecycleComponent: false, hasNewStats: false,
       hasResidentLifecycle: false, hasResidentFamily: false, hasSocietyStats: false, hasSocietyData: false,
       hasSocialStats: false, hasSocialLayer: false,
+      townHazards: null, townHealth: null, townSecurity: null,
+      hasResidentHealth: false, hasEnvStats: false, hasEnvLayer: false,
+      healthSummary: {
+        counted: 0, sumHealth: 0, avgHealth: null, minHealth: null, maxHealth: null,
+        immCounted: 0, sumImmunity: 0, avgImmunity: null,
+        sick: 0, incubating: 0, active: 0, treated: 0, severe: 0, low: 0,
+        clinicToday: 0, withHealth: 0
+      },
       social: {
         hasMemory: false, hasRelationships: false, hasSkills: false,
         residentsWithMemory: 0, residentsWithRelationships: 0, residentsWithSkills: 0,
@@ -6022,6 +6645,22 @@
               Number.isFinite(Number(c.TownStats.homeRepairs))) {
             d.hasHousingStats = true;
           }
+          if (Number.isFinite(Number(c.TownStats.hazards)) || Number.isFinite(Number(c.TownStats.hazardDays)) ||
+              Number.isFinite(Number(c.TownStats.illnesses)) || Number.isFinite(Number(c.TownStats.recoveries)) ||
+              Number.isFinite(Number(c.TownStats.illnessDeaths)) || Number.isFinite(Number(c.TownStats.clinicVisits)) ||
+              Number.isFinite(Number(c.TownStats.incidents)) || Number.isFinite(Number(c.TownStats.incidentsResolved)) ||
+              Number.isFinite(Number(c.TownStats.incidentsPrevented)) || Number.isFinite(Number(c.TownStats.patrols))) {
+            d.hasEnvStats = true;
+          }
+        }
+        if (c.TownHazards && typeof c.TownHazards === "object" && !Array.isArray(c.TownHazards)) {
+          d.townHazards = c.TownHazards;
+        }
+        if (c.TownHealth && typeof c.TownHealth === "object" && !Array.isArray(c.TownHealth)) {
+          d.townHealth = c.TownHealth;
+        }
+        if (c.TownSecurity && typeof c.TownSecurity === "object" && !Array.isArray(c.TownSecurity)) {
+          d.townSecurity = c.TownSecurity;
         }
         if (c.TownInteriors && typeof c.TownInteriors === "object" && !Array.isArray(c.TownInteriors) &&
             c.TownInteriors.buildings && typeof c.TownInteriors.buildings === "object") {
@@ -6060,8 +6699,11 @@
           Number.isFinite(Number(c.ResidentEconomy.wallet)) ? c.ResidentEconomy : null;
         var rbonds = c.ResidentVisitorBonds && typeof c.ResidentVisitorBonds === "object" &&
           Array.isArray(c.ResidentVisitorBonds.edges) ? c.ResidentVisitorBonds : null;
+        var rhealth = c.ResidentHealth && typeof c.ResidentHealth === "object" && !Array.isArray(c.ResidentHealth)
+          ? c.ResidentHealth : null;
         if (rlc) d.hasResidentLifecycle = true;
         if (rfam) d.hasResidentFamily = true;
+        if (rhealth) d.hasResidentHealth = true;
         if (recon) {
           d.hasResidentEconomy = true;
           d.hasEconomyData = true;
@@ -6075,6 +6717,7 @@
           genome: rg,
           lifecycle: rlc,
           family: rfam,
+          health: rhealth,
           memory: rmem,
           relationships: rrel,
           skills: rsk,
@@ -6269,6 +6912,45 @@
     ag.phenoMeans.overall = phenoBucketMean(ag.pheno.overall);
     ag.phenoMeans.wild = phenoBucketMean(ag.pheno.wild);
     ag.phenoMeans.domestic = phenoBucketMean(ag.pheno.domestic);
+
+    // Health aggregate (ResidentHealth live summary)
+    var hs = d.healthSummary;
+    var hDay = residentDay(d);
+    for (var hri = 0; hri < d.residents.length; hri += 1) {
+      var hr = d.residents[hri].health;
+      if (!hr) continue;
+      hs.withHealth += 1;
+      var hv = Number(hr.health);
+      if (Number.isFinite(hv)) {
+        var hvc = clamp(hv, 0, 100);
+        hs.counted += 1;
+        hs.sumHealth += hvc;
+        if (hs.minHealth === null || hvc < hs.minHealth) hs.minHealth = hvc;
+        if (hs.maxHealth === null || hvc > hs.maxHealth) hs.maxHealth = hvc;
+        if (hvc < 35) hs.low += 1;
+      }
+      var immv = Number(hr.immunity);
+      if (Number.isFinite(immv)) {
+        hs.immCounted += 1;
+        hs.sumImmunity += clamp(immv, 0, 100);
+      }
+      var hinfo = healthStatusInfo(hr, hDay);
+      if (hinfo && hinfo.hasIllness) {
+        if (hinfo.hasActiveIllness) {
+          hs.active += 1;
+          if (hinfo.incubating) hs.incubating += 1; else hs.sick += 1;
+          if (hinfo.treated) hs.treated += 1;
+          if (hinfo.severity >= 3) hs.severe += 1;
+        }
+      }
+      if (hDay !== null && Number.isFinite(Number(hr.lastClinicDay)) && Math.floor(Number(hr.lastClinicDay)) === Math.floor(hDay)) {
+        hs.clinicToday += 1;
+      }
+    }
+    if (hs.counted > 0) hs.avgHealth = hs.sumHealth / hs.counted;
+    if (hs.immCounted > 0) hs.avgImmunity = hs.sumImmunity / hs.immCounted;
+    d.hasEnvLayer = !!(d.townHazards || d.townHealth || d.townSecurity || d.hasResidentHealth ||
+      d.hasEnvStats || contentHasEnvMeta());
     var walletVals = [];
     var walletEarned = 0;
     var walletSpent = 0;
@@ -6494,6 +7176,126 @@
     if (el.rosterMood) el.rosterMood.value = "";
   }
 
+  function updateEnvHud(d) {
+    if (!el.hudEnvDetails) return;
+    var hz = d.townHazards;
+    if (!hz || typeof hz !== "object") {
+      setHidden(el.hudEnvDetails, true);
+      el.hudEnvDetails.open = false;
+      setHidden(el.hudEnvHazard, true);
+      setHidden(el.hazardBanner, true);
+      setText(el.hazardBannerText, "");
+      return;
+    }
+    setHidden(el.hudEnvDetails, false);
+    var season = typeof hz.season === "string" ? hz.season : "";
+    var dayOfSeasonRaw = Number(hz.dayOfSeason);
+    var dayOfSeason = Number.isFinite(dayOfSeasonRaw) ? Math.floor(dayOfSeasonRaw) : null;
+    var yearRaw = Number(hz.year);
+    var year = Number.isFinite(yearRaw) ? Math.floor(yearRaw) : null;
+    var tempRaw = Number(hz.temperature);
+    var temp = Number.isFinite(tempRaw) ? Math.round(tempRaw) : null;
+    var band = typeof hz.temperatureBand === "string" ? hz.temperatureBand : "";
+    var sm = seasonMeta(season);
+    var cal = state.content && state.content.calendar && typeof state.content.calendar === "object"
+      ? state.content.calendar : null;
+    var daysPerSeason = sm && Number(sm.days) > 0 ? Number(sm.days) : 8;
+    if (cal && Number(cal.daysPerSeason) > 0) daysPerSeason = Number(cal.daysPerSeason);
+    var yearDays = cal && Number(cal.yearDays) > 0 ? Number(cal.yearDays) : daysPerSeason * 4;
+    var seasonText = seasonZh(season) +
+      (dayOfSeason !== null ? " 第" + dayOfSeason + "天" : "") +
+      (year !== null ? " · 年" + year : "");
+    setText(el.hudEnvSeason, seasonText || "季节 —");
+    var bandZh = band ? tempBandZh(band) : "";
+    setText(el.hudEnvTemp, (temp !== null ? temp + "°C" : "—°C") + (bandZh ? " " + bandZh : ""));
+
+    var hazard = hz.activeHazard && typeof hz.activeHazard === "object" ? hz.activeHazard : null;
+    var hazardKind = "";
+    var hazardSev = 1;
+    var hazardRem = null;
+    var hazardStart = null;
+    var hazardEnd = null;
+    if (hazard) {
+      hazardKind = typeof hazard.kind === "string" ? hazard.kind : "";
+      var sevRaw = Number(hazard.severity);
+      hazardSev = Number.isFinite(sevRaw) ? clamp(Math.round(sevRaw), 1, 3) : 1;
+      hazardRem = hazardRemainingDays(hazard, d.clock ? d.clock.day : null);
+      var sRaw = Number(hazard.startDay), eRaw = Number(hazard.endDay);
+      hazardStart = Number.isFinite(sRaw) ? Math.floor(sRaw) : null;
+      hazardEnd = Number.isFinite(eRaw) ? Math.floor(eRaw) : null;
+    }
+    var weatherKind = d.weather && typeof d.weather.kind === "string" ? d.weather.kind : "clear";
+    var clock = d.clock;
+    var phase = clock && clock.phase ? clock.phase : "day";
+
+    if (hazard) {
+      setText(el.hudEnvHazard, "⚠ " + hazardZh(hazardKind) + " Lv" + hazardSev +
+        (hazardRem !== null ? " · 剩 " + hazardRem + " 天" : ""));
+      setClass(el.hudEnvHazard, "env-hazard sev-" + hazardSev);
+      setHidden(el.hudEnvHazard, false);
+    } else {
+      setHidden(el.hudEnvHazard, true);
+      setText(el.hudEnvHazard, "");
+    }
+
+    var seasonDetail = seasonZh(season) + "（" + (season || "—") + "）" +
+      (dayOfSeason !== null ? " · 季内第 " + dayOfSeason + " / " + daysPerSeason + " 天" : "") +
+      (year !== null ? " · 第 " + year + " 年" : "") +
+      " · 全年 " + yearDays + " 天" +
+      (sm && Number.isFinite(Number(sm.baseTemperature)) ? " · 基础温度 " + sm.baseTemperature + "°C" : "");
+    setText(el.hudEnvDetailSeason, seasonDetail);
+    setText(el.hudEnvDetailTemp, (temp !== null ? temp + "°C" : "—°C") +
+      (band ? " · " + bandZh + "（" + band + "）" : "") +
+      " · 天气 " + weatherZh(weatherKind) + " · 时段 " + phaseZh(phase));
+    if (hazard) {
+      setText(el.hudEnvDetailHazard, hazardIcon(hazardKind) + " " + hazardZh(hazardKind) +
+        (hazardLabel(hazardKind) ? "（" + hazardLabel(hazardKind) + "）" : "") +
+        " · " + severityLabel(hazardSev) + " · 活跃");
+      setClass(el.hudEnvDetailHazard, "v warn");
+      var windowBits = [];
+      if (hazardStart !== null && hazardEnd !== null) {
+        windowBits.push("第 " + hazardStart + "–" + hazardEnd + " 天（共 " + Math.max(1, hazardEnd - hazardStart + 1) + " 天）");
+      }
+      if (hazardRem !== null) windowBits.push("剩余 " + hazardRem + " 天");
+      if (clock && Number.isFinite(Number(clock.day))) windowBits.push("今日第 " + Math.floor(Number(clock.day)) + " 天");
+      setText(el.hudEnvDetailHazardWindow, windowBits.length ? windowBits.join(" · ") : "—");
+      var meta = hazardMeta(hazardKind);
+      setText(el.hudEnvDetailHazardEffects, meta ? hazardEffectsText(meta, hazardSev) : "—");
+      setClass(el.hudEnvDetailHazardEffects, "v");
+    } else {
+      setText(el.hudEnvDetailHazard, "无活跃灾害");
+      setClass(el.hudEnvDetailHazard, "v ok");
+      setText(el.hudEnvDetailHazardWindow, "—");
+      setText(el.hudEnvDetailHazardEffects, "当前无活跃灾害");
+      setClass(el.hudEnvDetailHazardEffects, "v");
+    }
+    var lastBits = [];
+    var lastHazardDay = Number(hz.lastHazardDay);
+    var lastEndDay = Number(hz.lastHazardEndDay);
+    if (Number.isFinite(lastHazardDay) && lastHazardDay > 0) lastBits.push("上次灾害 第 " + Math.floor(lastHazardDay) + " 天开始");
+    if (Number.isFinite(lastEndDay) && lastEndDay > 0) lastBits.push("第 " + Math.floor(lastEndDay) + " 天结束");
+    setText(el.hudEnvDetailLast, lastBits.length ? lastBits.join(" · ") : "尚无历史灾害");
+
+    setTitle(el.hudEnvChip, "季节与环境（TownHazards）· " + seasonText +
+      (temp !== null ? " · " + temp + "°C " + bandZh : "") +
+      (hazard ? " · 活跃灾害 " + hazardZh(hazardKind) + " Lv" + hazardSev +
+        (hazardStart !== null && hazardEnd !== null ? "（第 " + hazardStart + "–" + hazardEnd + " 天）" : "") : " · 无活跃灾害") +
+      " · 点击展开详情");
+
+    if (hazard) {
+      var hbBits = ["活跃灾害：" + hazardZh(hazardKind) + " Lv" + hazardSev];
+      if (hazardStart !== null && hazardEnd !== null) hbBits.push("第 " + hazardStart + "–" + hazardEnd + " 天");
+      if (hazardRem !== null) hbBits.push("剩 " + hazardRem + " 天");
+      hbBits.push("请进入室内避险并关注居民健康");
+      setClass(el.hazardBanner, "hazard-banner sev-" + hazardSev);
+      setText(el.hazardBannerText, hbBits.join(" · "));
+      setHidden(el.hazardBanner, false);
+    } else {
+      setHidden(el.hazardBanner, true);
+      setText(el.hazardBannerText, "");
+    }
+  }
+
   function updateHud() {
     var d = ensureDerived();
     var clock = d.clock;
@@ -6526,6 +7328,7 @@
     setText(el.hudWeather, "天气 " + weatherZh(weather));
     setClass(el.hudWeather, "wx-" + weather);
     setClass(el.hudWxDot, "wx-dot wx-" + weather);
+    updateEnvHud(d);
 
     var stats = d.stats;
     var residentCount = stats && Number.isFinite(stats.residents) ? stats.residents : d.residents.length;
@@ -9009,6 +9812,30 @@
   }
 
   function resetEvoPanel() {
+    state.envHistory = [];
+    state.envHistoryCount = 0;
+    state.envLastSampleAt = 0;
+    if (el.evoEnvDetails) setHidden(el.evoEnvDetails, true);
+    if (el.envWarnings) { el.envWarnings.textContent = ""; el.envWarnings.__html = null; el.envWarnings.__sig = ""; }
+    if (el.envClinicNote) setText(el.envClinicNote, "—");
+    if (el.envHazardDetail) setText(el.envHazardDetail, "—");
+    if (el.envSecurityDetail) setText(el.envSecurityDetail, "—");
+    if (el.envTrendNote) setText(el.envTrendNote, "尚无采样");
+    if (el.envTempSpark && el.envTempSpark.getContext) {
+      var etctx = el.envTempSpark.getContext("2d");
+      if (etctx) etctx.clearRect(0, 0, el.envTempSpark.width, el.envTempSpark.height);
+      delete el.envTempSpark.__sampleCount;
+    }
+    if (el.envHealthSpark && el.envHealthSpark.getContext) {
+      var ehctx = el.envHealthSpark.getContext("2d");
+      if (ehctx) ehctx.clearRect(0, 0, el.envHealthSpark.width, el.envHealthSpark.height);
+      delete el.envHealthSpark.__sampleCount;
+    }
+    if (el.envSecuritySpark && el.envSecuritySpark.getContext) {
+      var esctx = el.envSecuritySpark.getContext("2d");
+      if (esctx) esctx.clearRect(0, 0, el.envSecuritySpark.width, el.envSecuritySpark.height);
+      delete el.envSecuritySpark.__sampleCount;
+    }
     state.evoBuilt = false;
     state.evoSpeciesRows = new Map();
     state.evoForageRows = new Map();
@@ -10341,11 +11168,400 @@
       : "尚无采样（等待 TownInteriors / 住宅数据）");
   }
 
+  function drawEnvSpark(canvas, history, sampleCount, series) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    var baseY = h - 5, topPad = 4;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, baseY);
+    ctx.lineTo(w - 5, baseY);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+    ctx.beginPath();
+    ctx.moveTo(5, topPad);
+    ctx.lineTo(w - 5, topPad);
+    ctx.stroke();
+    if (!history || !history.length) return;
+    var n = history.length;
+    function xAt(j) { return n > 1 ? 6 + j * ((w - 12) / (n - 1)) : w / 2; }
+    series.forEach(function (s) {
+      var min = s.min, max = s.max;
+      if (s.dynamicMax) {
+        max = s.minMax || 1;
+        for (var m = 0; m < n; m += 1) {
+          var vv = Number(history[m][s.key]);
+          if (Number.isFinite(vv) && vv > max) max = vv;
+        }
+      }
+      if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
+      function yAt(v) {
+        return baseY - clamp((v - min) / (max - min), 0, 1) * (baseY - topPad);
+      }
+      if (s.bars) {
+        var bw = Math.max(2, Math.min(6, (w - 12) / Math.max(10, n) - 1));
+        ctx.fillStyle = s.color;
+        for (var b = 0; b < n; b += 1) {
+          var bv = Number(history[b][s.key]);
+          if (!Number.isFinite(bv)) continue;
+          var bx = xAt(b);
+          var by = yAt(bv);
+          ctx.fillRect(bx - bw / 2, by, bw, Math.max(1, baseY - by));
+        }
+        return;
+      }
+      var pts = [];
+      for (var j = 0; j < n; j += 1) {
+        var raw = Number(history[j][s.key]);
+        if (!Number.isFinite(raw)) continue;
+        pts.push([xAt(j), yAt(raw)]);
+      }
+      if (!pts.length) return;
+      ctx.strokeStyle = s.color;
+      ctx.fillStyle = s.color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (var k = 0; k < pts.length; k += 1) {
+        if (k === 0) ctx.moveTo(pts[k][0], pts[k][1]); else ctx.lineTo(pts[k][0], pts[k][1]);
+      }
+      ctx.stroke();
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0][0], pts[0][1], 2.6, 0, TAU);
+        ctx.fill();
+      }
+    });
+  }
+
+  function envSetCardState(node, cls) {
+    if (!node) return;
+    var s = "evo-stat" + (cls ? " " + cls : "");
+    if (node.__cls !== s) { node.__cls = s; node.className = s; }
+  }
+
+  function updateEnvPanel(d) {
+    if (!el.evoEnvDetails) return;
+    var show = !!d.hasEnvLayer;
+    setHidden(el.evoEnvDetails, !show);
+    if (!show) return;
+    var hz = d.townHazards && typeof d.townHazards === "object" ? d.townHazards : null;
+    var hs = d.healthSummary || {
+      counted: 0, avgHealth: null, minHealth: null, maxHealth: null, avgImmunity: null,
+      sick: 0, incubating: 0, active: 0, treated: 0, severe: 0, low: 0, clinicToday: 0, withHealth: 0
+    };
+    var sec = d.townSecurity && typeof d.townSecurity === "object" ? d.townSecurity : null;
+    var stats = d.stats;
+    var day = residentDay(d);
+
+    var season = hz && typeof hz.season === "string" ? hz.season : "";
+    var dayOfSeason = hz && Number.isFinite(Number(hz.dayOfSeason)) ? Math.floor(Number(hz.dayOfSeason)) : null;
+    var year = hz && Number.isFinite(Number(hz.year)) ? Math.floor(Number(hz.year)) : null;
+    var temp = hz && Number.isFinite(Number(hz.temperature)) ? Math.round(Number(hz.temperature)) : null;
+    var band = hz && typeof hz.temperatureBand === "string" ? hz.temperatureBand : "";
+    var bandZh = band ? tempBandZh(band) : "";
+    var hazard = hz && hz.activeHazard && typeof hz.activeHazard === "object" ? hz.activeHazard : null;
+    var hzKind = hazard && typeof hazard.kind === "string" ? hazard.kind : "";
+    var hzSev = hazard ? clamp(Math.round(Number(hazard.severity) || 1), 1, 3) : 0;
+    var hzRem = hazard ? hazardRemainingDays(hazard, d.clock ? d.clock.day : null) : null;
+    var hzStart = hazard && Number.isFinite(Number(hazard.startDay)) ? Math.floor(Number(hazard.startDay)) : null;
+    var hzEnd = hazard && Number.isFinite(Number(hazard.endDay)) ? Math.floor(Number(hazard.endDay)) : null;
+
+    setText(el.envSeason, hz
+      ? seasonZh(season) + (dayOfSeason !== null ? " 第" + dayOfSeason + "天" : "") + (year !== null ? " · 年" + year : "")
+      : "—");
+    setTitle(el.envSeasonCard, "TownHazards · season " + (season || "—") + " · dayOfSeason " +
+      (dayOfSeason === null ? "—" : dayOfSeason) + " · year " + (year === null ? "—" : year));
+    setText(el.envTemp, hz && temp !== null ? temp + "°C " + bandZh : "—");
+    setTitle(el.envTempCard, "TownHazards.temperature = " + (temp === null ? "—" : temp + "°C") +
+      " · temperatureBand = " + (band || "—") + (band ? "（" + bandZh + "）" : ""));
+    var tempState = "";
+    if (band === "freezing" || band === "scorching") tempState = "env-danger";
+    else if (band === "cold" || band === "hot") tempState = "env-warn";
+    envSetCardState(el.envTempCard, tempState);
+
+    setText(el.envHazard, hazard ? hazardZh(hzKind) + " Lv" + hzSev : (hz ? "无" : "—"));
+    envSetCardState(el.envHazardCard, hazard ? (hzSev >= 2 ? "env-danger" : "env-warn") : "");
+    setTitle(el.envHazardCard, hazard
+      ? "活跃灾害：" + hazardZh(hzKind) + (hazardLabel(hzKind) ? "（" + hazardLabel(hzKind) + "）" : "") +
+        " · " + severityLabel(hzSev) + " · 第 " + hzStart + "–" + hzEnd + " 天"
+      : "TownHazards.activeHazard = null（当前无活跃灾害）");
+    setText(el.envHazardWindow, hazard
+      ? "D" + (hzStart === null ? "—" : hzStart) + "–D" + (hzEnd === null ? "—" : hzEnd) +
+        (hzRem !== null ? " · 剩" + hzRem + "天" : "")
+      : "—");
+    setTitle(el.envHazardWindowCard, hazard
+      ? "灾害窗口：第 " + hzStart + "–" + hzEnd + " 天（含）· 今日第 " + (day === null ? "—" : day) + " 天" +
+        (hzRem !== null ? " · 剩余 " + hzRem + " 天" : "")
+      : "无活跃灾害窗口");
+
+    // Hazard detail card
+    if (hazard) {
+      var hMeta = hazardMeta(hzKind);
+      var hd = ["活跃灾害：" + hazardZh(hzKind) + (hazardLabel(hzKind) ? "（" + hazardLabel(hzKind) + "）" : "") +
+        " · " + severityLabel(hzSev)];
+      if (hzStart !== null && hzEnd !== null) hd.push("第 " + hzStart + "–" + hzEnd + " 天");
+      if (hzRem !== null) hd.push("剩余 " + hzRem + " 天");
+      if (day !== null) hd.push("今日第 " + day + " 天");
+      if (hMeta) {
+        var eff = hazardEffectsText(hMeta, hzSev);
+        if (eff !== "—") hd.push(eff);
+      }
+      setText(el.envHazardDetail, hd.join(" · "));
+      setClass(el.envHazardDetail, "env-detail-card hazard sev-" + hzSev);
+    } else {
+      var lastBits = [];
+      var lastHzDay = hz && Number.isFinite(Number(hz.lastHazardDay)) ? Number(hz.lastHazardDay) : 0;
+      var lastEnd = hz && Number.isFinite(Number(hz.lastHazardEndDay)) ? Number(hz.lastHazardEndDay) : 0;
+      if (lastHzDay > 0) lastBits.push("第 " + Math.floor(lastHzDay) + " 天开始");
+      if (lastEnd > 0) lastBits.push("第 " + Math.floor(lastEnd) + " 天结束");
+      setText(el.envHazardDetail, "当前无活跃灾害" +
+        (lastBits.length ? " · 上次灾害：" + lastBits.join(" / ") : " · 暂无历史灾害"));
+      setClass(el.envHazardDetail, "env-detail-card");
+    }
+
+    // Clinic info
+    var healthMeta = state.content && state.content.health && typeof state.content.health === "object"
+      ? state.content.health : null;
+    var clinicCap = healthMeta && Number.isFinite(Number(healthMeta.clinicDailyCapacity)) && Number(healthMeta.clinicDailyCapacity) > 0
+      ? Math.round(Number(healthMeta.clinicDailyCapacity)) : 3;
+    var clinicFee = healthMeta && Number.isFinite(Number(healthMeta.clinicTreatmentFee))
+      ? Number(healthMeta.clinicTreatmentFee) : 2;
+    var metaC = ensureInteriorMeta();
+    var clinicDef = metaC.available ? (metaC.byId["clinic"] || null) : null;
+    if (!clinicDef && metaC.available && Array.isArray(metaC.interiors)) {
+      for (var ci = 0; ci < metaC.interiors.length; ci += 1) {
+        if (metaC.interiors[ci] && metaC.interiors[ci].type === "clinic") { clinicDef = metaC.interiors[ci]; break; }
+      }
+    }
+    var clinicOpen = clinicDef ? interiorOpenInfo(clinicDef, d) : null;
+    var clinicOpenText = clinicOpen
+      ? (clinicOpen.open ? "开放中" : (clinicOpen.status === "closed" ? "已打烊" : clinicOpen.text))
+      : "—";
+    var nextOpenText = "";
+    if (clinicDef && (!clinicOpen || !clinicOpen.open) && clinicDef.openMin !== null &&
+        clinicDef.openMin !== undefined && Number.isFinite(Number(clinicDef.openMin)) &&
+        d.clock && Number.isFinite(Number(d.clock.minuteOfDay))) {
+      var nowMin = ((Math.floor(Number(d.clock.minuteOfDay)) % 1440) + 1440) % 1440;
+      var openMinC = Number(clinicDef.openMin);
+      nextOpenText = nowMin < openMinC
+        ? "今日 " + fmtMinuteAllow24(openMinC) + " 开放"
+        : "明日 " + fmtMinuteAllow24(openMinC) + " 开放";
+    }
+    setText(el.envClinic, clinicDef ? clinicOpenText + " · " + clinicFee + " 币" : "诊费 " + clinicFee + " 币");
+    setTitle(el.envClinicCard, "诊所" + (clinicDef ? "（" + interiorFullName(clinicDef) + "）" : "") +
+      " · " + (clinicOpen ? clinicOpen.hours : "开放时间 —") + " · " + clinicOpenText +
+      (nextOpenText ? "（" + nextOpenText + "）" : "") + " · 诊费 " + clinicFee + " 币/次");
+    setText(el.envClinicToday, (hs.clinicToday || 0) + " / " + clinicCap);
+    setTitle(el.envClinicTodayCard, "今日已就诊 " + (hs.clinicToday || 0) + " 人 / 每日容量 " + clinicCap +
+      " 床（ResidentHealth.lastClinicDay = 今日）");
+    setText(el.envClinicNote, "诊所" +
+      (clinicDef ? " · 开放 " + clinicOpen.hours + " · " + clinicOpenText + (nextOpenText ? "（" + nextOpenText + "）" : "") : "") +
+      " · 每日 " + clinicCap + " 床 · 诊费 " + clinicFee + " 币 · 今日就诊 " + (hs.clinicToday || 0) + "/" + clinicCap +
+      (healthMeta ? "" : "（content.health 未提供，使用默认值）"));
+
+    // Health cards
+    var avgTxt = hs.counted > 0 && hs.avgHealth !== null ? hs.avgHealth.toFixed(1) : "—";
+    var minTxt = hs.counted > 0 && hs.minHealth !== null ? String(Math.round(hs.minHealth)) : "—";
+    setText(el.envHealthAvg, avgTxt + " / " + minTxt);
+    setTitle(el.envHealthAvgCard, "ResidentHealth · " + hs.counted + " 人有健康数据 · 均值 " + avgTxt +
+      " · 最低 " + minTxt + " · 最高 " + (hs.maxHealth === null ? "—" : Math.round(hs.maxHealth)));
+    envSetCardState(el.envHealthAvgCard, hs.low > 0 || (hs.avgHealth !== null && hs.avgHealth < 50) ? "env-danger"
+      : ((hs.avgHealth !== null && hs.avgHealth < 70) ? "env-warn" : ""));
+    setText(el.envHealthSick, String(hs.sick || 0));
+    setTitle(el.envHealthSickCard, "当前有症状患病 " + hs.sick + " 人 · 已治疗 " + hs.treated +
+      " 人 · 重症 " + hs.severe + " 人 · 潜伏 " + hs.incubating + " 人");
+    var highSick = hs.counted > 0 && (hs.sick >= Math.max(2, Math.ceil(hs.counted * 0.1)) ||
+      hs.severe > 0);
+    envSetCardState(el.envHealthSickCard, hs.severe > 0 || (hs.counted > 0 && hs.sick >= Math.max(2, Math.ceil(hs.counted * 0.18)))
+      ? "env-danger" : (highSick || hs.sick + hs.incubating > 0 ? "env-warn" : ""));
+    setText(el.envHealthIncubating, String(hs.incubating || 0));
+    envSetCardState(el.envHealthIncubatingCard, hs.incubating > 0 ? "env-warn" : "");
+    setText(el.envHealthImmune, hs.immCounted > 0 && hs.avgImmunity !== null ? hs.avgImmunity.toFixed(0) : "—");
+    setTitle(el.envHealthImmuneCard, "平均免疫力 " + (hs.avgImmunity === null ? "—" : hs.avgImmunity.toFixed(1)) +
+      " / 100（" + hs.immCounted + " 人）· 康复 +25 · 偶数日 -1 至下限 35");
+    setText(el.envHealthIllnesses, statDisplay(stats, "illnesses"));
+    setTitle(el.envHealthIllnessesCard, "TownStats.illnesses = " + statDisplay(stats, "illnesses"));
+    setText(el.envHealthRecoveries, statDisplay(stats, "recoveries"));
+    setTitle(el.envHealthRecoveriesCard, "TownStats.recoveries = " + statDisplay(stats, "recoveries"));
+    setText(el.envHealthDeaths, statDisplay(stats, "illnessDeaths"));
+    setTitle(el.envHealthDeathsCard, "TownStats.illnessDeaths = " + statDisplay(stats, "illnessDeaths"));
+    setText(el.envHealthClinicVisits, statDisplay(stats, "clinicVisits"));
+    setTitle(el.envHealthClinicVisitsCard, "TownStats.clinicVisits = " + statDisplay(stats, "clinicVisits"));
+    setText(el.envHealthTreated, String(hs.treated || 0));
+    envSetCardState(el.envHealthTreatedCard, hs.treated > 0 ? "env-ok" : "");
+
+    // Security cards
+    var secLevel = sec && Number.isFinite(Number(sec.securityLevel))
+      ? clamp(Number(sec.securityLevel), 0, 100) : null;
+    var activeInc = sec && sec.activeIncident && typeof sec.activeIncident === "object" ? sec.activeIncident : null;
+    var lastInc = sec && sec.lastIncident && typeof sec.lastIncident === "object" ? sec.lastIncident : null;
+    function incidentPlaceLabel(inc) {
+      if (!inc || !inc.placeId) return "—";
+      return placeName(inc.placeId);
+    }
+    function incidentFullText(inc, prefix) {
+      if (!inc) return "";
+      var bits = [prefix, incidentStatusZh(inc.status) + " · " + incidentZh(inc.kind) + " @ " + incidentPlaceLabel(inc) +
+        " · " + severityLabel(inc.severity)];
+      if (Number.isFinite(Number(inc.day))) bits.push("第 " + Math.floor(Number(inc.day)) + " 天");
+      if (inc.victimId) bits.push("当事 " + eventResidentName(inc.victimId, ""));
+      if (inc.otherId) bits.push("相关 " + eventResidentName(inc.otherId, ""));
+      if (inc.responderId) bits.push("响应 " + eventResidentName(inc.responderId, ""));
+      if (Number(inc.lossCoins) > 0) bits.push("损失 " + formatInt(inc.lossCoins) + " 币");
+      if (Number(inc.injuryHealthLoss) > 0) bits.push("受伤 -" + Math.round(Number(inc.injuryHealthLoss)) + " 健康");
+      if (inc.status === "pending" && Number.isFinite(Number(inc.resolveTick)) && Number.isFinite(Number(state.tick))) {
+        bits.push("约 " + Math.max(0, Math.round(Number(inc.resolveTick) - Number(state.tick))) + " tick 后响应");
+      }
+      return bits.join(" · ");
+    }
+    setText(el.envSecurityLevel, secLevel === null ? "—" : Math.round(secLevel) + " " + securityLevelLabel(secLevel));
+    setTitle(el.envSecurityLevelCard, "TownSecurity.securityLevel = " +
+      (secLevel === null ? "—" : Math.round(secLevel)) + " / 100（" + securityLevelLabel(secLevel) +
+      "）· 初始 70 · 预防 +3 / 解决 +2 / 未解决 -4");
+    envSetCardState(el.envSecurityLevelCard, secLevel === null ? "" : (secLevel < 50 ? "env-danger" : (secLevel < 70 ? "env-warn" : "")));
+    setText(el.envSecurityActive, activeInc
+      ? incidentZh(activeInc.kind) + " @ " + incidentPlaceLabel(activeInc) : "无");
+    setTitle(el.envSecurityActiveCard, activeInc ? incidentFullText(activeInc, "待处置警情") : "TownSecurity.activeIncident = null");
+    envSetCardState(el.envSecurityActiveCard, activeInc
+      ? (Number(activeInc.severity) >= 3 ? "env-danger" : "env-warn") : "");
+    setText(el.envSecurityLast, lastInc
+      ? incidentStatusZh(lastInc.status) + " " + incidentZh(lastInc.kind) : "无");
+    setTitle(el.envSecurityLastCard, lastInc ? incidentFullText(lastInc, "最近警情") : "TownSecurity.lastIncident = null");
+    envSetCardState(el.envSecurityLastCard, lastInc && lastInc.status === "unresolved" ? "env-warn" : "");
+    setText(el.envSecurityPatrols, statDisplay(stats, "patrols"));
+    setTitle(el.envSecurityPatrolsCard, "TownStats.patrols = " + statDisplay(stats, "patrols"));
+    setText(el.envSecurityIncidents, statDisplay(stats, "incidents"));
+    setTitle(el.envSecurityIncidentsCard, "TownStats.incidents = " + statDisplay(stats, "incidents"));
+    setText(el.envSecurityResolved, statDisplay(stats, "incidentsResolved"));
+    setTitle(el.envSecurityResolvedCard, "TownStats.incidentsResolved = " + statDisplay(stats, "incidentsResolved") + "（含预防）");
+    setText(el.envSecurityPrevented, statDisplay(stats, "incidentsPrevented"));
+    setTitle(el.envSecurityPreventedCard, "TownStats.incidentsPrevented = " + statDisplay(stats, "incidentsPrevented"));
+    var secBits = [];
+    if (activeInc) secBits.push(incidentFullText(activeInc, "活跃"));
+    else if (sec) secBits.push("活跃：无待处置警情");
+    if (lastInc) secBits.push(incidentFullText(lastInc, "最近"));
+    else if (sec) secBits.push("最近：无记录");
+    if (sec && Number.isFinite(Number(sec.cooldownUntilDay)) && Number(sec.cooldownUntilDay) > 0) {
+      secBits.push("冷却至第 " + Math.floor(Number(sec.cooldownUntilDay)) + " 天");
+    }
+    if (sec && Number.isFinite(Number(sec.patrols))) secBits.push("累计巡逻/处置 " + Math.floor(Number(sec.patrols)) + " 次");
+    setText(el.envSecurityDetail, secBits.length ? secBits.join(" ｜ ") : "暂无治安数据（TownSecurity 未同步）");
+
+    // Warning list
+    var warnings = [];
+    if (hazard) {
+      warnings.push({
+        level: hzSev >= 2 ? "critical" : "warn",
+        text: "活跃灾害：" + hazardZh(hzKind) + " Lv" + hzSev +
+          (hzStart !== null && hzEnd !== null ? " · 第 " + hzStart + "–" + hzEnd + " 天" : "") +
+          (hzRem !== null ? " · 剩 " + hzRem + " 天" : "") + " · 请进入室内避险"
+      });
+    }
+    if (hs.counted > 0) {
+      if (hs.low > 0) {
+        warnings.push({ level: "critical", text: "健康预警：" + hs.low + " 名居民健康 < 35（最低 " +
+          (hs.minHealth === null ? "—" : Math.round(hs.minHealth)) + "），请尽快休息/就医" });
+      } else if (hs.avgHealth !== null && hs.avgHealth < 70) {
+        warnings.push({ level: "warn", text: "健康偏低：健康均值 " + hs.avgHealth.toFixed(1) +
+          " · 最低 " + (hs.minHealth === null ? "—" : Math.round(hs.minHealth)) });
+      }
+      if (hs.severe > 0) {
+        warnings.push({ level: "critical", text: "重症预警：" + hs.severe + " 名居民患重症（强度 3）" });
+      }
+      var sickWarnThreshold = Math.max(2, Math.ceil(hs.counted * 0.1));
+      if (hs.sick >= sickWarnThreshold || (hs.sick + hs.incubating) >= Math.max(3, Math.ceil(hs.counted * 0.18))) {
+        warnings.push({ level: "warn", text: "患病较多：有症状 " + hs.sick + " 人 · 潜伏 " + hs.incubating + " 人" +
+          (hs.treated > 0 ? " · 已治疗 " + hs.treated + " 人" : "") });
+      } else if (hs.sick + hs.incubating > 0) {
+        warnings.push({ level: "info", text: "健康提示：有症状 " + hs.sick + " 人 · 潜伏 " + hs.incubating + " 人" });
+      }
+    }
+    if (secLevel !== null) {
+      if (secLevel < 30) {
+        warnings.push({ level: "critical", text: "治安危险：治安等级 " + Math.round(secLevel) + "（" + securityLevelLabel(secLevel) + "），请加强巡逻" });
+      } else if (secLevel < 50) {
+        warnings.push({ level: "warn", text: "治安偏低：治安等级 " + Math.round(secLevel) + "（" + securityLevelLabel(secLevel) + "）" });
+      }
+    }
+    if (activeInc) {
+      warnings.push({
+        level: Number(activeInc.severity) >= 3 ? "critical" : "warn",
+        text: "待处置警情：" + incidentZh(activeInc.kind) + " @ " + incidentPlaceLabel(activeInc) +
+          " · " + severityLabel(activeInc.severity) +
+          (activeInc.victimId ? " · 当事人 " + eventResidentName(activeInc.victimId, "") : "")
+        // keep warning detail concise
+      });
+    }
+    if (!warnings.length) {
+      warnings.push({ level: "ok", text: "状态平稳：无活跃灾害，居民健康，治安稳定" });
+    }
+    setHtml(el.envWarnings, warnings.map(function (w) {
+      return '<div class="env-warn ' + esc(w.level) + '">' + esc(w.text) + "</div>";
+    }).join(""));
+
+    // Panel summary note
+    var noteBits = [];
+    if (hz) noteBits.push(seasonZh(season) + (dayOfSeason !== null ? " 第" + dayOfSeason + "天" : "") +
+      (temp !== null ? " · " + temp + "°C " + bandZh : ""));
+    noteBits.push(hazard ? "灾害 " + hazardZh(hzKind) + " Lv" + hzSev : "无活跃灾害");
+    noteBits.push("健康均 " + avgTxt + " · 患病 " + hs.sick + "/潜伏 " + hs.incubating);
+    noteBits.push("治安 " + (secLevel === null ? "—" : Math.round(secLevel) + " " + securityLevelLabel(secLevel)));
+    setText(el.envPanelNote, noteBits.join(" · "));
+    setTitle(el.envPanelNote, "季节/温度来自 TownHazards；健康聚合来自 ResidentHealth；治安来自 TownSecurity；累计计数器来自 TownStats");
+
+    // Client-side sampling history (0.6s, max 48 points)
+    var sample = {
+      temp: hz && temp !== null ? temp : null,
+      health: hs.counted > 0 && hs.avgHealth !== null ? hs.avgHealth : null,
+      sick: hs.counted > 0 ? hs.sick : null,
+      security: secLevel
+    };
+    if (sample.temp !== null || sample.health !== null || sample.security !== null) {
+      var nowMs = Date.now();
+      if (state.envHistoryCount === 0) {
+        state.envHistory.push(sample);
+        state.envHistoryCount += 1;
+        state.envLastSampleAt = nowMs;
+      } else if (nowMs - state.envLastSampleAt >= 600) {
+        state.envHistory.push(sample);
+        while (state.envHistory.length > 48) state.envHistory.shift();
+        state.envHistoryCount += 1;
+        state.envLastSampleAt = nowMs;
+      }
+    }
+    drawEnvSpark(el.envTempSpark, state.envHistory, state.envHistoryCount, [
+      { key: "temp", color: "#fbbf24", min: -20, max: 45 }
+    ]);
+    drawEnvSpark(el.envHealthSpark, state.envHistory, state.envHistoryCount, [
+      { key: "sick", color: "rgba(251, 146, 60, 0.72)", min: 0, dynamicMax: true, minMax: 4, bars: true },
+      { key: "health", color: "#4ade80", min: 0, max: 100 }
+    ]);
+    drawEnvSpark(el.envSecuritySpark, state.envHistory, state.envHistoryCount, [
+      { key: "security", color: "#60a5fa", min: 0, max: 100 }
+    ]);
+    setText(el.envTrendNote, state.envHistory.length
+      ? "最近 " + state.envHistory.length + " 次采样（约 0.6 秒/次）：温度 " +
+        (sample.temp === null ? "—" : sample.temp + "°C") + " · 健康均 " +
+        (sample.health === null ? "—" : sample.health.toFixed(1)) + " · 患病 " +
+        (sample.sick === null ? "—" : sample.sick) + " · 治安 " +
+        (sample.security === null ? "—" : Math.round(sample.security))
+      : "尚无采样（等待 TownHazards / ResidentHealth / TownSecurity）");
+  }
+
   function updateEvoPanel(d) {
     if (!el.evoBirths) return;
     ensureEvoStructure();
     updateEconomySection(d);
     updateHousingSection(d);
+    updateEnvPanel(d);
     var stats = d.stats;
     var ag = d.animalGen;
     var hasStats = !!stats;
@@ -10575,6 +11791,8 @@
     fam.className = "family-chip hidden";
     var socChip = document.createElement("span");
     socChip.className = "roster-chip hidden";
+    var sick = document.createElement("span");
+    sick.className = "sick-chip hidden";
     var mood = document.createElement("span");
     mood.className = "mood-chip mood-none";
     mood.textContent = "—";
@@ -10589,6 +11807,7 @@
     top.appendChild(sex);
     top.appendChild(fam);
     top.appendChild(socChip);
+    top.appendChild(sick);
     top.appendChild(mood);
     top.appendChild(badge);
     top.appendChild(ridEl);
@@ -10601,7 +11820,7 @@
     btn.appendChild(main);
     return {
       btn: btn, dot: dot, name: name, stage: stage, sex: sex, fam: fam, soc: socChip,
-      mood: mood, badge: badge, sub: sub, info: info, sig: ""
+      sick: sick, mood: mood, badge: badge, sub: sub, info: info, sig: ""
     };
   }
 
@@ -10713,6 +11932,10 @@
       var topSkill = rsk ? residentTopSkill(rsk) : null;
       var rolePrimary = primarySkillForRole(role);
       var roleLevel = rsk && rolePrimary ? skillLevelOf(rsk, rolePrimary) : null;
+      var rhealth = res && res.health ? res.health : null;
+      var hinfo = rhealth ? healthStatusInfo(rhealth, residentDay(d)) : null;
+      var hSig = hinfo ? [hinfo.health, hinfo.immunity, hinfo.label, hinfo.kind, hinfo.severity,
+        hinfo.treated ? "t" : "u", hinfo.incubating ? "i" : (hinfo.symptomatic ? "s" : "n")].join(":") : "";
       var relAffinity = 0;
       if (rrel && Array.isArray(rrel.edges)) {
         for (var rei = 0; rei < rrel.edges.length; rei += 1) {
@@ -10736,7 +11959,8 @@
         (dom ? EMOTION_ZH[dom.key] + " " + EMOTION_SHORT[dom.key] : "") + " " + traitText + " " +
         stageText + " " + (stage || "") + " " + sexText + " " + (famInfo.text || "") + " " + (family ? "家庭 " + (info && info.household !== undefined ? info.household : "") : "") + " " +
         (topSkill ? skillZh(topSkill.id) + " " + skillLabel(topSkill.id) + " 技能" : "") + " " +
-        (rrel ? "关系 好友 对手" : "") + " " + (rmem ? "记忆" : "")).toLowerCase();
+        (rrel ? "关系 好友 对手" : "") + " " + (rmem ? "记忆" : "") + " " +
+        (hinfo ? hinfo.searchText + " " + hinfo.statusText : "")).toLowerCase();
       var visible = (!q || hay.indexOf(q) >= 0) && (!roleFilter || role === roleFilter) &&
         (!moodFilter || (moodFilter === "none" ? !dom : !!(dom && dom.key === moodFilter))) &&
         (!stageFilter || stage === stageFilter);
@@ -10760,13 +11984,17 @@
         (goalText ? " · 目标 " + goalText : "") + (place ? " · " + place : "");
       if (rrel) subText += " · 友" + relCounts.friends + (relCounts.rivals > 0 ? " 敌" + relCounts.rivals : "");
       if (rmem && memCount > 0) subText += " · 忆" + memCount;
+      if (hinfo && (hinfo.hasIllness || hinfo.label === "康复中")) {
+        subText += " · " + hinfo.label + (hinfo.hasIllness && hinfo.z ? " " + hinfo.z : "");
+      }
       var badgeText = brain;
       var moodKey = dom ? dom.key : "none";
       var moodText = dom ? (EMOTION_SHORT[dom.key] + dom.value) : "—";
       var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + moodKey + "|" + moodText +
         "|" + traitText + "|" + (stage || "") + "|" + sex + "|" + famInfo.text + "|" + famInfo.short + "|" +
         (family ? (family.spouseId || "") + ":" + (family.childrenIds ? family.childrenIds.length : 0) + ":" + (family.widowed ? "w" : "") : "-") +
-        "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0") + "|" + socChipText + "|" + socBits.join("~");
+        "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0") + "|" + socChipText + "|" + socBits.join("~") +
+        "|" + hSig;
       if (force || row.sig !== sig) {
         row.sig = sig;
         setText(row.name, name);
@@ -10813,6 +12041,21 @@
           setHidden(row.soc, true);
           setText(row.soc, "");
         }
+        if (row.sick) {
+          if (hinfo && hinfo.sickChipText) {
+            setClass(row.sick, "sick-chip " + hinfo.sickChipClass);
+            setText(row.sick, hinfo.sickChipText);
+            setHidden(row.sick, false);
+            var sickTitle = "健康：" + hinfo.label + " " + hinfo.z + " " + severityLabel(hinfo.severity) +
+              " · 健康 " + hinfo.health + "/100 · 免疫 " + (hinfo.immunity === null ? "—" : hinfo.immunity);
+            setTitle(row.sick, sickTitle);
+            row.sick.setAttribute("aria-label", sickTitle);
+          } else {
+            setHidden(row.sick, true);
+            setText(row.sick, "");
+            row.sick.removeAttribute("aria-label");
+          }
+        }
         setTitle(row.dot, rZh);
         setText(row.sub, subText);
         setText(row.badge, badgeText);
@@ -10823,7 +12066,8 @@
           (famInfo.text ? " · " + famInfo.text : "") +
           " · " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "") +
           (dom ? " · 情绪 主调" + EMOTION_ZH[dom.key] + dom.value : "") + (traitText ? " · 特质 " + traitText : "") +
-          (socBits.length ? " · " + socBits.join(" · ") : "");
+          (socBits.length ? " · " + socBits.join(" · ") : "") +
+          (hinfo ? " · 健康 " + hinfo.label + " " + hinfo.health + "/100" + (hinfo.hasIllness ? " " + hinfo.illnessShort : "") : "");
         row.btn.title = title;
         row.btn.setAttribute("aria-label", title);
         row.btn.setAttribute("aria-pressed", selected ? "true" : "false");
@@ -10959,6 +12203,55 @@
       setHidden(el.detLifeCooldown, true);
       setText(el.detLifeCooldown, "");
     }
+  }
+
+  function renderResidentHealth(res, d, info) {
+    if (!el.detHealthSection) return;
+    var h = res && res.health && typeof res.health === "object" ? res.health : null;
+    var day = residentDay(d);
+    var hi = h ? healthStatusInfo(h, day) : null;
+    if (!hi) {
+      setHidden(el.detHealthSection, true);
+      setText(el.detHealthNote, "");
+      setHidden(el.detHealthBadge, true);
+      setText(el.detHealthStatus, "—");
+      setText(el.detHealthIllness, "—");
+      setText(el.detHealthTimeline, "—");
+      setText(el.detHealthClinic, "—");
+      setText(el.detHealthEffects, "");
+      setText(el.detHealthVal, "—");
+      setText(el.detHealthImmunityVal, "—");
+      updateBar(el.detHealthBar, 0, "");
+      updateBar(el.detHealthImmunityBar, 0, "");
+      return;
+    }
+    setHidden(el.detHealthSection, false);
+    setHidden(el.detHealthBadge, false);
+    setClass(el.detHealthBadge, "health-badge " + hi.badgeClass);
+    setText(el.detHealthBadge, hi.label);
+    setTitle(el.detHealthBadge, "ResidentHealth · " + hi.label +
+      (hi.hasIllness ? " · " + hi.z + " " + severityLabel(hi.severity) : "") +
+      (hi.treated ? " · 已治疗" : ""));
+    setText(el.detHealthNote, hi.checkDay !== null ? "第 " + hi.checkDay + " 天检查" : "ResidentHealth");
+    setTitle(el.detHealthNote, "ResidentHealth · health " + h.health + " · immunity " + h.immunity +
+      " · lastCheckDay " + (h.lastCheckDay === undefined ? "—" : h.lastCheckDay) +
+      " · lastClinicDay " + (h.lastClinicDay === undefined ? "—" : h.lastClinicDay) +
+      (hi.hasIllness ? " · illness " + hi.kind + " severity " + hi.severity +
+        " startDay " + hi.ill.startDay + " symptomDay " + hi.ill.symptomDay + " endDay " + hi.ill.endDay +
+        " treated " + (hi.treated ? "true" : "false") : " · illness null"));
+    setText(el.detHealthStatus, hi.statusText);
+    setText(el.detHealthIllness, hi.illnessText);
+    setText(el.detHealthTimeline, hi.timeline);
+    setText(el.detHealthClinic, hi.clinicText);
+    setTitle(el.detHealthClinic, "ResidentHealth.lastClinicDay = " + (h.lastClinicDay === undefined ? "—" : h.lastClinicDay));
+    setText(el.detHealthVal, String(hi.health));
+    updateBar(el.detHealthBar, hi.health, hi.healthLevel === "lvl-ok" ? "" : hi.healthLevel);
+    setTitle(el.detHealthVal, "健康 " + hi.health + " / 100");
+    setText(el.detHealthImmunityVal, hi.immunity === null ? "—" : String(hi.immunity));
+    updateBar(el.detHealthImmunityBar, hi.immunity === null ? 0 : hi.immunity, "");
+    setTitle(el.detHealthImmunityVal, "免疫 " + (hi.immunity === null ? "—" : hi.immunity) + " / 100");
+    setText(el.detHealthEffects, hi.effects);
+    setClass(el.detHealthEffects, "evo-note" + (hi.hasActiveIllness && !hi.treated ? " health-sick-note" : ""));
   }
 
   function renderResidentFamily(res, d, info) {
@@ -11972,6 +13265,7 @@
       setClass(el.detIndoor, "state-pill " + (st && st.indoor ? "indoor" : "outdoor"));
 
       renderResidentLifecycle(res, d, info);
+      renderResidentHealth(res, d, info);
       renderResidentFamily(res, d, info);
       renderResidentHousing(res, d, info);
       renderResidentEconomy(res, d, info);
@@ -12605,13 +13899,15 @@
     return animalRadiusFor(item, scale) + 1.8;
   }
 
-  function drawResidentMarker(ctx, r, sx, sy, scale, baseR) {
+  function drawResidentMarker(ctx, r, sx, sy, scale, baseR, day) {
     var info = r.info, st = r.state;
     var color = ROLE_COLORS[info.role] || "#94a3b8";
     var act = st ? st.activity : "";
     var ring = ACTIVITY_RING[act] || "#64748b";
     var rpx = baseR;
     var indoor = !!(st && st.indoor);
+    var hinfo = r.health ? healthStatusInfo(r.health, day) : null;
+    var hasIll = !!(hinfo && hinfo.hasActiveIllness);
     ctx.save();
     if (indoor) ctx.globalAlpha = 0.82;
     ctx.beginPath();
@@ -12619,6 +13915,17 @@
     ctx.strokeStyle = ring;
     ctx.lineWidth = Math.max(1.2, rpx * 0.28);
     ctx.stroke();
+    if (hasIll) {
+      var illColor = hinfo.incubating ? "#fbbf24" : (hinfo.treated ? "#2dd4bf" : "#f87171");
+      var illR = rpx + Math.max(2.4, rpx * 0.58) + 2.1;
+      ctx.beginPath();
+      ctx.arc(sx, sy, illR, 0, TAU);
+      ctx.strokeStyle = illColor;
+      ctx.lineWidth = Math.max(1.4, rpx * 0.3);
+      if (hinfo.incubating) ctx.setLineDash([2.5, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.beginPath();
     ctx.arc(sx, sy, rpx, 0, TAU);
     ctx.fillStyle = color;
@@ -12633,6 +13940,25 @@
       ctx.fill();
     }
     ctx.restore();
+
+    if (hasIll) {
+      var bxs = sx + rpx + 1.8;
+      var bys = sy - rpx - 1.8;
+      var br = Math.max(2.8, rpx * 0.58);
+      ctx.beginPath();
+      ctx.arc(bxs, bys, br, 0, TAU);
+      ctx.fillStyle = hinfo.incubating ? "#f59e0b" : (hinfo.treated ? "#14b8a6" : "#ef4444");
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#081018";
+      ctx.stroke();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = Math.max(1, br * 0.36);
+      ctx.beginPath();
+      ctx.moveTo(bxs - br * 0.5, bys); ctx.lineTo(bxs + br * 0.5, bys);
+      ctx.moveTo(bxs, bys - br * 0.5); ctx.lineTo(bxs, bys + br * 0.5);
+      ctx.stroke();
+    }
 
     if (act === "sleeping") {
       var fs = clamp(rpx * 2.1, 8, 12);
@@ -13219,6 +14545,7 @@
     var selBuildingId = state.selected && state.selected.kind === "building" ? String(state.selected.buildingId) : null;
     var hoverId = state.hover && state.hover.kind === "building" ? state.hover.building.id : null;
     var metaB = ensureInteriorMeta();
+    var activeSick = d.healthSummary ? (d.healthSummary.sick + d.healthSummary.incubating) : 0;
     for (var i = 0; i < map.buildings.length; i += 1) {
       var b = map.buildings[i];
       var bxTile = Number(b.x), byTile = Number(b.y), bwTile = Number(b.w), bhTile = Number(b.h);
@@ -13323,6 +14650,25 @@
           color: FAV_TEXT
         });
       }
+      if (activeSick > 0 && b.type === "clinic") {
+        var cpulse = 0.5 + 0.5 * Math.sin(now * 0.005);
+        rr(ctx, sx + 1.5, sy + 1.5, sw - 3, sh - 3, 5);
+        ctx.strokeStyle = "rgba(248, 113, 113, " + (0.55 + cpulse * 0.35).toFixed(2) + ")";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (scale >= 5.2) {
+          var clinicBadgeY = sy - 8;
+          if (clinicBadgeY < 12) clinicBadgeY = sy + sh + 9;
+          drawLabelPill(ctx, "诊疗 " + activeSick, sx + sw / 2, clinicBadgeY, {
+            size: 9,
+            bg: "rgba(60, 12, 20, 0.92)",
+            stroke: "rgba(248, 113, 113, 0.78)",
+            color: "#fecaca"
+          });
+        }
+      }
       if (showTypeLabel && b.type !== "home") {
         var label = BUILDING_TYPE_ZH[b.type] || b.name || b.id || "建筑";
         drawLabelPill(ctx, label, sx + sw / 2, sy + sh / 2, {
@@ -13395,6 +14741,7 @@
         drawAnimalMarker(ctx, item, sx, sy, scale, baseR);
       }
     }
+    var markerDay = residentDay(d);
     if (state.filters.residents) {
       for (i = 0; i < d.residents.length; i += 1) {
         item = d.residents[i];
@@ -13403,7 +14750,7 @@
         sx = v.left + tr.x * scale;
         sy = v.top + tr.y * scale;
         if (sx < -18 || sy < -18 || sx > v.W + 18 || sy > v.H + 18) continue;
-        drawResidentMarker(ctx, item, sx, sy, scale, baseR);
+        drawResidentMarker(ctx, item, sx, sy, scale, baseR, markerDay);
       }
     }
     for (i = 0; i < d.visitors.length; i += 1) {
@@ -13540,6 +14887,16 @@
       ctx.fillRect(left, top, mapW, mapH);
     } else if (weather === "storm") {
       ctx.fillStyle = "rgba(10, 16, 38, 0.27)";
+      ctx.fillRect(left, top, mapW, mapH);
+    }
+    var hazardNow = d.townHazards && d.townHazards.activeHazard && typeof d.townHazards.activeHazard === "object"
+      ? d.townHazards.activeHazard : null;
+    if (hazardNow) {
+      var hzSev = clamp(Math.round(Number(hazardNow.severity) || 1), 1, 3);
+      var hzTint = hazardNow.kind === "heatwave" ? "rgba(251, 146, 60, "
+        : (hazardNow.kind === "drought" ? "rgba(234, 179, 8, "
+          : (hazardNow.kind === "coldsnap" ? "rgba(147, 197, 253, " : "rgba(56, 189, 248, "));
+      ctx.fillStyle = hzTint + (0.04 + hzSev * 0.028).toFixed(2) + ")";
       ctx.fillRect(left, top, mapW, mapH);
     }
     if (state.filters.forage && d.forage) {
@@ -13691,6 +15048,15 @@
         if (needs) {
           lines.push('<div class="tt-row">饥 ' + esc(needs.hunger) + ' · 渴 ' + esc(needs.thirst) + ' · 精 ' + esc(needs.energy) +
             ' · 社 ' + esc(needs.social) + ' · 洁 ' + esc(needs.hygiene) + '</div>');
+        }
+        if (item.health) {
+          var th = healthStatusInfo(item.health, residentDay(d));
+          if (th) {
+            lines.push('<div class="tt-row' + (th.hasActiveIllness ? ' tt-warn' : '') + '">健康：' + esc(th.label) +
+              ' ' + esc(th.health) + '/100 · 免疫 ' + esc(th.immunity === null ? "—" : th.immunity) +
+              (th.hasIllness ? ' · ' + esc(th.illnessShort) : '') +
+              (th.checkDay !== null ? ' · D' + esc(th.checkDay) : '') + '</div>');
+          }
         }
         if (item.economy) {
           var te = item.economy;
@@ -13881,6 +15247,10 @@
         '<div class="tt-row">建筑 #' + esc(b.id) + ' · ' + esc(b.w) + '×' + esc(b.h) + ' 格' +
         (b.door && Number.isFinite(Number(b.door.x)) ? ' · 门 (' + esc(b.door.x) + ', ' + esc(b.door.y) + ')' : '') + '</div>' +
         '<div class="tt-row">室内居民：' + inside + ' 人</div>';
+      if (b.type === "clinic" && d.healthSummary && (d.healthSummary.sick + d.healthSummary.incubating) > 0) {
+        bText += '<div class="tt-row tt-warn">当前患病 ' + (d.healthSummary.sick + d.healthSummary.incubating) +
+          ' 人（有症状 ' + d.healthSummary.sick + ' · 潜伏 ' + d.healthSummary.incubating + '）</div>';
+      }
       var tMeta = ensureInteriorMeta();
       var tDef = tMeta.available ? (tMeta.byId[b.id] || null) : null;
       if (tDef) {
@@ -14043,7 +15413,9 @@
     }
     if (e.repeat) return;
     if (code === "Escape") {
-      if (!el.legendPopover.classList.contains("hidden")) {
+      if (el.hudEnvDetails && el.hudEnvDetails.open) {
+        el.hudEnvDetails.open = false;
+      } else if (!el.legendPopover.classList.contains("hidden")) {
         setLegendOpen(false);
       } else if (isInsideViewActive() || (state.derived && ownVisitorIndoor(state.derived))) {
         requestExitBuilding();
@@ -14121,6 +15493,12 @@
     item(g, FAV_COLOR, "最爱地点（选中居民，粉色虚线）", "ring");
     item(g, "#94a3b8", "室内居民（半透明）");
     item(g, "#f97316", "捕猎 / 逃跑（动物外环）", "ring");
+    g = section("健康与灾害（Health · Hazards）");
+    item(g, "#f87171", "患病居民（红色外环 + ✚ 标记）", "ring");
+    item(g, "#fbbf24", "潜伏期居民（琥珀虚线外环 + ✚）", "ring");
+    item(g, "#2dd4bf", "已治疗患病居民（青色外环 + ✚）", "ring");
+    item(g, "#f87171", "诊所（有患病居民时红色虚线高亮 + 诊疗人数）", "ring");
+    item(g, "linear-gradient(90deg, #fb923c, #38bdf8, #a5b4fc)", "灾害覆盖淡色（热浪/洪水/寒潮/干旱）", "tile");
     g = section("演化与生态（Evolution）");
     item(g, "linear-gradient(90deg, #84cc16, #f59e0b, #ef4444)", "觅食覆盖：充足 → 枯竭（草场开关）", "tile");
     item(g, GEN_RING_COLORS[1], "第 1 代及后代（动物外圈 / 放大显示 Gx）", "ring");
@@ -14150,6 +15528,13 @@
   // Event wiring
   // =====================================================================
   function wireEvents() {
+    if (el.hudEnvChip && el.hudEnvDetails) {
+      el.hudEnvChip.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        el.hudEnvDetails.open = !el.hudEnvDetails.open;
+      });
+    }
     el.connectBtn.addEventListener("click", function () {
       if (state.ws) disconnect();
       else connect();

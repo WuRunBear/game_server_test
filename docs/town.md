@@ -2236,10 +2236,11 @@ time/`Math.random`).
   housing panels and tolerate missing optional fields. Full contract:
   [docs/town-interiors-housing.md](town-interiors-housing.md) §10; 2.3 adds
   `talk`/`trade`/`quest` plus visitor components/events (see Visitor
-  interaction); the dashboard implementation is described under Client
-  contract below (`clients/town` renders the 2.2 layer, verified 84/84 CDP
-  checks; 2.3 interaction UI pending — see the 2.3 note under Town live
-  dashboard).
+  interaction); dashboard layers 2.2/2.3/4.1 are implemented and described
+  under Client contract and Town live dashboard (`clients/town` renders
+  interiors/housing 84/84 CDP checks and visitor interaction live flows:
+  visitor HUD/panel, 互动 talk topics/bonds/dialogue, trade/gift dialogs,
+  quest board, indoor interaction bar, scoped event log, legacy fallback).
 
 ## Visitor interaction — dialogue, trade, gifts & quests (`interaction.ts`, 2.3)
 
@@ -2907,17 +2908,30 @@ injuryHealthLoss }`.
   files / 882 tests. `perf.test.ts` updated to the 395 KB ceiling;
   `tests/town-sim.test.ts` checks the new fields/formatters/resident health/
   invariants.
-- **Client contract (future UI)**: all 2.4 state is replicated plain JSON and
-  content metadata is additive; clients can render season/temperature/hazard
-  banners from world `TownHazards` + `content.seasons/hazards/
-  temperatureBands`, resident health/immunity/illness chips from
-  `ResidentHealth` + `content.illnesses/health`, security level/active/last
-  incident/cooldown/patrols from world `TownSecurity` + `content.incidents`,
-  and HUD/analytics from the 10 `TownStats` counters and events `town-season`/
-  `town-hazard`/`town-event.{hazard,illness,clinic,security,incident}` (see
-  [docs/town-hazards.md](town-hazards.md) §10). Trace/dashboard fields are
-  additive (observer/dashboard 2.4 UI is being implemented in separate lanes;
-  old observers ignore unknown fields). No new client commands are required.
+- **Client contract & UI (implemented)**: all 2.4 state is replicated plain
+  JSON and content metadata is additive. Observer (`clients/observer`) renders
+  environment/health/security cards + 6 linked charts + season/hazard band
+  rows (98 CDP assertions; `docs/evolution-trace.md`). Town dashboard
+  (`clients/town`) renders: topbar `#hud-env-chip`/`#hud-env-details`
+  (season/day/year, °C + band 严寒/寒冷/凉爽/温和/暖和/炎热/酷热, active hazard
+  pill), persistent `#hazard-banner`; resident `#det-health-section` (health
+  status 健康/康复中/潜伏期/患病/患病（已治疗）, progression/expected recovery,
+  immunity bar, last clinic day, symptom note), roster `.sick-chip`
+  (`病/潜/治`), sick map ring + `✚`, clinic pulse + `诊疗 N`, hazard tint;
+  evolution-panel `#evo-env-details` with environment/hazard/clinic cards,
+  live health aggregates (avg/min, symptomatic/incubating/treated/avg
+  immunity/low-health), security level/label/active+last incident details/
+  incidents-resolved-prevented-patrols, `#env-warnings` thresholds (level <50
+  warn / <30 critical, active incident, sick ≥ max(2,ceil(count×0.1)) or
+  severe>0, low health <35 or avg <70), 3 sparklines `#env-temp-spark`/
+  `#env-health-spark`/`#env-security-spark` (0.6 s, 48 pts); event rendering
+  for `town-season`, `town-hazard` start/end (dedupe paired `town-event.hazard`),
+  `town-event.{hazard,illness,clinic,security,incident}` with Chinese tags,
+  `resident-died` cause illness → `因病逝世`, `shelter` hazard suffix, new
+  memory-kind labels. Dashboard verification: live clean-HEAD server hazard
+  HUD vs probe, synthetic modern fixture 65/65, legacy 0-error fallback, 33/33
+  regression/mobile/a11y checks, 0 JS errors; screenshot
+  `docs/screenshots/town-hazards.png`. No new client commands required.
 - **Limitations**: hazards/temperature are town-wide bands (not per-tile
   weather or buildings); 4 hazard kinds/severity 1–3, crop stress floors at 30
   (no crop destruction), market spoilage affects perishable stock only; offline
@@ -4363,8 +4377,10 @@ receive them again). Recommended rendering/state use:
   incident}`) event kinds gracefully. Unknown future `town-event` kinds must
   still fall back to their `text` payload. See
   [docs/town-interaction.md](town-interaction.md) §10 for the full 2.3
-  interaction panel/flow/fallback contract and
-  [docs/town-hazards.md](town-hazards.md) §10 for the 2.4 client contract.
+  interaction panel/flow/fallback contract; 2.4 dashboard and observer UI
+  (environment HUD/banner, resident health + sick markers, env/health/security
+  panel + sparklines, events, observer cards/charts/band) are implemented as
+  described above and in [docs/town-hazards.md](town-hazards.md) §10.
 
 ### Economy — client contract and dashboard UI
 
@@ -4563,25 +4579,27 @@ weather, population counts, evolution counters, brain counts, average resident
 mood, AI stats, visitor position, connection status and tick/RTT; the species
 strip shows live counts for all 11 species.
 
-> 2.2 note: the interiors/housing dashboard UI is being implemented in a
-> parallel lane and is not described in this doc version; the server contract
-> is in "Building interiors & housing — client contract" above.
+> 2.2/2.3/4.1 UI (implemented, live CDP verified): interiors/housing UI
+> (`进入 <建筑>`/building picker, 室内视图, building detail, resident 住宅
+> section, housing panel, public-building badges, `housing` events — 84/84 CDP
+> checks, `town-interiors.png`) and visitor interaction UI (topbar
+> `#hud-interaction-chip` + `#visitor-panel`, resident
+> `#det-interaction-section` with 7 topic buttons/bond meters/inline
+> `#det-dialogue-box`, `#interior-view-interact` bar inside 室内视图, modal
+> `<dialog>`s `#trade-dialog`/`#gift-dialog`/`#quest-dialog` with venue/stock/
+> price/qty handling, gift picker, quest offers/active/progress/turn-in,
+> scoped `dialogue`/`trade`/`quest` event log/toasts/live regions, Esc/focus
+> restore, legacy hiding — screenshot `town-interaction.png`).
 >
-> 2.3 note: the visitor interaction backend (`talk`/`trade`/`quest`,
-> `VisitorProfile`/`VisitorQuests`/`ResidentVisitorBonds`, scoped
-> `dialogue`/`trade`/`quest` events) is implemented; the dashboard's 2.3
-> interaction panels (dialogue/trade/quest board/visitor HUD) are pending the
-> 4.1 UI lane and are not described in this doc version. Server contract:
-> "Visitor interaction" and "Client contract" above; panel/flow/fallback notes:
-> [docs/town-interaction.md](town-interaction.md) §10.
->
-> 2.4 note: the seasons/hazards/health/security backend (`TownHazards`,
-> `ResidentHealth`, `TownHealth`, `TownSecurity`, `town-season`/`town-hazard`/
-> `town-event.{hazard,illness,clinic,security,incident}`, 10 `TownStats`
-> counters, content metadata) is implemented; the dashboard/observer 2.4 UI is
-> being implemented in parallel lanes and is not described in this doc version.
-> Server contract: "Seasons, hazards, health & security" and "Client contract"
-> above; deep-dive: [docs/town-hazards.md](town-hazards.md) §10.
+> 2.4 UI (implemented): observer environment/health/security panel, 6 linked
+> charts and season/hazard band rows (`docs/evolution-trace.md`,
+> `town-observer-hazards.png`); dashboard season/temperature/hazard HUD,
+> resident 健康 section + sick markers, hazards/health/security panel cards
+> with sparklines/warnings, `town-season`/`town-hazard`/`town-event.{hazard,
+> illness,clinic,security,incident}` rendering and legacy fallback
+> (screenshot `town-hazards.png`). Server contract: "Seasons, hazards, health
+> & security" and "Client contract" above; deep-dive:
+> [docs/town-hazards.md](town-hazards.md) §10.
 
 - **Map & controls**: 128×128 rich map with all 17 tile codes (procedural detail
   glyphs, boardwalks beside water/wetland), 17 named region overlays/labels, 33
@@ -5025,7 +5043,8 @@ fast.
   long participant keys sharing a 24-char prefix. Initial visitor wallet is an
   external-counterparty grant (`externalBalance` may go negative); visitor
   entities are never deleted so profiles persist across disconnects. The 2.3
-  dashboard interaction panels remain pending the 4.1 UI lane.
+  dashboard interaction panels are implemented (visitor panel, resident 互动
+  section, trade/gift/quest dialogs, indoor interaction bar; legacy fallback).
 - **Seasons, hazards, health & security (2.4) limitations** (see
   [docs/town-hazards.md](town-hazards.md) §13): temperature and hazards are
   town-wide bands (not per-tile weather, microclimate or building physics); no
@@ -5205,17 +5224,13 @@ fast.
   and the observer (`clients/observer/index.html`) replays or live-follows town
   traces; `createTownGame`, planners, map payloads, systems, economy/interaction/
   hazards/health/security helpers and AI service are exported for them.
-- **Remaining roadmap (Phase 2, 2.5+)**: 2.1 economy, 2.2 interiors & housing,
-  the 2.3 visitor interaction backend and **2.4 Seasons, weather extremes &
-  hazards** (four seasons, extreme-weather hazards, disease/health/clinic,
-  security incidents, crop/forage coupling) are implemented; remaining items
-  are **2.5 Deeper LLM integration** (runtime provider/model/resident
-  switching, richer memory/relationship/economy/interiors observations,
-  multi-step goals, budget/rate limits) and **4.1 Town dashboard visitor
-  interaction UI** (dialogue/trade/gift/quest panels + visitor HUD; backend
-  commands/components/events/content metadata are complete; see
-  [docs/town-interaction.md](town-interaction.md) §10; 2.4 dashboard/observer UI
-  is being implemented in parallel lanes). Optional follow-ups:
+- **Remaining roadmap (Phase 2)**: 2.1 economy, 2.2 interiors & housing,
+  2.3 visitor interaction (backend + dashboard UI), 2.4 seasons/hazards/
+  health/security (backend + observer UI + dashboard UI pass) and 4.1 town
+  interactive web gameplay are implemented; remaining item is **2.5 Deeper LLM
+  integration** (runtime switching, richer observations, multi-step goals,
+  budget/rate limits; doc `docs/town-llm.md`) and final docs/validation.
+  Optional follow-ups:
   room-level movement, invited home visits/ownership deeds, more public service
   gating; visitor needs/consumption/crafting, AI observation visitor block,
   haggling/reputation discounts, shopkeeper presence, online bond decay, quest
