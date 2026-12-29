@@ -19,7 +19,10 @@ const state = (w: World) => w.save().game!.state as EcologySave;
 // Remove one species at a time. A third control starts from the exact same
 // island and suppresses only fire, keeping plant competition and grazing.
 const control = structuredClone(initial);
-for (const cell of (control.game!.state as EcologySave).cells) cell[3] = 0;
+const noRabbits = control.game!.state as EcologySave;
+for (const cell of noRabbits.cells) cell[3] = 0;
+noRabbits.rabbitNutrients.fill(0);
+noRabbits.rabbitEnergy.fill(0);
 const ungrazed = new World(seed, control, wilds);
 const safe = structuredClone(initial);
 (safe.game!.state as EcologySave).foxes = [];
@@ -47,7 +50,7 @@ function totals({ cells }: EcologySave) {
 const days = [];
 const csv = ["day,season,land,rain,moisture,grass,rabbits,occupied,births,deaths,moves,grassWithoutRabbits," +
   "surface,flooded,suitability,foxes,kills,foxBirths,foxDeaths,foxMoves,rabbitsWithoutFoxes,grassWithoutFoxes," +
-  "canopy,forested,burning,ignitions,forestedWithoutFire,nutrients,litter"];
+  "canopy,forested,burning,ignitions,forestedWithoutFire,nutrients,litter,rabbitNutrients,foxNutrients,rabbitEnergy,foxEnergy"];
 let population = 0, predators = 0, lastHungryDay = 0, totalKills = 0;
 let previous = grid, firstFire = 0, fires = 0, sparks = 0;
 let extinct: number | undefined, extinctWithoutFire: number | undefined;
@@ -80,6 +83,7 @@ for (let day = 0; day <= duration; day++) {
   totalKills += kills;
   if (comparison.foxes.length) lastHungryDay = day;
   assert.equal(comparison.events.kills, 0);
+  assert(!comparison.rabbitNutrients.some(Boolean) && !comparison.rabbitEnergy.some(Boolean));
   assert.equal(withoutFoxes.foxes.length, 0);
   assert(kills <= deaths);
   assert.equal(current.day, day);
@@ -89,9 +93,13 @@ for (let day = 0; day <= duration; day++) {
   const reference = totals(comparison).grass.toFixed(1);
   let ratingTotal = 0, canopyTotal = 0, forested = 0, burning = 0;
   let nutrientTotal = 0, litterTotal = 0;
+  let rabbitNutrients = 0, rabbitEnergy = 0;
   const cells = current.cells.map((cell, i) => {
     const canopy = current.canopy[i]!, age = current.burnAge[i]!;
     const nutrients = current.nutrients[i]!, litter = current.litter[i]!;
+    const herdNutrients = current.rabbitNutrients[i]!, herdEnergy = current.rabbitEnergy[i]!;
+    rabbitNutrients += herdNutrients;
+    rabbitEnergy += herdEnergy;
     const rating = suitability(cell, cover[i]!, canopy, age);
     ratingTotal += rating;
     canopyTotal += canopy;
@@ -108,8 +116,10 @@ for (let day = 0; day <= duration; day++) {
       forested++;
       if (burnedForest.has(i)) regrown.add(i);
     }
-    return [...cell, rating, canopy, age, nutrients, litter];
+    return [...cell, rating, canopy, age, nutrients, litter, herdNutrients, herdEnergy];
   });
+  const foxNutrients = current.foxes.reduce((sum, f) => sum + f.nutrients, 0);
+  const foxEnergy = current.foxes.reduce((sum, f) => sum + f.energy, 0);
   if (burning && !firstFire) firstFire = day;
   if (!firstFire) assert.deepEqual(fireFree.save(), current);
   previous = current;
@@ -123,7 +133,8 @@ for (let day = 0; day <= duration; day++) {
     births, deaths, moves, reference, surface.toFixed(1), flooded, meanRating, predators, kills, foxBirths,
     foxDeaths, foxMoves, baseline.rabbits, baseline.grass.toFixed(1),
     (canopyTotal / land).toFixed(1), forested, burning, ignitions, protectedIsland.forested,
-    (nutrientTotal / land).toFixed(1), (litterTotal / land).toFixed(1)].join(","));
+    (nutrientTotal / land).toFixed(1), (litterTotal / land).toFixed(1),
+    rabbitNutrients, foxNutrients, rabbitEnergy, foxEnergy].join(","));
   if (day % 20 === 0) {
     console.log(String(day).padStart(3), season, "  ", rain, rabbits, predators, kills, baseline.rabbits,
       grass.toFixed(1), baseline.grass.toFixed(1), reference, forested, protectedIsland.forested);

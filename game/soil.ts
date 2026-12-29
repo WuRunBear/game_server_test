@@ -8,7 +8,10 @@ export type Soil = ReturnType<typeof createSoil>;
 const CAPACITY = 200;
 export function soilDiagnostics() {
   return { deposited: 0, leached: 0, decomposed: 0, absorbed: 0, wilted: 0, grazed: 0,
-    burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, raked: 0 };
+    burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, raked: 0,
+    rabbitWaste: 0, rabbitCarcasses: 0, preyNutrients: 0, foxWaste: 0, foxCarcasses: 0, overflow: 0,
+    rabbitIntake: 0, rabbitMaintenance: 0, rabbitBirthCost: 0, rabbitDeathEnergy: 0,
+    preyEnergy: 0, foxIntake: 0, foxMaintenance: 0, foxDeathEnergy: 0 };
 }
 export type SoilDiagnostics = ReturnType<typeof soilDiagnostics>;
 
@@ -67,14 +70,19 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     return growth;
   }
 
-  function graze(i: number) {
+  function graze(i: number, demand: number) {
     const cell = cells[i]!;
-    const eaten = Math.min(cell[2], cell[3]);
+    const eaten = Math.min(cell[2], demand);
     cell[2] -= eaten;
-    // Approximate local recycling of dung. Animal energy is separate, with no second return at death.
-    litter[i]! += eaten;
     if (stats) stats.grazed += eaten;
-    return cell[3] - eaten;
+    return eaten;
+  }
+
+  function deposit(i: number, amount: number) {
+    // Animals may bring material to a full plot. Account for residue outside the surface reservoir.
+    const room = CAPACITY - cells[i]![2] - nutrients[i]! - litter[i]!;
+    litter[i]! += Math.min(room, amount);
+    if (stats) stats.overflow += Math.max(0, amount - room);
   }
 
   function burn(i: number) {
@@ -91,7 +99,7 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
   }
 
   return {
-    exchange, grow, graze, burn,
+    exchange, grow, graze, deposit, burn,
     dryFuel: (i: number) => Math.floor(litter[i]! / 2),
     clear(i: number) {
       if (stats) stats.cleared += cells[i]![2];

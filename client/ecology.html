@@ -239,6 +239,7 @@ function replay({size,cols,days}) {
   const FOX=6,FOREST=7,NUTRIENTS=8,LITTER=9; // 图层号与地块字段序号独立。
   const forests=days[0].cells.some(cell=>cell.length>=8);
   const soil=days[0].cells.some(cell=>cell.length>=10);
+  const herds=days[0].cells.some(cell=>cell.length>=12);
   const soilLayer=n=>n===NUTRIENTS||n===LITTER;
   if(soil) document.querySelector('main').classList.add('soil');
   const fireDays=forests?days.map((d,i)=>d.burning?i:-1).filter(i=>i>=0):[];
@@ -504,6 +505,13 @@ function replay({size,cols,days}) {
       g.beginPath();g.arc(cx,y(series[index]),5,0,Math.PI*2);g.fillStyle=color;g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
     }
   }
+  function readings(values) {
+    $('readout').replaceChildren(...values.map(value=>{
+      const span=document.createElement('span');
+      span.textContent=value;
+      return span;
+    }));
+  }
   function inspectFox(d) {
     const fox=track?.frames[index];
     $('track').value=track?String(track.id):'';
@@ -513,7 +521,9 @@ function replay({size,cols,days}) {
     } else if(fox) {
       text('unit','#'+fox.id+' · '+fox.age+' 日龄 · 能量 '+fox.energy);
       text('place',place(fox.cell));
-      text('readout',fox.age+' 日龄　能量 '+fox.energy+'/100　同格野兔 '+d.cells[fox.cell][3]+' 只　近 7 天轨迹');
+      const values=[fox.age+' 日龄','能量 '+fox.energy+'/100'];
+      if(Number.isFinite(fox.nutrients)) values.push('体内养分 '+fox.nutrients);
+      readings([...values,'同格野兔 '+d.cells[fox.cell][3]+' 只','近 7 天轨迹']);
     } else {
       text('unit','#'+track.id+' · '+absence());text('place',absence());
       text('readout',index<track.first?'首次出现于第 '+days[track.first].day+' 天。':
@@ -563,21 +573,23 @@ function replay({size,cols,days}) {
       text('unit','每格 '+size/cols+' × '+size/cols);
       text('place','地块观测');
       text('readout',soilLayer(layer)?'枯落物分解后释放养分，草生长时吸收养分。点选陆地，与全岛均值比较。':
+        layer===3&&herds?'点选陆地，查看这格兔群的总养分和总能量。':
         '点选陆地，追踪一格的变化。点击趋势图可跳转日期。');
     } else {
       const cell=d.cells[selected];
       text('unit',place(selected)+' · '+fmt(cell[layer]));
       text('place',place(selected)+'　海拔 '+fmt(cell[0]));
       const fields=soil?[2,NUTRIENTS,LITTER,1,3,4,5]:extended?[2,1,3,4,5]:[2,1,3];
-      $('readout').replaceChildren(...fields.map(i=>{
-        const span=document.createElement('span');
-        span.textContent=layers[i].name+' '+fmt(cell[i])+(i===3?' 只':'');
-        return span;
-      }));
+      const details=fields.map(i=>layers[i].name+' '+fmt(cell[i])+(i===3?' 只':''));
+      if(layer===3&&herds) details.unshift('兔群总养分 '+fmt(cell[10]),'兔群总能量 '+fmt(cell[11]));
+      readings(details);
     }
     drawMap();drawChart();
     let summary=$('day').textContent+'，'+d.season+'，'+$('title').textContent+' '+$('value').textContent;
-    if(layer===FOX&&track) summary+='，'+$('place').textContent+'，'+$('readout').textContent;
+    if((layer===FOX&&track)||(layer===3&&herds&&selected!==null)) {
+      const parts=Array.from($('readout').children,part=>part.textContent);
+      summary+='，'+$('place').textContent+'，'+(parts.length?parts.join('，'):$('readout').textContent);
+    }
     if(layer===FOREST) summary+=selected===null?'，当天过火 '+d.burning+' 格，恢复中 '+totals[index].recovering+' 格':'，'+$('unit').textContent;
     $('date').setAttribute('aria-valuetext',summary);
   }

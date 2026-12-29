@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createConsumers } from "../game/consumers.js";
 import { createEcology } from "../game/ecology.js";
 import { weatherSeed } from "../game/environment.js";
 import { createForest, FOREST } from "../game/forest.js";
@@ -86,8 +87,9 @@ test("a fox leaves burning prey behind and cannot hunt while trapped by fire", (
   for (const trapped of [true, false]) {
     const cells = grid();
     cells[12]![3] = 8;
-    const foxes = createFoxes(1, cells, terrainOf(cells, 5), {
-      foxes: [{ id: 1, cell: 12, age: 20, energy: 55 }], nextFoxId: 2,
+    const consumers = createConsumers(cells, createSoil(cells, 1));
+    const foxes = createFoxes(1, cells, terrainOf(cells, 5), consumers, {
+      foxes: [{ id: 1, cell: 12, age: 20, energy: 55, nutrients: 8 }], nextFoxId: 2,
     });
     const burnAge = new Uint8Array(25).fill(1);
     if (!trapped) burnAge[13] = 0;
@@ -96,6 +98,7 @@ test("a fox leaves burning prey behind and cannot hunt while trapped by fire", (
     assert.equal(events.foxMoves, trapped ? 0 : 1);
     assert.equal(foxes.at(trapped ? 12 : 13)?.id, 1);
     assert.equal(cells[12]![3], 8);
+    assert.deepEqual(consumers.at(12), { rabbitNutrients: 32, rabbitEnergy: 240 });
   }
 });
 
@@ -103,8 +106,9 @@ test("foxes wait until a burnt den has recovered before breeding there", () => {
   for (const age of [0, 1, 2, 12]) {
     const cells = grid();
     for (const c of cells) c[3] = 8;
-    const foxes = createFoxes(4, cells, terrainOf(cells, 5), {
-      foxes: [0, 1].map((cell, i) => ({ id: i + 1, cell, age: 20, energy: 100 })), nextFoxId: 3,
+    const consumers = createConsumers(cells, createSoil(cells, 4));
+    const foxes = createFoxes(4, cells, terrainOf(cells, 5), consumers, {
+      foxes: [0, 1].map((cell, i) => ({ id: i + 1, cell, age: 20, energy: 100, nutrients: 8 })), nextFoxId: 3,
     });
     const burnAge = new Uint8Array(25).fill(age);
     burnAge[0] = burnAge[1] = 0;

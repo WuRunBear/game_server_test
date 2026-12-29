@@ -67,14 +67,16 @@ test("a committed walk survives restart and races a human through the same clear
   assert(halfway.ecology.cells[529]![2] > 0);
 });
 
-test("both outpost versions accept ecology v4 and v5 without discarding an ongoing walk", () => {
+test("both outpost versions accept ecology v4 through v6 without discarding an ongoing walk", () => {
   const game = start();
   assert(game.submit(0, east));
   game.advanceEmpty(0, 220);
   const saved = game.save();
-  const { nutrients, litter, ...base } = saved.ecology;
+  const { nutrients, litter, rabbitNutrients, rabbitEnergy, foxes, ...base } = saved.ecology;
+  const legacy = { ...base, version: 4, foxes: foxes.map(({ nutrients, ...fox }) => fox) };
+  const soil = { ...legacy, version: 5, nutrients, litter };
   game.advanceEmpty(220, CYCLE);
-  for (const ecology of [{ ...base, version: 4 }, saved.ecology]) {
+  for (const ecology of [legacy, soil, saved.ecology]) {
     for (const record of [{ version: 1, ranger: saved.ranger, ecology }, { ...saved, ecology }]) {
       const resumed = start(220, record);
       assert.deepEqual(resumed.save(), saved);
@@ -82,8 +84,10 @@ test("both outpost versions accept ecology v4 and v5 without discarding an ongoi
       assert.deepEqual(resumed.save(), game.save());
     }
   }
-  assert.throws(() => start(220, { ...saved, ecology: { ...base, nutrients } }));
-  assert.throws(() => start(220, { ...saved, ecology: { ...base, version: 4, litter } }));
+  for (const ecology of [{ ...legacy, litter }, { ...legacy, version: 5, nutrients },
+    { ...soil, rabbitNutrients }, { ...soil, version: 6, foxes, rabbitEnergy }]) {
+    assert.throws(() => start(220, { ...saved, ecology }));
+  }
 });
 
 test("raking litter in sight of the ranger cannot fulfill an agreement to clear living grass", () => {

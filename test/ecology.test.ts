@@ -43,7 +43,7 @@ test("repeated observations and player presence cannot change a habitat or anoth
     observer.step();
     if (i % 79) continue;
     const view = observer.project(playerId, observer.snapshot());
-    for (const key of ["cells", "nutrients", "litter"]) assert(!(key in view.game!.state));
+    for (const key of ["cells", "nutrients", "litter", "rabbitEnergy", "rabbitNutrients"]) assert(!(key in view.game!.state));
     assert(view.entities!.length > 0 && view.entities!.length < 25);
     Object.assign(view.entities![0]!, { rabbits: 1e6, nutrients: 1e6, litter: 1e6, x: 0 });
   }
@@ -56,6 +56,8 @@ test("drought, recovery and grazing have distinct effects in paired islands with
   const island = start();
   const clear = island.save();
   for (const cell of clear.cells) cell[3] = 0;
+  clear.rabbitEnergy.fill(0);
+  clear.rabbitNutrients.fill(0);
   const control = start("wilds", 0, clear);
   const samples = [island.save()];
   let totalMoves = 0;
@@ -125,6 +127,8 @@ test("a founding group can disperse at most one land cell on a single day", () =
   const origin = 16 * 32 + 16;
   saved.cells[origin]![2] = 1;
   saved.cells[origin]![3] = 9;
+  saved.rabbitEnergy = saved.cells.map(c => c[3] * 30);
+  saved.rabbitNutrients = saved.cells.map(c => c[3] * 4);
   const game = start("wilds", 0, saved);
   game.advanceEmpty(0, CYCLE);
   const moved = game.save();
@@ -139,7 +143,7 @@ test("terrain, seed, clock, event totals and cell domains are validated on load"
   const reload = (saved: object) => start("wilds", 0, saved);
   const original = reload(record);
   for (const change of [
-    { version: 6 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
+    { version: 7 }, { cols: 16 }, { seed: -1 }, { day: 2 }, { cells: [] }, { extra: 0 },
     { events: null }, { events: { ...record.events, deaths: -1 } },
   ]) assert.throws(() => reload({ ...record, ...change }), /ecology/);
   for (const bad of [[0, 0, 0, 1], [1, 1, 1, 1], null, [0, NaN, 0, 0], [0, 0, 0]]) {

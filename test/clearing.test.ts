@@ -24,14 +24,14 @@ test("clearing rejects invalid ground and scarce grass, and accepts exactly 15 e
   assert.equal(island.clear(i), "depleted");
 });
 
-test("clearing east of a wildfire alters its spread and the difference survives a restart", () => {
+test("clearing north of a wildfire alters its spread and the difference survives a restart", () => {
   const island = createEcology(seed, 32, 0);
-  island.advanceTo(68);
+  island.advanceTo(146);
   const saved = island.save();
   const control = createEcology(seed, 32, saved.day, saved);
   const cleared = createEcology(seed, 32, saved.day, saved);
-  const i = 5 * 32 + 16;
-  assert.equal(cleared.clear(i - 1), "burning");
+  const i = 180;
+  assert.equal(cleared.clear(i + saved.cols), "burning");
   assert.deepEqual(cleared.save(), saved);
   assert.equal(cleared.clear(i), "ok");
   assert(cleared.suitability(i) < control.suitability(i));
@@ -44,14 +44,14 @@ test("clearing east of a wildfire alters its spread and the difference survives 
   assert.equal(resumed.suitability(i), cleared.suitability(i));
   assert.equal(resumed.clear(i), "depleted");
   let fires = 0, firesAfterClearing = 0;
-  for (let day = saved.day + 1; day <= 82; day++) {
+  for (let day = saved.day + 1; day <= saved.day + 14; day++) {
     control.advanceTo(day);
     resumed.advanceTo(day);
     assert.equal(control.view().rain, resumed.view().rain);
     fires += control.view().burning;
     firesAfterClearing += resumed.view().burning;
   }
-  cleared.advanceTo(82);
+  cleared.advanceTo(saved.day + 14);
   assert.deepEqual(resumed.save(), cleared.save());
   assert(firesAfterClearing < fires);
   assert(resumed.woodland(i).canopy > control.woodland(i).canopy);

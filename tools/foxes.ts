@@ -7,7 +7,7 @@ import { foxDiagnostics } from "../game/foxes.js";
 
 const duration = 1440;
 const rabbitCount = (save: EcologySave) => save.cells.reduce((n, cell) => n + cell[3], 0);
-const csv = ["island,strategy,day,rain,rabbits,foxes,hunts,kills,births,oldAge,starved,immature,tired,firebound,skipped,noMate,noDen,lowPrey"];
+const csv = ["island,strategy,day,rain,rabbits,foxes,hunts,kills,births,oldAge,starved,immature,tired,firebound,skipped,noMate,noDen,lowPrey,lowNutrients"];
 type Series = [foxes: number, rabbits: number, births: number, oldAge: number, starved: number,
   noMate: number, noDen: number, lowPrey: number][];
 
@@ -32,11 +32,11 @@ function survey(name: string, initial: EcologySave, seekMates: boolean, rain: nu
     assert.equal(before + births - oldAge - starved, view.foxes);
     assert(hunts >= view.kills && rabbits >= 0);
     // Every survivor gets one turn before the newborns of this day enter the population.
-    if (day) assert.equal(immature + tired + firebound + skipped + noMate + noDen + lowPrey + births,
+    if (day) assert.equal(immature + tired + stats.lowNutrients + firebound + skipped + noMate + noDen + lowPrey + births,
       view.foxes - births);
     series.push([view.foxes, rabbits, births, oldAge, starved, noMate, noDen, lowPrey]);
     csv.push([name, strategy, day, view.rain, rabbits, view.foxes, hunts, view.kills, births, oldAge, starved,
-      immature, tired, firebound, skipped, noMate, noDen, lowPrey].join(","));
+      immature, tired, firebound, skipped, noMate, noDen, lowPrey, stats.lowNutrients].join(","));
   }
   assert.equal(rabbitCount(island.save()), rabbits);
   return series;

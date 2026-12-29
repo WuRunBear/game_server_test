@@ -86,6 +86,8 @@ test("standing water alone can change grazing and migration with identical weath
   }
   // A single pair can stay without crowding pressure in the control.
   seed.cells[center]![3] = 2;
+  seed.rabbitEnergy = seed.cells.map(c => c[3] * 30);
+  seed.rabbitNutrients = seed.cells.map(c => c[3] * 4);
   function run(depth: number) {
     seed.cells[center]![4] = depth;
     const game = wilds.create({ tick: 0, playerIds: [], saved: seed });

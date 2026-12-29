@@ -35,7 +35,7 @@ function create({ worldId = "outpost", tick, saved, playerIds }: Parameters<Scen
   const data = saved as OriginalSave | OutpostSave | undefined;
   if (data !== undefined && (!fields(data, "version", "ecology", "ranger", ...(data?.version === 2 ? ["cooperation"] : [])) ||
       (data.version !== 1 && data.version !== 2) || (data.version === 2 && !data.cooperation) ||
-      ![4, 5].includes(data.ecology?.version) || !fields(data.ranger, "cell", "energy", "plan", "last"))) {
+      ![4, 5, 6].includes(data.ecology?.version) || !fields(data.ranger, "cell", "energy", "plan", "last"))) {
     throw new Error("Invalid outpost save");
   }
   const base = wilds.create({ worldId, tick, playerIds, ...(data && { saved: data.ecology }) });

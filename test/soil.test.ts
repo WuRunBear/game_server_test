@@ -7,22 +7,22 @@ import { createSoil, soilDiagnostics } from "../game/soil.js";
 
 const seed = weatherSeed("wilds");
 
-test("wilting and grazing only return actual grass, and neither can feed the same day's growth", () => {
+test("wilting returns actual grass and grazing transfers the rest out of the soil pool", () => {
   const cells: Cell[] = [[45, 30, 14, 8, 0]];
   const stats = soilDiagnostics();
   const soil = createSoil(cells, seed, { nutrients: [0], litter: [0] }, stats);
   assert.equal(soil.grow(0, -9, 5), 0);
   assert.deepEqual(soil.at(0), { nutrients: 0, litter: 9 });
-  assert.equal(soil.graze(0), 3);
-  assert.deepEqual(soil.at(0), { nutrients: 0, litter: 14 });
+  assert.equal(soil.graze(0, 8), 5);
+  assert.deepEqual(soil.at(0), { nutrients: 0, litter: 9 });
   cells[0]![1] = 0;
   assert.equal(soil.grow(0, -9, 5), 0);
-  assert.deepEqual(soil.at(0), { nutrients: 0, litter: 14 });
+  assert.deepEqual(soil.at(0), { nutrients: 0, litter: 9 });
   cells[0]![1] = 30;
-  assert.equal(soil.grow(0, 10, 5), 2);
-  assert.equal(cells[0]![2], 2);
-  assert.deepEqual(soil.at(0), { nutrients: 0, litter: 12 });
-  assert.deepEqual(stats, { ...soilDiagnostics(), wilted: 9, grazed: 5, decomposed: 2, absorbed: 2 });
+  assert.equal(soil.grow(0, 10, 5), 1);
+  assert.equal(cells[0]![2], 1);
+  assert.deepEqual(soil.at(0), { nutrients: 0, litter: 8 });
+  assert.deepEqual(stats, { ...soilDiagnostics(), wilted: 9, grazed: 5, decomposed: 1, absorbed: 1 });
 });
 
 test("dry soil stops decay, flooding slows it and warmth speeds it up in moist soil", () => {
@@ -117,8 +117,9 @@ test("every island day balances external flows, including a harvest, fire and a 
   let island = createEcology(seed, 32, 0, undefined, { soilStats: stats });
   const control = createEcology(seed, 32, 0);
   function stock() {
-    const { cells, nutrients, litter } = island.save();
-    return cells.reduce((sum, cell, i) => sum + cell[2] + nutrients[i]! + litter[i]!, 0);
+    const { cells, nutrients, litter, rabbitNutrients, foxes } = island.save();
+    return cells.reduce((sum, cell, i) => sum + cell[2] + nutrients[i]! + litter[i]! + rabbitNutrients[i]!, 0)
+      + foxes.reduce((sum, fox) => sum + fox.nutrients, 0);
   }
   const initial = stock();
   for (let day = 1; day <= 120; day++) {
@@ -126,14 +127,14 @@ test("every island day balances external flows, including a harvest, fire and a 
     control.advanceTo(day);
     if (day === 30) {
       for (const world of [island, control]) {
-        assert.equal(world.clear(446), "ok");
-        assert.equal(world.rake(446), "ok");
+        assert.equal(world.clear(81), "ok");
+        assert.equal(world.rake(81), "ok");
       }
     }
     if (day === 37) island = createEcology(seed, 32, day, JSON.parse(JSON.stringify(island.save())), { soilStats: stats });
-    const { deposited, leached, fireLoss, cleared, raked } = stats;
-    assert.equal(stock(), initial + deposited - leached - fireLoss - cleared - raked);
+    const { deposited, leached, fireLoss, cleared, raked, overflow } = stats;
+    assert.equal(stock(), initial + deposited - leached - fireLoss - cleared - raked - overflow);
   }
-  assert(Object.values(stats).every(n => n > 0));
+  for (const [key, amount] of Object.entries(stats)) if (key !== "overflow") assert(amount > 0, key);
   assert.deepEqual(island.save(), control.save());
 });
