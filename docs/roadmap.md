@@ -65,7 +65,8 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       pensions/benefits/estates, shared household pantries (home vs purchased vs relief meals),
       14 goods, 16 weather/season crop plots, 7 workplace production chains, stock/prices +
       bounded caravan trade, 15 stats counters/events, AI/memory/offline hooks, lab metrics;
-      5d/30d labs healthy (64→66 pop, money conserved, all invariants 0); doc `docs/town-economy.md`.
+      5d/30d labs healthy (64→66 pop, money conserved, all invariants 0); doc `docs/town-economy.md`;
+      observer economy panels/cards/9 linked charts + price/stock table (41/41 CDP checks, 0 errors).
 - [ ] **2.2 Interiors & housing** — enterable building/interior spaces or lot state, resident
       homes with contents/beds/ownership, household storage, housing inheritance.
 - [ ] **2.3 Player–resident interaction** — visitor commands to talk/trade/help/gift/quest;

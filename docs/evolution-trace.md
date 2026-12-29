@@ -349,14 +349,16 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
    `emotionsAvg` (5 emotions), `stats` (the full `TownStats`: residents,
    wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths,
    starvationDeaths, oldAgeDeaths, maxGeneration, plus the additive resident /
-   society counters listed below), `forage` (`totalBiomass`, `totalCapacity`,
-   `pools` per 9 biomes `{biomass,capacity}`), `residentTemperamentAvg` (5 loci
-   0..1), `msPerTick`, `entityTotal`, `residentLifecycle`, `society`, and
-   `residents` — a compact array of the residents (initial count plus births,
-   id-keyed): `{id,name,role,ageGroup,sex,ageDays,generation,spouseId,
-   childrenCount,activity,goal,brain,placeId,indoor,needs,emotions,
-   memoryCount,relationshipCount,friendCount,rivalCount,avgAffection,avgTrust,
-   topSkill,roleSkill,socialSkill,x,y}`.
+   society counters listed below and the 15 economy counters), `forage`
+   (`totalBiomass`, `totalCapacity`, `pools` per 9 biomes `{biomass,capacity}`),
+   `residentTemperamentAvg` (5 loci 0..1), `msPerTick`, `entityTotal`,
+   `residentLifecycle`, `society`, `economy` (money/accounts/wallets/prices/
+   stocks/food/crops summary, additive optional), and `residents` — a compact
+   array of the residents (initial count plus births, id-keyed): `{id,name,
+   role,ageGroup,sex,ageDays,generation,spouseId,childrenCount,activity,goal,
+   brain,placeId,indoor,needs,emotions,memoryCount,relationshipCount,
+   friendCount,rivalCount,avgAffection,avgTrust,topSkill,roleSkill,socialSkill,
+   wallet,x,y}` (`wallet` is additive optional, current coins).
 
    **Additive resident lifecycle, society and stats fields** (present in current
    recordings; older traces without them remain valid and load in the observer):
@@ -387,9 +389,30 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
      (`male|female`), `ageDays`, `generation`, `spouseId` (or `null`),
      `childrenCount`; society `memoryCount`, `relationshipCount`,
      `friendCount`, `rivalCount`, `avgAffection`, `avgTrust`, `topSkill`
-     (`{id,level}` or `null`), `roleSkill`, `socialSkill`.
+     (`{id,level}` or `null`), `roleSkill`, `socialSkill`; economy `wallet`
+     (integer coins).
    - `society.stats` duplicates the same cumulative counters as `stats`; the
      observer prefers `stats` and falls back to `society.stats`.
+   - `economy` (additive optional snapshot built by `buildEconomySummary` in
+     `scripts/town-sim.ts`): `{moneySupply, totalMoney, initialMoney,
+     conserved, accounts:{residents,market,workplaces,treasury,external},
+     wallets:{total,avg,median,min,max,zero}, prices:Record<GoodId,number>,
+     priceIndex, stocks:Record<GoodId,number>, householdsFood,
+     crops:{plots,growing,ripe,fallow,byCrop:{wheat,vegetables},avgGrowth,
+     avgHealth}}`. `moneySupply` is resident wallets + market + workplaces +
+     treasury; `totalMoney` includes the external counterparty balance and
+     `conserved` is `totalMoney === initialMoney`. `prices` and `stocks` cover
+     all 14 goods (`grain`, `flour`, `vegetables`, `eggs`, `milk`, `wool`,
+     `fish`, `bread`, `meal`, `ale`, `cloth`, `clothes`, `timber`,
+     `furniture`); `priceIndex` is the mean current/base price ratio;
+     `stocks` aggregates market + workplace stock; `householdsFood` sums food
+     goods in household pantries; `crops` summarizes the 16 field plots.
+   - `stats` adds the 15 cumulative economy counters: `moneySupply`,
+     `wagesPaid`, `taxesCollected`, `subsidiesPaid`, `reliefSpent`,
+     `purchases`, `retailSpent`, `mealsHome`, `mealsPurchased`, `mealsRelief`,
+     `cropsHarvested`, `goodsProduced`, `goodsConsumed`, `tradeImports`,
+     `tradeExports`. Older recordings without economy fields remain valid and
+     load in the observer with economy UI hidden.
 
 **Town trace data limitations**
 
@@ -414,6 +437,15 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   `countsBySpace`, `deer`/etc spatial entities, `season`, or `tide`).
   `msPerTick` is diagnostic wall-clock time and must not drive playback timing
   (use `tick` / `sampleIndex`).
+- Economy data is **summary only**: the trace has aggregate accounts, wallet
+  quantiles, prices, stocks and crop stage counts, not per-resident ledgers,
+  per-good price history beyond one value per sample, per-household pantries
+  or per-plot crop dumps. Cumulative flows live in `sample.stats` (they are
+  not duplicated per event); there is no economy event log. `meta.config` only
+  contains `residentCount`, `wildlifeCount`, `domesticCount` (no goods catalog
+  or base prices), so the observer carries the 14-good Chinese names and base
+  prices as a built-in fallback matching `games/town/content.ts` and appends
+  any unknown good ids present in `economy.prices`/`stocks` by id.
 - `days` in `meta` is the planned run length; samples are at tick 0, every
   `sampleEveryTicks`, and the final tick if not already sampled. The town lab
   writes synchronously line-by-line, so the observer's live-follow mode works
@@ -508,6 +540,40 @@ accordingly while keeping the same playback/live controls:
      `residentLifecycle`, `society`, or the new per-resident fields) gracefully
      hide the new sections, cards, chart group and highlight selector; partially
      missing per-sample fields render placeholders; unknown fields are ignored.
+   - **Town economy (only when `sample.economy` exists):** a new
+     `#town-economy-section` panel renders 9 economy cards (money supply,
+     total/initial money, conservation ✓/⚠ status, wallet avg/median/min/max,
+     zero-wallet count, price index, household food, crop plots/stages) plus a
+     conservation note, a stacked account-balance bar and account chips
+     (residents / market / workplaces / treasury / external), wallet and crop
+     chips (incl. wheat/vegetables, avg growth/health), all 15 cumulative
+     economy counters, and a 14-good price/stock detail table (Chinese name,
+     price, base price, change vs the previous sample with economy data,
+     `▲`/`▼`/`0` indicator, stock with mini bar). The table and all cards update
+     when the timeline is scrubbed/clicked. A second collapsible **城镇经济**
+     section (`#town-economy-charts`, 收起/展开 button with `aria-expanded` and
+     `aria-controls`, collapsed state independent of 居民与社会) adds 9 charts
+     in the same 2-column responsive grid: `econMoney` (moneySupply /
+     totalMoney / dashed initialMoney with red `!` markers on `conserved:false`
+     samples), `econAccounts` (5 account balances), `econWallets`
+     (avg/median/min/max), `econPrices` (priceIndex), `econGoodPrices`
+     (grain/bread/meal/ale/furniture), `econFood` (household food + cumulative
+     mealsHome/mealsPurchased/mealsRelief), `econCrops` (plots/fallow/growing/
+     ripe), `econFlows` (wages/taxes/subsidies/relief/retailSpent) and
+     `econGoods` (produced/consumed/cropsHarvested/imports/exports + optional
+     purchases). Every chart shares the timeline selection line, hover
+     crosshair/tooltip (econMoney tooltip shows ✓/⚠ conservation), click-to-
+     select sample, focus/arrow-key stepping, accessible summaries and legend
+     toggle buttons (`aria-pressed`). Charts use a 0-based y-axis, so a negative
+     external account balance is shown exactly in the panel/tooltip but clamped
+     to the baseline in `econAccounts`. Toolbar chips, map summary and the
+     screen-reader chart summary include economy totals, and town resident map
+     tooltips show `wallet` when present. Legacy town traces without `economy`
+     (and survival traces) hide the economy panel, charts and toolbar chip
+     entirely; collapsing the economy section leaves society unaffected.
+     Live-followed town traces that start legacy and later append economy
+     samples reveal the economy panel, charts, legends and cards when the first
+     economy sample arrives (same caps-change path as lifecycle/society).
 5. Entity ids are stable across samples in Survival traces, so entities can be
    joined from sample to sample; destroyed entities simply disappear and newly
    spawned ones appear with new ids. Town residents are joined by `id` across
@@ -613,9 +679,10 @@ Offline file-picker / drag-and-drop mode is unchanged and needs no server.
   `--sample-every` for long runs (e.g. `1200` = one sample per day) to keep
   traces small; samples are streamed synchronously and never buffered in memory.
 - Town traces use the same JSONL envelope but a larger 128×128 map meta
-  (~52 KB) and a richer per-sample payload (50+ residents with lifecycle and
-  society fields + aggregate stats): measured 3-day trace at
-  `--sample-every 120` (61 samples) = ~2.2 MB (~36 KB per sample); measured
-  10-day trace at `--sample-every 240` (101 samples) = ~3.6 MB (~36 KB per
-  sample). Older traces without the society/lifecycle fields are smaller.
-  Increase `--sample-every` for multi-week town runs.
+  (~52 KB) and a richer per-sample payload (50+ residents with lifecycle,
+  society and wallet fields + aggregate stats + `economy` summary): measured
+  5-day trace at `--sample-every 120` (101 samples) = ~3.7 MB (~36.6 KB per
+  sample); measured 10-day trace at `--sample-every 240` (101 samples) =
+  ~3.6 MB (~36 KB per sample). Older traces without the society/lifecycle/
+  economy fields are smaller. Increase `--sample-every` for multi-week town
+  runs.
