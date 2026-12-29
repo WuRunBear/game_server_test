@@ -15,6 +15,7 @@
     "cooperate": "pnpm build && node build/tools/cooperate.js",
     "patrol": "pnpm build && node build/tools/patrol.js",
     "evolve": "pnpm build && node build/tools/evolve.js",
+    "ecs": "pnpm build && node build/tools/ecs.js",
     "foodweb": "pnpm build && node build/tools/foodweb.js",
     "soil": "pnpm build && node build/tools/soil.js",
     "runoff": "pnpm build && node build/tools/runoff.js",
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/ws": "^8.18.0",
+    "bitecs": "0.4.0",
     "typescript": "^5.8.0"
   }
 }

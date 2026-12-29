@@ -11,8 +11,20 @@ export function divideFood(claims: { demand: number; share: number }[], amount: 
   }
 }
 
+export interface PreyTraits {
+  catchBase: number;
+  catchPerAnimal: number;
+  grassDivisor: number;
+}
+
+export function catchChance(traits: PreyTraits, count: number, grass: number, water: number, canopy: number) {
+  const { catchBase, catchPerAnimal, grassDivisor } = traits;
+  const cover = Math.floor(water / 2) + Math.floor(canopy / 12);
+  return Math.max(0, Math.min(90, catchBase + catchPerAnimal * count) - Math.floor(grass / grassDivisor) - cover);
+}
+
 interface FoodSource<K> {
-  traits: { kind: K; preyWeight: number; catchBase: number; catchPerAnimal: number; grassDivisor: number };
+  traits: PreyTraits & { kind: K; preyWeight: number };
   countAt(i: number): number;
   mealEnergy(i: number): number;
 }
@@ -27,14 +39,13 @@ export function huntingDiet<K extends string>(sources: readonly FoodSource<K>[])
   }
 
   function target(i: number, grass: number, water: number, canopy: number) {
-    const cover = Math.floor(water / 2) + Math.floor(canopy / 12);
     let best: { kind: K; chance: number } | undefined;
     let bestReturn = -1;
     for (const source of sources) {
       const count = source.countAt(i);
       if (!count) continue;
-      const { kind, catchBase, catchPerAnimal, grassDivisor } = source.traits;
-      const chance = Math.max(0, Math.min(90, catchBase + catchPerAnimal * count) - Math.floor(grass / grassDivisor) - cover);
+      const { kind } = source.traits;
+      const chance = catchChance(source.traits, count, grass, water, canopy);
       const expected = chance * source.mealEnergy(i);
       if (expected > bestReturn) {
         best = { kind, chance };

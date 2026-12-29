@@ -22,11 +22,11 @@ const vole = {
 } as const;
 export const FOX_CAPACITY = 12;
 export const FOUNDER_NUTRIENTS = 8;
-const digestibleEnergy = (energy: number) => Math.floor(energy * 7 / 10);
+export const digestibleEnergy = (energy: number) => Math.floor(energy * 7 / 10);
 
 // Both herds and individual hunters can meet today's costs from today's meal.
 // Unabsorbed nutrients stay at the feeding site. Unused energy cannot become soil fertility.
-function digest(body: Body, meal: Body, capacity: Body, cost: number, nutrientFraction = 1) {
+export function digest(body: Body, meal: Body, capacity: Body, cost: number, nutrientFraction = 1) {
   const gain = Math.min(meal.energy, capacity.energy + cost - body.energy);
   const spent = Math.min(cost, body.energy + gain);
   const kept = Math.min(capacity.nutrients - body.nutrients, Math.floor(meal.nutrients * nutrientFraction));

@@ -18,6 +18,9 @@ importers:
       '@types/ws':
         specifier: ^8.18.0
         version: 8.18.2
+      bitecs:
+        specifier: 0.4.0
+        version: 0.4.0
       typescript:
         specifier: ^5.8.0
         version: 5.9.3
@@ -29,6 +32,9 @@ packages:
 
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
+
+  bitecs@0.4.0:
+    resolution: {integrity: sha512-ho6Zop/L79DRTnBAfakPpGPuX7y0+lAjX06CpaAW+5tnAc7BH3L3RlSrWAXAqwnQGDZ10GsoxaxyTTsddlun3g==}
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -59,6 +65,8 @@ snapshots:
   '@types/ws@8.18.2':
     dependencies:
       '@types/node': 22.20.8
+
+  bitecs@0.4.0: {}
 
   typescript@5.9.3: {}
 
