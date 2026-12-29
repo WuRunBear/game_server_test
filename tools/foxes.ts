@@ -7,15 +7,16 @@ import { foxDiagnostics } from "../game/foxes.js";
 
 const duration = 1440;
 const rabbitCount = (save: EcologySave) => save.cells.reduce((n, cell) => n + cell[3], 0);
-const csv = ["island,strategy,day,rain,rabbits,foxes,hunts,kills,births,oldAge,starved,immature,tired,firebound,skipped,noMate,noDen,lowPrey,lowNutrients"];
+const voleCount = (save: EcologySave) => save.voles.reduce((n, count) => n + count, 0);
+const csv = ["island,strategy,day,rain,rabbits,foxes,hunts,kills,births,oldAge,starved,immature,tired,firebound,skipped,noMate,noDen,lowPrey,lowNutrients,voles,voleKills"];
 type Series = [foxes: number, rabbits: number, births: number, oldAge: number, starved: number,
-  noMate: number, noDen: number, lowPrey: number][];
+  noMate: number, noDen: number, lowPrey: number, voles: number, hunts: number, kills: number, voleKills: number][];
 
 function survey(name: string, initial: EcologySave, seekMates: boolean, rain: number[]) {
   const { seed, cols } = initial;
   const island = createEcology(seed, cols, 0, initial, { seekMates });
   const strategy = seekMates ? "seek" : "baseline";
-  let rabbits = rabbitCount(initial);
+  let rabbits = rabbitCount(initial), voles = voleCount(initial);
   const series: Series = [];
   for (let day = 0; day <= duration; day++) {
     const before = island.view().foxes;
@@ -25,20 +26,26 @@ function survey(name: string, initial: EcologySave, seekMates: boolean, rain: nu
     if (seekMates) assert.equal(view.rain, rain[day]);
     else rain.push(view.rain);
     rabbits += view.births - view.deaths;
+    voles += view.voleBirths - view.voleDeaths;
 
     const { hunts, births, oldAge, starved, immature, tired, firebound, skipped, noMate, noDen, lowPrey } = stats;
     assert.equal(oldAge + starved, view.foxDeaths);
     assert.equal(births, view.foxBirths);
     assert.equal(before + births - oldAge - starved, view.foxes);
-    assert(hunts >= view.kills && rabbits >= 0);
+    assert(hunts <= before && hunts >= view.kills + view.voleKills);
+    assert(view.kills <= view.deaths && view.voleKills <= view.voleDeaths);
+    assert(rabbits >= 0 && voles >= 0);
     // Every survivor gets one turn before the newborns of this day enter the population.
     if (day) assert.equal(immature + tired + stats.lowNutrients + firebound + skipped + noMate + noDen + lowPrey + births,
       view.foxes - births);
-    series.push([view.foxes, rabbits, births, oldAge, starved, noMate, noDen, lowPrey]);
+    series.push([view.foxes, rabbits, births, oldAge, starved, noMate, noDen, lowPrey,
+      voles, hunts, view.kills, view.voleKills]);
     csv.push([name, strategy, day, view.rain, rabbits, view.foxes, hunts, view.kills, births, oldAge, starved,
-      immature, tired, firebound, skipped, noMate, noDen, lowPrey, stats.lowNutrients].join(","));
+      immature, tired, firebound, skipped, noMate, noDen, lowPrey, stats.lowNutrients, voles, view.voleKills].join(","));
   }
-  assert.equal(rabbitCount(island.save()), rabbits);
+  const final = island.save();
+  assert.equal(rabbitCount(final), rabbits);
+  assert.equal(voleCount(final), voles);
   return series;
 }
 

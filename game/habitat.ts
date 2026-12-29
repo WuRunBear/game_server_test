@@ -43,6 +43,14 @@ export function suitability([, moisture, grass, , surface]: Cell, cover: number,
     - Math.max(0, 20 - moisture) - (burnAge ? 13 - burnAge : 0));
 }
 
+// Voles need dense grass for shelter. Dry patches and shallow flooding are riskier for them.
+export function voleSuitability([, moisture, grass, , surface]: Cell, cover: number, burnAge: number) {
+  if (burnAge === 1) return 0;
+  const shelter = Math.round(cover * (20 + Math.min(80, grass)) / 100);
+  return Math.max(0, shelter - 3 * Math.max(0, surface - 5)
+    - 2 * Math.max(0, 30 - moisture) - (burnAge ? 13 - burnAge : 0));
+}
+
 /** Reservoirs are soil and surface water. Only yesterday's inflow can leave a cell today. */
 export function waterDay(cells: Cell[], land: readonly Terrain[], runoff: Int32Array,
                          day: number, heat: number, rainAt: (site: Terrain) => number, soil: Soil, canopy?: Uint8Array) {

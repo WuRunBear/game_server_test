@@ -21,7 +21,7 @@ test("hunts include failed rolls, and age takes precedence over starvation", () 
   const consumers = createConsumers(cells, soil);
   const pack = createFoxes(1, cells, terrainOf(cells, 2), consumers, { foxes, nextFoxId: 5 });
   const stats = foxDiagnostics();
-  assert.deepEqual(pack.advance(1, undefined, stats), { kills: 1, foxBirths: 0, foxDeaths: 2, foxMoves: 0 });
+  assert.deepEqual(pack.advance(1, undefined, stats), { kills: 1, voleKills: 0, foxBirths: 0, foxDeaths: 2, foxMoves: 0 });
   assert.deepEqual(stats, { ...foxDiagnostics(), hunts: 2, oldAge: 1, starved: 1, immature: 1, tired: 1 });
   assert.deepEqual(consumers.save().rabbitNutrients, [28, 4, 32, 32]);
   assert.deepEqual(soil.save().litter, [2, 8, 8, 0]);

@@ -98,7 +98,7 @@ test("a fox leaves burning prey behind and cannot hunt while trapped by fire", (
     assert.equal(events.foxMoves, trapped ? 0 : 1);
     assert.equal(foxes.at(trapped ? 12 : 13)?.id, 1);
     assert.equal(cells[12]![3], 8);
-    assert.deepEqual(consumers.at(12), { rabbitNutrients: 32, rabbitEnergy: 240 });
+    assert.deepEqual(consumers.at(12), { voles: 0, voleNutrients: 0, voleEnergy: 0, rabbitNutrients: 32, rabbitEnergy: 240 });
   }
 });
 

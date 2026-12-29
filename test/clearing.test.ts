@@ -58,22 +58,24 @@ test("clearing north of a wildfire alters its spread and the difference survives
   assert.equal(resumed.clear(i), "ok");
 });
 
-test("leaving either grass or dry litter can be enough for fire to cross a cleared plot", () => {
+test("neighbouring plots differ in whether the remaining litter can carry the fire", () => {
   const island = createEcology(seed, 32, 0);
-  island.advanceTo(107);
-  const saved = island.save();
-  const i = 758;
-  assert.equal(saved.burnAge[i - 1], 1);
-  for (const clear of [false, true]) {
-    for (const rake of [false, true]) {
-      const trial = createEcology(seed, 32, saved.day, saved);
-      if (clear) assert.equal(trial.clear(i), "ok");
-      if (rake) assert.equal(trial.rake(i), "ok");
-      const restored = createEcology(seed, 32, saved.day, JSON.parse(JSON.stringify(trial.save())));
-      restored.advanceTo(108);
-      assert.equal(restored.woodland(i).burnAge, clear && rake ? 0 : 1);
-      restored.advanceTo(120);
-      assert.equal(restored.woodland(i).canopy >= 50, clear && rake);
+  for (const [day, i, needsRaking] of [[107, 758, false], [108, 759, true]] as const) {
+    island.advanceTo(day);
+    const saved = island.save();
+    assert.equal(saved.burnAge[i - 1], 1);
+    for (const clear of [false, true]) {
+      for (const rake of [false, true]) {
+        const trial = createEcology(seed, 32, day, saved);
+        if (clear) assert.equal(trial.clear(i), "ok");
+        if (rake) assert.equal(trial.rake(i), "ok");
+        const restored = createEcology(seed, 32, day, JSON.parse(JSON.stringify(trial.save())));
+        const protectedPlot = clear && (rake || !needsRaking);
+        restored.advanceTo(day + 1);
+        assert.equal(restored.woodland(i).burnAge, protectedPlot ? 0 : 1);
+        restored.advanceTo(day + 13);
+        assert.equal(restored.woodland(i).canopy >= 50, protectedPlot);
+      }
     }
   }
 });

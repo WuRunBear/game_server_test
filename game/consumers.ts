@@ -1,17 +1,25 @@
 import type { Cell } from "./habitat.js";
+import { draw } from "./environment.js";
 import type { Soil, SoilDiagnostics } from "./soil.js";
 import { bounded } from "./survival.js";
 
 export type HerdSave = { rabbitNutrients: number[]; rabbitEnergy: number[] };
+export type VoleSave = { voles: number[]; voleNutrients: number[]; voleEnergy: number[] };
+export type Prey = "rabbit" | "vole";
 export type Consumers = ReturnType<typeof createConsumers>;
 type Body = { nutrients: number; energy: number };
 
-const RABBIT_CAPACITY = 6;
-const RABBIT_ENERGY = 40;
-const RABBIT_UPKEEP = 10;
-const BIRTH_COST = 8;
+const rabbit = {
+  kind: "rabbit", nutrients: 6, energy: 40, upkeep: 10, birthCost: 8, nursery: 12,
+  risk: 3, crowding: 5, grass: 36, moisture: 25, birthDenominator: 4, seedOffset: 0,
+} as const;
+const vole = {
+  kind: "vole", nutrients: 4, energy: 24, upkeep: 5, birthCost: 5, nursery: 7,
+  risk: 4, crowding: 3, grass: 40, moisture: 30, birthDenominator: 3, seedOffset: 0x8be1,
+} as const;
 export const FOX_CAPACITY = 12;
 export const FOUNDER_NUTRIENTS = 8;
+const digestibleEnergy = (energy: number) => Math.floor(energy * 7 / 10);
 
 // Both herds and individual hunters can meet today's costs from today's meal.
 // Unabsorbed nutrients stay at the feeding site. Unused energy cannot become soil fertility.
@@ -29,80 +37,101 @@ function share(stock: number, count: number, leaving: number) {
   return Math.floor(stock * leaving / count);
 }
 
-export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, stats?: SoilDiagnostics) {
+// Only new islands receive founders. A missing layer on a pre-v7 island means no voles.
+export function voleFounders(cells: Cell[], seed: number): VoleSave {
+  const voles = cells.map(([height, moisture, grass], i) => {
+    const roll = draw(seed ^ 0x5f71, 0, i);
+    return height && moisture >= 30 && grass >= 35 && roll % 4 === 0 ? 3 + (roll >>> 8) % 6 : 0;
+  });
+  return { voles, voleNutrients: voles.map(n => 3 * n), voleEnergy: voles.map(n => 18 * n) };
+}
+
+function createHerd(cells: Cell[], soil: Soil, traits: typeof rabbit | typeof vole,
+                    counts: Uint8Array | undefined, saved: { nutrients: number[]; energy: number[] } | undefined,
+                    stats?: SoilDiagnostics) {
   const size = cells.length;
+  const { kind } = traits;
+  // Rabbits already occupy a column of the terrain. Voles have their own population layer.
+  const countAt = (i: number) => counts ? counts[i]! : cells[i]![3];
+  function change(i: number, delta: number) {
+    if (counts) counts[i]! += delta;
+    else cells[i]![3] += delta;
+  }
   const tissue = new Uint16Array(size), energy = new Uint16Array(size);
-  if (saved && ![saved.rabbitNutrients, saved.rabbitEnergy].every(a => Array.isArray(a) && a.length === size)) {
-    throw new Error("Invalid ecology rabbit reserves");
+  if (saved && ![saved.nutrients, saved.energy].every(a => Array.isArray(a) && a.length === size)) {
+    throw new Error(`Invalid ecology ${kind} reserves`);
   }
   for (let i = 0; i < size; i++) {
-    const count = cells[i]![3];
-    const body = saved ? saved.rabbitNutrients[i]! : 4 * count;
-    const reserve = saved ? saved.rabbitEnergy[i]! : 30 * count;
-    if (!bounded(body, count, RABBIT_CAPACITY * count) || !bounded(reserve, count, RABBIT_ENERGY * count)) {
-      throw new Error("Invalid ecology rabbit reserves");
+    const count = countAt(i);
+    const body = saved ? saved.nutrients[i]! : 4 * count;
+    const reserve = saved ? saved.energy[i]! : 30 * count;
+    if (!bounded(body, count, traits.nutrients * count) || !bounded(reserve, count, traits.energy * count)) {
+      throw new Error(`Invalid ecology ${kind} reserves`);
     }
     tissue[i] = body;
     energy[i] = reserve;
   }
 
-  function feed(i: number) {
-    const count = cells[i]![3];
+  function feed(i: number, eaten: number) {
+    const count = countAt(i);
     if (!count) return;
-    const eaten = soil.graze(i, count);
     const herd = { nutrients: tissue[i]!, energy: energy[i]! };
     const { gain, spent, waste } = digest(herd, { nutrients: eaten, energy: 14 * eaten },
-      { nutrients: RABBIT_CAPACITY * count, energy: RABBIT_ENERGY * count }, RABBIT_UPKEEP * count);
+      { nutrients: traits.nutrients * count, energy: traits.energy * count }, traits.upkeep * count);
     tissue[i] = herd.nutrients;
     energy[i] = herd.energy;
     soil.deposit(i, waste);
     if (stats) {
-      stats.rabbitWaste += waste;
-      stats.rabbitIntake += gain;
-      stats.rabbitMaintenance += spent;
+      stats[`${kind}Waste`] += waste;
+      stats[`${kind}Intake`] += gain;
+      stats[`${kind}Maintenance`] += spent;
     }
   }
 
   function remove(i: number, n: number): Body {
-    const count = cells[i]![3];
+    const count = countAt(i);
     if (n > count) throw new Error("Missing prey");
     const nutrients = share(tissue[i]!, count, n);
     // When a herd is starving, leave at least one energy unit for each remaining animal.
     const reserve = Math.min(share(energy[i]!, count, n), energy[i]! - (count - n));
     tissue[i]! -= nutrients;
     energy[i]! -= reserve;
-    cells[i]![3] -= n;
+    change(i, -n);
     return { nutrients, energy: reserve };
   }
 
   function mortality(i: number, exposed: number) {
-    const count = cells[i]![3];
-    const lost = Math.min(count, Math.max(exposed, count - energy[i]!));
+    const count = countAt(i);
+    // Attribute the minimum unavoidable loss to energy deficit first, then
+    // count only the additional deaths from exposure and ordinary mortality.
+    const starved = Math.max(0, count - energy[i]!);
+    const lost = Math.min(count, Math.max(exposed, starved));
     if (!lost) return 0;
     const bodies = remove(i, lost);
     soil.deposit(i, bodies.nutrients);
     if (stats) {
-      stats.rabbitCarcasses += bodies.nutrients;
-      stats.rabbitDeathEnergy += bodies.energy;
+      stats[`${kind}Starved`] += starved;
+      stats[`${kind}Carcasses`] += bodies.nutrients;
+      stats[`${kind}DeathEnergy`] += bodies.energy;
     }
     return lost;
   }
 
   function breed(i: number) {
-    const count = cells[i]![3];
+    const count = countAt(i);
     // A newborn shares the herd's existing reserves. Reproduction also dissipates energy.
     if (count < 2 || count >= 100 || tissue[i]! < 2 * (count + 1) ||
-        energy[i]! < BIRTH_COST + 12 * (count + 1)) return false;
-    energy[i]! -= BIRTH_COST;
-    cells[i]![3]++;
-    if (stats) stats.rabbitBirthCost += BIRTH_COST;
+        energy[i]! < traits.birthCost + traits.nursery * (count + 1)) return false;
+    energy[i]! -= traits.birthCost;
+    change(i, 1);
+    if (stats) stats[`${kind}BirthCost`] += traits.birthCost;
     return true;
   }
 
   const numbers = new Int16Array(size), bodies = new Int16Array(size), reserves = new Int16Array(size);
   function migrate(i: number, to: number, requested: number) {
-    const count = cells[i]![3];
-    const n = Math.min(count, requested, 100 - cells[to]![3] - numbers[to]!);
+    const count = countAt(i);
+    const n = Math.min(count, requested, 100 - countAt(to) - numbers[to]!);
     if (!n) return 0;
     const food = share(tissue[i]!, count, n), reserve = share(energy[i]!, count, n);
     numbers[i]! -= n;
@@ -115,15 +144,57 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
   }
 
   function settle(i: number) {
-    cells[i]![3] += numbers[i]!;
+    change(i, numbers[i]!);
     tissue[i]! += bodies[i]!;
     energy[i]! += reserves[i]!;
     numbers[i] = bodies[i] = reserves[i] = 0;
   }
 
-  function feedFox(i: number, fox: Body, cost: number, caught: boolean) {
-    const prey = caught ? remove(i, 1) : { nutrients: 0, energy: 0 };
-    const { gain, spent, waste } = digest(fox, { nutrients: prey.nutrients, energy: Math.floor(prey.energy * 7 / 10) },
+  return { traits, countAt, feed, remove, mortality, breed, migrate, settle, energy, tissue,
+    mealEnergy: (i: number) => countAt(i) ? digestibleEnergy(Math.floor(energy[i]! / countAt(i))) : 0 };
+}
+
+export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, stats?: SoilDiagnostics,
+                                rodents?: VoleSave) {
+  const counts = new Uint8Array(cells.length);
+  if (rodents) {
+    if (!Array.isArray(rodents.voles) || rodents.voles.length !== cells.length) throw new Error("Invalid ecology voles");
+    for (let i = 0; i < cells.length; i++) {
+      const n = rodents.voles[i]!;
+      if (!bounded(n, 0, cells[i]![0] ? 100 : 0)) throw new Error("Invalid ecology vole count");
+      counts[i] = n;
+    }
+  }
+  const rabbits = createHerd(cells, soil, rabbit, undefined,
+    saved && { nutrients: saved.rabbitNutrients, energy: saved.rabbitEnergy }, stats);
+  const voles = createHerd(cells, soil, vole, counts,
+    rodents && { nutrients: rodents.voleNutrients, energy: rodents.voleEnergy }, stats);
+
+  // Withdraw once. Proportional rounding uses a keyed draw so the first species
+  // has no permanent advantage when there is only one blade left.
+  function feed(i: number, seed: number, day: number) {
+    const a = rabbits.countAt(i), b = Math.ceil(voles.countAt(i) / 2);
+    const demand = a + b;
+    if (!demand) return;
+    const eaten = soil.graze(i, demand);
+    const contested = a > 0 && b > 0 && eaten > 0 && eaten < demand;
+    const rabbitShare = contested ? Math.floor((eaten * a + draw(seed ^ 0x7a13, day, i) % demand) / demand)
+      : Math.min(a, eaten);
+    rabbits.feed(i, rabbitShare);
+    voles.feed(i, eaten - rabbitShare);
+    if (stats) {
+      stats.voleGrazed += eaten - rabbitShare;
+      if (contested) {
+        stats.contested++;
+        stats.rabbitDisplaced += Math.min(a, eaten) - rabbitShare;
+        stats.voleDisplaced += Math.min(b, eaten) - (eaten - rabbitShare);
+      }
+    }
+  }
+
+  function feedFox(i: number, fox: Body, cost: number, caught?: Prey) {
+    const prey = caught ? (caught === "vole" ? voles : rabbits).remove(i, 1) : { nutrients: 0, energy: 0 };
+    const { gain, spent, waste } = digest(fox, { nutrients: prey.nutrients, energy: digestibleEnergy(prey.energy) },
       { nutrients: FOX_CAPACITY, energy: 100 }, cost, 0.5);
     soil.deposit(i, waste);
     if (stats) {
@@ -132,6 +203,12 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
       stats.preyEnergy += prey.energy;
       stats.foxIntake += gain;
       stats.foxMaintenance += spent;
+      if (caught === "vole") {
+        stats.volePreyNutrients += prey.nutrients;
+        stats.volePreyEnergy += prey.energy;
+        stats.voleFoxIntake += gain;
+        if (!rabbits.countAt(i)) stats.voleOnlyKills++;
+      }
     }
   }
 
@@ -144,8 +221,10 @@ export function createConsumers(cells: Cell[], soil: Soil, saved?: HerdSave, sta
   }
 
   return {
-    feed, mortality, breed, migrate, settle, feedFox, foxDeath,
-    at: (i: number) => ({ rabbitNutrients: tissue[i]!, rabbitEnergy: energy[i]! }),
-    save: (): HerdSave => ({ rabbitNutrients: Array.from(tissue), rabbitEnergy: Array.from(energy) }),
+    feed, rabbits, voles, feedFox, foxDeath,
+    at: (i: number) => ({ rabbitNutrients: rabbits.tissue[i]!, rabbitEnergy: rabbits.energy[i]!,
+      voles: counts[i]!, voleNutrients: voles.tissue[i]!, voleEnergy: voles.energy[i]! }),
+    save: (): HerdSave & VoleSave => ({ rabbitNutrients: Array.from(rabbits.tissue), rabbitEnergy: Array.from(rabbits.energy),
+      voles: Array.from(counts), voleNutrients: Array.from(voles.tissue), voleEnergy: Array.from(voles.energy) }),
   };
 }

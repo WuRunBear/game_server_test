@@ -1,10 +1,10 @@
 import { bounded, fields } from "./survival.js";
-import { suitability, terrainOf, waterDay, type Cell } from "./habitat.js";
+import { suitability, terrainOf, voleSuitability, waterDay, type Cell } from "./habitat.js";
 import { draw } from "./environment.js";
 import { createFoxes, type FoxDiagnostics, type FoxSave } from "./foxes.js";
 import { createForest, type ForestSave } from "./forest.js";
 import { createSoil, type SoilDiagnostics, type SoilSave } from "./soil.js";
-import { createConsumers, FOUNDER_NUTRIENTS, type HerdSave } from "./consumers.js";
+import { createConsumers, voleFounders, FOUNDER_NUTRIENTS, type HerdSave, type VoleSave } from "./consumers.js";
 
 export type { Cell } from "./habitat.js";
 export const MIN_GRASS = 15;
@@ -13,12 +13,13 @@ type RabbitEvents = { rain: number; births: number; deaths: number; moves: numbe
 const initialHunt = Object.freeze({ kills: 0, foxBirths: 0, foxDeaths: 0, foxMoves: 0 });
 type HuntEvents = RabbitEvents & Record<keyof typeof initialHunt, number>;
 type Events = HuntEvents & { ignitions: number };
-export interface EcologySave extends FoxSave, ForestSave, SoilSave, HerdSave {
-  version: 6;
+const initialVoles = Object.freeze({ voleBirths: 0, voleDeaths: 0, voleMoves: 0, voleKills: 0 });
+export interface EcologySave extends FoxSave, ForestSave, SoilSave, HerdSave, VoleSave {
+  version: 7;
   seed: number;
   cols: number;
   day: number;
-  events: Events;
+  events: Events & Record<keyof typeof initialVoles, number>;
   cells: Cell[];
 }
 
@@ -55,28 +56,36 @@ function restore(value: object, seed: number, cols: number, day: number, initial
   type PredatorSave = Previous & { version: 3; events: HuntEvents };
   type WoodlandSave = Previous & ForestSave & { version: 4; events: Events };
   type GroundSave = Previous & ForestSave & SoilSave & { version: 5; events: Events };
-  const saved = value as Legacy | PredatorSave | WoodlandSave | GroundSave | EcologySave;
-  const consumers = saved?.version === 6;
+  type Reserves = Header & FoxSave & ForestSave & SoilSave & HerdSave & { version: 6; cells: Cell[]; events: Events };
+  const saved = value as Legacy | PredatorSave | WoodlandSave | GroundSave | Reserves | EcologySave;
+  const web = saved?.version === 7;
+  const consumers = saved?.version === 6 || web;
   const soil = saved?.version === 5 || consumers;
   const woodland = saved?.version === 4 || soil;
   const predators = saved?.version === 3 || woodland;
   if (!fields(saved, "version", "seed", "cols", "day", "events", "cells", ...(predators ? ["foxes", "nextFoxId"] : []),
         ...(woodland ? ["canopy", "burnAge"] : []), ...(soil ? ["nutrients", "litter"] : []),
-        ...(consumers ? ["rabbitNutrients", "rabbitEnergy"] : [])) ||
+        ...(consumers ? ["rabbitNutrients", "rabbitEnergy"] : []),
+        ...(web ? ["voles", "voleNutrients", "voleEnergy"] : [])) ||
       (saved.version !== 1 && saved.version !== 2 && !predators) ||
       saved.seed !== seed || saved.cols !== cols || saved.day !== day ||
       !Array.isArray(saved.cells) || saved.cells.length !== initial.length ||
       !fields(saved.events, "rain", "births", "deaths", "moves", ...(predators ? Object.keys(initialHunt) : []),
-        ...(woodland ? ["ignitions"] : [])) ||
+        ...(woodland ? ["ignitions"] : []), ...(web ? Object.keys(initialVoles) : [])) ||
       !bounded(saved.events.rain, 0, 100) || !bounded(saved.events.births, 0, initial.length) ||
       !bounded(saved.events.deaths, 0, initial.length * 100) || !bounded(saved.events.moves, 0, initial.length * 100)) {
     throw new Error("Invalid ecology save");
   }
-  // In v6 a successful hunt of a starving rabbit may not cover the hunter's daily cost.
+  if (web && (!bounded(saved.events.voleBirths, 0, initial.length) ||
+      !bounded(saved.events.voleDeaths, 0, initial.length * 100) ||
+      !bounded(saved.events.voleMoves, 0, initial.length * 100) ||
+      !bounded(saved.events.voleKills, 0, saved.events.voleDeaths))) throw new Error("Invalid ecology vole events");
+  // Since v6 the hunter might die on the day it catches its only prey.
   if (predators && (!Array.isArray(saved.foxes) || !bounded(saved.events.foxBirths, 0, saved.foxes.length) ||
       !bounded(saved.events.foxDeaths, 0, initial.length) || !bounded(saved.events.foxMoves, 0, initial.length) ||
-      !bounded(saved.events.kills, 0, Math.min(saved.events.deaths, initial.length,
-        saved.foxes.length - saved.events.foxBirths + (consumers ? saved.events.foxDeaths : 0))))) {
+      !bounded(saved.events.kills, 0, saved.events.deaths) ||
+      saved.events.kills + (web ? saved.events.voleKills : 0) > Math.min(initial.length,
+        saved.foxes.length - saved.events.foxBirths + (consumers ? saved.events.foxDeaths : 0)))) {
     throw new Error("Invalid ecology hunt");
   }
   for (let i = 0; i < initial.length; i++) {
@@ -95,24 +104,27 @@ function restore(value: object, seed: number, cols: number, day: number, initial
       return { ...fox, nutrients: FOUNDER_NUTRIENTS };
     }),
   };
-  return { events: { ...events, ignitions: woodland ? saved.events.ignitions : 0 },
-    pack, forest: woodland ? saved : undefined, soil: soil ? saved : undefined, herds: consumers ? saved : undefined };
+  return { events: { ...initialVoles, ...events, ignitions: woodland ? saved.events.ignitions : 0 },
+    pack, forest: woodland ? saved : undefined, soil: soil ? saved : undefined, herds: consumers ? saved : undefined,
+    rodents: web ? saved : undefined };
 }
 
 // Store only daily state. Reconstruct the drainage graph and other scratch space on load.
 export function createEcology(seed: number, cols: number, day: number, saved?: object,
-                              { wildfires = true, seekMates = true, soilStats }:
-                              { wildfires?: boolean; seekMates?: boolean; soilStats?: SoilDiagnostics } = {}) {
+                              { wildfires = true, seekMates = true, huntVoles = true, soilStats }:
+                              { wildfires?: boolean; seekMates?: boolean; huntVoles?: boolean; soilStats?: SoilDiagnostics } = {}) {
   const cells = Array.from({ length: cols * cols }, (_, i) => initial(seed, cols, i));
   const loaded = saved === undefined ? undefined : restore(saved, seed, cols, day, cells);
-  let events: Events = loaded?.events ?? { rain: 0, births: 0, deaths: 0, moves: 0, ...initialHunt, ignitions: 0 };
+  let events: EcologySave["events"] = loaded?.events ??
+    { rain: 0, births: 0, deaths: 0, moves: 0, ...initialHunt, ignitions: 0, ...initialVoles };
   const land = terrainOf(cells, cols);
   const soil = createSoil(cells, seed, loaded?.soil, soilStats);
   const forest = createForest(seed, cells, land, soil, loaded?.forest);
   if (!bounded(events.ignitions, 0, forest.counts().burning)) throw new Error("Invalid ecology ignitions");
-  const consumers = createConsumers(cells, soil, loaded?.herds, soilStats);
-  const foxes = createFoxes(seed, cells, land, consumers, loaded?.pack, seekMates);
+  const consumers = createConsumers(cells, soil, loaded?.herds, soilStats, loaded ? loaded.rodents : voleFounders(cells, seed));
+  const foxes = createFoxes(seed, cells, land, consumers, loaded?.pack, seekMates, huntVoles);
   const ratings = new Uint8Array(cells.length);
+  const voleRatings = new Uint8Array(cells.length);
   const cover = new Uint8Array(cells.length);
   const rate = (i: number) => suitability(cells[i]!, cover[i]!, forest.canopy[i], forest.burnAge[i]);
   for (const site of land) {
@@ -122,12 +134,42 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
   const runoff = new Int32Array(cells.length);
   const localRain = new Uint8Array(cells.length);
 
+  // Both herds see the same vegetation after grazing. Only their own population
+  // changes here, and arrivals cannot take part in a second move on the same day.
+  function advanceHerd(herd: typeof consumers.rabbits, habitat: Uint8Array) {
+    let births = 0, deaths = 0, moves = 0;
+    const t = herd.traits;
+    for (const { i } of land) {
+      const count = herd.countAt(i);
+      if (!count) continue;
+      const rating = habitat[i]!;
+      const roll = draw(seed ^ t.seedOffset, day, i);
+      const risk = t.risk + Math.floor(Math.max(0, 30 - rating) / 3);
+      deaths += herd.mortality(i, Math.floor((count * risk + roll % 100) / 100));
+      const cell = cells[i]!;
+      if (herd.countAt(i) * 2 * t.crowding < rating && rating >= 50 &&
+          cell[2] >= t.grass && cell[1] >= t.moisture && (roll >>> 10) % t.birthDenominator === 0 &&
+          herd.breed(i)) births++;
+    }
+    const score = (j: number) => forest.burnAge[j] === 1 ? -Infinity
+      : habitat[j]! - t.crowding * herd.countAt(j) - (foxes.present(j) ? 16 : 0);
+    for (const { i, neighbours } of land) {
+      const count = herd.countAt(i);
+      if (!count) continue;
+      const best = neighbours.reduce((a, b) => score(b) > score(a) ? b : a, i);
+      if (best === i || score(best) - score(i) < 16) continue;
+      const group = forest.burnAge[i] === 1 ? count : Math.ceil(count / 3);
+      moves += herd.migrate(i, best, group);
+    }
+    for (const { i } of land) herd.settle(i);
+    return { births, deaths, moves };
+  }
+
   function advanceDay(diagnostics?: FoxDiagnostics) {
     day++;
     const { rain, heat } = climate(day);
     const front = draw(seed, day, -1);
     const center = front % cols;
-    let births = 0, deaths = 0, moves = 0;
 
     const { rainfall } = waterDay(cells, land, runoff, day, heat, ({ i, x, y }) => {
       const distance = Math.abs((front & 256 ? x : y) - center) / cols;
@@ -136,33 +178,16 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
     }, soil, forest.canopy);
     const ignitions = forest.advance(day, heat, localRain, wildfires);
 
-    // A flooded burrow or a bare hillside is a poor nursery even after a wet day.
-    for (const { i } of land) {
-      const cell = cells[i]!;
-      consumers.feed(i);
-      const rating = rate(i);
-      ratings[i] = rating;
-      const roll = draw(seed, day, i);
-      const risk = 3 + Math.floor(Math.max(0, 30 - rating) / 3);
-      deaths += consumers.mortality(i, Math.floor((cell[3] * risk + roll % 100) / 100));
-      if (cell[3] < rating / 10 && rating >= 50 && cell[2] > 35 && cell[1] >= 25 &&
-          (roll >>> 10) % 4 === 0 && consumers.breed(i)) births++;
+    for (const { i, cover } of land) {
+      consumers.feed(i, seed, day);
+      ratings[i] = rate(i);
+      voleRatings[i] = voleSuitability(cells[i]!, cover, forest.burnAge[i]!);
     }
-
-    // Decide against the same post-feeding state, then transfer each group once.
-    const score = (j: number) => forest.burnAge[j] === 1 ? -Infinity
-      : ratings[j]! - 5 * cells[j]![3] - (foxes.present(j) ? 16 : 0);
-    for (const { i, neighbours } of land) {
-      const count = cells[i]![3];
-      if (!count) continue;
-      const best = neighbours.reduce((a, b) => score(b) > score(a) ? b : a, i);
-      if (best === i || score(best) - score(i) < 16) continue;
-      const group = forest.burnAge[i] === 1 ? count : Math.ceil(count / 3);
-      moves += consumers.migrate(i, best, group);
-    }
-    for (const { i } of land) consumers.settle(i);
+    const rabbits = advanceHerd(consumers.rabbits, ratings);
+    const voles = advanceHerd(consumers.voles, voleRatings);
     const hunt = foxes.advance(day, forest, diagnostics);
-    events = { rain: Math.round(rainfall / land.length), births, deaths: deaths + hunt.kills, moves, ...hunt, ignitions };
+    events = { rain: Math.round(rainfall / land.length), ...rabbits, deaths: rabbits.deaths + hunt.kills,
+      voleBirths: voles.births, voleMoves: voles.moves, voleDeaths: voles.deaths + hunt.voleKills, ...hunt, ignitions };
   }
 
   function ground(i: number) {
@@ -191,7 +216,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
     woodland: (i: number) => ({ canopy: forest.canopy[i]!, burnAge: forest.burnAge[i]! }),
     cell: (i: number): Readonly<Cell> => cells[i]!,
     suitability: (i: number) => ratings[i]!,
-    save: (): EcologySave => ({ version: 6, seed, cols, day, events: { ...events },
+    save: (): EcologySave => ({ version: 7, seed, cols, day, events: { ...events },
       cells: cells.map(c => [...c]), ...foxes.save(), ...forest.save(), ...soil.save(), ...consumers.save() }),
   };
 }

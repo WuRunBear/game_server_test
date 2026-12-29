@@ -16,9 +16,9 @@ test("two foxes claiming the same prey resolve one move, one meal and one energy
   const soil = createSoil(cells, 1);
   const consumers = createConsumers(cells, soil);
   const pack = createFoxes(1, cells, terrainOf(cells, 5), consumers, { foxes, nextFoxId: 3 });
-  assert.deepEqual(pack.advance(1), { foxMoves: 1, kills: 1, foxDeaths: 0, foxBirths: 0 });
+  assert.deepEqual(pack.advance(1), { foxMoves: 1, kills: 1, voleKills: 0, foxDeaths: 0, foxBirths: 0 });
   assert.equal(cells[12]![3], 7);
-  assert.deepEqual(consumers.at(12), { rabbitEnergy: 7 * 30, rabbitNutrients: 7 * 4 });
+  assert.deepEqual(consumers.at(12), { voles: 0, voleNutrients: 0, voleEnergy: 0, rabbitEnergy: 7 * 30, rabbitNutrients: 7 * 4 });
   assert.deepEqual(pack.at(12), { id: 1, age: 21, energy: 66, nutrients: 10 });
   assert.deepEqual(pack.at(13), { id: 2, age: 21, energy: 47, nutrients: 8 });
   assert.equal(soil.at(12).litter, 2);
@@ -45,7 +45,7 @@ test("a hunt takes one whole share of the herd and returns any excess to the hun
     const fox = { id: 1, cell: 12, age: 20, energy: 55, nutrients };
     const pack = createFoxes(1, cells, terrainOf(cells, 5), consumers, { foxes: [fox], nextFoxId: 2 });
     assert.equal(pack.advance(1).kills, 1);
-    assert.deepEqual(consumers.at(12), { rabbitNutrients: 40, rabbitEnergy: 140 });
+    assert.deepEqual(consumers.at(12), { voles: 0, voleNutrients: 0, voleEnergy: 0, rabbitNutrients: 40, rabbitEnergy: 140 });
     assert.equal(pack.at(12)?.energy, 55 - 8 + 13);
     assert.equal(pack.at(12)?.nutrients, nutrients + retained);
     assert.equal(soil.at(12).litter, 5 - retained);
@@ -63,9 +63,9 @@ test("a successful hunt can still end in starvation without double-counting the 
   }, stats);
   const fox = { id: 1, cell: 12, age: 20, energy: 1, nutrients: 8 };
   const pack = createFoxes(1, cells, terrainOf(cells, 5), consumers, { foxes: [fox], nextFoxId: 2 });
-  assert.deepEqual(pack.advance(1), { foxMoves: 0, kills: 1, foxDeaths: 1, foxBirths: 0 });
+  assert.deepEqual(pack.advance(1), { foxMoves: 0, kills: 1, voleKills: 0, foxDeaths: 1, foxBirths: 0 });
   assert.equal(pack.at(12), null);
-  assert.deepEqual(consumers.at(12), { rabbitNutrients: 28, rabbitEnergy: 70 });
+  assert.deepEqual(consumers.at(12), { voles: 0, voleNutrients: 0, voleEnergy: 0, rabbitNutrients: 28, rabbitEnergy: 70 });
   assert.equal(stats.foxIntake, 7);
   assert.equal(stats.foxMaintenance, 8);
   assert.equal(stats.foxWaste, 2);

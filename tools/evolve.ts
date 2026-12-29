@@ -16,14 +16,14 @@ const world = new World(seed, undefined, wilds);
 const initial = world.save();
 const state = (w: World) => w.save().game!.state as EcologySave;
 
-// Remove one species at a time. A third control starts from the exact same
-// island and suppresses only fire, keeping plant competition and grazing.
+// Removing rabbits leaves voles as both grazers and prey. The other two
+// controls remove only foxes or suppress only fire.
 const control = structuredClone(initial);
 const noRabbits = control.game!.state as EcologySave;
 for (const cell of noRabbits.cells) cell[3] = 0;
 noRabbits.rabbitNutrients.fill(0);
 noRabbits.rabbitEnergy.fill(0);
-const ungrazed = new World(seed, control, wilds);
+const rabbitFree = new World(seed, control, wilds);
 const safe = structuredClone(initial);
 (safe.game!.state as EcologySave).foxes = [];
 const foxFree = new World(seed, safe, wilds);
@@ -32,74 +32,90 @@ const fireFree = createEcology(grid.seed, grid.cols, 0, grid, { wildfires: false
 const cover = new Uint8Array(grid.cells.length);
 for (const site of terrainOf(grid.cells, grid.cols)) cover[site.i] = site.cover;
 
-function totals({ cells }: EcologySave) {
+function totals({ cells, voles }: EcologySave) {
   let land = 0, grass = 0, moisture = 0, rabbits = 0, occupied = 0, surface = 0, flooded = 0;
-  for (const [z, m, g, r, s] of cells) {
+  let voleCount = 0, voleOccupied = 0;
+  for (const [i, [z, m, g, r, s]] of cells.entries()) {
     if (!z) continue;
     land++;
     grass += g;
     moisture += m;
     rabbits += r;
     if (r) occupied++;
+    voleCount += voles[i]!;
+    if (voles[i]) voleOccupied++;
     surface += s;
     if (s > 20) flooded++;
   }
-  return { land, grass: grass / land, moisture: moisture / land, rabbits, occupied, surface: surface / land, flooded };
+  return { land, grass: grass / land, moisture: moisture / land, rabbits, occupied, surface: surface / land,
+    flooded, voles: voleCount, voleOccupied };
 }
 
 const days = [];
 const csv = ["day,season,land,rain,moisture,grass,rabbits,occupied,births,deaths,moves,grassWithoutRabbits," +
   "surface,flooded,suitability,foxes,kills,foxBirths,foxDeaths,foxMoves,rabbitsWithoutFoxes,grassWithoutFoxes," +
-  "canopy,forested,burning,ignitions,forestedWithoutFire,nutrients,litter,rabbitNutrients,foxNutrients,rabbitEnergy,foxEnergy"];
-let population = 0, predators = 0, lastHungryDay = 0, totalKills = 0;
+  "canopy,forested,burning,ignitions,forestedWithoutFire,nutrients,litter,rabbitNutrients,foxNutrients,rabbitEnergy,foxEnergy," +
+  "voles,voleOccupied,voleBirths,voleDeaths,voleMoves,voleKills,voleNutrients,voleEnergy," +
+  "volesWithoutFoxes,volesWithoutRabbits,foxesWithoutRabbits,voleKillsWithoutRabbits"];
+let population = 0, voleCount = 0, predators = 0, totalKills = 0, totalVoleKills = 0, voleKillsWithoutRabbits = 0;
 let previous = grid, firstFire = 0, fires = 0, sparks = 0;
 let extinct: number | undefined, extinctWithoutFire: number | undefined;
 const burned = new Set<number>(), burnedForest = new Set<number>(), regrown = new Set<number>();
-console.log("岛日 季节  降雨  兔群  狐狸  捕兔  无狐岛兔数   草量  无狐草量  无兔草量  林格  无火林格");
+console.log("岛日 季节  降雨  野兔  田鼠  狐狸  捕兔  捕鼠  无狐岛兔数   草量  无狐草量  无兔草量  林格  无火林格");
 for (let day = 0; day <= duration; day++) {
   if (day) {
     world.advanceEmpty(CYCLE);
-    ungrazed.advanceEmpty(CYCLE);
+    rabbitFree.advanceEmpty(CYCLE);
     foxFree.advanceEmpty(CYCLE);
     fireFree.advanceTo(day);
   }
   const current = state(world);
-  const comparison = state(ungrazed);
+  const comparison = state(rabbitFree);
+  const withoutRabbits = totals(comparison);
   const withoutFoxes = state(foxFree);
   const baseline = totals(withoutFoxes);
-  const { land, moisture, grass, rabbits, occupied, surface, flooded } = totals(current);
+  const { land, moisture, grass, rabbits, occupied, surface, flooded, voles, voleOccupied } = totals(current);
   const { rain, births, deaths, moves, kills, foxBirths, foxDeaths, foxMoves, ignitions } = current.events;
+  const { voleBirths, voleDeaths, voleMoves, voleKills } = current.events;
   const protectedIsland = fireFree.view();
   assert.equal(protectedIsland.rain, rain);
   assert.equal(protectedIsland.burning, 0);
   if (day) {
     assert.equal(population + births - deaths, rabbits);
+    assert.equal(voleCount + voleBirths - voleDeaths, voles);
     assert.equal(predators + foxBirths - foxDeaths, current.foxes.length);
+    assert(kills + voleKills <= predators);
   }
   population = rabbits;
+  voleCount = voles;
   predators = current.foxes.length;
   if (!predators) extinct ??= day;
   if (!protectedIsland.foxes) extinctWithoutFire ??= day;
   totalKills += kills;
-  if (comparison.foxes.length) lastHungryDay = day;
+  totalVoleKills += voleKills;
+  voleKillsWithoutRabbits += comparison.events.voleKills;
+  assert.equal(withoutRabbits.rabbits, 0);
   assert.equal(comparison.events.kills, 0);
   assert(!comparison.rabbitNutrients.some(Boolean) && !comparison.rabbitEnergy.some(Boolean));
   assert.equal(withoutFoxes.foxes.length, 0);
-  assert(kills <= deaths);
+  assert.equal(withoutFoxes.events.kills + withoutFoxes.events.voleKills, 0);
+  assert(kills <= deaths && voleKills <= voleDeaths);
   assert.equal(current.day, day);
   assert.equal(rain, comparison.events.rain);
   assert.equal(rain, withoutFoxes.events.rain);
   const season = climate(day).name;
-  const reference = totals(comparison).grass.toFixed(1);
+  const reference = withoutRabbits.grass.toFixed(1);
   let ratingTotal = 0, canopyTotal = 0, forested = 0, burning = 0;
   let nutrientTotal = 0, litterTotal = 0;
-  let rabbitNutrients = 0, rabbitEnergy = 0;
+  let rabbitNutrients = 0, rabbitEnergy = 0, voleNutrients = 0, voleEnergy = 0;
   const cells = current.cells.map((cell, i) => {
     const canopy = current.canopy[i]!, age = current.burnAge[i]!;
     const nutrients = current.nutrients[i]!, litter = current.litter[i]!;
     const herdNutrients = current.rabbitNutrients[i]!, herdEnergy = current.rabbitEnergy[i]!;
     rabbitNutrients += herdNutrients;
     rabbitEnergy += herdEnergy;
+    voleNutrients += current.voleNutrients[i]!;
+    voleEnergy += current.voleEnergy[i]!;
     const rating = suitability(cell, cover[i]!, canopy, age);
     ratingTotal += rating;
     canopyTotal += canopy;
@@ -116,7 +132,8 @@ for (let day = 0; day <= duration; day++) {
       forested++;
       if (burnedForest.has(i)) regrown.add(i);
     }
-    return [...cell, rating, canopy, age, nutrients, litter, herdNutrients, herdEnergy];
+    return [...cell, rating, canopy, age, nutrients, litter, herdNutrients, herdEnergy,
+      current.voles[i]!, current.voleNutrients[i]!, current.voleEnergy[i]!];
   });
   const foxNutrients = current.foxes.reduce((sum, f) => sum + f.nutrients, 0);
   const foxEnergy = current.foxes.reduce((sum, f) => sum + f.energy, 0);
@@ -126,21 +143,26 @@ for (let day = 0; day <= duration; day++) {
   fires += burning;
   sparks += ignitions;
   const meanRating = (ratingTotal / land).toFixed(1);
-  days.push({ day, season, ...current.events, cells, ungrazed: Number(reference), foxes: current.foxes,
-    foxFree: { rabbits: baseline.rabbits, grass: baseline.grass },
+  days.push({ day, season, ...current.events, cells, foxes: current.foxes,
+    rabbitFree: { grass: Number(reference), voles: withoutRabbits.voles, foxes: comparison.foxes.length,
+      voleKills: comparison.events.voleKills },
+    foxFree: { rabbits: baseline.rabbits, voles: baseline.voles, grass: baseline.grass },
     forested, burning, fireFree: { forested: protectedIsland.forested } });
   csv.push([day, season, land, rain, moisture.toFixed(1), grass.toFixed(1), rabbits, occupied,
     births, deaths, moves, reference, surface.toFixed(1), flooded, meanRating, predators, kills, foxBirths,
     foxDeaths, foxMoves, baseline.rabbits, baseline.grass.toFixed(1),
     (canopyTotal / land).toFixed(1), forested, burning, ignitions, protectedIsland.forested,
     (nutrientTotal / land).toFixed(1), (litterTotal / land).toFixed(1),
-    rabbitNutrients, foxNutrients, rabbitEnergy, foxEnergy].join(","));
+    rabbitNutrients, foxNutrients, rabbitEnergy, foxEnergy, voles, voleOccupied,
+    voleBirths, voleDeaths, voleMoves, voleKills, voleNutrients, voleEnergy,
+    baseline.voles, withoutRabbits.voles, comparison.foxes.length, comparison.events.voleKills].join(","));
   if (day % 20 === 0) {
-    console.log(String(day).padStart(3), season, "  ", rain, rabbits, predators, kills, baseline.rabbits,
+    console.log(String(day).padStart(3), season, "  ", rain, rabbits, voles, predators, kills, voleKills, baseline.rabbits,
       grass.toFixed(1), baseline.grass.toFixed(1), reference, forested, protectedIsland.forested);
   }
 }
-console.log(`${duration} 天累计捕兔 ${totalKills} 只。无兔组最后出现狐狸的日期为第 ${lastHungryDay} 天。`);
+console.log(`${duration} 天主岛累计捕兔 ${totalKills} 只、捕鼠 ${totalVoleKills} 只。` +
+  `无兔组仍有田鼠参与演化，累计捕鼠 ${voleKillsWithoutRabbits} 只，期末狐狸 ${state(rabbitFree).foxes.length} 只。`);
 console.log(`火灾波及 ${burned.size} 格，自然起火 ${sparks} 格次，蔓延 ${fires - sparks} 格次。`);
 console.log(`其中 ${burnedForest.size} 格在起火前一天已成林，${regrown.size} 格在观察期内至少重新成林一次。`);
 
@@ -171,7 +193,8 @@ assert.deepEqual(jump.save(), world.save());
 function outcome(label: string, saved: EcologySave, lostOn?: number) {
   const foxes = lostOn === undefined ? `狐狸 ${saved.foxes.length} 只` : `狐狸在第 ${lostOn} 天灭绝`;
   const forested = saved.canopy.filter(n => n >= FOREST).length;
-  console.log(`${label}第 ${saved.day} 天，林地 ${forested} 格，野兔 ${totals(saved).rabbits} 只，${foxes}。`);
+  const { rabbits, voles } = totals(saved);
+  console.log(`${label}第 ${saved.day} 天，林地 ${forested} 格，野兔 ${rabbits} 只，田鼠 ${voles} 只，${foxes}。`);
 }
 outcome("主岛", state(world), extinct);
 outcome("无火组", fireFree.save(), extinctWithoutFire);
@@ -196,7 +219,7 @@ benchmark(8);
 benchmark(32);
 
 // Check that the main island's response is not confined to one particular weather sequence.
-const counts = [], foxCounts = [], coverage = [], forestCover = [];
+const counts = [], voleCounts = [], foxCounts = [], coverage = [], forestCover = [];
 let recovered = 0, full = 0, crowded = 0;
 for (let n = 1; n <= 12; n++) {
   const sample = new World("survey-" + n, undefined, wilds);
@@ -215,6 +238,7 @@ for (let n = 1; n <= 12; n++) {
   forestCover.push(saved.canopy.filter(n => n >= FOREST).length / last.land * 100);
   foxCounts.push(saved.foxes.length);
   counts.push(last.rabbits);
+  voleCounts.push(last.voles);
   coverage.push(last.occupied / last.land * 100);
 }
 console.log(`另测 12 个种子，${recovered} 个在第 60→70 天草量下降、第 70→90 天回升。`);
@@ -222,6 +246,7 @@ console.log(`前 ${duration} 天合计 ${duration * counts.length} 个岛日，�
 console.log(`第 ${dayLimit} 天，有兔地块占陆地的 ${Math.min(...coverage).toFixed(1)}% 至 ${Math.max(...coverage).toFixed(1)}%。`);
 console.log(`第 ${dayLimit} 天，林地占陆地的 ${Math.min(...forestCover).toFixed(1)}% 至 ${Math.max(...forestCover).toFixed(1)}%。`);
 console.log(`第 ${dayLimit} 天，12 个岛的兔群数量范围为 ${Math.min(...counts)} 至 ${Math.max(...counts)} 只。`);
+console.log(`第 ${dayLimit} 天，12 个岛的田鼠数量范围为 ${Math.min(...voleCounts)} 至 ${Math.max(...voleCounts)} 只。`);
 console.log(`第 ${dayLimit} 天，${foxCounts.filter(Boolean).length} 个岛仍有狐狸。各岛狐群数量依次为 ${foxCounts.join("、")}。`);
 
 const template = await readFile("client/ecology.html", "utf8");

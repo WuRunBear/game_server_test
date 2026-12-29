@@ -117,8 +117,8 @@ test("every island day balances external flows, including a harvest, fire and a 
   let island = createEcology(seed, 32, 0, undefined, { soilStats: stats });
   const control = createEcology(seed, 32, 0);
   function stock() {
-    const { cells, nutrients, litter, rabbitNutrients, foxes } = island.save();
-    return cells.reduce((sum, cell, i) => sum + cell[2] + nutrients[i]! + litter[i]! + rabbitNutrients[i]!, 0)
+    const { cells, nutrients, litter, rabbitNutrients, voleNutrients, foxes } = island.save();
+    return cells.reduce((sum, cell, i) => sum + cell[2] + nutrients[i]! + litter[i]! + rabbitNutrients[i]! + voleNutrients[i]!, 0)
       + foxes.reduce((sum, fox) => sum + fox.nutrients, 0);
   }
   const initial = stock();

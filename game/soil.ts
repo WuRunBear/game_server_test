@@ -11,7 +11,10 @@ export function soilDiagnostics() {
     burntGrass: 0, burntLitter: 0, ash: 0, fireLoss: 0, cleared: 0, raked: 0,
     rabbitWaste: 0, rabbitCarcasses: 0, preyNutrients: 0, foxWaste: 0, foxCarcasses: 0, overflow: 0,
     rabbitIntake: 0, rabbitMaintenance: 0, rabbitBirthCost: 0, rabbitDeathEnergy: 0,
-    preyEnergy: 0, foxIntake: 0, foxMaintenance: 0, foxDeathEnergy: 0 };
+    preyEnergy: 0, foxIntake: 0, foxMaintenance: 0, foxDeathEnergy: 0,
+    contested: 0, rabbitDisplaced: 0, voleDisplaced: 0, voleGrazed: 0, rabbitStarved: 0, voleStarved: 0,
+    voleWaste: 0, voleCarcasses: 0, voleIntake: 0, voleMaintenance: 0, voleBirthCost: 0, voleDeathEnergy: 0,
+    volePreyNutrients: 0, volePreyEnergy: 0, voleFoxIntake: 0, voleOnlyKills: 0 };
 }
 export type SoilDiagnostics = ReturnType<typeof soilDiagnostics>;
 

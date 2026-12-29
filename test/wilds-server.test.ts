@@ -17,6 +17,7 @@ type Habitat = EntityView & {
   elevation: number; moisture: number; grass: number; rabbits: number; surface: number; suitability: number;
   canopy: number; burnAge: number; nutrients: number; litter: number;
   rabbitNutrients: number; rabbitEnergy: number;
+  voles: number; voleNutrients: number; voleEnergy: number;
   fox: { id: number; age: number; energy: number; nutrients: number } | null;
 };
 type View = { snapshot: Snapshot; self: { terrain: "land" | "sea"; cellId: string | null } };
@@ -35,9 +36,11 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
     foxes: saved.foxes.length, forested, burning, ...saved.events,
   });
   assert(Number.isInteger(state.ignitions) && state.ignitions >= 0 && state.ignitions <= burning);
-  for (const n of [state.kills, state.foxBirths, state.foxDeaths, state.foxMoves]) assert(Number.isInteger(n) && n >= 0);
+  for (const n of [state.kills, state.foxBirths, state.foxDeaths, state.foxMoves,
+    state.voleKills, state.voleBirths, state.voleDeaths, state.voleMoves]) assert(Number.isInteger(n) && n >= 0);
   const hunters = saved.foxes.length - state.foxBirths + state.foxDeaths;
-  assert(state.kills <= state.deaths && state.kills <= hunters && state.foxBirths <= saved.foxes.length);
+  assert(state.kills <= state.deaths && state.voleKills <= state.voleDeaths);
+  assert(state.kills + state.voleKills <= hunters && state.foxBirths <= saved.foxes.length);
   const here = snapshot.players.find(p => p.id === observer)!;
   const cells = snapshot.entities as Habitat[];
   const byId = new Map(cells.map(cell => [cell.id, cell]));
@@ -57,8 +60,12 @@ function checkView({ snapshot, self }: View, observer: string, saved: EcologySav
     assert.equal(cell.litter, saved.litter[index]);
     assert.equal(cell.rabbitNutrients, saved.rabbitNutrients[index]);
     assert.equal(cell.rabbitEnergy, saved.rabbitEnergy[index]);
-    for (const [stock, max] of [[cell.rabbitNutrients, 6], [cell.rabbitEnergy, 40]] as const) {
-      assert(Number.isInteger(stock) && stock >= cell.rabbits && stock <= max * cell.rabbits);
+    assert.equal(cell.voles, saved.voles[index]);
+    assert.equal(cell.voleNutrients, saved.voleNutrients[index]);
+    assert.equal(cell.voleEnergy, saved.voleEnergy[index]);
+    for (const [count, stock, max] of [[cell.rabbits, cell.rabbitNutrients, 6], [cell.rabbits, cell.rabbitEnergy, 40],
+      [cell.voles, cell.voleNutrients, 4], [cell.voles, cell.voleEnergy, 24]] as const) {
+      assert(Number.isInteger(stock) && stock >= count && stock <= max * count);
     }
     assert.deepEqual(saved.cells[index], [cell.elevation, cell.moisture, cell.grass, cell.rabbits, cell.surface]);
     const fox = saved.foxes.find(f => f.cell === index);
@@ -152,6 +159,9 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
       start.cells[cell]![3] = 3;
       start.rabbitNutrients[cell] = 9 + i;
       start.rabbitEnergy[cell] = 73 + i;
+      start.voles[cell] = 4 + i;
+      start.voleNutrients[cell] = 10 + i;
+      start.voleEnergy[cell] = 55 + i;
     }
     start.nextFoxId = 20;
     // A shared fire and a distant fire both count globally, but only one is visible.
@@ -224,7 +234,8 @@ test("wilds projects nearby habitats and persists a multi-day catch-up with nobo
     assert.deepEqual(visitor.snapshot.players, far.snapshot.players);
     assert.deepEqual(resident.snapshot.players, home.snapshot.players);
     const saved = after.game.state as EcologySave;
-    assert.equal(saved.version, 6);
+    assert.equal(saved.version, 7);
+    assert.notDeepEqual(saved.voleEnergy, start.voleEnergy);
     const west = checkView(resident, resident.playerId, saved);
     const east = checkView(visitor, visitor.playerId, saved);
     checkOverlap(west, east);

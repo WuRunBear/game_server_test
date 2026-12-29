@@ -57,8 +57,9 @@ function compare(worldId: string) {
     replay.advanceEmpty(tick, duration * CYCLE);
     assert.deepEqual(replay.save(), final);
     const rabbits = final.ecology.cells.reduce((sum, cell) => sum + cell[3], 0);
-    console.log("%s　清草 %d 次，累计过火 %d 格次，期末成林 %d 格，野兔 %d 只，狐狸 %d 只。",
-      policy, cleared, fires, game.view().forested, rabbits, game.view().foxes);
+    const voles = final.ecology.voles.reduce((sum, n) => sum + n, 0);
+    console.log("%s　清草 %d 次，累计过火 %d 格次，期末成林 %d 格，野兔 %d 只，田鼠 %d 只，狐狸 %d 只。",
+      policy, cleared, fires, game.view().forested, rabbits, voles, game.view().foxes);
   }
 }
 

@@ -41,16 +41,30 @@ th,td{padding:4px 0}th:first-child{text-align:left}tbody th{font-weight:400}td{f
 <p id="empty">请运行 <code>pnpm foxes</code>，打开生成的 <code>build/foxes.html</code> 查看离线实验。</p>
 <main hidden>
   <section class="trend">
-    <div class="row"><h2>全岛狐狸数量（只）</h2><p>点击图例跳转，点击曲线或拖动滑块选日</p></div>
+    <div class="row">
+      <h2><label>全岛趋势　<select id="metric">
+        <option value="0">狐狸数量（只）</option>
+        <option value="1">野兔数量（只）</option>
+        <option value="8">田鼠数量（只）</option>
+        <option value="9">当日捕猎尝试（次）</option>
+        <option value="10">当日捕获野兔（只）</option>
+        <option value="11">当日捕获田鼠（只）</option>
+      </select></label></h2>
+      <p>点击图例跳转，点击曲线或拖动滑块选日</p>
+    </div>
     <div class="legend"><button id="baseline"></button><button id="seek"></button></div>
-    <canvas aria-label="两组狐群逐日数量，浅绿色区间对应累计统计的岛日"></canvas>
+    <canvas></canvas>
     <div class="row"><output for="day"></output><input type="range" min="0" id="day" aria-label="选择岛日"></div>
+    <table>
+      <thead><tr><th>当日捕猎</th><th>对照组</th><th>寻偶组</th></tr></thead>
+      <tbody id="hunting"></tbody>
+    </table>
     <p id="total"></p>
   </section>
   <section>
     <table>
       <thead><tr><th id="today"></th><th>对照组</th><th>寻偶组</th></tr></thead>
-      <tbody></tbody>
+      <tbody id="population"></tbody>
     </table>
     <p class="note">浅绿色区间含选中日，最多回看 120 天，等于狐狸的最长寿命。第 0 天为初始状态。</p>
     <p class="note">每次尝试依次检查相邻配偶、巢位和猎物。成功一次出生一只。同一只狐狸可能多日尝试，比较受阻次数时请同时看总尝试数。</p>
@@ -60,7 +74,7 @@ th,td{padding:4px 0}th:first-child{text-align:left}tbody th{font-weight:400}td{f
 const data = /*FOX_DATA*/null;
 if (data) {
   const $ = selector => document.querySelector(selector);
-  const select = $("#island"), slider = $("#day"), chart = $("canvas");
+  const select = $("#island"), slider = $("#day"), chart = $("canvas"), metric = $("#metric");
   const groups = ["baseline", "seek"], names = ["对照组", "寻偶组"];
   const end = data.islands[0].baseline.length - 1;
   const survivors = groups.map(key => data.islands.filter(site => site[key][end][0] > 0).length);
@@ -70,8 +84,14 @@ if (data) {
   $("#empty").hidden = true;
   $("main").hidden = false;
   slider.max = end;
-  const left = 34, right = 18;
-  let series, step;
+  const left = 42, right = 18;
+  let series, step, field;
+  function setMetric() {
+    field = +metric.value;
+    step = Math.max(1, Math.ceil(Math.max(...series.flat().map(row => row[field])) / 4));
+    chart.setAttribute("aria-label", "两组逐日" + metric.selectedOptions[0].text + "，浅绿色区间对应累计统计的岛日");
+    render();
+  }
   function plot(day, from) {
     const w = chart.clientWidth, h = chart.clientHeight, scale = window.devicePixelRatio || 1;
     chart.width = w * scale;
@@ -97,27 +117,29 @@ if (data) {
       c.strokeStyle = c.fillStyle = css.getPropertyValue(i ? "--seek" : "--hunt");
       c.lineWidth = 2; c.lineJoin = "round"; c.setLineDash(i ? [] : [6, 4]);
       c.beginPath();
-      series[i].forEach(([count], d) => c.lineTo(x(d), y(count)));
+      series[i].forEach((row, d) => c.lineTo(x(d), y(row[field])));
       c.stroke();
-      c.beginPath(); c.arc(x(day), y(series[i][day][0]), i ? 5 : 3, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(x(day), y(series[i][day][field]), i ? 5 : 3, 0, Math.PI * 2); c.fill();
     }
   }
   function render() {
     const day = +slider.value, from = Math.max(0, day - 120);
     $("output").textContent = `第 ${day} 天`;
     $("#today").textContent = day ? `第 ${day} 天存量` : "初始存量";
+    const today = series.map(rows => rows[day]);
     const totals = series.map(rows => {
-      const [foxes, rabbits] = rows[day], sum = [foxes, rabbits, 0, 0, 0, 0, 0, 0];
+      const sum = Array(8).fill(0);
       for (let d = from + 1; d <= day; d++) {
         for (let i = 2; i < sum.length; i++) sum[i] += rows[d][i];
       }
       sum.push(sum[2] + sum[5] + sum[6] + sum[7]);
       return sum;
     });
-    const row = (name, i) => `<tr><th scope="row">${name}</th><td>${totals[0][i]}</td><td>${totals[1][i]}</td></tr>`;
+    const row = (name, i, values = totals) => `<tr><th scope="row">${name}</th><td>${values[0][i]}</td><td>${values[1][i]}</td></tr>`;
     const group = text => `<tr class="group"><th colspan="3">${text}</th></tr>`;
     const period = day > 1 ? `第 ${from + 1} 至 ${day} 天` : day ? "第 1 天" : "尚未结算";
-    $("tbody").innerHTML = row("狐狸（只）", 0) + row("野兔（只）", 1)
+    $("#hunting").innerHTML = row("尝试（次）", 9, today) + row("捕获野兔（只）", 10, today) + row("捕获田鼠（只）", 11, today);
+    $("#population").innerHTML = row("狐狸（只）", 0, today) + row("野兔（只）", 1, today) + row("田鼠（只）", 8, today)
       + group(period + " · 狐群增减（只）")
       + row("出生", 2) + row("达到寿命上限", 3) + row("能量耗尽", 4)
       + group("同期繁殖尝试（次）") + row("总尝试数", 8)
@@ -127,19 +149,19 @@ if (data) {
   function jump(d) { slider.value = d; render(); }
   function load(first = false) {
     series = groups.map(key => data.islands[select.selectedIndex][key]);
-    step = Math.max(1, Math.ceil(Math.max(...series.flat().map(row => row[0])) / 4));
     const lost = series.map(rows => rows.findIndex(row => !row[0]));
     groups.forEach((key, i) => {
       const button = $("#" + key), d = lost[i] < 0 ? end : lost[i];
-      button.textContent = names[i] + (lost[i] < 0 ? ` · 第 ${end} 天仍存续` : ` · 第 ${d} 天灭绝`) + " ↗";
+      button.textContent = names[i] + (lost[i] < 0 ? ` · 第 ${end} 天仍有狐狸` : ` · 第 ${d} 天狐群灭绝`) + " ↗";
       button.title = `跳到第 ${d} 天`;
       button.onclick = () => jump(d);
     });
     if (first) slider.value = lost[0] >= 0 ? lost[0] : end;
-    render();
+    setMetric();
   }
   chart.onclick = e => jump(Math.round((e.offsetX - left) / (chart.clientWidth - left - right) * end));
   select.onchange = () => load();
+  metric.onchange = setMetric;
   slider.oninput = window.onresize = render;
   load(true);
 }

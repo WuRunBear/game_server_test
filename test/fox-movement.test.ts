@@ -27,7 +27,7 @@ function fork({ seek = true, age = 11, energy = 86, nutrients = 8, far = false, 
 
 test("fed adults see the same morning ages and pay for one contested step towards each other", () => {
   const { events, foxes } = fork();
-  assert.deepEqual(events, { kills: 0, foxBirths: 0, foxDeaths: 0, foxMoves: 1 });
+  assert.deepEqual(events, { kills: 0, voleKills: 0, foxBirths: 0, foxDeaths: 0, foxMoves: 1 });
   assert.deepEqual(foxes, [
     { id: 1, age: 16, energy: 76, cell: 12, nutrients: 8 },
     { id: 2, age: 12, energy: 78, cell: 13, nutrients: 8 },
