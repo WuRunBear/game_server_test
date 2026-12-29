@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>世界演化观察台 · 演化轨迹回放</title>
 <style>
   :root {
@@ -529,6 +530,28 @@
   .res-val b { color: #e6edf7; font-weight: 700; }
   .res-dep { color: #7f92b3; }
   .res-dep.has { color: #fca5a5; font-weight: 600; }
+  .eco-row {
+    display: grid;
+    grid-template-columns: 56px minmax(48px, 1fr) auto;
+    align-items: center;
+    gap: 3px 8px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(34, 48, 77, 0.45);
+  }
+  .eco-row:last-child { border-bottom: none; }
+  .eco-name { font-size: 12.5px; color: #dbe6f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .eco-val { font-size: 11.5px; color: #8ea0bd; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .eco-val b { color: #e6edf7; font-weight: 700; }
+  .eco-counts {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    font-size: 10.5px;
+    color: #7f92b3;
+    font-variant-numeric: tabular-nums;
+  }
+  .eco-counts b { color: #cbd5e1; font-weight: 600; }
   .other-counts { display: flex; flex-wrap: wrap; gap: 5px 6px; }
   .count-chip {
     display: inline-flex;
@@ -555,6 +578,7 @@
     gap: 6px 12px;
   }
   .chart-title { margin: 0; font-size: 13px; font-weight: 700; color: #dbe6f7; }
+  .chart-hint { font-size: 10.5px; color: #6f83a6; white-space: nowrap; }
   .chart-wrap {
     position: relative;
     height: 220px;
@@ -648,6 +672,7 @@
     .chart-wrap { height: 200px; }
     .res-row { grid-template-columns: 68px minmax(40px, 1fr) auto; gap: 6px; }
     .res-kind { display: none; }
+    .eco-row { grid-template-columns: 48px minmax(36px, 1fr) auto; gap: 3px 6px; }
     .chart-legend-toggles { justify-content: flex-start; }
     .empty-state { margin-top: 24px; }
     .drop-card { padding: 28px 16px 24px; }
@@ -781,6 +806,10 @@
         <h3 class="sub-title">种群数量 <span class="sub-hint">总体与分区域</span></h3>
         <div id="pop-table"></div>
       </div>
+      <div class="sub-section hidden" id="ecology-section">
+        <h3 class="sub-title">生态与植被 <span class="sub-hint">植被 / 承载上限 · 累计饥饿死亡 / 抑制出生</span></h3>
+        <div id="ecology-list"></div>
+      </div>
       <div class="sub-section">
         <h3 class="sub-title">资源存量 <span class="sub-hint">剩余单位 / 节点总数 · 耗尽节点</span></h3>
         <div id="resource-list"></div>
@@ -825,6 +854,16 @@
       <div class="chart-wrap" id="res-wrap">
         <canvas id="res-canvas" class="chart-canvas" aria-label="累计死亡与资源存量折线图"></canvas>
         <div id="res-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+    <div class="chart-block hidden" id="eco-block">
+      <div class="chart-head">
+        <h3 class="chart-title">植被与生态承载</h3>
+        <div class="legend-row" id="eco-legend"></div>
+      </div>
+      <div class="chart-wrap" id="eco-wrap">
+        <canvas id="eco-canvas" class="chart-canvas" aria-label="植被与生态承载折线图"></canvas>
+        <div id="eco-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
   </section>
@@ -925,6 +964,8 @@
     tree: "#4ade80", stone: "#cbd5e1", driftwood: "#d6a56b",
     berry_bush: "#f472b6", iron_rock: "#93c5fd", herb: "#bef264"
   };
+  var ECO_SPACE_COLORS = { default: "#4ade80", islet: "#38bdf8" };
+  var ECO_FALLBACK_COLORS = ["#fbbf24", "#c084fc", "#f472b6", "#2dd4bf"];
 
   var KIND_LEGEND = [
     { kind: "player", label: "玩家" },
@@ -991,6 +1032,8 @@
     statsSub: byId("stats-sub"),
     statCards: byId("stat-cards"),
     popTable: byId("pop-table"),
+    ecologySection: byId("ecology-section"),
+    ecologyList: byId("ecology-list"),
     resourceList: byId("resource-list"),
     otherCounts: byId("other-counts"),
     bandLegend: byId("band-legend"),
@@ -1004,7 +1047,12 @@
     resToggles: byId("res-toggles"),
     resWrap: byId("res-wrap"),
     resCanvas: byId("res-canvas"),
-    resTip: byId("res-tooltip")
+    resTip: byId("res-tooltip"),
+    ecoBlock: byId("eco-block"),
+    ecoLegend: byId("eco-legend"),
+    ecoWrap: byId("eco-wrap"),
+    ecoCanvas: byId("eco-canvas"),
+    ecoTip: byId("eco-tooltip")
   };
 
   var state = {
@@ -1018,7 +1066,7 @@
     chart2: {},
     hoverEntityId: null,
     drag: null,
-    chartHover: { pop: null, res: null, band: null },
+    chartHover: { pop: null, res: null, band: null, eco: null },
     mapRenderList: [],
     playTimer: null,
     status: null,
@@ -1038,7 +1086,7 @@
     statusKind: "",
     statusText: "离线"
   };
-  var chartGeom = { pop: null, res: null };
+  var chartGeom = { pop: null, res: null, eco: null };
   var bandGeom = null;
 
   // =====================================================================
@@ -1281,6 +1329,35 @@
     };
   }
 
+  function normalizeEcology(raw) {
+    if (!isPlainObject(raw)) return null;
+    var keys = Object.keys(raw);
+    if (keys.length === 0) return null;
+    var out = {};
+    var any = false;
+    for (var i = 0; i < keys.length; i += 1) {
+      var key = keys[i];
+      var entry = raw[key];
+      if (!isPlainObject(entry)) continue;
+      var vegRaw = finiteOrNull(entry.vegetation);
+      if (vegRaw === null) continue;
+      var capacityRaw = finiteOrNull(entry.capacity);
+      var capacity = capacityRaw !== null && capacityRaw > 0 ? capacityRaw : null;
+      var vegetation = Math.max(0, vegRaw);
+      if (capacity !== null) vegetation = Math.min(capacity, vegetation);
+      var starveRaw = finiteOrNull(entry.starvationDeaths);
+      var suppressedRaw = finiteOrNull(entry.birthsSuppressed);
+      out[key] = {
+        vegetation: vegetation,
+        capacity: capacity,
+        starvationDeaths: starveRaw !== null ? Math.max(0, Math.floor(starveRaw)) : 0,
+        birthsSuppressed: suppressedRaw !== null ? Math.max(0, Math.floor(suppressedRaw)) : 0
+      };
+      any = true;
+    }
+    return any ? out : null;
+  }
+
   function normalizeSample(raw, order, meta, line) {
     var sIdxRaw = finiteOrNull(raw.sampleIndex);
     var tickRaw = finiteOrNull(raw.tick);
@@ -1305,6 +1382,7 @@
       }
     }
     var resources = normalizeResources(raw.resources, entities, counts);
+    var ecology = normalizeEcology(raw.ecology);
     var aliveRaw = finiteOrNull(raw.playersAlive);
     var playersAlive = aliveRaw !== null ? Math.max(0, aliveRaw)
       : (finiteOrNull(counts.player) !== null ? finiteOrNull(counts.player) : countEntities(entities, "player"));
@@ -1324,6 +1402,7 @@
       counts: counts,
       countsBySpace: countsBySpace,
       resources: resources,
+      ecology: ecology,
       entityTotal: entityTotal,
       msPerTick: finiteOrNull(raw.msPerTick),
       entities: entities
@@ -1566,10 +1645,20 @@
 
     var seriesData = {
       rabbit: [], boar: [], wolf: [], players: [],
-      deaths: [], remaining: [], depleted: [], res: {}
+      deaths: [], remaining: [], depleted: [], res: {}, ecology: {}
     };
     resourceKeys.forEach(function (k) { seriesData.res[k] = []; });
     var resourcePeaks = {};
+    var ecologySpaces = [];
+    var ecologySeries = {};
+    samples.forEach(function (s) {
+      if (!s.ecology) return;
+      Object.keys(s.ecology).forEach(function (key) {
+        if (Object.prototype.hasOwnProperty.call(ecologySeries, key)) return;
+        ecologySpaces.push(key);
+        ecologySeries[key] = { vegetation: [], capacity: [], starvationDeaths: [], birthsSuppressed: [] };
+      });
+    });
     samples.forEach(function (s) {
       seriesData.rabbit.push(countKindOverall(s, "rabbit"));
       seriesData.boar.push(countKindOverall(s, "boar"));
@@ -1589,8 +1678,23 @@
       resourceKeys.forEach(function (k) {
         seriesData.res[k].push(s.resources[k] ? s.resources[k].remaining : 0);
       });
+      ecologySpaces.forEach(function (key) {
+        var bucket = ecologySeries[key];
+        var entry = s.ecology && s.ecology[key] ? s.ecology[key] : null;
+        bucket.vegetation.push(entry ? entry.vegetation : null);
+        bucket.capacity.push(entry ? entry.capacity : null);
+        bucket.starvationDeaths.push(entry ? entry.starvationDeaths : null);
+        bucket.birthsSuppressed.push(entry ? entry.birthsSuppressed : null);
+      });
     });
-    return { resourceKeys: resourceKeys, resourcePeaks: resourcePeaks, seriesData: seriesData };
+    seriesData.ecology = ecologySeries;
+    return {
+      resourceKeys: resourceKeys,
+      resourcePeaks: resourcePeaks,
+      seriesData: seriesData,
+      ecologySpaces: ecologySpaces,
+      hasEcology: ecologySpaces.length > 0
+    };
   }
 
   function applyTrace(parsed, sourceName) {
@@ -1610,6 +1714,8 @@
       resourceKeys: derived.resourceKeys,
       resourcePeaks: derived.resourcePeaks,
       seriesData: derived.seriesData,
+      ecologySpaces: derived.ecologySpaces,
+      hasEcology: derived.hasEcology,
       sourceName: sourceName || "—",
       ignored: parsed.ignored || 0
     };
@@ -1619,9 +1725,11 @@
     state.views = {};
     state.hoverEntityId = null;
     state.drag = null;
-    state.chartHover = { pop: null, res: null, band: null };
+    state.chartHover = { pop: null, res: null, band: null, eco: null };
     state.chart2 = {};
     chart2SeriesList(derived.resourceKeys).forEach(function (s) { state.chart2[s.id] = s.defaultOn; });
+    renderEcoLegend();
+    setEcologyUiVisible(derived.hasEcology);
     hideAllTooltips();
 
     renderMetaChips();
@@ -1653,12 +1761,21 @@
     var derived = computeSeriesData(trace.samples);
     var keysChanged = derived.resourceKeys.length !== trace.resourceKeys.length ||
       derived.resourceKeys.some(function (key, idx) { return trace.resourceKeys[idx] !== key; });
+    var ecologyChanged = derived.hasEcology !== trace.hasEcology ||
+      derived.ecologySpaces.length !== trace.ecologySpaces.length ||
+      derived.ecologySpaces.some(function (key, idx) { return trace.ecologySpaces[idx] !== key; });
     trace.resourceKeys = derived.resourceKeys;
     trace.resourcePeaks = derived.resourcePeaks;
     trace.seriesData = derived.seriesData;
+    trace.ecologySpaces = derived.ecologySpaces;
+    trace.hasEcology = derived.hasEcology;
     chart2SeriesList(derived.resourceKeys).forEach(function (s) {
       if (!Object.prototype.hasOwnProperty.call(state.chart2, s.id)) state.chart2[s.id] = s.defaultOn;
     });
+    if (ecologyChanged) {
+      setEcologyUiVisible(derived.hasEcology);
+      renderEcoLegend();
+    }
     renderMetaChips();
     if (keysChanged) renderResToggles();
     var n = trace.samples.length;
@@ -1666,6 +1783,7 @@
     var maxIdx = Math.max(0, n - 1);
     if (state.chartHover.pop !== null && state.chartHover.pop > maxIdx) state.chartHover.pop = null;
     if (state.chartHover.res !== null && state.chartHover.res > maxIdx) state.chartHover.res = null;
+    if (state.chartHover.eco !== null && state.chartHover.eco > maxIdx) state.chartHover.eco = null;
     if (state.chartHover.band !== null && state.chartHover.band > maxIdx) state.chartHover.band = null;
     if (wasAtLatest) clearMapHover();
     renderAll();
@@ -1746,7 +1864,9 @@
     state.index = 0;
     state.hoverEntityId = null;
     state.drag = null;
-    state.chartHover = { pop: null, res: null, band: null };
+    state.chartHover = { pop: null, res: null, band: null, eco: null };
+    chartGeom.eco = null;
+    setEcologyUiVisible(false);
     hideAllTooltips();
     dom.dashboard.classList.add("hidden");
     dom.emptyState.classList.remove("hidden");
@@ -2187,6 +2307,34 @@
     sw.style.background = color;
     chip.append(sw, document.createTextNode(label));
     return chip;
+  }
+  function ecoColorFor(key) {
+    if (Object.prototype.hasOwnProperty.call(ECO_SPACE_COLORS, key)) return ECO_SPACE_COLORS[key];
+    var spaces = state.trace && state.trace.ecologySpaces ? state.trace.ecologySpaces : [];
+    var idx = spaces.indexOf(key);
+    var seed = idx >= 0 ? idx : key.length;
+    return ECO_FALLBACK_COLORS[seed % ECO_FALLBACK_COLORS.length];
+  }
+  function ecoSpaceLabel(key) {
+    var spaces = state.trace && state.trace.spaces ? state.trace.spaces : null;
+    if (spaces && Object.prototype.hasOwnProperty.call(spaces, key) && spaces[key].name) {
+      return spaces[key].name;
+    }
+    return labelOf(REGION_LABELS, key);
+  }
+  function renderEcoLegend() {
+    if (!dom.ecoLegend) return;
+    clear(dom.ecoLegend);
+    if (!state.trace || !state.trace.hasEcology) return;
+    state.trace.ecologySpaces.forEach(function (key) {
+      dom.ecoLegend.append(legendChip(ecoColorFor(key), ecoSpaceLabel(key) + " 植被"));
+    });
+    dom.ecoLegend.append(el("span", "chart-hint", "实线 = 植被 · 虚线 = 承载上限"));
+  }
+  function setEcologyUiVisible(visible) {
+    if (dom.ecoBlock) dom.ecoBlock.classList.toggle("hidden", !visible);
+    if (dom.ecologySection) dom.ecologySection.classList.toggle("hidden", !visible);
+    if (!visible && dom.ecoLegend) clear(dom.ecoLegend);
   }
   function buildBandLegend() {
     clear(dom.bandLegend);
@@ -2708,6 +2856,7 @@
     hideTipEl(dom.bandTip);
     hideTipEl(dom.popTip);
     hideTipEl(dom.resTip);
+    hideTipEl(dom.ecoTip);
   }
   function hideMapTooltip() { hideTipEl(dom.mapTooltip); }
   function clearMapHover() {
@@ -2881,6 +3030,53 @@
   // =====================================================================
   // Statistics panel
   // =====================================================================
+  function renderEcologyStats(sample) {
+    if (!dom.ecologyList) return;
+    clear(dom.ecologyList);
+    var ecology = sample ? sample.ecology : null;
+    if (!ecology) {
+      dom.ecologyList.append(el("div", "placeholder", "当前采样无生态数据"));
+      return;
+    }
+    var keys = state.trace.ecologySpaces.slice();
+    Object.keys(ecology).forEach(function (key) {
+      if (keys.indexOf(key) === -1) keys.push(key);
+    });
+    var shown = 0;
+    keys.forEach(function (key) {
+      var entry = ecology[key];
+      if (!entry) return;
+      shown += 1;
+      var row = el("div", "eco-row");
+      var name = el("div", "eco-name", ecoSpaceLabel(key));
+      var ratio = entry.capacity !== null && entry.capacity > 0
+        ? clamp(entry.vegetation / entry.capacity, 0, 1)
+        : 0;
+      var bar = el("div", "res-bar");
+      var fill = el("div", "res-bar-fill" + (ratio < 0.15 ? " bad" : (ratio < 0.3 ? " warn" : "")));
+      fill.style.width = Math.round(ratio * 100) + "%";
+      bar.append(fill);
+      var val = el("div", "eco-val");
+      val.append(el("b", "", fmtValue(entry.vegetation)));
+      val.append(document.createTextNode(" / " + (entry.capacity === null ? "—" : fmtValue(entry.capacity))));
+      if (entry.capacity !== null && entry.capacity > 0) {
+        val.append(document.createTextNode(" (" + Math.round(ratio * 100) + "%)"));
+      }
+      var counters = el("div", "eco-counts");
+      var starve = el("span");
+      starve.append(document.createTextNode("饥饿死亡 "), el("b", "", fmtValue(entry.starvationDeaths)));
+      var suppressed = el("span");
+      suppressed.append(document.createTextNode("抑制出生 "), el("b", "", fmtValue(entry.birthsSuppressed)));
+      counters.append(starve, suppressed);
+      row.append(name, bar, val, counters);
+      row.title = ecoSpaceLabel(key) + " · 植被 " + fmtValue(entry.vegetation) + " / 承载 " +
+        (entry.capacity === null ? "—" : fmtValue(entry.capacity)) + " · 累计饥饿死亡 " +
+        fmtValue(entry.starvationDeaths) + " · 累计抑制出生 " + fmtValue(entry.birthsSuppressed);
+      dom.ecologyList.append(row);
+    });
+    if (shown === 0) dom.ecologyList.append(el("div", "placeholder", "当前采样无有效生态数据"));
+  }
+
   function renderStats() {
     if (!state.trace) return;
     var sample = currentSample();
@@ -2934,6 +3130,8 @@
     });
     table.append(thead, tbody);
     dom.popTable.replaceChildren(table);
+
+    if (state.trace.hasEcology) renderEcologyStats(sample);
 
     // Resources
     clear(dom.resourceList);
@@ -3049,6 +3247,19 @@
         return { id: s.id, label: s.label, color: s.color, values: state.trace.seriesData[s.id] || [] };
       });
     }
+    if (chartKey === "eco") {
+      if (!state.trace.hasEcology) return [];
+      var ecoOut = [];
+      state.trace.ecologySpaces.forEach(function (key) {
+        var data = state.trace.seriesData.ecology[key];
+        if (!data) return;
+        var color = ecoColorFor(key);
+        var name = ecoSpaceLabel(key);
+        ecoOut.push({ id: "eco:" + key, label: name + " 植被", color: color, values: data.vegetation });
+        ecoOut.push({ id: "cap:" + key, label: name + " 承载上限", color: color, values: data.capacity, dashed: true });
+      });
+      return ecoOut;
+    }
     var out = [];
     chart2Series().forEach(function (s) {
       if (state.chart2[s.id] !== true) return;
@@ -3056,10 +3267,22 @@
     });
     return out;
   }
+  function chartTarget(chartKey) {
+    if (chartKey === "pop") return { canvas: dom.popCanvas, wrap: dom.popWrap, tip: dom.popTip };
+    if (chartKey === "res") return { canvas: dom.resCanvas, wrap: dom.resWrap, tip: dom.resTip };
+    return { canvas: dom.ecoCanvas, wrap: dom.ecoWrap, tip: dom.ecoTip };
+  }
   function drawChart(chartKey) {
-    var canvas = chartKey === "pop" ? dom.popCanvas : dom.resCanvas;
+    if (!state.trace) return;
+    if (chartKey === "eco" && !state.trace.hasEcology) {
+      chartGeom[chartKey] = null;
+      return;
+    }
+    var target = chartTarget(chartKey);
+    var canvas = target.canvas;
+    if (!canvas) return;
     var sized = ensureCanvasSize(canvas);
-    if (!sized || !state.trace) return;
+    if (!sized) return;
     var ctx = sized.ctx, w = sized.w, h = sized.h;
     ctx.clearRect(0, 0, w, h);
     var m = CHART_MARGIN;
@@ -3073,7 +3296,7 @@
     active.forEach(function (s) {
       for (var i = 0; i < n; i += 1) {
         var v = s.values[i];
-        if (Number.isFinite(v) && v > maxVal) maxVal = v;
+        if (typeof v === "number" && Number.isFinite(v) && v > maxVal) maxVal = v;
       }
     });
     var yMax = active.length ? niceMax(maxVal) : 1;
@@ -3123,36 +3346,50 @@
     var showPoints = n <= 80;
     active.forEach(function (s) {
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = s.dashed ? 1.4 : 2;
+      ctx.setLineDash(s.dashed ? [5, 4] : []);
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       ctx.beginPath();
+      var started = false;
       for (var i = 0; i < n; i += 1) {
-        var x = xAt(i), y = yAt(s.values[i] || 0);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        var v = s.values[i];
+        if (typeof v !== "number" || !Number.isFinite(v)) { started = false; continue; }
+        var x = xAt(i), y = yAt(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       }
       ctx.stroke();
+      ctx.setLineDash([]);
+      if (s.dashed) return;
       ctx.fillStyle = s.color;
       if (showPoints) {
         for (var p = 0; p < n; p += 1) {
           if (p === state.index) continue;
+          var pv = s.values[p];
+          if (typeof pv !== "number" || !Number.isFinite(pv)) continue;
           ctx.beginPath();
-          ctx.arc(xAt(p), yAt(s.values[p] || 0), 2.1, 0, Math.PI * 2);
+          ctx.arc(xAt(p), yAt(pv), 2.1, 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (hoverIdx !== null && hoverIdx !== state.index && hoverIdx >= 0 && hoverIdx < n) {
-        ctx.beginPath();
-        ctx.arc(xAt(hoverIdx), yAt(s.values[hoverIdx] || 0), 2.6, 0, Math.PI * 2);
-        ctx.fill();
+        var hv = s.values[hoverIdx];
+        if (typeof hv === "number" && Number.isFinite(hv)) {
+          ctx.beginPath();
+          ctx.arc(xAt(hoverIdx), yAt(hv), 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       // Selected sample point
-      ctx.beginPath();
-      ctx.arc(selX, yAt(s.values[state.index] || 0), 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = s.color;
-      ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = "#07101f";
-      ctx.stroke();
+      var sv = s.values[state.index];
+      if (typeof sv === "number" && Number.isFinite(sv)) {
+        ctx.beginPath();
+        ctx.arc(selX, yAt(sv), 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = s.color;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = "#07101f";
+        ctx.stroke();
+      }
     });
     if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
       var hx = xAt(hoverIdx);
@@ -3163,8 +3400,11 @@
       ctx.lineTo(hx, m.t + plotH);
       ctx.stroke();
       active.forEach(function (s) {
+        if (s.dashed) return;
+        var hv = s.values[hoverIdx];
+        if (typeof hv !== "number" || !Number.isFinite(hv)) return;
         ctx.beginPath();
-        ctx.arc(hx, yAt(s.values[hoverIdx] || 0), 3.2, 0, Math.PI * 2);
+        ctx.arc(hx, yAt(hv), 3.2, 0, Math.PI * 2);
         ctx.fillStyle = s.color;
         ctx.fill();
         ctx.lineWidth = 1.4;
@@ -3247,23 +3487,62 @@
     if (!state.trace) return;
     var sample = state.trace.samples[idx];
     if (!sample) return;
-    var wrap = chartKey === "pop" ? dom.popWrap : dom.resWrap;
-    var tip = chartKey === "pop" ? dom.popTip : dom.resTip;
+    var target = chartTarget(chartKey);
+    var wrap = target.wrap;
+    var tip = target.tip;
     clear(tip);
     var title = el("div", "tip-title");
     title.append(el("span", "", "采样 #" + sample.sampleIndex), el("span", "tip-sub", "tick " + sample.tick + " · 第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)));
     tip.append(title);
-    var rows = activeSeriesFor(chartKey);
-    if (rows.length === 0) tip.append(el("div", "tip-empty", "未选择数据系列"));
-    rows.forEach(function (s) {
-      var row = el("div", "tip-row");
-      var left = el("span", "tip-left");
-      var dot = el("span", "tip-dot");
-      dot.style.background = s.color;
-      left.append(dot, document.createTextNode(s.label));
-      row.append(left, el("span", "tip-val", fmtValue(s.values[idx] === undefined ? 0 : s.values[idx])));
-      tip.append(row);
-    });
+    if (chartKey === "eco") {
+      var ecology = sample.ecology;
+      if (!ecology) {
+        tip.append(el("div", "tip-empty", "该采样无生态数据"));
+      } else {
+        var keys = state.trace.ecologySpaces.slice();
+        Object.keys(ecology).forEach(function (key) {
+          if (keys.indexOf(key) === -1) keys.push(key);
+        });
+        var shown = 0;
+        keys.forEach(function (key) {
+          var entry = ecology[key];
+          if (!entry) return;
+          shown += 1;
+          var color = ecoColorFor(key);
+          var row = el("div", "tip-row");
+          var left = el("span", "tip-left");
+          var dot = el("span", "tip-dot");
+          dot.style.background = color;
+          left.append(dot, document.createTextNode(ecoSpaceLabel(key) + " 植被"));
+          var capText = entry.capacity === null ? "—" : fmtValue(entry.capacity);
+          var pct = entry.capacity !== null && entry.capacity > 0
+            ? " (" + Math.round(clamp(entry.vegetation / entry.capacity, 0, 1) * 100) + "%)"
+            : "";
+          row.append(left, el("span", "tip-val", fmtValue(entry.vegetation) + " / " + capText + pct));
+          tip.append(row);
+          var row2 = el("div", "tip-row");
+          var left2 = el("span", "tip-left");
+          var dot2 = el("span", "tip-dot");
+          dot2.style.background = "transparent";
+          left2.append(dot2, document.createTextNode(ecoSpaceLabel(key) + " 饥饿死亡 / 抑制出生"));
+          row2.append(left2, el("span", "tip-val", fmtValue(entry.starvationDeaths) + " / " + fmtValue(entry.birthsSuppressed)));
+          tip.append(row2);
+        });
+        if (shown === 0) tip.append(el("div", "tip-empty", "该采样无有效生态数据"));
+      }
+    } else {
+      var rows = activeSeriesFor(chartKey);
+      if (rows.length === 0) tip.append(el("div", "tip-empty", "未选择数据系列"));
+      rows.forEach(function (s) {
+        var row = el("div", "tip-row");
+        var left = el("span", "tip-left");
+        var dot = el("span", "tip-dot");
+        dot.style.background = s.color;
+        left.append(dot, document.createTextNode(s.label));
+        row.append(left, el("span", "tip-val", fmtValue(s.values[idx] === undefined ? 0 : s.values[idx])));
+        tip.append(row);
+      });
+    }
     tip.classList.remove("hidden");
     var wr = wrap.getBoundingClientRect();
     positionTipRelative(wrap, tip, clientX - wr.left, clientY - wr.top);
@@ -3309,7 +3588,7 @@
     canvas.addEventListener("pointerleave", function () {
       if (!state.trace) return;
       state.chartHover[chartKey] = null;
-      hideTipEl(chartKey === "pop" ? dom.popTip : dom.resTip);
+      hideTipEl(chartTarget(chartKey).tip);
       drawChart(chartKey);
     });
     canvas.addEventListener("click", function (ev) {
@@ -3353,6 +3632,7 @@
     drawBand();
     drawChart("pop");
     drawChart("res");
+    drawChart("eco");
   }
   function renderCanvases() {
     if (!state.trace) return;
@@ -3360,6 +3640,7 @@
     drawBand();
     drawChart("pop");
     drawChart("res");
+    drawChart("eco");
   }
 
   // =====================================================================
@@ -3485,6 +3766,7 @@
 
     bindChartEvents(dom.popCanvas, "pop");
     bindChartEvents(dom.resCanvas, "res");
+    bindChartEvents(dom.ecoCanvas, "eco");
     bindBandEvents();
     window.addEventListener("keydown", onKeyDown);
 
@@ -3497,6 +3779,8 @@
       roPop.observe(dom.popWrap);
       var roRes = new ResizeObserver(function () { if (state.trace) drawChart("res"); });
       roRes.observe(dom.resWrap);
+      var roEco = new ResizeObserver(function () { if (state.trace) drawChart("eco"); });
+      if (dom.ecoWrap) roEco.observe(dom.ecoWrap);
     }
     window.addEventListener("resize", renderCanvases);
   }

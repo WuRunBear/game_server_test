@@ -8,13 +8,19 @@ import {
   TRACE_VERSION,
   parseArgs,
   runEvolutionSim,
+  traceEcologyFromRaw,
   usage,
   type Options,
   type TraceEntity,
   type TraceMeta,
   type TraceSample,
 } from "../scripts/world-evolution-sim.js";
-import { SPACE_IDS, buildMapPayload } from "../games/survival/index.js";
+import {
+  SPACE_IDS,
+  buildMapPayload,
+  ecologyCapacity,
+  ecologyInitialVegetation,
+} from "../games/survival/index.js";
 
 const RESOURCE_KINDS = [
   "tree",
@@ -240,6 +246,7 @@ describe("evolution trace recording", () => {
       }
 
       expect(Object.keys(sample.countsBySpace).sort()).toEqual([...SPACE_IDS].sort());
+      expect(Object.keys(sample.ecology ?? {}).sort()).toEqual([...SPACE_IDS].sort());
       const summedCounts: Record<string, number> = {};
       let spaceEntityTotal = 0;
       for (const space of SPACE_IDS) {
@@ -315,6 +322,100 @@ describe("evolution trace recording", () => {
     expect(result.summary.samples).toBe(11);
     expect(result.summary.daysMetrics).toHaveLength(1);
     expect(result.summary.totalEntities).toBeGreaterThan(0);
+  });
+
+  it("records ecology for every sample and space across a short multi-day run", () => {
+    const dir = makeTempDir();
+    const tracePath = join(dir, "ecology.jsonl");
+    const result = runEvolutionSim({
+      days: 2,
+      players: 2,
+      recordPath: tracePath,
+      sampleEvery: 600,
+    });
+    const raw = readFileSync(tracePath, "utf8");
+    const parsed = raw
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as TraceMeta | TraceSample);
+    const samples = parsed.slice(1) as TraceSample[];
+    expect(samples).toHaveLength(5);
+    expect(result.samples).toBe(5);
+
+    const previousStarvation: Record<string, number> = {};
+    const previousSuppressed: Record<string, number> = {};
+    for (const space of SPACE_IDS) {
+      previousStarvation[space] = 0;
+      previousSuppressed[space] = 0;
+    }
+
+    for (const sample of samples) {
+      expect(sample.ecology).toBeDefined();
+      const ecology = sample.ecology!;
+      expect(Object.keys(ecology).sort()).toEqual([...SPACE_IDS].sort());
+      for (const space of SPACE_IDS) {
+        const state = ecology[space]!;
+        expect(state.capacity).toBe(ecologyCapacity(space));
+        expect(state.capacity).toBeGreaterThan(0);
+        expect(typeof state.vegetation).toBe("number");
+        expect(Number.isFinite(state.vegetation)).toBe(true);
+        expect(state.vegetation).toBeGreaterThanOrEqual(0);
+        expect(state.vegetation).toBeLessThanOrEqual(state.capacity);
+        expect(state.vegetation).toBe(roundTo(state.vegetation, 3));
+        expect(Number.isInteger(state.starvationDeaths)).toBe(true);
+        expect(state.starvationDeaths).toBeGreaterThanOrEqual(0);
+        expect(state.starvationDeaths).toBeGreaterThanOrEqual(previousStarvation[space]!);
+        expect(Number.isInteger(state.birthsSuppressed)).toBe(true);
+        expect(state.birthsSuppressed).toBeGreaterThanOrEqual(0);
+        expect(state.birthsSuppressed).toBeGreaterThanOrEqual(previousSuppressed[space]!);
+        previousStarvation[space] = state.starvationDeaths;
+        previousSuppressed[space] = state.birthsSuppressed;
+      }
+    }
+
+    const first = samples[0]!;
+    for (const space of SPACE_IDS) {
+      expect(first.ecology![space]).toEqual({
+        vegetation: ecologyInitialVegetation(space),
+        capacity: ecologyCapacity(space),
+        starvationDeaths: 0,
+        birthsSuppressed: 0,
+      });
+    }
+  });
+
+  it("normalizes malformed or missing Ecology component data deterministically", () => {
+    const fromMissing = traceEcologyFromRaw(undefined);
+    expect(Object.keys(fromMissing).sort()).toEqual([...SPACE_IDS].sort());
+    for (const space of SPACE_IDS) {
+      expect(fromMissing[space]).toEqual({
+        vegetation: ecologyInitialVegetation(space),
+        capacity: ecologyCapacity(space),
+        starvationDeaths: 0,
+        birthsSuppressed: 0,
+      });
+    }
+
+    const malformed = traceEcologyFromRaw({
+      spaces: {
+        default: { vegetation: 9999, starvationDeaths: -4, birthsSuppressed: 2.9 },
+        islet: { vegetation: -5, starvationDeaths: 3, birthsSuppressed: "bad" },
+      },
+    });
+    expect(malformed.default).toEqual({
+      vegetation: ecologyCapacity("default"),
+      capacity: ecologyCapacity("default"),
+      starvationDeaths: 0,
+      birthsSuppressed: 2,
+    });
+    expect(malformed.islet).toEqual({
+      vegetation: 0,
+      capacity: ecologyCapacity("islet"),
+      starvationDeaths: 3,
+      birthsSuppressed: 0,
+    });
+    expect(traceEcologyFromRaw("not-an-object")).toEqual(fromMissing);
+    expect(traceEcologyFromRaw(null)).toEqual(fromMissing);
   });
 
   it("omits trace fields and writes no trace when --record is absent", () => {

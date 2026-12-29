@@ -34,6 +34,7 @@ import {
   Campfire,
   Crop,
   Dead,
+  Ecology,
   Health,
   HuntCycle,
   ResourceNode,
@@ -45,7 +46,9 @@ import {
   ISLET_SPACE,
   DEFAULT_SPACE,
   buildMapPayload,
+  ecologyCapacity,
   findIsletSpawnPoint,
+  normalizeEcology,
   survivalGame,
   type MapPayload,
   type SeasonName,
@@ -188,6 +191,17 @@ export interface TraceResourceSummary {
   depleted: number;
 }
 
+/** Vegetation pool, area-scaled capacity and cumulative ecology counters for one space. */
+export interface TraceSpaceEcology {
+  vegetation: number;
+  capacity: number;
+  starvationDeaths: number;
+  birthsSuppressed: number;
+}
+
+/** Per-space ecology state keyed by space id (`default`, `islet`). */
+export type TraceEcology = Record<string, TraceSpaceEcology>;
+
 export interface TraceEntity {
   id: number;
   kind: string;
@@ -214,6 +228,8 @@ export interface TraceSample {
   counts: Record<string, number>;
   countsBySpace: Record<string, Record<string, number>>;
   resources: Record<ResourceKindName, TraceResourceSummary>;
+  /** Optional additive field (schema v1); older traces may omit it. */
+  ecology?: TraceEcology;
   entityTotal: number;
   msPerTick: number;
   entities: TraceEntity[];
@@ -289,6 +305,29 @@ function roundTo(value: number, decimals: number): number {
 
 function isResourceKindName(kind: string): kind is ResourceKindName {
   return (RESOURCE_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * Normalize raw `Ecology` component data into a trace ecology snapshot for
+ * every known space. Malformed/missing input yields deterministic normalized
+ * defaults via `normalizeEcology` (fresh initial vegetation, zero counters).
+ */
+export function traceEcologyFromRaw(raw: unknown): TraceEcology {
+  const normalized = normalizeEcology(raw);
+  const out: TraceEcology = {};
+  for (const space of SPACE_IDS) {
+    const capacity = ecologyCapacity(space);
+    const state = normalized.spaces[space];
+    const vegetation =
+      state !== undefined && Number.isFinite(state.vegetation) ? state.vegetation : 0;
+    out[space] = {
+      vegetation: roundTo(Math.min(capacity, Math.max(0, vegetation)), 3),
+      capacity: roundTo(capacity, 3),
+      starvationDeaths: Math.max(0, Math.floor(state?.starvationDeaths ?? 0)),
+      birthsSuppressed: Math.max(0, Math.floor(state?.birthsSuppressed ?? 0)),
+    };
+  }
+  return out;
 }
 
 function emptyResources(): Record<ResourceKindName, TraceResourceSummary> {
@@ -390,6 +429,10 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
       const season = worldEid !== undefined ? world.getComponent(worldEid, Season) : undefined;
       const weather = worldEid !== undefined ? world.getComponent(worldEid, Weather) : undefined;
       const tide = worldEid !== undefined ? world.getComponent(worldEid, Tide) : undefined;
+      const ecology =
+        worldEid !== undefined
+          ? traceEcologyFromRaw(world.getComponent(worldEid, Ecology))
+          : undefined;
 
       const counts: Record<string, number> = {};
       const countsBySpace: Record<string, Record<string, number>> = {};
@@ -449,6 +492,7 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
         counts,
         countsBySpace,
         resources,
+        ...(ecology !== undefined ? { ecology } : {}),
         entityTotal: entities.length,
         msPerTick,
         entities,

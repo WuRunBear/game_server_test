@@ -13,7 +13,9 @@ terminated by `\n`):
 2. Every following line is a `sample` object: a point-in-time snapshot of the
    world's global state, counts, resource levels and all spatial entities.
 
-The current schema version is `1`.
+The current schema version is `1`. Version 1 is backward-compatible with
+traces recorded before the `ecology` sample field was added: `ecology` is
+additive and optional per sample, and older traces without it remain valid.
 
 ## Recording a trace
 
@@ -130,6 +132,10 @@ samples at ticks `0, 120, 240, ..., 1200`.
     "iron_rock": { "total": 10, "remaining": 20, "depleted": 0 },
     "herb": { "total": 16, "remaining": 32, "depleted": 0 }
   },
+  "ecology": {
+    "default": { "vegetation": 85, "capacity": 100, "starvationDeaths": 0, "birthsSuppressed": 0 },
+    "islet": { "vegetation": 85, "capacity": 100, "starvationDeaths": 0, "birthsSuppressed": 0 }
+  },
   "entityTotal": 164,
   "msPerTick": 0,
   "entities": [
@@ -158,6 +164,7 @@ samples at ticks `0, 120, 240, ..., 1200`.
 | `counts` | `{ [kind]: number }` | Live spatial entities grouped by entity `kind`, summed across all spaces. |
 | `countsBySpace` | `{ [space]: { [kind]: number } }` | Same counts grouped per space id in `SPACE_IDS` (`default`, `islet`); zero-count kinds are omitted. For every kind, the per-space counts sum to `counts[kind]`. |
 | `resources` | object | Always contains all six keys `tree`, `stone`, `driftwood`, `berry_bush`, `iron_rock`, `herb`; see below. |
+| `ecology` | object | Optional additive field: per-space ecology state keyed by space id (`default`, `islet`); see below. Always written by the current recorder; older traces may omit it. |
 | `entityTotal` | integer | Number of spatial entities in `entities` (equals the sum of `counts`). Global entities such as the `world` singleton are excluded. |
 | `msPerTick` | number | Wall-clock lab performance: elapsed milliseconds divided by ticks completed so far, rounded to 3 decimals (`0` at tick 0). Diagnostic only, not deterministic. |
 | `entities` | array | All live spatial entities (those with a transform), ascending by entity id. |
@@ -169,6 +176,30 @@ samples at ticks `0, 120, 240, ..., 1200`.
 | `total` | Number of entities of this resource kind. |
 | `remaining` | Sum of `ResourceNode.remaining` across those entities (`0` for depleted nodes). |
 | `depleted` | Number of nodes with `remaining <= 0`. |
+
+### `ecology` per space
+
+Every space id in `SPACE_IDS` is present (`default`, `islet`). Values are read
+from the persisted `Ecology` component on the world singleton and normalized
+with `normalizeEcology` / `ecologyCapacity` from `games/survival/ecology.ts`
+(so malformed or missing component data falls back to deterministic defaults
+rather than throwing). Capacity is scaled by each space's area via
+`ecologyCapacity(space)` (`ECOLOGY_CAPACITY_PER_AREA = 100`; at default world
+scale both `default` and `islet` resolve to `100`, and scaled runs scale
+capacity by area).
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `vegetation` | number | Current vegetation pool for the space, `0..capacity`, rounded to 3 decimals (rounded again to 3 decimals by the recorder). |
+| `capacity` | number | Vegetation capacity for the space from `ecologyCapacity(space)`, rounded to 3 decimals. |
+| `starvationDeaths` | integer | Cumulative herbivore starvation deaths in that space (monotonically non-decreasing over the run). |
+| `birthsSuppressed` | integer | Cumulative herbivore births/refills suppressed by scarcity in that space (monotonically non-decreasing over the run). |
+
+`ecology` is an additive optional field in schema version `1`; older traces
+without it are still valid and load in the observer (which hides the ecology
+stats/chart when no sample carries ecology data). Live-followed traces use the
+same per-sample normalization path, so ecology data appears as new samples
+arrive without changing the live-tail API.
 
 ### `entities` entries
 
@@ -226,7 +257,11 @@ drag-and-drop) consumes a trace file directly, with no build step:
    positions between consecutive samples using `tick`), show `hp`/`remaining`/
    `lit`/`ready` badges, and drive HUD charts from `counts`,
    `countsBySpace`, `resources`, `playersAlive`, `deaths`, `day`, `timeOfDay`,
-   `season`, `weather` and `tide`.
+   `season`, `weather` and `tide`. When present, optional `ecology` drives the
+   per-space vegetation / capacity chart (solid vegetation lines with dashed
+   capacity references) and the ecology stats section (vegetation percent and
+   cumulative starvation/suppressed counters); legacy traces without
+   `ecology` still load with those UI blocks hidden.
 4. Entity ids are stable across samples, so entities can be joined from sample
    to sample; destroyed entities simply disappear and newly spawned ones appear
    with new ids. Unknown optional fields should be ignored for forward
@@ -264,6 +299,9 @@ and advances the displayed sample when you are already at the latest sample.
 If you scrub back into history, your selected sample stays put (clamped) while
 new data accumulates. The live status indicator shows `● LIVE`, connection
 attempts, or a non-fatal fetch/parse error; the last loaded data stays visible.
+Live-followed samples pass through the same normalization as initial loads, so
+optional `ecology` fields in appended samples update the ecology stats and
+chart as they arrive.
 
 The server serves the repository root statically and accepts only `GET`/`HEAD`
 with path traversal blocked:
@@ -299,7 +337,8 @@ Offline file-picker / drag-and-drop mode is unchanged and needs no server.
   and 32×32 islet payloads).
 - Each sample is roughly 10–15 KB for a typical world (~160–180 spatial
   entities; ~13 KB measured early in a run, slightly more while wolves are
-  active).
+  active). The optional `ecology` object adds only a few hundred bytes per
+  sample.
 - At the default `--sample-every 120` there are 10 samples per day plus the
   initial sample: about 140 KB per simulated day, ~1.1 MB for 8 days, and ~4–5 MB
   for 30 days.
