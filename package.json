@@ -19,7 +19,8 @@
     "sim:world": "tsx scripts/world-evolution-sim.ts",
     "sim:town": "tsx scripts/town-sim.ts",
     "agent:mcp": "tsx agents/mcp-server.ts",
-    "agent:auto": "tsx scripts/autopilot.ts"
+    "agent:auto": "tsx scripts/autopilot.ts",
+    "agent:town": "tsx scripts/town-autopilot.ts"
   },
   "engines": {
     "node": ">=22"

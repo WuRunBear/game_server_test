@@ -83,8 +83,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 
 - [ ] **4.1 Town interactive web gameplay** — visit/enter buildings, talk/trade/quests, items,
       build/plant actions, visitor money/inventory UI.
-- [ ] **4.2 MCP + autopilot town support** — `world_content`/commands for town, autonomous town
-      visitor bot, MCP town playbook.
+- [x] **4.2 MCP + autopilot town support** — town-aware `world_status`/`world_map` (17-tile
+      ASCII, windows, region/POI summary)/`world_content` (resident summary)/`world_observe`/
+      `world_command`; `pnpm agent:town` BFS visitor bot with chat, places/regions, JSON summary
+      and live/MCP smoke runs.
 - [ ] **4.3 Mobile & accessibility polish** — dashboard responsive/ARIA/keyboard improvements.
 - [ ] **4.4 Godot verification client** — keep the minimal Godot client protocol-compatible
       (test-only; no feature investment).

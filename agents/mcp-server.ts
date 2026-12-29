@@ -79,13 +79,52 @@ const MAX_WAIT_MS = 30000;
 const DEFAULT_SPACE = "default";
 const MAX_SPACE_LENGTH = 64;
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f-\u009f]/;
-const SYMBOL_BY_BIOME_ID: Readonly<Record<number, string>> = {
+const LEGACY_SYMBOL_BY_BIOME_ID: Readonly<Record<number, string>> = {
   0: "~",
   1: ".",
   2: ",",
   3: "T",
   4: "^",
 };
+
+/**
+ * ASCII symbols keyed by biome name. Survival Island names map to the original
+ * symbols; Town's 17 tile/biome codes each get a distinct symbol so e.g.
+ * forest and deep_forest are never conflated.
+ */
+const SYMBOL_BY_BIOME_NAME: Readonly<Record<string, string>> = {
+  water: "~",
+  sand: ".",
+  grass: ",",
+  forest: "T",
+  rock: "^",
+  road: "=",
+  plaza: "+",
+  farmland: "f",
+  pasture: "p",
+  building: "#",
+  door: "D",
+  bridge: "b",
+  deep_forest: "F",
+  meadow: "m",
+  wetland: "w",
+  orchard: "o",
+  trail: "-",
+};
+
+const TOWN_ANIMAL_KINDS: ReadonlySet<string> = new Set([
+  "deer",
+  "rabbit",
+  "fox",
+  "wolf",
+  "bird",
+  "dog",
+  "cat",
+  "cow",
+  "sheep",
+  "chicken",
+  "horse",
+]);
 
 type JsonRpcId = string | number | null;
 
@@ -152,6 +191,12 @@ interface WaitArgs {
 interface MapArgs {
   format: "json" | "ascii";
   space?: string;
+  /** Optional ASCII viewport (0-based map tiles); only applied to format "ascii". */
+  window?: { x: number; y: number; width: number; height: number } | null;
+}
+
+interface ContentArgs {
+  summary: boolean;
 }
 
 interface AsciiMap {
@@ -162,6 +207,11 @@ interface AsciiMap {
   legend: Record<string, string | number>;
   space?: string;
   name?: string;
+  window?: { x: number; y: number; width: number; height: number };
+  totalWidth?: number;
+  totalHeight?: number;
+  tileLegend?: Record<string, Record<string, unknown>>;
+  summary?: Record<string, unknown>;
 }
 
 class InvalidParamsError extends Error {
@@ -223,7 +273,41 @@ function cloneJsonObjectPayload(payload: unknown): Record<string, unknown> | nul
   }
 }
 
-function buildAsciiMap(map: Record<string, unknown>): AsciiMap | null {
+function biomeInfoForTile(
+  map: Record<string, unknown>,
+  biomes: Record<string, unknown>,
+  key: string,
+): { name: string | null; legendEntry: Record<string, unknown> | null; biomeValue: string | number | null } {
+  let name: string | null = null;
+  let biomeValue: string | number | null = null;
+  if (hasOwn(biomes, key)) {
+    const biome = biomes[key];
+    if (typeof biome === "string" || typeof biome === "number") {
+      biomeValue = biome;
+      if (typeof biome === "string" && biome.length > 0) name = biome;
+    }
+  }
+  let legendEntry: Record<string, unknown> | null = null;
+  if (isPlainRecord(map.legend) && hasOwn(map.legend, key)) {
+    const raw = map.legend[key];
+    if (isPlainRecord(raw)) {
+      legendEntry = raw;
+      if (name === null && typeof raw.name === "string" && raw.name.length > 0) name = raw.name;
+    } else if (typeof raw === "string" && raw.length > 0) {
+      if (name === null) name = raw;
+      if (biomeValue === null) biomeValue = raw;
+    }
+  }
+  if (name === null && legendEntry !== null && typeof legendEntry.label === "string") {
+    name = legendEntry.label;
+  }
+  return { name, legendEntry, biomeValue };
+}
+
+function buildAsciiMap(
+  map: Record<string, unknown>,
+  window?: { x: number; y: number; width: number; height: number } | null,
+): AsciiMap | null {
   const width = map.width;
   const height = map.height;
   if (typeof width !== "number" || !Number.isInteger(width) || width <= 0) return null;
@@ -233,21 +317,45 @@ function buildAsciiMap(map: Record<string, unknown>): AsciiMap | null {
 
   const rawBiomes = map.biomes;
   const biomes: Record<string, unknown> = isPlainRecord(rawBiomes) ? rawBiomes : {};
+  const rawLegend = isPlainRecord(map.legend) ? map.legend : null;
+  const startX = window !== undefined && window !== null ? window.x : 0;
+  const startY = window !== undefined && window !== null ? window.y : 0;
+  const viewWidth = window !== undefined && window !== null ? window.width : width;
+  const viewHeight = window !== undefined && window !== null ? window.height : height;
   const rows: string[] = [];
   const legend: Record<string, string | number> = {};
+  const tileLegend: Record<string, Record<string, unknown>> = {};
 
-  for (let y = 0; y < height; y += 1) {
+  for (let viewY = 0; viewY < viewHeight; viewY += 1) {
+    const y = startY + viewY;
     let row = "";
-    for (let x = 0; x < width; x += 1) {
+    for (let viewX = 0; viewX < viewWidth; viewX += 1) {
+      const x = startX + viewX;
       const tile: unknown = tiles[y * width + x];
-      const knownSymbol = typeof tile === "number" ? SYMBOL_BY_BIOME_ID[tile] : undefined;
-      const symbol = typeof knownSymbol === "string" ? knownSymbol : "?";
+      const key = String(tile);
+      const info = biomeInfoForTile(map, biomes, key);
+      const namedSymbol = info.name !== null ? SYMBOL_BY_BIOME_NAME[info.name] : undefined;
+      const legacySymbol =
+        typeof tile === "number" ? LEGACY_SYMBOL_BY_BIOME_ID[tile] : undefined;
+      const symbol =
+        typeof namedSymbol === "string"
+          ? namedSymbol
+          : typeof legacySymbol === "string"
+            ? legacySymbol
+            : "?";
       row += symbol;
       if (!hasOwn(legend, symbol)) {
-        const key = String(tile);
-        const biome = hasOwn(biomes, key) ? biomes[key] : undefined;
         legend[symbol] =
-          typeof biome === "string" || typeof biome === "number" ? biome : key;
+          info.biomeValue !== null
+            ? info.biomeValue
+            : info.name !== null
+              ? info.name
+              : key;
+        if (rawLegend !== null && info.legendEntry !== null) {
+          const entry: Record<string, unknown> = { code: key, ...info.legendEntry };
+          if (info.name !== null) entry.name = info.name;
+          tileLegend[symbol] = entry;
+        }
       }
     }
     rows.push(row);
@@ -256,7 +364,101 @@ function buildAsciiMap(map: Record<string, unknown>): AsciiMap | null {
   const ascii: AsciiMap = { width, height, biomes, rows, legend };
   if (typeof map.space === "string") ascii.space = map.space;
   if (typeof map.name === "string") ascii.name = map.name;
+  if (window !== undefined && window !== null) {
+    ascii.window = { x: startX, y: startY, width: viewWidth, height: viewHeight };
+    ascii.totalWidth = width;
+    ascii.totalHeight = height;
+  }
+  if (Object.keys(tileLegend).length > 0) ascii.tileLegend = tileLegend;
+
+  const hasSummaryData =
+    typeof map.game === "string" ||
+    Array.isArray(map.regions) ||
+    Array.isArray(map.places) ||
+    Array.isArray(map.buildings) ||
+    Array.isArray(map.pois);
+  if (hasSummaryData) {
+    const summary: Record<string, unknown> = {};
+    if (typeof map.game === "string") summary.game = map.game;
+    const regions: Array<Record<string, unknown>> = [];
+    if (Array.isArray(map.regions)) {
+      for (const raw of map.regions) {
+        if (!isPlainRecord(raw)) continue;
+        if (typeof raw.id !== "string") continue;
+        regions.push({
+          id: raw.id,
+          ...(typeof raw.name === "string" ? { name: raw.name } : {}),
+          ...(typeof raw.type === "string" ? { type: raw.type } : {}),
+          ...(typeof raw.x0 === "number" ? { x0: raw.x0 } : {}),
+          ...(typeof raw.y0 === "number" ? { y0: raw.y0 } : {}),
+          ...(typeof raw.x1 === "number" ? { x1: raw.x1 } : {}),
+          ...(typeof raw.y1 === "number" ? { y1: raw.y1 } : {}),
+        });
+      }
+    }
+    const places: Array<Record<string, unknown>> = [];
+    if (Array.isArray(map.places)) {
+      for (const raw of map.places) {
+        if (!isPlainRecord(raw)) continue;
+        if (typeof raw.id !== "string") continue;
+        places.push({
+          id: raw.id,
+          ...(typeof raw.kind === "string" ? { kind: raw.kind } : {}),
+          ...(typeof raw.type === "string" ? { type: raw.type } : {}),
+          ...(typeof raw.name === "string" ? { name: raw.name } : {}),
+          ...(typeof raw.tileX === "number" ? { tileX: raw.tileX } : {}),
+          ...(typeof raw.tileY === "number" ? { tileY: raw.tileY } : {}),
+        });
+      }
+    }
+    if (regions.length > 0) summary.regions = regions;
+    if (places.length > 0) {
+      summary.places = places;
+      summary.counts = {
+        regions: regions.length,
+        places: places.length,
+        buildings: places.filter((place) => place.kind === "building").length,
+        pois: places.filter((place) => place.kind === "poi").length,
+      };
+    } else if (regions.length > 0) {
+      summary.counts = { regions: regions.length };
+    }
+    if (Object.keys(summary).length > 0) ascii.summary = summary;
+  }
   return ascii;
+}
+
+function summarizeContentPayload(content: Record<string, unknown>): Record<string, unknown> {
+  const residentsRaw = content.residents;
+  if (!Array.isArray(residentsRaw) || residentsRaw.length === 0) return content;
+  const byRole: Record<string, number> = {};
+  const byAgeGroup: Record<string, number> = {};
+  const compactResidents: Array<Record<string, unknown>> = [];
+  for (const raw of residentsRaw) {
+    if (!isPlainRecord(raw)) continue;
+    if (typeof raw.role === "string") byRole[raw.role] = (byRole[raw.role] ?? 0) + 1;
+    if (typeof raw.ageGroup === "string") {
+      byAgeGroup[raw.ageGroup] = (byAgeGroup[raw.ageGroup] ?? 0) + 1;
+    }
+    compactResidents.push({
+      ...(typeof raw.id === "string" ? { id: raw.id } : {}),
+      ...(typeof raw.name === "string" ? { name: raw.name } : {}),
+      ...(typeof raw.role === "string" ? { role: raw.role } : {}),
+      ...(typeof raw.ageGroup === "string" ? { ageGroup: raw.ageGroup } : {}),
+      ...(typeof raw.homeId === "string" ? { homeId: raw.homeId } : {}),
+      ...(typeof raw.workplaceId === "string" ? { workplaceId: raw.workplaceId } : {}),
+    });
+  }
+  return {
+    ...content,
+    summarized: true,
+    residents: {
+      count: residentsRaw.length,
+      byRole,
+      byAgeGroup,
+      items: compactResidents,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -363,7 +565,7 @@ function validateWaitArgs(args: Record<string, unknown>): WaitArgs {
 }
 
 function validateMapArgs(args: Record<string, unknown>): MapArgs {
-  assertNoUnknownKeys(args, ["format", "space"]);
+  assertNoUnknownKeys(args, ["format", "space", "x", "y", "width", "height"]);
   let format: "json" | "ascii" = "json";
   if (hasOwn(args, "format")) {
     const rawFormat = args.format;
@@ -387,11 +589,62 @@ function validateMapArgs(args: Record<string, unknown>): MapArgs {
     }
     result.space = space;
   }
+  const windowKeys = ["x", "y", "width", "height"] as const;
+  const hasWindow = windowKeys.some((key) => hasOwn(args, key));
+  if (hasWindow) {
+    const readCoordinate = (key: "x" | "y", fallback: number): number => {
+      if (!hasOwn(args, key)) return fallback;
+      const value = args[key];
+      if (
+        typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        !Number.isSafeInteger(value)
+      ) {
+        throw new InvalidParamsError(`${key} must be a non-negative integer`);
+      }
+      return value;
+    };
+    const readSize = (
+      key: "width" | "height",
+      fallback: number | null,
+    ): number | null => {
+      if (!hasOwn(args, key)) return fallback;
+      const value = args[key];
+      if (
+        typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 1 ||
+        !Number.isSafeInteger(value)
+      ) {
+        throw new InvalidParamsError(`${key} must be a positive integer`);
+      }
+      return value;
+    };
+    const x = readCoordinate("x", 0);
+    const y = readCoordinate("y", 0);
+    const rawWidth = readSize("width", null);
+    const rawHeight = readSize("height", null);
+    result.window = {
+      x,
+      y,
+      width: rawWidth ?? 0,
+      height: rawHeight ?? 0,
+    };
+  }
   return result;
 }
 
-function validateContentArgs(args: Record<string, unknown>): void {
-  assertNoUnknownKeys(args, []);
+function validateContentArgs(args: Record<string, unknown>): ContentArgs {
+  assertNoUnknownKeys(args, ["summary"]);
+  let summary = false;
+  if (hasOwn(args, "summary")) {
+    if (typeof args.summary !== "boolean") {
+      throw new InvalidParamsError("summary must be a boolean");
+    }
+    summary = args.summary;
+  }
+  return { summary };
 }
 
 // ---------------------------------------------------------------------------
@@ -403,7 +656,7 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_status",
       description:
-        "Report the MCP agent's world connection status: participant identity, joined state, session/entity ids, world tick, entity count, current space and last rejection/error. Works before joining and after a rejection.",
+        "Report the MCP agent's world connection status: participant identity, joined state, session/entity ids, world tick, entity count, detected game (e.g. \"town\" or survival), entity kind/role counts (residents, animals, visitors), current space and last rejection/error. Works before joining and after a rejection.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -413,7 +666,7 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_observe",
       description:
-        "Observe the world as currently known to the agent: own entity, visible entities (optionally filtered by Euclidean radius around the self entity, sorted by distance or id, and limited), and recent events including travel notices (map/content events are summarized as {name, tick}).",
+        "Observe the world as currently known to the agent: own entity, visible entities with their replicated components (optionally filtered by Euclidean radius around the self entity, sorted by distance or id, and limited), and recent events including travel notices and town events/chat (map/content events are summarized as {name, tick}).",
       inputSchema: {
         type: "object",
         properties: {
@@ -448,7 +701,7 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_map",
       description:
-        "Return the most recently received map payload for a space (multi-region worlds such as Survival Island cache one map per space). format \"json\" (default) returns the raw payload; format \"ascii\" renders tile rows and a symbol legend (~ water, . sand, , grass, T forest, ^ rock, ? unknown).",
+        "Return the most recently received map payload for a space (multi-region worlds such as Survival Island cache one map per space). format \"json\" (default) returns the raw payload; format \"ascii\" renders tile rows and a symbol legend. Works for both Survival Island (5 biomes) and Town (17 tile codes incl. deep_forest F, meadow m, wetland w, orchard o, trail -, building #, door D, road =, plaza +, bridge b); optional x/y/width/height crops a window of the ASCII grid (useful for Town's 128x128 map). Town ASCII results also include tileLegend and a regions/places summary.",
       inputSchema: {
         type: "object",
         properties: {
@@ -466,6 +719,26 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
             description:
               "Space id to read (e.g. \"default\" or \"islet\"); defaults to the agent's current space.",
           },
+          x: {
+            type: "integer",
+            minimum: 0,
+            description: "ASCII window start tile x (default 0).",
+          },
+          y: {
+            type: "integer",
+            minimum: 0,
+            description: "ASCII window start tile y (default 0).",
+          },
+          width: {
+            type: "integer",
+            minimum: 1,
+            description: "ASCII window width in tiles (default: to the map's right edge).",
+          },
+          height: {
+            type: "integer",
+            minimum: 1,
+            description: "ASCII window height in tiles (default: to the map's bottom edge).",
+          },
         },
         additionalProperties: false,
       },
@@ -473,17 +746,23 @@ function buildToolDefinitions(defaultCommandWaitMs: number): ToolDefinition[] {
     {
       name: "world_content",
       description:
-        "Return the most recently received content event payload (items, recipes and other game content data).",
+        "Return the most recently received content event payload (Survival Island: items/recipes/trades; Town: roles, residents, places, biomeLabels, animals, commands). Pass summary=true to compact a large resident list into counts by role/age group plus compact per-resident rows while keeping the rest of the content.",
       inputSchema: {
         type: "object",
-        properties: {},
+        properties: {
+          summary: {
+            type: "boolean",
+            default: false,
+            description: "Compact large resident lists (Town) into counts plus small rows.",
+          },
+        },
         additionalProperties: false,
       },
     },
     {
       name: "world_command",
       description:
-        "Send a gameplay command to the world server and wait for its commandResult acknowledgement (matched by requestId). Returns ok/error, tick, requestId and non-map/content events observed after sending.",
+        "Send a gameplay command to the world server and wait for its commandResult acknowledgement (matched by requestId). Returns ok/error, tick, requestId and non-map/content events observed after sending. Survival Island commands: move, gather, use, craft, place, plant, drink, attack, say, refuel, loot. Town commands: move {dx,dy} (visitor direction) and say {text} (short chat). Forbidden/unknown commands are reported by the server as ok:false.",
       inputSchema: {
         type: "object",
         properties: {
@@ -900,7 +1179,69 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
   // Tool implementations
   // -------------------------------------------------------------------------
 
+  function detectGameId(): string | null {
+    if (contentData !== null && typeof contentData.game === "string" && contentData.game.length > 0) {
+      return contentData.game;
+    }
+    for (const mapData of mapDataBySpace.values()) {
+      if (typeof mapData.game === "string" && mapData.game.length > 0) return mapData.game;
+    }
+    if (
+      contentData !== null &&
+      isPlainRecord(contentData.items) &&
+      Array.isArray(contentData.recipes) &&
+      Array.isArray(contentData.trades) &&
+      Array.isArray(contentData.quests)
+    ) {
+      return "survival";
+    }
+    for (const entity of client.entities.values()) {
+      const components = isPlainRecord(entity.components) ? entity.components : {};
+      if (
+        entity.kind === "resident" ||
+        entity.kind === "visitor" ||
+        isPlainRecord(components.ResidentInfo) ||
+        isPlainRecord(components.VisitorInfo) ||
+        isPlainRecord(components.AnimalInfo)
+      ) {
+        return "town";
+      }
+    }
+    return null;
+  }
+
+  function collectEntityCounts(): {
+    entityKinds: Record<string, number>;
+    counts: { residents: number; animals: number; visitors: number };
+  } {
+    const kindMap = new Map<string, number>();
+    let residents = 0;
+    let animals = 0;
+    let visitors = 0;
+    for (const entity of client.entities.values()) {
+      const kind = typeof entity.kind === "string" ? entity.kind : "unknown";
+      kindMap.set(kind, (kindMap.get(kind) ?? 0) + 1);
+      const components = isPlainRecord(entity.components) ? entity.components : {};
+      if (kind === "resident" || isPlainRecord(components.ResidentInfo)) {
+        residents += 1;
+      } else if (
+        isPlainRecord(components.AnimalInfo) ||
+        TOWN_ANIMAL_KINDS.has(kind)
+      ) {
+        animals += 1;
+      } else if (kind === "visitor" || isPlainRecord(components.VisitorInfo)) {
+        visitors += 1;
+      }
+    }
+    const entityKinds: Record<string, number> = {};
+    for (const kind of [...kindMap.keys()].sort()) {
+      entityKinds[kind] = kindMap.get(kind) ?? 0;
+    }
+    return { entityKinds, counts: { residents, animals, visitors } };
+  }
+
   function buildStatus(): Record<string, unknown> {
+    const { entityKinds, counts } = collectEntityCounts();
     const status: Record<string, unknown> = {
       url: effectiveUrl,
       ...(worldId !== undefined ? { worldId } : {}),
@@ -911,6 +1252,9 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
       tick: client.tick,
       tickRate: client.tickRate,
       entityCount: client.entities.size,
+      game: detectGameId(),
+      entityKinds,
+      counts,
       currentSpace: resolveCurrentSpace(),
       connected,
     };
@@ -1031,19 +1375,53 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
     if (args.format === "json") {
       return toolSuccess(mapData);
     }
-    const ascii = buildAsciiMap(mapData);
+    let window: { x: number; y: number; width: number; height: number } | null = null;
+    if (args.window !== undefined && args.window !== null) {
+      const mapWidth = mapData.width;
+      const mapHeight = mapData.height;
+      if (
+        typeof mapWidth !== "number" ||
+        !Number.isInteger(mapWidth) ||
+        mapWidth <= 0 ||
+        typeof mapHeight !== "number" ||
+        !Number.isInteger(mapHeight) ||
+        mapHeight <= 0
+      ) {
+        return toolError({ error: "invalid_map_data" });
+      }
+      const x = args.window.x;
+      const y = args.window.y;
+      if (x >= mapWidth || y >= mapHeight) {
+        return toolError({
+          error: "invalid_window",
+          message: `window origin (${x}, ${y}) is outside the ${mapWidth}x${mapHeight} map`,
+        });
+      }
+      const requestedWidth = args.window.width > 0 ? args.window.width : mapWidth - x;
+      const requestedHeight = args.window.height > 0 ? args.window.height : mapHeight - y;
+      window = {
+        x,
+        y,
+        width: Math.min(requestedWidth, mapWidth - x),
+        height: Math.min(requestedHeight, mapHeight - y),
+      };
+    }
+    const ascii = buildAsciiMap(mapData, window);
     if (ascii === null) {
       return toolError({ error: "invalid_map_data" });
     }
     return toolSuccess(ascii);
   }
 
-  function runWorldContent(): ToolResult {
+  function runWorldContent(args: ContentArgs): ToolResult {
     if (!joined) {
       return toolError({ error: "not_joined" });
     }
     if (contentData === null) {
       return toolError({ error: "not_available", message: "content event not received yet" });
+    }
+    if (args.summary) {
+      return toolSuccess(summarizeContentPayload(contentData));
     }
     return toolSuccess(contentData);
   }
@@ -1093,8 +1471,8 @@ export function startMcpWorldAgent(options: McpWorldAgentOptions): McpWorldAgent
         return runWorldMap(parsed);
       }
       case "world_content": {
-        validateContentArgs(args);
-        return runWorldContent();
+        const parsed = validateContentArgs(args);
+        return runWorldContent(parsed);
       }
       case "world_command": {
         const parsed = validateCommandArgs(args, defaultCommandWaitMs);

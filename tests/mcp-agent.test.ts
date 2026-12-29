@@ -529,7 +529,13 @@ describe("MCP stdio protocol", () => {
     expect(byName.get("world_map").inputSchema.required).toBeUndefined();
     expect(byName.get("world_content").inputSchema).toEqual({
       type: "object",
-      properties: {},
+      properties: {
+        summary: {
+          type: "boolean",
+          default: false,
+          description: expect.any(String),
+        },
+      },
       additionalProperties: false,
     });
     expect(byName.get("world_command").inputSchema.required).toEqual(["name"]);
