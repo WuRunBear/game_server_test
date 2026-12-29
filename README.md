@@ -327,17 +327,20 @@ examples/traces/  Recorded evolution traces (demo trace for the observer dashboa
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md, screenshots/
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts, serve-shards.ts
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, town-memory-relationships.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md, screenshots/
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, soak-test.ts, bandwidth-bench.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts, serve-shards.ts
 Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
 docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
-.github/          CI workflow (typecheck, tests, build, sdk:check)
+docker-compose.prod.yml  Hardened production compose (read-only containers, loopback ops, optional survival profile)
+deploy/           Caddy automatic-HTTPS + Nginx WebSocket reverse-proxy examples
+.github/          CI workflow (verify + Docker build/smoke) and GHCR release workflow (v* tags / manual)
 ```
 
-## Deliberate non-goals (v1 kernel)
+## Deliberate non-goals / boundaries
 
-- No rendering, UI, audio or client prediction/reconciliation.
-- No binary wire protocol, UDP/WebRTC transport, or lag compensation.
-- No account system/TLS termination inside the core (use `participantKey` hooks and deploy behind a proxy/authenticator later).
-- No multi-process sharding; one `WorldHost` = one world instance.
-- No offline progression simulation; a restored world resumes from its saved tick.
+- No rendering, UI, audio or client prediction/reconciliation in the server; browser/Godot clients are external.
+- No UDP/WebRTC transport or lag compensation; default transport is JSON over WebSocket with optional opt-in binary frames.
+- TLS termination and OAuth/SSO/password login are external (reverse-proxy examples provided); built-in auth is hashed bearer tokens, accounts file and RBAC roles.
+- Static world→shard mapping; no live resharding or automatic world migration between shards (cross-world participant transfer moves one owned entity between compatible games).
+- Offline progression is game-defined (`GameDefinition.advanceOffline`), closed-form and capped by `OFFLINE_MAX_HOURS`; arbitrary worlds without a hook simply resume from the saved tick.
+- No web-based content editor or JSON content DSL: game logic/content stays code-first TypeScript.
