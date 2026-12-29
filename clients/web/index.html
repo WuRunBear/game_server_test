@@ -451,6 +451,109 @@
   .trade-leg.lack { color: #fca5a5; }
   .trade-arrow { color: #fbbf24; font-weight: 700; }
 
+  /* ---------- Progression: quests / achievements / factions ---------- */
+  .panel-btn {
+    margin-left: auto;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #16233c;
+    color: #cbd5e1;
+    font-family: inherit;
+    cursor: pointer;
+    line-height: 1.5;
+  }
+  .panel-btn:hover { background: #223253; border-color: #33487a; color: #f1f5f9; }
+  .panel-btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+
+  .quest-list, .faction-list, .ach-list { display: flex; flex-direction: column; gap: 6px; }
+  .quest-card, .faction-card {
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(34, 48, 77, 0.85);
+    background: #0e1729;
+  }
+  .quest-card.q-active { border-color: rgba(96, 165, 250, 0.5); background: rgba(16, 29, 52, 0.85); }
+  .quest-card.q-ready { border-color: rgba(250, 204, 21, 0.55); background: rgba(38, 31, 12, 0.55); }
+  .quest-card.q-completed { border-color: rgba(74, 222, 128, 0.32); background: rgba(14, 30, 24, 0.55); }
+  .quest-card.q-locked { opacity: 0.78; }
+  .quest-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .quest-name { font-size: 13px; font-weight: 700; color: #e8eef9; overflow-wrap: anywhere; }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+  .tag-locked { color: #94a3b8; background: rgba(100, 116, 139, 0.16); border-color: rgba(100, 116, 139, 0.35); }
+  .tag-available { color: #bfdbfe; background: rgba(59, 130, 246, 0.18); border-color: rgba(96, 165, 250, 0.45); }
+  .tag-active { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(251, 191, 36, 0.4); }
+  .tag-ready { color: #86efac; background: rgba(34, 197, 94, 0.16); border-color: rgba(74, 222, 128, 0.5); }
+  .tag-completed { color: #86efac; background: rgba(34, 197, 94, 0.12); border-color: rgba(74, 222, 128, 0.32); }
+  .tag-pledged { color: #ddd6fe; background: rgba(139, 92, 246, 0.2); border-color: rgba(196, 181, 253, 0.45); }
+  .quest-desc { margin-top: 3px; font-size: 12px; color: #b6c4dc; line-height: 1.45; }
+  .quest-prereq { margin-top: 4px; font-size: 11px; color: #93a7c7; line-height: 1.45; }
+  .quest-prereq .pre-done { color: #86efac; }
+  .quest-prereq .pre-lack { color: #fca5a5; }
+  .quest-objectives { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .quest-obj-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #cbd5e1; }
+  .quest-obj.done .quest-obj-label { color: #86efac; }
+  .quest-obj-val { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11px; }
+  .quest-obj.done .quest-obj-val { color: #86efac; }
+  .q-obj-bar { height: 5px; margin-top: 2px; }
+  .q-obj-fill { background: linear-gradient(90deg, #2563eb, #60a5fa); transition: width 0.2s ease; }
+  .q-obj-fill.done { background: linear-gradient(90deg, #15803d, #4ade80); }
+  .quest-reward { margin-top: 6px; font-size: 11.5px; color: #d6c28a; line-height: 1.5; overflow-wrap: anywhere; }
+  .quest-reward .reward-rep { color: #c4b5fd; }
+  .quest-reward .reward-heal { color: #86efac; }
+  .quest-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+  .quest-done-meta { margin-right: auto; font-size: 10.5px; color: #7f92b3; }
+
+  .ach-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 5px 7px;
+    border-radius: 7px;
+    border: 1px solid rgba(34, 48, 77, 0.75);
+    background: #0d1627;
+  }
+  .ach-row.unlocked { border-color: rgba(250, 204, 21, 0.38); background: rgba(40, 32, 12, 0.5); }
+  .ach-icon { flex: none; width: 14px; text-align: center; font-size: 12px; line-height: 1.4; color: #5d6f8f; }
+  .ach-row.unlocked .ach-icon { color: #fbbf24; text-shadow: 0 0 8px rgba(251, 191, 36, 0.55); }
+  .ach-main { flex: 1 1 auto; min-width: 0; }
+  .ach-name { font-size: 12px; font-weight: 700; color: #cbd5e1; }
+  .ach-row.unlocked .ach-name { color: #fde68a; }
+  .ach-desc { font-size: 10.5px; color: #8ea0bd; line-height: 1.4; overflow-wrap: anywhere; }
+  .ach-state { flex: none; font-size: 10px; color: #64748b; white-space: nowrap; line-height: 1.6; }
+  .ach-row.unlocked .ach-state { color: #fbbf24; }
+
+  .faction-card.pledged { border-color: rgba(196, 181, 253, 0.45); background: rgba(24, 22, 48, 0.6); }
+  .faction-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .faction-name-wrap { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+  .faction-name { font-size: 13px; font-weight: 700; color: #e8eef9; }
+  .faction-rep { font-size: 11.5px; color: #c4b5fd; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .faction-desc { margin-top: 3px; font-size: 11.5px; color: #aebcd4; line-height: 1.45; }
+  .rep-wrap { position: relative; margin-top: 6px; }
+  .rep-threshold { position: absolute; top: -1px; bottom: -1px; left: 60%; width: 1px; background: rgba(253, 224, 71, 0.55); pointer-events: none; }
+  .bar-rep { background: linear-gradient(90deg, #6d28d9, #a78bfa); transition: width 0.2s ease; }
+  .bar-rep.negative { background: linear-gradient(90deg, #b91c1c, #fb923c); }
+  .faction-supply { margin-top: 5px; font-size: 11px; color: #b6c4dc; line-height: 1.45; }
+  .faction-supply b { color: #fde68a; font-weight: 600; }
+  .faction-supply-status { margin-top: 2px; font-size: 11px; color: #93a7c7; line-height: 1.45; }
+  .faction-supply-status.ok { color: #86efac; }
+  .faction-supply-status.warn { color: #fca5a5; }
+  .faction-warn { margin-top: 4px; font-size: 11px; color: #fca5a5; line-height: 1.45; }
+  .faction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+
   /* ---------- Chat / log ---------- */
   .chat-panel { flex: 0 0 auto; }
   .log {
@@ -554,7 +657,17 @@
     animation: toast-in 0.18s ease-out;
   }
   .toast-warn { border-color: rgba(248, 113, 113, 0.7); color: #fecaca; background: rgba(50, 14, 18, 0.94); }
+  .toast-achievement {
+    border-color: rgba(251, 191, 36, 0.85);
+    color: #fde68a;
+    background: linear-gradient(135deg, rgba(68, 43, 8, 0.96), rgba(30, 22, 8, 0.96));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 18px rgba(251, 191, 36, 0.28);
+    animation: toast-pop 0.3s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
   @keyframes toast-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  @keyframes toast-pop { from { opacity: 0; transform: scale(0.9) translateY(-4px); } to { opacity: 1; transform: none; } }
+  #hud-achievement-chip { border-color: rgba(250, 204, 21, 0.35); color: #fde68a; }
+  #hud-achievement-chip .ach-chip-icon { color: #fbbf24; }
 
   .hidden { display: none !important; }
 
@@ -592,6 +705,7 @@
     </div>
     <div class="hud-group">
       <div class="hud-chip" id="hud-region-chip" title="当前所在区域"><span class="region-label">区域</span><span class="sep region-sep">·</span><span id="hud-region">主岛</span></div>
+      <div class="hud-chip hidden" id="hud-achievement-chip" title="已解锁成就"><span class="ach-chip-icon">★</span><span>成就</span><span id="hud-achievements">0/0</span></div>
       <div class="hud-chip" id="hud-clock" title="世界时钟、季节、天气与潮汐（WorldClock / Season / Weather / Tide）">
         <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span><span class="sep">·</span><span id="hud-tide">潮汐 —</span>
       </div>
@@ -611,7 +725,7 @@
             <div class="overlay-sub">重生后将回到出生点并恢复状态</div>
           </div>
           <div id="toasts" class="toasts" aria-live="polite"></div>
-          <div class="key-hint">WASD / 方向键 移动 · E 采集/收获 · F 攻击 · R 喝水 · Y 钓鱼 · G 搜刮 · T 添柴 · H 设重生点 · X 拆除 · 右键 / Esc 取消放置/种植</div>
+          <div class="key-hint">WASD / 方向键 移动 · E 采集/收获 · F 攻击 · R 喝水 · Y 钓鱼 · G 搜刮 · T 添柴 · H 设重生点 · X 拆除 · Q 任务 · B 阵营 · 右键 / Esc 取消放置/种植</div>
         </div>
       </section>
 
@@ -676,7 +790,23 @@
           <button id="btn-sethome" class="btn btn-action" type="button" title="在附近床旁设置重生点（快捷键 H）">设重生点 <kbd>H</kbd></button>
           <button id="btn-deconstruct" class="btn btn-action" type="button" title="拆除附近建筑（快捷键 X）">拆除 <kbd>X</kbd></button>
         </div>
-        <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。<kbd>Y</kbd> 钓鱼 · <kbd>G</kbd> 搜刮遗体 · <kbd>T</kbd> 给篝火添柴 · <kbd>H</kbd> 设重生点 · <kbd>X</kbd> 拆除。焦点在输入框时不会触发快捷键。</p>
+        <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。<kbd>Y</kbd> 钓鱼 · <kbd>G</kbd> 搜刮遗体 · <kbd>T</kbd> 给篝火添柴 · <kbd>H</kbd> 设重生点 · <kbd>X</kbd> 拆除 · <kbd>Q</kbd> 任务 · <kbd>B</kbd> 阵营。焦点在输入框时不会触发快捷键。</p>
+      </section>
+
+      <section class="panel hidden" id="quest-panel">
+        <h2 class="panel-title">任务日志 <span class="panel-sub" id="quest-sub">—</span><button id="btn-quest-refresh" class="panel-btn" type="button" title="刷新任务状态（快捷键 Q）">刷新</button></h2>
+        <div class="quest-list" id="quest-list"></div>
+      </section>
+
+      <section class="panel hidden" id="achievement-panel">
+        <h2 class="panel-title">成就 <span class="panel-sub" id="achievement-sub">0/0</span></h2>
+        <div class="ach-list" id="achievement-list"></div>
+      </section>
+
+      <section class="panel hidden" id="faction-panel">
+        <h2 class="panel-title">阵营声望 <span class="panel-sub" id="faction-sub">—</span><button id="btn-faction-refresh" class="panel-btn" type="button" title="刷新阵营状态（快捷键 B）">刷新</button></h2>
+        <div class="faction-list" id="faction-list"></div>
+        <p class="hint">效忠为一次性选择，不可更改；效忠并达到 20 声望后，每个游戏日可领取一次阵营补给。</p>
       </section>
 
       <section class="panel hidden" id="ecology-panel">
@@ -740,6 +870,36 @@
   var ECOLOGY_SPACE_BASE = {
     default: { width: 64, height: 64 },
     islet: { width: 32, height: 32 }
+  };
+  // Progression tuning mirrored from games/survival/content.ts. The content
+  // event carries quest/achievement/faction definitions but not numeric tuning,
+  // so these documented constants drive client-side hints and supply-ready
+  // derivation; the server remains authoritative on every command.
+  var DAY_LENGTH_TICKS = 1200;
+  var FACTION_REPUTATION_MIN = -100;
+  var FACTION_REPUTATION_MAX = 100;
+  var FACTION_PLEDGE_REPUTATION = 10;
+  var FACTION_SUPPLY_REPUTATION = 20;
+  var QUEST_STATUS_LABELS = {
+    locked: "未解锁",
+    available: "可接取",
+    active: "进行中",
+    ready: "可领取",
+    completed: "已完成"
+  };
+  var REPUTATION_REASON_LABELS = {
+    gather_herb: "采集草药",
+    gather_berry: "采集浆果",
+    gather_crop: "收获作物",
+    plant: "种植",
+    fish: "钓鱼",
+    defeat_rabbit: "击败野兔",
+    craft: "制作",
+    place_structure: "建造",
+    trade: "交易",
+    defeat_predator: "击败掠食者",
+    pledge: "宣誓效忠",
+    quest: "任务奖励"
   };
 
   var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
@@ -864,6 +1024,8 @@
     hudTide: $("hud-tide"),
     hudStatus: $("hud-status"),
     hudNet: $("hud-net"),
+    hudAchChip: $("hud-achievement-chip"),
+    hudAch: $("hud-achievements"),
     statsPanel: $("stats-panel"),
     statsSub: $("stats-sub"),
     condBadge: $("cond-badge"),
@@ -890,6 +1052,17 @@
     tradeList: $("trade-list"),
     ecologyPanel: $("ecology-panel"),
     ecologyList: $("ecology-list"),
+    questPanel: $("quest-panel"),
+    questSub: $("quest-sub"),
+    questList: $("quest-list"),
+    questRefreshBtn: $("btn-quest-refresh"),
+    achievementPanel: $("achievement-panel"),
+    achievementSub: $("achievement-sub"),
+    achievementList: $("achievement-list"),
+    factionPanel: $("faction-panel"),
+    factionSub: $("faction-sub"),
+    factionList: $("faction-list"),
+    factionRefreshBtn: $("btn-faction-refresh"),
     craftList: $("craft-list"),
     log: $("log"),
     chatForm: $("chat-form"),
@@ -928,7 +1101,7 @@
     rtt: null,
     entities: new Map(),
     maps: {},
-    content: { items: {}, recipes: [], trades: [] },
+    content: emptyContent(),
     contentVersion: 0,
     selectedSlot: null,
     placementMode: false,
@@ -948,9 +1121,27 @@
     lastCraftSig: "",
     lastChestSig: "",
     lastTradeSig: "",
-    lastEcologySig: ""
+    lastEcologySig: "",
+    lastQuestSig: "",
+    lastAchievementSig: "",
+    lastFactionSig: "",
+    lastAchHudText: "",
+    progression: newProgressionState()
   };
   var view = { w: 0, h: 0, dpr: 1 };
+
+  function emptyContent() {
+    return { items: {}, recipes: [], trades: [], quests: [], achievements: [], factions: [] };
+  }
+
+  function newProgressionState() {
+    return {
+      autoSynced: false,
+      pendingQuestRefresh: false,
+      pendingFactionView: null,
+      lastFactionDay: null
+    };
+  }
 
   // ---------------------------------------------------------------------
   // Small utilities
@@ -1480,13 +1671,17 @@
 
   function toast(level, text) {
     var node = document.createElement("div");
-    node.className = "toast " + (level === "warn" ? "toast-warn" : "toast-info");
+    var cls = "toast ";
+    if (level === "warn") cls += "toast-warn";
+    else if (level === "achievement") cls += "toast-achievement";
+    else cls += "toast-info";
+    node.className = cls;
     node.textContent = cleanText(text, 180);
     el.toasts.appendChild(node);
     while (el.toasts.children.length > 4) el.toasts.removeChild(el.toasts.firstChild);
     window.setTimeout(function () {
       if (node.parentNode) node.parentNode.removeChild(node);
-    }, 3600);
+    }, level === "achievement" ? 5200 : 3600);
   }
 
   // ---------------------------------------------------------------------
@@ -1685,7 +1880,7 @@
     state.tickRate = 20;
     state.entities.clear();
     state.maps = {};
-    state.content = { items: {}, recipes: [], trades: [] };
+    state.content = emptyContent();
     state.contentVersion += 1;
     state.selectedSlot = null;
     state.placementMode = false;
@@ -1702,6 +1897,11 @@
     state.lastCraftSig = "";
     state.lastChestSig = "";
     state.lastTradeSig = "";
+    state.lastQuestSig = "";
+    state.lastAchievementSig = "";
+    state.lastFactionSig = "";
+    state.lastAchHudText = "";
+    state.progression = newProgressionState();
     updateHud();
   }
 
@@ -1764,7 +1964,7 @@
     // Fresh session: the server sends a full state (with map/content events) next.
     state.entities.clear();
     state.maps = {};
-    state.content = { items: {}, recipes: [], trades: [] };
+    state.content = emptyContent();
     state.contentVersion += 1;
     state.selectedSlot = null;
     state.placementMode = false;
@@ -1781,6 +1981,11 @@
     state.lastCraftSig = "";
     state.lastChestSig = "";
     state.lastTradeSig = "";
+    state.lastQuestSig = "";
+    state.lastAchievementSig = "";
+    state.lastFactionSig = "";
+    state.lastAchHudText = "";
+    state.progression = newProgressionState();
     setStatus("joined", "已加入世界");
     addLog("info", "已加入世界：身份 " + cleanText(state.participantKey || "—", 40) +
       "，实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
@@ -1994,6 +2199,396 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------
+  // Progression helpers (quests / achievements / factions)
+  // ---------------------------------------------------------------------
+  function contentList(name) {
+    return state.content && Array.isArray(state.content[name]) ? state.content[name] : [];
+  }
+
+  function findQuestDef(id) {
+    if (typeof id !== "string" || !id) return null;
+    var list = contentList("quests");
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  function findAchievementDef(id) {
+    if (typeof id !== "string" || !id) return null;
+    var list = contentList("achievements");
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  function findFactionDef(id) {
+    if (typeof id !== "string" || !id) return null;
+    var list = contentList("factions");
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  function questLabel(id) {
+    var def = findQuestDef(id);
+    if (def) return def.label;
+    return typeof id === "string" && id ? id : "未知任务";
+  }
+
+  function achievementLabel(id) {
+    var def = findAchievementDef(id);
+    if (def) return def.label;
+    return typeof id === "string" && id ? id : "未知成就";
+  }
+
+  function factionName(id) {
+    var def = findFactionDef(id);
+    if (def) return def.name;
+    return typeof id === "string" && id ? id : "未知阵营";
+  }
+
+  function parseStringList(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      if (typeof raw[i] === "string" && raw[i]) out.push(raw[i]);
+    }
+    return out;
+  }
+
+  function parseItemCountList(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var it = raw[i];
+      if (!it || typeof it !== "object" || Array.isArray(it)) continue;
+      if (typeof it.itemId !== "string" || !it.itemId) continue;
+      var count = Math.floor(Number(it.count));
+      if (!Number.isFinite(count) || count <= 0) continue;
+      out.push({ itemId: it.itemId, count: Math.min(1000000000, count) });
+    }
+    return out;
+  }
+
+  function parseQuestDefs(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var r = raw[i];
+      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+      if (typeof r.id !== "string" || !r.id) continue;
+      var objectives = [];
+      if (Array.isArray(r.objectives)) {
+        for (var o = 0; o < r.objectives.length; o += 1) {
+          var obj = r.objectives[o];
+          if (!obj || typeof obj !== "object" || Array.isArray(obj)) continue;
+          if (typeof obj.id !== "string" || !obj.id) continue;
+          var target = Math.floor(Number(obj.target));
+          if (!Number.isFinite(target) || target <= 0) target = 1;
+          objectives.push({
+            id: obj.id,
+            kind: typeof obj.kind === "string" ? obj.kind : "unknown",
+            target: Math.min(1000000000, target),
+            label: typeof obj.label === "string" && obj.label.trim() ? cleanText(obj.label, 60) : obj.id
+          });
+        }
+      }
+      var reward = {};
+      if (r.reward && typeof r.reward === "object" && !Array.isArray(r.reward)) {
+        var rewardItems = parseItemCountList(r.reward.items);
+        if (rewardItems.length > 0) reward.items = rewardItems;
+        var heal = Number(r.reward.heal);
+        if (Number.isFinite(heal) && heal > 0) reward.heal = Math.floor(heal);
+        if (r.reward.reputation && typeof r.reward.reputation === "object" && !Array.isArray(r.reward.reputation)) {
+          var rfid = typeof r.reward.reputation.factionId === "string" ? r.reward.reputation.factionId : "";
+          var rdelta = Number(r.reward.reputation.delta);
+          if (rfid && Number.isFinite(rdelta) && rdelta !== 0) {
+            reward.reputation = { factionId: rfid, delta: Math.round(rdelta) };
+          }
+        }
+      }
+      out.push({
+        id: r.id,
+        label: typeof r.label === "string" && r.label.trim() ? cleanText(r.label, 60) : r.id,
+        description: typeof r.description === "string" ? cleanText(r.description, 240) : "",
+        prerequisites: parseStringList(r.prerequisites),
+        objectives: objectives,
+        reward: reward
+      });
+    }
+    return out;
+  }
+
+  function parseAchievementDefs(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var r = raw[i];
+      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+      if (typeof r.id !== "string" || !r.id) continue;
+      out.push({
+        id: r.id,
+        label: typeof r.label === "string" && r.label.trim() ? cleanText(r.label, 60) : r.id,
+        description: typeof r.description === "string" ? cleanText(r.description, 240) : ""
+      });
+    }
+    return out;
+  }
+
+  function parseFactionDefs(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var r = raw[i];
+      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+      if (typeof r.id !== "string" || !r.id) continue;
+      out.push({
+        id: r.id,
+        name: typeof r.name === "string" && r.name.trim() ? cleanText(r.name, 60) : r.id,
+        description: typeof r.description === "string" ? cleanText(r.description, 240) : "",
+        supply: parseItemCountList(r.supply)
+      });
+    }
+    return out;
+  }
+
+  function tickToDay(tick) {
+    var n = Number(tick);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.floor(n / DAY_LENGTH_TICKS) + 1;
+  }
+
+  function currentGameDay() {
+    var clock = getClock();
+    if (clock && Number.isFinite(clock.day) && clock.day >= 1) return Math.floor(clock.day);
+    if (state.progression && Number.isFinite(state.progression.lastFactionDay) && state.progression.lastFactionDay >= 1) {
+      return Math.floor(state.progression.lastFactionDay);
+    }
+    if (typeof state.tick === "number" && Number.isFinite(state.tick) && state.tick >= 0) {
+      return tickToDay(state.tick);
+    }
+    return null;
+  }
+
+  function ownQuestLog() {
+    var c = comp(ownEntity(), "QuestLog");
+    if (!c || !c.quests || typeof c.quests !== "object" || Array.isArray(c.quests)) return {};
+    return c.quests;
+  }
+
+  function ownAchievementsUnlocked() {
+    var c = comp(ownEntity(), "Achievements");
+    if (!c || !c.unlocked || typeof c.unlocked !== "object" || Array.isArray(c.unlocked)) return {};
+    return c.unlocked;
+  }
+
+  function ownFactionsState() {
+    var c = comp(ownEntity(), "Factions");
+    if (!c) return null;
+    var rep = {};
+    if (c.reputation && typeof c.reputation === "object" && !Array.isArray(c.reputation)) {
+      var keys = Object.keys(c.reputation);
+      for (var i = 0; i < keys.length; i += 1) {
+        var v = Number(c.reputation[keys[i]]);
+        if (Number.isFinite(v)) rep[keys[i]] = v;
+      }
+    }
+    var pledged = typeof c.pledgedFaction === "string" && c.pledgedFaction ? c.pledgedFaction : null;
+    var lastSupplyRaw = Number(c.lastSupplyDay);
+    var lastSupplyDay = Number.isFinite(lastSupplyRaw) && lastSupplyRaw >= 0 ? Math.floor(lastSupplyRaw) : 0;
+    return { reputation: rep, pledgedFaction: pledged, lastSupplyDay: lastSupplyDay };
+  }
+
+  function questProgressState(log, questId) {
+    if (!log || !Object.prototype.hasOwnProperty.call(log, questId)) return null;
+    var st = log[questId];
+    if (!st || typeof st !== "object" || Array.isArray(st)) return null;
+    if (st.status !== "active" && st.status !== "completed") return null;
+    return st;
+  }
+
+  function questObjectiveProgress(st, objectiveId, target) {
+    if (!st || !st.progress || typeof st.progress !== "object" || Array.isArray(st.progress)) return 0;
+    var raw = Number(st.progress[objectiveId]);
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Math.min(target, Math.floor(raw));
+  }
+
+  function isPrereqCompleted(log, prereqId) {
+    var st = questProgressState(log, prereqId);
+    return !!(st && st.status === "completed");
+  }
+
+  function buildQuestView(def, log) {
+    var st = questProgressState(log, def.id);
+    var status;
+    if (st) {
+      status = st.status;
+    } else {
+      var prereqOk = true;
+      for (var p = 0; p < def.prerequisites.length; p += 1) {
+        if (!isPrereqCompleted(log, def.prerequisites[p])) {
+          prereqOk = false;
+          break;
+        }
+      }
+      status = prereqOk ? "available" : "locked";
+    }
+    var objectives = [];
+    var allDone = def.objectives.length > 0;
+    for (var i = 0; i < def.objectives.length; i += 1) {
+      var obj = def.objectives[i];
+      var progress = questObjectiveProgress(st, obj.id, obj.target);
+      var done = progress >= obj.target;
+      if (!done) allDone = false;
+      objectives.push({
+        id: obj.id,
+        label: obj.label,
+        kind: obj.kind,
+        progress: progress,
+        target: obj.target,
+        done: done
+      });
+    }
+    var displayStatus = status;
+    if (status === "active" && allDone) displayStatus = "ready";
+    return {
+      id: def.id,
+      label: def.label,
+      description: def.description,
+      status: status,
+      displayStatus: displayStatus,
+      prerequisites: def.prerequisites,
+      objectives: objectives,
+      reward: def.reward,
+      acceptedAtTick: st && Number.isFinite(Number(st.acceptedAtTick)) ? Number(st.acceptedAtTick) : null,
+      updatedAtTick: st && Number.isFinite(Number(st.updatedAtTick)) ? Number(st.updatedAtTick) : null,
+      completedAtTick: st && st.status === "completed" && Number.isFinite(Number(st.completedAtTick))
+        ? Number(st.completedAtTick)
+        : null
+    };
+  }
+
+  function rewardPartsFromReward(reward) {
+    var parts = [];
+    if (!reward || typeof reward !== "object" || Array.isArray(reward)) return parts;
+    var items = Array.isArray(reward.items) ? reward.items : [];
+    for (var i = 0; i < items.length; i += 1) {
+      var it = items[i];
+      if (!it || typeof it !== "object") continue;
+      if (typeof it.itemId !== "string" || !it.itemId) continue;
+      var count = Math.floor(Number(it.count));
+      if (!Number.isFinite(count) || count <= 0) continue;
+      parts.push({ text: itemLabel(it.itemId) + " ×" + count, cls: "" });
+    }
+    var heal = Number(reward.heal);
+    if (Number.isFinite(heal) && heal > 0) {
+      parts.push({ text: "治疗 +" + Math.floor(heal), cls: "reward-heal" });
+    }
+    if (reward.reputation && typeof reward.reputation === "object" && !Array.isArray(reward.reputation)) {
+      var fid = typeof reward.reputation.factionId === "string" ? reward.reputation.factionId : "";
+      var delta = Number(reward.reputation.delta);
+      if (fid && Number.isFinite(delta) && delta !== 0) {
+        parts.push({
+          text: factionName(fid) + " 声望 " + (delta > 0 ? "+" : "") + Math.round(delta),
+          cls: "reward-rep"
+        });
+      }
+    }
+    return parts;
+  }
+
+  function itemCountListText(list) {
+    var parts = [];
+    if (!Array.isArray(list)) return "";
+    for (var i = 0; i < list.length; i += 1) {
+      var it = list[i];
+      if (!it || typeof it !== "object") continue;
+      if (typeof it.itemId !== "string" || !it.itemId) continue;
+      var count = Math.floor(Number(it.count));
+      if (!Number.isFinite(count) || count <= 0) continue;
+      parts.push(itemLabel(it.itemId) + " ×" + count);
+    }
+    return parts.join("、");
+  }
+
+  function questObjectiveLabel(questId, objectiveId) {
+    var def = findQuestDef(questId);
+    if (def) {
+      for (var i = 0; i < def.objectives.length; i += 1) {
+        if (def.objectives[i].id === objectiveId) return def.objectives[i].label;
+      }
+    }
+    return typeof objectiveId === "string" && objectiveId ? objectiveId : "目标";
+  }
+
+  function factionViewSummary(view) {
+    if (!view || typeof view !== "object" || Array.isArray(view)) return "阵营信息已更新";
+    var name = typeof view.name === "string" && view.name ? cleanText(view.name, 40) : factionName(view.id);
+    var rep = Number(view.reputation);
+    var repText = Number.isFinite(rep) ? "声望 " + Math.round(rep) : "声望 —";
+    var pledgeText = view.pledged ? "已效忠" : "未效忠";
+    var supplyText = view.supplyReady ? "今日补给可领取" : "补给未就绪";
+    return name + "：" + repText + " · " + pledgeText + " · " + supplyText;
+  }
+
+  function maybeSyncProgression() {
+    if (!state.joined || !state.ws) return;
+    var prog = state.progression;
+    if (!prog || prog.autoSynced) return;
+    var hasQuests = contentList("quests").length > 0;
+    var hasFactions = contentList("factions").length > 0;
+    if (!hasQuests && !hasFactions) return;
+    prog.autoSynced = true;
+    if (hasQuests) sendCommand("quest", { action: "status" });
+    if (hasFactions) sendCommand("faction", { action: "status" });
+  }
+
+  function requestQuestStatus(manual) {
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法刷新任务");
+      toast("warn", "尚未加入世界");
+      return false;
+    }
+    if (contentList("quests").length === 0) {
+      if (manual) {
+        addLog("warn", "当前服务器未提供任务系统");
+        toast("warn", "当前服务器未提供任务系统");
+      }
+      return false;
+    }
+    state.progression.pendingQuestRefresh = !!manual;
+    return sendCommand("quest", { action: "list" });
+  }
+
+  function requestFactionStatus(factionId, manual) {
+    if (!state.joined) {
+      addLog("warn", "尚未加入世界，无法刷新阵营");
+      toast("warn", "尚未加入世界");
+      return false;
+    }
+    if (contentList("factions").length === 0) {
+      if (manual) {
+        addLog("warn", "当前服务器未提供阵营系统");
+        toast("warn", "当前服务器未提供阵营系统");
+      }
+      return false;
+    }
+    state.progression.pendingFactionView = factionId || "all";
+    var payload = { action: factionId ? "status" : "list" };
+    if (factionId) payload.factionId = factionId;
+    return sendCommand("faction", payload);
+  }
+
+  function scrollPanelIntoView(panel) {
+    if (!panel || typeof panel.scrollIntoView !== "function") return;
+    panel.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }
+
   function handleContent(p) {
     var items = parseItemDefs(p.items);
     var recipes = [];
@@ -2004,10 +2599,24 @@
       }
     }
     var trades = parseTradeDefs(p.trades);
-    state.content = { items: items, recipes: recipes, trades: trades };
+    var quests = parseQuestDefs(p.quests);
+    var achievements = parseAchievementDefs(p.achievements);
+    var factions = parseFactionDefs(p.factions);
+    state.content = {
+      items: items,
+      recipes: recipes,
+      trades: trades,
+      quests: quests,
+      achievements: achievements,
+      factions: factions
+    };
     state.contentVersion += 1;
     addLog("info", "内容数据已载入：" + Object.keys(items).length + " 种物品，" + recipes.length + " 条配方" +
-      (trades.length > 0 ? "，" + trades.length + " 条交易" : ""));
+      (trades.length > 0 ? "，" + trades.length + " 条交易" : "") +
+      (quests.length > 0 ? "，" + quests.length + " 项任务" : "") +
+      (achievements.length > 0 ? "，" + achievements.length + " 项成就" : "") +
+      (factions.length > 0 ? "，" + factions.length + " 个阵营" : ""));
+    maybeSyncProgression();
   }
 
   function eventItemCount(value) {
@@ -2345,6 +2954,119 @@
         var predatorLabel = kindLabel(predatorKind || (predatorId !== null ? "实体#" + predatorId : ""));
         var preyLabel = kindLabel(preyKind || (preyId !== null ? "实体#" + preyId : ""));
         addLog("event", predatorLabel + (predatorKind === "boar" ? "杀死了" : "捕杀了") + preyLabel);
+        break;
+      }
+      case "quest": {
+        var qAction = typeof p.action === "string" ? p.action : "";
+        if (qAction === "status") {
+          var qStatusCount = Array.isArray(p.quests) ? p.quests.length : 0;
+          addLog("event", "任务日志已同步（" + qStatusCount + " 项任务）");
+          if (state.progression.pendingQuestRefresh) {
+            state.progression.pendingQuestRefresh = false;
+            toast("info", "任务日志已更新");
+          }
+        } else if (qAction === "accept") {
+          addLog("event", "接受任务：" + questLabel(p.questId));
+        } else {
+          addLog("event", "任务事件" + (qAction ? "：" + cleanText(qAction, 24) : ""));
+        }
+        break;
+      }
+      case "quest-progress": {
+        var qpLabel = questLabel(p.questId);
+        var qpObjLabel = questObjectiveLabel(p.questId, p.objectiveId);
+        var qpProgressNum = Number(p.progress);
+        var qpTargetNum = Number(p.target);
+        var qpProgressText = Number.isFinite(qpProgressNum) && Number.isFinite(qpTargetNum)
+          ? Math.floor(qpProgressNum) + "/" + Math.floor(qpTargetNum)
+          : "";
+        addLog("event", "任务进度：" + qpLabel + " · " + qpObjLabel + (qpProgressText ? " " + qpProgressText : ""));
+        if (Number.isFinite(qpProgressNum) && Number.isFinite(qpTargetNum) && qpProgressNum >= qpTargetNum) {
+          toast("info", "任务目标完成：" + qpObjLabel);
+        }
+        break;
+      }
+      case "quest-complete": {
+        var qcLabel = questLabel(p.questId);
+        var qcParts = rewardPartsFromReward(p.reward).map(function (part) { return part.text; });
+        var qcText = "完成任务：" + qcLabel + (qcParts.length > 0 ? "（奖励：" + qcParts.join("、") + "）" : "");
+        addLog("info", qcText);
+        toast("info", "完成任务：" + qcLabel + (qcParts.length > 0 ? " · 奖励 " + qcParts.join("、") : ""));
+        break;
+      }
+      case "achievement": {
+        var achDef = findAchievementDef(p.achievementId);
+        var achName = achievementLabel(p.achievementId);
+        var achDesc = achDef && achDef.description ? "：" + achDef.description : "";
+        var unlockTick = Number(p.unlockedAtTick);
+        var unlockTickText = Number.isFinite(unlockTick) && unlockTick >= 0
+          ? "（tick " + Math.floor(unlockTick) + "）"
+          : "";
+        addLog("info", "成就解锁：" + achName + achDesc + unlockTickText);
+        toast("achievement", "★ 成就解锁：" + achName);
+        break;
+      }
+      case "reputation": {
+        var repFaction = factionName(p.factionId);
+        var repDelta = Number(p.delta);
+        if (!Number.isFinite(repDelta)) repDelta = 0;
+        var repValue = Number(p.value);
+        var repReason = typeof p.reason === "string" ? p.reason : "";
+        var repReasonLabel = Object.prototype.hasOwnProperty.call(REPUTATION_REASON_LABELS, repReason)
+          ? REPUTATION_REASON_LABELS[repReason]
+          : repReason;
+        var repSign = repDelta > 0 ? "+" : "";
+        var repMsg = "阵营声望：" + repFaction + " " + repSign + repDelta +
+          (Number.isFinite(repValue) ? "（当前 " + repValue + "）" : "") +
+          (repReasonLabel ? " · " + cleanText(repReasonLabel, 30) : "");
+        addLog(repDelta < 0 ? "warn" : "event", repMsg);
+        if (Math.abs(repDelta) >= 2 || repReason === "pledge" || repReason === "quest") {
+          toast(repDelta < 0 ? "warn" : "info", "阵营声望 " + repFaction + " " + repSign + repDelta);
+        }
+        break;
+      }
+      case "faction": {
+        var fAction = typeof p.action === "string" ? p.action : "";
+        if (fAction === "status" || fAction === "list") {
+          var fDay = Number(p.day);
+          if (Number.isFinite(fDay) && fDay >= 1) {
+            state.progression.lastFactionDay = Math.floor(fDay);
+          }
+          var factionViews = Array.isArray(p.factions) ? p.factions : [];
+          var pendingView = state.progression.pendingFactionView;
+          state.progression.pendingFactionView = null;
+          if (pendingView && pendingView !== "all") {
+            var picked = null;
+            for (var fv = 0; fv < factionViews.length; fv += 1) {
+              if (factionViews[fv] && factionViews[fv].id === pendingView) {
+                picked = factionViews[fv];
+                break;
+              }
+            }
+            toast("info", picked ? factionViewSummary(picked) : "阵营信息已更新");
+          } else if (pendingView === "all") {
+            toast("info", "阵营信息已更新" +
+              (Number.isFinite(fDay) && fDay >= 1 ? "（第 " + Math.floor(fDay) + " 天）" : ""));
+          }
+          addLog("event", "阵营状态已同步" +
+            (Number.isFinite(fDay) && fDay >= 1 ? "（第 " + Math.floor(fDay) + " 天）" : ""));
+        } else if (fAction === "pledge") {
+          addLog("event", "已效忠阵营：" + factionName(p.factionId));
+          if (Number.isFinite(Number(p.reputation))) {
+            addLog("event", factionName(p.factionId) + " 当前声望 " + Math.round(Number(p.reputation)));
+          }
+        } else if (fAction === "supply") {
+          var supplyItems = Array.isArray(p.items) ? parseItemCountList(p.items) : [];
+          var supplySummary = itemCountListText(supplyItems);
+          var supplyDay = Number(p.day);
+          var supplyMsg = "领取阵营补给：" + factionName(p.factionId) +
+            (supplySummary ? "（" + supplySummary + "）" : "") +
+            (Number.isFinite(supplyDay) && supplyDay >= 1 ? " · 第 " + Math.floor(supplyDay) + " 天" : "");
+          addLog("info", supplyMsg);
+          toast("info", "领取补给：" + (supplySummary || factionName(p.factionId)));
+        } else {
+          addLog("event", "阵营事件" + (fAction ? "：" + cleanText(fAction, 24) : ""));
+        }
         break;
       }
       default: {
@@ -2913,6 +3635,529 @@
     }
   }
 
+  function rebuildQuestPanel() {
+    var defs = contentList("quests");
+    if (defs.length === 0) {
+      el.questPanel.classList.add("hidden");
+      if (state.lastQuestSig !== "none") {
+        state.lastQuestSig = "none";
+        el.questList.replaceChildren();
+        el.questSub.textContent = "—";
+      }
+      return;
+    }
+    el.questPanel.classList.remove("hidden");
+    var own = ownEntity();
+    var questLog = ownQuestLog();
+    var canAct = !!(state.joined && own && !isDead());
+    var sig = JSON.stringify([
+      state.contentVersion,
+      own ? own.id : null,
+      questLog,
+      canAct,
+      state.joined
+    ]);
+    if (sig === state.lastQuestSig) return;
+    state.lastQuestSig = sig;
+
+    var views = [];
+    var completedCount = 0;
+    var activeCount = 0;
+    var availableCount = 0;
+    for (var i = 0; i < defs.length; i += 1) {
+      var view = buildQuestView(defs[i], questLog);
+      views.push(view);
+      if (view.status === "completed") completedCount += 1;
+      else if (view.status === "active") activeCount += 1;
+      else if (view.status === "available") availableCount += 1;
+    }
+    el.questSub.textContent = "已完成 " + completedCount + "/" + defs.length +
+      " · 可接取 " + availableCount +
+      (activeCount > 0 ? " · 进行中 " + activeCount : "");
+    el.questList.replaceChildren();
+
+    for (var j = 0; j < views.length; j += 1) {
+      (function (view) {
+        var card = document.createElement("div");
+        card.className = "quest-card q-" + view.displayStatus;
+        card.setAttribute("data-quest-id", view.id);
+        card.setAttribute("data-status", view.displayStatus);
+
+        var head = document.createElement("div");
+        head.className = "quest-head";
+        var nameEl = document.createElement("span");
+        nameEl.className = "quest-name";
+        nameEl.textContent = cleanText(view.label, 60);
+        var tag = document.createElement("span");
+        tag.className = "tag tag-" + view.displayStatus;
+        tag.textContent = QUEST_STATUS_LABELS[view.displayStatus] || view.displayStatus;
+        if (view.completedAtTick !== null) {
+          var doneDay = tickToDay(view.completedAtTick);
+          tag.title = "完成于" +
+            (doneDay !== null ? "第 " + doneDay + " 天" : " tick " + view.completedAtTick) +
+            "（tick " + view.completedAtTick + "）";
+        }
+        head.appendChild(nameEl);
+        head.appendChild(tag);
+        card.appendChild(head);
+
+        if (view.description) {
+          var desc = document.createElement("div");
+          desc.className = "quest-desc";
+          desc.textContent = view.description;
+          card.appendChild(desc);
+        }
+
+        if (view.prerequisites.length > 0) {
+          var pre = document.createElement("div");
+          pre.className = "quest-prereq";
+          pre.appendChild(document.createTextNode("前置："));
+          for (var p = 0; p < view.prerequisites.length; p += 1) {
+            if (p > 0) pre.appendChild(document.createTextNode("、"));
+            var pid = view.prerequisites[p];
+            var preDone = isPrereqCompleted(questLog, pid);
+            var preItem = document.createElement("span");
+            preItem.className = preDone ? "pre-done" : "pre-lack";
+            preItem.textContent = questLabel(pid) + (preDone ? " ✓" : "（未完成）");
+            pre.appendChild(preItem);
+          }
+          card.appendChild(pre);
+        }
+
+        if (view.objectives.length > 0) {
+          var objList = document.createElement("div");
+          objList.className = "quest-objectives";
+          for (var o = 0; o < view.objectives.length; o += 1) {
+            (function (obj) {
+              var row = document.createElement("div");
+              row.className = "quest-obj" + (obj.done ? " done" : "");
+              row.setAttribute("data-objective-id", obj.id);
+              var top = document.createElement("div");
+              top.className = "quest-obj-top";
+              var lbl = document.createElement("span");
+              lbl.className = "quest-obj-label";
+              lbl.textContent = obj.label;
+              var val = document.createElement("span");
+              val.className = "quest-obj-val";
+              val.textContent = obj.progress + " / " + obj.target + (obj.done ? " ✓" : "");
+              top.appendChild(lbl);
+              top.appendChild(val);
+              var bar = document.createElement("div");
+              bar.className = "bar q-obj-bar";
+              var fill = document.createElement("div");
+              fill.className = "bar-fill q-obj-fill" + (obj.done ? " done" : "");
+              var pct = obj.target > 0 ? Math.max(0, Math.min(100, (obj.progress / obj.target) * 100)) : 0;
+              fill.style.width = pct.toFixed(1) + "%";
+              bar.appendChild(fill);
+              row.appendChild(top);
+              row.appendChild(bar);
+              objList.appendChild(row);
+            })(view.objectives[o]);
+          }
+          card.appendChild(objList);
+        }
+
+        var reward = document.createElement("div");
+        reward.className = "quest-reward";
+        reward.appendChild(document.createTextNode("奖励："));
+        var parts = rewardPartsFromReward(view.reward);
+        if (parts.length === 0) {
+          reward.appendChild(document.createTextNode("无"));
+        } else {
+          for (var r = 0; r < parts.length; r += 1) {
+            if (r > 0) reward.appendChild(document.createTextNode("、"));
+            var partEl = document.createElement("span");
+            if (parts[r].cls) partEl.className = parts[r].cls;
+            partEl.textContent = parts[r].text;
+            reward.appendChild(partEl);
+          }
+        }
+        card.appendChild(reward);
+
+        var actions = document.createElement("div");
+        actions.className = "quest-actions";
+        if (view.status === "completed" && view.completedAtTick !== null) {
+          var completeDay = tickToDay(view.completedAtTick);
+          var meta = document.createElement("span");
+          meta.className = "quest-done-meta";
+          meta.textContent = completeDay !== null
+            ? "第 " + completeDay + " 天完成"
+            : "tick " + view.completedAtTick + " 完成";
+          actions.appendChild(meta);
+        }
+        var action = null;
+        var btnLabel = "未解锁";
+        var disabled = !canAct;
+        var title = "";
+        var btnClass = "btn btn-sm";
+        if (view.status === "completed") {
+          btnLabel = "已完成";
+          disabled = true;
+          title = "任务已完成";
+          btnClass += " btn-ghost";
+        } else if (view.status === "active") {
+          if (view.displayStatus === "ready") {
+            action = "turnin";
+            btnLabel = "领取奖励";
+            title = "目标已完成：点击完成并领取奖励";
+            btnClass += " btn-accent";
+          } else {
+            action = "complete";
+            btnLabel = "完成";
+            disabled = true;
+            title = "任务目标尚未完成";
+            btnClass += " btn-primary";
+          }
+        } else if (view.status === "available") {
+          action = "accept";
+          btnLabel = "接受";
+          title = "接受任务";
+          btnClass += " btn-primary";
+        } else {
+          btnLabel = "未解锁";
+          disabled = true;
+          title = "需要先完成前置任务";
+        }
+        if (!canAct && view.status !== "completed" && view.status !== "locked") {
+          title = !state.joined
+            ? "尚未加入世界"
+            : !own
+              ? "等待角色数据…"
+              : "你已倒下，暂时无法操作";
+        }
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = btnClass;
+        btn.textContent = btnLabel;
+        btn.disabled = disabled;
+        btn.title = title || btnLabel;
+        if (action) {
+          btn.setAttribute("data-quest-action", action);
+          btn.setAttribute("data-quest-id", view.id);
+          btn.addEventListener("click", function () {
+            sendCommand("quest", { action: action, questId: view.id });
+          });
+        } else {
+          btn.setAttribute("data-quest-action", "");
+        }
+        actions.appendChild(btn);
+        card.appendChild(actions);
+        el.questList.appendChild(card);
+      })(views[j]);
+    }
+  }
+
+  function rebuildAchievementPanel() {
+    var defs = contentList("achievements");
+    if (defs.length === 0) {
+      el.achievementPanel.classList.add("hidden");
+      el.hudAchChip.classList.add("hidden");
+      if (state.lastAchievementSig !== "none") {
+        state.lastAchievementSig = "none";
+        state.lastAchHudText = "";
+        el.achievementList.replaceChildren();
+        el.achievementSub.textContent = "0/0";
+      }
+      return;
+    }
+    var unlocked = ownAchievementsUnlocked();
+    var own = ownEntity();
+    var unlockedCount = 0;
+    for (var i = 0; i < defs.length; i += 1) {
+      var id = defs[i].id;
+      var raw = unlocked[id];
+      if (Object.prototype.hasOwnProperty.call(unlocked, id) &&
+          Number.isFinite(Number(raw)) && Number(raw) >= 0) {
+        unlockedCount += 1;
+      }
+    }
+    el.achievementPanel.classList.remove("hidden");
+    el.hudAchChip.classList.remove("hidden");
+    var hudText = "成就 " + unlockedCount + "/" + defs.length;
+    if (hudText !== state.lastAchHudText) {
+      state.lastAchHudText = hudText;
+      el.hudAch.textContent = unlockedCount + "/" + defs.length;
+      el.hudAchChip.title = hudText;
+    }
+    var sig = JSON.stringify([
+      state.contentVersion,
+      unlocked,
+      own ? own.id : null,
+      state.joined
+    ]);
+    if (sig === state.lastAchievementSig) return;
+    state.lastAchievementSig = sig;
+    el.achievementSub.textContent = "成就 " + unlockedCount + "/" + defs.length;
+    el.achievementList.replaceChildren();
+    for (var j = 0; j < defs.length; j += 1) {
+      (function (def) {
+        var raw = unlocked[def.id];
+        var has = Object.prototype.hasOwnProperty.call(unlocked, def.id) &&
+          Number.isFinite(Number(raw)) && Number(raw) >= 0;
+        var tick = has ? Math.floor(Number(raw)) : null;
+        var row = document.createElement("div");
+        row.className = "ach-row " + (has ? "unlocked" : "locked");
+        row.setAttribute("data-achievement-id", def.id);
+        row.setAttribute("data-unlocked", has ? "true" : "false");
+        var icon = document.createElement("span");
+        icon.className = "ach-icon";
+        icon.textContent = has ? "★" : "☆";
+        var main = document.createElement("div");
+        main.className = "ach-main";
+        var nameEl = document.createElement("div");
+        nameEl.className = "ach-name";
+        nameEl.textContent = cleanText(def.label, 60);
+        var descEl = document.createElement("div");
+        descEl.className = "ach-desc";
+        descEl.textContent = def.description || "—";
+        main.appendChild(nameEl);
+        main.appendChild(descEl);
+        var stateEl = document.createElement("span");
+        stateEl.className = "ach-state";
+        if (has) {
+          var unlockDay = tickToDay(tick);
+          stateEl.textContent = unlockDay !== null ? "已解锁 · 第 " + unlockDay + " 天" : "已解锁";
+          stateEl.title = "解锁于 tick " + tick;
+        } else {
+          stateEl.textContent = "未解锁";
+          stateEl.title = "尚未解锁";
+        }
+        row.appendChild(icon);
+        row.appendChild(main);
+        row.appendChild(stateEl);
+        row.title = def.label + (has ? "（已解锁，tick " + tick + "）" : "（未解锁）");
+        el.achievementList.appendChild(row);
+      })(defs[j]);
+    }
+  }
+
+  function rebuildFactionPanel() {
+    var defs = contentList("factions");
+    if (defs.length === 0) {
+      el.factionPanel.classList.add("hidden");
+      if (state.lastFactionSig !== "none") {
+        state.lastFactionSig = "none";
+        el.factionList.replaceChildren();
+        el.factionSub.textContent = "—";
+      }
+      return;
+    }
+    el.factionPanel.classList.remove("hidden");
+    var own = ownEntity();
+    var stateF = ownFactionsState();
+    var pledged = stateF ? stateF.pledgedFaction : null;
+    var lastSupplyDay = stateF ? stateF.lastSupplyDay : 0;
+    var day = currentGameDay();
+    var canAct = !!(state.joined && own && !isDead());
+    var sig = JSON.stringify([
+      state.contentVersion,
+      stateF,
+      day,
+      canAct,
+      own ? own.id : null,
+      state.joined
+    ]);
+    if (sig === state.lastFactionSig) return;
+    state.lastFactionSig = sig;
+    el.factionSub.textContent = (pledged ? "已效忠 " + factionName(pledged) : "未效忠") +
+      (day !== null ? " · 第 " + day + " 天" : "");
+    el.factionList.replaceChildren();
+    for (var i = 0; i < defs.length; i += 1) {
+      (function (faction) {
+        var repRaw = stateF && stateF.reputation &&
+          Number.isFinite(Number(stateF.reputation[faction.id]))
+          ? Number(stateF.reputation[faction.id])
+          : 0;
+        var rep = Math.max(
+          FACTION_REPUTATION_MIN,
+          Math.min(FACTION_REPUTATION_MAX, Math.round(repRaw))
+        );
+        var pledgedHere = pledged === faction.id;
+        var pledgedOther = pledged !== null && !pledgedHere;
+        var supplyReady = pledgedHere && rep >= FACTION_SUPPLY_REPUTATION &&
+          day !== null && lastSupplyDay < day;
+        var card = document.createElement("div");
+        card.className = "faction-card" + (pledgedHere ? " pledged" : "");
+        card.setAttribute("data-faction-id", faction.id);
+        card.setAttribute("data-pledged", pledgedHere ? "true" : "false");
+        card.setAttribute("data-reputation", String(rep));
+        card.setAttribute("data-supply-ready", supplyReady ? "true" : "false");
+
+        var head = document.createElement("div");
+        head.className = "faction-head";
+        var nameWrap = document.createElement("span");
+        nameWrap.className = "faction-name-wrap";
+        var nameEl = document.createElement("span");
+        nameEl.className = "faction-name";
+        nameEl.textContent = faction.name;
+        nameWrap.appendChild(nameEl);
+        if (pledgedHere) {
+          var pTag = document.createElement("span");
+          pTag.className = "tag tag-pledged";
+          pTag.textContent = "已效忠";
+          nameWrap.appendChild(pTag);
+        }
+        if (supplyReady) {
+          var sTag = document.createElement("span");
+          sTag.className = "tag tag-ready";
+          sTag.textContent = "补给可领";
+          nameWrap.appendChild(sTag);
+        }
+        var repEl = document.createElement("span");
+        repEl.className = "faction-rep";
+        repEl.textContent = "声望 " + rep;
+        repEl.title = "声望范围 " + FACTION_REPUTATION_MIN + " ~ " + FACTION_REPUTATION_MAX +
+          "；达到 " + FACTION_SUPPLY_REPUTATION + " 且效忠后可每日领取补给";
+        head.appendChild(nameWrap);
+        head.appendChild(repEl);
+        card.appendChild(head);
+
+        if (faction.description) {
+          var desc = document.createElement("div");
+          desc.className = "faction-desc";
+          desc.textContent = faction.description;
+          card.appendChild(desc);
+        }
+
+        var repWrap = document.createElement("div");
+        repWrap.className = "rep-wrap";
+        var bar = document.createElement("div");
+        bar.className = "bar";
+        var fill = document.createElement("div");
+        fill.className = "bar-fill bar-rep" + (rep < 0 ? " negative" : "");
+        var pct = ((rep - FACTION_REPUTATION_MIN) /
+          (FACTION_REPUTATION_MAX - FACTION_REPUTATION_MIN)) * 100;
+        fill.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + "%";
+        bar.appendChild(fill);
+        var mark = document.createElement("div");
+        mark.className = "rep-threshold";
+        mark.title = "补给门槛：声望 " + FACTION_SUPPLY_REPUTATION;
+        repWrap.appendChild(bar);
+        repWrap.appendChild(mark);
+        card.appendChild(repWrap);
+
+        var supplyRow = document.createElement("div");
+        supplyRow.className = "faction-supply";
+        supplyRow.appendChild(document.createTextNode("每日补给："));
+        if (faction.supply.length === 0) {
+          supplyRow.appendChild(document.createTextNode("无"));
+        } else {
+          var supplyB = document.createElement("b");
+          supplyB.textContent = itemCountListText(faction.supply);
+          supplyRow.appendChild(supplyB);
+        }
+        card.appendChild(supplyRow);
+
+        var supplyStatus = document.createElement("div");
+        supplyStatus.className = "faction-supply-status";
+        if (supplyReady) {
+          supplyStatus.classList.add("ok");
+          supplyStatus.textContent = "今日补给可领取" + (day !== null ? "（第 " + day + " 天）" : "");
+        } else if (pledgedHere) {
+          if (rep < FACTION_SUPPLY_REPUTATION) {
+            supplyStatus.classList.add("warn");
+            supplyStatus.textContent = "声望不足：还需 " +
+              (FACTION_SUPPLY_REPUTATION - rep) +
+              "（当前 " + rep + " / " + FACTION_SUPPLY_REPUTATION + "）";
+          } else if (day !== null && lastSupplyDay >= day) {
+            supplyStatus.textContent = "今日已领取（第 " + lastSupplyDay + " 天），明日再来";
+          } else {
+            supplyStatus.textContent = "等待世界时间同步…";
+          }
+        } else if (pledgedOther) {
+          supplyStatus.textContent = "未效忠本阵营";
+        } else {
+          supplyStatus.textContent = "未效忠：效忠并达到 " + FACTION_SUPPLY_REPUTATION + " 声望后可每日领取";
+        }
+        if (pledgedHere && lastSupplyDay > 0) {
+          supplyStatus.textContent += " · 上次领取第 " + lastSupplyDay + " 天";
+        }
+        card.appendChild(supplyStatus);
+
+        if (pledgedOther) {
+          var warn = document.createElement("div");
+          warn.className = "faction-warn";
+          warn.textContent = "已效忠 " + factionName(pledged) +
+            "，效忠不可更改，无法改投本阵营";
+          card.appendChild(warn);
+        }
+
+        var actions = document.createElement("div");
+        actions.className = "faction-actions";
+
+        var viewBtn = document.createElement("button");
+        viewBtn.type = "button";
+        viewBtn.className = "btn btn-sm btn-ghost";
+        viewBtn.textContent = "查看";
+        viewBtn.title = "查看 " + faction.name + " 的阵营状态";
+        viewBtn.setAttribute("data-faction-action", "status");
+        viewBtn.addEventListener("click", function () {
+          requestFactionStatus(faction.id, true);
+        });
+        actions.appendChild(viewBtn);
+
+        var pledgeBtn = document.createElement("button");
+        pledgeBtn.type = "button";
+        pledgeBtn.className = "btn btn-sm" + (pledged === null ? " btn-primary" : " btn-ghost");
+        pledgeBtn.textContent = pledgedHere ? "已效忠" : "效忠";
+        pledgeBtn.disabled = !canAct || pledged !== null;
+        if (pledgedHere) {
+          pledgeBtn.title = "已效忠本阵营";
+        } else if (pledgedOther) {
+          pledgeBtn.title = "已效忠 " + factionName(pledged) + "，无法更改阵营";
+        } else if (!canAct) {
+          pledgeBtn.title = !state.joined
+            ? "尚未加入世界"
+            : !own
+              ? "等待角色数据…"
+              : "你已倒下，暂时无法操作";
+        } else {
+          pledgeBtn.title = "宣誓效忠 " + faction.name + "（一次性选择，不可更改，声望 +" +
+            FACTION_PLEDGE_REPUTATION + "）";
+        }
+        pledgeBtn.setAttribute("data-faction-action", "pledge");
+        pledgeBtn.addEventListener("click", function () {
+          sendCommand("faction", { action: "pledge", factionId: faction.id });
+        });
+        actions.appendChild(pledgeBtn);
+
+        var supplyBtn = document.createElement("button");
+        supplyBtn.type = "button";
+        supplyBtn.className = "btn btn-sm" +
+          (supplyReady && canAct ? " btn-accent" : " btn-ghost");
+        supplyBtn.textContent = "领取补给";
+        supplyBtn.disabled = !canAct || !supplyReady;
+        if (!canAct) {
+          supplyBtn.title = !state.joined
+            ? "尚未加入世界"
+            : !own
+              ? "等待角色数据…"
+              : "你已倒下，暂时无法操作";
+        } else if (!pledged) {
+          supplyBtn.title = "尚未宣誓效忠阵营";
+        } else if (!pledgedHere) {
+          supplyBtn.title = "未效忠本阵营";
+        } else if (rep < FACTION_SUPPLY_REPUTATION) {
+          supplyBtn.title = "阵营声望不足（需要 " + FACTION_SUPPLY_REPUTATION + "）";
+        } else if (day !== null && lastSupplyDay >= day) {
+          supplyBtn.title = "今日已领取补给（第 " + lastSupplyDay + " 天）";
+        } else if (!supplyReady) {
+          supplyBtn.title = "等待世界时间同步…";
+        } else {
+          supplyBtn.title = "领取今日阵营补给：" + itemCountListText(faction.supply);
+        }
+        supplyBtn.setAttribute("data-faction-action", "supply");
+        supplyBtn.addEventListener("click", function () {
+          sendCommand("faction", { action: "supply" });
+        });
+        actions.appendChild(supplyBtn);
+
+        card.appendChild(actions);
+        el.factionList.appendChild(card);
+      })(defs[i]);
+    }
+  }
+
   function onSlotClick(index) {
     var slots = ownInventorySlots();
     var slot = slots[index];
@@ -3105,6 +4350,10 @@
     rebuildChestPanel();
     rebuildTradePanel();
     rebuildCrafting();
+    maybeSyncProgression();
+    rebuildQuestPanel();
+    rebuildAchievementPanel();
+    rebuildFactionPanel();
     updateSpoilIndicators();
     syncPlacementUi();
 
@@ -3208,6 +4457,8 @@
     else if (code === "KeyT") { e.preventDefault(); doRefuel(); }
     else if (code === "KeyH") { e.preventDefault(); doSetHome(); }
     else if (code === "KeyX") { e.preventDefault(); doDeconstruct(); }
+    else if (code === "KeyQ") { e.preventDefault(); scrollPanelIntoView(el.questPanel); requestQuestStatus(true); }
+    else if (code === "KeyB") { e.preventDefault(); scrollPanelIntoView(el.factionPanel); requestFactionStatus(null, true); }
     else if (code === "Escape" && state.placementMode) { e.preventDefault(); setPlacement(false); }
   }
 
@@ -4580,6 +5831,8 @@
     el.btnDeconstruct.addEventListener("click", doDeconstruct);
     el.chestStoreBtn.addEventListener("click", onChestStoreClick);
     el.placeBtn.addEventListener("click", togglePlacement);
+    el.questRefreshBtn.addEventListener("click", function () { requestQuestStatus(true); });
+    el.factionRefreshBtn.addEventListener("click", function () { requestFactionStatus(null, true); });
 
     el.chatForm.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -4603,7 +5856,7 @@
       new ResizeObserver(resizeCanvas).observe(el.stageWrap);
     }
 
-    addLog("info", "欢迎使用生存岛参考客户端。点击“连接”加入世界（WASD / 方向键移动，E 采集，F 攻击，R 喝水，Y 钓鱼，G 搜刮，T 添柴，H 设重生点，X 拆除）。");
+    addLog("info", "欢迎使用生存岛参考客户端。点击“连接”加入世界（WASD / 方向键移动，E 采集，F 攻击，R 喝水，Y 钓鱼，G 搜刮，T 添柴，H 设重生点，X 拆除，Q 任务，B 阵营）。");
     applyStatusDom();
     resizeCanvas();
     updateHud();

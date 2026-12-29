@@ -1236,6 +1236,42 @@ action warns `未知阵营操作`):
   (`floor(tick / 1200) + 1`), and emits actor `faction` `{ action: "supply",
   entityId, factionId, day, items }` + info notice `领取了<name>补给`.
 
+#### Web client progression UI (`clients/web/index.html`)
+
+The single-file survival client renders progression only when the server's
+`content` payload carries `quests`/`achievements`/`factions`; legacy servers
+without those fields hide the progression panels and HUD chip, and a player
+missing `QuestLog`/`Achievements`/`Factions` components falls back to
+empty/default state without errors.
+
+- Quest panel (`#quest-panel`): lists `content.quests` joined with the owned
+  player's `QuestLog` (available/active/ready/completed/locked derived like the
+  server), with description, prerequisites, per-objective `progress/target`
+  bars, reward summary (items, heal, faction reputation), status tag and one
+  action button: `接受` (`quest { action: "accept", questId }`), disabled `完成`
+  while incomplete, `领取奖励` (`quest { action: "turnin", questId }`) when all
+  objectives are done, disabled `已完成`/`未解锁`. Buttons disable while
+  disconnected or dead. Header `刷新` / hotkey `Q` sends
+  `quest { action: "list" }`.
+- Achievements panel (`#achievement-panel`) + top-bar chip `成就 n/total`: all
+  `content.achievements` with description, locked/unlocked styling and unlock
+  day/tick from `Achievements.unlocked`; `achievement` events show a gold
+  celebration toast and log entry.
+- Faction panel (`#faction-panel`): `content.factions` with reputation score and
+  bar (range -100..100, marker at the 20 supply threshold), pledged badge,
+  daily supply bundle and availability (`lastSupplyDay` vs `WorldClock.day`,
+  shortage hint); buttons `查看` (`faction { action: "status", factionId }`),
+  `效忠` (`faction { action: "pledge", factionId }`, disabled with warning once
+  pledged anywhere because pledge is one-time) and `领取补给` (`faction
+  { action: "supply" }`, enabled only when pledged to that faction with
+  reputation ≥ 20 and not yet claimed today). Header `刷新` / hotkey `B` sends
+  `faction { action: "list" }`.
+- Events `quest`, `quest-progress`, `quest-complete`, `achievement`,
+  `reputation`, `faction` and `notice` update logs/toasts; panels rebuild only
+  when their state signature changes (checked in the 100ms HUD loop, so smooth
+  with thousands of entities). Command failures surface through the existing
+  `commandResult` toast/log path.
+
 ### Portals and multi-space travel
 
 - Component: `Portal { targetSpace: string; targetX: number; targetY: number }`,
