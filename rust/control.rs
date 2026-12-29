@@ -1,18 +1,16 @@
-//! One optional controller per running world. No request can pause a tick.
+//! One optional controller per actor. No request can pause a tick.
 //! Sessions, observation IDs and authorization are never part of a save.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use world_runtime::World;
-
-const ACTOR: &str = "ranger-1";
 
 struct Pending {
     id: String,
     offer: Value,
 }
 struct Session {
-    connection: u64,
+    actor: String,
     day: u64,
     seen: Vec<Value>,
     pending: Option<Pending>,
@@ -20,7 +18,7 @@ struct Session {
 pub struct Control {
     key: Option<[u8; 32]>,
     event_only: bool,
-    session: Option<Session>,
+    sessions: HashMap<u64, Session>,
     // A connection that asked for control cannot change to a player role.
     attempted: HashSet<u64>,
 }
@@ -48,32 +46,27 @@ impl Control {
         Ok(Self {
             key,
             event_only: mode == "event",
-            session: None,
+            sessions: HashMap::new(),
             attempted: HashSet::new(),
         })
     }
 
     pub fn owns(&self, connection: u64) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|s| s.connection == connection)
+        self.sessions.contains_key(&connection)
     }
 
     pub fn detach(&mut self, connection: u64) {
         self.attempted.remove(&connection);
-        if self.owns(connection) {
-            self.session = None
-        }
+        self.sessions.remove(&connection);
     }
 
-    fn authorized(&self, world: &World, packet: &Value) -> bool {
+    fn authorized(&self, world: &World, actor: &str, packet: &Value) -> bool {
         let (Some(expected), Some(key)) = (self.key, packet["key"].as_str()) else {
             return false;
         };
-        if world.game() != "outpost"
-            || packet.as_object().is_none_or(|o| o.len() != 4)
+        if packet.as_object().is_none_or(|o| o.len() != 4)
             || packet["worldId"] != world.id()
-            || packet["actor"] != ACTOR
+            || !world.supports_actor(actor)
         {
             return false;
         }
@@ -101,22 +94,27 @@ impl Control {
         let denied = || Some(vec![error("control_rejected")]);
         match packet["type"].as_str() {
             Some("control") => {
-                if !first {
+                if !first || attempted {
                     return denied();
                 }
                 self.attempted.insert(connection);
-                if self.session.is_some() || !self.authorized(world, &packet) {
+                let Some(actor) = packet["actor"].as_str() else {
+                    return denied();
+                };
+                if !self.authorized(world, actor, &packet)
+                    || self.sessions.values().any(|s| s.actor == actor)
+                {
                     return denied();
                 }
                 let mut session = Session {
-                    connection,
+                    actor: actor.to_owned(),
                     day: 0,
                     seen: vec![],
                     pending: None,
                 };
-                let mut replies = vec![json!({"type":"controlled","actor":ACTOR})];
+                let mut replies = vec![json!({"type":"controlled","actor":actor})];
                 session.refresh(world, self.event_only, &mut replies);
-                self.session = Some(session);
+                self.sessions.insert(connection, session);
                 Some(replies)
             }
             Some("decide") => {
@@ -126,8 +124,7 @@ impl Control {
                 {
                     return Some(vec![error("invalid_message")]);
                 }
-                let Some(session) = self.session.as_mut().filter(|s| s.connection == connection)
-                else {
+                let Some(session) = self.sessions.get_mut(&connection) else {
                     return denied();
                 };
                 let mut replies = vec![];
@@ -136,7 +133,7 @@ impl Control {
                 let id = &packet["id"];
                 let code = if session.pending.as_ref().is_none_or(|p| *id != p.id) {
                     "stale"
-                } else if world.submit(session.day, &packet["answer"]) {
+                } else if world.submit_actor(&session.actor, session.day, &packet["answer"]) {
                     session.pending = None;
                     "accepted"
                 } else {
@@ -150,10 +147,10 @@ impl Control {
         }
     }
 
-    pub fn poll(&mut self, world: &World) -> Vec<Value> {
+    pub fn poll(&mut self, connection: u64, world: &World) -> Vec<Value> {
         let mut replies = vec![];
         if world.tick().is_multiple_of(5)
-            && let Some(session) = &mut self.session
+            && let Some(session) = self.sessions.get_mut(&connection)
         {
             session.refresh(world, self.event_only, &mut replies);
         }
@@ -163,7 +160,7 @@ impl Control {
 
 impl Session {
     fn refresh(&mut self, world: &World, event_only: bool, replies: &mut Vec<Value>) {
-        let observation = world.observe(event_only);
+        let observation = world.observe_actor(&self.actor, event_only);
         if let Some(pending) = &self.pending {
             if observation
                 .as_ref()
@@ -204,6 +201,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const ACTOR: &str = "ranger-1";
     const KEY: &str = "test-client-key-of-at-least-32-characters";
 
     fn control(mode: &str) -> Control {
@@ -219,6 +217,114 @@ mod tests {
         c.receive(key, packet["type"] == "control", w, &packet.to_string())
             .unwrap()
     }
+
+    fn resident(actor: &str) -> Value {
+        json!({"type":"control","actor":actor,"worldId":"town","key":KEY})
+    }
+
+    #[test]
+    fn a_town_day_does_not_wait_for_any_controller() {
+        let mut w = World::open("town", "town", 32, None).unwrap();
+        let mut local = World::open("town", "town", 32, None).unwrap();
+        let mut c = control("daily");
+        let denied = vec![error("control_rejected")];
+        let first = resident("resident-1");
+        assert_eq!(
+            send(&mut control("rules"), &mut w, 1, first.clone()),
+            denied
+        );
+        for bad in ["resident-0", "resident-51", "resident-01", "ranger-1"] {
+            assert_eq!(send(&mut c, &mut w, 1, resident(bad)), denied);
+            c.detach(1);
+        }
+        for n in 1..=50 {
+            let actor = format!("resident-{n}");
+            let replies = send(&mut c, &mut w, n, resident(&actor));
+            assert_eq!(replies[0], json!({"type":"controlled","actor":actor}));
+            assert_eq!(replies[1]["view"]["actor"], actor);
+            assert!(c.owns(n));
+        }
+        c.detach(1);
+        let request = send(&mut c, &mut w, 101, first)[1].clone();
+        assert_eq!(request["type"], "decision");
+        w.advance_empty(200).unwrap();
+        assert_eq!(
+            c.poll(101, &w),
+            vec![json!({"type":"cancel","id":request["id"]})]
+        );
+        for n in 2..=50 {
+            assert_eq!(c.poll(n, &w)[0]["type"], "cancel");
+        }
+        let late =
+            json!({"type":"decide","id":request["id"],"answer":request["view"]["choices"][0]});
+        assert_eq!(send(&mut c, &mut w, 101, late)[0]["code"], "stale");
+        w.advance_empty(1000).unwrap();
+        local.advance_empty(1200).unwrap();
+        assert!(w.save() == local.save());
+        assert_eq!(c.poll(101, &w)[0]["view"]["actor"], "resident-1");
+        assert_eq!(c.poll(2, &w)[0]["view"]["actor"], "resident-2");
+    }
+
+    #[tokio::test]
+    async fn simultaneous_resident_connections_cannot_interchange_answers() {
+        use crate::{
+            Store,
+            network_tests::{packet, send as transmit},
+            serve,
+        };
+        use tokio::{net::TcpListener, sync::oneshot};
+        use tokio_tungstenite::connect_async;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::acquire(dir.path(), "town").unwrap();
+        let w = store.load("town", 32, 0).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (done, stop) = oneshot::channel();
+        let simulation = serve(listener, store, w, control("daily"), async {
+            let _ = stop.await;
+        });
+        let clients = async {
+            let mut owners = Vec::new();
+            for actor in ["resident-1", "resident-50"] {
+                let (mut ws, _) = connect_async(&url).await.unwrap();
+                transmit(&mut ws, resident(actor)).await;
+                assert_eq!(packet(&mut ws, "controlled").await["actor"], actor);
+                let request = packet(&mut ws, "decision").await;
+                assert_eq!(request["view"]["actor"], actor);
+                let answer = &request["view"]["choices"][0];
+                assert!(answer.is_object());
+                let reply = json!({"type":"decide","id":request["id"],"answer":answer});
+                owners.push((ws, reply));
+            }
+            let (mut duplicate, _) = connect_async(&url).await.unwrap();
+            transmit(&mut duplicate, resident("resident-1")).await;
+            assert_eq!(
+                packet(&mut duplicate, "error").await["code"],
+                "control_rejected"
+            );
+            let foreign = owners[1].1.clone();
+            let a = &mut owners[0].0;
+            transmit(a, foreign).await;
+            assert_eq!(packet(a, "decision_result").await["code"], "stale");
+            for (ws, reply) in &mut owners {
+                let mut invalid = reply.clone();
+                invalid["answer"] = json!({"action":"store","target":"h99999"});
+                transmit(ws, invalid).await;
+                assert_eq!(packet(ws, "decision_result").await["code"], "rejected");
+                transmit(ws, reply.clone()).await;
+                assert_eq!(packet(ws, "decision_result").await["code"], "accepted");
+            }
+            done.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(simulation, clients);
+        result.unwrap();
+        let store = Store::acquire(dir.path(), "town").unwrap();
+        let w = store.load("town", 32, 0).unwrap();
+        assert!(w.observe_actor("resident-1", false).is_none());
+        assert!(w.observe_actor("resident-50", false).is_none());
+        assert!(w.observe_actor("resident-2", false).is_some());
+    }
+
     #[test]
     fn grant_requires_exclusive_authenticated_first_message() {
         assert!(Control::new("daily", None).is_err());
@@ -243,7 +349,7 @@ mod tests {
         assert_eq!(first[0], json!({"type":"controlled","actor":ACTOR}));
         assert_eq!(first[1]["type"], "decision");
         assert!(c.owns(2));
-        assert!(c.poll(&w).is_empty());
+        assert!(c.poll(2, &w).is_empty());
         assert_eq!(send(&mut c, &mut w, 3, hello()), denied);
         assert_eq!(send(&mut c, &mut w, 2, json!({"type":"join"})), denied);
         c.detach(2);
@@ -297,16 +403,16 @@ mod tests {
         assert_eq!(w.act(&id, 1, "offer", "h528", None), "ok");
         w.disconnect(&id);
         w.advance_empty(5).unwrap();
-        let request = c.poll(&w);
+        let request = c.poll(1, &w);
         assert_eq!(request[0]["type"], "decision");
         w.advance_empty(195).unwrap();
         assert_eq!(
-            c.poll(&w),
+            c.poll(1, &w),
             vec![json!({"type":"cancel","id":request[0]["id"]})]
         );
         w.advance_empty(40).unwrap();
         assert!(w.observe(false).is_none());
-        assert!(c.poll(&w).is_empty());
+        assert!(c.poll(1, &w).is_empty());
     }
 
     #[tokio::test]

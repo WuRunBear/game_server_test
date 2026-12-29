@@ -16,6 +16,10 @@
 
 ## 直接试玩
 
+**小镇**可以双击 Windows 下的 [play-town.cmd](play-town.cmd)，或运行 `cargo run --release --locked -- play-town`。打开[本机试玩页](http://127.0.0.1:5173/)，点「进入小镇」。玩法和按居民接入模型的方法见[小镇生活](#小镇生活)。同一时间只启动一个试玩页服务。
+
+### 荒岛试玩
+
 安装 Rust 稳定版及本机链接工具链。Windows 可双击 `play-island.cmd`，也可在仓库根目录运行以下命令。
 
 ```sh
@@ -46,6 +50,7 @@ cargo run --locked --release -- play
 
 ```sh
 cargo run --locked --release -- outpost
+cargo run --locked --release -- town
 cargo run --locked --release -- wilds
 cargo run --locked --release -- island
 cargo run --locked --release -- empty
@@ -53,6 +58,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
+| `town` | 3200 × 3200 小镇，50 名居民、家畜和野生动物，可选外接模型 | 小镇 v1，内含生态 v8 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站 v4，内含生态 v8 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态 v8 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v7，写入 v7 |
@@ -65,10 +71,10 @@ cargo run --locked --release -- empty
 | `GAME` | 默认 `outpost`，命令行场景名优先 |
 | `HOST`、`PORT` | `127.0.0.1`、`3000`，端口 0 自动分配 |
 | `WORLD_ID` | 空世界默认 main，其余同场景名，决定种子和存档名 |
-| `COLS` | 默认 32，每格边长 100。`wilds` 支持 8 至 128，`outpost` 固定 32，荒岛与空世界固定 8 |
+| `COLS` | 默认 32，每格边长 100。`wilds` 支持 8 至 128，`outpost` 和 `town` 固定 32，荒岛与空世界固定 8 |
 | `SAVE_DIR` | 默认 `data/rust-worlds`。世界 ID 决定目录内的 JSON 文件名 |
-| `RANGER_MODE`、`RANGER_KEY` | 仅前哨站启用。若未指定模式，无密钥时默认 rules，有密钥时默认 event |
-| `WORLD_URL`、`RANGER_URL`、`RANGER_MODEL` | 独立巡林员客户端的世界地址、本机模型接口与模型名 |
+| `RANGER_MODE`、`RANGER_KEY` | 居民控制模式和世界授权密钥。小镇默认 rules。前哨站无密钥时默认 rules，有密钥时默认 event |
+| `WORLD_URL`、`RANGER_URL`、`RANGER_MODEL`、`RANGER_ACTOR` | 独立控制客户端的世界地址、本机模型接口、模型名和角色 ID。默认角色为 `ranger-1` |
 
 **迁移已有世界时先保留原件。** 先停服，将原目录 `data/worlds` 中需要的 `<WORLD_ID>.json` 复制到独立目录，保持世界 ID、网格大小和场景一致。游戏世界外层为 v2。早期生态和前哨站版本需要先在历史分支升级副本。两代服务的锁机制不同，禁止向同一文件并发写入。
 
@@ -89,6 +95,7 @@ cargo run --release --locked --bin simulate -- audit wilds 1440
 cargo run --release --locked --bin simulate -- foxes --extended
 cargo run --release --locked --bin simulate -- patrol 240
 cargo run --release --locked --bin simulate -- forage
+cargo run --release --locked --bin simulate -- census 40
 cargo run --release --locked --bin simulate -- wilds watershed 128 240 --time
 cargo run --release --locked --bin simulate -- stress
 ```
@@ -100,10 +107,54 @@ cargo run --release --locked --bin simulate -- stress
 | `foxes [--extended]` | 相同初态比较觅食优先和寻偶优先。默认 13 座岛，扩展至 37 座，各 1,440 天。查看 `build/foxes.html`、`build/foxes.csv` |
 | `patrol [天数]` | 三座岛的巡护策略、玩家协作和野菜争抢。默认 240 天，结果写入 `build/patrol.csv`。末列 `totalForaged` 统计巡林员累计成功采集的次数 |
 | `forage` | [采集对照实验](rust/patrol/forage.rs)。在自然演化的前哨站比较不采、采后留下、采后自吃三种选择。仅在内存中运行，打印玩家离岛后的种群变化并核对重启结果 |
-| `场景 世界名 列数 天数 [--time 或 --restore]` | 省略选项逐行输出初始及每日世界存档，`--restore` 从标准输入读档，`--time` 仅测无人推进。场景可选 wilds、outpost、island |
+| `census [天数] [世界名]` | 默认 town，40 天。输出每日 CSV，含居民、明显饥饿人数、各户合计存粮与饲料、公共库存、家畜、蛋奶及野生动物。只在内存里模拟 |
+| `场景 世界名 列数 天数 [--time 或 --restore]` | 省略选项逐行输出初始及每日世界存档，`--restore` 从标准输入读档，`--time` 仅测无人推进。场景可选 wilds、outpost、town、island |
 | `stress` | 用 10 万和 100 万合成个体测 Bevy ECS 的取食与移动循环。不能据此推算在线玩家容量 |
 
 实验在内存中运行，只覆盖对应的报告文件。八组收支实验包括正常、关闭枯落物搬运、关闭草的拦截、关闭地表保水、关闭这两种覆盖反馈、关闭火灾、初始无兔、初始无狐。核对时陆地间转移只记一次，入海、淋失、火损计入损失。能量列记录各种群的当日储备。
+
+## 小镇生活
+
+运行 `cargo run --release --locked -- town` 单独启动世界，或用 `play-town` 同时提供[浏览器试玩页](client/town.html)。默认存档为 `data/rust-worlds/town.json`。世界名决定天气和野生动物初态。默认新镇有 10 户，每户 5 人、4 只鸡和 2 只羊。野外有 511 只野兔、561 只田鼠和 26 只狐狸。只有建镇时设置初态。
+
+1. 从广场公仓 h528 出发。看草量和附近居民，点击地块或用方向键移动。右侧「地块见闻」可以查看同格的每名居民和每只家畜。
+2. 在有至少 4 点草的安全陆地采集，手里最多拿 8 点。走到北边 h464 民居，点「添草」，留意家畜白天吃了多少、傍晚还需不需要饲槽里的草。也可以在广场存粮，缺粮时到公仓取粮或就地吃。
+3. 点击「离开小镇」再重新进入，同一浏览器、页面来源、端口和世界名会复用原角色。居民和家畜均不占在线玩家名额。每个岛日约一分钟，关服后最多补算 24 小时。短期观察可先用 `simulate census`，避免改变正式世界。
+
+**居民的一天。** 默认全员由[行为树](rust/town/behavior.rs)决定行动。一天有 1,200 步，第 200 到 1,100 步每隔 100 步行动一次。居民优先避开火场和深水，再考虑早晨已采纳的指令、就餐、在途任务、搬运、晚归和劳作。每次最多走一格，能在附近两步内寻找食物，会参考家人的可见负重与在途任务估计缺口。家庭口粮和饲料充足时可以闲下来。计划不锁定库存，别人先采走会导致扑空。
+
+**家畜和野生动物。** 白天鸡羊在附近吃草，傍晚回家，饲料只补当天缺口。水深超过 20 或起火时会尝试避险。成年个体需要健康、有配偶和空位才能繁育。蛋和哺乳期羊奶计入家庭口粮，扣除母体的养分与能量。每户鸡舍 8 个位置、羊栏 4 个位置，待产占位。动物可能因饥饿、火灾或衰老死亡。野兔和田鼠在日界啃食余下的草，狐狸仍以这两种动物为猎物。
+
+**玩家协议。** 发送 `{"type":"join","gameId":"town","worldId":"town"}`。移动沿用大岛协议。行动示例为 `{"type":"act","seq":1,"name":"forage","target":"h528"}`。目标须为当前地块。玩家和居民共用[行动检查与扣账](rust/town/actions.rs)。穿过一条格界消耗 1 体力，每次成功劳作或吃饭休息后要等 100 步。采集消耗 2 体力，体力不足可休息。饥饿上限 12，每天增加两次，每次 2 点。吃饭优先消耗手持食物，每次最多 2 点，养分进入当地枯落物。饥饿达到 8 时休息恢复变慢。人暂时不会因饥饿死亡，离线仍累积饥饿，手持物资暂不腐败。
+
+| 行动 | 地点和条件 |
+| --- | --- |
+| `forage`、`eat`、`rest` | 安全陆地。采集需要至少 4 点剩余容量，可进食手中食物或有权使用的库存 |
+| `take`、`store` | 公仓开放存取，取粮需空手。居民也能把收获存入自家或吃自家口粮 |
+| `feed` | 在任一民居把手持鲜草放入饲槽。从公仓领取的配给粮不能喂牲畜 |
+| `sleep` | 第 900 步后可在自己家中睡觉，访客没有住房 |
+
+`self` 包含 `cellId`、`stamina`、`hunger`、`carrying`、`capacity`、`rations`、`readyAt` 和当前可选的 `actions`。附近实体增加 `resident`、`livestock`、`house`、`granary`。世界摘要的 `hungry` 统计饥饿至少 6 点的人数，`eggs` 和 `milk` 是上次结算实际产出的口粮点数。房屋和公仓存粮会变质，受淹或过火时损失库存，残余物进入枯落物。
+
+### 给指定居民接入模型
+
+默认无需模型。沿用独立的 `ranger` 程序，每个进程连接一名居民，使用本机兼容 Chat Completions 的非流式接口。以下 PowerShell 7.2+ 示例在同一终端启动一名居民的控制客户端和小镇。先填入本机实际接口和模型名。
+
+```powershell
+cargo build --release --locked --bins
+$env:WORLD_ID = "town"
+$env:RANGER_MODE = "daily"
+$env:RANGER_ACTOR = "resident-1"
+$env:RANGER_KEY = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:RANGER_URL = "http://127.0.0.1:8080/v1/chat/completions"
+$env:RANGER_MODEL = "替换为本机模型名"
+$controller = Start-Process -FilePath .\target\release\ranger.exe -PassThru -WindowStyle Hidden
+try { .\target\release\world-runtime.exe play-town } finally { if (!$controller.HasExited) { $controller.Kill() } }
+```
+
+- `rules` 关闭外部控制。即使设置了密钥，小镇仍需显式启用 `daily` 或 `event`。前者每天早晨可请求一次，后者限于遇险、上次行动受阻、明显饥饿或附近家中存粮低于 10 点的时刻。
+- 控制连接沿用[控制连接协议](#控制连接协议)，将 `worldId` 设为实际世界名，`actor` 填 `resident-1` 至 `resident-50`。同一居民同时只能有一个控制者，不同居民可并发。该密钥可以申请镇内任一居民，请只交给可信的本机控制客户端。
+- 只从该居民 `view.choices` 中选一个完整对象，如 `{"action":"eat","target":"h460"}`。视图包含自身需求、身边地块和可见库存。第 200 步关闭决策窗口，模型调用限时 8 秒。迟到、掉线、答案无效或无人接管时按行为树继续。已采纳的任务可存档，到场后重新裁决。模型无法直接修改物资、位置或时间。
 
 ## 大岛生态实验
 

@@ -118,6 +118,11 @@ impl World {
                 entities.push(r)
             }
         }
+        if let Some(town) = &land.town {
+            extend(&mut state, town.summary(s));
+            extend(&mut personal, town.personal(s, self.tick, id, here));
+            entities.extend(town.entities(nearby));
+        }
         Some((snapshot(state, entities), personal))
     }
 }

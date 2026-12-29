@@ -20,6 +20,7 @@ async fn listeners() -> (Client, TcpListener, TcpListener) {
             world,
             advisor,
             world_id: "coast".into(),
+            actor: RANGER.into(),
             key: KEY.into(),
             model: "test-model".into(),
             deadline: Duration::from_secs(5),
@@ -36,18 +37,22 @@ async fn receive(ws: &mut WebSocketStream<TcpStream>) -> Value {
 async fn send(ws: &mut WebSocketStream<TcpStream>, message: Value) {
     ws.send(Message::text(message.to_string())).await.unwrap()
 }
-async fn authenticate(server: &TcpListener, grant: bool) -> WebSocketStream<TcpStream> {
+async fn authenticate(
+    server: &TcpListener,
+    actor: &str,
+    grant: bool,
+) -> WebSocketStream<TcpStream> {
     let (socket, _) = server.accept().await.unwrap();
     let mut ws = accept_async(socket).await.unwrap();
     let request = receive(&mut ws).await;
     assert_eq!(request["type"], "control");
     assert_eq!(request["worldId"], "coast");
-    assert_eq!(request["actor"], ACTOR);
+    assert_eq!(request["actor"], actor);
     assert!(request["key"] == KEY);
     send(
         &mut ws,
         if grant {
-            json!({"type":"controlled","actor":ACTOR})
+            json!({"type":"controlled","actor":actor})
         } else {
             json!({"type":"error","code":"control_rejected"})
         },
@@ -57,7 +62,10 @@ async fn authenticate(server: &TcpListener, grant: bool) -> WebSocketStream<TcpS
 }
 
 async fn http_request(model: &TcpListener) -> (TcpStream, Value) {
-    let (socket, _) = model.accept().await.unwrap();
+    let (socket, _) = timeout(Duration::from_secs(5), model.accept())
+        .await
+        .expect("the controller did not reach the loopback model")
+        .unwrap();
     let mut stream = BufReader::new(socket);
     let mut line = String::new();
     stream.read_line(&mut line).await.unwrap();
@@ -78,8 +86,13 @@ async fn http_request(model: &TcpListener) -> (TcpStream, Value) {
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert!(!body.to_string().contains(KEY));
     assert_eq!(body["model"], "test-model");
-    let observation =
+    let observation: Value =
         serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+    let prompt = body["messages"][0]["content"].as_str().unwrap();
+    assert_eq!(
+        prompt.contains("小镇居民"),
+        observation["choices"].is_array()
+    );
     (stream.into_inner(), observation)
 }
 async fn respond(mut socket: TcpStream, content: &str) {
@@ -102,8 +115,8 @@ async fn reconnect_and_cancel_model_on_withdrawal_disconnect_and_shutdown() {
     let decision = |id: &str| json!({"type":"decision","id":id,"view":view});
     let task = tokio::spawn(async move { client.run().await });
     timeout(Duration::from_secs(8), async {
-        drop(authenticate(&server, false).await);
-        let mut ws = authenticate(&server, true).await;
+        drop(authenticate(&server, RANGER, false).await);
+        let mut ws = authenticate(&server, RANGER, true).await;
         send(&mut ws, decision("first")).await;
         send(&mut ws, decision("first")).await;
         let (pending, observation) = http_request(&model).await;
@@ -114,7 +127,7 @@ async fn reconnect_and_cancel_model_on_withdrawal_disconnect_and_shutdown() {
         let (pending, _) = http_request(&model).await;
         drop(ws);
         assert_cancelled(pending).await;
-        let mut ws = authenticate(&server, true).await;
+        let mut ws = authenticate(&server, RANGER, true).await;
         send(&mut ws, decision("third")).await;
         let (pending, _) = http_request(&model).await;
         respond(pending, r#"{"action":"rest"}"#).await;
@@ -126,6 +139,39 @@ async fn reconnect_and_cancel_model_on_withdrawal_disconnect_and_shutdown() {
         let (pending, _) = http_request(&model).await;
         task.abort();
         assert_cancelled(pending).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn town_model_only_submits_an_offered_choice_for_its_own_resident() {
+    let (mut client, server, model) = listeners().await;
+    const ACTOR: &str = "resident-50";
+    client.actor = ACTOR.into();
+    let choice = json!({"action":"feed","target":"h529"});
+    let view = json!({"day":1,"actor":ACTOR,"choices":[choice]});
+    let mut other = view.clone();
+    other["actor"] = json!("resident-1");
+    assert!(client.answer("foreign".into(), other).await.is_none());
+    timeout(Duration::from_secs(5), async {
+        let (answer, ()) = tokio::join!(client.answer("invalid".into(), view.clone()), async {
+            let (socket, observation) = http_request(&model).await;
+            assert_eq!(observation, view);
+            respond(socket, r#"{"action":"feed","target":"h123"}"#).await;
+        });
+        assert!(answer.is_none());
+        let task = tokio::spawn(async move { client.run().await });
+        let mut ws = authenticate(&server, ACTOR, true).await;
+        send(&mut ws, json!({"type":"decision","id":"next","view":view})).await;
+        let (socket, observation) = http_request(&model).await;
+        assert_eq!(observation, view);
+        respond(socket, &choice.to_string()).await;
+        assert_eq!(
+            receive(&mut ws).await,
+            json!({"type":"decide","id":"next","answer":choice})
+        );
+        task.abort();
     })
     .await
     .unwrap();

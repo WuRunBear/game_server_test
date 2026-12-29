@@ -30,16 +30,25 @@ pub struct FoxStats {
     pub births: u32,
 }
 
-#[derive(Component, Default, Clone, Copy)]
-struct Body {
-    energy: u16,
-    nutrients: u16,
+#[derive(
+    Component, Default, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Body {
+    pub(crate) energy: u16,
+    pub(crate) nutrients: u16,
 }
 
 impl Body {
     // Today's food can pay today's upkeep. Unassimilated tissue goes back
     // to the feeding site, but excess energy is lost.
-    fn digest(&mut self, meal: Self, capacity: Self, cost: u16, absorb_divisor: u16) -> u16 {
+    pub(crate) fn digest(
+        &mut self,
+        meal: Self,
+        capacity: Self,
+        cost: u16,
+        absorb_divisor: u16,
+    ) -> u16 {
         self.energy = (self.energy + meal.energy)
             .saturating_sub(cost)
             .min(capacity.energy);
@@ -49,7 +58,7 @@ impl Body {
     }
 }
 
-fn deposit(s: &mut EcologySave, i: usize, amount: u16) {
+pub(crate) fn deposit(s: &mut EcologySave, i: usize, amount: u16) {
     s.litter[i] = s.litter[i].saturating_add(u32::from(amount));
 }
 

@@ -70,6 +70,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         patrol::forage::run()?;
         return Ok(());
     }
+    if args.first().is_some_and(|a| a == "census") && args.len() <= 3 {
+        let days = args
+            .get(1)
+            .map(|x| x.parse::<u64>())
+            .transpose()?
+            .unwrap_or(40);
+        let name = args.get(2).map_or("town", String::as_str);
+        let mut town = World::open(name, "town", 32, None)?;
+        let fields = [
+            "day",
+            "residents",
+            "hungry",
+            "food",
+            "feed",
+            "granary",
+            "chickens",
+            "sheep",
+            "eggs",
+            "milk",
+            "rabbits",
+            "voles",
+            "foxes",
+        ];
+        let mut out = io::BufWriter::new(io::stdout().lock());
+        writeln!(out, "{}", fields.join(","))?;
+        for day in 0..=days {
+            if day != 0 {
+                town.advance_empty(CYCLE)?;
+            }
+            let row = town.town_census().unwrap();
+            writeln!(out, "{}", fields.map(|key| row[key].to_string()).join(","))?;
+        }
+        return Ok(());
+    }
     if args.first().is_some_and(|a| a == "audit") && args.len() <= 3 {
         let id = args.get(1).map_or("wilds", String::as_str);
         let days = args.get(2).map(|x| x.parse()).transpose()?.unwrap_or(240);
@@ -92,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | census [days] [world]"
                 .into(),
         );
     }

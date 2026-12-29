@@ -1,4 +1,4 @@
-//! Optional external controller for ranger-1. A stalled model can never stall the world.
+//! Optional controller for one actor. A stalled model can never stall the world.
 #[path = "ranger/advisor.rs"]
 mod advisor;
 #[cfg(test)]
@@ -15,7 +15,7 @@ use tokio_tungstenite::{
     tungstenite::{Message, protocol::WebSocketConfig},
 };
 
-const ACTOR: &str = "ranger-1";
+const RANGER: &str = "ranger-1";
 const RETRY: Duration = Duration::from_millis(250);
 const MAX_RETRY: Duration = Duration::from_secs(5);
 
@@ -23,6 +23,7 @@ struct Client {
     world: Endpoint,
     advisor: Endpoint,
     world_id: String,
+    actor: String,
     key: String,
     model: String,
     deadline: Duration,
@@ -35,7 +36,12 @@ impl Client {
             "ws",
         )
         .ok_or("WORLD_URL must be a loopback ws:// address without credentials or a fragment")?;
-        let world_id = env::var("WORLD_ID").unwrap_or_else(|_| "outpost".into());
+        let actor = env::var("RANGER_ACTOR").unwrap_or_else(|_| RANGER.into());
+        if !world_runtime::identifier(&actor) {
+            return Err("Invalid RANGER_ACTOR");
+        }
+        let default_world = if actor == RANGER { "outpost" } else { "town" };
+        let world_id = env::var("WORLD_ID").unwrap_or_else(|_| default_world.into());
         if !world_runtime::identifier(&world_id) {
             return Err("Invalid WORLD_ID");
         }
@@ -57,6 +63,7 @@ impl Client {
         Ok(Self {
             world,
             world_id,
+            actor,
             key,
             advisor,
             model,
@@ -65,20 +72,26 @@ impl Client {
     }
 
     async fn answer(&self, id: String, view: Value) -> Option<Message> {
+        if self.actor != RANGER
+            && (view["actor"] != self.actor
+                || view["choices"].as_array().is_none_or(|v| v.is_empty()))
+        {
+            return None;
+        }
         let answer = match timeout(self.deadline, self.advisor.ask(&self.model, view)).await {
             Ok(Some(answer)) => answer,
             Ok(None) => {
-                eprintln!("Ranger model unavailable");
+                eprintln!("{} model unavailable or invalid answer", self.actor);
                 return None;
             }
             Err(_) => {
-                eprintln!("Ranger model timed out");
+                eprintln!("{} model timed out", self.actor);
                 return None;
             }
         };
         let text = json!({"type":"decide","id":id,"answer":answer}).to_string();
         if text.len() > 4096 {
-            eprintln!("Ranger decision too large");
+            eprintln!("{} decision too large", self.actor);
             return None;
         }
         Some(Message::text(text))
@@ -96,7 +109,8 @@ impl Client {
         })
         .await
         .ok()??;
-        let hello = json!({"type":"control","actor":ACTOR,"worldId":self.world_id,"key":self.key});
+        let hello =
+            json!({"type":"control","actor":self.actor,"worldId":self.world_id,"key":self.key});
         socket.send(Message::text(hello.to_string())).await.ok()?;
         let mut controlled = false;
         let mut current = None;
@@ -127,13 +141,13 @@ impl Client {
                 continue;
             };
             if kind == "error" {
-                eprintln!("Ranger control or protocol rejected");
+                eprintln!("{} control or protocol rejected", self.actor);
                 return None;
             }
-            if kind == "controlled" && packet["actor"] == ACTOR {
+            if kind == "controlled" && packet["actor"] == self.actor {
                 controlled = true;
                 *retry = RETRY;
-                println!("Ranger connected");
+                println!("{} connected", self.actor);
                 continue;
             }
             let Some(id) = packet["id"].as_str().filter(|_| controlled) else {
@@ -151,7 +165,7 @@ impl Client {
                     if let Some(code @ ("accepted" | "rejected" | "stale")) =
                         packet["code"].as_str()
                     {
-                        println!("Ranger decision {code}");
+                        println!("{} decision {code}", self.actor);
                     }
                 }
                 _ => {}
@@ -164,7 +178,8 @@ impl Client {
         loop {
             self.session(&mut retry).await;
             eprintln!(
-                "Ranger disconnected, reconnecting in {} ms",
+                "{} disconnected, reconnecting in {} ms",
+                self.actor,
                 retry.as_millis()
             );
             sleep(retry).await;

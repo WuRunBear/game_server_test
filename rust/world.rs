@@ -1,6 +1,7 @@
 use crate::camp::{Camp, CampSave, wilds_act};
 use crate::ecology::{CYCLE, Ecology, EcologySave, MAX_SAFE, weather_seed};
 use crate::island::{Island, navigation::Navigation};
+use crate::town::{Town, TownSave};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -35,6 +36,7 @@ enum GameSave {
     Island(Value),
     Wilds(Box<EcologySave>),
     Outpost(Box<OutpostSave>),
+    Town(Box<TownSave>),
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -129,6 +131,7 @@ impl Session {
 pub(crate) struct Landscape {
     pub eco: Ecology,
     pub camp: Option<Camp>,
+    pub town: Option<Town>,
 }
 pub(crate) enum Scene {
     Empty,
@@ -185,7 +188,7 @@ impl World {
     ) -> Result<Self, String> {
         let valid = match game {
             "wilds" => (8..=128).contains(&cols),
-            "outpost" => cols == 32,
+            "outpost" | "town" => cols == 32,
             "island" | "empty" => cols == 8,
             _ => false,
         };
@@ -234,6 +237,22 @@ impl World {
                 };
                 Scene::Island(Box::new(Island::open(seed, tick, &ids(), data)?))
             }
+            ("town", saved) => {
+                let (eco, town) = match saved {
+                    Some(GameSave::Town(save)) => save.restore(seed, tick, &ids())?,
+                    None => {
+                        let mut eco = Ecology::open(seed, cols, 0, None)?;
+                        let town = Town::new(&mut eco.state);
+                        (eco, town)
+                    }
+                    _ => return Err("incompatible town save".into()),
+                };
+                Scene::Landscape(Box::new(Landscape {
+                    eco,
+                    camp: None,
+                    town: Some(town),
+                }))
+            }
             (game, saved) => {
                 let (land, site) = match saved {
                     Some(GameSave::Wilds(e)) if game == "wilds" => (Some(*e), None),
@@ -248,7 +267,11 @@ impl World {
                     Some(data) => Some(Camp::restore(data, tick, &eco.state, &ids())?),
                     None => (game == "outpost").then(Camp::new),
                 };
-                Scene::Landscape(Box::new(Landscape { eco, camp }))
+                Scene::Landscape(Box::new(Landscape {
+                    eco,
+                    camp,
+                    town: None,
+                }))
             }
         };
         Ok(Self {
@@ -270,6 +293,7 @@ impl World {
             Scene::Empty => "empty",
             Scene::Island(_) => "island",
             Scene::Landscape(l) if l.camp.is_some() => "outpost",
+            Scene::Landscape(l) if l.town.is_some() => "town",
             Scene::Landscape(_) => "wilds",
         }
     }
@@ -291,6 +315,35 @@ impl World {
             .as_ref()?
             .observe(self.tick, &l.eco.state, event_only)
     }
+    pub fn supports_actor(&self, actor: &str) -> bool {
+        match self.game() {
+            "town" => Town::index(actor).is_some(),
+            "outpost" => actor == "ranger-1",
+            _ => false,
+        }
+    }
+    pub fn observe_actor(&self, actor: &str, event_only: bool) -> Option<Value> {
+        if actor == "ranger-1" {
+            return self.observe(event_only);
+        }
+        let Scene::Landscape(l) = &self.scene else {
+            return None;
+        };
+        l.town
+            .as_ref()?
+            .observe(&l.eco.state, self.tick, Town::index(actor)?, event_only)
+    }
+    pub fn submit_actor(&mut self, actor: &str, day: u64, answer: &Value) -> bool {
+        if actor == "ranger-1" {
+            return self.submit(day, answer);
+        }
+        let (Scene::Landscape(l), Some(index)) = (&mut self.scene, Town::index(actor)) else {
+            return false;
+        };
+        l.town
+            .as_mut()
+            .is_some_and(|town| town.submit(&l.eco.state, self.tick, index, day, answer))
+    }
     pub fn submit(&mut self, day: u64, answer: &Value) -> bool {
         let Scene::Landscape(l) = &mut self.scene else {
             return false;
@@ -306,13 +359,16 @@ impl World {
             Scene::Island(island) => Some(GameSave::Island(island.save())),
             Scene::Landscape(l) => {
                 let ecology = l.eco.state.clone();
-                Some(match &l.camp {
-                    None => GameSave::Wilds(Box::new(ecology)),
-                    Some(c) => GameSave::Outpost(Box::new(OutpostSave {
+                Some(if let Some(t) = &l.town {
+                    GameSave::Town(Box::new(t.save(ecology)))
+                } else if let Some(c) = &l.camp {
+                    GameSave::Outpost(Box::new(OutpostSave {
                         version: 4,
                         ecology,
                         site: c.save(),
-                    })),
+                    }))
+                } else {
+                    GameSave::Wilds(Box::new(ecology))
                 })
             }
         };
@@ -343,6 +399,11 @@ impl World {
             self.by_hash.insert(token_hash.clone(), self.players.len());
             if let Scene::Island(i) = &mut self.scene {
                 i.create_player(&id);
+            }
+            if let Scene::Landscape(l) = &mut self.scene
+                && let Some(town) = &mut l.town
+            {
+                town.join(&id);
             }
             self.players.push(Player {
                 id,
@@ -416,6 +477,16 @@ impl World {
             Scene::Island(i) => i.act(self.tick, id, p.x, p.y, name, target, item),
             Scene::Landscape(l) => {
                 let target = if item.is_some() { "" } else { target };
+                if let Some(town) = &mut l.town {
+                    return town.act(
+                        &mut l.eco.state,
+                        self.tick,
+                        id,
+                        cell(p, self.cols),
+                        name,
+                        target,
+                    );
+                }
                 match &mut l.camp {
                     Some(c) => c.act(self.tick, &mut l.eco.state, id, p.x, p.y, name, target),
                     None => wilds_act(&mut l.eco.state, p.x, p.y, name, target),
@@ -472,6 +543,11 @@ impl World {
             (p.x, p.y) = map.map_or(end, |nav| nav.clip(pos, end));
             let to = cell(p, cols);
             if from != to {
+                if let Scene::Landscape(l) = &mut self.scene
+                    && let Some(town) = &mut l.town
+                {
+                    town.traveled(&p.id, from, to);
+                }
                 self.occupants[from].remove(&session.player);
                 self.occupants[to].insert(session.player);
             }
@@ -510,7 +586,9 @@ impl World {
         };
         while self.tick < to {
             let phase = self.tick % CYCLE;
-            let boundary = if land.camp.is_some() {
+            let boundary = if land.town.is_some() {
+                (phase / crate::town::SLOT + 1) * crate::town::SLOT
+            } else if land.camp.is_some() {
                 crate::camp::BOUNDARIES
                     .into_iter()
                     .find(|&b| b > phase)
@@ -523,7 +601,9 @@ impl World {
             if next > to {
                 break;
             }
-            if boundary == CYCLE {
+            if let Some(town) = &mut land.town {
+                town.step(self.tick, &mut land.eco);
+            } else if boundary == CYCLE {
                 let (fuel, food) = land
                     .camp
                     .as_mut()

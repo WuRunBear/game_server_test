@@ -119,7 +119,7 @@ async fn serve(
                 if let Err(e)=world.step(){break Err(e)}
                 clients.retain(|key,c|{
                     if control.owns(*key) {
-                        let ok=control.poll(&world).into_iter().all(|p|c.deliver(Some(p)));
+                        let ok=control.poll(*key,&world).into_iter().all(|p|c.deliver(Some(p)));
                         if !ok {control.detach(*key)}
                         return ok
                     }
@@ -198,8 +198,12 @@ async fn main() -> Result<(), String> {
     let command = env::args()
         .nth(1)
         .unwrap_or_else(|| option("GAME", "outpost"));
-    let demo = command == "play";
-    let game = if demo { "island".to_owned() } else { command };
+    let demo = matches!(command.as_str(), "play" | "play-town");
+    let game = match command.as_str() {
+        "play" => "island".to_owned(),
+        "play-town" => "town".to_owned(),
+        _ => command,
+    };
     let id = option("WORLD_ID", if game == "empty" { "main" } else { &game });
     let cols = option(
         "COLS",
@@ -216,12 +220,14 @@ async fn main() -> Result<(), String> {
     } else {
         option("HOST", "127.0.0.1")
     };
-    let control = if game == "outpost" {
+    let control = if matches!(game.as_str(), "outpost" | "town") {
         let key = env::var("RANGER_KEY").ok();
-        Control::new(
-            &option("RANGER_MODE", if key.is_some() { "event" } else { "rules" }),
-            key,
-        )?
+        let default = if game == "outpost" && key.is_some() {
+            "event"
+        } else {
+            "rules"
+        };
+        Control::new(&option("RANGER_MODE", default), key)?
     } else {
         Control::new("rules", None)?
     };
@@ -237,6 +243,7 @@ async fn main() -> Result<(), String> {
         play::start(
             listener.local_addr().map_err(|e| e.to_string())?.port(),
             &id,
+            &game,
         )
         .await?;
     }

@@ -6,19 +6,23 @@ use tokio::{
     time::timeout,
 };
 
-pub async fn start(port: u16, id: &str) -> Result<(), String> {
+pub async fn start(port: u16, id: &str, game: &str) -> Result<(), String> {
     let listener = TcpListener::bind("127.0.0.1:5173")
         .await
         .map_err(|e| format!("demo port 5173: {e}"))?;
-    let page = include_str!("../client/island.html")
-        .replace(
-            "id=\"port\" value=\"3000\"",
-            &format!("id=\"port\" value=\"{port}\""),
-        )
-        .replace(
-            "id=\"world\" value=\"island\"",
-            &format!("id=\"world\" value=\"{id}\""),
-        );
+    let page = if game == "town" {
+        include_str!("../client/town.html")
+    } else {
+        include_str!("../client/island.html")
+    }
+    .replace(
+        "id=\"port\" value=\"3000\"",
+        &format!("id=\"port\" value=\"{port}\""),
+    )
+    .replace(
+        &format!("id=\"world\" value=\"{game}\""),
+        &format!("id=\"world\" value=\"{id}\""),
+    );
     let page: Arc<str> = page.into();
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
@@ -28,7 +32,7 @@ pub async fn start(port: u16, id: &str) -> Result<(), String> {
             });
         }
     });
-    println!("打开 http://127.0.0.1:5173/ 试玩荒岛。按 Ctrl+C 保存并退出。");
+    println!("打开 http://127.0.0.1:5173/ 试玩 {game}。按 Ctrl+C 保存并退出。");
     Ok(())
 }
 

@@ -19,6 +19,14 @@ const INSTRUCTION: &str = concat!(
     r#"只返回 JSON，例如 {"action":"forage","target":"h123"} 或 {"action":"rest"}。除休息外都要指定对应列表中的地块 ID。"#
 );
 
+const RESIDENT: &str = concat!(
+    "你扮演 actor 指定的小镇居民。依据自己的见闻和需要，选择早晨的下一步行动。hunger 越高越饿，stamina 越高体力越好，carrying 是随身食物量。",
+    "在自己的饮食、安全、休息、家庭储粮和牲畜口粮之间权衡。homeFood 是家中存粮，homeFeed 是槽内饲料，feedDemand 是牲畜的需求。",
+    "eat 进食最多减轻 2 点饥饿，forage 采集消耗 2 点体力，feed 添饲料，store 存粮，take 取粮，rest 休息，sleep 睡觉，walk 步行。",
+    "饥饿达到 8 时休息恢复很慢。目标需要走到才能使用，途中可能被其他居民取走。",
+    "从 choices 中原样选取一个完整对象，只返回含 action 和 target 的 JSON 对象，不加说明。"
+);
+
 pub(super) struct Endpoint {
     pub uri: Uri,
     addresses: Vec<SocketAddr>,
@@ -56,8 +64,14 @@ impl Endpoint {
     }
 
     pub async fn ask(&self, model: &str, view: Value) -> Option<Value> {
+        let choices = view["choices"].as_array();
+        let instruction = if choices.is_some() {
+            RESIDENT
+        } else {
+            INSTRUCTION
+        };
         let body = json!({"model":model,"messages":[
-            {"role":"system","content":INSTRUCTION},
+            {"role":"system","content":instruction},
             {"role":"user","content":view.to_string()}
         ]})
         .to_string();
@@ -74,7 +88,7 @@ impl Endpoint {
         let reply: Value = serde_json::from_slice(&bytes).ok()?;
         let content = reply["choices"][0]["message"]["content"].as_str()?;
         let answer: Value = serde_json::from_str(content).ok()?;
-        answer.is_object().then_some(answer)
+        (answer.is_object() && choices.is_none_or(|list| list.contains(&answer))).then_some(answer)
     }
 }
 

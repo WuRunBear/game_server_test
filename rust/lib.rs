@@ -6,6 +6,7 @@ mod food;
 mod island;
 pub mod survey;
 mod terrain;
+mod town;
 mod view;
 mod world;
 pub use world::{World, WorldSave, identifier};
