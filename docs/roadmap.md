@@ -106,8 +106,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       keyboard flows/focus restoration, contrast AA audit (0 failures across 1,300+ nodes),
       reduced-motion/high-contrast modes, 44px touch targets, 320/390/768 no overflow; verified
       36/36 CDP checks, 0 JS errors; `docs/accessibility.md`.
-- [ ] **4.4 Godot verification client** — keep the minimal Godot client protocol-compatible
-      (test-only; no feature investment).
+- [x] **4.4 Godot verification client** — generated GDScript SDK synced (`forbidden`, sharding
+      `transferTicket`, binary/encoding constants); Godot 4.8 headless import + live WebSocket
+      smoke (`welcome` protocol 2, 122 entities, `move ok=true`); no feature investment.
 
 ## Phase 5 — Operations & release
 

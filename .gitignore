@@ -16,3 +16,6 @@ logs/
 .well-known/
 /assets/
 /tmp/
+# Godot editor/import cache (examples/godot)
+.godot/
+*.gd.uid

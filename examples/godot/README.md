@@ -200,6 +200,15 @@ EXAMPLE_WS_URL=ws://127.0.0.1:3100 EXAMPLE_PLAYER_KEY=godot-smoke \
 # stdout: "[godot-example] joined as godot-smoke (entity #...)"
 ```
 
+Validated with Godot 4.8.stable against the current protocol v2 server:
+`--import` registers `WorldClient`/`WorldProtocol` classes, then a headless
+`SceneTree` smoke using `sdk/WorldClient.gd` connected to a live survival
+server, received `welcome` (protocol 2), accumulated replicated entities and
+sent `move` with `ok=true` (`SMOKE ... welcome=true joined=true tick=33
+entities=122 cmd=move ok=true code=0`). The client uses JSON framing by
+default; the generated `WorldProtocol`/`WorldClient` include optional
+`encoding`/`transfer_ticket` hello arguments for future use.
+
 ## SDK sync
 
 `examples/godot/sdk/WorldProtocol.gd` and `examples/godot/sdk/WorldClient.gd`
