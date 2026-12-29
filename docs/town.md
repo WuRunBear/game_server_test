@@ -21,17 +21,26 @@ scoped `interior` notices, household home tiers/furniture/comfort linked to the
 conserved economy with tier-based household capacity, a visitor interaction
 layer (deterministic contextual Chinese `talk` dialogue, conserved venue
 `trade`/gifts, visitor wallet/inventory/standing, bounded resident→visitor
-bonds and deterministic daily `quest`s), an external OpenAI-compatible AI brain
-bridge, commands, events and performance at 50 residents + ~160 expanding
-animals on a 128×128 map.
+bonds and deterministic daily `quest`s), a deterministic 32-day four-season
+calendar with extreme-weather hazards (`heatwave`/`drought`/`coldsnap`/`flood`
+stressing crops, forage and perishable market stock, with temperature bands
+feeding needs/emotions/shelter), resident health/illness/clinic treatment
+(incubation/symptomatic/recovery, immunity, household/workplace/shared-indoor
+contagion, conserved clinic fees, severe untreated illness death through the
+human death/estate/succession hooks), town security/guard incidents
+(theft/dispute/accident/predator sighting with guard prevention/response,
+security level and conserved external-counterparty theft losses), an external
+OpenAI-compatible AI brain bridge, commands, events and performance at 50
+residents + ~160 expanding animals on a 128×128 map.
 
 Detailed companions (implementation deep-dives): [docs/town-human-lifecycle.md](town-human-lifecycle.md)
 (human lifecycle, 1.6), [docs/town-memory-relationships.md](town-memory-relationships.md)
 (memory/relationships/skills, 1.7), [docs/town-economy.md](town-economy.md)
 (economy, 2.1), [docs/town-interiors-housing.md](town-interiors-housing.md)
-(building interiors & housing, 2.2) and [docs/town-interaction.md](town-interaction.md)
-(visitor interaction, 2.3). This file is the merged, authoritative summary;
-keep the companions in sync for exhaustive formulas/tests.
+(building interiors & housing, 2.2), [docs/town-interaction.md](town-interaction.md)
+(visitor interaction, 2.3) and [docs/town-hazards.md](town-hazards.md)
+(seasons, hazards, health & security, 2.4). This file is the merged,
+authoritative summary; keep the companions in sync for exhaustive formulas/tests.
 
 ## Quick start
 
@@ -66,14 +75,17 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` metadata) |
+| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
-| `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
+| `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal, 2.4 temperature-band/hazard/illness discomfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
 | `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`/`inheritResidentGenome`, bounded `mutateAllele`, litter/sex helpers, `cloneResidentGenome` |
 | `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake, `TownForage` capacity/initial/regrowth/consume helpers |
 | `human-lifecycle.ts` | Pure deterministic human lifecycle helpers/constants: effective lifespan/elder boundary/stage helpers, founder/newborn lifecycle & family, sex/birth helpers, conception chance & litter size, pregnancy creation/clone, newborn naming, close-kin/courtship compatibility, `WORKER_ROLES` |
-| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry; conserved birth-gift and estate economy hooks; home capacity/room checks use `homeCapacity` (tier 4/6/8) |
+| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry; conserved birth-gift and estate economy hooks; `handleResidentIllnessDeath` reuses the same grief/estate/widow/home-inheritance/job-succession hooks with `cause: "illness"` and `illnessDeaths++`; home capacity/room checks use `homeCapacity` (tier 4/6/8) |
+| `hazards.ts` | 2.4 seasons/temperature/weather-extreme layer: `createInitialHazards`/`ensureHazards`, pure `cloneHazards`/`rollHazardForDay`/`applyHazardDayEffects`, `createHazardsSystem` (every-tick season/temperature sync, daily 07:00 expiry/roll/crop-forage-market stress/stats/events/memories), conservative `advanceTownHazardsOffline` (see [docs/town-hazards.md](town-hazards.md)) |
+| `health.ts` | 2.4 resident health/illness/clinic layer: initial/fallback `ResidentHealth` (`makeInitialResidentHealth` in helpers), `ensureTownHealthComponent`/`ensureResidentHealth`, `isSymptomatic`/`isIncubating`/`hasLivingDoctor`/`isClinicOpen`, `runDailyHealthPass` (07:00 progression/recovery/death/onsets/stats/events), per-20-tick `createHealthSystem` clinic treatment (doctor care skill, capacity, conserved fee), capped `advanceTownHealthOffline` (see [docs/town-hazards.md](town-hazards.md)) |
+| `security.ts` | 2.4 town security/guard incidents: `createInitialSecurity`/`ensureSecurity`, `guardCoveragePreview`, `incidentPlaceForDay`/`incidentKindForDay`, `runDailySecurityRoll` (18:00), `resolveActiveIncident` (60 ticks), `createSecuritySystem`, outcomes (theft external loss, dispute relationships, accident health, predator fear), patrols/securityLevel/stats/events/memories, bounded `advanceTownSecurityOffline` (see [docs/town-hazards.md](town-hazards.md)) |
 | `memory.ts` | Bounded episodic memory helpers/constants: record/consolidate/decay/forget/retrieve/place & person bias/recall emotion tint/AI summary/offline aging |
 | `relationships.ts` | Bounded directed relationship helpers/constants: initial/newborn edges, classification thresholds, encounter quality appraisal, delta/trim, daily decay/prune, dynamic friend/close-friend/rival helpers, offline aging |
 | `skills.ts` | 12 skill ids/`ROLE_PRIMARY_SKILL` mapping, founder/newborn profiles, learning-rate/diminishing-return/practice arithmetic, top skills, offline practice |
@@ -84,14 +96,14 @@ configuration is not persisted in the snapshot.
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
 | `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, deterministic founder wallets (`ResidentPlan.economy`), empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
-| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime` and 27 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction; optional transient `TownRuntime.pendingHousingEvent`) |
-| `helpers.ts` | World singleton/runtime/stats helpers (economy + interiors/housing + visitor interaction stats defaults/comparison, spawn `ResidentEconomy`), resident/animal/visitor spawn, path movement, event emission, `TownSim` |
-| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event) |
-| `systems.ts` | `createTownSystems`: clock, ecology (forage regrowth), human lifecycle, society (memory/relationships/skills), residents (needs/emotions incl. interior context), economy (work accrual + daily settlement), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
+| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth` and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
+| `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
+| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
+| `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (seasonal/hazard forage regrowth), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
 | `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade` and `quest` command handlers (interaction handlers live in `interaction.ts`; movement ignored while inside) |
-| `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests) |
-| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, compact economy + `home`/`interiors` observation + prompt guidance, `TownAIService` (required User-Agent/session headers, dead-assigned pruning) |
-| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), re-exports (incl. `economy.js`, `interiors.js`, `interaction.js`) |
+| `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests; 2.4 conservative hazards sync/expiry, capped 3-day health, capped 3-day security with no new hazards/stress/stats/events/money movement) |
+| `ai.ts` | `parseTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`), `describeTownAIConfig`, `buildChatRequestBody`, decision parsing/validation/application, compact economy + `home`/`interiors` + 2.4 season/hazard/health/security observation fields + prompt guidance, `TownAIService` (required User-Agent/session headers, dead-assigned pruning) |
+| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors`/2.4 `TownHazards`/`TownHealth`/`TownSecurity` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), re-exports (incl. `economy.js`, `interiors.js`, `interaction.js`, `hazards.js`, `health.js`, `security.js`) |
 
 ## Configuration / environment variables
 
@@ -137,7 +149,11 @@ indoor state (`VisitorIndoor`) persist in snapshots. Visitor interaction tuning
 7 dialogue topics, 6 trade venues, 7 quest templates, offline 14-day bond decay
 cap) is likewise fixed in `content.ts`/`interaction.ts`; 2.3 adds no new
 `TOWN_*` env knobs, and `VisitorProfile`, `VisitorQuests` and lazy
-`ResidentVisitorBonds` persist in snapshots.
+`ResidentVisitorBonds` persist in snapshots. Two-point-four tuning (32-day
+calendar, seasonal weather weights/temperature bands, hazard definitions/grace/
+cooldown, health/illness/clinic and security/incident constants) is likewise
+fixed in `content.ts`; 2.4 adds no new `TOWN_*` env knobs, and `TownHazards`,
+`TownHealth`, `TownSecurity` and `ResidentHealth` persist in snapshots.
 
 ## Time model
 
@@ -151,15 +167,23 @@ cap) is likewise fixed in `content.ts`/`interaction.ts`; 2.3 adds no new
 - `weekday = (day - 1) % 7` (day 1 = Monday `0`, day 6 = Saturday `5`, day 7 =
   Sunday `6`; `isWeekendDay` = weekday 5 or 6). Weekends disable school and use
   role `weekendShift`s (some roles off, some shorter).
+- **Calendar/seasons (2.4)**: 32-day year = 4 seasons × 8 days (`SEASON_DAYS =
+  8`, `SEASONS_PER_YEAR = 4`, `YEAR_DAYS = 32`); days 1–8 spring, 9–16 summer,
+  17–24 autumn, 25–32 winter, 33+ year 2 (`seasonForDay`, `yearForDay`,
+  `dayOfSeasonForDay`). Weekday/weekend cycles stay independent of season.
 - `phase`: `night` 22:00–05:00, `dawn` 05:00–07:00, `day` 07:00–19:00, `dusk`
   19:00–22:00.
 - Weather (`weatherForTick(tick, seed)`): 300-tick (3-hour) segments; the first
-  segment is always `clear`; later segments pick from
-  `clear .47 / overcast .25 / rain .18 / storm .10` by `hash32(seed ^ 0x5eed,
-  segment, 17)`. Same tick+seed always gives the same kind. For the default
-  seed day 1 is `clear, rain, clear, rain, overcast, rain, clear, clear`
-  (segments of 300 ticks).
-- Weekend/day season concept: no seasons; weekends only.
+  segment of day 1 is always `clear`; later segments pick by `hash32(seed ^
+  0x5eed, segment, 17)` using the current season's weights (`SEASON_WEATHER_WEIGHTS`:
+  spring `clear .47 / overcast .25 / rain .18 / storm .10`; summer `.54/.16/.12/.18`;
+  autumn `.42/.26/.22/.10`; winter `.34/.30/.14/.22`). Same tick+seed always
+  gives the same kind; day 1 keeps the original spring schedule
+  (`clear, rain, clear, rain, overcast, rain, clear, clear` for the default
+  seed). `WeatherKind` stays `clear|overcast|rain|storm`; `TownWeather` remains
+  `{ kind }`, while `TownHazards` carries season/year/day-of-season, integer
+  temperature °C + band and the active hazard window (see §Seasons, hazards,
+  health & security).
 
 ## Map (`map.ts`)
 
@@ -468,10 +492,12 @@ Sent on every join via `ctx.emitTo(sessionId, "map", buildTownMapPayload(map))`
 (fresh copy per call; **~51.9 KB** / 51,903 UTF-8 bytes, 51,725 JSON chars for
 the default 128×128 map; the first `state` frame including map+content events
 and all entities was **~294 KB** before the human-lifecycle additions (~310 KB
-after 1.6; ~355 KB with 2.1; 375,192 B with 2.2; **378,572 B** with 2.3 visitor
-interaction components + content metadata); join map+content event payloads
-totaled ~86.2 KB before 1.7 content metadata, ~107 KB with 2.2 content, and
-~110 KB with 2.3 content (content alone **58,411 B**)):
+after 1.6; ~355 KB with 2.1; 375,192 B with 2.2; 378,572 B with 2.3 visitor
+interaction components + content metadata; **387,171 B** with 2.4
+hazards/health/security components + content metadata); join map+content event
+payloads totaled ~86.2 KB before 1.7 content metadata, ~107 KB with 2.2
+content, ~110 KB with 2.3 content, and ~114 KB with 2.4 content (content alone
+**61,674 B** in 2.4, 58,411 B in 2.3)):
 
 ```jsonc
 {
@@ -508,7 +534,7 @@ the current living roster, falling back to the planned founders if the roster
 is empty, with each resident's preferences:
 `favoriteSocialPlace`, `favoriteLeisurePlace`, `favoriteMealVenue`,
 `favoriteWeather`, `trait`, `friends`, `emotionalSensitivity`), `residentTraits`,
-`skills` (12 `{id, label, zh}` skill metadata), `memoryKinds` (12), `relationshipKinds`
+`skills` (12 `{id, label, zh}` skill metadata), `memoryKinds` (17), `relationshipKinds`
 (5: `stranger`, `acquaintance`, `friend`, `close_friend`, `rival`), `mealVenues`,
 `residentSocialPlaces`, `residentLeisurePlaces`, `emotionKeys` (`fear`, `joy`,
 `anger`, `sadness`, `disgust`), `biomeLabels` (Chinese/English labels for every
@@ -537,14 +563,22 @@ in Building interiors & housing), and additive 2.3 interaction metadata:
 `tradeDoorRadius: 2.0`, `maxTradeQty: 20`, `questMaxActive: 3`,
 `questOfferCount: 3`, `questAcceptRadius: 4`, `questTurninRadius: 3`, `topics`
 7 `{id,zh}`, `venues` 6 `{id,buildingId,zh,requiresInside,buys}`, and
-`questTemplates` 7 `{id,zh,rewardCoinsBase,rewardCoinsPerTarget,rewardStanding}`).
+`questTemplates` 7 `{id,zh,rewardCoinsBase,rewardCoinsPerTarget,rewardStanding}`),
+and additive 2.4 seasons/hazards/health/security metadata: `seasons` (4
+`{id, days, baseTemperature, weatherWeights, hazardWeights, cropGrowth,
+forageRegrowth}`), `calendar` (`{daysPerSeason, seasonsPerYear, yearDays}`),
+`hazards` (4 definitions), `temperatureBands` (7 ids), `illnesses` (5
+`{id, label, zh, baseDurationDays}`), `incidents` (4 `{id, label, zh, weight}`),
+`health` (`{min, max, initial, dailyMinute, dailyBaseRisk, maxSickFraction,
+clinicDailyCapacity, clinicTreatmentFee}`), and `security` (`{initialLevel,
+incidentMinute, cooldownDays, responseTicks, baseIncidentChance}`).
 `content.residents` and `counts` reflect the living roster and live wildlife/
 domestic counts at join time (births/deaths after join still arrive only via
 entity state; clients must maintain the live roster from entities). The payload
 was **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50 residents + 18 POIs before
 1.7 added `skills`/`memoryKinds`/`relationshipKinds` and
 `roles[].primarySkill` (2.1 added further economy metadata; 2.2 was 55,402 B;
-2.3 is **58,411 B** / ~57.0 KiB).
+2.3 was 58,411 B; 2.4 is **61,674 B** / ~60.2 KiB).
 
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
@@ -628,11 +662,11 @@ buffers (`Math.trunc` carry; reset after restore).
 | Need | Awake per tick | Sleeping per tick | Notes |
 |---|---|---|---|
 | hunger | −0.06 | −0.02 | +48 home meal, +55 tavern, +38 bakery, +42 packed lunch, +45 AI eat |
-| thirst | −0.065 | −0.03 | +22 with any meal, +45 drink |
-| energy | −0.055 | +0.11 | +0.25/tick while `resting` |
+| thirst | −0.065 | −0.03 | +22 with any meal, +45 drink; 2.4 hot/scorching bands increase thirst decay (indoor comfort mitigates) and heatwave/drought add further thirst drain |
+| energy | −0.055 | +0.11 | +0.25/tick while `resting`; cold/freezing outdoors (also coldsnap) drain energy, hot bands add small awake drain; indoor home/public comfort mitigates temperature exposure |
 | social | −0.028 | −0.005 | active socializing/social-venue shelter +0.14/tick, +0.06 more with company at the same place, +0.03 more with a dynamic friend, +0.015 more when joy ≥ 65; awake indoor co-location with other residents (not at work/school) +0.02/tick; social encounter outcome-dependent immediate boost (positive +5 for both, +3 extra for a dynamic friend, +up to 2 social-skill bonus; help +1 more; conflict +1; tense +2; see Memory/relationships) |
-| hygiene | −0.03 | −0.008 | +62 per wash (morning routine or urgent); home comfort adds +0.004×comfort/100 per tick while sleeping/resting at home (half awake) and public interior cleanliness adds +0.004×cleanliness/100 |
-| energy modifiers | — | — | joy ≥ 65 reduces awake energy decay by 0.008/tick; sadness ≥ 60 increases it by 0.006/tick; home comfort adds +0.04 (sleeping) / +0.12 (resting) × comfort/100 per tick; clinic resting/sleeping +0.08/tick (see Building interiors & housing) |
+| hygiene | −0.03 | −0.008 | +62 per wash (morning routine or urgent); home comfort adds +0.004×comfort/100 per tick while sleeping/resting at home (half awake) and public interior cleanliness adds +0.004×cleanliness/100; 2.4 coldsnap/flood add small drain, symptomatic illness lowers awake hygiene progress |
+| energy modifiers | — | — | joy ≥ 65 reduces awake energy decay by 0.008/tick; sadness ≥ 60 increases it by 0.006/tick; home comfort adds +0.04 (sleeping) / +0.12 (resting) × comfort/100 per tick; clinic resting/sleeping +0.08/tick (see Building interiors & housing); 2.4 symptomatic illness reduces energy recovery/drain and slows sleep recovery (treated halves it, severity 1..3) |
 
 Urgent thresholds: hunger ≤ 22, thirst ≤ 22, hygiene ≤ 28 **or disgust ≥ 55**,
 social ≤ 18 (daytime, not raining, anger < 65, fear < 65), energy ≤ 8 (nap). Nap sleep ends once energy ≥ 40 if
@@ -643,6 +677,13 @@ Meals settle through the economy's `consumeMeal` (shared household pantry,
 tavern/bakery purchase, or in-kind relief): restore values and
 `TownStats.meals` above are unchanged, a paid meal adds +2 joy/−1 sadness, and
 urgent drinks at the tavern buy ale via `consumeDrink` (see Economy below).
+2.4 environment/health coupling adds temperature-band and hazard modifiers to
+the per-tick need rates (cold/freezing outdoor energy drain mitigated indoors
+by home/public comfort; hot/scorching thirst and slight energy drain;
+heatwave/drought extra thirst; coldsnap extra energy/hygiene drain; flood
+hygiene drain) and symptomatic-illness penalties (energy recovery/drain slowed,
+awake hygiene slightly lower; treated halves the illness modifier). Full
+formulas are in [docs/town-hazards.md](town-hazards.md) §2–3.
 
 **Wellbeing balance (multi-day stability)**:
 
@@ -772,6 +813,9 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
 | studying with learning skill level s (0..1) | joy +0.02×s, anger −0.006×s |
 | rival among co-located awake residents | anger +0.025, joy −0.012, fear +0.006 |
 | daily memory recall tint (society daily pass) | top-3 recall weighted valence ≥ 0.25 → joy +1..2; ≤ −0.25 → sadness +1..2; conflict memory age ≤ 2d → anger +1; death memory age ≤ 2d → sadness +1 (bounded ≤ 2/axis) |
+| temperature extreme outdoors (2.4) | cold/freezing: sadness +0.008/+0.018, fear +40% of that; hot/scorching: anger +0.007/+0.016, fear +30%, joy −70% |
+| active hazard (2.4) | outdoors: fear +0.015, sadness +0.01 per tick; indoors at home with comfort ≥ 65: fear −0.006, sadness −0.004 (relief) |
+| symptomatic illness (2.4) | severity 1..3 × (treated ? 0.5 : 1): sadness +(resting/sleeping 0.006 : 0.012), joy −0.012, fear +0.005, anger +0.004 per tick; clinic treatment nudges patient joy +2/fear −2/sadness −2, doctor joy +2/sadness −1 |
 | trait colouring | outdoorsy clear/overcast outdoor joy +0.015; diligent working/studying joy +0.01; socialite socializing with company joy +0.01 |
 
 **Animal appraisal inputs**
@@ -808,6 +852,9 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
   - **Joy ≥ 65** → planned socializing continues up to social 98 (+2 threshold,
     socialite 96+2), adds +0.015 social/tick while socializing-like and slows
     awake energy decay by 0.008/tick.
+  - **Symptomatic illness (2.4)** → behavior-tree clinic/rest branches (below)
+    take priority over work/school; symptoms also add the appraisal above and
+    reduce energy/hygiene in needs.
   - **Favorites / friends / weather / trait** drive social/leisure place
     weights, dinner/generic-lunch venue choice, favorite-meal satisfaction, and
     friend place joining; see the preferences table above.
@@ -868,46 +915,59 @@ residents, driven by per-tick context):
    weather, anger < 65, fear < 65): socialize at a chosen social place.
 6. **High fear** (fear ≥ 65): go home and calm down (`leisure` at home), even
    during work/errands/leisure; fear decays quickly indoors at home.
-7. **Bad-weather shelter**: rain/storm and the current schedule is not an
+7. **Illness clinic visit (2.4)**: `needsClinicVisit` — active symptomatic
+   illness (`day >= symptomDay && day <= endDay`), untreated, a living doctor
+   exists (`hasLivingDoctor`, doctor health > 15), and either already
+   resting/sleeping at the clinic or clinic open (08:00–18:00 daily) with
+   `severity >= 2 || day > symptomDay`; travels to `clinic` with goal `rest`
+   / activity `resting`.
+8. **Illness rest (2.4)**: any active symptomatic illness otherwise rests at
+   home (`rest`/`resting`, 40-tick busy). Both illness branches run before
+   work/school (and after urgent needs/fear) so sick residents skip shifts;
+   clinic/rest also cover treated residents until recovery.
+9. **Harsh-environment shelter (2.4)**: `isHarshEnvironment(weather, hazard,
+   temperatureBand)` — rain/storm, **or** an active hazard, **or**
+   `freezing`/`scorching` temperature — and the current schedule is not an
    indoor activity (see `scheduleIsIndoor`: sleep, morning wash, breakfast/
    lunch/dinner windows, shift/school at a building are indoor; outdoor work
    and leisure/social/commute/errands are not). Picks an indoor social venue:
    children go home, students go to the library, adults/retirees/workers go to
    the nearest of tavern/library (preferring a favorite social venue if it is
    within 14 tiles of the nearest). Stays `sheltering` indoors until the
-   weather clears; emits a `shelter` event on arrival (resident cooldown 40,
-   global cooldown 40). `sheltering` at the tavern/library counts as
-   socializing for social need gain and social encounter events, so rainy
-   stretches become indoor social time instead of isolated idling.
-8. **Morning wash**: `wake..wake+50min`, hygiene < 86, not yet washed today;
-   wash at home (+62 hygiene, 12 ticks, marks hygiene done for the day). Runs
-   before breakfast/work and is treated as indoor by the weather check.
-9. **Breakfast**: in `wake..wake+40`, hunger < 86, not yet eaten breakfast
-   today; sticky once goal `breakfast`. Home, +48 hunger (+22 thirst), 12 ticks.
-10. **Work / school** (when shift/school active): inner selector:
-   - **Lunch break**: within shift/school lunch window, hunger < 86, not yet
-     lunch today; sticky goal `lunch`. Workers have a 40% chance per day
-     (`hashRoll < 0.4`) to walk to the nearest of tavern/bakery/home if it is
-     within 8 tiles of the workplace; otherwise (and for students) packed lunch
-     at the workplace/school (+42 hunger, +22 thirst, 12 ticks) consumes one
-     household pantry unit (or relief if empty). A chosen tavern/bakery venue
-     that is full (no free seat/counter) falls back to packed lunch at the
-     workplace.
-   - **Work / school**: travel to workplace (or school). On arrival:
-     `working`/`work` for workers, `studying`/`school` for students/children,
-     `indoor = building`. Emits a `work` event on arrival transitions
-     (resident/global cooldown 8 ticks). A shift is active from
-     `start - commuteLead` until `end`, where
-     `commuteLead = tileDistanceToWorkplace * 0.8 + 8` game minutes, or while
-     committed to goal `work`/`school`/`lunch`. Workplaces at outdoor POIs
-     (`farm-field`, `riverbank`) are not indoor, so rain sends farmers/fishers
-     to shelter.
-11. **Lunch (generic)**: 12:00–13:00, hunger < 86, no active shift/school and
+   environment clears; emits a `shelter` event on arrival (resident cooldown
+   40, global cooldown 40) with optional `hazard` (hazard kind) when active.
+   `sheltering` at the tavern/library counts as socializing for social need
+   gain and social encounter events, so rainy/hazard stretches become indoor
+   social time instead of isolated idling.
+10. **Morning wash**: `wake..wake+50min`, hygiene < 86, not yet washed today;
+    wash at home (+62 hygiene, 12 ticks, marks hygiene done for the day). Runs
+    before breakfast/work and is treated as indoor by the weather check.
+11. **Breakfast**: in `wake..wake+40`, hunger < 86, not yet eaten breakfast
+    today; sticky once goal `breakfast`. Home, +48 hunger (+22 thirst), 12 ticks.
+12. **Work / school** (when shift/school active): inner selector:
+    - **Lunch break**: within shift/school lunch window, hunger < 86, not yet
+      lunch today; sticky goal `lunch`. Workers have a 40% chance per day
+      (`hashRoll < 0.4`) to walk to the nearest of tavern/bakery/home if it is
+      within 8 tiles of the workplace; otherwise (and for students) packed lunch
+      at the workplace/school (+42 hunger, +22 thirst, 12 ticks) consumes one
+      household pantry unit (or relief if empty). A chosen tavern/bakery venue
+      that is full (no free seat/counter) falls back to packed lunch at the
+      workplace.
+    - **Work / school**: travel to workplace (or school). On arrival:
+      `working`/`work` for workers, `studying`/`school` for students/children,
+      `indoor = building`. Emits a `work` event on arrival transitions
+      (resident/global cooldown 8 ticks). A shift is active from
+      `start - commuteLead` until `end`, where
+      `commuteLead = tileDistanceToWorkplace * 0.8 + 8` game minutes, or while
+      committed to goal `work`/`school`/`lunch`. Workplaces at outdoor POIs
+      (`farm-field`, `riverbank`) are not indoor, so rain/hazards/extreme
+      temperatures send farmers/fishers to shelter.
+13. **Lunch (generic)**: 12:00–13:00, hunger < 86, no active shift/school and
     not yet lunch today; venue via `chooseGenericLunchVenue`
     (favoriteMealVenue tavern: 50% tavern; bakery: 35% bakery; otherwise 15%
     tavern / home; children always home); sticky goal `lunch`. A chosen
     tavern/bakery falls back home when its seats/counters are full.
-12. **Dinner**: in dinner window, hunger < 88, not yet dinner today, sticky
+14. **Dinner**: in dinner window, hunger < 88, not yet dinner today, sticky
     goal `dinner`. Venue via `chooseDinnerVenue`: role `tavernDinnerChance`
     adjusted by favoriteMealVenue (tavern +0.35 capped 0.85; home ×0.35;
     bakery ×0.5 and 22% bakery dinner for non-children), otherwise home. A
@@ -916,7 +976,7 @@ residents, driven by per-tick context):
     social and +6 joy). Venue meals consume pantry units or buy tavern
     meal/bakery bread when stocked and affordable, else fall back to relief
     (paid meals add +2 joy/−1 sadness; see Economy).
-13. **Errands/shopping**: deterministic daily roll in the errand window
+15. **Errands/shopping**: deterministic daily roll in the errand window
     (`shouldShop` chance 0.85/day, 0.9 for diligent; once per resident/day;
     workers from max(10:00, shift end+5), students from max(10:00, school
     end+10), off-day workers 10:30, retirees 10:00, ending 17:45; children
@@ -924,26 +984,26 @@ residents, driven by per-tick context):
     householdSize×3.5 picks `shop`/`market` by hash; otherwise hashes among
     `shop`/`market`/`bakery`/`tailor`. On arrival `shopping` 20 ticks at the
     door and `conductShopping` buys a grocery basket/luxury item (see Economy).
-14. **Sadness comfort** (sadness ≥ 60): visit an awake close friend's current
+16. **Sadness comfort** (sadness ≥ 60): visit an awake close friend's current
     place if available, otherwise favoriteLeisurePlace (or home in the 90 min
     before bed); `leisure`/`leisure`.
-15. **Social (planned)**: inside a free-time social window, social need below
+17. **Social (planned)**: inside a free-time social window, social need below
     saturation (92, socialite 96, +2 if joy ≥ 65, max 98), not bad weather,
     anger < 65, fear < 65. Social place chosen by weighted roll over
     category candidates + favoriteSocialPlace + awake dynamic friends' places,
     weighted by `residentPlaceWeight` (favorites ×2.6, friends +1.4 each,
     rival places ×0.45, memory place bias ×0.4..1.6, trait, weather,
     emotions). On arrival `socializing`/`socialize`.
-16. **Daytime rest**: outside sleep window, before bed−60 min, energy < 35,
+18. **Daytime rest**: outside sleep window, before bed−60 min, energy < 35,
     at least 400 ticks since last rest: go home, `resting` 40 ticks (+10 energy
     via +0.25/tick).
-17. **Leisure**: place chosen by weighted roll over category candidates +
+19. **Leisure**: place chosen by weighted roll over category candidates +
     favoriteLeisurePlace + awake dynamic friends' places, weighted by
     `residentPlaceWeight` (rival penalty and memory place bias included);
     angry (≥ 65) residents restrict candidates to home/library/pond; in the
     last 2h before bed home weight ×3 and others ×0.3; travel then
     `leisure`/`leisure`.
-18. **Wander** fallback: cycles plaza/pond/orchard/home (2h blocks).
+20. **Wander** fallback: cycles plaza/pond/orchard/home (2h blocks).
 
 Every action goes through `travelToPlace`/`goToPlace`: while traveling the
 state is `commuting` with the goal/place set; on arrival the state switches to
@@ -1032,7 +1092,9 @@ helpers/formulas/tests live in the companion
 [docs/town-human-lifecycle.md](town-human-lifecycle.md). New persisted
 components are `ResidentLifecycle` and `ResidentFamily` (resident) and
 `TownDemography` (world singleton); `TownStats` gains `residentBirths`,
-`residentDeaths`, `residentOldAgeDeaths`, `marriages`, `residentMaxGeneration`.
+`residentDeaths`, `residentOldAgeDeaths`, `marriages`, `residentMaxGeneration`
+(2.4 adds `illnessDeaths`; `residentDeaths` now counts old-age + illness deaths
+while `residentOldAgeDeaths` stays old-age-only).
 Founders keep their ids/names/roles/homes/workplaces/ageGroups/preferences/
 schedules; the roster is dynamic after world creation.
 
@@ -1088,8 +1150,10 @@ due births / deferred-pregnancy retry.
   `workplaceId="school"`. teen→adult: `ageGroup="adult"` + worker role via job
   succession. adult→elder: role `retiree`, `ageGroup="elder"`,
   `workplaceId=null`, active courtship cleared, worker vacancy recorded. Each
-  transition emits bounded `resident-aged` (cooldown 40). Old-age death is the
-  only death cause currently.
+  transition emits bounded `resident-aged` (cooldown 40). Human death causes
+  are old age (06:00 lifecycle pass) and severe untreated illness (07:00 health
+  pass via `handleResidentIllnessDeath`, 2.4); both reuse the same grief/estate/
+  widow/home-inheritance/job-succession hooks.
 - **Courtship & marriage**: eligible = living `adult`, `spouseId === null`,
   no current courtship partner (widowed adults may remarry), opposite sex, not
   close kin (`areCloseKin`: self/parent/child/sibling sharing a parent), not
@@ -1178,7 +1242,14 @@ due births / deferred-pregnancy retry.
   placement. A
   worker role vacancy is recorded with the deceased's `childrenIds` for family
   job succession. Entity destroyed; `residents--`, `residentDeaths++`,
-  `residentOldAgeDeaths++`; bounded `resident-died` event (cooldown 10).
+  `residentOldAgeDeaths++`; bounded `resident-died` event (cooldown 10,
+  `cause: "old_age"`). **Illness death (2.4)** (`handleResidentIllnessDeath`)
+  runs the same society grief hook, `handleResidentEstate`, widowed spouse
+  update, living-parent `childrenIds` cleanup, home inheritance by the oldest
+  adult child when space allows, worker vacancy and `runJobSuccession`, then
+  destroys the entity and increments `residents--`, `residentDeaths++`,
+  `illnessDeaths++` (not `residentOldAgeDeaths`) with bounded `resident-died`
+  event `cause: "illness"` (cooldown 10).
 - **Job succession**: 17 roles with 14 worker roles (`WORKER_ROLES`, excluding
   `student`/`child`/`retiree`); initial role targets come from
   `initialResidentRoleCounts(residentCount)` / `ROLE_TEMPLATE` (for 50: 33
@@ -1200,6 +1271,8 @@ due births / deferred-pregnancy retry.
 - **Stages & existing behavior**: child (`child`, school 09:00–12:00) and
   teen (`student`, school 08:30–14:30) never run a work branch; adults use
   their worker shift or retiree schedule; elders are `retiree` (no workplace).
+  Symptomatic illness (2.4) overrides work/school with clinic/rest branches
+  (see Behavior tree and Health below).
   Newborns are normal resident entities for needs, behavior tree, spatial
   queries, social encounters, replication, AI observations and snapshots.
   Visitor interaction: quest givers are living residents at offer generation;
@@ -1225,11 +1298,12 @@ initial ties/fallback when relationship data is absent.
 `MEMORY_MAX_ENTRIES=24` records:
 `{ tick, kind, importance: 1..100, valence: -100..100, placeId?: string (≤40
 chars), residentIds?: string[] (sorted unique, each ≤32 chars), summary?: string
-(≤80 chars) }`. `kind` is one of 12 `MEMORY_KINDS`: `social`, `conflict`,
+(≤80 chars) }`. `kind` is one of 17 `MEMORY_KINDS`: `social`, `conflict`,
 `help`, `work`, `study`, `meal`, `leisure`, `shelter`, `wedding`, `birth`,
-`death`, `milestone`. Only major events store `summary`; routine memories are
-compact and derive one-line summaries at read time (`memorySummaryLine`).
-Records may reference dead resident ids safely.
+`death`, `milestone`, plus 2.4 `illness`, `recovery`, `clinic`, `hazard`,
+`incident`. Only major events store `summary`; routine memories are compact and
+derive one-line summaries at read time (`memorySummaryLine`). Records may
+reference dead resident ids safely.
 
 - **Recording** (`recordResidentMemory`): normalizes ranges/optional fields;
   missing component or dead entity is a no-op. **Consolidation**: routine kinds
@@ -1239,7 +1313,8 @@ Records may reference dead resident ids safely.
   (and existing memory age ≤2 days): tick = newest, importance =
   `min(100, max(old, new) + 2)`, valence = `round(old*0.4 + new*0.6)`, optional
   fields kept/replaced. Major kinds (`wedding`/`birth`/`death`/`milestone`)
-  never consolidate. **Capacity**: over 24 entries, keep the top 24 by
+  and the 2.4 episodic kinds (`illness`/`recovery`/`clinic`/`hazard`/
+  `incident`) never consolidate. **Capacity**: over 24 entries, keep the top 24 by
   retention score `importance * (0.55 + 0.45 * (1 - min(1, ageTicks/(45d))))`
   (ties newer tick), counting evictions as forgotten. Every accepted record
   increments `memoriesRecorded`; evictions increment `memoriesForgotten`.
@@ -1275,7 +1350,14 @@ Records may reference dead resident ids safely.
   0, `"resumed after N days away"`). Visitor interaction (2.3): successful
   `talk` → `social`, `gift`/quest `turnin` → `help` memories with the visitor
   key in `summary` (residentIds schema unchanged; consolidation/caps apply).
-  No `memory` event is emitted (major memories piggyback on existing events).
+  2.4 sources: hazard onset → one bounded `hazard` memory per existing resident
+  (importance `20 + 6*severity`, valence `-12 - 6*severity`, home placeId);
+  illness symptom onset → `illness` memory (on onset day if same-day or on
+  delayed `symptomDay` at the daily pass); recovery → `recovery` memory;
+  clinic treatment → patient `clinic` memory (with doctor id) and doctor
+  `clinic` memory; security incidents → `incident` memories for victims,
+  dispute participants, and responding/preventing guards. No `memory` event is
+  emitted (major memories piggyback on existing events).
 
 #### `ResidentRelationships` (replicated, persisted)
 
@@ -1335,7 +1417,7 @@ interactions update both residents' edges. Classification precedence:
   bonds to familiarity ≥75/trust ≥70/affection ≥80/conflict ≤5 and nudges the
   couple joy +8/sadness −4/fear −2; birth hook connects newborn with parents/
   siblings/housemates and raises reciprocal parent/sibling edges; death hook
-  (before entity destroy) computes closeness
+  (before entity destroy; shared by old-age and 2.4 illness deaths) computes closeness
   (spouse 1.0, parent/child 0.85, sibling 0.7, else
   `clamp((aff*0.5 + trust*0.35 + fam*0.15)/100 - conflict/300, 0, 1)`),
   qualifying survivors = family/friend/close_friend/familiarity ≥15 record a
@@ -1344,7 +1426,12 @@ interactions update both residents' edges. Classification precedence:
   `round(2 + closeness*10)`, small fear for spouse/child; `careMitigation =
   best living doctor's care skill / 100 * 0.25`; edges to the deceased are
   removed (`relationshipEdgesPruned++`); memories referencing dead ids remain
-  safe history.
+  safe history. 2.4 additions: successful illness recovery strengthens one
+  deterministic housemate edge (patient familiarity +1/trust +2/affection +2,
+  helper +1/+1/+1); clinic treatment updates patient→doctor familiarity +3/
+  trust +4/affection +3; resolved/prevented theft updates victim→responding
+  guard +4/+4/+2; disputes update both participants +familiarity 2 and
+  `conflict +4` (resolved/prevented) or `+8` (unresolved).
 - **Daily decay** (`decayRelationshipsComponent` on day change): conflict −1
   every 2 idle days; familiarity −1 every 2 idle days once idle ≥2; affection
   −1 every 3 days once idle ≥3; trust −1 every 4 days once idle ≥4 (idle =
@@ -1411,8 +1498,11 @@ Role primary skill (`ROLE_PRIMARY_SKILL`, also `content.roles[].primarySkill`):
   workplace; study `0.30` on `learning` while `studying` at school, multiplied
   by `1 + 0.35 * (best working teacher's teaching skill / 100)`; social
   encounters `max(4, round(8 + max(0, quality)*8))` hundredths once per
-  encounter; offline `110` hundredths per simulated day (workers practice
-  their role primary skill; students and children practice `learning`).
+  encounter; 2.4 clinic treatment practices doctor `care` `12 + 8*severity`
+  hundredths per treated patient; 2.4 incident response/prevention practices
+  guard `guarding` `12 + 6*severity` hundredths; offline `110` hundredths per
+  simulated day (workers practice their role primary skill; students and
+  children practice `learning`).
   Progress arithmetic: 100 progress units =
   one level, carry into levels, clamp 100, delete zero progress/level-100
   progress; each level-up increments `TownStats.skillLevelUps`.
@@ -1420,8 +1510,11 @@ Role primary skill (`ROLE_PRIMARY_SKILL`, also `content.roles[].primarySkill`):
   `−0.008*(skill/100)` and for guards fear `−0.006*(skill/100)` per tick;
   studying adds joy `+0.02*(skill/100)`, anger `−0.006*(skill/100)`. Working
   teachers at school boost student learning; living doctors' highest `care`
-  skill mitigates death grief sadness by up to 25% (`careMitigation`); `care`
-  >=40 or `social` >=50 enables `help` encounter outcomes; job succession
+  skill mitigates death grief sadness by up to 25% (`careMitigation`) and best
+  living doctor's `care` drives clinic treatment speed/health restore/progress
+  (2.4; `care >= 50` shortens endDay by an extra day); `care` >=40 or `social`
+  >=50 enables `help` encounter outcomes; `guarding` drives guard coverage
+  prevention and incident resolution-success chance (2.4); job succession
   orders candidates/donors by target-role skill and applies the aptitude floor
   `min(45, round(learning*0.3)+8)` on assignment; work/study memories use
   skill/trait/mood-informed valence.
@@ -1451,7 +1544,11 @@ wallets (`residents + visitors + market.cash + sum(workplace.cash) + treasury
 `sumVisitorWallets`, `computeMoneySupplyTown(economy, residentWallets,
 visitorWallets = 0)`, exported `writeTownEconomy` and
 `marketStockCap`/`workplaceStockCap`; trade/gift/quest flows in Visitor
-interaction).
+interaction). 2.4 hazards/health/security keep `TownEconomy`'s shape: clinic
+fees move 2 coins from a resident wallet to treasury (conserved), unresolved
+theft moves up to 3 coins from a victim wallet to `externalBalance` (town money
+supply drops, total `townMoney + externalBalance` conserved), and hazard market
+spoilage removes perishable stock units without any coin movement.
 
 ### Goods & prices
 
@@ -1519,9 +1616,10 @@ interaction).
   profile creation grants `VISITOR_INITIAL_WALLET = 30` once from
   `externalBalance -= 30` (signed; may go negative; reconnect/restore does not
   re-fund). `TownStats.moneySupply` mirrors `townMoney`; external caravan
-  trade and the conserved first-join visitor grant are the only
-  town-money-supply changes, and every interaction mutation goes through a
-  cloned economy + `writeTownEconomy`.
+  trade, the conserved first-join visitor grant and unresolved theft
+  (victim→`externalBalance`, 2.4) are the only town-money-supply changes
+  (clinic fees are resident→treasury conserved transfers), and every
+  interaction mutation goes through a cloned economy + `writeTownEconomy`.
 - **Work accrual** (`createEconomySystem`): each tick an adult (`ageGroup ===
   "adult"`) worker in a `worker` role with `ResidentState.activity ===
   "working"` and `placeId === workplaceId` increments transient
@@ -1626,13 +1724,18 @@ interaction).
   `vegetables` → `vegetables`, `growDays 5`, `baseYield 20`.
 - **Daily growth** (`advanceCropsDay`, once per settlement using deterministic
   weather at 06:00 of the settled day, tick `(day-1)*2400 + 600`): growth
-  factors clear 1.05 / overcast
-  0.9 / rain 1.35 / storm 0.6; health deltas clear +1 / overcast +1 / rain +2 /
-  storm −6, clamped `[CROP_HEALTH_FLOOR 30, 100]` (storms cannot wipe fields);
-  8-day gentle season cycle `(day-1)%8` → `[0.9, 0.94, 0.98, 1.02, 1.08, 1.12,
-  1.08, 1.02]` with `seasonYieldFactor = 0.85 + 0.3*season`. Growth step =
-  `round((100/growDays) * weatherGrowth * season * (0.6 + 0.4*health/100))`
-  clamped 0..100; stage becomes `ripe` at 100.
+  factors clear 1.05 / overcast 0.9 / rain 1.35 / storm 0.6; health deltas
+  clear +1 / overcast +1 / rain +2 / storm −6, clamped `[CROP_HEALTH_FLOOR 30,
+  100]` (storms cannot wipe fields). **2.4 seasons** replace the old 8-day
+  gentle factor cycle with the 4-season `SEASON_CROP_GROWTH` (spring 1.0,
+  summer 1.15, autumn 0.95, winter 0.5) and `seasonYieldFactor = 0.85 + 0.3 *
+  seasonFactor(day)`. Growth step = `round((100/growDays) * weatherGrowth *
+  season * (0.6 + 0.4*health/100))` clamped 0..100; stage becomes `ripe` at
+  100. **2.4 hazard stress** runs in `hazardsSystem` at daily 07:00 before
+  economy: active hazard per-severity crop health/growth loss (health clamped
+  at floor 30; ripe crops take health loss only), forage biomass loss and
+  market spoilage of perishable goods (`vegetables, eggs, milk, fish, bread,
+  meal`; stock only, no coin movement); see Seasons/hazards below.
 - **Farmer labor**: same labor formula as production using actual farmer work
   ticks (`attendance` clamp 0..1.1, `attendance * (0.6 + 0.8*skill/100)` per
   farmer; average skill factor-weighted). Harvest slots = `max(1,
@@ -1723,7 +1826,7 @@ workplace ids incl. commerce-only `market`/`shop`; `farm-field` uses crops):
   with parent gifts, elder pensions, estate distribution. Offline: bounded
   ≤3-day simplified economy (see Persistence, determinism & offline evolution).
 - **Measured lab summary** (default seed/config, `scripts/town-sim.ts`; details
-  in Headless simulation lab): 2.3 current 5 days ~2.085 ms/tick, 419,304 B
+  in Headless simulation lab; 2.3 baseline, 2.4 current below): 5 days ~2.085 ms/tick, 419,304 B
   snapshot, 263 entities, money conserved (`moneySupply 2686 + external 11 =
   initial 2697`; residents 1052 / visitors 30 / market 269 / workplaces 792 /
   treasury 543), all interaction and visitor stat counters 0 (passive
@@ -1740,10 +1843,15 @@ workplace ids incl. commerce-only `market`/`shop`; `farm-field` uses crops):
 ### Economy system & daily settlement order
 
 `createEconomySystem` runs in the tick order after `residentSystem` and before
-`animalSystem` (see Systems). Each tick it ensures `TownEconomy`/`TownCrops`
+`interiorsSystem` (see Systems). Each tick it ensures `TownEconomy`/`TownCrops`
 and missing `ResidentEconomy` components; when `clock.day >
 economy.lastSettledDay` it runs `settleTownDay(lastSettledDay, clock.day)`;
-then it accrues work ticks and flushes every 20 ticks.
+then it accrues work ticks and flushes every 20 ticks. 2.4 hazard crop/forage/
+market stress is applied earlier that day by `hazardsSystem` at 07:00, so the
+economy settlement sees damaged plots, reduced forage and spoiled market stock
+without any coin movement. `TownStats` adds 10 additive 2.4 counters
+(`hazards, hazardDays, illnesses, recoveries, illnessDeaths, clinicVisits,
+incidents, incidentsResolved, incidentsPrevented, patrols`).
 
 `settleTownDay` order (deterministic): (1) gather living residents, flush work
 accumulators, compute workplace/farm labor & skill; (2) grow
@@ -1830,8 +1938,10 @@ time/`Math.random`).
   publicRepairThreshold, publicRepairRestore, publicRepairCostCoins,
   minCondition } }`). `commands` catalog gains `enter
   { buildingId: "string (building/place id)" }` and `exit` (no payload); 2.3
-  adds `talk`/`trade`/`quest` metadata (see Visitor interaction). Content
-  payload is **58,411 B** in 2.3 (55,402 B in 2.2; ~40 KB before 2.2).
+  adds `talk`/`trade`/`quest` metadata (see Visitor interaction); 2.4 adds
+  seasons/hazards/health/security metadata (see Seasons, hazards, health &
+  security). Content payload is **61,674 B** in 2.4 (58,411 B in 2.3; 55,402 B
+  in 2.2; ~40 KB before 2.2).
 
 ### Visitor `enter` / `exit`, occupancy & services
 
@@ -1889,11 +1999,14 @@ time/`Math.random`).
   count toward capacity only): `seats` — tavern occupants with `eating|
   drinking|socializing|leisure|sheltering|resting`, library with `studying|
   leisure|socializing|sheltering|resting`; `beds` — clinic non-doctor occupants
-  `sleeping|resting|eating` (clinic `seats` = all non-doctor occupants);
-  `desks` — school occupants `studying` or role `student`/`child`; `counters` —
-  shop/market/bakery/tailor occupants `shopping|eating|drinking`. Missing
-  service kind = unlimited; `hasInteriorServiceCapacity(world, id, kind,
-  extra=1)` checks `used + extra <= capacity`.
+  `sleeping|resting|eating` (clinic `seats` = all non-doctor occupants); 2.4
+  clinic treatment capacity is separately bounded at `CLINIC_DAILY_CAPACITY =
+  3` (matching the 3 beds) and requires a symptomatic untreated resident
+  resting/sleeping at `clinic` with a living doctor; `desks` — school occupants
+  `studying` or role `student`/`child`; `counters` — shop/market/bakery/tailor
+  occupants `shopping|eating|drinking`. Missing service kind = unlimited;
+  `hasInteriorServiceCapacity(world, id, kind, extra=1)` checks `used + extra
+  <= capacity`.
 - **Meal service gating**: `brains.ts mealPlaceWithCapacity` maps a chosen
   tavern meal to the resident's home when tavern `seats` are full and bakery to
   home when bakery `counters` are full; lunch-out falls back to packed lunch at
@@ -2003,6 +2116,15 @@ time/`Math.random`).
     `hygiene += 0.004×comfort/100`; awake at home `hygiene += 0.002×comfort/
     100`; indoor non-home public interior `hygiene += 0.004×cleanliness/100`;
     clinic while `resting`/`sleeping` `energy += 0.08`.
+  - 2.4 temperature/hazard mitigation: home comfort scales indoor insulation
+    against cold/freezing and hot/scorching need penalties and hazard hunger/
+    thirst drains; home comfort ≥ 65 gives fear/sadness relief while a hazard
+    is active; in the daily health pass, indoor hazard exposure is `0.6` (or
+    `0.35` when home comfort ≥ 70) versus `2.2` for outdoor-work roles. Clinic
+    treatment (2.4) requires a living doctor and a symptomatic untreated
+    resident resting/sleeping there; 3 treatments/day, conserved 2-coin fee to
+    treasury when affordable else free civic care, doctor `care` skill drives
+    duration/health benefits (see Health below).
   - Emotions (scaled by `emotionalSensitivity` like other appraisals): at home
     `joy += ((comfort - 50)/100) * 0.02` (can be slightly negative); public
     interior cleanliness < 45 → `disgust += 0.01`, `joy -= 0.005`; else if
@@ -2068,9 +2190,9 @@ time/`Math.random`).
   0 for `invariants.ok`.
 - **Measured default lab** (`scripts/town-sim.ts --days 5/30 --quiet --json`,
   default seed `0x70a1d0`, 50 founders + 100 wildlife + 60 domestic, observer
-  visitor attached; 2.3 current rows; timings vary by machine; housing flows
-  are identical to the 2.2 baseline because the passive observer issues no
-  interaction commands):
+  visitor attached; 2.3 baseline rows — 2.4 current runs in Headless lab;
+  timings vary by machine; housing flows are identical to the 2.2 baseline
+  because the passive observer issues no interaction commands):
 
 | Run | ms/tick | Entities | Snapshot bytes | Residents / births / deaths / marriages | Home tiers (1/2/3) | Avg home comfort / cleanliness / condition | Furniture beds/tables/decor | Upgrades / furnitureBought / cleanings / repairs | Housing events | Invariants |
 |---|---:|---:|---:|---|---|---|---:|---:|---:|---|
@@ -2096,9 +2218,9 @@ time/`Math.random`).
     895), purchases 4119, retailSpent 8221, wages 8227, crops 2152, produced
     3001; public avg comfort 69.33 / cleanliness 78.33 / condition 66.80;
     overcrowdedHomes 0; indoor 67 at home at day end.
-  - Content/first-state budget: `content` 58,411 B, map 51,903 B, first full
-    state frame 378,572 B (perf-test ceiling 380,000 B, ~1.4 KB headroom;
-    future content additions should trim/raise that budget); 1000-tick/
+  - Content/first-state budget (2.4 current): `content` 61,674 B, map 51,903 B,
+    first full state frame 387,171 B (perf-test ceiling 395,000 B, ~7.8 KB
+    headroom; 2.3 was 58,411 B / 378,572 B / 380,000 B); 1000-tick/
     200-resident perf tests pass.
 - **Client contract**: all interior/housing data is additive replicated state +
   content payloads; do not hardcode buildings, rooms, access, hours, tiers,
@@ -2386,7 +2508,8 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   receives the conserved 30-coin grant (interaction summary
   `{visitors:1, visitorWallets:30, inventoryUnits:0, bonds:0, activeQuests:0,
   offers:0}`, all 7 visitor stat counters 0 since passive).
-- **Measured lab & perf ceiling**: 5 days 2.085 ms/tick, 419,304 B snapshot,
+- **Measured lab & perf ceiling** (2.3 baseline; 2.4 current rows in Headless
+  lab): 5 days 2.085 ms/tick, 419,304 B snapshot,
   2686 + 11 = 2697 (accounts residents 1052 / visitors 30 / market 269 /
   workplaces 792 / treasury 543); 30 days 2.93 ms/tick, 519,253 B snapshot
   (+366 B vs 2.2), 2451 + 246 = 2697, price index 1.1994; 30-day small-town
@@ -2394,9 +2517,9 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   residents 1107 / visitors 30 / market 65 / workplaces 463 / treasury 446 /
   external −60, `moneySupply 2111 + external −60 = initialMoney 2051`
   conserved; all invariants 0 incl. `invalidInteraction` (101/601/601 samples).
-  Content 58,411 B (+~3 KB vs 2.2), first full 50-resident state frame 378,572 B
-  — under the perf-test 380,000 B ceiling with only ~1.4 KB headroom (future
-  content additions should trim/raise that budget); full default lab flows
+  Content 58,411 B in 2.3 (+~3 KB vs 2.2), first full 50-resident state frame
+  378,572 B (2.4 current: content 61,674 B, first state 387,171 B under the
+  395,000 B perf-test ceiling); full default lab flows
   otherwise match the 2.2 baseline (passive observer).
 - **Tests**: `tests/town/interaction.test.ts` 17 tests covers funding/
   conservation/reconnect, talk validation/dialogue/effects/eviction, trade
@@ -2405,9 +2528,409 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   `tests/town/lifecycle.test.ts` catalog expectation includes
   `quest`/`talk`/`trade`; `tests/town/wellbeing.test.ts` had a test-only timeout
   bump 15s→30s for its 7-day 24-resident regression (assertions unchanged).
-  Counts: `tests/town` 15 files / 141 tests, + `tests/town-sim.test.ts` (7)
-  = 16 files / 148 tests, path filter incl. `tests/town-autopilot.test.ts` (10)
-  = 17 files / 158 tests; full suite 86 files / 865 tests at this commit.
+  Counts at HEAD: `tests/town` 16 files / 158 tests, + `tests/town-sim.test.ts`
+  (7) = 17 files / 165 tests, path filter incl. `tests/town-autopilot.test.ts`
+  (10) = 18 files / 175 tests; full suite 87 files / 882 tests.
+
+## Seasons, hazards, health & security (`hazards.ts`, `health.ts`, `security.ts`, 2.4)
+
+Code-first 2.4 layer: deterministic 32-day four-season calendar with seasonal
+weather/temperature and extreme-weather hazards, resident health/illness/
+clinic treatment and illness mortality, and town security/guard incidents.
+Exhaustive formulas/tables/client contract live in the companion
+[docs/town-hazards.md](town-hazards.md). No new dependencies, no new entity
+kinds and all state is plain JSON in replicated+persisted components:
+`TownHazards`, `TownHealth`, `TownSecurity` (world singletons) and
+`ResidentHealth` (resident). `TownWeather` remains `{ kind }`; existing
+component/event shapes stay additive-compatible. `TownStats` gains 10 counters
+(`hazards`, `hazardDays`, `illnesses`, `recoveries`, `illnessDeaths`,
+`clinicVisits`, `incidents`, `incidentsResolved`, `incidentsPrevented`,
+`patrols`), `MemoryKind` gains `illness`, `recovery`, `clinic`, `hazard`,
+`incident`, and `content` gains additive 2.4 metadata (see Components/Content).
+
+### Calendar, seasons, weather & temperature
+
+- **32-day year = 4 seasons × 8 days** (`SEASON_DAYS = 8`,
+  `SEASONS_PER_YEAR = 4`, `YEAR_DAYS = 32`; `seasonForDay`, `yearForDay`,
+  `dayOfSeasonForDay`): days 1–8 spring, 9–16 summer, 17–24 autumn, 25–32
+  winter; 33+ is year 2. The weekday/weekend cycle is unchanged and independent.
+- **Seasonal weather** (`weatherForTick`, 300-tick segments, day-1 segment 0
+  always clear) uses per-season weights while preserving the original day-1
+  spring schedule/tests exactly:
+
+  | Season | clear | overcast | rain | storm |
+  |---|---:|---:|---:|---:|
+  | spring | 0.47 | 0.25 | 0.18 | 0.10 |
+  | summer | 0.54 | 0.16 | 0.12 | 0.18 |
+  | autumn | 0.42 | 0.26 | 0.22 | 0.10 |
+  | winter | 0.34 | 0.30 | 0.14 | 0.22 |
+
+- **Temperature** (`computeTemperature(day, weather, hazard, phase)`):
+  `base[season]` (spring 16, summer 28, autumn 14, winter 2 °C) + weather
+  (`clear +2`, `overcast -1`, `rain -3`, `storm -5`) + phase (`day +2`,
+  `night -4`, dawn/dusk 0) + active hazard `tempOffsetPerSeverity * severity`
+  (`heatwave +7`, `drought +5`, `coldsnap -8`, `flood -3`), rounded and clamped
+  `-20..45` °C. Bands: `<= -5 freezing`, `<= 5 cold`, `<= 14 cool`, `<= 22
+  mild`, `<= 29 warm`, `<= 36 hot`, `> 36 scorching`.
+- **Seasonal ecology**: crops use `SEASON_CROP_GROWTH` (spring 1.0, summer
+  1.15, autumn 0.95, winter 0.5) in `advanceCropsDay` and `seasonYieldFactor =
+  0.85 + 0.3 * factor`; forage daily regrowth uses `SEASON_FORAGE_REGROWTH`
+  (spring 1.1, summer 1.05, autumn 0.9, winter 0.5) multiplied by the weather
+  factor and any active hazard's `forageRegrowthFactor` (`ecologySystem`).
+  Existing single-day weather/skill crop comparisons are unchanged.
+
+### Hazards (`TownHazards`)
+
+`TownHazards = { season, year, dayOfSeason, temperature, temperatureBand,
+activeHazard: { kind, severity: 1|2|3, startDay, endDay } | null,
+lastHazardDay, lastHazardEndDay, lastDailyDay }`. `createHazardsSystem` syncs
+calendar/temperature/band every tick (writing only on change; emits
+`town-season` on season/year change), expires a hazard as soon as
+`clock.day > endDay` (recording `lastHazardEndDay` and emitting `town-hazard`
+end), and runs a deterministic daily pass at/after `HAZARD_DAILY_MINUTE = 420`
+(07:00): roll a new hazard if eligible, apply one day of stress while active,
+increment `TownStats.hazards` (start) and `TownStats.hazardDays` (each active
+hazard day), and emit bounded events/memories.
+
+| Kind | Seasons | Temp offset/sev | Crop health loss/sev | Crop growth loss/sev | Forage loss/day/sev | Forage regrowth × | Market spoil/sev |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `heatwave` | summer | +7 °C | 5 | 5 | 2% | 0.85 | 1 |
+| `drought` | summer | +5 °C | 4 | 8 | 5% | 0.45 | 1 |
+| `coldsnap` | winter | -8 °C | 6 | 16 | 3% | 0.55 | 0 |
+| `flood` | spring, autumn | -3 °C | 12 | 18 | 4% | 0.75 | 2 |
+
+- **Scheduling** (`rollHazardForDay(seed, day, lastHazardEndDay)`): no start on
+  days 1–2 (`HAZARD_GRACE_DAYS = 2`); no start while active or within
+  `HAZARD_COOLDOWN_DAYS = 1` hazard-free day after `lastHazardEndDay`; per-season
+  daily probabilities `SEASON_HAZARD_TABLE`: spring `flood 0.055`, summer
+  `heatwave 0.075 + drought 0.045`, autumn `flood 0.06`, winter `coldsnap 0.10`;
+  roll `hash32(seed, day, 0x4a2a) / 2^32 < seasonTotal` selects weighted kind;
+  severity `1 + hash32(seed, day, 0x5e7) % 3`; duration
+  `1 + hash32(seed, day, 0xd002) % 3` days (1–3); `endDay = startDay +
+  duration - 1`. `lastHazardDay` tracks the latest start.
+- **Daily stress** (`applyHazardDayEffects`, called in `hazardsSystem` at 07:00
+  before ecology/economy): plotted crop health loses
+  `cropHealthLossPerSeverity * severity` clamped at `CROP_HEALTH_FLOOR = 30`
+  (rounded); non-ripe crop growth loses `cropGrowthLossPerSeverity * severity`
+  clamped `0..100` (ripe crops take health damage only, never un-ripen); every
+  forage biome biomass × `(1 - forageLossPerSeverity * severity)` rounded to 3
+  decimals (plus reduced regrowth while active); each perishable market good
+  (`vegetables, eggs, milk, fish, bread, meal`) loses up to
+  `marketSpoilPerSeverity * severity` units from market stock (goods only, no
+  coin movement).
+- **Events/memories**: `town-hazard` global event on start/end (see Events);
+  `town-event.hazard` (cooldown 120, budget-bounded); hazard start records one
+  bounded `hazard` memory per existing resident (importance `20 + 6*severity`,
+  valence `-12 - 6*severity`, placeId home).
+- **Needs/emotions/shelter**: `residentSystem` feeds `temperatureBand` and
+  hazard kind into `updateNeeds`/`updateResidentEmotions` (cold/freezing outdoors
+  drains energy, coldsnap extra energy/hygiene; hot/scorching extra thirst and
+  awake energy drain; heatwave/drought extra thirst; flood hygiene drain; indoor
+  home comfort mitigates exposure). Emotions add outdoor cold heat sadness/fear
+  or hot anger/fear/joy loss, outdoor hazard fear/sadness, indoor comfortable
+  home relief while a hazard is active. The behavior tree's
+  `isHarshEnvironment(weather, hazard, temperatureBand)` treats rain/storm,
+  active hazard **or** freezing/scorching as harsh, triggering the existing
+  indoor shelter venue logic for non-indoor schedules; the `shelter` event
+  payload gains optional `hazard` kind.
+
+### Health, illness & clinic (`ResidentHealth`, `TownHealth`)
+
+`ResidentHealth = { health: 1..100, immunity: 0..100, illness:
+{ kind: "cold"|"flu"|"heatstroke"|"foodborne"|"injury", severity: 1|2|3,
+startDay, symptomDay, endDay, treated, treatmentDay } | null, lastCheckDay,
+lastClinicDay }`; `TownHealth = { lastDailyDay, lastOnsetDay }` (world
+bookkeeping). New residents (founders/births) spawn with `health = 100`,
+deterministic `immunity = 40 + hash32(seed, idHash, 0x4ea1) % 16` (40..55),
+`illness = null`, `lastClinicDay = 0`, `lastCheckDay = day`. There is no separate persisted illness state/incubation/
+infectious field: status is derived from the day against `symptomDay`/`endDay`
+(`isSymptomatic` = `day >= symptomDay && day <= endDay`, `isIncubating` =
+`day < symptomDay`; contact factor 1 symptomatic / 0.5 incubating / 0 ended).
+`createHealthSystem` ensures components and at 07:00 (`HEALTH_DAILY_MINUTE =
+420`) runs `runDailyHealthPass` once per day:
+
+1. **Progress existing illness** (`day >= endDay` recovery; else symptomatic
+   if `day >= symptomDay`; else incubating):
+   - Recovery: clear illness, `health += 8 + 2*severity` (clamp 1..100),
+     `immunity += 25` (clamp 100), `TownStats.recoveries++`, `recovery` memory,
+     emotion relief (joy +4/sadness −3/fear −2), and a deterministic housemate
+     bond boost (patient familiarity +1/trust +2/affection +2; helper +1/+1/+1).
+   - Symptomatic drain: `round(base[severity] * ageVulnerability * (treated ?
+     0.4 : 1))` with base `{1:3, 2:8, 3:16}`, minimum 1; age vulnerability child
+     1.25, teen 1.05, adult 1, elder 1.25; health can reach 0 before death.
+     Symptom onset records an `illness` memory (same-day at onset, delayed on
+     the first symptomatic day). Incubating days have no drain and give +1
+     immunity on even days.
+   - Death check: `health <= 0` **or** severe untreated illness (`severity ===
+     3`, `!treated`, `health <= 35`, hash32(seed, day, eid, 0xdead)/2^32 < 0.5).
+     Death calls `human-system.handleResidentIllnessDeath`: same grief/estate/
+     widow/parent-child/home-inheritance/job-succession path as old-age death,
+     increments `residentDeaths` and `illnessDeaths` (not
+     `residentOldAgeDeaths`), and emits `resident-died` with `cause: "illness"`
+     (cooldown 10).
+   - Healthy residents recover `+2 health/day` up to 100 and lose 1 immunity on
+     even days down to floor 35.
+2. **New illnesses** (only `day > HEALTH_GRACE_DAYS = 2`; suppressed when active
+   sick count ≥ `max(1, floor(living * 0.18))`; at most
+   `max(1, ceil(living * 0.06))` new onsets/day):
+   - Base risk `0.0045 × ageFactor × immunityFactor
+     clamp(1.15 - immunity/200, 0.6, 1.15) × hygieneFactor (1.35 if hygiene <
+     35) × seasonFactor` (spring 1.0, summer 0.75, autumn 1.15, winter 1.6);
+     ageFactor is the same vulnerability (child/elder 1.25, teen 1.05, adult 1).
+   - Hazard exposure risk: heatwave `0.018 * severity * exposure` and drought
+     `0.008 * severity * exposure` → `heatstroke`; coldsnap `0.016 * severity *
+     exposure` → `cold`; flood `0.014 * severity * exposure` → `injury`.
+     Exposure is `2.2` for outdoor-work roles; otherwise `1.2` outdoors, `0.6`
+     indoors, and `0.35` indoors when home comfort ≥ 70.
+   - Contact transmission: each contagious resident contributes factor `1`
+     symptomatic / `0.5` incubating; household `0.024`, same workplace worker
+     `0.012`, same occupied indoor place `0.010` (×1.3 if target hygiene < 40);
+     total contact risk capped `0.25` then multiplied by
+     `max(0.7, 1.2 - immunity/250)`.
+   - Total chance capped `0.35`, roll `hash32(seed, day, eid, 0x111)/2^32`.
+     Kind: 60% contact source, else 65% hazard hint when present, else seasonal
+     roll (winter flu/cold, autumn cold/flu/foodborne, summer foodborne/cold/
+     heatstroke, spring cold/foodborne/flu). Severity roll `%100 <68` mild,
+     `<94` moderate, else severe. Symptom delay 1 day when
+     `hash32(... 0x666) % 3 === 0`, else same day. Duration
+     `min(4, baseDurationDays + severity - 1)` (`cold 2, flu 3, heatstroke 1,
+     foodborne 1, injury 2`), `endDay = symptomDay + duration - 1`. Onset
+     immediately drops health by 2 (severity 1) or 4 (severity 2–3), adds
+     `TownStats.illnesses += newOnsets`, and when any onset/recovery/death
+     occurred that day a bounded `illness` summary event (`cooldown 60`)
+     reports `{ day, newOnsets, recoveries, deaths, kinds }`.
+3. **Symptoms & behavior**: symptomatic residents' needs/emotions are modified
+   each tick (energy recovery/drain slowed, awake hygiene lower, sadness/fear/
+   anger up, joy down; treated halves the discomfort). The behavior tree runs
+   `illness-clinic` then `illness-rest` after urgent needs/fear and before
+   work/school: `needsClinicVisit` requires a symptomatic untreated illness, a
+   living doctor (`hasLivingDoctor`, doctor health > 15), and either already
+   resting/sleeping at `clinic` or the clinic open (08:00–18:00 daily) with
+   `severity >= 2 || day > symptomDay`; otherwise any symptomatic resident rests
+   at home (`rest`/`resting`).
+4. **Clinic treatment** (`createHealthSystem`, every 20 ticks): a symptomatic
+   untreated resident resting/sleeping at `clinic` with a living doctor and
+   fewer than `CLINIC_DAILY_CAPACITY = 3` treatments that day is treated by the
+   best living doctor by `care` skill. Fee `CLINIC_TREATMENT_FEE = 2`: if the
+   patient wallet ≥ 2 it pays 2 to treasury (`totalSpent += 2`, conserved);
+   otherwise free civic care. Treatment sets `treated = true`,
+   `treatmentDay = day`, reduces `endDay` by `1 + (care >= 50 ? 1 : 0)` (min
+   `day + 1`), restores `clamp(4 + round(care/25), 4, 8)` health, marks
+   `lastClinicDay`, records patient `clinic` memory + emotion relief, updates
+   patient→doctor relationship, records doctor `clinic` memory + emotion,
+   practices doctor `care` (`12 + 8*severity` hundredths; level-ups counted),
+   increments `TownStats.clinicVisits`, and emits `town-event.clinic` (cooldown
+   30) `{ day, treated, fee, doctorId }`.
+
+### Security & guard incidents (`TownSecurity`)
+
+`TownSecurity = { lastDailyDay, securityLevel: 0..100 (starts 70),
+activeIncident: SecurityIncident|null, lastIncident: SecurityIncident|null,
+lastIncidentDay, cooldownUntilDay, patrols }`; `SecurityIncident = { id, kind:
+"theft"|"dispute"|"accident"|"predator_sighting", day, placeId, severity: 1..3,
+status: "pending"|"resolved"|"prevented"|"unresolved", victimId, otherId,
+responderId, reportedTick, resolveTick, resolvedTick, lossCoins,
+injuryHealthLoss }`.
+
+- **Guard coverage** (`guardCoveragePreview`): living guards with health > 15;
+  `onDuty` = guards working at `guard-post`; `avgSkill` = mean `guarding` level;
+  `preventChance = clamp(onDuty*0.15 + avgSkill/400 + (securityLevel-50)/500,
+  0, 0.55)`.
+- **Daily incident roll** (`runDailySecurityRoll` at `SECURITY_INCIDENT_MINUTE =
+  1080`, 18:00, once per day when no incident is active and
+  `day > SECURITY_GRACE_DAYS = 2`, not before `cooldownUntilDay`):
+  `chance = 0.16 × (weekend ? 1.1 : 1) + rain 0.02 / storm 0.04 + winter 0.02
+  + hazard 0.02 + min(0.05, crowded/300)`, where `crowded` counts residents in
+  `tavern/market/plaza/shop`; multiplied by `1 - min(0.65, onDuty*0.12 +
+  avgSkill/500)`, clamped `0.02..0.4`; roll `hash32(seed, day, 0x1d1d)/2^32`.
+  Place is one of `market, tavern, shop, plaza, bakery, farm-field, orchard`
+  (`hash32(seed, day, 0x91ac) % 7`); kind from place/season/weather/hazard
+  (`incidentKindForDay`): tavern dispute/theft, market/shop theft/dispute/
+  accident, plaza dispute/accident, bakery accident/theft, farm-field/orchard
+  predator sighting/accident (edge risk rises in winter/autumn/storm/rain/
+  hazard). Participants: theft targets wealthiest resident (tie id); dispute
+  picks two distinct adults/teens (fallback all residents); accident picks
+  someone at the place else deterministic resident; predator sighting picks
+  rural workers (`farm-field`/`stable`/`riverbank` or farmer/stablehand) first;
+  severity `1 + hash32(seed, day, 0x5e7, 0x1d) % 3`.
+- Every generated incident increments `TownStats.incidents` (including
+  prevented) and sets cooldown `cooldownUntilDay = max(old, day + 4)`. Prevention
+  roll `hash32(seed, day, 0x9e1)/2^32 < preventChance` with a living guard →
+  incident finalized `prevented` immediately: `securityLevel +3`, `patrols`
+  (both `TownSecurity.patrols` and `TownStats.patrols`), `incidentsResolved++`,
+  `incidentsPrevented++`, guard skill/memory/emotion and outcome effects, and an
+  immediate `town-event.incident` (cooldown 60). Otherwise `activeIncident` is
+  pending with `resolveTick = tick + SECURITY_RESPONSE_TICKS (60)` and a
+  `town-event.security` report (cooldown 60).
+- **Resolution** (per tick once `tick >= resolveTick`): the best living guard
+  (highest guarding skill, on-duty tie-break, id) responds; if none, status is
+  `unresolved`. Success chance `clamp(0.55 + skill/250 + (onDuty ? 0.15 : 0) +
+  (securityLevel-50)/400 - severity*0.08, 0.2, 0.95)`, roll
+  `hash32(seed, incident.day, hashString(incident.id), 0x7e5)/2^32`. Success →
+  `resolved`, else `unresolved`; `securityLevel +2` / `-4`; guard response
+  increments `patrols`, practices `guarding` (`12 + 6*severity` hundredths,
+  level-ups counted), records `incident` memory and gets a small emotion nudge.
+  Finalization sets `activeIncident = null`, `lastIncident`,
+  `lastIncidentDay`, `resolvedTick`, and emits `town-event.incident` (cooldown
+  60).
+- **Outcomes** (bounded): `theft` unresolved → victim wallet loses
+  `min(wallet, min(3, 1+severity))` and `TownEconomy.externalBalance += loss`
+  (thief escaped; total `townMoney + externalBalance` conserved, `moneySupply`
+  refreshed; `lossCoins` recorded); resolved/prevented theft → no loss, victim
+  relationship to responding guard strengthens (fam +4/trust +4/aff +2).
+  `dispute` → both participants anger +4 (resolved/prevented) or +8
+  (unresolved), joy −3, fear +2, relationship familiarity +2 and `conflict +4`
+  or `+8`, `incident` memories; no money. `accident` → victim loses health
+  `severity` (resolved/prevented) or `severity*2+2` (unresolved), capped 8 and
+  floor 1, `injuryHealthLoss` recorded, fear/sadness up; `incident` memory.
+  `predator_sighting` → victim fear/sadness up (stronger unresolved), `incident`
+  memory; no health/money. Guard response records an `incident` memory
+  (importance 34 prevented / 38 otherwise; valence −10 unresolved / +18), and
+  victims/participants record bounded `incident` memories. `town-event.incident`
+  payload carries `day, incidentId, incident (kind), placeId, severity, status,
+  responderId, victimId, otherId, lossCoins, injuryHealthLoss`.
+
+### Systems order (deterministic)
+
+`createTownSystems` order is verified against HEAD:
+
+1. `clockSystem` — resets event budget/`TownAIStats`, `TownClock`/`TownWeather`,
+   day/phase/weather events.
+2. `hazardsSystem` (`hazards.ts`) — every-tick season/temperature/band sync,
+   daily 07:00 hazard expiry/roll/stress/stats/events/memories.
+3. `ecologySystem` — daily forage regrowth × weather × seasonal × active
+   hazard factor (`regrowForageForDay`).
+4. `humanLifecycleSystem` — 06:00 aging/stage/marriage/birth/old-age death/
+   succession; also exports `handleResidentIllnessDeath`.
+5. `healthSystem` (`health.ts`) — every-20-tick clinic treatment checks and
+   daily 07:00 health pass (illness progression/recovery/deaths/onsets/stats/
+   events).
+6. `societySystem` — memory/relationship/skill daily and per-tick practice.
+7. `securitySystem` (`security.ts`) — pending incident resolution when due and
+   daily 18:00 incident roll/prevention.
+8. `residentSystem` — needs/emotions/BT movement; receives hazard/temperature/
+   health context and clinic availability; symptom rest/clinic behavior.
+9. `economySystem` — work accrual + daily settlement with 4-season crops and
+   seasonal weather.
+10. `interiorsSystem` — daily housing pass + deferred `housing` event.
+11. `animalSystem` — animal lifecycle/forage/predation.
+12. `visitorSystem` — visitor movement (skip `VisitorIndoor`).
+
+### AI, offline, lab, client & tests (2.4)
+
+- **AI** (`ai.ts`): top-level observation adds `season, year, dayOfSeason,
+  temperature, temperatureBand, hazard: {kind, severity, startDay, endDay} |
+  null`; resident adds `health, immunity, ill, illnessKind, illnessSeverity,
+  illnessTreated, symptomatic`; top-level `security: { level, activeIncident
+  (kind|null) }`. Missing components use safe defaults (spring/year 1/day 1,
+  16 °C mild, no hazard; health 100/immunity 45; security level 70/no active).
+  `TOWN_AI_SYSTEM_PROMPT` adds guidance to shelter indoors during hazards/extreme
+  temperatures and to rest at home/visit the clinic when symptomatic, avoid
+  work/outdoor exertion while severely ill.
+- **Offline** (`advanceTownOffline` after clock/weather sync):
+  `advanceTownHazardsOffline` syncs calendar/temperature/band, clears an active
+  hazard whose `endDay` passed (updating `lastHazardEndDay`), advances
+  `lastDailyDay`; no new hazards, crop/forage/market stress, stats, events or
+  memories. `advanceTownHealthOffline` caps at `OFFLINE_HEALTH_MAX_DAYS = 3`
+  whole days: existing illness clears if its `endDay` passed on resume day
+  (`health +8`, `immunity +25`), otherwise loses
+  `min(10, daysApplied*severity*2)` health (treated: ceil half) floored at 1;
+  healthy residents gain `daysApplied*2` health (max 100); `lastCheckDay`/
+  `TownHealth.lastDailyDay` advance; no new illnesses/deaths/stats/events/
+  memories. `advanceTownSecurityOffline` caps at `OFFLINE_SECURITY_MAX_DAYS =
+  3`: a pending incident finalizes abstractly (guard → resolved +2, else
+  unresolved −2; no money loss/injury; patrol increment when guard), and
+  simplified daily rolls update `lastIncident`/level/cooldown/patrols only; no
+  stats, events, memories, wallet/money movement or injuries. Zero-length
+  advance is a no-op; offline tests keep wallets and `TownStats` byte-identical.
+- **Events/stats** (all bounded; exact payloads in Events table): new global
+  events `town-season`, `town-hazard`; new `town-event` kinds `hazard`
+  (cooldown 120), `illness` (60), `clinic` (30), `security` (60), `incident`
+  (60); `resident-died` gains `cause: "illness"`; `shelter` payload gains
+  optional `hazard`. 10 new `TownStats` counters listed above.
+- **Lab/trace/invariants** (`scripts/town-sim.ts`): day metrics, summary and
+  trace samples add `environment` (`season, year, dayOfSeason, temperature,
+  temperatureBand, hazard, hazardsStarted, hazardDays`), `health` (`avgHealth,
+  minHealth, maxHealth, avgImmunity, sick, symptomatic, incubating, illnesses,
+  recoveries, illnessDeaths, clinicVisits`) and `security` (`level,
+  activeIncident, lastIncident, lastIncidentDay, cooldownUntilDay, patrols,
+  incidents, resolved, prevented`); `TownResidentSample` adds `health,
+  immunity, illnessKind, illnessSeverity, illnessTreated, symptomatic`; trace
+  samples add top-level `season, year, dayOfSeason, temperature,
+  temperatureBand, hazard, healthAvg, sickCount, securityLevel,
+  activeIncidentKind` plus cloned `environment/health/security` (`TOWN_TRACE_VERSION`
+  stays 1, additive). Event counters add `town-hazard`, `town-season` and
+  `town-event.{hazard,illness,clinic,incident,security}`. Invariants add
+  `invalidHazards`, `invalidHealth` and `invalidSecurity` (all included in
+  `invariants.ok`); formatters append `env[...]`, `health[...]`, `security[...]`
+  and summary lines.
+- **Measured default lab** (seed `0x70a1d0`, 50 residents + 100 wildlife + 60
+  domestic; measured on final 2.4 code, timings vary by machine):
+  - 5 days (12,000 ticks): **2.347 ms/tick**, snapshot **425,201 B**, 263
+    entities, spring year 1 day 6, 14 °C cool, no hazard (0 starts/0 days),
+    health avg 100 / 0 sick / 0 illnesses / 0 recoveries / 0 illness deaths / 0
+    clinic visits, security level 70 / 0 incidents, `moneySupply 2686 +
+    external 11 = 2697` conserved, invariants ok (101 samples, all counters 0).
+  - 30 days (72,000 ticks): **2.72 ms/tick**, snapshot **525,162 B**, 245
+    entities (65 residents, 178 animals, world + visitor), winter year 1 day 7,
+    -5 °C freezing, no active hazard (2 starts / 6 hazard days: day 8 flood 3
+    days, day 15 drought severity 3 3 days), health avg 99.89 (min 95), 2 sick,
+    14 illnesses / 11 recoveries / 0 illness deaths / 5 clinic visits, security
+    level 77, 3 incidents / 3 resolved (1 prevented) / 3 patrols, last day 24
+    accident@orchard resolved, `moneySupply 2286 + external 411 = 2697`
+    conserved, invariants ok (601 samples, all counters 0). 30-day population
+    65 (21 births, 6 old-age deaths, 0 illness deaths, 26 marriages), all
+    worker roles staffed, final needs hunger 61.23/24/81, thirst 42.98/23/67,
+    energy 45.32/20/100, social 79.69/7/98, hygiene 62.52/32/98 (avg/min/max),
+    emotions fear 4.43/0/21, joy 71.09/53/99, anger 46.98/17/69, sadness
+    10.83/0/37, disgust 31.37/3/39; ledger conserved with external movements
+    only from trade/theft. A 32-day small-town run (16 residents, 0 animals,
+    ~40 s in the new test) observes all four seasons, hazards, illnesses/
+    recoveries and incidents with all invariants zero.
+  - Perf ceiling: `tests/town/perf.test.ts` first-state bound raised 380 KB →
+    **395,000 B**; measured first full state **387,171 B** at 50 residents
+    (+8.6 KB: 3 world singletons, 50 `ResidentHealth`, content metadata; 1000-
+    tick snapshot remains < 400,000 B). Content payload **61,674 B**.
+- **Tests**: new `tests/town/hazards-health-security.test.ts` (17 tests) covers
+  calendar/season cycle and day-1 weather, hazard schedule/grace/cooldown/
+  window/expiry, day-8 flood stress + snapshot/restore, pure hazard damage
+  determinism/conservation, heatwave shelter behavior, illness recovery/
+  immunity/memory/stats, severe untreated death/estate/roles, clinic fee/
+  treated/care/capacity/conservation, household contact/bounded onsets,
+  symptomatic rest/clinic behavior, security prevention/resolution effects,
+  unresolved theft external conservation, conservative offline behavior, AI
+  observation fields, content metadata, deterministic forced state, and the
+  32-day small-town lab. Counts at HEAD: `tests/town` **16 files / 158 tests**
+  (15 files / 141 before + 17), with `tests/town-sim.test.ts` (7) **17 files /
+  165 tests**, and the `tests/town` path filter including
+  `tests/town-autopilot.test.ts` (10) **18 files / 175 tests**; full suite 87
+  files / 882 tests. `perf.test.ts` updated to the 395 KB ceiling;
+  `tests/town-sim.test.ts` checks the new fields/formatters/resident health/
+  invariants.
+- **Client contract (future UI)**: all 2.4 state is replicated plain JSON and
+  content metadata is additive; clients can render season/temperature/hazard
+  banners from world `TownHazards` + `content.seasons/hazards/
+  temperatureBands`, resident health/immunity/illness chips from
+  `ResidentHealth` + `content.illnesses/health`, security level/active/last
+  incident/cooldown/patrols from world `TownSecurity` + `content.incidents`,
+  and HUD/analytics from the 10 `TownStats` counters and events `town-season`/
+  `town-hazard`/`town-event.{hazard,illness,clinic,security,incident}` (see
+  [docs/town-hazards.md](town-hazards.md) §10). Trace/dashboard fields are
+  additive (observer/dashboard 2.4 UI is being implemented in separate lanes;
+  old observers ignore unknown fields). No new client commands are required.
+- **Limitations**: hazards/temperature are town-wide bands (not per-tile
+  weather or buildings); 4 hazard kinds/severity 1–3, crop stress floors at 30
+  (no crop destruction), market spoilage affects perishable stock only; offline
+  starts no new hazards and applies no crop/forage/market stress. Illness is one
+  active episode per resident; contagion is a daily probabilistic hash model
+  across household/workplace/shared-indoor contacts (not individual pathogens/
+  continuous exposure); clinic treatment is daily-capacity 3, requires a living
+  doctor, has a fixed 2-coin conserved fee (or free civic care) and no medicine
+  good/clothing inventory; accidents apply direct health loss rather than an
+  `injury` episode; security incidents are abstract town events (no physical
+  culprit/movement/jail); only unresolved theft moves money (to the external
+  counterparty, conserved); offline security is bookkeeping-only with no money
+  or injury movement.
 
 ## Animals (`planner.ts`, `systems.ts`, `content.ts`)
 
@@ -2636,10 +3159,14 @@ nine biomes mapped from rich-map tiles: `grass` (grass outside yard),
 (`grass 0.8, meadow 1.0, forest 0.9, deep_forest 0.75, wetland 0.9, orchard
 1.2, farmland 1.2, pasture 1.4, yard 4.0`; default total capacity 10,997.4
 units); starting biomass is 65% of capacity. **`createEcologySystem`** runs
-after the clock system: when `clock.day > lastRegrowthDay`, each pool regrows
-`capacity * 0.35 * weatherFactor` (clamped to capacity; weather factors clear
-1.05, overcast 0.95, rain 1.25, storm 0.80) and `lastRegrowthDay` updates.
-`consumeForage` deducts biomass with 0.001 precision.
+after `hazardsSystem` (second/third in system order): when
+`clock.day > lastRegrowthDay`, each pool regrows `capacity * 0.35 *
+weatherFactor * seasonalFactor * hazardFactor` (clamped to capacity; weather
+factors clear 1.05, overcast 0.95, rain 1.25, storm 0.80; 2.4 seasonal
+`SEASON_FORAGE_REGROWTH` spring 1.1 / summer 1.05 / autumn 0.9 / winter 0.5;
+active hazard `forageRegrowthFactor`, default 1) and `lastRegrowthDay` updates.
+2.4 hazard daily stress also removes a per-severity fraction of biomass from
+every pool. `consumeForage` deducts biomass with 0.001 precision.
 
 Satiety decay per tick is `0.016 * (0.7+0.6*metabolism) * (0.8+0.35*size)` ×
 sleeping 0.6 × predator 0.08, applied **after** feeding/forage each tick.
@@ -2677,7 +3204,10 @@ intents, `VisitorInteractionRuntime` and AI stats are transient
 transient `VisitorInteractionRuntime` (visitor) and 7 additive `TownStats`
 visitor counters; no new entity kinds; existing component shapes stay
 compatible (`VisitorInfo` remains `{ name }`, `TownEconomy` unchanged,
-`TownStats.moneySupply` comment now includes visitor wallets).
+`TownStats.moneySupply` comment now includes visitor wallets). 2.4 adds
+`TownHazards`, `TownHealth` and `TownSecurity` (world), `ResidentHealth`
+(resident), 10 `TownStats` counters and 5 `MemoryKind` values; all are
+persisted+replicated plain JSON with no transient fields and no new entity kinds.
 
 | Component | Shape | replicated | persist | Notes |
 |---|---|---|---|---|
@@ -2688,11 +3218,12 @@ compatible (`VisitorInfo` remains `{ name }`, `TownEconomy` unchanged,
 | `ResidentGenome` | `{ generation, lineageId, parentIds: [number\|null, number\|null], birthTick, loci: Record<"fearfulness"\|"sociability"\|"diligence"\|"curiosity"\|"metabolism", [number, number]> }` | true | true | diploid 5-locus temperament genome; founders generation 0; human offspring recombine + mutate |
 | `ResidentLifecycle` | `{ sex: "male"\|"female", ageTicks, lifeStage: "child"\|"teen"\|"adult"\|"elder", lifespanTicks, pregnancy: { dueTick, conceivedTick, fatherId, fatherEntityId, fatherName, fatherGenome, litterSize }\|null, reproductionCooldownUntilTick }` | true | true | persisted age/stage/lifespan/pregnancy; `fatherGenome` is a deep clone so restore/father death mid-pregnancy works |
 | `ResidentFamily` | `{ spouseId: string\|null, marriageTick: number\|null, widowed: boolean, courtshipPartnerId: string\|null, courtshipStartTick: number\|null, parentIds: string[], childrenIds: string[], homeId: string }` | true | true | stable resident ids (`rNN`), not entity ids; `childrenIds` = living children; `homeId` synced with `ResidentInfo` |
-| `ResidentMemory` | `{ memories: MemoryRecord[], lastDecayDay }` (≤24 records: `{ tick, kind, importance 1..100, valence -100..100, placeId?, residentIds?, summary? }`) | true | true | bounded episodic memory; kinds `social\|conflict\|help\|work\|study\|meal\|leisure\|shelter\|wedding\|birth\|death\|milestone` |
+| `ResidentMemory` | `{ memories: MemoryRecord[], lastDecayDay }` (≤24 records: `{ tick, kind, importance 1..100, valence -100..100, placeId?, residentIds?, summary? }`) | true | true | bounded episodic memory; kinds `social\|conflict\|help\|work\|study\|meal\|leisure\|shelter\|wedding\|birth\|death\|milestone\|illness\|recovery\|clinic\|hazard\|incident` |
 | `ResidentRelationships` | `{ edges: RelationshipEdge[], lastDecayDay }` (≤24 directed edges: `{ id, familiarity, trust, affection, conflict, lastContactDay }`, scores 0..100) | true | true | bounded directed relationships; classification friend/close_friend/rival/acquaintance/stranger |
 | `ResidentVisitorBonds` | `{ edges: VisitorBondEdge[], lastDecayDay }` (≤8 edges: `{ visitorKey, familiarity, trust, affection, gifts, talkCount, lastTick }`) | true | true | **lazy-created** on first successful talk/gift/turn-in; directed resident→visitor bonds (visitorKey = `VisitorInfo.name` truncated to 24 chars); separate from `ResidentRelationships`; offline decay only (cap 14 days) |
 | `ResidentSkills` | `{ levels: Partial<Record<SkillId, number>>, progress: Partial<Record<SkillId, number>> }` (levels 0..100, progress 0..99 hundredths) | true | true | 12 skills; missing key = 0; only practiced skills stored |
 | `ResidentEconomy` | `{ wallet, workTicksToday, totalEarned, totalSpent }` | true | true | integer coins; wallet always >= 0; `workTicksToday` resets at daily settlement; totals are cumulative net earnings / retail spending |
+| `ResidentHealth` | `{ health: 1..100, immunity: 0..100, illness: ResidentIllness \| null, lastCheckDay, lastClinicDay }`; `ResidentIllness = { kind: "cold"\|"flu"\|"heatstroke"\|"foodborne"\|"injury", severity: 1\|2\|3, startDay, symptomDay, endDay, treated, treatmentDay }` | true | true | 2.4 per-resident health/immunity/one active illness; spawns `health=100`, deterministic immunity 40..55, `illness=null`, `lastClinicDay=0`; see Seasons/hazards/health |
 | `Emotions` | `{ fear, joy, anger, sadness, disgust }` (0..100 ints) | true | true | shared by residents and all animals; dynamic basic emotions |
 | `ResidentDirective` | `{ action, target: string\|null, reason, issuedTick, untilTick }` | true | true | present only while an AI directive is active; expiry = `tick + ttlTicks` |
 | `ResidentMotion` | offsets, path/pathPos/destTile/destKey, busyUntilTick/busyAction, need accumulators, emotion accumulators, skillAcc, economyWorkAcc, daily meal/errand/wash flags, event cooldowns, aiAppliedKey | false | false | lazily rebuilt after restore; fractional need/emotion/skill accumulators reset; `economyWorkAcc` transient work-tick accumulator flushed every 20 ticks |
@@ -2709,9 +3240,12 @@ compatible (`VisitorInfo` remains `{ name }`, `TownEconomy` unchanged,
 | `AnimalLifecycle` | `{ sex: "male"\|"female", ageTicks, maturityTicks, lifespanTicks, satiety, reproductionCooldownUntilTick, pregnancy: { dueTick, conceivedTick, sireId, sireGeneration, sireLoci, litterSize }\|null, starveTicks, lastFedDay }` | true | true | persisted vitals/reproduction; pregnancy stores paternal loci so restore mid-pregnancy works |
 | `AnimalMotion` | homeTile, path/dest, decision/flee/hunt timers, targetEid/targetTile, lastHuntDay, busyUntilTick, emotion accumulators | false | false | lazily rebuilt after restore |
 | `TownClock` | `{ day, minuteOfDay, phase, weekday }` | true | true | world singleton |
-| `TownWeather` | `{ kind: "clear"\|"overcast"\|"rain"\|"storm" }` | true | true | world singleton |
+| `TownWeather` | `{ kind: "clear"\|"overcast"\|"rain"\|"storm" }` | true | true | world singleton; unchanged by 2.4 (season/temperature/hazard live in `TownHazards`) |
 | `TownDemography` | `{ nextResidentNumber, lastLifecycleDay }` | true | true | world singleton human demography bookkeeping; fresh world starts at `residentCount + 1` and `lastLifecycleDay: 1` |
-| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration, residentBirths, residentDeaths, residentOldAgeDeaths, marriages, residentMaxGeneration, memoriesRecorded, memoriesForgotten, friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed, relationshipEdgesPruned, moneySupply, wagesPaid, taxesCollected, subsidiesPaid, reliefSpent, purchases, retailSpent, mealsHome, mealsPurchased, mealsRelief, cropsHarvested, goodsProduced, goodsConsumed, tradeImports, tradeExports, interiorVisits, homeUpgrades, furnitureBought, homeCleanings, homeRepairs, visitorTalks, visitorTrades, visitorGifts, visitorQuestsAccepted, visitorQuestsCompleted, visitorCoinsSpent, visitorCoinsEarned }` | true | true | world singleton; animal `naturalDeaths = starvationDeaths + oldAgeDeaths` (predation counted in hunts); `residentDeaths` currently = `residentOldAgeDeaths` (old age only); 27 additive counters: 15 economy + 5 interiors/housing (`interiorVisits`, `homeUpgrades`, `furnitureBought`, `homeCleanings`, `homeRepairs`) + 7 visitor interaction (`visitorTalks`, `visitorTrades`, `visitorGifts`, `visitorQuestsAccepted`, `visitorQuestsCompleted`, `visitorCoinsSpent`, `visitorCoinsEarned`); `moneySupply` includes visitor wallets |
+| `TownHazards` | `{ season, year, dayOfSeason, temperature, temperatureBand, activeHazard: { kind, severity, startDay, endDay } \| null, lastHazardDay, lastHazardEndDay, lastDailyDay }` | true | true | 2.4 world singleton; season/year/dayOfSeason synced from `TownClock`, temperature °C -20..45 + band, active hazard window (or null), cooldown/history bookkeeping |
+| `TownHealth` | `{ lastDailyDay, lastOnsetDay }` | true | true | 2.4 world singleton health-pass bookkeeping (last completed 07:00 pass day, last day with new onsets; 0 = none) |
+| `TownSecurity` | `{ lastDailyDay, securityLevel: 0..100, activeIncident: SecurityIncident \| null, lastIncident: SecurityIncident \| null, lastIncidentDay, cooldownUntilDay, patrols }`; `SecurityIncident = { id, kind: "theft"\|"dispute"\|"accident"\|"predator_sighting", day, placeId, severity: 1\|2\|3, status: "pending"\|"resolved"\|"prevented"\|"unresolved", victimId: string\|null, otherId: string\|null, responderId: string\|null, reportedTick, resolveTick, resolvedTick: number\|null, lossCoins, injuryHealthLoss }` | true | true | 2.4 world singleton; `securityLevel` starts 70; one pending incident + last finalized incident; guard patrol bookkeeping; see Security below |
+| `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration, residentBirths, residentDeaths, residentOldAgeDeaths, marriages, residentMaxGeneration, memoriesRecorded, memoriesForgotten, friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed, relationshipEdgesPruned, moneySupply, wagesPaid, taxesCollected, subsidiesPaid, reliefSpent, purchases, retailSpent, mealsHome, mealsPurchased, mealsRelief, cropsHarvested, goodsProduced, goodsConsumed, tradeImports, tradeExports, interiorVisits, homeUpgrades, furnitureBought, homeCleanings, homeRepairs, visitorTalks, visitorTrades, visitorGifts, visitorQuestsAccepted, visitorQuestsCompleted, visitorCoinsSpent, visitorCoinsEarned, hazards, hazardDays, illnesses, recoveries, illnessDeaths, clinicVisits, incidents, incidentsResolved, incidentsPrevented, patrols }` | true | true | world singleton; animal `naturalDeaths = starvationDeaths + oldAgeDeaths` (predation counted in hunts); `residentDeaths = residentOldAgeDeaths + illnessDeaths`; 37 additive counters: 15 economy + 5 interiors/housing (`interiorVisits`, `homeUpgrades`, `furnitureBought`, `homeCleanings`, `homeRepairs`) + 7 visitor interaction (`visitorTalks`, `visitorTrades`, `visitorGifts`, `visitorQuestsAccepted`, `visitorQuestsCompleted`, `visitorCoinsSpent`, `visitorCoinsEarned`) + 10 hazards/health/security (`hazards`, `hazardDays`, `illnesses`, `recoveries`, `illnessDeaths`, `clinicVisits`, `incidents`, `incidentsResolved`, `incidentsPrevented`, `patrols`); `moneySupply` includes visitor wallets |
 | `TownForage` | `{ lastRegrowthDay, biomes: Record<"grass"\|"meadow"\|"forest"\|"deep_forest"\|"wetland"\|"orchard"\|"farmland"\|"pasture"\|"yard", { biomass, capacity }> }` | true | true | world singleton forage biomass pools / daily regrowth |
 | `TownEconomy` | `{ lastSettledDay, initialMoney, treasury, externalBalance, market: { cash, stock }, workplaces: Record<workplaceId, { cash, stock }>, households: Record<homeId, { stock }>, prices: Record<GoodId, number>, populationScale }` | true | true | world singleton accounts/stocks/prices (unchanged by 2.3); `stock` sparse `Partial<Record<GoodId, number>>` positive ints; `prices` holds all 14 goods; household pantries keyed `home-01..18`; conservation includes visitor wallets (`MoneyAudit.visitors`, `sumVisitorWallets`) |
 | `TownCrops` | `{ lastGrowthDay, plots: CropPlot[] }`; `CropPlot = { id, x, y, crop: CropKind\|null, stage: "fallow"\|"growing"\|"ripe", growth: 0..100, health: 0..100 }` | true | true | world singleton 16 farmland plot states persisted/replicated for client overlay |
@@ -2722,12 +3256,13 @@ compatible (`VisitorInfo` remains `{ name }`, `TownEconomy` unchanged,
 Entity kinds:
 
 - `world` — global singleton (no transform): `TownClock`, `TownWeather`,
-  `TownDemography`, `TownForage`, `TownEconomy`, `TownCrops`, `TownInteriors`,
-  `TownStats`, `TownAIStats`, `TownRuntime`.
+  `TownHazards`, `TownHealth`, `TownSecurity`, `TownDemography`, `TownForage`,
+  `TownEconomy`, `TownCrops`, `TownInteriors`, `TownStats`, `TownAIStats`,
+  `TownRuntime`.
 - `resident` — transform + `ResidentInfo`, `ResidentState`, `ResidentNeeds`,
   `ResidentPreferences`, `ResidentGenome`, `ResidentLifecycle`,
   `ResidentFamily`, `ResidentMemory`, `ResidentRelationships`,
-  `ResidentSkills`, `ResidentEconomy`, `Emotions`, optional
+  `ResidentSkills`, `ResidentEconomy`, `ResidentHealth`, `Emotions`, optional
   `ResidentDirective`, optional lazy `ResidentVisitorBonds`; transient
   `ResidentMotion`.
 - `<species>` (`deer`, `rabbit`, `fox`, `wolf`, `bird`, `dog`, `cat`, `cow`,
@@ -2740,7 +3275,7 @@ Entity kinds:
   (`ownerKey = participantKey`).
 
 Default total entities on a fresh world: `1 + 50 + 160 = 211` (plus visitor
-entities when participants join; no new entity kinds in 2.2/2.3).
+entities when participants join; no new entity kinds in 2.2/2.3/2.4).
 
 ## Systems (`systems.ts`)
 
@@ -2750,16 +3285,30 @@ Executed in order every tick after queued commands:
    writes `TownClock`/`TownWeather` from pure tick functions and emits
    `town-day` (day change), `town-phase` (phase change), `town-weather` (kind
    change) only on change.
-2. `ecologySystem`: ensures `TownForage`; on a day change
-   (`clock.day > lastRegrowthDay`) applies deterministic weather-scaled daily
-   regrowth to every biome pool (clamped to capacity), sets `lastRegrowthDay`.
-3. `humanLifecycleSystem`: ensures missing `ResidentLifecycle`/`ResidentFamily`/
+2. `hazardsSystem` (2.4): ensures `TownHazards`; syncs season/year/dayOfSeason/
+   temperature/band every tick (write only on change; `town-season` on season/
+   year change), expires ended hazards (`town-hazard` end), runs the daily 07:00
+   pass (roll hazard when eligible, apply crop/forage/market stress, update
+   `TownStats.hazards`/`hazardDays`, emit `town-hazard` start/`town-event.hazard`
+   and hazard memories). See Seasons, hazards, health & security above.
+3. `ecologySystem`: ensures `TownForage`; on a day change
+   (`clock.day > lastRegrowthDay`) applies deterministic weather × seasonal ×
+   active-hazard regrowth to every biome pool (clamped to capacity), sets
+   `lastRegrowthDay`.
+4. `humanLifecycleSystem`: ensures missing `ResidentLifecycle`/`ResidentFamily`/
    `TownDemography` for fallback/manually built worlds; once per day at/after
    06:00 (`clock.day > lastLifecycleDay && minuteOfDay >= 360`) runs aging,
    old-age deaths, stage transitions, courtship/marriage, job succession and
    conception, then sets `lastLifecycleDay`; every tick checks and processes due
    births/deferred pregnancies. See Human lifecycle above.
-4. `societySystem`: lazily ensures missing `ResidentSkills`/`ResidentMemory`/
+5. `healthSystem` (2.4): ensures `TownHealth`/`ResidentHealth`; every 20 ticks
+   checks clinic treatment for eligible symptomatic untreated residents resting/
+   sleeping at `clinic` with a living doctor (capacity 3/day, conserved fee or
+   free care, doctor care skill/relationship/memories/stats/events); once per
+   day at/after 07:00 runs `runDailyHealthPass` (existing illness progression/
+   recovery/deaths, new bounded onsets/contact/hazard risk, stats/events/
+   memories). See Health above.
+6. `societySystem`: lazily ensures missing `ResidentSkills`/`ResidentMemory`/
    `ResidentRelationships`; computes highest working teacher `teaching` skill;
    per tick iterates residents to apply work/study skill practice (fractional
    gain in `ResidentMotion.skillAcc`, integer hundredths applied to persisted
@@ -2769,49 +3318,59 @@ Executed in order every tick after queued commands:
    writes batched `TownStats` updates for level-ups/forgotten memories/edge
    changes. Runs before resident/animal systems so society/emotion/skill effects
    apply the same tick.
-5. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
+7. `securitySystem` (2.4): ensures `TownSecurity`; when a pending incident
+   reaches `resolveTick`, resolves it with the best living guard (guarding skill
+   chance, outcomes/relations/health/money conservation, patrols/securityLevel/
+   memories/stats/events); once per day at/after 18:00 runs the daily incident
+   roll (guard coverage prevention or pending incident + `security` report).
+   See Security above.
+8. `residentSystem`: ensure `ResidentGenome`/prefs/emotions/motion (fallback
    creation); expire/remove `ResidentDirective` past `untilTick`; build per-tick
    awake place occupants (companions/dynamic friends/rivals) and resident id
    map; derive per-resident interior comfort/cleanliness context when indoors at
    an interior; update needs (trait/emotion/friend/company + genome metabolism
-   modifier + home/public comfort & clinic effects); appraise resident emotions
-   (including genome temperament baseline, skill work/study effects, rival
-   presence, staggered predator proximity check and interior comfort/cleanliness
-   appraisal); if busy skip; else AI directive or BT (using
-   memory/relationship/skills, tavern-seat/bakery-counter meal gating with
-   fallback); advance along path; social encounter event check (encounter
-   appraisal updates relationships/memories/emotions/skills).
-6. `economySystem`: ensure `TownEconomy`/`TownCrops` and missing
+   modifier + home/public comfort & clinic effects + 2.4 temperature-band/hazard
+   and illness-symptom modifiers); appraise resident emotions (including genome
+   temperament baseline, skill work/study effects, rival presence, staggered
+   predator proximity check, interior comfort/cleanliness and 2.4 temperature/
+   hazard/illness appraisal); resolve symptomatic/clinic context; if busy skip;
+   else AI directive or BT (using memory/relationship/skills, tavern-seat/
+   bakery-counter meal gating with fallback, 2.4 illness clinic/rest and
+   harsh-environment shelter branches); advance along path; social encounter
+   event check (encounter appraisal updates relationships/memories/emotions/
+   skills).
+9. `economySystem`: ensure `TownEconomy`/`TownCrops` and missing
    `ResidentEconomy`; when `clock.day > lastSettledDay` run deterministic
-   `settleTownDay` for the completed day (crops → production → bakery surplus →
-   shop restock → price adjust/trade → wages → civic transfers → allowances →
-   provisioning → business levy → treasury rebate → commit/stats/events); accrue
-   `working` adult-worker ticks in transient `economyWorkAcc` into persisted
-   `workTicksToday` every 20 ticks. See Economy above.
-7. `interiorsSystem` (2.2, `createInteriorsSystem` after economy): ensure
-   `TownInteriors` (deterministic fallback for legacy/manual worlds); when
-   `clock.day > lastDailyDay` run `runDailyInteriorsPass` (home/public decay,
-   household cleaning/repairs, home upgrades + furniture purchases, conserved
-   transfers, stats/`moneySupply`, bounded `housing` event); flush a deferred
-   `TownRuntime.pendingHousingEvent` on the next tick with event budget (drop
-   after 8 ticks if still blocked). See Building interiors & housing above.
-8. `animalSystem`: clone/read `TownForage`; build resident/human/predator
-   lookup; collect animal entries and species positions; for each animal in
-   ascending id: age + old-age death check; pet/domestic daily provisioning;
-   forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
-   counter/death check; due-birth litter creation; spatial-query mating and
-   pregnancy update; write `AnimalLifecycle`; appraise emotions (with genome
-   fearfulness); busy check; fear/speed-gene-scaled prey flee/retreat; predatory
-   prey-seeking/hunting with favorite-prey, anger, size-capture and satiety; or
-   preference/forage/emotion-scored destination/rest decision (juveniles follow
-   mother); advance along path; persist forage pools if consumed; refresh
-   `TownStats` population counts. Hunt/birth/starvation/old-age all update
-   stats and emit bounded events.
-9. `visitorSystem`: for each visitor with `VisitorIntent` and no
-   `VisitorIndoor` component, move with non-zero direction using
-   `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
-   circle collision (`VISITOR_RADIUS = 0.28`) and axis slide. Visitors with
-   `VisitorIndoor` are skipped (indoor movement ignored).
+   `settleTownDay` for the completed day (4-season crops → production → bakery
+   surplus → shop restock → price adjust/trade → wages → civic transfers →
+   allowances → provisioning → business levy → treasury rebate →
+   commit/stats/events); accrue `working` adult-worker ticks in transient
+   `economyWorkAcc` into persisted `workTicksToday` every 20 ticks. See Economy
+   above.
+10. `interiorsSystem` (2.2, `createInteriorsSystem` after economy): ensure
+    `TownInteriors` (deterministic fallback for legacy/manual worlds); when
+    `clock.day > lastDailyDay` run `runDailyInteriorsPass` (home/public decay,
+    household cleaning/repairs, home upgrades + furniture purchases, conserved
+    transfers, stats/`moneySupply`, bounded `housing` event); flush a deferred
+    `TownRuntime.pendingHousingEvent` on the next tick with event budget (drop
+    after 8 ticks if still blocked). See Building interiors & housing above.
+11. `animalSystem`: clone/read `TownForage`; build resident/human/predator
+    lookup; collect animal entries and species positions; for each animal in
+    ascending id: age + old-age death check; pet/domestic daily provisioning;
+    forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
+    counter/death check; due-birth litter creation; spatial-query mating and
+    pregnancy update; write `AnimalLifecycle`; appraise emotions (with genome
+    fearfulness); busy check; fear/speed-gene-scaled prey flee/retreat; predatory
+    prey-seeking/hunting with favorite-prey, anger, size-capture and satiety; or
+    preference/forage/emotion-scored destination/rest decision (juveniles follow
+    mother); advance along path; persist forage pools if consumed; refresh
+    `TownStats` population counts. Hunt/birth/starvation/old-age all update
+    stats and emit bounded events.
+12. `visitorSystem`: for each visitor with `VisitorIntent` and no
+    `VisitorIndoor` component, move with non-zero direction using
+    `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
+    circle collision (`VISITOR_RADIUS = 0.28`) and axis slide. Visitors with
+    `VisitorIndoor` are skipped (indoor movement ignored).
 
 Visitor interaction (2.3) adds no per-tick system: `talk`/`trade`/`quest`
 handlers run when queued commands are drained, `enter` calls
@@ -2936,17 +3495,19 @@ delivered via `ctx.emitTo` only to the acting session (never broadcast as
 | `town-day` | day increments | `{ day, weekday }` |
 | `town-phase` | night↔dawn↔day↔dusk change | `{ phase, day, minuteOfDay }` |
 | `town-weather` | weather kind change | `{ kind, day, minuteOfDay }` |
+| `town-season` | 2.4 season/year change (global `emitAll`, rare) | `{ season, year, day, dayOfSeason }` |
+| `town-hazard` | 2.4 hazard start/end (global `emitAll`) | start `{ action: "start", kind, label, severity, startDay, endDay, day }`; end `{ action: "end", kind, label, severity, startDay, endDay }` |
 | `town-event` kind `work` | resident starts/returns to work or school | `{ kind, text, tick, residentId, residentName, placeId }` (cooldown 8) |
 | `town-event` kind `meal` | resident starts eating breakfast/lunch/dinner/snack | `{ kind, text, tick, residentId, residentName, placeId }` (cooldown 18) |
 | `town-event` kind `social` | two residents near each other while socializing or sheltering at tavern/library | `{ kind, text, tick, residentId, residentName, otherResidentId, otherResidentName, placeId, friends: boolean }` (global cooldown 25, resident 400; `friends` = either is a dynamic friend; outcome-dependent social/relationship/memory/emotion effects, see Memory/relationships) |
-| `town-event` kind `shelter` | resident arrives at shelter during rain/storm | `{ kind, text, tick, residentId, residentName, placeId }` (cooldowns 40) |
+| `town-event` kind `shelter` | resident arrives at shelter during rain/storm/hazard/temperature extreme | `{ kind, text, tick, residentId, residentName, placeId, hazard? }` (cooldowns 40; `hazard` = hazard kind when sheltering from an active hazard) |
 | `town-event` kind `hunt` | predator catches prey | `{ kind, text, tick, predator, prey, predatorEntityId, preyEntityId }` |
 | `town-event` kind `birth` | litter born after pregnancy (cooldown 20; budget-bounded) | `{ kind, text, tick, species, motherId, fatherId, count, generation, litterSize }` |
 | `town-event` kind `death` | starvation or old age removes an animal (cooldown 20; budget-bounded) | `{ kind, text, tick, species, animalEntityId, cause: "starvation"\|"old_age", generation }` |
 | `town-event` kind `marriage` | couple marries (cooldown 10; budget-bounded) | `{ kind, text, tick, residentId, residentName, spouseId, spouseName, homeId, marriageTick }` |
 | `town-event` kind `resident-aged` | resident stage transition child→teen, teen→adult, adult→elder (cooldown 40; budget-bounded) | `{ kind, text, tick, residentId, residentName, fromStage, toStage, ageDays, role }` |
 | `town-event` kind `resident-born` | human birth(s) (cooldown 5; budget-bounded; twins share one tick/event with `twins: true`; some births may only exist in components/stats due to cooldown/budget) | `{ kind, text, tick, residentId, residentName, motherId, motherName, fatherId, fatherName, sex, generation, homeId, birthTick, twins }` |
-| `town-event` kind `resident-died` | human old-age death (cooldown 10; budget-bounded) | `{ kind, text, tick, residentId, residentName, cause: "old_age", ageDays, generation, homeId, sex }` |
+| `town-event` kind `resident-died` | human old-age or severe-illness death (cooldown 10; budget-bounded) | `{ kind, text, tick, residentId, residentName, cause: "old_age"\|"illness", ageDays, generation, homeId, sex }` |
 | `town-event` kind `relationship` | notable friendship/rival/conflict transition (cooldown 80; budget-bounded) | `{ kind, text, tick, residentId, otherResidentId, change: "friend"\|"close_friend"\|"rival"\|"conflict", placeId }` |
 | `town-event` kind `wage` | daily settlement with ≥1 paid worker (cooldown 1200; budget-bounded) | `{ kind, text, tick, day, workers, paid, tax, subsidies }` (`paid` = gross wages incl. withheld tax) |
 | `town-event` kind `harvest` | daily settlement with crop harvests (cooldown 300; budget-bounded) | `{ kind, text, tick, day, crops: Partial<Record<CropKind, number>>, goods: Partial<Record<GoodId, number>> }` |
@@ -2954,6 +3515,11 @@ delivered via `ctx.emitTo` only to the acting session (never broadcast as
 | `town-event` kind `trade` | daily settlement with imports/exports (cooldown 400; budget-bounded) | `{ kind, text, tick, day, imports, exports, importValue, exportValue }` (`imports`/`exports` are `Partial<Record<GoodId, number>>` maps) |
 | `town-event` kind `purchase` | major clothes/furniture purchase from the shopping action (cooldown 240; budget-bounded) | `{ kind, text, tick, residentId, residentName, placeId, item: "clothes"\|"furniture", spent }` (`spent` = total shopping trip cost) |
 | `town-event` kind `housing` | daily housing pass with ≥1 home upgrade (cooldown 300; budget-bounded; one summary per day, deferred via `TownRuntime.pendingHousingEvent` when the day-boundary budget was spent) | `{ kind, text, tick, day, count, upgrades: [{ homeId, tier, residentId, residentName, cost, materials: { timber } }] }` |
+| `town-event` kind `hazard` | 2.4 hazard start/end summary (cooldown 120; budget-bounded) | start `{ kind, text, tick, action: "start", hazard, severity, startDay, endDay, day }`; end `{ kind, text, tick, action: "end", hazard, severity, startDay, endDay }` |
+| `town-event` kind `illness` | 2.4 daily health pass with new onsets/recoveries/deaths (cooldown 60; budget-bounded) | `{ kind, text, tick, day, newOnsets, recoveries, deaths, kinds }` (`kinds` maps illness kind → onset count) |
+| `town-event` kind `clinic` | 2.4 clinic treatment check treated ≥1 patient (cooldown 30; budget-bounded) | `{ kind, text, tick, day, treated, fee, doctorId }` |
+| `town-event` kind `security` | 2.4 daily incident roll produced a pending incident (cooldown 60; budget-bounded) | `{ kind, text, tick, day, incidentId, incident, placeId, severity, status: "pending", victimId, otherId }` |
+| `town-event` kind `incident` | 2.4 incident prevented or resolved/unresolved (cooldown 60; budget-bounded) | `{ kind, text, tick, day, incidentId, incident, placeId, severity, status, responderId, victimId, otherId, lossCoins, injuryHealthLoss }` |
 | `chat` | `say` command | `{ from, entityId, text }` |
 
 Example texts: `"林晓梅 started a shift at General Store."`, `"周子涵
@@ -2967,7 +3533,11 @@ home of old age (<N> days)."`, `"<name> and <name> grew closer at Town Plaza."`,
 fields."`, `"Town workshops produced 9 goods."`, `"Market caravans imported 2 and
 exported 1 goods."`, `"<name> bought new clothes at Tailor Shop."`,
 `"<name> upgraded a home to tier 2."`, `"2 households upgraded their homes
-(day 7)."`.
+(day 7)."`, `"Heatwave (severity 2) settled over the town until day 12."`,
+`"Heatwave eased over the town."`, `"Town health: 1 new illness, 2 recovered
+(day 6)."`, `"Clinic treated 1 patient (2 coins in fees)."`, `"Report: theft at
+market."`, `"Guards resolved a theft at market."`, `"Guard r07 prevented a
+dispute at tavern."`, `"<name> died after a severe illness (14 days)."`.
 
 ## External AI brain bridge (`ai.ts`)
 
@@ -3059,6 +3629,9 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
 // Observation JSON (user message content)
 {
   "tick": 120, "day": 1, "time": "08:12", "phase": "day", "weather": "clear", "weekday": 0,
+  "season": "spring", "year": 1, "dayOfSeason": 1,
+  "temperature": 18, "temperatureBand": "mild",
+  "hazard": null /* or { "kind": "heatwave", "severity": 2, "startDay": 9, "endDay": 11 } */,
   "resident": {
     "id": "r01", "name": "林晓梅", "role": "farmer", "ageGroup": "adult",
     "activity": "commuting", "goal": "work", "placeId": "farm-field", "indoor": false,
@@ -3066,7 +3639,9 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "sex": "female", "lifeStage": "adult", "ageDays": 14,
     "spouseId": null, "spouseName": null, "childrenCount": 0,
     "parentIds": [], "pregnant": false, "pregnancyDueDay": null,
-    "needs": { "hunger": 74, "thirst": 71, "energy": 88, "social": 62, "hygiene": 80 }
+    "needs": { "hunger": 74, "thirst": 71, "energy": 88, "social": 62, "hygiene": 80 },
+    "health": 100, "immunity": 48, "ill": false, "illnessKind": null,
+    "illnessSeverity": 0, "illnessTreated": false, "symptomatic": false
   },
   "preferences": {
     "favoriteSocialPlace": "tavern", "favoriteLeisurePlace": "pond",
@@ -3113,12 +3688,20 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
       "schoolDesksFree": 20, "shopCountersFree": 3
     }
   },
+  "security": { "level": 70, "activeIncident": null /* or incident kind */ },
   "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
 }
 ```
 
 `nearbyResidents` = up to 5 other residents within 6 tiles sorted by distance
-then id. `resident` lifecycle fields (`sex`, `lifeStage`, `ageDays`,
+then id. 2.4 top-level fields (`season`, `year`, `dayOfSeason`, `temperature`,
+`temperatureBand`, `hazard {kind, severity, startDay, endDay} | null`) derive
+from `TownHazards` (fallbacks spring/year 1/day 1, 16 °C mild, no hazard);
+resident health fields (`health`, `immunity`, `ill`, `illnessKind`,
+`illnessSeverity`, `illnessTreated`, `symptomatic`) derive from
+`ResidentHealth` (fallbacks 100/45/false/null/0/false/false); top-level
+`security { level, activeIncident (kind|null) }` derives from `TownSecurity`
+(fallbacks level 70/null). `resident` lifecycle fields (`sex`, `lifeStage`, `ageDays`,
 `spouseId`/`spouseName`, `childrenCount`, `parentIds`, `pregnant`,
 `pregnancyDueDay` = `floor(dueTick/2400)+1`) are additive summaries derived from
 `ResidentLifecycle`/`ResidentFamily` (fallback values when absent);
@@ -3159,8 +3742,12 @@ to earn wages, buy groceries/meals when affordable, choose affordable food
 venues; a town safety net prevents starvation) and housing/interiors (comfortable/
 upgraded homes restore energy/hygiene and lift mood; tavern meals need a free
 seat and bakery meals a free counter else choose home; clinic beds aid recovery;
-avoid dirty/crowded interiors) as guidance, while still respecting needs,
-schedule, health and bad weather.
+avoid dirty/crowded interiors) plus 2.4 season/hazards (during heatwave/
+drought/coldsnap/flood or extreme temperatures seek indoor shelter and avoid
+prolonged outdoor exposure) and health (when symptomatic rest at home or visit
+the clinic when staffed; avoid work/outdoor exertion while severely ill) as
+guidance, while still respecting needs, schedule, health and bad weather. The
+`security` block is observational context (no dedicated security prompt line).
 
 Visitor interaction (2.3) adds no dedicated visitor observation block to
 `TownAIObservation`: resident memories of visitor `talk`/`gift`/quest turn-in
@@ -3254,7 +3841,8 @@ still pause actions; after they finish the directive continues until expiry.
 - Persisted components: everything marked `persist:true` in the component
   table — including `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
   `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`,
-  `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`,
+  `ResidentEconomy`, `ResidentHealth`, `TownEconomy`, `TownCrops`,
+  `TownInteriors`, `TownHazards`, `TownHealth`, `TownSecurity`,
   `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, lazy-created
   `ResidentVisitorBonds`, `AnimalGenome`, `AnimalLifecycle`, `TownDemography`,
   `TownForage`, `ResidentPreferences`, `AnimalPreferences`, `Emotions` and the
@@ -3276,7 +3864,11 @@ still pause actions; after they finish the directive continues until expiry.
   housing `TownStats` counters), visitor interaction state (`VisitorProfile`
   wallet/inventory/standing/totals, `VisitorQuests` offers/active/progress,
   lazy `ResidentVisitorBonds`, and the 7 visitor `TownStats` counters; the
-  initial visitor wallet is not re-funded on restore/reconnect), animal
+  initial visitor wallet is not re-funded on restore/reconnect), 2.4
+  hazards/health/security state (`TownHazards` active window/temperature,
+  `TownHealth`/`ResidentHealth` illness timelines, `TownSecurity` active/last
+  incident and the 10 2.4 `TownStats` counters; a live hazard window and
+  mid-illness restore/continue deterministically), animal
   lifecycles/pregnancies with
   `sireLoci`/`sireGeneration`/`litterSize`/`dueTick`, and forage pools with
   `lastRegrowthDay`; motions/runtime and fractional emotion/need/skill
@@ -3298,8 +3890,10 @@ still pause actions; after they finish the directive continues until expiry.
   `tests/town/memory-relationships.test.ts`, mid-day economy/crops/production
   state with deterministic continuation in `tests/town/economy.test.ts`,
   mid-indoor visitor + home interior state with deterministic continuation in
-  `tests/town/interiors-housing.test.ts`, and mid-quest/trade/interior +
-  reconnect deterministic continuation in `tests/town/interaction.test.ts`.
+  `tests/town/interiors-housing.test.ts`, mid-quest/trade/interior +
+  reconnect deterministic continuation in `tests/town/interaction.test.ts`,
+  and mid-hazard/illness/incident state in
+  `tests/town/hazards-health-security.test.ts`.
 - Determinism: no `Math.random`, `Date.now` or wall-clock time in the game
   simulation; all randomness is deterministic hashing of tick/seed/ids.
   Two fresh runs with identical config/tick count produce identical snapshot
@@ -3313,9 +3907,11 @@ still pause actions; after they finish the directive continues until expiry.
   (`tests/town/memory-relationships.test.ts`), economy/crops state is
   byte-identical across fresh runs (`tests/town/economy.test.ts`), fresh
   runs are identical across daily housing progression
-  (`tests/town/interiors-housing.test.ts`), and fresh scripted interaction
+  (`tests/town/interiors-housing.test.ts`), fresh scripted interaction
   runs are deterministic for snapshots/dialogue/offers with deterministic
-  mid-quest/trade/interior restore (`tests/town/interaction.test.ts`). After
+  mid-quest/trade/interior restore (`tests/town/interaction.test.ts`), and
+  forced hazard/illness/incident fresh runs are byte-identical
+  (`tests/town/hazards-health-security.test.ts`). After
   snapshot restore, paths and
   fractional need/emotion/skill accumulators are reset, so continuation is
   behaviorally close to (not byte-identical with) an uninterrupted run:
@@ -3372,12 +3968,27 @@ still pause actions; after they finish the directive continues until expiry.
   `days = min(floor((toTick-fromTick)/2400), OFFLINE_BOND_MAX_DAYS = 14)`
   floored at 0 (gifts/talkCount/lastTick unchanged; `lastDecayDay` = resume
   day; zero-edge components only update `lastDecayDay`). `VisitorIndoor`
-  persists across offline (exit works on resume). These offline paths emit no
-  events and do not modify `TownStats` or replay population/lifecycle events.
-  A capped jump of days is O(residents+animals+forage pools+33 interiors+bond
-  edges), no unbounded loops; deterministic and safe after extreme jumps. Full
-  online-vs-offline parity is not expected because biology is paused by design
-  and social/economy/housing/interaction aging are simplified closed forms.
+  persists across offline (exit works on resume). 2.4 offline paths also run in
+  `advanceTownOffline` after clock/weather sync: `advanceTownHazardsOffline`
+  syncs season/year/temperature/band to the resume clock, expires an active
+  hazard whose `endDay` passed (updating `lastHazardEndDay`) and advances
+  `lastDailyDay`, but never starts a new hazard or applies crop/forage/market
+  stress; `advanceTownHealthOffline` caps at `OFFLINE_HEALTH_MAX_DAYS = 3`
+  whole days (existing illness clears on resume day if `endDay` passed with
+  +8 health/+25 immunity, else loses `min(10, daysApplied*severity*2)` health,
+  treated ceil-half, floored at 1; healthy gain `daysApplied*2` health max 100;
+  no new illness, deaths, stats, events or memories);
+  `advanceTownSecurityOffline` caps at `OFFLINE_SECURITY_MAX_DAYS = 3` days
+  (pending incident finalizes abstractly with no loss/injury, simplified daily
+  rolls update only `lastIncident`/level/cooldown/patrol bookkeeping; no stats,
+  events, memories, wallet/money movement or injuries). A zero-length offline
+  advance is a no-op for these paths. These offline paths emit no events and do
+  not modify `TownStats` or replay population/lifecycle events; offline tests
+  keep resident wallets and `TownStats` byte-identical. A capped jump of days
+  is O(residents+animals+forage pools+33 interiors+bond edges), no unbounded
+  loops; deterministic and safe after extreme jumps. Full online-vs-offline
+  parity is not expected because biology is paused by design and social/economy/
+  housing/interaction/hazard/health/security aging are simplified closed forms.
 - Snapshot size for the default 128×128 world (measured; timings/sizes vary
   with state): pre-1.6 baseline ~205.6 KB fresh (160 founder animals), ~256.8 KB
   after 5 days (207 animals), ~223.9 KB after 30 days (173 animals); after
@@ -3397,19 +4008,26 @@ still pause actions; after they finish the directive continues until expiry.
   **419,304 B (~409 KiB) after 5 days** and **519,253 B (~507 KiB) after 30
   days** (+366 B each vs 2.2; observer profile/quests only, bonds lazy-created
   so no bond growth in the passive lab; small 30-day 8-resident lab 89,815 B).
+  After 2.4 hazards/health/security: **425,201 B (~415 KiB) after 5 days**
+  (263 entities: 50 residents, 211 animals, world + visitor) and **525,162 B
+  (~513 KiB) after 30 days** (245 entities: 65 residents, 178 animals, world +
+  visitor) — +~5.9 KB each vs 2.3 (3 world singletons + per-resident
+  `ResidentHealth` + 10 stats counters); 32-day 16-resident lab <350,000 B.
   Growth is bounded (`TownCrops` 16 plots,
-  sparse `TownEconomy` stocks/pantries/accounts/prices, `ResidentEconomy` per
-  resident, compact `TownInteriors` for 33 buildings ~3–4 KB, static rooms in
+  sparse `TownEconomy` stocks/pantries/accounts/prices, `ResidentEconomy`/
+  `ResidentHealth` per resident, compact `TownInteriors` for 33 buildings ~3–4
+  KB, fixed-size `TownHazards`/`TownHealth`/`TownSecurity`, static rooms in
   content not snapshots; no arrays grow with time). The bounded memory/
   relationship/skill/interaction caps (24 memories, 24 edges, 8 visitor bonds
   per resident, 24 inventory units, ≤3 quests; skill levels 0..100) keep
   snapshot growth sub-linear in days; plain JSON persistence/fail-fast
   validation rules are unchanged. First full `state` frame was ~294 KB before
   1.6, ~310,026 B after 1.6, ~354,983 B with 2.1 economy/crops, 375,192 B with
-  2.2 interiors/housing, and measures **378,572 B** with 2.3 interaction
-  components + content metadata (perf-test ceiling 380,000 B; ~1.4 KB
-  headroom); map payload ~51.9 KB and content payload **58,411 B** (55,402 B
-  in 2.2; ~40 KB before 2.2; pre-1.7 ~33,815 chars + 2.1 economy metadata).
+  2.2 interiors/housing, 378,572 B with 2.3 interaction, and measures
+  **387,171 B** with 2.4 hazards/health/security components + content metadata
+  (perf-test ceiling 395,000 B; ~7.8 KB headroom); map payload ~51.9 KB and
+  content payload **61,674 B** (58,411 B in 2.3; 55,402 B in 2.2; ~40 KB before
+  2.2; pre-1.7 ~33,815 chars + 2.1 economy metadata).
 
 ## Performance reference
 
@@ -3420,8 +4038,10 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 
 | Scenario | Ticks | Lab ms/tick | Connected bench ms/tick | Entities | Snapshot bytes |
 |---|---|---|---|---|---|
-| default 50 residents + 211 animals, 5-day lab (2.3 current: + interaction, passive observer) | 12000 | **~2.09** (2.085) | — | 263 | **419,304 B** (~409 KiB) |
-| default 67 residents + 173 animals, 30-day lab (2.3 current: + interaction, passive observer) | 72000 | **~2.93** (2.93) | — | 242 | **519,253 B** (~507 KiB) |
+| default 50 residents + 211 animals, 5-day lab (2.4 current: + hazards/health/security, passive observer) | 12000 | **2.347** | — | 263 | **425,201 B** (~415 KiB) |
+| default 65 residents + 178 animals, 30-day lab (2.4 current: + hazards/health/security, passive observer) | 72000 | **2.72** | — | 245 | **525,162 B** (~513 KiB) |
+| default 50 residents + 211 animals, 5-day lab (2.3 previous: + interaction, passive observer) | 12000 | 2.085 | — | 263 | 419,304 B (~409 KiB) |
+| default 67 residents + 173 animals, 30-day lab (2.3 previous: + interaction, passive observer) | 72000 | 2.93 | — | 242 | 519,253 B (~507 KiB) |
 | small 8-resident 30-day lab (2.3 interaction test) | 72000 | ~0.27 | — | 19 | **89,815 B** |
 | default 50 residents + 211 animals, 5-day lab (2.2 baseline: + interiors/housing) | 12000 | 2.063 | — | 263 | 418,938 B (~409 KiB) |
 | default 67 residents + 173 animals, 30-day lab (2.2 baseline: + interiors/housing) | 72000 | 2.301 | — | 242 | 518,887 B (~507 KiB) |
@@ -3436,35 +4056,38 @@ connected `viewRadius=192` client and snapshot serialization after the loop):
 | 50 residents only connected bench (pre-1.6 baseline) | 2400 | — | ~0.50 | 52 | ~47.2 KB |
 | 200 residents max connected bench (pre-1.6 baseline) | 60 | — | ~1.17 | 202 | ~186.3 KB |
 
-Lab ms/tick is ~2.09–2.93 ms/tick at the default 50 residents + growing
-~160-212 animals (2.3 30-day run 2.93 ms/tick, 5-day 2.085 ms/tick; within the
-<3.5 ms/tick target; 1.7 30-day run ~164 s wall time on this machine); the
-connected bench is higher because it serializes AOI state deltas to a live
-client each tick (connected rows above were measured before 1.6/1.7/2.1/2.2/2.3
-and will be higher now). Pre-1.6 fresh snapshot ~205.6 KB; after 1.7 5-day/
-30-day snapshots were ~398 KB / ~504 KB; with 2.1 economy 416,784 B /
-526,593 B; with 2.2 interiors/housing 418,938 B / 518,887 B; with 2.3 visitor
-interaction **419,304 B / 519,253 B** (+366 B for the observer's profile/
-quests; bounded by compact 16-plot crops, sparse stocks/pantries, per-resident
-`ResidentEconomy`, compact 33-interior `TownInteriors`, capped inventory/bonds/
-quests; small 30-day 8-resident lab 0.27 ms/tick, 89,815 B, 19 entities).
-First full `state`
-message was ~310,026 B after 1.6, ~354,983 B with 2.1 economy/crops,
-375,192 B with 2.2 interiors/housing, and **378,572 B** with 2.3 interaction
-components + content metadata
-(perf-test ceiling 380,000 B, ~1.4 KB headroom; map payload ~51.9 KB, content
-payload 58,411 B from ~33,815 chars pre-1.7 + economy + interiors +
-interaction metadata, entities the rest).
-Economy/interiors/interaction per-tick overhead is small: per-tick work accrual
-batches persisted writes every 20 ticks, meal/shopping/interaction actions are
-command/event-driven (no per-tick interaction system), daily
-settlement and the housing pass run once per 2400 ticks, and interior comfort/
-occupancy lookups are O(1)/small per resident. Town tests: `tests/town/`
-**15 files / 141 tests** (14 previous files / 124 tests + `interaction.test.ts`
-17 tests); with `tests/town-sim.test.ts` (7 tests) **16 files / 148 tests**;
-the `tests/town` path filter also matches `tests/town-autopilot.test.ts` (10
-tests) → **17 files / 158 tests** (`pnpm exec vitest run tests/town
-tests/town-sim.test.ts` reports 17/158; full suite 86 files / 865 tests).
+Lab ms/tick is ~2.35–2.72 ms/tick at the default 50 founders + growing
+~160-212 animals (2.4 5-day run 2.347 ms/tick, 30-day 2.72 ms/tick; within the
+<3.5 ms/tick target; pre-optimization 2.4 30-day was 3.114 before moving lazy
+`ResidentHealth` creation to the 20-tick clinic cadence; 1.7 30-day run ~164 s
+wall time on this machine); the connected bench is higher because it serializes
+AOI state deltas to a live client each tick (connected rows above were measured
+before 1.6/1.7/2.1/2.2/2.3/2.4 and will be higher now). Pre-1.6 fresh snapshot
+~205.6 KB; after 1.7 5-day/30-day snapshots were ~398 KB / ~504 KB; with 2.1
+economy 416,784 B / 526,593 B; with 2.2 interiors/housing 418,938 B / 518,887 B;
+with 2.3 visitor interaction 419,304 B / 519,253 B; with 2.4
+hazards/health/security **425,201 B / 525,162 B** (+~5.9 KB each; bounded by
+compact 16-plot crops, sparse stocks/pantries, per-resident `ResidentEconomy`/
+`ResidentHealth`, compact 33-interior `TownInteriors`, fixed 2.4 world
+singletons, capped inventory/bonds/quests; small 30-day 8-resident lab 0.27
+ms/tick, 89,815 B, 19 entities; 32-day 16-resident lab under 350,000 B and
+<10 ms/tick). First full `state` message was ~310,026 B after 1.6, ~354,983 B
+with 2.1 economy/crops, 375,192 B with 2.2 interiors/housing, 378,572 B with
+2.3 interaction, and **387,171 B** with 2.4 hazards/health/security components
++ content metadata (perf-test ceiling 395,000 B, ~7.8 KB headroom; map payload
+~51.9 KB, content payload 61,674 B from ~33,815 chars pre-1.7 + economy +
+interiors + interaction + 2.4 metadata, entities the rest).
+Economy/interiors/interaction/2.4 per-tick overhead is small: per-tick work
+accrual batches persisted writes every 20 ticks, clinic checks run every 20
+ticks, meal/shopping/interaction actions are command/event-driven (no per-tick
+interaction system), daily settlement, hazard/health/security daily passes and
+the housing pass run once per 2400 ticks, and interior comfort/occupancy/
+temperature lookups are O(1)/small per resident. Town tests: `tests/town/`
+**16 files / 158 tests** (15 files / 141 before + `hazards-health-security.test.ts`
+17 tests); adding `tests/town-sim.test.ts` (7 tests) gives **17 files / 165
+tests**, and the `tests/town` path filter also matches
+`tests/town-autopilot.test.ts` (10 tests) → **18 files / 175 tests** (full
+suite 87 files / 882 tests).
 Timings vary by machine/load; all bounds are deliberately generous.
 
 ## Client contract (for the future town web dashboard)
@@ -3517,6 +4140,11 @@ receive them again). Recommended rendering/state use:
     `TownInteriors {lastDailyDay, buildings: Record<buildingId, {cleanliness,
     condition, comfort, tier, furniture?: {beds, tables, decor},
     lastUpgradeDay?, lastCleanDay?, lastRepairDay?}>}` (2.2 world singleton),
+    `TownHazards {season, year, dayOfSeason, temperature, temperatureBand,
+    activeHazard: {kind, severity, startDay, endDay}|null, lastHazardDay,
+    lastHazardEndDay, lastDailyDay}`, `TownHealth {lastDailyDay, lastOnsetDay}`,
+    `TownSecurity {lastDailyDay, securityLevel, activeIncident, lastIncident,
+    lastIncidentDay, cooldownUntilDay, patrols}` (2.4 world singletons),
     `TownStats {residents, wildlife, domestic, hunts, socialEncounters, meals,
     births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration,
     residentBirths, residentDeaths, residentOldAgeDeaths, marriages,
@@ -3528,11 +4156,15 @@ receive them again). Recommended rendering/state use:
     tradeImports, tradeExports, interiorVisits, homeUpgrades, furnitureBought,
     homeCleanings, homeRepairs, visitorTalks, visitorTrades, visitorGifts,
     visitorQuestsAccepted, visitorQuestsCompleted, visitorCoinsSpent,
-    visitorCoinsEarned}` (resident* fields are additive human counters;
+    visitorCoinsEarned, hazards, hazardDays, illnesses, recoveries,
+    illnessDeaths, clinicVisits, incidents, incidentsResolved,
+    incidentsPrevented, patrols}` (resident* fields are additive human counters;
     the first seven after `residentMaxGeneration` are additive society counters;
     the 15 after those are additive economy counters; the next 5 are additive
-    2.2 interiors/housing counters; the final 7 are additive 2.3 visitor
-    interaction counters; treat missing counters as 0 on legacy servers),
+    2.2 interiors/housing counters; the next 7 are additive 2.3 visitor
+    interaction counters; the final 10 are additive 2.4 hazards/health/security
+    counters; `residentDeaths = residentOldAgeDeaths + illnessDeaths`; treat
+    missing counters as 0 on legacy servers),
     `TownAIStats {enabled, assigned, requests, ok, invalid, errors, fallbacks,
     avgLatencyMs}`.
   - `kind === "resident"`: position `transform {x,y}`; `ResidentInfo` (id,
@@ -3569,13 +4201,19 @@ receive them again). Recommended rendering/state use:
     `ResidentRelationships` (`{edges: [{id, familiarity, trust, affection,
     conflict, lastContactDay}], lastDecayDay}`, ≤24 directed edges) and
     `ResidentSkills` (`{levels, progress}` keyed by 12 skill ids; levels 0..100,
-    progress 0..99 hundredths; missing key = 0) and `ResidentEconomy` (`{wallet,
-    workTicksToday, totalEarned, totalSpent}`; integer coins, wallet >= 0), plus
+    progress 0..99 hundredths; missing key = 0), `ResidentEconomy` (`{wallet,
+    workTicksToday, totalEarned, totalSpent}`; integer coins, wallet >= 0) and
+    `ResidentHealth` (`{health 1..100, immunity 0..100, illness: {kind,
+    severity, startDay, symptomDay, endDay, treated, treatmentDay}|null,
+    lastCheckDay, lastClinicDay}`; 2.4 replicated/persisted), plus
     optional lazy `ResidentVisitorBonds` (`{edges: [{visitorKey, familiarity,
     trust, affection, gifts, talkCount, lastTick}], lastDecayDay}`, ≤8 directed
     resident→visitor edges; absent until first interaction with that resident)
     are also replicated/persisted plain JSON (current dashboard renders the
-    society sections below; economy UI contract is in the next subsection).
+    society sections below; economy UI contract is in the next subsection;
+    2.4 environment/health/security UI is pending — server contract in
+    "Seasons, hazards, health & security" above and
+    [docs/town-hazards.md](town-hazards.md) §10).
   - animal entities (any other spatial kind): `AnimalInfo {species, wild,
     homeId, ownerResidentId}`, `AnimalState {behavior}`,
     `AnimalPreferences` (favoriteBiome, favoriteRest, favoritePrey,
@@ -3616,7 +4254,7 @@ receive them again). Recommended rendering/state use:
     `motherName`, `fatherId`, `fatherName`, `sex`, `generation`, `homeId`,
     `birthTick`, `twins`;
   - `resident-died` (cooldown 10): `residentId`, `residentName`,
-    `cause: "old_age"`, `ageDays`, `generation`, `homeId`, `sex`;
+    `cause: "old_age"|"illness"`, `ageDays`, `generation`, `homeId`, `sex`;
   - `marriage` (cooldown 10): `residentId`, `residentName`, `spouseId`,
     `spouseName`, `homeId`, `marriageTick`;
   - `resident-aged` (cooldown 40): `residentId`, `residentName`, `fromStage`,
@@ -3646,6 +4284,16 @@ receive them again). Recommended rendering/state use:
     reason codes in Events table and [docs/town-interaction.md](town-interaction.md).
     A successful `enter` may emit `interior` then one or more scoped `quest`
     progress events.
+  - 2.4 hazard/health/security events: global `town-season` (`season, year,
+    day, dayOfSeason`) and `town-hazard` (`action: "start"|"end", kind, label,
+    severity, startDay, endDay, day?`); `town-event` kinds `hazard` (`action,
+    hazard, severity, startDay, endDay, day?`), `illness` (`day, newOnsets,
+    recoveries, deaths, kinds`), `clinic` (`day, treated, fee, doctorId`),
+    `security` (`day, incidentId, incident, placeId, severity, status:
+    "pending", victimId, otherId`), `incident` (`day, incidentId, incident,
+    placeId, severity, status, responderId, victimId, otherId, lossCoins,
+    injuryHealthLoss`); `shelter` payload optional `hazard`. Payloads/cooldowns
+    in Events table and [docs/town-hazards.md](town-hazards.md) §8.
   `chat` for messages; `map`/`content` for static setup. `content` additionally
   exposes `animalGeneLoci` (id/label/zh/effect), `residentGeneLoci`,
   `forageBiomes`, `skills` (`{id, label, zh}`), `memoryKinds`,
@@ -3661,7 +4309,9 @@ receive them again). Recommended rendering/state use:
   `inventoryMaxUnits`, `inventoryMaxStack`, `bondMaxEdges`, `talkRadius`,
   `tradeDoorRadius`, `maxTradeQty`, `questMaxActive`, `questOfferCount`,
   `questAcceptRadius`, `questTurninRadius`, `topics`, `venues`,
-  `questTemplates`), and `commands` catalog (`enter`/`exit`/`move`/`quest`/
+  `questTemplates`), 2.4 seasons/hazards/health/security metadata: `seasons`,
+  `calendar`, `hazards`, `temperatureBands`, `illnesses`, `incidents`, `health`,
+  `security`, and `commands` catalog (`enter`/`exit`/`move`/`quest`/
   `say`/`talk`/`trade`).
 - **Commands**: send `command` `move {dx,dy}` each tick/change to walk (visitor
   entity walks with collision, speed 0.7 tiles/tick); `say {text}` to chat;
@@ -3681,13 +4331,17 @@ receive them again). Recommended rendering/state use:
   `AnimalLifecycle`, `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
   `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`,
   `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`,
+  `ResidentHealth`, `TownHazards`, `TownHealth`, `TownSecurity`,
   `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`,
   `TownDemography`, `TownForage`,
-  new `TownStats` fields (resident*, society, economy, interiors/housing and
-  visitor interaction counters), content gene/skill/economy/interiors/
-  interaction metadata (`skills`, `memoryKinds`, `relationshipKinds`,
+  new `TownStats` fields (resident*, society, economy, interiors/housing,
+  visitor interaction and hazards/health/security counters), content gene/
+  skill/economy/interiors/interaction/seasons-hazards-health-security metadata
+  (`skills`, `memoryKinds`, `relationshipKinds`,
   `roles[].primarySkill`, `goods`, `crops`, `privateWorkplaces`, `recipes`,
-  `interiors`, `interiorLayouts`, `housing`, `interaction`),
+  `interiors`, `interiorLayouts`, `housing`, `interaction`, `seasons`,
+  `calendar`, `hazards`, `temperatureBands`, `illnesses`, `incidents`,
+  `health`, `security`),
   `enter`/`exit`/`talk`/`trade`/`quest` commands, and emit `restock` instead of
   `birth`/`death`; clients should render absent genome/lifecycle/forage/society/
   memory/economy/interiors/interaction panels conditionally, hide life-stage
@@ -3698,13 +4352,19 @@ receive them again). Recommended rendering/state use:
   interiors components/content/commands are absent, hide visitor interaction
   HUD/dialogue/trade/quest panels when `VisitorProfile`/`VisitorQuests`/
   `content.interaction` or `talk`/`trade`/`quest` metadata are absent (and
-  ignore unknown `dialogue`/`trade`/`quest` events safely), treat missing stats
+  ignore unknown `dialogue`/`trade`/`quest` events safely), hide 2.4 season/
+  hazard/health/security HUD/panels when `TownHazards`/`ResidentHealth`/
+  `TownSecurity` or `content.seasons`/`hazards`/`illnesses`/`incidents`/
+  `health`/`security` are absent, treat missing stats
   counters as 0 when doing arithmetic (the dashboard displays placeholders `—`
   for absent fields), and handle both `restock` (legacy) and
-  `birth`/`death`/`relationship`/economy/housing/interaction (current) event
-  kinds gracefully. Unknown future `town-event` kinds must still fall back to
-  their `text` payload. See [docs/town-interaction.md](town-interaction.md) §10
-  for the full 2.3 interaction panel/flow/fallback contract.
+  `birth`/`death`/`relationship`/economy/housing/interaction/2.4
+  (`town-season`/`town-hazard`/`town-event.{hazard,illness,clinic,security,
+  incident}`) event kinds gracefully. Unknown future `town-event` kinds must
+  still fall back to their `text` payload. See
+  [docs/town-interaction.md](town-interaction.md) §10 for the full 2.3
+  interaction panel/flow/fallback contract and
+  [docs/town-hazards.md](town-hazards.md) §10 for the 2.4 client contract.
 
 ### Economy — client contract and dashboard UI
 
@@ -3914,6 +4574,14 @@ strip shows live counts for all 11 species.
 > 4.1 UI lane and are not described in this doc version. Server contract:
 > "Visitor interaction" and "Client contract" above; panel/flow/fallback notes:
 > [docs/town-interaction.md](town-interaction.md) §10.
+>
+> 2.4 note: the seasons/hazards/health/security backend (`TownHazards`,
+> `ResidentHealth`, `TownHealth`, `TownSecurity`, `town-season`/`town-hazard`/
+> `town-event.{hazard,illness,clinic,security,incident}`, 10 `TownStats`
+> counters, content metadata) is implemented; the dashboard/observer 2.4 UI is
+> being implemented in parallel lanes and is not described in this doc version.
+> Server contract: "Seasons, hazards, health & security" and "Client contract"
+> above; deep-dive: [docs/town-hazards.md](town-hazards.md) §10.
 
 - **Map & controls**: 128×128 rich map with all 17 tile codes (procedural detail
   glyphs, boardwalks beside water/wetland), 17 named region overlays/labels, 33
@@ -4088,8 +4756,13 @@ time band for phase/weather; and stats sections for species chips, generation
 histogram, age classes, brain/activity counts, phenotype means, needs/emotions/
 temperament averages and all nine forage biome pools. Trace samples also carry
 additive `economy.accounts.visitors` and `interaction` summary fields (visitor
-count/wallets/inventory units/bonds/active quests/offers); old observers ignore
-them safely. Town traces contain no animal/visitor coordinates (only aggregate
+count/wallets/inventory units/bonds/active quests/offers), and 2.4 adds
+top-level `season, year, dayOfSeason, temperature, temperatureBand, hazard,
+healthAvg, sickCount, securityLevel, activeIncidentKind` plus cloned
+`environment`/`health`/`security` summaries and resident `health, immunity,
+illnessKind, illnessSeverity, illnessTreated, symptomatic`; old observers
+ignore them safely (observer/dashboard 2.4 UI is being implemented in
+parallel lanes). Town traces contain no animal/visitor coordinates (only aggregate
 animal stats), so the observer does not fabricate animal markers; playback
 controls, timeline scrub, speed, chart hover/click, keyboard shortcuts
 (space/←/→), zoom/pan, and `?follow=1` live tail work the same as for Survival
@@ -4098,13 +4771,12 @@ traces. Survival trace rendering is unchanged. Example screenshot:
 
 ## Tests (`tests/town/`)
 
-Town test suites: `tests/town/` has **15 files / 141 tests** (14 previous
-files / 124 tests + `interaction.test.ts` 17 tests); with
-`tests/town-sim.test.ts` (7 tests) that is **16 files / 148 tests**. The
+Town test suites: `tests/town/` has **16 files / 158 tests** (15 previous
+files / 141 tests + `hazards-health-security.test.ts` 17 tests); adding
+`tests/town-sim.test.ts` (7 tests) gives **17 files / 165 tests**, and the
 `tests/town` path filter also matches `tests/town-autopilot.test.ts` (10
-tests), so `pnpm exec vitest run tests/town tests/town-sim.test.ts` reports
-**17 files / 158 tests** (`vitest list` counts at this commit; full suite
-86 files / 865 tests). Counts below are per-file; keep tests deterministic and
+tests) → **18 files / 175 tests** (`vitest list` counts at HEAD; full suite
+87 files / 882 tests). Counts below are per-file; keep tests deterministic and
 fast.
 
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
@@ -4242,10 +4914,24 @@ fast.
   trait/preferences/friend/emotion/need-decay influence and persistence;
   evolution content/replication join payloads; byte-identical fresh snapshots.
 - `perf.test.ts` — 1000-tick default world run with error-free logs, full state
-  (`<380_000` bytes after lifecycle/family/economy/interiors/interaction
-  components + content metadata; measured 378,572 B in 2.3, ~1.4 KB headroom)
-  and snapshot (`<400_000` bytes)
+  (`<395_000` bytes after lifecycle/family/economy/interiors/interaction plus
+  2.4 hazards/health/security components + content metadata; measured
+  387,171 B, ~7.8 KB headroom) and snapshot (`<400_000` bytes)
   size bounds, 200-resident max config sanity.
+- `hazards-health-security.test.ts` (17 tests) — season/calendar cycle and
+  day-1 weather stability; hazard schedule/grace/cooldown/window plus day-8
+  flood crop/forage/market stress/temp band/live snapshot restore/expiry; pure
+  hazard damage determinism and money conservation; heatwave shelter behavior;
+  illness recovery/immunity/memory/stats; severe untreated illness death with
+  conserved estate and staffed roles; clinic fee/treated/care/capacity/
+  conservation; household contact transmission/bounded onsets; symptomatic
+  rest/clinic behavior; guard coverage prevention and resolution emotion/
+  relationship/memory effects; unresolved theft external-counterparty loss and
+  `moneySupply` refresh; conservative offline hazards/health/security; AI
+  observation fields; content payload metadata; deterministic forced
+  hazard/illness/incident runs; 32-day small-town lab (16 residents, seasons/
+  hazards/illnesses/recoveries/incidents/invariants/needs/emotions/snapshot
+  bounds).
 - `wellbeing.test.ts` — 7-day scaled regression (24 residents, no animals, Mon-Sun
   incl. weekend and rainy days): social/hygiene stay healthy, hunger/thirst/
   energy vary without saturating, rainy-day shelter venues (adults at
@@ -4268,15 +4954,17 @@ fast.
   (`biomeLabels`, new biomes) and AI observation/prompt checks.
 - `tests/town-sim.test.ts` (outside `tests/town/`, 7 tests) — CLI arg parsing/
   defaults/validation/usage/runner options; deterministic 1-day simulation with
-  `residentLifecycle`/`society`/`economy` summaries, trace meta/sample schema
-  (including resident/society/lifecycle fields, `economy` summary, per-resident
-  `wallet`), invariant counters/formatting (incl. `invalidEconomy`/
-  `invalidCrops`) and formatted day-line/summary output; zero-animal and
+  `residentLifecycle`/`society`/`economy` plus 2.4 `environment`/`health`/
+  `security` summaries, trace meta/sample schema
+  (including resident/society/lifecycle/health fields, `economy` summary,
+  per-resident `wallet`), invariant counters/formatting (incl.
+  `invalidEconomy`/`invalidCrops` and 2.4 `invalidHazards`/`invalidHealth`/
+  `invalidSecurity`) and formatted day-line/summary output; zero-animal and
   non-dividing `sampleEvery` final-sample edge cases.
 - `tests/town-autopilot.test.ts` (outside `tests/town/`, 10 tests) — town
   autopilot map/content parsing, navigation/regions/targets, bounded chat,
   CLI args/exit codes and live join/move/chat smoke; included by the
-  `tests/town` path filter (hence the 17 files / 158 tests count above).
+  `tests/town` path filter (part of the 18 files / 175 tests count above).
 
 ## Limitations & future work
 
@@ -4294,8 +4982,8 @@ fast.
   repairs are household-paid (3 coins) to carpentry/treasury and public repairs
   are treasury-funded (2 coins) only when staffed; home ownership is household
   membership by `homeId` (state persists across inheritance; no deeds). Clinic
-  supports recovery only via rest/sleep energy bonus (no illness/health system
-  yet, 2.4); school desks/shop counters are informational service loads (not
+  supports recovery via rest/sleep energy bonus and 2.4 illness treatment; school
+  desks/shop counters are informational service loads (not
   blocking); only tavern seats and bakery counters gate meals. Offline housing
   is a closed-form 7-day cap with no household purchases/wallet-paid upgrades
   and at most one treasury-funded overcrowded-home upgrade per advance, no
@@ -4304,10 +4992,10 @@ fast.
   contention some upgrades may only be visible in stats/components. AI
   observations include compact summaries only; legacy worlds lacking
   `TownInteriors` get a lazily created fallback (first-tick lifecycle uses the
-  8-capacity fallback). 2.2 content grew ~15 KB; 2.3 adds ~3 KB (content
-  58,411 B), first full state 378,572 B is under the 380,000 B perf ceiling
-  with only ~1.4 KB headroom (revisit the ceiling/trim labels before adding
-  more content metadata).
+  8-capacity fallback). 2.2 content grew ~15 KB; 2.3 adds ~3 KB (58,411 B);
+  2.4 adds ~3.3 KB (61,674 B), first full state 387,171 B is under the 395,000
+  B perf ceiling with ~7.8 KB headroom (revisit the ceiling/trim labels before
+  adding more content metadata).
 - **Visitor interaction (2.3) limitations** (see
   [docs/town-interaction.md](town-interaction.md) §11): dialogue is
   deterministic templated Chinese from live resident state (7 fixed topics,
@@ -4338,15 +5026,34 @@ fast.
   external-counterparty grant (`externalBalance` may go negative); visitor
   entities are never deleted so profiles persist across disconnects. The 2.3
   dashboard interaction panels remain pending the 4.1 UI lane.
-- No resident health/illness, non-old-age death (only old age is implemented),
-  individual carried resident inventory/item quality, full four-season weather
-  or predator attacks on residents; dogs follow owners but do not herd or
-  defend; chickens flee foxes/people with a small base radius but have no
-  dedicated coop entity. Money, shopping, crop growth, livestock produce and
-  workplace production are implemented by the 2.1 economy (see its limitations
-  below). Visitor interaction (2.3) adds the visitor-only inventory/gifts/
-  conserved venue trade and quest rewards; residents still have no carried
-  inventory.
+- **Seasons, hazards, health & security (2.4) limitations** (see
+  [docs/town-hazards.md](town-hazards.md) §13): temperature and hazards are
+  town-wide bands (not per-tile weather, microclimate or building physics); no
+  snow weather kind or precipitation simulation; 4 hazard kinds with severity
+  1–3/1–3 day windows; crop stress clamps at `CROP_HEALTH_FLOOR = 30` (no crop
+  destruction); market spoilage affects only perishable stock (no coin
+  movement). Offline hazards sync/expire only and start no new hazards or apply
+  crop/forage/market stress. Illness is one active episode per resident;
+  contagion is a daily probabilistic hash model across household/workplace/
+  shared-indoor contacts (not individual pathogens or continuous exposure, no
+  masks/ventilation); clinic treatment is capacity-limited to 3/day, requires
+  a living doctor, uses a fixed 2-coin conserved fee or free civic care, and has
+  no medicine good, clothing inventory or individual insulation; injury from
+  accidents is direct `ResidentHealth` health loss (not full `injury` illness
+  episode). Security incidents are abstract town events (no physical culprit/
+  movement/jail); only unresolved theft moves money (to the external
+  counterparty, conserved); offline security is bookkeeping-only with no money/
+  injury movement. Minor health loss from accidents is not rolled into illness
+  onset/healthcare systems beyond direct health decrement. 2.4 dashboard and
+  observer UI are being implemented in parallel lanes.
+- Remaining general gaps: individual carried resident inventory/item quality,
+  predator attacks on residents beyond abstract `predator_sighting` incidents;
+  dogs follow owners but do not herd or defend; chickens flee foxes/people with
+  a small base radius but have no dedicated coop entity. Money, shopping, crop
+  growth, livestock produce and workplace production are implemented by the 2.1
+  economy (see its limitations below). Visitor interaction (2.3) adds the
+  visitor-only inventory/gifts/conserved venue trade and quest rewards;
+  residents still have no carried inventory.
 - Preferences/emotions are deterministic appraisal approximations: favorites
   enter weighted choice/scoring rather than hard constraints; urgent
   needs/weather safety override them. Animals now have a satiety/vitals meter
@@ -4360,8 +5067,9 @@ fast.
   bounded episodic memory, directed relationship edges and skill growth with
   behavior/AI effects. See the dedicated limitations below.
 - **Human lifecycle limitations**: couples are opposite-sex only (no
-  configurable pairing switch); no divorce, illness, starvation/maternal
-  mortality, stillbirth or fertility treatment — death is old age only
+  configurable pairing switch); no divorce, illness during pregnancy (2.4
+  resident illness can kill), starvation/maternal mortality, stillbirth or
+  fertility treatment — death causes are old age and severe untreated illness
   (widowed residents may remarry through the same courtship logic); wealth
   moves only through conserved birth gifts, daily allowances and estate
   inheritance (spouse → children → treasury; no wills/dowries/deeds) — no
@@ -4402,10 +5110,13 @@ fast.
   stats default to zero); the memory/relationship/skill and economy UI render
   in the dashboard (see above), while the 2.2 interiors/housing UI and 2.3
   interaction UI are being implemented in parallel dashboard lanes (server
-  contracts above; 2.3 UI is roadmap 4.1).
+  contracts above; 2.3 UI is roadmap 4.1; 2.4 UI is being implemented in
+  parallel dashboard/observer lanes).
 - **Economy limitations**: shared household pantry keyed by `homeId` (no
-  individual resident carried food inventory, spoilage, quality or theft;
-  wallets are individual and only move via transfers/gifts/allowances/estates);
+  individual resident carried food inventory, household pantry spoilage,
+  quality or theft; 2.4 adds perishable market stock spoilage and unresolved
+  security theft losses; wallets are individual and only move via transfers/
+  gifts/allowances/estates/clinic fees/unresolved theft);
   one town-wide reference price per good with a +1 shop markup, bounded ±1/day —
   no per-venue auctions, haggling, commission or debt/credit/interest or
   supply-chain routing (visitor trade uses the same wholesale/retail formulas
@@ -4423,8 +5134,9 @@ fast.
   benefits/dividends are accounted in the ledger/accounts and `moneySupply`
   always conserves exactly); offline economy is capped at 3 whole days of
   simplified crops/production/pantry consumption with wages/taxes/prices/
-  trade/events/`TownStats` frozen; crop "seasons" are the 8-day yield/growth
-  factor only (real seasonal weather/hazards remain 2.4); recipes are fixed
+  trade/events/`TownStats` frozen; crop seasons are the 4-season growth/yield
+  factor with 2.4 hazard stress/market spoilage applied by `hazardsSystem`
+  (no crop destruction); recipes are fixed
   code-first data with batch caps (14) and stock caps, no production quality
   tiers.
 - Residents/animals do not collide with each other (they may overlap at doors
@@ -4459,7 +5171,11 @@ fast.
   overcrowded-home upgrade (no wallets/events/`TownStats`, `lastDailyDay`
   aligned); interaction offline preserves visitor profiles/quests untouched and
   decays resident→visitor bonds by elapsed days capped at 14 (no
-  events/`TownStats`). Full online-vs-offline parity is not expected. Snapshot
+  events/`TownStats`); 2.4 hazards offline sync/expire cleared windows only (no
+  new hazards/stress), health offline is capped at 3 days with recovery/
+  limited drain and no deaths/new onsets/stats/events, and security offline is
+  capped at 3 days of abstract finalization/rolls with no money/injury
+  movement/stats/events. Full online-vs-offline parity is not expected. Snapshot
   portability
   requires the same seed/count/mutationRate/human configuration.
 - Map layout is an authored 128×128 plan with named regions; only terrain
@@ -4469,10 +5185,12 @@ fast.
   full state was ~294 KB before 1.6 and ~310,026 B after 1.6; with 2.1
   economy/crops components + content metadata it is ~354,983 B; with 2.2
   interiors/housing components + content metadata it is 375,192 B; with 2.3
-  interaction components + content metadata it is 378,572 B (perf-test ceiling
-  380,000 B, content 58,411 B); snapshots measured 5-day 397,817 B /
-  30-day 504,405 B after 1.7, 416,784 B / 526,593 B after 2.1, 418,938 B /
-  518,887 B after 2.2, and 419,304 B / 519,253 B after 2.3 (pre-1.6 fresh
+  interaction components + content metadata it is 378,572 B; with 2.4
+  hazards/health/security components + content metadata it is 387,171 B
+  (perf-test ceiling 395,000 B, content 61,674 B); snapshots measured 5-day
+  397,817 B / 30-day 504,405 B after 1.7, 416,784 B / 526,593 B after 2.1,
+  418,938 B / 518,887 B after 2.2, 419,304 B / 519,253 B after 2.3, and
+  425,201 B / 525,162 B after 2.4 (pre-1.6 fresh
   ~205.6 KB); no RLE is used. Region
   metadata rectangles are coarse bounding boxes (not per-tile masks) and can
   intentionally overlap for nested sub-regions; the Orchard/Hilltop/East Meadow
@@ -4485,23 +5203,23 @@ fast.
 - The headless town lab lives in `scripts/town-sim.ts` (see Headless
   simulation lab below); the web dashboard lives in `clients/town/index.html`
   and the observer (`clients/observer/index.html`) replays or live-follows town
-  traces; `createTownGame`, planners, map payloads, systems, economy/interaction
-  helpers and AI service are exported for them.
-- **Remaining roadmap (Phase 2, 2.4+)**: 2.1 economy, 2.2 interiors & housing
-  and the 2.3 visitor interaction backend are implemented; remaining items are
-  **2.4 Seasons, weather extremes & hazards** (four seasons, storms/drought/
-  heat/cold, disease/health/clinic, security incidents, crop/forage coupling),
-  **2.5 Deeper LLM integration** (runtime provider/model/resident switching,
-  richer memory/relationship/economy/interiors observations, multi-step goals,
-  budget/rate limits) and **4.1 Town dashboard visitor interaction UI**
-  (dialogue/trade/gift/quest panels + visitor HUD; backend commands/components/
-  events/content metadata are complete; see
-  [docs/town-interaction.md](town-interaction.md) §10). Optional follow-ups:
-  room-level movement, invited home visits/ownership deeds, health/illness
-  clinic mechanics, more public service gating; visitor needs/consumption/
-  crafting, AI observation visitor block, haggling/reputation discounts,
-  shopkeeper presence, online bond decay, quest item rewards, and client
-  interaction panels.
+  traces; `createTownGame`, planners, map payloads, systems, economy/interaction/
+  hazards/health/security helpers and AI service are exported for them.
+- **Remaining roadmap (Phase 2, 2.5+)**: 2.1 economy, 2.2 interiors & housing,
+  the 2.3 visitor interaction backend and **2.4 Seasons, weather extremes &
+  hazards** (four seasons, extreme-weather hazards, disease/health/clinic,
+  security incidents, crop/forage coupling) are implemented; remaining items
+  are **2.5 Deeper LLM integration** (runtime provider/model/resident
+  switching, richer memory/relationship/economy/interiors observations,
+  multi-step goals, budget/rate limits) and **4.1 Town dashboard visitor
+  interaction UI** (dialogue/trade/gift/quest panels + visitor HUD; backend
+  commands/components/events/content metadata are complete; see
+  [docs/town-interaction.md](town-interaction.md) §10; 2.4 dashboard/observer UI
+  is being implemented in parallel lanes). Optional follow-ups:
+  room-level movement, invited home visits/ownership deeds, more public service
+  gating; visitor needs/consumption/crafting, AI observation visitor block,
+  haggling/reputation discounts, shopkeeper presence, online bond decay, quest
+  item rewards, and client interaction panels.
 
 ## Headless simulation lab
 
@@ -4608,27 +5326,39 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
 - `interaction`: final `TownInteractionSummary` `{ visitors, visitorWallets,
   inventoryUnits, bonds, activeQuests, offers }` (also on observations, day
   metrics and trace samples).
-- Final world `stats` (full `TownStats`: animal + human + society + 27 additive
-  counters: 15 economy + 5 interiors/housing + 7 visitor interaction).
+- `environment`: final `TownEnvironmentSummary` `{ season, year, dayOfSeason,
+  temperature, temperatureBand, hazard {kind, severity, startDay, endDay} |
+  null, hazardsStarted, hazardDays }` (also on observations/day metrics/trace).
+- `health`: final `TownHealthSummary` `{ avgHealth, minHealth, maxHealth,
+  avgImmunity, sick, symptomatic, incubating, illnesses, recoveries,
+  illnessDeaths, clinicVisits }` (also on observations/day metrics/trace).
+- `security`: final `TownSecuritySummary` `{ level, activeIncident,
+  lastIncident, lastIncidentDay, cooldownUntilDay, patrols, incidents,
+  resolved, prevented }` (incident views carry full `SecurityIncident` fields;
+  also on observations/day metrics/trace).
+- Final world `stats` (full `TownStats`: animal + human + society + 37 additive
+  counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10
+  hazards/health/security).
 - Needs at the end of the final day: `needs: { avg, min, max }` per need
   (`hunger`, `thirst`, `energy`, `social`, `hygiene`).
 - `activityCounts` (all 13 activity codes summed across all day observations),
   `activitiesSeen`, `events`, `totalEvents`, `needs`, `emotions` (final
   avg/min/max for fear/joy/anger/sadness/disgust across residents),
   `invariants`.
-- `events` counts emitted `chat`, `town-day`, `town-phase`, `town-weather` and
-  `town-event.<kind>` (`work`, `meal`, `social`, `shelter`, `hunt`, `birth`,
-  `death`, `marriage`, `resident-aged`, `resident-born`, `resident-died`,
-  `relationship`, `wage`, `harvest`, `production`, `trade`, `purchase`,
-  `housing`; `town-event.housing` is initialized to 0 even when none fire)
-  captured from the observer (join `map`/`content` are excluded and reported in
-  `observer`; scoped `interior`/`dialogue`/`trade`/`quest` events are not
-  broadcast to the observer; the lab observer issues no interaction commands,
-  so interaction event/stat counts are 0).
+- `events` counts emitted `chat`, `town-day`, `town-phase`, `town-weather`,
+  `town-season`, `town-hazard` and `town-event.<kind>` (`work`, `meal`,
+  `social`, `shelter`, `hunt`, `birth`, `death`, `marriage`, `resident-aged`,
+  `resident-born`, `resident-died`, `relationship`, `wage`, `harvest`,
+  `production`, `trade`, `purchase`, `housing`, `hazard`, `illness`, `clinic`,
+  `security`, `incident`; `town-event.housing` is initialized to 0 even when
+  none fire) captured from the observer (join `map`/`content` are excluded and
+  reported in `observer`; scoped `interior`/`dialogue`/`trade`/`quest` events
+  are not broadcast to the observer; the lab observer issues no interaction
+  commands, so interaction event/stat counts are 0).
   Counts are **emitted** events (subject to cooldowns and the per-tick budget),
   not raw state transitions; `TownStats` carries the exact cumulative counters
   (human births/deaths/marriages, animal births/deaths, society, economy,
-  interiors/housing and visitor interaction flows).
+  interiors/housing, visitor interaction and hazards/health/security flows).
 - `invariants`: checked at every observation (initial, sampled, day-end):
   `samples`, `missingTransforms`, `outOfBounds`, `unwalkableResidents`,
   `unwalkableAnimals`, `invalidNeeds`, `residentCountMismatch` (live residents
@@ -4654,10 +5384,15 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   offers/active ≤3, active progress integer 0..target, non-negative rewards,
   unique active ids; resident bonds ≤8 edges with unique non-empty keys and
   0..100 familiarity/trust/affection, non-negative gifts/talkCount/lastTick),
-  and `ok`
+  `invalidHazards` (missing `TownHazards`, bad season/date/temperature/band or
+  hazard window, expired active hazard), `invalidHealth` (missing `TownHealth`/
+  `ResidentHealth`, out-of-range health/immunity, invalid illness timeline/
+  treatment fields), `invalidSecurity` (missing `TownSecurity`, bad level/
+  incident fields/status, impossible resolved/prevented counters), and `ok`
   (true when every violation is zero, incl. `invalidEconomy`/`invalidCrops`/
   `invalidInteriors`/`homeOverCapacity`/`visitorsIndoorInvalid`/
-  `invalidInteraction`). Violations are reported, not thrown.
+  `invalidInteraction`/`invalidHazards`/`invalidHealth`/`invalidSecurity`).
+  Violations are reported, not thrown.
 - `observer`: `{ participantKey, visitorEntityId, mapSeen, contentSeen,
   mapBytes, contentBytes }`.
 - `daysMetrics`: one `TownDayMetrics` per day:
@@ -4678,18 +5413,20 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
     `economy` (end-of-day `TownEconomySummary`; same shape as summary
     `economy`), `interiors` (end-of-day `TownInteriorSummary`; same shape as
     summary `interiors`), `interaction` (end-of-day `TownInteractionSummary`;
-    same shape as summary `interaction`).
+    same shape as summary `interaction`), `environment`/`health`/`security`
+    (end-of-day 2.4 summaries; same shapes as summary).
   - `animals`: end-of-day `total`/`wildlife`/`domestic` +
     `wildBySpecies`/`domesticBySpecies` (all 11 species keys present, zeros
     included), `ageClasses`/`ageClassesBySpecies`, `generations`,
     `phenotypes`, plus per-tick `minTotal`/`maxTotal`, `minWildlife`/
     `maxWildlife`, `minDomestic`/`maxDomestic`. End-of-day `forage`,
     `residentTemperament`, `residentLifecycle`, `society`, `economy`,
-    `interiors` and `interaction` summaries; `stats` includes all `TownStats`
+    `interiors`, `interaction`, `environment`, `health` and `security`
+    summaries; `stats` includes all `TownStats`
     counters (animal evolution counters, human `residentBirths`/`residentDeaths`/
     `residentOldAgeDeaths`/`marriages`/`residentMaxGeneration`, society
-    counters, 15 economy counters, 5 interiors/housing counters and 7 visitor
-    interaction counters).
+    counters, 15 economy counters, 5 interiors/housing counters, 7 visitor
+    interaction counters and 10 2.4 hazards/health/security counters).
   - `entityTotal`, `snapshotBytes` (end-of-day snapshot), `events` (events
     during that day's stepping; boundary tick included in the day stepped),
     `elapsedMs`, `msPerTick`.
@@ -4716,6 +5453,9 @@ The first line is `meta` and every following line is `sample`:
   "type": "sample", "sampleIndex": 0, "tick": 0, "day": 1,
   "minuteOfDay": 0, "timeOfDay": "00:00", "phase": "night", "weekday": 0,
   "weather": "clear",
+  "season": "spring", "year": 1, "dayOfSeason": 1,
+  "temperature": 14, "temperatureBand": "cool", "hazard": null,
+  "healthAvg": 100, "sickCount": 0, "securityLevel": 70, "activeIncidentKind": null,
   "counts": { "world": 1, "resident": 50, "visitor": 1, "deer": 22, ... },
   "animalCounts": {
     "total": 160, "wildlife": 100, "domestic": 60,
@@ -4734,7 +5474,7 @@ The first line is `meta` and every following line is `sample`:
   "needsAvg": { "hunger": 82, "thirst": 80, "energy": 92, "social": 70, "hygiene": 88 },
   "emotionsAvg": { "fear": 12, "joy": 48, "anger": 10, "sadness": 9, "disgust": 8 },
   "entityTotal": 212,
-  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0, "residentBirths": 0, "residentDeaths": 0, "residentOldAgeDeaths": 0, "marriages": 0, "residentMaxGeneration": 0, "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0, "moneySupply": 2727, "wagesPaid": 0, "taxesCollected": 0, "subsidiesPaid": 0, "reliefSpent": 0, "purchases": 0, "retailSpent": 0, "mealsHome": 0, "mealsPurchased": 0, "mealsRelief": 0, "cropsHarvested": 0, "goodsProduced": 0, "goodsConsumed": 0, "tradeImports": 0, "tradeExports": 0, "interiorVisits": 0, "homeUpgrades": 0, "furnitureBought": 0, "homeCleanings": 0, "homeRepairs": 0, "visitorTalks": 0, "visitorTrades": 0, "visitorGifts": 0, "visitorQuestsAccepted": 0, "visitorQuestsCompleted": 0, "visitorCoinsSpent": 0, "visitorCoinsEarned": 0 },
+  "stats": { "residents": 50, "wildlife": 100, "domestic": 60, "hunts": 0, "socialEncounters": 0, "meals": 0, "births": 0, "naturalDeaths": 0, "starvationDeaths": 0, "oldAgeDeaths": 0, "maxGeneration": 0, "residentBirths": 0, "residentDeaths": 0, "residentOldAgeDeaths": 0, "marriages": 0, "residentMaxGeneration": 0, "memoriesRecorded": 0, "memoriesForgotten": 0, "friendshipsFormed": 0, "conflicts": 0, "skillLevelUps": 0, "relationshipEdgesFormed": 0, "relationshipEdgesPruned": 0, "moneySupply": 2727, "wagesPaid": 0, "taxesCollected": 0, "subsidiesPaid": 0, "reliefSpent": 0, "purchases": 0, "retailSpent": 0, "mealsHome": 0, "mealsPurchased": 0, "mealsRelief": 0, "cropsHarvested": 0, "goodsProduced": 0, "goodsConsumed": 0, "tradeImports": 0, "tradeExports": 0, "interiorVisits": 0, "homeUpgrades": 0, "furnitureBought": 0, "homeCleanings": 0, "homeRepairs": 0, "visitorTalks": 0, "visitorTrades": 0, "visitorGifts": 0, "visitorQuestsAccepted": 0, "visitorQuestsCompleted": 0, "visitorCoinsSpent": 0, "visitorCoinsEarned": 0, "hazards": 0, "hazardDays": 0, "illnesses": 0, "recoveries": 0, "illnessDeaths": 0, "clinicVisits": 0, "incidents": 0, "incidentsResolved": 0, "incidentsPrevented": 0, "patrols": 0 },
   "forage": { "totalBiomass": 7148.3, "totalCapacity": 10997.4, "pools": { ... } },
   "residentTemperamentAvg": { "fearfulness": 0.5, "sociability": 0.5, "diligence": 0.5, "curiosity": 0.5, "metabolism": 0.5 },
   "residentLifecycle": { "population": 50, "ageGroups": { "child": 5, "teen": 6, "adult": 33, "elder": 6 }, "sex": { "male": 26, "female": 24 }, "generations": { "min": 0, "max": 0, "mean": 0, "maxGeneration": 0, "counts": { "0": 50 } }, "households": 18, "couples": 0, "pregnancies": 0, "occupations": { ... }, "targetOccupations": { ... }, "missingWorkerRoles": [] },
@@ -4769,6 +5509,9 @@ The first line is `meta` and every following line is `sample`:
       "schoolDeskCapacity": 20, "shopCounters": 0, "shopCounterCapacity": 3 }
   },
   "interaction": { "visitors": 1, "visitorWallets": 30, "inventoryUnits": 0, "bonds": 0, "activeQuests": 0, "offers": 0 },
+  "environment": { "season": "spring", "year": 1, "dayOfSeason": 1, "temperature": 14, "temperatureBand": "cool", "hazard": null, "hazardsStarted": 0, "hazardDays": 0 },
+  "health": { "avgHealth": 100, "minHealth": 100, "maxHealth": 100, "avgImmunity": ..., "sick": 0, "symptomatic": 0, "incubating": 0, "illnesses": 0, "recoveries": 0, "illnessDeaths": 0, "clinicVisits": 0 },
+  "security": { "level": 70, "activeIncident": null, "lastIncident": null, "lastIncidentDay": 0, "cooldownUntilDay": 0, "patrols": 0, "incidents": 0, "resolved": 0, "prevented": 0 },
   "msPerTick": 0,
   "residents": [
     { "id": "r01", "name": "...", "role": "farmer", "ageGroup": "adult", "sex": "female",
@@ -4778,7 +5521,9 @@ The first line is `meta` and every following line is `sample`:
       "emotions": { "fear": 8, "joy": 52, "anger": 9, "sadness": 7, "disgust": 6 },
       "memoryCount": 0, "relationshipCount": ..., "friendCount": ..., "rivalCount": 0,
       "avgAffection": ..., "avgTrust": ..., "topSkill": ..., "roleSkill": ...,
-      "socialSkill": ..., "wallet": 14, "x": 6.5, "y": 8.5 }
+      "socialSkill": ..., "wallet": 14, "health": 100, "immunity": 45,
+      "illnessKind": null, "illnessSeverity": 0, "illnessTreated": false,
+      "symptomatic": false, "x": 6.5, "y": 8.5 }
   ]
 }
 ```
@@ -4791,17 +5536,20 @@ contains a compact resident array (`id`, `name`, `role`, `ageGroup`, `sex`,
 `ageDays`, `generation`, `spouseId`, `childrenCount`, `activity`, `goal`,
 `brain`, `placeId`, `indoor`, `needs`, `emotions`, `memoryCount`,
 `relationshipCount`, `friendCount`, `rivalCount`, `avgAffection`, `avgTrust`,
-`topSkill`, `roleSkill`, `socialSkill`, `wallet`, `x`, `y`), `emotionsAvg`,
-`animalCounts` with species/age/generation/phenotype summaries, `forage` pool
-summary, `residentTemperamentAvg`, `residentLifecycle`, `society`, `economy`,
-`interiors` and `interaction`; 1-day default traces are larger than before
+`topSkill`, `roleSkill`, `socialSkill`, `wallet`, `health`, `immunity`,
+`illnessKind`, `illnessSeverity`, `illnessTreated`, `symptomatic`, `x`, `y`),
+`emotionsAvg`, `animalCounts` with species/age/generation/phenotype summaries,
+`forage` pool summary, `residentTemperamentAvg`, `residentLifecycle`,
+`society`, `economy`, `interiors`, `interaction`, `environment`, `health` and
+`security`; 1-day default traces are larger than before
 because of the
 rich 128×128 meta map (~51.9 KB), extra preference/emotion/lifecycle/society
-fields, economy/interiors/interaction summary/wallet fields and
+fields, economy/interiors/interaction/2.4 summary/wallet/health fields and
 genome/lifecycle/phenotype
 metrics (still practical). `counts`, `animalCounts`, `needsAvg`, `emotionsAvg`,
-`stats`, `forage`, `residentLifecycle`, `society`, `economy`, `interiors` and
-`interaction` are enough for aggregate analysis without reading the resident
+`stats`, `forage`, `residentLifecycle`, `society`, `economy`, `interiors`,
+`interaction`, `environment`, `health` and `security` are enough for aggregate
+analysis without reading the resident
 array. At tick 0 the observer's initial 30-coin grant is already reflected
 (`accounts.visitors = 30`, `external = -30`, `moneySupply = 2727`, total 2697).
 
@@ -4829,7 +5577,10 @@ samples include `interiors`, `interiors`-related invariants
 `invalidInteriors`/`homeOverCapacity`/`visitorsIndoorInvalid`), and visitor
 interaction fresh-run scripted determinism + mid-quest/trade/interior restore
 are covered by `tests/town/interaction.test.ts` (trace samples also include
-`interaction` and `invalidInteraction`).
+`interaction` and `invalidInteraction`), and forced hazard/illness/incident
+fresh runs are byte-identical (`tests/town/hazards-health-security.test.ts`;
+trace samples also include `environment`, `health`, `security` and
+`invalidHazards`/`invalidHealth`/`invalidSecurity`).
 
 ### Measured benchmarks & default behavior
 
@@ -4839,12 +5590,39 @@ with evolution/forage. Observer visitor is included in end entities/snapshot
 bytes. Map composition is unchanged (deep forest 3,131 = 19.11%, forest 1,973 =
 12.04% → combined 5,104 = 31.15%; meadow 1,479; wetland 734; rock 183; orchard
 161; trail 500; water 723; farmland 560; pasture 688). Numbers below separate
-the current 2.3 interaction runs from the 2.2 interiors/housing baseline, the
+the current 2.4 hazards/health/security runs from the 2.3 interaction baseline,
+the 2.2 interiors/housing baseline, the
 2.1 economy baseline, the 1.7
 pre-economy lifecycle+society baseline, the 1.6 human-lifecycle run and the
 earlier evolution-only baseline (kept for trend reference).
 
-**Current 2.3 default runs (50 founders + 100 wildlife + 60 domestic; economy + interiors/housing + visitor interaction; passive observer)**:
+**Current 2.4 default runs (50 founders + 100 wildlife + 60 domestic; economy + interiors/housing + visitor interaction + hazards/health/security; passive observer)**:
+
+| Run | Ticks | ms/tick | Snapshot bytes | End entities | End residents / animals | Environment / health / security highlights |
+|---|---|---|---|---|---|---|
+| 5 days | 12000 | 2.347 | 425,201 | 263 | 50 / 211 | spring year 1 day 6, 14 °C cool, no hazard (0 starts / 0 days); health avg 100, 0 sick, 0 illnesses / 0 recoveries / 0 deaths / 0 clinic visits; security level 70, 0 incidents; `moneySupply 2686 + external 11 = 2697` conserved; invariants 0 incl. `invalidHazards`/`invalidHealth`/`invalidSecurity` (101 samples) |
+| 30 days | 72000 | 2.72 | 525,162 | 245 | 65 / 178 | winter year 1 day 7, -5 °C freezing, no active hazard (2 starts / 6 hazard days: day 8 flood 3 days, day 15 drought severity 3 3 days); health avg 99.89 (min 95), 2 sick, 14 illnesses / 11 recoveries / 0 illness deaths / 5 clinic visits; security level 77, 3 incidents / 3 resolved (1 prevented) / 3 patrols, last day 24 accident@orchard resolved; `moneySupply 2286 + external 411 = 2697` conserved; invariants 0 (601 samples) |
+
+- **5-day 2.4 run** (2.347 ms/tick; 425,201 B snapshot; 263 entities = 50
+  residents + 211 animals + world + visitor): money conserved `2686 + 11 =
+  2697`; all health/security counters 0; season/year/day/temperature synced
+  daily; first full state 387,171 B (perf ceiling 395,000 B), content 61,674 B.
+- **30-day 2.4 run** (2.72 ms/tick; 525,162 B snapshot; 245 entities = 65
+  residents + 178 animals + world + visitor): population 65 (21 births, 6
+  old-age deaths, 0 illness deaths, 26 marriages), all worker roles staffed,
+  final needs hunger 61.23/24/81, thirst 42.98/23/67, energy 45.32/20/100,
+  social 79.69/7/98, hygiene 62.52/32/98 (avg/min/max), emotions fear
+  4.43/0/21, joy 71.09/53/99, anger 46.98/17/69, sadness 10.83/0/37, disgust
+  31.37/3/39; ledger conserved with external counterparty movements only from
+  trade/theft; snapshot stayed in the historical 419–527 KB range.
+- **32-day small-town 2.4 lab** (16 residents, 0 animals, in
+  `tests/town/hazards-health-security.test.ts`, ~40 s): all four seasons,
+  hazards, illnesses/recoveries and incidents observed; year 2 spring day 1 at
+  end; invariants ok; snapshot <350,000 B and ms/tick <10. Pre-optimization
+  30-day ms/tick was 3.114 before moving lazy `ResidentHealth` creation to the
+  20-tick clinic cadence.
+
+**Previous 2.3 default runs (50 founders + 100 wildlife + 60 domestic; economy + interiors/housing + visitor interaction; passive observer)**:
 
 | Run | Ticks | ms/tick | Snapshot bytes | End entities | End residents | End animals | Interaction / economy highlights |
 |---|---|---|---|---|---|---|---|
@@ -5088,7 +5866,8 @@ phenotype trend reference; values differ in current runs)**
   state is byte-identical across fresh runs and deterministic after mid-day
   restore (`tests/town/economy.test.ts`); interaction fresh-run scripted
   state/dialogue/offers and mid-quest/trade/interior restore are deterministic
-  (`tests/town/interaction.test.ts`). Regression
+  (`tests/town/interaction.test.ts`); 2.4 hazard/illness/incident forced fresh
+  runs are byte-identical and deterministic (`tests/town/hazards-health-security.test.ts`). Regression
   guards: `tests/town/evolution.test.ts` (genetics/lifecycle/forage/selection/
   restore/offline/resident genome), `tests/town/human-lifecycle.test.ts`
   (aging/marriage/birth/death/succession/offline/AI),
@@ -5097,7 +5876,9 @@ phenotype trend reference; values differ in current runs)**
   production/trade/offline/restore), `tests/town/interiors-housing.test.ts`
   (visitor interiors/housing/tiers/furniture/comfort/offline/snapshot/AI/lab),
   `tests/town/interaction.test.ts` (visitor profile/dialogue/trade/gifts/
-  quests/bonds/offline/snapshot/lab), `tests/town/wellbeing.test.ts` (7-day
+  quests/bonds/offline/snapshot/lab),
+  `tests/town/hazards-health-security.test.ts` (seasons/hazards/health/clinic/
+  security/offline/AI/content/lab), `tests/town/wellbeing.test.ts` (7-day
   resident needs/schedules), `tests/town/map.test.ts` (rich regions),
   `tests/town/preferences-emotions.test.ts` (preferences/emotions/AI) and
   `tests/town/animals.test.ts` (natural turnover/no restock).
@@ -5107,15 +5888,17 @@ phenotype trend reference; values differ in current runs)**
 - Run `pnpm exec tsx scripts/town-sim.ts --days 3 --json` before/after a
   game/content/system change and diff `daysMetrics` (activities, observed
   needs, animal species counts, events, `residentLifecycle`, `society`,
-  `economy`, `interiors`, `interaction`) and `invariants` (incl. human-lifecycle/
+  `economy`, `interiors`, `interaction`, `environment`, `health`, `security`)
+  and `invariants` (incl. human-lifecycle/
   memory/relationship/skill, `invalidEconomy`/`invalidCrops`,
-  `invalidInteriors`/`homeOverCapacity`/`visitorsIndoorInvalid` and
-  `invalidInteraction` checks); use `--seed` to test
+  `invalidInteriors`/`homeOverCapacity`/`visitorsIndoorInvalid`,
+  `invalidInteraction` and 2.4 `invalidHazards`/`invalidHealth`/
+  `invalidSecurity` checks); use `--seed` to test
   other weather/routine schedules. Observer wallet 30 / external −30 shows in
   every default run (money supply +30, total conserved).
 - Use `--record /tmp/town-trace.jsonl` for per-sample resident/needs/activity/
-  lifecycle/society/interaction timelines; strip `msPerTick`/`recordedAt` to
-  compare runs for determinism.
+  lifecycle/society/health/environment/security timelines; strip
+  `msPerTick`/`recordedAt` to compare runs for determinism.
 - Benchmark with `--residents`, `--wildlife`, `--domestic` and `--days` (for
   example `--residents 100 --days 3 --json`); `msPerTick` excludes trace I/O
   and snapshots so trace recording does not skew tick timing.
