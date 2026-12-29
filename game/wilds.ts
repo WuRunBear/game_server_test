@@ -14,9 +14,9 @@ export function createWilds(cols = 32) {
   return {
     id: "wilds",
     size,
-    create({ worldId = "wilds", tick, saved }) {
+    create({ worldId = "wilds", tick, saved }, options?: Parameters<typeof createEcology>[4]) {
       if (!Number.isSafeInteger(tick) || tick < 0) throw new Error("Invalid island tick");
-      const ecology = createEcology(weatherSeed(worldId), cols, Math.floor(tick / CYCLE), saved);
+      const ecology = createEcology(weatherSeed(worldId), cols, Math.floor(tick / CYCLE), saved, options);
 
       function advanceEmpty(from: number, to: number) {
         if (from !== tick || !Number.isSafeInteger(to) || to < from) throw new Error("Invalid island interval");
@@ -24,15 +24,26 @@ export function createWilds(cols = 32) {
         tick = to;
       }
 
+      function workSite(p: Point, { target, item }: Action) {
+        if (!target || item !== undefined) return "invalid_target";
+        const i = index(p);
+        if (!ecology.cell(i)[0]) return "not_on_land";
+        if (target !== "h" + i) return "too_far";
+        if (ecology.woodland(i).burnAge === 1) return "burning";
+        return i;
+      }
+
       return {
         viewRadius: 240,
+        workSite,
+        recycle: ecology.recycle,
+        grassAt: (i: number) => ecology.cell(i)[2],
+        burning: (i: number) => ecology.woodland(i).burnAge === 1,
         createPlayer() {},
         act(_tick: number, p: Point, action: Action) {
           if (action.name !== "clear" && action.name !== "rake") return "invalid_action";
-          if (!action.target || action.item !== undefined) return "invalid_target";
-          const i = index(p);
-          if (!ecology.cell(i)[0]) return "not_on_land";
-          if (action.target !== "h" + i) return "too_far";
+          const i = workSite(p, action);
+          if (typeof i !== "number") return i;
           return action.name === "clear" ? ecology.clear(i) : ecology.rake(i);
         },
         step: (next: number) => advanceEmpty(tick, next),

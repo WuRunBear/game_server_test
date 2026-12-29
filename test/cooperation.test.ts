@@ -90,7 +90,7 @@ test("a partner leaving before the shift stays unconfirmed through offline catch
   assert.deepEqual(world.save(), replay.save());
   assert.equal(replay.connect(token).playerId, playerId);
   assert.deepEqual(replay.personal(playerId), {
-    terrain: "land", cellId: "h528", cooperation: null,
+    terrain: "land", cellId: "h528", cooperation: null, stamina: 3, carrying: 0, rested: false,
     lastCooperation: { day: 0, target: "h528", result: "unconfirmed" },
   });
 });
@@ -106,13 +106,14 @@ test("a successful cut outside the ranger's sight never becomes first-hand evide
   assert.equal(game.personal("alice").lastCooperation?.result, "unconfirmed");
 });
 
-test("v1 patrol plans migrate without inventing partners, corrupt v2 cooperation is rejected", () => {
+test("patrol plans migrate without inventing partners, corrupt cooperation is rejected", () => {
   const game = start();
   assert(game.submit(0, east));
   game.advanceEmpty(0, 211);
   const saved = game.save();
   const old = { version: 1, ecology: saved.ecology, ranger: saved.ranger };
   assert.deepEqual(start(211, old).save(), saved);
+  assert.deepEqual(start(211, { ...old, version: 2, cooperation: saved.cooperation }).save(), saved);
   assert.throws(() => start(211, { ...old, version: 2 }));
   assert.throws(() => start(211, { ...saved, version: 1 }));
   const row = { playerId: "alice", target: 528, witnessed: false };

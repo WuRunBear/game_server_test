@@ -14,7 +14,8 @@ function capacity(site: Terrain, height: number) {
     - Math.max(0, 24 - height) * 3 - Math.max(0, height - 65) * 2);
 }
 
-export function createForest(seed: number, cells: Cell[], land: readonly Terrain[], soil: Soil, saved?: ForestSave) {
+export function createForest(seed: number, cells: Cell[], land: readonly Terrain[], soil: Soil, saved?: ForestSave,
+                             structureFuel?: (i: number) => number) {
   const canopy = new Uint8Array(cells.length), burnAge = new Uint8Array(cells.length);
   const limit = new Uint8Array(cells.length);
   for (const site of land) limit[site.i] = capacity(site, cells[site.i]![0]);
@@ -54,7 +55,8 @@ export function createForest(seed: number, cells: Cell[], land: readonly Terrain
       const [, moisture, grass, rabbits, surface] = cell;
       const trees = canopy[i]!, scar = burnAge[i]!;
       age[i] = scar && scar < RECOVERY ? scar + 1 : 0;
-      const fuel = trees + grass + soil.dryFuel(i);
+      const structures = structureFuel?.(i) ?? 0;
+      const fuel = trees + grass + soil.dryFuel(i) + structures;
       const dry = wildfires && !scar && !surface && moisture <= 24 && rainfall[i]! < 5 && fuel >= 25;
       const spread = dry && neighbours.some(j => burnAge[j] === 1) &&
         draw(seed ^ 0x237e, day, i) % 100 < Math.min(85, 34 + Math.floor(fuel / 3) - moisture);
@@ -63,7 +65,7 @@ export function createForest(seed: number, cells: Cell[], land: readonly Terrain
         if (spark) ignitions++;
         burning++;
         age[i] = 1;
-        soil.burn(i);
+        soil.burn(i, structures);
         next[i] = Math.floor(trees / 5);
         continue;
       }

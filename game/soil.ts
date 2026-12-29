@@ -19,7 +19,7 @@ export function soilDiagnostics() {
     preyEnergy: 0, foxIntake: 0, foxMaintenance: 0, foxDeathEnergy: 0,
     contested: 0, rabbitDisplaced: 0, voleDisplaced: 0, voleGrazed: 0, rabbitStarved: 0, voleStarved: 0,
     voleWaste: 0, voleCarcasses: 0, voleIntake: 0, voleMaintenance: 0, voleBirthCost: 0, voleDeathEnergy: 0,
-    volePreyNutrients: 0, volePreyEnergy: 0, voleFoxIntake: 0, voleOnlyKills: 0 };
+    volePreyNutrients: 0, volePreyEnergy: 0, voleFoxIntake: 0, voleOnlyKills: 0, returned: 0, burntStructures: 0 };
 }
 export type SoilDiagnostics = ReturnType<typeof soilDiagnostics>;
 
@@ -144,13 +144,14 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     return eaten;
   }
 
-  function burn(i: number) {
-    const fuel = cells[i]![2] + litter[i]!;
+  function burn(i: number, structures = 0) {
+    const fuel = cells[i]![2] + litter[i]! + structures;
     const residue = fuel - Math.ceil(fuel / 4);
     const retained = Math.min(CAPACITY - nutrients[i]!, residue);
     if (stats) {
       stats.burntGrass += cells[i]![2];
       stats.burntLitter += litter[i]!;
+      stats.burntStructures += structures;
       stats.ash += retained;
       stats.ashLost += residue - retained;
       stats.fireLoss += fuel - retained;
@@ -163,6 +164,11 @@ export function createSoil(cells: Cell[], seed: number, saved?: SoilSave, stats?
     exchange, grow, graze, deposit, burn, beginRunoff, wash, settle, restoreRunoff,
     runoff: () => ({ litterMoved, litterToSea }),
     litterAt: (i: number) => litter[i]!,
+    recycle(i: number, amount: number) {
+      if (!cells[i]?.[0] || !bounded(amount, 1, MAX_LITTER)) throw new Error("Invalid returned material");
+      deposit(i, amount);
+      if (stats) stats.returned += amount;
+    },
     flowAt: (i: number) => ({ litterIn: incoming[i]!, litterOut: outgoing[i]! }),
     dryFuel: (i: number) => Math.floor(litter[i]! / 2),
     clear(i: number) {

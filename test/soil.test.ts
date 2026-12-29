@@ -136,7 +136,10 @@ test("every island day balances external flows, including a harvest, fire and a 
     const { deposited, leached, fireLoss, cleared, raked, overflow, litterToSea } = stats;
     assert.equal(stock(), initial + deposited - leached - fireLoss - cleared - raked - overflow - litterToSea);
   }
-  for (const [key, amount] of Object.entries(stats)) if (!["overflow", "ashLost"].includes(key)) assert(amount > 0, key);
-  assert.equal(stats.overflow, 0);
+  const { overflow, ashLost, returned, burntStructures, ...flows } = stats;
+  for (const [key, amount] of Object.entries(flows)) assert(amount > 0, key);
+  // This island has no camp. Only the outpost stores, returns or burns harvested material.
+  assert.deepEqual([overflow, returned, burntStructures], [0, 0, 0]);
+  assert(ashLost >= 0 && ashLost <= stats.fireLoss);
   assert.deepEqual(island.save(), control.save());
 });

@@ -114,8 +114,10 @@ function restore(value: object, seed: number, cols: number, day: number, initial
 
 // Store only daily state. Reconstruct the drainage graph and other scratch space on load.
 export function createEcology(seed: number, cols: number, day: number, saved?: object,
-                              { wildfires = true, seekMates = true, huntVoles = true, transportLitter = true, soilStats, ...water }:
+                              { wildfires = true, seekMates = true, huntVoles = true, transportLitter = true,
+                                soilStats, structureFuel, ...water }:
                               WaterOptions & { wildfires?: boolean; seekMates?: boolean; huntVoles?: boolean;
+                                structureFuel?: (i: number) => number;
                                 transportLitter?: boolean; soilStats?: SoilDiagnostics } = {}) {
   const cells = Array.from({ length: cols * cols }, (_, i) => initial(seed, cols, i));
   const loaded = saved === undefined ? undefined : restore(saved, seed, cols, day, cells);
@@ -124,7 +126,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
   const land = terrainOf(cells, cols);
   const soil = createSoil(cells, seed, loaded?.soil, soilStats, { transportLitter, legacy: !!loaded && !loaded.transport });
   if (loaded?.transport) soil.restoreRunoff(land, loaded.transport.litterOut);
-  const forest = createForest(seed, cells, land, soil, loaded?.forest);
+  const forest = createForest(seed, cells, land, soil, loaded?.forest, structureFuel);
   if (!bounded(events.ignitions, 0, forest.counts().burning)) throw new Error("Invalid ecology ignitions");
   const consumers = createConsumers(cells, soil, loaded?.herds, soilStats, loaded ? loaded.rodents : voleFounders(cells, seed));
   const foxes = createFoxes(seed, cells, land, consumers, loaded?.pack, seekMates, huntVoles);
@@ -212,6 +214,7 @@ export function createEcology(seed: number, cols: number, day: number, saved?: o
       return "ok";
     },
     rake: (i: number) => ground(i) ?? soil.rake(i),
+    recycle: soil.recycle,
     soil: soil.at,
     groundCover: (i: number) => groundCover(cells[i]![2], soil.litterAt(i)),
     flow: (i: number) => ({ ...soil.flowAt(i), drainTo: outlets[i]! }),

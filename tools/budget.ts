@@ -67,15 +67,16 @@ export function audit(initial: ReturnType<typeof stores>, saved: EcologySave, st
   assert.equal(now.grass, initial.grass + absorbed - wilted - grazed - burntGrass - cleared);
   const residues = rabbitWaste + rabbitCarcasses + voleWaste + voleCarcasses + foxWaste + foxCarcasses;
   assert.equal(litterMoved, litterArrived + litterToSea);
-  assert.equal(now.debris, initial.debris + wilted + residues - overflow - decomposed - burntLitter - raked
+  assert.equal(now.debris, initial.debris + wilted + residues + stats.returned - overflow - decomposed - burntLitter - raked
     - litterMoved + litterArrived);
   assert.equal(now.available, initial.available + deposited - leached + decomposed - absorbed + ash);
   const rabbitGrazed = grazed - voleGrazed;
   assert.equal(now.rabbits, initial.rabbits + rabbitGrazed - rabbitWaste - rabbitCarcasses - (preyNutrients - volePreyNutrients));
   assert.equal(now.rodents, initial.rodents + voleGrazed - voleWaste - voleCarcasses - volePreyNutrients);
   assert.equal(now.predators, initial.predators + preyNutrients - foxWaste - foxCarcasses);
-  assert.equal(ash + fireLoss, burntGrass + burntLitter);
-  assert.equal(now.total, initial.total + deposited - leached - fireLoss - cleared - raked - overflow - litterToSea);
+  assert.equal(ash + fireLoss, burntGrass + burntLitter + stats.burntStructures);
+  const fromStructures = stats.returned + stats.burntStructures;
+  assert.equal(now.total, initial.total + deposited - leached - fireLoss - cleared - raked - overflow - litterToSea + fromStructures);
   assert(rabbitIntake <= 14 * rabbitGrazed && voleIntake <= 14 * voleGrazed);
   assert(voleFoxIntake * 10 <= 7 * volePreyEnergy);
   assert((foxIntake - voleFoxIntake) * 10 <= 7 * (preyEnergy - volePreyEnergy));
