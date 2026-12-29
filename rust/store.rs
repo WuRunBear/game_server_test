@@ -123,6 +123,26 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagonal_movement_preserves_exact_coordinates_across_disk_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::acquire(dir.path(), "walk").unwrap();
+        let mut world = store.load("wilds", 32, 0).unwrap();
+        let (id, _) = world.connect(None).unwrap();
+        // This y-coordinate from the foraging trial used to drift by one ULP.
+        let y = 1846.2692644263334;
+        for seq in 1..=150 {
+            assert!(world.movement(&id, seq, 1800., y, true));
+            world.step().unwrap();
+        }
+        assert_eq!(world.project(&id).unwrap().0["players"][0]["y"], y);
+        world.disconnect(&id);
+        store.write(world.save(), 100).unwrap();
+        let resumed = store.load("wilds", 32, 100).unwrap();
+        assert!(world.save() == resumed.save());
+    }
+
     #[test]
     fn exclusive_and_fail_closed() {
         let dir = tempfile::tempdir().unwrap();
