@@ -352,7 +352,7 @@
     position: absolute;
     z-index: 6;
     pointer-events: none;
-    max-width: min(290px, calc(100% - 12px));
+    max-width: min(320px, calc(100% - 12px));
     background: rgba(9, 15, 28, 0.96);
     border: 1px solid #334a75;
     border-radius: 8px;
@@ -520,9 +520,68 @@
   .bar-fill.lvl-warn { background: linear-gradient(90deg, #b45309, #fbbf24); }
   .bar-fill.lvl-danger { background: linear-gradient(90deg, #b91c1c, #f87171); }
   .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sub-section { margin-bottom: 7px; min-width: 0; }
+  .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; min-width: 0; }
+  .sub-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8ea0bd; white-space: nowrap; }
+  .sub-note { font-size: 10.5px; color: #6f83a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mood-badge {
+    flex: none;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid;
+    line-height: 1.5;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mood-chip {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 999px;
+    border: 1px solid;
+    line-height: 1.55;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .mood-badge.mood-fear, .mood-chip.mood-fear { color: #c7d2fe; border-color: rgba(129, 140, 248, 0.55); background: rgba(49, 46, 129, 0.45); }
+  .mood-badge.mood-joy, .mood-chip.mood-joy { color: #1c1203; border-color: #fbbf24; background: linear-gradient(180deg, #fde047, #f59e0b); }
+  .mood-badge.mood-anger, .mood-chip.mood-anger { color: #fecaca; border-color: rgba(248, 113, 113, 0.55); background: rgba(127, 29, 29, 0.42); }
+  .mood-badge.mood-sadness, .mood-chip.mood-sadness { color: #bfdbfe; border-color: rgba(96, 165, 250, 0.55); background: rgba(30, 58, 138, 0.42); }
+  .mood-badge.mood-disgust, .mood-chip.mood-disgust { color: #bbf7d0; border-color: rgba(74, 222, 128, 0.5); background: rgba(20, 83, 45, 0.4); }
+  .mood-badge.mood-none, .mood-chip.mood-none { color: #94a3b8; border-color: #334155; background: rgba(30, 41, 59, 0.6); }
+  .mood-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex: none; background: #64748b; border: 1px solid rgba(0, 0, 0, 0.4); }
+  .mood-dot.mood-fear { background: #818cf8; }
+  .mood-dot.mood-joy { background: #fbbf24; }
+  .mood-dot.mood-anger { background: #f87171; }
+  .mood-dot.mood-sadness { background: #60a5fa; }
+  .mood-dot.mood-disgust { background: #4ade80; }
+  .mood-dot.mood-none { background: #475569; }
+  .emo-list { display: flex; flex-direction: column; gap: 3px; }
+  .emo-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 28px; align-items: center; gap: 6px; font-size: 11.5px; }
+  .emo-label { color: #8ea0bd; }
+  .emo-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .bar-fill.emo-fear { background: linear-gradient(90deg, #4338ca, #818cf8); }
+  .bar-fill.emo-joy { background: linear-gradient(90deg, #d97706, #fde047); }
+  .bar-fill.emo-anger { background: linear-gradient(90deg, #b91c1c, #f87171); }
+  .bar-fill.emo-sadness { background: linear-gradient(90deg, #1d4ed8, #60a5fa); }
+  .bar-fill.emo-disgust { background: linear-gradient(90deg, #15803d, #4ade80); }
+  .pref-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; }
+  .pref-item { min-width: 0; display: flex; flex-direction: column; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
+  .pref-item.pref-wide { grid-column: 1 / -1; }
+  .pref-item .k { font-size: 10px; color: #6f83a6; }
+  .pref-item .v { font-size: 11.5px; color: #d6e0f0; overflow-wrap: anywhere; line-height: 1.4; }
+  .pref-item.fav .v { color: #fbcfe8; }
+  .kv-grid.compact { gap: 3px 5px; margin-bottom: 0; }
+  .tt-muted { color: #7c8fae; }
 
   /* ---------- Roster ---------- */
-  .roster-controls { display: grid; grid-template-columns: minmax(0, 1fr) 126px; gap: 6px; margin-bottom: 6px; min-width: 0; }
+  .roster-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 6px; margin-bottom: 6px; min-width: 0; }
+  .roster-controls #roster-search { grid-column: 1 / -1; }
   .avg-needs {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -604,7 +663,7 @@
     .toolbar { gap: 4px 6px; }
     .btn { padding: 5px 9px; font-size: 12px; }
     .btn-small { padding: 3px 8px; font-size: 11.5px; }
-    .roster-controls { grid-template-columns: minmax(0, 1fr) 108px; }
+    .roster-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .stage-wrap { height: 52vh; min-height: 280px; }
     .panel { padding: 7px 9px 8px; }
     .kv-grid { gap: 3px 5px; }
@@ -637,6 +696,9 @@
         <div class="hud-chip" title="居民大脑模式（ResidentState.brain）">
           <span id="hud-brain">BT — · AI —</span>
         </div>
+        <div class="hud-chip" id="hud-mood-chip" title="可见居民平均情绪（Emotions）">
+          <span id="hud-mood-dot" class="mood-dot mood-none"></span><span id="hud-mood">情绪 —</span>
+        </div>
         <div class="hud-chip" id="hud-ai-chip" title="外部 AI 统计（TownAIStats）">
           <span id="hud-ai">AI 未启用</span>
         </div>
@@ -668,6 +730,7 @@
           <span id="zoom-label" class="zoom-label" title="相对适应全镇的缩放比例">—</span>
           <button id="btn-zoom-in" class="btn btn-small" type="button" title="放大" aria-label="放大">＋</button>
           <button id="btn-fit" class="btn btn-small" type="button" title="缩放并居中显示整个小镇">全镇</button>
+          <button id="btn-zoom-detail" class="btn btn-small" type="button" title="缩放到约 220%（显示建筑与地点标注）">细节</button>
           <button id="btn-reset-view" class="btn btn-small" type="button" title="重置视图（适应全镇、关闭跟随、开启全部筛选）">重置视图</button>
           <button id="btn-legend" class="btn btn-small" type="button" aria-pressed="false" title="显示/隐藏图例">图例</button>
         </div>
@@ -771,6 +834,34 @@
             <div class="need-row"><span class="need-label">社交</span><div class="bar"><div class="bar-fill" id="det-need-social"></div></div><span class="need-val" id="det-need-social-val">—</span></div>
             <div class="need-row"><span class="need-label">卫生</span><div class="bar"><div class="bar-fill" id="det-need-hygiene"></div></div><span class="need-val" id="det-need-hygiene-val">—</span></div>
           </div>
+          <div class="sub-section">
+            <div class="sub-head">
+              <span class="sub-title">情绪 Emotions</span>
+              <span class="mood-badge mood-none" id="det-mood-badge">主调 —</span>
+            </div>
+            <div class="emo-list">
+              <div class="emo-row"><span class="emo-label">恐惧</span><div class="bar"><div class="bar-fill emo-fear" id="det-emo-fear"></div></div><span class="emo-val" id="det-emo-fear-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">喜悦</span><div class="bar"><div class="bar-fill emo-joy" id="det-emo-joy"></div></div><span class="emo-val" id="det-emo-joy-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">愤怒</span><div class="bar"><div class="bar-fill emo-anger" id="det-emo-anger"></div></div><span class="emo-val" id="det-emo-anger-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">悲伤</span><div class="bar"><div class="bar-fill emo-sadness" id="det-emo-sadness"></div></div><span class="emo-val" id="det-emo-sadness-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">厌恶</span><div class="bar"><div class="bar-fill emo-disgust" id="det-emo-disgust"></div></div><span class="emo-val" id="det-emo-disgust-val">—</span></div>
+            </div>
+          </div>
+          <div class="sub-section">
+            <div class="sub-head">
+              <span class="sub-title">喜好 Preferences</span>
+              <span class="sub-note" id="det-prefs-note"></span>
+            </div>
+            <div class="pref-grid">
+              <div class="pref-item fav"><span class="k">最爱社交地点</span><span class="v" id="det-pref-social">—</span></div>
+              <div class="pref-item fav"><span class="k">最爱休闲地点</span><span class="v" id="det-pref-leisure">—</span></div>
+              <div class="pref-item fav"><span class="k">最爱用餐地点</span><span class="v" id="det-pref-meal">—</span></div>
+              <div class="pref-item"><span class="k">喜爱天气</span><span class="v" id="det-pref-weather">—</span></div>
+              <div class="pref-item"><span class="k">性格特质</span><span class="v" id="det-pref-trait">—</span></div>
+              <div class="pref-item"><span class="k">情绪敏感度</span><span class="v" id="det-pref-sensitivity">—</span></div>
+              <div class="pref-item pref-wide"><span class="k">好友（friends）</span><span class="v" id="det-pref-friends">—</span></div>
+            </div>
+          </div>
           <div class="detail-actions">
             <button class="btn btn-small js-locate" type="button">定位到地图</button>
           </div>
@@ -789,6 +880,35 @@
             <div class="kv"><span class="k">栖息地 / 家</span><span class="v" id="det-animal-home">—</span></div>
             <div class="kv"><span class="k">主人</span><span class="v" id="det-animal-owner">—</span></div>
             <div class="kv"><span class="k">位置</span><span class="v" id="det-animal-pos">—</span></div>
+          </div>
+          <div class="sub-section">
+            <div class="sub-head">
+              <span class="sub-title">情绪 Emotions</span>
+              <span class="mood-badge mood-none" id="det-animal-mood-badge">主调 —</span>
+            </div>
+            <div class="emo-list">
+              <div class="emo-row"><span class="emo-label">恐惧</span><div class="bar"><div class="bar-fill emo-fear" id="det-animal-emo-fear"></div></div><span class="emo-val" id="det-animal-emo-fear-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">喜悦</span><div class="bar"><div class="bar-fill emo-joy" id="det-animal-emo-joy"></div></div><span class="emo-val" id="det-animal-emo-joy-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">愤怒</span><div class="bar"><div class="bar-fill emo-anger" id="det-animal-emo-anger"></div></div><span class="emo-val" id="det-animal-emo-anger-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">悲伤</span><div class="bar"><div class="bar-fill emo-sadness" id="det-animal-emo-sadness"></div></div><span class="emo-val" id="det-animal-emo-sadness-val">—</span></div>
+              <div class="emo-row"><span class="emo-label">厌恶</span><div class="bar"><div class="bar-fill emo-disgust" id="det-animal-emo-disgust"></div></div><span class="emo-val" id="det-animal-emo-disgust-val">—</span></div>
+            </div>
+          </div>
+          <div class="sub-section">
+            <div class="sub-head">
+              <span class="sub-title">喜好 Preferences</span>
+              <span class="sub-note" id="det-animal-prefs-note"></span>
+            </div>
+            <div class="kv-grid compact">
+              <div class="kv"><span class="k">最爱生物群系</span><span class="v" id="det-animal-pref-biome">—</span></div>
+              <div class="kv"><span class="k">最爱休息地</span><span class="v" id="det-animal-pref-rest">—</span></div>
+              <div class="kv"><span class="k">偏爱猎物</span><span class="v" id="det-animal-pref-prey">—</span></div>
+              <div class="kv"><span class="k">社交性</span><span class="v" id="det-animal-pref-sociability">—</span></div>
+              <div class="kv"><span class="k">同伴群组</span><span class="v" id="det-animal-pref-buddy">—</span></div>
+              <div class="kv"><span class="k">喜爱天气</span><span class="v" id="det-animal-pref-weather">—</span></div>
+              <div class="kv"><span class="k">活动节律</span><span class="v" id="det-animal-pref-cycle">—</span></div>
+              <div class="kv"><span class="k">情绪敏感度</span><span class="v" id="det-animal-pref-sensitivity">—</span></div>
+            </div>
           </div>
           <div class="detail-actions">
             <button class="btn btn-small js-locate" type="button">定位到地图</button>
@@ -816,8 +936,17 @@
       <section class="panel" id="roster-panel">
         <h2 class="panel-title">居民名册 <span class="panel-sub" id="roster-count">0 / 0</span></h2>
         <div class="roster-controls">
-          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 活动 / 地点…" aria-label="搜索居民" autocomplete="off" spellcheck="false">
+          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 活动 / 地点 / 情绪…" aria-label="搜索居民" autocomplete="off" spellcheck="false">
           <select id="roster-role" aria-label="按职业筛选"><option value="">全部职业</option></select>
+          <select id="roster-mood" aria-label="按主调情绪筛选">
+            <option value="">全部情绪</option>
+            <option value="fear">主调 恐惧</option>
+            <option value="joy">主调 喜悦</option>
+            <option value="anger">主调 愤怒</option>
+            <option value="sadness">主调 悲伤</option>
+            <option value="disgust">主调 厌恶</option>
+            <option value="none">无情绪数据</option>
+          </select>
         </div>
         <div class="avg-needs" title="全体可见居民的平均需求（ResidentNeeds）">
           <div class="avg-need"><div class="an-head"><span>饥饿</span><span class="an-val" id="avg-need-hunger-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-hunger"></div></div></div>
@@ -846,7 +975,8 @@
   var MAX_LOG_ENTRIES = 300;
   var MAX_PENDING = 512;
   var STORAGE_KEY = "pworld.town.client.participantKey";
-  var TILE_PX = 24;
+  var TILE_PX = 16;
+  var DETAIL_ZOOM_FACTOR = 2.2;
   var TAU = Math.PI * 2;
   var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif';
 
@@ -909,11 +1039,32 @@
   };
   var POI_TYPE_ZH = {
     plaza: "广场", well: "水井", pond: "池塘", riverbank: "河岸", farm_field: "农田",
-    pasture: "牧场", yard: "农家院", orchard: "果园", woods: "树林", meadow: "草甸"
+    pasture: "牧场", yard: "农家院", orchard: "果园", woods: "树林", meadow: "草甸",
+    grove: "树丛", fishery: "渔场"
+  };
+  var POI_SHORT_ZH = {
+    plaza: "广场", well: "水井", pond: "池塘", riverbank: "河岸", "farm-field": "农田",
+    pasture: "牧场", farmyard: "农家院", orchard: "果园", woods: "东林",
+    "east-meadow": "东草甸", "north-meadow": "北草甸", "south-grove": "南树丛", fishery: "渔场"
   };
   var TOWN_EVENT_ZH = { work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", restock: "补充" };
   var NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"];
   var NEED_ZH = { hunger: "饥饿", thirst: "口渴", energy: "精力", social: "社交", hygiene: "卫生" };
+  var EMOTION_KEYS = ["fear", "joy", "anger", "sadness", "disgust"];
+  var EMOTION_ZH = { fear: "恐惧", joy: "喜悦", anger: "愤怒", sadness: "悲伤", disgust: "厌恶" };
+  var EMOTION_SHORT = { fear: "惧", joy: "悦", anger: "怒", sadness: "悲", disgust: "厌" };
+  var EMOTION_COLORS = { fear: "#818cf8", joy: "#fbbf24", anger: "#f87171", sadness: "#60a5fa", disgust: "#4ade80" };
+  var TRAIT_ZH = { socialite: "社交达人", homebody: "居家型", outdoorsy: "户外型", diligent: "勤勉型" };
+  var MEAL_VENUE_ZH = { home: "家", tavern: "酒馆", bakery: "面包房" };
+  var BIOME_PREF_ZH = {
+    forest: "森林", grass: "草地", meadow: "草甸", farmland: "农田", orchard: "果园",
+    pasture: "牧场", yard: "农家院", home: "家", plaza: "广场", sand: "沙地"
+  };
+  var ACTIVITY_CYCLE_ZH = { diurnal: "昼行", crepuscular: "晨昏活动", nocturnal: "夜行" };
+  var FAV_COLOR = "#f472b6";
+  var FAV_BG = "rgba(60, 12, 40, 0.9)";
+  var FAV_STROKE = "rgba(244, 114, 182, 0.88)";
+  var FAV_TEXT = "#fbcfe8";
 
   var REJECT_TEXT = {
     protocol_mismatch: "协议版本不匹配",
@@ -960,7 +1111,7 @@
   var POI_COLORS = {
     plaza: "#fcd34d", well: "#93c5fd", pond: "#67e8f9", riverbank: "#38bdf8",
     farm_field: "#a3e635", pasture: "#86efac", yard: "#fbbf24", orchard: "#f472b6",
-    woods: "#4ade80", meadow: "#2dd4bf"
+    woods: "#4ade80", meadow: "#2dd4bf", grove: "#84cc16", fishery: "#22d3ee"
   };
   var PHASE_TINT = {
     night: "rgba(9, 20, 56, 0.42)",
@@ -981,11 +1132,12 @@
     hudStatus: $("hud-status"), connDot: $("conn-dot"),
     hudTime: $("hud-time"), hudDay: $("hud-day"), hudWeekday: $("hud-weekday"), hudPhase: $("hud-phase"),
     hudWeather: $("hud-weather"), hudWxDot: $("hud-wx-dot"), hudCounts: $("hud-counts"),
-    hudCountsChip: $("hud-counts-chip"), hudBrain: $("hud-brain"), hudAi: $("hud-ai"), hudAiChip: $("hud-ai-chip"),
+    hudCountsChip: $("hud-counts-chip"), hudBrain: $("hud-brain"), hudMood: $("hud-mood"),
+    hudMoodChip: $("hud-mood-chip"), hudMoodDot: $("hud-mood-dot"), hudAi: $("hud-ai"), hudAiChip: $("hud-ai-chip"),
     hudVisitor: $("hud-visitor"), hudNet: $("hud-net"), speciesStrip: $("species-strip"),
     filterGroup: $("filter-group"), followBtn: $("btn-follow"), zoomOutBtn: $("btn-zoom-out"),
     zoomLabel: $("zoom-label"), zoomInBtn: $("btn-zoom-in"), fitBtn: $("btn-fit"),
-    resetViewBtn: $("btn-reset-view"), legendBtn: $("btn-legend"),
+    zoomDetailBtn: $("btn-zoom-detail"), resetViewBtn: $("btn-reset-view"), legendBtn: $("btn-legend"),
     stageWrap: $("stage-wrap"), canvas: $("town-canvas"), mapEmpty: $("map-empty"),
     tooltip: $("tooltip"), legendPopover: $("legend-popover"),
     log: $("log"), logSub: $("log-sub"), clearLogBtn: $("btn-clear-log"),
@@ -998,19 +1150,35 @@
     detDirective: $("det-directive"), detDirectiveAction: $("det-directive-action"),
     detDirectiveTarget: $("det-directive-target"), detDirectiveReason: $("det-directive-reason"),
     detDirectiveTtl: $("det-directive-ttl"),
+    detMoodBadge: $("det-mood-badge"), detPrefsNote: $("det-prefs-note"),
+    detPrefSocial: $("det-pref-social"), detPrefLeisure: $("det-pref-leisure"), detPrefMeal: $("det-pref-meal"),
+    detPrefWeather: $("det-pref-weather"), detPrefTrait: $("det-pref-trait"),
+    detPrefSensitivity: $("det-pref-sensitivity"), detPrefFriends: $("det-pref-friends"),
     detAnimalName: $("det-animal-name"), detAnimalKind: $("det-animal-kind"), detAnimalTag: $("det-animal-tag"),
     detAnimalBehavior: $("det-animal-behavior"), detAnimalHome: $("det-animal-home"),
     detAnimalOwner: $("det-animal-owner"), detAnimalPos: $("det-animal-pos"),
+    detAnimalMoodBadge: $("det-animal-mood-badge"), detAnimalPrefsNote: $("det-animal-prefs-note"),
+    detAnimalPrefBiome: $("det-animal-pref-biome"), detAnimalPrefRest: $("det-animal-pref-rest"),
+    detAnimalPrefPrey: $("det-animal-pref-prey"), detAnimalPrefSociability: $("det-animal-pref-sociability"),
+    detAnimalPrefBuddy: $("det-animal-pref-buddy"), detAnimalPrefWeather: $("det-animal-pref-weather"),
+    detAnimalPrefCycle: $("det-animal-pref-cycle"), detAnimalPrefSensitivity: $("det-animal-pref-sensitivity"),
     detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
-    rosterList: $("roster-list"),
-    detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {}
+    rosterMood: $("roster-mood"), rosterList: $("roster-list"),
+    detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {},
+    detEmoFills: {}, detEmoVals: {}, detAnimalEmoFills: {}, detAnimalEmoVals: {}
   };
   NEED_KEYS.forEach(function (k) {
     el.detNeedFills[k] = $("det-need-" + k);
     el.detNeedVals[k] = $("det-need-" + k + "-val");
     el.avgFills[k] = $("avg-need-" + k);
     el.avgVals[k] = $("avg-need-" + k + "-val");
+  });
+  EMOTION_KEYS.forEach(function (k) {
+    el.detEmoFills[k] = $("det-emo-" + k);
+    el.detEmoVals[k] = $("det-emo-" + k + "-val");
+    el.detAnimalEmoFills[k] = $("det-animal-emo-" + k);
+    el.detAnimalEmoVals[k] = $("det-animal-emo-" + k + "-val");
   });
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -1098,6 +1266,150 @@
   function behaviorZh(code) { return BEHAVIOR_ZH[code] || code || "—"; }
   function weatherZh(kind) { return WEATHER_ZH[kind] || kind || "—"; }
   function phaseZh(phase) { return PHASE_ZH[phase] || phase || "—"; }
+  function traitZh(trait) { return TRAIT_ZH[trait] || trait || "—"; }
+  function biomeZh(biome) { return BIOME_PREF_ZH[biome] || biome || "—"; }
+  function cycleZh(cycle) { return ACTIVITY_CYCLE_ZH[cycle] || cycle || "—"; }
+
+  function normEmotions(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var out = {};
+    for (var i = 0; i < EMOTION_KEYS.length; i += 1) {
+      var key = EMOTION_KEYS[i];
+      var v = Number(raw[key]);
+      if (!Number.isFinite(v)) return null;
+      out[key] = clamp(Math.round(v), 0, 100);
+    }
+    return out;
+  }
+
+  /** Same tie-break as server dominantEmotion(): highest axis, first axis wins ties. */
+  function dominantEmotion(emotions) {
+    if (!emotions) return null;
+    var bestKey = EMOTION_KEYS[0];
+    var bestVal = -1;
+    for (var i = 0; i < EMOTION_KEYS.length; i += 1) {
+      var key = EMOTION_KEYS[i];
+      var v = Number(emotions[key]);
+      if (!Number.isFinite(v)) return null;
+      if (v > bestVal) { bestVal = v; bestKey = key; }
+    }
+    return { key: bestKey, value: clamp(Math.round(bestVal), 0, 100) };
+  }
+
+  function updateEmoBar(node, pct, key) {
+    if (!node) return;
+    var w = clamp(Math.round(pct), 0, 100) + "%";
+    if (node.__w !== w) { node.__w = w; node.style.width = w; }
+    var cls = "bar-fill emo-fill emo-" + key;
+    if (node.__cls !== cls) { node.__cls = cls; node.className = cls; }
+  }
+
+  function updateEmotionBars(fills, vals, emotions) {
+    for (var i = 0; i < EMOTION_KEYS.length; i += 1) {
+      var key = EMOTION_KEYS[i];
+      var raw = emotions && Number.isFinite(Number(emotions[key])) ? clamp(Math.round(Number(emotions[key])), 0, 100) : null;
+      if (raw === null) {
+        setText(vals[key], "—");
+        updateEmoBar(fills[key], 0, key);
+        if (vals[key]) vals[key].title = "";
+      } else {
+        setText(vals[key], String(raw));
+        updateEmoBar(fills[key], raw, key);
+        if (vals[key]) vals[key].title = EMOTION_ZH[key] + " " + raw + " / 100";
+      }
+    }
+  }
+
+  function updateMoodBadge(node, emotions) {
+    if (!node) return;
+    if (!emotions) {
+      setText(node, "主调 —");
+      setClass(node, "mood-badge mood-none");
+      setTitle(node, "情绪数据不可用（旧版服务器未提供 Emotions 组件）");
+      return;
+    }
+    var dom = dominantEmotion(emotions);
+    if (!dom) {
+      setText(node, "主调 —");
+      setClass(node, "mood-badge mood-none");
+      setTitle(node, "情绪数据无效");
+      return;
+    }
+    setText(node, "主调 " + EMOTION_ZH[dom.key] + " " + dom.value);
+    setClass(node, "mood-badge mood-" + dom.key);
+    setTitle(node, "主导情绪（最高值）：" + EMOTION_ZH[dom.key] + " " + dom.value + " / 100 · 恐惧 " + emotions.fear +
+      " · 喜悦 " + emotions.joy + " · 愤怒 " + emotions.anger + " · 悲伤 " + emotions.sadness + " · 厌恶 " + emotions.disgust);
+  }
+
+  function residentNameById(rid, d) {
+    if (!rid) return "—";
+    var r = d && d.byRid ? d.byRid.get(rid) : null;
+    if (r && r.info && r.info.name) return r.info.name + "（" + rid + "）";
+    if (state.content && Array.isArray(state.content.residents)) {
+      for (var i = 0; i < state.content.residents.length; i += 1) {
+        var cr = state.content.residents[i];
+        if (cr && cr.id === rid) return (cr.name || rid) + "（" + rid + "）";
+      }
+    }
+    return String(rid);
+  }
+
+  function resolveFavPlaceId(value, info) {
+    if (!value) return null;
+    var pid = String(value);
+    if (pid === "home") pid = info && info.homeId ? String(info.homeId) : "home";
+    return pid;
+  }
+
+  function displayFavPlace(value, info) {
+    if (!value) return "—";
+    var resolved = resolveFavPlaceId(value, info);
+    if (!resolved) return String(value);
+    if (String(value) === "home" && info && info.homeId) {
+      return "家 · " + placeName(info.homeId);
+    }
+    if (state.placesById.has(resolved)) return placeLabel(resolved);
+    return String(value);
+  }
+
+  function displayFavPlaceShort(value, info) {
+    if (!value) return "—";
+    var resolved = resolveFavPlaceId(value, info);
+    if (String(value) === "home") return "家";
+    if (POI_SHORT_ZH[resolved]) return POI_SHORT_ZH[resolved];
+    return placeShort(resolved);
+  }
+
+  function displayFavMeal(venue, info) {
+    if (!venue) return "—";
+    if (venue === "home") return "家 · " + placeName(info && info.homeId ? info.homeId : "home");
+    if (venue === "tavern") return placeLabel("tavern");
+    if (venue === "bakery") return placeLabel("bakery");
+    return String(venue);
+  }
+
+  function displayFavMealShort(venue, info) {
+    if (!venue) return "—";
+    if (venue === "home") return "家";
+    if (venue === "tavern") return placeShort("tavern");
+    if (venue === "bakery") return placeShort("bakery");
+    return String(venue);
+  }
+
+  function poiShortLabel(p) {
+    if (!p) return "地点";
+    return POI_SHORT_ZH[p.id] || POI_TYPE_ZH[p.type] || p.name || p.id || "地点";
+  }
+
+  function favKindZh(kind) { return kind === "social" ? "社交" : (kind === "leisure" ? "休闲" : "用餐"); }
+
+  function favPillText(list) {
+    if (!list || !list.length) return "";
+    if (list.length === 1) return "♥ " + favKindZh(list[0].kind) + "最爱";
+    var parts = [];
+    for (var i = 0; i < list.length; i += 1) parts.push(favKindZh(list[i].kind));
+    return "♥ " + parts.join("·") + "最爱";
+  }
 
   // =====================================================================
   // State
@@ -1136,7 +1448,7 @@
     lastIntent: { dx: 0, dy: 0 },
     terrainCanvas: null,
     terrainReady: false,
-    cam: { cx: 40, cy: 40, scale: 10 },
+    cam: { cx: 64, cy: 64, scale: 10 },
     fitScale: 10,
     camReady: false,
     viewW: 0,
@@ -1756,7 +2068,8 @@
     updateRoster(true);
     addLog("info", "内容已加载：居民 " + (Array.isArray(payload.residents) ? payload.residents.length : 0) +
       "，角色 " + (Array.isArray(payload.roles) ? payload.roles.length : 0) +
-      "，物种 " + (Array.isArray(payload.animalSpecies) ? payload.animalSpecies.length : 0), { tag: "内容" });
+      "，物种 " + (Array.isArray(payload.animalSpecies) ? payload.animalSpecies.length : 0) +
+      (Array.isArray(payload.emotionKeys) && payload.emotionKeys.length ? "，含偏好与情绪" : ""), { tag: "内容" });
     updateHud(true);
     updateDetail(true);
   }
@@ -1831,77 +2144,87 @@
   // Terrain pre-render
   // =====================================================================
   function drawTileDetail(g, name, px, py, x, y, hv) {
+    var T = TILE_PX;
     if (name === "water") {
       if ((x + y * 2) % 4 === 0) {
-        var wy = py + 6 + (hv % 10);
+        var wy = py + T * (0.3 + (hv % 5) * 0.1);
         g.strokeStyle = "rgba(255,255,255,0.09)";
         g.lineWidth = 1;
         g.beginPath();
-        g.moveTo(px + 3, wy);
-        g.quadraticCurveTo(px + 8, wy - 2, px + 13, wy);
-        g.quadraticCurveTo(px + 17, wy + 2, px + 21, wy);
+        g.moveTo(px + T * 0.12, wy);
+        g.quadraticCurveTo(px + T * 0.33, wy - T * 0.08, px + T * 0.54, wy);
+        g.quadraticCurveTo(px + T * 0.72, wy + T * 0.08, px + T * 0.88, wy);
         g.stroke();
       }
       return;
     }
     if (name === "forest") {
-      var f1x = 5 + (hv % 7), f1y = 5 + ((hv >> 3) % 7);
+      var f1x = T * (0.2 + (hv % 7) * 0.04);
+      var f1y = T * (0.2 + ((hv >> 3) % 7) * 0.04);
       g.fillStyle = "rgba(9, 38, 26, 0.58)";
-      g.beginPath(); g.arc(px + f1x, py + f1y, 6, 0, TAU); g.fill();
+      g.beginPath(); g.arc(px + f1x, py + f1y, T * 0.26, 0, TAU); g.fill();
       g.fillStyle = "rgba(120, 190, 130, 0.14)";
-      g.beginPath(); g.arc(px + f1x - 1.5, py + f1y - 1.5, 3.2, 0, TAU); g.fill();
-      var f2x = 14 + ((hv >> 5) % 5), f2y = 14 + ((hv >> 8) % 5);
+      g.beginPath(); g.arc(px + f1x - T * 0.06, py + f1y - T * 0.06, T * 0.13, 0, TAU); g.fill();
+      var f2x = T * (0.58 + ((hv >> 5) % 5) * 0.04);
+      var f2y = T * (0.58 + ((hv >> 8) % 5) * 0.04);
       g.fillStyle = "rgba(12, 46, 32, 0.52)";
-      g.beginPath(); g.arc(px + f2x, py + f2y, 5, 0, TAU); g.fill();
+      g.beginPath(); g.arc(px + f2x, py + f2y, T * 0.21, 0, TAU); g.fill();
       return;
     }
     if (name === "farmland") {
       g.strokeStyle = "rgba(0,0,0,0.16)";
       g.lineWidth = 1;
-      for (var ly = 5; ly < TILE_PX; ly += 6) {
-        g.beginPath(); g.moveTo(px, py + ly); g.lineTo(px + TILE_PX, py + ly); g.stroke();
+      var step = Math.max(3, T * 0.25);
+      for (var ly = T * 0.2; ly < T; ly += step) {
+        g.beginPath(); g.moveTo(px, py + ly); g.lineTo(px + T, py + ly); g.stroke();
       }
       g.fillStyle = "rgba(226, 190, 90, 0.38)";
-      for (var cx = 4; cx < TILE_PX; cx += 8) {
-        g.fillRect(px + cx + ((hv >> 2) % 3), py + 3 + (((hv >> 4) % 2) * 6), 2, 2);
+      var dot = Math.max(1.5, T * 0.09);
+      var cstep = Math.max(4, T * 0.34);
+      for (var cx = T * 0.16; cx < T; cx += cstep) {
+        g.fillRect(px + cx + ((hv >> 2) % 3), py + T * 0.12 + (((hv >> 4) % 2) * T * 0.25), dot, dot);
       }
       return;
     }
     if (name === "bridge") {
       g.strokeStyle = "rgba(0,0,0,0.22)";
       g.lineWidth = 1;
-      for (var by = 4; by < TILE_PX; by += 5) {
-        g.beginPath(); g.moveTo(px, py + by); g.lineTo(px + TILE_PX, py + by); g.stroke();
+      var bstep = Math.max(3, T * 0.21);
+      for (var by = T * 0.16; by < T; by += bstep) {
+        g.beginPath(); g.moveTo(px, py + by); g.lineTo(px + T, py + by); g.stroke();
       }
       g.fillStyle = "rgba(255,255,255,0.08)";
-      g.fillRect(px + 2, py, 2, TILE_PX);
-      g.fillRect(px + TILE_PX - 4, py, 2, TILE_PX);
+      var rail = Math.max(1, T * 0.08);
+      g.fillRect(px + T * 0.1, py, rail, T);
+      g.fillRect(px + T * 0.9 - rail, py, rail, T);
       return;
     }
     if (name === "plaza") {
       g.strokeStyle = "rgba(0,0,0,0.10)";
       g.lineWidth = 1;
-      g.strokeRect(px + 0.5, py + 0.5, TILE_PX - 1, TILE_PX - 1);
+      g.strokeRect(px + 0.5, py + 0.5, T - 1, T - 1);
       g.beginPath();
-      g.moveTo(px, py + 12); g.lineTo(px + TILE_PX, py + 12);
-      g.moveTo(px + 12, py); g.lineTo(px + 12, py + TILE_PX);
+      g.moveTo(px, py + T / 2); g.lineTo(px + T, py + T / 2);
+      g.moveTo(px + T / 2, py); g.lineTo(px + T / 2, py + T);
       g.stroke();
       return;
     }
     if (name === "grass" || name === "pasture") {
-      var gx = px + 4 + (hv % 14), gy = py + 8 + ((hv >> 4) % 12);
+      var gx = px + T * (0.18 + (hv % 14) * 0.045);
+      var gy = py + T * (0.34 + ((hv >> 4) % 12) * 0.04);
       g.strokeStyle = name === "pasture" ? "rgba(190,235,150,0.20)" : "rgba(200,240,170,0.14)";
       g.lineWidth = 1;
-      g.beginPath(); g.moveTo(gx - 2, gy); g.lineTo(gx, gy - 3); g.lineTo(gx + 2, gy); g.stroke();
+      g.beginPath(); g.moveTo(gx - T * 0.09, gy); g.lineTo(gx, gy - T * 0.13); g.lineTo(gx + T * 0.09, gy); g.stroke();
       g.fillStyle = "rgba(255,255,255,0.05)";
-      g.fillRect(px + 3 + ((hv >> 8) % 18), py + 4 + ((hv >> 12) % 16), 2, 2);
+      g.fillRect(px + T * (0.15 + ((hv >> 8) % 18) * 0.035), py + T * (0.18 + ((hv >> 12) % 16) * 0.035), Math.max(1, T * 0.08), Math.max(1, T * 0.08));
       return;
     }
     if (name === "road" || name === "sand") {
+      var sp = Math.max(1, T * 0.08);
       g.fillStyle = "rgba(255,255,255,0.05)";
-      g.fillRect(px + 3 + (hv % 16), py + 4 + ((hv >> 5) % 16), 2, 2);
+      g.fillRect(px + T * (0.12 + (hv % 16) * 0.045), py + T * (0.18 + ((hv >> 5) % 16) * 0.04), sp, sp);
       g.fillStyle = "rgba(0,0,0,0.12)";
-      g.fillRect(px + 12 + ((hv >> 8) % 8), py + 12 + ((hv >> 12) % 8), 2, 2);
+      g.fillRect(px + T * (0.5 + ((hv >> 8) % 8) * 0.045), py + T * (0.5 + ((hv >> 12) % 8) * 0.04), sp, sp);
     }
   }
 
@@ -1951,10 +2274,14 @@
       byRid: new Map(), byEid: new Map(),
       speciesCounts: {}, wild: 0, domestic: 0,
       bt: 0, aiBrains: 0,
-      avgNeeds: null, activityCounts: {}, placeIndoorCounts: {}
+      avgNeeds: null, activityCounts: {}, placeIndoorCounts: {},
+      avgEmotions: null, moodCounts: {}, emotionResidentCount: 0
     };
     var needSums = { hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 };
     var needCount = 0;
+    var emoSums = { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
+    var emoCount = 0;
+    var moodCounts = { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent !== "object") return;
       var c = ent.components && typeof ent.components === "object" ? ent.components : {};
@@ -1971,7 +2298,9 @@
         var rItem = {
           type: "resident", eid: ent.id, ent: ent, info: info,
           state: c.ResidentState || null, needs: c.ResidentNeeds || null,
-          directive: c.ResidentDirective || null, transform: ent.transform || null
+          directive: c.ResidentDirective || null, transform: ent.transform || null,
+          prefs: c.ResidentPreferences && typeof c.ResidentPreferences === "object" ? c.ResidentPreferences : null,
+          emotions: normEmotions(c.Emotions)
         };
         d.residents.push(rItem);
         if (info.id) d.byRid.set(info.id, rItem);
@@ -1994,6 +2323,15 @@
           }
           if (ok) needCount += 1;
         }
+        if (rItem.emotions) {
+          emoCount += 1;
+          for (var ei = 0; ei < EMOTION_KEYS.length; ei += 1) {
+            var ek = EMOTION_KEYS[ei];
+            emoSums[ek] += rItem.emotions[ek];
+          }
+          var dom = dominantEmotion(rItem.emotions);
+          if (dom) moodCounts[dom.key] += 1;
+        }
         return;
       }
       if (ent.kind === "visitor") {
@@ -2008,7 +2346,9 @@
       if (c.AnimalInfo && typeof c.AnimalInfo === "object") {
         var aItem = {
           type: "animal", eid: ent.id, ent: ent, info: c.AnimalInfo,
-          state: c.AnimalState || null, transform: ent.transform || null
+          state: c.AnimalState || null, transform: ent.transform || null,
+          prefs: c.AnimalPreferences && typeof c.AnimalPreferences === "object" ? c.AnimalPreferences : null,
+          emotions: normEmotions(c.Emotions)
         };
         d.animals.push(aItem);
         d.byEid.set(ent.id, aItem);
@@ -2026,6 +2366,15 @@
       d.avgNeeds = {};
       for (var k = 0; k < NEED_KEYS.length; k += 1) {
         d.avgNeeds[NEED_KEYS[k]] = needSums[NEED_KEYS[k]] / needCount;
+      }
+    }
+    d.moodCounts = moodCounts;
+    d.emotionResidentCount = emoCount;
+    if (emoCount > 0) {
+      d.avgEmotions = {};
+      for (var ek2 = 0; ek2 < EMOTION_KEYS.length; ek2 += 1) {
+        var ekey = EMOTION_KEYS[ek2];
+        d.avgEmotions[ekey] = emoSums[ekey] / emoCount;
       }
     }
     state.derived = d;
@@ -2141,6 +2490,7 @@
     all.textContent = "全部职业";
     el.rosterRole.appendChild(all);
     el.rosterRole.value = "";
+    if (el.rosterMood) el.rosterMood.value = "";
   }
 
   function updateHud() {
@@ -2192,6 +2542,27 @@
 
     setText(el.hudBrain, "BT " + d.bt + " · AI " + d.aiBrains);
     setTitle(el.hudBrain.parentNode, "居民大脑模式：BT 行为树 " + d.bt + " 人 · AI 外部大脑 " + d.aiBrains + " 人");
+
+    if (d.avgEmotions) {
+      var avgDom = dominantEmotion(d.avgEmotions);
+      var ae = d.avgEmotions;
+      setText(el.hudMood, "情绪 主调" + (avgDom ? EMOTION_ZH[avgDom.key] : "—") +
+        " · 惧" + Math.round(ae.fear) + " 悦" + Math.round(ae.joy) + " 怒" + Math.round(ae.anger) +
+        " 悲" + Math.round(ae.sadness) + " 厌" + Math.round(ae.disgust));
+      setClass(el.hudMoodDot, "mood-dot mood-" + (avgDom ? avgDom.key : "none"));
+      var dist = [];
+      for (var mi = 0; mi < EMOTION_KEYS.length; mi += 1) {
+        var mk = EMOTION_KEYS[mi];
+        dist.push(EMOTION_ZH[mk] + " " + (d.moodCounts[mk] || 0));
+      }
+      setTitle(el.hudMoodChip, "可见居民平均情绪（Emotions，" + d.emotionResidentCount + " 人）：恐惧 " + ae.fear.toFixed(1) +
+        " · 喜悦 " + ae.joy.toFixed(1) + " · 愤怒 " + ae.anger.toFixed(1) + " · 悲伤 " + ae.sadness.toFixed(1) +
+        " · 厌恶 " + ae.disgust.toFixed(1) + "；主调分布：" + dist.join(" · "));
+    } else {
+      setText(el.hudMood, "情绪 —");
+      setClass(el.hudMoodDot, "mood-dot mood-none");
+      setTitle(el.hudMoodChip, "可见居民平均情绪（Emotions）· 暂无数据（旧版服务器未提供）");
+    }
 
     var ai = d.ai;
     if (ai && ai.enabled) {
@@ -2328,6 +2699,9 @@
       var name = document.createElement("span");
       name.className = "roster-name";
       name.textContent = info.name || rid;
+      var mood = document.createElement("span");
+      mood.className = "mood-chip mood-none";
+      mood.textContent = "—";
       var badge = document.createElement("span");
       badge.className = "brain-badge bt";
       badge.textContent = "BT";
@@ -2335,6 +2709,7 @@
       ridEl.className = "rid";
       ridEl.textContent = rid;
       top.appendChild(name);
+      top.appendChild(mood);
       top.appendChild(badge);
       top.appendChild(ridEl);
       var sub = document.createElement("span");
@@ -2345,7 +2720,7 @@
       btn.appendChild(dot);
       btn.appendChild(main);
       frag.appendChild(btn);
-      state.rosterRows.set(rid, { btn: btn, dot: dot, name: name, badge: badge, sub: sub, info: info, sig: "" });
+      state.rosterRows.set(rid, { btn: btn, dot: dot, name: name, mood: mood, badge: badge, sub: sub, info: info, sig: "" });
     });
     el.rosterList.appendChild(frag);
     state.rosterBuilt = true;
@@ -2372,6 +2747,7 @@
     var d = ensureDerived();
     var q = el.rosterSearch.value.trim().toLowerCase();
     var roleFilter = el.rosterRole.value;
+    var moodFilter = el.rosterMood ? el.rosterMood.value : "";
     var total = state.rosterRows.size;
     var shown = 0;
     state.rosterRows.forEach(function (row, rid) {
@@ -2385,8 +2761,14 @@
       var brain = st ? (st.brain === "ai" ? "AI" : "BT") : "—";
       var rZh = roleZh(role);
       var name = info && info.name ? info.name : rid;
-      var hay = (name + " " + rid + " " + role + " " + rZh + " " + activity + " " + goalText + " " + place).toLowerCase();
-      var visible = (!q || hay.indexOf(q) >= 0) && (!roleFilter || role === roleFilter);
+      var emotions = res && res.emotions ? res.emotions : null;
+      var dom = emotions ? dominantEmotion(emotions) : null;
+      var prefs = res && res.prefs ? res.prefs : (info && info.trait ? info : null);
+      var traitText = prefs && prefs.trait ? traitZh(prefs.trait) : "";
+      var hay = (name + " " + rid + " " + role + " " + rZh + " " + activity + " " + goalText + " " + place + " " +
+        (dom ? EMOTION_ZH[dom.key] + " " + EMOTION_SHORT[dom.key] : "") + " " + traitText).toLowerCase();
+      var visible = (!q || hay.indexOf(q) >= 0) && (!roleFilter || role === roleFilter) &&
+        (!moodFilter || (moodFilter === "none" ? !dom : !!(dom && dom.key === moodFilter)));
       if (row.btn.classList.contains("hidden") === visible) row.btn.classList.toggle("hidden", !visible);
       if (!visible) return;
       shown += 1;
@@ -2398,14 +2780,23 @@
       }
       var subText = rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " · " + place : "");
       var badgeText = brain;
-      var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0");
+      var moodKey = dom ? dom.key : "none";
+      var moodText = dom ? (EMOTION_SHORT[dom.key] + dom.value) : "—";
+      var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + moodKey + "|" + moodText + "|" + traitText + "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0");
       if (force || row.sig !== sig) {
         row.sig = sig;
         setText(row.name, name);
+        setText(row.mood, moodText);
+        setClass(row.mood, "mood-chip mood-" + moodKey);
+        setTitle(row.mood, dom
+          ? "主调情绪 " + EMOTION_ZH[dom.key] + " " + dom.value + " / 100 · 恐惧 " + emotions.fear + " · 喜悦 " + emotions.joy +
+            " · 愤怒 " + emotions.anger + " · 悲伤 " + emotions.sadness + " · 厌恶 " + emotions.disgust
+          : "情绪数据不可用");
         setText(row.sub, subText);
         setText(row.badge, badgeText);
         setClass(row.badge, "brain-badge " + (brain === "AI" ? "ai" : "bt"));
-        var title = name + "（" + rid + "）· " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "");
+        var title = name + "（" + rid + "）· " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "") +
+          (dom ? " · 情绪 主调" + EMOTION_ZH[dom.key] + dom.value : "") + (traitText ? " · 特质 " + traitText : "");
         row.btn.title = title;
         row.btn.setAttribute("aria-pressed", selected ? "true" : "false");
       }
@@ -2513,6 +2904,42 @@
           el.detNeedVals[key].title = NEED_ZH[key] + " " + v + " / 100";
         }
       }
+
+      updateEmotionBars(el.detEmoFills, el.detEmoVals, res.emotions);
+      updateMoodBadge(el.detMoodBadge, res.emotions);
+
+      var rprefs = res.prefs;
+      if (rprefs) {
+        setText(el.detPrefsNote, "");
+        setText(el.detPrefSocial, displayFavPlace(rprefs.favoriteSocialPlace, info));
+        setTitle(el.detPrefSocial, "favoriteSocialPlace = " + (rprefs.favoriteSocialPlace || "—") +
+          (String(rprefs.favoriteSocialPlace) === "home" ? " → " + info.homeId : ""));
+        setText(el.detPrefLeisure, displayFavPlace(rprefs.favoriteLeisurePlace, info));
+        setTitle(el.detPrefLeisure, "favoriteLeisurePlace = " + (rprefs.favoriteLeisurePlace || "—") +
+          (String(rprefs.favoriteLeisurePlace) === "home" ? " → " + info.homeId : ""));
+        setText(el.detPrefMeal, displayFavMeal(rprefs.favoriteMealVenue, info));
+        setTitle(el.detPrefMeal, "favoriteMealVenue = " + (rprefs.favoriteMealVenue || "—"));
+        var favWeather = rprefs.favoriteWeather ? weatherZh(rprefs.favoriteWeather) + (d.weather && d.weather.kind === rprefs.favoriteWeather ? "（当前）" : "") : "—";
+        setText(el.detPrefWeather, favWeather);
+        setTitle(el.detPrefWeather, "favoriteWeather = " + (rprefs.favoriteWeather || "—"));
+        setText(el.detPrefTrait, rprefs.trait ? traitZh(rprefs.trait) + "（" + rprefs.trait + "）" : "—");
+        setTitle(el.detPrefTrait, "trait = " + (rprefs.trait || "—"));
+        var rsens = Number(rprefs.emotionalSensitivity);
+        setText(el.detPrefSensitivity, Number.isFinite(rsens) ? rsens.toFixed(2) : "—");
+        setTitle(el.detPrefSensitivity, "emotionalSensitivity（情绪评估变化缩放 0.65..1.35）");
+        var friendIds = Array.isArray(rprefs.friends) ? rprefs.friends : [];
+        setText(el.detPrefFriends, friendIds.length ? friendIds.map(function (fid) { return residentNameById(fid, d); }).join("、") : "—");
+        setTitle(el.detPrefFriends, "friends（偏好好友）：" + (friendIds.join(", ") || "—"));
+      } else {
+        setText(el.detPrefsNote, "旧版服务器未提供偏好数据");
+        setText(el.detPrefSocial, "—"); setTitle(el.detPrefSocial, "");
+        setText(el.detPrefLeisure, "—"); setTitle(el.detPrefLeisure, "");
+        setText(el.detPrefMeal, "—"); setTitle(el.detPrefMeal, "");
+        setText(el.detPrefWeather, "—"); setTitle(el.detPrefWeather, "");
+        setText(el.detPrefTrait, "—"); setTitle(el.detPrefTrait, "");
+        setText(el.detPrefSensitivity, "—"); setTitle(el.detPrefSensitivity, "");
+        setText(el.detPrefFriends, "—"); setTitle(el.detPrefFriends, "");
+      }
     } else if (kindShown === "animal") {
       var ainfo = animal.info || {};
       var species = ainfo.species || animal.ent.kind || "animal";
@@ -2526,22 +2953,47 @@
       setText(el.detAnimalBehavior, behaviorZh(beh));
       setText(el.detAnimalHome, ainfo.homeId ? placeLabel(ainfo.homeId) : "—");
       if (ainfo.ownerResidentId) {
-        var owner = d.byRid.get(ainfo.ownerResidentId);
-        var ownerName = owner && owner.info ? owner.info.name : null;
-        if (!ownerName && state.content && Array.isArray(state.content.residents)) {
-          for (var ci = 0; ci < state.content.residents.length; ci += 1) {
-            if (state.content.residents[ci] && state.content.residents[ci].id === ainfo.ownerResidentId) {
-              ownerName = state.content.residents[ci].name;
-              break;
-            }
-          }
-        }
-        setText(el.detAnimalOwner, (ownerName ? ownerName + " " : "") + "（" + ainfo.ownerResidentId + "）");
+        setText(el.detAnimalOwner, residentNameById(ainfo.ownerResidentId, d));
       } else {
         setText(el.detAnimalOwner, "—");
       }
       setText(el.detAnimalPos, "#" + animal.eid + " · " + (atr && Number.isFinite(atr.x) && Number.isFinite(atr.y)
         ? "(" + atr.x.toFixed(1) + ", " + atr.y.toFixed(1) + ")" : "—"));
+
+      updateEmotionBars(el.detAnimalEmoFills, el.detAnimalEmoVals, animal.emotions);
+      updateMoodBadge(el.detAnimalMoodBadge, animal.emotions);
+      var aprefs = animal.prefs;
+      if (aprefs) {
+        setText(el.detAnimalPrefsNote, "");
+        setText(el.detAnimalPrefBiome, aprefs.favoriteBiome ? biomeZh(aprefs.favoriteBiome) + "（" + aprefs.favoriteBiome + "）" : "—");
+        setTitle(el.detAnimalPrefBiome, "favoriteBiome = " + (aprefs.favoriteBiome || "—"));
+        setText(el.detAnimalPrefRest, aprefs.favoriteRest ? biomeZh(aprefs.favoriteRest) + "（" + aprefs.favoriteRest + "）" : "—");
+        setTitle(el.detAnimalPrefRest, "favoriteRest = " + (aprefs.favoriteRest || "—"));
+        setText(el.detAnimalPrefPrey, aprefs.favoritePrey ? speciesZh(aprefs.favoritePrey) + "（" + aprefs.favoritePrey + "）" : "无");
+        setTitle(el.detAnimalPrefPrey, "favoritePrey = " + (aprefs.favoritePrey || "null"));
+        var soc = Number(aprefs.sociability);
+        setText(el.detAnimalPrefSociability, Number.isFinite(soc) ? Math.round(soc) + " / 100" : "—");
+        setTitle(el.detAnimalPrefSociability, "sociability（≥50 偏好结群，<50 偏好独处）");
+        setText(el.detAnimalPrefBuddy, aprefs.buddyGroup || "—");
+        setTitle(el.detAnimalPrefBuddy, "buddyGroup（同伴群组标识）");
+        setText(el.detAnimalPrefWeather, aprefs.favoriteWeather ? weatherZh(aprefs.favoriteWeather) + (d.weather && d.weather.kind === aprefs.favoriteWeather ? "（当前）" : "") : "—");
+        setTitle(el.detAnimalPrefWeather, "favoriteWeather = " + (aprefs.favoriteWeather || "—"));
+        setText(el.detAnimalPrefCycle, aprefs.activityCycle ? cycleZh(aprefs.activityCycle) + "（" + aprefs.activityCycle + "）" : "—");
+        setTitle(el.detAnimalPrefCycle, "activityCycle = " + (aprefs.activityCycle || "—"));
+        var asens = Number(aprefs.emotionalSensitivity);
+        setText(el.detAnimalPrefSensitivity, Number.isFinite(asens) ? asens.toFixed(2) : "—");
+        setTitle(el.detAnimalPrefSensitivity, "emotionalSensitivity（情绪评估变化缩放 0.65..1.35）");
+      } else {
+        setText(el.detAnimalPrefsNote, "旧版服务器未提供偏好数据");
+        setText(el.detAnimalPrefBiome, "—"); setTitle(el.detAnimalPrefBiome, "");
+        setText(el.detAnimalPrefRest, "—"); setTitle(el.detAnimalPrefRest, "");
+        setText(el.detAnimalPrefPrey, "—"); setTitle(el.detAnimalPrefPrey, "");
+        setText(el.detAnimalPrefSociability, "—"); setTitle(el.detAnimalPrefSociability, "");
+        setText(el.detAnimalPrefBuddy, "—"); setTitle(el.detAnimalPrefBuddy, "");
+        setText(el.detAnimalPrefWeather, "—"); setTitle(el.detAnimalPrefWeather, "");
+        setText(el.detAnimalPrefCycle, "—"); setTitle(el.detAnimalPrefCycle, "");
+        setText(el.detAnimalPrefSensitivity, "—"); setTitle(el.detAnimalPrefSensitivity, "");
+      }
     } else if (kindShown === "visitor") {
       var vinfo = vis.info || {};
       var vname2 = vinfo.name || (vis.eid === state.ownEntityId ? state.participantKey : null) || "访客";
@@ -2575,8 +3027,8 @@
     var d = ensureDerived();
     var s = resolvedSelected(d);
     if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
-      var targetScale = Math.max(state.cam.scale, state.fitScale * 1.75);
-      state.cam.scale = clamp(targetScale, Math.max(1.5, state.fitScale * 0.85), 64);
+      var targetScale = Math.max(state.cam.scale, state.fitScale * DETAIL_ZOOM_FACTOR);
+      state.cam.scale = clamp(targetScale, Math.max(1.2, state.fitScale * 0.8), 48);
       state.cam.cx = s.x;
       state.cam.cy = s.y;
       clampCam();
@@ -2639,8 +3091,8 @@
 
   function zoomAt(sx, sy, nextScale) {
     if (!state.map) return;
-    var minS = Math.max(1.5, state.fitScale * 0.85);
-    var maxS = 64;
+    var minS = Math.max(1.2, state.fitScale * 0.8);
+    var maxS = 48;
     nextScale = clamp(nextScale, minS, maxS);
     if (Math.abs(nextScale - state.cam.scale) < 0.0001) return;
     var rs = state.follow ? resolvedSelected(ensureDerived()) : null;
@@ -2654,8 +3106,21 @@
       state.cam.scale = nextScale;
       state.cam.cx = wx - (sx - state.viewW / 2) / nextScale;
       state.cam.cy = wy - (sy - state.viewH / 2) / nextScale;
-      clampCam();
     }
+    clampCam();
+    updateZoomLabel();
+  }
+
+  function zoomDetailPreset() {
+    if (!state.map) return;
+    var target = clamp(state.fitScale * DETAIL_ZOOM_FACTOR, Math.max(1.2, state.fitScale * 0.8), 48);
+    var rs = resolvedSelected(ensureDerived());
+    state.cam.scale = target;
+    if (rs && Number.isFinite(rs.x) && Number.isFinite(rs.y)) {
+      state.cam.cx = rs.x;
+      state.cam.cy = rs.y;
+    }
+    clampCam();
     updateZoomLabel();
   }
 
@@ -2691,8 +3156,10 @@
       el.canvas.height = Math.max(1, Math.round(h * dpr));
     }
     if (state.map) {
-      if (!state.camReady) fitTown();
-      else {
+      var wasFit = state.camReady && state.fitScale > 0 && Math.abs(state.cam.scale - state.fitScale) <= state.fitScale * 0.02;
+      if (!state.camReady || wasFit) {
+        fitTown();
+      } else {
         state.fitScale = computeFitScale();
         clampCam();
         updateZoomLabel();
@@ -2804,7 +3271,26 @@
     return r && r.state ? r.state.placeId : null;
   }
 
-  function baseMarkerRadius(scale) { return clamp(scale * 0.36, 2.8, 7.4); }
+  function selectedFavoritePlaces(d) {
+    if (!state.selected || state.selected.kind !== "resident") return null;
+    var r = d.byRid.get(state.selected.rid);
+    var prefs = r && r.prefs ? r.prefs : null;
+    if (!prefs) return null;
+    var favorites = new Map();
+    function add(value, kind) {
+      if (!value) return;
+      var pid = resolveFavPlaceId(value, r.info);
+      if (!pid || !state.placesById.has(pid)) return;
+      if (!favorites.has(pid)) favorites.set(pid, []);
+      favorites.get(pid).push({ kind: kind });
+    }
+    add(prefs.favoriteSocialPlace, "social");
+    add(prefs.favoriteLeisurePlace, "leisure");
+    add(prefs.favoriteMealVenue, "meal");
+    return favorites.size ? favorites : null;
+  }
+
+  function baseMarkerRadius(scale) { return clamp(scale * 0.36, 2.4, 7.2); }
   function residentRingRadius(scale) {
     var r = baseMarkerRadius(scale);
     return r + Math.max(1.4, r * 0.34) + 0.6;
@@ -3102,14 +3588,19 @@
   }
 
   function selectedLabelFor(item) {
+    var moodSuffix = "";
+    if (item.emotions) {
+      var dm = dominantEmotion(item.emotions);
+      if (dm) moodSuffix = " · " + EMOTION_SHORT[dm.key] + dm.value;
+    }
     if (item.type === "resident") {
       var act = item.state ? activityZh(item.state.activity) : "—";
-      return (item.info.name || item.info.id) + " · " + act;
+      return (item.info.name || item.info.id) + " · " + act + moodSuffix;
     }
     if (item.type === "animal") {
       var sp = (item.info && item.info.species) || item.ent.kind;
       var beh = item.state ? behaviorZh(item.state.behavior) : "—";
-      return speciesZh(sp) + " · " + beh;
+      return speciesZh(sp) + " · " + beh + moodSuffix;
     }
     var name = (item.info && item.info.name) || "访客";
     return (item.eid === state.ownEntityId ? "你 · " : "访客 · ") + name;
@@ -3155,9 +3646,9 @@
     }
   }
 
-  function drawPois(ctx, now) {
+  function drawPois(ctx, now, favorites) {
     var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
-    var showLabel = scale >= 6.2;
+    var showLabel = scale >= 4.3;
     var selPlace = selectedPlaceId(d);
     var hoverId = state.hover && state.hover.kind === "poi" ? state.hover.poi.id : null;
     for (var i = 0; i < map.pois.length; i += 1) {
@@ -3203,8 +3694,24 @@
         ctx.stroke();
         ctx.setLineDash([]);
       }
+      if (favorites && favorites.has(p.id)) {
+        var fpulse = 0.5 + 0.5 * Math.sin(now * 0.004);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 9.5 + fpulse * 1.4, 0, TAU);
+        ctx.strokeStyle = "rgba(244, 114, 182, " + (0.68 + fpulse * 0.28).toFixed(2) + ")";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([2, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawLabelPill(ctx, favPillText(favorites.get(p.id)), cx, cy - r - 13, {
+          size: 9.5,
+          bg: FAV_BG,
+          stroke: FAV_STROKE,
+          color: FAV_TEXT
+        });
+      }
       if (showLabel) {
-        var label = POI_TYPE_ZH[p.type] || p.name || p.id || "POI";
+        var label = poiShortLabel(p);
         drawLabelPill(ctx, label, cx, cy + r + 10, {
           size: clamp(scale * 0.62, 8.5, 10.5),
           bg: "rgba(7,12,22,0.74)",
@@ -3214,12 +3721,12 @@
     }
   }
 
-  function drawBuildings(ctx, now) {
+  function drawBuildings(ctx, now, favorites) {
     var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
     var phase = d.clock && d.clock.phase ? d.clock.phase : "day";
     var lightsOn = phase === "night" || phase === "dusk";
-    var showTypeLabel = scale >= 6.2;
-    var showHomeLabel = scale >= 19;
+    var showTypeLabel = scale >= 5.8;
+    var showHomeLabel = scale >= 14;
     var selPlace = selectedPlaceId(d);
     var hoverId = state.hover && state.hover.kind === "building" ? state.hover.building.id : null;
     for (var i = 0; i < map.buildings.length; i += 1) {
@@ -3308,6 +3815,23 @@
         ctx.setLineDash([4, 3]);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+      if (favorites && favorites.has(b.id)) {
+        var fpulse2 = 0.5 + 0.5 * Math.sin(now * 0.004);
+        rr(ctx, sx + 2.5, sy + 2.5, sw - 5, sh - 5, 5);
+        ctx.strokeStyle = "rgba(244, 114, 182, " + (0.68 + fpulse2 * 0.28).toFixed(2) + ")";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([2, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        var favY = sy - 6;
+        if (favY < 12) favY = sy + sh + 8;
+        drawLabelPill(ctx, favPillText(favorites.get(b.id)), sx + sw / 2, favY, {
+          size: 9.5,
+          bg: FAV_BG,
+          stroke: FAV_STROKE,
+          color: FAV_TEXT
+        });
       }
       if (showTypeLabel && b.type !== "home") {
         var label = BUILDING_TYPE_ZH[b.type] || b.name || b.id || "建筑";
@@ -3428,8 +3952,9 @@
     ctx.lineWidth = 1;
     ctx.strokeRect(left + 0.5, top + 0.5, mapW - 1, mapH - 1);
 
-    if (state.filters.pois) drawPois(ctx, now);
-    if (state.filters.buildings) drawBuildings(ctx, now);
+    var favs = selectedFavoritePlaces(d);
+    if (state.filters.pois) drawPois(ctx, now, favs);
+    if (state.filters.buildings) drawBuildings(ctx, now, favs);
     drawEntities(ctx, now);
     drawWeatherParticles(ctx, weather, now, left, top, mapW, mapH);
   }
@@ -3510,7 +4035,7 @@
   function buildTooltipHtml(hit) {
     var d = ensureDerived();
     if (hit.kind === "entity") {
-      var item = hit.item;
+      var item = (hit.eid !== undefined && d.byEid.get(hit.eid)) || hit.item;
       if (item.type === "resident") {
         var info = item.info, st = item.state, needs = item.needs, dir = item.directive;
         var brain = st && st.brain === "ai" ? "AI 大脑" : "BT 行为树";
@@ -3525,6 +4050,29 @@
           lines.push('<div class="tt-row">饥 ' + esc(needs.hunger) + ' · 渴 ' + esc(needs.thirst) + ' · 精 ' + esc(needs.energy) +
             ' · 社 ' + esc(needs.social) + ' · 洁 ' + esc(needs.hygiene) + '</div>');
         }
+        if (item.emotions) {
+          var rdom = dominantEmotion(item.emotions);
+          var re = item.emotions;
+          lines.push('<div class="tt-row">情绪：主调 ' + esc(EMOTION_ZH[rdom.key]) + ' ' + rdom.value +
+            ' · 惧 ' + re.fear + ' 悦 ' + re.joy + ' 怒 ' + re.anger + ' 悲 ' + re.sadness + ' 厌 ' + re.disgust + '</div>');
+        } else {
+          lines.push('<div class="tt-row tt-muted">情绪：—</div>');
+        }
+        if (item.prefs) {
+          var rp = item.prefs;
+          var prefBits = [];
+          prefBits.push("社交 " + displayFavPlaceShort(rp.favoriteSocialPlace, info));
+          prefBits.push("休闲 " + displayFavPlaceShort(rp.favoriteLeisurePlace, info));
+          prefBits.push("用餐 " + displayFavMealShort(rp.favoriteMealVenue, info));
+          if (rp.favoriteWeather) prefBits.push("天气 " + weatherZh(rp.favoriteWeather));
+          if (rp.trait) prefBits.push("特质 " + traitZh(rp.trait));
+          lines.push('<div class="tt-row">喜好：' + esc(prefBits.join(" · ")) + '</div>');
+          if (Array.isArray(rp.friends) && rp.friends.length) {
+            lines.push('<div class="tt-row">好友：' + esc(rp.friends.map(function (fid) { return residentNameById(fid, d); }).join("、")) + '</div>');
+          }
+        } else {
+          lines.push('<div class="tt-row tt-muted">喜好：—</div>');
+        }
         if (dir) {
           lines.push('<div class="tt-row">AI 指令：' + esc(aiActionZh(dir.action)) + ' → ' + esc(formatTarget(dir.target, d)) + '</div>');
         }
@@ -3535,11 +4083,36 @@
         var ainfo = item.info || {};
         var sp = ainfo.species || item.ent.kind || "animal";
         var beh = item.state ? item.state.behavior : "";
-        return '<div class="tt-title">' + esc(speciesZh(sp)) + ' <span class="tt-sub">#' + esc(item.eid) + ' · ' + esc(sp) + '</span></div>' +
-          '<div class="tt-row">' + (ainfo.wild ? "野生动物" : "家养动物") + ' · ' + esc(behaviorZh(beh)) + '</div>' +
-          '<div class="tt-row">栖息地：' + esc(ainfo.homeId ? placeLabel(ainfo.homeId) : "—") +
-          (ainfo.ownerResidentId ? ' · 主人 ' + esc(ainfo.ownerResidentId) : '') + '</div>' +
-          '<div class="tt-sub">点击查看详情</div>';
+        var alines = [];
+        alines.push('<div class="tt-title">' + esc(speciesZh(sp)) + ' <span class="tt-sub">#' + esc(item.eid) + ' · ' + esc(sp) + '</span></div>');
+        alines.push('<div class="tt-row">' + (ainfo.wild ? "野生动物" : "家养动物") + ' · ' + esc(behaviorZh(beh)) + '</div>');
+        alines.push('<div class="tt-row">栖息地：' + esc(ainfo.homeId ? placeLabel(ainfo.homeId) : "—") +
+          (ainfo.ownerResidentId ? ' · 主人 ' + esc(residentNameById(ainfo.ownerResidentId, d)) : '') + '</div>');
+        if (item.emotions) {
+          var adom = dominantEmotion(item.emotions);
+          var ae2 = item.emotions;
+          alines.push('<div class="tt-row">情绪：主调 ' + esc(EMOTION_ZH[adom.key]) + ' ' + adom.value +
+            ' · 惧 ' + ae2.fear + ' 悦 ' + ae2.joy + ' 怒 ' + ae2.anger + ' 悲 ' + ae2.sadness + ' 厌 ' + ae2.disgust + '</div>');
+        } else {
+          alines.push('<div class="tt-row tt-muted">情绪：—</div>');
+        }
+        if (item.prefs) {
+          var ap = item.prefs;
+          var abits = [];
+          if (ap.favoriteBiome) abits.push("群系 " + biomeZh(ap.favoriteBiome));
+          if (ap.favoriteRest) abits.push("休息 " + biomeZh(ap.favoriteRest));
+          abits.push("猎物 " + (ap.favoritePrey ? speciesZh(ap.favoritePrey) : "无"));
+          if (Number.isFinite(Number(ap.sociability))) abits.push("社交 " + Math.round(Number(ap.sociability)));
+          if (ap.buddyGroup) abits.push("群组 " + ap.buddyGroup);
+          if (ap.favoriteWeather) abits.push("天气 " + weatherZh(ap.favoriteWeather));
+          if (ap.activityCycle) abits.push("节律 " + cycleZh(ap.activityCycle));
+          if (Number.isFinite(Number(ap.emotionalSensitivity))) abits.push("敏感 " + Number(ap.emotionalSensitivity).toFixed(2));
+          alines.push('<div class="tt-row">喜好：' + esc(abits.join(" · ")) + '</div>');
+        } else {
+          alines.push('<div class="tt-row tt-muted">喜好：—</div>');
+        }
+        alines.push('<div class="tt-sub">点击查看详情</div>');
+        return alines.join("");
       }
       var vinfo = item.info || {};
       var vname = vinfo.name || (item.eid === state.ownEntityId ? state.participantKey : null) || "访客";
@@ -3560,7 +4133,7 @@
     }
     if (hit.kind === "poi") {
       var p = hit.poi;
-      var pzh = POI_TYPE_ZH[p.type] || "地点";
+      var pzh = poiShortLabel(p);
       return '<div class="tt-title">' + esc(pzh) + ' <span class="tt-sub">' + esc(p.name || p.id) + '</span></div>' +
         '<div class="tt-row">地点 #' + esc(p.id) + ' · 坐标 (' + esc(p.x) + ', ' + esc(p.y) + ')</div>';
     }
@@ -3720,10 +4293,13 @@
     Object.keys(ROLE_ZH).forEach(function (role) { item(g, ROLE_COLORS[role], ROLE_ZH[role]); });
     g = section("动物物种（形状 + 颜色）");
     SPECIES_ORDER.forEach(function (sp) { item(g, SPECIES_COLORS[sp], speciesZh(sp) + (sp === "bird" ? "（V 形）" : "")); });
+    g = section("情绪（Emotions · 主调色）");
+    EMOTION_KEYS.forEach(function (key) { item(g, EMOTION_COLORS[key], EMOTION_ZH[key] + "（" + EMOTION_SHORT[key] + "）"); });
     g = section("标记");
     item(g, "#f8fafc", "访客（菱形）", "diamond");
     item(g, "#fbbf24", "AI 居民（星标）");
     item(g, "#f59e0b", "选中目标（光环）", "ring");
+    item(g, FAV_COLOR, "最爱地点（选中居民，粉色虚线）", "ring");
     item(g, "#94a3b8", "室内居民（半透明）");
     item(g, "#f97316", "捕猎 / 逃跑（动物外环）", "ring");
   }
@@ -3782,6 +4358,7 @@
       syncFollowButton();
       fitTown();
     });
+    el.zoomDetailBtn.addEventListener("click", zoomDetailPreset);
     el.resetViewBtn.addEventListener("click", resetView);
     el.legendBtn.addEventListener("click", function () {
       var hidden = el.legendPopover.classList.contains("hidden");
@@ -3862,6 +4439,7 @@
     });
     el.rosterSearch.addEventListener("input", function () { updateRoster(true); });
     el.rosterRole.addEventListener("change", function () { updateRoster(true); });
+    el.rosterMood.addEventListener("change", function () { updateRoster(true); });
 
     el.deselectBtn.addEventListener("click", clearSelection);
     var locateBtns = document.querySelectorAll(".js-locate");
