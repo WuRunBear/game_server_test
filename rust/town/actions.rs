@@ -268,7 +268,21 @@ impl Town {
             .into_iter()
             .filter(|a| access.check(s, &self.stores, b, *a).is_ok())
             .collect();
-        json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,
+        let crowd = self
+            .residents
+            .iter()
+            .filter(|r| r.cell == cell)
+            .take(4)
+            .count() as u8
+            * 25;
+        let affect = b.feelings(
+            s,
+            cell,
+            u64::from(crate::ecology::weather_seed(id)),
+            crowd,
+            Idle,
+        );
+        json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})
     }
 }

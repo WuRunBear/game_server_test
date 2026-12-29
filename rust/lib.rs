@@ -1,4 +1,5 @@
 //! Synchronous world simulation. The host owns sockets, wall time and files.
+mod affect;
 mod camp;
 pub mod ecology;
 mod fauna;

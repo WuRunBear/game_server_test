@@ -4,6 +4,7 @@
 
 use super::{CAP, COLS, Motion, Yard, behavior::distance, land, neighbours, place, safe};
 use crate::{
+    affect::{Affect, Stimulus},
     ecology::{EcologySave, MAX_SAFE, draw},
     fauna::{Body, deposit},
     food::{PlantDiet, PlantFood, PlantSource},
@@ -126,7 +127,43 @@ impl Animal {
         self.activity = activity;
     }
 
-    fn pasture(&mut self, eco: &EcologySave) {
+    fn company(&self, animals: &[Animal], cell: usize) -> u8 {
+        let peers = animals
+            .iter()
+            .filter(|a| a.id != self.id && a.species == self.species && a.cell == cell);
+        25 * peers.take(4).count() as u8
+    }
+
+    fn risk(eco: &EcologySave, cell: usize) -> u8 {
+        if !safe(eco, cell) {
+            return 100;
+        }
+        let fire = neighbours(cell).any(|i| eco.burn_age[i] == 1);
+        (4 * eco.cells[cell][4] + 50 * u8::from(fire)).min(100)
+    }
+
+    fn affect(&self, eco: &EcologySave, animals: &[Animal]) -> Affect {
+        // Stored energy changes the urgency of today's shortfall. Finishing
+        // a meal is rewarding even when the animal was well provisioned.
+        let ration = u16::from(self.species.traits().ration);
+        let fed = (100 * u16::from(self.eaten) / ration) as u8;
+        let depleted = 100 - (100 * self.body.energy / (60 * ration)) as u8;
+        let frustrated = matches!(self.activity, Activity::Hungry | Activity::Stranded);
+        Affect::sense(
+            eco.seed ^ 0x57ac,
+            self.id,
+            Stimulus {
+                hunger: (100 - fed) / 2 + depleted / 2,
+                fatigue: depleted,
+                danger: Self::risk(eco, self.cell),
+                crowd: self.company(animals, self.cell),
+                reward: fed,
+                frustration: if frustrated { 100 - fed } else { 0 },
+            },
+        )
+    }
+
+    fn pasture(&self, eco: &EcologySave, animals: &[Animal]) -> Option<usize> {
         // A flood or fire can push an animal one step beyond its usual
         // pasture. It still needs a dry route to reach another pasture.
         let range = if safe(eco, self.home) && safe(eco, self.cell) {
@@ -134,20 +171,19 @@ impl Animal {
         } else {
             2
         };
-        let target = neighbours(self.cell)
+        let affect = self.affect(eco, animals);
+        neighbours(self.cell)
             .chain([self.cell])
             .filter(|&i| safe(eco, i) && (i == self.cell || distance(i, self.home) <= range))
             .max_by_key(|&i| {
+                let grass = eco.cells[i][2];
+                let cover = if i == self.home { 100 } else { eco.canopy[i] };
                 (
-                    eco.cells[i][2] / 8,
+                    grass > 0,
+                    affect.attraction(grass, cover, self.company(animals, i), Self::risk(eco, i)),
                     draw(eco.seed ^ self.id as u32, eco.day, i),
                 )
-            });
-        if let Some(i) = target {
-            self.head_for(i, Activity::Roaming);
-        } else {
-            self.activity = Activity::Stranded;
-        }
+            })
     }
 
     fn return_step(&mut self, eco: &EcologySave) {
@@ -409,7 +445,8 @@ impl Stock {
             }
         } else {
             let window = phase - phase % 100;
-            for a in &mut self.animals {
+            for index in 0..self.animals.len() {
+                let a = &mut self.animals[index];
                 if a.motion.goal.is_some() {
                     let speed = match a.species {
                         Species::Chicken => 2.5,
@@ -426,9 +463,22 @@ impl Stock {
                 {
                     continue;
                 }
+                // A failed or partial meal gives another opportunity to
+                // search. Grazing and the trough share the same daily limit.
+                let short = a.eaten < a.species.traits().ration;
                 match window {
-                    200 => a.pasture(eco),
-                    400 => a.eat(eco, None),
+                    200 | 500 if short => {
+                        let target = self.animals[index].pasture(eco, &self.animals);
+                        let a = &mut self.animals[index];
+                        if let Some(i) = target {
+                            if window == 200 || eco.cells[i][2] > 0 || !safe(eco, a.cell) {
+                                a.head_for(i, Activity::Roaming);
+                            }
+                        } else {
+                            a.activity = Activity::Stranded;
+                        }
+                    }
+                    400 | 700 if short => a.eat(eco, None),
                     800 if distance(a.cell, a.home) > 1 => a.return_step(eco),
                     900 => a.return_step(eco),
                     1000 if a.cell == a.home => {
@@ -444,13 +494,17 @@ impl Stock {
         }
     }
 
-    pub(super) fn entities(&self, nearby: impl Fn(f64, f64) -> bool) -> Vec<Value> {
+    pub(super) fn entities(
+        &self,
+        nearby: impl Fn(f64, f64) -> bool,
+        eco: &EcologySave,
+    ) -> Vec<Value> {
         self.animals.iter().filter(|a|nearby(a.motion.position.x,a.motion.position.y)).map(|a| json!({
             "id":format!("livestock-{}",a.id), "kind":"livestock", "species":a.species,
             "cellId":format!("h{}",a.cell), "home":format!("h{}",a.home),
             "x":a.motion.position.x, "y":a.motion.position.y, "moving":a.motion.goal.is_some(), "activity":a.activity,
             "age":a.age,"female":a.female,"energy":a.body.energy,"nutrients":a.body.nutrients,
-            "produced":a.produced,
+            "produced":a.produced,"affect":a.affect(eco, &self.animals),
             "brood":match a.brood {Brood::Ready=>"ready", Brood::Expecting(_)=>"expecting", Brood::Nursing(_)=>"nursing"}
         })).collect()
     }
@@ -524,6 +578,87 @@ mod tests {
                 .filter(|&i| distance(HOME, i) <= 2)
                 .map(|i| u64::from(eco.cells[i][2]) + u64::from(eco.litter[i]))
                 .sum::<u64>()
+    }
+
+    #[test]
+    fn rising_water_changes_the_same_animals_choice_before_it_is_trapped() {
+        let (mut eco, mut stock, mut yards) = farm();
+        stock.animals.truncate(1);
+        let (meadow, grove) = (HOME + 1, HOME - 1);
+        eco.cells[meadow][2] = 70;
+        eco.canopy[meadow] = 0;
+        eco.cells[grove][2] = 20;
+        eco.canopy[grove] = 100;
+        let mut calm = stock.clone();
+        let before = stock.animals[0].affect(&eco, &stock.animals);
+        calm.window(200, &mut eco, &mut yards);
+        assert_eq!(calm.animals[0].cell, meadow);
+
+        // The same two destinations remain accessible and unchanged.
+        eco.cells[HOME][4] = 20;
+        assert!(safe(&eco, HOME));
+        let alarm = stock.animals[0].affect(&eco, &stock.animals);
+        assert!(alarm.fear > before.fear && alarm.shelter > before.shelter);
+        assert_eq!(stock.entities(|_, _| true, &eco)[0]["affect"], json!(alarm));
+        let mut blocked = stock.clone();
+        stock.window(200, &mut eco, &mut yards);
+        assert_eq!(stock.animals[0].cell, grove);
+
+        eco.burn_age[grove] = 1;
+        blocked.window(200, &mut eco, &mut yards);
+        assert_eq!(blocked.animals[0].cell, meadow);
+    }
+
+    #[test]
+    fn a_hungry_sheep_accepts_a_wetter_meadow_for_more_grass() {
+        let (mut eco, mut stock, mut yards) = farm();
+        stock.animals.retain(|a| a.id == 5);
+        let (wet, dry) = (HOME + 1, HOME - 1);
+        eco.cells[wet][2] = 70;
+        eco.cells[wet][4] = 10;
+        eco.cells[dry][2] = 20;
+        eco.canopy[wet] = 0;
+        eco.canopy[dry] = 0;
+        let mut hungry = stock.clone();
+        hungry.window(400, &mut eco, &mut yards);
+        eco.cells[HOME][2] = 2;
+        stock.window(400, &mut eco, &mut yards);
+        assert_eq!(eco.cells[HOME][2], 0);
+        // Both sheep have a shortfall and can still reach the same food.
+        hungry.window(500, &mut eco, &mut yards);
+        stock.window(500, &mut eco, &mut yards);
+        assert_eq!(hungry.animals[0].cell, wet);
+        assert_eq!(stock.animals[0].cell, dry);
+    }
+
+    #[test]
+    fn a_partial_meal_prompts_another_search_without_a_second_ration() {
+        let (mut eco, mut stock, mut yards) = farm();
+        stock.animals.retain(|a| a.id == 5); // one sheep
+        eco.cells[HOME][2] = 1;
+        yards[0].feed = 4;
+        stock.window(400, &mut eco, &mut yards);
+        assert_eq!(stock.animals[0].eaten, 1);
+        let hungry = stock.animals[0].affect(&eco, &stock.animals);
+        eco.cells[HOME + 1][2] = 7;
+        let before = matter(&eco, &stock, &yards[0]);
+        stock.window(500, &mut eco, &mut yards);
+        assert_eq!(stock.animals[0].cell, HOME + 1);
+        assert_eq!(eco.cells[HOME + 1][2], 7);
+        let mut restored: Stock = serde_json::from_value(json!(stock)).unwrap();
+        restored.validate(&[HOME], &eco).unwrap();
+        let (mut copy, mut pens) = (eco.clone(), yards.clone());
+        for phase in [700, 800, 900, 1000] {
+            stock.window(phase, &mut eco, &mut yards);
+            restored.window(phase, &mut copy, &mut pens);
+        }
+        assert!(stock == restored && eco == copy && yards == pens);
+        assert_eq!(stock.animals[0].eaten, 3);
+        let fed = stock.animals[0].affect(&eco, &stock.animals);
+        assert!(fed.joy > hungry.joy && fed.appetite < hungry.appetite);
+        assert_eq!(eco.cells[HOME + 1][2], 5);
+        assert_eq!(yards[0].feed, 4);
+        assert_eq!(matter(&eco, &stock, &yards[0]), before);
     }
 
     #[test]

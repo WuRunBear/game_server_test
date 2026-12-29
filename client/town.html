@@ -45,38 +45,55 @@ article .title{padding:9px 14px}
 #zoom button[aria-pressed=true]{background:var(--forest);color:white}
 #zoom button:focus-visible{outline-offset:1px}
 small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--muted)}
-#map{position:relative;overflow:hidden;aspect-ratio:5/3;isolation:isolate;user-select:none;touch-action:manipulation;background:#d6e0d6}
-#map:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,transparent 0 10px,#56736411 10px 12px)}
-.joined #map{cursor:crosshair}
+#map{position:relative;overflow:hidden;aspect-ratio:1.66;isolation:isolate;user-select:none;touch-action:manipulation;background:#d6e0d6}
+.joined #map{cursor:crosshair;background:repeating-linear-gradient(135deg,#203634 0 9px,#253c39 9px 11px)}
 #scene{position:absolute;left:50%;top:50%;width:100%;height:100%;will-change:transform}
-#map .tile{position:absolute;width:var(--tile);height:var(--tile);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;padding:2px 1px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,calc(var(--tile)*.13),13px);line-height:1.2;white-space:nowrap;container-type:size;overflow:hidden}
-.tile.focus{box-shadow:inset 0 0 0 3px #ffe198}
-#map.summary .tile{justify-content:center}
-#map:not(.summary) .tile .people,#map:not(.summary) .tile .animals,#map.summary #actors .entity:not(.moving){display:none}
-.tile .place{border-radius:4px;padding:1px 4px;background:#83482f;color:white;font-weight:600}
-.tile .tally{border-radius:10px;padding:1px 3px;background:#ffffffc9;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.tile .people{color:#114c46;background:#effff4}
-.tile .animals{color:#70460c;background:#fff2ce}
-@container (width < 65px){
-  .tile .tally,.tile .place{padding:0 2px}
-  #map.summary .tile :nth-child(n+4){display:none}
-}
-@container (width < 45px){#map.summary .tile :nth-child(n+3){display:none}}
-.marker{width:14px;height:14px;border:2px solid white;border-radius:50%;background:#5a447f;box-shadow:0 1px 4px #0005}
+#landscape{position:absolute;image-rendering:pixelated;pointer-events:none}
+.tile{position:absolute;width:var(--tile);height:var(--tile);pointer-events:none}
+.tile.focus{outline:2px dashed #fff2a7;outline-offset:-2px}
+#map.summary .tile{border:1px solid #0c211f42;display:grid;place-content:center;font-size:clamp(9px,calc(var(--tile)*.14),13px);text-align:center}
+.tally{background:#0f1c30df;color:#fff9db;padding:2px 4px;border-radius:3px;white-space:pre-line}
+#map.summary #actors,#map:not(.summary) .tally{display:none}
+.marker,.entity{border:1.5px solid #162035;background:#af9bf7;border-radius:50%;box-shadow:0 1px 2px #0e1c34a6}
+.marker{width:14px;height:14px}
 #map .marker,#goal{position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none}
-#map #me{left:50%;top:50%}
-.marker.you{background:#1261c4;border-color:white;box-shadow:0 0 0 3px #186be33d,0 1px 5px #0004}
+#map #me{left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);pointer-events:auto;cursor:pointer}
+.marker.you{background:#ffae26;border-radius:2px;border:2px solid white;box-shadow:0 0 0 1px #5f420f,0 2px 6px #19322b90;transform:rotate(45deg)}
+.marker.you:before{content:"";position:absolute;inset:3px;background:#192746}
+#me:after{content:"你";position:absolute;right:12px;bottom:12px;border-radius:4px;color:#ffe8a0;background:#171f2cf5;transform:rotate(-45deg);padding:0 6px;font:bold 12px/19px system-ui;pointer-events:none}
 #actors{position:absolute;inset:0;isolation:isolate;pointer-events:none}
-.entity{background:var(--color);border:1px solid white;border-radius:50%;box-shadow:0 1px 2px #173b3577}
-.resident{--color:#005348}
-.chicken{--color:#f4b731;border-color:#754214}
-.sheep{--color:#fffaf2;border-color:#524876;border-radius:24%}
-.fox{--color:#c83616;border-radius:2px;transform:rotate(45deg)}
-#actors .entity{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:clamp(5px,calc(var(--tile)*.1),12px);aspect-ratio:1;pointer-events:auto}
-#actors .fox{transform:translate(-50%,-50%) rotate(45deg)}
-#actors .moving{z-index:1;box-shadow:0 0 0 2px #fff,0 0 0 4px #143c35bb;will-change:translate}
-#actors.names .resident.moving:after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 5px);translate:-50% 0;border-radius:5px;background:var(--color);color:white;font:600 12px/1.5 system-ui;padding:0 4px;white-space:nowrap;pointer-events:none}
-#goal{width:24px;height:24px;border-radius:50%;border:3px solid #ffe893;box-shadow:0 0 0 1px #594b25}
+.entity{background:var(--color)}
+.resident{--color:#9eb3ff}
+.chicken{--color:#ffc750}
+.sheep{--color:#fff4cf;border-radius:25%}
+.fox,.rabbit,.vole{border-radius:1px;transform:rotate(45deg)}
+.fox{--color:#ff7647}
+.rabbit{--color:#79e4dc}
+.vole{--color:#e3a278}
+#actors .entity{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:clamp(7px,calc(var(--tile)*.126),15px);aspect-ratio:1;pointer-events:auto;cursor:pointer}
+#actors .chicken{width:clamp(5px,calc(var(--tile)*.092),11px)}
+#actors :is(.fox,.rabbit,.vole){transform:translate(-50%,-50%) rotate(45deg)}
+#actors .moving{z-index:1;box-shadow:0 0 0 1.5px #fff9ca,0 0 0 2.5px #183c4999;will-change:translate}
+#actors.names .resident.moving:after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 6px);translate:-50% 0;border-radius:4px;background:#121f32e8;color:#fff6ce;font:600 12px/1.5 system-ui;padding:0 5px;white-space:nowrap;pointer-events:none}
+#actors .entity:before{content:"";position:absolute;inset:-3px}
+#actors .entity:is(:hover,.pinned),#me.pinned{z-index:3;outline:2px solid #fff9c4;outline-offset:3px}
+#goal{width:23px;height:23px;border-radius:50%;border:2px solid #ffeb87;box-shadow:0 0 0 1px #594b25}
+#peek{position:absolute;pointer-events:none;top:0;left:0;z-index:5;width:min(286px,95%);padding:10px 13px;border:1px solid #59708b;border-radius:7px;background:#0d1525f7;color:#e1e8f3;box-shadow:0 4px 14px #14243955;font-size:13px;line-height:1.75;text-wrap:pretty}
+#peek strong{color:#fff2b9}
+#peek small{color:#aebed7;font-size:12px}
+#subject{border-color:#26475a;background:#122332;color:#f3f6ef}
+#subject small,#motive{font-size:13px;color:#b7cdd1}
+#habitat{display:block;margin-top:4px}
+#subject h2{color:#fff0bb}
+#unpin{background:#304758;line-height:1;padding:6px 10px;font-size:13px}
+#feelings,#wants{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin:10px 0}
+.reading{display:flex;align-items:center;gap:7px;font-size:13px}
+.reading span{background:#33485b;flex:1;height:5px;overflow:hidden;border-radius:3px}
+.reading i{display:block;height:100%;background:var(--bar)}
+.reading b{min-width:24px;text-align:right}
+#subject h3{margin:10px 0 0;padding-top:10px;border-top:1px solid #385161;font-size:13px;letter-spacing:1px}
+#subject h3 b{color:#ffce77;float:right}
+#subject[hidden]+section{margin-top:0}
 #intro{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;gap:12px}
 .joined #intro{display:none}
 #intro h2{font:700 26px/1.4 serif;letter-spacing:2px}
@@ -84,7 +101,11 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10px;font-size:13px}
 .legend{gap:10px;flex-wrap:wrap;padding:9px 14px}
 .legend i{display:inline-block;vertical-align:-1px;width:11px;height:11px;margin-right:5px}
-.legend .band{background:linear-gradient(90deg,#d6c88f,#7eb877);width:40px;border-radius:2px}
+.legend .band{background:linear-gradient(90deg,#a09751,#397d4c);width:40px;border-radius:2px}
+.legend .you{position:relative}
+.legend .you:before{inset:2px}
+#members button{width:100%;border-radius:0;text-align:left;color:inherit;background:transparent}
+#members button:hover{background:#e7eee6}
 #location{justify-content:space-between;gap:8px}
 #location button{font-size:12px;padding:3px 7px}
 .vitals{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
@@ -169,10 +190,10 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
   <div class="columns">
     <article>
       <div class="title">
-        <h2>附近地块</h2><small id="movement">点击前往 · 方向键移动</small>
+        <h2>小镇地图</h2><small id="movement">点击前往 · 方向键移动</small>
         <div id="zoom" role="group" aria-label="地图范围">
           <button aria-pressed="false" data-cols="6" data-small="5">近景</button>
-          <button aria-pressed="true" data-cols="10" data-small="8">街区</button>
+          <button aria-pressed="true" data-cols="11" data-small="9">街区</button>
           <button aria-pressed="false" data-cols="12" data-small="10">远景</button>
         </div>
       </div>
@@ -183,9 +204,11 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="附近地块，方向键移动，Esc 停止">
         <div id="scene">
+          <canvas id="landscape" aria-hidden="true"></canvas>
           <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
         </div>
         <div id="me" class="marker you" hidden></div>
+        <div id="peek" hidden></div>
         <div id="intro">
           <h2>从镇中心的粮仓出发</h2>
           <p>先在项目目录启动服务，再点「进入小镇」。浏览器会为同一端口和世界保留角色。</p>
@@ -197,10 +220,18 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
         <span><i class="marker you"></i>自己</span><span><i class="marker"></i>其他玩家</span>
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
-        <span>带圈表示移动中</span><span>草量 <i class="band"></i>多</span><span>斜纹为未显示地块</span>
+        <span><i class="entity rabbit"></i>兔群</span><span><i class="entity vole"></i>田鼠群</span>
+        <span>草量 <i class="band"></i>多</span><span>白圈表示移动中</span><span>点标记查看情绪</span>
       </div>
     </article>
     <aside>
+      <section id="subject" hidden>
+        <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
+        <small id="subjectInfo"></small><small id="habitat"></small>
+        <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
+        <h3>当前偏好<b id="drive"></b></h3><div id="wants"></div>
+        <p id="motive"></p>
+      </section>
       <section>
         <div class="title"><h2>我的行动</h2><div id="location"><span id="here">—</span><button id="stop" hidden>停止</button></div></div>
         <div class="vitals">
@@ -306,7 +337,10 @@ function prune(nodes,keep) {
     nodes.delete(id);
   }
 }
-$('summary').onchange = () => map.classList.toggle('summary',$('summary').checked);
+$('summary').onchange = () => {
+  map.classList.toggle('summary',$('summary').checked);
+  if (snapshot) render();
+};
 $('summary').onchange();
 let scale, halfWidth, halfHeight;
 function resizeMap() {
@@ -360,6 +394,14 @@ function clearMap() {
   stop();
   resetMotion();
   tiles.clear();
+  pin(null);
+  subjects.clear();
+  habitats.clear();
+  hovered = detailKey = hoverKey = null;
+  peek.hidden = true;
+  landscape.hidden = true;
+  groundKey = '';
+  terrainCache.clear();
   markers.clear();
   others.clear();
   memberKey = optionsKey = null;
@@ -465,7 +507,310 @@ function make(tag,content,cls='') {
   node.textContent = content;
   return node;
 }
+// A single pixel-art surface travels with the actor layer. Only terrain and
+// sites can invalidate it. Coordinates seed the texture, so it never twinkles.
+const landscape = $('landscape'), unit = 48;
+const terrainCache = new Map();
+const atlas = document.createElement('canvas');
+let groundKey = '';
+function paintGround(surroundings,sites) {
+  const cols = snapshot.game.state.cols;
+  const key = surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture].join('/')).join(';')
+    + '|' + sites.map(p=>p.cellId).join();
+  if (key === groundKey) return;
+  groundKey = key;
+  const land = new Map();
+  for (const p of surroundings) land.set(Number(p.id.slice(1)),p);
+  if (!land.size) { landscape.hidden = true; return; }
+  landscape.hidden = false;
+  const xs = [...land.keys()].map(i=>i%cols), ys = [...land.keys()].map(i=>Math.floor(i/cols));
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const width = (Math.max(...xs)+1-left)*unit, height = (Math.max(...ys)+1-top)*unit;
+  if (landscape.width!==width) landscape.width=width;
+  if (landscape.height!==height) landscape.height=height;
+  Object.assign(landscape.style,{
+    left:'calc(var(--tile) * '+left+')',top:'calc(var(--tile) * '+top+')',
+    width:'calc(var(--tile) * '+landscape.width/unit+')',height:'calc(var(--tile) * '+landscape.height/unit+')'
+  });
+  if (atlas.width!==cols*unit) atlas.width=atlas.height=cols*unit;
+  const g = landscape.getContext('2d'), soil = atlas.getContext('2d');
+  g.setTransform(1,0,0,1,0,0);
+  g.clearRect(0,0,width,height);
+  g.translate(-left*unit,-top*unit);
+  let brush=soil;
+  function rect(x,y,w,h,c) {
+    brush.fillStyle=c;
+    brush.fillRect(x,y,w,h);
+  }
+  let seed;
+  function roll(n) {
+    seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+    return Math.floor(seed/4294967296*n);
+  }
+  function tree(x,y,tall) {
+    rect(x-4,y+2,10,3,'#162d3655');
+    rect(x-1,y+1,2,4,'#503e30');
+    const mid = tall ? '#256053' : '#417b4b';
+    for (let j=0;j<3;j++) {
+      const w = 4-j, v = y-j*3;
+      rect(x-w,v,2*w+1,3,'#193f38');
+      rect(x-w+1,v-1,2*w-1,3,mid);
+      rect(x-w+1,v-1,w,1,tall?'#428662':'#7a9c50');
+    }
+  }
+  // Feather transitions by mixing the surrounding ground colours. Never
+  // smooth away a flooded or burning patch when computing its status.
+  const tones = new Map();
+  for (const [i,p] of land) {
+    const lush = Math.min(1,p.grass/74), dry = Math.max(0,40-p.moisture)/40;
+    const rock = Math.max(0,p.elevation-82), forest = Math.min(1,p.canopy/65);
+    tones.set(i,[127-74*lush+35*dry-24*forest,145-12*lush-24*dry-34*forest,83+6*lush+rock-12*dry-10*forest,p.surface]);
+  }
+  // Repaint only changed patches and the seams that depend on them. Keep
+  // the atlas private to this connection and copy only the current view.
+  const patch = soil.createImageData(unit,unit), pixels=patch.data;
+  for (const [i,p] of land) {
+    const x = i%cols*unit, y = Math.floor(i/cols)*unit;
+    const offsets=[0,-1,1,-cols,cols];
+    const signature=offsets.map(d=>tones.get(i+d)).join('|')+'|'+p.canopy;
+    if (terrainCache.get(i)===signature) continue;
+    terrainCache.set(i,signature);
+    seed = i*3929+519;
+    const here = tones.get(i);
+    for (let a=0;a<unit;a+=2) for (let b=0;b<unit;b+=2) {
+      const u = a-23, v = b-23;
+      const other = tones.get(i+(Math.abs(u)>Math.abs(v)?Math.sign(u):cols*Math.sign(v))) || here;
+      const w = Math.max(0,(Math.max(Math.abs(u),Math.abs(v))-5+roll(5))/42);
+      const shade = roll(12)-6 + (roll(28)===0 ? -13:0);
+      const xx=x+a, yy=y+b;
+      // Shallow runoff only darkens the grass. Depth and a continuous
+      // shoreline shared by neighbouring cells shape the larger pools.
+      const depth = here[3]+(other[3]-here[3])*w;
+      const ripple = 2*Math.sin(xx*.13+yy*.08)+1.6*Math.cos(yy*.24-xx*.06)+shade*.12;
+      const water = depth>4 && depth+ripple>9;
+      const color = water ? (depth>20?[32,81,122]:depth+ripple>11?[45,106,139]:[76,138,140]) : null;
+      const start=(b*unit+a)*4;
+      for(let k=0;k<3;k++) {
+        const c = color ? color[k]+shade : here[k]+(other[k]-here[k])*w+shade+Math.min(8,depth)*[ -3,-1,2 ][k];
+        pixels[start+k]=pixels[start+4+k]=pixels[start+unit*4+k]=pixels[start+unit*4+4+k]=c;
+      }
+      pixels[start+3]=pixels[start+7]=pixels[start+unit*4+3]=pixels[start+unit*4+7]=255;
+    }
+    soil.putImageData(patch,x,y);
+    if (p.surface>10) {
+      for (let j=0;j<7;j++) rect(x+4+roll(32),y+3+roll(42),3+roll(6),1,'#78bdcc99');
+      continue;
+    }
+    for (let j=0;j<25;j++) {
+      const xx=x+roll(46), yy=y+roll(46);
+      if (roll(100)<p.grass) {
+        rect(xx,yy,2,2,'#224b3677');
+        rect(xx,yy-1,1,2,roll(9)?'#9bc264':'#f1dd98');
+      } else if (roll(100)<p.elevation-45) {
+        rect(xx,yy,3,2,'#516458');
+        rect(xx,yy,2,1,'#a0ad88');
+      }
+    }
+    // Sparse clumps of grass and a separate canopy, based on living cover.
+    for (let j=0;j<Math.floor(p.grass/12);j++) {
+      const xx=x+3+roll(42), yy=y+3+roll(42);
+      rect(xx-2,yy,5,2,'#234f3899');
+      rect(xx-1,yy-2,3,3,'#397449');
+      rect(xx-1,yy-2,2,1,'#749744');
+    }
+    seed = i*1237;
+    for (let j=0;j<Math.ceil(p.canopy/5);j++)
+      tree(x+4+roll(40),y+9+roll(34),roll(3)>0);
+  }
+  brush=g;
+  for (const i of land.keys()) {
+    const x=i%cols*unit,y=Math.floor(i/cols)*unit;
+    g.drawImage(atlas,x,y,unit,unit,x,y,unit,unit);
+  }
+
+  const pos = site=>[Math.round(site.x*unit/100),Math.round(site.y*unit/100)];
+  const plaza = sites.find(p=>p.kind==='granary');
+  // The street drawing connects visible doorways, with no movement bonus.
+  if (plaza) {
+    const [cx,cy]=pos(plaza);
+    const houses=sites.filter(p=>p.kind==='house').map(pos);
+    const links=[];
+    for (const [x,y] of houses) {
+      const lane=y+Math.sign(cy-y)*30;
+      links.push([x,y,x,lane],[x,lane,cx,lane],[cx,lane,cx,cy]);
+    }
+    for (const [r,c] of [[6,'#54694a'],[5,'#93855f'],[4,'#b2a179']]) {
+      for (const [x,y,u,v] of links)
+        rect(Math.min(x,u)-r,Math.min(y,v)-r,Math.abs(u-x)+2*r,Math.abs(v-y)+2*r,c);
+    }
+    seed=854;
+    for (const [x,y,u,v] of links) for (let j=0;j<6;j++) {
+      rect(Math.min(x,u)+roll(Math.abs(u-x)+6)-3,Math.min(y,v)+roll(Math.abs(v-y)+6)-3,2,1,'#826f535e');
+    }
+    rect(cx-32,cy-26,64,52,'#716d56');
+    for(let j=0;j<8;j++) for(let k=0;k<10;k++)
+      rect(cx-31+j*8,cy-25+k*5,7,4,roll(3)?'#a29678':'#ada382');
+  }
+  for (const [i,p] of land) {
+    const x=i%cols*unit, y=Math.floor(i/cols)*unit;
+    seed = i*193;
+    if (p.burnAge>0) {
+      rect(x,y,unit,unit,p.burnAge===1?'#832d16af':'#533e3059');
+      if (p.burnAge===1) for(let j=0;j<24;j++) {
+        const xx=x+roll(44), yy=y+6+roll(38);
+        rect(xx,yy-4,4,7,'#de5228');
+        rect(xx+1,yy-1,2,4,'#ffcd4d');
+      }
+    }
+  }
+  const roofs=[['#96503b','#c7724d'],['#83533c','#ab7048'],['#346981','#538ca0'],
+    ['#765077','#9f71a0'],['#934632','#b75b41'],['#986827','#c18b3a']];
+  for(const site of sites) {
+    const [x,y]=pos(site), hall=site===plaza, i=Number(site.cellId.slice(1));
+    const [dark,light]=hall?['#9b6728','#e0a441']:roofs[Math.floor(i/2+Math.floor(i/cols)/4)%roofs.length];
+    const w=hall?21:16, h=hall?15:12, edge='#222a2a';
+    if (!hall) {
+      // Fenced yard with an opening at the door.
+      for(const side of [-1,1]) {
+        const xx=x+side*21;
+        rect(xx,y-17,2,35,'#5d5034');
+        rect(Math.min(x+side*6,xx),y+16,16,2,'#664d35');
+        for(let j=0;j<5;j++) rect(xx,y+16-j*8,2,2,'#edc087');
+      }
+    }
+    rect(x-w+3,y-h+4,w*2+1,h*2+1,'#152a2a88');
+    rect(x-w-1,y-h-1,2*w+2,2*h+2,edge);
+    rect(x-w+1,y+h-6,2*w-2,6,'#e2bc80');
+    rect(x-w,y-h,2*w,2*h-6,dark);
+    rect(x-w+1,y-h,2*w-2,h-3,light);
+    for(let j=3;j<2*w;j+=5) rect(x-w+j,y-h+1,1,2*h-8,'#321e231c');
+    rect(x-w,y-4,w*2,1,'#f5c37c');
+    rect(x-w,y+h-7,w*2,2,'#382d2b');
+    rect(x-3,y+h-5,6,6,edge);
+    rect(x-1,y+h-3,2,4,'#ffd76e');
+    for(const side of [-1,1]) rect(x+side*(w-6)-1,y+h-4,3,3,'#614539');
+    if (hall) {
+      rect(x-5,y-10,10,10,edge);
+      rect(x-1,y-9,2,8,'#ffd467');
+      rect(x-3,y-7,6,3,'#ffd467');
+    } else {
+      rect(x+w-9,y-h-3,4,7,edge);
+      rect(x+w-8,y-h-2,2,5,'#ac9281');
+    }
+  }
+}
+
+const moods = {joy:'喜悦',fear:'恐惧',anger:'愤怒',sadness:'悲伤',disgust:'厌恶',surprise:'惊讶'};
+const drives = {appetite:'觅食',shelter:'避险',social:'结伴',curiosity:'探索'};
+const topKey = (values,labels) => Object.keys(labels).reduce((a,b)=>values[a]>=values[b]?a:b);
+const subjects = new Map(), habitats = new Map(), peek = $('peek');
+let pinned, hovered, detailKey, hoverKey;
+function buildReadings(id,labels,colors) {
+  for(const [k,label] of Object.entries(labels)) {
+    const row = make('div',label,'reading'), bar=make('span',''), fill=make('i','');
+    fill.id='fill-'+k;
+    fill.style.setProperty('--bar',colors.shift() || '#91d9ca');
+    bar.append(fill);
+    const value = make('b','');
+    value.id='val-'+k;
+    row.append(bar,value);
+    $(id).append(row);
+  }
+}
+buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
+buildReadings('wants',drives,[]);
+function subjectInfo(e) {
+  const group = e.kind==='herd', fox = e.kind==='fox', self=e.kind==='me';
+  const kind = group?'地块种群':fox?'野生动物':e.kind==='resident'?'居民':self?'玩家':'家养动物';
+  const action = group?'日界迁移决策':fox?(e.moving?'前往猎场':'停留'):self?'由你控制':activity(e);
+  const description = [kind,e.cellId,action,e.home && '家 '+e.home,e.energy!=null && '能量 '+e.energy];
+  return description.filter(Boolean).join(' · ');
+}
+function surroundings(e) {
+  const p=habitats.get(e.cellId);
+  if (!p) return '';
+  const terrain=p.burnAge===1?'起火':p.surface>20?'淹水地':p.canopy>=50?'林地':p.grass<12?'稀草地':'草地';
+  const facts=[terrain,'草 '+p.grass,'积水 '+p.surface];
+  if (e.kind==='herd' && p.fox) facts.push('同地有狐狸');
+  if (e.kind==='fox') facts.push('兔 '+p.rabbits,'鼠 '+p.voles);
+  return facts.join(' · ');
+}
+function inspectLife() {
+  const e = subjects.get(pinned), f = subjects.get(hovered);
+  if (!e) pinned = null;
+  $('subject').hidden=!e;
+  if (e) {
+    text('habitat',surroundings(e));
+    const a = e.affect, key = JSON.stringify([actorName(e),subjectInfo(e),a]);
+    if (key !== detailKey) {
+      detailKey = key;
+      text('subjectName',actorName(e));
+      text('subjectInfo',subjectInfo(e));
+      text('mood',moods[topKey(a,moods)]);
+      const primary = topKey(a,drives);
+      text('drive',drives[primary]);
+      for(const k in {...moods,...drives}) {
+        text('val-'+k,a[k]);
+        $('fill-'+k).style.width=a[k]+'%';
+      }
+      const reasons = {
+        appetite:e.kind==='fox'?'更看重可捕食的猎物。':'更看重可取食的资源。',
+        shelter:'更看重有遮蔽、风险低的落脚处。',
+        social:'更偏好有同伴且不过度拥挤的地方。',
+        curiosity:'更愿意探索开阔地带。'
+      };
+      text('motive',e.kind==='me'?'感受仅供参考，行动由你决定。':'当前倾向'+drives[primary]+'，'+reasons[primary]);
+    }
+  }
+  peek.hidden=!f || pinned===hovered;
+  if (!peek.hidden) {
+    const a=f.affect, key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a]);
+    if (hoverKey===key) return;
+    hoverKey=key;
+    const line = labels=>Object.entries(labels).map(([k,v])=>v[0]+a[k]).join(' ');
+    const priority=topKey(a,drives);
+    peek.replaceChildren(make('strong',actorName(f)+' · '+moods[topKey(a,moods)]),
+      make('div',subjectInfo(f)),make('div',surroundings(f)),make('div',line(moods)),
+      make('div','偏好 '+drives[priority]+' '+a[priority]+' · '+(priority==='social'?'探索 '+a.curiosity:'社交 '+a.social)),
+      make('small','点击查看动态情绪与偏好'));
+  }
+}
+function pin(id) {
+  const select = key=>key==='me'?$('me'):markers.get(key);
+  select(pinned)?.classList.remove('pinned');
+  pinned=id;
+  select(id)?.classList.add('pinned');
+  inspectLife();
+}
+$('unpin').onclick=()=>pin(null);
+$('me').dataset.actor='me';
+map.onpointermove = event=>{
+  if (event.pointerType==='touch') return;
+  const id=event.target.dataset.actor;
+  if (id!==hovered) {
+    hovered=id;
+    inspectLife();
+  }
+  if (peek.hidden) return;
+  const rect=map.getBoundingClientRect();
+  const x=event.clientX-rect.left, y=event.clientY-rect.top;
+  const left=x+peek.offsetWidth+21<rect.width?x+14:Math.max(4,x-peek.offsetWidth-14);
+  const top=Math.max(4,Math.min(y+9,rect.height-peek.offsetHeight-5));
+  peek.style.transform='translate('+Math.round(left)+'px,'+Math.round(top)+'px)';
+};
+map.onpointerleave=()=>{hovered=null;peek.hidden=true};
+map.onpointerout=event=>{if (event.target.dataset.actor===hovered) map.onpointerleave()};
+// A diamond is one real patch population. Its offset is cartographic only.
+function herd(p,species,count,affect) {
+  const rabbit=species==='rabbit';
+  return {kind:'herd',species,count,cellId:p.id,id:species+'-'+p.id,
+    x:p.x+(rabbit?-24:24),y:p.y+25,moving:false,affect,
+    energy:rabbit?p.rabbitEnergy:p.voleEnergy};
+}
+
 function actorName(e) {
+  if (e.kind === 'me') return '我';
+  if (e.kind === 'herd') return (e.species==='rabbit'?'野兔群':'田鼠群')+' · '+e.count+' 只';
   if (e.kind === 'resident') return e.name;
   const species = e.kind === 'fox' ? '狐狸' : e.species === 'sheep' ? '羊' : '鸡';
   return species+' #'+e.id.split('-').pop();
@@ -480,14 +825,14 @@ function marker(e) {
   let el = markers.get(e.id);
   if (!el) {
     el = make('i','','entity '+(e.species || e.kind));
-    el.dataset.name = actorName(e);
+    el.dataset.actor = e.id;
+    if(e.kind==='resident') el.dataset.name=e.name;
     markers.set(e.id,el);
     $('actors').append(el);
   }
   position(el,e);
   el.classList.toggle('moving',!!e.moving || paths.has(el));
-  const title = el.dataset.name+' · '+e.cellId+(e.moving ? ' · 移动中' : '');
-  if (el.title !== title) el.title = title;
+  if (e.affect) subjects.set(e.id,e);
 }
 function livestockLabel(group) {
   const chickens = group.filter(a => a.species === 'chicken').length;
@@ -506,31 +851,21 @@ function tile(cell, focus) {
     $('tiles').append(el);
   }
   el.classList.toggle('focus',land.id === focus);
-  const grass = Math.min(1,land.grass/65);
-  el.style.background = land.burnAge === 1 ? '#e08a57' : land.surface > 20 ? '#9cc5c3'
-    : 'rgb('+(214-88*grass)+','+(200-16*grass)+','+(143-24*grass)+')';
-  const place = land.burnAge === 1 ? '火场' : site ? (site.kind === 'house' ? '民居' : '公仓') : '';
-  const wild = [land.rabbits && '兔'+land.rabbits,land.voles && '鼠'+land.voles,land.fox && '狐'].filter(Boolean).join(' ');
-  const domestic = livestockLabel(stock);
-  const residents = people.length ? '居民 '+people.length : '';
-  const title = [land.id,place,residents,domestic,wild].filter(Boolean).join(' · ');
-  if (el.title !== title) {
-    el.title = title;
-    el.replaceChildren(...[
-      place && make('b',place,'place'), residents && make('span',residents,'tally people'),
-      domestic && make('span',domestic,'tally animals'), wild && make('span',wild,'tally')
-    ].filter(Boolean));
-  }
+  if (!map.classList.contains('summary')) return;
+  const amounts=[site && (site.kind==='house'?'民居':'公仓'),people.length && '人 '+people.length,
+    livestockLabel(stock),land.rabbits && '兔 '+land.rabbits,land.voles && '鼠 '+land.voles,land.fox && '狐 1'].filter(Boolean);
+  const label=amounts.join('\n');
+  if (el.textContent!==label) el.replaceChildren(...(label?[make('b',label,'tally')]:[]));
 }
 function inspect(cell) {
-  const {land,site,people,stock,fox} = cell || {people:[],stock:[]};
-  text('terrain',land ? [land.id,'草 '+land.grass,'土壤水 '+land.moisture,'积水 '+land.surface,
+  const {land,site,people,stock,fox,herds} = cell || {people:[],stock:[],herds:[]};
+  text('terrain',land ? [land.id,'草 '+land.grass,'树冠 '+land.canopy,'土壤水 '+land.moisture,'积水 '+land.surface,
     people.length && '居民 '+people.length,livestockLabel(stock),'野兔 '+land.rabbits,'田鼠 '+land.voles,
     '狐狸 '+Number(!!land.fox),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '脚下没有可查看的陆地。');
   text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed : '广场粮仓 '+site.food);
   // Moving actors publish new coordinates at 20 Hz. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([people,stock,fox],['id','moving','activity','age','energy','brood','produced']);
+  const key = JSON.stringify([people,stock,fox,herds],['count','id','moving','activity','age','energy','brood','produced']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];
@@ -540,15 +875,17 @@ function inspect(cell) {
     if (a.brood === 'expecting') detail += a.species === 'chicken' ? ' · 孵化中' : ' · 怀孕';
     if (a.brood === 'nursing') detail += a.species === 'chicken' ? ' · 育雏' : ' · 哺乳';
     if (a.produced) detail += a.species === 'chicken' ? ' · 已产蛋' : ' · 已产奶';
-    const row = make('div','',person ? 'member' : 'member animal');
+    const row = make('button','',person ? 'member' : 'member animal');
+    row.onclick=()=>pin(a.id);
     const info = make('div','');
     info.append(make('span',actorName(a)),make('small',detail+' · 家 '+a.home));
     row.append(info,make('em',activity(a)));
     list.push(row);
   }
-  if (fox) {
-    const row = make('div','','member animal');
-    row.append(make('span',actorName(fox)),make('em',fox.moving ? '移动中' : '停留'));
+  for(const a of [...herds,...(fox?[fox]:[])]) {
+    const row = make('button','','member animal');
+    row.append(make('span',actorName(a)),make('em',a.kind==='herd'?'地块种群':a.moving?'移动中':'停留'));
+    row.onclick=()=>pin(a.id);
     list.push(row);
   }
   $('members').replaceChildren(...list);
@@ -576,14 +913,30 @@ function render(redraw = true) {
   if (!redraw) return;
   position(scene,player);
   const cells = new Map();
+  subjects.clear();
+  habitats.clear();
+  if(personal.affect) subjects.set('me',{id:'me',kind:'me',cellId:personal.cellId,affect:personal.affect});
   // Keep a margin through the camera's short interpolation window. The map
   // clips it and the chooser still lists only tiles in the current viewport.
   const inView = (p,margin=0) => Math.abs(p.x-player.x) < halfWidth+margin &&
     Math.abs(p.y-player.y) < halfHeight+margin;
+  const counts = new Map(), kept = new Set(), ground = [], sites = [];
   for (const land of snapshot.entities) {
-    if (land.kind === 'habitat' && inView(land,100)) cells.set(land.id,{land,people:[],stock:[]});
+    if (land.kind==='house' || land.kind==='granary') sites.push(land);
+    if (land.kind!=='habitat') continue;
+    if (!inView(land,100)) continue;
+    ground.push(land);
+    habitats.set(land.id,land);
+    const herds=[];
+    if(land.rabbits) herds.push(herd(land,'rabbit',land.rabbits,land.rabbitAffect));
+    if(land.voles) herds.push(herd(land,'vole',land.voles,land.voleAffect));
+    cells.set(land.id,{land,people:[],stock:[],herds});
+    for(const group of herds) {
+      marker(group);
+      kept.add(group.id);
+    }
   }
-  const counts = new Map(), kept = new Set();
+  paintGround(ground,sites);
   let moving = 0;
   for (const e of snapshot.entities) {
     if ((e.kind === 'resident' || e.kind === 'livestock' || e.kind === 'fox') && inView(e,50)) {
@@ -603,6 +956,7 @@ function render(redraw = true) {
     if (e.kind === 'house' || e.kind === 'granary') cell.site = e;
   }
   prune(markers,kept);
+  inspectLife();
   text('motion','移动中 '+moving);
   const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);
   text('nearby',summary.length ? '附近居民上次行动 · '+summary.join('　') : '画面内没有居民');
@@ -618,7 +972,7 @@ function render(redraw = true) {
   }
   const focus = selection.value || personal.cellId;
   for (const [id,el] of tiles) if (!cells.has(id)) { el.remove(); tiles.delete(id); }
-  for (const c of cells.values()) tile(c,focus);
+  for (const c of cells.values()) tile(c,selection.value || ($('summary').checked ? focus : null));
   inspect(cells.get(focus));
   const online = new Set();
   for (const p of snapshot.players) if (p.id !== actor) {
@@ -654,6 +1008,13 @@ for (const [name,label] of Object.entries(actions)) {
 $('stop').onclick = stop;
 map.onclick = event => {
   if (!player) return;
+  const id=event.target.dataset.actor;
+  if (id && subjects.has(id)) {
+    pin(id===pinned?null:id);
+    if (pinned && matchMedia('(max-width:900px)').matches)
+      $('subject').scrollIntoView({block:'nearest'});
+    return;
+  }
   const rect = map.getBoundingClientRect();
   const clamp = n => Math.max(0,Math.min(snapshot.game.state.size,n));
   target = {x:clamp(camera.x+(event.clientX-rect.left-rect.width/2)/scale),

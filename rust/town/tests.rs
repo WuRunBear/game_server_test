@@ -31,6 +31,69 @@ fn fixture() -> (EcologySave, Town) {
 }
 
 #[test]
+fn emotions_follow_the_same_life_in_views_decisions_and_restarts() {
+    let mut w = world();
+    let (id, _) = w.connect(None).unwrap();
+    let view = w.observe_actor("resident-1", false).unwrap();
+    let (v, personal) = w.project(&id).unwrap();
+    let rows = v["entities"].as_array().unwrap();
+    let resident = rows.iter().find(|r| r["id"] == "resident-1").unwrap();
+    assert_eq!(view["affect"], resident["affect"]);
+    assert!(personal["affect"]["appetite"].is_number());
+    for row in rows {
+        match row["kind"].as_str().unwrap() {
+            "livestock" | "resident" | "fox" => {
+                let a = row["affect"].as_object().unwrap();
+                assert_eq!(a.len(), 10);
+                assert!(a.values().all(|v| v.as_u64().unwrap() <= 100));
+            }
+            "habitat" => {
+                for (count, key) in [("rabbits", "rabbitAffect"), ("voles", "voleAffect")] {
+                    assert_eq!(row[count].as_u64().unwrap() > 0, row[key].is_object());
+                }
+            }
+            _ => {}
+        }
+    }
+    w.disconnect(&id);
+    w.advance_empty(MORNING).unwrap();
+    let feelings = |w: &World| {
+        let Scene::Landscape(l) = &w.scene else {
+            panic!()
+        };
+        settlement(w).resident_affect(&l.eco.state, 0)
+    };
+    let fed = feelings(&w);
+    assert_eq!(settlement(&w).residents[0].activity, Eat);
+    assert!(u64::from(fed.appetite) < view["affect"]["appetite"].as_u64().unwrap());
+    assert_eq!(fed, feelings(&restored(&w)));
+}
+
+#[test]
+fn a_setback_changes_the_next_decision_without_changing_legal_actions() {
+    let (mut s, mut calm) = fixture();
+    let r = &mut calm.residents[0];
+    r.body.hunger = 0;
+    r.body.stamina = 5;
+    r.activity = Idle;
+    let h = r.cell;
+    for i in neighbours(h).chain([h]) {
+        s.cells[i][4] = 0;
+        s.cells[i][2] = 50;
+    }
+    let mut shaken = calm.clone();
+    shaken.residents[0].activity = Blocked;
+    let observe = |t: &Town| t.observe(&s, 0, 0, false).unwrap();
+    let (a, b) = (observe(&calm), observe(&shaken));
+    assert_eq!(a["choices"], b["choices"]);
+    assert!(a["affect"]["shelter"].as_u64() < b["affect"]["shelter"].as_u64());
+    calm.turn(0, MORNING, &mut s.clone());
+    shaken.turn(0, MORNING, &mut s);
+    assert!(matches!(calm.residents[0].activity, Forage | Walk));
+    assert_eq!(shaken.residents[0].activity, Rest);
+}
+
+#[test]
 fn living_town_is_not_fifty_player_sessions() {
     let mut w = world();
     let (id, key) = w.connect(None).unwrap();

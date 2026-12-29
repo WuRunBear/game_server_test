@@ -3,6 +3,7 @@ use super::{
     herds::{Kind, RABBIT, VOLE},
     predation::{Predation, Prey},
 };
+use crate::affect::Affect;
 use crate::ecology::{EcologySave, Fox, MAX_SAFE, draw};
 use crate::terrain::Terrain;
 use bevy_ecs::prelude::{Component, Entity, World};
@@ -39,6 +40,32 @@ const FOX_PREDATION: Predation = Predation {
     energy_percent: 70,
     nutrient_divisor: 2,
 };
+
+fn prey_supply(food: u16) -> u8 {
+    (food * 8).min(100) as u8
+}
+
+fn hunter_affect(s: &EcologySave, id: u64, i: usize, energy: u8, diet: &Predation) -> Affect {
+    let neighbours = s
+        .foxes
+        .iter()
+        .filter(|f| {
+            (f.cell / s.cols).abs_diff(i / s.cols) + (f.cell % s.cols).abs_diff(i % s.cols) == 1
+        })
+        .count();
+    super::appraise(
+        s.seed ^ 0x517a,
+        id,
+        energy,
+        prey_supply(diet.food(s, i)),
+        super::exposure(s, i),
+        neighbours as u8 * 25,
+    )
+}
+
+pub(crate) fn fox_affect(s: &EcologySave, f: &Fox) -> Affect {
+    hunter_affect(s, f.id, f.cell, f.energy, &FOX_PREDATION)
+}
 
 pub(super) fn founders(s: &mut EcologySave, t: &Terrain) {
     // The initial map places foxes near rabbit colonies. Once the clock
@@ -182,7 +209,7 @@ impl Pack {
                 self.charge_move(s, s.foxes[index].cell);
             }
         } else {
-            self.choose_moves(s, t, s.day);
+            self.choose_moves(s, t, false);
             while let Some(to) = self.destinations.pop() {
                 let claim = self.claims[to].take().unwrap();
                 self.relocate(claim.from, to);
@@ -207,7 +234,7 @@ impl Pack {
     }
 
     pub(super) fn routes(&mut self, s: &EcologySave, t: &Terrain) -> Vec<(u64, usize, usize)> {
-        self.choose_moves(s, t, s.day + 1);
+        self.choose_moves(s, t, true);
         let mut routes = Vec::with_capacity(self.destinations.len());
         for to in self.destinations.drain(..) {
             let claim = self.claims[to].take().unwrap();
@@ -231,7 +258,9 @@ impl Pack {
         s.events.fox_moves += 1;
     }
 
-    fn choose_moves(&mut self, s: &EcologySave, t: &Terrain, day: u64) {
+    fn choose_moves(&mut self, s: &EcologySave, t: &Terrain, town: bool) {
+        // Real-time routes are planned the evening before the daily hunt.
+        let day = s.day + u64::from(town);
         self.available.fill(false);
         let mut morning = self.world.query::<(&Individual, &Location, &Body)>();
         for (animal, location, body) in morning.iter(&self.world) {
@@ -242,19 +271,34 @@ impl Pack {
                 && s.burn_age[location.0] != 1;
         }
 
-        let mut movers = self.world.query::<(&Individual, &Location, &Predation)>();
-        for (animal, location, predation) in movers.iter(&self.world) {
+        let mut movers = self
+            .world
+            .query::<(&Individual, &Location, &Predation, &Body)>();
+        for (animal, location, predation, body) in movers.iter(&self.world) {
             if animal.age + 1 >= LIFESPAN {
                 continue;
             }
             let id = animal.id;
             let from = location.0;
+            let mood = town.then(|| hunter_affect(s, id, from, body.energy as u8, predation));
             let assess = |i: usize| {
                 let food = predation.food(s, i);
                 let score = if s.burn_age[i] == 1 {
                     -10_000
                 } else {
-                    5 * food as i16 - i16::from(s.cells[i][4])
+                    let preference = mood.map_or(0, |a| {
+                        let company = t.neighbours[i]
+                            .iter()
+                            .filter(|&&j| j != from && self.occupied[j].is_some())
+                            .count();
+                        a.attraction(
+                            prey_supply(food),
+                            s.canopy[i].max(s.cells[i][2]),
+                            company as u8 * 25,
+                            super::exposure(s, i),
+                        )
+                    });
+                    5 * i32::from(food) - i32::from(s.cells[i][4]) + preference / 2
                 };
                 (score, food)
             };
@@ -505,6 +549,74 @@ mod tests {
         let entity = pack.occupied[0].unwrap();
         pack.world.entity_mut(entity).insert(predation);
         pack
+    }
+
+    #[test]
+    fn town_hunters_weigh_shelter_against_exploring_the_open() {
+        let mut s = meadow(1, 1, 0);
+        // Equally abundant prey. Only the cover differs.
+        for i in [1, 8] {
+            s.cells[i][3] = 3;
+            s.rabbit_energy[i] = 90;
+            s.rabbit_nutrients[i] = 12;
+        }
+        s.canopy[8] = 100;
+        let t = Terrain::new(&s.cells, s.cols);
+        let rested = fox_affect(&s, &s.foxes[0]);
+        assert_eq!(Pack::new(&s).routes(&s, &t), [(1, 0, 1)]);
+
+        s.foxes[0].energy = 15;
+        let depleted = fox_affect(&s, &s.foxes[0]);
+        assert!(depleted.shelter > rested.shelter && depleted.appetite > rested.appetite);
+        assert_eq!(Pack::new(&s).routes(&s, &t), [(1, 0, 8)]);
+        s.burn_age[8] = 1;
+        assert_eq!(Pack::new(&s).routes(&s, &t), [(1, 0, 1)]);
+    }
+
+    #[test]
+    fn alarm_changes_both_herds_destination_only_when_they_are_prey() {
+        use crate::fauna::{Fauna, forage};
+        use crate::food::GroundFood;
+
+        // Both destinations have identical habitat ratings. Only the second
+        // offers a woodland refuge. Both herds see a fox at departure.
+        let trial = |vole, diet, town: bool| {
+            let mut s = meadow(1, 1, 0);
+            s.cells[0][2] = 1;
+            s.cells[1][2] = 40;
+            s.cells[8][2] = 40;
+            s.canopy[8] = 76;
+            if vole {
+                s.voles[0] = 1;
+                s.vole_energy[0] = 24;
+                s.vole_nutrients[0] = 4;
+            } else {
+                s.cells[0][3] = 1;
+                s.rabbit_energy[0] = 40;
+                s.rabbit_nutrients[0] = 6;
+            }
+            let t = Terrain::new(&s.cells, s.cols);
+            let mut fauna = Fauna::new(&s, &t);
+            fauna.pack = with_diet(&s, diet);
+            let before = fauna.herd_affect(&s, 0, vole);
+            let meals = forage(&mut s, GroundFood::default());
+            fauna.advance(&mut s, &t, meals, town.then_some(&[]));
+            let herd = if vole { &VOLE } else { &RABBIT };
+            (before, herd.count(&s, 1), herd.count(&s, 8))
+        };
+        let rabbits_only = Predation {
+            diet: &[RABBIT_PREY],
+            ..FOX_PREDATION
+        };
+        for (vole, harmless) in [(false, VOLES_ONLY), (true, rabbits_only)] {
+            let (calm, open, wooded) = trial(vole, harmless, true);
+            assert_eq!((open, wooded), (1, 0));
+            let (alarmed, open, wooded) = trial(vole, FOX_PREDATION, true);
+            assert!(alarmed.fear > calm.fear && alarmed.shelter > calm.shelter);
+            assert_eq!((open, wooded), (0, 1));
+            let (_, open, wooded) = trial(vole, FOX_PREDATION, false);
+            assert_eq!((open, wooded), (1, 0));
+        }
     }
 
     #[test]

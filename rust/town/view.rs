@@ -53,12 +53,13 @@ impl Town {
             let (x, y) = position(cell);
             nearby(x as f64, y as f64)
         };
-        let mut result = self.stock.entities(&nearby);
+        let mut result = self.stock.entities(&nearby, s);
         for fox in &s.foxes {
             let (p, moving) = self.fox_position(fox, tick % CYCLE);
             if nearby(p.x, p.y) {
                 result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
-                    "x":p.x,"y":p.y,"moving":moving}));
+                    "x":p.x,"y":p.y,"moving":moving,"energy":fox.energy,"age":fox.age,
+                    "affect":crate::fauna::fox_affect(s,fox)}));
             }
         }
         for (index, r) in self.residents.iter().enumerate() {
@@ -69,7 +70,8 @@ impl Town {
             result.push(
                 json!({"id":format!("resident-{}",index+1),"kind":"resident",
                 "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":name(index),"home":format!("h{}",home(index)),
-                "cellId":format!("h{}",r.cell),"activity":r.activity}),
+                "cellId":format!("h{}",r.cell),"activity":r.activity,
+                "affect":self.resident_affect(s,index)}),
             );
         }
         for yard in &self.stores.yards {

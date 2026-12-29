@@ -3,6 +3,7 @@
 //! No remote resources are reserved while walking.
 use super::actions::{Access, Action::*, LOCAL};
 use super::*;
+use crate::affect::{Affect, Stimulus};
 use crate::ecology::draw;
 use crate::motion::HUMAN_STEP;
 use serde_json::{Value, json};
@@ -26,6 +27,59 @@ fn visible(s: &EcologySave, cell: usize) -> Vec<usize> {
     seen
 }
 
+fn hazard(s: &EcologySave, observer: usize, i: usize) -> u8 {
+    if !safe(s, i) {
+        return 100;
+    }
+    let nearby = neighbours(i).any(|j| distance(observer, j) <= 2 && land(s, j) && !safe(s, j));
+    s.cells[i][4] * 3 + u8::from(nearby) * 35
+}
+
+#[test]
+fn scoring_a_visible_destination_does_not_reveal_distant_fires() {
+    let mut s = Ecology::open(42, COLS, 0, None).unwrap().state;
+    let (observer, target) = (COMMON, COMMON + 2);
+    assert!(visible(&s, observer).contains(&target));
+    let clear = hazard(&s, observer, target);
+    s.burn_age[target + 1] = 1;
+    assert_eq!(hazard(&s, observer, target), clear);
+    assert!(hazard(&s, observer + 1, target) > clear);
+}
+
+fn company(family: &[Resident], i: usize, observer: &Resident) -> u8 {
+    // The decision can use nearby family members, not the global population.
+    let n = family.iter().filter(|r| r.cell == i).count() - usize::from(observer.cell == i);
+    (n * 25) as u8
+}
+
+impl Human {
+    pub(super) fn feelings(
+        &self,
+        s: &EcologySave,
+        cell: usize,
+        id: u64,
+        crowd: u8,
+        last: Action,
+    ) -> Affect {
+        Affect::sense(
+            s.seed ^ 0x374b,
+            id,
+            Stimulus {
+                hunger: self.hunger * 8,
+                fatigue: (10 - self.stamina) * 10,
+                danger: hazard(s, cell, cell),
+                crowd,
+                reward: match last {
+                    Eat | Feed | Store => 65,
+                    Forage | Take | Rest => 35,
+                    _ => 0,
+                },
+                frustration: if last == Blocked { 85 } else { 0 },
+            },
+        )
+    }
+}
+
 struct Decision<'a> {
     s: &'a EcologySave,
     stores: &'a Stores,
@@ -34,6 +88,7 @@ struct Decision<'a> {
     tick: u64,
     need: u16,
     family: &'a [Resident],
+    affect: Affect,
 }
 impl Decision<'_> {
     fn site(&self, cell: usize) -> Access {
@@ -67,10 +122,23 @@ impl Decision<'_> {
     fn danger(&self) -> bool {
         !safe(self.s, self.r.cell)
     }
+    fn appeal(&self, i: usize) -> i32 {
+        let shelter = if i == home(self.index) {
+            100
+        } else {
+            self.s.canopy[i]
+        };
+        self.affect.attraction(
+            self.s.cells[i][2].saturating_mul(2),
+            shelter,
+            company(self.family, i, self.r),
+            hazard(self.s, self.r.cell, i),
+        )
+    }
     fn escape(&self) -> Option<Intent> {
         neighbours(self.r.cell)
             .filter(|&i| safe(self.s, i))
-            .min_by_key(|&i| distance(i, home(self.index)))
+            .max_by_key(|&i| self.appeal(i) - distance(i, home(self.index)) as i32 * 12)
             .map(|i| Intent::new(Walk, i))
     }
     fn gather(&self) -> Option<Intent> {
@@ -85,7 +153,7 @@ impl Decision<'_> {
                 let available = i32::from(self.s.cells[i][2]);
                 let useful = available.min(i32::from(body.capacity - body.carrying));
                 (
-                    useful * 5 + available.min(30) - 8 * distance(cell, i) as i32,
+                    useful * 5 + available.min(30) - 8 * distance(cell, i) as i32 + self.appeal(i),
                     draw(self.s.seed ^ self.index as u32, self.s.day, i),
                 )
             })
@@ -127,7 +195,7 @@ impl Decision<'_> {
                 return Some(Intent::new(Feed, h));
             }
             if !b.rations
-                && yard.food >= 32
+                && yard.food >= 40 - u16::from(self.affect.social) / 5
                 && self.tick % CYCLE < 700
                 && distance(self.r.cell, COMMON) <= 2
                 && self.stores.granary < PUBLIC_CAP
@@ -155,7 +223,9 @@ impl Decision<'_> {
     }
     fn work(&self) -> Option<Intent> {
         let h = home(self.index);
-        if self.r.body.stamina < 3 {
+        // Tired or shaken residents may stop early. Immediate danger, hunger
+        // and a load already in transit have higher priority than routine work.
+        if self.r.body.stamina < 3 + self.affect.shelter / 25 {
             return self.local(Rest);
         }
         if distance(self.r.cell, h) > 2 {
@@ -251,6 +321,19 @@ fn waypoint(s: &EcologySave, start: usize, target: usize) -> Option<usize> {
 }
 
 impl Town {
+    fn family(&self, index: usize) -> &[Resident] {
+        &self.residents[index / FAMILY * FAMILY..(index / FAMILY + 1) * FAMILY]
+    }
+    pub(super) fn resident_affect(&self, s: &EcologySave, index: usize) -> Affect {
+        let r = &self.residents[index];
+        r.body.feelings(
+            s,
+            r.cell,
+            index as u64,
+            company(self.family(index), r.cell, r),
+            r.activity,
+        )
+    }
     fn decision<'a>(&'a self, s: &'a EcologySave, tick: u64, index: usize) -> Decision<'a> {
         Decision {
             s,
@@ -259,7 +342,8 @@ impl Town {
             index,
             tick,
             need: self.stock.need(home(index)),
-            family: &self.residents[index / FAMILY * FAMILY..(index / FAMILY + 1) * FAMILY],
+            family: self.family(index),
+            affect: self.resident_affect(s, index),
         }
     }
     pub(crate) fn observe(
@@ -294,7 +378,7 @@ impl Town {
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
             "name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
-            "x":r.motion.position.x,"y":r.motion.position.y,
+            "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),

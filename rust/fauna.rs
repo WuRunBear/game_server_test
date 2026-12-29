@@ -5,12 +5,40 @@ mod herds;
 mod hunters;
 mod predation;
 
+use crate::affect::{Affect, Stimulus};
 use crate::ecology::{EcologySave, draw};
 use crate::terrain::Terrain;
 use bevy_ecs::prelude::Component;
 use herds::HerdDynamics;
 pub(crate) use herds::forage;
 use hunters::Pack;
+pub(crate) use hunters::fox_affect;
+
+fn exposure(s: &EcologySave, i: usize) -> u8 {
+    if s.burn_age[i] == 1 {
+        100
+    } else {
+        s.cells[i][4].saturating_mul(3).min(100)
+    }
+}
+
+// Share one appraisal of the current patch between movement and observation.
+// Reserves carry past meals forward even after the food itself is gone.
+fn appraise(seed: u32, id: u64, fullness: u8, food: u8, danger: u8, crowd: u8) -> Affect {
+    let hunger = 100 - fullness;
+    Affect::sense(
+        seed,
+        id,
+        Stimulus {
+            hunger,
+            fatigue: hunger.saturating_sub(50) * 2,
+            danger,
+            crowd,
+            reward: (fullness + food) / 2,
+            frustration: hunger.saturating_sub(food),
+        },
+    )
+}
 
 /// Diagnostics for the most recent day only. No counters or experimental
 /// strategy overrides belong to the saved population.
@@ -93,6 +121,11 @@ impl Fauna {
         self.pack.stats
     }
 
+    pub(crate) fn herd_affect(&self, s: &EcologySave, i: usize, vole: bool) -> Affect {
+        let species = if vole { &herds::VOLE } else { &herds::RABBIT };
+        species.affect(s, i, &self.pack)
+    }
+
     pub fn new(s: &EcologySave, _t: &Terrain) -> Self {
         Self {
             herds: HerdDynamics::new(s.cells.len()),
@@ -115,7 +148,7 @@ impl Fauna {
         meals: herds::Meals,
         moved: Option<&[u64]>,
     ) {
-        self.herds.advance(s, t, &self.pack, meals);
+        self.herds.advance(s, t, &self.pack, meals, moved.is_some());
         self.pack.advance(s, t, moved);
         s.events.deaths += s.events.kills;
         s.events.vole_deaths += s.events.vole_kills;
