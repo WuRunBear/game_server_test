@@ -6,6 +6,8 @@ import {
   ACTIVITY_CODES,
   DEFAULT_DOMESTIC_COUNT,
   EMOTION_KEYS,
+  MEMORY_MAX_ENTRIES,
+  RELATIONSHIP_MAX_EDGES,
   DEFAULT_RESIDENT_COUNT,
   DEFAULT_TOWN_SEED,
   DEFAULT_WILDLIFE_COUNT,
@@ -395,6 +397,16 @@ describe("town-sim headless simulation lab", () => {
     expect(day.residentLifecycle.occupations.farmer).toBeGreaterThan(0);
     expect(day.forage.totalCapacity).toBeGreaterThan(0);
     expect(day.residentTemperament.avg.fearfulness).toBeGreaterThanOrEqual(0);
+    expect(day.society.memories.capacity).toBe(MEMORY_MAX_ENTRIES);
+    expect(day.society.memories.total).toBeGreaterThan(0);
+    expect(day.society.memories.maxPerResident).toBeLessThanOrEqual(MEMORY_MAX_ENTRIES);
+    expect(day.society.relationships.maxEdges).toBe(RELATIONSHIP_MAX_EDGES);
+    expect(day.society.relationships.maxPerResident).toBeLessThanOrEqual(RELATIONSHIP_MAX_EDGES);
+    expect(day.society.relationships.edges).toBeGreaterThan(0);
+    expect(day.society.skills.avgRoleSkill).toBeGreaterThan(0);
+    expect(day.society.stats.memoriesRecorded).toBeGreaterThan(0);
+    expect(day.society.stats.skillLevelUps).toBeGreaterThan(0);
+    expect(day.society.relationships.friends).toBeGreaterThan(0);
     expect(day.animals.generations.counts).toBeDefined();
     expect(day.animals.ageClasses.juvenile + day.animals.ageClasses.adult + day.animals.ageClasses.elder).toBe(
       day.animals.total,
@@ -435,6 +447,13 @@ describe("town-sim headless simulation lab", () => {
     expect(summary.invariants.residentCountMismatch).toBe(0);
     expect(summary.invariants.residentCountOverCap).toBe(0);
     expect(summary.invariants.invalidResidentLifecycles).toBe(0);
+    expect(summary.invariants.invalidMemory).toBe(0);
+    expect(summary.invariants.memoryOverCapacity).toBe(0);
+    expect(summary.invariants.invalidRelationships).toBe(0);
+    expect(summary.invariants.relationshipOverCapacity).toBe(0);
+    expect(summary.invariants.relationshipsWithDeadEdges).toBe(0);
+    expect(summary.invariants.invalidSkills).toBe(0);
+    expect(summary.society).toEqual(day.society);
     expect(summary.activitiesSeen).toEqual(
       expect.arrayContaining(["sleeping", "eating", "working", "commuting", "socializing"]),
     );
@@ -507,6 +526,8 @@ describe("town-sim headless simulation lab", () => {
       expect(sample.msPerTick).toBeGreaterThanOrEqual(0);
       expect(sample.forage.totalBiomass).toBeGreaterThanOrEqual(0);
       expect(sample.residentTemperamentAvg.fearfulness).toBeGreaterThanOrEqual(0);
+      expect(sample.society.memories.capacity).toBe(MEMORY_MAX_ENTRIES);
+      expect(sample.society.relationships.maxEdges).toBe(RELATIONSHIP_MAX_EDGES);
       expect(sample.residentLifecycle.population).toBe(10);
       expect(sample.residentLifecycle.ageGroups.child + sample.residentLifecycle.ageGroups.teen + sample.residentLifecycle.ageGroups.adult + sample.residentLifecycle.ageGroups.elder).toBe(10);
       expect(sample.animalCounts.ageClasses.juvenile + sample.animalCounts.ageClasses.adult + sample.animalCounts.ageClasses.elder).toBe(
@@ -524,6 +545,16 @@ describe("town-sim headless simulation lab", () => {
         expect(resident.generation).toBeGreaterThanOrEqual(0);
         expect(resident.spouseId === null || typeof resident.spouseId === "string").toBe(true);
         expect(resident.childrenCount).toBeGreaterThanOrEqual(0);
+        expect(resident.memoryCount).toBeGreaterThanOrEqual(0);
+        expect(resident.memoryCount).toBeLessThanOrEqual(MEMORY_MAX_ENTRIES);
+        expect(resident.relationshipCount).toBeGreaterThanOrEqual(0);
+        expect(resident.relationshipCount).toBeLessThanOrEqual(RELATIONSHIP_MAX_EDGES);
+        expect(resident.friendCount).toBeGreaterThanOrEqual(0);
+        expect(resident.rivalCount).toBeGreaterThanOrEqual(0);
+        expect(resident.avgAffection).toBeGreaterThanOrEqual(0);
+        expect(resident.avgTrust).toBeGreaterThanOrEqual(0);
+        expect(resident.roleSkill).toBeGreaterThanOrEqual(0);
+        expect(resident.socialSkill).toBeGreaterThanOrEqual(0);
         expect(["bt", "ai"]).toContain(resident.brain);
         expect(resident.needs.hunger).toBeGreaterThanOrEqual(0);
         expect(resident.needs.hunger).toBeLessThanOrEqual(100);
@@ -585,6 +616,10 @@ describe("town-sim headless simulation lab", () => {
     expect(summaryText).toContain("resident generations:");
     expect(summaryText).toContain("resident occupations:");
     expect(summaryText).toContain("resident stats:");
+    expect(summaryText).toContain("society memories:");
+    expect(summaryText).toContain("society relationships:");
+    expect(summaryText).toContain("society skills:");
+    expect(formatDayLine(day)).toContain("society[");
   }, 20000);
 
   it("writes a final sample when sampleEvery does not divide the day and supports zero animals", () => {

@@ -23,9 +23,11 @@ import type {
   BrainMode,
   GoalCode,
   MealVenue,
+  MemoryKind,
   ResidentRole,
   ResidentSex,
   ResidentTrait,
+  SkillId,
   TownPhase,
   WeatherKind,
 } from "./content.js";
@@ -106,6 +108,8 @@ export interface ResidentMotionComponent {
   emotionAcc: EmotionsComponent;
   /** Key of the AI directive effect already applied (e.g. "tick:eat"). */
   aiAppliedKey: string | null;
+  /** Fractional skill-practice accumulators (transient; persisted values are integers). */
+  skillAcc: Partial<Record<SkillId, number>>;
 }
 
 export interface VisitorInfoComponent {
@@ -242,6 +246,56 @@ export interface ResidentFamilyComponent {
   homeId: string;
 }
 
+/** One episodic memory (plain JSON, bounded per resident). */
+export interface MemoryRecord {
+  /** Absolute world tick when the memory was recorded/last consolidated. */
+  tick: number;
+  kind: MemoryKind;
+  /** Salience 1..100; decays daily and drives retention. */
+  importance: number;
+  /** Emotional valence -100..100 (positive pleasant, negative unpleasant). */
+  valence: number;
+  placeId?: string;
+  residentIds?: string[];
+  /** Optional short derived/recorded text for major events (<=80 chars). */
+  summary?: string;
+}
+
+/** Persisted, replicated bounded episodic memory store per resident. */
+export interface ResidentMemoryComponent {
+  memories: MemoryRecord[];
+  /** Last simulated day whose daily consolidation/decay ran. */
+  lastDecayDay: number;
+}
+
+/** One directed relationship edge to another resident (id, not entity id). */
+export interface RelationshipEdge {
+  id: string;
+  /** 0..100 how well the two residents know each other. */
+  familiarity: number;
+  /** 0..100 trust; drops with conflict, rises with positive/helpful contact. */
+  trust: number;
+  /** 0..100 affection/attitude; drives friendship classification. */
+  affection: number;
+  /** 0..100 resentment/conflict; >=35 classifies as rival. */
+  conflict: number;
+  /** Simulated day of last meaningful contact (for decay). */
+  lastContactDay: number;
+}
+
+/** Persisted, replicated bounded relationship map per resident (max 24 edges). */
+export interface ResidentRelationshipsComponent {
+  edges: RelationshipEdge[];
+  /** Last simulated day whose daily decay/co-working pass ran. */
+  lastDecayDay: number;
+}
+
+/** Persisted, replicated skill levels (0..100) and progress (hundredths 0..99). */
+export interface ResidentSkillsComponent {
+  levels: Partial<Record<SkillId, number>>;
+  progress: Partial<Record<SkillId, number>>;
+}
+
 /** Persisted, replicated global demography bookkeeping (world singleton). */
 export interface TownDemographyComponent {
   /** Next resident number for births (`rNN`); rstarts at residentCount + 1. */
@@ -325,6 +379,20 @@ export interface TownStatsComponent {
   marriages: number;
   /** Highest human generation currently/past born (founders = 0). */
   residentMaxGeneration: number;
+  /** Long-term memory records added (including consolidated refreshes). */
+  memoriesRecorded: number;
+  /** Memories dropped by decay/forgetting/capacity eviction. */
+  memoriesForgotten: number;
+  /** Directed relationship edges that newly became friend/close friend. */
+  friendshipsFormed: number;
+  /** Conflict encounters recorded between residents. */
+  conflicts: number;
+  /** Total skill level-ups across residents. */
+  skillLevelUps: number;
+  /** New runtime relationship edges created after initial/family setup. */
+  relationshipEdgesFormed: number;
+  /** Relationship edges removed by decay/pruning/death cleanup. */
+  relationshipEdgesPruned: number;
 }
 
 export interface TownAIStatsComponent {
@@ -455,6 +523,21 @@ export const ResidentFamily = defineComponent<ResidentFamilyComponent>("Resident
   persist: true,
 });
 
+export const ResidentMemory = defineComponent<ResidentMemoryComponent>("ResidentMemory", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentRelationships = defineComponent<ResidentRelationshipsComponent>(
+  "ResidentRelationships",
+  { replicated: true, persist: true },
+);
+
+export const ResidentSkills = defineComponent<ResidentSkillsComponent>("ResidentSkills", {
+  replicated: true,
+  persist: true,
+});
+
 export const TownDemography = defineComponent<TownDemographyComponent>("TownDemography", {
   replicated: true,
   persist: true,
@@ -489,6 +572,9 @@ export const ALL_TOWN_COMPONENTS = [
   ResidentGenome,
   ResidentLifecycle,
   ResidentFamily,
+  ResidentMemory,
+  ResidentRelationships,
+  ResidentSkills,
   TownDemography,
   TownForage,
   Emotions,

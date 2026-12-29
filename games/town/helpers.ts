@@ -21,9 +21,12 @@ import {
   ResidentGenome,
   ResidentInfo,
   ResidentLifecycle,
+  ResidentMemory,
   ResidentMotion,
   ResidentNeeds,
   ResidentPreferences,
+  ResidentRelationships,
+  ResidentSkills,
   ResidentState,
   TownAIStats,
   TownClock,
@@ -43,9 +46,12 @@ import {
   type ResidentGenomeComponent,
   type ResidentInfoComponent,
   type ResidentLifecycleComponent,
+  type ResidentMemoryComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
   type ResidentPreferencesComponent,
+  type ResidentRelationshipsComponent,
+  type ResidentSkillsComponent,
   type ResidentStateComponent,
   type TownAIStatsComponent,
   type TownRuntimeComponent,
@@ -227,6 +233,13 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     residentOldAgeDeaths: 0,
     marriages: 0,
     residentMaxGeneration: 0,
+    memoriesRecorded: 0,
+    memoriesForgotten: 0,
+    friendshipsFormed: 0,
+    conflicts: 0,
+    skillLevelUps: 0,
+    relationshipEdgesFormed: 0,
+    relationshipEdgesPruned: 0,
   };
 }
 
@@ -257,7 +270,14 @@ export function updateTownStats(
     next.residentDeaths !== current.residentDeaths ||
     next.residentOldAgeDeaths !== current.residentOldAgeDeaths ||
     next.marriages !== current.marriages ||
-    next.residentMaxGeneration !== current.residentMaxGeneration
+    next.residentMaxGeneration !== current.residentMaxGeneration ||
+    next.memoriesRecorded !== current.memoriesRecorded ||
+    next.memoriesForgotten !== current.memoriesForgotten ||
+    next.friendshipsFormed !== current.friendshipsFormed ||
+    next.conflicts !== current.conflicts ||
+    next.skillLevelUps !== current.skillLevelUps ||
+    next.relationshipEdgesFormed !== current.relationshipEdgesFormed ||
+    next.relationshipEdgesPruned !== current.relationshipEdgesPruned
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;
@@ -389,6 +409,7 @@ export function buildResidentMotion(seed: number, info: ResidentInfoComponent): 
     lastWashDay: 0,
     emotionAcc: zeroEmotionAcc(),
     aiAppliedKey: null,
+    skillAcc: {},
   };
 }
 
@@ -613,10 +634,14 @@ export interface ResidentPlan {
   lifecycle: ResidentLifecycleComponent;
   family: ResidentFamilyComponent;
   homeTile: number;
+  skills?: ResidentSkillsComponent;
+  memory?: ResidentMemoryComponent;
+  relationships?: ResidentRelationshipsComponent;
 }
 
 export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): EntityId {
   const center = tileCenter(plan.homeTile, sim.map.width);
+  const day = currentDay(world);
   return world.createEntity("resident", {
     transform: { x: center.x, y: center.y, space: TOWN_SPACE },
     components: [
@@ -625,6 +650,12 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
       [ResidentGenome, plan.genome],
       [ResidentLifecycle, plan.lifecycle],
       [ResidentFamily, plan.family],
+      [ResidentMemory, plan.memory ?? { memories: [], lastDecayDay: day }],
+      [
+        ResidentRelationships,
+        plan.relationships ?? { edges: [], lastDecayDay: day },
+      ],
+      [ResidentSkills, plan.skills ?? { levels: {}, progress: {} }],
       [ResidentNeeds, { ...INITIAL_NEEDS }],
       [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences, plan.genome)],
       [

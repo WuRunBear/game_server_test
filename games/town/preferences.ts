@@ -292,6 +292,10 @@ export interface ResidentPlaceContext {
   emotions?: EmotionsComponent | null;
   /** Current place ids of awake friends (used to join friends). */
   friendPlaces?: readonly string[];
+  /** Current place ids of awake rivals (avoided via weight penalty). */
+  rivalPlaces?: readonly string[];
+  /** Per-place valence bias in [-1, 1] from salient episodic memories. */
+  memoryPlaceBias?: ReadonlyMap<string, number>;
   /** Actual building id of the resident's home (maps the "home" favorite alias). */
   homePlaceId?: string;
 }
@@ -319,6 +323,13 @@ export function residentPlaceWeight(
       if (friendPlace === placeId) count += 1;
     }
     weight += count * 1.4;
+  }
+  if (ctx.rivalPlaces !== undefined && ctx.rivalPlaces.includes(placeId)) {
+    weight *= 0.45;
+  }
+  if (ctx.memoryPlaceBias !== undefined) {
+    const bias = ctx.memoryPlaceBias.get(placeId) ?? 0;
+    if (bias !== 0) weight *= Math.max(0.4, Math.min(1.6, 1 + bias * 0.5));
   }
   // Trait weights.
   switch (prefs.trait) {

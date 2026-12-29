@@ -29,6 +29,9 @@ import {
 import { founderAnimalGenome, founderResidentGenome } from "./genetics.js";
 import { founderAnimalLifecycle } from "./lifecycle.js";
 import { founderResidentFamily, founderResidentLifecycle } from "./human-lifecycle.js";
+import { emptyResidentMemory } from "./memory.js";
+import { buildInitialRelationships, type RelationshipRosterEntry } from "./relationships.js";
+import { founderResidentSkills } from "./skills.js";
 
 function planAnimalParts(species: AnimalSpecies, index: number, seed: number) {
   const genome = founderAnimalGenome(seed, species, index);
@@ -99,6 +102,12 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
     homeTiles.push(homeTile);
   }
   const rosterRefs = infos.map((info) => ({ id: info.id, household: info.household }));
+  const relationshipRoster: RelationshipRosterEntry[] = infos.map((info) => ({
+    id: info.id,
+    household: info.household,
+    workplaceId: info.workplaceId,
+    role: info.role,
+  }));
   const plans: ResidentPlan[] = [];
   for (let i = 0; i < count; i += 1) {
     const info = infos[i]!;
@@ -106,7 +115,26 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
     const preferences = buildResidentPreferences(sim.seed, i, info, rosterRefs, genome);
     const lifecycle = founderResidentLifecycle(sim.seed, i, info, genome, sim.human);
     const family = founderResidentFamily(info);
-    plans.push({ info, preferences, genome, lifecycle, family, homeTile: homeTiles[i]! });
+    const skills = founderResidentSkills(sim.seed, i, info, genome, preferences);
+    const memory = emptyResidentMemory(1);
+    const relationships = buildInitialRelationships({
+      info,
+      prefs: preferences,
+      family,
+      roster: relationshipRoster,
+      day: 1,
+    });
+    plans.push({
+      info,
+      preferences,
+      genome,
+      lifecycle,
+      family,
+      skills,
+      memory,
+      relationships,
+      homeTile: homeTiles[i]!,
+    });
   }
   return plans;
 }

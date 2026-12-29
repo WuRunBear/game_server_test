@@ -19,9 +19,14 @@ import {
   AnimalMotion,
   ResidentDirective,
   ResidentFamily,
+  ResidentGenome,
   ResidentInfo,
   ResidentLifecycle,
+  ResidentMemory,
   ResidentMotion,
+  ResidentPreferences,
+  ResidentRelationships,
+  ResidentSkills,
   ResidentState,
   TownClock,
   TownDemography,
@@ -29,8 +34,16 @@ import {
   TownRuntime,
   TownWeather,
 } from "./components.js";
-import { HUMAN_LIFECYCLE_MINUTE, clockForTick, weatherForTick } from "./content.js";
+import {
+  HUMAN_LIFECYCLE_MINUTE,
+  TOWN_TICKS_PER_DAY,
+  clockForTick,
+  weatherForTick,
+} from "./content.js";
 import { getWorldEntity, patchResidentState } from "./helpers.js";
+import { OFFLINE_MAX_AGED_DAYS, offlineAgeMemory } from "./memory.js";
+import { offlineAgeRelationships } from "./relationships.js";
+import { offlineAgeSkills } from "./skills.js";
 
 export function advanceTownOffline(
   world: World,
@@ -72,7 +85,14 @@ export function advanceTownOffline(
     world.setComponent(worldEid, TownForage, { lastRegrowthDay: clock.day, biomes });
   }
 
+  const elapsedDays = Math.max(
+    0,
+    Math.floor((context.toTick - context.fromTick) / TOWN_TICKS_PER_DAY),
+  );
+  const socialDays = Math.min(elapsedDays, OFFLINE_MAX_AGED_DAYS);
+
   for (const eid of world.query(ResidentInfo)) {
+    const info = world.getComponent(eid, ResidentInfo);
     const directive = world.getComponent(eid, ResidentDirective);
     if (directive !== undefined && directive.untilTick <= context.toTick) {
       world.removeComponent(eid, ResidentDirective);
@@ -121,6 +141,33 @@ export function advanceTownOffline(
         ...family,
         courtshipStartTick: context.toTick - elapsedSinceStart,
       });
+    }
+    if (socialDays > 0 && info !== undefined) {
+      const memory = world.getComponent(eid, ResidentMemory);
+      if (memory !== undefined) {
+        const aged = offlineAgeMemory(memory, context.toTick, clock.day, socialDays);
+        if (aged !== memory) world.setComponent(eid, ResidentMemory, aged);
+      }
+      const relationships = world.getComponent(eid, ResidentRelationships);
+      if (relationships !== undefined) {
+        const aged = offlineAgeRelationships(relationships, clock.day, socialDays);
+        if (aged.relationships !== relationships) {
+          world.setComponent(eid, ResidentRelationships, aged.relationships);
+        }
+      }
+      const skills = world.getComponent(eid, ResidentSkills);
+      if (skills !== undefined) {
+        const aged = offlineAgeSkills(
+          skills,
+          {
+            info,
+            prefs: world.getComponent(eid, ResidentPreferences) ?? null,
+            genome: world.getComponent(eid, ResidentGenome) ?? null,
+          },
+          socialDays,
+        );
+        if (aged !== skills) world.setComponent(eid, ResidentSkills, aged);
+      }
     }
   }
   for (const eid of world.query(AnimalInfo)) {

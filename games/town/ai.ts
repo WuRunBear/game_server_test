@@ -27,9 +27,12 @@ import {
   ResidentInfo,
   ResidentLifecycle,
   ResidentGenome,
+  ResidentMemory,
   ResidentMotion,
   ResidentNeeds,
   ResidentPreferences,
+  ResidentRelationships,
+  ResidentSkills,
   ResidentState,
   TownAIStats,
   TownClock,
@@ -44,10 +47,16 @@ import {
   TOWN_TICKS_PER_DAY,
   clockForTick,
   type AiAction,
+  type MemoryKind,
+  type RelationshipKind,
+  type SkillId,
 } from "./content.js";
 import { TOWN_PLACE_IDS, TOWN_PLACE_ID_LIST } from "./map.js";
 import { getWorldEntity, patchResidentState } from "./helpers.js";
 import { dominantEmotion } from "./emotions.js";
+import { MEMORY_AI_SUMMARY_LIMIT, memorySummaryLine, topMemoriesForRecall } from "./memory.js";
+import { summarizeRelationships } from "./relationships.js";
+import { rolePrimarySkillFor, skillLevel, topSkills } from "./skills.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -460,10 +469,11 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "- eat/drink/sleep/work: use target place id or null for the sensible default (home/workplace/nearest food).",
   "- socialize: target may be a resident id/name or a place id, or null to mingle at a social place.",
   "- wander/shelter/wait: target optional (valid place id or null).",
-  "Use the resident's life stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds, pregnant), preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends), heritable temperament (fearfulness, sociability, diligence, curiosity, metabolism; 0..1) and current emotions (fear, joy, anger, sadness, disgust; dominant) as guidance:",
+  "Use the resident's life stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds, pregnant), preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends), heritable temperament (fearfulness, sociability, diligence, curiosity, metabolism; 0..1), current emotions (fear, joy, anger, sadness, disgust; dominant), recent memories (memories.top), dynamic relationships (relationships.top, friends, closeFriends, rivals) and skills (skills.top, roleSkill, social, learning) as guidance:",
   "  children/teens attend school and play; adults work, court/marry and raise families; elders are retired and enjoy leisure/social time; pregnant residents should stay near home/comfort and avoid hardship.",
   "  fearful -> seek safety/home/indoor comfort; angry -> avoid crowds/conflict and choose quiet places;",
-  "  sad -> seek friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
+  "  sad -> seek close friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
+  "  memories/relationships/skills -> prefer places and people with positive memories and trusted friends, avoid rivals and negative-memory places; skilled workers are happier at work and teach/learn faster.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
   "Target must be a place id listed in validPlaces or a resident's id/name; keep reason under 140 characters.",
 ].join("\n");
@@ -531,6 +541,38 @@ export interface TownAIObservation {
   position: { x: number; y: number };
   nearbyResidents: Array<{ id: string; name: string; activity: string }>;
   validPlaces: string[];
+  memories: {
+    count: number;
+    top: Array<{
+      day: number;
+      kind: MemoryKind;
+      importance: number;
+      valence: number;
+      placeId?: string;
+      residentIds?: string[];
+      summary: string;
+    }>;
+  };
+  relationships: {
+    edges: number;
+    friends: string[];
+    closeFriends: string[];
+    rivals: string[];
+    top: Array<{
+      id: string;
+      kind: RelationshipKind;
+      familiarity: number;
+      trust: number;
+      affection: number;
+      conflict: number;
+    }>;
+  };
+  skills: {
+    top: Array<{ id: SkillId; level: number }>;
+    roleSkill: { id: SkillId; level: number } | null;
+    social: number;
+    learning: number;
+  };
 }
 
 function formatClockTime(minuteOfDay: number): string {
@@ -584,6 +626,33 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
     }
   }
   const pregnancy = lifecycle?.pregnancy ?? null;
+  const memory = world.getComponent(eid, ResidentMemory);
+  const relationships = world.getComponent(eid, ResidentRelationships);
+  const skills = world.getComponent(eid, ResidentSkills);
+  const recallRows = topMemoriesForRecall(memory, world.tick, MEMORY_AI_SUMMARY_LIMIT).map(
+    (entry) => {
+      const row: {
+        day: number;
+        kind: MemoryKind;
+        importance: number;
+        valence: number;
+        placeId?: string;
+        residentIds?: string[];
+        summary: string;
+      } = {
+        day: Math.floor(entry.tick / TOWN_TICKS_PER_DAY) + 1,
+        kind: entry.kind,
+        importance: entry.importance,
+        valence: entry.valence,
+        summary: memorySummaryLine(entry),
+      };
+      if (entry.placeId !== undefined) row.placeId = entry.placeId;
+      if (entry.residentIds !== undefined) row.residentIds = [...entry.residentIds];
+      return row;
+    },
+  );
+  const relSummary = summarizeRelationships(relationships, prefs, 5);
+  const primarySkill = rolePrimarySkillFor(info.role);
 
   return {
     tick: world.tick,
@@ -647,6 +716,23 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
     position: { x: Math.floor(transform.x), y: Math.floor(transform.y) },
     nearbyResidents: nearby.slice(0, 5).map((n) => ({ id: n.id, name: n.name, activity: n.activity })),
     validPlaces: [...TOWN_PLACE_ID_LIST],
+    memories: {
+      count: memory?.memories.length ?? 0,
+      top: recallRows,
+    },
+    relationships: {
+      edges: relSummary.edges,
+      friends: relSummary.friends,
+      closeFriends: relSummary.closeFriends,
+      rivals: relSummary.rivals,
+      top: relSummary.top,
+    },
+    skills: {
+      top: topSkills(skills, 4),
+      roleSkill: primarySkill !== null ? { id: primarySkill, level: skillLevel(skills, primarySkill) } : null,
+      social: skillLevel(skills, "social"),
+      learning: skillLevel(skills, "learning"),
+    },
   };
 }
 

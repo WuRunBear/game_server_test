@@ -724,6 +724,27 @@ export const ROLE_TEMPLATE: readonly ResidentRole[] = [
   "retiree",
 ];
 
+/** Primary role skill practiced at work/study and used for job succession. */
+export const ROLE_PRIMARY_SKILL: Readonly<Record<ResidentRole, SkillId | null>> = {
+  farmer: "farming",
+  baker: "cooking",
+  fisher: "fishing",
+  shopkeeper: "trade",
+  merchant: "trade",
+  tavern_keeper: "cooking",
+  guard: "guarding",
+  doctor: "care",
+  teacher: "teaching",
+  carpenter: "crafting",
+  smith: "crafting",
+  clerk: "clerical",
+  tailor: "crafting",
+  stablehand: "husbandry",
+  student: "learning",
+  child: "learning",
+  retiree: null,
+};
+
 export function ageGroupForRole(role: ResidentRole): AgeGroup {
   if (role === "child") return "child";
   if (role === "student") return "teen";
@@ -1364,6 +1385,105 @@ export const RESIDENT_TRAITS: readonly ResidentTrait[] = [
   "diligent",
 ];
 
+// ---------------------------------------------------------------------------
+// Long-term memory, dynamic relationships and skills (roadmap 1.7)
+// ---------------------------------------------------------------------------
+
+/** Role-relevant and general resident skills (integers 0..100 persisted). */
+export type SkillId =
+  | "farming"
+  | "cooking"
+  | "fishing"
+  | "trade"
+  | "guarding"
+  | "care"
+  | "teaching"
+  | "crafting"
+  | "clerical"
+  | "husbandry"
+  | "learning"
+  | "social";
+
+export const SKILL_IDS: readonly SkillId[] = [
+  "farming",
+  "cooking",
+  "fishing",
+  "trade",
+  "guarding",
+  "care",
+  "teaching",
+  "crafting",
+  "clerical",
+  "husbandry",
+  "learning",
+  "social",
+];
+
+export interface SkillMeta {
+  id: SkillId;
+  label: string;
+  zh: string;
+}
+
+export const SKILL_META: Readonly<Record<SkillId, SkillMeta>> = {
+  farming: { id: "farming", label: "Farming", zh: "农耕" },
+  cooking: { id: "cooking", label: "Cooking", zh: "烹饪" },
+  fishing: { id: "fishing", label: "Fishing", zh: "捕鱼" },
+  trade: { id: "trade", label: "Trade", zh: "商贸" },
+  guarding: { id: "guarding", label: "Guarding", zh: "守卫" },
+  care: { id: "care", label: "Care / Medicine", zh: "医护" },
+  teaching: { id: "teaching", label: "Teaching", zh: "教学" },
+  crafting: { id: "crafting", label: "Crafting", zh: "工艺" },
+  clerical: { id: "clerical", label: "Clerical", zh: "文书" },
+  husbandry: { id: "husbandry", label: "Animal Husbandry", zh: "畜牧" },
+  learning: { id: "learning", label: "Learning / Study", zh: "学识" },
+  social: { id: "social", label: "Social / Communication", zh: "社交" },
+};
+
+export type MemoryKind =
+  | "social"
+  | "conflict"
+  | "help"
+  | "work"
+  | "study"
+  | "meal"
+  | "leisure"
+  | "shelter"
+  | "wedding"
+  | "birth"
+  | "death"
+  | "milestone";
+
+export const MEMORY_KINDS: readonly MemoryKind[] = [
+  "social",
+  "conflict",
+  "help",
+  "work",
+  "study",
+  "meal",
+  "leisure",
+  "shelter",
+  "wedding",
+  "birth",
+  "death",
+  "milestone",
+];
+
+export type RelationshipKind =
+  | "stranger"
+  | "acquaintance"
+  | "friend"
+  | "close_friend"
+  | "rival";
+
+export const RELATIONSHIP_KINDS: readonly RelationshipKind[] = [
+  "stranger",
+  "acquaintance",
+  "friend",
+  "close_friend",
+  "rival",
+];
+
 export type MealVenue = "home" | "tavern" | "bakery";
 export const MEAL_VENUES: readonly MealVenue[] = ["home", "tavern", "bakery"];
 
@@ -1733,6 +1853,7 @@ export function buildTownContentPayload(
       label: def.label,
       category: def.category,
       workplaceId: def.workplaceId,
+      primarySkill: ROLE_PRIMARY_SKILL[role],
       wakeMinute: def.wakeMin,
       bedMinute: def.bedMin,
       shift: def.shift,
@@ -1769,6 +1890,9 @@ export function buildTownContentPayload(
     roles,
     residents: residents.map((r) => ({ ...r, friends: [...r.friends] })),
     residentTraits: [...RESIDENT_TRAITS],
+    skills: SKILL_IDS.map((id) => ({ ...SKILL_META[id] })),
+    memoryKinds: [...MEMORY_KINDS],
+    relationshipKinds: [...RELATIONSHIP_KINDS],
     mealVenues: [...MEAL_VENUES],
     residentSocialPlaces: [...RESIDENT_SOCIAL_PLACE_POOL],
     residentLeisurePlaces: [...RESIDENT_LEISURE_PLACE_POOL],

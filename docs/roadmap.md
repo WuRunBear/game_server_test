@@ -42,8 +42,12 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       home/job succession; 5d stays 50, 30d 66 pop (22 births/6 deaths), 60d 45 pop (41/46
       births/deaths, gen 0–2), all worker roles staffed, invariants clean. Doc:
       `docs/town-human-lifecycle.md` (to merge into `docs/town.md`).
-- [ ] **1.7 Memory, learning & relationships** — persistent individual memories, skill growth,
-      dynamic friendship/family/conflict edges that evolve from encounters and affect choices.
+- [x] **1.7 Memory, learning & relationships** — bounded `ResidentMemory` (24, consolidation/
+      forgetting, emotion bias), `ResidentRelationships` (24 edges familiarity/trust/affection/
+      conflict, dynamic friends/close/rivals, decay/grief, encounter appraisal), `ResidentSkills`
+      (12 role skills, practice/diminishing returns/teaching/skill-aware work & succession);
+      AI/offline integration; 30d lab: 1.5k memories, 973 edges, 213 friends, 143 close, 4 rivals,
+      avg skill 39, 105 friendships/40 conflicts; doc `docs/town-memory-relationships.md`.
 - [x] **1.8 Evolution observability** — dashboard animal detail (generation, genome/phenotypes,
       lineage, lifecycle/pregnancy), resident temperament genome, evolution/ecology panel with
       forge sparklines + richness overlay, birth/death events; observer supports town traces

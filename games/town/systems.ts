@@ -22,8 +22,11 @@ import {
   ResidentDirective,
   ResidentGenome,
   ResidentInfo,
+  ResidentMemory,
   ResidentNeeds,
   ResidentPreferences,
+  ResidentRelationships,
+  ResidentSkills,
   ResidentState,
   TownClock,
   TownForage,
@@ -38,9 +41,12 @@ import {
   type AnimalStateComponent,
   type EmotionsComponent,
   type ResidentInfoComponent,
+  type ResidentMemoryComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
   type ResidentPreferencesComponent,
+  type ResidentRelationshipsComponent,
+  type ResidentSkillsComponent,
   type ResidentStateComponent,
   type TownForageComponent,
   type TownRuntimeComponent,
@@ -70,6 +76,7 @@ import {
   SOCIAL_ENCOUNTER_BOOST,
   SOCIAL_EVENT_COOLDOWN_TICKS,
   SPECIES_DEFS,
+  TOWN_TICKS_PER_DAY,
   VISITOR_RADIUS,
   VISITOR_STEP,
   WILDLIFE_SPECIES,
@@ -177,6 +184,20 @@ import {
   updateAnimalEmotions,
   updateResidentEmotions,
 } from "./emotions.js";
+import { memoryPersonBias } from "./memory.js";
+import {
+  evaluateSocialEncounter,
+  getRelationshipEdge,
+  isDynamicFriendOf,
+  isRivalOf,
+  updateResidentRelationship,
+} from "./relationships.js";
+import { roleSkillLevel, skillLevel } from "./skills.js";
+import {
+  createSocietySystem,
+  practiceEncounterSocialSkill,
+  recordEncounterMemory,
+} from "./social-system.js";
 import { createHumanLifecycleSystem } from "./human-system.js";
 
 // ---------------------------------------------------------------------------
@@ -349,6 +370,9 @@ function socializeEvent(
   info: ResidentInfoComponent,
   state: ResidentStateComponent,
   motion: ResidentMotionComponent,
+  memories: ResidentMemoryComponent | null,
+  relationships: ResidentRelationshipsComponent | null,
+  skills: ResidentSkillsComponent | null,
 ): void {
   if (!isSocializingLike(state)) return;
   if (ctx.tick - motion.lastSocialEventTick < SOCIAL_EVENT_COOLDOWN_TICKS) return;
@@ -375,8 +399,9 @@ function socializeEvent(
   const placeName = place?.name ?? "town";
   const myPrefs = world.getComponent(eid, ResidentPreferences);
   const otherPrefs = world.getComponent(otherEid, ResidentPreferences);
-  const iKnowThem = myPrefs !== undefined && myPrefs.friends.includes(other.id);
-  const theyKnowMe = otherPrefs !== undefined && otherPrefs.friends.includes(info.id);
+  const iKnowThem = isDynamicFriendOf(relationships, myPrefs, other.id);
+  const otherRelationships = world.getComponent(otherEid, ResidentRelationships) ?? null;
+  const theyKnowMe = isDynamicFriendOf(otherRelationships, otherPrefs, info.id);
   const emitted = emitTownEvent(
     ctx,
     runtime,
@@ -394,17 +419,160 @@ function socializeEvent(
   );
   if (!emitted) return;
   motion.lastSocialEventTick = ctx.tick;
-  // Encounters restore social need for both participants immediately; friends
-  // give an extra social boost and a small joy lift.
-  boostResidentSocial(world, eid, SOCIAL_ENCOUNTER_BOOST + (iKnowThem ? 3 : 0));
-  boostResidentSocial(world, otherEid, SOCIAL_ENCOUNTER_BOOST + (theyKnowMe ? 3 : 0));
+
+  const day = Math.floor(ctx.tick / TOWN_TICKS_PER_DAY) + 1;
   const myEmotions = world.getComponent(eid, Emotions);
-  if (myEmotions) nudgeEmotions(world, eid, myEmotions, { joy: iKnowThem ? 4 : 2 });
   const otherEmotions = world.getComponent(otherEid, Emotions);
-  if (otherEmotions) nudgeEmotions(world, otherEid, otherEmotions, { joy: theyKnowMe ? 4 : 2 });
+  const myMemory = memories ?? world.getComponent(eid, ResidentMemory) ?? null;
+  const otherMemory = world.getComponent(otherEid, ResidentMemory) ?? null;
+  const otherSkills = world.getComponent(otherEid, ResidentSkills) ?? null;
+  const myGenome = world.getComponent(eid, ResidentGenome);
+  const otherGenome = world.getComponent(otherEid, ResidentGenome);
+  const mySociability = myGenome
+    ? expressResidentGenome(myGenome).sociability
+    : 0.5;
+  const otherSociability = otherGenome
+    ? expressResidentGenome(otherGenome).sociability
+    : 0.5;
+  const mySocialSkill = skillLevel(skills, "social");
+  const otherSocialSkill = skillLevel(otherSkills, "social");
+  const myCareSkill = skillLevel(skills, "care");
+  const otherCareSkill = skillLevel(otherSkills, "care");
+  const outcome = evaluateSocialEncounter({
+    seed: sim.seed,
+    tick: ctx.tick,
+    a: {
+      id: info.id,
+      trait: myPrefs?.trait ?? "homebody",
+      sociability: mySociability,
+      socialSkill: mySocialSkill,
+      careSkill: myCareSkill,
+      emotions:
+        myEmotions ?? { fear: 0, joy: 50, anger: 0, sadness: 0, disgust: 0 },
+      memoryPersonBias: memoryPersonBias(myMemory, other.id, ctx.tick),
+    },
+    b: {
+      id: other.id,
+      trait: otherPrefs?.trait ?? "homebody",
+      sociability: otherSociability,
+      socialSkill: otherSocialSkill,
+      careSkill: otherCareSkill,
+      emotions:
+        otherEmotions ?? { fear: 0, joy: 50, anger: 0, sadness: 0, disgust: 0 },
+      memoryPersonBias: memoryPersonBias(otherMemory, info.id, ctx.tick),
+    },
+    edgeAtoB: getRelationshipEdge(relationships, other.id),
+    edgeBtoA: getRelationshipEdge(otherRelationships, info.id),
+  });
+
+  const relOutcomeA = relationships
+    ? updateResidentRelationship(world, eid, other.id, outcome.deltas, day)
+    : null;
+  const relOutcomeB = otherRelationships
+    ? updateResidentRelationship(world, otherEid, info.id, outcome.deltas, day)
+    : null;
+
+  recordEncounterMemory({
+    world,
+    eid,
+    otherId: other.id,
+    placeId: state.placeId,
+    tick: ctx.tick,
+    kind: outcome.memoryKind,
+    importance: outcome.importance,
+    valence: outcome.valence,
+  });
+  recordEncounterMemory({
+    world,
+    eid: otherEid,
+    otherId: info.id,
+    placeId: state.placeId,
+    tick: ctx.tick,
+    kind: outcome.memoryKind,
+    importance: outcome.importance,
+    valence: outcome.valence,
+  });
+
+  let levelUps = 0;
+  levelUps += practiceEncounterSocialSkill(world, eid, outcome.quality);
+  levelUps += practiceEncounterSocialSkill(world, otherEid, outcome.quality);
+  if (levelUps > 0) {
+    const currentStats = world.getComponent(getWorldEntity(world), TownStats);
+    if (currentStats !== undefined) {
+      updateTownStats(world, { skillLevelUps: currentStats.skillLevelUps + levelUps });
+    }
+  }
+
+  if (outcome.conflict) {
+    boostResidentSocial(world, eid, 1);
+    boostResidentSocial(world, otherEid, 1);
+    if (myEmotions) nudgeEmotions(world, eid, myEmotions, { anger: 8, joy: -4, sadness: 3 });
+    if (otherEmotions) {
+      nudgeEmotions(world, otherEid, otherEmotions, { anger: 8, joy: -4, sadness: 3 });
+    }
+  } else if (outcome.help) {
+    boostResidentSocial(world, eid, SOCIAL_ENCOUNTER_BOOST + (iKnowThem ? 3 : 0) + 1);
+    boostResidentSocial(world, otherEid, SOCIAL_ENCOUNTER_BOOST + (theyKnowMe ? 3 : 0) + 1);
+    if (myEmotions) nudgeEmotions(world, eid, myEmotions, { joy: 4, anger: -2 });
+    if (otherEmotions) {
+      nudgeEmotions(world, otherEid, otherEmotions, { joy: 6, sadness: -4, fear: -2 });
+    }
+  } else if (outcome.quality > 0.02) {
+    const bonusA = Math.min(2, Math.round((mySocialSkill + otherSocialSkill) / 200));
+    boostResidentSocial(world, eid, SOCIAL_ENCOUNTER_BOOST + (iKnowThem ? 3 : 0) + bonusA);
+    boostResidentSocial(world, otherEid, SOCIAL_ENCOUNTER_BOOST + (theyKnowMe ? 3 : 0) + bonusA);
+    if (myEmotions) nudgeEmotions(world, eid, myEmotions, { joy: iKnowThem ? 4 : 2 });
+    if (otherEmotions) {
+      nudgeEmotions(world, otherEid, otherEmotions, { joy: theyKnowMe ? 4 : 2 });
+    }
+  } else {
+    boostResidentSocial(world, eid, 2);
+    boostResidentSocial(world, otherEid, 2);
+    if (myEmotions) nudgeEmotions(world, eid, myEmotions, { joy: -1, sadness: 1 });
+    if (otherEmotions) {
+      nudgeEmotions(world, otherEid, otherEmotions, { joy: -1, sadness: 1 });
+    }
+  }
+
   const worldEid = getWorldEntity(world);
   const stats = world.getComponent(worldEid, TownStats);
-  if (stats) updateTownStats(world, { socialEncounters: stats.socialEncounters + 1 });
+  if (stats) {
+    updateTownStats(world, {
+      socialEncounters: stats.socialEncounters + 1,
+      ...(outcome.conflict ? { conflicts: stats.conflicts + 1 } : {}),
+    });
+  }
+
+  const notableA =
+    relOutcomeA !== null &&
+    (relOutcomeA.becameFriend || relOutcomeA.becameRival || outcome.conflict);
+  const notableB =
+    relOutcomeB !== null &&
+    (relOutcomeB.becameFriend || relOutcomeB.becameRival || outcome.conflict);
+  if (notableA || notableB) {
+    const change = outcome.conflict
+      ? "conflict"
+      : (relOutcomeA?.becameRival ?? relOutcomeB?.becameRival)
+        ? "rival"
+        : (relOutcomeA?.newKind === "close_friend" || relOutcomeB?.newKind === "close_friend")
+          ? "close_friend"
+          : "friend";
+    emitTownEvent(
+      ctx,
+      runtime,
+      "relationship",
+      80,
+      outcome.conflict
+        ? `${info.name} and ${other.name} had a falling out at ${placeName}.`
+        : `${info.name} and ${other.name} grew closer at ${placeName}.`,
+      {
+        residentId: info.id,
+        otherResidentId: other.id,
+        change,
+        placeId: state.placeId,
+      },
+    );
+  }
 }
 
 export function createResidentSystem(sim: TownSim): System {
@@ -459,6 +627,9 @@ export function createResidentSystem(sim: TownSim): System {
       }
       const temperament = expressResidentGenome(genome);
       const motion = ensureResidentMotion(world, eid, info, sim.seed);
+      const memory = world.getComponent(eid, ResidentMemory) ?? null;
+      const relationships = world.getComponent(eid, ResidentRelationships) ?? null;
+      const skills = world.getComponent(eid, ResidentSkills) ?? null;
 
       let state = stateBase;
       let directive = world.getComponent(eid, ResidentDirective) ?? null;
@@ -482,7 +653,10 @@ export function createResidentSystem(sim: TownSim): System {
         occupants === undefined ? 0 : occupants.length - (selfCounted ? 1 : 0);
       const friendPresent =
         occupants !== undefined &&
-        occupants.some((id) => id !== info.id && prefs.friends.includes(id));
+        occupants.some((id) => id !== info.id && isDynamicFriendOf(relationships, prefs, id));
+      const rivalPresent =
+        occupants !== undefined &&
+        occupants.some((id) => id !== info.id && isRivalOf(relationships, id));
       let needs = updateNeeds(
         world,
         eid,
@@ -522,6 +696,16 @@ export function createResidentSystem(sim: TownSim): System {
           }
         }
       }
+      const workSkill =
+        state.activity === "working" &&
+        info.workplaceId !== null &&
+        state.placeId === info.workplaceId
+          ? roleSkillLevel(skills, info.role)
+          : undefined;
+      const studySkill =
+        state.activity === "studying" && state.placeId === "school"
+          ? skillLevel(skills, "learning")
+          : undefined;
       emotions = updateResidentEmotions({
         world,
         eid,
@@ -540,6 +724,9 @@ export function createResidentSystem(sim: TownSim): System {
         atFavoritePlace,
         socializingLike: socializingLikeForEmotion,
         genome,
+        workSkill,
+        studySkill,
+        rivalPresent,
       });
 
       if (motion.busyUntilTick > ctx.tick && motion.busyAction !== null) {
@@ -571,6 +758,9 @@ export function createResidentSystem(sim: TownSim): System {
         emotions,
         motion,
         directive,
+        memories: memory,
+        relationships,
+        skills,
         residentById,
         day: clock.day,
         minute: clock.minuteOfDay,
@@ -594,7 +784,19 @@ export function createResidentSystem(sim: TownSim): System {
       const step = RESIDENT_STEP * AGE_SPEED_FACTOR[info.ageGroup];
       advanceResident(bctx, step);
 
-      socializeEvent(ctx, sim, world, runtime, eid, info, state, motion);
+      socializeEvent(
+        ctx,
+        sim,
+        world,
+        runtime,
+        eid,
+        info,
+        state,
+        motion,
+        memory,
+        relationships,
+        skills,
+      );
       void needs;
     }
   };
@@ -1892,6 +2094,7 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createClockSystem(sim),
     createEcologySystem(sim),
     createHumanLifecycleSystem(sim),
+    createSocietySystem(sim),
     createResidentSystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),

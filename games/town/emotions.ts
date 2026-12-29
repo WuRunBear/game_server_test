@@ -248,6 +248,12 @@ export interface ResidentEmotionParams {
   socializingLike: boolean;
   /** Optional heritable temperament genome (affects baseline fear/joy). */
   genome?: ResidentGenomeComponent | null;
+  /** Optional role primary skill level 0..100 while working (joy/anger effect). */
+  workSkill?: number;
+  /** Optional learning skill level 0..100 while studying. */
+  studySkill?: number;
+  /** True when a rival is among co-located awake residents. */
+  rivalPresent?: boolean;
 }
 
 export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsComponent {
@@ -378,6 +384,23 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
     a.joy += 0.01;
   }
   if (prefs.trait === "socialite" && socializingLike && companions >= 1) a.joy += 0.01;
+  // Skill-driven work/study satisfaction and stress relief.
+  if (activity === "working" && params.workSkill !== undefined) {
+    const s = clamp(params.workSkill, 0, 100) / 100;
+    a.joy += 0.02 * s;
+    a.anger -= 0.008 * s;
+    if (info.role === "guard") a.fear -= 0.006 * s;
+  }
+  if (activity === "studying" && params.studySkill !== undefined) {
+    const s = clamp(params.studySkill, 0, 100) / 100;
+    a.joy += 0.02 * s;
+    a.anger -= 0.006 * s;
+  }
+  if (params.rivalPresent === true) {
+    a.anger += 0.025;
+    a.joy -= 0.012;
+    a.fear += 0.006;
+  }
 
   const sens = prefs.emotionalSensitivity;
   dFear += a.fear * sens;

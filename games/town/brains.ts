@@ -19,9 +19,12 @@ import {
   type EmotionsComponent,
   type ResidentDirectiveComponent,
   type ResidentInfoComponent,
+  type ResidentMemoryComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
   type ResidentPreferencesComponent,
+  type ResidentRelationshipsComponent,
+  type ResidentSkillsComponent,
   type ResidentStateComponent,
   type TownRuntimeComponent,
 } from "./components.js";
@@ -101,6 +104,19 @@ import {
   residentPlaceWeight,
 } from "./preferences.js";
 import type { PlaceDef, TownMap } from "./map.js";
+import { memoryPlaceBiasMap } from "./memory.js";
+import {
+  closeFriendIds,
+  dynamicFriendIds,
+  rivalIds,
+} from "./relationships.js";
+import {
+  recordFavoritePlaceMemory,
+  recordMealMemory,
+  recordSharedMealBond,
+  recordShelterMemory,
+  recordWorkOrStudyMemory,
+} from "./social-system.js";
 import { hash32, hashString } from "./random.js";
 import {
   action,
@@ -304,6 +320,10 @@ export interface ResidentBrainContext {
   directive: ResidentDirectiveComponent | null;
   /** Resident id -> entity id for the current tick (friends lookup). */
   residentById: ReadonlyMap<string, EntityId>;
+  /** Optional persisted long-term components (populated by the resident system). */
+  memories?: ResidentMemoryComponent | null;
+  relationships?: ResidentRelationshipsComponent | null;
+  skills?: ResidentSkillsComponent | null;
   day: number;
   minute: number;
   phase: TownPhase;
@@ -548,9 +568,9 @@ function resolveResidentPlaceId(ctx: ResidentBrainContext, placeId: string): str
   return placeId === "home" ? ctx.info.homeId : placeId;
 }
 
-function friendAwakePlaces(ctx: ResidentBrainContext): string[] {
+function awakePlacesForIds(ctx: ResidentBrainContext, ids: readonly string[]): string[] {
   const places: string[] = [];
-  for (const friendId of ctx.preferences.friends) {
+  for (const friendId of ids) {
     const friendEid = ctx.residentById.get(friendId);
     if (friendEid === undefined || friendEid === ctx.eid) continue;
     const friendState = ctx.world.getComponent(friendEid, ResidentState);
@@ -561,6 +581,30 @@ function friendAwakePlaces(ctx: ResidentBrainContext): string[] {
     if (!places.includes(friendState.placeId)) places.push(friendState.placeId);
   }
   return places;
+}
+
+function friendAwakePlaces(ctx: ResidentBrainContext): string[] {
+  const friendIds = dynamicFriendIds(ctx.relationships, ctx.preferences, 4);
+  return awakePlacesForIds(ctx, friendIds);
+}
+
+function closeFriendAwakePlaces(ctx: ResidentBrainContext): string[] {
+  return awakePlacesForIds(ctx, closeFriendIds(ctx.relationships, 4));
+}
+
+function rivalAwakePlaces(ctx: ResidentBrainContext): string[] {
+  return awakePlacesForIds(ctx, rivalIds(ctx.relationships, 4));
+}
+
+function memoryBiasMap(ctx: ResidentBrainContext): Map<string, number> | undefined {
+  if (
+    ctx.memories === undefined ||
+    ctx.memories === null ||
+    ctx.memories.memories.length === 0
+  ) {
+    return undefined;
+  }
+  return memoryPlaceBiasMap(ctx.memories, ctx.tick);
 }
 
 function isFavoriteMealPlace(ctx: ResidentBrainContext, placeId: string): boolean {
@@ -602,6 +646,7 @@ function chooseSocialPlace(ctx: ResidentBrainContext): string {
     base = ["plaza", "tavern", "pond", "orchard", "home", "market"];
   }
   const friendPlaces = friendAwakePlaces(ctx);
+  const rivalPlaces = rivalAwakePlaces(ctx);
   const candidates = uniqueValidPlaces(ctx, [
     ...base,
     ctx.preferences.favoriteSocialPlace,
@@ -618,6 +663,8 @@ function chooseSocialPlace(ctx: ResidentBrainContext): string {
       weather: ctx.weather,
       emotions: ctx.emotions,
       friendPlaces,
+      rivalPlaces,
+      memoryPlaceBias: memoryBiasMap(ctx),
       homePlaceId: ctx.info.homeId,
     },
     roll,
@@ -640,6 +687,7 @@ function chooseLeisurePlace(ctx: ResidentBrainContext): string {
     base = ["plaza", "pond", "orchard", "library", "home", "tavern", "market", "fishery", "north-meadow"];
   }
   const friendPlaces = friendAwakePlaces(ctx);
+  const rivalPlaces = rivalAwakePlaces(ctx);
   const candidates = uniqueValidPlaces(ctx, [
     ...base,
     ctx.preferences.favoriteLeisurePlace,
@@ -651,6 +699,8 @@ function chooseLeisurePlace(ctx: ResidentBrainContext): string {
     weather: ctx.weather,
     emotions: ctx.emotions,
     friendPlaces,
+    rivalPlaces,
+    memoryPlaceBias: memoryBiasMap(ctx),
     homePlaceId: ctx.info.homeId,
   };
   const weights = candidates.map((placeId) => residentPlaceWeight(placeId, ctx.preferences, placeCtx));
@@ -669,8 +719,8 @@ function chooseComfortPlace(ctx: ResidentBrainContext): string {
   if (ctx.minute >= ctx.routine.bedMin - 90 && ctx.minute < ctx.routine.bedMin) {
     return ctx.info.homeId;
   }
-  const friendPlaces = friendAwakePlaces(ctx);
-  if (friendPlaces.length > 0) return friendPlaces[0]!;
+  const closePlaces = closeFriendAwakePlaces(ctx);
+  if (closePlaces.length > 0) return closePlaces[0]!;
   const favorite = resolveResidentPlaceId(ctx, ctx.preferences.favoriteLeisurePlace);
   return getSimPlace(ctx.sim, favorite) ? favorite : ctx.info.homeId;
 }
@@ -771,6 +821,18 @@ function recordMealEvent(ctx: ResidentBrainContext, goal: GoalCode, placeName: s
     `${ctx.info.name} ${label} at ${placeName}.`,
     { residentId: ctx.info.id, residentName: ctx.info.name, placeId: ctx.state.placeId },
   );
+  const placeId = ctx.state.placeId;
+  if (placeId !== null) {
+    recordMealMemory(
+      ctx.world,
+      ctx.eid,
+      placeId,
+      ctx.tick,
+      isFavoriteMealPlace(ctx, placeId),
+      goal === "dinner",
+    );
+    recordSharedMealBond(ctx.world, ctx.eid, ctx.info, placeId, ctx.tick);
+  }
 }
 
 function incrementMeals(ctx: ResidentBrainContext): void {
@@ -869,9 +931,17 @@ const actionWash: BtNode<ResidentBrainContext> = action("wash", (ctx) => {
 });
 
 const actionSocialize: BtNode<ResidentBrainContext> = action("socialize", (ctx) => {
+  const beforeActivity = ctx.state.activity;
+  const beforePlace = ctx.state.placeId;
   const placeId = chooseSocialPlace(ctx);
   const { status } = travelToPlace(ctx, placeId, "socialize", "socializing");
   if (status === "unreachable") return "failure";
+  if (status === "arrived" && (beforeActivity !== "socializing" || beforePlace !== placeId)) {
+    const favoriteSocial = resolveResidentPlaceId(ctx, ctx.preferences.favoriteSocialPlace);
+    if (placeId === favoriteSocial) {
+      recordFavoritePlaceMemory(ctx.world, ctx.eid, placeId, ctx.tick, "social", true);
+    }
+  }
   return "running";
 });
 
@@ -881,6 +951,7 @@ const actionShelter: BtNode<ResidentBrainContext> = action("shelter", (ctx) => {
   const { status, place } = travelToPlace(ctx, placeId, "shelter", "sheltering");
   if (status === "unreachable" || place === null) return "failure";
   if (status === "arrived" && !wasSheltering) {
+    recordShelterMemory(ctx.world, ctx.eid, placeId, ctx.tick, ctx.weather);
     if (
       ctx.tick - ctx.motion.lastShelterEventTick >= SHELTER_EVENT_COOLDOWN_TICKS
     ) {
@@ -922,6 +993,17 @@ const actionWorkOrSchool: BtNode<ResidentBrainContext> = action("work-or-school"
           : `${ctx.info.name} started a shift at ${place.name}.`,
         { residentId: ctx.info.id, residentName: ctx.info.name, placeId: workplaceId },
       );
+      recordWorkOrStudyMemory({
+        world: ctx.world,
+        eid: ctx.eid,
+        info: ctx.info,
+        kind: isSchool ? "study" : "work",
+        placeId: workplaceId,
+        tick: ctx.tick,
+        prefs: ctx.preferences,
+        skills: ctx.skills,
+        emotions: ctx.emotions,
+      });
     }
   }
   return "running";
@@ -994,18 +1076,36 @@ const actionCalmAtHome: BtNode<ResidentBrainContext> = action("fear-calm-at-home
 });
 
 const actionComfort: BtNode<ResidentBrainContext> = action("sadness-comfort", (ctx) => {
+  const beforeActivity = ctx.state.activity;
+  const beforePlace = ctx.state.placeId;
   const placeId = chooseComfortPlace(ctx);
   const primary = travelToPlace(ctx, placeId, "leisure", "leisure");
-  if (primary.status !== "unreachable") return "running";
+  if (primary.status !== "unreachable") {
+    if (primary.status === "arrived" && (beforeActivity !== "leisure" || beforePlace !== placeId)) {
+      const favoriteLeisure = resolveResidentPlaceId(ctx, ctx.preferences.favoriteLeisurePlace);
+      if (placeId === favoriteLeisure) {
+        recordFavoritePlaceMemory(ctx.world, ctx.eid, placeId, ctx.tick, "leisure", true);
+      }
+    }
+    return "running";
+  }
   const fallback = travelToPlace(ctx, ctx.info.homeId, "leisure", "leisure");
   if (fallback.status === "unreachable") return "failure";
   return "running";
 });
 
 const actionLeisure: BtNode<ResidentBrainContext> = action("leisure", (ctx) => {
+  const beforeActivity = ctx.state.activity;
+  const beforePlace = ctx.state.placeId;
   const placeId = chooseLeisurePlace(ctx);
   const { status } = travelToPlace(ctx, placeId, "leisure", "leisure");
   if (status === "unreachable") return "failure";
+  if (status === "arrived" && (beforeActivity !== "leisure" || beforePlace !== placeId)) {
+    const favoriteLeisure = resolveResidentPlaceId(ctx, ctx.preferences.favoriteLeisurePlace);
+    if (placeId === favoriteLeisure) {
+      recordFavoritePlaceMemory(ctx.world, ctx.eid, placeId, ctx.tick, "leisure", true);
+    }
+  }
   return "running";
 });
 

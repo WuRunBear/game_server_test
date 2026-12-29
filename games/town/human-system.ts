@@ -21,6 +21,7 @@ import {
   ResidentLifecycle,
   ResidentNeeds,
   ResidentPreferences,
+  ResidentSkills,
   TownClock,
   TownDemography,
   TownStats,
@@ -31,6 +32,7 @@ import {
   type ResidentLifecycleComponent,
   type ResidentNeedsComponent,
   type ResidentPreferencesComponent,
+  type ResidentSkillsComponent,
   type EmotionsComponent,
   type TownDemographyComponent,
 } from "./components.js";
@@ -84,6 +86,18 @@ import {
 } from "./helpers.js";
 import { hash32, hashString } from "./random.js";
 import { placeTargetTile } from "./map.js";
+import { emptyResidentMemory } from "./memory.js";
+import {
+  handleResidentBirthHook,
+  handleResidentDeathHook,
+  handleResidentMarriageHook,
+} from "./social-system.js";
+import {
+  newbornResidentSkills,
+  rolePrimarySkillFor,
+  roleSkillLevel,
+  skillLevel,
+} from "./skills.js";
 
 interface LivingResident {
   eid: EntityId;
@@ -94,6 +108,7 @@ interface LivingResident {
   prefs: ResidentPreferencesComponent | undefined;
   needs: ResidentNeedsComponent | undefined;
   emotions: EmotionsComponent | undefined;
+  skills: ResidentSkillsComponent | undefined;
 }
 
 interface Vacancy {
@@ -228,6 +243,7 @@ function collectResidents(world: World): LivingResident[] {
       prefs: world.getComponent(eid, ResidentPreferences),
       needs: world.getComponent(eid, ResidentNeeds),
       emotions: world.getComponent(eid, Emotions),
+      skills: world.getComponent(eid, ResidentSkills),
     });
   }
   entries.sort((a, b) => compareResidents(a.info, b.info));
@@ -382,6 +398,7 @@ function marryResidents(
   const worldEid = getWorldEntity(world);
   const stats = world.getComponent(worldEid, TownStats);
   if (stats) updateTownStats(world, { marriages: stats.marriages + 1 });
+  handleResidentMarriageHook(world, a.eid, a.info, b.eid, b.info, destHome, ctx.tick);
   emitTownEvent(
     ctx,
     runtime,
@@ -419,12 +436,19 @@ function civicRoleForNewAdult(
   }
   let bestRole: ResidentRole | null = null;
   let bestDeficit = 0;
+  let bestSkill = -1;
   for (const role of WORKER_ROLES) {
     const target = targets[role] ?? 0;
     const deficit = target - (counts[role] ?? 0);
-    if (deficit > bestDeficit) {
+    if (deficit <= 0) continue;
+    const skill = roleSkillLevel(entry.skills, role);
+    if (
+      deficit > bestDeficit ||
+      (deficit === bestDeficit && skill > bestSkill)
+    ) {
       bestDeficit = deficit;
       bestRole = role;
+      bestSkill = skill;
     }
   }
   if (bestRole !== null) return bestRole;
@@ -447,6 +471,23 @@ function assignRole(
     ageGroup,
     workplaceId: def.workplaceId,
   });
+  // Small aptitude carry-over from schooling/learning when entering a role.
+  const skills = entry.skills ?? world.getComponent(entry.eid, ResidentSkills);
+  if (skills !== undefined) {
+    const primary = rolePrimarySkillFor(role);
+    if (primary !== null) {
+      const current = skillLevel(skills, primary);
+      const aptitude = Math.min(45, Math.round(skillLevel(skills, "learning") * 0.3) + 8);
+      if (current < aptitude) {
+        const next: ResidentSkillsComponent = {
+          levels: { ...skills.levels, [primary]: aptitude },
+          progress: { ...skills.progress },
+        };
+        world.setComponent(entry.eid, ResidentSkills, next);
+        entry.skills = next;
+      }
+    }
+  }
 }
 
 function isEssentialRole(role: ResidentRole, targets: Record<ResidentRole, number>): boolean {
@@ -545,6 +586,9 @@ function runDaily(
   for (const { entry, nextAge } of dyingSorted) {
     const oldRole = entry.info.role;
     const oldHome = entry.info.homeId;
+    // Memory/relationship grief hooks must run before family links are cleared
+    // and before the entity is destroyed.
+    handleResidentDeathHook(world, entry.eid, entry.info, entry.family, ctx.tick);
     // Surviving spouse becomes widowed.
     if (entry.family.spouseId !== null) {
       const spouse = byId.get(entry.family.spouseId);
@@ -955,7 +999,9 @@ function runJobSuccession(
     }
     childCandidates.sort(
       (a, b) =>
-        b.lifecycle.ageTicks - a.lifecycle.ageTicks || compareResidents(a.info, b.info),
+        roleSkillLevel(b.skills, role) - roleSkillLevel(a.skills, role) ||
+        b.lifecycle.ageTicks - a.lifecycle.ageTicks ||
+        compareResidents(a.info, b.info),
     );
     const child = childCandidates[0];
     if (child === undefined) continue;
@@ -998,6 +1044,7 @@ function runJobSuccession(
     donors.sort(
       (a, b) =>
         b.surplus - a.surplus ||
+        roleSkillLevel(b.entry.skills, role) - roleSkillLevel(a.entry.skills, role) ||
         (counts[b.donorRole] ?? 0) - (counts[a.donorRole] ?? 0) ||
         compareResidents(a.entry.info, b.entry.info),
     );
@@ -1041,7 +1088,11 @@ function runJobSuccession(
           entry.info.role === donorRole &&
           byId.has(entry.info.id),
       )
-      .sort((a, b) => compareResidents(a.info, b.info))[0];
+      .sort(
+        (a, b) =>
+          roleSkillLevel(b.skills, underfilled) - roleSkillLevel(a.skills, underfilled) ||
+          compareResidents(a.info, b.info),
+      )[0];
     if (donor === undefined) break;
     counts[donorRole] = Math.max(0, (counts[donorRole] ?? 0) - 1);
     counts[underfilled] = (counts[underfilled] ?? 0) + 1;
@@ -1153,6 +1204,7 @@ function processDueBirths(
       }
       const homeTile =
         placeTargetTile(sim.map, homeId) ?? sim.map.spawn.y * sim.map.width + sim.map.spawn.x;
+      const birthDay = Math.floor(ctx.tick / TOWN_TICKS_PER_DAY) + 1;
       spawnResident(world, sim, {
         info,
         preferences: prefs,
@@ -1160,6 +1212,8 @@ function processDueBirths(
         lifecycle,
         family,
         homeTile,
+        skills: newbornResidentSkills(),
+        memory: emptyResidentMemory(birthDay),
       });
       // Update parents' children/friend lists (living parents only).
       const freshMother = collectResidents(world).find((e) => e.info.id === mother.info.id);
@@ -1193,6 +1247,24 @@ function processDueBirths(
           const friend = collectResidents(world).find((e) => e.info.id === friendId);
           if (friend !== undefined) addFriend(world, friend, id);
         }
+      }
+      const newbornEid = freshChild?.eid;
+      if (newbornEid !== undefined) {
+        const freshMotherNow = collectResidents(world).find((e) => e.info.id === mother.info.id);
+        const freshFatherNow = collectResidents(world).find(
+          (e) => e.info.id === pregnancy.fatherId,
+        );
+        handleResidentBirthHook(
+          world,
+          freshMotherNow?.eid ?? mother.eid,
+          freshMotherNow?.info ?? mother.info,
+          freshFatherNow?.eid ?? null,
+          freshFatherNow?.info ?? null,
+          newbornEid,
+          freshChild!.info,
+          homeId,
+          ctx.tick,
+        );
       }
       if (stats !== undefined) {
         updateTownStats(world, {

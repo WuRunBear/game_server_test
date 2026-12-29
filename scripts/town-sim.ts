@@ -45,12 +45,20 @@ import {
   MAX_WILDLIFE_COUNT,
   RESIDENT_GENE_LOCI,
   RESIDENT_ROLES,
+  MEMORY_KINDS,
+  MEMORY_MAX_ENTRIES,
+  RELATIONSHIP_KINDS,
+  RELATIONSHIP_MAX_EDGES,
+  SKILL_IDS,
   ResidentDirective,
   ResidentFamily,
   ResidentGenome,
   ResidentInfo,
   ResidentLifecycle,
+  ResidentMemory,
   ResidentNeeds,
+  ResidentRelationships,
+  ResidentSkills,
   ResidentState,
   TownDemography,
   TOWN_TICKS_PER_DAY,
@@ -68,6 +76,10 @@ import {
   expressAnimalGenome,
   expressResidentGenome,
   generateTownMap,
+  classifyRelationship,
+  rolePrimarySkillFor,
+  skillLevel,
+  topSkills,
   homeHouseholdNumber,
   initialResidentRoleCounts,
   isWeekendDay,
@@ -78,6 +90,12 @@ import {
   WORKER_ROLES,
   type ActivityCode,
   type AgeGroup,
+  type MemoryKind,
+  type RelationshipKind,
+  type ResidentMemoryComponent,
+  type ResidentRelationshipsComponent,
+  type ResidentSkillsComponent,
+  type SkillId,
   type AnimalAgeClass,
   type AnimalGeneLocus,
   type AnimalGenomeComponent,
@@ -130,6 +148,7 @@ const BASE_TOWN_EVENT_KINDS = [
   "resident-died",
   "marriage",
   "resident-aged",
+  "relationship",
 ] as const;
 
 type NeedKey = (typeof NEED_KEYS)[number];
@@ -201,6 +220,57 @@ export interface TownEmotionsStats {
   max: TownEmotionsAverages;
 }
 
+export interface TownSocietyMemorySummary {
+  total: number;
+  avgPerResident: number;
+  maxPerResident: number;
+  capacity: number;
+  avgImportance: number;
+  kinds: Record<string, number>;
+}
+
+export interface TownSocietyRelationshipSummary {
+  edges: number;
+  avgPerResident: number;
+  maxPerResident: number;
+  maxEdges: number;
+  avgAffection: number;
+  avgTrust: number;
+  avgFamiliarity: number;
+  avgConflict: number;
+  /** Directed friend + close_friend edges. */
+  friends: number;
+  /** Directed close_friend edges (subset of friends). */
+  closeFriends: number;
+  rivals: number;
+}
+
+export interface TownSocietySkillSummary {
+  avgBySkill: Record<SkillId, number>;
+  topSkills: Array<{ id: SkillId; avg: number }>;
+  avgRoleSkill: number;
+  avgSocial: number;
+  avgLearning: number;
+  maxLevel: number;
+}
+
+export interface TownSocietyStatsSnapshot {
+  memoriesRecorded: number;
+  memoriesForgotten: number;
+  friendshipsFormed: number;
+  conflicts: number;
+  skillLevelUps: number;
+  relationshipEdgesFormed: number;
+  relationshipEdgesPruned: number;
+}
+
+export interface TownSocietySummary {
+  memories: TownSocietyMemorySummary;
+  relationships: TownSocietyRelationshipSummary;
+  skills: TownSocietySkillSummary;
+  stats: TownSocietyStatsSnapshot;
+}
+
 export interface TownResidentSample {
   id: string;
   name: string;
@@ -218,6 +288,15 @@ export interface TownResidentSample {
   indoor: boolean;
   needs: TownNeedsAverages;
   emotions: TownEmotionsAverages;
+  memoryCount: number;
+  relationshipCount: number;
+  friendCount: number;
+  rivalCount: number;
+  avgAffection: number;
+  avgTrust: number;
+  topSkill: { id: SkillId; level: number } | null;
+  roleSkill: number;
+  socialSkill: number;
   x: number;
   y: number;
 }
@@ -336,6 +415,18 @@ export interface TownInvariantReport {
   invalidLifecycles: number;
   /** Missing/invalid TownForage component or pools. */
   invalidForage: number;
+  /** Missing/invalid ResidentMemory entries. */
+  invalidMemory: number;
+  /** Residents whose memory list exceeds MEMORY_MAX_ENTRIES. */
+  memoryOverCapacity: number;
+  /** Missing/invalid ResidentRelationships edges. */
+  invalidRelationships: number;
+  /** Residents whose relationship edge list exceeds RELATIONSHIP_MAX_EDGES. */
+  relationshipOverCapacity: number;
+  /** Relationship edges referencing a dead/unknown resident id. */
+  relationshipsWithDeadEdges: number;
+  /** Missing/invalid ResidentSkills values. */
+  invalidSkills: number;
   /** True when every violation counter above is zero. */
   ok: boolean;
 }
@@ -376,6 +467,8 @@ export interface TownDayMetrics {
   residentTemperament: TownResidentTemperamentSummary;
   /** End-of-day human lifecycle/demography summary. */
   residentLifecycle: TownResidentLifecycleSummary;
+  /** End-of-day long-term memory/relationship/skill summary. */
+  society: TownSocietySummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -431,6 +524,8 @@ export interface TownSimSummary {
   residentTemperament: TownResidentTemperamentSummary;
   /** End-of-run human lifecycle/demography summary. */
   residentLifecycle: TownResidentLifecycleSummary;
+  /** End-of-run long-term memory/relationship/skill summary. */
+  society: TownSocietySummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -498,6 +593,7 @@ export interface TownTraceSample {
   forage: TownForageSummary;
   residentTemperamentAvg: Record<ResidentGeneLocus, number>;
   residentLifecycle: TownResidentLifecycleSummary;
+  society: TownSocietySummary;
   msPerTick: number;
   residents: TownResidentSample[];
 }
@@ -789,6 +885,95 @@ function cloneResidentLifecycle(
   };
 }
 
+function cloneSocietySummary(summary: TownSocietySummary): TownSocietySummary {
+  return {
+    memories: { ...summary.memories, kinds: { ...summary.memories.kinds } },
+    relationships: { ...summary.relationships },
+    skills: {
+      ...summary.skills,
+      avgBySkill: { ...summary.skills.avgBySkill },
+      topSkills: summary.skills.topSkills.map((row) => ({ ...row })),
+    },
+    stats: { ...summary.stats },
+  };
+}
+
+function emptySkillAverages(): Record<SkillId, number> {
+  const out = {} as Record<SkillId, number>;
+  for (const id of SKILL_IDS) out[id] = 0;
+  return out;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidMemoryComponent(memory: ResidentMemoryComponent | undefined): boolean {
+  if (memory === undefined) return false;
+  if (!Array.isArray(memory.memories)) return false;
+  if (!Number.isInteger(memory.lastDecayDay) || memory.lastDecayDay < 0) return false;
+  for (const entry of memory.memories) {
+    if (!isPlainRecord(entry)) return false;
+    if (!Number.isInteger(entry.tick) || (entry.tick as number) < 0) return false;
+    if (typeof entry.kind !== "string" || !(MEMORY_KINDS as readonly string[]).includes(entry.kind)) {
+      return false;
+    }
+    if (!Number.isInteger(entry.importance) || (entry.importance as number) < 1 || (entry.importance as number) > 100) {
+      return false;
+    }
+    if (!Number.isInteger(entry.valence) || (entry.valence as number) < -100 || (entry.valence as number) > 100) {
+      return false;
+    }
+    if (entry.placeId !== undefined && (typeof entry.placeId !== "string" || entry.placeId.length === 0)) {
+      return false;
+    }
+    if (entry.residentIds !== undefined) {
+      if (!Array.isArray(entry.residentIds)) return false;
+      for (const id of entry.residentIds) if (typeof id !== "string" || id.length === 0) return false;
+    }
+    if (entry.summary !== undefined && (typeof entry.summary !== "string" || entry.summary.length > 80)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidRelationshipsComponent(rel: ResidentRelationshipsComponent | undefined): boolean {
+  if (rel === undefined) return false;
+  if (!Array.isArray(rel.edges)) return false;
+  if (!Number.isInteger(rel.lastDecayDay) || rel.lastDecayDay < 0) return false;
+  const seen = new Set<string>();
+  for (const edge of rel.edges) {
+    if (!isPlainRecord(edge)) return false;
+    if (typeof edge.id !== "string" || edge.id.length === 0) return false;
+    if (seen.has(edge.id)) return false;
+    seen.add(edge.id);
+    for (const key of ["familiarity", "trust", "affection", "conflict"] as const) {
+      const value = edge[key];
+      if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 100) return false;
+    }
+    if (!Number.isInteger(edge.lastContactDay) || (edge.lastContactDay as number) < 0) return false;
+  }
+  return true;
+}
+
+function isValidSkillsComponent(skills: ResidentSkillsComponent | undefined): boolean {
+  if (skills === undefined) return false;
+  if (!isPlainRecord(skills.levels) || !isPlainRecord(skills.progress)) return false;
+  const validIds = SKILL_IDS as readonly string[];
+  for (const key of Object.keys(skills.levels)) {
+    if (!validIds.includes(key)) return false;
+    const value = skills.levels[key as SkillId];
+    if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 100)) return false;
+  }
+  for (const key of Object.keys(skills.progress)) {
+    if (!validIds.includes(key)) return false;
+    const value = skills.progress[key as SkillId];
+    if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 99)) return false;
+  }
+  return true;
+}
+
 function emptyTemperamentSummary(): TownResidentTemperamentSummary {
   const avg = {} as Record<ResidentGeneLocus, number>;
   const min = {} as Record<ResidentGeneLocus, number>;
@@ -960,6 +1145,12 @@ interface InvariantCounters {
   invalidForage: number;
   residentCountOverCap: number;
   invalidResidentLifecycles: number;
+  invalidMemory: number;
+  memoryOverCapacity: number;
+  invalidRelationships: number;
+  relationshipOverCapacity: number;
+  relationshipsWithDeadEdges: number;
+  invalidSkills: number;
 }
 
 interface Observation {
@@ -981,6 +1172,7 @@ interface Observation {
   forage: TownForageSummary;
   residentTemperament: TownResidentTemperamentSummary;
   residentLifecycle: TownResidentLifecycleSummary;
+  society: TownSocietySummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -1007,6 +1199,13 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       residentOldAgeDeaths: 0,
       marriages: 0,
       residentMaxGeneration: 0,
+      memoriesRecorded: 0,
+      memoriesForgotten: 0,
+      friendshipsFormed: 0,
+      conflicts: 0,
+      skillLevelUps: 0,
+      relationshipEdgesFormed: 0,
+      relationshipEdgesPruned: 0,
     }
   );
 }
@@ -1104,7 +1303,35 @@ function observeWorld(
     residentTempAcc.max[locus] = -Infinity;
   }
 
+  const societyAcc = {
+    memoryTotal: 0,
+    memoryMax: 0,
+    memoryImportanceSum: 0,
+    memoryKinds: {} as Record<string, number>,
+    relEdges: 0,
+    relMax: 0,
+    relFriends: 0,
+    relCloseFriends: 0,
+    relRivals: 0,
+    sumAffection: 0,
+    sumTrust: 0,
+    sumFamiliarity: 0,
+    sumConflict: 0,
+    edgeCount: 0,
+    skillSums: emptySkillAverages(),
+    skillMax: 0,
+    roleSkillSum: 0,
+    roleSkillCount: 0,
+    socialSum: 0,
+    learningSum: 0,
+  };
+
   const residentEids = world.query(ResidentInfo);
+  const livingResidentIds = new Set<string>();
+  for (const eid of residentEids) {
+    const info = world.getComponent(eid, ResidentInfo);
+    if (info !== undefined) livingResidentIds.add(info.id);
+  }
   if (residentEids.length !== stats.residents) {
     invariants.residentCountMismatch += 1;
   }
@@ -1205,6 +1432,73 @@ function observeWorld(
     activityCounts[state.activity] = (activityCounts[state.activity] ?? 0) + 1;
     brainCounts[state.brain] = (brainCounts[state.brain] ?? 0) + 1;
     if (world.hasComponent(eid, ResidentDirective)) aiDirectives += 1;
+
+    const memory = world.getComponent(eid, ResidentMemory);
+    if (!isValidMemoryComponent(memory)) invariants.invalidMemory += 1;
+    if (memory !== undefined && memory.memories.length > MEMORY_MAX_ENTRIES) {
+      invariants.memoryOverCapacity += 1;
+    }
+    const memoryCount = memory?.memories.length ?? 0;
+    societyAcc.memoryTotal += memoryCount;
+    if (memoryCount > societyAcc.memoryMax) societyAcc.memoryMax = memoryCount;
+    for (const entry of memory?.memories ?? []) {
+      societyAcc.memoryImportanceSum += entry.importance;
+      societyAcc.memoryKinds[entry.kind] = (societyAcc.memoryKinds[entry.kind] ?? 0) + 1;
+    }
+
+    const relationships = world.getComponent(eid, ResidentRelationships);
+    if (!isValidRelationshipsComponent(relationships)) invariants.invalidRelationships += 1;
+    if (relationships !== undefined && relationships.edges.length > RELATIONSHIP_MAX_EDGES) {
+      invariants.relationshipOverCapacity += 1;
+    }
+    const edges = relationships?.edges ?? [];
+    societyAcc.relEdges += edges.length;
+    if (edges.length > societyAcc.relMax) societyAcc.relMax = edges.length;
+    let residentFriendCount = 0;
+    let residentRivalCount = 0;
+    let residentAffectionSum = 0;
+    let residentTrustSum = 0;
+    for (const edge of edges) {
+      if (edge.id === info.id) invariants.invalidRelationships += 1;
+      if (!livingResidentIds.has(edge.id)) invariants.relationshipsWithDeadEdges += 1;
+      const kind = classifyRelationship(edge);
+      if (kind === "friend" || kind === "close_friend") {
+        societyAcc.relFriends += 1;
+        residentFriendCount += 1;
+      }
+      if (kind === "close_friend") societyAcc.relCloseFriends += 1;
+      if (kind === "rival") {
+        societyAcc.relRivals += 1;
+        residentRivalCount += 1;
+      }
+      societyAcc.sumAffection += edge.affection;
+      societyAcc.sumTrust += edge.trust;
+      societyAcc.sumFamiliarity += edge.familiarity;
+      societyAcc.sumConflict += edge.conflict;
+      societyAcc.edgeCount += 1;
+      residentAffectionSum += edge.affection;
+      residentTrustSum += edge.trust;
+    }
+
+    const skills = world.getComponent(eid, ResidentSkills);
+    if (!isValidSkillsComponent(skills)) invariants.invalidSkills += 1;
+    for (const id of SKILL_IDS) {
+      const level = skillLevel(skills, id);
+      societyAcc.skillSums[id] = (societyAcc.skillSums[id] ?? 0) + level;
+      if (level > societyAcc.skillMax) societyAcc.skillMax = level;
+    }
+    const socialSkill = skillLevel(skills, "social");
+    const learningSkill = skillLevel(skills, "learning");
+    societyAcc.socialSum += socialSkill;
+    societyAcc.learningSum += learningSkill;
+    const rolePrimary = rolePrimarySkillFor(info.role);
+    const roleSkill = rolePrimary !== null ? skillLevel(skills, rolePrimary) : 0;
+    if (rolePrimary !== null) {
+      societyAcc.roleSkillSum += roleSkill;
+      societyAcc.roleSkillCount += 1;
+    }
+    const residentTopSkill = topSkills(skills, 1)[0] ?? null;
+
     residents.push({
       id: info.id,
       name: info.name,
@@ -1228,6 +1522,15 @@ function observeWorld(
         hygiene: needs.hygiene,
       },
       emotions: emo,
+      memoryCount,
+      relationshipCount: edges.length,
+      friendCount: residentFriendCount,
+      rivalCount: residentRivalCount,
+      avgAffection: edges.length > 0 ? roundTo(residentAffectionSum / edges.length, 2) : 0,
+      avgTrust: edges.length > 0 ? roundTo(residentTrustSum / edges.length, 2) : 0,
+      topSkill: residentTopSkill !== null ? { ...residentTopSkill } : null,
+      roleSkill,
+      socialSkill,
       x: roundTo(transform?.x ?? 0, 2),
       y: roundTo(transform?.y ?? 0, 2),
     });
@@ -1412,6 +1715,71 @@ function observeWorld(
     missingWorkerRoles,
   };
 
+  const skillAverages = emptySkillAverages();
+  if (residentEids.length > 0) {
+    for (const id of SKILL_IDS) {
+      skillAverages[id] = roundTo((societyAcc.skillSums[id] ?? 0) / residentEids.length, 2);
+    }
+  }
+  const societySummary: TownSocietySummary = {
+    memories: {
+      total: societyAcc.memoryTotal,
+      avgPerResident:
+        residentEids.length > 0 ? roundTo(societyAcc.memoryTotal / residentEids.length, 2) : 0,
+      maxPerResident: societyAcc.memoryMax,
+      capacity: MEMORY_MAX_ENTRIES,
+      avgImportance:
+        societyAcc.memoryTotal > 0
+          ? roundTo(societyAcc.memoryImportanceSum / societyAcc.memoryTotal, 2)
+          : 0,
+      kinds: sortRecord(societyAcc.memoryKinds),
+    },
+    relationships: {
+      edges: societyAcc.relEdges,
+      avgPerResident:
+        residentEids.length > 0 ? roundTo(societyAcc.relEdges / residentEids.length, 2) : 0,
+      maxPerResident: societyAcc.relMax,
+      maxEdges: RELATIONSHIP_MAX_EDGES,
+      avgAffection:
+        societyAcc.edgeCount > 0 ? roundTo(societyAcc.sumAffection / societyAcc.edgeCount, 2) : 0,
+      avgTrust:
+        societyAcc.edgeCount > 0 ? roundTo(societyAcc.sumTrust / societyAcc.edgeCount, 2) : 0,
+      avgFamiliarity:
+        societyAcc.edgeCount > 0
+          ? roundTo(societyAcc.sumFamiliarity / societyAcc.edgeCount, 2)
+          : 0,
+      avgConflict:
+        societyAcc.edgeCount > 0 ? roundTo(societyAcc.sumConflict / societyAcc.edgeCount, 2) : 0,
+      friends: societyAcc.relFriends,
+      closeFriends: societyAcc.relCloseFriends,
+      rivals: societyAcc.relRivals,
+    },
+    skills: {
+      avgBySkill: skillAverages,
+      topSkills: SKILL_IDS.map((id) => ({ id, avg: skillAverages[id] }))
+        .sort((a, b) => b.avg - a.avg || SKILL_IDS.indexOf(a.id) - SKILL_IDS.indexOf(b.id))
+        .slice(0, 5),
+      avgRoleSkill:
+        societyAcc.roleSkillCount > 0
+          ? roundTo(societyAcc.roleSkillSum / societyAcc.roleSkillCount, 2)
+          : 0,
+      avgSocial:
+        residentEids.length > 0 ? roundTo(societyAcc.socialSum / residentEids.length, 2) : 0,
+      avgLearning:
+        residentEids.length > 0 ? roundTo(societyAcc.learningSum / residentEids.length, 2) : 0,
+      maxLevel: societyAcc.skillMax,
+    },
+    stats: {
+      memoriesRecorded: stats.memoriesRecorded,
+      memoriesForgotten: stats.memoriesForgotten,
+      friendshipsFormed: stats.friendshipsFormed,
+      conflicts: stats.conflicts,
+      skillLevelUps: stats.skillLevelUps,
+      relationshipEdgesFormed: stats.relationshipEdgesFormed,
+      relationshipEdgesPruned: stats.relationshipEdgesPruned,
+    },
+  };
+
   return {
     tick,
     clock: { ...clock },
@@ -1452,6 +1820,7 @@ function observeWorld(
     forage: forageSummary,
     residentTemperament,
     residentLifecycle,
+    society: societySummary,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -1500,8 +1869,13 @@ function buildTownTraceSample(
     forage: cloneForageSummary(obs.forage),
     residentTemperamentAvg: { ...obs.residentTemperament.avg },
     residentLifecycle: cloneResidentLifecycle(obs.residentLifecycle),
+    society: cloneSocietySummary(obs.society),
     msPerTick: roundTo(msPerTick, 3),
-    residents: obs.residents.map((row) => ({ ...row, needs: { ...row.needs } })),
+    residents: obs.residents.map((row) => ({
+      ...row,
+      needs: { ...row.needs },
+      topSkill: row.topSkill !== null ? { ...row.topSkill } : null,
+    })),
   };
 }
 
@@ -1702,6 +2076,7 @@ function finalizeDayMetrics(
     forage: cloneForageSummary(endObs.forage),
     residentTemperament: cloneTemperamentSummary(endObs.residentTemperament),
     residentLifecycle: cloneResidentLifecycle(endObs.residentLifecycle),
+    society: cloneSocietySummary(endObs.society),
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -1835,6 +2210,12 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     invalidForage: 0,
     residentCountOverCap: 0,
     invalidResidentLifecycles: 0,
+    invalidMemory: 0,
+    memoryOverCapacity: 0,
+    invalidRelationships: 0,
+    relationshipOverCapacity: 0,
+    relationshipsWithDeadEdges: 0,
+    invalidSkills: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -2032,7 +2413,13 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.animalCountOverBase === 0 &&
         invariants.invalidGenomes === 0 &&
         invariants.invalidLifecycles === 0 &&
-        invariants.invalidForage === 0,
+        invariants.invalidForage === 0 &&
+        invariants.invalidMemory === 0 &&
+        invariants.memoryOverCapacity === 0 &&
+        invariants.invalidRelationships === 0 &&
+        invariants.relationshipOverCapacity === 0 &&
+        invariants.relationshipsWithDeadEdges === 0 &&
+        invariants.invalidSkills === 0,
     };
     const summary: TownSimSummary = {
       gameId: "town",
@@ -2055,6 +2442,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       forage: cloneForageSummary(finalObservation.forage),
       residentTemperament: cloneTemperamentSummary(finalObservation.residentTemperament),
       residentLifecycle: cloneResidentLifecycle(finalObservation.residentLifecycle),
+      society: cloneSocietySummary(finalObservation.society),
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
@@ -2113,6 +2501,9 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     ` ages[j=${metrics.animals.ageClasses.juvenile},a=${metrics.animals.ageClasses.adult},e=${metrics.animals.ageClasses.elder}]` +
     ` gens=${metrics.animals.generations.min}..${metrics.animals.generations.max}(mean=${metrics.animals.generations.mean})` +
     ` forage=${metrics.forage.totalBiomass}/${metrics.forage.totalCapacity}` +
+    ` society[mem=${metrics.society.memories.total}(avgImp=${metrics.society.memories.avgImportance}),` +
+    `edges=${metrics.society.relationships.edges}(friend=${metrics.society.relationships.friends},rival=${metrics.society.relationships.rivals}),` +
+    `skill=${metrics.society.skills.avgRoleSkill}/max${metrics.society.skills.maxLevel}]` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
     ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
   );
@@ -2161,6 +2552,22 @@ export function formatSummary(summary: TownSimSummary): string {
     `resident stats: births=${summary.stats.residentBirths} deaths=${summary.stats.residentDeaths}` +
       ` oldAgeDeaths=${summary.stats.residentOldAgeDeaths} marriages=${summary.stats.marriages}` +
       ` maxGeneration=${summary.stats.residentMaxGeneration}`,
+  );
+  const soc = summary.society;
+  lines.push(
+    `society memories: total=${soc.memories.total} avg=${soc.memories.avgPerResident}/${soc.memories.capacity} max=${soc.memories.maxPerResident}` +
+      ` avgImportance=${soc.memories.avgImportance} kinds[${Object.entries(soc.memories.kinds).map(([k, v]) => `${k}:${v}`).join(",") || "none"}]` +
+      ` recorded=${soc.stats.memoriesRecorded} forgotten=${soc.stats.memoriesForgotten}`,
+  );
+  lines.push(
+    `society relationships: edges=${soc.relationships.edges} avg=${soc.relationships.avgPerResident}/${soc.relationships.maxEdges} max=${soc.relationships.maxPerResident}` +
+      ` avgAffection=${soc.relationships.avgAffection} avgTrust=${soc.relationships.avgTrust} avgFamiliarity=${soc.relationships.avgFamiliarity} avgConflict=${soc.relationships.avgConflict}` +
+      ` friends=${soc.relationships.friends} closeFriends=${soc.relationships.closeFriends} rivals=${soc.relationships.rivals}` +
+      ` formed=${soc.stats.relationshipEdgesFormed} pruned=${soc.stats.relationshipEdgesPruned} friendshipsFormed=${soc.stats.friendshipsFormed} conflicts=${soc.stats.conflicts}`,
+  );
+  lines.push(
+    `society skills: avgRoleSkill=${soc.skills.avgRoleSkill} avgSocial=${soc.skills.avgSocial} avgLearning=${soc.skills.avgLearning} max=${soc.skills.maxLevel} levelUps=${soc.stats.skillLevelUps}` +
+      ` top[${soc.skills.topSkills.map((row) => `${row.id}=${row.avg}`).join(",")}]`,
   );
   lines.push(
     `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
@@ -2215,7 +2622,10 @@ export function formatSummary(summary: TownSimSummary): string {
       ` invalidResidentLifecycles=${inv.invalidResidentLifecycles}` +
       ` speciesOverBase=${inv.speciesOverBase} animalCountOverBase=${inv.animalCountOverBase}` +
       ` invalidGenomes=${inv.invalidGenomes} invalidLifecycles=${inv.invalidLifecycles}` +
-      ` invalidForage=${inv.invalidForage}`,
+      ` invalidForage=${inv.invalidForage}` +
+      ` invalidMemory=${inv.invalidMemory} memoryOverCapacity=${inv.memoryOverCapacity}` +
+      ` invalidRelationships=${inv.invalidRelationships} relationshipOverCapacity=${inv.relationshipOverCapacity}` +
+      ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}`,
   );
   lines.push(
     `observer: participant=${summary.observer.participantKey}` +
