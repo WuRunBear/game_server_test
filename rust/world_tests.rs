@@ -32,6 +32,85 @@ fn restart_during_decisions_and_skip_match_step_by_step() {
     }
 }
 
+fn forage_world(energy: u8) -> (World, String) {
+    let mut world = World::open("outpost", "outpost", 32, None).unwrap();
+    let (id, token) = world.connect(None).unwrap();
+    let mut data = json!(world.save());
+    let state = &mut data["game"]["state"];
+    state["ranger"]["energy"] = json!(energy);
+    state["camp"]["workers"] = json!([
+        {"playerId":id,"stamina":2,"carrying":0,"restDay":null}
+    ]);
+    // The only available patch can feed someone but cannot be cut for thatch.
+    for i in [496, 527, 528, 529, 560] {
+        state["ecology"]["cells"][i][2] = json!(if i == 528 { 12 } else { 0 });
+    }
+    state["ecology"]["litter"][528] = json!(0);
+    let save = serde_json::from_value(data).unwrap();
+    (restored(&save, "outpost", 32), token)
+}
+
+#[test]
+fn ranger_harvest_remains_public_until_mealtime_across_restart() {
+    let (mut live, token) = forage_world(1);
+    let mut skipped = restored(&live.save(), "outpost", 32);
+    for end in [200, 240, 599] {
+        while live.tick() < end {
+            live.step().unwrap();
+        }
+        skipped.advance_empty(end - skipped.tick()).unwrap();
+        assert!(live.save() == skipped.save(), "different saves at {end}");
+        skipped = restored(&skipped.save(), "outpost", 32);
+        let state = &json!(skipped.save())["game"]["state"];
+        let ranger = &state["ranger"];
+        if end == 200 {
+            assert_eq!(ranger["plan"], json!({"forageAt":528}));
+        } else {
+            assert_eq!(ranger["last"], "foraged");
+            assert_eq!(ranger["energy"], 0);
+            assert_eq!(state["greens"], json!([528]));
+            assert_eq!(skipped.ecology().unwrap().cells[528][2], 8);
+            assert_eq!(skipped.ecology().unwrap().litter[528], 0);
+        }
+    }
+    // At tick 599, let a player eat in just one copy of the same world.
+    let mut taken = restored(&skipped.save(), "outpost", 32);
+    let (id, _) = taken.connect(Some(&token)).unwrap();
+    assert_eq!(taken.act(&id, 1, "eat", "h528", None), "ok");
+    assert_eq!(taken.project(&id).unwrap().1["stamina"], 3);
+    let mut back = restored(&taken.save(), "outpost", 32);
+    for (world, result, energy) in [(&mut skipped, "ate", 2), (&mut back, "missed_meal", 0)] {
+        world.advance_empty(1).unwrap();
+        let state = &json!(world.save())["game"]["state"];
+        assert_eq!(state["ranger"]["last"], result);
+        assert_eq!(state["ranger"]["energy"], energy);
+        assert_eq!(state["greens"], json!([]));
+        assert_eq!(world.ecology().unwrap().litter[528], 4);
+    }
+    live.step().unwrap();
+    taken.step().unwrap();
+    assert!(live.save() == skipped.save());
+    assert!(taken.save() == back.save());
+    assert!(live.ecology() == taken.ecology());
+}
+
+#[test]
+fn ranger_can_eat_a_players_harvest_after_disconnect() {
+    let (mut world, token) = forage_world(0);
+    let (id, _) = world.connect(Some(&token)).unwrap();
+    assert_eq!(world.act(&id, 1, "forage", "h528", None), "ok");
+    assert_eq!(world.project(&id).unwrap().1["stamina"], 1);
+    world.disconnect(&id);
+    world.advance_empty(240).unwrap();
+    let state = &json!(world.save())["game"]["state"];
+    assert_eq!(state["ranger"]["last"], "ate");
+    assert_eq!(state["ranger"]["energy"], 2);
+    assert_eq!(world.ecology().unwrap().cells[528][2], 8);
+    assert_eq!(world.ecology().unwrap().litter[528], 4);
+    world.connect(Some(&token)).unwrap();
+    assert_eq!(world.act(&id, 1, "eat", "h528", None), "depleted");
+}
+
 #[test]
 fn persistent_player_is_separate_from_session_and_observer() {
     let mut world = World::open("coast", "wilds", 8, None).unwrap();

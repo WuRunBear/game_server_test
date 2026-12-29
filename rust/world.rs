@@ -511,7 +511,7 @@ impl World {
         while self.tick < to {
             let phase = self.tick % CYCLE;
             let boundary = if land.camp.is_some() {
-                [200, 240, 600, CYCLE]
+                crate::camp::BOUNDARIES
                     .into_iter()
                     .find(|&b| b > phase)
                     .unwrap()

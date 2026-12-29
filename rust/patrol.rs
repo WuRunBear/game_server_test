@@ -148,6 +148,7 @@ struct Trial {
     world: World,
     replay: World,
     cleared: u64,
+    foraged: u64,
     fire: u64,
 }
 
@@ -164,6 +165,7 @@ impl Trial {
             world,
             replay,
             cleared: 0,
+            foraged: 0,
             fire: 0,
         })
     }
@@ -189,14 +191,19 @@ impl Trial {
                 check_shift(&mut self.replay, token)?;
             }
         }
-        self.world.advance_empty(CYCLE)?;
+        // Count the harvest before the next decision can consume it.
+        advance_to(&mut self.world, day * CYCLE + 240)?;
+        let shift = state(&self.world);
+        let last = &shift["ranger"]["last"];
+        self.cleared += u64::from(last == "ok");
+        self.foraged += u64::from(last == "foraged");
+        advance_to(&mut self.world, (day + 1) * CYCLE)?;
         let s = self.world.ecology().unwrap();
         let control = baseline.ecology().unwrap();
         check(s.events.rain == control.events.rain, "相同种子的天气不同")?;
         if self.policy == Policy::Rest {
             check(s == control, "休息组与无人岛生态不一致")?
         }
-        self.cleared += u64::from(state(&self.world)["ranger"]["last"] == "ok");
         let burning = s.burn_age.iter().filter(|&&age| age == 1).count();
         self.fire += burning as u64;
         let forest = s.canopy.iter().filter(|&&c| c >= 50).count();
@@ -204,7 +211,7 @@ impl Trial {
         let voles = s.voles.iter().copied().map(u64::from).sum::<u64>();
         writeln!(
             out,
-            "{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{},{},{}",
             self.world.id(),
             self.policy.name(),
             s.day,
@@ -215,7 +222,8 @@ impl Trial {
             forest,
             rabbits,
             voles,
-            s.foxes.len()
+            s.foxes.len(),
+            self.foraged
         )
         .map_err(|e| e.to_string())
     }
@@ -228,9 +236,10 @@ impl Trial {
         )?;
         let s = self.world.ecology().unwrap();
         println!(
-            "{}，清草 {} 次，过火 {} 格次，期末野兔 {} 只、田鼠 {} 只、狐狸 {} 只。",
+            "{}，清草 {} 次，采菜 {} 次，过火 {} 格次，期末野兔 {} 只、田鼠 {} 只、狐狸 {} 只。",
             self.policy.name(),
             self.cleared,
+            self.foraged,
             self.fire,
             s.cells.iter().map(|c| u64::from(c[3])).sum::<u64>(),
             s.voles.iter().copied().map(u64::from).sum::<u64>(),
@@ -392,7 +401,7 @@ pub fn run(days: u64) -> Result<(), String> {
     let mut out = BufWriter::new(fs::File::create("build/patrol.csv").map_err(|e| e.to_string())?);
     writeln!(
         out,
-        "world,policy,day,rain,totalCleared,burning,totalBurning,forested,rabbits,voles,foxes"
+        "world,policy,day,rain,totalCleared,burning,totalBurning,forested,rabbits,voles,foxes,totalForaged"
     )
     .map_err(|e| e.to_string())?;
     for id in ["outpost", "wilds", "survey-1"] {

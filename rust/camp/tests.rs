@@ -73,6 +73,126 @@ fn reload(camp: &Camp, eco: &EcologySave, tick: u64) -> Camp {
 }
 
 #[test]
+fn local_choices_use_reachable_food_shelter_and_shift_commitments() {
+    let mut eco = island();
+    eco.cells[HOME][2] = 20;
+    eco.cells[NORTH][2] = 22;
+    let mut camp = Camp::new();
+    camp.state.ranger.energy = 1;
+    let choose = |c: &Camp, e: &EcologySave| c.state.choices(e).choose(0, &c.state.cooperation);
+    let before = camp.save();
+    assert_eq!(choose(&camp, &eco), Plan::ForageAt(HOME));
+    assert_eq!(camp.save(), before);
+    assert_eq!(eco.cells[HOME][2], 20);
+
+    let mut shift = camp.clone();
+    assert_eq!(act(&mut shift, &mut eco, 0, "p", NORTH, "offer"), "ok");
+    assert_eq!(choose(&shift, &eco), Plan::Clear(HOME));
+
+    eco.cells[NORTH][2] = 30;
+    assert_eq!(choose(&camp, &eco), Plan::Clear(NORTH));
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, "forage"), "ok");
+    assert_eq!(choose(&camp, &eco), Plan::EatAt(NORTH));
+    camp.event(DECIDE, &mut eco);
+    let mut resumed = reload(&camp, &eco, DECIDE);
+    resumed.event(FINISH, &mut eco);
+    assert_eq!(resumed.save().ranger.energy, STAMINA);
+    assert_eq!(eco.litter[NORTH], 4);
+    assert_eq!(eco.cells[HOME][2], 20);
+}
+
+#[test]
+fn arriving_late_cannot_spend_stamina_or_reserve_grass() {
+    for (action, outcome) in [
+        ("forage", Outcome::FoodWaiting),
+        ("clear", Outcome::ForageDepleted),
+    ] {
+        let mut eco = island();
+        eco.cells[NORTH][2] = 18;
+        let mut camp = Camp::new();
+        camp.state.ranger.energy = 1;
+        camp.event(DECIDE, &mut eco);
+        assert_eq!(camp.save().ranger.plan, Some(Plan::ForageAt(NORTH)));
+        assert_eq!(camp.ranger(220, &eco)["y"], 1600.0);
+        assert_eq!(act(&mut camp, &mut eco, 220, "p", NORTH, action), "ok");
+        let stock = camp.site(NORTH);
+        let mut resumed = reload(&camp, &eco, 220);
+        resumed.event(FINISH, &mut eco);
+        resumed.event(FOLLOW_UP, &mut eco);
+        assert_eq!(resumed.save().ranger.last, outcome);
+        assert_eq!(resumed.save().ranger.energy, 1);
+        assert_eq!(resumed.site(NORTH), stock);
+        assert_eq!(eco.litter[NORTH], 0);
+        resumed.before_dawn(&mut eco);
+        assert_eq!(eco.litter[NORTH] + u32::from(eco.cells[NORTH][2]), 18);
+        assert_eq!(resumed.site(NORTH)["greens"], 0);
+    }
+}
+
+#[test]
+fn remote_and_local_food_plans_resolve_to_the_same_actions() {
+    let mut eco = island();
+    eco.cells[NORTH][2] = 8;
+    let mut camp = Camp::new();
+    camp.state.ranger.energy = 1;
+    let view = camp.observe(0, &eco, false).unwrap();
+    assert_eq!(view["options"], json!([]));
+    assert_eq!(view["forageOptions"], json!(["h496"]));
+    assert_eq!(view["eatOptions"], json!([]));
+    let forage = json!({"action":"forage","target":"h496"});
+    let eat = json!({"action":"eat","target":"h496"});
+    assert!(!camp.submit(0, &eco, 0, &eat));
+    assert!(!camp.submit(0, &eco, 0, &json!({"action":"forage","target":"h528"})));
+    let mut remote = camp.clone();
+    let mut copy = eco.clone();
+    assert!(remote.submit(0, &copy, 0, &forage));
+    let mut remote = reload(&remote, &copy, 10);
+    for tick in [DECIDE, FINISH, FOLLOW_UP] {
+        remote.event(tick, &mut copy);
+        camp.event(tick, &mut eco);
+        assert_eq!(remote.save(), camp.save());
+        assert!(copy == eco);
+    }
+
+    let mut camp = Camp::new();
+    camp.state.ranger.energy = 1;
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, "forage"), "ok");
+    assert!(!camp.submit(0, &eco, 0, &forage));
+    assert_eq!(
+        camp.observe(0, &eco, false).unwrap()["eatOptions"],
+        json!(["h496"])
+    );
+    assert!(camp.submit(0, &eco, 0, &eat));
+    let mut camp = reload(&camp, &eco, 10);
+    camp.event(DECIDE, &mut eco);
+    camp.event(FINISH, &mut eco);
+    assert_eq!(camp.save().ranger.last, Outcome::Ate);
+    assert_eq!(camp.save().ranger.energy, STAMINA);
+}
+
+#[test]
+fn impossible_harvest_plans_and_pending_meals_fail_on_load() {
+    let eco = island();
+    for (phase, energy, plan, last) in [
+        (DECIDE, 0, Some(Plan::ForageAt(HOME)), Outcome::None),
+        (DECIDE, 1, Some(Plan::ForageAt(HOME + 2)), Outcome::None),
+        (FINISH, 1, Some(Plan::ForageAt(HOME)), Outcome::None),
+        (0, 1, None, Outcome::Foraged),
+        (FINISH, STAMINA, None, Outcome::Foraged),
+        (FOLLOW_UP, 0, None, Outcome::Foraged),
+    ] {
+        let mut save = Camp::new().save();
+        save.ranger = Ranger {
+            cell: HOME,
+            energy,
+            plan,
+            last,
+        };
+        assert!(Camp::restore(save, phase, &eco, &[]).is_err());
+    }
+}
+
+#[test]
 fn a_meal_taken_mid_walk_is_not_recreated_on_load() {
     let mut eco = island();
     let mut camp = Camp::new();
@@ -234,10 +354,11 @@ fn a_full_pile_refuses_delivery_and_a_committed_cut_without_losing_stock() {
     assert_eq!(camp.save(), snapshot);
     camp.event(FINISH, &mut eco);
     assert_eq!(camp.save().ranger.last, Outcome::PileFull);
+    assert_eq!(camp.save().ranger.energy, STAMINA);
     assert_eq!(camp.personal(FINISH, "p")["carrying"], 100);
     assert_eq!(eco.cells[NORTH][2], 40);
     assert_eq!(camp.site(NORTH)["cutGrass"], 200);
-    camp.event(BUILD, &mut eco);
+    camp.event(FOLLOW_UP, &mut eco);
     assert_eq!(
         camp.site(NORTH),
         json!({"cutGrass":170,"thatch":30,"greens":0})

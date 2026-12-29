@@ -54,6 +54,10 @@ impl Offer {
 }
 
 impl Cooperation {
+    pub(super) fn has_offer(&self) -> bool {
+        self.offer.is_some()
+    }
+
     pub(super) fn validate(
         &self,
         known: &HashSet<&str>,

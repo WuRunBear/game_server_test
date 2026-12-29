@@ -12,10 +12,11 @@ const LIMIT: usize = 65536;
 const HEADERS: usize = 16384;
 
 const INSTRUCTION: &str = concat!(
-    "你是巡林员。按附近的草量和林冠从 options 选一格清草维护防火带，也可以休息。",
-    "offer.target 是玩家承诺负责的地块。清理另一格表示同意分工，选同一格或休息表示拒绝。",
+    "你是巡林员。可从 options 的 id 中选择 clear 清草，从 forageOptions 中选择 forage 采野菜，从 eatOptions 中选择 eat 进食，也可以 rest 休息。",
+    "采集消耗 1 体力，野菜留在地上，稍后尝试食用时可能已被别人吃掉。进食恢复 2 体力，上限 3。",
+    "offer.target 是玩家承诺负责的地块。清理另一格表示同意分工，其他行动表示拒绝。",
     "offer.previous 为 kept 表示上次已履约，unconfirmed 表示未确认，不能据此断定违约，null 表示没有记录。",
-    r#"只返回 JSON，格式为 {"action":"clear","target":"h123"} 或 {"action":"rest"}，使用实际可选地块 ID。"#
+    r#"只返回 JSON，例如 {"action":"forage","target":"h123"} 或 {"action":"rest"}。除休息外都要指定对应列表中的地块 ID。"#
 );
 
 pub(super) struct Endpoint {

@@ -1,6 +1,6 @@
 //! All cutting, carrying, feeding and construction draw from one shared stock.
 
-use super::{EcologySave, HashSet, Outcome, usable};
+use super::{EcologySave, HashSet, usable};
 use serde::{Deserialize, Serialize};
 
 pub(super) const STAMINA: u8 = 3;
@@ -10,16 +10,55 @@ const ROOF: u8 = 30;
 const CARRY: u8 = 100;
 const PILE: u8 = 200;
 
-pub(super) fn rested(energy: u8, roof: bool) -> u8 {
-    if roof {
-        STAMINA
-    } else {
-        STAMINA.min(energy + 1)
+/// A local action has no owner. The caller must first arrive at the site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Action {
+    Clear,
+    Forage,
+    Eat,
+    Rest,
+}
+
+impl Action {
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        match name {
+            "clear" => Some(Self::Clear),
+            "forage" => Some(Self::Forage),
+            "eat" => Some(Self::Eat),
+            "rest" => Some(Self::Rest),
+            _ => None,
+        }
     }
 }
 
-pub(super) fn fed(energy: u8) -> u8 {
-    STAMINA.min(energy + 2)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Refusal {
+    Exhausted,
+    NotTired,
+    PileFull,
+    FoodWaiting,
+    Depleted,
+}
+
+impl Refusal {
+    pub(super) fn code(self) -> &'static str {
+        match self {
+            Self::Exhausted => "exhausted",
+            Self::NotTired => "not_tired",
+            Self::PileFull => "pile_full",
+            Self::FoodWaiting => "food_waiting",
+            Self::Depleted => "depleted",
+        }
+    }
+}
+
+// Indices are valid only during the synchronous action. Plans retain a cell,
+// never this result or an index into a stock that other actors can change.
+pub(super) enum Effect {
+    Cut(Site),
+    Pick(usize),
+    Consume(usize),
+    Recover(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -33,6 +72,10 @@ pub(super) struct Site {
 impl Site {
     fn fits(self, amount: u8) -> bool {
         amount <= PILE - self.cut_grass
+    }
+
+    pub(super) fn enough_for_roof(self, harvest: u8) -> bool {
+        self.cut_grass.saturating_add(harvest) >= ROOF
     }
 }
 
@@ -61,15 +104,6 @@ fn recycle(eco: &mut EcologySave, i: usize, amount: u8) {
 pub(super) fn clear(eco: &mut EcologySave, i: usize) -> Option<u8> {
     let grass = &mut eco.cells[i][2];
     (*grass >= MIN_GRASS).then(|| std::mem::take(grass))
-}
-
-pub(super) fn consume(greens: &mut Vec<usize>, i: usize, eco: &mut EcologySave) -> bool {
-    let Ok(at) = greens.binary_search(&i) else {
-        return false;
-    };
-    greens.remove(at);
-    recycle(eco, i, GREENS);
-    true
 }
 
 impl Supplies {
@@ -145,21 +179,73 @@ impl Supplies {
         self.site(i).thatch > 0
     }
 
-    pub(super) fn can_cut(&self, i: usize, amount: u8) -> bool {
-        amount >= MIN_GRASS && self.site(i).fits(amount)
+    /// Planning and execution check the same stock. An observation reserves nothing.
+    pub(super) fn resolve(
+        &self,
+        action: Action,
+        stamina: u8,
+        i: usize,
+        eco: &EcologySave,
+        greens: &[usize],
+    ) -> Result<Effect, Refusal> {
+        let grass = eco.cells[i][2];
+        match action {
+            Action::Clear | Action::Forage if stamina == 0 => Err(Refusal::Exhausted),
+            Action::Eat | Action::Rest if stamina == STAMINA => Err(Refusal::NotTired),
+            Action::Clear => {
+                let site = self.site(i);
+                if !site.fits(grass) {
+                    Err(Refusal::PileFull)
+                } else if grass < MIN_GRASS {
+                    Err(Refusal::Depleted)
+                } else {
+                    Ok(Effect::Cut(site))
+                }
+            }
+            Action::Forage => match greens.binary_search(&i) {
+                Ok(_) => Err(Refusal::FoodWaiting),
+                Err(_) if grass < GREENS => Err(Refusal::Depleted),
+                Err(at) => Ok(Effect::Pick(at)),
+            },
+            Action::Eat => greens
+                .binary_search(&i)
+                .map(Effect::Consume)
+                .map_err(|_| Refusal::Depleted),
+            Action::Rest => Ok(Effect::Recover(if self.roof(i) {
+                STAMINA
+            } else {
+                stamina + 1
+            })),
+        }
     }
 
-    pub(super) fn cut(&mut self, i: usize, eco: &mut EcologySave) -> Outcome {
-        let mut site = self.site(i);
-        if !site.fits(eco.cells[i][2]) {
-            return Outcome::PileFull;
+    pub(super) fn execute(
+        &mut self,
+        action: Action,
+        stamina: &mut u8,
+        i: usize,
+        eco: &mut EcologySave,
+        greens: &mut Vec<usize>,
+    ) -> Result<(), Refusal> {
+        match self.resolve(action, *stamina, i, eco, greens)? {
+            Effect::Cut(mut site) => {
+                site.cut_grass += std::mem::take(&mut eco.cells[i][2]);
+                self.store(site);
+                *stamina -= 1;
+            }
+            Effect::Pick(at) => {
+                eco.cells[i][2] -= GREENS;
+                greens.insert(at, i);
+                *stamina -= 1;
+            }
+            Effect::Consume(at) => {
+                greens.remove(at);
+                recycle(eco, i, GREENS);
+                *stamina = STAMINA.min(*stamina + 2);
+            }
+            Effect::Recover(energy) => *stamina = energy,
         }
-        let Some(amount) = clear(eco, i) else {
-            return Outcome::Depleted;
-        };
-        site.cut_grass += amount;
-        self.store(site);
-        Outcome::Ok
+        Ok(())
     }
 
     pub(super) fn build(&mut self, i: usize) -> &'static str {
@@ -167,7 +253,7 @@ impl Supplies {
         if site.thatch > 0 {
             return "already_built";
         }
-        if site.cut_grass < ROOF {
+        if !site.enough_for_roof(0) {
             return "not_enough_grass";
         }
         site.cut_grass -= ROOF;
@@ -190,41 +276,6 @@ impl Supplies {
         }
         let mut w = self.worker(id);
         match name {
-            "clear" => {
-                if w.stamina == 0 {
-                    return "exhausted";
-                }
-                match self.cut(i, eco) {
-                    Outcome::Ok => w.stamina -= 1,
-                    Outcome::Depleted => return "depleted",
-                    Outcome::PileFull => return "pile_full",
-                    _ => unreachable!("Non-harvest outcome"),
-                }
-            }
-            "forage" => {
-                if w.stamina == 0 {
-                    return "exhausted";
-                }
-                let Err(at) = greens.binary_search(&i) else {
-                    return "food_waiting";
-                };
-                let grass = &mut eco.cells[i][2];
-                if *grass < GREENS {
-                    return "depleted";
-                }
-                *grass -= GREENS;
-                greens.insert(at, i);
-                w.stamina -= 1;
-            }
-            "eat" => {
-                if w.stamina == STAMINA {
-                    return "not_tired";
-                }
-                if !consume(greens, i, eco) {
-                    return "depleted";
-                }
-                w.stamina = fed(w.stamina);
-            }
             "take" => {
                 let mut site = self.site(i);
                 if site.cut_grass == 0 {
@@ -249,17 +300,20 @@ impl Supplies {
                 site.cut_grass += std::mem::take(&mut w.carrying);
                 self.store(site);
             }
-            "rest" => {
-                if w.rest_day == Some(day) {
+            _ => {
+                let Some(action) = Action::parse(name) else {
+                    return "invalid_action";
+                };
+                if action == Action::Rest && w.rest_day == Some(day) {
                     return "already_rested";
                 }
-                if w.stamina == STAMINA {
-                    return "not_tired";
+                if let Err(reason) = self.execute(action, &mut w.stamina, i, eco, greens) {
+                    return reason.code();
                 }
-                w.stamina = rested(w.stamina, self.roof(i));
-                w.rest_day = Some(day);
+                if action == Action::Rest {
+                    w.rest_day = Some(day);
+                }
             }
-            _ => return "invalid_action",
         }
 
         // Invalid actions never create workers or spend energy.

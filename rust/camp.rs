@@ -2,16 +2,18 @@
 //! play and catch-up. Only a settled cell and an intent are saved during a walk.
 
 mod cooperation;
+mod decision;
 mod supplies;
 #[cfg(test)]
 mod tests;
 
 use crate::ecology::{CYCLE, EcologySave};
 use cooperation::Cooperation;
+use decision::{Choices, FollowUp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use supplies::{STAMINA, Supplies, fed, rested};
+use supplies::{Action, Refusal, STAMINA, Supplies};
 
 const COLS: usize = 32;
 const CELL: f64 = 100.0;
@@ -19,7 +21,8 @@ const VIEW: f64 = 240.0;
 const DECIDE: u64 = 200;
 const WALK: u64 = 40;
 const FINISH: u64 = DECIDE + WALK;
-const BUILD: u64 = 600;
+const FOLLOW_UP: u64 = 600;
+pub(crate) const BOUNDARIES: [u64; 4] = [DECIDE, FINISH, FOLLOW_UP, CYCLE];
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,6 +36,9 @@ enum Outcome {
     PileFull,
     Ate,
     MissedMeal,
+    Foraged,
+    ForageDepleted,
+    FoodWaiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,6 +48,7 @@ enum Plan {
     Rest,
     RestAt(usize),
     EatAt(usize),
+    ForageAt(usize),
 }
 
 // The v4 wire format encodes cutting as a bare index, including index zero.
@@ -57,6 +64,7 @@ impl TryFrom<Value> for Plan {
                 .and_then(index)
                 .map(Self::RestAt)
                 .or_else(|| row.get("eatAt").and_then(index).map(Self::EatAt))
+                .or_else(|| row.get("forageAt").and_then(index).map(Self::ForageAt))
                 .ok_or("Invalid ranger destination"),
             _ => index(&value).map(Self::Clear).ok_or("Invalid ranger plan"),
         }
@@ -70,6 +78,19 @@ impl From<Plan> for Value {
             Plan::Rest => json!("rest"),
             Plan::RestAt(i) => json!({"restAt": i}),
             Plan::EatAt(i) => json!({"eatAt": i}),
+            Plan::ForageAt(i) => json!({"forageAt": i}),
+        }
+    }
+}
+
+impl Plan {
+    fn destination(self, here: usize) -> (Action, usize) {
+        match self {
+            Self::Rest => (Action::Rest, here),
+            Self::RestAt(i) => (Action::Rest, i),
+            Self::Clear(i) => (Action::Clear, i),
+            Self::EatAt(i) => (Action::Eat, i),
+            Self::ForageAt(i) => (Action::Forage, i),
         }
     }
 }
@@ -202,6 +223,13 @@ impl Ranger {
         if !land(eco, self.cell) || self.energy > STAMINA {
             return Err("Invalid ranger".into());
         }
+        if self.last == Outcome::Foraged
+            && (!(FINISH..FOLLOW_UP).contains(&phase)
+                || self.energy >= STAMINA
+                || !usable(eco, self.cell))
+        {
+            return Err("Invalid pending meal".into());
+        }
         if phase >= FINISH || self.escape(eco).is_some() {
             return if self.plan.is_none() {
                 Ok(())
@@ -214,8 +242,8 @@ impl Ranger {
         let valid = match self.plan {
             None => phase < DECIDE,
             Some(Plan::Rest) => true,
-            Some(Plan::Clear(i)) => self.energy > 0 && reachable(i),
-            Some(Plan::EatAt(i)) => phase >= DECIDE && self.energy == 0 && reachable(i),
+            Some(Plan::Clear(i) | Plan::ForageAt(i)) => self.energy > 0 && reachable(i),
+            Some(Plan::EatAt(i)) => self.energy < STAMINA && reachable(i),
             Some(Plan::RestAt(i)) => {
                 phase >= DECIDE
                     && self.energy == 0
@@ -232,10 +260,7 @@ impl Ranger {
 
     fn position(&self, phase: u64, escape: Option<usize>) -> (f64, f64) {
         let (x, y) = center(self.cell);
-        let target = escape.or(match self.plan {
-            Some(Plan::Clear(i) | Plan::RestAt(i) | Plan::EatAt(i)) => Some(i),
-            _ => None,
-        });
+        let target = escape.or_else(|| self.plan.map(|plan| plan.destination(self.cell).1));
         let Some(i) = target else { return (x, y) };
         let (tx, ty) = center(i);
         let start = if escape.is_some() { 0 } else { DECIDE };
@@ -262,7 +287,7 @@ impl Ranger {
         match self.plan {
             Some(Plan::Rest) => "resting",
             Some(Plan::EatAt(i)) if i == self.cell => "waiting",
-            Some(Plan::Clear(i)) if i == self.cell => "working",
+            Some(Plan::Clear(i) | Plan::ForageAt(i)) if i == self.cell => "working",
             _ => "walking",
         }
     }
@@ -333,17 +358,14 @@ impl Camp {
         if event_only && offer.is_none() {
             return None;
         }
-        let options:Vec<_> = self.state.choices(eco).map(|i| {
-            let [_,moisture,grass,rabbits,_] = eco.cells[i];
-            json!({"id":format!("h{i}"),"grass":grass,"canopy":eco.canopy[i],"moisture":moisture,"rabbits":rabbits})
-        }).collect();
-        if options.is_empty() {
-            return None;
-        }
+        let mut view = self.state.choices(eco).options()?;
         let r = &self.state.ranger;
         let day = tick / CYCLE;
-        let mut view = json!({"day":day, "season":crate::terrain::climate(day).0,"cell":format!("h{}", r.cell),
-            "energy":r.energy, "last":r.last, "options":options});
+        view["day"] = json!(day);
+        view["season"] = json!(crate::terrain::climate(day).0);
+        view["cell"] = json!(format!("h{}", r.cell));
+        view["energy"] = json!(r.energy);
+        view["last"] = json!(r.last);
         if let Some(offer) = offer {
             view["offer"] = offer;
         }
@@ -356,22 +378,8 @@ impl Camp {
         if day != tick / CYCLE || !self.can_decide(tick, eco) {
             return false;
         }
-        let Some(fields) = answer.as_object() else {
+        let Some(choice) = self.state.choices(eco).proposal(answer) else {
             return false;
-        };
-        let choice = match (answer["action"].as_str(), fields.len()) {
-            (Some("rest"), 1) if self.state.choices(eco).next().is_some() => Plan::Rest,
-            (Some("clear"), 2) => {
-                let Some(target) = answer["target"].as_str() else {
-                    return false;
-                };
-                let Some(index) = self.state.choices(eco).find(|i| target == format!("h{i}"))
-                else {
-                    return false;
-                };
-                Plan::Clear(index)
-            }
-            _ => return false,
         };
         self.state.ranger.plan = Some(choice);
         true
@@ -421,10 +429,9 @@ impl Camp {
         name: &str,
         target: &str,
     ) -> &'static str {
-        if !matches!(
-            name,
-            "offer" | "clear" | "rake" | "take" | "drop" | "build" | "rest" | "forage" | "eat"
-        ) {
+        if Action::parse(name).is_none()
+            && !matches!(name, "offer" | "rake" | "take" | "drop" | "build")
+        {
             return "invalid_action";
         }
         let i = match work_site(eco, x, y, name, target) {
@@ -452,7 +459,7 @@ impl Camp {
             if phase >= DECIDE || ranger.plan.is_some() || escape.is_some() {
                 return "busy";
             }
-            let options: Vec<_> = state.choices(eco).collect();
+            let options: Vec<_> = state.choices(eco).targets(Action::Clear).collect();
             if state.camp.worker(id).stamina == 0 || options.len() < 2 || !options.contains(&i) {
                 return "unavailable";
             }
@@ -471,15 +478,11 @@ impl Camp {
         let state = &mut self.state;
         match tick % CYCLE {
             DECIDE if state.ranger.plan.is_none() && state.ranger.escape(eco).is_none() => {
-                state.ranger.plan = Some(state.choose(tick / CYCLE, eco));
+                state.ranger.plan =
+                    Some(state.choices(eco).choose(tick / CYCLE, &state.cooperation));
             }
             FINISH => state.finish(eco),
-            BUILD
-                if matches!(state.ranger.completed(), Plan::Clear(_))
-                    && state.shelter().is_none() =>
-            {
-                state.camp.build(state.ranger.cell);
-            }
+            FOLLOW_UP => state.follow_up(eco),
             _ => {}
         }
     }
@@ -497,48 +500,24 @@ impl Camp {
 }
 
 impl CampSave {
-    fn choices<'a>(&'a self, eco: &'a EcologySave) -> impl Iterator<Item = usize> + 'a {
-        local(self.ranger.cell).filter(move |&i| {
-            self.ranger.energy > 0 && usable(eco, i) && self.camp.can_cut(i, eco.cells[i][2])
-        })
-    }
-
-    fn closest(&self, eligible: impl Fn(usize) -> bool) -> Option<usize> {
-        let here = self.ranger.cell;
-        if eligible(here) {
-            Some(here)
-        } else {
-            local(here).find(|&i| eligible(i))
+    fn choices<'a>(&'a self, eco: &'a EcologySave) -> Choices<'a> {
+        Choices {
+            here: self.ranger.cell,
+            stamina: self.ranger.energy,
+            stock: &self.camp,
+            greens: &self.greens,
+            eco,
         }
     }
 
-    fn shelter(&self) -> Option<usize> {
-        self.closest(|i| self.camp.roof(i))
-    }
-
-    fn choose(&self, day: u64, eco: &EcologySave) -> Plan {
-        if self.ranger.energy == 0 {
-            if let Some(i) = self.shelter() {
-                return if i == self.ranger.cell {
-                    Plan::Rest
-                } else {
-                    Plan::RestAt(i)
-                };
-            }
-            return self
-                .closest(|i| self.greens.binary_search(&i).is_ok())
-                .map_or(Plan::Rest, Plan::EatAt);
-        }
-        // A promise breaks priority before scoring. Equal scores keep row-major order.
-        self.choices(eco)
-            .min_by_key(|&i| {
-                let [_, moisture, grass, _, _] = eco.cells[i];
-                (
-                    !self.cooperation.prefers(i, day),
-                    i16::from(moisture) - i16::from(grass),
-                )
-            })
-            .map_or(Plan::Rest, Plan::Clear)
+    fn perform(&mut self, action: Action, eco: &mut EcologySave) -> Result<(), Refusal> {
+        self.camp.execute(
+            action,
+            &mut self.ranger.energy,
+            self.ranger.cell,
+            eco,
+            &mut self.greens,
+        )
     }
 
     fn finish(&mut self, eco: &mut EcologySave) {
@@ -552,29 +531,42 @@ impl CampSave {
             r.cell = i;
             return;
         }
-        match r.plan.take() {
-            Some(Plan::Clear(i)) => {
-                r.cell = i;
-                r.energy -= 1;
-                r.last = self.camp.cut(i, eco);
+        let Some(plan) = r.plan.take() else { return };
+        let (action, destination) = plan.destination(r.cell);
+        r.cell = destination;
+        let result = self.perform(action, eco);
+        self.ranger.last = match (action, result) {
+            (Action::Clear, Ok(())) => Outcome::Ok,
+            (Action::Clear, Err(Refusal::PileFull)) => Outcome::PileFull,
+            (Action::Clear, Err(_)) => Outcome::Depleted,
+            (Action::Forage, Ok(())) => Outcome::Foraged,
+            (Action::Forage, Err(Refusal::FoodWaiting)) => Outcome::FoodWaiting,
+            (Action::Forage, Err(_)) => Outcome::ForageDepleted,
+            (Action::Eat, Ok(())) => Outcome::Ate,
+            (Action::Eat, Err(_)) => {
+                // Waiting for a meal took the shift, so it can count as rest.
+                let _ = self.perform(Action::Rest, eco);
+                Outcome::MissedMeal
             }
-            Some(Plan::EatAt(i)) => {
-                r.cell = i;
-                if supplies::consume(&mut self.greens, i, eco) {
-                    r.energy = fed(r.energy);
-                    r.last = Outcome::Ate;
+            (Action::Rest, _) => Outcome::Rested,
+        };
+    }
+
+    fn follow_up(&mut self, eco: &mut EcologySave) {
+        // A successful harvest left public food, never a private reservation.
+        // Work already took this shift; a missed meal gives no extra rest.
+        match self.choices(eco).follow_up(self.ranger.last) {
+            Some(FollowUp::Eat) => {
+                self.ranger.last = if self.perform(Action::Eat, eco).is_ok() {
+                    Outcome::Ate
                 } else {
-                    r.energy = rested(r.energy, self.camp.roof(i));
-                    r.last = Outcome::MissedMeal;
-                }
+                    Outcome::MissedMeal
+                };
             }
-            rest => {
-                if let Some(Plan::RestAt(i)) = rest {
-                    r.cell = i;
-                }
-                r.energy = rested(r.energy, self.camp.roof(r.cell));
-                r.last = Outcome::Rested;
+            Some(FollowUp::Build) => {
+                self.camp.build(self.ranger.cell);
             }
+            None => {}
         }
     }
 }
