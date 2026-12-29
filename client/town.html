@@ -6,11 +6,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src ws://127.0.0.1:*">
 <title>小镇日常 · World Runtime</title>
 <style>
-:root{--paper:#fffef8;--ink:#173b35;--muted:#526c63;--line:#ced8ca;--forest:#164f42;--sun:#ffcf72}
+:root{--paper:#fffef8;--ink:#173b35;--muted:#526c63;--line:#ced8ca;--forest:#164f42;--sun:#ffcf72;--content:1500px}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:#f1f3ea;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 header,form,label,.brand,.title,.stats,.stats div,.actions,.legend,#location,.member{display:flex;align-items:center}
-header{background:#123b34;color:var(--paper);padding:16px max(18px,calc((100vw - 1060px)/2));gap:16px;justify-content:space-between;flex-wrap:wrap}
+header{background:#123b34;color:var(--paper);padding:8px max(18px,calc((100% - var(--content))/2));gap:16px;justify-content:space-between;flex-wrap:wrap}
 h1,h2,p{margin:0}
 h1{font-size:22px;letter-spacing:3px}
 h2{font-size:16px}
@@ -28,28 +28,36 @@ button:enabled:hover{filter:brightness(1.12)}
 button:disabled{cursor:default;color:#66756c;background:#eceee7}
 button:focus-visible,select:focus-visible,input:focus-visible,#map:focus-visible{outline:3px solid #dc8a37;outline-offset:2px}
 #connect{background:var(--sun);color:#3c341b;min-width:88px}
-main{max-width:1096px;margin:auto;padding:18px}
-.stats{justify-content:space-between;gap:12px;flex-wrap:wrap;padding:5px 0 20px}
+main{max-width:calc(var(--content) + 36px);margin:auto;padding:0 18px 12px}
+.stats{justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0}
 .stats div{gap:9px;color:var(--muted);font-size:13px}
 .stats b{font-size:19px;color:var(--ink)}
 .stats div:first-child{padding-right:18px;border-right:1px solid var(--line)}
-.columns{display:grid;grid-template-columns:minmax(0,1.58fr) minmax(316px,1fr);gap:18px;align-items:start}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) clamp(316px,27vw,394px);gap:16px;align-items:start}
 article,section{background:var(--paper);border:1px solid var(--line);border-radius:15px;overflow:hidden}
 section{padding:16px}
 section+section{margin-top:14px}
 .title{justify-content:space-between;gap:8px}
-article .title{padding:13px 16px}
+article .title{padding:9px 14px}
+#zoom{display:flex;gap:2px;padding:2px;border-radius:9px;background:#e7eee6}
+#zoom button{background:transparent;color:var(--muted);font-size:13px;padding:4px 13px;border:0}
+#zoom button[aria-pressed=true]{background:var(--forest);color:white}
+#zoom button:focus-visible{outline-offset:1px}
 small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--muted)}
-#map{position:relative;overflow:hidden;aspect-ratio:1;isolation:isolate;user-select:none;touch-action:manipulation;background:#d6e0d6}
+#map{position:relative;overflow:hidden;aspect-ratio:5/3;isolation:isolate;user-select:none;touch-action:manipulation;background:#d6e0d6}
 #map:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,transparent 0 10px,#56736411 10px 12px)}
 .joined #map{cursor:crosshair}
-#map .tile{position:absolute;width:16.66667%;height:16.66667%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,1.1vw,13px);line-height:1.35}
+#map .tile{position:absolute;width:var(--tile);height:var(--tile);transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1px solid #4767472b;color:#1c4232;font-size:clamp(10px,calc(var(--tile)*.15),14px);line-height:1.2;container-type:size;overflow:hidden}
 .tile.focus{box-shadow:inset 0 0 0 3px #ffe198}
 .tile:before{content:"";position:absolute;inset:0;opacity:.2;background:radial-gradient(ellipse at 50% 80%,#254419 0 1px,transparent 1.5px);background-size:13px 11px;z-index:-1}
 .tile .place{border-radius:4px;padding:1px 5px;background:#83482f;color:white;font-weight:600}
-.tile .place:empty,.tile .tally:empty{display:none}
-.tile .tally{border-radius:10px;padding:1px 5px;background:#ffffffc9;white-space:nowrap}
+.tile .tally{border-radius:10px;padding:1px 4px;background:#ffffffc9;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tile .animals{background:#faf3d9}
+@container (width < 65px){
+  .tile .tally,.tile .place{padding:0 2px}
+  .tile :nth-child(n+4){display:none}
+}
+@container (width < 42px){.tile :nth-child(n+3){display:none}}
 .marker{width:14px;height:14px;border:2px solid white;border-radius:50%;background:#5a447f;box-shadow:0 1px 4px #0005}
 #map .marker,#goal{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
 .marker.you{background:#1261c4;border-color:white;box-shadow:0 0 0 3px #186be33d,0 1px 5px #0004}
@@ -59,7 +67,7 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 #intro h2{font:700 26px/1.4 serif;letter-spacing:2px}
 #intro p{max-width:295px}
 code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10px;font-size:13px}
-.legend{gap:10px;flex-wrap:wrap;padding:12px 16px}
+.legend{gap:10px;flex-wrap:wrap;padding:9px 14px}
 .legend i{display:inline-block;vertical-align:-1px;width:11px;height:11px;margin-right:5px}
 .legend .band{background:linear-gradient(90deg,#d6c88f,#7eb877);width:40px;border-radius:2px}
 #location{justify-content:space-between;gap:8px}
@@ -83,9 +91,10 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
 .member small{font-size:12px;display:block}
 .member em{background:#e1efdf;color:#2a5846;white-space:nowrap;padding:3px 8px;border-radius:6px;font-style:normal;font-size:13px}
 .member.animal em{background:#f7efd6;color:#6f5123}
-@media(max-width:810px){
+@media(max-width:900px){
   .columns{display:block}article{margin-bottom:12px}
-  main{max-width:670px;padding:12px}
+  main{padding:0 12px 12px}
+  #map{aspect-ratio:1}
   header{justify-content:center;padding:12px;gap:10px}
   form{gap:9px;justify-content:center}
   .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-bottom:12px}
@@ -93,10 +102,16 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
   .stats div:first-child{border:0;padding-right:0}
   .stats b{display:block;font-size:16px}
   label{gap:3px;font-size:12px}input{width:65px;padding:7px}
-  .tile .tally{padding:0 2px}.legend{font-size:12px}
+  .legend{font-size:12px}
   #connect{min-width:69px;padding:7px;font-size:13px}
 }
-@media(max-width:400px){#map .tile{font-size:9px;gap:1px}.legend{gap:5px}#intro h2{font-size:21px}}
+@media(max-width:540px){
+  article .title{flex-wrap:wrap}
+  #zoom button{padding:5px 10px}
+  #movement{order:1;width:100%;font-size:12px}
+  .legend{gap:5px}
+  #intro h2{font-size:21px}
+}
 </style>
 </head>
 <body>
@@ -128,7 +143,14 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
   </div>
   <div class="columns">
     <article>
-      <div class="title"><h2>附近地块</h2><small id="movement">点击前往 · 方向键移动</small></div>
+      <div class="title">
+        <h2>附近地块</h2><small id="movement">点击前往 · 方向键移动</small>
+        <div id="zoom" role="group" aria-label="地图范围">
+          <button aria-pressed="false" data-cols="6" data-small="5">近景</button>
+          <button aria-pressed="true" data-cols="10" data-small="8">街区</button>
+          <button aria-pressed="false" data-cols="12" data-small="10">远景</button>
+        </div>
+      </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="附近地块，方向键移动，Esc 停止">
         <div id="tiles"></div><div id="others"></div><div id="goal" hidden></div>
@@ -184,6 +206,38 @@ const errors = {
 };
 const memory = new Map(), keys = new Set(), tiles = new Map();
 let socket, actor, snapshot, personal, player, target, pending, seq = 0, memberKey, optionsKey;
+const map = $('map');
+let scale, halfWidth, halfHeight;
+function resizeMap() {
+  const {width,height} = map.getBoundingClientRect();
+  if (!width || !height) return;
+  const level = $('zoom').querySelector('[aria-pressed=true]').dataset;
+  const cols = width > height ? level.cols : level.small;
+  // One uniform scale for square terrain, entity positions and click targets.
+  scale = width / (cols * 100);
+  halfWidth = cols * 50;
+  halfHeight = Math.round(height / (2 * scale));
+  map.style.setProperty('--tile',scale * 100+'px');
+  if (snapshot) render();
+}
+for (const button of $('zoom').children) {
+  button.onclick = () => {
+    for (const b of $('zoom').children) b.setAttribute('aria-pressed',b === button);
+    resizeMap();
+  };
+}
+resizeMap();
+new ResizeObserver(resizeMap).observe(map);
+
+// Keep the last full view as the baseline. Moving past the edge of an area
+// removes entities, and every upsert replaces an entire record.
+function updated(rows, change) {
+  if (!change) return rows;
+  const byId = new Map(rows.map(row => [row.id,row]));
+  for (const id of change.remove || []) byId.delete(id);
+  for (const row of change.upsert || []) byId.set(row.id,row);
+  return [...byId.values()];
+}
 function notice(message, error=false) {
   text('notice', message);
   $('notice').classList.toggle('error', error);
@@ -236,7 +290,7 @@ $('login').onsubmit = event => {
   text('connect','取消');
   $('port').disabled = $('world').disabled = true;
   ws.onopen = () => {
-    if (ws === socket) ws.send(JSON.stringify({type:'join', gameId:'town', worldId, token}));
+    if (ws === socket) ws.send(JSON.stringify({type:'join', gameId:'town', worldId, token, sync:'delta'}));
   };
   ws.onclose = () => {
     if (ws === socket) leave('连接已断开。请检查服务端，再点「进入小镇」重连。');
@@ -256,8 +310,25 @@ $('login').onsubmit = event => {
       notice(m.code === 'ok' ? actions[pending.name]+'成功' : errors[m.code] || '行动失败 · '+m.code, m.code !== 'ok');
       pending = null;
     }
-    if (!['state','welcome'].includes(m.type)) return;
-    if (m.snapshot?.game?.id !== 'town' || !m.self) return leave('请连接 town 小镇服务端。');
+    if (m.type === 'delta') {
+      if (!snapshot || snapshot.tick !== m.from) {
+        snapshot = player = personal = null;
+        stop();
+        for (const button of $('actions').children) button.disabled = true;
+        return notice('正在重新同步地图…');
+      }
+      snapshot.tick = m.tick;
+      snapshot.players = updated(snapshot.players,m.players);
+      snapshot.entities = updated(snapshot.entities,m.entities);
+      Object.assign(snapshot.game.state,m.game);
+      if (m.self) personal = m.self;
+    } else {
+      if (!['state','welcome'].includes(m.type)) return;
+      if (m.snapshot?.game?.id !== 'town' || !m.self) return leave('请连接 town 小镇服务端。');
+      if (actor && !snapshot) notice('地图已同步。');
+      snapshot = m.snapshot;
+      personal = m.self;
+    }
     if (m.type === 'welcome') {
       actor = m.playerId;
       memory.set(key,m.token);
@@ -268,17 +339,15 @@ $('login').onsubmit = event => {
       text('connect','离开小镇');
       $('me').hidden = false;
     }
-    snapshot = m.snapshot;
-    personal = m.self;
     player = snapshot.players.find(p => p.id === actor);
     if (!player) return leave('缺少自己的位置信息。');
-    render();
+    render(m.type !== 'delta' || !!(m.entities || m.players || m.self));
   };
 };
 
 function position(el,p) {
-  el.style.left = 50+(p.x-player.x)/6+'%';
-  el.style.top = 50+(p.y-player.y)/6+'%';
+  el.style.left = 50+(p.x-player.x)*50/halfWidth+'%';
+  el.style.top = 50+(p.y-player.y)*50/halfHeight+'%';
 }
 function make(tag,content,cls='') {
   const node = document.createElement(tag);
@@ -308,7 +377,10 @@ function tile(cell, focus) {
   const title = [land.id,place,residents,domestic,wild].filter(Boolean).join(' · ');
   if (el.title !== title) {
     el.title = title;
-    el.replaceChildren(make('b',place,'place'),make('span',residents,'tally'),make('span',domestic,'tally animals'),make('span',wild,'tally'));
+    el.replaceChildren(...[
+      place && make('b',place,'place'), residents && make('span',residents,'tally'),
+      domestic && make('span',domestic,'tally animals'), wild && make('span',wild,'tally')
+    ].filter(Boolean));
   }
 }
 function inspect(cell) {
@@ -335,7 +407,7 @@ function inspect(cell) {
   }
   $('members').replaceChildren(...list);
 }
-function render() {
+function render(redraw = true) {
   const state = snapshot.game.state;
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
   text('day','第 '+state.day+' 天');
@@ -352,9 +424,11 @@ function render() {
     b.disabled = !!pending || !personal.actions.includes(b.value);
     if (b.value === 'sleep') b.hidden = !personal.actions.includes('sleep');
   }
+  if (!redraw) return;
   const cells = new Map();
   for (const land of snapshot.entities) {
-    if (land.kind === 'habitat') cells.set(land.id,{land,people:[],stock:[]});
+    if (land.kind === 'habitat' && Math.abs(land.x-player.x) < halfWidth+50 &&
+        Math.abs(land.y-player.y) < halfHeight+50) cells.set(land.id,{land,people:[],stock:[]});
   }
   for (const e of snapshot.entities) {
     const cell = cells.get(e.cellId);
@@ -364,7 +438,8 @@ function render() {
     if (e.kind === 'house' || e.kind === 'granary') cell.site = e;
   }
   const selection = $('selection');
-  const choices = [...cells].map(([id,c]) => id+(c.site ? (c.site.kind === 'house' ? ' 民居' : ' 公仓') : ''));
+  const choices = [...cells].sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
+    .map(([id,c]) => id+(c.site ? (c.site.kind === 'house' ? ' 民居' : ' 公仓') : ''));
   if (optionsKey !== choices.join()) {
     const previous = selection.value;
     optionsKey = choices.join();
@@ -401,12 +476,12 @@ for (const [name,label] of Object.entries(actions)) {
   $('actions').append(b);
 }
 $('stop').onclick = stop;
-$('map').onclick = event => {
+map.onclick = event => {
   if (!player) return;
-  const rect = $('map').getBoundingClientRect();
+  const rect = map.getBoundingClientRect();
   const clamp = n => Math.max(0,Math.min(snapshot.game.state.size,n));
-  target = {x:clamp(player.x+600*((event.clientX-rect.left)/rect.width-.5)),
-    y:clamp(player.y+600*((event.clientY-rect.top)/rect.height-.5))};
+  target = {x:clamp(player.x+(event.clientX-rect.left-rect.width/2)/scale),
+    y:clamp(player.y+(event.clientY-rect.top-rect.height/2)/scale)};
   keys.clear();
   $('selection').value = '';
   $('goal').hidden = $('stop').hidden = false;

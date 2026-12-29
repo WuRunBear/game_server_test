@@ -5,7 +5,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 
-const RADIUS: f64 = 240.;
+// This bounds player snapshots only. Residents make decisions from their own senses.
+const TOWN_RADIUS: f64 = 720.;
 fn extend(base: &mut Value, extra: Value) {
     if let Value::Object(fields) = extra {
         base.as_object_mut().unwrap().extend(fields);
@@ -29,10 +30,10 @@ impl World {
             ));
         }
         let cols = self.cols;
-        let radius = if matches!(self.scene, Scene::Island(_)) {
-            160.
-        } else {
-            RADIUS
+        let radius = match &self.scene {
+            Scene::Island(_) => 160.,
+            Scene::Landscape(land) if land.town.is_some() => TOWN_RADIUS,
+            _ => 240.,
         };
         let nearby = |x: f64, y: f64| (x - observer.x).hypot(y - observer.y) <= radius;
         let range = |p| column(p - radius, cols)..=column(p + radius, cols);

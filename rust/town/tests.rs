@@ -59,7 +59,7 @@ fn living_town_is_not_fifty_player_sessions() {
     for e in entities {
         assert!(ids.insert(e["id"].as_str().unwrap()));
         let d = |k: &str| e[k].as_f64().unwrap() - 1600.;
-        assert!(d("x").hypot(d("y")) <= 240.);
+        assert!(d("x").hypot(d("y")) <= 720.);
         assert!(e.get("order").is_none());
     }
     assert!(!v.to_string().contains(&key));
@@ -76,6 +76,45 @@ fn living_town_is_not_fifty_player_sessions() {
     assert_eq!(again.act(&id, 1, "feed", "h528", None), "not_fodder");
     assert_eq!(again.act(&id, 2, "store", "h528", None), "ok");
     assert_eq!(settlement(&again).stores.granary, 20);
+}
+
+#[test]
+fn town_view_covers_the_district_but_keeps_a_local_boundary() {
+    let mut w = world();
+    let (id, _) = w.connect(None).unwrap();
+    let (other, _) = w.connect(None).unwrap();
+    let (snapshot, _) = w.project(&id).unwrap();
+    let entities = snapshot["entities"].as_array().unwrap();
+    for (kind, count) in [("house", 10), ("resident", 50), ("livestock", 60)] {
+        assert_eq!(entities.iter().filter(|e| e["kind"] == kind).count(), count);
+    }
+    for row in 13..19 {
+        for col in 11..21 {
+            let cell = format!("h{}", row * 32 + col);
+            assert!(entities.iter().any(|e| e["id"] == cell));
+        }
+    }
+    // Walk east to the exact boundary, then one more step. A distant house
+    // falls out of view, and another player cannot follow us beyond the radius.
+    for seq in 1..=145 {
+        assert!(w.movement(&other, seq, 1., 0., false));
+        w.step().unwrap();
+        if seq >= 144 {
+            let (v, _) = w.project(&id).unwrap();
+            assert_eq!(
+                v["players"].as_array().unwrap().len(),
+                if seq == 144 { 2 } else { 1 }
+            );
+        }
+    }
+    let (east, _) = w.project(&other).unwrap();
+    assert!(
+        east["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["id"] != "house-460" && e["id"] != "h460")
+    );
 }
 
 #[test]
