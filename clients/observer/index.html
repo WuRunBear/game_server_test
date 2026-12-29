@@ -759,6 +759,7 @@
   .town-chart-grid .chart-block { min-width: 0; }
   .town-chart-grid .chart-wrap { height: 190px; }
   .town-econ-cards { margin-top: 6px; }
+  .town-interior-cards { margin-top: 6px; }
   .econ-ok-text { color: #86efac; }
   .econ-warn-text { color: #fca5a5; }
   .econ-up { color: #fca5a5; font-weight: 600; }
@@ -837,7 +838,7 @@
     .header-actions { justify-content: flex-start; }
     .file-info { max-width: 100%; }
     #pop-table, #town-species, #town-evolution, #town-lifecycle, #town-society,
-    #town-needs, #town-forage, #ecology-list, #resource-list { max-width: 100%; overflow-x: auto; }
+    #town-interiors, #town-needs, #town-forage, #ecology-list, #resource-list { max-width: 100%; overflow-x: auto; }
   }
   @media (max-width: 760px), (pointer: coarse) {
     .btn, .btn-small, .btn-mini, .btn-icon, .btn-icon.btn-mini, .space-tab, .toggle-chip,
@@ -1043,6 +1044,10 @@
       <div class="sub-section hidden" id="town-economy-section">
         <h3 class="sub-title">城镇经济与货币 <span class="sub-hint">economy · 守恒 / 账户 / 钱包 / 物价 / 作物 / 流量</span></h3>
         <div id="town-economy"></div>
+      </div>
+      <div class="sub-section hidden" id="town-interiors-section">
+        <h3 class="sub-title">住房与室内 <span class="sub-hint">interiors · 等级 / 舒适 / 家具 / 公共建筑 / 室内流量</span></h3>
+        <div id="town-interiors"></div>
       </div>
       <div class="sub-section hidden" id="town-needs-section">
         <h3 class="sub-title">居民平均需求与情绪 <span class="sub-hint">needsAvg · emotionsAvg · temperament</span></h3>
@@ -1333,6 +1338,79 @@
         </div>
       </div>
     </div>
+    <div class="town-chart-section hidden" id="town-interiors-charts">
+      <div class="town-chart-section-head">
+        <h3 class="chart-title" id="town-interiors-charts-title">住房与室内（舒适 / 等级 / 家具 / 占用 / 流量）</h3>
+        <button id="town-interiors-toggle" class="btn btn-small" type="button" aria-expanded="true" aria-controls="town-interiors-body">收起</button>
+      </div>
+      <div id="town-interiors-body">
+        <div id="town-interiors-charts-wrap" class="town-chart-subgroup">
+          <div class="chart-subhead">室内质量、住房等级、家具与占用（interiors / TownStats）</div>
+          <div class="town-chart-grid">
+            <div class="chart-block" id="town-intQuality-block" data-town-cap="interiors">
+              <div class="chart-head">
+                <h3 class="chart-title">住宅与公共建筑质量（舒适 / 整洁 / 完好）</h3>
+                <div class="chart-legend-toggles" id="town-intQuality-legend" role="group" aria-label="室内质量数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-intQuality-wrap">
+                <canvas id="town-intQuality-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="住宅与公共建筑平均舒适度、整洁度与完好度折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-intQuality-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-intTiers-block" data-town-cap="interiors">
+              <div class="chart-head">
+                <h3 class="chart-title">平均住房等级（avgTier）</h3>
+                <div class="chart-legend-toggles" id="town-intTiers-legend" role="group" aria-label="平均住房等级数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-intTiers-wrap">
+                <canvas id="town-intTiers-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="平均住房等级折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-intTiers-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-intTierCounts-block" data-town-cap="interiors">
+              <div class="chart-head">
+                <h3 class="chart-title">住房等级分布（T1 / T2 / T3 户数）</h3>
+                <div class="chart-legend-toggles" id="town-intTierCounts-legend" role="group" aria-label="住房等级分布数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-intTierCounts-wrap">
+                <canvas id="town-intTierCounts-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="各等级住宅户数折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-intTierCounts-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-intFurniture-block" data-town-cap="interiors">
+              <div class="chart-head">
+                <h3 class="chart-title">家具（床 / 桌 / 装饰 / 总数）</h3>
+                <div class="chart-legend-toggles" id="town-intFurniture-legend" role="group" aria-label="家具数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-intFurniture-wrap">
+                <canvas id="town-intFurniture-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="家具总数与分类折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-intFurniture-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-intCounters-block" data-town-cap="interiorCounters">
+              <div class="chart-head">
+                <h3 class="chart-title">室内与住房累计流量（TownStats）</h3>
+                <div class="chart-legend-toggles" id="town-intCounters-legend" role="group" aria-label="室内与住房累计流量数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-intCounters-wrap">
+                <canvas id="town-intCounters-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="累计室内访问、住房升级、家具购入、清洁与维修折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-intCounters-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+            <div class="chart-block" id="town-intOccupancy-block" data-town-cap="interiors">
+              <div class="chart-head">
+                <h3 class="chart-title">室内占用与拥挤（住宅 / 公共场所 / 访客）</h3>
+                <div class="chart-legend-toggles" id="town-intOccupancy-legend" role="group" aria-label="室内占用与拥挤数据系列"></div>
+              </div>
+              <div class="chart-wrap" id="town-intOccupancy-wrap">
+                <canvas id="town-intOccupancy-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="室内居民、在家、公共场所、访客、已入住与拥挤住宅折线图" aria-describedby="chart-summary"></canvas>
+                <div id="town-intOccupancy-tooltip" class="chart-tip hidden" role="tooltip"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div id="chart-summary" class="sr-only"></div>
   </section>
 </div>
@@ -1584,12 +1662,24 @@
     mealsRelief: "救济餐食", cropsHarvested: "累计收获", goodsProduced: "累计生产",
     goodsConsumed: "累计消费", tradeImports: "累计进口", tradeExports: "累计出口"
   };
+  var TOWN_INTERIOR_STAT_KEYS = ["interiorVisits", "homeUpgrades", "furnitureBought", "homeCleanings", "homeRepairs"];
+  var TOWN_INTERIOR_STAT_ZH = {
+    interiorVisits: "室内访问", homeUpgrades: "住房升级", furnitureBought: "家具购入",
+    homeCleanings: "家庭清洁", homeRepairs: "家庭维修"
+  };
+  var TOWN_INTERIOR_SERVICE_KEYS = [
+    "tavernSeats", "tavernSeatCapacity", "clinicBeds", "clinicBedCapacity",
+    "schoolDesks", "schoolDeskCapacity", "shopCounters", "shopCounterCapacity"
+  ];
   var TOWN_SOCIETY_CHART_KEYS = ["life", "gen", "family", "memory", "memoryAvg", "relations", "relAvg", "skills"];
   var TOWN_ECONOMY_CHART_KEYS = [
     "econMoney", "econAccounts", "econWallets", "econPrices", "econGoodPrices",
     "econFood", "econCrops", "econFlows", "econGoods"
   ];
-  var TOWN_CHART_KEYS = TOWN_SOCIETY_CHART_KEYS.concat(TOWN_ECONOMY_CHART_KEYS);
+  var TOWN_INTERIOR_CHART_KEYS = [
+    "intQuality", "intTiers", "intTierCounts", "intFurniture", "intCounters", "intOccupancy"
+  ];
+  var TOWN_CHART_KEYS = TOWN_SOCIETY_CHART_KEYS.concat(TOWN_ECONOMY_CHART_KEYS, TOWN_INTERIOR_CHART_KEYS);
   var TOWN_CHART_DEFS = {
     life: [
       { id: "lifecyclePopulation", label: "总人口", color: "#fbbf24" },
@@ -1693,6 +1783,43 @@
       { id: "tradeImports", label: "累计进口", color: "#38bdf8" },
       { id: "tradeExports", label: "累计出口", color: "#f472b6" },
       { id: "purchases", label: "累计购买次数", color: "#cbd5e1", defaultOn: false }
+    ],
+    intQuality: [
+      { id: "intHomeComfort", label: "住宅舒适度", color: "#fbbf24" },
+      { id: "intHomeCleanliness", label: "住宅整洁度", color: "#38bdf8" },
+      { id: "intHomeCondition", label: "住宅完好度", color: "#4ade80" },
+      { id: "intPublicComfort", label: "公共舒适度", color: "#fda4af", defaultOn: false },
+      { id: "intPublicCleanliness", label: "公共整洁度", color: "#93c5fd", defaultOn: false },
+      { id: "intPublicCondition", label: "公共完好度", color: "#86efac", defaultOn: false }
+    ],
+    intTiers: [
+      { id: "intAvgTier", label: "平均住房等级", color: "#c084fc" }
+    ],
+    intTierCounts: [
+      { id: "intTier1", label: "T1 住宅", color: "#86efac" },
+      { id: "intTier2", label: "T2 住宅", color: "#fbbf24" },
+      { id: "intTier3", label: "T3 住宅", color: "#c084fc" }
+    ],
+    intFurniture: [
+      { id: "furnitureBeds", label: "床", color: "#fb923c" },
+      { id: "furnitureTables", label: "桌", color: "#38bdf8" },
+      { id: "furnitureDecor", label: "装饰", color: "#f472b6" },
+      { id: "furnitureTotal", label: "家具总数", color: "#e2e8f0", dashed: true }
+    ],
+    intCounters: [
+      { id: "interiorVisits", label: "室内访问", color: "#38bdf8" },
+      { id: "homeUpgrades", label: "住房升级", color: "#fbbf24" },
+      { id: "furnitureBought", label: "家具购入", color: "#fb923c" },
+      { id: "homeCleanings", label: "家庭清洁", color: "#4ade80" },
+      { id: "homeRepairs", label: "家庭维修", color: "#f472b6" }
+    ],
+    intOccupancy: [
+      { id: "residentsIndoor", label: "室内居民", color: "#fbbf24" },
+      { id: "residentsAtHome", label: "在家居民", color: "#4ade80" },
+      { id: "residentsInPublic", label: "公共建筑居民", color: "#38bdf8" },
+      { id: "visitorsIndoor", label: "室内访客", color: "#f472b6" },
+      { id: "occupiedHomes", label: "已入住住宅", color: "#a78bfa" },
+      { id: "overcrowdedHomes", label: "拥挤住宅", color: "#f87171" }
     ]
   };
 
@@ -1857,6 +1984,12 @@
     townEconomyToggle: byId("town-economy-toggle"),
     townEconomyBody: byId("town-economy-body"),
     townEconomyChartsWrap: byId("town-economy-charts-wrap"),
+    townInteriorsSection: byId("town-interiors-section"),
+    townInteriors: byId("town-interiors"),
+    townInteriorsCharts: byId("town-interiors-charts"),
+    townInteriorsToggle: byId("town-interiors-toggle"),
+    townInteriorsBody: byId("town-interiors-body"),
+    townInteriorsChartsWrap: byId("town-interiors-charts-wrap"),
     ecologySection: byId("ecology-section"),
     ecologyList: byId("ecology-list"),
     resourceSection: byId("resource-section"),
@@ -1923,12 +2056,15 @@
       life: null, gen: null, family: null, memory: null, memoryAvg: null,
       relations: null, relAvg: null, skills: null,
       econMoney: null, econAccounts: null, econWallets: null, econPrices: null,
-      econGoodPrices: null, econFood: null, econCrops: null, econFlows: null, econGoods: null
+      econGoodPrices: null, econFood: null, econCrops: null, econFlows: null, econGoods: null,
+      intQuality: null, intTiers: null, intTierCounts: null, intFurniture: null,
+      intCounters: null, intOccupancy: null
     },
     townSeries: {},
     residentHighlight: "all",
     townChartsCollapsed: false,
     economyChartsCollapsed: false,
+    interiorsChartsCollapsed: false,
     mapRenderList: [],
     playTimer: null,
     status: null,
@@ -1953,7 +2089,9 @@
     life: null, gen: null, family: null, memory: null, memoryAvg: null,
     relations: null, relAvg: null, skills: null,
     econMoney: null, econAccounts: null, econWallets: null, econPrices: null,
-    econGoodPrices: null, econFood: null, econCrops: null, econFlows: null, econGoods: null
+    econGoodPrices: null, econFood: null, econCrops: null, econFlows: null, econGoods: null,
+    intQuality: null, intTiers: null, intTierCounts: null, intFurniture: null,
+    intCounters: null, intOccupancy: null
   };
   var bandGeom = null;
   var sampleAnnounceTimer = null;
@@ -2701,6 +2839,91 @@
     };
   }
 
+  function normalizeTownInteriors(raw) {
+    if (!isPlainObject(raw)) return null;
+    function count(v) { return optInt(v); }
+    function avg(v, max) {
+      var n = finiteOrNull(v);
+      return n === null ? null : clamp(n, 0, max);
+    }
+    var buildings = count(raw.buildings);
+    var homes = count(raw.homes);
+    var publicBuildings = count(raw.publicBuildings);
+    var residentsIndoor = count(raw.residentsIndoor);
+    var visitorsIndoor = count(raw.visitorsIndoor);
+    var residentsAtHome = count(raw.residentsAtHome);
+    var residentsInPublic = count(raw.residentsInPublic);
+    var visitorsAtHome = count(raw.visitorsAtHome);
+    var visitorsInPublic = count(raw.visitorsInPublic);
+    var occupiedHomes = count(raw.occupiedHomes);
+    var overcrowdedHomes = count(raw.overcrowdedHomes);
+    var avgTier = avg(raw.avgTier, 3);
+    var avgHomeComfort = avg(raw.avgHomeComfort, 100);
+    var avgHomeCleanliness = avg(raw.avgHomeCleanliness, 100);
+    var avgHomeCondition = avg(raw.avgHomeCondition, 100);
+    var avgPublicComfort = avg(raw.avgPublicComfort, 100);
+    var avgPublicCleanliness = avg(raw.avgPublicCleanliness, 100);
+    var avgPublicCondition = avg(raw.avgPublicCondition, 100);
+    var tiersRaw = isPlainObject(raw.tiers) ? raw.tiers : {};
+    var tiers = {
+      "1": count(tiersRaw["1"]),
+      "2": count(tiersRaw["2"]),
+      "3": count(tiersRaw["3"])
+    };
+    var furnitureRaw = isPlainObject(raw.furniture) ? raw.furniture : {};
+    var furniture = {
+      beds: count(furnitureRaw.beds),
+      tables: count(furnitureRaw.tables),
+      decor: count(furnitureRaw.decor),
+      total: null
+    };
+    var furnitureSum = 0;
+    var furnitureAny = false;
+    [furniture.beds, furniture.tables, furniture.decor].forEach(function (v) {
+      if (v !== null) { furnitureSum += v; furnitureAny = true; }
+    });
+    var furnitureRawTotal = count(furnitureRaw.total);
+    furniture.total = furnitureRawTotal !== null ? furnitureRawTotal : (furnitureAny ? furnitureSum : null);
+    var serviceRaw = isPlainObject(raw.serviceUsage) ? raw.serviceUsage : {};
+    var serviceUsage = {};
+    var serviceAny = false;
+    TOWN_INTERIOR_SERVICE_KEYS.forEach(function (k) {
+      var v = count(serviceRaw[k]);
+      serviceUsage[k] = v;
+      if (v !== null) serviceAny = true;
+    });
+    var hasAny = [buildings, homes, publicBuildings, residentsIndoor, visitorsIndoor,
+      residentsAtHome, residentsInPublic, visitorsAtHome, visitorsInPublic,
+      occupiedHomes, overcrowdedHomes, avgTier, avgHomeComfort, avgHomeCleanliness,
+      avgHomeCondition, avgPublicComfort, avgPublicCleanliness, avgPublicCondition,
+      tiers["1"], tiers["2"], tiers["3"], furniture.beds, furniture.tables,
+      furniture.decor, furniture.total].some(function (v) { return v !== null; }) || serviceAny;
+    if (!hasAny) return null;
+    return {
+      buildings: buildings,
+      homes: homes,
+      publicBuildings: publicBuildings,
+      residentsIndoor: residentsIndoor,
+      visitorsIndoor: visitorsIndoor,
+      residentsAtHome: residentsAtHome,
+      residentsInPublic: residentsInPublic,
+      visitorsAtHome: visitorsAtHome,
+      visitorsInPublic: visitorsInPublic,
+      occupiedHomes: occupiedHomes,
+      overcrowdedHomes: overcrowdedHomes,
+      avgTier: avgTier,
+      tiers: tiers,
+      avgHomeComfort: avgHomeComfort,
+      avgHomeCleanliness: avgHomeCleanliness,
+      avgHomeCondition: avgHomeCondition,
+      avgPublicComfort: avgPublicComfort,
+      avgPublicCleanliness: avgPublicCleanliness,
+      avgPublicCondition: avgPublicCondition,
+      furniture: furniture,
+      serviceUsage: serviceAny ? serviceUsage : null
+    };
+  }
+
   function normalizeTownAnimalCounts(raw, counts) {
     var ac = isPlainObject(raw) ? raw : {};
     var wildBy = normalizeCountMap(ac.wildBySpecies);
@@ -2819,7 +3042,12 @@
       goodsProduced: optInt(st.goodsProduced),
       goodsConsumed: optInt(st.goodsConsumed),
       tradeImports: optInt(st.tradeImports),
-      tradeExports: optInt(st.tradeExports)
+      tradeExports: optInt(st.tradeExports),
+      interiorVisits: optInt(st.interiorVisits),
+      homeUpgrades: optInt(st.homeUpgrades),
+      furnitureBought: optInt(st.furnitureBought),
+      homeCleanings: optInt(st.homeCleanings),
+      homeRepairs: optInt(st.homeRepairs)
     };
   }
 
@@ -2904,6 +3132,7 @@
       residentLifecycle: normalizeTownResidentLifecycle(raw.residentLifecycle),
       society: normalizeTownSociety(raw.society),
       economy: normalizeTownEconomy(raw.economy),
+      interiors: normalizeTownInteriors(raw.interiors),
       residents: residents
     };
   }
@@ -3371,6 +3600,14 @@
       relAvgFamiliarity: [], relAvgTrust: [], relAvgAffection: [], relAvgConflict: [],
       friendshipsFormed: [], conflicts: [],
       skillAvgRole: [], skillAvgSocial: [], skillAvgLearning: [], skillMaxLevel: [], skillLevelUps: [],
+      interiorVisits: [], homeUpgrades: [], furnitureBought: [], homeCleanings: [], homeRepairs: [],
+      intAvgTier: [], intTier1: [], intTier2: [], intTier3: [],
+      intHomeComfort: [], intHomeCleanliness: [], intHomeCondition: [],
+      intPublicComfort: [], intPublicCleanliness: [], intPublicCondition: [],
+      furnitureBeds: [], furnitureTables: [], furnitureDecor: [], furnitureTotal: [],
+      intBuildings: [], intHomes: [], intPublicBuildings: [],
+      residentsIndoor: [], residentsAtHome: [], residentsInPublic: [], visitorsIndoor: [],
+      visitorsAtHome: [], visitorsInPublic: [], occupiedHomes: [], overcrowdedHomes: [],
       forageTotal: [], forageCapacity: [], forage: {},
       needs: {}, emotions: {}, temperament: {}
     };
@@ -3383,7 +3620,8 @@
       lifecycleStats: false, societyStats: false,
       residentLifecycle: false, residentSociety: false,
       economy: false, economyAccounts: false, economyWallets: false,
-      economyPrices: false, economyCrops: false, economyCounters: false
+      economyPrices: false, economyCrops: false, economyCounters: false,
+      interiors: false, interiorCounters: false
     };
     var biomeKeys = [];
     samples.forEach(function (s) {
@@ -3566,6 +3804,42 @@
         if (cv !== null) caps.economyCounters = true;
       });
 
+      // Interiors/housing series (null for legacy town traces without the fields).
+      var intr = s.interiors || null;
+      if (intr) caps.interiors = true;
+      var intrTiers = intr ? intr.tiers : null;
+      var intrFurn = intr ? intr.furniture : null;
+      town.intAvgTier.push(intr ? intr.avgTier : null);
+      town.intTier1.push(intrTiers ? intrTiers["1"] : null);
+      town.intTier2.push(intrTiers ? intrTiers["2"] : null);
+      town.intTier3.push(intrTiers ? intrTiers["3"] : null);
+      town.intHomeComfort.push(intr ? intr.avgHomeComfort : null);
+      town.intHomeCleanliness.push(intr ? intr.avgHomeCleanliness : null);
+      town.intHomeCondition.push(intr ? intr.avgHomeCondition : null);
+      town.intPublicComfort.push(intr ? intr.avgPublicComfort : null);
+      town.intPublicCleanliness.push(intr ? intr.avgPublicCleanliness : null);
+      town.intPublicCondition.push(intr ? intr.avgPublicCondition : null);
+      town.furnitureBeds.push(intrFurn ? intrFurn.beds : null);
+      town.furnitureTables.push(intrFurn ? intrFurn.tables : null);
+      town.furnitureDecor.push(intrFurn ? intrFurn.decor : null);
+      town.furnitureTotal.push(intrFurn ? intrFurn.total : null);
+      town.intBuildings.push(intr ? intr.buildings : null);
+      town.intHomes.push(intr ? intr.homes : null);
+      town.intPublicBuildings.push(intr ? intr.publicBuildings : null);
+      town.residentsIndoor.push(intr ? intr.residentsIndoor : null);
+      town.residentsAtHome.push(intr ? intr.residentsAtHome : null);
+      town.residentsInPublic.push(intr ? intr.residentsInPublic : null);
+      town.visitorsIndoor.push(intr ? intr.visitorsIndoor : null);
+      town.visitorsAtHome.push(intr ? intr.visitorsAtHome : null);
+      town.visitorsInPublic.push(intr ? intr.visitorsInPublic : null);
+      town.occupiedHomes.push(intr ? intr.occupiedHomes : null);
+      town.overcrowdedHomes.push(intr ? intr.overcrowdedHomes : null);
+      TOWN_INTERIOR_STAT_KEYS.forEach(function (k) {
+        var iv = townCounter(st, soc, k);
+        town[k].push(iv);
+        if (iv !== null) caps.interiorCounters = true;
+      });
+
       if (Array.isArray(s.residents)) {
         s.residents.forEach(function (r) {
           if (r.hasLifecycle) caps.residentLifecycle = true;
@@ -3660,12 +3934,14 @@
     return ["lifecycle", "society", "societyMemories", "societyRelationships", "societySkills",
       "lifecycleStats", "societyStats", "residentLifecycle", "residentSociety",
       "economy", "economyAccounts", "economyWallets", "economyPrices",
-      "economyCrops", "economyCounters"].map(function (k) {
+      "economyCrops", "economyCounters", "interiors", "interiorCounters"].map(function (k) {
       return caps[k] ? "1" : "0";
     }).join("");
   }
   function isTownChartKey(key) { return TOWN_CHART_KEYS.indexOf(key) !== -1; }
+  function isTownSocietyChartKey(key) { return TOWN_SOCIETY_CHART_KEYS.indexOf(key) !== -1; }
   function isTownEconomyChartKey(key) { return TOWN_ECONOMY_CHART_KEYS.indexOf(key) !== -1; }
+  function isTownInteriorChartKey(key) { return TOWN_INTERIOR_CHART_KEYS.indexOf(key) !== -1; }
   function townChartCapKey(chartKey) {
     if (chartKey === "life" || chartKey === "gen" || chartKey === "family") return "lifecycle";
     if (chartKey === "memory" || chartKey === "memoryAvg") return "societyMemories";
@@ -3677,6 +3953,9 @@
     if (chartKey === "econPrices" || chartKey === "econGoodPrices") return "economyPrices";
     if (chartKey === "econCrops") return "economyCrops";
     if (chartKey === "econFlows" || chartKey === "econGoods") return "economyCounters";
+    if (chartKey === "intQuality" || chartKey === "intTiers" || chartKey === "intTierCounts" ||
+        chartKey === "intFurniture" || chartKey === "intOccupancy") return "interiors";
+    if (chartKey === "intCounters") return "interiorCounters";
     return null;
   }
   function townChartCapAvailable(chartKey, caps) {
@@ -3739,6 +4018,7 @@
     state.residentHighlight = "all";
     state.townChartsCollapsed = false;
     state.economyChartsCollapsed = false;
+    state.interiorsChartsCollapsed = false;
     state.filters = trace.mode === "town"
       ? { residents: true, buildings: true, pois: true, regions: true }
       : { players: true, animals: true, resources: true, structures: true, other: true };
@@ -3907,6 +4187,7 @@
     state.residentHighlight = "all";
     state.townChartsCollapsed = false;
     state.economyChartsCollapsed = false;
+    state.interiorsChartsCollapsed = false;
     chartGeom.eco = null;
     chartGeom.needs = null;
     chartGeom.emotions = null;
@@ -4325,6 +4606,10 @@
         var econBadge = sample.economy.conserved === true ? " ✓" : (sample.economy.conserved === false ? " ⚠" : "");
         chips.push(el("span", "mini-badge", "货币 " + fmtValue(sample.economy.moneySupply) + econBadge +
           " · 物价指数 " + fmtValue(sample.economy.priceIndex)));
+      }
+      if (sample.interiors) {
+        chips.push(el("span", "mini-badge", "住房 " + fmtValue(sample.interiors.homes) + " 户 · 均级 " +
+          fmtValue(sample.interiors.avgTier) + " · 舒适 " + fmtValue(sample.interiors.avgHomeComfort)));
       }
     } else {
       var seasonChip = el("span", "mini-badge season-" + sample.season, "季节：" + seasonLabel(sample.season));
@@ -4886,6 +5171,7 @@
   // =====================================================================
   function applyModeUi() {
     var town = isTownTrace();
+    if (dom.townInteriorsSection && !town) dom.townInteriorsSection.classList.add("hidden");
     if (dom.brandSub) dom.brandSub.textContent = town ? "Town · 小镇演化轨迹回放与观察" : "Survival Island · 演化轨迹回放与观察";
     if (dom.mapTitle) dom.mapTitle.textContent = town ? "小镇地图" : "区域地图";
     if (dom.mapHint) dom.mapHint.textContent = town ? "滚轮缩放 · 拖拽平移 · 悬停查看居民（动物为聚合统计）" : "滚轮缩放 · 拖拽平移 · 悬停查看实体";
@@ -4981,6 +5267,8 @@
     if (dom.townSocietySection) dom.townSocietySection.classList.toggle("hidden", !hasSociety);
     var hasEconomy = !!(town && caps && caps.economy);
     if (dom.townEconomySection) dom.townEconomySection.classList.toggle("hidden", !hasEconomy);
+    var hasInteriors = !!(town && caps && caps.interiors);
+    if (dom.townInteriorsSection) dom.townInteriorsSection.classList.toggle("hidden", !hasInteriors);
     var hasLifecycleCharts = !!(town && caps && caps.lifecycle);
     var hasSocietyCharts = !!(town && caps && (caps.societyMemories || caps.societyRelationships || caps.societySkills));
     if (dom.townLifecycleChartsWrap) dom.townLifecycleChartsWrap.classList.toggle("hidden", !hasLifecycleCharts);
@@ -4990,7 +5278,9 @@
     var hasEconomyCharts = !!(town && caps && (caps.economy || caps.economyAccounts || caps.economyWallets ||
       caps.economyPrices || caps.economyCrops || caps.economyCounters));
     if (dom.townEconomyCharts) dom.townEconomyCharts.classList.toggle("hidden", !hasEconomyCharts);
-    [dom.townSocietyCharts, dom.townEconomyCharts].forEach(function (container) {
+    var hasInteriorCharts = !!(town && caps && caps.interiors);
+    if (dom.townInteriorsCharts) dom.townInteriorsCharts.classList.toggle("hidden", !hasInteriorCharts);
+    [dom.townSocietyCharts, dom.townEconomyCharts, dom.townInteriorsCharts].forEach(function (container) {
       if (!container) return;
       var blocks = container.querySelectorAll("[data-town-cap]");
       for (var i = 0; i < blocks.length; i += 1) {
@@ -5001,6 +5291,7 @@
     });
     syncTownChartsCollapseUi();
     syncEconomyChartsCollapseUi();
+    syncInteriorsChartsCollapseUi();
   }
 
   function syncTownChartsCollapseUi() {
@@ -5020,6 +5311,16 @@
       dom.townEconomyToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
       dom.townEconomyToggle.textContent = collapsed ? "展开" : "收起";
       dom.townEconomyToggle.setAttribute("aria-label", collapsed ? "展开城镇经济图表" : "收起城镇经济图表");
+    }
+  }
+
+  function syncInteriorsChartsCollapseUi() {
+    var collapsed = !!state.interiorsChartsCollapsed;
+    if (dom.townInteriorsBody) dom.townInteriorsBody.classList.toggle("hidden", collapsed);
+    if (dom.townInteriorsToggle) {
+      dom.townInteriorsToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      dom.townInteriorsToggle.textContent = collapsed ? "展开" : "收起";
+      dom.townInteriorsToggle.setAttribute("aria-label", collapsed ? "展开住房与室内图表" : "收起住房与室内图表");
     }
   }
 
@@ -5044,6 +5345,21 @@
     if (!state.trace || !isTownTrace()) return;
     if (state.economyChartsCollapsed) {
       TOWN_ECONOMY_CHART_KEYS.forEach(function (key) {
+        state.chartHover[key] = null;
+        var parts = dom.townCharts[key];
+        if (parts) hideTipEl(parts.tip);
+      });
+    } else {
+      renderCanvases();
+    }
+  }
+
+  function setInteriorsChartsCollapsed(collapsed) {
+    state.interiorsChartsCollapsed = !!collapsed;
+    syncInteriorsChartsCollapseUi();
+    if (!state.trace || !isTownTrace()) return;
+    if (state.interiorsChartsCollapsed) {
+      TOWN_INTERIOR_CHART_KEYS.forEach(function (key) {
         state.chartHover[key] = null;
         var parts = dom.townCharts[key];
         if (parts) hideTipEl(parts.tip);
@@ -5369,6 +5685,14 @@
         if (mapEco.wallets) {
           parts.push("钱包均值 " + fmtValue(mapEco.wallets.avg) + "、零钱包 " + fmtValue(mapEco.wallets.zero) + " 人；");
         }
+      }
+      var mapIntr = sample.interiors;
+      if (mapIntr) {
+        parts.push("住房与室内：住宅 " + fmtValue(mapIntr.homes) + " 户（均级 " + fmtValue(mapIntr.avgTier) +
+          "），室内居民 " + fmtValue(mapIntr.residentsIndoor) + " 人、访客 " + fmtValue(mapIntr.visitorsIndoor) +
+          " 人，平均舒适度 " + fmtValue(mapIntr.avgHomeComfort) + "、整洁度 " + fmtValue(mapIntr.avgHomeCleanliness) +
+          "、完好度 " + fmtValue(mapIntr.avgHomeCondition) + "，公共建筑 " + fmtValue(mapIntr.publicBuildings) +
+          " 处；拥挤住宅 " + fmtValue(mapIntr.overcrowdedHomes) + " 户；");
       }
       parts.push("动物仅有聚合统计。");
     } else {
@@ -6028,6 +6352,27 @@
         });
       }
     }
+    var interiorSummary = sample.interiors || null;
+    if (interiorSummary) {
+      cards.push({
+        k: "住房（均级 / 舒适 / 整洁）",
+        v: fmtValue(interiorSummary.avgTier) + " / " + fmtValue(interiorSummary.avgHomeComfort) +
+          " / " + fmtValue(interiorSummary.avgHomeCleanliness),
+        cls: "small"
+      });
+      cards.push({
+        k: "家具（总） / 公共建筑",
+        v: fmtValue(interiorSummary.furniture.total) + " / " + fmtValue(interiorSummary.publicBuildings),
+        cls: "small"
+      });
+      if (interiorSummary.overcrowdedHomes !== null && interiorSummary.overcrowdedHomes > 0) {
+        cards.push({
+          k: "拥挤住宅",
+          v: "⚠ " + fmtValue(interiorSummary.overcrowdedHomes) + " 户",
+          cls: "small econ-warn-text"
+        });
+      }
+    }
     dom.statCards.replaceChildren.apply(dom.statCards, cards.map(function (c) {
       var card = el("div", "stat-card");
       card.append(el("div", "stat-k", c.k), el("div", "stat-v " + c.cls, c.v));
@@ -6239,6 +6584,10 @@
     if (dom.townEconomy) {
       if (townCaps() && townCaps().economy) renderTownEconomy(sample);
       else clear(dom.townEconomy);
+    }
+    if (dom.townInteriors) {
+      if (townCaps() && townCaps().interiors) renderTownInteriors(sample);
+      else clear(dom.townInteriors);
     }
   }
 
@@ -6487,6 +6836,167 @@
     var chip = el("span", "count-chip");
     chip.append(document.createTextNode(text + " "), el("b", "", value));
     return chip;
+  }
+
+  function renderTownInteriors(sample) {
+    if (!dom.townInteriors) return;
+    clear(dom.townInteriors);
+    var intr = sample ? sample.interiors : null;
+    if (!intr) {
+      dom.townInteriors.append(el("div", "placeholder", "当前采样无住房与室内数据（旧格式轨迹）"));
+      return;
+    }
+    var st = sample.stats || {};
+    var soc = sample.society || null;
+    function show(v) { return v === null || v === undefined ? "—" : fmtValue(v); }
+    function interiorCard(k, v, cls) {
+      var card = el("div", "stat-card");
+      card.append(el("div", "stat-k", k), el("div", "stat-v " + (cls || "small"), v));
+      return card;
+    }
+    var tiers = intr.tiers || {};
+    var furn = intr.furniture || {};
+    var cards = el("div", "stat-cards town-interior-cards");
+    cards.append(
+      interiorCard("建筑（住宅 / 公共）", show(intr.buildings) + "（" + show(intr.homes) + " / " + show(intr.publicBuildings) + "）"),
+      interiorCard("平均住房等级", show(intr.avgTier)),
+      interiorCard("住房等级（T1 / T2 / T3）", show(tiers["1"]) + " / " + show(tiers["2"]) + " / " + show(tiers["3"])),
+      interiorCard("住宅平均舒适度", show(intr.avgHomeComfort)),
+      interiorCard("住宅平均整洁度", show(intr.avgHomeCleanliness)),
+      interiorCard("住宅平均完好度", show(intr.avgHomeCondition)),
+      interiorCard("公共建筑（数量 / 均舒适）", show(intr.publicBuildings) + " / " + show(intr.avgPublicComfort)),
+      interiorCard("家具（床 / 桌 / 装饰 / 总）", show(furn.beds) + " / " + show(furn.tables) + " / " + show(furn.decor) + " / " + show(furn.total)),
+      interiorCard("室内居民 / 访客", show(intr.residentsIndoor) + " / " + show(intr.visitorsIndoor)),
+      interiorCard("已入住 / 拥挤住宅", show(intr.occupiedHomes) + " / " + show(intr.overcrowdedHomes)),
+      interiorCard("累计室内访问", show(townCounter(st, soc, "interiorVisits"))),
+      interiorCard("住房升级 / 家具购入", show(townCounter(st, soc, "homeUpgrades")) + " / " + show(townCounter(st, soc, "furnitureBought"))),
+      interiorCard("家庭清洁 / 维修", show(townCounter(st, soc, "homeCleanings")) + " / " + show(townCounter(st, soc, "homeRepairs")))
+    );
+    dom.townInteriors.append(cards);
+
+    var warnBits = [];
+    if (intr.overcrowdedHomes !== null && intr.overcrowdedHomes > 0) {
+      warnBits.push("拥挤住宅 " + fmtValue(intr.overcrowdedHomes) + " 户（居民人数超过当前住房等级容量）");
+    }
+    if (intr.avgHomeCleanliness !== null && intr.avgHomeCleanliness < 60) {
+      warnBits.push("住宅平均整洁度偏低（" + fmtValue(intr.avgHomeCleanliness) + " / 100）");
+    }
+    if (intr.avgPublicCleanliness !== null && intr.avgPublicCleanliness < 60) {
+      warnBits.push("公共建筑平均整洁度偏低（" + fmtValue(intr.avgPublicCleanliness) + " / 100）");
+    }
+    if (warnBits.length > 0) {
+      var warnNote = el("div", "town-alert", "⚠ " + warnBits.join("；") + "。");
+      warnNote.setAttribute("role", "note");
+      dom.townInteriors.append(warnNote);
+    } else {
+      var okBits = [];
+      if (intr.overcrowdedHomes === 0) okBits.push("无拥挤住宅");
+      if (intr.avgHomeCleanliness !== null) okBits.push("住宅整洁度 " + fmtValue(intr.avgHomeCleanliness));
+      if (intr.avgPublicCleanliness !== null) okBits.push("公共整洁度 " + fmtValue(intr.avgPublicCleanliness));
+      var okNote = el("div", "town-ok", "✓ 住房状态正常" +
+        (okBits.length > 0 ? "：" + okBits.join(" · ") : "（未触发拥挤或低整洁度预警）") + "。");
+      okNote.setAttribute("role", "note");
+      dom.townInteriors.append(okNote);
+    }
+
+    function meterCell(label, value, color) {
+      var cell = el("div");
+      var lab = el("div", "town-meter-label");
+      lab.append(el("span", "", label), el("b", "", show(value)));
+      var bar = el("div", "res-bar");
+      var fill = el("div", "res-bar-fill" + (value !== null && value < 35 ? " bad" : (value !== null && value < 60 ? " warn" : "")));
+      fill.style.width = (value === null ? 0 : Math.round(clamp(value, 0, 100))) + "%";
+      fill.style.background = color;
+      bar.append(fill);
+      cell.append(lab, bar);
+      return cell;
+    }
+    dom.townInteriors.append(el("div", "town-subhead", "室内质量（0..100 · 住宅 / 公共建筑）"));
+    var qualityGrid = el("div", "town-meter-grid");
+    qualityGrid.append(
+      meterCell("住宅舒适度", intr.avgHomeComfort, "#fbbf24"),
+      meterCell("公共舒适度", intr.avgPublicComfort, "#fda4af"),
+      meterCell("住宅整洁度", intr.avgHomeCleanliness, "#38bdf8"),
+      meterCell("公共整洁度", intr.avgPublicCleanliness, "#93c5fd"),
+      meterCell("住宅完好度", intr.avgHomeCondition, "#4ade80"),
+      meterCell("公共完好度", intr.avgPublicCondition, "#86efac")
+    );
+    dom.townInteriors.append(qualityGrid);
+
+    dom.townInteriors.append(el("div", "town-subhead", "住房等级分布 · 平均 " + show(intr.avgTier)));
+    ["1", "2", "3"].forEach(function (t) {
+      var count = tiers[t];
+      var pct = count !== null && intr.homes !== null && intr.homes > 0 ? count / intr.homes : null;
+      var row = el("div", "res-row");
+      row.append(el("div", "res-name", "T" + t + " 住宅"));
+      var bar = el("div", "res-bar");
+      var fill = el("div", "res-bar-fill");
+      fill.style.width = (pct === null ? 0 : Math.round(clamp(pct, 0, 1) * 100)) + "%";
+      fill.style.background = t === "1" ? "#86efac" : (t === "2" ? "#fbbf24" : "#c084fc");
+      bar.append(fill);
+      row.append(bar, el("div", "res-val", show(count) + (pct === null ? "" : " · " + Math.round(pct * 100) + "%")));
+      row.title = "T" + t + " 住宅 " + show(count) + (pct === null ? "" : "（占 " + Math.round(pct * 100) + "%）");
+      dom.townInteriors.append(row);
+    });
+
+    dom.townInteriors.append(el("div", "town-subhead", "家具统计（furniture）"));
+    var furnLine = el("div", "town-chip-line");
+    furnLine.append(
+      townChip("床", show(furn.beds)),
+      townChip("桌", show(furn.tables)),
+      townChip("装饰", show(furn.decor)),
+      townChip("家具总数", show(furn.total))
+    );
+    dom.townInteriors.append(furnLine);
+
+    dom.townInteriors.append(el("div", "town-subhead", "室内占用（当前采样）"));
+    var occLine = el("div", "town-chip-line");
+    occLine.append(
+      townChip("室内居民", show(intr.residentsIndoor)),
+      townChip("在家", show(intr.residentsAtHome)),
+      townChip("公共场所", show(intr.residentsInPublic)),
+      townChip("室内访客", show(intr.visitorsIndoor)),
+      townChip("访客在家", show(intr.visitorsAtHome)),
+      townChip("访客在公共", show(intr.visitorsInPublic)),
+      townChip("已入住住宅", show(intr.occupiedHomes)),
+      townChip("拥挤住宅", show(intr.overcrowdedHomes))
+    );
+    dom.townInteriors.append(occLine);
+
+    if (intr.serviceUsage) {
+      var svc = intr.serviceUsage;
+      dom.townInteriors.append(el("div", "town-subhead", "公共建筑服务占用（serviceUsage）"));
+      function serviceRow(label, used, cap) {
+        var pct = used !== null && cap !== null && cap > 0 ? clamp(used / cap, 0, 1) : null;
+        var row = el("div", "res-row");
+        row.append(el("div", "res-name", label));
+        var bar = el("div", "res-bar");
+        var fill = el("div", "res-bar-fill" + (pct !== null && pct > 0.85 ? " warn" : ""));
+        fill.style.width = (pct === null ? 0 : Math.round(pct * 100)) + "%";
+        bar.append(fill);
+        row.append(bar, el("div", "res-val", show(used) + " / " + show(cap) + (pct === null ? "" : " · " + Math.round(pct * 100) + "%")));
+        row.title = label + " · 使用 " + show(used) + " / 容量 " + show(cap);
+        dom.townInteriors.append(row);
+      }
+      serviceRow("酒馆座位", svc.tavernSeats, svc.tavernSeatCapacity);
+      serviceRow("诊所床位", svc.clinicBeds, svc.clinicBedCapacity);
+      serviceRow("学校课桌", svc.schoolDesks, svc.schoolDeskCapacity);
+      serviceRow("商店柜台", svc.shopCounters, svc.shopCounterCapacity);
+    } else {
+      dom.townInteriors.append(el("div", "town-note", "当前采样无公共建筑服务占用数据。"));
+    }
+
+    dom.townInteriors.append(el("div", "town-subhead", "住房与室内累计流量（TownStats）"));
+    var counterLine = el("div", "town-chip-line");
+    var counterCount = 0;
+    TOWN_INTERIOR_STAT_KEYS.forEach(function (k) {
+      var v = townCounter(st, soc, k);
+      if (v === null) return;
+      counterCount += 1;
+      counterLine.append(townChip(TOWN_INTERIOR_STAT_ZH[k] || k, fmtValue(v)));
+    });
+    if (counterCount === 0) counterLine.append(el("span", "placeholder", "当前采样无室内累计流量计数"));
+    dom.townInteriors.append(counterLine);
   }
 
   function renderTownLifecycle(sample) {
@@ -7047,7 +7557,8 @@
         chartGeom[chartKey] = null;
         return;
       }
-      var chartBody = isTownEconomyChartKey(chartKey) ? dom.townEconomyBody : dom.townSocietyBody;
+      var chartBody = isTownEconomyChartKey(chartKey) ? dom.townEconomyBody
+        : (isTownInteriorChartKey(chartKey) ? dom.townInteriorsBody : dom.townSocietyBody);
       if (chartBody && chartBody.classList.contains("hidden")) {
         chartGeom[chartKey] = null;
         return;
@@ -7520,6 +8031,14 @@
           addChart("econGoods", "生产与贸易", 6);
         }
       }
+      if (caps && caps.interiors) {
+        addChart("intQuality", "住宅室内质量", 3);
+        addChart("intTiers", "平均住房等级", 1);
+        addChart("intTierCounts", "住房等级分布", 3);
+        addChart("intFurniture", "家具", 4);
+        addChart("intOccupancy", "室内占用", 6);
+      }
+      if (caps && caps.interiorCounters) addChart("intCounters", "住房与室内累计", 5);
     }
     var text = parts.join("；") + "。";
     if (dom.chartSummary.textContent !== text) dom.chartSummary.textContent = text;
@@ -7754,6 +8273,11 @@
         setEconomyChartsCollapsed(!state.economyChartsCollapsed);
       });
     }
+    if (dom.townInteriorsToggle) {
+      dom.townInteriorsToggle.addEventListener("click", function () {
+        setInteriorsChartsCollapsed(!state.interiorsChartsCollapsed);
+      });
+    }
     function handleTownChartLegendClick(ev) {
       var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-town-chart]") : null;
       if (!btn || !state.trace) return;
@@ -7776,6 +8300,7 @@
     }
     if (dom.townSocietyCharts) dom.townSocietyCharts.addEventListener("click", handleTownChartLegendClick);
     if (dom.townEconomyCharts) dom.townEconomyCharts.addEventListener("click", handleTownChartLegendClick);
+    if (dom.townInteriorsCharts) dom.townInteriorsCharts.addEventListener("click", handleTownChartLegendClick);
     dom.resToggles.addEventListener("click", function (ev) {
       var target = ev.target;
       var btn = target && target.closest ? target.closest("button[data-series]") : null;

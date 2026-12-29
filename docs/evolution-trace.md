@@ -349,11 +349,13 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
    `emotionsAvg` (5 emotions), `stats` (the full `TownStats`: residents,
    wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths,
    starvationDeaths, oldAgeDeaths, maxGeneration, plus the additive resident /
-   society counters listed below and the 15 economy counters), `forage`
+   society counters listed below, the 15 economy counters and the 5
+   interiors/housing counters), `forage`
    (`totalBiomass`, `totalCapacity`, `pools` per 9 biomes `{biomass,capacity}`),
    `residentTemperamentAvg` (5 loci 0..1), `msPerTick`, `entityTotal`,
    `residentLifecycle`, `society`, `economy` (money/accounts/wallets/prices/
-   stocks/food/crops summary, additive optional), and `residents` — a compact
+   stocks/food/crops summary, additive optional), `interiors`
+   (interiors/housing aggregate summary, additive optional), and `residents` — a compact
    array of the residents (initial count plus births, id-keyed): `{id,name,
    role,ageGroup,sex,ageDays,generation,spouseId,childrenCount,activity,goal,
    brain,placeId,indoor,needs,emotions,memoryCount,relationshipCount,
@@ -413,6 +415,30 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
      `cropsHarvested`, `goodsProduced`, `goodsConsumed`, `tradeImports`,
      `tradeExports`. Older recordings without economy fields remain valid and
      load in the observer with economy UI hidden.
+   - `interiors` (additive optional snapshot built by `buildInteriorSummary` in
+     `scripts/town-sim.ts`): `{buildings, homes, publicBuildings,
+     residentsIndoor, visitorsIndoor, residentsAtHome, residentsInPublic,
+     visitorsAtHome, visitorsInPublic, occupiedHomes, overcrowdedHomes,
+     avgTier, tiers:{"1","2","3"}, avgHomeComfort, avgHomeCleanliness,
+     avgHomeCondition, avgPublicComfort, avgPublicCleanliness,
+     avgPublicCondition, furniture:{beds,tables,decor}, serviceUsage:
+     {tavernSeats,tavernSeatCapacity,clinicBeds,clinicBedCapacity,
+     schoolDesks,schoolDeskCapacity,shopCounters,shopCounterCapacity}}`.
+     `buildings` = `homes` + `publicBuildings` (33 buildings, 18 homes and 15
+     public buildings in the default town); `tiers` counts homes by tier 1..3
+     and `avgTier` is the mean home tier; `avgHome*` averages are over homes
+     while `avgPublic*` are over public buildings (0..100); `furniture` sums
+     owned beds / tables / decor across homes; `occupiedHomes` /
+     `overcrowdedHomes` count homes with residents and homes above their tier
+     capacity; `serviceUsage` reports occupied vs capacity seats / beds /
+     desks / counters for tavern / clinic / school / shop.
+   - `stats` adds the 5 cumulative interiors/housing counters:
+     `interiorVisits` (successful visitor interior enter commands),
+     `homeUpgrades` (completed home tier upgrades), `furnitureBought`
+     (furniture/decor items purchased for homes), `homeCleanings` (household
+     cleaning actions) and `homeRepairs` (household-funded repairs). Older
+     recordings without interiors fields remain valid and load in the observer
+     with interiors UI hidden.
 
 **Town trace data limitations**
 
@@ -446,6 +472,13 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   or base prices), so the observer carries the 14-good Chinese names and base
   prices as a built-in fallback matching `games/town/content.ts` and appends
   any unknown good ids present in `economy.prices`/`stocks` by id.
+- Interiors/housing data is **summary only**: the trace has aggregate home /
+  public-building quality averages, tier counts, furniture totals, service
+  occupancy and indoor counts, not per-building dumps, per-room layouts,
+  per-resident home ids/comfort fields or an interior event log. Town resident
+  samples carry no home fields (only `indoor` and `placeId`), so the observer
+  never invents per-resident home tier/comfort for map tooltips and charts
+  only what `interiors` / `stats` provide.
 - `days` in `meta` is the planned run length; samples are at tick 0, every
   `sampleEveryTicks`, and the final tick if not already sampled. The town lab
   writes synchronously line-by-line, so the observer's live-follow mode works
@@ -574,13 +607,50 @@ accordingly while keeping the same playback/live controls:
      Live-followed town traces that start legacy and later append economy
      samples reveal the economy panel, charts, legends and cards when the first
      economy sample arrives (same caps-change path as lifecycle/society).
+   - **Town interiors/housing (only when `sample.interiors` exists):** a new
+     `#town-interiors-section` panel (`#town-interiors`) renders cards for
+     buildings (homes / public), average home tier, tier distribution
+     (T1/T2/T3), average home comfort / cleanliness / condition, public
+     building count with average public comfort, furniture totals (beds /
+     tables / decor / total), indoor residents / visitors, occupied /
+     overcrowded homes, and the 5 cumulative counters (`interiorVisits`,
+     `homeUpgrades`, `furnitureBought`, `homeCleanings`, `homeRepairs`). A
+     status note warns on overcrowded homes or average cleanliness below 60
+     and otherwise confirms normal housing status; the panel also shows home
+     vs public quality meters, tier bars, furniture and occupancy chips, and
+     `serviceUsage` bars (tavern seats, clinic beds, school desks, shop
+     counters vs capacity). A third collapsible **住房与室内** chart section
+     (`#town-interiors-charts`, 收起/展开 button with `aria-expanded` /
+     `aria-controls`, collapsed state independent of the other two sections)
+     adds 6 charts in the same 2-column responsive grid: `intQuality` (home
+     comfort / cleanliness / condition; public averages as optional toggles),
+     `intTiers` (`avgTier`), `intTierCounts` (T1/T2/T3 counts), `intFurniture`
+     (beds / tables / decor / dashed total), `intCounters`
+     (interiorVisits / homeUpgrades / furnitureBought / homeCleanings /
+     homeRepairs, shown when the counters exist) and `intOccupancy` (indoor
+     residents, at-home, in-public, indoor visitors, occupied homes,
+     overcrowded homes). Every chart shares the timeline selection line, hover
+     crosshair/tooltip, click-to-select sample, focus/arrow-key stepping,
+     accessible summaries and legend toggle buttons (`aria-pressed`). Toolbar
+     chips, map summary and the screen-reader chart summary include housing
+     metrics. Legacy town traces without `interiors` (and survival traces)
+     hide the interiors panel, charts, legends and toolbar chip entirely;
+     partially missing interior fields render `—`/placeholder text instead of
+     inventing values, and live-followed town traces that start legacy and
+     later append `interiors` samples reveal the panel, charts, legends and
+     cards when the first interior sample arrives (same caps-change path as
+     lifecycle / society / economy). Map tooltips do not add per-resident home
+     comfort/tier because town resident samples carry no home fields.
+     `docs/screenshots/town-observer-interiors.png` shows the six interiors
+     charts for a 5-day town trace at sample #100.
 5. Entity ids are stable across samples in Survival traces, so entities can be
    joined from sample to sample; destroyed entities simply disappear and newly
    spawned ones appear with new ids. Town residents are joined by `id` across
    samples (initial roster plus births; dead residents drop out) and markers are
    drawn from each sample's `residents` array. Live-followed town traces that
-   start with legacy lines and later append lifecycle/society fields reveal the
-   new panels, charts, cards and highlight selector when the new fields arrive.
+   start with legacy lines and later append lifecycle/society/economy/interiors
+   fields reveal the new panels, charts, cards, legends and highlight selector
+   when the new fields arrive.
    Unknown optional fields should be ignored for forward compatibility.
 
 Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is
