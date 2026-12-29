@@ -51,10 +51,28 @@
  *                            /status, /admin/save, /admin/save-all, /admin/kick,
  *                            /worlds/<id>/status, /worlds/<id>/admin/save and
  *                            /worlds/<id>/admin/kick.
+ *   TRACE_RECORD_PATH        optional JSONL evolution trace output path for a
+ *                            running survival world (unset/empty disables). In
+ *                            single-world mode this is the exact file path; in
+ *                            multi-world mode it is a directory receiving one
+ *                            <worldId>.jsonl per survival world (demo worlds are
+ *                            skipped). Setting it without any survival world (or
+ *                            with GAME=demo in single-world mode) fails startup.
+ *                            Only survival game worlds are supported. The file is
+ *                            truncated on server start and written synchronously
+ *                            line-by-line; write errors are logged and disable
+ *                            recording without crashing the server.
+ *   TRACE_SAMPLE_EVERY       positive integer ticks between trace samples (default
+ *                            120; validated at startup).
  */
 import { join } from "node:path";
 import { demoGame } from "../games/demo/index.js";
-import { survivalGame } from "../games/survival/index.js";
+import {
+  LiveTraceRecorder,
+  parseTraceRecordPath,
+  parseTraceSampleEvery,
+  survivalGame,
+} from "../games/survival/index.js";
 import { createLogger, type Logger } from "./core/logger.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
@@ -270,6 +288,13 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const accountsFile =
     rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
   const offline = parseOfflineConfig();
+  const tracePath = parseTraceRecordPath(process.env.TRACE_RECORD_PATH);
+  const traceSampleEvery = parseTraceSampleEvery(process.env.TRACE_SAMPLE_EVERY);
+  if (tracePath !== undefined && gameName !== "survival") {
+    throw new Error(
+      `TRACE_RECORD_PATH is only supported for the survival game (GAME=${gameName})`,
+    );
+  }
   if (accountsFile !== undefined && authToken !== undefined) {
     log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
   }
@@ -298,6 +323,38 @@ async function runSingleWorld(log: Logger): Promise<void> {
     offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
     logger: createLogger("world-host"),
   });
+  let traceRecorder: LiveTraceRecorder | undefined;
+  if (tracePath !== undefined) {
+    const recorder = new LiveTraceRecorder({
+      path: tracePath,
+      worldId,
+      gameId: game.id,
+      tickRate: host.server.tickRate,
+      sampleEveryTicks: traceSampleEvery,
+      onError: (context, error) => {
+        log.warn("trace recording failed", {
+          path: tracePath,
+          worldId,
+          context,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    });
+    if (recorder.start(host.server.world)) {
+      host.setAfterStepHook((server) => {
+        recorder.afterStep(server.world);
+      });
+      log.info("trace recording started", {
+        path: tracePath,
+        worldId,
+        sampleEveryTicks: traceSampleEvery,
+        tick: host.tick,
+      });
+    } else {
+      log.warn("trace recording disabled", { path: tracePath, worldId });
+    }
+    traceRecorder = recorder;
+  }
   const gateway = new WsGateway({
     server: host.server,
     port,
@@ -388,6 +445,10 @@ async function runSingleWorld(log: Logger): Promise<void> {
     } catch (err) {
       if (failure === null) failure = err;
     }
+    if (traceRecorder !== undefined) {
+      traceRecorder.finish(host.server.world);
+      traceRecorder = undefined;
+    }
     storeHandle.close();
     if (failure !== null) {
       log.error("shutdown failed", {
@@ -432,6 +493,13 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const accountsFile =
     rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
   const offline = parseOfflineConfig();
+  const traceRoot = parseTraceRecordPath(process.env.TRACE_RECORD_PATH);
+  const traceSampleEvery = parseTraceSampleEvery(process.env.TRACE_SAMPLE_EVERY);
+  if (traceRoot !== undefined && !worlds.some((entry) => entry.gameName === "survival")) {
+    throw new Error(
+      "TRACE_RECORD_PATH is set but WORLDS contains no survival world to record",
+    );
+  }
   if (accountsFile !== undefined && authToken !== undefined) {
     log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
   }
@@ -449,6 +517,16 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   let manager: WorldManager | null = null;
   let gateway: WorldGateway | null = null;
   let address: WorldGatewayAddress | null = null;
+  const traceRecorders = new Map<string, LiveTraceRecorder>();
+  const finishTraceRecorders = (): void => {
+    if (manager !== null) {
+      for (const [worldId, recorder] of traceRecorders) {
+        const host = manager.get(worldId);
+        if (host !== undefined) recorder.finish(host.server.world);
+      }
+    }
+    traceRecorders.clear();
+  };
   try {
     const entries: ManagedWorldEntry[] = worlds.map(({ worldId, gameName }) => {
       const game = pickGame(gameName);
@@ -467,10 +545,51 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
       };
     });
-    manager = await WorldManager.create({
+    const createdManager = await WorldManager.create({
       worlds: entries,
       logger: createLogger("world-host"),
     });
+    manager = createdManager;
+    if (traceRoot !== undefined) {
+      for (const entry of worlds) {
+        if (entry.gameName !== "survival") continue;
+        const host = createdManager.get(entry.worldId);
+        if (host === undefined) continue;
+        const tracePath = join(traceRoot, `${entry.worldId}.jsonl`);
+        const recorder = new LiveTraceRecorder({
+          path: tracePath,
+          worldId: entry.worldId,
+          gameId: host.gameId,
+          tickRate: host.server.tickRate,
+          sampleEveryTicks: traceSampleEvery,
+          onError: (context, error) => {
+            log.warn("trace recording failed", {
+              path: tracePath,
+              worldId: entry.worldId,
+              context,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          },
+        });
+        if (recorder.start(host.server.world)) {
+          host.setAfterStepHook((server) => {
+            recorder.afterStep(server.world);
+          });
+          log.info("trace recording started", {
+            path: tracePath,
+            worldId: entry.worldId,
+            sampleEveryTicks: traceSampleEvery,
+            tick: host.tick,
+          });
+        } else {
+          log.warn("trace recording disabled", {
+            path: tracePath,
+            worldId: entry.worldId,
+          });
+        }
+        traceRecorders.set(entry.worldId, recorder);
+      }
+    }
     gateway = new WorldGateway({
       worlds: manager,
       port,
@@ -498,6 +617,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         // best effort
       }
     }
+    finishTraceRecorders();
     storeHandle.close();
     throw err;
   }
@@ -563,6 +683,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
       } catch {
         // best effort
       }
+      finishTraceRecorders();
       storeHandle.close();
       throw err;
     }
@@ -589,6 +710,7 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     } catch (err) {
       if (failure === null) failure = err;
     }
+    finishTraceRecorders();
     storeHandle.close();
     if (failure !== null) {
       log.error("shutdown failed", {

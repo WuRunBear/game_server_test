@@ -90,6 +90,7 @@ export * from "./helpers.js";
 export * from "./commands.js";
 export * from "./systems.js";
 export * from "./offline.js";
+export * from "./trace.js";
 
 /** Portal proximity exclusion radius used by resource/wildlife planners. */
 const PORTAL_SPAWN_EXCLUSION_RADIUS = 1.5;

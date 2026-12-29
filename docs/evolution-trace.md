@@ -1,9 +1,11 @@
 # World evolution trace (JSONL)
 
 `scripts/world-evolution-sim.ts` can stream a compact, machine-readable trace of
-a headless Survival Island simulation. It is intended for offline analysis and
-for the interactive observer dashboard (`clients/observer/index.html`) that
-replays the island's evolution.
+a headless Survival Island simulation, and a real server (`pnpm start`) can
+optionally record the same trace with `TRACE_RECORD_PATH`. It is intended for
+offline analysis and for the interactive observer dashboard
+(`clients/observer/index.html`) that replays or live-follows the island's
+evolution.
 
 The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
 terminated by `\n`):
@@ -47,6 +49,77 @@ The file is written synchronously as the simulation runs and closed on
 completion or error. Invalid arguments print an error and usage and exit with
 code `2`. When `--record` is passed, the printed summary also includes
 `tracePath` and `samples`.
+
+## Recording a live server
+
+A real `pnpm start` server can optionally write the same JSONL trace while it is
+running, so the observer's live-follow mode can watch a real live world instead
+of the headless lab. Recording is opt-in and survival-only:
+
+| Environment variable | Meaning |
+| --- | --- |
+| `TRACE_RECORD_PATH` | Optional trace output path; unset/empty disables recording. In single-world mode (no `WORLDS`) this is the exact JSONL file path. In multi-world mode (`WORLDS` set) it is treated as a directory receiving one `<worldId>.jsonl` per survival world; demo worlds are skipped. Setting it when no survival world exists (for example `GAME=demo` single-world, or a `WORLDS` list with only demo worlds) fails startup with a clear error. |
+| `TRACE_SAMPLE_EVERY` | Positive integer ticks between samples (default `120`); invalid values fail startup. |
+
+Only Survival Island worlds (`survival`) are supported. Example commands:
+
+```bash
+# Single world: write tmp/live.jsonl inside the repository root so the
+# observer server (which serves the repository root) can read it.
+TRACE_RECORD_PATH=tmp/live.jsonl TRACE_SAMPLE_EVERY=120 pnpm start
+
+# Multi-world: tmp/live-traces is a directory; writes
+# tmp/live-traces/alpha.jsonl (beta:demo is skipped).
+WORLDS="alpha:survival,beta:demo" TRACE_RECORD_PATH=tmp/live-traces \
+  TRACE_SAMPLE_EVERY=120 pnpm start
+```
+
+Then start the observer server and open the live dashboard:
+
+```bash
+pnpm serve:observer
+# open in a browser:
+# http://127.0.0.1:5174/clients/observer/index.html?trace=/tmp/live.jsonl&follow=1
+```
+
+Trace paths must resolve **inside the observer server's served root** (the
+repository root by default, or `--root <dir>`); both `?trace=` and
+`/api/trace?path=` reject paths escaping that root with `403`. Use a
+root-relative path such as `tmp/live.jsonl` (gitignored) or
+`examples/traces/live.jsonl` inside the repository. A filesystem absolute path
+like `/tmp/live.jsonl` is interpreted relative to the served root; storing a
+trace outside the repo requires starting the observer with a matching `--root`
+(or moving/copying the trace into the repository root).
+
+Live trace semantics (shared schema/builders with the lab; you can load and
+compare lab `--record` traces and live traces with the same observer):
+
+- The `meta` line is written at startup after snapshot restore and offline
+  catch-up, before the ticker starts, with the same schema v1 fields and map
+  payloads. `worldId` is the actual server world id, `tickRate` is the server's
+  configured tick rate, and `days` / `players` are `0` (a live run is
+  open-ended and player count is unknown at startup).
+- The initial sample (`sampleIndex: 0`) is written at the starting tick (`0`
+  for a fresh world, or the restored/offline-advanced tick) and reflects the
+  post-restore/post-catch-up state. Periodic samples are recorded every
+  `TRACE_SAMPLE_EVERY` ticks relative to that start tick; a final sample is
+  written on graceful shutdown (`SIGINT`/`SIGTERM`) at the last tick if that
+  tick was not already recorded. `sampleIndex` increments by 1 per sample.
+- `deaths` is cumulative player death transitions observed since recording
+  started. `msPerTick` is a diagnostic wall-clock average of step time (not
+  deterministic); drive playback timing from `tick` / `sampleIndex`, as in the
+  lab.
+- The trace file is **truncated on server start**, so a restart begins a fresh
+  trace; with live follow the observer sees the file shrink and triggers its
+  `X-Reset: 1` reset/reparse path. Lines are written synchronously, complete
+  and line-by-line (no buffering); there is no file lock, so use one writer per
+  trace path.
+- Trace I/O errors (open/write/close) are logged as warnings and disable
+  recording for that world; they never crash the server or interrupt the tick
+  loop or saves. After a failure no further trace lines are written until the
+  server is restarted with a working path.
+- Only one process may write a given trace path. In multi-world mode each
+  survival world writes its own `<worldId>.jsonl` under `TRACE_RECORD_PATH`.
 
 ## Recording schedule
 
@@ -97,12 +170,12 @@ samples at ticks `0, 120, 240, ..., 1200`.
 | `type` | `"meta"` | Line discriminator. |
 | `version` | `1` | Trace schema version (bumped on incompatible field changes). |
 | `gameId` | `"survival-island"` | Game definition id. |
-| `worldId` | `"sim"` | World id used by the lab server. |
-| `tickRate` | `20` | Fixed simulation rate (Hz, `dtMs = 1000 / tickRate`). |
+| `worldId` | string | World id: `"sim"` in the lab, or the actual server world id for a live trace. |
+| `tickRate` | `20` | Fixed simulation rate (Hz, `dtMs = 1000 / tickRate`); the live server writes its configured rate. |
 | `ticksPerDay` | `1200` | Ticks per in-game day (60 s at 20 tps). |
-| `sampleEveryTicks` | integer | Effective `--sample-every` interval. |
+| `sampleEveryTicks` | integer | Effective `--sample-every` / `TRACE_SAMPLE_EVERY` interval. |
 | `recordedAt` | number | Wall-clock timestamp in epoch milliseconds (`Date.now()`). Not deterministic. |
-| `days` / `players` | integer | Planned simulation length and bot count. |
+| `days` / `players` | integer | Planned simulation length and bot count in the lab; `0` for live server traces (open-ended, unknown at startup). |
 | `spaces` | object | Map payload per space id in `SPACE_IDS` (`default`, `islet`), keyed by space id; each value is `buildMapPayload(space)` from `games/survival/map.ts` (`space`, `name`, `width`, `height` row-major `tiles`, `biomes`, and sorted `floodable` tile indices). |
 
 ## `sample` line
@@ -153,20 +226,20 @@ samples at ticks `0, 120, 240, ..., 1200`.
 | --- | --- | --- |
 | `type` | `"sample"` | Line discriminator. |
 | `sampleIndex` | integer | 0-based sequential sample index. |
-| `tick` | integer | World tick at which the sample was taken (0 at initial sample; `days * 1200` at end). |
+| `tick` | integer | World tick at which the sample was taken (0 at initial lab sample; `days * 1200` at lab end; the starting/restored tick at initial live sample and the final tick on graceful live shutdown). |
 | `day` | integer | Current in-game day (1-based) from the world singleton `WorldClock`. |
 | `timeOfDay` | number in `[0, 1)` | Fraction of the day from `WorldClock` (`0` = dawn; night starts at `0.7`). |
 | `season` | `"spring" \| "summer" \| "autumn" \| "winter"` | Current season from `Season` on the world entity. |
 | `weather` | `"clear" \| "overcast" \| "rain" \| "storm"` | Current weather from `Weather` on the world entity. |
 | `tide` | `"low" \| "high"` | Current tide level from `Tide` on the world entity. |
 | `playersAlive` | integer | Number of living `player` entities (without the `Dead` component) across all spaces. |
-| `deaths` | integer | Cumulative player death transitions tracked by the lab script (monotonically non-decreasing). |
+| `deaths` | integer | Cumulative player death transitions tracked since the run/recording started (monotonically non-decreasing). |
 | `counts` | `{ [kind]: number }` | Live spatial entities grouped by entity `kind`, summed across all spaces. |
 | `countsBySpace` | `{ [space]: { [kind]: number } }` | Same counts grouped per space id in `SPACE_IDS` (`default`, `islet`); zero-count kinds are omitted. For every kind, the per-space counts sum to `counts[kind]`. |
 | `resources` | object | Always contains all six keys `tree`, `stone`, `driftwood`, `berry_bush`, `iron_rock`, `herb`; see below. |
 | `ecology` | object | Optional additive field: per-space ecology state keyed by space id (`default`, `islet`); see below. Always written by the current recorder; older traces may omit it. |
 | `entityTotal` | integer | Number of spatial entities in `entities` (equals the sum of `counts`). Global entities such as the `world` singleton are excluded. |
-| `msPerTick` | number | Wall-clock lab performance: elapsed milliseconds divided by ticks completed so far, rounded to 3 decimals (`0` at tick 0). Diagnostic only, not deterministic. |
+| `msPerTick` | number | Wall-clock performance: lab elapsed milliseconds divided by ticks completed so far, or live average step duration, rounded to 3 decimals (`0` at the initial sample). Diagnostic only, not deterministic. |
 | `entities` | array | All live spatial entities (those with a transform), ascending by entity id. |
 
 ### `resources` per kind

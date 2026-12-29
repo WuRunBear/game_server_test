@@ -34,6 +34,13 @@ export interface WorldHostOptions {
   /** Max synchronous catch-up steps per ticker wake-up (default 5). */
   maxCatchUpSteps?: number;
   /**
+   * Optional game-agnostic observer hook invoked after every successful
+   * `WorldServer.step()` (before auto-save scheduling). Intended for
+   * diagnostics/tracing; hook errors are logged and never propagate into the
+   * tick loop or interrupt stepping/saving.
+   */
+  onAfterStep?: (server: WorldServer) => void;
+  /**
    * Optional closed-form offline progress applied after a stored snapshot is
    * restored. Disabled by default; supplying an object enables it unless
    * `enabled` is false. Requires a snapshot loaded from `store`.
@@ -95,6 +102,7 @@ export class WorldHost {
   private readonly logger: Logger;
   private readonly saveIntervalTicks: number;
   private readonly saveOnStop: boolean;
+  private afterStepHook: ((server: WorldServer) => void) | undefined;
   private readonly ticker: FixedTicker;
   private readonly inFlightSaves = new Set<Promise<void>>();
   private saveCount = 0;
@@ -113,6 +121,7 @@ export class WorldHost {
     this.logger = logger;
     this.saveIntervalTicks = options.saveIntervalTicks ?? 0;
     this.saveOnStop = options.saveOnStop ?? true;
+    this.afterStepHook = options.onAfterStep;
     this.ticker = new FixedTicker({
       tickRate: server.tickRate,
       logger,
@@ -133,6 +142,11 @@ export class WorldHost {
     if (!Number.isInteger(saveIntervalTicks) || saveIntervalTicks < 0) {
       throw new Error(
         `WorldHost.create: saveIntervalTicks must be a non-negative integer, got ${String(saveIntervalTicks)}`,
+      );
+    }
+    if (options.onAfterStep !== undefined && typeof options.onAfterStep !== "function") {
+      throw new Error(
+        `WorldHost.create: onAfterStep must be a function, got ${String(options.onAfterStep)}`,
       );
     }
     const logger = options.logger ?? options.server.logger ?? createLogger("world-host");
@@ -221,15 +235,43 @@ export class WorldHost {
     return this.saveCount;
   }
 
+  /**
+   * Replace or clear the post-step observer hook. The hook runs after each
+   * successful `server.step()` and its errors are logged non-fatally.
+   */
+  setAfterStepHook(hook: ((server: WorldServer) => void) | undefined): void {
+    if (hook !== undefined && typeof hook !== "function") {
+      throw new Error(
+        `WorldHost.setAfterStepHook: hook must be a function or undefined, got ${String(hook)}`,
+      );
+    }
+    this.afterStepHook = hook;
+  }
+
   /** Advance the world by exactly one tick (used by tests, bots and the ticker). */
   step(): void {
     this.server.step();
+    this.runAfterStepHook();
     if (
       this.store !== undefined &&
       this.saveIntervalTicks > 0 &&
       this.server.tick % this.saveIntervalTicks === 0
     ) {
       this.onAutoSaveInterval();
+    }
+  }
+
+  private runAfterStepHook(): void {
+    const hook = this.afterStepHook;
+    if (hook === undefined) return;
+    try {
+      hook(this.server);
+    } catch (err) {
+      this.logger.error("step hook failed", {
+        worldId: this.worldId,
+        tick: this.server.tick,
+        error: err instanceof Error ? err.stack : String(err),
+      });
     }
   }
 

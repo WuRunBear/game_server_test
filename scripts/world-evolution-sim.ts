@@ -26,37 +26,57 @@
  *
  * Exit code 0 on success, 2 on invalid arguments.
  */
-import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import {
-  Campfire,
-  Crop,
   Dead,
-  Ecology,
+  DEFAULT_SAMPLE_EVERY_TICKS,
   Health,
   HuntCycle,
+  ISLET_SPACE,
+  JsonlTraceWriter,
+  RESOURCE_KINDS,
   ResourceNode,
   Season,
-  SPACE_IDS,
+  TICKS_PER_DAY,
+  TRACE_VERSION,
   Tide,
   Weather,
   WorldClock,
-  ISLET_SPACE,
   DEFAULT_SPACE,
   buildMapPayload,
-  ecologyCapacity,
+  buildTraceMeta,
+  buildTraceSample,
+  buildTraceSpaces,
   findIsletSpawnPoint,
-  normalizeEcology,
   survivalGame,
-  type MapPayload,
+  traceEcologyFromRaw,
   type SeasonName,
+  type TraceEcology,
+  type TraceEntity,
+  type TraceMeta,
+  type TraceResourceSummary,
+  type TraceSample,
+  type TraceSpaceEcology,
 } from "../games/survival/index.js";
 import { serializeWorld } from "../src/persistence/snapshot.js";
 import { silentLogger } from "../src/core/logger.js";
 import { WorldServer } from "../src/server/world-server.js";
 import type { ClientConnection } from "../src/server/connection.js";
+
+export {
+  DEFAULT_SAMPLE_EVERY_TICKS,
+  TICKS_PER_DAY,
+  TRACE_VERSION,
+  traceEcologyFromRaw,
+  type TraceEcology,
+  type TraceEntity,
+  type TraceMeta,
+  type TraceResourceSummary,
+  type TraceSample,
+  type TraceSpaceEcology,
+};
 
 export interface Options {
   days: number;
@@ -70,22 +90,9 @@ export interface Options {
   sampleEvery: number;
 }
 
-export const TICKS_PER_DAY = 1200;
-export const TRACE_VERSION = 1;
-export const DEFAULT_SAMPLE_EVERY_TICKS = 120;
 const NIGHT_START = Math.floor(TICKS_PER_DAY * 0.7);
 const TRACE_TICK_RATE = 20;
 const TRACE_WORLD_ID = "sim";
-
-const RESOURCE_KINDS = [
-  "tree",
-  "stone",
-  "driftwood",
-  "berry_bush",
-  "iron_rock",
-  "herb",
-] as const;
-type ResourceKindName = (typeof RESOURCE_KINDS)[number];
 
 export function parseArgs(argv: string[]): Options | string {
   const opts: Options = {
@@ -185,70 +192,6 @@ export interface DayMetrics {
   depletedResources: number;
 }
 
-export interface TraceResourceSummary {
-  total: number;
-  remaining: number;
-  depleted: number;
-}
-
-/** Vegetation pool, area-scaled capacity and cumulative ecology counters for one space. */
-export interface TraceSpaceEcology {
-  vegetation: number;
-  capacity: number;
-  starvationDeaths: number;
-  birthsSuppressed: number;
-}
-
-/** Per-space ecology state keyed by space id (`default`, `islet`). */
-export type TraceEcology = Record<string, TraceSpaceEcology>;
-
-export interface TraceEntity {
-  id: number;
-  kind: string;
-  space: string;
-  x: number;
-  y: number;
-  hp?: number;
-  remaining?: number;
-  lit?: boolean;
-  ready?: boolean;
-}
-
-export interface TraceSample {
-  type: "sample";
-  sampleIndex: number;
-  tick: number;
-  day: number;
-  timeOfDay: number;
-  season: string;
-  weather: string;
-  tide: string;
-  playersAlive: number;
-  deaths: number;
-  counts: Record<string, number>;
-  countsBySpace: Record<string, Record<string, number>>;
-  resources: Record<ResourceKindName, TraceResourceSummary>;
-  /** Optional additive field (schema v1); older traces may omit it. */
-  ecology?: TraceEcology;
-  entityTotal: number;
-  msPerTick: number;
-  entities: TraceEntity[];
-}
-
-export interface TraceMeta {
-  type: "meta";
-  version: number;
-  gameId: string;
-  worldId: string;
-  tickRate: number;
-  ticksPerDay: number;
-  sampleEveryTicks: number;
-  recordedAt: number;
-  days: number;
-  players: number;
-  spaces: Record<string, MapPayload>;
-}
-
 export interface EvolutionSummary {
   days: number;
   players: number;
@@ -298,59 +241,6 @@ export interface EvolutionRunResult {
   tracePath?: string;
 }
 
-function roundTo(value: number, decimals: number): number {
-  const factor = 10 ** decimals;
-  return Math.round(value * factor) / factor;
-}
-
-function isResourceKindName(kind: string): kind is ResourceKindName {
-  return (RESOURCE_KINDS as readonly string[]).includes(kind);
-}
-
-/**
- * Normalize raw `Ecology` component data into a trace ecology snapshot for
- * every known space. Malformed/missing input yields deterministic normalized
- * defaults via `normalizeEcology` (fresh initial vegetation, zero counters).
- */
-export function traceEcologyFromRaw(raw: unknown): TraceEcology {
-  const normalized = normalizeEcology(raw);
-  const out: TraceEcology = {};
-  for (const space of SPACE_IDS) {
-    const capacity = ecologyCapacity(space);
-    const state = normalized.spaces[space];
-    const vegetation =
-      state !== undefined && Number.isFinite(state.vegetation) ? state.vegetation : 0;
-    out[space] = {
-      vegetation: roundTo(Math.min(capacity, Math.max(0, vegetation)), 3),
-      capacity: roundTo(capacity, 3),
-      starvationDeaths: Math.max(0, Math.floor(state?.starvationDeaths ?? 0)),
-      birthsSuppressed: Math.max(0, Math.floor(state?.birthsSuppressed ?? 0)),
-    };
-  }
-  return out;
-}
-
-function emptyResources(): Record<ResourceKindName, TraceResourceSummary> {
-  return {
-    tree: { total: 0, remaining: 0, depleted: 0 },
-    stone: { total: 0, remaining: 0, depleted: 0 },
-    driftwood: { total: 0, remaining: 0, depleted: 0 },
-    berry_bush: { total: 0, remaining: 0, depleted: 0 },
-    iron_rock: { total: 0, remaining: 0, depleted: 0 },
-    herb: { total: 0, remaining: 0, depleted: 0 },
-  };
-}
-
-function writeAll(fd: number, text: string): void {
-  const buffer = Buffer.from(text, "utf8");
-  let offset = 0;
-  while (offset < buffer.length) {
-    const written = writeSync(fd, buffer, offset, buffer.length - offset);
-    if (written <= 0) throw new Error("Failed to write evolution trace");
-    offset += written;
-  }
-}
-
 export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRunResult {
   const days = options.days ?? 10;
   const players = options.players ?? 2;
@@ -378,7 +268,7 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
   const world = server.world;
   const connections: SilentConnection[] = [];
   const playerIds: number[] = [];
-  let traceFd: number | undefined;
+  let traceWriter: JsonlTraceWriter | undefined;
 
   try {
     for (let i = 0; i < players; i += 1) {
@@ -423,100 +313,22 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
     let recordedSamples = 0;
     let lastRecordedTick = -1;
 
-    const buildSample = (tick: number): TraceSample => {
-      const worldEid = world.findByKind("world")[0];
-      const clock = worldEid !== undefined ? world.getComponent(worldEid, WorldClock) : undefined;
-      const season = worldEid !== undefined ? world.getComponent(worldEid, Season) : undefined;
-      const weather = worldEid !== undefined ? world.getComponent(worldEid, Weather) : undefined;
-      const tide = worldEid !== undefined ? world.getComponent(worldEid, Tide) : undefined;
-      const ecology =
-        worldEid !== undefined
-          ? traceEcologyFromRaw(world.getComponent(worldEid, Ecology))
-          : undefined;
-
-      const counts: Record<string, number> = {};
-      const countsBySpace: Record<string, Record<string, number>> = {};
-      for (const space of SPACE_IDS) countsBySpace[space] = {};
-      const resources = emptyResources();
-      const entities: TraceEntity[] = [];
-
-      for (const eid of world.entityIds()) {
-        const transform = world.getTransform(eid);
-        if (!transform) continue;
-        const kind = world.getKind(eid);
-        if (kind === undefined) continue;
-        const space = transform.space || DEFAULT_SPACE;
-        const entry: TraceEntity = {
-          id: eid,
-          kind,
-          space,
-          x: roundTo(transform.x, 2),
-          y: roundTo(transform.y, 2),
-        };
-        const health = world.getComponent(eid, Health);
-        if (health !== undefined) entry.hp = roundTo(health.current, 1);
-        const node = world.getComponent(eid, ResourceNode);
-        if (node !== undefined) entry.remaining = node.remaining;
-        const campfire = world.getComponent(eid, Campfire);
-        if (campfire !== undefined) entry.lit = campfire.lit;
-        const crop = world.getComponent(eid, Crop);
-        if (crop !== undefined) entry.ready = crop.ready;
-        entities.push(entry);
-
-        counts[kind] = (counts[kind] ?? 0) + 1;
-        const spaceCounts = countsBySpace[space] ?? (countsBySpace[space] = {});
-        spaceCounts[kind] = (spaceCounts[kind] ?? 0) + 1;
-
-        if (isResourceKindName(kind)) {
-          const resource = resources[kind];
-          resource.total += 1;
-          const remaining = node?.remaining ?? 0;
-          resource.remaining += remaining;
-          if (remaining <= 0) resource.depleted += 1;
-        }
-      }
-
-      const elapsedNow = performance.now() - started;
-      const msPerTick = ticks === 0 ? 0 : roundTo(elapsedNow / ticks, 3);
-      return {
-        type: "sample",
-        sampleIndex,
-        tick,
-        day: clock?.day ?? Math.floor(tick / TICKS_PER_DAY) + 1,
-        timeOfDay: clock?.timeOfDay ?? (tick % TICKS_PER_DAY) / TICKS_PER_DAY,
-        season: season?.name ?? "unknown",
-        weather: weather?.kind ?? "unknown",
-        tide: tide?.level ?? "unknown",
-        playersAlive: countLivingPlayers(),
-        deaths,
-        counts,
-        countsBySpace,
-        resources,
-        ...(ecology !== undefined ? { ecology } : {}),
-        entityTotal: entities.length,
-        msPerTick,
-        entities,
-      };
-    };
-
     const recordSample = (tick: number): void => {
-      if (traceFd === undefined || tick === lastRecordedTick) return;
-      writeAll(traceFd, `${JSON.stringify(buildSample(tick))}\n`);
+      if (traceWriter === undefined || tick === lastRecordedTick) return;
+      const elapsedNow = performance.now() - started;
+      const msPerTick = ticks === 0 ? 0 : elapsedNow / ticks;
+      traceWriter.writeRecord(
+        buildTraceSample(world, tick, sampleIndex, { deaths, msPerTick }),
+      );
       sampleIndex += 1;
       recordedSamples += 1;
       lastRecordedTick = tick;
     };
 
     if (recordPath !== undefined) {
-      mkdirSync(dirname(recordPath), { recursive: true });
-      traceFd = openSync(recordPath, "w");
-      const spaces: Record<string, MapPayload> = {};
-      for (const space of SPACE_IDS) {
-        spaces[space] = buildMapPayload(space);
-      }
-      const meta: TraceMeta = {
-        type: "meta",
-        version: TRACE_VERSION,
+      traceWriter = new JsonlTraceWriter(recordPath);
+      traceWriter.open({ truncate: true });
+      const meta = buildTraceMeta({
         gameId: survivalGame.id,
         worldId: TRACE_WORLD_ID,
         tickRate: TRACE_TICK_RATE,
@@ -525,9 +337,9 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
         recordedAt: Date.now(),
         days,
         players,
-        spaces,
-      };
-      writeAll(traceFd, `${JSON.stringify(meta)}\n`);
+        spaces: buildTraceSpaces(),
+      });
+      traceWriter.writeRecord(meta);
     }
 
     const started = performance.now();
@@ -548,7 +360,7 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
           if (dead) wasDead.add(eid);
           else wasDead.delete(eid);
         }
-        if (traceFd !== undefined && ticks % sampleEvery === 0) {
+        if (traceWriter !== undefined && ticks % sampleEvery === 0) {
           recordSample(ticks);
         }
         // Sample wolves a few times during the night to catch their peak.
@@ -647,9 +459,7 @@ export function runEvolutionSim(options: EvolutionSimOptions = {}): EvolutionRun
     };
   } finally {
     for (const conn of connections) server.detachConnection(conn);
-    if (traceFd !== undefined) {
-      closeSync(traceFd);
-    }
+    traceWriter?.close();
   }
 }
 
