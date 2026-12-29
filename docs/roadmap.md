@@ -41,9 +41,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       town stable over long runs and honest with fixed-roster defaults.
 - [ ] **1.7 Memory, learning & relationships** — persistent individual memories, skill growth,
       dynamic friendship/family/conflict edges that evolve from encounters and affect choices.
-- [ ] **1.8 Evolution observability** — dashboard animal detail (generation, genome/phenotypes,
-      lineage), town evolution charts (births/deaths/generation/forage), forage overlay;
-      observer supports town traces.
+- [x] **1.8 Evolution observability** — dashboard animal detail (generation, genome/phenotypes,
+      lineage, lifecycle/pregnancy), resident temperament genome, evolution/ecology panel with
+      forge sparklines + richness overlay, birth/death events; observer supports town traces
+      (map/regions/POIs/resident markers + charts, live-follow; survival regression preserved).
 
 ## Phase 2 — Town gameplay loop
 

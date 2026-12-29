@@ -197,6 +197,7 @@
   .sw-building { background: #a78bfa; }
   .sw-poi { background: #67e8f9; }
   .sw-region { background: transparent; border: 1.5px dashed #5eead4; }
+  .sw-forage { background: linear-gradient(90deg, #84cc16, #ef4444); }
   .zoom-label {
     font-family: var(--mono);
     font-size: 11px;
@@ -455,6 +456,8 @@
   .log-ev-shelter .log-tag { color: #d8b4fe; }
   .log-ev-hunt .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.3); }
   .log-ev-restock .log-tag { color: #7dd3fc; }
+  .log-ev-birth .log-tag { color: #86efac; border-color: rgba(74, 222, 128, 0.4); background: rgba(20, 83, 45, 0.3); }
+  .log-ev-death .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.3); }
   .log-chat .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.26); }
   .log-chat .log-from { color: #fcd34d; font-weight: 700; }
   .log-chat-own .log-from { color: #86efac; }
@@ -583,6 +586,71 @@
   .kv-grid.compact { gap: 3px 5px; margin-bottom: 0; }
   .tt-muted { color: #7c8fae; }
 
+  /* ---------- Evolution / ecology panel ---------- */
+  .evo-details > summary { cursor: pointer; user-select: none; margin-bottom: 0; list-style: none; }
+  .evo-details > summary::-webkit-details-marker { display: none; }
+  .evo-details > summary::before { content: "▸"; color: #6f83a6; font-size: 10px; margin-right: 1px; }
+  .evo-details[open] > summary::before { content: "▾"; }
+  .evo-details[open] > summary { margin-bottom: 7px; }
+  .evo-sub { margin-top: 6px; border-top: 1px solid rgba(34, 48, 77, 0.75); padding-top: 5px; }
+  .evo-sub > summary { cursor: pointer; user-select: none; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8ea0bd; list-style: none; }
+  .evo-sub > summary::-webkit-details-marker { display: none; }
+  .evo-sub > summary::before { content: "▸ "; color: #6f83a6; font-weight: 500; }
+  .evo-sub[open] > summary::before { content: "▾ "; }
+  .evo-sub[open] > summary { margin-bottom: 5px; }
+  .evo-note { font-size: 10.5px; color: #6f83a6; line-height: 1.45; margin: 0 0 5px; overflow-wrap: anywhere; }
+  .evo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 5px; margin-bottom: 6px; }
+  .evo-stat { min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
+  .evo-stat .k { font-size: 10px; color: #6f83a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .evo-stat .v { font-size: 12.5px; font-weight: 700; color: #e2e8f0; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .evo-stat .v small { font-size: 10px; font-weight: 500; color: #8ea0bd; }
+  .evo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 11px; color: #a9bbd8; margin-bottom: 5px; line-height: 1.5; }
+  .evo-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: #0d1628; border: 1px solid #1b2944; border-radius: 999px;
+    padding: 1px 6px; font-size: 10.5px; color: #b6c4dc; white-space: nowrap;
+  }
+  .evo-chip b { color: #e2e8f0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .evo-chip .dot { width: 7px; height: 7px; }
+  .evo-chip.gen-1 { border-color: rgba(56, 189, 248, 0.5); }
+  .evo-chip.gen-2 { border-color: rgba(167, 139, 250, 0.5); }
+  .evo-chip.gen-3 { border-color: rgba(244, 114, 182, 0.5); }
+  .gen-bars { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 5px; }
+  .gen-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 32px; align-items: center; gap: 5px; font-size: 10.5px; color: #8ea0bd; }
+  .gen-row .gen-label { font-family: var(--mono); color: #93c5fd; }
+  .gen-row .gen-count { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .gen-bar { height: 6px; background: #0a1222; border: 1px solid #1b2944; border-radius: 999px; overflow: hidden; }
+  .gen-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0e7490, #22d3ee); transition: width 0.15s linear; }
+  .loci-list { display: flex; flex-direction: column; gap: 3px; }
+  .loci-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) 38px; align-items: center; gap: 5px; font-size: 11px; }
+  .loci-label { color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .loci-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .loci-row.loci-triple { grid-template-columns: 56px minmax(0, 1fr) 34px 34px 34px; }
+  .loci-head { font-size: 9.5px; color: #6f83a6; text-align: right; }
+  .bar-fill.pheno { background: linear-gradient(90deg, #0e7490, #22d3ee); }
+  .bar-fill.loci-extra { background: linear-gradient(90deg, #7c3aed, #c4b5fd); }
+  .coat-swatch {
+    display: inline-block; width: 14px; height: 14px; border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.35); vertical-align: -2px; flex: none;
+  }
+  .coat-bins { display: flex; gap: 2px; margin: 4px 0 2px; }
+  .coat-bin { flex: 1 1 0; min-width: 0; text-align: center; font-size: 9px; color: #8ea0bd; }
+  .coat-bin .sw { height: 7px; border-radius: 2px; margin-bottom: 1px; border: 1px solid rgba(0,0,0,0.25); }
+  .forage-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 58px 30px 42px; align-items: center; gap: 4px 5px; padding: 2px 0; font-size: 10.5px; }
+  .forage-label { color: #a9bbd8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .forage-val { color: #cbd5e1; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .forage-pct { color: #8ea0bd; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .spark { display: block; width: 42px; height: 14px; }
+  .bar-fill.forage-low { background: linear-gradient(90deg, #b91c1c, #f87171); }
+  .bar-fill.forage-mid { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .bar-fill.forage-high { background: linear-gradient(90deg, #15803d, #4ade80); }
+  .pheno-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 6px; margin-top: 4px; }
+  .pheno-cell { min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 2px 5px 3px; }
+  .pheno-cell .k { font-size: 9.5px; color: #6f83a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; justify-content: space-between; gap: 3px; }
+  .pheno-cell .k b { color: #cbd5e1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pheno-cell .bar { height: 5px; margin-top: 2px; }
+  .pheno-cell .bar-fill { background: linear-gradient(90deg, #0e7490, #22d3ee); }
+
   /* ---------- Roster ---------- */
   .roster-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 6px; margin-bottom: 6px; min-width: 0; }
   .roster-controls #roster-search { grid-column: 1 / -1; }
@@ -697,6 +765,9 @@
         <div class="hud-chip" id="hud-counts-chip" title="人口（TownStats）">
           <span id="hud-counts">居民 — · 家养 — · 野生 —</span>
         </div>
+        <div class="hud-chip" id="hud-evo-chip" title="演化与生态（TownStats / TownForage）">
+          <span id="hud-evo">出生 — · 死亡 — · 最高 — 代</span>
+        </div>
         <div class="hud-chip" title="居民大脑模式（ResidentState.brain）">
           <span id="hud-brain">BT — · AI —</span>
         </div>
@@ -728,6 +799,7 @@
           <button class="filter-chip active" type="button" data-filter="buildings" aria-pressed="true" title="显示/隐藏建筑"><span class="sw sw-building"></span>建筑</button>
           <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi"></span>POI</button>
           <button class="filter-chip active" type="button" data-filter="regions" aria-pressed="true" title="显示/隐藏命名区域边界、淡色覆盖与标签"><span class="sw sw-region"></span>区域</button>
+          <button class="filter-chip" type="button" data-filter="forage" aria-pressed="false" title="显示/隐藏觅食丰富度覆盖（绿=充足，红=枯竭，来自 TownForage 各生物群系池）"><span class="sw sw-forage"></span>草场</button>
         </div>
         <div class="tb-group">
           <button id="btn-follow" class="btn btn-small" type="button" aria-pressed="false" title="镜头跟随所选目标">跟随</button>
@@ -867,6 +939,13 @@
               <div class="pref-item pref-wide"><span class="k">好友（friends）</span><span class="v" id="det-pref-friends">—</span></div>
             </div>
           </div>
+          <div class="sub-section" id="det-resident-genome-section">
+            <div class="sub-head">
+              <span class="sub-title">气质基因组 Temperament</span>
+              <span class="sub-note" id="det-resident-genome-note"></span>
+            </div>
+            <div id="det-resident-genome" class="loci-list"></div>
+          </div>
           <div class="detail-actions">
             <button class="btn btn-small js-locate" type="button">定位到地图</button>
           </div>
@@ -897,6 +976,40 @@
               <div class="emo-row"><span class="emo-label">愤怒</span><div class="bar"><div class="bar-fill emo-anger" id="det-animal-emo-anger"></div></div><span class="emo-val" id="det-animal-emo-anger-val">—</span></div>
               <div class="emo-row"><span class="emo-label">悲伤</span><div class="bar"><div class="bar-fill emo-sadness" id="det-animal-emo-sadness"></div></div><span class="emo-val" id="det-animal-emo-sadness-val">—</span></div>
               <div class="emo-row"><span class="emo-label">厌恶</span><div class="bar"><div class="bar-fill emo-disgust" id="det-animal-emo-disgust"></div></div><span class="emo-val" id="det-animal-emo-disgust-val">—</span></div>
+            </div>
+          </div>
+          <div class="sub-section" id="det-animal-lifecycle-section">
+            <div class="sub-head">
+              <span class="sub-title">生命史 Lifecycle</span>
+              <span class="sub-note" id="det-animal-lifecycle-note"></span>
+            </div>
+            <div class="kv-grid compact" id="det-animal-lifecycle-grid">
+              <div class="kv"><span class="k">性别</span><span class="v" id="det-animal-sex">—</span></div>
+              <div class="kv"><span class="k">年龄阶段</span><span class="v" id="det-animal-age-class">—</span></div>
+              <div class="kv"><span class="k">年龄 / 成熟 / 寿命</span><span class="v" id="det-animal-age">—</span></div>
+              <div class="kv"><span class="k">繁殖</span><span class="v" id="det-animal-repro">—</span></div>
+            </div>
+            <div class="need-row" style="margin-top:4px; grid-template-columns: 44px minmax(0, 1fr) 32px;">
+              <span class="need-label">饱食</span>
+              <div class="bar"><div class="bar-fill" id="det-animal-satiety"></div></div>
+              <span class="need-val" id="det-animal-satiety-val">—</span>
+            </div>
+            <div class="evo-note hidden" id="det-animal-lifecycle-legacy">旧版服务器未提供生命周期数据（AnimalLifecycle）。</div>
+          </div>
+          <div class="sub-section" id="det-animal-genome-section">
+            <div class="sub-head">
+              <span class="sub-title">基因组 Genome</span>
+              <span class="sub-note" id="det-animal-genome-note"></span>
+            </div>
+            <div class="kv-grid compact" id="det-animal-genome-meta">
+              <div class="kv"><span class="k">世代</span><span class="v" id="det-animal-generation">—</span></div>
+              <div class="kv"><span class="k">谱系</span><span class="v" id="det-animal-lineage">—</span></div>
+              <div class="kv" style="grid-column: 1 / -1;"><span class="k">亲本（母 / 父）</span><span class="v" id="det-animal-parents">—</span></div>
+            </div>
+            <div id="det-animal-genome" class="loci-list"></div>
+            <div class="evo-line" style="margin:5px 0 0;" id="det-animal-coat-row">
+              <span class="coat-swatch" id="det-animal-coat"></span>
+              <span id="det-animal-coat-text">毛色表型 —</span>
             </div>
           </div>
           <div class="sub-section">
@@ -936,6 +1049,45 @@
             <button class="btn btn-small js-locate" type="button">定位到地图</button>
           </div>
         </div>
+      </section>
+
+      <section class="panel" id="evo-panel">
+        <details class="evo-details" id="evo-details" open>
+          <summary class="panel-title">演化与生态 <span class="panel-sub" id="evo-sub">统计 · 世代 · 觅食</span></summary>
+          <div class="evo-body" id="evo-body">
+            <div id="evo-legacy-note" class="detail-empty hidden">旧版服务器未提供演化/生态数据（AnimalGenome / AnimalLifecycle / TownForage）。</div>
+            <div class="sub-section" id="evo-pop-section">
+              <div class="sub-head">
+                <span class="sub-title">种群 · 世代 · 生命统计</span>
+                <span class="sub-note" id="evo-pop-note"></span>
+              </div>
+              <div class="evo-grid">
+                <div class="evo-stat" title="TownStats.births"><div class="k">出生</div><div class="v" id="evo-births">—</div></div>
+                <div class="evo-stat" title="TownStats.naturalDeaths = starvationDeaths + oldAgeDeaths"><div class="k">自然死亡</div><div class="v" id="evo-natural-deaths">—</div></div>
+                <div class="evo-stat" title="TownStats.hunts"><div class="k">捕猎</div><div class="v" id="evo-hunts">—</div></div>
+                <div class="evo-stat" title="TownStats.maxGeneration"><div class="k">最高世代</div><div class="v" id="evo-max-gen">—</div></div>
+                <div class="evo-stat" title="存活动物（TownStats.wildlife + domestic）"><div class="k">动物（野/家）</div><div class="v" id="evo-animals">—</div></div>
+                <div class="evo-stat" title="实时实体基因组统计：平均世代 / 最大世代"><div class="k">实体世代 均/最高</div><div class="v" id="evo-entity-gen">—</div></div>
+                <div class="evo-stat" title="TownStats.starvationDeaths"><div class="k">饿死</div><div class="v" id="evo-starvation-deaths">—</div></div>
+                <div class="evo-stat" title="TownStats.oldAgeDeaths"><div class="k">老死</div><div class="v" id="evo-oldage-deaths">—</div></div>
+                <div class="evo-stat" title="AnimalLifecycle 年龄分级（juvenile / adult / elder）"><div class="k">年龄 幼/成/老</div><div class="v" id="evo-age-classes">—</div></div>
+              </div>
+              <div class="evo-line" id="evo-species-chips" aria-label="物种数量与平均世代"></div>
+              <div class="gen-bars" id="evo-gen-bars"></div>
+            </div>
+            <details class="evo-sub" id="evo-pheno-details" open>
+              <summary>基因表型均值（AnimalGenome · 9 位点）</summary>
+              <div id="evo-pheno" class="loci-list"></div>
+              <div class="coat-bins" id="evo-coat-bins"></div>
+              <div class="evo-note" id="evo-coat-note">毛色 coat：中性表型分布（6 档色相），无适应度影响。</div>
+            </details>
+            <details class="evo-sub" id="evo-forage-details" open>
+              <summary>觅食与承载（TownForage · 9 生物群系）</summary>
+              <div class="evo-note" id="evo-forage-total">总生物量 — / 承载 —</div>
+              <div id="evo-forage-list"></div>
+            </details>
+          </div>
+        </details>
       </section>
 
       <section class="panel" id="roster-panel">
@@ -1054,7 +1206,34 @@
     "great-woods": "大林海", "old-oak": "老橡树", marsh: "芦苇荡",
     "wildflower-meadow": "野花甸", hilltop: "山顶岩"
   };
-  var TOWN_EVENT_ZH = { work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", restock: "补充" };
+  var TOWN_EVENT_ZH = { work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充" };
+  var ANIMAL_LOCI_ORDER = ["speed", "fearfulness", "sociability", "metabolism", "foraging", "fertility", "longevity", "size", "coat"];
+  var RESIDENT_LOCI_ORDER = ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"];
+  var ANIMAL_LOCI_ZH = {
+    speed: "速度", fearfulness: "警觉", sociability: "群居性", metabolism: "代谢", foraging: "觅食",
+    fertility: "繁殖力", longevity: "寿命", size: "体型", coat: "毛色"
+  };
+  var RESIDENT_LOCI_ZH = {
+    fearfulness: "警觉", sociability: "社交性", diligence: "勤勉", curiosity: "好奇心", metabolism: "代谢"
+  };
+  var ANIMAL_LOCI_LABEL = {
+    speed: "Speed", fearfulness: "Fearfulness", sociability: "Sociability", metabolism: "Metabolism",
+    foraging: "Foraging", fertility: "Fertility", longevity: "Longevity", size: "Body Size", coat: "Coat Hue"
+  };
+  var RESIDENT_LOCI_LABEL = {
+    fearfulness: "Fearfulness", sociability: "Sociability", diligence: "Diligence",
+    curiosity: "Curiosity", metabolism: "Metabolism"
+  };
+  var FORAGE_BIOMES = ["grass", "meadow", "forest", "deep_forest", "wetland", "orchard", "farmland", "pasture", "yard"];
+  var FORAGE_ZH = {
+    grass: "草地", meadow: "草甸", forest: "森林", deep_forest: "深林", wetland: "湿地",
+    orchard: "果园", farmland: "农田", pasture: "牧场", yard: "农家院"
+  };
+  var AGE_CLASS_ZH = { juvenile: "幼年", adult: "成年", elder: "老年" };
+  var SEX_ZH = { male: "雄性", female: "雌性" };
+  var DEATH_CAUSE_ZH = { starvation: "饿死", old_age: "老死", oldAge: "老死" };
+  var GEN_RING_COLORS = ["#64748b", "#38bdf8", "#a78bfa", "#f472b6", "#fbbf24", "#34d399"];
+  var COAT_BIN_COLORS = ["#b45309", "#ca8a04", "#65a30d", "#0d9488", "#2563eb", "#9333ea"];
   var NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"];
   var NEED_ZH = { hunger: "饥饿", thirst: "口渴", energy: "精力", social: "社交", hygiene: "卫生" };
   var EMOTION_KEYS = ["fear", "joy", "anger", "sadness", "disgust"];
@@ -1185,6 +1364,7 @@
     hudCountsChip: $("hud-counts-chip"), hudBrain: $("hud-brain"), hudMood: $("hud-mood"),
     hudMoodChip: $("hud-mood-chip"), hudMoodDot: $("hud-mood-dot"), hudAi: $("hud-ai"), hudAiChip: $("hud-ai-chip"),
     hudVisitor: $("hud-visitor"), hudNet: $("hud-net"), speciesStrip: $("species-strip"),
+    hudEvo: $("hud-evo"), hudEvoChip: $("hud-evo-chip"),
     filterGroup: $("filter-group"), followBtn: $("btn-follow"), zoomOutBtn: $("btn-zoom-out"),
     zoomLabel: $("zoom-label"), zoomInBtn: $("btn-zoom-in"), fitBtn: $("btn-fit"),
     zoomDetailBtn: $("btn-zoom-detail"), resetViewBtn: $("btn-reset-view"), legendBtn: $("btn-legend"),
@@ -1212,6 +1392,25 @@
     detAnimalPrefPrey: $("det-animal-pref-prey"), detAnimalPrefSociability: $("det-animal-pref-sociability"),
     detAnimalPrefBuddy: $("det-animal-pref-buddy"), detAnimalPrefWeather: $("det-animal-pref-weather"),
     detAnimalPrefCycle: $("det-animal-pref-cycle"), detAnimalPrefSensitivity: $("det-animal-pref-sensitivity"),
+    detResidentGenomeSection: $("det-resident-genome-section"), detResidentGenomeNote: $("det-resident-genome-note"),
+    detResidentGenome: $("det-resident-genome"),
+    detAnimalLifecycleSection: $("det-animal-lifecycle-section"), detAnimalLifecycleNote: $("det-animal-lifecycle-note"),
+    detAnimalLifecycleGrid: $("det-animal-lifecycle-grid"), detAnimalLifecycleLegacy: $("det-animal-lifecycle-legacy"),
+    detAnimalSex: $("det-animal-sex"), detAnimalAgeClass: $("det-animal-age-class"), detAnimalAge: $("det-animal-age"),
+    detAnimalRepro: $("det-animal-repro"), detAnimalSatiety: $("det-animal-satiety"), detAnimalSatietyVal: $("det-animal-satiety-val"),
+    detAnimalGenomeSection: $("det-animal-genome-section"), detAnimalGenomeNote: $("det-animal-genome-note"),
+    detAnimalGeneration: $("det-animal-generation"), detAnimalLineage: $("det-animal-lineage"),
+    detAnimalParents: $("det-animal-parents"), detAnimalGenome: $("det-animal-genome"),
+    detAnimalCoat: $("det-animal-coat"), detAnimalCoatText: $("det-animal-coat-text"),
+    evoLegacyNote: $("evo-legacy-note"), evoPopSection: $("evo-pop-section"), evoSub: $("evo-sub"),
+    evoBirths: $("evo-births"), evoNaturalDeaths: $("evo-natural-deaths"), evoHunts: $("evo-hunts"),
+    evoMaxGen: $("evo-max-gen"), evoAnimals: $("evo-animals"), evoEntityGen: $("evo-entity-gen"),
+    evoStarvationDeaths: $("evo-starvation-deaths"), evoOldAgeDeaths: $("evo-oldage-deaths"),
+    evoAgeClasses: $("evo-age-classes"), evoSpeciesChips: $("evo-species-chips"), evoGenBars: $("evo-gen-bars"),
+    evoPopNote: $("evo-pop-note"),
+    evoPhenoDetails: $("evo-pheno-details"), evoPheno: $("evo-pheno"), evoCoatBins: $("evo-coat-bins"),
+    evoCoatNote: $("evo-coat-note"), evoForageDetails: $("evo-forage-details"), evoForageTotal: $("evo-forage-total"),
+    evoForageList: $("evo-forage-list"),
     detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
     rosterMood: $("roster-mood"), rosterList: $("roster-list"),
@@ -1300,6 +1499,15 @@
     if (node.__cls !== cls) { node.__cls = cls; node.className = cls; }
   }
   function needLevel(v) { return v >= 55 ? "lvl-ok" : (v >= 30 ? "lvl-warn" : "lvl-danger"); }
+  function statNumber(stats, key) {
+    if (!stats) return null;
+    var v = Number(stats[key]);
+    return Number.isFinite(v) ? v : null;
+  }
+  function statDisplay(stats, key) {
+    var v = statNumber(stats, key);
+    return v === null ? "—" : String(v);
+  }
 
   function roleZh(role) {
     if (ROLE_ZH[role]) return ROLE_ZH[role];
@@ -1325,6 +1533,100 @@
     return BIOME_PREF_ZH[biome] || biome;
   }
   function cycleZh(cycle) { return ACTIVITY_CYCLE_ZH[cycle] || cycle || "—"; }
+
+  function pairPhenotype(pair) {
+    if (!Array.isArray(pair) || pair.length < 2) return null;
+    var a = Number(pair[0]), b = Number(pair[1]);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    return clamp((a + b) / 2000, 0, 1);
+  }
+
+  function expressLoci(loci, keys) {
+    if (!loci || typeof loci !== "object") return null;
+    var out = {};
+    for (var i = 0; i < keys.length; i += 1) {
+      var p = pairPhenotype(loci[keys[i]]);
+      if (p === null) return null;
+      out[keys[i]] = p;
+    }
+    return out;
+  }
+
+  function coatColor(p) {
+    if (!Number.isFinite(p)) return "#64748b";
+    var hue = Math.round(clamp(p, 0, 1) * 340);
+    return "hsl(" + hue + ", 62%, 54%)";
+  }
+
+  function genotypeMetadata(kind) {
+    var key = kind === "resident" ? "residentGeneLoci" : "animalGeneLoci";
+    var fallbackOrder = kind === "resident" ? RESIDENT_LOCI_ORDER : ANIMAL_LOCI_ORDER;
+    var fallbackZh = kind === "resident" ? RESIDENT_LOCI_ZH : ANIMAL_LOCI_ZH;
+    var fallbackLabel = kind === "resident" ? RESIDENT_LOCI_LABEL : ANIMAL_LOCI_LABEL;
+    var byId = {};
+    var order = [];
+    var src = state.content && Array.isArray(state.content[key]) ? state.content[key] : null;
+    if (src && src.length) {
+      src.forEach(function (entry) {
+        if (!entry || entriesSeen(byId, entry.id)) return;
+        var id = String(entry.id);
+        byId[id] = {
+          id: id,
+          zh: typeof entry.zh === "string" && entry.zh ? entry.zh : (fallbackZh[id] || String(entry.label || id)),
+          label: typeof entry.label === "string" && entry.label ? entry.label : (fallbackLabel[id] || id),
+          effect: typeof entry.effect === "string" ? entry.effect : ""
+        };
+        order.push(id);
+      });
+    }
+    fallbackOrder.forEach(function (id) {
+      if (entriesSeen(byId, id)) return;
+      byId[id] = { id: id, zh: fallbackZh[id] || id, label: fallbackLabel[id] || id, effect: "" };
+      order.push(id);
+    });
+    return { order: order, byId: byId };
+  }
+  function entriesSeen(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+
+  function geneZh(kind, locus) {
+    var meta = genotypeMetadata(kind).byId[locus];
+    if (meta && meta.zh) return meta.zh;
+    return (kind === "resident" ? RESIDENT_LOCI_ZH : ANIMAL_LOCI_ZH)[locus] || locus;
+  }
+  function geneLabel(kind, locus) {
+    var meta = genotypeMetadata(kind).byId[locus];
+    return meta ? (meta.label || locus) : locus;
+  }
+  function geneEffect(kind, locus) {
+    var meta = genotypeMetadata(kind).byId[locus];
+    return meta && meta.effect ? meta.effect : "";
+  }
+
+  function ageClassFromLifecycle(lc) {
+    if (!lc) return null;
+    var age = Number(lc.ageTicks), maturity = Number(lc.maturityTicks), lifespan = Number(lc.lifespanTicks);
+    if (!Number.isFinite(age) || !Number.isFinite(maturity) || !Number.isFinite(lifespan)) return null;
+    if (age < maturity) return "juvenile";
+    if (lifespan > 0 && age >= lifespan * 0.8) return "elder";
+    return "adult";
+  }
+  function fmtDays(ticks) {
+    var n = Number(ticks);
+    if (!Number.isFinite(n)) return "—";
+    return (Math.max(0, n) / 2400).toFixed(1) + "d";
+  }
+  function fmtTickCount(ticks) {
+    var n = Number(ticks);
+    if (!Number.isFinite(n)) return "—";
+    return Math.max(0, Math.round(n)).toString();
+  }
+  function setPhenoBar(node, pct, extraClass) {
+    if (!node) return;
+    var w = clamp(Math.round(pct * 100), 0, 100) + "%";
+    if (node.__w !== w) { node.__w = w; node.style.width = w; }
+    var cls = "bar-fill " + (extraClass || "pheno");
+    if (node.__cls !== cls) { node.__cls = cls; node.className = cls; }
+  }
 
   function normEmotions(raw) {
     if (!raw || typeof raw !== "object") return null;
@@ -1395,6 +1697,92 @@
     setClass(node, "mood-badge mood-" + dom.key);
     setTitle(node, "主导情绪（最高值）：" + EMOTION_ZH[dom.key] + " " + dom.value + " / 100 · 恐惧 " + emotions.fear +
       " · 喜悦 " + emotions.joy + " · 愤怒 " + emotions.anger + " · 悲伤 " + emotions.sadness + " · 厌恶 " + emotions.disgust);
+  }
+
+  function genomeOwnKeys(kind) {
+    return genotypeMetadata(kind).order;
+  }
+
+  function parentsText(parentIds) {
+    if (!Array.isArray(parentIds) || parentIds.length < 2) return "创始个体（无亲本）";
+    var mother = parentIds[0], father = parentIds[1];
+    if ((mother === null || mother === undefined) && (father === null || father === undefined)) return "创始个体（无亲本）";
+    return "母 " + (mother === null || mother === undefined ? "—" : "#" + mother) +
+      " · 父 " + (father === null || father === undefined ? "—" : "#" + father);
+  }
+
+  function reproStatusText(lc, tick) {
+    if (!lc || typeof lc !== "object") return "—";
+    var now = Number.isFinite(Number(tick)) ? Number(tick) : 0;
+    var preg = lc.pregnancy;
+    if (preg && typeof preg === "object") {
+      var due = Number(preg.dueTick);
+      var remaining = Number.isFinite(due) ? Math.max(0, due - now) : null;
+      var parts = ["怀孕中"];
+      if (remaining !== null) parts.push("预产 +" + remaining + " tick（" + (remaining / 2400).toFixed(1) + "d）");
+      if (Number.isFinite(Number(preg.litterSize))) parts.push("胎数 " + Number(preg.litterSize));
+      if (Number.isFinite(Number(preg.sireGeneration))) parts.push("父代 G" + Number(preg.sireGeneration));
+      return parts.join(" · ");
+    }
+    var cd = Number(lc.reproductionCooldownUntilTick);
+    if (Number.isFinite(cd)) {
+      var rem = cd - now;
+      if (rem > 0) return "繁殖冷却 " + Math.ceil(rem) + " tick（" + (rem / 2400).toFixed(1) + "d）";
+      return "可繁殖（无冷却）";
+    }
+    return "—";
+  }
+
+  function lifeAgeText(lc) {
+    if (!lc) return "—";
+    var age = Number(lc.ageTicks), maturity = Number(lc.maturityTicks), lifespan = Number(lc.lifespanTicks);
+    if (!Number.isFinite(age)) return "—";
+    return fmtDays(age) + " / " + (Number.isFinite(maturity) ? fmtDays(maturity) : "—") + " / " +
+      (Number.isFinite(lifespan) ? fmtDays(lifespan) : "—");
+  }
+
+  function genomeSummaryLine(kind, genome) {
+    if (!genome || !genome.loci) return "";
+    var bits = [];
+    var order = genomeOwnKeys(kind);
+    for (var i = 0; i < order.length; i += 1) {
+      var locus = order[i];
+      var p = pairPhenotype(genome.loci[locus]);
+      bits.push(geneZh(kind, locus) + " " + (p === null ? "—" : Math.round(p * 100) + "%"));
+    }
+    return bits.join(" · ");
+  }
+
+  function renderLociInto(container, kind, genome) {
+    if (!container) return;
+    container.textContent = "";
+    if (!genome || !genome.loci) return;
+    var order = genomeOwnKeys(kind);
+    for (var i = 0; i < order.length; i += 1) {
+      var locus = order[i];
+      var p = pairPhenotype(genome.loci[locus]);
+      var row = document.createElement("div");
+      row.className = "loci-row";
+      row.title = geneZh(kind, locus) + "（" + geneLabel(kind, locus) + "）" +
+        (p === null ? " · 无效等位基因" : " · 表型 " + (p * 100).toFixed(1) + "%（均值/1000）") +
+        (geneEffect(kind, locus) ? " — " + geneEffect(kind, locus) : "");
+      var label = document.createElement("span");
+      label.className = "loci-label";
+      label.textContent = geneZh(kind, locus);
+      var bar = document.createElement("div");
+      bar.className = "bar";
+      var fill = document.createElement("div");
+      fill.className = "bar-fill pheno";
+      fill.style.width = (p === null ? 0 : Math.round(p * 100)) + "%";
+      bar.appendChild(fill);
+      var val = document.createElement("span");
+      val.className = "loci-val";
+      val.textContent = p === null ? "—" : Math.round(p * 100) + "%";
+      row.appendChild(label);
+      row.appendChild(bar);
+      row.appendChild(val);
+      container.appendChild(row);
+    }
   }
 
   function residentNameById(rid, d) {
@@ -1658,7 +2046,18 @@
     selected: null,
     hover: null,
     follow: false,
-    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true },
+    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false },
+    defaultFilters: { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true, forage: false },
+    forageHistory: {},
+    forageHistoryCount: 0,
+    forageLastSampleAt: 0,
+    forageSig: "",
+    forageOverlay: null,
+    evoBuilt: false,
+    evoSpeciesRows: new Map(),
+    evoForageRows: new Map(),
+    evoPhenoRows: {},
+    evoCoatBins: [],
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     terrainCanvas: null,
@@ -1981,6 +2380,11 @@
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
     state.lastMouse = null;
+    state.forageHistory = {};
+    state.forageHistoryCount = 0;
+    state.forageLastSampleAt = 0;
+    state.forageSig = "";
+    state.forageOverlay = null;
     clearTimeout(state.releaseTimer || 0);
     syncFollowButton();
     hideTooltip();
@@ -1990,8 +2394,10 @@
     resetSpeciesStrip();
     resetRoleSelect();
     resetRosterDom();
+    resetEvoPanel();
     updateRoster(true);
     updateDetail(true);
+    updateEvoPanel(ensureDerived());
     updateZoomLabel();
     buildLegend();
     syncRegionFilterChip();
@@ -2305,7 +2711,9 @@
     populateRoleSelect();
     state.rosterBuilt = false;
     resetRosterDom();
+    resetEvoPanel();
     updateRoster(true);
+    updateEvoPanel(ensureDerived());
     addLog("info", "内容已加载：居民 " + (Array.isArray(payload.residents) ? payload.residents.length : 0) +
       "，角色 " + (Array.isArray(payload.roles) ? payload.roles.length : 0) +
       "，物种 " + (Array.isArray(payload.animalSpecies) ? payload.animalSpecies.length : 0) +
@@ -2374,6 +2782,19 @@
         return { text: name + " 到 " + place + " 避雨" };
       case "hunt":
         return { text: speciesZh(p.predator) + " 捕到了 " + speciesZh(p.prey) };
+      case "birth": {
+        var bCount = Number.isFinite(Number(p.count)) ? Number(p.count) : (Number.isFinite(Number(p.litterSize)) ? Number(p.litterSize) : 1);
+        var bGen = Number.isFinite(Number(p.generation)) ? Number(p.generation) : 0;
+        var bParents = "";
+        if (p.motherId !== undefined && p.motherId !== null) bParents += " · 母 #" + p.motherId;
+        if (p.fatherId !== undefined && p.fatherId !== null) bParents += " 父 #" + p.fatherId;
+        return { text: speciesZh(p.species) + " 新生 " + bCount + " 只（第 " + bGen + " 代" + bParents + "）" };
+      }
+      case "death": {
+        var dCause = DEATH_CAUSE_ZH[p.cause] || cleanText(p.cause || "未知原因", 20);
+        var dGen = Number.isFinite(Number(p.generation)) ? "第 " + Number(p.generation) + " 代" : "世代 —";
+        return { text: speciesZh(p.species) + (p.animalEntityId !== undefined ? " #" + p.animalEntityId : "") + " " + dCause + "（" + dGen + "）" };
+      }
       case "restock":
         return { text: (Number.isFinite(Number(p.count)) ? Number(p.count) : 0) + " 只动物回到了小镇野外与农场" };
       default:
@@ -2645,39 +3066,91 @@
     return state.derived;
   }
 
+  function phenoBucketAdd(bucket, phenos) {
+    bucket.count += 1;
+    for (var i = 0; i < ANIMAL_LOCI_ORDER.length; i += 1) {
+      var k = ANIMAL_LOCI_ORDER[i];
+      bucket.sum[k] = (bucket.sum[k] || 0) + phenos[k];
+    }
+  }
+  function phenoBucketMean(bucket) {
+    if (!bucket || bucket.count <= 0) return null;
+    var out = {};
+    for (var i = 0; i < ANIMAL_LOCI_ORDER.length; i += 1) {
+      var k = ANIMAL_LOCI_ORDER[i];
+      out[k] = bucket.sum[k] / bucket.count;
+    }
+    return out;
+  }
+  function emptySpeciesStat() {
+    return {
+      count: 0, wild: 0, domestic: 0,
+      genSum: 0, genCount: 0, maxGen: 0, hasGenome: false,
+      age: { juvenile: 0, adult: 0, elder: 0 }, ageCounted: 0
+    };
+  }
+
   function rebuildDerived() {
     var d = {
-      clock: null, weather: null, stats: null, ai: null,
+      clock: null, weather: null, stats: null, ai: null, forage: null,
       residents: [], animals: [], visitors: [],
       byRid: new Map(), byEid: new Map(),
       speciesCounts: {}, wild: 0, domestic: 0,
       bt: 0, aiBrains: 0,
       avgNeeds: null, activityCounts: {}, placeIndoorCounts: {},
-      avgEmotions: null, moodCounts: {}, emotionResidentCount: 0
+      avgEmotions: null, moodCounts: {}, emotionResidentCount: 0,
+      hasForageComponent: false, hasGenomeComponent: false, hasLifecycleComponent: false, hasNewStats: false,
+      animalGen: {
+        total: 0, wild: 0, domestic: 0, withGenome: 0, withLifecycle: 0,
+        maxGeneration: 0, genSum: 0, genCount: 0, genCounts: {},
+        ageCounts: { juvenile: 0, adult: 0, elder: 0 }, ageCounted: 0,
+        species: {},
+        pheno: {
+          overall: { sum: {}, count: 0 },
+          wild: { sum: {}, count: 0 },
+          domestic: { sum: {}, count: 0 }
+        },
+        coatBins: [0, 0, 0, 0, 0, 0], coatCount: 0,
+        phenoMeans: { overall: null, wild: null, domestic: null }
+      }
     };
     var needSums = { hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 };
     var needCount = 0;
     var emoSums = { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
     var emoCount = 0;
     var moodCounts = { fear: 0, joy: 0, anger: 0, sadness: 0, disgust: 0 };
+    var ag = d.animalGen;
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent !== "object") return;
       var c = ent.components && typeof ent.components === "object" ? ent.components : {};
       if (ent.kind === "world") {
         if (c.TownClock) d.clock = c.TownClock;
         if (c.TownWeather) d.weather = c.TownWeather;
-        if (c.TownStats) d.stats = c.TownStats;
+        if (c.TownStats) {
+          d.stats = c.TownStats;
+          if (Number.isFinite(Number(c.TownStats.births)) || Number.isFinite(Number(c.TownStats.naturalDeaths)) ||
+              Number.isFinite(Number(c.TownStats.starvationDeaths)) || Number.isFinite(Number(c.TownStats.oldAgeDeaths)) ||
+              Number.isFinite(Number(c.TownStats.maxGeneration))) {
+            d.hasNewStats = true;
+          }
+        }
         if (c.TownAIStats) d.ai = c.TownAIStats;
+        if (c.TownForage && typeof c.TownForage === "object" && c.TownForage.biomes && typeof c.TownForage.biomes === "object") {
+          d.forage = c.TownForage;
+          d.hasForageComponent = true;
+        }
         return;
       }
       if (ent.kind === "resident") {
         var info = c.ResidentInfo;
         if (!info || typeof info !== "object") return;
+        var rg = c.ResidentGenome && typeof c.ResidentGenome === "object" && c.ResidentGenome.loci ? c.ResidentGenome : null;
         var rItem = {
           type: "resident", eid: ent.id, ent: ent, info: info,
           state: c.ResidentState || null, needs: c.ResidentNeeds || null,
           directive: c.ResidentDirective || null, transform: ent.transform || null,
           prefs: c.ResidentPreferences && typeof c.ResidentPreferences === "object" ? c.ResidentPreferences : null,
+          genome: rg,
           emotions: normEmotions(c.Emotions)
         };
         d.residents.push(rItem);
@@ -2722,10 +3195,17 @@
         return;
       }
       if (c.AnimalInfo && typeof c.AnimalInfo === "object") {
+        var genome = c.AnimalGenome && typeof c.AnimalGenome === "object" && c.AnimalGenome.loci ? c.AnimalGenome : null;
+        var lifecycle = c.AnimalLifecycle && typeof c.AnimalLifecycle === "object" ? c.AnimalLifecycle : null;
+        var phenos = genome ? expressLoci(genome.loci, ANIMAL_LOCI_ORDER) : null;
         var aItem = {
           type: "animal", eid: ent.id, ent: ent, info: c.AnimalInfo,
           state: c.AnimalState || null, transform: ent.transform || null,
           prefs: c.AnimalPreferences && typeof c.AnimalPreferences === "object" ? c.AnimalPreferences : null,
+          genome: genome,
+          lifecycle: lifecycle,
+          phenos: phenos,
+          sizePheno: phenos ? phenos.size : null,
           emotions: normEmotions(c.Emotions)
         };
         d.animals.push(aItem);
@@ -2733,8 +3213,54 @@
         var sp = aItem.info.species || ent.kind;
         d.speciesCounts[sp] = (d.speciesCounts[sp] || 0) + 1;
         if (aItem.info.wild) d.wild += 1; else d.domestic += 1;
+
+        if (genome) d.hasGenomeComponent = true;
+        if (lifecycle) d.hasLifecycleComponent = true;
+        ag.total += 1;
+        if (aItem.info.wild) ag.wild += 1; else ag.domestic += 1;
+        if (!ag.species[sp]) ag.species[sp] = emptySpeciesStat();
+        var spStat = ag.species[sp];
+        spStat.count += 1;
+        if (aItem.info.wild) spStat.wild += 1; else spStat.domestic += 1;
+
+        if (genome) {
+          ag.withGenome += 1;
+          spStat.hasGenome = true;
+          var gnum = Number(genome.generation);
+          if (Number.isFinite(gnum) && gnum >= 0) {
+            gnum = Math.floor(gnum);
+            ag.genCounts[gnum] = (ag.genCounts[gnum] || 0) + 1;
+            ag.genSum += gnum;
+            ag.genCount += 1;
+            if (gnum > ag.maxGeneration) ag.maxGeneration = gnum;
+            spStat.genSum += gnum;
+            spStat.genCount += 1;
+            if (gnum > spStat.maxGen) spStat.maxGen = gnum;
+          }
+        }
+        if (lifecycle) {
+          ag.withLifecycle += 1;
+          var ageClass = ageClassFromLifecycle(lifecycle);
+          if (ageClass) {
+            ag.ageCounts[ageClass] += 1;
+            ag.ageCounted += 1;
+            spStat.age[ageClass] += 1;
+            spStat.ageCounted += 1;
+          }
+        }
+        if (phenos) {
+          phenoBucketAdd(ag.pheno.overall, phenos);
+          phenoBucketAdd(aItem.info.wild ? ag.pheno.wild : ag.pheno.domestic, phenos);
+          var bin = clamp(Math.floor(phenos.coat * 6), 0, 5);
+          ag.coatBins[bin] += 1;
+          ag.coatCount += 1;
+        }
       }
     });
+    ag.phenoMeans.overall = phenoBucketMean(ag.pheno.overall);
+    ag.phenoMeans.wild = phenoBucketMean(ag.pheno.wild);
+    ag.phenoMeans.domestic = phenoBucketMean(ag.pheno.domestic);
+    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent;
     d.residents.sort(function (a, b) {
       return String(a.info.id).localeCompare(String(b.info.id));
     });
@@ -2918,6 +3444,23 @@
       setTitle(el.hudCountsChip, "人口（TownStats）");
     }
 
+    var evoBirths = statNumber(stats, "births");
+    var evoNaturalDeaths = statNumber(stats, "naturalDeaths");
+    var evoHunts = statNumber(stats, "hunts");
+    var evoMaxGen = statNumber(stats, "maxGeneration");
+    var evoStarve = statNumber(stats, "starvationDeaths");
+    var evoOldAge = statNumber(stats, "oldAgeDeaths");
+    setText(el.hudEvo, (evoBirths === null && evoNaturalDeaths === null && evoMaxGen === null)
+      ? "出生 — · 死亡 — · 最高 — 代"
+      : "出生 " + (evoBirths === null ? "—" : evoBirths) +
+        " · 死亡 " + (evoNaturalDeaths === null ? "—" : evoNaturalDeaths) +
+        " · 最高 " + (evoMaxGen === null ? "—" : evoMaxGen) + " 代");
+    setTitle(el.hudEvoChip, "TownStats 演化统计 · 捕猎 " + (evoHunts === null ? "—" : evoHunts) +
+      " · 饿死 " + (evoStarve === null ? "—" : evoStarve) +
+      " · 老死 " + (evoOldAge === null ? "—" : evoOldAge) +
+      " · 自然死亡 " + (evoNaturalDeaths === null ? "—" : evoNaturalDeaths) +
+      " · 最高世代 " + (evoMaxGen === null ? "—" : evoMaxGen));
+
     setText(el.hudBrain, "BT " + d.bt + " · AI " + d.aiBrains);
     setTitle(el.hudBrain.parentNode, "居民大脑模式：BT 行为树 " + d.bt + " 人 · AI 外部大脑 " + d.aiBrains + " 人");
 
@@ -2982,6 +3525,7 @@
     setTitle(el.hudNet, "世界 tick：" + (state.tick === null ? "—" : state.tick) + " · tick 频率 " + state.tickRate + " tps · RTT " + (state.rtt === null ? "—" : state.rtt + " ms"));
 
     updateSpeciesCounts();
+    updateEvoPanel(d);
 
     // Average needs
     if (d.avgNeeds) {
@@ -3019,6 +3563,408 @@
     var disabled = !state.joined;
     if (el.chatInput.disabled !== disabled) el.chatInput.disabled = disabled;
     if (el.sendChatBtn.disabled !== disabled) el.sendChatBtn.disabled = disabled;
+  }
+
+  // =====================================================================
+  // Evolution / ecology panel
+  // =====================================================================
+  function speciesOrderList() {
+    if (state.content && Array.isArray(state.content.animalSpecies) && state.content.animalSpecies.length) {
+      var out = [];
+      state.content.animalSpecies.forEach(function (sp) {
+        if (sp && sp.id && out.indexOf(sp.id) === -1) out.push(sp.id);
+      });
+      if (out.length) return out;
+    }
+    return SPECIES_ORDER.slice();
+  }
+
+  function ensureEvoStructure() {
+    if (state.evoBuilt) return;
+    state.evoBuilt = true;
+    state.evoSpeciesRows = new Map();
+    state.evoForageRows = new Map();
+    state.evoPhenoRows = {};
+    state.evoCoatBins = [];
+
+    // Species chips (live counts + computed mean/max generation)
+    el.evoSpeciesChips.textContent = "";
+    var species = speciesOrderList();
+    species.forEach(function (sp) {
+      var chip = document.createElement("span");
+      chip.className = "evo-chip";
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = SPECIES_COLORS[sp] || "#94a3b8";
+      var name = document.createElement("span");
+      name.textContent = speciesZh(sp);
+      var count = document.createElement("b");
+      count.textContent = "—";
+      var gen = document.createElement("span");
+      gen.className = "tt-muted";
+      gen.textContent = "";
+      chip.appendChild(dot);
+      chip.appendChild(name);
+      chip.appendChild(count);
+      chip.appendChild(gen);
+      el.evoSpeciesChips.appendChild(chip);
+      state.evoSpeciesRows.set(sp, { chip: chip, count: count, gen: gen });
+    });
+
+    // Phenotype mean rows (9 loci, overall / wild / domestic columns)
+    el.evoPheno.textContent = "";
+    var head = document.createElement("div");
+    head.className = "loci-row loci-triple";
+    var h0 = document.createElement("span"); h0.className = "loci-label"; h0.textContent = "位点";
+    var h1 = document.createElement("span");
+    var h2 = document.createElement("span"); h2.className = "loci-head"; h2.textContent = "全部";
+    var h3 = document.createElement("span"); h3.className = "loci-head"; h3.textContent = "野生";
+    var h4 = document.createElement("span"); h4.className = "loci-head"; h4.textContent = "家养";
+    head.appendChild(h0); head.appendChild(h1); head.appendChild(h2); head.appendChild(h3); head.appendChild(h4);
+    el.evoPheno.appendChild(head);
+    ANIMAL_LOCI_ORDER.forEach(function (locus) {
+      var row = document.createElement("div");
+      row.className = "loci-row loci-triple";
+      row.title = geneLabel("animal", locus) + (geneEffect("animal", locus) ? " — " + geneEffect("animal", locus) : "");
+      var label = document.createElement("span");
+      label.className = "loci-label";
+      label.textContent = geneZh("animal", locus);
+      var barWrap = document.createElement("div");
+      barWrap.className = "bar";
+      var fill = document.createElement("div");
+      fill.className = "bar-fill pheno";
+      barWrap.appendChild(fill);
+      var vAll = document.createElement("span");
+      vAll.className = "loci-val";
+      vAll.textContent = "—";
+      var vWild = document.createElement("span");
+      vWild.className = "loci-val";
+      vWild.textContent = "—";
+      var vDom = document.createElement("span");
+      vDom.className = "loci-val";
+      vDom.textContent = "—";
+      row.appendChild(label); row.appendChild(barWrap); row.appendChild(vAll); row.appendChild(vWild); row.appendChild(vDom);
+      el.evoPheno.appendChild(row);
+      state.evoPhenoRows[locus] = { fill: fill, all: vAll, wild: vWild, domestic: vDom };
+    });
+
+    // Coat hue distribution (6 bins)
+    el.evoCoatBins.textContent = "";
+    state.evoCoatBins = [];
+    for (var cb = 0; cb < 6; cb += 1) {
+      var bin = document.createElement("div");
+      bin.className = "coat-bin";
+      bin.title = "毛色表型分档 " + (cb + 1) + " / 6（色相 " + Math.round(((cb + 0.5) / 6) * 340) + "°）";
+      var sw = document.createElement("div");
+      sw.className = "sw";
+      sw.style.background = coatColor((cb + 0.5) / 6);
+      var cnt = document.createElement("span");
+      cnt.textContent = "0";
+      bin.appendChild(sw);
+      bin.appendChild(cnt);
+      el.evoCoatBins.appendChild(bin);
+      state.evoCoatBins.push({ bin: bin, cnt: cnt });
+    }
+
+    // Forage pool rows (9 biomes)
+    el.evoForageList.textContent = "";
+    FORAGE_BIOMES.forEach(function (biome) {
+      var row = document.createElement("div");
+      row.className = "forage-row";
+      var label = document.createElement("span");
+      label.className = "forage-label";
+      label.textContent = FORAGE_ZH[biome] || biome;
+      var barWrap = document.createElement("div");
+      barWrap.className = "bar";
+      var fill = document.createElement("div");
+      fill.className = "bar-fill";
+      barWrap.appendChild(fill);
+      var val = document.createElement("span");
+      val.className = "forage-val";
+      val.textContent = "—";
+      var pct = document.createElement("span");
+      pct.className = "forage-pct";
+      pct.textContent = "—";
+      var spark = document.createElement("canvas");
+      spark.className = "spark";
+      spark.width = 84;
+      spark.height = 28;
+      row.appendChild(label); row.appendChild(barWrap); row.appendChild(val); row.appendChild(pct); row.appendChild(spark);
+      el.evoForageList.appendChild(row);
+      state.evoForageRows.set(biome, { row: row, fill: fill, val: val, pct: pct, spark: spark });
+    });
+  }
+
+  function resetEvoPanel() {
+    state.evoBuilt = false;
+    state.evoSpeciesRows = new Map();
+    state.evoForageRows = new Map();
+    state.evoPhenoRows = {};
+    state.evoCoatBins = [];
+    state.forageHistory = {};
+    state.forageHistoryCount = 0;
+    state.forageLastSampleAt = 0;
+    state.forageSig = "";
+    state.forageOverlay = null;
+    state.evoGenSig = "";
+    if (el.evoSpeciesChips) el.evoSpeciesChips.textContent = "";
+    if (el.evoGenBars) el.evoGenBars.textContent = "";
+    if (el.evoPheno) el.evoPheno.textContent = "";
+    if (el.evoCoatBins) el.evoCoatBins.textContent = "";
+    if (el.evoForageList) el.evoForageList.textContent = "";
+    if (el.evoBirths) {
+      setText(el.evoBirths, "—"); setText(el.evoNaturalDeaths, "—"); setText(el.evoHunts, "—");
+      setText(el.evoMaxGen, "—"); setText(el.evoAnimals, "—"); setText(el.evoEntityGen, "—");
+      setText(el.evoStarvationDeaths, "—"); setText(el.evoOldAgeDeaths, "—"); setText(el.evoAgeClasses, "—");
+      setText(el.evoForageTotal, "总生物量 — / 承载 —");
+      setText(el.evoPopNote, "");
+      setText(el.evoSub, "统计 · 世代 · 觅食");
+    }
+    if (el.evoLegacyNote) setHidden(el.evoLegacyNote, true);
+  }
+
+  function fmtForageValue(v) {
+    var n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    return String(Math.round(n));
+  }
+
+  function drawForageSpark(canvas, hist, sampleCount) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    if (!hist || !hist.length) return;
+    var n = hist.length;
+    var padY = 4;
+    var stepX = n > 1 ? (w - 4) / (n - 1) : 0;
+    var last = hist[n - 1];
+    var color = last >= 0.66 ? "#4ade80" : (last >= 0.33 ? "#fbbf24" : "#f87171");
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    for (var i = 0; i < n; i += 1) {
+      var x = n > 1 ? 2 + i * stepX : w / 2;
+      var y = h - padY - clamp(hist[i], 0, 1) * (h - padY * 2);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    if (n === 1) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(w / 2, h - padY - clamp(hist[0], 0, 1) * (h - padY * 2), 3, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.fillRect(2, h - 3, w - 4, 1);
+  }
+
+  function renderEvoGenBars(ag, stats, computedMax) {
+    var maxGen = Math.max(computedMax, 0);
+    var statsMax = statNumber(stats, "maxGeneration");
+    if (statsMax !== null && statsMax > maxGen) maxGen = Math.floor(statsMax);
+    var counts = ag.genCounts;
+    var maxCount = 1;
+    for (var g = 0; g <= maxGen; g += 1) {
+      var c = counts[g] || 0;
+      if (c > maxCount) maxCount = c;
+    }
+    var sig = maxGen + ":" + Object.keys(counts).sort().map(function (k) { return k + "=" + counts[k]; }).join(",");
+    if (state.evoGenSig === sig) return;
+    state.evoGenSig = sig;
+    el.evoGenBars.textContent = "";
+    for (var gen = 0; gen <= maxGen; gen += 1) {
+      var n = counts[gen] || 0;
+      var row = document.createElement("div");
+      row.className = "gen-row";
+      var lbl = document.createElement("span");
+      lbl.className = "gen-label";
+      lbl.textContent = "G" + gen;
+      var bar = document.createElement("div");
+      bar.className = "gen-bar";
+      var fill = document.createElement("div");
+      fill.className = "gen-fill";
+      fill.style.width = Math.round((n / maxCount) * 100) + "%";
+      fill.style.opacity = n === 0 ? "0.25" : "1";
+      bar.appendChild(fill);
+      var cnt = document.createElement("span");
+      cnt.className = "gen-count";
+      cnt.textContent = String(n);
+      row.title = "第 " + gen + " 代 · " + n + " 只";
+      row.appendChild(lbl); row.appendChild(bar); row.appendChild(cnt);
+      el.evoGenBars.appendChild(row);
+    }
+  }
+
+  function updateEvoPanel(d) {
+    if (!el.evoBirths) return;
+    ensureEvoStructure();
+    var stats = d.stats;
+    var ag = d.animalGen;
+    var hasStats = !!stats;
+    var hasAny = d.hasEvolutionData;
+    var showPop = hasAny;
+    var showPheno = ag.withGenome > 0;
+    var showForage = !!(d.forage && d.forage.biomes && typeof d.forage.biomes === "object");
+    setHidden(el.evoLegacyNote, hasAny);
+    if (el.evoPopSection) setHidden(el.evoPopSection, !showPop);
+    if (el.evoPhenoDetails) setHidden(el.evoPhenoDetails, !showPheno);
+    if (el.evoForageDetails) setHidden(el.evoForageDetails, !showForage);
+    if (!hasAny) {
+      setText(el.evoSub, "旧版服务器无演化数据");
+      return;
+    }
+
+    // Stats cards
+    setText(el.evoBirths, statDisplay(stats, "births"));
+    setText(el.evoNaturalDeaths, statDisplay(stats, "naturalDeaths"));
+    setText(el.evoHunts, statDisplay(stats, "hunts"));
+    setText(el.evoMaxGen, statDisplay(stats, "maxGeneration"));
+    setText(el.evoStarvationDeaths, statDisplay(stats, "starvationDeaths"));
+    setText(el.evoOldAgeDeaths, statDisplay(stats, "oldAgeDeaths"));
+    var wildN = statNumber(stats, "wildlife");
+    var domN = statNumber(stats, "domestic");
+    var totalAnimals = (wildN === null ? ag.wild : wildN) + (domN === null ? ag.domestic : domN);
+    setText(el.evoAnimals, totalAnimals + " (" + (wildN === null ? ag.wild : wildN) + "/" + (domN === null ? ag.domestic : domN) + ")");
+    var meanGen = ag.genCount > 0 ? ag.genSum / ag.genCount : null;
+    setText(el.evoEntityGen, meanGen === null ? "—" : meanGen.toFixed(2) + " / G" + ag.maxGeneration);
+    if (ag.ageCounted > 0) {
+      setText(el.evoAgeClasses, ag.ageCounts.juvenile + "/" + ag.ageCounts.adult + "/" + ag.ageCounts.elder);
+    } else {
+      setText(el.evoAgeClasses, "—");
+    }
+    var popBits = [];
+    if (ag.genCount > 0) popBits.push("实体基因组 " + ag.genCount + " 份 · 平均 G" + meanGen.toFixed(2) + " · 最高 G" + ag.maxGeneration);
+    if (ag.withLifecycle > 0) popBits.push("生命周期 " + ag.withLifecycle + " 份");
+    if (showForage) popBits.push("觅食池 " + FORAGE_BIOMES.length);
+    setText(el.evoPopNote, popBits.join(" · "));
+
+    // Species chips
+    var species = speciesOrderList();
+    species.forEach(function (sp) {
+      var row = state.evoSpeciesRows.get(sp);
+      if (!row) return;
+      var st = ag.species[sp] || null;
+      var count = st ? st.count : (d.speciesCounts[sp] || 0);
+      setText(row.count, String(count));
+      if (st && st.genCount > 0) {
+        var mg = st.genSum / st.genCount;
+        setText(row.gen, "G" + st.maxGen + "·均" + mg.toFixed(1));
+        row.chip.title = speciesZh(sp) + " · " + count + " 只（野 " + st.wild + " / 家 " + st.domestic + "）· 平均世代 " + mg.toFixed(2) + " · 最高 G" + st.maxGen;
+        setTitle(row.chip, row.chip.title);
+      } else {
+        setText(row.gen, "");
+        setTitle(row.chip, speciesZh(sp) + " · " + count + " 只");
+      }
+    });
+
+    // Generation histogram
+    renderEvoGenBars(ag, stats, ag.maxGeneration);
+
+    // Phenotype means
+    if (showPheno) {
+      var means = ag.phenoMeans;
+      ANIMAL_LOCI_ORDER.forEach(function (locus) {
+        var row = state.evoPhenoRows[locus];
+        if (!row) return;
+        var all = means.overall ? means.overall[locus] : null;
+        var wild = means.wild ? means.wild[locus] : null;
+        var dom = means.domestic ? means.domestic[locus] : null;
+        if (all === null || all === undefined) {
+          setText(row.all, "—");
+          setPhenoBar(row.fill, 0);
+        } else {
+          setText(row.all, Math.round(all * 100) + "%");
+          setPhenoBar(row.fill, all);
+          row.fill.parentNode.parentNode.title = geneZh("animal", locus) + "（" + geneLabel("animal", locus) + "）· 全部 " +
+            (all * 100).toFixed(1) + "%" + (wild !== null && wild !== undefined ? " · 野生 " + (wild * 100).toFixed(1) + "%" : "") +
+            (dom !== null && dom !== undefined ? " · 家养 " + (dom * 100).toFixed(1) + "%" : "") +
+            (geneEffect("animal", locus) ? " — " + geneEffect("animal", locus) : "");
+        }
+        setText(row.wild, wild === null || wild === undefined ? "—" : Math.round(wild * 100) + "%");
+        setText(row.domestic, dom === null || dom === undefined ? "—" : Math.round(dom * 100) + "%");
+      });
+      var coatTotal = ag.coatCount;
+      for (var i = 0; i < state.evoCoatBins.length; i += 1) {
+        var cbin = state.evoCoatBins[i];
+        var ccount = ag.coatBins[i] || 0;
+        if (cbin.cnt.__n !== ccount) { cbin.cnt.__n = ccount; cbin.cnt.textContent = String(ccount); }
+        cbin.bin.title = "毛色表型分档 " + (i + 1) + " / 6 · " + ccount + " 只" +
+          (coatTotal > 0 ? "（" + Math.round((ccount / coatTotal) * 100) + "%）" : "");
+      }
+      setText(el.evoCoatNote, "毛色 coat：中性表型分布（6 档色相，共 " + coatTotal + " 只），无适应度影响。");
+    }
+
+    // Forage pools + client-side mini history
+    if (showForage) {
+      var pools = d.forage.biomes;
+      var totalB = 0, totalC = 0;
+      var ratiosNow = [];
+      for (var fi = 0; fi < FORAGE_BIOMES.length; fi += 1) {
+        var biome = FORAGE_BIOMES[fi];
+        var pool = pools[biome] && typeof pools[biome] === "object" ? pools[biome] : null;
+        var b = pool ? Number(pool.biomass) : NaN;
+        var cap = pool ? Number(pool.capacity) : NaN;
+        if (Number.isFinite(b)) totalB += b;
+        if (Number.isFinite(cap)) totalC += cap;
+        var ratio = pool && Number.isFinite(b) && Number.isFinite(cap) && cap > 0 ? clamp(b / cap, 0, 1) : 0;
+        ratiosNow.push(ratio);
+        var frow = state.evoForageRows.get(biome);
+        if (!frow) continue;
+        var pct = pool && Number.isFinite(b) && Number.isFinite(cap) && cap > 0 ? Math.round(ratio * 100) : null;
+        if (frow.fill.__w !== Math.round(ratio * 100) + "%") {
+          frow.fill.__w = Math.round(ratio * 100) + "%";
+          frow.fill.style.width = frow.fill.__w;
+        }
+        var fcls = "bar-fill " + (ratio < 0.25 ? "forage-low" : (ratio < 0.55 ? "forage-mid" : "forage-high"));
+        if (frow.fill.className !== fcls) frow.fill.className = fcls;
+        if (frow.val.__t !== fmtForageValue(b) + "/" + fmtForageValue(cap)) {
+          frow.val.__t = fmtForageValue(b) + "/" + fmtForageValue(cap);
+          frow.val.textContent = frow.val.__t;
+        }
+        var pctText = pct === null ? "—" : pct + "%";
+        if (frow.pct.__t !== pctText) { frow.pct.__t = pctText; frow.pct.textContent = pctText; }
+        frow.row.title = (FORAGE_ZH[biome] || biome) + " · 生物量 " + fmtForageValue(b) + " / 承载 " +
+          fmtForageValue(cap) + (pct === null ? "" : "（" + pct + "%）");
+      }
+      setText(el.evoForageTotal, "总生物量 " + fmtForageValue(totalB) + " / 承载 " + fmtForageValue(totalC) +
+        (totalC > 0 ? "（" + Math.round((totalB / totalC) * 100) + "%）" : "") +
+        (Number.isFinite(Number(d.forage.lastRegrowthDay)) ? " · 最近回补日 D" + d.forage.lastRegrowthDay : ""));
+      var nowMs = Date.now();
+      if (state.forageHistoryCount === 0 || nowMs - state.forageLastSampleAt >= 600) {
+        state.forageLastSampleAt = nowMs;
+        state.forageHistoryCount += 1;
+        for (var hi = 0; hi < FORAGE_BIOMES.length; hi += 1) {
+          var hb = FORAGE_BIOMES[hi];
+          if (!state.forageHistory[hb]) state.forageHistory[hb] = [];
+          var arr = state.forageHistory[hb];
+          arr.push(ratiosNow[hi]);
+          while (arr.length > 48) arr.shift();
+        }
+      }
+      for (var si = 0; si < FORAGE_BIOMES.length; si += 1) {
+        var sb = FORAGE_BIOMES[si];
+        var sr = state.evoForageRows.get(sb);
+        if (sr) drawForageSpark(sr.spark, state.forageHistory[sb] || [], state.forageHistoryCount);
+      }
+      // Forage richness overlay cache key (rebuilt lazily in renderFrame)
+      var sig = FORAGE_BIOMES.map(function (biome) {
+        var p = pools[biome];
+        return p ? Math.round(Number(p.biomass) / Math.max(1, Number(p.capacity)) * 1000) : -1;
+      }).join(",");
+      if (state.forageSig !== sig) state.forageSig = sig;
+    }
+
+    var subBits = [];
+    if (hasStats) subBits.push("出生 " + (statNumber(stats, "births") === null ? "—" : statNumber(stats, "births")));
+    if (ag.genCount > 0) subBits.push("G0–G" + ag.maxGeneration);
+    if (showForage) subBits.push("觅食池");
+    setText(el.evoSub, subBits.join(" · ") || "统计 · 世代 · 觅食");
   }
 
   // =====================================================================
@@ -3318,6 +4264,22 @@
         setText(el.detPrefSensitivity, "—"); setTitle(el.detPrefSensitivity, "");
         setText(el.detPrefFriends, "—"); setTitle(el.detPrefFriends, "");
       }
+
+      var rgen = res.genome;
+      if (rgen) {
+        setHidden(el.detResidentGenomeSection, false);
+        var rgNote = "G" + (Number.isFinite(Number(rgen.generation)) ? rgen.generation : "?") +
+          (rgen.lineageId ? " · 谱系 " + rgen.lineageId : "");
+        setText(el.detResidentGenomeNote, rgNote);
+        setTitle(el.detResidentGenomeNote, "ResidentGenome · generation " + rgen.generation +
+          " · lineageId " + (rgen.lineageId || "—") + " · parents " + parentsText(rgen.parentIds) +
+          " · birthTick " + (rgen.birthTick === undefined ? "—" : rgen.birthTick));
+        renderLociInto(el.detResidentGenome, "resident", rgen);
+      } else {
+        setHidden(el.detResidentGenomeSection, true);
+        setText(el.detResidentGenomeNote, "");
+        el.detResidentGenome.textContent = "";
+      }
     } else if (kindShown === "animal") {
       var ainfo = animal.info || {};
       var species = ainfo.species || animal.ent.kind || "animal";
@@ -3337,6 +4299,66 @@
       }
       setText(el.detAnimalPos, "#" + animal.eid + " · " + (atr && Number.isFinite(atr.x) && Number.isFinite(atr.y)
         ? "(" + atr.x.toFixed(1) + ", " + atr.y.toFixed(1) + ")" : "—"));
+
+      var alc = animal.lifecycle;
+      var satRow = el.detAnimalSatiety ? el.detAnimalSatiety.parentNode.parentNode : null;
+      if (alc) {
+        setHidden(el.detAnimalLifecycleGrid, false);
+        setHidden(satRow, false);
+        setHidden(el.detAnimalLifecycleLegacy, true);
+        setText(el.detAnimalLifecycleNote, "");
+        var sex = alc.sex === "male" ? "male" : (alc.sex === "female" ? "female" : "");
+        setText(el.detAnimalSex, sex ? SEX_ZH[sex] + "（" + sex + "）" : "—");
+        var aclass = ageClassFromLifecycle(alc);
+        setText(el.detAnimalAgeClass, aclass ? AGE_CLASS_ZH[aclass] + "（" + aclass + "）" : "—");
+        setText(el.detAnimalAge, lifeAgeText(alc));
+        setTitle(el.detAnimalAge, "当前年龄 / 性成熟 / 寿命（天 = ticks/2400）· ageTicks " +
+          fmtTickCount(alc.ageTicks) + " · maturityTicks " + fmtTickCount(alc.maturityTicks) +
+          " · lifespanTicks " + fmtTickCount(alc.lifespanTicks));
+        var repro = reproStatusText(alc, state.tick);
+        setText(el.detAnimalRepro, repro);
+        setTitle(el.detAnimalRepro, "reproductionCooldownUntilTick " + fmtTickCount(alc.reproductionCooldownUntilTick) +
+          (alc.pregnancy ? " · pregnancy dueTick " + fmtTickCount(alc.pregnancy.dueTick) +
+            " · litterSize " + fmtTickCount(alc.pregnancy.litterSize) +
+            " · sireId " + (alc.pregnancy.sireId === null || alc.pregnancy.sireId === undefined ? "—" : "#" + alc.pregnancy.sireId) +
+            " · sireGeneration " + fmtTickCount(alc.pregnancy.sireGeneration) : ""));
+        var sat = Number(alc.satiety);
+        if (Number.isFinite(sat)) {
+          var satRounded = Math.round(sat);
+          setText(el.detAnimalSatietyVal, String(satRounded));
+          updateBar(el.detAnimalSatiety, satRounded, needLevel(satRounded));
+          setTitle(el.detAnimalSatietyVal, "饱食 satiety " + satRounded + " / 100 · starveTicks " +
+            fmtTickCount(alc.starveTicks) + " · lastFedDay " + (alc.lastFedDay === undefined ? "—" : alc.lastFedDay));
+        } else {
+          setText(el.detAnimalSatietyVal, "—");
+          updateBar(el.detAnimalSatiety, 0, "");
+        }
+      } else {
+        setHidden(el.detAnimalLifecycleGrid, true);
+        setHidden(satRow, true);
+        setHidden(el.detAnimalLifecycleLegacy, false);
+        setText(el.detAnimalLifecycleNote, "旧版服务器未提供");
+      }
+
+      var agen = animal.genome;
+      if (agen) {
+        setHidden(el.detAnimalGenomeSection, false);
+        setText(el.detAnimalGenomeNote, "G" + (Number.isFinite(Number(agen.generation)) ? agen.generation : "?") +
+          (agen.lineageId ? " · " + agen.lineageId : ""));
+        setText(el.detAnimalGeneration, Number.isFinite(Number(agen.generation)) ? "第 " + agen.generation + " 代（" + agen.generation + "）" : "—");
+        setText(el.detAnimalLineage, agen.lineageId || "—");
+        setTitle(el.detAnimalLineage, "lineageId " + (agen.lineageId || "—") + " · birthTick " + (agen.birthTick === undefined ? "—" : agen.birthTick));
+        setText(el.detAnimalParents, parentsText(agen.parentIds));
+        setTitle(el.detAnimalParents, JSON.stringify(agen.parentIds || [null, null]));
+        renderLociInto(el.detAnimalGenome, "animal", agen);
+        var coatP = pairPhenotype(agen.loci ? agen.loci.coat : null);
+        if (el.detAnimalCoat) el.detAnimalCoat.style.background = coatColor(coatP);
+        setText(el.detAnimalCoatText, coatP === null ? "毛色表型 —" : "毛色表型 " + Math.round(coatP * 100) + "%（coat · 中性视觉标记）");
+      } else {
+        setHidden(el.detAnimalGenomeSection, true);
+        setText(el.detAnimalGenomeNote, "");
+        el.detAnimalGenome.textContent = "";
+      }
 
       updateEmotionBars(el.detAnimalEmoFills, el.detAnimalEmoVals, animal.emotions);
       updateMoodBadge(el.detAnimalMoodBadge, animal.emotions);
@@ -3505,7 +4527,7 @@
   function resetView() {
     state.follow = false;
     syncFollowButton();
-    state.filters = { residents: true, wild: true, domestic: true, buildings: true, pois: true, regions: true };
+    state.filters = Object.assign({}, state.defaultFilters);
     updateFiltersDom();
     fitTown();
   }
@@ -3722,7 +4744,11 @@
   }
   function animalRadiusFor(item, scale) {
     var sp = (item.info && item.info.species) || item.ent.kind || "";
-    return baseMarkerRadius(scale) * (SPECIES_SIZE[sp] || 1);
+    var sizePheno = item.sizePheno;
+    var sizeFactor = sizePheno !== null && sizePheno !== undefined && Number.isFinite(Number(sizePheno))
+      ? 0.86 + 0.28 * clamp(Number(sizePheno), 0, 1)
+      : 1;
+    return baseMarkerRadius(scale) * (SPECIES_SIZE[sp] || 1) * sizeFactor;
   }
   function visitorRadiusFor(scale) {
     return Math.max(baseMarkerRadius(scale) * 1.15, 4.4) * 1.45;
@@ -3965,6 +4991,31 @@
       ctx.stroke();
     }
 
+    var agen = a.genome && Number.isFinite(Number(a.genome.generation)) ? Math.floor(Number(a.genome.generation)) : 0;
+    if (agen >= 1) {
+      var genColor = GEN_RING_COLORS[agen % GEN_RING_COLORS.length];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 2.7, 0, TAU);
+      ctx.strokeStyle = genColor;
+      ctx.globalAlpha = 0.8;
+      ctx.lineWidth = Math.max(1, r * 0.16);
+      ctx.stroke();
+      ctx.restore();
+      if (scale >= 12.5) {
+        ctx.save();
+        ctx.font = "700 8px " + FONT_STACK;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = "rgba(7,12,22,0.85)";
+        ctx.strokeText("G" + agen, sx, sy - r - 3.2);
+        ctx.fillStyle = genColor;
+        ctx.fillText("G" + agen, sx, sy - r - 3.2);
+        ctx.restore();
+      }
+    }
+
     if (beh === "hunting") {
       ctx.beginPath();
       ctx.arc(sx, sy, r + 2.4, 0, TAU);
@@ -4025,7 +5076,9 @@
     if (item.type === "animal") {
       var sp = (item.info && item.info.species) || item.ent.kind;
       var beh = item.state ? behaviorZh(item.state.behavior) : "—";
-      return speciesZh(sp) + " · " + beh + moodSuffix;
+      var genSuffix = item.genome && Number.isFinite(Number(item.genome.generation)) && Number(item.genome.generation) >= 1
+        ? " · G" + Math.floor(Number(item.genome.generation)) : "";
+      return speciesZh(sp) + " · " + beh + genSuffix + moodSuffix;
     }
     var name = (item.info && item.info.name) || "访客";
     return (item.eid === state.ownEntityId ? "你 · " : "访客 · ") + name;
@@ -4321,6 +5374,68 @@
     if (sel) drawEntityRing(ctx, sel.item, "selected", now);
   }
 
+  function tileForageBiomeName(map, code) {
+    var key = String(code);
+    var entry = map.legend ? map.legend[key] : null;
+    var name = entry && typeof entry.name === "string" ? entry.name : null;
+    if (!name && map.biomes && typeof map.biomes[key] === "string") name = map.biomes[key];
+    if (!name) name = TILE_FALLBACK_CODES[code] || null;
+    return name;
+  }
+
+  function buildForageOverlay(d) {
+    var map = state.map;
+    if (!map || !d || !d.forage || !d.forage.biomes) return null;
+    if (state.forageOverlay && state.forageOverlay.map === map && state.forageOverlay.sig === state.forageSig) {
+      return state.forageOverlay.canvas;
+    }
+    var w = map.width, h = map.height;
+    var c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    var g = c.getContext("2d");
+    if (!g) return null;
+    var yard = null;
+    var regions = map.regions || [];
+    for (var ri = 0; ri < regions.length; ri += 1) {
+      if (regions[ri] && regions[ri].type === "yard") { yard = regions[ri]; break; }
+    }
+    var pools = d.forage.biomes;
+    var colors = {};
+    function colorFor(biome) {
+      if (colors[biome]) return colors[biome];
+      var pool = pools[biome];
+      if (!pool) { colors[biome] = null; return null; }
+      var biomass = Number(pool.biomass), capacity = Number(pool.capacity);
+      if (!Number.isFinite(biomass) || !Number.isFinite(capacity) || capacity <= 0) { colors[biome] = null; return null; }
+      var ratio = clamp(biomass / capacity, 0, 1);
+      var hue = Math.round(ratio * 118);
+      var alpha = 0.18 + (1 - ratio) * 0.34;
+      colors[biome] = "hsla(" + hue + ", 74%, 44%, " + alpha.toFixed(2) + ")";
+      return colors[biome];
+    }
+    var forageSet = { grass: 1, meadow: 1, forest: 1, deep_forest: 1, wetland: 1, orchard: 1, farmland: 1, pasture: 1, yard: 1 };
+    for (var y = 0; y < h; y += 1) {
+      for (var x = 0; x < w; x += 1) {
+        var name = tileForageBiomeName(map, map.tiles[y * w + x]);
+        var biome = null;
+        if (name === "grass") {
+          if (yard && x >= yard.x0 && x <= yard.x1 && y >= yard.y0 && y <= yard.y1) biome = "yard";
+          else biome = "grass";
+        } else if (name && forageSet[name]) {
+          biome = name;
+        }
+        if (!biome) continue;
+        var col = colorFor(biome);
+        if (!col) continue;
+        g.fillStyle = col;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    state.forageOverlay = { map: map, sig: state.forageSig, canvas: c };
+    return c;
+  }
+
   function renderFrame(now) {
     var ctx = state.ctx;
     if (!ctx) return;
@@ -4371,6 +5486,16 @@
     } else if (weather === "storm") {
       ctx.fillStyle = "rgba(10, 16, 38, 0.27)";
       ctx.fillRect(left, top, mapW, mapH);
+    }
+    if (state.filters.forage && d.forage) {
+      var overlay = buildForageOverlay(d);
+      if (overlay) {
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(overlay, left, top, mapW, mapH);
+        ctx.restore();
+      }
     }
 
     ctx.strokeStyle = "rgba(148,163,184,0.25)";
@@ -4499,6 +5624,13 @@
         } else {
           lines.push('<div class="tt-row tt-muted">喜好：—</div>');
         }
+        if (item.genome) {
+          var rtg = item.genome;
+          lines.push('<div class="tt-row">气质基因组：G' + esc(rtg.generation !== undefined ? rtg.generation : "?") +
+            ' · ' + esc(rtg.lineageId || "—") + '</div>');
+          var rtSummary = genomeSummaryLine("resident", rtg);
+          if (rtSummary) lines.push('<div class="tt-row">' + esc(rtSummary) + '</div>');
+        }
         if (dir) {
           lines.push('<div class="tt-row">AI 指令：' + esc(aiActionZh(dir.action)) + ' → ' + esc(formatTarget(dir.target, d)) + '</div>');
         }
@@ -4518,6 +5650,31 @@
         alines.push('<div class="tt-row">' + (ainfo.wild ? "野生动物" : "家养动物") + ' · ' + esc(behaviorZh(beh)) + '</div>');
         alines.push('<div class="tt-row">栖息地：' + esc(ainfo.homeId ? placeLabel(ainfo.homeId) : "—") +
           (ainfo.ownerResidentId ? ' · 主人 ' + esc(residentNameById(ainfo.ownerResidentId, d)) : '') + '</div>');
+        if (item.lifecycle) {
+          var tlc = item.lifecycle;
+          var tclass = ageClassFromLifecycle(tlc);
+          var trepro = reproStatusText(tlc, state.tick);
+          alines.push('<div class="tt-row">生命史：' + esc(SEX_ZH[tlc.sex] || tlc.sex || "—") + ' · ' +
+            esc(tclass ? AGE_CLASS_ZH[tclass] : "—") + ' · 年龄 ' + esc(lifeAgeText(tlc)) +
+            '（龄/成熟/寿命）</div>');
+          alines.push('<div class="tt-row">饱食 ' + esc(Number.isFinite(Number(tlc.satiety)) ? Math.round(Number(tlc.satiety)) : "—") +
+            ' / 100 · ' + esc(trepro) + '</div>');
+        }
+        if (item.genome) {
+          var tg = item.genome;
+          alines.push('<div class="tt-row">基因组：第 ' + esc(tg.generation) + ' 代 · 谱系 ' + esc(tg.lineageId || "—") +
+            ' · ' + esc(parentsText(tg.parentIds)) + (tg.birthTick !== undefined && Number(tg.birthTick) > 0 ? ' · 生于 ' + esc(fmtDays(tg.birthTick)) : '') + '</div>');
+          var tPhenos = item.phenos || expressLoci(tg.loci, ANIMAL_LOCI_ORDER);
+          if (tPhenos) {
+            var tpBits = [];
+            for (var tpi = 0; tpi < ANIMAL_LOCI_ORDER.length; tpi += 1) {
+              var tpk = ANIMAL_LOCI_ORDER[tpi];
+              tpBits.push(geneZh("animal", tpk) + " " + Math.round(tPhenos[tpk] * 100) + "%");
+            }
+            alines.push('<div class="tt-row"><span class="coat-swatch" style="background:' +
+              esc(coatColor(tPhenos.coat)) + '"></span> 表型：' + esc(tpBits.join(" · ")) + '</div>');
+          }
+        }
         if (item.emotions) {
           var adom = dominantEmotion(item.emotions);
           var ae2 = item.emotions;
@@ -4753,6 +5910,11 @@
     item(g, FAV_COLOR, "最爱地点（选中居民，粉色虚线）", "ring");
     item(g, "#94a3b8", "室内居民（半透明）");
     item(g, "#f97316", "捕猎 / 逃跑（动物外环）", "ring");
+    g = section("演化与生态（Evolution）");
+    item(g, "linear-gradient(90deg, #84cc16, #f59e0b, #ef4444)", "觅食覆盖：充足 → 枯竭（草场开关）", "tile");
+    item(g, GEN_RING_COLORS[1], "第 1 代及后代（动物外圈 / 放大显示 Gx）", "ring");
+    item(g, coatColor(0.25), "毛色表型色块（coat，中性）", "tile");
+    item(g, "#94a3b8", "动物体型随 size 表型轻微缩放");
   }
 
   // =====================================================================

@@ -1,11 +1,11 @@
 # World evolution trace (JSONL)
 
 `scripts/world-evolution-sim.ts` can stream a compact, machine-readable trace of
-a headless Survival Island simulation, and a real server (`pnpm start`) can
-optionally record the same trace with `TRACE_RECORD_PATH`. It is intended for
-offline analysis and for the interactive observer dashboard
-(`clients/observer/index.html`) that replays or live-follows the island's
-evolution.
+a headless Survival Island simulation, a real server (`pnpm start`) can
+optionally record the same trace with `TRACE_RECORD_PATH`, and
+`scripts/town-sim.ts --record <path>` streams an analogous town evolution trace
+(see §Town traces below). All formats are consumed by the interactive observer
+dashboard (`clients/observer/index.html`), which replays or live-follows them.
 
 The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
 terminated by `\n`):
@@ -314,30 +314,117 @@ SURVIVAL_WORLD_SCALE=2 pnpm sim:world --days 8 --players 4 \
 The summary JSON includes `world.default.{width,height}` and
 `world.islet.{width,height}` for the active scale.
 
+## Town traces (JSONL)
+
+The town lab (`scripts/town-sim.ts`, alias `pnpm sim:town`) records a related
+but distinct JSONL schema with `meta.gameId === "town"`:
+
+```bash
+# 3 simulated days, one sample every 60 ticks (121 samples incl. tick 0 / end)
+pnpm sim:town --days 3 --record town-trace.jsonl --sample-every 60
+# default cadence (120 ticks): ~61 samples for 3 days
+pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
+```
+
+1. The first line is `meta` with the full town map payload under `map` (no
+   `spaces` map; there is only one 128×128 town map). Fields:
+   `type:"meta"`, `version:1`, `gameId:"town"`, `seed`, `config:{residentCount,
+   wildlifeCount, domesticCount}`, `tickRate` (20), `ticksPerDay` (2400),
+   `sampleEveryTicks`, `recordedAt`, `days`, and `map` (the exact join `map`
+   payload: `width`, `height`, 16,384 row-major `tiles`, `biomes`, `legend`
+   for 17 tile codes, 33 `buildings`, 18 `pois`, 51 `places`, 17 `regions`,
+   `spawn`, `river`, `bridge`; ~52 KB). There is no `players` field for town
+   traces.
+2. Every following line is a town `sample`:
+   `type:"sample"`, `sampleIndex`, `tick`, `day`, `minuteOfDay` (0..1439),
+   `timeOfDay` (**"HH:MM" string**), `phase` (`night|dawn|day|dusk`),
+   `weekday` (0=Mon..6=Sun), `weather` (`clear|overcast|rain|storm`),
+   `counts` (entity counts by kind incl. `world`, `resident`, `visitor` and all
+   11 animal species), `animalCounts` (`total`, `wildlife`, `domestic`,
+   `wildBySpecies`, `domesticBySpecies`, `ageClasses: {juvenile,adult,elder}`,
+   `ageClassesBySpecies`, `generations: {min,max,mean,maxGeneration,counts}`,
+   `phenotypes: {overall,wild,domestic,bySpecies}` where phenotype metrics are
+   `{avg,min,max}` per 9 loci), `activityCounts` (13 activity codes),
+   `brainCounts: {bt,ai}`, `aiDirectives`, `needsAvg` (5 needs),
+   `emotionsAvg` (5 emotions), `stats` (the full `TownStats`: residents,
+   wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths,
+   starvationDeaths, oldAgeDeaths, maxGeneration), `forage`
+   (`totalBiomass`, `totalCapacity`, `pools` per 9 biomes
+   `{biomass,capacity}`), `residentTemperamentAvg` (5 loci 0..1), `msPerTick`,
+   `entityTotal`, and `residents` — a compact array of the 50 residents:
+   `{id,name,role,activity,goal,brain,placeId,indoor,needs,emotions,x,y}`.
+
+**Town trace data limitations**
+
+- Only `residents` have positions (`x,y` in tile coordinates). Animals,
+  visitors and entities are represented by aggregate counters and
+  graphs/statistics; there is no animal array, no `entities` array and no
+  per-entity animal genome/lifecycle dump. The observer never invents animal
+  markers for town traces.
+- Town samples use the town shape above (no survival `resources`, `ecology`,
+  `countsBySpace`, `deer`/etc spatial entities, `season`, or `tide`).
+  `msPerTick` is diagnostic wall-clock time and must not drive playback timing
+  (use `tick` / `sampleIndex`).
+- `days` in `meta` is the planned run length; samples are at tick 0, every
+  `sampleEveryTicks`, and the final tick if not already sampled. The town lab
+  writes synchronously line-by-line, so the observer's live-follow mode works
+  while `pnpm sim:town --record` is still writing (see §Live observation).
+
 ## Observer dashboard consumption
 
 The observer dashboard (`clients/observer/index.html`, served with
 `pnpm serve:observer` and opened with `?trace=...`, or loaded via file picker /
-drag-and-drop) consumes a trace file directly, with no build step:
+drag-and-drop) consumes either trace format directly, with no build step. The
+format is detected from the first `meta` line (`spaces` = Survival Island;
+`meta.gameId === "town"` or `meta.map` without `spaces` = town), and the UI
+switches map renderer, legends, filters, stats sections, band and charts
+accordingly while keeping the same playback/live controls:
 
 1. Fetch or load the `.jsonl` text and parse line by line.
-2. Read line 1 (`type: "meta"`): render each space in `spaces` from `tiles`
-   and `biomes`, highlight `floodable` sand tiles during `tide: "high"`, and use
-   `tickRate`, `ticksPerDay`, `sampleEveryTicks`, `days` and `players` for
-   timeline controls and titles. Map payloads are sent once, in meta only.
-3. Iterate `sample` lines by `sampleIndex`. Each sample is self-contained:
-   draw `entities` by `space`/`kind`/coordinates (optionally interpolating
-   positions between consecutive samples using `tick`), show `hp`/`remaining`/
-   `lit`/`ready` badges, and drive HUD charts from `counts`,
-   `countsBySpace`, `resources`, `playersAlive`, `deaths`, `day`, `timeOfDay`,
-   `season`, `weather` and `tide`. When present, optional `ecology` drives the
-   per-space vegetation / capacity chart (solid vegetation lines with dashed
-   capacity references) and the ecology stats section (vegetation percent and
-   cumulative starvation/suppressed counters); legacy traces without
-   `ecology` still load with those UI blocks hidden.
-4. Entity ids are stable across samples, so entities can be joined from sample
-   to sample; destroyed entities simply disappear and newly spawned ones appear
-   with new ids. Unknown optional fields should be ignored for forward
+2. **Survival meta:** read `spaces` from line 1 (`type:"meta"`): render each
+   space from `tiles`/`biomes`, highlight `floodable` sand tiles during
+   `tide:"high"`, and use `tickRate`, `ticksPerDay`, `sampleEveryTicks`, `days`
+   and `players` for timeline controls and titles. Map payloads are sent once,
+   in meta only.
+3. **Town meta:** map `meta.map` to one space (`小镇`, 128×128); render the 17
+   tile types from `legend`/`biomes` (cached terrain canvas with per-tile
+   detail) plus `regions` boundaries/labels and `buildings`/`pois` overlays,
+   each toggleable from the filter row (居民 / 建筑 / POI / 区域). Draw only the
+   residents that have coordinates in each sample (role color, activity ring,
+   indoor dimming, AI star, sleeping/shelter glyphs), with a hover tooltip
+   showing name/id, role, activity/goal/indoor, place, brain mode, coordinates,
+   needs and emotions. The map header and overlay badge explicitly state that
+   animals are aggregate-only. Timeline/toolbar chips show weekday, phase
+   (`night|dawn|day|dusk`) and weather (`timeOfDay` is parsed from `minuteOfDay`
+   or the `"HH:MM"` string).
+4. Iterate `sample` lines by `sampleIndex`. Each sample is self-contained:
+   - **Survival:** draw `entities` by `space`/`kind`/coordinates (optionally
+     interpolating positions between consecutive samples using `tick`), show
+     `hp`/`remaining`/`lit`/`ready` badges, and drive HUD charts from `counts`,
+     `countsBySpace`, `resources`, `playersAlive`, `deaths`, `day`, `timeOfDay`,
+     `season`, `weather` and `tide`. When present, optional `ecology` drives the
+     per-space vegetation / capacity chart (solid vegetation lines with dashed
+     capacity references) and the ecology stats section (vegetation percent and
+     cumulative starvation/suppressed counters); legacy traces without
+     `ecology` still load with those UI blocks hidden.
+   - **Town:** stats cards (time, day/weekday, phase, weather, residents,
+     animals wild/domestic, cumulative births, natural deaths with
+     starvation/old-age split, hunts, max/mean generation, social/meals,
+     ms/tick); species chips for all 11 species; generation histogram, age-class
+     chips, BT/AI/directive counts, current activity breakdown and 9-locus
+     phenotype means; resident average needs/emotions meters and
+     `residentTemperamentAvg`; and 9 forage-biome biomass/capacity bars plus
+     total. Charts: population (wildlife/domestic/residents), cumulative
+     births/natural deaths/hunts with toggleable starvation/old-age/max-
+     generation series, forage total biomass vs capacity (solid/dashed), average
+     needs (5 series) and average emotions (5 series); the time band shows phase
+     and weather with a weekday/phase/weather hover tooltip. Missing optional
+     fields render as placeholders; unknown fields are ignored.
+5. Entity ids are stable across samples in Survival traces, so entities can be
+   joined from sample to sample; destroyed entities simply disappear and newly
+   spawned ones appear with new ids. Town residents are joined by `id` across
+   samples (50 residents, fixed roster) and markers are drawn from each sample's
+   `residents` array. Unknown optional fields should be ignored for forward
    compatibility.
 
 Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is
@@ -345,9 +432,10 @@ machine-dependent lab telemetry.
 
 ## Live observation
 
-The observer can follow a trace while `pnpm sim:world --record <file>` is still
-writing it. Start the observer server (Node-built-ins-only static server plus a
-live tail API) and record a trace inside the repository root:
+The observer can follow a trace while `pnpm sim:world --record <file>` or
+`pnpm sim:town --record <file>` is still writing it (the same generic server and
+live-tail API serve both formats). Start the observer server (Node-built-ins-only
+static server plus a live tail API) and record a trace inside the repository root:
 
 ```bash
 pnpm serve:observer
@@ -418,3 +506,8 @@ Offline file-picker / drag-and-drop mode is unchanged and needs no server.
 - Size scales linearly with entity count and sample count. Use a larger
   `--sample-every` for long runs (e.g. `1200` = one sample per day) to keep
   traces small; samples are streamed synchronously and never buffered in memory.
+- Town traces use the same JSONL envelope but a larger 128×128 map meta
+  (~52 KB) and a richer per-sample payload (50 residents + aggregate stats):
+  measured 3-day default trace at `--sample-every 60` = 121 samples, ~2.5 MB
+  (~20 KB per sample); at the default `--sample-every 120` (61 samples) about
+  half that (~1.3 MB). Increase `--sample-every` for multi-week town runs.

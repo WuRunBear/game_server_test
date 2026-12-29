@@ -654,6 +654,35 @@
   .mini-badge.weather-rain { border-color: rgba(147, 197, 253, 0.35); }
   .mini-badge.weather-storm { border-color: rgba(196, 181, 253, 0.4); }
   .mini-badge.tide-high { border-color: rgba(125, 211, 252, 0.45); }
+  .phase-night { color: #a5b4fc; }
+  .phase-dawn { color: #fda4af; }
+  .phase-day { color: #fcd34d; }
+  .phase-dusk { color: #fdba74; }
+  .mini-badge.phase-night { border-color: rgba(129, 140, 248, 0.45); }
+  .mini-badge.phase-dawn { border-color: rgba(253, 164, 175, 0.45); }
+  .mini-badge.phase-day { border-color: rgba(252, 211, 77, 0.4); }
+  .mini-badge.phase-dusk { border-color: rgba(253, 186, 116, 0.45); }
+
+  .town-species-groups { display: flex; flex-direction: column; gap: 5px; }
+  .town-species-row { display: flex; align-items: flex-start; gap: 6px; }
+  .town-species-row .group-k { flex: 0 0 36px; font-size: 11px; color: #7f92b3; padding-top: 2px; }
+  .town-species-row .count-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; flex: 1 1 auto; min-width: 0; }
+  .town-pheno-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 7px; margin-top: 5px; }
+  .town-pheno-cell { min-width: 0; background: #0d1628; border: 1px solid #1d2c48; border-radius: 7px; padding: 3px 6px; }
+  .town-pheno-cell .k { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; color: #7f92b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .town-pheno-cell .k b { color: #dbe6f7; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .town-pheno-cell .res-bar { height: 5px; margin-top: 3px; }
+  .town-subhead { margin: 8px 0 4px; font-size: 11px; font-weight: 700; color: #8ea0bd; letter-spacing: 0.04em; }
+  .town-meter-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+  .town-meter-cols .town-subhead { margin-top: 0; }
+  .town-chip-line { display: flex; flex-wrap: wrap; gap: 4px 5px; font-size: 11px; color: #a9bbd8; }
+  .town-meter-label { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: #8ea0bd; margin: 4px 0 1px; }
+  .town-meter-label b { color: #dbe6f7; font-variant-numeric: tabular-nums; }
+  .town-gen-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 34px; align-items: center; gap: 6px; padding: 1px 0; }
+  .town-gen-row .gen-k { font-size: 11px; color: #93c5fd; font-family: var(--mono); }
+  .town-gen-row .gen-v { font-size: 11px; color: #cdd9ee; text-align: right; font-variant-numeric: tabular-nums; }
+  .town-gen-row .res-bar { height: 6px; }
+  .town-note { font-size: 11px; color: #7f92b3; line-height: 1.55; margin-top: 5px; }
 
   /* ---------- Responsive ---------- */
   @media (max-width: 1120px) {
@@ -697,7 +726,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">◈</span>
       <h1 class="brand-name">世界演化观察台</h1>
-      <span class="brand-sub">Survival Island · 演化轨迹回放与观察</span>
+      <span class="brand-sub" id="brand-sub">Survival Island / Town · 演化轨迹回放与观察</span>
     </div>
     <div class="header-actions">
       <span id="file-info" class="file-info">尚未加载轨迹</span>
@@ -711,6 +740,7 @@
 <div class="note-bar">
   <div class="note-bar-inner">
     生成轨迹：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code>
+    或小镇 <code>pnpm sim:town --days 5 --record town-trace.jsonl --sample-every 60</code>
     · 将 <code>.jsonl</code> 文件拖入页面或点击“加载轨迹” · 也可在地址后添加 <code>?trace=/trace.jsonl</code> 自动加载
     · 实时跟随：<code>pnpm serve:observer</code> 后打开 <code>?trace=/my-trace.jsonl&amp;follow=1</code>
   </div>
@@ -757,7 +787,7 @@
     <p>将 JSONL 轨迹文件拖到页面任意位置，或点击下方按钮选择文件。</p>
     <button id="empty-pick" class="btn btn-primary btn-large" type="button">选择轨迹文件</button>
     <p class="empty-note">也可以在地址末尾添加 <code>?trace=/trace.jsonl</code> 自动加载；请通过本地 HTTP 服务打开页面，避免 file:// 下 fetch 被浏览器拦截。使用 <code>pnpm serve:observer</code> 时还可加 <code>&amp;follow=1</code> 实时跟随正在写入的轨迹。</p>
-    <p class="empty-note">示例：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code></p>
+    <p class="empty-note">示例：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code> 或 <code>pnpm sim:town --days 5 --record town-trace.jsonl --sample-every 60</code></p>
   </div>
 </main>
 
@@ -765,12 +795,12 @@
   <section class="grid-main">
     <section class="panel map-panel" aria-label="区域地图">
       <div class="panel-head">
-        <div class="panel-title">区域地图</div>
+        <div class="panel-title" id="map-title">区域地图</div>
         <div class="space-tabs" id="space-tabs" role="group" aria-label="区域切换"></div>
       </div>
       <div class="map-region-row">
         <span id="region-label" class="region-label">—</span>
-        <span class="map-hint">滚轮缩放 · 拖拽平移 · 悬停查看实体</span>
+        <span class="map-hint" id="map-hint">滚轮缩放 · 拖拽平移 · 悬停查看实体</span>
       </div>
       <div class="map-canvas-wrap" id="map-wrap">
         <canvas id="map-canvas" class="map-canvas" aria-label="区域地图画布"></canvas>
@@ -802,19 +832,35 @@
         <div class="panel-sub" id="stats-sub">—</div>
       </div>
       <div class="stat-cards" id="stat-cards"></div>
-      <div class="sub-section">
+      <div class="sub-section" id="pop-section">
         <h3 class="sub-title">种群数量 <span class="sub-hint">总体与分区域</span></h3>
         <div id="pop-table"></div>
+      </div>
+      <div class="sub-section hidden" id="town-species-section">
+        <h3 class="sub-title">种群数量 <span class="sub-hint">野生 / 家养 / 居民 · 轨迹仅含居民位置</span></h3>
+        <div id="town-species"></div>
+      </div>
+      <div class="sub-section hidden" id="town-evolution-section">
+        <h3 class="sub-title">世代、生命统计与活动 <span class="sub-hint">TownStats · AnimalGenome / Lifecycle</span></h3>
+        <div id="town-evolution"></div>
+      </div>
+      <div class="sub-section hidden" id="town-needs-section">
+        <h3 class="sub-title">居民平均需求与情绪 <span class="sub-hint">needsAvg · emotionsAvg · temperament</span></h3>
+        <div id="town-needs"></div>
+      </div>
+      <div class="sub-section hidden" id="town-forage-section">
+        <h3 class="sub-title">觅食生物量与承载 <span class="sub-hint">TownForage · 9 个生物群系池</span></h3>
+        <div id="town-forage"></div>
       </div>
       <div class="sub-section hidden" id="ecology-section">
         <h3 class="sub-title">生态与植被 <span class="sub-hint">植被 / 承载上限 · 累计饥饿死亡 / 抑制出生</span></h3>
         <div id="ecology-list"></div>
       </div>
-      <div class="sub-section">
+      <div class="sub-section" id="resource-section">
         <h3 class="sub-title">资源存量 <span class="sub-hint">剩余单位 / 节点总数 · 耗尽节点</span></h3>
         <div id="resource-list"></div>
       </div>
-      <div class="sub-section">
+      <div class="sub-section" id="other-section">
         <h3 class="sub-title">其他实体计数</h3>
         <div class="other-counts" id="other-counts"></div>
       </div>
@@ -824,11 +870,11 @@
   <section class="panel charts-panel" aria-label="时间序列图表">
     <div class="panel-head">
       <div class="panel-title">时间序列图表</div>
-      <div class="panel-sub">悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样</div>
+      <div class="panel-sub" id="charts-sub">悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样</div>
     </div>
     <div class="band-block">
       <div class="chart-head">
-        <h3 class="chart-title">季节与天气时间带</h3>
+        <h3 class="chart-title" id="band-title">季节与天气时间带</h3>
         <div class="legend-row" id="band-legend"></div>
       </div>
       <div class="band-wrap" id="band-wrap">
@@ -838,7 +884,7 @@
     </div>
     <div class="chart-block">
       <div class="chart-head">
-        <h3 class="chart-title">种群与玩家</h3>
+        <h3 class="chart-title" id="pop-title">种群与玩家</h3>
         <div class="legend-row" id="pop-legend"></div>
       </div>
       <div class="chart-wrap" id="pop-wrap">
@@ -848,7 +894,7 @@
     </div>
     <div class="chart-block">
       <div class="chart-head">
-        <h3 class="chart-title">累计死亡与资源存量</h3>
+        <h3 class="chart-title" id="res-title">累计死亡与资源存量</h3>
         <div class="chart-legend-toggles" id="res-toggles" role="group" aria-label="累计死亡与资源图表数据系列"></div>
       </div>
       <div class="chart-wrap" id="res-wrap">
@@ -858,7 +904,7 @@
     </div>
     <div class="chart-block hidden" id="eco-block">
       <div class="chart-head">
-        <h3 class="chart-title">植被与生态承载</h3>
+        <h3 class="chart-title" id="eco-title">植被与生态承载</h3>
         <div class="legend-row" id="eco-legend"></div>
       </div>
       <div class="chart-wrap" id="eco-wrap">
@@ -866,10 +912,30 @@
         <div id="eco-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
+    <div class="chart-block hidden" id="needs-block">
+      <div class="chart-head">
+        <h3 class="chart-title">居民平均需求（needsAvg）</h3>
+        <div class="legend-row" id="needs-legend"></div>
+      </div>
+      <div class="chart-wrap" id="needs-wrap">
+        <canvas id="needs-canvas" class="chart-canvas" aria-label="居民平均需求折线图"></canvas>
+        <div id="needs-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+    <div class="chart-block hidden" id="emotions-block">
+      <div class="chart-head">
+        <h3 class="chart-title">居民平均情绪（emotionsAvg）</h3>
+        <div class="legend-row" id="emotions-legend"></div>
+      </div>
+      <div class="chart-wrap" id="emotions-wrap">
+        <canvas id="emotions-canvas" class="chart-canvas" aria-label="居民平均情绪折线图"></canvas>
+        <div id="emotions-tooltip" class="chart-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
   </section>
 </main>
 
-<footer class="footer-note">纯本地仪表盘 · 无外部资源 · 轨迹由 scripts/world-evolution-sim.ts 生成</footer>
+<footer class="footer-note">纯本地仪表盘 · 无外部资源 · 轨迹由 scripts/world-evolution-sim.ts（survival）与 scripts/town-sim.ts（town）生成</footer>
 
 <script>
 (function () {
@@ -990,12 +1056,162 @@
     { kind: "corpse", label: "遗体" }
   ];
 
+  var TOWN_SPECIES_ORDER = ["deer", "rabbit", "fox", "wolf", "bird", "dog", "cat", "cow", "sheep", "chicken", "horse"];
+  var TOWN_WILD_SPECIES = ["deer", "rabbit", "fox", "wolf", "bird"];
+  var TOWN_DOMESTIC_SPECIES = ["dog", "cat", "cow", "sheep", "chicken", "horse"];
+  var TOWN_SPECIES_ZH = {
+    deer: "鹿", rabbit: "兔", fox: "狐", wolf: "狼", bird: "鸟",
+    dog: "狗", cat: "猫", cow: "牛", sheep: "羊", chicken: "鸡", horse: "马"
+  };
+  var TOWN_SPECIES_COLORS = {
+    deer: "#c9955c", rabbit: "#ded7c8", fox: "#f07f2e", wolf: "#94a3b8", bird: "#7dd3fc",
+    dog: "#c58a52", cat: "#c9b18c", cow: "#eee7da", sheep: "#f5f2e9", chicken: "#f4d35e", horse: "#9a6b45"
+  };
+  var TOWN_ROLE_ZH = {
+    farmer: "农夫", baker: "面包师", fisher: "渔夫", shopkeeper: "店主", merchant: "商人",
+    tavern_keeper: "酒馆老板", guard: "守卫", doctor: "医生", teacher: "教师",
+    carpenter: "木匠", smith: "铁匠", clerk: "职员", tailor: "裁缝", stablehand: "马夫",
+    student: "学生", child: "儿童", retiree: "退休居民"
+  };
+  var TOWN_ROLE_COLORS = {
+    farmer: "#d9a441", baker: "#e3b36b", fisher: "#4fa3c7", shopkeeper: "#c78a4a",
+    merchant: "#d4883c", tavern_keeper: "#c96f3f", guard: "#7b8fc7", doctor: "#5fb89a",
+    teacher: "#6fa8dc", carpenter: "#a57b52", smith: "#9aa3ad", clerk: "#8f9bc7",
+    tailor: "#c47fb0", stablehand: "#b08a5a", student: "#68b8e8", child: "#f0c36a",
+    retiree: "#b7a6c9"
+  };
+  var TOWN_ACTIVITY_ZH = {
+    sleeping: "睡眠", eating: "用餐", drinking: "喝水", working: "工作", commuting: "赶路",
+    shopping: "采购", socializing: "社交", leisure: "休闲", sheltering: "避雨",
+    wandering: "漫步", resting: "休息", studying: "学习", washing: "洗漱"
+  };
+  var TOWN_ACTIVITY_RING = {
+    sleeping: "#818cf8", resting: "#a5b4fc", eating: "#fb923c", drinking: "#38bdf8",
+    washing: "#60a5fa", working: "#fbbf24", studying: "#fbbf24", commuting: "#94a3b8",
+    socializing: "#4ade80", leisure: "#34d399", wandering: "#2dd4bf",
+    shopping: "#f472b6", sheltering: "#c084fc"
+  };
+  var TOWN_GOAL_ZH = {
+    sleep: "睡觉", eat: "进食", breakfast: "早餐", lunch: "午餐", dinner: "晚餐",
+    drink: "饮水", wash: "洗漱", work: "工作", school: "上学", socialize: "社交",
+    leisure: "休闲", shop: "购物", shelter: "避雨", rest: "歇息", wander: "闲逛", ai: "AI 指令"
+  };
+  var TOWN_PHASE_ZH = { night: "夜晚", dawn: "黎明", day: "白天", dusk: "黄昏" };
+  var TOWN_PHASE_COLORS = { night: "#818cf8", dawn: "#fda4af", day: "#fde68a", dusk: "#fb923c" };
+  var TOWN_PHASE_SHORT = { night: "夜", dawn: "晨", day: "昼", dusk: "昏" };
+  var TOWN_WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  var TOWN_FORAGE_BIOMES = ["grass", "meadow", "forest", "deep_forest", "wetland", "orchard", "farmland", "pasture", "yard"];
+  var TOWN_FORAGE_ZH = {
+    grass: "草地", meadow: "草甸", forest: "森林", deep_forest: "深林", wetland: "湿地",
+    orchard: "果园", farmland: "农田", pasture: "牧场", yard: "农家院"
+  };
+  var TOWN_NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"];
+  var TOWN_NEED_ZH = { hunger: "饥饿", thirst: "口渴", energy: "精力", social: "社交", hygiene: "卫生" };
+  var TOWN_NEED_COLORS = { hunger: "#f59e0b", thirst: "#38bdf8", energy: "#a78bfa", social: "#4ade80", hygiene: "#f472b6" };
+  var TOWN_EMOTION_KEYS = ["fear", "joy", "anger", "sadness", "disgust"];
+  var TOWN_EMOTION_ZH = { fear: "恐惧", joy: "喜悦", anger: "愤怒", sadness: "悲伤", disgust: "厌恶" };
+  var TOWN_EMOTION_COLORS = { fear: "#818cf8", joy: "#fbbf24", anger: "#f87171", sadness: "#60a5fa", disgust: "#4ade80" };
+  var TOWN_PHENO_ORDER = ["speed", "fearfulness", "sociability", "metabolism", "foraging", "fertility", "longevity", "size", "coat"];
+  var TOWN_PHENO_ZH = {
+    speed: "速度", fearfulness: "警觉", sociability: "群居性", metabolism: "代谢", foraging: "觅食",
+    fertility: "繁殖力", longevity: "寿命", size: "体型", coat: "毛色"
+  };
+  var TOWN_TEMPERAMENT_ORDER = ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"];
+  var TOWN_TEMPERAMENT_ZH = { fearfulness: "警觉", sociability: "社交性", diligence: "勤勉", curiosity: "好奇心", metabolism: "代谢" };
+
+  var TOWN_TILE_RGB = {
+    water: [27, 77, 116], grass: [59, 118, 72], road: [92, 101, 112], plaza: [129, 118, 98],
+    forest: [31, 84, 57], farmland: [116, 99, 58], pasture: [76, 120, 73],
+    building: [42, 49, 66], door: [200, 158, 86], sand: [176, 154, 106], bridge: [133, 102, 66],
+    deep_forest: [18, 64, 45], meadow: [100, 148, 78], wetland: [58, 104, 92],
+    rock: [122, 120, 112], orchard: [82, 134, 70], trail: [150, 122, 84]
+  };
+  var TOWN_TILE_FALLBACK_CODES = {
+    0: "water", 1: "grass", 2: "road", 3: "plaza", 4: "forest", 5: "farmland",
+    6: "pasture", 7: "building", 8: "door", 9: "sand", 10: "bridge",
+    11: "deep_forest", 12: "meadow", 13: "wetland", 14: "rock", 15: "orchard", 16: "trail"
+  };
+  var TOWN_TILE_LABEL_FALLBACK = {
+    water: { zh: "水域", label: "Water" }, grass: { zh: "草地", label: "Grass" },
+    road: { zh: "道路", label: "Road" }, plaza: { zh: "广场", label: "Plaza" },
+    forest: { zh: "森林", label: "Forest" }, farmland: { zh: "农田", label: "Farmland" },
+    pasture: { zh: "牧场", label: "Pasture" }, building: { zh: "建筑", label: "Building" },
+    door: { zh: "门口", label: "Door" }, sand: { zh: "沙地", label: "Sand" },
+    bridge: { zh: "桥", label: "Bridge" }, deep_forest: { zh: "深林", label: "Deep Forest" },
+    meadow: { zh: "草甸", label: "Meadow" }, wetland: { zh: "湿地", label: "Wetland" },
+    rock: { zh: "岩地", label: "Rock" }, orchard: { zh: "果园", label: "Orchard" },
+    trail: { zh: "林间小径", label: "Trail" }
+  };
+  var TOWN_REGION_COLORS = {
+    woods: "#4ade80", meadow: "#fde047", rock: "#cbd5e1", town: "#fbbf24",
+    park: "#5eead4", wetland: "#38bdf8", orchard: "#fb923c", yard: "#fcd34d",
+    farmland: "#eab308", pasture: "#a3e635", grove: "#34d399", river: "#60a5fa"
+  };
+  var TOWN_REGION_ANCHORS = {
+    "north-great-woods": [15, 21], "north-meadow": [48, 3], "wildflower-meadow": [55.5, 38],
+    "town-center": [64, 69.5], "east-great-woods": [115.5, 56], "rocky-ridge": [120, 20.3],
+    "east-meadow": [120, 92.5], "old-oak-woods": [14, 71.5], "pond-park": [46, 68.5],
+    "south-meadow": [78, 88], "reed-marsh": [94.5, 96.5], "orchard": [72, 99.5],
+    "farmyard": [23, 98.3], "farmlands": [27, 118.5], "pasture": [71, 118.5],
+    "south-grove": [82, 124.8], "river-valley": [100, 44]
+  };
+  var TOWN_POI_COLORS = {
+    plaza: "#fcd34d", well: "#93c5fd", pond: "#67e8f9", riverbank: "#38bdf8",
+    farm_field: "#a3e635", pasture: "#86efac", yard: "#fbbf24", orchard: "#f472b6",
+    woods: "#4ade80", meadow: "#2dd4bf", grove: "#84cc16", fishery: "#22d3ee",
+    landmark: "#f59e0b", wetland: "#2dd4bf", rock: "#cbd5e1"
+  };
+  var TOWN_BUILDING_COLORS = {
+    home: "#8a4b3c", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
+    market: "#b07a2e", shop: "#a06a2f", bakery: "#b8863e", tavern: "#9a5a2e",
+    smithy: "#6b6f78", carpentry: "#7d5a3a", guard_post: "#5a6b8a", tailor: "#8c5a8a",
+    library: "#4a6fa5", farmhouse: "#7a5a3c", barn: "#8f3f34", stable: "#6f5a3f"
+  };
+  var TOWN_BUILDING_ZH = {
+    home: "住宅", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
+    shop: "商店", bakery: "面包房", tavern: "酒馆", smithy: "铁匠铺", carpentry: "木工坊",
+    guard_post: "警卫站", tailor: "裁缝铺", library: "图书馆", farmhouse: "农舍",
+    barn: "谷仓", stable: "马厩"
+  };
+  var TOWN_POI_ZH = {
+    plaza: "广场", well: "水井", pond: "池塘", riverbank: "河岸", farm_field: "农田",
+    pasture: "牧场", yard: "农家院", orchard: "果园", woods: "树林", meadow: "草甸",
+    grove: "树丛", fishery: "渔场", landmark: "地标", wetland: "湿地", rock: "岩地"
+  };
+
+  var TOWN_GROUPS = [
+    { id: "residents", label: "居民" },
+    { id: "buildings", label: "建筑" },
+    { id: "pois", label: "POI" },
+    { id: "regions", label: "区域" }
+  ];
+  var TOWN_POP_SERIES = [
+    { id: "wildlife", label: "野生动物", color: "#f97316" },
+    { id: "domestic", label: "家养动物", color: "#86efac" },
+    { id: "residents", label: "居民", color: "#fbbf24" }
+  ];
+  var TOWN_EVENT_SERIES = [
+    { id: "births", label: "累计出生", color: "#4ade80", defaultOn: true, field: "births" },
+    { id: "naturalDeaths", label: "自然死亡", color: "#f87171", defaultOn: true, field: "naturalDeaths" },
+    { id: "hunts", label: "捕猎", color: "#f97316", defaultOn: true, field: "hunts" },
+    { id: "starvationDeaths", label: "饿死", color: "#fbbf24", defaultOn: false, field: "starvationDeaths" },
+    { id: "oldAgeDeaths", label: "老死", color: "#c084fc", defaultOn: false, field: "oldAgeDeaths" },
+    { id: "maxGeneration", label: "最高世代", color: "#93c5fd", defaultOn: false, field: "maxGeneration" }
+  ];
+  var TOWN_NEEDS_SERIES = TOWN_NEED_KEYS.map(function (k) {
+    return { id: k, label: TOWN_NEED_ZH[k], color: TOWN_NEED_COLORS[k] };
+  });
+  var TOWN_EMOTIONS_SERIES = TOWN_EMOTION_KEYS.map(function (k) {
+    return { id: k, label: TOWN_EMOTION_ZH[k], color: TOWN_EMOTION_COLORS[k] };
+  });
+
   // =====================================================================
   // DOM references & state
   // =====================================================================
   function byId(id) { return document.getElementById(id); }
   var dom = {
     dropOverlay: byId("drop-overlay"),
+    brandSub: byId("brand-sub"),
     fileInfo: byId("file-info"),
     btnLoad: byId("btn-load"),
     fileInput: byId("file-input"),
@@ -1017,6 +1233,8 @@
     emptyPick: byId("empty-pick"),
     dashboard: byId("dashboard"),
     spaceTabs: byId("space-tabs"),
+    mapTitle: byId("map-title"),
+    mapHint: byId("map-hint"),
     regionLabel: byId("region-label"),
     mapWrap: byId("map-wrap"),
     mapCanvas: byId("map-canvas"),
@@ -1031,28 +1249,54 @@
     kindLegend: byId("kind-legend"),
     statsSub: byId("stats-sub"),
     statCards: byId("stat-cards"),
+    popSection: byId("pop-section"),
     popTable: byId("pop-table"),
+    townSpeciesSection: byId("town-species-section"),
+    townSpecies: byId("town-species"),
+    townEvolutionSection: byId("town-evolution-section"),
+    townEvolution: byId("town-evolution"),
+    townNeedsSection: byId("town-needs-section"),
+    townNeeds: byId("town-needs"),
+    townForageSection: byId("town-forage-section"),
+    townForage: byId("town-forage"),
     ecologySection: byId("ecology-section"),
     ecologyList: byId("ecology-list"),
+    resourceSection: byId("resource-section"),
     resourceList: byId("resource-list"),
+    otherSection: byId("other-section"),
     otherCounts: byId("other-counts"),
+    chartsSub: byId("charts-sub"),
+    bandTitle: byId("band-title"),
     bandLegend: byId("band-legend"),
     bandWrap: byId("band-wrap"),
     bandCanvas: byId("band-canvas"),
     bandTip: byId("band-tooltip"),
+    popTitle: byId("pop-title"),
     popLegend: byId("pop-legend"),
     popWrap: byId("pop-wrap"),
     popCanvas: byId("pop-canvas"),
     popTip: byId("pop-tooltip"),
+    resTitle: byId("res-title"),
     resToggles: byId("res-toggles"),
     resWrap: byId("res-wrap"),
     resCanvas: byId("res-canvas"),
     resTip: byId("res-tooltip"),
     ecoBlock: byId("eco-block"),
+    ecoTitle: byId("eco-title"),
     ecoLegend: byId("eco-legend"),
     ecoWrap: byId("eco-wrap"),
     ecoCanvas: byId("eco-canvas"),
-    ecoTip: byId("eco-tooltip")
+    ecoTip: byId("eco-tooltip"),
+    needsBlock: byId("needs-block"),
+    needsLegend: byId("needs-legend"),
+    needsWrap: byId("needs-wrap"),
+    needsCanvas: byId("needs-canvas"),
+    needsTip: byId("needs-tooltip"),
+    emotionsBlock: byId("emotions-block"),
+    emotionsLegend: byId("emotions-legend"),
+    emotionsWrap: byId("emotions-wrap"),
+    emotionsCanvas: byId("emotions-canvas"),
+    emotionsTip: byId("emotions-tooltip")
   };
 
   var state = {
@@ -1066,7 +1310,7 @@
     chart2: {},
     hoverEntityId: null,
     drag: null,
-    chartHover: { pop: null, res: null, band: null, eco: null },
+    chartHover: { pop: null, res: null, band: null, eco: null, needs: null, emotions: null },
     mapRenderList: [],
     playTimer: null,
     status: null,
@@ -1086,7 +1330,7 @@
     statusKind: "",
     statusText: "离线"
   };
-  var chartGeom = { pop: null, res: null, eco: null };
+  var chartGeom = { pop: null, res: null, eco: null, needs: null, emotions: null };
   var bandGeom = null;
 
   // =====================================================================
@@ -1264,9 +1508,90 @@
     return out;
   }
 
+  function normalizeTownMap(rawMap, line) {
+    if (!isPlainObject(rawMap)) throw new Error("第 " + line + " 行 town meta 缺少有效的 map 对象");
+    var width = finiteOrNull(rawMap.width);
+    var height = finiteOrNull(rawMap.height);
+    if (width === null || height === null || !Number.isInteger(width) || !Number.isInteger(height) ||
+        width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+      throw new Error("town meta.map 的 width/height 无效（需要 1..1024 的整数）");
+    }
+    if (!Array.isArray(rawMap.tiles) || rawMap.tiles.length !== width * height) {
+      throw new Error("town meta.map.tiles 长度应为 " + (width * height) + "，实际为 " +
+        (Array.isArray(rawMap.tiles) ? rawMap.tiles.length : "非数组"));
+    }
+    var tiles = new Array(width * height);
+    for (var t = 0; t < tiles.length; t += 1) {
+      var tv = finiteOrNull(rawMap.tiles[t]);
+      tiles[t] = tv === null ? 0 : Math.trunc(tv);
+    }
+    var legend = isPlainObject(rawMap.legend) ? rawMap.legend : {};
+    var biomes = isPlainObject(rawMap.biomes) ? rawMap.biomes : {};
+    function cleanList(list) {
+      return Array.isArray(list) ? list.filter(function (x) { return isPlainObject(x); }) : [];
+    }
+    var buildings = cleanList(rawMap.buildings).filter(function (b) {
+      return Number.isFinite(Number(b.x)) && Number.isFinite(Number(b.y)) &&
+        Number.isFinite(Number(b.w)) && Number.isFinite(Number(b.h));
+    });
+    var pois = cleanList(rawMap.pois).filter(function (p) {
+      return Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y));
+    });
+    var places = cleanList(rawMap.places);
+    var regions = cleanList(rawMap.regions).filter(function (r) {
+      return r.id && Number.isFinite(Number(r.x0)) && Number.isFinite(Number(r.y0)) &&
+        Number.isFinite(Number(r.x1)) && Number.isFinite(Number(r.y1));
+    }).map(function (r) {
+      return {
+        id: String(r.id), name: typeof r.name === "string" ? r.name : String(r.id),
+        zh: typeof r.zh === "string" ? r.zh : "", type: typeof r.type === "string" ? r.type : "",
+        x0: Number(r.x0), y0: Number(r.y0), x1: Number(r.x1), y1: Number(r.y1)
+      };
+    });
+    return {
+      space: "default", name: "小镇", width: width, height: height, tiles: tiles,
+      biomes: biomes, legend: legend, buildings: buildings, pois: pois, places: places,
+      regions: regions, floodable: [], town: true, seed: finiteOrNull(rawMap.seed)
+    };
+  }
+
   function normalizeMeta(raw, line) {
     if (raw.version !== undefined && raw.version !== 1) {
       throw new Error("不支持的轨迹版本 version=" + JSON.stringify(raw.version) + "（仅支持 version 1）");
+    }
+    var townLike = raw.gameId === "town" || (!isPlainObject(raw.spaces) && isPlainObject(raw.map));
+    if (townLike) {
+      var townSpace = normalizeTownMap(raw.map, line);
+      var tTickRate = finiteOrNull(raw.tickRate);
+      var tTicksPerDay = finiteOrNull(raw.ticksPerDay);
+      var tSampleEvery = finiteOrNull(raw.sampleEveryTicks);
+      var tRecordedAt = finiteOrNull(raw.recordedAt);
+      var tDays = finiteOrNull(raw.days);
+      if (tTickRate === null || tTickRate <= 0) tTickRate = 20;
+      if (tTicksPerDay === null || tTicksPerDay <= 0) tTicksPerDay = 2400;
+      var tConfig = isPlainObject(raw.config) ? raw.config : {};
+      var seed = finiteOrNull(raw.seed);
+      if (seed === null) seed = townSpace.seed;
+      return {
+        mode: "town",
+        version: 1,
+        gameId: typeof raw.gameId === "string" && raw.gameId ? raw.gameId : "town",
+        worldId: typeof raw.worldId === "string" && raw.worldId ? raw.worldId : "town",
+        tickRate: tTickRate,
+        ticksPerDay: Math.floor(tTicksPerDay),
+        sampleEveryTicks: tSampleEvery,
+        recordedAt: tRecordedAt,
+        days: tDays === null ? null : Math.max(1, Math.round(tDays)),
+        players: null,
+        seed: seed,
+        config: {
+          residentCount: finiteOrNull(tConfig.residentCount),
+          wildlifeCount: finiteOrNull(tConfig.wildlifeCount),
+          domesticCount: finiteOrNull(tConfig.domesticCount)
+        },
+        spaces: { "default": townSpace },
+        defaultSpace: "default"
+      };
     }
     if (!isPlainObject(raw.spaces)) throw new Error("第 " + line + " 行 meta 缺少有效的 spaces 地图定义");
     var keys = Object.keys(raw.spaces);
@@ -1315,6 +1640,7 @@
     if (ticksPerDay === null || ticksPerDay <= 0) ticksPerDay = 1200;
     var defaultSpace = Object.prototype.hasOwnProperty.call(spaces, "default") ? "default" : keys[0];
     return {
+      mode: "survival",
       version: 1,
       gameId: typeof raw.gameId === "string" && raw.gameId ? raw.gameId : "未知",
       worldId: typeof raw.worldId === "string" && raw.worldId ? raw.worldId : "—",
@@ -1324,6 +1650,8 @@
       recordedAt: recordedAt,
       days: days === null ? null : Math.max(1, Math.round(days)),
       players: players,
+      seed: null,
+      config: null,
       spaces: spaces,
       defaultSpace: defaultSpace
     };
@@ -1358,7 +1686,262 @@
     return any ? out : null;
   }
 
+  function normalizeTownAvgMap(raw, keys, maxVal) {
+    if (!isPlainObject(raw)) return null;
+    var out = {};
+    var any = false;
+    for (var i = 0; i < keys.length; i += 1) {
+      var k = keys[i];
+      var v = finiteOrNull(raw[k]);
+      if (v === null) { out[k] = null; continue; }
+      out[k] = maxVal !== undefined && maxVal !== null ? clamp(v, 0, maxVal) : v;
+      any = true;
+    }
+    return any ? out : null;
+  }
+
+  function normalizeTownNumericMap(raw) {
+    if (!isPlainObject(raw)) return null;
+    var out = {};
+    var any = false;
+    Object.keys(raw).forEach(function (k) {
+      var v = finiteOrNull(raw[k]);
+      if (v !== null) { out[k] = v; any = true; }
+    });
+    return any ? out : null;
+  }
+
+  function normalizeTownResidents(raw) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length; i += 1) {
+      var r = raw[i];
+      if (!isPlainObject(r) || r.id === undefined || r.id === null || r.id === "") continue;
+      out.push({
+        id: String(r.id),
+        name: typeof r.name === "string" && r.name ? r.name : String(r.id),
+        role: typeof r.role === "string" ? r.role : "",
+        activity: typeof r.activity === "string" ? r.activity : "",
+        goal: typeof r.goal === "string" ? r.goal : "",
+        brain: r.brain === "ai" ? "ai" : "bt",
+        placeId: typeof r.placeId === "string" && r.placeId ? r.placeId : null,
+        indoor: !!r.indoor,
+        needs: normalizeTownAvgMap(r.needs, TOWN_NEED_KEYS, 100) || {},
+        emotions: normalizeTownAvgMap(r.emotions, TOWN_EMOTION_KEYS, 100) || {},
+        x: finiteOrNull(r.x),
+        y: finiteOrNull(r.y)
+      });
+    }
+    return out;
+  }
+
+  function normalizeTownForage(raw) {
+    if (!isPlainObject(raw)) return null;
+    var poolsRaw = isPlainObject(raw.pools) ? raw.pools : (isPlainObject(raw.biomes) ? raw.biomes : null);
+    if (!poolsRaw) return null;
+    var pools = {};
+    var sumB = 0, sumC = 0, any = false;
+    Object.keys(poolsRaw).forEach(function (key) {
+      var p = poolsRaw[key];
+      if (!isPlainObject(p)) return;
+      var b = finiteOrNull(p.biomass);
+      var c = finiteOrNull(p.capacity);
+      if (b === null || c === null) return;
+      var bio = Math.max(0, b);
+      var cap = Math.max(0, c);
+      if (cap > 0) bio = Math.min(bio, cap);
+      pools[key] = { biomass: bio, capacity: cap };
+      sumB += bio; sumC += cap; any = true;
+    });
+    if (!any) return null;
+    var totalB = finiteOrNull(raw.totalBiomass);
+    var totalC = finiteOrNull(raw.totalCapacity);
+    return {
+      totalBiomass: totalB === null ? sumB : Math.max(0, totalB),
+      totalCapacity: totalC === null ? sumC : Math.max(0, totalC),
+      pools: pools
+    };
+  }
+
+  function normalizeTownAnimalCounts(raw, counts) {
+    var ac = isPlainObject(raw) ? raw : {};
+    var wildBy = normalizeCountMap(ac.wildBySpecies);
+    var domBy = normalizeCountMap(ac.domesticBySpecies);
+    if (Object.keys(wildBy).length === 0) {
+      TOWN_WILD_SPECIES.forEach(function (sp) {
+        var n = finiteOrNull(counts[sp]);
+        if (n !== null) wildBy[sp] = n;
+      });
+    }
+    if (Object.keys(domBy).length === 0) {
+      TOWN_DOMESTIC_SPECIES.forEach(function (sp) {
+        var n = finiteOrNull(counts[sp]);
+        if (n !== null) domBy[sp] = n;
+      });
+    }
+    function sumMap(m) {
+      var s = 0;
+      Object.keys(m).forEach(function (k) { s += Number(m[k]) || 0; });
+      return s;
+    }
+    var wildlife = finiteOrNull(ac.wildlife);
+    if (wildlife === null) wildlife = sumMap(wildBy);
+    var domestic = finiteOrNull(ac.domestic);
+    if (domestic === null) domestic = sumMap(domBy);
+    var total = finiteOrNull(ac.total);
+    if (total === null) total = wildlife + domestic;
+    var ageRaw = isPlainObject(ac.ageClasses) ? ac.ageClasses : {};
+    var ageClasses = {
+      juvenile: Math.max(0, finiteOrNull(ageRaw.juvenile) || 0),
+      adult: Math.max(0, finiteOrNull(ageRaw.adult) || 0),
+      elder: Math.max(0, finiteOrNull(ageRaw.elder) || 0)
+    };
+    var genRaw = isPlainObject(ac.generations) ? ac.generations : {};
+    var genCounts = normalizeCountMap(genRaw.counts);
+    var maxGen = finiteOrNull(genRaw.maxGeneration);
+    if (maxGen === null) maxGen = finiteOrNull(genRaw.max);
+    if (maxGen === null) {
+      var maxKey = 0;
+      Object.keys(genCounts).forEach(function (k) {
+        var n = Number(k);
+        if (Number.isFinite(n) && n > maxKey && genCounts[k] > 0) maxKey = n;
+      });
+      maxGen = maxKey;
+    }
+    var generations = {
+      min: Math.max(0, finiteOrNull(genRaw.min) || 0),
+      max: Math.max(0, finiteOrNull(genRaw.max) || 0),
+      mean: finiteOrNull(genRaw.mean) || 0,
+      maxGeneration: Math.max(0, Math.round(maxGen)),
+      counts: genCounts
+    };
+    var phenotypes = isPlainObject(ac.phenotypes) ? ac.phenotypes : null;
+    return {
+      total: Math.max(0, total),
+      wildlife: Math.max(0, wildlife),
+      domestic: Math.max(0, domestic),
+      wildBySpecies: wildBy,
+      domesticBySpecies: domBy,
+      ageClasses: ageClasses,
+      generations: generations,
+      phenotypes: phenotypes
+    };
+  }
+
+  function normalizeTownStats(raw, ac, counts, residentsLen) {
+    var st = isPlainObject(raw) ? raw : {};
+    var starvation = Math.max(0, finiteOrNull(st.starvationDeaths) || 0);
+    var oldAge = Math.max(0, finiteOrNull(st.oldAgeDeaths) || 0);
+    var naturalRaw = finiteOrNull(st.naturalDeaths);
+    var natural = naturalRaw === null ? starvation + oldAge : Math.max(0, naturalRaw);
+    var residents = finiteOrNull(st.residents);
+    if (residents === null) residents = finiteOrNull(counts.resident);
+    if (residents === null) residents = residentsLen;
+    var wildlife = finiteOrNull(st.wildlife);
+    if (wildlife === null) wildlife = ac.wildlife;
+    var domestic = finiteOrNull(st.domestic);
+    if (domestic === null) domestic = ac.domestic;
+    var maxGen = finiteOrNull(st.maxGeneration);
+    if (maxGen === null) maxGen = ac.generations.maxGeneration;
+    return {
+      residents: Math.max(0, residents || 0),
+      wildlife: Math.max(0, wildlife || 0),
+      domestic: Math.max(0, domestic || 0),
+      hunts: Math.max(0, finiteOrNull(st.hunts) || 0),
+      socialEncounters: Math.max(0, finiteOrNull(st.socialEncounters) || 0),
+      meals: Math.max(0, finiteOrNull(st.meals) || 0),
+      births: Math.max(0, finiteOrNull(st.births) || 0),
+      naturalDeaths: natural,
+      starvationDeaths: starvation,
+      oldAgeDeaths: oldAge,
+      maxGeneration: Math.max(0, Math.round(maxGen || 0))
+    };
+  }
+
+  function parseTownMinuteOfDay(raw, tick, ticksPerDay) {
+    var m = finiteOrNull(raw.minuteOfDay);
+    if (m !== null) return clamp(Math.floor(m), 0, 1439);
+    if (typeof raw.timeOfDay === "string") {
+      var match = /^(\d{1,2}):(\d{2})/.exec(raw.timeOfDay.trim());
+      if (match) return clamp(Number(match[1]) * 60 + Number(match[2]), 0, 1439);
+    }
+    return Math.floor((tick % Math.max(1, ticksPerDay)) * 1440 / Math.max(1, ticksPerDay)) % 1440;
+  }
+
+  function normalizeTownSample(raw, order, meta, line) {
+    var sIdxRaw = finiteOrNull(raw.sampleIndex);
+    var tickRaw = finiteOrNull(raw.tick);
+    if (sIdxRaw === null && tickRaw === null) {
+      throw new Error("第 " + line + " 行采样缺少 sampleIndex/tick");
+    }
+    var tick = Math.max(0, Math.round(tickRaw !== null ? tickRaw : 0));
+    var sampleIndex = Math.round(sIdxRaw !== null ? sIdxRaw : order);
+    var ticksPerDay = meta.ticksPerDay;
+    var dayRaw = finiteOrNull(raw.day);
+    var day = dayRaw === null ? Math.floor(tick / ticksPerDay) + 1 : Math.max(1, Math.round(dayRaw));
+    var minuteOfDay = parseTownMinuteOfDay(raw, tick, ticksPerDay);
+    var timeOfDay = normFrac(minuteOfDay / 1440);
+    if (typeof raw.timeOfDay === "number" && finiteOrNull(raw.timeOfDay) !== null) {
+      timeOfDay = normFrac(raw.timeOfDay);
+      minuteOfDay = Math.floor(timeOfDay * 1440);
+    }
+    var weekday = finiteOrNull(raw.weekday);
+    weekday = weekday === null ? ((day - 1) % 7 + 7) % 7 : ((Math.round(weekday) % 7) + 7) % 7;
+    var counts = normalizeCountMap(raw.counts);
+    var residents = normalizeTownResidents(raw.residents);
+    var animalCounts = normalizeTownAnimalCounts(raw.animalCounts, counts);
+    var stats = normalizeTownStats(raw.stats, animalCounts, counts, residents.length);
+    var forage = normalizeTownForage(raw.forage);
+    var needsAvg = normalizeTownAvgMap(raw.needsAvg, TOWN_NEED_KEYS, 100);
+    var emotionsAvg = normalizeTownAvgMap(raw.emotionsAvg, TOWN_EMOTION_KEYS, 100);
+    var activityCounts = normalizeCountMap(raw.activityCounts);
+    var brainRaw = isPlainObject(raw.brainCounts) ? raw.brainCounts : {};
+    var brainCounts = {
+      bt: Math.max(0, finiteOrNull(brainRaw.bt) || 0),
+      ai: Math.max(0, finiteOrNull(brainRaw.ai) || 0)
+    };
+    var aiDirectives = Math.max(0, finiteOrNull(raw.aiDirectives) || 0);
+    var residentTemperamentAvg = normalizeTownNumericMap(raw.residentTemperamentAvg);
+    var totalRaw = finiteOrNull(raw.entityTotal);
+    var entityTotal = totalRaw !== null ? Math.max(0, totalRaw) : Object.keys(counts).reduce(function (s, k) { return s + counts[k]; }, 0);
+    var phase = typeof raw.phase === "string" && raw.phase ? raw.phase : "day";
+    var weather = typeof raw.weather === "string" && raw.weather ? raw.weather : "unknown";
+    return {
+      _order: order,
+      sampleIndex: sampleIndex,
+      tick: tick,
+      day: day,
+      minuteOfDay: minuteOfDay,
+      timeOfDay: timeOfDay,
+      weekday: weekday,
+      phase: phase,
+      season: "unknown",
+      weather: weather,
+      tide: "unknown",
+      playersAlive: stats.residents,
+      deaths: Math.max(0, finiteOrNull(raw.deaths) !== null ? finiteOrNull(raw.deaths) : stats.naturalDeaths),
+      counts: counts,
+      countsBySpace: {},
+      resources: {},
+      ecology: null,
+      entityTotal: entityTotal,
+      msPerTick: finiteOrNull(raw.msPerTick),
+      entities: [],
+      animalCounts: animalCounts,
+      activityCounts: activityCounts,
+      brainCounts: brainCounts,
+      aiDirectives: aiDirectives,
+      needsAvg: needsAvg,
+      emotionsAvg: emotionsAvg,
+      stats: stats,
+      forage: forage,
+      residentTemperamentAvg: residentTemperamentAvg,
+      residents: residents
+    };
+  }
+
   function normalizeSample(raw, order, meta, line) {
+    if (meta && meta.mode === "town") return normalizeTownSample(raw, order, meta, line);
     var sIdxRaw = finiteOrNull(raw.sampleIndex);
     var tickRaw = finiteOrNull(raw.tick);
     if (sIdxRaw === null && tickRaw === null) {
@@ -1573,6 +2156,9 @@
       return { key: key, def: trace.spaces[key], render: trace.renderSpaces[key] };
     });
   }
+  function isTownTrace() {
+    return !!(state.trace && state.trace.meta && state.trace.meta.mode === "town");
+  }
   function currentSample() {
     if (!state.trace) return null;
     return state.trace.samples[state.index] || null;
@@ -1589,6 +2175,24 @@
   // =====================================================================
   function buildSpaceRender(space) {
     var w = space.width, h = space.height;
+    if (space.town) {
+      var townColors = new Array(w * h);
+      for (var ty = 0; ty < h; ty += 1) {
+        for (var tx = 0; tx < w; tx += 1) {
+          var tidx = ty * w + tx;
+          var tname = townTileName(space, space.tiles[tidx]);
+          var tbase = TOWN_TILE_RGB[tname] || [108, 114, 106];
+          townColors[tidx] = tileRgbString(tbase, hash2(tx, ty), 8);
+        }
+      }
+      return {
+        space: space.space, name: space.name, width: w, height: h, tiles: space.tiles,
+        biomes: space.biomes, legend: space.legend || {}, buildings: space.buildings || [],
+        pois: space.pois || [], places: space.places || [], regions: space.regions || [],
+        floodable: [], colors: townColors, floodColors: new Map(), town: true,
+        terrainCanvas: null
+      };
+    }
     var colors = new Array(w * h);
     for (var y = 0; y < h; y += 1) {
       for (var x = 0; x < w; x += 1) {
@@ -1610,11 +2214,143 @@
     }
     return {
       space: space.space, name: space.name, width: w, height: h, tiles: space.tiles,
-      biomes: space.biomes, floodable: space.floodable, colors: colors, floodColors: floodColors
+      biomes: space.biomes, floodable: space.floodable, colors: colors, floodColors: floodColors,
+      town: false
     };
   }
 
+  function townTileName(space, code) {
+    var key = String(code);
+    var entry = space.legend && space.legend[key] ? space.legend[key] : null;
+    if (entry && typeof entry.name === "string" && entry.name) return entry.name;
+    if (space.biomes && typeof space.biomes[key] === "string" && space.biomes[key]) return space.biomes[key];
+    return TOWN_TILE_FALLBACK_CODES[code] || "unknown";
+  }
+
+  function townTileInfo(space, code) {
+    var key = String(code);
+    var name = townTileName(space, code);
+    var entry = space.legend && space.legend[key] ? space.legend[key] : null;
+    var fb = TOWN_TILE_LABEL_FALLBACK[name] || {};
+    return {
+      name: name,
+      zh: (entry && typeof entry.zh === "string" && entry.zh) || fb.zh || name,
+      label: (entry && typeof entry.label === "string" && entry.label) || fb.label || name
+    };
+  }
+
+  function ensureTownTerrain(render) {
+    if (render.terrainCanvas) return render.terrainCanvas;
+    var PX = 8;
+    var w = render.width, h = render.height;
+    var c = document.createElement("canvas");
+    c.width = w * PX;
+    c.height = h * PX;
+    var g = c.getContext("2d");
+    if (!g) { render.terrainCanvas = c; return c; }
+    for (var y = 0; y < h; y += 1) {
+      for (var x = 0; x < w; x += 1) {
+        var code = render.tiles[y * w + x];
+        var name = townTileName(render, code);
+        var base = TOWN_TILE_RGB[name] || [108, 114, 106];
+        var hv = hash2(x, y);
+        var px = x * PX, py = y * PX;
+        var d = ((hv & 15) - 7.5) * 0.9;
+        g.fillStyle = "rgb(" + clamp(Math.round(base[0] + d), 0, 255) + "," +
+          clamp(Math.round(base[1] + d), 0, 255) + "," + clamp(Math.round(base[2] + d), 0, 255) + ")";
+        g.fillRect(px, py, PX, PX);
+        if (name === "deep_forest") {
+          g.fillStyle = "rgba(6, 28, 19, 0.62)";
+          g.beginPath(); g.arc(px + PX * 0.34, py + PX * 0.36, PX * 0.32, 0, Math.PI * 2); g.fill();
+          g.fillStyle = "rgba(12, 42, 29, 0.55)";
+          g.beginPath(); g.arc(px + PX * 0.7, py + PX * 0.66, PX * 0.28, 0, Math.PI * 2); g.fill();
+        } else if (name === "forest") {
+          g.fillStyle = "rgba(9, 38, 26, 0.58)";
+          g.beginPath(); g.arc(px + PX * 0.34, py + PX * 0.34, PX * 0.28, 0, Math.PI * 2); g.fill();
+          g.fillStyle = "rgba(12, 46, 32, 0.48)";
+          g.beginPath(); g.arc(px + PX * 0.68, py + PX * 0.66, PX * 0.24, 0, Math.PI * 2); g.fill();
+        } else if (name === "meadow") {
+          var fl = ["rgba(255,250,210,0.9)", "rgba(253,200,225,0.9)", "rgba(255,225,120,0.9)", "rgba(230,205,255,0.9)"];
+          g.fillStyle = fl[(hv + x + y) % fl.length];
+          g.beginPath(); g.arc(px + PX * (0.25 + ((hv >> 3) % 5) * 0.1), py + PX * (0.25 + ((hv >> 6) % 5) * 0.1), 1.1, 0, Math.PI * 2); g.fill();
+          g.fillStyle = "rgba(220,245,175,0.35)";
+          g.fillRect(px + PX * 0.6, py + PX * 0.55, 1, 2.5);
+        } else if (name === "wetland") {
+          g.fillStyle = "rgba(20, 62, 92, 0.55)";
+          g.beginPath(); g.ellipse(px + PX * 0.5, py + PX * 0.58, PX * 0.34, PX * 0.22, 0, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = "rgba(196,224,150,0.55)";
+          g.lineWidth = 1;
+          g.beginPath(); g.moveTo(px + PX * 0.3, py + PX * 0.65); g.lineTo(px + PX * 0.3, py + PX * 0.25); g.stroke();
+          g.beginPath(); g.moveTo(px + PX * 0.65, py + PX * 0.68); g.lineTo(px + PX * 0.67, py + PX * 0.3); g.stroke();
+        } else if (name === "rock") {
+          g.fillStyle = "rgba(66, 66, 62, 0.55)";
+          g.beginPath();
+          g.moveTo(px + PX * 0.15, py + PX * 0.75); g.lineTo(px + PX * 0.35, py + PX * 0.28);
+          g.lineTo(px + PX * 0.68, py + PX * 0.32); g.lineTo(px + PX * 0.86, py + PX * 0.72);
+          g.closePath(); g.fill();
+          g.fillStyle = "rgba(232,232,224,0.25)";
+          g.beginPath();
+          g.moveTo(px + PX * 0.35, py + PX * 0.28); g.lineTo(px + PX * 0.68, py + PX * 0.32);
+          g.lineTo(px + PX * 0.5, py + PX * 0.52); g.closePath(); g.fill();
+        } else if (name === "orchard") {
+          g.fillStyle = "rgba(24, 72, 34, 0.58)";
+          g.beginPath(); g.arc(px + PX * 0.5, py + PX * 0.5, PX * 0.3, 0, Math.PI * 2); g.fill();
+          g.fillStyle = ["rgba(248,113,113,0.95)", "rgba(251,191,36,0.95)", "rgba(251,146,60,0.95)"][(x * 3 + y * 5 + hv) % 3];
+          g.beginPath(); g.arc(px + PX * 0.42, py + PX * 0.56, 1.1, 0, Math.PI * 2); g.fill();
+        } else if (name === "trail") {
+          g.fillStyle = "rgba(255,240,200,0.12)";
+          g.fillRect(px + PX * (0.2 + (hv % 5) * 0.1), py + PX * (0.3 + ((hv >> 4) % 4) * 0.1), 1.4, 1.4);
+          g.fillStyle = "rgba(60,42,22,0.18)";
+          g.fillRect(px + PX * 0.55, py + PX * 0.65, 1.3, 1.3);
+        } else if (name === "water") {
+          if ((x + y * 2) % 4 === 0) {
+            g.strokeStyle = "rgba(255,255,255,0.1)";
+            g.lineWidth = 1;
+            var wy = py + PX * (0.35 + (hv % 4) * 0.1);
+            g.beginPath(); g.moveTo(px + 1, wy); g.quadraticCurveTo(px + PX * 0.5, wy - 1.5, px + PX - 1, wy); g.stroke();
+          }
+        } else if (name === "farmland") {
+          g.fillStyle = "rgba(0,0,0,0.16)";
+          g.fillRect(px, py + PX * 0.3, PX, 1);
+          g.fillRect(px, py + PX * 0.68, PX, 1);
+          g.fillStyle = "rgba(226,190,90,0.42)";
+          g.fillRect(px + PX * 0.25, py + PX * 0.42, 1.4, 1.4);
+          g.fillRect(px + PX * 0.65, py + PX * 0.78, 1.4, 1.4);
+        } else if (name === "pasture" || name === "grass") {
+          g.strokeStyle = name === "pasture" ? "rgba(190,235,150,0.22)" : "rgba(200,240,170,0.16)";
+          g.lineWidth = 1;
+          var gx = px + PX * (0.25 + (hv % 5) * 0.1), gy = py + PX * (0.65 + ((hv >> 4) % 3) * 0.1);
+          g.beginPath(); g.moveTo(gx - 1, gy); g.lineTo(gx, gy - 2.2); g.lineTo(gx + 1, gy); g.stroke();
+        } else if (name === "plaza") {
+          g.strokeStyle = "rgba(0,0,0,0.12)";
+          g.lineWidth = 1;
+          g.strokeRect(px + 0.5, py + 0.5, PX - 1, PX - 1);
+        } else if (name === "road" || name === "sand") {
+          g.fillStyle = "rgba(255,255,255,0.06)";
+          g.fillRect(px + PX * (0.2 + (hv % 4) * 0.15), py + PX * 0.3, 1.3, 1.3);
+          g.fillStyle = "rgba(0,0,0,0.12)";
+          g.fillRect(px + PX * 0.55, py + PX * 0.62, 1.3, 1.3);
+        } else if (name === "bridge") {
+          g.strokeStyle = "rgba(0,0,0,0.22)";
+          g.lineWidth = 1;
+          g.beginPath(); g.moveTo(px, py + PX * 0.35); g.lineTo(px + PX, py + PX * 0.35); g.stroke();
+          g.beginPath(); g.moveTo(px, py + PX * 0.7); g.lineTo(px + PX, py + PX * 0.7); g.stroke();
+          g.fillStyle = "rgba(255,255,255,0.08)";
+          g.fillRect(px + 1, py, 1, PX);
+          g.fillRect(px + PX - 2, py, 1, PX);
+        } else if (name === "building") {
+          g.strokeStyle = "rgba(255,255,255,0.08)";
+          g.lineWidth = 1;
+          g.strokeRect(px + 0.5, py + 0.5, PX - 1, PX - 1);
+        }
+      }
+    }
+    render.terrainCanvas = c;
+    return c;
+  }
+
   function chart2SeriesList(resourceKeys) {
+    if (isTownTrace()) return TOWN_EVENT_SERIES;
     var list = [
       { id: "deaths", label: "累计死亡", color: "#ef4444", defaultOn: true },
       { id: "remaining", label: "资源剩余总量", color: "#22c55e", defaultOn: true },
@@ -1635,7 +2371,80 @@
     return state.trace ? chart2SeriesList(state.trace.resourceKeys) : [];
   }
 
-  function computeSeriesData(samples) {
+  function computeTownSeriesData(samples) {
+    var town = {
+      wildlife: [], domestic: [], residents: [], totalAnimals: [],
+      births: [], naturalDeaths: [], starvationDeaths: [], oldAgeDeaths: [], hunts: [], maxGeneration: [], meanGeneration: [],
+      forageTotal: [], forageCapacity: [], forage: {},
+      needs: {}, emotions: {}, temperament: {}
+    };
+    TOWN_NEED_KEYS.forEach(function (k) { town.needs[k] = []; });
+    TOWN_EMOTION_KEYS.forEach(function (k) { town.emotions[k] = []; });
+    TOWN_TEMPERAMENT_ORDER.forEach(function (k) { town.temperament[k] = []; });
+    var biomeKeys = [];
+    samples.forEach(function (s) {
+      if (!s.forage || !s.forage.pools) return;
+      Object.keys(s.forage.pools).forEach(function (k) {
+        if (biomeKeys.indexOf(k) === -1) biomeKeys.push(k);
+      });
+    });
+    TOWN_FORAGE_BIOMES.forEach(function (k) { if (biomeKeys.indexOf(k) === -1) biomeKeys.push(k); });
+    biomeKeys.forEach(function (k) { town.forage[k] = { biomass: [], capacity: [], ratio: [] }; });
+    samples.forEach(function (s) {
+      var ac = s.animalCounts || {};
+      var st = s.stats || {};
+      town.wildlife.push(ac.wildlife);
+      town.domestic.push(ac.domestic);
+      town.residents.push(st.residents);
+      town.totalAnimals.push(ac.total);
+      town.births.push(st.births);
+      town.naturalDeaths.push(st.naturalDeaths);
+      town.starvationDeaths.push(st.starvationDeaths);
+      town.oldAgeDeaths.push(st.oldAgeDeaths);
+      town.hunts.push(st.hunts);
+      town.maxGeneration.push(st.maxGeneration);
+      town.meanGeneration.push(ac.generations ? ac.generations.mean : null);
+      town.forageTotal.push(s.forage ? s.forage.totalBiomass : null);
+      town.forageCapacity.push(s.forage ? s.forage.totalCapacity : null);
+      TOWN_NEED_KEYS.forEach(function (k) {
+        town.needs[k].push(s.needsAvg && Number.isFinite(s.needsAvg[k]) ? s.needsAvg[k] : null);
+      });
+      TOWN_EMOTION_KEYS.forEach(function (k) {
+        town.emotions[k].push(s.emotionsAvg && Number.isFinite(s.emotionsAvg[k]) ? s.emotionsAvg[k] : null);
+      });
+      TOWN_TEMPERAMENT_ORDER.forEach(function (k) {
+        town.temperament[k].push(s.residentTemperamentAvg && Number.isFinite(s.residentTemperamentAvg[k]) ? s.residentTemperamentAvg[k] : null);
+      });
+      biomeKeys.forEach(function (k) {
+        var pool = s.forage && s.forage.pools ? s.forage.pools[k] : null;
+        if (pool && Number.isFinite(pool.biomass) && Number.isFinite(pool.capacity)) {
+          town.forage[k].biomass.push(pool.biomass);
+          town.forage[k].capacity.push(pool.capacity);
+          town.forage[k].ratio.push(pool.capacity > 0 ? clamp(pool.biomass / pool.capacity, 0, 1) : 0);
+        } else {
+          town.forage[k].biomass.push(null);
+          town.forage[k].capacity.push(null);
+          town.forage[k].ratio.push(null);
+        }
+      });
+    });
+    var seriesData = {
+      rabbit: [], boar: [], wolf: [], players: [],
+      deaths: [], remaining: [], depleted: [], res: {}, ecology: {},
+      town: town
+    };
+    return {
+      resourceKeys: [],
+      resourcePeaks: {},
+      seriesData: seriesData,
+      ecologySpaces: [],
+      hasEcology: false,
+      townBiomes: biomeKeys
+    };
+  }
+
+  function computeSeriesData(samples, meta) {
+    if (meta && meta.mode === "town") return computeTownSeriesData(samples);
     var present = new Set();
     samples.forEach(function (s) { Object.keys(s.resources).forEach(function (k) { present.add(k); }); });
     var resourceKeys = RESOURCE_KINDS.filter(function (k) { return present.has(k); });
@@ -1704,10 +2513,11 @@
     var spaceKeys = Object.keys(meta.spaces);
     var renderSpaces = {};
     spaceKeys.forEach(function (key) { renderSpaces[key] = buildSpaceRender(meta.spaces[key]); });
-    var derived = computeSeriesData(samples);
+    var derived = computeSeriesData(samples, meta);
 
     var trace = {
       meta: meta,
+      mode: meta.mode || "survival",
       samples: samples,
       spaces: meta.spaces,
       renderSpaces: renderSpaces,
@@ -1716,6 +2526,7 @@
       seriesData: derived.seriesData,
       ecologySpaces: derived.ecologySpaces,
       hasEcology: derived.hasEcology,
+      townBiomes: derived.townBiomes || [],
       sourceName: sourceName || "—",
       ignored: parsed.ignored || 0
     };
@@ -1725,9 +2536,14 @@
     state.views = {};
     state.hoverEntityId = null;
     state.drag = null;
-    state.chartHover = { pop: null, res: null, band: null, eco: null };
+    state.chartHover = { pop: null, res: null, band: null, eco: null, needs: null, emotions: null };
     state.chart2 = {};
+    state.filters = trace.mode === "town"
+      ? { residents: true, buildings: true, pois: true, regions: true }
+      : { players: true, animals: true, resources: true, structures: true, other: true };
     chart2SeriesList(derived.resourceKeys).forEach(function (s) { state.chart2[s.id] = s.defaultOn; });
+    applyModeUi();
+    rebuildChromeForMode();
     renderEcoLegend();
     setEcologyUiVisible(derived.hasEcology);
     hideAllTooltips();
@@ -1758,17 +2574,23 @@
       for (var d = 0; d < trace.samples.length; d += 1) if (trace.samples[d].day > maxDay) maxDay = trace.samples[d].day;
       trace.meta.days = maxDay;
     }
-    var derived = computeSeriesData(trace.samples);
+    var derived = computeSeriesData(trace.samples, trace.meta);
     var keysChanged = derived.resourceKeys.length !== trace.resourceKeys.length ||
       derived.resourceKeys.some(function (key, idx) { return trace.resourceKeys[idx] !== key; });
     var ecologyChanged = derived.hasEcology !== trace.hasEcology ||
       derived.ecologySpaces.length !== trace.ecologySpaces.length ||
       derived.ecologySpaces.some(function (key, idx) { return trace.ecologySpaces[idx] !== key; });
+    var oldBiomes = trace.townBiomes || [];
+    var newBiomes = derived.townBiomes || [];
+    if (oldBiomes.length !== newBiomes.length || oldBiomes.some(function (b, idx) { return newBiomes[idx] !== b; })) {
+      keysChanged = true;
+    }
     trace.resourceKeys = derived.resourceKeys;
     trace.resourcePeaks = derived.resourcePeaks;
     trace.seriesData = derived.seriesData;
     trace.ecologySpaces = derived.ecologySpaces;
     trace.hasEcology = derived.hasEcology;
+    trace.townBiomes = derived.townBiomes || [];
     chart2SeriesList(derived.resourceKeys).forEach(function (s) {
       if (!Object.prototype.hasOwnProperty.call(state.chart2, s.id)) state.chart2[s.id] = s.defaultOn;
     });
@@ -1785,6 +2607,8 @@
     if (state.chartHover.res !== null && state.chartHover.res > maxIdx) state.chartHover.res = null;
     if (state.chartHover.eco !== null && state.chartHover.eco > maxIdx) state.chartHover.eco = null;
     if (state.chartHover.band !== null && state.chartHover.band > maxIdx) state.chartHover.band = null;
+    if (state.chartHover.needs !== null && state.chartHover.needs > maxIdx) state.chartHover.needs = null;
+    if (state.chartHover.emotions !== null && state.chartHover.emotions > maxIdx) state.chartHover.emotions = null;
     if (wasAtLatest) clearMapHover();
     renderAll();
   }
@@ -1864,9 +2688,12 @@
     state.index = 0;
     state.hoverEntityId = null;
     state.drag = null;
-    state.chartHover = { pop: null, res: null, band: null, eco: null };
+    state.chartHover = { pop: null, res: null, band: null, eco: null, needs: null, emotions: null };
     chartGeom.eco = null;
+    chartGeom.needs = null;
+    chartGeom.emotions = null;
     setEcologyUiVisible(false);
+    applyModeUi();
     hideAllTooltips();
     dom.dashboard.classList.add("hidden");
     dom.emptyState.classList.remove("hidden");
@@ -2198,16 +3025,33 @@
       return;
     }
     var meta = trace.meta;
-    var chips = [
-      ["游戏", meta.gameId],
-      ["世界", meta.worldId],
-      ["天数", meta.days + " 天"],
-      ["采样", trace.samples.length + " 个"],
-      ["采样间隔", meta.sampleEveryTicks === null ? "—" : fmtValue(meta.sampleEveryTicks) + " ticks"],
-      ["tickRate", fmtValue(meta.tickRate) + " /s"],
-      ["记录时间", formatLocalTime(meta.recordedAt)]
-    ];
-    if (meta.players !== null) chips.push(["玩家", fmtValue(meta.players)]);
+    var chips;
+    if (meta.mode === "town") {
+      var cfg = meta.config || {};
+      chips = [
+        ["游戏", meta.gameId],
+        ["种子", meta.seed === null || meta.seed === undefined ? "—" : meta.seed],
+        ["居民", cfg.residentCount === null || cfg.residentCount === undefined ? "—" : fmtValue(cfg.residentCount)],
+        ["野生 / 家养", (cfg.wildlifeCount === null || cfg.wildlifeCount === undefined ? "—" : fmtValue(cfg.wildlifeCount)) +
+          " / " + (cfg.domesticCount === null || cfg.domesticCount === undefined ? "—" : fmtValue(cfg.domesticCount))],
+        ["天数", meta.days + " 天"],
+        ["采样", trace.samples.length + " 个"],
+        ["采样间隔", meta.sampleEveryTicks === null ? "—" : fmtValue(meta.sampleEveryTicks) + " ticks"],
+        ["tickRate", fmtValue(meta.tickRate) + " /s"],
+        ["记录时间", formatLocalTime(meta.recordedAt)]
+      ];
+    } else {
+      chips = [
+        ["游戏", meta.gameId],
+        ["世界", meta.worldId],
+        ["天数", meta.days + " 天"],
+        ["采样", trace.samples.length + " 个"],
+        ["采样间隔", meta.sampleEveryTicks === null ? "—" : fmtValue(meta.sampleEveryTicks) + " ticks"],
+        ["tickRate", fmtValue(meta.tickRate) + " /s"],
+        ["记录时间", formatLocalTime(meta.recordedAt)]
+      ];
+      if (meta.players !== null) chips.push(["玩家", fmtValue(meta.players)]);
+    }
     var nodes = chips.map(function (pair) {
       var chip = el("span", "chip");
       chip.append(el("span", "chip-k", pair[0]), el("span", "chip-v", pair[1]));
@@ -2238,10 +3082,21 @@
     dom.sampleLabel.textContent = "采样 " + (state.index + 1) + "/" + n + " · #" + sample.sampleIndex +
       " · tick " + sample.tick + " · 第 " + sample.day + " 天 " + formatClock(sample.timeOfDay);
     var chips = [];
-    var seasonChip = el("span", "mini-badge season-" + sample.season, "季节：" + seasonLabel(sample.season));
-    var weatherChip = el("span", "mini-badge weather-" + sample.weather, "天气：" + weatherLabel(sample.weather));
-    var tideChip = el("span", "mini-badge tide-" + sample.tide, "潮汐：" + tideLabel(sample.tide));
-    chips.push(seasonChip, weatherChip, tideChip);
+    if (isTownTrace()) {
+      var weekdayChip = el("span", "mini-badge", "星期：" + (TOWN_WEEKDAY_ZH[sample.weekday] || "—"));
+      var phaseChip = el("span", "mini-badge phase-" + sample.phase, "时段：" + (TOWN_PHASE_ZH[sample.phase] || sample.phase));
+      var townWeatherChip = el("span", "mini-badge weather-" + sample.weather, "天气：" + weatherLabel(sample.weather));
+      chips.push(weekdayChip, phaseChip, townWeatherChip);
+      if (sample.stats) {
+        chips.push(el("span", "mini-badge", "居民 " + fmtValue(sample.stats.residents) + " · 动物 " +
+          fmtValue(sample.animalCounts ? sample.animalCounts.total : null)));
+      }
+    } else {
+      var seasonChip = el("span", "mini-badge season-" + sample.season, "季节：" + seasonLabel(sample.season));
+      var weatherChip = el("span", "mini-badge weather-" + sample.weather, "天气：" + weatherLabel(sample.weather));
+      var tideChip = el("span", "mini-badge tide-" + sample.tide, "潮汐：" + tideLabel(sample.tide));
+      chips.push(seasonChip, weatherChip, tideChip);
+    }
     dom.sampleChips.replaceChildren.apply(dom.sampleChips, chips);
     dom.timeline.max = String(Math.max(0, n - 1));
     dom.timeline.value = String(state.index);
@@ -2325,19 +3180,41 @@
   function renderEcoLegend() {
     if (!dom.ecoLegend) return;
     clear(dom.ecoLegend);
-    if (!state.trace || !state.trace.hasEcology) return;
+    if (!state.trace) return;
+    if (isTownTrace()) {
+      dom.ecoLegend.append(legendChip("#4ade80", "总生物量"));
+      dom.ecoLegend.append(legendChip("#4ade80", "承载上限（虚线）"));
+      dom.ecoLegend.append(el("span", "chart-hint", "各群系明细见采样统计"));
+      return;
+    }
+    if (!state.trace.hasEcology) return;
     state.trace.ecologySpaces.forEach(function (key) {
       dom.ecoLegend.append(legendChip(ecoColorFor(key), ecoSpaceLabel(key) + " 植被"));
     });
     dom.ecoLegend.append(el("span", "chart-hint", "实线 = 植被 · 虚线 = 承载上限"));
   }
   function setEcologyUiVisible(visible) {
+    if (isTownTrace()) {
+      if (dom.ecoBlock) dom.ecoBlock.classList.remove("hidden");
+      if (dom.ecologySection) dom.ecologySection.classList.add("hidden");
+      return;
+    }
     if (dom.ecoBlock) dom.ecoBlock.classList.toggle("hidden", !visible);
     if (dom.ecologySection) dom.ecologySection.classList.toggle("hidden", !visible);
     if (!visible && dom.ecoLegend) clear(dom.ecoLegend);
   }
   function buildBandLegend() {
     clear(dom.bandLegend);
+    if (isTownTrace()) {
+      dom.bandLegend.append(el("span", "legend-title", "时段"));
+      ["night", "dawn", "day", "dusk"].forEach(function (k) {
+        dom.bandLegend.append(legendChip(TOWN_PHASE_COLORS[k], TOWN_PHASE_ZH[k]));
+      });
+      dom.bandLegend.append(el("span", "legend-gap", ""));
+      dom.bandLegend.append(el("span", "legend-title", "天气"));
+      WEATHER_ORDER.forEach(function (k) { dom.bandLegend.append(legendChip(WEATHER_COLORS[k], WEATHER_LABELS[k])); });
+      return;
+    }
     dom.bandLegend.append(el("span", "legend-title", "季节"));
     SEASON_ORDER.forEach(function (k) { dom.bandLegend.append(legendChip(SEASON_COLORS[k], SEASON_LABELS[k])); });
     dom.bandLegend.append(el("span", "legend-gap", ""));
@@ -2346,10 +3223,30 @@
   }
   function buildPopLegend() {
     clear(dom.popLegend);
-    CHART1_SERIES.forEach(function (s) { dom.popLegend.append(legendChip(s.color, s.label)); });
+    var list = isTownTrace() ? TOWN_POP_SERIES : CHART1_SERIES;
+    list.forEach(function (s) { dom.popLegend.append(legendChip(s.color, s.label)); });
   }
   function buildTerrainLegend() {
     clear(dom.terrainLegend);
+    if (isTownTrace()) {
+      var info = currentSpaceInfo();
+      var space = info ? info.def : null;
+      if (!space) return;
+      var keys = {};
+      Object.keys(space.legend || {}).forEach(function (k) { keys[k] = true; });
+      Object.keys(space.biomes || {}).forEach(function (k) { keys[k] = true; });
+      Object.keys(keys).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (k) {
+        var code = Number(k);
+        var infoT = townTileInfo(space, code);
+        var rgb = TOWN_TILE_RGB[infoT.name] || [108, 114, 106];
+        var item = el("span", "legend-item");
+        var sw = el("span", "terrain-swatch");
+        sw.style.background = rgbCss(rgb);
+        item.append(sw, document.createTextNode(infoT.zh + " · " + infoT.label));
+        dom.terrainLegend.append(item);
+      });
+      return;
+    }
     var entries = [
       [rgbCss(BIOME_RGB.water), "水域"],
       [rgbCss(BIOME_RGB.sand), "沙滩"],
@@ -2368,6 +3265,23 @@
   }
   function buildKindLegend() {
     clear(dom.kindLegend);
+    if (isTownTrace()) {
+      function swatch(color, label, shape) {
+        var item = el("span", "legend-item");
+        var sw = el("span", "terrain-swatch");
+        sw.style.background = color;
+        if (shape === "diamond") { sw.style.transform = "rotate(45deg)"; sw.style.borderRadius = "2px"; }
+        if (shape === "region") { sw.style.background = "transparent"; sw.style.border = "2px dashed " + color; }
+        item.append(sw, document.createTextNode(label));
+        dom.kindLegend.append(item);
+      }
+      swatch("#fbbf24", "居民（职业色 + 活动外环）");
+      swatch("#8a4b3c", "建筑 / 门（金色点）");
+      swatch("#67e8f9", "POI 地点", "diamond");
+      swatch("#5eead4", "命名区域", "region");
+      dom.kindLegend.append(el("span", "legend-title", "动物仅有聚合统计（轨迹不含动物坐标）"));
+      return;
+    }
     KIND_LEGEND.forEach(function (item) {
       var wrap = el("span", "legend-item");
       var cv = el("canvas", "legend-mark");
@@ -2385,7 +3299,8 @@
   function buildFilters() {
     clear(dom.filters);
     dom.filters.append(el("span", "filters-label", "图层"));
-    GROUPS.forEach(function (g) {
+    var groups = isTownTrace() ? TOWN_GROUPS : GROUPS;
+    groups.forEach(function (g) {
       var label = el("label", "filter-chip");
       var input = document.createElement("input");
       input.type = "checkbox";
@@ -2699,11 +3614,423 @@
     view.panY = clamp(view.panY, -maxPanY, maxPanY);
   }
 
+  // =====================================================================
+  // Mode-specific chrome (survival vs town)
+  // =====================================================================
+  function applyModeUi() {
+    var town = isTownTrace();
+    if (dom.brandSub) dom.brandSub.textContent = town ? "Town · 小镇演化轨迹回放与观察" : "Survival Island · 演化轨迹回放与观察";
+    if (dom.mapTitle) dom.mapTitle.textContent = town ? "小镇地图" : "区域地图";
+    if (dom.mapHint) dom.mapHint.textContent = town ? "滚轮缩放 · 拖拽平移 · 悬停查看居民（动物为聚合统计）" : "滚轮缩放 · 拖拽平移 · 悬停查看实体";
+    if (dom.bandTitle) dom.bandTitle.textContent = town ? "时段与天气时间带" : "季节与天气时间带";
+    if (dom.popTitle) dom.popTitle.textContent = town ? "种群数量（野生 / 家养 / 居民）" : "种群与玩家";
+    if (dom.resTitle) dom.resTitle.textContent = town ? "累计出生、死亡与捕猎" : "累计死亡与资源存量";
+    if (dom.ecoTitle) dom.ecoTitle.textContent = town ? "觅食生物量与承载能力" : "植被与生态承载";
+    if (dom.chartsSub) dom.chartsSub.textContent = town
+      ? "悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样 · 小镇轨迹含聚合统计"
+      : "悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样";
+    if (dom.popSection) dom.popSection.classList.toggle("hidden", town);
+    if (dom.resourceSection) dom.resourceSection.classList.toggle("hidden", town);
+    if (dom.otherSection) dom.otherSection.classList.toggle("hidden", town);
+    if (dom.townSpeciesSection) dom.townSpeciesSection.classList.toggle("hidden", !town);
+    if (dom.townEvolutionSection) dom.townEvolutionSection.classList.toggle("hidden", !town);
+    if (dom.townNeedsSection) dom.townNeedsSection.classList.toggle("hidden", !town);
+    if (dom.townForageSection) dom.townForageSection.classList.toggle("hidden", !town);
+    if (dom.needsBlock) dom.needsBlock.classList.toggle("hidden", !town);
+    if (dom.emotionsBlock) dom.emotionsBlock.classList.toggle("hidden", !town);
+    if (town) {
+      if (dom.ecologySection) dom.ecologySection.classList.add("hidden");
+      if (dom.ecoBlock) dom.ecoBlock.classList.remove("hidden");
+    }
+    if (!town && dom.ecologySection) dom.ecologySection.classList.add("hidden");
+  }
+
+  function buildNeedsEmotionLegends() {
+    clear(dom.needsLegend);
+    clear(dom.emotionsLegend);
+    if (!isTownTrace()) return;
+    TOWN_NEEDS_SERIES.forEach(function (s) { dom.needsLegend.append(legendChip(s.color, s.label)); });
+    TOWN_EMOTIONS_SERIES.forEach(function (s) { dom.emotionsLegend.append(legendChip(s.color, s.label)); });
+  }
+
+  function rebuildChromeForMode() {
+    buildFilters();
+    buildTerrainLegend();
+    buildKindLegend();
+    buildPopLegend();
+    buildBandLegend();
+    buildNeedsEmotionLegends();
+  }
+
+  // =====================================================================
+  // Town map helpers
+  // =====================================================================
+  function townSpaceByName(name) {
+    var info = currentSpaceInfo();
+    return info ? info.def : null;
+  }
+
+  function townPlaceName(render, placeId) {
+    if (!placeId) return "—";
+    var lists = [render.places || [], render.buildings || [], render.pois || []];
+    for (var li = 0; li < lists.length; li += 1) {
+      for (var i = 0; i < lists[li].length; i += 1) {
+        var p = lists[li][i];
+        if (p && p.id === placeId) return (p.name || p.id) + "（" + placeId + "）";
+      }
+    }
+    return String(placeId);
+  }
+
+  function townRegionArea(r) { return (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1); }
+  function townRegionColor(r) { return TOWN_REGION_COLORS[r.type] || "#94a3b8"; }
+  function townRegionDisplayName(r) { return r.zh || r.name || r.id || "区域"; }
+  function townRegionAnchor(r) {
+    var a = TOWN_REGION_ANCHORS[r.id];
+    var ax, ay;
+    if (a) { ax = a[0]; ay = a[1]; } else { ax = (r.x0 + r.x1 + 1) / 2; ay = (r.y0 + r.y1 + 1) / 2; }
+    var loX = r.x0 + 0.5, hiX = r.x1 + 0.5, loY = r.y0 + 0.5, hiY = r.y1 + 0.5;
+    if (loX > hiX) { loX = r.x0; hiX = r.x1 + 1; }
+    if (loY > hiY) { loY = r.y0; hiY = r.y1 + 1; }
+    return [clamp(ax, loX, hiX), clamp(ay, loY, hiY)];
+  }
+  function rgbaFromHexLocal(hex, alpha) {
+    var h = String(hex || "#94a3b8").replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var num = parseInt(h, 16);
+    if (!Number.isFinite(num)) return "rgba(148,163,184," + alpha + ")";
+    return "rgba(" + ((num >> 16) & 255) + "," + ((num >> 8) & 255) + "," + (num & 255) + "," + alpha + ")";
+  }
+  function townLabelPill(ctx, text, cx, cy, opts) {
+    opts = opts || {};
+    var size = opts.size || 9;
+    ctx.font = "600 " + size + "px " + FONT_STACK;
+    var tw = ctx.measureText(text).width;
+    var padX = 4;
+    var w = tw + padX * 2;
+    var h = size + 5;
+    var x = Math.round(cx - w / 2);
+    var y = Math.round(cy - h / 2);
+    x = Math.max(3, Math.min(Math.max(3, state.mapCanvasW - w - 3), x));
+    y = Math.max(3, Math.min(Math.max(3, state.mapCanvasH - h - 3), y));
+    roundedRectPath(ctx, x, y, w, h, 3);
+    ctx.fillStyle = opts.bg || "rgba(7,12,22,0.74)";
+    ctx.fill();
+    if (opts.stroke) {
+      ctx.strokeStyle = opts.stroke;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = opts.color || "#f1f5f9";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + padX, y + h / 2 + 0.5);
+  }
+  function drawTownStar(ctx, cx, cy, outer) {
+    ctx.beginPath();
+    for (var i = 0; i < 8; i += 1) {
+      var ang = -Math.PI / 2 + i * Math.PI / 4;
+      var rad = (i % 2 === 0) ? outer : outer * 0.46;
+      var px = cx + Math.cos(ang) * rad;
+      var py = cy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#fbbf24";
+    ctx.fill();
+    ctx.strokeStyle = "#081018";
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+  function drawTownResidentMarker(ctx, res, sx, sy, r) {
+    var color = TOWN_ROLE_COLORS[res.role] || "#94a3b8";
+    var ring = TOWN_ACTIVITY_RING[res.activity] || "#64748b";
+    ctx.save();
+    if (res.indoor) ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r + Math.max(1.2, r * 0.32), 0, Math.PI * 2);
+    ctx.strokeStyle = ring;
+    ctx.lineWidth = Math.max(1.1, r * 0.28);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "#081018";
+    ctx.stroke();
+    if (r >= 3.4) {
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.28, sy - r * 0.28, Math.max(0.7, r * 0.22), 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.fill();
+    }
+    ctx.restore();
+    if (res.brain === "ai") drawTownStar(ctx, sx + r * 0.95, sy - r * 0.95, Math.max(2, r * 0.5));
+    if (res.activity === "sleeping" && r >= 3.4) {
+      ctx.font = "700 " + Math.round(clamp(r * 1.7, 8, 11)) + "px " + FONT_STACK;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = "rgba(7,12,22,0.85)";
+      ctx.strokeText("z", sx + r + 2, sy - r - 1);
+      ctx.fillStyle = "#c7d2fe";
+      ctx.fillText("z", sx + r + 2, sy - r - 1);
+    } else if (res.activity === "sheltering" && r >= 3.4) {
+      ctx.font = "800 " + Math.round(clamp(r * 1.6, 8, 11)) + "px " + FONT_STACK;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = "rgba(7,12,22,0.85)";
+      ctx.strokeText("!", sx + r + 2, sy - r - 1);
+      ctx.fillStyle = "#e9d5ff";
+      ctx.fillText("!", sx + r + 2, sy - r - 1);
+    }
+  }
+
+  function drawTownRegions(ctx, render, tilePx, mapX, mapY, w, h) {
+    var regions = render.regions || [];
+    if (!regions.length) return;
+    var ordered = regions.slice().sort(function (a, b) { return townRegionArea(b) - townRegionArea(a); });
+    for (var i = 0; i < ordered.length; i += 1) {
+      var r = ordered[i];
+      var area = townRegionArea(r);
+      var x = mapX + r.x0 * tilePx;
+      var y = mapY + r.y0 * tilePx;
+      var rw = (r.x1 - r.x0 + 1) * tilePx;
+      var rh = (r.y1 - r.y0 + 1) * tilePx;
+      if (x + rw < -12 || y + rh < -12 || x > w + 12 || y > h + 12) continue;
+      var color = townRegionColor(r);
+      var nested = area < 420;
+      ctx.fillStyle = rgbaFromHexLocal(color, nested ? 0.06 : 0.032);
+      ctx.fillRect(x, y, rw, rh);
+      ctx.strokeStyle = rgbaFromHexLocal(color, nested ? 0.5 : 0.28);
+      ctx.lineWidth = nested ? 1.3 : 1;
+      ctx.setLineDash(nested ? [4, 3] : []);
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.max(1, Math.round(rw) - 1), Math.max(1, Math.round(rh) - 1));
+      ctx.setLineDash([]);
+    }
+    var showBig = tilePx >= 3.8;
+    var showAll = tilePx >= 6.2;
+    if (!showBig) return;
+    for (var j = ordered.length - 1; j >= 0; j -= 1) {
+      var rr = ordered[j];
+      if (!showAll && townRegionArea(rr) < 240) continue;
+      var anchor = townRegionAnchor(rr);
+      var ax = mapX + anchor[0] * tilePx;
+      var ay = mapY + anchor[1] * tilePx;
+      if (ax < -50 || ay < -24 || ax > w + 50 || ay > h + 24) continue;
+      var rc = townRegionColor(rr);
+      townLabelPill(ctx, townRegionDisplayName(rr), ax, ay, {
+        size: clamp(tilePx * 1.25, 8, 10.5),
+        bg: "rgba(7, 12, 22, 0.62)",
+        stroke: rgbaFromHexLocal(rc, 0.4),
+        color: rc
+      });
+    }
+  }
+
+  function drawTownBuildingsAndPois(ctx, render, tilePx, mapX, mapY, w, h, sample) {
+    var i, b, p, sx, sy, sw, sh;
+    if (state.filters.buildings) {
+      for (i = 0; i < render.buildings.length; i += 1) {
+        b = render.buildings[i];
+        var bx = Number(b.x), by = Number(b.y), bw = Number(b.w), bh = Number(b.h);
+        sx = mapX + bx * tilePx;
+        sy = mapY + by * tilePx;
+        sw = bw * tilePx;
+        sh = bh * tilePx;
+        if (sx + sw < -8 || sy + sh < -8 || sx > w + 8 || sy > h + 8) continue;
+        var bcolor = TOWN_BUILDING_COLORS[b.type] || "#64748b";
+        var inset = Math.max(1, tilePx * 0.1);
+        roundedRectPath(ctx, sx + inset, sy + inset, Math.max(1, sw - inset * 2), Math.max(1, sh - inset * 2), Math.min(4, Math.max(1, tilePx * 0.18)));
+        ctx.fillStyle = bcolor;
+        ctx.globalAlpha = tilePx >= 4 ? 0.88 : 0.55;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = "rgba(8,16,24,0.85)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        if (b.door && Number.isFinite(Number(b.door.x)) && Number.isFinite(Number(b.door.y))) {
+          var dx = mapX + (Number(b.door.x) + 0.5) * tilePx;
+          var dy = mapY + (Number(b.door.y) + 0.5) * tilePx;
+          ctx.beginPath();
+          ctx.arc(dx, dy, clamp(tilePx * 0.16, 1.2, 2.6), 0, Math.PI * 2);
+          ctx.fillStyle = "#fcd34d";
+          ctx.fill();
+          ctx.lineWidth = 0.8;
+          ctx.strokeStyle = "#3f2a07";
+          ctx.stroke();
+        }
+        if (tilePx >= 8 && b.type !== "home") {
+          townLabelPill(ctx, TOWN_BUILDING_ZH[b.type] || b.name || b.type || "建筑", sx + sw / 2, sy + sh / 2, {
+            size: clamp(tilePx * 0.9, 8, 10.5),
+            bg: "rgba(7,12,22,0.76)",
+            color: "#f1f5f9"
+          });
+        } else if (tilePx >= 12 && b.type === "home" && b.name) {
+          townLabelPill(ctx, b.name, sx + sw / 2, sy + sh / 2, {
+            size: 8.5, bg: "rgba(7,12,22,0.68)", color: "#dbe4f3"
+          });
+        }
+      }
+    }
+    if (state.filters.pois) {
+      var showPoiLabel = tilePx >= 6;
+      for (i = 0; i < render.pois.length; i += 1) {
+        p = render.pois[i];
+        var px = Number(p.x), py = Number(p.y);
+        if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+        sx = mapX + (px + 0.5) * tilePx;
+        sy = mapY + (py + 0.5) * tilePx;
+        if (sx < -12 || sy < -12 || sx > w + 12 || sy > h + 12) continue;
+        var pcolor = TOWN_POI_COLORS[p.type] || "#fbbf24";
+        var pr = clamp(tilePx * 0.34, 2.2, 5.2);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - pr * 1.25);
+        ctx.lineTo(sx + pr * 1.25, sy);
+        ctx.lineTo(sx, sy + pr * 1.25);
+        ctx.lineTo(sx - pr * 1.25, sy);
+        ctx.closePath();
+        ctx.fillStyle = pcolor;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#081018";
+        ctx.stroke();
+        if (showPoiLabel) {
+          var label = TOWN_POI_ZH[p.type] || p.name || p.id || "POI";
+          townLabelPill(ctx, label, sx, sy + pr + 8, {
+            size: clamp(tilePx * 0.9, 8, 10),
+            bg: "rgba(7,12,22,0.72)",
+            color: "#e2e8f0"
+          });
+        }
+      }
+    }
+  }
+
+  function renderTownMap(info, sample) {
+    var sized = ensureCanvasSize(dom.mapCanvas);
+    if (!sized) return;
+    var ctx = sized.ctx, w = sized.w, h = sized.h;
+    var render = info.render, def = info.def;
+    var view = getView(info.key);
+    var layout = computeMapLayout(render, w, h, view);
+    var tilePx = layout.tilePx;
+    var mapX = layout.originX, mapY = layout.originY;
+    var mapW = render.width * tilePx, mapH = render.height * tilePx;
+    state.mapCanvasW = w;
+    state.mapCanvasH = h;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#081120";
+    ctx.fillRect(0, 0, w, h);
+
+    var terrain = ensureTownTerrain(render);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(terrain, 0, 0, terrain.width, terrain.height, mapX, mapY, mapW, mapH);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(148,163,184,0.42)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mapX + 0.5, mapY + 0.5, Math.max(0, mapW - 1), Math.max(0, mapH - 1));
+
+    if (state.filters.regions) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mapX - 40, mapY - 30, mapW + 80, mapH + 60);
+      ctx.clip();
+      drawTownRegions(ctx, render, tilePx, mapX, mapY, w, h);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mapX, mapY, mapW, mapH);
+    ctx.clip();
+    drawTownBuildingsAndPois(ctx, render, tilePx, mapX, mapY, w, h, sample);
+    ctx.restore();
+
+    // Resident markers (only residents have positions in town traces)
+    var residents = sample.residents || [];
+    var rBase = clamp(tilePx * 0.46, 2.0, 7.0);
+    var items = [];
+    for (var ri = 0; ri < residents.length; ri += 1) {
+      var res = residents[ri];
+      if (!state.filters.residents) continue;
+      if (res.x === null || res.y === null || !Number.isFinite(res.x) || !Number.isFinite(res.y)) continue;
+      var sx = mapX + res.x * tilePx;
+      var sy = mapY + res.y * tilePx;
+      if (sx < -24 || sy < -24 || sx > w + 24 || sy > h + 24) continue;
+      var ent = {
+        id: res.id, kind: "resident", space: "default", x: res.x, y: res.y,
+        name: res.name, role: res.role, activity: res.activity, goal: res.goal,
+        brain: res.brain, placeId: res.placeId, indoor: res.indoor,
+        needs: res.needs, emotions: res.emotions, _res: res
+      };
+      items.push({ e: ent, res: res, grp: "residents", sx: sx, sy: sy, r: Math.max(2, rBase), priority: 50 });
+    }
+    var hoveredId = state.hoverEntityId;
+    var hoveredStillVisible = false;
+    for (var i = 0; i < items.length; i += 1) {
+      var it = items[i];
+      var isHover = hoveredId !== null && it.e.id === hoveredId;
+      if (isHover) hoveredStillVisible = true;
+      drawTownResidentMarker(ctx, it.res, it.sx, it.sy, it.r);
+      if (isHover) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(253,224,71,0.32)";
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(it.sx, it.sy, it.r + 4.2, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "#fde68a";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(it.sx, it.sy, it.r + 4.2, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+        var tipLabel = (it.res.name || it.res.id) + " · " + (TOWN_ACTIVITY_ZH[it.res.activity] || it.res.activity || "—");
+        townLabelPill(ctx, tipLabel, it.sx, it.sy - it.r - 12, {
+          size: 9.5, bg: "rgba(15,23,42,0.94)", stroke: "rgba(251,191,36,0.85)", color: "#fef3c7"
+        });
+      }
+    }
+    if (hoveredId !== null && !hoveredStillVisible) {
+      state.hoverEntityId = null;
+      hideTipEl(dom.mapTooltip);
+    }
+    state.mapRenderList = items;
+
+    var counts = {
+      residents: residents.length,
+      buildings: render.buildings.length,
+      pois: render.pois.length,
+      regions: render.regions.length
+    };
+    var countNodes = dom.filters.querySelectorAll("[data-count]");
+    for (var ci = 0; ci < countNodes.length; ci += 1) {
+      var gid = countNodes[ci].dataset.count;
+      countNodes[ci].textContent = String(counts[gid] || 0);
+    }
+
+    var ac = sample.animalCounts || {};
+    var animalTotal = finiteOrNull(ac.total) !== null ? ac.total : (sample.counts ? Object.keys(sample.counts).reduce(function (s, k) {
+      return s + (TOWN_WILD_SPECIES.indexOf(k) >= 0 || TOWN_DOMESTIC_SPECIES.indexOf(k) >= 0 ? (sample.counts[k] || 0) : 0);
+    }, 0) : 0);
+    dom.regionLabel.textContent = def.name + " · " + def.width + "×" + def.height + " 格 · 居民 " +
+      residents.length + " 人 · 动物 " + fmtValue(animalTotal) + " 只（仅聚合，无位置）";
+    dom.mapTideBadge.className = "map-overlay-badge";
+    dom.mapTideBadge.textContent = (TOWN_PHASE_ZH[sample.phase] || sample.phase || "—") + " · " +
+      weatherLabel(sample.weather) + " · 仅居民有位置";
+    dom.zoomLabel.textContent = view.zoom.toFixed(1) + "×";
+  }
+
   function renderMap() {
     if (!state.trace) return;
     var info = currentSpaceInfo();
     var sample = currentSample();
     if (!info || !sample) return;
+    if (isTownTrace()) {
+      renderTownMap(info, sample);
+      return;
+    }
     var sized = ensureCanvasSize(dom.mapCanvas);
     if (!sized) return;
     var ctx = sized.ctx, w = sized.w, h = sized.h;
@@ -2857,6 +4184,8 @@
     hideTipEl(dom.popTip);
     hideTipEl(dom.resTip);
     hideTipEl(dom.ecoTip);
+    hideTipEl(dom.needsTip);
+    hideTipEl(dom.emotionsTip);
   }
   function hideMapTooltip() { hideTipEl(dom.mapTooltip); }
   function clearMapHover() {
@@ -2880,7 +4209,41 @@
     row.append(el("span", "tip-k", key), el("span", "tip-v", value));
     return row;
   }
+  function showTownResidentTooltip(ent, cx, cy) {
+    var tip = dom.mapTooltip;
+    clear(tip);
+    var title = el("div", "tip-title");
+    title.append(el("span", "", ent.name || ent.id), el("span", "tip-sub", ent.id));
+    tip.append(title);
+    var info = currentSpaceInfo();
+    var render = info ? info.render : null;
+    tip.append(tipRow("角色", TOWN_ROLE_ZH[ent.role] || ent.role || "—"));
+    tip.append(tipRow("活动 / 目标", (TOWN_ACTIVITY_ZH[ent.activity] || ent.activity || "—") +
+      (ent.goal ? " · " + (TOWN_GOAL_ZH[ent.goal] || ent.goal) : "") + (ent.indoor ? " · 室内" : " · 室外")));
+    tip.append(tipRow("地点", render ? townPlaceName(render, ent.placeId) : (ent.placeId || "—")));
+    tip.append(tipRow("大脑", ent.brain === "ai" ? "AI 外部大脑" : "BT 行为树"));
+    tip.append(tipRow("坐标 x, y", "(" + fmtCoord(ent.x) + ", " + fmtCoord(ent.y) + ")"));
+    if (ent.needs) {
+      var nbits = TOWN_NEED_KEYS.map(function (k) {
+        return TOWN_NEED_ZH[k] + " " + (Number.isFinite(ent.needs[k]) ? Math.round(ent.needs[k]) : "—");
+      });
+      tip.append(tipRow("需求", nbits.join(" · ")));
+    }
+    if (ent.emotions) {
+      var ebits = TOWN_EMOTION_KEYS.map(function (k) {
+        return TOWN_EMOTION_ZH[k] + " " + (Number.isFinite(ent.emotions[k]) ? Math.round(ent.emotions[k]) : "—");
+      });
+      tip.append(tipRow("情绪", ebits.join(" · ")));
+    }
+    tip.classList.remove("hidden");
+    positionTipRelative(dom.mapWrap, tip, cx, cy);
+  }
+
   function showMapTooltip(ent, cx, cy) {
+    if (isTownTrace() && ent.kind === "resident") {
+      showTownResidentTooltip(ent, cx, cy);
+      return;
+    }
     var tip = dom.mapTooltip;
     clear(tip);
     var title = el("div", "tip-title");
@@ -3077,10 +4440,237 @@
     if (shown === 0) dom.ecologyList.append(el("div", "placeholder", "当前采样无有效生态数据"));
   }
 
+  function renderTownStats(sample) {
+    var clock = formatClock(sample.timeOfDay);
+    var ac = sample.animalCounts || {};
+    var st = sample.stats || {};
+    dom.statsSub.textContent = "采样 #" + sample.sampleIndex + " · tick " + sample.tick + " · 第 " + sample.day + " 天 " +
+      clock + " · " + (TOWN_PHASE_ZH[sample.phase] || sample.phase || "—");
+
+    var genMean = ac.generations && Number.isFinite(ac.generations.mean) ? ac.generations.mean : null;
+    var cards = [
+      { k: "时间", v: clock, cls: "mono" },
+      { k: "天数 / 星期", v: "第 " + sample.day + " 天 · " + (TOWN_WEEKDAY_ZH[sample.weekday] || "—"), cls: "mono" },
+      { k: "时段", v: TOWN_PHASE_ZH[sample.phase] || sample.phase || "—", cls: "phase-" + sample.phase },
+      { k: "天气", v: weatherLabel(sample.weather), cls: "weather-" + sample.weather },
+      { k: "居民", v: fmtValue(st.residents), cls: "mono" },
+      { k: "动物（野 / 家）", v: fmtValue(ac.total) + "（" + fmtValue(ac.wildlife) + " / " + fmtValue(ac.domestic) + "）", cls: "small" },
+      { k: "累计出生", v: fmtValue(st.births), cls: "mono" },
+      { k: "自然死亡（饿 / 老）", v: fmtValue(st.naturalDeaths) + "（" + fmtValue(st.starvationDeaths) + " / " + fmtValue(st.oldAgeDeaths) + "）", cls: "small" },
+      { k: "捕猎", v: fmtValue(st.hunts), cls: "mono" },
+      { k: "最高世代 / 平均", v: "G" + fmtValue(st.maxGeneration) + " / " + (genMean === null ? "—" : genMean.toFixed(2)), cls: "mono" },
+      { k: "社交 / 用餐", v: fmtValue(st.socialEncounters) + " / " + fmtValue(st.meals), cls: "small" },
+      { k: "性能", v: sample.msPerTick === null ? "—" : sample.msPerTick.toFixed(2) + " ms/tick", cls: "small" }
+    ];
+    dom.statCards.replaceChildren.apply(dom.statCards, cards.map(function (c) {
+      var card = el("div", "stat-card");
+      card.append(el("div", "stat-k", c.k), el("div", "stat-v " + c.cls, c.v));
+      return card;
+    }));
+
+    // Species counts
+    clear(dom.townSpecies);
+    var groups = el("div", "town-species-groups");
+    function speciesGroup(label, order, map) {
+      var row = el("div", "town-species-row");
+      row.append(el("span", "group-k", label));
+      var chips = el("div", "count-chips");
+      var keys = order.slice();
+      Object.keys(map || {}).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); });
+      keys.forEach(function (sp) {
+        var n = map && Number.isFinite(map[sp]) ? map[sp] : (sample.counts && Number.isFinite(sample.counts[sp]) ? sample.counts[sp] : 0);
+        var chip = el("span", "count-chip");
+        var dot = el("span", "kind-dot");
+        dot.style.background = TOWN_SPECIES_COLORS[sp] || "#94a3b8";
+        dot.style.marginRight = "4px";
+        chip.append(dot, document.createTextNode((TOWN_SPECIES_ZH[sp] || sp) + " "), el("b", "", fmtValue(n)));
+        chips.append(chip);
+      });
+      row.append(chips);
+      groups.append(row);
+    }
+    speciesGroup("野生", TOWN_WILD_SPECIES, ac.wildBySpecies || {});
+    speciesGroup("家养", TOWN_DOMESTIC_SPECIES, ac.domesticBySpecies || {});
+    dom.townSpecies.append(groups);
+    var extraBits = ["居民 " + fmtValue(sample.counts ? sample.counts.resident : st.residents)];
+    if (sample.counts && sample.counts.visitor !== undefined) extraBits.push("访客 " + fmtValue(sample.counts.visitor));
+    if (sample.counts && sample.counts.world !== undefined) extraBits.push("世界实体 " + fmtValue(sample.counts.world));
+    dom.townSpecies.append(el("div", "town-note", extraBits.join(" · ") + " · 共 " + fmtValue(sample.entityTotal) + " 个实体（轨迹不含动物坐标）"));
+
+    // Evolution / generations / activity / phenotypes
+    clear(dom.townEvolution);
+    var gen = ac.generations || { counts: {} };
+    var genCounts = gen.counts || {};
+    var maxGen = Math.max(0, st.maxGeneration || 0, gen.maxGeneration || 0, gen.max || 0);
+    var genHeader = el("div", "town-subhead", "世代分布 · 最高 G" + fmtValue(st.maxGeneration || gen.maxGeneration) +
+      " · 平均 " + (genMean === null ? "—" : genMean.toFixed(2)) + " · 代数 " + Object.keys(genCounts).length);
+    dom.townEvolution.append(genHeader);
+    var maxGenCount = 1;
+    for (var g = 0; g <= maxGen; g += 1) maxGenCount = Math.max(maxGenCount, genCounts[g] || genCounts[String(g)] || 0);
+    var hasGenData = false;
+    for (var gi = 0; gi <= maxGen; gi += 1) {
+      var gc = genCounts[gi] || genCounts[String(gi)] || 0;
+      if (gc > 0) hasGenData = true;
+      var grow = el("div", "town-gen-row");
+      grow.append(el("span", "gen-k", "G" + gi));
+      var gbar = el("div", "res-bar");
+      var gfill = el("div", "res-bar-fill");
+      gfill.style.width = Math.round((gc / maxGenCount) * 100) + "%";
+      if (gc === 0) gfill.style.opacity = "0.25";
+      gbar.append(gfill);
+      grow.append(gbar, el("span", "gen-v", fmtValue(gc)));
+      grow.title = "第 " + gi + " 代 · " + gc + " 只";
+      dom.townEvolution.append(grow);
+    }
+    if (!hasGenData) dom.townEvolution.append(el("div", "placeholder", "无世代数据"));
+
+    var age = ac.ageClasses || {};
+    var ageLine = el("div", "town-chip-line");
+    [["juvenile", "幼年"], ["adult", "成年"], ["elder", "老年"]].forEach(function (pair) {
+      var chip = el("span", "count-chip");
+      chip.append(document.createTextNode(pair[1] + " "), el("b", "", fmtValue(age[pair[0]] || 0)));
+      ageLine.append(chip);
+    });
+    var brain = sample.brainCounts || {};
+    var brainChip = el("span", "count-chip");
+    brainChip.append(document.createTextNode("BT "), el("b", "", fmtValue(brain.bt || 0)),
+      document.createTextNode(" · AI "), el("b", "", fmtValue(brain.ai || 0)),
+      document.createTextNode(" · 指令 "), el("b", "", fmtValue(sample.aiDirectives || 0)));
+    ageLine.append(brainChip);
+    dom.townEvolution.append(el("div", "town-subhead", "年龄阶段 · 大脑模式"), ageLine);
+
+    var actPairs = [];
+    Object.keys(sample.activityCounts || {}).forEach(function (k) {
+      if ((sample.activityCounts[k] || 0) > 0) actPairs.push([k, sample.activityCounts[k]]);
+    });
+    actPairs.sort(function (a, b) { return b[1] - a[1]; });
+    dom.townEvolution.append(el("div", "town-subhead", "当前活动分布（activityCounts）"));
+    var actLine = el("div", "town-chip-line");
+    if (actPairs.length === 0) {
+      actLine.append(el("span", "placeholder", "无活动数据"));
+    } else {
+      actPairs.forEach(function (pair) {
+        var chip = el("span", "count-chip");
+        chip.append(document.createTextNode((TOWN_ACTIVITY_ZH[pair[0]] || pair[0]) + " "), el("b", "", fmtValue(pair[1])));
+        actLine.append(chip);
+      });
+    }
+    dom.townEvolution.append(actLine);
+
+    var pheno = ac.phenotypes && ac.phenotypes.overall ? ac.phenotypes : null;
+    if (pheno) {
+      dom.townEvolution.append(el("div", "town-subhead", "动物表型均值（overall · 悬停查看野生/家养）"));
+      var pgrid = el("div", "town-pheno-grid");
+      TOWN_PHENO_ORDER.forEach(function (locus) {
+        var entry = pheno.overall ? pheno.overall[locus] : null;
+        var avg = entry && Number.isFinite(entry.avg) ? entry.avg : null;
+        var wavg = pheno.wild && pheno.wild[locus] && Number.isFinite(pheno.wild[locus].avg) ? pheno.wild[locus].avg : null;
+        var davg = pheno.domestic && pheno.domestic[locus] && Number.isFinite(pheno.domestic[locus].avg) ? pheno.domestic[locus].avg : null;
+        var cell = el("div", "town-pheno-cell");
+        var k = el("div", "k");
+        k.append(el("span", "", TOWN_PHENO_ZH[locus] || locus), el("b", "", avg === null ? "—" : Math.round(avg * 100) + "%"));
+        var bar = el("div", "res-bar");
+        var fill = el("div", "res-bar-fill");
+        fill.style.width = avg === null ? "0%" : Math.round(clamp(avg, 0, 1) * 100) + "%";
+        bar.append(fill);
+        cell.append(k, bar);
+        cell.title = (TOWN_PHENO_ZH[locus] || locus) + " · 全部 " + (avg === null ? "—" : (avg * 100).toFixed(1) + "%") +
+          " · 野生 " + (wavg === null ? "—" : (wavg * 100).toFixed(1) + "%") +
+          " · 家养 " + (davg === null ? "—" : (davg * 100).toFixed(1) + "%");
+        pgrid.append(cell);
+      });
+      dom.townEvolution.append(pgrid);
+    }
+
+    // Needs / emotions / temperament
+    clear(dom.townNeeds);
+    var meterCols = el("div", "town-meter-cols");
+    function meterColumn(title, keys, labels, colors, values) {
+      var col = el("div");
+      col.append(el("div", "town-subhead", title));
+      keys.forEach(function (k) {
+        var v = values && Number.isFinite(values[k]) ? values[k] : null;
+        var label = el("div", "town-meter-label");
+        label.append(el("span", "", labels[k] || k), el("b", "", v === null ? "—" : Math.round(v)));
+        var bar = el("div", "res-bar");
+        var fill = el("div", "res-bar-fill");
+        fill.style.width = v === null ? "0%" : Math.round(clamp(v, 0, 100)) + "%";
+        fill.style.background = colors[k] || "#4ade80";
+        bar.append(fill);
+        col.append(label, bar);
+      });
+      return col;
+    }
+    meterCols.append(
+      meterColumn("平均需求 needsAvg", TOWN_NEED_KEYS, TOWN_NEED_ZH, TOWN_NEED_COLORS, sample.needsAvg),
+      meterColumn("平均情绪 emotionsAvg", TOWN_EMOTION_KEYS, TOWN_EMOTION_ZH, TOWN_EMOTION_COLORS, sample.emotionsAvg)
+    );
+    dom.townNeeds.append(meterCols);
+    var temp = sample.residentTemperamentAvg;
+    if (temp) {
+      dom.townNeeds.append(el("div", "town-subhead", "居民气质均值（residentTemperamentAvg）"));
+      var tempLine = el("div", "town-chip-line");
+      TOWN_TEMPERAMENT_ORDER.forEach(function (k) {
+        var v = temp[k];
+        if (!Number.isFinite(v)) return;
+        var chip = el("span", "count-chip");
+        chip.append(document.createTextNode((TOWN_TEMPERAMENT_ZH[k] || k) + " "), el("b", "", Math.round(v * 100) + "%"));
+        tempLine.append(chip);
+      });
+      dom.townNeeds.append(tempLine);
+    } else {
+      dom.townNeeds.append(el("div", "town-note", "当前采样无居民气质均值数据（旧格式或缺少 ResidentGenome）。"));
+    }
+
+    // Forage pools
+    clear(dom.townForage);
+    var forage = sample.forage;
+    if (!forage) {
+      dom.townForage.append(el("div", "placeholder", "当前采样无觅食/承载数据"));
+    } else {
+      var totalRatio = forage.totalCapacity > 0 ? clamp(forage.totalBiomass / forage.totalCapacity, 0, 1) : 0;
+      var totalLine = el("div", "town-meter-label");
+      totalLine.append(el("span", "", "总生物量"), el("b", "", fmtValue(forage.totalBiomass) + " / " + fmtValue(forage.totalCapacity) +
+        "（" + Math.round(totalRatio * 100) + "%）"));
+      dom.townForage.append(totalLine);
+      var tbar = el("div", "res-bar");
+      var tfill = el("div", "res-bar-fill" + (totalRatio < 0.3 ? " bad" : (totalRatio < 0.6 ? " warn" : "")));
+      tfill.style.width = Math.round(totalRatio * 100) + "%";
+      tbar.append(tfill);
+      dom.townForage.append(tbar);
+      var pools = forage.pools || {};
+      var order = TOWN_FORAGE_BIOMES.slice();
+      Object.keys(pools).forEach(function (k) { if (order.indexOf(k) === -1) order.push(k); });
+      order.forEach(function (k) {
+        var pool = pools[k];
+        if (!pool) return;
+        var ratio = pool.capacity > 0 ? clamp(pool.biomass / pool.capacity, 0, 1) : 0;
+        var row = el("div", "res-row");
+        var name = el("div", "res-name", TOWN_FORAGE_ZH[k] || k);
+        name.title = k + " · 生物量 " + fmtValue(pool.biomass) + " / 承载 " + fmtValue(pool.capacity);
+        var bar = el("div", "res-bar");
+        var fill = el("div", "res-bar-fill" + (ratio < 0.25 ? " bad" : (ratio < 0.55 ? " warn" : "")));
+        fill.style.width = Math.round(ratio * 100) + "%";
+        bar.append(fill);
+        var val = el("div", "res-val");
+        val.append(document.createTextNode(fmtValue(pool.biomass) + " / "), el("b", "", fmtValue(pool.capacity)),
+          document.createTextNode(" · " + Math.round(ratio * 100) + "%"));
+        row.append(name, bar, val);
+        row.title = (TOWN_FORAGE_ZH[k] || k) + " · 生物量 " + fmtValue(pool.biomass) + " / 承载 " +
+          fmtValue(pool.capacity) + "（" + Math.round(ratio * 100) + "%）";
+        dom.townForage.append(row);
+      });
+    }
+  }
+
   function renderStats() {
     if (!state.trace) return;
     var sample = currentSample();
     if (!sample) return;
+    if (isTownTrace()) {
+      renderTownStats(sample);
+      return;
+    }
     var clock = formatClock(sample.timeOfDay);
     dom.statsSub.textContent = "采样 #" + sample.sampleIndex + " · tick " + sample.tick + " · 第 " + sample.day + " 天 " + clock;
 
@@ -3233,6 +4823,11 @@
   }
   function seriesValues(series, chartKey) {
     var data = state.trace.seriesData;
+    if (isTownTrace()) {
+      if (series && series.field && data.town) return data.town[series.field] || [];
+      if (series && series.id && data.town) return data.town[series.id] || [];
+      return [];
+    }
     if (chartKey === "pop") return data[series.id] || [];
     if (series.id === "deaths") return data.deaths;
     if (series.id === "remaining") return data.remaining;
@@ -3242,12 +4837,25 @@
   }
   function activeSeriesFor(chartKey) {
     if (!state.trace) return [];
+    var town = isTownTrace();
+    var townData = town ? state.trace.seriesData.town : null;
     if (chartKey === "pop") {
+      if (town) {
+        return TOWN_POP_SERIES.map(function (s) {
+          return { id: s.id, label: s.label, color: s.color, values: townData[s.id] || [] };
+        });
+      }
       return CHART1_SERIES.map(function (s) {
         return { id: s.id, label: s.label, color: s.color, values: state.trace.seriesData[s.id] || [] };
       });
     }
     if (chartKey === "eco") {
+      if (town) {
+        return [
+          { id: "forageTotal", label: "总生物量", color: "#4ade80", values: townData.forageTotal || [] },
+          { id: "forageCapacity", label: "承载上限", color: "#4ade80", values: townData.forageCapacity || [], dashed: true }
+        ];
+      }
       if (!state.trace.hasEcology) return [];
       var ecoOut = [];
       state.trace.ecologySpaces.forEach(function (key) {
@@ -3260,6 +4868,14 @@
       });
       return ecoOut;
     }
+    if (chartKey === "needs" || chartKey === "emotions") {
+      if (!town) return [];
+      var list = chartKey === "needs" ? TOWN_NEEDS_SERIES : TOWN_EMOTIONS_SERIES;
+      var bucket = chartKey === "needs" ? townData.needs : townData.emotions;
+      return list.map(function (s) {
+        return { id: s.id, label: s.label, color: s.color, values: bucket && bucket[s.id] ? bucket[s.id] : [] };
+      });
+    }
     var out = [];
     chart2Series().forEach(function (s) {
       if (state.chart2[s.id] !== true) return;
@@ -3270,11 +4886,17 @@
   function chartTarget(chartKey) {
     if (chartKey === "pop") return { canvas: dom.popCanvas, wrap: dom.popWrap, tip: dom.popTip };
     if (chartKey === "res") return { canvas: dom.resCanvas, wrap: dom.resWrap, tip: dom.resTip };
+    if (chartKey === "needs") return { canvas: dom.needsCanvas, wrap: dom.needsWrap, tip: dom.needsTip };
+    if (chartKey === "emotions") return { canvas: dom.emotionsCanvas, wrap: dom.emotionsWrap, tip: dom.emotionsTip };
     return { canvas: dom.ecoCanvas, wrap: dom.ecoWrap, tip: dom.ecoTip };
   }
   function drawChart(chartKey) {
     if (!state.trace) return;
-    if (chartKey === "eco" && !state.trace.hasEcology) {
+    if (chartKey === "eco" && !isTownTrace() && !state.trace.hasEcology) {
+      chartGeom[chartKey] = null;
+      return;
+    }
+    if ((chartKey === "needs" || chartKey === "emotions") && !isTownTrace()) {
       chartGeom[chartKey] = null;
       return;
     }
@@ -3426,44 +5048,57 @@
     var trace = state.trace, samples = trace.samples, n = samples.length;
     bandGeom = { l: l, t: 0, plotW: plotW, plotH: Math.max(8, h - 8), n: n };
     var top = 5, rowH = 12, gap = 5;
+    var town = isTownTrace();
+    var rowsDef = town ? [
+      { label: "时段", key: "phase", colors: TOWN_PHASE_COLORS, shorts: TOWN_PHASE_SHORT },
+      { label: "天气", key: "weather", colors: WEATHER_COLORS, shorts: WEATHER_SHORT }
+    ] : [
+      { label: "季节", key: "season", colors: SEASON_COLORS, shorts: SEASON_SHORT },
+      { label: "天气", key: "weather", colors: WEATHER_COLORS, shorts: WEATHER_SHORT }
+    ];
     function xAt(t) { return n <= 1 ? l + plotW / 2 : l + (t / (n - 1)) * plotW; }
     ctx.font = "11px " + FONT_STACK;
     ctx.fillStyle = "#7f92b3";
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText("季节", l - 8, top + rowH / 2);
-    ctx.fillText("天气", l - 8, top + rowH + gap + rowH / 2);
+    for (var ri = 0; ri < rowsDef.length; ri += 1) {
+      ctx.fillText(rowsDef[ri].label, l - 8, top + ri * (rowH + gap) + rowH / 2);
+    }
     for (var i = 0; i < n; i += 1) {
       var s = samples[i];
       var x0 = n <= 1 ? l : clamp(xAt(i - 0.5), l, l + plotW);
       var x1 = n <= 1 ? l + plotW : clamp(xAt(i + 0.5), l, l + plotW);
       var sw = Math.max(1, x1 - x0);
-      ctx.fillStyle = Object.prototype.hasOwnProperty.call(SEASON_COLORS, s.season) ? SEASON_COLORS[s.season] : UNKNOWN_COLOR;
-      ctx.fillRect(x0, top, sw, rowH);
-      ctx.fillStyle = Object.prototype.hasOwnProperty.call(WEATHER_COLORS, s.weather) ? WEATHER_COLORS[s.weather] : UNKNOWN_COLOR;
-      ctx.fillRect(x0, top + rowH + gap, sw, rowH);
-      if (sw >= 16) {
-        ctx.fillStyle = "#081120";
-        ctx.textAlign = "center";
-        ctx.font = "700 9px " + FONT_STACK;
-        ctx.fillText(SEASON_SHORT[s.season] || "?", x0 + sw / 2, top + rowH / 2 + 0.5);
-        ctx.fillText(WEATHER_SHORT[s.weather] || "?", x0 + sw / 2, top + rowH + gap + rowH / 2 + 0.5);
+      for (var rr = 0; rr < rowsDef.length; rr += 1) {
+        var def = rowsDef[rr];
+        var val = s[def.key];
+        var y = top + rr * (rowH + gap);
+        ctx.fillStyle = Object.prototype.hasOwnProperty.call(def.colors, val) ? def.colors[val] : UNKNOWN_COLOR;
+        ctx.fillRect(x0, y, sw, rowH);
+        if (sw >= 16) {
+          var shortLabel = def.shorts[val] || "?";
+          ctx.fillStyle = "#081120";
+          ctx.textAlign = "center";
+          ctx.font = "700 9px " + FONT_STACK;
+          ctx.fillText(shortLabel, x0 + sw / 2, y + rowH / 2 + 0.5);
+        }
       }
       if (i > 0) {
         ctx.strokeStyle = "rgba(7,12,22,0.5)";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x0 + 0.5, top);
-        ctx.lineTo(x0 + 0.5, top + rowH * 2 + gap);
+        ctx.lineTo(x0 + 0.5, top + rowsDef.length * rowH + (rowsDef.length - 1) * gap);
         ctx.stroke();
       }
     }
+    var bottomY = top + rowsDef.length * rowH + (rowsDef.length - 1) * gap + 1;
     var selX = xAt(state.index);
     ctx.strokeStyle = "#fbbf24";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(selX, 1);
-    ctx.lineTo(selX, top + rowH * 2 + gap + 1);
+    ctx.lineTo(selX, bottomY);
     ctx.stroke();
     var hover = state.chartHover.band;
     if (hover !== null && hover >= 0 && hover < n) {
@@ -3472,7 +5107,7 @@
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hx, 1);
-      ctx.lineTo(hx, top + rowH * 2 + gap + 1);
+      ctx.lineTo(hx, bottomY);
       ctx.stroke();
     }
   }
@@ -3494,7 +5129,7 @@
     var title = el("div", "tip-title");
     title.append(el("span", "", "采样 #" + sample.sampleIndex), el("span", "tip-sub", "tick " + sample.tick + " · 第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)));
     tip.append(title);
-    if (chartKey === "eco") {
+    if (chartKey === "eco" && !isTownTrace()) {
       var ecology = sample.ecology;
       if (!ecology) {
         tip.append(el("div", "tip-empty", "该采样无生态数据"));
@@ -3556,9 +5191,16 @@
     var title = el("div", "tip-title");
     title.append(el("span", "", "采样 #" + sample.sampleIndex), el("span", "tip-sub", "第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)));
     tip.append(title);
-    [["季节", seasonLabel(sample.season), SEASON_COLORS[sample.season]],
-     ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]],
-     ["潮汐", tideLabel(sample.tide), null]].forEach(function (entry) {
+    var bandEntries = isTownTrace() ? [
+      ["星期", TOWN_WEEKDAY_ZH[sample.weekday] || "—", null],
+      ["时段", TOWN_PHASE_ZH[sample.phase] || sample.phase, TOWN_PHASE_COLORS[sample.phase]],
+      ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]]
+    ] : [
+      ["季节", seasonLabel(sample.season), SEASON_COLORS[sample.season]],
+      ["天气", weatherLabel(sample.weather), WEATHER_COLORS[sample.weather]],
+      ["潮汐", tideLabel(sample.tide), null]
+    ];
+    bandEntries.forEach(function (entry) {
       var row = el("div", "tip-row");
       var left = el("span", "tip-left");
       if (entry[2]) {
@@ -3633,6 +5275,8 @@
     drawChart("pop");
     drawChart("res");
     drawChart("eco");
+    drawChart("needs");
+    drawChart("emotions");
   }
   function renderCanvases() {
     if (!state.trace) return;
@@ -3641,6 +5285,8 @@
     drawChart("pop");
     drawChart("res");
     drawChart("eco");
+    drawChart("needs");
+    drawChart("emotions");
   }
 
   // =====================================================================
@@ -3767,6 +5413,8 @@
     bindChartEvents(dom.popCanvas, "pop");
     bindChartEvents(dom.resCanvas, "res");
     bindChartEvents(dom.ecoCanvas, "eco");
+    bindChartEvents(dom.needsCanvas, "needs");
+    bindChartEvents(dom.emotionsCanvas, "emotions");
     bindBandEvents();
     window.addEventListener("keydown", onKeyDown);
 
@@ -3781,6 +5429,10 @@
       roRes.observe(dom.resWrap);
       var roEco = new ResizeObserver(function () { if (state.trace) drawChart("eco"); });
       if (dom.ecoWrap) roEco.observe(dom.ecoWrap);
+      var roNeeds = new ResizeObserver(function () { if (state.trace) drawChart("needs"); });
+      if (dom.needsWrap) roNeeds.observe(dom.needsWrap);
+      var roEmotions = new ResizeObserver(function () { if (state.trace) drawChart("emotions"); });
+      if (dom.emotionsWrap) roEmotions.observe(dom.emotionsWrap);
     }
     window.addEventListener("resize", renderCanvases);
   }

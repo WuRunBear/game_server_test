@@ -1641,8 +1641,99 @@ receive them again). Recommended rendering/state use:
   `AnimalLifecycle`, `ResidentGenome`, `TownForage`, new `TownStats` fields,
   content gene metadata, and emit `restock` instead of `birth`/`death`; clients
   should render absent genome/lifecycle/forage panels conditionally, treat
-  missing stats counters as 0, and handle both `restock` (legacy) and
+  missing stats counters as 0 when doing arithmetic (the dashboard displays
+  placeholders `—` for absent fields), and handle both `restock` (legacy) and
   `birth`/`death` (current) event kinds gracefully.
+
+### Town live dashboard (`clients/town/index.html`)
+
+Single-file vanilla HTML/CSS/Canvas dashboard (no build step, no external
+assets; served with `pnpm serve:town` on port 5175 or any static server over the
+repository root). Open it with `?url=ws://host:port` to prefill the server
+address (default `ws://<host>:3000`); it speaks protocol v2 `hello` with an
+editable participant key stored in `localStorage`
+(`pworld.town.client.participantKey`). The topbar shows clock/day/weekday/phase,
+weather, population counts, evolution counters, brain counts, average resident
+mood, AI stats, visitor position, connection status and tick/RTT; the species
+strip shows live counts for all 11 species.
+
+- **Map & controls**: 128×128 rich map with all 17 tile codes (procedural detail
+  glyphs, boardwalks beside water/wetland), 17 named region overlays/labels, 33
+  buildings with doors, 18 POIs and 51 places; drag pan, wheel zoom, fit/detail
+  presets, follow selection, entity/building/POI/region tooltips and click
+  selection. Filters: `居民`, `野生`, `家养`, `建筑`, `POI`, `区域` and `草场`
+  (forage overlay, default off; green = biomass rich → red = depleted, mapped
+  from the nine `TownForage` pools: grass outside the farmyard, `yard` for grass
+  inside the farmyard region, and the matching meadow/forest/deep_forest/wetland/
+  orchard/farmland/pasture tiles; reset view restores defaults with forage off).
+  Animal markers are subtly scaled by expressed `size` phenotype (`0.86..1.14`,
+  transform coordinates never mutated), show a generation ring when
+  `AnimalGenome.generation >= 1` (colour cycles by generation) and a `Gx` badge
+  when zoomed in. Legend includes the evolution/ecology markers (forage gradient,
+  generation ring, coat swatch). Hotkeys: WASD/arrows move the visitor
+  (`move`), Esc closes the legend or clears selection, Enter connects while
+  disconnected; chat sends `say` (≤120 chars). Mobile layout stacks the sidebar
+  without horizontal overflow.
+- **Resident detail**: existing home/work/household/position, activity/goal/
+  place/indoor pills, AI directive, needs bars, emotions bars + dominant mood,
+  preferences and favorite-place highlighting, plus a `ResidentGenome` section
+  when present: generation/lineage note (parents/birthTick in tooltip) and all
+  five temperament loci (`fearfulness`, `sociability`, `diligence`, `curiosity`,
+  `metabolism`) expressed as `(alleleA+alleleB)/2000` percentages with bars and
+  effect/allele tooltips. The section is hidden on legacy servers; resident
+  tooltips also include a compact genome summary.
+- **Animal detail**: existing behavior/home/owner/position, emotions, mood badge
+  and preferences, plus a `生命史 Lifecycle` section when `AnimalLifecycle` is
+  present: sex, age class (`juvenile` < maturity, `elder` ≥ 80% lifespan,
+  otherwise `adult`), age/maturity/lifespan in days (`ticks / 2400`; exact ticks
+  in tooltip), a 0..100 satiety bar/value, and reproduction status — pregnancy
+  (remaining ticks/days, litter size, sire generation; sireId in tooltip) or
+  cooldown (remaining ticks/days) or ready. A `基因组 Genome` section (when
+  `AnimalGenome` is present) shows generation, `lineageId`, `parentIds` (null →
+  `创始个体`), all nine loci (`speed`, `fearfulness`, `sociability`,
+  `metabolism`, `foraging`, `fertility`, `longevity`, `size`, `coat`) as
+  phenotype bars/percentages with gene metadata tooltips, and a coat swatch
+  (`hsl(round(coat*340), 62%, 54%)`). Tooltips include generation/lineage/parents,
+  lifecycle summary, all nine phenotype percentages and the coat swatch. Sections
+  hide gracefully when the components are absent.
+- **Evolution & ecology panel** (collapsible `<details>`, sidebar below the
+  detail panel): `TownStats` cards (births, natural deaths, starvation/old-age
+  deaths, hunts, max generation), live animal totals wild/domestic (stats +
+  entities), computed live mean/max generation from `AnimalGenome`, species
+  chips with count and mean/max generation, generation histogram, age-class
+  counts, 9-locus phenotype means (overall/wild/domestic sums computed client-
+  side from live entities), 6-bin coat hue distribution, and `TownForage` rows
+  for all 9 biomes with biomass/capacity bars, percentage, total and
+  `lastRegrowthDay`. Forage sparklines are collected client-side from state
+  updates (one point about every 600 ms, max 48 points per biome, cleared on
+  disconnect/reconnect). A topbar chip summarizes `出生 · 死亡 · 最高代`. On
+  legacy servers (no genome/lifecycle/forage/new TownStats counters) the panel
+  shows a fallback notice and hides the missing sections.
+- **Events**: `town-event` renders `work`/`meal`/`social`/`shelter`/`hunt`
+  (`物种 捕到了 物种`) plus `birth` (`物种 新生 N 只（第 G 代 · 母 #id 父 #id）`)
+  and `death` (`物种 #id 饿死|老死（第 G 代）`); legacy `restock` remains
+  supported. Unknown future kinds fall back to their `text` payload.
+  Example screenshot: `docs/screenshots/town-dashboard.png`.
+
+### Observer dashboard support for town traces
+
+`clients/observer/index.html` auto-detects town JSONL traces (`meta.gameId ===
+"town"`, or a `meta.map` payload without `spaces`; see `docs/evolution-trace.md`
+§Town traces) alongside Survival traces. Town mode renders the 128×128 map
+(17 tile legend, regions, buildings/doors, POIs), plots the trace's **resident**
+positions with role/activity markers and hover details (role, activity/goal,
+place, brain, coordinates, needs, emotions), and shows population, statistics,
+and timeline charts: wild/domestic/resident counts; cumulative births/natural
+deaths/starvation/old-age deaths/hunts/max generation (toggleable series);
+total forage biomass vs capacity; resident average needs and emotions; a
+time band for phase/weather; and stats sections for species chips, generation
+histogram, age classes, brain/activity counts, phenotype means, needs/emotions/
+temperament averages and all nine forage biome pools. Town traces contain no
+animal/visitor coordinates (only aggregate animal stats), so the observer does
+not fabricate animal markers; playback controls, timeline scrub, speed, chart
+hover/click, keyboard shortcuts (space/←/→), zoom/pan, and `?follow=1` live tail
+work the same as for Survival traces. Survival trace rendering is unchanged.
+Example screenshot: `docs/screenshots/town-observer.png`.
 
 ## Tests (`tests/town/`)
 
@@ -1768,9 +1859,10 @@ receive them again). Recommended rendering/state use:
   resources in the sim (rock is walkable slow terrain with cover 0.3; trails
   are fast travel tiles that are not biome preferences).
 - The headless town lab lives in `scripts/town-sim.ts` (see Headless
-  simulation lab below); the town web dashboard is a separate follow-up lane;
-  `createTownGame`, planners, map payloads, systems and AI service are exported
-  for it.
+  simulation lab below); the web dashboard lives in `clients/town/index.html`
+  and the observer (`clients/observer/index.html`) replays or live-follows town
+  traces; `createTownGame`, planners, map payloads, systems and AI service are
+  exported for them.
 
 ## Headless simulation lab
 
