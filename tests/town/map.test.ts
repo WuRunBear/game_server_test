@@ -14,17 +14,26 @@ import {
   SPECIES_DEFS,
   TILE_BRIDGE,
   TILE_BUILDING,
+  TILE_DEEP_FOREST,
   TILE_DOOR,
   TILE_FARMLAND,
   TILE_FOREST,
   TILE_GRASS,
+  TILE_MEADOW,
+  TILE_ORCHARD,
+  TILE_PASTURE,
   TILE_PLAZA,
   TILE_ROAD,
+  TILE_ROCK,
   TILE_SAND,
+  TILE_TRAIL,
   TILE_WATER,
+  TILE_WETLAND,
   TILE_LEGEND,
+  TILE_WALKABLE,
   POND_CENTER,
   TOWN_DEFAULT_VIEW_RADIUS,
+  TOWN_REGIONS,
   TOWN_MAP_HEIGHT,
   TOWN_MAP_WIDTH,
   TOWN_PLACE_IDS,
@@ -36,6 +45,7 @@ import {
   isWalkableTile,
   isWalkableTileCode,
   parseTownGameEnv,
+  tileMatchesAnimalBiome,
   planAnimals,
   planResidents,
   type AnimalSpecies,
@@ -78,7 +88,7 @@ describe("town map generation", () => {
     expect(c.buildings.map((x) => x.id)).toEqual(a.buildings.map((x) => x.id));
   });
 
-  it("contains water/river, pond, forest, grass, roads, plaza, farm, pasture, sand, bridge and buildings", () => {
+  it("contains all old and new tile types (water, forest, deep forest, meadow, wetland, rock, orchard, trail, farm, pasture, bridge, buildings)", () => {
     const { map } = setup();
     const counts = new Map<number, number>();
     for (const t of map.tiles) counts.set(t, (counts.get(t) ?? 0) + 1);
@@ -93,13 +103,19 @@ describe("town map generation", () => {
       TILE_BUILDING,
       TILE_DOOR,
       TILE_SAND,
+      TILE_DEEP_FOREST,
+      TILE_MEADOW,
+      TILE_WETLAND,
+      TILE_ROCK,
+      TILE_ORCHARD,
+      TILE_TRAIL,
     ]) {
       expect(counts.get(code) ?? 0, `tile code ${code}`).toBeGreaterThan(0);
     }
     // Tile code 6 (pasture) exists.
     expect(counts.get(6) ?? 0).toBeGreaterThan(100);
 
-    // River is at x=67..70, bridge crossing at y=38..39.
+    // River spans x=99..102 with the bridge crossing on the main road rows.
     for (let y = 0; y < map.height; y += 1) {
       for (let x = map.river.x0; x <= map.river.x1; x += 1) {
         const code = map.tiles[y * map.width + x]!;
@@ -115,15 +131,137 @@ describe("town map generation", () => {
     expect(isWalkableTileCode(TILE_WATER)).toBe(false);
     expect(isWalkableTileCode(TILE_BUILDING)).toBe(false);
     expect(isWalkableTileCode(TILE_DOOR)).toBe(true);
+    for (const code of [
+      TILE_DEEP_FOREST,
+      TILE_MEADOW,
+      TILE_WETLAND,
+      TILE_ROCK,
+      TILE_ORCHARD,
+      TILE_TRAIL,
+    ]) {
+      expect(isWalkableTileCode(code), `new tile code ${code} walkable`).toBe(true);
+      expect(TILE_WALKABLE[code]).toBe(true);
+    }
+    expect(TILE_LEGEND["11"]).toMatchObject({ name: "deep_forest", label: "Deep Forest", zh: "深林", walkable: true, cost: 1.8 });
+    expect(TILE_LEGEND["12"]).toMatchObject({ name: "meadow", zh: "草甸", walkable: true });
+    expect(TILE_LEGEND["13"]).toMatchObject({ name: "wetland", zh: "湿地", walkable: true });
+    expect(TILE_LEGEND["14"]).toMatchObject({ name: "rock", zh: "岩地", walkable: true });
+    expect(TILE_LEGEND["15"]).toMatchObject({ name: "orchard", zh: "果园", walkable: true });
+    expect(TILE_LEGEND["16"]).toMatchObject({ name: "trail", zh: "林间小径", walkable: true });
     // Pond water exists west of the center.
     const pondCenterIndex = POND_CENTER.y * map.width + POND_CENTER.x;
     expect(map.tiles[pondCenterIndex]).toBe(TILE_WATER);
 
     expect(Object.keys(TILE_LEGEND).sort()).toEqual(
-      ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].sort(),
+      ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"].sort(),
     );
     expect(TOWN_SPAWN).toEqual({ x: 64, y: 64 });
     expect(isWalkableTile(map, TOWN_SPAWN.x, TOWN_SPAWN.y)).toBe(true);
+  });
+
+  it("has rich, contiguous ecological regions: large forests, meadows, wetlands, rock, orchard and trails", () => {
+    const { map } = setup();
+    const total = map.tiles.length;
+    const counts = new Map<number, number>();
+    for (const code of map.tiles) counts.set(code, (counts.get(code) ?? 0) + 1);
+    const forest = counts.get(TILE_FOREST) ?? 0;
+    const deep = counts.get(TILE_DEEP_FOREST) ?? 0;
+    const combined = forest + deep;
+
+    // Substantially larger forest coverage than the old border strips: >= 25% combined, >= 12% deep forest.
+    expect(combined / total).toBeGreaterThanOrEqual(0.25);
+    expect(deep / total).toBeGreaterThanOrEqual(0.12);
+    expect(combined / total).toBeLessThan(0.36);
+    expect(deep).toBeGreaterThanOrEqual(2000);
+    expect(counts.get(TILE_MEADOW) ?? 0).toBeGreaterThan(800);
+    expect(counts.get(TILE_WETLAND) ?? 0).toBeGreaterThan(500);
+    expect(counts.get(TILE_ROCK) ?? 0).toBeGreaterThan(100);
+    expect(counts.get(TILE_ORCHARD) ?? 0).toBeGreaterThan(100);
+    expect(counts.get(TILE_TRAIL) ?? 0).toBeGreaterThan(300);
+
+    // Largest contiguous blocks (4-neighbor) of deep forest and regular forest.
+    const largestComponent = (target: number): number => {
+      const seen = new Uint8Array(total);
+      let best = 0;
+      for (let i = 0; i < total; i += 1) {
+        if (seen[i] === 1 || map.tiles[i] !== target) continue;
+        let size = 0;
+        const stack = [i];
+        seen[i] = 1;
+        while (stack.length > 0) {
+          const cur = stack.pop()!;
+          size += 1;
+          const x = cur % map.width;
+          const y = Math.floor(cur / map.width);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+            const ni = ny * map.width + nx;
+            if (seen[ni] === 0 && map.tiles[ni] === target) {
+              seen[ni] = 1;
+              stack.push(ni);
+            }
+          }
+        }
+        if (size > best) best = size;
+      }
+      return best;
+    };
+    expect(largestComponent(TILE_DEEP_FOREST)).toBeGreaterThanOrEqual(400);
+    expect(largestComponent(TILE_FOREST)).toBeGreaterThanOrEqual(200);
+
+    // Named regions metadata: unique ids, inclusive bounds within the map, and matching terrain character.
+    expect(map.regions.length).toBe(TOWN_REGIONS.length);
+    const regionIds = new Set(map.regions.map((r) => r.id));
+    expect(regionIds.size).toBe(map.regions.length);
+    const byId = new Map(map.regions.map((r) => [r.id, r]));
+    const regionCodes = (id: string): Map<number, number> => {
+      const r = byId.get(id)!;
+      const result = new Map<number, number>();
+      for (let y = r.y0; y <= r.y1; y += 1) {
+        for (let x = r.x0; x <= r.x1; x += 1) {
+          const code = map.tiles[y * map.width + x]!;
+          result.set(code, (result.get(code) ?? 0) + 1);
+        }
+      }
+      return result;
+    };
+    for (const r of map.regions) {
+      expect(r.x0, `${r.id} x0`).toBeGreaterThanOrEqual(0);
+      expect(r.y0, `${r.id} y0`).toBeGreaterThanOrEqual(0);
+      expect(r.x1, `${r.id} x1`).toBeLessThan(map.width);
+      expect(r.y1, `${r.id} y1`).toBeLessThan(map.height);
+      expect(r.x1).toBeGreaterThanOrEqual(r.x0);
+      expect(r.y1).toBeGreaterThanOrEqual(r.y0);
+      expect(r.name.length).toBeGreaterThan(0);
+      expect(r.zh.length).toBeGreaterThan(0);
+    }
+    const sumCodes = (id: string, codes: readonly number[]): number => {
+      const c = regionCodes(id);
+      return codes.reduce((sum, code) => sum + (c.get(code) ?? 0), 0);
+    };
+    expect(sumCodes("north-great-woods", [TILE_DEEP_FOREST, TILE_FOREST])).toBeGreaterThan(700);
+    expect(regionCodes("north-great-woods").get(TILE_DEEP_FOREST) ?? 0).toBeGreaterThan(350);
+    expect(sumCodes("east-great-woods", [TILE_DEEP_FOREST, TILE_FOREST])).toBeGreaterThan(2000);
+    expect(regionCodes("east-great-woods").get(TILE_DEEP_FOREST) ?? 0).toBeGreaterThan(1400);
+    expect(sumCodes("old-oak-woods", [TILE_DEEP_FOREST, TILE_FOREST])).toBeGreaterThan(600);
+    expect(sumCodes("south-grove", [TILE_DEEP_FOREST, TILE_FOREST])).toBeGreaterThan(450);
+    for (const meadowRegion of ["north-meadow", "wildflower-meadow", "east-meadow", "south-meadow"]) {
+      expect(regionCodes(meadowRegion).get(TILE_MEADOW) ?? 0, meadowRegion).toBeGreaterThan(125);
+    }
+    expect(regionCodes("north-meadow").get(TILE_MEADOW) ?? 0).toBeGreaterThan(400);
+    expect(regionCodes("wildflower-meadow").get(TILE_MEADOW) ?? 0).toBeGreaterThan(200);
+    expect(regionCodes("east-meadow").get(TILE_MEADOW) ?? 0).toBeGreaterThan(200);
+    expect(regionCodes("pond-park").get(TILE_WATER) ?? 0).toBeGreaterThan(150);
+    expect(regionCodes("pond-park").get(TILE_WETLAND) ?? 0).toBeGreaterThan(60);
+    expect(regionCodes("reed-marsh").get(TILE_WETLAND) ?? 0).toBeGreaterThan(150);
+    expect(regionCodes("rocky-ridge").get(TILE_ROCK) ?? 0).toBeGreaterThan(120);
+    expect(regionCodes("orchard").get(TILE_ORCHARD) ?? 0).toBeGreaterThan(120);
+    expect(sumCodes("farmlands", [TILE_FARMLAND])).toBeGreaterThan(500);
+    expect(sumCodes("pasture", [TILE_PASTURE])).toBeGreaterThan(600);
+    expect(regionCodes("river-valley").get(TILE_WATER) ?? 0).toBeGreaterThan(450);
+    expect(regionCodes("river-valley").get(TILE_WETLAND) ?? 0).toBeGreaterThan(300);
   });
 
   it("has 33 non-overlapping buildings with walkable door tiles on their footprint", () => {
@@ -131,7 +269,9 @@ describe("town map generation", () => {
     expect(map.buildings).toHaveLength(33);
     expect(map.buildings.filter((b) => b.type === "home")).toHaveLength(HOME_COUNT);
     expect(map.pois).toHaveLength(POI_SPECS.length);
+    expect(map.pois).toHaveLength(18);
     expect(TOWN_PLACE_IDS.size).toBe(map.places.length);
+    expect(map.places).toHaveLength(51);
     expect(BUILDING_SPECS).toHaveLength(33);
 
     const owner = new Map<number, string>();
@@ -261,18 +401,55 @@ describe("town map generation", () => {
     expect(payload.height).toBe(128);
     expect(payload.tiles).toHaveLength(16384);
     expect(payload.tiles).not.toBe(map.tiles); // fresh copy
-    expect(payload.legend["2"]).toEqual({ name: "road", walkable: true, cost: 0.6 });
+    expect(payload.legend["2"]).toEqual({
+      name: "road",
+      label: "Road",
+      zh: "道路",
+      walkable: true,
+      cost: 0.6,
+    });
     expect(payload.legend["0"].walkable).toBe(false);
+    expect(payload.legend["11"]).toMatchObject({
+      name: "deep_forest",
+      label: "Deep Forest",
+      zh: "深林",
+      walkable: true,
+      cost: 1.8,
+    });
+    expect(payload.biomes["12"]).toBe("meadow");
+    expect(payload.biomes["16"]).toBe("trail");
     expect(payload.buildings).toHaveLength(33);
     expect(payload.pois).toHaveLength(POI_SPECS.length);
-    expect(payload.pois).toHaveLength(13);
-    for (const poiId of ["north-meadow", "south-grove", "fishery"]) {
+    expect(payload.pois).toHaveLength(18);
+    for (const poiId of [
+      "north-meadow",
+      "south-grove",
+      "fishery",
+      "great-woods",
+      "old-oak",
+      "marsh",
+      "wildflower-meadow",
+      "hilltop",
+    ]) {
       expect(payload.pois.some((p: { id: string }) => p.id === poiId)).toBe(true);
     }
     expect(payload.buildings[0]).toHaveProperty("door");
     expect(payload.places).toHaveLength(map.places.length);
-    expect(payload.places).toHaveLength(46);
+    expect(payload.places).toHaveLength(51);
     expect(payload.spawn).toEqual({ x: 64, y: 64 });
+    // Region metadata for dashboards.
+    expect(payload.regions).toHaveLength(TOWN_REGIONS.length);
+    expect(payload.regions).toHaveLength(17);
+    expect(payload.regions[0]).toEqual(TOWN_REGIONS[0]);
+    expect(payload.regions).not.toBe(map.regions);
+    expect(payload.regions.find((r: any) => r.id === "east-great-woods")).toMatchObject({
+      name: "East Great Woods",
+      type: "woods",
+      x0: 104,
+      y0: 0,
+      x1: 127,
+      y1: 127,
+    });
     const payloadBytes = JSON.stringify(payload).length;
     expect(payloadBytes).toBeLessThan(60000);
   });
@@ -415,7 +592,14 @@ describe("town resident & animal planning", () => {
       if (a.species === "horse") expect(a.info.homeId).toBe("stable");
       if (a.species === "cow" || a.species === "sheep") expect(a.info.homeId).toBe("pasture");
       if (a.species === "deer" || a.species === "wolf") {
-        expect(tx).toBeGreaterThanOrEqual(73);
+        expect(map.zones.eastWoodsTiles).toContain(a.tile);
+        expect(tx).toBeGreaterThanOrEqual(104);
+      }
+      if (a.info.wild) {
+        expect(
+          tileMatchesAnimalBiome(map, a.tile, a.preferences.favoriteBiome),
+          `${a.species} spawns in its favorite biome ${a.preferences.favoriteBiome}`,
+        ).toBe(true);
       }
     }
     // Animal roster is deterministic.

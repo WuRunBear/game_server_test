@@ -26,8 +26,13 @@ import {
   SPECIES_DEFS,
   SPECIES_PREFERENCE_BIOMES,
   SPECIES_PREFERENCE_RESTS,
+  TILE_DEEP_FOREST,
   TILE_FOREST,
   TILE_GRASS,
+  TILE_MEADOW,
+  TILE_ORCHARD,
+  TILE_ROCK,
+  TILE_WETLAND,
   TOWN_DEFAULT_VIEW_RADIUS,
   TownClock,
   TownWeather,
@@ -203,6 +208,27 @@ describe("town preferences planning & content", () => {
     // weather / cycle / sociability.
     expect(distinctBiomes.get("cow")!.size).toBeGreaterThanOrEqual(2);
     expect(distinctBiomes.get("deer")!.size).toBeGreaterThanOrEqual(2);
+
+    // Enriched biome preference sets cover the new deep forest, meadow, wetland, rock and orchard biomes.
+    expect(SPECIES_PREFERENCE_BIOMES.deer).toContain("deep_forest");
+    expect(SPECIES_PREFERENCE_BIOMES.wolf).toContain("deep_forest");
+    expect(SPECIES_PREFERENCE_BIOMES.fox).toEqual(
+      expect.arrayContaining(["orchard", "wetland", "forest", "deep_forest"]),
+    );
+    expect(SPECIES_PREFERENCE_BIOMES.bird).toEqual(
+      expect.arrayContaining(["meadow", "wetland", "forest", "deep_forest", "orchard"]),
+    );
+    expect(SPECIES_PREFERENCE_BIOMES.rabbit).toEqual(
+      expect.arrayContaining(["meadow", "grass", "orchard", "farmland"]),
+    );
+    expect(SPECIES_PREFERENCE_BIOMES.chicken).toEqual(
+      expect.arrayContaining(["yard", "farmland", "meadow"]),
+    );
+    expect(SPECIES_PREFERENCE_BIOMES.cat).toContain("rock");
+    for (const species of Object.keys(SPECIES_PREFERENCE_BIOMES) as Array<keyof typeof SPECIES_PREFERENCE_BIOMES>) {
+      expect(SPECIES_PREFERENCE_BIOMES[species].length, `${species} biome options`).toBeGreaterThanOrEqual(1);
+      expect(SPECIES_PREFERENCE_RESTS[species].length, `${species} rest options`).toBeGreaterThanOrEqual(1);
+    }
     const animalsAgain = planAnimals(sim, residents);
     expect(animalsAgain.map((a) => a.preferences)).toEqual(animals.map((a) => a.preferences));
 
@@ -549,6 +575,69 @@ describe("animal preferences and emotions", () => {
     ).toBeGreaterThan(diurnalDay);
   });
 
+  it("matches new biome tiles and spawns wildlife in favorite biomes across the enriched regions", () => {
+    const map = generateTownMap(DEFAULT_TOWN_SEED);
+    const firstOf = (code: number): number => {
+      const idx = map.tiles.findIndex((c) => c === code);
+      expect(idx, `tile code ${code}`).toBeGreaterThanOrEqual(0);
+      return idx;
+    };
+    const deepTile = firstOf(TILE_DEEP_FOREST);
+    const forestTile = firstOf(TILE_FOREST);
+    const meadowTile = firstOf(TILE_MEADOW);
+    const wetlandTile = firstOf(TILE_WETLAND);
+    const rockTile = firstOf(TILE_ROCK);
+    const orchardTile = firstOf(TILE_ORCHARD);
+    expect(tileMatchesAnimalBiome(map, deepTile, "deep_forest")).toBe(true);
+    expect(tileMatchesAnimalBiome(map, forestTile, "deep_forest")).toBe(false);
+    expect(tileMatchesAnimalBiome(map, meadowTile, "meadow")).toBe(true);
+    expect(tileMatchesAnimalBiome(map, wetlandTile, "wetland")).toBe(true);
+    expect(tileMatchesAnimalBiome(map, rockTile, "rock")).toBe(true);
+    expect(tileMatchesAnimalBiome(map, orchardTile, "orchard")).toBe(true);
+    expect(tileMatchesAnimalRest(map, deepTile, "deep_forest")).toBe(true);
+    expect(tileMatchesAnimalRest(map, wetlandTile, "wetland")).toBe(true);
+    expect(tileMatchesAnimalRest(map, orchardTile, "orchard")).toBe(true);
+    expect(tileMatchesAnimalBiome(map, deepTile, "meadow")).toBe(false);
+    expect(tileMatchesAnimalBiome(map, rockTile, "wetland")).toBe(false);
+
+    const sim = createTownSim(DEFAULT_TOWN_SEED, map, {
+      residents: 50,
+      wildlife: 100,
+      domestic: 60,
+    });
+    const residents = planResidents(sim, 50);
+    const animals = planAnimals(sim, residents);
+    const wild = animals.filter((a) => a.info.wild);
+    expect(wild).toHaveLength(100);
+    const spawnBiomes = new Set<string>();
+    for (const animal of wild) {
+      const code = map.tiles[animal.tile]!;
+      const biome = tileMatchesAnimalBiome(map, animal.tile, animal.preferences.favoriteBiome);
+      expect(
+        biome,
+        `${animal.species} at tile code ${code} should spawn in favorite biome ${animal.preferences.favoriteBiome}`,
+      ).toBe(true);
+      spawnBiomes.add(animal.preferences.favoriteBiome);
+    }
+    // Wildlife occupies the new/enriched biomes, not just legacy grass/forest.
+    expect([...spawnBiomes]).toEqual(
+      expect.arrayContaining(["deep_forest", "meadow", "wetland", "orchard"]),
+    );
+    for (const species of ["deer", "wolf", "fox", "rabbit", "bird"] as const) {
+      const ofSpecies = wild.filter((a) => a.species === species);
+      expect(ofSpecies.length, `${species} present`).toBeGreaterThan(0);
+      for (const animal of ofSpecies) {
+        expect(animal.preferences.favoriteBiome).toBeTruthy();
+        expect(SPECIES_PREFERENCE_BIOMES[species]).toContain(animal.preferences.favoriteBiome);
+      }
+    }
+    // Deterministic planning keeps the spawn-biome distribution stable.
+    const again = planAnimals(sim, residents);
+    expect(again.map((a) => [a.species, a.tile, a.preferences.favoriteBiome])).toEqual(
+      animals.map((a) => [a.species, a.tile, a.preferences.favoriteBiome]),
+    );
+  });
+
   it("scores destinations from favorite biome/rest, buddies, weather and emotions", () => {
     const map = generateTownMap(DEFAULT_TOWN_SEED);
     // Adjacent grass/forest horizontal or vertical pair.
@@ -635,6 +724,39 @@ describe("animal preferences and emotions", () => {
     expect(
       scoreAnimalDestination(map, grassTile, restLover, neutral, ctxBase),
     ).toBeGreaterThan(scoreAnimalDestination(map, grassTile, restHater, neutral, ctxBase));
+
+    // New biomes (deep forest, wetland, orchard, rock) participate in destination scoring.
+    const firstOf = (code: number): number => map.tiles.findIndex((c) => c === code);
+    const newBiomeTiles: Array<[string, number]> = [
+      ["deep_forest", firstOf(TILE_DEEP_FOREST)],
+      ["wetland", firstOf(TILE_WETLAND)],
+      ["orchard", firstOf(TILE_ORCHARD)],
+      ["rock", firstOf(TILE_ROCK)],
+      ["meadow", firstOf(TILE_MEADOW)],
+    ];
+    for (const [biome, tile] of newBiomeTiles) {
+      expect(tile).toBeGreaterThanOrEqual(0);
+      const tileCtx = {
+        ...ctxBase,
+        currentTile: tile,
+        homeTile: tile,
+        sameSpecies: [],
+      };
+      const lover = basePrefs({
+        favoriteBiome: biome as any,
+        favoriteRest: biome as any,
+        sociability: 0,
+      });
+      const nonLover = basePrefs({
+        favoriteBiome: "grass",
+        favoriteRest: "grass",
+        sociability: 0,
+      });
+      expect(
+        scoreAnimalDestination(map, tile, lover, neutral, tileCtx),
+        `${biome} favorite scoring`,
+      ).toBeGreaterThan(scoreAnimalDestination(map, tile, nonLover, neutral, tileCtx));
+    }
   });
 
   it("weights predator prey choice by favoritePrey and anger", () => {
@@ -908,6 +1030,15 @@ describe("preferences & emotions persistence, replication and AI observation", (
     expect(content.emotionKeys).toEqual([...EMOTION_KEYS]);
     expect(content.residentTraits).toEqual([...RESIDENT_TRAITS]);
     expect(content.animalPreferenceBiomes.length).toBeGreaterThan(5);
+    expect(content.animalPreferenceBiomes).toEqual(
+      expect.arrayContaining(["deep_forest", "meadow", "wetland", "rock", "orchard"]),
+    );
+    expect(content.biomeLabels["11"]).toEqual({
+      name: "deep_forest",
+      label: "Deep Forest",
+      zh: "深林",
+    });
+    expect(content.biomeLabels["13"].zh).toBe("湿地");
     expect(content.residents[0].favoriteSocialPlace).toBeTruthy();
     expect(content.residents[0].favoriteMealVenue).toBeTruthy();
     expect(content.residents[0].trait).toBeTruthy();

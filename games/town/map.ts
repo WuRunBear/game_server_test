@@ -1,12 +1,15 @@
 /**
- * Deterministic town map: tiles, buildings, POIs, zones and map payload.
+ * Deterministic town map: tiles, buildings, POIs, named regions, zones and map payload.
  *
- * The layout is an authored 128x128 town plan (roads, plaza, river, pond,
- * farm, pasture, neighborhoods, east-bank woods/meadows, three extra POIs)
- * with seed-driven terrain variation (forest scatter). Pure functions only:
- * same seed -> identical map.
+ * The layout is an authored 128x128 town plan with distinct ecological and
+ * land-use regions: North Great Woods, East Great Woods (with Hilltop Ridge and
+ * East Meadow), Old Oak Woods, South Grove, North/Wildflower/East/South
+ * Meadows, the enlarged Pond Park lake with wetland rim, Reed Marsh, the River
+ * Valley, Orchard, Farmlands, Pasture and the town core. Seed-driven scatter
+ * varies woodland/meadow/wetland textures. Pure functions only: same seed ->
+ * identical map.
  */
-import { HOME_NAMES } from "./content.js";
+import { HOME_NAMES, TOWN_BIOME_LABELS } from "./content.js";
 import { hash32 } from "./random.js";
 
 export const TOWN_MAP_WIDTH = 128;
@@ -24,6 +27,12 @@ export const TILE_BUILDING = 7;
 export const TILE_DOOR = 8;
 export const TILE_SAND = 9;
 export const TILE_BRIDGE = 10;
+export const TILE_DEEP_FOREST = 11;
+export const TILE_MEADOW = 12;
+export const TILE_WETLAND = 13;
+export const TILE_ROCK = 14;
+export const TILE_ORCHARD = 15;
+export const TILE_TRAIL = 16;
 
 export type TownTile =
   | 0
@@ -36,27 +45,47 @@ export type TownTile =
   | 7
   | 8
   | 9
-  | 10;
+  | 10
+  | 11
+  | 12
+  | 13
+  | 14
+  | 15
+  | 16;
 
 export interface TileLegendEntry {
   name: string;
+  label: string;
+  zh: string;
   walkable: boolean;
-  /** Pathfinding cost multiplier (1 = normal, < 1 preferred roads). */
+  /** Pathfinding cost multiplier (1 = normal, < 1 preferred roads/trails). */
   cost: number;
 }
 
+function legendEntry(code: string, walkable: boolean, cost: number): TileLegendEntry {
+  const meta = TOWN_BIOME_LABELS[code];
+  if (!meta) throw new Error(`town map: missing biome label for tile code ${code}`);
+  return { ...meta, walkable, cost };
+}
+
 export const TILE_LEGEND: Readonly<Record<string, TileLegendEntry>> = Object.freeze({
-  "0": { name: "water", walkable: false, cost: 0 },
-  "1": { name: "grass", walkable: true, cost: 1 },
-  "2": { name: "road", walkable: true, cost: 0.6 },
-  "3": { name: "plaza", walkable: true, cost: 0.6 },
-  "4": { name: "forest", walkable: true, cost: 1.5 },
-  "5": { name: "farmland", walkable: true, cost: 1.1 },
-  "6": { name: "pasture", walkable: true, cost: 0.95 },
-  "7": { name: "building", walkable: false, cost: 0 },
-  "8": { name: "door", walkable: true, cost: 0.9 },
-  "9": { name: "sand", walkable: true, cost: 1.05 },
-  "10": { name: "bridge", walkable: true, cost: 0.65 },
+  "0": legendEntry("0", false, 0),
+  "1": legendEntry("1", true, 1),
+  "2": legendEntry("2", true, 0.6),
+  "3": legendEntry("3", true, 0.6),
+  "4": legendEntry("4", true, 1.5),
+  "5": legendEntry("5", true, 1.1),
+  "6": legendEntry("6", true, 0.95),
+  "7": legendEntry("7", false, 0),
+  "8": legendEntry("8", true, 0.9),
+  "9": legendEntry("9", true, 1.05),
+  "10": legendEntry("10", true, 0.65),
+  "11": legendEntry("11", true, 1.8),
+  "12": legendEntry("12", true, 0.95),
+  "13": legendEntry("13", true, 1.75),
+  "14": legendEntry("14", true, 1.8),
+  "15": legendEntry("15", true, 1),
+  "16": legendEntry("16", true, 0.75),
 });
 
 export const TILE_COST: readonly number[] = [
@@ -71,6 +100,12 @@ export const TILE_COST: readonly number[] = [
   0.9, // 8 door
   1.05, // 9 sand
   0.65, // 10 bridge
+  1.8, // 11 deep forest
+  0.95, // 12 meadow
+  1.75, // 13 wetland
+  1.8, // 14 rock
+  1, // 15 orchard
+  0.75, // 16 trail
 ];
 
 export const TILE_WALKABLE: readonly boolean[] = [
@@ -85,6 +120,12 @@ export const TILE_WALKABLE: readonly boolean[] = [
   true, // door
   true, // sand
   true, // bridge
+  true, // deep forest
+  true, // meadow
+  true, // wetland
+  true, // rock
+  true, // orchard
+  true, // trail
 ];
 
 export function isWalkableTileCode(code: number): boolean {
@@ -137,21 +178,42 @@ export interface PoiDef {
 
 export type PlaceDef = BuildingDef | PoiDef;
 
+export interface TownRegion {
+  id: string;
+  name: string;
+  zh: string;
+  type: string;
+  /** Inclusive tile bounds. */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface TownZones {
   pastureTiles: number[];
   farmTiles: number[];
+  grassTiles: number[];
+  forestTiles: number[];
+  deepForestTiles: number[];
+  meadowTiles: number[];
+  wetlandTiles: number[];
+  rockTiles: number[];
+  orchardTiles: number[];
+  trailTiles: number[];
+  /** Walkable natural tiles of the East Great Woods (x >= 104). */
   eastWoodsTiles: number[];
+  /** Walkable natural tiles (grass/meadow/forest/deep/wetland/orchard) for fallback wildlife pools. */
   grassForestTiles: number[];
   yardTiles: number[];
-  orchardTiles: number[];
-  /** Walkable tiles on the east bank (x >= 112). */
-  eastBankTiles: number[];
-  /** Walkable grass/forest tiles of the northern meadow strip (y 4..7). */
+  /** Walkable tiles of the north meadow strip (including its trail). */
   northMeadowTiles: number[];
-  /** Walkable grass/forest tiles of the south-east grove (x 96..101, y 106..124). */
+  /** Walkable tiles of the south grove belt. */
   southGroveTiles: number[];
-  /** Spring/grass/forest/orchard tiles where foxes roam. */
+  /** Forest/orchard/marsh/meadow habitat tiles where foxes roam. */
   foxHabitatTiles: number[];
+  /** Walkable tiles on the east bank (x >= 103). */
+  eastBankTiles: number[];
   /** All walkable tiles. */
   walkableTiles: number[];
 }
@@ -164,6 +226,7 @@ export interface TownMap {
   buildings: BuildingDef[];
   pois: PoiDef[];
   places: PlaceDef[];
+  regions: TownRegion[];
   zones: TownZones;
   spawn: { x: number; y: number };
   river: { x0: number; x1: number };
@@ -197,22 +260,22 @@ const PUBLIC_BUILDINGS: readonly BuildingSpec[] = [
   { id: "market", type: "market", name: "Market Hall", x: 76, y: 36, w: 11, h: 8, door: { x: 81, y: 43 } },
   { id: "shop", type: "shop", name: "General Store", x: 80, y: 46, w: 10, h: 7, door: { x: 85, y: 52 } },
   { id: "bakery", type: "bakery", name: "Bakery", x: 76, y: 78, w: 9, h: 6, door: { x: 80, y: 83 } },
-  // South-west clinic by the pond park
-  { id: "clinic", type: "clinic", name: "Clinic", x: 8, y: 72, w: 9, h: 7, door: { x: 12, y: 78 } },
+  // South meadow edge south of the plaza, toward Reed Marsh (relocated from the old oak woods block)
+  { id: "clinic", type: "clinic", name: "Clinic", x: 66, y: 75, w: 9, h: 7, door: { x: 70, y: 81 } },
   // Southern farm strip above the lane
   { id: "farmhouse", type: "farmhouse", name: "Farmhouse", x: 10, y: 98, w: 8, h: 5, door: { x: 14, y: 102 } },
   { id: "barn", type: "barn", name: "Barn", x: 30, y: 98, w: 10, h: 5, door: { x: 35, y: 102 } },
   { id: "stable", type: "stable", name: "Stable", x: 52, y: 98, w: 9, h: 5, door: { x: 56, y: 102 } },
 ];
 
-/** Home building specs; home-01 .. home-18 spread over four neighborhoods. */
+/** Home building specs; home-01 .. home-18 spread over north-west/north-east/town/south districts. */
 const HOME_SPECS: readonly BuildingSpec[] = [
-  // North-west residential corner
-  { id: "home-01", type: "home", name: HOME_NAMES[0]!, x: 6, y: 8, w: 6, h: 5, door: { x: 8, y: 12 } },
-  { id: "home-02", type: "home", name: HOME_NAMES[1]!, x: 14, y: 8, w: 6, h: 5, door: { x: 16, y: 12 } },
-  { id: "home-03", type: "home", name: HOME_NAMES[2]!, x: 6, y: 17, w: 6, h: 5, door: { x: 8, y: 21 } },
-  { id: "home-04", type: "home", name: HOME_NAMES[3]!, x: 14, y: 17, w: 6, h: 5, door: { x: 16, y: 21 } },
-  { id: "home-05", type: "home", name: HOME_NAMES[4]!, x: 6, y: 24, w: 8, h: 4, door: { x: 10, y: 27 } },
+  // North-centre rows (the old north-west corner is now North Great Woods)
+  { id: "home-01", type: "home", name: HOME_NAMES[0]!, x: 49, y: 14, w: 6, h: 5, door: { x: 51, y: 18 } },
+  { id: "home-02", type: "home", name: HOME_NAMES[1]!, x: 56, y: 14, w: 6, h: 5, door: { x: 58, y: 18 } },
+  { id: "home-03", type: "home", name: HOME_NAMES[2]!, x: 76, y: 16, w: 6, h: 5, door: { x: 78, y: 20 } },
+  { id: "home-04", type: "home", name: HOME_NAMES[3]!, x: 76, y: 22, w: 6, h: 5, door: { x: 78, y: 26 } },
+  { id: "home-05", type: "home", name: HOME_NAMES[4]!, x: 49, y: 25, w: 6, h: 5, door: { x: 51, y: 29 } },
   // North-centre-west residential row
   { id: "home-06", type: "home", name: HOME_NAMES[5]!, x: 32, y: 8, w: 6, h: 5, door: { x: 35, y: 12 } },
   { id: "home-07", type: "home", name: HOME_NAMES[6]!, x: 40, y: 8, w: 6, h: 5, door: { x: 43, y: 12 } },
@@ -246,16 +309,21 @@ export const POI_SPECS: readonly PoiSpec[] = [
   { id: "plaza", type: "plaza", name: "Town Plaza", x: 66, y: 58 },
   { id: "well", type: "well", name: "Town Well", x: 59, y: 60 },
   { id: "pond", type: "pond", name: "Town Pond", x: 46, y: 74 },
-  { id: "riverbank", type: "riverbank", name: "Riverbank", x: 102, y: 72 },
+  { id: "riverbank", type: "riverbank", name: "Riverbank", x: 97, y: 72 },
   { id: "farm-field", type: "farm_field", name: "Farm Fields", x: 27, y: 115 },
   { id: "pasture", type: "pasture", name: "Pasture", x: 70, y: 115 },
   { id: "farmyard", type: "yard", name: "Farmyard", x: 24, y: 101 },
   { id: "orchard", type: "orchard", name: "Orchard", x: 80, y: 101 },
   { id: "woods", type: "woods", name: "East Woods", x: 120, y: 34 },
-  { id: "east-meadow", type: "meadow", name: "East Meadow", x: 120, y: 98 },
+  { id: "east-meadow", type: "meadow", name: "East Meadow", x: 118, y: 98 },
   { id: "north-meadow", type: "meadow", name: "North Meadow", x: 36, y: 5 },
-  { id: "south-grove", type: "grove", name: "South Grove", x: 98, y: 115 },
-  { id: "fishery", type: "fishery", name: "Riverside Fishery", x: 110, y: 80 },
+  { id: "south-grove", type: "grove", name: "South Grove", x: 48, y: 124 },
+  { id: "fishery", type: "fishery", name: "Riverside Fishery", x: 104, y: 80 },
+  { id: "great-woods", type: "woods", name: "Great Woods", x: 112, y: 40 },
+  { id: "old-oak", type: "landmark", name: "The Old Oak", x: 14, y: 78 },
+  { id: "marsh", type: "wetland", name: "Reed Marsh", x: 94, y: 84 },
+  { id: "wildflower-meadow", type: "meadow", name: "Wildflower Meadow", x: 55, y: 46 },
+  { id: "hilltop", type: "rock", name: "Hilltop Rocks", x: 121, y: 12 },
 ];
 
 const ALL_PLACE_IDS: string[] = [
@@ -270,24 +338,54 @@ export const TOWN_PLACE_ID_LIST: readonly string[] = ALL_PLACE_IDS.slice().sort(
 /** Fixed spawn point on the town plaza. */
 export const TOWN_SPAWN = { x: 64, y: 64 } as const;
 
-export const RIVER_X0 = 104;
-export const RIVER_X1 = 109;
-export const BRIDGE_X0 = 104;
-export const BRIDGE_X1 = 109;
+export const RIVER_X0 = 99;
+export const RIVER_X1 = 102;
+export const BRIDGE_X0 = 99;
+export const BRIDGE_X1 = 102;
 export const BRIDGE_Y0 = 62;
 export const BRIDGE_Y1 = 63;
 export const POND_CENTER = { x: 46, y: 82 } as const;
 
-/** Authoring rectangles exported for biome-preference checks and docs. */
+/** Authoring rectangles exported for biome-preference checks, tests and docs (inclusive). */
+export const NORTH_WOODS_RECT = { x0: 0, x1: 29, y0: 0, y1: 29 } as const;
+export const NORTH_MEADOW_RECT = { x0: 30, x1: 95, y0: 0, y1: 7 } as const;
+export const OLD_OAK_WOODS_RECT = { x0: 0, x1: 27, y0: 64, y1: 93 } as const;
+export const WILDFLOWER_MEADOW_RECT = { x0: 49, x1: 62, y0: 32, y1: 53 } as const;
+export const POND_PARK_RECT = { x0: 30, x1: 62, y0: 64, y1: 93 } as const;
+export const SOUTH_MEADOW_RECT = { x0: 66, x1: 89, y0: 74, y1: 93 } as const;
+export const REED_MARSH_RECT = { x0: 90, x1: 98, y0: 66, y1: 103 } as const;
+export const EAST_BANK_X0 = 103;
+export const EAST_WOODS_X0 = 104;
+export const EAST_WOODS_RECT = { x0: 104, x1: 127, y0: 0, y1: 127 } as const;
+export const EAST_MEADOW_RECT = { x0: 112, x1: 127, y0: 88, y1: 105 } as const;
+export const ROCKY_RIDGE_RECT = { x0: 115, x1: 127, y0: 4, y1: 22 } as const;
+export const SOUTH_GROVE_RECT = { x0: 0, x1: 95, y0: 122, y1: 127 } as const;
 export const YARD_RECT = { x0: 18, x1: 29, y0: 96, y1: 103 } as const;
-export const ORCHARD_RECT = { x0: 68, x1: 90, y0: 96, y1: 103 } as const;
-export const NORTH_MEADOW_RECT = { x0: 3, x1: 101, y0: 4, y1: 7 } as const;
-export const SOUTH_GROVE_RECT = { x0: 96, x1: 101, y0: 106, y1: 124 } as const;
-export const EAST_BANK_X0 = 112;
-export const EAST_WOODS_X0 = 113;
+export const ORCHARD_RECT = { x0: 66, x1: 89, y0: 96, y1: 103 } as const;
 export const PLAZA_RECT = { x0: 56, x1: 72, y0: 54, y1: 73 } as const;
-export const FARM_RECT = { x0: 10, x1: 44, y0: 106, y1: 124 } as const;
-export const PASTURE_RECT = { x0: 50, x1: 92, y0: 106, y1: 124 } as const;
+export const FARM_RECT = { x0: 10, x1: 44, y0: 106, y1: 121 } as const;
+export const PASTURE_RECT = { x0: 50, x1: 92, y0: 106, y1: 121 } as const;
+
+/** Named map regions exposed in the `map` payload for dashboards/labels. */
+export const TOWN_REGIONS: readonly TownRegion[] = Object.freeze([
+  { id: "north-great-woods", name: "North Great Woods", zh: "北林海", type: "woods", x0: 0, y0: 0, x1: 29, y1: 29 },
+  { id: "north-meadow", name: "North Meadow", zh: "北草甸", type: "meadow", x0: 30, y0: 0, x1: 95, y1: 7 },
+  { id: "wildflower-meadow", name: "Wildflower Meadow", zh: "野花草甸", type: "meadow", x0: 49, y0: 32, x1: 62, y1: 53 },
+  { id: "town-center", name: "Town Center & Plaza", zh: "城镇中心广场", type: "town", x0: 56, y0: 54, x1: 72, y1: 73 },
+  { id: "east-great-woods", name: "East Great Woods", zh: "东大林", type: "woods", x0: 104, y0: 0, x1: 127, y1: 127 },
+  { id: "rocky-ridge", name: "Hilltop Ridge", zh: "岩丘山脊", type: "rock", x0: 115, y0: 4, x1: 127, y1: 22 },
+  { id: "east-meadow", name: "East Meadow", zh: "东草甸", type: "meadow", x0: 112, y0: 88, x1: 127, y1: 105 },
+  { id: "old-oak-woods", name: "Old Oak Woods", zh: "老橡树林", type: "woods", x0: 0, y0: 64, x1: 27, y1: 93 },
+  { id: "pond-park", name: "Pond Park & Lake", zh: "湖滨公园", type: "park", x0: 30, y0: 64, x1: 62, y1: 93 },
+  { id: "south-meadow", name: "South Meadow", zh: "南草甸", type: "meadow", x0: 66, y0: 74, x1: 89, y1: 93 },
+  { id: "reed-marsh", name: "Reed Marsh", zh: "芦苇湿地", type: "wetland", x0: 90, y0: 66, x1: 98, y1: 103 },
+  { id: "orchard", name: "Orchard", zh: "果园", type: "orchard", x0: 66, y0: 96, x1: 89, y1: 103 },
+  { id: "farmyard", name: "Farmyard", zh: "农家院", type: "yard", x0: 18, y0: 96, x1: 29, y1: 103 },
+  { id: "farmlands", name: "Farmlands", zh: "农田", type: "farmland", x0: 10, y0: 106, x1: 44, y1: 121 },
+  { id: "pasture", name: "Pasture", zh: "牧场", type: "pasture", x0: 50, y0: 106, x1: 92, y1: 121 },
+  { id: "south-grove", name: "South Grove", zh: "南林", type: "grove", x0: 0, y0: 122, x1: 95, y1: 127 },
+  { id: "river-valley", name: "River Valley", zh: "河谷", type: "river", x0: 96, y0: 0, x1: 103, y1: 127 },
+]);
 
 function fillRect(
   tiles: TownTile[],
@@ -344,6 +442,14 @@ function fillVLine(
   }
 }
 
+function inRect(
+  x: number,
+  y: number,
+  rect: { x0: number; x1: number; y0: number; y1: number },
+): boolean {
+  return x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1;
+}
+
 /**
  * Generate the deterministic 128x128 town map for `seed`. Pure: identical
  * seed and dimensions always yield a byte-identical tile array.
@@ -361,101 +467,245 @@ export function generateTownMap(seed: number): TownMap {
   const hash = (x: number, y: number, salt: number): number =>
     hash32(seed, x, y, salt) / 4294967296;
 
-  // 1. Border woods (north strip, west edge, south edge west of the river).
-  fillRect(tiles, width, 0, 0, 101, 3, TILE_FOREST);
-  fillRect(tiles, width, 0, 0, 2, height - 1, TILE_FOREST);
-  fillRect(tiles, width, 0, height - 3, 101, height - 1, TILE_FOREST);
-
-  // 2. East-bank woods across the river (seed-driven clearings; riverside grass strip).
-  for (let y = 0; y < height; y += 1) {
-    for (let x = EAST_BANK_X0; x < width; x += 1) {
-      if (x >= 114 && hash(x, y, 11) < 0.58) set(x, y, TILE_FOREST);
+  // 1. North Great Woods (30x30 wooded block, deep-forest core with trails).
+  fillRect(tiles, width, 0, 0, 29, 29, TILE_FOREST);
+  for (let y = 0; y <= 29; y += 1) {
+    for (let x = 0; x <= 29; x += 1) {
+      const dx = (x - 14.5) / 14.8;
+      const dy = (y - 14.5) / 14.8;
+      const d = dx * dx + dy * dy;
+      const jitter = (hash(x, y, 11) - 0.5) * 0.16;
+      if (d < 0.72 + jitter) set(x, y, TILE_DEEP_FOREST);
+    }
+  }
+  // West border woodland strip between North Great Woods and Old Oak Woods.
+  for (let y = 30; y <= 63; y += 1) {
+    for (let x = 0; x <= 2; x += 1) {
+      set(x, y, hash(x, y, 12) < 0.4 ? TILE_DEEP_FOREST : TILE_FOREST);
     }
   }
 
-  // 3. Soft green spaces and park scatter.
-  // North meadow strip (y 4..7) and northern blocks.
-  for (let y = 4; y <= 7; y += 1) {
-    for (let x = 3; x <= 101; x += 1) {
-      if (hash(x, y, 20) < 0.34) set(x, y, TILE_FOREST);
-    }
-  }
-  for (let y = 8; y <= 29; y += 1) {
-    for (let x = 3; x <= 101; x += 1) {
-      if (hash(x, y, 25) < 0.07) set(x, y, TILE_FOREST);
-    }
-  }
-  // Orchard patch (south-east strip above the lane).
-  for (let y = ORCHARD_RECT.y0; y <= ORCHARD_RECT.y1; y += 1) {
-    for (let x = ORCHARD_RECT.x0; x <= ORCHARD_RECT.x1; x += 1) {
-      if (hash(x, y, 21) < 0.35) set(x, y, TILE_FOREST);
-    }
-  }
-  // Pond park (central-west), west-south clinic block, east blocks.
-  for (let y = 64; y <= 93; y += 1) {
-    for (let x = 30; x <= 62; x += 1) {
-      if (hash(x, y, 24) < 0.16) set(x, y, TILE_FOREST);
-    }
-  }
-  for (let y = 64; y <= 93; y += 1) {
-    for (let x = 3; x <= 27; x += 1) {
-      if (hash(x, y, 23) < 0.2) set(x, y, TILE_FOREST);
-    }
-  }
-  for (let y = 64; y <= 93; y += 1) {
-    for (let x = 66; x <= 101; x += 1) {
-      if (hash(x, y, 26) < 0.12) set(x, y, TILE_FOREST);
-    }
-  }
-  for (let y = 33; y <= 60; y += 1) {
-    for (let x = 3; x <= 101; x += 1) {
-      if (hash(x, y, 27) < 0.09) set(x, y, TILE_FOREST);
-    }
-  }
-  // South-east grove strip between pasture and the river sand.
-  for (let y = SOUTH_GROVE_RECT.y0; y <= SOUTH_GROVE_RECT.y1; y += 1) {
-    for (let x = SOUTH_GROVE_RECT.x0; x <= SOUTH_GROVE_RECT.x1; x += 1) {
-      if (hash(x, y, 28) < 0.36) set(x, y, TILE_FOREST);
+  // 2. North Meadow meadow band (y 0..7), varied with light grass patches.
+  fillRect(tiles, width, 30, 0, 95, 7, TILE_MEADOW);
+  for (let y = 0; y <= 7; y += 1) {
+    for (let x = 30; x <= 95; x += 1) {
+      if (hash(x, y, 20) < 0.1) set(x, y, TILE_GRASS);
     }
   }
 
-  // 4. Farmland and pasture south of the farm lane.
-  fillRect(tiles, width, FARM_RECT.x0, FARM_RECT.y0, FARM_RECT.x1, FARM_RECT.y1, TILE_FARMLAND);
-  fillRect(tiles, width, PASTURE_RECT.x0, PASTURE_RECT.y0, PASTURE_RECT.x1, PASTURE_RECT.y1, TILE_PASTURE);
-
-  // 5. Pond in the central-west park block (large water ellipse + sand rim).
-  {
-    const { x: cx, y: cy } = POND_CENTER;
-    const rx = 7.8;
-    const ry = 5.3;
-    for (let y = cy - 8; y <= cy + 8; y += 1) {
-      for (let x = cx - 11; x <= cx + 11; x += 1) {
-        const d = ((x - cx) * (x - cx)) / (rx * rx) + ((y - cy) * (y - cy)) / (ry * ry);
-        if (d <= 1) set(x, y, TILE_WATER);
-        else if (d <= 1.6) set(x, y, TILE_SAND);
+  // 3. East Great Woods across the widened east bank (x 104..127).
+  fillRect(tiles, width, 104, 0, 127, 127, TILE_FOREST);
+  fillRect(tiles, width, 111, 0, 127, 61, TILE_DEEP_FOREST);
+  fillRect(tiles, width, 112, 64, 127, 87, TILE_DEEP_FOREST);
+  fillRect(tiles, width, 108, 88, 111, 127, TILE_DEEP_FOREST);
+  fillRect(tiles, width, 112, 106, 127, 127, TILE_DEEP_FOREST);
+  for (let y = 0; y <= 127; y += 1) {
+    for (let x = 104; x <= 127; x += 1) {
+      if (at(x, y) === TILE_FOREST && hash(x, y, 41) < 0.12) {
+        set(x, y, TILE_DEEP_FOREST);
       }
     }
   }
+  // Hilltop Ridge (rocky outcrop inside the northern East Great Woods).
+  fillRect(tiles, width, ROCKY_RIDGE_RECT.x0, ROCKY_RIDGE_RECT.y0, ROCKY_RIDGE_RECT.x1, ROCKY_RIDGE_RECT.y1, TILE_ROCK);
+  for (let y = ROCKY_RIDGE_RECT.y0; y <= ROCKY_RIDGE_RECT.y1; y += 1) {
+    for (let x = ROCKY_RIDGE_RECT.x0; x <= ROCKY_RIDGE_RECT.x1; x += 1) {
+      const h = hash(x, y, 29);
+      if (h < 0.16) set(x, y, TILE_FOREST);
+      else if (h < 0.24) set(x, y, TILE_DEEP_FOREST);
+    }
+  }
+  // East Meadow opening in the south-east woods.
+  fillRect(tiles, width, EAST_MEADOW_RECT.x0, EAST_MEADOW_RECT.y0, EAST_MEADOW_RECT.x1, EAST_MEADOW_RECT.y1, TILE_MEADOW);
+  for (let y = EAST_MEADOW_RECT.y0; y <= EAST_MEADOW_RECT.y1; y += 1) {
+    for (let x = EAST_MEADOW_RECT.x0; x <= EAST_MEADOW_RECT.x1; x += 1) {
+      if (hash(x, y, 30) < 0.12) set(x, y, TILE_GRASS);
+    }
+  }
 
-  // 6. River (north-south) + sand banks.
+  // 4. Old Oak Woods (south-west wooded block, deep core + meadow glade).
+  fillRect(tiles, width, 0, 64, 27, 93, TILE_FOREST);
+  for (let y = 64; y <= 93; y += 1) {
+    for (let x = 0; x <= 27; x += 1) {
+      const dx = (x - 14) / 14.5;
+      const dy = (y - 78) / 15.5;
+      const d = dx * dx + dy * dy;
+      const jitter = (hash(x, y, 14) - 0.5) * 0.16;
+      if (d < 0.68 + jitter) set(x, y, TILE_DEEP_FOREST);
+    }
+  }
+  for (let y = 72; y <= 84; y += 1) {
+    for (let x = 7; x <= 21; x += 1) {
+      const dx = (x - 14) / 5.6;
+      const dy = (y - 78) / 4.4;
+      if (dx * dx + dy * dy <= 1) set(x, y, TILE_MEADOW);
+    }
+  }
+
+  // 5. Pond Park & Lake (enlarged lake, wetland rim, meadow/wood corners).
+  fillRect(tiles, width, POND_PARK_RECT.x0, POND_PARK_RECT.y0, POND_PARK_RECT.x1, POND_PARK_RECT.y1, TILE_GRASS);
+  for (let y = 64; y <= 93; y += 1) {
+    for (let x = 30; x <= 62; x += 1) {
+      const dx = (x - POND_CENTER.x) / 9.8;
+      const dy = (y - POND_CENTER.y) / 6.8;
+      const d = dx * dx + dy * dy;
+      if (d <= 1) set(x, y, TILE_WATER);
+      else if (d <= 1.42) set(x, y, TILE_WETLAND);
+    }
+  }
+  for (let y = 64; y <= 71; y += 1) {
+    for (let x = 30; x <= 37; x += 1) {
+      if (at(x, y) === TILE_GRASS) set(x, y, TILE_FOREST);
+    }
+    for (let x = 54; x <= 62; x += 1) {
+      if (at(x, y) === TILE_GRASS) set(x, y, TILE_FOREST);
+    }
+  }
+  for (let y = 88; y <= 93; y += 1) {
+    for (let x = 30; x <= 36; x += 1) {
+      if (at(x, y) === TILE_GRASS) set(x, y, TILE_FOREST);
+    }
+    for (let x = 57; x <= 62; x += 1) {
+      if (at(x, y) === TILE_GRASS) set(x, y, TILE_FOREST);
+    }
+  }
+  for (let y = 65; y <= 70; y += 1) {
+    for (let x = 32; x <= 35; x += 1) {
+      if (at(x, y) === TILE_FOREST) set(x, y, TILE_DEEP_FOREST);
+    }
+    for (let x = 56; x <= 60; x += 1) {
+      if (at(x, y) === TILE_FOREST) set(x, y, TILE_DEEP_FOREST);
+    }
+  }
+  for (let y = 89; y <= 92; y += 1) {
+    for (let x = 32; x <= 35; x += 1) {
+      if (at(x, y) === TILE_FOREST) set(x, y, TILE_DEEP_FOREST);
+    }
+    for (let x = 58; x <= 61; x += 1) {
+      if (at(x, y) === TILE_FOREST) set(x, y, TILE_DEEP_FOREST);
+    }
+  }
+  for (let y = 64; y <= 93; y += 1) {
+    for (let x = 30; x <= 62; x += 1) {
+      if (at(x, y) !== TILE_GRASS) continue;
+      const h = hash(x, y, 24);
+      if (h < 0.32) set(x, y, TILE_MEADOW);
+      else if (h < 0.38) set(x, y, TILE_FOREST);
+    }
+  }
+
+  // 6. Wildflower Meadow (central meadow between the north connector and center road).
+  fillRect(tiles, width, WILDFLOWER_MEADOW_RECT.x0, WILDFLOWER_MEADOW_RECT.y0, WILDFLOWER_MEADOW_RECT.x1, WILDFLOWER_MEADOW_RECT.y1, TILE_MEADOW);
+  for (let y = WILDFLOWER_MEADOW_RECT.y0; y <= WILDFLOWER_MEADOW_RECT.y1; y += 1) {
+    for (let x = WILDFLOWER_MEADOW_RECT.x0; x <= WILDFLOWER_MEADOW_RECT.x1; x += 1) {
+      if (hash(x, y, 22) < 0.12) set(x, y, TILE_GRASS);
+    }
+  }
+
+  // 7. South Meadow with bakery/clinic and woodland edges (plaza overrides the NW corner later).
+  fillRect(tiles, width, 66, 64, 89, 93, TILE_MEADOW);
+  for (let y = 64; y <= 93; y += 1) {
+    for (let x = 66; x <= 89; x += 1) {
+      if (hash(x, y, 26) < 0.28) set(x, y, TILE_GRASS);
+    }
+  }
+  for (let y = 64; y <= 92; y += 1) {
+    for (let x = 85; x <= 89; x += 1) set(x, y, TILE_FOREST);
+  }
+  for (let y = 66; y <= 90; y += 1) {
+    for (let x = 86; x <= 88; x += 1) set(x, y, TILE_DEEP_FOREST);
+  }
+  for (let y = 84; y <= 92; y += 1) {
+    for (let x = 66; x <= 72; x += 1) set(x, y, TILE_FOREST);
+  }
+  for (let y = 86; y <= 91; y += 1) {
+    for (let x = 67; x <= 71; x += 1) set(x, y, TILE_DEEP_FOREST);
+  }
+
+  // 8. Reed Marsh (read-rich wetland with pools and reed islands).
+  fillRect(tiles, width, REED_MARSH_RECT.x0, REED_MARSH_RECT.y0, REED_MARSH_RECT.x1, REED_MARSH_RECT.y1, TILE_WETLAND);
+  for (let y = REED_MARSH_RECT.y0; y <= REED_MARSH_RECT.y1; y += 1) {
+    for (let x = REED_MARSH_RECT.x0; x <= REED_MARSH_RECT.x1; x += 1) {
+      const h = hash(x, y, 31);
+      if (h < 0.2) set(x, y, TILE_GRASS);
+      else if (h < 0.29) set(x, y, TILE_WATER);
+      else if (h < 0.34) set(x, y, TILE_MEADOW);
+    }
+  }
+
+  // 9. Orchard, Farmlands, Pasture, southern buffers and South Grove.
+  fillRect(tiles, width, ORCHARD_RECT.x0, ORCHARD_RECT.y0, ORCHARD_RECT.x1, ORCHARD_RECT.y1, TILE_ORCHARD);
+  fillRect(tiles, width, FARM_RECT.x0, FARM_RECT.y0, FARM_RECT.x1, FARM_RECT.y1, TILE_FARMLAND);
+  fillRect(tiles, width, PASTURE_RECT.x0, PASTURE_RECT.y0, PASTURE_RECT.x1, PASTURE_RECT.y1, TILE_PASTURE);
+  // West meadow fringe beside the farmlands.
+  fillRect(tiles, width, 0, 106, 9, 121, TILE_MEADOW);
+  for (let y = 106; y <= 121; y += 1) {
+    for (let x = 0; x <= 2; x += 1) set(x, y, hash(x, y, 15) < 0.4 ? TILE_DEEP_FOREST : TILE_FOREST);
+  }
+  // Central strip and river buffer beside the pasture/farmland.
+  fillRect(tiles, width, 45, 106, 49, 121, TILE_GRASS);
+  fillRect(tiles, width, 93, 106, 98, 121, TILE_WETLAND);
+  for (let y = 106; y <= 121; y += 1) {
+    for (let x = 93; x <= 98; x += 1) {
+      if (hash(x, y, 32) < 0.16) set(x, y, TILE_GRASS);
+    }
+  }
+  // South Grove forest belt below the farmlands/pasture.
+  fillRect(tiles, width, SOUTH_GROVE_RECT.x0, SOUTH_GROVE_RECT.y0, SOUTH_GROVE_RECT.x1, SOUTH_GROVE_RECT.y1, TILE_FOREST);
+  fillRect(tiles, width, 8, 123, 43, 127, TILE_DEEP_FOREST);
+  fillRect(tiles, width, 52, 123, 88, 127, TILE_DEEP_FOREST);
+  for (let y = 122; y <= 127; y += 1) {
+    for (let x = 0; x <= 95; x += 1) {
+      if (at(x, y) === TILE_FOREST && hash(x, y, 28) < 0.08) set(x, y, TILE_MEADOW);
+      else if (at(x, y) === TILE_DEEP_FOREST && hash(x, y, 28) < 0.05) set(x, y, TILE_FOREST);
+    }
+  }
+
+  // 10. River Valley: river water, wetland banks and sand bridge approaches.
   fillRect(tiles, width, RIVER_X0, 0, RIVER_X1, height - 1, TILE_WATER);
-  fillRect(tiles, width, RIVER_X0 - 2, 0, RIVER_X0 - 1, height - 1, TILE_SAND);
-  fillRect(tiles, width, RIVER_X1 + 1, 0, RIVER_X1 + 2, height - 1, TILE_SAND);
+  fillRect(tiles, width, 96, 0, 98, height - 1, TILE_WETLAND);
+  fillRect(tiles, width, 103, 0, 103, height - 1, TILE_WETLAND);
+  fillRect(tiles, width, 97, 58, 98, 67, TILE_SAND);
 
-  // 7. Roads.
-  fillHLine(tiles, width, 14, 101, 30, 31, TILE_ROAD); // north road
-  fillHLine(tiles, width, 8, 124, 62, 63, TILE_ROAD, true); // main road + bridge
-  fillHLine(tiles, width, 14, 101, 94, 95, TILE_ROAD); // south road
-  fillHLine(tiles, width, 8, 101, 104, 105, TILE_ROAD); // farm lane
+  // 11. Trails through the woods, meadows, marsh and orchard.
+  for (let y = 0; y <= 29; y += 1) set(14, y, TILE_TRAIL);
+  for (let x = 4; x <= 25; x += 1) set(x, 14, TILE_TRAIL);
+  for (let x = 36; x <= 62; x += 1) set(x, 5, TILE_TRAIL);
+  for (let y = 64; y <= 93; y += 1) set(14, y, TILE_TRAIL);
+  for (let x = 4; x <= 23; x += 1) set(x, 78, TILE_TRAIL);
+  for (let y = 64; y <= 74; y += 1) set(46, y, TILE_TRAIL);
+  for (let x = 32; x <= 60; x += 1) set(x, 74, TILE_TRAIL);
+  for (let y = 32; y <= 53; y += 1) set(55, y, TILE_TRAIL);
+  for (let x = 49; x <= 62; x += 1) set(x, 46, TILE_TRAIL);
+  for (let y = 96; y <= 103; y += 1) set(76, y, TILE_TRAIL);
+  for (let x = 66; x <= 89; x += 1) set(x, 100, TILE_TRAIL);
+  for (let y = 64; y <= 103; y += 1) set(94, y, TILE_TRAIL);
+  for (let y = 106; y <= 127; y += 1) {
+    set(47, y, TILE_TRAIL);
+    set(48, y, TILE_TRAIL);
+  }
+  for (let y = 0; y <= 61; y += 1) set(120, y, TILE_TRAIL);
+  for (let y = 64; y <= 105; y += 1) set(120, y, TILE_TRAIL);
+  for (let x = 104; x <= 120; x += 1) {
+    set(x, 40, TILE_TRAIL);
+    set(x, 80, TILE_TRAIL);
+  }
+
+  // 12. Roads, bridge and central plaza.
+  fillHLine(tiles, width, 8, 95, 30, 31, TILE_ROAD); // north road
+  fillHLine(tiles, width, 8, 127, 62, 63, TILE_ROAD, true); // main road + bridge
+  for (let y = 62; y <= 63; y += 1) {
+    for (let x = 103; x <= 127; x += 1) set(x, y, TILE_TRAIL); // main east-west woods trail
+  }
+  fillHLine(tiles, width, 14, 89, 94, 95, TILE_ROAD); // south road (stops before Reed Marsh)
+  fillHLine(tiles, width, 8, 98, 104, 105, TILE_ROAD); // farm lane
   fillVLine(tiles, width, 28, 29, 30, 105, TILE_ROAD); // west road
-  fillVLine(tiles, width, 63, 64, 6, 105, TILE_ROAD); // center road
-  fillVLine(tiles, width, 94, 95, 30, 105, TILE_ROAD); // east road
-  fillVLine(tiles, width, 47, 48, 14, 62, TILE_ROAD); // north-west connector
-
-  // 8. Central plaza (overrides road tiles visually; still walkable).
+  fillVLine(tiles, width, 63, 64, 0, 105, TILE_ROAD); // center road (reaches North Meadow)
+  fillVLine(tiles, width, 94, 95, 30, 62, TILE_ROAD); // east road (spine to main road)
+  fillVLine(tiles, width, 47, 48, 8, 62, TILE_ROAD); // north-west connector
   fillRect(tiles, width, PLAZA_RECT.x0, PLAZA_RECT.y0, PLAZA_RECT.x1, PLAZA_RECT.y1, TILE_PLAZA);
 
-  // 9. Buildings: solid footprints with one walkable door tile.
+  // 13. Buildings: solid footprints with one walkable door tile.
   const buildings: BuildingDef[] = [];
   for (const spec of BUILDING_SPECS) {
     for (let yy = spec.y; yy < spec.y + spec.h; yy += 1) {
@@ -477,28 +727,24 @@ export function generateTownMap(seed: number): TownMap {
     });
   }
 
-  // 10. POI clearings (ensure the POI tile itself and a small ring are walkable).
+  // 14. Small natural POI clearings (sand landings, rock hilltop) then validation.
+  for (let y = 71; y <= 73; y += 1) {
+    for (let x = 96; x <= 98; x += 1) set(x, y, TILE_SAND);
+  }
+  for (let y = 79; y <= 81; y += 1) {
+    for (let x = 103; x <= 105; x += 1) set(x, y, TILE_SAND);
+  }
+  set(121, 12, TILE_ROCK);
+  // Keep POI clearings natural but do not cover river water.
+  for (let y = 4; y <= 6; y += 1) {
+    for (let x = 35; x <= 37; x += 1) {
+      if (at(35, 5) !== TILE_WATER) set(x, y, at(x, y) === TILE_TRAIL ? TILE_TRAIL : TILE_MEADOW);
+    }
+  }
+
   const pois: PoiDef[] = [];
   for (const spec of POI_SPECS) {
-    if (
-      spec.id === "woods" ||
-      spec.id === "east-meadow" ||
-      spec.id === "orchard" ||
-      spec.id === "north-meadow" ||
-      spec.id === "south-grove"
-    ) {
-      const radius = spec.id === "orchard" ? 1 : 1;
-      for (let dy = -radius; dy <= radius; dy += 1) {
-        for (let dx = -radius; dx <= radius; dx += 1) {
-          const x = spec.x + dx;
-          const y = spec.y + dy;
-          const code = at(x, y);
-          if (code === TILE_FOREST && inBounds(x, y)) set(x, y, TILE_GRASS);
-        }
-      }
-    }
     if (!isWalkableTileCode(at(spec.x, spec.y))) {
-      // Authoring guard: POI must be on a walkable tile.
       throw new Error(`town map: POI "${spec.id}" at (${spec.x},${spec.y}) is not walkable`);
     }
     pois.push({
@@ -512,51 +758,95 @@ export function generateTownMap(seed: number): TownMap {
     });
   }
 
-  // 11. Zones for animal/spawn planning, biome preferences and content.
+  // 15. Zones for animal/spawn planning, biome preferences and content.
   const zones: TownZones = {
     pastureTiles: [],
     farmTiles: [],
+    grassTiles: [],
+    forestTiles: [],
+    deepForestTiles: [],
+    meadowTiles: [],
+    wetlandTiles: [],
+    rockTiles: [],
+    orchardTiles: [],
+    trailTiles: [],
     eastWoodsTiles: [],
     grassForestTiles: [],
     yardTiles: [],
-    orchardTiles: [],
-    eastBankTiles: [],
     northMeadowTiles: [],
     southGroveTiles: [],
     foxHabitatTiles: [],
+    eastBankTiles: [],
     walkableTiles: [],
   };
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const code = at(x, y);
       const idx = y * width + x;
-      if (isWalkableTileCode(code)) zones.walkableTiles.push(idx);
-      if (code === TILE_PASTURE) zones.pastureTiles.push(idx);
-      if (code === TILE_FARMLAND) zones.farmTiles.push(idx);
-      if ((code === TILE_GRASS || code === TILE_FOREST) && x >= EAST_WOODS_X0) {
+      const walkable = isWalkableTileCode(code);
+      if (walkable) zones.walkableTiles.push(idx);
+      switch (code) {
+        case TILE_PASTURE:
+          zones.pastureTiles.push(idx);
+          break;
+        case TILE_FARMLAND:
+          zones.farmTiles.push(idx);
+          break;
+        case TILE_GRASS:
+          zones.grassTiles.push(idx);
+          break;
+        case TILE_FOREST:
+          zones.forestTiles.push(idx);
+          break;
+        case TILE_DEEP_FOREST:
+          zones.deepForestTiles.push(idx);
+          break;
+        case TILE_MEADOW:
+          zones.meadowTiles.push(idx);
+          break;
+        case TILE_WETLAND:
+          zones.wetlandTiles.push(idx);
+          break;
+        case TILE_ROCK:
+          zones.rockTiles.push(idx);
+          break;
+        case TILE_ORCHARD:
+          zones.orchardTiles.push(idx);
+          break;
+        case TILE_TRAIL:
+          zones.trailTiles.push(idx);
+          break;
+      }
+      const natural =
+        code === TILE_GRASS ||
+        code === TILE_FOREST ||
+        code === TILE_DEEP_FOREST ||
+        code === TILE_MEADOW ||
+        code === TILE_WETLAND ||
+        code === TILE_ORCHARD;
+      if (natural) zones.grassForestTiles.push(idx);
+      if (
+        x >= EAST_WOODS_X0 &&
+        (code === TILE_FOREST || code === TILE_DEEP_FOREST || code === TILE_MEADOW || code === TILE_GRASS)
+      ) {
         zones.eastWoodsTiles.push(idx);
       }
-      if (code === TILE_GRASS || code === TILE_FOREST) {
-        zones.grassForestTiles.push(idx);
-        if (x >= NORTH_MEADOW_RECT.x0 && x <= NORTH_MEADOW_RECT.x1 && y >= NORTH_MEADOW_RECT.y0 && y <= NORTH_MEADOW_RECT.y1) {
-          zones.northMeadowTiles.push(idx);
-        }
-        if (x >= SOUTH_GROVE_RECT.x0 && x <= SOUTH_GROVE_RECT.x1 && y >= SOUTH_GROVE_RECT.y0 && y <= SOUTH_GROVE_RECT.y1) {
-          zones.southGroveTiles.push(idx);
-        }
-        const foxEdge =
-          (y >= 96 && y <= 105 && x >= 3 && x <= 101) ||
-          (x >= 3 && x <= 5 && y >= 33) ||
-          (x >= ORCHARD_RECT.x0 && x <= ORCHARD_RECT.x1 && y >= ORCHARD_RECT.y0 && y <= ORCHARD_RECT.y1);
-        if (foxEdge) zones.foxHabitatTiles.push(idx);
+      if (inRect(x, y, YARD_RECT) && walkable && code !== TILE_ROAD) zones.yardTiles.push(idx);
+      if (inRect(x, y, NORTH_MEADOW_RECT) && walkable) zones.northMeadowTiles.push(idx);
+      if (inRect(x, y, SOUTH_GROVE_RECT) && walkable) zones.southGroveTiles.push(idx);
+      if (x >= EAST_BANK_X0 && walkable) zones.eastBankTiles.push(idx);
+      if (natural) {
+        const foxZone =
+          inRect(x, y, ORCHARD_RECT) ||
+          inRect(x, y, REED_MARSH_RECT) ||
+          inRect(x, y, EAST_WOODS_RECT) ||
+          inRect(x, y, OLD_OAK_WOODS_RECT) ||
+          inRect(x, y, SOUTH_GROVE_RECT) ||
+          inRect(x, y, NORTH_WOODS_RECT) ||
+          (y >= 96 && y <= 105 && x >= 3 && x <= 92) ||
+          (x >= 93 && x <= 98);
+        if (foxZone) zones.foxHabitatTiles.push(idx);
       }
-      if (x >= YARD_RECT.x0 && x <= YARD_RECT.x1 && y >= YARD_RECT.y0 && y <= YARD_RECT.y1 && isWalkableTileCode(code)) {
-        zones.yardTiles.push(idx);
-      }
-      if (x >= ORCHARD_RECT.x0 && x <= ORCHARD_RECT.x1 && y >= ORCHARD_RECT.y0 && y <= ORCHARD_RECT.y1 && isWalkableTileCode(code)) {
-        zones.orchardTiles.push(idx);
-      }
-      if (x >= EAST_BANK_X0 && isWalkableTileCode(code)) zones.eastBankTiles.push(idx);
     }
   }
 
@@ -570,6 +860,7 @@ export function generateTownMap(seed: number): TownMap {
     buildings,
     pois,
     places,
+    regions: TOWN_REGIONS.map((r) => ({ ...r })),
     zones,
     spawn: { x: TOWN_SPAWN.x, y: TOWN_SPAWN.y },
     river: { x0: RIVER_X0, x1: RIVER_X1 },
@@ -625,9 +916,15 @@ export function nearestWalkableTileIndex(
 
 /** Compact `map` event payload sent to clients on join. */
 export function buildTownMapPayload(map: TownMap): Record<string, unknown> {
-  const legend: Record<string, { name: string; walkable: boolean; cost: number }> = {};
+  const legend: Record<string, { name: string; label: string; zh: string; walkable: boolean; cost: number }> = {};
   for (const [code, entry] of Object.entries(TILE_LEGEND)) {
-    legend[code] = { name: entry.name, walkable: entry.walkable, cost: entry.cost };
+    legend[code] = {
+      name: entry.name,
+      label: entry.label,
+      zh: entry.zh,
+      walkable: entry.walkable,
+      cost: entry.cost,
+    };
   }
   return {
     game: "town",
@@ -666,6 +963,7 @@ export function buildTownMapPayload(map: TownMap): Record<string, unknown> {
       tileY: p.door.y,
     })),
     spawn: { x: map.spawn.x, y: map.spawn.y },
+    regions: map.regions.map((r) => ({ ...r })),
     river: { x0: map.river.x0, x1: map.river.x1 },
     bridge: { ...map.bridge },
   };

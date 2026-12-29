@@ -40,13 +40,13 @@ Snapshots are portable across restarts **only with the same configuration
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT` |
-| `content.ts` | Pure enums/types, clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `buildTownContentPayload` |
-| `map.ts` | 128×128 tile map generator, buildings/POIs, walkability/costs, zones, preference biome rectangles, `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
+| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `buildTownContentPayload` |
+| `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation, place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics, `dominantEmotion`, `nudgeEmotions` |
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
-| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences |
+| `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences; wildlife spawns choose pool tiles matching each animal's favorite biome |
 | `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` |
 | `helpers.ts` | World singleton/runtime/stats helpers, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
 | `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter |
@@ -104,63 +104,196 @@ Town is run on `space: "default"` (constant `TOWN_SPACE`).
 ## Map (`map.ts`)
 
 Deterministic **128×128** tile grid (`TOWN_MAP_WIDTH = TOWN_MAP_HEIGHT = 128`,
-16,384 tiles, row-major `tiles[y * width + x]`). The authored building/road/POI
-layout is fixed; the seed varies forest/grass scatter (`generateTownMap(seed)`
-is pure: identical seed → byte-identical tiles; different seed differs).
-`generateTownMap` exports `BUILDING_SPECS`, `POI_SPECS`, `TOWN_PLACE_IDS`,
-`TOWN_PLACE_ID_LIST`, `TOWN_SPAWN`, layout rectangles/constants (`POND_CENTER`,
-`RIVER_X0..`, `BRIDGE_X0..`, `YARD_RECT`, `ORCHARD_RECT`, `NORTH_MEADOW_RECT`,
-`SOUTH_GROVE_RECT`, `EAST_BANK_X0`, `EAST_WOODS_X0`, `PLAZA_RECT`, `FARM_RECT`,
+16,384 tiles, row-major `tiles[y * width + x]`). The authored landscape is a
+rich patchwork of distinct ecological and land-use regions, not a scaled-up
+80×80 plan: large deep-forest tracts (North/East Great Woods, Old Oak Woods,
+South Grove), four named meadows, a lake-and-wetland park, a reed marsh, a
+rocky ridge, an orchard, farmlands, pasture, the river valley and the town
+core. The seed varies woodland/meadow/wetland scatter and biome textures
+(`generateTownMap(seed)` is pure: identical seed → byte-identical tiles;
+different seed differs). `map.ts` exports:
+`BUILDING_SPECS`, `POI_SPECS`, `TOWN_PLACE_IDS`, `TOWN_PLACE_ID_LIST`,
+`TOWN_SPAWN`, `TOWN_REGIONS`, layout rectangles/constants (`POND_CENTER`,
+`RIVER_X0..`, `BRIDGE_X0..`, `NORTH_WOODS_RECT`, `NORTH_MEADOW_RECT`,
+`OLD_OAK_WOODS_RECT`, `WILDFLOWER_MEADOW_RECT`, `POND_PARK_RECT`,
+`SOUTH_MEADOW_RECT`, `REED_MARSH_RECT`, `EAST_BANK_X0`, `EAST_WOODS_X0`,
+`EAST_WOODS_RECT`, `EAST_MEADOW_RECT`, `ROCKY_RIDGE_RECT`,
+`SOUTH_GROVE_RECT`, `YARD_RECT`, `ORCHARD_RECT`, `PLAZA_RECT`, `FARM_RECT`,
 `PASTURE_RECT`), `findPlace`, `placeTargetTile`, `placeTargetPoint`,
 `isWalkableTile`, `isWalkableTileCode`, `nearestWalkableTileIndex`,
-`buildTownMapPayload` and tile constants.
+`buildTownMapPayload` and every tile constant.
 
-### Tiles / legend
+### Tiles / legend (17 codes)
 
-| Code | Name | Walkable | A* cost | Notes |
+Each `TILE_LEGEND[code]` entry is
+`{ name, label, zh, walkable, cost }`; `biomes` maps the numeric code to
+`name`. New tile codes are **11–16** and all six are walkable; only code 0
+`water` and code 7 `building` are non-walkable.
+
+| Code | Name (`name`) | Label / 中文 (`label` / `zh`) | Walkable | A* cost | Notes |
+|---|---|---|---|---|---|
+| 0 | `water` | Water / 水域 | no | — | river + lake + marsh pools |
+| 1 | `grass` | Grass / 草地 | yes | 1.0 | open grass / borders / yard |
+| 2 | `road` | Road / 道路 | yes | 0.6 | preferred town roads |
+| 3 | `plaza` | Plaza / 广场 | yes | 0.6 | central plaza |
+| 4 | `forest` | Forest / 森林 | yes | 1.5 | woodland / forest edges (cover 0.9) |
+| 5 | `farmland` | Farmland / 农田 | yes | 1.1 | crop fields |
+| 6 | `pasture` | Pasture / 牧场 | yes | 0.95 | livestock/grazing zone |
+| 7 | `building` | Building / 建筑 | no | — | solid footprint |
+| 8 | `door` | Door / 门口 | yes | 0.9 | one door tile per building |
+| 9 | `sand` | Sand / 沙地 | yes | 1.05 | river bridge landings / POI clearings |
+| 10 | `bridge` | Bridge / 桥 | yes | 0.65 | river crossing on the main road |
+| 11 | `deep_forest` | Deep Forest / 深林 | yes | 1.8 | dense contiguous forest core (cover 1.0) |
+| 12 | `meadow` | Meadow / 草甸 | yes | 0.95 | flower/wild meadow regions |
+| 13 | `wetland` | Wetland / 湿地 | yes | 1.75 | marsh, riverbanks, lake rim (cover 0.6) |
+| 14 | `rock` | Rock / 岩地 | yes | 1.8 | rocky ridge/outcrops (cover 0.3) |
+| 15 | `orchard` | Orchard / 果园 | yes | 1.0 | orchard rows (cover 0.7) |
+| 16 | `trail` | Trail / 林间小径 | yes | 0.75 | dirt trails/boardwalks through woods, marsh and orchard |
+
+`TILE_COST` and `TILE_WALKABLE` are indexed by code (length 17). A* treats
+`water`/`building` as blocked, prefers road/plaza/bridge/trail costs, and can
+traverse every natural region (`deep_forest`, `wetland`, `rock` are slower but
+passable). `animalCoverScore` uses deep forest 1.0, forest 0.9, door 1.0,
+orchard 0.7, wetland 0.6, yard 0.85, pasture edge 0.65 / interior 0.3, rock
+0.3, favorite rest fallback 0.5, trail/grass 0.
+
+### Map composition (default seed)
+
+| Biome / feature | Tiles | Share of 128×128 |
+|---|---|---|
+| `deep_forest` (11) | 3,131 | 19.11% |
+| `forest` (4) | 1,973 | 12.04% |
+| **forest + deep forest** | **5,104** | **31.15%** |
+| `meadow` (12) | 1,479 | 9.03% |
+| `wetland` (13) | 734 | 4.48% |
+| `rock` (14) | 183 | 1.12% |
+| `orchard` (15) | 161 | 0.98% |
+| `trail` (16) | 500 | 3.05% |
+| `water` (0) | 723 | 4.41% |
+| `grass` (1) | 3,294 | 20.10% |
+| `farmland` (5) | 560 | 3.42% |
+| `pasture` (6) | 688 | 4.20% |
+| `building` (7) + `door` (8) | 1,458 | 8.90% |
+| `road` (2) + `plaza` (3) + `bridge` (10) | 1,466 | 8.95% |
+| `sand` (9) | 34 | 0.21% |
+
+Largest 4-neighbor contiguous blocks: deep forest **519** tiles (East Great
+Woods south-east core), regular forest 240, meadow 227, wetland 178. The old
+border-strip map had <12% forest; the new map has >31% forest+deep forest and
+>19% deep forest in multiple large blocks.
+
+### Named regions metadata (`map.regions` / `TOWN_REGIONS`)
+
+`map.regions` is an array of 17 plain objects
+`{ id, name, zh, type, x0, y0, x1, y1 }` (inclusive tile bounds) included in
+the `map` payload so dashboards can label and visualize distinct areas.
+`x0..x1` / `y0..y1` are in map tile coordinates; regions may intentionally
+nest/overlay (e.g. `rocky-ridge`, `east-meadow` and `river-valley` overlap
+`east-great-woods`/other broad regions; a renderer can draw them in array order
+or prioritize smaller `type` overlays).
+
+| Id | Name / 中文 | Type | x0,y0 → x1,y1 | Character (approx. tile counts in region) |
 |---|---|---|---|---|
-| 0 | `water` | no | — | river + pond |
-| 1 | `grass` | yes | 1.0 | default / meadows |
-| 2 | `road` | yes | 0.6 | preferred |
-| 3 | `plaza` | yes | 0.6 | central plaza |
-| 4 | `forest` | yes | 1.5 | slower; cover for wildlife |
-| 5 | `farmland` | yes | 1.1 | crop fields |
-| 6 | `pasture` | yes | 0.95 | livestock zone |
-| 7 | `building` | no | — | solid footprint |
-| 8 | `door` | yes | 0.9 | one door tile per building |
-| 9 | `sand` | yes | 1.05 | river/pond banks |
-| 10 | `bridge` | yes | 0.65 | river crossing on the main road |
+| `north-great-woods` | North Great Woods / 北林海 | `woods` | 0,0 → 29,29 | 30×30 Great Woods block: 450 deep forest, 399 forest, 51 trail; deep-forest elliptical core + cross trails |
+| `north-meadow` | North Meadow / 北草甸 | `meadow` | 30,0 → 95,7 | 528 tiles: 440 meadow, 45 grass, 27 trail, 16 road (center road crosses); POI `north-meadow` |
+| `wildflower-meadow` | Wildflower Meadow / 野花草甸 | `meadow` | 49,32 → 62,53 | 308 tiles: 235 meadow, 38 grass, 35 trail; central cross trails/Poi `wildflower-meadow` |
+| `town-center` | Town Center & Plaza / 城镇中心广场 | `town` | 56,54 → 72,73 | 340 plaza tiles, spawn `(64,64)` |
+| `east-great-woods` | East Great Woods / 东大林 | `woods` | 104,0 → 127,127 | 3,072 tiles: 1,735 deep forest, 696 forest, 238 meadow (East Meadow), 183 rock (Hilltop Ridge), 182 trail, 32 grass, 6 sand (fishery landing); overlays nest inside |
+| `rocky-ridge` | Hilltop Ridge / 岩丘山脊 | `rock` | 115,4 → 127,22 | 183 rock, 28 forest, 17 deep forest, 19 trail; POI `hilltop` |
+| `east-meadow` | East Meadow / 东草甸 | `meadow` | 112,88 → 127,105 | 238 meadow, 32 grass, 18 trail; POI `east-meadow` |
+| `old-oak-woods` | Old Oak Woods / 老橡树林 | `woods` | 0,64 → 27,93 | 377 deep forest, 354 forest, 60 meadow glade, 49 trail; POI `old-oak` at (14,78) |
+| `pond-park` | Pond Park & Lake / 湖滨公园 | `park` | 30,64 → 62,93 | 990 tiles: 203 water (lake), 89 wetland rim, 264 grass, 134 meadow, 135 forest, 56 deep forest, 39 trail, 70 plaza (NE corner overlaps town-center plaza) |
+| `south-meadow` | South Meadow / 南草甸 | `meadow` | 66,74 → 89,93 | 480 tiles: 150 meadow, 115 building + 2 door (clinic+bakery), 81 deep forest, 77 forest, 55 grass |
+| `reed-marsh` | Reed Marsh / 芦苇湿地 | `wetland` | 90,66 → 98,103 | 342 tiles: 235 wetland, 38 trail (boardwalk x94), 32 grass, 16 water, 13 sand, 8 meadow; POI `marsh` |
+| `orchard` | Orchard / 果园 | `orchard` | 66,96 → 89,103 | 161 orchard + 31 trail aisles; POI `orchard` |
+| `farmyard` | Farmyard / 农家院 | `yard` | 18,96 → 29,103 | 80 grass + 16 road (west road x28..29); around `(24,101)`; farmhouse/barn flank it |
+| `farmlands` | Farmlands / 农田 | `farmland` | 10,106 → 44,121 | 560 farmland; POI `farm-field` |
+| `pasture` | Pasture / 牧场 | `pasture` | 50,106 → 92,121 | 688 pasture; POI `pasture`; stable/horse paddock at north edge |
+| `south-grove` | South Grove / 南林 | `grove` | 0,122 → 95,127 | 576 tiles: 349 deep forest, 195 forest, 20 meadow, 12 trail; POI `south-grove` on central trail |
+| `river-valley` | River Valley / 河谷 | `river` | 96,0 → 103,127 | 1,024 tiles: river water x99..102 (504 non-bridge tiles), 470 wetland banks, 28 sand, 12 road, 8 bridge, 2 trail (x103 bridge landing) |
 
-### Layout (128×128)
+### Layout details
 
-- **River**: `x = 104..109` for all `y`; sand banks `x = 102..103` and
-  `x = 110..111`. **Bridge** tiles (code 10) at `x = 104..109, y = 62..63`
-  carry the main east-west road to the east bank.
-- **East bank** (`x >= 112`, 16 columns wide): riverside grass strip
-  `x = 112..113`; forest scattered at 58% for `x >= 114`; habitat for deer and
-  wolves (`eastWoodsTiles` = grass/forest `x >= 113`). Grass clearings at POIs
-  `woods` (120,34) and `east-meadow` (120,98).
-- **Pond**: center `(46, 82)`, ellipse `rx=7.8 / ry=5.3` with sand rim
-  (`d <= 1.6`), inside the central-west park block (`x 30..62, y 64..93`);
-  `pond` POI at (46,74).
-- **Roads**: north `y=30..31, x=14..101`; main `y=62..63, x=8..124` (bridge over
-  river); south `y=94..95, x=14..101`; farm lane `y=104..105, x=8..101`; west
-  vertical `x=28..29, y=30..105`; center vertical `x=63..64, y=6..105`; east
-  vertical `x=94..95, y=30..105`; north-west connector `x=47..48, y=14..62`.
-- **Plaza**: `x=56..72, y=54..73` (code 3). **Spawn**: `TOWN_SPAWN =
-  { x: 64, y: 64 }` on the plaza; visitors spread around it.
-- **Farmland**: `x=10..44, y=106..124` (code 5). **Pasture**: `x=50..92,
-  y=106..124` (code 6). Farmhouse/barn/stable sit above the lane at
-  `y=98..102`.
-- **Farmyard yard** (`YARD_RECT`): `x=18..29, y=96..103`; **Orchard**
-  (`ORCHARD_RECT`): `x=68..90, y=96..103`; **North Meadow** strip
-  (`NORTH_MEADOW_RECT`): `x=3..101, y=4..7`; **South Grove**
-  (`SOUTH_GROVE_RECT`): `x=96..101, y=106..124`.
-- **Forests / scatter**: border strips (top `y=0..3 x<=101`, west `x=0..2`,
-  bottom `y=125..127 x<=101`); east bank 58% for `x>=114`; north meadow strip
-  34%; northern blocks `y=8..29` 7%; orchard 35%; pond park 16%; west-south
-  clinic block 20%; east-south block 12%; mid blocks 9%; south grove 36%.
-  Buildings, roads, river/pond and POI clearings override scatter.
+- **River Valley**: river `x=99..102` for all `y`. Wetland banks
+  `x=96..98` and `x=103`; sand bridge approaches `x=97..98, y=58..67`.
+  **Bridge** tiles (code 10) at `x=99..102, y=62..63`; the main road crosses
+  here. South of the main road the river west bank widens into Reed Marsh
+  (`x=90..98, y=66..103`, mostly wetland with grass islands/water pools and a
+  boardwalk trail at `x=94`). East bank (`x >= 103`, 25 wide) is dominated by
+  East Great Woods (`x=104..127`, 24 wide × full height). `EAST_BANK_X0=103`,
+  `EAST_WOODS_X0=104`.
+- **East Great Woods**: forest base with large deep-forest cores:
+  `x=111..127, y=0..61`; `x=112..127, y=64..87`; `x=108..111, y=88..127`;
+  `x=112..127, y=106..127`; plus 12% forest→deep scatter. Overlays:
+  Hilltop Ridge (`x=115..127, y=4..22`, rock with forest/deep pockets),
+  East Meadow (`x=112..127, y=88..105`, meadow with grass patches). Trails:
+  main east-west trail `y=62..63, x=103..127` (continuation of bridge road),
+  north-south trail `x=120, y=0..61` and `x=120, y=64..105`, east-west
+  branches `y=40, x=104..120` and `y=80, x=104..120`. POIs: `woods` (120,34),
+  `great-woods` (112,40), `hilltop` (121,12), `east-meadow` (118,98),
+  `fishery` (104,80 with a 3×3 sand landing at `x=103..105, y=79..81`).
+- **North Great Woods**: `x=0..29, y=0..29`, forest with a broad deep-forest
+  elliptical core and crossing trails (`x=14, y=0..29` and `y=14, x=4..25`).
+  This replaces the old north-west homes, which moved into the north-center
+  district (home-01/02/03/04/05). West border woodland `x=0..2, y=30..63`
+  links it toward Old Oak Woods. A separate rock-free **trail-free border**
+  remains on the far west.
+- **North Meadow**: `x=30..95, y=0..7`, mostly meadow with light grass
+  patches; the center road `x=63..64` starts at `y=0` and bisects it; a trail
+  `y=5, x=36..62` leads to POI `north-meadow` (36,5).
+- **Wildflower Meadow**: `x=49..62, y=32..53` between the north-west
+  connector road (`x=47..48`) and center road (`x=63..64`), north of the
+  plaza; meadow with grass patches and a cross trail (`x=55, y=32..53`,
+  `y=46, x=49..62`); POI `wildflower-meadow` at (55,46).
+- **Old Oak Woods**: `x=0..27, y=64..93`, forest with deep-forest core and a
+  meadow glade (ellipse centered `(14,78)`, rx 5.6 / ry 4.4); trails
+  `x=14, y=64..93` and `y=78, x=4..23`; POI `old-oak` at (14,78).
+- **Pond Park & Lake**: `x=30..62, y=64..93`; enlarged lake centered
+  `POND_CENTER=(46,82)` with radii `rx=9.8, ry=6.8` (normalized d≤1 water,
+  d≤1.42 wetland rim → 203 water + 89 wetland), meadow/grass fill with
+  forest/deep corners (NW, NE, SW, SE) and trails `x=46, y=64..74` and
+  `y=74, x=32..60`; POI `pond` at (46,74) on the north-shore trail.
+- **South Meadow**: `x=66..89, y=74..93` (plus green buffer `x=66..89,
+  y=64..73` east of the plaza / south of the main road). Meadow with grass
+  scatter; clinic footprint `x=66..74, y=75..81` (door 70,81); bakery
+  `x=76..84, y=78..83` (door 80,83); forest strip `x=85..89, y=64..92`
+  (deep core x86..88, y66..90) buffering Reed Marsh, and woodland patch
+  `x=66..72, y=84..92` (deep x67..71, y86..91). The clinic relocated here
+  from Old Oak Woods.
+- **Reed Marsh**: `x=90..98, y=66..103`; wetland base with hash grass
+  islands, shallow pools and meadow patches; boardwalk trail `x=94, y=64..103`
+  crossing south toward the farm lane; POI `marsh` at (94,84). South road
+  stops at x=89 (causeway ends before marsh; wetland/trail provide passage).
+- **Orchard**: `x=66..89, y=96..103`; code 15 orchard with trail aisles
+  `x=76, y=96..103` and `y=100, x=66..89`; POI `orchard` at (80,101).
+- **Farmlands / Pasture**: `FARM_RECT x=10..44, y=106..121` (560 farmland);
+  `PASTURE_RECT x=50..92, y=106..121` (688 pasture). Farmhouse `x=10..17,
+  y=98..102`, barn `x=30..39, y=98..102`, stable `x=52..60, y=98..102`;
+  `YARD_RECT x=18..29, y=96..103` (west road x28..29 crosses its east edge;
+  `yardTiles` excludes road). West meadow fringe `x=0..9, y=106..121` with
+  forest/deep border `x=0..2`; central grass strip `x=45..49, y=106..121`
+  carries the 2-wide trail `x=47..48, y=106..127` into South Grove; river
+  buffer `x=93..98, y=106..121` is wetland/grass.
+- **South Grove**: forest belt `x=0..95, y=122..127` below the farm lane;
+  deep-forest blocks `x=8..43, y=123..127` and `x=52..88, y=123..127`;
+  occasional meadow/forest hash swaps; central trail `x=47..48`; POI
+  `south-grove` at (48,124). Riverbank wetland `x=96..98` continues below.
+- **Roads**: north `y=30..31, x=8..95`; main `y=62..63, x=8..98` plus bridge
+  `x=99..102` and East Great Woods trail `x=103..127`; south `y=94..95,
+  x=14..89`; farm lane `y=104..105, x=8..98`; west vertical `x=28..29,
+  y=30..105`; center vertical `x=63..64, y=0..105`; east vertical `x=94..95,
+  y=30..62`; north-west connector `x=47..48, y=8..62`. **Plaza** `x=56..72,
+  y=54..73` (code 3) overrides roads inside it. **Spawn**: `TOWN_SPAWN =
+  { x: 64, y: 64 }` on the plaza.
+- **Homes & civic buildings**: 18 homes + 15 public buildings = 33. The north
+  district now hosts home-01..13 and town-hall/school/library; home-14..18
+  remain around the west-central tavern; clinic moved to South Meadow.
+- **POIs (18)**: existing IDs `plaza`, `well`, `pond`, `riverbank`,
+  `farm-field`, `pasture`, `farmyard`, `orchard`, `woods`, `east-meadow`,
+  `north-meadow`, `south-grove`, `fishery` are all preserved (some moved);
+  new IDs `great-woods`, `old-oak`, `marsh`, `wildflower-meadow`, `hilltop`.
+  `RESIDENT_LEISURE_PLACE_POOL` has 15 options, including the new POIs
+  `great-woods`, `old-oak`, `marsh`, `wildflower-meadow` and `hilltop`.
 
 ### Buildings (33)
 
@@ -170,11 +303,11 @@ the door tile and `indoor` becomes `true` while "inside" a building.
 
 | Id | Type | Name | Footprint (x,y,w,h) | Door |
 |---|---|---|---|---|
-| `home-01` | home | Cedar Cottage | 6,8,6,5 | 8,12 |
-| `home-02` | home | Willow House | 14,8,6,5 | 16,12 |
-| `home-03` | home | Maple Lodge | 6,17,6,5 | 8,21 |
-| `home-04` | home | Oak End | 14,17,6,5 | 16,21 |
-| `home-05` | home | Harbor View | 6,24,8,4 | 10,27 |
+| `home-01` | home | Cedar Cottage | 49,14,6,5 | 51,18 |
+| `home-02` | home | Willow House | 56,14,6,5 | 58,18 |
+| `home-03` | home | Maple Lodge | 76,16,6,5 | 78,20 |
+| `home-04` | home | Oak End | 76,22,6,5 | 78,26 |
+| `home-05` | home | Harbor View | 49,25,6,5 | 51,29 |
 | `home-06` | home | Rosewood | 32,8,6,5 | 35,12 |
 | `home-07` | home | Fern Bank | 40,8,6,5 | 43,12 |
 | `home-08` | home | Sunrise Cottage | 50,8,6,5 | 53,12 |
@@ -199,37 +332,43 @@ the door tile and `indoor` becomes `true` while "inside" a building.
 | `market` | market | Market Hall | 76,36,11,8 | 81,43 |
 | `shop` | shop | General Store | 80,46,10,7 | 85,52 |
 | `bakery` | bakery | Bakery | 76,78,9,6 | 80,83 |
-| `clinic` | clinic | Clinic | 8,72,9,7 | 12,78 |
+| `clinic` | clinic | Clinic | 66,75,9,7 | 70,81 |
 | `farmhouse` | farmhouse | Farmhouse | 10,98,8,5 | 14,102 |
 | `barn` | barn | Barn | 30,98,10,5 | 35,102 |
 | `stable` | stable | Stable | 52,98,9,5 | 56,102 |
 
-### POIs (13)
+### POIs (18)
 
 | Id | Type | Name | Tile |
 |---|---|---|---|
 | `plaza` | plaza | Town Plaza | 66,58 |
 | `well` | well | Town Well | 59,60 |
 | `pond` | pond | Town Pond | 46,74 |
-| `riverbank` | riverbank | Riverbank | 102,72 |
+| `riverbank` | riverbank | Riverbank | 97,72 |
 | `farm-field` | farm_field | Farm Fields | 27,115 |
 | `pasture` | pasture | Pasture | 70,115 |
 | `farmyard` | yard | Farmyard | 24,101 |
 | `orchard` | orchard | Orchard | 80,101 |
 | `woods` | woods | East Woods | 120,34 |
-| `east-meadow` | meadow | East Meadow | 120,98 |
+| `east-meadow` | meadow | East Meadow | 118,98 |
 | `north-meadow` | meadow | North Meadow | 36,5 |
-| `south-grove` | grove | South Grove | 98,115 |
-| `fishery` | fishery | Riverside Fishery | 110,80 |
+| `south-grove` | grove | South Grove | 48,124 |
+| `fishery` | fishery | Riverside Fishery | 104,80 |
+| `great-woods` | woods | Great Woods | 112,40 |
+| `old-oak` | landmark | The Old Oak | 14,78 |
+| `marsh` | wetland | Reed Marsh | 94,84 |
+| `wildflower-meadow` | meadow | Wildflower Meadow | 55,46 |
+| `hilltop` | rock | Hilltop Rocks | 121,12 |
 
-Place IDs (buildings + POIs) are static and seed-independent
-(`TOWN_PLACE_IDS`, 46 places). All place tile targets are reachable from the
-plaza spawn (tested). Core IDs used by roles/preferences (`farm-field`,
-`riverbank`, `plaza`, `pond`, `orchard`, `well`, `woods`, `tavern`, `library`,
-`market`, `shop`, `bakery`, `clinic`, `school`, `guard-post`, `carpentry`,
-`smithy`, `town-hall`, `tailor`, `stable`, `home-01..18`, …) are unchanged;
-`north-meadow`, `south-grove` and `fishery` are additional leisure/favorite
-places.
+Place IDs (buildings + POIs) are static and seed-independent (`TOWN_PLACE_IDS`,
+**51 places**). All 51 place tile targets are reachable from the plaza spawn
+(tested via A*); all 33 home/workplace IDs used by roles still exist
+(`workplaceId` unchanged; doctor still walks to `clinic` at its new South
+Meadow location). POI clearings are small and explicit: 3×3 sand at
+`riverbank` (x96..98,y71..73), 3×3 sand at `fishery` (x103..105,y79..81),
+and the `hilltop` tile is rock; other natural POIs sit on trail/meadow/orchard
+tiles. `north-meadow`, `great-woods`, `old-oak`, `marsh`,
+`wildflower-meadow` and `hilltop` are valid resident leisure favorites.
 
 ### Pathfinding (`pathfinding.ts`)
 
@@ -246,34 +385,48 @@ places.
   already there), `null` when unreachable/blocked.
 - Paths are transient (`ResidentMotion`/`AnimalMotion`, `persist:false`):
   after a snapshot restore each agent recomputes its path from its current tile
-  and goal. A* prefers roads/plaza/bridge due to their lower cost.
+  and goal. A* prefers roads/plaza/bridge/trail due to lower costs; deep
+  forest/wetland/rock are slower but walkable, so woods/ridge/marsh are
+  traversable while trails stay preferred shortcuts.
 - **Travel tuning for 128×128**: `RESIDENT_STEP = 0.95` tiles/tick (≈1.58
-  tiles per game minute at 20 tps; up from 0.6 on the 80×80 map) and the
-  dynamic commute lead is `tileDistance * 0.8 + 8` game minutes (committed
-  `work`/`school`/`lunch` goals stay active until shift end). This keeps
-  commute times and the daily loop/social/meal windows equivalent to the
-  previous 80×80 balance; resident animals keep their own per-species speeds.
+  tiles per game minute at 20 tps) and the dynamic commute lead is
+  `tileDistance * 0.8 + 8` game minutes (committed `work`/`school`/`lunch`
+  goals stay active until shift end). This keeps commute times and the daily
+  loop/social/meal windows equivalent to the previous balance; resident
+  animals keep their own per-species speeds.
 
 ### `map` event payload
 
 Sent on every join via `ctx.emitTo(sessionId, "map", buildTownMapPayload(map))`
-(fresh copy per call; ~42.1 KB for the default 128×128 map; the first `state`
-frame including map+content events and all entities is ~187 KB):
+(fresh copy per call; **~51.7 KB** / 51,725 JSON bytes for the default
+128×128 map; the first `state` frame including map+content events and all
+entities is **~199 KB**; join map+content event payloads total ~82.7 KB):
 
 ```jsonc
 {
   "game": "town", "space": "default", "width": 128, "height": 128, "seed": 7377360,
-  "tiles": [ /* 16384 row-major tile codes */ ],
-  "biomes": { "0": "water", "1": "grass", ... },
-  "legend": { "2": { "name": "road", "walkable": true, "cost": 0.6 }, ... },
+  "tiles": [ /* 16384 row-major tile codes 0..16 */ ],
+  "biomes": { "0": "water", "1": "grass", "4": "forest", "11": "deep_forest",
+              "12": "meadow", "13": "wetland", "14": "rock", "15": "orchard", "16": "trail", ... },
+  "legend": {
+    "2": { "name": "road", "label": "Road", "zh": "道路", "walkable": true, "cost": 0.6 },
+    "11": { "name": "deep_forest", "label": "Deep Forest", "zh": "深林", "walkable": true, "cost": 1.8 },
+    "16": { "name": "trail", "label": "Trail", "zh": "林间小径", "walkable": true, "cost": 0.75 }, ...
+  },
   "buildings": [{ "id": "home-01", "type": "home", "name": "Cedar Cottage",
-                  "x": 6, "y": 8, "w": 6, "h": 5, "door": { "x": 8, "y": 12 } }, ...],
+                  "x": 49, "y": 14, "w": 6, "h": 5, "door": { "x": 51, "y": 18 } }, ...],
   "pois": [{ "id": "plaza", "type": "plaza", "name": "Town Plaza", "x": 66, "y": 58 }, ...],
   "places": [{ "id": "home-01", "kind": "building", "type": "home",
-               "name": "Cedar Cottage", "tileX": 8, "tileY": 12 }, ...],
+               "name": "Cedar Cottage", "tileX": 51, "tileY": 18 }, ...],
   "spawn": { "x": 64, "y": 64 },
-  "river": { "x0": 104, "x1": 109 },
-  "bridge": { "x0": 104, "x1": 109, "y0": 62, "y1": 63 }
+  "regions": [
+    { "id": "east-great-woods", "name": "East Great Woods", "zh": "东大林", "type": "woods",
+      "x0": 104, "y0": 0, "x1": 127, "y1": 127 },
+    { "id": "reed-marsh", "name": "Reed Marsh", "zh": "芦苇湿地", "type": "wetland",
+      "x0": 90, "y0": 66, "x1": 98, "y1": 103 }, ...
+  ],
+  "river": { "x0": 99, "x1": 102 },
+  "bridge": { "x0": 99, "x1": 102, "y0": 62, "y1": 63 }
 }
 ```
 
@@ -282,13 +435,16 @@ join) includes `roles` (17), `residents` (directory with each resident's
 preferences: `favoriteSocialPlace`, `favoriteLeisurePlace`, `favoriteMealVenue`,
 `favoriteWeather`, `trait`, `friends`, `emotionalSensitivity`), `residentTraits`,
 `mealVenues`, `residentSocialPlaces`, `residentLeisurePlaces`, `emotionKeys`
-(`fear`, `joy`, `anger`, `sadness`, `disgust`), `activities` (13), `goals`,
-`aiActions` (9), `animalSpecies` (11, each with `preferenceBiomes`,
-`preferenceRests`, `activityCycles`, `sociabilityRange`, `prey`,
-`nocturnalHunter`), `animalBehaviors`, `animalPreferenceBiomes`,
-`animalPreferenceRests`, `animalActivityCycles`, `weatherKinds`, `phases`,
-`places` (46), `counts`, `ticksPerDay` and the `commands` catalog. It is ~28.9 KB
-for 50 residents + 13 POIs.
+(`fear`, `joy`, `anger`, `sadness`, `disgust`), `biomeLabels` (Chinese/English
+labels for every tile/biome code 0..16, e.g. `"11": { name: "deep_forest",
+label: "Deep Forest", zh: "深林" }`), `activities` (13), `goals`, `aiActions`
+(9), `animalSpecies` (11, each with `preferenceBiomes`, `preferenceRests`,
+`activityCycles`, `sociabilityRange`, `prey`, `nocturnalHunter`),
+`animalBehaviors`, `animalPreferenceBiomes` (13 incl. `deep_forest`,
+`meadow`, `wetland`, `rock`, `orchard`), `animalPreferenceRests`,
+`animalActivityCycles`, `weatherKinds`, `phases`, `places` (51), `counts`,
+`ticksPerDay` and the `commands` catalog. It is **~30.6 KB** (30,581 bytes) for
+50 residents + 18 POIs.
 
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
@@ -411,7 +567,7 @@ company, crowding and predators, and in turn act as decision criteria.
 | Field | Type / range | Meaning & behavioral use |
 |---|---|---|
 | `favoriteSocialPlace` | place id in `RESIDENT_SOCIAL_PLACE_POOL` (`plaza`, `tavern`, `pond`, `orchard`, `library`, `home`, `market`) | ×2.6 weight for planned/urgent social place choice; `"home"` alias maps to the resident's home building |
-| `favoriteLeisurePlace` | place id in `RESIDENT_LEISURE_PLACE_POOL` (adds `fishery`, `north-meadow`, `south-grove`) | ×2.6 weight for leisure place choice |
+| `favoriteLeisurePlace` | place id in `RESIDENT_LEISURE_PLACE_POOL` (15 options: `plaza`, `pond`, `orchard`, `library`, `home`, `tavern`, `market`, `fishery`, `north-meadow`, `south-grove`, `great-woods`, `old-oak`, `marsh`, `wildflower-meadow`, `hilltop`) | ×2.6 weight for leisure place choice |
 | `favoriteMealVenue` | `"home" \| "tavern" \| "bakery"` | biases dinner/generic-lunch venue (`chooseDinnerVenue`/`chooseGenericLunchVenue`); eating at the favorite venue gives +4 social and a +6 joy nudge |
 | `favoriteWeather` | `clear \| overcast \| rain \| storm` | matching current weather raises joy; disliking rain/storm raises sadness/fear outdoors; boosts matching-weather place weight |
 | `trait` | `socialite \| homebody \| outdoorsy \| diligent` | socialite: social plan saturation 96, +25% social place weight, extra friend joy; homebody: home weight ×3.0, extra home joy; outdoorsy: outdoor place weight ×1.6 and clear/overcast joy; diligent: library/home weight ×1.35, errand chance 0.45 instead of 1/3 |
@@ -422,19 +578,41 @@ company, crowding and predators, and in turn act as decision criteria.
 
 | Field | Type / range | Meaning & behavioral use |
 |---|---|---|
-| `favoriteBiome` | species-compatible set in `SPECIES_PREFERENCE_BIOMES` (`forest`, `grass`, `meadow`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `plaza`, `sand`) | +34 destination score on matching tiles (major factor alongside home/current distance, weather, buddies, emotions); preferred rest/grazing/pecking; restocking prefers matching tiles |
-| `favoriteRest` | species-compatible set in `SPECIES_PREFERENCE_RESTS` | +9 destination score, rest-spot emphasis at inactive cycle / sadness comfort |
+| `favoriteBiome` | species-compatible set in `SPECIES_PREFERENCE_BIOMES` (`forest`, `deep_forest`, `grass`, `meadow`, `wetland`, `rock`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `plaza`, `sand`) | +34 destination score on matching tiles (major factor alongside home/current distance, weather, buddies, emotions); preferred rest/grazing/pecking; wildlife spawns/restocks prefer matching tiles |
+| `favoriteRest` | species-compatible set in `SPECIES_PREFERENCE_RESTS` (rest options include `deep_forest`, `forest`, `grass`, `meadow`, `wetland`, `rock`, `farmland`, `orchard`, `pasture`, `yard`, `home`, `sand`) | +9 destination score, rest-spot emphasis at inactive cycle / sadness comfort; restocking uses it as secondary match |
 | `favoritePrey` | one of `SPECIES_DEFS[species].prey` for fox (`rabbit`/`chicken`) and wolf (`deer`/`rabbit`); `null` otherwise | prey selection distance multiplier 0.58 (0.42 when angry ≥ 60, 0.95 when joyful ≥ 60 and already on favorite prey) |
 | `sociability` | 0..100 (species range in `SPECIES_SOCIABILITY_RANGE`) | ≥ 50: attraction to same-buddy-group companions (up to +26 shared between candidate scoring when a buddy is near; extra under joy/sadness); < 50: prefers solitude away from same-species crowding; also affects sadness from buddy separation and crowding tolerance |
 | `buddyGroup` | `${species}-0..2` | companion group key used for buddy attraction / herd cohesion |
 | `favoriteWeather` | `clear \| overcast \| rain \| storm` | matching weather raises joy; bad weather disliked → fear/sadness/disgust, extra rest/cover seeking; liked storm/rain avoids those penalties |
 | `activityCycle` | `diurnal \| crepuscular \| nocturnal` (species tendencies) | active-cycle flag lowers rest chance (and drives explore range +2 when fear < 25); inactive cycle raises rest chance (+30) and makes resting sleep for cats/birds/dogs; cycle determines which animals are active at night/day |
 
-Compatible biome sets: deer/wolf `forest, meadow/grass`; rabbit
-`grass, meadow, farmland, forest`; fox `forest, orchard, farmland, grass`;
-bird `forest, grass, meadow, orchard`; dog `home, grass, plaza, yard`; cat
-`home, grass, sand, forest, orchard`; cow/sheep/horse `pasture`; chicken
-`yard, grass, farmland`.
+Biome matching is exact for the new tile codes: `deep_forest` matches code 11,
+`meadow` matches code 12, `wetland` matches code 13, `rock` matches code 14,
+`orchard` matches code 15; `forest` matches code 4 (not deep forest), `grass`
+matches code 1, `farmland` 5, `pasture` 6, `plaza` 3, `sand` 9, `home` door 8;
+`yard` matches walkable non-water tiles inside `YARD_RECT`. `trail` is not a
+biome preference (fast travel tile with cover 0). `animalCoverScore` for
+destination scoring: deep forest 1.0, forest 0.9, door 1.0, yard 0.85, orchard
+0.7, pasture edge 0.65 / interior 0.3, wetland 0.6, rock 0.3, favorite-rest
+fallback 0.5, grass/trail 0.
+
+Compatible biome sets (`SPECIES_PREFERENCE_BIOMES`; rest sets are the same
+minus `grass`/some options per species in `SPECIES_PREFERENCE_RESTS`):
+deer `deep_forest, forest, meadow, grass`; wolf `deep_forest, forest, meadow`;
+fox `orchard, wetland, forest, deep_forest, meadow`; rabbit `meadow, grass,
+farmland, forest, orchard`; bird `meadow, wetland, forest, deep_forest,
+orchard, grass`; dog `home, grass, plaza, yard, meadow`; cat `home, grass,
+sand, forest, orchard, meadow, rock`; cow/sheep/horse `pasture`; chicken
+`yard, grass, farmland, meadow, orchard`. Every species therefore has access
+to at least one of the new deep forest / meadow / wetland / rock / orchard
+biomes except the pasture-only grazers (whose spatial variety comes from
+pasture tiles, buddy groups, weather and cycle).
+
+`buildAnimalPreferences` derives favorite biome/rest/prey/sociability/
+buddyGroup/weather/cycle/sensitivity deterministically from
+`hash32(seed, variant, speciesCode, salt)`; variants used by spawn planning
+are species-local indices `0..count-1`, restock uses `hash32(seed, day, k,
+0x9a1)` so each restocked animal has fresh deterministic preferences.
 
 #### `Emotions` (replicated, persisted; shared by residents and all animals)
 
@@ -525,7 +703,8 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
     candidates and boosts cover.
   - On a successful catch the predator gets joy +12, anger −8, fear −5.
   - Bad weather disliked by the animal raises rest chance and biases candidate
-    scoring toward cover (forest/door/yard, pasture edge for grazers).
+    scoring toward cover (deep forest/forest/orchard/wetland/door/yard,
+    pasture edge for grazers).
 
 ### Behavior tree (`behavior-tree.ts`)
 
@@ -679,13 +858,41 @@ by largest remainder with stable species-order tie-break
 
 (Speeds are tiles/tick.)
 
-- **Habitats / zones (128×128)**: deer and wolves spawn in east-bank woods
-  (`x >= 113`); rabbits and birds in grass/forest tiles; foxes in
-  `foxHabitatTiles` (south fringe `y96..105`, orchard, west edge); dogs at an
-  owner's home door (owner chosen from non-child residents, stride 7); cats at
-  home doors (round-robin homes); cows and sheep on pasture tiles; chickens on
-  the farmyard yard tiles (`YARD_RECT`: `x18..29, y96..103` around `(24,101)`);
-  horses on pasture tiles near the stable.
+- **Habitats / zones (128×128)**: `TownZones` exposes `grassTiles`,
+  `forestTiles`, `deepForestTiles`, `meadowTiles`, `wetlandTiles`, `rockTiles`,
+  `orchardTiles`, `trailTiles`, `eastWoodsTiles` (walkable forest/deep
+  forest/meadow/grass in East Great Woods x≥104), `grassForestTiles` (natural
+  grass/forest/deep/meadow/wetland/orchard), `foxHabitatTiles` (natural tiles
+  in North/East Great Woods, Old Oak Woods, South Grove, orchard, Reed Marsh,
+  south fringe y96..105 and river buffer x93..98), `northMeadowTiles`,
+  `southGroveTiles`, `yardTiles` (walkable non-road tiles in `YARD_RECT`),
+  `pastureTiles`, `farmTiles`, `eastBankTiles` (x≥103), `walkableTiles`.
+  Wild species spawn via preference-aware deterministic pools; each wild
+  animal's spawn tile matches its favorite biome whenever that biome exists in
+  the pool:
+  - **deer, wolf**: East Great Woods natural pool (`eastWoodsTiles`: deep
+    forest/forest/meadow/grass); homeId `woods`.
+  - **rabbit**: meadow + grass + forest + orchard + farmland pool; homeId
+    `meadow`.
+  - **fox**: `foxHabitatTiles` (orchard/wetland/forest/deep forest/meadow/grass
+    in woodlands, orchard, marsh, south fringe & river buffer); homeId
+    `orchard`.
+  - **bird**: meadow + wetland + forest + deep forest + orchard + grass pool;
+    homeId `meadow`.
+  - **dog**: owner's home door (owner chosen from non-child residents, stride
+    7); **cat**: home doors round-robin; **cow/sheep**: `pastureTiles`;
+    **chicken**: yard tiles in `YARD_RECT` `x18..29,y96..103` around
+    `(24,101)` (road tiles excluded); **horse**: pasture tiles near the stable
+    door.
+  - Default-seed wildlife distribution: 100 wild animals all spawn on their
+    favorite biome; spawn biomes cover deep_forest, forest, meadow, wetland,
+    orchard, grassland and farmland (e.g. 22 deer across grass/meadow/forest/
+    deep forest; 34 rabbits incl. orchard/farmland/meadow/forest/grass; 10
+    foxes incl. wetland/orchard/deep forest/forest/meadow; 6 wolves on deep
+    forest/forest/meadow; 28 birds incl. deep forest/wetland/orchard/meadow).
+    Restocking uses 48 deterministic attempts to land on a tile matching
+    favoriteBiome (then favoriteRest, else first sampled) from the species
+    pool.
 - **Preferences & emotions in the loop**: every animal has
   `AnimalPreferences` and `Emotions` (see above). Each tick appraises emotions
   from nearby predators/humans, weather, cover, favorite biome/rest, buddies,
@@ -735,12 +942,17 @@ by largest remainder with stable species-order tie-break
   (`buildAnimalPreferences(seed, species, hash(seed, day, k))`) at preference-
   matching habitat tiles / home doors, capped at the base count; emit one
   `restock` town-event and refresh `TownStats` counts.
+  Restock pools: deer/wolf `eastWoodsTiles`; fox `foxHabitatTiles`; rabbit
+  `grassForestTiles + farmTiles`; bird `grassForestTiles`; cow/sheep/horse
+  `pastureTiles`; chicken `yardTiles`; dog/cat home doors. `pickFromPool`
+  samples up to 48 deterministic positions to match `favoriteBiome` (then
+  `favoriteRest`, else the first sample).
   `TownRuntime.lastRestockDay` is initialized to the current day on a
   restore/offline jump, so no restock burst happens immediately after restoring
   a snapshot.
 - **Population outcome (default seed, 128×128, 50 residents + 160 animals)**:
-  day 1 has ~4 hunts; over 5 days 22 hunts with daily restock: final
-  wildlife 97 / domestic 60 (total 157); species never exceed base and do not
+  day 1 has ~4 hunts; over 5 days ~20 hunts with daily restock: final
+  wildlife ~97 / domestic 60 (total ~157); species never exceed base and do not
   vanish in normal play (tested over two days/ten-day lab runs).
 
 ## Components (`games/town/components.ts`)
@@ -952,9 +1164,9 @@ simulation tick) and POSTs JSON to `${baseUrl}/chat/completions`:
     "friends": ["r07", "r14"], "emotionalSensitivity": 1.02
   },
   "emotions": { "fear": 8, "joy": 67, "anger": 18, "sadness": 9, "disgust": 12, "dominant": "joy" },
-  "position": { "x": 12, "y": 30 },
+  "position": { "x": 49, "y": 34 },
   "nearbyResidents": [{ "id": "r07", "name": "Wren Dunmore", "activity": "commuting" }],
-  "validPlaces": ["bakery", "barn", "carpentry", "...all 46 place ids..."]
+  "validPlaces": ["bakery", "barn", "carpentry", "...all 51 place ids..."]
 }
 ```
 
@@ -1084,7 +1296,7 @@ still pause actions; after they finish the directive continues until expiry.
   Resident needs/emotions/positions and animal emotions/positions pause while
   offline; no hunts or meals occur offline. A capped jump of days is
   O(residents+animals), no loops.
-- Snapshot size for the default 128×128 world is ~113-115 KB (~36 KB for 50
+- Snapshot size for the default 128×128 world is ~114-115 KB (~36 KB for 50
   residents with 0 animals; ~150 KB for 100 residents + animals; ~142 KB for
   200 residents only) because preferences and emotions are persisted for every
   creature. `validateSnapshot`/fail-fast persistence rules are unchanged kernel
@@ -1092,26 +1304,28 @@ still pause actions; after they finish the directive continues until expiry.
 
 ## Performance reference
 
-Measured in this repo on Node 22, 20 tps, single process, 128×128 map
-(see `tests/town/perf.test.ts` for non-flaky ceilings; `--json` lab timing
-excludes snapshots/sampling, the standalone bench measures a server with one
-connected `viewRadius=192` client and snapshot serialization after the loop):
+Measured on Node 22, 20 tps, single process, 128×128 rich-region map (see
+`tests/town/perf.test.ts` for non-flaky ceilings; `--json` lab timing excludes
+snapshots/sampling, the standalone bench measures a server with one connected
+`viewRadius=192` client and snapshot serialization after the loop):
 
 | Scenario | Ticks | Lab ms/tick | Connected bench ms/tick | Entities | Snapshot bytes |
 |---|---|---|---|---|---|
-| default 50 residents + 100 wild + 60 domestic, 1000 ticks | 1000 | — | ~1.30 | 208 | ~112.9 KB |
-| default 50 residents + 160 animals (full day) | 2400 | ~0.80 (1-day lab) | ~1.00 | 211 | ~114.3 KB |
-| default 50 residents + 160 animals (5-day lab) | 12000 | ~0.62 | — | 209 | ~113.4 KB |
-| 50 residents only | 2400 | — | ~0.40 | 52 | ~35.7 KB |
-| 200 residents (max) | 60 | — | ~0.91 | 202 | ~141.7 KB |
+| default 50 residents + 100 wild + 60 domestic, 1000 ticks | 1000 | — | ~1.31 | 209 | ~113.6 KB |
+| default 50 residents + 160 animals (full day) | 2400 | ~0.79 (1-day lab) | ~1.01 | 212 | ~115.1 KB |
+| default 50 residents + 160 animals (3-day lab) | 7200 | ~0.67 | — | 210 | ~114.2 KB |
+| default 50 residents + 160 animals (5-day lab) | 12000 | ~0.62 | — | 210 | ~114.1 KB |
+| 50 residents only | 2400 | — | ~0.39 | 52 | ~35.7 KB |
+| 100 residents + 100 wild + 60 domestic (3-day lab) | 7200 | ~0.95 | — | 262 | ~150.4 KB |
+| 200 residents (max) | 60 | — | ~0.99 | 202 | ~141.9 KB |
 
 First full `state` message for a joining client with `viewRadius 192`
-(including the attached `map` + `content` events): ~187 KB for the default
-world (map payload ~42.1 KB, content payload ~28.9 KB, entities including
-preferences/emotions the rest; 200 residents ~263 KB). Town tests
-(`tests/town/`): 9 files, 61 tests (~4-5 s; with `tests/town-sim.test.ts`:
-10 files, 68 tests). All bounds are deliberately generous; measured numbers
-vary by machine/load.
+(including the attached `map` + `content` events): **~199 KB** for the default
+world (map payload ~51.7 KB / 51,725 JSON bytes with regions + Chinese labels;
+content payload ~30.6 KB / 30,581 bytes; remaining entities/preferences/emotions;
+200 residents ~275 KB). Town tests (`tests/town/`): **9 files, 63 tests**
+(~4-5 s; with `tests/town-sim.test.ts`: **10 files, 70 tests**). All bounds are
+deliberately generous; measured numbers vary by machine/load.
 
 ## Client contract (for the future town web dashboard)
 
@@ -1121,8 +1335,36 @@ containing `map` and `content` (keep those payloads; later joins/reconnects
 receive them again). Recommended rendering/state use:
 
 - **Map**: draw `width × height` grid from `tiles` using `legend[code]`
-  (walkable/cost/name) and `biomes`; draw `buildings` rectangles (`x,y,w,h`)
-  with a door marker at `door`; label `pois`/`places`.
+  (`name`, English `label`, Chinese `zh`, `walkable`, `cost`) and `biomes`
+  (code→name); draw `buildings` rectangles (`x,y,w,h`) with a door marker at
+  `door`; label `pois`/`places` (51 places in 128×128). New tile codes are
+  **11 `deep_forest` (Deep Forest / 深林, cost 1.8, cover 1.0)**, **12 `meadow`
+  (Meadow / 草甸, 0.95)**, **13 `wetland` (Wetland / 湿地, 1.75, cover 0.6)**,
+  **14 `rock` (Rock / 岩地, 1.8, cover 0.3)**, **15 `orchard` (Orchard / 果园,
+  1.0, cover 0.7)** and **16 `trail` (Trail / 林间小径, 0.75)**; all six are
+  walkable, so renderers must not hard-code walkability as only codes 1–6/8–10.
+- **Regions**: `map.regions` is an array of 17
+  `{ id, name, zh, type, x0, y0, x1, y1 }` objects (inclusive tile bounds) for
+  labels/overlays/tooltips: `north-great-woods`, `north-meadow`,
+  `wildflower-meadow`, `town-center`, `east-great-woods`, `rocky-ridge`,
+  `east-meadow`, `old-oak-woods`, `pond-park`, `south-meadow`, `reed-marsh`,
+  `orchard`, `farmyard`, `farmlands`, `pasture`, `south-grove`, `river-valley`.
+  `type` is one of `woods|meadow|rock|town|park|wetland|orchard|yard|farmland|
+  pasture|grove|river`. Regions may overlap for nested sub-areas (e.g.
+  `rocky-ridge`/`east-meadow` inside `east-great-woods`; draw boundary/label
+  with smaller overlays prioritized). `content.biomeLabels` carries
+  `{ name, label, zh }` per code 0..16 (same labels as `map.legend`).
+- **Legacy server/client fallback**: a client should read `legend`/`biomes`
+  dynamically and treat any unknown code as non-blocking fallback (e.g. grass
+  color, walkable only if `legend[code]?.walkable === true`). When connected to
+  an older server (only codes 0..10, 43 places, 13 POIs, no `regions`):
+  `legend[code].label`/`zh` may be absent → fall back to `name`/code; missing
+  `regions` → hide region overlay/labels; `content.biomeLabels` may be absent →
+  derive labels from `map.biomes`. Older clients receiving new codes 11..16
+  should map via `legend[code].name` or render a neutral walkable terrain color
+  instead of crashing (the TCP/WS JSON payload itself is backward-compatible).
+  Do not assume 80×80 or 128×128 bounds, old POI coordinates, or 43/46 places;
+  derive all geometry from the payload.
 - **Entities** (`state.upsert` / `state.remove` deltas, rebuild on `full`):
   - `kind === "world"` (no `transform`): `TownClock {day, minuteOfDay, phase,
     weekday}`, `TownWeather {kind}`, `TownStats {residents, wildlife, domestic,
@@ -1155,19 +1397,25 @@ receive them again). Recommended rendering/state use:
   Optional `requestId` gives a `commandResult`.
 - Whole town visibility: join with viewRadius 192 (server default) or larger;
   AOI still works if the operator lowers `VIEW_RADIUS`.
-- Map dimensions are 128×128 (`spawn {x:64,y:64}`), with 33 buildings and 13
-  POIs; a dashboard must not assume the old 80×80 coordinates or 43 places.
+- Map dimensions are 128×128 (`spawn {x:64,y:64}`), with 33 buildings, **18
+  POIs**, 51 places and 17 named regions; a dashboard must not assume the old
+  80×80 coordinates, old POI coordinates or 13 POIs / 43/46 places.
 
 ## Tests (`tests/town/`)
 
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
   conditions/actions/inverter/succeeder, cooldown arming/reset, reactive
   priority preemption.
-- `map.test.ts` — 128×128 determinism, tile coverage, river/bridge/pond, 33
-  non-overlapping buildings with doors, 13 POIs / all 46 place doors reachable,
-  pathfinding around water/buildings, road preference & bridge crossing, map
-  payload, default view radius coverage, env parsing/validation, resident/
-  animal planning, household/role/species counts, allocation helper.
+- `map.test.ts` — 128×128 determinism, all 17 tile codes/behaviors, rich-region
+  assertions (forest+deep ≥25% / deep ≥12% of map, combined ~31%, largest
+  contiguous deep ≥400 / forest ≥200, meadows/wetland/rock/orchard/trails
+  counts, per-region terrain character, bounds/ids), river/bridge/lake,
+  33 non-overlapping buildings with doors, 18 POIs / all 51 place doors
+  reachable from spawn via A*, pathfinding around water/buildings, road/trail
+  preference & bridge crossing, map payload legend labels/zh/regions, default
+  view radius coverage, env parsing/validation, resident/animal planning,
+  wildlife spawning on favorite biomes, household/role/species counts,
+  allocation helper.
 - `residents.test.ts` — full simulated day with 50 residents (sleep → commute →
   work/school → lunch → social/leisure → dinner → sleep), needs recovery,
   weather shelter response, lunch/meal/social/work presence, bounded events,
@@ -1195,15 +1443,18 @@ receive them again). Recommended rendering/state use:
   tavern/library, students at library, children at home), activity coverage,
   multi-day determinism.
 - `preferences-emotions.test.ts` — preference planning validity/variety/
-  determinism for residents and all 11 animal species; place-weight, meal venue
-  and generic lunch choice; resident emotion appraisal (needs, weather,
-  favorites, friends, crowding, predators, sensitivity, resting/washing);
-  live-tree overrides for fear (home calm), disgust (wash), anger (avoid
-  social/crowd), sadness (comfort); animal biome/rest matching, rest chance
-  and cycles, destination scoring (favorite biome/rest, buddies, weather cover,
-  fear, anger/disgust crowding), favorite-prey/anger weighting, animal emotion
-  appraisal, calm-vs-fearful rabbit flee-radius integration; replication,
-  snapshot save/restore, content payload and AI observation/prompt checks.
+  determinism for residents and all 11 animal species (incl. enriched biome/
+  rest sets for `deep_forest`/`meadow`/`wetland`/`rock`/`orchard`); place-weight,
+  meal venue and generic lunch choice; resident emotion appraisal (needs,
+  weather, favorites, friends, crowding, predators, sensitivity, resting/
+  washing); live-tree overrides for fear (home calm), disgust (wash), anger
+  (avoid social/crowd), sadness (comfort); new-biome tile matching and
+  preference-aware spawn distribution across deep forest/wetland/orchard/
+  meadow; destination scoring for all new biomes + forest/grass/rest/buddies/
+  weather cover/fear/crowding; favorite-prey/anger weighting, rest chance and
+  cycles, animal emotion appraisal, calm-vs-fearful rabbit flee-radius
+  integration; replication, snapshot save/restore, content payload
+  (`biomeLabels`, new biomes) and AI observation/prompt checks.
 
 ## Limitations & future work
 
@@ -1234,9 +1485,17 @@ receive them again). Recommended rendering/state use:
 - Offline evolution is coarse: clock/weather advance and expired directives are
   cleared, but needs/positions/animals pause (no population simulation while
   offline). Snapshot portability requires the same seed/count configuration.
-- Map layout is an authored 128×128 plan; only terrain scatter is seed-driven.
-  The 128×128 map increases the join map payload to ~42 KB and first full state
-  to ~187 KB (default 50 residents); no RLE is used (raw tile array).
+- Map layout is an authored 128×128 plan with named regions; only terrain
+  scatter/texture variation is seed-driven. The rich map increases the join map
+  payload to ~51.7 KB (raw 16,384-code array + legend labels/zh + 17-region
+  metadata) and first full state to ~199 KB (default 50 residents); no RLE is
+  used. Region metadata rectangles are coarse bounding boxes (not per-tile
+  masks) and can intentionally overlap for nested sub-regions; the Orchard/
+  Hilltop/East Meadow sub-areas sit inside or beside larger woods regions.
+- New biomes are implemented as tile codes + habitat/scoring/preference rules;
+  there are no separate 3D terrain layers, elevation model, or harvestable
+  resources in the sim (rock is walkable slow terrain with cover 0.3; trails
+  are fast travel tiles that are not biome preferences).
 - The headless town lab lives in `scripts/town-sim.ts` (see Headless
   simulation lab below); the town web dashboard is a separate follow-up lane;
   `createTownGame`, planners, map payloads, systems and AI service are exported
@@ -1362,7 +1621,7 @@ The first line is `meta` and every following line is `sample`:
   "config": { "residentCount": 50, "wildlifeCount": 100, "domesticCount": 60 },
   "tickRate": 20, "ticksPerDay": 2400, "sampleEveryTicks": 120,
   "recordedAt": 1760000000000, "days": 3,
-  "map": { /* exact join `map` payload (~42.1 KB for 128x128): tiles, buildings, pois, ... */ }
+  "map": { /* exact join `map` payload (~51.7 KB for 128x128): tiles, buildings, pois, regions, ... */ }
 }
 
 // sample
@@ -1400,9 +1659,10 @@ sample lines (e.g. 21 samples for 1 day at 120; 61 for 3 days). Each sample
 contains a compact resident array (id, name, role, activity, goal, brain,
 placeId, indoor, needs, emotions, x, y), `emotionsAvg` per sample and animal
 counts by species; 1-day default traces are larger than before because of the
-128×128 meta map and extra preference/emotion fields (still roughly a few
-hundred KB). `counts`, `animalCounts`, `needsAvg` and `emotionsAvg` are enough
-for aggregate analysis without reading the resident array.
+rich 128×128 meta map (~51.7 KB) and extra preference/emotion fields (still
+roughly a few hundred KB). `counts`, `animalCounts`, `needsAvg` and
+`emotionsAvg` are enough for aggregate analysis without reading the resident
+array.
 
 ### Determinism
 
@@ -1420,65 +1680,72 @@ cases.
 ### Measured benchmarks & default behavior
 
 Measured in this workspace (Node 22, 20 tps, single process, no sockets;
-timings vary by machine/load; `snapshotMs` ~1 ms), default seed 0x70a1d0 on
-the 128×128 map. Observer visitor is included in end entities/snapshot bytes
-and resident emotion averages:
+timings vary by machine/load; `snapshotMs` ~1 ms), default seed 0x70a1d0 on the
+rich 128×128 map. Observer visitor is included in end entities/snapshot bytes
+and resident emotion averages. Map composition: deep forest 3,131 (19.11%),
+forest 1,973 (12.04%) → combined 5,104 (31.15%); meadow 1,479 (9.03%),
+wetland 734 (4.48%), rock 183 (1.12%), orchard 161 (0.98%), trail 500 (3.05%),
+water 723 (4.41%), farmland 560 (3.42%), pasture 688 (4.20%).
 
 | Scenario | Ticks | ms/tick | Elapsed | Snapshot bytes | End entities | End animals (wild/domestic) | Events (hunts/meals/restock) |
 |---|---|---|---|---|---|---|---|
-| default 50 + 100 wild + 60 domestic, 1 day | 2400 | 0.796 | 1910 ms | 114,384 | 211 | 159 (99/60) | 4 / 31 / 1 |
-| default, 3 days | 7200 | 0.651 | 4688 ms | 112,923 | 208 | 156 (96/60) | 15 / 98 / 3 |
-| default, 5 days | 12000 | 0.618 | 7417 ms | 113,372 | 209 | 157 (97/60) | 22 / 174 / 5 |
-| 100 residents + 100 wild + 60 domestic, 3 days | 7200 | 0.935 | 6735 ms | 149,654 | 261 | 159 (99/60) | 12 / 116 / 3 |
+| default 50 + 100 wild + 60 domestic, 1 day | 2400 | 0.793 | 1904 ms | 115,154 | 212 | 160 (100/60) | 4 / 32 / 1 |
+| default, 3 days | 7200 | 0.669 | 4817 ms | 114,162 | 210 | 158 (98/60) | 13 / 105 / 3 |
+| default, 5 days | 12000 | 0.621 | 7453 ms | 114,127 | 210 | 158 (98/60) | 20 / 180 / 5 |
+| 100 residents + 100 wild + 60 domestic, 3 days | 7200 | 0.945 | 6804 ms | 150,425 | 262 | 160 (100/60) | 11 / 121 / 3 |
 
 Default 50/100/60, 5-day run observations (all invariants zero across 101
-observations; 10-day run also all-zero invariants, `ms/tick` ~0.609, snapshot
-~114.9 KB):
+observations; 10-day run also all-zero invariants across 201 observations,
+`ms/tick` ~0.617, snapshot ~114.7 KB):
 
 - Day 1 (Mon, `clear>rain>clear>rain>overcast>rain>clear`): activity histogram
-  over 21 observations (1050 resident-observations): sleeping 397, commuting
-  258, working 188, sheltering 61, leisure 51, eating 40, studying 34,
-  socializing 15, resting 3, washing 3. End of day: hunger 72.16 / thirst 41.34
-  / energy 46.14 / social 72.34 / hygiene 54.56. Observed avg hunger 80.26 /
-  thirst 57.32 / energy 68.67 / social 68.77 / hygiene 77.52. Observed
-  emotions avg fear 7.31 / joy 62.89 / anger 25.27 / sadness 7.19 /
-  disgust 17.48 (observed max fear 73, anger 81, joy 100, disgust 55 — the
+  over 21 observations (1050 resident-observations): sleeping 399, commuting
+  256, working 187, sheltering 59, leisure 48, eating 37, studying 35,
+  socializing 17, resting 6, drinking 3, washing 3. End of day: hunger 72.78 /
+  thirst 41.62 / energy 47.32 / social 74.04 / hygiene 53.32. Observed avg
+  hunger 80.29 / thirst 57.18 / energy 68.9 / social 68.69 / hygiene 77.13.
+  Observed emotions avg fear 7.0 / joy 63.18 / anger 24.31 / sadness 7.06 /
+  disgust 16.94 (observed max fear 69, anger 81, joy 100, disgust 55 — the
   fear/anger/disgust thresholds do fire for some residents).
-- Day 2 (Tue, `clear>storm>rain>clear>rain`): observed avg hunger 71.64 /
-  thirst 48.88 / energy 62.66 / social 69.57 / hygiene 67.95; end-of-day avg
-  social 75.06 / hygiene 51.62; observed emotions avg fear 7.67 / joy 67.71 /
-  anger 29.63 / sadness 6.63 / disgust 19.45; events include 8 hunts, 31 meals,
-  19 shelter, 61 social, 40 work.
-- Day 3 (Wed): observed avg hunger 70.0 / thirst 47.53 / energy 61.61 / social
-  72.17 / hygiene 69.05; end social 76.72 / hygiene 61.70; observed emotions
-  fear 7.95 / joy 66.79 / anger 32.55 / sadness 8.24 / disgust 21.13.
-- Day 4 / Day 5: observed social 72.10 / 76.56, end social 83.42 / 71.52;
-  observed hygiene 70.82 / 69.13, end hygiene 69.12 / 48.32; final avg hunger
-  68.76 / thirst 45.88 / energy 43.40 / social 71.52 / hygiene 48.32; final
-  emotions avg fear 6.98 / joy 64.56 / anger 18.86 / sadness 9.18 / disgust
-  13.98 (final min fear 0 / joy 49 / anger 7 / sadness 0 / disgust 7, max
-  fear 44 / joy 84 / anger 32 / sadness 28 / disgust 23). Cumulative 5-day
-  event totals: hunts 22, meals 174, restock 5, shelter 77, social 249,
-  work 228, weather 30, phase 20, day 5.
-- 10-day run (two full weeks incl. weekend days 6-7, `ms/tick` ~0.609):
-  observed social 68.8–81.2 and end-of-day social 68.7–83.4 every day
-  (weekend days: observed 76.77 / 81.22, end 83.16 / 81.62), observed hygiene
-  66.0–77.5 with end-of-day avg 48.3–69.1; observed hunger 69.2–80.3,
-  thirst 46.5–57.3, energy 59.7–68.7 (end energy 41.2–48.2) with regular
+- Day 2 (Tue, `clear>storm>rain>clear>rain`): observed avg hunger 70.85 /
+  thirst 47.89 / energy 63.09 / social 70.53 / hygiene 67.3; end-of-day avg
+  social 73.82 / hygiene 51.18; observed emotions avg fear 7.07 / joy 68.15 /
+  anger 28.3 / sadness 6.71 / disgust 18.67.
+- Day 3 (Wed): observed avg hunger 69.06 / thirst 46.54 / energy 60.8 / social
+  71.28 / hygiene 67.6; end social 77.06 / hygiene 53.46; observed emotions
+  fear 7.5 / joy 66.99 / anger 31.54 / sadness 8.52 / disgust 20.96.
+- Day 4 / Day 5: observed social 72.93 / 77.37, end social 84.08 / 73.12;
+  observed hygiene 67.59 / 67.68, end hygiene 57.82 / 50.12; final avg hunger
+  70.38 / thirst 46.46 / energy 46.36 / social 73.12 / hygiene 50.12; final
+  emotions avg fear 4.96 / joy 65.46 / anger 18.96 / sadness 8.26 / disgust
+  14.1 (final min fear 0 / joy 44 / anger 7 / sadness 0 / disgust 7, max
+  fear 26 / joy 95 / anger 29 / sadness 31 / disgust 23). Cumulative 5-day
+  event totals: hunts 20, meals 180, restock 5, shelter 77, social 250,
+  work 232, weather 30, phase 20, day 5.
+- 10-day run (two full weeks incl. weekend days 6-7, `ms/tick` ~0.617):
+  observed social 68.69–81.71 and end-of-day social 69.80–84.08 every day
+  (weekend days: observed 77.54 / 81.71, end 83.62 / 82.36), observed hygiene
+  66.67–77.13 with end-of-day avg 50.12–57.82; observed hunger 67.45–80.29,
+  thirst 46.33–57.18, energy 59.57–68.9 (end energy 41.3–49.74) with regular
   pre-meal/bed dips, so needs stay meaningful and never trivially maxed.
-  Resident observed emotion averages stay in a stable band: fear ~7.3–9.7,
-  joy ~62.9–68.9, anger ~22.8–37.1, sadness ~5.8–8.7, disgust ~14.6–23.1,
-  with individual spikes reaching fear 80–90, anger 72–100, joy 95–100,
-  disgust 48–59. Brief individual low-social dips occur but never persist for
+  Resident observed emotion averages stay in a stable band: fear ~6.4–11.4,
+  joy ~63.2–69.1, anger ~21.5–35.5, sadness ~6.0–8.5, disgust ~14.0–22.4,
+  with individual spikes reaching fear 43–84, anger 74–89, joy 98–100,
+  disgust 49–58. Brief individual low-social dips occur but never persist for
   a day; socializing, sheltering, work, school, meals and sleep all continue
   normally on rain-heavy and weekend days.
-- Animals: hunts draw down wildlife (total 160→157 over 5 days; domestic stays
+- Animals: hunts draw down wildlife (total 160→158 over 5 days; domestic stays
   60) while daily restock (1 event/day, max 2/species) keeps species from
   vanishing; species never exceed base allocation (`speciesOverBase = 0`).
+  All 100 wild animals spawn on their favorite biome across deep forest,
+  forest, meadow, wetland, orchard, grass and farmland; restock uses 48
+  preference-matching attempts.
 - Multi-day wellbeing and preference/emotion behavior are guarded by
   `tests/town/wellbeing.test.ts` (7 scaled days incl. weekend/rain, needs
-  stability, determinism) and `tests/town/preferences-emotions.test.ts`
-  (preference planning, appraisal, behavioral overrides, animal scoring/flee,
+  stability, determinism), `tests/town/map.test.ts` (region richness/forest
+  proportions/contiguity/reachability) and
+  `tests/town/preferences-emotions.test.ts` (preference planning, new-biome
+  spawn/matching, appraisal, behavioral overrides, animal scoring/flee,
   replication/persistence/AI observation).
 - Earlier social/hygiene tuning history (superseded): social used to decay
   ~0.04/tick awake against only +0.06/tick net socializing and was blocked by
@@ -1486,7 +1753,7 @@ observations; 10-day run also all-zero invariants, `ms/tick` ~0.609, snapshot
   restore. That was fixed by rebalanced rates, indoor social-venue sheltering,
   company/friend/co-location bonuses, both-participant encounter boosts and the
   daily morning wash (+62, urgent threshold 28); the labs above confirm the fix
-  holds after the 128×128 enlargement and preferences/emotions additions.
+  holds after the 128×128 rich-region map and preferences/emotions additions.
 
 ### Using the lab to validate changes
 

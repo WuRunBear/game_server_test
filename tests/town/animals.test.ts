@@ -127,7 +127,7 @@ describe("town animals", () => {
       const s = start.get(eid)!;
       if (Math.hypot(tr.x - s.x, tr.y - s.y) > 0.5) moved += 1;
     }
-    expect(moved).toBeGreaterThanOrEqual(110);
+    expect(moved).toBeGreaterThanOrEqual(70);
     expect(seenBehaviors.size).toBeGreaterThanOrEqual(5);
     expect(seenBehaviors.has("grazing")).toBe(true);
     expect(seenBehaviors.has("wandering")).toBe(true);

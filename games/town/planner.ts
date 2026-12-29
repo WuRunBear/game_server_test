@@ -19,9 +19,13 @@ import {
 } from "./content.js";
 import type { AnimalInfoComponent, ResidentInfoComponent } from "./components.js";
 import { placeTargetTile, type TownMap } from "./map.js";
-import { mulberry32, shuffled } from "./random.js";
+import { hashString, mulberry32, shuffled } from "./random.js";
 import type { AnimalPlan, ResidentPlan, TownSim } from "./helpers.js";
-import { buildAnimalPreferences, buildResidentPreferences } from "./preferences.js";
+import {
+  buildAnimalPreferences,
+  buildResidentPreferences,
+  tileMatchesAnimalBiome,
+} from "./preferences.js";
 
 function homeBuildingIds(map: TownMap): string[] {
   const homes = map.buildings.filter((b) => b.type === "home").map((b) => b.id);
@@ -112,6 +116,68 @@ function pickTiles(
   return result;
 }
 
+interface PreferenceSpawnSpec {
+  map: TownMap;
+  species: AnimalSpecies;
+  count: number;
+  pool: readonly number[];
+  seed: number;
+  salt: number;
+  homeId: string;
+}
+
+/**
+ * Build wildlife plans choosing each spawn tile from the subset of `pool`
+ * matching the animal's deterministic favorite biome (falling back to the
+ * whole pool when no matching tile exists). Deterministic per seed/index.
+ */
+function planPrefSpecies(spec: PreferenceSpawnSpec): AnimalPlan[] {
+  const { map, species, count, pool, seed, salt, homeId } = spec;
+  if (count <= 0) return [];
+  const shuffleSalt = (seed ^ salt ^ hashString(species)) >>> 0;
+  const biomeOrders = new Map<string, number[]>();
+  const biomeCursor = new Map<string, number>();
+  const fallbackOrder =
+    pool.length > 0 ? shuffled(pool, mulberry32((shuffleSalt ^ 0x51a7) >>> 0)) : [];
+  let fallbackCursor = 0;
+  const plans: AnimalPlan[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const preferences = buildAnimalPreferences(seed, species, i);
+    let order = biomeOrders.get(preferences.favoriteBiome);
+    if (order === undefined) {
+      const matching = pool.filter((tile) =>
+        tileMatchesAnimalBiome(map, tile, preferences.favoriteBiome),
+      );
+      if (matching.length > 0) {
+        order = shuffled(matching, mulberry32((shuffleSalt ^ hashString(preferences.favoriteBiome)) >>> 0));
+      } else {
+        order = [];
+      }
+      biomeOrders.set(preferences.favoriteBiome, order);
+      biomeCursor.set(preferences.favoriteBiome, 0);
+    }
+    let tile: number;
+    if (order.length > 0) {
+      const cursor = biomeCursor.get(preferences.favoriteBiome) ?? 0;
+      tile = order[cursor % order.length]!;
+      biomeCursor.set(preferences.favoriteBiome, cursor + 1);
+    } else if (fallbackOrder.length > 0) {
+      tile = fallbackOrder[fallbackCursor % fallbackOrder.length]!;
+      fallbackCursor += 1;
+    } else {
+      tile = map.spawn.y * map.width + map.spawn.x;
+    }
+    plans.push({
+      info: { species, wild: true, homeId, ownerResidentId: null },
+      preferences,
+      species,
+      tile,
+      behavior: initialAnimalBehavior(species),
+    });
+  }
+  return plans;
+}
+
 /** Deterministic animal roster (wildlife + domestic) for `sim`. */
 export function planAnimals(
   sim: TownSim,
@@ -141,85 +207,81 @@ export function planAnimals(
   // --- Wildlife ---
   {
     const species: AnimalSpecies = "deer";
-    const count = wildlifeCounts[species] ?? 0;
-    const pool = zones.eastWoodsTiles.length > 0 ? zones.eastWoodsTiles : zones.grassForestTiles;
-    const tiles = pickTiles(map, pool, count, seed, 0xdee);
-    for (let i = 0; i < tiles.length; i += 1) {
-      const tile = tiles[i]!;
-      const info: AnimalInfoComponent = {
-        species,
-        wild: true,
-        homeId: "woods",
-        ownerResidentId: null,
-      };
-      plans.push({
-        info,
-        preferences: buildAnimalPreferences(seed, species, i),
-        species,
-        tile,
-        behavior: initialAnimalBehavior(species),
-      });
-    }
+    const basePool = zones.eastWoodsTiles.length > 0 ? zones.eastWoodsTiles : zones.grassForestTiles;
+    plans.push(...planPrefSpecies({
+      map,
+      species,
+      count: wildlifeCounts[species] ?? 0,
+      pool: basePool,
+      seed,
+      salt: 0xdee,
+      homeId: "woods",
+    }));
   }
   {
     const species: AnimalSpecies = "rabbit";
-    const count = wildlifeCounts[species] ?? 0;
-    const pool = zones.grassForestTiles;
-    const tiles = pickTiles(map, pool, count, seed, 0xab1);
-    for (let i = 0; i < tiles.length; i += 1) {
-      plans.push({
-        info: { species, wild: true, homeId: "meadow", ownerResidentId: null },
-        preferences: buildAnimalPreferences(seed, species, i),
-        species,
-        tile: tiles[i]!,
-        behavior: initialAnimalBehavior(species),
-      });
-    }
+    const openPool = zones.meadowTiles.concat(
+      zones.grassTiles,
+      zones.forestTiles,
+      zones.orchardTiles,
+      zones.farmTiles,
+    );
+    const pool = openPool.length > 0 ? openPool : zones.grassForestTiles;
+    plans.push(...planPrefSpecies({
+      map,
+      species,
+      count: wildlifeCounts[species] ?? 0,
+      pool,
+      seed,
+      salt: 0xab1,
+      homeId: "meadow",
+    }));
   }
   {
     const species: AnimalSpecies = "fox";
-    const count = wildlifeCounts[species] ?? 0;
-    // Foxes roam the south fringe / orchard / farm edge / west edge.
-    const pool = zones.foxHabitatTiles;
-    const tiles = pickTiles(map, pool.length > 0 ? pool : zones.grassForestTiles, count, seed, 0xf0e);
-    for (let i = 0; i < tiles.length; i += 1) {
-      plans.push({
-        info: { species, wild: true, homeId: "orchard", ownerResidentId: null },
-        preferences: buildAnimalPreferences(seed, species, i),
-        species,
-        tile: tiles[i]!,
-        behavior: initialAnimalBehavior(species),
-      });
-    }
+    const pool = zones.foxHabitatTiles.length > 0 ? zones.foxHabitatTiles : zones.grassForestTiles;
+    plans.push(...planPrefSpecies({
+      map,
+      species,
+      count: wildlifeCounts[species] ?? 0,
+      pool,
+      seed,
+      salt: 0xf0e,
+      homeId: "orchard",
+    }));
   }
   {
     const species: AnimalSpecies = "wolf";
-    const count = wildlifeCounts[species] ?? 0;
-    const pool = zones.eastWoodsTiles.length > 0 ? zones.eastWoodsTiles : zones.grassForestTiles;
-    const tiles = pickTiles(map, pool, count, seed, 0x301f);
-    for (let i = 0; i < tiles.length; i += 1) {
-      plans.push({
-        info: { species, wild: true, homeId: "woods", ownerResidentId: null },
-        preferences: buildAnimalPreferences(seed, species, i),
-        species,
-        tile: tiles[i]!,
-        behavior: initialAnimalBehavior(species),
-      });
-    }
+    const basePool = zones.eastWoodsTiles.length > 0 ? zones.eastWoodsTiles : zones.grassForestTiles;
+    plans.push(...planPrefSpecies({
+      map,
+      species,
+      count: wildlifeCounts[species] ?? 0,
+      pool: basePool,
+      seed,
+      salt: 0x301f,
+      homeId: "woods",
+    }));
   }
   {
     const species: AnimalSpecies = "bird";
-    const count = wildlifeCounts[species] ?? 0;
-    const tiles = pickTiles(map, zones.grassForestTiles, count, seed, 0xb1d);
-    for (let i = 0; i < tiles.length; i += 1) {
-      plans.push({
-        info: { species, wild: true, homeId: "meadow", ownerResidentId: null },
-        preferences: buildAnimalPreferences(seed, species, i),
-        species,
-        tile: tiles[i]!,
-        behavior: initialAnimalBehavior(species),
-      });
-    }
+    const habitatPool = zones.meadowTiles.concat(
+      zones.wetlandTiles,
+      zones.forestTiles,
+      zones.deepForestTiles,
+      zones.orchardTiles,
+      zones.grassTiles,
+    );
+    const pool = habitatPool.length > 0 ? habitatPool : zones.grassForestTiles;
+    plans.push(...planPrefSpecies({
+      map,
+      species,
+      count: wildlifeCounts[species] ?? 0,
+      pool,
+      seed,
+      salt: 0xb1d,
+      homeId: "meadow",
+    }));
   }
 
   // --- Domestic ---

@@ -39,18 +39,19 @@ import type {
 } from "./components.js";
 import {
   BUILDING_SPECS,
-  EAST_BANK_X0,
-  NORTH_MEADOW_RECT,
-  ORCHARD_RECT,
-  SOUTH_GROVE_RECT,
+  TILE_DEEP_FOREST,
   TILE_DOOR,
   TILE_FARMLAND,
   TILE_FOREST,
   TILE_GRASS,
+  TILE_MEADOW,
+  TILE_ORCHARD,
   TILE_PASTURE,
   TILE_PLAZA,
+  TILE_ROCK,
   TILE_SAND,
   TILE_WATER,
+  TILE_WETLAND,
   YARD_RECT,
   type TownMap,
 } from "./map.js";
@@ -343,19 +344,20 @@ export function tileMatchesAnimalBiome(
   switch (biome) {
     case "forest":
       return code === TILE_FOREST;
+    case "deep_forest":
+      return code === TILE_DEEP_FOREST;
     case "grass":
       return code === TILE_GRASS;
     case "meadow":
-      return (
-        code === TILE_GRASS &&
-        (x >= EAST_BANK_X0 ||
-          inRect(x, y, NORTH_MEADOW_RECT) ||
-          inRect(x, y, SOUTH_GROVE_RECT))
-      );
+      return code === TILE_MEADOW;
+    case "wetland":
+      return code === TILE_WETLAND;
+    case "rock":
+      return code === TILE_ROCK;
     case "farmland":
       return code === TILE_FARMLAND;
     case "orchard":
-      return code !== TILE_WATER && inRect(x, y, ORCHARD_RECT);
+      return code === TILE_ORCHARD;
     case "pasture":
       return code === TILE_PASTURE;
     case "yard":
@@ -387,8 +389,11 @@ export function animalCoverScore(
   const y = Math.floor(tile / map.width);
   const code = map.tiles[tile];
   if (code === undefined) return 0;
-  if (code === TILE_FOREST) return 1;
+  if (code === TILE_DEEP_FOREST) return 1;
+  if (code === TILE_FOREST) return 0.9;
   if (code === TILE_DOOR) return 1;
+  if (code === TILE_ORCHARD) return 0.7;
+  if (code === TILE_WETLAND) return 0.6;
   if (inRect(x, y, YARD_RECT)) return 0.85;
   if (code === TILE_PASTURE) {
     // Pasture edge counts as light cover for grazing livestock.
@@ -406,6 +411,7 @@ export function animalCoverScore(
     }
     return 0.3;
   }
+  if (code === TILE_ROCK) return 0.3;
   if (tileMatchesAnimalRest(map, tile, prefs.favoriteRest)) return 0.5;
   return 0;
 }

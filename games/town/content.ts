@@ -7,6 +7,37 @@
 import { hash32 } from "./random.js";
 
 // ---------------------------------------------------------------------------
+// Tile / biome display metadata (shared by map payload and content payload)
+// ---------------------------------------------------------------------------
+
+export interface BiomeLabel {
+  name: string;
+  label: string;
+  zh: string;
+}
+
+/** Display names for every tile/biome code (keyed by tile-code string). */
+export const TOWN_BIOME_LABELS: Readonly<Record<string, BiomeLabel>> = Object.freeze({
+  "0": { name: "water", label: "Water", zh: "水域" },
+  "1": { name: "grass", label: "Grass", zh: "草地" },
+  "2": { name: "road", label: "Road", zh: "道路" },
+  "3": { name: "plaza", label: "Plaza", zh: "广场" },
+  "4": { name: "forest", label: "Forest", zh: "森林" },
+  "5": { name: "farmland", label: "Farmland", zh: "农田" },
+  "6": { name: "pasture", label: "Pasture", zh: "牧场" },
+  "7": { name: "building", label: "Building", zh: "建筑" },
+  "8": { name: "door", label: "Door", zh: "门口" },
+  "9": { name: "sand", label: "Sand", zh: "沙地" },
+  "10": { name: "bridge", label: "Bridge", zh: "桥" },
+  "11": { name: "deep_forest", label: "Deep Forest", zh: "深林" },
+  "12": { name: "meadow", label: "Meadow", zh: "草甸" },
+  "13": { name: "wetland", label: "Wetland", zh: "湿地" },
+  "14": { name: "rock", label: "Rock", zh: "岩地" },
+  "15": { name: "orchard", label: "Orchard", zh: "果园" },
+  "16": { name: "trail", label: "Trail", zh: "林间小径" },
+});
+
+// ---------------------------------------------------------------------------
 // Time / clock
 // ---------------------------------------------------------------------------
 
@@ -995,6 +1026,11 @@ export const RESIDENT_LEISURE_PLACE_POOL: readonly string[] = [
   "fishery",
   "north-meadow",
   "south-grove",
+  "great-woods",
+  "old-oak",
+  "marsh",
+  "wildflower-meadow",
+  "hilltop",
 ];
 
 /** Shared emotion axes (integers 0..100, persisted & replicated). */
@@ -1003,8 +1039,11 @@ export const EMOTION_KEYS: readonly EmotionKey[] = ["fear", "joy", "anger", "sad
 
 export type AnimalBiomePreference =
   | "forest"
+  | "deep_forest"
   | "grass"
   | "meadow"
+  | "wetland"
+  | "rock"
   | "farmland"
   | "orchard"
   | "pasture"
@@ -1014,8 +1053,11 @@ export type AnimalBiomePreference =
   | "sand";
 export const ANIMAL_BIOME_PREFERENCES: readonly AnimalBiomePreference[] = [
   "forest",
+  "deep_forest",
   "grass",
   "meadow",
+  "wetland",
+  "rock",
   "farmland",
   "orchard",
   "pasture",
@@ -1026,8 +1068,11 @@ export const ANIMAL_BIOME_PREFERENCES: readonly AnimalBiomePreference[] = [
 ];
 export type AnimalRestPreference =
   | "forest"
+  | "deep_forest"
   | "grass"
   | "meadow"
+  | "wetland"
+  | "rock"
   | "farmland"
   | "orchard"
   | "pasture"
@@ -1036,8 +1081,11 @@ export type AnimalRestPreference =
   | "sand";
 export const ANIMAL_REST_PREFERENCES: readonly AnimalRestPreference[] = [
   "forest",
+  "deep_forest",
   "grass",
   "meadow",
+  "wetland",
+  "rock",
   "farmland",
   "orchard",
   "pasture",
@@ -1056,32 +1104,32 @@ export const ANIMAL_ACTIVITY_CYCLES: readonly AnimalActivityCycle[] = [
 export const SPECIES_PREFERENCE_BIOMES: Readonly<
   Record<AnimalSpecies, readonly AnimalBiomePreference[]>
 > = {
-  deer: ["forest", "meadow", "grass"],
-  rabbit: ["grass", "meadow", "farmland", "forest"],
-  fox: ["forest", "orchard", "farmland", "grass"],
-  wolf: ["forest", "meadow", "grass"],
-  bird: ["forest", "grass", "meadow", "orchard"],
-  dog: ["home", "grass", "plaza", "yard"],
-  cat: ["home", "grass", "sand", "forest", "orchard"],
+  deer: ["deep_forest", "forest", "meadow", "grass"],
+  rabbit: ["meadow", "grass", "farmland", "forest", "orchard"],
+  fox: ["orchard", "wetland", "forest", "deep_forest", "meadow"],
+  wolf: ["deep_forest", "forest", "meadow"],
+  bird: ["meadow", "wetland", "forest", "deep_forest", "orchard", "grass"],
+  dog: ["home", "grass", "plaza", "yard", "meadow"],
+  cat: ["home", "grass", "sand", "forest", "orchard", "meadow", "rock"],
   cow: ["pasture"],
   sheep: ["pasture"],
-  chicken: ["yard", "grass", "farmland"],
+  chicken: ["yard", "grass", "farmland", "meadow", "orchard"],
   horse: ["pasture"],
 };
 
 export const SPECIES_PREFERENCE_RESTS: Readonly<
   Record<AnimalSpecies, readonly AnimalRestPreference[]>
 > = {
-  deer: ["forest", "meadow", "grass"],
-  rabbit: ["grass", "meadow", "farmland"],
-  fox: ["forest", "orchard"],
-  wolf: ["forest", "meadow"],
-  bird: ["forest", "orchard", "grass"],
-  dog: ["home", "grass", "yard"],
-  cat: ["home", "grass", "sand", "orchard"],
+  deer: ["deep_forest", "forest", "meadow"],
+  rabbit: ["meadow", "grass", "farmland", "forest", "orchard"],
+  fox: ["deep_forest", "forest", "orchard", "wetland"],
+  wolf: ["deep_forest", "forest"],
+  bird: ["forest", "deep_forest", "orchard", "meadow", "wetland"],
+  dog: ["home", "grass", "yard", "meadow"],
+  cat: ["home", "grass", "sand", "orchard", "meadow", "rock"],
   cow: ["pasture"],
   sheep: ["pasture"],
-  chicken: ["yard", "farmland"],
+  chicken: ["yard", "orchard", "farmland"],
   horse: ["pasture"],
 };
 
@@ -1359,6 +1407,9 @@ export function buildTownContentPayload(
     aiActions: [...AI_ACTIONS],
     animalSpecies: species,
     animalBehaviors: [...ANIMAL_BEHAVIORS],
+    biomeLabels: Object.fromEntries(
+      Object.entries(TOWN_BIOME_LABELS).map(([code, b]) => [code, { ...b }]),
+    ),
     animalPreferenceBiomes: [...ANIMAL_BIOME_PREFERENCES],
     animalPreferenceRests: [...ANIMAL_REST_PREFERENCES],
     animalActivityCycles: [...ANIMAL_ACTIVITY_CYCLES],

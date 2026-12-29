@@ -606,7 +606,7 @@ function restockSpeciesTile(
     if (pool.length === 0) return fallback;
     let first: number | null = null;
     let restMatch: number | null = null;
-    for (let attempt = 0; attempt < 16; attempt += 1) {
+    for (let attempt = 0; attempt < 48; attempt += 1) {
       const tile = pool[hash32(sim.seed, day, k, salt, attempt) % pool.length]!;
       if (first === null) first = tile;
       if (tileMatchesAnimalBiome(map, tile, prefs.favoriteBiome)) return tile;
@@ -631,6 +631,7 @@ function restockSpeciesTile(
       );
     }
     case "rabbit":
+      return pickFromPool(map.zones.grassForestTiles.concat(map.zones.farmTiles), 3);
     case "bird":
       return pickFromPool(map.zones.grassForestTiles, 3);
     case "cow":
