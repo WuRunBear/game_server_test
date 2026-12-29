@@ -24,6 +24,7 @@ import {
   TownClock,
   TownCrops,
   TownEconomy,
+  TownInteriors,
   TownStats,
   TownWeather,
   type CropPlot,
@@ -54,7 +55,10 @@ import {
   ROLE_DEFS,
   TOWN_TICKS_PER_DAY,
   WORKPLACE_RECIPES,
+  chooseFurnitureKind,
   clockForTick,
+  computeHomeComfort,
+  homeTierCapacity,
   initialResidentWallet,
   isPrivateWorkplace,
   isWeekendDay,
@@ -934,6 +938,37 @@ export interface ShoppingOutcome {
   major: "clothes" | "furniture" | null;
 }
 
+/** Route a bought furniture good into the household's home furniture/comfort state. */
+function addBoughtFurnitureToHome(world: World, homeId: string): void {
+  const worldEid = getWorldEntity(world);
+  const interiors = world.getComponent(worldEid, TownInteriors);
+  if (interiors === undefined) return;
+  const current = interiors.buildings[homeId];
+  if (current === undefined) return;
+  const furniture = current.furniture
+    ? { ...current.furniture }
+    : { beds: 0, tables: 0, decor: 0 };
+  const tier = Math.max(1, current.tier);
+  const occupancy = householdSize(world, homeId);
+  const kind = chooseFurnitureKind(furniture, tier, homeTierCapacity(tier), occupancy);
+  if (kind === null) return;
+  if (kind === "bed") furniture.beds += 1;
+  else if (kind === "table") furniture.tables += 1;
+  else furniture.decor += 1;
+  const comfort = computeHomeComfort(
+    tier,
+    current.cleanliness,
+    current.condition,
+    furniture,
+    occupancy,
+  );
+  const nextState = { ...current, furniture, comfort };
+  world.setComponent(worldEid, TownInteriors, {
+    ...interiors,
+    buildings: { ...interiors.buildings, [homeId]: nextState },
+  });
+}
+
 /** Grocery/luxury errand purchase from shop/market/bakery/tailor. */
 export function conductShopping(
   world: World,
@@ -1030,7 +1065,11 @@ export function conductShopping(
         econ.wallet >= furniturePrice + FURNITURE_RESERVE &&
         stockCount(venueState.stock, "furniture") > 0
       ) {
-        if (buyOne(venueState, "furniture", furniturePrice, null, FURNITURE_RESERVE)) major = "furniture";
+        if (buyOne(venueState, "furniture", furniturePrice, null, FURNITURE_RESERVE)) {
+          major = "furniture";
+          addDelta(delta, "furnitureBought", 1);
+          addBoughtFurnitureToHome(world, info.homeId);
+        }
       }
     }
   } else {

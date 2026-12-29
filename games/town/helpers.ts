@@ -257,6 +257,11 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     goodsConsumed: 0,
     tradeImports: 0,
     tradeExports: 0,
+    interiorVisits: 0,
+    homeUpgrades: 0,
+    furnitureBought: 0,
+    homeCleanings: 0,
+    homeRepairs: 0,
   };
 }
 
@@ -309,7 +314,12 @@ export function updateTownStats(
     next.goodsProduced !== current.goodsProduced ||
     next.goodsConsumed !== current.goodsConsumed ||
     next.tradeImports !== current.tradeImports ||
-    next.tradeExports !== current.tradeExports
+    next.tradeExports !== current.tradeExports ||
+    next.interiorVisits !== current.interiorVisits ||
+    next.homeUpgrades !== current.homeUpgrades ||
+    next.furnitureBought !== current.furnitureBought ||
+    next.homeCleanings !== current.homeCleanings ||
+    next.homeRepairs !== current.homeRepairs
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;

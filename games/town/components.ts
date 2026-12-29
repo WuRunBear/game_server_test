@@ -121,9 +121,43 @@ export interface VisitorInfoComponent {
   name: string;
 }
 
+/** Persisted/replicated indoor state for a visitor (present only while inside a building). */
+export interface VisitorIndoorComponent {
+  buildingId: string;
+  enteredTick: number;
+}
+
 export interface VisitorIntentComponent {
   dx: number;
   dy: number;
+}
+
+/** Dynamic furniture counts for one home (beds/tables/decor). */
+export interface HomeFurnitureComponentState {
+  beds: number;
+  tables: number;
+  decor: number;
+}
+
+/** Sparse dynamic interior state (static rooms/capacities/access live in content.ts). */
+export interface InteriorStateComponent {
+  cleanliness: number;
+  condition: number;
+  comfort: number;
+  /** Home tier 1..3; 0 for public/staff buildings. */
+  tier: number;
+  /** Present for homes only. */
+  furniture?: HomeFurnitureComponentState;
+  lastUpgradeDay?: number;
+  lastCleanDay?: number;
+  lastRepairDay?: number;
+}
+
+/** Persisted/replicated world singleton with dynamic interior state for all 33 buildings. */
+export interface TownInteriorsComponent {
+  /** Last simulated day whose daily interiors pass completed. */
+  lastDailyDay: number;
+  buildings: Record<string, InteriorStateComponent>;
 }
 
 export interface AnimalInfoComponent {
@@ -495,6 +529,16 @@ export interface TownStatsComponent {
   tradeImports: number;
   /** Goods units exported to the external caravan. */
   tradeExports: number;
+  /** Successful visitor interior enter commands. */
+  interiorVisits: number;
+  /** Home tier upgrades completed (online). */
+  homeUpgrades: number;
+  /** Furniture/decor items added to homes via purchases. */
+  furnitureBought: number;
+  /** Household home cleaning actions completed. */
+  homeCleanings: number;
+  /** Household-funded home repair actions completed. */
+  homeRepairs: number;
 }
 
 export interface TownAIStatsComponent {
@@ -513,6 +557,12 @@ export interface TownRuntimeComponent {
   eventBudget: number;
   /** Last tick each event kind was emitted (per-kind cooldowns). */
   lastEventTick: Record<string, number>;
+  /** Transient deferred housing summary event when the day-boundary budget was exhausted. */
+  pendingHousingEvent?: {
+    text: string;
+    extra: Record<string, unknown>;
+    queuedTick: number;
+  };
 }
 
 export const ResidentInfo = defineComponent<ResidentInfoComponent>("ResidentInfo", {
@@ -555,9 +605,19 @@ export const VisitorInfo = defineComponent<VisitorInfoComponent>("VisitorInfo", 
   persist: true,
 });
 
+export const VisitorIndoor = defineComponent<VisitorIndoorComponent>("VisitorIndoor", {
+  replicated: true,
+  persist: true,
+});
+
 export const VisitorIntent = defineComponent<VisitorIntentComponent>("VisitorIntent", {
   replicated: false,
   persist: false,
+});
+
+export const TownInteriors = defineComponent<TownInteriorsComponent>("TownInteriors", {
+  replicated: true,
+  persist: true,
 });
 
 export const AnimalInfo = defineComponent<AnimalInfoComponent>("AnimalInfo", {
@@ -679,7 +739,9 @@ export const ALL_TOWN_COMPONENTS = [
   ResidentDirective,
   ResidentMotion,
   VisitorInfo,
+  VisitorIndoor,
   VisitorIntent,
+  TownInteriors,
   AnimalInfo,
   AnimalState,
   AnimalPreferences,

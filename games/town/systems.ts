@@ -30,8 +30,10 @@ import {
   ResidentState,
   TownClock,
   TownForage,
+  TownInteriors,
   TownStats,
   TownWeather,
+  VisitorIndoor,
   VisitorIntent,
   type AnimalGenomeComponent,
   type AnimalInfoComponent,
@@ -58,9 +60,14 @@ import {
   ANIMAL_HIGH_FEAR_THRESHOLD,
   ANIMAL_HIGH_JOY_THRESHOLD,
   ANIMAL_HIGH_SADNESS_THRESHOLD,
+  CLINIC_RECOVERY_ENERGY_BONUS,
   COLOCATED_SOCIAL_BONUS,
   DOMESTIC_SPECIES,
   FLEE_CHECK_INTERVAL,
+  HOME_HYGIENE_COMFORT_BONUS,
+  HOME_REST_ENERGY_COMFORT_BONUS,
+  HOME_SLEEP_ENERGY_COMFORT_BONUS,
+  PUBLIC_CLEAN_HYGIENE_BONUS,
   FLEE_DURATION_TICKS,
   HUNT_CHECK_INTERVAL,
   HUNT_EAT_TICKS,
@@ -200,6 +207,7 @@ import {
 } from "./social-system.js";
 import { createHumanLifecycleSystem } from "./human-system.js";
 import { createEconomySystem } from "./economy.js";
+import { createInteriorsSystem, type ResidentInteriorContext } from "./interiors.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -301,6 +309,7 @@ function updateNeeds(
   friendPresent: boolean,
   emotions: EmotionsComponent,
   metabolismPhenotype: number = 0.5,
+  interior: ResidentInteriorContext | null = null,
 ): ResidentNeedsComponent {
   const sleeping = activity === "sleeping";
   const metabolismScale = 0.9 + 0.2 * clamp(metabolismPhenotype, 0, 1);
@@ -308,10 +317,33 @@ function updateNeeds(
   const thirstRate = (sleeping ? SLEEP_RATES.thirst : NEED_RATES.thirst) * metabolismScale;
   let energyRate = (sleeping ? SLEEP_RATES.energy : NEED_RATES.energy) * metabolismScale;
   const socialRate = sleeping ? SLEEP_RATES.social : NEED_RATES.social;
-  const hygieneRate = sleeping ? SLEEP_RATES.hygiene : NEED_RATES.hygiene;
+  let hygieneRate = sleeping ? SLEEP_RATES.hygiene : NEED_RATES.hygiene;
   if (!sleeping && activity === "resting") energyRate += RESTING_ENERGY_BONUS;
   if (!sleeping && emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) energyRate += 0.008;
   if (!sleeping && emotions.sadness >= 60) energyRate -= 0.006;
+  // Interior comfort: homes boost sleep/rest energy recovery and slow hygiene
+  // decay; public interiors give minor cleanliness hygiene comfort, and the
+  // clinic supports recovery while resting/sleeping.
+  if (interior !== null && indoor) {
+    if (interior.atHome) {
+      const comfort = clamp(interior.homeComfort, 0, 100) / 100;
+      if (sleeping) {
+        energyRate += HOME_SLEEP_ENERGY_COMFORT_BONUS * comfort;
+        hygieneRate += HOME_HYGIENE_COMFORT_BONUS * comfort;
+      } else if (activity === "resting") {
+        energyRate += HOME_REST_ENERGY_COMFORT_BONUS * comfort;
+        hygieneRate += HOME_HYGIENE_COMFORT_BONUS * comfort;
+      } else {
+        hygieneRate += HOME_HYGIENE_COMFORT_BONUS * 0.5 * comfort;
+      }
+    } else {
+      hygieneRate +=
+        PUBLIC_CLEAN_HYGIENE_BONUS * (clamp(interior.publicCleanliness, 0, 100) / 100);
+      if (interior.clinic && (activity === "resting" || activity === "sleeping")) {
+        energyRate += CLINIC_RECOVERY_ENERGY_BONUS;
+      }
+    }
+  }
   // Active socializing (or sheltering at an indoor social venue) restores
   // social need, with an extra company bonus when other awake residents share
   // the place. Awake indoor co-location with family/neighbors slows decay.
@@ -588,6 +620,7 @@ export function createResidentSystem(sim: TownSim): System {
     // occupancy drives co-location/company bonuses; residentById lets the
     // behavior tree locate friends' current places.
     const residentEids = world.query(ResidentInfo);
+    const interiors = world.getComponent(worldEid, TownInteriors);
     const rosterRefs: Array<{ id: string; household: number }> = [];
     const residentById = new Map<string, EntityId>();
     const placeOccupants = new Map<string, string[]>();
@@ -658,6 +691,22 @@ export function createResidentSystem(sim: TownSim): System {
       const rivalPresent =
         occupants !== undefined &&
         occupants.some((id) => id !== info.id && isRivalOf(relationships, id));
+      let interiorContext: ResidentInteriorContext | null = null;
+      if (state.indoor && state.placeId !== null && interiors !== undefined) {
+        const interiorState = interiors.buildings[state.placeId];
+        if (interiorState !== undefined) {
+          const atHome = state.placeId === info.homeId;
+          interiorContext = {
+            atHome,
+            homeComfort: atHome
+              ? interiorState.comfort
+              : (interiors.buildings[info.homeId]?.comfort ?? 50),
+            publicComfort: interiorState.comfort,
+            publicCleanliness: interiorState.cleanliness,
+            clinic: state.placeId === "clinic",
+          };
+        }
+      }
       let needs = updateNeeds(
         world,
         eid,
@@ -670,6 +719,7 @@ export function createResidentSystem(sim: TownSim): System {
         friendPresent,
         emotions,
         temperament.metabolism,
+        interiorContext,
       );
       const favoriteSocial =
         prefs.favoriteSocialPlace === "home" ? info.homeId : prefs.favoriteSocialPlace;
@@ -728,6 +778,7 @@ export function createResidentSystem(sim: TownSim): System {
         workSkill,
         studySkill,
         rivalPresent,
+        interior: interiorContext,
       });
 
       if (motion.busyUntilTick > ctx.tick && motion.busyAction !== null) {
@@ -2057,6 +2108,7 @@ export function createVisitorSystem(sim: TownSim): System {
   return (ctx: GameContext): void => {
     const { world } = ctx;
     for (const eid of world.query(VisitorIntent)) {
+      if (world.hasComponent(eid, VisitorIndoor)) continue;
       const intent = world.getComponent(eid, VisitorIntent);
       const transform = world.getTransform(eid);
       if (!intent || !transform) continue;
@@ -2098,6 +2150,7 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createSocietySystem(sim),
     createResidentSystem(sim),
     createEconomySystem(sim),
+    createInteriorsSystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),
   ];

@@ -26,6 +26,10 @@ import type {
 import { expressResidentGenome } from "./genetics.js";
 import {
   EMOTION_KEYS,
+  HOME_JOY_COMFORT_BONUS,
+  PUBLIC_HIGH_COMFORT_JOY,
+  PUBLIC_LOW_CLEANLINESS_DISGUST,
+  PUBLIC_LOW_CLEANLINESS_THRESHOLD,
   SPECIES_DEFS,
   WEATHER_KINDS,
   isBadWeather,
@@ -254,6 +258,14 @@ export interface ResidentEmotionParams {
   studySkill?: number;
   /** True when a rival is among co-located awake residents. */
   rivalPresent?: boolean;
+  /** Optional interior comfort/cleanliness context when indoors at a building interior. */
+  interior?: {
+    atHome: boolean;
+    homeComfort: number;
+    publicComfort: number;
+    publicCleanliness: number;
+    clinic: boolean;
+  } | null;
 }
 
 export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsComponent {
@@ -371,6 +383,19 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
     a.sadness -= 0.01;
   }
   if (indoor && placeId === info.homeId) a.fear -= 0.04;
+  // Home comfort (joy) and public interior cleanliness/comfort (minor effects).
+  const interior = params.interior ?? null;
+  if (interior !== null && indoor) {
+    if (interior.atHome) {
+      const comfort = (clamp(interior.homeComfort, 0, 100) - 50) / 100;
+      a.joy += comfort * HOME_JOY_COMFORT_BONUS;
+    } else if (interior.publicCleanliness < PUBLIC_LOW_CLEANLINESS_THRESHOLD) {
+      a.disgust += PUBLIC_LOW_CLEANLINESS_DISGUST;
+      a.joy -= 0.005;
+    } else if (interior.publicComfort >= 70) {
+      a.joy += PUBLIC_HIGH_COMFORT_JOY;
+    }
+  }
 
   // Crowding.
   if (companions >= 4) {

@@ -125,6 +125,7 @@ import {
   householdFoodUnits,
   householdSize,
 } from "./economy.js";
+import { hasInteriorServiceCapacity } from "./interiors.js";
 import {
   action,
   condition,
@@ -544,6 +545,20 @@ function eatRestoreFor(placeId: string): number {
   if (placeId === "tavern") return EAT_RESTORE_TAVERN;
   if (placeId === "bakery") return EAT_RESTORE_BAKERY;
   return EAT_RESTORE_HOME;
+}
+
+/**
+ * Public dining service capacity: tavern meals need a free seat and bakery
+ * meals need a free counter slot; when full the resident falls back home.
+ */
+function mealPlaceWithCapacity(ctx: ResidentBrainContext, placeId: string): string {
+  if (placeId === "tavern" && !hasInteriorServiceCapacity(ctx.world, "tavern", "seats", 1)) {
+    return ctx.info.homeId;
+  }
+  if (placeId === "bakery" && !hasInteriorServiceCapacity(ctx.world, "bakery", "counters", 1)) {
+    return ctx.info.homeId;
+  }
+  return placeId;
 }
 
 function lunchIsOut(ctx: ResidentBrainContext): boolean {
@@ -1029,7 +1044,12 @@ const actionLunch: BtNode<ResidentBrainContext> = action("lunch", (ctx) => {
   const isSchool = activeSchool(ctx) !== null && activeShift(ctx) === null;
   const workplaceId = isSchool ? "school" : ctx.info.workplaceId;
   if (workplaceId === null) return "failure";
-  const outPlaceId = isSchool ? null : lunchIsOut(ctx) ? chooseLunchOutPlace(ctx) : null;
+  let outPlaceId = isSchool ? null : lunchIsOut(ctx) ? chooseLunchOutPlace(ctx) : null;
+  if (outPlaceId !== null) {
+    const withCapacity = mealPlaceWithCapacity(ctx, outPlaceId);
+    // A full tavern/bakery means packed lunch at the workplace instead.
+    outPlaceId = withCapacity === ctx.info.homeId && outPlaceId !== "home" ? null : withCapacity;
+  }
   if (outPlaceId !== null) {
     return eatAtPlace(ctx, outPlaceId, "lunch", eatRestoreFor(outPlaceId), "bt", true);
   }
@@ -1048,18 +1068,30 @@ const actionLunch: BtNode<ResidentBrainContext> = action("lunch", (ctx) => {
 });
 
 const actionGenericLunch: BtNode<ResidentBrainContext> = action("lunch-out", (ctx) => {
-  const venue = chooseGenericLunchVenue(
-    ctx.preferences,
-    ctx.routine.roleDef.category === "child",
-    hashRoll(ctx, 421),
-  );
-  const placeId = venue === "tavern" ? "tavern" : venue === "bakery" ? "bakery" : ctx.info.homeId;
+  let placeId: string;
+  if (ctx.state.goal === "lunch" && ctx.state.placeId !== null) {
+    placeId = ctx.state.placeId;
+  } else {
+    const venue = chooseGenericLunchVenue(
+      ctx.preferences,
+      ctx.routine.roleDef.category === "child",
+      hashRoll(ctx, 421),
+    );
+    const desired = venue === "tavern" ? "tavern" : venue === "bakery" ? "bakery" : ctx.info.homeId;
+    placeId = mealPlaceWithCapacity(ctx, desired);
+  }
   return eatAtPlace(ctx, placeId, "lunch", eatRestoreFor(placeId), "bt", true);
 });
 
 const actionDinner: BtNode<ResidentBrainContext> = action("dinner", (ctx) => {
-  const venue = chooseDinnerVenue(ctx.preferences, ctx.routine.roleDef, hashRoll(ctx, 431));
-  const placeId = venue === "tavern" ? "tavern" : venue === "bakery" ? "bakery" : ctx.info.homeId;
+  let placeId: string;
+  if (ctx.state.goal === "dinner" && ctx.state.placeId !== null) {
+    placeId = ctx.state.placeId;
+  } else {
+    const venue = chooseDinnerVenue(ctx.preferences, ctx.routine.roleDef, hashRoll(ctx, 431));
+    const desired = venue === "tavern" ? "tavern" : venue === "bakery" ? "bakery" : ctx.info.homeId;
+    placeId = mealPlaceWithCapacity(ctx, desired);
+  }
   return eatAtPlace(ctx, placeId, "dinner", eatRestoreFor(placeId), "bt", true);
 });
 
@@ -1493,7 +1525,8 @@ export function runAiDirective(ctx: ResidentBrainContext): void {
       return;
     }
     case "eat": {
-      const placeId = target !== null && getSimPlace(ctx.sim, target) ? target : nearestFoodPlace(ctx);
+      const desired = target !== null && getSimPlace(ctx.sim, target) ? target : nearestFoodPlace(ctx);
+      const placeId = mealPlaceWithCapacity(ctx, desired);
       const { status, place } = travelToPlace(ctx, placeId, "ai", "eating", brain);
       if (status === "unreachable" || place === null) {
         setState(ctx, { activity: "eating", goal: "ai", placeId, indoor: false, brain });

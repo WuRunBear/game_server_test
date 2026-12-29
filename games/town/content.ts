@@ -2062,6 +2062,743 @@ export const WORKPLACE_RECIPES: Readonly<Record<string, readonly ProductionRecip
 };
 
 // ---------------------------------------------------------------------------
+// Building interiors & housing (roadmap 2.2)
+// ---------------------------------------------------------------------------
+
+/** Access policy for a building interior (visitors may only enter public interiors during opening hours). */
+export type InteriorAccess = "public" | "private" | "staff";
+export const INTERIOR_ACCESS_POLICIES: readonly InteriorAccess[] = ["public", "private", "staff"];
+
+export type InteriorServiceKind =
+  | "seats"
+  | "beds"
+  | "desks"
+  | "counters"
+  | "shelves"
+  | "stalls"
+  | "workstations"
+  | "living"
+  | "storage";
+export const INTERIOR_SERVICE_KINDS: readonly InteriorServiceKind[] = [
+  "seats",
+  "beds",
+  "desks",
+  "counters",
+  "shelves",
+  "stalls",
+  "workstations",
+  "living",
+  "storage",
+];
+
+export interface InteriorRoomDef {
+  id: string;
+  label: string;
+  zh: string;
+  /** Local room rectangle inside the interior grid (cells, x/y top-left, w/h size). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: string;
+}
+
+export interface InteriorLayoutDef {
+  id: string;
+  width: number;
+  height: number;
+  rooms: readonly InteriorRoomDef[];
+}
+
+export interface InteriorServiceDef {
+  kind: InteriorServiceKind;
+  capacity: number;
+}
+
+export interface InteriorDef {
+  /** Interior id (equals building/place id). */
+  id: string;
+  buildingId: string;
+  type: string;
+  name: string;
+  zh: string;
+  access: InteriorAccess;
+  /** Opening minute-of-day (0..1439) inclusive; null = always open (homes). */
+  openMin: number | null;
+  /** Closing minute-of-day (0..1440) exclusive; wraps when closeMin <= openMin; null = always open. */
+  closeMin: number | null;
+  weekdaysOnly: boolean;
+  /** Total visitor/resident capacity (homes use tier capacity 4/6/8 via HOME_TIER_DEFS). */
+  capacity: number;
+  /** Static layout used by public/staff buildings. */
+  layoutId: string;
+  /** Home tier layouts indexed by tier 1..3 (homes only). */
+  tierLayoutIds?: readonly string[];
+  services: readonly InteriorServiceDef[];
+  staffRoles?: readonly ResidentRole[];
+}
+
+function room(
+  id: string,
+  label: string,
+  zh: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  kind: string,
+): InteriorRoomDef {
+  return { id, label, zh, x, y, w, h, kind };
+}
+
+function layout(
+  id: string,
+  width: number,
+  height: number,
+  rooms: readonly InteriorRoomDef[],
+): InteriorLayoutDef {
+  return { id, width, height, rooms };
+}
+
+/** Local room layouts shared by interiors (15 layouts: 3 home tiers + 12 public/staff). */
+export const INTERIOR_LAYOUTS: Readonly<Record<string, InteriorLayoutDef>> = Object.freeze({
+  "home-tier-1": layout("home-tier-1", 6, 5, [
+    room("living", "Living Room", "起居室", 0, 0, 3, 2, "living"),
+    room("kitchen", "Kitchen", "厨房", 3, 0, 3, 2, "kitchen"),
+    room("bedroom", "Bedroom", "卧室", 0, 2, 3, 3, "bedroom"),
+    room("washroom", "Washroom", "盥洗室", 3, 2, 3, 3, "washroom"),
+  ]),
+  "home-tier-2": layout("home-tier-2", 8, 5, [
+    room("living", "Living Room", "起居室", 0, 0, 3, 2, "living"),
+    room("kitchen", "Kitchen", "厨房", 3, 0, 3, 2, "kitchen"),
+    room("bedroom-main", "Main Bedroom", "主卧", 6, 0, 2, 5, "bedroom"),
+    room("bedroom-small", "Small Bedroom", "次卧", 0, 2, 3, 3, "bedroom"),
+    room("washroom", "Washroom", "盥洗室", 3, 2, 3, 3, "washroom"),
+  ]),
+  "home-tier-3": layout("home-tier-3", 10, 6, [
+    room("living", "Living Room", "起居室", 0, 0, 4, 3, "living"),
+    room("kitchen", "Kitchen", "厨房", 4, 0, 3, 3, "kitchen"),
+    room("study", "Study", "书房", 7, 0, 3, 3, "study"),
+    room("bedroom-main", "Main Bedroom", "主卧", 0, 3, 3, 3, "bedroom"),
+    room("bedroom-2", "Bedroom", "卧室", 3, 3, 3, 3, "bedroom"),
+    room("bedroom-3", "Bedroom", "卧室", 6, 3, 2, 3, "bedroom"),
+    room("washroom", "Washroom", "盥洗室", 8, 3, 2, 3, "washroom"),
+  ]),
+  "civic-hall": layout("civic-hall", 10, 6, [
+    room("foyer", "Foyer", "门厅", 0, 0, 3, 2, "foyer"),
+    room("chamber", "Council Chamber", "议事厅", 3, 0, 7, 2, "chamber"),
+    room("records", "Records Office", "档案室", 0, 2, 10, 4, "office"),
+  ]),
+  schoolhouse: layout("schoolhouse", 10, 6, [
+    room("classroom", "Classroom", "教室", 0, 0, 7, 4, "classroom"),
+    room("library-nook", "Reading Nook", "图书角", 7, 0, 3, 4, "library"),
+    room("cloakroom", "Cloakroom", "衣帽间", 0, 4, 10, 2, "storage"),
+  ]),
+  library: layout("library", 8, 6, [
+    room("reading-room", "Reading Room", "阅览室", 0, 0, 5, 4, "reading"),
+    room("stacks", "Stacks", "书库", 5, 0, 3, 6, "storage"),
+    room("foyer", "Foyer", "门厅", 0, 4, 5, 2, "foyer"),
+  ]),
+  tavern: layout("tavern", 10, 6, [
+    room("common-room", "Common Room", "大堂", 0, 0, 7, 4, "seating"),
+    room("bar", "Bar", "吧台", 7, 0, 3, 4, "counter"),
+    room("kitchen", "Kitchen", "厨房", 0, 4, 5, 2, "kitchen"),
+    room("pantry", "Pantry", "储藏间", 5, 4, 5, 2, "storage"),
+  ]),
+  shop: layout("shop", 8, 5, [
+    room("sales-floor", "Sales Floor", "售货区", 0, 0, 5, 5, "counter"),
+    room("stockroom", "Stockroom", "库房", 5, 0, 3, 5, "storage"),
+  ]),
+  market: layout("market", 12, 6, [
+    room("stalls", "Market Stalls", "摊位区", 0, 0, 12, 4, "stalls"),
+    room("storage", "Storage", "仓库", 0, 4, 12, 2, "storage"),
+  ]),
+  bakery: layout("bakery", 8, 5, [
+    room("shop-front", "Shop Front", "店面", 0, 0, 3, 5, "counter"),
+    room("bakehouse", "Bakehouse", "烘焙间", 3, 0, 5, 3, "kitchen"),
+    room("store", "Store", "储藏间", 3, 3, 5, 2, "storage"),
+  ]),
+  clinic: layout("clinic", 8, 5, [
+    room("waiting-room", "Waiting Room", "候诊室", 0, 0, 3, 5, "seating"),
+    room("exam-room", "Exam Room", "诊室", 3, 0, 3, 5, "clinic"),
+    room("dispensary", "Dispensary", "药房", 6, 0, 2, 5, "storage"),
+  ]),
+  workshop: layout("workshop", 8, 5, [
+    room("workshop-floor", "Workshop Floor", "工坊", 0, 0, 5, 5, "workshop"),
+    room("store-room", "Store Room", "储料间", 5, 0, 3, 2, "storage"),
+    room("office", "Office", "账房", 5, 2, 3, 3, "office"),
+  ]),
+  farmhouse: layout("farmhouse", 8, 5, [
+    room("kitchen", "Kitchen", "厨房", 0, 0, 3, 3, "kitchen"),
+    room("living", "Living Room", "起居室", 3, 0, 5, 3, "living"),
+    room("storeroom", "Storeroom", "储藏室", 0, 3, 8, 2, "storage"),
+  ]),
+  barn: layout("barn", 10, 5, [
+    room("stalls", "Livestock Stalls", "畜栏", 0, 0, 6, 5, "stalls"),
+    room("hayloft", "Hayloft", "草料棚", 6, 0, 4, 5, "storage"),
+  ]),
+  stable: layout("stable", 10, 5, [
+    room("stalls", "Horse Stalls", "马厩", 0, 0, 7, 5, "stalls"),
+    room("tack-room", "Tack Room", "鞍具间", 7, 0, 3, 5, "storage"),
+  ]),
+});
+
+export type HomeTier = 1 | 2 | 3;
+export const HOME_TIERS: readonly HomeTier[] = [1, 2, 3];
+
+export interface HomeTierDef {
+  tier: HomeTier;
+  label: string;
+  zh: string;
+  /** Household capacity (aligned with HUMAN_HOUSEHOLD_MAX_SIZE = 8 at tier 3). */
+  capacity: number;
+  /** Base comfort points before cleanliness/condition/furniture. */
+  baseComfort: number;
+  /** Coins paid from household wallet on upgrade to this tier (0 for tier 1). */
+  upgradeCoins: number;
+  /** Timber goods consumed from market stock on upgrade to this tier. */
+  upgradeTimber: number;
+  layoutId: string;
+}
+
+export const HOME_TIER_DEFS: readonly HomeTierDef[] = Object.freeze([
+  {
+    tier: 1,
+    label: "Cottage",
+    zh: "小屋",
+    capacity: 4,
+    baseComfort: 30,
+    upgradeCoins: 0,
+    upgradeTimber: 0,
+    layoutId: "home-tier-1",
+  },
+  {
+    tier: 2,
+    label: "Family Home",
+    zh: "家庭住宅",
+    capacity: 6,
+    baseComfort: 42,
+    upgradeCoins: 8,
+    upgradeTimber: 1,
+    layoutId: "home-tier-2",
+  },
+  {
+    tier: 3,
+    label: "Grand House",
+    zh: "大宅",
+    capacity: 8,
+    baseComfort: 52,
+    upgradeCoins: 22,
+    upgradeTimber: 2,
+    layoutId: "home-tier-3",
+  },
+]);
+
+export function homeTierDef(tier: number): HomeTierDef {
+  for (const def of HOME_TIER_DEFS) {
+    if (def.tier === tier) return def;
+  }
+  return HOME_TIER_DEFS[0]!;
+}
+
+export function homeTierCapacity(tier: number): number {
+  return homeTierDef(tier).capacity;
+}
+
+export type FurnitureKind = "bed" | "table" | "decor";
+export const FURNITURE_KINDS: readonly FurnitureKind[] = ["bed", "table", "decor"];
+
+export interface FurnitureDef {
+  kind: FurnitureKind;
+  label: string;
+  zh: string;
+  /** Market/workplace good consumed when a household buys this item. */
+  good: GoodId;
+  maxPerHome: number;
+  comfort: number;
+  venues: readonly string[];
+}
+
+export const FURNITURE_DEFS: Readonly<Record<FurnitureKind, FurnitureDef>> = Object.freeze({
+  bed: {
+    kind: "bed",
+    label: "Bed",
+    zh: "床",
+    good: "furniture",
+    maxPerHome: 8,
+    comfort: 2,
+    venues: ["shop", "market"],
+  },
+  table: {
+    kind: "table",
+    label: "Table",
+    zh: "桌子",
+    good: "furniture",
+    maxPerHome: 2,
+    comfort: 4,
+    venues: ["shop", "market"],
+  },
+  decor: {
+    kind: "decor",
+    label: "Decor",
+    zh: "装饰",
+    good: "cloth",
+    maxPerHome: 4,
+    comfort: 3,
+    venues: ["tailor", "market"],
+  },
+});
+
+export interface HomeFurnitureCounts {
+  beds: number;
+  tables: number;
+  decor: number;
+}
+
+/** Visitor enter range (tiles from the building door tile center). */
+export const INTERIOR_ENTER_RADIUS = 1.6;
+/** Daily home cleanliness/condition decay and restoration tuning. */
+export const HOME_CLEAN_THRESHOLD = 82;
+export const HOME_CLEAN_RESTORE = 16;
+export const HOME_REPAIR_THRESHOLD = 70;
+export const HOME_REPAIR_RESTORE = 12;
+export const HOME_REPAIR_COST = 3;
+export const PUBLIC_CLEAN_THRESHOLD = 80;
+export const PUBLIC_CLEAN_RESTORE = 9;
+export const PUBLIC_REPAIR_THRESHOLD = 65;
+export const PUBLIC_REPAIR_RESTORE = 8;
+export const PUBLIC_REPAIR_COST = 2;
+export const INTERIOR_MIN_CONDITION = 20;
+export const PUBLIC_CLEAN_MIN_DECAY = 1;
+export const HOME_CLEAN_MIN_DECAY = 1;
+/** Household coin reserves kept when buying furniture/upgrading. */
+export const HOUSING_FURNITURE_RESERVE = 3;
+export const HOUSING_UPGRADE_RESERVE = 2;
+/** Offline housing evolution is capped to this many simulated days. */
+export const OFFLINE_HOUSING_MAX_DAYS = 7;
+
+/** Comfort effect coefficients (per 100 comfort unless noted). */
+export const HOME_SLEEP_ENERGY_COMFORT_BONUS = 0.04;
+export const HOME_REST_ENERGY_COMFORT_BONUS = 0.12;
+export const HOME_HYGIENE_COMFORT_BONUS = 0.004;
+export const HOME_JOY_COMFORT_BONUS = 0.02;
+export const PUBLIC_CLEAN_HYGIENE_BONUS = 0.004;
+export const PUBLIC_LOW_CLEANLINESS_THRESHOLD = 45;
+export const PUBLIC_LOW_CLEANLINESS_DISGUST = 0.01;
+export const PUBLIC_HIGH_COMFORT_JOY = 0.005;
+export const CLINIC_RECOVERY_ENERGY_BONUS = 0.08;
+
+/** Home comfort 0..100 from structural tier, cleanliness, condition, furniture and crowding. */
+export function computeHomeComfort(
+  tier: number,
+  cleanliness: number,
+  condition: number,
+  furniture: Pick<HomeFurnitureCounts, "beds" | "tables" | "decor">,
+  occupancy: number,
+): number {
+  const def = homeTierDef(tier);
+  const cleanPart = Math.round(clampNumber(cleanliness, 0, 100) * 0.25);
+  const condPart = Math.round(clampNumber(condition, 0, 100) * 0.15);
+  const bedCoverage = Math.min(
+    6,
+    Math.round(
+      (clampNumber(furniture.beds, 0, def.capacity) / Math.max(1, def.capacity)) * 6,
+    ),
+  );
+  const tablePart = Math.min(10, Math.max(0, Math.floor(furniture.tables)) * 4);
+  const decorPart = Math.min(12, Math.max(0, Math.floor(furniture.decor)) * 3);
+  const crowding = Math.max(0, occupancy - def.capacity) * 6;
+  return Math.round(
+    clampNumber(
+      def.baseComfort + cleanPart + condPart + bedCoverage + tablePart + decorPart - crowding,
+      0,
+      100,
+    ),
+  );
+}
+
+/** Public interior comfort 0..100 from cleanliness and condition. */
+export function computePublicComfort(cleanliness: number, condition: number): number {
+  return Math.round(
+    clampNumber(
+      clampNumber(cleanliness, 0, 100) * 0.5 +
+        clampNumber(condition, 0, 100) * 0.3 +
+        10,
+      0,
+      100,
+    ),
+  );
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function desiredFurnitureCounts(
+  tier: number,
+  capacity: number,
+  occupancy: number,
+): HomeFurnitureCounts {
+  const occ = Math.max(0, Math.floor(occupancy));
+  const bedTarget = Math.min(Math.max(1, capacity), Math.max(2, occ));
+  return {
+    beds: bedTarget,
+    tables: tier >= 2 ? 2 : 1,
+    decor: tier >= 3 ? 4 : tier === 2 ? 2 : 1,
+  };
+}
+
+/** Next useful furniture kind for a home (priority bed -> table -> decor), or null. */
+export function chooseFurnitureKind(
+  current: HomeFurnitureCounts,
+  tier: number,
+  capacity: number,
+  occupancy: number,
+): FurnitureKind | null {
+  const target = desiredFurnitureCounts(tier, capacity, occupancy);
+  if (current.beds < target.beds) return "bed";
+  if (current.tables < target.tables) return "table";
+  if (current.decor < target.decor) return "decor";
+  return null;
+}
+
+export function isInteriorOpenAt(
+  def: InteriorDef,
+  minuteOfDay: number,
+  weekday: number,
+): boolean {
+  if (def.openMin === null || def.closeMin === null) return true;
+  if (def.weekdaysOnly && weekday >= 5) return false;
+  const minute = ((minuteOfDay % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  if (def.openMin < def.closeMin) return minute >= def.openMin && minute < def.closeMin;
+  return minute >= def.openMin || minute < def.closeMin;
+}
+
+/** Chinese display names for home-01 .. home-18. */
+export const HOME_ZH_NAMES: readonly string[] = [
+  "雪松小屋",
+  "柳树屋",
+  "枫林小屋",
+  "橡树尽头",
+  "海港景",
+  "玫瑰木屋",
+  "蕨岸",
+  "朝阳小屋",
+  "榆树角",
+  "溪边居",
+  "松憩",
+  "山顶屋",
+  "草甸门",
+  "磨坊屋",
+  "石田居",
+  "云雀坡",
+  "常春藤巷",
+  "果园尽头",
+];
+
+interface PublicInteriorSpec {
+  id: string;
+  type: string;
+  name: string;
+  zh: string;
+  access: InteriorAccess;
+  openMin: number | null;
+  closeMin: number | null;
+  weekdaysOnly: boolean;
+  capacity: number;
+  layoutId: string;
+  services: readonly InteriorServiceDef[];
+  staffRoles?: readonly ResidentRole[];
+}
+
+const PUBLIC_INTERIOR_SPECS: readonly PublicInteriorSpec[] = [
+  {
+    id: "town-hall",
+    type: "town_hall",
+    name: "Town Hall",
+    zh: "市政厅",
+    access: "public",
+    openMin: 510,
+    closeMin: 1020,
+    weekdaysOnly: true,
+    capacity: 20,
+    layoutId: "civic-hall",
+    services: [
+      { kind: "workstations", capacity: 3 },
+      { kind: "shelves", capacity: 4 },
+      { kind: "seats", capacity: 8 },
+    ],
+    staffRoles: ["clerk"],
+  },
+  {
+    id: "school",
+    type: "school",
+    name: "Schoolhouse",
+    zh: "学校",
+    access: "public",
+    openMin: 480,
+    closeMin: 900,
+    weekdaysOnly: true,
+    capacity: 30,
+    layoutId: "schoolhouse",
+    services: [
+      { kind: "desks", capacity: 20 },
+      { kind: "shelves", capacity: 2 },
+    ],
+    staffRoles: ["teacher", "student", "child"],
+  },
+  {
+    id: "library",
+    type: "library",
+    name: "Town Library",
+    zh: "图书馆",
+    access: "public",
+    openMin: 540,
+    closeMin: 1140,
+    weekdaysOnly: false,
+    capacity: 18,
+    layoutId: "library",
+    services: [
+      { kind: "seats", capacity: 10 },
+      { kind: "shelves", capacity: 6 },
+    ],
+  },
+  {
+    id: "tavern",
+    type: "tavern",
+    name: "The Hearth Tavern",
+    zh: "炉边酒馆",
+    access: "public",
+    openMin: 480,
+    closeMin: 1410,
+    weekdaysOnly: false,
+    capacity: 20,
+    layoutId: "tavern",
+    services: [
+      { kind: "seats", capacity: 14 },
+      { kind: "counters", capacity: 2 },
+    ],
+    staffRoles: ["tavern_keeper"],
+  },
+  {
+    id: "smithy",
+    type: "smithy",
+    name: "Smithy",
+    zh: "铁匠铺",
+    access: "staff",
+    openMin: 480,
+    closeMin: 1020,
+    weekdaysOnly: false,
+    capacity: 8,
+    layoutId: "workshop",
+    services: [{ kind: "workstations", capacity: 2 }],
+    staffRoles: ["smith"],
+  },
+  {
+    id: "guard-post",
+    type: "guard_post",
+    name: "Guard Post",
+    zh: "守卫哨所",
+    access: "staff",
+    openMin: 420,
+    closeMin: 1140,
+    weekdaysOnly: false,
+    capacity: 10,
+    layoutId: "workshop",
+    services: [
+      { kind: "workstations", capacity: 3 },
+      { kind: "seats", capacity: 3 },
+    ],
+    staffRoles: ["guard"],
+  },
+  {
+    id: "carpentry",
+    type: "carpentry",
+    name: "Carpentry Workshop",
+    zh: "木工坊",
+    access: "staff",
+    openMin: 480,
+    closeMin: 1020,
+    weekdaysOnly: false,
+    capacity: 8,
+    layoutId: "workshop",
+    services: [
+      { kind: "workstations", capacity: 2 },
+      { kind: "storage", capacity: 4 },
+    ],
+    staffRoles: ["carpenter"],
+  },
+  {
+    id: "tailor",
+    type: "tailor",
+    name: "Tailor Shop",
+    zh: "裁缝铺",
+    access: "public",
+    openMin: 540,
+    closeMin: 1050,
+    weekdaysOnly: false,
+    capacity: 8,
+    layoutId: "workshop",
+    services: [
+      { kind: "counters", capacity: 2 },
+      { kind: "workstations", capacity: 2 },
+    ],
+    staffRoles: ["tailor"],
+  },
+  {
+    id: "market",
+    type: "market",
+    name: "Market Hall",
+    zh: "集市大厅",
+    access: "public",
+    openMin: 480,
+    closeMin: 1020,
+    weekdaysOnly: false,
+    capacity: 24,
+    layoutId: "market",
+    services: [
+      { kind: "stalls", capacity: 6 },
+      { kind: "counters", capacity: 2 },
+    ],
+    staffRoles: ["merchant"],
+  },
+  {
+    id: "shop",
+    type: "shop",
+    name: "General Store",
+    zh: "杂货铺",
+    access: "public",
+    openMin: 540,
+    closeMin: 1080,
+    weekdaysOnly: false,
+    capacity: 12,
+    layoutId: "shop",
+    services: [
+      { kind: "counters", capacity: 3 },
+      { kind: "shelves", capacity: 4 },
+    ],
+    staffRoles: ["shopkeeper"],
+  },
+  {
+    id: "bakery",
+    type: "bakery",
+    name: "Bakery",
+    zh: "面包房",
+    access: "public",
+    openMin: 300,
+    closeMin: 840,
+    weekdaysOnly: false,
+    capacity: 10,
+    layoutId: "bakery",
+    services: [
+      { kind: "counters", capacity: 4 },
+      { kind: "workstations", capacity: 2 },
+    ],
+    staffRoles: ["baker"],
+  },
+  {
+    id: "clinic",
+    type: "clinic",
+    name: "Clinic",
+    zh: "诊所",
+    access: "public",
+    openMin: 480,
+    closeMin: 1080,
+    weekdaysOnly: false,
+    capacity: 12,
+    layoutId: "clinic",
+    services: [
+      { kind: "beds", capacity: 3 },
+      { kind: "seats", capacity: 4 },
+    ],
+    staffRoles: ["doctor"],
+  },
+  {
+    id: "farmhouse",
+    type: "farmhouse",
+    name: "Farmhouse",
+    zh: "农舍",
+    access: "staff",
+    openMin: 300,
+    closeMin: 1200,
+    weekdaysOnly: false,
+    capacity: 10,
+    layoutId: "farmhouse",
+    services: [
+      { kind: "living", capacity: 4 },
+      { kind: "storage", capacity: 4 },
+    ],
+    staffRoles: ["farmer"],
+  },
+  {
+    id: "barn",
+    type: "barn",
+    name: "Barn",
+    zh: "谷仓",
+    access: "staff",
+    openMin: 300,
+    closeMin: 1200,
+    weekdaysOnly: false,
+    capacity: 16,
+    layoutId: "barn",
+    services: [
+      { kind: "stalls", capacity: 6 },
+      { kind: "storage", capacity: 6 },
+    ],
+    staffRoles: ["farmer", "stablehand"],
+  },
+  {
+    id: "stable",
+    type: "stable",
+    name: "Stable",
+    zh: "马厩",
+    access: "staff",
+    openMin: 360,
+    closeMin: 1200,
+    weekdaysOnly: false,
+    capacity: 14,
+    layoutId: "stable",
+    services: [
+      { kind: "stalls", capacity: 6 },
+      { kind: "storage", capacity: 2 },
+    ],
+    staffRoles: ["stablehand"],
+  },
+];
+
+/** All 33 building interiors (18 private homes + 15 public/staff buildings), sorted by id. */
+export const INTERIOR_DEF_LIST: readonly InteriorDef[] = Object.freeze([
+  ...Array.from({ length: HOME_COUNT }, (_, index): InteriorDef => {
+    const id = homeIdForHousehold(index + 1);
+    return {
+      id,
+      buildingId: id,
+      type: "home",
+      name: HOME_NAMES[index] ?? id,
+      zh: HOME_ZH_NAMES[index] ?? id,
+      access: "private",
+      openMin: null,
+      closeMin: null,
+      weekdaysOnly: false,
+      capacity: HOME_TIER_DEFS[0]!.capacity,
+      layoutId: HOME_TIER_DEFS[0]!.layoutId,
+      tierLayoutIds: HOME_TIER_DEFS.map((tier) => tier.layoutId),
+      services: [],
+    };
+  }),
+  ...PUBLIC_INTERIOR_SPECS.map((spec): InteriorDef => ({ ...spec, buildingId: spec.id })),
+].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+
+export const INTERIOR_DEFS: Readonly<Record<string, InteriorDef>> = Object.freeze(
+  Object.fromEntries(INTERIOR_DEF_LIST.map((def) => [def.id, def])),
+);
+
+export function interiorDefFor(buildingId: string): InteriorDef | undefined {
+  return INTERIOR_DEFS[buildingId];
+}
+
+// ---------------------------------------------------------------------------
 // Command catalog / content payload
 // ---------------------------------------------------------------------------
 
@@ -2075,6 +2812,14 @@ export const TOWN_COMMAND_CATALOG: Readonly<
   say: {
     description: "Send a short chat message to all connected participants.",
     payload: { text: "string (1-120 chars)" },
+  },
+  enter: {
+    description:
+      "Enter a public building interior near its door during opening hours (server validates proximity, access, hours and capacity).",
+    payload: { buildingId: "string (building/place id)" },
+  },
+  exit: {
+    description: "Exit the building interior your visitor is currently inside and return to its door tile.",
   },
 };
 
@@ -2151,6 +2896,94 @@ export function buildTownContentPayload(
       },
     };
   });
+  const doorById = new Map(places.map((p) => [p.id, { x: p.door.x, y: p.door.y }]));
+  const interiors = INTERIOR_DEF_LIST.map((def) => {
+    const door = doorById.get(def.id);
+    return {
+      id: def.id,
+      buildingId: def.buildingId,
+      type: def.type,
+      name: def.name,
+      zh: def.zh,
+      access: def.access,
+      openMin: def.openMin,
+      closeMin: def.closeMin,
+      weekdaysOnly: def.weekdaysOnly,
+      capacity: def.capacity,
+      layout: def.layoutId,
+      ...(def.tierLayoutIds !== undefined ? { tierLayouts: [...def.tierLayoutIds] } : {}),
+      services: def.services.map((s) => ({ kind: s.kind, capacity: s.capacity })),
+      ...(def.staffRoles !== undefined ? { staffRoles: [...def.staffRoles] } : {}),
+      ...(door !== undefined ? { door: { x: door.x, y: door.y } } : {}),
+    };
+  });
+  const interiorLayouts: Record<string, unknown> = {};
+  for (const lay of Object.values(INTERIOR_LAYOUTS)) {
+    interiorLayouts[lay.id] = {
+      width: lay.width,
+      height: lay.height,
+      rooms: lay.rooms.map((r) => ({
+        id: r.id,
+        label: r.label,
+        zh: r.zh,
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        kind: r.kind,
+      })),
+    };
+  }
+  const housing = {
+    maxHouseholdSize: HUMAN_HOUSEHOLD_MAX_SIZE,
+    enterRadius: INTERIOR_ENTER_RADIUS,
+    tiers: HOME_TIER_DEFS.map((tier) => ({
+      tier: tier.tier,
+      label: tier.label,
+      zh: tier.zh,
+      capacity: tier.capacity,
+      baseComfort: tier.baseComfort,
+      upgradeCoins: tier.upgradeCoins,
+      upgradeTimber: tier.upgradeTimber,
+      layout: tier.layoutId,
+    })),
+    furniture: FURNITURE_KINDS.map((kind) => {
+      const def = FURNITURE_DEFS[kind];
+      return {
+        kind: def.kind,
+        label: def.label,
+        zh: def.zh,
+        good: def.good,
+        maxPerHome: def.maxPerHome,
+        comfort: def.comfort,
+        venues: [...def.venues],
+      };
+    }),
+    effects: {
+      homeSleepEnergyPer100: HOME_SLEEP_ENERGY_COMFORT_BONUS,
+      homeRestEnergyPer100: HOME_REST_ENERGY_COMFORT_BONUS,
+      homeHygienePer100: HOME_HYGIENE_COMFORT_BONUS,
+      homeJoyPer100: HOME_JOY_COMFORT_BONUS,
+      publicCleanHygieneBonus: PUBLIC_CLEAN_HYGIENE_BONUS,
+      publicLowCleanlinessThreshold: PUBLIC_LOW_CLEANLINESS_THRESHOLD,
+      publicLowCleanlinessDisgust: PUBLIC_LOW_CLEANLINESS_DISGUST,
+      publicHighComfortJoy: PUBLIC_HIGH_COMFORT_JOY,
+      clinicRecoveryEnergyBonus: CLINIC_RECOVERY_ENERGY_BONUS,
+    },
+    cleaning: {
+      threshold: HOME_CLEAN_THRESHOLD,
+      restore: HOME_CLEAN_RESTORE,
+      repairThreshold: HOME_REPAIR_THRESHOLD,
+      repairRestore: HOME_REPAIR_RESTORE,
+      repairCostCoins: HOME_REPAIR_COST,
+      publicCleanThreshold: PUBLIC_CLEAN_THRESHOLD,
+      publicCleanRestore: PUBLIC_CLEAN_RESTORE,
+      publicRepairThreshold: PUBLIC_REPAIR_THRESHOLD,
+      publicRepairRestore: PUBLIC_REPAIR_RESTORE,
+      publicRepairCostCoins: PUBLIC_REPAIR_COST,
+      minCondition: INTERIOR_MIN_CONDITION,
+    },
+  };
   return {
     game: "town",
     roles,
@@ -2192,6 +3025,9 @@ export function buildTownContentPayload(
       })),
     })),
     phases: ["night", "dawn", "day", "dusk"],
+    interiors,
+    interiorLayouts,
+    housing,
     places: places.map((p) => ({
       id: p.id,
       kind: p.kind,

@@ -39,7 +39,6 @@ import {
 import {
   HOME_COUNT,
   HOME_NAMES,
-  HUMAN_HOUSEHOLD_MAX_SIZE,
   HUMAN_LIFECYCLE_MINUTE,
   ROLE_DEFS,
   TOWN_TICKS_PER_DAY,
@@ -99,6 +98,7 @@ import {
   skillLevel,
 } from "./skills.js";
 import { handleResidentBirthEconomy, handleResidentEstate } from "./economy.js";
+import { homeCapacity } from "./interiors.js";
 
 interface LivingResident {
   eid: EntityId;
@@ -290,6 +290,7 @@ function moveGroup(
 }
 
 function findMarriageDestination(
+  world: World,
   a: LivingResident,
   b: LivingResident,
   occupancy: ReadonlyMap<string, number>,
@@ -336,15 +337,16 @@ function findMarriageDestination(
   ];
   candidates.sort((x, y) => y.priority - x.priority || (x.homeId < y.homeId ? -1 : 1));
   for (const candidate of candidates) {
-    if (candidate.occ + candidate.group.length <= HUMAN_HOUSEHOLD_MAX_SIZE) {
+    if (candidate.occ + candidate.group.length <= homeCapacity(world, candidate.homeId)) {
       return { homeId: candidate.homeId, movers: candidate.group };
     }
   }
-  // No room in either partner's home: look for an available home for both.
+  // No room in either partner's home: look for an available home for both
+  // (tier capacity: 4/6/8 depending on housing upgrades).
   for (let i = 1; i <= HOME_COUNT; i += 1) {
     const homeId = `home-${String(i).padStart(2, "0")}`;
     const occ = occupancy.get(homeId) ?? 0;
-    if (occ + groupA.length + groupB.length <= HUMAN_HOUSEHOLD_MAX_SIZE) {
+    if (occ + groupA.length + groupB.length <= homeCapacity(world, homeId)) {
       return { homeId, movers: [...groupA, ...groupB] };
     }
   }
@@ -370,7 +372,7 @@ function marryResidents(
   ) {
     return false;
   }
-  const destination = findMarriageDestination(a, b, occupancy, byId);
+  const destination = findMarriageDestination(world, a, b, occupancy, byId);
   if (destination === null) return false;
   const destHome = destination.homeId;
   if (destination.movers.length > 0) moveGroup(world, destination.movers, destHome);
@@ -637,7 +639,7 @@ function runDaily(
         for (const child of adultChildren) {
           const group = collectDependentGroup(child, byId);
           if (group.length === 0) continue;
-          if (targetOcc + group.length <= HUMAN_HOUSEHOLD_MAX_SIZE) {
+          if (targetOcc + group.length <= homeCapacity(world, oldHome)) {
             const oldHomeId = child.info.homeId;
             moveGroup(world, group, oldHome);
             // Update occupancy for any later siblings in this same death.
@@ -933,7 +935,7 @@ function runDaily(
         livingPopulation,
         populationTarget: sim.residentPopulationTarget,
         populationCap: sim.residentPopulationCap,
-        homeRoom: Math.max(0, HUMAN_HOUSEHOLD_MAX_SIZE - occupancyAtHome),
+        homeRoom: Math.max(0, homeCapacity(world, entry.info.homeId) - occupancyAtHome),
         config: sim.human,
       });
       if (chance <= 0) continue;
@@ -1128,7 +1130,7 @@ function processDueBirths(
     if (ctx.tick < pregnancy.dueTick) continue;
     const all = collectResidents(world);
     const occupancy = homeOccupancy(all);
-    const room = HUMAN_HOUSEHOLD_MAX_SIZE - (occupancy.get(mother.info.homeId) ?? 0);
+    const room = homeCapacity(world, mother.info.homeId) - (occupancy.get(mother.info.homeId) ?? 0);
     const livingCount = all.length;
     const litter = Math.max(1, Math.min(2, pregnancy.litterSize));
     if (

@@ -45,6 +45,7 @@ import { OFFLINE_MAX_AGED_DAYS, offlineAgeMemory } from "./memory.js";
 import { offlineAgeRelationships } from "./relationships.js";
 import { offlineAgeSkills } from "./skills.js";
 import { advanceTownEconomyOffline } from "./economy.js";
+import { advanceTownInteriorsOffline } from "./interiors.js";
 
 export function advanceTownOffline(
   world: World,
@@ -174,6 +175,9 @@ export function advanceTownOffline(
   // Bounded offline economy: capped crops/production/consumption days, no
   // wages/taxes/prices/trade, no events and TownStats unchanged.
   advanceTownEconomyOffline(world, seed, context.fromTick, context.toTick);
+  // Bounded offline housing: capped decay/cleaning and at most one
+  // treasury-funded overcrowded-home upgrade (conserved, no wallet/stats/events).
+  advanceTownInteriorsOffline(world, seed, context.fromTick, context.toTick);
   for (const eid of world.query(AnimalInfo)) {
     if (world.hasComponent(eid, AnimalMotion)) {
       world.removeComponent(eid, AnimalMotion);

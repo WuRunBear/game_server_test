@@ -53,6 +53,9 @@ import {
   CROP_KINDS,
   GOOD_IDS,
   GOOD_DEFS,
+  HOME_COUNT,
+  INTERIOR_DEF_LIST,
+  INTERIOR_DEFS,
   ResidentDirective,
   ResidentEconomy,
   ResidentFamily,
@@ -71,11 +74,16 @@ import {
   TownClock,
   TownEconomy,
   TownForage,
+  TownInteriors,
   TownStats,
   TownWeather,
   TILE_FARMLAND,
+  VisitorIndoor,
   WILDLIFE_SPECIES,
   auditTownMoney,
+  homeTierCapacity,
+  summarizeTownInteriors,
+  type TownInteriorSummary,
   priceBounds,
   ageClassFor,
   allocateSpeciesCounts,
@@ -162,6 +170,7 @@ const BASE_TOWN_EVENT_KINDS = [
   "marriage",
   "resident-aged",
   "relationship",
+  "housing",
 ] as const;
 
 type NeedKey = (typeof NEED_KEYS)[number];
@@ -485,6 +494,12 @@ export interface TownInvariantReport {
   invalidEconomy: number;
   /** Missing/invalid crop plots (stage/crop mismatch, out-of-range growth/health, non-farmland tile). */
   invalidCrops: number;
+  /** Missing/invalid TownInteriors state (rooms/tiers/ranges/furniture). */
+  invalidInteriors: number;
+  /** Homes with living residents above their tier capacity. */
+  homeOverCapacity: number;
+  /** VisitorIndoor entries referencing unknown buildings or invalid positions. */
+  visitorsIndoorInvalid: number;
   /** True when every violation counter above is zero. */
   ok: boolean;
 }
@@ -529,6 +544,8 @@ export interface TownDayMetrics {
   society: TownSocietySummary;
   /** End-of-day economy accounts/wallets/prices/stocks/crops summary. */
   economy: TownEconomySummary;
+  /** End-of-day interiors/housing aggregate summary. */
+  interiors: TownInteriorSummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -588,6 +605,8 @@ export interface TownSimSummary {
   society: TownSocietySummary;
   /** Final economy accounts/wallets/prices/stocks/crops summary. */
   economy: TownEconomySummary;
+  /** Final interiors/housing aggregate summary. */
+  interiors: TownInteriorSummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -657,6 +676,7 @@ export interface TownTraceSample {
   residentLifecycle: TownResidentLifecycleSummary;
   society: TownSocietySummary;
   economy: TownEconomySummary;
+  interiors: TownInteriorSummary;
   msPerTick: number;
   residents: TownResidentSample[];
 }
@@ -1216,6 +1236,9 @@ interface InvariantCounters {
   invalidSkills: number;
   invalidEconomy: number;
   invalidCrops: number;
+  invalidInteriors: number;
+  homeOverCapacity: number;
+  visitorsIndoorInvalid: number;
 }
 
 interface Observation {
@@ -1239,6 +1262,7 @@ interface Observation {
   residentLifecycle: TownResidentLifecycleSummary;
   society: TownSocietySummary;
   economy: TownEconomySummary;
+  interiors: TownInteriorSummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -1287,6 +1311,11 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       goodsConsumed: 0,
       tradeImports: 0,
       tradeExports: 0,
+      interiorVisits: 0,
+      homeUpgrades: 0,
+      furnitureBought: 0,
+      homeCleanings: 0,
+      homeRepairs: 0,
     }
   );
 }
@@ -1538,6 +1567,139 @@ function buildEconomySummary(
       summary.crops.plots > 0 ? roundTo(growthSum / summary.crops.plots, 2) : 0;
     summary.crops.avgHealth =
       summary.crops.plots > 0 ? roundTo(healthSum / summary.crops.plots, 2) : 0;
+  }
+  return summary;
+}
+
+function emptyInteriorSummary(): TownInteriorSummary {
+  return {
+    buildings: 0,
+    homes: 0,
+    publicBuildings: 0,
+    residentsIndoor: 0,
+    visitorsIndoor: 0,
+    residentsAtHome: 0,
+    residentsInPublic: 0,
+    visitorsAtHome: 0,
+    visitorsInPublic: 0,
+    occupiedHomes: 0,
+    overcrowdedHomes: 0,
+    avgTier: 0,
+    tiers: { "1": 0, "2": 0, "3": 0 },
+    avgHomeComfort: 0,
+    avgHomeCleanliness: 0,
+    avgHomeCondition: 0,
+    avgPublicComfort: 0,
+    avgPublicCleanliness: 0,
+    avgPublicCondition: 0,
+    furniture: { beds: 0, tables: 0, decor: 0 },
+    serviceUsage: {
+      tavernSeats: 0,
+      tavernSeatCapacity: 0,
+      clinicBeds: 0,
+      clinicBedCapacity: 0,
+      schoolDesks: 0,
+      schoolDeskCapacity: 0,
+      shopCounters: 0,
+      shopCounterCapacity: 0,
+    },
+  };
+}
+
+function cloneInteriorSummary(summary: TownInteriorSummary): TownInteriorSummary {
+  return {
+    ...summary,
+    tiers: { ...summary.tiers },
+    furniture: { ...summary.furniture },
+    serviceUsage: { ...summary.serviceUsage },
+  };
+}
+
+function buildInteriorSummary(
+  world: World,
+  map: TownMap,
+  worldEid: number,
+  invariants: InvariantCounters,
+): TownInteriorSummary {
+  const component = world.getComponent(worldEid, TownInteriors);
+  if (component === undefined || typeof component !== "object" || component.buildings === null) {
+    invariants.invalidInteriors += 1;
+    return emptyInteriorSummary();
+  }
+  const finiteRange = (value: unknown, min: number, max: number): boolean =>
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max;
+  for (const def of INTERIOR_DEF_LIST) {
+    const state = component.buildings[def.id];
+    if (state === undefined || typeof state !== "object" || state === null) {
+      invariants.invalidInteriors += 1;
+      continue;
+    }
+    if (
+      !finiteRange(state.cleanliness, 0, 100) ||
+      !finiteRange(state.condition, 0, 100) ||
+      !finiteRange(state.comfort, 0, 100)
+    ) {
+      invariants.invalidInteriors += 1;
+    }
+    if (def.type === "home") {
+      if (!finiteRange(state.tier, 1, 3)) invariants.invalidInteriors += 1;
+      const furniture = state.furniture;
+      if (
+        furniture === undefined ||
+        !finiteRange(furniture.beds, 0, 8) ||
+        !finiteRange(furniture.tables, 0, 2) ||
+        !finiteRange(furniture.decor, 0, 4)
+      ) {
+        invariants.invalidInteriors += 1;
+      }
+    } else if (state.tier !== 0) {
+      invariants.invalidInteriors += 1;
+    }
+    for (const key of ["lastUpgradeDay", "lastCleanDay", "lastRepairDay"] as const) {
+      const value = state[key];
+      if (value !== undefined && !finiteRange(value, 1, 1_000_000)) {
+        invariants.invalidInteriors += 1;
+      }
+    }
+  }
+  for (let index = 0; index < HOME_COUNT; index += 1) {
+    const homeId = `home-${String(index + 1).padStart(2, "0")}`;
+    const state = component.buildings[homeId];
+    if (state === undefined) continue;
+    const tier = finiteRange(state.tier, 1, 3) ? (state.tier as number) : 1;
+    let occupancy = 0;
+    for (const eid of world.query(ResidentInfo)) {
+      if (world.getComponent(eid, ResidentInfo)?.homeId === homeId) occupancy += 1;
+    }
+    if (occupancy > homeTierCapacity(tier)) invariants.homeOverCapacity += 1;
+  }
+  for (const eid of world.query(VisitorIndoor)) {
+    const indoor = world.getComponent(eid, VisitorIndoor);
+    const transform = world.getTransform(eid);
+    const def = indoor !== undefined ? INTERIOR_DEFS[indoor.buildingId] : undefined;
+    const place = indoor !== undefined ? map.buildings.find((b) => b.id === indoor.buildingId) : undefined;
+    let valid =
+      indoor !== undefined &&
+      typeof indoor.buildingId === "string" &&
+      finiteRange(indoor.enteredTick, 0, Number.MAX_SAFE_INTEGER) &&
+      def !== undefined &&
+      place !== undefined &&
+      transform !== undefined &&
+      Number.isFinite(transform.x) &&
+      Number.isFinite(transform.y) &&
+      Math.abs(transform.x - (place.door.x + 0.5)) < 0.01 &&
+      Math.abs(transform.y - (place.door.y + 0.5)) < 0.01 &&
+      isWalkableTile(map, Math.floor(transform.x), Math.floor(transform.y));
+    if (!valid) invariants.visitorsIndoorInvalid += 1;
+  }
+  const summary = summarizeTownInteriors(world);
+  if (summary === null) {
+    invariants.invalidInteriors += 1;
+    return emptyInteriorSummary();
   }
   return summary;
 }
@@ -2102,6 +2264,7 @@ function observeWorld(
   };
 
   const economy = buildEconomySummary(world, worldEid, map, stats, invariants);
+  const interiors = buildInteriorSummary(world, map, worldEid, invariants);
 
   return {
     tick,
@@ -2145,6 +2308,7 @@ function observeWorld(
     residentLifecycle,
     society: societySummary,
     economy,
+    interiors,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -2195,6 +2359,7 @@ function buildTownTraceSample(
     residentLifecycle: cloneResidentLifecycle(obs.residentLifecycle),
     society: cloneSocietySummary(obs.society),
     economy: cloneEconomySummary(obs.economy),
+    interiors: cloneInteriorSummary(obs.interiors),
     msPerTick: roundTo(msPerTick, 3),
     residents: obs.residents.map((row) => ({
       ...row,
@@ -2403,6 +2568,7 @@ function finalizeDayMetrics(
     residentLifecycle: cloneResidentLifecycle(endObs.residentLifecycle),
     society: cloneSocietySummary(endObs.society),
     economy: cloneEconomySummary(endObs.economy),
+    interiors: cloneInteriorSummary(endObs.interiors),
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -2544,6 +2710,9 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     invalidSkills: 0,
     invalidEconomy: 0,
     invalidCrops: 0,
+    invalidInteriors: 0,
+    homeOverCapacity: 0,
+    visitorsIndoorInvalid: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -2749,7 +2918,10 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.relationshipsWithDeadEdges === 0 &&
         invariants.invalidSkills === 0 &&
         invariants.invalidEconomy === 0 &&
-        invariants.invalidCrops === 0,
+        invariants.invalidCrops === 0 &&
+        invariants.invalidInteriors === 0 &&
+        invariants.homeOverCapacity === 0 &&
+        invariants.visitorsIndoorInvalid === 0,
     };
     const summary: TownSimSummary = {
       gameId: "town",
@@ -2774,6 +2946,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       residentLifecycle: cloneResidentLifecycle(finalObservation.residentLifecycle),
       society: cloneSocietySummary(finalObservation.society),
       economy: cloneEconomySummary(finalObservation.economy),
+      interiors: cloneInteriorSummary(finalObservation.interiors),
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
@@ -2842,6 +3015,11 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     ` crops[ripe=${eco.crops.ripe},growing=${eco.crops.growing}]` +
     ` goods[harvest=${metrics.stats.cropsHarvested},prod=${metrics.stats.goodsProduced}]` +
     ` trade[in=${metrics.stats.tradeImports},out=${metrics.stats.tradeExports}]]` +
+    ` interiors[homes=${metrics.interiors.homes},tiers=1:${metrics.interiors.tiers["1"] ?? 0}/2:${metrics.interiors.tiers["2"] ?? 0}/3:${metrics.interiors.tiers["3"] ?? 0},` +
+    `comfort=${metrics.interiors.avgHomeComfort},clean=${metrics.interiors.avgHomeCleanliness},` +
+    `furn=${metrics.interiors.furniture.beds}/${metrics.interiors.furniture.tables}/${metrics.interiors.furniture.decor},` +
+    `indoor=${metrics.interiors.residentsIndoor}/${metrics.interiors.visitorsIndoor},` +
+    `upg=${metrics.stats.homeUpgrades},furnBought=${metrics.stats.furnitureBought},visits=${metrics.stats.interiorVisits}]` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
     ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
   );
@@ -2936,6 +3114,26 @@ export function formatSummary(summary: TownSimSummary): string {
       ` wheat=${eco.crops.byCrop.wheat} vegetables=${eco.crops.byCrop.vegetables}` +
       ` avgGrowth=${eco.crops.avgGrowth} avgHealth=${eco.crops.avgHealth}`,
   );
+  const intr = summary.interiors;
+  lines.push(
+    `interiors: buildings=${intr.buildings} homes=${intr.homes} public=${intr.publicBuildings}` +
+      ` residentsIndoor=${intr.residentsIndoor} (home=${intr.residentsAtHome},public=${intr.residentsInPublic})` +
+      ` visitorsIndoor=${intr.visitorsIndoor} occupiedHomes=${intr.occupiedHomes} overcrowdedHomes=${intr.overcrowdedHomes}`,
+  );
+  lines.push(
+    `housing: avgTier=${intr.avgTier} tiers[1=${intr.tiers["1"] ?? 0},2=${intr.tiers["2"] ?? 0},3=${intr.tiers["3"] ?? 0}]` +
+      ` homeComfort=${intr.avgHomeComfort} homeCleanliness=${intr.avgHomeCleanliness} homeCondition=${intr.avgHomeCondition}` +
+      ` publicComfort=${intr.avgPublicComfort} publicCleanliness=${intr.avgPublicCleanliness} publicCondition=${intr.avgPublicCondition}` +
+      ` furniture[beds=${intr.furniture.beds},tables=${intr.furniture.tables},decor=${intr.furniture.decor}]` +
+      ` upgrades=${summary.stats.homeUpgrades} furnitureBought=${summary.stats.furnitureBought}` +
+      ` cleanings=${summary.stats.homeCleanings} repairs=${summary.stats.homeRepairs} visits=${summary.stats.interiorVisits}`,
+  );
+  lines.push(
+    `interiors services: tavernSeats=${intr.serviceUsage.tavernSeats}/${intr.serviceUsage.tavernSeatCapacity}` +
+      ` clinicBeds=${intr.serviceUsage.clinicBeds}/${intr.serviceUsage.clinicBedCapacity}` +
+      ` schoolDesks=${intr.serviceUsage.schoolDesks}/${intr.serviceUsage.schoolDeskCapacity}` +
+      ` shopCounters=${intr.serviceUsage.shopCounters}/${intr.serviceUsage.shopCounterCapacity}`,
+  );
   lines.push(
     `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
       ` mean=${summary.animals.generations.mean} maxGeneration=${summary.animals.generations.maxGeneration}` +
@@ -2993,7 +3191,9 @@ export function formatSummary(summary: TownSimSummary): string {
       ` invalidMemory=${inv.invalidMemory} memoryOverCapacity=${inv.memoryOverCapacity}` +
       ` invalidRelationships=${inv.invalidRelationships} relationshipOverCapacity=${inv.relationshipOverCapacity}` +
       ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}` +
-      ` invalidEconomy=${inv.invalidEconomy} invalidCrops=${inv.invalidCrops}`,
+      ` invalidEconomy=${inv.invalidEconomy} invalidCrops=${inv.invalidCrops}` +
+      ` invalidInteriors=${inv.invalidInteriors} homeOverCapacity=${inv.homeOverCapacity}` +
+      ` visitorsIndoorInvalid=${inv.visitorsIndoorInvalid}`,
   );
   lines.push(
     `observer: participant=${summary.observer.participantKey}` +

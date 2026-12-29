@@ -26,6 +26,7 @@ import {
   TownDemography,
   TownEconomy,
   TownForage,
+  TownInteriors,
   TownRuntime,
   TownStats,
   TownWeather,
@@ -72,6 +73,7 @@ import { createTownCommands } from "./commands.js";
 import { advanceTownOffline } from "./offline.js";
 import { createInitialForage } from "./lifecycle.js";
 import { createInitialCrops, createInitialEconomy } from "./economy.js";
+import { createInitialInteriors } from "./interiors.js";
 import type { System } from "../../src/game/definition.js";
 
 export * from "./random.js";
@@ -98,6 +100,7 @@ export * from "./systems.js";
 export * from "./commands.js";
 export * from "./offline.js";
 export * from "./economy.js";
+export * from "./interiors.js";
 export * from "./ai.js";
 
 export interface TownGameOptions {
@@ -264,7 +267,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
   }));
 
   const systems: readonly System[] = createTownSystems(sim);
-  const commands = createTownCommands();
+  const commands = createTownCommands(sim);
 
   return defineGame({
     id: "town",
@@ -280,6 +283,13 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           [TownForage, createInitialForage(sim.map)],
           [TownEconomy, initialEconomy],
           [TownCrops, initialCrops],
+          [
+            TownInteriors,
+            createInitialInteriors(
+              sim.seed,
+              residentPlans.map((plan) => plan.info),
+            ),
+          ],
           [TownStats, { ...initialStats }],
           [
             TownDemography,

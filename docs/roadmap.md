@@ -69,8 +69,13 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       observer economy panels/cards/9 linked charts + price/stock table (41/41 CDP checks, 0 errors);
       dashboard resident wallet/pantry/stock detail, crop overlay filter, economy panel + 2 trend
       sparklines + economy events (99/99 CDP checks, screenshot `town-economy.png`).
-- [ ] **2.2 Interiors & housing** — enterable building/interior spaces or lot state, resident
-      homes with contents/beds/ownership, household storage, housing inheritance.
+- [x] **2.2 Interiors & housing** — `TownInteriors` for 33 buildings/interior layouts/access
+      hours/capacities/services; visitor `enter`/`exit` validation/events (`VisitorIndoor`);
+      resident occupancy + service gating; 18 homes tiers 4/6/8, furniture (beds/tables/decor),
+      conserved upgrades/cleaning/repairs, comfort effects on rest/hygiene/joy; lifecycle
+      capacity/inheritance + AI/offline integration; 30d: avg comfort 85.5, 21 upgrades,
+      75 furniture, invariants 0, 848 tests pass; dashboard/observer UI and docs merge next
+      (`docs/town-interiors-housing.md`).
 - [ ] **2.3 Player–resident interaction** — visitor commands to talk/trade/help/gift/quest;
       resident dialogue/needs responses; visitor inventory and money; dashboard UI.
 - [ ] **2.4 Seasons, weather extremes & hazards** — four seasons, storms/drought/heat/cold,

@@ -38,6 +38,7 @@ import {
   TownAIStats,
   TownClock,
   TownEconomy,
+  TownInteriors,
   TownWeather,
   type ResidentInfoComponent,
   type ResidentStateComponent,
@@ -46,8 +47,10 @@ import {
 import { expressResidentGenome } from "./genetics.js";
 import {
   AI_ACTIONS,
+  INTERIOR_DEFS,
   TOWN_TICKS_PER_DAY,
   clockForTick,
+  homeTierCapacity,
   type AiAction,
   type MemoryKind,
   type RelationshipKind,
@@ -59,6 +62,7 @@ import { dominantEmotion } from "./emotions.js";
 import { MEMORY_AI_SUMMARY_LIMIT, memorySummaryLine, topMemoriesForRecall } from "./memory.js";
 import { summarizeRelationships } from "./relationships.js";
 import { rolePrimarySkillFor, skillLevel, topSkills } from "./skills.js";
+import { interiorServiceCapacity, interiorServiceUsage } from "./interiors.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -477,6 +481,7 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "  sad -> seek close friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
   "  memories/relationships/skills -> prefer places and people with positive memories and trusted friends, avoid rivals and negative-memory places; skilled workers are happier at work and teach/learn faster.",
   "  economy (wallet, householdFood, workplaceStock, prices) -> work shifts to earn wages, buy groceries/meals when affordable, and choose affordable food venues; a town safety net prevents starvation.",
+  "  housing/interiors (home tier, comfort, furniture, cleanliness; tavernSeatsFree, clinicBedsFree, schoolDesksFree, shopCountersFree, current indoor cleanliness/occupants) -> comfortable/upgraded homes restore energy and hygiene and lift mood; tavern meals need a free seat and bakery meals a free counter (otherwise choose home); clinic beds aid recovery; avoid dirty/crowded interiors when possible.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
   "Target must be a place id listed in validPlaces or a resident's id/name; keep reason under 140 characters.",
 ].join("\n");
@@ -590,6 +595,34 @@ export interface TownAIObservation {
       milk: number;
     };
   };
+  /** Compact housing/interior summary (additive; homes tiers 1..3, comfort 0..100). */
+  home: {
+    homeId: string;
+    tier: number;
+    capacity: number;
+    comfort: number;
+    cleanliness: number;
+    condition: number;
+    furniture: { beds: number; tables: number; decor: number };
+    householdSize: number;
+    overcrowded: boolean;
+  };
+  interiors: {
+    current: {
+      buildingId: string;
+      type: string;
+      access: string;
+      cleanliness: number;
+      comfort: number;
+      occupants: number;
+    } | null;
+    services: {
+      tavernSeatsFree: number;
+      clinicBedsFree: number;
+      schoolDesksFree: number;
+      shopCountersFree: number;
+    };
+  };
 }
 
 function formatClockTime(minuteOfDay: number): string {
@@ -672,6 +705,31 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   const primarySkill = rolePrimarySkillFor(info.role);
   const resEconomy = world.getComponent(eid, ResidentEconomy);
   const townEconomy = world.getComponent(worldEid, TownEconomy);
+  const townInteriors = world.getComponent(worldEid, TownInteriors);
+  let householdSize = 0;
+  for (const otherEid of world.query(ResidentInfo)) {
+    const other = world.getComponent(otherEid, ResidentInfo);
+    if (other !== undefined && other.homeId === info.homeId) householdSize += 1;
+  }
+  const homeState = townInteriors?.buildings[info.homeId];
+  const homeTier = Math.max(1, Math.min(3, Math.round(homeState?.tier ?? 1)));
+  const homeCapacity = homeTierCapacity(homeTier);
+  const homeFurniture = homeState?.furniture ?? { beds: 0, tables: 0, decor: 0 };
+  const currentDef =
+    state.indoor && state.placeId !== null ? INTERIOR_DEFS[state.placeId] : undefined;
+  const currentState =
+    currentDef !== undefined && state.placeId !== null
+      ? townInteriors?.buildings[state.placeId]
+      : undefined;
+  const currentUsage =
+    currentDef !== undefined && state.placeId !== null
+      ? interiorServiceUsage(world, state.placeId)
+      : null;
+  const freeService = (buildingId: string, kind: "seats" | "beds" | "desks" | "counters"): number => {
+    const cap = interiorServiceCapacity(buildingId, kind);
+    const used = interiorServiceUsage(world, buildingId).services[kind] ?? 0;
+    return Math.max(0, cap - used);
+  };
   let householdFood = 0;
   let workplaceStock = 0;
   const prices = { bread: 2, meal: 3, ale: 3, vegetables: 2, eggs: 2, milk: 2 };
@@ -785,6 +843,40 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
       householdFood,
       workplaceStock,
       prices,
+    },
+    home: {
+      homeId: info.homeId,
+      tier: homeTier,
+      capacity: homeCapacity,
+      comfort: homeState?.comfort ?? 50,
+      cleanliness: homeState?.cleanliness ?? 80,
+      condition: homeState?.condition ?? 80,
+      furniture: {
+        beds: homeFurniture.beds,
+        tables: homeFurniture.tables,
+        decor: homeFurniture.decor,
+      },
+      householdSize,
+      overcrowded: householdSize > homeCapacity,
+    },
+    interiors: {
+      current:
+        currentDef !== undefined && state.placeId !== null
+          ? {
+              buildingId: state.placeId,
+              type: currentDef.type,
+              access: currentDef.access,
+              cleanliness: currentState?.cleanliness ?? 80,
+              comfort: currentState?.comfort ?? 50,
+              occupants: currentUsage?.occupants ?? 0,
+            }
+          : null,
+      services: {
+        tavernSeatsFree: freeService("tavern", "seats"),
+        clinicBedsFree: freeService("clinic", "beds"),
+        schoolDesksFree: freeService("school", "desks"),
+        shopCountersFree: freeService("shop", "counters"),
+      },
     },
   };
 }
