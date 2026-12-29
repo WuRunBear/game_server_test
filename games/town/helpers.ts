@@ -1,0 +1,658 @@
+/**
+ * Shared world helpers for the town game: entity/state accessors, transient
+ * motion builders, path movement, events, spawning and stats.
+ *
+ * All persistent mutations go through `world.setComponent` / transform updates
+ * with fresh plain objects so replication and persistence see every change.
+ */
+import type { EntityId } from "../../src/core/types.js";
+import type { World } from "../../src/core/world.js";
+import type { GameContext } from "../../src/game/definition.js";
+import {
+  AnimalInfo,
+  AnimalMotion,
+  AnimalState,
+  ResidentDirective,
+  ResidentInfo,
+  ResidentMotion,
+  ResidentNeeds,
+  ResidentState,
+  TownAIStats,
+  TownClock,
+  TownRuntime,
+  TownStats,
+  TownWeather,
+  VisitorInfo,
+  VisitorIntent,
+  type AnimalInfoComponent,
+  type AnimalMotionComponent,
+  type AnimalStateComponent,
+  type ResidentInfoComponent,
+  type ResidentMotionComponent,
+  type ResidentNeedsComponent,
+  type ResidentStateComponent,
+  type TownAIStatsComponent,
+  type TownRuntimeComponent,
+  type TownStatsComponent,
+} from "./components.js";
+import {
+  ACTIVITY_CODES,
+  DOMESTIC_SPECIES,
+  INITIAL_NEEDS,
+  MAX_TOWN_EVENTS_PER_TICK,
+  SPECIES_DEFS,
+  VISITOR_RADIUS,
+  WILDLIFE_SPECIES,
+  allocateSpeciesCounts,
+  type ActivityCode,
+  type AnimalBehavior,
+  type AnimalSpecies,
+  type GoalCode,
+} from "./content.js";
+import {
+  TILE_WALKABLE,
+  TOWN_SPACE,
+  findPlace,
+  isWalkableTile,
+  nearestWalkableTileIndex,
+  placeTargetTile,
+  tileCenter,
+  type PlaceDef,
+  type TownMap,
+} from "./map.js";
+import { GridPathfinder } from "./pathfinding.js";
+import { clamp, hash32, hashString, roundTo3 } from "./random.js";
+
+// ---------------------------------------------------------------------------
+// Simulation context shared by systems/brains/commands for one game config
+// ---------------------------------------------------------------------------
+
+export interface TownCounts {
+  residents: number;
+  wildlife: number;
+  domestic: number;
+}
+
+export interface TownSim {
+  seed: number;
+  map: TownMap;
+  pathfinder: GridPathfinder;
+  places: ReadonlyMap<string, PlaceDef>;
+  counts: TownCounts;
+  baseWildlifeCounts: Record<string, number>;
+  baseDomesticCounts: Record<string, number>;
+}
+
+export function createTownSim(
+  seed: number,
+  map: TownMap,
+  counts: TownCounts,
+): TownSim {
+  const places = new Map<string, PlaceDef>();
+  for (const place of map.places) places.set(place.id, place);
+  return {
+    seed,
+    map,
+    pathfinder: new GridPathfinder(map),
+    places,
+    counts,
+    baseWildlifeCounts: allocateSpeciesCounts(counts.wildlife, WILDLIFE_SPECIES),
+    baseDomesticCounts: allocateSpeciesCounts(counts.domestic, DOMESTIC_SPECIES),
+  };
+}
+
+export function getSimPlace(sim: TownSim, id: string | null): PlaceDef | undefined {
+  if (id === null) return undefined;
+  return sim.places.get(id) ?? findPlace(sim.map, id);
+}
+
+// ---------------------------------------------------------------------------
+// World singleton helpers
+// ---------------------------------------------------------------------------
+
+export function getWorldEntity(world: World): EntityId {
+  const ids = world.findByKind("world");
+  const eid = ids[0];
+  if (eid === undefined) throw new Error("town: world singleton entity is missing");
+  return eid;
+}
+
+export function currentDay(world: World): number {
+  const clock = world.getComponent(getWorldEntity(world), TownClock);
+  return clock?.day ?? 1;
+}
+
+export function currentMinute(world: World): number {
+  const clock = world.getComponent(getWorldEntity(world), TownClock);
+  return clock?.minuteOfDay ?? 0;
+}
+
+function defaultRuntime(day: number): TownRuntimeComponent {
+  return {
+    eventBudget: MAX_TOWN_EVENTS_PER_TICK,
+    lastEventTick: {},
+    lastRestockDay: day,
+  };
+}
+
+export function ensureRuntime(world: World): TownRuntimeComponent {
+  const worldEid = getWorldEntity(world);
+  let runtime = world.getComponent(worldEid, TownRuntime);
+  if (runtime === undefined) {
+    runtime = defaultRuntime(currentDay(world));
+    world.setComponent(worldEid, TownRuntime, runtime);
+  }
+  return runtime;
+}
+
+export function ensureAiStats(world: World): TownAIStatsComponent {
+  const worldEid = getWorldEntity(world);
+  let stats = world.getComponent(worldEid, TownAIStats);
+  if (stats === undefined) {
+    stats = {
+      enabled: false,
+      assigned: 0,
+      requests: 0,
+      ok: 0,
+      invalid: 0,
+      errors: 0,
+      fallbacks: 0,
+      avgLatencyMs: 0,
+    };
+    world.setComponent(worldEid, TownAIStats, stats);
+  }
+  return stats;
+}
+
+export function defaultTownStats(counts: TownCounts): TownStatsComponent {
+  return {
+    residents: counts.residents,
+    wildlife: counts.wildlife,
+    domestic: counts.domestic,
+    hunts: 0,
+    socialEncounters: 0,
+    meals: 0,
+  };
+}
+
+export function updateTownStats(
+  world: World,
+  patch: Partial<TownStatsComponent>,
+): TownStatsComponent {
+  const worldEid = getWorldEntity(world);
+  const current = world.getComponent(worldEid, TownStats) ?? defaultTownStats({
+    residents: 0,
+    wildlife: 0,
+    domestic: 0,
+  });
+  const next: TownStatsComponent = { ...current, ...patch };
+  if (
+    next.residents !== current.residents ||
+    next.wildlife !== current.wildlife ||
+    next.domestic !== current.domestic ||
+    next.hunts !== current.hunts ||
+    next.socialEncounters !== current.socialEncounters ||
+    next.meals !== current.meals
+  ) {
+    world.setComponent(worldEid, TownStats, next);
+    return next;
+  }
+  return current;
+}
+
+/**
+ * Emit a bounded, cooldown-gated `town-event` to all sessions. Returns false
+ * when the per-tick budget or per-kind cooldown suppressed it.
+ */
+export function emitTownEvent(
+  ctx: GameContext,
+  runtime: TownRuntimeComponent,
+  kind: string,
+  cooldownTicks: number,
+  text: string,
+  extra?: Record<string, unknown>,
+): boolean {
+  if (runtime.eventBudget <= 0) return false;
+  const last = runtime.lastEventTick[kind];
+  if (last !== undefined && ctx.tick - last < cooldownTicks) return false;
+  runtime.eventBudget -= 1;
+  runtime.lastEventTick[kind] = ctx.tick;
+  ctx.emitAll("town-event", {
+    kind,
+    text,
+    tick: ctx.tick,
+    ...(extra ?? {}),
+  });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Resident state / needs / motion
+// ---------------------------------------------------------------------------
+
+export const ACTIVITY_SET: ReadonlySet<string> = new Set(ACTIVITY_CODES);
+
+export function makeResidentState(
+  activity: ActivityCode,
+  goal: GoalCode,
+  placeId: string | null,
+  brain: "bt" | "ai",
+  indoor: boolean,
+): ResidentStateComponent {
+  return { activity, goal, placeId, brain, indoor };
+}
+
+/** Patch ResidentState, writing only when a field actually changes. */
+export function patchResidentState(
+  world: World,
+  eid: EntityId,
+  current: ResidentStateComponent,
+  patch: Partial<ResidentStateComponent>,
+): ResidentStateComponent {
+  const activity = patch.activity ?? current.activity;
+  const goal = patch.goal ?? current.goal;
+  const placeId = patch.placeId !== undefined ? patch.placeId : current.placeId;
+  const brain = patch.brain ?? current.brain;
+  const indoor = patch.indoor ?? current.indoor;
+  if (
+    activity === current.activity &&
+    goal === current.goal &&
+    placeId === current.placeId &&
+    brain === current.brain &&
+    indoor === current.indoor
+  ) {
+    return current;
+  }
+  const next: ResidentStateComponent = { activity, goal, placeId, brain, indoor };
+  world.setComponent(eid, ResidentState, next);
+  return next;
+}
+
+export function patchResidentNeeds(
+  world: World,
+  eid: EntityId,
+  current: ResidentNeedsComponent,
+  patch: Partial<ResidentNeedsComponent>,
+): ResidentNeedsComponent {
+  const hunger = patch.hunger !== undefined ? clampInt(patch.hunger) : current.hunger;
+  const thirst = patch.thirst !== undefined ? clampInt(patch.thirst) : current.thirst;
+  const energy = patch.energy !== undefined ? clampInt(patch.energy) : current.energy;
+  const social = patch.social !== undefined ? clampInt(patch.social) : current.social;
+  const hygiene = patch.hygiene !== undefined ? clampInt(patch.hygiene) : current.hygiene;
+  if (
+    hunger === current.hunger &&
+    thirst === current.thirst &&
+    energy === current.energy &&
+    social === current.social &&
+    hygiene === current.hygiene
+  ) {
+    return current;
+  }
+  const next: ResidentNeedsComponent = { hunger, thirst, energy, social, hygiene };
+  world.setComponent(eid, ResidentNeeds, next);
+  return next;
+}
+
+function clampInt(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+export function buildResidentMotion(seed: number, info: ResidentInfoComponent): ResidentMotionComponent {
+  const h = hashString(info.id);
+  return {
+    wakeOffset: (hash32(seed, h, 101) % 31) - 15,
+    bedOffset: (hash32(seed, h, 102) % 36) - 15,
+    shiftOffset: (hash32(seed, h, 103) % 21) - 10,
+    path: [],
+    pathPos: 0,
+    destTile: null,
+    destKey: null,
+    busyUntilTick: 0,
+    busyAction: null,
+    accHunger: 0,
+    accThirst: 0,
+    accEnergy: 0,
+    accSocial: 0,
+    accHygiene: 0,
+    lastBreakfastDay: 0,
+    lastLunchDay: 0,
+    lastDinnerDay: 0,
+    lastShopDay: 0,
+    lastRestTick: -10000,
+    lastSocialEventTick: -10000,
+    lastShelterEventTick: -10000,
+    lastWashDay: 0,
+    aiAppliedKey: null,
+  };
+}
+
+export function ensureResidentMotion(
+  world: World,
+  eid: EntityId,
+  info: ResidentInfoComponent,
+  seed: number,
+): ResidentMotionComponent {
+  let motion = world.getComponent(eid, ResidentMotion);
+  if (motion === undefined) {
+    motion = buildResidentMotion(seed, info);
+    world.setComponent(eid, ResidentMotion, motion);
+  }
+  return motion;
+}
+
+export function buildAnimalMotion(homeTile: number): AnimalMotionComponent {
+  return {
+    homeTile,
+    path: [],
+    pathPos: 0,
+    destTile: null,
+    destKey: null,
+    nextDecisionTick: 0,
+    huntReadyTick: 0,
+    fleeUntilTick: 0,
+    nextFleeCheckTick: 0,
+    nextHuntCheckTick: 0,
+    targetEid: null,
+    targetTile: null,
+    repathTick: 0,
+    lastHuntDay: 0,
+    busyUntilTick: 0,
+  };
+}
+
+function animalAnchorTile(map: TownMap, info: AnimalInfoComponent, currentTile: number): number {
+  if (info.wild) return currentTile;
+  const placeTile = placeTargetTile(map, info.homeId);
+  if (placeTile !== null) return placeTile;
+  return currentTile;
+}
+
+export function ensureAnimalMotion(
+  world: World,
+  eid: EntityId,
+  info: AnimalInfoComponent,
+  map: TownMap,
+): AnimalMotionComponent {
+  let motion = world.getComponent(eid, AnimalMotion);
+  if (motion === undefined) {
+    const transform = world.getTransform(eid);
+    const tile =
+      transform !== undefined
+        ? tileOfPosition(map, transform.x, transform.y)
+        : map.spawn.y * map.width + map.spawn.x;
+    motion = buildAnimalMotion(animalAnchorTile(map, info, tile));
+    world.setComponent(eid, AnimalMotion, motion);
+  }
+  return motion;
+}
+
+export function tileOfPosition(map: TownMap, x: number, y: number): number {
+  const tx = Math.max(0, Math.min(map.width - 1, Math.floor(x)));
+  const ty = Math.max(0, Math.min(map.height - 1, Math.floor(y)));
+  const idx = ty * map.width + tx;
+  if (isWalkableTile(map, tx, ty) && TILE_WALKABLE[map.tiles[idx] ?? 7]) return idx;
+  const nearest = nearestWalkableTileIndex(map, tx, ty, 8);
+  return nearest >= 0 ? nearest : map.spawn.y * map.width + map.spawn.x;
+}
+
+export function setAnimalBehavior(
+  world: World,
+  eid: EntityId,
+  current: AnimalStateComponent | undefined,
+  behavior: AnimalBehavior,
+): AnimalStateComponent {
+  if (current !== undefined && current.behavior === behavior) return current;
+  const next: AnimalStateComponent = { behavior };
+  world.setComponent(eid, AnimalState, next);
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Path following / movement
+// ---------------------------------------------------------------------------
+
+/**
+ * Ensure `motion` has a path to `targetTile` for destination `destKey`.
+ * Reuses the existing path when the destination is unchanged. Returns false
+ * when unreachable.
+ */
+export function setPathDestination(
+  sim: TownSim,
+  motion: {
+    path: number[];
+    pathPos: number;
+    destTile: number | null;
+    destKey: string | null;
+  },
+  fromTile: number,
+  targetTile: number,
+  destKey: string,
+): boolean {
+  if (!isWalkableTile(sim.map, targetTile % sim.map.width, Math.floor(targetTile / sim.map.width))) {
+    return false;
+  }
+  if (motion.destKey === destKey && motion.destTile === targetTile) {
+    return true;
+  }
+  if (fromTile === targetTile) {
+    motion.path = [];
+    motion.pathPos = 0;
+    motion.destTile = targetTile;
+    motion.destKey = destKey;
+    return true;
+  }
+  const path = sim.pathfinder.findPath(fromTile, targetTile);
+  if (path === null) return false;
+  motion.path = path;
+  motion.pathPos = 0;
+  motion.destTile = targetTile;
+  motion.destKey = destKey;
+  return true;
+}
+
+export function clearDestination(motion: {
+  path: number[];
+  pathPos: number;
+  destTile: number | null;
+  destKey: string | null;
+}): void {
+  motion.path = [];
+  motion.pathPos = 0;
+  motion.destTile = null;
+  motion.destKey = null;
+}
+
+export function isAtDestination(motion: {
+  path: number[];
+  pathPos: number;
+  destTile: number | null;
+}): boolean {
+  return motion.destTile !== null && motion.pathPos >= motion.path.length;
+}
+
+/**
+ * Move an entity along its motion path by up to `step` tiles. Returns true if
+ * the entity moved.
+ */
+export function advanceAlongPath(
+  world: World,
+  eid: EntityId,
+  motion: {
+    path: number[];
+    pathPos: number;
+    destTile: number | null;
+    destKey: string | null;
+  },
+  step: number,
+  map: TownMap,
+): boolean {
+  if (step <= 0 || motion.pathPos >= motion.path.length) return false;
+  const transform = world.getTransform(eid);
+  if (!transform) return false;
+  let x = transform.x;
+  let y = transform.y;
+  let remaining = step;
+  let moved = false;
+  let guard = 0;
+  while (remaining > 1e-9 && motion.pathPos < motion.path.length && guard < 8) {
+    guard += 1;
+    const nextTile = motion.path[motion.pathPos]!;
+    const target = tileCenter(nextTile, map.width);
+    const dx = target.x - x;
+    const dy = target.y - y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= remaining + 1e-9) {
+      x = target.x;
+      y = target.y;
+      remaining -= dist;
+      motion.pathPos += 1;
+      moved = true;
+      if (dist < 1e-9) break;
+    } else {
+      x += (dx / dist) * remaining;
+      y += (dy / dist) * remaining;
+      remaining = 0;
+      moved = true;
+    }
+  }
+  if (moved) {
+    world.updateTransform(eid, { x: roundTo3(x), y: roundTo3(y), space: TOWN_SPACE });
+  }
+  return moved;
+}
+
+export function canStandAt(map: TownMap, x: number, y: number, radius: number): boolean {
+  const points: ReadonlyArray<readonly [number, number]> = [
+    [x, y],
+    [x - radius, y - radius],
+    [x + radius, y - radius],
+    [x - radius, y + radius],
+    [x + radius, y + radius],
+  ];
+  for (const [px, py] of points) {
+    if (!isWalkableTile(map, Math.floor(px), Math.floor(py))) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Spawning
+// ---------------------------------------------------------------------------
+
+export interface ResidentPlan {
+  info: ResidentInfoComponent;
+  homeTile: number;
+}
+
+export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): EntityId {
+  const center = tileCenter(plan.homeTile, sim.map.width);
+  return world.createEntity("resident", {
+    transform: { x: center.x, y: center.y, space: TOWN_SPACE },
+    components: [
+      [ResidentInfo, plan.info],
+      [ResidentNeeds, { ...INITIAL_NEEDS }],
+      [
+        ResidentState,
+        makeResidentState("sleeping", "sleep", plan.info.homeId, "bt", true),
+      ],
+    ],
+  });
+}
+
+export interface AnimalPlan {
+  info: AnimalInfoComponent;
+  species: AnimalSpecies;
+  tile: number;
+  behavior: AnimalBehavior;
+}
+
+export function spawnAnimal(world: World, sim: TownSim, plan: AnimalPlan): EntityId {
+  const center = tileCenter(plan.tile, sim.map.width);
+  const x = roundTo3(center.x + (((hash32(plan.tile, plan.species.length) % 5) - 2) * 0.05));
+  const y = roundTo3(center.y + (((hash32(plan.tile, plan.species.length, 3) % 5) - 2) * 0.05));
+  return world.createEntity(plan.species, {
+    transform: { x, y, space: TOWN_SPACE },
+    components: [
+      [AnimalInfo, plan.info],
+      [AnimalState, { behavior: plan.behavior }],
+    ],
+  });
+}
+
+const VISITOR_SPAWN_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [2, 0],
+  [-2, 0],
+  [0, 2],
+  [0, -2],
+];
+
+export function visitorSpawnPosition(map: TownMap, index: number): { x: number; y: number } {
+  const ring = VISITOR_SPAWN_OFFSETS;
+  for (let attempt = 0; attempt < 64; attempt += 1) {
+    const offset = ring[(index + attempt) % ring.length]!;
+    const distance = Math.floor((index + attempt) / ring.length);
+    const tx = map.spawn.x + offset[0] + distance * 3;
+    const ty = map.spawn.y + offset[1];
+    if (isWalkableTile(map, tx, ty)) return { x: tx + 0.5, y: ty + 0.5 };
+  }
+  return { x: map.spawn.x + 0.5, y: map.spawn.y + 0.5 };
+}
+
+export function spawnVisitor(
+  world: World,
+  map: TownMap,
+  participantKey: string,
+  index: number,
+): EntityId {
+  const pos = visitorSpawnPosition(map, index);
+  return world.createEntity("visitor", {
+    transform: { x: pos.x, y: pos.y, space: TOWN_SPACE },
+    components: [
+      [VisitorInfo, { name: participantKey }],
+      [VisitorIntent, { dx: 0, dy: 0 }],
+    ],
+  });
+}
+
+export function countAnimalSpecies(world: World): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const eid of world.query(AnimalInfo)) {
+    const info = world.getComponent(eid, AnimalInfo);
+    if (!info) continue;
+    counts[info.species] = (counts[info.species] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function countWildlife(world: World): number {
+  let count = 0;
+  for (const eid of world.query(AnimalInfo)) {
+    if (world.getComponent(eid, AnimalInfo)?.wild) count += 1;
+  }
+  return count;
+}
+
+export function countDomestic(world: World): number {
+  let count = 0;
+  for (const eid of world.query(AnimalInfo)) {
+    if (world.getComponent(eid, AnimalInfo)?.wild === false) count += 1;
+  }
+  return count;
+}
+
+export function speciesBaseCount(sim: TownSim, species: AnimalSpecies): number {
+  return sim.baseWildlifeCounts[species] ?? sim.baseDomesticCounts[species] ?? 0;
+}
+
+export function isWildSpecies(species: AnimalSpecies): boolean {
+  return SPECIES_DEFS[species].wild;
+}

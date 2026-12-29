@@ -1,0 +1,96 @@
+/**
+ * Town world-configuration environment variables, parsed once at module load.
+ *
+ * `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT` and
+ * `TOWN_DOMESTIC_COUNT` configure the default `townGame` singleton. Tests and
+ * the future headless town lab can bypass the env with `createTownGame(options)`.
+ *
+ * AI model configuration lives in `ai.ts` (`parseTownAIConfig`).
+ */
+
+export const DEFAULT_TOWN_SEED = 0x70a1d0; // 7377360
+export const DEFAULT_RESIDENT_COUNT = 50;
+export const DEFAULT_WILDLIFE_COUNT = 100;
+export const DEFAULT_DOMESTIC_COUNT = 60;
+
+export const MAX_RESIDENT_COUNT = 200;
+export const MAX_WILDLIFE_COUNT = 400;
+export const MAX_DOMESTIC_COUNT = 300;
+
+export interface TownGameEnv {
+  readonly seed: number;
+  readonly residentCount: number;
+  readonly wildlifeCount: number;
+  readonly domesticCount: number;
+}
+
+function parseInteger(
+  name: string,
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (
+    raw.trim() === "" ||
+    !Number.isSafeInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw new Error(
+      `Invalid ${name}: ${JSON.stringify(raw)} (expected an integer in ${min}..${max})`,
+    );
+  }
+  return value;
+}
+
+/**
+ * Pure parser for the town game env. Throws descriptive errors on invalid
+ * values; never mutates `env`.
+ */
+export function parseTownGameEnv(env: Record<string, string | undefined>): TownGameEnv {
+  let seed = DEFAULT_TOWN_SEED;
+  const rawSeed = env.TOWN_SEED;
+  if (rawSeed !== undefined && rawSeed !== "") {
+    const parsed = Number(rawSeed);
+    if (rawSeed.trim() === "" || !Number.isSafeInteger(parsed) || parsed < 0) {
+      throw new Error(
+        `Invalid TOWN_SEED: ${JSON.stringify(rawSeed)} (expected a non-negative safe integer)`,
+      );
+    }
+    seed = parsed;
+  }
+  return {
+    seed,
+    residentCount: parseInteger(
+      "TOWN_RESIDENT_COUNT",
+      env.TOWN_RESIDENT_COUNT,
+      DEFAULT_RESIDENT_COUNT,
+      1,
+      MAX_RESIDENT_COUNT,
+    ),
+    wildlifeCount: parseInteger(
+      "TOWN_WILDLIFE_COUNT",
+      env.TOWN_WILDLIFE_COUNT,
+      DEFAULT_WILDLIFE_COUNT,
+      0,
+      MAX_WILDLIFE_COUNT,
+    ),
+    domesticCount: parseInteger(
+      "TOWN_DOMESTIC_COUNT",
+      env.TOWN_DOMESTIC_COUNT,
+      DEFAULT_DOMESTIC_COUNT,
+      0,
+      MAX_DOMESTIC_COUNT,
+    ),
+  };
+}
+
+/** Process-level defaults used by `townGame`; read once at module load. */
+export const TOWN_ENV: TownGameEnv = parseTownGameEnv(process.env);
+export const TOWN_SEED = TOWN_ENV.seed;
+export const TOWN_RESIDENT_COUNT = TOWN_ENV.residentCount;
+export const TOWN_WILDLIFE_COUNT = TOWN_ENV.wildlifeCount;
+export const TOWN_DOMESTIC_COUNT = TOWN_ENV.domesticCount;

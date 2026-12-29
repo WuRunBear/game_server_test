@@ -1,0 +1,1186 @@
+/**
+ * Pure content, tuning and schedule definitions for the town game.
+ *
+ * Code-first: roles, names, schedules, species, timings and the content event
+ * payload all live in TypeScript. Nothing here touches the world or env.
+ */
+import { hash32 } from "./random.js";
+
+// ---------------------------------------------------------------------------
+// Time / clock
+// ---------------------------------------------------------------------------
+
+/** Logical ticks in one in-game day (24h). At 20 tps this is 120s; 1h = 100 ticks. */
+export const TOWN_TICKS_PER_DAY = 2400;
+export const MINUTES_PER_DAY = 1440;
+export const MINUTES_PER_HOUR = 60;
+export const TICKS_PER_HOUR = TOWN_TICKS_PER_DAY / 24; // 100
+/** Simulation ticks per in-game hour (used for rate constants). */
+export const TICKS_PER_GAME_HOUR = TICKS_PER_HOUR;
+
+export type WeatherKind = "clear" | "overcast" | "rain" | "storm";
+export type TownPhase = "night" | "dawn" | "day" | "dusk";
+
+export interface TownClockValue {
+  day: number;
+  minuteOfDay: number;
+  phase: TownPhase;
+  weekday: number;
+}
+
+export function dayForTick(tick: number): number {
+  return Math.floor(tick / TOWN_TICKS_PER_DAY) + 1;
+}
+
+export function minuteForTick(tick: number): number {
+  const wrapped = ((tick % TOWN_TICKS_PER_DAY) + TOWN_TICKS_PER_DAY) % TOWN_TICKS_PER_DAY;
+  return Math.floor((wrapped * MINUTES_PER_DAY) / TOWN_TICKS_PER_DAY);
+}
+
+/** Absolute world tick at a given day (1-based) and minute-of-day. */
+export function tickForMinute(day: number, minuteOfDay: number): number {
+  return Math.floor((day - 1) * TOWN_TICKS_PER_DAY + (minuteOfDay * TOWN_TICKS_PER_DAY) / MINUTES_PER_DAY);
+}
+
+export function weekdayForDay(day: number): number {
+  // day 1 = Monday (0) .. day 6 = Saturday (5), day 7 = Sunday (6).
+  return (Math.max(1, day) - 1) % 7;
+}
+
+export function isWeekendDay(day: number): boolean {
+  const weekday = weekdayForDay(day);
+  return weekday === 5 || weekday === 6;
+}
+
+export function isWeekendTick(tick: number): boolean {
+  return isWeekendDay(dayForTick(tick));
+}
+
+export function phaseForMinute(minuteOfDay: number): TownPhase {
+  const m = ((minuteOfDay % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  if (m >= 300 && m < 420) return "dawn"; // 05:00-07:00
+  if (m >= 420 && m < 1140) return "day"; // 07:00-19:00
+  if (m >= 1140 && m < 1320) return "dusk"; // 19:00-22:00
+  return "night";
+}
+
+export function clockForTick(tick: number): TownClockValue {
+  const day = dayForTick(tick);
+  const minuteOfDay = minuteForTick(tick);
+  return {
+    day,
+    minuteOfDay,
+    phase: phaseForMinute(minuteOfDay),
+    weekday: weekdayForDay(day),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Weather (deterministic schedule)
+// ---------------------------------------------------------------------------
+
+export const WEATHER_SEGMENT_TICKS = 300; // 3 in-game hours
+export const WEATHER_KINDS: readonly WeatherKind[] = ["clear", "overcast", "rain", "storm"];
+export const WEATHER_WEIGHTS: ReadonlyArray<readonly [WeatherKind, number]> = [
+  ["clear", 0.47],
+  ["overcast", 0.25],
+  ["rain", 0.18],
+  ["storm", 0.1],
+];
+
+export function isBadWeather(kind: WeatherKind): boolean {
+  return kind === "rain" || kind === "storm";
+}
+
+/**
+ * Pure deterministic weather for a tick. The first segment of day 1 is always
+ * clear; later 300-tick segments pick a kind by weighted hash of
+ * (seed, segment).
+ */
+export function weatherForTick(tick: number, seed: number): WeatherKind {
+  if (tick < WEATHER_SEGMENT_TICKS) return "clear";
+  const segment = Math.floor(tick / WEATHER_SEGMENT_TICKS);
+  const roll = hash32(seed ^ 0x5eed, segment, 17) / 4294967296;
+  let cumulative = 0;
+  for (const [kind, weight] of WEATHER_WEIGHTS) {
+    cumulative += weight;
+    if (roll < cumulative) return kind;
+  }
+  return "clear";
+}
+
+// ---------------------------------------------------------------------------
+// Shared gameplay enums
+// ---------------------------------------------------------------------------
+
+export type AgeGroup = "child" | "teen" | "adult" | "elder";
+
+export type ResidentRole =
+  | "farmer"
+  | "baker"
+  | "fisher"
+  | "shopkeeper"
+  | "merchant"
+  | "tavern_keeper"
+  | "guard"
+  | "doctor"
+  | "teacher"
+  | "carpenter"
+  | "smith"
+  | "clerk"
+  | "tailor"
+  | "stablehand"
+  | "student"
+  | "child"
+  | "retiree";
+
+export const RESIDENT_ROLES: readonly ResidentRole[] = [
+  "farmer",
+  "baker",
+  "fisher",
+  "shopkeeper",
+  "merchant",
+  "tavern_keeper",
+  "guard",
+  "doctor",
+  "teacher",
+  "carpenter",
+  "smith",
+  "clerk",
+  "tailor",
+  "stablehand",
+  "student",
+  "child",
+  "retiree",
+];
+
+export type ActivityCode =
+  | "sleeping"
+  | "eating"
+  | "drinking"
+  | "working"
+  | "commuting"
+  | "shopping"
+  | "socializing"
+  | "leisure"
+  | "sheltering"
+  | "wandering"
+  | "resting"
+  | "studying"
+  | "washing";
+
+export const ACTIVITY_CODES: readonly ActivityCode[] = [
+  "sleeping",
+  "eating",
+  "drinking",
+  "working",
+  "commuting",
+  "shopping",
+  "socializing",
+  "leisure",
+  "sheltering",
+  "wandering",
+  "resting",
+  "studying",
+  "washing",
+];
+
+export type GoalCode =
+  | "sleep"
+  | "eat"
+  | "breakfast"
+  | "lunch"
+  | "dinner"
+  | "drink"
+  | "wash"
+  | "work"
+  | "school"
+  | "socialize"
+  | "leisure"
+  | "shop"
+  | "shelter"
+  | "rest"
+  | "wander"
+  | "ai";
+
+export const GOAL_CODES: readonly GoalCode[] = [
+  "sleep",
+  "eat",
+  "breakfast",
+  "lunch",
+  "dinner",
+  "drink",
+  "wash",
+  "work",
+  "school",
+  "socialize",
+  "leisure",
+  "shop",
+  "shelter",
+  "rest",
+  "wander",
+  "ai",
+];
+
+export type BrainMode = "bt" | "ai";
+
+export type AiAction =
+  | "go_to"
+  | "eat"
+  | "drink"
+  | "sleep"
+  | "work"
+  | "socialize"
+  | "wander"
+  | "wait"
+  | "shelter";
+
+export const AI_ACTIONS: readonly AiAction[] = [
+  "go_to",
+  "eat",
+  "drink",
+  "sleep",
+  "work",
+  "socialize",
+  "wander",
+  "wait",
+  "shelter",
+];
+
+export type AnimalSpecies =
+  | "deer"
+  | "rabbit"
+  | "fox"
+  | "wolf"
+  | "bird"
+  | "dog"
+  | "cat"
+  | "cow"
+  | "sheep"
+  | "chicken"
+  | "horse";
+
+export type AnimalBehavior =
+  | "grazing"
+  | "wandering"
+  | "resting"
+  | "fleeing"
+  | "hunting"
+  | "eating"
+  | "following"
+  | "patrolling"
+  | "pecking"
+  | "herding"
+  | "sleeping";
+
+export const ANIMAL_BEHAVIORS: readonly AnimalBehavior[] = [
+  "grazing",
+  "wandering",
+  "resting",
+  "fleeing",
+  "hunting",
+  "eating",
+  "following",
+  "patrolling",
+  "pecking",
+  "herding",
+  "sleeping",
+];
+
+// ---------------------------------------------------------------------------
+// Roles / schedules
+// ---------------------------------------------------------------------------
+
+export interface ShiftDef {
+  startMin: number;
+  endMin: number;
+  lunchStartMin?: number;
+  lunchEndMin?: number;
+}
+
+export interface SchoolDef {
+  startMin: number;
+  endMin: number;
+  lunchStartMin?: number;
+  lunchEndMin?: number;
+}
+
+export interface RoleDef {
+  id: ResidentRole;
+  label: string;
+  category: "worker" | "student" | "child" | "retiree";
+  workplaceId: string | null;
+  /** Default worker shift on weekdays. */
+  shift: ShiftDef | null;
+  /** Optional shorter/different weekend shift (null = day off). */
+  weekendShift: ShiftDef | null;
+  /** School hours for students/children (weekdays only). */
+  school: SchoolDef | null;
+  wakeMin: number;
+  bedMin: number;
+  /** Workplace is an outdoor POI; bad weather sends the worker to shelter. */
+  outdoorWork: boolean;
+  dinnerStartMin: number;
+  /** Relative likelihood (0..1) of choosing the tavern for dinner. */
+  tavernDinnerChance: number;
+}
+
+function shift(
+  startMin: number,
+  endMin: number,
+  lunchStartMin?: number,
+  lunchEndMin?: number,
+): ShiftDef {
+  return {
+    startMin,
+    endMin,
+    ...(lunchStartMin !== undefined ? { lunchStartMin } : {}),
+    ...(lunchEndMin !== undefined ? { lunchEndMin } : {}),
+  };
+}
+
+export const ROLE_DEFS: Readonly<Record<ResidentRole, RoleDef>> = {
+  farmer: {
+    id: "farmer",
+    label: "Farmer",
+    category: "worker",
+    workplaceId: "farm-field",
+    shift: shift(360, 1020, 720, 780),
+    weekendShift: shift(420, 660),
+    school: null,
+    wakeMin: 300,
+    bedMin: 1290,
+    outdoorWork: true,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.15,
+  },
+  baker: {
+    id: "baker",
+    label: "Baker",
+    category: "worker",
+    workplaceId: "bakery",
+    shift: shift(300, 780, 540, 580),
+    weekendShift: shift(300, 600),
+    school: null,
+    wakeMin: 225,
+    bedMin: 1230,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.1,
+  },
+  fisher: {
+    id: "fisher",
+    label: "Fisher",
+    category: "worker",
+    workplaceId: "riverbank",
+    shift: shift(360, 840, 690, 730),
+    weekendShift: null,
+    school: null,
+    wakeMin: 315,
+    bedMin: 1260,
+    outdoorWork: true,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.25,
+  },
+  shopkeeper: {
+    id: "shopkeeper",
+    label: "Shopkeeper",
+    category: "worker",
+    workplaceId: "shop",
+    shift: shift(540, 1080, 750, 790),
+    weekendShift: shift(600, 840),
+    school: null,
+    wakeMin: 420,
+    bedMin: 1350,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.2,
+  },
+  merchant: {
+    id: "merchant",
+    label: "Market Merchant",
+    category: "worker",
+    workplaceId: "market",
+    shift: shift(480, 960, 720, 760),
+    weekendShift: shift(480, 840),
+    school: null,
+    wakeMin: 390,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.25,
+  },
+  tavern_keeper: {
+    id: "tavern_keeper",
+    label: "Tavern Keeper",
+    category: "worker",
+    workplaceId: "tavern",
+    shift: shift(660, 1260, 900, 960),
+    weekendShift: shift(840, 1320, 1080, 1120),
+    school: null,
+    wakeMin: 480,
+    bedMin: 1380,
+    outdoorWork: false,
+    dinnerStartMin: 1140,
+    tavernDinnerChance: 0.6,
+  },
+  guard: {
+    id: "guard",
+    label: "Town Guard",
+    category: "worker",
+    workplaceId: "guard-post",
+    shift: shift(420, 1140, 720, 780),
+    weekendShift: shift(420, 1140, 720, 780),
+    school: null,
+    wakeMin: 360,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.35,
+  },
+  doctor: {
+    id: "doctor",
+    label: "Doctor",
+    category: "worker",
+    workplaceId: "clinic",
+    shift: shift(480, 1080, 720, 760),
+    weekendShift: shift(540, 780),
+    school: null,
+    wakeMin: 390,
+    bedMin: 1350,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.15,
+  },
+  teacher: {
+    id: "teacher",
+    label: "Teacher",
+    category: "worker",
+    workplaceId: "school",
+    shift: shift(480, 900, 720, 760),
+    weekendShift: null,
+    school: null,
+    wakeMin: 390,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.2,
+  },
+  carpenter: {
+    id: "carpenter",
+    label: "Carpenter",
+    category: "worker",
+    workplaceId: "carpentry",
+    shift: shift(480, 1020, 720, 760),
+    weekendShift: null,
+    school: null,
+    wakeMin: 420,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.3,
+  },
+  smith: {
+    id: "smith",
+    label: "Blacksmith",
+    category: "worker",
+    workplaceId: "smithy",
+    shift: shift(480, 1020, 720, 760),
+    weekendShift: null,
+    school: null,
+    wakeMin: 405,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.3,
+  },
+  clerk: {
+    id: "clerk",
+    label: "Town Clerk",
+    category: "worker",
+    workplaceId: "town-hall",
+    shift: shift(510, 1020, 720, 760),
+    weekendShift: null,
+    school: null,
+    wakeMin: 420,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.2,
+  },
+  tailor: {
+    id: "tailor",
+    label: "Tailor",
+    category: "worker",
+    workplaceId: "tailor",
+    shift: shift(540, 1050, 720, 760),
+    weekendShift: null,
+    school: null,
+    wakeMin: 420,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.2,
+  },
+  stablehand: {
+    id: "stablehand",
+    label: "Stablehand",
+    category: "worker",
+    workplaceId: "stable",
+    shift: shift(390, 960, 720, 760),
+    weekendShift: shift(420, 660),
+    school: null,
+    wakeMin: 345,
+    bedMin: 1290,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0.3,
+  },
+  student: {
+    id: "student",
+    label: "Student",
+    category: "student",
+    workplaceId: "school",
+    shift: null,
+    weekendShift: null,
+    school: { startMin: 510, endMin: 870, lunchStartMin: 720, lunchEndMin: 760 },
+    wakeMin: 405,
+    bedMin: 1320,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0,
+  },
+  child: {
+    id: "child",
+    label: "Child",
+    category: "child",
+    workplaceId: null,
+    shift: null,
+    weekendShift: null,
+    school: { startMin: 540, endMin: 720 },
+    wakeMin: 420,
+    bedMin: 1230,
+    outdoorWork: false,
+    dinnerStartMin: 1080,
+    tavernDinnerChance: 0,
+  },
+  retiree: {
+    id: "retiree",
+    label: "Retiree",
+    category: "retiree",
+    workplaceId: null,
+    shift: null,
+    weekendShift: null,
+    school: null,
+    wakeMin: 390,
+    bedMin: 1260,
+    outdoorWork: false,
+    dinnerStartMin: 1050,
+    tavernDinnerChance: 0.3,
+  },
+};
+
+export const ROLE_TEMPLATE: readonly ResidentRole[] = [
+  "farmer",
+  "student",
+  "shopkeeper",
+  "baker",
+  "guard",
+  "child",
+  "teacher",
+  "carpenter",
+  "fisher",
+  "retiree",
+  "smith",
+  "clerk",
+  "doctor",
+  "tavern_keeper",
+  "merchant",
+  "tailor",
+  "stablehand",
+  "farmer",
+  "student",
+  "child",
+  "guard",
+  "farmer",
+  "retiree",
+  "baker",
+  "student",
+  "farmer",
+  "child",
+  "fisher",
+  "guard",
+  "shopkeeper",
+  "retiree",
+  "student",
+  "farmer",
+  "carpenter",
+  "child",
+  "teacher",
+  "smith",
+  "retiree",
+  "clerk",
+  "farmer",
+  "student",
+  "guard",
+  "tavern_keeper",
+  "merchant",
+  "retiree",
+  "farmer",
+  "child",
+  "student",
+  "farmer",
+  "retiree",
+];
+
+export function ageGroupForRole(role: ResidentRole): AgeGroup {
+  if (role === "child") return "child";
+  if (role === "student") return "teen";
+  if (role === "retiree") return "elder";
+  return "adult";
+}
+
+// ---------------------------------------------------------------------------
+// Names / homes
+// ---------------------------------------------------------------------------
+
+export const HOME_COUNT = 18;
+
+/** Display names for home-01 .. home-18. */
+export const HOME_NAMES: readonly string[] = [
+  "Cedar Cottage",
+  "Willow House",
+  "Maple Lodge",
+  "Oak End",
+  "Harbor View",
+  "Rosewood",
+  "Fern Bank",
+  "Sunrise Cottage",
+  "Elm Corner",
+  "Brookside",
+  "Pine Rest",
+  "Hilltop",
+  "Meadow Gate",
+  "Mill House",
+  "Stonecroft",
+  "Lark Rise",
+  "Ivy Row",
+  "Orchard End",
+];
+
+export const FIRST_NAMES: readonly string[] = [
+  "Mira", "Tomas", "Elena", "Bram", "Clara", "Dorian", "Freya", "Gideon", "Hazel", "Ivo",
+  "Juna", "Kellan", "Lena", "Milo", "Nora", "Oren", "Petra", "Quin", "Rhea", "Silas",
+  "Tessa", "Ulric", "Vera", "Wren", "Xander", "Yara", "Zane", "Anya", "Bennet", "Cora",
+  "Dax", "Etta", "Finn", "Greta", "Hugo", "Iris", "Jasper", "Kira", "Liam", "Maren",
+];
+
+export const LAST_NAMES: readonly string[] = [
+  "Ashford", "Barrow", "Caldwell", "Dunmore", "Everly", "Fairfax", "Grove", "Holloway",
+  "Ingram", "Juniper", "Kettle", "Larkspur", "Marlow", "Nettle", "Oakley", "Pryce",
+  "Quill", "Riverton", "Sable", "Thorne", "Underhill", "Vale", "Whitlock", "Yarrow", "Zeller",
+];
+
+// ---------------------------------------------------------------------------
+// Animals
+// ---------------------------------------------------------------------------
+
+export interface SpeciesDef {
+  species: AnimalSpecies;
+  label: string;
+  wild: boolean;
+  /** Default count within its group (wildlife sums to 100, domestic to 60). */
+  baseCount: number;
+  /** Movement step in tiles per tick (0.05s at 20tps; 0.3 = 6 tiles/s). */
+  speed: number;
+  fleeSpeed: number;
+  decisionMin: number;
+  decisionMax: number;
+  fleeRadius: number;
+  huntRadius: number;
+  huntCooldownTicks: number;
+  prey: readonly AnimalSpecies[];
+  /** Wolves only hunt during dusk/night. */
+  nocturnalHunter: boolean;
+  /** Flees when residents/visitors come close. */
+  fleesPeople: boolean;
+}
+
+export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
+  deer: {
+    species: "deer",
+    label: "Deer",
+    wild: true,
+    baseCount: 22,
+    speed: 0.24,
+    fleeSpeed: 0.4,
+    decisionMin: 80,
+    decisionMax: 200,
+    fleeRadius: 5,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: true,
+  },
+  rabbit: {
+    species: "rabbit",
+    label: "Rabbit",
+    wild: true,
+    baseCount: 34,
+    speed: 0.2,
+    fleeSpeed: 0.36,
+    decisionMin: 50,
+    decisionMax: 140,
+    fleeRadius: 4,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: true,
+  },
+  fox: {
+    species: "fox",
+    label: "Fox",
+    wild: true,
+    baseCount: 10,
+    speed: 0.24,
+    fleeSpeed: 0.34,
+    decisionMin: 70,
+    decisionMax: 160,
+    fleeRadius: 0,
+    huntRadius: 9,
+    huntCooldownTicks: 900,
+    prey: ["rabbit", "chicken"],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+  wolf: {
+    species: "wolf",
+    label: "Wolf",
+    wild: true,
+    baseCount: 6,
+    speed: 0.28,
+    fleeSpeed: 0.36,
+    decisionMin: 80,
+    decisionMax: 190,
+    fleeRadius: 0,
+    huntRadius: 11,
+    huntCooldownTicks: 900,
+    prey: ["deer", "rabbit"],
+    nocturnalHunter: true,
+    fleesPeople: false,
+  },
+  bird: {
+    species: "bird",
+    label: "Bird",
+    wild: true,
+    baseCount: 28,
+    speed: 0.36,
+    fleeSpeed: 0.55,
+    decisionMin: 35,
+    decisionMax: 110,
+    fleeRadius: 3,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: true,
+  },
+  dog: {
+    species: "dog",
+    label: "Dog",
+    wild: false,
+    baseCount: 10,
+    speed: 0.28,
+    fleeSpeed: 0.34,
+    decisionMin: 30,
+    decisionMax: 70,
+    fleeRadius: 0,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+  cat: {
+    species: "cat",
+    label: "Cat",
+    wild: false,
+    baseCount: 14,
+    speed: 0.16,
+    fleeSpeed: 0.28,
+    decisionMin: 70,
+    decisionMax: 180,
+    fleeRadius: 0,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+  cow: {
+    species: "cow",
+    label: "Cow",
+    wild: false,
+    baseCount: 8,
+    speed: 0.08,
+    fleeSpeed: 0.12,
+    decisionMin: 140,
+    decisionMax: 300,
+    fleeRadius: 0,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+  sheep: {
+    species: "sheep",
+    label: "Sheep",
+    wild: false,
+    baseCount: 12,
+    speed: 0.1,
+    fleeSpeed: 0.16,
+    decisionMin: 110,
+    decisionMax: 260,
+    fleeRadius: 0,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+  chicken: {
+    species: "chicken",
+    label: "Chicken",
+    wild: false,
+    baseCount: 12,
+    speed: 0.08,
+    fleeSpeed: 0.2,
+    decisionMin: 35,
+    decisionMax: 90,
+    fleeRadius: 0,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+  horse: {
+    species: "horse",
+    label: "Horse",
+    wild: false,
+    baseCount: 4,
+    speed: 0.18,
+    fleeSpeed: 0.26,
+    decisionMin: 100,
+    decisionMax: 220,
+    fleeRadius: 0,
+    huntRadius: 0,
+    huntCooldownTicks: 0,
+    prey: [],
+    nocturnalHunter: false,
+    fleesPeople: false,
+  },
+};
+
+export const WILDLIFE_SPECIES: readonly AnimalSpecies[] = ["deer", "rabbit", "fox", "wolf", "bird"];
+export const DOMESTIC_SPECIES: readonly AnimalSpecies[] = [
+  "dog",
+  "cat",
+  "cow",
+  "sheep",
+  "chicken",
+  "horse",
+];
+
+/**
+ * Allocate `total` animals across species proportionally to their base counts
+ * using largest remainder, deterministic tie-break by list order.
+ */
+export function allocateSpeciesCounts(
+  total: number,
+  species: readonly AnimalSpecies[],
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  const baseTotal = species.reduce((sum, s) => sum + SPECIES_DEFS[s].baseCount, 0);
+  if (total <= 0 || baseTotal <= 0) {
+    for (const s of species) result[s] = 0;
+    return result;
+  }
+  const entries = species.map((s, index) => {
+    const exact = (total * SPECIES_DEFS[s].baseCount) / baseTotal;
+    const floor = Math.floor(exact);
+    return { species: s, index, floor, remainder: exact - floor };
+  });
+  let assigned = entries.reduce((sum, entry) => sum + entry.floor, 0);
+  for (const entry of entries) result[entry.species] = entry.floor;
+  const byRemainder = entries
+    .slice()
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  let cursor = 0;
+  while (assigned < total && byRemainder.length > 0) {
+    const entry = byRemainder[cursor % byRemainder.length]!;
+    result[entry.species] = (result[entry.species] ?? 0) + 1;
+    assigned += 1;
+    cursor += 1;
+  }
+  return result;
+}
+
+/** Default initial behavior when an animal spawns or is restocked. */
+export function initialAnimalBehavior(species: AnimalSpecies): AnimalBehavior {
+  switch (species) {
+    case "deer":
+    case "cow":
+    case "sheep":
+    case "horse":
+      return "grazing";
+    case "chicken":
+      return "pecking";
+    case "dog":
+      return "patrolling";
+    case "cat":
+      return "resting";
+    case "fox":
+    case "wolf":
+    case "rabbit":
+    case "bird":
+      return "wandering";
+  }
+}
+
+export function defaultWildlifeCounts(): Record<AnimalSpecies, number> {
+  return allocateSpeciesCounts(100, WILDLIFE_SPECIES) as Record<AnimalSpecies, number>;
+}
+
+export function defaultDomesticCounts(): Record<AnimalSpecies, number> {
+  return allocateSpeciesCounts(60, DOMESTIC_SPECIES) as Record<AnimalSpecies, number>;
+}
+
+// ---------------------------------------------------------------------------
+// Needs / movement / interaction tuning
+// ---------------------------------------------------------------------------
+
+export const NEEDS_MAX = 100;
+export const INITIAL_NEEDS = {
+  hunger: 82,
+  thirst: 80,
+  energy: 92,
+  social: 70,
+  hygiene: 88,
+} as const;
+
+/** Per-tick decay rates while awake (integer needs are accumulated). */
+export const NEED_RATES = {
+  hunger: -0.06,
+  thirst: -0.065,
+  energy: -0.055,
+  social: -0.028,
+  hygiene: -0.03,
+} as const;
+
+export const SLEEP_RATES = {
+  hunger: -0.02,
+  thirst: -0.03,
+  energy: 0.11,
+  social: -0.005,
+  hygiene: -0.008,
+} as const;
+
+/**
+ * Active socializing adds this on top of the awake social decay (net +0.112
+ * per tick alone, +0.172 with company; planned social time stops at
+ * social >= 92). A typical 2h evening social session offsets roughly 30-35
+ * points of the ~46/day social decay; company, co-location and encounters
+ * cover the rest, keeping social in a moderate, naturally varying band.
+ */
+export const SOCIALIZING_SOCIAL_BONUS = 0.14;
+/** Extra social gain while socializing with at least one other resident at the same place. */
+export const SOCIAL_COMPANY_BONUS = 0.06;
+/**
+ * Passive social contact while awake indoors with at least one other awake
+ * resident at the same place (family meals/evening at home, tavern/library
+ * company, sheltering together): offsets most of the awake social decay.
+ */
+export const COLOCATED_SOCIAL_BONUS = 0.02;
+/** Immediate social boost for both participants when a social encounter fires. */
+export const SOCIAL_ENCOUNTER_BOOST = 5;
+export const SOCIAL_COMPANY_RADIUS = 3;
+export const RESTING_ENERGY_BONUS = 0.25;
+
+/**
+ * Places treated as indoor social venues: planned socializing there works in
+ * bad weather, and `sheltering` at one counts as socializing for needs/events.
+ */
+export const SOCIAL_VENUE_PLACE_IDS: readonly string[] = ["tavern", "library"];
+export function isSocialVenuePlace(placeId: string | null): boolean {
+  return placeId !== null && SOCIAL_VENUE_PLACE_IDS.includes(placeId);
+}
+
+export const URGENT_HUNGER = 22;
+export const URGENT_THIRST = 22;
+export const URGENT_HYGIENE = 28;
+export const URGENT_SOCIAL = 18;
+export const URGENT_ENERGY = 8;
+export const NAP_RECOVER_ENERGY = 40;
+export const REST_ENERGY_THRESHOLD = 35;
+export const REST_COOLDOWN_TICKS = 400;
+
+export const RESIDENT_STEP = 0.6; // tiles per tick (12 tiles/s real; ~1 tile per game minute)
+export const VISITOR_STEP = 0.7;
+export const VISITOR_RADIUS = 0.28;
+export const AGE_SPEED_FACTOR: Readonly<Record<AgeGroup, number>> = {
+  child: 0.85,
+  teen: 0.95,
+  adult: 1,
+  elder: 0.75,
+};
+
+export const COMMUTE_MARGIN_MINUTES = 8;
+export const COMMUTE_DISTANCE_FACTOR = 1.3;
+export const BREAKFAST_WINDOW_MINUTES = 40;
+export const BREAKFAST_HUNGER_THRESHOLD = 86;
+export const LUNCH_HUNGER_THRESHOLD = 86;
+export const DINNER_HUNGER_THRESHOLD = 88;
+export const DINNER_WINDOW_MINUTES = 60;
+
+export const EAT_DURATION_TICKS = 12;
+export const DRINK_DURATION_TICKS = 6;
+export const WASH_DURATION_TICKS = 12;
+export const SHOP_DURATION_TICKS = 20;
+export const REST_DURATION_TICKS = 40;
+export const SHELTER_STAY_TICKS = 0; // sheltering lasts while the weather is bad
+
+export const EAT_RESTORE_HOME = 48;
+export const EAT_RESTORE_TAVERN = 55;
+export const EAT_RESTORE_BAKERY = 38;
+export const EAT_RESTORE_PACKED = 42;
+export const EAT_THIRST_RESTORE = 22;
+export const DRINK_RESTORE = 45;
+export const WASH_RESTORE = 62;
+/** Morning wash-up window starts at wake and lasts this many game minutes. */
+export const MORNING_WASH_WINDOW_MINUTES = 50;
+/** Morning wash happens only when hygiene is below this value (skips if already clean). */
+export const MORNING_WASH_THRESHOLD = 86;
+export const REST_RESTORE = 10; // via RESTING_ENERGY_BONUS over 40 ticks
+
+export const LUNCH_OUT_MAX_TILES = 8; // nearest food place within this distance of work
+export const LUNCH_OUT_CHANCE = 0.4;
+export const SHOP_CHANCE_PER_DAY = 1 / 3;
+export const TAVERN_DINNER_BONUS = 0.15;
+
+export const SOCIAL_EVENT_COOLDOWN_TICKS = 400;
+export const MEAL_EVENT_COOLDOWN_TICKS = 18;
+export const WORK_EVENT_COOLDOWN_TICKS = 8;
+export const SHELTER_EVENT_COOLDOWN_TICKS = 40;
+export const MAX_TOWN_EVENTS_PER_TICK = 4;
+
+export const HUNT_EAT_TICKS = 40;
+export const FLEE_DURATION_TICKS = 35;
+export const FLEE_CHECK_INTERVAL = 12;
+export const HUNT_CHECK_INTERVAL = 50;
+export const RESTOCK_MAX_WILD_PER_DAY = 2;
+export const RESTOCK_MAX_DOMESTIC_PER_DAY = 2;
+
+export const ANIMAL_PREY_FOR_FLEE: readonly AnimalSpecies[] = ["fox", "wolf"];
+
+export const TOWN_RESTOCK_CHECK_EVERY_TICKS = 1;
+
+// ---------------------------------------------------------------------------
+// Command catalog / content payload
+// ---------------------------------------------------------------------------
+
+export const TOWN_COMMAND_CATALOG: Readonly<
+  Record<string, { description: string; payload?: Record<string, string> }>
+> = {
+  move: {
+    description: "Move your visitor around town (direction vector, length clamped to 1).",
+    payload: { dx: "number", dy: "number" },
+  },
+  say: {
+    description: "Send a short chat message to all connected participants.",
+    payload: { text: "string (1-120 chars)" },
+  },
+};
+
+export interface ContentPlace {
+  id: string;
+  kind: "building" | "poi";
+  type: string;
+  name: string;
+  door: { x: number; y: number };
+}
+
+export interface ContentResident {
+  id: string;
+  name: string;
+  role: ResidentRole;
+  ageGroup: AgeGroup;
+  homeId: string;
+  workplaceId: string | null;
+  household: number;
+}
+
+/**
+ * Build the `content` event payload: roles, residents, activities, species,
+ * places and the command catalog (fresh plain JSON-serializable object).
+ */
+export function buildTownContentPayload(
+  places: readonly ContentPlace[],
+  residents: readonly ContentResident[],
+  counts: { wildlife: number; domestic: number },
+): Record<string, unknown> {
+  const roles = RESIDENT_ROLES.map((role) => {
+    const def = ROLE_DEFS[role];
+    return {
+      id: def.id,
+      label: def.label,
+      category: def.category,
+      workplaceId: def.workplaceId,
+      wakeMinute: def.wakeMin,
+      bedMinute: def.bedMin,
+      shift: def.shift,
+      weekendShift: def.weekendShift,
+      school: def.school,
+    };
+  });
+  const species = (Object.keys(SPECIES_DEFS) as AnimalSpecies[]).map((s) => {
+    const def = SPECIES_DEFS[s];
+    return {
+      id: def.species,
+      label: def.label,
+      wild: def.wild,
+      baseCount: def.baseCount,
+      prey: [...def.prey],
+      nocturnalHunter: def.nocturnalHunter,
+    };
+  });
+  return {
+    game: "town",
+    roles,
+    residents: residents.map((r) => ({ ...r })),
+    activities: [...ACTIVITY_CODES],
+    goals: [...GOAL_CODES],
+    aiActions: [...AI_ACTIONS],
+    animalSpecies: species,
+    animalBehaviors: [...ANIMAL_BEHAVIORS],
+    weatherKinds: [...WEATHER_KINDS],
+    phases: ["night", "dawn", "day", "dusk"],
+    places: places.map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      type: p.type,
+      name: p.name,
+      door: { x: p.door.x, y: p.door.y },
+    })),
+    counts: {
+      residents: residents.length,
+      wildlife: counts.wildlife,
+      domestic: counts.domestic,
+    },
+    ticksPerDay: TOWN_TICKS_PER_DAY,
+    commands: JSON.parse(JSON.stringify(TOWN_COMMAND_CATALOG)) as Record<string, unknown>,
+  };
+}

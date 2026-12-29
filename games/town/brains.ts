@@ -1,0 +1,1250 @@
+/**
+ * Resident behavior tree (default brain) and AI-directive interpreter.
+ *
+ * Every resident runs the same reactive behavior tree with a deterministic
+ * routine derived from role, weekend/day, and personal offsets. Top-level
+ * priority order: urgent hunger/thirst -> sleep -> urgent hygiene/social ->
+ * bad-weather shelter (indoor social venues) -> morning wash -> breakfast ->
+ * work/school (with lunch) -> lunch -> dinner -> errands -> socializing ->
+ * rest -> leisure -> wander.
+ */
+import type { EntityId } from "../../src/core/types.js";
+import type { World } from "../../src/core/world.js";
+import type { GameContext } from "../../src/game/definition.js";
+import {
+  ResidentInfo,
+  TownStats,
+  type ResidentDirectiveComponent,
+  type ResidentInfoComponent,
+  type ResidentMotionComponent,
+  type ResidentNeedsComponent,
+  type ResidentStateComponent,
+  type TownRuntimeComponent,
+} from "./components.js";
+import {
+  BREAKFAST_HUNGER_THRESHOLD,
+  BREAKFAST_WINDOW_MINUTES,
+  COMMUTE_DISTANCE_FACTOR,
+  COMMUTE_MARGIN_MINUTES,
+  DINNER_HUNGER_THRESHOLD,
+  DINNER_WINDOW_MINUTES,
+  DRINK_DURATION_TICKS,
+  DRINK_RESTORE,
+  EAT_DURATION_TICKS,
+  EAT_RESTORE_BAKERY,
+  EAT_RESTORE_HOME,
+  EAT_RESTORE_PACKED,
+  EAT_RESTORE_TAVERN,
+  EAT_THIRST_RESTORE,
+  LUNCH_HUNGER_THRESHOLD,
+  LUNCH_OUT_CHANCE,
+  LUNCH_OUT_MAX_TILES,
+  MEAL_EVENT_COOLDOWN_TICKS,
+  MORNING_WASH_THRESHOLD,
+  MORNING_WASH_WINDOW_MINUTES,
+  NAP_RECOVER_ENERGY,
+  REST_COOLDOWN_TICKS,
+  REST_DURATION_TICKS,
+  REST_ENERGY_THRESHOLD,
+  ROLE_DEFS,
+  SHELTER_EVENT_COOLDOWN_TICKS,
+  SHOP_CHANCE_PER_DAY,
+  SHOP_DURATION_TICKS,
+  SOCIAL_COMPANY_RADIUS,
+  SOCIAL_EVENT_COOLDOWN_TICKS,
+  URGENT_ENERGY,
+  URGENT_HUNGER,
+  URGENT_HYGIENE,
+  URGENT_SOCIAL,
+  URGENT_THIRST,
+  WASH_DURATION_TICKS,
+  WASH_RESTORE,
+  WORK_EVENT_COOLDOWN_TICKS,
+  isBadWeather,
+  isWeekendDay,
+  type ActivityCode,
+  type AiAction,
+  type GoalCode,
+  type RoleDef,
+  type ShiftDef,
+  type TownPhase,
+  type WeatherKind,
+} from "./content.js";
+import {
+  advanceAlongPath,
+  clearDestination,
+  emitTownEvent,
+  getSimPlace,
+  isAtDestination,
+  patchResidentNeeds,
+  patchResidentState,
+  setPathDestination,
+  tileOfPosition,
+  updateTownStats,
+  type TownSim,
+} from "./helpers.js";
+import type { PlaceDef, TownMap } from "./map.js";
+import { hash32, hashString } from "./random.js";
+import {
+  action,
+  condition,
+  selector,
+  sequence,
+  tickBehaviorTree,
+  type BtNode,
+  type BtStatus,
+} from "./behavior-tree.js";
+
+// ---------------------------------------------------------------------------
+// Routines (pure schedule derivation)
+// ---------------------------------------------------------------------------
+
+export interface ResidentRoutine {
+  roleDef: RoleDef;
+  wakeMin: number;
+  bedMin: number;
+  breakfastStartMin: number;
+  breakfastEndMin: number;
+  /** Effective shift (or weekend shift) for today, or null on days off. */
+  shift: ShiftDef | null;
+  /** Effective school hours for today, or null (weekends / adults). */
+  school: ShiftDef | null;
+  lunchStartMin: number | null;
+  lunchEndMin: number | null;
+  dinnerStartMin: number;
+  dinnerEndMin: number;
+  socialWindows: ReadonlyArray<readonly [number, number]>;
+  shopStartMin: number | null;
+  shopEndMin: number | null;
+  isWeekend: boolean;
+}
+
+export function inWindow(minute: number, start: number, end: number): boolean {
+  if (start === end) return false;
+  if (start < end) return minute >= start && minute < end;
+  return minute >= start || minute < end;
+}
+
+function makeWindow(start: number, end: number): readonly [number, number] | null {
+  const s = Math.max(0, Math.min(1439, Math.round(start)));
+  const e = Math.max(0, Math.min(1440, Math.round(end)));
+  return e > s ? ([s, e] as const) : null;
+}
+
+export function buildRoutine(
+  info: ResidentInfoComponent,
+  motion: ResidentMotionComponent,
+  day: number,
+): ResidentRoutine {
+  const roleDef = ROLE_DEFS[info.role];
+  const weekend = isWeekendDay(day);
+  const wakeMin = roleDef.wakeMin + motion.wakeOffset;
+  const bedMin = roleDef.bedMin + motion.bedOffset;
+  const breakfastStartMin = wakeMin;
+  const breakfastEndMin = wakeMin + BREAKFAST_WINDOW_MINUTES;
+
+  let shift: ShiftDef | null = null;
+  if (roleDef.category === "worker") {
+    const raw = weekend ? roleDef.weekendShift : roleDef.shift;
+    if (raw !== null) {
+      const off = motion.shiftOffset;
+      const startMin = Math.max(0, raw.startMin + off);
+      const endMin = Math.min(1439, raw.endMin + off);
+      if (endMin > startMin) {
+        shift = {
+          startMin,
+          endMin,
+          ...(raw.lunchStartMin !== undefined ? { lunchStartMin: raw.lunchStartMin } : {}),
+          ...(raw.lunchEndMin !== undefined ? { lunchEndMin: raw.lunchEndMin } : {}),
+        };
+      }
+    }
+  }
+
+  let school: ShiftDef | null = null;
+  if (roleDef.school !== null && !weekend) {
+    const s = roleDef.school;
+    school = {
+      startMin: s.startMin,
+      endMin: s.endMin,
+      ...(s.lunchStartMin !== undefined ? { lunchStartMin: s.lunchStartMin } : {}),
+      ...(s.lunchEndMin !== undefined ? { lunchEndMin: s.lunchEndMin } : {}),
+    };
+  }
+
+  const lunchSource = shift ?? school;
+  const lunchStartMin = lunchSource?.lunchStartMin ?? null;
+  const lunchEndMin = lunchSource?.lunchEndMin ?? null;
+
+  const dinnerStartMin = roleDef.dinnerStartMin + (motion.wakeOffset % 11);
+  const dinnerEndMin = dinnerStartMin + DINNER_WINDOW_MINUTES;
+
+  // Free-time social windows.
+  const windows: Array<readonly [number, number]> = [];
+  const addWindow = (start: number, end: number): void => {
+    const win = makeWindow(start, end);
+    if (win !== null) windows.push(win);
+  };
+  if (roleDef.category === "retiree") {
+    addWindow(9 * 60, 11 * 60 + 30);
+    addWindow(14 * 60, 17 * 60);
+    addWindow(18 * 60 + 30, bedMin - 40);
+  } else if (roleDef.category === "child") {
+    if (school !== null) {
+      addWindow(school.endMin + 55, 17 * 60);
+    } else {
+      addWindow(10 * 60, 11 * 60 + 30);
+      addWindow(14 * 60, 17 * 60);
+    }
+  } else if (roleDef.category === "student") {
+    if (school !== null) {
+      addWindow(school.endMin + 15, 18 * 60);
+      addWindow(19 * 60, bedMin - 45);
+    } else {
+      addWindow(10 * 60, 12 * 60);
+      addWindow(14 * 60, 18 * 60);
+      addWindow(19 * 60, bedMin - 45);
+    }
+  } else {
+    // worker
+    if (shift !== null) {
+      const afterWork = shift.endMin + 10;
+      addWindow(afterWork, dinnerStartMin);
+      addWindow(dinnerStartMin + DINNER_WINDOW_MINUTES, bedMin - 45);
+    } else {
+      addWindow(10 * 60, 12 * 60);
+      addWindow(14 * 60, 18 * 60);
+      addWindow(19 * 60, bedMin - 45);
+    }
+  }
+
+  // Errand window.
+  let shopStartMin: number | null = null;
+  let shopEndMin: number | null = null;
+  if (roleDef.category === "worker") {
+    if (shift !== null) {
+      const start = Math.max(15 * 60, shift.endMin + 5);
+      if (start + 20 < 17 * 60 + 30) {
+        shopStartMin = start;
+        shopEndMin = 17 * 60 + 30;
+      }
+    } else {
+      shopStartMin = 10 * 60 + 30;
+      shopEndMin = 16 * 60;
+    }
+  } else if (roleDef.category === "retiree") {
+    shopStartMin = 10 * 60;
+    shopEndMin = 16 * 60;
+  } else if (roleDef.category === "student") {
+    if (school !== null) {
+      const start = Math.max(15 * 60, school.endMin + 10);
+      if (start + 20 < 17 * 60 + 30) {
+        shopStartMin = start;
+        shopEndMin = 17 * 60 + 30;
+      }
+    } else {
+      shopStartMin = 10 * 60;
+      shopEndMin = 16 * 60;
+    }
+  }
+
+  return {
+    roleDef,
+    wakeMin,
+    bedMin,
+    breakfastStartMin,
+    breakfastEndMin,
+    shift,
+    school,
+    lunchStartMin,
+    lunchEndMin,
+    dinnerStartMin,
+    dinnerEndMin,
+    socialWindows: windows,
+    shopStartMin,
+    shopEndMin,
+    isWeekend: weekend,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Brain context
+// ---------------------------------------------------------------------------
+
+export interface ResidentBrainContext {
+  tick: number;
+  world: World;
+  sim: TownSim;
+  gameCtx: GameContext;
+  runtime: TownRuntimeComponent;
+  eid: EntityId;
+  info: ResidentInfoComponent;
+  state: ResidentStateComponent;
+  needs: ResidentNeedsComponent;
+  motion: ResidentMotionComponent;
+  directive: ResidentDirectiveComponent | null;
+  day: number;
+  minute: number;
+  phase: TownPhase;
+  weather: WeatherKind;
+  routine: ResidentRoutine;
+}
+
+function currentTile(ctx: ResidentBrainContext): number {
+  const transform = ctx.world.getTransform(ctx.eid);
+  if (!transform) return ctx.sim.map.spawn.y * ctx.sim.map.width + ctx.sim.map.spawn.x;
+  return tileOfPosition(ctx.sim.map, transform.x, transform.y);
+}
+
+function residentHash(ctx: ResidentBrainContext): number {
+  return hashString(ctx.info.id);
+}
+
+function hashRoll(ctx: ResidentBrainContext, salt: number): number {
+  return hash32(ctx.sim.seed, residentHash(ctx), ctx.day, salt) / 4294967296;
+}
+
+function setState(
+  ctx: ResidentBrainContext,
+  patch: Partial<ResidentStateComponent>,
+): ResidentStateComponent {
+  const brain = ctx.directive !== null ? "ai" : (patch.brain ?? ctx.state.brain);
+  ctx.state = patchResidentState(ctx.world, ctx.eid, ctx.state, { ...patch, brain });
+  return ctx.state;
+}
+
+function emitEvent(
+  ctx: ResidentBrainContext,
+  kind: string,
+  cooldownTicks: number,
+  text: string,
+  extra?: Record<string, unknown>,
+): boolean {
+  return emitTownEvent(ctx.gameCtx, ctx.runtime, kind, cooldownTicks, text, extra);
+}
+
+function isInSleepWindow(ctx: ResidentBrainContext): boolean {
+  const { minute } = ctx;
+  return minute >= ctx.routine.bedMin || minute < ctx.routine.wakeMin;
+}
+
+function isNightPhase(ctx: ResidentBrainContext): boolean {
+  return ctx.phase === "night";
+}
+
+function isOutdoorWorkplace(ctx: ResidentBrainContext): boolean {
+  return ctx.routine.roleDef.outdoorWork;
+}
+
+/**
+ * A shift/school window is active from `start - dynamicCommuteLead` until
+ * `end`. The lead is computed from the resident's current tile distance to the
+ * workplace (1 tile ~= 1 game minute at RESIDENT_STEP), and once a resident is
+ * committed to the work/school/lunch goal they stay in the branch until `end`.
+ */
+function shiftIsActive(
+  ctx: ResidentBrainContext,
+  def: ShiftDef | null,
+  placeId: string | null,
+  goals: readonly GoalCode[],
+): ShiftDef | null {
+  if (def === null) return null;
+  if (ctx.minute >= def.endMin) return null;
+  if (goals.includes(ctx.state.goal)) return def;
+  const place = getSimPlace(ctx.sim, placeId);
+  if (!place) return null;
+  const dist = tileDistance(ctx.sim.map, currentTile(ctx), place.door.y * ctx.sim.map.width + place.door.x);
+  const lead = dist * COMMUTE_DISTANCE_FACTOR + COMMUTE_MARGIN_MINUTES;
+  if (ctx.minute >= def.startMin - lead) return def;
+  return null;
+}
+
+function activeShift(ctx: ResidentBrainContext): ShiftDef | null {
+  return shiftIsActive(ctx, ctx.routine.shift, ctx.info.workplaceId, ["work", "lunch"]);
+}
+
+function activeSchool(ctx: ResidentBrainContext): ShiftDef | null {
+  return shiftIsActive(ctx, ctx.routine.school, "school", ["school", "lunch"]);
+}
+
+function inLunchWindow(ctx: ResidentBrainContext): boolean {
+  const { minute, routine } = ctx;
+  if (routine.lunchStartMin === null || routine.lunchEndMin === null) return false;
+  return minute >= routine.lunchStartMin && minute < routine.lunchEndMin;
+}
+
+function inBreakfastWindow(ctx: ResidentBrainContext): boolean {
+  const { minute, routine } = ctx;
+  return minute >= routine.breakfastStartMin && minute < routine.breakfastEndMin;
+}
+
+function inMorningWashWindow(ctx: ResidentBrainContext): boolean {
+  const { minute, routine } = ctx;
+  return minute >= routine.wakeMin && minute < routine.wakeMin + MORNING_WASH_WINDOW_MINUTES;
+}
+
+function needsMorningWash(ctx: ResidentBrainContext): boolean {
+  return (
+    inMorningWashWindow(ctx) &&
+    ctx.motion.lastWashDay !== ctx.day &&
+    ctx.needs.hygiene < MORNING_WASH_THRESHOLD
+  );
+}
+
+function inGenericLunchWindow(ctx: ResidentBrainContext): boolean {
+  return ctx.minute >= 720 && ctx.minute < 780;
+}
+
+function inDinnerWindow(ctx: ResidentBrainContext): boolean {
+  const { minute, routine } = ctx;
+  return minute >= routine.dinnerStartMin && minute < routine.dinnerEndMin;
+}
+
+function inSocialWindow(ctx: ResidentBrainContext): boolean {
+  for (const [start, end] of ctx.routine.socialWindows) {
+    if (ctx.minute >= start && ctx.minute < end) return true;
+  }
+  return false;
+}
+
+function workPlaceId(ctx: ResidentBrainContext): string | null {
+  const shift = activeShift(ctx);
+  if (shift === null) return null;
+  return ctx.info.workplaceId;
+}
+
+function schoolPlaceId(ctx: ResidentBrainContext): string | null {
+  return activeSchool(ctx) !== null ? "school" : null;
+}
+
+/** True while a scheduled activity normally happens indoors (weather-proof). */
+export function scheduleIsIndoor(ctx: ResidentBrainContext): boolean {
+  if (isInSleepWindow(ctx)) return true;
+  if (needsMorningWash(ctx)) return true;
+  if (inBreakfastWindow(ctx) && ctx.needs.hunger < BREAKFAST_HUNGER_THRESHOLD) return true;
+  if (inDinnerWindow(ctx) && ctx.needs.hunger < DINNER_HUNGER_THRESHOLD) return true;
+  const shift = activeShift(ctx);
+  if (shift !== null && ctx.info.workplaceId !== null) {
+    const place = getSimPlace(ctx.sim, ctx.info.workplaceId);
+    return place?.kind === "building";
+  }
+  if (activeSchool(ctx) !== null) return true;
+  if (inLunchWindow(ctx) && ctx.needs.hunger < LUNCH_HUNGER_THRESHOLD) {
+    // Outdoor workers eat packed lunch at their outdoor workplace unless they
+    // chose to walk to a nearby tavern/bakery.
+    if (shift !== null && isOutdoorWorkplace(ctx) && !lunchIsOut(ctx)) return false;
+    return true;
+  }
+  if (inGenericLunchWindow(ctx) && ctx.needs.hunger < LUNCH_HUNGER_THRESHOLD) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Place selection helpers (deterministic)
+// ---------------------------------------------------------------------------
+
+function tileDistance(map: TownMap, a: number, b: number): number {
+  const ax = a % map.width;
+  const ay = (a - ax) / map.width;
+  const bx = b % map.width;
+  const by = (b - bx) / map.width;
+  return Math.hypot(ax - bx, ay - by);
+}
+
+function placeTile(map: TownMap, place: PlaceDef): number {
+  return place.door.y * map.width + place.door.x;
+}
+
+function nearestPlace(
+  ctx: ResidentBrainContext,
+  candidates: readonly string[],
+  fromTile: number = currentTile(ctx),
+): PlaceDef | null {
+  let best: PlaceDef | null = null;
+  let bestDist = Infinity;
+  for (const id of candidates) {
+    const place = getSimPlace(ctx.sim, id);
+    if (!place) continue;
+    const dist = tileDistance(ctx.sim.map, fromTile, placeTile(ctx.sim.map, place));
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = place;
+    }
+  }
+  return best;
+}
+
+function pickByHash(
+  ctx: ResidentBrainContext,
+  candidates: readonly string[],
+  salt: number,
+): string {
+  const block = Math.floor(ctx.minute / 240);
+  const index =
+    hash32(ctx.sim.seed, residentHash(ctx), ctx.day, block, salt) % candidates.length;
+  return candidates[index]!;
+}
+
+function nearestFoodPlace(ctx: ResidentBrainContext): string {
+  const place = nearestPlace(ctx, ["home", "tavern", "bakery"]);
+  return place?.id ?? "home";
+}
+
+function eatRestoreFor(placeId: string): number {
+  if (placeId === "tavern") return EAT_RESTORE_TAVERN;
+  if (placeId === "bakery") return EAT_RESTORE_BAKERY;
+  return EAT_RESTORE_HOME;
+}
+
+function lunchIsOut(ctx: ResidentBrainContext): boolean {
+  const workplaceId = ctx.info.workplaceId;
+  if (workplaceId === null) return false;
+  const roll = hashRoll(ctx, 411);
+  if (roll >= LUNCH_OUT_CHANCE) return false;
+  const workplace = getSimPlace(ctx.sim, workplaceId);
+  if (!workplace) return false;
+  const wpTile = placeTile(ctx.sim.map, workplace);
+  const out = nearestPlace(ctx, ["tavern", "bakery", "home"], wpTile);
+  if (!out) return false;
+  return tileDistance(ctx.sim.map, wpTile, placeTile(ctx.sim.map, out)) <= LUNCH_OUT_MAX_TILES;
+}
+
+function chooseLunchOutPlace(ctx: ResidentBrainContext): string | null {
+  const workplaceId = ctx.info.workplaceId;
+  if (workplaceId === null) return null;
+  const workplace = getSimPlace(ctx.sim, workplaceId);
+  if (!workplace) return null;
+  const wpTile = placeTile(ctx.sim.map, workplace);
+  const out = nearestPlace(ctx, ["tavern", "bakery", "home"], wpTile);
+  if (!out) return null;
+  if (tileDistance(ctx.sim.map, wpTile, placeTile(ctx.sim.map, out)) > LUNCH_OUT_MAX_TILES) {
+    return null;
+  }
+  return out.id;
+}
+
+function chooseSocialPlace(ctx: ResidentBrainContext): string {
+  const category = ctx.routine.roleDef.category;
+  let candidates: readonly string[];
+  if (category === "retiree") candidates = ["plaza", "pond", "tavern", "orchard", "library"];
+  else if (category === "child") candidates = ["plaza", "orchard", "pond", "plaza", "home"];
+  else if (category === "student") candidates = ["plaza", "tavern", "pond", "orchard", "library"];
+  else candidates = ["plaza", "tavern", "plaza", "pond", "orchard"];
+  const placeId = pickByHash(ctx, candidates, 512);
+  return getSimPlace(ctx.sim, placeId) ? placeId : "plaza";
+}
+
+function chooseLeisurePlace(ctx: ResidentBrainContext): string {
+  // Wind down at home in the ~2 hours before bed.
+  if (ctx.minute >= ctx.routine.bedMin - 120 && ctx.minute < ctx.routine.bedMin) {
+    const evening = ["home", "home", "library", "home"] as const;
+    const idx = (hash32(ctx.sim.seed, residentHash(ctx), ctx.day, Math.floor(ctx.minute / 60), 514) % evening.length);
+    return evening[idx]!;
+  }
+  const category = ctx.routine.roleDef.category;
+  let candidates: readonly string[];
+  if (category === "retiree") candidates = ["pond", "orchard", "library", "plaza", "home"];
+  else if (category === "child") candidates = ["plaza", "orchard", "pond", "home"];
+  else if (category === "student") candidates = ["plaza", "library", "pond", "orchard", "home"];
+  else candidates = ["plaza", "pond", "orchard", "library", "home", "tavern"];
+  const placeId = pickByHash(ctx, candidates, 513);
+  return getSimPlace(ctx.sim, placeId) ? placeId : "plaza";
+}
+
+/**
+ * Bad-weather shelter venue: children go home; students go to the library;
+ * adults/retirees/workers head to the nearest indoor social venue (tavern or
+ * library) so rainy stretches become indoor social time instead of isolated
+ * idling. `sheltering` at a social venue counts as socializing for needs and
+ * encounter events.
+ */
+function chooseShelterPlace(ctx: ResidentBrainContext): string {
+  const category = ctx.routine.roleDef.category;
+  if (category === "child") return ctx.info.homeId;
+  if (category === "student") return "library";
+  const venue = nearestPlace(ctx, ["tavern", "library"]);
+  return venue?.id ?? ctx.info.homeId;
+}
+
+// ---------------------------------------------------------------------------
+// Movement / travel actions
+// ---------------------------------------------------------------------------
+
+type TravelStatus = "arrived" | "moving" | "unreachable";
+
+function goToPlace(ctx: ResidentBrainContext, placeId: string): TravelStatus {
+  const place = getSimPlace(ctx.sim, placeId);
+  if (!place) return "unreachable";
+  const target = place.door.y * ctx.sim.map.width + place.door.x;
+  const from = currentTile(ctx);
+  const ok = setPathDestination(ctx.sim, ctx.motion, from, target, `place:${placeId}`);
+  if (!ok) return "unreachable";
+  return isAtDestination(ctx.motion) ? "arrived" : "moving";
+}
+
+function travelToPlace(
+  ctx: ResidentBrainContext,
+  placeId: string,
+  goal: GoalCode,
+  onArriveActivity: ActivityCode,
+  brain: "bt" | "ai" = "bt",
+): { status: TravelStatus; place: PlaceDef | null } {
+  const place = getSimPlace(ctx.sim, placeId);
+  if (!place) return { status: "unreachable", place: null };
+  const travel = goToPlace(ctx, placeId);
+  if (travel === "unreachable") return { status: "unreachable", place };
+  if (travel === "arrived") {
+    setState(ctx, {
+      activity: onArriveActivity,
+      goal,
+      placeId,
+      indoor: place.kind === "building",
+      brain,
+    });
+    return { status: "arrived", place };
+  }
+  setState(ctx, {
+    activity: "commuting",
+    goal,
+    placeId,
+    indoor: false,
+    brain,
+  });
+  return { status: "moving", place };
+}
+
+function startBusy(
+  ctx: ResidentBrainContext,
+  activity: ActivityCode,
+  ticks: number,
+): void {
+  ctx.motion.busyUntilTick = ctx.tick + ticks;
+  ctx.motion.busyAction = activity;
+}
+
+function recordMealEvent(ctx: ResidentBrainContext, goal: GoalCode, placeName: string): void {
+  const label =
+    goal === "breakfast"
+      ? "is having breakfast"
+      : goal === "lunch"
+        ? "is having lunch"
+        : goal === "dinner"
+          ? "is having dinner"
+          : "is eating";
+  emitEvent(
+    ctx,
+    "meal",
+    MEAL_EVENT_COOLDOWN_TICKS,
+    `${ctx.info.name} ${label} at ${placeName}.`,
+    { residentId: ctx.info.id, residentName: ctx.info.name, placeId: ctx.state.placeId },
+  );
+}
+
+function incrementMeals(ctx: ResidentBrainContext): void {
+  const worldEid = ctx.world.findByKind("world")[0]!;
+  const current = ctx.world.getComponent(worldEid, TownStats);
+  if (current) updateTownStats(ctx.world, { meals: current.meals + 1 });
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+function eatAtPlace(
+  ctx: ResidentBrainContext,
+  placeId: string,
+  goal: GoalCode,
+  restore: number,
+  brain: "bt" | "ai" = "bt",
+  mealFlagDay: boolean = false,
+): BtStatus {
+  const { status, place } = travelToPlace(ctx, placeId, goal, "eating", brain);
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "moving") return "running";
+  if (mealFlagDay) {
+    if (goal === "breakfast") ctx.motion.lastBreakfastDay = ctx.day;
+    else if (goal === "lunch") ctx.motion.lastLunchDay = ctx.day;
+    else if (goal === "dinner") ctx.motion.lastDinnerDay = ctx.day;
+  }
+  const needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
+    hunger: ctx.needs.hunger + restore,
+    thirst: ctx.needs.thirst + EAT_THIRST_RESTORE,
+  });
+  ctx.needs = needs;
+  if (placeId === "tavern") {
+    ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, needs, {
+      social: needs.social + 5,
+    });
+  }
+  startBusy(ctx, "eating", EAT_DURATION_TICKS);
+  incrementMeals(ctx);
+  recordMealEvent(ctx, goal, place.name);
+  return "running";
+}
+
+// ---------------------------------------------------------------------------
+// Resident behavior tree
+// ---------------------------------------------------------------------------
+
+const actionSleep: BtNode<ResidentBrainContext> = action("sleep-at-home", (ctx) => {
+  const { status } = travelToPlace(ctx, ctx.info.homeId, "sleep", "sleeping");
+  if (status === "unreachable") return "failure";
+  return "running";
+});
+
+const actionUrgentEat: BtNode<ResidentBrainContext> = action("urgent-eat", (ctx) => {
+  // During the sleep window residents snack at home instead of walking out.
+  const placeId = isInSleepWindow(ctx) ? ctx.info.homeId : nearestFoodPlace(ctx);
+  return eatAtPlace(ctx, placeId, "eat", eatRestoreFor(placeId));
+});
+
+const actionUrgentDrink: BtNode<ResidentBrainContext> = action("drink", (ctx) => {
+  // At night residents drink at home; daytime picks the nearest water source.
+  const place = isInSleepWindow(ctx) ? null : nearestPlace(ctx, ["home", "well", "tavern"]);
+  const placeId = isInSleepWindow(ctx) ? ctx.info.homeId : (place?.id ?? "home");
+  const { status, place: arrived } = travelToPlace(ctx, placeId, "drink", "drinking");
+  if (status === "unreachable" || arrived === null) return "failure";
+  if (status === "moving") return "running";
+  const needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
+    thirst: ctx.needs.thirst + DRINK_RESTORE,
+    ...(placeId === "tavern" ? { social: ctx.needs.social + 3 } : {}),
+  });
+  ctx.needs = needs;
+  startBusy(ctx, "drinking", DRINK_DURATION_TICKS);
+  return "running";
+});
+
+const actionWash: BtNode<ResidentBrainContext> = action("wash", (ctx) => {
+  const { status, place } = travelToPlace(ctx, ctx.info.homeId, "wash", "washing");
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "moving") return "running";
+  ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
+    hygiene: ctx.needs.hygiene + WASH_RESTORE,
+  });
+  ctx.motion.lastWashDay = ctx.day;
+  startBusy(ctx, "washing", WASH_DURATION_TICKS);
+  return "running";
+});
+
+const actionSocialize: BtNode<ResidentBrainContext> = action("socialize", (ctx) => {
+  const placeId = chooseSocialPlace(ctx);
+  const { status } = travelToPlace(ctx, placeId, "socialize", "socializing");
+  if (status === "unreachable") return "failure";
+  return "running";
+});
+
+const actionShelter: BtNode<ResidentBrainContext> = action("shelter", (ctx) => {
+  const placeId = chooseShelterPlace(ctx);
+  const wasSheltering = ctx.state.activity === "sheltering" && ctx.state.goal === "shelter";
+  const { status, place } = travelToPlace(ctx, placeId, "shelter", "sheltering");
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "arrived" && !wasSheltering) {
+    if (
+      ctx.tick - ctx.motion.lastShelterEventTick >= SHELTER_EVENT_COOLDOWN_TICKS
+    ) {
+      const emitted = emitEvent(
+        ctx,
+        "shelter",
+        SHELTER_EVENT_COOLDOWN_TICKS,
+        `${ctx.info.name} took shelter at ${place.name} from the ${ctx.weather}.`,
+        { residentId: ctx.info.id, residentName: ctx.info.name, placeId },
+      );
+      if (emitted) ctx.motion.lastShelterEventTick = ctx.tick;
+    }
+  }
+  return "running";
+});
+
+const actionBreakfast: BtNode<ResidentBrainContext> = action("breakfast", (ctx) => {
+  return eatAtPlace(ctx, ctx.info.homeId, "breakfast", EAT_RESTORE_HOME, "bt", true);
+});
+
+const actionWorkOrSchool: BtNode<ResidentBrainContext> = action("work-or-school", (ctx) => {
+  const isSchool = activeSchool(ctx) !== null && activeShift(ctx) === null;
+  const workplaceId = isSchool ? "school" : ctx.info.workplaceId;
+  if (workplaceId === null) return "failure";
+  const goal: GoalCode = isSchool ? "school" : "work";
+  const activity: ActivityCode = isSchool ? "studying" : "working";
+  const beforeActivity = ctx.state.activity;
+  const beforePlace = ctx.state.placeId;
+  const { status, place } = travelToPlace(ctx, workplaceId, goal, activity);
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "arrived") {
+    if (beforeActivity !== activity || beforePlace !== workplaceId) {
+      emitEvent(
+        ctx,
+        "work",
+        WORK_EVENT_COOLDOWN_TICKS,
+        isSchool
+          ? `${ctx.info.name} is at ${place.name}.`
+          : `${ctx.info.name} started a shift at ${place.name}.`,
+        { residentId: ctx.info.id, residentName: ctx.info.name, placeId: workplaceId },
+      );
+    }
+  }
+  return "running";
+});
+
+const actionLunch: BtNode<ResidentBrainContext> = action("lunch", (ctx) => {
+  const isSchool = activeSchool(ctx) !== null && activeShift(ctx) === null;
+  const workplaceId = isSchool ? "school" : ctx.info.workplaceId;
+  if (workplaceId === null) return "failure";
+  const outPlaceId = isSchool ? null : lunchIsOut(ctx) ? chooseLunchOutPlace(ctx) : null;
+  if (outPlaceId !== null) {
+    return eatAtPlace(ctx, outPlaceId, "lunch", eatRestoreFor(outPlaceId), "bt", true);
+  }
+  const { status, place } = travelToPlace(ctx, workplaceId, "lunch", "eating");
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "moving") return "running";
+  ctx.motion.lastLunchDay = ctx.day;
+  ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
+    hunger: ctx.needs.hunger + EAT_RESTORE_PACKED,
+  });
+  startBusy(ctx, "eating", EAT_DURATION_TICKS);
+  incrementMeals(ctx);
+  recordMealEvent(ctx, "lunch", place.name);
+  return "running";
+});
+
+const actionGenericLunch: BtNode<ResidentBrainContext> = action("lunch-out", (ctx) => {
+  const tavern = hashRoll(ctx, 421) < 0.2 && ctx.routine.roleDef.category !== "child";
+  const placeId = tavern ? "tavern" : ctx.info.homeId;
+  return eatAtPlace(ctx, placeId, "lunch", eatRestoreFor(placeId), "bt", true);
+});
+
+const actionDinner: BtNode<ResidentBrainContext> = action("dinner", (ctx) => {
+  const chance = ctx.routine.roleDef.tavernDinnerChance;
+  const tavern = chance > 0 && hashRoll(ctx, 431) < chance;
+  const placeId = tavern ? "tavern" : ctx.info.homeId;
+  return eatAtPlace(ctx, placeId, "dinner", eatRestoreFor(placeId), "bt", true);
+});
+
+const actionShop: BtNode<ResidentBrainContext> = action("errands", (ctx) => {
+  const index =
+    hash32(ctx.sim.seed, residentHash(ctx), ctx.day, 441) % 4;
+  const candidates = ["shop", "market", "bakery", "tailor"] as const;
+  let placeId: string = candidates[index]!;
+  if (!getSimPlace(ctx.sim, placeId)) placeId = "shop";
+  const { status, place } = travelToPlace(ctx, placeId, "shop", "shopping");
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "moving") return "running";
+  ctx.motion.lastShopDay = ctx.day;
+  startBusy(ctx, "shopping", SHOP_DURATION_TICKS);
+  return "running";
+});
+
+const actionRest: BtNode<ResidentBrainContext> = action("rest-at-home", (ctx) => {
+  const { status, place } = travelToPlace(ctx, ctx.info.homeId, "rest", "resting");
+  if (status === "unreachable" || place === null) return "failure";
+  if (status === "moving") return "running";
+  ctx.motion.lastRestTick = ctx.tick;
+  startBusy(ctx, "resting", REST_DURATION_TICKS);
+  return "running";
+});
+
+const actionLeisure: BtNode<ResidentBrainContext> = action("leisure", (ctx) => {
+  const placeId = chooseLeisurePlace(ctx);
+  const { status } = travelToPlace(ctx, placeId, "leisure", "leisure");
+  if (status === "unreachable") return "failure";
+  return "running";
+});
+
+const actionWander: BtNode<ResidentBrainContext> = action("wander", (ctx) => {
+  const block = Math.floor(ctx.minute / 120);
+  const candidates = ["plaza", "pond", "orchard", "home"] as const;
+  const idx = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, block, 452) % candidates.length;
+  const placeId = candidates[idx]!;
+  const { status } = travelToPlace(ctx, placeId, "wander", "wandering");
+  if (status === "unreachable") return "failure";
+  return "running";
+});
+
+/** The shared reactive behavior tree used by every BT-driven resident. */
+export const RESIDENT_BEHAVIOR_TREE: BtNode<ResidentBrainContext> = selector(
+  [
+    sequence(
+      [
+        condition("urgent-hunger", (ctx) => ctx.needs.hunger <= URGENT_HUNGER),
+        actionUrgentEat,
+      ],
+      "urgent-hunger-branch",
+    ),
+    sequence(
+      [
+        condition("urgent-thirst", (ctx) => ctx.needs.thirst <= URGENT_THIRST),
+        actionUrgentDrink,
+      ],
+      "urgent-thirst-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "sleep-window-or-nap",
+          (ctx) =>
+            isInSleepWindow(ctx) ||
+            (ctx.state.goal === "sleep" &&
+              ctx.state.activity === "sleeping" &&
+              ctx.needs.energy < NAP_RECOVER_ENERGY) ||
+            ctx.needs.energy <= URGENT_ENERGY,
+        ),
+        actionSleep,
+      ],
+      "sleep-branch",
+    ),
+    sequence(
+      [
+        condition("urgent-hygiene", (ctx) => ctx.needs.hygiene <= URGENT_HYGIENE),
+        actionWash,
+      ],
+      "hygiene-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "urgent-social",
+          (ctx) =>
+            ctx.needs.social <= URGENT_SOCIAL &&
+            !isNightPhase(ctx) &&
+            !isInSleepWindow(ctx) &&
+            !isBadWeather(ctx.weather),
+        ),
+        actionSocialize,
+      ],
+      "urgent-social-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "bad-weather-outdoors",
+          (ctx) => isBadWeather(ctx.weather) && !scheduleIsIndoor(ctx),
+        ),
+        actionShelter,
+      ],
+      "weather-branch",
+    ),
+    sequence(
+      [
+        condition("morning-wash", (ctx) => needsMorningWash(ctx)),
+        actionWash,
+      ],
+      "morning-wash-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "breakfast",
+          (ctx) =>
+            ctx.motion.lastBreakfastDay !== ctx.day &&
+            ((inBreakfastWindow(ctx) && ctx.needs.hunger < BREAKFAST_HUNGER_THRESHOLD) ||
+              ctx.state.goal === "breakfast"),
+        ),
+        actionBreakfast,
+      ],
+      "breakfast-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "work-or-school",
+          (ctx) =>
+            activeShift(ctx) !== null || activeSchool(ctx) !== null,
+        ),
+        selector(
+          [
+            sequence(
+              [
+                condition(
+                  "lunch-break",
+                  (ctx) =>
+                    ctx.motion.lastLunchDay !== ctx.day &&
+                    ((inLunchWindow(ctx) && ctx.needs.hunger < LUNCH_HUNGER_THRESHOLD) ||
+                      ctx.state.goal === "lunch"),
+                ),
+                actionLunch,
+              ],
+              "lunch-break-branch",
+            ),
+            actionWorkOrSchool,
+          ],
+          "work-lunch-selector",
+        ),
+      ],
+      "work-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "lunch",
+          (ctx) =>
+            ctx.motion.lastLunchDay !== ctx.day &&
+            ((inGenericLunchWindow(ctx) && ctx.needs.hunger < LUNCH_HUNGER_THRESHOLD) ||
+              ctx.state.goal === "lunch") &&
+            activeShift(ctx) === null &&
+            activeSchool(ctx) === null,
+        ),
+        actionGenericLunch,
+      ],
+      "lunch-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "dinner",
+          (ctx) =>
+            ctx.motion.lastDinnerDay !== ctx.day &&
+            ((inDinnerWindow(ctx) && ctx.needs.hunger < DINNER_HUNGER_THRESHOLD) ||
+              ctx.state.goal === "dinner"),
+        ),
+        actionDinner,
+      ],
+      "dinner-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "errands",
+          (ctx) =>
+            shouldShop(ctx),
+        ),
+        actionShop,
+      ],
+      "errands-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "social-window",
+          (ctx) =>
+            inSocialWindow(ctx) &&
+            ctx.needs.social < 92 &&
+            !isBadWeather(ctx.weather),
+        ),
+        actionSocialize,
+      ],
+      "social-branch",
+    ),
+    sequence(
+      [
+        condition(
+          "daytime-rest",
+          (ctx) =>
+            !isInSleepWindow(ctx) &&
+            ctx.minute < ctx.routine.bedMin - 60 &&
+            ctx.needs.energy < REST_ENERGY_THRESHOLD &&
+            ctx.tick - ctx.motion.lastRestTick >= REST_COOLDOWN_TICKS,
+        ),
+        actionRest,
+      ],
+      "rest-branch",
+    ),
+    actionLeisure,
+    actionWander,
+  ],
+  "resident-root",
+);
+
+export function shouldShop(ctx: ResidentBrainContext): boolean {
+  const { routine, minute } = ctx;
+  if (routine.shopStartMin === null || routine.shopEndMin === null) return false;
+  if (routine.roleDef.category === "child") return false;
+  if (minute < routine.shopStartMin || minute >= routine.shopEndMin) return false;
+  if (ctx.motion.lastShopDay === ctx.day) return false;
+  return hashRoll(ctx, 601) < SHOP_CHANCE_PER_DAY;
+}
+
+/** Evaluate the resident behavior tree for this tick. */
+export function runResidentBehavior(ctx: ResidentBrainContext): BtStatus {
+  return tickBehaviorTree(RESIDENT_BEHAVIOR_TREE, ctx);
+}
+
+// ---------------------------------------------------------------------------
+// AI directive interpreter
+// ---------------------------------------------------------------------------
+
+function findResidentByNameOrId(
+  world: World,
+  target: string,
+): { eid: EntityId; info: ResidentInfoComponent } | null {
+  const needle = target.trim().toLowerCase();
+  if (needle.length === 0) return null;
+  for (const eid of world.query(ResidentInfo)) {
+    const info = world.getComponent(eid, ResidentInfo);
+    if (!info) continue;
+    if (info.id.toLowerCase() === needle || info.name.toLowerCase() === needle) {
+      return { eid, info };
+    }
+  }
+  return null;
+}
+
+function travelToEntity(
+  ctx: ResidentBrainContext,
+  targetEid: EntityId,
+  goal: GoalCode,
+  onArriveActivity: ActivityCode,
+): TravelStatus {
+  const transform = ctx.world.getTransform(targetEid);
+  if (!transform) return "unreachable";
+  const self = ctx.world.getTransform(ctx.eid);
+  if (!self) return "unreachable";
+  const dist = Math.hypot(transform.x - self.x, transform.y - self.y);
+  if (dist <= 2) {
+    clearDestination(ctx.motion);
+    setState(ctx, {
+      activity: onArriveActivity,
+      goal,
+      placeId: null,
+      indoor: false,
+      brain: "ai",
+    });
+    return "arrived";
+  }
+  const targetTile = tileOfPosition(ctx.sim.map, transform.x, transform.y);
+  const from = currentTile(ctx);
+  const ok = setPathDestination(ctx.sim, ctx.motion, from, targetTile, `entity:${targetEid}`);
+  if (!ok) return "unreachable";
+  // The entity may have moved: recompute arrival by distance again next tick.
+  if (dist <= 0.6) {
+    setState(ctx, {
+      activity: onArriveActivity,
+      goal,
+      placeId: null,
+      indoor: false,
+      brain: "ai",
+    });
+    return "arrived";
+  }
+  setState(ctx, {
+    activity: "commuting",
+    goal,
+    placeId: null,
+    indoor: false,
+    brain: "ai",
+  });
+  return "moving";
+}
+
+/**
+ * Interpret the active `ResidentDirective` for this tick. Mirrors BT actions
+ * but always tags state with brain = "ai".
+ */
+export function runAiDirective(ctx: ResidentBrainContext): void {
+  const directive = ctx.directive;
+  if (directive === null) return;
+  const target = directive.target;
+  const brain = "ai" as const;
+  const actionName: AiAction = directive.action;
+
+  switch (actionName) {
+    case "wait": {
+      clearDestination(ctx.motion);
+      setState(ctx, {
+        activity: "leisure",
+        goal: "ai",
+        placeId: ctx.state.placeId,
+        indoor: ctx.state.indoor,
+        brain,
+      });
+      return;
+    }
+    case "go_to": {
+      const placeId = target !== null && getSimPlace(ctx.sim, target) ? target : "plaza";
+      const { status } = travelToPlace(ctx, placeId, "ai", "leisure", brain);
+      if (status === "unreachable") {
+        setState(ctx, { activity: "leisure", goal: "ai", placeId, indoor: false, brain });
+      }
+      return;
+    }
+    case "eat": {
+      const placeId = target !== null && getSimPlace(ctx.sim, target) ? target : nearestFoodPlace(ctx);
+      const { status, place } = travelToPlace(ctx, placeId, "ai", "eating", brain);
+      if (status === "unreachable" || place === null) {
+        setState(ctx, { activity: "eating", goal: "ai", placeId, indoor: false, brain });
+        return;
+      }
+      if (status === "moving") return;
+      const key = `${directive.issuedTick}:eat`;
+      if (ctx.motion.aiAppliedKey !== key) {
+        ctx.motion.aiAppliedKey = key;
+        ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
+          hunger: ctx.needs.hunger + 45,
+        });
+        startBusy(ctx, "eating", EAT_DURATION_TICKS);
+        incrementMeals(ctx);
+        recordMealEvent(ctx, "eat", place.name);
+      }
+      return;
+    }
+    case "drink": {
+      const placeId =
+        target !== null && getSimPlace(ctx.sim, target)
+          ? target
+          : (nearestPlace(ctx, ["home", "well", "tavern"])?.id ?? "home");
+      const { status, place } = travelToPlace(ctx, placeId, "ai", "drinking", brain);
+      if (status === "unreachable" || place === null) return;
+      if (status === "moving") return;
+      const key = `${directive.issuedTick}:drink`;
+      if (ctx.motion.aiAppliedKey !== key) {
+        ctx.motion.aiAppliedKey = key;
+        ctx.needs = patchResidentNeeds(ctx.world, ctx.eid, ctx.needs, {
+          thirst: ctx.needs.thirst + DRINK_RESTORE,
+        });
+        startBusy(ctx, "drinking", DRINK_DURATION_TICKS);
+      }
+      return;
+    }
+    case "sleep": {
+      const placeId =
+        target !== null && getSimPlace(ctx.sim, target) ? target : ctx.info.homeId;
+      travelToPlace(ctx, placeId, "ai", "sleeping", brain);
+      return;
+    }
+    case "work": {
+      const placeId =
+        target !== null && getSimPlace(ctx.sim, target)
+          ? target
+          : (ctx.info.workplaceId ?? "plaza");
+      travelToPlace(ctx, placeId, "ai", "working", brain);
+      return;
+    }
+    case "socialize": {
+      if (target !== null) {
+        const other = findResidentByNameOrId(ctx.world, target);
+        if (other !== null && other.eid !== ctx.eid) {
+          const status = travelToEntity(ctx, other.eid, "ai", "socializing");
+          if (status !== "unreachable") return;
+        }
+        if (getSimPlace(ctx.sim, target)) {
+          const { status } = travelToPlace(ctx, target, "ai", "socializing", brain);
+          if (status !== "unreachable") return;
+        }
+      }
+      const placeId = chooseSocialPlace(ctx);
+      travelToPlace(ctx, placeId, "ai", "socializing", brain);
+      return;
+    }
+    case "wander": {
+      const block = Math.floor(ctx.minute / 60);
+      const candidates = ["plaza", "pond", "orchard", "library", "home"] as const;
+      const idx = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, block, 811) % candidates.length;
+      let placeId: string = candidates[idx]!;
+      if (target !== null && getSimPlace(ctx.sim, target)) placeId = target;
+      travelToPlace(ctx, placeId, "ai", "leisure", brain);
+      return;
+    }
+    case "shelter": {
+      const placeId =
+        target !== null && getSimPlace(ctx.sim, target) ? target : chooseShelterPlace(ctx);
+      travelToPlace(ctx, placeId, "ai", "sheltering", brain);
+      return;
+    }
+  }
+}
+
+/** Advance a resident along its current path for one tick. */
+export function advanceResident(
+  ctx: ResidentBrainContext,
+  step: number,
+): boolean {
+  return advanceAlongPath(ctx.world, ctx.eid, ctx.motion, step, ctx.sim.map);
+}

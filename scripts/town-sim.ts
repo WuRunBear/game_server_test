@@ -1,0 +1,1489 @@
+/**
+ * Headless town simulation lab.
+ *
+ * Runs the real town game definition + WorldServer (no sockets) for N simulated
+ * days with an isolated `createTownGame({ seed, counts })` configuration. A
+ * single silent observer participant is attached to capture emitted events
+ * (town-day/town-phase/town-weather/town-event kinds) and to verify the join
+ * `map`/`content` payloads; the observer spawns one `visitor` entity at the
+ * plaza. All simulation state is read directly from the world.
+ *
+ * With `--record <path>` it streams a JSONL trace: a `meta` line (config, seed,
+ * map payload) followed by `sample` lines at tick 0, every `sampleEveryTicks`
+ * ticks, and a final sample at the end of the run (see docs/town.md).
+ *
+ * Usage:
+ *   pnpm exec tsx scripts/town-sim.ts --days 3
+ *   pnpm exec tsx scripts/town-sim.ts --days 3 --json
+ *   pnpm exec tsx scripts/town-sim.ts --days 5 --record /tmp/town-trace.jsonl
+ *   pnpm exec tsx scripts/town-sim.ts --days 1 --residents 12 --wildlife 10 --domestic 8
+ *   pnpm exec tsx scripts/town-sim.ts --help
+ *
+ * Exit codes: 0 success, 2 invalid arguments, 1 runtime error.
+ */
+import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
+import {
+  ACTIVITY_CODES,
+  AnimalInfo,
+  DEFAULT_DOMESTIC_COUNT,
+  DEFAULT_RESIDENT_COUNT,
+  DEFAULT_TOWN_SEED,
+  DEFAULT_WILDLIFE_COUNT,
+  DOMESTIC_SPECIES,
+  MAX_DOMESTIC_COUNT,
+  MAX_RESIDENT_COUNT,
+  MAX_WILDLIFE_COUNT,
+  ResidentDirective,
+  ResidentInfo,
+  ResidentNeeds,
+  ResidentState,
+  TOWN_TICKS_PER_DAY,
+  TownAIStats,
+  TownClock,
+  TownStats,
+  TownWeather,
+  WILDLIFE_SPECIES,
+  allocateSpeciesCounts,
+  buildTownMapPayload,
+  clockForTick,
+  createTownGame,
+  generateTownMap,
+  isWeekendDay,
+  isWalkableTile,
+  weekdayForDay,
+  weatherForTick,
+  type ActivityCode,
+  type BrainMode,
+  type GoalCode,
+  type ResidentRole,
+  type TownAIStatsComponent,
+  type TownClockComponent,
+  type TownMap,
+  type TownPhase,
+  type TownStatsComponent,
+  type WeatherKind,
+} from "../games/town/index.js";
+import { silentLogger } from "../src/core/logger.js";
+import type { World } from "../src/core/world.js";
+import { serializeWorld } from "../src/persistence/snapshot.js";
+import { PROTOCOL_VERSION } from "../src/protocol/messages.js";
+import type { ClientConnection } from "../src/server/connection.js";
+import { WorldServer } from "../src/server/world-server.js";
+
+export const TOWN_TRACE_VERSION = 1;
+export const DEFAULT_SAMPLE_EVERY_TICKS = 120;
+export const DEFAULT_TOWN_SIM_DAYS = 3;
+export const DEFAULT_TOWN_SIM_TICK_RATE = 20;
+export const TOWN_SIM_WORLD_ID = "town-sim";
+
+const MAX_SIM_DAYS = 365;
+const OBSERVER_PARTICIPANT_KEY = "town-sim-observer";
+const OBSERVER_CONNECTION_ID = "town-sim-observer-conn";
+const NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"] as const;
+const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const BASE_TOWN_EVENT_KINDS = ["work", "meal", "social", "shelter", "hunt", "restock"] as const;
+
+type NeedKey = (typeof NEED_KEYS)[number];
+
+// ---------------------------------------------------------------------------
+// Public option / result types
+// ---------------------------------------------------------------------------
+
+export interface TownSimCliOptions {
+  days: number;
+  residents: number;
+  wildlife: number;
+  domestic: number;
+  seed: number;
+  sampleEvery: number;
+  recordPath?: string;
+  quiet: boolean;
+  json: boolean;
+  help: boolean;
+}
+
+export interface TownSimOptions {
+  /** Simulated in-game days (1..365). Default 3. */
+  days?: number;
+  /** Residents to spawn (1..200). Default 50. */
+  residents?: number;
+  /** Wild animals to spawn (0..400). Default 100. */
+  wildlife?: number;
+  /** Domestic animals to spawn (0..300). Default 60. */
+  domestic?: number;
+  /** Non-negative safe integer seed. Default the town default (7377360). */
+  seed?: number;
+  /** Sampling/metrics interval in ticks (positive integer). Default 120. */
+  sampleEvery?: number;
+  /** Write a JSONL trace to this path (parent dirs created; truncated). */
+  recordPath?: string;
+  /** Called after each simulated day completes (used by the CLI for progress lines). */
+  onDay?: (metrics: TownDayMetrics) => void;
+}
+
+export interface TownNeedsAverages {
+  hunger: number;
+  thirst: number;
+  energy: number;
+  social: number;
+  hygiene: number;
+}
+
+export interface TownNeedsStats {
+  avg: TownNeedsAverages;
+  min: TownNeedsAverages;
+  max: TownNeedsAverages;
+}
+
+export interface TownResidentSample {
+  id: string;
+  name: string;
+  role: ResidentRole;
+  activity: ActivityCode;
+  goal: GoalCode;
+  brain: BrainMode;
+  placeId: string | null;
+  indoor: boolean;
+  needs: TownNeedsAverages;
+  x: number;
+  y: number;
+}
+
+export interface TownAnimalCounts {
+  total: number;
+  wildlife: number;
+  domestic: number;
+  wildBySpecies: Record<string, number>;
+  domesticBySpecies: Record<string, number>;
+}
+
+export interface TownDayAnimals extends TownAnimalCounts {
+  minTotal: number;
+  maxTotal: number;
+  minWildlife: number;
+  maxWildlife: number;
+  minDomestic: number;
+  maxDomestic: number;
+}
+
+export type TownEventCounts = Record<string, number>;
+
+export interface TownInvariantReport {
+  /** Number of observations (initial + sampled + day-end) checked. */
+  samples: number;
+  /** Spatial entities (residents + animals + visitor) missing a transform. */
+  missingTransforms: number;
+  /** Spatial entities (residents + animals + visitor) outside map bounds or non-finite. */
+  outOfBounds: number;
+  /** Resident observations whose floor tile is not walkable. */
+  unwalkableResidents: number;
+  /** Animal observations whose floor tile is not walkable. */
+  unwalkableAnimals: number;
+  /** Individual need values that are not integers in 0..100. */
+  invalidNeeds: number;
+  /** Observations where the resident count differed from the configured count. */
+  residentCountMismatch: number;
+  /** Species observations where the live count exceeded its base allocation. */
+  speciesOverBase: number;
+  /** Observations where wildlife/domestic counts exceeded the configured totals. */
+  animalCountOverBase: number;
+  /** True when every violation counter above is zero. */
+  ok: boolean;
+}
+
+export interface TownDayMetrics {
+  /** 1-based simulated day index (day 1 spans ticks 0..2399 calendar-wise; its end tick is 2400). */
+  day: number;
+  weekday: number;
+  weekend: boolean;
+  startTick: number;
+  /** World tick after the day's last step (== day * 2400; start of the next day 00:00). */
+  endTick: number;
+  /** Weather kind on the day's last calendar tick. */
+  weather: WeatherKind;
+  /** Consecutive distinct weather kinds across the day's calendar ticks. */
+  weatherSequence: WeatherKind[];
+  residents: number;
+  /** Activity histogram summed over all resident observations collected during the day. */
+  activityCounts: Record<ActivityCode, number>;
+  /** Resident activity counts at the end-of-day snapshot. */
+  endActivities: Record<ActivityCode, number>;
+  /** Number of state observations aggregated into this day's histogram/observedNeeds. */
+  observations: number;
+  /** Needs stats across residents at the end-of-day snapshot. */
+  needs: TownNeedsStats;
+  /** Needs stats across every resident observation collected during the day. */
+  observedNeeds: TownNeedsStats;
+  brainCounts: { bt: number; ai: number };
+  aiDirectives: number;
+  animals: TownDayAnimals;
+  entityTotal: number;
+  /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
+  snapshotBytes: number;
+  /** Emitted event counts attributed to the stepping of this day (join map/content excluded). */
+  events: TownEventCounts;
+  stats: TownStatsComponent;
+  aiStats: TownAIStatsComponent;
+  /** Wall-clock time spent inside server.step() for this day (non-deterministic). */
+  elapsedMs: number;
+  /** elapsedMs / TOWN_TICKS_PER_DAY rounded to 3 decimals (non-deterministic). */
+  msPerTick: number;
+}
+
+export interface TownSimObserverInfo {
+  participantKey: string;
+  visitorEntityId: number | null;
+  mapSeen: boolean;
+  contentSeen: boolean;
+  mapBytes: number;
+  contentBytes: number;
+}
+
+export interface TownSimSummary {
+  gameId: "town";
+  seed: number;
+  config: {
+    residentCount: number;
+    wildlifeCount: number;
+    domesticCount: number;
+  };
+  days: number;
+  ticksPerDay: number;
+  ticks: number;
+  tickRate: number;
+  sampleEveryTicks: number;
+  elapsedMs: number;
+  msPerTick: number;
+  snapshotMs: number;
+  snapshotBytes: number;
+  entityTotal: number;
+  entitiesByKind: Record<string, number>;
+  residents: number;
+  animals: TownAnimalCounts;
+  animalsMinMax: {
+    minTotal: number;
+    maxTotal: number;
+    minWildlife: number;
+    maxWildlife: number;
+    minDomestic: number;
+    maxDomestic: number;
+  };
+  /** Needs stats across residents at the end of the final simulated day. */
+  needs: TownNeedsStats;
+  /** Activity histogram aggregated across all days. */
+  activityCounts: Record<ActivityCode, number>;
+  activitiesSeen: ActivityCode[];
+  events: TownEventCounts;
+  totalEvents: number;
+  invariants: TownInvariantReport;
+  observer: TownSimObserverInfo;
+  daysMetrics: TownDayMetrics[];
+  tracePath?: string;
+  samples?: number;
+}
+
+export interface TownSimRunResult {
+  summary: TownSimSummary;
+  dayMetrics: TownDayMetrics[];
+  /** Number of trace sample lines written (0 when recordPath was not set). */
+  samples: number;
+  tracePath?: string;
+}
+
+export interface TownTraceMeta {
+  type: "meta";
+  version: number;
+  gameId: "town";
+  seed: number;
+  config: {
+    residentCount: number;
+    wildlifeCount: number;
+    domesticCount: number;
+  };
+  tickRate: number;
+  ticksPerDay: number;
+  sampleEveryTicks: number;
+  recordedAt: number;
+  days: number;
+  map: Record<string, unknown>;
+}
+
+export interface TownTraceSample {
+  type: "sample";
+  sampleIndex: number;
+  tick: number;
+  day: number;
+  minuteOfDay: number;
+  timeOfDay: string;
+  phase: TownPhase;
+  weekday: number;
+  weather: WeatherKind;
+  /** Entity counts by kind (world, resident, visitor and each animal species kind). */
+  counts: Record<string, number>;
+  animalCounts: TownAnimalCounts;
+  activityCounts: Record<ActivityCode, number>;
+  brainCounts: { bt: number; ai: number };
+  aiDirectives: number;
+  needsAvg: TownNeedsAverages;
+  entityTotal: number;
+  stats: TownStatsComponent;
+  msPerTick: number;
+  residents: TownResidentSample[];
+}
+
+// ---------------------------------------------------------------------------
+// Argument parsing / usage
+// ---------------------------------------------------------------------------
+
+function parseIntegerOption(
+  flag: string,
+  raw: string | undefined,
+  min: number,
+  max: number,
+  expected: string,
+): number | string {
+  if (raw === undefined || raw.trim() === "") {
+    return `Invalid ${flag}: ${raw ?? "(missing)"} (expected ${expected})`;
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    return `Invalid ${flag}: ${raw} (expected ${expected})`;
+  }
+  return value;
+}
+
+export function parseTownSimArgs(argv: string[]): TownSimCliOptions | string {
+  const opts: TownSimCliOptions = {
+    days: DEFAULT_TOWN_SIM_DAYS,
+    residents: DEFAULT_RESIDENT_COUNT,
+    wildlife: DEFAULT_WILDLIFE_COUNT,
+    domestic: DEFAULT_DOMESTIC_COUNT,
+    seed: DEFAULT_TOWN_SEED,
+    sampleEvery: DEFAULT_SAMPLE_EVERY_TICKS,
+    quiet: false,
+    json: false,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--help" || arg === "-h") {
+      opts.help = true;
+    } else if (arg === "--json") {
+      opts.json = true;
+    } else if (arg === "--quiet") {
+      opts.quiet = true;
+    } else if (arg === "--days") {
+      const parsed = parseIntegerOption(
+        "--days",
+        argv[++i],
+        1,
+        MAX_SIM_DAYS,
+        `an integer in 1..${MAX_SIM_DAYS}`,
+      );
+      if (typeof parsed === "string") return parsed;
+      opts.days = parsed;
+    } else if (arg === "--residents") {
+      const parsed = parseIntegerOption(
+        "--residents",
+        argv[++i],
+        1,
+        MAX_RESIDENT_COUNT,
+        `an integer in 1..${MAX_RESIDENT_COUNT}`,
+      );
+      if (typeof parsed === "string") return parsed;
+      opts.residents = parsed;
+    } else if (arg === "--wildlife") {
+      const parsed = parseIntegerOption(
+        "--wildlife",
+        argv[++i],
+        0,
+        MAX_WILDLIFE_COUNT,
+        `an integer in 0..${MAX_WILDLIFE_COUNT}`,
+      );
+      if (typeof parsed === "string") return parsed;
+      opts.wildlife = parsed;
+    } else if (arg === "--domestic") {
+      const parsed = parseIntegerOption(
+        "--domestic",
+        argv[++i],
+        0,
+        MAX_DOMESTIC_COUNT,
+        `an integer in 0..${MAX_DOMESTIC_COUNT}`,
+      );
+      if (typeof parsed === "string") return parsed;
+      opts.domestic = parsed;
+    } else if (arg === "--seed") {
+      const parsed = parseIntegerOption(
+        "--seed",
+        argv[++i],
+        0,
+        Number.MAX_SAFE_INTEGER,
+        "a non-negative safe integer",
+      );
+      if (typeof parsed === "string") return parsed;
+      opts.seed = parsed;
+    } else if (arg === "--sample-every") {
+      const parsed = parseIntegerOption(
+        "--sample-every",
+        argv[++i],
+        1,
+        Number.MAX_SAFE_INTEGER,
+        "a positive integer",
+      );
+      if (typeof parsed === "string") return parsed;
+      opts.sampleEvery = parsed;
+    } else if (arg === "--record") {
+      const raw = argv[++i];
+      if (
+        raw === undefined ||
+        raw.length === 0 ||
+        raw.startsWith("--") ||
+        raw.includes("\0")
+      ) {
+        return `Invalid --record: ${raw ?? "(missing)"}`;
+      }
+      opts.recordPath = raw;
+    } else {
+      return `Unknown argument: ${arg}`;
+    }
+  }
+  return opts;
+}
+
+export function usage(): string {
+  return [
+    "Usage: pnpm exec tsx scripts/town-sim.ts [options]",
+    "",
+    "Headless town simulation lab: runs the real town game + WorldServer for N",
+    `simulated days (${TOWN_TICKS_PER_DAY} ticks/day at ${DEFAULT_TOWN_SIM_TICK_RATE} tps) with an isolated`,
+    "seed/count configuration and a silent observer that captures events.",
+    "",
+    "Options:",
+    `  --days <1..${MAX_SIM_DAYS}>        Simulated in-game days (default ${DEFAULT_TOWN_SIM_DAYS})`,
+    `  --residents <1..${MAX_RESIDENT_COUNT}>   Residents to spawn (default ${DEFAULT_RESIDENT_COUNT})`,
+    `  --wildlife <0..${MAX_WILDLIFE_COUNT}>    Wild animals to spawn (default ${DEFAULT_WILDLIFE_COUNT})`,
+    `  --domestic <0..${MAX_DOMESTIC_COUNT}>    Domestic animals to spawn (default ${DEFAULT_DOMESTIC_COUNT})`,
+    `  --seed <int>           Non-negative integer seed (default ${DEFAULT_TOWN_SEED})`,
+    `  --sample-every <n>     Sample/metrics interval in ticks (default ${DEFAULT_SAMPLE_EVERY_TICKS})`,
+    "  --record <path>        Write a JSONL trace (meta + samples) to path",
+    "  --quiet                Suppress per-day lines (final summary still printed)",
+    "  --json                 Print one JSON summary object to stdout (no progress lines)",
+    "  --help, -h             Show this help",
+    "",
+    "Examples:",
+    "  pnpm exec tsx scripts/town-sim.ts --days 3",
+    "  pnpm exec tsx scripts/town-sim.ts --days 3 --json",
+    "  pnpm exec tsx scripts/town-sim.ts --days 5 --record /tmp/town-trace.jsonl",
+    "  pnpm exec tsx scripts/town-sim.ts --days 1 --residents 12 --wildlife 10 --domestic 8",
+    "",
+    "Exit codes: 0 success, 2 invalid arguments, 1 runtime error.",
+  ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function sortRecord<T>(record: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const key of Object.keys(record).sort()) out[key] = record[key]!;
+  return out;
+}
+
+function emptyNeeds(): TownNeedsAverages {
+  return { hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 };
+}
+
+function emptyActivityCounts(): Record<ActivityCode, number> {
+  const out = {} as Record<ActivityCode, number>;
+  for (const code of ACTIVITY_CODES) out[code] = 0;
+  return out;
+}
+
+function emptyEventCounts(): TownEventCounts {
+  const out: TownEventCounts = {};
+  for (const key of [
+    "chat",
+    "town-day",
+    "town-phase",
+    "town-weather",
+    ...BASE_TOWN_EVENT_KINDS.map((kind) => `town-event.${kind}`),
+  ]) {
+    out[key] = 0;
+  }
+  return out;
+}
+
+function formatTimeOfDay(minuteOfDay: number): string {
+  const m = ((minuteOfDay % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(m / 60)).padStart(2, "0");
+  const mm = String(m % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function cloneAnimalCounts(counts: TownAnimalCounts): TownAnimalCounts {
+  return {
+    total: counts.total,
+    wildlife: counts.wildlife,
+    domestic: counts.domestic,
+    wildBySpecies: { ...counts.wildBySpecies },
+    domesticBySpecies: { ...counts.domesticBySpecies },
+  };
+}
+
+function needsStatsFrom(
+  sums: TownNeedsAverages,
+  count: number,
+  min: TownNeedsAverages | null,
+  max: TownNeedsAverages | null,
+): TownNeedsStats {
+  const avg = emptyNeeds();
+  if (count > 0) {
+    for (const key of NEED_KEYS) avg[key] = roundTo(sums[key] / count, 2);
+  }
+  return {
+    avg,
+    min: min !== null ? { ...min } : emptyNeeds(),
+    max: max !== null ? { ...max } : emptyNeeds(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Observation and trace builders
+// ---------------------------------------------------------------------------
+
+interface SimExpectations {
+  residents: number;
+  wildlife: number;
+  domestic: number;
+  baseSpecies: Record<string, number>;
+}
+
+interface InvariantCounters {
+  samples: number;
+  missingTransforms: number;
+  outOfBounds: number;
+  unwalkableResidents: number;
+  unwalkableAnimals: number;
+  invalidNeeds: number;
+  residentCountMismatch: number;
+  speciesOverBase: number;
+  animalCountOverBase: number;
+}
+
+interface Observation {
+  tick: number;
+  clock: TownClockComponent;
+  weather: WeatherKind;
+  activityCounts: Record<ActivityCode, number>;
+  brainCounts: { bt: number; ai: number };
+  aiDirectives: number;
+  residentsCount: number;
+  needsSums: TownNeedsAverages;
+  needsMin: TownNeedsAverages | null;
+  needsMax: TownNeedsAverages | null;
+  residents: TownResidentSample[];
+  animals: TownAnimalCounts;
+  countsByKind: Record<string, number>;
+  entityTotal: number;
+  stats: TownStatsComponent;
+  aiStats: TownAIStatsComponent;
+  timeOfDay: string;
+}
+
+function currentStats(world: World, worldEid: number): TownStatsComponent {
+  return (
+    world.getComponent(worldEid, TownStats) ?? {
+      residents: 0,
+      wildlife: 0,
+      domestic: 0,
+      hunts: 0,
+      socialEncounters: 0,
+      meals: 0,
+    }
+  );
+}
+
+function defaultAiStats(): TownAIStatsComponent {
+  return {
+    enabled: false,
+    assigned: 0,
+    requests: 0,
+    ok: 0,
+    invalid: 0,
+    errors: 0,
+    fallbacks: 0,
+    avgLatencyMs: 0,
+  };
+}
+
+function checkSpatialPosition(
+  map: TownMap,
+  transform: { readonly x: number; readonly y: number } | undefined,
+  invariants: InvariantCounters,
+  kind: "residents" | "animals",
+): void {
+  if (transform === undefined) {
+    invariants.missingTransforms += 1;
+    return;
+  }
+  if (
+    !Number.isFinite(transform.x) ||
+    !Number.isFinite(transform.y) ||
+    transform.x < 0 ||
+    transform.y < 0 ||
+    transform.x >= map.width ||
+    transform.y >= map.height
+  ) {
+    invariants.outOfBounds += 1;
+    return;
+  }
+  const tileX = Math.floor(transform.x);
+  const tileY = Math.floor(transform.y);
+  if (!isWalkableTile(map, tileX, tileY)) {
+    if (kind === "residents") invariants.unwalkableResidents += 1;
+    else invariants.unwalkableAnimals += 1;
+  }
+}
+
+function observeWorld(
+  world: World,
+  map: TownMap,
+  worldEid: number,
+  tick: number,
+  expected: SimExpectations,
+  invariants: InvariantCounters,
+): Observation {
+  invariants.samples += 1;
+  const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(tick);
+  const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
+  const stats = { ...currentStats(world, worldEid) };
+  const aiBase = world.getComponent(worldEid, TownAIStats);
+  const aiStats: TownAIStatsComponent = aiBase !== undefined ? { ...aiBase } : defaultAiStats();
+
+  const activityCounts = emptyActivityCounts();
+  const brainCounts = { bt: 0, ai: 0 };
+  let aiDirectives = 0;
+  const needsSums = emptyNeeds();
+  let needsMin: TownNeedsAverages | null = null;
+  let needsMax: TownNeedsAverages | null = null;
+  const residents: TownResidentSample[] = [];
+
+  const residentEids = world.query(ResidentInfo);
+  if (residentEids.length !== expected.residents) {
+    invariants.residentCountMismatch += 1;
+  }
+  for (const eid of residentEids) {
+    const info = world.getComponent(eid, ResidentInfo);
+    const state = world.getComponent(eid, ResidentState);
+    const needs = world.getComponent(eid, ResidentNeeds);
+    const transform = world.getTransform(eid);
+    checkSpatialPosition(map, transform, invariants, "residents");
+    if (info === undefined || state === undefined || needs === undefined) continue;
+
+    for (const key of NEED_KEYS) {
+      const value = needs[key];
+      if (!Number.isInteger(value) || value < 0 || value > 100) {
+        invariants.invalidNeeds += 1;
+      }
+      needsSums[key] += value;
+    }
+    if (needsMin === null || needsMax === null) {
+      needsMin = {
+        hunger: needs.hunger,
+        thirst: needs.thirst,
+        energy: needs.energy,
+        social: needs.social,
+        hygiene: needs.hygiene,
+      };
+      needsMax = {
+        hunger: needs.hunger,
+        thirst: needs.thirst,
+        energy: needs.energy,
+        social: needs.social,
+        hygiene: needs.hygiene,
+      };
+    } else {
+      for (const key of NEED_KEYS) {
+        if (needs[key] < needsMin[key]) needsMin[key] = needs[key];
+        if (needs[key] > needsMax[key]) needsMax[key] = needs[key];
+      }
+    }
+    activityCounts[state.activity] = (activityCounts[state.activity] ?? 0) + 1;
+    brainCounts[state.brain] = (brainCounts[state.brain] ?? 0) + 1;
+    if (world.hasComponent(eid, ResidentDirective)) aiDirectives += 1;
+    residents.push({
+      id: info.id,
+      name: info.name,
+      role: info.role,
+      activity: state.activity,
+      goal: state.goal,
+      brain: state.brain,
+      placeId: state.placeId,
+      indoor: state.indoor,
+      needs: {
+        hunger: needs.hunger,
+        thirst: needs.thirst,
+        energy: needs.energy,
+        social: needs.social,
+        hygiene: needs.hygiene,
+      },
+      x: roundTo(transform?.x ?? 0, 2),
+      y: roundTo(transform?.y ?? 0, 2),
+    });
+  }
+
+  const wildBySpecies: Record<string, number> = {};
+  for (const species of WILDLIFE_SPECIES) wildBySpecies[species] = 0;
+  const domesticBySpecies: Record<string, number> = {};
+  for (const species of DOMESTIC_SPECIES) domesticBySpecies[species] = 0;
+  let totalAnimals = 0;
+  let wildlifeCount = 0;
+  let domesticCount = 0;
+  for (const eid of world.query(AnimalInfo)) {
+    const info = world.getComponent(eid, AnimalInfo);
+    checkSpatialPosition(map, world.getTransform(eid), invariants, "animals");
+    if (info === undefined) continue;
+    totalAnimals += 1;
+    if (info.wild) {
+      wildlifeCount += 1;
+      wildBySpecies[info.species] = (wildBySpecies[info.species] ?? 0) + 1;
+    } else {
+      domesticCount += 1;
+      domesticBySpecies[info.species] = (domesticBySpecies[info.species] ?? 0) + 1;
+    }
+  }
+  for (const species of WILDLIFE_SPECIES) {
+    const base = expected.baseSpecies[species] ?? 0;
+    if ((wildBySpecies[species] ?? 0) > base) invariants.speciesOverBase += 1;
+  }
+  for (const species of DOMESTIC_SPECIES) {
+    const base = expected.baseSpecies[species] ?? 0;
+    if ((domesticBySpecies[species] ?? 0) > base) invariants.speciesOverBase += 1;
+  }
+  if (wildlifeCount > expected.wildlife || domesticCount > expected.domestic) {
+    invariants.animalCountOverBase += 1;
+  }
+
+  const counts: Record<string, number> = {};
+  for (const eid of world.entityIds()) {
+    const kind = world.getKind(eid);
+    if (kind === undefined) continue;
+    counts[kind] = (counts[kind] ?? 0) + 1;
+  }
+
+  return {
+    tick,
+    clock: { ...clock },
+    weather,
+    activityCounts,
+    brainCounts,
+    aiDirectives,
+    residentsCount: residentEids.length,
+    needsSums,
+    needsMin,
+    needsMax,
+    residents,
+    animals: {
+      total: totalAnimals,
+      wildlife: wildlifeCount,
+      domestic: domesticCount,
+      wildBySpecies,
+      domesticBySpecies,
+    },
+    countsByKind: sortRecord(counts),
+    entityTotal: world.entityCount(),
+    stats,
+    aiStats,
+    timeOfDay: formatTimeOfDay(clock.minuteOfDay),
+  };
+}
+
+function observationNeedsStats(obs: Observation): TownNeedsStats {
+  return needsStatsFrom(obs.needsSums, obs.residentsCount, obs.needsMin, obs.needsMax);
+}
+
+function buildTownTraceSample(
+  obs: Observation,
+  sampleIndex: number,
+  msPerTick: number,
+): TownTraceSample {
+  return {
+    type: "sample",
+    sampleIndex,
+    tick: obs.tick,
+    day: obs.clock.day,
+    minuteOfDay: obs.clock.minuteOfDay,
+    timeOfDay: obs.timeOfDay,
+    phase: obs.clock.phase,
+    weekday: obs.clock.weekday,
+    weather: obs.weather,
+    counts: { ...obs.countsByKind },
+    animalCounts: cloneAnimalCounts(obs.animals),
+    activityCounts: { ...obs.activityCounts },
+    brainCounts: { ...obs.brainCounts },
+    aiDirectives: obs.aiDirectives,
+    needsAvg: observationNeedsStats(obs).avg,
+    entityTotal: obs.entityTotal,
+    stats: { ...obs.stats },
+    msPerTick: roundTo(msPerTick, 3),
+    residents: obs.residents.map((row) => ({ ...row, needs: { ...row.needs } })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// JSONL trace writer
+// ---------------------------------------------------------------------------
+
+function writeAll(fd: number, text: string): void {
+  const buffer = Buffer.from(text, "utf8");
+  let offset = 0;
+  while (offset < buffer.length) {
+    const written = writeSync(fd, buffer, offset, buffer.length - offset);
+    if (written <= 0) throw new Error("town-sim: failed to write trace file");
+    offset += written;
+  }
+}
+
+class TownJsonlWriter {
+  private fd: number | null = null;
+
+  constructor(readonly path: string) {}
+
+  open(): void {
+    if (this.fd !== null) throw new Error(`town-sim: trace already open (${this.path})`);
+    mkdirSync(dirname(this.path), { recursive: true });
+    this.fd = openSync(this.path, "w");
+  }
+
+  write(value: unknown): void {
+    if (this.fd === null) throw new Error(`town-sim: trace is not open (${this.path})`);
+    writeAll(this.fd, `${JSON.stringify(value)}\n`);
+  }
+
+  close(): void {
+    if (this.fd === null) return;
+    const fd = this.fd;
+    this.fd = null;
+    closeSync(fd);
+  }
+
+  closeQuietly(): void {
+    try {
+      this.close();
+    } catch {
+      // best-effort cleanup after a write failure / exception path
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Day accumulation
+// ---------------------------------------------------------------------------
+
+interface DayAccumulator {
+  day: number;
+  events: TownEventCounts;
+  observations: number;
+  activityCounts: Record<ActivityCode, number>;
+  needsSums: TownNeedsAverages;
+  needsCount: number;
+  needsMin: TownNeedsAverages | null;
+  needsMax: TownNeedsAverages | null;
+  minAnimalTotal: number;
+  maxAnimalTotal: number;
+  minWildlife: number;
+  maxWildlife: number;
+  minDomestic: number;
+  maxDomestic: number;
+  stepElapsedMs: number;
+  lastObservation: Observation | null;
+}
+
+function createDayAccumulator(day: number): DayAccumulator {
+  return {
+    day,
+    events: emptyEventCounts(),
+    observations: 0,
+    activityCounts: emptyActivityCounts(),
+    needsSums: emptyNeeds(),
+    needsCount: 0,
+    needsMin: null,
+    needsMax: null,
+    minAnimalTotal: Infinity,
+    maxAnimalTotal: -Infinity,
+    minWildlife: Infinity,
+    maxWildlife: -Infinity,
+    minDomestic: Infinity,
+    maxDomestic: -Infinity,
+    stepElapsedMs: 0,
+    lastObservation: null,
+  };
+}
+
+function updateAnimalBounds(acc: DayAccumulator, stats: TownStatsComponent): void {
+  const total = stats.wildlife + stats.domestic;
+  if (total < acc.minAnimalTotal) acc.minAnimalTotal = total;
+  if (total > acc.maxAnimalTotal) acc.maxAnimalTotal = total;
+  if (stats.wildlife < acc.minWildlife) acc.minWildlife = stats.wildlife;
+  if (stats.wildlife > acc.maxWildlife) acc.maxWildlife = stats.wildlife;
+  if (stats.domestic < acc.minDomestic) acc.minDomestic = stats.domestic;
+  if (stats.domestic > acc.maxDomestic) acc.maxDomestic = stats.domestic;
+}
+
+function accumulateObservation(acc: DayAccumulator, obs: Observation): void {
+  acc.observations += 1;
+  for (const code of ACTIVITY_CODES) {
+    acc.activityCounts[code] += obs.activityCounts[code] ?? 0;
+  }
+  if (obs.residentsCount > 0) {
+    if (obs.needsMin !== null && obs.needsMax !== null) {
+      if (acc.needsMin === null || acc.needsMax === null) {
+        acc.needsMin = { ...obs.needsMin };
+        acc.needsMax = { ...obs.needsMax };
+      } else {
+        for (const key of NEED_KEYS) {
+          if (obs.needsMin[key] < acc.needsMin[key]) acc.needsMin[key] = obs.needsMin[key];
+          if (obs.needsMax[key] > acc.needsMax[key]) acc.needsMax[key] = obs.needsMax[key];
+        }
+      }
+    }
+    for (const key of NEED_KEYS) acc.needsSums[key] += obs.needsSums[key];
+    acc.needsCount += obs.residentsCount;
+  }
+  acc.lastObservation = obs;
+}
+
+function finalizeDayMetrics(
+  acc: DayAccumulator,
+  endObs: Observation,
+  day: number,
+  seed: number,
+  snapshotBytes: number,
+): TownDayMetrics {
+  const startTick = (day - 1) * TOWN_TICKS_PER_DAY;
+  const endTick = day * TOWN_TICKS_PER_DAY;
+  const weatherSequence: WeatherKind[] = [];
+  for (let tick = startTick; tick < endTick; tick += 1) {
+    const kind = weatherForTick(tick, seed);
+    if (weatherSequence.length === 0 || weatherSequence[weatherSequence.length - 1] !== kind) {
+      weatherSequence.push(kind);
+    }
+  }
+  const observedNeeds = needsStatsFrom(acc.needsSums, acc.needsCount, acc.needsMin, acc.needsMax);
+  return {
+    day,
+    weekday: weekdayForDay(day),
+    weekend: isWeekendDay(day),
+    startTick,
+    endTick,
+    weather: weatherSequence[weatherSequence.length - 1] ?? "clear",
+    weatherSequence,
+    residents: endObs.residentsCount,
+    activityCounts: { ...acc.activityCounts },
+    endActivities: { ...endObs.activityCounts },
+    observations: acc.observations,
+    needs: observationNeedsStats(endObs),
+    observedNeeds,
+    brainCounts: { ...endObs.brainCounts },
+    aiDirectives: endObs.aiDirectives,
+    animals: {
+      ...cloneAnimalCounts(endObs.animals),
+      minTotal: acc.minAnimalTotal,
+      maxTotal: acc.maxAnimalTotal,
+      minWildlife: acc.minWildlife,
+      maxWildlife: acc.maxWildlife,
+      minDomestic: acc.minDomestic,
+      maxDomestic: acc.maxDomestic,
+    },
+    entityTotal: endObs.entityTotal,
+    snapshotBytes,
+    events: sortRecord(acc.events),
+    stats: { ...endObs.stats },
+    aiStats: { ...endObs.aiStats },
+    elapsedMs: Math.round(acc.stepElapsedMs * 10) / 10,
+    msPerTick: roundTo(acc.stepElapsedMs / TOWN_TICKS_PER_DAY, 3),
+  };
+}
+
+function snapshotWorld(world: World): { bytes: number; ms: number } {
+  const started = performance.now();
+  const snapshot = serializeWorld(world, { worldId: TOWN_SIM_WORLD_ID, gameId: "town" });
+  const ms = performance.now() - started;
+  const bytes = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
+  return { bytes, ms };
+}
+
+// ---------------------------------------------------------------------------
+// Runner
+// ---------------------------------------------------------------------------
+
+function assertIntOption(name: string, value: number, min: number, max: number): number {
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(
+      `runTownSim: ${name} must be an integer in ${min}..${max}, got ${String(value)}`,
+    );
+  }
+  return value;
+}
+
+export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
+  const days = assertIntOption(
+    "days",
+    options.days ?? DEFAULT_TOWN_SIM_DAYS,
+    1,
+    MAX_SIM_DAYS,
+  );
+  const residents = assertIntOption(
+    "residents",
+    options.residents ?? DEFAULT_RESIDENT_COUNT,
+    1,
+    MAX_RESIDENT_COUNT,
+  );
+  const wildlife = assertIntOption(
+    "wildlife",
+    options.wildlife ?? DEFAULT_WILDLIFE_COUNT,
+    0,
+    MAX_WILDLIFE_COUNT,
+  );
+  const domestic = assertIntOption(
+    "domestic",
+    options.domestic ?? DEFAULT_DOMESTIC_COUNT,
+    0,
+    MAX_DOMESTIC_COUNT,
+  );
+  const seed = options.seed ?? DEFAULT_TOWN_SEED;
+  if (!Number.isSafeInteger(seed) || seed < 0) {
+    throw new Error(
+      `runTownSim: seed must be a non-negative safe integer, got ${String(seed)}`,
+    );
+  }
+  const sampleEvery = assertIntOption(
+    "sampleEvery",
+    options.sampleEvery ?? DEFAULT_SAMPLE_EVERY_TICKS,
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
+  const recordPath = options.recordPath;
+  if (recordPath !== undefined) {
+    if (typeof recordPath !== "string" || recordPath.length === 0 || recordPath.includes("\0")) {
+      throw new Error("runTownSim: recordPath must be a non-empty path string");
+    }
+  }
+
+  const map = generateTownMap(seed);
+  const game = createTownGame({
+    seed,
+    residentCount: residents,
+    wildlifeCount: wildlife,
+    domesticCount: domestic,
+  });
+  const server = new WorldServer({
+    game,
+    worldId: TOWN_SIM_WORLD_ID,
+    tickRate: DEFAULT_TOWN_SIM_TICK_RATE,
+    // The observer needs global state + own entity + events, not spatial entity
+    // replication; radius 0 keeps per-tick observer frames tiny.
+    viewRadius: 0,
+    logger: silentLogger(),
+  });
+  const world = server.world;
+  const worldEid = world.findByKind("world")[0];
+  if (worldEid === undefined) throw new Error("runTownSim: town world singleton missing");
+
+  const expected: SimExpectations = {
+    residents,
+    wildlife,
+    domestic,
+    baseSpecies: {
+      ...allocateSpeciesCounts(wildlife, WILDLIFE_SPECIES),
+      ...allocateSpeciesCounts(domestic, DOMESTIC_SPECIES),
+    },
+  };
+  const invariants: InvariantCounters = {
+    samples: 0,
+    missingTransforms: 0,
+    outOfBounds: 0,
+    unwalkableResidents: 0,
+    unwalkableAnimals: 0,
+    invalidNeeds: 0,
+    residentCountMismatch: 0,
+    speciesOverBase: 0,
+    animalCountOverBase: 0,
+  };
+
+  const eventCounts = emptyEventCounts();
+  let currentDayEvents: TownEventCounts | null = null;
+  const joinInfo: TownSimObserverInfo = {
+    participantKey: OBSERVER_PARTICIPANT_KEY,
+    visitorEntityId: null,
+    mapSeen: false,
+    contentSeen: false,
+    mapBytes: 0,
+    contentBytes: 0,
+  };
+  const observerConn: ClientConnection = {
+    id: OBSERVER_CONNECTION_ID,
+    send(raw: string): void {
+      let message: {
+        type?: unknown;
+        events?: Array<{ name?: unknown; payload?: unknown }>;
+      };
+      try {
+        message = JSON.parse(raw) as typeof message;
+      } catch {
+        return;
+      }
+      if (message.type !== "state" || !Array.isArray(message.events)) return;
+      for (const ev of message.events) {
+        const name = typeof ev.name === "string" ? ev.name : "unknown";
+        if (name === "map") {
+          joinInfo.mapSeen = true;
+          joinInfo.mapBytes = Buffer.byteLength(JSON.stringify(ev.payload ?? null), "utf8");
+          continue;
+        }
+        if (name === "content") {
+          joinInfo.contentSeen = true;
+          joinInfo.contentBytes = Buffer.byteLength(JSON.stringify(ev.payload ?? null), "utf8");
+          continue;
+        }
+        let key = name;
+        if (name === "town-event") {
+          const payload = ev.payload;
+          const kind =
+            payload !== null &&
+            typeof payload === "object" &&
+            typeof (payload as { kind?: unknown }).kind === "string"
+              ? (payload as { kind: string }).kind
+              : "unknown";
+          key = `town-event.${kind}`;
+        }
+        eventCounts[key] = (eventCounts[key] ?? 0) + 1;
+        if (currentDayEvents !== null) {
+          currentDayEvents[key] = (currentDayEvents[key] ?? 0) + 1;
+        }
+      }
+    },
+    close(): void {},
+  };
+
+  let writer: TownJsonlWriter | undefined;
+  let attached = false;
+  try {
+    // Attach the observer before stepping; onJoin queues map/content and spawns
+    // one visitor entity at the plaza (deterministic).
+    server.attachConnection(observerConn);
+    attached = true;
+    server.handleRawMessage(
+      observerConn,
+      JSON.stringify({
+        type: "hello",
+        protocol: PROTOCOL_VERSION,
+        participantKey: OBSERVER_PARTICIPANT_KEY,
+      }),
+    );
+    joinInfo.visitorEntityId = world.findByOwnerKey(OBSERVER_PARTICIPANT_KEY) ?? null;
+
+    if (recordPath !== undefined) {
+      writer = new TownJsonlWriter(recordPath);
+      writer.open();
+      const meta: TownTraceMeta = {
+        type: "meta",
+        version: TOWN_TRACE_VERSION,
+        gameId: "town",
+        seed,
+        config: { residentCount: residents, wildlifeCount: wildlife, domesticCount: domestic },
+        tickRate: DEFAULT_TOWN_SIM_TICK_RATE,
+        ticksPerDay: TOWN_TICKS_PER_DAY,
+        sampleEveryTicks: sampleEvery,
+        recordedAt: Date.now(),
+        days,
+        map: buildTownMapPayload(map),
+      };
+      writer.write(meta);
+    }
+
+    let ticks = 0;
+    let sampleIndex = 0;
+    let recordedSamples = 0;
+    let lastRecordedTick = -1;
+    let stepElapsedTotal = 0;
+    const dayMetrics: TownDayMetrics[] = [];
+
+    const writeTraceSample = (obs: Observation): void => {
+      if (writer === undefined) return;
+      const msPerTick = ticks === 0 ? 0 : stepElapsedTotal / ticks;
+      writer.write(buildTownTraceSample(obs, sampleIndex, msPerTick));
+      sampleIndex += 1;
+      recordedSamples += 1;
+      lastRecordedTick = obs.tick;
+    };
+
+    // Initial state at tick 0 (day 1 00:00, residents asleep). The observer is
+    // already joined, so this is the initial trace sample and the first day-1
+    // histogram observation.
+    const initialObs = observeWorld(world, map, worldEid, 0, expected, invariants);
+    writeTraceSample(initialObs);
+
+    let finalObs: Observation | null = null;
+    let lastSnapshotBytes = 0;
+    let lastSnapshotMs = 0;
+
+    for (let day = 1; day <= days; day += 1) {
+      const acc = createDayAccumulator(day);
+      updateAnimalBounds(acc, currentStats(world, worldEid));
+      if (day === 1) accumulateObservation(acc, initialObs);
+      currentDayEvents = acc.events;
+
+      for (let local = 0; local < TOWN_TICKS_PER_DAY; local += 1) {
+        const stepStart = performance.now();
+        server.step();
+        const stepMs = performance.now() - stepStart;
+        stepElapsedTotal += stepMs;
+        acc.stepElapsedMs += stepMs;
+        ticks += 1;
+
+        updateAnimalBounds(acc, currentStats(world, worldEid));
+
+        if (ticks % sampleEvery === 0) {
+          const obs = observeWorld(world, map, worldEid, ticks, expected, invariants);
+          accumulateObservation(acc, obs);
+          writeTraceSample(obs);
+        }
+      }
+
+      // Always have an observation at the end-of-day tick for day metrics,
+      // even when sampleEvery does not divide the day length.
+      if (acc.lastObservation === null || acc.lastObservation.tick !== ticks) {
+        const endObs = observeWorld(world, map, worldEid, ticks, expected, invariants);
+        accumulateObservation(acc, endObs);
+      }
+      currentDayEvents = null;
+      const endObs = acc.lastObservation!;
+      const snap = snapshotWorld(world);
+      lastSnapshotBytes = snap.bytes;
+      lastSnapshotMs = snap.ms;
+      const metrics = finalizeDayMetrics(acc, endObs, day, seed, snap.bytes);
+      dayMetrics.push(metrics);
+      finalObs = endObs;
+      options.onDay?.(metrics);
+    }
+
+    // Final trace sample at the run's last tick unless just recorded.
+    if (writer !== undefined && lastRecordedTick !== ticks && finalObs !== null) {
+      writeTraceSample(finalObs);
+    }
+
+    const lastMetrics = dayMetrics[dayMetrics.length - 1]!;
+    const finalObservation = finalObs!;
+    const aggregateActivities = emptyActivityCounts();
+    for (const metrics of dayMetrics) {
+      for (const code of ACTIVITY_CODES) {
+        aggregateActivities[code] += metrics.activityCounts[code] ?? 0;
+      }
+    }
+    const activitiesSeen = ACTIVITY_CODES.filter((code) => aggregateActivities[code] > 0);
+    const minMax = {
+      minTotal: Math.min(...dayMetrics.map((m) => m.animals.minTotal)),
+      maxTotal: Math.max(...dayMetrics.map((m) => m.animals.maxTotal)),
+      minWildlife: Math.min(...dayMetrics.map((m) => m.animals.minWildlife)),
+      maxWildlife: Math.max(...dayMetrics.map((m) => m.animals.maxWildlife)),
+      minDomestic: Math.min(...dayMetrics.map((m) => m.animals.minDomestic)),
+      maxDomestic: Math.max(...dayMetrics.map((m) => m.animals.maxDomestic)),
+    };
+    const totalEvents = Object.values(eventCounts).reduce((sum, value) => sum + value, 0);
+    const invariantReport: TownInvariantReport = {
+      ...invariants,
+      ok:
+        invariants.missingTransforms === 0 &&
+        invariants.outOfBounds === 0 &&
+        invariants.unwalkableResidents === 0 &&
+        invariants.unwalkableAnimals === 0 &&
+        invariants.invalidNeeds === 0 &&
+        invariants.residentCountMismatch === 0 &&
+        invariants.speciesOverBase === 0 &&
+        invariants.animalCountOverBase === 0,
+    };
+    const summary: TownSimSummary = {
+      gameId: "town",
+      seed,
+      config: { residentCount: residents, wildlifeCount: wildlife, domesticCount: domestic },
+      days,
+      ticksPerDay: TOWN_TICKS_PER_DAY,
+      ticks,
+      tickRate: DEFAULT_TOWN_SIM_TICK_RATE,
+      sampleEveryTicks: sampleEvery,
+      elapsedMs: Math.round(stepElapsedTotal),
+      msPerTick: roundTo(stepElapsedTotal / ticks, 3),
+      snapshotMs: Math.round(lastSnapshotMs),
+      snapshotBytes: lastMetrics.snapshotBytes,
+      entityTotal: finalObservation.entityTotal,
+      entitiesByKind: { ...finalObservation.countsByKind },
+      residents: finalObservation.residentsCount,
+      animals: cloneAnimalCounts(finalObservation.animals),
+      animalsMinMax: minMax,
+      needs: observationNeedsStats(finalObservation),
+      activityCounts: aggregateActivities,
+      activitiesSeen,
+      events: sortRecord(eventCounts),
+      totalEvents,
+      invariants: invariantReport,
+      observer: { ...joinInfo },
+      daysMetrics: dayMetrics,
+      ...(recordPath !== undefined ? { tracePath: recordPath, samples: recordedSamples } : {}),
+    };
+
+    writer?.close();
+    return {
+      summary,
+      dayMetrics,
+      samples: recordedSamples,
+      ...(recordPath !== undefined ? { tracePath: recordPath } : {}),
+    };
+  } finally {
+    currentDayEvents = null;
+    if (attached) server.detachConnection(observerConn);
+    writer?.closeQuietly();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Human-readable formatting
+// ---------------------------------------------------------------------------
+
+export function formatDayLine(metrics: TownDayMetrics): string {
+  const activities = ACTIVITY_CODES.filter((code) => metrics.activityCounts[code] > 0)
+    .map((code) => `${code}:${metrics.activityCounts[code]}`)
+    .join(",");
+  const needs = NEED_KEYS.map((key) => `${key}=${metrics.needs.avg[key]}`).join(",");
+  const events =
+    Object.entries(metrics.events)
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => `${key}:${count}`)
+      .join(",") || "none";
+  const weather = metrics.weatherSequence.join(">");
+  const weekday = WEEKDAY_NAMES[metrics.weekday] ?? "?";
+  return (
+    `Day ${String(metrics.day).padStart(2)} ${weekday}${metrics.weekend ? "*" : " "}` +
+    ` weather=${weather} residents=${metrics.residents}` +
+    ` activities[${activities}] needs(end avg)[${needs}]` +
+    ` brains[bt=${metrics.brainCounts.bt},ai=${metrics.brainCounts.ai}]` +
+    ` animals=${metrics.animals.total}(wild=${metrics.animals.wildlife},domestic=${metrics.animals.domestic},range=${metrics.animals.minTotal}..${metrics.animals.maxTotal})` +
+    ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
+    ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
+  );
+}
+
+export function formatSummary(summary: TownSimSummary): string {
+  const lines: string[] = [];
+  lines.push("--- summary ---");
+  lines.push(
+    `game=town seed=${summary.seed} days=${summary.days} ticks=${summary.ticks}` +
+      ` (${summary.ticksPerDay}/day @ ${summary.tickRate}tps) sampleEvery=${summary.sampleEveryTicks}`,
+  );
+  lines.push(
+    `config residents=${summary.config.residentCount} wildlife=${summary.config.wildlifeCount} domestic=${summary.config.domesticCount}`,
+  );
+  lines.push(
+    `perf elapsed=${summary.elapsedMs}ms ms/tick=${summary.msPerTick} snapshot=${summary.snapshotBytes}B (${summary.snapshotMs}ms)`,
+  );
+  lines.push(
+    `entities=${summary.entityTotal} residents=${summary.residents} animals=${summary.animals.total}` +
+      ` (wildlife=${summary.animals.wildlife}, domestic=${summary.animals.domestic})` +
+      ` range=${summary.animalsMinMax.minTotal}..${summary.animalsMinMax.maxTotal}`,
+  );
+  lines.push(
+    `animals by species: wild[${WILDLIFE_SPECIES.map((s) => `${s}=${summary.animals.wildBySpecies[s] ?? 0}`).join(",")}]` +
+      ` domestic[${DOMESTIC_SPECIES.map((s) => `${s}=${summary.animals.domesticBySpecies[s] ?? 0}`).join(",")}]`,
+  );
+  lines.push(`activities seen: ${summary.activitiesSeen.join(",") || "none"}`);
+  lines.push(
+    `needs (final avg/min/max): ${NEED_KEYS.map(
+      (key) =>
+        `${key}=${summary.needs.avg[key]}/${summary.needs.min[key]}/${summary.needs.max[key]}`,
+    ).join(" ")}`,
+  );
+  const events =
+    Object.entries(summary.events)
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => `${key}:${count}`)
+      .join(", ") || "none";
+  lines.push(`events: ${events} (total ${summary.totalEvents})`);
+  const inv = summary.invariants;
+  lines.push(
+    `invariants: ok=${inv.ok} samples=${inv.samples} missingTransforms=${inv.missingTransforms}` +
+      ` outOfBounds=${inv.outOfBounds} unwalkableResidents=${inv.unwalkableResidents}` +
+      ` unwalkableAnimals=${inv.unwalkableAnimals} invalidNeeds=${inv.invalidNeeds}` +
+      ` residentCountMismatch=${inv.residentCountMismatch}` +
+      ` speciesOverBase=${inv.speciesOverBase} animalCountOverBase=${inv.animalCountOverBase}`,
+  );
+  lines.push(
+    `observer: participant=${summary.observer.participantKey}` +
+      ` visitorEntity=${summary.observer.visitorEntityId ?? "none"}` +
+      ` map=${summary.observer.mapSeen ? `${summary.observer.mapBytes}B` : "missing"}` +
+      ` content=${summary.observer.contentSeen ? `${summary.observer.contentBytes}B` : "missing"}`,
+  );
+  if (summary.tracePath !== undefined) {
+    lines.push(`trace: ${summary.tracePath} samples=${summary.samples ?? 0}`);
+  }
+  return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// CLI entry
+// ---------------------------------------------------------------------------
+
+function main(): void {
+  const parsed = parseTownSimArgs(process.argv.slice(2));
+  if (typeof parsed === "string") {
+    console.error(parsed);
+    console.error(usage());
+    process.exit(2);
+  }
+  if (parsed.help) {
+    console.log(usage());
+    return;
+  }
+
+  let result: TownSimRunResult;
+  try {
+    result = runTownSim({
+      days: parsed.days,
+      residents: parsed.residents,
+      wildlife: parsed.wildlife,
+      domestic: parsed.domestic,
+      seed: parsed.seed,
+      sampleEvery: parsed.sampleEvery,
+      ...(parsed.recordPath !== undefined ? { recordPath: parsed.recordPath } : {}),
+      ...(parsed.quiet || parsed.json
+        ? {}
+        : {
+            onDay: (metrics: TownDayMetrics) => {
+              console.log(formatDayLine(metrics));
+            },
+          }),
+    });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+
+  if (parsed.json) {
+    console.log(JSON.stringify(result.summary));
+  } else {
+    console.log(formatSummary(result.summary));
+  }
+}
+
+const entryPath = process.argv[1];
+if (entryPath !== undefined && resolve(entryPath) === fileURLToPath(import.meta.url)) {
+  main();
+}

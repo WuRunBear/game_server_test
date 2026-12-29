@@ -1,0 +1,507 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  ACTIVITY_CODES,
+  DEFAULT_DOMESTIC_COUNT,
+  DEFAULT_RESIDENT_COUNT,
+  DEFAULT_TOWN_SEED,
+  DEFAULT_WILDLIFE_COUNT,
+  TOWN_TICKS_PER_DAY,
+  weatherForTick,
+} from "../games/town/index.js";
+import {
+  DEFAULT_SAMPLE_EVERY_TICKS,
+  DEFAULT_TOWN_SIM_DAYS,
+  TOWN_TRACE_VERSION,
+  formatDayLine,
+  formatSummary,
+  parseTownSimArgs,
+  runTownSim,
+  usage,
+  type TownDayMetrics,
+  type TownSimCliOptions,
+  type TownSimSummary,
+  type TownTraceMeta,
+  type TownTraceSample,
+} from "../scripts/town-sim.js";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "town-sim-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function requireParsed(value: TownSimCliOptions | string): TownSimCliOptions {
+  if (typeof value === "string") {
+    throw new Error(`expected parsed options, got error: ${value}`);
+  }
+  return value;
+}
+
+function stripDayTiming(metrics: TownDayMetrics): Omit<TownDayMetrics, "elapsedMs" | "msPerTick"> {
+  const { elapsedMs: _elapsedMs, msPerTick: _msPerTick, ...rest } = metrics;
+  return rest;
+}
+
+function stripSummaryTiming(summary: TownSimSummary): Omit<
+  TownSimSummary,
+  "elapsedMs" | "msPerTick" | "snapshotMs" | "tracePath" | "samples" | "daysMetrics"
+> {
+  const {
+    elapsedMs: _elapsedMs,
+    msPerTick: _msPerTick,
+    snapshotMs: _snapshotMs,
+    tracePath: _tracePath,
+    samples: _samples,
+    daysMetrics: _daysMetrics,
+    ...rest
+  } = summary;
+  return rest;
+}
+
+function stripSampleTiming(sample: TownTraceSample): Omit<TownTraceSample, "msPerTick"> {
+  const { msPerTick: _msPerTick, ...rest } = sample;
+  return rest;
+}
+
+function readTrace(path: string): { meta: TownTraceMeta; samples: TownTraceSample[] } {
+  const raw = readFileSync(path, "utf8");
+  expect(raw.endsWith("\n")).toBe(true);
+  const lines = raw.slice(0, -1).split("\n");
+  const records = lines.map((line) => JSON.parse(line) as { type?: string });
+  expect(records[0]!.type).toBe("meta");
+  for (const record of records.slice(1)) expect(record.type).toBe("sample");
+  return {
+    meta: records[0] as unknown as TownTraceMeta,
+    samples: records.slice(1) as unknown as TownTraceSample[],
+  };
+}
+
+describe("town-sim CLI arguments", () => {
+  it("parses defaults matching the town defaults", () => {
+    const parsed = requireParsed(parseTownSimArgs([]));
+    expect(parsed).toEqual({
+      days: DEFAULT_TOWN_SIM_DAYS,
+      residents: DEFAULT_RESIDENT_COUNT,
+      wildlife: DEFAULT_WILDLIFE_COUNT,
+      domestic: DEFAULT_DOMESTIC_COUNT,
+      seed: DEFAULT_TOWN_SEED,
+      sampleEvery: DEFAULT_SAMPLE_EVERY_TICKS,
+      quiet: false,
+      json: false,
+      help: false,
+    });
+    expect(DEFAULT_TOWN_SIM_DAYS).toBe(3);
+    expect(DEFAULT_SAMPLE_EVERY_TICKS).toBe(120);
+    expect(DEFAULT_RESIDENT_COUNT).toBe(50);
+    expect(DEFAULT_WILDLIFE_COUNT).toBe(100);
+    expect(DEFAULT_DOMESTIC_COUNT).toBe(60);
+  });
+
+  it("parses custom flags including record, json and quiet", () => {
+    const parsed = requireParsed(
+      parseTownSimArgs([
+        "--days",
+        "5",
+        "--residents",
+        "12",
+        "--wildlife",
+        "0",
+        "--domestic",
+        "9",
+        "--seed",
+        "42",
+        "--sample-every",
+        "60",
+        "--record",
+        "/tmp/town/x.jsonl",
+        "--json",
+        "--quiet",
+      ]),
+    );
+    expect(parsed).toEqual({
+      days: 5,
+      residents: 12,
+      wildlife: 0,
+      domestic: 9,
+      seed: 42,
+      sampleEvery: 60,
+      recordPath: "/tmp/town/x.jsonl",
+      quiet: true,
+      json: true,
+      help: false,
+    });
+    expect(requireParsed(parseTownSimArgs(["--help"])).help).toBe(true);
+    expect(requireParsed(parseTownSimArgs(["-h"])).help).toBe(true);
+  });
+
+  it("rejects invalid values with descriptive errors", () => {
+    const cases: Array<[string[], RegExp]> = [
+      [["--days", "0"], /Invalid --days/],
+      [["--days", "366"], /Invalid --days/],
+      [["--days", "1.5"], /Invalid --days/],
+      [["--days", "abc"], /Invalid --days/],
+      [["--days"], /Invalid --days/],
+      [["--residents", "0"], /Invalid --residents/],
+      [["--residents", "201"], /Invalid --residents/],
+      [["--residents", "2.5"], /Invalid --residents/],
+      [["--wildlife", "-1"], /Invalid --wildlife/],
+      [["--wildlife", "401"], /Invalid --wildlife/],
+      [["--domestic", "-1"], /Invalid --domestic/],
+      [["--domestic", "301"], /Invalid --domestic/],
+      [["--seed", "-1"], /Invalid --seed/],
+      [["--seed", "1.5"], /Invalid --seed/],
+      [["--seed", "nope"], /Invalid --seed/],
+      [["--seed"], /Invalid --seed/],
+      [["--sample-every", "0"], /Invalid --sample-every/],
+      [["--sample-every", "1.5"], /Invalid --sample-every/],
+      [["--sample-every"], /Invalid --sample-every/],
+      [["--record"], /Invalid --record/],
+      [["--record", "--json"], /Invalid --record/],
+      [["--unknown"], /Unknown argument: --unknown/],
+    ];
+    for (const [argv, pattern] of cases) {
+      const parsed = parseTownSimArgs(argv);
+      expect(typeof parsed, `argv ${argv.join(" ")}`).toBe("string");
+      expect(parsed as string).toMatch(pattern);
+    }
+  });
+
+  it("prints usage with all flags and examples", () => {
+    const text = usage();
+    for (const flag of [
+      "--days",
+      "--residents",
+      "--wildlife",
+      "--domestic",
+      "--seed",
+      "--sample-every",
+      "--record",
+      "--quiet",
+      "--json",
+      "--help",
+    ]) {
+      expect(text).toContain(flag);
+    }
+    expect(text).toContain("pnpm exec tsx scripts/town-sim.ts --days 3 --json");
+    expect(text).toContain("Exit codes: 0 success, 2 invalid arguments, 1 runtime error.");
+  });
+
+  it("validates runner options", () => {
+    expect(() => runTownSim({ days: 0 })).toThrow(/days/);
+    expect(() => runTownSim({ days: 366 })).toThrow(/days/);
+    expect(() => runTownSim({ residents: 0 })).toThrow(/residents/);
+    expect(() => runTownSim({ residents: 201 })).toThrow(/residents/);
+    expect(() => runTownSim({ wildlife: 401 })).toThrow(/wildlife/);
+    expect(() => runTownSim({ domestic: 301 })).toThrow(/domestic/);
+    expect(() => runTownSim({ seed: -1 })).toThrow(/seed/);
+    expect(() => runTownSim({ sampleEvery: 0 })).toThrow(/sampleEvery/);
+    expect(() => runTownSim({ recordPath: "" })).toThrow(/recordPath/);
+  });
+});
+
+describe("town-sim headless simulation lab", () => {
+  it("runs one day with residents + wildlife + domestic, records a trace and is deterministic", () => {
+    const dir = makeTempDir();
+    const traceA = join(dir, "nested", "trace-a.jsonl");
+    const traceB = join(dir, "nested", "trace-b.jsonl");
+    const baseOptions = {
+      days: 1,
+      residents: 10,
+      wildlife: 10,
+      domestic: 8,
+      seed: DEFAULT_TOWN_SEED,
+      sampleEvery: 120,
+    };
+
+    let onDayCalls = 0;
+    const resultA = runTownSim({
+      ...baseOptions,
+      recordPath: traceA,
+      onDay: (metrics) => {
+        onDayCalls += 1;
+        expect(metrics.day).toBe(1);
+      },
+    });
+    const resultB = runTownSim({ ...baseOptions, recordPath: traceB });
+
+    expect(onDayCalls).toBe(1);
+    const summary = resultA.summary;
+    expect(summary.gameId).toBe("town");
+    expect(summary.seed).toBe(DEFAULT_TOWN_SEED);
+    expect(summary.config).toEqual({
+      residentCount: 10,
+      wildlifeCount: 10,
+      domesticCount: 8,
+    });
+    expect(summary.days).toBe(1);
+    expect(summary.ticks).toBe(TOWN_TICKS_PER_DAY);
+    expect(summary.ticksPerDay).toBe(TOWN_TICKS_PER_DAY);
+    expect(summary.tickRate).toBe(20);
+    expect(summary.sampleEveryTicks).toBe(120);
+    expect(summary.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(summary.msPerTick)).toBe(true);
+    expect(summary.msPerTick).toBeGreaterThan(0);
+    expect(summary.snapshotMs).toBeGreaterThanOrEqual(0);
+    expect(summary.snapshotBytes).toBeGreaterThan(0);
+
+    // 1 world + 10 residents + live animals + 1 observer visitor.
+    expect(summary.residents).toBe(10);
+    expect(summary.animals.total).toBe(summary.animals.wildlife + summary.animals.domestic);
+    expect(summary.animals.wildlife).toBeLessThanOrEqual(10);
+    expect(summary.animals.domestic).toBeLessThanOrEqual(8);
+    expect(summary.animals.total).toBeLessThanOrEqual(18);
+    expect(summary.entityTotal).toBe(1 + 10 + 1 + summary.animals.total);
+    expect(summary.entitiesByKind.resident).toBe(10);
+    expect(summary.entitiesByKind.world).toBe(1);
+    expect(summary.entitiesByKind.visitor).toBe(1);
+    for (const species of ["deer", "rabbit", "fox", "wolf", "bird"]) {
+      expect(summary.animals.wildBySpecies[species]).toBeGreaterThanOrEqual(0);
+      expect(summary.animals.wildBySpecies).toHaveProperty(species);
+    }
+    for (const species of ["dog", "cat", "cow", "sheep", "chicken", "horse"]) {
+      expect(summary.animals.domesticBySpecies[species]).toBeGreaterThanOrEqual(0);
+      expect(summary.animals.domesticBySpecies).toHaveProperty(species);
+    }
+    expect(summary.animalsMinMax.minTotal).toBeLessThanOrEqual(summary.animalsMinMax.maxTotal);
+    expect(summary.animalsMinMax.maxTotal).toBeLessThanOrEqual(18);
+
+    // Observer join was verified and map/content events were captured.
+    expect(summary.observer.participantKey).toBe("town-sim-observer");
+    expect(typeof summary.observer.visitorEntityId).toBe("number");
+    expect(summary.observer.mapSeen).toBe(true);
+    expect(summary.observer.contentSeen).toBe(true);
+    expect(summary.observer.mapBytes).toBeGreaterThan(20_000);
+    expect(summary.observer.contentBytes).toBeGreaterThan(5_000);
+
+    // Day metrics.
+    expect(resultA.dayMetrics).toHaveLength(1);
+    const day = resultA.dayMetrics[0]!;
+    expect(day.day).toBe(1);
+    expect(day.weekday).toBe(0);
+    expect(day.weekend).toBe(false);
+    expect(day.startTick).toBe(0);
+    expect(day.endTick).toBe(TOWN_TICKS_PER_DAY);
+    expect(day.residents).toBe(10);
+    expect(day.weather).toBe(weatherForTick(TOWN_TICKS_PER_DAY - 1, DEFAULT_TOWN_SEED));
+    expect(day.weatherSequence[0]).toBe("clear");
+    expect(day.weatherSequence).toContain("rain");
+    expect(day.weatherSequence).toContain("overcast");
+    expect(day.weatherSequence[day.weatherSequence.length - 1]).toBe(day.weather);
+    expect(day.observations).toBe(21); // tick 0 + 20 samples (every 120 ticks).
+    for (const code of ACTIVITY_CODES) {
+      expect(day.activityCounts).toHaveProperty(code);
+      expect(day.endActivities).toHaveProperty(code);
+    }
+    expect(day.activityCounts.sleeping).toBeGreaterThan(0);
+    expect(day.activityCounts.working).toBeGreaterThan(0);
+    expect(day.activityCounts.commuting).toBeGreaterThan(0);
+    expect(day.activityCounts.eating).toBeGreaterThan(0);
+    expect(day.activityCounts.socializing).toBeGreaterThan(0);
+    expect(day.endActivities.sleeping).toBeGreaterThanOrEqual(5);
+    const sumActivities = Object.values(day.activityCounts).reduce((a, b) => a + b, 0);
+    expect(sumActivities).toBe(day.observations * 10);
+
+    // Needs evolve within bounds across the day; end-of-day differs from initial.
+    expect(day.observedNeeds.avg.hunger).toBeGreaterThan(0);
+    expect(day.observedNeeds.min.energy).toBeLessThan(92);
+    expect(day.observedNeeds.min.hunger).toBeLessThan(82);
+    expect(day.observedNeeds.max.hunger).toBeGreaterThan(82);
+    expect(day.observedNeeds.max.energy).toBeGreaterThan(day.observedNeeds.min.energy);
+    expect(day.observedNeeds.min.hygiene).toBeLessThan(88);
+    for (const key of ["hunger", "thirst", "energy", "social", "hygiene"] as const) {
+      expect(day.needs.min[key]).toBeGreaterThanOrEqual(0);
+      expect(day.needs.max[key]).toBeLessThanOrEqual(100);
+      expect(day.needs.avg[key]).toBeGreaterThanOrEqual(day.needs.min[key]);
+      expect(day.needs.avg[key]).toBeLessThanOrEqual(day.needs.max[key]);
+      expect(day.needs.min[key]).toBeLessThanOrEqual(day.needs.max[key]);
+    }
+    expect(day.needs.avg).not.toEqual({
+      hunger: 82,
+      thirst: 80,
+      energy: 92,
+      social: 70,
+      hygiene: 88,
+    });
+    expect(day.brainCounts).toEqual({ bt: 10, ai: 0 });
+    expect(day.aiDirectives).toBe(0);
+    expect(day.aiStats.enabled).toBe(false);
+    expect(day.stats.residents).toBe(10);
+    expect(day.stats.meals).toBeGreaterThan(0);
+    expect(day.stats.socialEncounters).toBeGreaterThan(0);
+    expect(day.animals.total).toBe(summary.animals.total);
+    expect(day.snapshotBytes).toBe(summary.snapshotBytes);
+    expect(day.entityTotal).toBe(day.animals.total + 10 + 1 + 1);
+    expect(Number.isFinite(day.msPerTick)).toBe(true);
+    expect(day.elapsedMs).toBeGreaterThanOrEqual(0);
+
+    // Events: weather/phase/day/meals/work/social captured via observer; join excluded.
+    expect(day.events["town-day"]).toBeGreaterThanOrEqual(1);
+    expect(day.events["town-phase"]).toBeGreaterThanOrEqual(4);
+    expect(day.events["town-weather"]).toBeGreaterThanOrEqual(2);
+    expect(day.events["town-event.meal"]).toBeGreaterThan(0);
+    expect(day.events["town-event.work"]).toBeGreaterThan(0);
+    expect(day.events["town-event.social"]).toBeGreaterThan(0);
+    expect(day.events["town-event.shelter"]).toBeGreaterThan(0);
+    expect(summary.events).toEqual(day.events);
+    expect(summary.totalEvents).toBeGreaterThan(0);
+    expect(summary.events).not.toHaveProperty("map");
+    expect(summary.events).not.toHaveProperty("content");
+
+    // Invariants and aggregated day metrics.
+    expect(summary.invariants.ok).toBe(true);
+    expect(summary.invariants.samples).toBe(21);
+    expect(summary.invariants.missingTransforms).toBe(0);
+    expect(summary.invariants.outOfBounds).toBe(0);
+    expect(summary.invariants.unwalkableResidents).toBe(0);
+    expect(summary.invariants.unwalkableAnimals).toBe(0);
+    expect(summary.invariants.invalidNeeds).toBe(0);
+    expect(summary.invariants.residentCountMismatch).toBe(0);
+    expect(summary.invariants.speciesOverBase).toBe(0);
+    expect(summary.invariants.animalCountOverBase).toBe(0);
+    expect(summary.activitiesSeen).toEqual(
+      expect.arrayContaining(["sleeping", "eating", "working", "commuting", "socializing"]),
+    );
+    expect(summary.needs.avg).not.toEqual({ hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 });
+    expect(summary.daysMetrics).toEqual(resultA.dayMetrics);
+    expect(resultA.tracePath).toBe(traceA);
+    expect(resultA.samples).toBe(21);
+    expect(summary.tracePath).toBe(traceA);
+    expect(summary.samples).toBe(21);
+
+    // Trace file: meta + initial + every 120 ticks (final tick 2400 already included).
+    const traceARead = readTrace(traceA);
+    const meta = traceARead.meta;
+    expect(meta.type).toBe("meta");
+    expect(meta.version).toBe(TOWN_TRACE_VERSION);
+    expect(TOWN_TRACE_VERSION).toBe(1);
+    expect(meta.gameId).toBe("town");
+    expect(meta.seed).toBe(DEFAULT_TOWN_SEED);
+    expect(meta.config).toEqual({
+      residentCount: 10,
+      wildlifeCount: 10,
+      domesticCount: 8,
+    });
+    expect(meta.tickRate).toBe(20);
+    expect(meta.ticksPerDay).toBe(TOWN_TICKS_PER_DAY);
+    expect(meta.sampleEveryTicks).toBe(120);
+    expect(meta.days).toBe(1);
+    expect(Number.isFinite(meta.recordedAt)).toBe(true);
+    expect(meta.recordedAt).toBeGreaterThan(0);
+    expect(meta.map.width).toBe(80);
+    expect(meta.map.height).toBe(80);
+    expect(meta.map.tiles).toHaveLength(6400);
+    expect(meta.map.spawn).toEqual({ x: 41, y: 41 });
+
+    const samples = traceARead.samples;
+    expect(samples).toHaveLength(21);
+    expect(samples[0]!.tick).toBe(0);
+    expect(samples[0]!.sampleIndex).toBe(0);
+    expect(samples[0]!.timeOfDay).toBe("00:00");
+    expect(samples[0]!.activityCounts.sleeping).toBe(10);
+    expect(samples[samples.length - 1]!.tick).toBe(TOWN_TICKS_PER_DAY);
+    expect(samples[samples.length - 1]!.sampleIndex).toBe(20);
+    for (let index = 0; index < samples.length; index += 1) {
+      const sample = samples[index]!;
+      expect(sample.type).toBe("sample");
+      expect(sample.sampleIndex).toBe(index);
+      expect(sample.tick).toBe(index * 120);
+      expect(sample.residents).toHaveLength(10);
+      expect(sample.counts.resident).toBe(10);
+      expect(sample.counts.visitor).toBe(1);
+      expect(sample.counts.world).toBe(1);
+      expect(sample.entityTotal).toBe(1 + 10 + 1 + sample.animalCounts.total);
+      expect(sample.animalCounts.total).toBe(
+        sample.animalCounts.wildlife + sample.animalCounts.domestic,
+      );
+      expect(Object.values(sample.activityCounts).reduce((a, b) => a + b, 0)).toBe(10);
+      expect(sample.needsAvg.hunger).toBeGreaterThanOrEqual(0);
+      expect(sample.needsAvg.hunger).toBeLessThanOrEqual(100);
+      expect(sample.brainCounts.bt + sample.brainCounts.ai).toBe(10);
+      expect(sample.msPerTick).toBeGreaterThanOrEqual(0);
+      for (const resident of sample.residents) {
+        expect(typeof resident.id).toBe("string");
+        expect(typeof resident.name).toBe("string");
+        expect(typeof resident.role).toBe("string");
+        expect(["bt", "ai"]).toContain(resident.brain);
+        expect(resident.needs.hunger).toBeGreaterThanOrEqual(0);
+        expect(resident.needs.hunger).toBeLessThanOrEqual(100);
+        expect(resident.x).toBeGreaterThanOrEqual(0);
+        expect(resident.x).toBeLessThan(80);
+        expect(resident.y).toBeGreaterThanOrEqual(0);
+        expect(resident.y).toBeLessThan(80);
+      }
+    }
+    const sampleActivities = new Set<string>();
+    const sampleWeather = new Set<string>();
+    for (const sample of samples) {
+      for (const code of ACTIVITY_CODES) {
+        if (sample.activityCounts[code] > 0) sampleActivities.add(code);
+      }
+      sampleWeather.add(sample.weather);
+    }
+    for (const code of ["sleeping", "eating", "working", "commuting", "socializing"]) {
+      expect(sampleActivities.has(code), `sample activity ${code}`).toBe(true);
+    }
+    expect(sampleWeather.has("clear")).toBe(true);
+    expect(sampleWeather.has("rain")).toBe(true);
+
+    // Determinism: identical options/seed produce identical state ignoring timing/timestamps.
+    expect(stripSummaryTiming(resultB.summary)).toEqual(stripSummaryTiming(resultA.summary));
+    expect(resultB.dayMetrics.map(stripDayTiming)).toEqual(resultA.dayMetrics.map(stripDayTiming));
+    const traceBRead = readTrace(traceB);
+    const { recordedAt: _recordedAtA, ...metaRestA } = traceARead.meta;
+    const { recordedAt: _recordedAtB, ...metaRestB } = traceBRead.meta;
+    expect(metaRestB).toEqual(metaRestA);
+    expect(traceBRead.samples.map(stripSampleTiming)).toEqual(
+      traceARead.samples.map(stripSampleTiming),
+    );
+
+    // Human formatters are populated (used by the CLI).
+    expect(formatDayLine(day)).toContain("Day  1 Mon");
+    expect(formatDayLine(day)).toContain("weather=clear>rain");
+    const summaryText = formatSummary(summary);
+    expect(summaryText).toContain("--- summary ---");
+    expect(summaryText).toContain(`trace: ${traceA} samples=21`);
+  }, 20000);
+
+  it("writes a final sample when sampleEvery does not divide the day and supports zero animals", () => {
+    const dir = makeTempDir();
+    const tracePath = join(dir, "edge.jsonl");
+    const result = runTownSim({
+      days: 1,
+      residents: 4,
+      wildlife: 0,
+      domestic: 0,
+      seed: 7,
+      sampleEvery: 1000,
+      recordPath: tracePath,
+    });
+    const summary = result.summary;
+    expect(summary.residents).toBe(4);
+    expect(summary.animals.total).toBe(0);
+    expect(summary.animals.wildlife).toBe(0);
+    expect(summary.animals.domestic).toBe(0);
+    expect(summary.entityTotal).toBe(1 + 4 + 1);
+    expect(summary.invariants.ok).toBe(true);
+    expect(result.dayMetrics[0]!.observations).toBe(4); // tick 0, 1000, 2000, day-end 2400
+    expect(result.samples).toBe(4);
+    const { meta, samples } = readTrace(tracePath);
+    expect(meta.config).toEqual({ residentCount: 4, wildlifeCount: 0, domesticCount: 0 });
+    expect(samples.map((s) => s.tick)).toEqual([0, 1000, 2000, 2400]);
+    expect(samples.map((s) => s.sampleIndex)).toEqual([0, 1, 2, 3]);
+    expect(summary.tracePath).toBe(tracePath);
+    expect(summary.samples).toBe(4);
+    expect(samples.every((s) => s.animalCounts.total === 0)).toBe(true);
+  }, 15000);
+});

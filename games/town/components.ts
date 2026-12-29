@@ -1,0 +1,254 @@
+/**
+ * Code-first ECS components for the town game.
+ *
+ * Persistent/replicated components are plain JSON data. Transient server-only
+ * state (paths, runtime budgets, motion scratch, visitor intent, AI stats) is
+ * `persist: false` so snapshots stay clean and restore resets them safely.
+ */
+import { defineComponent } from "../../src/core/component.js";
+import type {
+  ActivityCode,
+  AgeGroup,
+  AiAction,
+  AnimalBehavior,
+  AnimalSpecies,
+  BrainMode,
+  GoalCode,
+  ResidentRole,
+  TownPhase,
+  WeatherKind,
+} from "./content.js";
+
+export interface ResidentInfoComponent {
+  id: string;
+  name: string;
+  role: ResidentRole;
+  ageGroup: AgeGroup;
+  homeId: string;
+  workplaceId: string | null;
+  household: number;
+}
+
+export interface ResidentStateComponent {
+  activity: ActivityCode;
+  goal: GoalCode;
+  placeId: string | null;
+  brain: BrainMode;
+  indoor: boolean;
+}
+
+export interface ResidentNeedsComponent {
+  hunger: number;
+  thirst: number;
+  energy: number;
+  social: number;
+  hygiene: number;
+}
+
+export interface ResidentDirectiveComponent {
+  action: AiAction;
+  target: string | null;
+  reason: string;
+  issuedTick: number;
+  untilTick: number;
+}
+
+export interface ResidentMotionComponent {
+  wakeOffset: number;
+  bedOffset: number;
+  shiftOffset: number;
+  path: number[];
+  pathPos: number;
+  destTile: number | null;
+  destKey: string | null;
+  busyUntilTick: number;
+  busyAction: ActivityCode | null;
+  accHunger: number;
+  accThirst: number;
+  accEnergy: number;
+  accSocial: number;
+  accHygiene: number;
+  lastBreakfastDay: number;
+  lastLunchDay: number;
+  lastDinnerDay: number;
+  lastShopDay: number;
+  lastRestTick: number;
+  lastSocialEventTick: number;
+  lastShelterEventTick: number;
+  /** Day number of the last completed wash (morning or urgent). */
+  lastWashDay: number;
+  /** Key of the AI directive effect already applied (e.g. "tick:eat"). */
+  aiAppliedKey: string | null;
+}
+
+export interface VisitorInfoComponent {
+  name: string;
+}
+
+export interface VisitorIntentComponent {
+  dx: number;
+  dy: number;
+}
+
+export interface AnimalInfoComponent {
+  species: AnimalSpecies;
+  wild: boolean;
+  homeId: string;
+  ownerResidentId: string | null;
+}
+
+export interface AnimalStateComponent {
+  behavior: AnimalBehavior;
+}
+
+export interface AnimalMotionComponent {
+  homeTile: number;
+  path: number[];
+  pathPos: number;
+  destTile: number | null;
+  destKey: string | null;
+  nextDecisionTick: number;
+  huntReadyTick: number;
+  fleeUntilTick: number;
+  nextFleeCheckTick: number;
+  nextHuntCheckTick: number;
+  targetEid: number | null;
+  targetTile: number | null;
+  repathTick: number;
+  lastHuntDay: number;
+  busyUntilTick: number;
+}
+
+export interface TownClockComponent {
+  day: number;
+  minuteOfDay: number;
+  phase: TownPhase;
+  weekday: number;
+}
+
+export interface TownWeatherComponent {
+  kind: WeatherKind;
+}
+
+export interface TownStatsComponent {
+  residents: number;
+  wildlife: number;
+  domestic: number;
+  hunts: number;
+  socialEncounters: number;
+  meals: number;
+}
+
+export interface TownAIStatsComponent {
+  enabled: boolean;
+  assigned: number;
+  requests: number;
+  ok: number;
+  invalid: number;
+  errors: number;
+  fallbacks: number;
+  avgLatencyMs: number;
+}
+
+export interface TownRuntimeComponent {
+  /** Remaining town-event emissions allowed for the current tick. */
+  eventBudget: number;
+  /** Last tick each event kind was emitted (per-kind cooldowns). */
+  lastEventTick: Record<string, number>;
+  /** Day for which daily animal restocking was last processed. */
+  lastRestockDay: number;
+}
+
+export const ResidentInfo = defineComponent<ResidentInfoComponent>("ResidentInfo", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentState = defineComponent<ResidentStateComponent>("ResidentState", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentNeeds = defineComponent<ResidentNeedsComponent>("ResidentNeeds", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentDirective = defineComponent<ResidentDirectiveComponent>(
+  "ResidentDirective",
+  { replicated: true, persist: true },
+);
+
+export const ResidentMotion = defineComponent<ResidentMotionComponent>("ResidentMotion", {
+  replicated: false,
+  persist: false,
+});
+
+export const VisitorInfo = defineComponent<VisitorInfoComponent>("VisitorInfo", {
+  replicated: true,
+  persist: true,
+});
+
+export const VisitorIntent = defineComponent<VisitorIntentComponent>("VisitorIntent", {
+  replicated: false,
+  persist: false,
+});
+
+export const AnimalInfo = defineComponent<AnimalInfoComponent>("AnimalInfo", {
+  replicated: true,
+  persist: true,
+});
+
+export const AnimalState = defineComponent<AnimalStateComponent>("AnimalState", {
+  replicated: true,
+  persist: true,
+});
+
+export const AnimalMotion = defineComponent<AnimalMotionComponent>("AnimalMotion", {
+  replicated: false,
+  persist: false,
+});
+
+export const TownClock = defineComponent<TownClockComponent>("TownClock", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownWeather = defineComponent<TownWeatherComponent>("TownWeather", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownStats = defineComponent<TownStatsComponent>("TownStats", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownAIStats = defineComponent<TownAIStatsComponent>("TownAIStats", {
+  replicated: true,
+  persist: false,
+});
+
+export const TownRuntime = defineComponent<TownRuntimeComponent>("TownRuntime", {
+  replicated: false,
+  persist: false,
+});
+
+/** All components registered on the world by the town game definition. */
+export const ALL_TOWN_COMPONENTS = [
+  ResidentInfo,
+  ResidentState,
+  ResidentNeeds,
+  ResidentDirective,
+  ResidentMotion,
+  VisitorInfo,
+  VisitorIntent,
+  AnimalInfo,
+  AnimalState,
+  AnimalMotion,
+  TownClock,
+  TownWeather,
+  TownStats,
+  TownAIStats,
+  TownRuntime,
+] as const;

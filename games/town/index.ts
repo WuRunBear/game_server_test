@@ -1,0 +1,266 @@
+/**
+ * Town — code-first validation game: a realistic small town with 50 residents
+ * driven by a deterministic behavior tree (optionally switched per resident to
+ * an external OpenAI-compatible model via `TownAIService`), plus wildlife and
+ * domesticated animals, schedules, needs, weather, roads/pathfinding and AI
+ * bridge hooks.
+ *
+ * The game definition is a closure over its deterministic simulation
+ * configuration (seed, counts, generated map, place registry, pathfinder).
+ * `townGame` is the default instance configured from env at module load;
+ * `createTownGame(options)` builds isolated instances for tests and the future
+ * headless town lab. Snapshots are portable across restarts using the same
+ * configuration (seed/counts/env).
+ */
+import type { World } from "../../src/core/world.js";
+import { defineGame } from "../../src/game/definition.js";
+import type { GameContext, GameDefinition, OfflineAdvanceContext, SessionInfo } from "../../src/game/definition.js";
+import {
+  ALL_TOWN_COMPONENTS,
+  TownAIStats,
+  TownClock,
+  TownRuntime,
+  TownStats,
+  TownWeather,
+  VisitorIntent,
+} from "./components.js";
+import {
+  MAX_TOWN_EVENTS_PER_TICK,
+  buildTownContentPayload,
+  clockForTick,
+  weatherForTick,
+  type ContentPlace,
+  type ContentResident,
+} from "./content.js";
+import {
+  DEFAULT_DOMESTIC_COUNT,
+  DEFAULT_RESIDENT_COUNT,
+  DEFAULT_TOWN_SEED,
+  DEFAULT_WILDLIFE_COUNT,
+  MAX_DOMESTIC_COUNT,
+  MAX_RESIDENT_COUNT,
+  MAX_WILDLIFE_COUNT,
+  TOWN_ENV,
+} from "./config.js";
+import {
+  buildTownMapPayload,
+  generateTownMap,
+  type TownMap,
+} from "./map.js";
+import { planAnimals, planResidents } from "./planner.js";
+import {
+  createTownSim,
+  defaultTownStats,
+  spawnAnimal,
+  spawnResident,
+  spawnVisitor,
+  type AnimalPlan,
+  type ResidentPlan,
+} from "./helpers.js";
+import { createTownSystems } from "./systems.js";
+import { createTownCommands } from "./commands.js";
+import { advanceTownOffline } from "./offline.js";
+import type { System } from "../../src/game/definition.js";
+
+export * from "./random.js";
+export * from "./config.js";
+export * from "./content.js";
+export * from "./components.js";
+export * from "./map.js";
+export * from "./pathfinding.js";
+export * from "./behavior-tree.js";
+export * from "./helpers.js";
+export * from "./planner.js";
+export * from "./brains.js";
+export * from "./systems.js";
+export * from "./commands.js";
+export * from "./offline.js";
+export * from "./ai.js";
+
+export interface TownGameOptions {
+  seed?: number;
+  residentCount?: number;
+  wildlifeCount?: number;
+  domesticCount?: number;
+}
+
+export interface ResolvedTownGameOptions {
+  seed: number;
+  residentCount: number;
+  wildlifeCount: number;
+  domesticCount: number;
+}
+
+function validateCount(name: string, value: number, min: number, max: number): number {
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`Invalid town ${name}: ${String(value)} (expected an integer in ${min}..${max})`);
+  }
+  return value;
+}
+
+export function resolveTownGameOptions(options: TownGameOptions = {}): ResolvedTownGameOptions {
+  const seed = options.seed ?? TOWN_ENV.seed;
+  if (!Number.isSafeInteger(seed) || seed < 0) {
+    throw new Error(`Invalid town seed: ${String(seed)} (expected a non-negative safe integer)`);
+  }
+  return {
+    seed,
+    residentCount: validateCount(
+      "residentCount",
+      options.residentCount ?? TOWN_ENV.residentCount,
+      1,
+      MAX_RESIDENT_COUNT,
+    ),
+    wildlifeCount: validateCount(
+      "wildlifeCount",
+      options.wildlifeCount ?? TOWN_ENV.wildlifeCount,
+      0,
+      MAX_WILDLIFE_COUNT,
+    ),
+    domesticCount: validateCount(
+      "domesticCount",
+      options.domesticCount ?? TOWN_ENV.domesticCount,
+      0,
+      MAX_DOMESTIC_COUNT,
+    ),
+  };
+}
+
+/**
+ * Build a fresh town GameDefinition for the given configuration. All state is
+ * per-world; the closure holds only immutable plans/map/pathfinder scratch.
+ */
+export function createTownGame(options: TownGameOptions = {}): GameDefinition {
+  const resolved = resolveTownGameOptions(options);
+  const map: TownMap = generateTownMap(resolved.seed);
+  const sim = createTownSim(resolved.seed, map, {
+    residents: resolved.residentCount,
+    wildlife: resolved.wildlifeCount,
+    domestic: resolved.domesticCount,
+  });
+  const residentPlans: ResidentPlan[] = planResidents(sim, resolved.residentCount);
+  const animalPlans: AnimalPlan[] = planAnimals(sim, residentPlans);
+  const initialStats = defaultTownStats({
+    residents: residentPlans.length,
+    wildlife: animalPlans.filter((a) => a.info.wild).length,
+    domestic: animalPlans.filter((a) => !a.info.wild).length,
+  });
+
+  const contentPlaces: ContentPlace[] = map.places.map((p) => ({
+    id: p.id,
+    kind: p.kind,
+    type: p.type,
+    name: p.name,
+    door: { x: p.door.x, y: p.door.y },
+  }));
+  const contentResidents: ContentResident[] = residentPlans.map((plan) => ({
+    id: plan.info.id,
+    name: plan.info.name,
+    role: plan.info.role,
+    ageGroup: plan.info.ageGroup,
+    homeId: plan.info.homeId,
+    workplaceId: plan.info.workplaceId,
+    household: plan.info.household,
+  }));
+
+  const systems: readonly System[] = createTownSystems(sim);
+  const commands = createTownCommands();
+
+  return defineGame({
+    id: "town",
+    components: ALL_TOWN_COMPONENTS,
+    systems,
+    commands,
+
+    onCreate(world: World): void {
+      world.createEntity("world", {
+        components: [
+          [TownClock, clockForTick(0)],
+          [TownWeather, { kind: weatherForTick(0, sim.seed) }],
+          [TownStats, { ...initialStats }],
+          [
+            TownAIStats,
+            {
+              enabled: false,
+              assigned: 0,
+              requests: 0,
+              ok: 0,
+              invalid: 0,
+              errors: 0,
+              fallbacks: 0,
+              avgLatencyMs: 0,
+            },
+          ],
+          [
+            TownRuntime,
+            {
+              eventBudget: MAX_TOWN_EVENTS_PER_TICK,
+              lastEventTick: {},
+              lastRestockDay: 1,
+            },
+          ],
+        ],
+      });
+      for (const plan of residentPlans) {
+        spawnResident(world, sim, plan);
+      }
+      for (const plan of animalPlans) {
+        spawnAnimal(world, sim, plan);
+      }
+    },
+
+    onJoin(ctx: GameContext, session: SessionInfo): void {
+      ctx.emitTo(session.sessionId, "map", buildTownMapPayload(sim.map));
+      ctx.emitTo(
+        session.sessionId,
+        "content",
+        buildTownContentPayload(contentPlaces, contentResidents, {
+          wildlife: sim.counts.wildlife,
+          domestic: sim.counts.domestic,
+        }),
+      );
+      if (session.entityId !== null) return;
+      const eid = spawnVisitor(
+        ctx.world,
+        sim.map,
+        session.participantKey,
+        countVisitors(ctx.world),
+      );
+      ctx.bindEntity(session.sessionId, eid);
+    },
+
+    onLeave(ctx: GameContext, session: SessionInfo): void {
+      if (session.entityId === null) return;
+      const eid = session.entityId;
+      if (!ctx.world.hasEntity(eid)) return;
+      if (!ctx.world.hasComponent(eid, VisitorIntent)) return;
+      // Stop moving while offline; the visitor entity persists for reconnect.
+      ctx.world.setComponent(eid, VisitorIntent, { dx: 0, dy: 0 });
+    },
+
+    advanceOffline(world: World, context: OfflineAdvanceContext): void {
+      advanceTownOffline(world, context, sim.seed);
+    },
+  });
+}
+
+function countVisitors(world: World): number {
+  let count = 0;
+  for (const eid of world.entityIds()) {
+    if (world.getKind(eid) === "visitor") count += 1;
+  }
+  return count;
+}
+
+/** Default town game singleton configured from TOWN_* env at module load. */
+export const townGame: GameDefinition = createTownGame();
+
+export const TOWN_DEFAULTS = {
+  seed: DEFAULT_TOWN_SEED,
+  residentCount: DEFAULT_RESIDENT_COUNT,
+  wildlifeCount: DEFAULT_WILDLIFE_COUNT,
+  domesticCount: DEFAULT_DOMESTIC_COUNT,
+} as const;
+
+/** Default area-of-interest radius for town (covers the whole 80x80 map). */
+export const TOWN_DEFAULT_VIEW_RADIUS = 128;
