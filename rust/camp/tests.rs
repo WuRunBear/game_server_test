@@ -1,0 +1,270 @@
+use super::*;
+use crate::ecology::Ecology;
+
+const HOME: usize = 528;
+const NORTH: usize = HOME - COLS;
+
+fn island() -> EcologySave {
+    let mut eco = Ecology::open(42, COLS, 0, None).unwrap().state;
+    for i in local(HOME) {
+        eco.cells[i] = [50, 20, 0, 0, 0];
+        eco.litter[i] = 0;
+    }
+    eco
+}
+
+fn act(
+    camp: &mut Camp,
+    eco: &mut EcologySave,
+    tick: u64,
+    id: &str,
+    i: usize,
+    action: &str,
+) -> &'static str {
+    let (x, y) = center(i);
+    camp.act(tick, eco, id, x, y, action, &format!("h{i}"))
+}
+
+fn reload(camp: &Camp, eco: &EcologySave, tick: u64) -> Camp {
+    let data = serde_json::to_vec(&camp.save()).unwrap();
+    let save = serde_json::from_slice(&data).unwrap();
+    let resumed = Camp::restore(save, tick, eco, &["p".into(), "q".into()]).unwrap();
+    assert_eq!(camp.save(), resumed.save());
+    resumed
+}
+
+#[test]
+fn a_meal_taken_mid_walk_is_not_recreated_on_load() {
+    let mut eco = island();
+    let mut camp = Camp::new();
+    camp.state.ranger.energy = 0;
+    eco.cells[NORTH][2] = 14;
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, "forage"), "ok");
+    assert_eq!(
+        act(&mut camp, &mut eco, 0, "p", NORTH, "forage"),
+        "food_waiting"
+    );
+    assert_eq!(eco.cells[NORTH][2], 10);
+    camp.event(DECIDE, &mut eco);
+    assert_eq!(camp.ranger(220, &eco)["y"], 1600.0);
+    assert_eq!(camp.save().ranger.plan, Some(Plan::EatAt(NORTH)));
+    let mut fed = reload(&camp, &eco, 220);
+    let mut untouched = eco.clone();
+    fed.event(FINISH, &mut untouched);
+    assert_eq!(fed.ranger(FINISH, &untouched)["last"], "ate");
+    assert_eq!(fed.save().ranger.energy, 2);
+    assert_eq!(untouched.litter[NORTH], 4);
+
+    assert_eq!(act(&mut camp, &mut eco, 220, "p", NORTH, "eat"), "ok");
+    let mut resumed = reload(&camp, &eco, 220);
+    resumed.event(FINISH, &mut eco);
+    assert_eq!(resumed.ranger(FINISH, &eco)["last"], "missed_meal");
+    assert_eq!(resumed.save().ranger.energy, 1);
+    assert_eq!(eco.litter[NORTH], 4);
+    assert_eq!(resumed.site(NORTH)["greens"], 0);
+}
+
+#[test]
+fn only_the_promising_player_can_confirm_a_shift() {
+    let mut eco = island();
+    eco.cells[NORTH][2] = 90;
+    eco.cells[HOME][2] = 20;
+    let mut camp = Camp::new();
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, "offer"), "ok");
+    assert_eq!(act(&mut camp, &mut eco, 0, "q", HOME, "offer"), "busy");
+    assert!(camp.personal(0, "q")["cooperation"].is_null());
+    camp.event(DECIDE, &mut eco);
+    assert_eq!(
+        camp.personal(DECIDE, "p")["cooperation"]["rangerTarget"],
+        "h528"
+    );
+    let mut other = reload(&camp, &eco, DECIDE);
+    assert_eq!(
+        act(&mut other, &mut eco.clone(), DECIDE, "p", NORTH, "clear"),
+        "ok"
+    );
+    assert_eq!(other.personal(DECIDE, "p")["cooperation"]["status"], "kept");
+
+    assert_eq!(act(&mut camp, &mut eco, DECIDE, "q", NORTH, "clear"), "ok");
+    camp.event(FINISH, &mut eco);
+    assert_eq!(
+        camp.personal(FINISH, "p")["cooperation"]["status"],
+        "accepted"
+    );
+    camp.before_dawn(&mut eco);
+    eco.day = 1;
+    eco.cells[NORTH][2] = 20;
+    eco.cells[HOME][2] = 90;
+    camp.after_dawn(CYCLE, &eco);
+    let mut camp = reload(&camp, &eco, CYCLE);
+    assert_eq!(
+        camp.personal(CYCLE, "p")["lastCooperation"]["result"],
+        "unconfirmed"
+    );
+    assert_eq!(act(&mut camp, &mut eco, CYCLE, "p", NORTH, "offer"), "ok");
+    camp.event(CYCLE + DECIDE, &mut eco);
+    assert_eq!(camp.save().ranger.plan, Some(Plan::Clear(NORTH)));
+    assert_eq!(
+        camp.personal(CYCLE + DECIDE, "p")["cooperation"]["status"],
+        "declined"
+    );
+}
+
+#[test]
+fn ground_stocks_weather_once_but_carried_grass_survives() {
+    let mut eco = island();
+    eco.cells[HOME][2] = 80;
+    eco.cells[NORTH][2] = 50;
+    let mut camp = Camp::new();
+    for action in ["forage", "clear", "build"] {
+        assert_eq!(act(&mut camp, &mut eco, 0, "p", HOME, action), "ok");
+    }
+    for action in ["clear", "take"] {
+        assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, action), "ok");
+    }
+    assert_eq!(
+        act(&mut camp, &mut eco, 0, "p", NORTH, "clear"),
+        "exhausted"
+    );
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", HOME, "rest"), "ok");
+    assert_eq!(
+        act(&mut camp, &mut eco, 0, "p", HOME, "rest"),
+        "already_rested"
+    );
+    assert_eq!(camp.personal(0, "p")["stamina"], 3);
+    let fuel = camp.before_dawn(&mut eco);
+    assert_eq!(fuel[HOME], 29);
+    assert_eq!(eco.litter[HOME], 51);
+    assert_eq!(eco.litter[NORTH], 0);
+    eco.day = 1;
+    eco.burn_age[HOME] = 1;
+    camp.after_dawn(CYCLE, &eco);
+    assert_eq!(camp.site(HOME), json!({"cutGrass":0,"thatch":0,"greens":0}));
+    assert_eq!(camp.personal(CYCLE, "p")["carrying"], 50);
+    let mut camp = reload(&camp, &eco, CYCLE + 20);
+    assert_eq!(camp.ranger(CYCLE + 20, &eco)["activity"], "fleeing");
+    assert_eq!(camp.ranger(CYCLE + 40, &eco)["activity"], "safe");
+    assert_eq!(
+        act(&mut camp, &mut eco, CYCLE + 40, "p", HOME, "drop"),
+        "burning"
+    );
+    assert_eq!(
+        act(&mut camp, &mut eco, CYCLE + 40, "p", NORTH, "drop"),
+        "ok"
+    );
+    camp.event(CYCLE + DECIDE, &mut eco);
+    camp.event(CYCLE + FINISH, &mut eco);
+    assert_eq!(camp.save().ranger.cell, NORTH);
+    assert_eq!(camp.save().ranger.last, Outcome::Fled);
+    assert_eq!(camp.site(NORTH)["cutGrass"], 50);
+    assert_eq!(eco.litter[HOME], 51);
+}
+
+#[test]
+fn a_full_pile_refuses_delivery_and_a_committed_cut_without_losing_stock() {
+    let mut eco = island();
+    eco.cells[NORTH][2] = 40;
+    let mut data = serde_json::to_value(Camp::new().save()).unwrap();
+    data["camp"] = json!({
+        "sites": [{"cell": NORTH, "cutGrass": 150, "thatch": 0}],
+        "workers": [
+            {"playerId":"p", "carrying":100, "stamina":3, "restDay":null},
+            {"playerId":"q", "carrying":50, "stamina":3, "restDay":null}
+        ]
+    });
+    let mut camp = Camp::restore(
+        serde_json::from_value(data).unwrap(),
+        0,
+        &eco,
+        &["p".into(), "q".into()],
+    )
+    .unwrap();
+    camp.event(DECIDE, &mut eco);
+    assert_eq!(camp.save().ranger.plan, Some(Plan::Clear(NORTH)));
+    assert_eq!(
+        act(&mut camp, &mut eco, 210, "p", NORTH, "drop"),
+        "pile_full"
+    );
+    assert_eq!(act(&mut camp, &mut eco, 211, "q", NORTH, "drop"), "ok");
+    let mut camp = reload(&camp, &eco, 220);
+    let snapshot = camp.save();
+    assert_eq!(
+        act(&mut camp, &mut eco, 221, "p", NORTH, "clear"),
+        "pile_full"
+    );
+    assert_eq!(camp.save(), snapshot);
+    camp.event(FINISH, &mut eco);
+    assert_eq!(camp.save().ranger.last, Outcome::PileFull);
+    assert_eq!(camp.personal(FINISH, "p")["carrying"], 100);
+    assert_eq!(eco.cells[NORTH][2], 40);
+    assert_eq!(camp.site(NORTH)["cutGrass"], 200);
+    camp.event(BUILD, &mut eco);
+    assert_eq!(
+        camp.site(NORTH),
+        json!({"cutGrass":170,"thatch":30,"greens":0})
+    );
+}
+
+#[test]
+fn shelter_has_priority_over_a_meal_even_after_restart() {
+    let mut eco = island();
+    eco.cells[HOME][2] = 4;
+    eco.cells[NORTH][2] = 30;
+    let mut camp = Camp::new();
+    camp.state.ranger.energy = 0;
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", HOME, "forage"), "ok");
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, "clear"), "ok");
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", NORTH, "build"), "ok");
+    camp.event(DECIDE, &mut eco);
+    let mut camp = reload(&camp, &eco, 220);
+    assert_eq!(camp.save().ranger.plan, Some(Plan::RestAt(NORTH)));
+    camp.event(FINISH, &mut eco);
+    assert_eq!(camp.save().ranger.energy, STAMINA);
+    assert_eq!(camp.site(HOME)["greens"], 1);
+    assert_eq!(eco.litter[HOME], 0);
+}
+
+#[test]
+fn wilds_checks_the_actual_cell_on_a_smaller_grid() {
+    let mut eco = Ecology::open(2, 8, 0, None).unwrap().state;
+    eco.cells[36] = [50, 20, 15, 0, 0];
+    eco.litter[36] = 12;
+    assert_eq!(wilds_act(&mut eco, 450., 450., "clear", "h528"), "too_far");
+    assert_eq!(wilds_act(&mut eco, 450., 450., "clear", "h36"), "ok");
+    assert_eq!(wilds_act(&mut eco, 450., 450., "clear", "h36"), "depleted");
+    assert_eq!(eco.cells[36][2], 0);
+    assert_eq!(eco.litter[36], 12);
+    assert_eq!(wilds_act(&mut eco, 450., 450., "rake", "h36"), "ok");
+    assert_eq!(eco.litter[36], 0);
+}
+
+#[test]
+fn invalid_plans_and_ownership_fail_before_play() {
+    let mut eco = island();
+    let mut camp = Camp::new();
+    eco.cells[HOME][2] = 40;
+    assert_eq!(act(&mut camp, &mut eco, 0, "p", HOME, "clear"), "ok");
+    let snapshot = serde_json::to_value(camp.save()).unwrap();
+    let mut invalid = snapshot.clone();
+    invalid["ranger"].as_object_mut().unwrap().remove("plan");
+    assert!(serde_json::from_value::<CampSave>(invalid).is_err());
+    let mut invalid = snapshot.clone();
+    invalid["camp"]["workers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("restDay");
+    assert!(serde_json::from_value::<CampSave>(invalid).is_err());
+    let mut invalid = snapshot.clone();
+    invalid["ranger"]["plan"] = json!({"eatAt": NORTH, "restAt": HOME});
+    assert!(serde_json::from_value::<CampSave>(invalid).is_err());
+    let mut invalid = snapshot;
+    invalid["camp"]["sites"][0]["extra"] = json!(1);
+    assert!(serde_json::from_value::<CampSave>(invalid).is_err());
+    assert!(Camp::restore(camp.save(), 0, &eco, &[]).is_err());
+    assert!(Camp::restore(camp.save(), DECIDE, &eco, &["p".into()]).is_err());
+    let mut invalid = camp.save();
+    invalid.greens = vec![HOME, HOME];
+    assert!(Camp::restore(invalid, 0, &eco, &["p".into()]).is_err());
+    eco.burn_age[HOME] = 1;
+    assert!(Camp::restore(camp.save(), 0, &eco, &["p".into()]).is_err());
+}

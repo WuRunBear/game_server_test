@@ -1,0 +1,76 @@
+//! Populations share a patch of vegetation. Only animals with an individual
+//! identity need an ECS entity. The grid is the home of aggregated herds.
+
+mod herds;
+mod hunters;
+
+use crate::ecology::{EcologySave, draw};
+use crate::terrain::Terrain;
+use bevy_ecs::prelude::Component;
+use herds::HerdDynamics;
+use hunters::Pack;
+
+#[derive(Component, Default, Clone, Copy)]
+struct Body {
+    energy: u16,
+    nutrients: u16,
+}
+
+impl Body {
+    // Today's food can pay today's upkeep. Unassimilated tissue goes back
+    // to the feeding site, but excess energy is lost.
+    fn digest(&mut self, meal: Self, capacity: Self, cost: u16, absorb_divisor: u16) -> u16 {
+        self.energy = (self.energy + meal.energy)
+            .saturating_sub(cost)
+            .min(capacity.energy);
+        let kept = (meal.nutrients / absorb_divisor).min(capacity.nutrients - self.nutrients);
+        self.nutrients += kept;
+        meal.nutrients - kept
+    }
+
+    fn edible_energy(self) -> u16 {
+        self.energy * 7 / 10
+    }
+}
+
+fn deposit(s: &mut EcologySave, i: usize, amount: u16) {
+    s.litter[i] = s.litter[i].saturating_add(u32::from(amount));
+}
+
+/// Only called for a new island. An empty population in a save stays extinct.
+pub fn founders(s: &mut EcologySave, t: &Terrain) {
+    for &i in &t.land {
+        let [_, moisture, grass, rabbits, _] = s.cells[i];
+        s.rabbit_energy[i] = u16::from(rabbits) * 30;
+        s.rabbit_nutrients[i] = u16::from(rabbits) * 4;
+        let roll = draw(s.seed ^ 0x5f71, 0, i);
+        if moisture >= 30 && grass >= 35 && roll.is_multiple_of(4) {
+            let voles = 3 + ((roll >> 8) % 6) as u8;
+            s.voles[i] = voles;
+            s.vole_nutrients[i] = u16::from(voles) * 3;
+            s.vole_energy[i] = u16::from(voles) * 18;
+        }
+    }
+    hunters::founders(s, t);
+}
+
+pub struct Fauna {
+    herds: HerdDynamics,
+    pack: Pack,
+}
+
+impl Fauna {
+    pub fn new(s: &EcologySave, _t: &Terrain) -> Self {
+        Self {
+            herds: HerdDynamics::new(s.cells.len()),
+            pack: Pack::new(s),
+        }
+    }
+
+    pub fn advance(&mut self, s: &mut EcologySave, t: &Terrain) {
+        self.herds.advance(s, t, &self.pack);
+        self.pack.advance(s, t);
+        s.events.deaths += s.events.kills;
+        s.events.vole_deaths += s.events.vole_kills;
+    }
+}
