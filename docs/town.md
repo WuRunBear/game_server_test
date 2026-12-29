@@ -1585,8 +1585,11 @@ receive them again). Recommended rendering/state use:
 - **Entities** (`state.upsert` / `state.remove` deltas, rebuild on `full`):
   - `kind === "world"` (no `transform`): `TownClock {day, minuteOfDay, phase,
     weekday}`, `TownWeather {kind}`, `TownForage {lastRegrowthDay, biomes}`,
+    `TownDemography {nextResidentNumber, lastLifecycleDay}`,
     `TownStats {residents, wildlife, domestic, hunts, socialEncounters, meals,
-    births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration}`,
+    births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration,
+    residentBirths, residentDeaths, residentOldAgeDeaths, marriages,
+    residentMaxGeneration}` (resident* fields are additive human counters),
     `TownAIStats {enabled, assigned, requests, ok, invalid, errors, fallbacks,
     avgLatencyMs}`.
   - `kind === "resident"`: position `transform {x,y}`; `ResidentInfo` (id,
@@ -1602,7 +1605,23 @@ receive them again). Recommended rendering/state use:
     express 0..1 for temperament UI: fearfulness/sociability/diligence/
     curiosity/metabolism); `Emotions` (fear, joy, anger, sadness, disgust
     0..100; `dominantEmotion` for mood indicator); optional `ResidentDirective`
-    tooltip (action/target/reason).
+    tooltip (action/target/reason); `ResidentLifecycle` (`sex: "male"|"female"`,
+    `ageTicks`, `lifeStage: "child"|"teen"|"adult"|"elder"`, `lifespanTicks`,
+    `pregnancy: {dueTick, conceivedTick, fatherId, fatherEntityId, fatherName,
+    fatherGenome, litterSize} | null`, `reproductionCooldownUntilTick`) and
+    `ResidentFamily` (`spouseId`, `marriageTick`, `widowed`,
+    `courtshipPartnerId`, `courtshipStartTick`, `parentIds`, `childrenIds`,
+    `homeId`). Both are replicated/persisted plain JSON; all family ids are
+    stable resident ids (`rNN`), not entity ids. One day = 2400 ticks; stage
+    boundaries are child < `childDays`, teen < `childDays + teenDays`, elder at
+    75% of `lifespanTicks` (the client can show day-based age/stage without
+    knowing config). Living resident births (`rNN` above the initial count)
+    arrive as new resident entities via state upserts; old-age deaths destroy
+    the entity and arrive via `state.remove`. `content.residents` is a join-time
+    snapshot only (roster/counts at join), so clients must maintain the live
+    roster from entities: newborns appear automatically and deceased residents
+    disappear from map/roster; relatives missing from live entities are shown
+    as `已故/未知`.
   - animal entities (any other spatial kind): `AnimalInfo {species, wild,
     homeId, ownerResidentId}`, `AnimalState {behavior}`,
     `AnimalPreferences` (favoriteBiome, favoriteRest, favoritePrey,
@@ -1622,13 +1641,26 @@ receive them again). Recommended rendering/state use:
   - `kind === "visitor"`: `VisitorInfo {name}` (own entity is
     `welcome.entityId`, transform updated as you move).
 - **Events**: `town-weather`/`town-phase`/`town-day` for HUD banners;
-  `town-event` (`kind`: work/meal/social/shelter/hunt/birth/death; `text` is
-  display-ready; birth carries species/motherId/fatherId/count/generation,
-  death carries species/animalEntityId/cause/generation); clients should
-  tolerate unknown future kinds. `chat` for messages; `map`/`content` for
-  static setup. `content` additionally exposes `animalGeneLoci` (id/label/zh/
-  effect), `residentGeneLoci`, `forageBiomes`, and each species' `lifecycle`
-  metadata (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes).
+  `town-event` (`kind`: work/meal/social/shelter/hunt/birth/death plus human
+  lifecycle kinds; `text` is display-ready; birth carries
+  species/motherId/fatherId/count/generation, death carries
+  species/animalEntityId/cause/generation); clients should tolerate unknown
+  future kinds. Human lifecycle `town-event`s (bounded by the shared per-tick
+  event budget and per-kind cooldown, so some births/deaths are represented
+  only in components/stats) carry:
+  - `resident-born` (cooldown 5): `residentId`, `residentName`, `motherId`,
+    `motherName`, `fatherId`, `fatherName`, `sex`, `generation`, `homeId`,
+    `birthTick`, `twins`;
+  - `resident-died` (cooldown 10): `residentId`, `residentName`,
+    `cause: "old_age"`, `ageDays`, `generation`, `homeId`, `sex`;
+  - `marriage` (cooldown 10): `residentId`, `residentName`, `spouseId`,
+    `spouseName`, `homeId`, `marriageTick`;
+  - `resident-aged` (cooldown 40): `residentId`, `residentName`, `fromStage`,
+    `toStage`, `ageDays`, `role`.
+  `chat` for messages; `map`/`content` for static setup. `content` additionally
+  exposes `animalGeneLoci` (id/label/zh/effect), `residentGeneLoci`,
+  `forageBiomes`, and each species' `lifecycle` metadata
+  (maturity/lifespan/gestation/cooldown/maxLitter/pet/forageBiomes).
 - **Commands**: send `command` `move {dx,dy}` each tick/change to walk (visitor
   entity walks with collision, speed 0.7 tiles/tick); `say {text}` to chat.
   Optional `requestId` gives a `commandResult`.
@@ -1638,12 +1670,16 @@ receive them again). Recommended rendering/state use:
   POIs**, 51 places and 17 named regions; a dashboard must not assume old
   80×80 coordinates, old POI coordinates or 13 POIs / 43/46 places.
 - **Legacy evolution fallback**: older servers omit `AnimalGenome`,
-  `AnimalLifecycle`, `ResidentGenome`, `TownForage`, new `TownStats` fields,
-  content gene metadata, and emit `restock` instead of `birth`/`death`; clients
-  should render absent genome/lifecycle/forage panels conditionally, treat
+  `AnimalLifecycle`, `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
+  `TownDemography`, `TownForage`, new `TownStats` fields (including the
+  resident* counters), content gene metadata, and emit `restock` instead of
+  `birth`/`death`; clients should render absent genome/lifecycle/forage/society
+  panels conditionally, hide life-stage roster filters/badges and show legacy
+  notes in resident detail when lifecycle/family components are absent, treat
   missing stats counters as 0 when doing arithmetic (the dashboard displays
   placeholders `—` for absent fields), and handle both `restock` (legacy) and
-  `birth`/`death` (current) event kinds gracefully.
+  `birth`/`death` (current) event kinds gracefully. Unknown future `town-event`
+  kinds must still fall back to their `text` payload.
 
 ### Town live dashboard (`clients/town/index.html`)
 
@@ -1679,9 +1715,12 @@ strip shows live counts for all 11 species.
   summary updated with counts/selection) and keyboard-operable filters, zoom,
   follow, legend (`aria-expanded`/`aria-pressed`, Esc closes), evolution
   `<details>` and roster (`aria-pressed` rows, `✓` selection cue, accessible
-  labels, live selection announcement). The connection settings `<details>`
-  collapses by default on narrow screens; 44px touch targets, safe-area insets
-  and `prefers-reduced-motion`/`prefers-contrast` styling are applied. See
+  labels, live selection announcement). Stage filter chips are native buttons
+  with `aria-pressed`; relative links in resident detail are native buttons
+  (`data-select-rid`, visible focus ring, ≥44px touch targets on narrow/coarse
+  pointers). The connection settings `<details>` collapses by default on narrow
+  screens; 44px touch targets, safe-area insets and
+  `prefers-reduced-motion`/`prefers-contrast` styling are applied. See
   `docs/accessibility.md` for the shared keyboard/contrast/verification summary
   (including the pointer-only limitation for selecting animals directly on the
   canvas).
@@ -1692,7 +1731,42 @@ strip shows live counts for all 11 species.
   five temperament loci (`fearfulness`, `sociability`, `diligence`, `curiosity`,
   `metabolism`) expressed as `(alleleA+alleleB)/2000` percentages with bars and
   effect/allele tooltips. The section is hidden on legacy servers; resident
-  tooltips also include a compact genome summary.
+  tooltips also include a compact genome summary. When `ResidentLifecycle`
+  is present the header adds a life-stage badge (`儿童`/`青少年`/`成年`/`长者`
+  with stage class) plus a sex badge (`性别 男/女（male/female）`), and the
+  `生命史 Lifecycle` section shows stage/sex, age in days (day-based,
+  `ageTicks / 2400` to 1 decimal, e.g. `3.2 天`; exact `ageTicks` in title),
+  lifespan progress (`ageTicks / lifespanTicks` percent bar plus
+  `已活 / 寿命 天 · 剩余 N 天`), a pregnancy box (`预产 第 D 天 HH:MM · 剩余 X 天`,
+  litter `胎数 1（单胎）|2（双胞胎）`, conception day/time, and a clickable
+  father link `父亲：名字（rNN）` that selects the father when alive, else
+  `已故/未知`), and a reproduction-cooldown note when not pregnant and
+  `reproductionCooldownUntilTick > tick`. When `ResidentFamily` is present the
+  `家庭 Family` section shows spouse (clickable live relative plus marriage
+  day/time from `marriageTick`; `丧偶（widowed）` state; or `单身（未婚）`),
+  parents (`母`/`父` clickable links; `创始居民（无亲本）` for founders),
+  living children count + clickable links (`无子女` when none), home/household
+  (`place · 第 N 户`), and active courtship partner + start day/time when
+  `courtshipPartnerId` is set. Related residents resolve against live entities
+  first and fall back to remembered names + `已故/未知` when dead/missing; all
+  relative clicks call the existing resident-select flow. When the selected
+  resident dies or leaves, the selection is cleared with a log entry, polite
+  live-region announcement and the empty-detail prompt (no stale detail or JS
+  errors). On legacy servers without `ResidentLifecycle`/`ResidentFamily` the
+  badges/content hide and a legacy note is shown; tooltips include a compact
+  life stage/sex/age and spouse/children/pregnancy summary row when the
+  components exist.
+- **Roster**: each row mirrors live resident entities (initial `content` roster
+  is only used before the first entity snapshot arrives, so births add rows and
+  deaths remove rows automatically). When `ResidentLifecycle` is present rows
+  show a compact life-stage badge (`童`/`少`/`成`/`长` with
+  `生命阶段` tooltip), sex glyph (`♂`/`♀` with accessible label), and a family
+  indicator chip (`婚`/`孕`/`寡`/`恋`/`子N`) plus a family-status prefix
+  (`已婚`/`单身`/`丧偶`/`追求中`/`怀孕中`, child count) and household number in
+  the title. Stage filter chips (`全部`/`儿童`/`青少年`/`成年`/`长者`,
+  `aria-pressed`) combine with the existing search/role/mood filters without
+  changing their behavior; stage UI hides and resets on legacy servers. Clicking
+  a row selects the resident (existing focus/announce behavior).
 - **Animal detail**: existing behavior/home/owner/position, emotions, mood badge
   and preferences, plus a `生命史 Lifecycle` section when `AnimalLifecycle` is
   present: sex, age class (`juvenile` < maturity, `elder` ≥ 80% lifespan,
@@ -1719,12 +1793,60 @@ strip shows live counts for all 11 species.
   updates (one point about every 600 ms, max 48 points per biome, cleared on
   disconnect/reconnect). A topbar chip summarizes `出生 · 死亡 · 最高代`. On
   legacy servers (no genome/lifecycle/forage/new TownStats counters) the panel
-  shows a fallback notice and hides the missing sections.
+  shows a fallback notice and hides the missing sections. The evolution panel
+  starts with a **人口 · 家庭 · 社会** section when `ResidentLifecycle`,
+  `ResidentFamily` or the new resident `TownStats` counters exist: cards for
+  live resident total, `residentBirths`, `residentDeaths`,
+  `residentOldAgeDeaths`, `marriages`, `residentMaxGeneration`, and live
+  sex ratio (`男 M / 女 F`, ratio/share in title); live-computed chips for
+  couples (reciprocal `spouseId`), occupied households, pregnancies, children
+  and elders; 4-row age-stage distribution bars (`儿童`/`青少年`/`成年`/`长者`);
+  a resident generation histogram (`G0..Gn` from `ResidentGenome.generation`,
+  extending to `TownStats.residentMaxGeneration`); and a client-collected
+  recent births/deaths trend sparkline (cumulative `residentBirths` /
+  `residentDeaths` deltas sampled about every 600 ms, max 48 points, green
+  births / red deaths) with a textual sample/cumulative note. The section hides
+  and shows a legacy note when those components/counters are absent.
 - **Events**: `town-event` renders `work`/`meal`/`social`/`shelter`/`hunt`
   (`物种 捕到了 物种`) plus `birth` (`物种 新生 N 只（第 G 代 · 母 #id 父 #id）`)
   and `death` (`物种 #id 饿死|老死（第 G 代）`); legacy `restock` remains
-  supported. Unknown future kinds fall back to their `text` payload.
-  Example screenshot: `docs/screenshots/town-dashboard.png`.
+  supported. Human lifecycle events render with Chinese tags/icons:
+  `resident-born` → tag `新生`/icon 👶 (e.g. `母亲 生下 名字（rNN · 男 ·
+  第 G 代） · 父 名字 · 住所`, plus `双胞胎` when `twins`),
+  `resident-died` → `逝世`/🕯 (`名字（rNN · 性别 · 享年 N 天 · 第 G 代 ·
+  住所） 寿终正寝（老死）`), `marriage` → `婚姻`/💍 (`A 与 B 结为夫妻（住所 ·
+  第 D 天 HH:MM）`), and `resident-aged` → `成长`/🌱 (stage/role Chinese text +
+  age days). Unknown future kinds fall back to their `text` payload. Example
+  screenshots: `docs/screenshots/town-dashboard.png` (population/society panel)
+  and `docs/screenshots/town-lifecycle.png` (pregnant resident lifecycle/family
+  detail with pregnancy box, spouse link and lifespan bar).
+
+**Lifecycle dashboard verification (headless Chrome CDP):** a dedicated fresh
+town server was run with `TICK_RATE=100`,
+`TOWN_HUMAN_LIFESPAN_DAYS=10 TOWN_GESTATION_DAYS=1 TOWN_HUMAN_CHILD_DAYS=1
+TOWN_HUMAN_TEEN_DAYS=1 TOWN_HUMAN_COURTSHIP_DAYS=0`, `TOWN_WILDLIFE_COUNT=24
+TOWN_DOMESTIC_COUNT=12`, `OPS_PORT=-1 SAVE_INTERVAL_TICKS=0` and
+`MAX_BUFFERED_BYTES=8388608` (at 100 tps the 50-resident state broadcast is
+~5 MB/s; the default 2 MiB backpressure limit / 200 tps saturated the headless
+browser). Result: **19/19 checks passed, 0 JS exceptions/console errors**,
+covering initial join/roster/stage-sex badges/society panel, elder +
+pregnant/married + newborn detail/family links, father/parent/child click
+selection (plus a spouse-link click smoke), roster stage/role/mood/search
+filters, keyboard Esc/legend flows, all four
+lifecycle event kinds, resident tooltip summary, selection cleanup on death
+(selected `r10` died at day 4 06:00, row removed, detail cleared, log/live
+announcement), dynamic roster add/remove, society counters/stage/gen/trend
+updates, exact live couples/households/pregnancies/stages/sex vs probe state,
+existing map/poi/animal/evolution/forage/chat/WASD/zoom/follow regressions,
+contrast audits (639 initial, 1635 lifecycle detail, 1605 dynamic text nodes,
+0 failures), and mobile 390px (0 overflow, 0 touch targets <44px). A legacy mock
+(old map/stats, no lifecycle/family components) joined with stage chips/society
+hidden, lifecycle/family legacy notes shown, detail/emotion fallbacks intact
+and 0 errors. Measured server-time events at 100 tps: first `resident-aged`
+tick 3000 (~30.2 s), first pregnancy detected tick 5401 (~54.2 s), first
+`marriage` tick 5400 (~54.2 s), first `resident-died` and `resident-born`
+tick 7800 (~78.2 s). Screenshots: `docs/screenshots/town-dashboard.png`,
+`docs/screenshots/town-lifecycle.png`.
 
 ### Observer dashboard support for town traces
 

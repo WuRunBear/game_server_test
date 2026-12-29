@@ -41,7 +41,8 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       with inherited temperament + mutation, old-age death with family/home cleanup and
       home/job succession; 5d stays 50, 30d 66 pop (22 births/6 deaths), 60d 45 pop (41/46
       births/deaths, gen 0–2), all worker roles staffed, invariants clean. Doc:
-      `docs/town-human-lifecycle.md` (to merge into `docs/town.md`).
+      `docs/town-human-lifecycle.md`; live dashboard lifecycle/family/society panel + events + dynamic roster
+      (`clients/town`, 19/19 CDP checks, 0 errors, screenshot `docs/screenshots/town-lifecycle.png`).
 - [x] **1.7 Memory, learning & relationships** — bounded `ResidentMemory` (24, consolidation/
       forgetting, emotion bias), `ResidentRelationships` (24 edges familiarity/trust/affection/
       conflict, dynamic friends/close/rivals, decay/grief, encounter appraisal), `ResidentSkills`

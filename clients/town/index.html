@@ -479,6 +479,11 @@
   .log-ev-restock .log-tag { color: #7dd3fc; }
   .log-ev-birth .log-tag { color: #86efac; border-color: rgba(74, 222, 128, 0.4); background: rgba(20, 83, 45, 0.3); }
   .log-ev-death .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.3); }
+  .log-ev-resident-born .log-tag { color: #86efac; border-color: rgba(74, 222, 128, 0.45); background: rgba(20, 83, 45, 0.34); }
+  .log-ev-resident-died .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.34); }
+  .log-ev-marriage .log-tag { color: #fbcfe8; border-color: rgba(244, 114, 182, 0.5); background: rgba(131, 24, 67, 0.4); }
+  .log-ev-resident-aged .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.36); }
+  .log-icon { flex: none; font-size: 11px; line-height: 1.5; }
   .log-chat .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.26); }
   .log-chat .log-from { color: #fcd34d; font-weight: 700; }
   .log-chat-own .log-from { color: #86efac; }
@@ -606,6 +611,68 @@
   .pref-item.fav .v { color: #fbcfe8; }
   .kv-grid.compact { gap: 3px 5px; margin-bottom: 0; }
   .tt-muted { color: #93a7c7; }
+
+  /* ---------- Resident lifecycle / family detail ---------- */
+  .badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; margin-bottom: 6px; min-width: 0; }
+  .stage-badge, .sex-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; line-height: 1.5;
+    padding: 1px 7px; border-radius: 999px; border: 1px solid;
+    white-space: nowrap; flex: none;
+  }
+  .stage-badge.stage-child { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(120, 53, 15, 0.42); }
+  .stage-badge.stage-teen { color: #a5f3fc; border-color: rgba(34, 211, 238, 0.5); background: rgba(8, 51, 68, 0.6); }
+  .stage-badge.stage-adult { color: #bfdbfe; border-color: rgba(96, 165, 250, 0.55); background: rgba(30, 58, 138, 0.5); }
+  .stage-badge.stage-elder { color: #ddd6fe; border-color: rgba(167, 139, 250, 0.55); background: rgba(76, 29, 149, 0.5); }
+  .stage-badge.stage-unknown { color: #cbd5e1; border-color: #5570a6; background: #16233c; }
+  .stage-badge.mini { font-size: 9.5px; padding: 0 5px; }
+  .sex-badge { color: #e2e8f0; border-color: #5570a6; background: #16233c; }
+  .sex-mark { flex: none; font-size: 11px; line-height: 1; color: #cbd5e1; }
+  .family-chip {
+    flex: none; font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 999px;
+    border: 1px solid #5570a6; color: #dbeafe; background: #16233c; line-height: 1.5; white-space: nowrap;
+  }
+  .rel-link {
+    appearance: none; background: transparent; border: 0; padding: 1px 2px; margin: 0;
+    color: #93c5fd; font: inherit; text-decoration: underline; text-decoration-style: dotted;
+    text-underline-offset: 2px; cursor: pointer; border-radius: 4px; text-align: left;
+    max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+  }
+  .rel-link:hover { color: #dbeafe; background: rgba(59, 130, 246, 0.16); }
+  .rel-link:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .rel-dead { color: #93a7c7; overflow-wrap: anywhere; }
+  .rel-meta { color: #b6c4dc; }
+  .rel-sep { color: #8ea0bd; }
+  .preg-box {
+    margin-top: 5px; padding: 5px 7px; border-radius: 7px;
+    border: 1px solid rgba(244, 114, 182, 0.5); background: rgba(80, 7, 36, 0.38);
+  }
+  .preg-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; font-size: 11.5px; font-weight: 700; color: #fbcfe8; }
+  .preg-title span { font-weight: 500; font-size: 10.5px; color: #f9a8d4; }
+  .preg-line { margin-top: 2px; font-size: 11px; color: #fce7f3; line-height: 1.5; overflow-wrap: anywhere; }
+  .sub-note.warn-note { color: #fde68a; }
+
+  /* ---------- Population / society panel ---------- */
+  .roster-stage-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; margin-bottom: 6px; min-width: 0; }
+  .roster-stage-chips .filter-chip { padding: 1px 8px; font-size: 11px; }
+  .soc-live { margin-bottom: 5px; }
+  .soc-bars { display: flex; flex-direction: column; gap: 3px; margin: 3px 0 5px; }
+  .soc-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 34px; align-items: center; gap: 5px; font-size: 10.5px; color: #8ea0bd; }
+  .soc-label { color: #cbd5e1; white-space: nowrap; }
+  .soc-bar { height: 6px; background: #0a1222; border: 1px solid #1b2944; border-radius: 999px; overflow: hidden; }
+  .soc-fill { height: 100%; border-radius: 999px; transition: width 0.15s linear; }
+  .soc-fill.stage-child { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .soc-fill.stage-teen { background: linear-gradient(90deg, #0e7490, #22d3ee); }
+  .soc-fill.stage-adult { background: linear-gradient(90deg, #1d4ed8, #60a5fa); }
+  .soc-fill.stage-elder { background: linear-gradient(90deg, #6d28d9, #c4b5fd); }
+  .soc-count { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .soc-subtitle { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #8ea0bd; margin: 2px 0 1px; }
+  .soc-trend { margin-top: 5px; border-top: 1px solid rgba(34, 48, 77, 0.75); padding-top: 4px; }
+  .soc-spark { display: block; width: 100%; max-width: 100%; height: 40px; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; margin: 3px 0; }
+  .soc-legend { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; font-size: 10px; color: #cbd5e1; }
+  .soc-legend .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .soc-trend-note { margin: 0; }
+  .gen-fill.soc { background: linear-gradient(90deg, #7c3aed, #f472b6); }
 
   /* ---------- Evolution / ecology panel ---------- */
   .evo-details > summary { cursor: pointer; user-select: none; margin-bottom: 0; list-style: none; }
@@ -774,10 +841,11 @@
     input[type="text"], input[type="search"], input[type="password"], select {
       min-height: 44px;
     }
-    .btn, .btn-small, .btn-mini { min-width: 44px; }
+    .btn, .btn-small, .btn-mini, .filter-chip { min-width: 44px; }
     .btn-small, .btn-mini { padding: 8px 11px; font-size: 12.5px; }
     .filter-chip { padding: 7px 12px; font-size: 12.5px; }
     .roster-row { padding-top: 8px; padding-bottom: 8px; }
+    .rel-link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; padding: 6px 8px; }
     .conn-settings > summary, .hint-details > summary,
     .evo-details > summary, .evo-sub > summary {
       min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
@@ -956,6 +1024,10 @@
             </div>
             <span class="brain-badge bt" id="det-brain-badge">BT</span>
           </div>
+          <div class="badge-row hidden" id="det-life-badges">
+            <span class="stage-badge stage-unknown" id="det-life-badge">—</span>
+            <span class="sex-badge" id="det-sex-badge">—</span>
+          </div>
           <div class="kv-grid">
             <div class="kv"><span class="k">住宅</span><span class="v" id="det-home">—</span></div>
             <div class="kv"><span class="k">工作 / 学校</span><span class="v" id="det-work">—</span></div>
@@ -967,6 +1039,47 @@
             <span class="state-pill" id="det-goal">—</span>
             <span class="state-pill" id="det-place">—</span>
             <span class="state-pill" id="det-indoor">—</span>
+          </div>
+          <div class="sub-section" id="det-resident-life-section">
+            <div class="sub-head">
+              <span class="sub-title">生命史 Lifecycle</span>
+              <span class="sub-note" id="det-life-note"></span>
+            </div>
+            <div id="det-life-content">
+              <div class="kv-grid compact">
+                <div class="kv"><span class="k">生命阶段 / 性别</span><span class="v" id="det-life-stage">—</span></div>
+                <div class="kv"><span class="k">年龄（天）</span><span class="v" id="det-life-age">—</span></div>
+                <div class="kv" style="grid-column: 1 / -1;"><span class="k">寿命进度 / 剩余</span><span class="v" id="det-life-span">—</span></div>
+              </div>
+              <div class="need-row" style="margin-top:4px; grid-template-columns: 34px minmax(0, 1fr) 34px;">
+                <span class="need-label">寿命</span>
+                <div class="bar"><div class="bar-fill" id="det-life-progress"></div></div>
+                <span class="need-val" id="det-life-progress-val">—</span>
+              </div>
+              <div class="preg-box hidden" id="det-pregnancy">
+                <div class="preg-title">怀孕中 <span id="det-preg-due"></span></div>
+                <div class="preg-line" id="det-preg-detail"></div>
+                <div class="preg-line" id="det-preg-father"></div>
+              </div>
+              <div class="evo-note hidden" id="det-life-cooldown"></div>
+            </div>
+            <div class="evo-note hidden" id="det-life-legacy">旧版服务器未提供生命周期数据（ResidentLifecycle）。</div>
+          </div>
+          <div class="sub-section" id="det-resident-family-section">
+            <div class="sub-head">
+              <span class="sub-title">家庭 Family</span>
+              <span class="sub-note" id="det-family-note"></span>
+            </div>
+            <div id="det-family-content">
+              <div class="kv-grid compact">
+                <div class="kv" style="grid-column: 1 / -1;"><span class="k">配偶 / 婚姻</span><span class="v" id="det-family-spouse">—</span></div>
+                <div class="kv" style="grid-column: 1 / -1;"><span class="k">父母</span><span class="v" id="det-family-parents">—</span></div>
+                <div class="kv" style="grid-column: 1 / -1;"><span class="k">子女</span><span class="v" id="det-family-children">—</span></div>
+                <div class="kv"><span class="k">住所 / 家庭</span><span class="v" id="det-family-home">—</span></div>
+                <div class="kv"><span class="k">追求对象</span><span class="v" id="det-family-court">—</span></div>
+              </div>
+            </div>
+            <div class="evo-note hidden" id="det-family-legacy">旧版服务器未提供家庭数据（ResidentFamily）。</div>
           </div>
           <div class="directive hidden" id="det-directive">
             <div class="directive-title">AI 指令 <span id="det-directive-ttl"></span></div>
@@ -1125,6 +1238,36 @@
           <summary class="panel-title">演化与生态 <span class="panel-sub" id="evo-sub">统计 · 世代 · 觅食</span></summary>
           <div class="evo-body" id="evo-body">
             <div id="evo-legacy-note" class="detail-empty hidden">旧版服务器未提供演化/生态数据（AnimalGenome / AnimalLifecycle / TownForage）。</div>
+            <div id="evo-society-legacy" class="evo-note hidden">旧版服务器未提供人口/家庭数据（ResidentLifecycle / ResidentFamily / 居民 TownStats）。</div>
+            <div class="sub-section" id="evo-society-section">
+              <div class="sub-head">
+                <span class="sub-title">人口 · 家庭 · 社会</span>
+                <span class="sub-note" id="evo-society-note"></span>
+              </div>
+              <div class="evo-grid">
+                <div class="evo-stat" id="soc-pop-card" title="当前存活居民（实体 / TownStats.residents）"><div class="k">居民人口</div><div class="v" id="soc-pop">—</div></div>
+                <div class="evo-stat" title="TownStats.residentBirths"><div class="k">居民出生</div><div class="v" id="soc-births">—</div></div>
+                <div class="evo-stat" title="TownStats.residentDeaths"><div class="k">居民死亡</div><div class="v" id="soc-deaths">—</div></div>
+                <div class="evo-stat" title="TownStats.residentOldAgeDeaths"><div class="k">老死</div><div class="v" id="soc-oldage-deaths">—</div></div>
+                <div class="evo-stat" title="TownStats.marriages"><div class="k">婚姻</div><div class="v" id="soc-marriages">—</div></div>
+                <div class="evo-stat" title="TownStats.residentMaxGeneration"><div class="k">居民最高代</div><div class="v" id="soc-max-gen">—</div></div>
+                <div class="evo-stat" id="soc-sex-card" title="ResidentLifecycle.sex"><div class="k">性别 男/女</div><div class="v" id="soc-sex">—</div></div>
+              </div>
+              <div class="evo-line soc-live" id="soc-live-chips" aria-label="实时家庭统计"></div>
+              <div class="soc-subtitle">年龄阶段分布</div>
+              <div class="soc-bars" id="soc-stage-bars"></div>
+              <div class="soc-subtitle">居民世代</div>
+              <div class="gen-bars" id="soc-gen-bars"></div>
+              <div class="soc-trend">
+                <div class="soc-subtitle">近期出生 / 死亡趋势（本客户端采样）</div>
+                <div class="evo-line" style="margin:2px 0 0;">
+                  <span class="soc-legend"><span class="sw" style="background:#4ade80" aria-hidden="true"></span>出生</span>
+                  <span class="soc-legend"><span class="sw" style="background:#f87171" aria-hidden="true"></span>死亡</span>
+                </div>
+                <canvas id="soc-trend-spark" class="soc-spark" width="340" height="40" aria-hidden="true"></canvas>
+                <div class="evo-note soc-trend-note" id="soc-trend-note">尚无采样</div>
+              </div>
+            </div>
             <div class="sub-section" id="evo-pop-section">
               <div class="sub-head">
                 <span class="sub-title">种群 · 世代 · 生命统计</span>
@@ -1162,7 +1305,7 @@
       <section class="panel" id="roster-panel" aria-labelledby="roster-title">
         <h2 class="panel-title" id="roster-title">居民名册 <span class="panel-sub" id="roster-count" aria-live="polite">0 / 0</span></h2>
         <div class="roster-controls">
-          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 活动 / 地点 / 情绪…" aria-label="搜索居民" autocomplete="off" spellcheck="false" enterkeyhint="search">
+          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 阶段 / 活动 / 地点 / 情绪…" aria-label="搜索居民" autocomplete="off" spellcheck="false" enterkeyhint="search">
           <select id="roster-role" aria-label="按职业筛选"><option value="">全部职业</option></select>
           <select id="roster-mood" aria-label="按主调情绪筛选">
             <option value="">全部情绪</option>
@@ -1173,6 +1316,13 @@
             <option value="disgust">主调 厌恶</option>
             <option value="none">无情绪数据</option>
           </select>
+        </div>
+        <div class="roster-stage-chips hidden" id="roster-stage-chips" role="group" aria-label="按生命阶段筛选">
+          <button type="button" class="filter-chip active" data-stage="" aria-pressed="true">全部</button>
+          <button type="button" class="filter-chip" data-stage="child" aria-pressed="false">儿童</button>
+          <button type="button" class="filter-chip" data-stage="teen" aria-pressed="false">青少年</button>
+          <button type="button" class="filter-chip" data-stage="adult" aria-pressed="false">成年</button>
+          <button type="button" class="filter-chip" data-stage="elder" aria-pressed="false">长者</button>
         </div>
         <div class="avg-needs" title="全体可见居民的平均需求（ResidentNeeds）">
           <div class="avg-need"><div class="an-head"><span>饥饿</span><span class="an-val" id="avg-need-hunger-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-hunger"></div></div></div>
@@ -1220,6 +1370,9 @@
     retiree: "#b7a6c9"
   };
   var AGE_ZH = { child: "儿童", teen: "青少年", adult: "成年", elder: "长者" };
+  var LIFE_STAGE_SHORT = { child: "童", teen: "少", adult: "成", elder: "长" };
+  var RESIDENT_SEX_ZH = { male: "男", female: "女" };
+  var RESIDENT_SEX_GLYPH = { male: "♂", female: "♀" };
   var ACTIVITY_ZH = {
     sleeping: "睡眠", eating: "用餐", drinking: "喝水", working: "工作", commuting: "赶路",
     shopping: "采购", socializing: "社交", leisure: "休闲", sheltering: "避雨",
@@ -1275,7 +1428,10 @@
     "great-woods": "大林海", "old-oak": "老橡树", marsh: "芦苇荡",
     "wildflower-meadow": "野花甸", hilltop: "山顶岩"
   };
-  var TOWN_EVENT_ZH = { work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充" };
+  var TOWN_EVENT_ZH = {
+    work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充",
+    "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长"
+  };
   var ANIMAL_LOCI_ORDER = ["speed", "fearfulness", "sociability", "metabolism", "foraging", "fertility", "longevity", "size", "coat"];
   var RESIDENT_LOCI_ORDER = ["fearfulness", "sociability", "diligence", "curiosity", "metabolism"];
   var ANIMAL_LOCI_ZH = {
@@ -1481,9 +1637,25 @@
     evoPhenoDetails: $("evo-pheno-details"), evoPheno: $("evo-pheno"), evoCoatBins: $("evo-coat-bins"),
     evoCoatNote: $("evo-coat-note"), evoForageDetails: $("evo-forage-details"), evoForageTotal: $("evo-forage-total"),
     evoForageList: $("evo-forage-list"),
+    evoSocietySection: $("evo-society-section"), evoSocietyLegacy: $("evo-society-legacy"),
+    evoSocietyNote: $("evo-society-note"), socPop: $("soc-pop"), socPopCard: $("soc-pop-card"),
+    socBirths: $("soc-births"), socDeaths: $("soc-deaths"), socOldAgeDeaths: $("soc-oldage-deaths"),
+    socMarriages: $("soc-marriages"), socMaxGen: $("soc-max-gen"), socSex: $("soc-sex"), socSexCard: $("soc-sex-card"),
+    socLiveChips: $("soc-live-chips"), socStageBars: $("soc-stage-bars"), socGenBars: $("soc-gen-bars"),
+    socTrendSpark: $("soc-trend-spark"), socTrendNote: $("soc-trend-note"),
+    detLifeBadges: $("det-life-badges"), detLifeBadge: $("det-life-badge"), detSexBadge: $("det-sex-badge"),
+    detResidentLifeSection: $("det-resident-life-section"), detLifeNote: $("det-life-note"),
+    detLifeContent: $("det-life-content"), detLifeStage: $("det-life-stage"), detLifeAge: $("det-life-age"),
+    detLifeSpan: $("det-life-span"), detLifeProgress: $("det-life-progress"), detLifeProgressVal: $("det-life-progress-val"),
+    detPregnancy: $("det-pregnancy"), detPregDue: $("det-preg-due"), detPregDetail: $("det-preg-detail"),
+    detPregFather: $("det-preg-father"), detLifeCooldown: $("det-life-cooldown"), detLifeLegacy: $("det-life-legacy"),
+    detResidentFamilySection: $("det-resident-family-section"), detFamilyNote: $("det-family-note"),
+    detFamilyContent: $("det-family-content"), detFamilySpouse: $("det-family-spouse"),
+    detFamilyParents: $("det-family-parents"), detFamilyChildren: $("det-family-children"),
+    detFamilyHome: $("det-family-home"), detFamilyCourt: $("det-family-court"), detFamilyLegacy: $("det-family-legacy"),
     detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
     rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
-    rosterMood: $("roster-mood"), rosterList: $("roster-list"),
+    rosterMood: $("roster-mood"), rosterList: $("roster-list"), rosterStageChips: $("roster-stage-chips"),
     detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {},
     detEmoFills: {}, detEmoVals: {}, detAnimalEmoFills: {}, detAnimalEmoVals: {}
   };
@@ -1543,7 +1715,7 @@
   function setText(node, value) {
     if (!node) return;
     var s = value == null ? "" : String(value);
-    if (node.__t !== s) { node.__t = s; node.textContent = s; }
+    if (node.__t !== s) { node.__t = s; node.__html = null; node.textContent = s; }
   }
   function setClass(node, cls) {
     if (!node) return;
@@ -1553,6 +1725,11 @@
     if (!node) return;
     var s = title == null ? "" : String(title);
     if (node.__title !== s) { node.__title = s; node.title = s; }
+  }
+  function setHtml(node, html) {
+    if (!node) return;
+    var s = html == null ? "" : String(html);
+    if (node.__html !== s) { node.__html = s; node.__t = null; node.innerHTML = s; }
   }
   function setHidden(node, hidden) {
     if (!node) return;
@@ -1859,6 +2036,9 @@
     if (!rid) return "—";
     var r = d && d.byRid ? d.byRid.get(rid) : null;
     if (r && r.info && r.info.name) return r.info.name + "（" + rid + "）";
+    if (state.knownResidents && state.knownResidents.has(String(rid))) {
+      return state.knownResidents.get(String(rid)) + "（" + rid + "）";
+    }
     if (state.content && Array.isArray(state.content.residents)) {
       for (var i = 0; i < state.content.residents.length; i += 1) {
         var cr = state.content.residents[i];
@@ -1866,6 +2046,103 @@
       }
     }
     return String(rid);
+  }
+
+  function fmtDayAmount(ticks) {
+    var n = Number(ticks);
+    if (!Number.isFinite(n)) return "—";
+    return (Math.max(0, n) / 2400).toFixed(1);
+  }
+
+  function tickDayTime(tick) {
+    var n = Number(tick);
+    if (!Number.isFinite(n)) return "—";
+    n = Math.max(0, Math.floor(n));
+    var day = Math.floor(n / 2400) + 1;
+    var minute = Math.floor((n % 2400) * 1440 / 2400);
+    return "第 " + day + " 天 " + fmtMinute(minute);
+  }
+
+  function tickDayOnly(tick) {
+    var n = Number(tick);
+    if (!Number.isFinite(n)) return "—";
+    return Math.floor(Math.max(0, n) / 2400) + 1;
+  }
+
+  function semanticStage(stage) {
+    return stage === "child" || stage === "teen" || stage === "adult" || stage === "elder" ? stage : null;
+  }
+
+  function residentLifeStage(item) {
+    if (!item) return null;
+    if (item.lifecycle) {
+      var s = semanticStage(item.lifecycle.lifeStage);
+      if (s) return s;
+    }
+    return semanticStage(item.info && item.info.ageGroup);
+  }
+
+  function relativeStatus(rid, d, fallbackName) {
+    if (!rid) return { rid: "", live: false, name: "", text: "未知" };
+    var srid = String(rid);
+    var live = d && d.byRid ? d.byRid.get(srid) : null;
+    var name = "";
+    if (live && live.info && live.info.name) name = String(live.info.name);
+    else if (state.knownResidents && state.knownResidents.has(srid)) name = String(state.knownResidents.get(srid));
+    else if (fallbackName) name = String(fallbackName);
+    var base = name ? name + "（" + srid + "）" : srid;
+    if (live) return { rid: srid, live: true, name: name, text: base };
+    return { rid: srid, live: false, name: name, text: base + "（已故/未知）" };
+  }
+
+  function relativeNameText(rid, d, fallbackName) {
+    return relativeStatus(rid, d, fallbackName).text;
+  }
+
+  function relHtml(rid, d, fallbackName) {
+    var st = relativeStatus(rid, d, fallbackName);
+    if (!st.rid) return '<span class="rel-dead">未知</span>';
+    if (st.live) {
+      return '<button type="button" class="rel-link" data-select-rid="' + esc(st.rid) +
+        '" title="选择 ' + esc(st.name + "（" + st.rid + "）") + '">' + esc(st.text) + '</button>';
+    }
+    return '<span class="rel-dead">' + esc(st.text) + '</span>';
+  }
+
+  function familyInfoFor(item) {
+    var fam = item && item.family ? item.family : null;
+    var lc = item && item.lifecycle ? item.lifecycle : null;
+    if (!fam && !lc) return { text: "", short: "", title: "" };
+    var bits = [];
+    var shortBits = [];
+    var preg = !!(lc && lc.pregnancy && typeof lc.pregnancy === "object");
+    if (preg) { bits.push("怀孕中"); shortBits.push("孕"); }
+    if (fam) {
+      if (fam.spouseId) { bits.push("已婚"); shortBits.push("婚"); }
+      else if (fam.widowed) { bits.push("丧偶"); shortBits.push("寡"); }
+      else if (fam.courtshipPartnerId) { bits.push("追求中"); shortBits.push("恋"); }
+      else bits.push("单身");
+      var kids = Array.isArray(fam.childrenIds) ? fam.childrenIds.length : 0;
+      if (kids > 0) { bits.push("子女 " + kids); shortBits.push("子" + kids); }
+    }
+    return { text: bits.join(" · "), short: shortBits.join("·"), title: bits.join(" · ") };
+  }
+
+  function pregnancySummaryText(preg, d) {
+    if (!preg || typeof preg !== "object") return null;
+    var due = Number(preg.dueTick);
+    var tickNow = Number(state.tick);
+    var dueText = tickDayTime(due);
+    var parts = ["预产 " + dueText];
+    if (Number.isFinite(due) && Number.isFinite(tickNow)) {
+      var remaining = Math.max(0, due - tickNow);
+      parts.push("剩余 " + fmtDayAmount(remaining) + " 天");
+    }
+    var litter = Number(preg.litterSize);
+    if (Number.isFinite(litter)) parts.push("胎数 " + Math.round(litter) + (Math.round(litter) > 1 ? "（双胞胎）" : ""));
+    var father = relativeNameText(preg.fatherId, d, preg.fatherName);
+    if (father && father !== "—") parts.push("父 " + father);
+    return { dueText: dueText, remainingTicks: Number.isFinite(due) && Number.isFinite(tickNow) ? Math.max(0, due - tickNow) : null, text: parts.join(" · ") };
   }
 
   function resolveFavPlaceId(value, info) {
@@ -2128,6 +2405,20 @@
     evoForageRows: new Map(),
     evoPhenoRows: {},
     evoCoatBins: [],
+    socChips: null,
+    socStageRows: null,
+    socGenSig: "",
+    societyHistory: [],
+    societyHistoryCount: 0,
+    societyLastSampleAt: 0,
+    societyPrevStats: null,
+    societyRecentBirths: 0,
+    societyRecentDeaths: 0,
+    knownResidents: new Map(),
+    deadResidentIds: new Set(),
+    selectedResidentSeen: false,
+    rosterStage: "",
+    rosterLiveSeen: false,
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
     terrainCanvas: null,
@@ -2221,6 +2512,13 @@
     body.textContent = text;
     entry.appendChild(time);
     entry.appendChild(tag);
+    if (opts.icon) {
+      var icon = document.createElement("span");
+      icon.className = "log-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = opts.icon;
+      entry.appendChild(icon);
+    }
     entry.appendChild(body);
     el.log.appendChild(entry);
     while (el.log.children.length > MAX_LOG_ENTRIES) el.log.removeChild(el.log.firstChild);
@@ -2479,6 +2777,11 @@
     state.indexDirty = true;
     state.map = null;
     state.content = null;
+    state.knownResidents = new Map();
+    state.deadResidentIds = new Set();
+    state.selectedResidentSeen = false;
+    state.rosterStage = "";
+    state.rosterLiveSeen = false;
     state.placesById = new Map();
     state.rolesById = new Map();
     state.speciesById = new Map();
@@ -2804,6 +3107,15 @@
       return;
     }
     state.content = payload;
+    if (Array.isArray(payload.residents)) {
+      for (var rn = 0; rn < payload.residents.length; rn += 1) {
+        var cr0 = payload.residents[rn];
+        if (cr0 && cr0.id && cr0.name) state.knownResidents.set(String(cr0.id), String(cr0.name));
+      }
+    }
+    state.rosterLiveSeen = false;
+    state.rosterStage = "";
+    syncRosterStageChips();
     state.rolesById = new Map();
     if (Array.isArray(payload.roles)) {
       for (var i = 0; i < payload.roles.length; i += 1) {
@@ -2866,8 +3178,18 @@
           addLog("event", info.text, {
             tag: TOWN_EVENT_ZH[kind] || "事件",
             kind: kind,
+            icon: info.icon || "",
             title: (typeof p.text === "string" ? p.text : "") + (typeof p.tick === "number" ? " · tick " + p.tick : "")
           });
+          if (kind === "resident-born" && typeof p.residentId === "string") {
+            if (typeof p.residentName === "string" && p.residentName) state.knownResidents.set(p.residentId, p.residentName);
+          } else if (kind === "resident-died" && typeof p.residentId === "string") {
+            state.deadResidentIds.add(p.residentId);
+            if (typeof p.residentName === "string" && p.residentName) state.knownResidents.set(p.residentId, p.residentName);
+            if (state.selected && state.selected.kind === "resident" && state.selected.rid === p.residentId) {
+              dismissSelectedResident(p.residentId, typeof p.residentName === "string" && p.residentName ? p.residentName : p.residentId);
+            }
+          }
         }
         break;
       case "chat":
@@ -2911,6 +3233,52 @@
       }
       case "restock":
         return { text: (Number.isFinite(Number(p.count)) ? Number(p.count) : 0) + " 只动物回到了小镇野外与农场" };
+      case "marriage": {
+        var mName = typeof p.residentName === "string" && p.residentName ? p.residentName : "居民";
+        var mSpouse = typeof p.spouseName === "string" && p.spouseName ? p.spouseName : "居民";
+        var mBits = [];
+        if (p.homeId) mBits.push(placeName(p.homeId));
+        if (Number.isFinite(Number(p.marriageTick))) mBits.push(tickDayTime(p.marriageTick));
+        return { text: mName + " 与 " + mSpouse + " 结为夫妻" + (mBits.length ? "（" + mBits.join(" · ") + "）" : ""), icon: "💍" };
+      }
+      case "resident-aged": {
+        var aName = typeof p.residentName === "string" && p.residentName ? p.residentName : "居民";
+        var fromStage = semanticStage(p.fromStage);
+        var toStage = semanticStage(p.toStage);
+        var roleText = p.role ? roleZh(p.role) : "";
+        var aText;
+        if (toStage === "teen") aText = aName + " 进入青少年阶段" + (roleText ? "（" + roleText + "）" : "");
+        else if (toStage === "adult") aText = aName + " 成年了" + (roleText ? "，成为" + roleText : "");
+        else if (toStage === "elder") aText = aName + " 步入长者阶段" + (roleText ? "（" + roleText + "）" : "");
+        else aText = aName + " 成长：" + (fromStage ? AGE_ZH[fromStage] : "—") + " → " + (toStage ? AGE_ZH[toStage] : "—");
+        if (Number.isFinite(Number(p.ageDays))) aText += " · 年龄 " + Math.floor(Number(p.ageDays)) + " 天";
+        return { text: aText, icon: "🌱" };
+      }
+      case "resident-born": {
+        var bName = typeof p.residentName === "string" && p.residentName ? p.residentName : "新生儿";
+        var bMom = typeof p.motherName === "string" && p.motherName ? p.motherName : "母亲";
+        var bDad = typeof p.fatherName === "string" && p.fatherName ? p.fatherName : "";
+        var bInfo = [];
+        if (p.residentId) bInfo.push(String(p.residentId));
+        if (RESIDENT_SEX_ZH[p.sex]) bInfo.push(RESIDENT_SEX_ZH[p.sex]);
+        if (Number.isFinite(Number(p.generation))) bInfo.push("第 " + Number(p.generation) + " 代");
+        if (p.twins) bInfo.push("双胞胎");
+        var bText = bMom + " 生下 " + bName + (bInfo.length ? "（" + bInfo.join(" · ") + "）" : "");
+        if (bDad) bText += " · 父 " + bDad;
+        if (p.homeId) bText += " · " + placeName(p.homeId);
+        return { text: bText, icon: "👶" };
+      }
+      case "resident-died": {
+        var dName = typeof p.residentName === "string" && p.residentName ? p.residentName : "居民";
+        var dInfo = [];
+        if (p.residentId) dInfo.push(String(p.residentId));
+        if (RESIDENT_SEX_ZH[p.sex]) dInfo.push(RESIDENT_SEX_ZH[p.sex]);
+        if (Number.isFinite(Number(p.ageDays))) dInfo.push("享年 " + Math.floor(Number(p.ageDays)) + " 天");
+        if (Number.isFinite(Number(p.generation))) dInfo.push("第 " + Number(p.generation) + " 代");
+        if (p.homeId) dInfo.push(placeName(p.homeId));
+        var dCause = p.cause === "old_age" ? "寿终正寝（老死）" : (DEATH_CAUSE_ZH[p.cause] || "离世");
+        return { text: dName + (dInfo.length ? "（" + dInfo.join(" · ") + "）" : "") + " " + dCause, icon: "🕯" };
+      }
       default:
         return { text: typeof p.text === "string" && p.text ? p.text : "小镇事件" };
     }
@@ -3214,6 +3582,14 @@
       avgNeeds: null, activityCounts: {}, placeIndoorCounts: {},
       avgEmotions: null, moodCounts: {}, emotionResidentCount: 0,
       hasForageComponent: false, hasGenomeComponent: false, hasLifecycleComponent: false, hasNewStats: false,
+      hasResidentLifecycle: false, hasResidentFamily: false, hasSocietyStats: false, hasSocietyData: false,
+      demography: null,
+      residentSociety: {
+        total: 0, stageCounts: { child: 0, teen: 0, adult: 0, elder: 0 }, stageCounted: 0,
+        sexCounts: { male: 0, female: 0 }, sexCounted: 0,
+        couples: 0, households: 0, pregnancies: 0, married: 0, widowed: 0, courtship: 0,
+        generationCounts: {}, generationCounted: 0, maxGeneration: 0
+      },
       animalGen: {
         total: 0, wild: 0, domestic: 0, withGenome: 0, withLifecycle: 0,
         maxGeneration: 0, genSum: 0, genCount: 0, genCounts: {},
@@ -3247,7 +3623,13 @@
               Number.isFinite(Number(c.TownStats.maxGeneration))) {
             d.hasNewStats = true;
           }
+          if (Number.isFinite(Number(c.TownStats.residentBirths)) || Number.isFinite(Number(c.TownStats.residentDeaths)) ||
+              Number.isFinite(Number(c.TownStats.residentOldAgeDeaths)) || Number.isFinite(Number(c.TownStats.marriages)) ||
+              Number.isFinite(Number(c.TownStats.residentMaxGeneration))) {
+            d.hasSocietyStats = true;
+          }
         }
+        if (c.TownDemography) d.demography = c.TownDemography;
         if (c.TownAIStats) d.ai = c.TownAIStats;
         if (c.TownForage && typeof c.TownForage === "object" && c.TownForage.biomes && typeof c.TownForage.biomes === "object") {
           d.forage = c.TownForage;
@@ -3259,12 +3641,19 @@
         var info = c.ResidentInfo;
         if (!info || typeof info !== "object") return;
         var rg = c.ResidentGenome && typeof c.ResidentGenome === "object" && c.ResidentGenome.loci ? c.ResidentGenome : null;
+        var rlc = c.ResidentLifecycle && typeof c.ResidentLifecycle === "object" ? c.ResidentLifecycle : null;
+        var rfam = c.ResidentFamily && typeof c.ResidentFamily === "object" ? c.ResidentFamily : null;
+        if (rlc) d.hasResidentLifecycle = true;
+        if (rfam) d.hasResidentFamily = true;
+        if (info.id && info.name) state.knownResidents.set(String(info.id), String(info.name));
         var rItem = {
           type: "resident", eid: ent.id, ent: ent, info: info,
           state: c.ResidentState || null, needs: c.ResidentNeeds || null,
           directive: c.ResidentDirective || null, transform: ent.transform || null,
           prefs: c.ResidentPreferences && typeof c.ResidentPreferences === "object" ? c.ResidentPreferences : null,
           genome: rg,
+          lifecycle: rlc,
+          family: rfam,
           emotions: normEmotions(c.Emotions)
         };
         d.residents.push(rItem);
@@ -3374,10 +3763,46 @@
     ag.phenoMeans.overall = phenoBucketMean(ag.pheno.overall);
     ag.phenoMeans.wild = phenoBucketMean(ag.pheno.wild);
     ag.phenoMeans.domestic = phenoBucketMean(ag.pheno.domestic);
-    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent;
+    d.hasSocietyData = d.hasResidentLifecycle || d.hasResidentFamily || d.hasSocietyStats;
+    d.hasEvolutionData = d.hasForageComponent || d.hasNewStats || d.hasGenomeComponent || d.hasLifecycleComponent || d.hasSocietyData;
     d.residents.sort(function (a, b) {
       return String(a.info.id).localeCompare(String(b.info.id));
     });
+    var soc = d.residentSociety;
+    soc.total = d.residents.length;
+    var households = new Set();
+    for (var ri = 0; ri < d.residents.length; ri += 1) {
+      var rr = d.residents[ri];
+      var rlc2 = rr.lifecycle;
+      var rfam2 = rr.family;
+      if (rlc2) {
+        var stg = semanticStage(rlc2.lifeStage);
+        if (stg) { soc.stageCounts[stg] += 1; soc.stageCounted += 1; }
+        if (rlc2.sex === "male" || rlc2.sex === "female") { soc.sexCounts[rlc2.sex] += 1; soc.sexCounted += 1; }
+        if (rlc2.pregnancy && typeof rlc2.pregnancy === "object") soc.pregnancies += 1;
+      }
+      if (rfam2) {
+        if (rfam2.spouseId) soc.married += 1;
+        if (rfam2.widowed) soc.widowed += 1;
+        if (rfam2.courtshipPartnerId) soc.courtship += 1;
+        if (rfam2.spouseId) {
+          var spouseItem = d.byRid.get(String(rfam2.spouseId));
+          if (spouseItem && spouseItem.family && spouseItem.family.spouseId === rr.info.id &&
+              String(rr.info.id) < String(rfam2.spouseId)) {
+            soc.couples += 1;
+          }
+        }
+      }
+      var homeKey = (rfam2 && rfam2.homeId) || (rr.info && rr.info.homeId);
+      if (homeKey) households.add(String(homeKey));
+      if (rr.genome && Number.isFinite(Number(rr.genome.generation))) {
+        var gnum = Math.max(0, Math.floor(Number(rr.genome.generation)));
+        soc.generationCounts[gnum] = (soc.generationCounts[gnum] || 0) + 1;
+        soc.generationCounted += 1;
+        if (gnum > soc.maxGeneration) soc.maxGeneration = gnum;
+      }
+    }
+    soc.households = households.size;
     d.animals.sort(function (a, b) { return a.eid - b.eid; });
     d.visitors.sort(function (a, b) { return a.eid - b.eid; });
     if (needCount > 0) {
@@ -3693,6 +4118,61 @@
     return SPECIES_ORDER.slice();
   }
 
+  function ensureSocietyStructure() {
+    if (!el.socLiveChips || !el.socStageBars || !el.socGenBars) return;
+    state.socChips = new Map();
+    el.socLiveChips.textContent = "";
+    [
+      { id: "couples", label: "夫妻" },
+      { id: "households", label: "家庭" },
+      { id: "pregnancies", label: "孕妇" },
+      { id: "children", label: "儿童" },
+      { id: "elders", label: "长者" }
+    ].forEach(function (def) {
+      var chip = document.createElement("span");
+      chip.className = "evo-chip";
+      var lbl = document.createElement("span");
+      lbl.textContent = def.label;
+      var val = document.createElement("b");
+      val.textContent = "—";
+      chip.appendChild(lbl);
+      chip.appendChild(val);
+      el.socLiveChips.appendChild(chip);
+      state.socChips.set(def.id, { chip: chip, value: val });
+    });
+    state.socStageRows = {};
+    el.socStageBars.textContent = "";
+    ["child", "teen", "adult", "elder"].forEach(function (stage) {
+      var row = document.createElement("div");
+      row.className = "soc-row";
+      row.title = AGE_ZH[stage] + "阶段人数";
+      var lbl = document.createElement("span");
+      lbl.className = "soc-label";
+      lbl.textContent = AGE_ZH[stage];
+      var bar = document.createElement("div");
+      bar.className = "soc-bar";
+      var fill = document.createElement("div");
+      fill.className = "soc-fill stage-" + stage;
+      fill.style.width = "0%";
+      bar.appendChild(fill);
+      var cnt = document.createElement("span");
+      cnt.className = "soc-count";
+      cnt.textContent = "0";
+      row.appendChild(lbl);
+      row.appendChild(bar);
+      row.appendChild(cnt);
+      el.socStageBars.appendChild(row);
+      state.socStageRows[stage] = { row: row, fill: fill, count: cnt };
+    });
+    el.socGenBars.textContent = "";
+    state.socGenSig = "";
+    if (el.socTrendSpark) {
+      var tctx = el.socTrendSpark.getContext("2d");
+      if (tctx) tctx.clearRect(0, 0, el.socTrendSpark.width, el.socTrendSpark.height);
+      delete el.socTrendSpark.__sampleCount;
+    }
+  }
+
   function ensureEvoStructure() {
     if (state.evoBuilt) return;
     state.evoBuilt = true;
@@ -3700,6 +4180,7 @@
     state.evoForageRows = new Map();
     state.evoPhenoRows = {};
     state.evoCoatBins = [];
+    ensureSocietyStructure();
 
     // Species chips (live counts + computed mean/max generation)
     el.evoSpeciesChips.textContent = "";
@@ -3816,6 +4297,15 @@
     state.evoForageRows = new Map();
     state.evoPhenoRows = {};
     state.evoCoatBins = [];
+    state.socChips = null;
+    state.socStageRows = null;
+    state.socGenSig = "";
+    state.societyHistory = [];
+    state.societyHistoryCount = 0;
+    state.societyLastSampleAt = 0;
+    state.societyPrevStats = null;
+    state.societyRecentBirths = 0;
+    state.societyRecentDeaths = 0;
     state.forageHistory = {};
     state.forageHistoryCount = 0;
     state.forageLastSampleAt = 0;
@@ -3836,6 +4326,215 @@
       setText(el.evoSub, "统计 · 世代 · 觅食");
     }
     if (el.evoLegacyNote) setHidden(el.evoLegacyNote, true);
+    if (el.evoSocietySection) setHidden(el.evoSocietySection, true);
+    if (el.evoSocietyLegacy) setHidden(el.evoSocietyLegacy, true);
+    if (el.evoSocietyNote) setText(el.evoSocietyNote, "");
+    if (el.socLiveChips) el.socLiveChips.textContent = "";
+    if (el.socStageBars) el.socStageBars.textContent = "";
+    if (el.socGenBars) el.socGenBars.textContent = "";
+    if (el.socTrendSpark) {
+      var resetCtx = el.socTrendSpark.getContext("2d");
+      if (resetCtx) resetCtx.clearRect(0, 0, el.socTrendSpark.width, el.socTrendSpark.height);
+      delete el.socTrendSpark.__sampleCount;
+    }
+    if (el.socTrendNote) setText(el.socTrendNote, "尚无采样");
+    ["socPop", "socBirths", "socDeaths", "socOldAgeDeaths", "socMarriages", "socMaxGen", "socSex"].forEach(function (key) {
+      if (el[key]) setText(el[key], "—");
+    });
+    if (el.socPopCard) setTitle(el.socPopCard, "当前存活居民（实体 / TownStats.residents）");
+    if (el.socSexCard) setTitle(el.socSexCard, "ResidentLifecycle.sex");
+  }
+
+  function drawSocietyTrend(canvas, history, sampleCount) {
+    if (!canvas || !canvas.getContext) return;
+    if (canvas.__sampleCount === sampleCount) return;
+    canvas.__sampleCount = sampleCount;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    var baseY = h - 6;
+    var topPad = 4;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, baseY);
+    ctx.lineTo(w - 5, baseY);
+    ctx.stroke();
+    if (!history || !history.length) return;
+    var maxY = 1;
+    for (var i = 0; i < history.length; i += 1) {
+      if (history[i].births > maxY) maxY = history[i].births;
+      if (history[i].deaths > maxY) maxY = history[i].deaths;
+    }
+    function drawSeries(key, color) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (var j = 0; j < history.length; j += 1) {
+        var x = history.length > 1 ? 6 + j * ((w - 12) / (history.length - 1)) : w / 2;
+        var y = baseY - (history[j][key] / maxY) * (baseY - topPad);
+        if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (history.length === 1) {
+        var y1 = baseY - (history[0][key] / maxY) * (baseY - topPad);
+        ctx.beginPath();
+        ctx.arc(w / 2, y1, 2.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+    drawSeries("births", "#4ade80");
+    drawSeries("deaths", "#f87171");
+  }
+
+  function renderResidentGenBars(soc, stats) {
+    if (!el.socGenBars) return;
+    var statsMax = statNumber(stats, "residentMaxGeneration");
+    var maxGen = Math.max(soc.maxGeneration || 0, statsMax === null ? 0 : Math.max(0, Math.floor(statsMax)));
+    var counts = soc.generationCounts || {};
+    var hasData = soc.generationCounted > 0 || statsMax !== null;
+    if (!hasData) {
+      if (state.socGenSig !== "none") {
+        state.socGenSig = "none";
+        el.socGenBars.textContent = "";
+        var note = document.createElement("div");
+        note.className = "evo-note";
+        note.textContent = "尚无居民基因组世代数据";
+        el.socGenBars.appendChild(note);
+      }
+      return;
+    }
+    var sig = maxGen + ":" + Object.keys(counts).sort(function (a, b) { return Number(a) - Number(b); })
+      .map(function (k) { return k + "=" + counts[k]; }).join(",");
+    if (state.socGenSig === sig) return;
+    state.socGenSig = sig;
+    el.socGenBars.textContent = "";
+    var maxCount = 1;
+    for (var g = 0; g <= maxGen; g += 1) {
+      var c = counts[g] || 0;
+      if (c > maxCount) maxCount = c;
+    }
+    for (var gen = 0; gen <= maxGen; gen += 1) {
+      var n = counts[gen] || 0;
+      var row = document.createElement("div");
+      row.className = "gen-row";
+      var lbl = document.createElement("span");
+      lbl.className = "gen-label";
+      lbl.textContent = "G" + gen;
+      var bar = document.createElement("div");
+      bar.className = "gen-bar";
+      var fill = document.createElement("div");
+      fill.className = "gen-fill soc";
+      fill.style.width = Math.round((n / maxCount) * 100) + "%";
+      fill.style.opacity = n === 0 ? "0.25" : "1";
+      bar.appendChild(fill);
+      var cnt = document.createElement("span");
+      cnt.className = "gen-count";
+      cnt.textContent = String(n);
+      row.title = "居民第 " + gen + " 代 · " + n + " 人";
+      row.appendChild(lbl);
+      row.appendChild(bar);
+      row.appendChild(cnt);
+      el.socGenBars.appendChild(row);
+    }
+  }
+
+  function updateSocietySection(d) {
+    if (!el.socPop) return;
+    var soc = d.residentSociety;
+    var stats = d.stats;
+    setText(el.socPop, String(soc.total));
+    var statsRes = statNumber(stats, "residents");
+    setTitle(el.socPopCard, "当前存活居民 " + soc.total + " 人" +
+      (statsRes === null ? "" : " · TownStats.residents " + statsRes));
+    var births = statNumber(stats, "residentBirths");
+    var deaths = statNumber(stats, "residentDeaths");
+    var oldAge = statNumber(stats, "residentOldAgeDeaths");
+    var marriages = statNumber(stats, "marriages");
+    var maxGen = statNumber(stats, "residentMaxGeneration");
+    setText(el.socBirths, births === null ? "—" : String(births));
+    setTitle(el.socBirths.parentNode, "TownStats.residentBirths = " + (births === null ? "—" : births));
+    setText(el.socDeaths, deaths === null ? "—" : String(deaths));
+    setTitle(el.socDeaths.parentNode, "TownStats.residentDeaths = " + (deaths === null ? "—" : deaths) +
+      " · residentOldAgeDeaths = " + (oldAge === null ? "—" : oldAge));
+    setText(el.socOldAgeDeaths, oldAge === null ? "—" : String(oldAge));
+    setTitle(el.socOldAgeDeaths.parentNode, "TownStats.residentOldAgeDeaths = " + (oldAge === null ? "—" : oldAge));
+    setText(el.socMarriages, marriages === null ? "—" : String(marriages));
+    setTitle(el.socMarriages.parentNode, "TownStats.marriages = " + (marriages === null ? "—" : marriages));
+    setText(el.socMaxGen, maxGen === null ? "—" : String(maxGen));
+    setTitle(el.socMaxGen.parentNode, "TownStats.residentMaxGeneration = " + (maxGen === null ? "—" : maxGen) +
+      " · 实体最高 G" + soc.maxGeneration);
+    if (soc.sexCounted > 0) {
+      var male = soc.sexCounts.male;
+      var female = soc.sexCounts.female;
+      var totalSex = male + female;
+      var ratio = female > 0 ? (male / female).toFixed(2) : "—";
+      setText(el.socSex, "男 " + male + " / 女 " + female);
+      setTitle(el.socSexCard, "ResidentLifecycle.sex · 男 " + male + "（" + Math.round((male / totalSex) * 100) +
+        "%）· 女 " + female + "（" + Math.round((female / totalSex) * 100) + "%）· 性别比（男/女）" + ratio);
+    } else {
+      setText(el.socSex, "—");
+      setTitle(el.socSexCard, "ResidentLifecycle.sex 暂无数据");
+    }
+    function setChip(id, val, title) {
+      var c = state.socChips && state.socChips.get(id);
+      if (!c) return;
+      setText(c.value, String(val));
+      setTitle(c.chip, title);
+    }
+    setChip("couples", soc.couples, "实时夫妻：互相指向 spouseId 的存活已婚居民对数");
+    setChip("households", soc.households, "实时家庭：有居民居住的住所数（ResidentFamily.homeId / ResidentInfo.homeId）");
+    setChip("pregnancies", soc.pregnancies, "实时孕妇：ResidentLifecycle.pregnancy 非空");
+    setChip("children", soc.stageCounts.child, "实时儿童：lifeStage = child");
+    setChip("elders", soc.stageCounts.elder, "实时长者：lifeStage = elder");
+    setText(el.evoSocietyNote, "实体 " + soc.total + " 人 · 已婚 " + soc.married + " · 丧偶 " + soc.widowed +
+      " · 追求中 " + soc.courtship);
+    if (state.socStageRows) {
+      var stageTotal = soc.stageCounted || 0;
+      ["child", "teen", "adult", "elder"].forEach(function (stage) {
+        var row = state.socStageRows[stage];
+        if (!row) return;
+        var count = soc.stageCounts[stage] || 0;
+        var pct = stageTotal > 0 ? (count / stageTotal) * 100 : 0;
+        setText(row.count, String(count));
+        var w = Math.round(pct) + "%";
+        if (row.fill.__w !== w) { row.fill.__w = w; row.fill.style.width = w; }
+        row.row.title = AGE_ZH[stage] + "（" + stage + "）· " + count + " 人（" + Math.round(pct) + "%）";
+      });
+    }
+    renderResidentGenBars(soc, stats);
+
+    if (births === null && deaths === null) {
+      setText(el.socTrendNote, "TownStats 未提供居民出生/死亡计数");
+      return;
+    }
+    var bNow = births === null ? 0 : births;
+    var dNow = deaths === null ? 0 : deaths;
+    var nowMs = Date.now();
+    if (!state.societyPrevStats) {
+      state.societyPrevStats = { births: bNow, deaths: dNow };
+      state.societyHistory.push({ births: 0, deaths: 0 });
+      state.societyHistoryCount += 1;
+      state.societyLastSampleAt = nowMs;
+    } else if (nowMs - state.societyLastSampleAt >= 600) {
+      var prev = state.societyPrevStats;
+      var db = bNow >= prev.births ? bNow - prev.births : 0;
+      var dd = dNow >= prev.deaths ? dNow - prev.deaths : 0;
+      state.societyPrevStats = { births: bNow, deaths: dNow };
+      state.societyLastSampleAt = nowMs;
+      state.societyHistory.push({ births: db, deaths: dd });
+      while (state.societyHistory.length > 48) state.societyHistory.shift();
+      state.societyHistoryCount += 1;
+      state.societyRecentBirths += db;
+      state.societyRecentDeaths += dd;
+    }
+    drawSocietyTrend(el.socTrendSpark, state.societyHistory, state.societyHistoryCount);
+    setText(el.socTrendNote, "最近 " + state.societyHistory.length + " 次采样（约 0.6 秒/次）：出生 +" +
+      state.societyRecentBirths + " · 死亡 +" + state.societyRecentDeaths + " · 累计 出生 " + bNow + " / 死亡 " + dNow);
   }
 
   function fmtForageValue(v) {
@@ -3926,7 +4625,11 @@
     var showPop = hasAny;
     var showPheno = ag.withGenome > 0;
     var showForage = !!(d.forage && d.forage.biomes && typeof d.forage.biomes === "object");
+    var showSociety = !!d.hasSocietyData;
     setHidden(el.evoLegacyNote, hasAny);
+    if (el.evoSocietySection) setHidden(el.evoSocietySection, !showSociety);
+    if (el.evoSocietyLegacy) setHidden(el.evoSocietyLegacy, showSociety || !hasAny);
+    if (showSociety) updateSocietySection(d);
     if (el.evoPopSection) setHidden(el.evoPopSection, !showPop);
     if (el.evoPhenoDetails) setHidden(el.evoPhenoDetails, !showPheno);
     if (el.evoForageDetails) setHidden(el.evoForageDetails, !showForage);
@@ -4085,9 +4788,24 @@
   // =====================================================================
   // Roster
   // =====================================================================
+  function syncRosterStageChips() {
+    if (!el.rosterStageChips) return;
+    var buttons = el.rosterStageChips.querySelectorAll("[data-stage]");
+    for (var i = 0; i < buttons.length; i += 1) {
+      var stage = buttons[i].getAttribute("data-stage") || "";
+      var on = stage === state.rosterStage;
+      buttons[i].classList.toggle("active", on);
+      buttons[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
   function resetRosterDom() {
     state.rosterRows = new Map();
     state.rosterBuilt = false;
+    state.rosterStage = "";
+    state.rosterLiveSeen = false;
+    syncRosterStageChips();
+    setHidden(el.rosterStageChips, true);
     el.rosterList.textContent = "";
     var ph = document.createElement("div");
     ph.className = "roster-empty";
@@ -4096,96 +4814,138 @@
     setText(el.rosterCount, "0 / 0");
   }
 
-  function rosterDirectory() {
-    if (state.content && Array.isArray(state.content.residents) && state.content.residents.length) {
+  function contentResidents() {
+    if (state.content && Array.isArray(state.content.residents)) {
       return state.content.residents.filter(function (r) { return r && r.id; });
     }
-    var d = ensureDerived();
-    if (d.residents.length) {
-      return d.residents.map(function (r) { return r.info; });
-    }
-    return null;
+    return [];
   }
 
-  function buildRosterStructure() {
-    var dir = rosterDirectory();
-    el.rosterList.textContent = "";
-    state.rosterRows = new Map();
-    if (!dir || !dir.length) {
-      var ph = document.createElement("div");
-      ph.className = "roster-empty";
-      ph.textContent = state.joined ? "等待居民数据…" : "连接后显示居民名册";
-      el.rosterList.appendChild(ph);
-      state.rosterBuilt = false;
-      return;
+  function createRosterRow(info) {
+    var rid = String(info.id);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "roster-row";
+    btn.dataset.rid = rid;
+    var dot = document.createElement("span");
+    dot.className = "role-dot";
+    dot.style.background = ROLE_COLORS[info.role] || "#94a3b8";
+    var main = document.createElement("span");
+    main.className = "roster-main";
+    var top = document.createElement("span");
+    top.className = "roster-top";
+    var name = document.createElement("span");
+    name.className = "roster-name";
+    name.textContent = info.name || rid;
+    var stage = document.createElement("span");
+    stage.className = "stage-badge mini hidden";
+    var sex = document.createElement("span");
+    sex.className = "sex-mark hidden";
+    var fam = document.createElement("span");
+    fam.className = "family-chip hidden";
+    var mood = document.createElement("span");
+    mood.className = "mood-chip mood-none";
+    mood.textContent = "—";
+    var badge = document.createElement("span");
+    badge.className = "brain-badge bt";
+    badge.textContent = "BT";
+    var ridEl = document.createElement("span");
+    ridEl.className = "rid";
+    ridEl.textContent = rid;
+    top.appendChild(name);
+    top.appendChild(stage);
+    top.appendChild(sex);
+    top.appendChild(fam);
+    top.appendChild(mood);
+    top.appendChild(badge);
+    top.appendChild(ridEl);
+    var sub = document.createElement("span");
+    sub.className = "roster-sub";
+    sub.textContent = "—";
+    main.appendChild(top);
+    main.appendChild(sub);
+    btn.appendChild(dot);
+    btn.appendChild(main);
+    return {
+      btn: btn, dot: dot, name: name, stage: stage, sex: sex, fam: fam,
+      mood: mood, badge: badge, sub: sub, info: info, sig: ""
+    };
+  }
+
+  function syncRosterRows(d) {
+    var desired = [];
+    if (d.residents.length > 0) {
+      state.rosterLiveSeen = true;
+      desired = d.residents.map(function (r) { return r.info; });
+    } else if (!state.rosterLiveSeen) {
+      desired = contentResidents();
     }
-    var sorted = dir.slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
-    var frag = document.createDocumentFragment();
+    var desiredIds = new Set();
+    desired.forEach(function (info) { desiredIds.add(String(info.id)); });
+    Array.from(state.rosterRows.keys()).forEach(function (rid) {
+      if (desiredIds.has(rid)) return;
+      var oldRow = state.rosterRows.get(rid);
+      if (oldRow && oldRow.btn && oldRow.btn.parentNode) oldRow.btn.parentNode.removeChild(oldRow.btn);
+      state.rosterRows.delete(rid);
+    });
+    var sorted = desired.slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
     sorted.forEach(function (info) {
       var rid = String(info.id);
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "roster-row";
-      btn.dataset.rid = rid;
-      var dot = document.createElement("span");
-      dot.className = "role-dot";
-      dot.style.background = ROLE_COLORS[info.role] || "#94a3b8";
-      var main = document.createElement("span");
-      main.className = "roster-main";
-      var top = document.createElement("span");
-      top.className = "roster-top";
-      var name = document.createElement("span");
-      name.className = "roster-name";
-      name.textContent = info.name || rid;
-      var mood = document.createElement("span");
-      mood.className = "mood-chip mood-none";
-      mood.textContent = "—";
-      var badge = document.createElement("span");
-      badge.className = "brain-badge bt";
-      badge.textContent = "BT";
-      var ridEl = document.createElement("span");
-      ridEl.className = "rid";
-      ridEl.textContent = rid;
-      top.appendChild(name);
-      top.appendChild(mood);
-      top.appendChild(badge);
-      top.appendChild(ridEl);
-      var sub = document.createElement("span");
-      sub.className = "roster-sub";
-      sub.textContent = "—";
-      main.appendChild(top);
-      main.appendChild(sub);
-      btn.appendChild(dot);
-      btn.appendChild(main);
-      frag.appendChild(btn);
-      state.rosterRows.set(rid, { btn: btn, dot: dot, name: name, mood: mood, badge: badge, sub: sub, info: info, sig: "" });
+      var row = state.rosterRows.get(rid);
+      if (!row) {
+        row = createRosterRow(info);
+        state.rosterRows.set(rid, row);
+        var inserted = false;
+        var kids = el.rosterList.children;
+        for (var ci = 0; ci < kids.length; ci += 1) {
+          var child = kids[ci];
+          if (child && child.classList && child.classList.contains("roster-row") &&
+              String(child.dataset.rid).localeCompare(rid) > 0) {
+            el.rosterList.insertBefore(row.btn, child);
+            inserted = true;
+            break;
+          }
+        }
+        if (!inserted) el.rosterList.appendChild(row.btn);
+      } else if (row.info !== info) {
+        row.info = info;
+      }
     });
-    el.rosterList.appendChild(frag);
-    state.rosterBuilt = true;
+    var ph = el.rosterList.querySelector(".roster-empty");
+    if (state.rosterRows.size > 0) {
+      if (ph && ph.parentNode) ph.parentNode.removeChild(ph);
+      state.rosterBuilt = true;
+    } else {
+      if (!ph) {
+        el.rosterList.textContent = "";
+        ph = document.createElement("div");
+        ph.className = "roster-empty";
+        el.rosterList.appendChild(ph);
+      }
+      setText(ph, state.joined ? (state.rosterLiveSeen ? "暂无居民" : "等待居民数据…") : "连接后显示居民名册");
+      state.rosterBuilt = false;
+    }
   }
 
   function updateRoster(force) {
-    if (!state.rosterBuilt) {
-      var dir = rosterDirectory();
-      if (dir && dir.length) {
-        buildRosterStructure();
-      } else {
-        var ph = el.rosterList.querySelector(".roster-empty");
-        if (!ph) {
-          el.rosterList.textContent = "";
-          ph = document.createElement("div");
-          ph.className = "roster-empty";
-          el.rosterList.appendChild(ph);
-        }
-        setText(ph, state.joined ? "等待居民数据…" : "连接后显示居民名册");
-        setText(el.rosterCount, "0 / 0");
-        return;
+    var d = ensureDerived();
+    syncRosterRows(d);
+    var hasLifecycleData = !!d.hasResidentLifecycle;
+    if (el.rosterStageChips) {
+      setHidden(el.rosterStageChips, !hasLifecycleData);
+      if (!hasLifecycleData && state.rosterStage) {
+        state.rosterStage = "";
+        syncRosterStageChips();
       }
     }
-    var d = ensureDerived();
+    if (state.rosterRows.size === 0) {
+      setText(el.rosterCount, "0 / 0");
+      return;
+    }
     var q = el.rosterSearch.value.trim().toLowerCase();
     var roleFilter = el.rosterRole.value;
     var moodFilter = el.rosterMood ? el.rosterMood.value : "";
+    var stageFilter = hasLifecycleData ? state.rosterStage : "";
     var total = state.rosterRows.size;
     var shown = 0;
     state.rosterRows.forEach(function (row, rid) {
@@ -4199,14 +4959,23 @@
       var brain = st ? (st.brain === "ai" ? "AI" : "BT") : "—";
       var rZh = roleZh(role);
       var name = info && info.name ? info.name : rid;
+      var lifecycle = res && res.lifecycle ? res.lifecycle : null;
+      var family = res && res.family ? res.family : null;
+      var stage = lifecycle ? semanticStage(lifecycle.lifeStage) : null;
+      var sex = lifecycle && RESIDENT_SEX_ZH[lifecycle.sex] ? lifecycle.sex : "";
+      var famInfo = family || lifecycle ? familyInfoFor(res) : { text: "", short: "", title: "" };
       var emotions = res && res.emotions ? res.emotions : null;
       var dom = emotions ? dominantEmotion(emotions) : null;
       var prefs = res && res.prefs ? res.prefs : (info && info.trait ? info : null);
       var traitText = prefs && prefs.trait ? traitZh(prefs.trait) : "";
+      var stageText = stage ? AGE_ZH[stage] : "";
+      var sexText = sex ? RESIDENT_SEX_ZH[sex] : "";
       var hay = (name + " " + rid + " " + role + " " + rZh + " " + activity + " " + goalText + " " + place + " " +
-        (dom ? EMOTION_ZH[dom.key] + " " + EMOTION_SHORT[dom.key] : "") + " " + traitText).toLowerCase();
+        (dom ? EMOTION_ZH[dom.key] + " " + EMOTION_SHORT[dom.key] : "") + " " + traitText + " " +
+        stageText + " " + (stage || "") + " " + sexText + " " + (famInfo.text || "") + " " + (family ? "家庭 " + (info && info.household !== undefined ? info.household : "") : "")).toLowerCase();
       var visible = (!q || hay.indexOf(q) >= 0) && (!roleFilter || role === roleFilter) &&
-        (!moodFilter || (moodFilter === "none" ? !dom : !!(dom && dom.key === moodFilter)));
+        (!moodFilter || (moodFilter === "none" ? !dom : !!(dom && dom.key === moodFilter))) &&
+        (!stageFilter || stage === stageFilter);
       if (row.btn.classList.contains("hidden") === visible) row.btn.classList.toggle("hidden", !visible);
       if (!visible) return;
       shown += 1;
@@ -4216,11 +4985,15 @@
         row.btn.__sc = selCls;
         row.btn.className = selCls;
       }
-      var subText = rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " · " + place : "");
+      var subText = (famInfo.text ? famInfo.text + " · " : "") + rZh + " · " + activity +
+        (goalText ? " · 目标 " + goalText : "") + (place ? " · " + place : "");
       var badgeText = brain;
       var moodKey = dom ? dom.key : "none";
       var moodText = dom ? (EMOTION_SHORT[dom.key] + dom.value) : "—";
-      var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + moodKey + "|" + moodText + "|" + traitText + "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0");
+      var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + moodKey + "|" + moodText +
+        "|" + traitText + "|" + (stage || "") + "|" + sex + "|" + famInfo.text + "|" + famInfo.short + "|" +
+        (family ? (family.spouseId || "") + ":" + (family.childrenIds ? family.childrenIds.length : 0) + ":" + (family.widowed ? "w" : "") : "-") +
+        "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0");
       if (force || row.sig !== sig) {
         row.sig = sig;
         setText(row.name, name);
@@ -4230,10 +5003,42 @@
           ? "主调情绪 " + EMOTION_ZH[dom.key] + " " + dom.value + " / 100 · 恐惧 " + emotions.fear + " · 喜悦 " + emotions.joy +
             " · 愤怒 " + emotions.anger + " · 悲伤 " + emotions.sadness + " · 厌恶 " + emotions.disgust
           : "情绪数据不可用");
+        if (stage) {
+          setHidden(row.stage, false);
+          setText(row.stage, LIFE_STAGE_SHORT[stage] || stage);
+          setClass(row.stage, "stage-badge mini stage-" + stage);
+          setTitle(row.stage, "生命阶段：" + AGE_ZH[stage] + "（" + stage + "）");
+        } else {
+          setHidden(row.stage, true);
+          setText(row.stage, "");
+        }
+        if (sex) {
+          setHidden(row.sex, false);
+          setText(row.sex, RESIDENT_SEX_GLYPH[sex]);
+          setTitle(row.sex, "性别：" + RESIDENT_SEX_ZH[sex] + "（" + sex + "）");
+          row.sex.setAttribute("aria-label", "性别 " + RESIDENT_SEX_ZH[sex]);
+        } else {
+          setHidden(row.sex, true);
+          setText(row.sex, "");
+          row.sex.removeAttribute("aria-label");
+        }
+        if (famInfo.short) {
+          setHidden(row.fam, false);
+          setText(row.fam, famInfo.short);
+          setTitle(row.fam, "家庭：" + (famInfo.title || famInfo.text));
+        } else {
+          setHidden(row.fam, true);
+          setText(row.fam, "");
+        }
+        setTitle(row.dot, rZh);
         setText(row.sub, subText);
         setText(row.badge, badgeText);
         setClass(row.badge, "brain-badge " + (brain === "AI" ? "ai" : "bt"));
-        var title = name + "（" + rid + "）· " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "") +
+        var title = name + "（" + rid + "）" +
+          (stage ? " · " + AGE_ZH[stage] + " / " + (sex ? RESIDENT_SEX_ZH[sex] : "—") : "") +
+          (info && info.household !== undefined && info.household !== null ? " · 第 " + info.household + " 户" : "") +
+          (famInfo.text ? " · " + famInfo.text : "") +
+          " · " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "") +
           (dom ? " · 情绪 主调" + EMOTION_ZH[dom.key] + dom.value : "") + (traitText ? " · 特质 " + traitText : "");
         row.btn.title = title;
         row.btn.setAttribute("aria-label", title);
@@ -4262,6 +5067,153 @@
     return String(t);
   }
 
+  function renderResidentLifecycle(res, d, info) {
+    var lc = res.lifecycle;
+    if (!lc) {
+      setHidden(el.detLifeBadges, true);
+      setHidden(el.detLifeContent, true);
+      setHidden(el.detLifeLegacy, false);
+      setHidden(el.detPregnancy, true);
+      setHidden(el.detLifeCooldown, true);
+      setText(el.detLifeNote, "");
+      setText(el.detLifeBadge, "—");
+      setText(el.detSexBadge, "—");
+      return;
+    }
+    setHidden(el.detLifeLegacy, true);
+    setHidden(el.detLifeContent, false);
+    setHidden(el.detLifeBadges, false);
+    var stage = semanticStage(lc.lifeStage);
+    var sex = lc.sex === "male" || lc.sex === "female" ? lc.sex : "";
+    if (el.detLifeBadge) {
+      setClass(el.detLifeBadge, "stage-badge " + (stage ? "stage-" + stage : "stage-unknown"));
+      setText(el.detLifeBadge, stage ? AGE_ZH[stage] : "—");
+      setTitle(el.detLifeBadge, "生命阶段 lifeStage = " + (lc.lifeStage || "—"));
+    }
+    if (el.detSexBadge) {
+      setText(el.detSexBadge, sex ? "性别 " + RESIDENT_SEX_ZH[sex] + "（" + sex + "）" : "性别 —");
+      setTitle(el.detSexBadge, "ResidentLifecycle.sex = " + (lc.sex || "—"));
+    }
+    setText(el.detLifeStage, (stage ? AGE_ZH[stage] + "（" + stage + "）" : "—") + " · " +
+      (sex ? RESIDENT_SEX_ZH[sex] + "（" + sex + "）" : "—"));
+    var ageTicks = Number(lc.ageTicks);
+    var lifeTicks = Number(lc.lifespanTicks);
+    setText(el.detLifeAge, Number.isFinite(ageTicks) ? fmtDayAmount(ageTicks) + " 天" : "—");
+    setTitle(el.detLifeAge, "ageTicks " + fmtTickCount(lc.ageTicks) + "（1 天 = 2400 tick）");
+    if (Number.isFinite(ageTicks) && Number.isFinite(lifeTicks) && lifeTicks > 0) {
+      var pct = clamp((ageTicks / lifeTicks) * 100, 0, 100);
+      var remaining = Math.max(0, lifeTicks - ageTicks);
+      setText(el.detLifeSpan, fmtDayAmount(ageTicks) + " / " + fmtDayAmount(lifeTicks) +
+        " 天 · 剩余 " + fmtDayAmount(remaining) + " 天（" + Math.round(pct) + "%）");
+      setTitle(el.detLifeSpan, "ageTicks " + fmtTickCount(lc.ageTicks) + " / lifespanTicks " + fmtTickCount(lc.lifespanTicks));
+      setText(el.detLifeProgressVal, Math.round(pct) + "%");
+      updateBar(el.detLifeProgress, pct, pct >= 80 ? "lvl-danger" : (pct >= 55 ? "lvl-warn" : ""));
+      setTitle(el.detLifeProgressVal, "年龄 / 寿命 = " + Math.round(pct) + "% · 剩余 " + fmtDayAmount(remaining) + " 天");
+    } else {
+      setText(el.detLifeSpan, "—");
+      setText(el.detLifeProgressVal, "—");
+      updateBar(el.detLifeProgress, 0, "");
+      setTitle(el.detLifeProgressVal, "");
+    }
+    setText(el.detLifeNote, "ageTicks " + fmtTickCount(lc.ageTicks) + " · lifespanTicks " + fmtTickCount(lc.lifespanTicks));
+
+    var preg = lc.pregnancy && typeof lc.pregnancy === "object" ? lc.pregnancy : null;
+    if (preg) {
+      setHidden(el.detPregnancy, false);
+      var due = Number(preg.dueTick);
+      var tickNow = Number(state.tick);
+      var rem = Number.isFinite(due) && Number.isFinite(tickNow) ? Math.max(0, due - tickNow) : null;
+      setText(el.detPregDue, "预产 " + tickDayTime(due) + (rem !== null ? " · 剩余 " + fmtDayAmount(rem) + " 天" : ""));
+      var litter = Number(preg.litterSize);
+      var litterText = Number.isFinite(litter) ? Math.round(litter) + (Math.round(litter) > 1 ? "（双胞胎）" : "（单胎）") : "—";
+      var detailParts = ["胎数 " + litterText];
+      if (Number.isFinite(Number(preg.conceivedTick))) detailParts.push("受孕 " + tickDayTime(preg.conceivedTick));
+      setText(el.detPregDetail, detailParts.join(" · "));
+      setHtml(el.detPregFather, "父亲：" + relHtml(preg.fatherId, d, preg.fatherName || ""));
+      setTitle(el.detPregFather, "fatherId " + (preg.fatherId || "—") + " · fatherEntityId " +
+        (preg.fatherEntityId === null || preg.fatherEntityId === undefined ? "—" : "#" + preg.fatherEntityId) +
+        " · dueTick " + (Number.isFinite(due) ? due : "—") + " · conceivedTick " + (Number.isFinite(Number(preg.conceivedTick)) ? preg.conceivedTick : "—"));
+    } else {
+      setHidden(el.detPregnancy, true);
+      setText(el.detPregDue, "");
+      setText(el.detPregDetail, "");
+      setHtml(el.detPregFather, "");
+    }
+    var cd = Number(lc.reproductionCooldownUntilTick);
+    if (!preg && Number.isFinite(cd) && Number.isFinite(Number(state.tick)) && cd > Number(state.tick)) {
+      setHidden(el.detLifeCooldown, false);
+      setText(el.detLifeCooldown, "繁殖冷却：剩余 " + fmtDayAmount(cd - Number(state.tick)) + " 天（至 " + tickDayTime(cd) + "）");
+    } else {
+      setHidden(el.detLifeCooldown, true);
+      setText(el.detLifeCooldown, "");
+    }
+  }
+
+  function renderResidentFamily(res, d, info) {
+    var fam = res.family;
+    if (!fam) {
+      setHidden(el.detFamilyContent, true);
+      setHidden(el.detFamilyLegacy, false);
+      setText(el.detFamilyNote, "");
+      return;
+    }
+    setHidden(el.detFamilyLegacy, true);
+    setHidden(el.detFamilyContent, false);
+    var spouseHtml = "";
+    if (fam.spouseId) {
+      spouseHtml = relHtml(fam.spouseId, d, "");
+      if (Number.isFinite(Number(fam.marriageTick))) {
+        spouseHtml += ' <span class="rel-meta">· 结婚 ' + esc(tickDayTime(fam.marriageTick)) + '</span>';
+      }
+      if (fam.widowed) spouseHtml += ' <span class="rel-meta">· 丧偶</span>';
+    } else if (fam.widowed) {
+      spouseHtml = '<span class="rel-dead">丧偶（widowed）</span>';
+    } else {
+      spouseHtml = '<span class="rel-meta">单身（未婚）</span>';
+    }
+    setHtml(el.detFamilySpouse, spouseHtml || "—");
+
+    var pids = Array.isArray(fam.parentIds) ? fam.parentIds.filter(function (x) { return x !== null && x !== undefined && x !== ""; }) : [];
+    if (!pids.length) {
+      setText(el.detFamilyParents, "创始居民（无亲本）");
+    } else {
+      var parentHtml = pids.map(function (pid, idx) {
+        var roleLabel = idx === 0 ? "母：" : (idx === 1 ? "父：" : "亲本：");
+        return '<span class="rel-meta">' + roleLabel + '</span>' + relHtml(pid, d, "");
+      }).join(' <span class="rel-sep">·</span> ');
+      setHtml(el.detFamilyParents, parentHtml);
+    }
+
+    var cids = Array.isArray(fam.childrenIds) ? fam.childrenIds.filter(function (x) { return x !== null && x !== undefined && x !== ""; }) : [];
+    if (!cids.length) {
+      setText(el.detFamilyChildren, "无子女");
+    } else {
+      setHtml(el.detFamilyChildren, '<span class="rel-meta">' + cids.length + ' 人：</span>' +
+        cids.map(function (cid) { return relHtml(cid, d, ""); }).join('、'));
+    }
+
+    var homeId = fam.homeId || (info && info.homeId) || "";
+    var homeTxt = homeId ? placeLabel(homeId) : "—";
+    if (info && info.household !== undefined && info.household !== null) homeTxt += " · 第 " + info.household + " 户";
+    setText(el.detFamilyHome, homeTxt);
+
+    if (fam.courtshipPartnerId) {
+      var courtHtml = relHtml(fam.courtshipPartnerId, d, "");
+      if (Number.isFinite(Number(fam.courtshipStartTick))) {
+        courtHtml += ' <span class="rel-meta">· 始于 ' + esc(tickDayTime(fam.courtshipStartTick)) + '</span>';
+      }
+      setHtml(el.detFamilyCourt, courtHtml);
+    } else {
+      setText(el.detFamilyCourt, "无");
+    }
+
+    var famBits = [];
+    if (res.genome && Number.isFinite(Number(res.genome.generation))) famBits.push("第 " + Number(res.genome.generation) + " 代");
+    if (cids.length > 0) famBits.push("子女 " + cids.length + " 人");
+    if (pids.length > 0) famBits.push("有亲本");
+    setText(el.detFamilyNote, famBits.join(" · "));
+  }
+
   function updateDetail(force) {
     var d = ensureDerived();
     var sel = state.selected;
@@ -4271,8 +5223,23 @@
     if (sel) {
       if (sel.kind === "resident") {
         res = d.byRid.get(sel.rid) || null;
-        if (res) kindShown = "resident";
-        else emptyMsg = "所选居民当前不在视野内，或数据尚未到达。";
+        if (res) {
+          kindShown = "resident";
+          state.selectedResidentSeen = true;
+        } else if (state.selectedResidentSeen) {
+          var missingRid = String(sel.rid);
+          var missingName = state.knownResidents.get(missingRid) || missingRid;
+          state.selected = null;
+          state.selectedResidentSeen = false;
+          state.lastAnnouncedSel = "";
+          state.hasAnnouncedSelection = false;
+          sel = null;
+          emptyMsg = "所选居民 " + missingName + "（" + missingRid + "）已故或离开，已清除选择。";
+          addLog("info", "所选居民 " + missingName + "（" + missingRid + "）已故或离开，已清除选择", { tag: "选择" });
+          announce("所选居民 " + missingName + " 已故或离开，已清除选择");
+        } else {
+          emptyMsg = "所选居民当前不在视野内，或数据尚未到达。";
+        }
       } else if (sel.kind === "animal") {
         var it = d.byEid.get(sel.eid);
         if (it && it.type === "animal") { animal = it; kindShown = "animal"; }
@@ -4293,8 +5260,9 @@
     if (kindShown === "resident") {
       var info = res.info, st = res.state, needs = res.needs, dir = res.directive, tr = res.transform;
       var brain = st && st.brain === "ai" ? "ai" : "bt";
+      var subStage = res.lifecycle ? (semanticStage(res.lifecycle.lifeStage) || semanticStage(info.ageGroup)) : semanticStage(info.ageGroup);
       setText(el.detName, info.name || info.id);
-      setText(el.detSub, info.id + " · " + roleZh(info.role) + " · " + (AGE_ZH[info.ageGroup] || info.ageGroup || "—") +
+      setText(el.detSub, info.id + " · " + roleZh(info.role) + " · " + (AGE_ZH[subStage] || info.ageGroup || "—") +
         " · 脑模式 " + (brain === "ai" ? "AI 外部大脑" : "BT 行为树"));
       setText(el.detBrainBadge, brain === "ai" ? "AI" : "BT");
       setClass(el.detBrainBadge, "brain-badge " + brain);
@@ -4314,6 +5282,9 @@
       setTitle(el.detPlace, placeText);
       setText(el.detIndoor, st && st.indoor ? "室内" : "室外");
       setClass(el.detIndoor, "state-pill " + (st && st.indoor ? "indoor" : "outdoor"));
+
+      renderResidentLifecycle(res, d, info);
+      renderResidentFamily(res, d, info);
 
       if (dir) {
         setHidden(el.detDirective, false);
@@ -4548,6 +5519,7 @@
 
   function selectResident(rid, focus) {
     state.selected = { kind: "resident", rid: rid };
+    state.selectedResidentSeen = false;
     if (focus) centerOnSelected();
     updateDetail(true);
     updateRoster(true);
@@ -4556,8 +5528,22 @@
   function clearSelection() {
     if (!state.selected) return;
     state.selected = null;
+    state.selectedResidentSeen = false;
     updateDetail(true);
     updateRoster(true);
+  }
+
+  function dismissSelectedResident(rid, name) {
+    if (!state.selected || state.selected.kind !== "resident" || state.selected.rid !== rid) return;
+    state.selected = null;
+    state.selectedResidentSeen = false;
+    state.lastAnnouncedSel = "";
+    state.hasAnnouncedSelection = false;
+    updateDetail(true);
+    updateRoster(true);
+    var label = (name || rid) + "（" + rid + "）";
+    addLog("info", "所选居民 " + label + " 已故，已清除选择", { tag: "选择" });
+    announce("所选居民 " + (name || rid) + " 已故，已清除选择");
   }
 
   function centerOnSelected() {
@@ -5740,6 +6726,30 @@
           (st ? ' · 目标 ' + esc(goalZh(st.goal)) : "") +
           (st && st.indoor ? ' · 室内' : '') + '</div>');
         lines.push('<div class="tt-row">地点：' + esc(st && st.placeId ? placeLabel(st.placeId) : "—") + '</div>');
+        if (item.lifecycle) {
+          var tlcR = item.lifecycle;
+          var tStageR = semanticStage(tlcR.lifeStage);
+          var tSexR = RESIDENT_SEX_ZH[tlcR.sex] || "—";
+          var tAgeText = Number.isFinite(Number(tlcR.ageTicks)) ? fmtDayAmount(tlcR.ageTicks) + " 天" : "—";
+          var tLifeText = Number.isFinite(Number(tlcR.lifespanTicks)) && Number(tlcR.lifespanTicks) > 0
+            ? " / 寿命 " + fmtDayAmount(tlcR.lifespanTicks) + " 天" : "";
+          lines.push('<div class="tt-row">生命史：' + esc(tStageR ? AGE_ZH[tStageR] : "—") + ' · ' + esc(tSexR) +
+            ' · 年龄 ' + esc(tAgeText) + esc(tLifeText) + '</div>');
+          if (tlcR.pregnancy && typeof tlcR.pregnancy === "object") {
+            var tpSum = pregnancySummaryText(tlcR.pregnancy, d);
+            if (tpSum) lines.push('<div class="tt-row">怀孕：' + esc(tpSum.text) + '</div>');
+          }
+        }
+        if (item.family) {
+          var tfam = item.family;
+          var tfBits = [];
+          if (tfam.spouseId) tfBits.push("配偶 " + relativeNameText(tfam.spouseId, d, ""));
+          else if (tfam.widowed) tfBits.push("丧偶");
+          if (Array.isArray(tfam.childrenIds) && tfam.childrenIds.length) tfBits.push("子女 " + tfam.childrenIds.length + " 人");
+          if (tfam.courtshipPartnerId) tfBits.push("追求 " + relativeNameText(tfam.courtshipPartnerId, d, ""));
+          if (tfam.widowed && tfam.spouseId) tfBits.push("丧偶");
+          lines.push('<div class="tt-row">家庭：' + esc(tfBits.length ? tfBits.join(" · ") : "单身") + '</div>');
+        }
         if (needs) {
           lines.push('<div class="tt-row">饥 ' + esc(needs.hunger) + ' · 渴 ' + esc(needs.thirst) + ' · 精 ' + esc(needs.energy) +
             ' · 社 ' + esc(needs.social) + ' · 洁 ' + esc(needs.hygiene) + '</div>');
@@ -6190,6 +7200,32 @@
     el.rosterSearch.addEventListener("input", function () { updateRoster(true); });
     el.rosterRole.addEventListener("change", function () { updateRoster(true); });
     el.rosterMood.addEventListener("change", function () { updateRoster(true); });
+    if (el.rosterStageChips) {
+      el.rosterStageChips.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("[data-stage]") : null;
+        if (!btn) return;
+        var stage = btn.getAttribute("data-stage") || "";
+        if (stage !== "" && !semanticStage(stage)) return;
+        state.rosterStage = stage;
+        syncRosterStageChips();
+        updateRoster(true);
+      });
+    }
+    if (el.detailResident) {
+      el.detailResident.addEventListener("click", function (e) {
+        var link = e.target && e.target.closest ? e.target.closest("[data-select-rid]") : null;
+        if (!link) return;
+        var rid = link.getAttribute("data-select-rid");
+        if (!rid) return;
+        var d = ensureDerived();
+        if (d.byRid.has(rid)) {
+          selectResident(rid, true);
+          announce("已选择亲属：" + residentNameById(rid, d));
+        } else {
+          addLog("info", "该亲属当前不在居民列表中（已故或未知）", { tag: "选择" });
+        }
+      });
+    }
 
     el.deselectBtn.addEventListener("click", clearSelection);
     var locateBtns = document.querySelectorAll(".js-locate");
