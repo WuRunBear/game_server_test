@@ -51,6 +51,7 @@ import {
   ensureEcology,
 } from "./ecology.js";
 import { spoilSlotsAt } from "./inventory.js";
+import { applyOfflineNightSurvival } from "./progression.js";
 import {
   getPlayerSpawnPoint,
   getWorldEntity,
@@ -257,6 +258,13 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
     }
   }
 
+  // Progression stays intact offline; crossed day boundaries count as survived
+  // nights for players alive when the offline span began (Dead players are
+  // still marked Dead here, before respawn handling). Silent: no events.
+  const fromDay = Math.floor(fromTick / DAY_LENGTH_TICKS) + 1;
+  const crossedNights = Math.max(0, day - fromDay);
+  applyOfflineNightSurvival(world, crossedNights, toTick);
+
   // Living players' Needs/Health are intentionally paused offline.
   respawnOfflineDeadPlayers(world, toTick);
 
@@ -265,7 +273,6 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   ensureEcology(world, worldEid);
 
   // 3. Day-based ecology + wildlife replenishment, then 4. final wolves state.
-  const fromDay = Math.floor(fromTick / DAY_LENGTH_TICKS) + 1;
   const currentHunt = world.getComponent(worldEid, HuntCycle);
   const hunt: HuntCycleComponent = {
     lastNightDay:

@@ -224,7 +224,7 @@ describe("survival trading content and trader placement", () => {
       payload: { offerId: "string" },
     });
     expect(payload.commands.trade?.description).toMatch(/[\u4e00-\u9fff]/);
-    expect(Object.keys(payload.commands)).toHaveLength(17);
+    expect(Object.keys(payload.commands)).toHaveLength(19);
     expect(Object.keys(payload.commands).sort()).toEqual(Object.keys(survivalCommands).sort());
     expect(typeof survivalCommands.trade).toBe("function");
 

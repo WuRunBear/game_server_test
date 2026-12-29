@@ -112,6 +112,36 @@ export interface TraderComponent {
   name: string;
 }
 
+export type QuestStatus = "active" | "completed";
+
+export interface QuestProgressState {
+  status: QuestStatus;
+  /** Objective id -> accumulated progress (clamped to the objective target). */
+  progress: Record<string, number>;
+  acceptedAtTick: number;
+  updatedAtTick: number;
+  completedAtTick: number | null;
+}
+
+/** Per-player quest state keyed by quest id. */
+export interface QuestLogComponent {
+  quests: Record<string, QuestProgressState>;
+}
+
+/** Per-player unlocked achievements keyed by achievement id -> unlock tick. */
+export interface AchievementsComponent {
+  unlocked: Record<string, number>;
+}
+
+/** Per-player faction standing and pledge state. */
+export interface FactionsComponent {
+  /** Faction id -> reputation score (clamped to the configured bounds). */
+  reputation: Record<string, number>;
+  pledgedFaction: string | null;
+  /** Last in-game day (1-based) a faction supply bundle was claimed; 0 = never. */
+  lastSupplyDay: number;
+}
+
 export interface HuntCycleComponent {
   lastNightDay: number;
   lastDay: number;
@@ -277,6 +307,21 @@ export const Trader = defineComponent<TraderComponent>("Trader", {
   persist: true,
 });
 
+export const QuestLog = defineComponent<QuestLogComponent>("QuestLog", {
+  replicated: true,
+  persist: true,
+});
+
+export const Achievements = defineComponent<AchievementsComponent>("Achievements", {
+  replicated: true,
+  persist: true,
+});
+
+export const Factions = defineComponent<FactionsComponent>("Factions", {
+  replicated: true,
+  persist: true,
+});
+
 /** All components registered on the world by the game definition. */
 export const ALL_COMPONENTS = [
   PlayerInfo,
@@ -303,4 +348,7 @@ export const ALL_COMPONENTS = [
   SpawnPoint,
   Portal,
   Trader,
+  QuestLog,
+  Achievements,
+  Factions,
 ] as const;

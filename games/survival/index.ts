@@ -12,11 +12,13 @@ import type {
   SessionInfo,
 } from "../../src/game/definition.js";
 import {
+  Achievements,
   ActionCooldowns,
   ALL_COMPONENTS,
   Dead,
   Ecology,
   Equipment,
+  Factions,
   Health,
   HuntCycle,
   Intent,
@@ -24,6 +26,7 @@ import {
   Needs,
   PlayerInfo,
   Portal,
+  QuestLog,
   ResourceNode,
   Season,
   Status,
@@ -80,6 +83,11 @@ import {
 import { initialEcology } from "./ecology.js";
 import { survivalSystems } from "./systems.js";
 import { advanceSurvivalOffline } from "./offline.js";
+import {
+  createInitialAchievements,
+  createInitialFactions,
+  createInitialQuestLog,
+} from "./progression.js";
 
 export * from "./components.js";
 export * from "./content.js";
@@ -90,6 +98,7 @@ export * from "./helpers.js";
 export * from "./commands.js";
 export * from "./systems.js";
 export * from "./offline.js";
+export * from "./progression.js";
 export * from "./trace.js";
 
 /** Portal proximity exclusion radius used by resource/wildlife planners. */
@@ -304,6 +313,9 @@ function spawnPlayerEntity(world: World, session: SessionInfo): number {
       [Inventory, createEmptyInventory()],
       [Equipment, { tool: null, weapon: null }],
       [Status, { cold: false, nearFire: false }],
+      [QuestLog, createInitialQuestLog()],
+      [Achievements, createInitialAchievements()],
+      [Factions, createInitialFactions()],
       [Intent, { dx: 0, dy: 0 }],
       [
         ActionCooldowns,

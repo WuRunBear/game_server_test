@@ -302,6 +302,266 @@ export function isTradeOfferId(id: string | undefined): id is string {
   return typeof id === "string" && TRADES.some((offer) => offer.id === id);
 }
 
+// ---------------------------------------------------------------------------
+// Quests (authored code-first chain)
+// ---------------------------------------------------------------------------
+
+export type QuestObjectiveKind =
+  | "gather"
+  | "drink"
+  | "eat"
+  | "craft"
+  | "place"
+  | "fish"
+  | "travel"
+  | "defeat"
+  | "survive_night"
+  | "trade"
+  | "plant";
+
+export interface QuestObjectiveDef {
+  id: string;
+  kind: QuestObjectiveKind;
+  target: number;
+  label: string;
+  /** Optional filters for the gameplay action that advances this objective. */
+  itemId?: string;
+  recipeId?: string;
+  placeKind?: string;
+  toSpace?: string;
+  enemyKinds?: readonly string[];
+}
+
+export interface QuestRewardDef {
+  items?: readonly { itemId: string; count: number }[];
+  heal?: number;
+  reputation?: { factionId: string; delta: number };
+}
+
+export interface QuestDef {
+  id: string;
+  label: string;
+  description: string;
+  prerequisites: readonly string[];
+  objectives: readonly QuestObjectiveDef[];
+  reward: QuestRewardDef;
+}
+
+export const QUESTS: readonly QuestDef[] = [
+  {
+    id: "island_welcome",
+    label: "初到荒岛",
+    description: "采集浆果与木头，并到水边补充水分。",
+    prerequisites: [],
+    objectives: [
+      { id: "berries", kind: "gather", itemId: "berry", target: 3, label: "采集浆果" },
+      { id: "wood", kind: "gather", itemId: "wood", target: 4, label: "收集木头" },
+      { id: "water", kind: "drink", target: 1, label: "饮水" },
+    ],
+    reward: {
+      items: [
+        { itemId: "berry", count: 2 },
+        { itemId: "wood", count: 2 },
+      ],
+      reputation: { factionId: "settlers", delta: 2 },
+    },
+  },
+  {
+    id: "craft_and_camp",
+    label: "工具与篝火",
+    description: "制作斧头和篝火，点燃篝火并吃点东西。",
+    prerequisites: ["island_welcome"],
+    objectives: [
+      { id: "axe", kind: "craft", recipeId: "axe", target: 1, label: "制作斧头" },
+      { id: "campfire", kind: "craft", recipeId: "campfire", target: 1, label: "制作篝火" },
+      { id: "place_campfire", kind: "place", placeKind: "campfire", target: 1, label: "放置篝火" },
+      { id: "meal", kind: "eat", target: 1, label: "进食" },
+    ],
+    reward: {
+      items: [
+        { itemId: "stone", count: 2 },
+        { itemId: "herb", count: 1 },
+      ],
+      reputation: { factionId: "settlers", delta: 3 },
+    },
+  },
+  {
+    id: "tide_and_fish",
+    label: "潮汐渔夫",
+    description: "制作鱼竿，钓鱼并在篝火旁烤鱼。",
+    prerequisites: ["craft_and_camp"],
+    objectives: [
+      { id: "rod", kind: "craft", recipeId: "fishing_rod", target: 1, label: "制作鱼竿" },
+      { id: "catch", kind: "fish", target: 1, label: "钓到鱼" },
+      { id: "cook", kind: "craft", recipeId: "cooked_fish", target: 1, label: "烤鱼" },
+    ],
+    reward: {
+      items: [
+        { itemId: "cooked_fish", count: 1 },
+        { itemId: "herb", count: 1 },
+      ],
+      reputation: { factionId: "keepers", delta: 4 },
+    },
+  },
+  {
+    id: "islet_expedition",
+    label: "副岛探险",
+    description: "穿过传送门抵达副岛，采集草药并击退野兽。",
+    prerequisites: ["island_welcome"],
+    objectives: [
+      { id: "travel", kind: "travel", toSpace: "islet", target: 1, label: "抵达副岛" },
+      { id: "herb", kind: "gather", itemId: "herb", target: 1, label: "采集草药" },
+      {
+        id: "predator",
+        kind: "defeat",
+        enemyKinds: ["boar", "wolf"],
+        target: 1,
+        label: "击败野猪或狼",
+      },
+    ],
+    reward: {
+      items: [
+        { itemId: "iron_ingot", count: 1 },
+        { itemId: "herb", count: 1 },
+      ],
+      reputation: { factionId: "keepers", delta: 3 },
+    },
+  },
+  {
+    id: "night_guardian",
+    label: "守夜人",
+    description: "制作长矛，狩猎野兽并度过一个夜晚。",
+    prerequisites: ["craft_and_camp"],
+    objectives: [
+      { id: "spear", kind: "craft", recipeId: "spear", target: 1, label: "制作长矛" },
+      {
+        id: "hunt",
+        kind: "defeat",
+        enemyKinds: ["boar", "wolf", "rabbit"],
+        target: 1,
+        label: "狩猎动物",
+      },
+      { id: "night", kind: "survive_night", target: 1, label: "度过夜晚" },
+    ],
+    reward: {
+      items: [{ itemId: "raw_meat", count: 1 }],
+      heal: 20,
+      reputation: { factionId: "settlers", delta: 4 },
+    },
+  },
+];
+
+export function getQuestDef(questId: string): QuestDef | undefined {
+  return QUESTS.find((quest) => quest.id === questId);
+}
+
+export function isQuestId(id: unknown): id is string {
+  return typeof id === "string" && QUESTS.some((quest) => quest.id === id);
+}
+
+// ---------------------------------------------------------------------------
+// Achievements (milestones unlocked automatically from gameplay)
+// ---------------------------------------------------------------------------
+
+export interface AchievementDef {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
+  { id: "first_gather", label: "初次采集", description: "首次成功采集资源或作物" },
+  { id: "first_craft", label: "初次制作", description: "首次成功制作物品" },
+  { id: "first_meal", label: "初次进食", description: "首次使用食物" },
+  { id: "first_campfire", label: "初次篝火", description: "首次放置篝火" },
+  { id: "first_plant", label: "初次耕种", description: "首次种下作物" },
+  { id: "first_fish", label: "初次垂钓", description: "首次成功钓到鱼" },
+  { id: "first_trade", label: "初次交易", description: "首次完成以物易物" },
+  { id: "first_hunt", label: "初次狩猎", description: "首次击败动物" },
+  { id: "first_night_survived", label: "度过第一夜", description: "存活到第二天" },
+  { id: "islet_traveler", label: "副岛旅人", description: "首次通过传送门抵达副岛" },
+  { id: "first_quest", label: "初次委托", description: "首次完成并交付任务" },
+  { id: "first_pledge", label: "阵营宣誓", description: "首次宣誓效忠阵营" },
+];
+
+export function getAchievementDef(achievementId: string): AchievementDef | undefined {
+  return ACHIEVEMENT_DEFS.find((achievement) => achievement.id === achievementId);
+}
+
+export function isAchievementId(id: unknown): id is string {
+  return typeof id === "string" && ACHIEVEMENT_DEFS.some((achievement) => achievement.id === id);
+}
+
+// ---------------------------------------------------------------------------
+// Factions and reputation
+// ---------------------------------------------------------------------------
+
+export interface FactionSupplyItem {
+  itemId: string;
+  count: number;
+}
+
+export interface FactionDef {
+  id: string;
+  name: string;
+  description: string;
+  /** Small daily supply bundle available to pledged members with enough standing. */
+  supply: readonly FactionSupplyItem[];
+}
+
+export const FACTIONS: readonly FactionDef[] = [
+  {
+    id: "settlers",
+    name: "岛民互助会",
+    description: "重视定居、建造与抵御野兽。",
+    supply: [
+      { itemId: "wood", count: 2 },
+      { itemId: "stone", count: 1 },
+    ],
+  },
+  {
+    id: "keepers",
+    name: "潮汐守望者",
+    description: "重视采集、耕种与自然共生。",
+    supply: [
+      { itemId: "herb", count: 1 },
+      { itemId: "berry", count: 2 },
+    ],
+  },
+];
+
+export function getFactionDef(factionId: string): FactionDef | undefined {
+  return FACTIONS.find((faction) => faction.id === factionId);
+}
+
+export function isFactionId(id: unknown): id is string {
+  return typeof id === "string" && FACTIONS.some((faction) => faction.id === id);
+}
+
+export const FACTION_REPUTATION_MIN = -100;
+export const FACTION_REPUTATION_MAX = 100;
+export const FACTION_PLEDGE_REPUTATION = 10;
+export const FACTION_SUPPLY_REPUTATION = 20;
+
+export interface FactionRepChange {
+  factionId: string;
+  delta: number;
+}
+
+/** Deterministic reputation deltas applied by survival gameplay actions. */
+export const FACTION_REPUTATION_GAINS: Readonly<Record<string, FactionRepChange>> = {
+  defeat_predator: { factionId: "settlers", delta: 6 },
+  place_structure: { factionId: "settlers", delta: 2 },
+  craft: { factionId: "settlers", delta: 1 },
+  trade: { factionId: "settlers", delta: 2 },
+  gather_berry: { factionId: "keepers", delta: 1 },
+  gather_herb: { factionId: "keepers", delta: 2 },
+  gather_crop: { factionId: "keepers", delta: 1 },
+  fish: { factionId: "keepers", delta: 2 },
+  plant: { factionId: "keepers", delta: 2 },
+  defeat_rabbit: { factionId: "keepers", delta: -2 },
+};
+
 export interface ContentCommandInfo {
   /** Short Chinese description of the command for clients/AI agents. */
   description: string;
@@ -314,6 +574,9 @@ export interface ContentPayload {
   recipes: Array<{ id: string; label: string; inputs: Record<string, number>; station?: string }>;
   commands: Record<string, ContentCommandInfo>;
   trades: TradeOffer[];
+  quests: QuestDef[];
+  achievements: AchievementDef[];
+  factions: FactionDef[];
 }
 
 /** Machine-readable catalog of every registered survival command. */
@@ -385,6 +648,20 @@ export const COMMAND_CATALOG: Readonly<Record<string, ContentCommandInfo>> = {
     description: "在商人附近按报价以物易物",
     payload: { offerId: "string" },
   },
+  quest: {
+    description: "查看、接受或交付生存任务",
+    payload: {
+      action: "string (list | status | accept | complete)",
+      questId: "string (required for accept/complete)",
+    },
+  },
+  faction: {
+    description: "查看阵营声望、宣誓效忠或领取阵营补给",
+    payload: {
+      action: "string (status | pledge | supply)",
+      factionId: "string (required for pledge)",
+    },
+  },
 };
 
 export function buildContentPayload(): ContentPayload {
@@ -411,7 +688,35 @@ export function buildContentPayload(): ContentPayload {
     give: { ...offer.give },
     get: { ...offer.get },
   }));
-  return { items, recipes, commands, trades };
+  const quests = QUESTS.map((quest) => ({
+    id: quest.id,
+    label: quest.label,
+    description: quest.description,
+    prerequisites: [...quest.prerequisites],
+    objectives: quest.objectives.map((objective) => ({
+      ...objective,
+      ...(objective.enemyKinds !== undefined
+        ? { enemyKinds: [...objective.enemyKinds] }
+        : {}),
+    })),
+    reward: {
+      ...(quest.reward.items !== undefined
+        ? { items: quest.reward.items.map((item) => ({ ...item })) }
+        : {}),
+      ...(quest.reward.heal !== undefined ? { heal: quest.reward.heal } : {}),
+      ...(quest.reward.reputation !== undefined
+        ? { reputation: { ...quest.reward.reputation } }
+        : {}),
+    },
+  }));
+  const achievements = ACHIEVEMENT_DEFS.map((achievement) => ({ ...achievement }));
+  const factions = FACTIONS.map((faction) => ({
+    id: faction.id,
+    name: faction.name,
+    description: faction.description,
+    supply: faction.supply.map((item) => ({ ...item })),
+  }));
+  return { items, recipes, commands, trades, quests, achievements, factions };
 }
 
 // ---------------------------------------------------------------------------

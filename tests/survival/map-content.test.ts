@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_COMPONENTS,
+  Achievements,
   ActionCooldowns,
   BOAR_COUNT,
   buildContentPayload,
@@ -14,6 +15,7 @@ import {
   EnemyBrain,
   Equipment,
   findSpawnTile,
+  Factions,
   generateMap,
   getTradeOffer,
   hasWaterWithin,
@@ -38,6 +40,7 @@ import {
   playerSpawnPosition,
   PlayerInfo,
   Portal,
+  QuestLog,
   RECIPES,
   RESOURCE_DEFS,
   RESOURCE_SPAWN_SPECS,
@@ -689,7 +692,7 @@ describe("survival content", () => {
     expect(Object.keys(payload.commands).sort()).toEqual(
       Object.keys(survivalCommands).sort(),
     );
-    expect(Object.keys(payload.commands)).toHaveLength(17);
+    expect(Object.keys(payload.commands)).toHaveLength(19);
     for (const [name, entry] of Object.entries(payload.commands)) {
       expect(typeof entry.description, `${name} description`).toBe("string");
       expect(entry.description.length).toBeGreaterThan(0);
@@ -769,7 +772,10 @@ describe("survival content", () => {
     expect(policy("SpawnPoint")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Portal")).toMatchObject({ replicated: true, persist: true });
     expect(policy("Trader")).toMatchObject({ replicated: true, persist: true });
-    expect(ALL_COMPONENTS).toHaveLength(24);
+    expect(policy("QuestLog")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Achievements")).toMatchObject({ replicated: true, persist: true });
+    expect(policy("Factions")).toMatchObject({ replicated: true, persist: true });
+    expect(ALL_COMPONENTS).toHaveLength(27);
     expect(survivalGame.components).toEqual([...ALL_COMPONENTS]);
     expect([
       PlayerInfo,
@@ -796,6 +802,9 @@ describe("survival content", () => {
       SpawnPoint,
       Portal,
       Trader,
+      QuestLog,
+      Achievements,
+      Factions,
     ]).toEqual([...ALL_COMPONENTS]);
   });
 });

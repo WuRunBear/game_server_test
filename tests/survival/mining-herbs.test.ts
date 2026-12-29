@@ -408,7 +408,7 @@ describe("survival mining and herb content", () => {
     // Command catalog includes the new gather/craft/use/trade commands.
     const payload = buildContentPayload();
     expect(Object.keys(COMMAND_CATALOG).sort()).toEqual(Object.keys(survivalCommands).sort());
-    expect(Object.keys(payload.commands)).toHaveLength(17);
+    expect(Object.keys(payload.commands)).toHaveLength(19);
     expect(payload.commands.gather).toBeDefined();
     expect(payload.commands.craft).toBeDefined();
     expect(payload.commands.use).toBeDefined();

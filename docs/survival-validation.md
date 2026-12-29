@@ -14,8 +14,9 @@ AI/combat, predator/prey interactions, passive wildlife (rabbits), seasonal
 population growth with per-space caps, closed-loop vegetation/herbivore ecology
 (per-space vegetation pool, grazing, birth suppression, starvation), crafting/building,
 barter trading with a trader NPC, death/respawn, corpse looting, snapshot
-save/restore, reconnect/resume and closed-form offline evolution, plus a
-machine-readable command catalog in the content event for AI agents.
+save/restore, reconnect/resume and closed-form offline evolution, code-first
+quests/achievements/factions progression, plus a machine-readable command
+catalog in the content event for AI agents.
 
 ## World & map
 
@@ -225,13 +226,18 @@ All must be included in the game's `components` list (so snapshots resolve them)
 | `Dead` | `{ respawnAtTick: number }` | `false` | `true` |
 | `ActionCooldowns` | `{ attackReadyTick: number; drinkReadyTick: number; gatherReadyTick: number; portalReadyTick: number; fishReadyTick: number }` | `false` | `false` |
 | `EnemyBrain` | `{ targetEid: number \| null; attackReadyTick: number; wanderX: number; wanderY: number; nextWanderTick: number; homeX: number; homeY: number }` | `false` | `false` |
+| `QuestLog` | `{ quests: Record<questId, { status: "active" \| "completed"; progress: Record<objectiveId, number>; acceptedAtTick: number; updatedAtTick: number; completedAtTick: number \| null }> }` | `true` | `true` |
+| `Achievements` | `{ unlocked: Record<achievementId, number> }` (achievement id → unlock tick) | `true` | `true` |
+| `Factions` | `{ reputation: Record<factionId, number>; pledgedFaction: string \| null; lastSupplyDay: number }` | `true` | `true` |
 
 Entity kinds:
 - `world` — global singleton (no transform): `WorldClock`, `Weather`, `Season`,
   `Tide`, `HuntCycle`, `Ecology`.
 - `player` — `PlayerInfo`, `Health`, `Needs`, `Inventory`, `Equipment`, `Status`,
-  `Intent`, `ActionCooldowns`, transform. Dead players also carry `Dead`; players
-  with a home bed carry `SpawnPoint`.
+  `QuestLog`, `Achievements`, `Factions`, `Intent`, `ActionCooldowns`, transform.
+  Dead players also carry `Dead`; players with a home bed carry `SpawnPoint`.
+  Progression components live on the participant-owned player entity (ownerKey =
+  participantKey), so reconnect/restore keeps them without global gameState.
 - `tree`, `stone`, `driftwood`, `berry_bush`, `iron_rock`, `herb` — resources
   (`ResourceNode` + transform).
 - `crop` — player-planted crop (`Crop` + transform; no ownerKey).
@@ -313,12 +319,14 @@ Helpers `getTradeOffer(offerId)` (returns the matching offer or `undefined`)
 and `isTradeOfferId(id)` (type guard) are exported alongside `TRADES`.
 
 Command catalog (`buildContentPayload().commands`):
-`buildContentPayload()` returns `{ items, recipes, commands, trades }` (plain
+`buildContentPayload()` returns
+`{ items, recipes, commands, trades, quests, achievements, factions }` (plain
 JSON-serializable, fresh copies per call, including fresh nested trade
-`give`/`get` objects). `commands` is keyed by every
-registered key of `survivalCommands` with the exact same set (17 commands):
-`move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`, `sethome`,
-`deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`, `trade`.
+`give`/`get` objects and fresh quest/achievement/faction copies). `commands` is
+keyed by every registered key of `survivalCommands` with the exact same set (19
+commands): `move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`,
+`sethome`, `deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`,
+`trade`, `quest`, `faction`.
 Each value is
 `{ description: string; payload?: Record<string, string> }` where
 `description` is a short Chinese description and `payload` maps each expected
@@ -344,6 +352,8 @@ commands):
 | `say` | `text: string (1-120 chars)` | 向所有玩家发送聊天消息 |
 | `refuel` | — | 为附近的篝火添加木头燃料 |
 | `loot` | — | 搜刮附近遗体中的物品 |
+| `quest` | `action: string (list \| status \| accept \| complete)`, `questId: string (required for accept/complete)` | 查看、接受或交付生存任务 |
+| `faction` | `action: string (status \| pledge \| supply)`, `factionId: string (required for pledge)` | 查看阵营声望、宣誓效忠或领取阵营补给 |
 
 Agents (including the MCP `world_content` tool, which returns the whole content
 payload) can discover every command, its purpose and payload fields directly
@@ -1085,6 +1095,147 @@ trader is not duplicated).
   cooldown). Any validation failure before step 5 is atomic: no inventory,
   trader or event side effects besides the warning notice.
 
+### Quests, achievements and factions (progression)
+
+All progression is code-first TS in `games/survival/content.ts` (definitions and
+tuning) and `games/survival/progression.ts` (runtime helpers/hooks), with state
+in three persisted, replicated player components (`QuestLog`, `Achievements`,
+`Factions`, all `replicated: true, persist: true`). Fresh players spawn with
+initial values (`{ quests: {} }`, `{ unlocked: {} }`,
+`{ reputation: { settlers: 0, keepers: 0 }, pledgedFaction: null,
+lastSupplyDay: 0 }`); snapshots keep them on the player entity, and legacy
+snapshots missing these components are normalized to defaults on access. Every
+participant is isolated by their owned player entity (ownerKey =
+participantKey), so reconnect/restore keeps progress and multi-participant
+actions never share state. All progression events are emitted to the owning
+session (`emitTo`) when online; offline/unconnected players still persist state
+changes without events. No global entities or `gameState` are added (snapshots
+stay lean; trace format unchanged).
+
+#### Quests
+
+Authored chain (`QUESTS`, `getQuestDef`, `isQuestId`):
+
+| id | label | prerequisites | objectives (target) | reward |
+|---|---|---|---|---|
+| `island_welcome` | 初到荒岛 | — | gather `berry` ×3, gather `wood` ×4, drink ×1 | `berry` ×2, `wood` ×2, `settlers` +2 |
+| `craft_and_camp` | 工具与篝火 | `island_welcome` | craft `axe` ×1, craft `campfire` ×1, place campfire ×1, eat any food ×1 | `stone` ×2, `herb` ×1, `settlers` +3 |
+| `tide_and_fish` | 潮汐渔夫 | `craft_and_camp` | craft `fishing_rod` ×1, catch fish ×1, craft `cooked_fish` ×1 | `cooked_fish` ×1, `herb` ×1, `keepers` +4 |
+| `islet_expedition` | 副岛探险 | `island_welcome` | travel to `islet` ×1, gather `herb` ×1, defeat boar or wolf ×1 | `iron_ingot` ×1, `herb` ×1, `keepers` +3 |
+| `night_guardian` | 守夜人 | `craft_and_camp` | craft `spear` ×1, defeat boar/wolf/rabbit ×1, survive night ×1 | `raw_meat` ×1, heal +20, `settlers` +4 |
+
+Objective kinds: `gather` (optional `itemId`), `drink`, `eat` (optional
+`itemId`), `craft` (optional `recipeId`), `place` (optional `placeKind`), `fish`
+(successful catches only), `travel` (optional `toSpace`), `defeat` (optional
+`enemyKinds`), `trade`, `plant`, `survive_night`. Quest progress is advanced
+only by successful authoritative gameplay actions via `recordGameplayAction`
+called from `gather`/`use` food/`craft`/`place`/`plant`/`drink`/`fish`
+success/`attack` kill/`trade` commands, `portalSystem` travel, and
+`clockSystem` day rollovers (`recordNightSurvival`). Progress increments are
+clamped to the objective target; damaged/extra actions never overshoot or
+re-emit events, and completed quests stop progressing. A day rollover means the
+previous night ended; every living player advances active `survive_night`
+objectives by 1 and unlocks `first_night_survived`.
+
+`QuestLog.quests[questId]` shape:
+`{ status: "active" | "completed", progress: Record<objectiveId, number>,
+acceptedAtTick, updatedAtTick, completedAtTick: number | null }`. Derived view
+status is `"completed"` / `"active"` when present, otherwise `"available"` when
+all prerequisites are completed or `"locked"`. Acceptance captures
+`acceptedAtTick = ctx.tick` and zeroed progress; every progress change updates
+`updatedAtTick`; turn-in sets `status: "completed"` and
+`completedAtTick = ctx.tick`.
+
+`quest { action, questId? }` (living bound player only; plain-object payload;
+`action` defaults to `"status"`; aliases `list` = `status`, `turnin` =
+`complete`; unknown actions warn `未知任务操作`):
+- `status` / `list`: emits actor `quest` event
+  `{ action: "status", entityId, quests: QuestView[] }` where each view carries
+  `id, label, description, status, prerequisites, objectives[{id, label, kind,
+  progress, target, done}], acceptedAtTick, updatedAtTick, completedAtTick,
+  reward`. Query only reads state.
+- `accept { questId }`: validates known quest, prerequisites completed, not
+  already active/completed (warnings `未知任务` / `缺少任务编号` /
+  `尚未完成前置任务` / `任务已在进行中` / `任务已完成`). Success writes active
+  state and emits actor `quest` `{ action: "accept", entityId, questId,
+  acceptedAtTick }` + info notice `接受了任务：<label>`. Re-accepting is
+  idempotent (no state/event change).
+- `complete` / `turnin { questId }`: requires active quest with every objective
+  at target (`任务未接受` / `任务已完成` / `任务目标尚未完成`). Rewards are
+  dry-run atomically on a cloned inventory with `addItem(..., ctx.tick)` (fresh
+  durability/spoil metadata); if any reward item cannot fit, nothing mutates
+  and the actor gets warn `背包已满`. On success: reward items are written,
+  optional `heal` clamps health to `1..max`, quest becomes `completed`,
+  actor `quest-complete` `{ entityId, questId, completedAtTick, reward }` is
+  emitted, reward reputation applies via `reputation`, and `first_quest`
+  unlocks. Repeat turn-in is rejected with no extra rewards/events.
+
+Progress changes emit actor `quest-progress`
+`{ entityId, questId, objectiveId, progress, target }` once per changed
+objective (crop harvest yields 2 count toward gather objectives).
+
+#### Achievements
+
+`ACHIEVEMENT_DEFS` (`getAchievementDef`, `isAchievementId`): `first_gather`
+(gather success), `first_craft` (craft success), `first_meal` (use any food),
+`first_campfire` (place campfire), `first_plant` (plant crop), `first_fish`
+(successful catch), `first_trade` (trade success), `first_hunt` (any animal
+kill), `first_night_survived` (alive at a day rollover / offline day crossing),
+`islet_traveler` (arrive on `islet`), `first_quest` (first quest turn-in),
+`first_pledge` (first faction pledge). `Achievements.unlocked[id]` stores the
+unlock tick; a second trigger is a no-op (same tick, no duplicate event).
+Unlock emits actor `achievement` `{ entityId, achievementId, unlockedAtTick }`.
+
+#### Factions and reputation
+
+`FACTIONS` (`getFactionDef`, `isFactionId`): `settlers` (`岛民互助会`, supply
+`wood ×2, stone ×1`) and `keepers` (`潮汐守望者`, supply `herb ×1, berry ×2`).
+`Factions.reputation[factionId]` starts at `0` and is clamped to
+`FACTION_REPUTATION_MIN = -100 .. FACTION_REPUTATION_MAX = 100`;
+`pledgedFaction` is one-time; `lastSupplyDay` is the last 1-based clock day a
+supply bundle was claimed. Deterministic gameplay deltas
+(`FACTION_REPUTATION_GAINS`):
+
+| reason | action | faction | delta |
+|---|---|---|---|
+| `gather_herb` | gather herb | keepers | +2 |
+| `gather_berry` | gather berry (bush) | keepers | +1 |
+| `gather_crop` | harvest planted crop | keepers | +1 |
+| `plant` | plant crop | keepers | +2 |
+| `fish` | successful catch | keepers | +2 |
+| `defeat_rabbit` | kill rabbit | keepers | -2 |
+| `craft` | craft item | settlers | +1 |
+| `place_structure` | place campfire/chest/wall/bed | settlers | +2 |
+| `trade` | barter trade | settlers | +2 |
+| `defeat_predator` | kill boar/wolf | settlers | +6 |
+| `pledge` | faction pledge | pledged faction | +10 |
+| `quest` | quest reward reputation (per quest) | per quest | +2..+4 |
+
+Every effective delta (after clamping) updates `Factions` and emits actor
+`reputation` `{ entityId, factionId, delta, value, reason }` (no event when
+already at the clamp or invalid faction).
+
+`faction { action?, factionId? }` (living bound player only; empty/undefined
+payload defaults to `status`; malformed non-plain payload ignored; unknown
+action warns `未知阵营操作`):
+- `status` / `list`: emits actor `faction` `{ action: "status", entityId,
+  pledgedFaction, reputation, day, factions: FactionView[] }` where each view
+  has `id, name, description, reputation, pledged, supplyReady, supply`.
+  `supplyReady` is true iff pledged to that faction, reputation ≥
+  `FACTION_SUPPLY_REPUTATION = 20`, and `lastSupplyDay < currentDay`.
+- `pledge { factionId }`: validates faction (`未知阵营`); one-time (`已经效忠该
+  阵营` / `已效忠其他阵营`). Success sets `pledgedFaction`, adds +10 reputation
+  (clamped), emits `reputation` then actor `faction` `{ action: "pledge",
+  entityId, factionId, pledgedFaction, reputation }`, unlocks `first_pledge`,
+  and sends info notice `已效忠<name>`.
+- `supply`: requires pledge (`尚未宣誓效忠阵营`), reputation ≥ 20 (`阵营声望不足`),
+  not yet claimed on the current clock day (`今日已领取补给`), and inventory
+  space for the whole bundle (dry-run; `背包已满` atomic failure without
+  advancing `lastSupplyDay`). Success adds bundle items with current-tick
+  metadata, sets `lastSupplyDay = currentDay`
+  (`floor(tick / 1200) + 1`), and emits actor `faction` `{ action: "supply",
+  entityId, factionId, day, items }` + info notice `领取了<name>补给`.
+
 ### Portals and multi-space travel
 
 - Component: `Portal { targetSpace: string; targetX: number; targetY: number }`,
@@ -1203,6 +1354,9 @@ trader is not duplicated).
   `chat { from: participantKey, text }` to all.
 - Move: command `move { dx, dy }` — finite numbers, clamp magnitude ≤1, set
   player's Intent component.
+- Quest / Faction: `quest { action, questId? }` and `faction { action,
+  factionId? }` — actor-scoped progression queries/actions; see Quests,
+  achievements and factions above for validation, rewards, events and atomicity.
 
 ### Offline evolution (`advanceOffline`)
 
@@ -1249,6 +1403,16 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
      players' `Needs`/`Health` are intentionally **not** decayed offline (player
      vitals pause while offline); no online combat/AI is simulated and players
      standing on portals are never teleported offline.
+   - **Progression**: `QuestLog`, `Achievements` and `Factions` are persisted
+     player components and are never reset by offline evolution. For each
+     crossed clock-day boundary (`day - fromDay > 0`), players that were alive
+     when the offline span began (not `Dead` at this point, before respawn
+     handling) advance active `survive_night` quest objectives (clamped to
+     target, `updatedAtTick = toTick`) and unlock `first_night_survived` at
+     `toTick`; other quest progress, active/complete statuses, unlock ticks,
+     reputation, pledge and `lastSupplyDay` are left intact. Offline progression
+     emits no `quest`, `quest-progress`, `quest-complete`, `achievement`,
+     `reputation` or `faction` events.
 3. **Day-based ecology and wildlife**: for each distinct clock day crossed by
    ticks `(fromTick, toTick]` (including a lagging `lastDay`/`lastBoarDay`),
    apply the same per-space daily order as online using the new day's season
@@ -1293,22 +1457,25 @@ via `setComponent`/`createEntity`/`destroyEntity` and **never emitting events**:
    gracefully (no throw).
 
 Ordering is clock/season/weather/tide → resources/crops/campfires/spoilage/
-corpses/dead respawn → day transitions/ecology+wildlife → final wolves. The hook
-uses only game modules/constants (no closure state, no wall clock, no
-`Math.random`).
+corpses/dead respawn (with offline progression night survival evaluated before
+dead respawn) → day transitions/ecology+wildlife → final wolves. The hook uses
+only game modules/constants (no closure state, no wall clock, no `Math.random`).
 
 ## Commands summary (client → server `command` name/payload)
 
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
 `place {slot,x,y}`, `plant {slot,x,y}`, `store {slot,target?}`,
 `take {slot,target?}`, `sethome {}`, `deconstruct {}`, `drink {}`, `refuel {}`,
-`loot {}`, `attack {}`, `fish {}`, `say {text}`, `trade {offerId}`.
+`loot {}`, `attack {}`, `fish {}`, `say {text}`, `trade {offerId}`,
+`quest {action?, questId?}`, `faction {action?, factionId?}`.
 
-`refuel`, `loot`, `sethome`, `deconstruct` and `fish` accept empty/undefined
-payload (extra payload fields are ignored if the payload is a plain object;
-malformed payloads are ignored). The same command set, with Chinese descriptions and
-payload field hints, is advertised machine-readably in the `content` event's
-`commands` object (see Content above).
+`refuel`, `loot`, `sethome`, `deconstruct`, `fish` and `faction` accept
+empty/undefined payload (extra payload fields are ignored if the payload is a
+plain object; malformed payloads are ignored; `quest` defaults a missing
+`action` to `"status"` when given a plain object, and `faction` defaults to
+`"status"` for empty/undefined payload). The same command set, with Chinese
+descriptions and payload field hints, is advertised machine-readably in the
+`content` event's `commands` object (see Content above).
 
 ## Events summary (delivered in `state.events`)
 
@@ -1316,7 +1483,7 @@ payload field hints, is advertised machine-readably in the `content` event's
 |---|---|---|
 | `map` | on join / portal travel, `emitTo` | `{ space: "default" \| "islet", name: "主岛" \| "副岛", width, height, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices for that map) }` (default 64×64 / islet 32×32) |
 | `travel` | all | `{ entityId, fromSpace, toSpace, x, y }` (portal teleport) |
-| `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}>, commands: Record<commandName, { description: string, payload?: Record<field, hint> }> }` |
+| `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}>, commands: Record<commandName, { description: string, payload?: Record<field, hint> }>, trades: TradeOffer[], quests: QuestDef[], achievements: AchievementDef[], factions: FactionDef[] }` |
 | `notice` | actor `emitTo` | `{ level: "info" \| "warn", message: string }` |
 | `chat` | all | `{ from: string, text: string }` |
 | `gather` | all | `{ entityId, kind, itemId, count }` |
@@ -1349,6 +1516,12 @@ payload field hints, is advertised machine-readably in the `content` event's
 | `took` | all | `{ by, entityId, itemId, count }` (chest → player) |
 | `home-set` | all | `{ entityId: playerEntityId, x, y }` |
 | `deconstructed` | all | `{ entityId, by, kind }` (`kind` ∈ wall/chest/bed/campfire) |
+| `quest` | actor `emitTo` | `{ action: "accept", entityId, questId, acceptedAtTick }` or `{ action: "status", entityId, quests: QuestView[] }` |
+| `quest-progress` | actor `emitTo` | `{ entityId, questId, objectiveId, progress, target }` |
+| `quest-complete` | actor `emitTo` | `{ entityId, questId, completedAtTick, reward: { items, heal?, reputation? } }` |
+| `achievement` | actor `emitTo` | `{ entityId, achievementId, unlockedAtTick }` |
+| `reputation` | actor `emitTo` | `{ entityId, factionId, delta, value, reason }` |
+| `faction` | actor `emitTo` | `{ action: "status", entityId, pledgedFaction, reputation, day, factions: FactionView[] }`, `{ action: "pledge", entityId, factionId, pledgedFaction, reputation }`, or `{ action: "supply", entityId, factionId, day, items }` |
 
 ## System order (fixed)
 
@@ -1363,7 +1536,10 @@ payload field hints, is advertised machine-readably in the `content` event's
    per-space daily boar replenishment/births (`boars-returned` with `space`,
    vegetation-threshold suppressed), including seasonal births up to per-space
    caps; per-occupied-space night wolf spawn (once per night, sets global
-   `lastNightDay`) / day wolf despawn across all spaces.
+   `lastNightDay`) / day wolf despawn across all spaces. On a day rollover
+   (`HuntCycle.lastDay !== day`, `day >= 2`) it also runs
+   `recordNightSurvival`: living players advance active `survive_night` quest
+   objectives and unlock `first_night_survived` (actor-scoped events).
 2. `fire` — decrement `Campfire.fuelTicks`, extinguish at 0 with `fire-out`,
    one-time fix for already-empty lit fires; ignores campfires without component.
 3. `crops` — grow not-ready `Crop` entities by the current season multiplier,
@@ -1383,7 +1559,9 @@ payload field hints, is advertised machine-readably in the `content` event's
 7. `portal` — for each non-dead player with a transform and cooldown ready,
    find the nearest same-space portal within `PORTAL_RADIUS`, teleport to its
    target space/coordinates, set `portalReadyTick = tick + 20`, emit `travel`
-   (all) and `map` (owning session) + info notice. Leaves Intent unchanged.
+   (all) and `map` (owning session) + info notice, then record a travel
+   progression action (`travel` quest objectives / `islet_traveler`).
+   Leaves Intent unchanged.
 8. `resources` — resource respawn across all spaces; corpse expiry at
    `expiresAtTick` with `corpse-expired`.
 9. `enemies` — boar/wolf target selection and chase/attack/wander in their own
@@ -1559,5 +1737,18 @@ Commands are drained by the kernel before systems run each tick.
   suppresses seasonal births while allowing floor refill, severe scarcity
   suppresses floor refill and increments `birthsSuppressed`; pure helpers
   `grazingDemand`/`stepVegetation`/`ecologyCapacity` scale-checked.
+- Quests, achievements and factions (`tests/survival/quests-achievements-factions.test.ts`):
+  content payload quests/achievements/factions/commands/fresh copies, component
+  policies and spawn defaults, legacy normalization, quest status/accept/locked
+  validation/real-gameplay progress all objective kinds/clamping/events/turn-in
+  reward items+metadata/heal/reputation/achievement/prerequisite unlock,
+  atomic full-inventory failure, repeat accept/complete idempotency, incomplete
+  turn-in rejection, actor isolation, snapshot restore + reconnect progress
+  continuation, identical-world determinism, every achievement unlock/idempotent
+  tick/actor event, faction action reputation deltas/clamping/pledge one-time/
+  status query/supply daily perk+threshold+atomic full inventory, faction
+  snapshot persistence, offline snapshot restore preserving progression while
+  advancing crossed-night progress/achievement silently, dead players skipped
+  offline.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

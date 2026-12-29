@@ -67,6 +67,7 @@ import {
   WOLF_HUNT_RADIUS,
 } from "./content.js";
 import { spoilSlotsAt } from "./inventory.js";
+import { recordGameplayAction, recordNightSurvival } from "./progression.js";
 import {
   applyDailyBoarsWithEcology,
   applyDailyEcologyForDay,
@@ -189,6 +190,9 @@ export const clockSystem: System = (ctx: GameContext): void => {
         ctx.emitAll("rabbits-returned", { day, spawned, space });
       }
     }
+    // A day rollover means the previous night ended: every living player
+    // survives it for progression (achievements/quest objectives).
+    recordNightSurvival(ctx, day);
   }
 
   if (hunt.lastBoarDay !== day) {
@@ -576,6 +580,7 @@ export const portalSystem: System = (ctx: GameContext): void => {
       const label = SPACE_NAMES[chosen.targetSpace] ?? chosen.targetSpace;
       emitNotice(ctx, session.sessionId, "info", `已穿越到${label}`);
     }
+    recordGameplayAction(ctx, eid, { type: "travel", toSpace: chosen.targetSpace });
   }
 };
 

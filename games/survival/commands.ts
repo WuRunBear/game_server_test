@@ -43,7 +43,9 @@ import {
   FIST_DAMAGE,
   GATHER_COOLDOWN_TICKS,
   GATHER_RANGE,
+  getFactionDef,
   getItem,
+  getQuestDef,
   getRecipe,
   getTradeOffer,
   INVENTORY_SLOTS,
@@ -88,6 +90,15 @@ import {
   removeItem,
   transferItemsToInventory,
 } from "./inventory.js";
+import {
+  acceptQuest,
+  claimFactionSupply,
+  completeQuest,
+  emitFactionStatus,
+  emitQuestStatus,
+  pledgeFaction,
+  recordGameplayAction,
+} from "./progression.js";
 import {
   clamp,
   hasWaterWithin,
@@ -320,6 +331,12 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
       count: CROP_BERRY_YIELD,
     });
     emitNotice(ctx, session.sessionId, "info", "收获了浆果");
+    recordGameplayAction(ctx, actor.eid, {
+      type: "gather",
+      itemId: "berry",
+      resourceKind: "crop",
+      count: CROP_BERRY_YIELD,
+    });
     return;
   }
 
@@ -369,6 +386,12 @@ export const gatherCommand: CommandHandler = (ctx, session, payload) => {
   if (requiredToolId !== null) {
     wearEquippedItem(ctx, session.sessionId, actor.eid, requiredToolId, "tool");
   }
+  recordGameplayAction(ctx, actor.eid, {
+    type: "gather",
+    itemId: def.yields,
+    resourceKind: found.kind,
+    count: 1,
+  });
 };
 
 // ---------------------------------------------------------------------------
@@ -409,6 +432,7 @@ export const useCommand: CommandHandler = (ctx, session, payload) => {
     }
     ctx.world.setComponent(actor.eid, Inventory, newInventory);
     emitNotice(ctx, session.sessionId, "info", `使用了${def.label}`);
+    recordGameplayAction(ctx, actor.eid, { type: "eat", itemId: def.id });
     return;
   }
 
@@ -489,6 +513,7 @@ export const craftCommand: CommandHandler = (ctx, session, payload) => {
   ctx.world.setComponent(actor.eid, Inventory, withOutput);
   ctx.emitAll("craft", { entityId: actor.eid, recipeId });
   emitNotice(ctx, session.sessionId, "info", `制作了${recipe.label}`);
+  recordGameplayAction(ctx, actor.eid, { type: "craft", recipeId: recipe.id });
 };
 
 // ---------------------------------------------------------------------------
@@ -547,6 +572,7 @@ export const tradeCommand: CommandHandler = (ctx, session, payload) => {
     getCount: offer.get.count,
   });
   emitNotice(ctx, session.sessionId, "info", `交易完成：${offer.label}`);
+  recordGameplayAction(ctx, actor.eid, { type: "trade", offerId: offer.id });
 };
 
 // ---------------------------------------------------------------------------
@@ -619,6 +645,11 @@ export const placeCommand: CommandHandler = (ctx, session, payload) => {
     ...(components.length > 0 ? { components } : {}),
   });
   ctx.emitAll("placed", { entityId: placedEid, itemId: slot.itemId, x, y });
+  recordGameplayAction(ctx, actor.eid, {
+    type: "place",
+    itemId: slot.itemId,
+    placeKind: def.placeKind,
+  });
 };
 
 // ---------------------------------------------------------------------------
@@ -911,6 +942,7 @@ export const plantCommand: CommandHandler = (ctx, session, payload) => {
   });
   ctx.emitAll("planted", { entityId: cropEid, by: actor.eid, x, y });
   emitNotice(ctx, session.sessionId, "info", "种下了浆果");
+  recordGameplayAction(ctx, actor.eid, { type: "plant" });
 };
 
 // ---------------------------------------------------------------------------
@@ -1028,6 +1060,7 @@ export const drinkCommand: CommandHandler = (ctx, session, payload) => {
     drinkReadyTick: ctx.tick + DRINK_COOLDOWN_TICKS,
   });
   ctx.emitAll("drink", { entityId: actor.eid, thirst });
+  recordGameplayAction(ctx, actor.eid, { type: "drink" });
 };
 
 // ---------------------------------------------------------------------------
@@ -1082,6 +1115,7 @@ export const fishCommand: CommandHandler = (ctx, session, payload) => {
       itemId: "raw_fish",
       count: 1,
     });
+    recordGameplayAction(ctx, actor.eid, { type: "fish", success: true });
   } else {
     emitNotice(ctx, session.sessionId, "info", "没有鱼儿上钩");
     ctx.emitAll("fish", { entityId: actor.eid, success: false });
@@ -1143,6 +1177,7 @@ export const attackCommand: CommandHandler = (ctx, session, payload) => {
       emitNotice(ctx, session.sessionId, "warn", "背包已满");
     }
     ctx.emitAll("defeated", { by: actor.eid, kind, x, y });
+    recordGameplayAction(ctx, actor.eid, { type: "defeat", enemyKind: kind });
   }
 };
 
@@ -1158,6 +1193,134 @@ export const sayCommand: CommandHandler = (ctx, session, payload) => {
   const cleaned = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
   if (cleaned.length === 0 || cleaned.length > CHAT_MAX_LENGTH) return;
   ctx.emitAll("chat", { from: session.participantKey, text: cleaned });
+};
+
+// ---------------------------------------------------------------------------
+// quest { action, questId? }
+// ---------------------------------------------------------------------------
+
+export const questCommand: CommandHandler = (ctx, session, payload) => {
+  const data = asObject(payload);
+  if (!data) return;
+  const rawAction = data.action ?? "status";
+  if (
+    typeof rawAction !== "string" ||
+    !["list", "status", "accept", "complete", "turnin"].includes(rawAction)
+  ) {
+    emitNotice(ctx, session.sessionId, "warn", "未知任务操作");
+    return;
+  }
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  if (rawAction === "list" || rawAction === "status") {
+    emitQuestStatus(ctx, actor.eid);
+    return;
+  }
+  const questId = data.questId;
+  if (typeof questId !== "string" || questId.length === 0) {
+    emitNotice(ctx, session.sessionId, "warn", "缺少任务编号");
+    return;
+  }
+  if (rawAction === "accept") {
+    const result = acceptQuest(ctx, actor.eid, questId);
+    if (!result.ok) {
+      const message =
+        result.reason === "unknown_quest"
+          ? "未知任务"
+          : result.reason === "locked"
+            ? "尚未完成前置任务"
+            : result.reason === "already_active"
+              ? "任务已在进行中"
+              : "任务已完成";
+      emitNotice(ctx, session.sessionId, "warn", message);
+      return;
+    }
+    const def = getQuestDef(questId);
+    emitNotice(ctx, session.sessionId, "info", `接受了任务：${def?.label ?? questId}`);
+    return;
+  }
+  const result = completeQuest(ctx, actor.eid, questId);
+  if (!result.ok) {
+    const message =
+      result.reason === "unknown_quest"
+        ? "未知任务"
+        : result.reason === "not_active"
+          ? "任务未接受"
+          : result.reason === "already_completed"
+            ? "任务已完成"
+            : result.reason === "incomplete"
+              ? "任务目标尚未完成"
+              : "背包已满";
+    emitNotice(ctx, session.sessionId, "warn", message);
+    return;
+  }
+  const def = getQuestDef(questId);
+  emitNotice(ctx, session.sessionId, "info", `完成了任务：${def?.label ?? questId}`);
+};
+
+// ---------------------------------------------------------------------------
+// faction { action?, factionId? }
+// ---------------------------------------------------------------------------
+
+export const factionCommand: CommandHandler = (ctx, session, payload) => {
+  let data: Record<string, unknown>;
+  if (payload === undefined || payload === null) {
+    data = {};
+  } else {
+    const parsed = asObject(payload);
+    if (!parsed) return;
+    data = parsed;
+  }
+  const rawAction = data.action ?? "status";
+  if (
+    typeof rawAction !== "string" ||
+    !["status", "list", "pledge", "supply"].includes(rawAction)
+  ) {
+    emitNotice(ctx, session.sessionId, "warn", "未知阵营操作");
+    return;
+  }
+  const actor = getLivingPlayer(ctx.world, session.entityId);
+  if (!actor) return;
+  if (rawAction === "status" || rawAction === "list") {
+    emitFactionStatus(ctx, actor.eid);
+    return;
+  }
+  if (rawAction === "pledge") {
+    const factionId = data.factionId;
+    if (typeof factionId !== "string" || factionId.length === 0) {
+      emitNotice(ctx, session.sessionId, "warn", "未知阵营");
+      return;
+    }
+    const result = pledgeFaction(ctx, actor.eid, factionId);
+    if (!result.ok) {
+      const message =
+        result.reason === "unknown_faction"
+          ? "未知阵营"
+          : result.reason === "already_pledged_same"
+            ? "已经效忠该阵营"
+            : "已效忠其他阵营";
+      emitNotice(ctx, session.sessionId, "warn", message);
+      return;
+    }
+    const def = getFactionDef(factionId);
+    emitNotice(ctx, session.sessionId, "info", `已效忠${def?.name ?? factionId}`);
+    return;
+  }
+  const result = claimFactionSupply(ctx, actor.eid);
+  if (!result.ok) {
+    const message =
+      result.reason === "not_pledged"
+        ? "尚未宣誓效忠阵营"
+        : result.reason === "not_enough_reputation"
+          ? "阵营声望不足"
+          : result.reason === "already_claimed"
+            ? "今日已领取补给"
+            : "背包已满";
+    emitNotice(ctx, session.sessionId, "warn", message);
+    return;
+  }
+  const def = getFactionDef(result.factionId);
+  emitNotice(ctx, session.sessionId, "info", `领取了${def?.name ?? result.factionId}补给`);
 };
 
 export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
@@ -1178,4 +1341,6 @@ export const survivalCommands: Readonly<Record<string, CommandHandler>> = {
   fish: fishCommand,
   say: sayCommand,
   trade: tradeCommand,
+  quest: questCommand,
+  faction: factionCommand,
 };

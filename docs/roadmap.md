@@ -94,8 +94,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 
 ## Phase 6 — Survival Island depth
 
-- [ ] **6.1 Quests, achievements & factions** — code-first quest chains, achievements,
-      faction/reputation hooks with events and dashboard support.
+- [x] **6.1 Quests, achievements & factions** — code-first quest chains (`quest` command,
+      5 quests), 12 achievements, 2 factions with reputation + daily supply perk; persisted
+      per participant, offline-aware, events (`quest*`, `achievement`, `reputation`, `faction`).
 - [ ] **6.2 Living ecology depth** — weather effects on vegetation, animal migration,
       disease/epidemic events with offline parity and trace metrics.
 
