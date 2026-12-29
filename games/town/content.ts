@@ -145,6 +145,66 @@ export function weatherForTick(tick: number, seed: number): WeatherKind {
 // ---------------------------------------------------------------------------
 
 export type AgeGroup = "child" | "teen" | "adult" | "elder";
+export type ResidentSex = "male" | "female";
+
+export interface TownHumanLifecycleConfig {
+  /** Base human lifespan in simulated days (genome metabolism/variation scales it). */
+  lifespanDays: number;
+  /** Ticks from conception to birth, in simulated days. */
+  gestationDays: number;
+  /** Child stage duration in simulated days (birth -> teen). */
+  childDays: number;
+  /** Teen stage duration in simulated days (teen -> adult). */
+  teenDays: number;
+  /** Deterministic courtship duration before marriage, in simulated days. */
+  courtshipDays: number;
+}
+
+export const DEFAULT_TOWN_HUMAN_LIFECYCLE: Readonly<TownHumanLifecycleConfig> = Object.freeze({
+  lifespanDays: 60,
+  gestationDays: 4,
+  childDays: 3,
+  teenDays: 6,
+  courtshipDays: 2,
+});
+
+/** Maximum residents sharing one home before new births/merges are deferred. */
+export const HUMAN_HOUSEHOLD_MAX_SIZE = 8;
+/** Probability a human conception is twins (otherwise singleton). */
+export const HUMAN_TWINS_CHANCE = 0.04;
+/** Fraction of lifespan after which a resident becomes an elder (retiree). */
+export const HUMAN_ELDER_FRACTION = 0.75;
+/** Remaining lifespan (days) guaranteed for founder elders so short runs stay stable. */
+export const HUMAN_FOUNDER_ELDER_MIN_REMAINING_DAYS = 8;
+/** Daily lifecycle processing time: 06:00 game time (after wake, before most shifts). */
+export const HUMAN_LIFECYCLE_MINUTE = 360;
+/** Days after birth before a mother can conceive again. */
+export const HUMAN_BIRTH_COOLDOWN_DAYS = 2;
+/** Base per-couple daily conception chance before nutrition/mood/genome/population scaling. */
+export const HUMAN_CONCEPTION_BASE_CHANCE = 0.28;
+
+export function homeHouseholdNumber(homeId: string): number {
+  const match = /^home-(\d+)$/.exec(homeId);
+  if (!match) return 1;
+  const value = Number(match[1]);
+  return Number.isSafeInteger(value) && value >= 1 && value <= HOME_COUNT ? value : 1;
+}
+
+export function homeIdForHousehold(household: number): string {
+  const clamped = Math.max(1, Math.min(HOME_COUNT, Math.floor(household)));
+  return `home-${String(clamped).padStart(2, "0")}`;
+}
+
+/** Number of founders assigned each role by the roster template for `count` residents. */
+export function initialResidentRoleCounts(count: number): Record<ResidentRole, number> {
+  const counts = {} as Record<ResidentRole, number>;
+  for (const role of RESIDENT_ROLES) counts[role] = 0;
+  for (let i = 0; i < count; i += 1) {
+    const role = ROLE_TEMPLATE[i % ROLE_TEMPLATE.length]!;
+    counts[role] = (counts[role] ?? 0) + 1;
+  }
+  return counts;
+}
 
 export type ResidentRole =
   | "farmer"

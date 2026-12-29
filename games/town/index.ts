@@ -17,8 +17,12 @@ import { defineGame } from "../../src/game/definition.js";
 import type { GameContext, GameDefinition, OfflineAdvanceContext, SessionInfo } from "../../src/game/definition.js";
 import {
   ALL_TOWN_COMPONENTS,
+  AnimalInfo,
+  ResidentInfo,
+  ResidentPreferences,
   TownAIStats,
   TownClock,
+  TownDemography,
   TownForage,
   TownRuntime,
   TownStats,
@@ -26,12 +30,14 @@ import {
   VisitorIntent,
 } from "./components.js";
 import {
+  DEFAULT_TOWN_HUMAN_LIFECYCLE,
   MAX_TOWN_EVENTS_PER_TICK,
   buildTownContentPayload,
   clockForTick,
   weatherForTick,
   type ContentPlace,
   type ContentResident,
+  type TownHumanLifecycleConfig,
 } from "./content.js";
 import {
   DEFAULT_DOMESTIC_COUNT,
@@ -77,6 +83,8 @@ export * from "./preferences.js";
 export * from "./emotions.js";
 export * from "./genetics.js";
 export * from "./lifecycle.js";
+export * from "./human-lifecycle.js";
+export * from "./human-system.js";
 export * from "./planner.js";
 export * from "./brains.js";
 export * from "./systems.js";
@@ -91,6 +99,8 @@ export interface TownGameOptions {
   domesticCount?: number;
   /** Per-allele mutation probability 0..1 (defaults to TOWN_MUTATION_RATE/0.05). */
   mutationRate?: number;
+  /** Human lifecycle timing overrides (default from TOWN_ENV). */
+  human?: Partial<TownHumanLifecycleConfig>;
 }
 
 export interface ResolvedTownGameOptions {
@@ -99,6 +109,7 @@ export interface ResolvedTownGameOptions {
   wildlifeCount: number;
   domesticCount: number;
   mutationRate: number;
+  human: TownHumanLifecycleConfig;
 }
 
 function validateCount(name: string, value: number, min: number, max: number): number {
@@ -141,7 +152,46 @@ export function resolveTownGameOptions(options: TownGameOptions = {}): ResolvedT
       MAX_DOMESTIC_COUNT,
     ),
     mutationRate: validateMutationRate(options.mutationRate ?? TOWN_ENV.mutationRate),
+    human: {
+      lifespanDays: validateHumanDays(
+        "lifespanDays",
+        options.human?.lifespanDays ?? TOWN_ENV.humanLifespanDays,
+        10,
+        200,
+      ),
+      gestationDays: validateHumanDays(
+        "gestationDays",
+        options.human?.gestationDays ?? TOWN_ENV.gestationDays,
+        1,
+        30,
+      ),
+      childDays: validateHumanDays(
+        "childDays",
+        options.human?.childDays ?? TOWN_ENV.humanChildDays,
+        1,
+        30,
+      ),
+      teenDays: validateHumanDays(
+        "teenDays",
+        options.human?.teenDays ?? TOWN_ENV.humanTeenDays,
+        1,
+        30,
+      ),
+      courtshipDays: validateHumanDays(
+        "courtshipDays",
+        options.human?.courtshipDays ?? TOWN_ENV.humanCourtshipDays,
+        0,
+        30,
+      ),
+    },
   };
+}
+
+function validateHumanDays(name: string, value: number, min: number, max: number): number {
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`Invalid town human.${name}: ${String(value)} (expected ${min}..${max})`);
+  }
+  return value;
 }
 
 /**
@@ -160,6 +210,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
       domestic: resolved.domesticCount,
     },
     resolved.mutationRate,
+    resolved.human,
   );
   const residentPlans: ResidentPlan[] = planResidents(sim, resolved.residentCount);
   const animalPlans: AnimalPlan[] = planAnimals(sim, residentPlans);
@@ -210,6 +261,13 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           [TownForage, createInitialForage(sim.map)],
           [TownStats, { ...initialStats }],
           [
+            TownDemography,
+            {
+              nextResidentNumber: residentPlans.length + 1,
+              lastLifecycleDay: 1,
+            },
+          ],
+          [
             TownAIStats,
             {
               enabled: false,
@@ -241,13 +299,48 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
 
     onJoin(ctx: GameContext, session: SessionInfo): void {
       ctx.emitTo(session.sessionId, "map", buildTownMapPayload(sim.map));
+      // Content reflects the current living roster (births/deaths are dynamic),
+      // falling back to the planned founders if components are still missing.
+      const liveResidents: ContentResident[] = [];
+      for (const eid of ctx.world.query(ResidentInfo)) {
+        const info = ctx.world.getComponent(eid, ResidentInfo);
+        const prefs = ctx.world.getComponent(eid, ResidentPreferences);
+        if (!info || !prefs) continue;
+        liveResidents.push({
+          id: info.id,
+          name: info.name,
+          role: info.role,
+          ageGroup: info.ageGroup,
+          homeId: info.homeId,
+          workplaceId: info.workplaceId,
+          household: info.household,
+          favoriteSocialPlace: prefs.favoriteSocialPlace,
+          favoriteLeisurePlace: prefs.favoriteLeisurePlace,
+          favoriteMealVenue: prefs.favoriteMealVenue,
+          favoriteWeather: prefs.favoriteWeather,
+          trait: prefs.trait,
+          friends: [...prefs.friends],
+          emotionalSensitivity: prefs.emotionalSensitivity,
+        });
+      }
+      let liveWildlife = 0;
+      let liveDomestic = 0;
+      for (const eid of ctx.world.query(AnimalInfo)) {
+        const animal = ctx.world.getComponent(eid, AnimalInfo);
+        if (!animal) continue;
+        if (animal.wild) liveWildlife += 1;
+        else liveDomestic += 1;
+      }
       ctx.emitTo(
         session.sessionId,
         "content",
-        buildTownContentPayload(contentPlaces, contentResidents, {
-          wildlife: sim.counts.wildlife,
-          domestic: sim.counts.domestic,
-        }),
+        buildTownContentPayload(
+          contentPlaces,
+          liveResidents.length > 0 || contentResidents.length === 0
+            ? liveResidents
+            : contentResidents,
+          { wildlife: liveWildlife, domestic: liveDomestic },
+        ),
       );
       if (session.entityId !== null) return;
       const eid = spawnVisitor(
@@ -291,6 +384,7 @@ export const TOWN_DEFAULTS = {
   wildlifeCount: DEFAULT_WILDLIFE_COUNT,
   domesticCount: DEFAULT_DOMESTIC_COUNT,
   mutationRate: TOWN_MUTATION_RATE,
+  human: DEFAULT_TOWN_HUMAN_LIFECYCLE,
 } as const;
 
 /** Default area-of-interest radius for town (covers the whole 128x128 map from any point; max distance < 180). */

@@ -248,6 +248,81 @@ export function expectedMutationFraction(mutationRate: number): number {
   return clamp(mutationRate, 0, 1);
 }
 
+export interface ResidentInheritanceParams {
+  seed: number;
+  motherGenome: ResidentGenomeComponent;
+  motherId: number;
+  fatherGenome: ResidentGenomeComponent;
+  fatherId: number | null;
+  birthTick: number;
+  /** Index of this newborn within the pregnancy (0..litterSize-1). */
+  offspringIndex: number;
+  mutationRate: number;
+}
+
+/** Mendelian recombination + per-allele mutation for one newborn resident. */
+export function inheritResidentGenome(
+  params: ResidentInheritanceParams,
+): ResidentGenomeComponent {
+  const {
+    seed,
+    motherGenome,
+    motherId,
+    fatherGenome,
+    fatherId,
+    birthTick,
+    offspringIndex,
+    mutationRate,
+  } = params;
+  const fatherCode = fatherId ?? 0;
+  const loci = {} as ResidentGenomeLoci;
+  for (let i = 0; i < RESIDENT_GENE_LOCI.length; i += 1) {
+    const locus = RESIDENT_GENE_LOCI[i]!;
+    const motherPair = motherGenome.loci[locus];
+    const fatherPair = fatherGenome.loci[locus];
+    const motherChoice = hash32(seed, birthTick, motherId, fatherCode, offspringIndex, i, 0) % 2;
+    const fatherChoice = hash32(seed, birthTick, motherId, fatherCode, offspringIndex, i, 1) % 2;
+    const inheritedMother = motherPair[motherChoice]!;
+    const inheritedFather = fatherPair[fatherChoice]!;
+    const motherMutated = mutateAllele(
+      inheritedMother,
+      mutationRate,
+      hash32(seed, birthTick, motherId, fatherCode, locus.length, offspringIndex, i, 10),
+      hash32(seed, birthTick, motherId, fatherCode, offspringIndex, i, 11),
+    );
+    const fatherMutated = mutateAllele(
+      inheritedFather,
+      mutationRate,
+      hash32(seed, birthTick, motherId, fatherCode, locus.length, offspringIndex, i, 20),
+      hash32(seed, birthTick, motherId, fatherCode, offspringIndex, i, 21),
+    );
+    loci[locus] = [motherMutated, fatherMutated];
+  }
+  return {
+    generation: Math.max(motherGenome.generation, fatherGenome.generation) + 1,
+    lineageId: motherGenome.lineageId,
+    parentIds: [motherId, fatherId],
+    birthTick,
+    loci,
+  };
+}
+
+/** Deep-copy a resident genome (used when storing paternal material in a pregnancy). */
+export function cloneResidentGenome(genome: ResidentGenomeComponent): ResidentGenomeComponent {
+  const loci = {} as ResidentGenomeLoci;
+  for (const locus of RESIDENT_GENE_LOCI) {
+    const pair = genome.loci[locus];
+    loci[locus] = [pair[0], pair[1]];
+  }
+  return {
+    generation: genome.generation,
+    lineageId: genome.lineageId,
+    parentIds: [genome.parentIds[0], genome.parentIds[1]],
+    birthTick: genome.birthTick,
+    loci,
+  };
+}
+
 /** Deep-copy a diploid loci record (used when storing paternal material in a pregnancy). */
 export function cloneAnimalLoci(loci: AnimalGenomeLoci): AnimalGenomeLoci {
   const out = {} as AnimalGenomeLoci;

@@ -17,8 +17,10 @@ import {
   AnimalState,
   Emotions,
   ResidentDirective,
+  ResidentFamily,
   ResidentGenome,
   ResidentInfo,
+  ResidentLifecycle,
   ResidentMotion,
   ResidentNeeds,
   ResidentPreferences,
@@ -37,8 +39,10 @@ import {
   type AnimalPreferencesComponent,
   type AnimalStateComponent,
   type EmotionsComponent,
+  type ResidentFamilyComponent,
   type ResidentGenomeComponent,
   type ResidentInfoComponent,
+  type ResidentLifecycleComponent,
   type ResidentMotionComponent,
   type ResidentNeedsComponent,
   type ResidentPreferencesComponent,
@@ -53,6 +57,7 @@ import { expressAnimalGenome, founderAnimalGenome, founderResidentGenome } from 
 import { founderAnimalLifecycle } from "./lifecycle.js";
 import {
   ACTIVITY_CODES,
+  DEFAULT_TOWN_HUMAN_LIFECYCLE,
   DOMESTIC_SPECIES,
   INITIAL_NEEDS,
   MAX_TOWN_EVENTS_PER_TICK,
@@ -64,6 +69,7 @@ import {
   type AnimalBehavior,
   type AnimalSpecies,
   type GoalCode,
+  type TownHumanLifecycleConfig,
 } from "./content.js";
 import {
   TILE_WALKABLE,
@@ -101,6 +107,12 @@ export interface TownSim {
   mutationRate: number;
   /** Hard safety ceiling for natural population growth (2x initial counts, min 20). */
   animalCap: number;
+  /** Human lifecycle timing configuration resolved from env/game options. */
+  human: TownHumanLifecycleConfig;
+  /** Soft resident population target (initial founder count). */
+  residentPopulationTarget: number;
+  /** Hard resident population cap used to suppress births when reached. */
+  residentPopulationCap: number;
 }
 
 export function createTownSim(
@@ -108,6 +120,7 @@ export function createTownSim(
   map: TownMap,
   counts: TownCounts,
   mutationRate: number = DEFAULT_TOWN_MUTATION_RATE,
+  human: TownHumanLifecycleConfig = DEFAULT_TOWN_HUMAN_LIFECYCLE,
 ): TownSim {
   const places = new Map<string, PlaceDef>();
   for (const place of map.places) places.set(place.id, place);
@@ -122,6 +135,15 @@ export function createTownSim(
     baseDomesticCounts: allocateSpeciesCounts(counts.domestic, DOMESTIC_SPECIES),
     mutationRate: Math.max(0, Math.min(1, mutationRate)),
     animalCap: totalInitial <= 0 ? 0 : Math.max(20, Math.round(totalInitial * 1.35)),
+    human: {
+      lifespanDays: human.lifespanDays,
+      gestationDays: human.gestationDays,
+      childDays: human.childDays,
+      teenDays: human.teenDays,
+      courtshipDays: human.courtshipDays,
+    },
+    residentPopulationTarget: counts.residents,
+    residentPopulationCap: Math.max(20, counts.residents, Math.round(counts.residents * 1.35)),
   };
 }
 
@@ -200,6 +222,11 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     starvationDeaths: 0,
     oldAgeDeaths: 0,
     maxGeneration: 0,
+    residentBirths: 0,
+    residentDeaths: 0,
+    residentOldAgeDeaths: 0,
+    marriages: 0,
+    residentMaxGeneration: 0,
   };
 }
 
@@ -225,7 +252,12 @@ export function updateTownStats(
     next.naturalDeaths !== current.naturalDeaths ||
     next.starvationDeaths !== current.starvationDeaths ||
     next.oldAgeDeaths !== current.oldAgeDeaths ||
-    next.maxGeneration !== current.maxGeneration
+    next.maxGeneration !== current.maxGeneration ||
+    next.residentBirths !== current.residentBirths ||
+    next.residentDeaths !== current.residentDeaths ||
+    next.residentOldAgeDeaths !== current.residentOldAgeDeaths ||
+    next.marriages !== current.marriages ||
+    next.residentMaxGeneration !== current.residentMaxGeneration
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;
@@ -578,6 +610,8 @@ export interface ResidentPlan {
   info: ResidentInfoComponent;
   preferences: ResidentPreferencesComponent;
   genome: ResidentGenomeComponent;
+  lifecycle: ResidentLifecycleComponent;
+  family: ResidentFamilyComponent;
   homeTile: number;
 }
 
@@ -589,6 +623,8 @@ export function spawnResident(world: World, sim: TownSim, plan: ResidentPlan): E
       [ResidentInfo, plan.info],
       [ResidentPreferences, plan.preferences],
       [ResidentGenome, plan.genome],
+      [ResidentLifecycle, plan.lifecycle],
+      [ResidentFamily, plan.family],
       [ResidentNeeds, { ...INITIAL_NEEDS }],
       [Emotions, initialResidentEmotions(sim.seed, plan.info, plan.preferences, plan.genome)],
       [

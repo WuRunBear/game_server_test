@@ -24,6 +24,7 @@ import type {
   GoalCode,
   MealVenue,
   ResidentRole,
+  ResidentSex,
   ResidentTrait,
   TownPhase,
   WeatherKind,
@@ -185,13 +186,68 @@ export interface AnimalLifecycleComponent {
   lastFedDay: number;
 }
 
-/** Persisted, replicated heritable temperament genome for residents (future human generations). */
+/** Persisted, replicated heritable temperament genome for residents. */
 export interface ResidentGenomeComponent {
   generation: number;
   lineageId: string;
   parentIds: [number | null, number | null];
   birthTick: number;
   loci: ResidentGenomeLoci;
+}
+
+/** Saved paternal material for a human pregnancy (survives father death/restore). */
+export interface HumanPregnancyComponent {
+  dueTick: number;
+  conceivedTick: number;
+  /** Father's resident id (stable family key). */
+  fatherId: string;
+  /** Father's entity id at conception (written into the child's genome parentIds). */
+  fatherEntityId: number | null;
+  /** Father's full name at conception (used for the child's surname). */
+  fatherName: string;
+  /** Deep-cloned paternal genome (generation/lineage/loci) saved at conception. */
+  fatherGenome: ResidentGenomeComponent;
+  /** 1 for singleton, 2 for rare twins. */
+  litterSize: number;
+}
+
+/** Persisted, replicated human lifecycle state (aging, stage, lifespan, pregnancy). */
+export interface ResidentLifecycleComponent {
+  sex: ResidentSex;
+  /** Accumulated age in ticks (advanced by TOWN_TICKS_PER_DAY at daily lifecycle). */
+  ageTicks: number;
+  /** Derived age stage; synchronized when aging/stage thresholds are processed. */
+  lifeStage: AgeGroup;
+  /** Individual lifespan in ticks derived from genome/metabolism/config. */
+  lifespanTicks: number;
+  /** Active pregnancy (females only) or null. */
+  pregnancy: HumanPregnancyComponent | null;
+  /** Tick before which this resident cannot conceive again. */
+  reproductionCooldownUntilTick: number;
+}
+
+/** Persisted, replicated resident family/household links (resident ids, not entity ids). */
+export interface ResidentFamilyComponent {
+  spouseId: string | null;
+  marriageTick: number | null;
+  /** True after a spouse dies until/unless the resident remarries. */
+  widowed: boolean;
+  /** Active courtship partner resident id (null when single/not courting). */
+  courtshipPartnerId: string | null;
+  /** Tick courtship began (for deterministic courtship duration). */
+  courtshipStartTick: number | null;
+  parentIds: string[];
+  childrenIds: string[];
+  /** Current home building id (kept in sync with ResidentInfo.homeId). */
+  homeId: string;
+}
+
+/** Persisted, replicated global demography bookkeeping (world singleton). */
+export interface TownDemographyComponent {
+  /** Next resident number for births (`rNN`); rstarts at residentCount + 1. */
+  nextResidentNumber: number;
+  /** Last day whose daily lifecycle processing completed (0 = never). */
+  lastLifecycleDay: number;
 }
 
 export interface ForagePoolComponent {
@@ -257,8 +313,18 @@ export interface TownStatsComponent {
   naturalDeaths: number;
   starvationDeaths: number;
   oldAgeDeaths: number;
-  /** Highest generation currently/past born (founders = 0). */
+  /** Highest animal generation currently/past born (founders = 0). */
   maxGeneration: number;
+  /** Humans born since world creation. */
+  residentBirths: number;
+  /** Human deaths since world creation (all causes; currently old age). */
+  residentDeaths: number;
+  /** Human old-age deaths. */
+  residentOldAgeDeaths: number;
+  /** Human marriages performed. */
+  marriages: number;
+  /** Highest human generation currently/past born (founders = 0). */
+  residentMaxGeneration: number;
 }
 
 export interface TownAIStatsComponent {
@@ -379,6 +445,21 @@ export const TownStats = defineComponent<TownStatsComponent>("TownStats", {
   persist: true,
 });
 
+export const ResidentLifecycle = defineComponent<ResidentLifecycleComponent>(
+  "ResidentLifecycle",
+  { replicated: true, persist: true },
+);
+
+export const ResidentFamily = defineComponent<ResidentFamilyComponent>("ResidentFamily", {
+  replicated: true,
+  persist: true,
+});
+
+export const TownDemography = defineComponent<TownDemographyComponent>("TownDemography", {
+  replicated: true,
+  persist: true,
+});
+
 export const TownAIStats = defineComponent<TownAIStatsComponent>("TownAIStats", {
   replicated: true,
   persist: false,
@@ -406,6 +487,9 @@ export const ALL_TOWN_COMPONENTS = [
   AnimalLifecycle,
   AnimalMotion,
   ResidentGenome,
+  ResidentLifecycle,
+  ResidentFamily,
+  TownDemography,
   TownForage,
   Emotions,
   TownClock,

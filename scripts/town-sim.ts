@@ -44,11 +44,15 @@ import {
   MAX_RESIDENT_COUNT,
   MAX_WILDLIFE_COUNT,
   RESIDENT_GENE_LOCI,
+  RESIDENT_ROLES,
   ResidentDirective,
+  ResidentFamily,
   ResidentGenome,
   ResidentInfo,
+  ResidentLifecycle,
   ResidentNeeds,
   ResidentState,
+  TownDemography,
   TOWN_TICKS_PER_DAY,
   TownAIStats,
   TownClock,
@@ -64,11 +68,16 @@ import {
   expressAnimalGenome,
   expressResidentGenome,
   generateTownMap,
+  homeHouseholdNumber,
+  initialResidentRoleCounts,
   isWeekendDay,
   isWalkableTile,
+  isWorkerRole,
   weekdayForDay,
   weatherForTick,
+  WORKER_ROLES,
   type ActivityCode,
+  type AgeGroup,
   type AnimalAgeClass,
   type AnimalGeneLocus,
   type AnimalGenomeComponent,
@@ -78,8 +87,11 @@ import {
   type EmotionsComponent,
   type ForageBiome,
   type GoalCode,
+  type ResidentFamilyComponent,
   type ResidentGeneLocus,
+  type ResidentLifecycleComponent,
   type ResidentRole,
+  type ResidentSex,
   type TownForageComponent,
   type TownAIStatsComponent,
   type TownClockComponent,
@@ -106,7 +118,19 @@ const OBSERVER_PARTICIPANT_KEY = "town-sim-observer";
 const OBSERVER_CONNECTION_ID = "town-sim-observer-conn";
 const NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"] as const;
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const BASE_TOWN_EVENT_KINDS = ["work", "meal", "social", "shelter", "hunt", "birth", "death"] as const;
+const BASE_TOWN_EVENT_KINDS = [
+  "work",
+  "meal",
+  "social",
+  "shelter",
+  "hunt",
+  "birth",
+  "death",
+  "resident-born",
+  "resident-died",
+  "marriage",
+  "resident-aged",
+] as const;
 
 type NeedKey = (typeof NEED_KEYS)[number];
 type EmotionAverages = Record<EmotionKey, number>;
@@ -181,6 +205,12 @@ export interface TownResidentSample {
   id: string;
   name: string;
   role: ResidentRole;
+  ageGroup: AgeGroup;
+  sex: ResidentSex;
+  ageDays: number;
+  generation: number;
+  spouseId: string | null;
+  childrenCount: number;
   activity: ActivityCode;
   goal: GoalCode;
   brain: BrainMode;
@@ -190,6 +220,25 @@ export interface TownResidentSample {
   emotions: TownEmotionsAverages;
   x: number;
   y: number;
+}
+
+export interface TownResidentLifecycleSummary {
+  population: number;
+  ageGroups: Record<AgeGroup, number>;
+  sex: { male: number; female: number };
+  generations: {
+    min: number;
+    max: number;
+    mean: number;
+    maxGeneration: number;
+    counts: Record<string, number>;
+  };
+  households: number;
+  couples: number;
+  pregnancies: number;
+  occupations: Record<string, number>;
+  targetOccupations: Record<string, number>;
+  missingWorkerRoles: string[];
 }
 
 export interface TownAnimalAgeClasses {
@@ -271,8 +320,12 @@ export interface TownInvariantReport {
   unwalkableAnimals: number;
   /** Individual need values that are not integers in 0..100. */
   invalidNeeds: number;
-  /** Observations where the resident count differed from the configured count. */
+  /** Observations where the live resident count differed from TownStats.residents. */
   residentCountMismatch: number;
+  /** Observations where live residents exceeded the hard population cap. */
+  residentCountOverCap: number;
+  /** Residents with missing/invalid lifecycle or family components. */
+  invalidResidentLifecycles: number;
   /** Species observations where the live count exceeded its hard population cap. */
   speciesOverBase: number;
   /** Observations where total live animals exceeded the hard global population cap. */
@@ -321,6 +374,8 @@ export interface TownDayMetrics {
   forage: TownForageSummary;
   /** End-of-day resident genome temperament averages. */
   residentTemperament: TownResidentTemperamentSummary;
+  /** End-of-day human lifecycle/demography summary. */
+  residentLifecycle: TownResidentLifecycleSummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -374,6 +429,8 @@ export interface TownSimSummary {
   };
   forage: TownForageSummary;
   residentTemperament: TownResidentTemperamentSummary;
+  /** End-of-run human lifecycle/demography summary. */
+  residentLifecycle: TownResidentLifecycleSummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -383,6 +440,8 @@ export interface TownSimSummary {
   activitiesSeen: ActivityCode[];
   events: TownEventCounts;
   totalEvents: number;
+  /** Final world TownStats (includes animal + human cumulative counters). */
+  stats: TownStatsComponent;
   invariants: TownInvariantReport;
   observer: TownSimObserverInfo;
   daysMetrics: TownDayMetrics[];
@@ -438,6 +497,7 @@ export interface TownTraceSample {
   stats: TownStatsComponent;
   forage: TownForageSummary;
   residentTemperamentAvg: Record<ResidentGeneLocus, number>;
+  residentLifecycle: TownResidentLifecycleSummary;
   msPerTick: number;
   residents: TownResidentSample[];
 }
@@ -712,6 +772,23 @@ function cloneTemperamentSummary(
   };
 }
 
+function cloneResidentLifecycle(
+  summary: TownResidentLifecycleSummary,
+): TownResidentLifecycleSummary {
+  return {
+    population: summary.population,
+    ageGroups: { ...summary.ageGroups },
+    sex: { ...summary.sex },
+    generations: { ...summary.generations, counts: { ...summary.generations.counts } },
+    households: summary.households,
+    couples: summary.couples,
+    pregnancies: summary.pregnancies,
+    occupations: { ...summary.occupations },
+    targetOccupations: { ...summary.targetOccupations },
+    missingWorkerRoles: [...summary.missingWorkerRoles],
+  };
+}
+
 function emptyTemperamentSummary(): TownResidentTemperamentSummary {
   const avg = {} as Record<ResidentGeneLocus, number>;
   const min = {} as Record<ResidentGeneLocus, number>;
@@ -785,6 +862,41 @@ function isValidLifecycleComponent(life: AnimalLifecycleComponent | undefined): 
   return true;
 }
 
+function isValidResidentLifecycle(
+  lifecycle: ResidentLifecycleComponent | undefined,
+  family: ResidentFamilyComponent | undefined,
+): boolean {
+  if (lifecycle === undefined || family === undefined) return false;
+  if (lifecycle.sex !== "male" && lifecycle.sex !== "female") return false;
+  if (!Number.isInteger(lifecycle.ageTicks) || lifecycle.ageTicks < 0) return false;
+  if (!Number.isInteger(lifecycle.lifespanTicks) || lifecycle.lifespanTicks <= 0) return false;
+  if (!["child", "teen", "adult", "elder"].includes(lifecycle.lifeStage)) return false;
+  if (!Number.isInteger(lifecycle.reproductionCooldownUntilTick) || lifecycle.reproductionCooldownUntilTick < 0) return false;
+  if (lifecycle.pregnancy !== null) {
+    const p = lifecycle.pregnancy;
+    if (!Number.isInteger(p.dueTick) || !Number.isInteger(p.conceivedTick)) return false;
+    if (typeof p.fatherId !== "string" || p.fatherId.length === 0) return false;
+    if (typeof p.fatherName !== "string" || p.fatherName.length === 0) return false;
+    if (!Number.isInteger(p.litterSize) || p.litterSize < 1 || p.litterSize > 2) return false;
+    if (p.fatherGenome === undefined || p.fatherGenome === null) return false;
+    for (const locus of RESIDENT_GENE_LOCI) {
+      const pair = p.fatherGenome.loci?.[locus];
+      if (!Array.isArray(pair) || pair.length !== 2) return false;
+      for (const allele of pair) {
+        if (!Number.isInteger(allele) || allele < 0 || allele > 1000) return false;
+      }
+    }
+  }
+  if (family.spouseId !== null && typeof family.spouseId !== "string") return false;
+  if (family.marriageTick !== null && (!Number.isInteger(family.marriageTick) || family.marriageTick < 0)) return false;
+  if (typeof family.widowed !== "boolean") return false;
+  if (family.courtshipPartnerId !== null && typeof family.courtshipPartnerId !== "string") return false;
+  if (family.courtshipStartTick !== null && (!Number.isInteger(family.courtshipStartTick) || family.courtshipStartTick < 0)) return false;
+  if (!Array.isArray(family.parentIds) || !Array.isArray(family.childrenIds)) return false;
+  if (typeof family.homeId !== "string" || family.homeId.length === 0) return false;
+  return true;
+}
+
 function needsStatsFrom(
   sums: TownNeedsAverages,
   count: number,
@@ -824,7 +936,8 @@ function emotionsStatsFrom(
 // ---------------------------------------------------------------------------
 
 interface SimExpectations {
-  residents: number;
+  initialResidents: number;
+  residentCap: number;
   wildlife: number;
   domestic: number;
   baseSpecies: Record<string, number>;
@@ -845,6 +958,8 @@ interface InvariantCounters {
   invalidGenomes: number;
   invalidLifecycles: number;
   invalidForage: number;
+  residentCountOverCap: number;
+  invalidResidentLifecycles: number;
 }
 
 interface Observation {
@@ -865,6 +980,7 @@ interface Observation {
   animals: TownAnimalCounts;
   forage: TownForageSummary;
   residentTemperament: TownResidentTemperamentSummary;
+  residentLifecycle: TownResidentLifecycleSummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -886,6 +1002,11 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       starvationDeaths: 0,
       oldAgeDeaths: 0,
       maxGeneration: 0,
+      residentBirths: 0,
+      residentDeaths: 0,
+      residentOldAgeDeaths: 0,
+      marriages: 0,
+      residentMaxGeneration: 0,
     }
   );
 }
@@ -957,6 +1078,19 @@ function observeWorld(
   let emotionMin: TownEmotionsAverages | null = null;
   let emotionMax: TownEmotionsAverages | null = null;
   const residents: TownResidentSample[] = [];
+  const residentLifecycleAcc = {
+    ageGroups: { child: 0, teen: 0, adult: 0, elder: 0 } as Record<AgeGroup, number>,
+    sex: { male: 0, female: 0 },
+    households: new Set<string>(),
+    marriedResidents: 0,
+    pregnancies: 0,
+    occupations: Object.fromEntries(RESIDENT_ROLES.map((role) => [role, 0])) as Record<string, number>,
+    genMin: Infinity,
+    genMax: -Infinity,
+    genSum: 0,
+    genCount: 0,
+    genCounts: {} as Record<string, number>,
+  };
 
   const residentTempAcc = {
     sum: {} as Record<ResidentGeneLocus, number>,
@@ -971,16 +1105,34 @@ function observeWorld(
   }
 
   const residentEids = world.query(ResidentInfo);
-  if (residentEids.length !== expected.residents) {
+  if (residentEids.length !== stats.residents) {
     invariants.residentCountMismatch += 1;
+  }
+  if (residentEids.length > expected.residentCap) {
+    invariants.residentCountOverCap += 1;
   }
   for (const eid of residentEids) {
     const info = world.getComponent(eid, ResidentInfo);
     const state = world.getComponent(eid, ResidentState);
     const needs = world.getComponent(eid, ResidentNeeds);
     const transform = world.getTransform(eid);
+    const lifecycle = world.getComponent(eid, ResidentLifecycle);
+    const family = world.getComponent(eid, ResidentFamily);
     checkSpatialPosition(map, transform, invariants, "residents");
     if (info === undefined || state === undefined || needs === undefined) continue;
+    if (!isValidResidentLifecycle(lifecycle, family)) {
+      invariants.invalidResidentLifecycles += 1;
+    }
+    residentLifecycleAcc.ageGroups[info.ageGroup] = (residentLifecycleAcc.ageGroups[info.ageGroup] ?? 0) + 1;
+    if (lifecycle !== undefined) {
+      residentLifecycleAcc.sex[lifecycle.sex] += 1;
+      if (lifecycle.pregnancy !== null) residentLifecycleAcc.pregnancies += 1;
+    }
+    if (family !== undefined && family.spouseId !== null) {
+      residentLifecycleAcc.marriedResidents += 1;
+    }
+    residentLifecycleAcc.households.add(info.homeId);
+    residentLifecycleAcc.occupations[info.role] = (residentLifecycleAcc.occupations[info.role] ?? 0) + 1;
 
     for (const key of NEED_KEYS) {
       const value = needs[key];
@@ -1032,7 +1184,15 @@ function observeWorld(
       }
     }
     const residentGenome = world.getComponent(eid, ResidentGenome);
+    let residentGeneration = 0;
     if (residentGenome !== undefined) {
+      residentGeneration = residentGenome.generation;
+      residentLifecycleAcc.genCount += 1;
+      residentLifecycleAcc.genSum += residentGenome.generation;
+      if (residentGenome.generation < residentLifecycleAcc.genMin) residentLifecycleAcc.genMin = residentGenome.generation;
+      if (residentGenome.generation > residentLifecycleAcc.genMax) residentLifecycleAcc.genMax = residentGenome.generation;
+      const genKey = String(residentGenome.generation);
+      residentLifecycleAcc.genCounts[genKey] = (residentLifecycleAcc.genCounts[genKey] ?? 0) + 1;
       const temperament = expressResidentGenome(residentGenome);
       residentTempAcc.count += 1;
       for (const locus of RESIDENT_GENE_LOCI) {
@@ -1049,6 +1209,12 @@ function observeWorld(
       id: info.id,
       name: info.name,
       role: info.role,
+      ageGroup: info.ageGroup,
+      sex: lifecycle?.sex ?? "female",
+      ageDays: lifecycle !== undefined ? Math.floor(lifecycle.ageTicks / TOWN_TICKS_PER_DAY) : 0,
+      generation: residentGeneration,
+      spouseId: family?.spouseId ?? null,
+      childrenCount: family?.childrenIds.length ?? 0,
       activity: state.activity,
       goal: state.goal,
       brain: state.brain,
@@ -1218,6 +1384,34 @@ function observeWorld(
     counts[kind] = (counts[kind] ?? 0) + 1;
   }
 
+  const workerTargets = initialResidentRoleCounts(expected.initialResidents);
+  const targetOccupations: Record<string, number> = {};
+  for (const role of Object.keys(workerTargets)) targetOccupations[role] = workerTargets[role as ResidentRole] ?? 0;
+  const missingWorkerRoles = WORKER_ROLES.filter(
+    (role) => (workerTargets[role] ?? 0) > 0 && (residentLifecycleAcc.occupations[role] ?? 0) === 0,
+  );
+  const residentLifecycle: TownResidentLifecycleSummary = {
+    population: residentEids.length,
+    ageGroups: { ...residentLifecycleAcc.ageGroups },
+    sex: { ...residentLifecycleAcc.sex },
+    generations: {
+      min: residentLifecycleAcc.genCount > 0 ? residentLifecycleAcc.genMin : 0,
+      max: residentLifecycleAcc.genCount > 0 ? residentLifecycleAcc.genMax : 0,
+      mean:
+        residentLifecycleAcc.genCount > 0
+          ? roundTo(residentLifecycleAcc.genSum / residentLifecycleAcc.genCount, 3)
+          : 0,
+      maxGeneration: stats.residentMaxGeneration,
+      counts: sortRecord(residentLifecycleAcc.genCounts),
+    },
+    households: residentLifecycleAcc.households.size,
+    couples: Math.floor(residentLifecycleAcc.marriedResidents / 2),
+    pregnancies: residentLifecycleAcc.pregnancies,
+    occupations: { ...residentLifecycleAcc.occupations },
+    targetOccupations,
+    missingWorkerRoles,
+  };
+
   return {
     tick,
     clock: { ...clock },
@@ -1257,6 +1451,7 @@ function observeWorld(
     },
     forage: forageSummary,
     residentTemperament,
+    residentLifecycle,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -1304,6 +1499,7 @@ function buildTownTraceSample(
     stats: { ...obs.stats },
     forage: cloneForageSummary(obs.forage),
     residentTemperamentAvg: { ...obs.residentTemperament.avg },
+    residentLifecycle: cloneResidentLifecycle(obs.residentLifecycle),
     msPerTick: roundTo(msPerTick, 3),
     residents: obs.residents.map((row) => ({ ...row, needs: { ...row.needs } })),
   };
@@ -1505,6 +1701,7 @@ function finalizeDayMetrics(
     },
     forage: cloneForageSummary(endObs.forage),
     residentTemperament: cloneTemperamentSummary(endObs.residentTemperament),
+    residentLifecycle: cloneResidentLifecycle(endObs.residentLifecycle),
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -1615,7 +1812,8 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
   }
   const totalInitial = wildlife + domestic;
   const expected: SimExpectations = {
-    residents,
+    initialResidents: residents,
+    residentCap: Math.max(20, residents, Math.round(residents * 1.35)),
     wildlife,
     domestic,
     baseSpecies,
@@ -1635,6 +1833,8 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     invalidGenomes: 0,
     invalidLifecycles: 0,
     invalidForage: 0,
+    residentCountOverCap: 0,
+    invalidResidentLifecycles: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -1826,6 +2026,8 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.unwalkableAnimals === 0 &&
         invariants.invalidNeeds === 0 &&
         invariants.residentCountMismatch === 0 &&
+        invariants.residentCountOverCap === 0 &&
+        invariants.invalidResidentLifecycles === 0 &&
         invariants.speciesOverBase === 0 &&
         invariants.animalCountOverBase === 0 &&
         invariants.invalidGenomes === 0 &&
@@ -1852,12 +2054,14 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       animalsMinMax: minMax,
       forage: cloneForageSummary(finalObservation.forage),
       residentTemperament: cloneTemperamentSummary(finalObservation.residentTemperament),
+      residentLifecycle: cloneResidentLifecycle(finalObservation.residentLifecycle),
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
       activitiesSeen,
       events: sortRecord(eventCounts),
       totalEvents,
+      stats: { ...finalObservation.stats },
       invariants: invariantReport,
       observer: { ...joinInfo },
       daysMetrics: dayMetrics,
@@ -1894,9 +2098,14 @@ export function formatDayLine(metrics: TownDayMetrics): string {
       .join(",") || "none";
   const weather = metrics.weatherSequence.join(">");
   const weekday = WEEKDAY_NAMES[metrics.weekday] ?? "?";
+  const rl = metrics.residentLifecycle;
   return (
     `Day ${String(metrics.day).padStart(2)} ${weekday}${metrics.weekend ? "*" : " "}` +
     ` weather=${weather} residents=${metrics.residents}` +
+    ` life[child=${rl.ageGroups.child},teen=${rl.ageGroups.teen},adult=${rl.ageGroups.adult},elder=${rl.ageGroups.elder}]` +
+    ` gen=${rl.generations.min}..${rl.generations.max}(mean=${rl.generations.mean})` +
+    ` hh=${rl.households} couples=${rl.couples} preg=${rl.pregnancies}` +
+    ` rb=${metrics.stats.residentBirths} rd=${metrics.stats.residentDeaths} marriages=${metrics.stats.marriages}` +
     ` activities[${activities}] needs(end avg)[${needs}]` +
     ` emotions(obs avg)[${EMOTION_KEYS.map((key) => `${key}=${metrics.observedEmotions.avg[key]}`).join(",")}]` +
     ` brains[bt=${metrics.brainCounts.bt},ai=${metrics.brainCounts.ai}]` +
@@ -1933,6 +2142,25 @@ export function formatSummary(summary: TownSimSummary): string {
   );
   lines.push(
     `animal ages: juvenile=${summary.animals.ageClasses.juvenile} adult=${summary.animals.ageClasses.adult} elder=${summary.animals.ageClasses.elder}`,
+  );
+  const rl = summary.residentLifecycle;
+  lines.push(
+    `residents lifecycle: population=${rl.population} ageGroups[child=${rl.ageGroups.child},teen=${rl.ageGroups.teen},adult=${rl.ageGroups.adult},elder=${rl.ageGroups.elder}]` +
+      ` sex[male=${rl.sex.male},female=${rl.sex.female}] households=${rl.households} couples=${rl.couples} pregnancies=${rl.pregnancies}`,
+  );
+  lines.push(
+    `resident generations: min=${rl.generations.min} max=${rl.generations.max} mean=${rl.generations.mean}` +
+      ` maxGeneration=${rl.generations.maxGeneration} histogram[${Object.entries(rl.generations.counts)
+        .map(([gen, count]) => `${gen}:${count}`)
+        .join(",")}]`,
+  );
+  lines.push(
+    `resident occupations: missingWorkerRoles=${rl.missingWorkerRoles.length > 0 ? rl.missingWorkerRoles.join(",") : "none"}`,
+  );
+  lines.push(
+    `resident stats: births=${summary.stats.residentBirths} deaths=${summary.stats.residentDeaths}` +
+      ` oldAgeDeaths=${summary.stats.residentOldAgeDeaths} marriages=${summary.stats.marriages}` +
+      ` maxGeneration=${summary.stats.residentMaxGeneration}`,
   );
   lines.push(
     `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
@@ -1983,6 +2211,8 @@ export function formatSummary(summary: TownSimSummary): string {
       ` outOfBounds=${inv.outOfBounds} unwalkableResidents=${inv.unwalkableResidents}` +
       ` unwalkableAnimals=${inv.unwalkableAnimals} invalidNeeds=${inv.invalidNeeds}` +
       ` residentCountMismatch=${inv.residentCountMismatch}` +
+      ` residentCountOverCap=${inv.residentCountOverCap}` +
+      ` invalidResidentLifecycles=${inv.invalidResidentLifecycles}` +
       ` speciesOverBase=${inv.speciesOverBase} animalCountOverBase=${inv.animalCountOverBase}` +
       ` invalidGenomes=${inv.invalidGenomes} invalidLifecycles=${inv.invalidLifecycles}` +
       ` invalidForage=${inv.invalidForage}`,

@@ -28,6 +28,7 @@ import {
 } from "./preferences.js";
 import { founderAnimalGenome, founderResidentGenome } from "./genetics.js";
 import { founderAnimalLifecycle } from "./lifecycle.js";
+import { founderResidentFamily, founderResidentLifecycle } from "./human-lifecycle.js";
 
 function planAnimalParts(species: AnimalSpecies, index: number, seed: number) {
   const genome = founderAnimalGenome(seed, species, index);
@@ -103,7 +104,9 @@ export function planResidents(sim: TownSim, count: number): ResidentPlan[] {
     const info = infos[i]!;
     const genome = founderResidentGenome(sim.seed, i, info);
     const preferences = buildResidentPreferences(sim.seed, i, info, rosterRefs, genome);
-    plans.push({ info, preferences, genome, homeTile: homeTiles[i]! });
+    const lifecycle = founderResidentLifecycle(sim.seed, i, info, genome, sim.human);
+    const family = founderResidentFamily(info);
+    plans.push({ info, preferences, genome, lifecycle, family, homeTile: homeTiles[i]! });
   }
   return plans;
 }

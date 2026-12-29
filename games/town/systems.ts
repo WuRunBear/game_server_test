@@ -177,6 +177,7 @@ import {
   updateAnimalEmotions,
   updateResidentEmotions,
 } from "./emotions.js";
+import { createHumanLifecycleSystem } from "./human-system.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -1890,6 +1891,7 @@ export function createTownSystems(sim: TownSim): readonly System[] {
   return [
     createClockSystem(sim),
     createEcologySystem(sim),
+    createHumanLifecycleSystem(sim),
     createResidentSystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),

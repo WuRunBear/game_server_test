@@ -36,9 +36,12 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       by cause, forage; 30-day run shows selection shift + controlled selection test; snapshot
       mid-pregnancy; determinism; ~1.4–1.7 ms/tick default. AI client sends Go endpoint headers
       and `TOWN_AI_REASONING_EFFORT`.
-- [ ] **1.6 Human lifecycle** — resident aging, courtship/marriage, pregnancy/birth (inherited
-      temperament + names), household/home/job inheritance, death and replacement; keeps
-      town stable over long runs and honest with fixed-roster defaults.
+- [x] **1.6 Human lifecycle** — deterministic sex/age founders, aging child→teen→adult→elder,
+      courtship/marriage, pregnancy with persisted father genome, named newborn `rNN` residents
+      with inherited temperament + mutation, old-age death with family/home cleanup and
+      home/job succession; 5d stays 50, 30d 66 pop (22 births/6 deaths), 60d 45 pop (41/46
+      births/deaths, gen 0–2), all worker roles staffed, invariants clean. Doc:
+      `docs/town-human-lifecycle.md` (to merge into `docs/town.md`).
 - [ ] **1.7 Memory, learning & relationships** — persistent individual memories, skill growth,
       dynamic friendship/family/conflict edges that evolve from encounters and affect choices.
 - [x] **1.8 Evolution observability** — dashboard animal detail (generation, genome/phenotypes,

@@ -23,7 +23,9 @@ import type { World } from "../../src/core/world.js";
 import {
   Emotions,
   ResidentDirective,
+  ResidentFamily,
   ResidentInfo,
+  ResidentLifecycle,
   ResidentGenome,
   ResidentMotion,
   ResidentNeeds,
@@ -37,7 +39,12 @@ import {
   type TownAIStatsComponent,
 } from "./components.js";
 import { expressResidentGenome } from "./genetics.js";
-import { AI_ACTIONS, clockForTick, type AiAction } from "./content.js";
+import {
+  AI_ACTIONS,
+  TOWN_TICKS_PER_DAY,
+  clockForTick,
+  type AiAction,
+} from "./content.js";
 import { TOWN_PLACE_IDS, TOWN_PLACE_ID_LIST } from "./map.js";
 import { getWorldEntity, patchResidentState } from "./helpers.js";
 import { dominantEmotion } from "./emotions.js";
@@ -453,7 +460,8 @@ export const TOWN_AI_SYSTEM_PROMPT = [
   "- eat/drink/sleep/work: use target place id or null for the sensible default (home/workplace/nearest food).",
   "- socialize: target may be a resident id/name or a place id, or null to mingle at a social place.",
   "- wander/shelter/wait: target optional (valid place id or null).",
-  "Use the resident's preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends), heritable temperament (fearfulness, sociability, diligence, curiosity, metabolism; 0..1) and current emotions (fear, joy, anger, sadness, disgust; dominant) as guidance:",
+  "Use the resident's life stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds, pregnant), preferences (favoriteSocialPlace, favoriteLeisurePlace, favoriteMealVenue, favoriteWeather, trait, friends), heritable temperament (fearfulness, sociability, diligence, curiosity, metabolism; 0..1) and current emotions (fear, joy, anger, sadness, disgust; dominant) as guidance:",
+  "  children/teens attend school and play; adults work, court/marry and raise families; elders are retired and enjoy leisure/social time; pregnant residents should stay near home/comfort and avoid hardship.",
   "  fearful -> seek safety/home/indoor comfort; angry -> avoid crowds/conflict and choose quiet places;",
   "  sad -> seek friends or favorite comfort places; joyful -> socialize/leisure/favorite places; disgusted -> wash or leave dirty/crowded spots.",
   "Respect the resident's basic needs, schedule, health and bad weather; prefer realistic daily life.",
@@ -478,6 +486,16 @@ export interface TownAIObservation {
     indoor: boolean;
     homeId: string;
     workplaceId: string | null;
+    /** Human lifecycle summary (additive; derived from ResidentLifecycle/ResidentFamily). */
+    sex: string;
+    lifeStage: string;
+    ageDays: number;
+    spouseId: string | null;
+    spouseName: string | null;
+    childrenCount: number;
+    parentIds: string[];
+    pregnant: boolean;
+    pregnancyDueDay: number | null;
     needs: {
       hunger: number;
       thirst: number;
@@ -530,6 +548,8 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   const prefs = world.getComponent(eid, ResidentPreferences);
   const emo = world.getComponent(eid, Emotions);
   const genome = world.getComponent(eid, ResidentGenome);
+  const lifecycle = world.getComponent(eid, ResidentLifecycle);
+  const family = world.getComponent(eid, ResidentFamily);
   const transform = world.getTransform(eid);
   if (!info || !state || !needs || !prefs || !emo || !transform) return null;
   const worldEid = getWorldEntity(world);
@@ -553,6 +573,18 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   }
   nearby.sort((a, b) => a.dist - b.dist || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
+  let spouseName: string | null = null;
+  if (family?.spouseId) {
+    for (const otherEid of world.query(ResidentInfo)) {
+      const other = world.getComponent(otherEid, ResidentInfo);
+      if (other && other.id === family.spouseId) {
+        spouseName = other.name;
+        break;
+      }
+    }
+  }
+  const pregnancy = lifecycle?.pregnancy ?? null;
+
   return {
     tick: world.tick,
     day: clock.day,
@@ -571,6 +603,18 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
       indoor: state.indoor,
       homeId: info.homeId,
       workplaceId: info.workplaceId,
+      sex: lifecycle?.sex ?? "female",
+      lifeStage: lifecycle?.lifeStage ?? info.ageGroup,
+      ageDays: lifecycle !== undefined ? Math.floor(lifecycle.ageTicks / TOWN_TICKS_PER_DAY) : 0,
+      spouseId: family?.spouseId ?? null,
+      spouseName,
+      childrenCount: family?.childrenIds.length ?? 0,
+      parentIds: family ? [...family.parentIds] : [],
+      pregnant: pregnancy !== null,
+      pregnancyDueDay:
+        pregnancy !== null
+          ? Math.floor(pregnancy.dueTick / TOWN_TICKS_PER_DAY) + 1
+          : null,
       needs: {
         hunger: needs.hunger,
         thirst: needs.thirst,
@@ -917,7 +961,26 @@ export class TownAIService {
    * Called by the interval timer; tests with autoSchedule=false call it manually.
    */
   poll(): void {
-    if (!this.active || this.assignedEids.length === 0) return;
+    if (!this.active) return;
+    // Prune assigned residents that died/disappeared so dead entities are never
+    // polled and stats stay accurate; in-flight requests finish safely.
+    let pruned = false;
+    for (let i = this.assignedEids.length - 1; i >= 0; i -= 1) {
+      const assignedEid = this.assignedEids[i]!;
+      if (
+        !this.world.hasEntity(assignedEid) ||
+        !this.world.getComponent(assignedEid, ResidentInfo)
+      ) {
+        this.assignedEids.splice(i, 1);
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      this.syncStatsComponent();
+      if (this.assignedEids.length === 0) return;
+      if (this.cursor >= this.assignedEids.length) this.cursor = 0;
+    }
+    if (this.assignedEids.length === 0) return;
     const total = this.assignedEids.length;
     let scanned = 0;
     while (this.inFlight.size < this.config.maxConcurrency && scanned < total) {

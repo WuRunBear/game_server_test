@@ -258,6 +258,24 @@ describe("town-sim headless simulation lab", () => {
 
     // 1 world + 10 residents + live animals + 1 observer visitor.
     expect(summary.residents).toBe(10);
+    expect(summary.residentLifecycle.population).toBe(10);
+    expect(
+      summary.residentLifecycle.ageGroups.child +
+        summary.residentLifecycle.ageGroups.teen +
+        summary.residentLifecycle.ageGroups.adult +
+        summary.residentLifecycle.ageGroups.elder,
+    ).toBe(10);
+    expect(summary.residentLifecycle.sex.male + summary.residentLifecycle.sex.female).toBe(10);
+    expect(summary.residentLifecycle.households).toBeGreaterThan(0);
+    expect(summary.residentLifecycle.couples).toBe(0);
+    expect(summary.residentLifecycle.pregnancies).toBe(0);
+    expect(summary.residentLifecycle.generations.max).toBe(0);
+    expect(summary.residentLifecycle.missingWorkerRoles).toEqual([]);
+    expect(summary.residentLifecycle.occupations.farmer).toBeGreaterThan(0);
+    expect(summary.stats.residentBirths).toBe(0);
+    expect(summary.stats.residentDeaths).toBe(0);
+    expect(summary.stats.marriages).toBe(0);
+    expect(summary.stats.residentMaxGeneration).toBe(0);
     expect(summary.animals.total).toBe(summary.animals.wildlife + summary.animals.domestic);
     // Natural births can grow the population up to the hard safety cap (1.35x initial).
     const animalCap = Math.max(20, Math.round((10 + 8) * 1.35));
@@ -368,6 +386,13 @@ describe("town-sim headless simulation lab", () => {
     expect(day.stats.births).toBeGreaterThanOrEqual(0);
     expect(day.stats.naturalDeaths).toBeGreaterThanOrEqual(0);
     expect(day.stats.starvationDeaths + day.stats.oldAgeDeaths).toBeLessThanOrEqual(day.stats.naturalDeaths);
+    expect(day.stats.residentBirths).toBe(0);
+    expect(day.stats.residentDeaths).toBe(0);
+    expect(day.stats.marriages).toBe(0);
+    expect(day.stats.residentMaxGeneration).toBe(0);
+    expect(day.residentLifecycle.population).toBe(10);
+    expect(day.residentLifecycle.households).toBeGreaterThan(0);
+    expect(day.residentLifecycle.occupations.farmer).toBeGreaterThan(0);
     expect(day.forage.totalCapacity).toBeGreaterThan(0);
     expect(day.residentTemperament.avg.fearfulness).toBeGreaterThanOrEqual(0);
     expect(day.animals.generations.counts).toBeDefined();
@@ -407,6 +432,9 @@ describe("town-sim headless simulation lab", () => {
     expect(summary.invariants.invalidGenomes).toBe(0);
     expect(summary.invariants.invalidLifecycles).toBe(0);
     expect(summary.invariants.invalidForage).toBe(0);
+    expect(summary.invariants.residentCountMismatch).toBe(0);
+    expect(summary.invariants.residentCountOverCap).toBe(0);
+    expect(summary.invariants.invalidResidentLifecycles).toBe(0);
     expect(summary.activitiesSeen).toEqual(
       expect.arrayContaining(["sleeping", "eating", "working", "commuting", "socializing"]),
     );
@@ -479,6 +507,8 @@ describe("town-sim headless simulation lab", () => {
       expect(sample.msPerTick).toBeGreaterThanOrEqual(0);
       expect(sample.forage.totalBiomass).toBeGreaterThanOrEqual(0);
       expect(sample.residentTemperamentAvg.fearfulness).toBeGreaterThanOrEqual(0);
+      expect(sample.residentLifecycle.population).toBe(10);
+      expect(sample.residentLifecycle.ageGroups.child + sample.residentLifecycle.ageGroups.teen + sample.residentLifecycle.ageGroups.adult + sample.residentLifecycle.ageGroups.elder).toBe(10);
       expect(sample.animalCounts.ageClasses.juvenile + sample.animalCounts.ageClasses.adult + sample.animalCounts.ageClasses.elder).toBe(
         sample.animalCounts.total,
       );
@@ -488,6 +518,12 @@ describe("town-sim headless simulation lab", () => {
         expect(typeof resident.id).toBe("string");
         expect(typeof resident.name).toBe("string");
         expect(typeof resident.role).toBe("string");
+        expect(["child", "teen", "adult", "elder"]).toContain(resident.ageGroup);
+        expect(["male", "female"]).toContain(resident.sex);
+        expect(resident.ageDays).toBeGreaterThanOrEqual(0);
+        expect(resident.generation).toBeGreaterThanOrEqual(0);
+        expect(resident.spouseId === null || typeof resident.spouseId === "string").toBe(true);
+        expect(resident.childrenCount).toBeGreaterThanOrEqual(0);
         expect(["bt", "ai"]).toContain(resident.brain);
         expect(resident.needs.hunger).toBeGreaterThanOrEqual(0);
         expect(resident.needs.hunger).toBeLessThanOrEqual(100);
@@ -543,6 +579,12 @@ describe("town-sim headless simulation lab", () => {
     expect(formatDayLine(day)).toContain("emotions(obs avg)");
     expect(formatDayLine(day)).toContain("ages[");
     expect(formatDayLine(day)).toContain("forage=");
+    expect(formatDayLine(day)).toContain("life[child=");
+    expect(formatDayLine(day)).toContain("hh=");
+    expect(summaryText).toContain("residents lifecycle:");
+    expect(summaryText).toContain("resident generations:");
+    expect(summaryText).toContain("resident occupations:");
+    expect(summaryText).toContain("resident stats:");
   }, 20000);
 
   it("writes a final sample when sampleEvery does not divide the day and supports zero animals", () => {

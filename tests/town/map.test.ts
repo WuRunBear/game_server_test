@@ -463,6 +463,11 @@ describe("town environment configuration", () => {
       wildlifeCount: 100,
       domesticCount: 60,
       mutationRate: 0.05,
+      humanLifespanDays: 60,
+      gestationDays: 4,
+      humanChildDays: 3,
+      humanTeenDays: 6,
+      humanCourtshipDays: 2,
     });
     expect(
       parseTownGameEnv({
@@ -471,8 +476,24 @@ describe("town environment configuration", () => {
         TOWN_WILDLIFE_COUNT: "0",
         TOWN_DOMESTIC_COUNT: "0",
         TOWN_MUTATION_RATE: "0.25",
+        TOWN_HUMAN_LIFESPAN_DAYS: "45",
+        TOWN_GESTATION_DAYS: "5",
+        TOWN_HUMAN_CHILD_DAYS: "2",
+        TOWN_HUMAN_TEEN_DAYS: "4",
+        TOWN_HUMAN_COURTSHIP_DAYS: "1",
       }),
-    ).toEqual({ seed: 42, residentCount: 12, wildlifeCount: 0, domesticCount: 0, mutationRate: 0.25 });
+    ).toEqual({
+      seed: 42,
+      residentCount: 12,
+      wildlifeCount: 0,
+      domesticCount: 0,
+      mutationRate: 0.25,
+      humanLifespanDays: 45,
+      gestationDays: 5,
+      humanChildDays: 2,
+      humanTeenDays: 4,
+      humanCourtshipDays: 1,
+    });
     expect(() => parseTownGameEnv({ TOWN_SEED: "-1" })).toThrow(/Invalid TOWN_SEED/);
     expect(() => parseTownGameEnv({ TOWN_SEED: "1.5" })).toThrow(/Invalid TOWN_SEED/);
     expect(() => parseTownGameEnv({ TOWN_RESIDENT_COUNT: "0" })).toThrow(/Invalid TOWN_RESIDENT_COUNT/);
@@ -485,6 +506,14 @@ describe("town environment configuration", () => {
     expect(() => parseTownGameEnv({ TOWN_MUTATION_RATE: "abc" })).toThrow(/Invalid TOWN_MUTATION_RATE/);
     expect(parseTownGameEnv({ TOWN_MUTATION_RATE: "0" }).mutationRate).toBe(0);
     expect(parseTownGameEnv({ TOWN_MUTATION_RATE: "1" }).mutationRate).toBe(1);
+    expect(() => parseTownGameEnv({ TOWN_HUMAN_LIFESPAN_DAYS: "9" })).toThrow(/Invalid TOWN_HUMAN_LIFESPAN_DAYS/);
+    expect(() => parseTownGameEnv({ TOWN_HUMAN_LIFESPAN_DAYS: "201" })).toThrow(/Invalid TOWN_HUMAN_LIFESPAN_DAYS/);
+    expect(() => parseTownGameEnv({ TOWN_GESTATION_DAYS: "0" })).toThrow(/Invalid TOWN_GESTATION_DAYS/);
+    expect(() => parseTownGameEnv({ TOWN_GESTATION_DAYS: "3.5" })).toThrow(/Invalid TOWN_GESTATION_DAYS/);
+    expect(() => parseTownGameEnv({ TOWN_HUMAN_CHILD_DAYS: "0" })).toThrow(/Invalid TOWN_HUMAN_CHILD_DAYS/);
+    expect(() => parseTownGameEnv({ TOWN_HUMAN_TEEN_DAYS: "31" })).toThrow(/Invalid TOWN_HUMAN_TEEN_DAYS/);
+    expect(() => parseTownGameEnv({ TOWN_HUMAN_COURTSHIP_DAYS: "-1" })).toThrow(/Invalid TOWN_HUMAN_COURTSHIP_DAYS/);
+    expect(parseTownGameEnv({ TOWN_HUMAN_COURTSHIP_DAYS: "0" }).humanCourtshipDays).toBe(0);
   });
 });
 

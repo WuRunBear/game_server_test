@@ -18,12 +18,23 @@ export const MAX_RESIDENT_COUNT = 200;
 export const MAX_WILDLIFE_COUNT = 400;
 export const MAX_DOMESTIC_COUNT = 300;
 
+export const DEFAULT_HUMAN_LIFESPAN_DAYS = 60;
+export const DEFAULT_HUMAN_GESTATION_DAYS = 4;
+export const DEFAULT_HUMAN_CHILD_DAYS = 3;
+export const DEFAULT_HUMAN_TEEN_DAYS = 6;
+export const DEFAULT_HUMAN_COURTSHIP_DAYS = 2;
+
 export interface TownGameEnv {
   readonly seed: number;
   readonly residentCount: number;
   readonly wildlifeCount: number;
   readonly domesticCount: number;
   readonly mutationRate: number;
+  readonly humanLifespanDays: number;
+  readonly gestationDays: number;
+  readonly humanChildDays: number;
+  readonly humanTeenDays: number;
+  readonly humanCourtshipDays: number;
 }
 
 function parseInteger(
@@ -100,6 +111,41 @@ export function parseTownGameEnv(env: Record<string, string | undefined>): TownG
       MAX_DOMESTIC_COUNT,
     ),
     mutationRate: parseMutationRate(env),
+    humanLifespanDays: parseInteger(
+      "TOWN_HUMAN_LIFESPAN_DAYS",
+      env.TOWN_HUMAN_LIFESPAN_DAYS,
+      DEFAULT_HUMAN_LIFESPAN_DAYS,
+      10,
+      200,
+    ),
+    gestationDays: parseInteger(
+      "TOWN_GESTATION_DAYS",
+      env.TOWN_GESTATION_DAYS,
+      DEFAULT_HUMAN_GESTATION_DAYS,
+      1,
+      30,
+    ),
+    humanChildDays: parseInteger(
+      "TOWN_HUMAN_CHILD_DAYS",
+      env.TOWN_HUMAN_CHILD_DAYS,
+      DEFAULT_HUMAN_CHILD_DAYS,
+      1,
+      30,
+    ),
+    humanTeenDays: parseInteger(
+      "TOWN_HUMAN_TEEN_DAYS",
+      env.TOWN_HUMAN_TEEN_DAYS,
+      DEFAULT_HUMAN_TEEN_DAYS,
+      1,
+      30,
+    ),
+    humanCourtshipDays: parseInteger(
+      "TOWN_HUMAN_COURTSHIP_DAYS",
+      env.TOWN_HUMAN_COURTSHIP_DAYS,
+      DEFAULT_HUMAN_COURTSHIP_DAYS,
+      0,
+      30,
+    ),
   };
 }
 
@@ -110,3 +156,8 @@ export const TOWN_RESIDENT_COUNT = TOWN_ENV.residentCount;
 export const TOWN_WILDLIFE_COUNT = TOWN_ENV.wildlifeCount;
 export const TOWN_DOMESTIC_COUNT = TOWN_ENV.domesticCount;
 export const TOWN_MUTATION_RATE = TOWN_ENV.mutationRate;
+export const TOWN_HUMAN_LIFESPAN_DAYS = TOWN_ENV.humanLifespanDays;
+export const TOWN_GESTATION_DAYS = TOWN_ENV.gestationDays;
+export const TOWN_HUMAN_CHILD_DAYS = TOWN_ENV.humanChildDays;
+export const TOWN_HUMAN_TEEN_DAYS = TOWN_ENV.humanTeenDays;
+export const TOWN_HUMAN_COURTSHIP_DAYS = TOWN_ENV.humanCourtshipDays;

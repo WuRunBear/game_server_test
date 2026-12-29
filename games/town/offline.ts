@@ -18,15 +18,18 @@ import {
   AnimalLifecycle,
   AnimalMotion,
   ResidentDirective,
+  ResidentFamily,
   ResidentInfo,
+  ResidentLifecycle,
   ResidentMotion,
   ResidentState,
   TownClock,
+  TownDemography,
   TownForage,
   TownRuntime,
   TownWeather,
 } from "./components.js";
-import { clockForTick, weatherForTick } from "./content.js";
+import { HUMAN_LIFECYCLE_MINUTE, clockForTick, weatherForTick } from "./content.js";
 import { getWorldEntity, patchResidentState } from "./helpers.js";
 
 export function advanceTownOffline(
@@ -42,6 +45,20 @@ export function advanceTownOffline(
   // reproduction or restock runs on resume.
   if (world.hasComponent(worldEid, TownRuntime)) {
     world.removeComponent(worldEid, TownRuntime);
+  }
+  // Human daily lifecycle pauses offline: keep biological day aligned with the
+  // resume clock so the next daily processing happens at the next 06:00
+  // boundary (no backlog aging/marriages/births/deaths burst on resume).
+  const demography = world.getComponent(worldEid, TownDemography);
+  if (demography !== undefined) {
+    const resumedDay =
+      clock.minuteOfDay >= HUMAN_LIFECYCLE_MINUTE ? clock.day : Math.max(1, clock.day - 1);
+    if (resumedDay > demography.lastLifecycleDay) {
+      world.setComponent(worldEid, TownDemography, {
+        ...demography,
+        lastLifecycleDay: resumedDay,
+      });
+    }
   }
   // Forage biomass and lifecycle processes pause while offline: freeze current
   // biomass and move lastRegrowthDay to the new day (no regrowth backlog).
@@ -66,6 +83,44 @@ export function advanceTownOffline(
     }
     if (world.hasComponent(eid, ResidentMotion)) {
       world.removeComponent(eid, ResidentMotion);
+    }
+    const lifecycle = world.getComponent(eid, ResidentLifecycle);
+    if (lifecycle !== undefined) {
+      const remainingCooldown = Math.max(
+        0,
+        lifecycle.reproductionCooldownUntilTick - context.fromTick,
+      );
+      const nextCooldown = context.toTick + remainingCooldown;
+      const pregnancy =
+        lifecycle.pregnancy !== null
+          ? {
+              ...lifecycle.pregnancy,
+              dueTick:
+                context.toTick +
+                Math.max(0, lifecycle.pregnancy.dueTick - context.fromTick),
+              conceivedTick:
+                context.toTick +
+                Math.max(0, lifecycle.pregnancy.conceivedTick - context.fromTick),
+            }
+          : null;
+      if (
+        nextCooldown !== lifecycle.reproductionCooldownUntilTick ||
+        pregnancy !== lifecycle.pregnancy
+      ) {
+        world.setComponent(eid, ResidentLifecycle, {
+          ...lifecycle,
+          reproductionCooldownUntilTick: nextCooldown,
+          pregnancy,
+        });
+      }
+    }
+    const family = world.getComponent(eid, ResidentFamily);
+    if (family !== undefined && family.courtshipStartTick !== null) {
+      const elapsedSinceStart = Math.max(0, context.fromTick - family.courtshipStartTick);
+      world.setComponent(eid, ResidentFamily, {
+        ...family,
+        courtshipStartTick: context.toTick - elapsedSinceStart,
+      });
     }
   }
   for (const eid of world.query(AnimalInfo)) {
