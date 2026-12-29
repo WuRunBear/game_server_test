@@ -1,0 +1,3947 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>小镇观察台 · Town Live Dashboard</title>
+<style>
+  :root {
+    --bg: #070c16;
+    --panel: #111a2e;
+    --panel-2: #16223a;
+    --border: #22304d;
+    --text: #e6edf7;
+    --muted: #8ea0bd;
+    --accent: #f59e0b;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --radius: 10px;
+    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(1100px 560px at 18% -12%, #14243f 0%, var(--bg) 58%) fixed, var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    overflow-x: hidden;
+  }
+  .hidden { display: none !important; }
+  button, select, input { font-family: inherit; }
+
+  .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-width: 0; }
+
+  /* ---------- Top bar / HUD ---------- */
+  .topbar {
+    background: rgba(10, 17, 32, 0.95);
+    border-bottom: 1px solid var(--border);
+    padding: 7px 14px 6px;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .topbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 14px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .brand-mark { color: var(--accent); font-size: 17px; }
+  .brand-name { font-size: 16px; font-weight: 800; letter-spacing: 0.04em; white-space: nowrap; }
+  .brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .hud-group { display: flex; align-items: center; gap: 5px 6px; flex-wrap: wrap; min-width: 0; }
+  .hud-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #0f182b;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 12px;
+    color: #cdd9ee;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-chip .sep { color: #4b5d80; }
+  .hud-chip.mono { font-family: var(--mono); font-size: 11px; color: #a9bbd8; font-variant-numeric: tabular-nums; }
+  #hud-phase.phase-day { color: #fcd34d; }
+  #hud-phase.phase-night { color: #a5b4fc; }
+  #hud-phase.phase-dawn { color: #fda4af; }
+  #hud-phase.phase-dusk { color: #fdba74; }
+  #hud-weather.wx-clear { color: #fde68a; }
+  #hud-weather.wx-overcast { color: #cbd5e1; }
+  #hud-weather.wx-rain { color: #93c5fd; }
+  #hud-weather.wx-storm { color: #c4b5fd; }
+  .wx-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex: none; background: #64748b; }
+  .wx-dot.wx-clear { background: #fde68a; }
+  .wx-dot.wx-overcast { background: #94a3b8; }
+  .wx-dot.wx-rain { background: #60a5fa; }
+  .wx-dot.wx-storm { background: #a78bfa; }
+  #hud-brain { color: #bfdbfe; }
+  #hud-ai { color: #c4b5fd; }
+  #hud-visitor { color: #fde68a; }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    display: inline-block;
+    flex: none;
+    background: #475569;
+  }
+  .dot-off { background: #475569; }
+  .dot-ok { background: var(--ok); box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+  .dot-warn { background: var(--warn); animation: dot-pulse 1s infinite; }
+  .dot-err { background: var(--err); }
+  @keyframes dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .species-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 5px;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  .sp-group-label { color: #64748b; font-size: 10.5px; margin-right: 1px; }
+  .sp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #0d1628;
+    border: 1px solid #1b2944;
+    border-radius: 999px;
+    padding: 1px 7px;
+    white-space: nowrap;
+    color: #b6c4dc;
+  }
+  .sp-chip b { color: #e2e8f0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sp-dot { width: 8px; height: 8px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.45); flex: none; }
+  .sp-divider { width: 1px; height: 14px; background: #22304d; margin: 0 2px; }
+
+  /* ---------- Layout ---------- */
+  .layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 396px;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .left-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .tb-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+  .filter-chip {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #0f182b;
+    border: 1px solid var(--border);
+    color: #8ea0bd;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    white-space: nowrap;
+  }
+  .filter-chip:hover { border-color: #3b5688; color: #cdd9ee; }
+  .filter-chip:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .filter-chip.active { color: #e6edf7; border-color: #3b5688; background: #182744; }
+  .filter-chip .sw { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex: none; }
+  .sw-resident { background: #fbbf24; }
+  .sw-wild { background: #f97316; }
+  .sw-domestic { background: #86efac; }
+  .sw-building { background: #a78bfa; }
+  .sw-poi { background: #67e8f9; }
+  .zoom-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #a9bbd8;
+    min-width: 44px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .btn.toggle-on {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.65);
+    color: #fde68a;
+  }
+
+  /* ---------- Buttons / inputs ---------- */
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: #1a2742;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    white-space: nowrap;
+    line-height: 1.35;
+  }
+  .btn:hover { background: #223253; border-color: #33487a; }
+  .btn:active { transform: translateY(1px); }
+  .btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
+  .btn-primary:hover { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: #60a5fa; }
+  .btn-danger { background: linear-gradient(180deg, #b91c1c, #991b1b); border-color: #ef4444; }
+  .btn-danger:hover { background: linear-gradient(180deg, #dc2626, #b91c1c); border-color: #f87171; }
+  .btn-ghost { background: transparent; }
+  .btn-ghost:hover { background: #16233c; }
+  .btn-small { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+  .btn-mini { padding: 1px 7px; font-size: 11px; border-radius: 5px; }
+  .btn-accent { background: linear-gradient(180deg, #f59e0b, #d97706); border-color: #fbbf24; color: #1c1203; }
+  .btn-accent:hover { background: linear-gradient(180deg, #fbbf24, #f59e0b); border-color: #fde68a; }
+
+  .field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; min-width: 0; }
+  .field label { font-size: 11.5px; color: var(--muted); }
+  input[type="text"], input[type="password"], input[type="search"], select {
+    width: 100%;
+    min-width: 0;
+    background: #0a1222;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="text"]:focus, input[type="password"]:focus, input[type="search"]:focus, select:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  }
+  input:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
+  input::placeholder { color: #5f7192; }
+  select option { background: #0e1729; color: var(--text); }
+  .row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+  .row > input { flex: 1 1 auto; }
+  .conn-actions { justify-content: space-between; margin-top: 2px; gap: 8px; }
+  .conn-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
+  .conn-status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conn-meta { margin-top: 6px; font-size: 11px; color: #6f83a6; word-break: break-all; line-height: 1.5; }
+  .hint { font-size: 11.5px; color: #7f92b3; line-height: 1.6; margin: 6px 0 0; }
+  .hint code { background: #0a1222; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-family: var(--mono); font-size: 10.5px; color: #cbd5e1; }
+  .hint-details { margin-top: 6px; font-size: 11.5px; color: #7f92b3; }
+  .hint-details summary { cursor: pointer; color: #8ea0bd; font-size: 11.5px; }
+  .hint-details .hint { margin-top: 4px; }
+  .conn-settings { margin-top: 5px; }
+  .conn-settings > summary { cursor: pointer; color: #8ea0bd; font-size: 11.5px; user-select: none; }
+  .conn-settings > summary:hover { color: #cdd9ee; }
+  .conn-fields { margin-top: 6px; }
+
+  /* ---------- Panels ---------- */
+  .panel {
+    background: linear-gradient(180deg, rgba(22, 34, 58, 0.92), rgba(15, 24, 42, 0.92));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 11px 10px;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .panel-title {
+    margin: 0 0 7px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+  }
+  .panel-sub {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: #6f83a6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .panel-title .btn { margin-left: auto; letter-spacing: 0; }
+
+  /* ---------- Stage / canvas ---------- */
+  .work-area { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; gap: 8px; }
+  .stage { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; }
+  .stage-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 220px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #060b14;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  }
+  canvas#town-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+  }
+  canvas#town-canvas.dragging { cursor: grabbing; }
+  .map-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    text-align: center;
+    color: #7f92b3;
+    font-size: 13px;
+    line-height: 1.7;
+    pointer-events: none;
+    background: radial-gradient(circle at center, rgba(22, 36, 63, 0.45), rgba(6, 11, 20, 0.85));
+    z-index: 1;
+  }
+  .tooltip {
+    position: absolute;
+    z-index: 6;
+    pointer-events: none;
+    max-width: min(290px, calc(100% - 12px));
+    background: rgba(9, 15, 28, 0.96);
+    border: 1px solid #334a75;
+    border-radius: 8px;
+    padding: 6px 9px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #e2e8f0;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    overflow-wrap: anywhere;
+  }
+  .tooltip .tt-title { font-weight: 700; color: #f8fafc; }
+  .tooltip .tt-sub { color: #7f92b3; font-size: 11px; font-weight: 400; }
+  .tooltip .tt-row { color: #a9bbd8; }
+  .legend-popover {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 5;
+    width: min(326px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    background: rgba(9, 15, 28, 0.97);
+    border: 1px solid #334a75;
+    border-radius: 10px;
+    padding: 8px 11px 10px;
+    font-size: 11.5px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+  .lg-section + .lg-section { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(34, 48, 77, 0.8); }
+  .lg-title { font-size: 11px; font-weight: 700; color: #8ea0bd; letter-spacing: 0.06em; margin-bottom: 4px; }
+  .lg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
+  .lg-item { display: flex; align-items: center; gap: 5px; min-width: 0; color: #b6c4dc; line-height: 1.5; }
+  .lg-sw { width: 10px; height: 10px; border-radius: 999px; flex: none; border: 1px solid rgba(0, 0, 0, 0.5); }
+  .lg-sw.ring { background: transparent !important; border: 2px solid; width: 11px; height: 11px; }
+  .lg-sw.diamond { transform: rotate(45deg); border-radius: 2px; }
+  .key-hint {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    max-width: calc(100% - 16px);
+    font-size: 10.5px;
+    color: rgba(203, 213, 225, 0.72);
+    background: rgba(7, 12, 22, 0.6);
+    padding: 2px 7px;
+    border-radius: 6px;
+    pointer-events: none;
+    z-index: 2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- Log / chat ---------- */
+  .log-panel { flex: 0 0 298px; display: flex; flex-direction: column; min-height: 0; padding: 8px 10px 9px; }
+  .log-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; min-width: 0; }
+  .log-head .panel-title { margin: 0; flex: 0 0 auto; }
+  .log-head .panel-sub { flex: 1 1 auto; }
+  .log {
+    flex: 1 1 auto;
+    min-height: 90px;
+    overflow-y: auto;
+    background: #0a1222;
+    border: 1px solid #1b2944;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+  .log-entry { display: flex; align-items: baseline; gap: 6px; line-height: 1.5; word-break: break-word; min-width: 0; }
+  .log-time { flex: none; font-family: var(--mono); font-size: 10px; color: #5f7396; white-space: nowrap; }
+  .log-tag {
+    flex: none;
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #16233c;
+    color: #93c5fd;
+    border: 1px solid #22304d;
+    line-height: 1.55;
+    white-space: nowrap;
+  }
+  .log-text { min-width: 0; overflow-wrap: anywhere; color: #dbe4f3; }
+  .log-info .log-text { color: #93c5fd; }
+  .log-warn .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.28); }
+  .log-warn .log-text { color: #fca5a5; }
+  .log-event .log-tag { color: #c4b5fd; border-color: rgba(167, 139, 250, 0.4); background: rgba(56, 34, 112, 0.35); }
+  .log-ev-work .log-tag { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.28); }
+  .log-ev-meal .log-tag { color: #fdba74; border-color: rgba(251, 146, 60, 0.45); background: rgba(124, 45, 18, 0.28); }
+  .log-ev-social .log-tag { color: #86efac; border-color: rgba(74, 222, 128, 0.4); background: rgba(20, 83, 45, 0.28); }
+  .log-ev-shelter .log-tag { color: #d8b4fe; }
+  .log-ev-hunt .log-tag { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.3); }
+  .log-ev-restock .log-tag { color: #7dd3fc; }
+  .log-chat .log-tag { color: #fde68a; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.26); }
+  .log-chat .log-from { color: #fcd34d; font-weight: 700; }
+  .log-chat-own .log-from { color: #86efac; }
+  .chat-form { display: flex; gap: 6px; margin-top: 7px; min-width: 0; }
+  .chat-form input { flex: 1 1 auto; }
+
+  /* ---------- Detail panel ---------- */
+  .detail-empty { font-size: 12px; color: #7f92b3; line-height: 1.65; padding: 2px 0; }
+  .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; min-width: 0; }
+  .detail-head-main { min-width: 0; }
+  .detail-name { font-size: 15px; font-weight: 800; color: #f8fafc; line-height: 1.3; overflow-wrap: anywhere; }
+  .detail-sub { font-size: 11.5px; color: #8ea0bd; margin-top: 1px; line-height: 1.45; overflow-wrap: anywhere; }
+  .brain-badge {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .brain-badge.bt { color: #93c5fd; border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 64, 175, 0.24); }
+  .brain-badge.ai { color: #1c1203; border-color: #fbbf24; background: linear-gradient(180deg, #fde047, #f59e0b); }
+  .brain-badge.wild { color: #86efac; border-color: rgba(34, 197, 94, 0.4); background: rgba(20, 83, 45, 0.3); }
+  .brain-badge.domestic { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); background: rgba(120, 53, 15, 0.3); }
+  .brain-badge.visitor { color: #cbd5e1; border-color: #475569; background: #1e293b; }
+  .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; margin-bottom: 6px; }
+  .kv { min-width: 0; display: flex; flex-direction: column; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
+  .kv .k { font-size: 10px; color: #6f83a6; }
+  .kv .v { font-size: 11.5px; color: #d6e0f0; overflow-wrap: anywhere; line-height: 1.4; }
+  .state-row { display: flex; flex-wrap: wrap; gap: 4px 5px; margin-bottom: 6px; min-width: 0; }
+  .state-pill {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #12203a;
+    border: 1px solid #22304d;
+    color: #cbd5e1;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .state-pill.indoor { color: #a5b4fc; border-color: rgba(129, 140, 248, 0.45); }
+  .state-pill.outdoor { color: #86efac; border-color: rgba(74, 222, 128, 0.35); }
+  .state-pill.brain-ai { color: #fde68a; border-color: rgba(251, 191, 36, 0.5); background: rgba(120, 53, 15, 0.28); }
+  .directive {
+    background: rgba(56, 34, 112, 0.35);
+    border: 1px solid rgba(167, 139, 250, 0.5);
+    border-radius: 8px;
+    padding: 5px 8px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+    color: #ddd6fe;
+  }
+  .directive-title { display: flex; justify-content: space-between; gap: 6px; font-weight: 700; color: #c4b5fd; margin-bottom: 1px; }
+  .directive-title span { font-weight: 500; color: #a5b4fc; font-size: 10.5px; }
+  .directive-line b { color: #fde68a; }
+  .directive-reason { color: #e9d5ff; margin-top: 2px; overflow-wrap: anywhere; }
+  .needs { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
+  .need-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 28px; align-items: center; gap: 6px; font-size: 11.5px; }
+  .need-label { color: #8ea0bd; }
+  .need-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .bar { height: 7px; background: #0a1222; border: 1px solid #1b2944; border-radius: 999px; overflow: hidden; min-width: 0; }
+  .bar-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #16a34a, #4ade80); transition: width 0.18s linear; }
+  .bar-fill.lvl-warn { background: linear-gradient(90deg, #b45309, #fbbf24); }
+  .bar-fill.lvl-danger { background: linear-gradient(90deg, #b91c1c, #f87171); }
+  .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  /* ---------- Roster ---------- */
+  .roster-controls { display: grid; grid-template-columns: minmax(0, 1fr) 126px; gap: 6px; margin-bottom: 6px; min-width: 0; }
+  .avg-needs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px 5px;
+    margin-bottom: 6px;
+    padding: 5px 7px;
+    background: #0a1324;
+    border: 1px solid #1b2944;
+    border-radius: 8px;
+  }
+  .avg-need { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .an-head { display: flex; justify-content: space-between; gap: 2px; font-size: 10px; color: #8ea0bd; }
+  .an-val { color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .roster-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 390px;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+  .roster-empty { font-size: 12px; color: #64748b; padding: 10px 4px; text-align: center; }
+  .roster-row {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    background: #0e1729;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 8px;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .roster-row:hover { border-color: #3b5688; background: #13203a; }
+  .roster-row:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+  .roster-row.selected { border-color: var(--accent); background: #1a2236; box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45); }
+  .roster-row .role-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.45); }
+  .roster-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .roster-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .roster-name { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .roster-top .rid { flex: none; font-size: 10px; color: #5f7396; font-family: var(--mono); }
+  .roster-sub { font-size: 11px; color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 1200px) and (min-width: 981px) {
+    .work-area { flex-direction: column; }
+    .log-panel { flex: 0 0 auto; }
+    .log { height: 116px; flex: none; }
+    .stage-wrap { min-height: 260px; }
+  }
+  @media (max-width: 980px) {
+    body { overflow-y: auto; overflow-x: hidden; }
+    .app { height: auto; min-height: 100vh; min-height: 100dvh; }
+    .layout { display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+    .left-col { min-height: 0; }
+    .work-area { flex: none; flex-direction: column; gap: 8px; }
+    .stage { flex: none; }
+    .stage-wrap { height: min(58vh, 520px); min-height: 300px; }
+    .sidebar { overflow: visible; padding-right: 0; }
+    .roster-list { max-height: 360px; }
+    .topbar { padding: 6px 10px 5px; }
+    .brand-sub { display: none; }
+    .hud-chip { font-size: 11px; padding: 2px 8px; }
+    .key-hint { font-size: 10px; bottom: 4px; left: 5px; max-width: calc(100% - 10px); }
+    .log-panel { flex: none; }
+    .log { height: 140px; flex: none; }
+  }
+  @media (max-width: 560px) {
+    .hud-group { gap: 4px; }
+    .brand-name { font-size: 15px; }
+    .toolbar { gap: 4px 6px; }
+    .btn { padding: 5px 9px; font-size: 12px; }
+    .btn-small { padding: 3px 8px; font-size: 11.5px; }
+    .roster-controls { grid-template-columns: minmax(0, 1fr) 108px; }
+    .stage-wrap { height: 52vh; min-height: 280px; }
+    .panel { padding: 7px 9px 8px; }
+    .kv-grid { gap: 3px 5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot-warn { animation: none; }
+    .bar-fill { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <span class="brand-mark">◈</span>
+        <span class="brand-name">小镇观察台</span>
+        <span class="brand-sub">Town Live Dashboard</span>
+      </div>
+      <div class="hud-group">
+        <div class="hud-chip" id="hud-clock-chip" title="世界时钟（TownClock）">
+          <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-weekday">—</span><span class="sep">·</span><span id="hud-phase">—</span>
+        </div>
+        <div class="hud-chip" title="天气（TownWeather）">
+          <span id="hud-wx-dot" class="wx-dot"></span><span id="hud-weather">天气 —</span>
+        </div>
+        <div class="hud-chip" id="hud-counts-chip" title="人口（TownStats）">
+          <span id="hud-counts">居民 — · 家养 — · 野生 —</span>
+        </div>
+        <div class="hud-chip" title="居民大脑模式（ResidentState.brain）">
+          <span id="hud-brain">BT — · AI —</span>
+        </div>
+        <div class="hud-chip" id="hud-ai-chip" title="外部 AI 统计（TownAIStats）">
+          <span id="hud-ai">AI 未启用</span>
+        </div>
+        <div class="hud-chip" title="访客身份与位置（VisitorInfo / transform）">
+          <span id="hud-visitor">访客 —</span>
+        </div>
+        <div class="hud-chip" title="连接状态">
+          <span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span>
+        </div>
+        <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
+      </div>
+    </div>
+    <div class="species-strip" id="species-strip" aria-label="物种数量"></div>
+  </header>
+
+  <main class="layout">
+    <div class="left-col">
+      <section class="toolbar" aria-label="地图控制">
+        <div class="tb-group" id="filter-group">
+          <button class="filter-chip active" type="button" data-filter="residents" aria-pressed="true" title="显示/隐藏居民"><span class="sw sw-resident"></span>居民</button>
+          <button class="filter-chip active" type="button" data-filter="wild" aria-pressed="true" title="显示/隐藏野生动物"><span class="sw sw-wild"></span>野生</button>
+          <button class="filter-chip active" type="button" data-filter="domestic" aria-pressed="true" title="显示/隐藏家养动物"><span class="sw sw-domestic"></span>家养</button>
+          <button class="filter-chip active" type="button" data-filter="buildings" aria-pressed="true" title="显示/隐藏建筑"><span class="sw sw-building"></span>建筑</button>
+          <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi"></span>POI</button>
+        </div>
+        <div class="tb-group">
+          <button id="btn-follow" class="btn btn-small" type="button" aria-pressed="false" title="镜头跟随所选目标">跟随</button>
+          <button id="btn-zoom-out" class="btn btn-small" type="button" title="缩小" aria-label="缩小">－</button>
+          <span id="zoom-label" class="zoom-label" title="相对适应全镇的缩放比例">—</span>
+          <button id="btn-zoom-in" class="btn btn-small" type="button" title="放大" aria-label="放大">＋</button>
+          <button id="btn-fit" class="btn btn-small" type="button" title="缩放并居中显示整个小镇">全镇</button>
+          <button id="btn-reset-view" class="btn btn-small" type="button" title="重置视图（适应全镇、关闭跟随、开启全部筛选）">重置视图</button>
+          <button id="btn-legend" class="btn btn-small" type="button" aria-pressed="false" title="显示/隐藏图例">图例</button>
+        </div>
+      </section>
+
+      <div class="work-area">
+        <section class="stage">
+          <div class="stage-wrap" id="stage-wrap">
+            <canvas id="town-canvas" aria-label="小镇地图"></canvas>
+            <div id="map-empty" class="map-empty">连接并加入 town 世界后显示小镇地图</div>
+            <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
+            <div id="legend-popover" class="legend-popover hidden" aria-label="图例"></div>
+            <div class="key-hint">WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体查看详情 · Esc 取消选择</div>
+          </div>
+        </section>
+
+        <section class="panel log-panel">
+          <div class="log-head">
+            <h2 class="panel-title">事件与聊天</h2>
+            <span class="panel-sub" id="log-sub">连接后显示小镇动态</span>
+            <button id="btn-clear-log" class="btn btn-mini btn-ghost" type="button" title="清空日志">清空</button>
+          </div>
+          <div class="log" id="log" role="log" aria-live="polite"></div>
+          <form class="chat-form" id="chat-form" autocomplete="off">
+            <input id="chat-input" type="text" maxlength="120" placeholder="输入聊天内容，回车发送（say）…" aria-label="聊天内容">
+            <button class="btn btn-primary" type="submit" id="btn-send-chat">发送</button>
+          </form>
+        </section>
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <section class="panel" id="conn-panel">
+        <h2 class="panel-title">连接 <span class="panel-sub">协议 v2 · town</span></h2>
+        <div class="row conn-actions">
+          <button id="btn-connect" class="btn btn-primary" type="button">连接</button>
+          <div class="conn-status"><span id="status-dot" class="dot dot-off"></span><span id="status-text">未连接</span></div>
+        </div>
+        <div class="conn-meta" id="conn-meta">未加入世界</div>
+        <details class="conn-settings" id="conn-settings" open>
+          <summary>连接设置（地址 / 身份 / 令牌）</summary>
+          <div class="conn-fields">
+            <div class="field">
+              <label for="ws-url">服务器地址（支持 /worlds/&lt;id&gt; 多世界路径）</label>
+              <input id="ws-url" type="text" spellcheck="false" autocomplete="off" value="ws://localhost:3000">
+            </div>
+            <div class="field">
+              <label for="participant-key">参与者标识（participantKey，可选）</label>
+              <div class="row">
+                <input id="participant-key" type="text" spellcheck="false" autocomplete="off" maxlength="128">
+                <button id="btn-reset-key" class="btn btn-ghost btn-small" type="button" title="生成新的随机身份标识">换一个</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="auth-token">访问令牌（可选，不会写入日志）</label>
+              <input id="auth-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" placeholder="服务器启用鉴权时必填">
+            </div>
+            <details class="hint-details">
+              <summary>连接提示</summary>
+              <p class="hint">本地运行：在仓库根目录执行 <code>GAME=town pnpm start</code> 启动服务器（默认 <code>ws://&lt;host&gt;:3000</code>），再执行 <code>python3 -m http.server 5173 --directory clients/town</code> 提供本页，浏览器打开 <code>localhost:5173</code>。也可用 <code>?url=ws://host:port</code> 预填地址。令牌仅随 hello 发送，不会输出到日志。</p>
+            </details>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel" id="detail-panel">
+        <h2 class="panel-title">详情 <span class="panel-sub" id="detail-sub">未选择</span>
+          <button id="btn-deselect" class="btn btn-mini btn-ghost hidden" type="button">取消选择</button>
+        </h2>
+        <div id="detail-empty" class="detail-empty">点击地图上的居民、动物或访客，或从下方名册选择居民。</div>
+
+        <div id="detail-resident" class="hidden">
+          <div class="detail-head">
+            <div class="detail-head-main">
+              <div class="detail-name" id="det-name">—</div>
+              <div class="detail-sub" id="det-sub">—</div>
+            </div>
+            <span class="brain-badge bt" id="det-brain-badge">BT</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><span class="k">住宅</span><span class="v" id="det-home">—</span></div>
+            <div class="kv"><span class="k">工作 / 学校</span><span class="v" id="det-work">—</span></div>
+            <div class="kv"><span class="k">家庭</span><span class="v" id="det-household">—</span></div>
+            <div class="kv"><span class="k">位置</span><span class="v" id="det-pos">—</span></div>
+          </div>
+          <div class="state-row">
+            <span class="state-pill" id="det-activity">—</span>
+            <span class="state-pill" id="det-goal">—</span>
+            <span class="state-pill" id="det-place">—</span>
+            <span class="state-pill" id="det-indoor">—</span>
+          </div>
+          <div class="directive hidden" id="det-directive">
+            <div class="directive-title">AI 指令 <span id="det-directive-ttl"></span></div>
+            <div class="directive-line"><b id="det-directive-action">—</b> → <span id="det-directive-target">—</span></div>
+            <div class="directive-reason" id="det-directive-reason"></div>
+          </div>
+          <div class="needs">
+            <div class="need-row"><span class="need-label">饥饿</span><div class="bar"><div class="bar-fill" id="det-need-hunger"></div></div><span class="need-val" id="det-need-hunger-val">—</span></div>
+            <div class="need-row"><span class="need-label">口渴</span><div class="bar"><div class="bar-fill" id="det-need-thirst"></div></div><span class="need-val" id="det-need-thirst-val">—</span></div>
+            <div class="need-row"><span class="need-label">精力</span><div class="bar"><div class="bar-fill" id="det-need-energy"></div></div><span class="need-val" id="det-need-energy-val">—</span></div>
+            <div class="need-row"><span class="need-label">社交</span><div class="bar"><div class="bar-fill" id="det-need-social"></div></div><span class="need-val" id="det-need-social-val">—</span></div>
+            <div class="need-row"><span class="need-label">卫生</span><div class="bar"><div class="bar-fill" id="det-need-hygiene"></div></div><span class="need-val" id="det-need-hygiene-val">—</span></div>
+          </div>
+          <div class="detail-actions">
+            <button class="btn btn-small js-locate" type="button">定位到地图</button>
+          </div>
+        </div>
+
+        <div id="detail-animal" class="hidden">
+          <div class="detail-head">
+            <div class="detail-head-main">
+              <div class="detail-name" id="det-animal-name">—</div>
+              <div class="detail-sub" id="det-animal-kind">—</div>
+            </div>
+            <span class="brain-badge wild" id="det-animal-tag">野生</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><span class="k">行为</span><span class="v" id="det-animal-behavior">—</span></div>
+            <div class="kv"><span class="k">栖息地 / 家</span><span class="v" id="det-animal-home">—</span></div>
+            <div class="kv"><span class="k">主人</span><span class="v" id="det-animal-owner">—</span></div>
+            <div class="kv"><span class="k">位置</span><span class="v" id="det-animal-pos">—</span></div>
+          </div>
+          <div class="detail-actions">
+            <button class="btn btn-small js-locate" type="button">定位到地图</button>
+          </div>
+        </div>
+
+        <div id="detail-visitor" class="hidden">
+          <div class="detail-head">
+            <div class="detail-head-main">
+              <div class="detail-name" id="det-visitor-name">—</div>
+              <div class="detail-sub" id="det-visitor-id">—</div>
+            </div>
+            <span class="brain-badge visitor">访客</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><span class="k">位置</span><span class="v" id="det-visitor-pos">—</span></div>
+            <div class="kv"><span class="k">移动</span><span class="v">WASD / 方向键</span></div>
+          </div>
+          <div class="detail-actions">
+            <button class="btn btn-small js-locate" type="button">定位到地图</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="roster-panel">
+        <h2 class="panel-title">居民名册 <span class="panel-sub" id="roster-count">0 / 0</span></h2>
+        <div class="roster-controls">
+          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 活动 / 地点…" aria-label="搜索居民" autocomplete="off" spellcheck="false">
+          <select id="roster-role" aria-label="按职业筛选"><option value="">全部职业</option></select>
+        </div>
+        <div class="avg-needs" title="全体可见居民的平均需求（ResidentNeeds）">
+          <div class="avg-need"><div class="an-head"><span>饥饿</span><span class="an-val" id="avg-need-hunger-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-hunger"></div></div></div>
+          <div class="avg-need"><div class="an-head"><span>口渴</span><span class="an-val" id="avg-need-thirst-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-thirst"></div></div></div>
+          <div class="avg-need"><div class="an-head"><span>精力</span><span class="an-val" id="avg-need-energy-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-energy"></div></div></div>
+          <div class="avg-need"><div class="an-head"><span>社交</span><span class="an-val" id="avg-need-social-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-social"></div></div></div>
+          <div class="avg-need"><div class="an-head"><span>卫生</span><span class="an-val" id="avg-need-hygiene-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-hygiene"></div></div></div>
+        </div>
+        <div class="roster-list" id="roster-list" role="list">
+          <div class="roster-empty">连接后显示居民名册</div>
+        </div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // =====================================================================
+  // Constants & display dictionaries
+  // =====================================================================
+  var PROTOCOL_VERSION = 2;
+  var PING_INTERVAL_MS = 10000;
+  var MAX_LOG_ENTRIES = 300;
+  var MAX_PENDING = 512;
+  var STORAGE_KEY = "pworld.town.client.participantKey";
+  var TILE_PX = 24;
+  var TAU = Math.PI * 2;
+  var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif';
+
+  var ROLE_ZH = {
+    farmer: "农夫", baker: "面包师", fisher: "渔夫", shopkeeper: "店主", merchant: "商人",
+    tavern_keeper: "酒馆老板", guard: "守卫", doctor: "医生", teacher: "教师",
+    carpenter: "木匠", smith: "铁匠", clerk: "职员", tailor: "裁缝", stablehand: "马夫",
+    student: "学生", child: "儿童", retiree: "退休居民"
+  };
+  var ROLE_COLORS = {
+    farmer: "#d9a441", baker: "#e3b36b", fisher: "#4fa3c7", shopkeeper: "#c78a4a",
+    merchant: "#d4883c", tavern_keeper: "#c96f3f", guard: "#7b8fc7", doctor: "#5fb89a",
+    teacher: "#6fa8dc", carpenter: "#a57b52", smith: "#9aa3ad", clerk: "#8f9bc7",
+    tailor: "#c47fb0", stablehand: "#b08a5a", student: "#68b8e8", child: "#f0c36a",
+    retiree: "#b7a6c9"
+  };
+  var AGE_ZH = { child: "儿童", teen: "青少年", adult: "成年", elder: "长者" };
+  var ACTIVITY_ZH = {
+    sleeping: "睡眠", eating: "用餐", drinking: "喝水", working: "工作", commuting: "赶路",
+    shopping: "采购", socializing: "社交", leisure: "休闲", sheltering: "避雨",
+    wandering: "漫步", resting: "休息", studying: "学习", washing: "洗漱"
+  };
+  var ACTIVITY_RING = {
+    sleeping: "#818cf8", resting: "#a5b4fc", eating: "#fb923c", drinking: "#38bdf8",
+    washing: "#60a5fa", working: "#fbbf24", studying: "#fbbf24", commuting: "#94a3b8",
+    socializing: "#4ade80", leisure: "#34d399", wandering: "#2dd4bf",
+    shopping: "#f472b6", sheltering: "#c084fc"
+  };
+  var GOAL_ZH = {
+    sleep: "睡觉", eat: "进食", breakfast: "早餐", lunch: "午餐", dinner: "晚餐",
+    drink: "饮水", wash: "洗漱", work: "工作", school: "上学", socialize: "社交",
+    leisure: "休闲", shop: "购物", shelter: "避雨", rest: "歇息", wander: "闲逛", ai: "AI 指令"
+  };
+  var AI_ACTION_ZH = {
+    go_to: "前往", eat: "进食", drink: "饮水", sleep: "睡觉", work: "工作",
+    socialize: "社交", wander: "闲逛", wait: "等待", shelter: "避雨"
+  };
+  var SPECIES_ZH = {
+    deer: "鹿", rabbit: "兔", fox: "狐", wolf: "狼", bird: "鸟",
+    dog: "狗", cat: "猫", cow: "牛", sheep: "羊", chicken: "鸡", horse: "马"
+  };
+  var SPECIES_ORDER = ["deer", "rabbit", "fox", "wolf", "bird", "dog", "cat", "cow", "sheep", "chicken", "horse"];
+  var SPECIES_COLORS = {
+    deer: "#c9955c", rabbit: "#ded7c8", fox: "#f07f2e", wolf: "#94a3b8", bird: "#7dd3fc",
+    dog: "#c58a52", cat: "#c9b18c", cow: "#eee7da", sheep: "#f5f2e9", chicken: "#f4d35e", horse: "#9a6b45"
+  };
+  var SPECIES_SIZE = { deer: 1.14, rabbit: 0.84, fox: 1.0, wolf: 1.08, bird: 0.92, dog: 0.95, cat: 0.84, cow: 1.2, sheep: 1.08, chicken: 0.74, horse: 1.2 };
+  var BEHAVIOR_ZH = {
+    grazing: "吃草", wandering: "游荡", resting: "休息", fleeing: "逃跑", hunting: "捕猎",
+    eating: "进食", following: "跟随", patrolling: "巡逻", pecking: "啄食", herding: "群聚", sleeping: "睡眠"
+  };
+  var WEATHER_ZH = { clear: "晴朗", overcast: "多云", rain: "下雨", storm: "暴雨" };
+  var PHASE_ZH = { night: "夜晚", dawn: "黎明", day: "白天", dusk: "黄昏" };
+  var WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  var BUILDING_TYPE_ZH = {
+    home: "住宅", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
+    shop: "商店", bakery: "面包房", tavern: "酒馆", smithy: "铁匠铺", carpentry: "木工坊",
+    guard_post: "警卫站", tailor: "裁缝铺", library: "图书馆", farmhouse: "农舍",
+    barn: "谷仓", stable: "马厩"
+  };
+  var POI_TYPE_ZH = {
+    plaza: "广场", well: "水井", pond: "池塘", riverbank: "河岸", farm_field: "农田",
+    pasture: "牧场", yard: "农家院", orchard: "果园", woods: "树林", meadow: "草甸"
+  };
+  var TOWN_EVENT_ZH = { work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", restock: "补充" };
+  var NEED_KEYS = ["hunger", "thirst", "energy", "social", "hygiene"];
+  var NEED_ZH = { hunger: "饥饿", thirst: "口渴", energy: "精力", social: "社交", hygiene: "卫生" };
+
+  var REJECT_TEXT = {
+    protocol_mismatch: "协议版本不匹配",
+    participant_online: "该身份已在线，请稍候重试或更换身份",
+    join_failed: "服务器加入失败",
+    unauthorized: "访问令牌无效或缺失",
+    auth_error: "服务器鉴权异常"
+  };
+  var ERROR_TEXT = {
+    invalid_message: "消息无效",
+    message_too_large: "消息过大",
+    not_joined: "尚未加入世界",
+    already_joined: "已经加入世界",
+    unknown_command: "未知命令"
+  };
+  var COMMAND_ERROR_TEXT = {
+    rate_limited: "操作过快，请稍后再试",
+    unknown_command: "服务器不支持该操作",
+    handler_error: "服务器执行操作失败"
+  };
+  var MOVE_KEYS = {
+    KeyW: [0, -1], ArrowUp: [0, -1],
+    KeyS: [0, 1], ArrowDown: [0, 1],
+    KeyA: [-1, 0], ArrowLeft: [-1, 0],
+    KeyD: [1, 0], ArrowRight: [1, 0]
+  };
+  var LOG_TAG = { info: "系统", warn: "警告", chat: "聊天", event: "事件" };
+
+  var TILE_RGB = {
+    water: [27, 77, 116], grass: [59, 118, 72], road: [92, 101, 112], plaza: [129, 118, 98],
+    forest: [31, 84, 57], farmland: [116, 99, 58], pasture: [76, 120, 73],
+    building: [42, 49, 66], door: [200, 158, 86], sand: [176, 154, 106], bridge: [133, 102, 66]
+  };
+  var TILE_FALLBACK_CODES = {
+    0: "water", 1: "grass", 2: "road", 3: "plaza", 4: "forest", 5: "farmland",
+    6: "pasture", 7: "building", 8: "door", 9: "sand", 10: "bridge"
+  };
+  var BUILDING_COLORS = {
+    home: "#8a4b3c", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
+    market: "#b07a2e", shop: "#a06a2f", bakery: "#b8863e", tavern: "#9a5a2e",
+    smithy: "#6b6f78", carpentry: "#7d5a3a", guard_post: "#5a6b8a", tailor: "#8c5a8a",
+    library: "#4a6fa5", farmhouse: "#7a5a3c", barn: "#8f3f34", stable: "#6f5a3f"
+  };
+  var POI_COLORS = {
+    plaza: "#fcd34d", well: "#93c5fd", pond: "#67e8f9", riverbank: "#38bdf8",
+    farm_field: "#a3e635", pasture: "#86efac", yard: "#fbbf24", orchard: "#f472b6",
+    woods: "#4ade80", meadow: "#2dd4bf"
+  };
+  var PHASE_TINT = {
+    night: "rgba(9, 20, 56, 0.42)",
+    dawn: "rgba(180, 120, 160, 0.16)",
+    day: null,
+    dusk: "rgba(210, 110, 60, 0.20)"
+  };
+
+  // =====================================================================
+  // DOM references & helpers
+  // =====================================================================
+  function $(id) { return document.getElementById(id); }
+
+  var el = {
+    urlInput: $("ws-url"), keyInput: $("participant-key"), resetKeyBtn: $("btn-reset-key"),
+    tokenInput: $("auth-token"), connectBtn: $("btn-connect"), statusDot: $("status-dot"),
+    statusText: $("status-text"), connMeta: $("conn-meta"), connSettings: $("conn-settings"),
+    hudStatus: $("hud-status"), connDot: $("conn-dot"),
+    hudTime: $("hud-time"), hudDay: $("hud-day"), hudWeekday: $("hud-weekday"), hudPhase: $("hud-phase"),
+    hudWeather: $("hud-weather"), hudWxDot: $("hud-wx-dot"), hudCounts: $("hud-counts"),
+    hudCountsChip: $("hud-counts-chip"), hudBrain: $("hud-brain"), hudAi: $("hud-ai"), hudAiChip: $("hud-ai-chip"),
+    hudVisitor: $("hud-visitor"), hudNet: $("hud-net"), speciesStrip: $("species-strip"),
+    filterGroup: $("filter-group"), followBtn: $("btn-follow"), zoomOutBtn: $("btn-zoom-out"),
+    zoomLabel: $("zoom-label"), zoomInBtn: $("btn-zoom-in"), fitBtn: $("btn-fit"),
+    resetViewBtn: $("btn-reset-view"), legendBtn: $("btn-legend"),
+    stageWrap: $("stage-wrap"), canvas: $("town-canvas"), mapEmpty: $("map-empty"),
+    tooltip: $("tooltip"), legendPopover: $("legend-popover"),
+    log: $("log"), logSub: $("log-sub"), clearLogBtn: $("btn-clear-log"),
+    chatForm: $("chat-form"), chatInput: $("chat-input"), sendChatBtn: $("btn-send-chat"),
+    detailSub: $("detail-sub"), deselectBtn: $("btn-deselect"), detailEmpty: $("detail-empty"),
+    detailResident: $("detail-resident"), detailAnimal: $("detail-animal"), detailVisitor: $("detail-visitor"),
+    detName: $("det-name"), detSub: $("det-sub"), detBrainBadge: $("det-brain-badge"),
+    detHome: $("det-home"), detWork: $("det-work"), detHousehold: $("det-household"), detPos: $("det-pos"),
+    detActivity: $("det-activity"), detGoal: $("det-goal"), detPlace: $("det-place"), detIndoor: $("det-indoor"),
+    detDirective: $("det-directive"), detDirectiveAction: $("det-directive-action"),
+    detDirectiveTarget: $("det-directive-target"), detDirectiveReason: $("det-directive-reason"),
+    detDirectiveTtl: $("det-directive-ttl"),
+    detAnimalName: $("det-animal-name"), detAnimalKind: $("det-animal-kind"), detAnimalTag: $("det-animal-tag"),
+    detAnimalBehavior: $("det-animal-behavior"), detAnimalHome: $("det-animal-home"),
+    detAnimalOwner: $("det-animal-owner"), detAnimalPos: $("det-animal-pos"),
+    detVisitorName: $("det-visitor-name"), detVisitorId: $("det-visitor-id"), detVisitorPos: $("det-visitor-pos"),
+    rosterCount: $("roster-count"), rosterSearch: $("roster-search"), rosterRole: $("roster-role"),
+    rosterList: $("roster-list"),
+    detNeedFills: {}, detNeedVals: {}, avgFills: {}, avgVals: {}
+  };
+  NEED_KEYS.forEach(function (k) {
+    el.detNeedFills[k] = $("det-need-" + k);
+    el.detNeedVals[k] = $("det-need-" + k + "-val");
+    el.avgFills[k] = $("avg-need-" + k);
+    el.avgVals[k] = $("avg-need-" + k + "-val");
+  });
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function cleanText(value, max) {
+    var s = typeof value === "string" ? value : String(value == null ? "" : value);
+    s = s.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+    if (max && s.length > max) s = s.slice(0, max);
+    return s;
+  }
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+  function fmtMinute(minuteOfDay) {
+    var m = Math.max(0, Math.min(1439, Math.floor(Number(minuteOfDay) || 0)));
+    return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60);
+  }
+  function shortId(id) { var s = String(id || ""); return s.length > 14 ? s.slice(0, 12) + "…" : s; }
+  function hash2(x, y) {
+    var h = (Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  var colorCache = {};
+  function shadeHex(hex, factor) {
+    var key = hex + "|" + factor;
+    if (colorCache[key]) return colorCache[key];
+    var h = String(hex).replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var num = parseInt(h, 16);
+    if (!isFinite(num)) return hex;
+    var r = clamp(Math.round(((num >> 16) & 255) * factor), 0, 255);
+    var g = clamp(Math.round(((num >> 8) & 255) * factor), 0, 255);
+    var b = clamp(Math.round((num & 255) * factor), 0, 255);
+    var out = "rgb(" + r + "," + g + "," + b + ")";
+    colorCache[key] = out;
+    return out;
+  }
+
+  function setText(node, value) {
+    if (!node) return;
+    var s = value == null ? "" : String(value);
+    if (node.__t !== s) { node.__t = s; node.textContent = s; }
+  }
+  function setClass(node, cls) {
+    if (!node) return;
+    if (node.__cls !== cls) { node.__cls = cls; node.className = cls; }
+  }
+  function setTitle(node, title) {
+    if (!node) return;
+    var s = title == null ? "" : String(title);
+    if (node.__title !== s) { node.__title = s; node.title = s; }
+  }
+  function setHidden(node, hidden) {
+    if (!node) return;
+    hidden = !!hidden;
+    if (node.__h === hidden) return;
+    node.__h = hidden;
+    node.classList.toggle("hidden", hidden);
+  }
+  function updateBar(node, pct, level) {
+    if (!node) return;
+    var w = clamp(Math.round(pct), 0, 100) + "%";
+    if (node.__w !== w) { node.__w = w; node.style.width = w; }
+    var cls = "bar-fill" + (level ? " " + level : "");
+    if (node.__cls !== cls) { node.__cls = cls; node.className = cls; }
+  }
+  function needLevel(v) { return v >= 55 ? "lvl-ok" : (v >= 30 ? "lvl-warn" : "lvl-danger"); }
+
+  function roleZh(role) {
+    if (ROLE_ZH[role]) return ROLE_ZH[role];
+    var def = state.rolesById.get(role);
+    return def && def.label ? def.label : String(role || "—");
+  }
+  function speciesZh(sp) {
+    if (SPECIES_ZH[sp]) return SPECIES_ZH[sp];
+    var def = state.speciesById.get(sp);
+    return def && def.label ? def.label : String(sp || "—");
+  }
+  function activityZh(code) { return ACTIVITY_ZH[code] || code || "—"; }
+  function goalZh(code) { return GOAL_ZH[code] || code || "—"; }
+  function aiActionZh(code) { return AI_ACTION_ZH[code] || code || "—"; }
+  function behaviorZh(code) { return BEHAVIOR_ZH[code] || code || "—"; }
+  function weatherZh(kind) { return WEATHER_ZH[kind] || kind || "—"; }
+  function phaseZh(phase) { return PHASE_ZH[phase] || phase || "—"; }
+
+  // =====================================================================
+  // State
+  // =====================================================================
+  var DEFAULT_WS_URL = (location.protocol === "https:" ? "wss://" : "ws://") + (location.hostname || "localhost") + ":3000";
+
+  var state = {
+    ws: null,
+    status: "off",
+    statusText: "未连接",
+    joined: false,
+    rejected: false,
+    hadError: false,
+    sessionId: null,
+    ownEntityId: null,
+    participantKey: null,
+    tick: null,
+    tickRate: 20,
+    rtt: null,
+    pingTimer: null,
+    requestSeq: 0,
+    pendingRequests: new Map(),
+    entities: new Map(),
+    map: null,
+    content: null,
+    placesById: new Map(),
+    rolesById: new Map(),
+    speciesById: new Map(),
+    derived: null,
+    indexDirty: true,
+    selected: null,
+    hover: null,
+    follow: false,
+    filters: { residents: true, wild: true, domestic: true, buildings: true, pois: true },
+    pressed: new Set(),
+    lastIntent: { dx: 0, dy: 0 },
+    terrainCanvas: null,
+    terrainReady: false,
+    cam: { cx: 40, cy: 40, scale: 10 },
+    fitScale: 10,
+    camReady: false,
+    viewW: 0,
+    viewH: 0,
+    dpr: 1,
+    ctx: null,
+    view: { left: 0, top: 0, scale: 10, W: 0, H: 0 },
+    drag: null,
+    rosterBuilt: false,
+    rosterRows: new Map(),
+    speciesCountEls: new Map(),
+    joinedAt: 0,
+    mapWarned: false,
+    lastMouse: null
+  };
+
+  // =====================================================================
+  // Logging
+  // =====================================================================
+  function logTime() {
+    var d = ensureDerived();
+    if (d.clock && Number.isFinite(d.clock.day) && Number.isFinite(d.clock.minuteOfDay)) {
+      return "D" + d.clock.day + " " + fmtMinute(d.clock.minuteOfDay);
+    }
+    return "--:--";
+  }
+
+  function addLog(cat, text, opts) {
+    opts = opts || {};
+    var stick = el.log.scrollTop + el.log.clientHeight >= el.log.scrollHeight - 60;
+    var entry = document.createElement("div");
+    entry.className = "log-entry log-" + cat + (opts.kind ? " log-ev-" + opts.kind : "");
+    if (opts.title) entry.title = opts.title;
+    var time = document.createElement("span");
+    time.className = "log-time";
+    time.textContent = opts.time || logTime();
+    var tag = document.createElement("span");
+    tag.className = "log-tag";
+    tag.textContent = opts.tag || LOG_TAG[cat] || "日志";
+    var body = document.createElement("span");
+    body.className = "log-text";
+    body.textContent = text;
+    entry.appendChild(time);
+    entry.appendChild(tag);
+    entry.appendChild(body);
+    el.log.appendChild(entry);
+    while (el.log.children.length > MAX_LOG_ENTRIES) el.log.removeChild(el.log.firstChild);
+    if (stick || opts.forceScroll) el.log.scrollTop = el.log.scrollHeight;
+    setText(el.logSub, el.log.children.length + " 条 · 上限 " + MAX_LOG_ENTRIES);
+  }
+
+  function addChatLog(from, text, own) {
+    var entry = document.createElement("div");
+    entry.className = "log-entry log-chat" + (own ? " log-chat-own" : "");
+    var time = document.createElement("span");
+    time.className = "log-time";
+    time.textContent = logTime();
+    var tag = document.createElement("span");
+    tag.className = "log-tag";
+    tag.textContent = own ? "你" : "聊天";
+    var body = document.createElement("span");
+    body.className = "log-text";
+    var fromEl = document.createElement("b");
+    fromEl.className = "log-from";
+    fromEl.textContent = String(from == null ? "?" : from);
+    body.appendChild(fromEl);
+    body.appendChild(document.createTextNode("：" + String(text == null ? "" : text)));
+    entry.appendChild(time);
+    entry.appendChild(tag);
+    entry.appendChild(body);
+    el.log.appendChild(entry);
+    while (el.log.children.length > MAX_LOG_ENTRIES) el.log.removeChild(el.log.firstChild);
+    el.log.scrollTop = el.log.scrollHeight;
+    setText(el.logSub, el.log.children.length + " 条 · 上限 " + MAX_LOG_ENTRIES);
+  }
+
+  // =====================================================================
+  // DOM / session UI helpers
+  // =====================================================================
+  function setStatus(status, text) {
+    state.status = status;
+    state.statusText = text;
+    applyStatusDom();
+  }
+
+  function applyStatusDom() {
+    var dotClass = { off: "dot-off", connecting: "dot-warn", joining: "dot-warn", joined: "dot-ok", error: "dot-err" }[state.status] || "dot-off";
+    setClass(el.statusDot, "dot " + dotClass);
+    setClass(el.connDot, "dot " + dotClass);
+    setText(el.statusText, state.statusText);
+    setText(el.hudStatus, state.statusText);
+    var hasSocket = !!state.ws;
+    setText(el.connectBtn, hasSocket ? "断开" : "连接");
+    setClass(el.connectBtn, "btn " + (hasSocket ? "btn-danger" : "btn-primary"));
+  }
+
+  function lockInputs(locked) {
+    el.urlInput.disabled = locked;
+    el.keyInput.disabled = locked;
+    el.tokenInput.disabled = locked;
+    el.resetKeyBtn.disabled = locked;
+  }
+
+  function setConnSettingsOpen(open) {
+    if (el.connSettings) el.connSettings.open = !!open;
+  }
+
+  function loadStoredKey() {
+    try { return window.localStorage.getItem(STORAGE_KEY) || ""; } catch (_) { return ""; }
+  }
+  function storeKey(key) {
+    try { window.localStorage.setItem(STORAGE_KEY, key); } catch (_) { /* ignore */ }
+  }
+  function generateKey() {
+    var chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    var suffix = "";
+    try {
+      var arr = new Uint8Array(5);
+      window.crypto.getRandomValues(arr);
+      for (var i = 0; i < arr.length; i += 1) suffix += chars[arr[i] % chars.length];
+    } catch (_) {
+      for (var j = 0; j < 5; j += 1) suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return "town-web-" + suffix;
+  }
+
+  function showMapEmpty(show) {
+    setHidden(el.mapEmpty, !show);
+  }
+
+  function updateMapEmpty() {
+    if (state.map && state.terrainReady) {
+      setHidden(el.mapEmpty, true);
+      return;
+    }
+    setHidden(el.mapEmpty, false);
+    var text;
+    if (!state.ws && !state.joined) {
+      text = "连接并加入 town 世界后显示小镇地图";
+    } else if (!state.joined) {
+      text = "正在加入世界…";
+    } else {
+      var waited = Date.now() - state.joinedAt;
+      if (waited > 2500 && !state.mapWarned) {
+        state.mapWarned = true;
+        addLog("warn", "尚未收到 town 地图数据；请确认服务器运行的是 town 游戏。", { tag: "警告" });
+      }
+      text = waited > 2500
+        ? "等待 town 地图数据超时：当前服务器可能不是 town 游戏（未收到 map 事件）。"
+        : "已加入世界，等待地图数据（map 事件）…";
+    }
+    setText(el.mapEmpty, text);
+  }
+
+  // =====================================================================
+  // Protocol I/O
+  // =====================================================================
+  function sendRaw(obj) {
+    var ws = state.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try { ws.send(JSON.stringify(obj)); return true; } catch (_) { return false; }
+  }
+
+  function nextRequestId() {
+    state.requestSeq += 1;
+    return "t" + state.requestSeq;
+  }
+
+  function clearPendingRequests() {
+    if (state.pendingRequests.size > 0) state.pendingRequests.clear();
+  }
+
+  function sendCommand(name, payload, silentFailure) {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      if (!silentFailure) addLog("warn", "未连接服务器，无法发送操作", { tag: "警告" });
+      return false;
+    }
+    if (!state.joined) {
+      if (!silentFailure) addLog("warn", "尚未加入世界，无法发送操作", { tag: "警告" });
+      return false;
+    }
+    var requestId = nextRequestId();
+    var msg = { type: "command", name: name, requestId: requestId };
+    if (payload !== undefined) msg.payload = payload;
+    var sent = sendRaw(msg);
+    if (sent) {
+      state.pendingRequests.set(requestId, name);
+      if (state.pendingRequests.size > MAX_PENDING) {
+        var oldest = state.pendingRequests.keys().next().value;
+        if (oldest !== undefined) state.pendingRequests.delete(oldest);
+      }
+    } else if (!silentFailure) {
+      addLog("warn", "发送失败", { tag: "警告" });
+    }
+    return sent;
+  }
+
+  function startPing() {
+    stopPing();
+    state.pingTimer = window.setInterval(function () {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) sendRaw({ type: "ping", t: Date.now() });
+    }, PING_INTERVAL_MS);
+  }
+  function stopPing() {
+    if (state.pingTimer !== null) {
+      window.clearInterval(state.pingTimer);
+      state.pingTimer = null;
+    }
+  }
+
+  function connect() {
+    if (state.ws) return;
+    var url = el.urlInput.value.trim();
+    if (!/^wss?:\/\/[^\s]+$/i.test(url)) {
+      setStatus("error", "地址无效");
+      addLog("warn", "服务器地址无效：需以 ws:// 或 wss:// 开头", { tag: "警告" });
+      return;
+    }
+    var key = el.keyInput.value.trim();
+    if (key.length > 128) {
+      setStatus("error", "身份标识过长");
+      addLog("warn", "参与者标识过长（最多 128 个字符）", { tag: "警告" });
+      return;
+    }
+    if (/[\u0000-\u001f]/.test(key)) {
+      setStatus("error", "身份标识无效");
+      addLog("warn", "参与者标识不能包含控制字符", { tag: "警告" });
+      return;
+    }
+    if (key) storeKey(key);
+    var token = el.tokenInput.value.trim();
+    if (token.length > 512) {
+      setStatus("error", "令牌过长");
+      addLog("warn", "访问令牌过长（最多 512 个字符）", { tag: "警告" });
+      return;
+    }
+    if (/[\u0000-\u001f]/.test(token)) {
+      setStatus("error", "令牌无效");
+      addLog("warn", "访问令牌不能包含控制字符", { tag: "警告" });
+      return;
+    }
+
+    var socket;
+    try {
+      socket = new WebSocket(url);
+    } catch (err) {
+      setStatus("error", "连接失败");
+      addLog("warn", "无法创建连接：" + cleanText(err && err.message ? err.message : "未知错误", 120), { tag: "警告" });
+      return;
+    }
+    state.ws = socket;
+    state.rejected = false;
+    state.hadError = false;
+    clearPendingRequests();
+    lockInputs(true);
+    setStatus("connecting", "连接中…");
+    addLog("info", "正在连接 " + cleanText(url, 140) + " …", { tag: "连接" });
+
+    socket.onopen = function () {
+      if (state.ws !== socket) return;
+      setStatus("joining", "已连接，正在加入…");
+      var hello = { type: "hello", protocol: PROTOCOL_VERSION };
+      if (key) hello.participantKey = key;
+      if (token) hello.token = token;
+      sendRaw(hello);
+      startPing();
+    };
+    socket.onmessage = function (event) {
+      if (state.ws !== socket) return;
+      if (typeof event.data !== "string") return;
+      onMessage(event.data);
+    };
+    socket.onerror = function () {
+      if (state.ws !== socket) return;
+      state.hadError = true;
+    };
+    socket.onclose = function (event) {
+      if (state.ws !== socket) return;
+      handleServerClose(event);
+    };
+  }
+
+  function disconnect() {
+    var socket = state.ws;
+    if (!socket) return;
+    if (state.joined) sendRaw({ type: "command", name: "move", payload: { dx: 0, dy: 0 } });
+    state.ws = null;
+    stopPing();
+    try { socket.close(1000, "client disconnect"); } catch (_) { /* ignore */ }
+    cleanupSession();
+    lockInputs(false);
+    setStatus("off", "未连接");
+    setConnSettingsOpen(true);
+    addLog("info", "已断开连接", { tag: "连接" });
+  }
+
+  function clearWorldData() {
+    state.entities.clear();
+    state.derived = null;
+    state.indexDirty = true;
+    state.map = null;
+    state.content = null;
+    state.placesById = new Map();
+    state.rolesById = new Map();
+    state.speciesById = new Map();
+    state.terrainCanvas = null;
+    state.terrainReady = false;
+    state.camReady = false;
+    state.selected = null;
+    state.hover = null;
+    state.follow = false;
+    state.drag = null;
+    state.pressed.clear();
+    state.lastIntent = { dx: 0, dy: 0 };
+    state.lastMouse = null;
+    clearTimeout(state.releaseTimer || 0);
+    syncFollowButton();
+    hideTooltip();
+    setHidden(el.legendPopover, true);
+    setClass(el.legendBtn, "btn btn-small");
+    el.legendBtn.setAttribute("aria-pressed", "false");
+    resetSpeciesStrip();
+    resetRoleSelect();
+    resetRosterDom();
+    updateRoster(true);
+    updateDetail(true);
+    updateZoomLabel();
+    updateHud(true);
+    updateMapEmpty();
+  }
+
+  function cleanupSession() {
+    stopPing();
+    clearPendingRequests();
+    state.joined = false;
+    state.rejected = false;
+    state.hadError = false;
+    state.sessionId = null;
+    state.ownEntityId = null;
+    state.participantKey = null;
+    state.tick = null;
+    state.rtt = null;
+    state.tickRate = 20;
+    state.joinedAt = 0;
+    state.mapWarned = false;
+    clearWorldData();
+  }
+
+  function handleServerClose(event) {
+    var wasRejected = state.rejected;
+    var hadError = state.hadError;
+    var code = event && typeof event.code === "number" ? event.code : 0;
+    var reason = event && typeof event.reason === "string" ? cleanText(event.reason, 80) : "";
+    state.ws = null;
+    cleanupSession();
+    lockInputs(false);
+    setConnSettingsOpen(true);
+    if (wasRejected) {
+      applyStatusDom();
+      addLog("warn", "连接已被服务器关闭" + (code ? "（code " + code + "）" : ""), { tag: "连接" });
+    } else {
+      setStatus("error", "连接已断开");
+      var detail = (code ? "code " + code : "") + (reason ? (code ? "，" : "") + reason : "");
+      addLog("warn", "连接已断开" + (detail ? "（" + detail + "）" : "") + (hadError ? "；请确认服务器已启动且地址正确" : ""), { tag: "连接" });
+    }
+    updateMapEmpty();
+    updateHud();
+  }
+
+  function onMessage(raw) {
+    var msg;
+    try { msg = JSON.parse(raw); } catch (_) {
+      addLog("warn", "收到无法解析的服务器消息", { tag: "警告" });
+      return;
+    }
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
+    switch (msg.type) {
+      case "welcome": onWelcome(msg); break;
+      case "reject": onReject(msg); break;
+      case "error": onError(msg); break;
+      case "pong": onPong(msg); break;
+      case "state": onState(msg); break;
+      case "commandResult": onCommandResult(msg); break;
+      default: break;
+    }
+  }
+
+  function onWelcome(msg) {
+    if (msg.protocol !== PROTOCOL_VERSION) {
+      addLog("warn", "协议版本不匹配：服务器 " + cleanText(msg.protocol, 16) + "，客户端 " + PROTOCOL_VERSION, { tag: "警告" });
+      disconnect();
+      setStatus("error", "协议版本不匹配");
+      return;
+    }
+    state.joined = true;
+    state.sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
+    state.ownEntityId = typeof msg.entityId === "number" && Number.isFinite(msg.entityId) ? msg.entityId : null;
+    state.tickRate = typeof msg.tickRate === "number" && Number.isFinite(msg.tickRate) && msg.tickRate > 0 ? msg.tickRate : 20;
+    state.tick = typeof msg.tick === "number" && Number.isFinite(msg.tick) ? msg.tick : null;
+    state.joinedAt = Date.now();
+    state.mapWarned = false;
+    if (typeof msg.participantKey === "string" && msg.participantKey.length > 0) {
+      state.participantKey = msg.participantKey;
+      el.keyInput.value = msg.participantKey;
+      storeKey(msg.participantKey);
+    }
+    clearWorldData();
+    setStatus("joined", "已加入世界");
+    setConnSettingsOpen(false);
+    addLog("info", "已加入世界：身份 " + cleanText(state.participantKey || "—", 48) +
+      "，访客实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
+      "，会话 " + shortId(state.sessionId), { tag: "连接" });
+    sendRaw({ type: "ping", t: Date.now() });
+    updateMapEmpty();
+    updateHud();
+  }
+
+  function onReject(msg) {
+    state.rejected = true;
+    var reason = typeof msg.reason === "string" ? msg.reason : "unknown";
+    var text = Object.prototype.hasOwnProperty.call(REJECT_TEXT, reason)
+      ? REJECT_TEXT[reason]
+      : "加入被拒绝（" + cleanText(reason, 40) + "）";
+    setStatus("error", "加入被拒绝");
+    addLog("warn", "加入被拒绝：" + text + "（" + cleanText(reason, 40) + "）", { tag: "连接" });
+  }
+
+  function onError(msg) {
+    var code = typeof msg.code === "string" ? msg.code : "unknown";
+    var detail = typeof msg.message === "string" ? cleanText(msg.message, 200) : "";
+    var text = Object.prototype.hasOwnProperty.call(ERROR_TEXT, code)
+      ? ERROR_TEXT[code]
+      : "服务器错误（" + cleanText(code, 40) + "）";
+    addLog("warn", "错误 [" + cleanText(code, 40) + "]：" + text + (detail ? " — " + detail : ""), { tag: "警告" });
+    if (code === "invalid_message" || code === "message_too_large" || code === "not_joined") {
+      setStatus("error", "协议错误");
+    }
+  }
+
+  function onPong(msg) {
+    if (typeof msg.tick === "number" && Number.isFinite(msg.tick)) state.tick = msg.tick;
+    if (typeof msg.t === "number" && Number.isFinite(msg.t)) state.rtt = Math.max(0, Date.now() - msg.t);
+  }
+
+  function onCommandResult(msg) {
+    var requestId = typeof msg.requestId === "string" ? msg.requestId : "";
+    if (requestId) state.pendingRequests.delete(requestId);
+    if (msg.ok === false) {
+      var code = typeof msg.error === "string" ? msg.error : "";
+      var text = Object.prototype.hasOwnProperty.call(COMMAND_ERROR_TEXT, code)
+        ? COMMAND_ERROR_TEXT[code]
+        : (cleanText(code, 40) || "操作失败");
+      var name = typeof msg.name === "string" && msg.name ? cleanText(msg.name, 40) : "";
+      var codeDetail = code ? "（" + cleanText(code, 40) + "）" : "";
+      addLog("warn", "操作失败" + (name ? " [" + name + "]" : "") + "：" + text + codeDetail, { tag: "警告" });
+    }
+  }
+
+  function onState(msg) {
+    if (typeof msg.tick === "number" && Number.isFinite(msg.tick)) state.tick = msg.tick;
+    if (msg.full === true) {
+      state.entities.clear();
+      state.derived = null;
+      state.indexDirty = true;
+    }
+    if (Array.isArray(msg.remove)) {
+      for (var i = 0; i < msg.remove.length; i += 1) {
+        var removeId = Number(msg.remove[i]);
+        if (Number.isFinite(removeId)) state.entities.delete(removeId);
+      }
+      state.indexDirty = true;
+    }
+    var upsert = msg.upsert && typeof msg.upsert === "object" && !Array.isArray(msg.upsert) ? msg.upsert : null;
+    if (upsert) {
+      var keys = Object.keys(upsert);
+      for (var k = 0; k < keys.length; k += 1) {
+        var ent = upsert[keys[k]];
+        if (!ent || typeof ent !== "object" || Array.isArray(ent)) continue;
+        var id = typeof ent.id === "number" && Number.isFinite(ent.id) ? ent.id : Number(keys[k]);
+        if (!Number.isFinite(id)) continue;
+        var stored = ent.id === id ? ent : Object.assign({}, ent, { id: id });
+        state.entities.set(id, stored);
+      }
+      state.indexDirty = true;
+    }
+    if (Array.isArray(msg.events)) {
+      for (var e = 0; e < msg.events.length; e += 1) handleEvent(msg.events[e]);
+    }
+  }
+
+  // =====================================================================
+  // Map / content events
+  // =====================================================================
+  function buildPlacesLookup() {
+    var map = new Map();
+    var c = state.content;
+    if (c && Array.isArray(c.places)) {
+      for (var i = 0; i < c.places.length; i += 1) {
+        var p = c.places[i];
+        if (p && p.id) map.set(p.id, { id: p.id, kind: p.kind || "poi", type: p.type || "", name: p.name || p.id });
+      }
+    }
+    var m = state.map;
+    if (m) {
+      if (Array.isArray(m.places)) {
+        for (var j = 0; j < m.places.length; j += 1) {
+          var mp = m.places[j];
+          if (mp && mp.id && !map.has(mp.id)) map.set(mp.id, { id: mp.id, kind: mp.kind || "poi", type: mp.type || "", name: mp.name || mp.id });
+        }
+      }
+      if (Array.isArray(m.buildings)) {
+        for (var b = 0; b < m.buildings.length; b += 1) {
+          var mb = m.buildings[b];
+          if (mb && mb.id && !map.has(mb.id)) map.set(mb.id, { id: mb.id, kind: "building", type: mb.type || "", name: mb.name || mb.id });
+        }
+      }
+      if (Array.isArray(m.pois)) {
+        for (var q = 0; q < m.pois.length; q += 1) {
+          var mq = m.pois[q];
+          if (mq && mq.id && !map.has(mq.id)) map.set(mq.id, { id: mq.id, kind: "poi", type: mq.type || "", name: mq.name || mq.id });
+        }
+      }
+    }
+    state.placesById = map;
+  }
+
+  function placeName(id) {
+    if (!id) return "—";
+    var p = state.placesById.get(id);
+    return p ? p.name : String(id);
+  }
+  function placeZhType(p) {
+    if (!p) return "";
+    if (p.kind === "building") return BUILDING_TYPE_ZH[p.type] || "建筑";
+    return POI_TYPE_ZH[p.type] || "地点";
+  }
+  function placeLabel(id) {
+    if (!id) return "—";
+    var p = state.placesById.get(id);
+    if (!p) return String(id);
+    var zh = placeZhType(p);
+    return zh && zh !== p.name ? zh + " · " + p.name : p.name;
+  }
+  function placeShort(id) {
+    if (!id) return "—";
+    var p = state.placesById.get(id);
+    if (!p) return String(id);
+    return placeZhType(p) || p.name;
+  }
+
+  function onMapEvent(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      addLog("warn", "地图数据格式无效", { tag: "警告" });
+      return;
+    }
+    var width = Number(payload.width);
+    var height = Number(payload.height);
+    var tiles = payload.tiles;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1 ||
+        width > 300 || height > 300 || !Array.isArray(tiles) || tiles.length < width * height) {
+      addLog("warn", "地图数据不完整（缺少 width/height/tiles）", { tag: "警告" });
+      return;
+    }
+    width = Math.floor(width);
+    height = Math.floor(height);
+    var buildings = (Array.isArray(payload.buildings) ? payload.buildings : []).filter(function (b) {
+      return b && typeof b === "object" && Number.isFinite(Number(b.x)) && Number.isFinite(Number(b.y)) &&
+        Number.isFinite(Number(b.w)) && Number.isFinite(Number(b.h));
+    });
+    var pois = (Array.isArray(payload.pois) ? payload.pois : []).filter(function (q) {
+      return q && typeof q === "object" && Number.isFinite(Number(q.x)) && Number.isFinite(Number(q.y));
+    });
+    state.map = {
+      width: width, height: height, seed: payload.seed,
+      tiles: tiles, biomes: payload.biomes && typeof payload.biomes === "object" ? payload.biomes : {},
+      legend: payload.legend && typeof payload.legend === "object" ? payload.legend : {},
+      buildings: buildings, pois: pois,
+      places: Array.isArray(payload.places) ? payload.places : [],
+      spawn: payload.spawn && typeof payload.spawn === "object" ? payload.spawn : null,
+      river: payload.river || null, bridge: payload.bridge || null
+    };
+    buildPlacesLookup();
+    buildTerrain();
+    state.camReady = false;
+    fitTown();
+    showMapEmpty(false);
+    hideTooltip();
+    state.hover = null;
+    addLog("info", "地图已加载：" + width + "×" + height + "，建筑 " + buildings.length + "，地点 " + pois.length + "，种子 " + cleanText(payload.seed, 20), { tag: "地图" });
+  }
+
+  function onContentEvent(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      addLog("warn", "内容数据格式无效", { tag: "警告" });
+      return;
+    }
+    state.content = payload;
+    state.rolesById = new Map();
+    if (Array.isArray(payload.roles)) {
+      for (var i = 0; i < payload.roles.length; i += 1) {
+        var r = payload.roles[i];
+        if (r && r.id) state.rolesById.set(r.id, r);
+      }
+    }
+    state.speciesById = new Map();
+    if (Array.isArray(payload.animalSpecies)) {
+      for (var j = 0; j < payload.animalSpecies.length; j += 1) {
+        var sp = payload.animalSpecies[j];
+        if (sp && sp.id) state.speciesById.set(sp.id, sp);
+      }
+    }
+    buildPlacesLookup();
+    buildSpeciesStrip();
+    populateRoleSelect();
+    state.rosterBuilt = false;
+    resetRosterDom();
+    updateRoster(true);
+    addLog("info", "内容已加载：居民 " + (Array.isArray(payload.residents) ? payload.residents.length : 0) +
+      "，角色 " + (Array.isArray(payload.roles) ? payload.roles.length : 0) +
+      "，物种 " + (Array.isArray(payload.animalSpecies) ? payload.animalSpecies.length : 0), { tag: "内容" });
+    updateHud(true);
+    updateDetail(true);
+  }
+
+  function handleEvent(ev) {
+    if (!ev || typeof ev !== "object") return;
+    var name = typeof ev.name === "string" ? ev.name : "";
+    var p = ev.payload;
+    switch (name) {
+      case "map": onMapEvent(p); break;
+      case "content": onContentEvent(p); break;
+      case "town-day":
+        if (p && typeof p === "object") {
+          addLog("event", "新的一天：第 " + cleanText(p.day, 12) + " 天 · " + (WEEKDAY_ZH[Number(p.weekday)] || "—"), { tag: "日期", kind: "day" });
+        }
+        break;
+      case "town-phase":
+        if (p && typeof p === "object") {
+          addLog("event", "时段变化：" + phaseZh(p.phase), { tag: "时段", kind: "phase" });
+        }
+        break;
+      case "town-weather":
+        if (p && typeof p === "object") {
+          addLog("event", "天气变化：" + weatherZh(p.kind), { tag: "天气", kind: "weather" });
+        }
+        break;
+      case "town-event":
+        if (p && typeof p === "object") {
+          var kind = typeof p.kind === "string" ? p.kind : "event";
+          var info = formatTownEvent(kind, p);
+          addLog("event", info.text, {
+            tag: TOWN_EVENT_ZH[kind] || "事件",
+            kind: kind,
+            title: (typeof p.text === "string" ? p.text : "") + (typeof p.tick === "number" ? " · tick " + p.tick : "")
+          });
+        }
+        break;
+      case "chat":
+        if (p && typeof p === "object") {
+          var from = typeof p.from === "string" ? p.from : "?";
+          var text = typeof p.text === "string" ? p.text : "";
+          addChatLog(from, text, from === state.participantKey);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  function formatTownEvent(kind, p) {
+    var name = typeof p.residentName === "string" && p.residentName ? p.residentName : "居民";
+    var place = placeName(p.placeId);
+    switch (kind) {
+      case "work":
+        return { text: p.placeId === "school" ? name + " 在上课（" + place + "）" : name + " 开始工作（" + place + "）" };
+      case "meal":
+        return { text: name + " 在 " + place + " 用餐" };
+      case "social":
+        return { text: name + " 与 " + (typeof p.otherResidentName === "string" && p.otherResidentName ? p.otherResidentName : "邻居") + " 在 " + place + " 聊天" };
+      case "shelter":
+        return { text: name + " 到 " + place + " 避雨" };
+      case "hunt":
+        return { text: speciesZh(p.predator) + " 捕到了 " + speciesZh(p.prey) };
+      case "restock":
+        return { text: (Number.isFinite(Number(p.count)) ? Number(p.count) : 0) + " 只动物回到了小镇野外与农场" };
+      default:
+        return { text: typeof p.text === "string" && p.text ? p.text : "小镇事件" };
+    }
+  }
+
+  // =====================================================================
+  // Terrain pre-render
+  // =====================================================================
+  function drawTileDetail(g, name, px, py, x, y, hv) {
+    if (name === "water") {
+      if ((x + y * 2) % 4 === 0) {
+        var wy = py + 6 + (hv % 10);
+        g.strokeStyle = "rgba(255,255,255,0.09)";
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(px + 3, wy);
+        g.quadraticCurveTo(px + 8, wy - 2, px + 13, wy);
+        g.quadraticCurveTo(px + 17, wy + 2, px + 21, wy);
+        g.stroke();
+      }
+      return;
+    }
+    if (name === "forest") {
+      var f1x = 5 + (hv % 7), f1y = 5 + ((hv >> 3) % 7);
+      g.fillStyle = "rgba(9, 38, 26, 0.58)";
+      g.beginPath(); g.arc(px + f1x, py + f1y, 6, 0, TAU); g.fill();
+      g.fillStyle = "rgba(120, 190, 130, 0.14)";
+      g.beginPath(); g.arc(px + f1x - 1.5, py + f1y - 1.5, 3.2, 0, TAU); g.fill();
+      var f2x = 14 + ((hv >> 5) % 5), f2y = 14 + ((hv >> 8) % 5);
+      g.fillStyle = "rgba(12, 46, 32, 0.52)";
+      g.beginPath(); g.arc(px + f2x, py + f2y, 5, 0, TAU); g.fill();
+      return;
+    }
+    if (name === "farmland") {
+      g.strokeStyle = "rgba(0,0,0,0.16)";
+      g.lineWidth = 1;
+      for (var ly = 5; ly < TILE_PX; ly += 6) {
+        g.beginPath(); g.moveTo(px, py + ly); g.lineTo(px + TILE_PX, py + ly); g.stroke();
+      }
+      g.fillStyle = "rgba(226, 190, 90, 0.38)";
+      for (var cx = 4; cx < TILE_PX; cx += 8) {
+        g.fillRect(px + cx + ((hv >> 2) % 3), py + 3 + (((hv >> 4) % 2) * 6), 2, 2);
+      }
+      return;
+    }
+    if (name === "bridge") {
+      g.strokeStyle = "rgba(0,0,0,0.22)";
+      g.lineWidth = 1;
+      for (var by = 4; by < TILE_PX; by += 5) {
+        g.beginPath(); g.moveTo(px, py + by); g.lineTo(px + TILE_PX, py + by); g.stroke();
+      }
+      g.fillStyle = "rgba(255,255,255,0.08)";
+      g.fillRect(px + 2, py, 2, TILE_PX);
+      g.fillRect(px + TILE_PX - 4, py, 2, TILE_PX);
+      return;
+    }
+    if (name === "plaza") {
+      g.strokeStyle = "rgba(0,0,0,0.10)";
+      g.lineWidth = 1;
+      g.strokeRect(px + 0.5, py + 0.5, TILE_PX - 1, TILE_PX - 1);
+      g.beginPath();
+      g.moveTo(px, py + 12); g.lineTo(px + TILE_PX, py + 12);
+      g.moveTo(px + 12, py); g.lineTo(px + 12, py + TILE_PX);
+      g.stroke();
+      return;
+    }
+    if (name === "grass" || name === "pasture") {
+      var gx = px + 4 + (hv % 14), gy = py + 8 + ((hv >> 4) % 12);
+      g.strokeStyle = name === "pasture" ? "rgba(190,235,150,0.20)" : "rgba(200,240,170,0.14)";
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(gx - 2, gy); g.lineTo(gx, gy - 3); g.lineTo(gx + 2, gy); g.stroke();
+      g.fillStyle = "rgba(255,255,255,0.05)";
+      g.fillRect(px + 3 + ((hv >> 8) % 18), py + 4 + ((hv >> 12) % 16), 2, 2);
+      return;
+    }
+    if (name === "road" || name === "sand") {
+      g.fillStyle = "rgba(255,255,255,0.05)";
+      g.fillRect(px + 3 + (hv % 16), py + 4 + ((hv >> 5) % 16), 2, 2);
+      g.fillStyle = "rgba(0,0,0,0.12)";
+      g.fillRect(px + 12 + ((hv >> 8) % 8), py + 12 + ((hv >> 12) % 8), 2, 2);
+    }
+  }
+
+  function buildTerrain() {
+    var map = state.map;
+    if (!map) return;
+    var w = map.width, h = map.height;
+    var c = document.createElement("canvas");
+    c.width = w * TILE_PX;
+    c.height = h * TILE_PX;
+    var g = c.getContext("2d");
+    if (!g) { state.terrainReady = false; return; }
+    var tiles = map.tiles;
+    for (var y = 0; y < h; y += 1) {
+      for (var x = 0; x < w; x += 1) {
+        var code = tiles[y * w + x];
+        var key = String(code);
+        var name = (map.biomes && typeof map.biomes[key] === "string") ? map.biomes[key]
+          : (TILE_FALLBACK_CODES[code] || (map.legend && map.legend[key] && map.legend[key].name) || "grass");
+        var rgb = TILE_RGB[name] || [90, 100, 110];
+        var hv = hash2(x, y);
+        var d = ((hv & 15) - 7.5) * 0.9;
+        var px = x * TILE_PX, py = y * TILE_PX;
+        g.fillStyle = "rgb(" + clamp(Math.round(rgb[0] + d), 0, 255) + "," +
+          clamp(Math.round(rgb[1] + d), 0, 255) + "," + clamp(Math.round(rgb[2] + d), 0, 255) + ")";
+        g.fillRect(px, py, TILE_PX, TILE_PX);
+        drawTileDetail(g, name, px, py, x, y, hv);
+      }
+    }
+    state.terrainCanvas = c;
+    state.terrainReady = true;
+  }
+
+  // =====================================================================
+  // Derived entity indexes
+  // =====================================================================
+  function ensureDerived() {
+    if (!state.indexDirty && state.derived) return state.derived;
+    rebuildDerived();
+    return state.derived;
+  }
+
+  function rebuildDerived() {
+    var d = {
+      clock: null, weather: null, stats: null, ai: null,
+      residents: [], animals: [], visitors: [],
+      byRid: new Map(), byEid: new Map(),
+      speciesCounts: {}, wild: 0, domestic: 0,
+      bt: 0, aiBrains: 0,
+      avgNeeds: null, activityCounts: {}, placeIndoorCounts: {}
+    };
+    var needSums = { hunger: 0, thirst: 0, energy: 0, social: 0, hygiene: 0 };
+    var needCount = 0;
+    state.entities.forEach(function (ent) {
+      if (!ent || typeof ent !== "object") return;
+      var c = ent.components && typeof ent.components === "object" ? ent.components : {};
+      if (ent.kind === "world") {
+        if (c.TownClock) d.clock = c.TownClock;
+        if (c.TownWeather) d.weather = c.TownWeather;
+        if (c.TownStats) d.stats = c.TownStats;
+        if (c.TownAIStats) d.ai = c.TownAIStats;
+        return;
+      }
+      if (ent.kind === "resident") {
+        var info = c.ResidentInfo;
+        if (!info || typeof info !== "object") return;
+        var rItem = {
+          type: "resident", eid: ent.id, ent: ent, info: info,
+          state: c.ResidentState || null, needs: c.ResidentNeeds || null,
+          directive: c.ResidentDirective || null, transform: ent.transform || null
+        };
+        d.residents.push(rItem);
+        if (info.id) d.byRid.set(info.id, rItem);
+        d.byEid.set(ent.id, rItem);
+        if (rItem.state) {
+          if (rItem.state.brain === "ai") d.aiBrains += 1; else d.bt += 1;
+          if (rItem.state.activity) d.activityCounts[rItem.state.activity] = (d.activityCounts[rItem.state.activity] || 0) + 1;
+          if (rItem.state.indoor && rItem.state.placeId) {
+            d.placeIndoorCounts[rItem.state.placeId] = (d.placeIndoorCounts[rItem.state.placeId] || 0) + 1;
+          }
+        } else {
+          d.bt += 1;
+        }
+        if (rItem.needs) {
+          var ok = true;
+          for (var i = 0; i < NEED_KEYS.length; i += 1) {
+            var v = rItem.needs[NEED_KEYS[i]];
+            if (!Number.isFinite(v)) { ok = false; break; }
+            needSums[NEED_KEYS[i]] += v;
+          }
+          if (ok) needCount += 1;
+        }
+        return;
+      }
+      if (ent.kind === "visitor") {
+        var vItem = {
+          type: "visitor", eid: ent.id, ent: ent,
+          info: c.VisitorInfo || null, transform: ent.transform || null
+        };
+        d.visitors.push(vItem);
+        d.byEid.set(ent.id, vItem);
+        return;
+      }
+      if (c.AnimalInfo && typeof c.AnimalInfo === "object") {
+        var aItem = {
+          type: "animal", eid: ent.id, ent: ent, info: c.AnimalInfo,
+          state: c.AnimalState || null, transform: ent.transform || null
+        };
+        d.animals.push(aItem);
+        d.byEid.set(ent.id, aItem);
+        var sp = aItem.info.species || ent.kind;
+        d.speciesCounts[sp] = (d.speciesCounts[sp] || 0) + 1;
+        if (aItem.info.wild) d.wild += 1; else d.domestic += 1;
+      }
+    });
+    d.residents.sort(function (a, b) {
+      return String(a.info.id).localeCompare(String(b.info.id));
+    });
+    d.animals.sort(function (a, b) { return a.eid - b.eid; });
+    d.visitors.sort(function (a, b) { return a.eid - b.eid; });
+    if (needCount > 0) {
+      d.avgNeeds = {};
+      for (var k = 0; k < NEED_KEYS.length; k += 1) {
+        d.avgNeeds[NEED_KEYS[k]] = needSums[NEED_KEYS[k]] / needCount;
+      }
+    }
+    state.derived = d;
+    state.indexDirty = false;
+  }
+
+  function resolvedSelected(d) {
+    var sel = state.selected;
+    if (!sel) return null;
+    if (sel.kind === "resident") {
+      var r = d.byRid.get(sel.rid);
+      if (!r) return null;
+      var tr = r.transform;
+      return { kind: "resident", eid: r.eid, item: r, x: tr ? tr.x : NaN, y: tr ? tr.y : NaN };
+    }
+    var it = d.byEid.get(sel.eid);
+    if (!it) return null;
+    if (sel.kind === "animal" && it.type !== "animal") return null;
+    if (sel.kind === "visitor" && it.type !== "visitor") return null;
+    var t2 = it.transform;
+    return { kind: sel.kind, eid: it.eid, item: it, x: t2 ? t2.x : NaN, y: t2 ? t2.y : NaN };
+  }
+
+  // =====================================================================
+  // HUD / species strip / average needs
+  // =====================================================================
+  function buildSpeciesStrip() {
+    el.speciesStrip.textContent = "";
+    state.speciesCountEls = new Map();
+    var species = [];
+    if (state.content && Array.isArray(state.content.animalSpecies) && state.content.animalSpecies.length) {
+      species = state.content.animalSpecies.map(function (sp) { return sp && sp.id ? sp : null; }).filter(Boolean);
+    } else {
+      species = SPECIES_ORDER.map(function (sp) { return { id: sp, wild: SPECIES_ORDER.indexOf(sp) < 5 }; });
+    }
+    var wild = species.filter(function (sp) { return sp.wild; });
+    var domestic = species.filter(function (sp) { return !sp.wild; });
+    function appendChip(sp) {
+      var chip = document.createElement("span");
+      chip.className = "sp-chip";
+      chip.title = speciesZh(sp.id) + (sp.wild ? "（野生）" : "（家养）");
+      var dot = document.createElement("span");
+      dot.className = "sp-dot";
+      dot.style.background = SPECIES_COLORS[sp.id] || "#94a3b8";
+      var name = document.createElement("span");
+      name.textContent = speciesZh(sp.id);
+      var count = document.createElement("b");
+      count.textContent = "—";
+      chip.appendChild(dot); chip.appendChild(name); chip.appendChild(count);
+      el.speciesStrip.appendChild(chip);
+      state.speciesCountEls.set(sp.id, count);
+    }
+    function appendGroupLabel(text) {
+      var lbl = document.createElement("span");
+      lbl.className = "sp-group-label";
+      lbl.textContent = text;
+      el.speciesStrip.appendChild(lbl);
+    }
+    if (wild.length) {
+      appendGroupLabel("野生");
+      wild.forEach(appendChip);
+    }
+    if (wild.length && domestic.length) {
+      var div = document.createElement("span");
+      div.className = "sp-divider";
+      el.speciesStrip.appendChild(div);
+    }
+    if (domestic.length) {
+      appendGroupLabel("家养");
+      domestic.forEach(appendChip);
+    }
+  }
+
+  function resetSpeciesStrip() {
+    buildSpeciesStrip();
+    updateSpeciesCounts();
+  }
+
+  function updateSpeciesCounts() {
+    var d = ensureDerived();
+    var hasData = !!(state.content || d.animals.length > 0);
+    state.speciesCountEls.forEach(function (node, sp) {
+      setText(node, hasData ? String(d.speciesCounts[sp] || 0) : "—");
+    });
+  }
+
+  function populateRoleSelect() {
+    var current = el.rosterRole.value;
+    el.rosterRole.textContent = "";
+    var all = document.createElement("option");
+    all.value = "";
+    all.textContent = "全部职业";
+    el.rosterRole.appendChild(all);
+    var roles = [];
+    if (state.content && Array.isArray(state.content.roles) && state.content.roles.length) {
+      roles = state.content.roles.map(function (r) { return r && r.id ? r.id : null; }).filter(Boolean);
+    } else {
+      roles = Object.keys(ROLE_ZH);
+    }
+    roles.forEach(function (rid) {
+      var opt = document.createElement("option");
+      opt.value = rid;
+      opt.textContent = roleZh(rid);
+      el.rosterRole.appendChild(opt);
+    });
+    el.rosterRole.value = roles.indexOf(current) >= 0 ? current : "";
+  }
+
+  function resetRoleSelect() {
+    el.rosterRole.textContent = "";
+    var all = document.createElement("option");
+    all.value = "";
+    all.textContent = "全部职业";
+    el.rosterRole.appendChild(all);
+    el.rosterRole.value = "";
+  }
+
+  function updateHud() {
+    var d = ensureDerived();
+    var clock = d.clock;
+    if (clock && Number.isFinite(clock.minuteOfDay)) {
+      setText(el.hudTime, fmtMinute(clock.minuteOfDay));
+      setText(el.hudDay, "第 " + clock.day + " 天");
+      var weekday = Number.isFinite(clock.weekday) ? clock.weekday : ((Number(clock.day) - 1) % 7);
+      var wdText = WEEKDAY_ZH[weekday] || "—";
+      if (weekday === 5 || weekday === 6) wdText += "·周末";
+      setText(el.hudWeekday, wdText);
+      var phase = clock.phase || "day";
+      setText(el.hudPhase, phaseZh(phase));
+      var phaseCls = "phase-" + phase;
+      if (el.hudPhase.__cls !== phaseCls) {
+        el.hudPhase.__cls = phaseCls;
+        el.hudPhase.className = phaseCls;
+      }
+    } else {
+      setText(el.hudTime, "--:--");
+      setText(el.hudDay, "第 — 天");
+      setText(el.hudWeekday, "—");
+      setText(el.hudPhase, "—");
+      if (el.hudPhase.__cls !== "") {
+        el.hudPhase.__cls = "";
+        el.hudPhase.className = "";
+      }
+    }
+
+    var weather = d.weather && typeof d.weather.kind === "string" ? d.weather.kind : "clear";
+    setText(el.hudWeather, "天气 " + weatherZh(weather));
+    setClass(el.hudWeather, "wx-" + weather);
+    setClass(el.hudWxDot, "wx-dot wx-" + weather);
+
+    var stats = d.stats;
+    var residentCount = stats && Number.isFinite(stats.residents) ? stats.residents : d.residents.length;
+    var wildCount = stats && Number.isFinite(stats.wildlife) ? stats.wildlife : d.wild;
+    var domesticCount = stats && Number.isFinite(stats.domestic) ? stats.domestic : d.domestic;
+    var hasPopulation = !!stats || state.content || d.residents.length > 0;
+    setText(el.hudCounts, hasPopulation
+      ? "居民 " + residentCount + " · 家养 " + domesticCount + " · 野生 " + wildCount
+      : "居民 — · 家养 — · 野生 —");
+    if (stats) {
+      setTitle(el.hudCountsChip, "人口（TownStats）· 捕猎 " + (stats.hunts || 0) + " · 社交 " + (stats.socialEncounters || 0) + " · 用餐 " + (stats.meals || 0));
+    } else {
+      setTitle(el.hudCountsChip, "人口（TownStats）");
+    }
+
+    setText(el.hudBrain, "BT " + d.bt + " · AI " + d.aiBrains);
+    setTitle(el.hudBrain.parentNode, "居民大脑模式：BT 行为树 " + d.bt + " 人 · AI 外部大脑 " + d.aiBrains + " 人");
+
+    var ai = d.ai;
+    if (ai && ai.enabled) {
+      var bad = (Number(ai.invalid) || 0) + (Number(ai.errors) || 0);
+      setText(el.hudAi, "AI " + (Number(ai.ok) || 0) + "/" + (Number(ai.requests) || 0) + (bad ? " · 异常 " + bad : ""));
+      setTitle(el.hudAiChip, "TownAIStats · 分配 " + (ai.assigned || 0) + " 人 · 请求 " + (ai.requests || 0) +
+        " · 成功 " + (ai.ok || 0) + " · 无效 " + (ai.invalid || 0) + " · 错误 " + (ai.errors || 0) +
+        " · 回退 " + (ai.fallbacks || 0) + " · 平均延迟 " + (Number(ai.avgLatencyMs) || 0).toFixed(0) + " ms" +
+        " · 异常 " + bad);
+    } else if (ai) {
+      setText(el.hudAi, "AI 未启用");
+      setTitle(el.hudAiChip, "TownAIStats · 外部 AI 未启用（enabled=false，全部居民使用行为树）");
+    } else {
+      setText(el.hudAi, "AI —");
+      setTitle(el.hudAiChip, "外部 AI 统计（TownAIStats）");
+    }
+
+    var ownVis = state.ownEntityId !== null ? d.byEid.get(state.ownEntityId) : null;
+    if (state.joined) {
+      if (ownVis && ownVis.type === "visitor") {
+        var vname = (ownVis.info && ownVis.info.name) || state.participantKey || "访客";
+        var vt = ownVis.transform;
+        var pos = vt && Number.isFinite(vt.x) && Number.isFinite(vt.y)
+          ? "(" + vt.x.toFixed(1) + ", " + vt.y.toFixed(1) + ")" : "(—, —)";
+        setText(el.hudVisitor, "访客 " + cleanText(vname, 24) + " @ " + pos);
+        var visitorNames = d.visitors.map(function (v) {
+          return ((v.info && v.info.name) || "访客") + (v.eid === state.ownEntityId ? "（你）" : "");
+        }).join("、");
+        setTitle(el.hudVisitor.parentNode, "在线访客 " + d.visitors.length + " 人：" + (visitorNames || "—"));
+      } else {
+        setText(el.hudVisitor, state.ownEntityId === null ? "访客未绑定" : "等待访客实体 #" + state.ownEntityId);
+      }
+    } else {
+      setText(el.hudVisitor, "访客 —");
+      setTitle(el.hudVisitor.parentNode, "访客身份与位置（VisitorInfo / transform）");
+    }
+
+    setText(el.hudNet, "tick " + (state.tick === null ? "—" : state.tick) + " · RTT " + (state.rtt === null ? "—" : state.rtt + "ms"));
+    setTitle(el.hudNet, "世界 tick：" + (state.tick === null ? "—" : state.tick) + " · tick 频率 " + state.tickRate + " tps · RTT " + (state.rtt === null ? "—" : state.rtt + " ms"));
+
+    updateSpeciesCounts();
+
+    // Average needs
+    if (d.avgNeeds) {
+      for (var i = 0; i < NEED_KEYS.length; i += 1) {
+        var key = NEED_KEYS[i];
+        var val = d.avgNeeds[key];
+        setText(el.avgVals[key], String(Math.round(val)));
+        updateBar(el.avgFills[key], val, needLevel(val));
+      }
+    } else {
+      for (var j = 0; j < NEED_KEYS.length; j += 1) {
+        var k2 = NEED_KEYS[j];
+        setText(el.avgVals[k2], "—");
+        updateBar(el.avgFills[k2], 0, "");
+      }
+    }
+
+    // Connection meta
+    if (state.joined) {
+      setText(el.connMeta, "身份 " + cleanText(state.participantKey || "—", 48) +
+        " · 实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
+        " · 会话 " + shortId(state.sessionId) +
+        (state.tick === null ? "" : " · tick " + state.tick));
+    } else if (state.ws) {
+      setText(el.connMeta, "正在连接…");
+    } else {
+      setText(el.connMeta, "未加入世界");
+    }
+
+    updateMapEmpty();
+    updateChatEnabled();
+  }
+
+  function updateChatEnabled() {
+    var disabled = !state.joined;
+    if (el.chatInput.disabled !== disabled) el.chatInput.disabled = disabled;
+    if (el.sendChatBtn.disabled !== disabled) el.sendChatBtn.disabled = disabled;
+  }
+
+  // =====================================================================
+  // Roster
+  // =====================================================================
+  function resetRosterDom() {
+    state.rosterRows = new Map();
+    state.rosterBuilt = false;
+    el.rosterList.textContent = "";
+    var ph = document.createElement("div");
+    ph.className = "roster-empty";
+    ph.textContent = "连接后显示居民名册";
+    el.rosterList.appendChild(ph);
+    setText(el.rosterCount, "0 / 0");
+  }
+
+  function rosterDirectory() {
+    if (state.content && Array.isArray(state.content.residents) && state.content.residents.length) {
+      return state.content.residents.filter(function (r) { return r && r.id; });
+    }
+    var d = ensureDerived();
+    if (d.residents.length) {
+      return d.residents.map(function (r) { return r.info; });
+    }
+    return null;
+  }
+
+  function buildRosterStructure() {
+    var dir = rosterDirectory();
+    el.rosterList.textContent = "";
+    state.rosterRows = new Map();
+    if (!dir || !dir.length) {
+      var ph = document.createElement("div");
+      ph.className = "roster-empty";
+      ph.textContent = state.joined ? "等待居民数据…" : "连接后显示居民名册";
+      el.rosterList.appendChild(ph);
+      state.rosterBuilt = false;
+      return;
+    }
+    var sorted = dir.slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+    var frag = document.createDocumentFragment();
+    sorted.forEach(function (info) {
+      var rid = String(info.id);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "roster-row";
+      btn.setAttribute("role", "listitem");
+      btn.dataset.rid = rid;
+      var dot = document.createElement("span");
+      dot.className = "role-dot";
+      dot.style.background = ROLE_COLORS[info.role] || "#94a3b8";
+      var main = document.createElement("span");
+      main.className = "roster-main";
+      var top = document.createElement("span");
+      top.className = "roster-top";
+      var name = document.createElement("span");
+      name.className = "roster-name";
+      name.textContent = info.name || rid;
+      var badge = document.createElement("span");
+      badge.className = "brain-badge bt";
+      badge.textContent = "BT";
+      var ridEl = document.createElement("span");
+      ridEl.className = "rid";
+      ridEl.textContent = rid;
+      top.appendChild(name);
+      top.appendChild(badge);
+      top.appendChild(ridEl);
+      var sub = document.createElement("span");
+      sub.className = "roster-sub";
+      sub.textContent = "—";
+      main.appendChild(top);
+      main.appendChild(sub);
+      btn.appendChild(dot);
+      btn.appendChild(main);
+      frag.appendChild(btn);
+      state.rosterRows.set(rid, { btn: btn, dot: dot, name: name, badge: badge, sub: sub, info: info, sig: "" });
+    });
+    el.rosterList.appendChild(frag);
+    state.rosterBuilt = true;
+  }
+
+  function updateRoster(force) {
+    if (!state.rosterBuilt) {
+      var dir = rosterDirectory();
+      if (dir && dir.length) {
+        buildRosterStructure();
+      } else {
+        var ph = el.rosterList.querySelector(".roster-empty");
+        if (!ph) {
+          el.rosterList.textContent = "";
+          ph = document.createElement("div");
+          ph.className = "roster-empty";
+          el.rosterList.appendChild(ph);
+        }
+        setText(ph, state.joined ? "等待居民数据…" : "连接后显示居民名册");
+        setText(el.rosterCount, "0 / 0");
+        return;
+      }
+    }
+    var d = ensureDerived();
+    var q = el.rosterSearch.value.trim().toLowerCase();
+    var roleFilter = el.rosterRole.value;
+    var total = state.rosterRows.size;
+    var shown = 0;
+    state.rosterRows.forEach(function (row, rid) {
+      var res = d.byRid.get(rid) || null;
+      var info = res ? res.info : row.info;
+      var role = info && info.role ? info.role : "";
+      var st = res && res.state ? res.state : null;
+      var activity = st ? activityZh(st.activity) : (state.joined ? "不在视野" : "—");
+      var goalText = st && st.goal ? goalZh(st.goal) : "";
+      var place = st && st.placeId ? placeName(st.placeId) : "";
+      var brain = st ? (st.brain === "ai" ? "AI" : "BT") : "—";
+      var rZh = roleZh(role);
+      var name = info && info.name ? info.name : rid;
+      var hay = (name + " " + rid + " " + role + " " + rZh + " " + activity + " " + goalText + " " + place).toLowerCase();
+      var visible = (!q || hay.indexOf(q) >= 0) && (!roleFilter || role === roleFilter);
+      if (row.btn.classList.contains("hidden") === visible) row.btn.classList.toggle("hidden", !visible);
+      if (!visible) return;
+      shown += 1;
+      var selected = !!(state.selected && state.selected.kind === "resident" && state.selected.rid === rid);
+      var selCls = selected ? "roster-row selected" : "roster-row";
+      if (row.btn.__sc !== selCls) {
+        row.btn.__sc = selCls;
+        row.btn.className = selCls;
+      }
+      var subText = rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " · " + place : "");
+      var badgeText = brain;
+      var sig = name + "|" + role + "|" + activity + "|" + goalText + "|" + place + "|" + brain + "|" + (res ? "1" : "0") + "|" + (selected ? "1" : "0");
+      if (force || row.sig !== sig) {
+        row.sig = sig;
+        setText(row.name, name);
+        setText(row.sub, subText);
+        setText(row.badge, badgeText);
+        setClass(row.badge, "brain-badge " + (brain === "AI" ? "ai" : "bt"));
+        var title = name + "（" + rid + "）· " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "");
+        row.btn.title = title;
+        row.btn.setAttribute("aria-pressed", selected ? "true" : "false");
+      }
+    });
+    setText(el.rosterCount, shown + " / " + total);
+  }
+
+  // =====================================================================
+  // Detail panel
+  // =====================================================================
+  function formatTarget(t, d) {
+    if (!t) return "（无目标）";
+    if (state.placesById.has(t)) return placeLabel(t);
+    if (d && d.byRid && d.byRid.has(t)) {
+      var r = d.byRid.get(t);
+      return r.info.name + "（" + r.info.id + "）";
+    }
+    if (state.content && Array.isArray(state.content.residents)) {
+      for (var i = 0; i < state.content.residents.length; i += 1) {
+        var cr = state.content.residents[i];
+        if (cr && (cr.id === t || cr.name === t)) return (cr.name || cr.id) + "（" + cr.id + "）";
+      }
+    }
+    return String(t);
+  }
+
+  function updateDetail(force) {
+    var d = ensureDerived();
+    var sel = state.selected;
+    var res = null, animal = null, vis = null;
+    var kindShown = null;
+    var emptyMsg = "点击地图上的居民、动物或访客，或从下方名册选择居民。";
+    if (sel) {
+      if (sel.kind === "resident") {
+        res = d.byRid.get(sel.rid) || null;
+        if (res) kindShown = "resident";
+        else emptyMsg = "所选居民当前不在视野内，或数据尚未到达。";
+      } else if (sel.kind === "animal") {
+        var it = d.byEid.get(sel.eid);
+        if (it && it.type === "animal") { animal = it; kindShown = "animal"; }
+        else emptyMsg = "所选动物已消失（可能被捕猎）。";
+      } else if (sel.kind === "visitor") {
+        var iv = d.byEid.get(sel.eid);
+        if (iv && iv.type === "visitor") { vis = iv; kindShown = "visitor"; }
+        else emptyMsg = "所选访客已离开。";
+      }
+    }
+    setHidden(el.detailEmpty, !!kindShown);
+    setText(el.detailEmpty, emptyMsg);
+    setHidden(el.detailResident, kindShown !== "resident");
+    setHidden(el.detailAnimal, kindShown !== "animal");
+    setHidden(el.detailVisitor, kindShown !== "visitor");
+    setHidden(el.deselectBtn, !sel);
+
+    if (kindShown === "resident") {
+      var info = res.info, st = res.state, needs = res.needs, dir = res.directive, tr = res.transform;
+      var brain = st && st.brain === "ai" ? "ai" : "bt";
+      setText(el.detName, info.name || info.id);
+      setText(el.detSub, info.id + " · " + roleZh(info.role) + " · " + (AGE_ZH[info.ageGroup] || info.ageGroup || "—") +
+        " · 脑模式 " + (brain === "ai" ? "AI 外部大脑" : "BT 行为树"));
+      setText(el.detBrainBadge, brain === "ai" ? "AI" : "BT");
+      setClass(el.detBrainBadge, "brain-badge " + brain);
+      setTitle(el.detBrainBadge, brain === "ai" ? "由外部 AI 指令驱动（brain = ai）" : "由确定性行为树驱动（brain = bt）");
+      setText(el.detailSub, info.name || info.id);
+
+      setText(el.detHome, placeLabel(info.homeId));
+      setText(el.detWork, info.workplaceId ? placeLabel(info.workplaceId) : "无");
+      setText(el.detHousehold, info.household !== undefined && info.household !== null ? "第 " + info.household + " 户" : "—");
+      setText(el.detPos, "#" + res.eid + " · " + (tr && Number.isFinite(tr.x) && Number.isFinite(tr.y)
+        ? "(" + tr.x.toFixed(1) + ", " + tr.y.toFixed(1) + ") · " + (tr.space || "default") : "—"));
+
+      setText(el.detActivity, "活动 " + (st ? activityZh(st.activity) : "—"));
+      setText(el.detGoal, "目标 " + (st ? goalZh(st.goal) : "—"));
+      var placeText = st && st.placeId ? placeLabel(st.placeId) : "—";
+      setText(el.detPlace, "地点 " + placeText);
+      setTitle(el.detPlace, placeText);
+      setText(el.detIndoor, st && st.indoor ? "室内" : "室外");
+      setClass(el.detIndoor, "state-pill " + (st && st.indoor ? "indoor" : "outdoor"));
+
+      if (dir) {
+        setHidden(el.detDirective, false);
+        setText(el.detDirectiveAction, aiActionZh(dir.action));
+        setText(el.detDirectiveTarget, formatTarget(dir.target, d));
+        setText(el.detDirectiveReason, dir.reason ? "原因：" + dir.reason : "（无原因说明）");
+        var remain = Number(dir.untilTick) - Number(state.tick === null ? 0 : state.tick);
+        setText(el.detDirectiveTtl, remain > 0
+          ? "剩余 " + remain + " tick（约 " + (remain / (state.tickRate || 20)).toFixed(1) + " 秒）"
+          : "已到期，等待服务器清理");
+        el.detDirective.title = "issuedTick " + dir.issuedTick + " · untilTick " + dir.untilTick;
+      } else {
+        setHidden(el.detDirective, true);
+      }
+
+      for (var i = 0; i < NEED_KEYS.length; i += 1) {
+        var key = NEED_KEYS[i];
+        var raw = needs && Number.isFinite(needs[key]) ? needs[key] : null;
+        if (raw === null) {
+          setText(el.detNeedVals[key], "—");
+          updateBar(el.detNeedFills[key], 0, "");
+          el.detNeedVals[key].title = "";
+        } else {
+          var v = Math.round(raw);
+          setText(el.detNeedVals[key], String(v));
+          updateBar(el.detNeedFills[key], v, needLevel(v));
+          el.detNeedVals[key].title = NEED_ZH[key] + " " + v + " / 100";
+        }
+      }
+    } else if (kindShown === "animal") {
+      var ainfo = animal.info || {};
+      var species = ainfo.species || animal.ent.kind || "animal";
+      var beh = animal.state ? animal.state.behavior : "";
+      var atr = animal.transform;
+      setText(el.detAnimalName, speciesZh(species) + " #" + animal.eid);
+      setText(el.detAnimalKind, species + " · " + (ainfo.wild ? "野生动物" : "家养动物"));
+      setText(el.detAnimalTag, ainfo.wild ? "野生" : "家养");
+      setClass(el.detAnimalTag, "brain-badge " + (ainfo.wild ? "wild" : "domestic"));
+      setText(el.detailSub, speciesZh(species) + " #" + animal.eid);
+      setText(el.detAnimalBehavior, behaviorZh(beh));
+      setText(el.detAnimalHome, ainfo.homeId ? placeLabel(ainfo.homeId) : "—");
+      if (ainfo.ownerResidentId) {
+        var owner = d.byRid.get(ainfo.ownerResidentId);
+        var ownerName = owner && owner.info ? owner.info.name : null;
+        if (!ownerName && state.content && Array.isArray(state.content.residents)) {
+          for (var ci = 0; ci < state.content.residents.length; ci += 1) {
+            if (state.content.residents[ci] && state.content.residents[ci].id === ainfo.ownerResidentId) {
+              ownerName = state.content.residents[ci].name;
+              break;
+            }
+          }
+        }
+        setText(el.detAnimalOwner, (ownerName ? ownerName + " " : "") + "（" + ainfo.ownerResidentId + "）");
+      } else {
+        setText(el.detAnimalOwner, "—");
+      }
+      setText(el.detAnimalPos, "#" + animal.eid + " · " + (atr && Number.isFinite(atr.x) && Number.isFinite(atr.y)
+        ? "(" + atr.x.toFixed(1) + ", " + atr.y.toFixed(1) + ")" : "—"));
+    } else if (kindShown === "visitor") {
+      var vinfo = vis.info || {};
+      var vname2 = vinfo.name || (vis.eid === state.ownEntityId ? state.participantKey : null) || "访客";
+      var vtr = vis.transform;
+      setText(el.detVisitorName, vname2);
+      setText(el.detVisitorId, "实体 #" + vis.eid + (vis.eid === state.ownEntityId ? " · 你" : ""));
+      setText(el.detailSub, vname2 + " #" + vis.eid);
+      setText(el.detVisitorPos, vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y)
+        ? "(" + vtr.x.toFixed(1) + ", " + vtr.y.toFixed(1) + ") · " + (vtr.space || "default") : "—");
+    } else {
+      setText(el.detailSub, "未选择");
+    }
+  }
+
+  function selectResident(rid, focus) {
+    state.selected = { kind: "resident", rid: rid };
+    if (focus) centerOnSelected();
+    updateDetail(true);
+    updateRoster(true);
+  }
+
+  function clearSelection() {
+    if (!state.selected) return;
+    state.selected = null;
+    updateDetail(true);
+    updateRoster(true);
+  }
+
+  function centerOnSelected() {
+    if (!state.map) return;
+    var d = ensureDerived();
+    var s = resolvedSelected(d);
+    if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
+      var targetScale = Math.max(state.cam.scale, state.fitScale * 1.75);
+      state.cam.scale = clamp(targetScale, Math.max(1.5, state.fitScale * 0.85), 64);
+      state.cam.cx = s.x;
+      state.cam.cy = s.y;
+      clampCam();
+      updateZoomLabel();
+    }
+  }
+
+  function syncFollowButton() {
+    el.followBtn.setAttribute("aria-pressed", state.follow ? "true" : "false");
+    setClass(el.followBtn, "btn btn-small" + (state.follow ? " toggle-on" : ""));
+  }
+
+  // =====================================================================
+  // Canvas camera & rendering
+  // =====================================================================
+  function computeFitScale() {
+    if (!state.map || state.viewW < 10 || state.viewH < 10) return 8;
+    return Math.max(0.8, Math.min(state.viewW / state.map.width, state.viewH / state.map.height) * 0.97);
+  }
+
+  function fitTown() {
+    if (!state.map) return;
+    if (state.viewW < 10 || state.viewH < 10) { state.camReady = false; return; }
+    state.fitScale = computeFitScale();
+    state.cam.cx = state.map.width / 2;
+    state.cam.cy = state.map.height / 2;
+    state.cam.scale = state.fitScale;
+    state.camReady = true;
+    updateZoomLabel();
+  }
+
+  function clampCam() {
+    if (!state.map) return;
+    var w = state.map.width, h = state.map.height;
+    var scale = state.cam.scale;
+    var vw = state.viewW, vh = state.viewH;
+    if (vw <= 0 || vh <= 0) {
+      state.cam.cx = clamp(state.cam.cx, 0, w);
+      state.cam.cy = clamp(state.cam.cy, 0, h);
+      return;
+    }
+    var halfW = vw / (2 * scale);
+    var halfH = vh / (2 * scale);
+    if (w <= halfW * 2) state.cam.cx = w / 2;
+    else state.cam.cx = clamp(state.cam.cx, halfW, w - halfW);
+    if (h <= halfH * 2) state.cam.cy = h / 2;
+    else state.cam.cy = clamp(state.cam.cy, halfH, h - halfH);
+  }
+
+  function updateZoomLabel() {
+    if (!state.map || !state.fitScale) {
+      setText(el.zoomLabel, "—");
+      setTitle(el.zoomLabel, "相对适应全镇的缩放比例");
+      return;
+    }
+    var rel = state.cam.scale / state.fitScale;
+    setText(el.zoomLabel, Math.round(rel * 100) + "%");
+    setTitle(el.zoomLabel, "当前每格约 " + state.cam.scale.toFixed(1) + " px（适应全镇 " + state.fitScale.toFixed(1) + " px）");
+  }
+
+  function zoomAt(sx, sy, nextScale) {
+    if (!state.map) return;
+    var minS = Math.max(1.5, state.fitScale * 0.85);
+    var maxS = 64;
+    nextScale = clamp(nextScale, minS, maxS);
+    if (Math.abs(nextScale - state.cam.scale) < 0.0001) return;
+    var rs = state.follow ? resolvedSelected(ensureDerived()) : null;
+    if (rs && Number.isFinite(rs.x) && Number.isFinite(rs.y)) {
+      state.cam.scale = nextScale;
+      state.cam.cx = rs.x;
+      state.cam.cy = rs.y;
+    } else {
+      var wx = state.cam.cx + (sx - state.viewW / 2) / state.cam.scale;
+      var wy = state.cam.cy + (sy - state.viewH / 2) / state.cam.scale;
+      state.cam.scale = nextScale;
+      state.cam.cx = wx - (sx - state.viewW / 2) / nextScale;
+      state.cam.cy = wy - (sy - state.viewH / 2) / nextScale;
+      clampCam();
+    }
+    updateZoomLabel();
+  }
+
+  function resetView() {
+    state.follow = false;
+    syncFollowButton();
+    state.filters = { residents: true, wild: true, domestic: true, buildings: true, pois: true };
+    updateFiltersDom();
+    fitTown();
+  }
+
+  function updateFiltersDom() {
+    var buttons = el.filterGroup.querySelectorAll("[data-filter]");
+    for (var i = 0; i < buttons.length; i += 1) {
+      var btn = buttons[i];
+      var key = btn.getAttribute("data-filter");
+      var on = !!state.filters[key];
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function resizeCanvas() {
+    var w = Math.max(0, Math.floor(el.stageWrap.clientWidth));
+    var h = Math.max(0, Math.floor(el.stageWrap.clientHeight));
+    if (w === state.viewW && h === state.viewH) return;
+    state.viewW = w;
+    state.viewH = h;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    state.dpr = dpr;
+    if (w > 0 && h > 0) {
+      el.canvas.width = Math.max(1, Math.round(w * dpr));
+      el.canvas.height = Math.max(1, Math.round(h * dpr));
+    }
+    if (state.map) {
+      if (!state.camReady) fitTown();
+      else {
+        state.fitScale = computeFitScale();
+        clampCam();
+        updateZoomLabel();
+      }
+    }
+  }
+
+  function rr(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawLabelPill(ctx, text, cx, cy, opts) {
+    opts = opts || {};
+    var size = opts.size || 10;
+    ctx.font = "600 " + size + "px " + FONT_STACK;
+    var tw = ctx.measureText(text).width;
+    var padX = opts.padX !== undefined ? opts.padX : 4;
+    var w = tw + padX * 2;
+    var h = size + 5;
+    var bx = Math.round(cx - w / 2);
+    var by = Math.round(cy - h / 2);
+    var maxBx = Math.max(3, state.viewW - w - 3);
+    var maxBy = Math.max(3, state.viewH - h - 3);
+    bx = Math.max(3, Math.min(maxBx, bx));
+    by = Math.max(3, Math.min(maxBy, by));
+    rr(ctx, bx, by, w, h, opts.radius !== undefined ? opts.radius : 4);
+    ctx.fillStyle = opts.bg || "rgba(7,12,22,0.78)";
+    ctx.fill();
+    if (opts.stroke) {
+      ctx.strokeStyle = opts.stroke;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = opts.color || "#f1f5f9";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, bx + padX, by + h / 2 + 0.5);
+    return { x: bx, y: by, w: w, h: h };
+  }
+
+  function drawStar(ctx, cx, cy, outer, points, fill, stroke) {
+    ctx.beginPath();
+    for (var i = 0; i < points * 2; i += 1) {
+      var ang = -Math.PI / 2 + i * Math.PI / points;
+      var rad = (i % 2 === 0) ? outer : outer * 0.46;
+      var px = cx + Math.cos(ang) * rad;
+      var py = cy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+
+  var rainDrops = (function () {
+    var arr = [];
+    var x = 1234567;
+    for (var i = 0; i < 110; i += 1) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      var rx = (x & 0xffff) / 65535;
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      var ry = (x & 0xffff) / 65535;
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      var rs = 0.7 + ((x & 0xff) / 255) * 0.7;
+      arr.push({ x: rx, y: ry, s: rs });
+    }
+    return arr;
+  })();
+
+  function drawWeatherParticles(ctx, weather, now, mapLeft, mapTop, mapW, mapH) {
+    if (weather !== "rain" && weather !== "storm") return;
+    var storm = weather === "storm";
+    var count = storm ? 100 : 64;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mapLeft, mapTop, mapW, mapH);
+    ctx.clip();
+    ctx.strokeStyle = storm ? "rgba(196, 181, 253, 0.34)" : "rgba(147, 197, 253, 0.28)";
+    ctx.lineWidth = 1;
+    var W = state.viewW + 80;
+    var H = state.viewH + 60;
+    var t = now * (storm ? 0.00042 : 0.0003);
+    for (var i = 0; i < count; i += 1) {
+      var drop = rainDrops[i];
+      var rx = ((drop.x * W + t * 520 * drop.s) % W) - 40;
+      var ry = ((drop.y * H + t * 1200 * drop.s) % H) - 30;
+      var len = storm ? 15 : 11;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 4, ry + len);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function selectedPlaceId(d) {
+    if (!state.selected || state.selected.kind !== "resident") return null;
+    var r = d.byRid.get(state.selected.rid);
+    return r && r.state ? r.state.placeId : null;
+  }
+
+  function baseMarkerRadius(scale) { return clamp(scale * 0.36, 2.8, 7.4); }
+  function residentRingRadius(scale) {
+    var r = baseMarkerRadius(scale);
+    return r + Math.max(1.4, r * 0.34) + 0.6;
+  }
+  function animalRadiusFor(item, scale) {
+    var sp = (item.info && item.info.species) || item.ent.kind || "";
+    return baseMarkerRadius(scale) * (SPECIES_SIZE[sp] || 1);
+  }
+  function visitorRadiusFor(scale) {
+    return Math.max(baseMarkerRadius(scale) * 1.15, 4.4) * 1.45;
+  }
+  function markerRadiusForItem(item, scale) {
+    if (item.type === "resident") return residentRingRadius(scale);
+    if (item.type === "visitor") return visitorRadiusFor(scale);
+    return animalRadiusFor(item, scale) + 1.8;
+  }
+
+  function drawResidentMarker(ctx, r, sx, sy, scale, baseR) {
+    var info = r.info, st = r.state;
+    var color = ROLE_COLORS[info.role] || "#94a3b8";
+    var act = st ? st.activity : "";
+    var ring = ACTIVITY_RING[act] || "#64748b";
+    var rpx = baseR;
+    var indoor = !!(st && st.indoor);
+    ctx.save();
+    if (indoor) ctx.globalAlpha = 0.82;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rpx + Math.max(1.4, rpx * 0.34), 0, TAU);
+    ctx.strokeStyle = ring;
+    ctx.lineWidth = Math.max(1.2, rpx * 0.28);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sx, sy, rpx, 0, TAU);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "#081018";
+    ctx.stroke();
+    if (rpx >= 3.6) {
+      ctx.beginPath();
+      ctx.arc(sx - rpx * 0.28, sy - rpx * 0.28, Math.max(0.7, rpx * 0.22), 0, TAU);
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.fill();
+    }
+    ctx.restore();
+
+    if (act === "sleeping") {
+      var fs = clamp(rpx * 2.1, 8, 12);
+      ctx.font = "700 " + fs + "px " + FONT_STACK;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = "rgba(7,12,22,0.85)";
+      ctx.strokeText("z", sx + rpx + 2, sy - rpx - 1);
+      ctx.fillStyle = "#c7d2fe";
+      ctx.fillText("z", sx + rpx + 2, sy - rpx - 1);
+    } else if (act === "sheltering") {
+      var fs2 = clamp(rpx * 2.0, 8, 12);
+      ctx.font = "800 " + fs2 + "px " + FONT_STACK;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = "rgba(7,12,22,0.85)";
+      ctx.strokeText("!", sx + rpx + 2, sy - rpx - 1);
+      ctx.fillStyle = "#e9d5ff";
+      ctx.fillText("!", sx + rpx + 2, sy - rpx - 1);
+    }
+    if (st && st.brain === "ai") {
+      var ar = Math.max(1.9, rpx * 0.52);
+      drawStar(ctx, sx + rpx * 0.95, sy - rpx * 0.95, ar, 4, "#fbbf24", "#081018");
+    }
+  }
+
+  function drawAnimalMarker(ctx, a, sx, sy, scale, baseR) {
+    var sp = (a.info && a.info.species) || a.ent.kind || "";
+    var color = SPECIES_COLORS[sp] || "#cbd5e1";
+    var size = SPECIES_SIZE[sp] || 1;
+    var r = baseR * size;
+    var beh = a.state ? a.state.behavior : "";
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "#081018";
+
+    if (sp === "bird") {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1.4, r * 0.42);
+      ctx.lineCap = "round";
+      var w = r * 1.25;
+      ctx.beginPath();
+      ctx.moveTo(sx - w, sy - r * 0.35);
+      ctx.quadraticCurveTo(sx - w * 0.35, sy - r * 0.9, sx, sy);
+      ctx.quadraticCurveTo(sx + w * 0.35, sy - r * 0.9, sx + w, sy - r * 0.35);
+      ctx.stroke();
+      ctx.lineCap = "butt";
+    } else if (sp === "fox") {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - r * 1.45);
+      ctx.lineTo(sx + r * 1.15, sy);
+      ctx.lineTo(sx, sy + r * 1.45);
+      ctx.lineTo(sx - r * 1.15, sy);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = "#081018";
+      ctx.stroke();
+    } else if (sp === "wolf") {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - r * 1.5);
+      ctx.lineTo(sx + r * 1.25, sy + r * 1.05);
+      ctx.lineTo(sx - r * 1.25, sy + r * 1.05);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    } else if (sp === "dog") {
+      rr(ctx, sx - r, sy - r, r * 2, r * 2, Math.max(1, r * 0.4));
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    } else if (sp === "cat") {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.9, sy - r * 0.25);
+      ctx.lineTo(sx - r * 0.75, sy - r * 1.42);
+      ctx.lineTo(sx - r * 0.05, sy - r * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx + r * 0.9, sy - r * 0.25);
+      ctx.lineTo(sx + r * 0.75, sy - r * 1.42);
+      ctx.lineTo(sx + r * 0.05, sy - r * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 0.92, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = "#081018";
+      ctx.stroke();
+    } else if (sp === "cow") {
+      rr(ctx, sx - r * 1.1, sy - r * 0.78, r * 2.2, r * 1.56, r * 0.45);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      if (r >= 3.2) {
+        ctx.fillStyle = "#1f2937";
+        ctx.beginPath();
+        ctx.arc(sx - r * 0.35, sy - r * 0.12, r * 0.28, 0, TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx + r * 0.45, sy + r * 0.22, r * 0.22, 0, TAU);
+        ctx.fill();
+      }
+    } else if (sp === "sheep") {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 1.02, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx - r * 0.52, sy - r * 0.22, r * 0.4, 0, TAU);
+      ctx.arc(sx + r * 0.5, sy + r * 0.2, r * 0.36, 0, TAU);
+      ctx.fillStyle = "rgba(0,0,0,0.12)";
+      ctx.fill();
+    } else if (sp === "chicken") {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 0.78, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.18, sy - r * 0.78, r * 0.26, 0, TAU);
+      ctx.fillStyle = "#ef4444";
+      ctx.fill();
+    } else if (sp === "horse") {
+      rr(ctx, sx - r * 1.06, sy - r * 0.68, r * 2.12, r * 1.36, r * 0.5);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      ctx.fillRect(sx - r * 0.95, sy - r * 0.95, r * 0.55, r * 0.5);
+    } else if (sp === "rabbit") {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 0.9;
+      if (r >= 2.6) {
+        ctx.beginPath();
+        ctx.ellipse(sx - r * 0.32, sy - r * 0.95, r * 0.2, r * 0.52, -0.18, 0, TAU);
+        ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(sx + r * 0.32, sy - r * 0.95, r * 0.2, r * 0.52, 0.18, 0, TAU);
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 0.84, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = "#081018";
+      ctx.stroke();
+    } else if (sp === "deer") {
+      if (r >= 3) {
+        ctx.strokeStyle = "#e8d5b5";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(sx - r * 0.35, sy - r * 0.85);
+        ctx.lineTo(sx - r * 0.55, sy - r * 1.55);
+        ctx.moveTo(sx - r * 0.55, sy - r * 1.3);
+        ctx.lineTo(sx - r * 0.85, sy - r * 1.42);
+        ctx.moveTo(sx + r * 0.35, sy - r * 0.85);
+        ctx.lineTo(sx + r * 0.55, sy - r * 1.55);
+        ctx.moveTo(sx + r * 0.55, sy - r * 1.3);
+        ctx.lineTo(sx + r * 0.85, sy - r * 1.42);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    if (beh === "hunting") {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 2.4, 0, TAU);
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else if (beh === "fleeing") {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 2.2, 0, TAU);
+      ctx.strokeStyle = "rgba(248,250,252,0.85)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([2, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  function drawVisitorMarker(ctx, vis, sx, sy, scale, baseR, own) {
+    var size = visitorRadiusFor(scale);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - size);
+    ctx.lineTo(sx + size, sy);
+    ctx.lineTo(sx, sy + size);
+    ctx.lineTo(sx - size, sy);
+    ctx.closePath();
+    ctx.fillStyle = own ? "#f8fafc" : "#7dd3fc";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = own ? "#f59e0b" : "#081018";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(1, size * 0.25), 0, TAU);
+    ctx.fillStyle = "#0f172a";
+    ctx.fill();
+    var isSel = state.selected && state.selected.kind === "visitor" && state.selected.eid === vis.eid;
+    if (!isSel && (own || scale >= 15)) {
+      var name = (vis.info && vis.info.name) || (own ? (state.participantKey || "访客") : "访客");
+      var label = (own ? "你 · " : "访客 · ") + name;
+      drawLabelPill(ctx, label, sx, sy - size - 9, {
+        size: 10,
+        bg: "rgba(7,12,22,0.82)",
+        stroke: own ? "rgba(245,158,11,0.6)" : null,
+        color: own ? "#fef3c7" : "#e2e8f0"
+      });
+    }
+  }
+
+  function selectedLabelFor(item) {
+    if (item.type === "resident") {
+      var act = item.state ? activityZh(item.state.activity) : "—";
+      return (item.info.name || item.info.id) + " · " + act;
+    }
+    if (item.type === "animal") {
+      var sp = (item.info && item.info.species) || item.ent.kind;
+      var beh = item.state ? behaviorZh(item.state.behavior) : "—";
+      return speciesZh(sp) + " · " + beh;
+    }
+    var name = (item.info && item.info.name) || "访客";
+    return (item.eid === state.ownEntityId ? "你 · " : "访客 · ") + name;
+  }
+
+  function drawEntityRing(ctx, item, mode, now) {
+    var v = state.view;
+    var tr = item.transform;
+    if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
+    if (item.type === "resident" && !state.filters.residents) return;
+    if (item.type === "animal" && (item.info.wild ? !state.filters.wild : !state.filters.domestic)) return;
+    var sx = v.left + tr.x * v.scale;
+    var sy = v.top + tr.y * v.scale;
+    if (sx < -30 || sy < -30 || sx > v.W + 30 || sy > v.H + 30) return;
+    var mr = markerRadiusForItem(item, v.scale);
+    if (mode === "selected") {
+      var pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+      ctx.beginPath();
+      ctx.arc(sx, sy, mr + 5 + pulse * 2.2, 0, TAU);
+      ctx.strokeStyle = "rgba(251,191,36,0.95)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, mr + 2.4, 0, TAU);
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      var label = selectedLabelFor(item);
+      var labelY = sy - mr - 14;
+      if (labelY < 14) labelY = sy + mr + 16;
+      drawLabelPill(ctx, label, sx, labelY, {
+        size: 11,
+        bg: "rgba(15,23,42,0.94)",
+        stroke: "rgba(251,191,36,0.85)",
+        color: "#fef3c7"
+      });
+    } else {
+      ctx.beginPath();
+      ctx.arc(sx, sy, mr + 4.2, 0, TAU);
+      ctx.strokeStyle = "rgba(255,255,255,0.82)";
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+  }
+
+  function drawPois(ctx, now) {
+    var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
+    var showLabel = scale >= 6.2;
+    var selPlace = selectedPlaceId(d);
+    var hoverId = state.hover && state.hover.kind === "poi" ? state.hover.poi.id : null;
+    for (var i = 0; i < map.pois.length; i += 1) {
+      var p = map.pois[i];
+      var px = Number(p.x), py = Number(p.y);
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+      var cx = v.left + (px + 0.5) * scale;
+      var cy = v.top + (py + 0.5) * scale;
+      if (cx < -30 || cy < -30 || cx > v.W + 30 || cy > v.H + 30) continue;
+      var color = POI_COLORS[p.type] || "#fbbf24";
+      var r = clamp(scale * 0.32, 3.2, 7);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 3.8, 0, TAU);
+      ctx.fillStyle = "rgba(7,12,22,0.5)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r * 1.25);
+      ctx.lineTo(cx + r * 1.25, cy);
+      ctx.lineTo(cx, cy + r * 1.25);
+      ctx.lineTo(cx - r * 1.25, cy);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#081018";
+      ctx.stroke();
+      if (hoverId === p.id) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 6, 0, TAU);
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (selPlace === p.id) {
+        var pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 6.5 + pulse * 1.5, 0, TAU);
+        ctx.strokeStyle = "rgba(251,191,36,0.95)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (showLabel) {
+        var label = POI_TYPE_ZH[p.type] || p.name || p.id || "POI";
+        drawLabelPill(ctx, label, cx, cy + r + 10, {
+          size: clamp(scale * 0.62, 8.5, 10.5),
+          bg: "rgba(7,12,22,0.74)",
+          color: "#e2e8f0"
+        });
+      }
+    }
+  }
+
+  function drawBuildings(ctx, now) {
+    var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
+    var phase = d.clock && d.clock.phase ? d.clock.phase : "day";
+    var lightsOn = phase === "night" || phase === "dusk";
+    var showTypeLabel = scale >= 6.2;
+    var showHomeLabel = scale >= 19;
+    var selPlace = selectedPlaceId(d);
+    var hoverId = state.hover && state.hover.kind === "building" ? state.hover.building.id : null;
+    for (var i = 0; i < map.buildings.length; i += 1) {
+      var b = map.buildings[i];
+      var bxTile = Number(b.x), byTile = Number(b.y), bwTile = Number(b.w), bhTile = Number(b.h);
+      if (!Number.isFinite(bxTile) || !Number.isFinite(byTile) || !Number.isFinite(bwTile) || !Number.isFinite(bhTile)) continue;
+      var sx = v.left + bxTile * scale;
+      var sy = v.top + byTile * scale;
+      var sw = bwTile * scale;
+      var sh = bhTile * scale;
+      if (sx + sw < -12 || sy + sh < -12 || sx > v.W + 12 || sy > v.H + 12) continue;
+      var color = BUILDING_COLORS[b.type] || "#64748b";
+      var inset = Math.max(1, Math.min(3, scale * 0.1));
+      var x = sx + inset, y = sy + inset, w = sw - inset * 2, h = sh - inset * 2;
+      var rad = Math.min(4, Math.max(1.5, scale * 0.2));
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      rr(ctx, x + 1.5, y + 2.5, w, h, rad);
+      ctx.fill();
+      rr(ctx, x, y, w, h, rad);
+      ctx.fillStyle = shadeHex(color, 0.7);
+      ctx.fill();
+      ctx.strokeStyle = "#081018";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      var ri = Math.max(1.2, Math.min(4, scale * 0.16));
+      if (w > ri * 2 + 2 && h > ri * 2 + 2) {
+        rr(ctx, x + ri, y + ri, w - ri * 2, h - ri * 2, Math.min(3, Math.max(1, scale * 0.14)));
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.16)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      if (scale >= 7) {
+        ctx.strokeStyle = "rgba(0,0,0,0.22)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (w >= h) {
+          ctx.moveTo(x + ri + 2, y + h / 2);
+          ctx.lineTo(x + w - ri - 2, y + h / 2);
+        } else {
+          ctx.moveTo(x + w / 2, y + ri + 2);
+          ctx.lineTo(x + w / 2, y + h - ri - 2);
+        }
+        ctx.stroke();
+      }
+      if (scale >= 8.5) {
+        var cols = clamp(Math.floor(bwTile / 1.8), 1, 4);
+        var rows = bhTile >= 5 ? 2 : 1;
+        var ws = clamp(scale * 0.22, 2, 4);
+        ctx.fillStyle = lightsOn ? "rgba(253, 224, 71, 0.88)" : "rgba(15, 23, 42, 0.5)";
+        for (var row = 0; row < rows; row += 1) {
+          for (var col = 0; col < cols; col += 1) {
+            var wx = x + (w * (col + 0.5)) / cols - ws / 2;
+            var wy = y + (h * (row + 0.5)) / rows - ws / 2;
+            if (col === Math.floor(cols / 2) && row === rows - 1) continue; // leave room near door
+            ctx.fillRect(wx, wy, ws, ws);
+          }
+        }
+      }
+      if (b.door && Number.isFinite(Number(b.door.x)) && Number.isFinite(Number(b.door.y))) {
+        var dx = v.left + (Number(b.door.x) + 0.5) * scale;
+        var dy = v.top + (Number(b.door.y) + 0.5) * scale;
+        var dr = clamp(scale * 0.16, 1.8, 3.2);
+        ctx.beginPath();
+        ctx.arc(dx, dy, dr, 0, TAU);
+        ctx.fillStyle = "#fcd34d";
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#3f2a07";
+        ctx.stroke();
+      }
+      if (hoverId === b.id) {
+        rr(ctx, x, y, w, h, rad);
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (selPlace === b.id) {
+        var pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+        rr(ctx, sx + 1, sy + 1, sw - 2, sh - 2, 4);
+        ctx.strokeStyle = "rgba(251,191,36," + (0.75 + pulse * 0.25).toFixed(2) + ")";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (showTypeLabel && b.type !== "home") {
+        var label = BUILDING_TYPE_ZH[b.type] || b.name || b.id || "建筑";
+        drawLabelPill(ctx, label, sx + sw / 2, sy + sh / 2, {
+          size: clamp(scale * 0.82, 9, 12),
+          bg: "rgba(7,12,22,0.74)",
+          color: "#f1f5f9"
+        });
+      } else if (showHomeLabel && b.type === "home") {
+        drawLabelPill(ctx, b.name || b.id || "住宅", sx + sw / 2, sy + sh / 2, {
+          size: 9,
+          bg: "rgba(7,12,22,0.68)",
+          color: "#dbe4f3"
+        });
+      }
+    }
+  }
+
+  function drawEntities(ctx, now) {
+    var v = state.view, scale = v.scale, d = ensureDerived();
+    var baseR = baseMarkerRadius(scale);
+    var i, item, sx, sy, tr;
+
+    if (state.filters.wild || state.filters.domestic) {
+      for (i = 0; i < d.animals.length; i += 1) {
+        item = d.animals[i];
+        if (item.info.wild ? !state.filters.wild : !state.filters.domestic) continue;
+        tr = item.transform;
+        if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) continue;
+        sx = v.left + tr.x * scale;
+        sy = v.top + tr.y * scale;
+        if (sx < -18 || sy < -18 || sx > v.W + 18 || sy > v.H + 18) continue;
+        drawAnimalMarker(ctx, item, sx, sy, scale, baseR);
+      }
+    }
+    if (state.filters.residents) {
+      for (i = 0; i < d.residents.length; i += 1) {
+        item = d.residents[i];
+        tr = item.transform;
+        if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) continue;
+        sx = v.left + tr.x * scale;
+        sy = v.top + tr.y * scale;
+        if (sx < -18 || sy < -18 || sx > v.W + 18 || sy > v.H + 18) continue;
+        drawResidentMarker(ctx, item, sx, sy, scale, baseR);
+      }
+    }
+    for (i = 0; i < d.visitors.length; i += 1) {
+      item = d.visitors[i];
+      tr = item.transform;
+      if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) continue;
+      sx = v.left + tr.x * scale;
+      sy = v.top + tr.y * scale;
+      if (sx < -26 || sy < -26 || sx > v.W + 26 || sy > v.H + 26) continue;
+      drawVisitorMarker(ctx, item, sx, sy, scale, baseR, item.eid === state.ownEntityId);
+    }
+
+    var sel = resolvedSelected(d);
+    if (state.hover && state.hover.kind === "entity") {
+      var hoverItem = d.byEid.get(state.hover.eid);
+      if (hoverItem && (!sel || sel.eid !== hoverItem.eid)) drawEntityRing(ctx, hoverItem, "hover", now);
+    }
+    if (sel) drawEntityRing(ctx, sel.item, "selected", now);
+  }
+
+  function renderFrame(now) {
+    var ctx = state.ctx;
+    if (!ctx) return;
+    var W = state.viewW, H = state.viewH;
+    if (W <= 0 || H <= 0) return;
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    ctx.fillStyle = "#060b14";
+    ctx.fillRect(0, 0, W, H);
+    var map = state.map;
+    if (!map || !state.terrainReady) return;
+
+    var d = ensureDerived();
+    if (state.follow) {
+      var rs = resolvedSelected(d);
+      if (rs && Number.isFinite(rs.x) && Number.isFinite(rs.y)) {
+        state.cam.cx += (rs.x - state.cam.cx) * 0.22;
+        state.cam.cy += (rs.y - state.cam.cy) * 0.22;
+        clampCam();
+      }
+    }
+    var scale = state.cam.scale;
+    var left = (0 - state.cam.cx) * scale + W / 2;
+    var top = (0 - state.cam.cy) * scale + H / 2;
+    var mapW = map.width * scale;
+    var mapH = map.height * scale;
+    state.view.left = left;
+    state.view.top = top;
+    state.view.scale = scale;
+    state.view.W = W;
+    state.view.H = H;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(state.terrainCanvas, left, top, mapW, mapH);
+
+    var phase = d.clock && d.clock.phase ? d.clock.phase : "day";
+    var tint = PHASE_TINT[phase];
+    if (tint) {
+      ctx.fillStyle = tint;
+      ctx.fillRect(left, top, mapW, mapH);
+    }
+    var weather = d.weather && typeof d.weather.kind === "string" ? d.weather.kind : "clear";
+    if (weather === "overcast") {
+      ctx.fillStyle = "rgba(30, 41, 59, 0.18)";
+      ctx.fillRect(left, top, mapW, mapH);
+    } else if (weather === "rain") {
+      ctx.fillStyle = "rgba(15, 25, 45, 0.16)";
+      ctx.fillRect(left, top, mapW, mapH);
+    } else if (weather === "storm") {
+      ctx.fillStyle = "rgba(10, 16, 38, 0.27)";
+      ctx.fillRect(left, top, mapW, mapH);
+    }
+
+    ctx.strokeStyle = "rgba(148,163,184,0.25)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left + 0.5, top + 0.5, mapW - 1, mapH - 1);
+
+    if (state.filters.pois) drawPois(ctx, now);
+    if (state.filters.buildings) drawBuildings(ctx, now);
+    drawEntities(ctx, now);
+    drawWeatherParticles(ctx, weather, now, left, top, mapW, mapH);
+  }
+
+  var lastRenderAt = 0;
+  function renderLoop(now) {
+    window.requestAnimationFrame(renderLoop);
+    if (now - lastRenderAt < 31) return;
+    lastRenderAt = now;
+    renderFrame(now);
+  }
+
+  // =====================================================================
+  // Hit testing / tooltip / pointer interaction
+  // =====================================================================
+  function hitTest(sx, sy) {
+    if (!state.map || !state.terrainReady) return null;
+    var d = ensureDerived();
+    var scale = state.cam.scale;
+    var W = state.viewW, H = state.viewH;
+    var left = (0 - state.cam.cx) * scale + W / 2;
+    var top = (0 - state.cam.cy) * scale + H / 2;
+    var baseR = baseMarkerRadius(scale);
+    var best = null, bestScore = Infinity;
+    function test(item, type, radius, bias) {
+      var tr = item.transform;
+      if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
+      var ex = left + tr.x * scale;
+      var ey = top + tr.y * scale;
+      var dx = sx - ex, dy = sy - ey;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > radius + 6) return;
+      var score = dist - radius - bias;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { kind: "entity", entityType: type, eid: item.eid, item: item };
+      }
+    }
+    var i;
+    if (state.filters.residents) {
+      for (i = 0; i < d.residents.length; i += 1) test(d.residents[i], "resident", residentRingRadius(scale) + 1, 2.2);
+    }
+    for (i = 0; i < d.visitors.length; i += 1) test(d.visitors[i], "visitor", visitorRadiusFor(scale), 1.6);
+    if (state.filters.wild || state.filters.domestic) {
+      for (i = 0; i < d.animals.length; i += 1) {
+        var a = d.animals[i];
+        if (a.info.wild ? !state.filters.wild : !state.filters.domestic) continue;
+        test(a, "animal", animalRadiusFor(a, scale) + 1.2, 0);
+      }
+    }
+    if (best) return best;
+
+    var wx = state.cam.cx + (sx - W / 2) / scale;
+    var wy = state.cam.cy + (sy - H / 2) / scale;
+    if (state.filters.buildings && Array.isArray(state.map.buildings)) {
+      for (i = state.map.buildings.length - 1; i >= 0; i -= 1) {
+        var b = state.map.buildings[i];
+        var bx = Number(b.x), by = Number(b.y), bw = Number(b.w), bh = Number(b.h);
+        if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bw) || !Number.isFinite(bh)) continue;
+        if (wx >= bx - 0.15 && wx <= bx + bw + 0.15 && wy >= by - 0.15 && wy <= by + bh + 0.15) {
+          return { kind: "building", building: b };
+        }
+      }
+    }
+    if (state.filters.pois && Array.isArray(state.map.pois)) {
+      var bestPoi = null, bestPoiDist = 0.95;
+      for (i = 0; i < state.map.pois.length; i += 1) {
+        var p = state.map.pois[i];
+        var dxp = wx - (Number(p.x) + 0.5), dyp = wy - (Number(p.y) + 0.5);
+        var dp = Math.sqrt(dxp * dxp + dyp * dyp);
+        if (dp < bestPoiDist) { bestPoiDist = dp; bestPoi = p; }
+      }
+      if (bestPoi) return { kind: "poi", poi: bestPoi };
+    }
+    return null;
+  }
+
+  function buildTooltipHtml(hit) {
+    var d = ensureDerived();
+    if (hit.kind === "entity") {
+      var item = hit.item;
+      if (item.type === "resident") {
+        var info = item.info, st = item.state, needs = item.needs, dir = item.directive;
+        var brain = st && st.brain === "ai" ? "AI 大脑" : "BT 行为树";
+        var lines = [];
+        lines.push('<div class="tt-title">' + esc(info.name) + ' <span class="tt-sub">#' + esc(item.eid) + ' · ' + esc(info.id) + '</span></div>');
+        lines.push('<div class="tt-row">' + esc(roleZh(info.role)) + ' · ' + esc(AGE_ZH[info.ageGroup] || info.ageGroup || "—") + ' · ' + brain + '</div>');
+        lines.push('<div class="tt-row">' + esc(st ? activityZh(st.activity) : "—") +
+          (st ? ' · 目标 ' + esc(goalZh(st.goal)) : "") +
+          (st && st.indoor ? ' · 室内' : '') + '</div>');
+        lines.push('<div class="tt-row">地点：' + esc(st && st.placeId ? placeLabel(st.placeId) : "—") + '</div>');
+        if (needs) {
+          lines.push('<div class="tt-row">饥 ' + esc(needs.hunger) + ' · 渴 ' + esc(needs.thirst) + ' · 精 ' + esc(needs.energy) +
+            ' · 社 ' + esc(needs.social) + ' · 洁 ' + esc(needs.hygiene) + '</div>');
+        }
+        if (dir) {
+          lines.push('<div class="tt-row">AI 指令：' + esc(aiActionZh(dir.action)) + ' → ' + esc(formatTarget(dir.target, d)) + '</div>');
+        }
+        lines.push('<div class="tt-sub">点击查看详情</div>');
+        return lines.join("");
+      }
+      if (item.type === "animal") {
+        var ainfo = item.info || {};
+        var sp = ainfo.species || item.ent.kind || "animal";
+        var beh = item.state ? item.state.behavior : "";
+        return '<div class="tt-title">' + esc(speciesZh(sp)) + ' <span class="tt-sub">#' + esc(item.eid) + ' · ' + esc(sp) + '</span></div>' +
+          '<div class="tt-row">' + (ainfo.wild ? "野生动物" : "家养动物") + ' · ' + esc(behaviorZh(beh)) + '</div>' +
+          '<div class="tt-row">栖息地：' + esc(ainfo.homeId ? placeLabel(ainfo.homeId) : "—") +
+          (ainfo.ownerResidentId ? ' · 主人 ' + esc(ainfo.ownerResidentId) : '') + '</div>' +
+          '<div class="tt-sub">点击查看详情</div>';
+      }
+      var vinfo = item.info || {};
+      var vname = vinfo.name || (item.eid === state.ownEntityId ? state.participantKey : null) || "访客";
+      var vtr = item.transform;
+      return '<div class="tt-title">' + esc(vname) + (item.eid === state.ownEntityId ? ' <span class="tt-sub">（你）</span>' : '') + '</div>' +
+        '<div class="tt-row">访客 · 实体 #' + esc(item.eid) +
+        (vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y) ? ' · (' + vtr.x.toFixed(1) + ', ' + vtr.y.toFixed(1) + ')' : '') + '</div>' +
+        '<div class="tt-sub">WASD / 方向键 移动</div>';
+    }
+    if (hit.kind === "building") {
+      var b = hit.building;
+      var zh = BUILDING_TYPE_ZH[b.type] || "建筑";
+      var inside = d.placeIndoorCounts[b.id] || 0;
+      return '<div class="tt-title">' + esc(zh) + ' <span class="tt-sub">' + esc(b.name || b.id) + '</span></div>' +
+        '<div class="tt-row">建筑 #' + esc(b.id) + ' · ' + esc(b.w) + '×' + esc(b.h) + ' 格' +
+        (b.door && Number.isFinite(Number(b.door.x)) ? ' · 门 (' + esc(b.door.x) + ', ' + esc(b.door.y) + ')' : '') + '</div>' +
+        '<div class="tt-row">室内居民：' + inside + ' 人</div>';
+    }
+    if (hit.kind === "poi") {
+      var p = hit.poi;
+      var pzh = POI_TYPE_ZH[p.type] || "地点";
+      return '<div class="tt-title">' + esc(pzh) + ' <span class="tt-sub">' + esc(p.name || p.id) + '</span></div>' +
+        '<div class="tt-row">地点 #' + esc(p.id) + ' · 坐标 (' + esc(p.x) + ', ' + esc(p.y) + ')</div>';
+    }
+    return "";
+  }
+
+  function hideTooltip() {
+    setHidden(el.tooltip, true);
+  }
+
+  function updateHover(sx, sy) {
+    if (!state.map || !state.terrainReady) { state.hover = null; hideTooltip(); return; }
+    var hit = hitTest(sx, sy);
+    state.hover = hit;
+    if (!hit) { hideTooltip(); return; }
+    el.tooltip.innerHTML = buildTooltipHtml(hit);
+    setHidden(el.tooltip, false);
+    var sw = state.viewW, sh = state.viewH;
+    var tw = el.tooltip.offsetWidth, th = el.tooltip.offsetHeight;
+    var lx = sx + 14, ly = sy + 14;
+    if (lx + tw > sw - 6) lx = sx - tw - 12;
+    if (ly + th > sh - 6) ly = sy - th - 12;
+    lx = Math.max(6, Math.min(Math.max(6, sw - tw - 6), lx));
+    ly = Math.max(6, Math.min(Math.max(6, sh - th - 6), ly));
+    el.tooltip.style.left = lx + "px";
+    el.tooltip.style.top = ly + "px";
+  }
+
+  function handleCanvasClick(sx, sy) {
+    var hit = hitTest(sx, sy);
+    if (hit && hit.kind === "entity") {
+      if (hit.entityType === "resident") {
+        state.selected = { kind: "resident", rid: String(hit.item.info.id) };
+      } else if (hit.entityType === "animal") {
+        state.selected = { kind: "animal", eid: hit.eid };
+      } else {
+        state.selected = { kind: "visitor", eid: hit.eid };
+      }
+      updateDetail(true);
+      updateRoster(true);
+    } else if (!hit) {
+      clearSelection();
+    }
+  }
+
+  function canvasPoint(e) {
+    var rect = el.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  // =====================================================================
+  // Visitor movement (WASD / arrows)
+  // =====================================================================
+  function computeIntent() {
+    var dx = 0, dy = 0;
+    state.pressed.forEach(function (code) {
+      var v = MOVE_KEYS[code];
+      if (v) { dx += v[0]; dy += v[1]; }
+    });
+    dx = Math.max(-1, Math.min(1, dx));
+    dy = Math.max(-1, Math.min(1, dy));
+    if (dx !== 0 && dy !== 0) {
+      dx = Math.sign(dx) * Math.SQRT1_2;
+      dy = Math.sign(dy) * Math.SQRT1_2;
+    }
+    return {
+      dx: Math.round(dx * 10000) / 10000 || 0,
+      dy: Math.round(dy * 10000) / 10000 || 0
+    };
+  }
+
+  function syncMovement() {
+    var next = computeIntent();
+    if (next.dx === state.lastIntent.dx && next.dy === state.lastIntent.dy) return;
+    if (!state.joined) return;
+    if (sendCommand("move", next, true)) state.lastIntent = next;
+  }
+
+  function releaseAllKeys() {
+    if (state.pressed.size === 0) return;
+    state.pressed.clear();
+    syncMovement();
+  }
+
+  function isTypingTarget(target) {
+    if (!target || !(target instanceof Element)) return false;
+    var tag = target.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+  }
+
+  function onKeyDown(e) {
+    if (isTypingTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var code = e.code;
+    if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
+      e.preventDefault();
+      if (!state.pressed.has(code)) {
+        state.pressed.add(code);
+        syncMovement();
+      }
+      return;
+    }
+    if (e.repeat) return;
+    if (code === "Escape") {
+      if (!el.legendPopover.classList.contains("hidden")) {
+        setHidden(el.legendPopover, true);
+        setClass(el.legendBtn, "btn btn-small");
+        el.legendBtn.setAttribute("aria-pressed", "false");
+      } else if (state.selected) {
+        clearSelection();
+      }
+    }
+  }
+
+  function onKeyUp(e) {
+    var code = e.code;
+    if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
+      if (state.pressed.delete(code)) syncMovement();
+    }
+  }
+
+  // =====================================================================
+  // Legend & toolbar
+  // =====================================================================
+  function buildLegend() {
+    var root = el.legendPopover;
+    root.textContent = "";
+    function section(title) {
+      var s = document.createElement("div");
+      s.className = "lg-section";
+      var h = document.createElement("div");
+      h.className = "lg-title";
+      h.textContent = title;
+      s.appendChild(h);
+      var grid = document.createElement("div");
+      grid.className = "lg-grid";
+      s.appendChild(grid);
+      root.appendChild(s);
+      return grid;
+    }
+    function item(grid, color, label, shape) {
+      var it = document.createElement("div");
+      it.className = "lg-item";
+      var sw = document.createElement("span");
+      sw.className = "lg-sw" + (shape ? " " + shape : "");
+      sw.style.background = color;
+      if (shape === "ring") sw.style.borderColor = color;
+      var tx = document.createElement("span");
+      tx.textContent = label;
+      it.appendChild(sw);
+      it.appendChild(tx);
+      grid.appendChild(it);
+    }
+    var g = section("活动状态（居民外环颜色）");
+    Object.keys(ACTIVITY_ZH).forEach(function (code) { item(g, ACTIVITY_RING[code], ACTIVITY_ZH[code], "ring"); });
+    g = section("居民职业（填充颜色）");
+    Object.keys(ROLE_ZH).forEach(function (role) { item(g, ROLE_COLORS[role], ROLE_ZH[role]); });
+    g = section("动物物种（形状 + 颜色）");
+    SPECIES_ORDER.forEach(function (sp) { item(g, SPECIES_COLORS[sp], speciesZh(sp) + (sp === "bird" ? "（V 形）" : "")); });
+    g = section("标记");
+    item(g, "#f8fafc", "访客（菱形）", "diamond");
+    item(g, "#fbbf24", "AI 居民（星标）");
+    item(g, "#f59e0b", "选中目标（光环）", "ring");
+    item(g, "#94a3b8", "室内居民（半透明）");
+    item(g, "#f97316", "捕猎 / 逃跑（动物外环）", "ring");
+  }
+
+  // =====================================================================
+  // Event wiring
+  // =====================================================================
+  function wireEvents() {
+    el.connectBtn.addEventListener("click", function () {
+      if (state.ws) disconnect();
+      else connect();
+    });
+    el.resetKeyBtn.addEventListener("click", function () {
+      var k = generateKey();
+      el.keyInput.value = k;
+      storeKey(k);
+    });
+    el.keyInput.addEventListener("change", function () {
+      var v = el.keyInput.value.trim();
+      if (v) storeKey(v);
+    });
+    function connectOnEnter(e) {
+      if (e.key === "Enter" && !state.ws) {
+        e.preventDefault();
+        connect();
+      }
+    }
+    el.urlInput.addEventListener("keydown", connectOnEnter);
+    el.keyInput.addEventListener("keydown", connectOnEnter);
+    el.tokenInput.addEventListener("keydown", connectOnEnter);
+
+    el.filterGroup.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("[data-filter]") : null;
+      if (!btn) return;
+      var key = btn.getAttribute("data-filter");
+      if (!key || !Object.prototype.hasOwnProperty.call(state.filters, key)) return;
+      state.filters[key] = !state.filters[key];
+      updateFiltersDom();
+    });
+    el.followBtn.addEventListener("click", function () {
+      state.follow = !state.follow;
+      syncFollowButton();
+      if (state.follow) {
+        var d = ensureDerived();
+        if (!resolvedSelected(d)) addLog("info", "跟随已开启：选择居民或动物后镜头将自动跟随。", { tag: "视图" });
+      }
+    });
+    el.zoomInBtn.addEventListener("click", function () {
+      zoomAt(state.viewW / 2, state.viewH / 2, state.cam.scale * 1.28);
+    });
+    el.zoomOutBtn.addEventListener("click", function () {
+      zoomAt(state.viewW / 2, state.viewH / 2, state.cam.scale / 1.28);
+    });
+    el.fitBtn.addEventListener("click", function () {
+      state.follow = false;
+      syncFollowButton();
+      fitTown();
+    });
+    el.resetViewBtn.addEventListener("click", resetView);
+    el.legendBtn.addEventListener("click", function () {
+      var hidden = el.legendPopover.classList.contains("hidden");
+      setHidden(el.legendPopover, !hidden);
+      setClass(el.legendBtn, "btn btn-small" + (!hidden ? " toggle-on" : ""));
+      el.legendBtn.setAttribute("aria-pressed", !hidden ? "true" : "false");
+    });
+    document.addEventListener("click", function (e) {
+      if (el.legendPopover.classList.contains("hidden")) return;
+      if (el.legendPopover.contains(e.target) || el.legendBtn.contains(e.target)) return;
+      setHidden(el.legendPopover, true);
+      setClass(el.legendBtn, "btn btn-small");
+      el.legendBtn.setAttribute("aria-pressed", "false");
+    });
+
+    el.canvas.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      var pt = canvasPoint(e);
+      state.drag = { id: e.pointerId, startX: pt.x, startY: pt.y, lastX: pt.x, lastY: pt.y, moved: false };
+      try { el.canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      el.canvas.classList.add("dragging");
+      hideTooltip();
+    });
+    el.canvas.addEventListener("pointermove", function (e) {
+      var pt = canvasPoint(e);
+      if (state.drag && state.drag.id === e.pointerId) {
+        var dx = pt.x - state.drag.lastX;
+        var dy = pt.y - state.drag.lastY;
+        if (!state.drag.moved && Math.hypot(pt.x - state.drag.startX, pt.y - state.drag.startY) > 4) state.drag.moved = true;
+        if (state.drag.moved && state.map) {
+          if (state.follow) { state.follow = false; syncFollowButton(); }
+          state.cam.cx -= dx / state.cam.scale;
+          state.cam.cy -= dy / state.cam.scale;
+          clampCam();
+          state.drag.lastX = pt.x;
+          state.drag.lastY = pt.y;
+          hideTooltip();
+        }
+        return;
+      }
+      if (e.pointerType !== "touch") updateHover(pt.x, pt.y);
+    });
+    function endDrag(e) {
+      if (!state.drag || state.drag.id !== e.pointerId) return;
+      var drag = state.drag;
+      state.drag = null;
+      el.canvas.classList.remove("dragging");
+      try { el.canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      if (e.type === "pointerup" && !drag.moved) {
+        var pt = canvasPoint(e);
+        handleCanvasClick(pt.x, pt.y);
+        updateHover(pt.x, pt.y);
+      }
+    }
+    el.canvas.addEventListener("pointerup", endDrag);
+    el.canvas.addEventListener("pointercancel", endDrag);
+    el.canvas.addEventListener("pointerleave", function () {
+      if (state.drag) return;
+      state.hover = null;
+      hideTooltip();
+    });
+    el.canvas.addEventListener("wheel", function (e) {
+      if (!state.map || !state.camReady) return;
+      e.preventDefault();
+      var pt = canvasPoint(e);
+      var factor;
+      if (e.deltaMode === 1) factor = Math.exp(-e.deltaY * 0.05);
+      else factor = Math.exp(-e.deltaY * 0.0012);
+      if (!Number.isFinite(factor) || factor === 1) factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      zoomAt(pt.x, pt.y, state.cam.scale * clamp(factor, 0.4, 2.5));
+    }, { passive: false });
+
+    el.rosterList.addEventListener("click", function (e) {
+      var row = e.target && e.target.closest ? e.target.closest(".roster-row") : null;
+      if (!row) return;
+      var rid = row.dataset.rid;
+      if (rid) selectResident(rid, true);
+    });
+    el.rosterSearch.addEventListener("input", function () { updateRoster(true); });
+    el.rosterRole.addEventListener("change", function () { updateRoster(true); });
+
+    el.deselectBtn.addEventListener("click", clearSelection);
+    var locateBtns = document.querySelectorAll(".js-locate");
+    for (var i = 0; i < locateBtns.length; i += 1) {
+      locateBtns[i].addEventListener("click", function () { centerOnSelected(); });
+    }
+
+    el.chatForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var raw = el.chatInput.value;
+      var cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+      if (!cleaned) return;
+      if (cleaned.length > 120) cleaned = cleaned.slice(0, 120);
+      if (sendCommand("say", { text: cleaned })) el.chatInput.value = "";
+    });
+    el.clearLogBtn.addEventListener("click", function () {
+      el.log.textContent = "";
+      setText(el.logSub, "0 条 · 上限 " + MAX_LOG_ENTRIES);
+    });
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", releaseAllKeys);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) releaseAllKeys();
+    });
+    window.addEventListener("resize", resizeCanvas);
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(resizeCanvas).observe(el.stageWrap);
+    }
+  }
+
+  // =====================================================================
+  // UI tick loop & init
+  // =====================================================================
+  var uiTickCount = 0;
+  function tickUi() {
+    uiTickCount += 1;
+    updateHud();
+    if (uiTickCount % 2 === 0) updateDetail();
+    if (uiTickCount % 3 === 0) updateRoster();
+  }
+
+  function init() {
+    var stored = loadStoredKey().trim();
+    if (!stored || stored.length > 128 || /[\u0000-\u001f]/.test(stored)) {
+      stored = generateKey();
+      storeKey(stored);
+    }
+    var params = new URLSearchParams(location.search);
+    var paramKey = params.get("key");
+    if (paramKey && paramKey.trim() && paramKey.trim().length <= 128 && !/[\u0000-\u001f]/.test(paramKey.trim())) {
+      stored = paramKey.trim();
+      storeKey(stored);
+    }
+    el.keyInput.value = stored;
+    var paramUrl = params.get("url");
+    el.urlInput.value = (paramUrl && paramUrl.trim()) ? paramUrl.trim() : DEFAULT_WS_URL;
+
+    state.ctx = el.canvas.getContext("2d");
+    buildLegend();
+    buildSpeciesStrip();
+    updateFiltersDom();
+    syncFollowButton();
+    applyStatusDom();
+    wireEvents();
+    resizeCanvas();
+
+    addLog("info", "欢迎使用小镇观察台。填写服务器地址后点击“连接”加入 town 世界（WASD / 方向键移动访客）。", { tag: "系统", time: "--:--" });
+    updateHud(true);
+    updateDetail(true);
+    updateRoster(true);
+    updateMapEmpty();
+
+    window.requestAnimationFrame(renderLoop);
+    window.setInterval(tickUi, 200);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

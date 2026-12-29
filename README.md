@@ -18,9 +18,12 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
 - **Autonomous survival bot** (`pnpm agent:auto`, `scripts/autopilot.ts`) — scripted live WebSocket participant using the TS SDK: explores, gathers, eats, drinks, crafts/equips tools and flees predators; exercises real resource depletion and world state alongside human/LLM participants. See [`docs/autopilot.md`](docs/autopilot.md).
 - **Offline world evolution** — restoring a snapshot with `offlineProgress` advances the tick by elapsed wall-clock time (capped, default 24h) and calls the game's closed-form `advanceOffline` hook; the survival game evolves seasons/weather/crops/resources/campfires/corpses/wildlife accordingly while player vitals pause.
 - **Persistence** — detached JSON snapshots with strict validation (`zod`), world/game id checks, fail-fast on corrupt or mismatched saves, atomic queued file writes with rotating `.bak.N` backups (`FileWorldStore`), SQLite backend with history (`SqliteWorldStore`, Node built-in `node:sqlite`), in-memory store for tests, coalesced auto-save + graceful save on stop (`WorldHost`), `persist: false` transient components, optional `saveState`/`restoreState` game hooks.
-- **Survival Island validation game** (`games/survival`) — the primary validation vehicle: deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
+- **Survival Island validation game** (`games/survival`) — deterministic 64×64 island, gathering, 8-slot inventory, crafting, campfire placement, hunger/thirst/health, combat, boar/wolf AI, day/night cycle, death/respawn, chat, closed-loop vegetation ecology, world scaling, live traces and full persistence/reconnect. Spec: [`docs/survival-validation.md`](docs/survival-validation.md).
+- **Town validation game** (`games/town`) — realistic small-town stress test of the project: 80×80 town map (river/bridge/pond/roads/plaza/farmland/pasture/forest, 33 buildings, 10 POIs), **50 residents** by default (1..200 configurable) with jobs, households, A* commuting, needs (hunger/thirst/energy/social/hygiene), human-like daily/weekend schedules, weather/shelter behavior and social encounters; **100 wildlife + 60 domesticated animals** (deer/rabbit/fox/wolf/bird/dog/cat/cow/sheep/chicken/horse) with grazing/flocking/fleeing/hunting. Residents use a deterministic **behavior tree** by default; selected residents can be driven by an **external AI model** via an OpenAI-compatible HTTP endpoint (`TOWN_AI_*`) with validation, TTL, async polling, fallback to BT and secret redaction. Includes snapshot/offline support, `pnpm sim:town` headless lab and a live town dashboard. Full spec: [`docs/town.md`](docs/town.md).
 - **Reference demo game** (`games/demo`) — minimal arena used by early kernel tests and as the smallest game-module example.
-- **Browser reference client** (`clients/web/index.html`) — single-file Canvas client (no build step or dependencies) that speaks protocol v2 and plays the survival game, including per-space ecology HUD (vegetation bar/percentage, starvation deaths, suppressed births) and `starvation`/return event logs.
+- **Browser reference clients** — single-file Canvas clients (no build step or dependencies) speaking protocol v2:
+  - `clients/web/index.html` plays the survival game, including per-space ecology HUD and event logs.
+  - `clients/town/index.html` is a live town dashboard: town map with buildings/POIs/weather day-night tint, 50 residents + animals rendered by species/role/activity, searchable roster and resident detail (role/home/work/brain/needs/AI directive), event/chat log, minimap-style pan/zoom/filters/follow-selected and WASD visitor movement.
 - **Interactive evolution observer** (`clients/observer/index.html`) — single-file dashboard that loads recorded JSONL world-evolution traces: timeline play/pause/scrub/speeds, region map with tides and entities (zoom/pan/hover/filters), season/weather bands, population/resource/death/vegetation-ecology charts with linked selection, live follow mode (`&follow=1` with `pnpm serve:observer`). Traces are produced by `pnpm sim:world --record <file.jsonl> --sample-every <ticks>` and include per-space ecology state; a recorded demo trace is included at `examples/traces/evolution-demo.jsonl` (8 days, 4 players, 81 samples).
 - **Godot 4 example client** (`examples/godot/`) — runnable Godot project using the generated GDScript SDK: connection panel/auth, Canvas map/entities/HUD, inventory/durability/spoilage counts, tide/season/weather, WASD movement, gather/attack/drink/loot/refuel and chat. See [`examples/godot/README.md`](examples/godot/README.md).
 
@@ -30,18 +33,28 @@ Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [
 
 ```bash
 pnpm install
-pnpm test          # 582 unit/integration/e2e/stability tests (vitest)
+pnpm test          # 637 unit/integration/e2e/stability tests (vitest)
 pnpm typecheck
 pnpm build
 
 # Terminal 1: run the survival island world on ws://0.0.0.0:3000
 pnpm start
+# Or run the town validation world (50 residents, 100 wild + 60 domestic animals)
+GAME=town pnpm start
 # Terminal 2: serve the browser reference client
 pnpm serve:client  # http://localhost:5173 -> connect to ws://localhost:3000
+# Or the live town dashboard (for GAME=town):
+pnpm serve:town    # http://localhost:5175 -> connect to ws://localhost:3000
 # Or run the Godot 4 example client (first import, then run):
 godot --headless --path examples/godot --import && godot --path examples/godot
 # Optional scripted smoke test against the demo game (start with GAME=demo):
 pnpm tsx scripts/smoke-client.ts ws://127.0.0.1:3000 alice
+
+# Headless town lab: 3 days, default 50 residents + 100 wild + 60 domestic animals
+pnpm sim:town --days 3 --json
+# Optional external AI brain for two residents (OpenAI-compatible endpoint):
+TOWN_AI_BASE_URL=http://127.0.0.1:11434/v1 TOWN_AI_MODEL=qwen2.5:7b \
+  TOWN_AI_RESIDENTS=r01,r02 GAME=town pnpm start
 ```
 
 `pnpm start` runs the Survival Island validation game by default. Set `GAME=demo` for the minimal demo arena. Stop with `SIGINT`/`SIGTERM`: the server closes connections and flushes a final snapshot before exiting. Restarting with the same `WORLD_ID`/`WORLD_DATA_DIR` restores entities, tick and game state; participants reusing their `participantKey` automatically resume their owned entities and inventories.
@@ -50,8 +63,8 @@ Environment for `pnpm start`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `GAME` | `survival` | Built-in game: `survival` or `demo` (single-world mode) |
-| `WORLDS` | — | Optional multi-world list `<worldId>:<game>,...` (e.g. `alpha:survival,beta:demo`); first entry is default; routes `/worlds/<worldId>`, OpsServer exposes per-world endpoints |
+| `GAME` | `survival` | Built-in game: `survival`, `demo` or `town` (single-world mode) |
+| `WORLDS` | — | Optional multi-world list `<worldId>:<game>,...` (e.g. `alpha:survival,beta:town`); first entry is default; routes `/worlds/<worldId>`, OpsServer exposes per-world endpoints |
 | `PORT` | `3000` | WebSocket listen port |
 | `HOST` | `0.0.0.0` | Bind address |
 | `WORLD_ID` | game id (`survival-island`/`demo`) | World id (also snapshot filename) |
@@ -62,7 +75,7 @@ Environment for `pnpm start`:
 | `OFFLINE_CATCHUP` | `1` | `1`/`true` enables offline evolution on restore; `0`/`false` disables |
 | `OFFLINE_MAX_HOURS` | `24` | Maximum elapsed wall-clock hours applied offline (finite >= 0) |
 | `TICK_RATE` | `20` | Simulation ticks per second |
-| `VIEW_RADIUS` | `24` survival / `32` demo | Interest radius in world units |
+| `VIEW_RADIUS` | `24` survival / `32` demo / `128` town | Interest radius in world units |
 | `SAVE_INTERVAL_TICKS` | `1200` | Auto-save cadence in ticks (`0` disables) |
 | `MAX_COMMANDS_PER_TICK` | `8` | Per-participant command budget between ticks |
 | `MAX_CONNECTIONS` | `0` | Max concurrent WebSocket connections (`0` = unlimited) |
@@ -74,6 +87,18 @@ Environment for `pnpm start`:
 | `SURVIVAL_ACTIVE_RADIUS` | unset | Optional finite >0 wildlife active-AI radius (same space, Euclidean); animals farther than this from every living player sleep but persist/remain visible |
 | `TRACE_RECORD_PATH` | unset | Optional live evolution trace output: file path in single-world mode, directory (`<worldId>.jsonl` per survival world) with `WORLDS`; survival only; truncates on startup for observer live follow |
 | `TRACE_SAMPLE_EVERY` | `120` | Positive integer ticks between live trace samples |
+| `TOWN_SEED` | `7377360` | Town map/roster/weather/animal generation seed (non-negative integer) |
+| `TOWN_RESIDENT_COUNT` | `50` | Town residents, 1..200 |
+| `TOWN_WILDLIFE_COUNT` | `100` | Town wild animals, 0..400 (deer/rabbit/fox/wolf/bird) |
+| `TOWN_DOMESTIC_COUNT` | `60` | Town domesticated animals, 0..300 (dog/cat/cow/sheep/chicken/horse) |
+| `TOWN_AI_BASE_URL` | — | Optional OpenAI-compatible API base (e.g. `http://127.0.0.1:11434/v1`) enabling external AI brain for selected town residents; unset = all behavior tree |
+| `TOWN_AI_API_KEY` | — | Optional bearer token for the town AI endpoint; never logged or included in errors |
+| `TOWN_AI_MODEL` | `gpt-4o-mini` | Town AI chat model name |
+| `TOWN_AI_RESIDENTS` | `none` | `none`, `all`, or comma-separated resident ids/names assigned to the external AI brain |
+| `TOWN_AI_INTERVAL_MS` | `3000` | Town AI polling interval in ms (10..3600000) |
+| `TOWN_AI_TIMEOUT_MS` | `5000` | Town AI per-request timeout in ms (10..600000) |
+| `TOWN_AI_MAX_CONCURRENCY` | `4` | Town AI max in-flight requests (1..64) |
+| `TOWN_AI_TEMPERATURE` | `0.2` | Town AI sampling temperature (0..2) |
 | `OPS_PORT` | `3001` | HTTP ops port; `-1` disables ops server, `0` picks ephemeral port |
 | `OPS_HOST` | `127.0.0.1` | HTTP ops bind address (health/metrics/admin) |
 | `ADMIN_TOKEN` | — | Bearer token enabling `/status` and `/admin/save`; unset disables admin endpoints |
@@ -109,7 +134,7 @@ The MCP server joins the world as a normal WebSocket participant via the generat
 
 ## Testing, load and CI
 
-- `pnpm test` runs 582 tests across unit, in-memory server, real WebSocket e2e, survival gameplay/base building/multi-region portals/predator-prey and closed-loop vegetation ecology/fishing/mining-smithing-herbs/trading, offline evolution, accounts/auth, SDK codegen/client, Godot example sync, MCP agent, autonomous survival bot, observer live-tail server, live server trace recording, ops/backup/snapshot-perf/backpressure and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
+- `pnpm test` runs 637 tests across unit, in-memory server, real WebSocket e2e, survival gameplay/base building/multi-region portals/predator-prey and closed-loop vegetation ecology/fishing/mining-smithing-herbs/trading, town game (map/pathfinding, behavior tree, 50-resident lifecycle, schedules/needs, animals/predation, AI bridge, persistence/perf), offline evolution, accounts/auth, SDK codegen/client, Godot example sync, MCP agent, autonomous survival bot, observer live-tail server, live server trace recording, ops/backup/snapshot-perf/backpressure and stability suites. `tests/stability.test.ts` covers a 32-participant/200-tick soak with disconnects and snapshot restore, 1,300+ entity AOI scale sanity, protocol/snapshot fuzzing, command-flood rate limiting, corrupt-snapshot fail-fast + backup recovery, crash/restart recovery, and multi-world isolation.
 - `pnpm load:test --url ws://127.0.0.1:3000 --clients 20 --duration 10 --command-hz 2` runs a manual WebSocket load/stress test (supports `--world-id`, `--auth-token`/`AUTH_TOKEN`, `--json`, `--help`; exit 0 if at least one client connects and joins, 1 on failure, 2 invalid args).
 - `pnpm sim:world --days 30 --players 4` runs the headless world-evolution lab (`scripts/world-evolution-sim.ts`): real survival game + `WorldServer`, silent bots split across main island/islet, per-day seasons/weather/tides/populations/wolves/player deaths/vegetation ecology and final tick/snapshot performance summary (`--json` for machine-readable metrics; supports `--days 1..3650`, `--players 0..200`, `--sample-every 1..N`, `--record <file.jsonl>`; see [`docs/evolution-trace.md`](docs/evolution-trace.md)). Measured baseline (with game-side + kernel optimizations and closed-loop ecology): 30 days/36,000 ticks with 4 bots = ~0.19 ms/tick (~7s wall), 181 entities, ~27 KB snapshot; max rabbits 27, boars 14, all four seasons/weather kinds and both tides observed.
 - Closed-loop vegetation ecology (`docs/survival-validation.md` §Closed-loop vegetation ecology): per-space `Ecology` component tracks `vegetation` (capacity 100×area scale, initial 85%), seasonal growth/decay, rabbit/boar grazing, scarcity-suppressed births/floor refill and bounded starvation deaths (`starvation` events online; identical offline daily evolution). Baseline 60-day runs show default-island vegetation depleting around day 22 (14 starvation deaths, 54 suppressed births over 60 days) then populations dipping and recovering as vegetation rebounds; scale-2 60-day runs scale identically (56 starvation deaths). Traces record ecology per sample and the observer plots vegetation/capacity plus counters.
@@ -120,6 +145,10 @@ The MCP server joins the world as a normal WebSocket participant via the generat
   - `SURVIVAL_ACTIVE_RADIUS` (default unset = disabled/Infinity) sleeps wildlife with no living player in the same space within that Euclidean radius while keeping entities persisted/visible; e.g. scale-4 + radius 24 measured ~5.9 ms/tick before kernel optimizations, with slightly higher surviving prey counts as sleeping animals are hunted less. See `docs/survival-validation.md`.
 - Interactive evolution observer: `pnpm serve:observer` (Node built-ins static + live-tail server, default `127.0.0.1:5174`) then open `http://127.0.0.1:5174/clients/observer/index.html?trace=/examples/traces/evolution-demo.jsonl` (or open the page and choose a trace file / drag-and-drop). Add `&follow=1` (or click **实时跟随 / Live**) to poll `/api/trace` and follow a growing trace while `pnpm sim:world --record <file>` writes it, or while a live server runs with `TRACE_RECORD_PATH=tmp/live.jsonl TRACE_SAMPLE_EVERY=120 pnpm start` (see `docs/evolution-trace.md` §Recording a live server). In addition to population/resource/death charts, samples with `ecology` show per-space vegetation/capacity bars and a vegetation-with-capacity chart (for the island's closed-loop ecology). Keyboard Space play/pause, ←/→ step, speed 0.5x–8x, hover entities for details, click charts to seek.
 - Autonomous survival bot: `pnpm agent:auto --url ws://127.0.0.1:3000 --duration 120` joins a running world as a real live participant through the generated SDK and plays (move/gather/eat/drink/craft/flee); see [`docs/autopilot.md`](docs/autopilot.md) for options and summary JSON.
+- Town Lab (`pnpm sim:town`, `scripts/town-sim.ts`): headless multi-day simulation of the town game on a real `WorldServer`. Flags: `--days <1..365> --residents <1..200> --wildlife <0..400> --domestic <0..300> --seed <n> --sample-every <ticks> --record <trace.jsonl> --json --quiet`. Daily metrics cover activity histograms, needs averages/min/max, brain counts (BT/AI), species-split animal counts, events (work/meal/social/shelter/hunt/restock), invariants and tick/snapshot performance; `--record` writes a JSONL trace (meta + map + per-sample clock/weather/counts/activities/needs/residents). Default 50 residents + 100 wild + 60 domestic runs 5 simulated days at ~0.24 ms/tick with ~210 entities and ~53 KB snapshot; social observed averages stay ~68–72 and hygiene ~67 over 5–10 days after behavior tuning; day 1 covers sleeping/commuting/working/studying/eating/socializing/leisure/sheltering/washing. See [`docs/town.md`](docs/town.md) §Headless simulation lab.
+- Town live dashboard: `GAME=town pnpm start` then `pnpm serve:town` and open `http://127.0.0.1:5175` (or serve via `pnpm serve:observer` at `/clients/town/index.html?url=ws://<host>:3000`). Map with buildings/POIs/weather day-night tint, residents by role/activity and animal species shapes, roster search/filter and selected-resident detail (needs/brain/goal/AI directive), event/chat log, WASD visitor movement, pan/zoom/filters/follow-selected. Data contract in [`docs/town.md`](docs/town.md).
+
+![Town live dashboard](docs/screenshots/town-dashboard.png)
 
 ![Evolution observer dashboard](docs/screenshots/evolution-observer.png)
 - Offline backup recovery: `pnpm exec tsx scripts/restore-backup.ts --backend file --data-dir data/worlds --world <id> --steps 1 [--apply] [--expect-game <gameId>]` lists/validates a backup (dry-run by default) and optionally saves it as the new primary; both `FileWorldStore` and `SqliteWorldStore` expose optional `listBackups(worldId)` / `loadBackup(worldId, stepsBack)`.
@@ -257,15 +286,17 @@ src/persistence/  Snapshot serialize/validate/restore, memory/file (backups) + S
 src/server/       WorldServer, WorldHost, FixedTicker, WsGateway, WorldManager, WorldGateway, OpsServer, auth, accounts
 games/demo/       Minimal demo game (kernel tests + smallest example)
 games/survival/   Survival Island validation game (code-first TS)
-clients/web/      Single-file browser reference client
+games/town/       Realistic town validation game: 50 residents + animals, behavior-tree/AI brains, headless lab
+clients/web/      Single-file browser reference client (survival)
+clients/town/     Single-file live town dashboard (residents/animals/map/roster/chat)
 clients/observer/ Interactive world-evolution trace dashboard (single file, no build step)
 examples/godot/   Godot 4 example client project (uses generated GDScript SDK copies)
 examples/traces/  Recorded evolution traces (demo trace for the observer dashboard)
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, evolution-trace.md, deployment.md, screenshots/
-scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, observer-server.ts, autopilot.ts
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, evolution-trace.md, deployment.md, screenshots/
+scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts
 Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
 docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
 .github/          CI workflow (typecheck, tests, build, sdk:check)

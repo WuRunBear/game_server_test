@@ -7,6 +7,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "serve:client": "python3 -m http.server 5173 --directory clients/web",
+    "serve:town": "python3 -m http.server 5175 --directory clients/town",
     "serve:observer": "tsx scripts/observer-server.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -16,6 +17,7 @@
     "sdk:check": "tsx scripts/generate-sdk.ts --check",
     "load:test": "tsx scripts/load-test.ts",
     "sim:world": "tsx scripts/world-evolution-sim.ts",
+    "sim:town": "tsx scripts/town-sim.ts",
     "agent:mcp": "tsx agents/mcp-server.ts",
     "agent:auto": "tsx scripts/autopilot.ts"
   },
