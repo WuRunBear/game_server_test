@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>世界演化观察台 · 演化轨迹回放</title>
 <style>
@@ -23,7 +23,25 @@
   }
 
   * { box-sizing: border-box; }
-  html { min-height: 100%; }
+  html { min-height: 100%; -webkit-text-size-adjust: 100%; }
+  .sr-only {
+    position: absolute !important; width: 1px !important; height: 1px !important;
+    padding: 0 !important; margin: -1px !important; overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important;
+  }
+  .skip-link {
+    position: absolute; left: 8px; top: -60px; z-index: 1000;
+    background: #0b1324; color: #fde68a; border: 2px solid #fbbf24;
+    border-radius: 8px; padding: 9px 14px; font-weight: 700; text-decoration: none;
+  }
+  .skip-link:focus { top: 8px; outline: 3px solid #93c5fd; outline-offset: 2px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+  summary:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid #93c5fd; outline-offset: 2px;
+  }
+  input[type="range"]:focus-visible, input[type="checkbox"]:focus-visible {
+    outline: 2px solid #fbbf24; outline-offset: 2px;
+  }
   body {
     margin: 0;
     min-height: 100vh;
@@ -46,13 +64,13 @@
     color: #cbd5e1;
     overflow-wrap: anywhere;
   }
-  .placeholder { font-size: 12px; color: #64748b; padding: 4px 0; }
+  .placeholder { font-size: 12px; color: #93a7c7; padding: 4px 0; }
 
   /* ---------- Header ---------- */
   .topbar {
     background: rgba(10, 17, 32, 0.94);
     border-bottom: 1px solid var(--border);
-    padding: 11px 20px 9px;
+    padding: 11px max(20px, env(safe-area-inset-right)) 9px max(20px, env(safe-area-inset-left));
   }
   .topbar-row {
     display: flex;
@@ -70,7 +88,7 @@
   .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
   .file-info {
     font-size: 11.5px;
-    color: #7f92b3;
+    color: #93a7c7;
     max-width: 320px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -88,12 +106,12 @@
     font-size: 12px;
     white-space: nowrap;
   }
-  .chip-k { color: #7f92b3; font-size: 11px; }
+  .chip-k { color: #93a7c7; font-size: 11px; }
   .chip-v { color: #cdd9ee; font-variant-numeric: tabular-nums; }
   .note-bar {
     padding: 6px 20px;
     font-size: 12px;
-    color: #7f92b3;
+    color: #93a7c7;
     border-bottom: 1px solid var(--border);
     background: rgba(10, 17, 32, 0.6);
     line-height: 1.6;
@@ -127,9 +145,13 @@
     line-height: 1;
     cursor: pointer;
     padding: 1px 4px;
-    opacity: 0.8;
+    opacity: 1;
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 6px;
   }
-  .banner-close:hover { opacity: 1; }
+  .banner-close:hover { background: rgba(255, 255, 255, 0.12); }
+  .banner-close:focus-visible { outline: 2px solid #fde68a; outline-offset: 2px; }
 
   /* ---------- Buttons ---------- */
   .btn {
@@ -150,8 +172,8 @@
   .btn:active { transform: translateY(1px); }
   .btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
-  .btn-primary:hover { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: #60a5fa; }
+  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #bfdbfe; color: #ffffff; }
+  .btn-primary:hover { background: linear-gradient(180deg, #1d4ed8, #1e40af); border-color: #dbeafe; }
   .btn-accent { background: linear-gradient(180deg, #f59e0b, #d97706); border-color: #fbbf24; color: #1c1203; }
   .btn-accent:hover { background: linear-gradient(180deg, #fbbf24, #f59e0b); border-color: #fde68a; }
   .btn-small { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
@@ -170,10 +192,28 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 8px 12px;
-    padding: 8px 20px 9px;
-    background: rgba(10, 17, 32, 0.93);
+    padding: 8px max(20px, env(safe-area-inset-right)) 9px max(20px, env(safe-area-inset-left));
+    background: rgba(10, 17, 32, 0.95);
     backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--border);
+  }
+  .shortcut-help {
+    max-width: 1520px;
+    margin: 10px auto 0;
+    padding: 10px 14px;
+    border: 1px solid #3b5688;
+    border-radius: 10px;
+    background: #0f1a2e;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: #dbe4f3;
+  }
+  .shortcut-help h2 { margin: 0 0 4px; font-size: 12.5px; color: #fde68a; }
+  .shortcut-help ul { margin: 4px 0 0; padding-left: 18px; }
+  .shortcut-help kbd {
+    display: inline-block; padding: 0 5px; border-radius: 4px;
+    border: 1px solid #3b5688; background: #0a1222; color: #e6edf7;
+    font: 600 11px var(--mono);
   }
   .tb-group { display: flex; align-items: center; gap: 6px; flex: none; }
   .tb-timeline { flex: 1 1 320px; min-width: 200px; display: flex; flex-direction: column; gap: 3px; }
@@ -219,7 +259,7 @@
   }
   .live-status {
     font-size: 11.5px;
-    color: #7f92b3;
+    color: #93a7c7;
     white-space: nowrap;
     max-width: 230px;
     overflow: hidden;
@@ -253,7 +293,7 @@
   }
   .drop-card h2 { margin: 0 0 6px; font-size: 19px; }
   .drop-card p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
-  .empty-note { margin: 12px 0 0 !important; font-size: 12px !important; color: #7f92b3 !important; line-height: 1.7; }
+  .empty-note { margin: 12px 0 0 !important; font-size: 12px !important; color: #93a7c7 !important; line-height: 1.7; }
 
   .drop-overlay {
     position: fixed;
@@ -308,8 +348,8 @@
     flex-wrap: wrap;
     gap: 6px 12px;
   }
-  .panel-title { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; color: #dbe6f7; }
-  .panel-sub { font-size: 11.5px; color: #7f92b3; overflow-wrap: anywhere; }
+  .panel-title { margin: 0; font-size: 13px; font-weight: 800; letter-spacing: 0.06em; color: #dbe6f7; }
+  .panel-sub { font-size: 11.5px; color: #93a7c7; overflow-wrap: anywhere; }
 
   /* ---------- Map panel ---------- */
   .space-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -329,13 +369,15 @@
   }
   .space-tab:hover { border-color: #3b5688; color: var(--text); }
   .space-tab:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
-  .space-tab[aria-pressed="true"] {
+  .space-tab[aria-selected="true"], .space-tab[aria-pressed="true"] {
     background: rgba(37, 99, 235, 0.26);
     border-color: #3b82f6;
     color: #dbeafe;
     box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
-  .tab-dim { font-size: 10.5px; color: #7f92b3; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tab-dim { font-size: 10.5px; color: #93a7c7; font-weight: 500; font-variant-numeric: tabular-nums; }
   .map-region-row {
     display: flex;
     align-items: baseline;
@@ -345,7 +387,7 @@
     margin-top: 8px;
   }
   .region-label { font-size: 12px; color: #a5b4fc; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .map-hint { font-size: 11px; color: #6f83a6; }
+  .map-hint { font-size: 11px; color: #93a7c7; }
   .map-canvas-wrap {
     position: relative;
     height: clamp(300px, 44vw, 560px);
@@ -365,6 +407,7 @@
     cursor: grab;
     touch-action: none;
   }
+  .map-canvas:focus-visible { outline: 3px solid #fbbf24; outline-offset: -3px; }
   .map-canvas.dragging { cursor: grabbing; }
   .map-overlay-badge {
     position: absolute;
@@ -418,14 +461,14 @@
     color: #e6edf7;
     margin-bottom: 4px;
   }
-  .tip-sub { font-size: 10.5px; font-weight: 500; color: #7f92b3; font-family: var(--mono); }
+  .tip-sub { font-size: 10.5px; font-weight: 500; color: #93a7c7; font-family: var(--mono); }
   .tip-row { display: flex; justify-content: space-between; gap: 12px; line-height: 1.55; }
   .tip-k { color: #8ea0bd; white-space: nowrap; }
   .tip-v { color: #e6edf7; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
   .tip-left { display: inline-flex; align-items: center; gap: 5px; color: #a9bbd8; white-space: nowrap; }
   .tip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
   .tip-val { color: #e6edf7; font-variant-numeric: tabular-nums; font-weight: 600; }
-  .tip-empty { color: #7f92b3; font-size: 11.5px; }
+  .tip-empty { color: #93a7c7; font-size: 11.5px; }
 
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
   .filters-label { font-size: 11.5px; color: var(--muted); font-weight: 700; letter-spacing: 0.06em; }
@@ -444,7 +487,7 @@
   }
   .filter-chip:hover { border-color: #3b5688; }
   .filter-chip input { accent-color: var(--accent); margin: 0; width: 13px; height: 13px; }
-  .filter-count { color: #7f92b3; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .filter-count { color: #93a7c7; font-size: 11px; font-variant-numeric: tabular-nums; }
 
   .legend-box {
     margin-top: 10px;
@@ -455,7 +498,7 @@
     gap: 7px;
   }
   .legend-section { display: flex; align-items: flex-start; gap: 8px; }
-  .legend-heading { flex: 0 0 30px; font-size: 11px; color: #7f92b3; font-weight: 700; padding-top: 2px; }
+  .legend-heading { flex: 0 0 30px; font-size: 11px; color: #93a7c7; font-weight: 700; padding-top: 2px; }
   .legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #b6c4dc; white-space: nowrap; }
   .legend-mark { width: 18px; height: 18px; display: block; flex: none; }
@@ -469,7 +512,7 @@
   }
   .legend-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #b6c4dc; white-space: nowrap; }
   .legend-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
-  .legend-title { font-size: 11px; color: #7f92b3; font-weight: 700; }
+  .legend-title { font-size: 11px; color: #93a7c7; font-weight: 700; }
   .legend-gap { width: 6px; }
 
   /* ---------- Stats panel ---------- */
@@ -486,18 +529,18 @@
     padding: 6px 9px 7px;
     min-width: 0;
   }
-  .stat-k { font-size: 11px; color: #7f92b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat-k { font-size: 11px; color: #93a7c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat-v { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat-v.small { font-size: 13px; line-height: 1.55; }
   .sub-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(34, 48, 77, 0.75); }
   .sub-title { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: #b6c4dc; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .sub-hint { font-size: 10.5px; font-weight: 500; color: #6f83a6; }
+  .sub-hint { font-size: 10.5px; font-weight: 500; color: #93a7c7; }
   .data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   .data-table th {
     padding: 3px 6px;
     font-size: 11px;
     font-weight: 600;
-    color: #7f92b3;
+    color: #93a7c7;
     text-align: right;
     border-bottom: 1px solid #22304d;
     white-space: nowrap;
@@ -521,14 +564,14 @@
     padding: 3px 0;
   }
   .res-name { font-size: 12.5px; color: #dbe6f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .res-name small { font-size: 10px; color: #6f83a6; font-family: var(--mono); margin-left: 3px; }
+  .res-name small { font-size: 10px; color: #93a7c7; font-family: var(--mono); margin-left: 3px; }
   .res-bar { height: 8px; border-radius: 999px; background: #0a1222; border: 1px solid #1e2c48; overflow: hidden; }
   .res-bar-fill { height: 100%; border-radius: 999px; width: 0%; background: linear-gradient(90deg, #16a34a, #4ade80); transition: width 0.15s linear; }
   .res-bar-fill.warn { background: linear-gradient(90deg, #d97706, #fbbf24); }
   .res-bar-fill.bad { background: linear-gradient(90deg, #b91c1c, #f87171); }
   .res-val { font-size: 11.5px; color: #8ea0bd; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .res-val b { color: #e6edf7; font-weight: 700; }
-  .res-dep { color: #7f92b3; }
+  .res-dep { color: #93a7c7; }
   .res-dep.has { color: #fca5a5; font-weight: 600; }
   .eco-row {
     display: grid;
@@ -548,7 +591,7 @@
     flex-wrap: wrap;
     gap: 2px 12px;
     font-size: 10.5px;
-    color: #7f92b3;
+    color: #93a7c7;
     font-variant-numeric: tabular-nums;
   }
   .eco-counts b { color: #cbd5e1; font-weight: 600; }
@@ -578,7 +621,7 @@
     gap: 6px 12px;
   }
   .chart-title { margin: 0; font-size: 13px; font-weight: 700; color: #dbe6f7; }
-  .chart-hint { font-size: 10.5px; color: #6f83a6; white-space: nowrap; }
+  .chart-hint { font-size: 10.5px; color: #93a7c7; white-space: nowrap; }
   .chart-wrap {
     position: relative;
     height: 220px;
@@ -596,6 +639,7 @@
     overflow: hidden;
   }
   .chart-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: pan-y; }
+  .chart-canvas:focus-visible { outline: 3px solid #fbbf24; outline-offset: -3px; }
   .band-canvas { touch-action: pan-y; }
   .chart-tip {
     position: absolute;
@@ -619,20 +663,21 @@
     gap: 5px;
     padding: 3px 8px;
     border-radius: 999px;
-    border: 1px solid #22304d;
+    border: 1px solid #2f4166;
     background: #0d1628;
-    color: #8ea0bd;
+    color: #a9bbd8;
     font-size: 11.5px;
     cursor: pointer;
-    opacity: 0.72;
-    transition: border-color 0.12s, background 0.12s, opacity 0.12s;
+    opacity: 1;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
   }
-  .toggle-chip:hover { border-color: #3b5688; opacity: 1; }
-  .toggle-chip:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
-  .toggle-chip[aria-pressed="true"] { opacity: 1; color: #e6edf7; background: #16233c; border-color: #3b5688; }
+  .toggle-chip:hover { border-color: #3b5688; color: #e6edf7; }
+  .toggle-chip:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+  .toggle-chip[aria-pressed="true"] { color: #e6edf7; background: #16233c; border-color: #3b5688; }
+  .toggle-chip[aria-pressed="false"] { text-decoration: line-through; text-decoration-color: #6b7fa3; }
   .toggle-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
 
-  .footer-note { text-align: center; font-size: 11.5px; color: #5f7192; padding: 0 20px 26px; }
+  .footer-note { text-align: center; font-size: 11.5px; color: #8ea0bd; padding: 0 20px 26px; }
 
   /* ---------- Semantic colors ---------- */
   .season-spring { color: #86efac; }
@@ -665,11 +710,11 @@
 
   .town-species-groups { display: flex; flex-direction: column; gap: 5px; }
   .town-species-row { display: flex; align-items: flex-start; gap: 6px; }
-  .town-species-row .group-k { flex: 0 0 36px; font-size: 11px; color: #7f92b3; padding-top: 2px; }
+  .town-species-row .group-k { flex: 0 0 36px; font-size: 11px; color: #93a7c7; padding-top: 2px; }
   .town-species-row .count-chips { display: flex; flex-wrap: wrap; gap: 4px 5px; flex: 1 1 auto; min-width: 0; }
   .town-pheno-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 7px; margin-top: 5px; }
   .town-pheno-cell { min-width: 0; background: #0d1628; border: 1px solid #1d2c48; border-radius: 7px; padding: 3px 6px; }
-  .town-pheno-cell .k { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; color: #7f92b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .town-pheno-cell .k { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; color: #93a7c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .town-pheno-cell .k b { color: #dbe6f7; font-variant-numeric: tabular-nums; font-weight: 600; }
   .town-pheno-cell .res-bar { height: 5px; margin-top: 3px; }
   .town-subhead { margin: 8px 0 4px; font-size: 11px; font-weight: 700; color: #8ea0bd; letter-spacing: 0.04em; }
@@ -682,7 +727,12 @@
   .town-gen-row .gen-k { font-size: 11px; color: #93c5fd; font-family: var(--mono); }
   .town-gen-row .gen-v { font-size: 11px; color: #cdd9ee; text-align: right; font-variant-numeric: tabular-nums; }
   .town-gen-row .res-bar { height: 6px; }
-  .town-note { font-size: 11px; color: #7f92b3; line-height: 1.55; margin-top: 5px; }
+  .town-note { font-size: 11px; color: #93a7c7; line-height: 1.55; margin-top: 5px; }
+
+  /* ---------- UI component contrast ---------- */
+  .btn:not(.btn-primary):not(.btn-accent), select, .filter-chip, .space-tab, .toggle-chip { border-color: #5570a6; }
+  .btn-primary { border-color: #bfdbfe; }
+  .btn-primary:hover { border-color: #dbeafe; }
 
   /* ---------- Responsive ---------- */
   @media (max-width: 1120px) {
@@ -714,9 +764,70 @@
     .map-zoom-controls { right: 6px; top: 6px; }
     .map-overlay-badge { left: 6px; top: 6px; }
   }
+  @media (max-width: 760px) {
+    .topbar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    .toolbar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    .dashboard { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+    .tb-timeline { flex: 1 1 200px; min-width: 0; }
+    .tb-group { flex-wrap: wrap; max-width: 100%; }
+    .live-status { max-width: 100%; white-space: normal; }
+    .chart-wrap { height: 190px; }
+    .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .shortcut-help { margin-left: max(12px, env(safe-area-inset-left)); margin-right: max(12px, env(safe-area-inset-right)); }
+  }
+  @media (max-width: 380px) {
+    .stat-cards { grid-template-columns: 1fr; }
+    .chart-wrap { height: 170px; }
+    .brand-name { font-size: 16px; }
+    .header-actions { justify-content: flex-start; }
+    .file-info { max-width: 100%; }
+    #pop-table, #town-species, #town-evolution, #town-needs, #town-forage,
+    #ecology-list, #resource-list { max-width: 100%; overflow-x: auto; }
+  }
+  @media (max-width: 760px), (pointer: coarse) {
+    .btn, .btn-small, .btn-mini, .btn-icon, .btn-icon.btn-mini, .space-tab, .toggle-chip,
+    .filter-chip, select, .banner-close, .status-pick {
+      min-height: 44px;
+    }
+    .btn-icon, .btn-icon.btn-mini, .btn-mini { min-width: 44px; }
+    .banner-close { min-width: 44px; }
+    .filter-chip { padding: 6px 10px; }
+    .filter-chip input { width: 18px; height: 18px; }
+    .toggle-chip { padding: 6px 10px; }
+    .space-tab { padding: 8px 12px; }
+    .tb-speed select { font-size: 16px; padding: 6px 9px; }
+    #timeline { height: 44px; }
+    .toolbar { gap: 6px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+    .res-bar-fill { transition: none; }
+  }
+  @media (prefers-contrast: more) {
+    :root { --muted: #b8c6de; --border: #4b5f88; --panel-2: #1a2942; }
+    .panel, .btn, .space-tab, .filter-chip, .toggle-chip, .chip, .banner,
+    select, .map-canvas-wrap, .chart-wrap, .band-wrap, .stat-card, .legend-box {
+      border-color: #6b83b5;
+    }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+    [tabindex]:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
+    .btn-primary { background: #1d4ed8; }
+    .panel-sub, .map-hint, .chart-hint, .sub-hint, .note-bar, .footer-note,
+    .legend-heading, .legend-title, .file-info, .placeholder { color: #cbd5e1; }
+    .toggle-chip[aria-pressed="false"] { text-decoration-color: #9fb2cf; }
+    .toggle-chip { color: #dbe4f3; }
+    .space-tab[aria-selected="true"] { background: #1e40af; }
+  }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">跳到主要内容</a>
+<div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
   <div class="drop-overlay-card">松开以加载轨迹文件</div>
 </div>
@@ -752,14 +863,14 @@
   <button id="status-close" class="banner-close" type="button" aria-label="关闭提示">×</button>
 </div>
 
-<div class="toolbar" id="toolbar" aria-label="回放控制">
+<div class="toolbar" id="toolbar" role="toolbar" aria-label="回放控制">
   <div class="tb-group">
-    <button id="btn-prev" class="btn btn-icon" type="button" title="上一个采样（←）" aria-label="上一个采样" disabled>⏮</button>
-    <button id="btn-play" class="btn btn-accent btn-play" type="button" title="播放 / 暂停（空格）" aria-label="播放" aria-pressed="false" disabled>▶ 播放</button>
-    <button id="btn-next" class="btn btn-icon" type="button" title="下一个采样（→）" aria-label="下一个采样" disabled>⏭</button>
+    <button id="btn-prev" class="btn btn-icon" type="button" title="上一个采样（←）" aria-label="上一个采样" aria-keyshortcuts="ArrowLeft" disabled>⏮</button>
+    <button id="btn-play" class="btn btn-accent btn-play" type="button" title="播放 / 暂停（空格）" aria-label="播放" aria-pressed="false" aria-keyshortcuts="Space" disabled>▶ 播放</button>
+    <button id="btn-next" class="btn btn-icon" type="button" title="下一个采样（→）" aria-label="下一个采样" aria-keyshortcuts="ArrowRight" disabled>⏭</button>
   </div>
   <div class="tb-timeline">
-    <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="采样时间轴" disabled>
+    <input id="timeline" type="range" min="0" max="0" step="1" value="0" aria-label="采样时间轴" aria-describedby="sample-label" disabled>
     <div class="tb-readout">
       <span id="sample-label" class="sample-label">尚未加载轨迹</span>
       <span id="sample-chips" class="sample-chips"></span>
@@ -778,9 +889,24 @@
       <option value="8">8x</option>
     </select>
   </label>
+  <button id="btn-help" class="btn btn-small" type="button" aria-expanded="false" aria-controls="shortcut-help" title="键盘快捷键（?）">快捷键</button>
 </div>
 
-<main id="empty-state" class="empty-state">
+<div id="shortcut-help" class="shortcut-help hidden" role="region" aria-label="键盘快捷键">
+  <h2>键盘快捷键</h2>
+  <ul>
+    <li><kbd>空格</kbd> 播放 / 暂停（焦点在按钮或滑块上时使用其原生行为）</li>
+    <li><kbd>←</kbd> / <kbd>→</kbd> 上一个 / 下一个采样；<kbd>Home</kbd> / <kbd>End</kbd> 首个 / 最后一个采样</li>
+    <li>焦点在时间轴滑块上：<kbd>←</kbd> / <kbd>→</kbd> 调整采样，<kbd>空格</kbd> 播放 / 暂停</li>
+    <li>区域标签页：<kbd>←</kbd> / <kbd>→</kbd> / <kbd>Home</kbd> / <kbd>End</kbd> 切换区域</li>
+    <li>地图：拖拽平移，滚轮缩放；聚焦地图后 <kbd>+</kbd> / <kbd>-</kbd> 缩放，<kbd>0</kbd> 重置</li>
+    <li>图表：悬停查看数值，点击选择采样；<kbd>←</kbd> / <kbd>→</kbd> 切换采样</li>
+    <li><kbd>Esc</kbd> 依次关闭快捷键帮助 / 状态提示 / 悬浮提示；<kbd>?</kbd> 切换本帮助</li>
+  </ul>
+</div>
+
+<main id="main-content" tabindex="-1">
+<div id="empty-state" class="empty-state">
   <div class="drop-card" id="drop-card">
     <div class="drop-icon" aria-hidden="true">⇩</div>
     <h2>加载演化轨迹</h2>
@@ -789,21 +915,22 @@
     <p class="empty-note">也可以在地址末尾添加 <code>?trace=/trace.jsonl</code> 自动加载；请通过本地 HTTP 服务打开页面，避免 file:// 下 fetch 被浏览器拦截。使用 <code>pnpm serve:observer</code> 时还可加 <code>&amp;follow=1</code> 实时跟随正在写入的轨迹。</p>
     <p class="empty-note">示例：<code>pnpm sim:world --days 8 --players 4 --record trace.jsonl --sample-every 120</code> 或 <code>pnpm sim:town --days 5 --record town-trace.jsonl --sample-every 60</code></p>
   </div>
-</main>
+</div>
 
-<main id="dashboard" class="dashboard hidden">
+<div id="dashboard" class="dashboard hidden">
   <section class="grid-main">
-    <section class="panel map-panel" aria-label="区域地图">
+    <section class="panel map-panel" aria-labelledby="map-title">
       <div class="panel-head">
-        <div class="panel-title" id="map-title">区域地图</div>
-        <div class="space-tabs" id="space-tabs" role="group" aria-label="区域切换"></div>
+        <h2 class="panel-title" id="map-title">区域地图</h2>
+        <div class="space-tabs" id="space-tabs" role="tablist" aria-label="区域切换"></div>
       </div>
       <div class="map-region-row">
         <span id="region-label" class="region-label">—</span>
         <span class="map-hint" id="map-hint">滚轮缩放 · 拖拽平移 · 悬停查看实体</span>
       </div>
-      <div class="map-canvas-wrap" id="map-wrap">
-        <canvas id="map-canvas" class="map-canvas" aria-label="区域地图画布"></canvas>
+      <div class="map-canvas-wrap" id="map-wrap" role="tabpanel" aria-label="区域地图画布">
+        <canvas id="map-canvas" class="map-canvas" tabindex="0" role="application" aria-roledescription="交互式地图" aria-label="区域地图画布" aria-describedby="map-summary" aria-keyshortcuts="+ - 0"></canvas>
+        <p id="map-summary" class="sr-only"></p>
         <div id="map-tide-badge" class="map-overlay-badge">—</div>
         <div class="map-zoom-controls">
           <span id="zoom-label" class="zoom-label">1.0×</span>
@@ -814,7 +941,7 @@
         <div id="map-tooltip" class="map-tooltip hidden" role="tooltip"></div>
       </div>
       <div class="filters" id="filters" role="group" aria-label="图层过滤"></div>
-      <div class="legend-box">
+      <div class="legend-box" role="group" aria-label="图例">
         <div class="legend-section">
           <span class="legend-heading">地形</span>
           <div class="legend-row" id="terrain-legend"></div>
@@ -826,9 +953,9 @@
       </div>
     </section>
 
-    <aside class="panel stats-panel" aria-label="采样统计">
+    <aside class="panel stats-panel" aria-labelledby="stats-title">
       <div class="panel-head">
-        <div class="panel-title">采样统计</div>
+        <h2 class="panel-title" id="stats-title">采样统计</h2>
         <div class="panel-sub" id="stats-sub">—</div>
       </div>
       <div class="stat-cards" id="stat-cards"></div>
@@ -867,9 +994,9 @@
     </aside>
   </section>
 
-  <section class="panel charts-panel" aria-label="时间序列图表">
+  <section class="panel charts-panel" aria-labelledby="charts-title">
     <div class="panel-head">
-      <div class="panel-title">时间序列图表</div>
+      <h2 class="panel-title" id="charts-title">时间序列图表</h2>
       <div class="panel-sub" id="charts-sub">悬停查看数值 · 点击选择采样 · 时间带同步高亮当前采样</div>
     </div>
     <div class="band-block">
@@ -878,7 +1005,7 @@
         <div class="legend-row" id="band-legend"></div>
       </div>
       <div class="band-wrap" id="band-wrap">
-        <canvas id="band-canvas" class="chart-canvas band-canvas" aria-label="季节与天气时间带"></canvas>
+        <canvas id="band-canvas" class="chart-canvas band-canvas" tabindex="0" role="img" aria-label="季节与天气时间带" aria-describedby="chart-summary"></canvas>
         <div id="band-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
@@ -888,7 +1015,7 @@
         <div class="legend-row" id="pop-legend"></div>
       </div>
       <div class="chart-wrap" id="pop-wrap">
-        <canvas id="pop-canvas" class="chart-canvas" aria-label="种群与玩家折线图"></canvas>
+        <canvas id="pop-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="种群与玩家折线图" aria-describedby="chart-summary"></canvas>
         <div id="pop-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
@@ -898,7 +1025,7 @@
         <div class="chart-legend-toggles" id="res-toggles" role="group" aria-label="累计死亡与资源图表数据系列"></div>
       </div>
       <div class="chart-wrap" id="res-wrap">
-        <canvas id="res-canvas" class="chart-canvas" aria-label="累计死亡与资源存量折线图"></canvas>
+        <canvas id="res-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="累计死亡与资源存量折线图" aria-describedby="chart-summary"></canvas>
         <div id="res-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
@@ -908,7 +1035,7 @@
         <div class="legend-row" id="eco-legend"></div>
       </div>
       <div class="chart-wrap" id="eco-wrap">
-        <canvas id="eco-canvas" class="chart-canvas" aria-label="植被与生态承载折线图"></canvas>
+        <canvas id="eco-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="植被与生态承载折线图" aria-describedby="chart-summary"></canvas>
         <div id="eco-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
@@ -918,7 +1045,7 @@
         <div class="legend-row" id="needs-legend"></div>
       </div>
       <div class="chart-wrap" id="needs-wrap">
-        <canvas id="needs-canvas" class="chart-canvas" aria-label="居民平均需求折线图"></canvas>
+        <canvas id="needs-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="居民平均需求折线图" aria-describedby="chart-summary"></canvas>
         <div id="needs-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
@@ -928,11 +1055,13 @@
         <div class="legend-row" id="emotions-legend"></div>
       </div>
       <div class="chart-wrap" id="emotions-wrap">
-        <canvas id="emotions-canvas" class="chart-canvas" aria-label="居民平均情绪折线图"></canvas>
+        <canvas id="emotions-canvas" class="chart-canvas" tabindex="0" role="img" aria-label="居民平均情绪折线图" aria-describedby="chart-summary"></canvas>
         <div id="emotions-tooltip" class="chart-tip hidden" role="tooltip"></div>
       </div>
     </div>
+    <div id="chart-summary" class="sr-only"></div>
   </section>
+</div>
 </main>
 
 <footer class="footer-note">纯本地仪表盘 · 无外部资源 · 轨迹由 scripts/world-evolution-sim.ts（survival）与 scripts/town-sim.ts（town）生成</footer>
@@ -1210,6 +1339,12 @@
   // =====================================================================
   function byId(id) { return document.getElementById(id); }
   var dom = {
+    srStatus: byId("sr-status"),
+    mapSummary: byId("map-summary"),
+    chartSummary: byId("chart-summary"),
+    shortcutHelp: byId("shortcut-help"),
+    btnHelp: byId("btn-help"),
+    mainContent: byId("main-content"),
     dropOverlay: byId("drop-overlay"),
     brandSub: byId("brand-sub"),
     fileInfo: byId("file-info"),
@@ -1332,6 +1467,37 @@
   };
   var chartGeom = { pop: null, res: null, eco: null, needs: null, emotions: null };
   var bandGeom = null;
+  var sampleAnnounceTimer = null;
+
+  function announce(message) {
+    if (!dom.srStatus) return;
+    var text = message == null ? "" : String(message);
+    if (!text) return;
+    dom.srStatus.textContent = "";
+    window.setTimeout(function () { dom.srStatus.textContent = text; }, 30);
+  }
+
+  function setHelpOpen(open) {
+    if (!dom.shortcutHelp || !dom.btnHelp) return;
+    open = !!open;
+    dom.shortcutHelp.classList.toggle("hidden", !open);
+    dom.btnHelp.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function announceCurrentSample() {
+    if (!state.trace || state.playing) return;
+    if (sampleAnnounceTimer !== null) clearTimeout(sampleAnnounceTimer);
+    sampleAnnounceTimer = setTimeout(function () {
+      sampleAnnounceTimer = null;
+      if (!state.trace || state.playing) return;
+      var sample = currentSample();
+      if (!sample) return;
+      var n = state.trace.samples.length;
+      var chips = dom.sampleChips && dom.sampleChips.textContent ? "，" + dom.sampleChips.textContent : "";
+      announce("采样 " + (state.index + 1) + " / " + n + "，第 " + sample.day + " 天 " +
+        formatClock(sample.timeOfDay) + chips);
+    }, 180);
+  }
 
   // =====================================================================
   // Small utilities
@@ -2842,6 +3008,7 @@
 
   async function loadFile(file) {
     if (!file) return;
+    setHelpOpen(false);
     setStatus("info", "正在读取文件「" + file.name + "」…");
     try {
       var text = await file.text();
@@ -2963,7 +3130,10 @@
       clearTimeout(state.playTimer);
       state.playTimer = null;
     }
-    if (!silent) renderToolbar();
+    if (!silent) {
+      renderToolbar();
+      if (state.trace && state.index >= state.trace.samples.length - 1) announce("播放结束");
+    }
   }
   function schedulePlaybackTick() {
     if (state.playTimer !== null) {
@@ -2986,10 +3156,15 @@
     if (!state.trace) return;
     var n = state.trace.samples.length;
     if (n < 2) return;
-    if (state.playing) { stopPlayback(); return; }
+    if (state.playing) {
+      stopPlayback();
+      announce("已暂停播放，当前采样 " + (state.index + 1) + " / " + n);
+      return;
+    }
     if (state.index >= n - 1) setIndex(0);
     state.playing = true;
     renderToolbar();
+    announce("开始播放，共 " + n + " 个采样");
     schedulePlaybackTick();
   }
   function stepSample(delta) {
@@ -3004,6 +3179,7 @@
     state.index = next;
     clearMapHover();
     renderAll();
+    announceCurrentSample();
   }
   function setSpeed(value) {
     var v = Number(value);
@@ -3072,6 +3248,7 @@
       dom.timeline.disabled = true;
       dom.timeline.max = "0";
       dom.timeline.value = "0";
+      dom.timeline.removeAttribute("aria-valuetext");
       dom.speed.disabled = true;
       dom.sampleLabel.textContent = "尚未加载轨迹";
       dom.sampleChips.replaceChildren();
@@ -3100,6 +3277,8 @@
     dom.sampleChips.replaceChildren.apply(dom.sampleChips, chips);
     dom.timeline.max = String(Math.max(0, n - 1));
     dom.timeline.value = String(state.index);
+    dom.timeline.setAttribute("aria-valuetext", "采样 " + (state.index + 1) + " / " + n +
+      "，第 " + sample.day + " 天 " + formatClock(sample.timeOfDay));
     dom.timeline.disabled = n < 2;
     dom.playBtn.textContent = state.playing ? "⏸ 暂停" : "▶ 播放";
     dom.playBtn.setAttribute("aria-pressed", state.playing ? "true" : "false");
@@ -3125,7 +3304,8 @@
     var buttons = dom.spaceTabs.querySelectorAll("button[data-space]");
     for (var i = 0; i < buttons.length; i += 1) {
       var active = buttons[i].dataset.space === state.space;
-      buttons[i].setAttribute("aria-pressed", active ? "true" : "false");
+      buttons[i].setAttribute("aria-selected", active ? "true" : "false");
+      buttons[i].tabIndex = active ? 0 : -1;
     }
   }
   function renderSpaceTabs() {
@@ -3133,8 +3313,12 @@
     spaceEntries().forEach(function (info) {
       var btn = el("button", "space-tab");
       btn.type = "button";
+      btn.id = "space-tab-" + info.key;
       btn.dataset.space = info.key;
-      btn.setAttribute("aria-pressed", info.key === state.space ? "true" : "false");
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", info.key === state.space ? "true" : "false");
+      btn.setAttribute("aria-controls", "map-wrap");
+      btn.tabIndex = info.key === state.space ? 0 : -1;
       btn.append(document.createTextNode(info.def.name), el("span", "tab-dim", info.def.width + "×" + info.def.height));
       btn.addEventListener("click", function () { selectSpace(info.key); });
       dom.spaceTabs.append(btn);
@@ -3285,6 +3469,7 @@
     KIND_LEGEND.forEach(function (item) {
       var wrap = el("span", "legend-item");
       var cv = el("canvas", "legend-mark");
+      cv.setAttribute("aria-hidden", "true");
       cv.width = 36;
       cv.height = 36;
       var ctx = cv.getContext("2d");
@@ -3307,6 +3492,7 @@
       input.checked = state.filters[g.id] !== false;
       input.dataset.group = g.id;
       input.setAttribute("aria-label", "显示或隐藏" + g.label);
+      input.setAttribute("aria-controls", "map-canvas");
       label.append(input, el("span", "", g.label));
       var count = el("span", "filter-count", "");
       count.dataset.count = g.id;
@@ -3909,6 +4095,24 @@
     }
   }
 
+  function updateMapSummary(info, sample) {
+    if (!dom.mapSummary || !info || !sample) return;
+    var def = info.def;
+    var view = getView(info.key);
+    var parts = [];
+    if (isTownTrace()) {
+      var residents = sample.residents || [];
+      parts.push("小镇地图：" + def.name + "，" + def.width + "×" + def.height + " 格，缩放 " + view.zoom.toFixed(1) + "×。");
+      parts.push("当前显示居民 " + (state.filters.residents ? residents.length : 0) + " 人（共 " + residents.length + " 人）；动物仅有聚合统计。");
+    } else {
+      parts.push("区域地图：" + def.name + "，" + def.width + "×" + def.height + " 格，缩放 " + view.zoom.toFixed(1) + "×。");
+      parts.push("当前显示 " + state.mapRenderList.length + " 个实体。");
+    }
+    parts.push("键盘：聚焦地图后按 + 或 - 缩放，按 0 重置视野；Tab 切换控件；方向键切换采样。");
+    var text = parts.join("");
+    if (dom.mapSummary.textContent !== text) dom.mapSummary.textContent = text;
+  }
+
   function renderTownMap(info, sample) {
     var sized = ensureCanvasSize(dom.mapCanvas);
     if (!sized) return;
@@ -4020,6 +4224,7 @@
     dom.mapTideBadge.textContent = (TOWN_PHASE_ZH[sample.phase] || sample.phase || "—") + " · " +
       weatherLabel(sample.weather) + " · 仅居民有位置";
     dom.zoomLabel.textContent = view.zoom.toFixed(1) + "×";
+    updateMapSummary(info, sample);
   }
 
   function renderMap() {
@@ -4175,6 +4380,7 @@
       dom.mapTideBadge.textContent = "潮汐未知";
     }
     dom.zoomLabel.textContent = view.zoom.toFixed(1) + "×";
+    updateMapSummary(info, sample);
   }
 
   function hideTipEl(tip) { if (tip) tip.classList.add("hidden"); }
@@ -5266,6 +5472,43 @@
     });
   }
 
+  function updateChartSummary() {
+    if (!dom.chartSummary || !state.trace) return;
+    var sample = currentSample();
+    if (!sample) return;
+    var idx = state.index, n = state.trace.samples.length;
+    var parts = ["当前采样 " + (idx + 1) + " / " + n + "，第 " + sample.day + " 天 " + formatClock(sample.timeOfDay)];
+    if (isTownTrace()) {
+      parts.push("星期 " + (TOWN_WEEKDAY_ZH[sample.weekday] || "—"));
+      parts.push("时段 " + (TOWN_PHASE_ZH[sample.phase] || sample.phase || "—"));
+    } else {
+      parts.push("季节 " + seasonLabel(sample.season));
+    }
+    parts.push("天气 " + weatherLabel(sample.weather));
+    if (!isTownTrace()) parts.push("潮汐 " + tideLabel(sample.tide));
+    function addChart(key, label, maxItems) {
+      var list = activeSeriesFor(key);
+      if (!list.length) return;
+      var bits = [];
+      for (var i = 0; i < list.length && i < maxItems; i += 1) {
+        var vals = list[i].values || [];
+        var v = vals[idx];
+        bits.push(list[i].label + " " + fmtValue(v === undefined ? null : v));
+      }
+      if (list.length > maxItems) bits.push("等 " + (list.length - maxItems) + " 项");
+      parts.push(label + "：" + bits.join("，"));
+    }
+    addChart("pop", "种群", 6);
+    addChart("res", "累计与资源", 6);
+    if (isTownTrace() || state.trace.hasEcology) addChart("eco", "生态", 6);
+    if (isTownTrace()) {
+      addChart("needs", "平均需求", 6);
+      addChart("emotions", "平均情绪", 6);
+    }
+    var text = parts.join("；") + "。";
+    if (dom.chartSummary.textContent !== text) dom.chartSummary.textContent = text;
+  }
+
   function renderAll() {
     if (!state.trace) return;
     renderToolbar();
@@ -5277,6 +5520,7 @@
     drawChart("eco");
     drawChart("needs");
     drawChart("emotions");
+    updateChartSummary();
   }
   function renderCanvases() {
     if (!state.trace) return;
@@ -5303,6 +5547,7 @@
   }
   function showDropOverlay(show) {
     dom.dropOverlay.classList.toggle("visible", !!show);
+    dom.dropOverlay.setAttribute("aria-hidden", show ? "false" : "true");
   }
   function resetDrag() {
     dragDepth = 0;
@@ -5341,8 +5586,39 @@
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     var target = ev.target;
     var tag = target && target.tagName ? target.tagName.toUpperCase() : "";
-    var typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (target && target.isContentEditable === true);
+    var inputType = tag === "INPUT" && target.type ? String(target.type).toLowerCase() : "";
+    var typing = tag === "SELECT" || tag === "TEXTAREA" ||
+      (tag === "INPUT" && inputType !== "range") || (target && target.isContentEditable === true);
     if (typing) return;
+    if (ev.key === "Escape") {
+      if (dom.shortcutHelp && !dom.shortcutHelp.classList.contains("hidden")) {
+        setHelpOpen(false);
+        if (dom.btnHelp) dom.btnHelp.focus();
+        ev.preventDefault();
+        return;
+      }
+      if (dom.statusBanner && !dom.statusBanner.classList.contains("hidden")) {
+        hideStatus();
+        ev.preventDefault();
+        return;
+      }
+      hideAllTooltips();
+      return;
+    }
+    if (ev.key === "?" || (ev.shiftKey && ev.code === "Slash")) {
+      if (dom.shortcutHelp) {
+        ev.preventDefault();
+        setHelpOpen(dom.shortcutHelp.classList.contains("hidden"));
+      }
+      return;
+    }
+    if (inputType === "range") {
+      if (ev.code === "Space" || ev.key === " ") {
+        ev.preventDefault();
+        togglePlay();
+      }
+      return; // native range handling for arrows / Home / End
+    }
     if (ev.code === "Space" || ev.key === " ") {
       if (tag === "BUTTON" || tag === "A") return; // let native button activation handle it
       if (ev.repeat) return;
@@ -5354,6 +5630,23 @@
     } else if (ev.key === "ArrowRight") {
       ev.preventDefault();
       stepSample(1);
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      if (state.trace) setIndex(0);
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      if (state.trace) setIndex(state.trace.samples.length - 1);
+    } else if (target === dom.mapCanvas) {
+      if (ev.key === "+" || ev.key === "=" || ev.code === "NumpadAdd") {
+        ev.preventDefault();
+        zoomMapBy(1.25);
+      } else if (ev.key === "-" || ev.key === "_" || ev.code === "NumpadSubtract") {
+        ev.preventDefault();
+        zoomMapBy(0.8);
+      } else if (ev.key === "0" || ev.code === "Numpad0") {
+        ev.preventDefault();
+        resetMapView();
+      }
     }
   }
 
@@ -5378,6 +5671,35 @@
       setIndex(Number(dom.timeline.value));
     });
     dom.speed.addEventListener("change", function () { setSpeed(dom.speed.value); });
+    if (dom.btnHelp && dom.shortcutHelp) {
+      dom.btnHelp.addEventListener("click", function () {
+        setHelpOpen(dom.shortcutHelp.classList.contains("hidden"));
+      });
+    }
+    if (dom.spaceTabs) {
+      dom.spaceTabs.addEventListener("keydown", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-space]") : null;
+        if (!btn) return;
+        var entries = spaceEntries();
+        if (!entries.length) return;
+        var idx = 0;
+        for (var i = 0; i < entries.length; i += 1) {
+          if (entries[i].key === state.space) { idx = i; break; }
+        }
+        var next = null;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") next = (idx + 1) % entries.length;
+        else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") next = (idx - 1 + entries.length) % entries.length;
+        else if (ev.key === "Home") next = 0;
+        else if (ev.key === "End") next = entries.length - 1;
+        if (next === null) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        var key = entries[next].key;
+        selectSpace(key);
+        var targetBtn = dom.spaceTabs.querySelector('button[data-space="' + key + '"]');
+        if (targetBtn) targetBtn.focus();
+      });
+    }
 
     dom.zoomIn.addEventListener("click", function () { zoomMapBy(1.25); });
     dom.zoomOut.addEventListener("click", function () { zoomMapBy(0.8); });
@@ -5408,6 +5730,7 @@
       state.chartHover.res = null;
       hideTipEl(dom.resTip);
       drawChart("res");
+      updateChartSummary();
     });
 
     bindChartEvents(dom.popCanvas, "pop");
@@ -5461,6 +5784,7 @@
     buildBandLegend();
     wireEvents();
     watchDevicePixelRatio();
+    setHelpOpen(false);
     renderToolbar();
     var params = new URLSearchParams(location.search);
     var traceUrl = params.get("trace");

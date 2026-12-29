@@ -1674,6 +1674,17 @@ strip shows live counts for all 11 species.
   (`move`), Esc closes the legend or clears selection, Enter connects while
   disconnected; chat sends `say` (≤120 chars). Mobile layout stacks the sidebar
   without horizontal overflow.
+- **Accessibility & mobile**: skip link + `header`/`main`/`aside` landmarks;
+  focusable map canvas (`role="application"`, `aria-describedby` textual map
+  summary updated with counts/selection) and keyboard-operable filters, zoom,
+  follow, legend (`aria-expanded`/`aria-pressed`, Esc closes), evolution
+  `<details>` and roster (`aria-pressed` rows, `✓` selection cue, accessible
+  labels, live selection announcement). The connection settings `<details>`
+  collapses by default on narrow screens; 44px touch targets, safe-area insets
+  and `prefers-reduced-motion`/`prefers-contrast` styling are applied. See
+  `docs/accessibility.md` for the shared keyboard/contrast/verification summary
+  (including the pointer-only limitation for selecting animals directly on the
+  canvas).
 - **Resident detail**: existing home/work/household/position, activity/goal/
   place/indoor pills, AI directive, needs bars, emotions bars + dominant mood,
   preferences and favorite-place highlighting, plus a `ResidentGenome` section

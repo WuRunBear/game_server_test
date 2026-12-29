@@ -95,7 +95,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       ASCII, windows, region/POI summary)/`world_content` (resident summary)/`world_observe`/
       `world_command`; `pnpm agent:town` BFS visitor bot with chat, places/regions, JSON summary
       and live/MCP smoke runs.
-- [ ] **4.3 Mobile & accessibility polish** — dashboard responsive/ARIA/keyboard improvements.
+- [x] **4.3 Mobile & accessibility polish** — all three clients: landmarks/ARIA/live regions, skip links,
+      keyboard flows/focus restoration, contrast AA audit (0 failures across 1,300+ nodes),
+      reduced-motion/high-contrast modes, 44px touch targets, 320/390/768 no overflow; verified
+      36/36 CDP checks, 0 JS errors; `docs/accessibility.md`.
 - [ ] **4.4 Godot verification client** — keep the minimal Godot client protocol-compatible
       (test-only; no feature investment).
 

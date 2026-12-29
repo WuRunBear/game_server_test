@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>小镇观察台 · Town Live Dashboard</title>
 <style>
@@ -23,7 +23,26 @@
   }
 
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   html, body { height: 100%; margin: 0; }
+  .sr-only {
+    position: absolute !important; width: 1px !important; height: 1px !important;
+    padding: 0 !important; margin: -1px !important; overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important;
+  }
+  .skip-link {
+    position: absolute; left: 8px; top: -60px; z-index: 1000;
+    background: #0b1324; color: #fde68a; border: 2px solid #fbbf24;
+    border-radius: 8px; padding: 9px 14px; font-weight: 700; text-decoration: none;
+  }
+  .skip-link:focus { top: 8px; outline: 3px solid #93c5fd; outline-offset: 2px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+  summary:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid #93c5fd; outline-offset: 2px;
+  }
+  input:focus-visible, select:focus-visible {
+    border-color: #60a5fa; box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.35);
+  }
   body {
     background: radial-gradient(1100px 560px at 18% -12%, #14243f 0%, var(--bg) 58%) fixed, var(--bg);
     color: var(--text);
@@ -42,7 +61,7 @@
   .topbar {
     background: rgba(10, 17, 32, 0.95);
     border-bottom: 1px solid var(--border);
-    padding: 7px 14px 6px;
+    padding: 7px max(14px, env(safe-area-inset-right)) 6px max(14px, env(safe-area-inset-left));
     flex: 0 0 auto;
     min-width: 0;
   }
@@ -74,7 +93,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .hud-chip .sep { color: #4b5d80; }
+  .hud-chip .sep { color: #93a7c7; }
   .hud-chip.mono { font-family: var(--mono); font-size: 11px; color: #a9bbd8; font-variant-numeric: tabular-nums; }
   #hud-phase.phase-day { color: #fcd34d; }
   #hud-phase.phase-night { color: #a5b4fc; }
@@ -116,7 +135,7 @@
     color: var(--muted);
     min-width: 0;
   }
-  .sp-group-label { color: #64748b; font-size: 10.5px; margin-right: 1px; }
+  .sp-group-label { color: #93a7c7; font-size: 10.5px; margin-right: 1px; }
   .sp-chip {
     display: inline-flex;
     align-items: center;
@@ -140,7 +159,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 396px;
     gap: 10px;
-    padding: 10px 12px;
+    padding: 10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
   .left-col {
     display: flex;
@@ -231,11 +250,11 @@
   .btn:active { transform: translateY(1px); }
   .btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
-  .btn-primary:hover { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: #60a5fa; }
-  .btn-danger { background: linear-gradient(180deg, #b91c1c, #991b1b); border-color: #ef4444; }
-  .btn-danger:hover { background: linear-gradient(180deg, #dc2626, #b91c1c); border-color: #f87171; }
-  .btn-ghost { background: transparent; }
+  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #bfdbfe; color: #ffffff; }
+  .btn-primary:hover { background: linear-gradient(180deg, #1d4ed8, #1e40af); border-color: #dbeafe; }
+  .btn-danger { background: linear-gradient(180deg, #b91c1c, #991b1b); border-color: #fecaca; color: #ffffff; }
+  .btn-danger:hover { background: linear-gradient(180deg, #b91c1c, #7f1d1d); border-color: #fecaca; color: #ffffff; }
+  .btn-ghost { background: transparent; border-color: #5570a6; }
   .btn-ghost:hover { background: #16233c; }
   .btn-small { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
   .btn-mini { padding: 1px 7px; font-size: 11px; border-radius: 5px; }
@@ -261,14 +280,14 @@
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
   }
   input:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
-  input::placeholder { color: #5f7192; }
+  input::placeholder { color: #8ea0bd; }
   select option { background: #0e1729; color: var(--text); }
   .row { display: flex; gap: 6px; align-items: center; min-width: 0; }
   .row > input { flex: 1 1 auto; }
   .conn-actions { justify-content: space-between; margin-top: 2px; gap: 8px; }
   .conn-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
   .conn-status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .conn-meta { margin-top: 6px; font-size: 11px; color: #6f83a6; word-break: break-all; line-height: 1.5; }
+  .conn-meta { margin-top: 6px; font-size: 11px; color: #93a7c7; word-break: break-all; line-height: 1.5; }
   .hint { font-size: 11.5px; color: #7f92b3; line-height: 1.6; margin: 6px 0 0; }
   .hint code { background: #0a1222; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-family: var(--mono); font-size: 10.5px; color: #cbd5e1; }
   .hint-details { margin-top: 6px; font-size: 11.5px; color: #7f92b3; }
@@ -303,7 +322,7 @@
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0;
-    color: #6f83a6;
+    color: #93a7c7;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -334,6 +353,7 @@
     touch-action: none;
     cursor: grab;
   }
+  canvas#town-canvas:focus-visible { outline: 3px solid #fbbf24; outline-offset: -3px; }
   canvas#town-canvas.dragging { cursor: grabbing; }
   .map-empty {
     position: absolute;
@@ -394,16 +414,17 @@
   .lg-sw.diamond { transform: rotate(45deg); border-radius: 2px; }
   .lg-sw.tile { border-radius: 3px; width: 11px; height: 11px; border-color: rgba(255, 255, 255, 0.16); }
   .lg-sw.region { background: transparent !important; border: 2px dashed; border-radius: 3px; width: 12px; height: 10px; }
-  .lg-note { font-size: 10.5px; color: #6f83a6; margin: 2px 0 0; line-height: 1.45; }
+  .lg-note { font-size: 10.5px; color: #93a7c7; margin: 2px 0 0; line-height: 1.45; }
   .key-hint {
     position: absolute;
     left: 8px;
     bottom: 6px;
     max-width: calc(100% - 16px);
-    font-size: 10.5px;
-    color: rgba(203, 213, 225, 0.72);
-    background: rgba(7, 12, 22, 0.6);
-    padding: 2px 7px;
+    font-size: 11px;
+    color: #dbe4f3;
+    background: rgba(7, 12, 22, 0.88);
+    border: 1px solid rgba(51, 74, 117, 0.75);
+    padding: 3px 8px;
     border-radius: 6px;
     pointer-events: none;
     z-index: 2;
@@ -433,7 +454,7 @@
     scrollbar-color: #2a3a5c transparent;
   }
   .log-entry { display: flex; align-items: baseline; gap: 6px; line-height: 1.5; word-break: break-word; min-width: 0; }
-  .log-time { flex: none; font-family: var(--mono); font-size: 10px; color: #5f7396; white-space: nowrap; }
+  .log-time { flex: none; font-family: var(--mono); font-size: 10px; color: #8a9bb8; white-space: nowrap; }
   .log-tag {
     flex: none;
     font-size: 10px;
@@ -487,7 +508,7 @@
   .brain-badge.visitor { color: #cbd5e1; border-color: #475569; background: #1e293b; }
   .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; margin-bottom: 6px; }
   .kv { min-width: 0; display: flex; flex-direction: column; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
-  .kv .k { font-size: 10px; color: #6f83a6; }
+  .kv .k { font-size: 10px; color: #93a7c7; }
   .kv .v { font-size: 11.5px; color: #d6e0f0; overflow-wrap: anywhere; line-height: 1.4; }
   .state-row { display: flex; flex-wrap: wrap; gap: 4px 5px; margin-bottom: 6px; min-width: 0; }
   .state-pill {
@@ -530,7 +551,7 @@
   .sub-section { margin-bottom: 7px; min-width: 0; }
   .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; min-width: 0; }
   .sub-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8ea0bd; white-space: nowrap; }
-  .sub-note { font-size: 10.5px; color: #6f83a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub-note { font-size: 10.5px; color: #93a7c7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mood-badge {
     flex: none;
     font-size: 10.5px;
@@ -580,28 +601,28 @@
   .pref-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; }
   .pref-item { min-width: 0; display: flex; flex-direction: column; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
   .pref-item.pref-wide { grid-column: 1 / -1; }
-  .pref-item .k { font-size: 10px; color: #6f83a6; }
+  .pref-item .k { font-size: 10px; color: #93a7c7; }
   .pref-item .v { font-size: 11.5px; color: #d6e0f0; overflow-wrap: anywhere; line-height: 1.4; }
   .pref-item.fav .v { color: #fbcfe8; }
   .kv-grid.compact { gap: 3px 5px; margin-bottom: 0; }
-  .tt-muted { color: #7c8fae; }
+  .tt-muted { color: #93a7c7; }
 
   /* ---------- Evolution / ecology panel ---------- */
   .evo-details > summary { cursor: pointer; user-select: none; margin-bottom: 0; list-style: none; }
   .evo-details > summary::-webkit-details-marker { display: none; }
-  .evo-details > summary::before { content: "▸"; color: #6f83a6; font-size: 10px; margin-right: 1px; }
+  .evo-details > summary::before { content: "▸"; color: #93a7c7; font-size: 10px; margin-right: 1px; }
   .evo-details[open] > summary::before { content: "▾"; }
   .evo-details[open] > summary { margin-bottom: 7px; }
   .evo-sub { margin-top: 6px; border-top: 1px solid rgba(34, 48, 77, 0.75); padding-top: 5px; }
   .evo-sub > summary { cursor: pointer; user-select: none; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: #8ea0bd; list-style: none; }
   .evo-sub > summary::-webkit-details-marker { display: none; }
-  .evo-sub > summary::before { content: "▸ "; color: #6f83a6; font-weight: 500; }
+  .evo-sub > summary::before { content: "▸ "; color: #93a7c7; font-weight: 500; }
   .evo-sub[open] > summary::before { content: "▾ "; }
   .evo-sub[open] > summary { margin-bottom: 5px; }
-  .evo-note { font-size: 10.5px; color: #6f83a6; line-height: 1.45; margin: 0 0 5px; overflow-wrap: anywhere; }
+  .evo-note { font-size: 10.5px; color: #93a7c7; line-height: 1.45; margin: 0 0 5px; overflow-wrap: anywhere; }
   .evo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 5px; margin-bottom: 6px; }
   .evo-stat { min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 3px 6px; }
-  .evo-stat .k { font-size: 10px; color: #6f83a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .evo-stat .k { font-size: 10px; color: #93a7c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .evo-stat .v { font-size: 12.5px; font-weight: 700; color: #e2e8f0; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .evo-stat .v small { font-size: 10px; font-weight: 500; color: #8ea0bd; }
   .evo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 11px; color: #a9bbd8; margin-bottom: 5px; line-height: 1.5; }
@@ -626,7 +647,7 @@
   .loci-label { color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .loci-val { text-align: right; color: #cbd5e1; font-variant-numeric: tabular-nums; }
   .loci-row.loci-triple { grid-template-columns: 56px minmax(0, 1fr) 34px 34px 34px; }
-  .loci-head { font-size: 9.5px; color: #6f83a6; text-align: right; }
+  .loci-head { font-size: 9.5px; color: #93a7c7; text-align: right; }
   .bar-fill.pheno { background: linear-gradient(90deg, #0e7490, #22d3ee); }
   .bar-fill.loci-extra { background: linear-gradient(90deg, #7c3aed, #c4b5fd); }
   .coat-swatch {
@@ -646,7 +667,7 @@
   .bar-fill.forage-high { background: linear-gradient(90deg, #15803d, #4ade80); }
   .pheno-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 6px; margin-top: 4px; }
   .pheno-cell { min-width: 0; background: #0a1324; border: 1px solid #1b2944; border-radius: 6px; padding: 2px 5px 3px; }
-  .pheno-cell .k { font-size: 9.5px; color: #6f83a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; justify-content: space-between; gap: 3px; }
+  .pheno-cell .k { font-size: 9.5px; color: #93a7c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; justify-content: space-between; gap: 3px; }
   .pheno-cell .k b { color: #cbd5e1; font-weight: 600; font-variant-numeric: tabular-nums; }
   .pheno-cell .bar { height: 5px; margin-top: 2px; }
   .pheno-cell .bar-fill { background: linear-gradient(90deg, #0e7490, #22d3ee); }
@@ -677,7 +698,7 @@
     scrollbar-width: thin;
     scrollbar-color: #2a3a5c transparent;
   }
-  .roster-empty { font-size: 12px; color: #64748b; padding: 10px 4px; text-align: center; }
+  .roster-empty { font-size: 12px; color: #93a7c7; padding: 10px 4px; text-align: center; }
   .roster-row {
     appearance: none;
     display: flex;
@@ -698,12 +719,17 @@
   .roster-row:hover { border-color: #3b5688; background: #13203a; }
   .roster-row:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
   .roster-row.selected { border-color: var(--accent); background: #1a2236; box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45); }
+  .roster-row.selected::after { content: "✓"; flex: none; color: #fbbf24; font-weight: 800; font-size: 12px; }
   .roster-row .role-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.45); }
   .roster-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .roster-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .roster-name { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .roster-top .rid { flex: none; font-size: 10px; color: #5f7396; font-family: var(--mono); }
+  .roster-top .rid { flex: none; font-size: 10px; color: #8a9bb8; font-family: var(--mono); }
   .roster-sub { font-size: 11px; color: #8ea0bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- UI component contrast ---------- */
+  .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .filter-chip, .roster-row,
+  input[type="text"], input[type="password"], input[type="search"], select { border-color: #5570a6; }
 
   /* ---------- Responsive ---------- */
   @media (max-width: 1200px) and (min-width: 981px) {
@@ -739,19 +765,61 @@
     .stage-wrap { height: 52vh; min-height: 280px; }
     .panel { padding: 7px 9px 8px; }
     .kv-grid { gap: 3px 5px; }
+    .hud-chip { max-width: 100%; }
+    .forage-row { grid-template-columns: 40px minmax(0, 1fr) 54px 26px 42px; gap: 3px; }
+  }
+  /* Touch targets: >=44px on narrow screens or coarse pointers */
+  @media (max-width: 980px), (pointer: coarse) {
+    .btn, .btn-small, .btn-mini, .filter-chip, .roster-row,
+    input[type="text"], input[type="search"], input[type="password"], select {
+      min-height: 44px;
+    }
+    .btn, .btn-small, .btn-mini { min-width: 44px; }
+    .btn-small, .btn-mini { padding: 8px 11px; font-size: 12.5px; }
+    .filter-chip { padding: 7px 12px; font-size: 12.5px; }
+    .roster-row { padding-top: 8px; padding-bottom: 8px; }
+    .conn-settings > summary, .hint-details > summary,
+    .evo-details > summary, .evo-sub > summary {
+      min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+    }
+    .chat-form input, .roster-controls input, .roster-controls select { font-size: 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
     .dot-warn { animation: none; }
     .bar-fill { transition: none; }
+  }
+  @media (prefers-contrast: more) {
+    :root { --muted: #b8c6de; --border: #4b5f88; --panel-2: #1a2942; }
+    .btn, .filter-chip, .panel, input, select, .hud-chip, .kv, .pref-item,
+    .evo-stat, .roster-row, .legend-popover, .tooltip, .log, .state-pill {
+      border-color: #6b83b5;
+    }
+    .btn:focus-visible, .filter-chip:focus-visible, .roster-row:focus-visible,
+    summary:focus-visible, input:focus-visible, select:focus-visible,
+    a:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
+    .btn-primary { background: #1d4ed8; }
+    .panel-sub, .hint, .conn-meta, .detail-empty, .lg-note, .evo-note,
+    .map-empty, .sub-note, .roster-empty, .tooltip .tt-sub { color: #cbd5e1; }
+    .key-hint { color: #f8fafc; background: rgba(7, 12, 22, 0.96); border-color: #8ea0bd; }
+    .hud-chip .sep { color: #93a7c7; }
   }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <div class="app">
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand">
-        <span class="brand-mark">◈</span>
+        <span class="brand-mark" aria-hidden="true">◈</span>
+        <h1 class="sr-only">小镇观察台 · Town Live Dashboard</h1>
         <span class="brand-name">小镇观察台</span>
         <span class="brand-sub">Town Live Dashboard</span>
       </div>
@@ -760,7 +828,7 @@
           <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-weekday">—</span><span class="sep">·</span><span id="hud-phase">—</span>
         </div>
         <div class="hud-chip" title="天气（TownWeather）">
-          <span id="hud-wx-dot" class="wx-dot"></span><span id="hud-weather">天气 —</span>
+          <span id="hud-wx-dot" class="wx-dot" aria-hidden="true"></span><span id="hud-weather">天气 —</span>
         </div>
         <div class="hud-chip" id="hud-counts-chip" title="人口（TownStats）">
           <span id="hud-counts">居民 — · 家养 — · 野生 —</span>
@@ -772,7 +840,7 @@
           <span id="hud-brain">BT — · AI —</span>
         </div>
         <div class="hud-chip" id="hud-mood-chip" title="可见居民平均情绪（Emotions）">
-          <span id="hud-mood-dot" class="mood-dot mood-none"></span><span id="hud-mood">情绪 —</span>
+          <span id="hud-mood-dot" class="mood-dot mood-none" aria-hidden="true"></span><span id="hud-mood">情绪 —</span>
         </div>
         <div class="hud-chip" id="hud-ai-chip" title="外部 AI 统计（TownAIStats）">
           <span id="hud-ai">AI 未启用</span>
@@ -781,27 +849,27 @@
           <span id="hud-visitor">访客 —</span>
         </div>
         <div class="hud-chip" title="连接状态">
-          <span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span>
+          <span id="conn-dot" class="dot dot-off" aria-hidden="true"></span><span id="hud-status">未连接</span>
         </div>
         <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
       </div>
     </div>
-    <div class="species-strip" id="species-strip" aria-label="物种数量"></div>
+    <div class="species-strip" id="species-strip" role="group" aria-label="物种数量"></div>
   </header>
 
-  <main class="layout">
+  <main class="layout" id="main" tabindex="-1">
     <div class="left-col">
-      <section class="toolbar" aria-label="地图控制">
-        <div class="tb-group" id="filter-group">
-          <button class="filter-chip active" type="button" data-filter="residents" aria-pressed="true" title="显示/隐藏居民"><span class="sw sw-resident"></span>居民</button>
-          <button class="filter-chip active" type="button" data-filter="wild" aria-pressed="true" title="显示/隐藏野生动物"><span class="sw sw-wild"></span>野生</button>
-          <button class="filter-chip active" type="button" data-filter="domestic" aria-pressed="true" title="显示/隐藏家养动物"><span class="sw sw-domestic"></span>家养</button>
-          <button class="filter-chip active" type="button" data-filter="buildings" aria-pressed="true" title="显示/隐藏建筑"><span class="sw sw-building"></span>建筑</button>
-          <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi"></span>POI</button>
-          <button class="filter-chip active" type="button" data-filter="regions" aria-pressed="true" title="显示/隐藏命名区域边界、淡色覆盖与标签"><span class="sw sw-region"></span>区域</button>
-          <button class="filter-chip" type="button" data-filter="forage" aria-pressed="false" title="显示/隐藏觅食丰富度覆盖（绿=充足，红=枯竭，来自 TownForage 各生物群系池）"><span class="sw sw-forage"></span>草场</button>
+      <section class="toolbar" role="group" aria-label="地图控制">
+        <div class="tb-group" id="filter-group" role="group" aria-label="图层筛选">
+          <button class="filter-chip active" type="button" data-filter="residents" aria-pressed="true" title="显示/隐藏居民"><span class="sw sw-resident" aria-hidden="true"></span>居民</button>
+          <button class="filter-chip active" type="button" data-filter="wild" aria-pressed="true" title="显示/隐藏野生动物"><span class="sw sw-wild" aria-hidden="true"></span>野生</button>
+          <button class="filter-chip active" type="button" data-filter="domestic" aria-pressed="true" title="显示/隐藏家养动物"><span class="sw sw-domestic" aria-hidden="true"></span>家养</button>
+          <button class="filter-chip active" type="button" data-filter="buildings" aria-pressed="true" title="显示/隐藏建筑"><span class="sw sw-building" aria-hidden="true"></span>建筑</button>
+          <button class="filter-chip active" type="button" data-filter="pois" aria-pressed="true" title="显示/隐藏地点 POI"><span class="sw sw-poi" aria-hidden="true"></span>POI</button>
+          <button class="filter-chip active" type="button" data-filter="regions" aria-pressed="true" title="显示/隐藏命名区域边界、淡色覆盖与标签"><span class="sw sw-region" aria-hidden="true"></span>区域</button>
+          <button class="filter-chip" type="button" data-filter="forage" aria-pressed="false" title="显示/隐藏觅食丰富度覆盖（绿=充足，红=枯竭，来自 TownForage 各生物群系池）"><span class="sw sw-forage" aria-hidden="true"></span>草场</button>
         </div>
-        <div class="tb-group">
+        <div class="tb-group" role="group" aria-label="视角与图例">
           <button id="btn-follow" class="btn btn-small" type="button" aria-pressed="false" title="镜头跟随所选目标">跟随</button>
           <button id="btn-zoom-out" class="btn btn-small" type="button" title="缩小" aria-label="缩小">－</button>
           <span id="zoom-label" class="zoom-label" title="相对适应全镇的缩放比例">—</span>
@@ -809,42 +877,43 @@
           <button id="btn-fit" class="btn btn-small" type="button" title="缩放并居中显示整个小镇">全镇</button>
           <button id="btn-zoom-detail" class="btn btn-small" type="button" title="缩放到约 220%（显示建筑与地点标注）">细节</button>
           <button id="btn-reset-view" class="btn btn-small" type="button" title="重置视图（适应全镇、关闭跟随、开启全部筛选）">重置视图</button>
-          <button id="btn-legend" class="btn btn-small" type="button" aria-pressed="false" title="显示/隐藏图例">图例</button>
+          <button id="btn-legend" class="btn btn-small" type="button" aria-pressed="false" aria-expanded="false" aria-controls="legend-popover" title="显示/隐藏图例">图例</button>
         </div>
       </section>
 
       <div class="work-area">
-        <section class="stage">
+        <section class="stage" aria-label="小镇地图区域">
           <div class="stage-wrap" id="stage-wrap">
-            <canvas id="town-canvas" aria-label="小镇地图"></canvas>
+            <canvas id="town-canvas" tabindex="0" role="application" aria-roledescription="交互式地图" aria-label="小镇地图" aria-describedby="map-summary key-hint"></canvas>
+            <p id="map-summary" class="sr-only"></p>
             <div id="map-empty" class="map-empty">连接并加入 town 世界后显示小镇地图</div>
             <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
-            <div id="legend-popover" class="legend-popover hidden" aria-label="图例"></div>
-            <div class="key-hint">WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体查看详情 · Esc 取消选择</div>
+            <div id="legend-popover" class="legend-popover hidden" role="region" aria-label="地图图例"></div>
+            <div class="key-hint" id="key-hint">WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体查看详情 · Esc 取消选择</div>
           </div>
         </section>
 
-        <section class="panel log-panel">
+        <section class="panel log-panel" aria-labelledby="log-title">
           <div class="log-head">
-            <h2 class="panel-title">事件与聊天</h2>
+            <h2 class="panel-title" id="log-title">事件与聊天</h2>
             <span class="panel-sub" id="log-sub">连接后显示小镇动态</span>
             <button id="btn-clear-log" class="btn btn-mini btn-ghost" type="button" title="清空日志">清空</button>
           </div>
           <div class="log" id="log" role="log" aria-live="polite"></div>
           <form class="chat-form" id="chat-form" autocomplete="off">
-            <input id="chat-input" type="text" maxlength="120" placeholder="输入聊天内容，回车发送（say）…" aria-label="聊天内容">
+            <input id="chat-input" type="text" maxlength="120" placeholder="输入聊天内容，回车发送（say）…" aria-label="聊天内容" enterkeyhint="send">
             <button class="btn btn-primary" type="submit" id="btn-send-chat">发送</button>
           </form>
         </section>
       </div>
     </div>
 
-    <aside class="sidebar">
-      <section class="panel" id="conn-panel">
-        <h2 class="panel-title">连接 <span class="panel-sub">协议 v2 · town</span></h2>
+    <aside class="sidebar" aria-label="观察、详情与连接面板">
+      <section class="panel" id="conn-panel" aria-labelledby="conn-title">
+        <h2 class="panel-title" id="conn-title">连接 <span class="panel-sub">协议 v2 · town</span></h2>
         <div class="row conn-actions">
           <button id="btn-connect" class="btn btn-primary" type="button">连接</button>
-          <div class="conn-status"><span id="status-dot" class="dot dot-off"></span><span id="status-text">未连接</span></div>
+          <div class="conn-status" role="status" aria-live="polite"><span id="status-dot" class="dot dot-off" aria-hidden="true"></span><span id="status-text">未连接</span></div>
         </div>
         <div class="conn-meta" id="conn-meta">未加入世界</div>
         <details class="conn-settings" id="conn-settings" open>
@@ -873,9 +942,9 @@
         </details>
       </section>
 
-      <section class="panel" id="detail-panel">
-        <h2 class="panel-title">详情 <span class="panel-sub" id="detail-sub">未选择</span>
-          <button id="btn-deselect" class="btn btn-mini btn-ghost hidden" type="button">取消选择</button>
+      <section class="panel" id="detail-panel" aria-labelledby="detail-title">
+        <h2 class="panel-title" id="detail-title">详情 <span class="panel-sub" id="detail-sub">未选择</span>
+          <button id="btn-deselect" class="btn btn-mini btn-ghost hidden" type="button" title="取消当前选择（Esc）">取消选择</button>
         </h2>
         <div id="detail-empty" class="detail-empty">点击地图上的居民、动物或访客，或从下方名册选择居民。</div>
 
@@ -1051,7 +1120,7 @@
         </div>
       </section>
 
-      <section class="panel" id="evo-panel">
+      <section class="panel" id="evo-panel" aria-label="演化与生态">
         <details class="evo-details" id="evo-details" open>
           <summary class="panel-title">演化与生态 <span class="panel-sub" id="evo-sub">统计 · 世代 · 觅食</span></summary>
           <div class="evo-body" id="evo-body">
@@ -1090,10 +1159,10 @@
         </details>
       </section>
 
-      <section class="panel" id="roster-panel">
-        <h2 class="panel-title">居民名册 <span class="panel-sub" id="roster-count">0 / 0</span></h2>
+      <section class="panel" id="roster-panel" aria-labelledby="roster-title">
+        <h2 class="panel-title" id="roster-title">居民名册 <span class="panel-sub" id="roster-count" aria-live="polite">0 / 0</span></h2>
         <div class="roster-controls">
-          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 活动 / 地点 / 情绪…" aria-label="搜索居民" autocomplete="off" spellcheck="false">
+          <input id="roster-search" type="search" placeholder="搜索姓名 / 职业 / 活动 / 地点 / 情绪…" aria-label="搜索居民" autocomplete="off" spellcheck="false" enterkeyhint="search">
           <select id="roster-role" aria-label="按职业筛选"><option value="">全部职业</option></select>
           <select id="roster-mood" aria-label="按主调情绪筛选">
             <option value="">全部情绪</option>
@@ -1112,7 +1181,7 @@
           <div class="avg-need"><div class="an-head"><span>社交</span><span class="an-val" id="avg-need-social-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-social"></div></div></div>
           <div class="avg-need"><div class="an-head"><span>卫生</span><span class="an-val" id="avg-need-hygiene-val">—</span></div><div class="bar"><div class="bar-fill" id="avg-need-hygiene"></div></div></div>
         </div>
-        <div class="roster-list" id="roster-list" role="list">
+        <div class="roster-list" id="roster-list" role="group" aria-label="居民列表">
           <div class="roster-empty">连接后显示居民名册</div>
         </div>
       </section>
@@ -1370,6 +1439,7 @@
     zoomDetailBtn: $("btn-zoom-detail"), resetViewBtn: $("btn-reset-view"), legendBtn: $("btn-legend"),
     stageWrap: $("stage-wrap"), canvas: $("town-canvas"), mapEmpty: $("map-empty"),
     tooltip: $("tooltip"), legendPopover: $("legend-popover"),
+    srStatus: $("sr-status"), mapSummary: $("map-summary"), main: $("main"),
     log: $("log"), logSub: $("log-sub"), clearLogBtn: $("btn-clear-log"),
     chatForm: $("chat-form"), chatInput: $("chat-input"), sendChatBtn: $("btn-send-chat"),
     detailSub: $("detail-sub"), deselectBtn: $("btn-deselect"), detailEmpty: $("detail-empty"),
@@ -2076,8 +2146,52 @@
     speciesCountEls: new Map(),
     joinedAt: 0,
     mapWarned: false,
-    lastMouse: null
+    lastMouse: null,
+    reducedMotion: false,
+    lastAnnouncedSel: "",
+    hasAnnouncedSelection: false
   };
+
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function announce(message) {
+    if (!el.srStatus) return;
+    var text = message == null ? "" : String(message);
+    if (!text) return;
+    el.srStatus.textContent = "";
+    window.setTimeout(function () { el.srStatus.textContent = text; }, 30);
+  }
+
+  function setLegendOpen(open) {
+    open = !!open;
+    setHidden(el.legendPopover, !open);
+    setClass(el.legendBtn, "btn btn-small" + (open ? " toggle-on" : ""));
+    el.legendBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    el.legendBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function updateMapSummary() {
+    if (!el.mapSummary) return;
+    var map = state.map;
+    var d = ensureDerived();
+    var parts = [];
+    if (map) {
+      var tileCount = map.legend ? Object.keys(map.legend).length : (map.biomes ? Object.keys(map.biomes).length : 0);
+      var regionCount = Array.isArray(map.regions) ? map.regions.length : 0;
+      parts.push("小镇地图 " + map.width + "×" + map.height + " 格，" + tileCount + " 种地形，" + regionCount + " 个命名区域。");
+      parts.push("当前显示：居民 " + d.residents.length + "，野生动物 " + d.wild + "，家养动物 " + d.domestic + "。");
+    } else {
+      parts.push("地图尚未加载。连接并加入 town 世界后显示小镇地图。");
+    }
+    if (state.selected) {
+      parts.push("当前已选择：" + (el.detailSub && el.detailSub.textContent ? el.detailSub.textContent : "目标") + "。");
+    }
+    parts.push("键盘操作：WASD 或方向键移动访客，Esc 关闭图例或取消选择，Tab 访问工具栏与侧栏控件。");
+    var text = parts.join(" ");
+    if (el.mapSummary.textContent !== text) el.mapSummary.textContent = text;
+  }
 
   // =====================================================================
   // Logging
@@ -2388,9 +2502,9 @@
     clearTimeout(state.releaseTimer || 0);
     syncFollowButton();
     hideTooltip();
-    setHidden(el.legendPopover, true);
-    setClass(el.legendBtn, "btn btn-small");
-    el.legendBtn.setAttribute("aria-pressed", "false");
+    setLegendOpen(false);
+    state.lastAnnouncedSel = "";
+    state.hasAnnouncedSelection = false;
     resetSpeciesStrip();
     resetRoleSelect();
     resetRosterDom();
@@ -3687,6 +3801,7 @@
       pct.textContent = "—";
       var spark = document.createElement("canvas");
       spark.className = "spark";
+      spark.setAttribute("aria-hidden", "true");
       spark.width = 84;
       spark.height = 28;
       row.appendChild(label); row.appendChild(barWrap); row.appendChild(val); row.appendChild(pct); row.appendChild(spark);
@@ -4011,7 +4126,6 @@
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "roster-row";
-      btn.setAttribute("role", "listitem");
       btn.dataset.rid = rid;
       var dot = document.createElement("span");
       dot.className = "role-dot";
@@ -4122,6 +4236,7 @@
         var title = name + "（" + rid + "）· " + rZh + " · " + activity + (goalText ? " · 目标 " + goalText : "") + (place ? " @ " + place : "") +
           (dom ? " · 情绪 主调" + EMOTION_ZH[dom.key] + dom.value : "") + (traitText ? " · 特质 " + traitText : "");
         row.btn.title = title;
+        row.btn.setAttribute("aria-label", title);
         row.btn.setAttribute("aria-pressed", selected ? "true" : "false");
       }
     });
@@ -4405,6 +4520,29 @@
         ? "(" + vtr.x.toFixed(1) + ", " + vtr.y.toFixed(1) + ") · " + (vtr.space || "default") : "—");
     } else {
       setText(el.detailSub, "未选择");
+    }
+    var selKey = sel ? (sel.kind + ":" + (sel.kind === "resident" ? sel.rid : sel.eid)) : "";
+    if (selKey !== state.lastAnnouncedSel) {
+      state.lastAnnouncedSel = selKey;
+      if (kindShown === "resident" && res) {
+        state.hasAnnouncedSelection = true;
+        var rInfo = res.info || {};
+        var rState = res.state || {};
+        announce("已选择居民：" + (rInfo.name || rInfo.id || "") + "，" + roleZh(rInfo.role) + "，" + activityZh(rState.activity));
+      } else if (kindShown === "animal" && animal) {
+        state.hasAnnouncedSelection = true;
+        var aInfo = animal.info || {};
+        announce("已选择动物：" + speciesZh(aInfo.species || animal.ent.kind || "动物") + " #" + animal.eid);
+      } else if (kindShown === "visitor" && vis) {
+        state.hasAnnouncedSelection = true;
+        var vInfo = vis.info || {};
+        announce("已选择访客：" + (vInfo.name || (vis.eid === state.ownEntityId ? state.participantKey : null) || "访客"));
+      } else if (sel && !kindShown) {
+        announce(emptyMsg);
+      } else if (!sel && state.hasAnnouncedSelection) {
+        state.hasAnnouncedSelection = false;
+        announce("已取消选择");
+      }
     }
   }
 
@@ -5451,8 +5589,13 @@
     if (state.follow) {
       var rs = resolvedSelected(d);
       if (rs && Number.isFinite(rs.x) && Number.isFinite(rs.y)) {
-        state.cam.cx += (rs.x - state.cam.cx) * 0.22;
-        state.cam.cy += (rs.y - state.cam.cy) * 0.22;
+        if (state.reducedMotion) {
+          state.cam.cx = rs.x;
+          state.cam.cy = rs.y;
+        } else {
+          state.cam.cx += (rs.x - state.cam.cx) * 0.22;
+          state.cam.cy += (rs.y - state.cam.cy) * 0.22;
+        }
         clampCam();
       }
     }
@@ -5515,7 +5658,7 @@
     window.requestAnimationFrame(renderLoop);
     if (now - lastRenderAt < 31) return;
     lastRenderAt = now;
-    renderFrame(now);
+    renderFrame(state.reducedMotion ? 0 : now);
   }
 
   // =====================================================================
@@ -5834,9 +5977,7 @@
     if (e.repeat) return;
     if (code === "Escape") {
       if (!el.legendPopover.classList.contains("hidden")) {
-        setHidden(el.legendPopover, true);
-        setClass(el.legendBtn, "btn btn-small");
-        el.legendBtn.setAttribute("aria-pressed", "false");
+        setLegendOpen(false);
       } else if (state.selected) {
         clearSelection();
       }
@@ -5874,6 +6015,7 @@
       it.className = "lg-item";
       var sw = document.createElement("span");
       sw.className = "lg-sw" + (shape ? " " + shape : "");
+      sw.setAttribute("aria-hidden", "true");
       sw.style.background = color;
       if (shape === "ring" || shape === "region") sw.style.borderColor = color;
       var tx = document.createElement("span");
@@ -5974,17 +6116,12 @@
     el.zoomDetailBtn.addEventListener("click", zoomDetailPreset);
     el.resetViewBtn.addEventListener("click", resetView);
     el.legendBtn.addEventListener("click", function () {
-      var hidden = el.legendPopover.classList.contains("hidden");
-      setHidden(el.legendPopover, !hidden);
-      setClass(el.legendBtn, "btn btn-small" + (!hidden ? " toggle-on" : ""));
-      el.legendBtn.setAttribute("aria-pressed", !hidden ? "true" : "false");
+      setLegendOpen(el.legendPopover.classList.contains("hidden"));
     });
     document.addEventListener("click", function (e) {
       if (el.legendPopover.classList.contains("hidden")) return;
       if (el.legendPopover.contains(e.target) || el.legendBtn.contains(e.target)) return;
-      setHidden(el.legendPopover, true);
-      setClass(el.legendBtn, "btn btn-small");
-      el.legendBtn.setAttribute("aria-pressed", "false");
+      setLegendOpen(false);
     });
 
     el.canvas.addEventListener("pointerdown", function (e) {
@@ -6094,6 +6231,7 @@
     updateHud();
     if (uiTickCount % 2 === 0) updateDetail();
     if (uiTickCount % 3 === 0) updateRoster();
+    if (uiTickCount % 5 === 0) updateMapSummary();
   }
 
   function init() {
@@ -6113,10 +6251,21 @@
     el.urlInput.value = (paramUrl && paramUrl.trim()) ? paramUrl.trim() : DEFAULT_WS_URL;
 
     state.ctx = el.canvas.getContext("2d");
+    if (el.connSettings && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 980px)").matches) {
+      el.connSettings.open = false;
+    }
+    state.reducedMotion = prefersReducedMotion();
+    if (typeof window.matchMedia === "function") {
+      var motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      var onMotionChange = function () { state.reducedMotion = !!motionQuery.matches; };
+      if (motionQuery.addEventListener) motionQuery.addEventListener("change", onMotionChange);
+      else if (motionQuery.addListener) motionQuery.addListener(onMotionChange);
+    }
     buildLegend();
     buildSpeciesStrip();
     updateFiltersDom();
     syncFollowButton();
+    setLegendOpen(false);
     applyStatusDom();
     wireEvents();
     resizeCanvas();
@@ -6125,6 +6274,7 @@
     updateHud(true);
     updateDetail(true);
     updateRoster(true);
+    updateMapSummary();
     updateMapEmpty();
 
     window.requestAnimationFrame(renderLoop);

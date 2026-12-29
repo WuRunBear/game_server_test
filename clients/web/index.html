@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>生存岛 · 协议参考客户端</title>
 <style>
@@ -23,7 +23,26 @@
   }
 
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   html, body { height: 100%; margin: 0; }
+  .sr-only {
+    position: absolute !important; width: 1px !important; height: 1px !important;
+    padding: 0 !important; margin: -1px !important; overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important;
+  }
+  .skip-link {
+    position: absolute; left: 8px; top: -60px; z-index: 1000;
+    background: #0b1324; color: #fde68a; border: 2px solid #fbbf24;
+    border-radius: 8px; padding: 9px 14px; font-weight: 700; text-decoration: none;
+  }
+  .skip-link:focus { top: 8px; outline: 3px solid #93c5fd; outline-offset: 2px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+  summary:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid #93c5fd; outline-offset: 2px;
+  }
+  input:focus-visible {
+    border-color: #60a5fa; box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.35);
+  }
   body {
     background: radial-gradient(1100px 560px at 18% -12%, #14243f 0%, var(--bg) 58%) fixed, var(--bg);
     color: var(--text);
@@ -42,16 +61,17 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 8px 14px;
+    padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
     background: rgba(10, 17, 32, 0.94);
     border-bottom: 1px solid var(--border);
     flex: 0 0 auto;
+    min-width: 0;
   }
   .brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .brand-mark { color: var(--accent); font-size: 16px; }
   .brand-name { font-size: 16px; font-weight: 800; letter-spacing: 0.04em; }
   .brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-  .hud-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hud-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .hud-chip {
     display: inline-flex;
     align-items: center;
@@ -63,8 +83,12 @@
     font-size: 12.5px;
     color: #cdd9ee;
     white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .hud-chip .sep { color: #4b5d80; }
+  .hud-chip > * { min-width: 0; }
+  .hud-chip .sep { color: #93a7c7; }
   .hud-chip.mono { font-variant-numeric: tabular-nums; color: #a9bbd8; }
   #hud-phase.day { color: #fcd34d; }
   #hud-phase.night { color: #a5b4fc; }
@@ -118,6 +142,7 @@
     display: block;
     touch-action: manipulation;
   }
+  canvas#game:focus-visible { outline: 3px solid #fbbf24; outline-offset: -3px; }
   canvas#game.placing { cursor: crosshair; }
 
   .sidebar {
@@ -154,7 +179,7 @@
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0;
-    color: #6f83a6;
+    color: #93a7c7;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -178,7 +203,7 @@
   }
   input[type="text"]:focus, input[type="password"]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
   input[type="text"]:disabled, input[type="password"]:disabled { opacity: 0.6; cursor: not-allowed; }
-  input[type="text"]::placeholder, input[type="password"]::placeholder { color: #5f7192; }
+  input[type="text"]::placeholder, input[type="password"]::placeholder { color: #8ea0bd; }
 
   .row { display: flex; gap: 6px; align-items: center; }
   .row > input { flex: 1 1 auto; }
@@ -201,11 +226,11 @@
   .btn:active { transform: translateY(1px); }
   .btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #3b82f6; }
-  .btn-primary:hover { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: #60a5fa; }
-  .btn-danger { background: linear-gradient(180deg, #b91c1c, #991b1b); border-color: #ef4444; }
-  .btn-danger:hover { background: linear-gradient(180deg, #dc2626, #b91c1c); border-color: #f87171; }
-  .btn-ghost { background: transparent; }
+  .btn-primary { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #bfdbfe; color: #ffffff; }
+  .btn-primary:hover { background: linear-gradient(180deg, #1d4ed8, #1e40af); border-color: #dbeafe; }
+  .btn-danger { background: linear-gradient(180deg, #b91c1c, #991b1b); border-color: #fecaca; color: #ffffff; }
+  .btn-danger:hover { background: linear-gradient(180deg, #b91c1c, #7f1d1d); border-color: #fecaca; color: #ffffff; }
+  .btn-ghost { background: transparent; border-color: #5570a6; }
   .btn-ghost:hover { background: #16233c; }
   .btn-accent { background: linear-gradient(180deg, #f59e0b, #d97706); border-color: #fbbf24; color: #1c1203; }
   .btn-accent:hover { background: linear-gradient(180deg, #fbbf24, #f59e0b); border-color: #fde68a; }
@@ -213,7 +238,7 @@
 
   .conn-actions { justify-content: space-between; margin-top: 2px; }
   .conn-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
-  .conn-meta { margin-top: 7px; font-size: 11px; color: #6f83a6; word-break: break-all; }
+  .conn-meta { margin-top: 7px; font-size: 11px; color: #93a7c7; word-break: break-all; }
 
   .dot {
     width: 9px;
@@ -229,7 +254,7 @@
   .dot-err { background: var(--err); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22); }
   @keyframes pulse { 50% { opacity: 0.45; } }
 
-  .hint { margin: 6px 0 0; font-size: 11.5px; color: #7f92b3; line-height: 1.5; }
+  .hint { margin: 6px 0 0; font-size: 11.5px; color: #93a7c7; line-height: 1.5; }
   .hint code {
     background: #0a1222;
     border: 1px solid var(--border);
@@ -354,9 +379,10 @@
   }
   .slot:hover { border-color: #3b5688; background: #13203a; }
   .slot:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
-  .slot.empty { color: #5d6f8f; border-style: dashed; background: rgba(10, 18, 34, 0.6); }
+  .slot.empty { color: #8a9bb8; border-style: dashed; background: rgba(10, 18, 34, 0.6); }
   .slot.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.55), 0 0 0 2px rgba(245, 158, 11, 0.15); background: #1a2236; }
-  .slot-key { font-size: 10px; color: #5f7396; font-variant-numeric: tabular-nums; }
+  .slot.selected::after { content: "✓"; position: absolute; right: 5px; bottom: 3px; font-size: 10px; font-weight: 800; color: #fbbf24; pointer-events: none; }
+  .slot-key { font-size: 10px; color: #8a9bb8; font-variant-numeric: tabular-nums; }
   .slot-name { font-size: 12.5px; font-weight: 600; line-height: 1.2; word-break: break-word; max-width: 100%; }
   .slot-count { position: absolute; right: 6px; top: 4px; font-size: 11px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
   .slot-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(245, 158, 11, 0.18); color: #fcd34d; white-space: nowrap; }
@@ -367,7 +393,7 @@
   .slot-spoil.urgent { color: #fca5a5; }
   .slot-spoil.rotten { color: #f87171; }
   .place-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-  .hint-inline { font-size: 11.5px; color: #7f92b3; }
+  .hint-inline { font-size: 11.5px; color: #93a7c7; }
 
   /* ---------- Chest ---------- */
   .chest-grid {
@@ -410,7 +436,7 @@
   .ingredient.have { color: #86efac; }
   .ingredient.lack { color: #fca5a5; }
   .recipe-station { font-size: 11px; color: #fbbf24; }
-  .placeholder { grid-column: 1 / -1; font-size: 12px; color: #64748b; padding: 4px 2px; }
+  .placeholder { grid-column: 1 / -1; font-size: 12px; color: #93a7c7; padding: 4px 2px; }
 
   /* ---------- Trader / trades ---------- */
   .trade-list {
@@ -479,7 +505,7 @@
   .quest-card.q-active { border-color: rgba(96, 165, 250, 0.5); background: rgba(16, 29, 52, 0.85); }
   .quest-card.q-ready { border-color: rgba(250, 204, 21, 0.55); background: rgba(38, 31, 12, 0.55); }
   .quest-card.q-completed { border-color: rgba(74, 222, 128, 0.32); background: rgba(14, 30, 24, 0.55); }
-  .quest-card.q-locked { opacity: 0.78; }
+  .quest-card.q-locked { border-style: dashed; }
   .quest-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
   .quest-name { font-size: 13px; font-weight: 700; color: #e8eef9; overflow-wrap: anywhere; }
   .tag {
@@ -515,7 +541,7 @@
   .quest-reward .reward-rep { color: #c4b5fd; }
   .quest-reward .reward-heal { color: #86efac; }
   .quest-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
-  .quest-done-meta { margin-right: auto; font-size: 10.5px; color: #7f92b3; }
+  .quest-done-meta { margin-right: auto; font-size: 10.5px; color: #93a7c7; }
 
   .ach-row {
     display: flex;
@@ -527,13 +553,13 @@
     background: #0d1627;
   }
   .ach-row.unlocked { border-color: rgba(250, 204, 21, 0.38); background: rgba(40, 32, 12, 0.5); }
-  .ach-icon { flex: none; width: 14px; text-align: center; font-size: 12px; line-height: 1.4; color: #5d6f8f; }
+  .ach-icon { flex: none; width: 14px; text-align: center; font-size: 12px; line-height: 1.4; color: #8a9bb8; }
   .ach-row.unlocked .ach-icon { color: #fbbf24; text-shadow: 0 0 8px rgba(251, 191, 36, 0.55); }
   .ach-main { flex: 1 1 auto; min-width: 0; }
   .ach-name { font-size: 12px; font-weight: 700; color: #cbd5e1; }
   .ach-row.unlocked .ach-name { color: #fde68a; }
   .ach-desc { font-size: 10.5px; color: #8ea0bd; line-height: 1.4; overflow-wrap: anywhere; }
-  .ach-state { flex: none; font-size: 10px; color: #64748b; white-space: nowrap; line-height: 1.6; }
+  .ach-state { flex: none; font-size: 10px; color: #93a7c7; white-space: nowrap; line-height: 1.6; }
   .ach-row.unlocked .ach-state { color: #fbbf24; }
 
   .faction-card.pledged { border-color: rgba(196, 181, 253, 0.45); background: rgba(24, 22, 48, 0.6); }
@@ -604,8 +630,9 @@
     bottom: 8px;
     max-width: calc(100% - 20px);
     font-size: 11px;
-    color: rgba(203, 213, 225, 0.72);
-    background: rgba(7, 12, 22, 0.55);
+    color: #dbe4f3;
+    background: rgba(7, 12, 22, 0.88);
+    border: 1px solid rgba(51, 74, 117, 0.75);
     padding: 3px 8px;
     border-radius: 6px;
     pointer-events: none;
@@ -671,77 +698,117 @@
 
   .hidden { display: none !important; }
 
+  /* ---------- UI component contrast ---------- */
+  .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .panel-btn, .slot, .recipe, .trade,
+  input[type="text"], input[type="password"] { border-color: #5570a6; }
+
   /* ---------- Responsive ---------- */
   @media (max-width: 920px) {
-    body { overflow: auto; }
+    body { overflow: auto; overflow-x: hidden; }
     .app { height: auto; min-height: 100vh; min-height: 100dvh; }
-    .layout { display: flex; flex-direction: column; }
-    .left-col { padding: 8px 8px 0; }
-    .stage { flex: none; }
+    .layout { display: flex; flex-direction: column; min-width: 0; }
+    .left-col { padding: 8px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); }
+    .stage { flex: none; min-width: 0; }
     .stage-wrap { flex: 1 1 auto; width: 100%; height: min(56vh, 520px); min-height: 300px; }
     .log { height: 150px; }
-    .sidebar { padding: 10px 8px 16px; overflow: visible; }
+    .sidebar { padding: 10px max(8px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); overflow: visible; }
     .key-hint { font-size: 10px; }
     .brand-sub { display: none; }
-    .hud-chip { font-size: 11.5px; padding: 4px 9px; }
+    .hud-chip { font-size: 11.5px; padding: 4px 9px; max-width: 100%; }
   }
   @media (max-width: 560px) {
     .region-label, .region-sep { display: none; }
     .hud-group { gap: 5px; }
+    .topbar { gap: 6px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+    .btn-action { white-space: normal; }
+  }
+  @media (max-width: 920px), (pointer: coarse) {
+    .btn, .panel-btn, .btn-sm, .btn-action, .slot, .recipe, .trade,
+    input[type="text"], input[type="password"] {
+      min-height: 44px;
+    }
+    .btn, .panel-btn, .btn-sm { min-width: 44px; }
+    .btn-sm, .panel-btn { padding: 6px 10px; font-size: 12px; }
+    .chat-form input, .field input { font-size: 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
     .dot-warn, .bar-fill.low { animation: none; }
     .toast { animation: none; }
+  }
+  @media (prefers-contrast: more) {
+    :root { --muted: #b8c6de; --border: #4b5f88; --panel-2: #1a2942; }
+    .panel, .btn, .panel-btn, input, .slot, .recipe, .trade, .quest-card,
+    .faction-card, .ach-row, .eco-row, .hud-chip, .log, .toast, .banner {
+      border-color: #6b83b5;
+    }
+    button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+      outline: 3px solid #fde68a; outline-offset: 2px;
+    }
+    .btn-primary { background: #1d4ed8; }
+    .panel-sub, .hint, .hint-inline, .conn-meta, .placeholder, .slot.empty,
+    .slot-key, .quest-done-meta, .ach-desc, .ach-state { color: #cbd5e1; }
+    .key-hint { color: #f8fafc; background: rgba(7, 12, 22, 0.96); border-color: #8ea0bd; }
+    .hud-chip .sep { color: #93a7c7; }
   }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <div class="app">
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">◈</span>
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <h1 class="sr-only">生存岛 · 协议参考客户端</h1>
       <span class="brand-name">生存岛</span>
       <span class="brand-sub">协议参考客户端</span>
     </div>
-    <div class="hud-group">
+    <div class="hud-group" role="group" aria-label="世界状态">
       <div class="hud-chip" id="hud-region-chip" title="当前所在区域"><span class="region-label">区域</span><span class="sep region-sep">·</span><span id="hud-region">主岛</span></div>
-      <div class="hud-chip hidden" id="hud-achievement-chip" title="已解锁成就"><span class="ach-chip-icon">★</span><span>成就</span><span id="hud-achievements">0/0</span></div>
+      <div class="hud-chip hidden" id="hud-achievement-chip" title="已解锁成就"><span class="ach-chip-icon" aria-hidden="true">★</span><span>成就</span><span id="hud-achievements">0/0</span></div>
       <div class="hud-chip" id="hud-clock" title="世界时钟、季节、天气与潮汐（WorldClock / Season / Weather / Tide）">
         <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span><span class="sep">·</span><span id="hud-tide">潮汐 —</span>
       </div>
-      <div class="hud-chip" title="连接状态"><span id="conn-dot" class="dot dot-off"></span><span id="hud-status">未连接</span></div>
+      <div class="hud-chip" title="连接状态"><span id="conn-dot" class="dot dot-off" aria-hidden="true"></span><span id="hud-status">未连接</span></div>
       <div class="hud-chip mono" id="hud-net" title="世界 tick、tick 频率与往返延迟">tick — · RTT —</div>
     </div>
   </header>
 
-  <main class="layout">
+  <main class="layout" id="main" tabindex="-1">
     <div class="left-col">
-      <section class="stage">
+      <section class="stage" aria-label="游戏地图区域">
         <div class="stage-wrap" id="stage-wrap">
-          <canvas id="game" aria-label="游戏画面"></canvas>
-          <div id="placement-banner" class="banner hidden"></div>
-          <div id="dead-overlay" class="overlay hidden">
+          <canvas id="game" tabindex="0" role="application" aria-roledescription="交互式地图" aria-label="生存岛游戏画面" aria-describedby="game-summary key-hint"></canvas>
+          <p id="game-summary" class="sr-only"></p>
+          <div id="placement-banner" class="banner hidden" role="status" aria-live="polite"></div>
+          <div id="dead-overlay" class="overlay hidden" role="alert">
             <div class="overlay-title">你已倒下，等待重生…</div>
             <div class="overlay-sub">重生后将回到出生点并恢复状态</div>
           </div>
-          <div id="toasts" class="toasts" aria-live="polite"></div>
-          <div class="key-hint">WASD / 方向键 移动 · E 采集/收获 · F 攻击 · R 喝水 · Y 钓鱼 · G 搜刮 · T 添柴 · H 设重生点 · X 拆除 · Q 任务 · B 阵营 · 右键 / Esc 取消放置/种植</div>
+          <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+          <div class="key-hint" id="key-hint">WASD / 方向键 移动 · E 采集/收获 · F 攻击 · R 喝水 · Y 钓鱼 · G 搜刮 · T 添柴 · H 设重生点 · X 拆除 · Q 任务 · B 阵营 · 右键 / Esc 取消放置/种植</div>
         </div>
       </section>
 
-      <section class="panel chat-panel">
-        <h2 class="panel-title">消息与日志</h2>
-        <div class="log" id="log" role="log" aria-live="polite"></div>
+      <section class="panel chat-panel" aria-labelledby="log-title">
+        <h2 class="panel-title" id="log-title">消息与日志</h2>
+        <div class="log" id="log" role="log" aria-live="polite" tabindex="0" aria-label="消息与日志内容"></div>
         <form class="chat-form" id="chat-form" autocomplete="off">
-          <input id="chat-input" type="text" maxlength="120" placeholder="输入聊天内容，回车发送…" aria-label="聊天内容">
+          <input id="chat-input" type="text" maxlength="120" placeholder="输入聊天内容，回车发送…" aria-label="聊天内容" enterkeyhint="send">
           <button class="btn btn-primary" type="submit">发送</button>
         </form>
       </section>
     </div>
 
-    <aside class="sidebar">
-      <section class="panel">
-        <h2 class="panel-title">连接</h2>
+    <aside class="sidebar" aria-label="角色、背包与操作面板">
+      <section class="panel" aria-labelledby="conn-title">
+        <h2 class="panel-title" id="conn-title">连接</h2>
         <div class="field">
           <label for="ws-url">服务器地址</label>
           <input id="ws-url" type="text" spellcheck="false" autocomplete="off" value="ws://localhost:3000">
@@ -759,90 +826,90 @@
         </div>
         <div class="row conn-actions">
           <button id="btn-connect" class="btn btn-primary" type="button">连接</button>
-          <div class="conn-status"><span id="status-dot" class="dot dot-off"></span><span id="status-text">未连接</span></div>
+          <div class="conn-status" role="status" aria-live="polite"><span id="status-dot" class="dot dot-off" aria-hidden="true"></span><span id="status-text">未连接</span></div>
         </div>
         <div class="conn-meta" id="conn-meta">未加入世界</div>
         <p class="hint">本地运行：仓库根目录执行 <code>pnpm start</code> 启动服务器；再执行 <code>python3 -m http.server 5173 --directory clients/web</code> 提供本页；浏览器打开 <code>localhost:5173</code>。</p>
       </section>
 
-      <section class="panel" id="stats-panel">
-        <h2 class="panel-title">状态与动作 <span class="panel-sub" id="stats-sub">未绑定角色</span><span id="cond-badge" class="cond-badge hidden"></span></h2>
+      <section class="panel" id="stats-panel" aria-labelledby="stats-title">
+        <h2 class="panel-title" id="stats-title">状态与动作 <span class="panel-sub" id="stats-sub">未绑定角色</span><span id="cond-badge" class="cond-badge hidden"></span></h2>
         <div class="stat-row">
           <div class="stat-head"><span>生命</span><span class="stat-val" id="stat-health-val">—</span></div>
-          <div class="bar"><div class="bar-fill bar-health" id="stat-health"></div></div>
+          <div class="bar"><div class="bar-fill bar-health" id="stat-health" role="progressbar" aria-label="生命" aria-valuemin="0" aria-valuemax="100"></div></div>
         </div>
         <div class="stat-row">
           <div class="stat-head"><span>饥饿</span><span class="stat-val" id="stat-hunger-val">—</span></div>
-          <div class="bar"><div class="bar-fill bar-hunger" id="stat-hunger"></div></div>
+          <div class="bar"><div class="bar-fill bar-hunger" id="stat-hunger" role="progressbar" aria-label="饥饿" aria-valuemin="0" aria-valuemax="100"></div></div>
         </div>
         <div class="stat-row">
           <div class="stat-head"><span>口渴</span><span class="stat-val" id="stat-thirst-val">—</span></div>
-          <div class="bar"><div class="bar-fill bar-thirst" id="stat-thirst"></div></div>
+          <div class="bar"><div class="bar-fill bar-thirst" id="stat-thirst" role="progressbar" aria-label="口渴" aria-valuemin="0" aria-valuemax="100"></div></div>
         </div>
         <div class="hint hidden" id="spawn-info"></div>
-        <div class="actions-grid">
-          <button id="btn-gather" class="btn btn-action" type="button" title="采集附近资源（快捷键 E）">采集 <kbd>E</kbd></button>
-          <button id="btn-attack" class="btn btn-action" type="button" title="攻击附近敌人（快捷键 F）">攻击 <kbd>F</kbd></button>
-          <button id="btn-drink" class="btn btn-action" type="button" title="在水边喝水（快捷键 R）">喝水 <kbd>R</kbd></button>
-          <button id="btn-fish" class="btn btn-action" type="button" title="装备鱼竿后在水边钓鱼（快捷键 Y）">钓鱼 <kbd>Y</kbd></button>
-          <button id="btn-loot" class="btn btn-action" type="button" title="搜刮附近遗体（快捷键 G）">搜刮 <kbd>G</kbd></button>
-          <button id="btn-refuel" class="btn btn-action" type="button" title="为附近篝火添柴（快捷键 T）">添柴 <kbd>T</kbd></button>
-          <button id="btn-sethome" class="btn btn-action" type="button" title="在附近床旁设置重生点（快捷键 H）">设重生点 <kbd>H</kbd></button>
-          <button id="btn-deconstruct" class="btn btn-action" type="button" title="拆除附近建筑（快捷键 X）">拆除 <kbd>X</kbd></button>
+        <div class="actions-grid" role="group" aria-label="快捷动作">
+          <button id="btn-gather" class="btn btn-action" type="button" title="采集附近资源（快捷键 E）" aria-keyshortcuts="E">采集 <kbd>E</kbd></button>
+          <button id="btn-attack" class="btn btn-action" type="button" title="攻击附近敌人（快捷键 F）" aria-keyshortcuts="F">攻击 <kbd>F</kbd></button>
+          <button id="btn-drink" class="btn btn-action" type="button" title="在水边喝水（快捷键 R）" aria-keyshortcuts="R">喝水 <kbd>R</kbd></button>
+          <button id="btn-fish" class="btn btn-action" type="button" title="装备鱼竿后在水边钓鱼（快捷键 Y）" aria-keyshortcuts="Y">钓鱼 <kbd>Y</kbd></button>
+          <button id="btn-loot" class="btn btn-action" type="button" title="搜刮附近遗体（快捷键 G）" aria-keyshortcuts="G">搜刮 <kbd>G</kbd></button>
+          <button id="btn-refuel" class="btn btn-action" type="button" title="为附近篝火添柴（快捷键 T）" aria-keyshortcuts="T">添柴 <kbd>T</kbd></button>
+          <button id="btn-sethome" class="btn btn-action" type="button" title="在附近床旁设置重生点（快捷键 H）" aria-keyshortcuts="H">设重生点 <kbd>H</kbd></button>
+          <button id="btn-deconstruct" class="btn btn-action" type="button" title="拆除附近建筑（快捷键 X）" aria-keyshortcuts="X">拆除 <kbd>X</kbd></button>
         </div>
         <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。<kbd>Y</kbd> 钓鱼 · <kbd>G</kbd> 搜刮遗体 · <kbd>T</kbd> 给篝火添柴 · <kbd>H</kbd> 设重生点 · <kbd>X</kbd> 拆除 · <kbd>Q</kbd> 任务 · <kbd>B</kbd> 阵营。焦点在输入框时不会触发快捷键。</p>
       </section>
 
-      <section class="panel hidden" id="quest-panel">
-        <h2 class="panel-title">任务日志 <span class="panel-sub" id="quest-sub">—</span><button id="btn-quest-refresh" class="panel-btn" type="button" title="刷新任务状态（快捷键 Q）">刷新</button></h2>
+      <section class="panel hidden" id="quest-panel" aria-labelledby="quest-title">
+        <h2 class="panel-title" id="quest-title">任务日志 <span class="panel-sub" id="quest-sub">—</span><button id="btn-quest-refresh" class="panel-btn" type="button" title="刷新任务状态（快捷键 Q）" aria-keyshortcuts="Q">刷新</button></h2>
         <div class="quest-list" id="quest-list"></div>
       </section>
 
-      <section class="panel hidden" id="achievement-panel">
-        <h2 class="panel-title">成就 <span class="panel-sub" id="achievement-sub">0/0</span></h2>
+      <section class="panel hidden" id="achievement-panel" aria-labelledby="ach-title">
+        <h2 class="panel-title" id="ach-title">成就 <span class="panel-sub" id="achievement-sub">0/0</span></h2>
         <div class="ach-list" id="achievement-list"></div>
       </section>
 
-      <section class="panel hidden" id="faction-panel">
-        <h2 class="panel-title">阵营声望 <span class="panel-sub" id="faction-sub">—</span><button id="btn-faction-refresh" class="panel-btn" type="button" title="刷新阵营状态（快捷键 B）">刷新</button></h2>
+      <section class="panel hidden" id="faction-panel" aria-labelledby="faction-title">
+        <h2 class="panel-title" id="faction-title">阵营声望 <span class="panel-sub" id="faction-sub">—</span><button id="btn-faction-refresh" class="panel-btn" type="button" title="刷新阵营状态（快捷键 B）" aria-keyshortcuts="B">刷新</button></h2>
         <div class="faction-list" id="faction-list"></div>
         <p class="hint">效忠为一次性选择，不可更改；效忠并达到 20 声望后，每个游戏日可领取一次阵营补给。</p>
       </section>
 
-      <section class="panel hidden" id="ecology-panel">
-        <h2 class="panel-title">生态 <span class="panel-sub">各区域植被与食草动物</span></h2>
+      <section class="panel hidden" id="ecology-panel" aria-labelledby="ecology-title">
+        <h2 class="panel-title" id="ecology-title">生态 <span class="panel-sub">各区域植被与食草动物</span></h2>
         <div class="eco-list" id="ecology-list"></div>
         <p class="hint">植被随季节恢复，野兔/野猪每日啃食；低于 30% 抑制出生，低于 15% 停止补充。</p>
       </section>
 
-      <section class="panel">
-        <h2 class="panel-title">背包 <span class="panel-sub">点击槽位使用 / 装备</span></h2>
+      <section class="panel" aria-labelledby="inv-title">
+        <h2 class="panel-title" id="inv-title">背包 <span class="panel-sub">点击槽位使用 / 装备</span></h2>
         <div class="equip-row"><span>工具：<b id="equip-tool">无</b></span><span>武器：<b id="equip-weapon">无</b></span></div>
-        <div class="inv-grid" id="inv-grid"></div>
+        <div class="inv-grid" id="inv-grid" role="group" aria-label="背包槽位"></div>
         <div class="place-row hidden" id="place-row">
-          <button id="place-btn" class="btn btn-accent" type="button">放置</button>
+          <button id="place-btn" class="btn btn-accent" type="button" aria-pressed="false">放置</button>
           <span class="hint-inline" id="place-hint">点击地图选择位置（右键 / Esc 取消）</span>
         </div>
       </section>
 
-      <section class="panel hidden" id="chest-panel">
-        <h2 class="panel-title">附近箱子 <span class="panel-sub" id="chest-sub">—</span></h2>
-        <div class="chest-grid" id="chest-grid"></div>
+      <section class="panel hidden" id="chest-panel" aria-labelledby="chest-title">
+        <h2 class="panel-title" id="chest-title">附近箱子 <span class="panel-sub" id="chest-sub">—</span></h2>
+        <div class="chest-grid" id="chest-grid" role="group" aria-label="箱子槽位"></div>
         <div class="place-row">
           <button id="chest-store-btn" class="btn btn-accent" type="button">存入箱子</button>
           <span class="hint-inline" id="chest-hint">点击箱子槽位取出物品</span>
         </div>
       </section>
 
-      <section class="panel hidden" id="trade-panel">
-        <h2 class="panel-title">商人交易 <span class="panel-sub" id="trade-sub">附近没有商人</span></h2>
+      <section class="panel hidden" id="trade-panel" aria-labelledby="trade-title">
+        <h2 class="panel-title" id="trade-title">商人交易 <span class="panel-sub" id="trade-sub">附近没有商人</span></h2>
         <div class="trade-list" id="trade-list"></div>
         <p class="hint">靠近流浪商人时，点击报价即可用背包物品交换。</p>
       </section>
 
-      <section class="panel">
-        <h2 class="panel-title">制作</h2>
-        <div class="craft-list" id="craft-list"></div>
+      <section class="panel" aria-labelledby="craft-title">
+        <h2 class="panel-title" id="craft-title">制作</h2>
+        <div class="craft-list" id="craft-list" role="group" aria-label="制作配方"></div>
       </section>
     </aside>
   </main>
@@ -1079,7 +1146,9 @@
     btnLoot: $("btn-loot"),
     btnRefuel: $("btn-refuel"),
     btnSetHome: $("btn-sethome"),
-    btnDeconstruct: $("btn-deconstruct")
+    btnDeconstruct: $("btn-deconstruct"),
+    srStatus: $("sr-status"),
+    gameSummary: $("game-summary")
   };
   var ctx = el.canvas.getContext("2d");
 
@@ -1126,9 +1195,65 @@
     lastAchievementSig: "",
     lastFactionSig: "",
     lastAchHudText: "",
+    lastDead: false,
     progression: newProgressionState()
   };
   var view = { w: 0, h: 0, dpr: 1 };
+
+  function announce(message) {
+    if (!el.srStatus) return;
+    var text = message == null ? "" : String(message);
+    if (!text) return;
+    el.srStatus.textContent = "";
+    window.setTimeout(function () { el.srStatus.textContent = text; }, 30);
+  }
+
+  function focusTokenIn(container) {
+    var active = document.activeElement;
+    if (!active || !container || !container.contains(active)) return null;
+    var attrs = ["data-slot", "data-recipe-id", "data-offer-id", "data-quest-action", "data-quest-id",
+      "data-faction-action", "data-faction-id"];
+    var token = [];
+    for (var i = 0; i < attrs.length; i += 1) {
+      var value = active.getAttribute(attrs[i]);
+      if (value !== null) token.push([attrs[i], value]);
+    }
+    return token.length ? token : null;
+  }
+
+  function restoreFocusIn(container, token) {
+    if (!token || !container) return;
+    var active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    var selector = "";
+    for (var i = 0; i < token.length; i += 1) {
+      selector += "[" + token[i][0] + '="' + String(token[i][1]).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]';
+    }
+    var node = null;
+    try { node = container.querySelector(selector); } catch (_) { node = null; }
+    if (node && !node.disabled && typeof node.focus === "function") {
+      try { node.focus({ preventScroll: true }); } catch (_) { node.focus(); }
+    }
+  }
+
+  function updateGameSummary() {
+    if (!el.gameSummary) return;
+    var region = el.hudRegion ? el.hudRegion.textContent : "—";
+    var health = el.healthVal ? el.healthVal.textContent : "—";
+    var hunger = el.hungerVal ? el.hungerVal.textContent : "—";
+    var thirst = el.thirstVal ? el.thirstVal.textContent : "—";
+    var placement = state.placementMode && el.placementBanner && !el.placementBanner.classList.contains("hidden")
+      ? el.placementBanner.textContent : "";
+    var parts = [
+      "生存岛游戏画面。区域：" + region + "。",
+      "生命 " + health + "，饥饿 " + hunger + "，口渴 " + thirst + "。",
+      state.lastDead ? "角色已倒下，等待重生。" : (state.joined ? "角色存活。" : "尚未加入世界。")
+    ];
+    if (placement) parts.push(placement);
+    parts.push("键盘操作：WASD 或方向键移动；E 采集；F 攻击；R 喝水；Y 钓鱼；G 搜刮；T 添柴；H 设置重生点；X 拆除；Q 任务；B 阵营；Esc 取消放置或种植。");
+    var text = parts.join(" ");
+    if (el.gameSummary.textContent !== text) el.gameSummary.textContent = text;
+  }
 
   function emptyContent() {
     return { items: {}, recipes: [], trades: [], quests: [], achievements: [], factions: [] };
@@ -3086,6 +3211,10 @@
       barEl.style.width = "0%";
       barEl.classList.remove("low");
       valEl.textContent = "—";
+      if (barEl.setAttribute) {
+        barEl.setAttribute("aria-valuenow", "0");
+        barEl.setAttribute("aria-valuetext", "无数据");
+      }
       return;
     }
     var c = Math.max(0, Math.min(max, cur));
@@ -3093,6 +3222,10 @@
     barEl.style.width = pct.toFixed(1) + "%";
     barEl.classList.toggle("low", pct <= 25);
     valEl.textContent = Math.round(c) + " / " + Math.round(max);
+    if (barEl.setAttribute) {
+      barEl.setAttribute("aria-valuenow", String(Math.round(pct)));
+      barEl.setAttribute("aria-valuetext", Math.round(c) + " / " + Math.round(max));
+    }
   }
 
   function updateEcologyPanel() {
@@ -3225,6 +3358,7 @@
   }
 
   function setPlacement(on) {
+    var was = state.placementMode;
     var next = !!on;
     if (next) {
       var action = selectedSlotAction();
@@ -3237,6 +3371,11 @@
     }
     state.placementMode = next;
     syncPlacementUi();
+    if (next && !was) {
+      announce(el.placementBanner.textContent || "已进入放置模式");
+    } else if (!next && was) {
+      announce("已取消放置或种植模式");
+    }
   }
 
   function togglePlacement() {
@@ -3273,6 +3412,7 @@
     var sig = JSON.stringify([slots, tool, weapon, state.selectedSlot, state.contentVersion]);
     if (sig === state.lastInvSig) return;
     state.lastInvSig = sig;
+    var invFocus = focusTokenIn(el.invGrid);
     el.invGrid.replaceChildren();
     for (var i = 0; i < 8; i += 1) {
       (function (index) {
@@ -3341,10 +3481,15 @@
         } else {
           btn.title = "槽位 " + (index + 1) + "：空";
         }
+        var slotSelected = state.selectedSlot === index;
+        btn.dataset.slot = String(index);
+        btn.setAttribute("aria-pressed", slotSelected ? "true" : "false");
+        btn.setAttribute("aria-label", btn.title + (slotSelected ? "，已选中" : ""));
         btn.addEventListener("click", function () { onSlotClick(index); });
         el.invGrid.appendChild(btn);
       })(i);
     }
+    restoreFocusIn(el.invGrid, invFocus);
   }
 
   function rebuildChestPanel() {
@@ -3377,6 +3522,7 @@
     ]);
     if (sig === state.lastChestSig) return;
     state.lastChestSig = sig;
+    var chestFocus = focusTokenIn(el.chestGrid);
     el.chestGrid.replaceChildren();
     for (var i = 0; i < chest.slots.length; i += 1) {
       (function (index) {
@@ -3384,6 +3530,7 @@
         var node = document.createElement(slot ? "button" : "div");
         if (slot) node.type = "button";
         node.className = "slot chest-slot" + (slot ? "" : " empty");
+        node.dataset.slot = String(index);
         var keyEl = document.createElement("span");
         keyEl.className = "slot-key";
         keyEl.textContent = String(index + 1);
@@ -3439,9 +3586,11 @@
         } else {
           node.title = "箱子槽位 " + (index + 1) + "：空";
         }
+        if (slot) node.setAttribute("aria-label", node.title);
         el.chestGrid.appendChild(node);
       })(i);
     }
+    restoreFocusIn(el.chestGrid, chestFocus);
     el.chestStoreBtn.disabled = !canStore;
     if (canStore) {
       el.chestHint.textContent = "选中：" + itemLabel(sel.itemId) + " ×" + sel.count;
@@ -3483,6 +3632,7 @@
     var sig = JSON.stringify([trader.id, name, state.contentVersion, trades.length, counts, canTrade]);
     if (sig === state.lastTradeSig) return;
     state.lastTradeSig = sig;
+    var tradeFocus = focusTokenIn(el.tradeList);
     el.tradeList.replaceChildren();
     if (trades.length === 0) {
       var ph = document.createElement("div");
@@ -3525,12 +3675,15 @@
         btn.title = canTrade
           ? "点击交易：" + cleanText(giveLabel + " → " + getLabel, 60)
           : (dead ? "你已倒下，暂时无法交易" : "尚未加入世界");
+        btn.dataset.offerId = String(trade.id);
+        btn.setAttribute("aria-label", cleanText(label, 40) + "：" + giveLabel + " 换 " + getLabel);
         btn.addEventListener("click", function () {
           sendCommand("trade", { offerId: trade.id });
         });
         el.tradeList.appendChild(btn);
       })(trades[r]);
     }
+    restoreFocusIn(el.tradeList, tradeFocus);
   }
 
   function updateSpoilIndicators() {
@@ -3582,6 +3735,7 @@
     var sig = state.contentVersion + "|" + (hasOwner ? JSON.stringify(counts) : "none");
     if (sig === state.lastCraftSig) return;
     state.lastCraftSig = sig;
+    var craftFocus = focusTokenIn(el.craftList);
     el.craftList.replaceChildren();
     if (recipes.length === 0) {
       var ph = document.createElement("div");
@@ -3627,12 +3781,15 @@
           btn.appendChild(st);
         }
         btn.title = "点击制作 " + cleanText(label, 30);
+        btn.dataset.recipeId = String(recipe.id);
+        btn.setAttribute("aria-label", "制作 " + cleanText(label, 30) + (inputs.length ? "，材料：" + inputsEl.textContent : ""));
         btn.addEventListener("click", function () {
           sendCommand("craft", { recipeId: recipe.id });
         });
         el.craftList.appendChild(btn);
       })(recipes[r]);
     }
+    restoreFocusIn(el.craftList, craftFocus);
   }
 
   function rebuildQuestPanel() {
@@ -3674,6 +3831,7 @@
     el.questSub.textContent = "已完成 " + completedCount + "/" + defs.length +
       " · 可接取 " + availableCount +
       (activeCount > 0 ? " · 进行中 " + activeCount : "");
+    var questFocus = focusTokenIn(el.questList);
     el.questList.replaceChildren();
 
     for (var j = 0; j < views.length; j += 1) {
@@ -3845,6 +4003,7 @@
         el.questList.appendChild(card);
       })(views[j]);
     }
+    restoreFocusIn(el.questList, questFocus);
   }
 
   function rebuildAchievementPanel() {
@@ -3961,6 +4120,7 @@
     state.lastFactionSig = sig;
     el.factionSub.textContent = (pledged ? "已效忠 " + factionName(pledged) : "未效忠") +
       (day !== null ? " · 第 " + day + " 天" : "");
+    var factionFocus = focusTokenIn(el.factionList);
     el.factionList.replaceChildren();
     for (var i = 0; i < defs.length; i += 1) {
       (function (faction) {
@@ -4156,6 +4316,7 @@
         el.factionList.appendChild(card);
       })(defs[i]);
     }
+    restoreFocusIn(el.factionList, factionFocus);
   }
 
   function onSlotClick(index) {
@@ -4336,6 +4497,11 @@
     // Dead overlay (Dead component is server-only; health <= 0 is the client signal)
     var dead = isDead();
     el.deadOverlay.classList.toggle("hidden", !dead);
+    if (dead !== state.lastDead) {
+      state.lastDead = dead;
+      if (dead) announce("你已倒下，等待重生");
+      else if (state.joined) announce("你已重生");
+    }
     if (dead && state.placementMode) setPlacement(false);
 
     // Placement / planting mode validity (inventory changed, owner died, disconnected, ...)
@@ -4367,6 +4533,7 @@
     } else {
       el.connMeta.textContent = "未加入世界";
     }
+    updateGameSummary();
   }
 
   // ---------------------------------------------------------------------

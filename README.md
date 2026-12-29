@@ -25,6 +25,7 @@ Product goal: **an independent, continuously running, saveable/restorable virtua
   - `clients/web/index.html` plays the survival game, including per-space ecology HUD and event logs.
   - `clients/town/index.html` is a live town dashboard: town map with buildings/POIs/weather day-night tint, 50 residents + animals rendered by species/role/activity, searchable roster and resident detail (role/home/work/brain/needs/AI directive), event/chat log, minimap-style pan/zoom/filters/follow-selected and WASD visitor movement.
 - **Interactive evolution observer** (`clients/observer/index.html`) — single-file dashboard that loads recorded JSONL traces for both Survival Island (`pnpm sim:world --record`) and the town (`pnpm sim:town --record`): timeline play/pause/scrub/speeds, region maps (survival islands with tides/entities; town 128×128 17-tile map with regions/POIs/building + resident markers and hover), season/weather bands, population/resource/death/vegetation/disease charts for survival, and town births/deaths/hunts/generations/forage/needs/emotions/activity/phenotype charts with linked selection; live follow mode (`&follow=1` with `pnpm serve:observer`). A recorded survival demo trace is included at `examples/traces/evolution-demo.jsonl` (8 days, 4 players, 81 samples). See `docs/evolution-trace.md`.
+- **Accessible & mobile browser clients** — all three single-file dashboards (`clients/town`, `clients/web`, `clients/observer`) ship semantic landmarks/headings/ARIA controls, skip links, focus-visible rings, full keyboard flows (filters, panels, roster, crafting/quests/factions, observer playback/zoom/help), polite live-region announcements, text alternatives for canvases/charts, WCAG AA contrast (audited 560+/317/212+ nodes, 0 failures), `prefers-reduced-motion`/`prefers-contrast` support, and touch-friendly 44px targets with zero horizontal overflow at 320/390/768px. Details: [`docs/accessibility.md`](docs/accessibility.md). Canvas spatial picking remains pointer-based (residents/roster keyboard-selectable; summaries provided).
 - **Godot 4 example client** (`examples/godot/`) — runnable Godot project using the generated GDScript SDK: connection panel/auth, Canvas map/entities/HUD, inventory/durability/spoilage counts, tide/season/weather, WASD movement, gather/attack/drink/loot/refuel and chat. See [`examples/godot/README.md`](examples/godot/README.md).
 
 Design baseline: [`docs/design.md`](docs/design.md). Agent/contribution rules: [`AGENTS.md`](AGENTS.md). Roadmap of remaining work: [`docs/roadmap.md`](docs/roadmap.md).
@@ -323,7 +324,7 @@ examples/traces/  Recorded evolution traces (demo trace for the observer dashboa
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, evolution-trace.md, deployment.md, roadmap.md, screenshots/
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, town.md, town-human-lifecycle.md, evolution-trace.md, accessibility.md, deployment.md, roadmap.md, screenshots/
 scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, town-sim.ts, observer-server.ts, autopilot.ts, town-autopilot.ts, serve-shards.ts
 Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
 docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
@@ -336,4 +337,4 @@ docker-compose.yml Compose service (world + world-data volume, ops on host loopb
 - No binary wire protocol, UDP/WebRTC transport, or lag compensation.
 - No account system/TLS termination inside the core (use `participantKey` hooks and deploy behind a proxy/authenticator later).
 - No multi-process sharding; one `WorldHost` = one world instance.
-- No offline progression simulation; a restored world resumes from its saved tick.
+- No offline progression simulation; a r

@@ -430,6 +430,22 @@ accordingly while keeping the same playback/live controls:
 Timing should be driven by `tick` (or `sampleIndex`), not `msPerTick`, which is
 machine-dependent lab telemetry.
 
+### Observer accessibility & mobile controls
+
+The observer is keyboard-operable: `Space` plays/pauses, `←`/`→` step samples,
+`Home`/`End` jump to the first/last sample, the timeline range keeps native
+keyboard behavior (and `Space` toggles playback), space tabs use
+`role="tablist"`/`aria-selected` with arrow/Home/End navigation, chart canvases
+accept sample-step arrows while focused, and focusing the map canvas enables
+`+`/`-`/`0` zoom/reset. `?` toggles a shortcut help panel; `Esc` closes help,
+then the status banner, then tooltips. Map and chart canvases carry accessible
+names plus visually-hidden textual summaries (`#map-summary`, `#chart-summary`)
+updated for the current sample; manual sample steps/play-pause are announced via
+a polite live region (throttled, not per playback tick). Mobile layouts wrap
+toolbar groups, resize charts to the viewport without horizontal overflow, and
+meet 44px touch targets; reduced-motion and higher-contrast preferences are
+respected. See `docs/accessibility.md` for details and verification summary.
+
 ## Live observation
 
 The observer can follow a trace while `pnpm sim:world --record <file>` or
