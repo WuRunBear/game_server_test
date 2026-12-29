@@ -80,6 +80,23 @@ Environment for `pnpm start`:
 | `AUTH_TOKEN` | — | Shared join token required in `hello.token`; unset disables auth (ignored when `ACCOUNTS_FILE` is set) |
 | `ACCOUNTS_FILE` | — | Optional persistent accounts file (e.g. `data/accounts.json`); enables per-account tokens/roles; takes precedence over `AUTH_TOKEN` |
 
+### Run with Docker
+
+```bash
+# Compose: survival island world + persistent named volume /data
+docker compose up -d --build
+docker compose logs -f world
+curl http://127.0.0.1:3001/health
+
+# Or plain Docker:
+docker build -t persistent-world-server .
+docker run -d --name world --restart unless-stopped \
+  -p 3000:3000 -p 127.0.0.1:3001:3001 \
+  -v world-data:/data persistent-world-server
+```
+
+The image runs as non-root `node` (uid 1000), exposes WebSocket on `3000` and ops HTTP on `3001` (mapped to host loopback only; admin routes require `ADMIN_TOKEN`), and persists snapshots/accounts/live traces under `/data` (`WORLD_DATA_DIR=/data`). `docker stop` sends `SIGTERM` and flushes a final snapshot (Compose `stop_grace_period: 30s`); local `pnpm` workflows are unchanged. Full build, backup/restore, healthcheck, trace/observer, multi-world and security guide: [`docs/deployment.md`](docs/deployment.md).
+
 ## AI agent participants (MCP)
 
 ```bash
@@ -247,8 +264,10 @@ examples/traces/  Recorded evolution traces (demo trace for the observer dashboa
 sdk/              Generated TS / Godot GDScript / C# protocol SDKs
 agents/           MCP stdio agent server (AI participants via tools)
 tests/            Kernel unit/integration/e2e + tests/survival + SDK/MCP/stability tests
-docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, evolution-trace.md, screenshots/
+docs/             design.md, protocol.md, sdk.md, agent-mcp.md, autopilot.md, survival-validation.md, evolution-trace.md, deployment.md, screenshots/
 scripts/          smoke-client.ts, generate-sdk.ts, load-test.ts, restore-backup.ts, world-evolution-sim.ts, observer-server.ts, autopilot.ts
+Dockerfile        Multi-stage production image (Node 22 slim, non-root, /data volume, healthcheck)
+docker-compose.yml Compose service (world + world-data volume, ops on host loopback)
 .github/          CI workflow (typecheck, tests, build, sdk:check)
 ```
 

@@ -1,0 +1,30 @@
+# Version control, CI and local tooling
+.git
+.gitignore
+.github
+.opencode
+.trae
+.omo
+.openchamber
+.codegraph
+.well-known
+assets
+
+# Local build/runtime artifacts (rebuilt or mounted at runtime)
+node_modules
+dist
+coverage
+data
+logs
+tmp
+*.tsbuildinfo
+*.log
+
+# Secrets and local env files (never bake tokens into the image)
+.env
+.env.*
+
+# Not needed to compile or run the headless server
+clients
+docs
+examples

@@ -1,0 +1,59 @@
+services:
+  world:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: persistent-world-server:latest
+    restart: unless-stopped
+    ports:
+      # WebSocket game port. Override the host port with PORT=3080 docker compose up -d.
+      - "${PORT:-3000}:3000"
+      # Ops HTTP endpoints, published on host loopback only. Inside the
+      # container the ops server binds 0.0.0.0 so this mapping and the image
+      # healthcheck can reach it; never expose 3001 publicly without a proxy.
+      - "127.0.0.1:${OPS_PORT:-3001}:3001"
+    volumes:
+      - world-data:/data
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      OPS_HOST: 0.0.0.0
+      OPS_PORT: "3001"
+      WORLD_DATA_DIR: /data
+      GAME: survival
+      WORLD_ID: survival-island
+      WORLD_STORE: file
+      TICK_RATE: "20"
+      VIEW_RADIUS: "24"
+      SAVE_INTERVAL_TICKS: "1200"
+      SNAPSHOT_BACKUPS: "2"
+      OFFLINE_CATCHUP: "1"
+      OFFLINE_MAX_HOURS: "24"
+      # Optional live evolution trace (survival only; written under /data):
+      # TRACE_RECORD_PATH: /data/live.jsonl
+      # TRACE_SAMPLE_EVERY: "120"
+      # Optional survival world tuning:
+      # SURVIVAL_WORLD_SCALE: "1"
+      # SURVIVAL_MAP_SEED: "0x15a1d0"
+      # SURVIVAL_ISLET_SEED: "0x15a1e7"
+      # SURVIVAL_ACTIVE_RADIUS: "24"
+      # Optional multi-world hosting (overrides GAME/WORLD_ID above):
+      # WORLDS: "alpha:survival,beta:demo"
+      # Optional auth (never commit tokens; pass via shell env or an .env file):
+      # AUTH_TOKEN: "${AUTH_TOKEN}"
+      # ADMIN_TOKEN: "${ADMIN_TOKEN}"
+      # ACCOUNTS_FILE: /data/accounts.json
+    # The image HEALTHCHECK probes /health on OPS_PORT (falls back to a TCP
+    # check on PORT when OPS_PORT=-1 or 0). Uncomment to override:
+    # healthcheck:
+    #   test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    #   interval: 30s
+    #   timeout: 3s
+    #   retries: 3
+    #   start_period: 10s
+    # Allow time for connections to close and the final snapshot to flush on SIGTERM.
+    stop_grace_period: 30s
+
+volumes:
+  world-data:
