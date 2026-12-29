@@ -6,6 +6,55 @@
 
 首次接手开发请读 [项目目标、设计取舍与开发交接](docs/HANDOFF.md) 和 [协作约定](AGENTS.md)。本文提供试玩方法、运行命令、协议与存档说明。
 
+## Rust 服务端
+
+`rust-runtime` 从 `world-runtime` 的 `a89a0cd` 分出。当前 Rust 入口可独立运行大岛 `wilds` 和前哨站 `outpost`，无需 Node.js、渲染引擎或模型服务。原版 TypeScript 保留在同一仓库，供存档、行为和客户端对照。《荒岛求生》小岛 `island`、空世界、外部巡林员控制和 HTML 观察工具仍使用原版。
+
+使用稳定版 Rust 和 Cargo，在仓库根目录执行。已在 Windows x64、Rust 1.101.0 和 MSVC 上验证。以下启动命令任选一条，默认端口相同。
+
+```sh
+cargo run --locked --release -- outpost
+cargo run --locked --release -- wilds
+```
+
+默认连接 `ws://127.0.0.1:3000`，发送 `{"type":"join","sync":"delta"}` 或 `{"type":"join"}`。妥善保存欢迎消息的 `token`，重连时随 `join` 发送。支持下文普通玩家的移动、行动、私有状态、附近视野与增量同步。收包上限 4 KiB。未加入的连接会在 15 秒后清理。服务端每 50 毫秒推进一步，每 1,200 步天亮一次，所有玩家离线后仍会推进。按 Ctrl+C 等待保存完成再退出。
+
+| 环境变量 | Rust 默认值及用途 |
+| --- | --- |
+| `GAME` | 默认 `outpost`，命令行场景名优先 |
+| `HOST`、`PORT` | `127.0.0.1`、`3000`，端口 0 自动分配 |
+| `WORLD_ID` | 默认同场景名，决定种子和存档名 |
+| `COLS` | 默认 32，每格边长 100。`wilds` 支持 8 至 128，`outpost` 固定 32 |
+| `SAVE_DIR` | `data/rust-worlds`，与原版的 `data/worlds` 分开 |
+
+**迁移已有世界时先保留原件。** 停服后复制单个 `<WORLD_ID>.json` 到独立目录，使用原世界名、场景和网格大小。Rust 读取外层 v2、生态 v8、前哨站 v4。更早版本可先用原版在副本上升级。Rust 自身对同一存档持有进程锁，两种服务的锁机制不同，切勿让它们同时写同一文件。启动最多补算停机的 24 小时，无时间戳的存档从记录时刻继续。每 100 步尝试保存一次，前一次仍在写入时跳过。读取或校验失败会停止启动。
+
+### 验证与计时
+
+```sh
+cargo test --locked
+cargo build --release --locked --bins
+cargo run --release --locked --bin simulate -- wilds watershed 128 240 --time
+cargo run --release --locked --bin simulate -- stress
+```
+
+`simulate` 在内存里运行，不访问正式存档。省略 `--time` 时逐行输出初始和逐日的 v2 JSON。用 `--restore` 可从标准输入读取一份存档，保持起始日内时刻。`stress` 用 10 万及 100 万个合成个体测 Bevy 查询、取食和移动，只衡量这一小段计算。
+
+跨语言验证另需 Node.js 22+、pnpm 和上一步的 Release 二进制。网络测试会在临时目录使用本机随机端口。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+node tools/compare-rust.mjs --network
+node tools/time-rust.mjs
+```
+
+对照脚本检查六组完整存档序列，验证双向恢复并比对 WebSocket 客户端实际看到的公开视图、私有状态和行动回执。计时脚本交替测两套实现，固定同一张 128×128 地图推进 240 天，排除建图、网络和存盘。
+
+## TypeScript 原版与工具
+
+下文的 `pnpm` 命令、旧档升级、空世界、外部控制及其部署参数适用于 TypeScript 版本。两端共用的玩家协议与场景行为可参照相应章节。
+
 默认空世界提供一个 800 × 800 的平面。《荒岛求生》用 TypeScript 实现了第一条多人玩法。两人能在同一个世界取水、采集、添柴，即使所有人下线，资源也会再生，天亮时仍有火就算共同守夜成功。
 
 想看大地图的无人演化，运行 `pnpm evolve`，打开 `build/ecology.html`。可追踪狐狸、观察野兔和田鼠的分布、查看山火蔓延和森林恢复。实验使用独立的 3200 × 3200 世界，原荒岛的玩法和存档保持不变。

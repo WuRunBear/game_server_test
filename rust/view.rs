@@ -15,13 +15,7 @@ impl World {
     pub fn project(&self, id: &str) -> Option<(Value, Value)> {
         let observer = &self.players[self.online.get(id)?.player];
         let nearby = |x: f64, y: f64| (x - observer.x).hypot(y - observer.y) <= RADIUS;
-        let players: Vec<_> = self
-            .online
-            .values()
-            .map(|c| &self.players[c.player])
-            .filter(|p| nearby(p.x, p.y))
-            .map(|p| json!({"id":p.id,"x":p.x,"y":p.y}))
-            .collect();
+        let mut players = vec![];
         let e = &self.eco;
         let s = &e.state;
         let cols = s.cols;
@@ -34,6 +28,14 @@ impl World {
         for row in range(observer.y) {
             for col in range(observer.x) {
                 let i = row * cols + col;
+                // An occupant can be visible even when the cell center is not,
+                // and sea cells allow swimming but have no habitat entity.
+                for &index in &self.occupants[i] {
+                    let p = &self.players[index];
+                    if nearby(p.x, p.y) {
+                        players.push(json!({"id":p.id,"x":p.x,"y":p.y}));
+                    }
+                }
                 let x = (col * 100 + 50) as f64;
                 let y = (row * 100 + 50) as f64;
                 let [elevation, moisture, grass, rabbits, surface] = s.cells[i];

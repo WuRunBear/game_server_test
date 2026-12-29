@@ -2,7 +2,7 @@ use crate::camp::{Camp, CampSave, wilds_act};
 use crate::ecology::{CYCLE, Ecology, EcologySave, MAX_SAFE, weather_seed};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,12 +40,27 @@ pub struct WorldSave {
     version: u8,
     world_id: String,
     tick: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "optional_number",
+        skip_serializing_if = "Option::is_none"
+    )]
     size: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "optional_number",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub saved_at_ms: Option<u64>,
     players: Vec<Player>,
     game: GameSave,
+}
+
+// Both fields may be omitted. An explicit null must not reset size or downtime.
+fn optional_number<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 impl WorldSave {
     pub fn id(&self) -> &str {
@@ -72,6 +87,9 @@ pub struct World {
     pub(crate) camp: Option<Camp>,
     pub(crate) players: Vec<Player>,
     pub(crate) online: BTreeMap<String, Session>,
+    // Stable player indices. Only connected players appear in spatial buckets.
+    pub(crate) occupants: Vec<BTreeSet<usize>>,
+    by_hash: HashMap<String, usize>,
 }
 
 pub fn identifier(s: &str) -> bool {
@@ -116,6 +134,7 @@ impl World {
             return Err("invalid world, scenario or grid".into());
         }
         let size = cols * 100;
+        let mut by_hash = HashMap::new();
         let (tick, players, history, site) = if let Some(s) = saved {
             if s.version != 2
                 || s.world_id != id
@@ -126,12 +145,11 @@ impl World {
                 return Err("incompatible world save".into());
             }
             let mut ids = HashSet::new();
-            let mut hashes = HashSet::new();
-            for p in &s.players {
+            for (index, p) in s.players.iter().enumerate() {
                 if !identifier(&p.id)
                     || !hex(&p.token_hash)
                     || !ids.insert(&p.id)
-                    || !hashes.insert(&p.token_hash)
+                    || by_hash.insert(p.token_hash.clone(), index).is_some()
                     || !in_bounds(p.x, p.y, size as f64)
                 {
                     return Err("invalid or duplicate player".into());
@@ -161,6 +179,8 @@ impl World {
             eco,
             camp,
             players,
+            by_hash,
+            occupants: vec![BTreeSet::new(); cols * cols],
             online: BTreeMap::new(),
         })
     }
@@ -208,21 +228,19 @@ impl World {
                 return Err("join_rejected");
             }
             let h = hash(t);
-            let idx = self
-                .players
-                .iter()
-                .position(|p| p.token_hash == h)
-                .ok_or("join_rejected")?;
+            let idx = *self.by_hash.get(&h).ok_or("join_rejected")?;
             (idx, t.to_owned())
         } else {
             let token = secret()?;
             let id = secret()?[..32].to_string();
             let mid = (self.eco.state.cols * 50) as f64;
+            let token_hash = hash(&token);
+            self.by_hash.insert(token_hash.clone(), self.players.len());
             self.players.push(Player {
                 id,
                 x: mid,
                 y: mid,
-                token_hash: hash(&token),
+                token_hash,
             });
             (self.players.len() - 1, token)
         };
@@ -230,6 +248,7 @@ impl World {
         if self.online.contains_key(&id) {
             return Err("join_rejected");
         }
+        self.occupants[cell(&self.players[player], self.eco.state.cols)].insert(player);
         self.online.insert(
             id.clone(),
             Session {
@@ -242,7 +261,10 @@ impl World {
         Ok((id, token))
     }
     pub fn disconnect(&mut self, id: &str) {
-        self.online.remove(id);
+        if let Some(session) = self.online.remove(id) {
+            let i = cell(&self.players[session.player], self.eco.state.cols);
+            self.occupants[i].remove(&session.player);
+        }
     }
     pub fn movement(&mut self, id: &str, seq: u64, x: f64, y: f64, toward: bool) -> bool {
         let Some(session) = self.online.get_mut(id) else {
@@ -297,7 +319,8 @@ impl World {
                 continue;
             };
             let p = &mut self.players[session.player];
-            let budget = if self.eco.state.cells[cell(p, cols)][0] == 0 {
+            let from = cell(p, cols);
+            let budget = if self.eco.state.cells[from][0] == 0 {
                 2.25
             } else {
                 5.0
@@ -311,11 +334,16 @@ impl World {
             if m.toward && dist <= budget {
                 p.x = m.x;
                 p.y = m.y;
-                continue;
+            } else {
+                let scale = budget / if m.toward { dist } else { dist.max(1.) };
+                p.x = (p.x + dx * scale).clamp(0., size);
+                p.y = (p.y + dy * scale).clamp(0., size);
             }
-            let scale = budget / if m.toward { dist } else { dist.max(1.) };
-            p.x = (p.x + dx * scale).clamp(0., size);
-            p.y = (p.y + dy * scale).clamp(0., size);
+            let to = cell(p, cols);
+            if from != to {
+                self.occupants[from].remove(&session.player);
+                self.occupants[to].insert(session.player);
+            }
         }
         self.advance_to(self.tick + 1);
         Ok(())

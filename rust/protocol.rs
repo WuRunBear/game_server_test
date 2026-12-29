@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use world_runtime::{World, ecology::MAX_SAFE, identifier};
 
 #[derive(Deserialize)]
@@ -64,10 +65,17 @@ fn changes(before: &Value, after: &Value) -> Option<Value> {
     }
     let old = before.as_array().unwrap();
     let new = after.as_array().unwrap();
-    let upsert: Vec<_> = new.iter().filter(|r| !old.contains(r)).collect();
+    fn key(v: &Value) -> &str {
+        v["id"].as_str().unwrap()
+    }
+    let mut by_id: HashMap<_, _> = old.iter().map(|v| (key(v), v)).collect();
+    let upsert: Vec<_> = new
+        .iter()
+        .filter(|r| by_id.remove(key(r)) != Some(*r))
+        .collect();
     let remove: Vec<_> = old
         .iter()
-        .filter(|r| !new.iter().any(|v| v["id"] == r["id"]))
+        .filter(|r| by_id.contains_key(key(r)))
         .map(|r| &r["id"])
         .collect();
     let mut delta = json!({});
@@ -205,5 +213,38 @@ impl Client {
             }
             Input::Join { .. } => unreachable!(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delta_drops_hidden_rows_and_resynchronizes_after_a_gap_or_100_ticks() {
+        let frame = |tick, players: Value| {
+            json!({"tick":tick,"players":players,
+            "entities":[],"onlineCount":2,"game":{"state":{"day":2}}})
+        };
+        let mut base = Baseline {
+            full_at: 0,
+            snapshot: frame(0, json!([{"id":"a","x":1},{"id":"b","x":4}])),
+            personal: json!({}),
+        };
+        let visible = json!([{"id":"a","x":2}]);
+        let delta = base.encode(1, frame(1, visible.clone()), json!({"terrain":"sea"}));
+        assert_eq!(
+            delta,
+            json!({"type":"delta","from":0,"tick":1,
+            "players":{"upsert":visible,"remove":["b"]},"self":{"terrain":"sea"}})
+        );
+        for tick in 2..=101 {
+            let packet = base.encode(tick, frame(tick, visible.clone()), json!({"terrain":"sea"}));
+            assert_eq!(packet["type"], if tick == 100 { "state" } else { "delta" });
+        }
+        assert_eq!(
+            base.encode(103, frame(103, visible), json!({}))["type"],
+            "state"
+        );
     }
 }

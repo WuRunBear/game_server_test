@@ -90,6 +90,32 @@ fn persistent_player_is_separate_from_session_and_observer() {
 }
 
 #[test]
+fn occupied_bucket_is_not_a_proxy_for_visibility() {
+    let mut w = World::open("range", "wilds", 8, None).unwrap();
+    let (a, _) = w.connect(None).unwrap();
+    let (b, t) = w.connect(None).unwrap();
+    for seq in 1..=120 {
+        assert!(w.movement(&b, seq, 640., 400., true));
+        w.step().unwrap();
+    }
+    // The center of h38 is outside the observer's radius, its occupant is exactly on the edge.
+    let count = |w: &World| {
+        w.project(&a).unwrap().0["players"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(count(&w), 2);
+    w.disconnect(&b);
+    assert_eq!(count(&w), 1);
+    w.connect(Some(&t)).unwrap();
+    assert_eq!(count(&w), 2);
+    assert!(w.movement(&b, 1, 641., 400., true));
+    w.step().unwrap();
+    assert_eq!(count(&w), 1);
+}
+
+#[test]
 fn malformed_history_is_rejected_without_regeneration() {
     let world = World::open("one", "outpost", 32, None).unwrap();
     let original = json!(world.save());
@@ -106,6 +132,11 @@ fn malformed_history_is_rejected_without_regeneration() {
     ] {
         let mut data = original.clone();
         *data.pointer_mut(path).unwrap() = value;
+        reject(data);
+    }
+    for key in ["savedAtMs", "size"] {
+        let mut data = original.clone();
+        data[key] = Value::Null;
         reject(data);
     }
     let mut data = original;
