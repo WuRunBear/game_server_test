@@ -27,6 +27,7 @@ import {
   TownInteriors,
   TownStats,
   TownWeather,
+  VisitorProfile,
   type CropPlot,
   type HouseholdPantryState,
   type ResidentEconomyComponent,
@@ -260,11 +261,11 @@ export function retailPrice(
   return base;
 }
 
-function marketStockCap(economy: TownEconomyComponent, good: GoodId): number {
+export function marketStockCap(economy: TownEconomyComponent, good: GoodId): number {
   return Math.max(12, Math.round(GOOD_DEFS[good].targetStock * economy.populationScale * 2.5));
 }
 
-function workplaceStockCap(economy: TownEconomyComponent, good: GoodId): number {
+export function workplaceStockCap(economy: TownEconomyComponent, good: GoodId): number {
   return Math.max(4, Math.round(GOOD_DEFS[good].targetStock * economy.populationScale * 1.25));
 }
 
@@ -360,11 +361,24 @@ export function sumResidentWallets(world: World): number {
   return sum;
 }
 
+/** Sum of live visitor wallet balances (persisted VisitorProfile; 0 when no visitors). */
+export function sumVisitorWallets(world: World): number {
+  let sum = 0;
+  for (const eid of world.query(VisitorProfile)) {
+    const profile = world.getComponent(eid, VisitorProfile);
+    if (profile !== undefined && Number.isFinite(profile.wallet) && profile.wallet > 0) {
+      sum += profile.wallet;
+    }
+  }
+  return sum;
+}
+
 export function computeMoneySupplyTown(
   economy: TownEconomyComponent,
   residentWallets: number,
+  visitorWallets = 0,
 ): number {
-  let total = residentWallets + economy.treasury + economy.market.cash;
+  let total = residentWallets + visitorWallets + economy.treasury + economy.market.cash;
   for (const id of Object.keys(economy.workplaces)) {
     const wp = economy.workplaces[id];
     if (wp !== undefined) total += wp.cash;
@@ -374,6 +388,8 @@ export function computeMoneySupplyTown(
 
 export interface MoneyAudit {
   residents: number;
+  /** Sum of persisted visitor wallets (0 when no visitor has joined). */
+  visitors: number;
   market: number;
   workplaces: number;
   treasury: number;
@@ -389,6 +405,7 @@ export function auditTownMoney(world: World): MoneyAudit | null {
   const economy = world.getComponent(worldEid, TownEconomy);
   if (economy === undefined) return null;
   const residents = sumResidentWallets(world);
+  const visitors = sumVisitorWallets(world);
   let workplaces = 0;
   for (const id of Object.keys(economy.workplaces)) {
     workplaces += economy.workplaces[id]?.cash ?? 0;
@@ -396,10 +413,11 @@ export function auditTownMoney(world: World): MoneyAudit | null {
   const market = economy.market.cash;
   const treasury = economy.treasury;
   const external = economy.externalBalance;
-  const townMoney = residents + market + workplaces + treasury;
+  const townMoney = residents + visitors + market + workplaces + treasury;
   const total = townMoney + external;
   return {
     residents,
+    visitors,
     market,
     workplaces,
     treasury,
@@ -611,7 +629,7 @@ export function ensureEconomy(world: World, sim: TownSim): TownEconomyComponent 
   const stats = world.getComponent(worldEid, TownStats);
   if (stats !== undefined) {
     updateTownStats(world, {
-      moneySupply: computeMoneySupplyTown(economy, walletSum),
+      moneySupply: computeMoneySupplyTown(economy, walletSum, sumVisitorWallets(world)),
     });
   }
   return economy;
@@ -649,8 +667,21 @@ function writeEconomy(
 ): void {
   const worldEid = getWorldEntity(world);
   world.setComponent(worldEid, TownEconomy, economy);
-  const moneySupply = computeMoneySupplyTown(economy, sumResidentWallets(world));
+  const moneySupply = computeMoneySupplyTown(
+    economy,
+    sumResidentWallets(world),
+    sumVisitorWallets(world),
+  );
   updateTownStats(world, { ...(statsPatch ?? {}), moneySupply });
+}
+
+/** Commit a cloned/mutated TownEconomy (updates moneySupply incl. visitor wallets + stats patch). */
+export function writeTownEconomy(
+  world: World,
+  economy: TownEconomyComponent,
+  statsPatch?: Partial<TownStatsComponent>,
+): void {
+  writeEconomy(world, economy, statsPatch);
 }
 
 function addDelta(delta: StatsDelta, key: keyof TownStatsComponent, amount: number): void {

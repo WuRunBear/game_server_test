@@ -2799,6 +2799,228 @@ export function interiorDefFor(buildingId: string): InteriorDef | undefined {
 }
 
 // ---------------------------------------------------------------------------
+// Visitor interaction: dialogue, trade, gifts, quests (roadmap 2.3)
+// ---------------------------------------------------------------------------
+
+export type InteractionTopic = "greet" | "work" | "family" | "town" | "mood" | "quest" | "help";
+export const INTERACTION_TOPICS: readonly InteractionTopic[] = [
+  "greet",
+  "work",
+  "family",
+  "town",
+  "mood",
+  "quest",
+  "help",
+];
+export const INTERACTION_TOPIC_ZH: Readonly<Record<InteractionTopic, string>> = {
+  greet: "问候",
+  work: "工作",
+  family: "家庭",
+  town: "小镇",
+  mood: "心情",
+  quest: "委托",
+  help: "帮助",
+};
+
+/** Visitor economy/interaction tuning constants (code-first; content payload mirrors the key limits). */
+export const VISITOR_INITIAL_WALLET = 30;
+export const VISITOR_INVENTORY_MAX_UNITS = 24;
+export const VISITOR_INVENTORY_MAX_STACK = 9;
+export const VISITOR_BOND_MAX_EDGES = 8;
+export const TALK_RADIUS = 2.5;
+export const TALK_VISITOR_COOLDOWN_TICKS = 2;
+export const TALK_RESIDENT_COOLDOWN_TICKS = 20;
+export const TRADE_DOOR_RADIUS = 2.0;
+export const TRADE_MAX_QTY = 20;
+export const TRADE_VISITOR_COOLDOWN_TICKS = 2;
+export const QUEST_MAX_ACTIVE = 3;
+export const QUEST_OFFER_COUNT = 3;
+export const QUEST_ACCEPT_RADIUS = 4;
+export const QUEST_TURNIN_RADIUS = 3;
+export const QUEST_VISITOR_COOLDOWN_TICKS = 1;
+export const OFFLINE_BOND_MAX_DAYS = 14;
+export const OFFLINE_BOND_DECAY_PER_DAY = 1;
+export const DIALOGUE_MAX_CHARS = 240;
+
+export type TradeVenueId = "market" | "shop" | "bakery" | "tavern" | "tailor" | "carpentry";
+export interface TradeVenueDef {
+  id: TradeVenueId;
+  buildingId: string;
+  name: string;
+  zh: string;
+  /** True when visitors must be inside the interior (public); false = staff workshop door trade. */
+  requiresInside: boolean;
+  /** Goods the venue buys from visitors at wholesale price (bounded by venue stock cap). */
+  buys: readonly GoodId[];
+}
+
+export const TRADE_VENUE_DEFS: readonly TradeVenueDef[] = Object.freeze([
+  {
+    id: "market",
+    buildingId: "market",
+    name: "Market Hall",
+    zh: "集市大厅",
+    requiresInside: true,
+    buys: [...GOOD_IDS],
+  },
+  {
+    id: "shop",
+    buildingId: "shop",
+    name: "General Store",
+    zh: "杂货铺",
+    requiresInside: true,
+    buys: ["bread", "vegetables", "eggs", "milk", "fish", "grain", "furniture"],
+  },
+  {
+    id: "bakery",
+    buildingId: "bakery",
+    name: "Bakery",
+    zh: "面包房",
+    requiresInside: true,
+    buys: ["grain", "flour"],
+  },
+  {
+    id: "tavern",
+    buildingId: "tavern",
+    name: "The Hearth Tavern",
+    zh: "炉边酒馆",
+    requiresInside: true,
+    buys: ["vegetables", "grain", "eggs"],
+  },
+  {
+    id: "tailor",
+    buildingId: "tailor",
+    name: "Tailor Shop",
+    zh: "裁缝铺",
+    requiresInside: true,
+    buys: ["wool", "cloth"],
+  },
+  {
+    id: "carpentry",
+    buildingId: "carpentry",
+    name: "Carpentry Workshop",
+    zh: "木工坊",
+    requiresInside: false,
+    buys: ["timber"],
+  },
+]);
+
+export const TRADE_VENUE_IDS: readonly TradeVenueId[] = TRADE_VENUE_DEFS.map((v) => v.id);
+
+export function tradeVenueDefFor(id: string): TradeVenueDef | undefined {
+  return TRADE_VENUE_DEFS.find((venue) => venue.id === id || venue.buildingId === id);
+}
+
+export type QuestTemplateId =
+  | "deliver_goods"
+  | "meet_residents"
+  | "visit_places"
+  | "market_trade"
+  | "help_farmer"
+  | "gift_resident"
+  | "town_tour";
+
+export interface QuestTemplateDef {
+  id: QuestTemplateId;
+  label: string;
+  zh: string;
+  targetMin: number;
+  targetMax: number;
+  rewardCoinsBase: number;
+  rewardCoinsPerTarget: number;
+  rewardStanding: number;
+}
+
+export const QUEST_TEMPLATES: readonly QuestTemplateDef[] = Object.freeze([
+  {
+    id: "deliver_goods",
+    label: "Deliver goods",
+    zh: "递送物资",
+    targetMin: 1,
+    targetMax: 2,
+    rewardCoinsBase: 4,
+    rewardCoinsPerTarget: 2,
+    rewardStanding: 4,
+  },
+  {
+    id: "meet_residents",
+    label: "Meet residents",
+    zh: "走访镇民",
+    targetMin: 2,
+    targetMax: 3,
+    rewardCoinsBase: 4,
+    rewardCoinsPerTarget: 2,
+    rewardStanding: 3,
+  },
+  {
+    id: "visit_places",
+    label: "Visit public places",
+    zh: "参观公共场所",
+    targetMin: 2,
+    targetMax: 2,
+    rewardCoinsBase: 3,
+    rewardCoinsPerTarget: 2,
+    rewardStanding: 3,
+  },
+  {
+    id: "market_trade",
+    label: "Trade goods",
+    zh: "集市买卖",
+    targetMin: 2,
+    targetMax: 4,
+    rewardCoinsBase: 3,
+    rewardCoinsPerTarget: 1,
+    rewardStanding: 3,
+  },
+  {
+    id: "help_farmer",
+    label: "Help the farmer",
+    zh: "帮助农夫",
+    targetMin: 2,
+    targetMax: 3,
+    rewardCoinsBase: 4,
+    rewardCoinsPerTarget: 2,
+    rewardStanding: 4,
+  },
+  {
+    id: "gift_resident",
+    label: "Gift a resident",
+    zh: "赠送心意",
+    targetMin: 1,
+    targetMax: 2,
+    rewardCoinsBase: 3,
+    rewardCoinsPerTarget: 1,
+    rewardStanding: 3,
+  },
+  {
+    id: "town_tour",
+    label: "Town tour",
+    zh: "小镇深度游",
+    targetMin: 3,
+    targetMax: 3,
+    rewardCoinsBase: 2,
+    rewardCoinsPerTarget: 2,
+    rewardStanding: 4,
+  },
+]);
+
+export function questTemplateDef(id: string): QuestTemplateDef | undefined {
+  return QUEST_TEMPLATES.find((template) => template.id === id);
+}
+
+/** Goods eligible for `deliver_goods` quest offers. */
+export const QUEST_DELIVER_GOODS: readonly GoodId[] = [
+  "bread",
+  "meal",
+  "vegetables",
+  "eggs",
+  "milk",
+  "fish",
+];
+/** Farm produce counted by `help_farmer` when sold at the market. */
+export const QUEST_FARMER_GOODS: readonly GoodId[] = ["grain", "vegetables"];
+
+// ---------------------------------------------------------------------------
 // Command catalog / content payload
 // ---------------------------------------------------------------------------
 
@@ -2820,6 +3042,33 @@ export const TOWN_COMMAND_CATALOG: Readonly<
   },
   exit: {
     description: "Exit the building interior your visitor is currently inside and return to its door tile.",
+  },
+  talk: {
+    description:
+      "Talk to a nearby resident (or a resident inside the same public building) with an optional topic; emits a scoped dialogue event.",
+    payload: {
+      residentId: "string (resident id) or name: string",
+      topic: "greet|work|family|town|mood|quest|help (optional)",
+    },
+  },
+  trade: {
+    description:
+      "Buy/sell goods at an accessible venue (public venues require being inside; carpentry trades at its door), gift items to a nearby resident, or list wallet/inventory/prices; emits a scoped trade event.",
+    payload: {
+      action: "buy|sell|gift|list",
+      goodId: "GoodId (buy/sell/gift)",
+      qty: "integer 1-20 (optional, default 1)",
+      residentId: "resident id or name (gift)",
+      buildingId: "trade venue/building id (optional)",
+    },
+  },
+  quest: {
+    description:
+      "List offers, accept an offer (at the plaza/town-hall board or near the giver), abandon an active quest, or turn in a completed quest near its giver; emits a scoped quest event.",
+    payload: {
+      action: "list|accept|abandon|turnin",
+      questId: "string (accept/abandon/turnin)",
+    },
   },
 };
 
@@ -3028,6 +3277,34 @@ export function buildTownContentPayload(
     interiors,
     interiorLayouts,
     housing,
+    interaction: {
+      initialWallet: VISITOR_INITIAL_WALLET,
+      inventoryMaxUnits: VISITOR_INVENTORY_MAX_UNITS,
+      inventoryMaxStack: VISITOR_INVENTORY_MAX_STACK,
+      bondMaxEdges: VISITOR_BOND_MAX_EDGES,
+      talkRadius: TALK_RADIUS,
+      tradeDoorRadius: TRADE_DOOR_RADIUS,
+      maxTradeQty: TRADE_MAX_QTY,
+      questMaxActive: QUEST_MAX_ACTIVE,
+      questOfferCount: QUEST_OFFER_COUNT,
+      questAcceptRadius: QUEST_ACCEPT_RADIUS,
+      questTurninRadius: QUEST_TURNIN_RADIUS,
+      topics: INTERACTION_TOPICS.map((id) => ({ id, zh: INTERACTION_TOPIC_ZH[id] })),
+      venues: TRADE_VENUE_DEFS.map((venue) => ({
+        id: venue.id,
+        buildingId: venue.buildingId,
+        zh: venue.zh,
+        requiresInside: venue.requiresInside,
+        buys: [...venue.buys],
+      })),
+      questTemplates: QUEST_TEMPLATES.map((template) => ({
+        id: template.id,
+        zh: template.zh,
+        rewardCoinsBase: template.rewardCoinsBase,
+        rewardCoinsPerTarget: template.rewardCoinsPerTarget,
+        rewardStanding: template.rewardStanding,
+      })),
+    },
     places: places.map((p) => ({
       id: p.id,
       kind: p.kind,

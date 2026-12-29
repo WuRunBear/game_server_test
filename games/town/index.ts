@@ -30,6 +30,7 @@ import {
   TownRuntime,
   TownStats,
   TownWeather,
+  VisitorInfo,
   VisitorIntent,
 } from "./components.js";
 import {
@@ -74,6 +75,7 @@ import { advanceTownOffline } from "./offline.js";
 import { createInitialForage } from "./lifecycle.js";
 import { createInitialCrops, createInitialEconomy } from "./economy.js";
 import { createInitialInteriors } from "./interiors.js";
+import { ensureVisitorProfile } from "./interaction.js";
 import type { System } from "../../src/game/definition.js";
 
 export * from "./random.js";
@@ -101,6 +103,7 @@ export * from "./commands.js";
 export * from "./offline.js";
 export * from "./economy.js";
 export * from "./interiors.js";
+export * from "./interaction.js";
 export * from "./ai.js";
 
 export interface TownGameOptions {
@@ -373,14 +376,21 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           { wildlife: liveWildlife, domestic: liveDomestic },
         ),
       );
-      if (session.entityId !== null) return;
-      const eid = spawnVisitor(
-        ctx.world,
-        sim.map,
-        session.participantKey,
-        countVisitors(ctx.world),
-      );
-      ctx.bindEntity(session.sessionId, eid);
+      let eid = session.entityId;
+      if (eid === null) {
+        eid = spawnVisitor(
+          ctx.world,
+          sim.map,
+          session.participantKey,
+          countVisitors(ctx.world),
+        );
+        ctx.bindEntity(session.sessionId, eid);
+      }
+      if (ctx.world.hasComponent(eid, VisitorInfo)) {
+        // First join funds the visitor wallet from the external counterparty
+        // (conserved); reconnects/restores keep the existing profile untouched.
+        ensureVisitorProfile(ctx.world, sim, eid, session.participantKey);
+      }
     },
 
     onLeave(ctx: GameContext, session: SessionInfo): void {

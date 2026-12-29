@@ -27,6 +27,7 @@ import type {
   GoalCode,
   MealVenue,
   MemoryKind,
+  QuestTemplateId,
   ResidentRole,
   ResidentSex,
   ResidentTrait,
@@ -130,6 +131,87 @@ export interface VisitorIndoorComponent {
 export interface VisitorIntentComponent {
   dx: number;
   dy: number;
+}
+
+/** Persisted/replicated visitor wallet, inventory, standing and interaction totals. */
+export interface VisitorProfileComponent {
+  /** Integer coins >= 0 (funded once from TownEconomy.externalBalance on first join). */
+  wallet: number;
+  /** Bounded goods inventory (max 24 total units, max 9 per stack; positive integers only). */
+  inventory: Partial<Record<GoodId, number>>;
+  /** Town standing/reputation 0..100 (talks, gifts, quests). */
+  standing: number;
+  /** Cumulative trade sale proceeds + quest rewards (coins). */
+  totalEarned: number;
+  /** Cumulative purchase spending (coins). */
+  totalSpent: number;
+  /** Successful dialogue interactions. */
+  talks: number;
+  /** Successful buy/sell trade actions. */
+  trades: number;
+  /** Successful gift actions. */
+  gifts: number;
+  /** Turned-in quests. */
+  questsCompleted: number;
+}
+
+/** One bounded directed visitor bond from a resident's point of view. */
+export interface VisitorBondEdge {
+  visitorKey: string;
+  familiarity: number;
+  trust: number;
+  affection: number;
+  /** Number of successful gift actions received from this visitor. */
+  gifts: number;
+  talkCount: number;
+  lastTick: number;
+}
+
+/** Persisted/replicated bounded visitor bond map per resident (max 8 edges, lazy-created). */
+export interface ResidentVisitorBondsComponent {
+  edges: VisitorBondEdge[];
+  lastDecayDay: number;
+}
+
+export interface QuestOffer {
+  id: string;
+  templateId: QuestTemplateId;
+  giverId: string;
+  giverName: string;
+  title: string;
+  description: string;
+  target: number;
+  goodId?: GoodId;
+  rewardCoins: number;
+  rewardStanding: number;
+  day: number;
+}
+
+export interface ActiveVisitorQuest extends QuestOffer {
+  progress: number;
+  /** Distinct resident ids / building ids collected for set-based objectives. */
+  progressIds: string[];
+  acceptedDay: number;
+  acceptedTick: number;
+}
+
+/** Persisted/replicated visitor quest board offers and active quests. */
+export interface VisitorQuestsComponent {
+  /** Day the current offers were generated for (0 = not generated). */
+  offersDay: number;
+  offers: QuestOffer[];
+  /** Max 3 active quests. */
+  active: ActiveVisitorQuest[];
+  completedCount: number;
+}
+
+/** Transient per-visitor interaction cooldowns (never persisted/replicated). */
+export interface VisitorInteractionRuntimeComponent {
+  lastTalkTick: number;
+  lastTradeTick: number;
+  lastQuestTick: number;
+  /** Last talk tick per resident id (bounded to 16 most recent entries). */
+  talkCooldownByResident: Record<string, number>;
 }
 
 /** Dynamic furniture counts for one home (beds/tables/decor). */
@@ -499,7 +581,7 @@ export interface TownStatsComponent {
   relationshipEdgesFormed: number;
   /** Relationship edges removed by decay/pruning/death cleanup. */
   relationshipEdgesPruned: number;
-  /** Current town money supply (resident wallets + accounts + treasury; excludes external). */
+  /** Current town money supply (resident + visitor wallets + accounts + treasury; excludes external). */
   moneySupply: number;
   /** Cumulative gross wages paid to workers. */
   wagesPaid: number;
@@ -539,6 +621,20 @@ export interface TownStatsComponent {
   homeCleanings: number;
   /** Household-funded home repair actions completed. */
   homeRepairs: number;
+  /** Successful visitor dialogue interactions. */
+  visitorTalks: number;
+  /** Successful visitor buy/sell trade actions. */
+  visitorTrades: number;
+  /** Successful visitor gift actions. */
+  visitorGifts: number;
+  /** Visitor quest offers accepted. */
+  visitorQuestsAccepted: number;
+  /** Visitor quests completed and turned in. */
+  visitorQuestsCompleted: number;
+  /** Cumulative coins spent by visitors on purchases. */
+  visitorCoinsSpent: number;
+  /** Cumulative coins earned by visitors (sales + quest rewards). */
+  visitorCoinsEarned: number;
 }
 
 export interface TownAIStatsComponent {
@@ -614,6 +710,26 @@ export const VisitorIntent = defineComponent<VisitorIntentComponent>("VisitorInt
   replicated: false,
   persist: false,
 });
+
+export const VisitorProfile = defineComponent<VisitorProfileComponent>("VisitorProfile", {
+  replicated: true,
+  persist: true,
+});
+
+export const VisitorQuests = defineComponent<VisitorQuestsComponent>("VisitorQuests", {
+  replicated: true,
+  persist: true,
+});
+
+export const ResidentVisitorBonds = defineComponent<ResidentVisitorBondsComponent>(
+  "ResidentVisitorBonds",
+  { replicated: true, persist: true },
+);
+
+export const VisitorInteractionRuntime = defineComponent<VisitorInteractionRuntimeComponent>(
+  "VisitorInteractionRuntime",
+  { replicated: false, persist: false },
+);
 
 export const TownInteriors = defineComponent<TownInteriorsComponent>("TownInteriors", {
   replicated: true,
@@ -741,6 +857,10 @@ export const ALL_TOWN_COMPONENTS = [
   VisitorInfo,
   VisitorIndoor,
   VisitorIntent,
+  VisitorProfile,
+  VisitorQuests,
+  ResidentVisitorBonds,
+  VisitorInteractionRuntime,
   TownInteriors,
   AnimalInfo,
   AnimalState,

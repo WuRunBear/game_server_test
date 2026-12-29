@@ -108,8 +108,10 @@ import {
   productionReserve,
   retailPrice,
   sumResidentWallets,
+  sumVisitorWallets,
 } from "./economy.js";
 import { recordResidentMemory } from "./memory.js";
+import { onVisitorEnteredBuilding } from "./interaction.js";
 import { clamp, hash32, hashString } from "./random.js";
 
 function clampInt(value: number, min: number, max: number): number {
@@ -517,6 +519,7 @@ export function townEnterInteriorCommand(sim: TownSim) {
       capacity,
       residentOccupants: occupants.residentIds.length,
     });
+    onVisitorEnteredBuilding(ctx, session, eid, buildingId);
   };
 }
 
@@ -915,7 +918,7 @@ export function runDailyInteriorsPass(
   const stats = world.getComponent(worldEid, TownStats);
   const wallets = sumResidentWallets(world);
   const patch: Partial<TownStatsComponent> = {
-    moneySupply: computeMoneySupplyTown(economy, wallets),
+    moneySupply: computeMoneySupplyTown(economy, wallets, sumVisitorWallets(world)),
   };
   if (stats !== undefined) {
     if (summary.cleanings > 0) patch.homeCleanings = stats.homeCleanings + summary.cleanings;

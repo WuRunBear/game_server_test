@@ -8,6 +8,7 @@ import type { CommandHandler, GameContext, SessionInfo } from "../../src/game/de
 import { VisitorIndoor, VisitorIntent } from "./components.js";
 import type { TownSim } from "./helpers.js";
 import { townEnterInteriorCommand, townExitInteriorCommand } from "./interiors.js";
+import { townQuestCommand, townTalkCommand, townTradeCommand } from "./interaction.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -66,5 +67,8 @@ export function createTownCommands(sim: TownSim): Record<string, CommandHandler>
     say: townSayCommand,
     enter: townEnterInteriorCommand(sim),
     exit: townExitInteriorCommand(sim),
+    talk: townTalkCommand(sim),
+    trade: townTradeCommand(sim),
+    quest: townQuestCommand(sim),
   };
 }

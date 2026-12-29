@@ -262,6 +262,13 @@ export function defaultTownStats(counts: TownCounts): TownStatsComponent {
     furnitureBought: 0,
     homeCleanings: 0,
     homeRepairs: 0,
+    visitorTalks: 0,
+    visitorTrades: 0,
+    visitorGifts: 0,
+    visitorQuestsAccepted: 0,
+    visitorQuestsCompleted: 0,
+    visitorCoinsSpent: 0,
+    visitorCoinsEarned: 0,
   };
 }
 
@@ -319,7 +326,14 @@ export function updateTownStats(
     next.homeUpgrades !== current.homeUpgrades ||
     next.furnitureBought !== current.furnitureBought ||
     next.homeCleanings !== current.homeCleanings ||
-    next.homeRepairs !== current.homeRepairs
+    next.homeRepairs !== current.homeRepairs ||
+    next.visitorTalks !== current.visitorTalks ||
+    next.visitorTrades !== current.visitorTrades ||
+    next.visitorGifts !== current.visitorGifts ||
+    next.visitorQuestsAccepted !== current.visitorQuestsAccepted ||
+    next.visitorQuestsCompleted !== current.visitorQuestsCompleted ||
+    next.visitorCoinsSpent !== current.visitorCoinsSpent ||
+    next.visitorCoinsEarned !== current.visitorCoinsEarned
   ) {
     world.setComponent(worldEid, TownStats, next);
     return next;

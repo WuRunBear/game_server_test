@@ -67,6 +67,7 @@ import {
   ResidentRelationships,
   ResidentSkills,
   ResidentState,
+  ResidentVisitorBonds,
   TownCrops,
   TownDemography,
   TOWN_TICKS_PER_DAY,
@@ -78,11 +79,17 @@ import {
   TownStats,
   TownWeather,
   TILE_FARMLAND,
+  VISITOR_BOND_MAX_EDGES,
   VisitorIndoor,
+  VisitorInfo,
+  VisitorProfile,
+  VisitorQuests,
   WILDLIFE_SPECIES,
   auditTownMoney,
   homeTierCapacity,
+  summarizeTownInteraction,
   summarizeTownInteriors,
+  type TownInteractionSummary,
   type TownInteriorSummary,
   priceBounds,
   ageClassFor,
@@ -407,6 +414,7 @@ export interface TownEconomySummary {
   conserved: boolean;
   accounts: {
     residents: number;
+    visitors: number;
     market: number;
     workplaces: number;
     treasury: number;
@@ -500,6 +508,8 @@ export interface TownInvariantReport {
   homeOverCapacity: number;
   /** VisitorIndoor entries referencing unknown buildings or invalid positions. */
   visitorsIndoorInvalid: number;
+  /** Missing/invalid visitor profile, inventory, quests or visitor bond state (incl. non-conserved visitor wallets). */
+  invalidInteraction: number;
   /** True when every violation counter above is zero. */
   ok: boolean;
 }
@@ -546,6 +556,8 @@ export interface TownDayMetrics {
   economy: TownEconomySummary;
   /** End-of-day interiors/housing aggregate summary. */
   interiors: TownInteriorSummary;
+  /** End-of-day visitor interaction aggregate summary (profiles/quests/bonds). */
+  interaction: TownInteractionSummary;
   entityTotal: number;
   /** End-of-day serialized snapshot size (deterministic; includes observer visitor entity). */
   snapshotBytes: number;
@@ -607,6 +619,8 @@ export interface TownSimSummary {
   economy: TownEconomySummary;
   /** Final interiors/housing aggregate summary. */
   interiors: TownInteriorSummary;
+  /** Final visitor interaction aggregate summary. */
+  interaction: TownInteractionSummary;
   /** Needs stats across residents at the end of the final simulated day. */
   needs: TownNeedsStats;
   /** Emotions stats across residents at the end of the final simulated day. */
@@ -677,6 +691,7 @@ export interface TownTraceSample {
   society: TownSocietySummary;
   economy: TownEconomySummary;
   interiors: TownInteriorSummary;
+  interaction: TownInteractionSummary;
   msPerTick: number;
   residents: TownResidentSample[];
 }
@@ -1239,6 +1254,7 @@ interface InvariantCounters {
   invalidInteriors: number;
   homeOverCapacity: number;
   visitorsIndoorInvalid: number;
+  invalidInteraction: number;
 }
 
 interface Observation {
@@ -1263,6 +1279,7 @@ interface Observation {
   society: TownSocietySummary;
   economy: TownEconomySummary;
   interiors: TownInteriorSummary;
+  interaction: TownInteractionSummary;
   countsByKind: Record<string, number>;
   entityTotal: number;
   stats: TownStatsComponent;
@@ -1316,6 +1333,13 @@ function currentStats(world: World, worldEid: number): TownStatsComponent {
       furnitureBought: 0,
       homeCleanings: 0,
       homeRepairs: 0,
+      visitorTalks: 0,
+      visitorTrades: 0,
+      visitorGifts: 0,
+      visitorQuestsAccepted: 0,
+      visitorQuestsCompleted: 0,
+      visitorCoinsSpent: 0,
+      visitorCoinsEarned: 0,
     }
   );
 }
@@ -1361,7 +1385,7 @@ function emptyEconomySummary(): TownEconomySummary {
     totalMoney: 0,
     initialMoney: 0,
     conserved: true,
-    accounts: { residents: 0, market: 0, workplaces: 0, treasury: 0, external: 0 },
+    accounts: { residents: 0, visitors: 0, market: 0, workplaces: 0, treasury: 0, external: 0 },
     wallets: emptyWalletSummary(),
     prices,
     priceIndex: 1,
@@ -1451,6 +1475,7 @@ function buildEconomySummary(
     summary.conserved = audit.conserved;
     summary.accounts = {
       residents: audit.residents,
+      visitors: audit.visitors,
       market: audit.market,
       workplaces: audit.workplaces,
       treasury: audit.treasury,
@@ -1702,6 +1727,146 @@ function buildInteriorSummary(
     return emptyInteriorSummary();
   }
   return summary;
+}
+
+function buildInteractionSummary(
+  world: World,
+  invariants: InvariantCounters,
+): TownInteractionSummary {
+  const isInt = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && Number.isInteger(value);
+  for (const eid of world.query(VisitorInfo)) {
+    const profile = world.getComponent(eid, VisitorProfile);
+    if (profile === undefined) {
+      invariants.invalidInteraction += 1;
+    } else {
+      if (!isInt(profile.wallet) || profile.wallet < 0) invariants.invalidInteraction += 1;
+      if (!isInt(profile.standing) || profile.standing < 0 || profile.standing > 100) {
+        invariants.invalidInteraction += 1;
+      }
+      if (
+        !isInt(profile.totalEarned) ||
+        profile.totalEarned < 0 ||
+        !isInt(profile.totalSpent) ||
+        profile.totalSpent < 0 ||
+        !isInt(profile.talks) ||
+        profile.talks < 0 ||
+        !isInt(profile.trades) ||
+        profile.trades < 0 ||
+        !isInt(profile.gifts) ||
+        profile.gifts < 0 ||
+        !isInt(profile.questsCompleted) ||
+        profile.questsCompleted < 0
+      ) {
+        invariants.invalidInteraction += 1;
+      }
+      const inventory = profile.inventory;
+      if (
+        typeof inventory !== "object" ||
+        inventory === null ||
+        Array.isArray(inventory)
+      ) {
+        invariants.invalidInteraction += 1;
+      } else {
+        let units = 0;
+        for (const key of Object.keys(inventory)) {
+          if (!(GOOD_IDS as readonly string[]).includes(key)) {
+            invariants.invalidInteraction += 1;
+            continue;
+          }
+          const qty = (inventory as Record<string, unknown>)[key];
+          if (!isInt(qty) || qty <= 0 || qty > 9) {
+            invariants.invalidInteraction += 1;
+          } else {
+            units += qty;
+          }
+        }
+        if (units > 24) invariants.invalidInteraction += 1;
+      }
+    }
+    const quests = world.getComponent(eid, VisitorQuests);
+    if (quests === undefined) {
+      invariants.invalidInteraction += 1;
+    } else {
+      if (
+        !Array.isArray(quests.offers) ||
+        !Array.isArray(quests.active) ||
+        quests.offers.length > 3 ||
+        quests.active.length > 3 ||
+        !isInt(quests.completedCount) ||
+        quests.completedCount < 0 ||
+        !isInt(quests.offersDay) ||
+        quests.offersDay < 0
+      ) {
+        invariants.invalidInteraction += 1;
+      } else {
+        const activeIds = new Set<string>();
+        for (const quest of quests.active) {
+          if (
+            typeof quest.id !== "string" ||
+            quest.id.length === 0 ||
+            activeIds.has(quest.id) ||
+            !isInt(quest.progress) ||
+            !isInt(quest.target) ||
+            quest.target < 1 ||
+            quest.progress < 0 ||
+            quest.progress > quest.target ||
+            !Array.isArray(quest.progressIds) ||
+            !isInt(quest.rewardCoins) ||
+            quest.rewardCoins < 0 ||
+            !isInt(quest.rewardStanding) ||
+            quest.rewardStanding < 0
+          ) {
+            invariants.invalidInteraction += 1;
+          }
+          activeIds.add(quest.id);
+        }
+      }
+    }
+  }
+  for (const eid of world.query(ResidentVisitorBonds)) {
+    const bonds = world.getComponent(eid, ResidentVisitorBonds);
+    if (bonds === undefined) continue;
+    if (!Array.isArray(bonds.edges) || bonds.edges.length > VISITOR_BOND_MAX_EDGES) {
+      invariants.invalidInteraction += 1;
+      continue;
+    }
+    const seen = new Set<string>();
+    for (const edge of bonds.edges) {
+      if (
+        typeof edge.visitorKey !== "string" ||
+        edge.visitorKey.length === 0 ||
+        seen.has(edge.visitorKey) ||
+        !isInt(edge.familiarity) ||
+        edge.familiarity < 0 ||
+        edge.familiarity > 100 ||
+        !isInt(edge.trust) ||
+        edge.trust < 0 ||
+        edge.trust > 100 ||
+        !isInt(edge.affection) ||
+        edge.affection < 0 ||
+        edge.affection > 100 ||
+        !isInt(edge.gifts) ||
+        edge.gifts < 0 ||
+        !isInt(edge.talkCount) ||
+        edge.talkCount < 0 ||
+        !isInt(edge.lastTick) ||
+        edge.lastTick < 0
+      ) {
+        invariants.invalidInteraction += 1;
+      }
+      seen.add(edge.visitorKey);
+    }
+  }
+  const summary = summarizeTownInteraction(world);
+  return {
+    visitors: summary.visitors,
+    visitorWallets: summary.visitorWallets,
+    inventoryUnits: summary.inventoryUnits,
+    bonds: summary.bonds,
+    activeQuests: summary.activeQuests,
+    offers: summary.offers,
+  };
 }
 
 function checkSpatialPosition(
@@ -2265,6 +2430,7 @@ function observeWorld(
 
   const economy = buildEconomySummary(world, worldEid, map, stats, invariants);
   const interiors = buildInteriorSummary(world, map, worldEid, invariants);
+  const interaction = buildInteractionSummary(world, invariants);
 
   return {
     tick,
@@ -2309,6 +2475,7 @@ function observeWorld(
     society: societySummary,
     economy,
     interiors,
+    interaction,
     countsByKind: sortRecord(counts),
     entityTotal: world.entityCount(),
     stats,
@@ -2360,6 +2527,7 @@ function buildTownTraceSample(
     society: cloneSocietySummary(obs.society),
     economy: cloneEconomySummary(obs.economy),
     interiors: cloneInteriorSummary(obs.interiors),
+    interaction: { ...obs.interaction },
     msPerTick: roundTo(msPerTick, 3),
     residents: obs.residents.map((row) => ({
       ...row,
@@ -2569,6 +2737,7 @@ function finalizeDayMetrics(
     society: cloneSocietySummary(endObs.society),
     economy: cloneEconomySummary(endObs.economy),
     interiors: cloneInteriorSummary(endObs.interiors),
+    interaction: { ...endObs.interaction },
     entityTotal: endObs.entityTotal,
     snapshotBytes,
     events: sortRecord(acc.events),
@@ -2713,6 +2882,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     invalidInteriors: 0,
     homeOverCapacity: 0,
     visitorsIndoorInvalid: 0,
+    invalidInteraction: 0,
   };
 
   const eventCounts = emptyEventCounts();
@@ -2921,7 +3091,8 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.invalidCrops === 0 &&
         invariants.invalidInteriors === 0 &&
         invariants.homeOverCapacity === 0 &&
-        invariants.visitorsIndoorInvalid === 0,
+        invariants.visitorsIndoorInvalid === 0 &&
+        invariants.invalidInteraction === 0,
     };
     const summary: TownSimSummary = {
       gameId: "town",
@@ -2947,6 +3118,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
       society: cloneSocietySummary(finalObservation.society),
       economy: cloneEconomySummary(finalObservation.economy),
       interiors: cloneInteriorSummary(finalObservation.interiors),
+      interaction: { ...finalObservation.interaction },
       needs: observationNeedsStats(finalObservation),
       emotions: observationEmotionsStats(finalObservation),
       activityCounts: aggregateActivities,
@@ -3020,6 +3192,11 @@ export function formatDayLine(metrics: TownDayMetrics): string {
     `furn=${metrics.interiors.furniture.beds}/${metrics.interiors.furniture.tables}/${metrics.interiors.furniture.decor},` +
     `indoor=${metrics.interiors.residentsIndoor}/${metrics.interiors.visitorsIndoor},` +
     `upg=${metrics.stats.homeUpgrades},furnBought=${metrics.stats.furnitureBought},visits=${metrics.stats.interiorVisits}]` +
+    ` interaction[visitors=${metrics.interaction.visitors},wallets=${metrics.interaction.visitorWallets},` +
+    `inv=${metrics.interaction.inventoryUnits},bonds=${metrics.interaction.bonds},` +
+    `quests=${metrics.interaction.activeQuests}/${metrics.interaction.offers},` +
+    `talk=${metrics.stats.visitorTalks},trade=${metrics.stats.visitorTrades},gift=${metrics.stats.visitorGifts},` +
+    `q=${metrics.stats.visitorQuestsAccepted}/${metrics.stats.visitorQuestsCompleted}]` +
     ` entities=${metrics.entityTotal} snapshot=${metrics.snapshotBytes}B` +
     ` events[${events}] ${metrics.elapsedMs}ms ${metrics.msPerTick}ms/tick`
   );
@@ -3088,7 +3265,7 @@ export function formatSummary(summary: TownSimSummary): string {
   const eco = summary.economy;
   lines.push(
     `economy money: supply=${eco.moneySupply} total=${eco.totalMoney} initial=${eco.initialMoney} conserved=${eco.conserved}` +
-      ` accounts[residents=${eco.accounts.residents},market=${eco.accounts.market},workplaces=${eco.accounts.workplaces},treasury=${eco.accounts.treasury},external=${eco.accounts.external}]`,
+      ` accounts[residents=${eco.accounts.residents},visitors=${eco.accounts.visitors},market=${eco.accounts.market},workplaces=${eco.accounts.workplaces},treasury=${eco.accounts.treasury},external=${eco.accounts.external}]`,
   );
   lines.push(
     `economy wallets: total=${eco.wallets.total} avg=${eco.wallets.avg} median=${eco.wallets.median} min=${eco.wallets.min} max=${eco.wallets.max} zero=${eco.wallets.zero}`,
@@ -3133,6 +3310,14 @@ export function formatSummary(summary: TownSimSummary): string {
       ` clinicBeds=${intr.serviceUsage.clinicBeds}/${intr.serviceUsage.clinicBedCapacity}` +
       ` schoolDesks=${intr.serviceUsage.schoolDesks}/${intr.serviceUsage.schoolDeskCapacity}` +
       ` shopCounters=${intr.serviceUsage.shopCounters}/${intr.serviceUsage.shopCounterCapacity}`,
+  );
+  const inter = summary.interaction;
+  lines.push(
+    `interaction: visitors=${inter.visitors} visitorWallets=${inter.visitorWallets} inventoryUnits=${inter.inventoryUnits}` +
+      ` bonds=${inter.bonds} activeQuests=${inter.activeQuests} offers=${inter.offers}` +
+      ` stats[talk=${summary.stats.visitorTalks},trade=${summary.stats.visitorTrades},gift=${summary.stats.visitorGifts},` +
+      `questsAccepted=${summary.stats.visitorQuestsAccepted},questsCompleted=${summary.stats.visitorQuestsCompleted},` +
+      `coinsSpent=${summary.stats.visitorCoinsSpent},coinsEarned=${summary.stats.visitorCoinsEarned}]`,
   );
   lines.push(
     `animal generations: min=${summary.animals.generations.min} max=${summary.animals.generations.max}` +
@@ -3193,7 +3378,7 @@ export function formatSummary(summary: TownSimSummary): string {
       ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}` +
       ` invalidEconomy=${inv.invalidEconomy} invalidCrops=${inv.invalidCrops}` +
       ` invalidInteriors=${inv.invalidInteriors} homeOverCapacity=${inv.homeOverCapacity}` +
-      ` visitorsIndoorInvalid=${inv.visitorsIndoorInvalid}`,
+      ` visitorsIndoorInvalid=${inv.visitorsIndoorInvalid} invalidInteraction=${inv.invalidInteraction}`,
   );
   lines.push(
     `observer: participant=${summary.observer.participantKey}` +

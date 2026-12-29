@@ -46,6 +46,7 @@ import { offlineAgeRelationships } from "./relationships.js";
 import { offlineAgeSkills } from "./skills.js";
 import { advanceTownEconomyOffline } from "./economy.js";
 import { advanceTownInteriorsOffline } from "./interiors.js";
+import { advanceTownInteractionOffline } from "./interaction.js";
 
 export function advanceTownOffline(
   world: World,
@@ -178,6 +179,9 @@ export function advanceTownOffline(
   // Bounded offline housing: capped decay/cleaning and at most one
   // treasury-funded overcrowded-home upgrade (conserved, no wallet/stats/events).
   advanceTownInteriorsOffline(world, seed, context.fromTick, context.toTick);
+  // Bounded offline visitor interaction: visitor profiles/quests preserved,
+  // resident visitor bonds decay a small capped amount, no stats/events.
+  advanceTownInteractionOffline(world, { fromTick: context.fromTick, toTick: context.toTick });
   for (const eid of world.query(AnimalInfo)) {
     if (world.hasComponent(eid, AnimalMotion)) {
       world.removeComponent(eid, AnimalMotion);

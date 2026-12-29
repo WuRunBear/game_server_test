@@ -77,8 +77,13 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       75 furniture, invariants 0, 848 tests pass; dashboard inside-view/detail/housing panel
       (84/84 CDP checks, `town-interiors.png`), observer interiors panel + 6 charts (54/54),
       `docs/town.md` merged (`docs/town-interiors-housing.md`).
-- [ ] **2.3 Player–resident interaction** — visitor commands to talk/trade/help/gift/quest;
-      resident dialogue/needs responses; visitor inventory and money; dashboard UI.
+- [x] **2.3 Player–resident interaction (backend)** — `VisitorProfile` wallet (30 coins from
+      external, conserved with visitor wallets)/inventory/standing; `talk` deterministic
+      contextual Chinese dialogue + memory/emotion/bonds (≤8/resident); `trade` buy/sell/gift at
+      venues (conserved, reserve rules); 7-template daily `quest` board (3 offers, max 3 active,
+      progress from talk/trade/gift/enter, giver→treasury rewards); 7 visitor stats, scoped
+      events, offline bond decay; 865 tests pass; doc `docs/town-interaction.md`; dashboard
+      interaction UI (4.1) + docs merge next.
 - [ ] **2.4 Seasons, weather extremes & hazards** — four seasons, storms/drought/heat/cold,
       disease/health/clinic, security/guard incidents, crop/forage coupling.
 - [ ] **2.5 Deeper LLM integration** — runtime provider/model/resident switching, richer

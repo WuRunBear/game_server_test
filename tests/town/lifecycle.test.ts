@@ -178,8 +178,16 @@ describe("town join, visibility and visitor commands", () => {
     expect(content.activities).toContain("sheltering");
     expect(content.aiActions).toContain("go_to");
     expect(content.animalSpecies).toHaveLength(11);
-    // Commands catalog gained validated interior enter/exit (roadmap 2.2).
-    expect(Object.keys(content.commands).sort()).toEqual(["enter", "exit", "move", "say"]);
+    // Commands catalog gained interiors enter/exit (2.2) and visitor interaction (2.3).
+    expect(Object.keys(content.commands).sort()).toEqual([
+      "enter",
+      "exit",
+      "move",
+      "quest",
+      "say",
+      "talk",
+      "trade",
+    ]);
     expect(content.places.length).toBe(33 + mapPayload.pois.length);
     expect(content.counts).toEqual({ residents: 12, wildlife: 20, domestic: 12 });
 

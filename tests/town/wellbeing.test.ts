@@ -320,7 +320,7 @@ describe("town multi-day wellbeing (social/hygiene tuning regression)", () => {
     expect(minEnergyEver).toBeLessThanOrEqual(45);
     // Brief low-social moments for individuals are rare (< 5% of observations).
     expect(totalLowSocial / totalResidentObservations).toBeLessThan(0.05);
-  }, 15000);
+  }, 30000); // parallel full-suite CPU contention makes the 15s budget flaky (~8.5s alone)
 
   it("shelters adults at indoor social venues and students at the library during rain", () => {
     const game = createTownGame({
