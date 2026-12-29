@@ -312,8 +312,19 @@ drop-in `conf.d` server block for `nginx:1.27-alpine` (or host Nginx):
   `chown -R 1000:1000 /path/to/data`.
 - **Resources:** tune `deploy.resources.limits` in `docker-compose.prod.yml`.
   Memory is the main constraint for larger worlds/populations (town defaults
-  to 210 entities on a 128×128 map); CPU matters for high tick rates. SQLite
-  commits block the event loop briefly, so keep headroom if `WORLD_STORE=sqlite`.
+  to 210 entities on a 128×128 map; survival scale 8 has ~10,180 entities on
+  512×512 + 256×256 maps). Verified survival scale-8 measurements (Node 22,
+  20 tps, FileWorldStore gzip): startup ~150 ms, initial entity memory ~170 MB
+  RSS after create, ~230–240 MB RSS in a dedicated server process with 16
+  WebSocket clients and ~360–400 MB when server + 32 clients share one
+  process; raw snapshot ~1.47 MB, gzip container ~147 KB, full save ~50–60 ms
+  (serialize ~6–11 ms, rest async gzip/fsync). The default 512 MB Compose limit
+  is tight for scale 8 with 32+ clients; raise it to 1 GB (or lower
+  `SURVIVAL_WORLD_SCALE`/client count) for production scale-8 deployments.
+  CPU matters for high tick rates; steady state is ~5–9 ms/tick p50 at scale 8
+  but concurrent joins/map payload serialization and auto-save bursts can spike
+  one tick to 50–90 ms. SQLite commits block the event loop briefly, so keep
+  headroom if `WORLD_STORE=sqlite`.
 - **Log rotation:** Compose config uses the `json-file` driver with
   `max-size: 10m`, `max-file: 3`; logs are structured JSON lines
   (`ts`, `level`, `scope`, `message`, plus fields) on stdout/stderr and can be
@@ -481,6 +492,7 @@ Image defaults:
 Optional variables are listed as comments in `docker-compose.yml`:
 `TRACE_RECORD_PATH`, `TRACE_SAMPLE_EVERY`, `SURVIVAL_WORLD_SCALE`,
 `SURVIVAL_MAP_SEED`, `SURVIVAL_ISLET_SEED`, `SURVIVAL_ACTIVE_RADIUS`,
+`SURVIVAL_LOD_SECTOR`, `SURVIVAL_LOD_RADIUS`, `SURVIVAL_LOD_LINGER_TICKS`,
 `WORLDS`, `AUTH_TOKEN`, `ADMIN_TOKEN`, `ACCOUNTS_FILE`. A gitignored `.env`
 file is auto-loaded by `src/main.ts` before store construction, so
 `SNAPSHOT_COMPRESSION` and the other variables can be set there too.
@@ -827,8 +839,11 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
 
 ### World tuning
 
-- `SURVIVAL_WORLD_SCALE` (`0.5..4`), `SURVIVAL_MAP_SEED`,
-  `SURVIVAL_ISLET_SEED`, `SURVIVAL_ACTIVE_RADIUS` tune the survival world.
+- `SURVIVAL_WORLD_SCALE` (`0.5..8`), `SURVIVAL_MAP_SEED`,
+  `SURVIVAL_ISLET_SEED`, `SURVIVAL_ACTIVE_RADIUS`,
+  `SURVIVAL_LOD_SECTOR`, `SURVIVAL_LOD_RADIUS`, `SURVIVAL_LOD_LINGER_TICKS`
+  tune the survival world and wildlife sector LOD (scale 8 ≈ 10.2k entities,
+  512×512 + 256×256 maps).
 - `TICK_RATE`, `VIEW_RADIUS`, `SAVE_INTERVAL_TICKS`, `SNAPSHOT_BACKUPS`,
   `MAX_CONNECTIONS`, `MAX_BUFFERED_BYTES`, `HEARTBEAT_INTERVAL_MS` tune kernel
   runtime behavior.
@@ -836,6 +851,28 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   slow-tick warning thresholds/cooldown/top-system count.
 - `OFFLINE_CATCHUP` / `OFFLINE_MAX_HOURS` control closed-form evolution applied
   from elapsed wall-clock time after a restore (default 1 / 24 hours).
+
+### Scale verification and soak/chaos drill
+
+Before/after deployments or config changes, run the repo harness against the
+candidate build (requires the checkout, not the production image):
+
+```bash
+pnpm exec tsx scripts/soak-test.ts --scale 8 --clients 32 --seconds 10 --json
+pnpm exec tsx scripts/soak-test.ts --mode soak --entities 10000 --clients 32 \
+  --seconds 10 --churn --save-every-ms 2000 --json
+pnpm exec tsx scripts/soak-test.ts --mode chaos --scale 8 --clients 16 \
+  --seconds 6 --json
+```
+
+Measured reference results and invariants are documented in
+[`docs/design.md`](design.md#simulation-lod-large-scale-worlds-and-soakchaos-testing);
+for production, watch `pws_tick_ms`, `pws_slow_ticks_total`, `saveStatus`
+(`lastSaveDurationMs`, `failedSaves`), RSS memory and disk write latency as the
+world grows. For scale-8 worlds with many concurrent clients, consider raising
+`SLOW_TICK_MS` above 50 only for alerting noise—keep `SAVE_INTERVAL_TICKS` and
+`SNAPSHOT_BACKUPS` aligned with your RPO and disk budget (each gzip snapshot is
+~140–150 KB at ~10k survival entities).
 
 ### Graceful shutdown
 

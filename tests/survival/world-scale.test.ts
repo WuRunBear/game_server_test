@@ -193,6 +193,13 @@ describe("survival world scaling configuration", () => {
     expect(S.ISLET_AREA_SCALE).toBe(1);
     expect(S.MAP_SEED).toBe(0x15a1d0);
     expect(S.ISLET_SEED).toBe(0x15a1e7);
+    expect(S.MAX_WORLD_SCALE).toBe(8);
+    expect(S.MIN_WORLD_SCALE).toBe(0.5);
+    expect(S.ACTIVE_RADIUS).toBe(Infinity);
+    expect(S.LOD_SECTOR_SIZE).toBe(Infinity);
+    expect(S.LOD_RADIUS).toBe(64);
+    expect(S.LOD_LINGER_TICKS).toBe(40);
+    expect(S.SURVIVAL_LOD_ENABLED).toBe(false);
 
     expect(S.generateMap(S.MAP_SEED)).toEqual(S.SURVIVAL_MAP);
     expect(S.generateIsletMap(S.ISLET_SEED)).toEqual(S.ISLET_MAP);
@@ -272,7 +279,7 @@ describe("survival world scaling configuration", () => {
   });
 
   it("rejects invalid scale and seed env values at module load", async () => {
-    for (const bad of ["abc", "", " ", "-1", "0", "0.49", "4.01", "NaN", "Infinity", "1.5x"]) {
+    for (const bad of ["abc", "", " ", "-1", "0", "0.49", "8.01", "NaN", "Infinity", "1.5x"]) {
       vi.resetModules();
       vi.unstubAllEnvs();
       clearWorldEnv();
@@ -610,6 +617,72 @@ describe("survival world scaling configuration", () => {
         S.WOLF_MIN_PLAYER_DISTANCE,
       );
     }
+  });
+
+  it("supports the max scale 8 with ~10k entities and 512x512/256x256 maps", async () => {
+    const S = await loadSurvival({ SURVIVAL_WORLD_SCALE: "8" });
+    expect(S.WORLD_SCALE).toBe(8);
+    expect(S.MAP_WIDTH).toBe(512);
+    expect(S.MAP_HEIGHT).toBe(512);
+    expect(S.ISLET_WIDTH).toBe(256);
+    expect(S.ISLET_HEIGHT).toBe(256);
+    expect(S.DEFAULT_AREA_SCALE).toBe(64);
+    expect(S.ISLET_AREA_SCALE).toBe(64);
+    expect(S.RESOURCE_DEFS.tree.count).toBe(2240);
+    expect(S.RESOURCE_DEFS.stone.count).toBe(768);
+    expect(S.RESOURCE_DEFS.driftwood.count).toBe(768);
+    expect(S.RESOURCE_DEFS.berry_bush.count).toBe(960);
+    expect(S.RESOURCE_DEFS.iron_rock.count).toBe(384);
+    expect(S.RESOURCE_DEFS.herb.count).toBe(640);
+    expect(S.ISLET_RESOURCE_COUNTS).toEqual({
+      tree: 1152,
+      driftwood: 320,
+      stone: 512,
+      berry_bush: 384,
+      iron_rock: 256,
+      herb: 384,
+    });
+    expect(S.RABBIT_COUNT).toBe(640);
+    expect(S.BOAR_COUNT).toBe(384);
+    expect(S.ISLET_RABBIT_COUNT).toBe(256);
+    expect(S.ISLET_BOAR_COUNT).toBe(128);
+    expect(S.WOLF_SPAWN_COUNT).toBe(16);
+    expect(S.RABBIT_CAP_DEFAULT).toBe(1152);
+    expect(S.BOAR_CAP_DEFAULT).toBe(640);
+    expect(S.SURVIVAL_MAP.width).toBe(512);
+    expect(S.SURVIVAL_MAP.tiles).toHaveLength(512 * 512);
+    expect(S.ISLET_MAP.width).toBe(256);
+    expect(S.ISLET_MAP.tiles).toHaveLength(256 * 256);
+    expectPortalsAndTraderSafe(S);
+
+    const payload = S.buildMapPayload(S.DEFAULT_SPACE);
+    expect(payload.tiles).toHaveLength(512 * 512);
+    expect(payload.floodable.length).toBeGreaterThan(0);
+    // Fresh arrays per call (cache must not leak mutable references).
+    payload.floodable.push(-1);
+    expect(S.buildMapPayload(S.DEFAULT_SPACE).floodable).not.toContain(-1);
+
+    const [{ WorldServer }, { silentLogger }] = await Promise.all([
+      import("../../src/server/world-server.js"),
+      import("../../src/core/logger.js"),
+    ]);
+    const server = new WorldServer({
+      game: S.survivalGame,
+      worldId: "world-scale-8",
+      tickRate: 20,
+      viewRadius: 24,
+      logger: silentLogger(),
+    });
+    const world = server.world;
+    expect(world.entityCount()).toBeGreaterThanOrEqual(10000);
+    expect(world.entityCount()).toBeLessThan(11000);
+    expect(countInSpace(world, "tree", S.DEFAULT_SPACE)).toBe(S.RESOURCE_DEFS.tree.count);
+    expect(countInSpace(world, "tree", S.ISLET_SPACE)).toBe(S.ISLET_RESOURCE_COUNTS.tree);
+    expect(countInSpace(world, "rabbit", S.DEFAULT_SPACE)).toBe(S.RABBIT_COUNT);
+    expect(countInSpace(world, "boar", S.ISLET_SPACE)).toBe(S.ISLET_BOAR_COUNT);
+    for (let i = 0; i < 3; i += 1) server.step();
+    expect(server.tick).toBe(3);
+    expect(world.entityCount()).toBeGreaterThanOrEqual(10000);
   });
 
   it("supports the lower scale bound 0.5 with safe portals, trader and scaled counts", async () => {

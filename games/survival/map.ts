@@ -16,14 +16,26 @@ const DEFAULT_MAP_SEED = 0x15a1d0;
 const DEFAULT_ISLET_SEED = 0x15a1e7;
 const BASE_MAP_SIZE = 64;
 const BASE_ISLET_SIZE = 32;
+/** Minimum supported `SURVIVAL_WORLD_SCALE` (32x32 island, 16x16 islet). */
+export const MIN_WORLD_SCALE = 0.5;
+/**
+ * Maximum supported `SURVIVAL_WORLD_SCALE` (512x512 island at scale 8,
+ * 256x256 islet, ~327k map tiles and ~10k initial entities).
+ */
+export const MAX_WORLD_SCALE = 8;
 
 function resolveWorldScale(): number {
   const raw = process.env.SURVIVAL_WORLD_SCALE;
   if (raw === undefined) return 1;
   const value = Number(raw);
-  if (raw.trim() === "" || !Number.isFinite(value) || value < 0.5 || value > 4) {
+  if (
+    raw.trim() === "" ||
+    !Number.isFinite(value) ||
+    value < MIN_WORLD_SCALE ||
+    value > MAX_WORLD_SCALE
+  ) {
     throw new Error(
-      `Invalid SURVIVAL_WORLD_SCALE: ${JSON.stringify(raw)} (expected a finite number in 0.5..4)`,
+      `Invalid SURVIVAL_WORLD_SCALE: ${JSON.stringify(raw)} (expected a finite number in ${MIN_WORLD_SCALE}..${MAX_WORLD_SCALE})`,
     );
   }
   return value;
@@ -36,6 +48,42 @@ function resolveActiveRadius(): number {
   if (raw.trim() === "" || !Number.isFinite(value) || value <= 0) {
     throw new Error(
       `Invalid SURVIVAL_ACTIVE_RADIUS: ${JSON.stringify(raw)} (expected a finite number > 0)`,
+    );
+  }
+  return value;
+}
+
+function resolveLodSectorSize(): number {
+  const raw = process.env.SURVIVAL_LOD_SECTOR;
+  if (raw === undefined) return Infinity;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(
+      `Invalid SURVIVAL_LOD_SECTOR: ${JSON.stringify(raw)} (expected a finite number > 0)`,
+    );
+  }
+  return value;
+}
+
+function resolveLodRadius(activeRadius: number): number {
+  const raw = process.env.SURVIVAL_LOD_RADIUS;
+  if (raw === undefined) return Number.isFinite(activeRadius) ? activeRadius : 64;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(
+      `Invalid SURVIVAL_LOD_RADIUS: ${JSON.stringify(raw)} (expected a finite number > 0)`,
+    );
+  }
+  return value;
+}
+
+function resolveLodLingerTicks(): number {
+  const raw = process.env.SURVIVAL_LOD_LINGER_TICKS;
+  if (raw === undefined) return 40;
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isInteger(value) || value < 0) {
+    throw new Error(
+      `Invalid SURVIVAL_LOD_LINGER_TICKS: ${JSON.stringify(raw)} (expected a non-negative integer)`,
     );
   }
   return value;
@@ -62,6 +110,19 @@ export const WORLD_SCALE = resolveWorldScale();
  * the same space within this Euclidean distance.
  */
 export const ACTIVE_RADIUS = resolveActiveRadius();
+
+/**
+ * Sector edge length for the `ActivityGrid`-based wildlife LOD from
+ * `SURVIVAL_LOD_SECTOR` (default Infinity = sector LOD disabled, legacy
+ * behavior). When finite, wildlife activity is derived from per-space
+ * `ActivityGrid` sectors marked by living players within `LOD_RADIUS` with
+ * `LOD_LINGER_TICKS` hysteresis instead of the exact active-radius check.
+ */
+export const LOD_SECTOR_SIZE = resolveLodSectorSize();
+/** Active radius for sector LOD from `SURVIVAL_LOD_RADIUS` (default: ACTIVE_RADIUS when finite, else 64). */
+export const LOD_RADIUS = resolveLodRadius(ACTIVE_RADIUS);
+/** Hysteresis ticks for sector LOD from `SURVIVAL_LOD_LINGER_TICKS` (default 40). */
+export const LOD_LINGER_TICKS = resolveLodLingerTicks();
 
 export const MAP_WIDTH = Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
 export const MAP_HEIGHT = MAP_WIDTH;
@@ -339,9 +400,33 @@ export function spaceSeed(space: string): number {
   return space === ISLET_SPACE ? ISLET_SEED : MAP_SEED;
 }
 
+interface CachedMapPayloadData {
+  readonly tiles: readonly TileType[];
+  readonly floodable: readonly number[];
+}
+
+const mapPayloadCache = new WeakMap<IslandMap, CachedMapPayloadData>();
+
+function mapPayloadData(map: IslandMap): CachedMapPayloadData {
+  const cached = mapPayloadCache.get(map);
+  if (cached !== undefined) return cached;
+  const floodable: number[] = [];
+  for (let ty = 0; ty < map.height; ty += 1) {
+    for (let tx = 0; tx < map.width; tx += 1) {
+      const tile = tileAt(map, tx, ty);
+      if (isTideFloodableTile(tx, ty, tile)) floodable.push(ty * map.width + tx);
+    }
+  }
+  const data: CachedMapPayloadData = { tiles: map.tiles, floodable };
+  mapPayloadCache.set(map, data);
+  return data;
+}
+
 /**
  * Build a fresh JSON-ready map event payload. Accepts either a map (with
- * optional space) or a space name; defaults to the default island.
+ * optional space) or a space name; defaults to the default island. The
+ * underlying tiles/floodable lists are cached per immutable map object and
+ * copied into the returned payload so callers still get fresh arrays.
  */
 export function buildMapPayload(
   mapOrSpace?: IslandMap | string,
@@ -362,21 +447,15 @@ export function buildMapPayload(
       resolvedSpace = DEFAULT_SPACE;
     }
   }
-  const floodable: number[] = [];
-  for (let ty = 0; ty < map.height; ty += 1) {
-    for (let tx = 0; tx < map.width; tx += 1) {
-      const tile = tileAt(map, tx, ty);
-      if (isTideFloodableTile(tx, ty, tile)) floodable.push(ty * map.width + tx);
-    }
-  }
+  const data = mapPayloadData(map);
   return {
     space: resolvedSpace,
     name: SPACE_NAMES[resolvedSpace] ?? resolvedSpace,
     width: map.width,
     height: map.height,
-    tiles: [...map.tiles],
+    tiles: [...data.tiles],
     biomes: { ...BIOMES },
-    floodable,
+    floodable: [...data.floodable],
   };
 }
 
@@ -741,10 +820,16 @@ export function findSpawnTile(
   return { tx: bestTx, ty: bestTy };
 }
 
+const spawnCenterCache = new WeakMap<IslandMap, Vec2>();
+
 /** Center of the island spawn tile in continuous tile coordinates. */
 export function spawnCenter(map: IslandMap = SURVIVAL_MAP): Vec2 {
+  const cached = spawnCenterCache.get(map);
+  if (cached !== undefined) return { x: cached.x, y: cached.y };
   const tile = findSpawnTile(map);
-  return { x: tile.tx + 0.5, y: tile.ty + 0.5 };
+  const center = { x: tile.tx + 0.5, y: tile.ty + 0.5 };
+  spawnCenterCache.set(map, center);
+  return { x: center.x, y: center.y };
 }
 
 /**
@@ -838,6 +923,55 @@ export interface SafeTileOptions {
   maxDistance?: number;
 }
 
+type AvoidPoint = { x: number; y: number; minDistance: number };
+
+/**
+ * Build a uniform-grid checker for `avoid` points so large avoid lists (up to
+ * ~10k entities during large-world spawn placement) stay O(1) per candidate.
+ * Small lists use the simple loop (same `Math.hypot < minDistance` semantics).
+ */
+function buildAvoidChecker(avoid: readonly AvoidPoint[] | undefined): ((x: number, y: number) => boolean) | null {
+  if (avoid === undefined || avoid.length === 0) return null;
+  if (avoid.length <= 8) {
+    return (x: number, y: number): boolean => {
+      for (const point of avoid) {
+        if (Math.hypot(x - point.x, y - point.y) < point.minDistance) return true;
+      }
+      return false;
+    };
+  }
+  let maxMinDistance = 0;
+  for (const point of avoid) {
+    if (point.minDistance > maxMinDistance) maxMinDistance = point.minDistance;
+  }
+  if (!(maxMinDistance > 0)) return () => false;
+  const cellSize = maxMinDistance;
+  const cells = new Map<string, AvoidPoint[]>();
+  for (const point of avoid) {
+    const key = `${Math.floor(point.x / cellSize)},${Math.floor(point.y / cellSize)}`;
+    let cell = cells.get(key);
+    if (cell === undefined) {
+      cell = [];
+      cells.set(key, cell);
+    }
+    cell.push(point);
+  }
+  return (x: number, y: number): boolean => {
+    const cx = Math.floor(x / cellSize);
+    const cy = Math.floor(y / cellSize);
+    for (let gx = cx - 1; gx <= cx + 1; gx += 1) {
+      for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+        const cell = cells.get(`${gx},${gy}`);
+        if (cell === undefined) continue;
+        for (const point of cell) {
+          if (Math.hypot(x - point.x, y - point.y) < point.minDistance) return true;
+        }
+      }
+    }
+    return false;
+  };
+}
+
 /**
  * Deterministic nearest walkable, non-floodable tile center to (nearX, nearY)
  * where a player-sized circle is safe from tide flooding. Tie-breaks row-major.
@@ -850,31 +984,42 @@ export function findSafeTileCenter(
 ): Vec2 {
   let best: Vec2 | null = null;
   let bestDistance = Infinity;
-  for (let ty = 0; ty < map.height; ty += 1) {
-    for (let tx = 0; tx < map.width; tx += 1) {
-      const tile = tileAt(map, tx, ty);
-      if (!isTileWalkable(map, tx, ty)) continue;
+  const maxDistance = options.maxDistance;
+  if (maxDistance !== undefined && maxDistance < 0) {
+    throw new Error("findSafeTileCenter: no safe tile found");
+  }
+  // Candidate centers outside maxDistance can never win; bounding the scan
+  // preserves row-major tie-breaking because the visit order is unchanged.
+  let minTx = 0;
+  let maxTx = map.width - 1;
+  let minTy = 0;
+  let maxTy = map.height - 1;
+  if (maxDistance !== undefined) {
+    minTx = Math.max(0, Math.floor(nearX - maxDistance - 2));
+    maxTx = Math.min(map.width - 1, Math.ceil(nearX + maxDistance + 2));
+    minTy = Math.max(0, Math.floor(nearY - maxDistance - 2));
+    maxTy = Math.min(map.height - 1, Math.ceil(nearY + maxDistance + 2));
+  }
+  const excludeTiles = options.excludeTiles;
+  const avoidBlocked = buildAvoidChecker(options.avoid);
+  for (let ty = minTy; ty <= maxTy; ty += 1) {
+    const rowOffset = ty * map.width;
+    for (let tx = minTx; tx <= maxTx; tx += 1) {
+      const tile = map.tiles[rowOffset + tx] as TileType;
+      if (tile === TILE_WATER) continue;
       if (isTideFloodableTile(tx, ty, tile)) continue;
-      if (options.excludeTiles?.has(tileKey(tx, ty))) continue;
+      if (excludeTiles?.has(tileKey(tx, ty))) continue;
       const x = tx + 0.5;
       const y = ty + 0.5;
+      const dx = x - nearX;
+      const dy = y - nearY;
+      const d = dx * dx + dy * dy;
+      if (!(d < bestDistance)) continue;
+      if (maxDistance !== undefined && Math.sqrt(d) > maxDistance) continue;
       if (!isPositionSafeFromTide(map, x, y, PLAYER_RADIUS)) continue;
-      if (options.avoid) {
-        let blocked = false;
-        for (const point of options.avoid) {
-          if (Math.hypot(x - point.x, y - point.y) < point.minDistance) {
-            blocked = true;
-            break;
-          }
-        }
-        if (blocked) continue;
-      }
-      const d = (x - nearX) * (x - nearX) + (y - nearY) * (y - nearY);
-      if (options.maxDistance !== undefined && Math.sqrt(d) > options.maxDistance) continue;
-      if (d < bestDistance) {
-        bestDistance = d;
-        best = { x, y };
-      }
+      if (avoidBlocked !== null && avoidBlocked(x, y)) continue;
+      bestDistance = d;
+      best = { x, y };
     }
   }
   if (!best) throw new Error("findSafeTileCenter: no safe tile found");
@@ -890,12 +1035,18 @@ export interface PortalPlacement {
   targetY: number;
 }
 
+let portalSpawnCache: readonly PortalPlacement[] | null = null;
+
 /**
  * Deterministic portal placements for a fresh world: one portal in each space,
  * with landing targets walkable and non-floodable at least PORTAL_SAFE_DISTANCE
- * from the destination portal.
+ * from the destination portal. The placements are pure per module config and
+ * memoized so large maps do not rescan them at module load and world creation.
  */
 export function getPortalSpawns(): PortalPlacement[] {
+  if (portalSpawnCache !== null) {
+    return portalSpawnCache.map((placement) => ({ ...placement }));
+  }
   const linear = WORLD_SCALE;
   const defaultSpawn = playerSpawnPosition(SURVIVAL_MAP, 0);
   const isletSpawn = findIsletSpawnPoint();
@@ -935,7 +1086,7 @@ export function getPortalSpawns(): PortalPlacement[] {
       }],
     },
   );
-  return [
+  const placements: PortalPlacement[] = [
     {
       sourceSpace: DEFAULT_SPACE,
       sourceX: defaultPortal.x,
@@ -953,6 +1104,8 @@ export function getPortalSpawns(): PortalPlacement[] {
       targetY: defaultLanding.y,
     },
   ];
+  portalSpawnCache = placements;
+  return placements.map((placement) => ({ ...placement }));
 }
 
 /**

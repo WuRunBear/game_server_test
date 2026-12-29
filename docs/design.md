@@ -746,6 +746,198 @@ strings).
   logs/responses never contain them (audit records a 16-hex `transferDigest`
   fingerprint; `AuditLog` also defensively redacts keys containing `ticket`).
 
+## Simulation LOD, large-scale worlds and soak/chaos testing
+
+### Kernel LOD primitive: `ActivityGrid` (`src/core/lod.ts`)
+
+The kernel provides a game-agnostic, deterministic sector activity model; it
+knows nothing about wildlife, players or any specific game:
+
+- `new ActivityGrid({ sectorSize, activeRadius?, lingerTicks?, bounds?, onEmptyFocus? })`
+  partitions a bounded 2D world (`bounds: { width, height, originX?, originY? }`)
+  or an unbounded plane into square sectors of `sectorSize`.
+- `update(tick, foci)` takes focus points `{ x, y, radius? }` (per-focus radius
+  overrides `activeRadius`; default 0 marks only the containing half-open
+  sector). Every sector intersecting a focus circle is marked active through
+  `tick + lingerTicks` inclusive. `lingerTicks` is hysteresis: a sector stays
+  active for that many extra ticks after the last covering focus leaves, so
+  entities near sector borders do not thrash between awake and dormant.
+  Expired sectors are pruned each update; updates cost O(active sectors +
+  sectors covered by foci) and are deterministic.
+- `isActive(x, y)` / `isSectorActive(sx, sy)` query the current activity;
+  out-of-bounds/out-of-grid points and non-integer sectors are inactive.
+  `activeSectors` returns deterministic `(sx, sy)` sorted by `sy` then `sx`;
+  `forEachActiveSector` iterates the same order.
+- Empty focus list: `onEmptyFocus: "dormant"` (default) lets active sectors
+  expire after `lingerTicks`; `onEmptyFocus: "all-active"` marks every bounded
+  sector active (requires bounds)—useful as a fallback when a game wants full
+  simulation without observers.
+- Diagnostics: `getStats()` returns bounded scalar counters (`tick`, `updates`,
+  `activeSectorCount`, `lastFocusCount`, `markedSectorsLastUpdate`,
+  `totalActiveSectorTicks`); `snapshot()` adds config/bounds/`activeSectors`;
+  `reset()` clears state (tests/diagnostics). No focus or sector list is
+  persisted by the kernel; games derive activity transiently each tick.
+- Unit tests: `tests/lod.test.ts` covers bounds/negative coordinates, circle
+  vs AABB sector coverage, multiple foci, linger refresh/expiry, empty-focus
+  modes, determinism/snapshots and a 512×512 / 4,096-sector update workload.
+- **Limitations:** activation is sector-granular (a point in an active sector
+  may be slightly farther than the exact focus radius, at most about a sector
+  diagonal), `update()` is expected once per simulation tick with monotonic
+  ticks, and the grid is planned transiently (WeakMap/closure owned by game
+  systems). A game opting into LOD owns focus selection and which systems honor
+  `isActive`; entities should remain persisted/replicated even while dormant.
+
+### Survival integration and large-world scale
+
+`games/survival/` uses `ActivityGrid` for wildlife AI when
+`SURVIVAL_LOD_SECTOR` is set (see `docs/survival-validation.md` for env rules,
+precedence and measured survival timings): per-space transient grids are keyed
+by `World` in a `WeakMap`, updated once per `enemiesSystem` tick from living
+players, and dormant wildlife keep position/health/brain untouched while
+staying persisted/visible/traced. Snapshots contain no activity flags; restore
+re-derives from current player positions and offline `advanceOffline` is
+unaffected. `SURVIVAL_WORLD_SCALE` now supports `0.5..8`; scale 8 yields a
+512×512 main island + 256×256 islet (~327k map tiles) and ~10,180 initial
+entities (resources, boars, rabbits, portals, trader; wolves spawn at night).
+Survival creates 10,180 entities in ~150 ms at scale 8; raw snapshot ~1.47 MB,
+gzip container ~147 KB, serialize ~6–11 ms, full FileWorldStore save ~50–60 ms
+(including fsync/rotation). `buildMapPayload` returns fresh arrays backed by
+per-map cached tile/floodable data; the scale-8 default map event is ~617 KB
+JSON (~163 KB islet), which is the principal join-storm serialization cost.
+
+Kernel-side scale optimizations (behavior-preserving): `World.findByKind` /
+`query` return ascending id arrays with a linear already-sorted check instead
+of always sorting (delete/re-add order changes still fall back to sorting);
+`WorldServer` reuses its per-entity replication version map across ticks
+(pruning destroyed ids and only scanning when the map size differs from the
+world count) instead of allocating a new 10k-entry map every tick; the
+survival spawn placement avoid-list uses a uniform grid, `findSafeTileCenter`
+bounds its scan by `maxDistance`, and `spawnCenter`/portal placements are
+memoized. Existing snapshot/wire bytes and deterministic outputs are unchanged;
+`tests/world-server.test.ts` canonical-change/in-place mutation and
+sync-exception tests still pass.
+
+### Benchmark/soak/chaos harness (`scripts/soak-test.ts`)
+
+One dependency-free script (uses existing `ws`/Node built-ins) covers three
+modes; all print a JSON summary with `--json` and exit non-zero on invariant
+failure:
+
+```bash
+# In-process real WorldHost + WsGateway/WorldGateway benchmark (default ~10k synthetic props)
+pnpm exec tsx scripts/soak-test.ts --entities 10000 --clients 32 --seconds 10 --json
+# Real survival scale 8 (~10.2k entities)
+pnpm exec tsx scripts/soak-test.ts --scale 8 --clients 32 --seconds 10 --json
+# Survival scale/LOD comparisons
+pnpm exec tsx scripts/soak-test.ts --scale 8 --clients 8 --seconds 5 --json
+pnpm exec tsx scripts/soak-test.ts --scale 8 --active-radius 24 --clients 8 --seconds 5 --json
+SURVIVAL_LOD_SECTOR=16 SURVIVAL_LOD_RADIUS=24 SURVIVAL_LOD_LINGER_TICKS=40 \
+  pnpm exec tsx scripts/soak-test.ts --scale 8 --clients 8 --seconds 5 --json
+# Soak: churn + bursts + periodic coalesced saves
+pnpm exec tsx scripts/soak-test.ts --mode soak --entities 10000 --clients 32 --seconds 10 \
+  --churn --save-every-ms 2000 --burst-every-ms 1000 --burst-size 4 --json
+# Multi-world soak (WorldManager + WorldGateway)
+pnpm exec tsx scripts/soak-test.ts --mode soak --entities 5000 --worlds 2 --clients 16 \
+  --seconds 5 --churn --save-every-ms 2000 --json
+# Chaos/recovery: child server process SIGKILL/SIGTERM restarts + corrupt primary + backup restore
+pnpm exec tsx scripts/soak-test.ts --mode chaos --scale 8 --clients 16 --seconds 6 --json
+```
+
+Options include `--entities`/`--scale`, `--game`, `--worlds`, `--clients`,
+`--seconds`, `--command-hz`, `--burst-every-ms`, `--burst-size`, `--churn` /
+`--no-churn`, `--save-every-ms`, `--save-interval-ticks`,
+`--max-buffered-bytes`, `--no-snapshot`, `--keep-data`, and survival LOD flags
+`--active-radius`, `--lod-sector`, `--lod-radius`, `--lod-linger`. The script
+measures per-tick ms via `WorldServer.getMetrics()`/after-step hooks (child
+mode streams per-tick samples over IPC), p50/p95/p99/max, slow ticks, RSS trend
+(in-process `process.memoryUsage()`; child via IPC RSS samples), snapshot raw
+and gzip-container bytes/serialize/gzip/saveNow timings/file size, AOI/repl
+traffic (`stateMessages`, `stateUpserts/Removes`, bytes in/out and state bytes
+per second), command results/errors, rejections, reconnect/churn/close codes,
+and periodic save failure counts. Synthetic game mode defines 10,000 static
+props in a grid plus moving player entities; survival mode uses the real game.
+
+Chaos mode spawns a real child server process (`node --import tsx
+scripts/soak-test.ts --child-server ...` with fixed loopback ports and file
+store backups=2), drives clients with churn/movement and auto-saves, forces an
+explicit save, then: (1) `SIGKILL`s and restarts from the snapshot, checking
+tick/entity count/participant entity-id bindings restore; (2) runs a graceful
+`SIGTERM` cycle and verifies exit 0 + final snapshot + recovery; (3) overwrites
+the primary snapshot with garbage, verifies startup fails fast (non-zero exit)
+and the primary bytes are untouched, promotes backup 1 via
+`scripts/restore-backup.ts` (`restoreBackup({apply:true})`), restarts and
+verifies tick/entities; a small multi-world chaos smoke also passes with
+`--worlds 2` (all worlds restored; corrupt primary restored from backup).
+Tests: `tests/lod.test.ts`, `tests/survival/lod.test.ts`,
+`tests/survival/world-scale.test.ts` (scale 8), `tests/scale-benchmark.test.ts`
+(10k in-memory tick/AOI/snapshot with generous budgets),
+`tests/chaos-recovery.test.ts` (real WS clients + restart + corrupt primary +
+backup restore), plus existing `tests/stability.test.ts` crash/fuzz/soak.
+
+#### Measured results (Node 22, local loopback, 20 tps, run alongside normal dev load)
+
+10k benchmark (10 s, 32 clients, 2 Hz move commands, explicit final save):
+
+| Run | Entities | Ticks | p50/p95/p99/max ms | slow ticks | RSS start→end (peak) | Snapshot raw / gzip | state traffic | errors |
+|---|---|---|---|---|---|---|---|---|
+| synthetic 10k | 10,000→10,032 | 203 | 4.43 / 5.02 / 7.70 / 27.30 | 0 | 125→230 MB (230) | 1,510,147 / 70,533 B | 2.71 MB/s (32 c) | 0 cmd/proto/server |
+| survival scale 8 | 10,180→10,212 | 211 | 9.41 / 11.84 / 16.90 / 89.16 | 1 | 170→363 MB (398) | 1,487,831 / 148,509 B | 13.36 MB/s (32 c) | 0 cmd/proto/server |
+
+The survival join tick (32 clients joining at once, each full state including
+~617 KB map event) exceeded the 50 ms budget at 89 ms once; steady state stayed
+well under budget. Snapshot `maxSaveNow` was 56.0 ms synthetic / 58.3 ms
+survival (serialize 10.4–10.9 ms + async gzip + fsync/rotation; save is
+single-flight and coalesced).
+
+10k soak (`--mode soak --entities 10000 --clients 32 --seconds 10 --churn
+--save-every-ms 2000 --burst-every-ms 1000 --burst-size 4 --json`): 202 ticks,
+p50/p95/p99/max 4.12/5.27/7.32/28.21 ms, 0 slow ticks; 5 saves (4 periodic + 1
+final, 0 failed); 25 churn drops, 24 reconnects, 32/32 clients welcomed; 1,910
+commands (1,735 results ok, 0 errors); 27.1 MB received (2.7 MB/s); RSS
+122→229 MB; snapshot raw 1,510,145 B / gzip 70,529 B; 0 protocol/server errors.
+
+Multi-world soak (`--entities 5000 --worlds 2 --clients 16 --seconds 5 --churn
+--save-every-ms 2000`): worlds `soak-0`/`soak-1` each 5,000→5,008 entities,
+102 ticks each, total 204 tick samples p50/p95/p99/max 1.51/2.24/5.76/19.80 ms,
+12 reconnects/12 churn drops, 6 saves (0 failed), 2.36 MB in, RSS 124→168 MB,
+0 errors.
+
+Chaos survival scale 8 (`--mode chaos --scale 8 --clients 16 --seconds 6
+--json`): 108 tick samples p50/p95/p99/max 7.09/25.63/59.66/72.72 ms (3 samples
+>50 ms, tied to auto-save every 20 ticks and restart join storms), RSS child
+216→238 MB, 6 observed saves (last duration 58.7 ms), primary max 147,809 B.
+Recovery: SIGKILL saved tick 61 / 10,196 entities (SHA-256 digest
+`c3bbaed8…a7cfd3`), restored tick 64 / 10,196 entities, 16/16 participants
+reconnected with matching entity ids; graceful SIGTERM exit 0, pre-stop tick
+96 / 10,196 entities, snapshot tick 96 restored at tick 100 / 10,196 entities,
+16/16 matches; corrupt primary startup exited 1 with primary bytes unchanged,
+backup tick 100 / 10,196 entities restored via `restoreBackup` and loaded at
+tick 100 / 10,196 entities. 42 reconnects, 10 churn drops, 492 commands (476
+results ok, 0 failed), 46.3 MB received, 0 protocol/server errors (26 expected
+connection errors while the child was killed/restarting). All invariants
+passed.
+
+#### Limitations / recommendations
+
+- Sector LOD is coarse by design and currently wildlife-only in survival;
+  daily ecology, crops, fire, resources and offline evolution remain global to
+  preserve deterministic/closed-loop behavior. A future town/ecology LOD pass
+  can reuse `ActivityGrid` but should define explicit persistence/offline rules.
+- Full snapshots still serialize/validate/compress on the event loop during a
+  save (synchronous build ~6–11 ms at 10k, validation/gzip can add tens of ms
+  in a burst); single-flight/coalesced saves prevent overlap, but large worlds
+  should budget for occasional slow ticks around auto-save or prefer larger
+  `SAVE_INTERVAL_TICKS`. Shared map/content join events are serialized per
+  session; a batched or pre-serialized event path would reduce join-storm
+  spikes at high concurrency.
+- The harness covers multi-world (same process and child process) but not
+  multi-process shards; sharding/transfer is covered by `tests/sharding.test.ts`
+  / `tests/transfer.test.ts`. SQLite `node:sqlite` still prints an
+  ExperimentalWarning on import (file benchmark path avoids importing it).
+- Suggested package scripts (not added here to avoid touching `package.json`):
+  `"soak:test": "tsx scripts/soak-test.ts"`, `"bench:scale": "tsx
+  scripts/soak-test.ts --mode benchmark"`.
+
 ## Protocol manifest and SDK generation
 
 - `src/protocol/manifest.ts` is the machine-readable summary of protocol

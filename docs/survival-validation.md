@@ -68,8 +68,11 @@ them requires a fresh process/module instance, and snapshots are not portable
 across different world configurations):
 
 - `SURVIVAL_WORLD_SCALE`: optional uniform linear scale factor, finite number in
-  `0.5..4` inclusive (default `1`). Invalid values (non-numeric, empty, NaN,
-  Infinity, out of range) throw `Invalid SURVIVAL_WORLD_SCALE: ...`.
+  `0.5..8` inclusive (default `1`; `MIN_WORLD_SCALE = 0.5`,
+  `MAX_WORLD_SCALE = 8`). Scale 8 produces a 512×512 main island and 256×256
+  islet (327,680 map tiles) with 10,180 initial entities. Invalid values
+  (non-numeric, empty, NaN, Infinity, out of range) throw
+  `Invalid SURVIVAL_WORLD_SCALE: ...`.
 - `SURVIVAL_MAP_SEED`: optional non-negative safe integer seed for the default
   island map and all default-space planner/spawn seeds (default `0x15a1d0` =
   `1417680`). Invalid values throw `Invalid SURVIVAL_MAP_SEED: ...`.
@@ -81,11 +84,22 @@ across different world configurations):
   `Infinity`). Invalid values (non-numeric, empty, NaN, Infinity, zero or
   negative) throw `Invalid SURVIVAL_ACTIVE_RADIUS: ...`. See active-radius LOD
   below.
+- `SURVIVAL_LOD_SECTOR`: optional sector edge length, positive finite number
+  (default unset = sector LOD disabled / `Infinity`). When set, wildlife
+  activity uses per-space kernel `ActivityGrid` sectors (see sector LOD below).
+  Invalid values throw `Invalid SURVIVAL_LOD_SECTOR: ...`.
+- `SURVIVAL_LOD_RADIUS`: optional active radius for sector LOD, positive finite
+  number (default `SURVIVAL_ACTIVE_RADIUS` when finite, otherwise `64`).
+  Invalid values throw `Invalid SURVIVAL_LOD_RADIUS: ...`.
+- `SURVIVAL_LOD_LINGER_TICKS`: optional non-negative integer hysteresis ticks
+  for sector LOD (default `40`). Invalid values throw
+  `Invalid SURVIVAL_LOD_LINGER_TICKS: ...`.
 
 Resolved exports from `map.ts` (re-exported from the game index):
-`WORLD_SCALE`, `ACTIVE_RADIUS`, `MAP_WIDTH`, `MAP_HEIGHT`, `MAP_SEED`,
-`ISLET_WIDTH`, `ISLET_HEIGHT`, `ISLET_SEED`, `DEFAULT_AREA_SCALE`,
-`ISLET_AREA_SCALE`.
+`WORLD_SCALE`, `ACTIVE_RADIUS`, `LOD_SECTOR_SIZE`, `LOD_RADIUS`,
+`LOD_LINGER_TICKS`, `SURVIVAL_LOD_ENABLED`, `MIN_WORLD_SCALE`,
+`MAX_WORLD_SCALE`, `MAP_WIDTH`, `MAP_HEIGHT`, `MAP_SEED`, `ISLET_WIDTH`,
+`ISLET_HEIGHT`, `ISLET_SEED`, `DEFAULT_AREA_SCALE`, `ISLET_AREA_SCALE`.
 
 Scale formulas:
 
@@ -120,7 +134,7 @@ Scale formulas:
     area factor; `0` stays `0`. Helpers `rabbitMinPerDay`, `boarMinPerDay`,
     `rabbitCap`, `boarCap` and `birthsForSeason` use the scaled constants.
 - Wolves: `WOLF_SPAWN_COUNT = max(2, round(2 * WORLD_SCALE))` (2 at scale 1,
-  4 at scale 2, 6 at scale 3, 8 at scale 4).
+  4 at scale 2, 6 at scale 3, 8 at scale 4, 12 at scale 6, 16 at scale 8).
 - Distance thresholds scale linearly with
   `max(base, round(base * WORLD_SCALE))`:
   `BOAR_MIN_DISTANCE_FROM_SPAWN` (12, exported from `content.ts`),
@@ -197,6 +211,101 @@ scans per creature, snapshot wall colliders per system pass, memoize the pure
 tide lookup and avoid per-sample hash/trig work in collision checks, and use a
 local spatial grid for spawn-planner entity-distance checks while preserving
 row-major candidate order and RNG draws.
+
+### Sector LOD (`SURVIVAL_LOD_SECTOR`) using kernel `ActivityGrid`
+
+`SURVIVAL_LOD_SECTOR` enables a second, sector-grid wildlife LOD built on the
+game-agnostic `src/core/lod.ts` `ActivityGrid`:
+
+- Each space (`default`, `islet`, plus any legacy/custom space) gets a
+  transient `ActivityGrid` bounded to that map's dimensions with
+  `sectorSize = SURVIVAL_LOD_SECTOR`, `activeRadius = LOD_RADIUS` (default:
+  `SURVIVAL_ACTIVE_RADIUS` when finite, else `64`), `lingerTicks =
+  SURVIVAL_LOD_LINGER_TICKS` (default `40`), `onEmptyFocus: "dormant"`.
+  Living players (ignoring `Dead`, `Health.current <= 0` and transform-less
+  entities) are the only focus points, one per space.
+- Every `enemiesSystem` tick updates all grids from current player positions
+  and skips a wildlife creature before brain sanitization/targeting/movement
+  when its sector is inactive. Every sector intersecting a player circle of
+  radius `LOD_RADIUS` is active, and stays active through
+  `tick + lingerTicks` inclusive after the last covering focus (hysteresis for
+  creatures near sector borders). Sectors are coarse: a creature in an active
+  sector can be up to about one sector diagonal beyond the exact radius of a
+  player and still be simulated, while dormant creatures keep their position,
+  health and `EnemyBrain` untouched.
+- **Precedence:** when `SURVIVAL_LOD_SECTOR` is finite, sector LOD is used
+  instead of the exact `SURVIVAL_ACTIVE_RADIUS` distance check (it still
+  respects `LOD_RADIUS` and linger); when only `SURVIVAL_ACTIVE_RADIUS` is
+  finite, the exact active-radius behavior above is unchanged; when neither is
+  set, every creature runs every tick as before.
+- **Persistence/replication/offline:** activity state is a transient `WeakMap`
+  keyed by the `World` (`games/survival/lod.ts`), never a component or
+  snapshot field. Dormant creatures remain persisted, replicated, visible and
+  included in traces. After snapshot restore a fresh `World` re-derives grids
+  from current player positions on the first tick; offline evolution
+  (`advanceOffline`) never calls systems and is unchanged. Same inputs and
+  ticks produce identical decisions, and `getSurvivalLodStats(world)` exposes
+  per-space counters (`activeSectorCount`, `markedSectorsLastUpdate`,
+  `totalActiveSectorTicks`, grid tick/config) for diagnostics.
+- **What is not sector-gated:** population-level daily ecology (vegetation,
+  grazing, migration, disease), resource respawn, crop growth, campfires and
+  spawn planning stay global/deterministic so closed-loop ecology and offline
+  parity are unchanged. Freezing whole sectors of those systems would change
+  daily ecology semantics; the kernel `ActivityGrid` is generic enough for a
+  future town/ecology LOD integration with careful persistence rules.
+- **Write-path hot spots fixed for large scales:** `createTrader` placement now
+  uses a uniform-grid avoid checker for large avoid lists and
+  `findSafeTileCenter` bounds its scan when `maxDistance` is set (identical
+  row-major tie-breaking); portal placements and `spawnCenter` are memoized;
+  `buildMapPayload` caches per-map tiles/floodable lists but returns fresh
+  copies (scale-8 payload: 617,344 bytes default map, 163,365 bytes islet);
+  kernel `World.findByKind`/`query` avoid sorting already-ascending id sets,
+  `WorldServer` reuses its per-entity version map across ticks instead of
+  rebuilding a 10k-entry map every tick, and `computeEntitySnapshots` iterates
+  the world's cached ascending id reference. World snapshot/save behavior and
+  bytes are unchanged.
+
+#### Measured scale/LOD timings
+
+All runs below used `scripts/soak-test.ts` on Node 22.19, 20 tps, 8 concurrent
+WebSocket clients issuing `move` at 2 Hz, 5 s load, one final explicit gzip
+snapshot save (`--scale <n> --clients 8 --seconds 5 --json`; p50/p95/max are
+per-tick ms from `WorldServer.getMetrics()` via the after-step hook):
+
+| Config | Entities (start→end) | p50 | p95 | max | slowTicks | snapshot raw → gzip container | max saveNow |
+|---|---|---|---|---|---|---|---|
+| scale 1 baseline | 163→171 | 0.93 | 1.73 | 6.23 | 0 | 28.8 KB → 4.5 KB | 13.9 ms |
+| scale 2 baseline | 640→648 | 1.17 | 2.30 | 8.51 | 0 | 96.3 KB → 11.5 KB | 16.2 ms |
+| scale 4 baseline | 2548→2556 | 1.82 | 2.89 | 18.11 | 0 | 370.5 KB → 38.7 KB | 19.3 ms |
+| scale 6 baseline | 5728→5736 | 3.23 | 4.85 | 31.84 | 0 | 829.9 KB → 83.7 KB | 37.2 ms |
+| scale 8 baseline | 10180→10188 | 5.02 | 8.00 | 49.53 | 0 | 1474.0 KB → 147.4 KB | 60.7 ms |
+| scale 4 `ACTIVE_RADIUS=24` | 2548→2556 | 1.52 | 2.21 | 16.12 | 0 | 361.7 KB → 30.5 KB | 21.9 ms |
+| scale 4 `LOD_SECTOR=16 LOD_RADIUS=24 LOD_LINGER=40` | 2548→2556 | 1.90 | 3.01 | 17.84 | 0 | 362.0 KB → 30.8 KB | 25.2 ms |
+| scale 6 `ACTIVE_RADIUS=24` | 5728→5736 | 2.38 | 2.91 | 25.45 | 0 | 809.8 KB → 65.1 KB | 33.8 ms |
+| scale 6 `LOD_SECTOR=16 LOD_RADIUS=24 LOD_LINGER=40` | 5728→5736 | 2.12 | 3.35 | 25.75 | 0 | 810.0 KB → 65.4 KB | 34.4 ms |
+| scale 8 `ACTIVE_RADIUS=24` | 10180→10188 | 3.66 | 4.65 | 43.52 | 0 | 1438.5 KB → 114.0 KB | 52.1 ms |
+| scale 8 `LOD_SECTOR=16 LOD_RADIUS=24 LOD_LINGER=40` | 10180→10188 | 3.22 | 4.06 | 41.66 | 0 | 1438.5 KB → 114.0 KB | 50.7 ms |
+
+At scale 8 baseline wildlife `enemiesSystem` EMA ~2.1 ms/tick; after sector LOD
+it drops to ~0.3 ms/tick (exact active radius ~0.5 ms), cutting total tick p50
+~36% for moving-player load. LOD outputs differ from baseline as expected
+(sleeping wildlife does not wander/hunt; snapshot positions/size differ). The
+50 ms tick budget was occasionally exceeded in longer 10 s/32-client join-storm
+runs (single slow tick 89 ms on the join tick; several 50–90 ms spikes in
+chaos/auto-save runs), while steady-state p50/p95 stayed far below 50 ms.
+Deterministic parity is covered by
+`tests/survival/{lod,active-radius,perf-equivalence,world-scale}.test.ts` and
+the existing survival suite (247 tests incl. LOD/scale additions).
+
+Large-scale benchmark (`--entities 10000 --clients 32 --seconds 10 --json`,
+synthetic game) measured 203 ticks, p50 4.43 ms, p95 5.02 ms, max 27.3 ms,
+RSS 125→230 MB, snapshot raw 1.51 MB / gzip 70.5 KB, 32 clients receiving
+2.7 MB/s state traffic. For survival `--scale 8 --clients 32 --seconds 10
+--json` measured 10,180→10,212 entities, 211 ticks, p50 9.41 ms, p95 11.84 ms,
+p99 16.9 ms, max 89.2 ms (1 slow join tick), RSS 170→398 MB peak, raw snapshot
+1.49 MB / gzip 148.5 KB, 13.4 MB/s state traffic (including 32 × ~600 KB
+initial map payloads), 0 command/error failures. See `docs/design.md` for
+kernel-level details and soak/chaos results.
 
 ## Components (`games/survival/components.ts`)
 

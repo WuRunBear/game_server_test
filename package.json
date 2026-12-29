@@ -19,6 +19,9 @@
     "load:test": "tsx scripts/load-test.ts",
     "sim:world": "tsx scripts/world-evolution-sim.ts",
     "sim:town": "tsx scripts/town-sim.ts",
+    "soak:test": "tsx scripts/soak-test.ts",
+    "bench:scale": "tsx scripts/soak-test.ts --mode benchmark",
+    "chaos:test": "tsx scripts/soak-test.ts --mode chaos",
     "agent:mcp": "tsx agents/mcp-server.ts",
     "agent:auto": "tsx scripts/autopilot.ts",
     "agent:town": "tsx scripts/town-autopilot.ts"

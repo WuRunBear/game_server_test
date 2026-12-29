@@ -80,8 +80,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `WORLDS`, restart/backoff, graceful shutdown), `ShardRouter` path→shard WS proxy, cross-world
       transfer with one-time hashed TTL ticket (`hello.transferTicket`, `transfer` event, close
       `4002`), `POST /admin/transfer`, source cleanup/rollback, in-process + real 2-worker tests.
-- [ ] **3.5 LOD & scale** — region activity levels / dormant simulation for far regions,
-      10k-entity soak, long-run stability, load and chaos tests.
+- [x] **3.5 LOD & scale** — generic `ActivityGrid` sector LOD (`src/core/lod.ts`), survival LOD +
+      scale up to 8 (~10k entities, p50 3.22 ms with LOD), `scripts/soak-test.ts`
+      (`bench:scale`/`soak:test`/`chaos:test`), 10k-entity benchmark/soak/chaos-recovery runs,
+      fast vitest coverage; docs design/survival-validation updated.
 - [ ] **3.6 Protocol & bandwidth** — binary encoding option, AOI/bandwidth optimization,
       hot configuration reload.
 

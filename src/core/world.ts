@@ -201,7 +201,7 @@ export class World {
   findByKind(kind: string): EntityId[] {
     const matches = this.kindIndex.get(kind);
     if (matches === undefined) return [];
-    return [...matches].sort((a, b) => a - b);
+    return sortedSetToArray(matches);
   }
 
   // ---------------------------------------------------------------------------
@@ -395,7 +395,7 @@ export class World {
   query<T>(type: ComponentType<T>): EntityId[] {
     const matches = this.componentIndex.get(type);
     if (matches === undefined) return [];
-    return [...matches].sort((a, b) => a - b);
+    return sortedSetToArray(matches);
   }
 
   // ---------------------------------------------------------------------------
@@ -504,6 +504,23 @@ export class World {
       throw new Error("World: ownerKey must be a non-empty string");
     }
   }
+}
+
+/**
+ * Copy an entity-id set into an ascending array. Ids are inserted
+ * monotonically, so the common case is already sorted and only needs a linear
+ * verification instead of an O(n log n) sort; remove/re-add can break order and
+ * falls back to sorting.
+ */
+function sortedSetToArray(matches: ReadonlySet<EntityId>): EntityId[] {
+  const ids = [...matches];
+  for (let i = 1; i < ids.length; i += 1) {
+    if ((ids[i - 1] as number) > (ids[i] as number)) {
+      ids.sort((a, b) => a - b);
+      break;
+    }
+  }
+  return ids;
 }
 
 function validateTransform(transform: Transform): Transform {

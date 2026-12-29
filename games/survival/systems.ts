@@ -99,6 +99,11 @@ import {
   type WallCollider,
 } from "./helpers.js";
 import {
+  isSurvivalPositionActive,
+  SURVIVAL_LOD_ENABLED,
+  updateSurvivalActivity,
+} from "./lod.js";
+import {
   ACTIVE_RADIUS,
   buildMapPayload,
   clamp,
@@ -644,12 +649,22 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     rabbit: rabbitIds,
   });
   const wallsBySpace = collectWallsBySpace(world);
+  // Optional sector LOD (ActivityGrid, SURVIVAL_LOD_SECTOR): update transient
+  // per-space activity grids from living players once per tick. Disabled by
+  // default. When enabled it takes precedence over the exact active radius.
+  if (SURVIVAL_LOD_ENABLED) updateSurvivalActivity(world, tick);
   // Optional active-radius LOD: disabled (Infinity) by default, so default
   // behavior does no extra work. When enabled, the per-space player grid is
   // built once and sleeping creatures are skipped before touching brain/AI.
-  const activePlayers: ActivePlayerIndex | null = Number.isFinite(ACTIVE_RADIUS)
-    ? buildActivePlayerIndex(world, ACTIVE_RADIUS)
-    : null;
+  const activePlayers: ActivePlayerIndex | null =
+    !SURVIVAL_LOD_ENABLED && Number.isFinite(ACTIVE_RADIUS)
+      ? buildActivePlayerIndex(world, ACTIVE_RADIUS)
+      : null;
+  const creatureActive = (space: string, x: number, y: number): boolean => {
+    if (SURVIVAL_LOD_ENABLED) return isSurvivalPositionActive(world, space, x, y);
+    if (activePlayers !== null) return hasActivePlayerNear(activePlayers, space, x, y);
+    return true;
+  };
 
   for (const eid of enemyIds) {
     if (!world.hasEntity(eid)) continue;
@@ -660,10 +675,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     if (!health || health.current <= 0) continue;
     let transform = world.getTransform(eid);
     if (!transform) continue;
-    if (
-      activePlayers !== null &&
-      !hasActivePlayerNear(activePlayers, transform.space, transform.x, transform.y)
-    ) {
+    if (!creatureActive(transform.space, transform.x, transform.y)) {
       continue;
     }
     const map = resolveSpaceMap(transform.space);
@@ -826,10 +838,7 @@ export const enemiesSystem: System = (ctx: GameContext): void => {
     if (!health || health.current <= 0) continue;
     const transform = world.getTransform(eid);
     if (!transform) continue;
-    if (
-      activePlayers !== null &&
-      !hasActivePlayerNear(activePlayers, transform.space, transform.x, transform.y)
-    ) {
+    if (!creatureActive(transform.space, transform.x, transform.y)) {
       continue;
     }
     const map = resolveSpaceMap(transform.space);

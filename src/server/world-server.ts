@@ -1744,11 +1744,11 @@ export class WorldServer {
   // ---------------------------------------------------------------------------
 
   private syncAll(): void {
-    const snapshots = this.computeEntitySnapshots();
-    const globalIds = this.computeGlobalEntityIds(snapshots);
+    const versions = this.computeEntityVersions();
+    const globalIds = this.computeGlobalEntityIds(versions);
     for (const session of [...this.sessions.values()]) {
       try {
-        this.syncSession(session, snapshots, globalIds);
+        this.syncSession(session, versions, globalIds);
       } catch (error) {
         this.logger.error("state sync threw for session", {
           sessionId: session.sessionId,
@@ -1759,19 +1759,22 @@ export class WorldServer {
   }
 
   /** Entities without a transform are global and visible to every session. */
-  private computeGlobalEntityIds(snapshots: Map<EntityId, EntitySnapshot>): EntityId[] {
+  private computeGlobalEntityIds(versions: Map<EntityId, EntitySyncState>): EntityId[] {
     const globalIds: EntityId[] = [];
-    for (const [eid, snapshot] of snapshots) {
-      if (snapshot.transform === undefined) globalIds.push(eid);
+    for (const [eid, state] of versions) {
+      if (state.snapshot.transform === undefined) globalIds.push(eid);
     }
-    // Snapshots are built in ascending entity id order, so globalIds is sorted.
+    // Versions are maintained in ascending entity id order, so globalIds is sorted.
     return globalIds;
   }
 
-  private computeEntitySnapshots(): Map<EntityId, EntitySnapshot> {
-    const previousVersions = this.entityVersions;
-    const nextVersions = new Map<EntityId, EntitySyncState>();
-    const snapshots = new Map<EntityId, EntitySnapshot>();
+  /**
+   * Reconcile per-entity replication state in place: the version map is
+   * reused across ticks (destroyed ids pruned) to avoid allocating and
+   * rebuilding a 10k-entry map every tick on large worlds.
+   */
+  private computeEntityVersions(): Map<EntityId, EntitySyncState> {
+    const versions = this.entityVersions;
     const world = this.world;
 
     for (const eid of world.entityIds()) {
@@ -1782,7 +1785,7 @@ export class WorldServer {
       const rawTransform = view.transform;
       const revision = view.componentsRevision;
 
-      const prior = previousVersions.get(eid);
+      const prior = versions.get(eid);
       let entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
       let alwaysReplicatedCount: number;
       let ownerReplicatedCount: number;
@@ -1826,12 +1829,11 @@ export class WorldServer {
           alwaysReplicatedCount,
           ownerReplicatedCount,
         };
-        nextVersions.set(eid, {
+        versions.set(eid, {
           snapshot,
           components: buildNormalizedComponents(entries),
           componentsRevision: revision,
         });
-        snapshots.set(eid, snapshot);
         continue;
       }
 
@@ -1847,8 +1849,6 @@ export class WorldServer {
         snapshot.entries = entries;
         snapshot.alwaysReplicatedCount = alwaysReplicatedCount;
         snapshot.ownerReplicatedCount = ownerReplicatedCount;
-        nextVersions.set(eid, prior);
-        snapshots.set(eid, snapshot);
         continue;
       }
 
@@ -1863,12 +1863,16 @@ export class WorldServer {
       snapshot.ownerReplicatedCount = ownerReplicatedCount;
       prior.components = buildNormalizedComponents(entries);
       prior.componentsRevision = revision;
-      nextVersions.set(eid, prior);
-      snapshots.set(eid, snapshot);
     }
 
-    this.entityVersions = nextVersions;
-    return snapshots;
+    // Live ids were added/updated above; any extra entry is a destroyed entity.
+    // Skip the full scan in the common case where no entity was destroyed.
+    if (versions.size !== world.entityCount()) {
+      for (const eid of versions.keys()) {
+        if (!world.hasEntity(eid)) versions.delete(eid);
+      }
+    }
+    return versions;
   }
 
   private buildWireEntity(snapshot: EntitySnapshot, participantKey: string): WireEntity | null {
@@ -1904,12 +1908,14 @@ export class WorldServer {
 
   private syncSession(
     session: SessionState,
-    snapshots: Map<EntityId, EntitySnapshot>,
+    versions: Map<EntityId, EntitySyncState>,
     globalIds: EntityId[],
   ): void {
     const radius = this.viewRadius;
     const viewerTransform =
-      session.entityId !== null ? snapshots.get(session.entityId)?.transform : undefined;
+      session.entityId !== null
+        ? versions.get(session.entityId)?.snapshot.transform
+        : undefined;
 
     // Gather only the candidates this session can see: globals, its own entity,
     // and spatial-index matches in the viewer's space/radius. This keeps the
@@ -1937,8 +1943,8 @@ export class WorldServer {
       const upsert: Record<string, WireEntity> = {};
       for (const eid of candidateIds) {
         // The spatial index is kept in sync with World transforms; guard against
-        // stale index entries that have no snapshot.
-        const snapshot = snapshots.get(eid);
+        // stale index entries that have no version state.
+        const snapshot = versions.get(eid)?.snapshot;
         if (snapshot === undefined) continue;
         const wire = this.buildWireEntity(snapshot, participantKey);
         if (wire === null) continue;
@@ -1967,7 +1973,7 @@ export class WorldServer {
     const visibleIds = session.visibleIds;
     visibleIds.clear();
     for (const eid of candidateIds) {
-      const snapshot = snapshots.get(eid);
+      const snapshot = versions.get(eid)?.snapshot;
       if (snapshot === undefined) continue;
       if (!isSnapshotVisibleTo(snapshot, participantKey)) continue;
       visibleIds.add(eid);
