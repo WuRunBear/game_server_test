@@ -1,5 +1,7 @@
 //! Repeatable outpost experiments. Player interventions use public commands.
 //! Every policy starts with the same saved world and receives the same weather.
+pub(super) mod forage;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -278,19 +280,25 @@ fn compare(id: &str, days: u64, out: &mut impl Write) -> Result<(), String> {
 
 // Move through the ordinary client interface until we can work underfoot.
 fn work(w: &mut World, id: &str, seq: &mut u64, i: usize, action: &str) -> Result<(), String> {
+    let target = walk(w, id, seq, i)?;
+    *seq += 1;
+    act(w, id, *seq, action, &target)
+}
+
+fn walk(w: &mut World, id: &str, seq: &mut u64, i: usize) -> Result<String, String> {
     let target = format!("h{i}");
-    for _ in 0..80 {
+    for _ in 0..CYCLE / 2 {
         let (_, personal) = w.project(id).ok_or("玩家未连接")?;
-        *seq += 1;
         if personal["cellId"] == target {
-            return act(w, id, *seq, action, &target);
+            return Ok(target);
         }
         let x = (i % COLS * 100 + 50) as f64;
         let y = (i / COLS * 100 + 50) as f64;
+        *seq += 1;
         check(w.movement(id, *seq, x, y, true), "移动被拒绝")?;
         w.step()?;
     }
-    Err(format!("玩家无法在 80 步内抵达 {target}"))
+    Err(format!("玩家无法在半个岛日内抵达 {target}"))
 }
 
 fn share_harvest() -> Result<(), String> {

@@ -1,10 +1,11 @@
 //! All cutting, carrying, feeding and construction draw from one shared stock.
 
 use super::{EcologySave, HashSet, usable};
+use crate::food::{GroundFood, PlantDiet, PlantSource, SERVING};
 use serde::{Deserialize, Serialize};
 
 pub(super) const STAMINA: u8 = 3;
-const GREENS: u8 = 4;
+const DIET: PlantDiet = PlantDiet(&[PlantSource::Gathered]);
 const MIN_GRASS: u8 = 15;
 const ROOF: u8 = 30;
 const CARRY: u8 = 100;
@@ -186,7 +187,7 @@ impl Supplies {
         stamina: u8,
         i: usize,
         eco: &EcologySave,
-        greens: &[usize],
+        greens: &GroundFood,
     ) -> Result<Effect, Refusal> {
         let grass = eco.cells[i][2];
         match action {
@@ -202,15 +203,15 @@ impl Supplies {
                     Ok(Effect::Cut(site))
                 }
             }
-            Action::Forage => match greens.binary_search(&i) {
+            Action::Forage => match greens.slot(i) {
                 Ok(_) => Err(Refusal::FoodWaiting),
-                Err(_) if grass < GREENS => Err(Refusal::Depleted),
+                Err(_) if grass < SERVING.units => Err(Refusal::Depleted),
                 Err(at) => Ok(Effect::Pick(at)),
             },
             Action::Eat => greens
-                .binary_search(&i)
+                .edible_at(i, DIET)
                 .map(Effect::Consume)
-                .map_err(|_| Refusal::Depleted),
+                .ok_or(Refusal::Depleted),
             Action::Rest => Ok(Effect::Recover(if self.roof(i) {
                 STAMINA
             } else {
@@ -225,7 +226,7 @@ impl Supplies {
         stamina: &mut u8,
         i: usize,
         eco: &mut EcologySave,
-        greens: &mut Vec<usize>,
+        greens: &mut GroundFood,
     ) -> Result<(), Refusal> {
         match self.resolve(action, *stamina, i, eco, greens)? {
             Effect::Cut(mut site) => {
@@ -234,13 +235,12 @@ impl Supplies {
                 *stamina -= 1;
             }
             Effect::Pick(at) => {
-                eco.cells[i][2] -= GREENS;
-                greens.insert(at, i);
+                eco.cells[i][2] -= SERVING.units;
+                greens.place(at, i);
                 *stamina -= 1;
             }
             Effect::Consume(at) => {
-                greens.remove(at);
-                recycle(eco, i, GREENS);
+                recycle(eco, i, greens.take(at).units);
                 *stamina = STAMINA.min(*stamina + 2);
             }
             Effect::Recover(energy) => *stamina = energy,
@@ -269,7 +269,7 @@ impl Supplies {
         i: usize,
         name: &str,
         eco: &mut EcologySave,
-        greens: &mut Vec<usize>,
+        greens: &mut GroundFood,
     ) -> &'static str {
         if name == "build" {
             return self.build(i);
@@ -325,15 +325,8 @@ impl Supplies {
         "ok"
     }
 
-    pub(super) fn before_dawn(
-        &mut self,
-        eco: &mut EcologySave,
-        greens: &mut Vec<usize>,
-    ) -> Vec<u8> {
+    pub(super) fn before_dawn(&mut self, eco: &mut EcologySave) -> Vec<u8> {
         let mut fuel = vec![0; eco.cells.len()];
-        for i in greens.drain(..) {
-            recycle(eco, i, GREENS);
-        }
         self.sites.retain_mut(|s| {
             recycle(eco, s.cell, s.cut_grass + u8::from(s.thatch != 0));
             s.cut_grass = 0;

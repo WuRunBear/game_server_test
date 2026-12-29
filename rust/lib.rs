@@ -2,6 +2,7 @@
 mod camp;
 pub mod ecology;
 mod fauna;
+mod food;
 mod island;
 pub mod survey;
 mod terrain;

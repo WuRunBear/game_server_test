@@ -1,6 +1,7 @@
 //! Persisted data is authoritative at day boundaries. Terrain links, indexes and
 //! Bevy entity handles are local to one runtime and rebuilt after loading.
 use crate::fauna::{self, Fauna};
+use crate::food::GroundFood;
 use crate::terrain::{self, Terrain};
 use serde::{Deserialize, Serialize};
 
@@ -274,11 +275,12 @@ impl Ecology {
         &self.state
     }
 
-    pub(crate) fn dawn(&mut self, structures: &[u8]) {
+    pub(crate) fn dawn(&mut self, structures: &[u8], food: GroundFood) {
         self.state.day += 1;
         self.state.events = Events::default();
+        let meals = fauna::forage(&mut self.state, food);
         self.terrain.advance(&mut self.state, structures);
-        self.fauna.advance(&mut self.state, &self.terrain);
+        self.fauna.advance(&mut self.state, &self.terrain, meals);
         self.reindex();
     }
 }

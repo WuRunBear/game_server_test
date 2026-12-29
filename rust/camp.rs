@@ -8,6 +8,7 @@ mod supplies;
 mod tests;
 
 use crate::ecology::{CYCLE, EcologySave};
+use crate::food::GroundFood;
 use cooperation::Cooperation;
 use decision::{Choices, FollowUp};
 use serde::{Deserialize, Serialize};
@@ -112,7 +113,7 @@ pub struct CampSave {
     ranger: Ranger,
     camp: Supplies,
     cooperation: Cooperation,
-    greens: Vec<usize>,
+    greens: GroundFood,
 }
 
 #[derive(Clone, Debug)]
@@ -311,7 +312,7 @@ impl Camp {
                 },
                 camp: Supplies::default(),
                 cooperation: Cooperation::default(),
-                greens: Vec::new(),
+                greens: GroundFood::default(),
             },
         }
     }
@@ -330,12 +331,7 @@ impl Camp {
         }
         let known: HashSet<_> = players.iter().map(String::as_str).collect();
         save.camp.validate(&known, tick / CYCLE, eco)?;
-        save.greens.sort_unstable();
-        if save.greens.windows(2).any(|p| p[0] == p[1])
-            || save.greens.iter().any(|&i| !usable(eco, i))
-        {
-            return Err("Invalid greens site".into());
-        }
+        save.greens.validate(|i| usable(eco, i))?;
         save.ranger.validate(tick % CYCLE, eco, &save.camp)?;
         save.cooperation.validate(&known, tick, eco, &save.ranger)?;
         Ok(Self { state: save })
@@ -388,7 +384,7 @@ impl Camp {
     pub fn site(&self, i: usize) -> Value {
         let site = self.state.camp.site(i);
         json!({"cutGrass": site.cut_grass, "thatch": site.thatch,
-            "greens": u8::from(self.state.greens.binary_search(&i).is_ok())})
+            "greens": u8::from(self.state.greens.slot(i).is_ok())})
     }
 
     pub fn personal(&self, tick: u64, id: &str) -> Value {
@@ -487,8 +483,9 @@ impl Camp {
         }
     }
 
-    pub fn before_dawn(&mut self, eco: &mut EcologySave) -> Vec<u8> {
-        self.state.camp.before_dawn(eco, &mut self.state.greens)
+    pub fn before_dawn(&mut self, eco: &mut EcologySave) -> (Vec<u8>, GroundFood) {
+        let fuel = self.state.camp.before_dawn(eco);
+        (fuel, std::mem::take(&mut self.state.greens))
     }
 
     pub fn after_dawn(&mut self, tick: u64, eco: &EcologySave) {

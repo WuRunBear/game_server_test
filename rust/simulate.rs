@@ -66,6 +66,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args == ["evolve"] {
         return replay::evolve(std::path::Path::new("build"));
     }
+    if args == ["forage"] {
+        patrol::forage::run()?;
+        return Ok(());
+    }
     if args.first().is_some_and(|a| a == "audit") && args.len() <= 3 {
         let id = args.get(1).map_or("wilds", String::as_str);
         let days = args.get(2).map(|x| x.parse()).transpose()?.unwrap_or(240);
@@ -88,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days]"
+            "usage: simulate <wilds|outpost|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage"
                 .into(),
         );
     }

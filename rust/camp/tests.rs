@@ -47,6 +47,11 @@ fn island() -> EcologySave {
     let mut eco = Ecology::open(42, COLS, 0, None).unwrap().state;
     for i in local(HOME) {
         eco.cells[i] = [50, 20, 0, 0, 0];
+        eco.rabbit_energy[i] = 0;
+        eco.rabbit_nutrients[i] = 0;
+        eco.voles[i] = 0;
+        eco.vole_energy[i] = 0;
+        eco.vole_nutrients[i] = 0;
         eco.litter[i] = 0;
     }
     eco
@@ -123,7 +128,8 @@ fn arriving_late_cannot_spend_stamina_or_reserve_grass() {
         assert_eq!(resumed.save().ranger.energy, 1);
         assert_eq!(resumed.site(NORTH), stock);
         assert_eq!(eco.litter[NORTH], 0);
-        resumed.before_dawn(&mut eco);
+        let (_, food) = resumed.before_dawn(&mut eco);
+        crate::fauna::forage(&mut eco, food);
         assert_eq!(eco.litter[NORTH] + u32::from(eco.cells[NORTH][2]), 18);
         assert_eq!(resumed.site(NORTH)["greens"], 0);
     }
@@ -291,7 +297,8 @@ fn ground_stocks_weather_once_but_carried_grass_survives() {
         "already_rested"
     );
     assert_eq!(camp.personal(0, "p")["stamina"], 3);
-    let fuel = camp.before_dawn(&mut eco);
+    let (fuel, food) = camp.before_dawn(&mut eco);
+    crate::fauna::forage(&mut eco, food);
     assert_eq!(fuel[HOME], 29);
     assert_eq!(eco.litter[HOME], 51);
     assert_eq!(eco.litter[NORTH], 0);
@@ -423,7 +430,7 @@ fn invalid_plans_and_ownership_fail_before_play() {
     assert!(Camp::restore(camp.save(), 0, &eco, &[]).is_err());
     assert!(Camp::restore(camp.save(), DECIDE, &eco, &["p".into()]).is_err());
     let mut invalid = camp.save();
-    invalid.greens = vec![HOME, HOME];
+    invalid.greens = serde_json::from_value(json!([HOME, HOME])).unwrap();
     assert!(Camp::restore(invalid, 0, &eco, &["p".into()]).is_err());
     eco.burn_age[HOME] = 1;
     assert!(Camp::restore(camp.save(), 0, &eco, &["p".into()]).is_err());

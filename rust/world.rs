@@ -524,12 +524,12 @@ impl World {
                 break;
             }
             if boundary == CYCLE {
-                let fuel = land
+                let (fuel, food) = land
                     .camp
                     .as_mut()
                     .map(|c| c.before_dawn(&mut land.eco.state))
                     .unwrap_or_default();
-                land.eco.dawn(&fuel);
+                land.eco.dawn(&fuel, food);
                 if let Some(c) = &mut land.camp {
                     c.after_dawn(self.tick, &land.eco.state)
                 }

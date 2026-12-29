@@ -1,5 +1,6 @@
 use super::{Body, deposit, hunters::Pack};
 use crate::ecology::{EcologySave, draw};
+use crate::food::{GroundFood, PlantDiet, PlantFood, PlantSource};
 use crate::terrain::{Terrain, suitability, vole_suitability};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -10,6 +11,7 @@ pub(super) enum Kind {
 
 pub(super) struct Species {
     pub(super) kind: Kind,
+    diet: PlantDiet,
     habitat: fn(&EcologySave, &Terrain, usize) -> u8,
     capacity: Body,
     upkeep: u16,
@@ -26,6 +28,7 @@ pub(super) struct Species {
 
 pub(super) const RABBIT: Species = Species {
     kind: Kind::Rabbit,
+    diet: PlantDiet(&[PlantSource::Standing, PlantSource::Gathered]),
     habitat: suitability,
     capacity: Body {
         nutrients: 6,
@@ -45,6 +48,7 @@ pub(super) const RABBIT: Species = Species {
 
 pub(super) const VOLE: Species = Species {
     kind: Kind::Vole,
+    diet: PlantDiet(&[PlantSource::Standing, PlantSource::Gathered]),
     habitat: vole_suitability,
     capacity: Body {
         nutrients: 4,
@@ -176,29 +180,69 @@ fn portion(body: Body, count: u16, n: u16) -> Body {
     }
 }
 
-fn graze(s: &mut EcologySave, i: usize) {
-    let claims = GRAZERS.map(|species| {
-        let demand = species.count(s, i).div_ceil(species.heads_per_grass);
-        (species, demand)
+// A meal spans two sources, but appetite, upkeep and digestion are daily.
+// Between these phases the terrain changes, not the occupants of each cell.
+type Intake = [u16; GRAZERS.len()];
+pub(crate) struct Meals(Vec<(usize, Intake)>);
+
+fn share(
+    s: &EcologySave,
+    i: usize,
+    grazers: [&Species; GRAZERS.len()],
+    food: PlantFood,
+    intake: &mut Intake,
+) -> u8 {
+    let claims: Intake = std::array::from_fn(|n| {
+        let species = grazers[n];
+        if !species.diet.accepts(food) {
+            return 0;
+        }
+        species.count(s, i).div_ceil(species.heads_per_grass) - intake[n]
     });
-    let total: u16 = claims.iter().map(|(_, demand)| demand).sum();
+    let total: u16 = claims.iter().sum();
     if total == 0 {
-        return;
+        return food.units;
     }
-    let eaten = total.min(u16::from(s.cells[i][2]));
-    s.cells[i][2] -= eaten as u8;
+    let eaten = total.min(u16::from(food.units));
     // A single draw rotates the rounding error between claimants. The
-    // cumulative portions always add up to the grass actually withdrawn.
+    // cumulative portions always add up to the tissue actually withdrawn.
     let mut remainder = if eaten < total {
         (draw(s.seed ^ 0x7a13, s.day, i) % u32::from(total)) as u16
     } else {
         0
     };
-    for (species, demand) in claims {
-        if demand > 0 {
-            remainder += demand * eaten;
-            species.feed(s, i, remainder / total);
-            remainder %= total;
+    for (portion, demand) in intake.iter_mut().zip(claims) {
+        remainder += demand * eaten;
+        *portion += remainder / total;
+        remainder %= total;
+    }
+    food.units - eaten as u8
+}
+
+/// Gathered food is available until the day turns. Only uneaten tissue
+/// enters the litter subject to today's runoff, decomposition and fire.
+pub(crate) fn forage(s: &mut EcologySave, ground: GroundFood) -> Meals {
+    let mut meals = Vec::new();
+    for (i, food) in ground.into_portions() {
+        let mut intake = Intake::default();
+        let left = share(s, i, GRAZERS, food, &mut intake);
+        deposit(s, i, u16::from(left));
+        if left < food.units {
+            meals.push((i, intake));
+        }
+    }
+    Meals(meals)
+}
+
+fn graze(s: &mut EcologySave, i: usize, mut intake: Intake) {
+    let grass = PlantFood {
+        source: PlantSource::Standing,
+        units: s.cells[i][2],
+    };
+    s.cells[i][2] = share(s, i, GRAZERS, grass, &mut intake);
+    for (species, amount) in GRAZERS.into_iter().zip(intake) {
+        if species.count(s, i) > 0 {
+            species.feed(s, i, amount);
         }
     }
 }
@@ -238,10 +282,17 @@ impl HerdDynamics {
         }
     }
 
-    pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, pack: &Pack) {
+    pub(super) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, pack: &Pack, meals: Meals) {
+        // Both lists are sorted by cell, so sparse meals need no full map.
+        let mut meals = meals.0.into_iter().peekable();
         for &i in &t.land {
-            graze(s, i);
+            let intake = meals
+                .next_if(|&(cell, _)| cell == i)
+                .map(|(_, intake)| intake)
+                .unwrap_or_default();
+            graze(s, i, intake);
         }
+        debug_assert!(meals.next().is_none());
         for species in GRAZERS {
             let changes = self.advance_species(s, t, pack, species);
             let e = &mut s.events;
@@ -339,6 +390,74 @@ impl HerdDynamics {
 mod tests {
     use super::*;
     use crate::ecology::Ecology;
+    use crate::food::SERVING;
+
+    #[test]
+    fn a_diet_change_removes_access_without_changing_identity() {
+        let mut s = Ecology::open(1, 8, 0, None).unwrap().state;
+        s.cells[0] = [40, 35, 8, 4, 0];
+        s.voles[0] = 2;
+        let mut food = GroundFood::default();
+        food.place(0, 0);
+        let rooted = PlantDiet(&[PlantSource::Standing]);
+        assert_eq!(food.edible_at(0, rooted), None);
+        assert_eq!(food.edible_at(0, RABBIT.diet), Some(0));
+        assert_eq!(food.edible_at(1, RABBIT.diet), None);
+
+        let restricted = Species {
+            diet: rooted,
+            ..RABBIT
+        };
+        let grazers = [&restricted, &VOLE];
+        let mut intake = Intake::default();
+        let left = share(&s, 0, grazers, SERVING, &mut intake);
+        assert_eq!((left, intake), (3, [0, 1]));
+        let standing = PlantFood {
+            source: PlantSource::Standing,
+            units: 8,
+        };
+        let left = share(&s, 0, grazers, standing, &mut intake);
+        assert_eq!((left, intake), (4, [4, 1]));
+    }
+
+    #[test]
+    fn two_sources_share_a_daily_appetite_and_one_upkeep_charge() {
+        let mut s = Ecology::open(1, 8, 0, None).unwrap().state;
+        s.cells[0] = [40, 35, 8, 4, 0];
+        s.rabbit_energy[0] = 40;
+        s.rabbit_nutrients[0] = 4;
+        s.voles[0] = 7;
+        s.vole_energy[0] = 35;
+        s.vole_nutrients[0] = 7;
+        s.litter[0] = 0;
+        let mut ground = GroundFood::default();
+        ground.place(0, 0);
+        let meals = forage(&mut s, ground);
+        assert_eq!(meals.0, vec![(0, [2, 2])]);
+        assert_eq!((s.cells[0][2], s.litter[0]), (8, 0));
+        graze(&mut s, 0, meals.0[0].1);
+        // Both groups need four units. Each pays exactly its starting energy.
+        assert_eq!((s.rabbit_energy[0], s.vole_energy[0]), (56, 56));
+        assert_eq!((s.rabbit_nutrients[0], s.vole_nutrients[0]), (8, 11));
+        assert_eq!((s.cells[0][2], s.litter[0]), (4, 0));
+    }
+
+    #[test]
+    fn only_local_consumers_take_a_share_and_the_rest_decays() {
+        let mut s = Ecology::open(1, 8, 0, None).unwrap().state;
+        let mut ground = GroundFood::default();
+        for (cell, rabbits) in [0, 2, 9].into_iter().enumerate() {
+            s.cells[cell] = [40, 35, 0, rabbits, 0];
+            s.voles[cell] = 0;
+            s.litter[cell] = 0;
+            if cell < 2 {
+                ground.place(cell, cell);
+            }
+        }
+        let meals = forage(&mut s, ground);
+        assert_eq!(meals.0, vec![(1, [2, 0])]);
+        assert_eq!(&s.litter[..3], &[4, 2, 0]);
+    }
 
     #[test]
     fn a_contested_last_blade_has_one_winner_and_both_herds_pay_upkeep() {
@@ -352,7 +471,7 @@ mod tests {
             s.voles[0] = 2;
             s.vole_nutrients[0] = 4;
             s.vole_energy[0] = 30;
-            graze(&mut s, 0);
+            graze(&mut s, 0, Intake::default());
             assert_eq!(s.cells[0][2], 0);
             match (s.rabbit_energy[0], s.vole_energy[0]) {
                 (34, 20) => {

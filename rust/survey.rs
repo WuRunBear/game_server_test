@@ -121,13 +121,17 @@ impl Study {
         if self.eco.state.day >= MAX_SAFE / CYCLE {
             return Err("world clock exhausted".into());
         }
-        self.eco.dawn(&[]);
+        self.eco.dawn(&[], Default::default());
         Ok(())
     }
 
     /// One day of a closed wildlife trial. Count land transfers only once.
     pub fn checked_day(&mut self, before: Totals) -> Result<Totals, String> {
         self.advance()?;
+        self.check_balance(before)
+    }
+
+    fn check_balance(&self, before: Totals) -> Result<Totals, String> {
         let after = self.totals();
         let s = self.snapshot();
         let e = s.events;
@@ -249,6 +253,32 @@ impl Study {
 mod tests {
     use super::*;
     use crate::ecology::weather_seed;
+    use crate::food::{GroundFood, SERVING};
+
+    #[test]
+    fn gathered_tissue_balances_with_herds_soil_fire_and_runoff() {
+        let initial = Ecology::open(weather_seed("wilds"), 32, 0, None).unwrap();
+        let mut trial = Study::new(initial.snapshot(), Variation::Normal).unwrap();
+        let mut totals = trial.totals();
+        let mut served = 0;
+        for day in 0..40 {
+            let mut food = GroundFood::default();
+            let s = &mut trial.eco.state;
+            for &i in &trial.eco.terrain.land {
+                if (day + i) % 5 == 0 && s.burn_age[i] != 1 && s.cells[i][2] >= SERVING.units {
+                    s.cells[i][2] -= SERVING.units;
+                    food.place(food.slot(i).unwrap_err(), i);
+                    served += 1;
+                }
+            }
+            // The same tissue moves out of live grass and into public food.
+            // No new inflow is available to pay for any extra digestion.
+            trial.eco.dawn(&[], food);
+            totals = trial.check_balance(totals).unwrap();
+        }
+        assert!(served > 0);
+    }
+
     #[test]
     fn shared_initial_weather_and_conservation_across_trials() {
         let initial = Ecology::open(weather_seed("wilds"), 32, 0, None).unwrap();

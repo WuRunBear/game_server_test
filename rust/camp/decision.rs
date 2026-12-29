@@ -1,7 +1,7 @@
 //! Read-only choices for one shift. Neither a local decision nor a remote
 //! proposal can reserve resources or mutate a body.
 
-use super::{Action, Cooperation, EcologySave, Outcome, Plan, Supplies, local, usable};
+use super::{Action, Cooperation, EcologySave, GroundFood, Outcome, Plan, Supplies, local, usable};
 use serde_json::{Value, json};
 
 pub(super) enum FollowUp {
@@ -13,7 +13,7 @@ pub(super) struct Choices<'a> {
     pub here: usize,
     pub stamina: u8,
     pub stock: &'a Supplies,
-    pub greens: &'a [usize],
+    pub greens: &'a GroundFood,
     pub eco: &'a EcologySave,
 }
 

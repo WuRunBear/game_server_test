@@ -9,6 +9,7 @@ use crate::ecology::{EcologySave, draw};
 use crate::terrain::Terrain;
 use bevy_ecs::prelude::Component;
 use herds::HerdDynamics;
+pub(crate) use herds::forage;
 use hunters::Pack;
 
 /// Diagnostics for the most recent day only. No counters or experimental
@@ -90,8 +91,8 @@ impl Fauna {
         }
     }
 
-    pub fn advance(&mut self, s: &mut EcologySave, t: &Terrain) {
-        self.herds.advance(s, t, &self.pack);
+    pub fn advance(&mut self, s: &mut EcologySave, t: &Terrain, meals: herds::Meals) {
+        self.herds.advance(s, t, &self.pack, meals);
         self.pack.advance(s, t);
         s.events.deaths += s.events.kills;
         s.events.vole_deaths += s.events.vole_kills;
