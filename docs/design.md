@@ -181,11 +181,33 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
   (JSON-normalized, key-order-insensitive) against the previous sync to bump an
   internal version; unchanged entities reuse cached entries and versions, and
   per-session wire entities are built only for visible entities that need a
-  full/upsert entry.
-- First state after join: `full: true`, all currently visible entities.
+  full/upsert entry. Component values are diffed per component name: unchanged
+  normalized component entries are reused (no deep clone of large components on
+  transform-only moves), changed/added components are normalized on demand and
+  receive a new per-component version, while removed components drop their
+  version. Entity snapshots also track separate transform and component
+  generation counters, and ownership changes bump the component generation.
+- First state after join: `full: true`, all currently visible entities (always
+  complete, even for delta sessions).
 - Later syncs: `upsert` only entities newly visible or whose version changed;
   `remove` ids that left visibility or were destroyed. `state` is skipped when
   there is nothing to send and no queued events.
+- **Legacy sessions** (`hello.deltaComponents` omitted/`false`) keep receiving
+  the complete replicated component set on every changed upsert. **Negotiated
+  delta sessions** (`hello.deltaComponents: true`) track per-entity sent state
+  (`entityVersion`, `kind`, `transformVersion`/`hasTransform`,
+  `componentsGeneration`, and a `component name -> version` map). Newly visible
+  entities (AOI enter, newly created, first state) send a complete entity.
+  Known entities send partial upserts: `id`/`kind` always, `transform` only
+  when changed/added, `components` only added/changed visible components,
+  `removedComponents` for deleted or newly owner-hidden component names, and
+  `removedTransform: true` when a transform was removed. Ownership transfers are
+  handled per session via the sent component-name map, so the previous owner
+  receives `removedComponents` and the new owner receives the owner component as
+  an added component. AOI leave/destroy removes the sent tracking record and
+  emits `remove`. Both legacy and delta paths share the same per-entity sync
+  pass, so bandwidth for large-component entities drops from re-sending all
+  components on movement to only the changed pieces.
 - Queued events (`emitTo` / `emitAll`) are attached to that session's next
   `state` message (`events`). An event-only sync still sends a `state` message
   with empty upsert/remove.

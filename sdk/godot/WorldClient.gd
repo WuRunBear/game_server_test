@@ -26,9 +26,10 @@ var _hello_sent: bool = false
 var _request_counter: int = 0
 var _token: String = ""
 var _transfer_ticket: String = ""
+var _delta_components: bool = true
 
 
-func connect_to_world(url: String, participant_key: String = "", token: String = "", transfer_ticket: String = "") -> int:
+func connect_to_world(url: String, participant_key: String = "", token: String = "", transfer_ticket: String = "", delta_components: bool = true) -> int:
     if _socket != null:
         close_connection()
         _socket = null
@@ -36,6 +37,7 @@ func connect_to_world(url: String, participant_key: String = "", token: String =
     self.participant_key = participant_key
     _token = token
     _transfer_ticket = transfer_ticket
+    _delta_components = delta_components
     _socket = WebSocketPeer.new()
     _connecting = true
     _hello_sent = false
@@ -90,6 +92,7 @@ func _reset_state() -> void:
     participant_key = ""
     _token = ""
     _transfer_ticket = ""
+    _delta_components = true
     own_entity_id = -1
     current_tick = 0
     tick_rate = 0
@@ -109,7 +112,7 @@ func _process(_delta: float) -> void:
         _connecting = false
         var ticket := _transfer_ticket
         _transfer_ticket = ""
-        _send_json(WorldProtocol.build_hello(participant_key, _token, ticket))
+        _send_json(WorldProtocol.build_hello(participant_key, _token, ticket, "", _delta_components))
     # Drain packets in every state: a server may send reject/error and close
     # immediately, and WebSocketPeer can report STATE_CLOSED before the last
     # packet is read. Read buffered packets before emitting connection_closed.
@@ -178,9 +181,39 @@ func _apply_state(message: Dictionary) -> void:
                 continue
             var entity_dict: Dictionary = entity
             var entity_id := int(entity_dict.get("id", int(key)))
-            entities[entity_id] = entity_dict
+            var existing = entities.get(entity_id)
+            if typeof(existing) == TYPE_DICTIONARY:
+                entities[entity_id] = _merge_entity(existing, entity_dict, entity_id)
+            else:
+                entities[entity_id] = entity_dict
     current_tick = int(message.get("tick", current_tick))
     state_received.emit(message)
+
+
+func _merge_entity(existing: Dictionary, incoming: Dictionary, entity_id: int) -> Dictionary:
+    var merged: Dictionary = existing.duplicate()
+    var components: Dictionary = {}
+    var existing_components = existing.get("components")
+    if typeof(existing_components) == TYPE_DICTIONARY:
+        components = (existing_components as Dictionary).duplicate()
+    var incoming_components = incoming.get("components")
+    if typeof(incoming_components) == TYPE_DICTIONARY:
+        var incoming_components_dict: Dictionary = incoming_components
+        for component_name in incoming_components_dict.keys():
+            components[component_name] = incoming_components_dict[component_name]
+    var removed = incoming.get("removedComponents")
+    if typeof(removed) == TYPE_ARRAY:
+        var removed_list: Array = removed
+        for component_name in removed_list:
+            components.erase(str(component_name))
+    merged["id"] = entity_id
+    merged["kind"] = str(incoming.get("kind", existing.get("kind", "")))
+    merged["components"] = components
+    if incoming.get("removedTransform", false) == true:
+        merged.erase("transform")
+    elif incoming.has("transform"):
+        merged["transform"] = incoming["transform"]
+    return merged
 
 
 func _send_json(message: Dictionary) -> bool:

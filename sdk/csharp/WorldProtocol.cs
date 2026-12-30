@@ -54,7 +54,8 @@ namespace PersistentWorld
             string? token = null,
             int protocolVersion = ProtocolVersion,
             string? transferTicket = null,
-            string? encoding = null)
+            string? encoding = null,
+            bool? deltaComponents = null)
         {
             var message = new Dictionary<string, object?>
             {
@@ -76,6 +77,10 @@ namespace PersistentWorld
             if (!string.IsNullOrEmpty(encoding))
             {
                 message["encoding"] = encoding;
+            }
+            if (deltaComponents.HasValue)
+            {
+                message["deltaComponents"] = deltaComponents.Value;
             }
             return JsonSerializer.Serialize(message);
         }

@@ -10,6 +10,14 @@ export const DEFAULT_ENCODING: WireEncoding = "json";
 export const BINARY_FORMAT_VERSION = 1;
 export const BINARY_MAGIC = "PW";
 
+export const DELTA_COMPONENTS = {
+  helloField: "deltaComponents",
+  default: false,
+  removedComponentsField: "removedComponents",
+  removedTransformField: "removedTransform",
+} as const;
+export const DEFAULT_DELTA_COMPONENTS = DELTA_COMPONENTS.default;
+
 export const CLIENT_MESSAGES = ["hello","command","ping"] as const;
 export const SERVER_MESSAGES = ["welcome","reject","state","commandResult","pong","error"] as const;
 
@@ -61,6 +69,7 @@ export interface HelloMessage {
   token?: string;
   transferTicket?: string;
   encoding?: WireEncoding;
+  deltaComponents?: boolean;
 }
 
 export interface CommandMessage {
@@ -92,6 +101,8 @@ export interface WireEntity {
   kind: string;
   components: Record<string, unknown>;
   transform?: WireTransform;
+  removedComponents?: string[];
+  removedTransform?: boolean;
 }
 
 export interface WireEvent {
@@ -162,6 +173,7 @@ export interface BuildHelloOptions {
   token?: string;
   transferTicket?: string;
   encoding?: WireEncoding;
+  deltaComponents?: boolean;
 }
 
 export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
@@ -180,6 +192,9 @@ export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
   }
   if (opts.encoding === "json" || opts.encoding === "binary") {
     message.encoding = opts.encoding;
+  }
+  if (typeof opts.deltaComponents === "boolean") {
+    message.deltaComponents = opts.deltaComponents;
   }
   return message;
 }

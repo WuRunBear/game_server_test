@@ -59,7 +59,7 @@ const REQUEST_ID_MAX := 64
 const TRANSFER_TICKET_MAX := 256
 
 
-static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "") -> Dictionary:
+static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "", delta_components: bool = false) -> Dictionary:
     var message: Dictionary = {
         "type": MESSAGE_HELLO,
         "protocol": PROTOCOL_VERSION,
@@ -72,6 +72,8 @@ static func build_hello(participant_key: String = "", token: String = "", transf
         message["transferTicket"] = transfer_ticket
     if not encoding.is_empty():
         message["encoding"] = encoding
+    if delta_components:
+        message["deltaComponents"] = true
     return message
 
 

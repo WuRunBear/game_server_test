@@ -53,6 +53,16 @@ export interface HelloMessage {
    * from JSON).
    */
   encoding?: HelloEncoding;
+  /**
+   * Optional component-delta replication negotiation (additive in protocol v2).
+   * Default false: legacy clients receive complete wire entities on every
+   * changed upsert. When true, upserts for already-known entities are partial
+   * (`components` has only changed/added components, `removedComponents` lists
+   * deleted names, `transform` is present only when changed) and clients merge
+   * them into their cached entity. The first state (`full: true`) remains
+   * complete.
+   */
+  deltaComponents?: boolean;
 }
 
 export interface CommandMessage {
@@ -102,6 +112,7 @@ const HelloSchema = z
     token: tokenSchema.optional(),
     transferTicket: transferTicketSchema.optional(),
     encoding: z.enum(HELLO_ENCODINGS).optional(),
+    deltaComponents: z.boolean().optional(),
   })
   .strict();
 
@@ -140,8 +151,17 @@ export interface WireTransform {
 export interface WireEntity {
   id: number;
   kind: string;
+  /**
+   * Complete replicated component map on full states and newly visible
+   * entities; for component-delta upserts (negotiated via
+   * `hello.deltaComponents`) only changed/added components (possibly `{}`).
+   */
   components: Record<string, unknown>;
   transform?: WireTransform;
+  /** Delta upserts only: component names deleted since the last sent entity. */
+  removedComponents?: string[];
+  /** Delta upserts only: true when the entity's transform was removed. */
+  removedTransform?: boolean;
 }
 
 export interface WireEvent {

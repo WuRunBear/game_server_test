@@ -4867,7 +4867,7 @@
     socket.onopen = function () {
       if (state.ws !== socket) return;
       setStatus("joining", "已连接，正在加入…");
-      var hello = { type: "hello", protocol: PROTOCOL_VERSION };
+      var hello = { type: "hello", protocol: PROTOCOL_VERSION, deltaComponents: true };
       if (key) hello.participantKey = key;
       if (token) hello.token = token;
       sendRaw(hello);
@@ -5131,8 +5131,33 @@
         if (!ent || typeof ent !== "object" || Array.isArray(ent)) continue;
         var id = typeof ent.id === "number" && Number.isFinite(ent.id) ? ent.id : Number(keys[k]);
         if (!Number.isFinite(id)) continue;
-        var stored = ent.id === id ? ent : Object.assign({}, ent, { id: id });
-        state.entities.set(id, stored);
+        var existing = state.entities.get(id);
+        if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
+          var fresh = ent.id === id ? ent : Object.assign({}, ent, { id: id });
+          state.entities.set(id, fresh);
+          continue;
+        }
+        var comps = {};
+        if (existing.components && typeof existing.components === "object" && !Array.isArray(existing.components)) {
+          var oldCompKeys = Object.keys(existing.components);
+          for (var oc = 0; oc < oldCompKeys.length; oc += 1) comps[oldCompKeys[oc]] = existing.components[oldCompKeys[oc]];
+        }
+        if (ent.components && typeof ent.components === "object" && !Array.isArray(ent.components)) {
+          var newCompKeys = Object.keys(ent.components);
+          for (var nc = 0; nc < newCompKeys.length; nc += 1) comps[newCompKeys[nc]] = ent.components[newCompKeys[nc]];
+        }
+        if (Array.isArray(ent.removedComponents)) {
+          for (var rc = 0; rc < ent.removedComponents.length; rc += 1) delete comps[String(ent.removedComponents[rc])];
+        }
+        var merged = {};
+        var existingKeys = Object.keys(existing);
+        for (var ek = 0; ek < existingKeys.length; ek += 1) merged[existingKeys[ek]] = existing[existingKeys[ek]];
+        merged.id = id;
+        merged.kind = typeof ent.kind === "string" ? ent.kind : (typeof existing.kind === "string" ? existing.kind : "");
+        merged.components = comps;
+        if (ent.removedTransform === true) delete merged.transform;
+        else if (ent.transform !== undefined) merged.transform = ent.transform;
+        state.entities.set(id, merged);
       }
       state.indexDirty = true;
     }

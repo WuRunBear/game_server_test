@@ -25,6 +25,17 @@ export const PROTOCOL_MANIFEST = {
   binaryFormatVersion: BINARY_FORMAT_VERSION,
   binaryMagic: String.fromCharCode(BINARY_MAGIC_0, BINARY_MAGIC_1),
 
+  // Additive v2 per-component delta replication negotiation (opt-in per
+  // session via hello.deltaComponents; default false keeps legacy complete
+  // entity upserts). Delta upserts use WireEntity.removedComponents (names
+  // deleted since the previous state) and WireEntity.removedTransform.
+  deltaComponents: {
+    helloField: "deltaComponents",
+    default: false,
+    removedComponentsField: "removedComponents",
+    removedTransformField: "removedTransform",
+  },
+
   clientMessages: ["hello", "command", "ping"],
   serverMessages: ["welcome", "reject", "state", "commandResult", "pong", "error"],
 

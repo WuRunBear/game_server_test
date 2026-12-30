@@ -179,6 +179,10 @@ interface EntitySnapshot {
   kind: string;
   ownerKey: string | undefined;
   transform: { x: number; y: number; space: string } | undefined;
+  /** Bumped whenever transform presence or values change. */
+  transformVersion: number;
+  /** Bumped whenever replicated components change or ownership changes. */
+  componentsGeneration: number;
   entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>;
   version: number;
   alwaysReplicatedCount: number;
@@ -193,7 +197,19 @@ interface EntitySyncState {
    * rebuilding and re-stringifying a canonical document for every entity.
    */
   components: NormalizedComponentEntry[];
+  /** Component name -> entity version at which its normalized value last changed. */
+  componentVersions: Map<string, number>;
   componentsRevision: number;
+}
+
+interface SentEntityDeltaState {
+  entityVersion: number;
+  kind: string;
+  transformVersion: number;
+  hasTransform: boolean;
+  componentsGeneration: number;
+  /** Component names previously sent to this session -> their sent versions. */
+  componentVersions: Map<string, number>;
 }
 
 class SessionState {
@@ -205,9 +221,12 @@ class SessionState {
   framesSent = 0;
   stateFramesSent = 0;
   readonly lastSent = new Map<EntityId, number>();
+  /** Per-entity sent component/transform tracking for negotiated delta sessions. */
+  readonly deltaSent = new Map<EntityId, SentEntityDeltaState>();
   /** Reusable per-sync scratch storage (cleared before use). */
   readonly candidateIds: EntityId[] = [];
   readonly visibleIds = new Set<EntityId>();
+  readonly visibleComponentNames = new Set<string>();
 
   constructor(
     readonly sessionId: string,
@@ -216,6 +235,7 @@ class SessionState {
     readonly connectedAtTick: number,
     readonly connection: ClientConnection,
     readonly roles: readonly string[],
+    readonly deltaComponents: boolean,
   ) {
     const state = this;
     this.view = {
@@ -651,6 +671,7 @@ export class WorldServer {
     session.events = [];
     session.queuedCommands = 0;
     session.lastSent.clear();
+    session.deltaSent.clear();
   }
 
   /**
@@ -1046,6 +1067,7 @@ export class WorldServer {
       this.world.tick,
       conn,
       sessionRoles,
+      message.deltaComponents === true,
     );
     connectionState.sessionId = sessionId;
     this.sessions.set(sessionId, session);
@@ -1075,6 +1097,7 @@ export class WorldServer {
       session.events = [];
       session.queuedCommands = 0;
       session.lastSent.clear();
+      session.deltaSent.clear();
       this.sendMessage(conn, { type: "reject", reason: "join_failed" });
       this.closeConnection(conn);
       return;
@@ -1945,6 +1968,12 @@ export class WorldServer {
    * Reconcile per-entity replication state in place: the version map is
    * reused across ticks (destroyed ids pruned) to avoid allocating and
    * rebuilding a 10k-entry map every tick on large worlds.
+   *
+   * Component values are diffed structurally per component name. Unchanged
+   * normalized component entries are reused (no deep clone of large
+   * memory/relationship components on transform-only moves); added/changed/
+   * removed components bump only their per-component version so negotiated
+   * delta sessions can send partial upserts.
    */
   private computeEntityVersions(): Map<EntityId, EntitySyncState> {
     const versions = this.entityVersions;
@@ -1992,11 +2021,16 @@ export class WorldServer {
         const transform = rawTransform
           ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
           : undefined;
+        const components = buildNormalizedComponents(entries);
+        const componentVersions = new Map<string, number>();
+        for (const entry of components) componentVersions.set(entry.name, 1);
         const snapshot: EntitySnapshot = {
           id: eid,
           kind,
           ownerKey,
           transform,
+          transformVersion: transform !== undefined ? 1 : 0,
+          componentsGeneration: 1,
           entries,
           version: 1,
           alwaysReplicatedCount,
@@ -2004,20 +2038,100 @@ export class WorldServer {
         };
         versions.set(eid, {
           snapshot,
-          components: buildNormalizedComponents(entries),
+          components,
+          componentVersions,
           componentsRevision: revision,
         });
         continue;
       }
 
       const snapshot = prior.snapshot;
-      const unchanged =
-        snapshot.kind === kind &&
-        snapshot.ownerKey === ownerKey &&
-        transformEquals(snapshot.transform, rawTransform) &&
-        componentsCanonicallyEqual(prior.components, entries);
+      const kindChanged = snapshot.kind !== kind;
+      const ownerChanged = snapshot.ownerKey !== ownerKey;
+      const transformChanged = !transformEquals(snapshot.transform, rawTransform);
 
-      if (unchanged) {
+      // Two-pointer canonical diff of current replicated entries against the
+      // previous normalized components. `nextComponents` stays null while
+      // everything matches, so unchanged entities allocate nothing.
+      const prevComponents = prior.components;
+      let nextComponents: NormalizedComponentEntry[] | null = null;
+      let changedNames: string[] | null = null;
+      let removedNames: string[] | null = null;
+      let pi = 0;
+      for (const [type, value] of entries) {
+        if (isOmittedCanonicalValue(value)) continue;
+        const name = type.name;
+        while (pi < prevComponents.length && prevComponents[pi]!.name < name) {
+          if (nextComponents === null) nextComponents = prevComponents.slice(0, pi);
+          (removedNames ??= []).push(prevComponents[pi]!.name);
+          pi += 1;
+        }
+        if (nextComponents === null) {
+          if (pi < prevComponents.length && prevComponents[pi]!.name === name) {
+            const previous = prevComponents[pi]!;
+            if (canonicalEqualsJson(previous.value, value)) {
+              pi += 1;
+              continue;
+            }
+            nextComponents = prevComponents.slice(0, pi);
+            const normalized = normalizeComponentValue(value);
+            if (normalized === OMIT_VALUE) {
+              (removedNames ??= []).push(name);
+            } else {
+              nextComponents.push({ name, value: normalized });
+              (changedNames ??= []).push(name);
+            }
+            pi += 1;
+            continue;
+          }
+          // New component inserted in sorted order.
+          nextComponents = prevComponents.slice(0, pi);
+          const normalized = normalizeComponentValue(value);
+          if (normalized !== OMIT_VALUE) {
+            nextComponents.push({ name, value: normalized });
+            (changedNames ??= []).push(name);
+          }
+          continue;
+        }
+        if (pi < prevComponents.length && prevComponents[pi]!.name === name) {
+          const previous = prevComponents[pi]!;
+          if (canonicalEqualsJson(previous.value, value)) {
+            nextComponents.push(previous);
+          } else {
+            const normalized = normalizeComponentValue(value);
+            if (normalized === OMIT_VALUE) {
+              (removedNames ??= []).push(name);
+            } else {
+              nextComponents.push({ name, value: normalized });
+              (changedNames ??= []).push(name);
+            }
+          }
+          pi += 1;
+        } else {
+          const normalized = normalizeComponentValue(value);
+          if (normalized !== OMIT_VALUE) {
+            nextComponents.push({ name, value: normalized });
+            (changedNames ??= []).push(name);
+          }
+        }
+      }
+      if (nextComponents === null) {
+        if (pi < prevComponents.length) {
+          nextComponents = prevComponents.slice(0, pi);
+          while (pi < prevComponents.length) {
+            (removedNames ??= []).push(prevComponents[pi]!.name);
+            pi += 1;
+          }
+        }
+      } else {
+        while (pi < prevComponents.length) {
+          (removedNames ??= []).push(prevComponents[pi]!.name);
+          pi += 1;
+        }
+      }
+      const componentsChanged = nextComponents !== null;
+
+      if (!kindChanged && !ownerChanged && !transformChanged && !componentsChanged) {
         prior.componentsRevision = revision;
         snapshot.entries = entries;
         snapshot.alwaysReplicatedCount = alwaysReplicatedCount;
@@ -2025,16 +2139,29 @@ export class WorldServer {
         continue;
       }
 
-      snapshot.kind = kind;
-      snapshot.ownerKey = ownerKey;
-      snapshot.transform = rawTransform
-        ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
-        : undefined;
+      const nextVersion = snapshot.version + 1;
+      snapshot.version = nextVersion;
+      if (kindChanged) snapshot.kind = kind;
+      if (ownerChanged) snapshot.ownerKey = ownerKey;
+      if (transformChanged) {
+        snapshot.transform = rawTransform
+          ? { x: rawTransform.x, y: rawTransform.y, space: rawTransform.space }
+          : undefined;
+        snapshot.transformVersion += 1;
+      }
+      if (componentsChanged) {
+        prior.components = nextComponents!;
+        if (changedNames !== null) {
+          for (const name of changedNames) prior.componentVersions.set(name, nextVersion);
+        }
+        if (removedNames !== null) {
+          for (const name of removedNames) prior.componentVersions.delete(name);
+        }
+      }
+      if (ownerChanged || componentsChanged) snapshot.componentsGeneration += 1;
       snapshot.entries = entries;
-      snapshot.version += 1;
       snapshot.alwaysReplicatedCount = alwaysReplicatedCount;
       snapshot.ownerReplicatedCount = ownerReplicatedCount;
-      prior.components = buildNormalizedComponents(entries);
       prior.componentsRevision = revision;
     }
 
@@ -2079,6 +2206,169 @@ export class WorldServer {
     return { id: snapshot.id, kind: snapshot.kind, components };
   }
 
+  /** Complete wire entity for a delta session (full state or newly visible entity). */
+  private buildCompleteDeltaWire(
+    syncState: EntitySyncState,
+    participantKey: string,
+  ): WireEntity | null {
+    const snapshot = syncState.snapshot;
+    const components: Record<string, unknown> = {};
+    let includedCount = 0;
+    for (const [type, value] of snapshot.entries) {
+      if (type.replicated === true) {
+        // included for all viewers
+      } else if (type.replicated === "owner" && snapshot.ownerKey === participantKey) {
+        // included for owner only
+      } else {
+        continue;
+      }
+      if (!syncState.componentVersions.has(type.name)) continue;
+      components[type.name] = value;
+      includedCount += 1;
+    }
+
+    if (snapshot.transform === undefined && includedCount === 0) return null;
+    if (snapshot.transform !== undefined) {
+      return {
+        id: snapshot.id,
+        kind: snapshot.kind,
+        transform: {
+          x: snapshot.transform.x,
+          y: snapshot.transform.y,
+          space: snapshot.transform.space,
+        },
+        components,
+      };
+    }
+    return { id: snapshot.id, kind: snapshot.kind, components };
+  }
+
+  private createSentDeltaState(
+    syncState: EntitySyncState,
+    participantKey: string,
+  ): SentEntityDeltaState {
+    const snapshot = syncState.snapshot;
+    const componentVersions = new Map<string, number>();
+    for (const [type] of snapshot.entries) {
+      const allowed =
+        type.replicated === true ||
+        (type.replicated === "owner" && snapshot.ownerKey === participantKey);
+      if (!allowed) continue;
+      const version = syncState.componentVersions.get(type.name);
+      if (version !== undefined) componentVersions.set(type.name, version);
+    }
+    return {
+      entityVersion: snapshot.version,
+      kind: snapshot.kind,
+      transformVersion: snapshot.transformVersion,
+      hasTransform: snapshot.transform !== undefined,
+      componentsGeneration: snapshot.componentsGeneration,
+      componentVersions,
+    };
+  }
+
+  /**
+   * Build a partial delta upsert for an entity already in the session's cache,
+   * updating the per-session sent state in place. Returns null when the wire
+   * representation visible to this session did not actually change.
+   */
+  private syncDeltaEntity(
+    session: SessionState,
+    syncState: EntitySyncState,
+    sent: SentEntityDeltaState,
+    participantKey: string,
+  ): WireEntity | null {
+    const snapshot = syncState.snapshot;
+    const hasTransform = snapshot.transform !== undefined;
+    let includeTransform = false;
+    let removedTransform = false;
+    if (hasTransform) {
+      if (!sent.hasTransform || sent.transformVersion !== snapshot.transformVersion) {
+        includeTransform = true;
+      }
+    } else if (sent.hasTransform) {
+      removedTransform = true;
+    }
+
+    let changedComponents: Record<string, unknown> | null = null;
+    let removedComponents: string[] | null = null;
+    if (sent.componentsGeneration !== snapshot.componentsGeneration) {
+      const visibleNames = session.visibleComponentNames;
+      visibleNames.clear();
+      for (const [type, value] of snapshot.entries) {
+        if (type.replicated === true) {
+          // always replicated
+        } else if (type.replicated === "owner" && snapshot.ownerKey === participantKey) {
+          // owner replicated
+        } else {
+          continue;
+        }
+        const version = syncState.componentVersions.get(type.name);
+        if (version === undefined) continue;
+        visibleNames.add(type.name);
+        if (sent.componentVersions.get(type.name) !== version) {
+          if (changedComponents === null) changedComponents = {};
+          changedComponents[type.name] = value;
+        }
+      }
+      for (const name of sent.componentVersions.keys()) {
+        if (!visibleNames.has(name)) {
+          if (removedComponents === null) removedComponents = [];
+          removedComponents.push(name);
+        }
+      }
+      if (removedComponents !== null) removedComponents.sort();
+    }
+
+    const kindChanged = sent.kind !== snapshot.kind;
+    const wireChanged =
+      includeTransform ||
+      removedTransform ||
+      changedComponents !== null ||
+      removedComponents !== null ||
+      kindChanged;
+
+    if (!wireChanged) {
+      sent.entityVersion = snapshot.version;
+      sent.kind = snapshot.kind;
+      sent.transformVersion = snapshot.transformVersion;
+      sent.hasTransform = hasTransform;
+      sent.componentsGeneration = snapshot.componentsGeneration;
+      return null;
+    }
+
+    const wire: WireEntity = {
+      id: snapshot.id,
+      kind: snapshot.kind,
+      components: changedComponents ?? {},
+    };
+    if (includeTransform && snapshot.transform !== undefined) {
+      wire.transform = {
+        x: snapshot.transform.x,
+        y: snapshot.transform.y,
+        space: snapshot.transform.space,
+      };
+    }
+    if (removedTransform) wire.removedTransform = true;
+    if (removedComponents !== null) wire.removedComponents = removedComponents;
+
+    sent.entityVersion = snapshot.version;
+    sent.kind = snapshot.kind;
+    sent.transformVersion = snapshot.transformVersion;
+    sent.hasTransform = hasTransform;
+    sent.componentsGeneration = snapshot.componentsGeneration;
+    if (changedComponents !== null) {
+      for (const name of Object.keys(changedComponents)) {
+        const version = syncState.componentVersions.get(name);
+        if (version !== undefined) sent.componentVersions.set(name, version);
+      }
+    }
+    if (removedComponents !== null) {
+      for (const name of removedComponents) sent.componentVersions.delete(name);
+    }
+    return wire;
+  }
+
   private syncSession(
     session: SessionState,
     versions: Map<EntityId, EntitySyncState>,
@@ -2112,17 +2402,29 @@ export class WorldServer {
 
     if (session.needsFull) {
       session.needsFull = false;
-      session.lastSent.clear();
+      if (session.deltaComponents) {
+        session.deltaSent.clear();
+      } else {
+        session.lastSent.clear();
+      }
       const upsert: Record<string, WireEntity> = {};
       for (const eid of candidateIds) {
         // The spatial index is kept in sync with World transforms; guard against
         // stale index entries that have no version state.
-        const snapshot = versions.get(eid)?.snapshot;
-        if (snapshot === undefined) continue;
-        const wire = this.buildWireEntity(snapshot, participantKey);
-        if (wire === null) continue;
-        upsert[String(eid)] = wire;
-        session.lastSent.set(eid, snapshot.version);
+        const syncState = versions.get(eid);
+        if (syncState === undefined) continue;
+        const snapshot = syncState.snapshot;
+        if (session.deltaComponents) {
+          const wire = this.buildCompleteDeltaWire(syncState, participantKey);
+          if (wire === null) continue;
+          upsert[String(eid)] = wire;
+          session.deltaSent.set(eid, this.createSentDeltaState(syncState, participantKey));
+        } else {
+          const wire = this.buildWireEntity(snapshot, participantKey);
+          if (wire === null) continue;
+          upsert[String(eid)] = wire;
+          session.lastSent.set(eid, snapshot.version);
+        }
       }
 
       const pendingEvents = session.events;
@@ -2145,6 +2447,61 @@ export class WorldServer {
     let hasUpsert = false;
     const visibleIds = session.visibleIds;
     visibleIds.clear();
+
+    if (session.deltaComponents) {
+      for (const eid of candidateIds) {
+        const syncState = versions.get(eid);
+        if (syncState === undefined) continue;
+        const snapshot = syncState.snapshot;
+        if (!isSnapshotVisibleTo(snapshot, participantKey)) continue;
+        const sent = session.deltaSent.get(eid);
+        if (sent === undefined) {
+          // Newly visible entity (AOI enter, newly created, etc.): send the
+          // complete entity, never a partial patch.
+          const wire = this.buildCompleteDeltaWire(syncState, participantKey);
+          if (wire === null) continue;
+          visibleIds.add(eid);
+          upsert[String(eid)] = wire;
+          hasUpsert = true;
+          session.deltaSent.set(eid, this.createSentDeltaState(syncState, participantKey));
+          continue;
+        }
+        visibleIds.add(eid);
+        if (sent.entityVersion === snapshot.version) continue;
+        const wire = this.syncDeltaEntity(session, syncState, sent, participantKey);
+        if (wire !== null) {
+          upsert[String(eid)] = wire;
+          hasUpsert = true;
+        }
+      }
+
+      const remove: EntityId[] = [];
+      for (const eid of session.deltaSent.keys()) {
+        if (!visibleIds.has(eid)) {
+          remove.push(eid);
+          session.deltaSent.delete(eid);
+        }
+      }
+      if (remove.length > 1) remove.sort((left, right) => left - right);
+
+      const pendingEvents = session.events;
+      if (!hasUpsert && remove.length === 0 && pendingEvents.length === 0) return;
+
+      const message: StateMessage = {
+        type: "state",
+        tick,
+        upsert,
+        remove,
+      };
+      if (pendingEvents.length > 0) {
+        message.events = pendingEvents;
+        session.events = [];
+      }
+      this.sendMessage(session.connection, message);
+      return;
+    }
+
+    // Legacy sessions keep the original complete-entity upsert behavior.
     for (const eid of candidateIds) {
       const snapshot = versions.get(eid)?.snapshot;
       if (snapshot === undefined) continue;
@@ -2405,22 +2762,6 @@ function canonicalEqualsJson(previous: unknown, current: unknown): boolean {
     if (hasOwnProperty.call(previousRecord, key)) previousKeyCount += 1;
   }
   return matched === previousKeyCount;
-}
-
-function componentsCanonicallyEqual(
-  previous: NormalizedComponentEntry[],
-  entries: ReadonlyArray<readonly [ComponentType<any>, unknown]>,
-): boolean {
-  let index = 0;
-  for (const [type, value] of entries) {
-    if (isOmittedCanonicalValue(value)) continue;
-    if (index >= previous.length) return false;
-    const prior = previous[index]!;
-    if (prior.name !== type.name) return false;
-    if (!canonicalEqualsJson(prior.value, value)) return false;
-    index += 1;
-  }
-  return index === previous.length;
 }
 
 function transformEquals(

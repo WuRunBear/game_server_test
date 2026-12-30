@@ -14,7 +14,9 @@ The generator reads protocol constants from `src/protocol/messages.ts` through
 `src/protocol/manifest.ts`, so protocol version, limits, message names, reject
 reasons, command error codes, encodings and binary format constants stay in one
 place. Command error codes include `rate_limited`, `unknown_command`,
-`handler_error`, `forbidden`, and additive v2 fields include `hello.encoding`.
+`handler_error`, `forbidden`, and additive v2 fields include `hello.encoding`
+and `hello.deltaComponents` (plus `WireEntity.removedComponents` /
+`removedTransform`).
 Eight files are generated: `sdk/ts/protocol.ts`, `sdk/ts/binary.ts`,
 `sdk/ts/WorldClient.ts`, `sdk/godot/WorldProtocol.gd`, `sdk/godot/WorldClient.gd`,
 their byte-identical `examples/godot/sdk/` copies, and
@@ -23,12 +25,16 @@ their byte-identical `examples/godot/sdk/` copies, and
 ## TypeScript (`sdk/ts/`)
 
 - `protocol.ts`: constants (`PROTOCOL_VERSION`, `ENCODINGS`, `DEFAULT_ENCODING`,
-  `BINARY_FORMAT_VERSION`, `BINARY_MAGIC`, limits), wire types,
+  `BINARY_FORMAT_VERSION`, `BINARY_MAGIC`, `DELTA_COMPONENTS`,
+  `DEFAULT_DELTA_COMPONENTS` (wire default `false`), limits), wire types,
   `buildHello/buildCommand/buildPing`, `parseServerMessage(raw)` (JSON),
   `worldUrl(baseUrl, worldId)`. `buildHello` accepts optional `participantKey`,
-  `token`, `transferTicket` and `encoding: "json" | "binary"` (all v2
-  additive fields; `TRANSFER_TICKET_MAX = 256`). `encoding` is omitted from the
-  hello unless explicitly passed.
+  `token`, `transferTicket`, `encoding: "json" | "binary"` and
+  `deltaComponents: boolean` (all v2 additive fields;
+  `TRANSFER_TICKET_MAX = 256`). `encoding`/`deltaComponents` are omitted from
+  the hello unless explicitly passed (boolean `deltaComponents` is preserved
+  when passed). `WireEntity` includes optional `removedComponents` and
+  `removedTransform`.
 - `binary.ts`: generated verbatim from `src/protocol/binary.ts` (only the type
   import path is rewritten to `./protocol.js`). Exposes
   `encodeBinaryClientMessage`, `decodeBinaryClientMessage`,
@@ -45,6 +51,17 @@ their byte-identical `examples/godot/sdk/` copies, and
   the client clears it after sending (tickets are single-use). Infer/forward a
   `"transfer"` event from `state.events`, then create a new `WorldClient` for
   `/worlds/<targetWorldId>` with `transferTicket` set.
+  - **Component-delta merge (default):** `deltaComponents?: boolean` defaults
+    to `true`; the first `hello` includes `"deltaComponents": true`, and the
+    client merges each incoming upsert into its cached entity: on `full: true`
+    the cache is cleared first, `remove` deletes entities, new entities are
+    stored complete, and existing entities keep cached fields while
+    `components` are shallow-merged, `transform` is updated when present (or
+    deleted on `removedTransform: true`), `removedComponents` names are deleted
+    and `kind` is updated. The `"state"` event still delivers the raw wire
+    message. Pass `deltaComponents: false` only for legacy-server compatibility
+    tests (the hello field is then omitted and complete upserts still merge
+    correctly). `client.deltaComponents` exposes the configured value.
   - `encoding?: "json" | "binary"` (default `"json"`): with `"binary"` the
     client still sends its first `hello` as a JSON text frame with
     `encoding: "binary"`, then encodes every outgoing `command`/`ping`/raw frame
@@ -80,22 +97,26 @@ The SDK is compiled/typechecked with the repo and integration-tested in
 
 - `WorldProtocol.gd` (`class_name WorldProtocol`): protocol constants
   (`ENCODINGS`, `DEFAULT_ENCODING`, `BINARY_FORMAT_VERSION`, `BINARY_MAGIC`),
-  `build_hello(participant_key, token, transfer_ticket, encoding = "")`,
+  `build_hello(participant_key, token, transfer_ticket, encoding = "", delta_components = false)`,
   `build_command`, `build_ping`, `parse_server_message`, `world_url`.
   JSON is the default; `encoding` is only added to the hello dictionary when a
-  non-empty value is passed. The Godot client does not implement the binary
+  non-empty value is passed, and `deltaComponents: true` is added only when
+  `delta_components` is true. The Godot client does not implement the binary
   codec (binary frames are an optional additive v2 encoding; use JSON).
 - `WorldClient.gd` (`class_name WorldClient extends Node`): `WebSocketPeer`
   client. Add a `WorldClient` node to the scene tree, call
-  `connect_to_world(url, participant_key, token, transfer_ticket = "")` (the
-  fourth argument is the optional one-time cross-world ticket, cleared after
-  the first `hello`), connect the signals
+  `connect_to_world(url, participant_key, token, transfer_ticket = "", delta_components = true)`
+  (the fourth argument is the optional one-time cross-world ticket, cleared
+  after the first `hello`; the fifth selects component-delta negotiation and
+  defaults to `true`), connect the signals
   (`connected_to_world`, `joined_rejected`, `state_received`,
   `command_result_received`, `server_error_received`, `pong_received`,
-  `connection_closed`, `client_error`), read `entities` (Dictionary id →
-  wire entity) and call `send_command(name, payload, request_id)` /
-  `send_ping()`. `_process(delta)` polls the socket; the node must be in the
-  scene tree.
+  `connection_closed`, `client_error`), read `entities` (Dictionary id → wire
+  entity) and call `send_command(name, payload, request_id)` / `send_ping()`.
+  The client merges partial upserts into `entities` (clearing first on
+  `full: true`, merging components, deleting `removedComponents`, updating
+  transform when present and deleting it on `removedTransform: true`).
+  `_process(delta)` polls the socket; the node must be in the scene tree.
 
 Both scripts are syntax-checked with Godot 4 headless in the generator
 validation flow (see repository history / tests); the generator output itself
@@ -106,10 +127,11 @@ is guarded by `tests/sdk-codegen.test.ts`.
 Static `PersistentWorld.WorldProtocol` constants
 (`ProtocolVersion`, `EncodingJson`, `EncodingBinary`, `DefaultEncoding`,
 `BinaryFormatVersion`, `BinaryMagic`, limits) and JSON builders
-(`BuildHello(participantKey, token, protocolVersion, transferTicket, encoding)`,
+(`BuildHello(participantKey, token, protocolVersion, transferTicket, encoding, deltaComponents)`,
 `BuildCommand`, `BuildPing`, `WorldUrl`) using `System.Text.Json`; works in
-Godot C# or plain .NET. `encoding` is optional and omitted unless passed; the
-C# SDK has no binary codec (JSON default). `TransferTicketMax = 256` and the
+Godot C# or plain .NET. `encoding` and nullable `bool? deltaComponents` are
+optional and omitted unless passed; the C# SDK has no binary codec or entity
+cache (JSON default). `TransferTicketMax = 256` and the
 transfer reject reasons are generated from the manifest. The environment used
 to generate this repo has no `dotnet` toolchain, so this file is generated and
 content-checked but not compiler-tested here.

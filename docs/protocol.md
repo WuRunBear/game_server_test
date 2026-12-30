@@ -35,15 +35,16 @@ server's WebSocket gateway and the message parsers in `src/protocol/messages.ts`
 Any **breaking** change to message shapes, field names/types, or semantics
 requires bumping `PROTOCOL_VERSION` to a new value and publishing a new protocol
 version. Version 2 uses optional additive fields documented below (notably
-`hello.transferTicket`, the `transfer` event, and the opt-in
-`hello.encoding: "binary"` frame codec); existing v2 JSON clients that omit
+`hello.transferTicket`, the `transfer` event, the opt-in
+`hello.encoding: "binary"` frame codec, and negotiated per-component delta
+replication via `hello.deltaComponents`); existing v2 JSON clients that omit
 them continue to work, and clients must ignore unknown Server → Client fields.
-`PROTOCOL_VERSION` stays `2` for the optional binary encoding because it is
-strictly opt-in per connection and all JSON frames keep their v2 contract. A
-binary client requires a server that supports `hello.encoding` (older strict v2
-servers reject the unknown `hello` field with `invalid_message`). A client must
-send `protocol: 2` in `hello`; the server rejects any other protocol integer
-with `reject {reason: "protocol_mismatch"}`.
+`PROTOCOL_VERSION` stays `2` for these opt-in features because they are
+negotiated per connection and all JSON frames keep their v2 contract. A binary
+or delta-components client requires a server that supports the corresponding
+`hello` field (older strict v2 servers reject the unknown `hello` field with
+`invalid_message`). A client must send `protocol: 2` in `hello`; the server
+rejects any other protocol integer with `reject {reason: "protocol_mismatch"}`.
 
 ---
 
@@ -287,6 +288,7 @@ Request to join the world. Must be sent once per connection before any
 | `token`          | string  | no       | Optional authentication credential, 1–512 chars, no control chars `U+0000`–`U+001F`. Required when the server has an authentication hook that demands it; ignored when no auth is configured. |
 | `transferTicket` | string  | no       | Optional one-time cross-world transfer ticket, 1–256 chars, no control chars `U+0000`–`U+001F`, received in a `transfer` event from the source world. Single-use and TTL-bounded in destination ticks. Never logged. |
 | `encoding`       | string  | no       | Optional wire encoding request: `"json"` (default) or `"binary"`. `"binary"` switches the connection to binary WebSocket frames after this JSON hello (section 1.1/2.2). Any other value is `invalid_message`. |
+| `deltaComponents`| boolean | no       | Optional per-component delta replication negotiation (additive v2; default `false`). When `true`, later upserts for already-known entities are partial component/transform patches (`removedComponents`/`removedTransform` signal deletions) and the client must merge them into its entity cache. `full: true` first states and newly visible entities remain complete. Legacy/omitted clients keep receiving complete entities on every upsert. Must be a boolean if present. |
 
 With a participant key:
 
@@ -326,6 +328,17 @@ Negotiating the optional binary encoding (JSON hello; subsequent frames binary):
   "protocol": 2,
   "participantKey": "alice",
   "encoding": "binary"
+}
+```
+
+Negotiating component-delta replication (can be combined with `encoding`):
+
+```json
+{
+  "type": "hello",
+  "protocol": 2,
+  "participantKey": "alice",
+  "deltaComponents": true
 }
 ```
 
@@ -528,18 +541,20 @@ sync phase; at most one `state` per session per tick.
 | `type`    | string                    | yes      | `"state"`. |
 | `tick`    | integer                   | yes      | World tick this sync corresponds to. |
 | `full`    | boolean                   | no       | `true` for the first state after joining: the client must replace its whole entity cache with `upsert`. Omitted (treat as `false`) on later delta states. |
-| `upsert`  | object (id → `WireEntity`) | yes     | Entities that are newly visible or whose wire state changed since the last state sent to this session. Always present; may be `{}`. Object keys are entity ids as decimal strings. |
+| `upsert`  | object (id → `WireEntity`) | yes     | Entities that are newly visible or whose wire state changed since the last state sent to this session. Always present; may be `{}`. Object keys are entity ids as decimal strings. For legacy sessions each value is complete; for `hello.deltaComponents` sessions, upserts for entities already sent to this session are partial patches. |
 | `remove`  | array of integers         | yes      | Entity ids that are no longer visible or were destroyed. Always present; may be `[]`. |
 | `events`  | array of `WireEvent`      | no       | Transient events queued for this session since its previous state. Omitted when there are none. |
 
 **`WireEntity`** (value in `upsert`):
 
-| Field        | Type   | Required | Description |
-| ------------ | ------ | -------- | ----------- |
-| `id`         | integer | yes     | Entity id (same as its `upsert` key and snapshot/remove id). |
-| `kind`       | string | yes      | Entity kind (game-defined, e.g. `"player"` or `"orb"`). |
-| `transform`  | object | no       | Present for spatial entities: `{ "x": number, "y": number, "space": string }`. Omitted for global entities (no transform). |
-| `components` | object | yes      | Map of component name → JSON value for all components replicated to this session. May be `{}`. Always the entity's complete replicated component set, never a partial patch. |
+| Field               | Type      | Required | Description |
+| ------------------- | --------- | -------- | ----------- |
+| `id`                | integer   | yes      | Entity id (same as its `upsert` key and snapshot/remove id). |
+| `kind`              | string    | yes      | Entity kind (game-defined, e.g. `"player"` or `"orb"`). Always present (even on partial delta upserts). |
+| `transform`         | object    | no       | Present for spatial entities: `{ "x": number, "y": number, "space": string }`. Omitted for global entities (no transform). In negotiated delta mode on an already-known entity it is present only when the transform was added/changed; absence means "unchanged, keep cached transform". |
+| `components`        | object    | yes      | Map of component name → JSON value. Legacy sessions (and `full: true` / newly visible entities in delta mode) receive the complete replicated component set for this viewer. In negotiated delta mode on an already-known entity, this is a patch containing only added/changed components (possibly `{}`); unchanged cached components are kept and deleted names are listed in `removedComponents`. Never contains `null` sentinels for deletions. |
+| `removedComponents` | string[]  | no       | Delta upserts only: component names that were deleted or became non-replicated for this viewer since the previous state sent to this session. Omitted when empty. Clients delete these keys from the cached entity's `components`. |
+| `removedTransform`  | boolean   | no       | Delta upserts only: `true` when the entity's transform was removed (it became global). Clients delete the cached `transform`. Omitted otherwise. |
 
 **`WireEvent`**:
 
@@ -689,12 +704,31 @@ components replicated to this viewer is omitted entirely from `upsert`.
 
 - The first `state` sent to a session has `"full": true`. It lists every entity
   currently visible to that session in `upsert` (`remove` is `[]`). The client
-  must clear its entity cache and use `upsert` as the new cache.
+  must clear its entity cache and use `upsert` as the new cache. A full state is
+  always complete, even for `hello.deltaComponents` sessions.
 - Later states are deltas (`full` omitted). `upsert` contains only entities that
   are newly visible to this session or whose wire state changed since the
-  previous state sent to this session. Each upsert value is the entity's
-  **complete** wire state; replace the cached entity as a whole, do not merge
-  component objects.
+  previous state sent to this session.
+- **Legacy sessions** (`hello.deltaComponents` omitted or `false`): every upsert
+  value is the entity's **complete** wire state; replace the cached entity as a
+  whole. This is unchanged from earlier v2 behavior.
+- **Negotiated delta sessions** (`hello.deltaComponents: true`): an upsert for
+  an entity the session has not received before (newly visible via AOI enter,
+  newly created, or first state after (re)connect) is **complete** (transform +
+  all replicated components for this viewer). An upsert for an
+  already-known entity is a **partial patch**:
+  - `id` and `kind` are always present;
+  - `transform` is present only when created or changed (add/update; removal is
+    signalled by `removedTransform: true`);
+  - `components` contains only components added or changed since the last state
+    sent to this session (possibly `{}`);
+  - `removedComponents` (when non-empty) lists component names deleted from the
+    entity or no longer replicated to this viewer (for example an
+    `"owner"`-replicated component after ownership transfer).
+  - The server tracks per-entity per-component versions and per-session sent
+    names/versions, so an in-place mutation of a component value, addition,
+    removal, ownership change or transform-only change sends only the affected
+    pieces. Transform-only changes send `transform` with `components: {}`.
 - `remove` lists ids that left visibility (for example the viewer moved to
   another space or another entity moved out of range) or were destroyed.
 - `state` is **skipped** for a session when there is nothing to upsert, nothing
@@ -710,7 +744,8 @@ components replicated to this viewer is omitted entirely from `upsert`.
   `remove`. A game may later create and bind a replacement entity, which appears
   as a normal upsert with a new id.
 
-Suggested client cache update:
+Suggested client cache update (handles both legacy complete upserts and
+negotiated partial upserts):
 
 ```text
 on state(msg):
@@ -719,11 +754,32 @@ on state(msg):
   for id in msg.remove:
     cache.delete(id)
   for (key, entity) in msg.upsert:
-    cache.set(entity.id, entity)       # key == String(entity.id)
+    existing = cache.get(entity.id)
+    if existing is missing:
+      cache.set(entity.id, entity)             # complete for new entities
+    else:
+      merged = copy(existing)                  # keep id/kind/transform
+      merged.kind = entity.kind
+      if entity.transform is present:
+        merged.transform = entity.transform
+      if entity.removedTransform === true:
+        delete merged.transform
+      merged.components = shallowCopy(existing.components)
+      for (name, value) in entity.components:
+        merged.components[name] = value
+      for name in entity.removedComponents ?? []:
+        delete merged.components[name]
+      cache.set(entity.id, merged)
   if msg.events:
     for event in msg.events:
       dispatch(event.name, event.payload)
 ```
+
+Legacy complete upserts are safe under the same merge (every replicated
+component is present and overwritten); only keys deleted from a complete legacy
+entity would differ, which is why legacy servers never send partial patches.
+The reference SDKs (`WorldClient` TS/Godot) and browser clients negotiate
+`deltaComponents: true` by default and implement this merge.
 
 #### `commandResult`
 
@@ -921,9 +977,10 @@ corresponding flag bit is set. Optional fields follow the JSON rules (absent
 fields are omitted, not null, unless explicitly nullable).
 
 - **`hello` (`0x01`)**: `flags:u8` (bit0 `participantKey`, bit1 `token`,
-  bit2 `transferTicket`, bit3 `encoding`), `protocol:Number`, `[participantKey:
-  string]`, `[token:string]`, `[transferTicket:string]`, `[encoding:u8
-  (0="json", 1="binary")]`.
+  bit2 `transferTicket`, bit3 `encoding`, bit4 `deltaComponents`),
+  `protocol:Number`, `[participantKey:string]`, `[token:string]`,
+  `[transferTicket:string]`, `[encoding:u8 (0="json", 1="binary")]`,
+  `[deltaComponents:u8 (0=false, 1=true)]`.
 - **`command` (`0x02`)**: `flags:u8` (bit0 `payload`, bit1 `requestId`),
   `name:string`, `[payload:value]`, `[requestId:string]`.
 - **`ping` (`0x03`)**: `flags:u8` (bit0 `t`), `[t:Number]`.
@@ -933,16 +990,19 @@ fields are omitted, not null, unless explicitly nullable).
 - **`reject` (`0x82`)**: `reason:string`.
 - **`state` (`0x83`)**: `tick:uvarint`, `flags:u8` (bit0 `full: true` present,
   bit1 `events` present), `upsertCount:uvarint`, then for each upserted entity:
-  `entityFlags:u8` (bit0 transform present), `id:uvarint` (positive safe
-  integer; the JSON upsert key is `String(id)` and must equal `entity.id`),
-  `kind:string`, `[transformX:Number transformY:Number space:string]`,
-  `componentCount:uvarint`, then `componentCount` × (`name:string`,
-  `value:value`); then `removeCount:uvarint`, then `removeCount` × `id:uvarint`
-  (positive); if the events flag is set: `eventCount:uvarint`, then
-  `eventCount` × (`name:string`, `payloadFlag:u8` (`0` absent / `1` present),
-  `[payload:value]`). Empty `remove`/`events`/`upsert` are still encoded with
-  count 0; `full` absent encodes as flags bit0=0; `events` absent vs `[]` is
-  preserved by bit1.
+  `entityFlags:u8` (bit0 transform present, bit1 `removedComponents` present,
+  bit2 `removedTransform` true), `id:uvarint` (positive safe integer; the JSON
+  upsert key is `String(id)` and must equal `entity.id`), `kind:string`,
+  `[transformX:Number transformY:Number space:string]`, `componentCount:uvarint`,
+  then `componentCount` × (`name:string`, `value:value`); if bit1 is set:
+  `removedCount:uvarint`, then `removedCount` × `name:string`; then
+  `removeCount:uvarint`, then `removeCount` × `id:uvarint` (positive); if the
+  events flag is set: `eventCount:uvarint`, then `eventCount` × (`name:string`,
+  `payloadFlag:u8` (`0` absent / `1` present), `[payload:value]`). Empty
+  `remove`/`events`/`upsert` are still encoded with count 0; `full` absent
+  encodes as flags bit0=0; `events` absent vs `[]` is preserved by bit1;
+  `removedComponents: []` vs omitted is preserved by entityFlags bit1 and
+  `removedTransform: true` by bit2 (false/absent both encode as bit2=0).
 - **`commandResult` (`0x84`)**: `flags:u8` (bit0 `ok`, bit1 `error`),
   `requestId:string`, `name:string`, `tick:uvarint`, `[error:string]`.
 - **`pong` (`0x85`)**: `flags:u8` (bit0 `t`), `tick:uvarint`, `[t:Number]`.

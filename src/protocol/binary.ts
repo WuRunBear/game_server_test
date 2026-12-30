@@ -456,6 +456,7 @@ export function encodeBinaryClientMessage(message: ClientMessage): Uint8Array {
       if (message.token !== undefined) flags |= 0x02;
       if (message.transferTicket !== undefined) flags |= 0x04;
       if (message.encoding !== undefined) flags |= 0x08;
+      if (message.deltaComponents !== undefined) flags |= 0x10;
       writer.u8(flags);
       if (typeof message.protocol !== "number" || !Number.isInteger(message.protocol)) {
         throw new Error("binary: hello.protocol must be an integer");
@@ -468,6 +469,12 @@ export function encodeBinaryClientMessage(message: ClientMessage): Uint8Array {
         if (message.encoding === "json") writer.u8(0);
         else if (message.encoding === "binary") writer.u8(1);
         else throw new Error("binary: invalid hello.encoding");
+      }
+      if (message.deltaComponents !== undefined) {
+        if (typeof message.deltaComponents !== "boolean") {
+          throw new Error("binary: hello.deltaComponents must be a boolean");
+        }
+        writer.u8(message.deltaComponents ? 1 : 0);
       }
       break;
     }
@@ -502,7 +509,7 @@ export function decodeBinaryClientMessage(bytes: Uint8Array): BinaryParseResult<
     switch (typeId) {
       case CLIENT_HELLO: {
         const flags = reader.u8();
-        reservedFlags(flags, 0x0f, "hello");
+        reservedFlags(flags, 0x1f, "hello");
         const protocol = reader.number();
         const hello: ClientMessage = { type: "hello", protocol };
         if (flags & 0x01) hello.participantKey = reader.string();
@@ -513,6 +520,12 @@ export function decodeBinaryClientMessage(bytes: Uint8Array): BinaryParseResult<
           if (encoding === 0) hello.encoding = "json";
           else if (encoding === 1) hello.encoding = "binary";
           else fail("invalid hello encoding");
+        }
+        if (flags & 0x10) {
+          const deltaComponents = reader.u8();
+          if (deltaComponents === 0) hello.deltaComponents = false;
+          else if (deltaComponents === 1) hello.deltaComponents = true;
+          else fail("invalid hello deltaComponents flag");
         }
         message = hello;
         break;
@@ -568,6 +581,8 @@ function writeWireEntity(writer: ByteWriter, entity: unknown): void {
   }
   let flags = 0;
   if (record.transform !== undefined) flags |= 0x01;
+  if (record.removedComponents !== undefined) flags |= 0x02;
+  if (record.removedTransform === true) flags |= 0x04;
   writer.u8(flags);
   writer.uvarint(id);
   writer.string(record.kind);
@@ -589,6 +604,22 @@ function writeWireEntity(writer: ByteWriter, entity: unknown): void {
     writer.string(key);
     writer.value(components[key]);
   }
+  if (record.removedComponents !== undefined) {
+    const removed = record.removedComponents;
+    if (!Array.isArray(removed)) {
+      throw new Error("binary: entity removedComponents must be an array");
+    }
+    writer.uvarint(removed.length);
+    for (const name of removed) {
+      if (typeof name !== "string") {
+        throw new Error("binary: entity removedComponents entries must be strings");
+      }
+      writer.string(name);
+    }
+  }
+  if (record.removedTransform !== undefined && typeof record.removedTransform !== "boolean") {
+    throw new Error("binary: entity removedTransform must be a boolean");
+  }
 }
 
 function readWireEntity(reader: ByteReader): {
@@ -596,9 +627,11 @@ function readWireEntity(reader: ByteReader): {
   kind: string;
   components: Record<string, unknown>;
   transform?: { x: number; y: number; space: string };
+  removedComponents?: string[];
+  removedTransform?: boolean;
 } {
   const flags = reader.u8();
-  reservedFlags(flags, 0x01, "entity");
+  reservedFlags(flags, 0x07, "entity");
   const id = reader.uvarint();
   if (id < 1) fail("entity id must be positive");
   const kind = reader.string();
@@ -624,10 +657,30 @@ function readWireEntity(reader: ByteReader): {
       configurable: true,
     });
   }
-  if (transform !== undefined) {
-    return { id, kind, components, transform };
+  let removedComponents: string[] | undefined;
+  if (flags & 0x02) {
+    const removedCount = reader.uvarint();
+    if (removedCount > Math.floor(reader.remaining / 1)) {
+      fail("removed component count exceeds frame");
+    }
+    removedComponents = new Array<string>(removedCount);
+    for (let index = 0; index < removedCount; index += 1) {
+      removedComponents[index] = reader.string();
+    }
   }
-  return { id, kind, components };
+  const removedTransform = (flags & 0x04) !== 0 ? true : undefined;
+  const entity: {
+    id: number;
+    kind: string;
+    components: Record<string, unknown>;
+    transform?: { x: number; y: number; space: string };
+    removedComponents?: string[];
+    removedTransform?: boolean;
+  } = { id, kind, components };
+  if (transform !== undefined) entity.transform = transform;
+  if (removedComponents !== undefined) entity.removedComponents = removedComponents;
+  if (removedTransform !== undefined) entity.removedTransform = removedTransform;
+  return entity;
 }
 
 export function encodeBinaryServerMessage(message: ServerMessage): Uint8Array {

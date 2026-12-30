@@ -71,6 +71,14 @@ export const DEFAULT_ENCODING: WireEncoding = ${queryString(MANIFEST.defaultEnco
 export const BINARY_FORMAT_VERSION = ${MANIFEST.binaryFormatVersion};
 export const BINARY_MAGIC = ${queryString(MANIFEST.binaryMagic)};
 
+export const DELTA_COMPONENTS = {
+  helloField: ${queryString(MANIFEST.deltaComponents.helloField)},
+  default: ${MANIFEST.deltaComponents.default},
+  removedComponentsField: ${queryString(MANIFEST.deltaComponents.removedComponentsField)},
+  removedTransformField: ${queryString(MANIFEST.deltaComponents.removedTransformField)},
+} as const;
+export const DEFAULT_DELTA_COMPONENTS = DELTA_COMPONENTS.default;
+
 export const CLIENT_MESSAGES = ${JSON.stringify(MANIFEST.clientMessages)} as const;
 export const SERVER_MESSAGES = ${JSON.stringify(MANIFEST.serverMessages)} as const;
 
@@ -113,6 +121,7 @@ export interface HelloMessage {
   token?: string;
   transferTicket?: string;
   encoding?: WireEncoding;
+  deltaComponents?: boolean;
 }
 
 export interface CommandMessage {
@@ -144,6 +153,8 @@ export interface WireEntity {
   kind: string;
   components: Record<string, unknown>;
   transform?: WireTransform;
+  removedComponents?: string[];
+  removedTransform?: boolean;
 }
 
 export interface WireEvent {
@@ -214,6 +225,7 @@ export interface BuildHelloOptions {
   token?: string;
   transferTicket?: string;
   encoding?: WireEncoding;
+  deltaComponents?: boolean;
 }
 
 export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
@@ -232,6 +244,9 @@ export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
   }
   if (opts.encoding === "json" || opts.encoding === "binary") {
     message.encoding = opts.encoding;
+  }
+  if (typeof opts.deltaComponents === "boolean") {
+    message.deltaComponents = opts.deltaComponents;
   }
   return message;
 }
@@ -417,6 +432,12 @@ export interface WorldClientOptions {
   transferTicket?: string;
   /** Wire encoding negotiated via JSON hello: "json" (default) or "binary" (additive v2). */
   encoding?: WireEncoding;
+  /**
+   * Negotiate per-component delta replication (additive v2, default true).
+   * The client merges partial upserts into its cached entities. Set false to
+   * request legacy complete-entity upserts (for compatibility tests).
+   */
+  deltaComponents?: boolean;
   WebSocket?: WebSocketCtor;
   protocolVersion?: number;
 }
@@ -447,6 +468,44 @@ function resolveDefaultWebSocket(): WebSocketCtor | undefined {
   return typeof candidate === "function" ? candidate : undefined;
 }
 
+/**
+ * Merge an upsert entity into the cached entity. Full states and newly visible
+ * entities arrive complete (existing === undefined); delta upserts carry only
+ * changed/added components, optional transform, removedComponents and
+ * removedTransform, so unchanged cached pieces are preserved.
+ */
+function mergeWireEntity(existing: WireEntity | undefined, incoming: WireEntity): WireEntity {
+  if (existing === undefined) return incoming;
+  const components: Record<string, unknown> = { ...existing.components };
+  if (
+    incoming.components !== null &&
+    typeof incoming.components === "object" &&
+    !Array.isArray(incoming.components)
+  ) {
+    for (const [name, value] of Object.entries(incoming.components)) {
+      components[name] = value;
+    }
+  }
+  if (Array.isArray(incoming.removedComponents)) {
+    for (const name of incoming.removedComponents) {
+      if (typeof name === "string") delete components[name];
+    }
+  }
+  let transform = existing.transform;
+  if (incoming.removedTransform === true) {
+    transform = undefined;
+  } else if (incoming.transform !== undefined) {
+    transform = { ...incoming.transform };
+  }
+  const merged: WireEntity = {
+    id: incoming.id,
+    kind: typeof incoming.kind === "string" ? incoming.kind : existing.kind,
+    components,
+  };
+  if (transform !== undefined) merged.transform = transform;
+  return merged;
+}
+
 export class WorldClient {
   private readonly url: string;
   private readonly helloParticipantKey: string | undefined;
@@ -455,6 +514,7 @@ export class WorldClient {
   private readonly webSocketCtor: WebSocketCtor | undefined;
   private readonly protocolVersion: number;
   private readonly encodingValue: WireEncoding;
+  private readonly deltaComponentsValue: boolean;
 
   private socket: WebSocketLike | null = null;
   private readonly listeners = new Map<keyof WorldClientEventMap, Set<(payload: unknown) => void>>();
@@ -489,10 +549,18 @@ export class WorldClient {
       throw new Error('WorldClient: options.encoding must be "json" or "binary"');
     }
     this.encodingValue = options.encoding ?? "json";
+    if (options.deltaComponents !== undefined && typeof options.deltaComponents !== "boolean") {
+      throw new Error("WorldClient: options.deltaComponents must be a boolean");
+    }
+    this.deltaComponentsValue = options.deltaComponents ?? true;
   }
 
   get encoding(): WireEncoding {
     return this.encodingValue;
+  }
+
+  get deltaComponents(): boolean {
+    return this.deltaComponentsValue;
   }
 
   get entities(): ReadonlyMap<number, WireEntity> {
@@ -563,6 +631,7 @@ export class WorldClient {
         ...(this.helloToken !== undefined ? { token: this.helloToken } : {}),
         ...(transferTicket !== undefined ? { transferTicket } : {}),
         ...(this.encodingValue === "binary" ? { encoding: this.encodingValue } : {}),
+        ...(this.deltaComponentsValue ? { deltaComponents: true } : {}),
       });
       try {
         socket.send(JSON.stringify(hello));
@@ -689,9 +758,12 @@ export class WorldClient {
         for (const id of message.remove) {
           this.entityCache.delete(id);
         }
-        for (const entity of Object.values(message.upsert)) {
-          if (entity !== null && typeof entity === "object" && typeof entity.id === "number") {
-            this.entityCache.set(entity.id, entity);
+        for (const incoming of Object.values(message.upsert)) {
+          if (incoming !== null && typeof incoming === "object" && typeof incoming.id === "number") {
+            this.entityCache.set(
+              incoming.id,
+              mergeWireEntity(this.entityCache.get(incoming.id), incoming),
+            );
           }
         }
         this.tickValue = message.tick;
@@ -773,7 +845,7 @@ const REQUEST_ID_MAX := ${LIMITS.requestIdMax}
 const TRANSFER_TICKET_MAX := ${LIMITS.transferTicketMax}
 
 
-static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "") -> Dictionary:
+static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "", delta_components: bool = false) -> Dictionary:
     var message: Dictionary = {
         "type": MESSAGE_HELLO,
         "protocol": PROTOCOL_VERSION,
@@ -786,6 +858,8 @@ static func build_hello(participant_key: String = "", token: String = "", transf
         message["transferTicket"] = transfer_ticket
     if not encoding.is_empty():
         message["encoding"] = encoding
+    if delta_components:
+        message["deltaComponents"] = true
     return message
 
 
@@ -856,9 +930,10 @@ var _hello_sent: bool = false
 var _request_counter: int = 0
 var _token: String = ""
 var _transfer_ticket: String = ""
+var _delta_components: bool = true
 
 
-func connect_to_world(url: String, participant_key: String = "", token: String = "", transfer_ticket: String = "") -> int:
+func connect_to_world(url: String, participant_key: String = "", token: String = "", transfer_ticket: String = "", delta_components: bool = true) -> int:
     if _socket != null:
         close_connection()
         _socket = null
@@ -866,6 +941,7 @@ func connect_to_world(url: String, participant_key: String = "", token: String =
     self.participant_key = participant_key
     _token = token
     _transfer_ticket = transfer_ticket
+    _delta_components = delta_components
     _socket = WebSocketPeer.new()
     _connecting = true
     _hello_sent = false
@@ -920,6 +996,7 @@ func _reset_state() -> void:
     participant_key = ""
     _token = ""
     _transfer_ticket = ""
+    _delta_components = true
     own_entity_id = -1
     current_tick = 0
     tick_rate = 0
@@ -939,7 +1016,7 @@ func _process(_delta: float) -> void:
         _connecting = false
         var ticket := _transfer_ticket
         _transfer_ticket = ""
-        _send_json(WorldProtocol.build_hello(participant_key, _token, ticket))
+        _send_json(WorldProtocol.build_hello(participant_key, _token, ticket, "", _delta_components))
     # Drain packets in every state: a server may send reject/error and close
     # immediately, and WebSocketPeer can report STATE_CLOSED before the last
     # packet is read. Read buffered packets before emitting connection_closed.
@@ -1008,9 +1085,39 @@ func _apply_state(message: Dictionary) -> void:
                 continue
             var entity_dict: Dictionary = entity
             var entity_id := int(entity_dict.get("id", int(key)))
-            entities[entity_id] = entity_dict
+            var existing = entities.get(entity_id)
+            if typeof(existing) == TYPE_DICTIONARY:
+                entities[entity_id] = _merge_entity(existing, entity_dict, entity_id)
+            else:
+                entities[entity_id] = entity_dict
     current_tick = int(message.get("tick", current_tick))
     state_received.emit(message)
+
+
+func _merge_entity(existing: Dictionary, incoming: Dictionary, entity_id: int) -> Dictionary:
+    var merged: Dictionary = existing.duplicate()
+    var components: Dictionary = {}
+    var existing_components = existing.get("components")
+    if typeof(existing_components) == TYPE_DICTIONARY:
+        components = (existing_components as Dictionary).duplicate()
+    var incoming_components = incoming.get("components")
+    if typeof(incoming_components) == TYPE_DICTIONARY:
+        var incoming_components_dict: Dictionary = incoming_components
+        for component_name in incoming_components_dict.keys():
+            components[component_name] = incoming_components_dict[component_name]
+    var removed = incoming.get("removedComponents")
+    if typeof(removed) == TYPE_ARRAY:
+        var removed_list: Array = removed
+        for component_name in removed_list:
+            components.erase(str(component_name))
+    merged["id"] = entity_id
+    merged["kind"] = str(incoming.get("kind", existing.get("kind", "")))
+    merged["components"] = components
+    if incoming.get("removedTransform", false) == true:
+        merged.erase("transform")
+    elif incoming.has("transform"):
+        merged["transform"] = incoming["transform"]
+    return merged
 
 
 func _send_json(message: Dictionary) -> bool:
@@ -1092,7 +1199,8 @@ ${errorConsts}
             string? token = null,
             int protocolVersion = ProtocolVersion,
             string? transferTicket = null,
-            string? encoding = null)
+            string? encoding = null,
+            bool? deltaComponents = null)
         {
             var message = new Dictionary<string, object?>
             {
@@ -1114,6 +1222,10 @@ ${errorConsts}
             if (!string.IsNullOrEmpty(encoding))
             {
                 message["encoding"] = encoding;
+            }
+            if (deltaComponents.HasValue)
+            {
+                message["deltaComponents"] = deltaComponents.Value;
             }
             return JsonSerializer.Serialize(message);
         }

@@ -51,6 +51,12 @@ export interface WorldClientOptions {
   transferTicket?: string;
   /** Wire encoding negotiated via JSON hello: "json" (default) or "binary" (additive v2). */
   encoding?: WireEncoding;
+  /**
+   * Negotiate per-component delta replication (additive v2, default true).
+   * The client merges partial upserts into its cached entities. Set false to
+   * request legacy complete-entity upserts (for compatibility tests).
+   */
+  deltaComponents?: boolean;
   WebSocket?: WebSocketCtor;
   protocolVersion?: number;
 }
@@ -81,6 +87,44 @@ function resolveDefaultWebSocket(): WebSocketCtor | undefined {
   return typeof candidate === "function" ? candidate : undefined;
 }
 
+/**
+ * Merge an upsert entity into the cached entity. Full states and newly visible
+ * entities arrive complete (existing === undefined); delta upserts carry only
+ * changed/added components, optional transform, removedComponents and
+ * removedTransform, so unchanged cached pieces are preserved.
+ */
+function mergeWireEntity(existing: WireEntity | undefined, incoming: WireEntity): WireEntity {
+  if (existing === undefined) return incoming;
+  const components: Record<string, unknown> = { ...existing.components };
+  if (
+    incoming.components !== null &&
+    typeof incoming.components === "object" &&
+    !Array.isArray(incoming.components)
+  ) {
+    for (const [name, value] of Object.entries(incoming.components)) {
+      components[name] = value;
+    }
+  }
+  if (Array.isArray(incoming.removedComponents)) {
+    for (const name of incoming.removedComponents) {
+      if (typeof name === "string") delete components[name];
+    }
+  }
+  let transform = existing.transform;
+  if (incoming.removedTransform === true) {
+    transform = undefined;
+  } else if (incoming.transform !== undefined) {
+    transform = { ...incoming.transform };
+  }
+  const merged: WireEntity = {
+    id: incoming.id,
+    kind: typeof incoming.kind === "string" ? incoming.kind : existing.kind,
+    components,
+  };
+  if (transform !== undefined) merged.transform = transform;
+  return merged;
+}
+
 export class WorldClient {
   private readonly url: string;
   private readonly helloParticipantKey: string | undefined;
@@ -89,6 +133,7 @@ export class WorldClient {
   private readonly webSocketCtor: WebSocketCtor | undefined;
   private readonly protocolVersion: number;
   private readonly encodingValue: WireEncoding;
+  private readonly deltaComponentsValue: boolean;
 
   private socket: WebSocketLike | null = null;
   private readonly listeners = new Map<keyof WorldClientEventMap, Set<(payload: unknown) => void>>();
@@ -123,10 +168,18 @@ export class WorldClient {
       throw new Error('WorldClient: options.encoding must be "json" or "binary"');
     }
     this.encodingValue = options.encoding ?? "json";
+    if (options.deltaComponents !== undefined && typeof options.deltaComponents !== "boolean") {
+      throw new Error("WorldClient: options.deltaComponents must be a boolean");
+    }
+    this.deltaComponentsValue = options.deltaComponents ?? true;
   }
 
   get encoding(): WireEncoding {
     return this.encodingValue;
+  }
+
+  get deltaComponents(): boolean {
+    return this.deltaComponentsValue;
   }
 
   get entities(): ReadonlyMap<number, WireEntity> {
@@ -197,6 +250,7 @@ export class WorldClient {
         ...(this.helloToken !== undefined ? { token: this.helloToken } : {}),
         ...(transferTicket !== undefined ? { transferTicket } : {}),
         ...(this.encodingValue === "binary" ? { encoding: this.encodingValue } : {}),
+        ...(this.deltaComponentsValue ? { deltaComponents: true } : {}),
       });
       try {
         socket.send(JSON.stringify(hello));
@@ -323,9 +377,12 @@ export class WorldClient {
         for (const id of message.remove) {
           this.entityCache.delete(id);
         }
-        for (const entity of Object.values(message.upsert)) {
-          if (entity !== null && typeof entity === "object" && typeof entity.id === "number") {
-            this.entityCache.set(entity.id, entity);
+        for (const incoming of Object.values(message.upsert)) {
+          if (incoming !== null && typeof incoming === "object" && typeof incoming.id === "number") {
+            this.entityCache.set(
+              incoming.id,
+              mergeWireEntity(this.entityCache.get(incoming.id), incoming),
+            );
           }
         }
         this.tickValue = message.tick;
