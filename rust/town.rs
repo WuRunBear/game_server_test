@@ -9,8 +9,8 @@ mod tests;
 mod travel;
 mod view;
 
-use crate::ecology::{CYCLE, Ecology, EcologySave};
-use crate::fauna::{Wildlife, deposit};
+use crate::ecology::{CYCLE, Ecology, EcologySave, safe_ground as safe};
+use crate::fauna::{Wildlife, deposit, grazing::Consumer};
 use actions::{Action, Human, Intent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -42,9 +42,6 @@ fn neighbours(i: usize) -> impl Iterator<Item = usize> {
 
 fn land(s: &EcologySave, i: usize) -> bool {
     s.cells.get(i).is_some_and(|c| c[0] > 0)
-}
-fn safe(s: &EcologySave, i: usize) -> bool {
-    land(s, i) && s.burn_age[i] != 1 && s.cells[i][4] <= 20
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -137,7 +134,10 @@ impl TownSave {
         tick: u64,
         ids: &[String],
     ) -> Result<(Ecology, Town), String> {
-        if !matches!((self.version, self.ecology.version), (1..=3, 8) | (4, 9)) {
+        if !matches!(
+            (self.version, self.ecology.version),
+            (1..=3, 8) | (4..=5, 9)
+        ) {
             return Err("invalid town ecology version".into());
         }
         let mut eco = Ecology::open(seed, COLS, tick / CYCLE, Some(self.ecology))?;
@@ -184,7 +184,7 @@ impl TownSave {
                 return Err(format!("invalid town resident {}", index + 1));
             }
         }
-        t.stock.restore_motion(self.version)?;
+        t.stock.restore_motion(self.version, s, tick % CYCLE)?;
         t.stock.validate(&HOMES, s)?;
         t.wildlife.restore(self.version, s, tick % CYCLE)?;
         t.restore_foxes(self.version, tick % CYCLE, &eco)?;
@@ -240,7 +240,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 4,
+            version: 5,
             ecology,
             settlement: self.clone(),
         }
@@ -300,8 +300,14 @@ impl Town {
             return;
         }
         self.advance_foxes(phase, eco);
-        self.wildlife
-            .step(phase, &mut eco.state, &eco.terrain, &eco.fauna);
+        let mut arrivals = self
+            .wildlife
+            .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna);
+        self.stock.approach(phase, &eco.state, &mut arrivals);
+        arrivals.resolve(&mut eco.state, phase, |s, who, meal| match who {
+            Consumer::Wild(_) => self.wildlife.consume(s, who, meal),
+            Consumer::Domestic(k) => self.stock.consume(k, s, meal),
+        });
         for r in &mut self.residents {
             if r.motion.goal.is_some() {
                 r.walk(&eco.state);
@@ -317,6 +323,6 @@ impl Town {
             }
         }
         self.stock
-            .step(phase, &mut eco.state, &mut self.stores.yards);
+            .evening(phase, &mut eco.state, &mut self.stores.yards);
     }
 }

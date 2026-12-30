@@ -370,7 +370,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     w.advance_empty(1060).unwrap();
     let mut save = json!(w.save());
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 4);
+    assert_eq!(state["version"], 5);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
     t.as_object_mut().unwrap().remove("fox_routes");
@@ -445,6 +445,72 @@ fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
         resumed.step().unwrap()
     }
     assert!(direct.save() == resumed.save());
+}
+
+#[test]
+fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
+    let mut w = world();
+    w.advance_empty(200).unwrap();
+    let current = json!(w.save());
+    let open = |v: Value| World::open("town", "town", 32, Some(serde_json::from_value(v).unwrap()));
+    let path = "/game/state/settlement/stock/animals";
+    let animals = current.pointer(path).unwrap().as_array().unwrap();
+    let k = animals
+        .iter()
+        .position(|a| a.get("shoot").is_some())
+        .unwrap();
+    assert!(w.save() == open(current.clone()).unwrap().save());
+    for (field, bad) in [
+        ("shoot", json!(0)),
+        ("shoot", Value::Null),
+        ("motion/goal/x", json!(9999)),
+        ("motion/goal", Value::Null),
+        ("activity", json!("returning")),
+        (
+            "eaten",
+            json!(if animals[k]["species"] == "sheep" {
+                3
+            } else {
+                1
+            }),
+        ),
+    ] {
+        let mut corrupt = current.clone();
+        *corrupt.pointer_mut(&format!("{path}/{k}/{field}")).unwrap() = bad;
+        assert!(open(corrupt).is_err(), "{field}");
+    }
+    let mut old = current;
+    old["game"]["state"]["version"] = json!(4);
+    assert!(open(old.clone()).is_err());
+    // Old livestock had a walking destination but no remembered plant.
+    for a in old.pointer_mut(path).unwrap().as_array_mut().unwrap() {
+        if a.as_object_mut().unwrap().remove("shoot").is_some() {
+            let p: crate::motion::Point =
+                serde_json::from_value(a["motion"]["goal"].clone()).unwrap();
+            let slot = 5 + a["id"].as_u64().unwrap() as usize % 20;
+            let stop = place(p.cell(COLS), slot);
+            let here = &a["motion"]["position"];
+            a["motion"]["goal"] = json!((json!(stop) != *here).then_some(stop));
+        }
+    }
+    assert!(
+        old.pointer(path)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["motion"]["goal"].is_object())
+    );
+    let mut upgraded = open(old.clone()).unwrap();
+    let saved = json!(upgraded.save());
+    assert_eq!(saved["game"]["state"]["version"], 5);
+    assert_eq!(saved.pointer(path), old.pointer(path));
+    let mut resumed = restored(&upgraded);
+    upgraded.advance_empty(CYCLE).unwrap();
+    for _ in 0..CYCLE {
+        resumed.step().unwrap();
+    }
+    assert!(upgraded.save() == resumed.save());
 }
 
 #[test]

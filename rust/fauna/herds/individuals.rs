@@ -3,13 +3,14 @@
 use super::{Body, GRAZERS, Kind, RABBIT, Species, VOLE, company, deposit};
 use crate::{
     affect::Affect,
-    ecology::{CYCLE, EcologySave, MAX_SAFE, draw},
+    ecology::{EcologySave, MAX_SAFE, draw, safe_ground as dry},
     fauna::{
         Fauna, appraise, exposure,
+        grazing::{BITE, Consumer, Diner, Grazing, choose_shoot, within_reach},
         hunters::{Pack, Travel},
         predation::Quarry,
     },
-    food::{GroundFood, PlantFood, PlantSource, SERVING},
+    food::GroundFood,
     motion::Point,
     rooted::Rooted,
     terrain::Terrain,
@@ -25,12 +26,6 @@ mod tests;
 // steps at speed 4, including shoots nearer the boundary than a rest stop.
 const DECISIONS: [(u64, usize); 3] = [(200, 160), (560, 160), (1050, 90)];
 const TRIP_STEPS: u64 = 53;
-const REACH: f64 = 8.;
-const BITE: PlantFood = PlantFood {
-    source: PlantSource::Standing,
-    units: 1,
-};
-
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Activity {
@@ -93,11 +88,18 @@ fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
         y: (cell / cols * 100 + 11 + ((entropy >> 12) % 79) as usize) as f64,
     }
 }
-fn dry(s: &EcologySave, i: usize) -> bool {
-    s.cells[i][0] > 0 && s.burn_age[i] != 1 && s.cells[i][4] <= 20
-}
-
 impl Grazer {
+    fn diner(&self, index: usize) -> Diner {
+        let p = self.kind.profile();
+        Diner {
+            consumer: Consumer::Wild(index),
+            id: self.id,
+            position: self.position,
+            shares_per_unit: p.heads_per_grass,
+            diet: p.diet,
+        }
+    }
+
     fn cell(&self, s: &EcologySave) -> usize {
         self.position.cell(s.cols)
     }
@@ -186,13 +188,11 @@ impl Grazer {
             };
             return;
         }
-        let target = s
-            .rooted
-            .as_ref()
-            .filter(|_| {
-                !self.ate && p.grass_food(s, to) > 0 && !fauna.pack.threatens(to, self.kind)
-            })
-            .and_then(|life| life.nearest_grass(s, to, self.position));
+        let target = if self.ate || fauna.pack.threatens(to, self.kind) {
+            None
+        } else {
+            choose_shoot(s, to, self.position, p.diet)
+        };
         self.shoot = target.map(|(id, _)| id);
         let goal = target.map_or_else(|| stop(to, s.cols, roll), |(_, point)| point);
         if !self.reached(goal, s.cols) {
@@ -208,10 +208,7 @@ impl Grazer {
     }
 
     fn reached(&self, goal: Point, cols: usize) -> bool {
-        self.position == goal
-            || (self.shoot.is_some()
-                && self.position.cell(cols) == goal.cell(cols)
-                && self.position.distance_squared(goal) <= REACH * REACH)
+        self.position == goal || (self.shoot.is_some() && within_reach(self.position, goal, cols))
     }
 
     fn walk(&mut self, s: &mut EcologySave) {
@@ -407,20 +404,34 @@ impl Wildlife {
     }
 
     pub(crate) fn step(&mut self, phase: u64, s: &mut EcologySave, t: &Terrain, fauna: &Fauna) {
-        let mut arrivals = Vec::new();
-        let mut travelling = |a: &mut Grazer, index| {
+        let arrivals = self.approach(phase, s, t, fauna);
+        arrivals.resolve(s, phase, |s, who, meal| self.consume(s, who, meal));
+    }
+
+    pub(crate) fn approach(
+        &mut self,
+        phase: u64,
+        s: &mut EcologySave,
+        t: &Terrain,
+        fauna: &Fauna,
+    ) -> Grazing {
+        let mut arrivals = Grazing::default();
+        let mut travelling = |a: &mut Grazer, index, s: &EcologySave| {
             if a.goal.is_some() {
                 return true;
             }
-            if let Some(id) = a.shoot.take() {
-                arrivals.push((id, index));
+            if let Some(id) = a.shoot.take()
+                && !a.ate
+                && !fauna.pack.threatens(a.cell(s), a.kind)
+            {
+                arrivals.arrive(s, id, a.diner(index));
             }
             false
         };
         self.active.retain(|&index| {
             let a = &mut self.animals[index];
             a.walk(s);
-            travelling(a, index)
+            travelling(a, index, s)
         });
         // A stable stagger distributes the decisions without walking every
         // animal on every tick. Nobody is inserted or removed before dawn.
@@ -429,21 +440,26 @@ impl Wildlife {
                 for k in ((phase - start) as usize..self.animals.len()).step_by(width) {
                     let a = &mut self.animals[k];
                     a.decide(s, t, fauna, phase);
-                    if travelling(a, k) {
+                    if travelling(a, k, s) {
                         self.active.push(k);
                     }
                 }
             }
         }
-        // All arrivals this tick compete together, including animals
-        // already within reach when they made their decision.
-        arrivals.retain(|&(id, k)| {
-            let a = &self.animals[k];
-            let i = a.cell(s);
-            !fauna.pack.threatens(i, a.kind)
-                && a.position.distance_squared(Rooted::position(s, i, id)) <= REACH * REACH
-        });
-        self.feed(s, phase, BITE, arrivals, |s, i, id| s.bite(i, id));
+        arrivals
+    }
+
+    pub(crate) fn consume(&mut self, s: &mut EcologySave, who: Consumer, meal: Body) {
+        let Consumer::Wild(k) = who else {
+            unreachable!("wildlife roster")
+        };
+        let a = &mut self.animals[k];
+        a.remove(s);
+        let waste = a.body.digest(meal, a.kind.profile().capacity, 0, 1);
+        deposit(s, a.cell(s), waste);
+        a.ate = true;
+        a.activity = Activity::Grazing;
+        a.add(s);
     }
 
     /// At dawn a serving is no longer reserved for anyone. Hungry animals
@@ -457,81 +473,17 @@ impl Wildlife {
         for (i, food) in servings {
             left[i] = food.units;
         }
-        let queue = self
-            .animals
-            .iter()
-            .enumerate()
-            .filter_map(|(k, a)| {
-                let i = a.cell(s);
-                (!a.ate && left[i] > 0).then_some((i as u64, k))
-            })
-            .collect();
-        self.feed(s, CYCLE, SERVING, queue, |_, i, _| {
-            if left[i] == 0 {
-                return false;
+        let mut arrivals = Grazing::default();
+        for (k, a) in self.animals.iter().enumerate() {
+            if !a.ate && left[a.cell(s)] > 0 {
+                arrivals.at_serving(s, a.diner(k));
             }
-            left[i] -= 1;
-            true
-        });
+        }
+        arrivals.leftovers(s, &mut left, |s, who, meal| self.consume(s, who, meal));
         for (i, amount) in left.into_iter().enumerate() {
             if amount != 0 {
                 deposit(s, i, u16::from(amount));
             }
-        }
-    }
-
-    fn feed(
-        &mut self,
-        s: &mut EcologySave,
-        phase: u64,
-        food: PlantFood,
-        mut queue: Vec<(u64, usize)>,
-        mut take_unit: impl FnMut(&mut EcologySave, usize, u64) -> bool,
-    ) {
-        queue.sort_unstable_by_key(|&(source, k)| {
-            let id = self.animals[k].id;
-            (source, draw(s.seed ^ phase as u32, s.day, id as usize), id)
-        });
-        // Only arrivals at this exact source in the same tick can share
-        // energy. Nutrients transfer once. Unclaimed energy dissipates.
-        let mut portions = [0u16; GRAZERS.len()];
-        let mut previous = None;
-        for (source, k) in queue {
-            if previous != Some(source) {
-                portions.fill(0);
-                previous = Some(source);
-            }
-            let a = &mut self.animals[k];
-            let i = a.cell(s);
-            let p = a.kind.profile();
-            if a.ate || !p.diet.accepts(food) {
-                continue;
-            }
-            let remaining = &mut portions[a.kind as usize];
-            let shared = *remaining > 0;
-            if !dry(s, i) || (!shared && !take_unit(s, i, source)) {
-                a.activity = Activity::Hungry;
-                continue;
-            }
-            a.remove(s);
-            if shared {
-                *remaining -= 1;
-            } else {
-                *remaining = p.heads_per_grass - 1;
-            }
-            let waste = a.body.digest(
-                Body {
-                    energy: 14 / p.heads_per_grass,
-                    nutrients: u16::from(!shared),
-                },
-                p.capacity,
-                0,
-                1,
-            );
-            deposit(s, i, waste);
-            a.ate = true;
-            a.activity = Activity::Grazing;
-            a.add(s);
         }
     }
 

@@ -7,6 +7,7 @@ use std::{
 };
 use world_runtime::{World, ecology::CYCLE};
 mod fox_report;
+mod pasture;
 mod patrol;
 mod replay;
 
@@ -70,6 +71,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         patrol::forage::run()?;
         return Ok(());
     }
+    if args == ["pasture"] {
+        pasture::run()?;
+        return Ok(());
+    }
     if args.first().is_some_and(|a| a == "census") && args.len() <= 3 {
         let days = args
             .get(1)
@@ -128,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | census [days] [world]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | census [days] [world]"
                 .into(),
         );
     }

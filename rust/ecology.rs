@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 pub const CYCLE: u64 = 1200;
 pub const MAX_SAFE: u64 = (1 << 53) - 1;
 
+pub(crate) fn safe_ground(s: &EcologySave, i: usize) -> bool {
+    s.cells.get(i).is_some_and(|c| c[0] > 0 && c[4] <= 20) && s.burn_age[i] != 1
+}
+
 pub fn weather_seed(name: &str) -> u32 {
     name.encode_utf16().fold(0x811c9dc5, |s, c| {
         (s ^ u32::from(c)).wrapping_mul(0x01000193)

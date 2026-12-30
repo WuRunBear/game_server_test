@@ -1,6 +1,7 @@
 //! Live worlds share individual grazers and hunters. The historical population
 //! model is kept separate so migration fixtures can replay the old rules.
 
+pub(crate) mod grazing;
 mod herds;
 mod hunters;
 mod predation;

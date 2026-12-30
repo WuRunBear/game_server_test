@@ -815,6 +815,7 @@ function subjectInfo(e) {
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',e.cellId,activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
   const description = [kind,e.cellId,activity(e),e.home && '家 '+e.home,
+    e.ration!=null && '已吃 '+e.eaten+'/'+e.ration+' 口',
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
   return description.filter(Boolean).join(' · ');
 }
@@ -826,7 +827,7 @@ function surroundings(e) {
   if (plants[e.kind]) facts.push('土壤水 '+p.moisture);
   if ((e.kind==='rabbit' || e.kind==='vole') && p.fox) facts.push('同地有狐狸');
   const shoot=subjects.get(e.shootId);
-  if (shoot) facts.push('距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)));
+  if (shoot) facts.push('距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)),'剩余 '+shoot.biomass+' 点草');
   if (e.kind==='fox' && (p.rabbits || p.voles)) facts.push('同地有猎物');
   return facts.join(' · ');
 }
@@ -1031,7 +1032,7 @@ function inspect(cell) {
   inspectPlot(land);
   // Moving actors publish new coordinates at 20 Hz. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','shootId','age','energy','nutrients','brood','produced']);
+  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','shootId','age','energy','nutrients','eaten','ration','brood','produced']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];
@@ -1040,6 +1041,7 @@ function inspect(cell) {
     const detail = person ? [a.id] : [
       a.female!=null && (a.female?'雌':'雄'), '日龄 '+a.age, '能量 '+a.energy, a.nutrients!=null && '养分 '+a.nutrients
     ];
+    if (a.ration!=null) detail.push('已吃 '+a.eaten+'/'+a.ration+' 口');
     if (a.brood === 'expecting') detail.push(a.species === 'chicken' ? '孵化中' : '怀孕');
     if (a.brood === 'nursing') detail.push(a.species === 'chicken' ? '育雏' : '哺乳');
     if (a.produced) detail.push(a.species === 'chicken' ? '已产蛋' : '已产奶');

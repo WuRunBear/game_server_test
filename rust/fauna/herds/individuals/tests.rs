@@ -1,5 +1,6 @@
 use super::*;
-use crate::ecology::{Ecology, Fox};
+use crate::ecology::{CYCLE, Ecology, Fox};
+use crate::fauna::grazing::REACH;
 
 const PATCH: usize = 36;
 fn patch(rabbits: u16, voles: u16) -> (EcologySave, Terrain, Wildlife) {
