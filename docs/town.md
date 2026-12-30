@@ -2556,7 +2556,7 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   Counts at HEAD: `tests/town` 17 files / 173 tests (16 files / 158 before +
   `ai-deep.test.ts` 15), + `tests/town-sim.test.ts` (7) = 18 files / 180 tests,
   path filter incl. `tests/town-autopilot.test.ts` (10) = 19 files / 190 tests;
-  full suite 88 files / 897 tests.
+  full suite 89 files / 908 tests.
 
 ## Seasons, hazards, health & security (`hazards.ts`, `health.ts`, `security.ts`, 2.4)
 
@@ -2941,7 +2941,7 @@ injuryHealthLoss }`.
   (16 files / 158 before + `ai-deep.test.ts` 15), with
   `tests/town-sim.test.ts` (7) **18 files / 180 tests**, and the `tests/town`
   path filter including `tests/town-autopilot.test.ts` (10) **19 files / 190
-  tests**; full suite **88 files / 897 tests**. `perf.test.ts` updated to the
+  tests**; full suite **89 files / 908 tests**. `perf.test.ts` updated to the
   395 KB ceiling; `tests/town-sim.test.ts` checks the new fields/formatters/
   resident health/invariants.
 - **Client contract & UI (implemented)**: all 2.4 state is replicated plain
@@ -4630,7 +4630,7 @@ temperature lookups are O(1)/small per resident. Town tests: `tests/town/`
 **17 files / 173 tests** (16 files / 158 before + `ai-deep.test.ts` 15 tests);
 adding `tests/town-sim.test.ts` (7 tests) gives **18 files / 180 tests**, and
 the `tests/town` path filter also matches `tests/town-autopilot.test.ts` (10
-tests) → **19 files / 190 tests** (full suite 88 files / 897 tests).
+tests) → **19 files / 190 tests** (full suite 89 files / 908 tests).
 Timings vary by machine/load; all bounds are deliberately generous.
 
 ## Client contract (for the future town web dashboard)
@@ -5327,7 +5327,7 @@ Town test suites: `tests/town/` has **17 files / 173 tests** (16 files / 158
 before + `ai-deep.test.ts` 15 tests); adding `tests/town-sim.test.ts` (7
 tests) gives **18 files / 180 tests**, and the `tests/town` path filter also
 matches `tests/town-autopilot.test.ts` (10 tests) → **19 files / 190 tests**
-(`vitest list` counts at HEAD; full suite 88 files / 897 tests). Counts below
+(`vitest list` counts at HEAD; full suite 89 files / 908 tests). Counts below
 are per-file; keep tests deterministic and fast.
 
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
