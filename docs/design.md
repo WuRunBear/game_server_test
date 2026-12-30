@@ -192,6 +192,18 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
 - Later syncs: `upsert` only entities newly visible or whose version changed;
   `remove` ids that left visibility or were destroyed. `state` is skipped when
   there is nothing to send and no queued events.
+- **Component replication cadence**: `defineComponent(name, { replicateEveryTicks })`
+  (default `1`) lets fast-changing view components refresh clients less often
+  (e.g. town `AnimalLifecycle` uses `10`): off-cadence world mutations stay
+  exact in authoritative state/snapshots but keep the previous replicated
+  value/version until the next tick divisible by the cadence (full states and
+  newly visible entities still use current values).
+- **WebSocket compression**: gateways enable `perMessageDeflate`
+  (`threshold: 1024`); browsers/clients negotiate it automatically. With delta
+  components (town ~11.5 KB/tick raw, max ~62 KB on cadence ticks) compressed
+  town demo traffic measured ≈47 KB/s wire vs ≈5.5 MB/s with legacy
+  whole-entity upserts (≈100× reduction). Bandwidth metrics still count
+  uncompressed frame bytes.
 - **Legacy sessions** (`hello.deltaComponents` omitted/`false`) keep receiving
   the complete replicated component set on every changed upsert. **Negotiated
   delta sessions** (`hello.deltaComponents: true`) track per-entity sent state

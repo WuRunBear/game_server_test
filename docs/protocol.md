@@ -729,6 +729,13 @@ components replicated to this viewer is omitted entirely from `upsert`.
     names/versions, so an in-place mutation of a component value, addition,
     removal, ownership change or transform-only change sends only the affected
     pieces. Transform-only changes send `transform` with `components: {}`.
+    Components declaring a `replicateEveryTicks` cadence (e.g. town
+    `AnimalLifecycle`, every 10 ticks) coalesce off-cadence changes until the
+    next cadence tick; full states/newly visible entities carry current values.
+- **Transport compression**: servers enable WebSocket `permessage-deflate`
+  (threshold 1024 bytes); RFC 6455 clients that request it (browsers/`ws`
+  default) receive compressed frames transparently. Bandwidth metrics count
+  uncompressed frame bytes.
 - `remove` lists ids that left visibility (for example the viewer moved to
   another space or another entity moved out of range) or were destroyed.
 - `state` is **skipped** for a session when there is nothing to upsert, nothing
