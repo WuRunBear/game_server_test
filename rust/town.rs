@@ -3,9 +3,12 @@
 mod actions;
 mod behavior;
 mod foxes;
+mod life;
+mod mind;
 mod stock;
 #[cfg(test)]
 mod tests;
+mod trade;
 mod travel;
 mod view;
 
@@ -49,6 +52,8 @@ struct Yard {
     home: usize,
     food: u16,
     feed: u16,
+    #[serde(default)]
+    bed: u8,
 }
 impl Yard {
     fn new(home: usize) -> Self {
@@ -56,6 +61,7 @@ impl Yard {
             home,
             food: 0,
             feed: 0,
+            bed: 0,
         }
     }
 }
@@ -65,6 +71,8 @@ impl Yard {
 struct Stores {
     yards: Vec<Yard>,
     granary: u16,
+    #[serde(default)]
+    market: trade::Market,
 }
 
 impl Stores {
@@ -73,7 +81,7 @@ impl Stores {
     }
     fn spoil(&mut self, s: &mut EcologySave) {
         // A roof slows decay. A flooded or burning store loses its contents.
-        let mut decay = |cell, n: &mut u16| {
+        let decay = |s: &mut EcologySave, cell, n: &mut u16| {
             let ground = crate::environment::sample(s, travel::center(cell));
             let lost = if !ground.burning && ground.depth <= crate::environment::DEEP {
                 *n / 16 + u16::from(*n > 0 && s.day.is_multiple_of(4))
@@ -84,16 +92,30 @@ impl Stores {
             deposit(s, cell, lost);
         };
         for y in &mut self.yards {
-            decay(y.home, &mut y.food);
-            decay(y.home, &mut y.feed);
+            let ground = crate::environment::sample(s, travel::center(y.home));
+            if y.bed > 0 && (ground.burning || ground.depth > crate::environment::DEEP) {
+                deposit(s, y.home, y.material());
+                y.bed = 0;
+            }
+            decay(s, y.home, &mut y.food);
+            decay(s, y.home, &mut y.feed);
         }
-        decay(COMMON, &mut self.granary);
+        decay(s, COMMON, &mut self.granary);
+        let g = crate::environment::sample(s, travel::center(COMMON));
+        deposit(
+            s,
+            COMMON,
+            self.market
+                .spoil(g.burning || g.depth > crate::environment::DEEP, s.day),
+        );
     }
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Resident {
+    #[serde(default)]
+    kin: life::Kin,
     cell: usize,
     #[serde(default)]
     motion: Motion,
@@ -142,7 +164,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=8, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=9, 10)
         ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
@@ -162,18 +184,42 @@ impl TownSave {
                 r.advised = r.order.is_some() && tick % CYCLE < ORDER_DEADLINE;
             }
         }
+        if self.version < 9 {
+            if t.residents.len() != PEOPLE {
+                return Err("invalid old population".into());
+            }
+            t.init_trade();
+            for (i, r) in t.residents.iter_mut().enumerate() {
+                r.kin = life::Kin::founder(i);
+            }
+            for b in t
+                .residents
+                .iter_mut()
+                .map(|r| &mut r.body)
+                .chain(t.visitors.values_mut())
+            {
+                b.vital = life::Vital::adult(24);
+                if !b.exposure.alive() {
+                    b.vital.health = 0;
+                    b.vital.death = Some(life::Death::Drowned);
+                }
+            }
+        }
         if t.stores.yards.len() != HOMES.len()
+            || !t.balanced()
+            || !t.valid_family(tick)
             || t.stores.granary > PUBLIC_CAP
             || t.stores
                 .yards
                 .iter()
                 .zip(HOMES)
                 .any(|(y, cell)| y.home != cell || y.food > CAP || y.feed > CAP)
-            || t.residents.len() != PEOPLE
+            || t.residents.len() < PEOPLE
             || t.visitors.len() != ids.len()
             || ids.iter().any(|id| {
                 !t.visitors.get(id).is_some_and(|b| {
                     b.valid(tick, self.version)
+                        && b.mind.valid(tick, t.residents.len(), None)
                         && b.capacity == 8
                         && b.working.is_none_or(|w| w.action != Action::Sleep)
                 })
@@ -181,6 +227,7 @@ impl TownSave {
         {
             return Err("invalid town stores or population".into());
         }
+        let count = t.residents.len();
         for (index, r) in t.residents.iter_mut().enumerate() {
             if self.version < 7 && !land(s, r.cell)
                 || !r.motion.restore(self.version, r.cell)
@@ -196,20 +243,20 @@ impl TownSave {
                         || self.version >= 7
                             && r.motion.position.distance_squared(goal)
                                 > (actions::SIGHT + 71.).powi(2)
-                            && goal.distance_squared(travel::center(home(index)))
+                            && goal.distance_squared(travel::center(r.house()))
                                 > actions::SITE_RADIUS.powi(2)
                         || r.order.is_some()
                 })
                 || !r.body.valid(tick, self.version)
+                || !r.body.mind.valid(tick, count, Some(index))
                 || r.body.working.is_some_and(|w| {
                     r.activity != w.action
                         || r.plan.is_some()
                         || r.motion.goal.is_some()
                         || w.ends_at - tick != u64::from(r.reconsider)
                 })
-                || !r.body.exposure.alive()
+                || !r.body.alive()
                     && (r.activity != Action::Idle || r.plan.is_some() || r.order.is_some())
-                || r.body.capacity != capacity(index)
                 || !(1..=MAX_DURATION as u16).contains(&r.reconsider)
                 || self.version < 6
                     && r.order.is_some()
@@ -218,9 +265,9 @@ impl TownSave {
                 || r.order.is_some() && tick % CYCLE >= ORDER_DEADLINE + MAX_DURATION
                 || r.order.is_some() && tick % CYCLE < ORDER_DEADLINE && !r.advised
                 || r.order
-                    .is_some_and(|p| !p.valid(r.motion.position, home(index), true))
+                    .is_some_and(|p| !p.valid(r.motion.position, r.house(), true))
                 || r.plan.is_some_and(|p| {
-                    r.activity != Action::Walk || !p.valid(r.motion.position, home(index), false)
+                    r.activity != Action::Walk || !p.valid(r.motion.position, r.house(), false)
                 })
             {
                 return Err(format!("invalid town resident {}", index + 1));
@@ -259,12 +306,14 @@ impl Town {
             .map(|i| {
                 let mut body = Human::new(capacity(i), 2);
                 body.start_clock(i as u64);
+                body.vital.age = 18 + (draw(seed, 1, i) % 48) as u16;
                 let origin = travel::center(home(i));
                 let roll = draw(seed ^ 0xa5f2, 0, i);
                 let (dy, dx) =
                     (std::f64::consts::TAU * f64::from(roll) / f64::from(u32::MAX)).sin_cos();
                 let position = origin.steer(dx, dy, 12. + f64::from(roll % 30));
                 Resident {
+                    kin: life::Kin::founder(i),
                     cell: home(i),
                     motion: Motion::at(position),
                     body,
@@ -276,28 +325,31 @@ impl Town {
                 }
             })
             .collect();
-        Self {
+        let mut town = Self {
             stores: Stores {
+                market: trade::Market::default(),
                 yards,
                 granary: harvest(COMMON),
             },
             residents,
-            stock: Stock::new(&HOMES),
+            stock: Stock::new(&HOMES, seed),
             wildlife: Wildlife::from_layers(s),
             visitors: BTreeMap::new(),
             fox_routes: None,
-        }
+        };
+        town.init_trade();
+        town
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 8,
+            version: 9,
             ecology,
             settlement: self.clone(),
         }
     }
-    pub(crate) fn index(actor: &str) -> Option<usize> {
+    pub(crate) fn index(&self, actor: &str) -> Option<usize> {
         let n: usize = actor.strip_prefix("resident-")?.parse().ok()?;
-        if !(1..=PEOPLE).contains(&n) || actor != format!("resident-{n}") {
+        if !(1..=self.residents.len()).contains(&n) || actor != format!("resident-{n}") {
             return None;
         }
         Some(n - 1)
@@ -342,6 +394,7 @@ impl Town {
         if phase == CYCLE {
             eco.town_dawn(&mut self.wildlife);
             self.stores.spoil(&mut eco.state);
+            self.families(tick / CYCLE, eco.state.seed);
         }
     }
 }

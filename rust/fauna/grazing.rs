@@ -1,6 +1,9 @@
 //! A bite is resolved at completion. Animal lists have different owners and
 //! overlapping IDs, but their requests compete for the same living tissue.
-use super::Body;
+use super::{
+    Body,
+    experience::{Individual, MAX_BONUS},
+};
 use crate::{
     ecology::{EcologySave, draw, safe_ground},
     environment::{DEEP, sample},
@@ -112,6 +115,7 @@ pub(crate) fn forage_near(
     at: Point,
     radius: f64,
     diet: PlantDiet,
+    experience: &Individual,
     acceptable: impl Fn(Point) -> bool,
 ) -> Option<(u64, Point)> {
     if !diet.accepts(BITE) {
@@ -120,11 +124,13 @@ pub(crate) fn forage_near(
     let mut best = (f64::INFINITY, u64::MAX);
     let mut target = None;
     for (distance, cell, id, _) in s.reachable_grass(at, radius) {
-        if (distance, id) < best {
+        let distance = distance.sqrt();
+        if distance <= best.0 + MAX_BONUS {
             let point = Rooted::position(s, cell, id);
-            if acceptable(point) {
+            let score = (distance - experience.bias(s.day, point), id);
+            if score < best && acceptable(point) {
                 target = Some((id, point));
-                best = (distance, id);
+                best = score;
             }
         }
     }

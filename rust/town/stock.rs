@@ -10,6 +10,7 @@ use crate::{
     environment::{self, DEEP, Exposure},
     fauna::{
         Body, deposit,
+        experience::{Genome, Individual, Outcome},
         grazing::{
             BITE, Bites, Consumer, Diner, Feeding, Grazing, choose_shoot, forage_near, refuge,
             safe_at, wander, within_reach,
@@ -129,6 +130,11 @@ struct Animal {
     eaten: u8,
     activity: Activity,
     brood: Brood,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    individual: Option<Individual>,
+    // Determined at conception, even if the sire later dies or wanders away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unborn: Option<Genome>,
     produced: bool,
 }
 
@@ -142,7 +148,7 @@ impl Animal {
         }
     }
 
-    fn new(id: u64, home: usize, species: Species, female: bool) -> Self {
+    fn new(id: u64, home: usize, species: Species, female: bool, genome: Genome) -> Self {
         let size = u16::from(species.traits().ration);
         Self {
             id,
@@ -167,6 +173,8 @@ impl Animal {
             eaten: 0,
             activity: Activity::Sleeping,
             brood: Brood::Ready,
+            individual: Some(Individual::new(genome)),
+            unborn: None,
             produced: false,
         }
     }
@@ -176,6 +184,17 @@ impl Animal {
             Species::Chicken => 2.5,
             Species::Sheep => 3.,
         }
+    }
+
+    fn traits(&self) -> &Individual {
+        self.individual.as_ref().expect("living livestock")
+    }
+
+    fn remember(&mut self, day: u64, outcome: Outcome) {
+        self.individual
+            .as_mut()
+            .expect("living livestock")
+            .remember(day, self.motion.position, outcome);
     }
 
     fn start_clock(&mut self) {
@@ -259,7 +278,7 @@ impl Animal {
             Stimulus {
                 hunger: (100 - fed) / 2 + depleted / 2,
                 fatigue: depleted,
-                danger,
+                danger: danger.max(self.traits().alarm(eco.day, self.motion.position)),
                 crowd,
                 reward: fed,
                 frustration: if frustrated { 100 - fed } else { 0 },
@@ -327,6 +346,7 @@ impl Animal {
         );
         self.clock.wait = 0;
         if !safe_at(eco, at) {
+            self.remember(eco.day, Outcome::Danger);
             self.motion.goal = refuge(eco, at, roll, |_| true);
             if self.motion.goal.is_some() {
                 self.activity = Activity::Sheltering;
@@ -336,14 +356,15 @@ impl Animal {
             }
             return;
         }
-        if hungry {
-            let sight = 90. + f64::from(mood.appetite) * 0.8;
-            if let Some((id, goal)) = forage_near(eco, at, sight, profile.diet, |_| true) {
-                self.shoot = Some(id);
-                self.motion.goal = Some(goal);
-                self.activity = Activity::Roaming;
-                return;
-            }
+        let sight = 90. + f64::from(mood.appetite) * 0.8;
+        if hungry
+            && let Some((id, goal)) =
+                forage_near(eco, at, sight, profile.diet, self.traits(), |_| true)
+        {
+            self.shoot = Some(id);
+            self.motion.goal = Some(goal);
+            self.activity = Activity::Roaming;
+            return;
         }
 
         let trough = center(self.home);
@@ -356,7 +377,11 @@ impl Animal {
         // physical return to the trough can consume stored provisions.
         if hungry && !feeding {
             self.activity = Activity::Hungry;
-            self.motion.goal = wander(eco, at, roll, |_| true);
+            self.motion.goal = self
+                .traits()
+                .search(eco.day, at, sight)
+                .filter(|&goal| safe_at(eco, goal))
+                .or_else(|| wander(eco, at, roll, |_| true));
         } else if !feeding && at.distance_squared(trough) <= 28. * 28. {
             self.activity = Activity::Sleeping;
             self.clock.wait = MAX_PAUSE;
@@ -458,6 +483,9 @@ impl Animal {
     }
 
     fn digest(&mut self, eco: &mut EcologySave, meal: Body, activity: Activity) {
+        if eco.spatial() {
+            self.remember(eco.day, Outcome::Meal);
+        }
         let ration = self.species.traits().ration;
         self.eaten += meal.nutrients as u8;
         debug_assert!(self.eaten <= ration);
@@ -496,7 +524,14 @@ impl Animal {
         let local = environment::sample(eco, self.motion.position);
         let exposure = u16::from(local.depth.saturating_sub(DEEP)).div_ceil(10);
         let fire = u16::from(local.burning) * 600;
-        self.clock.effort += (10 + exposure + fire + u16::from(self.motion.goal.is_some())) * size;
+        let travel = if self.motion.goal.is_none() {
+            0
+        } else if eco.spatial() {
+            (2. * self.traits().genome.speed().powi(3)).round() as u16
+        } else {
+            1
+        };
+        self.clock.effort += (10 + exposure + fire + travel) * size;
         self.body.energy = self.body.energy.saturating_sub(self.clock.effort / DAY);
         self.clock.effort %= DAY;
         if (eco.spatial() && !self.exposure.step(local.depth))
@@ -529,12 +564,19 @@ pub(super) struct Stock {
 }
 
 impl Stock {
-    pub(super) fn new(homes: &[usize]) -> Self {
+    pub(super) fn new(homes: &[usize], seed: u32) -> Self {
         let mut animals = Vec::new();
         for &home in homes {
             for (species, n) in [(Species::Chicken, 4), (Species::Sheep, 2)] {
                 for k in 0..n {
-                    let mut a = Animal::new(animals.len() as u64 + 1, home, species, k != 0);
+                    let id = animals.len() as u64 + 1;
+                    let mut a = Animal::new(
+                        id,
+                        home,
+                        species,
+                        k != 0,
+                        Genome::founder(seed ^ 0x57ac, id),
+                    );
                     a.age = species.traits().maturity + (a.id % 11) as u16;
                     a.body.energy *= 2;
                     a.body.nutrients *= 2;
@@ -557,6 +599,16 @@ impl Stock {
     ) -> Result<(), String> {
         let mut targets = std::collections::HashMap::new();
         for a in &mut self.animals {
+            if version < 9 {
+                a.individual.get_or_insert_with(|| {
+                    Individual::new(Genome::founder(eco.seed ^ 0x57ac, a.id))
+                });
+                // Older births have no recorded sire. Start a lineage at the
+                // child instead of inventing a parent from today's roster.
+                if matches!(a.brood, Brood::Expecting(_)) && a.unborn.is_none() {
+                    a.unborn = Some(Genome::founder(eco.seed ^ 0x9f15, a.id));
+                }
+            }
             if !a.motion.restore(version, a.cell)
                 || (version < 7 && !land(eco, a.cell))
                 || version < 7
@@ -634,6 +686,13 @@ impl Stock {
             let size = u16::from(t.ration);
             if a.id <= last
                 || a.id >= self.next_id
+                || !a
+                    .individual
+                    .as_ref()
+                    .is_some_and(|life| life.valid(eco, a.id))
+                || matches!(a.brood, Brood::Expecting(_)) != a.unborn.is_some()
+                || a.unborn
+                    .is_some_and(|genes| !genes.valid_brood(a.id, self.next_id))
                 || !homes.contains(&a.home)
                 || a.cell >= eco.cells.len()
                 || (!eco.spatial() && !land(eco, a.cell))
@@ -740,18 +799,34 @@ impl Stock {
         let mate = self
             .animals
             .iter()
-            .any(|a| present(a) && !a.female && a.body.energy >= 20 * size);
+            .filter(|a| present(a) && !a.female && a.body.energy >= 20 * size)
+            .min_by(|a, b| {
+                position
+                    .distance_squared(a.motion.position)
+                    .total_cmp(&position.distance_squared(b.motion.position))
+                    .then(a.id.cmp(&b.id))
+            })
+            .map(|a| (a.id, a.traits().genome));
         let a = &mut self.animals[k];
         let roll = draw(eco.seed ^ 0xd234, eco.day, a.id as usize);
         let healthy = a.body.energy > 35 * size && a.body.nutrients > 3 * size;
         let mut born = None;
         a.brood = match a.brood {
-            Brood::Ready if present(a) && healthy && mate && space && roll.is_multiple_of(6) => {
+            Brood::Ready
+                if present(a) && healthy && space && roll.is_multiple_of(6) && mate.is_some() =>
+            {
+                let (id, sire) = mate.expect("present mate");
+                a.unborn = Some(
+                    a.traits()
+                        .genome
+                        .offspring(sire, [a.id, id], eco.seed, eco.day),
+                );
                 Brood::Expecting(p.expecting)
             }
             Brood::Expecting(1) => {
+                let genome = a.unborn.take().expect("validated brood");
                 if present(a) && healthy && self.next_id < MAX_SAFE {
-                    let mut child = Animal::new(self.next_id, home, species, roll & 1 == 0);
+                    let mut child = Animal::new(self.next_id, home, species, roll & 1 == 0, genome);
                     child.cell = a.cell;
                     child.motion = Motion::at(a.motion.position);
                     self.next_id += 1;
@@ -814,7 +889,12 @@ impl Stock {
         for k in 0..adults {
             let a = &mut self.animals[k];
             if a.motion.goal.is_some() {
-                let speed = a.speed();
+                let speed = a.speed()
+                    * if eco.spatial() {
+                        a.traits().genome.speed()
+                    } else {
+                        1.
+                    };
                 if !a.motion.advance(eco, &mut a.cell, speed) {
                     a.shoot = None;
                     a.activity = Activity::Stranded;
@@ -840,6 +920,8 @@ impl Stock {
                 }
                 a.feeding = None;
                 if !danger {
+                    // Successful digestion in this step replaces the miss.
+                    a.remember(eco.day, Outcome::Miss);
                     if work.shoot.is_some() {
                         work.finish(eco, arrivals, a.diner(k));
                     } else {
@@ -936,6 +1018,7 @@ impl Stock {
             "cellId":format!("h{}",a.cell), "home":format!("h{}",a.home),
             "x":a.motion.position.x, "y":a.motion.position.y, "moving":a.motion.goal.is_some(), "activity":a.activity,
             "age":a.age,"female":a.female,"energy":a.body.energy,"nutrients":a.body.nutrients,
+            "traits":a.traits().view(eco.day),
             "shootId":a.shoot.filter(|_| a.motion.goal.is_some_and(|p| nearby(p.x,p.y)))
                 .or_else(||a.feeding.and_then(|w|w.visible(eco, &nearby))).map(|id| format!("life-{id}")),
             "working":a.feeding.map(Feeding::view),
@@ -1029,7 +1112,7 @@ mod tests {
                 cell[2] = 0;
             }
         }
-        let mut stock = Stock::new(&[HOME]);
+        let mut stock = Stock::new(&[HOME], eco.seed);
         for a in &mut stock.animals {
             a.clock.wait = 1;
         }
@@ -1120,7 +1203,13 @@ mod tests {
             x: edge + 1.,
             y: at.y,
         });
-        let mut hen = Animal::new(2, HOME, Species::Chicken, true);
+        let mut hen = Animal::new(
+            2,
+            HOME,
+            Species::Chicken,
+            true,
+            Genome::founder(eco.seed, 2),
+        );
         hen.age = 20;
         hen.cell = field;
         hen.motion = Motion::at(at);
@@ -1135,11 +1224,26 @@ mod tests {
         let before = stock.nutrients();
         stock.birthday(1, &eco, &mut yards[0]);
         assert!(matches!(stock.animals[1].brood, Brood::Expecting(3)));
+        let genes = stock.animals[1].unborn.unwrap();
+        let mut missing = stock.clone();
+        missing.animals[1].unborn = None;
+        missing.restore_motion(9, &eco, 0).unwrap();
+        assert!(missing.validate(&[HOME, HOME + 1], &eco).is_err());
+        missing.restore_motion(8, &eco, 0).unwrap();
+        missing.validate(&[HOME, HOME + 1], &eco).unwrap();
+        let mut resumed: Stock = serde_json::from_value(json!(stock)).unwrap();
+        resumed.restore_motion(9, &eco, 0).unwrap();
+        resumed.validate(&[HOME, HOME + 1], &eco).unwrap();
+        resumed.animals.remove(0); // The sire leaves before the chick hatches.
         for _ in 0..3 {
             eco.day += 1;
             stock.birthday(1, &eco, &mut yards[0]);
+            resumed.birthday(0, &eco, &mut yards[0]);
         }
         let chick = &stock.animals[2];
+        assert_eq!(chick.traits().genome, genes);
+        assert_eq!(chick.traits(), resumed.animals[1].traits());
+        assert_eq!(chick.traits().view(eco.day)["generation"], 1);
         assert_eq!(
             (chick.motion.position, chick.cell, chick.home),
             (at, field, HOME)
@@ -1442,6 +1546,7 @@ mod tests {
         for (k, wait) in [(1, 1), (2, 4)] {
             let hen = &mut stock.animals[k];
             hen.brood = Brood::Expecting(1);
+            hen.unborn = Some(Genome::founder(eco.seed, k as u64 + 100));
             hen.clock.birthday = wait;
         }
         let before = matter(&eco, &stock, &yards[0]);

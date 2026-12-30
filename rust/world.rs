@@ -58,6 +58,19 @@ pub struct WorldSave {
         skip_serializing_if = "Option::is_none"
     )]
     pub saved_at_ms: Option<u64>,
+    // Written only by the host. Simulation rules never depend on wall time.
+    #[serde(
+        default,
+        deserialize_with = "optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tick_ms: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tick_offset_ms: Option<u64>,
     players: Vec<Player>,
     #[serde(
         default,
@@ -220,6 +233,11 @@ impl World {
                 || s.size.unwrap_or(800) != size
                 || s.tick > MAX_SAFE
                 || s.saved_at_ms.is_some_and(|ms| ms > MAX_SAFE)
+                || match (s.tick_ms, s.tick_offset_ms) {
+                    (None, None) => false,
+                    (Some(ms), Some(offset)) => s.saved_at_ms.is_none() || offset >= ms,
+                    _ => true,
+                }
             {
                 return Err("incompatible world save".into());
             }
@@ -355,7 +373,9 @@ impl World {
     }
     pub fn supports_actor(&self, actor: &str) -> bool {
         match self.game() {
-            "town" => Town::index(actor).is_some(),
+            "town" => {
+                matches!(&self.scene,Scene::Landscape(l) if l.town.as_ref().and_then(|t|t.index(actor)).is_some())
+            }
             "outpost" => actor == "ranger-1",
             _ => false,
         }
@@ -367,20 +387,23 @@ impl World {
         let Scene::Landscape(l) = &self.scene else {
             return None;
         };
-        l.town
-            .as_ref()?
-            .observe(&l.eco.state, self.tick, Town::index(actor)?, event_only)
+        let town = l.town.as_ref()?;
+        town.observe(&l.eco.state, self.tick, town.index(actor)?, event_only)
     }
     pub fn submit_actor(&mut self, actor: &str, day: u64, answer: &Value) -> bool {
         if actor == "ranger-1" {
             return self.submit(day, answer);
         }
-        let (Scene::Landscape(l), Some(index)) = (&mut self.scene, Town::index(actor)) else {
+        let Scene::Landscape(l) = &mut self.scene else {
             return false;
         };
-        l.town
-            .as_mut()
-            .is_some_and(|town| town.submit(&l.eco.state, self.tick, index, day, answer))
+        let Some(town) = &mut l.town else {
+            return false;
+        };
+        let Some(index) = town.index(actor) else {
+            return false;
+        };
+        town.submit(&l.eco.state, self.tick, index, day, answer)
     }
     pub fn submit(&mut self, day: u64, answer: &Value) -> bool {
         let Scene::Landscape(l) = &mut self.scene else {
@@ -416,6 +439,8 @@ impl World {
             tick: self.tick,
             size: (size != 800).then_some(size),
             saved_at_ms: None,
+            tick_ms: None,
+            tick_offset_ms: None,
             players: self.players.clone(),
             game,
         }

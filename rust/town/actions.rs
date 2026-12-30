@@ -18,17 +18,29 @@ pub(super) enum Action {
     Take,
     Rest,
     Sleep,
+    Weave,
+    Furnish,
+    Sell,
+    Buy,
+    Process,
+    Steal,
+    Treat,
     Walk,
     Blocked,
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 7] = [Eat, Forage, Feed, Store, Take, Rest, Sleep];
+pub(super) const LOCAL: [Action; 14] = [
+    Eat, Forage, Feed, Store, Take, Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat,
+];
 
 impl Action {
-    fn duration(self) -> Option<u64> {
+    pub fn duration(self) -> Option<u64> {
         match self {
-            Eat => Some(60),
+            Eat | Treat => Some(60),
+            Weave | Furnish => Some(120),
+            Process => Some(80),
+            Sell | Buy | Steal => Some(40),
             Forage => Some(100),
             Store | Feed | Take => Some(40),
             Rest => Some(90),
@@ -46,6 +58,8 @@ pub(super) struct Work {
     pub action: Action,
     pub started_at: u64,
     pub ends_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -79,15 +93,16 @@ impl Intent {
             return match self.action {
                 Walk => gap <= SIGHT,
                 Forage => gap <= SIGHT + 71.,
-                Eat | Rest | Store | Feed | Take => gap <= 71.,
-                Sleep => gap <= 71. && self.target == home,
+                Eat | Rest | Store | Feed | Take | Weave | Treat => gap <= 71.,
+                Sell | Buy | Process | Steal => gap <= 71. && self.target == COMMON,
+                Sleep | Furnish => gap <= 71. && self.target == home,
                 _ => false,
             };
         }
         match self.action {
             Walk => self.target == home || self.target == COMMON,
             Forage => gap <= SIGHT + 71.,
-            Take => self.target == COMMON,
+            Take | Sell | Buy | Process | Steal => self.target == COMMON,
             Feed => self.target == home,
             Store => self.target == home || self.target == COMMON,
             _ => false,
@@ -115,6 +130,12 @@ pub(super) struct Human {
     distance: f64,
     #[serde(default)]
     pub exposure: Exposure,
+    #[serde(default)]
+    pub mind: mind::Mind,
+    #[serde(default)]
+    pub vital: life::Vital,
+    #[serde(default)]
+    pub trade: trade::Craft,
 }
 
 impl Human {
@@ -141,24 +162,23 @@ impl Human {
     /// Advance the body even when busy or disconnected. The same sample
     /// that affects breathing can also interrupt work and wake a resident.
     pub fn step(&mut self, s: &mut EcologySave, p: Point, tick: u64) -> bool {
-        if !self.exposure.alive() {
+        if !self.alive() {
             return false;
         }
+        self.mind.fade(tick);
         let ground = sample(s, p);
         let danger = ground.burning || ground.depth > DEEP;
         if self.exposure.step(ground.depth) {
             self.metabolize(1);
+            self.health_step(s, p, tick);
             if danger {
+                if self.exposure.air == 99 || self.working.is_some() {
+                    self.mind.learn(p, tick, -80);
+                }
                 self.end(tick, "unsafe");
             }
         } else {
-            // Submerged remains stay at the point of loss. The open sea
-            // has no terrestrial roots or decomposers to recover them.
-            let i = p.cell(COLS);
-            deposit(s, i, self.carrying);
-            self.carrying = 0;
-            self.rations = false;
-            self.end(tick, "drowned");
+            self.die(s, p, tick, life::Death::Drowned);
         }
         danger
     }
@@ -178,9 +198,12 @@ impl Human {
             hunger_in: Self::DIGESTION,
             distance: 0.,
             exposure: Exposure::default(),
+            mind: mind::Mind::default(),
+            vital: life::Vital::adult(24),
+            trade: trade::Craft::default(),
         }
     }
-    fn end(&mut self, tick: u64, code: &'static str) -> bool {
+    pub fn end(&mut self, tick: u64, code: &'static str) -> bool {
         let Some(work) = self.working.take() else {
             return false;
         };
@@ -195,7 +218,11 @@ impl Human {
     pub fn valid(&self, tick: u64, version: u8) -> bool {
         self.hunger <= 12
             && self.exposure.valid()
-            && (self.exposure.alive() || self.carrying == 0)
+            && self.vital.valid()
+            && self.trade.basket <= 8
+            && (self.vital.death == Some(life::Death::Drowned)) != self.exposure.alive()
+            && (self.alive()
+                || (self.carrying == 0 && self.trade.basket == 0 && self.vital.reserve == 0))
             && (0.0..100.).contains(&self.distance)
             && self.stamina <= 10
             && matches!(self.capacity, 4 | 8 | 12)
@@ -205,11 +232,16 @@ impl Human {
             && self.ready_at <= tick + MAX_DURATION
             && self.working.is_none_or(|w| {
                 version >= 8
-                    && self.exposure.alive()
+                    && self.alive()
                     && w.started_at <= tick
                     && tick < w.ends_at
                     && w.ends_at == self.ready_at
-                    && w.action.duration() == Some(w.ends_at - w.started_at)
+                    && self.duration(w.action) == Some(w.ends_at - w.started_at)
+                    && match w.action {
+                        Sell => matches!(w.quote, Some(1..=2)),
+                        Buy => matches!(w.quote, Some(3..=5)),
+                        _ => w.quote.is_none(),
+                    }
             })
             && self.last_action.as_ref().is_none_or(|a| {
                 version >= 8
@@ -236,6 +268,16 @@ impl Human {
                             | "no_granary"
                             | "not_home"
                             | "not_tired"
+                            | "dead"
+                            | "healthy"
+                            | "price_changed"
+                            | "no_market"
+                            | "poor"
+                            | "no_material"
+                            | "market_full"
+                            | "unfunded"
+                            | "equipped"
+                            | "too_young"
                     )
             })
     }
@@ -261,10 +303,12 @@ impl Access {
                 .reachable_grass(self.position, REACH)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)))
                 .map_or_else(|| self.position.cell(COLS), |(_, i, _, _)| i),
-            Take if self.at(COMMON) => COMMON,
+            Take | Buy | Steal | Sell | Process if self.at(COMMON) => COMMON,
             Feed => self.yard().unwrap_or_else(|| self.position.cell(COLS)),
             Store | Eat if self.at(COMMON) => COMMON,
-            Store | Eat | Sleep if self.home.is_some_and(|i| self.at(i)) => self.home.unwrap(),
+            Store | Eat | Sleep | Furnish if self.home.is_some_and(|i| self.at(i)) => {
+                self.home.unwrap()
+            }
             _ => self.position.cell(COLS),
         }
     }
@@ -295,8 +339,11 @@ impl Access {
         b: &Human,
         action: Action,
     ) -> Result<(), &'static str> {
-        if !b.exposure.alive() {
-            return Err("drowned");
+        if !b.alive() {
+            return Err(b.fatal());
+        }
+        if b.vital.age < 3 && !matches!(action, Eat | Rest | Sleep) {
+            return Err("too_young");
         }
         if self.tick < b.ready_at {
             return Err("busy");
@@ -311,8 +358,10 @@ impl Access {
         let pantry = self.pantry(stores);
         // A reachable store or bed can still be underwater even when
         // the visitor is standing on a dry bank beside it.
-        if matches!(action, Take | Feed | Store | Sleep)
-            || (action == Eat && b.carrying == 0 && pantry.is_some())
+        if matches!(
+            action,
+            Take | Feed | Store | Sleep | Furnish | Sell | Buy | Process | Steal
+        ) || (action == Eat && b.carrying == 0 && pantry.is_some())
         {
             let point = travel::center(self.target(s, action));
             let ground = sample(s, point);
@@ -340,6 +389,9 @@ impl Access {
             Sleep if !self.home.is_some_and(|i| self.at(i)) => Err("not_home"),
             Sleep if b.stamina >= 10 => Err("not_tired"),
             Rest if b.stamina >= 10 => Err("not_tired"),
+            Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
+                self.check_trade(stores, b, action)
+            }
             Walk | Blocked | Idle => Err("invalid_action"),
             _ => Ok(()),
         }
@@ -352,10 +404,11 @@ impl Access {
         action: Action,
     ) -> Result<(), &'static str> {
         self.check(s, stores, b, action)?;
-        let ends_at = self.tick + action.duration().ok_or("invalid_action")?;
+        let ends_at = self.tick + b.duration(action).ok_or("invalid_action")?;
         b.working = Some(Work {
             action,
             started_at: self.tick,
+            quote: self.quote(stores, action),
             ends_at,
         });
         b.ready_at = ends_at;
@@ -370,6 +423,13 @@ impl Access {
         }
         let action = b.working?.action;
         let result = self.execute(s, stores, b, action);
+        match (action, result) {
+            (Forage, Ok(())) => b.mind.learn(self.position, self.tick, 40),
+            (Forage, Err("depleted")) => b.mind.learn(self.position, self.tick, -45),
+            (Eat | Feed | Store, Ok(())) => b.mind.feel(10),
+            (_, Err(_)) => b.mind.feel(-12),
+            _ => {}
+        }
         b.end(self.tick, result.err().unwrap_or("ok"));
         Some(result.is_ok())
     }
@@ -398,6 +458,7 @@ impl Access {
                 let amount = s.harvest_near(self.position, REACH, (b.capacity - b.carrying) as u8);
                 b.carrying += u16::from(amount);
                 b.stamina -= 2;
+                b.practice(s, self.position);
             }
             Store | Feed => {
                 let (stock, cap) = if action == Store {
@@ -420,8 +481,24 @@ impl Access {
                 stores.granary -= b.carrying;
                 b.rations = true;
             }
+            Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
+                self.transact(s, stores, b, action)?
+            }
             Rest | Sleep => {
-                let gain = if action == Sleep { 8 } else { 3 };
+                let mut gain = if action == Sleep { 8 } else { 3 };
+                if action == Sleep
+                    && let Some(y) = stores
+                        .yards
+                        .iter_mut()
+                        .find(|y| Some(y.home) == self.home && y.bed > 0)
+                {
+                    gain = 10;
+                    b.vital.sick = b.vital.sick.saturating_sub(3);
+                    y.bed -= 1;
+                    if y.bed == 0 {
+                        deposit(s, y.home, 3);
+                    }
+                }
                 b.stamina = (b.stamina + if b.hunger >= 8 { 1 } else { gain }).min(10);
             }
             _ => unreachable!(),
@@ -435,7 +512,7 @@ impl Access {
 
 impl Town {
     pub(crate) fn alive(&self, id: &str) -> bool {
-        self.visitors[id].exposure.alive()
+        self.visitors[id].alive()
     }
     pub(crate) fn traveled(&mut self, id: &str, tick: u64, from: Point, to: Point) {
         if from != to {
@@ -454,7 +531,7 @@ impl Town {
         target: &str,
     ) -> &'static str {
         if !self.alive(id) {
-            return "drowned";
+            return self.visitors[id].fatal();
         }
         if name == "cancel" {
             return if self.visitors.get_mut(id).unwrap().end(tick, "cancelled") {
@@ -504,8 +581,7 @@ impl Town {
             .residents
             .iter()
             .filter(|r| {
-                r.body.exposure.alive()
-                    && r.motion.position.distance_squared(position) <= 100. * 100.
+                r.body.alive() && r.motion.position.distance_squared(position) <= 100. * 100.
             })
             .take(4)
             .count() as u8
@@ -517,8 +593,8 @@ impl Town {
             crowd,
             Idle,
         );
-        json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,
-            "exposure":b.exposure.view(),"depth":sample(s,position).depth,
+        json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
+            "vital":b.vital,"craft":b.trade,"market":access.at(COMMON).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
             "grassNear":s.grass_near(position,REACH),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})

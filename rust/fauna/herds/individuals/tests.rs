@@ -3,6 +3,13 @@ use crate::ecology::{CYCLE, Ecology, Fox};
 use crate::fauna::grazing::REACH;
 
 const PATCH: usize = 36;
+fn spatial(s: &mut EcologySave, w: &mut Wildlife) {
+    s.fine = Some(environment::Ground::new(s, 0));
+    for animal in &mut w.animals {
+        animal.individual = Some(Grazer::founder(s, animal.id));
+    }
+}
+
 fn patch(rabbits: u16, voles: u16) -> (EcologySave, Terrain, Wildlife) {
     let mut s = Ecology::open(40, 8, 0, None).unwrap().state;
     s.cells.fill([45, 50, 60, 0, 0]);
@@ -42,7 +49,7 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
     s.rooted = Some(Rooted::found(&mut s));
     let at = Point { x: 499.5, y: 499.5 };
     let (id, _) = choose_shoot(&s, source, at, RABBIT.diet).unwrap();
-    s.fine = Some(environment::Ground::new(&s, 0));
+    spatial(&mut s, &mut w);
     let goal = (1..20_000)
         .find_map(|seed| {
             s.seed = seed;
@@ -80,6 +87,14 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
     resumed.step(208, &mut lost, &t, &f);
     assert!(!resumed.animals[0].ate);
     assert!(resumed.animals[0].feeding.is_none());
+    assert!(
+        resumed.animals[0]
+            .individual
+            .as_ref()
+            .unwrap()
+            .bias(s.day, at)
+            < 0.
+    );
     let queue = w.approach(208, &mut s, &t, &f);
     queue.resolve(&mut s, 208, |s, who, meal, plant| {
         assert_eq!(plant, (id, source));
@@ -87,6 +102,7 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
         w.consume(s, who, meal);
     });
     assert!(w.animals[0].ate);
+    assert!(w.animals[0].individual.as_ref().unwrap().bias(s.day, at) > 0.);
     assert_eq!(w.animals[0].position, at);
     assert_eq!((s.cells[source][2], s.rabbit_nutrients[PATCH]), (0, 4));
     assert!(
@@ -125,7 +141,7 @@ fn a_nearby_predator_interrupts_only_its_prey_before_the_bite_settles() {
         nutrient_divisor: 1,
     };
     let (mut s, t, mut w) = pasture(2, 1, 4);
-    s.fine = Some(environment::Ground::new(&s, 0));
+    spatial(&mut s, &mut w);
     let (_, at) = choose_shoot(&s, PATCH, w.animals[0].position, RABBIT.diet).unwrap();
     for a in &mut w.animals {
         a.position = at;
@@ -155,7 +171,7 @@ fn a_grazer_can_cross_open_water_and_resume_while_swimming() {
     let (mut s, t, mut w) = patch(1, 0);
     s.cells[PATCH + 1] = [0; 5];
     s.nutrients[PATCH + 1] = 0;
-    s.fine = Some(environment::Ground::new(&s, 0));
+    spatial(&mut s, &mut w);
     let a = &mut w.animals[0];
     a.position = Point { x: 499., y: 450. };
     a.goal = Some(Point { x: 615., y: 450. });
@@ -181,7 +197,7 @@ fn a_grazer_can_cross_open_water_and_resume_while_swimming() {
 #[test]
 fn distance_and_water_determine_effort_even_before_the_first_boundary() {
     let (mut s, t, mut w) = patch(1, 0);
-    s.fine = Some(environment::Ground::new(&s, 0));
+    spatial(&mut s, &mut w);
     s.cells[PATCH][4] = 55;
     let a = &mut w.animals[0];
     a.position = Point { x: 450., y: 450. };
@@ -193,7 +209,7 @@ fn distance_and_water_determine_effort_even_before_the_first_boundary() {
     let f = Fauna::new(&s, &t);
     w.step(200, &mut s, &t, &f);
     let a = &w.animals[0];
-    assert!((a.distance - a.kind.speed() * environment::speed(40)).abs() < 1e-8);
+    assert!((a.distance - a.speed() * environment::speed(40)).abs() < 1e-8);
     assert!(a.exposure.wet > 0 && a.exposure.air < 100);
     assert_eq!(a.cell(&s), PATCH);
     let mut copy = s.clone();
@@ -216,7 +232,7 @@ fn parents_share_the_cost_of_a_birth_across_a_boundary() {
     let (mut s, _, mut w) = patch(2, 0);
     s.day = 2;
     s.rooted = Some(Rooted::found(&mut s));
-    s.fine = Some(environment::Ground::new(&s, 0));
+    spatial(&mut s, &mut w);
     let now = (2 * CYCLE..2 * CYCLE + 100)
         .find(|&n| (draw(s.seed, n, 1) >> 10).is_multiple_of(4))
         .unwrap();
@@ -231,6 +247,10 @@ fn parents_share_the_cost_of_a_birth_across_a_boundary() {
             y,
         };
         a.age = 2;
+        a.individual
+            .as_mut()
+            .unwrap()
+            .remember(s.day, a.position, Outcome::Meal);
         a.body.energy = 30;
         a.clock = Clock::start(s.seed, a.id, now, 30);
         a.add(&mut s);
@@ -239,6 +259,18 @@ fn parents_share_the_cost_of_a_birth_across_a_boundary() {
     assert_eq!((s.cells[PATCH][3], s.cells[PATCH + 1][3]), (1, 1));
     w.reproduce(0, &mut s, 100);
     assert_eq!(w.animals.len(), 3);
+    let child = &w.animals[2].individual.as_ref().unwrap();
+    assert_eq!(child.view(s.day)["generation"], 1);
+    assert_eq!(child.view(s.day)["memories"], 0);
+    assert_eq!(
+        child.genome,
+        w.animals[0].individual.as_ref().unwrap().genome.offspring(
+            w.animals[1].individual.as_ref().unwrap().genome,
+            [1, 2],
+            s.seed,
+            now
+        )
+    );
     assert_eq!(w.animals[2].position, w.animals[0].position);
     assert_eq!(
         (s.rabbit_nutrients[PATCH], s.rabbit_nutrients[PATCH + 1]),
@@ -248,13 +280,109 @@ fn parents_share_the_cost_of_a_birth_across_a_boundary() {
         (s.rabbit_energy[PATCH], s.rabbit_energy[PATCH + 1]),
         (32, 20)
     );
-    w.restore(7, &s, now % CYCLE).unwrap();
+    w.restore(9, &s, now % CYCLE).unwrap();
+}
+
+#[test]
+fn a_past_scare_changes_target_after_reload_but_not_after_forgetting() {
+    let (mut s, t, mut w) = patch(1, 0);
+    for c in &mut s.cells {
+        c[2] = 0;
+    }
+    s.cells[PATCH][2] = 1;
+    s.cells[PATCH + 1][2] = 1;
+    s.rooted = Some(Rooted::found(&mut s));
+    spatial(&mut s, &mut w);
+    let p = Point { x: 500., y: 450. };
+    let (_, left) = choose_shoot(&s, PATCH, p, RABBIT.diet).unwrap();
+    let (_, right) = choose_shoot(&s, PATCH + 1, p, RABBIT.diet).unwrap();
+    let mid = Point {
+        x: (left.x + right.x) / 2.,
+        y: (left.y + right.y) / 2.,
+    };
+    let at = mid.toward(left, 1.);
+    let a = &mut w.animals[0];
+    a.remove(&mut s);
+    a.position = at;
+    a.add(&mut s);
+    w.rebuild(&s, 199);
+    let choose = |w: &Wildlife, s: &EcologySave| {
+        let f = Fauna::new(s, &t);
+        let mut a = w.animals[0].clone();
+        a.explore(s, &f, 200, a.affect(s, &f));
+        a.goal
+    };
+    assert_eq!(choose(&w, &s), Some(left));
+    w.animals[0]
+        .individual
+        .as_mut()
+        .unwrap()
+        .remember(s.day, left, Outcome::Danger);
+    let snapshot = json!(w);
+    let mut restored: Wildlife = serde_json::from_value(snapshot.clone()).unwrap();
+    restored.restore(9, &s, 199).unwrap();
+    assert_eq!(restored, w);
+    assert_eq!(choose(&restored, &s), Some(right));
+    let mut after = s.clone();
+    after.day += 10;
+    assert_eq!(choose(&restored, &after), Some(left));
+    let mut old = snapshot.clone();
+    old["animals"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("individual");
+    let mut upgraded: Wildlife = serde_json::from_value(old).unwrap();
+    assert!(upgraded.restore(9, &s, 199).is_err());
+    upgraded.restore(8, &s, 199).unwrap();
+    assert_eq!(choose(&upgraded, &s), Some(left));
+    for (path, invalid) in [
+        ("/genome/pace/0", json!(9)),
+        ("/genome/parents/0", json!(1)),
+        ("/places/0/at/x", json!(-1)),
+        ("/places/0/day", json!(1)),
+    ] {
+        let mut broken = snapshot.clone();
+        *broken["animals"][0]["individual"]
+            .pointer_mut(path)
+            .unwrap() = invalid;
+        let mut broken: Wildlife = serde_json::from_value(broken).unwrap();
+        assert!(broken.restore(9, &s, 199).is_err(), "{path}");
+    }
+}
+
+#[test]
+fn faster_grazers_pay_more_for_an_equal_distance() {
+    let (mut s, t, mut w) = patch(0, 2);
+    spatial(&mut s, &mut w);
+    for (a, faster) in w.animals.iter_mut().zip([false, true]) {
+        let genome = (1..128)
+            .map(|n| Genome::founder(s.seed, n))
+            .find(|g| {
+                if faster {
+                    g.pace() > 105
+                } else {
+                    g.pace() < 95
+                }
+            })
+            .unwrap();
+        a.individual = Some(Box::new(Individual::new(genome)));
+        a.distance = 100.;
+    }
+    assert!(w.animals[0].speed() < w.animals[1].speed());
+    for k in 0..2 {
+        assert!(w.pulse(k, &mut s, &t));
+    }
+    assert_eq!(w.animals[0].body.energy, w.animals[1].body.energy + 1);
+    assert_eq!(
+        s.vole_energy[PATCH],
+        w.animals.iter().map(|a| a.body.energy).sum::<u16>()
+    );
 }
 
 #[test]
 fn a_flood_wakes_sleepers_and_drowning_releases_their_bodies_only_once() {
     let (mut s, t, mut w) = patch(1, 1);
-    s.fine = Some(environment::Ground::new(&s, 0));
+    spatial(&mut s, &mut w);
     for a in &mut w.animals {
         a.clock.next = 180;
         a.clock.upkeep = 220;

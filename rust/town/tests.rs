@@ -3,6 +3,7 @@ use super::*;
 use crate::{World, WorldSave, ecology::weather_seed, world::Scene};
 use serde_json::{Value, json};
 
+mod society;
 mod work;
 
 const SLOT: u64 = 100; // sampling interval for the conservation test
@@ -774,7 +775,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 8);
+    assert_eq!(state["version"], 9);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -978,7 +979,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 8);
+    assert_eq!(saved["game"]["state"]["version"], 9);
     for (i, a) in old
         .pointer(path)
         .unwrap()
@@ -1127,6 +1128,9 @@ fn carrying_capacity_changes_both_choices_and_authority() {
     visitor.start_clock(1);
     let mut copy = s.clone();
     let mut body = town.residents[1].body.clone();
+    // Keep age and endowment identical while switching access rights.
+    visitor.vital = body.vital;
+    visitor.trade = body.trade.clone();
     let site = Access {
         home: None,
         ..access
@@ -1203,14 +1207,7 @@ fn inventory(w: &World) -> u64 {
             .iter()
             .map(|y| u64::from(y.food + y.feed))
             .sum::<u64>()
-        + t.residents
-            .iter()
-            .map(|r| u64::from(r.body.carrying))
-            .sum::<u64>()
-        + t.visitors
-            .values()
-            .map(|b| u64::from(b.carrying))
-            .sum::<u64>()
+        + t.material()
         + s.cells
             .iter()
             .enumerate()

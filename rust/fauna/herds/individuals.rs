@@ -6,7 +6,9 @@ use crate::{
     ecology::{CYCLE, EcologySave, MAX_SAFE, draw, safe_ground as dry},
     environment::{self, DEEP, Exposure},
     fauna::{
-        Fauna, appraise, exposure,
+        Fauna, appraise,
+        experience::{Genome, Individual, Outcome},
+        exposure,
         grazing::{
             BITE, Consumer, Diner, Feeding, Grazing, around, choose_shoot, forage_near, refuge,
             safe_at, wander, within_reach,
@@ -162,6 +164,9 @@ struct Grazer {
     exposure: Exposure,
     #[serde(default)]
     clock: Clock,
+    // Keep the coarse landscape roster independent of spatial learning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    individual: Option<Box<Individual>>,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -200,6 +205,21 @@ fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
     }
 }
 impl Grazer {
+    fn speed(&self) -> f64 {
+        self.kind.speed() * self.individual.as_ref().map_or(1., |a| a.genome.speed())
+    }
+
+    fn effort_distance(&self) -> f64 {
+        100. / self
+            .individual
+            .as_ref()
+            .map_or(1., |a| a.genome.speed().powi(2))
+    }
+
+    fn founder(s: &EcologySave, id: u64) -> Box<Individual> {
+        Box::new(Individual::new(Genome::founder(s.seed ^ 0x8715, id)))
+    }
+
     fn wake(&self) -> (u64, u64) {
         let due = if self.goal.is_some() {
             self.clock.upkeep
@@ -305,7 +325,11 @@ impl Grazer {
             } else {
                 p.grass_food(s, i)
             },
-            danger,
+            danger.max(
+                self.individual
+                    .as_ref()
+                    .map_or(0, |a| a.alarm(s.day, self.position)),
+            ),
             company(others),
         )
     }
@@ -316,13 +340,27 @@ impl Grazer {
         let at = self.position;
         let risk = |p| fauna.pack.threatens_at(s, p, self.kind);
         let danger = !safe_at(s, at) || risk(at);
+        let individual = self.individual.as_mut().expect("spatial grazer");
+        if danger {
+            individual.remember(s.day, at, Outcome::Danger);
+        }
         let roll = draw(s.seed ^ self.id as u32, s.day, phase as usize);
         if !danger && !self.ate {
             let sight = (90. + f64::from(mood.appetite)).min(SIGHT);
             if let Some((id, goal)) =
-                forage_near(s, at, sight, self.kind.profile().diet, |p| !risk(p))
+                forage_near(s, at, sight, self.kind.profile().diet, individual, |p| {
+                    !risk(p)
+                })
             {
                 self.shoot = Some(id);
+                self.goal = Some(goal);
+                self.activity = Activity::Roaming;
+                return;
+            }
+            if let Some(goal) = individual.search(s.day, at, sight)
+                && safe_at(s, goal)
+                && !risk(goal)
+            {
                 self.goal = Some(goal);
                 self.activity = Activity::Roaming;
                 return;
@@ -431,7 +469,7 @@ impl Grazer {
     fn walk(&mut self, s: &mut EcologySave) -> bool {
         let goal = self.goal.expect("active journey");
         let speed = if s.spatial() {
-            self.kind.speed() * environment::speed(environment::sample(s, self.position).depth)
+            self.speed() * environment::speed(environment::sample(s, self.position).depth)
         } else {
             self.kind.speed()
         };
@@ -570,6 +608,7 @@ impl Wildlife {
             distance: 0.,
             exposure: Exposure::default(),
             clock: Clock::start(s.seed, id, self.schedule.tick, body.energy),
+            individual: s.spatial().then(|| Grazer::founder(s, id)),
         });
     }
 
@@ -666,6 +705,16 @@ impl Wildlife {
                 && (0.0..(s.cols * 100) as f64).contains(&p.y)
         };
         for (k, a) in self.animals.iter_mut().enumerate() {
+            if s.spatial() && version < 9 && a.individual.is_none() {
+                a.individual = Some(Grazer::founder(s, a.id));
+            }
+            if s.spatial() != a.individual.is_some()
+                || a.individual
+                    .as_ref()
+                    .is_some_and(|life| !life.valid(s, a.id))
+            {
+                return Err("invalid grazer traits or memory".into());
+            }
             if !inside(a.position) {
                 return Err("invalid grazer position".into());
             }
@@ -713,7 +762,9 @@ impl Wildlife {
                 || a.crossings > 12
                 || !a.exposure.valid()
                 || !a.exposure.alive()
-                || !(0.0..=100. + PULSE as f64 * a.kind.speed()).contains(&a.distance)
+                || !(0.0..=a.effort_distance().max(100.)
+                    + PULSE as f64 * a.speed().max(a.kind.speed()))
+                    .contains(&a.distance)
                 || (!spatial && (a.exposure != Exposure::default() || a.distance != 0.))
                 || !(now + 1..=now + PULSE).contains(&c.upkeep)
                 || c.pulses >= 5
@@ -851,8 +902,9 @@ impl Wildlife {
         let a = &mut self.animals[k];
         let p = a.kind.profile();
         let i = a.cell(s);
-        let travel = (a.distance / 100.) as u16;
-        a.distance -= f64::from(travel) * 100.;
+        let stride = a.effort_distance();
+        let travel = (a.distance / stride) as u16;
+        a.distance = (a.distance - f64::from(travel) * stride).max(0.);
         let due = p.upkeep / 5 + u16::from(a.crossings) + travel;
         a.clock.upkeep += PULSE;
         a.clock.pulses += 1;
@@ -938,6 +990,15 @@ impl Wildlife {
         let Some(mate) = mate else {
             return;
         };
+        let offspring = a.individual.as_ref().map(|individual| {
+            let partner = self.animals[self.index(mate)]
+                .individual
+                .as_ref()
+                .expect("spatial mate");
+            individual
+                .genome
+                .offspring(partner.genome, [a.id, mate], s.seed, now)
+        });
         for n in [k, self.index(mate)] {
             let parent = &mut self.animals[n];
             parent.remove(s);
@@ -959,6 +1020,7 @@ impl Wildlife {
         let baby = &mut self.animals[newborn];
         if s.spatial() {
             baby.position = position;
+            baby.individual = offspring.map(|genes| Box::new(Individual::new(genes)));
             self.schedule.watch_water(s, baby);
         }
         baby.add(s);
@@ -1088,6 +1150,13 @@ impl Wildlife {
                 let a = &mut self.animals[k];
                 if safe_at(s, a.position) && !fauna.pack.threatens_at(s, a.position, a.kind) {
                     work.finish(s, &mut arrivals, a.diner(k));
+                    // A completed attempt is a miss unless the shared queue
+                    // delivers a bite below in this same synchronous step.
+                    a.individual.as_mut().expect("spatial grazer").remember(
+                        s.day,
+                        a.position,
+                        Outcome::Miss,
+                    );
                     // If another animal took the last blade, look again.
                     a.clock.next = now + 1;
                     self.schedule.book(a.wake());
@@ -1159,6 +1228,9 @@ impl Wildlife {
             self.active.retain(|&slot| slot != k);
         }
         a.shoot = None;
+        if let Some(individual) = &mut a.individual {
+            individual.remember(s.day, a.position, Outcome::Meal);
+        }
         a.ate = true;
         let fullness = u64::from(a.body.energy) * 100 / u64::from(cap.energy);
         a.clock.digest = now + 160 + fullness * 6;
@@ -1207,6 +1279,7 @@ impl Wildlife {
                 if s.spatial() {
                     view["exposure"] = a.exposure.view();
                     view["working"] = json!(a.feeding.map(Feeding::view));
+                    view["traits"] = a.individual.as_ref().expect("spatial grazer").view(s.day);
                 }
                 if let Some(bite) = fauna.bites.visible(Consumer::Wild(k), s, &nearby) {
                     view["bite"] = bite;
