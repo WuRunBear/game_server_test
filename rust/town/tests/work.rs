@@ -154,6 +154,10 @@ fn v7_paid_cooldowns_are_not_replayed_and_forged_work_is_rejected() {
     }
     let mut old = saved;
     old["game"]["state"]["version"] = json!(7);
+    old["game"]["state"]["settlement"]
+        .as_object_mut()
+        .unwrap()
+        .remove("barter");
     assert!(open(old.clone()).is_err());
     let b = old.pointer_mut(&path).unwrap();
     b.as_object_mut().unwrap().remove("working");

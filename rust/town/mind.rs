@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 const PLACES: usize = 12;
 const CONTACTS: usize = 10;
 const HORIZON: u64 = 8 * CYCLE;
-const VOICE: f64 = 42.;
+pub(super) const VOICE: f64 = 42.;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]

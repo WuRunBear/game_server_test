@@ -775,7 +775,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 9);
+    assert_eq!(state["version"], 10);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -802,6 +802,10 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
 }
 
 fn as_legacy_town(state: &mut Value) {
+    state["settlement"]
+        .as_object_mut()
+        .unwrap()
+        .remove("barter");
     let t = &mut state["settlement"];
     for a in t["stock"]["animals"].as_array_mut().unwrap() {
         a.as_object_mut().unwrap().remove("clock");
@@ -979,7 +983,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 9);
+    assert_eq!(saved["game"]["state"]["version"], 10);
     for (i, a) in old
         .pointer(path)
         .unwrap()

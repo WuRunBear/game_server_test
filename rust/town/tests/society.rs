@@ -228,6 +228,10 @@ fn old_bodies_start_without_invented_memories_or_replaying_work() {
     let mut old = json!(w.save());
     let state = &mut old["game"]["state"];
     state["version"] = json!(8);
+    state["settlement"]
+        .as_object_mut()
+        .unwrap()
+        .remove("barter");
     let town = &mut state["settlement"];
     town["stores"].as_object_mut().unwrap().remove("market");
     for y in town["stores"]["yards"].as_array_mut().unwrap() {

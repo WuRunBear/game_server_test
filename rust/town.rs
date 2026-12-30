@@ -1,7 +1,9 @@
 //! Town owns its households, livestock and human needs. Actors only propose
 //! intentions. The same local rules debit the actor and the physical stocks.
 mod actions;
+mod barter;
 mod behavior;
+pub use barter::BarterPolicy;
 mod foxes;
 mod life;
 mod mind;
@@ -137,6 +139,8 @@ struct Resident {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Town {
+    #[serde(default)]
+    barter: barter::Book,
     stores: Stores,
     residents: Vec<Resident>,
     stock: Stock,
@@ -164,7 +168,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=9, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=10, 10)
         ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
@@ -205,6 +209,7 @@ impl TownSave {
                 }
             }
         }
+        t.barter.restore(self.version, tick, &t.residents)?;
         if t.stores.yards.len() != HOMES.len()
             || !t.balanced()
             || !t.valid_family(tick)
@@ -221,7 +226,8 @@ impl TownSave {
                     b.valid(tick, self.version)
                         && b.mind.valid(tick, t.residents.len(), None)
                         && b.capacity == 8
-                        && b.working.is_none_or(|w| w.action != Action::Sleep)
+                        && b.working
+                            .is_none_or(|w| !matches!(w.action, Action::Sleep | Action::Barter))
                 })
             })
         {
@@ -326,6 +332,7 @@ impl Town {
             })
             .collect();
         let mut town = Self {
+            barter: barter::Book::new(PEOPLE),
             stores: Stores {
                 market: trade::Market::default(),
                 yards,
@@ -342,7 +349,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 9,
+            version: 10,
             ecology,
             settlement: self.clone(),
         }
@@ -395,6 +402,7 @@ impl Town {
             eco.town_dawn(&mut self.wildlife);
             self.stores.spoil(&mut eco.state);
             self.families(tick / CYCLE, eco.state.seed);
+            self.barter.grow(self.residents.len());
         }
     }
 }

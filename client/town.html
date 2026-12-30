@@ -241,6 +241,11 @@ dialog span{font-size:13px;color:#c5d7c9}
 #journal.frozen h2:before{background:#bb7336;box-shadow:0 0 0 4px #f9e5c4}
 #freeze{background:#edf2e9;color:#275746;font-size:12px;padding:4px 9px}
 #freeze[aria-pressed=true]{background:#ffdc8e;color:#543c22}
+#barterTotals{margin-top:9px;padding:6px 9px;background:#eef3e9;border-radius:7px;font-size:13px}
+#barterTotals summary{cursor:pointer;color:var(--forest)}
+#barterTotals small{display:block;font-size:12px;padding-top:4px}
+#barterDetail{margin-top:7px;padding-top:6px;border-top:1px solid #42675d;white-space:pre-line;color:#ffdf9d;font-size:13px}
+#barterDetail:empty{display:none}
 #filters{display:flex;gap:3px;margin-top:10px}
 #filters button{flex:1;padding:4px 0;color:var(--muted);background:transparent;font-size:12px;border-radius:6px;white-space:nowrap}
 #filters button[aria-pressed=true]{background:#205443;color:#fff}
@@ -479,6 +484,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
         <small id="subjectInfo"></small><small id="habitat"></small>
         <small id="lifeStory"></small>
+        <div id="barterDetail"></div>
         <div id="forecast"></div>
         <div id="recentOne"></div>
         <button id="followShoot" hidden></button>
@@ -491,10 +497,15 @@ dialog span{font-size:13px;color:#c5d7c9}
       </section>
       <section id="journal">
         <div class="title"><h2>附近动态</h2><button id="freeze" aria-pressed="false">暂停滚动</button></div>
+        <details id="barterTotals" hidden>
+          <summary>全镇交换　<span id="barterCount"></span></summary>
+          <small id="barterBreakdown"></small>
+        </details>
         <div id="filters" role="group" aria-label="筛选附近动态">
           <button data-kind="all" aria-pressed="true">全部</button>
           <button data-kind="animal" aria-pressed="false">动物</button>
           <button data-kind="resident" aria-pressed="false">居民</button>
+          <button id="barterFilter" data-kind="barter" aria-pressed="false" hidden>交换</button>
           <button data-kind="plant" aria-pressed="false">草木菌</button>
           <button data-kind="one" aria-pressed="false" hidden>只看它</button>
         </div>
@@ -542,7 +553,10 @@ const text = (id, value) => {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 };
 const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮'};
-const workNames = {...actions,graze:'啃草',trough:'吃饲料',pounce:'扑击'};
+const workNames = {...actions,barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
+const barterStages = {waiting:['等待交换','等待交换'],weaving:['为交换编篮','等对方编篮'],
+  approaching:['前往交付','等待对方靠近'],handover:['交付物品','交付物品']};
+const barterStage = deal => barterStages[deal.stage]?.[deal.selling?0:1] || '准备交换';
 const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', sleeping:'休息', roaming:'寻找草场',
   resting:'休息', fleeing:'逃离危险',
   grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'已吃饲料', sheltering:'避灾', stranded:'被困'};
@@ -1347,7 +1361,7 @@ const subjects = new Map(), habitats = new Map(), peek = $('peek');
 let pinned, hovered, detailKey, hoverKey, specimenKey, initialStocks, sought;
 // Session-local observations. An intention is not a bite. Only a successful
 // server receipt ties a specific mouth to a specific plant, including shares.
-const observation={tick:null, previous:new Map(), history:[], focus:[], filter:'all', frozen:null, repaint:0};
+const observation={tick:null, previous:new Map(), history:[], swaps:[], focus:[], filter:'all', frozen:null, repaint:0};
 const clocks=['resident','animal','plant'].map((group,i)=>{
   const node=make('button',''),name=make('b',''),left=make('strong',''),note=make('small','');
   node.append(name,left,note);
@@ -1363,6 +1377,28 @@ const daySeconds=t=>(Math.floor(t%1200*tickMs/100)/10).toFixed(1);
 const until=t=>(Math.max(0,Math.ceil((t-snapshot.tick)*tickMs/100))/10).toFixed(1)+' 秒';
 const signed=n=>n>0?'+'+n:String(n);
 const oneFilter=$('filters').querySelector('[data-kind=one]');
+function barterSummary(t) {
+  $('barterTotals').hidden=$('barterFilter').hidden=!t;
+  if(!t)return;
+  text('barterCount','报价 '+t.offers+' 次 · 成交 '+t.completed+' 笔');
+  const use=t.tradedUses==null?'':'换来的篮子已用于采集 '+t.tradedUses+' 次。';
+  text('barterBreakdown','达成意向 '+t.agreed+' 笔，其中改价后谈妥 '+t.revised+' 笔。交付鲜草 '+t.grass+' 点，中断 '+t.failed+' 笔。'+use);
+}
+function barterTerms(deal) {
+  const basket='篮子（剩 '+deal.uses+' 次）', grass=deal.grass+' 点鲜草';
+  return deal.selling?basket+'换 '+grass:grass+'换'+basket;
+}
+function barterDetail({pending,last,completed}) {
+  const plan=pending && barterStage(pending)+' · 对方 '+shortId(pending.peer)+' · '+barterTerms(pending);
+  const recent=last && '上次交换在第 '+Math.floor(last.tick/1200)+' 天 '+daySeconds(last.tick)+' 秒 · 与 '+shortId(last.peer)+
+    (last.success?' 成交':' 交换中断')+' · '+barterTerms(last);
+  return [completed && '累计成交 '+completed+' 笔',plan,recent].filter(Boolean).join('\n');
+}
+function barterEvent(e,deal) {
+  const result=deal.success?'成交':'交换中断';
+  return {id:e.id,peer:deal.peer,name:e.name+' '+shortId(e.id),kind:'resident',icon:'resident',tick:deal.tick,cell:e.cellId,x:e.x,y:e.y,
+    verb:'与 '+shortId(deal.peer)+' '+result,note:barterTerms(deal),tag:result};
+}
 function compare(before,e,current) {
   const kind=groupOf(e), energy=e.energy-before.energy;
   const report=(verb,note,tag,shoot=null)=>({
@@ -1372,7 +1408,7 @@ function compare(before,e,current) {
   if(before.exposure?.alive && e.exposure?.alive===false)return report(deathLabel(e),'生命结束',deathLabel(e));
   // A new job may already be active on the tick that the previous one ends.
   // Only the receipt for that tick can say what succeeded or failed.
-  if(kind==='resident' && e.lastAction?.tick===snapshot.tick){
+  if(kind==='resident' && e.lastAction?.tick===snapshot.tick && e.lastAction.action!=='barter'){
     const {action,code}=e.lastAction, label=actions[action];
     if(code!=='ok')return report(label+'中断',errors[code] || code,'中断');
     const load=e.carrying-before.carrying, strength=e.stamina-before.stamina;
@@ -1387,7 +1423,8 @@ function compare(before,e,current) {
     if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
   }
   if (kind==='resident') {
-    if(e.activity==='blocked' && before.activity!=='blocked')return report('行动受阻','准备重新判断','受阻');
+    if(e.activity==='blocked' && before.activity!=='blocked' && e.barter?.last?.tick!==snapshot.tick)
+      return report('行动受阻','准备重新判断','受阻');
     if(e.moving && !before.moving)return report('出发','体力 '+e.stamina+' · 手持 '+e.carrying,'');
     return;
   }
@@ -1448,7 +1485,7 @@ function trackId(id) {
   pin(id);
   if(matchMedia('(max-width:900px)').matches)$('subject').scrollIntoView({block:'nearest'});
 }
-const aboutPinned=row=>row.id===pinned || row.shoot===pinned;
+const aboutPinned=row=>row.id===pinned || row.shoot===pinned || row.peer===pinned;
 $('followShoot').onclick=()=>{
   observation.filter='one';
   trackId($('followShoot').dataset.shoot);
@@ -1462,18 +1499,20 @@ function showLog() {
   $('journal').classList.toggle('frozen',paused);
   text('freeze',paused?'恢复滚动':'暂停滚动');
   text('feedNote',paused?'列表已暂停 · 地图和世界仍在运行':'点记录跟踪个体 · 时间为当天已过秒数');
-  const visible=o.filter==='one'?(o.frozen?o.frozen.filter(aboutPinned):o.focus):
+  const visible=o.filter==='barter'?(o.frozen?o.frozen.filter(row=>row.peer):o.swaps):
+    o.filter==='one'?(o.frozen?o.frozen.filter(aboutPinned):o.focus):
     (o.frozen || o.history).filter(row=>o.filter==='all' || row.kind===o.filter);
   const feed=$('feed');
   const list=visible.slice(0,paused?100:24).map(row=>{
     const b=make('button',''),stamp=make('span',Math.floor(row.tick/1200)+'天 '+daySeconds(row.tick)+'秒','stamp');
     b.title='第 '+Math.floor(row.tick/1200)+' 天 · 第 '+row.tick+' 步 · '+coords(row);
     b.append(icon(row.icon),make('b',row.name+' '+row.verb),stamp,make('small',row.note+' · '+coords(row)));
-    b.onclick=()=>trackId(row.id);
+    b.onclick=()=>trackId(row.peer && (row.peer===pinned || !subjects.has(row.id))?row.peer:row.id);
     return b;
   });
   if(!list.length){
     const empty=paused?'暂停时没有相关记录。':o.filter==='one'?'等待这个个体的新变化。':
+      o.filter==='barter'?'还没在附近看到交换结果。点选居民可查看交换意向。':
       o.filter==='animal'?'最近没有看到动物取食或逃离。可点「开局回放」观察觅食。':'正在观察附近的变化…';
     list.push(make('div',empty,'emptyLog'));
   }
@@ -1482,7 +1521,7 @@ function showLog() {
   o.repaint=0;
 }
 function freeze(on) {
-  observation.frozen=on?[...new Set([...observation.history,...observation.focus])]:null;
+  observation.frozen=on?[...new Set([...observation.history,...observation.focus,...observation.swaps])].sort((a,b)=>b.tick-a.tick):null;
   showLog();
 }
 $('freeze').onclick=()=>freeze(!observation.frozen);
@@ -1497,6 +1536,9 @@ function resetJournal() {
   observation.previous.clear();
   observation.tick=null;
   observation.history=[];
+  observation.swaps=[];
+  $('barterTotals').open=false;
+  barterSummary(null);
   observation.focus=[];
   observation.filter='all';
   $('sparks').replaceChildren();
@@ -1515,9 +1557,20 @@ function observe(lives) {
     if(e.bite)bitten.add(e.bite.shootId);
   }
   if(o.tick===t-1){
+    // Both residents report the same handover. Keep a single receipt, even
+    // when only the grass carrier is in view. A plan is never a receipt.
+    const seen=new Set();
     for(const [id,e] of next){
       const prev=o.previous.get(id);
       if(!prev || prev===e)continue;
+      const deal=e.barter?.last;
+      if(deal && deal.tick>=o.tick && deal.tick<=t && prev.barter?.last?.tick!==deal.tick && !seen.has(deal.peer)){
+        seen.add(id);
+        const receipt=barterEvent(e,deal);
+        events.push(receipt);
+        o.swaps.unshift(receipt);
+        if(o.swaps.length>50)o.swaps.pop();
+      }
       const row=compare(prev,e,next);
       if(row)events.push(row);
     }
@@ -1535,7 +1588,7 @@ function observe(lives) {
     }
     if(!o.repaint)o.repaint=t+18;
     if(!o.frozen && !$('feed').querySelector('button') &&
-       events.some(row=>o.filter==='all' || o.filter===row.kind || o.filter==='one' && aboutPinned(row)))showLog();
+       events.some(row=>o.filter==='all' || o.filter===row.kind || o.filter==='barter' && row.peer || o.filter==='one' && aboutPinned(row)))showLog();
   }
 }
 function showProgress(node,work) {
@@ -1548,6 +1601,7 @@ function showProgress(node,work) {
 function clockValue(e) {
   if(e.exposure?.alive===false)return deathLabel(e);
   if(e.working)return '剩 '+until(e.working.endsAt);
+  if(e.barter?.pending)return (e.barter.pending.stage==='approaching'?'限时 ':'剩 ')+until(e.barter.pending.until);
   if(e.kind==='me')return personal.readyAt>snapshot.tick?'恢复中':'可以行动';
   if(e.moving){
     const shoot=subjects.get(e.shootId);
@@ -1585,7 +1639,7 @@ function updateClocks() {
       text('followShoot','跟踪草丛 '+shortId(shoot)+'　→');
     }
     text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
-    const status=follow.working?activity(follow):plants[follow.kind]?'预计下次代谢':'';
+    const status=follow.working || follow.barter?.pending?activity(follow):plants[follow.kind]?'预计下次代谢':'';
     const gut=follow.digestAt>snapshot.tick?'消化一口还需 '+until(follow.digestAt):'';
     text('forecast',follow.exposure?.alive===false?deathLabel(follow)+'，后续行动停止':
       [status,clockValue(follow),gut].filter(Boolean).join(' · '));
@@ -1703,6 +1757,7 @@ function inspectLife() {
   $('subject').hidden=!e;
   if (e) {
     text('habitat',surroundings(e));
+    text('barterDetail',e.barter?barterDetail(e.barter):'');
     const a = e.affect, values=plants[e.kind]?stocks(e):null;
     const key = JSON.stringify([actorName(e),subjectInfo(e),lifeStory(e),a,values]);
     if (key !== detailKey) {
@@ -1759,7 +1814,8 @@ function pin(id) {
   select(pinned)?.classList.remove('pinned');
   pinned=id;
   if(observer)observer.following=!!id;
-  observation.focus=id?[...new Set([...observation.history,...(observation.frozen || [])])].filter(aboutPinned).slice(0,50):[];
+  observation.focus=id?[...new Set([...observation.history,...observation.swaps,...(observation.frozen || [])])]
+    .filter(aboutPinned).sort((a,b)=>b.tick-a.tick).slice(0,50):[];
   showLog();
   detailKey=initialStocks=null;
   select(id)?.classList.add('pinned');
@@ -1811,8 +1867,9 @@ function actorName(e) {
 function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.exposure?.alive===false)return deathLabel(e);
+  if (e.barter?.pending && !e.working)return barterStage(e.barter.pending);
   if (e.working)return '正在'+workNames[e.working.action];
-  if (e.kind==='resident' && actions[e.activity])return '闲暇';
+  if (e.kind==='resident' && workNames[e.activity])return '闲暇';
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
   if (e.bite)return '吃到草丛 '+shortId(e.bite.shootId);
@@ -1960,6 +2017,7 @@ function renderActions() {
 }
 function render(redraw = true) {
   const state = snapshot.game.state;
+  barterSummary(state.barter);
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
   $('populationBox').title='累计出生 '+(state.births||0)+' · 死亡 '+(state.deaths||0)+' · 当前患病 '+(state.ill||0);
   text('day','第 '+state.day+' 天');

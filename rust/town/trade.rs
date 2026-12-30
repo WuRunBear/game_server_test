@@ -7,7 +7,9 @@ use super::{
 use serde_json::{Value, json};
 const FUND: u16 = 160;
 const WALLET: u16 = 6;
-const BASKET: u16 = 2;
+pub(super) const BASKET: u16 = 2;
+pub(super) const USES: u8 = 8;
+pub(super) const SAVING: u64 = 20;
 const BED: u16 = 3;
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -190,7 +192,7 @@ impl Human {
         let base = a.duration()?;
         Some(if a == Forage {
             base - u64::from((self.trade.practice / 4).min(5)) * 4
-                - u64::from(self.trade.basket > 0) * 20
+                - u64::from(self.trade.basket > 0) * SAVING
         } else {
             base
         })
@@ -254,7 +256,7 @@ impl Access {
         match a {
             Weave => {
                 b.carrying -= BASKET;
-                b.trade.basket = 8;
+                b.trade.basket = USES;
                 b.stamina -= 1;
             }
             Furnish => {

@@ -24,6 +24,7 @@ pub(super) enum Action {
     Buy,
     Process,
     Steal,
+    Barter,
     Treat,
     Walk,
     Blocked,
@@ -40,6 +41,7 @@ impl Action {
             Eat | Treat => Some(60),
             Weave | Furnish => Some(120),
             Process => Some(80),
+            Barter => Some(20),
             Sell | Buy | Steal => Some(40),
             Forage => Some(100),
             Store | Feed | Take => Some(40),
@@ -181,6 +183,11 @@ impl Human {
             self.die(s, p, tick, life::Death::Drowned);
         }
         danger
+    }
+    pub fn last_barter(&self) -> bool {
+        self.last_action
+            .as_ref()
+            .is_some_and(|a| a.action == Barter)
     }
     pub fn due(&self, tick: u64) -> bool {
         self.working.is_some_and(|w| w.ends_at <= tick)
@@ -392,7 +399,7 @@ impl Access {
             Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
                 self.check_trade(stores, b, action)
             }
-            Walk | Blocked | Idle => Err("invalid_action"),
+            Barter | Walk | Blocked | Idle => Err("invalid_action"),
             _ => Ok(()),
         }
     }
@@ -404,6 +411,10 @@ impl Access {
         action: Action,
     ) -> Result<(), &'static str> {
         self.check(s, stores, b, action)?;
+        self.start(stores, b, action)
+    }
+    // Joint handover is scheduled only after both bodies pass the pair checks.
+    pub fn start(self, stores: &Stores, b: &mut Human, action: Action) -> Result<(), &'static str> {
         let ends_at = self.tick + b.duration(action).ok_or("invalid_action")?;
         b.working = Some(Work {
             action,

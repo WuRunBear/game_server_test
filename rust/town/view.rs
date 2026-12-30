@@ -36,6 +36,7 @@ impl crate::World {
         let t = l.town.as_ref()?;
         let mut row = t.summary(&l.eco.state);
         row["day"] = json!(l.eco.state.day);
+        row["barter"] = t.barter.census();
         use life::Death::*;
         for (name, cause) in [
             ("drowned", Drowned),
@@ -93,7 +94,7 @@ impl Town {
             "granary":self.stores.granary,"eggs":eggs,"milk":milk,
             "births":self.residents.len()-PEOPLE, "deaths":self.residents.iter().filter(|r|!r.body.alive()).count(),
             "ill":self.residents.iter().filter(|r|r.body.alive() && r.body.vital.sick>0).count(),
-            "sales":self.stores.market.sales
+            "sales":self.stores.market.sales,"barter":self.barter.summary()
         })
     }
     pub(crate) fn entities(
@@ -131,7 +132,7 @@ impl Town {
                 "kin":r.kin.public(),"vital":r.body.vital,"skill":r.body.trade.practice,"basket":r.body.trade.basket,"exposure":r.body.condition(),"depth":crate::environment::sample(s,p).depth,
                 "readyAt":r.body.ready_at,"working":r.body.working,"lastAction":r.body.last_action,
                 "nextAt":(r.motion.goal.is_none() && r.body.alive()).then_some(tick + u64::from(r.reconsider)),
-                "experience":r.body.mind.summary(),"affect":self.resident_affect(s,index)}),
+                "barter":self.barter.view(index),"experience":r.body.mind.summary(),"affect":self.resident_affect(s,index)}),
             );
         }
         for yard in &self.stores.yards {

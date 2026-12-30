@@ -25,7 +25,7 @@ fn visible(p: Point) -> impl Iterator<Item = usize> {
     around(p, SIGHT, COLS).filter(move |&i| in_sight(p, center(i)))
 }
 
-fn danger_at(s: &EcologySave, p: Point) -> bool {
+pub(super) fn danger_at(s: &EcologySave, p: Point) -> bool {
     let ground = sample(s, p);
     ground.burning || ground.depth > DEEP
 }
@@ -96,6 +96,7 @@ impl Human {
 struct Decision<'a> {
     s: &'a EcologySave,
     stores: &'a Stores,
+    barter: &'a barter::Book,
     r: &'a Resident,
     index: usize,
     tick: u64,
@@ -260,6 +261,9 @@ impl Decision<'_> {
                 && yard.food >= 10
                 && b.trade.practice >= 2
                 && let Some(action) = self.local(Weave)
+                && self
+                    .barter
+                    .worth_weaving(self.s, self.stores, self.r, self.tick)
             {
                 return Some(action);
             }
@@ -442,6 +446,7 @@ impl Town {
         Decision {
             s,
             stores: &self.stores,
+            barter: &self.barter,
             r: &self.residents[index],
             index,
             tick,
@@ -481,7 +486,7 @@ impl Town {
         })).collect();
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
-            "name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
+            "barter":self.barter.view(index),"name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
             "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,"memory":r.body.mind.personal(),
             "vital":r.body.vital,"kin":r.kin.public(),"craft":r.body.trade,"market":d.sees(COMMON).then(||self.stores.market.view()),"exposure":r.body.condition(),"depth":sample(s,r.motion.position).depth,
             "grassNear":s.grass_near(r.motion.position,REACH),
@@ -517,6 +522,7 @@ impl Town {
         else {
             return false;
         };
+        self.cancel_barter(index, tick);
         let r = &mut self.residents[index];
         // An external choice replaces the ongoing plan from here. Travel
         // already paid and work cooldowns are never reversed or skipped.
@@ -569,7 +575,7 @@ impl Town {
                 r.reconsider = if r.motion.goal.is_some() { 1 } else { 2 };
             }
             let danger = r.body.step(s, r.motion.position, tick);
-            if r.body.due(tick) {
+            if r.body.due(tick) && r.activity != Barter {
                 due.push(i);
             }
             if !r.body.alive() {
@@ -598,6 +604,9 @@ impl Town {
                     r.activity = Blocked
                 }
                 r.reconsider = 1;
+                if success {
+                    self.barter.worked(i, acted, r.body.trade.basket);
+                }
                 if success && acted == Steal {
                     self.witnesses(Some(i), site.position, tick, players, None);
                 }
@@ -615,6 +624,7 @@ impl Town {
                 }
             }
         }
+        self.advance_barter(s, tick);
         self.encounters(tick, players);
         let first = draw(s.seed, tick, 0) as usize % count;
         for offset in 0..count {
@@ -623,8 +633,15 @@ impl Town {
             if !r.body.alive() {
                 continue;
             }
+            if self.barter.involved(i) {
+                r.reconsider = r.body.ready_at.saturating_sub(tick).max(1) as u16;
+                continue;
+            }
             r.reconsider = r.reconsider.saturating_sub(1);
             if r.reconsider > 0 {
+                continue;
+            }
+            if self.try_barter(s, tick, i) {
                 continue;
             }
             self.decide(i, tick, s);

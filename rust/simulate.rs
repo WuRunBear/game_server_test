@@ -6,6 +6,7 @@ use std::{
     time::Instant,
 };
 use world_runtime::{World, ecology::CYCLE};
+mod barter_report;
 mod exchange;
 mod fox_report;
 mod pasture;
@@ -68,6 +69,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args == ["exchange"] {
         exchange::run();
         return Ok(());
+    }
+    if args.first().is_some_and(|a| a == "barter") {
+        if args.len() > 3 {
+            return Err("usage: simulate barter [days] [world]".into());
+        }
+        let days = args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(20);
+        let name = args.get(2).map_or("town", String::as_str);
+        return barter_report::run(name, days, io::BufWriter::new(io::stdout().lock()));
     }
     if args == ["evolve"] {
         return replay::evolve(std::path::Path::new("build"));
@@ -155,7 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | census [days] [world]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | census [days] [world]"
                 .into(),
         );
     }
