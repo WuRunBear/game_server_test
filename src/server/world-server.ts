@@ -1148,6 +1148,25 @@ export class WorldServer {
           : {}),
       },
     });
+    // At very low tick rates (e.g. a 1:1 real-time world where one tick lasts
+    // tens of seconds) waiting for the next step to send the first full state
+    // would stall join/map load until then. Flush the new session's full state
+    // immediately from the current world snapshot instead.
+    if (this.tickRateValue < 5) this.syncSessionNow(session);
+  }
+
+  /** Send a session's pending diff/full state without advancing the world tick. */
+  private syncSessionNow(session: SessionState): void {
+    try {
+      const versions = this.computeEntityVersions();
+      const globalIds = this.computeGlobalEntityIds(versions);
+      this.syncSession(session, versions, globalIds);
+    } catch (error) {
+      this.logger.error("state sync threw for new session", {
+        sessionId: session.sessionId,
+        error: describeError(error),
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
