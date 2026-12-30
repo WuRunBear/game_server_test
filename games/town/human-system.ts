@@ -508,17 +508,18 @@ function countWorkerRoles(entries: readonly LivingResident[]): Record<ResidentRo
 }
 
 /**
- * Process an illness-caused resident death with the same hooks as old-age
- * death: grief memories/emotions, estate conservation, widowhood, parent child
- * lists, home inheritance, worker vacancy succession, stats and a bounded
- * `resident-died` event (`cause: "illness"`). Returns false when the resident
- * is already gone. Deterministic and safe to call from the health system.
+ * Process a non-old-age resident death (illness or drowning) with the same
+ * hooks as old-age death: grief memories/emotions, estate conservation,
+ * widowhood, parent child lists, home inheritance, worker vacancy succession,
+ * stats and a bounded `resident-died` event. Returns false when the resident
+ * is already gone. Deterministic and safe to call from health/hydrology.
  */
-export function handleResidentIllnessDeath(
+export function handleResidentDeath(
   ctx: GameContext,
   world: World,
   sim: TownSim,
   residentId: string,
+  cause: "illness" | "drowning" = "illness",
 ): boolean {
   const worldEid = getWorldEntity(world);
   const runtime = ensureRuntime(world);
@@ -608,7 +609,7 @@ export function handleResidentIllnessDeath(
     updateTownStats(world, {
       residents: Math.max(0, current.residents - 1),
       residentDeaths: current.residentDeaths + 1,
-      illnessDeaths: current.illnessDeaths + 1,
+      ...(cause === "illness" ? { illnessDeaths: current.illnessDeaths + 1 } : {}),
     });
   }
   emitTownEvent(
@@ -616,11 +617,13 @@ export function handleResidentIllnessDeath(
     runtime,
     "resident-died",
     townTicks(10),
-    `${entry.info.name} died after a severe illness (${residentAgeDays(entry.lifecycle)} days).`,
+    cause === "illness"
+      ? `${entry.info.name} died after a severe illness (${residentAgeDays(entry.lifecycle)} days).`
+      : `${entry.info.name} drowned in the floodwater (${residentAgeDays(entry.lifecycle)} days).`,
     {
       residentId: entry.info.id,
       residentName: entry.info.name,
-      cause: "illness",
+      cause,
       ageDays: Math.floor(entry.lifecycle.ageTicks / TOWN_TICKS_PER_DAY),
       generation: entry.genome.generation,
       homeId: oldHome,
@@ -637,6 +640,16 @@ export function handleResidentIllnessDeath(
     updateTownStats(world, { residents: survivors.length });
   }
   return true;
+}
+
+/** Backwards-compatible illness wrapper used by the health system. */
+export function handleResidentIllnessDeath(
+  ctx: GameContext,
+  world: World,
+  sim: TownSim,
+  residentId: string,
+): boolean {
+  return handleResidentDeath(ctx, world, sim, residentId, "illness");
 }
 
 /**

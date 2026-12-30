@@ -19,6 +19,7 @@ import type { World } from "../../src/core/world.js";
 import type { GameContext, CommandHandler, SessionInfo, System } from "../../src/game/definition.js";
 import {
   TownForage,
+  TownEcology,
   TownWork,
   VisitorIndoor,
   VisitorInfo,
@@ -44,13 +45,10 @@ import {
   tileCenter,
   type TownMap,
 } from "./map.js";
-import {
-  cloneForage,
-  consumeForage,
-  createInitialForage,
-  forageBiomeAtTile,
-} from "./lifecycle.js";
+import { forageBiomeAtTile } from "./lifecycle.js";
+import { ensureTownEcology, grazeLocalPlant, plantBiomassAt } from "./ecology.js";
 import { getWorldEntity } from "./helpers.js";
+import { isTownActorAlive } from "./hydrology.js";
 
 export const WORK_ACTION_IDS: readonly WorkActionId[] = Object.freeze(["forage", "fish"]);
 
@@ -184,7 +182,7 @@ function emitWorkEvent(
  */
 export function beginVisitorWork(
   world: World,
-  sim: { map: TownMap },
+  sim: { map: TownMap; seed: number },
   tick: number,
   eid: EntityId,
   actionRaw: string,
@@ -196,6 +194,7 @@ export function beginVisitorWork(
   }
   const transform = world.getTransform(eid);
   if (transform === undefined) return { ok: false, code: "not_here" };
+  if (!isTownActorAlive(world, eid)) return { ok: false, code: "dead" };
   if (world.hasComponent(eid, VisitorIndoor)) return { ok: false, code: "unsafe" };
   const work = ensureTownWork(world, eid);
   if (work.working !== null) return { ok: false, code: "busy" };
@@ -210,13 +209,8 @@ export function beginVisitorWork(
     const found = forageBiomeAtTile(map, tile);
     if (found === null) return { ok: false, code: "not_here" };
     biome = found;
-    const worldEid = getWorldEntity(world);
-    let forage = world.getComponent(worldEid, TownForage);
-    if (forage === undefined) {
-      forage = createInitialForage(map);
-      world.setComponent(worldEid, TownForage, forage);
-    }
-    if ((forage.biomes[found]?.biomass ?? 0) < FORAGE_MIN_BIOMASS) {
+    const { eco } = ensureTownEcology(world, map, sim.seed);
+    if (plantBiomassAt(eco, tile) < FORAGE_MIN_BIOMASS) {
       return { ok: false, code: "depleted" };
     }
     if (!canCarry(profile, FORAGE_GOOD)) return { ok: false, code: "hands_full" };
@@ -297,12 +291,11 @@ function sameTileNear(
  */
 function resolveTask(
   world: World,
-  sim: { map: TownMap },
+  sim: { map: TownMap; seed: number },
   tick: number,
   eid: EntityId,
   work: TownWorkComponent,
   task: WorkTaskComponent,
-  forageBox: { forage: TownForageComponent | null; dirty: boolean; loaded: boolean },
 ): { work: TownWorkComponent; outcome: WorkOutcomeComponent; goodId?: GoodId; qty?: number } {
   const map = sim.map;
   const transform = world.getTransform(eid);
@@ -334,15 +327,11 @@ function resolveTask(
       const out: WorkOutcomeComponent = { action: task.action, tick, code: "not_here", targetTile: task.targetTile };
       return { work: finishWork(world, eid, work, out), outcome: out };
     }
-    const worldEid = getWorldEntity(world);
-    if (!forageBox.loaded) {
-      const current = world.getComponent(worldEid, TownForage) ?? createInitialForage(map);
-      forageBox.forage = cloneForage(current);
-      forageBox.loaded = true;
-    }
-    const forage = forageBox.forage!;
-    const pool = forage.biomes[biome];
-    if (pool === undefined || pool.biomass < FORAGE_MIN_BIOMASS) {
+    const ecologyState = ensureTownEcology(world, map, sim.seed);
+    const eco = ecologyState.eco;
+    const forage = ecologyState.forage;
+    const localBiomass = plantBiomassAt(eco, task.targetTile);
+    if (localBiomass < FORAGE_MIN_BIOMASS) {
       const out: WorkOutcomeComponent = { action: task.action, tick, code: "depleted", targetTile: task.targetTile };
       return { work: finishWork(world, eid, work, out), outcome: out };
     }
@@ -350,8 +339,22 @@ function resolveTask(
       const out: WorkOutcomeComponent = { action: task.action, tick, code: "hands_full", targetTile: task.targetTile };
       return { work: finishWork(world, eid, work, out), outcome: out };
     }
-    consumeForage(forage, biome, Math.min(FORAGE_CONSUME_BIOMASS, pool.biomass));
-    forageBox.dirty = true;
+    const grazed = grazeLocalPlant(
+      eco,
+      forage,
+      map,
+      task.targetTile,
+      biome,
+      Math.min(FORAGE_CONSUME_BIOMASS, localBiomass),
+      false,
+    );
+    if (grazed.eaten <= 0) {
+      const out: WorkOutcomeComponent = { action: task.action, tick, code: "depleted", targetTile: task.targetTile };
+      return { work: finishWork(world, eid, work, out), outcome: out };
+    }
+    const worldEid = getWorldEntity(world);
+    world.setComponent(worldEid, TownEcology, { ...eco });
+    world.setComponent(worldEid, TownForage, { ...forage, biomes: { ...forage.biomes } });
     world.setComponent(eid, VisitorProfile, addInventoryGood(profile, FORAGE_GOOD, 1));
     const out: WorkOutcomeComponent = {
       action: task.action,
@@ -408,7 +411,7 @@ function eventPayload(
 }
 
 /** `work { action: "forage" | "fish" | "cancel" }`: start or cancel a timed visitor task. */
-export function townWorkCommand(sim: { map: TownMap }): CommandHandler {
+export function townWorkCommand(sim: { map: TownMap; seed: number }): CommandHandler {
   return (ctx: GameContext, session: SessionInfo, payload: unknown): void => {
     const { world } = ctx;
     const eid = session.entityId;
@@ -451,7 +454,7 @@ export function townWorkCommand(sim: { map: TownMap }): CommandHandler {
 }
 
 /** System: advance/interrupt/complete timed work once per tick. */
-export function createWorkSystem(sim: { map: TownMap }): System {
+export function createWorkSystem(sim: { map: TownMap; seed: number }): System {
   return (ctx: GameContext): void => {
     const { world } = ctx;
     const eids = world.query(TownWork);
@@ -461,12 +464,6 @@ export function createWorkSystem(sim: { map: TownMap }): System {
       task: WorkTaskComponent;
     }
     const due: Due[] = [];
-    const worldEid = getWorldEntity(world);
-    const forageBox: { forage: TownForageComponent | null; dirty: boolean; loaded: boolean } = {
-      forage: null,
-      dirty: false,
-      loaded: false,
-    };
     for (const eid of eids) {
       const work = world.getComponent(eid, TownWork);
       if (work?.working == null) continue;
@@ -474,16 +471,17 @@ export function createWorkSystem(sim: { map: TownMap }): System {
       const transform = world.getTransform(eid);
       const intent = world.getComponent(eid, VisitorIntent);
       const pushing = intent !== undefined && (Math.abs(intent.dx) > 1e-6 || Math.abs(intent.dy) > 1e-6);
+      const dead = !isTownActorAlive(world, eid);
       const moved =
         transform === undefined ||
         world.hasComponent(eid, VisitorIndoor) ||
         pushing ||
         Math.hypot(transform.x - task.originX, transform.y - task.originY) > WORK_MAX_MOVE_DISTANCE;
-      if (moved) {
+      if (dead || moved) {
         const out: WorkOutcomeComponent = {
           action: task.action,
           tick: ctx.tick,
-          code: "moved",
+          code: dead ? "dead" : "moved",
           targetTile: task.targetTile,
         };
         const next = finishWork(world, eid, work, out);
@@ -496,19 +494,14 @@ export function createWorkSystem(sim: { map: TownMap }): System {
       }
       if (ctx.tick >= task.endsTick) due.push({ eid, task });
     }
-    if (due.length === 0) {
-      if (forageBox.dirty && forageBox.forage !== null) {
-        world.setComponent(worldEid, TownForage, forageBox.forage);
-      }
-      return;
-    }
+    if (due.length === 0) return;
     due.sort((a, b) => a.task.endsTick - b.task.endsTick || a.eid - b.eid);
     for (const entry of due) {
       const current = world.getComponent(entry.eid, TownWork);
       if (current === undefined || current.working === null) continue;
       if (current.working.startedTick !== entry.task.startedTick ||
           current.working.action !== entry.task.action) continue;
-      const result = resolveTask(world, sim, ctx.tick, entry.eid, current, current.working, forageBox);
+      const result = resolveTask(world, sim, ctx.tick, entry.eid, current, current.working);
       const outcome = result.outcome;
       if (outcome.code === "ok") {
         emitWorkEvent(ctx, eventPayload(world, entry.eid, "completed", entry.task.action, ctx.tick, {
@@ -523,9 +516,6 @@ export function createWorkSystem(sim: { map: TownMap }): System {
           ...(outcome.targetTile !== undefined ? { targetTile: outcome.targetTile } : {}),
         }));
       }
-    }
-    if (forageBox.dirty && forageBox.forage !== null) {
-      world.setComponent(worldEid, TownForage, forageBox.forage);
     }
   };
 }

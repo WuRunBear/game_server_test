@@ -8,6 +8,7 @@ import {
   DEFAULT_TOWN_SEED,
   TOWN_DEFAULT_VIEW_RADIUS,
   TownForage,
+  TownEcology,
   TownWork,
   VisitorProfile,
   VisitorIndoor,
@@ -269,6 +270,9 @@ describe("town timed work adjudication", () => {
     // Enough for at most one completed forage (0.28 - 0.25 = 0.03 < MIN 0.04).
     forage.biomes[biome]!.biomass = FORAGE_CONSUME_BIOMASS + FORAGE_MIN_BIOMASS - 0.01;
     ctx.world.setComponent(ctx.worldEid, TownForage, forage);
+    const eco = structuredClone(ctx.world.getComponent(ctx.worldEid, TownEcology)!);
+    eco.plantBiomass[tile] = FORAGE_CONSUME_BIOMASS + FORAGE_MIN_BIOMASS - 0.01;
+    ctx.world.setComponent(ctx.worldEid, TownEcology, eco);
 
     // Send in reverse id order to prove order is not command/insertion order.
     sendWork(ctx.server, two.conn, "forage");

@@ -26,6 +26,7 @@ import {
   TownDemography,
   TownEconomy,
   TownForage,
+  TownEcology,
   TownHazards,
   TownHealth,
   TownInteriors,
@@ -77,6 +78,7 @@ import { createTownSystems } from "./systems.js";
 import { createTownCommands } from "./commands.js";
 import { advanceTownOffline } from "./offline.js";
 import { createInitialForage } from "./lifecycle.js";
+import { buildEcologyViewPayload, createInitialEcology } from "./ecology.js";
 import { createInitialCrops, createInitialEconomy } from "./economy.js";
 import { createInitialInteriors } from "./interiors.js";
 import { ensureVisitorProfile } from "./interaction.js";
@@ -96,6 +98,8 @@ export * from "./preferences.js";
 export * from "./emotions.js";
 export * from "./genetics.js";
 export * from "./lifecycle.js";
+export * from "./ecology.js";
+export * from "./hydrology.js";
 export * from "./human-lifecycle.js";
 export * from "./human-system.js";
 export * from "./memory.js";
@@ -281,6 +285,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
 
   const systems: readonly System[] = createTownSystems(sim);
   const commands = createTownCommands(sim);
+  const initialForage = createInitialForage(sim.map);
 
   return defineGame({
     id: "town",
@@ -296,7 +301,8 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           [TownHazards, createInitialHazards(sim.seed)],
           [TownHealth, { lastDailyDay: 1, lastOnsetDay: 0 }],
           [TownSecurity, createInitialSecurity(1)],
-          [TownForage, createInitialForage(sim.map)],
+          [TownForage, initialForage],
+          [TownEcology, createInitialEcology(sim.map, sim.seed, initialForage)],
           [TownEconomy, initialEconomy],
           [TownCrops, initialCrops],
           [
@@ -377,8 +383,16 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           { wildlife: liveWildlife, domestic: liveDomestic },
         ),
       );
-      // Read-only observers receive map/content only and never spawn or bind a visitor.
-      if (session.observer === true) return;
+      // Read-only observers receive public map/content/ecology views and never
+      // spawn or bind a visitor.
+      if (session.observer === true) {
+        ctx.emitTo(
+          session.sessionId,
+          "ecology",
+          buildEcologyViewPayload(ctx.world, sim.map, sim.seed, ctx.tick),
+        );
+        return;
+      }
       let eid = session.entityId;
       if (eid === null) {
         eid = spawnVisitor(

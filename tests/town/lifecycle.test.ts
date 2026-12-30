@@ -180,6 +180,7 @@ describe("town join, visibility and visitor commands", () => {
     expect(content.animalSpecies).toHaveLength(11);
     // Commands catalog gained interiors enter/exit (2.2) and visitor interaction (2.3).
     expect(Object.keys(content.commands).sort()).toEqual([
+      "ecology",
       "enter",
       "exit",
       "move",
@@ -407,7 +408,7 @@ describe("town persistence, restore and offline evolution", () => {
     await host.saveNow();
     const snapshot = await store.load("town-life");
     expect(snapshot).not.toBeNull();
-    expect(JSON.stringify(snapshot).length).toBeLessThan(250_000);
+    expect(JSON.stringify(snapshot).length).toBeLessThan(320_000);
     expect(snapshot!.entities).toHaveLength(entityCountBefore);
 
     // Transient components are omitted from snapshots.

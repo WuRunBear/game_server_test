@@ -78,6 +78,7 @@ import {
   TownAIStats,
   TownClock,
   TownEconomy,
+  TownEcology,
   TownForage,
   TownInteriors,
   TownStats,
@@ -93,6 +94,7 @@ import {
   homeTierCapacity,
   summarizeTownInteraction,
   summarizeTownInteriors,
+  summarizeEcology,
   type TownInteractionSummary,
   type TownInteriorSummary,
   priceBounds,
@@ -152,6 +154,7 @@ import {
   type ResidentSex,
   type TownCropsComponent,
   type TownEconomyComponent,
+  type TownEcologyComponent,
   type TownForageComponent,
   type TownHazardsComponent,
   type TownAIStatsComponent,
@@ -412,10 +415,27 @@ export interface TownAnimalPhenotypes {
   bySpecies: Record<string, PhenotypeAverages>;
 }
 
+export interface TownEcologySummary {
+  plantBiomass: number;
+  plantPatches: number;
+  soilWaterMean: number;
+  soilNutrientsMean: number;
+  litter: number;
+  fungi: number;
+  plantBirths: number;
+  plantDeaths: number;
+  decomposed: number;
+  grazed: number;
+  /** soil nutrients + litter + fungi + plant nutrient-equivalent (0.4 per biomass). */
+  nutrientTotal: number;
+  valid: boolean;
+}
+
 export interface TownForageSummary {
   totalBiomass: number;
   totalCapacity: number;
   pools: Record<ForageBiome, { biomass: number; capacity: number }>;
+  ecology: TownEcologySummary | null;
 }
 
 export interface TownWalletSummary {
@@ -577,6 +597,8 @@ export interface TownInvariantReport {
   invalidLifecycles: number;
   /** Missing/invalid TownForage component or pools. */
   invalidForage: number;
+  /** Missing/invalid TownEcology local grid (lengths/ranges/summary mismatch). */
+  invalidEcology: number;
   /** Missing/invalid ResidentMemory entries. */
   invalidMemory: number;
   /** Residents whose memory list exceeds MEMORY_MAX_ENTRIES. */
@@ -1078,6 +1100,7 @@ function cloneForageSummary(summary: TownForageSummary): TownForageSummary {
     totalBiomass: summary.totalBiomass,
     totalCapacity: summary.totalCapacity,
     pools,
+    ecology: summary.ecology ? { ...summary.ecology } : null,
   };
 }
 
@@ -1209,8 +1232,36 @@ function emptyTemperamentSummary(): TownResidentTemperamentSummary {
   return { avg, min, max };
 }
 
+function summarizeForageEcology(eco: TownEcologyComponent | undefined): TownEcologySummary | null {
+  if (eco === undefined) return null;
+  const s = summarizeEcology(eco);
+  let soil = 0;
+  let litter = 0;
+  let fungi = 0;
+  for (let i = 0; i < eco.soilNutrients.length; i += 1) soil += eco.soilNutrients[i] ?? 0;
+  for (let i = 0; i < eco.litter.length; i += 1) litter += eco.litter[i] ?? 0;
+  for (let i = 0; i < eco.fungi.length; i += 1) fungi += eco.fungi[i] ?? 0;
+  const valid =
+    Array.isArray(eco.soilWater) && eco.soilWater.length === 4096 &&
+    Array.isArray(eco.soilNutrients) && eco.soilNutrients.length === 4096 &&
+    Array.isArray(eco.litter) && eco.litter.length === 4096 &&
+    Array.isArray(eco.fungi) && eco.fungi.length === 4096 &&
+    Array.isArray(eco.depth) && eco.depth.length === 4096 &&
+    Array.isArray(eco.plantBiomass) && eco.plantBiomass.length === 128 * 128 &&
+    [eco.soilWater, eco.soilNutrients, eco.litter, eco.fungi].every((arr) =>
+      arr.every((v) => Number.isFinite(v) && v >= -1e-6 && v <= 100 + 1e-6),
+    ) &&
+    eco.plantBiomass.every((v) => Number.isFinite(v) && v >= -1e-6);
+  return {
+    ...s,
+    nutrientTotal: roundTo(soil + litter + fungi + s.plantBiomass * 0.4, 3),
+    valid,
+  };
+}
+
 function summarizeForage(
   forage: TownForageComponent | undefined,
+  eco?: TownEcologyComponent,
 ): TownForageSummary {
   const pools = {} as Record<ForageBiome, { biomass: number; capacity: number }>;
   let totalBiomass = 0;
@@ -1227,6 +1278,7 @@ function summarizeForage(
     totalBiomass: roundTo(totalBiomass, 3),
     totalCapacity: roundTo(totalCapacity, 3),
     pools,
+    ecology: summarizeForageEcology(eco),
   };
 }
 
@@ -1366,6 +1418,7 @@ interface InvariantCounters {
   invalidGenomes: number;
   invalidLifecycles: number;
   invalidForage: number;
+  invalidEcology: number;
   residentCountOverCap: number;
   invalidResidentLifecycles: number;
   invalidMemory: number;
@@ -2737,7 +2790,11 @@ function observeWorld(
   }
 
   const forageComponent = world.getComponent(worldEid, TownForage);
-  const forageSummary = summarizeForage(forageComponent);
+  const ecologyComponent = world.getComponent(worldEid, TownEcology);
+  const forageSummary = summarizeForage(forageComponent, ecologyComponent);
+  if (ecologyComponent === undefined || forageSummary.ecology === null || !forageSummary.ecology.valid) {
+    invariants.invalidEcology += 1;
+  }
   if (forageComponent === undefined) {
     invariants.invalidForage += 1;
   } else {
@@ -3331,6 +3388,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
     invalidGenomes: 0,
     invalidLifecycles: 0,
     invalidForage: 0,
+    invalidEcology: 0,
     residentCountOverCap: 0,
     invalidResidentLifecycles: 0,
     invalidMemory: 0,
@@ -3546,6 +3604,7 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         invariants.invalidGenomes === 0 &&
         invariants.invalidLifecycles === 0 &&
         invariants.invalidForage === 0 &&
+        invariants.invalidEcology === 0 &&
         invariants.invalidMemory === 0 &&
         invariants.memoryOverCapacity === 0 &&
         invariants.invalidRelationships === 0 &&
@@ -3871,7 +3930,7 @@ export function formatSummary(summary: TownSimSummary): string {
       ` invalidResidentLifecycles=${inv.invalidResidentLifecycles}` +
       ` speciesOverBase=${inv.speciesOverBase} animalCountOverBase=${inv.animalCountOverBase}` +
       ` invalidGenomes=${inv.invalidGenomes} invalidLifecycles=${inv.invalidLifecycles}` +
-      ` invalidForage=${inv.invalidForage}` +
+      ` invalidForage=${inv.invalidForage} invalidEcology=${inv.invalidEcology}` +
       ` invalidMemory=${inv.invalidMemory} memoryOverCapacity=${inv.memoryOverCapacity}` +
       ` invalidRelationships=${inv.invalidRelationships} relationshipOverCapacity=${inv.relationshipOverCapacity}` +
       ` relationshipsWithDeadEdges=${inv.relationshipsWithDeadEdges} invalidSkills=${inv.invalidSkills}` +

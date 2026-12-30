@@ -38,50 +38,60 @@ order. Players and server-driven actors use the same executor.
 
 Goal: replace the nine biome-wide forage pools with local, conserved stocks.
 
-- [ ] B1. Persisted `TownEcology` model on a 64×64 root-cell grid over the
+- [x] B1. Persisted `TownEcology` model on a 64×64 root-cell grid over the
       128×128 town (2×2 tiles per cell): soil water, nutrients, litter,
       decomposer biomass, standing-water depth, and one rooted plant patch per
-      cell with biomass/phenology derived from map biome + local conditions.
-      Keep the existing `TownForage` summary component/client overlay rebuilt
-      from local stocks for compatibility and lab metrics.
-- [ ] B2. Individual patch growth and grazing: animals choose and eat from
-      rooted patches near them (competing when several graze the same patch),
-      plant growth is limited by local water/nutrients/sunlight/season/space,
-      depleted patches regrow only from surviving biomass/seed source; daily
-      hazard/weather stress applies locally.
-- [ ] B3. Decomposers and nutrient loop: dead plant tissue and animal remains
-      become local litter; fungi decompose litter into soil nutrients (with
-      temperature/moisture control); `lint`/`litter` conservation invariants
-      across growth, grazing, death, decomposition, rain/evaporation/runoff.
-      No hidden restock; allow local/global extinction.
-- [ ] B4. Hydrology/exposure: local standing-water depth from water proximity,
-      wetland, rain and flood hazard; shallow water slows/wets actors, deep
-      water drains breath and can drown (shared by residents, visitors and
-      animals; offline-safe). HUD/tooltip probe shows local soil/depth/plant
-      state; optional compact ecology payload or client overlay.
-- [ ] B5. Crop/forest/yard integration: crop growth reads local soil water and
-      nutrients; harvest/planting moves residues; fire hazard/locality (if
-      introduced) converts burnt biomass to ash/litter conservatively.
-- [ ] B6. Tests: initial state, local regrowth parity vs old pool tuning,
-      grazing competition, decomposition/nutrient conservation, drought/flood
-      effects, extinction/no-restock, snapshots/offline, invariants, perf and
-      state-size bounds, client smoke.
+      tile (biomass/capacity derived from map biome + local conditions).
+      `TownForage` remains the replicated summary/client overlay rebuilt from
+      local stocks for compatibility and lab metrics.
+- [x] B2. Individual patch growth and grazing: animals eat from the nearest
+      live rooted patches in a 5×5 neighbourhood (root reserve 0.08), competing
+      naturally; growth is limited by local water/nutrients/season/weather/
+      hazard; empty patches establish only from a living neighbour (no
+      hidden restock); local hazard stress applies via `applyEcologyHazardDay`.
+- [x] B3. Decomposers and nutrient loop: dead plant tissue/senescence and
+      grazing dung enter local litter; fungi decompose litter into soil
+      nutrients with temperature/moisture activity; nutrient ledger conserved
+      in tests (25% dung return / 75% respiration documented); local extinction
+      without neighbours verified. Animal remains are not returned to litter
+      yet (limitation noted in `docs/town-ecology.md`).
+- [x] B4. Hydrology/exposure: local standing-water depth from water proximity,
+      wetland, weather, flood/drought/heatwave; shallow water wets, depth >5
+      slows movement, depth >20 drains breath and drowns residents/visitors/
+      animals (`TownExposure`); dashboard `生态` overlay + hover probe and
+      on-demand compact `ecology` payload.
+- [x] B5. Crop/forest/yard integration: crop growth reads local soil water/
+      depth through `cropSoilFactor`; harvest/planting moves residue/water/
+      nutrients into local cells; local wild forage fully integrated. Wildfire
+      hazard/ash was not added (current hazards are heatwave/drought/coldsnap/
+      flood; documented as a limit).
+- [x] B6. Tests: initial grid/summary consistency, local grazing isolation,
+      wake-slot determinism/partial-day slice, growth limitation, decomposition
+      and full-day ledger conservation, extinction/reseeding, local hazard
+      stress, offline freeze, snapshot-restore determinism, crop coupling,
+      hydrology thresholds/drowning/recovery, compact view decode, lab
+      invariants (`invalidEcology`), perf/state-size bounds updated and client
+      smoke (see final verification).
 
 ## C. Independent per-entity clocks
 
 Goal: natural processes and ongoing tasks are driven by their own due times
 rather than scanning every entity every tick.
 
-- [ ] C1. Deterministic due-event scheduling for rooted patches, decomposers,
-      animals' digestion/feeding decisions and timed work; wake times are
-      persisted or derivable from absolute tick + stable id, survive restart,
-      and do not depend on entity/array iteration order.
-- [ ] C2. Tick system uses due buckets for B work without changing observable
-      behavior; document which operational loops remain per-tick (resident
-      needs/emotions, AI timers) and why.
-- [ ] C3. Tests: order-independence, wake-time exactness, restore/offline
-      determinism, CPU/perf comparison at 50 residents + 160 animals and
-      synthetic larger rooted-patch counts.
+- [x] C1. Deterministic wake-slot scheduling for rooted patches and soil
+      cells/decomposers (240 slots/day from seed+id+absolute tick, no timer
+      arrays, restart/offline safe); animal feeding decisions use due
+      `nextDecisionTick`; timed work completes on `endsTick` via `TownWork`
+      with deterministic `(endsTick, entityId)` ordering. Animal digestion
+      remains a continuous per-tick satiety model rather than a discrete event.
+- [x] C2. Ecology system processes only the due wake slice (~1/240 of patches/
+      cells per slot; tested); remaining per-tick loops are deliberately
+      resident needs/emotions, movement, AI timers, animal lifecycle/emotions
+      and exposure — documented in `docs/town-ecology.md`.
+- [x] C3. Tests: wake-slot purity/coverage, partial-day processing size,
+      deterministic snapshot restore of ecology, offline freeze; perf/lab
+      guards run at 50 residents + 160 animals (full `tests/town/perf.test.ts`
+      and town lab). No separate synthetic-scale microbenchmark was added.
 
 ## D. External resident controller and single-writer lock
 

@@ -30,6 +30,7 @@ import {
   ResidentState,
   TownClock,
   TownDemography,
+  TownEcology,
   TownForage,
   TownRuntime,
   TownWeather,
@@ -48,6 +49,7 @@ import { advanceTownEconomyOffline } from "./economy.js";
 import { advanceTownInteriorsOffline } from "./interiors.js";
 import { advanceTownInteractionOffline } from "./interaction.js";
 import { advanceTownWorkOffline } from "./work.js";
+import { advanceTownEcologyOffline } from "./ecology.js";
 import { advanceTownHazardsOffline } from "./hazards.js";
 import { advanceTownHealthOffline } from "./health.js";
 import { advanceTownSecurityOffline } from "./security.js";
@@ -85,16 +87,20 @@ export function advanceTownOffline(
       });
     }
   }
-  // Forage biomass and lifecycle processes pause while offline: freeze current
-  // biomass and move lastRegrowthDay to the new day (no regrowth backlog).
-  const forage = world.getComponent(worldEid, TownForage);
-  if (forage !== undefined) {
-    const biomes = {} as typeof forage.biomes;
-    for (const key of Object.keys(forage.biomes) as Array<keyof typeof forage.biomes>) {
-      const pool = forage.biomes[key];
-      biomes[key] = { biomass: pool.biomass, capacity: pool.capacity };
+  // Local ecology pauses while offline: freeze soil/plant/litter arrays and
+  // align day markers to the resume day (no regrowth/decomposition backlog).
+  if (world.hasComponent(worldEid, TownEcology)) {
+    advanceTownEcologyOffline(world, clock.day);
+  } else {
+    const forage = world.getComponent(worldEid, TownForage);
+    if (forage !== undefined) {
+      const biomes = {} as typeof forage.biomes;
+      for (const key of Object.keys(forage.biomes) as Array<keyof typeof forage.biomes>) {
+        const pool = forage.biomes[key];
+        biomes[key] = { biomass: pool.biomass, capacity: pool.capacity };
+      }
+      world.setComponent(worldEid, TownForage, { lastRegrowthDay: clock.day, biomes });
     }
-    world.setComponent(worldEid, TownForage, { lastRegrowthDay: clock.day, biomes });
   }
 
   const elapsedDays = Math.max(

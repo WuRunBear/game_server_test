@@ -288,6 +288,8 @@ function statsPatch(
 // Visitor profile / quests / runtime accessors
 // ---------------------------------------------------------------------------
 
+import { isTownActorAlive } from "./hydrology.js";
+
 export function ensureVisitorProfile(
   world: World,
   sim: TownSim,
@@ -1103,6 +1105,10 @@ export function townTalkCommand(sim: TownSim): CommandHandler {
       emitDialogue(ctx, session, { action: "talk", ok: false, reason: "not_visitor", tick: ctx.tick });
       return;
     }
+    if (!isTownActorAlive(world, eid)) {
+      emitDialogue(ctx, session, { action: "talk", ok: false, reason: "dead", tick: ctx.tick });
+      return;
+    }
     const target = resolveResidentTarget(
       world,
       residentIdRaw !== undefined && residentIdRaw.length > 0 ? residentIdRaw : undefined,
@@ -1472,6 +1478,10 @@ export function townTradeCommand(sim: TownSim): CommandHandler {
     }
     if (!world.hasComponent(eid, VisitorInfo)) {
       emitTrade(ctx, session, { action, ok: false, reason: "not_visitor", tick: ctx.tick });
+      return;
+    }
+    if (!isTownActorAlive(world, eid)) {
+      emitTrade(ctx, session, { action, ok: false, reason: "dead", tick: ctx.tick });
       return;
     }
     // Optional shared payload fields.
@@ -2001,6 +2011,10 @@ export function townQuestCommand(sim: TownSim): CommandHandler {
     }
     if (!world.hasComponent(eid, VisitorInfo)) {
       emitQuest(ctx, session, { action, ok: false, reason: "not_visitor", tick: ctx.tick });
+      return;
+    }
+    if (!isTownActorAlive(world, eid)) {
+      emitQuest(ctx, session, { action, ok: false, reason: "dead", tick: ctx.tick });
       return;
     }
     const runtime = world.getComponent(eid, VisitorInteractionRuntime);

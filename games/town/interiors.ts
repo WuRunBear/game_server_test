@@ -1,3 +1,4 @@
+import { isTownActorAlive } from "./hydrology.js";
 /**
  * Building interiors, visitor enter/exit and household housing progression
  * (roadmap 2.2).
@@ -373,6 +374,7 @@ export type InteriorCommandFailureReason =
   | "invalid_payload"
   | "no_session_entity"
   | "not_visitor"
+  | "dead"
   | "unknown_building"
   | "already_inside"
   | "not_inside"
@@ -457,6 +459,10 @@ export function townEnterInteriorCommand(sim: TownSim) {
     }
     if (!world.hasComponent(eid, VisitorInfo)) {
       failInterior(ctx, session, "enter", buildingId, "not_visitor");
+      return;
+    }
+    if (!isTownActorAlive(world, eid)) {
+      failInterior(ctx, session, "enter", buildingId, "dead");
       return;
     }
     if (world.hasComponent(eid, VisitorIndoor)) {

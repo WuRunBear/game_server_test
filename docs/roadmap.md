@@ -169,6 +169,22 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       last-result UI; 7 tests in `tests/town/work.test.ts`, headless Chrome
       smoke 0 JS errors; `docs/town-work.md`.
 
+- [x] **4.7 Local ecology, hydrology & exposure** — `TownEcology`
+      (64×64 root cells: soil water/nutrients/litter/fungi/depth + one rooted
+      patch per tile, 240 deterministic wake slots/day), local animal grazing
+      with root reserve, visitor harvest, decomposition/nutrient ledger,
+      neighbour-only reseeding/extinction, local hazard stress, crop soil/
+      residue coupling, `TownExposure` wet/air/drowning across residents/
+      visitors/animals with speed penalties, compact `ecology` command + client
+      `生态` overlay/probe, lab `forage.ecology` + `invalidEcology`; tests in
+      `tests/town/ecology.test.ts` and `hydrology.test.ts`; docs
+      `docs/town-ecology.md`.
+- [x] **4.8 Deterministic wake-slot clocks (ecology)** — rooted patches and
+      soil cells wake once/day via pure `(seed, id, tick)` slots with no timer
+      arrays; restart/offline determinism and wake-slice size tested; resident
+      needs/emotions and AI timers deliberately remain per-tick (documented).
+      External controller channel remains in `docs/gap-plan.md` D2/D3.
+
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +

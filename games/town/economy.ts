@@ -24,6 +24,7 @@ import {
   TownClock,
   TownCrops,
   TownEconomy,
+  TownEcology,
   TownInteriors,
   TownStats,
   TownWeather,
@@ -43,6 +44,7 @@ import {
   type TownStatsComponent,
   type WorkplaceEconomyState,
 } from "./components.js";
+import { applyCropEcologyTransition, cropSoilFactor } from "./ecology.js";
 import {
   CROP_DEFS,
   FOOD_GOODS,
@@ -753,6 +755,7 @@ export function advanceCropsDay(
   farmLabor: number,
   farmerSkill: number,
   seed: number,
+  soilFactor?: (plot: CropPlot) => number,
 ): CropDayResult {
   const growthWeather = CROP_WEATHER_GROWTH[weather] ?? 1;
   const healthWeather = CROP_WEATHER_HEALTH[weather] ?? 1;
@@ -766,9 +769,13 @@ export function advanceCropsDay(
       clamp(plot.health + healthWeather, CROP_HEALTH_FLOOR, 100),
     );
     const healthFactor = 0.6 + 0.4 * (health / 100);
+    const localFactor =
+      soilFactor === undefined ? 1 : Math.max(0.3, Math.min(1.2, soilFactor(plot)));
     const growth = Math.min(
       100,
-      Math.round(plot.growth + (100 / def.growDays) * growthWeather * season * healthFactor),
+      Math.round(
+        plot.growth + (100 / def.growDays) * growthWeather * season * healthFactor * localFactor,
+      ),
     );
     return {
       ...plot,
@@ -1516,6 +1523,8 @@ export function settleTownDay(
     tickForMinute(Math.max(1, settledDay), 6 * 60),
     sim.seed,
   );
+  const cropEco = world.getComponent(worldEid, TownEcology);
+  const cropPlotsBefore = crops.plots;
   const cropResult = advanceCropsDay(
     crops,
     settledDay,
@@ -1523,7 +1532,11 @@ export function settleTownDay(
     farmLabor,
     farmerSkill,
     sim.seed,
+    cropEco === undefined ? undefined : (plot) => cropSoilFactor(cropEco, plot),
   );
+  if (cropEco !== undefined && applyCropEcologyTransition(cropEco, cropPlotsBefore, cropResult.crops.plots)) {
+    world.setComponent(worldEid, TownEcology, { ...cropEco });
+  }
   crops = cropResult.crops;
   const farm = ensureWorkplace(economy, "farm-field");
   const harvestedByCrop: Partial<Record<CropKind, number>> = {};
@@ -2120,6 +2133,8 @@ export function advanceTownEconomyOffline(
       seed,
     );
     const farm = ensureWorkplace(economy, "farm-field");
+    const offlineEco = world.getComponent(worldEid, TownEcology);
+    const offlinePlotsBefore = crops.plots;
     const cropResult = advanceCropsDay(
       crops,
       day,
@@ -2127,7 +2142,14 @@ export function advanceTownEconomyOffline(
       farmWorkers.length > 0 ? 0.5 : 0,
       avgFarmerSkill,
       seed,
+      offlineEco === undefined ? undefined : (plot) => cropSoilFactor(offlineEco, plot),
     );
+    if (
+      offlineEco !== undefined &&
+      applyCropEcologyTransition(offlineEco, offlinePlotsBefore, cropResult.crops.plots)
+    ) {
+      world.setComponent(worldEid, TownEcology, { ...offlineEco });
+    }
     crops = cropResult.crops;
     for (const harvest of cropResult.harvests) {
       harvests += harvest.qty;

@@ -128,12 +128,15 @@ Prefer causal checks over vibe checks:
 These are deliberate reference points for the next iterations, not hidden
 assumptions:
 
-- **Ecology granularity in Town.** Forage is nine aggregate per-biome biomass
-  pools with daily regrowth; animals eat from the biome pool at their tile.
-  There is no per-cell soil water/nutrient grid, no individual grass/tree/fungi
-  lifecycles, no litter/decomposition nutrient loop, and no continuous water
-  depth / wet / oxygen exposure in Town (survival has its own vegetation
-  ecology; hazards include floods as town-wide events).
+- **Ecology granularity in Town.** Local ecology now runs on 64×64 root cells
+  (soil water/nutrients/litter/fungi/depth) with one rooted plant patch per
+  tile (240 deterministic wake slots/day), local grazing/competition, visitor
+  harvest, decomposition nutrient loop, neighbour-only reseeding, local hazard/
+  crop coupling and `TownExposure` wet/air/drowning. Limits: patch per tile
+  rather than individual blades/trees/fungi; no wildfire ash/erosion/sediment
+  transport; animal remains are not yet returned to the litter ledger; crop/
+  forage soil effects are cell-resolution; resident needs/emotions and animal
+  movement still run per-tick (see `docs/town-ecology.md`).
 - **Actions in Town.** Visitor interactions and resident actions are resolved
   at command/tick time rather than as timed tasks whose preconditions are
   re-validated at completion. Residents do have activity durations, cooldowns

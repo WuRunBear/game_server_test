@@ -1055,7 +1055,7 @@ describe("town seasons, hazards, health and security (roadmap 2.4)", () => {
     expect(summary.needs.avg.hunger).toBeGreaterThan(30);
     expect(summary.emotions.avg.joy).toBeGreaterThan(25);
     expect(summary.snapshotBytes).toBeGreaterThan(0);
-    expect(summary.snapshotBytes).toBeLessThan(350_000);
+    expect(summary.snapshotBytes).toBeLessThan(430_000);
     expect(summary.msPerTick).toBeLessThan(10);
     // Trace/day metrics expose the new additive fields.
     const seasonsSeen = new Set(result.dayMetrics.map((day) => day.environment.season));

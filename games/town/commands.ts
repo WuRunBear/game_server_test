@@ -10,6 +10,8 @@ import type { TownSim } from "./helpers.js";
 import { townEnterInteriorCommand, townExitInteriorCommand } from "./interiors.js";
 import { townQuestCommand, townTalkCommand, townTradeCommand } from "./interaction.js";
 import { townWorkCommand } from "./work.js";
+import { townEcologyViewCommand } from "./ecology.js";
+import { isTownActorAlive } from "./hydrology.js";
 import { townAiCommand } from "./ai.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -38,6 +40,10 @@ export const townMoveCommand: CommandHandler = (
   const eid = session.entityId;
   if (eid === null) return;
   if (!ctx.world.hasEntity(eid)) return;
+  if (!isTownActorAlive(ctx.world, eid)) {
+    ctx.world.setComponent(eid, VisitorIntent, { dx: 0, dy: 0 });
+    return;
+  }
   if (ctx.world.hasComponent(eid, VisitorIndoor)) {
     // Visitors cannot walk while inside a building; keep intent neutral.
     ctx.world.setComponent(eid, VisitorIntent, { dx: 0, dy: 0 });
@@ -73,6 +79,7 @@ export function createTownCommands(sim: TownSim): Record<string, CommandHandler>
     trade: townTradeCommand(sim),
     quest: townQuestCommand(sim),
     work: townWorkCommand(sim),
+    ecology: townEcologyViewCommand(sim),
     ai: townAiCommand,
   };
 }

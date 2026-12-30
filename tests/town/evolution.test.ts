@@ -12,6 +12,7 @@ import {
   DEFAULT_TOWN_SEED,
   Emotions,
   FORAGE_BIOMES,
+  FORAGE_BIOME_DENSITY,
   MUTATION_MAX_DELTA,
   ResidentGenome,
   ResidentInfo,
@@ -19,6 +20,7 @@ import {
   ResidentPreferences,
   TownClock,
   TownForage,
+  TownEcology,
   TownStats,
   TownWeather,
   TOWN_DEFAULT_VIEW_RADIUS,
@@ -38,6 +40,7 @@ import {
   founderAnimalGenome,
   founderAnimalLifecycle,
   founderResidentGenome,
+  forageBiomeAtTile,
   generateTownMap,
   inheritAnimalGenome,
   mutateAllele,
@@ -50,6 +53,7 @@ import {
   totalForageBiomass,
   type AnimalGenomeComponent,
   type AnimalLifecycleComponent,
+  type ForageBiome,
   type TownSim,
 } from "../../games/town/index.js";
 import { advanceTownOffline } from "../../games/town/offline.js";
@@ -305,8 +309,39 @@ describe("town animal genomes & inheritance", () => {
     );
     expect(rabbits.length).toBeGreaterThanOrEqual(30);
     const half = Math.floor(rabbits.length / 2);
-    const tile = firstTile(map, 12);
-    const genomeFor = (eid: number, low: boolean): void => {
+    // Local ecology: each pinned rabbit needs its own rooted patch; keep the
+    // patch stocked in this selection harness (isolates foraging-gene effect).
+    const forageTiles = map.tiles
+      .map((_, tile) => tile)
+      .filter((tile) => tile % map.width > 0 && (map.tiles[tile] === 12 || map.tiles[tile] === 1))
+      .filter((tile) => world.getComponent(worldEid, TownEcology)!.plantBiomass[tile]! > 0);
+    const rabbitTiles = new Map<number, number>();
+    const fillTile = (tile: number): void => {
+      const eco = world.getComponent(worldEid, TownEcology)!;
+      const biome = forageBiomeAtTile(map, tile);
+      if (biome === null) return;
+      const cap = FORAGE_BIOME_DENSITY[biome];
+      const before = eco.plantBiomass[tile] ?? 0;
+      if (before >= cap) return;
+      eco.plantBiomass[tile] = cap;
+      const forage = world.getComponent(worldEid, TownForage)!;
+      for (const key of Object.keys(forage.biomes) as ForageBiome[]) {
+        if (key === biome) forage.biomes[key]!.biomass += cap - before;
+      }
+      world.setComponent(worldEid, TownEcology, { ...eco });
+      world.setComponent(worldEid, TownForage, { ...forage, biomes: { ...forage.biomes } });
+    };
+    const stockRabbits = (): void => {
+      for (const [eid, tile] of rabbitTiles) {
+        if (!world.hasEntity(eid)) continue;
+        const tr = world.getTransform(eid);
+        if (tr) rabbitTiles.set(eid, Math.floor(tr.y) * map.width + Math.floor(tr.x));
+        const curTile = rabbitTiles.get(eid)!;
+        if (forageBiomeAtTile(map, curTile) !== null) fillTile(curTile);
+      }
+    };
+    const tile = forageTiles[0]!;
+    const genomeFor = (eid: number, low: boolean, assignedTile: number): void => {
       const genome = { ...world.getComponent(eid, AnimalGenome)! } as AnimalGenomeComponent;
       const loci = { ...genome.loci };
       loci.foraging = low ? [100, 100] : [900, 900];
@@ -326,14 +361,14 @@ describe("town animal genomes & inheritance", () => {
         pregnancy: null,
         starveTicks: 0,
       });
-      setTransformToTile(world, eid, tile, map);
-      freezeMotion(world, eid, tile);
+      setTransformToTile(world, eid, assignedTile, map);
+      freezeMotion(world, eid, assignedTile);
+      rabbitTiles.set(eid, assignedTile);
       world.setComponent(eid, AnimalState, { behavior: "resting" });
+      fillTile(assignedTile);
     };
-    rabbits.forEach((eid, index) => genomeFor(eid, index < half));
-    const forage = cloneForage(world.getComponent(worldEid, TownForage)!);
-    forage.biomes.meadow = { biomass: 1200, capacity: 1200 };
-    world.setComponent(worldEid, TownForage, forage);
+    rabbits.forEach((eid, index) => genomeFor(eid, index < half, forageTiles[index % forageTiles.length]!));
+    stockRabbits();
 
     const initialMean =
       rabbits.reduce((sum, eid) => sum + animalPhenotype(world.getComponent(eid, AnimalGenome)!, "foraging"), 0) /
@@ -342,7 +377,10 @@ describe("town animal genomes & inheritance", () => {
 
     // Low-foraging animals cannot cover satiety decay at zero satiety and starve;
     // high-foraging animals gain a positive energy balance and survive.
-    for (let i = 0; i < 420; i += 1) server.step();
+    for (let i = 0; i < 420; i += 1) {
+      stockRabbits();
+      server.step();
+    }
     const survivors = (world.query(AnimalInfo) as number[]).filter(
       (eid) => world.getComponent(eid, AnimalInfo)!.species === "rabbit",
     );
@@ -368,7 +406,10 @@ describe("town animal genomes & inheritance", () => {
         starveTicks: 0,
       });
     }
-    for (let i = 0; i < 1400; i += 1) server.step();
+    for (let i = 0; i < 1400; i += 1) {
+      stockRabbits();
+      server.step();
+    }
     const nextGen = (world.query(AnimalInfo) as number[]).filter((eid) => {
       if (world.getComponent(eid, AnimalInfo)!.species !== "rabbit") return false;
       const genome = world.getComponent(eid, AnimalGenome);
@@ -608,8 +649,32 @@ describe("town lifecycle, forage and death", () => {
     const tile = firstTile(map, 12);
     setTransformToTile(world, oldAnimal, tile, map);
     freezeMotion(world, oldAnimal, tile);
-    setTransformToTile(world, starvedAnimal, firstTile(map, 3), map);
-    freezeMotion(world, starvedAnimal, firstTile(map, 3));
+    // Local grazing reaches a 5x5 neighbourhood, so place the starvation
+    // subject on a tile with no live forage in reach (e.g. deep plaza).
+    let barrenTile = firstTile(map, 3);
+    for (let candidate = 0; candidate < map.tiles.length; candidate += 1) {
+      if (map.tiles[candidate] !== 3) continue;
+      const cx = candidate % map.width;
+      const cy = Math.floor(candidate / map.width);
+      let hasForage = false;
+      for (let dy = -2; dy <= 2 && !hasForage; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+          if (forageBiomeAtTile(map, y * map.width + x) !== null) {
+            hasForage = true;
+            break;
+          }
+        }
+      }
+      if (!hasForage) {
+        barrenTile = candidate;
+        break;
+      }
+    }
+    setTransformToTile(world, starvedAnimal, barrenTile, map);
+    freezeMotion(world, starvedAnimal, barrenTile);
     const oldLife = { ...world.getComponent(oldAnimal, AnimalLifecycle)! };
     world.setComponent(oldAnimal, AnimalLifecycle, {
       ...oldLife,

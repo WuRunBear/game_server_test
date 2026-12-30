@@ -32,6 +32,7 @@ import {
   ResidentSkills,
   ResidentState,
   TownClock,
+  TownEcology,
   TownForage,
   TownHazards,
   TownInteriors,
@@ -70,6 +71,7 @@ import {
   COLOCATED_SOCIAL_BONUS,
   DOMESTIC_SPECIES,
   FLEE_CHECK_INTERVAL,
+  FORAGE_BIOME_DENSITY,
   HOME_HYGIENE_COMFORT_BONUS,
   HOME_REST_ENERGY_COMFORT_BONUS,
   HOME_SLEEP_ENERGY_COMFORT_BONUS,
@@ -229,6 +231,8 @@ import { createHazardsSystem } from "./hazards.js";
 import { createHealthSystem, hasLivingDoctor, isSymptomatic } from "./health.js";
 import { createSecuritySystem } from "./security.js";
 import { createWorkSystem } from "./work.js";
+import { ECOLOGY_GRAZING_RESERVE, createLocalEcologySystem, ensureTownEcology, grazeNearbyForage } from "./ecology.js";
+import { createExposureSystem, movementSpeedFactor } from "./hydrology.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -284,29 +288,8 @@ export function createClockSystem(sim: TownSim): System {
 // ---------------------------------------------------------------------------
 
 export function createEcologySystem(sim: TownSim): System {
-  return (ctx: GameContext): void => {
-    const { world } = ctx;
-    const worldEid = getWorldEntity(world);
-    const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(ctx.tick);
-    let forage = world.getComponent(worldEid, TownForage);
-    if (forage === undefined) {
-      forage = createInitialForage(sim.map);
-      forage.lastRegrowthDay = clock.day;
-      world.setComponent(worldEid, TownForage, forage);
-      return;
-    }
-    if (clock.day > forage.lastRegrowthDay) {
-      const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
-      const hazards = world.getComponent(worldEid, TownHazards);
-      const seasonFactor = SEASON_FORAGE_REGROWTH[seasonForDay(clock.day)];
-      const hazardFactor =
-        hazards?.activeHazard != null
-          ? HAZARD_DEFS[hazards.activeHazard.kind].forageRegrowthFactor
-          : 1;
-      forage = regrowForageForDay(forage, clock.day, weather, seasonFactor, hazardFactor);
-      world.setComponent(worldEid, TownForage, forage);
-    }
-  };
+  // Local, conserved ecology (rooted patches + soil/decomposers, wake slots).
+  return createLocalEcologySystem(sim);
 }
 
 // ---------------------------------------------------------------------------
@@ -686,6 +669,7 @@ export function createResidentSystem(sim: TownSim): System {
     const runtime = ensureRuntime(world);
     const clock = world.getComponent(worldEid, TownClock) ?? clockForTick(ctx.tick);
     const weatherKind = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
+    const hydroEco = world.getComponent(worldEid, TownEcology);
     const hazardsComponent = world.getComponent(worldEid, TownHazards);
     const activeHazard: ActiveHazard | null = hazardsComponent?.activeHazard ?? null;
     const temperatureBand: TemperatureBand = hazardsComponent?.temperatureBand ?? "mild";
@@ -932,7 +916,8 @@ export function createResidentSystem(sim: TownSim): System {
         state = patchResidentState(world, eid, state, { brain: "ai" });
       }
 
-      const step = RESIDENT_STEP * AGE_SPEED_FACTOR[info.ageGroup];
+      const hydroFactor = movementSpeedFactor(world, sim.map, hydroEco, eid);
+      const step = RESIDENT_STEP * AGE_SPEED_FACTOR[info.ageGroup] * hydroFactor;
       advanceResident(bctx, step);
 
       socializeEvent(
@@ -1062,6 +1047,7 @@ function candidateTilesForAnimal(
   currentTile: number,
   tick: number,
   seed: number,
+  eco?: { plantBiomass: number[] },
 ): number[] {
   const exploreBonus = emotions.fear < 25 ? 2 : 0;
   let candidates: number[];
@@ -1171,6 +1157,32 @@ function candidateTilesForAnimal(
       break;
     }
   }
+  // Local ecology: actively look for nearby rooted patches this species can
+  // graze, instead of only sampling home-range/wander tiles. This lets hungry
+  // animals find live local plants when their current tile is depleted.
+  if (eco !== undefined) {
+    const grazeRadius =
+      species === "deer" ? 14 : species === "bird" ? 12 : species === "horse" ? 7 : species === "wolf" ? 10 : 8;
+    const liveForage = collectNearbyCandidates(
+      map,
+      currentTile,
+      grazeRadius,
+      (_tx, _ty, tile) => {
+        const biome = forageBiomeAtTile(map, tile);
+        return (
+          biome !== null &&
+          speciesCanForageBiome(species, biome) &&
+          (eco.plantBiomass[tile] ?? 0) >= ECOLOGY_GRAZING_RESERVE + 0.02
+        );
+      },
+      seed,
+      eid,
+      tick,
+      14,
+      0xee1,
+    );
+    for (const tile of liveForage) if (!candidates.includes(tile)) candidates.push(tile);
+  }
   if (!candidates.includes(currentTile)) candidates.push(currentTile);
   return candidates;
 }
@@ -1194,7 +1206,7 @@ function selectBestAnimalCandidate(
     species: AnimalSpecies;
     genome: AnimalGenomeComponent;
     lifecycle: AnimalLifecycleComponent;
-    forage: TownForageComponent;
+    eco: { plantBiomass: number[] };
   },
 ): number {
   let bestTile = candidates[0] ?? context.currentTile;
@@ -1208,14 +1220,17 @@ function selectBestAnimalCandidate(
     });
     if (foraging !== undefined && foraging.lifecycle.satiety < 65) {
       const biome = forageBiomeAtTile(map, tile);
+      const localBiomass = Math.max(0, (foraging.eco.plantBiomass[tile] ?? 0) - ECOLOGY_GRAZING_RESERVE);
       if (
         biome !== null &&
         speciesCanForageBiome(foraging.species, biome) &&
-        foraging.forage.biomes[biome].biomass > 0
+        localBiomass > 0
       ) {
-        let bonus = 10 + Math.min(12, foraging.forage.biomes[biome].biomass * 0.06);
+        const capacity = Math.max(0.2, FORAGE_BIOME_DENSITY[biome]);
+        let bonus = 22 + Math.min(18, (localBiomass / capacity) * 18);
         if (biome === prefs.favoriteBiome) bonus += 4;
-        score += bonus * (1 - foraging.lifecycle.satiety / 65);
+        const hunger = 1 - foraging.lifecycle.satiety / 65;
+        score += bonus * hunger * (foraging.lifecycle.satiety < 45 ? 1.8 : 1);
       }
     }
     if (score > bestScore + 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && tile < bestTile)) {
@@ -1291,9 +1306,11 @@ export function createAnimalSystem(sim: TownSim): System {
     const phase = clock.phase;
     const huntingTime = minute >= 19 * 60 || minute < 6 * 60;
 
-    const forageRaw = world.getComponent(worldEid, TownForage) ?? createInitialForage(map);
-    const forage: TownForageComponent = cloneForage(forageRaw);
-    let forageDirty = false;
+    const ecologyState = ensureTownEcology(world, map, sim.seed);
+    const eco = ecologyState.eco;
+    const forage: TownForageComponent = ecologyState.forage;
+    let forageDirty = ecologyState.created;
+    let ecoDirty = false;
 
     // Resident lookup for dog owners and human-fear appraisal.
     const residentById = new Map<string, { eid: EntityId; x: number; y: number }>();
@@ -1529,17 +1546,22 @@ export function createAnimalSystem(sim: TownSim): System {
         const pet = isPetSpecies(species);
         const scavenging = pet && satiety < PET_SCAVENGE_SATIETY_THRESHOLD;
         if (!pet || scavenging) {
-          const biome = forageBiomeAtTile(map, tile);
-          if (biome !== null && speciesCanForageBiome(species, biome)) {
-            const intake = forageIntakePerTick(species, genome, scavenging);
-            const result = consumeForage(forage, biome, intake.biomass);
-            if (result.eaten > 0) {
-              satiety = Math.min(
-                ANIMAL_SATIETY_MAX,
-                satiety + result.eaten * (intake.satiety / intake.biomass),
-              );
-              forageDirty = true;
-            }
+          const intake = forageIntakePerTick(species, genome, scavenging);
+          const result = grazeNearbyForage(
+            eco,
+            forage,
+            map,
+            tile,
+            (biome) => speciesCanForageBiome(species, biome),
+            intake.biomass,
+          );
+          if (result.eaten > 0) {
+            satiety = Math.min(
+              ANIMAL_SATIETY_MAX,
+              satiety + result.eaten * (intake.satiety / intake.biomass),
+            );
+            forageDirty = true;
+            ecoDirty = true;
           }
         }
       }
@@ -1770,11 +1792,13 @@ export function createAnimalSystem(sim: TownSim): System {
         fearfulness: phenotypes.fearfulness,
       });
 
+      const hydroFactor = movementSpeedFactor(world, map, eco, eid);
       const speedFactor =
         (0.75 + 0.5 * phenotypes.speed) *
         ageSpeedFactor(lifecycle) *
-        (lifecycle.satiety < 15 ? 0.8 : 1);
-      const foragingContext = { species, genome, lifecycle, forage };
+        (lifecycle.satiety < 15 ? 0.8 : 1) *
+        hydroFactor;
+      const foragingContext = { species, genome, lifecycle, eco };
 
       // Busy (eating after a hunt) — stand still.
       if (motion.busyUntilTick > ctx.tick) continue;
@@ -1837,7 +1861,8 @@ export function createAnimalSystem(sim: TownSim): System {
               tile,
               ctx.tick,
               sim.seed,
-            );
+                eco,
+              )
             const best = selectBestAnimalCandidate(
               map,
               candidates,
@@ -2087,7 +2112,8 @@ export function createAnimalSystem(sim: TownSim): System {
             cycleActive,
             weatherKind,
           );
-          if (lifecycle.satiety < 35) restChance = Math.max(5, restChance - 25);
+          if (lifecycle.satiety < 35) restChance = 0;
+          else if (lifecycle.satiety < 60) restChance = Math.max(5, restChance - 40);
           const wantsCover =
             badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover;
           const restBehavior: AnimalBehavior =
@@ -2106,7 +2132,8 @@ export function createAnimalSystem(sim: TownSim): System {
                 tile,
                 ctx.tick,
                 sim.seed,
-              );
+                  eco,
+                )
               const best = selectBestAnimalCandidate(
                 map,
                 candidates,
@@ -2146,7 +2173,8 @@ export function createAnimalSystem(sim: TownSim): System {
               tile,
               ctx.tick,
               sim.seed,
-            );
+                eco,
+              )
             const best = selectBestAnimalCandidate(
               map,
               candidates,
@@ -2185,7 +2213,10 @@ export function createAnimalSystem(sim: TownSim): System {
     }
 
     if (forageDirty) {
-      world.setComponent(worldEid, TownForage, forage);
+      world.setComponent(worldEid, TownForage, { ...forage });
+    }
+    if (ecoDirty) {
+      world.setComponent(worldEid, TownEcology, { ...eco });
     }
 
     if (populationDirty) {
@@ -2217,7 +2248,10 @@ export function createVisitorSystem(sim: TownSim): System {
       const length = Math.hypot(intent.dx, intent.dy);
       if (length < 1e-6) continue;
       const scale = Math.min(1, length);
-      const step = VISITOR_STEP * scale;
+      const vWorldEid = getWorldEntity(world);
+      const vHydroEco = world.getComponent(vWorldEid, TownEcology);
+      const hydroFactor = movementSpeedFactor(world, sim.map, vHydroEco, eid);
+      const step = VISITOR_STEP * scale * hydroFactor;
       const dx = (intent.dx / length) * step;
       const dy = (intent.dy / length) * step;
       if (canStandAt(sim.map, transform.x + dx, transform.y + dy, VISITOR_RADIUS)) {
@@ -2260,5 +2294,6 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createAnimalSystem(sim),
     createVisitorSystem(sim),
     createWorkSystem(sim),
+    createExposureSystem(sim),
   ];
 }

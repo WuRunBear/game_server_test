@@ -18,6 +18,7 @@ import {
   TownClock,
   TownCrops,
   TownEconomy,
+  TownEcology,
   TownForage,
   TownHazards,
   TownRuntime,
@@ -57,6 +58,8 @@ import { cloneEconomy, CROP_HEALTH_FLOOR } from "./economy.js";
 import { recordResidentMemory } from "./memory.js";
 import { hash32 } from "./random.js";
 import type { TownSim } from "./helpers.js";
+import { applyEcologyHazardDay } from "./ecology.js";
+import type { TownMap } from "./map.js";
 
 const DAY_SALT = 0x4a2a;
 const SEVERITY_SALT = 0x5e7;
@@ -158,6 +161,7 @@ export function rollHazardForDay(
 export function applyHazardDayEffects(
   world: World,
   hazard: ActiveHazard,
+  map?: TownMap,
 ): {
   plotsDamaged: number;
   forageLost: number;
@@ -196,7 +200,12 @@ export function applyHazardDayEffects(
   }
 
   const forage = world.getComponent(worldEid, TownForage);
-  if (forage !== undefined) {
+  const eco = world.getComponent(worldEid, TownEcology);
+  if (forage !== undefined && eco !== undefined) {
+    forageLost = applyEcologyHazardDay(eco, forage, hazard, map);
+    world.setComponent(worldEid, TownEcology, { ...eco });
+    world.setComponent(worldEid, TownForage, { ...forage, biomes: { ...forage.biomes } });
+  } else if (forage !== undefined) {
     const lossFraction = def.forageLossPerSeverity * hazard.severity;
     const biomes = { ...forage.biomes };
     for (const key of Object.keys(biomes) as Array<keyof typeof biomes>) {
@@ -374,7 +383,7 @@ export function createHazardsSystem(sim: TownSim): System {
       }
       if (next.activeHazard !== null) {
         hazardDayTick = true;
-        applyHazardDayEffects(world, next.activeHazard);
+        applyHazardDayEffects(world, next.activeHazard, sim.map);
       }
     }
 

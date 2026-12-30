@@ -687,6 +687,30 @@ was **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50 residents + 18 POIs before
 `roles[].primarySkill` (2.1 added further economy metadata; 2.2 was 55,402 B;
 2.3 was 58,411 B; 2.4 is **61,674 B** / ~60.2 KiB).
 
+## Local ecology, hydrology & exposure
+
+`games/town/ecology.ts` replaces the old biome-wide forage regrowth with a
+persisted local grid: 64×64 root cells (soil water, nutrients, litter, fungi,
+standing-water depth) and one rooted plant patch per 128×128 tile
+(`TownEcology`, `replicated: false`, `persist: true`). `TownForage` remains as
+the replicated per-biome summary rebuilt from local stocks so the dashboard's
+`草场` overlay, economy/lab metrics and capacities keep working. Plants/cells
+wake in 240 deterministic slots per day derived from `(seed, id)` and absolute
+tick; growth is limited by local water/nutrients/weather/season/hazard, animal
+grazing uses live patches in a 5×5 neighbourhood with a root reserve, visitor
+forage can harvest the last tissue, dead tissue/animal dung enters litter and
+fungi decompose it back to soil nutrients (conserved nutrient ledger), and
+empty patches only establish from a living neighbour (no hidden restock).
+`applyEcologyHazardDay` applies drought/heat/cold/flood stress locally and
+`cropSoilFactor` couples farmland crop growth/residue to local soil.
+`hydrology.ts` adds local depth-driven exposure (`TownExposure` wet/air/alive)
+shared by residents, visitors and animals: shallow water wets, depth >5 slows
+movement, depth >20 drains breath and can drown (visitor read-only dead
+entity, resident shared death hook, animal removal). The compact `ecology`
+command/event provides base64 plant/water/nutrient/depth grids for the
+dashboard's `生态` overlay and hover probe. Full contract and limits:
+[`docs/town-ecology.md`](town-ecology.md).
+
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
 ### Roster & profiles
@@ -5761,10 +5785,14 @@ are per-file; keep tests deterministic and fast.
 - Preferences/emotions are deterministic appraisal approximations: favorites
   enter weighted choice/scoring rather than hard constraints; urgent
   needs/weather safety override them. Animals now have a satiety/vitals meter
-  (`AnimalLifecycle.satiety`) and heritable genomes; forage is represented as
-  nine aggregate per-biome pools (`TownForage`) rather than per-tile biomass,
-  and predation/hunting is not a full food-web simulation (no carcasses, no
-  disease, no age-structured demography beyond maturity/elder/old-age).
+  (`AnimalLifecycle.satiety`) and heritable genomes. Forage is local and
+  conserved in `TownEcology` (64×64 soil cells + one rooted patch per tile,
+  local grazing/decomposition/hydrology) with `TownForage` kept as the
+  replicated per-biome summary; it is still tile/cluster granularity rather
+  than individual blades/trees, has no wildfire ash/erosion/sediment loop, and
+  predation remains a species-level hunt without carcasses, disease or
+  detailed age-structured demography beyond maturity/elder/old-age (see
+  [`docs/town-ecology.md`](town-ecology.md)).
   Human lifecycle now implements diploid resident inheritance (Mendelian +
   mutation), aging, courtship, opposite-sex marriage, pregnancy/birth,
   old-age death and home/job succession; memory/relationships/skills add

@@ -96,10 +96,14 @@ here, hands full, not working) use `emitTo` to the acting session only.
 
 ## Limits (next steps)
 
-- Timed visitor actions are currently `forage` / `fish` backed by the aggregate
-  `TownForage` pools; the local ecology phase (see `docs/gap-plan.md`) moves
-  their targets and completion checks to individual rooted patches and local
-  water/soil state.
+- Timed visitor `forage` now reads/consumes the live rooted patch on the
+  actor's tile through local ecology (`grazeLocalPlant(..., preserveRoot =
+  false)`) and keeps the `TownForage` summary in sync; completion fails
+  `depleted` if the patch was eaten/removed or falls below
+  `FORAGE_MIN_BIOMASS`. See `docs/town-ecology.md`. `fish` remains a shoreline
+  check against water depth/tiles (no fish stock model yet).
 - Resident activities still use their own `busyAction`/`busyUntilTick` timers
   and immediate settlement; migrating them onto `TownWork` is tracked in the
-  gap plan alongside local ecology.
+  gap plan.
+- Drowned visitors (`TownExposure.alive=false`) reject `work` with `dead`; any
+  active task is interrupted with `dead` by the work system.

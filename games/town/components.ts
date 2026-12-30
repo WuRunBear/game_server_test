@@ -228,6 +228,7 @@ export type WorkResultCode =
   | "not_working"
   | "not_here"
   | "not_visitor"
+  | "dead"
   | "invalid_action";
 
 /** One action currently occupying a timed work slot. Never reserves resources. */
@@ -241,6 +242,20 @@ export interface WorkTaskComponent {
   /** Actor position when the action started; any real movement interrupts it. */
   originX: number;
   originY: number;
+}
+
+/** Water/breath exposure shared by residents, visitors and animals. */
+export interface TownExposureComponent {
+  /** Wetness 0..100 (rises while wading/swimming, dries on dry ground). */
+  wet: number;
+  /** Breath/oxygen 0..100 (drops in deep water >20, recovers in shallow/dry). */
+  air: number;
+  /** False after drowning; dead actors cannot move or act. */
+  alive: boolean;
+  /** Depth of the local root cell last sampled (0..40). */
+  depth: number;
+  /** Cause when alive is false. */
+  cause?: "drowning";
 }
 
 /** Last finished/aborted timed action for an actor. */
@@ -558,10 +573,36 @@ export interface ForagePoolComponent {
   capacity: number;
 }
 
-/** Persisted global forage/ecology pools per biome. */
+/** Persisted global forage/ecology pools per biome (summary derived from TownEcology). */
 export interface TownForageComponent {
   lastRegrowthDay: number;
   biomes: Record<ForageBiome, ForagePoolComponent>;
+}
+
+/**
+ * Persisted local ecology state at 2x2-tile root-cell resolution (64x64 cells)
+ * plus one rooted plant patch per map tile (128x128):
+ * - soilWater / soilNutrients / litter / fungi / depth: 4096 numbers each
+ *   (soil nutrient/litter/fungi values are nutrient-index units, 0..100;
+ *   depth is 0..40 risk units for the hydrology phase).
+ * - plantBiomass: 16384 numbers, standing biomass per tile (forage tiles only;
+ *   capacity is FORAGE_BIOME_DENSITY of that tile's biome).
+ * - counters track gross turnover for observability/tests.
+ * Plain JSON number arrays: replication is disabled because clients use the
+ * TownForage summary and ecology events/probes instead of the full grid.
+ */
+export interface TownEcologyComponent {
+  lastDay: number;
+  soilWater: number[];
+  soilNutrients: number[];
+  litter: number[];
+  fungi: number[];
+  depth: number[];
+  plantBiomass: number[];
+  plantBirths: number;
+  plantDeaths: number;
+  decomposed: number;
+  grazed: number;
 }
 
 /** Shared basic-emotion state for every creature (residents and animals), integers 0..100. */
@@ -1013,6 +1054,16 @@ export const TownForage = defineComponent<TownForageComponent>("TownForage", {
   persist: true,
 });
 
+export const TownEcology = defineComponent<TownEcologyComponent>("TownEcology", {
+  replicated: false,
+  persist: true,
+});
+
+export const TownExposure = defineComponent<TownExposureComponent>("TownExposure", {
+  replicated: true,
+  persist: true,
+});
+
 export const AnimalMotion = defineComponent<AnimalMotionComponent>("AnimalMotion", {
   replicated: false,
   persist: false,
@@ -1144,6 +1195,8 @@ export const ALL_TOWN_COMPONENTS = [
   TownCrops,
   TownDemography,
   TownForage,
+  TownEcology,
+  TownExposure,
   Emotions,
   TownClock,
   TownWeather,

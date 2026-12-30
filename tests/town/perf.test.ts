@@ -63,11 +63,12 @@ describe("town performance & scaling", () => {
     expect(joined).toBe(true);
     void joinEventBytes;
     // Lifecycle/family/economy/crops components plus content economy metadata
-    // add ~15-20 KB per full state for 50 residents. Roadmap 2.4 adds the
-    // TownHazards/TownHealth/TownSecurity singletons, per-resident
-    // ResidentHealth and season/hazard/health/security content metadata
-    // (~8.6 KB at 50 residents: measured 387,171 B), so the bound is 395 KB.
-    expect(firstStateBytes).toBeLessThan(395_000);
+    // add ~15-20 KB per full state for 50 residents. Roadmap 2.4 added
+    // hazards/health/security metadata (~387 KB); local ecology adds
+    // replicated TownExposure records for 50 residents + 160 animals
+    // (lazy-attached, ~12 KB: measured ~400 KB), so the bound is 415 KB.
+    // TownEcology itself is server-only and never enters network state.
+    expect(firstStateBytes).toBeLessThan(415_000);
     expect(errors).toEqual([]);
 
     const TICKS = 1000;
@@ -83,7 +84,7 @@ describe("town performance & scaling", () => {
 
     const snapshot = serializeWorld(world, { worldId: "town-perf", gameId: "town" });
     const snapshotBytes = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
-    expect(snapshotBytes).toBeLessThan(400_000);
+    expect(snapshotBytes).toBeLessThan(560_000);
     expect(snapshot.entities.length).toBe(world.entityCount());
     const worldEid = world.findByKind("world")[0]!;
     const stats = world.getComponent(worldEid, TownStats)!;

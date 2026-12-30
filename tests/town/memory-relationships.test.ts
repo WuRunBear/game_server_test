@@ -1138,7 +1138,7 @@ describe("integration, determinism, AI, restore and offline", () => {
     expect(summary.msPerTick).toBeGreaterThanOrEqual(0);
     expect(summary.msPerTick).toBeLessThan(5);
     expect(summary.snapshotBytes).toBeGreaterThan(0);
-    expect(summary.snapshotBytes).toBeLessThan(300_000);
+    expect(summary.snapshotBytes).toBeLessThan(360_000);
   }, 45000);
 
   it("keeps pure offline society helpers bounded and deterministic", () => {
