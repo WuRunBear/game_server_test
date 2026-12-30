@@ -116,6 +116,9 @@ export class WsGateway {
       port: this.port,
       host: this.host,
       maxPayload: this.maxPayloadBytes,
+      // Browsers/ws clients negotiate permessage-deflate by default; compressing
+      // large state frames cuts wire traffic substantially on slow links.
+      perMessageDeflate: { threshold: 1024 },
       ...(this.path !== undefined ? { path: this.path } : {}),
     });
     this.wss = wss;

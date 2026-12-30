@@ -938,6 +938,9 @@ export const AnimalGenome = defineComponent<AnimalGenomeComponent>("AnimalGenome
 export const AnimalLifecycle = defineComponent<AnimalLifecycleComponent>("AnimalLifecycle", {
   replicated: true,
   persist: true,
+  // Age/satiety change every tick; refresh clients every 10 ticks (2 Hz) to
+  // keep delta sync light. World state/snapshots remain tick-exact.
+  replicateEveryTicks: 10,
 });
 
 export const ResidentGenome = defineComponent<ResidentGenomeComponent>("ResidentGenome", {

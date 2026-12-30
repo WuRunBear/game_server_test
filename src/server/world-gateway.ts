@@ -200,6 +200,7 @@ export class WorldGateway {
       noServer: true,
       maxPayload: this.maxPayloadBytes,
       clientTracking: false,
+      perMessageDeflate: { threshold: 1024 },
     });
     this.httpServer = httpServer;
     this.wss = wss;

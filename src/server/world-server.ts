@@ -1978,6 +1978,7 @@ export class WorldServer {
   private computeEntityVersions(): Map<EntityId, EntitySyncState> {
     const versions = this.entityVersions;
     const world = this.world;
+    const tick = world.tick;
 
     for (const eid of world.entityIds()) {
       const view = world.getEntityView(eid);
@@ -2061,6 +2062,8 @@ export class WorldServer {
       for (const [type, value] of entries) {
         if (isOmittedCanonicalValue(value)) continue;
         const name = type.name;
+        const cadence = type.replicateEveryTicks;
+        const throttledOffCadence = cadence > 1 && tick % cadence !== 0;
         while (pi < prevComponents.length && prevComponents[pi]!.name < name) {
           if (nextComponents === null) nextComponents = prevComponents.slice(0, pi);
           (removedNames ??= []).push(prevComponents[pi]!.name);
@@ -2069,7 +2072,9 @@ export class WorldServer {
         if (nextComponents === null) {
           if (pi < prevComponents.length && prevComponents[pi]!.name === name) {
             const previous = prevComponents[pi]!;
-            if (canonicalEqualsJson(previous.value, value)) {
+            if (throttledOffCadence || canonicalEqualsJson(previous.value, value)) {
+              // Throttled component: keep the prior replicated value until the
+              // next cadence tick, even though the world value changed.
               pi += 1;
               continue;
             }
@@ -2095,7 +2100,7 @@ export class WorldServer {
         }
         if (pi < prevComponents.length && prevComponents[pi]!.name === name) {
           const previous = prevComponents[pi]!;
-          if (canonicalEqualsJson(previous.value, value)) {
+          if (throttledOffCadence || canonicalEqualsJson(previous.value, value)) {
             nextComponents.push(previous);
           } else {
             const normalized = normalizeComponentValue(value);

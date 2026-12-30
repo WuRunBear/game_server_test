@@ -21,6 +21,15 @@ export interface ComponentOptions {
    * derived caches) that must be rebuilt after a restore.
    */
   persist?: boolean;
+  /**
+   * Optional replication cadence in world ticks (default 1 = every tick).
+   * Values > 1 throttle how often this component's replicated value refreshes
+   * for delta sessions: off-cadence changes remain exact in the authoritative
+   * world/snapshots but are coalesced until a tick divisible by this number.
+   * Useful for fast-changing view fields (e.g. animal age/satiety). Full
+   * states/newly visible entities always carry the current value.
+   */
+  replicateEveryTicks?: number;
 }
 
 export interface ComponentType<T = unknown> {
@@ -30,6 +39,8 @@ export interface ComponentType<T = unknown> {
   readonly replicated: boolean | "owner";
   /** Persistence policy (default true). */
   readonly persist: boolean;
+  /** Replication cadence in ticks (1 = every tick, default). */
+  readonly replicateEveryTicks: number;
   /** Type-only phantom marker for inference. */
   readonly _type?: T;
 }
@@ -40,10 +51,17 @@ export function defineComponent<T>(name: string, options: ComponentOptions = {})
   if (!NAME_PATTERN.test(name)) {
     throw new Error(`Invalid component name "${name}" (expected /^[A-Za-z][A-Za-z0-9_]*$/)`);
   }
+  const cadence = options.replicateEveryTicks ?? 1;
+  if (!Number.isInteger(cadence) || cadence < 1) {
+    throw new Error(
+      `Invalid replicateEveryTicks for component "${name}": expected an integer >= 1, got ${String(cadence)}`,
+    );
+  }
   const type: ComponentType<T> = {
     name,
     replicated: options.replicated ?? false,
     persist: options.persist ?? true,
+    replicateEveryTicks: cadence,
   };
   return Object.freeze(type);
 }
