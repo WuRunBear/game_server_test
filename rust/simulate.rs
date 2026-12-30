@@ -6,6 +6,7 @@ use std::{
     time::Instant,
 };
 use world_runtime::{World, ecology::CYCLE};
+mod exchange;
 mod fox_report;
 mod pasture;
 mod patrol;
@@ -64,6 +65,10 @@ fn stress(count: usize) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["exchange"] {
+        exchange::run();
+        return Ok(());
+    }
     if args == ["evolve"] {
         return replay::evolve(std::path::Path::new("build"));
     }
@@ -150,7 +155,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | census [days] [world]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | census [days] [world]"
                 .into(),
         );
     }
