@@ -78,6 +78,8 @@ pub struct EcologySave {
     pub foxes: Vec<Fox>,
     pub next_fox_id: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) hunter_clock: Option<fauna::HunterClock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) rooted: Option<Rooted>,
     // Town v3 already owns its own roster. Never create two copies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,6 +99,16 @@ pub struct Ecology {
 }
 
 impl EcologySave {
+    // Day-end reports see the completed interval. Start a new event tally
+    // only on the next tick, keeping weather from the most recent dawn.
+    pub(crate) fn begin_day(&mut self) {
+        self.events = Events {
+            rain: self.events.rain,
+            ignitions: self.events.ignitions,
+            ..Default::default()
+        };
+    }
+
     /// A traveller cannot substitute another plant when this one is gone.
     pub(crate) fn bite(&mut self, i: usize, id: u64) -> bool {
         if self.rooted.as_mut().is_some_and(|life| life.bite(i, id)) {
@@ -129,8 +141,9 @@ impl EcologySave {
         initial: &[[u8; 5]],
     ) -> Result<(), String> {
         let n = cols * cols;
-        if !matches!(self.version, 8 | 9)
-            || (self.version == 9) != self.rooted.is_some()
+        if !matches!(self.version, 8..=10)
+            || (self.version >= 9) != self.rooted.is_some()
+            || (self.version == 10) != self.hunter_clock.is_some()
             || (self.version == 8 && self.wildlife.is_some())
             || self.seed != seed
             || self.day != day
@@ -156,21 +169,28 @@ impl EcologySave {
         let e = self.events;
         let size = n as u32;
         let count = self.foxes.len() as u32;
+        let live = self.version >= 10;
+        let animal_limit = size * if live { 200 } else { 100 };
         if self.foxes.len() > t.land.len()
             || e.rain > 100
             || e.ignitions as usize > self.burn_age.iter().filter(|&&age| age == 1).count()
-            || e.births > size
-            || e.deaths > size * 100
-            || e.moves > size * 100
-            || e.vole_births > size
-            || e.vole_deaths > size * 100
-            || e.vole_moves > size * 100
-            || e.fox_births > count
+            || e.births > if live { animal_limit } else { size }
+            || e.deaths > animal_limit
+            || e.moves > animal_limit
+            || e.vole_births > if live { animal_limit } else { size }
+            || e.vole_deaths > animal_limit
+            || e.vole_moves > animal_limit
+            || e.fox_births > count + if live { e.fox_deaths.min(size) } else { 0 }
             || e.fox_deaths > size
-            || e.fox_moves > size
+            || e.fox_moves > size * if live { 16 } else { 1 }
             || e.kills > e.deaths
             || e.vole_kills > e.vole_deaths
-            || e.kills + e.vole_kills > size.min(count - e.fox_births + e.fox_deaths)
+            || e.kills + e.vole_kills
+                > if live {
+                    (count + e.fox_deaths) * 16
+                } else {
+                    size.min(count - e.fox_births + e.fox_deaths)
+                }
         {
             return Err("invalid ecology events".into());
         }
@@ -258,6 +278,7 @@ impl Ecology {
                 vole_energy: vec![0; n],
                 foxes: vec![],
                 next_fox_id: 1,
+                hunter_clock: None,
                 rooted: None,
                 wildlife: None,
             };
@@ -285,34 +306,47 @@ impl Ecology {
     /// missing roster or disagreement with the spatial index is corruption.
     pub(crate) fn enable_life(&mut self, town: bool, phase: u64) -> Result<(), String> {
         let s = &mut self.state;
+        let previous = s.version;
         if s.version == 8 {
             s.rooted = Some(Rooted::found(s));
             if !town {
                 s.wildlife = Some(fauna::Wildlife::from_layers(s));
             }
-            s.version = 9;
         }
         s.rooted
             .as_ref()
             .ok_or("missing rooted life")?
             .validate(s)?;
+        s.rooted
+            .as_mut()
+            .unwrap()
+            .restore_clock(previous, s.seed, s.day * CYCLE + phase)?;
         if s.wildlife.is_some() == town {
             return Err("invalid wildlife owner".into());
         }
         if let Some(mut w) = s.wildlife.take() {
-            w.restore(3, s, phase)?;
+            w.restore(if previous >= 10 { 6 } else { 5 }, s, phase)?;
             s.wildlife = Some(w);
         }
-        Ok(())
+        s.version = 10;
+        self.restore_hunters(phase)
     }
 
-    pub(crate) fn travel(&mut self, from: u64, to: u64) {
-        let s = &mut self.state;
-        if let Some(mut w) = s.wildlife.take() {
-            for phase in (from + 1).max(200)..=to.min(CYCLE - 1) {
-                w.step(phase, s, &self.terrain, &self.fauna);
+    pub(crate) fn travel(&mut self, from: u64, to: u64, mut food: Option<&mut GroundFood>) {
+        if let Some(mut w) = self.state.wildlife.take() {
+            for phase in from + 1..=to {
+                let tick = self.state.day * CYCLE + phase;
+                self.terrain.life_step(&mut self.state, tick);
+                self.hunters(tick, &mut w);
+                w.forage(
+                    phase,
+                    &mut self.state,
+                    &self.terrain,
+                    &self.fauna,
+                    food.as_deref_mut(),
+                );
             }
-            s.wildlife = Some(w);
+            self.state.wildlife = Some(w);
         }
     }
 
@@ -348,10 +382,24 @@ impl Ecology {
     }
 
     pub(crate) fn dawn(&mut self, structures: &[u8], food: GroundFood) {
-        self.finish_day(structures, food, None);
+        if self.state.wildlife.is_some() {
+            for (i, portion) in food.into_portions() {
+                fauna::deposit(&mut self.state, i, u16::from(portion.units));
+            }
+            self.finish_day(structures);
+        } else {
+            // Only used to replay the frozen v8 migration experiments.
+            self.state.day += 1;
+            self.state.events = Events::default();
+            let meals = fauna::forage(&mut self.state, food);
+            self.terrain.advance(&mut self.state, structures);
+            self.fauna.advance(&mut self.state, &self.terrain, meals);
+            self.reindex();
+        }
     }
 
     /// Town hunters compete for empty ground before travelling there in real time.
+    #[cfg(test)]
     pub(crate) fn plan_foxes(&mut self) -> Vec<(u64, usize, usize)> {
         self.fauna.plan_foxes(&self.state, &self.terrain)
     }
@@ -367,34 +415,13 @@ impl Ecology {
         self.state.foxes[index].cell = to;
     }
 
-    pub(crate) fn town_dawn(&mut self, moved: &[u64], wildlife: &mut fauna::Wildlife) {
-        self.finish_day(&[], GroundFood::default(), Some((moved, wildlife)));
+    pub(crate) fn town_dawn(&mut self, _animals: &mut fauna::Wildlife) {
+        self.finish_day(&[]);
     }
 
-    fn finish_day(
-        &mut self,
-        structures: &[u8],
-        food: GroundFood,
-        town: Option<(&[u64], &mut fauna::Wildlife)>,
-    ) {
+    fn finish_day(&mut self, structures: &[u8]) {
         self.state.day += 1;
-        self.state.events = Events::default();
-        if let Some((moved, w)) = town {
-            self.terrain.advance(&mut self.state, structures);
-            self.fauna
-                .advance_individuals(&mut self.state, &self.terrain, Some(moved), w);
-        } else if let Some(mut w) = self.state.wildlife.take() {
-            w.eat_leftovers(&mut self.state, food);
-            self.terrain.advance(&mut self.state, structures);
-            self.fauna
-                .advance_individuals(&mut self.state, &self.terrain, None, &mut w);
-            self.state.wildlife = Some(w);
-        } else {
-            // v8 is retained for the frozen migration experiments only.
-            let meals = fauna::forage(&mut self.state, food);
-            self.terrain.advance(&mut self.state, structures);
-            self.fauna.advance(&mut self.state, &self.terrain, meals);
-        }
+        self.terrain.advance(&mut self.state, structures);
         self.reindex();
     }
 }
@@ -404,7 +431,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fox_crossing_updates_occupancy_and_only_completed_travel_costs_energy() {
+    fn fox_crossing_updates_occupancy_without_charging_an_extra_meal() {
         let seed = weather_seed("town");
         let initial = Ecology::open(seed, 32, 0, None).unwrap();
         let mut s = initial.state;
@@ -424,25 +451,12 @@ mod tests {
         assert_eq!(live.plan_foxes(), vec![(id, from, to)]);
         assert_eq!(live.state, s);
 
-        let mut stopped = Ecology::open(seed, 32, 0, Some(s)).unwrap();
-        let mut animals = fauna::Wildlife::from_layers(&stopped.state);
-        stopped.town_dawn(&[], &mut animals.clone());
-        assert_eq!(stopped.state.events.fox_moves, 0);
-        assert_eq!(stopped.state.foxes[0].cell, from);
-        assert_eq!(stopped.state.foxes[0].energy, 92);
-
         live.move_fox(id, from, to);
         assert_eq!((live.fox_at[from], live.fox_at[to]), (None, Some(0)));
         assert_eq!(live.state.foxes[0].cell, to);
         assert_eq!(live.state.foxes[0].energy, 100);
-        let mut restored = Ecology::open(seed, 32, 0, Some(live.state.clone())).unwrap();
-        live.town_dawn(&[id], &mut animals);
-        restored.town_dawn(&[id], &mut fauna::Wildlife::from_layers(&restored.state));
+        let restored = Ecology::open(seed, 32, 0, Some(live.state.clone())).unwrap();
         assert_eq!(live.state, restored.state);
-        assert_eq!(live.state.events.fox_moves, 1);
-        assert_eq!(live.state.foxes[0].cell, to);
-        assert_eq!(live.state.foxes[0].energy, 90);
-        live.town_dawn(&[], &mut animals);
-        assert_eq!(live.state.foxes[0].energy, 82);
+        assert_eq!(live.fox_at, restored.fox_at);
     }
 }

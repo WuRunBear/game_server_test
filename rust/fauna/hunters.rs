@@ -8,6 +8,9 @@ use crate::ecology::{EcologySave, Fox, MAX_SAFE, draw};
 use crate::terrain::Terrain;
 use bevy_ecs::prelude::{Component, Entity, World};
 
+mod timing;
+pub(crate) use timing::HunterClock;
+
 const MATURE: u8 = 12;
 const LIFESPAN: u8 = 120;
 const DAILY_COST: u16 = 8;
@@ -45,14 +48,14 @@ fn prey_supply(food: u16) -> u8 {
     (food * 8).min(100) as u8
 }
 
-fn hunter_affect(s: &EcologySave, id: u64, i: usize, energy: u8, diet: &Predation) -> Affect {
-    let neighbours = s
-        .foxes
-        .iter()
-        .filter(|f| {
-            (f.cell / s.cols).abs_diff(i / s.cols) + (f.cell % s.cols).abs_diff(i % s.cols) == 1
-        })
-        .count();
+fn hunter_affect(
+    s: &EcologySave,
+    id: u64,
+    i: usize,
+    energy: u8,
+    diet: &Predation,
+    neighbours: usize,
+) -> Affect {
     super::appraise(
         s.seed ^ 0x517a,
         id,
@@ -64,7 +67,15 @@ fn hunter_affect(s: &EcologySave, id: u64, i: usize, energy: u8, diet: &Predatio
 }
 
 pub(crate) fn fox_affect(s: &EcologySave, f: &Fox) -> Affect {
-    hunter_affect(s, f.id, f.cell, f.energy, &FOX_PREDATION)
+    let i = f.cell;
+    let neighbours = s
+        .foxes
+        .iter()
+        .filter(|f| {
+            (f.cell / s.cols).abs_diff(i / s.cols) + (f.cell % s.cols).abs_diff(i % s.cols) == 1
+        })
+        .count();
+    hunter_affect(s, f.id, f.cell, f.energy, &FOX_PREDATION, neighbours)
 }
 
 pub(super) fn founders(s: &mut EcologySave, t: &Terrain) {
@@ -124,13 +135,6 @@ enum Den {
     Suitable,
 }
 
-pub(super) enum Travel<'a> {
-    // Frozen migration reports used food and water alone to rank ground.
-    Historical,
-    Dawn,
-    Completed(&'a [u64]),
-}
-
 // Runtime entity handles never leave this world. All order-dependent choices
 // use persistent ids, including ties between simultaneous movement claims.
 pub(super) struct Pack {
@@ -138,7 +142,8 @@ pub(super) struct Pack {
     pub(super) seek_mates: bool,
     world: World,
     occupied: Vec<Option<Entity>>,
-    available: Vec<bool>,
+    in_transit: Vec<bool>,
+    next_event: u64,
     claims: Vec<Option<Claim>>,
     destinations: Vec<usize>,
     survivors: Vec<(u64, Entity)>,
@@ -153,7 +158,8 @@ impl Pack {
             seek_mates: true,
             world: World::new(),
             occupied: vec![None; n],
-            available: vec![false; n],
+            in_transit: vec![false; n],
+            next_event: u64::MAX,
             claims: vec![None; n],
             destinations: Vec::new(),
             survivors: Vec::new(),
@@ -199,7 +205,8 @@ impl Pack {
         &mut self,
         s: &mut EcologySave,
         t: &Terrain,
-        travel: Travel<'_>,
+        moved: Option<&[u64]>,
+        use_affect: bool,
         quarry: &mut impl Quarry,
     ) {
         self.stats = FoxStats::default();
@@ -212,7 +219,7 @@ impl Pack {
             return;
         }
         // An empty list of completed journeys means nobody actually moved.
-        if let Travel::Completed(ids) = travel {
+        if let Some(ids) = moved {
             for id in ids {
                 let index = s
                     .foxes
@@ -221,7 +228,7 @@ impl Pack {
                 self.charge_move(s, s.foxes[index].cell);
             }
         } else {
-            self.choose_moves(s, t, s.day, matches!(travel, Travel::Dawn));
+            self.choose_moves(s, t, s.day, use_affect);
             while let Some(to) = self.destinations.pop() {
                 let claim = self.claims[to].take().unwrap();
                 self.relocate(claim.from, to);
@@ -245,6 +252,7 @@ impl Pack {
         s.foxes.sort_unstable_by_key(|fox| fox.id);
     }
 
+    #[cfg(test)]
     pub(super) fn routes(&mut self, s: &EcologySave, t: &Terrain) -> Vec<(u64, usize, usize)> {
         self.choose_moves(s, t, s.day + 1, true);
         let mut routes = Vec::with_capacity(self.destinations.len());
@@ -271,77 +279,18 @@ impl Pack {
     }
 
     fn choose_moves(&mut self, s: &EcologySave, t: &Terrain, day: u64, use_affect: bool) {
-        self.available.fill(false);
-        let mut morning = self.world.query::<(&Individual, &Location, &Body)>();
-        for (animal, location, body) in morning.iter(&self.world) {
-            self.available[location.0] = self.seek_mates
-                && (MATURE..LIFESPAN).contains(&(animal.age + 1))
-                && body.energy >= BREED_ENERGY + DAILY_COST + MOVE_COST
-                && body.nutrients > CUB_SHARE
-                && s.burn_age[location.0] != 1;
-        }
-
-        let mut movers = self
-            .world
-            .query::<(&Individual, &Location, &Predation, &Body)>();
-        for (animal, location, predation, body) in movers.iter(&self.world) {
+        // The migration model makes simultaneous claims. Live hunters
+        // compare the same destinations when their own recovery ends.
+        for from in 0..self.occupied.len() {
+            let Some(entity) = self.occupied[from] else {
+                continue;
+            };
+            let animal = self.world.get::<Individual>(entity).unwrap();
             if animal.age + 1 >= LIFESPAN {
                 continue;
             }
             let id = animal.id;
-            let from = location.0;
-            let mood = use_affect.then(|| hunter_affect(s, id, from, body.energy as u8, predation));
-            let assess = |i: usize| {
-                let food = predation.food(s, i);
-                let score = if s.burn_age[i] == 1 {
-                    -10_000
-                } else {
-                    let preference = mood.map_or(0, |a| {
-                        let company = t.neighbours[i]
-                            .iter()
-                            .filter(|&&j| j != from && self.occupied[j].is_some())
-                            .count();
-                        a.attraction(
-                            prey_supply(food),
-                            s.canopy[i].max(s.cells[i][2]),
-                            company as u8 * 25,
-                            super::exposure(s, i),
-                        )
-                    });
-                    5 * i32::from(food) - i32::from(s.cells[i][4]) + preference / 2
-                };
-                (score, food)
-            };
-            let (mut best_score, food_here) = assess(from);
-            let near_mate = |i: usize| {
-                self.available[from]
-                    && t.neighbours[i]
-                        .iter()
-                        .any(|&j| j != from && self.available[j])
-            };
-            let rank = draw(s.seed ^ 0x573a, day, id as usize);
-            let options = &t.neighbours[from];
-            let mut best = from;
-            let mut beside_mate = near_mate(best);
-            for n in 0..options.len() {
-                let i = options[(n + rank as usize) % options.len()];
-                if self.occupied[i].is_some() || s.burn_age[i] == 1 {
-                    continue;
-                }
-                let candidate = near_mate(i);
-                if beside_mate && !candidate {
-                    continue;
-                }
-                let (score, _) = assess(i);
-                if candidate != beside_mate
-                    || score > best_score
-                    || (best == from && food_here == 0 && score == best_score)
-                {
-                    best = i;
-                    best_score = score;
-                    beside_mate = candidate;
-                }
-            }
+            let (best, rank) = self.destination(s, t, from, day, use_affect, true);
             if best != from {
                 let claim = &mut self.claims[best];
                 if claim.is_none() {
@@ -352,6 +301,92 @@ impl Pack {
                 }
             }
         }
+    }
+
+    fn destination(
+        &self,
+        s: &EcologySave,
+        t: &Terrain,
+        from: usize,
+        when: u64,
+        use_affect: bool,
+        historical: bool,
+    ) -> (usize, u32) {
+        let entity = self.occupied[from].expect("resident hunter");
+        let animal = self.world.get::<Individual>(entity).unwrap();
+        let body = self.world.get::<Body>(entity).unwrap();
+        let predation = self.world.get::<Predation>(entity).unwrap();
+        let available = |i: usize| {
+            self.seek_mates
+                && !self.in_transit[i]
+                && self.occupied[i].is_some_and(|other| {
+                    let animal = self.world.get::<Individual>(other).unwrap();
+                    let body = self.world.get::<Body>(other).unwrap();
+                    (MATURE..LIFESPAN).contains(&(animal.age + u8::from(historical)))
+                        && body.energy
+                            >= BREED_ENERGY + MOVE_COST + if historical { DAILY_COST } else { 0 }
+                        && body.nutrients > CUB_SHARE
+                        && s.burn_age[i] != 1
+                })
+        };
+        let id = animal.id;
+
+        let mood = use_affect.then(|| {
+            let neighbours = t.neighbours[from]
+                .iter()
+                .filter(|&&j| self.present(j))
+                .count();
+            hunter_affect(s, id, from, body.energy as u8, predation, neighbours)
+        });
+        let assess = |i: usize| {
+            let food = predation.food(s, i);
+            let score = if s.burn_age[i] == 1 {
+                -10_000
+            } else {
+                let preference = mood.map_or(0, |a| {
+                    let company = t.neighbours[i]
+                        .iter()
+                        .filter(|&&j| j != from && self.occupied[j].is_some())
+                        .count();
+                    a.attraction(
+                        prey_supply(food),
+                        s.canopy[i].max(s.cells[i][2]),
+                        company as u8 * 25,
+                        super::exposure(s, i),
+                    )
+                });
+                5 * i32::from(food) - i32::from(s.cells[i][4]) + preference / 2
+            };
+            (score, food)
+        };
+        let (mut best_score, food_here) = assess(from);
+        let near_mate = |i: usize| {
+            available(from) && t.neighbours[i].iter().any(|&j| j != from && available(j))
+        };
+        let rank = draw(s.seed ^ 0x573a, when, id as usize);
+        let options = &t.neighbours[from];
+        let mut best = from;
+        let mut beside_mate = near_mate(best);
+        for n in 0..options.len() {
+            let i = options[(n + rank as usize) % options.len()];
+            if self.occupied[i].is_some() || self.in_transit[i] || s.burn_age[i] == 1 {
+                continue;
+            }
+            let candidate = near_mate(i);
+            if beside_mate && !candidate {
+                continue;
+            }
+            let (score, _) = assess(i);
+            if candidate != beside_mate
+                || score > best_score
+                || (best == from && food_here == 0 && score == best_score)
+            {
+                best = i;
+                best_score = score;
+                beside_mate = candidate;
+            }
+        }
+        (best, rank)
     }
 
     fn feed(&mut self, s: &mut EcologySave, quarry: &mut impl Quarry) {
@@ -372,7 +407,9 @@ impl Pack {
             animal.age += 1;
             let i = location.0;
             let due = std::mem::replace(&mut upkeep.due, DAILY_COST);
-            if animal.age < LIFESPAN && predation.feed(s, i, animal.id, &mut body, due, quarry) {
+            if animal.age < LIFESPAN
+                && predation.feed(s, i, (animal.id, s.day), &mut body, due, quarry)
+            {
                 self.stats.hunts += 1;
             }
             if body.energy > 0 && animal.age < LIFESPAN {
@@ -412,7 +449,12 @@ impl Pack {
     }
 
     fn den(&self, s: &EcologySave, t: &Terrain, i: usize, predation: &Predation) -> Den {
-        if self.present(i) || s.burn_age[i] != 0 || s.cells[i][4] > 10 || predation.food(s, i) < 4 {
+        if self.present(i)
+            || self.in_transit[i]
+            || s.burn_age[i] != 0
+            || s.cells[i][4] > 10
+            || predation.food(s, i) < 4
+        {
             return Den::Unusable;
         }
         // Count each reachable patch once within two land steps. Only
@@ -446,65 +488,81 @@ impl Pack {
         self.survivors.sort_unstable_by_key(|&(id, _)| id);
         for n in 0..self.survivors.len() {
             let (id, entity) = self.survivors[n];
-            if let Some(reason) = self.blocked(s, entity) {
-                match reason {
-                    Blocked::Immature => self.stats.immature += 1,
-                    Blocked::Tired => self.stats.tired += 1,
-                    Blocked::LowNutrients => self.stats.low_nutrients += 1,
-                    Blocked::Firebound => self.stats.firebound += 1,
-                }
-                continue;
-            }
-            if s.next_fox_id >= MAX_SAFE || draw(s.seed ^ 0x8d91, s.day, id as usize) % 100 >= 25 {
-                self.stats.skipped += 1;
-                continue;
-            }
-            let i = self.world.get::<Location>(entity).unwrap().0;
-            let neighbours = &t.neighbours[i];
-            let Some(mate) = neighbours
-                .iter()
-                .filter_map(|&j| self.occupied[j])
-                .find(|&other| self.blocked(s, other).is_none())
-            else {
-                self.stats.no_mate += 1;
-                continue;
-            };
-            let mut has_site = false;
-            let predation = self.world.get::<Predation>(entity).unwrap();
-            let Some(&cell) = neighbours
-                .iter()
-                .find(|&&j| match self.den(s, t, j, predation) {
-                    Den::Unusable => false,
-                    Den::LowPrey => {
-                        has_site = true;
-                        false
-                    }
-                    Den::Suitable => true,
-                })
-            else {
-                if has_site {
-                    self.stats.low_prey += 1;
-                } else {
-                    self.stats.no_den += 1;
-                }
-                continue;
-            };
-            for parent in [entity, mate] {
-                let mut body = self.world.get_mut::<Body>(parent).unwrap();
-                body.energy -= 25;
-                body.nutrients -= CUB_SHARE;
-            }
-            self.spawn(Fox {
-                id: s.next_fox_id,
-                cell,
-                age: 0,
-                energy: 50,
-                nutrients: (2 * CUB_SHARE) as u8,
-            });
-            s.next_fox_id += 1;
-            s.events.fox_births += 1;
-            self.stats.births += 1;
+            self.try_birth(s, t, entity, id, s.day);
         }
+    }
+
+    fn try_birth(
+        &mut self,
+        s: &mut EcologySave,
+        t: &Terrain,
+        entity: Entity,
+        id: u64,
+        when: u64,
+    ) -> Option<(Entity, Fox)> {
+        if let Some(reason) = self.blocked(s, entity) {
+            match reason {
+                Blocked::Immature => self.stats.immature += 1,
+                Blocked::Tired => self.stats.tired += 1,
+                Blocked::LowNutrients => self.stats.low_nutrients += 1,
+                Blocked::Firebound => self.stats.firebound += 1,
+            }
+            return None;
+        }
+        if s.next_fox_id >= MAX_SAFE || draw(s.seed ^ 0x8d91, when, id as usize) % 100 >= 25 {
+            self.stats.skipped += 1;
+            return None;
+        }
+        let i = self.world.get::<Location>(entity).unwrap().0;
+        let neighbours = &t.neighbours[i];
+        let Some(mate) = neighbours
+            .iter()
+            .filter_map(|&j| self.occupied[j])
+            .find(|&other| {
+                !self.in_transit[self.world.get::<Location>(other).unwrap().0]
+                    && self.blocked(s, other).is_none()
+            })
+        else {
+            self.stats.no_mate += 1;
+            return None;
+        };
+        let mut has_site = false;
+        let predation = self.world.get::<Predation>(entity).unwrap();
+        let Some(&cell) = neighbours
+            .iter()
+            .find(|&&j| match self.den(s, t, j, predation) {
+                Den::Unusable => false,
+                Den::LowPrey => {
+                    has_site = true;
+                    false
+                }
+                Den::Suitable => true,
+            })
+        else {
+            if has_site {
+                self.stats.low_prey += 1;
+            } else {
+                self.stats.no_den += 1;
+            }
+            return None;
+        };
+        for parent in [entity, mate] {
+            let mut body = self.world.get_mut::<Body>(parent).unwrap();
+            body.energy -= 25;
+            body.nutrients -= CUB_SHARE;
+        }
+        let cub = Fox {
+            id: s.next_fox_id,
+            cell,
+            age: 0,
+            energy: 50,
+            nutrients: (2 * CUB_SHARE) as u8,
+        };
+        self.spawn(cub);
+        s.next_fox_id += 1;
+        s.events.fox_births += 1;
+        self.stats.births += 1;
+        Some((mate, cub))
     }
 }
 
@@ -545,7 +603,7 @@ mod tests {
     fn survey(mut s: EcologySave) -> FoxStats {
         let t = Terrain::new(&s.cells, s.cols);
         let mut pack = Pack::new(&s);
-        pack.advance(&mut s, &t, Travel::Historical, &mut ());
+        pack.advance(&mut s, &t, None, false, &mut ());
         pack.stats
     }
 
@@ -632,8 +690,8 @@ mod tests {
             Den::Suitable
         ));
         let mut both = s.clone();
-        usual.advance(&mut both, &t, Travel::Historical, &mut ());
-        restricted.advance(&mut s, &t, Travel::Historical, &mut ());
+        usual.advance(&mut both, &t, None, false, &mut ());
+        restricted.advance(&mut s, &t, None, false, &mut ());
         assert_eq!(both.foxes[0].cell, 1);
         assert_eq!(s.foxes[0].cell, 8);
     }
@@ -651,13 +709,13 @@ mod tests {
         s.foxes[0].energy = 60;
         let t = Terrain::new(&s.cells, s.cols);
         let mut both = s.clone();
-        Pack::new(&both).advance(&mut both, &t, Travel::Historical, &mut ());
+        Pack::new(&both).advance(&mut both, &t, None, false, &mut ());
         assert_eq!((both.events.kills, both.events.vole_kills), (1, 0));
         assert_eq!((both.foxes[0].energy, both.foxes[0].nutrients), (73, 10));
         assert_eq!(both.litter[0], 2);
 
         let mut pack = with_diet(&s, VOLES_ONLY);
-        pack.advance(&mut s, &t, Travel::Historical, &mut ());
+        pack.advance(&mut s, &t, None, false, &mut ());
         assert_eq!((s.events.kills, s.events.vole_kills), (0, 1));
         assert_eq!(
             (s.voles[0], s.vole_energy[0], s.vole_nutrients[0]),
@@ -671,7 +729,7 @@ mod tests {
             energy: 60,
             nutrients: 8,
         };
-        assert!(!VOLES_ONLY.feed(&mut s, 0, 2, &mut visitor, DAILY_COST, &mut ()));
+        assert!(!VOLES_ONLY.feed(&mut s, 0, (2, 1), &mut visitor, DAILY_COST, &mut ()));
         assert_eq!((visitor.energy, visitor.nutrients), (52, 8));
         assert_eq!(
             (s.cells[0][3], s.rabbit_energy[0], s.rabbit_nutrients[0]),
@@ -699,7 +757,7 @@ mod tests {
         };
         for (profile, expected) in [(FOX_PREDATION, (1, 0, 64)), (other, (0, 1, 61))] {
             let mut s = initial.clone();
-            with_diet(&s, profile).advance(&mut s, &t, Travel::Historical, &mut ());
+            with_diet(&s, profile).advance(&mut s, &t, None, false, &mut ());
             assert_eq!(
                 (s.events.kills, s.events.vole_kills, s.foxes[0].energy),
                 expected
@@ -828,7 +886,7 @@ mod tests {
         assert!(pack.threatens(9, Kind::Rabbit));
         assert!(!pack.threatens(10, Kind::Rabbit));
         s.day += 1;
-        pack.advance(&mut s, &t, Travel::Historical, &mut ());
+        pack.advance(&mut s, &t, None, false, &mut ());
         assert_eq!(s.events.fox_moves, 1);
         assert_eq!(
             s.foxes[0],
@@ -852,8 +910,8 @@ mod tests {
         for _ in 0..15 {
             s.day += 1;
             saved.day += 1;
-            pack.advance(&mut s, &t, Travel::Historical, &mut ());
-            restored.advance(&mut saved, &t, Travel::Historical, &mut ());
+            pack.advance(&mut s, &t, None, false, &mut ());
+            restored.advance(&mut saved, &t, None, false, &mut ());
             assert_eq!(s, saved);
         }
         assert!(s.foxes.is_empty());

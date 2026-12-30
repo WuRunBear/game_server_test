@@ -1,8 +1,9 @@
-//! Local outpost controller. The caller visits the same clock boundaries for live
-//! play and catch-up. Only a settled cell and an intent are saved during a walk.
+//! A day's first commitment has a shared controller deadline. After that the
+//! ranger schedules work, travel and recovery from their own state.
 
 mod cooperation;
 mod decision;
+mod routine;
 mod supplies;
 #[cfg(test)]
 mod tests;
@@ -11,6 +12,7 @@ use crate::ecology::{CYCLE, EcologySave};
 use crate::food::GroundFood;
 use cooperation::Cooperation;
 use decision::{Choices, FollowUp};
+use routine::{Routine, Stage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -114,6 +116,8 @@ pub struct CampSave {
     camp: Supplies,
     cooperation: Cooperation,
     greens: GroundFood,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    routine: Option<Routine>,
 }
 
 #[derive(Clone, Debug)]
@@ -220,18 +224,27 @@ impl Ranger {
         }
     }
 
-    fn validate(&self, phase: u64, eco: &EcologySave, supplies: &Supplies) -> Result<(), String> {
+    fn validate(
+        &self,
+        phase: u64,
+        eco: &EcologySave,
+        supplies: &Supplies,
+        routine: Option<Routine>,
+    ) -> Result<(), String> {
         if !land(eco, self.cell) || self.energy > STAMINA {
             return Err("Invalid ranger".into());
         }
         if self.last == Outcome::Foraged
-            && (!(FINISH..FOLLOW_UP).contains(&phase)
-                || self.energy >= STAMINA
+            && (!routine.map_or((FINISH..FOLLOW_UP).contains(&phase), |r| {
+                r.stage == Stage::Follow
+            }) || self.energy >= STAMINA
                 || !usable(eco, self.cell))
         {
             return Err("Invalid pending meal".into());
         }
-        if phase >= FINISH || self.escape(eco).is_some() {
+        if (phase >= FINISH && !routine.is_some_and(|r| r.stage == Stage::Work))
+            || self.escape(eco).is_some()
+        {
             return if self.plan.is_none() {
                 Ok(())
             } else {
@@ -259,17 +272,26 @@ impl Ranger {
         Ok(())
     }
 
-    fn position(&self, phase: u64, escape: Option<usize>) -> (f64, f64) {
+    fn position(&self, phase: u64, escape: Option<usize>, routine: Option<Routine>) -> (f64, f64) {
         let (x, y) = center(self.cell);
         let target = escape.or_else(|| self.plan.map(|plan| plan.destination(self.cell).1));
         let Some(i) = target else { return (x, y) };
         let (tx, ty) = center(i);
-        let start = if escape.is_some() { 0 } else { DECIDE };
+        let start = if escape.is_some() {
+            0
+        } else {
+            routine.map_or(DECIDE, |r| r.start)
+        };
         let fraction = phase.saturating_sub(start).min(WALK) as f64 / WALK as f64;
         (x + fraction * (tx - x), y + fraction * (ty - y))
     }
 
-    fn activity(&self, phase: u64, escape: Option<usize>) -> &'static str {
+    fn activity(
+        &self,
+        phase: u64,
+        escape: Option<usize>,
+        routine: Option<Routine>,
+    ) -> &'static str {
         if let Some(i) = escape {
             return if i == self.cell {
                 "trapped"
@@ -281,6 +303,21 @@ impl Ranger {
         }
         if phase < DECIDE {
             return "watching";
+        }
+        if let Some(job) = routine {
+            if job.stage == Stage::Follow {
+                return "waiting";
+            }
+            let Some(plan) = self.plan else { return "idle" };
+            let (action, target) = plan.destination(self.cell);
+            if target != self.cell && phase < job.start + WALK {
+                return "walking";
+            }
+            return match action {
+                Action::Rest => "resting",
+                Action::Eat => "waiting",
+                _ => "working",
+            };
         }
         if phase >= FINISH {
             return "idle";
@@ -313,6 +350,7 @@ impl Camp {
                 camp: Supplies::default(),
                 cooperation: Cooperation::default(),
                 greens: GroundFood::default(),
+                routine: None,
             },
         }
     }
@@ -330,15 +368,35 @@ impl Camp {
             return Err("Invalid outpost grid".into());
         }
         let known: HashSet<_> = players.iter().map(String::as_str).collect();
-        save.camp.validate(&known, tick / CYCLE, eco)?;
+        save.camp.validate(&known, tick, eco)?;
         save.greens.validate(|i| usable(eco, i))?;
-        save.ranger.validate(tick % CYCLE, eco, &save.camp)?;
-        save.cooperation.validate(&known, tick, eco, &save.ranger)?;
+        save.ranger
+            .validate(tick % CYCLE, eco, &save.camp, save.routine)?;
+        if let Some(job) = save.routine {
+            job.validate(&save, tick % CYCLE, eco)?;
+        }
+        save.cooperation
+            .validate(&known, tick, eco, &save.ranger, save.routine)?;
         Ok(Self { state: save })
     }
 
     pub fn save(&self) -> CampSave {
         self.state.clone()
+    }
+
+    pub(crate) fn ground(&mut self) -> &mut GroundFood {
+        &mut self.state.greens
+    }
+
+    pub(crate) fn next_event(&self, phase: u64) -> u64 {
+        if let Some(r) = self.state.routine {
+            debug_assert!(r.due > phase);
+            return r.due;
+        }
+        BOUNDARIES
+            .into_iter()
+            .find(|&at| at > phase)
+            .unwrap_or(CYCLE)
     }
 
     fn can_decide(&self, tick: u64, eco: &EcologySave) -> bool {
@@ -384,7 +442,8 @@ impl Camp {
     pub fn site(&self, i: usize) -> Value {
         let site = self.state.camp.site(i);
         json!({"cutGrass": site.cut_grass, "thatch": site.thatch,
-            "greens": u8::from(self.state.greens.slot(i).is_ok())})
+            "greens": u8::from(self.state.greens.slot(i).is_ok()),
+            "greenUnits": self.state.greens.units(i)})
     }
 
     pub fn personal(&self, tick: u64, id: &str) -> Value {
@@ -393,11 +452,12 @@ impl Camp {
         let plan = if tick % CYCLE < FINISH {
             state.ranger.plan
         } else {
-            Some(state.ranger.completed())
+            Some(state.commitment())
         };
         let (cooperation, prior) = state.cooperation.personal(id, today, plan);
         let w = state.camp.worker(id);
         json!({"carrying": w.carrying, "stamina": w.stamina, "rested": w.rest_day == Some(today),
+            "restReadyAt": w.rest_until.unwrap_or(0),
             "cooperation": cooperation, "lastCooperation": prior})
     }
 
@@ -409,9 +469,9 @@ impl Camp {
         } else {
             None
         };
-        let (x, y) = ranger.position(phase, escape);
+        let (x, y) = ranger.position(phase, escape, self.state.routine);
         json!({"id": "ranger-1", "kind": "ranger", "x": x, "y": y,
-            "activity": ranger.activity(phase, escape), "last": ranger.last})
+            "activity": ranger.activity(phase, escape, self.state.routine), "last": ranger.last})
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -446,7 +506,7 @@ impl Camp {
         } else {
             None
         };
-        let (rx, ry) = ranger.position(phase, escape);
+        let (rx, ry) = ranger.position(phase, escape, state.routine);
         let visible = (rx - x).hypot(ry - y) <= VIEW;
         if name == "offer" {
             if !visible {
@@ -461,9 +521,7 @@ impl Camp {
             }
             return state.cooperation.propose(id, i);
         }
-        let result = state
-            .camp
-            .act(tick / CYCLE, id, i, name, eco, &mut state.greens);
+        let result = state.camp.act(tick, id, i, name, eco, &mut state.greens);
         if name == "clear" && result == "ok" && visible {
             state.cooperation.witness(id, i);
         }
@@ -472,7 +530,14 @@ impl Camp {
 
     pub fn event(&mut self, tick: u64, eco: &mut EcologySave) {
         let state = &mut self.state;
-        match tick % CYCLE {
+        let phase = tick % CYCLE;
+        if let Some(job) = state.routine {
+            if phase == job.due {
+                state.resume_work(phase, eco);
+            }
+            return;
+        }
+        match phase {
             DECIDE if state.ranger.plan.is_none() && state.ranger.escape(eco).is_none() => {
                 state.ranger.plan =
                     Some(state.choices(eco).choose(tick / CYCLE, &state.cooperation));
@@ -480,6 +545,9 @@ impl Camp {
             FINISH => state.finish(eco),
             FOLLOW_UP => state.follow_up(eco),
             _ => {}
+        }
+        if eco.version >= 10 && matches!(phase, FINISH | FOLLOW_UP) {
+            state.resume_work(phase, eco);
         }
     }
 
@@ -490,9 +558,9 @@ impl Camp {
 
     pub fn after_dawn(&mut self, tick: u64, eco: &EcologySave) {
         self.state.camp.after_dawn(eco);
-        self.state
-            .cooperation
-            .close(tick / CYCLE - 1, self.state.ranger.completed());
+        let commitment = self.state.commitment();
+        self.state.cooperation.close(tick / CYCLE - 1, commitment);
+        self.state.routine = None;
     }
 }
 

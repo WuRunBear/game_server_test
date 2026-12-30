@@ -2,11 +2,12 @@ use super::*;
 use crate::ecology::weather_seed;
 
 fn open(tick: u64, save: Option<Value>) -> Island {
-    Island::open(
+    Island::load(
         weather_seed("island"),
         tick,
         &["a".into(), "b".into()],
         save,
+        false,
     )
     .unwrap()
 }
@@ -249,9 +250,18 @@ fn legacy_versions_upgrade_only_missing_features() {
     }
     assert_eq!(act(&mut i, 19, "a", FIXED[0], "gather", "bush"), "ok");
     let expected = i.save();
-    for version in 1..=7 {
+    for version in 1..=8 {
         let mut legacy = expected.clone();
         legacy["version"] = json!(version);
+        if version < 8 {
+            legacy["wildlife"]
+                .as_object_mut()
+                .unwrap()
+                .remove("next_serial");
+            for r in legacy["wildlife"]["rabbits"].as_array_mut().unwrap() {
+                r.as_object_mut().unwrap().remove("clock");
+            }
+        }
         for (since, key) in [
             (2, "camp"),
             (3, "home"),
@@ -280,10 +290,56 @@ fn legacy_versions_upgrade_only_missing_features() {
 }
 
 #[test]
+fn frozen_v7_mid_trip_loads_once_and_keeps_other_survival_state() {
+    let history: Value = serde_json::from_str(include_str!("../fixtures/island.json")).unwrap();
+    let tick = history["tick"].as_u64().unwrap();
+    let previous = &history["game"]["state"];
+    let load = |s: Value| {
+        Island::load(
+            weather_seed("bay"),
+            tick,
+            &["fixture".into()],
+            Some(s),
+            false,
+        )
+        .unwrap()
+    };
+    let mut w = load(previous.clone());
+    let current = w.save();
+    assert_eq!(current["version"], 8);
+    for field in ["stock", "reserve"] {
+        assert_eq!(current["wildlife"][field], previous["wildlife"][field]);
+    }
+    for key in [
+        "players", "objects", "home", "coast", "camp", "pot", "nodes",
+    ] {
+        assert_eq!(current[key], previous[key]);
+    }
+    for (i, a) in current["wildlife"]["rabbits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(a["anchor"]["at"], tick);
+        for key in ["serial", "age", "target", "ate", "hungry"] {
+            assert_eq!(a[key], previous["wildlife"]["rabbits"][i][key]);
+        }
+    }
+    let mut again = load(current);
+    assert_eq!(w.nearby(tick, 400., 360.), again.nearby(tick, 400., 360.));
+    w.advance(tick, tick + 2 * CYCLE);
+    for step in tick..tick + 2 * CYCLE {
+        again.advance(step, step + 1);
+    }
+    assert_eq!(w.save(), again.save());
+}
+
+#[test]
 fn reject_corrupt_or_inconsistent_history() {
     let initial = open(0, None).save();
     for (path, value) in [
-        ("/version", json!(8)),
+        ("/version", json!(9)),
         ("/players/1/id", json!("a")),
         ("/players/0/health", json!(0)),
         ("/players/0/deaths", json!(1)),
@@ -305,7 +361,7 @@ fn reject_corrupt_or_inconsistent_history() {
         let mut data = initial.clone();
         *data.pointer_mut(path).unwrap() = value;
         assert!(
-            Island::open(0, 0, &["a".into(), "b".into()], Some(data)).is_err(),
+            Island::load(0, 0, &["a".into(), "b".into()], Some(data), false).is_err(),
             "{path}"
         );
     }

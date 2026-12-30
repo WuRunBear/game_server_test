@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>一株草的去向 · 小镇观察</title>
+<title>一丛草的去向 · 小镇观察</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f4f3eb;color:#183e34;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
@@ -49,12 +49,12 @@ main{padding:15px 12px}.controls{padding:10px;gap:6px}.controls button,.controls
 </style>
 <main>
   <header>
-    <div><h1>一株草的去向</h1><p>小镇首日 · 拖动时间轴或点选取食记录，查看谁先到达。</p></div>
-    <div class="counter"><div class="line"><b>草株剩余组织</b><strong id="left"></strong></div><div id="meter"></div></div>
+    <div><h1>一丛草的去向</h1><p>小镇首日 · 9 只动物取食期间，这丛草也在生长。</p></div>
+    <div class="counter"><div class="line"><b>草丛剩余组织</b><strong id="left"></strong></div><div id="meter"></div></div>
   </header>
   <section>
     <article>
-      <div class="board"><canvas id="map" aria-label="草株附近的动物位置与选中个体的移动路径"></canvas>
+      <div class="board"><canvas id="map" aria-label="草丛附近的动物位置与选中个体的移动路径"></canvas>
         <nav><span id="site"></span><span id="tick"></span></nav>
       </div>
       <div class="line focus"><strong id="actor"></strong><span id="intent"></span><span id="distance"></span><span id="energy"></span></div>
@@ -65,8 +65,8 @@ main{padding:15px 12px}.controls{padding:10px;gap:6px}.controls button,.controls
       </div>
     </article>
     <aside>
-      <div class="line"><h2>取食记录</h2><small id="progress"></small></div>
-      <div class="cols"><span>步数</span><span>动物</span><span>距草株</span><span>余量</span></div>
+      <div class="line"><h2>生长与取食</h2><small id="progress"></small></div>
+      <div class="cols"><span>步数</span><span>变化</span><span>距草丛</span><span>余量</span></div>
       <div id="events"></div>
     </aside>
   </section>
@@ -84,6 +84,7 @@ const events=[];
 for(let i=1;i<frames.length;i++){
   const f=frames[i], before=frames[i-1];
   if(f.biomass===before.biomass) continue;
+  if(f.biomass>before.biomass){events.push({f,growth:f.biomass-before.biomass});continue}
   const a=f.animals.find(a=>{
     const old=find(before,a.id);
     return distance(a)<=8 && (a.eaten>old.eaten || old.shootId===shoot.id && a.activity==='grazing');
@@ -108,15 +109,16 @@ for(const [species,rows] of Object.entries(art)){
   }));
   icons[species]=c;
 }
-$('site').textContent=shoot.cellId+' · 草株 #'+shoot.id.split('-')[1];
+$('site').textContent=shoot.cellId+' · 草丛 #'+shoot.id.split('-')[1];
 $('time').min=start.tick;$('time').max=end.tick;
 const bars=Array.from({length:start.biomass},()=>$('meter').appendChild(document.createElement('i')));
-const rows=events.map(({f,a})=>{
-  const b=document.createElement('button'), icon=new Image();
-  icon.src=icons[a.species].toDataURL();icon.alt='';
-  for(const value of [f.tick,name(a),distance(a),f.biomass]){
-    const tag=document.createElement(typeof value==='string' && value===name(a)?'b':'span');
-    tag.textContent=value;if(tag.tagName==='B')tag.prepend(icon);b.append(tag);
+const rows=events.map(({f,a,growth})=>{
+  const b=document.createElement('button'), label=a?name(a):'草丛生长 +'+growth;
+  for(const value of [f.tick,label,a?distance(a):'—',f.biomass]){
+    const tag=document.createElement(value===label?'b':'span');
+    tag.textContent=value;
+    if(value===label && a){const icon=new Image();icon.src=icons[a.species].toDataURL();icon.alt='';tag.prepend(icon)}
+    b.append(tag);
   }
   b.onclick=()=>{locked=null;seek(f.tick)};
   $('events').append(b);return b;
@@ -197,18 +199,18 @@ function show(tick){
   current=frames[tick-start.tick];
   const last=events.findLastIndex(event=>event.f.tick<=tick);
   const active=events[last]?.f.tick===tick ? events[last] : null;
-  const lead=active?.a.id || current.animals.find(a=>a.shootId===shoot.id)?.id || events[last]?.a.id;
+  const lead=active?.a?.id || current.animals.find(a=>a.shootId===shoot.id)?.id || events[last]?.a?.id;
   focus=find(current,locked || lead) || current.animals[0];
-  const eating=active?.a.id===focus.id;
+  const eating=active?.a?.id===focus.id;
   const state=eating?'吃到一口':focus.shootId===shoot.id?'正在接近':focus.activity==='hungry'?'尚未吃饱':focus.activity==='grazing'?'已取食':'停留';
   $('actor').textContent=name(focus);
-  $('intent').textContent=state+(focus.ration?' · 已吃 '+focus.eaten+'/'+focus.ration+' 口':'');
-  $('distance').textContent='距原株 '+distance(focus);
+  $('intent').textContent=state+(focus.ration?' · 胃中 '+focus.eaten+'/'+focus.ration+' 口':'');
+  $('distance').textContent='距草丛 '+distance(focus);
   $('energy').textContent='能量 '+focus.energy;
   $('time').value=tick;$('tick').textContent='第 '+tick+' 步';
-  $('left').textContent=current.biomass+' / '+start.biomass;
+  $('left').textContent=current.biomass+' 点'+(active?.growth?'  ↑ '+active.growth:'');
   bars.forEach((b,i)=>b.classList.toggle('live',i<current.biomass));
-  $('progress').textContent='已吃 '+(start.biomass-current.biomass)+' 口';
+  $('progress').textContent='已吃 '+events.slice(0,last+1).filter(e=>e.a).length+' 口';
   rows.forEach((b,i)=>{
     b.setAttribute('aria-current',i===last);
     b.classList.toggle('future',i>last);

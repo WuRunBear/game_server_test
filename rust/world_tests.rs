@@ -44,6 +44,10 @@ fn forage_world(energy: u8) -> (World, String) {
     // The only available patch can feed someone but cannot be cut for thatch.
     state["version"] = json!(4);
     state["ecology"]["version"] = json!(8);
+    state["ecology"]
+        .as_object_mut()
+        .unwrap()
+        .remove("hunterClock");
     state["ecology"].as_object_mut().unwrap().remove("wildlife");
     state["ecology"].as_object_mut().unwrap().remove("rooted");
     for i in [496, 527, 528, 529, 560] {
@@ -233,6 +237,15 @@ fn malformed_history_is_rejected_without_regeneration() {
         ("/game/state/ecology/rooted/patches/528/0/id", json!(1)),
         ("/game/state/ecology/rooted/patches/528", json!([])),
         ("/game/state/ecology/wildlife", Value::Null),
+        ("/game/state/ecology/hunterClock", Value::Null),
+        (
+            "/game/state/ecology/wildlife/animals/0/clock/next",
+            json!(0),
+        ),
+        (
+            "/game/state/ecology/wildlife/animals/0/clock/upkeep",
+            json!(99999),
+        ),
         ("/game/state/ecology/wildlife/animals", json!([])),
         ("/game/state/ranger/cell", json!(99999)),
     ] {
@@ -266,7 +279,7 @@ fn migrating_the_frozen_islands_keeps_stocks_and_assigns_identities_only_once() 
         let mut current = World::open(old.id(), game, 32, Some(old.clone())).unwrap();
         let before = baseline.ecology().unwrap();
         let after = current.ecology().unwrap();
-        assert_eq!(after.version, 9);
+        assert_eq!(after.version, 10);
         assert_eq!(before.cells, after.cells);
         assert_eq!(before.canopy, after.canopy);
         assert_eq!(before.litter, after.litter);
@@ -334,6 +347,7 @@ fn extinctions_survive_restart() {
     world.advance_empty(CYCLE).unwrap();
     let mut data = json!(world.save());
     data["game"]["state"]["foxes"] = json!([]);
+    data["game"]["state"]["hunterClock"] = json!([]);
     for key in ["foxBirths", "foxDeaths", "foxMoves", "kills", "voleKills"] {
         data["game"]["state"]["events"][key] = json!(0);
     }

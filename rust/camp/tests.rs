@@ -5,6 +5,125 @@ const HOME: usize = 528;
 const NORTH: usize = HOME - COLS;
 
 #[test]
+fn a_workers_rest_follows_elapsed_time_across_dawn_and_reload() {
+    let mut eco = island();
+    eco.version = 10;
+    let mut c = Camp::new();
+    for (tick, site) in [(1, HOME), (1195, NORTH)] {
+        eco.cells[site][2] = 22;
+        assert_eq!(act(&mut c, &mut eco, tick, "p", site, "clear"), "ok");
+        assert_eq!(act(&mut c, &mut eco, tick, "p", site, "rest"), "ok");
+    }
+    eco.day = 1;
+    let mut c = reload(&c, &eco, 1200);
+    assert_eq!(c.personal(1200, "p")["restReadyAt"], 1355);
+    assert_eq!(
+        act(&mut c, &mut eco, 1200, "p", HOME, "rest"),
+        "already_rested"
+    );
+    eco.cells[HOME][2] = 22;
+    assert_eq!(act(&mut c, &mut eco, 1201, "p", HOME, "clear"), "ok");
+    assert_eq!(act(&mut c, &mut eco, 1355, "p", HOME, "rest"), "ok");
+}
+
+#[test]
+fn additional_work_can_be_interrupted_without_rewriting_the_first_agreement() {
+    let mut eco = island();
+    eco.version = 10;
+    for i in local(NORTH) {
+        eco.cells[i][2] = 0;
+    }
+    let further = NORTH - COLS;
+    for i in [HOME, NORTH, further] {
+        eco.cells[i][2] = 20;
+    }
+    let mut c = Camp::new();
+    assert_eq!(act(&mut c, &mut eco, 0, "p", HOME, "offer"), "ok");
+    assert!(c.submit(1, &eco, 0, &json!({"action":"clear","target":"h496"})));
+    assert_eq!(act(&mut c, &mut eco, 3, "p", HOME, "clear"), "ok");
+    // A shoot spreading later can't undo an action the ranger observed.
+    eco.cells[HOME][2] = 1;
+    for tick in [DECIDE, FINISH] {
+        c.event(tick, &mut eco);
+    }
+    let start = c.next_event(FINISH);
+    assert!(start > FINISH && start < FOLLOW_UP);
+    c.event(start, &mut eco);
+    assert_eq!(c.state.ranger.plan, Some(Plan::Clear(further)));
+    assert_eq!(c.ranger(start + 20, &eco)["y"], 1500.);
+    let end = c.next_event(start);
+    let mut late = reload(&c, &eco, start + 20);
+    let mut taken = eco.clone();
+    assert_eq!(
+        act(&mut late, &mut taken, start + 20, "q", further, "clear"),
+        "ok"
+    );
+    c.event(end, &mut eco);
+    late.event(end, &mut taken);
+    assert_eq!(late.state.ranger.last, Outcome::Depleted);
+    assert_eq!(late.state.ranger.energy, 2);
+    assert_eq!(c.state.ranger.energy, 1);
+    assert_eq!(c.state.ranger.cell, further);
+    assert!(late.next_event(end) < c.next_event(end));
+    let mut resumed = reload(&c, &eco, end);
+    let offer = &resumed.personal(end, "p")["cooperation"];
+    assert_eq!(offer["rangerTarget"], "h496");
+    assert_eq!(offer["status"], "kept");
+    let mut phase = end;
+    while resumed.next_event(phase) < CYCLE {
+        phase = resumed.next_event(phase);
+        resumed.event(phase, &mut eco);
+        resumed = reload(&resumed, &eco, phase);
+    }
+    resumed.before_dawn(&mut eco);
+    resumed.after_dawn(CYCLE, &eco);
+    assert_eq!(
+        resumed.personal(CYCLE, "p")["lastCooperation"]["result"],
+        "kept"
+    );
+    assert!(resumed.state.routine.is_none());
+}
+
+#[test]
+fn subsequent_food_tasks_keep_their_deadlines_and_only_use_remaining_tissue() {
+    let mut eco = island();
+    eco.version = 10;
+    eco.cells[HOME][2] = 20;
+    eco.cells[NORTH][2] = 8;
+    let mut c = Camp::new();
+    c.state.ranger.energy = 2;
+    c.event(DECIDE, &mut eco);
+    c.event(FINISH, &mut eco);
+    assert_eq!(c.state.ranger.energy, 1);
+    let start = c.next_event(FINISH);
+    c.event(start, &mut eco);
+    assert_eq!(c.state.ranger.plan, Some(Plan::ForageAt(NORTH)));
+    let arrival = c.next_event(start);
+    assert!(arrival > start + WALK);
+    for invalid in [start, arrival - 1, CYCLE + 1] {
+        let mut malformed = c.save();
+        malformed.routine.as_mut().unwrap().due = invalid;
+        assert!(Camp::restore(malformed, start, &eco, &[]).is_err());
+    }
+    let mut c = reload(&c, &eco, arrival - 1);
+    assert_eq!(c.site(NORTH)["greenUnits"], 0);
+    c.event(arrival, &mut eco);
+    assert_eq!(c.site(NORTH)["greenUnits"], 4);
+    assert_eq!(c.state.ranger.last, Outcome::Foraged);
+    let meal = c.next_event(arrival);
+    assert!(meal > arrival && meal != FOLLOW_UP);
+    assert!(c.ground().bite(NORTH) && c.ground().bite(NORTH));
+    let mut c = reload(&c, &eco, meal - 1);
+    assert_eq!(c.site(NORTH)["greenUnits"], 2);
+    c.event(meal, &mut eco);
+    assert_eq!(c.state.ranger.last, Outcome::Ate);
+    assert_eq!(c.state.ranger.energy, 1);
+    assert_eq!(eco.litter[NORTH], 2);
+    assert_eq!(c.site(NORTH)["greenUnits"], 0);
+    assert!(c.next_event(meal) < CYCLE);
+}
+
+#[test]
 fn decisions_require_a_current_option_and_survive_restart() {
     let mut eco = island();
     let mut camp = Camp::new();
@@ -305,7 +424,10 @@ fn ground_stocks_weather_once_but_carried_grass_survives() {
     eco.day = 1;
     eco.burn_age[HOME] = 1;
     camp.after_dawn(CYCLE, &eco);
-    assert_eq!(camp.site(HOME), json!({"cutGrass":0,"thatch":0,"greens":0}));
+    assert_eq!(
+        camp.site(HOME),
+        json!({"cutGrass":0,"thatch":0,"greens":0,"greenUnits":0})
+    );
     assert_eq!(camp.personal(CYCLE, "p")["carrying"], 50);
     let mut camp = reload(&camp, &eco, CYCLE + 20);
     assert_eq!(camp.ranger(CYCLE + 20, &eco)["activity"], "fleeing");
@@ -368,7 +490,7 @@ fn a_full_pile_refuses_delivery_and_a_committed_cut_without_losing_stock() {
     camp.event(FOLLOW_UP, &mut eco);
     assert_eq!(
         camp.site(NORTH),
-        json!({"cutGrass":170,"thatch":30,"greens":0})
+        json!({"cutGrass":170,"thatch":30,"greens":0,"greenUnits":0})
     );
 }
 

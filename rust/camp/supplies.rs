@@ -10,6 +10,7 @@ const MIN_GRASS: u8 = 15;
 const ROOF: u8 = 30;
 const CARRY: u8 = 100;
 const PILE: u8 = 200;
+const REST_INTERVAL: u64 = 160;
 
 /// A local action has no owner. The caller must first arrive at the site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +89,8 @@ pub(super) struct Worker {
     pub stamina: u8,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub rest_day: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest_until: Option<u64>,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,7 +113,7 @@ impl Supplies {
     pub(super) fn validate(
         &self,
         known: &HashSet<&str>,
-        day: u64,
+        tick: u64,
         eco: &EcologySave,
     ) -> Result<(), String> {
         let mut cells = HashSet::new();
@@ -130,7 +133,12 @@ impl Supplies {
                 || !ids.insert(w.player_id.as_str())
                 || w.carrying > CARRY
                 || w.stamina > STAMINA
-                || w.rest_day.is_some_and(|d| d > day)
+                || w.rest_day.is_some_and(|d| d > tick / super::CYCLE)
+                || w.rest_until.is_some_and(|end| {
+                    end < REST_INTERVAL
+                        || end > tick + REST_INTERVAL
+                        || w.rest_day != Some((end - REST_INTERVAL) / super::CYCLE)
+                })
             {
                 return Err("Invalid camp worker".into());
             }
@@ -148,6 +156,7 @@ impl Supplies {
                 carrying: 0,
                 stamina: STAMINA,
                 rest_day: None,
+                rest_until: None,
             })
     }
 
@@ -239,8 +248,9 @@ impl Supplies {
                 *stamina -= 1;
             }
             Effect::Consume(at) => {
-                recycle(eco, i, greens.take(at).units);
-                *stamina = STAMINA.min(*stamina + 2);
+                let units = greens.take(at).units;
+                recycle(eco, i, units);
+                *stamina = STAMINA.min(*stamina + units.div_ceil(2));
             }
             Effect::Recover(energy) => *stamina = energy,
         }
@@ -263,7 +273,7 @@ impl Supplies {
 
     pub(super) fn act(
         &mut self,
-        day: u64,
+        tick: u64,
         id: &str,
         i: usize,
         name: &str,
@@ -303,14 +313,18 @@ impl Supplies {
                 let Some(action) = Action::parse(name) else {
                     return "invalid_action";
                 };
-                if action == Action::Rest && w.rest_day == Some(day) {
+                if action == Action::Rest
+                    && (w.rest_until.is_some_and(|until| tick < until)
+                        || eco.version == 8 && w.rest_day == Some(tick / super::CYCLE))
+                {
                     return "already_rested";
                 }
                 if let Err(reason) = self.execute(action, &mut w.stamina, i, eco, greens) {
                     return reason.code();
                 }
                 if action == Action::Rest {
-                    w.rest_day = Some(day);
+                    w.rest_day = Some(tick / super::CYCLE);
+                    w.rest_until = (eco.version >= 10).then_some(tick + REST_INTERVAL);
                 }
             }
         }

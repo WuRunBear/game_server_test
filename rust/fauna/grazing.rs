@@ -3,7 +3,7 @@
 use super::Body;
 use crate::{
     ecology::{EcologySave, draw, safe_ground},
-    food::{PlantDiet, PlantFood, PlantSource, SERVING},
+    food::{GroundFood, PlantDiet, PlantFood, PlantSource, SERVING},
     motion::Point,
     rooted::Rooted,
 };
@@ -92,21 +92,11 @@ impl Grazing {
     pub(super) fn leftovers(
         self,
         s: &mut EcologySave,
-        portions: &mut [u8],
+        portions: &mut GroundFood,
+        tick: u64,
         receive: impl FnMut(&mut EcologySave, Consumer, Body),
     ) {
-        self.distribute(
-            s,
-            crate::ecology::CYCLE,
-            |_, i, _| {
-                if portions[i] == 0 {
-                    return false;
-                }
-                portions[i] -= 1;
-                true
-            },
-            receive,
-        );
+        self.distribute(s, tick, |_, i, _| portions.bite(i), receive);
     }
 
     fn distribute(

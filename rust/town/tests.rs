@@ -3,6 +3,8 @@ use super::*;
 use crate::{World, WorldSave, ecology::weather_seed, world::Scene};
 use serde_json::{Value, json};
 
+const SLOT: u64 = 100; // sampling interval for the conservation test
+
 fn world() -> World {
     World::open("town", "town", 32, None).unwrap()
 }
@@ -54,7 +56,8 @@ fn emotions_follow_the_same_life_in_views_decisions_and_restarts() {
         }
     }
     w.disconnect(&id);
-    w.advance_empty(MORNING).unwrap();
+    w.advance_empty(u64::from(settlement(&w).residents[0].reconsider))
+        .unwrap();
     let feelings = |w: &World| {
         let Scene::Landscape(l) = &w.scene else {
             panic!()
@@ -65,6 +68,54 @@ fn emotions_follow_the_same_life_in_views_decisions_and_restarts() {
     assert_eq!(settlement(&w).residents[0].activity, Eat);
     assert!(u64::from(fed.appetite) < view["affect"]["appetite"].as_u64().unwrap());
     assert_eq!(fed, feelings(&restored(&w)));
+}
+
+#[test]
+fn personal_clocks_allow_late_work_and_preserve_the_cost_of_previous_actions() {
+    let (mut s, mut t) = fixture();
+    let first = 1137;
+    for (i, r) in t.residents.iter_mut().take(2).enumerate() {
+        r.body = Human::new(8, 2);
+        r.reconsider = 1 + i as u16 * 9;
+    }
+    t.advance_residents(first, &mut s);
+    assert_eq!(t.residents[0].activity, Eat);
+    assert_eq!(t.residents[1].activity, Sleep);
+    let end = t.residents[0].body.ready_at;
+    assert!(first < end && end < CYCLE);
+    for tick in first + 1..end {
+        t.advance_residents(tick, &mut s);
+        assert_eq!(t.residents[0].body.ready_at, end);
+        assert_eq!(t.residents[0].activity, Eat);
+    }
+    assert_eq!(t.residents[1].activity, Eat);
+    assert_eq!(t.residents[1].body.ready_at, end + 9);
+    assert!(t.residents[1].body.ready_at > CYCLE);
+    t.advance_residents(end, &mut s);
+    assert_ne!(t.residents[0].activity, Eat);
+    assert_eq!(t.residents[1].activity, Eat);
+}
+
+#[test]
+fn a_controller_reply_does_not_interrupt_paid_work_or_hold_up_other_residents() {
+    let (mut s, mut t) = fixture();
+    let first = 17;
+    t.residents[0].body.ready_at = 59;
+    t.residents[0].reconsider = 42;
+    t.residents[0].activity = Rest;
+    t.residents[1].reconsider = 1;
+    let order = json!({"action":"walk","target":"h461"});
+    assert!(t.submit(&s, first, 0, 0, &order));
+    for tick in first + 1..59 {
+        t.advance_residents(tick, &mut s);
+        assert_eq!(t.residents[0].activity, Rest);
+        assert!(t.residents[0].motion.goal.is_none());
+    }
+    assert_eq!(t.residents[1].activity, Eat);
+    t.advance_residents(59, &mut s);
+    assert_eq!(t.residents[0].activity, Walk);
+    assert!(t.residents[0].motion.goal.is_some());
+    assert!(!t.submit(&s, 60, 0, 0, &order));
 }
 
 #[test]
@@ -85,8 +136,8 @@ fn a_setback_changes_the_next_decision_without_changing_legal_actions() {
     let (a, b) = (observe(&calm), observe(&shaken));
     assert_eq!(a["choices"], b["choices"]);
     assert!(a["affect"]["shelter"].as_u64() < b["affect"]["shelter"].as_u64());
-    calm.turn(0, MORNING, &mut s.clone());
-    shaken.turn(0, MORNING, &mut s);
+    calm.decide(0, ORDER_DEADLINE, &mut s.clone());
+    shaken.decide(0, ORDER_DEADLINE, &mut s);
     assert!(matches!(calm.residents[0].activity, Forage | Walk));
     assert_eq!(shaken.residents[0].activity, Rest);
 }
@@ -199,14 +250,16 @@ fn model_and_local_intentions_have_identical_costs_and_replay() {
     assert!(!external.submit_actor("resident-1", 0, &same));
     let mut copy = restored(&external);
     assert!(copy.observe_actor("resident-1", false).is_none());
-    for _ in 0..200 {
+    let when = u64::from(settlement(&local).residents[0].reconsider);
+    for _ in 0..when {
         external.step().unwrap();
     }
+    assert_eq!(settlement(&external).residents[0].activity, Eat);
+    external.advance_empty(ORDER_DEADLINE - when).unwrap();
     local.advance_empty(200).unwrap();
     copy.advance_empty(200).unwrap();
     assert!(external.save() == local.save() && external.save() == copy.save());
     assert!(!external.submit_actor("resident-2", 0, &same));
-    assert_eq!(settlement(&external).residents[0].activity, Eat);
     for _ in 0..2350 {
         external.step().unwrap();
     }
@@ -216,12 +269,17 @@ fn model_and_local_intentions_have_identical_costs_and_replay() {
 
 #[test]
 fn a_running_task_can_fail_after_observation_and_after_reload() {
-    let (mut s, mut town) = fixture();
+    let mut w = world();
+    let Scene::Landscape(l) = &mut w.scene else {
+        panic!()
+    };
+    let mut s = l.eco.state.clone();
+    let mut town = l.town.take().unwrap();
     let h = home(0);
     let i = h + 1;
     let answer = json!({"action":"forage","target":format!("h{i}")});
     assert!(town.submit(&s, 0, 0, 0, &answer));
-    town.turn(0, 200, &mut s);
+    town.decide(0, 0, &mut s);
     assert_eq!(
         (town.residents[0].cell, town.residents[0].activity),
         (h, Walk)
@@ -230,9 +288,7 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     town.residents[0].walk(&s);
     assert_ne!(town.residents[0].motion.position, start);
     assert_eq!(town.residents[0].body.stamina, 10);
-    s.version = 9;
-    s.rooted = Some(crate::rooted::Rooted::found(&mut s));
-    let mut t = town.save(s.clone()).restore(s.seed, 201, &[]).unwrap().1;
+    let mut t = town.save(s.clone()).restore(s.seed, 0, &[]).unwrap().1;
     assert_eq!(t.residents[0].motion, town.residents[0].motion);
     let mut other = Human::new(8, 0);
     s.harvest(i, s.cells[i][2] - 8);
@@ -250,7 +306,7 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     assert_eq!(before.stamina, 9);
     assert_eq!(t.residents[0].cell, i);
     assert!(t.residents[0].motion.goal.is_none());
-    t.turn(0, 300, &mut s);
+    t.decide(0, 300, &mut s);
     assert_eq!(other.carrying, 8);
     assert_eq!(t.residents[0].activity, Blocked);
     assert_eq!(t.residents[0].body, before);
@@ -269,9 +325,15 @@ fn a_walk_uses_actual_coordinates_and_crosses_only_once() {
         ));
     }
     let start = settlement(&w).residents[0].motion.position;
-    w.advance_empty(200).unwrap();
+    for _ in 0..90 {
+        w.step().unwrap();
+        if settlement(&w).residents[0].motion.goal.is_some() {
+            break;
+        }
+    }
+    assert!(settlement(&w).residents[0].motion.goal.is_some());
     assert_eq!(settlement(&w).residents[0].motion.position, start);
-    assert!(settlement(&w).residents[1].order.is_some());
+    assert!(settlement(&w).residents[0].order.is_none());
     let mut replica = restored(&w);
     // Replay the very same destination with a player, starting side by side.
     let (id, token) = w.connect(None).unwrap();
@@ -281,11 +343,11 @@ fn a_walk_uses_actual_coordinates_and_crosses_only_once() {
     let goal = place(home(0) + 1, 0);
     let mut previous = start;
     let mut steps = 0;
-    for t in 201..=245 {
+    for t in 1..=45 {
         assert!(w.movement(&id, t, goal.x, goal.y, true));
         w.step().unwrap();
         replica.advance_empty(1).unwrap();
-        if matches!(t, 204 | 210 | 219 | 231) {
+        if matches!(t, 4 | 10 | 19 | 31) {
             replica = restored(&replica);
         }
         let r = &settlement(&w).residents[0];
@@ -325,7 +387,7 @@ fn danger_and_depletion_interrupt_real_journeys_without_teleporting() {
         let target = home(0) + 1;
         s.cells[target][2] = 10;
         assert!(t.submit(&s, 0, 0, 0, &json!({"action":"forage","target":"h461"})));
-        t.turn(0, 200, &mut s);
+        t.decide(0, 200, &mut s);
         t.residents[0].walk(&s);
         let before = t.residents[0].motion.position;
         if danger {
@@ -333,7 +395,7 @@ fn danger_and_depletion_interrupt_real_journeys_without_teleporting() {
             t.residents[0].walk(&s);
         } else {
             s.cells[target][2] = 0;
-            t.turn(0, 220, &mut s);
+            t.decide(0, 220, &mut s);
         }
         let r = &t.residents[0];
         assert_eq!(r.motion.position, before);
@@ -366,11 +428,12 @@ fn live_catch_up_and_mid_route_restarts_agree_through_dawn() {
 
 #[test]
 fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
-    let mut w = world();
-    w.advance_empty(1060).unwrap();
+    let w = world();
     let mut save = json!(w.save());
+    save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 5);
+    assert_eq!(state["version"], 6);
+    as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
     t.as_object_mut().unwrap().remove("fox_routes");
@@ -395,7 +458,43 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     assert!(open(invalid).is_err());
 }
 
+fn as_legacy_town(state: &mut Value) {
+    let t = &mut state["settlement"];
+    for a in t["stock"]["animals"].as_array_mut().unwrap() {
+        a.as_object_mut().unwrap().remove("clock");
+    }
+    for r in t["residents"].as_array_mut().unwrap() {
+        r["body"].as_object_mut().unwrap().remove("hungerIn");
+        r.as_object_mut().unwrap().remove("advised");
+        r.as_object_mut().unwrap().remove("reconsider");
+    }
+    if let Some(animals) = t
+        .pointer_mut("/wildlife/animals")
+        .and_then(Value::as_array_mut)
+    {
+        for a in animals {
+            a.as_object_mut().unwrap().remove("clock");
+        }
+    }
+    let eco = &mut state["ecology"];
+    let day = eco["day"].as_u64().unwrap();
+    eco.as_object_mut().unwrap().remove("hunterClock");
+    if let Some(rooted) = eco.get_mut("rooted").and_then(Value::as_object_mut) {
+        rooted.remove("uptake");
+        rooted.remove("mineralized");
+        for patch in rooted["patches"].as_array_mut().unwrap() {
+            for a in patch.as_array_mut().unwrap() {
+                a.as_object_mut().unwrap().remove("next");
+                let born = a.as_object_mut().unwrap().remove("born").unwrap();
+                a["age"] = json!(day - born.as_u64().unwrap());
+            }
+        }
+        eco["version"] = json!(9);
+    }
+}
+
 fn as_legacy_ecology(eco: &mut Value) {
+    eco.as_object_mut().unwrap().remove("hunterClock");
     eco["version"] = json!(8);
     let life = eco.as_object_mut().unwrap().remove("rooted").unwrap();
     for (i, patch) in life["patches"].as_array().unwrap().iter().enumerate() {
@@ -412,24 +511,24 @@ fn as_legacy_ecology(eco: &mut Value) {
 
 #[test]
 fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
-    let mut w = world();
-    // v3 had no plant identities. Run the departures with just the cover
-    // index, so these are genuine walks, not new trips to deleted IDs.
-    let Scene::Landscape(l) = &mut w.scene else {
-        panic!()
-    };
-    let s = &mut l.eco.state;
-    s.rooted.take().unwrap().return_fungi(&mut s.nutrients);
-    s.version = 8;
-    w.advance_empty(287).unwrap();
-    let mut old = json!(w.save());
+    let mut old = json!(world().save());
+    // Reconstruct a v3 departure at its actual scheduled tick. No plant
+    // identities, digestion timers or individual wake times existed yet.
+    old["tick"] = json!(200);
     let state = &mut old["game"]["state"];
+    as_legacy_town(state);
+    as_legacy_ecology(&mut state["ecology"]);
     state["version"] = json!(3);
-    let animals = state["settlement"]["wildlife"]["animals"]
-        .as_array()
-        .unwrap();
-    assert!(animals.iter().any(|a| !a["goal"].is_null()));
-    assert!(animals.iter().all(|a| a.get("shoot").is_none()));
+    let seed = state["ecology"]["seed"].as_u64().unwrap() as u32;
+    let a = &mut state["settlement"]["wildlife"]["animals"][0];
+    let roll = crate::ecology::draw(seed ^ a["id"].as_u64().unwrap() as u32, 0, 200);
+    let old_pos = a["position"].clone();
+    let axis = |name: &str, jitter: u32| {
+        (old_pos[name].as_f64().unwrap() / 100.).floor() * 100. + 11. + f64::from(jitter % 79)
+    };
+    let goal = json!({"x":axis("x",roll),"y":axis("y",roll>>12)});
+    a["goal"] = goal.clone();
+    a["activity"] = json!("roaming");
     let upgraded = World::open(
         "town",
         "town",
@@ -437,7 +536,11 @@ fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
         Some(serde_json::from_value(old).unwrap()),
     )
     .unwrap();
-    assert!(settlement(&upgraded).wildlife == settlement(&w).wildlife);
+    let restored_animal =
+        &json!(upgraded.save())["game"]["state"]["settlement"]["wildlife"]["animals"][0];
+    assert_eq!(restored_animal["position"], old_pos);
+    assert_eq!(restored_animal["goal"], goal);
+    assert_eq!(restored_animal["clock"]["next"], 200);
     let mut resumed = restored(&upgraded);
     let mut direct = upgraded;
     direct.advance_empty(CYCLE).unwrap();
@@ -450,7 +553,7 @@ fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
 #[test]
 fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     let mut w = world();
-    w.advance_empty(200).unwrap();
+    w.advance_empty(21).unwrap();
     let current = json!(w.save());
     let open = |v: Value| World::open("town", "town", 32, Some(serde_json::from_value(v).unwrap()));
     let path = "/game/state/settlement/stock/animals";
@@ -479,7 +582,22 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
         *corrupt.pointer_mut(&format!("{path}/{k}/{field}")).unwrap() = bad;
         assert!(open(corrupt).is_err(), "{field}");
     }
-    let mut old = current;
+    let mut old = json!(world().save());
+    old["tick"] = json!(219);
+    *old.pointer_mut(path).unwrap() = current.pointer(path).unwrap().clone();
+    as_legacy_town(&mut old["game"]["state"]);
+    old["game"]["state"]["version"] = json!(5);
+    let upgraded = open(old.clone()).unwrap();
+    let after = json!(upgraded.save());
+    assert_eq!(
+        after.pointer(path).unwrap()[k]["shoot"],
+        animals[k]["shoot"]
+    );
+    assert_eq!(
+        after.pointer(path).unwrap()[k]["motion"],
+        animals[k]["motion"]
+    );
+    assert!(restored(&upgraded).save() == upgraded.save());
     old["game"]["state"]["version"] = json!(4);
     assert!(open(old.clone()).is_err());
     // Old livestock had a walking destination but no remembered plant.
@@ -503,8 +621,17 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 5);
-    assert_eq!(saved.pointer(path), old.pointer(path));
+    assert_eq!(saved["game"]["state"]["version"], 6);
+    for (i, a) in old
+        .pointer(path)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(saved.pointer(path).unwrap()[i]["motion"], a["motion"]);
+    }
     let mut resumed = restored(&upgraded);
     upgraded.advance_empty(CYCLE).unwrap();
     for _ in 0..CYCLE {
@@ -524,6 +651,7 @@ fn old_populations_split_once_and_invalid_individuals_never_reseed() {
         .remove("wildlife");
     let open = |v: Value| World::open("town", "town", 32, Some(serde_json::from_value(v).unwrap()));
     assert!(open(old.clone()).is_err());
+    as_legacy_town(&mut old["game"]["state"]);
     old["game"]["state"]["version"] = json!(2);
     let eco = &mut old["game"]["state"]["ecology"];
     let first = eco["cells"]
@@ -588,7 +716,7 @@ fn danger_changes_choices_and_a_safe_external_escape_is_honored() {
         0,
         &json!({"action":"walk","target":format!("h{east}")})
     ));
-    town.turn(0, 200, &mut s);
+    town.decide(0, 200, &mut s);
     assert_eq!(town.residents[0].cell, h);
     for _ in 0..40 {
         town.residents[0].walk(&s);
@@ -633,6 +761,7 @@ fn carrying_capacity_changes_both_choices_and_authority() {
     );
     assert_eq!(s.cells[h][2], 12);
     let mut visitor = Human::new(8, 2);
+    visitor.start_clock(1);
     let mut copy = s.clone();
     let mut body = town.residents[1].body.clone();
     Access {
@@ -657,8 +786,13 @@ fn reject_missing_people_corrupt_stocks_and_forged_actions() {
         ("stores/yards/0/food", json!(81)),
         ("residents/0/cell", json!(1024)),
         ("residents/0/body/hunger", json!(50)),
+        ("residents/0/body/hungerIn", json!(0)),
+        ("residents/0/reconsider", json!(MAX_DURATION + 1)),
         ("residents/0/order", json!({"action":"walk","target":900})),
         ("stock/animals/0/cell", json!(1024)),
+        ("stock/animals/0/clock/birthday", json!(0)),
+        ("stock/animals/0/clock/effort", json!(CYCLE)),
+        ("stock/animals/0/clock/digestion", json!(20)),
         ("residents", json!([])),
     ] {
         let p = format!("{path}/{field}");

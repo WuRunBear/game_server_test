@@ -89,13 +89,19 @@ fn check_shift(w: &mut World, token: &str) -> Result<(), String> {
     let entity = |name: &str| v["entities"].as_array()?.iter().find(|e| e["id"] == name);
     let east = entity("h529").ok_or("东邻格不可见")?;
     let ranger = entity("ranger-1").ok_or("巡林员不可见")?;
+    // Growth or dispersal can already have placed new grass at the player's
+    // site. The harvested stock still records the amount actually cut.
+    let home = entity("h528").ok_or("分工地块不可见")?;
     check(
-        entity("h528").is_some_and(|e| e["grass"] == 0)
+        home["cutGrass"].as_u64().is_some_and(|n| n >= 15)
             && east["grass"] == 0
             && ranger["last"] == "ok"
             && ranger["x"] == east["x"]
             && ranger["y"] == east["y"],
-        "巡林员未完成分工",
+        &format!(
+            "巡林员未完成分工，草料 {}，东侧活草 {}，巡护结果 {}",
+            home["cutGrass"], east["grass"], ranger["last"]
+        ),
     )?;
     w.disconnect(&id);
     advance_to(w, CYCLE)?;
@@ -122,7 +128,7 @@ impl Policy {
         match self {
             Self::Rest => "每日休息",
             Self::Local => "自主巡护",
-            Self::Dry => "只清理无兔干地",
+            Self::Dry => "首项只清理无兔干地",
             Self::Partner => "首日分工后自主巡护",
         }
     }
@@ -193,12 +199,25 @@ impl Trial {
                 check_shift(&mut self.replay, token)?;
             }
         }
-        // Count the harvest before the next decision can consume it.
+        // Sample each completion exactly once. A recovery or a follow-up
+        // can leave the last harvest visible, but it is not another cut.
         advance_to(&mut self.world, day * CYCLE + 240)?;
-        let shift = state(&self.world);
-        let last = &shift["ranger"]["last"];
-        self.cleared += u64::from(last == "ok");
-        self.foraged += u64::from(last == "foraged");
+        let mut finished = true;
+        loop {
+            let shift = state(&self.world);
+            if finished {
+                let last = &shift["ranger"]["last"];
+                self.cleared += u64::from(last == "ok");
+                self.foraged += u64::from(last == "foraged");
+            }
+            let job = &shift["routine"];
+            let Some(phase) = job["due"].as_u64().filter(|&p| p < CYCLE) else {
+                break;
+            };
+            check(phase > self.world.tick() % CYCLE, "巡护时刻未前进")?;
+            finished = job["stage"] == "work";
+            advance_to(&mut self.world, day * CYCLE + phase)?;
+        }
         advance_to(&mut self.world, (day + 1) * CYCLE)?;
         let s = self.world.ecology().unwrap();
         let control = baseline.ecology().unwrap();
@@ -343,37 +362,40 @@ fn share_harvest() -> Result<(), String> {
 }
 
 fn share_greens() -> Result<(), String> {
-    // On day three the exhausted ranger is at h463. Put the serving one
-    // cell north, so someone can take it before the ranger arrives.
-    const MEAL: usize = 431;
+    // Observe where the ranger is after the first patrol. Leave a meal in
+    // an adjacent patch and submit an ordinary order to walk there.
     let mut initial = World::open("outpost", "outpost", COLS, None)?;
+    advance_to(&mut initial, CYCLE)?;
+    let status = state(&initial);
+    let cell = status["ranger"]["cell"].as_u64().ok_or("缺少巡林员位置")? as usize;
+    let s = initial.ecology().unwrap();
+    let meal = [cell - COLS, cell - 1, cell + 1, cell + COLS]
+        .into_iter()
+        .filter(|&i| s.cells[i][2] >= 4 && s.burn_age[i] != 1)
+        .min_by_key(|&i| u16::from(s.cells[i][3]) + u16::from(s.voles[i]))
+        .ok_or("巡护后附近无可采食草地")?;
     let (id, token) = initial.connect(None)?;
     let mut seq = 0;
-    for day in 0..3 {
-        while initial.tick() < day * CYCLE + 240 {
-            initial.step()?
-        }
-        let cell = state(&initial)["ranger"]["cell"]
-            .as_u64()
-            .ok_or("缺少巡林员位置")? as usize;
-        work(&mut initial, &id, &mut seq, cell, "take")?;
-        work(&mut initial, &id, &mut seq, cell + 1, "drop")?;
-    }
-    while initial.tick() < 3 * CYCLE {
+    let target = walk(&mut initial, &id, &mut seq, meal)?;
+    while initial.tick() < CYCLE + 199 {
         initial.step()?
     }
-    work(&mut initial, &id, &mut seq, MEAL, "forage")?;
-    initial.disconnect(&id);
-    advance_to(&mut initial, 3 * CYCLE + 220)?;
+    act(&mut initial, &id, seq + 1, "forage", &target)?;
     check(
-        state(&initial)["ranger"]["plan"] == json!({"eatAt":MEAL}),
+        initial.submit(1, &json!({"action":"eat","target":target})),
+        "巡护后不需要进食",
+    )?;
+    initial.disconnect(&id);
+    advance_to(&mut initial, CYCLE + 220)?;
+    check(
+        state(&initial)["ranger"]["plan"] == json!({"eatAt":meal}),
         "巡林员未前往取食",
     )?;
     for taken in [false, true] {
         let mut branch = load(initial.save())?;
         if taken {
             branch.connect(Some(&token))?;
-            act(&mut branch, &id, 1, "eat", &format!("h{MEAL}"))?;
+            act(&mut branch, &id, 1, "eat", &target)?;
             branch.disconnect(&id);
         }
         let mut resumed = restart(&branch)?;
@@ -393,9 +415,9 @@ fn share_greens() -> Result<(), String> {
             "留给巡林员"
         };
         println!(
-            "{who}，巡林员到达后体力 {}，第 10 天 h{MEAL} 草量 {}。",
+            "{who}，巡林员到达后体力 {}，第 10 天 h{meal} 草量 {}。",
             arrival["ranger"]["energy"],
-            resumed.ecology().unwrap().cells[MEAL][2]
+            resumed.ecology().unwrap().cells[meal][2]
         );
     }
     Ok(())
@@ -437,6 +459,41 @@ mod tests {
     fn every_policy_resumes_the_same_shift_and_weather() {
         let mut rows = Vec::new();
         compare("outpost", 3, &mut rows).unwrap();
-        assert_eq!(String::from_utf8(rows).unwrap().lines().count(), 12);
+        let csv = String::from_utf8(rows).unwrap();
+        assert_eq!(csv.lines().count(), 12);
+        let autonomous = csv.lines().nth(1).unwrap();
+        let cuts = autonomous
+            .split(',')
+            .nth(4)
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert!(cuts > 1, "later jobs missing from first day's total");
+    }
+
+    #[test]
+    fn restoring_between_actions_and_on_each_deadline_matches_uninterrupted_patrol() {
+        let mut resumed = World::open("outpost", "outpost", COLS, None).unwrap();
+        let mut live = load(resumed.save()).unwrap();
+        advance_to(&mut resumed, 240).unwrap();
+        let mut tasks = 0;
+        loop {
+            let event = state(&resumed);
+            let next = event["routine"]["due"].as_u64().unwrap();
+            assert!(next > resumed.tick() && next <= CYCLE);
+            tasks += usize::from(event["routine"]["stage"] == "work");
+            for tick in [next - 1, next] {
+                advance_to(&mut resumed, tick).unwrap();
+                while live.tick() < tick {
+                    live.step().unwrap();
+                }
+                resumed = restart(&resumed).unwrap();
+                assert!(resumed.save() == live.save(), "diverged at tick {tick}");
+            }
+            if next == CYCLE {
+                break;
+            }
+        }
+        assert!(tasks >= 1);
     }
 }

@@ -26,8 +26,19 @@ fn patch(rabbits: u16, voles: u16) -> (EcologySave, Terrain, Wildlife) {
         );
     }
     let t = Terrain::new(&s.cells, 8);
-    let w = Wildlife::from_layers(&s);
+    let mut w = Wildlife::from_layers(&s);
+    arrange(&mut w, &s, 200);
     (s, t, w)
+}
+
+// Prepare adjacent wake times in a controlled experiment. The production
+// clock is independent of the roster index.
+fn arrange(w: &mut Wildlife, s: &EcologySave, at: u64) {
+    for (j, a) in w.animals.iter_mut().enumerate() {
+        a.clock.next = at + j as u64;
+        a.clock.upkeep = at + 210;
+    }
+    w.rebuild(s, at - 1);
 }
 
 // Put the first animal one step outside contact and the others at the
@@ -75,25 +86,24 @@ fn one_blade_cannot_feed_two_rabbits_or_pay_twice_for_a_vole_pair() {
     );
     assert!(!w.animals[1 - fed].ate);
     assert_eq!(s.cells[PATCH][2], 0);
-    w.restore(3, &s, 201).unwrap();
+    w.restore(6, &s, 201).unwrap();
     let (mut s, t, mut w) = pasture(0, 2, 1);
     let f = Fauna::new(&s, &t);
     w.step(200, &mut s, &t, &f);
     w.step(201, &mut s, &t, &f);
     assert!(w.animals.iter().all(|a| a.ate && a.body.energy == 19));
     assert_eq!((s.cells[PATCH][2], s.vole_nutrients[PATCH]), (0, 7));
-    w.restore(3, &s, 201).unwrap();
+    w.restore(6, &s, 201).unwrap();
 }
 
 #[test]
 fn a_late_trip_pays_for_one_specific_shoot_and_survives_interruption() {
     let (mut s, t, mut w) = pasture(1, 0, 2);
     let f = Fauna::new(&s, &t);
-    for phase in [430, 840] {
-        w.step(phase, &mut s, &t, &f);
-        assert_eq!(s.cells[PATCH][2], 2);
-        assert!(!w.animals[0].ate);
-    }
+    arrange(&mut w, &s, 1050);
+    w.step(1049, &mut s, &t, &f);
+    assert_eq!(s.cells[PATCH][2], 2);
+    assert!(!w.animals[0].ate);
     w.step(1050, &mut s, &t, &f);
     let id = w.animals[0].shoot.unwrap();
     let view = w.entities(|_, _| true, &s, &f);
@@ -101,10 +111,10 @@ fn a_late_trip_pays_for_one_specific_shoot_and_survives_interruption() {
     assert!(w.entities(|x, _| x == w.animals[0].position.x, &s, &f)[0]["shootId"].is_null());
     let mut corrupt = w.clone();
     corrupt.animals[0].shoot = None;
-    assert!(corrupt.restore(3, &s, 1050).is_err());
+    assert!(corrupt.restore(6, &s, 1050).is_err());
     let mut corrupt = w.clone();
     corrupt.animals[0].shoot = Some(MAX_SAFE);
-    assert!(corrupt.restore(3, &s, 1050).is_err());
+    assert!(corrupt.restore(6, &s, 1050).is_err());
 
     for interruption in ["none", "harvest", "fire", "predator"] {
         let mut state = s.clone();
@@ -121,7 +131,7 @@ fn a_late_trip_pays_for_one_specific_shoot_and_survives_interruption() {
             _ => {}
         }
         let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
-        resumed.restore(3, &state, 1050).unwrap();
+        resumed.restore(6, &state, 1050).unwrap();
         if interruption == "fire" {
             state.burn_age[PATCH] = 1;
         }
@@ -166,7 +176,7 @@ fn a_missing_shoot_cannot_be_replaced_by_another_until_a_new_decision() {
     nearby.step(200, &mut state, &t, &f);
     assert_eq!(plants(&state)[0]["biomass"], 8);
     assert_eq!(plants(&state)[1]["biomass"], 6);
-    for phase in 201..CYCLE {
+    for phase in 201..300 {
         nearby.step(phase, &mut state, &t, &f);
     }
     assert_eq!(state.cells[PATCH][2], 14);
@@ -181,12 +191,14 @@ fn a_missing_shoot_cannot_be_replaced_by_another_until_a_new_decision() {
     w.step(200, &mut s, &t, &f);
     assert_eq!(w.animals[0].goal, Some(larger));
     assert_eq!(s.harvest(PATCH, 8), 8);
-    for phase in 201..560 {
+    for phase in 201..230 {
         w.step(phase, &mut s, &t, &f);
     }
     assert!(!w.animals[0].ate);
     assert_eq!(s.cells[PATCH][2], 7);
-    for phase in 560..620 {
+    let retry = w.animals[0].clock.next;
+    assert!((230..380).contains(&retry));
+    for phase in 230..retry + 50 {
         w.step(phase, &mut s, &t, &f);
     }
     assert!(w.animals[0].ate);
@@ -204,11 +216,23 @@ fn only_hungry_neighbours_take_leftovers_and_uneaten_tissue_returns_to_litter() 
     let mut greens = GroundFood::default();
     greens.place(0, PATCH);
     greens.place(1, PATCH + 1);
-    w.eat_leftovers(&mut s, greens);
+    // Each hungry animal reconsiders at its own time. A partial serving
+    // remains edible across a save, without granting a meal to a neighbour.
+    for phase in 202..=370 {
+        w.forage(phase, &mut s, &t, &f, Some(&mut greens));
+        if greens.units(PATCH) == 3 {
+            let mut restored: GroundFood = serde_json::from_value(json!(greens)).unwrap();
+            restored.validate(|_| true).unwrap();
+            assert_eq!(restored, greens);
+        }
+    }
     assert!(w.animals.iter().all(|a| a.ate && a.body == fed.body));
-    assert!(w.animals.contains(&fed));
+    assert_eq!(greens.units(PATCH), 2);
+    assert_eq!(greens.units(PATCH + 1), 4);
+    for (i, portion) in greens.into_portions() {
+        deposit(&mut s, i, u16::from(portion.units));
+    }
     assert_eq!((s.litter[PATCH], s.litter[PATCH + 1]), (2, 4));
-    assert_eq!(s.cells[PATCH][2], 0);
     assert_eq!(
         (s.rabbit_nutrients[PATCH], s.rabbit_energy[PATCH]),
         (12, 78)
@@ -217,43 +241,54 @@ fn only_hungry_neighbours_take_leftovers_and_uneaten_tissue_returns_to_litter() 
 
 #[test]
 fn a_shared_serving_has_a_finite_number_of_bites_and_must_be_reachable() {
-    let (mut s, _, mut w) = patch(0, 10);
+    let (mut s, t, mut w) = patch(0, 10);
+    let f = Fauna::new(&s, &t);
     let mut greens = GroundFood::default();
     greens.place(0, PATCH);
     let grass = s.cells[PATCH][2];
-    let before = w.clone();
-    s.cells[PATCH][4] = 21;
-    w.eat_leftovers(&mut s, greens.clone());
-    assert!(w.animals.iter().all(|a| !a.ate));
-    assert_eq!(s.litter[PATCH], 4);
-    s.cells[PATCH][4] = 0;
-    w.eat_leftovers(&mut s, greens.clone());
+    for a in &mut w.animals {
+        a.clock.next = 203;
+    }
+    w.rebuild(&s, 199);
+    let mut unsafe_world = w.clone();
+    let mut flooded = s.clone();
+    flooded.cells[PATCH][4] = 21;
+    for phase in 200..=203 {
+        unsafe_world.forage(phase, &mut flooded, &t, &f, Some(&mut greens));
+    }
+    assert!(unsafe_world.animals.iter().all(|a| !a.ate));
+    assert_eq!(greens.units(PATCH), 4);
+    for phase in 200..=202 {
+        w.forage(phase, &mut s, &t, &f, Some(&mut greens));
+    }
+    assert_eq!(greens.units(PATCH), 4);
+    w.forage(203, &mut s, &t, &f, Some(&mut greens));
     assert_eq!(w.animals.iter().filter(|a| a.ate).count(), 8);
     assert_eq!((s.vole_nutrients[PATCH], s.vole_energy[PATCH]), (34, 176));
-    assert_eq!((s.cells[PATCH][2], s.litter[PATCH]), (grass, 4));
-    let (mut fresh, _, _) = patch(0, 10);
-    let mut replay = before;
-    replay.eat_leftovers(&mut fresh, greens);
-    assert_eq!(w.animals, replay.animals);
+    assert_eq!(s.cells[PATCH][2], grass);
+    assert_eq!(greens.units(PATCH), 0);
 }
 
 #[test]
 fn departures_recover_the_same_priority_when_many_animals_move() {
     let (mut s, t, mut w) = patch(100, 100);
     let f = Fauna::new(&s, &t);
+    w.animals[0].clock.next = 205;
+    w.animals[5].clock.next = 200;
+    w.rebuild(&s, 199);
     for phase in 200..=205 {
         w.step(phase, &mut s, &t, &f);
     }
     assert!(w.active.windows(2).any(|pair| pair[0] > pair[1]));
     let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
-    resumed.restore(3, &s, 205).unwrap();
+    resumed.restore(6, &s, 205).unwrap();
     assert_eq!(resumed, w);
     let mut saved = s.clone();
     for phase in 206..430 {
         w.step(phase, &mut s, &t, &f);
         resumed.step(phase, &mut saved, &t, &f);
     }
-    assert!(w.active.is_empty());
+    assert!(w.schedule.wake.iter().map(Vec::len).sum::<usize>() == w.animals.len());
     assert_eq!(w, resumed);
     assert_eq!(s, saved);
 }
@@ -301,7 +336,7 @@ fn a_predator_changes_individual_choices_and_the_index_only_moves_on_crossing() 
             );
         }
         let mut restored: Wildlife = serde_json::from_value(json!(w)).unwrap();
-        restored.restore(3, &s, phase).unwrap();
+        restored.restore(6, &s, phase).unwrap();
         assert_eq!(w, restored);
     }
     assert!(
@@ -348,7 +383,7 @@ fn a_catch_removes_the_sampled_body_and_leaves_the_other_rabbit_untouched() {
         (s.foxes[0].energy, s.foxes[0].nutrients, s.litter[PATCH]),
         (17, 5, 1)
     );
-    w.restore(3, &s, 0).unwrap();
+    w.restore(6, &s, 199).unwrap();
 }
 
 #[test]
@@ -359,6 +394,7 @@ fn dawn_hunters_remove_their_own_targets_even_after_another_capture() {
         a.position.x += 100.;
         a.add(&mut s);
     }
+    w.rebuild(&s, 199);
     let seed = s.seed ^ 0x37ab;
     let mut winners = (1..100).filter(|&id| draw(seed, 0, id) % 100 < 40);
     for i in [PATCH, PATCH + 1] {
@@ -376,23 +412,27 @@ fn dawn_hunters_remove_their_own_targets_even_after_another_capture() {
     w.hunt(&mut s, &t, None, &mut f.pack);
     assert_eq!(s.events.kills, 2);
     assert_eq!(w.animals.len(), 2);
-    assert_eq!(w.animals[0].cell(&s), PATCH);
-    assert_eq!(w.animals[1].cell(&s), PATCH + 1);
-    w.restore(3, &s, 0).unwrap();
+    for cell in [PATCH, PATCH + 1] {
+        assert_eq!(w.animals.iter().filter(|a| a.cell(&s) == cell).count(), 1);
+    }
+    w.restore(6, &s, 199).unwrap();
 }
 
 #[test]
 fn newborn_has_a_new_identity_paid_by_two_parents_and_extinction_persists() {
     let (mut s, t, mut w) = patch(2, 0);
-    s.day = (2..100)
-        .find(|&day| (draw(s.seed, day, PATCH) >> 10).is_multiple_of(4))
+    s.day = 2;
+    let now = (2 * CYCLE..2 * CYCLE + 100)
+        .find(|&n| (draw(s.seed, n, 1) >> 10).is_multiple_of(4))
         .unwrap();
     for a in &mut w.animals {
         a.age = 2;
         a.body.energy = 30;
+        a.clock = Clock::start(s.seed, a.id, now, 30);
     }
+    w.rebuild(&s, now);
     s.rabbit_energy[PATCH] = 60;
-    w.breed(&mut s, &t);
+    w.reproduce(0, &mut s, 100);
     assert_eq!(w.animals.len(), 3);
     assert_eq!((w.animals[2].id, w.animals[2].age), (3, 0));
     assert_eq!(
@@ -403,15 +443,53 @@ fn newborn_has_a_new_identity_paid_by_two_parents_and_extinction_persists() {
         }
     );
     assert_eq!((s.rabbit_energy[PATCH], s.rabbit_nutrients[PATCH]), (52, 6));
-    w.restore(3, &s, 0).unwrap();
-    for _ in 0..2 {
-        s.day += 1;
-        w.settle(&mut s, &t);
+    w.restore(6, &s, now % CYCLE).unwrap();
+    let f = Fauna::new(&s, &t);
+    for tick in now + 1..now + 3 * CYCLE {
+        s.day = (tick - 1) / CYCLE;
+        w.step((tick - 1) % CYCLE + 1, &mut s, &t, &f);
     }
     assert!(w.animals.is_empty());
-    assert_eq!(s.litter[PATCH], 6);
-    w.restore(3, &s, 0).unwrap();
+    assert_eq!(s.litter.iter().sum::<u32>(), 6);
+    w.restore(6, &s, (now - 1) % CYCLE).unwrap();
     assert_eq!(w.next_id, 4);
-    w.breed(&mut s, &t);
-    assert!(w.animals.is_empty());
+}
+
+#[test]
+fn a_midnight_trip_survives_departure_of_a_neighbour_and_digesting_allows_a_second_meal() {
+    let (mut s, t, mut w) = pasture(2, 0, 8);
+    let f = Fauna::new(&s, &t);
+    w.animals[0].position.x += if w.animals[0].position.x < 450. {
+        16.
+    } else {
+        -16.
+    };
+    arrange(&mut w, &s, 1199);
+    w.step(1199, &mut s, &t, &f);
+    assert!(w.animals[0].goal.is_some());
+    w.take(&mut s, 1);
+    w.step(1200, &mut s, &t, &f);
+    s.day = 1;
+    let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
+    resumed.restore(6, &s, 0).unwrap();
+    assert_eq!(resumed, w);
+    let mut first = None;
+    let mut count = 0;
+    let mut other = s.clone();
+    for phase in 1..=1150 {
+        let amount = s.cells[PATCH][2];
+        w.step(phase, &mut s, &t, &f);
+        resumed.step(phase, &mut other, &t, &f);
+        if s.cells[PATCH][2] < amount {
+            if let Some(until) = first {
+                assert!(phase + CYCLE >= until);
+            } else {
+                first = Some(w.animals[0].clock.digest);
+            }
+            count += 1;
+        }
+    }
+    assert!(count >= 2);
+    assert_eq!(w, resumed);
+    assert_eq!(s, other);
 }

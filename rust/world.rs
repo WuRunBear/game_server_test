@@ -247,7 +247,13 @@ impl World {
                     Some(GameSave::Island(value)) => Some(value),
                     _ => None,
                 };
-                Scene::Island(Box::new(Island::open(seed, tick, &ids(), data)?))
+                Scene::Island(Box::new(Island::load(
+                    seed,
+                    tick,
+                    &ids(),
+                    data,
+                    historical,
+                )?))
             }
             ("town", saved) => {
                 let (eco, town) = match saved {
@@ -271,7 +277,10 @@ impl World {
                     Some(GameSave::Wilds(e)) if game == "wilds" => (Some(*e), None),
                     Some(GameSave::Outpost(o))
                         if game == "outpost"
-                            && matches!((o.version, o.ecology.version), (4, 8) | (5, 9)) =>
+                            && matches!(
+                                (o.version, o.ecology.version),
+                                (4, 8) | (5, 9) | (6, 10)
+                            ) =>
                     {
                         (Some(o.ecology), Some(o.site))
                     }
@@ -389,7 +398,7 @@ impl World {
                     GameSave::Town(Box::new(t.save(ecology)))
                 } else if let Some(c) = &l.camp {
                     GameSave::Outpost(Box::new(OutpostSave {
-                        version: if ecology.version == 9 { 5 } else { 4 },
+                        version: ecology.version - 4,
                         ecology,
                         site: c.save(),
                     }))
@@ -613,7 +622,11 @@ impl World {
         }
         while self.tick < to {
             let phase = self.tick % CYCLE;
-            let boundary = if land.camp.is_some() {
+            let boundary = if let Some(camp) = &land.camp
+                && land.eco.state.version >= 10
+            {
+                camp.next_event(phase)
+            } else if land.camp.is_some() {
                 crate::camp::BOUNDARIES
                     .into_iter()
                     .find(|&b| b > phase)
@@ -622,7 +635,11 @@ impl World {
                 CYCLE
             };
             let next = self.tick - phase + boundary;
-            land.eco.travel(phase, phase + next.min(to) - self.tick);
+            land.eco.travel(
+                phase,
+                phase + next.min(to) - self.tick,
+                land.camp.as_mut().map(Camp::ground),
+            );
             self.tick = next.min(to);
             if next > to {
                 break;

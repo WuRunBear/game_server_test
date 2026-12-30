@@ -42,6 +42,7 @@ impl Intent {
                 Walk => gap == 1,
                 Forage => gap <= 2,
                 Eat | Rest | Store | Feed | Take => gap == 0,
+                Sleep => gap == 0 && cell == home,
                 _ => false,
             };
         }
@@ -66,13 +67,32 @@ pub(super) struct Human {
     // Rations withdrawn from the granary are for people, not green fodder.
     pub rations: bool,
     pub ready_at: u64,
+    #[serde(default)]
+    hunger_in: u16,
 }
 
 impl Human {
+    const DIGESTION: u16 = (CYCLE / 4) as u16;
+
+    pub fn start_clock(&mut self, id: u64) {
+        self.hunger_in = 1 + (draw(0x348c, id, 0) % u32::from(Self::DIGESTION)) as u16;
+    }
+    pub fn metabolize(&mut self, effort: u16) {
+        if effort >= self.hunger_in {
+            self.hunger = (self.hunger + 1).min(12);
+            self.hunger_in += Self::DIGESTION;
+        }
+        self.hunger_in -= effort;
+    }
     pub fn travel(&mut self, from: usize, to: usize) {
-        self.stamina = self
-            .stamina
-            .saturating_sub(super::behavior::distance(from, to) as u8);
+        let steps = super::behavior::distance(from, to) as u8;
+        self.stamina = self.stamina.saturating_sub(steps);
+        // Motion is already charged on boundary crossing for both control
+        // sources. Carrying a full load increases the energy spent.
+        let cost = 10 + self.carrying;
+        for _ in 0..steps {
+            self.metabolize(cost);
+        }
     }
     pub fn new(capacity: u16, hunger: u8) -> Self {
         Self {
@@ -82,6 +102,7 @@ impl Human {
             capacity,
             rations: false,
             ready_at: 0,
+            hunger_in: Self::DIGESTION,
         }
     }
     pub fn valid(&self, tick: u64) -> bool {
@@ -90,7 +111,8 @@ impl Human {
             && matches!(self.capacity, 4 | 8 | 12)
             && self.carrying <= self.capacity
             && (!self.rations || self.carrying > 0)
-            && self.ready_at <= tick + SLOT
+            && (1..=Self::DIGESTION).contains(&self.hunger_in)
+            && self.ready_at <= tick + MAX_DURATION
     }
 }
 
@@ -157,9 +179,8 @@ impl Access {
             Take if self.cell != COMMON => Err("no_granary"),
             Take if b.carrying > 0 => Err("hands_full"),
             Take if stores.granary == 0 => Err("depleted"),
-            Sleep if self.tick % CYCLE < 900 || self.home != Some(self.cell) => {
-                Err("not_bedtime_or_home")
-            }
+            Sleep if self.home != Some(self.cell) => Err("not_home"),
+            Sleep if b.stamina >= 10 => Err("not_tired"),
             Rest if b.stamina >= 10 => Err("not_tired"),
             Walk | Blocked | Idle => Err("invalid_action"),
             _ => Ok(()),
@@ -221,7 +242,15 @@ impl Access {
         if b.carrying == 0 {
             b.rations = false;
         }
-        b.ready_at = self.tick + SLOT;
+        b.ready_at = self.tick
+            + match action {
+                Eat => 60,
+                Forage => 100,
+                Store | Feed | Take => 40,
+                Rest => 90,
+                Sleep => MAX_DURATION,
+                _ => unreachable!(),
+            };
         Ok(())
     }
 }

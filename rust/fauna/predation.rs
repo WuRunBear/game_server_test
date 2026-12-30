@@ -79,13 +79,13 @@ impl Predation {
         best.map(|(herd, chance, _)| (herd, chance))
     }
 
-    /// Spend today's upkeep even when no food is available. Returns whether
+    /// Spend any outstanding costs even when no food is available. Returns whether
     /// a hunt was attempted, including a failed roll.
     pub(super) fn feed(
         &self,
         s: &mut EcologySave,
         i: usize,
-        id: u64,
+        (id, when): (u64, u64),
         body: &mut Body,
         due: u16,
         quarry: &mut impl Quarry,
@@ -97,7 +97,7 @@ impl Predation {
             && let Some((species, chance)) = self.target(s, i, quarry)
         {
             attempted = true;
-            if draw(s.seed ^ 0x37ab, s.day, id as usize) % 100 < u32::from(chance) {
+            if draw(s.seed ^ 0x37ab, when, id as usize) % 100 < u32::from(chance) {
                 meal = quarry.capture(s, species, i);
                 meal.energy = self.usable_energy(meal);
             }

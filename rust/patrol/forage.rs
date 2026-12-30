@@ -2,48 +2,49 @@
 //! the same shoot and animal while the animal is approaching, at contact
 //! and at dawn. Nobody holds a reservation on the shoot or the harvest.
 use super::{COLS, CYCLE, World, act, advance_to, check, load, restart, state, walk};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 struct Site {
     world: &'static str,
     day: u64,
     patch: usize,
     harvest: u64,
-    contact: Option<u64>,
+    samples: &'static [u64],
     watch: &'static [&'static str],
 }
 
 const RABBIT: Site = Site {
-    world: "shore-7",
-    day: 73,
-    patch: 604,
-    harvest: 1061,
-    contact: Some(1075),
-    watch: &["life-3937", "rabbit-3183", "rabbit-2298"],
+    world: "wilds",
+    day: 24,
+    patch: 823,
+    harvest: 900,
+    samples: &[908, 920, 1038, 1039, 1079, 1080, CYCLE],
+    watch: &["life-3231", "rabbit-5508", "vole-1022"],
 };
 const VOLE: Site = Site {
     world: "outpost",
-    day: 55,
-    patch: 174,
-    harvest: 1115,
-    contact: Some(1118),
-    watch: &["life-12357", "vole-2369"],
+    day: 28,
+    patch: 614,
+    harvest: 990,
+    samples: &[994, 1000, 1101, 1102, 1136, 1137, CYCLE],
+    watch: &["life-2297", "vole-6628", "vole-5569"],
 };
 const FUNGI: Site = Site {
     world: "outpost",
     day: 0,
     patch: 528,
     harvest: 1190,
-    contact: None,
-    watch: &["life-1866", "life-1867"],
+    samples: &[CYCLE, CYCLE + 660, CYCLE + 661],
+    watch: &["life-1864", "life-1867"],
 };
 const FIRE: Site = Site {
-    world: "wilds",
-    day: 23,
-    patch: 175,
+    world: "outpost",
+    day: 25,
+    patch: 814,
     harvest: 1190,
-    contact: None,
-    watch: &["life-178", "life-183", "rabbit-38"],
+    samples: &[CYCLE],
+    watch: &["life-3222", "life-3223", "life-3225"],
 };
 
 #[derive(Debug, PartialEq)]
@@ -81,7 +82,7 @@ impl Observation {
         let h = &self.habitat;
         print!(
             "{label}  活草 {}  野菜 {}  枯落物 {}  土壤养分 {}  ",
-            h["grass"], h["greens"], h["litter"], h["nutrients"]
+            h["grass"], h["greenUnits"], h["litter"], h["nutrients"]
         );
         if h["burnAge"] == 1 {
             print!("过火  ");
@@ -101,19 +102,32 @@ impl Observation {
     }
 }
 
-struct Branch {
-    contact: Option<Observation>,
-    dawn: Observation,
+type Branch = BTreeMap<u64, Observation>;
+
+// Give the ranger the same public rest order on every day. This isolates
+// the players' three actions from changes in autonomous patrol policy.
+fn rest(w: &mut World) -> Result<(), String> {
+    if w.observe(false).is_some() {
+        check(
+            w.submit(w.tick() / CYCLE, &json!({"action":"rest"})),
+            "巡林员未接受休息指令",
+        )?;
+    }
+    Ok(())
 }
 
 fn trial(site: &Site) -> Result<(Observation, [Branch; 3]), String> {
     let mut world = World::open(site.world, "outpost", COLS, None)?;
-    advance_to(&mut world, site.day * CYCLE + 600)?;
+    for day in 0..=site.day {
+        advance_to(&mut world, day * CYCLE)?;
+        rest(&mut world)?;
+    }
+    let start = site.day * CYCLE;
+    advance_to(&mut world, start + 600)?;
     let (id, token) = world.connect(None)?;
     let target = walk(&mut world, &id, &mut 0, site.patch)?;
     world.disconnect(&id);
-    let dawn = (site.day + 1) * CYCLE;
-    advance_to(&mut world, site.day * CYCLE + site.harvest)?;
+    advance_to(&mut world, start + site.harvest)?;
     world.connect(Some(&token))?;
     let before = Observation::read(&world, &id, &target)?;
     let untouched = load(world.save())?;
@@ -131,27 +145,27 @@ fn trial(site: &Site) -> Result<(Observation, [Branch; 3]), String> {
             food.iter().any(|i| i == site.patch) == left,
             "离线前野菜与本组行动不符",
         )?;
-        let mut restored = restart(&w)?;
-        advance_to(&mut restored, dawn)?;
-        let mut contact = None;
-        while w.tick() < dawn {
-            w.step()?;
-            if site.contact == Some(w.tick() % CYCLE) {
-                w.connect(Some(&token))?;
-                contact = Some(Observation::read(&w, &id, &target)?);
-                w.disconnect(&id);
+        let mut rows = Branch::new();
+        for &phase in site.samples {
+            // Restart between observations, including after a partial bite.
+            let mut restored = restart(&w)?;
+            advance_to(&mut restored, start + phase)?;
+            while w.tick() < start + phase {
+                w.step()?;
             }
+            check(restored.save() == w.save(), "离线重启与逐帧推进不一致")?;
+            w.connect(Some(&token))?;
+            let row = Observation::read(&w, &id, &target)?;
+            w.disconnect(&id);
+            if phase == CYCLE {
+                check(row.habitat["greenUnits"] == 0, "日界后仍有野菜")?;
+                if site.samples.last() != Some(&CYCLE) {
+                    rest(&mut w)?;
+                }
+            }
+            rows.insert(phase, row);
         }
-        check(restored.save() == w.save(), "离线重启与逐帧推进不一致")?;
-        check(
-            state(&w)["greens"].as_array().is_some_and(Vec::is_empty),
-            "日界后仍有野菜",
-        )?;
-        w.connect(Some(&token))?;
-        Ok(Branch {
-            contact,
-            dawn: Observation::read(&w, &id, &target)?,
-        })
+        Ok(rows)
     };
     Ok((
         before,
@@ -164,6 +178,7 @@ fn trial(site: &Site) -> Result<(Observation, [Branch; 3]), String> {
 }
 
 pub fn run() -> Result<(), String> {
+    println!("巡林员休息，玩家分别不采、采后留下或自己食用。野菜按剩余组织量计。");
     for site in [RABBIT, VOLE, FUNGI, FIRE] {
         let (before, branches) = trial(&site)?;
         println!(
@@ -171,20 +186,11 @@ pub fn run() -> Result<(), String> {
             site.world, site.day, site.patch, site.harvest
         );
         before.describe(&site, "行动前");
-        let labels = ["不采  ", "留下  ", "自吃  "];
-        if let Some(phase) = site.contact {
-            println!("第 {phase} 步，个体抵达目标位置。");
-            for (label, branch) in labels.into_iter().zip(&branches) {
-                branch
-                    .contact
-                    .as_ref()
-                    .ok_or("未记录取食时刻")?
-                    .describe(&site, label);
+        for &phase in site.samples {
+            println!("第 {} 天第 {} 步", site.day + phase / CYCLE, phase % CYCLE);
+            for (label, branch) in ["不采  ", "留下  ", "自吃  "].into_iter().zip(&branches) {
+                branch[&phase].describe(&site, label);
             }
-        }
-        println!("次日清晨");
-        for (label, branch) in labels.into_iter().zip(&branches) {
-            branch.dawn.describe(&site, label);
         }
     }
     println!("各组均已核对玩家离线后的连续推进与重启结果。");
@@ -193,88 +199,84 @@ pub fn run() -> Result<(), String> {
 
 #[test]
 fn harvesting_a_target_in_transit_changes_when_and_whether_the_animal_eats() {
-    for (site, id, shoot, hungry, fed, next_day) in [
-        (RABBIT, "rabbit-3183", "life-3937", 12, 26, 13),
-        (VOLE, "vole-2369", "life-12357", 5, 12, 4),
+    for (site, first, second) in [
+        (RABBIT, (908, 1080, 32, 40), (920, 1039, 17, 24)),
+        (VOLE, (994, 1102, 16, 23), (1000, 1137, 14, 21)),
     ] {
-        let (before, branches) = trial(&site).unwrap();
-        let approaching = before.life(id).unwrap();
-        assert_eq!(approaching["shootId"], shoot);
-        assert_eq!(approaching["energy"], hungry);
+        let (before, [untouched, left, taken]) = trial(&site).unwrap();
+        let shoot = site.watch[0];
         assert_eq!(before.habitat["grass"], 4);
-
-        let [standing, picked, eaten] = branches.each_ref().map(|b| b.contact.as_ref().unwrap());
-        let biomass = |o: &Observation| o.life(shoot).unwrap()["biomass"].as_u64().unwrap();
-        assert_eq!(biomass(&before) - biomass(standing), 1);
-        assert_eq!(standing.habitat["grass"], 3);
-        assert_eq!(standing.life(id).unwrap()["energy"], fed);
-        assert_eq!(standing.life(id).unwrap()["activity"], "grazing");
-        for missed in [picked, eaten] {
-            assert!(missed.life(shoot).is_none());
-            assert_eq!(missed.life(id).unwrap()["activity"], "hungry");
-            assert_eq!(missed.life(id).unwrap()["energy"], hungry);
-        }
-        assert_eq!(picked.habitat["greens"], 1);
-        assert_eq!(eaten.habitat["greens"], 0);
-
-        let [untouched, left, taken] = branches.map(|b| b.dawn);
-        assert_eq!(untouched.life(id).unwrap()["energy"], next_day);
-        assert_eq!(left.life(id).unwrap()["energy"], next_day);
-        assert!(taken.life(id).is_none());
-        let lost = if id == "rabbit-3183" {
-            for branch in [&untouched, &left, &taken] {
-                assert_eq!(branch.life("rabbit-2298").unwrap()["energy"], 30);
+        for (&who, (arrival, next, initial, fed)) in site.watch[1..].iter().zip([first, second]) {
+            let approaching = before.life(who).unwrap();
+            assert_eq!(approaching["shootId"], shoot);
+            assert_eq!(approaching["energy"], initial);
+            let standing = &untouched[&arrival];
+            assert!(standing.life(shoot).unwrap()["biomass"].as_u64().unwrap() < 4);
+            assert_eq!(standing.life(who).unwrap()["energy"], fed);
+            assert_eq!(standing.life(who).unwrap()["activity"], "grazing");
+            for missed in [&left[&arrival], &taken[&arrival]] {
+                assert!(missed.life(shoot).is_none());
+                assert_eq!(missed.life(who).unwrap()["activity"], "hungry");
+                assert_eq!(missed.life(who).unwrap()["energy"], initial);
             }
-            6
-        } else {
-            // Both voles reached the same shoot before dawn.
-            assert_eq!(left.life("vole-2567").unwrap()["energy"], 7);
-            assert!(taken.life("vole-2567").is_none());
-            8
-        };
-        assert_eq!(left.habitat["grass"], taken.habitat["grass"]);
-        assert_eq!(
-            taken.habitat["litter"],
-            left.habitat["litter"].as_u64().unwrap() + lost
-        );
+            assert_eq!(left[&arrival].habitat["greenUnits"], 4);
+            assert_eq!(taken[&arrival].habitat["greenUnits"], 0);
+
+            // The next search, not arrival or dawn, gives a second chance.
+            let prior = &left[&(next - 1)];
+            let after = &left[&next];
+            assert_eq!(
+                prior.life(who).unwrap()["energy"],
+                taken[&next].life(who).unwrap()["energy"]
+            );
+            assert!(
+                after.life(who).unwrap()["energy"].as_u64()
+                    > prior.life(who).unwrap()["energy"].as_u64()
+            );
+            assert_eq!(after.life(who).unwrap()["activity"], "grazing");
+            assert_eq!(
+                prior.habitat["greenUnits"],
+                after.habitat["greenUnits"].as_u64().unwrap() + 1
+            );
+        }
     }
 }
 
 #[test]
 fn unclaimed_greens_feed_the_same_fungus_and_release_soil_nutrients() {
-    let (before, branches) = trial(&FUNGI).unwrap();
-    let [untouched, left, taken] = branches.map(|b| b.dawn);
+    let (before, [untouched, left, taken]) = trial(&FUNGI).unwrap();
+    let biomass = |o: &Observation, id: &str| o.life(id).unwrap()["biomass"].as_u64().unwrap();
     assert!(before.grazers.is_empty());
-    assert_eq!(before.habitat["litter"], 0);
-    assert_eq!(left, taken); // Eating also returns the serving to the litter here.
-    let pair = [&untouched, &left];
+    assert_eq!(before.habitat["litter"], 1);
+    assert_eq!(left, taken); // The player also returns the meal to the litter here.
+    let [grass, fungus] = [FUNGI.watch[0], FUNGI.watch[1]];
+    assert_eq!(biomass(&left[&CYCLE], grass) + 4, biomass(&before, grass));
+    let prior = &left[&(CYCLE + 660)];
+    let after = &left[&(CYCLE + 661)];
+    assert_eq!(untouched[&CYCLE].habitat["litter"], 1);
+    assert_eq!(left[&CYCLE].habitat["litter"], 5);
+    assert_eq!(prior.habitat["litter"], 5);
+    assert_eq!(after.habitat["litter"], 3);
+    assert_eq!(biomass(prior, fungus), 1);
+    assert_eq!(biomass(after, fungus), 2);
+    assert_eq!(biomass(&untouched[&(CYCLE + 661)], fungus), 1);
     assert_eq!(
-        pair.map(|b| b.life("life-1866").unwrap()["biomass"].as_u64().unwrap()),
-        [12, 8]
+        after.habitat["nutrients"],
+        prior.habitat["nutrients"].as_u64().unwrap() + 1
     );
-    assert_eq!(
-        pair.map(|b| b.life("life-1867").unwrap()["biomass"].as_u64().unwrap()),
-        [1, 2]
-    );
-    assert_eq!(
-        pair.map(|b| b.habitat["nutrients"].as_u64().unwrap()),
-        [71, 72]
-    );
-    assert_eq!(pair.map(|b| b.habitat["litter"].as_u64().unwrap()), [1, 3]);
 }
 
 #[test]
 fn a_fire_removes_plants_and_fungi_in_all_three_interventions() {
     let (before, branches) = trial(&FIRE).unwrap();
-    assert!(before.life("life-178").is_some() && before.life("life-183").is_some());
-    for observation in branches.map(|b| b.dawn) {
-        assert_eq!(observation.habitat["burnAge"], 1);
-        assert!(
-            observation.habitat["organisms"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(observation.life("rabbit-38").unwrap()["energy"], 30);
+    for (id, kind) in FIRE.watch.iter().zip(["grass", "tree", "fungus"]) {
+        assert_eq!(before.life(id).unwrap()["kind"], kind);
+    }
+    for branch in branches {
+        let burned = &branch[&CYCLE].habitat;
+        assert_eq!(burned["burnAge"], 1);
+        assert_eq!(burned["grass"], 0);
+        assert_eq!(burned["litter"], 0);
+        assert!(burned["organisms"].as_array().unwrap().is_empty());
     }
 }

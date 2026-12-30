@@ -113,11 +113,12 @@ fn record<T: DeserializeOwned>(value: Value) -> Result<T, String> {
 }
 
 impl Island {
-    pub fn open(
+    pub fn load(
         seed: u32,
         tick: u64,
         ids: &[String],
         saved: Option<Value>,
+        historical: bool,
     ) -> Result<Self, String> {
         let mut nodes = NODES.map(|(id, capacity)| Stock {
             id: id.into(),
@@ -129,7 +130,6 @@ impl Island {
         let mut coast = Coast::default();
         let mut saved_objects = None;
         let mut saved_wildlife = None;
-        let mut legacy_paths = false;
         let mut players: Vec<_> = ids.iter().map(|id| Survivor::new(id)).collect();
         let by_id: HashMap<_, _> = ids
             .iter()
@@ -147,7 +147,7 @@ impl Island {
             let version = root
                 .remove("version")
                 .and_then(|v| v.as_u64())
-                .filter(|v| (1..=7).contains(v))
+                .filter(|v| (1..=8).contains(v))
                 .ok_or("invalid island version")?;
             let Some(Value::Array(rows)) = root.remove("players") else {
                 return Err("invalid island players".into());
@@ -221,21 +221,15 @@ impl Island {
                 saved_objects = Some(take("objects")?)
             }
             if version >= 6 {
-                saved_wildlife = Some(take("wildlife")?);
-                legacy_paths = version == 6
+                saved_wildlife = Some((version, take("wildlife")?));
             }
             if !root.is_empty() {
                 return Err("unexpected island fields".into());
             }
         }
         let objects = Objects::open(saved_objects)?;
-        let wildlife = Wildlife::open(
-            seed,
-            tick,
-            objects.navigation(),
-            saved_wildlife,
-            legacy_paths,
-        )?;
+        let wildlife =
+            Wildlife::open(seed, tick, objects.navigation(), saved_wildlife, historical)?;
         Ok(Self {
             seed,
             players,
@@ -377,7 +371,7 @@ impl Island {
         rows
     }
     pub fn save(&self) -> Value {
-        json!({"version":7,"wildlife":self.wildlife.save(),"objects":self.objects.save(),"home":self.home,
+        json!({"version":self.wildlife.save_version(),"wildlife":self.wildlife.save(),"objects":self.objects.save(),"home":self.home,
             "coast":self.coast,"camp":self.camp.fire,"pot":self.camp.pot,
             "players":self.players,"nodes":self.nodes})
     }

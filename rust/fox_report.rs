@@ -81,13 +81,19 @@ fn survey(
             || d.old_age + d.starved != e.fox_deaths
             || d.births != e.fox_births
             || before + d.births != foxes + d.old_age + d.starved
-            || d.hunts > before
+            || d.hunts
+                > if historical {
+                    before
+                } else {
+                    (before + d.births) * 16
+                }
             || d.hunts < e.kills + e.vole_kills
             || e.kills > e.deaths
             || e.vole_kills > e.vole_deaths
             || rabbits + e.births != next_rabbits + e.deaths
             || voles + e.vole_births != next_voles + e.vole_deaths
-            || (day > 0 && turns + d.births != foxes)
+            || (historical && day > 0 && turns + d.births != foxes)
+            || (!historical && turns > (before + d.births) * 16)
         {
             return Err(format!(
                 "fox survey accounting failed for {name} {strategy}, day {day}"

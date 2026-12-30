@@ -1,7 +1,9 @@
 //! The resident remembers only the last agreed shift with each partner.
 //! Missing grass alone cannot identify the person who cut it.
 
-use super::{CELL, CYCLE, EcologySave, FINISH, HashSet, Plan, Ranger, center, land, usable};
+use super::{
+    CELL, CYCLE, EcologySave, FINISH, HashSet, Plan, Ranger, Routine, center, land, usable,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -64,6 +66,7 @@ impl Cooperation {
         tick: u64,
         eco: &EcologySave,
         ranger: &Ranger,
+        routine: Option<Routine>,
     ) -> Result<(), String> {
         let mut seen = HashSet::new();
         for m in &self.memories {
@@ -81,11 +84,12 @@ impl Cooperation {
             }
             let working = tick % CYCLE < FINISH;
             let radius = if working { CELL } else { 2.0 * CELL };
-            let (x, y) = center(ranger.cell);
+            let (x, y) = center(routine.map_or(ranger.cell, |r| r.base));
             let (tx, ty) = center(offer.target);
             if (x - tx).hypot(y - ty) > radius
                 || (working && (ranger.energy == 0 || ranger.escape(eco).is_some()))
-                || (offer.witnessed && eco.cells[offer.target][2] != 0)
+                // A new shoot can arrive after the ranger witnessed a cut.
+                || (eco.version < 10 && offer.witnessed && eco.cells[offer.target][2] != 0)
             {
                 return Err("Invalid cooperation site".into());
             }

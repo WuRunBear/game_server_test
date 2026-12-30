@@ -1,8 +1,7 @@
-//! A fox can claim only one unoccupied adjacent territory per day. Between
-//! claims it has a constant speed and no turns, so the route and clock
-//! determine its exact position without another persisted position cache.
+//! Old town saves own fox routes. Migrate their precise progress to the
+//! shared hunter clock once; all landscapes then use the same movement.
 use super::{COLS, Ecology, Town, travel::center};
-use crate::{ecology::Fox, motion::Point};
+use crate::{ecology::CYCLE, motion::Point};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -28,39 +27,19 @@ impl Route {
 }
 
 impl Town {
-    pub(super) fn advance_foxes(&mut self, phase: u64, eco: &mut Ecology) {
-        if phase == HUNT {
-            self.fox_routes = Some(
-                eco.plan_foxes()
-                    .into_iter()
-                    .map(|(id, from, to)| Route { id, from, to })
-                    .collect(),
-            );
-        }
-        for route in self.fox_routes.iter().flatten() {
-            if phase > route.start() && route.at(phase).cell(COLS) != route.at(phase - 1).cell(COLS)
-            {
-                eco.move_fox(route.id, route.from, route.to);
-            }
-        }
-    }
-    pub(crate) fn fox_position(&self, fox: &Fox, phase: u64) -> (Point, bool) {
-        if let Some(routes) = &self.fox_routes
-            && let Ok(i) = routes.binary_search_by_key(&fox.id, |r| r.id)
-        {
-            let r = &routes[i];
-            let p = r.at(phase);
-            return (p, phase >= r.start() && p != center(r.to));
-        }
-        (center(fox.cell), false)
-    }
-
     pub(super) fn restore_foxes(
         &mut self,
         version: u8,
         phase: u64,
-        eco: &Ecology,
+        eco: &mut Ecology,
     ) -> Result<(), String> {
+        if version >= 6 {
+            return if self.fox_routes.is_none() {
+                Ok(())
+            } else {
+                Err("unexpected legacy fox routes".into())
+            };
+        }
         if version == 1 && self.fox_routes.is_some() {
             return Err("unexpected legacy fox routes".into());
         }
@@ -95,6 +74,62 @@ impl Town {
                 return Err("invalid town fox occupancy".into());
             }
         }
-        Ok(())
+        let day = eco.state.day * CYCLE;
+        for route in self.fox_routes.take().into_iter().flatten() {
+            eco.import_hunter_trip(
+                route.id,
+                route.from,
+                route.to,
+                day + route.start(),
+                day + phase,
+            );
+        }
+        eco.restore_hunters(phase)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrating_old_claims_preserves_position_and_settles_each_trip_once() {
+        for elapsed in [-5, 8, 15, 32] {
+            let initial = Ecology::open(7, COLS, 0, None).unwrap();
+            let mut s = initial.state;
+            s.foxes.truncate(1);
+            let f = &mut s.foxes[0];
+            let r = Route {
+                id: f.id,
+                from: f.cell,
+                to: initial.terrain.neighbours[f.cell][0],
+            };
+            let phase = r.start().checked_add_signed(elapsed).unwrap();
+            let p = r.at(phase);
+            f.cell = p.cell(COLS);
+            f.energy = 100;
+            let mut eco = Ecology::open(7, COLS, 0, Some(s)).unwrap();
+            eco.enable_life(true, phase).unwrap();
+            let mut town = Town::new(&mut eco.state);
+            town.fox_routes = Some(vec![r.clone()]);
+            town.restore_foxes(5, phase, &mut eco).unwrap();
+            assert!(town.fox_routes.is_none());
+            assert_eq!(eco.state.fox_position(&eco.state.foxes[0], phase).0, p);
+            let mut resumed = Ecology::open(7, COLS, 0, Some(eco.state.clone())).unwrap();
+            resumed.enable_life(true, phase).unwrap();
+            for t in phase + 1..=r.start() + 38 {
+                resumed.hunters(t, &mut town.wildlife);
+                if t <= r.start() + 25 {
+                    assert_eq!(
+                        resumed.state.fox_position(&resumed.state.foxes[0], t).0,
+                        r.at(t)
+                    );
+                }
+            }
+            assert_eq!(resumed.state.foxes[0].cell, r.to);
+            assert_eq!(resumed.state.events.fox_moves, 1);
+            assert_eq!(resumed.fox_at[r.from], None);
+            assert_eq!(resumed.fox_at[r.to], Some(0));
+        }
     }
 }

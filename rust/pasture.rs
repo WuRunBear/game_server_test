@@ -7,23 +7,24 @@ use world_runtime::{World, ecology::CYCLE};
 const PATCH: &str = "h628";
 const SHOOT: &str = "life-2332";
 const WATCH: &[(u64, &str)] = &[
-    (200, "livestock-59"),
-    (207, "livestock-57"),
-    (224, "livestock-57"),
-    (225, "livestock-57"),
-    (226, "livestock-59"),
-    (234, "livestock-56"),
-    (240, "livestock-59"),
-    (245, "livestock-58"),
-    (251, "livestock-55"),
-    (260, "livestock-59"),
-    (264, "vole-865"),
-    (269, "vole-865"),
-    (279, "vole-862"),
-    (284, "vole-864"),
-    (353, "rabbit-314"),
-    (356, "rabbit-314"),
-    (357, "rabbit-314"),
+    (1, "vole-865"),
+    (5, "rabbit-314"),
+    (6, "vole-865"),
+    (9, "rabbit-314"),
+    (38, "livestock-57"),
+    (55, "livestock-57"),
+    (56, "livestock-57"),
+    (58, "livestock-55"),
+    (59, "livestock-55"),
+    (66, "vole-867"),
+    (72, "vole-862"),
+    (86, "livestock-59"),
+    (99, "vole-864"),
+    (100, "livestock-59"),
+    (101, "livestock-59"),
+    (112, "livestock-58"),
+    (113, "livestock-59"),
+    (114, "livestock-59"),
 ];
 
 struct Sample {
@@ -123,7 +124,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             a["energy"]
         );
         if a["kind"] == "livestock" {
-            print!("  已吃 {}/{}", a["eaten"], a["ration"]);
+            print!("  胃中 {}/{}", a["eaten"], a["ration"]);
         }
         let activity = match a["activity"].as_str().unwrap() {
             _ if a["shootId"] == SHOOT => "正走向该草株",
@@ -146,22 +147,24 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 fn farm_and_wild_animals_consume_the_same_shoot_in_arrival_order() {
     let (samples, replay) = trial().unwrap();
     let frames = replay["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), 158);
+    assert_eq!(frames.len(), WATCH.last().unwrap().0 as usize);
     assert_eq!(replay["shoot"]["id"], SHOOT);
     for (k, frame) in frames.iter().enumerate() {
-        assert_eq!(frame["tick"], 200 + k);
+        assert_eq!(frame["tick"], k + 1);
         assert_eq!(frame["animals"].as_array().unwrap().len(), 9);
     }
     let at = |tick| samples.iter().find(|s| s.tick == tick).unwrap();
-    for tick in [200, 207, 224, 264, 353, 356] {
+    for tick in [1, 5, 38, 55] {
         let s = at(tick);
         assert_eq!(s.animal["shootId"], SHOOT);
         assert!(s.distance > 8.);
     }
-    assert_eq!(at(224).biomass, 11);
     let mut bites = 0;
     for (previous, current) in samples.iter().zip(&samples[1..]) {
-        if current.biomass != previous.biomass {
+        if current.biomass > previous.biomass {
+            assert_eq!(current.tick, 58);
+            assert_eq!(current.biomass - previous.biomass, 2);
+        } else if current.biomass != previous.biomass {
             assert_eq!(previous.biomass, current.biomass + 1);
             assert!(current.distance <= 8.);
             assert_eq!(current.animal["cellId"], PATCH);
@@ -169,13 +172,11 @@ fn farm_and_wild_animals_consume_the_same_shoot_in_arrival_order() {
         }
     }
     assert_eq!(bites, 11);
-    assert_eq!(at(225).animal["energy"], 54);
-    for (tick, eaten) in [(226, 1), (240, 2), (260, 3)] {
-        assert_eq!(at(tick).animal["eaten"], eaten);
-        assert_eq!(at(tick).animal["energy"], 120 + 14 * eaten);
+    assert_eq!(at(6).animal["energy"], 24);
+    assert_eq!(at(9).animal["energy"], 40);
+    assert_eq!(at(58).biomass, 10);
+    assert_eq!(at(114).biomass, 2);
+    for (t, amount) in [(86, 1), (100, 2), (114, 3)] {
+        assert_eq!(at(t).animal["eaten"], amount);
     }
-    assert_eq!(at(269).animal["energy"], 24);
-    assert_eq!(at(356).biomass, 1);
-    assert_eq!(at(357).animal["energy"], 40);
-    assert_eq!(at(357).biomass, 0);
 }

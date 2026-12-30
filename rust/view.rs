@@ -66,7 +66,7 @@ impl World {
         let e = &land.eco;
         let s = &e.state;
         let mut state = json!({"size":cols*100,"cols":cols,"day":s.day,"season":terrain::climate(s.day).0,
-            "foxes":s.foxes.len(),"forested":e.forested,"burning":e.burning,
+            "foxes":s.foxes.len(),"forested":s.canopy.iter().filter(|&&c|c>=terrain::FOREST).count(),"burning":e.burning,
             "litterMoved":e.moved,"litterToSea":e.to_sea});
         extend(&mut state, json!(s.events));
         let mut entities = vec![];
@@ -90,8 +90,8 @@ impl World {
                 };
                 let fox = e.fox_at[i].and_then(|k| {
                     let f = s.foxes[k];
-                    if let Some(town) = &land.town {
-                        let (p, _) = town.fox_position(&f, self.tick % crate::ecology::CYCLE);
+                    if land.town.is_some() {
+                        let (p, _) = s.fox_position(&f, self.tick);
                         if !nearby(p.x, p.y) {
                             return None;
                         }

@@ -75,6 +75,7 @@ pub struct Terrain {
     pub drain: Vec<usize>,
     slope: Vec<u8>,
     pub(crate) tree_limit: Vec<u8>,
+    pub(crate) rooted_due: Vec<Vec<(usize, u64)>>,
     // Reused scratch buffers. Only the stocks and yesterday's outlets are saved.
     pub(crate) rain: Vec<u8>,
     runoff: Vec<u16>,
@@ -99,6 +100,7 @@ impl Terrain {
             drain: (0..n).collect(),
             slope: vec![0; n],
             tree_limit: vec![0; n],
+            rooted_due: Vec::new(),
             rain: vec![0; n],
             runoff: vec![0; n],
             incoming: vec![0; n],
@@ -163,17 +165,41 @@ impl Terrain {
         }
     }
 
+    pub(crate) fn life_step(&mut self, s: &mut EcologySave, tick: u64) {
+        if let Some(mut life) = s.rooted.take() {
+            life.step(s, self, tick);
+            s.rooted = Some(life);
+        }
+    }
+
     pub fn advance(&mut self, s: &mut EcologySave, structures: &[u8]) {
         self.flows = Flows::default();
+        if let Some(life) = &mut s.rooted {
+            life.finish_day(self);
+        }
         let (_, rain, heat) = climate(s.day);
         self.water(s, rain, heat);
         self.forest(s, heat, structures);
     }
 
-    fn water(&mut self, s: &mut EcologySave, rain: u32, heat: u32) {
-        let front = draw(s.seed, s.day, usize::MAX);
+    // The same weather front shades plants during the interval and supplies
+    // water at its end. Derive both from saved inputs, including after resume.
+    pub(crate) fn local_rain(s: &EcologySave, i: usize, day: u64, rain: u32) -> u8 {
+        let front = draw(s.seed, day, usize::MAX);
         let center = front as usize % s.cols;
         let strength = 0.6 + ((front >> 16) % 9) as f64 / 10.0;
+        let axis = if front & 256 != 0 {
+            i % s.cols
+        } else {
+            i / s.cols
+        };
+        let distance = axis.abs_diff(center) as f64 / s.cols as f64;
+        let height = s.cells[i][0];
+        // Preserve the order of floating-point operations at half-unit ties.
+        (rain as f64 * (1.2 - distance + height as f64 / 250.0) * strength).round() as u8
+    }
+
+    fn water(&mut self, s: &mut EcologySave, rain: u32, heat: u32) {
         let mut rainfall = 0;
         self.runoff.fill(0);
         self.incoming.fill(0);
@@ -183,16 +209,8 @@ impl Terrain {
         // any incoming water. A pulse can travel just one edge per day.
         for &i in &self.land {
             let [height, moisture, grass, _, surface] = s.cells[i];
-            let axis = if front & 256 != 0 {
-                i % s.cols
-            } else {
-                i / s.cols
-            };
-            let distance = axis.abs_diff(center) as f64 / s.cols as f64;
-            // Preserve the order of floating-point operations at half-unit ties.
-            let local =
-                (rain as f64 * (1.2 - distance + height as f64 / 250.0) * strength).round() as u32;
-            self.rain[i] = local as u8;
+            self.rain[i] = Self::local_rain(s, i, s.day, rain);
+            let local = u32::from(self.rain[i]);
             rainfall += local;
             let protection = if self.disable_retention {
                 0
@@ -250,6 +268,7 @@ impl Terrain {
             self.flows.overflow += u64::from(surface.saturating_sub(100));
             cell[4] = surface.min(100) as u8;
             if s.rooted.is_some() {
+                s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
                 continue;
             }
             let moisture = cell[1];
@@ -260,13 +279,6 @@ impl Terrain {
             self.flows.uptake += u64::from(moisture - s.cells[i][1]);
             // Neither fresh litter from wilting nor incoming litter can decay today.
             s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
-        }
-        if let Some(mut life) = s.rooted.take() {
-            life.advance(s, self, heat);
-            s.rooted = Some(life);
-            for &i in &self.land {
-                s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
-            }
         }
     }
 

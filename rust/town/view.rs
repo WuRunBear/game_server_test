@@ -60,7 +60,7 @@ impl Town {
         let mut result = self.stock.entities(&nearby, s);
         result.extend(self.wildlife.entities(&nearby, s, &eco.fauna));
         for fox in &s.foxes {
-            let (p, moving) = self.fox_position(fox, tick % CYCLE);
+            let (p, moving) = s.fox_position(fox, tick);
             if nearby(p.x, p.y) {
                 result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
                     "x":p.x,"y":p.y,"moving":moving,"energy":fox.energy,"age":fox.age,

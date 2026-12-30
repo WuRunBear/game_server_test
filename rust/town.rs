@@ -9,7 +9,7 @@ mod tests;
 mod travel;
 mod view;
 
-use crate::ecology::{CYCLE, Ecology, EcologySave, safe_ground as safe};
+use crate::ecology::{CYCLE, Ecology, EcologySave, draw, safe_ground as safe};
 use crate::fauna::{Wildlife, deposit, grazing::Consumer};
 use actions::{Action, Human, Intent};
 use serde::{Deserialize, Serialize};
@@ -17,10 +17,8 @@ use std::collections::BTreeMap;
 use stock::Stock;
 use travel::{Motion, place};
 
-const SLOT: u64 = 100; // work / meal cooldown, independent of locomotion
-const MORNING: u64 = 200;
-const DECISION: u64 = 20;
-const NIGHT: u64 = 1100;
+const ORDER_DEADLINE: u64 = 200; // deadline for an optional controller reply, never a work bell
+const MAX_DURATION: u64 = 180;
 const COLS: usize = 32;
 const COMMON: usize = 528;
 const HOMES: [usize; 10] = [460, 462, 464, 466, 468, 588, 590, 592, 594, 596];
@@ -104,6 +102,12 @@ struct Resident {
     plan: Option<Intent>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     order: Option<Intent>,
+    // Local time left until the next observation. A task's real cost is
+    // independently enforced by Human::ready_at for every controller.
+    #[serde(default)]
+    reconsider: u16,
+    #[serde(default)]
+    advised: bool,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -136,7 +140,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9)
+            (1..=3, 8) | (4..=5, 9) | (6, 10)
         ) {
             return Err("invalid town ecology version".into());
         }
@@ -144,6 +148,16 @@ impl TownSave {
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
         let s = &eco.state;
+        if self.version < 6 {
+            for (id, b) in &mut t.visitors {
+                b.start_clock(u64::from(crate::ecology::weather_seed(id)));
+            }
+            for (index, r) in t.residents.iter_mut().enumerate() {
+                r.body.start_clock(index as u64);
+                r.reconsider = 1;
+                r.advised = r.order.is_some() && tick % CYCLE < ORDER_DEADLINE;
+            }
+        }
         if t.stores.yards.len() != HOMES.len()
             || t.stores.granary > PUBLIC_CAP
             || t.stores
@@ -167,14 +181,23 @@ impl TownSave {
                 || r.motion.goal.is_some_and(|goal| {
                     let target = goal.cell(COLS);
                     r.activity != Action::Walk
-                        || !safe(s, target)
+                        || !land(s, target)
+                        // Weather just changed at dawn. The next step will
+                        // cancel any new hazard on an existing journey.
+                        || (self.version < 6 || !tick.is_multiple_of(CYCLE)) && !safe(s, target)
                         || goal != place(target, index % FAMILY)
                         || behavior::distance(r.cell, target) > 2
                         || r.order.is_some()
                 })
                 || !r.body.valid(tick)
                 || r.body.capacity != capacity(index)
-                || r.order.is_some() && tick % CYCLE >= MORNING + delay(index, s.day)
+                || !(1..=MAX_DURATION as u16).contains(&r.reconsider)
+                || self.version < 6
+                    && r.order.is_some()
+                    && tick % CYCLE >= ORDER_DEADLINE + (index as u64 * 7 + s.day * 3) % 20
+                || r.advised && tick % CYCLE >= ORDER_DEADLINE
+                || r.order.is_some() && tick % CYCLE >= ORDER_DEADLINE + MAX_DURATION
+                || r.order.is_some() && tick % CYCLE < ORDER_DEADLINE && !r.advised
                 || r.order
                     .is_some_and(|p| !p.valid(s, r.cell, home(index), true))
                 || r.plan.is_some_and(|p| {
@@ -187,7 +210,7 @@ impl TownSave {
         t.stock.restore_motion(self.version, s, tick % CYCLE)?;
         t.stock.validate(&HOMES, s)?;
         t.wildlife.restore(self.version, s, tick % CYCLE)?;
-        t.restore_foxes(self.version, tick % CYCLE, &eco)?;
+        t.restore_foxes(self.version, tick % CYCLE, &mut eco)?;
         Ok((eco, t))
     }
 }
@@ -198,15 +221,10 @@ fn capacity(index: usize) -> u16 {
     [8, 8, 12, 8, 4][index % FAMILY]
 }
 
-// Rotate the first opportunity daily without making all households wake
-// or reach a contested resource on the same tick.
-fn delay(index: usize, day: u64) -> u64 {
-    (index as u64 * 7 + day * 3) % DECISION
-}
-
 impl Town {
     pub(crate) fn new(s: &mut EcologySave) -> Self {
         // Initial provisions come from the settlement sites, once, on founding.
+        let seed = s.seed;
         let mut harvest = |i: usize| u16::from(s.harvest(i, 20));
         let yards = HOMES
             .into_iter()
@@ -217,13 +235,19 @@ impl Town {
             })
             .collect();
         let residents = (0..PEOPLE)
-            .map(|i| Resident {
-                cell: home(i),
-                motion: Motion::at(place(home(i), i % FAMILY)),
-                body: Human::new(capacity(i), 2),
-                activity: Action::Sleep,
-                plan: None,
-                order: None,
+            .map(|i| {
+                let mut body = Human::new(capacity(i), 2);
+                body.start_clock(i as u64);
+                Resident {
+                    cell: home(i),
+                    motion: Motion::at(place(home(i), i % FAMILY)),
+                    body,
+                    activity: Action::Sleep,
+                    plan: None,
+                    order: None,
+                    reconsider: 1 + (draw(seed, 0, i) % 90) as u16,
+                    advised: false,
+                }
             })
             .collect();
         Self {
@@ -240,7 +264,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 5,
+            version: 6,
             ecology,
             settlement: self.clone(),
         }
@@ -253,76 +277,37 @@ impl Town {
         Some(n - 1)
     }
     pub(crate) fn join(&mut self, id: &str) {
-        self.visitors.insert(id.to_owned(), Human::new(8, 2));
+        let mut visitor = Human::new(8, 2);
+        visitor.start_clock(u64::from(crate::ecology::weather_seed(id)));
+        self.visitors.insert(id.to_owned(), visitor);
     }
 
     pub(crate) fn advance(&mut self, from: u64, to: u64, eco: &mut Ecology) {
-        let mut tick = from;
-        while tick < to {
-            // No new trips start between dawn and the morning decisions.
-            // The same loop is used for single steps and offline catch-up.
-            let phase = tick % CYCLE;
-            if phase < MORNING {
-                tick = (tick + MORNING - phase).min(to);
-                if tick % CYCLE != MORNING {
-                    break;
-                }
-            } else {
-                tick += 1;
-            }
+        for tick in from + 1..=to {
             self.step(tick, eco);
         }
     }
 
     fn step(&mut self, tick: u64, eco: &mut Ecology) {
-        let phase = tick % CYCLE;
-        if phase == 0 {
-            let moved = self
-                .fox_routes
-                .take()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|r| r.id)
-                .collect::<Vec<_>>();
-            eco.town_dawn(&moved, &mut self.wildlife);
-            self.stores.spoil(&mut eco.state);
-        }
-        if matches!(phase, 0 | 700) {
-            for b in self
-                .visitors
-                .values_mut()
-                .chain(self.residents.iter_mut().map(|r| &mut r.body))
-            {
-                b.hunger = (b.hunger + 2).min(12);
-            }
-        }
-        if phase == 0 {
-            return;
-        }
-        self.advance_foxes(phase, eco);
+        let phase = (tick - 1) % CYCLE + 1;
+        eco.terrain.life_step(&mut eco.state, tick);
+        eco.hunters(tick, &mut self.wildlife);
         let mut arrivals = self
             .wildlife
             .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna);
-        self.stock.approach(phase, &eco.state, &mut arrivals);
+        self.stock
+            .approach(&mut eco.state, &mut self.stores.yards, &mut arrivals);
         arrivals.resolve(&mut eco.state, phase, |s, who, meal| match who {
             Consumer::Wild(_) => self.wildlife.consume(s, who, meal),
             Consumer::Domestic(k) => self.stock.consume(k, s, meal),
         });
-        for r in &mut self.residents {
-            if r.motion.goal.is_some() {
-                r.walk(&eco.state);
-            }
+        for b in self.visitors.values_mut() {
+            b.metabolize(1);
         }
-        if (MORNING..NIGHT).contains(&phase) {
-            let first = (eco.state.day as usize + (phase / DECISION) as usize) % PEOPLE;
-            for offset in 0..PEOPLE {
-                let i = (first + offset) % PEOPLE;
-                if phase % DECISION == delay(i, eco.state.day) {
-                    self.turn(i, tick, &mut eco.state);
-                }
-            }
+        self.advance_residents(tick, &mut eco.state);
+        if phase == CYCLE {
+            eco.town_dawn(&mut self.wildlife);
+            self.stores.spoil(&mut eco.state);
         }
-        self.stock
-            .evening(phase, &mut eco.state, &mut self.stores.yards);
     }
 }

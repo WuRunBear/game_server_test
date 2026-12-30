@@ -1,14 +1,18 @@
 //! Stationary organisms own their tissue. A patch is a spatial bucket and
 //! a source of shared light, water, minerals and detritus, never a spawner.
-use crate::ecology::{EcologySave, MAX_SAFE, draw};
+use crate::ecology::{CYCLE, EcologySave, MAX_SAFE, draw};
 use crate::motion::Point;
-use crate::terrain::{CAPACITY, Terrain};
+use crate::terrain::{CAPACITY, Terrain, climate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
 #[cfg(test)]
 mod tests;
+
+// All intervals fit inside this wheel, so a slot can be reused as soon as
+// its tick passes. The wheel is derived state, owned by the live terrain.
+const WHEEL: u64 = 2 * CYCLE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,7 +56,11 @@ enum Activity {
 struct Life {
     id: u64,
     kind: Kind,
-    age: u64,
+    // v9 stored age in island days. Convert it once when opening that version.
+    #[serde(alias = "age")]
+    born: u64,
+    #[serde(default)]
+    next: u64,
     biomass: u8,
     energy: u8,
     activity: Activity,
@@ -63,6 +71,11 @@ struct Life {
 pub(crate) struct Rooted {
     next_id: u64,
     patches: Vec<Vec<Life>>,
+    // Preserve the running water and mineral totals through a mid-day save.
+    #[serde(default)]
+    uptake: u64,
+    #[serde(default)]
+    mineralized: u64,
 }
 
 impl Kind {
@@ -130,6 +143,19 @@ impl Kind {
 }
 
 impl Life {
+    fn rest_interval(&self, s: &EcologySave, i: usize, tick: u64) -> u64 {
+        // An active body processes another meal or builds more tissue sooner.
+        // Drought and dormancy slow the next exchange. Draw once per event.
+        let recovery = match self.activity {
+            Activity::Growing | Activity::Feeding => 4 * CYCLE / 5,
+            Activity::Dormant => 6 * CYCLE / 5,
+            _ => CYCLE,
+        };
+        let water = s.cells[i][1];
+        let dry = u64::from(30_u8.saturating_sub(water)) * 5;
+        recovery + dry + u64::from(draw(s.seed, tick, self.id as usize)) % (CYCLE / 5)
+    }
+
     fn lose(&mut self, s: &mut EcologySave, i: usize, amount: u8) {
         let n = amount.min(self.biomass);
         self.biomass -= n;
@@ -147,6 +173,7 @@ impl Life {
         i: usize,
         light: u8,
         ability: Photosynthesis,
+        tick: u64,
     ) {
         let [_, water, _, _, surface] = s.cells[i];
         let limit = self.kind.limit(s, t, i);
@@ -184,7 +211,10 @@ impl Life {
             self.activity = Activity::Resting;
         }
         // A full crown still sheds leaves. Turnover is staggered by identity.
-        if self.biomass > 1 && (self.age + self.id).is_multiple_of(ability.turnover) {
+        if self.biomass > 1
+            && u64::from(draw(s.seed ^ 0x9864, tick, self.id as usize))
+                .is_multiple_of(ability.turnover)
+        {
             self.lose(s, i, 1);
         }
     }
@@ -277,6 +307,8 @@ impl Rooted {
         let mut life = Self {
             next_id: 1,
             patches: vec![Vec::new(); s.cells.len()],
+            uptake: 0,
+            mineralized: 0,
         };
         for i in 0..s.cells.len() {
             if s.cells[i][0] == 0 {
@@ -288,28 +320,59 @@ impl Rooted {
             ] {
                 let n = stock.div_ceil(portion);
                 for k in 0..n {
-                    life.add(i, kind, stock / n + u8::from(k < stock % n), 20);
+                    life.add(i, kind, stock / n + u8::from(k < stock % n), 20, s.day);
                 }
             }
             let n = (1 + (draw(s.seed, 0, i) % 2) as u8).min(s.nutrients[i]);
             s.nutrients[i] -= n;
             for _ in 0..n {
-                life.add(i, Kind::Fungus, 1, 20)
+                life.add(i, Kind::Fungus, 1, 20, s.day)
             }
         }
         life
     }
 
-    fn add(&mut self, i: usize, kind: Kind, biomass: u8, energy: u8) {
+    fn add(&mut self, i: usize, kind: Kind, biomass: u8, energy: u8, born: u64) {
         self.patches[i].push(Life {
             id: self.next_id,
             kind,
-            age: 0,
+            born,
+            next: 0,
             energy,
             biomass,
             activity: Activity::Resting,
         });
         self.next_id += 1;
+    }
+
+    pub(crate) fn restore_clock(
+        &mut self,
+        version: u8,
+        seed: u32,
+        tick: u64,
+    ) -> Result<(), String> {
+        let size = self.patches.len() as u64;
+        if self.uptake > 100 * size
+            || self.mineralized > 200 * size
+            || (version < 10 || tick.is_multiple_of(CYCLE))
+                && (self.uptake != 0 || self.mineralized != 0)
+        {
+            return Err("invalid running plant flows".into());
+        }
+        for a in self.patches.iter_mut().flatten() {
+            if version < 10 {
+                if version == 9 {
+                    a.born = (tick / CYCLE)
+                        .checked_sub(a.born)
+                        .ok_or("invalid legacy plant age")?;
+                }
+                // No missed exchanges are charged when importing a living patch.
+                a.next = tick + 1 + u64::from(draw(seed ^ 0x419d, tick, a.id as usize)) % CYCLE;
+            } else if a.next <= tick || a.next >= tick + WHEEL {
+                return Err("invalid plant clock".into());
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn validate(&self, s: &EcologySave) -> Result<(), String> {
@@ -326,7 +389,7 @@ impl Rooted {
                 if a.id == 0
                     || a.id >= self.next_id
                     || !ids.insert(a.id)
-                    || a.age > s.day
+                    || a.born > s.day
                     || s.cells[i][0] == 0
                     || !(1..=a.kind.capacity()).contains(&a.biomass)
                     || counts[k] > a.kind.space()
@@ -369,92 +432,121 @@ impl Rooted {
         burned
     }
 
-    pub(crate) fn advance(&mut self, s: &mut EcologySave, t: &mut Terrain, heat: u32) {
-        // Process yesterday's detritus before adding any fresh losses.
-        // Delay dispersal so an offspring cannot act or reproduce today.
-        let mut seeds = Vec::new();
-        for &i in &t.land {
+    pub(crate) fn finish_day(&mut self, t: &mut Terrain) {
+        t.flows.uptake = std::mem::take(&mut self.uptake);
+        t.flows.mineralized = std::mem::take(&mut self.mineralized);
+    }
+
+    fn schedule(&mut self, s: &EcologySave, t: &mut Terrain, i: usize, k: usize, tick: u64) {
+        let a = &mut self.patches[i][k];
+        a.next = tick + a.rest_interval(s, i, tick);
+        debug_assert!(a.next > tick && a.next < tick + WHEEL);
+        t.rooted_due[(a.next % WHEEL) as usize].push((i, a.id));
+    }
+
+    pub(crate) fn step(&mut self, s: &mut EcologySave, t: &mut Terrain, tick: u64) {
+        if t.rooted_due.is_empty() {
+            t.rooted_due.resize_with(WHEEL as usize, Vec::new);
+            for (i, patch) in self.patches.iter().enumerate() {
+                for a in patch {
+                    t.rooted_due[(a.next % WHEEL) as usize].push((i, a.id));
+                }
+            }
+        }
+        let slot = (tick % WHEEL) as usize;
+        if t.rooted_due[slot].is_empty() {
+            return;
+        }
+        // Rebuilding the index must give the same winners for simultaneous
+        // requests for soil water, a vacant spot or the last bit of litter.
+        let mut due = std::mem::take(&mut t.rooted_due[slot]);
+        due.sort_unstable_by_key(|&(_, id)| (draw(s.seed, tick, id as usize), id));
+        let (_, rain, heat) = climate(s.day + 1);
+        for (i, id) in due.drain(..) {
             let patch = &mut self.patches[i];
-            if patch.is_empty() {
+            // Harvest, grazing and fire invalidate a pending event by ID.
+            let Some(k) = patch.iter().position(|a| a.id == id) else {
                 continue;
-            }
-            let offset = draw(s.seed, s.day, i) as usize % patch.len();
-            let mut dead = 0;
-            for a in patch
-                .iter_mut()
-                .filter(|a| matches!(a.kind.nutrition(), Nutrition::Detritus))
-            {
-                a.age += 1;
-                t.flows.mineralized += u64::from(a.decompose(s, i, heat, !t.disable_decomposition));
-                if a.energy == 0 {
-                    dead += u32::from(a.biomass);
-                    a.biomass = 0;
-                }
-            }
-            s.litter[i] = s.litter[i].saturating_add(dead);
-            let light = (heat as u8 + 1).saturating_sub(t.rain[i] / 10);
-            let start = s.cells[i][1];
-            for j in 0..patch.len() {
-                let k = (offset + j) % patch.len();
-                let a = &mut patch[k];
-                if let Nutrition::Light(ability) = a.kind.nutrition() {
-                    a.age += 1;
-                    a.photosynthesize(s, t, i, light, ability);
-                }
-                let (threshold, period) = match a.kind {
-                    Kind::Grass => (9, 3),
-                    Kind::Tree => (23, 13),
-                    Kind::Fungus => (3, 4),
-                };
-                let roll = draw(s.seed, s.day, a.id as usize);
-                if a.biomass >= threshold && a.energy >= 12 && roll.is_multiple_of(period) {
-                    let near = &t.neighbours[i];
-                    let dest = near
-                        .get((roll >> 10) as usize % (near.len() + 1))
-                        .copied()
-                        .unwrap_or(i);
-                    seeds.push((i, k, dest));
-                }
-            }
-            t.flows.uptake += u64::from(start - s.cells[i][1]);
-        }
-        for (i, k, j) in seeds {
-            let kind = self.patches[i][k].kind;
-            let [_, moisture, grass, _, water] = s.cells[j];
-            if self.next_id >= MAX_SAFE
-                || water > 20
-                || s.burn_age[j] == 1
-                || self.patches[j]
-                    .iter()
-                    .filter(|a| a.kind == kind && a.biomass > 0)
-                    .count()
-                    >= kind.space()
-            {
-                continue;
-            }
-            let viable = match kind {
-                Kind::Fungus => moisture >= 10 && s.litter[j] > 0,
-                Kind::Grass => {
-                    moisture >= 20
-                        && grass < kind.limit(s, t, j)
-                        && grass + s.nutrients[j] < CAPACITY
-                }
-                Kind::Tree => moisture >= 32 && s.canopy[j] < kind.limit(s, t, j),
             };
-            if !viable {
+            let a = &mut patch[k];
+            debug_assert_eq!(a.next, tick);
+            match a.kind.nutrition() {
+                Nutrition::Detritus => {
+                    self.mineralized +=
+                        u64::from(a.decompose(s, i, heat, !t.disable_decomposition));
+                    if a.energy == 0 {
+                        a.lose(s, i, a.biomass);
+                    }
+                }
+                Nutrition::Light(ability) => {
+                    let cloud = Terrain::local_rain(s, i, s.day + 1, rain) / 10;
+                    let light = (heat as u8 + 1).saturating_sub(cloud);
+                    let water = s.cells[i][1];
+                    a.photosynthesize(s, t, i, light, ability, tick);
+                    self.uptake += u64::from(water - s.cells[i][1]);
+                }
+            }
+            if a.biomass == 0 {
+                patch.remove(k);
                 continue;
             }
-            let parent = &mut self.patches[i][k];
-            parent.biomass -= 1;
-            parent.energy -= 12;
-            parent.activity = Activity::Spreading;
-            kind.adjust(s, i, -1);
-            kind.adjust(s, j, 1);
-            self.add(j, kind, 1, 8);
+            let (threshold, period) = match a.kind {
+                Kind::Grass => (9, 3),
+                Kind::Tree => (23, 13),
+                Kind::Fungus => (3, 4),
+            };
+            let roll = draw(s.seed ^ 0x97db, tick, a.id as usize);
+            if a.biomass >= threshold && a.energy >= 12 && roll.is_multiple_of(period) {
+                let near = &t.neighbours[i];
+                let j = near
+                    .get((roll >> 10) as usize % (near.len() + 1))
+                    .copied()
+                    .unwrap_or(i);
+                self.spread(s, t, i, k, j, tick);
+            }
+            self.schedule(s, t, i, k, tick);
         }
-        for patch in &mut self.patches {
-            patch.retain(|a| a.biomass > 0)
+        debug_assert!(t.rooted_due[slot].is_empty());
+        t.rooted_due[slot] = due;
+    }
+
+    fn spread(
+        &mut self,
+        s: &mut EcologySave,
+        t: &mut Terrain,
+        i: usize,
+        k: usize,
+        j: usize,
+        tick: u64,
+    ) {
+        let kind = self.patches[i][k].kind;
+        let [_, moisture, grass, _, water] = s.cells[j];
+        if self.next_id >= MAX_SAFE
+            || water > 20
+            || s.burn_age[j] == 1
+            || self.patches[j].iter().filter(|a| a.kind == kind).count() >= kind.space()
+        {
+            return;
         }
+        let viable = match kind {
+            Kind::Fungus => moisture >= 10 && s.litter[j] > 0,
+            Kind::Grass => {
+                moisture >= 20 && grass < kind.limit(s, t, j) && grass + s.nutrients[j] < CAPACITY
+            }
+            Kind::Tree => moisture >= 32 && s.canopy[j] < kind.limit(s, t, j),
+        };
+        if !viable {
+            return;
+        }
+        let parent = &mut self.patches[i][k];
+        parent.biomass -= 1;
+        parent.energy -= 12;
+        parent.activity = Activity::Spreading;
+        kind.adjust(s, i, -1);
+        kind.adjust(s, j, 1);
+        let child = self.patches[j].len();
+        self.add(j, kind, 1, 8, tick / CYCLE);
+        self.schedule(s, t, j, child, tick);
     }
 
     pub(crate) fn entities(
@@ -469,7 +561,7 @@ impl Rooted {
                 let Point { x, y } = Self::position(s, i, a.id);
                 nearby(x, y).then(|| {
                     json!({"id":format!("life-{}",a.id),"kind":a.kind,"x":x as usize,"y":y as usize,
-                "age":a.age,"biomass":a.biomass,"energy":a.energy,"activity":a.activity})
+                "age":s.day - a.born,"biomass":a.biomass,"energy":a.energy,"activity":a.activity})
                 })
             })
             .collect()

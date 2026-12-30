@@ -4,7 +4,6 @@
 use super::actions::{Access, Action::*, LOCAL};
 use super::*;
 use crate::affect::{Affect, Stimulus};
-use crate::ecology::draw;
 use crate::motion::HUMAN_STEP;
 use serde_json::{Value, json};
 
@@ -196,7 +195,6 @@ impl Decision<'_> {
             }
             if !b.rations
                 && yard.food >= 40 - u16::from(self.affect.social) / 5
-                && self.tick % CYCLE < 700
                 && distance(self.r.cell, COMMON) <= 2
                 && self.stores.granary < PUBLIC_CAP
                 && safe(self.s, COMMON)
@@ -215,8 +213,17 @@ impl Decision<'_> {
         }
         Some(Intent::new(Store, h))
     }
-    fn evening(&self) -> Option<Intent> {
-        if self.tick % CYCLE < 900 {
+    fn sleep(&self) -> Option<Intent> {
+        // Low light raises the value of shelter. A rested resident can still
+        // work through the night, an exhausted one can go to bed at noon.
+        let daylight = self.tick % CYCLE;
+        let dark = !(100..900).contains(&daylight);
+        let threshold = if dark {
+            6 + self.affect.shelter / 32
+        } else {
+            3
+        };
+        if self.r.body.stamina >= threshold {
             return None;
         }
         self.go_home().or_else(|| self.local(Sleep))
@@ -285,7 +292,7 @@ impl Decision<'_> {
             .or_else(|| self.meal())
             .or(self.r.plan)
             .or_else(|| self.delivery())
-            .or_else(|| self.evening())
+            .or_else(|| self.sleep())
             .or_else(|| self.work())
     }
 }
@@ -354,7 +361,7 @@ impl Town {
         event_only: bool,
     ) -> Option<Value> {
         let r = &self.residents[index];
-        if tick % CYCLE >= MORNING || r.order.is_some() {
+        if tick % CYCLE >= ORDER_DEADLINE || r.advised || r.order.is_some() {
             return None;
         }
         let d = self.decision(s, tick, index);
@@ -394,7 +401,11 @@ impl Town {
         day: u64,
         answer: &Value,
     ) -> bool {
-        if day != s.day || tick % CYCLE >= MORNING || self.residents[index].order.is_some() {
+        if day != s.day
+            || tick % CYCLE >= ORDER_DEADLINE
+            || self.residents[index].advised
+            || self.residents[index].order.is_some()
+        {
             return false;
         }
         let Some(order) = self
@@ -405,10 +416,60 @@ impl Town {
         else {
             return false;
         };
-        self.residents[index].order = Some(order);
+        let r = &mut self.residents[index];
+        // An external choice replaces the ongoing plan from here. Travel
+        // already paid and work cooldowns are never reversed or skipped.
+        if r.motion.goal.take().is_some() {
+            r.activity = Idle;
+            r.plan = None;
+        }
+        r.order = Some(order);
+        r.advised = true;
         true
     }
-    pub(super) fn turn(&mut self, index: usize, tick: u64, s: &mut EcologySave) {
+
+    pub(super) fn advance_residents(&mut self, tick: u64, s: &mut EcologySave) {
+        // Move first. At a common destination all contenders see each
+        // other's actual positions, regardless of who gets to act first.
+        for r in &mut self.residents {
+            if tick % CYCLE == ORDER_DEADLINE {
+                r.advised = false;
+            }
+            let hunger = r.body.hunger;
+            r.body.metabolize(1);
+            if r.motion.goal.is_some() {
+                r.walk(s);
+                // Reconsider remaining work on the tick after arrival.
+                r.reconsider = if r.motion.goal.is_some() { 1 } else { 2 };
+            } else if (r.body.hunger != hunger && r.body.ready_at <= tick)
+                || !safe(s, r.cell) && r.activity != Blocked
+            {
+                r.reconsider = 0;
+            }
+        }
+        let first = draw(s.seed, tick, 0) as usize % PEOPLE;
+        for offset in 0..PEOPLE {
+            let i = (first + offset) % PEOPLE;
+            let r = &mut self.residents[i];
+            r.reconsider = r.reconsider.saturating_sub(1);
+            if r.reconsider > 0 {
+                continue;
+            }
+            self.decide(i, tick, s);
+            let r = &mut self.residents[i];
+            r.reconsider = if r.motion.goal.is_some() {
+                1
+            } else if r.body.ready_at > tick {
+                (r.body.ready_at - tick) as u16
+            } else {
+                // No feasible action or an interrupted plan. Hunger shortens
+                // the search delay and a hazard wakes resting residents.
+                let pause = if r.activity == Blocked { 8 } else { 48 };
+                pause + (draw(s.seed, tick, i) % 17) as u16 - u16::from(r.body.hunger.min(7))
+            };
+        }
+    }
+    pub(super) fn decide(&mut self, index: usize, tick: u64, s: &mut EcologySave) {
         let r = &mut self.residents[index];
         if r.motion.goal.is_some() {
             // Notice a patch picked clean within sight before reaching it.
@@ -417,8 +478,8 @@ impl Town {
                 action: Forage,
                 target,
             }) = r.plan
-                && visible(s, r.cell).contains(&target)
                 && s.cells[target][2] < crate::food::SERVING.units
+                && visible(s, r.cell).contains(&target)
             {
                 r.plan = None;
                 r.motion.goal = None;

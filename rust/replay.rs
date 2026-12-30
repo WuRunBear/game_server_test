@@ -296,7 +296,24 @@ mod tests {
                 .0,
         )
         .unwrap();
-        assert_eq!(rows[0][0], rows[1][0]);
+        // The same starting island now diverges within the first day.
+        // Fungi can process litter left by an earlier event that day.
+        let [normal, blocked] = [rows[0][0], rows[1][0]];
+        assert_eq!(normal[0], 1);
+        assert_eq!(normal[9], 367);
+        assert_eq!(blocked[9], 0);
+        let fungal_tissue = |trial: &str| {
+            let row = csv
+                .lines()
+                .find(|line| line.starts_with(&format!("wilds,{trial},1,")))
+                .unwrap();
+            row.rsplit(',').nth(1).unwrap().parse::<u64>().unwrap()
+        };
+        assert_eq!(
+            normal[2] + normal[3] + fungal_tissue("Normal"),
+            blocked[2] + blocked[3] + fungal_tissue("NoDecomposition")
+        );
+        assert_eq!(normal[3], blocked[3] + normal[9]);
         assert_eq!(rows[2][0][8], 0);
         assert!(rows[0][1][9] > 0);
         assert_eq!(rows[1][1][9], 0);

@@ -97,7 +97,10 @@ impl Study {
             return Err("founder comparisons require day zero".into());
         }
         if variation == Variation::NoFoxes {
-            s.foxes.clear()
+            s.foxes.clear();
+            if let Some(c) = &mut s.hunter_clock {
+                *c = Default::default();
+            }
         }
         let mut eco = Ecology::open(s.seed, s.cols, s.day, Some(s))?;
         if !baseline {
@@ -110,8 +113,9 @@ impl Study {
         if variation == Variation::NoRabbits {
             // Remove the founders after assigning IDs to the other animals.
             let s = &mut eco.state;
-            if let Some(w) = &mut s.wildlife {
-                w.exclude_rabbits()
+            if let Some(mut w) = s.wildlife.take() {
+                w.exclude_rabbits(s);
+                s.wildlife = Some(w);
             }
             s.cells.iter_mut().for_each(|c| c[3] = 0);
             s.rabbit_nutrients.fill(0);
@@ -159,7 +163,7 @@ impl Study {
         if self.eco.state.day >= MAX_SAFE / CYCLE {
             return Err("world clock exhausted".into());
         }
-        self.eco.travel(0, CYCLE);
+        self.eco.travel(0, CYCLE, None);
         self.eco.dawn(&[], Default::default());
         Ok(())
     }
@@ -313,9 +317,8 @@ mod tests {
             assert_eq!(normal.flows().rain, blocked.flows().rain);
             assert_eq!(blocked.flows().mineralized, 0);
             if day == 1 {
-                assert!(normal.snapshot() == blocked.snapshot())
-            }
-            if day == 2 {
+                // Grazers deposit tissue throughout the day. A fungus
+                // waking later can already process it before the first dawn.
                 assert!(normal.flows().mineralized > 0 && a.litter < b.litter)
             }
             if day == 40 {
@@ -343,7 +346,7 @@ mod tests {
             }
             // The same tissue moves out of live grass and into public food.
             // No new inflow is available to pay for any extra digestion.
-            trial.eco.travel(0, CYCLE);
+            trial.eco.travel(0, CYCLE, Some(&mut food));
             trial.eco.dawn(&[], food);
             totals = trial.check_balance(totals).unwrap();
         }

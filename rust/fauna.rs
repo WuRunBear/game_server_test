@@ -13,8 +13,9 @@ use bevy_ecs::prelude::Component;
 use herds::HerdDynamics;
 pub(crate) use herds::forage;
 pub(crate) use herds::individuals::Wildlife;
+pub(crate) use hunters::HunterClock;
+use hunters::Pack;
 pub(crate) use hunters::fox_affect;
-use hunters::{Pack, Travel};
 
 fn exposure(s: &EcologySave, i: usize) -> u8 {
     if s.burn_age[i] == 1 {
@@ -130,6 +131,7 @@ impl Fauna {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn plan_foxes(&mut self, s: &EcologySave, t: &Terrain) -> Vec<(u64, usize, usize)> {
         self.pack.routes(s, t)
     }
@@ -138,24 +140,11 @@ impl Fauna {
         self.pack.relocate(from, to);
     }
 
-    pub(crate) fn advance_individuals(
-        &mut self,
-        s: &mut EcologySave,
-        t: &Terrain,
-        moved: Option<&[u64]>,
-        wildlife: &mut Wildlife,
-    ) {
-        wildlife.settle(s, t);
-        wildlife.hunt(s, t, moved, &mut self.pack);
-        s.events.deaths += s.events.kills;
-        s.events.vole_deaths += s.events.vole_kills;
-    }
-
     pub(crate) fn advance(&mut self, s: &mut EcologySave, t: &Terrain, meals: herds::Meals) {
         self.historical
             .get_or_insert_with(|| HerdDynamics::new(s.cells.len()))
             .advance(s, t, &self.pack, meals);
-        self.pack.advance(s, t, Travel::Historical, &mut ());
+        self.pack.advance(s, t, None, false, &mut ());
         s.events.deaths += s.events.kills;
         s.events.vole_deaths += s.events.vole_kills;
     }

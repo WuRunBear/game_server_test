@@ -815,7 +815,7 @@ function subjectInfo(e) {
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',e.cellId,activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
   const description = [kind,e.cellId,activity(e),e.home && '家 '+e.home,
-    e.ration!=null && '已吃 '+e.eaten+'/'+e.ration+' 口',
+    e.ration!=null && '胃中 '+e.eaten+'/'+e.ration+' 口',
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
   return description.filter(Boolean).join(' · ');
 }
@@ -1041,7 +1041,7 @@ function inspect(cell) {
     const detail = person ? [a.id] : [
       a.female!=null && (a.female?'雌':'雄'), '日龄 '+a.age, '能量 '+a.energy, a.nutrients!=null && '养分 '+a.nutrients
     ];
-    if (a.ration!=null) detail.push('已吃 '+a.eaten+'/'+a.ration+' 口');
+    if (a.ration!=null) detail.push('胃中 '+a.eaten+'/'+a.ration+' 口');
     if (a.brood === 'expecting') detail.push(a.species === 'chicken' ? '孵化中' : '怀孕');
     if (a.brood === 'nursing') detail.push(a.species === 'chicken' ? '育雏' : '哺乳');
     if (a.produced) detail.push(a.species === 'chicken' ? '已产蛋' : '已产奶');
