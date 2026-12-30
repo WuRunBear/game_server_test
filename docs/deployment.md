@@ -523,6 +523,13 @@ uncommented:
 
 ## Data persistence and backups
 
+**Single writer per world:** startup acquires `<WORLD_DATA_DIR>/<worldId>.lock`
+and rejects a second live server configured with the same `WORLD_DATA_DIR`
+and `WORLD_ID` (file or SQLite backend, including duplicate world ids across
+sharded workers). Stop the old process/container before starting a
+replacement; remove a leftover `.lock` file manually only after confirming no
+writer is running.
+
 Everything the server persists is under `/data` (named volume `world-data` in
 Compose, or a host bind mount):
 

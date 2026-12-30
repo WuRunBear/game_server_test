@@ -17,20 +17,22 @@ tick. Moving, cancelling, danger or invalid targets interrupt them without
 partial rewards. Simultaneous completions resolve in a stable deterministic
 order. Players and server-driven actors use the same executor.
 
-- [ ] A1. `TownWork` component (working task, `lastAction`, counters) persisted
+- [x] A1. `TownWork` component (working task, `lastAction`, counters) persisted
       and replicated, with time-scale-aware durations and interruption codes.
-- [ ] A2. Shared begin/progress/execute helpers in `games/town/work.ts` and new
+- [x] A2. Shared begin/progress/execute helpers in `games/town/work.ts` and new
       visitor physical actions `forage` / `fish` (later tied to local ecology)
       through a `work` command (`start` / `cancel`); no resource is locked at
       start, completion re-checks range, target stock, inventory capacity and
       safety; completion yields goods and consumes local resources.
-- [ ] A3. Movement / danger / indoor / cancelled / offline interruptions; stable
+- [x] A3. Movement / danger / indoor / cancelled / offline interruptions; stable
       ordering for same-tick contention; persist/resume mid-action; no double
       reward after restore or offline advance.
-- [ ] A4. Town dashboard shows active work progress + cancel + last result;
-      events/log entries use Chinese labels; AI/lab/trace docs updated.
-- [ ] A5. Tests: no reservation, contention, interruption, deterministic order,
-      persistence/restart, time-scale parity, offline cancel; headless smoke.
+- [x] A4. Town dashboard shows active work progress + cancel + last result;
+      events/log entries use Chinese labels; AI/lab/trace docs updated
+      (`docs/town-work.md`; headless smoke pending demo restart).
+- [x] A5. Tests: no reservation, contention, interruption, deterministic order,
+      persistence/restart, time-scale parity (durations via `townTicks`),
+      offline cancel; headless smoke pending demo restart.
 
 ## B. Local ecology and environment
 
@@ -83,10 +85,11 @@ rather than scanning every entity every tick.
 
 ## D. External resident controller and single-writer lock
 
-- [ ] D1. Single-writer world-directory lock for the file store/entrypoint:
-      exclusive lock file with pid/host/timestamp, stale-lock recovery for dead
-      local pids, clear failure for live concurrent writers, release on graceful
-      shutdown, tests (including cross-process) and docs.
+- [x] D1. Single-writer world-directory lock for the file store/entrypoint:
+      exclusive lock file with pid/host/token/timestamp, stale-lock recovery for
+      dead local pids, clear failure for live concurrent writers, release on
+      graceful shutdown, cross-process + entrypoint tests and docs
+      (`src/persistence/world-lock.ts`, `tests/world-lock.test.ts`, `src/main.ts`).
 - [ ] D2. External per-resident controller channel: authenticated controller
       sessions separate from visitors/observers, one controller per resident,
       lease/claim/release handoff, offer/decide (or intent submission) with

@@ -386,6 +386,42 @@ Stored snapshots are wrapped in a versioned JSON container envelope
 - `WorldHost` owns the real-time fixed ticker, optional auto-save every
   `saveIntervalTicks` ticks, `saveNow()`, and `stop()`.
 
+### Single-writer world lock
+
+- **Entrypoint scope.** `src/main.ts` acquires one lock per hosted world
+  (`<WORLD_DATA_DIR>/<worldId>.lock`) before opening stores or creating hosts,
+  for both single-world and `WORLDS` multi-world mode and for both the file and
+  SQLite backends. Programmatic `FileWorldStore`/`SqliteWorldStore`/
+  `WorldHost` construction does not lock by default. If any acquisition fails,
+  locks already acquired by that startup are released, the failure is logged
+  (holder pid/hostname, no secrets), and startup fails fast. Graceful
+  `SIGINT`/`SIGTERM` shutdown closes stores and releases all locks.
+- **Lock file and conflict rules.** `acquireWorldLock(dir, worldId, options?)`
+  / `acquireWorldLocks` in `src/persistence/world-lock.ts` (exported from
+  `src/persistence/index.ts`) atomically creates the lock with an exclusive
+  `wx` open, writes `{pid, hostname, acquiredAt, worldId, token}`, and fsyncs
+  it. World ids are validated against the same safe pattern used by stores
+  (no path traversal). An existing lock held by a same-host live pid (or by a
+  different host, where liveness cannot be verified) fails with a clear error
+  naming the holder pid and hostname. A same-host dead pid (`ESRCH`; `EPERM`
+  counts as alive) is stale: the lock is re-read and checked by content +
+  inode/mtime before removal, then acquisition is retried once. Malformed or
+  empty lock files are refused while recent and become recoverable only after
+  the stale timeout (default 5 minutes, configurable on the helper). `release()`
+  is idempotent and unlinks only when the file still carries the handle's
+  random token, so an old or stale-recovered holder cannot delete a newer
+  lock.
+- **Limitation.** This is a cooperative local-filesystem guard with a
+  same-host PID liveness check, not a distributed lock. It does not protect
+  network filesystems (NFS), multiple hosts sharing a volume (a foreign-host
+  lock always fails and must be cleared manually once no writer runs),
+  containers with different hostnames/PID namespaces sharing a volume, or
+  PID-reuse/clock-skew edge cases. SQLite's own file locking does not make two
+  writers safe for the same world id, so the entrypoint applies the same
+  per-world lock to SQLite as to file stores (keyed by `WORLD_DATA_DIR` +
+  `worldId`; a custom `WORLD_DB_PATH` outside that directory is not separately
+  keyed).
+
 ### Background, coalesced saves and status
 
 - **Single-flight saves**: at most one snapshot write (auto or explicit) is in

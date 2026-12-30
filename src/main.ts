@@ -116,6 +116,7 @@ import type { TownAIConfig } from "../games/town/index.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import type { WorldStore } from "./persistence/types.js";
+import { acquireWorldLocks, type WorldLock } from "./persistence/world-lock.js";
 import { AccountService, createAccountAuthenticator } from "./server/accounts.js";
 import { createTokenAuthenticator, type Authenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
@@ -413,6 +414,45 @@ async function openStore(
   };
 }
 
+async function acquireStartupWorldLocks(
+  dataDir: string,
+  worldIds: readonly string[],
+  log: Logger,
+): Promise<WorldLock[]> {
+  try {
+    const locks = await acquireWorldLocks(dataDir, worldIds);
+    log.info("world locks acquired", {
+      dataDir,
+      worlds: locks.map((lock) => ({ worldId: lock.worldId, lockPath: lock.path })),
+    });
+    return locks;
+  } catch (error) {
+    log.error("world lock acquisition failed", {
+      dataDir,
+      worlds: [...worldIds],
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error;
+  }
+}
+
+async function releaseStartupWorldLocks(locks: WorldLock[], log: Logger): Promise<unknown> {
+  let firstError: unknown = null;
+  for (const lock of locks.splice(0).reverse()) {
+    try {
+      await lock.release();
+    } catch (error) {
+      log.error("failed to release world lock", {
+        worldId: lock.worldId,
+        lockPath: lock.path,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      if (firstError === null) firstError = error;
+    }
+  }
+  return firstError;
+}
+
 async function runSingleWorld(log: Logger): Promise<void> {
   const gameName = process.env.GAME ?? "survival";
   const game = await pickGame(gameName);
@@ -471,118 +511,173 @@ async function runSingleWorld(log: Logger): Promise<void> {
         ? createTokenAuthenticator(authToken)
         : undefined;
 
-  const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
-  const host = await WorldHost.create({
-    server: {
-      game,
-      worldId,
-      tickRate,
-      viewRadius,
-      maxCommandsPerTick,
-      maxMessagesPerTick,
-      ...(authenticate !== undefined ? { authenticate } : {}),
-      ...(transferEnv.ticketTtlTicks !== undefined
-        ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
-        : {}),
-      logger: createLogger("world-server"),
-    },
-    store: storeHandle.store,
-    saveIntervalTicks,
-    offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
-    ...(transferEnv.transferResolver !== undefined
-      ? { transferResolver: transferEnv.transferResolver }
-      : {}),
-    logger: createLogger("world-host"),
-  });
+  const locks = await acquireStartupWorldLocks(dataDir, [worldId], log);
+  let storeHandle: OpenedStore | null = null;
+  let host: WorldHost | null = null;
+  let gateway: WsGateway | null = null;
   let townAi: TownAIServiceLike | undefined;
-  if (townModule !== undefined && townAiConfig !== undefined && townAiConfig.enabled) {
-    townAi = new townModule.TownAIService({
-      config: townAiConfig,
-      world: host.server.world,
-      worldId,
-      logger: createLogger("town-ai"),
-    });
-  } else if (townModule !== undefined && townAiConfig !== undefined) {
-    log.info("town AI disabled; all residents use the behavior tree", {
-      worldId,
-      ...townModule.describeTownAIConfig(townAiConfig),
-    });
-  }
   let traceRecorder: { finish(world: World): void } | undefined;
-  if (tracePath !== undefined) {
-    const survivalModule = await loadSurvivalModule();
-    const recorder = new survivalModule.LiveTraceRecorder({
-      path: tracePath,
-      worldId,
-      gameId: game.id,
-      tickRate: host.server.tickRate,
-      sampleEveryTicks: traceSampleEvery,
-      onError: (context, error) => {
-        log.warn("trace recording failed", {
-          path: tracePath,
-          worldId,
-          context,
-          error: error instanceof Error ? error.message : String(error),
-        });
+
+  try {
+    const createdStore = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
+    storeHandle = createdStore;
+    const createdHost = await WorldHost.create({
+      server: {
+        game,
+        worldId,
+        tickRate,
+        viewRadius,
+        maxCommandsPerTick,
+        maxMessagesPerTick,
+        ...(authenticate !== undefined ? { authenticate } : {}),
+        ...(transferEnv.ticketTtlTicks !== undefined
+          ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
+          : {}),
+        logger: createLogger("world-server"),
       },
+      store: createdStore.store,
+      saveIntervalTicks,
+      offlineProgress: offline.enabled ? { maxOfflineMs: offline.maxMs } : false,
+      ...(transferEnv.transferResolver !== undefined
+        ? { transferResolver: transferEnv.transferResolver }
+        : {}),
+      logger: createLogger("world-host"),
     });
-    if (recorder.start(host.server.world)) {
-      host.setAfterStepHook((server) => {
-        recorder.afterStep(server.world);
+    host = createdHost;
+    if (townModule !== undefined && townAiConfig !== undefined && townAiConfig.enabled) {
+      townAi = new townModule.TownAIService({
+        config: townAiConfig,
+        world: createdHost.server.world,
+        worldId,
+        logger: createLogger("town-ai"),
       });
-      log.info("trace recording started", {
+    } else if (townModule !== undefined && townAiConfig !== undefined) {
+      log.info("town AI disabled; all residents use the behavior tree", {
+        worldId,
+        ...townModule.describeTownAIConfig(townAiConfig),
+      });
+    }
+    if (tracePath !== undefined) {
+      const survivalModule = await loadSurvivalModule();
+      const recorder = new survivalModule.LiveTraceRecorder({
         path: tracePath,
         worldId,
+        gameId: game.id,
+        tickRate: createdHost.server.tickRate,
         sampleEveryTicks: traceSampleEvery,
-        tick: host.tick,
+        onError: (context, error) => {
+          log.warn("trace recording failed", {
+            path: tracePath,
+            worldId,
+            context,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        },
       });
-    } else {
-      log.warn("trace recording disabled", { path: tracePath, worldId });
+      if (recorder.start(createdHost.server.world)) {
+        createdHost.setAfterStepHook((server) => {
+          recorder.afterStep(server.world);
+        });
+        log.info("trace recording started", {
+          path: tracePath,
+          worldId,
+          sampleEveryTicks: traceSampleEvery,
+          tick: createdHost.tick,
+        });
+      } else {
+        log.warn("trace recording disabled", { path: tracePath, worldId });
+      }
+      traceRecorder = recorder;
     }
-    traceRecorder = recorder;
-  }
-  const gateway = new WsGateway({
-    server: host.server,
-    port,
-    host: hostname,
-    maxConnections,
-    heartbeatIntervalMs,
-    maxBufferedBytes,
-    logger: createLogger("ws-gateway"),
-  });
-  const address = await gateway.start();
-  host.start();
-  if (townAi !== undefined && townAiConfig !== undefined) {
-    townAi.start();
-    log.info("town AI service initialized", {
-      worldId,
-      ...(townModule !== undefined ? townModule.describeTownAIConfig(townAiConfig) : {}),
-      assigned: townAi.assignedEntityIds.length,
-      unknownResidents: townAi.unknownResidents.length,
+    const createdGateway = new WsGateway({
+      server: createdHost.server,
+      port,
+      host: hostname,
+      maxConnections,
+      heartbeatIntervalMs,
+      maxBufferedBytes,
+      logger: createLogger("ws-gateway"),
     });
+    gateway = createdGateway;
+    const address = await createdGateway.start();
+    createdHost.start();
+    if (townAi !== undefined && townAiConfig !== undefined) {
+      townAi.start();
+      log.info("town AI service initialized", {
+        worldId,
+        ...(townModule !== undefined ? townModule.describeTownAIConfig(townAiConfig) : {}),
+        assigned: townAi.assignedEntityIds.length,
+        unknownResidents: townAi.unknownResidents.length,
+      });
+    }
+    log.info("persistent world server listening", {
+      host: address.host,
+      port: address.port,
+      worldId,
+      gameId: game.id,
+      storeBackend,
+      snapshotBackups,
+      tickRate,
+      viewRadius,
+      maxBufferedBytes,
+      authEnabled: authenticate !== undefined,
+      accountsEnabled: accounts !== undefined,
+      offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
+      resumedTick: createdHost.tick,
+    });
+  } catch (err) {
+    if (townAi !== undefined) {
+      const service = townAi;
+      townAi = undefined;
+      try {
+        await service.stop();
+      } catch {
+        // best effort
+      }
+    }
+    if (gateway !== null) {
+      try {
+        await gateway.close();
+      } catch {
+        // best effort
+      }
+    }
+    if (host !== null) {
+      try {
+        await host.stop();
+      } catch {
+        // best effort
+      }
+    }
+    if (traceRecorder !== undefined && host !== null) {
+      try {
+        traceRecorder.finish(host.server.world);
+      } catch {
+        // best effort
+      }
+      traceRecorder = undefined;
+    }
+    if (storeHandle !== null) {
+      storeHandle.close();
+      storeHandle = null;
+    }
+    await releaseStartupWorldLocks(locks, log);
+    throw err;
   }
-  log.info("persistent world server listening", {
-    host: address.host,
-    port: address.port,
-    worldId,
-    gameId: game.id,
-    storeBackend,
-    snapshotBackups,
-    tickRate,
-    viewRadius,
-    maxBufferedBytes,
-    authEnabled: authenticate !== undefined,
-    accountsEnabled: accounts !== undefined,
-    offlineCatchUp: offline.enabled ? { maxHours: offline.maxHours } : false,
-    resumedTick: host.tick,
-  });
+  if (storeHandle === null || host === null || gateway === null) {
+    await releaseStartupWorldLocks(locks, log);
+    throw new Error("single-world startup failed unexpectedly");
+  }
+  const activeStore = storeHandle;
+  const activeHost = host;
+  const activeGateway = gateway;
 
   let ops: OpsServer | null = null;
   if (opsPort === -1) {
     log.info("ops server disabled", { reason: "OPS_PORT=-1" });
   } else {
     const candidate = new OpsServer({
-      host,
+      host: activeHost,
       port: opsPort,
       bindHost: opsHost,
       ...(adminToken !== undefined ? { adminToken } : {}),
@@ -608,12 +703,12 @@ async function runSingleWorld(log: Logger): Promise<void> {
         // best effort
       }
       try {
-        await gateway.close();
+        await activeGateway.close();
       } catch {
         // best effort
       }
       try {
-        await host.stop();
+        await activeHost.stop();
       } catch {
         // best effort
       }
@@ -624,7 +719,8 @@ async function runSingleWorld(log: Logger): Promise<void> {
           // best effort
         }
       }
-      storeHandle.close();
+      activeStore.close();
+      await releaseStartupWorldLocks(locks, log);
       throw err;
     }
   }
@@ -650,20 +746,27 @@ async function runSingleWorld(log: Logger): Promise<void> {
       if (failure === null) failure = err;
     }
     try {
-      await gateway.close();
+      await activeGateway.close();
     } catch (err) {
       if (failure === null) failure = err;
     }
     try {
-      await host.stop();
+      await activeHost.stop();
     } catch (err) {
       if (failure === null) failure = err;
     }
     if (traceRecorder !== undefined) {
-      traceRecorder.finish(host.server.world);
+      const recorder = traceRecorder;
       traceRecorder = undefined;
+      try {
+        recorder.finish(activeHost.server.world);
+      } catch (err) {
+        if (failure === null) failure = err;
+      }
     }
-    storeHandle.close();
+    activeStore.close();
+    const lockError = await releaseStartupWorldLocks(locks, log);
+    if (failure === null && lockError !== null) failure = lockError;
     if (failure !== null) {
       log.error("shutdown failed", {
         error: failure instanceof Error ? failure.stack : String(failure),
@@ -671,7 +774,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    log.info("shutdown complete", { worldId, tick: host.tick, saves: host.saves });
+    log.info("shutdown complete", { worldId, tick: activeHost.tick, saves: activeHost.saves });
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
@@ -684,7 +787,7 @@ async function runSingleWorld(log: Logger): Promise<void> {
           : {}),
         env: process.env,
       });
-      const config = host.reloadConfig(result.patch);
+      const config = activeHost.reloadConfig(result.patch);
       log.info("runtime config reloaded", {
         source: "SIGHUP",
         envFile: result.envFile,
@@ -760,7 +863,18 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         ? createTokenAuthenticator(authToken)
         : undefined;
 
-  const storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
+  const locks = await acquireStartupWorldLocks(
+    dataDir,
+    worlds.map((entry) => entry.worldId),
+    log,
+  );
+  let storeHandle: OpenedStore;
+  try {
+    storeHandle = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
+  } catch (err) {
+    await releaseStartupWorldLocks(locks, log);
+    throw err;
+  }
   let manager: WorldManager | null = null;
   let gateway: WorldGateway | null = null;
   let address: WorldGatewayAddress | null = null;
@@ -917,12 +1031,18 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
         // best effort
       }
     }
-    finishTraceRecorders();
+    try {
+      finishTraceRecorders();
+    } catch {
+      // best effort
+    }
     storeHandle.close();
+    await releaseStartupWorldLocks(locks, log);
     throw err;
   }
   if (manager === null || gateway === null || address === null) {
     storeHandle.close();
+    await releaseStartupWorldLocks(locks, log);
     throw new Error("multi-world startup failed unexpectedly");
   }
   const activeManager: WorldManager = manager;
@@ -991,8 +1111,13 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
       } catch {
         // best effort
       }
-      finishTraceRecorders();
+      try {
+        finishTraceRecorders();
+      } catch {
+        // best effort
+      }
       storeHandle.close();
+      await releaseStartupWorldLocks(locks, log);
       throw err;
     }
   }
@@ -1024,8 +1149,14 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     } catch (err) {
       if (failure === null) failure = err;
     }
-    finishTraceRecorders();
+    try {
+      finishTraceRecorders();
+    } catch (err) {
+      if (failure === null) failure = err;
+    }
     storeHandle.close();
+    const lockError = await releaseStartupWorldLocks(locks, log);
+    if (failure === null && lockError !== null) failure = lockError;
     if (failure !== null) {
       log.error("shutdown failed", {
         error: failure instanceof Error ? failure.stack : String(failure),
