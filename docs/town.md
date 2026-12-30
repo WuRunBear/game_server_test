@@ -84,7 +84,7 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule, role/schedule table, names/homes, species table, needs/animal tuning, `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
+| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `roundTownQuantity`, `townCheckInterval`), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal, 2.4 temperature-band/hazard/illness discomfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
@@ -132,6 +132,7 @@ exported for tests). Invalid values throw descriptive errors at startup.
 | `TOWN_HUMAN_TEEN_DAYS` | integer `1..30` | `6` | teen stage duration (teen → adult) in sim days |
 | `TOWN_HUMAN_COURTSHIP_DAYS` | integer `0..30` | `2` | courtship duration before marriage in sim days (`0` = immediate next daily step) |
 | `VIEW_RADIUS` (kernel/main) | number `>= 0` | `192` for town | 192 covers any point of the 128×128 map from any other (max diagonal distance < 180; `Infinity` also works) |
+| `TOWN_TICKS_PER_DAY` | integer `240..1728000` (read by `content.ts` at module load, **not** `parseTownGameEnv`) | `2400` | Simulation ticks per in-game day (24h). `2400` is the legacy fast-lab default (120 s/day at 20 tps); `1728000` with `TICK_RATE=20` gives 1 game second = 1 real second (24 h/day). See §Time-scale decoupling. |
 
 `main.ts` picks `townGame` for `GAME=town` and for `WORLDS=...:<id>:town` (game
 name `town`), and uses `TOWN_DEFAULT_VIEW_RADIUS = 192` as the town default.
@@ -171,13 +172,19 @@ below); it adds no persisted components, no content metadata and no non-AI
 
 ## Time model
 
-- Fixed tick; default 20 tps. **All town rates/steps are per logical tick**
-  (not `dtMs`-scaled): the simulation is identical per tick at any tick rate; a
-  higher/lower tick rate only changes real-time speed.
-- `TOWN_TICKS_PER_DAY = 2400` ticks = 120 s real at 20 tps. 1 in-game hour = 100
-  ticks, 1 tick = 0.6 game minutes, 1 game minute = 1.667 ticks.
-- `day = floor(tick / 2400) + 1` (day 1 starts at tick 0).
-- `minuteOfDay = floor((tick % 2400) * 1440 / 2400)`.
+- Fixed tick; default server tick rate 20 tps (`TICK_RATE`). **All town
+  rates/steps are per logical tick** (not `dtMs`-scaled): the simulation is
+  deterministic per tick at any tick rate. Game time is decoupled from tick
+  rate by `TOWN_TICKS_PER_DAY` (see §Time-scale decoupling below).
+- `TOWN_TICKS_PER_DAY` defaults to the legacy fast-lab `2400` ticks/day (= 120 s
+  real at 20 tps; 1 in-game hour = 100 ticks, 1 tick = 0.6 game minutes, 1 game
+  minute = 1.667 ticks). Set `TOWN_TICKS_PER_DAY=1728000` with `TICK_RATE=20`
+  for real time: 20 ticks per game second (1 tick = 0.05 game seconds), 72,000
+  ticks per game hour, 1 game day = 86,400 game seconds = 24 real hours.
+- `day = floor(tick / TOWN_TICKS_PER_DAY) + 1` (day 1 starts at tick 0).
+- `minuteOfDay = floor((tick % TOWN_TICKS_PER_DAY) * 1440 /
+  TOWN_TICKS_PER_DAY)`; `tickForMinute(day, minuteOfDay)` is the inverse;
+  `TICKS_PER_HOUR = TOWN_TICKS_PER_DAY / 24`.
 - `weekday = (day - 1) % 7` (day 1 = Monday `0`, day 6 = Saturday `5`, day 7 =
   Sunday `6`; `isWeekendDay` = weekday 5 or 6). Weekends disable school and use
   role `weekendShift`s (some roles off, some shorter).
@@ -187,7 +194,7 @@ below); it adds no persisted components, no content metadata and no non-AI
   `dayOfSeasonForDay`). Weekday/weekend cycles stay independent of season.
 - `phase`: `night` 22:00–05:00, `dawn` 05:00–07:00, `day` 07:00–19:00, `dusk`
   19:00–22:00.
-- Weather (`weatherForTick(tick, seed)`): 300-tick (3-hour) segments; the first
+- Weather (`weatherForTick(tick, seed)`): `TOWN_TICKS_PER_DAY / 8`-tick (3-hour) segments (300 ticks at the default 2400/day); the first
   segment of day 1 is always `clear`; later segments pick by `hash32(seed ^
   0x5eed, segment, 17)` using the current season's weights (`SEASON_WEATHER_WEIGHTS`:
   spring `clear .47 / overcast .25 / rain .18 / storm .10`; summer `.54/.16/.12/.18`;
@@ -198,6 +205,88 @@ below); it adds no persisted components, no content metadata and no non-AI
   `{ kind }`, while `TownHazards` carries season/year/day-of-season, integer
   temperature °C + band and the active hazard window (see §Seasons, hazards,
   health & security).
+
+### Time-scale decoupling (`TOWN_TICKS_PER_DAY`)
+
+The town decouples **simulation cadence** (ticks/second, e.g. 20 Hz smooth
+movement/interactions) from **game time** (1 game second = 1 real second, 1 game
+day = 24 real hours) without changing game-time semantics.
+
+- **Configuration**: `TOWN_TICKS_PER_DAY` is read once at module load in
+  `games/town/content.ts` (`process.env.TOWN_TICKS_PER_DAY`; valid integer
+  `240..1,728,000`; default `2400`; invalid values throw
+  `Invalid TOWN_TICKS_PER_DAY: ...`). It must be set before the server process
+  starts (`.env` is loaded before the town module is imported by `main.ts`;
+  standalone labs/scripts need the variable in the process environment).
+  `TOWN_TIME_SCALE = TOWN_TICKS_PER_DAY / 2400` (legacy 2400-tick reference
+  day; `1` = legacy labs, `720` = real time at 20 tps).
+- **Real-time recipe**: `TICK_RATE=20 TOWN_TICKS_PER_DAY=1728000` (formula:
+  `TOWN_TICKS_PER_DAY = 86400 * TICK_RATE` for 1 game second = 1 real second).
+  At 20 tps: 1 tick = 0.05 game seconds, 1 game minute = 1,200 ticks (60 s
+  real), 1 game hour = 72,000 ticks, 1 game day = 1,728,000 ticks = 24 h real,
+  with 20 Hz updates and interactions. `TICK_RATE` only changes real-time speed;
+  `TOWN_TICKS_PER_DAY` fixes how much game time a tick represents.
+- **Legacy default**: unset/`2400` makes `TOWN_TIME_SCALE = 1` and keeps all
+  existing fast labs/tests bit-identical (1 game day = 120 s at 20 tps, 720×
+  fast-forward).
+- **Helpers**: `townTicks(legacyTicks)` scales a duration/interval/cooldown
+  stated in legacy 2400-tick units to live ticks (`legacyTicks *
+  TOWN_TIME_SCALE`); `townRate(legacyPerTick)` scales a per-tick rate to live
+  ticks (`legacyPerTick / TOWN_TIME_SCALE`); `roundTownQuantity` keeps 3 decimals
+  at scale 1 and extra precision at higher rates so tiny per-tick satiety/forage
+  increments are not rounded away; `townCheckInterval(legacy)` returns an
+  integer live-tick cadence for modulo checks.
+- **Scaled with game time**: all per-tick rates (needs decay/recovery,
+  emotion relaxation/appraisal, social/comfort/illness/weather modifiers, animal
+  satiety decay/forage intake, movement steps `RESIDENT_STEP`/`VISITOR_STEP`,
+  animal/visitor speeds, skill practice rates, time-scale comfort coefficients);
+  all durations/intervals/cooldowns/windows/timers (meal/wash/shop/rest
+  activities, event cooldowns, rest/flee/hunt intervals, animal decision
+  intervals and hunt cooldowns, mating checks, gestation/maturity/lifespan and
+  starvation ticks, security response ticks, human courtship/gestation/birth
+  cooldown/aging via `TOWN_TICKS_PER_DAY`, deferred pregnancy `townTicks(600)`,
+  schedule windows and opening hours remain game-minute based); day/minute/season
+  calendar and weather segments derive from `TOWN_TICKS_PER_DAY` /
+  `tickForMinute`; daily passes key off day/minute boundaries (06:00 lifecycle,
+  07:00 hazards/health, 18:00 security) and weather lookups use
+  `tickForMinute(day, 360)` / `tickForMinute(day, 720)` instead of legacy
+  `6*100` / `1200`.
+- **Accumulators / precision**: integer needs/emotions persist as 0..100
+  integers, using the transient fractional accumulators in `ResidentMotion`
+  (`accHunger`, ..., `emotionAcc`, `skillAcc`) so high ticks/day per-tick deltas
+  do not round to zero. Animal satiety and forage biomass use
+  `roundTownQuantity` extra precision; movement coordinates snap to 3 decimals
+  at scale 1 (unchanged snapshots) and 9 decimals when scaled. Work accrual
+  counts live ticks (+1/tick) while `roleShiftTicks` uses live ticks too, so
+  attendance and wages are invariant per game time; `workTicksToday` is a scaled
+  tick count and resets each settlement.
+- **Intentionally operational (not game-time scaled)**: the per-tick event
+  budget `MAX_TOWN_EVENTS_PER_TICK = 4`; visitor command rate limits
+  (`TALK_VISITOR_COOLDOWN_TICKS = 2`, `TALK_RESIDENT_COOLDOWN_TICKS = 20`,
+  `TRADE_VISITOR_COOLDOWN_TICKS = 2`, `QUEST_VISITOR_COOLDOWN_TICKS = 1` ticks,
+  client shows retry seconds via `tickRate`); fixed server scan/flush cadences
+  (`healthSystem` clinic check every 20 ticks, `economySystem` work-accrual
+  flush every 20 ticks); `AnimalLifecycle.replicateEveryTicks = 10` (2 Hz at
+  20 tps); `TownRuntime.pendingHousingEvent` 8-tick next-few-ticks flush delay;
+  `TOWN_AI_PLAN_STEP_TICKS`/`MAX_AI_PLAN_STEP_TICKS` plan-step durations,
+  `directiveTtlTicks` (derived from wall-clock `TOWN_AI_INTERVAL_MS` and
+  `tickRate`) and AI polling/timeouts/circuit-breaker/day budgets (wall-clock
+  or operational); `--sample-every` trace cadence and `replicateEveryTicks`.
+  At real time a 60-tick AI plan step is 3 s real; raise
+  `TOWN_AI_PLAN_STEP_TICKS` if longer real-time plan steps are desired.
+- **Snapshot/restore**: snapshots persist absolute ticks (`ageTicks`, `dueTick`,
+  memory ticks, etc.) and do **not** store `TOWN_TICKS_PER_DAY`. Restore a
+  snapshot with the same `TOWN_TICKS_PER_DAY` used to create it; changing it on
+  restart reinterprets day lengths and age/due timings.
+- **Labs/tests**: `scripts/town-sim.ts` uses live `TOWN_TICKS_PER_DAY`
+  (default 2400; trace meta/summary record `ticksPerDay`) and runs one loop per
+  tick, so a real-time multi-day lab is intentionally huge; keep 2400 for
+  fast-forward labs. `tests/town/time-scale.test.ts` covers env validation,
+  realtime clock/weather, parity at scale 10, realtime scale-720 movement/needs/
+  animals, and realtime snapshot/offline determinism. The town dashboard
+  (`clients/town/index.html`) reads `content.ticksPerDay` (falling back to
+  2400 for legacy servers) for calendar/time-ago/age/reproduction/work-shift
+  displays.
 
 ## Map (`map.ts`)
 
@@ -1155,7 +1244,7 @@ Due births are checked every tick.
   `childrenIds=[]`), `homeId` synced with `ResidentInfo.homeId`; founder
   genomes/lineages unchanged.
 
-**Daily pass order (06:00)**: (1) age every living resident by 2400 ticks and
+**Daily pass order (06:00)**: (1) age every living resident by `TOWN_TICKS_PER_DAY` ticks (2400 default) and
 recompute `lifeStage`, queueing old-age deaths; (2) process old-age deaths;
 (3) stage transitions; (4) courtship progression/marriage and new courtships;
 (5) job succession; (6) conception for married adult couples; (7) every tick:
@@ -1183,7 +1272,7 @@ due births / deferred-pregnancy retry.
   pair key, greedy disjoint selection up to
   `max(1, round(singleAdults * 0.12))` new pairs/day. Reciprocal
   `courtshipPartnerId`/`courtshipStartTick` are set; a valid courtship
-  progresses after `courtshipDays * 2400` ticks (default 2d → earliest marriage
+  progresses after `courtshipDays * TOWN_TICKS_PER_DAY` ticks (default 2d → earliest marriage
   day 4 06:00); invalid courtships (death, stage change, kin, marriage) clear
   both sides. Marriage requires both still single/adult/opposite sex/not kin and
   chooses a shared home: same home → no move; otherwise keep the partner home
@@ -1211,15 +1300,15 @@ due births / deferred-pregnancy retry.
     * ageFactor, 0, 0.85)         // 0.55 if mother age >= 70% of elder threshold, else 1
   ```
   Roll `hash32(seed, day, motherEid, fatherEid, 0xc0ce) / 2^32 < chance`.
-  Pregnancy stores `dueTick = tick + gestationDays*2400`, `conceivedTick`,
+  Pregnancy stores `dueTick = tick + gestationDays*TOWN_TICKS_PER_DAY`, `conceivedTick`,
   `fatherId`, `fatherEntityId`, `fatherName`, deep-cloned `fatherGenome`
   (`cloneResidentGenome`, survives father death/restore) and `litterSize` (1,
-  or 2 on `HUMAN_TWINS_CHANCE=4%`). Mother cooldown = `dueTick + 2*2400`;
+  or 2 on `HUMAN_TWINS_CHANCE=4%`). Mother cooldown = `dueTick + 2*TOWN_TICKS_PER_DAY`;
   normal needs/schedule continue (no special pregnancy schedule).
 - **Birth**: checked every tick; a living female with `pregnancy !== null &&
   tick >= dueTick` gives birth if home room ≥ litter size (`homeCapacity -
   occupancy`) and population cap allows, otherwise the pregnancy is deferred
-  (`dueTick = tick + 600`, 6 game hours); twins are born together in one
+  (`dueTick = tick + townTicks(600)`, 6 game hours; 600 at the default 2400/day); twins are born together in one
   litter. Home interior state (tier/furniture/cleanliness/condition/comfort) is
   preserved across births, death/inheritance and move-ins. Each child gets: an id from
   persisted `TownDemography.nextResidentNumber` (`rNN`, zero-padded ≥2 digits,
@@ -1244,7 +1333,7 @@ due births / deferred-pregnancy retry.
   `residentBirths++`, `residents` synced, `residentMaxGeneration` updated;
   bounded `resident-born` event (cooldown 5; twins share a tick so cooldown may
   emit one event with `twins: true`). Mother's pregnancy clears and cooldown is
-  at least `tick + 2*2400`.
+  at least `tick + 2*TOWN_TICKS_PER_DAY`.
 - **Old-age death**: during daily aging, `ageTicks >= lifespanTicks` queues
   death. Before family links clear, the society grief hook records death
   memories/emotions/edge cleanup, then `handleResidentEstate` distributes the
@@ -1647,7 +1736,7 @@ spoilage removes perishable stock units without any coin movement.
 - **Wages** (daily settlement): for each adult worker with `workTicksToday > 0`
   and a scheduled shift, `attendance = clamp(workTicks / scheduledShiftTicks(role,
   settledDay), 0, 1)` (weekday shift, or weekend shift when the settled day is
-  a weekend; `scheduledShiftTicks = max(1, round((endMin - startMin) * 2400 /
+  a weekend; `scheduledShiftTicks = max(1, round((endMin - startMin) * TOWN_TICKS_PER_DAY /
   1440))`), `skill = roleSkillLevel(skills, role)`, `skillFactor = 0.7 +
   0.6*skill/100`, `gross = round(ROLE_DAILY_WAGE[role] * attendance *
   skillFactor)`. Base daily wages: farmer 9, baker 10, fisher 9, shopkeeper 10,
@@ -1741,7 +1830,7 @@ spoilage removes perishable stock units without any coin movement.
   Crop definitions: `wheat` → `grain`, `growDays 4`, `baseYield 22`;
   `vegetables` → `vegetables`, `growDays 5`, `baseYield 20`.
 - **Daily growth** (`advanceCropsDay`, once per settlement using deterministic
-  weather at 06:00 of the settled day, tick `(day-1)*2400 + 600`): growth
+  weather at 06:00 of the settled day, `tickForMinute(day, 360)` (legacy `(day-1)*2400 + 600`): growth
   factors clear 1.05 / overcast 0.9 / rain 1.35 / storm 0.6; health deltas
   clear +1 / overcast +1 / rain +2 / storm −6, clamped `[CROP_HEALTH_FLOOR 30,
   100]` (storms cannot wipe fields). **2.4 seasons** replace the old 8-day
@@ -2187,7 +2276,7 @@ time/`Math.random`).
   +`upgradeCoins` (or treasury); market cash +materialCoins; market timber
   −upgradeTimber. No resident wallet is touched, no memory, **no events and no
   `TownStats` changes**; `TownInteriors.lastDailyDay` moves to
-  `max(old, floor(toTick/2400)+1)`; `VisitorIndoor` persists and `exit` works
+  `max(old, floor(toTick/TOWN_TICKS_PER_DAY)+1)`; `VisitorIndoor` persists and `exit` works
   on resume.
 - **Stats/events/trace/lab**: `TownStats` adds cumulative integers
   `interiorVisits`, `homeUpgrades`, `furnitureBought`, `homeCleanings`,
@@ -2499,7 +2588,7 @@ in the companion [docs/town-interaction.md](town-interaction.md).
 - **Offline** (`advanceTownInteractionOffline`, called from `offline.ts` after
   housing): `VisitorProfile`/`VisitorQuests` preserved untouched (no earnings,
   quest expiry/progress or offer regeneration). `ResidentVisitorBonds` decay
-  with `days = min(floor((toTick - fromTick)/2400), OFFLINE_BOND_MAX_DAYS =
+  with `days = min(floor((toTick - fromTick)/TOWN_TICKS_PER_DAY), OFFLINE_BOND_MAX_DAYS =
   14)`: familiarity/trust/affection `-= days` floored at 0; gifts, talkCount,
   lastTick unchanged; `lastDecayDay` set to resume day; zero-edge components
   only update `lastDecayDay`. No events, no `TownStats` changes; money/goods
@@ -3167,11 +3256,12 @@ has ×0.5 fertility; old-age death at `ageTicks >= lifespanTicks`.
 | chicken | 2400 / 1d | 48000 / 20d | 1200 | 2400 | 3 | yard, farmland, orchard, meadow, grass + daily provision ≥60 |
 | horse | 4800 / 2d | 67200 / 28d | 2400 | 4800 | 2 | pasture, grass, meadow + daily provision ≥60 |
 
-(Ticks at 20 tps, 2400 ticks/day; actual lifespan =
+(Ticks listed in legacy units at 20 tps, 2400 ticks/day; live ticks = `townTicks(value)`. Actual lifespan =
 base × (0.8 + 0.45*longevity phenotype).)
 
-**Mating, pregnancy & birth**: every 60 ticks (`MATING_CHECK_INTERVAL`,
-`(tick+eid)%60===0`) an adult, non-pregnant, cooldown-ready animal with
+**Mating, pregnancy & birth**: every 60 legacy ticks (`MATING_CHECK_INTERVAL`,
+scaled via `townTicks`; at default scale `(tick+eid)%60===0`) an adult,
+non-pregnant, cooldown-ready animal with
 `satiety ≥ 55` (not fleeing/hunting) does a `world.queryRadius` spatial query
 within `MATING_RADIUS = 16` for the nearest opposite-sex mature same-species
 partner (nearest distance, tie-break eid) also meeting cooldown/satiety/
@@ -3186,7 +3276,7 @@ clamped 1..maxLitter; mother gets pengnancy `{dueTick: tick+gestation,
 conceivedTick: tick, sireId, sireGeneration, sireLoci: clone, litterSize}` and
 cooldown `tick + gestation + cooldownFor(motherFertility)`;
 father cooldown `tick + cooldownFor(fatherFertility)`; failure sets both
-cooldowns to `tick + 600`. `cooldownFor = max(240, round(baseCooldown *
+cooldowns to `tick + townTicks(600)`. `cooldownFor = max(townTicks(240), round(baseCooldown *
 (1.25 - 0.5*fertility)))`. At `tick >= dueTick`, the mother gives birth to
 `litterSize` newborns on deterministic nearby walkable tiles (`findBirthTile`),
 each with `inheritAnimalGenome` (seed mutation rate), deterministic sex, fresh
@@ -3231,7 +3321,7 @@ once per day to at least 85 satiety; domestic livestock/poultry (cow/sheep/
 horse/chicken) are provisioned once per day to at least 60 satiety (they still
 graze pasture/yard/farmland/etc.); predators (fox/wolf) gain satiety only from
 successful hunts (`95 × (0.7 + 0.6*preySize)`, capped 100). Satiety 0 for
-`STARVATION_DEATH_TICKS = 360` consecutive ticks causes starvation death
+`STARVATION_DEATH_TICKS = townTicks(360)` consecutive ticks causes starvation death
 (`satiety > 0` resets `starveTicks`); `ageTicks >= lifespanTicks` causes
 old-age death. Both destroy the entity, increment `TownStats.naturalDeaths`
 and `starvationDeaths`/`oldAgeDeaths`, and emit `town-event` kind `death`
@@ -3721,7 +3811,7 @@ a circuit breaker and live smoke tooling; exhaustive detail lives in
 | `TOWN_AI_CIRCUIT_COOLDOWN_MS` | integer `100..3600000` | `30000` | base cooldown when the breaker opens |
 | `TOWN_AI_CIRCUIT_MAX_COOLDOWN_MS` | integer `100..3600000`, `>= TOWN_AI_CIRCUIT_COOLDOWN_MS` | `300000` | cap for exponential backoff (`base * 2^(openCount-1)`) |
 | `TOWN_AI_SKIP_SLEEPING` | `1`/`true`/`0`/`false` (case-insensitive) | `false` | when true, poll skips residents with `ResidentState.activity === "sleeping"` (counted in `skipped`); default false keeps legacy behavior |
-| `TOWN_AI_PLAN_STEP_TICKS` | integer `1..600` | `60` | default duration ticks for a plan step without `until` (captured per step at acceptance) |
+| `TOWN_AI_PLAN_STEP_TICKS` | integer `1..600` | `60` | default duration in **operational ticks** for a plan step without `until` (not scaled by `TOWN_TICKS_PER_DAY`; 60 ticks = 3 s real at 20 tps) |
 | `TOWN_AI_MAX_PLAN_STEPS` | integer `1..4` | `4` | maximum accepted plan length (larger plans are `invalid` with `plan_too_long`) |
 | `TOWN_AI_MAX_OUTPUT_TOKENS` | integer `16..1024` | `120` | `max_tokens` sent in chat-completions request (legacy default preserves provider/test behavior; raise for multi-step plans if needed) |
 
@@ -3994,7 +4084,7 @@ from `TownHazards` (fallbacks spring/year 1/day 1, 16 °C mild, no hazard);
 `ResidentHealth` (fallbacks 100/45/false/null/0/false/false). `resident`
 lifecycle fields (`sex`, `lifeStage`, `ageDays`, `spouseId`/`spouseName`,
 `childrenCount`, `parentIds`, `pregnant`, `pregnancyDueDay` =
-`floor(dueTick/2400)+1`, `widowed`, `courtshipPartnerId`) are additive summaries
+`floor(dueTick/TOWN_TICKS_PER_DAY)+1`, `widowed`, `courtshipPartnerId`) are additive summaries
 derived from `ResidentLifecycle`/`ResidentFamily` (fallback values when
 absent). `resident.directive` = `{action, target, untilTick, remainingTicks}`
 from active `ResidentDirective` (else null); `resident.plan` = `{goal, index,
@@ -4471,7 +4561,7 @@ timeout/fallback).
   lifecycle runs at the next 06:00 boundary with no backlog aging/births/deaths
   burst. No hunts, births, deaths, starvations or online meals occur offline;
   `TownStats` is unchanged. For full simulated days elapsed
-  (`floor((toTick - fromTick)/2400)`), capped at `OFFLINE_MAX_AGED_DAYS = 120`:
+  (`floor((toTick - fromTick)/TOWN_TICKS_PER_DAY)`), capped at `OFFLINE_MAX_AGED_DAYS = 120`:
   memory ages by closed-form decay/forgetting/capacity trim plus one compact
   `milestone` reflection per resident per advance; relationships loop the daily
   decay/prune rules; skills take one simplified practice step per simulated day
@@ -4496,11 +4586,11 @@ timeout/fallback).
   suffices (conserved treasury → carpentry labor `upgradeCoins` + market
   material cash + market timber decrement); resident wallets, memory, events
   and `TownStats` are untouched and `TownInteriors.lastDailyDay` moves to
-  `max(old, floor(toTick/2400)+1)`. `advanceTownInteractionOffline` then runs:
+  `max(old, floor(toTick/TOWN_TICKS_PER_DAY)+1)`. `advanceTownInteractionOffline` then runs:
   `VisitorProfile` and `VisitorQuests` are preserved untouched (no earnings,
   quest expiry/progress or offer regeneration), while each resident's
   `ResidentVisitorBonds` familiarity/trust/affection decays by
-  `days = min(floor((toTick-fromTick)/2400), OFFLINE_BOND_MAX_DAYS = 14)`
+  `days = min(floor((toTick-fromTick)/TOWN_TICKS_PER_DAY), OFFLINE_BOND_MAX_DAYS = 14)`
   floored at 0 (gifts/talkCount/lastTick unchanged; `lastDecayDay` = resume
   day; zero-edge components only update `lastDecayDay`). `VisitorIndoor`
   persists across offline (exit works on resume). 2.4 offline paths also run in
@@ -4625,7 +4715,7 @@ Economy/interiors/interaction/2.4 per-tick overhead is small: per-tick work
 accrual batches persisted writes every 20 ticks, clinic checks run every 20
 ticks, meal/shopping/interaction actions are command/event-driven (no per-tick
 interaction system), daily settlement, hazard/health/security daily passes and
-the housing pass run once per 2400 ticks, and interior comfort/occupancy/
+the housing pass run once per `TOWN_TICKS_PER_DAY` (2400 default), and interior comfort/occupancy/
 temperature lookups are O(1)/small per resident. Town tests: `tests/town/`
 **17 files / 173 tests** (16 files / 158 before + `ai-deep.test.ts` 15 tests);
 adding `tests/town-sim.test.ts` (7 tests) gives **18 files / 180 tests**, and
@@ -4734,7 +4824,7 @@ receive them again). Recommended rendering/state use:
     `ResidentFamily` (`spouseId`, `marriageTick`, `widowed`,
     `courtshipPartnerId`, `courtshipStartTick`, `parentIds`, `childrenIds`,
     `homeId`). Both are replicated/persisted plain JSON; all family ids are
-    stable resident ids (`rNN`), not entity ids. One day = 2400 ticks; stage
+    stable resident ids (`rNN`), not entity ids. One day = `TOWN_TICKS_PER_DAY` ticks (2400 default); stage
     boundaries are child < `childDays`, teen < `childDays + teenDays`, elder at
     75% of `lifespanTicks` (the client can show day-based age/stage without
     knowing config). Living resident births (`rNN` above the initial count)
@@ -5177,7 +5267,7 @@ strip shows live counts for all 11 species.
   is present the header adds a life-stage badge (`儿童`/`青少年`/`成年`/`长者`
   with stage class) plus a sex badge (`性别 男/女（male/female）`), and the
   `生命史 Lifecycle` section shows stage/sex, age in days (day-based,
-  `ageTicks / 2400` to 1 decimal, e.g. `3.2 天`; exact `ageTicks` in title),
+  `ageTicks / content.ticksPerDay` to 1 decimal, e.g. `3.2 天`; exact `ageTicks` in title),
   lifespan progress (`ageTicks / lifespanTicks` percent bar plus
   `已活 / 寿命 天 · 剩余 N 天`), a pregnancy box (`预产 第 D 天 HH:MM · 剩余 X 天`,
   litter `胎数 1（单胎）|2（双胞胎）`, conception day/time, and a clickable
@@ -5212,7 +5302,7 @@ strip shows live counts for all 11 species.
 - **Animal detail**: existing behavior/home/owner/position, emotions, mood badge
   and preferences, plus a `生命史 Lifecycle` section when `AnimalLifecycle` is
   present: sex, age class (`juvenile` < maturity, `elder` ≥ 80% lifespan,
-  otherwise `adult`), age/maturity/lifespan in days (`ticks / 2400`; exact ticks
+  otherwise `adult`), age/maturity/lifespan in days (`ticks / content.ticksPerDay`; exact ticks
   in tooltip), a 0..100 satiety bar/value, and reproduction status — pregnancy
   (remaining ticks/days, litter size, sire generation; sireId in tooltip) or
   cooldown (remaining ticks/days) or ready. A `基因组 Genome` section (when
@@ -5717,10 +5807,30 @@ are per-file; keep tests deterministic and fast.
   tiers.
 - Residents/animals do not collide with each other (they may overlap at doors
   or while socializing); visitors collide with terrain/buildings only.
-- Schedules are compressed to a 120-second day at 20 tps; movement is 0.95
-  tiles/tick (~1.58 tiles per game minute at 20 tps) so travel on the 128×128
-  map fits meals/shifts/weekend social time. Weekend behavior is modeled via
-  role weekend shifts/school off; no holiday calendar.
+- Schedules are 24-hour game days expressed in game minutes. The default
+  `TOWN_TICKS_PER_DAY=2400` compresses a day to 120 s at 20 tps for fast labs;
+  `TOWN_TICKS_PER_DAY=1728000` with `TICK_RATE=20` runs 1:1 real time (24 h
+  day) with 20 Hz updates. Movement remains per game time (~0.95 tiles per
+  legacy tick = ~1.58 tiles per game minute), so at 1:1 real time crossing the
+  128×128 map takes tens of real minutes and AI plan steps (kept as operational
+  ticks, e.g. 60 ticks = 3 s real at 20 tps) may be shorter than travel —
+  operators can raise `TOWN_AI_PLAN_STEP_TICKS` or use more game-time-scaled
+  AI scheduling. `scripts/town-autopilot.ts` still uses a legacy-step
+  deceleration heuristic (`TOWN_VISITOR_STEP = 0.7`); it still steers and
+  arrives at 1:1 scale but approaches the final ~0.7 tile slowly. Weekend
+  behavior is modeled via role weekend shifts/school off; no holiday calendar.
+- **Time-scale limitations**: snapshots do not embed `TOWN_TICKS_PER_DAY`;
+  restore with the same env value (changing it changes day length/aging/due
+  semantics). The clock/day/minute and tick counters are safe integers for many
+  simulated years at 1,728,000 ticks/day, and realtime runs still execute every
+  system on every tick (CPU cost scales with ticks, so prefer default 2400 for
+  long fast-forward labs and `TOWN_TICKS_PER_DAY=2400` for deterministic test
+  fixtures). Operational timers listed in §Time-scale decoupling deliberately do
+  not stretch with game time; they are rate limits/write cadences and should
+  stay short at real time. `scripts/town-sim.ts` defaults `--sample-every 120`
+  ticks, so realtime-scale lab runs need a much larger `--sample-every` to keep
+  trace sizes practical. Client/human displays derive days/hours from
+  `content.ticksPerDay` and fall back to 2400 on legacy servers.
 - **External AI / deeper LLM (2.5) limitations** (see
   [docs/town-llm.md](town-llm.md) §11): runtime `ai` control requires a running
   `TownAIService`, created only when `TOWN_AI_BASE_URL` is configured at server
@@ -5729,7 +5839,7 @@ are per-file; keep tests deterministic and fast.
   env/env file). Budgets and circuit breaker state are wall-clock/in-memory per
   service process; restart resets counters/budgets/circuit and stats. The daily
   budget uses UTC date from injected `now()` (not in-game day). Plan steps are
-  duration-based in simulation ticks; there is no explicit early-completion
+  duration-based in operational simulation ticks (not game-time scaled by `TOWN_TICKS_PER_DAY`); there is no explicit early-completion
   detector (validation failures skip immediately). `ResidentAIPlan` is
   transient (not persisted) and replicated for observability; snapshot restore
   drops plan progress while preserving the current directive until expiry. Plan
@@ -5859,7 +5969,7 @@ is still printed); `--json` prints only the summary JSON object.
 
 | Flag | Values / default | Notes |
 |---|---|---|
-| `--days` | `1..365`, default `3` | Simulated days (`TOWN_TICKS_PER_DAY = 2400` ticks/day at 20 tps) |
+| `--days` | `1..365`, default `3` | Simulated days (live `TOWN_TICKS_PER_DAY` ticks/day; default 2400 at 20 tps; env override supported) |
 | `--residents` | `1..200`, default `50` | `residentCount` passed to `createTownGame` |
 | `--wildlife` | `0..400`, default `100` | `wildlifeCount` passed to `createTownGame` |
 | `--domestic` | `0..300`, default `60` | `domesticCount` passed to `createTownGame` |
@@ -5989,7 +6099,7 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   mapBytes, contentBytes }`.
 - `daysMetrics`: one `TownDayMetrics` per day:
   - `day`, `weekday` (0=Mon), `weekend`, `startTick`, `endTick`
-    (`day * 2400`; end-of-day state is tick 00:00 at the start of the next
+    (`day * TOWN_TICKS_PER_DAY`; end-of-day state is tick 00:00 at the start of the next
     calendar day), `weather` (last calendar tick of the day),
     `weatherSequence` (consecutive distinct kinds over the day's calendar ticks
     `startTick..endTick-1`), `residents`.

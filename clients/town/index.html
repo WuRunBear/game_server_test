@@ -3483,13 +3483,18 @@
     if (limit && entries.length > limit) text += " 等 " + entries.length + " 种";
     return { total: total, text: text, entries: entries };
   }
+  function ticksPerDay() {
+    var v = state.content && state.content.ticksPerDay !== undefined ? Number(state.content.ticksPerDay) : NaN;
+    return Number.isFinite(v) && v > 0 ? v : 2400;
+  }
+  function ticksPerHour() { return ticksPerDay() / 24; }
   function roleShiftTicks(role) {
     var def = state.rolesById ? state.rolesById.get(role) : null;
     var sh = def && def.shift && typeof def.shift === "object" ? def.shift : null;
     if (!sh) return null;
     var start = Number(sh.startMin), end = Number(sh.endMin);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
-    var ticks = Math.round((end - start) * 2400 / 1440);
+    var ticks = Math.round((end - start) * ticksPerDay() / 1440);
     return ticks > 0 ? ticks : null;
   }
   function syncCropFilterChip(d) {
@@ -3599,9 +3604,11 @@
     var now = nowTick === null || nowTick === undefined ? NaN : Number(nowTick);
     if (!Number.isFinite(t) || !Number.isFinite(now)) return "";
     var delta = Math.max(0, now - t);
-    if (delta < 50) return "刚刚";
-    if (delta < 2400) return Math.max(1, Math.round(delta / 100)) + " 小时前";
-    return (delta / 2400).toFixed(1) + " 天前";
+    var tpd = ticksPerDay();
+    var tph = ticksPerHour();
+    if (delta < tph / 2) return "刚刚";
+    if (delta < tpd) return Math.max(1, Math.round(delta / tph)) + " 小时前";
+    return (delta / tpd).toFixed(1) + " 天前";
   }
   function speciesZh(sp) {
     if (SPECIES_ZH[sp]) return SPECIES_ZH[sp];
@@ -3895,7 +3902,7 @@
   function fmtDays(ticks) {
     var n = Number(ticks);
     if (!Number.isFinite(n)) return "—";
-    return (Math.max(0, n) / 2400).toFixed(1) + "d";
+    return (Math.max(0, n) / ticksPerDay()).toFixed(1) + "d";
   }
   function fmtTickCount(ticks) {
     var n = Number(ticks);
@@ -4001,7 +4008,7 @@
       var due = Number(preg.dueTick);
       var remaining = Number.isFinite(due) ? Math.max(0, due - now) : null;
       var parts = ["怀孕中"];
-      if (remaining !== null) parts.push("预产 +" + remaining + " tick（" + (remaining / 2400).toFixed(1) + "d）");
+      if (remaining !== null) parts.push("预产 +" + remaining + " tick（" + (remaining / ticksPerDay()).toFixed(1) + "d）");
       if (Number.isFinite(Number(preg.litterSize))) parts.push("胎数 " + Number(preg.litterSize));
       if (Number.isFinite(Number(preg.sireGeneration))) parts.push("父代 G" + Number(preg.sireGeneration));
       return parts.join(" · ");
@@ -4009,7 +4016,7 @@
     var cd = Number(lc.reproductionCooldownUntilTick);
     if (Number.isFinite(cd)) {
       var rem = cd - now;
-      if (rem > 0) return "繁殖冷却 " + Math.ceil(rem) + " tick（" + (rem / 2400).toFixed(1) + "d）";
+      if (rem > 0) return "繁殖冷却 " + Math.ceil(rem) + " tick（" + (rem / ticksPerDay()).toFixed(1) + "d）";
       return "可繁殖（无冷却）";
     }
     return "—";
@@ -4086,22 +4093,23 @@
   function fmtDayAmount(ticks) {
     var n = Number(ticks);
     if (!Number.isFinite(n)) return "—";
-    return (Math.max(0, n) / 2400).toFixed(1);
+    return (Math.max(0, n) / ticksPerDay()).toFixed(1);
   }
 
   function tickDayTime(tick) {
     var n = Number(tick);
     if (!Number.isFinite(n)) return "—";
     n = Math.max(0, Math.floor(n));
-    var day = Math.floor(n / 2400) + 1;
-    var minute = Math.floor((n % 2400) * 1440 / 2400);
+    var tpd = ticksPerDay();
+    var day = Math.floor(n / tpd) + 1;
+    var minute = Math.floor((n % tpd) * 1440 / tpd);
     return "第 " + day + " 天 " + fmtMinute(minute);
   }
 
   function tickDayOnly(tick) {
     var n = Number(tick);
     if (!Number.isFinite(n)) return "—";
-    return Math.floor(Math.max(0, n) / 2400) + 1;
+    return Math.floor(Math.max(0, n) / ticksPerDay()) + 1;
   }
 
   function semanticStage(stage) {
@@ -12180,7 +12188,7 @@
     var ageTicks = Number(lc.ageTicks);
     var lifeTicks = Number(lc.lifespanTicks);
     setText(el.detLifeAge, Number.isFinite(ageTicks) ? fmtDayAmount(ageTicks) + " 天" : "—");
-    setTitle(el.detLifeAge, "ageTicks " + fmtTickCount(lc.ageTicks) + "（1 天 = 2400 tick）");
+    setTitle(el.detLifeAge, "ageTicks " + fmtTickCount(lc.ageTicks) + "（1 天 = " + ticksPerDay() + " tick）");
     if (Number.isFinite(ageTicks) && Number.isFinite(lifeTicks) && lifeTicks > 0) {
       var pct = clamp((ageTicks / lifeTicks) * 100, 0, 100);
       var remaining = Math.max(0, lifeTicks - ageTicks);
@@ -13412,7 +13420,7 @@
         var aclass = ageClassFromLifecycle(alc);
         setText(el.detAnimalAgeClass, aclass ? AGE_CLASS_ZH[aclass] + "（" + aclass + "）" : "—");
         setText(el.detAnimalAge, lifeAgeText(alc));
-        setTitle(el.detAnimalAge, "当前年龄 / 性成熟 / 寿命（天 = ticks/2400）· ageTicks " +
+        setTitle(el.detAnimalAge, "当前年龄 / 性成熟 / 寿命（天 = ticks/" + ticksPerDay() + "）· ageTicks " +
           fmtTickCount(alc.ageTicks) + " · maturityTicks " + fmtTickCount(alc.maturityTicks) +
           " · lifespanTicks " + fmtTickCount(alc.lifespanTicks));
         var repro = reproStatusText(alc, state.tick);

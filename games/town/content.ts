@@ -2,7 +2,9 @@
  * Pure content, tuning and schedule definitions for the town game.
  *
  * Code-first: roles, names, schedules, species, timings and the content event
- * payload all live in TypeScript. Nothing here touches the world or env.
+ * payload all live in TypeScript. The only environment input is
+ * `TOWN_TICKS_PER_DAY`, read once at module load to decouple simulation tick
+ * rate from game time (see docs/town.md "Time-scale decoupling").
  */
 import { hash32, hashString } from "./random.js";
 
@@ -41,11 +43,71 @@ export const TOWN_BIOME_LABELS: Readonly<Record<string, BiomeLabel>> = Object.fr
 // Time / clock
 // ---------------------------------------------------------------------------
 
-/** Logical ticks in one in-game day (24h). At 20 tps this is 120s; 1h = 100 ticks. */
-export const TOWN_TICKS_PER_DAY = 2400;
+/** Legacy fast-lab reference: 2400 ticks/day at 20 tps = 120 s per game day. */
+export const LEGACY_TOWN_TICKS_PER_DAY = 2400;
+export const MIN_TOWN_TICKS_PER_DAY = 240;
+export const MAX_TOWN_TICKS_PER_DAY = 1_728_000;
+
+/**
+ * Logical ticks in one in-game day (24h). Read from `TOWN_TICKS_PER_DAY` once
+ * at module load (default 2400, valid integer 240..1,728,000). Set the env
+ * var before the process/module loads, e.g. `TOWN_TICKS_PER_DAY=1728000` with
+ * `TICK_RATE=20` gives 1 game second = 1 real second (86,400 s/day).
+ */
+export const TOWN_TICKS_PER_DAY = (() => {
+  const raw = process.env.TOWN_TICKS_PER_DAY;
+  if (raw === undefined || raw.trim() === "") return LEGACY_TOWN_TICKS_PER_DAY;
+  const value = Number(raw);
+  if (
+    !Number.isSafeInteger(value) ||
+    value < MIN_TOWN_TICKS_PER_DAY ||
+    value > MAX_TOWN_TICKS_PER_DAY
+  ) {
+    throw new Error(
+      `Invalid TOWN_TICKS_PER_DAY: ${JSON.stringify(raw)} (expected an integer in ${MIN_TOWN_TICKS_PER_DAY}..${MAX_TOWN_TICKS_PER_DAY})`,
+    );
+  }
+  return value;
+})();
+
+/**
+ * Game-time scale factor relative to the legacy 2400-tick reference day.
+ * 1 = legacy fast lab; 720 = real-time at 20 tps (1,728,000 ticks/day).
+ */
+export const TOWN_TIME_SCALE = TOWN_TICKS_PER_DAY / LEGACY_TOWN_TICKS_PER_DAY;
+
+/** Scale a duration/interval expressed in legacy 2400-tick units to live ticks. */
+export function townTicks(legacyTicks: number): number {
+  return legacyTicks * TOWN_TIME_SCALE;
+}
+
+/** Scale a per-tick rate expressed at the legacy 2400-tick day to live ticks. */
+export function townRate(legacyPerTick: number): number {
+  return legacyPerTick / TOWN_TIME_SCALE;
+}
+
+const TOWN_QUANTITY_EXTRA_DIGITS =
+  TOWN_TIME_SCALE <= 1 ? 0 : Math.ceil(Math.log10(TOWN_TIME_SCALE)) + 2;
+
+/**
+ * Round a simulated quantity (satiety, biomass) to legacy 3 decimals at
+ * scale 1 (bit-identical snapshots) and to extra precision at higher tick
+ * rates so tiny per-tick increments are not rounded away.
+ */
+export function roundTownQuantity(value: number, baseDecimals = 3): number {
+  const factor = 10 ** (baseDecimals + TOWN_QUANTITY_EXTRA_DIGITS);
+  return Math.round(value * factor) / factor;
+}
+
+/** Conservative rounding for a periodic modulo check interval in live ticks. */
+export function townCheckInterval(legacyTicks: number): number {
+  return Math.max(1, Math.round(townTicks(legacyTicks)));
+}
+
 export const MINUTES_PER_DAY = 1440;
 export const MINUTES_PER_HOUR = 60;
-export const TICKS_PER_HOUR = TOWN_TICKS_PER_DAY / 24; // 100
+/** Simulation ticks per in-game hour (100 at the default 2400 ticks/day). */
+export const TICKS_PER_HOUR = TOWN_TICKS_PER_DAY / 24;
 /** Simulation ticks per in-game hour (used for rate constants). */
 export const TICKS_PER_GAME_HOUR = TICKS_PER_HOUR;
 
@@ -186,7 +248,7 @@ export function temperatureBandFor(temperature: number): TemperatureBand {
 // Weather (deterministic schedule, seasonal weights)
 // ---------------------------------------------------------------------------
 
-export const WEATHER_SEGMENT_TICKS = 300; // 3 in-game hours
+export const WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY / 8; // 3 in-game hours
 export const WEATHER_KINDS: readonly WeatherKind[] = ["clear", "overcast", "rain", "storm"];
 /** Base weights (also spring weights) preserve the original day-1 schedule. */
 export const WEATHER_WEIGHTS: ReadonlyArray<readonly [WeatherKind, number]> = [
@@ -465,7 +527,7 @@ export const SECURITY_INITIAL_LEVEL = 70;
 export const SECURITY_INCIDENT_MINUTE = 1080; // 18:00, while the day guard shift is active
 export const SECURITY_GRACE_DAYS = 2;
 export const SECURITY_COOLDOWN_DAYS = 4;
-export const SECURITY_RESPONSE_TICKS = 60; // ~36 game minutes
+export const SECURITY_RESPONSE_TICKS = townTicks(60); // legacy ~36 game minutes
 export const SECURITY_BASE_INCIDENT_CHANCE = 0.16;
 export const SECURITY_MAX_THEFT_LOSS = 3;
 export const SECURITY_MAX_INJURY_HEALTH_LOSS = 8;
@@ -1165,13 +1227,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Deer",
     wild: true,
     baseCount: 22,
-    speed: 0.24,
-    fleeSpeed: 0.4,
-    decisionMin: 80,
-    decisionMax: 200,
+    speed: townRate(0.24),
+    fleeSpeed: townRate(0.4),
+    decisionMin: townTicks(80),
+    decisionMax: townTicks(200),
     fleeRadius: 5,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: true,
@@ -1181,13 +1243,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Rabbit",
     wild: true,
     baseCount: 34,
-    speed: 0.2,
-    fleeSpeed: 0.36,
-    decisionMin: 50,
-    decisionMax: 140,
+    speed: townRate(0.2),
+    fleeSpeed: townRate(0.36),
+    decisionMin: townTicks(50),
+    decisionMax: townTicks(140),
     fleeRadius: 4,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: true,
@@ -1197,13 +1259,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Fox",
     wild: true,
     baseCount: 10,
-    speed: 0.24,
-    fleeSpeed: 0.34,
-    decisionMin: 70,
-    decisionMax: 160,
+    speed: townRate(0.24),
+    fleeSpeed: townRate(0.34),
+    decisionMin: townTicks(70),
+    decisionMax: townTicks(160),
     fleeRadius: 0,
     huntRadius: 9,
-    huntCooldownTicks: 900,
+    huntCooldownTicks: townTicks(900),
     prey: ["rabbit", "chicken"],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1213,13 +1275,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Wolf",
     wild: true,
     baseCount: 6,
-    speed: 0.28,
-    fleeSpeed: 0.36,
-    decisionMin: 80,
-    decisionMax: 190,
+    speed: townRate(0.28),
+    fleeSpeed: townRate(0.36),
+    decisionMin: townTicks(80),
+    decisionMax: townTicks(190),
     fleeRadius: 0,
     huntRadius: 11,
-    huntCooldownTicks: 900,
+    huntCooldownTicks: townTicks(900),
     prey: ["deer", "rabbit"],
     nocturnalHunter: true,
     fleesPeople: false,
@@ -1229,13 +1291,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Bird",
     wild: true,
     baseCount: 28,
-    speed: 0.36,
-    fleeSpeed: 0.55,
-    decisionMin: 35,
-    decisionMax: 110,
+    speed: townRate(0.36),
+    fleeSpeed: townRate(0.55),
+    decisionMin: townTicks(35),
+    decisionMax: townTicks(110),
     fleeRadius: 3,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: true,
@@ -1245,13 +1307,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Dog",
     wild: false,
     baseCount: 10,
-    speed: 0.28,
-    fleeSpeed: 0.34,
-    decisionMin: 30,
-    decisionMax: 70,
+    speed: townRate(0.28),
+    fleeSpeed: townRate(0.34),
+    decisionMin: townTicks(30),
+    decisionMax: townTicks(70),
     fleeRadius: 0,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1261,13 +1323,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Cat",
     wild: false,
     baseCount: 14,
-    speed: 0.16,
-    fleeSpeed: 0.28,
-    decisionMin: 70,
-    decisionMax: 180,
+    speed: townRate(0.16),
+    fleeSpeed: townRate(0.28),
+    decisionMin: townTicks(70),
+    decisionMax: townTicks(180),
     fleeRadius: 0,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1277,13 +1339,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Cow",
     wild: false,
     baseCount: 8,
-    speed: 0.08,
-    fleeSpeed: 0.12,
-    decisionMin: 140,
-    decisionMax: 300,
+    speed: townRate(0.08),
+    fleeSpeed: townRate(0.12),
+    decisionMin: townTicks(140),
+    decisionMax: townTicks(300),
     fleeRadius: 0,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1293,13 +1355,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Sheep",
     wild: false,
     baseCount: 12,
-    speed: 0.1,
-    fleeSpeed: 0.16,
-    decisionMin: 110,
-    decisionMax: 260,
+    speed: townRate(0.1),
+    fleeSpeed: townRate(0.16),
+    decisionMin: townTicks(110),
+    decisionMax: townTicks(260),
     fleeRadius: 0,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1309,13 +1371,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Chicken",
     wild: false,
     baseCount: 12,
-    speed: 0.08,
-    fleeSpeed: 0.2,
-    decisionMin: 35,
-    decisionMax: 90,
+    speed: townRate(0.08),
+    fleeSpeed: townRate(0.2),
+    decisionMin: townTicks(35),
+    decisionMax: townTicks(90),
     fleeRadius: 0,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1325,13 +1387,13 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Horse",
     wild: false,
     baseCount: 4,
-    speed: 0.18,
-    fleeSpeed: 0.26,
-    decisionMin: 100,
-    decisionMax: 220,
+    speed: townRate(0.18),
+    fleeSpeed: townRate(0.26),
+    decisionMin: townTicks(100),
+    decisionMax: townTicks(220),
     fleeRadius: 0,
     huntRadius: 0,
-    huntCooldownTicks: 0,
+    huntCooldownTicks: townTicks(0),
     prey: [],
     nocturnalHunter: false,
     fleesPeople: false,
@@ -1535,100 +1597,100 @@ export interface SpeciesLifecycleDef {
 
 export const SPECIES_LIFECYCLE: Readonly<Record<AnimalSpecies, SpeciesLifecycleDef>> = {
   deer: {
-    maturityTicks: 3600,
-    lifespanTicks: 57600,
-    gestationTicks: 1800,
-    matingCooldownTicks: 3600,
+    maturityTicks: townTicks(3600),
+    lifespanTicks: townTicks(57600),
+    gestationTicks: townTicks(1800),
+    matingCooldownTicks: townTicks(3600),
     maxLitter: 2,
     pet: false,
     forageBiomes: ["deep_forest", "forest", "meadow", "grass"],
   },
   rabbit: {
-    maturityTicks: 2400,
-    lifespanTicks: 48000,
-    gestationTicks: 1200,
-    matingCooldownTicks: 2400,
+    maturityTicks: townTicks(2400),
+    lifespanTicks: townTicks(48000),
+    gestationTicks: townTicks(1200),
+    matingCooldownTicks: townTicks(2400),
     maxLitter: 4,
     pet: false,
     forageBiomes: ["meadow", "grass", "farmland", "orchard", "forest"],
   },
   fox: {
-    maturityTicks: 3600,
-    lifespanTicks: 57600,
-    gestationTicks: 1800,
-    matingCooldownTicks: 3600,
+    maturityTicks: townTicks(3600),
+    lifespanTicks: townTicks(57600),
+    gestationTicks: townTicks(1800),
+    matingCooldownTicks: townTicks(3600),
     maxLitter: 3,
     pet: false,
     forageBiomes: [],
   },
   wolf: {
-    maturityTicks: 4800,
-    lifespanTicks: 67200,
-    gestationTicks: 2400,
-    matingCooldownTicks: 4800,
+    maturityTicks: townTicks(4800),
+    lifespanTicks: townTicks(67200),
+    gestationTicks: townTicks(2400),
+    matingCooldownTicks: townTicks(4800),
     maxLitter: 3,
     pet: false,
     forageBiomes: [],
   },
   bird: {
-    maturityTicks: 2400,
-    lifespanTicks: 48000,
-    gestationTicks: 1200,
-    matingCooldownTicks: 2400,
+    maturityTicks: townTicks(2400),
+    lifespanTicks: townTicks(48000),
+    gestationTicks: townTicks(1200),
+    matingCooldownTicks: townTicks(2400),
     maxLitter: 2,
     pet: false,
     forageBiomes: ["meadow", "wetland", "orchard", "farmland", "grass", "forest", "deep_forest"],
   },
   dog: {
-    maturityTicks: 3600,
-    lifespanTicks: 67200,
-    gestationTicks: 1800,
-    matingCooldownTicks: 3600,
+    maturityTicks: townTicks(3600),
+    lifespanTicks: townTicks(67200),
+    gestationTicks: townTicks(1800),
+    matingCooldownTicks: townTicks(3600),
     maxLitter: 3,
     pet: true,
     forageBiomes: ["yard", "grass"],
   },
   cat: {
-    maturityTicks: 3600,
-    lifespanTicks: 67200,
-    gestationTicks: 1800,
-    matingCooldownTicks: 3600,
+    maturityTicks: townTicks(3600),
+    lifespanTicks: townTicks(67200),
+    gestationTicks: townTicks(1800),
+    matingCooldownTicks: townTicks(3600),
     maxLitter: 3,
     pet: true,
     forageBiomes: ["yard", "grass"],
   },
   cow: {
-    maturityTicks: 4800,
-    lifespanTicks: 67200,
-    gestationTicks: 2400,
-    matingCooldownTicks: 4800,
+    maturityTicks: townTicks(4800),
+    lifespanTicks: townTicks(67200),
+    gestationTicks: townTicks(2400),
+    matingCooldownTicks: townTicks(4800),
     maxLitter: 2,
     pet: false,
     forageBiomes: ["pasture", "grass", "meadow"],
   },
   sheep: {
-    maturityTicks: 3600,
-    lifespanTicks: 57600,
-    gestationTicks: 1800,
-    matingCooldownTicks: 3600,
+    maturityTicks: townTicks(3600),
+    lifespanTicks: townTicks(57600),
+    gestationTicks: townTicks(1800),
+    matingCooldownTicks: townTicks(3600),
     maxLitter: 2,
     pet: false,
     forageBiomes: ["pasture", "grass", "meadow"],
   },
   chicken: {
-    maturityTicks: 2400,
-    lifespanTicks: 48000,
-    gestationTicks: 1200,
-    matingCooldownTicks: 2400,
+    maturityTicks: townTicks(2400),
+    lifespanTicks: townTicks(48000),
+    gestationTicks: townTicks(1200),
+    matingCooldownTicks: townTicks(2400),
     maxLitter: 3,
     pet: false,
     forageBiomes: ["yard", "farmland", "orchard", "meadow", "grass"],
   },
   horse: {
-    maturityTicks: 4800,
-    lifespanTicks: 67200,
-    gestationTicks: 2400,
-    matingCooldownTicks: 4800,
+    maturityTicks: townTicks(4800),
+    lifespanTicks: townTicks(67200),
+    gestationTicks: townTicks(2400),
+    matingCooldownTicks: townTicks(4800),
     maxLitter: 2,
     pet: false,
     forageBiomes: ["pasture", "grass", "meadow"],
@@ -2028,21 +2090,21 @@ export const INITIAL_NEEDS = {
   hygiene: 88,
 } as const;
 
-/** Per-tick decay rates while awake (integer needs are accumulated). */
+/** Per-tick decay rates while awake (scaled to the live tick rate; integer needs are accumulated). */
 export const NEED_RATES = {
-  hunger: -0.06,
-  thirst: -0.065,
-  energy: -0.055,
-  social: -0.028,
-  hygiene: -0.03,
+  hunger: townRate(-0.06),
+  thirst: townRate(-0.065),
+  energy: townRate(-0.055),
+  social: townRate(-0.028),
+  hygiene: townRate(-0.03),
 } as const;
 
 export const SLEEP_RATES = {
-  hunger: -0.02,
-  thirst: -0.03,
-  energy: 0.11,
-  social: -0.005,
-  hygiene: -0.008,
+  hunger: townRate(-0.02),
+  thirst: townRate(-0.03),
+  energy: townRate(0.11),
+  social: townRate(-0.005),
+  hygiene: townRate(-0.008),
 } as const;
 
 /**
@@ -2052,19 +2114,19 @@ export const SLEEP_RATES = {
  * points of the ~46/day social decay; company, co-location and encounters
  * cover the rest, keeping social in a moderate, naturally varying band.
  */
-export const SOCIALIZING_SOCIAL_BONUS = 0.14;
+export const SOCIALIZING_SOCIAL_BONUS = townRate(0.14);
 /** Extra social gain while socializing with at least one other resident at the same place. */
-export const SOCIAL_COMPANY_BONUS = 0.06;
+export const SOCIAL_COMPANY_BONUS = townRate(0.06);
 /**
  * Passive social contact while awake indoors with at least one other awake
  * resident at the same place (family meals/evening at home, tavern/library
  * company, sheltering together): offsets most of the awake social decay.
  */
-export const COLOCATED_SOCIAL_BONUS = 0.02;
+export const COLOCATED_SOCIAL_BONUS = townRate(0.02);
 /** Immediate social boost for both participants when a social encounter fires. */
 export const SOCIAL_ENCOUNTER_BOOST = 5;
 export const SOCIAL_COMPANY_RADIUS = 3;
-export const RESTING_ENERGY_BONUS = 0.25;
+export const RESTING_ENERGY_BONUS = townRate(0.25);
 
 /**
  * Places treated as indoor social venues: planned socializing there works in
@@ -2082,10 +2144,10 @@ export const URGENT_SOCIAL = 18;
 export const URGENT_ENERGY = 8;
 export const NAP_RECOVER_ENERGY = 40;
 export const REST_ENERGY_THRESHOLD = 35;
-export const REST_COOLDOWN_TICKS = 400;
+export const REST_COOLDOWN_TICKS = townTicks(400);
 
-export const RESIDENT_STEP = 0.95; // tiles per tick (19 tiles/s real; ~1.58 tiles per game minute)
-export const VISITOR_STEP = 0.7;
+export const RESIDENT_STEP = townRate(0.95); // tiles per tick (legacy 0.95; ~1.58 tiles per game minute)
+export const VISITOR_STEP = townRate(0.7);
 export const VISITOR_RADIUS = 0.28;
 export const AGE_SPEED_FACTOR: Readonly<Record<AgeGroup, number>> = {
   child: 0.85,
@@ -2102,11 +2164,11 @@ export const LUNCH_HUNGER_THRESHOLD = 86;
 export const DINNER_HUNGER_THRESHOLD = 88;
 export const DINNER_WINDOW_MINUTES = 60;
 
-export const EAT_DURATION_TICKS = 12;
-export const DRINK_DURATION_TICKS = 6;
-export const WASH_DURATION_TICKS = 12;
-export const SHOP_DURATION_TICKS = 20;
-export const REST_DURATION_TICKS = 40;
+export const EAT_DURATION_TICKS = townTicks(12);
+export const DRINK_DURATION_TICKS = townTicks(6);
+export const WASH_DURATION_TICKS = townTicks(12);
+export const SHOP_DURATION_TICKS = townTicks(20);
+export const REST_DURATION_TICKS = townTicks(40);
 export const SHELTER_STAY_TICKS = 0; // sheltering lasts while the weather is bad
 
 export const EAT_RESTORE_HOME = 48;
@@ -2127,22 +2189,22 @@ export const LUNCH_OUT_CHANCE = 0.4;
 export const SHOP_CHANCE_PER_DAY = 0.85;
 export const TAVERN_DINNER_BONUS = 0.15;
 
-export const SOCIAL_EVENT_COOLDOWN_TICKS = 400;
-export const MEAL_EVENT_COOLDOWN_TICKS = 18;
-export const WORK_EVENT_COOLDOWN_TICKS = 8;
-export const SHELTER_EVENT_COOLDOWN_TICKS = 40;
-export const MAX_TOWN_EVENTS_PER_TICK = 4;
+export const SOCIAL_EVENT_COOLDOWN_TICKS = townTicks(400);
+export const MEAL_EVENT_COOLDOWN_TICKS = townTicks(18);
+export const WORK_EVENT_COOLDOWN_TICKS = townTicks(8);
+export const SHELTER_EVENT_COOLDOWN_TICKS = townTicks(40);
+export const MAX_TOWN_EVENTS_PER_TICK = 4; // operational per-tick budget (not game time)
 
-export const HUNT_EAT_TICKS = 40;
-export const FLEE_DURATION_TICKS = 35;
-export const FLEE_CHECK_INTERVAL = 12;
-export const HUNT_CHECK_INTERVAL = 50;
+export const HUNT_EAT_TICKS = townTicks(40);
+export const FLEE_DURATION_TICKS = townTicks(35);
+export const FLEE_CHECK_INTERVAL = townTicks(12);
+export const HUNT_CHECK_INTERVAL = townTicks(50);
 export const RESTOCK_MAX_WILD_PER_DAY = 2;
 export const RESTOCK_MAX_DOMESTIC_PER_DAY = 2;
 
 export const ANIMAL_PREY_FOR_FLEE: readonly AnimalSpecies[] = ["fox", "wolf"];
 
-export const TOWN_RESTOCK_CHECK_EVERY_TICKS = 1;
+export const TOWN_RESTOCK_CHECK_EVERY_TICKS = 1; // operational (unused legacy constant)
 
 // ---------------------------------------------------------------------------
 // Economy: goods, crops, production recipes, wages (roadmap 2.1)
@@ -2727,15 +2789,15 @@ export const HOUSING_UPGRADE_RESERVE = 2;
 export const OFFLINE_HOUSING_MAX_DAYS = 7;
 
 /** Comfort effect coefficients (per 100 comfort unless noted). */
-export const HOME_SLEEP_ENERGY_COMFORT_BONUS = 0.04;
-export const HOME_REST_ENERGY_COMFORT_BONUS = 0.12;
-export const HOME_HYGIENE_COMFORT_BONUS = 0.004;
-export const HOME_JOY_COMFORT_BONUS = 0.02;
-export const PUBLIC_CLEAN_HYGIENE_BONUS = 0.004;
+export const HOME_SLEEP_ENERGY_COMFORT_BONUS = townRate(0.04);
+export const HOME_REST_ENERGY_COMFORT_BONUS = townRate(0.12);
+export const HOME_HYGIENE_COMFORT_BONUS = townRate(0.004);
+export const HOME_JOY_COMFORT_BONUS = townRate(0.02);
+export const PUBLIC_CLEAN_HYGIENE_BONUS = townRate(0.004);
 export const PUBLIC_LOW_CLEANLINESS_THRESHOLD = 45;
-export const PUBLIC_LOW_CLEANLINESS_DISGUST = 0.01;
-export const PUBLIC_HIGH_COMFORT_JOY = 0.005;
-export const CLINIC_RECOVERY_ENERGY_BONUS = 0.08;
+export const PUBLIC_LOW_CLEANLINESS_DISGUST = townRate(0.01);
+export const PUBLIC_HIGH_COMFORT_JOY = townRate(0.005);
+export const CLINIC_RECOVERY_ENERGY_BONUS = townRate(0.08);
 
 /** Home comfort 0..100 from structural tier, cleanliness, condition, furniture and crowding. */
 export function computeHomeComfort(
@@ -3177,16 +3239,16 @@ export const VISITOR_INVENTORY_MAX_UNITS = 24;
 export const VISITOR_INVENTORY_MAX_STACK = 9;
 export const VISITOR_BOND_MAX_EDGES = 8;
 export const TALK_RADIUS = 2.5;
-export const TALK_VISITOR_COOLDOWN_TICKS = 2;
-export const TALK_RESIDENT_COOLDOWN_TICKS = 20;
+export const TALK_VISITOR_COOLDOWN_TICKS = 2; // operational command rate limit (not game time)
+export const TALK_RESIDENT_COOLDOWN_TICKS = 20; // operational command rate limit (not game time)
 export const TRADE_DOOR_RADIUS = 2.0;
 export const TRADE_MAX_QTY = 20;
-export const TRADE_VISITOR_COOLDOWN_TICKS = 2;
+export const TRADE_VISITOR_COOLDOWN_TICKS = 2; // operational command rate limit (not game time)
 export const QUEST_MAX_ACTIVE = 3;
 export const QUEST_OFFER_COUNT = 3;
 export const QUEST_ACCEPT_RADIUS = 4;
 export const QUEST_TURNIN_RADIUS = 3;
-export const QUEST_VISITOR_COOLDOWN_TICKS = 1;
+export const QUEST_VISITOR_COOLDOWN_TICKS = 1; // operational command rate limit (not game time)
 export const OFFLINE_BOND_MAX_DAYS = 14;
 export const OFFLINE_BOND_DECAY_PER_DAY = 1;
 export const DIALOGUE_MAX_CHARS = 240;

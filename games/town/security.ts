@@ -49,6 +49,8 @@ import {
   TOWN_TICKS_PER_DAY,
   clockForTick,
   isWeekendDay,
+  tickForMinute,
+  townTicks,
   seasonForDay,
   type HazardSeverity,
   type IncidentKind,
@@ -662,7 +664,7 @@ export function resolveActiveIncident(
       ctx,
       runtime,
       "incident",
-      60,
+      townTicks(60),
       status === "resolved"
         ? `Guards resolved a ${INCIDENT_DEFS[finalIncident.kind].label.toLowerCase()} at ${finalIncident.placeId}.`
         : `A ${INCIDENT_DEFS[finalIncident.kind].label.toLowerCase()} at ${finalIncident.placeId} went unresolved.`,
@@ -785,7 +787,7 @@ export function runDailySecurityRoll(
       ctx,
       runtime,
       "incident",
-      60,
+      townTicks(60),
       `Guard ${guard.id} prevented a ${INCIDENT_DEFS[kind].label.toLowerCase()} at ${placeId}.`,
       {
         day: clock.day,
@@ -809,7 +811,7 @@ export function runDailySecurityRoll(
     ctx,
     runtime,
     "security",
-    60,
+    townTicks(60),
     `Report: ${INCIDENT_DEFS[kind].label.toLowerCase()} at ${placeId}.`,
     {
       day: clock.day,
@@ -946,9 +948,9 @@ export function advanceTownSecurityOffline(
       victimId: participants.victimId,
       otherId: participants.otherId,
       responderId: guard?.id ?? null,
-      reportedTick: (day - 1) * TOWN_TICKS_PER_DAY + 1800,
-      resolveTick: (day - 1) * TOWN_TICKS_PER_DAY + 1800 + SECURITY_RESPONSE_TICKS,
-      resolvedTick: (day - 1) * TOWN_TICKS_PER_DAY + 1800 + SECURITY_RESPONSE_TICKS,
+      reportedTick: tickForMinute(day, SECURITY_INCIDENT_MINUTE),
+      resolveTick: tickForMinute(day, SECURITY_INCIDENT_MINUTE) + SECURITY_RESPONSE_TICKS,
+      resolvedTick: tickForMinute(day, SECURITY_INCIDENT_MINUTE) + SECURITY_RESPONSE_TICKS,
       lossCoins: 0,
       injuryHealthLoss: 0,
     };

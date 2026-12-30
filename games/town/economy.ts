@@ -65,6 +65,8 @@ import {
   isPrivateWorkplace,
   isWeekendDay,
   seasonForDay,
+  tickForMinute,
+  townTicks,
   weatherForTick,
   type CropKind,
   type GoodId,
@@ -1511,7 +1513,7 @@ export function settleTownDay(
 
   // 1) Crop growth/harvest/planting (weather at 09:00 of the settled day).
   const cropsWeather = weatherForTick(
-    (Math.max(1, settledDay) - 1) * TOWN_TICKS_PER_DAY + 6 * 100,
+    tickForMinute(Math.max(1, settledDay), 6 * 60),
     sim.seed,
   );
   const cropResult = advanceCropsDay(
@@ -1810,7 +1812,7 @@ export function settleTownDay(
         ctx,
         runtime,
         "wage",
-        1200,
+        townTicks(1200),
         `Payday: ${workersPaid} workers earned ${wagesTotal} coins.`,
         {
           day: settledDay,
@@ -1826,7 +1828,7 @@ export function settleTownDay(
         ctx,
         runtime,
         "harvest",
-        300,
+        townTicks(300),
         `Farmers harvested ${harvestUnits} crops from the fields.`,
         { day: settledDay, crops: harvestedByCrop, goods: harvestedByGood },
       );
@@ -1836,7 +1838,7 @@ export function settleTownDay(
         ctx,
         runtime,
         "production",
-        220,
+        townTicks(220),
         `Town workshops produced ${producedUnits} goods.`,
         { day: settledDay, produced: producedTotals },
       );
@@ -1846,7 +1848,7 @@ export function settleTownDay(
         ctx,
         runtime,
         "trade",
-        400,
+        townTicks(400),
         `Market caravans imported ${importUnits} and exported ${exportUnits} goods.`,
         {
           day: settledDay,
@@ -2022,7 +2024,9 @@ export function createEconomySystem(sim: TownSim): System {
     }
 
     // Accrue work ticks for residents actively working at their workplace;
-    // flush into persisted ResidentEconomy every 20 ticks (bounded writes).
+    // flush into persisted ResidentEconomy every 20 ticks (operational write
+    // cadence, not game time; both work and expected shift ticks use live
+    // ticks so attendance/wages stay per-game-time invariant).
     const flushNow = ctx.tick % 20 === 0;
     for (const eid of world.query(ResidentInfo)) {
       const info = world.getComponent(eid, ResidentInfo);
@@ -2112,7 +2116,7 @@ export function advanceTownEconomyOffline(
   for (let i = 0; i < daysApplied; i += 1) {
     const day = fromDay + i;
     const weather = weatherForTick(
-      (Math.max(1, day) - 1) * TOWN_TICKS_PER_DAY + 6 * 100,
+      tickForMinute(Math.max(1, day), 6 * 60),
       seed,
     );
     const farm = ensureWorkplace(economy, "farm-field");

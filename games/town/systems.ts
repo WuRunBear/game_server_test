@@ -7,7 +7,9 @@
  * 4. `visitorSystem`    — participant visitor movement with collision
  *
  * Tick-based determinism: all rates/steps are per logical tick, independent of
- * wall-clock time and `dtMs` (day = 2400 ticks at any tickRate).
+ * wall-clock time and `dtMs`. Game time is decoupled from tick rate through
+ * `TOWN_TICKS_PER_DAY` (default legacy 2400; realtime 1,728,000 at 20 tps);
+ * game-time durations/rates scale via `townTicks`/`townRate`.
  */
 import type { EntityId } from "../../src/core/types.js";
 import type { World } from "../../src/core/world.js";
@@ -90,10 +92,14 @@ import {
   SOCIAL_EVENT_COOLDOWN_TICKS,
   SPECIES_DEFS,
   TOWN_TICKS_PER_DAY,
+  TOWN_TIME_SCALE,
   VISITOR_RADIUS,
   VISITOR_STEP,
   WILDLIFE_SPECIES,
   clockForTick,
+  roundTownQuantity,
+  townRate,
+  townTicks,
   initialAnimalBehavior,
   isBadWeather,
   isSocialVenuePlace,
@@ -122,6 +128,7 @@ import {
   isAtDestination,
   patchResidentNeeds,
   patchResidentState,
+  roundTownCoord,
   setAnimalBehavior,
   setPathDestination,
   spawnAnimal,
@@ -146,7 +153,7 @@ import {
   placeTargetTile,
   type TownMap,
 } from "./map.js";
-import { clamp, hash32, roundTo3 } from "./random.js";
+import { clamp, hash32 } from "./random.js";
 import {
   animalPhenotype,
   cloneAnimalLoci,
@@ -344,8 +351,8 @@ function updateNeeds(
   const socialRate = sleeping ? SLEEP_RATES.social : NEED_RATES.social;
   let hygieneRate = sleeping ? SLEEP_RATES.hygiene : NEED_RATES.hygiene;
   if (!sleeping && activity === "resting") energyRate += RESTING_ENERGY_BONUS;
-  if (!sleeping && emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) energyRate += 0.008;
-  if (!sleeping && emotions.sadness >= 60) energyRate -= 0.006;
+  if (!sleeping && emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) energyRate += townRate(0.008);
+  if (!sleeping && emotions.sadness >= 60) energyRate -= townRate(0.006);
   // Seasonal temperature and extreme-weather exposure (home/public comfort
   // and insulation mitigate indoor penalties; outdoors is harsher).
   const band = environment?.temperatureBand ?? "mild";
@@ -357,32 +364,32 @@ function updateNeeds(
   const coldOutdoor = band === "freezing" ? 1 : band === "cold" ? 0.5 : 0;
   if (coldOutdoor > 0) {
     const exposure = effectiveIndoor ? 1 - 0.65 * comfortMitigation : 1;
-    if (!sleeping) energyRate -= 0.05 * coldOutdoor * exposure;
+    if (!sleeping) energyRate -= townRate(0.05) * coldOutdoor * exposure;
     if (hazardKind === "coldsnap") {
-      energyRate -= (sleeping ? 0.008 : 0.02) * exposure;
-      hygieneRate -= 0.002 * exposure;
+      energyRate -= townRate(sleeping ? 0.008 : 0.02) * exposure;
+      hygieneRate -= townRate(0.002) * exposure;
     }
   }
   const heat = band === "scorching" ? 1 : band === "hot" ? 0.5 : band === "warm" ? 0.2 : 0;
   if (heat > 0) {
     const exposure = effectiveIndoor ? 1 - 0.5 * comfortMitigation : 1;
-    thirstRate -= 0.035 * heat * exposure;
-    if (!sleeping) energyRate -= 0.01 * heat * exposure;
+    thirstRate -= townRate(0.035) * heat * exposure;
+    if (!sleeping) energyRate -= townRate(0.01) * heat * exposure;
   }
   if (hazardKind === "heatwave" || hazardKind === "drought") {
     const exposure = effectiveIndoor ? 0.5 - 0.25 * comfortMitigation : 1;
-    thirstRate -= 0.02 * exposure;
-    if (!sleeping) energyRate -= 0.004 * exposure;
+    thirstRate -= townRate(0.02) * exposure;
+    if (!sleeping) energyRate -= townRate(0.004) * exposure;
   }
   if (hazardKind === "flood") {
-    hygieneRate -= effectiveIndoor ? 0.001 : 0.006;
+    hygieneRate -= townRate(effectiveIndoor ? 0.001 : 0.006);
   }
   // Illness symptoms deplete energy and slow overnight recovery.
   const illnessSeverity = Math.max(0, environment?.illnessSeverity ?? 0);
   if (illnessSeverity > 0) {
     const treatedFactor = environment?.illnessTreated === true ? 0.5 : 1;
-    energyRate -= (sleeping ? 0.015 : 0.008) * illnessSeverity * treatedFactor;
-    if (!sleeping) hygieneRate -= 0.003 * illnessSeverity;
+    energyRate -= townRate(sleeping ? 0.015 : 0.008) * illnessSeverity * treatedFactor;
+    if (!sleeping) hygieneRate -= townRate(0.003) * illnessSeverity;
   }
   // Interior comfort: homes boost sleep/rest energy recovery and slow hygiene
   // decay; public interiors give minor cleanliness hygiene comfort, and the
@@ -417,8 +424,8 @@ function updateNeeds(
   if (!sleeping) {
     if (socializingLike) {
       socialDelta += SOCIALIZING_SOCIAL_BONUS + (hasCompanions ? SOCIAL_COMPANY_BONUS : 0);
-      if (friendPresent) socialDelta += 0.03;
-      if (emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) socialDelta += 0.015;
+      if (friendPresent) socialDelta += townRate(0.03);
+      if (emotions.joy >= RESIDENT_JOY_BOOST_THRESHOLD) socialDelta += townRate(0.015);
     } else if (
       indoor &&
       hasCompanions &&
@@ -502,7 +509,7 @@ function socializeEvent(
     ctx,
     runtime,
     "social",
-    25,
+    townTicks(25),
     `${info.name} and ${other.name} chatted at ${placeName}.`,
     {
       residentId: info.id,
@@ -657,7 +664,7 @@ function socializeEvent(
       ctx,
       runtime,
       "relationship",
-      80,
+      townTicks(80),
       outcome.conflict
         ? `${info.name} and ${other.name} had a falling out at ${placeName}.`
         : `${info.name} and ${other.name} grew closer at ${placeName}.`,
@@ -811,7 +818,11 @@ export function createResidentSystem(sim: TownSim): System {
         state.activity === "socializing" ||
         (state.activity === "sheltering" && isSocialVenuePlace(state.placeId));
       let nearPredator = false;
-      if ((ctx.tick + eid) % 20 === 0 && !state.indoor) {
+      const nearPredatorInterval = Math.max(1, Math.round(townTicks(20)));
+      if (
+        (ctx.tick + Math.round(eid * TOWN_TIME_SCALE)) % nearPredatorInterval === 0 &&
+        !state.indoor
+      ) {
         const nearbyIds = world.queryRadius(transform.space, transform.x, transform.y, 6);
         for (const otherEid of nearbyIds) {
           if (otherEid === eid) continue;
@@ -1364,7 +1375,7 @@ export function createAnimalSystem(sim: TownSim): System {
         cause === "starvation"
           ? `A ${label} starved.`
           : `A ${label} died of old age.`;
-      emitTownEvent(ctx, runtime, "death", 20, text, {
+      emitTownEvent(ctx, runtime, "death", townTicks(20), text, {
         species,
         animalEntityId: eid,
         cause,
@@ -1453,7 +1464,7 @@ export function createAnimalSystem(sim: TownSim): System {
           ctx,
           runtime,
           "birth",
-          20,
+          townTicks(20),
           `A ${label} gave birth to ${born} ${label}${born === 1 ? "" : "s"}.`,
           {
             species,
@@ -1536,7 +1547,10 @@ export function createAnimalSystem(sim: TownSim): System {
         predatorDecayFactor *
         (state.behavior === "sleeping" ? 0.6 : 1);
       satiety = Math.max(0, satiety - satietyDecay);
-      lifecycle = { ...lifecycle, satiety: Math.round(clamp(satiety, 0, ANIMAL_SATIETY_MAX) * 1000) / 1000 };
+      lifecycle = {
+        ...lifecycle,
+        satiety: roundTownQuantity(clamp(satiety, 0, ANIMAL_SATIETY_MAX)),
+      };
       if (lifecycle.satiety <= 0) {
         lifecycle = { ...lifecycle, starveTicks: lifecycle.starveTicks + 1 };
       } else if (lifecycle.starveTicks !== 0) {
@@ -1562,7 +1576,7 @@ export function createAnimalSystem(sim: TownSim): System {
 
       // --- Mating (spatial query; opposite sex, mature, fed, cooldown ready) ---
       if (
-        (ctx.tick + eid) % MATING_CHECK_INTERVAL === 0 &&
+        (ctx.tick + Math.round(eid * TOWN_TIME_SCALE)) % MATING_CHECK_INTERVAL === 0 &&
         lifecycle.pregnancy === null &&
         ctx.tick >= lifecycle.reproductionCooldownUntilTick &&
         lifecycle.satiety >= MATING_SATIETY_MIN &&
@@ -1664,14 +1678,14 @@ export function createAnimalSystem(sim: TownSim): System {
                 ...motherLife,
                 reproductionCooldownUntilTick: Math.max(
                   motherLife.reproductionCooldownUntilTick,
-                  ctx.tick + 600,
+                  ctx.tick + townTicks(600),
                 ),
               };
               fatherLife = {
                 ...fatherLife,
                 reproductionCooldownUntilTick: Math.max(
                   fatherLife.reproductionCooldownUntilTick,
-                  ctx.tick + 600,
+                  ctx.tick + townTicks(600),
                 ),
               };
             }
@@ -1774,7 +1788,7 @@ export function createAnimalSystem(sim: TownSim): System {
       const effectiveFleeRadius =
         baseFleeRadius * fleeRadiusFactor * (1 + emotions.fear / 150);
       if (fleeCapable && ctx.tick >= motion.nextFleeCheckTick && motion.targetEid === null) {
-        motion.nextFleeCheckTick = ctx.tick + FLEE_CHECK_INTERVAL + (eid % 7);
+        motion.nextFleeCheckTick = ctx.tick + FLEE_CHECK_INTERVAL + townTicks(eid % 7);
         if (ctx.tick >= motion.fleeUntilTick) {
           const threat = findThreat(
             world,
@@ -1798,7 +1812,7 @@ export function createAnimalSystem(sim: TownSim): System {
               const dest = nearestWalkableTileIndex(map, tx, ty, 4);
               if (dest >= 0 && setPathDestination(sim, motion, tile, dest, `flee:${ctx.tick}`)) {
                 motion.fleeUntilTick =
-                  ctx.tick + FLEE_DURATION_TICKS + Math.round(emotions.fear * 0.2);
+                  ctx.tick + FLEE_DURATION_TICKS + townTicks(Math.round(emotions.fear * 0.2));
                 motion.nextDecisionTick = motion.fleeUntilTick + 1;
                 motion.targetEid = null;
                 motion.targetTile = null;
@@ -1845,7 +1859,7 @@ export function createAnimalSystem(sim: TownSim): System {
               animalCoverScore(map, best, prefs) > animalCoverScore(map, tile, prefs) + 0.1 &&
               setPathDestination(sim, motion, tile, best, `flee:${ctx.tick}`)
             ) {
-              motion.fleeUntilTick = ctx.tick + 25;
+              motion.fleeUntilTick = ctx.tick + townTicks(25);
               motion.nextDecisionTick = motion.fleeUntilTick + 1;
               state = setAnimalBehavior(world, eid, state, "fleeing");
             }
@@ -1938,7 +1952,7 @@ export function createAnimalSystem(sim: TownSim): System {
               const moved = targetTile !== motion.targetTile;
               if (moved || ctx.tick >= motion.repathTick) {
                 motion.targetTile = targetTile;
-                motion.repathTick = ctx.tick + 10;
+                motion.repathTick = ctx.tick + townTicks(10);
                 if (!setPathDestination(sim, motion, tile, targetTile, `prey:${target}`)) {
                   giveUp = true;
                 }
@@ -1965,7 +1979,7 @@ export function createAnimalSystem(sim: TownSim): System {
           (motion.lastHuntDay !== clock.day || lifecycle.satiety < 30) &&
           (!def.nocturnalHunter || huntingTime)
         ) {
-          motion.nextHuntCheckTick = ctx.tick + HUNT_CHECK_INTERVAL + (eid % 19);
+          motion.nextHuntCheckTick = ctx.tick + HUNT_CHECK_INTERVAL + townTicks(eid % 19);
           const hungry = lifecycle.satiety < 55;
           const willingThreshold =
             emotions.anger >= ANIMAL_HIGH_ANGER_THRESHOLD || hungry ? 65 : 30;
@@ -1981,7 +1995,7 @@ export function createAnimalSystem(sim: TownSim): System {
                 if (setPathDestination(sim, motion, tile, preyTile, `prey:${prey}`)) {
                   motion.targetEid = prey;
                   motion.targetTile = preyTile;
-                  motion.repathTick = ctx.tick + 10;
+                  motion.repathTick = ctx.tick + townTicks(10);
                   state = setAnimalBehavior(world, eid, state, "hunting");
                   advanceAlongPath(world, eid, motion, def.speed * 1.15 * speedFactor, map);
                   continue;
@@ -2002,7 +2016,7 @@ export function createAnimalSystem(sim: TownSim): System {
         if (emotions.fear >= ANIMAL_HIGH_FEAR_THRESHOLD) {
           interval = Math.round(interval * 0.75);
         }
-        motion.nextDecisionTick = ctx.tick + Math.max(12, interval);
+        motion.nextDecisionTick = ctx.tick + Math.max(townTicks(12), interval);
         const roll = hash32(sim.seed, eid, ctx.tick, 405) % 100;
         let dest: number | null = null;
         let behavior: AnimalBehavior = state.behavior;
@@ -2207,20 +2221,20 @@ export function createVisitorSystem(sim: TownSim): System {
       const dy = (intent.dy / length) * step;
       if (canStandAt(sim.map, transform.x + dx, transform.y + dy, VISITOR_RADIUS)) {
         world.updateTransform(eid, {
-          x: roundTo3(transform.x + dx),
-          y: roundTo3(transform.y + dy),
+          x: roundTownCoord(transform.x + dx),
+          y: roundTownCoord(transform.y + dy),
           space: TOWN_SPACE,
         });
       } else if (canStandAt(sim.map, transform.x + dx, transform.y, VISITOR_RADIUS)) {
         world.updateTransform(eid, {
-          x: roundTo3(transform.x + dx),
-          y: roundTo3(transform.y),
+          x: roundTownCoord(transform.x + dx),
+          y: roundTownCoord(transform.y),
           space: TOWN_SPACE,
         });
       } else if (canStandAt(sim.map, transform.x, transform.y + dy, VISITOR_RADIUS)) {
         world.updateTransform(eid, {
-          x: roundTo3(transform.x),
-          y: roundTo3(transform.y + dy),
+          x: roundTownCoord(transform.x),
+          y: roundTownCoord(transform.y + dy),
           space: TOWN_SPACE,
         });
       }

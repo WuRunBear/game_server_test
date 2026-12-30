@@ -612,12 +612,12 @@ export interface TownInvariantReport {
 }
 
 export interface TownDayMetrics {
-  /** 1-based simulated day index (day 1 spans ticks 0..2399 calendar-wise; its end tick is 2400). */
+  /** 1-based simulated day index (day 1 spans ticks 0..TOWN_TICKS_PER_DAY-1; its end tick is TOWN_TICKS_PER_DAY). */
   day: number;
   weekday: number;
   weekend: boolean;
   startTick: number;
-  /** World tick after the day's last step (== day * 2400; start of the next day 00:00). */
+  /** World tick after the day's last step (== day * TOWN_TICKS_PER_DAY; start of the next day 00:00). */
   endTick: number;
   /** Weather kind on the day's last calendar tick. */
   weather: WeatherKind;

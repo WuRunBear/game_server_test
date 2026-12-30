@@ -22,6 +22,7 @@ import {
 import {
   ROLE_PRIMARY_SKILL,
   SKILL_IDS,
+  townRate,
   type AgeGroup,
   type ResidentRole,
   type SkillId,
@@ -37,8 +38,8 @@ export const SKILL_PROGRESS_SCALE = 100;
  * Raw practice rates in hundredths of a skill level per active tick.
  * Applies on top of learning-rate and diminishing-return factors.
  */
-export const WORK_SKILL_PRACTICE_PER_TICK = 0.25;
-export const STUDY_SKILL_PRACTICE_PER_TICK = 0.3;
+export const WORK_SKILL_PRACTICE_PER_TICK = townRate(0.25);
+export const STUDY_SKILL_PRACTICE_PER_TICK = townRate(0.3);
 /** Base social-skill practice per positive encounter (hundredths). */
 export const SOCIAL_SKILL_PRACTICE = 10;
 /** Offline closed-form practice per simulated day (hundredths before scaling). */

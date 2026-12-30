@@ -103,6 +103,8 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       (exponential cooldown), `scripts/town-ai-smoke.ts` / `pnpm ai:smoke`; live real-key
       verification (50 req/34 ok, plans captured, breaker recover, 0 leaks); `docs/town-llm.md`.
 
+- [x] **2.6 Time-scale decoupling (follow-up)** — configurable `TOWN_TICKS_PER_DAY` (default 2400 fast-lab; `1728000` at `TICK_RATE=20` = 20 Hz smooth + 1:1 real time, 24 h days); all per-tick rates/durations scaled (`townRate`/`townTicks`), precision-safe accumulators/quantities, client reads `content.ticksPerDay`; parity tests at scale 10/720 (`tests/town/time-scale.test.ts`, 13 tests).
+
 ## Phase 3 — Kernel, persistence & scale
 
 - [x] **3.1 Observability & audit** — per-system tick timing, slow-tick/query traces, metrics
@@ -161,7 +163,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 908 / typecheck / build / sdk:check green.
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green.
 
 ## Phase 6 — Survival Island depth
 

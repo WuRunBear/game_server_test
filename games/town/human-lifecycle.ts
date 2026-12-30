@@ -22,6 +22,7 @@ import type {
 import {
   DEFAULT_TOWN_HUMAN_LIFECYCLE,
   FIRST_NAMES,
+  HUMAN_BIRTH_COOLDOWN_DAYS,
   HUMAN_CONCEPTION_BASE_CHANCE,
   HUMAN_ELDER_FRACTION,
   HUMAN_FOUNDER_ELDER_MIN_REMAINING_DAYS,
@@ -292,7 +293,7 @@ export function humanGestationTicks(
 }
 
 export function humanBirthCooldownTicks(): number {
-  return 2 * TOWN_TICKS_PER_DAY;
+  return HUMAN_BIRTH_COOLDOWN_DAYS * TOWN_TICKS_PER_DAY;
 }
 
 export function makeHumanPregnancy(params: {

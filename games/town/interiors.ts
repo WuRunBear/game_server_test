@@ -77,6 +77,8 @@ import {
   homeTierCapacity,
   homeTierDef,
   isInteriorOpenAt,
+  tickForMinute,
+  townTicks,
   weatherForTick,
   type FurnitureKind,
   type GoodId,
@@ -939,7 +941,7 @@ export function runDailyInteriorsPass(
         ? `${upgradeEvents[0]!.residentName} upgraded a home to tier ${upgradeEvents[0]!.tier}.`
         : `${count} households upgraded their homes (day ${day}).`;
     const extra = { day, count, upgrades: upgradeEvents };
-    const emitted = emitTownEvent(ctx, dayRuntime, "housing", 300, text, extra);
+    const emitted = emitTownEvent(ctx, dayRuntime, "housing", townTicks(300), text, extra);
     if (!emitted) {
       // Day-boundary settlement may have used all 4 event slots; defer one
       // compact summary to the next tick (flushed by createInteriorsSystem).
@@ -962,10 +964,11 @@ export function createInteriorsSystem(sim: TownSim): System {
     }
     const pending = runtime.pendingHousingEvent;
     if (pending !== undefined) {
+      // 8-tick flush delay is an operational next-few-ticks retry, not game time.
       if (ctx.tick - pending.queuedTick > 8) {
         delete runtime.pendingHousingEvent;
       } else {
-        const emitted = emitTownEvent(ctx, runtime, "housing", 300, pending.text, pending.extra);
+        const emitted = emitTownEvent(ctx, runtime, "housing", townTicks(300), pending.text, pending.extra);
         if (emitted) delete runtime.pendingHousingEvent;
       }
     }
@@ -1029,7 +1032,7 @@ export function advanceTownInteriorsOffline(
   const fromDay = Math.floor(fromTick / TOWN_TICKS_PER_DAY) + 1;
   for (let i = 0; i < daysApplied; i += 1) {
     const day = fromDay + i;
-    const weather = weatherForTick((Math.max(1, day) - 1) * TOWN_TICKS_PER_DAY + 1200, seed);
+    const weather = weatherForTick(tickForMinute(Math.max(1, day), 12 * 60), seed);
     const stormDay = weather === "storm";
     for (const def of INTERIOR_DEF_LIST) {
       const state = buildings[def.id]!;

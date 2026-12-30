@@ -72,7 +72,9 @@ import {
   INITIAL_NEEDS,
   MAX_TOWN_EVENTS_PER_TICK,
   SPECIES_DEFS,
+  TOWN_TIME_SCALE,
   VISITOR_RADIUS,
+  townTicks,
   WILDLIFE_SPECIES,
   allocateSpeciesCounts,
   type ActivityCode,
@@ -398,7 +400,8 @@ export function updateTownStats(
 
 /**
  * Emit a bounded, cooldown-gated `town-event` to all sessions. Returns false
- * when the per-tick budget or per-kind cooldown suppressed it.
+ * when the per-tick budget or per-kind cooldown suppressed it. `cooldownTicks`
+ * is in live ticks (game-time cooldown constants are scaled via townTicks).
  */
 export function emitTownEvent(
   ctx: GameContext,
@@ -427,6 +430,12 @@ export function emitTownEvent(
 // ---------------------------------------------------------------------------
 
 export const ACTIVITY_SET: ReadonlySet<string> = new Set(ACTIVITY_CODES);
+
+/** Snap a movement coordinate: 3 decimals at legacy scale (faithful old snapshots), 9 decimals when scaled. */
+export function roundTownCoord(value: number): number {
+  if (TOWN_TIME_SCALE === 1) return roundTo3(value);
+  return Math.round(value * 1e9) / 1e9;
+}
 
 export function makeResidentState(
   activity: ActivityCode,
@@ -514,9 +523,9 @@ export function buildResidentMotion(seed: number, info: ResidentInfoComponent): 
     lastLunchDay: 0,
     lastDinnerDay: 0,
     lastShopDay: 0,
-    lastRestTick: -10000,
-    lastSocialEventTick: -10000,
-    lastShelterEventTick: -10000,
+    lastRestTick: -townTicks(10000),
+    lastSocialEventTick: -townTicks(10000),
+    lastShelterEventTick: -townTicks(10000),
     lastWashDay: 0,
     emotionAcc: zeroEmotionAcc(),
     aiAppliedKey: null,
@@ -716,7 +725,7 @@ export function advanceAlongPath(
     }
   }
   if (moved) {
-    world.updateTransform(eid, { x: roundTo3(x), y: roundTo3(y), space: TOWN_SPACE });
+    world.updateTransform(eid, { x: roundTownCoord(x), y: roundTownCoord(y), space: TOWN_SPACE });
   }
   return moved;
 }

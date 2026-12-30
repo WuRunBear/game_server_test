@@ -10,8 +10,12 @@ lab/stats/events/trace additions, tests, measured results and the client
 contract for future interior/housing UI.
 
 All persistent state is plain JSON in replicated + persisted components. The
-simulation remains deterministic fixed-tick (`TOWN_TICKS_PER_DAY = 2400`,
-20 tps): no wall-clock time, no `Math.random`, no new dependencies.
+simulation remains deterministic fixed-tick (`TOWN_TICKS_PER_DAY`, default
+2400; set `1728000` with `TICK_RATE=20` for 1:1 real time — see `docs/town.md`
+§Time-scale decoupling): no wall-clock time, no `Math.random`, no new
+dependencies. Daily weather lookup uses `tickForMinute(day, 720)` (legacy
+`(day-1)*2400 + 1200` at 2400/day); the 20-tick economy flush and 8-tick
+pending-housing event retry are operational cadences, not game-time scaled.
 
 `docs/town.md`, `docs/town-economy.md`, `docs/town-human-lifecycle.md`,
 `docs/town-memory-relationships.md`, `clients/**` and other lanes' files were
@@ -437,7 +441,7 @@ tier 1 = 4). Used by:
 - `runDaily` death inheritance: adult child may move into deceased parent's
   home only if `targetOcc + group <= homeCapacity`.
 - `processDueBirths`: `room = homeCapacity(mother.homeId) - occupancy`; litter
-  larger than room (or population cap) defers pregnancy by +600 ticks.
+  larger than room (or population cap) defers pregnancy by `townTicks(600)` (+600 at default 2400/day).
 - `humanConceptionChance` `homeRoom = max(0, homeCapacity - occupancy)`.
 Home state (`tier`, furniture, cleanliness/condition/comfort) is **not**
 reset on death, inheritance or move-in; founders start at tier 1; upgrades
@@ -533,7 +537,7 @@ Updated system order (`createTownSystems` in `systems.ts`):
 Called from `advanceTownOffline` after `advanceTownEconomyOffline`. Rules:
 - Elapsed whole days are capped at `OFFLINE_HOUSING_MAX_DAYS = 7` (bounded
   O(days × 33 interiors + residents), no per-tick replay).
-- Per day (deterministic weather from `weatherForTick(day-start + 1200)`):
+- Per day (deterministic weather from `weatherForTick(tickForMinute(day, 720))`):
   - homes: cleanliness −(1 + storm?1:0), condition −1 (floor 20), occupied
     homes below 75 cleanliness self-clean +12 (`lastCleanDay` updated); comfort
     recomputed;
@@ -547,7 +551,7 @@ Called from `advanceTownOffline` after `advanceTownEconomyOffline`. Rules:
   `market.cash += materialCoins`; market stock timber −upgradeTimber. No
   resident wallet is touched; no memory; **no events and no `TownStats`
   changes**; money remains conserved.
-- `TownInteriors.lastDailyDay` advances to `max(old, floor(toTick/2400)+1)`
+- `TownInteriors.lastDailyDay` advances to `max(old, floor(toTick/TOWN_TICKS_PER_DAY)+1)`
   so no backlog daily passes burst on resume. Wallets, stats, crops/economy
   invariants and determinism are preserved (existing offline wallet/stats
   equality tests still pass).

@@ -39,6 +39,7 @@ import {
   computeTemperature,
   dayOfSeasonForDay,
   seasonForDay,
+  townTicks,
   weatherForTick,
   yearForDay,
   type GoodId,
@@ -254,7 +255,7 @@ function emitHazardStart(
     ctx,
     runtime,
     "hazard",
-    120,
+    townTicks(120),
     `${def.label} (severity ${hazard.severity}) settled over the town until day ${hazard.endDay}.`,
     {
       action: "start",
@@ -300,7 +301,7 @@ function emitHazardEnd(
     ctx,
     runtime,
     "hazard",
-    120,
+    townTicks(120),
     `${def.label} eased over the town.`,
     {
       action: "end",

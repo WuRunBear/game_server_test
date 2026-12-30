@@ -9,9 +9,12 @@ bonds, a deterministic daily quest board with progress hooks for
 integration plus the client contract for future dashboard UI (4.1).
 
 All persistent state is plain JSON in replicated + persisted components. The
-simulation remains deterministic fixed-tick (`TOWN_TICKS_PER_DAY = 2400`, 20
-tps): no wall-clock time, no `Math.random`, no new dependencies, no kernel or
-protocol wire changes.
+simulation remains deterministic fixed-tick (`TOWN_TICKS_PER_DAY`, default
+2400; set `1728000` with `TICK_RATE=20` for 1:1 real time — see `docs/town.md`
+§Time-scale decoupling): no wall-clock time, no `Math.random`, no new
+dependencies, no kernel or protocol wire changes. Visitor command cooldowns
+(`TALK_*`, `TRADE_*`, `QUEST_*`) are operational rate limits in live ticks
+(not game-time scaled) so interaction stays responsive at high ticks/day.
 
 `docs/town.md`, `docs/town-economy.md`, `docs/town-interiors-housing.md`,
 `docs/town-memory-relationships.md`, `docs/town-human-lifecycle.md`,
@@ -581,7 +584,7 @@ giver's name, target, good zh and action (`talk`/`trade`/`exit` hints).
 - `VisitorProfile` and `VisitorQuests` are preserved **untouched** (no
   earnings, quest expiry/progress, or offer regeneration offline).
 - Resident `ResidentVisitorBonds` edges decay a small bounded amount:
-  `days = min(floor((toTick - fromTick) / 2400), OFFLINE_BOND_MAX_DAYS = 14)`;
+  `days = min(floor((toTick - fromTick) / TOWN_TICKS_PER_DAY), OFFLINE_BOND_MAX_DAYS = 14)`;
   each edge `familiarity/trust/affection -= days * 1` floored at 0; gifts,
   talkCount, lastTick unchanged; `lastDecayDay` set to the resume day. Bonds
   with 0 edges only update `lastDecayDay`.

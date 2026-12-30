@@ -33,6 +33,7 @@ import {
   SPECIES_DEFS,
   WEATHER_KINDS,
   isBadWeather,
+  townRate,
   type AnimalSpecies,
   type EmotionKey,
   type HazardKind,
@@ -296,7 +297,7 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
     genome,
   } = params;
   const base = residentEmotionBaseline(seed, info, prefs, genome ?? undefined);
-  const relax = 0.0016;
+  const relax = townRate(0.0016);
   let dFear = (base.fear - emotions.fear) * relax;
   let dJoy = (base.joy - emotions.joy) * relax;
   let dAnger = (base.anger - emotions.anger) * relax;
@@ -310,86 +311,86 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
 
   // Weather preferences.
   if (weather === prefs.favoriteWeather) {
-    a.joy += isBadWeather(weather) ? 0.04 : 0.03;
+    a.joy += townRate(isBadWeather(weather) ? 0.04 : 0.03);
   } else if (isBadWeather(weather) && !isBadWeather(prefs.favoriteWeather)) {
-    a.sadness += 0.012;
-    if (weather === "storm" && !indoor) a.fear += 0.05;
-    else if (weather === "rain" && !indoor) a.fear += 0.015;
+    a.sadness += townRate(0.012);
+    if (weather === "storm" && !indoor) a.fear += townRate(0.05);
+    else if (weather === "rain" && !indoor) a.fear += townRate(0.015);
   }
   // Darkness outdoors while awake is unnerving.
   if (phase === "night" && !indoor && activity !== "sleeping" && !atFavoritePlace) {
-    a.fear += 0.02;
+    a.fear += townRate(0.02);
   }
   // Nearby predator spike (checked periodically by the resident system).
   if (nearPredator) a.fear += 12;
 
   // Unmet needs appraisal.
   if (needs.hunger <= 22) {
-    a.anger += 0.035;
-    a.sadness += 0.015;
-    a.joy -= 0.015;
-    if (needs.hunger <= 10) a.anger += 0.03;
+    a.anger += townRate(0.035);
+    a.sadness += townRate(0.015);
+    a.joy -= townRate(0.015);
+    if (needs.hunger <= 10) a.anger += townRate(0.03);
   }
   if (needs.thirst <= 22) {
-    a.anger += 0.03;
-    a.disgust += 0.01;
-    a.joy -= 0.015;
+    a.anger += townRate(0.03);
+    a.disgust += townRate(0.01);
+    a.joy -= townRate(0.015);
   }
   if (needs.energy <= 20) {
-    a.sadness += 0.025;
-    a.anger += 0.008;
-    a.joy -= 0.01;
+    a.sadness += townRate(0.025);
+    a.anger += townRate(0.008);
+    a.joy -= townRate(0.01);
   }
   if (needs.hygiene <= 28) {
-    a.disgust += 0.045;
-    a.sadness += 0.008;
-    a.joy -= 0.01;
+    a.disgust += townRate(0.045);
+    a.sadness += townRate(0.008);
+    a.joy -= townRate(0.01);
   }
   if (needs.social <= 25) {
-    a.sadness += 0.03;
-    a.joy -= 0.02;
+    a.sadness += townRate(0.03);
+    a.joy -= townRate(0.02);
   }
 
   // Activities, favorites and social contact.
   if (socializingLike) {
     if (companions >= 1) {
-      a.joy += 0.03;
-      a.sadness -= 0.03;
-      a.fear -= 0.012;
+      a.joy += townRate(0.03);
+      a.sadness -= townRate(0.03);
+      a.fear -= townRate(0.012);
       if (friendPresent) {
-        a.joy += prefs.trait === "socialite" ? 0.045 : 0.03;
-        a.sadness -= 0.01;
+        a.joy += townRate(prefs.trait === "socialite" ? 0.045 : 0.03);
+        a.sadness -= townRate(0.01);
       }
     } else {
-      a.joy += 0.008;
+      a.joy += townRate(0.008);
     }
   }
   if (atFavoritePlace) {
-    a.joy += 0.04;
-    a.sadness -= 0.02;
+    a.joy += townRate(0.04);
+    a.sadness -= townRate(0.02);
   }
   if (activity === "eating") {
     const favoriteMeal = placeId === prefs.favoriteMealVenue;
-    a.joy += 0.025 + (favoriteMeal ? 0.05 : 0);
-    a.anger -= 0.015;
-    if (favoriteMeal) a.sadness -= 0.015;
+    a.joy += townRate(0.025 + (favoriteMeal ? 0.05 : 0));
+    a.anger -= townRate(0.015);
+    if (favoriteMeal) a.sadness -= townRate(0.015);
   }
   if (activity === "washing") {
-    a.disgust -= 0.16;
-    a.sadness -= 0.01;
-    a.joy += 0.01;
+    a.disgust -= townRate(0.16);
+    a.sadness -= townRate(0.01);
+    a.joy += townRate(0.01);
   }
   if ((activity === "resting" || activity === "leisure") && indoor) {
-    a.fear -= 0.03;
-    a.sadness -= 0.015;
-    a.joy += 0.01;
-    if (prefs.trait === "homebody" && placeId === info.homeId) a.joy += 0.015;
+    a.fear -= townRate(0.03);
+    a.sadness -= townRate(0.015);
+    a.joy += townRate(0.01);
+    if (prefs.trait === "homebody" && placeId === info.homeId) a.joy += townRate(0.015);
   }
   if (activity === "sleeping") {
-    a.fear -= 0.02;
-    a.sadness -= 0.01;
+    a.fear -= townRate(0.02);
+    a.sadness -= townRate(0.01);
   }
-  if (indoor && placeId === info.homeId) a.fear -= 0.04;
+  if (indoor && placeId === info.homeId) a.fear -= townRate(0.04);
   // Home comfort (joy) and public interior cleanliness/comfort (minor effects).
   const interior = params.interior ?? null;
   if (interior !== null && indoor) {
@@ -398,7 +399,7 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
       a.joy += comfort * HOME_JOY_COMFORT_BONUS;
     } else if (interior.publicCleanliness < PUBLIC_LOW_CLEANLINESS_THRESHOLD) {
       a.disgust += PUBLIC_LOW_CLEANLINESS_DISGUST;
-      a.joy -= 0.005;
+      a.joy -= townRate(0.005);
     } else if (interior.publicComfort >= 70) {
       a.joy += PUBLIC_HIGH_COMFORT_JOY;
     }
@@ -409,13 +410,13 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
   const hazardKind = params.hazardKind ?? null;
   if (temperatureBand === "freezing" || temperatureBand === "cold") {
     if (!indoor) {
-      const cold = temperatureBand === "freezing" ? 0.018 : 0.008;
+      const cold = townRate(temperatureBand === "freezing" ? 0.018 : 0.008);
       a.sadness += cold;
       a.fear += cold * 0.4;
     }
   } else if (temperatureBand === "scorching" || temperatureBand === "hot") {
     if (!indoor) {
-      const heat = temperatureBand === "scorching" ? 0.016 : 0.007;
+      const heat = townRate(temperatureBand === "scorching" ? 0.016 : 0.007);
       a.anger += heat;
       a.fear += heat * 0.3;
       a.joy -= heat * 0.7;
@@ -423,51 +424,51 @@ export function updateResidentEmotions(params: ResidentEmotionParams): EmotionsC
   }
   if (hazardKind !== null) {
     if (!indoor) {
-      a.fear += 0.015;
-      a.sadness += 0.01;
+      a.fear += townRate(0.015);
+      a.sadness += townRate(0.01);
     } else if (interior !== null && interior.atHome && interior.homeComfort >= 65) {
-      a.fear -= 0.006;
-      a.sadness -= 0.004;
+      a.fear -= townRate(0.006);
+      a.sadness -= townRate(0.004);
     }
   }
   const illnessSeverity = Math.max(0, params.illnessSeverity ?? 0);
   if (illnessSeverity > 0) {
     const factor = (params.illnessTreated === true ? 0.5 : 1) * illnessSeverity;
     const resting = activity === "resting" || activity === "sleeping";
-    a.sadness += (resting ? 0.006 : 0.012) * factor;
-    a.joy -= 0.012 * factor;
-    a.fear += 0.005 * factor;
-    a.anger += 0.004 * factor;
+    a.sadness += townRate((resting ? 0.006 : 0.012) * factor);
+    a.joy -= townRate(0.012 * factor);
+    a.fear += townRate(0.005 * factor);
+    a.anger += townRate(0.004 * factor);
   }
 
   // Crowding.
   if (companions >= 4) {
     const excess = companions - 3;
-    a.anger += excess * 0.025;
-    a.disgust += excess * 0.018;
+    a.anger += townRate(excess * 0.025);
+    a.disgust += townRate(excess * 0.018);
   }
   // Trait colouring.
-  if (prefs.trait === "outdoorsy" && !indoor && !isBadWeather(weather)) a.joy += 0.015;
+  if (prefs.trait === "outdoorsy" && !indoor && !isBadWeather(weather)) a.joy += townRate(0.015);
   if (prefs.trait === "diligent" && (activity === "working" || activity === "studying")) {
-    a.joy += 0.01;
+    a.joy += townRate(0.01);
   }
-  if (prefs.trait === "socialite" && socializingLike && companions >= 1) a.joy += 0.01;
+  if (prefs.trait === "socialite" && socializingLike && companions >= 1) a.joy += townRate(0.01);
   // Skill-driven work/study satisfaction and stress relief.
   if (activity === "working" && params.workSkill !== undefined) {
     const s = clamp(params.workSkill, 0, 100) / 100;
-    a.joy += 0.02 * s;
-    a.anger -= 0.008 * s;
-    if (info.role === "guard") a.fear -= 0.006 * s;
+    a.joy += townRate(0.02 * s);
+    a.anger -= townRate(0.008 * s);
+    if (info.role === "guard") a.fear -= townRate(0.006 * s);
   }
   if (activity === "studying" && params.studySkill !== undefined) {
     const s = clamp(params.studySkill, 0, 100) / 100;
-    a.joy += 0.02 * s;
-    a.anger -= 0.006 * s;
+    a.joy += townRate(0.02 * s);
+    a.anger -= townRate(0.006 * s);
   }
   if (params.rivalPresent === true) {
-    a.anger += 0.025;
-    a.joy -= 0.012;
-    a.fear += 0.006;
+    a.anger += townRate(0.025);
+    a.joy -= townRate(0.012);
+    a.fear += townRate(0.006);
   }
 
   const sens = prefs.emotionalSensitivity;
@@ -551,7 +552,7 @@ export function updateAnimalEmotions(params: AnimalEmotionParams): EmotionsCompo
   } = params;
   const def = SPECIES_DEFS[info.species];
   const base = animalEmotionBaseline(seed, info.species, prefs, fearfulness);
-  const relax = 0.0016;
+  const relax = townRate(0.0016);
   let dFear = (base.fear - emotions.fear) * relax;
   let dJoy = (base.joy - emotions.joy) * relax;
   let dAnger = (base.anger - emotions.anger) * relax;
@@ -567,7 +568,7 @@ export function updateAnimalEmotions(params: AnimalEmotionParams): EmotionsCompo
   if (def.fleeRadius > 0 && nearestPredatorDist !== null) {
     const radius = def.fleeRadius + 5;
     if (nearestPredatorDist < radius) {
-      a.fear += (1 - nearestPredatorDist / radius) * 0.26;
+      a.fear += townRate((1 - nearestPredatorDist / radius) * 0.26);
     }
   }
   if (
@@ -576,65 +577,65 @@ export function updateAnimalEmotions(params: AnimalEmotionParams): EmotionsCompo
     nearestHumanDist < def.fleeRadius + 4
   ) {
     const radius = def.fleeRadius + 4;
-    a.fear += (1 - nearestHumanDist / radius) * (def.fleeRadius > 0 ? 0.12 : 0.06);
+    a.fear += townRate((1 - nearestHumanDist / radius) * (def.fleeRadius > 0 ? 0.12 : 0.06));
   }
   if (badWeather && !isBadWeather(prefs.favoriteWeather)) {
-    a.fear += weather === "storm" ? 0.09 : 0.04;
+    a.fear += townRate(weather === "storm" ? 0.09 : 0.04);
   }
   if (params.phase === "night" && prefs.activityCycle === "diurnal" && def.fleeRadius > 0) {
-    a.fear += 0.015;
+    a.fear += townRate(0.015);
   }
-  if (behavior === "fleeing") a.fear += 0.1;
+  if (behavior === "fleeing") a.fear += townRate(0.1);
 
   // Joy: favorite biome/rest/weather, buddies, eating/grazing.
-  if (atFavoriteBiome) a.joy += 0.022;
+  if (atFavoriteBiome) a.joy += townRate(0.022);
   if (atFavoriteRest && (behavior === "resting" || behavior === "grazing" || behavior === "sleeping")) {
-    a.joy += 0.02;
+    a.joy += townRate(0.02);
   }
-  if (likesWeather) a.joy += 0.028;
+  if (likesWeather) a.joy += townRate(0.028);
   if (
     prefs.sociability >= 50 &&
     nearestBuddyDist !== null &&
     nearestBuddyDist <= 3
   ) {
-    a.joy += 0.03 * (prefs.sociability / 100);
+    a.joy += townRate(0.03 * (prefs.sociability / 100));
   }
-  if (behavior === "eating") a.joy += 0.06;
-  if ((behavior === "grazing" || behavior === "pecking") && emotions.fear < 40) a.joy += 0.015;
-  if (cycleActive && emotions.fear < 25) a.joy += 0.008;
+  if (behavior === "eating") a.joy += townRate(0.06);
+  if ((behavior === "grazing" || behavior === "pecking") && emotions.fear < 40) a.joy += townRate(0.015);
+  if (cycleActive && emotions.fear < 25) a.joy += townRate(0.008);
 
   // Anger: predator hunting drive/aggression + crowding.
   if (def.prey.length > 0) {
-    if (behavior === "hunting") a.anger += 0.12;
-    else if (cycleActive && motion.huntReadyTick <= params.tick) a.anger += 0.008;
+    if (behavior === "hunting") a.anger += townRate(0.12);
+    else if (cycleActive && motion.huntReadyTick <= params.tick) a.anger += townRate(0.008);
     // Hunger-like hunting drive returns as the cooldown elapses.
-    else if (cycleActive) a.anger += 0.004;
+    else if (cycleActive) a.anger += townRate(0.004);
   }
   const crowdThreshold = prefs.sociability >= 50 ? 5 : prefs.sociability >= 30 ? 3 : 2;
   if (sameSpeciesNearby > crowdThreshold) {
     const excess = sameSpeciesNearby - crowdThreshold;
-    a.anger += excess * 0.035;
-    a.disgust += excess * 0.025;
+    a.anger += townRate(excess * 0.035);
+    a.disgust += townRate(excess * 0.025);
   }
 
   // Sadness: separation from buddy / bad weather / resting calm.
   if (prefs.sociability >= 50 && (nearestBuddyDist === null || nearestBuddyDist > 10)) {
-    a.sadness += 0.04;
+    a.sadness += townRate(0.04);
   }
   if (nearestBuddyDist !== null && nearestBuddyDist <= 3) {
-    a.sadness -= 0.025;
-    a.fear -= 0.02;
+    a.sadness -= townRate(0.025);
+    a.fear -= townRate(0.02);
   }
-  if (badWeather && !isBadWeather(prefs.favoriteWeather)) a.sadness += 0.01;
+  if (badWeather && !isBadWeather(prefs.favoriteWeather)) a.sadness += townRate(0.01);
   if ((behavior === "resting" || behavior === "sleeping") && emotions.fear < 40) {
-    a.sadness -= 0.04;
-    a.fear -= 0.05;
-    a.anger -= 0.03;
+    a.sadness -= townRate(0.04);
+    a.fear -= townRate(0.05);
+    a.anger -= townRate(0.03);
   }
-  if ((behavior === "grazing" || behavior === "pecking") && cycleActive) a.sadness -= 0.008;
+  if ((behavior === "grazing" || behavior === "pecking") && cycleActive) a.sadness -= townRate(0.008);
 
   // Disgust: crowding + rain/mud when weather-sensitive and exposed.
-  if (badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover) a.disgust += 0.05;
+  if (badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover) a.disgust += townRate(0.05);
 
   const sens = prefs.emotionalSensitivity;
   const fearScale = a.fear > 0 ? 0.75 + 0.5 * fearfulness : 1;

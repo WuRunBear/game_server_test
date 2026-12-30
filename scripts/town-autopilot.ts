@@ -73,7 +73,12 @@ const MAX_TARGET_RETRIES = 8;
 const MAX_PENDING_COMMANDS = 6;
 const MOVE_DIRECTION_EPSILON = 0.02;
 const MOVE_REFRESH_MS = 2000;
-/** Matches town `VISITOR_STEP` (tiles/tick at full move intent). */
+/**
+ * Matches town `VISITOR_STEP` at the default legacy 2400-ticks/day scale
+ * (tiles/tick at full move intent). At a scaled realtime day the server step
+ * is smaller; this only affects the final deceleration heuristic (the bot
+ * still steers toward the waypoint and stops within ARRIVAL_RADIUS).
+ */
 const TOWN_VISITOR_STEP = 0.7;
 const MIN_STEER_MAGNITUDE = 0.1;
 

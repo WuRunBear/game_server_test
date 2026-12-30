@@ -1,5 +1,12 @@
 # Town hazards, seasons, health & security (roadmap 2.4)
 
+Time/time-scale note: day/minute schedules and day-based illness/hazard/security
+windows use live `TOWN_TICKS_PER_DAY` / `tickForMinute` (default 2400,
+realtime 1,728,000 with `TICK_RATE=20`; see `docs/town.md` §Time-scale
+decoupling). Event cooldown ticks and `SECURITY_RESPONSE_TICKS` scale with game
+time; the 20-tick clinic scan (`ctx.tick % 20 === 0`) is an operational cadence
+not scaled with `TOWN_TICKS_PER_DAY`.
+
 This document specifies the additive **seasons + extreme weather hazards**,
 **resident health / illness / clinic**, and **town security / guard incidents**
 layer for `games/town`. It is a companion to `docs/town.md`,

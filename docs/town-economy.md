@@ -8,9 +8,11 @@ integration, stats/events/trace/lab metrics, the client contract for a future
 dashboard overlay, tests and measured lab results.
 
 All economy state is plain JSON in replicated + persisted components. The
-simulation is deterministic fixed-tick (`TOWN_TICKS_PER_DAY = 2400`, 20 tps):
-no wall-clock time and no `Math.random`; all variation derives from
-`sim.seed`, day/tick and resident/plot ids. There are no new dependencies.
+simulation is deterministic fixed-tick (`TOWN_TICKS_PER_DAY`, default 2400;
+legacy fast labs at 20 tps; set `1728000` with `TICK_RATE=20` for 1:1 real
+time — see `docs/town.md` §Time-scale decoupling): no wall-clock time and no
+`Math.random`; all variation derives from `sim.seed`, day/tick and
+resident/plot ids. There are no new dependencies.
 
 `docs/town.md` intentionally was not edited by this lane; the integration notes
 at the end list what the parent should merge into `docs/town.md` after the
@@ -126,7 +128,7 @@ tailor weave 2 / sew 2.5, carpentry 1.2.
 
 - For each adult worker with `workTicksToday > 0` (and role category `worker`):
   `attendance = clamp(workTicks / scheduledShiftTicks(role, settledDay), 0, 1.1)`
-  where `scheduledShiftTicks = (shiftEndMin - shiftStartMin) * 2400 / 1440`
+  where `scheduledShiftTicks = (shiftEndMin - shiftStartMin) * TOWN_TICKS_PER_DAY / 1440`
   using the weekday shift, or the weekend shift if `settledDay` is a weekend
   and that role has one (fallback weekday shift).
 - `workerFactor = attendance * (0.6 + 0.8 * roleSkill/100)` (role primary skill
@@ -171,7 +173,7 @@ feed wages and production quality.
   `vegetables` → good `vegetables`, `growDays 5`, `baseYield 20`.
 - **Daily pass** (`advanceCropsDay(pure)`), run once per settlement for
   `settledDay` using deterministic weather at 09:00 of that day
-  (`weatherForTick((day-1)*2400 + 600, seed)`):
+  (`weatherForTick(tickForMinute(day, 360), seed)`; legacy `(day-1)*2400 + 600` at 2400/day):
   - Weather growth factors: `clear 1.05, overcast 0.9, rain 1.35, storm 0.6`.
   - Weather health deltas: `clear +1, overcast +1, rain +2, storm -6`; health
     clamps to `[CROP_HEALTH_FLOOR=30, 100]` (storms never wipe a field).
@@ -703,7 +705,7 @@ Key economy outcomes (30-day default lab):
 
 - Per-tick overhead of `createEconomySystem` is small: resident component
   checks/work accrual with persisted writes batched every 20 ticks; meals and
-  shopping are event-driven; daily settlement runs once per 2400 ticks.
+  shopping are event-driven; daily settlement runs once per game day (`TOWN_TICKS_PER_DAY` ticks; 2400 at the default).
   Measured 5-day default lab **1.886 ms/tick** (baseline ~1.67; budget
   ~<3 ms/tick), 30-day default **2.349 ms/tick** (baseline ~2.3).
 - Snapshot growth from economy components is bounded and compact: `TownCrops`

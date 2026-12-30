@@ -64,7 +64,7 @@ API key or raw base URL.
 | `TOWN_AI_CIRCUIT_COOLDOWN_MS` | integer `100..3600000` | `30000` | Base cooldown when the breaker opens. |
 | `TOWN_AI_CIRCUIT_MAX_COOLDOWN_MS` | integer `100..3600000` ≥ cooldown | `300000` | Cap for exponential backoff (`base * 2^(openCount-1)`). |
 | `TOWN_AI_SKIP_SLEEPING` | `1`/`true`/`0`/`false` | `false` | When true, poll skips residents whose `ResidentState.activity === "sleeping"` (counted in `skipped`). Default false preserves legacy behavior/tests. |
-| `TOWN_AI_PLAN_STEP_TICKS` | integer `1..600` | `60` | Default duration in ticks for a plan step without `until` (stored per step at plan acceptance). |
+| `TOWN_AI_PLAN_STEP_TICKS` | integer `1..600` | `60` | Default duration in **operational ticks** for a plan step without `until` (stored per step at plan acceptance; not scaled by `TOWN_TICKS_PER_DAY` — 60 ticks = 3 s real at 20 tps, see `docs/town.md` §Time-scale decoupling). |
 | `TOWN_AI_MAX_PLAN_STEPS` | integer `1..4` | `4` | Maximum plan length accepted (larger plans are `invalid` with `plan_too_long`). |
 | `TOWN_AI_MAX_OUTPUT_TOKENS` | integer `16..1024` | `120` | `max_tokens` sent in chat-completions request (unchanged default keeps legacy tests/provider behavior; raise for multi-step plan output if needed). |
 

@@ -52,6 +52,7 @@ import {
   TOWN_TICKS_PER_DAY,
   clockForTick,
   isInteriorOpenAt,
+  townTicks,
   type HazardSeverity,
   type IllnessKind,
 } from "./content.js";
@@ -536,7 +537,7 @@ export function runDailyHealthPass(
       ctx,
       runtime,
       "illness",
-      60,
+      townTicks(60),
       `Town health: ${parts.join(", ")} (day ${day}).`,
       {
         day,
@@ -711,7 +712,8 @@ export function createHealthSystem(sim: TownSim): System {
     const runtime = world.getComponent(worldEid, TownRuntime) ?? ensureRuntime(world);
     ensureTownHealthComponent(world, clock.day);
 
-    // Clinic treatment check every 20 ticks (bounded; cheap scan). Lazy
+    // Clinic treatment check every 20 ticks (operational cadence, not game
+    // time: treatment itself is a one-off daily capacity effect). Lazy
     // fallback health creation also runs at this cadence (fresh spawns always
     // have ResidentHealth from helpers.spawnResident).
     if (ctx.tick % 20 === 0) {
@@ -740,7 +742,7 @@ export function createHealthSystem(sim: TownSim): System {
           ctx,
           runtime,
           "clinic",
-          30,
+          townTicks(30),
           `Clinic treated ${treatedCount} patient${treatedCount === 1 ? "" : "s"} (${feeTotal} coins in fees).`,
           {
             day: clock.day,

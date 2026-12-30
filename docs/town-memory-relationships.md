@@ -3,7 +3,10 @@
 This document accompanies backlog item 1.7 in `games/town`. It is self-contained
 and written to be merged into `docs/town.md` once the dashboard lane finishes.
 Everything is deterministic, code-first TypeScript; there are no new
-dependencies, no wall-clock time and no `Math.random`.
+dependencies, no wall-clock time and no `Math.random`. Day-based timings use
+live `TOWN_TICKS_PER_DAY` (default 2400; realtime `1728000` — see
+`docs/town.md` §Time-scale decoupling); per-tick skill practice rates are
+scaled by `townRate` in `skills.ts`.
 
 ## Files and data flow
 
@@ -155,7 +158,7 @@ when relationship data is absent.
 Constants (`games/town/memory.ts`):
 
 - `MEMORY_MAX_ENTRIES = 24`
-- `MEMORY_CONSOLIDATION_TICKS = 2 * 2400` (2 simulated days)
+- `MEMORY_CONSOLIDATION_TICKS = 2 * TOWN_TICKS_PER_DAY` (2 simulated days; 4800 at the default)
 - `MEMORY_DECAY_GRACE_DAYS = 2`, `MEMORY_DAILY_IMPORTANCE_DECAY = 1`
 - `MEMORY_MAX_AGE_DAYS = 45`, `MEMORY_LOW_IMPORTANCE = 10`
 - `MEMORY_RECALL_BIAS_DAYS = 30`, `MEMORY_AI_SUMMARY_LIMIT = 5`
@@ -428,7 +431,7 @@ Retirees get a broad `social` skill and one deterministic hobby skill from
   A restored snapshot continues deterministically with bounded sizes; manually
   missing components are lazily initialized by the society system.
 - **Offline (`advanceTownOffline`)**: for full simulated days elapsed
-  (`floor((toTick-fromTick)/2400)`), capped to 120 days:
+  (`floor((toTick-fromTick)/TOWN_TICKS_PER_DAY)`), capped to 120 days:
   - `offlineAgeMemory`: closed-form age decay, forgetting, capacity trim, plus
     one compact `milestone` reflection memory (`importance 12`, valence 0,
     summary `"resumed after N days away"`).
@@ -531,7 +534,7 @@ The current `clients/town/index.html` was not modified and keeps working
    stats across identical runs), snapshot restore mid-state continuation, AI
    observation/prompt fields, offline aging safety/determinism/extreme jumps,
    pure offline helpers, and a 30-day small-town lab run (6 residents, 0
-   animals, `sampleEvery=2400`) checking invariants, bounds, evolution, healthy
+   animals, `sampleEvery=2400` at the default 2400-ticks/day scale) checking invariants, bounds, evolution, healthy
    needs/emotions, performance and snapshot bytes.
 
 Existing town suites (human lifecycle, preferences/emotions, AI, residents,

@@ -44,6 +44,7 @@ import {
   TOWN_TICKS_PER_DAY,
   clockForTick,
   homeHouseholdNumber,
+  townTicks,
   initialResidentRoleCounts,
   type AgeGroup,
   type ResidentRole,
@@ -406,7 +407,7 @@ function marryResidents(
     ctx,
     runtime,
     "marriage",
-    10,
+    townTicks(10),
     `${a.info.name} and ${b.info.name} married at ${homeName(destHome)}.`,
     {
       residentId: a.info.id,
@@ -614,7 +615,7 @@ export function handleResidentIllnessDeath(
     ctx,
     runtime,
     "resident-died",
-    10,
+    townTicks(10),
     `${entry.info.name} died after a severe illness (${residentAgeDays(entry.lifecycle)} days).`,
     {
       residentId: entry.info.id,
@@ -803,7 +804,7 @@ function runDaily(
       ctx,
       runtime,
       "resident-died",
-      10,
+      townTicks(10),
       `${entry.info.name} died peacefully at home of old age (${residentAgeDays({
         ...entry.lifecycle,
         ageTicks: nextAge,
@@ -834,7 +835,7 @@ function runDaily(
         ctx,
         runtime,
         "resident-aged",
-        40,
+        townTicks(40),
         `${entry.info.name} became a student.`,
         {
           residentId: entry.info.id,
@@ -878,7 +879,7 @@ function runDaily(
         ctx,
         runtime,
         "resident-aged",
-        40,
+        townTicks(40),
         `${entry.info.name} retired.`,
         {
           residentId: entry.info.id,
@@ -1016,7 +1017,7 @@ function runDaily(
       ctx,
       runtime,
       "resident-aged",
-      40,
+      townTicks(40),
       `${entry.info.name} became a ${ROLE_DEFS[entry.info.role].label.toLowerCase()}.`,
       {
         residentId: entry.info.id,
@@ -1271,7 +1272,7 @@ function processDueBirths(
     ) {
       writeLifecycle(world, mother, {
         ...mother.lifecycle,
-        pregnancy: { ...pregnancy, dueTick: ctx.tick + 600 },
+        pregnancy: { ...pregnancy, dueTick: ctx.tick + townTicks(600) },
       });
       continue;
     }
@@ -1420,7 +1421,7 @@ function processDueBirths(
         ctx,
         runtime,
         "resident-born",
-        5,
+        townTicks(5),
         `${mother.info.name} gave birth to ${name}.`,
         {
           residentId: id,

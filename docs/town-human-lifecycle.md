@@ -3,7 +3,10 @@
 This document accompanies backlog item 1.6 (`games/town` human lifecycle). It is
 the source for merging into `docs/town.md` once the dashboard lane finishes.
 Everything is deterministic, code-first TypeScript; no wall-clock time,
-`Math.random`, JSON content files or new dependencies are used.
+`Math.random`, JSON content files or new dependencies are used. All day-based
+timings use live `TOWN_TICKS_PER_DAY` (default 2400; realtime
+`TOWN_TICKS_PER_DAY=1728000` with `TICK_RATE=20` gives 1:1 real time; see
+`docs/town.md` §Time-scale decoupling).
 
 ## Files and components added
 
@@ -27,7 +30,7 @@ New components in `games/town/components.ts` (all plain JSON, registered in
 ```ts
 {
   sex: "male" | "female";
-  ageTicks: number;                 // accumulated age, 1 day = TOWN_TICKS_PER_DAY (2400)
+  ageTicks: number;                 // accumulated age, 1 day = TOWN_TICKS_PER_DAY (default 2400)
   lifeStage: "child" | "teen" | "adult" | "elder";
   lifespanTicks: number;            // individual effective lifespan
   pregnancy: HumanPregnancy | null;
@@ -149,7 +152,7 @@ Daily processing runs once per day when `clock.day > lastLifecycleDay` and
 `minuteOfDay >= 360` (06:00), then `lastLifecycleDay = clock.day`. Due births
 are checked every tick after daily processing. Order inside the daily pass:
 
-1. **Aging**: every living resident's `ageTicks += 2400`; `lifeStage` is
+1. **Aging**: every living resident's `ageTicks += TOWN_TICKS_PER_DAY`; `lifeStage` is
    recomputed from `ageTicks`/`lifespanTicks`. If `ageTicks >= lifespanTicks`
    the resident is queued for old-age death (no transition).
 2. **Old-age death** (see below).
@@ -181,7 +184,7 @@ are checked every tick after daily processing. Order inside the daily pass:
   Candidates sorted by score descending, tie by pair key; greedy disjoint
   selection up to `max(1, round(singleAdults * 0.12))` new pairs/day. Pairs get
   reciprocal `courtshipPartnerId`/`courtshipStartTick`.
-- A courtship progresses when still valid after `courtshipDays * 2400` ticks
+- A courtship progresses when still valid after `courtshipDays * TOWN_TICKS_PER_DAY` ticks
   (default 2 days → earliest marriage day 4 06:00). Invalid courtships
   (death, stage change, kin, marriage) clear both sides.
 - `marryResidents` requires both still single/adult/opposite sex/not kin;
@@ -220,19 +223,19 @@ clamped `0.05..1`; `0` at/above cap (conception skipped). Pre-check also
 returns 0 if home is full. Deterministic roll:
 `hash32(seed, day, motherEid, fatherEid, 0xc0ce) / 2^32 < chance`.
 
-Conception stores `pregnancy` on the mother with `dueTick = tick + gestationDays*2400`,
+Conception stores `pregnancy` on the mother with `dueTick = tick + gestationDays*TOWN_TICKS_PER_DAY`,
 `conceivedTick`, `fatherId`, `fatherEntityId`, `fatherName`,
 `fatherGenome = cloneResidentGenome(fatherGenome)` (deep clone, survives father
 death/restore), `litterSize = 1` or `2` (4% deterministic twins via
 `conceiveHumanLitterSize`). Mother's cooldown is set to
-`dueTick + 2*2400` (birth cooldown). While pregnant she keeps normal needs/
+`dueTick + 2*TOWN_TICKS_PER_DAY` (birth cooldown). While pregnant she keeps normal needs/
 schedule; no special pregnancy schedule.
 
 ### Birth
 
 Checked every tick: a living female with `pregnancy !== null && tick >= dueTick`.
 If home room < `litterSize` or the hard population cap would be exceeded, the
-pregnancy is deferred (`dueTick = tick + 600`, 6 game hours); otherwise it
+pregnancy is deferred (`dueTick = tick + townTicks(600)`, 6 game hours; 600 ticks at 2400/day); otherwise it
 births the full litter (twins together).
 
 For each child:
@@ -267,7 +270,7 @@ For each child:
   updated; `resident-born` event (cooldown 5, bounded; twins/share tick may
   emit one event due cooldown).
 - Mother's `pregnancy` cleared; cooldown extended to at least
-  `tick + 2*2400`.
+  `tick + 2*TOWN_TICKS_PER_DAY`.
 
 ### Death
 

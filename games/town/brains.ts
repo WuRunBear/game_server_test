@@ -77,6 +77,7 @@ import {
   isBadWeather,
   isHarshEnvironment,
   isWeekendDay,
+  townTicks,
   weekdayForDay,
   type ActivityCode,
   type AiAction,
@@ -1142,7 +1143,7 @@ const actionShop: BtNode<ResidentBrainContext> = action("errands", (ctx) => {
     emitEvent(
       ctx,
       "purchase",
-      240,
+      townTicks(240),
       shopping.major === "clothes"
         ? `${ctx.info.name} bought new clothes at ${place.name}.`
         : `${ctx.info.name} bought furniture at ${place.name}.`,

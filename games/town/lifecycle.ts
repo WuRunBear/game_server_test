@@ -1,10 +1,11 @@
 /**
  * Deterministic animal lifecycle and forage/ecology helpers.
  *
- * Tick scale: 20 tps, TOWN_TICKS_PER_DAY = 2400. Founders are adults with
- * deterministic sex/age/satiety and generation 0; offspring inherit genomes
- * and mature/grow old according to stored lifecycle timers. Forage biomass is
- * stored in TownForage per biome and regrows once per day with weather.
+ * Tick scale: configurable `TOWN_TICKS_PER_DAY` (default legacy 2400; realtime
+ * lab 1,728,000 at 20 tps). Founders are adults with deterministic
+ * sex/age/satiety and generation 0; offspring inherit genomes and mature/grow
+ * old according to stored lifecycle timers. Forage biomass is stored in
+ * TownForage per biome and regrows once per day with weather.
  */
 import type {
   AnimalLifecycleComponent,
@@ -18,6 +19,9 @@ import {
   SPECIES_DEFS,
   SPECIES_LIFECYCLE,
   TOWN_TICKS_PER_DAY,
+  roundTownQuantity,
+  townRate,
+  townTicks,
   type AnimalAgeClass,
   type AnimalSex,
   type AnimalSpecies,
@@ -41,15 +45,16 @@ import { clamp, hash32 } from "./random.js";
 import type { AnimalGenomeComponent } from "./components.js";
 
 export const ANIMAL_SATIETY_MAX = 100;
-/** Base satiety decay per tick for an average metabolism/size animal. */
-export const ANIMAL_SATIETY_DECAY_BASE = 0.016;
-/** Biomass units consumed per tick by an average-sized herbivore. */
-export const FORAGE_INTAKE_PER_TICK = 0.012;
-/** Sustained zero-satiety ticks before starvation death. */
-export const STARVATION_DEATH_TICKS = 360;
+/** Base satiety decay per tick for an average metabolism/size animal (scaled to live ticks). */
+export const ANIMAL_SATIETY_DECAY_BASE = townRate(0.016);
+/** Biomass units consumed per tick by an average-sized herbivore (scaled to live ticks). */
+export const FORAGE_INTAKE_PER_TICK = townRate(0.012);
+/** Sustained zero-satiety ticks before starvation death (game-time scaled). */
+export const STARVATION_DEATH_TICKS = townTicks(360);
 export const MATING_SATIETY_MIN = 55;
 export const MATING_RADIUS = 16;
-export const MATING_CHECK_INTERVAL = 60;
+/** Periodic mating query interval (scaled; integer live ticks for modulo checks). */
+export const MATING_CHECK_INTERVAL = Math.max(1, Math.round(townTicks(60)));
 export const PET_DAILY_FEED_SATIETY = 85;
 export const DOMESTIC_DAILY_PROVISION_SATIETY = 60;
 export const PET_SCAVENGE_SATIETY_THRESHOLD = 20;
@@ -71,7 +76,7 @@ function round1(value: number): number {
 export function effectiveLifespan(species: AnimalSpecies, genome: AnimalGenomeComponent): number {
   const base = SPECIES_LIFECYCLE[species].lifespanTicks;
   const longevity = animalPhenotype(genome, "longevity");
-  return Math.max(600, Math.round(base * (0.8 + 0.45 * longevity)));
+  return Math.max(townTicks(600), Math.round(base * (0.8 + 0.45 * longevity)));
 }
 
 /** Build the persisted lifecycle for a founder animal. */
@@ -294,7 +299,7 @@ export function regrowForageForDay(
   for (const biome of FORAGE_BIOMES) {
     const pool = next.biomes[biome];
     const growth = pool.capacity * FORAGE_REGROWTH_RATE * combined;
-    pool.biomass = Math.round(Math.min(pool.capacity, pool.biomass + growth) * 1000) / 1000;
+    pool.biomass = roundTownQuantity(Math.min(pool.capacity, pool.biomass + growth));
   }
   next.lastRegrowthDay = day;
   return next;
@@ -310,7 +315,7 @@ export function consumeForage(
   const wanted = Math.max(0, amount);
   const eaten = Math.min(pool.biomass, wanted);
   if (eaten <= 0) return { eaten: 0, changed: false };
-  pool.biomass = Math.round(Math.max(0, pool.biomass - eaten) * 1000) / 1000;
+  pool.biomass = roundTownQuantity(Math.max(0, pool.biomass - eaten));
   return { eaten, changed: true };
 }
 
@@ -318,7 +323,7 @@ export function consumeForage(
 export function totalForageBiomass(forage: TownForageComponent): number {
   let total = 0;
   for (const biome of FORAGE_BIOMES) total += forage.biomes[biome].biomass;
-  return Math.round(total * 1000) / 1000;
+  return roundTownQuantity(total);
 }
 
 /**
@@ -330,7 +335,7 @@ export function gestationTicksFor(
   fertilityPhenotype: number,
 ): number {
   const base = SPECIES_LIFECYCLE[species].gestationTicks;
-  return Math.max(120, Math.round(base * (1.1 - 0.2 * clamp(fertilityPhenotype, 0, 1))));
+  return Math.max(townTicks(120), Math.round(base * (1.1 - 0.2 * clamp(fertilityPhenotype, 0, 1))));
 }
 
 export function matingCooldownTicksFor(
@@ -338,7 +343,7 @@ export function matingCooldownTicksFor(
   fertilityPhenotype: number,
 ): number {
   const base = SPECIES_LIFECYCLE[species].matingCooldownTicks;
-  return Math.max(240, Math.round(base * (1.25 - 0.5 * clamp(fertilityPhenotype, 0, 1))));
+  return Math.max(townTicks(240), Math.round(base * (1.25 - 0.5 * clamp(fertilityPhenotype, 0, 1))));
 }
 
 export function makePregnancy(params: {
