@@ -245,7 +245,9 @@ fn old_saves_start_with_no_made_up_meetings_and_malformed_history_fails_closed()
     old.advance_empty(90).unwrap();
     let mut data = json!(old.save());
     let stores = &mut data["game"]["state"]["settlement"]["stores"];
-    stores.as_object_mut().unwrap().remove("daily");
+    for key in ["daily", "supply", "preserving", "portions"] {
+        stores.as_object_mut().unwrap().remove(key);
+    }
     assert!(open(data.clone()).is_err());
     data["game"]["state"]["version"] = json!(11);
     let migrated = open(data).unwrap();

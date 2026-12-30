@@ -28,6 +28,46 @@ impl crate::World {
         Some((p.x, p.y))
     }
 
+    /// Advance an unoccupied town and count only settled bites. Resolve each
+    /// roster slot before the next tick can reorder it. Keep the report out
+    /// of saves and the normal server loop.
+    pub fn survey_town_grazing(&mut self, ticks: u64) -> Result<Value, String> {
+        if !self.online.is_empty()
+            || ticks > CYCLE
+            || ticks > crate::ecology::MAX_SAFE - self.tick
+            || !matches!(&self.scene,crate::world::Scene::Landscape(l) if l.town.is_some())
+        {
+            return Err("expected an offline town and at most one day".into());
+        }
+        let mut wild = std::collections::HashSet::new();
+        let mut stock = std::collections::HashSet::new();
+        let (mut wild_bites, mut stock_bites, mut shared) = (0_u64, 0_u64, 0_u64);
+        for _ in 0..ticks {
+            self.advance_empty(1)?;
+            let crate::world::Scene::Landscape(l) = &self.scene else {
+                unreachable!()
+            };
+            let t = l.town.as_ref().unwrap();
+            for (who, half) in l.eco.fauna.bites.diners() {
+                shared += u64::from(half);
+                match who {
+                    Consumer::Wild(i) => {
+                        wild.insert(t.wildlife.diner_id(i));
+                        wild_bites += 1;
+                    }
+                    Consumer::Domestic(i) => {
+                        stock.insert(t.stock.diner_id(i));
+                        stock_bites += 1;
+                    }
+                }
+            }
+        }
+        Ok(
+            json!({"wildDiners":wild.len(),"stockDiners":stock.len(),"wildBites":wild_bites,
+            "stockBites":stock_bites,"sharedBites":shared,"grassRemoved":wild_bites+stock_bites-shared}),
+        )
+    }
+
     /// Offline trial totals without a player session or access to credentials.
     pub fn town_census(&self) -> Option<Value> {
         let crate::world::Scene::Landscape(l) = &self.scene else {
@@ -73,6 +113,15 @@ impl crate::World {
         );
         row["materials"] = json!(t.material());
         row["foxes"] = json!(l.eco.state.foxes.len());
+        row["largeGrass"] = json!(l.eco.state.rooted.as_ref()?.large_grass());
+        row["minerals"] = json!(
+            l.eco
+                .state
+                .nutrients
+                .iter()
+                .map(|&n| u64::from(n))
+                .sum::<u64>()
+        );
         row["grass"] = json!(
             l.eco
                 .state
@@ -116,7 +165,7 @@ impl Town {
         let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
             "residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,"ducks":ducks,"goats":goats,
-            "duckEggs":duck_eggs,"goatMilk":goat_milk,"daily":self.daily_summary(),"gardens":self.stores.gardens.summary(),
+            "duckEggs":duck_eggs,"goatMilk":goat_milk,"daily":self.daily_summary(),"preserving":self.stores.preserving.summary(),"portions":self.stores.portions.summary(),"gardens":self.stores.gardens.summary(),
             "rabbits":s.cells.iter().map(|c|usize::from(c[3])).sum::<usize>(),
             "voles":s.voles.iter().copied().map(usize::from).sum::<usize>(),
             "hungry":self.residents.iter().filter(|r|r.body.alive() && r.body.hunger>=6).count(),
@@ -138,6 +187,7 @@ impl Town {
             nearby(x as f64, y as f64)
         };
         let mut result = self.stock.entities(&nearby, s, tick, &eco.fauna.bites);
+        result.extend(self.stores.portions.entities(&nearby));
         result.extend(self.wildlife.entities(&nearby, s, &eco.fauna));
         for fox in &s.foxes {
             let (p, moving) = s.fox_position(fox, tick);
@@ -171,7 +221,7 @@ impl Town {
             let (x, y) = position(yard.home);
             result.push(
                 json!({"id":format!("house-{}",yard.home),"kind":"house","x":x,"y":y,
-                "cellId":format!("h{}",yard.home),"garden":self.stores.gardens.view(s,yard.home,tick),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
+                "cellId":format!("h{}",yard.home),"rack":self.stores.preserving.view(yard.home),"garden":self.stores.gardens.view(s,yard.home,tick),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
             );
         }
         if !visible(COMMON) {
@@ -179,7 +229,7 @@ impl Town {
         }
         let (x, y) = position(COMMON);
         result.push(json!({"id":"granary","kind":"granary","x":x,"y":y,
-            "cellId":format!("h{COMMON}"),"garden":self.stores.gardens.view(s,COMMON,tick),"food":self.stores.granary,"market":self.stores.market.view()}));
+            "cellId":format!("h{COMMON}"),"rack":self.stores.preserving.view(COMMON),"garden":self.stores.gardens.view(s,COMMON,tick),"food":self.stores.granary,"market":self.stores.market.view()}));
         result
     }
 }

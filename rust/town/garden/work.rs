@@ -29,6 +29,7 @@ impl Access {
         g: &Gardens,
         b: &Human,
         a: Action,
+        selective: bool,
     ) -> Result<(), &'static str> {
         let (j, i) = self.patch(g)?;
         let p = &g.patches[j];
@@ -41,7 +42,7 @@ impl Access {
             }
             SortSeed if p.seeds.iter().all(|&n| n >= SEEDS) => Err("seed_full"),
             SowBeans | SowTurnip => {
-                let k = p.open().ok_or("garden_full")?;
+                let k = p.sowing_site(s, i, a, selective)?;
                 let at = sample(s, point(i, k));
                 if at.burning || at.depth > DEEP {
                     return Err("unsafe");
@@ -67,6 +68,7 @@ impl Access {
         g: &mut Gardens,
         b: &mut Human,
         a: Action,
+        selective: bool,
     ) -> Result<(), &'static str> {
         let (j, i) = self.patch(g)?;
         let p = &mut g.patches[j];
@@ -85,7 +87,7 @@ impl Access {
                 g.counts.sorted += 1;
             }
             SowBeans | SowTurnip => {
-                let k = p.open().ok_or("garden_full")?;
+                let k = p.sowing_site(s, i, a, selective)?;
                 let species = if a == SowBeans {
                     Variety::Beans
                 } else {
@@ -146,6 +148,52 @@ impl Access {
 }
 
 impl Patch {
+    // The first empty bed might be submerged, bone dry or stripped of minerals.
+    // Resolve again at completion. Seeds do not claim a future vacancy.
+    fn sowing_site(
+        &self,
+        s: &EcologySave,
+        i: usize,
+        action: Action,
+        selective: bool,
+    ) -> Result<usize, &'static str> {
+        let first = self.open().ok_or("garden_full")?;
+        if !selective {
+            return Ok(first);
+        }
+        let needs = if action == SowBeans {
+            Variety::Beans.moisture()
+        } else {
+            Variety::Turnip.moisture()
+        };
+        self.crops
+            .iter()
+            .enumerate()
+            .filter_map(|(k, slot)| {
+                if slot.is_some() {
+                    return None;
+                }
+                let soil = sample(s, point(i, k));
+                if soil.depth > DEEP || soil.burning {
+                    return None;
+                }
+                let minerals = soil.nutrients.saturating_add(self.compost);
+                Some((
+                    k,
+                    (
+                        soil.water >= needs && minerals > 0,
+                        soil.water >= needs,
+                        minerals.min(6),
+                        soil.water,
+                        std::cmp::Reverse(k),
+                    ),
+                ))
+            })
+            .max_by_key(|v| v.1)
+            .map(|v| v.0)
+            .ok_or("unsafe")
+    }
+
     fn pick(&self, s: &EcologySave, i: usize) -> Option<usize> {
         self.crops
             .iter()
@@ -206,7 +254,12 @@ impl Gardens {
                 p.open().is_some() && p.seeds[0] + p.seeds[1] < 2
             })
     }
-    pub(in crate::town) fn chores(&self, s: &EcologySave, i: usize) -> Vec<Action> {
+    pub(in crate::town) fn chores(
+        &self,
+        s: &EcologySave,
+        i: usize,
+        selective: bool,
+    ) -> Vec<Action> {
         if !self.enabled() {
             return vec![];
         }
@@ -218,7 +271,7 @@ impl Gardens {
         if p.count() > 0 && p.dry(s, i) > 0 {
             tasks.push(Water);
         }
-        if let Some(k) = p.open() {
+        if let Ok(k) = p.sowing_site(s, i, SowTurnip, selective) {
             let root = point(i, k);
             let water = sample(s, root).water;
             // If nobody can irrigate this bed, save seed for wetter days.
@@ -230,7 +283,10 @@ impl Gardens {
                 tasks.extend([SowTurnip, SowBeans]);
             } else if !self.explore() || irrigation {
                 tasks.extend([SowBeans, SowTurnip]);
-            } else if water >= Variety::Beans.moisture() {
+            } else if p
+                .sowing_site(s, i, SowBeans, selective)
+                .is_ok_and(|slot| sample(s, point(i, slot)).water >= Variety::Beans.moisture())
+            {
                 tasks.push(SowBeans);
             }
         }

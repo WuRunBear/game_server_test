@@ -14,6 +14,7 @@ mod fox_report;
 mod pasture;
 mod patrol;
 mod replay;
+mod supply_report;
 
 #[derive(Component)]
 struct Animal {
@@ -68,6 +69,9 @@ fn stress(count: usize) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "supply") {
+        return supply_report::run(&args[1..], io::BufWriter::new(io::stdout().lock()));
+    }
     if args.first().is_some_and(|a| a == "daily") {
         return daily_report::run(&args[1..], io::BufWriter::new(io::stdout().lock()));
     }
@@ -181,7 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | daily [days] [world] | census [days] [world]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | supply [days] [world] | daily [days] [world] | census [days] [world]"
                 .into(),
         );
     }

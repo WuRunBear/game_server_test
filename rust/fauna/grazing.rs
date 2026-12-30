@@ -21,6 +21,7 @@ pub(crate) const BITE: PlantFood = PlantFood {
     units: 1,
 };
 pub(crate) const REACH: f64 = 8.;
+pub(crate) const BASE_SIGHT: f64 = 90.;
 const BITE_TICKS: u64 = 8;
 
 // The animal holds its place for a bite, not the food. Keep only a stable
@@ -90,6 +91,20 @@ impl Feeding {
 
 pub(crate) fn within_reach(position: Point, goal: Point) -> bool {
     position.distance_squared(goal) <= REACH * REACH
+}
+
+// Appetite extends the search radius. Short trips are always within
+// perception, so they need no second neighbourhood or mood calculation.
+pub(crate) fn in_sight(at: Point, goal: Point, radius: impl FnOnce() -> f64) -> bool {
+    let distance = at.distance_squared(goal);
+    distance <= BASE_SIGHT * BASE_SIGHT || distance <= radius().powi(2)
+}
+
+// A named plant is stationary. Query its exact position in the local
+// index, with the same fire and immersion filters as a normal search.
+pub(crate) fn edible_shoot(s: &EcologySave, goal: Point, id: u64) -> bool {
+    s.reachable_grass(goal, 0.)
+        .any(|(_, _, plant, tissue)| plant == id && tissue > 0)
 }
 
 // The old population layers are only a broad-phase index in a spatial
@@ -211,6 +226,10 @@ pub(crate) enum Consumer {
 pub(crate) struct Bites(std::collections::HashMap<Consumer, ((u64, usize), bool)>);
 
 impl Bites {
+    pub(crate) fn diners(&self) -> impl Iterator<Item = (Consumer, bool)> + '_ {
+        self.0.iter().map(|(&who, &(_, shared))| (who, shared))
+    }
+
     pub(crate) fn clear(&mut self) {
         self.0.clear();
     }
@@ -368,6 +387,27 @@ mod tests {
         s.rooted = Some(Rooted::found(&mut s));
         let (id, pos) = choose_shoot(&s, PATCH, Point::default(), DIET).unwrap();
         (s, id, pos)
+    }
+
+    #[test]
+    fn checking_a_shoot_respects_identity_fire_and_immersion_without_consuming_it() {
+        let (mut s, id, _) = blade();
+        s.fine = Some(crate::environment::Ground::new(&s, 0));
+        let goal = Rooted::position(&s, PATCH, id);
+        for cell in &mut s.cells {
+            cell[4] = 0;
+            cell[0] = 60;
+        }
+        assert!(edible_shoot(&s, goal, id));
+        assert!(!edible_shoot(&s, goal, id + 1));
+        s.burn_age[PATCH] = 1;
+        assert!(!edible_shoot(&s, goal, id));
+        s.burn_age[PATCH] = 0;
+        for cell in &mut s.cells {
+            cell[4] = 55;
+        }
+        assert!(!edible_shoot(&s, goal, id));
+        assert_eq!(s.cells[PATCH][2], 1);
     }
 
     #[test]

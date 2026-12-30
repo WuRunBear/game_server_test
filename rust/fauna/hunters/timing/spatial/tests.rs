@@ -179,7 +179,7 @@ fn a_running_target_can_be_caught_only_if_the_hunter_keeps_up() {
     prey.restore(8, &live.state, tick).unwrap();
     let mut last = at;
     for t in tick + 1..=tick + POUNCE {
-        prey.approach(t, &mut live.state, &live.terrain, &live.fauna);
+        prey.approach(t, &mut live.state, &live.terrain, &live.fauna, false);
         let position = prey.prey_by_id(1).unwrap().1;
         assert!(position.x > last.x);
         last = position;

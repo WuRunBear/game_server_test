@@ -95,7 +95,7 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
             .bias(s.day, at)
             < 0.
     );
-    let queue = w.approach(208, &mut s, &t, &f);
+    let queue = w.approach(208, &mut s, &t, &f, false);
     queue.resolve(&mut s, 208, |s, who, meal, plant| {
         assert_eq!(plant, (id, source));
         f.bites.record(who, plant, meal);
@@ -541,6 +541,76 @@ fn a_late_trip_pays_for_one_specific_shoot_and_survives_interruption() {
             }
         );
         state.rooted.as_ref().unwrap().validate(&state).unwrap();
+    }
+}
+
+#[test]
+fn a_rival_eating_the_last_visible_shoot_interrupts_the_trip_even_after_reload() {
+    for (rabbits, voles) in [(3, 0), (0, 3)] {
+        let (mut s, t, mut w) = patch(rabbits, voles);
+        spatial(&mut s, &mut w);
+        for cell in &mut s.cells {
+            cell[2] = 0;
+        }
+        s.cells[PATCH][2] = 1;
+        s.rooted = Some(Rooted::found(&mut s));
+        let (id, blade) = choose_shoot(
+            &s,
+            PATCH,
+            Point::default(),
+            w.animals[0].kind.profile().diet,
+        )
+        .unwrap();
+        let opposite = |v| if v < 450. { 499. } else { 401. };
+        let corner = Point {
+            x: opposite(blade.x),
+            y: opposite(blade.y),
+        };
+        w.animals[0].position = blade.toward(corner, 67.);
+        w.animals[1].position = blade;
+        // This third animal wakes on the same tick as the interrupted
+        // traveller. Both must join the next travel list in ID order.
+        w.animals[2].clock.next = 210;
+        w.rebuild(&s, 199);
+        let f = Fauna::new(&s, &t);
+        let step = |w: &mut Wildlife, s: &mut EcologySave, tick, recheck| {
+            let queue = w.approach(tick, s, &t, &f, recheck);
+            queue.resolve(s, tick, |s, who, meal, _| w.consume(s, who, meal));
+        };
+        for tick in 200..=209 {
+            step(&mut w, &mut s, tick, true);
+        }
+        assert!(w.animals[1].ate);
+        assert_eq!(s.cells[PATCH][2], 0);
+        let before = w.animals[0].clone();
+        assert_eq!(before.shoot, Some(id));
+        assert!(before.distance > 0.);
+        let mut legacy = w.clone();
+        step(&mut legacy, &mut s.clone(), 210, false);
+        assert_eq!(legacy.animals[0].shoot, Some(id));
+        assert!(legacy.animals[0].distance > before.distance);
+
+        let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
+        resumed.restore(13, &s, 209).unwrap();
+        let mut copy = s.clone();
+        step(&mut w, &mut s, 210, true);
+        step(&mut resumed, &mut copy, 210, true);
+        let a = &w.animals[0];
+        assert_eq!(
+            (a.position, a.distance, a.body),
+            (before.position, before.distance, before.body)
+        );
+        assert!(a.shoot.is_none() && !a.ate && a.feeding.is_none());
+        assert!(a.individual.as_ref().unwrap().bias(s.day, blade) < 0.);
+        assert_eq!(w, resumed);
+        resumed.restore(13, &copy, 210).unwrap();
+        assert_eq!(w, resumed);
+        for tick in 211..=420 {
+            step(&mut w, &mut s, tick, true);
+            step(&mut resumed, &mut copy, tick, true);
+        }
+        assert_eq!(w, resumed);
+        assert_eq!(s, copy);
     }
 }
 

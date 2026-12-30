@@ -20,7 +20,7 @@ pub enum DailyPolicy {
 impl crate::World {
     /// Fresh-world controls isolate time spent on personal care and on company.
     pub fn town_daily_trial(name: &str, policy: DailyPolicy) -> Result<Self, String> {
-        let mut w = Self::open(name, "town", COLS, None)?;
+        let mut w = Self::town_supply_trial(name, SupplyPolicy::Original)?;
         let crate::world::Scene::Landscape(l) = &mut w.scene else {
             unreachable!()
         };
@@ -130,7 +130,7 @@ impl Needs {
         let soil = match action {
             Compost => 14,
             Forage | Clip | Feed | SowBeans | SowTurnip | Harvest => 8,
-            SortSeed | Weave | Furnish | Process | Water => 4,
+            BuildRack | DryFood | SortSeed | Weave | Furnish | Process | Water => 4,
             _ => return,
         };
         self.dirt = (self.dirt + soil).min(100);

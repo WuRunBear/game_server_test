@@ -110,6 +110,8 @@ impl Town {
     }
     pub(super) fn material(&self) -> u64 {
         self.stores.gardens.material()
+            + self.stores.preserving.material()
+            + self.stores.portions.material()
             + u64::from(self.stores.market.stock())
             + self
                 .stores

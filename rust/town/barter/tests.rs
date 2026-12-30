@@ -148,6 +148,13 @@ fn old_towns_start_without_quotes_and_invalid_deals_fail_closed() {
         .as_object_mut()
         .unwrap()
         .remove("daily");
+    for key in ["supply", "preserving", "portions"] {
+        legacy["game"]["state"]["settlement"]["stores"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+    }
+    parts(&mut w).0.stores.supply = Some(SupplyPolicy::default());
     parts(&mut w).0.stores.daily = Some(DailyPolicy::Community);
     parts(&mut w).0.stores.gardens = garden::Gardens::new(FoodPolicy::default());
     assert!(open(legacy).unwrap().save() == w.save());

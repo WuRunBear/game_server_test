@@ -76,9 +76,9 @@ fn a_dry_bed_needs_water_and_material_to_grow() {
     let mut b = Human::new(8, 0);
     assert_eq!(access(0).check(&s, &t.stores, &b, Water), Err("no_water"));
     let g = &mut t.stores.gardens;
-    assert!(!g.chores(&s, COMMON).contains(&SowBeans));
+    assert!(!g.chores(&s, COMMON, true).contains(&SowBeans));
     g.patches.last_mut().unwrap().cistern = 2;
-    assert!(g.chores(&s, COMMON).contains(&Water));
+    assert!(g.chores(&s, COMMON, true).contains(&Water));
     access(0).begin(&s, &t.stores, &mut b, Water).unwrap();
     assert_eq!(
         access(50).progress(&mut s, &mut t.stores, &mut b),
@@ -110,7 +110,7 @@ fn no_founding_gifts_and_no_regrowth_without_a_parent_or_a_seed() {
     let mut g = Gardens::new(FoodPolicy::default());
     assert_eq!(g.material(), 0);
     assert_eq!(g.stored_water(), 0);
-    g.dawn(&mut eco);
+    g.dawn(&mut eco, false);
     assert!(g.bank.count() > 0);
     assert!(g.bank.valid(&eco.state));
     // Same rain, same soil and no living grasses. Only one history has seeds.
@@ -122,15 +122,46 @@ fn no_founding_gifts_and_no_regrowth_without_a_parent_or_a_seed() {
     }
     let mut empty = crate::rooted::seeds::SeedBank::default();
     eco.state.day += 19;
-    empty.dawn(&mut eco);
+    empty.dawn(&mut eco, false);
     assert_eq!(empty.count(), 0);
     assert!(eco.state.cells.iter().all(|c| c[2] == 0));
     let available = g.bank.count();
-    g.bank.dawn(&mut eco);
+    g.bank.dawn(&mut eco, false);
     assert!(g.bank.sprouted > 0);
     assert_eq!(g.bank.sprouted + g.bank.count() + g.bank.decayed, available);
     assert_eq!(
         g.bank.sprouted,
         eco.state.cells.iter().map(|c| u64::from(c[2])).sum::<u64>()
+    );
+}
+
+#[test]
+fn sowing_uses_the_moist_root_zone_and_rechecks_at_completion() {
+    let (mut s, mut t) = setup();
+    s.cells[COMMON][1] = 0;
+    s.fine = Some(crate::environment::Ground::new(&s, 0));
+    let plot = t.stores.gardens.patches.last_mut().unwrap();
+    plot.seeds = [1, 0];
+    plot.compost = 2;
+    let mut b = Human::new(8, 0);
+    access(0).begin(&s, &t.stores, &mut b, SowBeans).unwrap();
+    let k = 6;
+    s.fine
+        .as_mut()
+        .unwrap()
+        .pour(COMMON, point(COMMON, k), COLS, 2);
+    s.cells[COMMON][1] += 2;
+    s.fine.as_ref().unwrap().validate(&s).unwrap();
+    assert_eq!(
+        access(80).progress(&mut s, &mut t.stores, &mut b),
+        Some(true)
+    );
+    let plot = t.stores.gardens.patches.last().unwrap();
+    assert!(plot.crops[0].is_none() && plot.crops[k].is_some());
+    assert_eq!(plot.seeds, [0, 0]);
+    assert_eq!(plot.count(), 1);
+    assert_eq!(
+        access(80).check(&s, &t.stores, &b, SowBeans),
+        Err("no_seed")
     );
 }

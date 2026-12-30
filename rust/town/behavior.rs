@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use travel::center;
 
 mod leisure;
+mod supplies;
 
 pub(super) fn distance(a: usize, b: usize) -> usize {
     (a % COLS).abs_diff(b % COLS) + (a / COLS).abs_diff(b / COLS)
@@ -253,8 +254,13 @@ impl Decision<'_> {
                 .pick_goal(Some(i), task.action)
                 .map(|(_, p)| p)
                 .filter(|&p| p != from),
+            Eat if self.r.body.carrying > 0 => None,
+            Pickup if self.r.plan == Some(task) || self.local(Pickup).is_some() => None,
+            Pickup => self.closest_meal(Some(i)).map(|p| p.toward(from, 10.)),
             Walk => Some(center(i).toward(from, 30.)),
-            Feed | Take | Store | Sell | Buy | Process | Steal if !self.site(from).at(i) => {
+            Eat | Harvest | TakeDry | Feed | Take | Store | Sell | Buy | Process | Steal
+                if !self.site(from).at(i) =>
+            {
                 Some(center(i).toward(from, 40.))
             }
             _ => None,
@@ -272,7 +278,11 @@ impl Decision<'_> {
         if let Some(eat) = self.local(Eat) {
             return Some(eat);
         }
-        if let Some(harvest) = self.local(Harvest) {
+        if let Some(harvest) = self
+            .local(Pickup)
+            .or_else(|| self.local(Harvest))
+            .or_else(|| self.local(TakeDry))
+        {
             return Some(harvest);
         }
         if hunger >= 2
@@ -284,9 +294,11 @@ impl Decision<'_> {
             return None;
         }
         self.local(Process)
+            .or_else(|| self.visible_meal())
             .or_else(|| self.gather())
             .or_else(|| {
-                (self.sees(COMMON)
+                (!self.stores.enabled(SupplyPolicy::Routes)
+                    && self.sees(COMMON)
                     && !self.site(self.r.motion.position).at(COMMON)
                     && (self.stores.granary > 0 || self.stores.market.stock() > 0))
                     .then_some(Intent::new(Walk, COMMON))
@@ -309,6 +321,9 @@ impl Decision<'_> {
         let b = &self.r.body;
         if b.carrying == 0 {
             return None;
+        }
+        if let Some(task) = self.share().or_else(|| self.preserve(BuildRack)) {
+            return Some(task);
         }
         let h = self.r.house();
         if self.sees(h) {
@@ -410,7 +425,7 @@ impl Decision<'_> {
         }
         self.stores
             .gardens
-            .chores(self.s, i)
+            .chores(self.s, i, self.stores.enabled(SupplyPolicy::Beds))
             .into_iter()
             .filter(|&a| !busy(a))
             .find_map(|a| self.local(a))
@@ -422,7 +437,7 @@ impl Decision<'_> {
         if self.r.body.stamina < 3 + self.affect.shelter / 25 {
             return self.local(Rest);
         }
-        if let Some(task) = self.garden_work() {
+        if let Some(task) = self.garden_work().or_else(|| self.preserve(DryFood)) {
             return Some(task);
         }
         // Surplus wages can buy a preserved ration for the journey home.
@@ -587,17 +602,20 @@ impl Town {
             return None;
         }
         let nearby:Vec<_>=visible(r.motion.position).map(|i|json!({
-            "cellId":format!("h{i}"),"grass":s.cells[i][2],"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
+            "cellId":format!("h{i}"),"grass":s.cells[i][2],
+            "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.preserving.ready(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
         })).collect();
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
             "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),
             "companions":self.residents.iter().enumerate().filter(|(j,other)| *j!=index && other.body.alive() && in_sight(r.motion.position,other.motion.position))
-                .map(|(j,other)|json!({"actor":format!("resident-{}",j+1),"x":other.motion.position.x,"y":other.motion.position.y,"activity":other.activity,"cellId":format!("h{}",other.cell)})).collect::<Vec<_>>(),
+                .map(|(j,other)|json!({"actor":format!("resident-{}",j+1),"x":other.motion.position.x,"y":other.motion.position.y,"activity":other.activity,"hungry":other.body.hunger>=6,"cellId":format!("h{}",other.cell)})).collect::<Vec<_>>(),
             "barter":self.barter.view(index),"name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
             "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,"memory":r.body.mind.personal(),
             "vital":r.body.vital,"kin":r.kin.public(),"craft":r.body.trade,"market":d.sees(COMMON).then(||self.stores.market.view()),"exposure":r.body.condition(),"depth":sample(s,r.motion.position).depth,
             "grassNear":s.grass_near(r.motion.position,REACH),
+            "rack":d.site(r.motion.position).rack_site().and_then(|i|self.stores.preserving.view(i)),
+            "foodNearby":self.stores.portions.entities(|x,y| in_sight(r.motion.position,Point{x,y})).collect::<Vec<_>>(),
             "garden":d.site(r.motion.position).garden_site().and_then(|i|self.stores.gardens.view(s,i,tick)),
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,

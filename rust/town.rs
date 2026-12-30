@@ -11,7 +11,10 @@ mod garden;
 pub use garden::FoodPolicy;
 mod life;
 mod mind;
+mod preserving;
 mod stock;
+mod supply;
+pub use supply::SupplyPolicy;
 #[cfg(test)]
 mod tests;
 mod trade;
@@ -75,6 +78,12 @@ impl Yard {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stores {
+    #[serde(default)]
+    supply: Option<SupplyPolicy>,
+    #[serde(default)]
+    preserving: preserving::Preserving,
+    #[serde(default)]
+    portions: supply::Portions,
     #[serde(default)]
     daily: Option<DailyPolicy>,
     #[serde(default)]
@@ -176,7 +185,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=12, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=13, 10)
         ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
@@ -218,8 +227,10 @@ impl TownSave {
             }
         }
         t.barter.restore(self.version, tick, &t.residents)?;
-        t.stores.gardens.restore(self.version, tick, s)?;
+        let invest = t.stores.enabled(SupplyPolicy::Dormancy);
+        t.stores.gardens.restore(self.version, tick, s, invest)?;
         t.restore_daily(self.version, tick)?;
+        t.restore_supply(self.version, tick, s)?;
         if t.residents
             .iter()
             .map(|r| &r.body)
@@ -360,6 +371,9 @@ impl Town {
         let mut town = Self {
             barter: barter::Book::new(PEOPLE),
             stores: Stores {
+                supply: Some(SupplyPolicy::default()),
+                preserving: preserving::Preserving::new(),
+                portions: supply::Portions::new(),
                 daily: Some(DailyPolicy::default()),
                 gardens: garden::Gardens::new(FoodPolicy::default()),
                 market: trade::Market::default(),
@@ -377,7 +391,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 12,
+            version: 13,
             ecology,
             settlement: self.clone(),
         }
@@ -413,11 +427,17 @@ impl Town {
         let phase = (tick - 1) % CYCLE + 1;
         eco.terrain.life_step(&mut eco.state, tick);
         eco.hunters(tick, &mut self.wildlife);
-        let mut arrivals = self
-            .wildlife
-            .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna);
-        self.stock
-            .approach(tick, &mut eco.state, &mut self.stores.yards, &mut arrivals);
+        let watch = self.stores.enabled(SupplyPolicy::Watch);
+        let mut arrivals =
+            self.wildlife
+                .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna, watch);
+        self.stock.approach(
+            tick,
+            &mut eco.state,
+            &mut self.stores.yards,
+            &mut arrivals,
+            watch,
+        );
         arrivals.resolve(&mut eco.state, phase, |s, who, meal, source| {
             eco.fauna.bites.record(who, source, meal);
             match who {
@@ -426,9 +446,13 @@ impl Town {
             }
         });
         self.stores.gardens.step(&mut eco.state, tick);
+        self.stores.portions.age(&mut eco.state, tick);
         self.advance_people(tick, &mut eco.state, players);
         if phase == CYCLE {
-            self.stores.gardens.dawn(eco);
+            self.stores
+                .gardens
+                .dawn(eco, self.stores.enabled(SupplyPolicy::Dormancy));
+            self.stores.preserving.dawn(&mut eco.state);
             self.stores.spoil(&mut eco.state);
             self.families(tick / CYCLE, eco.state.seed);
             self.barter.grow(self.residents.len());

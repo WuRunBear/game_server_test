@@ -327,15 +327,22 @@ dialog span{font-size:13px;color:#c5d7c9}
 }
 @media(prefers-reduced-motion:reduce){.spark{animation:none}}
 #trail:after{content:"";position:absolute;right:-8px;top:-9px;height:14px;width:14px;border:2px solid #ffed94;border-radius:50%}
-#followTarget{margin-top:7px;font-size:12px;padding:5px 10px;background:#38675b;color:#ffffdf}
+#followTarget,#approachFood{margin-top:7px;font-size:12px;padding:5px 10px;background:#38675b;color:#ffffdf}
 #guide+#subject{margin-top:0}
 /* Garden plants keep their own coordinates and selectable IDs. */
-#roots .crop{position:absolute;left:0;top:0;transform:translate(-50%,-60%);font-size:clamp(11px,calc(var(--tile)*.17),23px);pointer-events:auto;cursor:pointer}
+#roots :is(.crop,.portion){position:absolute;left:0;top:0;transform:translate(-50%,-60%);font-size:clamp(11px,calc(var(--tile)*.17),23px);pointer-events:auto;cursor:pointer}
+#roots .portion{font-size:clamp(14px,calc(var(--tile)*.22),26px);background:#fff0c5;border:1px solid #693421;border-radius:50%;box-shadow:0 1px 3px #32231688;z-index:1}
 #roots .crop:before{content:"";position:absolute;inset:41% -6% -4%;border:1px solid #62422d;border-radius:3px;background:#a36e40;box-shadow:inset 0 -2px #815335;z-index:-1}
 #roots .crop.dry:before{background:#dd9e64;box-shadow:inset 0 -2px #aa693e}
 #roots .crop.ripe:before{border-color:#ffed82;box-shadow:inset 0 -2px #875430,0 0 0 1px #584d2a}
-#roots .crop:is(.pinned,:hover){outline:2px solid #fff9c4;outline-offset:1px;z-index:1;border-radius:5px}
-#map.summary .crop{display:none}
+#roots :is(.crop,.portion):is(.pinned,:hover){outline:2px solid #fff9c4;outline-offset:1px;z-index:2;border-radius:5px}
+#map.summary :is(.crop,.portion){display:none}
+#portionList:not(:empty){display:flex;flex-wrap:wrap;gap:5px;margin:6px 0;max-height:92px;overflow:auto}
+#portionList button{padding:4px 7px;font-size:12px;color:#6a401b;background:#f6ecd5}
+#portionList button[aria-pressed=true]{border-color:#9f5327;background:#ffe3ac}
+#portionList i{font-size:17px;vertical-align:middle;margin-right:3px}
+#rackHere,#rackNearby{display:block;color:#86501a;font-size:12px;margin-top:5px}
+#rackHere:empty,#rackNearby:empty,#farmTotals p:empty{display:none}
 #farmTotals{padding:7px 14px;background:#f2f4e9;border-top:1px solid #e0e8d7;color:var(--muted);font-size:13px}
 #farmTotals summary,#gardenPlot summary{cursor:pointer;color:var(--forest);font-weight:650}
 #farmTotals summary span,#gardenPlot summary span{font-weight:500;margin-left:9px}
@@ -508,8 +515,12 @@ dialog span{font-size:13px;color:#c5d7c9}
         <summary>农事与物产<span id="farmSummary"></span></summary>
         <p id="farmStocks"></p>
         <p id="farmWater"></p>
+        <small id="seedGuide" hidden>厚种皮种子可隔季萌发。形成种皮额外消耗 1 点组织，种子萌发或腐烂时，种皮归入枯落物。</small>
         <p id="farmBreakdown"></p>
         <p id="farmProducts"></p>
+        <p id="rackTotals"></p>
+        <p id="portionTotals"></p>
+        <small id="foodGuide" hidden>播种时优先挑选根部条件合适的空位。饥饿的居民会寻找看得见的现成食物。放下的食物谁都可以捡，过期后成为枯落物。</small>
         <small>蛋奶按在世家畜各自最近一次结算统计。点选地图上的作物可跟踪生长。</small>
       </details>
       <div class="legend">
@@ -519,6 +530,8 @@ dialog span{font-size:13px;color:#c5d7c9}
         <span><i class="entity goat"></i>山羊</span><span><i class="entity fox"></i>狐狸</span>
         <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
         <span><i class="entity beans"></i>豆</span><span><i class="entity turnip"></i>芜菁</span><span>金边可收</span>
+        <span id="rackKey" hidden><i class="entity rack"></i>晒架</span>
+        <span id="portionKey" hidden><i class="entity portion"></i>地上食物</span>
         <span>草量 <i class="band"></i>多</span><span>白圈表示移动</span><span>水深超过 20 会耗氧，满氧可支撑 100 步</span>
         <span id="rootKey" class="root-key" hidden>
           <span><i class="sprig grass"></i>草</span><span><i class="sprig tree"></i>树</span><span><i class="sprig fungus"></i>真菌</span>
@@ -543,6 +556,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div id="forecast"></div>
         <div id="recentOne"></div>
         <button id="followTarget" hidden></button>
+        <button id="approachFood" hidden>走近食物　→</button>
         <details id="affect"><summary>情绪与偏好 <span id="feelSummary"></span></summary>
           <small id="styleSummary"></small>
           <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
@@ -588,6 +602,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div class="actions" id="dailyActions" aria-label="日常活动" hidden></div>
         <div class="actions" id="actions"></div>
         <p id="farmHere" hidden></p>
+        <small id="rackHere"></small>
         <div class="actions" id="fieldActions" aria-label="农事" hidden></div>
         <div id="myWork" hidden>
           <b id="workLabel"></b>
@@ -602,6 +617,8 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div class="title"><h2>附近见闻</h2><select id="selection" aria-label="查看区域"><option value="">跟随脚下</option></select></div>
         <p id="terrain">选择附近区域可逐个查看居民、动物、草木与真菌。</p>
         <p id="stores"></p>
+        <small id="rackNearby"></small>
+        <div id="portionList" aria-label="附近地上的食物"></div>
         <details id="gardenPlot" hidden>
           <summary>菜园<span id="plotCount"></span></summary>
           <p id="gardenStores"></p>
@@ -633,14 +650,21 @@ const farmActions = {
   sowturnip:['种芜菁','用 1 点芜菁种播种，成熟后整株采收'],
   compost:['堆肥','将附近最多 8 点枯落物放入堆肥发酵'],
   water:['浇灌','优先用蓄水池收集的雨水，不足时可从同一区域更湿的土壤引水'],
-  harvest:['收菜','空手收获成熟作物，带走口粮并留种']
+  harvest:['收菜','空手收获成熟作物，带走口粮并留种'],
+  buildrack:['搭晒架','用 4 点鲜草和 1 体力搭架，耗时 120 步。'],
+  dryfood:['晒食物','先晒手中食物，空手可用有权取用的余粮，仓内留 12 点。每批最多 12 点，耗时 70 步、1 体力。'],
+  takedry:['取干粮','空手到晒架取干粮，耗时 40 步。']
+};
+const portionActions = {
+  leavefood:['放下食物','在脚下放下最多 2 点食物，任何人都能捡，耗时 30 步。'],
+  pickup:['捡食物','空手捡取距离 25 以内的食物，最多 2 点，作为口粮，耗时 30 步。']
 };
 const dailyActions = {
   play:['玩耍','空手玩耍 90 步，消耗 1 体力。附近也有人玩耍或放松时可以结伴。'],
   unwind:['放松','空手放松 80 步，树荫下更解闷。'],
   wash:['洗漱','身上有污垢时，空手到有蓄水的菜园或安全浅水洗漱 60 步。']
 };
-const extraActions = {...farmActions,...dailyActions};
+const extraActions = {...farmActions,...dailyActions,...portionActions};
 const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
   ...Object.fromEntries(Object.entries(extraActions).map(([name,[label]])=>[name,label]))};
 const workNames = {...actions,barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
@@ -660,6 +684,8 @@ const plants = {...wildPlants,...crops};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
+  pile_full:'附近放下的食物太多，换个位置试试。',
+  no_rack:'请靠近民居或广场，确认已搭好晒架。',rack_busy:'架上还有食物，先等它晒干并取走。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',
   clean:'身上很干净，暂时不用洗漱。',
   no_garden:'请靠近居民住宅或广场的菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
   unripe:'暂时没有成熟作物。',no_litter:'附近没有枯落物。',compost_full:'堆肥已满。',no_water:'蓄水和附近可引的水都不够。',not_dry:'菜园暂时无需浇灌。',
@@ -673,7 +699,13 @@ const errors = {
   no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'请前往广场公仓。', not_tired:'体力已满。',
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
-const actionError=(action,code)=>action==='wash' && code==='no_water'?'请前往有蓄水的菜园或安全浅水。':errors[code];
+const actionErrors={
+  wash:{no_water:'请前往有蓄水的菜园或安全浅水。'},
+  buildrack:{equipped:'这里已经有晒架。',no_material:'搭晒架需要 4 点鲜草。'},
+  leavefood:{empty_hands:'手里没有食物可以放下。'},
+  pickup:{depleted:'附近已经没有可捡的食物。',hands_full:'请先腾出双手再捡食物。'}
+};
+const actionError=(action,code)=>actionErrors[action]?.[code] || errors[code];
 const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map(), others = new Map();
 let socket, actor, snapshot, personal, viewpoint, target, pending, seq = 0, memberKey, optionsKey;
 let observer=null, drag=null, suppressClick=false;
@@ -684,6 +716,11 @@ let tickMs = 50;
 let paintId=0, dirty=false, baseTick=null;
 function inView(p,margin=0) {
   return Math.abs(p.x-viewpoint.x)<halfWidth+margin && Math.abs(p.y-viewpoint.y)<halfHeight+margin;
+}
+function habitatAt(point) {
+  const cols=snapshot.game.state.cols;
+  const column=v=>Math.max(0,Math.min(cols-1,Math.floor(v/100)));
+  return 'h'+(column(point.y)*cols+column(point.x));
 }
 // Read every sample for the journal, including single-tick bites. Under load
 // the screen only needs the newest map. Never queue a backlog of DOM writes.
@@ -873,6 +910,10 @@ function clearMap() {
   $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
   for(const id of ['outing','myOuting','styleSummary'])text(id,'');
   $('crops').replaceChildren();
+  $('portionList').replaceChildren();
+  portionListKey=null;
+  text('rackHere','');
+  text('rackNearby','');
   cropKey=null;
   specimenKey = null;
   memberKey = optionsKey = null;
@@ -1049,6 +1090,8 @@ const art={
  goat:['......b..b..','......tb.bt.','.......ttt..','.....twwwwwt','.......twkt.','tbbbbbtwwwbt','bttttttt.bg.','btbbtttt..g.','.tgggggt....','.b.b..bb....','.k.k..kk....'],
  beans:['.....Ll.....','..ll.L..ll..','.lllLLLlll..','..LL.L.L.o..','.....L..ll..','...llL.lll..','.lll.L.L....','.LL..LL..ll.','...o.LLlll..','....LL.L....','.....L......','....bb......'],
  turnip:['..ll.....ll.','..lll.lllL..','...LLlLlL...','.....LLL....','...rrrrrr...','..rppppppr..','..pwwwwwpp..','..wwwwwwww..','...gwwwwg...','....gggg....','.....gw.....','......g.....'],
+ portion:['....ll......','..rrLL.rr...','...r..rr....','..rryyrrr...','.roywwyorr..','roywyywyorr.','rrorryyrrrr.','.rrrrrrrbr..','..bbrrbbb...'],
+ rack:['.b........b.','bbbbbbbbbbbb','.tggggggggt.','.b........b.','.tggggggggt.','.b........b.','.tggggggggt.','.b........b.','.b........b.'],
  rabbit:['......w.w...','......wpw...','......wpw...','..www.wwww..','.wwwwwwwkw..','wwwwwwwwwwp.','.wwwwwwgg...','..ggg.gw....','..www.www...'],
  vole:['.......b....','....tttpt...','...bttttt...','..btttttkt..','bbbtttttttp.','...bbbbbb...','....kk.kk...']
 };
@@ -1184,18 +1227,32 @@ function gardenPlants(site) {
 }
 function farmStats(state){
   const g=state.gardens;
+  const r=state.preserving,p=state.portions;
   const pair=(first,second)=>second==null?first:first+' / '+second;
   text('birdLabel',state.ducks==null?'鸡':'鸡 / 鸭');
   text('herdLabel',state.goats==null?'绵羊':'绵羊 / 山羊');
   text('stock',pair(state.chickens,state.ducks));
   text('herd',pair(state.sheep,state.goats));
-  $('farmTotals').hidden=!g;
-  if(!g)return;
-  text('farmSummary','在田 '+g.plots+' 株 · 可收 '+g.ripe+' 点 · 蛋 '+state.eggs+' · 奶 '+state.milk);
-  text('farmStocks','豆 '+g.beans+' 株 · 芜菁 '+g.turnips+' 株 · 作物、种子和堆肥合计 '+g.material+' 点');
-  text('farmWater',g.cistern==null?'':'全镇蓄水 '+g.cistern+' 点 · 休眠中的野草种子 '+g.dormant+' · 累计萌发 '+g.sprouted);
-  text('farmBreakdown','全镇累计　采草 '+g.picked+' 点（留根采集 '+g.clipped+' 次） · 筛种 '+g.sorted+' 次 · 播种 '+g.planted+' 株 · 收获 '+g.harvested+' 点 · 枯萎 '+g.wilted+' 株 · 堆肥发酵 '+g.composted+' 点 · 浇灌 '+g.irrigated+' 次');
+  $('rackKey').hidden=!r;
+  $('portionKey').hidden=$('foodGuide').hidden=!p;
+  $('farmTotals').hidden=!g && !r && !p;
+  if($('farmTotals').hidden)return;
+  text('farmSummary',(g?'在田 '+g.plots+' 株 · 可收 '+g.ripe+' 点 · ':'')+'蛋 '+state.eggs+' · 奶 '+state.milk);
+  text('farmStocks',!g?'':'豆 '+g.beans+' 株 · 芜菁 '+g.turnips+' 株 · 作物、种子和堆肥合计 '+g.material+' 点');
+  const thick=n=>n==null?'':'（含厚种皮 '+n+'）';
+  $('seedGuide').hidden=g?.coated==null;
+  text('farmWater',g?.cistern==null?'':'全镇蓄水 '+g.cistern+' 点 · 休眠中的野草种子 '+g.dormant+thick(g.coated)+' · 累计萌发 '+g.sprouted+thick(g.delayed));
+  text('farmBreakdown',!g?'':'全镇累计　采草 '+g.picked+' 点（留根采集 '+g.clipped+' 次） · 筛种 '+g.sorted+' 次 · 播种 '+g.planted+' 株 · 收获 '+g.harvested+' 点 · 枯萎 '+g.wilted+' 株 · 堆肥发酵 '+g.composted+' 点 · 浇灌 '+g.irrigated+' 次');
   text('farmProducts','鸡蛋 '+(state.eggs-(state.duckEggs||0))+' 点 · 鸭蛋 '+(state.duckEggs||0)+' 点 · 绵羊奶 '+(state.milk-(state.goatMilk||0))+' 点 · 山羊奶 '+(state.goatMilk||0)+' 点');
+  text('rackTotals',!r?'':'晒架 '+r.racks+' 座 · 晾晒中 '+r.drying+' 点 · 干粮 '+r.ready+' 点。累计搭架 '+r.built+' 座 · 上架 '+r.loaded+' 点 · 晒干 '+r.dried+' 点 · 取走 '+r.taken+' 点 · 食物损耗 '+r.spoiled+' 点'+(r.weathered==null?'':' · 架材损耗 '+r.weathered+' 点')+'。');
+  text('portionTotals',!p?'':'地上食物 '+p.onGround+' 点。累计放下 '+p.placed+' 点 · 捡起 '+p.taken+' 点 · 腐烂 '+p.spoiled+' 点。');
+}
+function rackStatus(r){
+  if(!r)return '';
+  if(!r.frame)return '尚无晒架，搭架需 4 点鲜草。';
+  const stores=r.ready?'干粮 '+r.ready+' 点，空手可取':r.drying?
+    '晾晒中 '+r.drying+' 点 · 日照 '+r.sun+'/'+r.required:'空架，最多可晒 '+r.capacity+' 点';
+  return '晒架耐久 '+r.frame+'/4 · '+stores;
 }
 const plotStatus=g=>g.plots+'/'+g.capacity+' 株 · 可收 '+g.ripe+' 点'+(g.dry?' · 缺水 '+g.dry+' 株':'');
 const gardenSupplies=g=>'豆种 '+g.seeds.beans+' · 芜菁种 '+g.seeds.turnip+(g.cistern==null?'':' · 蓄水 '+g.cistern+'/80');
@@ -1221,6 +1278,7 @@ function inspectGarden(site){
   $('crops').replaceChildren(...list);
 }
 function farmTools(g) {
+  text('rackHere',rackStatus(personal.rack));
   $('farmHere').hidden=!g;
   if(!g)return;
   const tip=g.ripe && personal.carrying?'空手才能收菜。':
@@ -1305,7 +1363,7 @@ function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
   const mode=$('surfaceMode').value;
   const key = mode+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
-    + '|' + sites.map(p=>p.cellId).join();
+    + '|' + sites.map(p=>p.cellId+(p.rack?.frame?(p.rack.ready?'r':p.rack.drying?'d':'e'):'')).join();
   if (key === groundKey) return;
   groundKey = key;
   const land = new Map();
@@ -1518,6 +1576,15 @@ function paintGround(surroundings,sites) {
       rect(x+w-9,y-h-3,4,7,edge);
       rect(x+w-8,y-h-2,2,5,'#ac9281');
     }
+    if(site.rack?.frame){
+      // This belongs to the building. It is not a second action target.
+      const rack=site.rack,rx=x+3,ry=y+h-4;
+      g.imageSmoothingEnabled=false;
+      g.drawImage(icons.rack,rx,ry,11,10);
+      if(rack.ready || rack.drying){
+        for(let j=0;j<3;j++)rect(rx+3+j*2,ry+3,1,4,rack.ready?'#ffda51':'#a6de6e');
+      }
+    }
   }
   g.globalAlpha=1;
 }
@@ -1538,7 +1605,7 @@ const clocks=['resident','animal','plant'].map((group,i)=>{
   node.onclick=()=>item.id && trackId(item.id);
   return item;
 });
-const groupOf=e=>plants[e.kind]?'plant':e.kind==='resident'?'resident':'animal';
+const groupOf=e=>plants[e.kind]?'plant':e.kind==='resident' || e.kind==='portion'?e.kind:'animal';
 const typeOf=e=>e.species || e.kind;
 const shortId=id=>'#'+id.split('-').pop();
 const daySeconds=t=>(Math.floor(t%1200*tickMs/100)/10).toFixed(1);
@@ -1730,8 +1797,8 @@ $('followTarget').onclick=()=>{
 };
 function showLog() {
   const o=observation,paused=!!o.frozen;
-  if((!pinned || pinned==='me') && o.filter==='one')o.filter='all';
-  oneFilter.hidden=!pinned || pinned==='me';
+  oneFilter.hidden=!pinned || pinned==='me' || subjects.get(pinned)?.kind==='portion';
+  if(oneFilter.hidden && o.filter==='one')o.filter='all';
   for(const b of $('filters').children)b.setAttribute('aria-pressed',o.filter===b.dataset.kind);
   $('freeze').setAttribute('aria-pressed',paused);
   $('journal').classList.toggle('frozen',paused);
@@ -1846,6 +1913,7 @@ function showProgress(node,work) {
   node.style.setProperty('--progress',Math.min(100,Math.max(0,fraction*100))+'%');
 }
 function clockValue(e) {
+  if(e.kind==='portion')return (observer?'':'相距 '+Math.ceil(Math.hypot(e.x-viewpoint.x,e.y-viewpoint.y))+' · ')+'距过期 '+until(e.expiresAt);
   if(e.exposure?.alive===false)return deathLabel(e);
   if(e.working)return '剩 '+until(e.working.endsAt);
   if(e.barter?.pending)return (e.barter.pending.stage==='approaching'?'限时 ':'剩 ')+until(e.barter.pending.until);
@@ -1862,6 +1930,8 @@ function updateClocks() {
   if(o.repaint && snapshot.tick>=o.repaint && !o.frozen && !$('feed').matches(':hover,:focus-within'))showLog();
   const follow=subjects.get(pinned);
   const peer=visitTarget(follow);
+  $('approachFood').hidden=follow?.kind!=='portion' || !personal || personal.exposure?.alive===false
+    || !!personal.working || !!pending || Math.hypot(follow.x-viewpoint.x,follow.y-viewpoint.y)<=25;
   $('track').hidden=!follow || follow.kind==='me';
   $('trail').hidden=true;
   if(follow) {
@@ -1953,6 +2023,7 @@ function lifeStory(e) {
     e.craft && '钱币 '+e.craft.coins].filter(Boolean).join(' · ');
 }
 function subjectInfo(e) {
+  if(e.kind==='portion')return coords(e)+' · '+activity(e)+' · 第 '+Math.floor(e.expiresAt/1200)+' 天 '+daySeconds(e.expiresAt)+' 秒过期';
   if(crops[e.kind])return ['菜园作物',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
@@ -1963,6 +2034,7 @@ function subjectInfo(e) {
   return description.filter(Boolean).join(' · ');
 }
 function surroundings(e) {
+  if(e.kind==='portion')return '任何人都可以空手捡取附近的食物，距离不超过 25。过期后进入枯落物。';
   const p=habitats.get(e.cellId);
   if (!p) return '';
   const g=localGround(e.x,e.y);
@@ -2034,6 +2106,10 @@ function inspectLife() {
     const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values,f.needs]);
     if (hoverKey===key) return;
     hoverKey=key;
+    if(f.kind==='portion'){
+      peek.replaceChildren(make('strong',actorName(f)),make('div',subjectInfo(f)),make('small','点击查看剩余时间'));
+      return;
+    }
     if (values) {
       peek.replaceChildren(make('strong',actorName(f)),make('div',subjectInfo(f)),
         make('div',Object.entries(values).map(([label,n])=>label+' '+n).join(' · ')),
@@ -2118,11 +2194,13 @@ map.onpointerleave=()=>{cursor=null;readGround();hovered=null;peek.hidden=true};
 map.onpointerout=event=>{if (event.target.dataset.actor===hovered) map.onpointerleave()};
 function actorName(e) {
   if (e.kind === 'me') return '我';
+  if (e.kind === 'portion') return '地上食物 '+shortId(e.id);
   if (e.kind === 'resident') return e.name;
   const species = plants[e.kind] || animalNames[e.species || e.kind];
   return species+' #'+e.id.split('-').pop();
 }
 function activity(e) {
+  if(e.kind==='portion')return '剩 '+e.units+' 点';
   if(crops[e.kind])return (e.ready?'可收 '+e.ready+' 点':'生长中')+(e.dry?' · 缺水':'');
   if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.exposure?.alive===false)return deathLabel(e);
@@ -2143,7 +2221,7 @@ function activity(e) {
 // Position and movement come from the same server tick, even within a cell.
 function marker(e) {
   let el = markers.get(e.id);
-  const plant=plants[e.kind],crop=crops[e.kind];
+  const plant=plants[e.kind],crop=crops[e.kind],groundItem=plant || e.kind==='portion';
   if (!el) {
     el = plant && !crop?make('i','','sprig '+e.kind):icon(typeOf(e));
     if(crop)el.classList.add('crop');
@@ -2151,13 +2229,13 @@ function marker(e) {
     if (pinned===e.id) el.classList.add('pinned');
     if(e.kind==='resident') el.dataset.name=e.name;
     markers.set(e.id,el);
-    $(plant?'roots':'actors').append(el);
+    $(groundItem?'roots':'actors').append(el);
   }
   // Deltas keep the same record for unchanged individuals. A zoom or
   // resynchronisation clears poses and therefore repositions every marker.
   if (poses.get(el)!==e) {
     const old=poses.get(el);
-    if(!plant && old && e.x!==old.x)el.classList.toggle('left',e.x<old.x);
+    if(!groundItem && old && e.x!==old.x)el.classList.toggle('left',e.x<old.x);
     position(el,e);
     if(crop) {
       el.classList.toggle('ripe',!!e.ready);
@@ -2170,7 +2248,7 @@ function marker(e) {
       el.classList.toggle('drowned',!e.exposure.alive);
     }
   }
-  if (e.affect || plant) subjects.set(e.id,e);
+  if (e.affect || groundItem) subjects.set(e.id,e);
 }
 function livestockLabel(group) {
   const counts={};
@@ -2191,7 +2269,8 @@ function tile(cell, focus) {
   el.classList.toggle('focus',land.id === focus);
   if (!map.classList.contains('summary')) return;
   const foxes=cell.wild.filter(e=>e.kind==='fox').length;
-  const amounts=[site && (site.kind==='house'?'民居':'公仓'),site?.garden?.plots && '菜 '+site.garden.plots,people.length && '人 '+people.length,
+  const amounts=[site && (site.kind==='house'?'民居':'公仓'),site?.garden?.plots && '菜 '+site.garden.plots,
+    cell.food.length && '食 '+cell.food.reduce((sum,e)=>sum+e.units,0),people.length && '人 '+people.length,
     livestockLabel(stock),land.rabbits && '兔 '+land.rabbits,land.voles && '鼠 '+land.voles,foxes && '狐 '+foxes].filter(Boolean);
   const label=amounts.join('\n');
   if (el.textContent!==label) el.replaceChildren(...(label?[make('b',label,'tally')]:[]));
@@ -2220,6 +2299,22 @@ function inspectPlot(land) {
   if (!list.length) list.push(make('small','未看到草木或真菌。'));
   $('specimens').replaceChildren(...list);
 }
+let portionListKey=null;
+function inspectPortions(items) {
+  // A pile can be covered by the person who just put it down. Keep every
+  // portion selectable without moving its world coordinates or choosing who eats.
+  const key=items.length?JSON.stringify([pinned,items]):'';
+  if(key===portionListKey)return;
+  portionListKey=key;
+  $('portionList').replaceChildren(...items.map(e=>{
+    const b=make('button','');
+    b.append(icon('portion'),'食物 '+shortId(e.id)+' · '+e.units+' 点');
+    b.setAttribute('aria-pressed',pinned===e.id);
+    b.title=subjectInfo(e);
+    b.onclick=()=>trackId(e.id);
+    return b;
+  }));
+}
 function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
   text('terrain',land ? ['周边合计','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
@@ -2227,6 +2322,8 @@ function inspect(cell) {
   text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed+(site.bed?' · 床铺剩 '+site.bed+' 次':' · 无床铺') : '广场粮仓 '+site.food+(site.market?' · 市场鲜草 '+site.market.raw+' · 口粮 '+site.market.meals+' · 成交 '+site.market.sales+' 次':''));
   inspectPlot(land);
   inspectGarden(site);
+  text('rackNearby',rackStatus(site?.rack));
+  inspectPortions(cell?.food || []);
   // Moving actors publish new coordinates each step. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
   const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','age','energy','nutrients','eaten','ration','brood','produced','needs','visiting']);
@@ -2322,7 +2419,7 @@ function render(redraw = true) {
     if (!inView(land,100)) continue;
     ground.push(land);
     habitats.set(land.id,land);
-    cells.set(land.id,{land,people:[],stock:[],wild:[]});
+    cells.set(land.id,{land,people:[],stock:[],wild:[],food:[]});
     // Read visible plants even if their click targets are hidden.
     for(const e of plot(land).rows){
       subjects.set(e.id,e);
@@ -2343,6 +2440,14 @@ function render(redraw = true) {
   readGround();
   let moving = 0;
   for (const e of snapshot.entities) {
+    if(e.kind==='portion'){
+      if(inView(e,100)){
+        marker(e);
+        kept.add(e.id);
+        cells.get(e.cellId || habitatAt(e))?.food.push(e);
+      }
+      continue;
+    }
     // A partly visible tile can have a selectable resident or animal at
     // its far edge. Keep a full tile's margin for the inspection list.
     if ((e.kind === 'resident' || e.kind === 'livestock' || wildlife[e.kind]) && inView(e,100)) {
@@ -2383,9 +2488,8 @@ function render(redraw = true) {
   const follow = subjects.get(pinned);
   const label = follow && follow.kind!=='me'?'跟随 '+actorName(follow):observer?'跟随镜头':'跟随脚下';
   if(selection.options[0].text!==label) selection.options[0].text=label;
-  const column=v=>Math.min(state.cols-1,Math.floor(v/100));
-  const centerId=observer?'h'+(column(viewpoint.y)*state.cols+column(viewpoint.x)):personal.cellId;
-  const focus=selection.value || follow?.cellId || centerId;
+  const centerId=observer?habitatAt(viewpoint):personal.cellId;
+  const focus=selection.value || follow?.cellId || (follow?.kind==='portion'?habitatAt(follow):centerId);
   if(observer)updateObserver(follow);
   for (const [id,el] of tiles) if (!cells.has(id)) { el.remove(); tiles.delete(id); }
   for (const c of cells.values()) tile(c,selection.value || ($('summary').checked ? focus : null));
@@ -2492,6 +2596,16 @@ map.onclick = event => {
   const x=camera.x+(event.clientX-rect.left-rect.width/2)/scale;
   const y=camera.y+(event.clientY-rect.top-rect.height/2)/scale;
   if(observer)return panTo(x,y);
+  walkTo(x,y);
+};
+// On small screens the entire pickup radius can sit under the icon.
+// Walking to its location never reserves or picks up the food.
+$('approachFood').onclick=()=>{
+  const food=subjects.get(pinned);
+  if(food?.kind==='portion' && personal && !observer && !pending && !personal.working && personal.exposure?.alive!==false)
+    walkTo(food.x,food.y);
+};
+function walkTo(x,y) {
   const clamp=n=>Math.max(0,Math.min(snapshot.game.state.size,n));
   target={x:clamp(x),y:clamp(y)};
   keys.clear();
@@ -2500,7 +2614,7 @@ map.onclick = event => {
   place($('goal'),target.x,target.y);
   text('movement','移动中 · Esc 停止');
   drive();
-};
+}
 document.addEventListener('keydown', event => {
   if (replay.open || !viewpoint || personal?.exposure?.alive===false || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === 'Escape') {

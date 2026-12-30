@@ -12,8 +12,8 @@ use crate::{
         Body, deposit,
         experience::{Genome, Individual, Outcome},
         grazing::{
-            BITE, Bites, Consumer, Diner, Feeding, Grazing, choose_shoot, forage_near, refuge,
-            safe_at, wander, within_reach,
+            BASE_SIGHT, BITE, Bites, Consumer, Diner, Feeding, Grazing, choose_shoot, edible_shoot,
+            forage_near, in_sight, refuge, safe_at, wander, within_reach,
         },
     },
     food::{PlantDiet, PlantFood, PlantSource},
@@ -414,6 +414,30 @@ impl Animal {
         true
     }
 
+    fn sight(mood: Affect) -> f64 {
+        BASE_SIGHT + f64::from(mood.appetite) * 0.8
+    }
+
+    fn lost_food(&self, eco: &EcologySave, animals: &[Animal], yards: &[Yard]) -> Option<Point> {
+        let goal = self.motion.goal?;
+        let trough = self.activity == Activity::Returning
+            && goal == center(self.home)
+            && self.eaten < self.species.traits().ration;
+        if self.shoot.is_none() && !trough {
+            return None;
+        }
+        if !in_sight(self.motion.position, goal, || {
+            Self::sight(self.affect(eco, animals))
+        }) {
+            return None;
+        }
+        let available = match self.shoot {
+            Some(id) => edible_shoot(eco, goal, id),
+            None => safe_at(eco, goal) && yards.iter().any(|y| y.home == self.home && y.feed > 0),
+        };
+        (!available).then_some(goal)
+    }
+
     // The same shoots, memories and reach checks apply to all grazers. A
     // habitat preference buys a limited detour, never access to hidden grass.
     fn forage(&self, eco: &EcologySave, sight: f64, appetite: u8) -> Option<(u64, Point)> {
@@ -473,7 +497,7 @@ impl Animal {
             }
             return;
         }
-        let sight = 90. + f64::from(mood.appetite) * 0.8;
+        let sight = Self::sight(mood);
         if hungry && let Some((id, goal)) = self.forage(eco, sight, mood.appetite) {
             self.shoot = Some(id);
             self.motion.goal = Some(goal);
@@ -685,6 +709,10 @@ pub(super) struct Stock {
 }
 
 impl Stock {
+    pub(super) fn diner_id(&self, index: usize) -> u64 {
+        self.animals[index].id
+    }
+
     pub(super) fn new(homes: &[usize], seed: u32) -> Self {
         Self::found(homes, seed, false)
     }
@@ -1015,7 +1043,25 @@ impl Stock {
         eco: &mut EcologySave,
         yards: &mut [Yard],
         arrivals: &mut Grazing,
+        recheck_forage: bool,
     ) {
+        if recheck_forage && eco.spatial() {
+            // Stop before paying for a new stride. Previously accrued effort,
+            // basal metabolism and digestion still count on a change of plan.
+            for k in 0..self.animals.len() {
+                if let Some(goal) = self.animals[k].lost_food(eco, &self.animals, yards) {
+                    let a = &mut self.animals[k];
+                    a.motion.goal = None;
+                    a.shoot = None;
+                    a.activity = Activity::Hungry;
+                    a.individual.as_mut().expect("spatial livestock").remember(
+                        eco.day,
+                        goal,
+                        Outcome::Miss,
+                    );
+                }
+            }
+        }
         // Keep roster indices stable until the mixed grazing queue resolves.
         self.animals.retain_mut(|a| a.metabolize(eco));
         let adults = self.animals.len();
@@ -1235,13 +1281,24 @@ mod tests {
     use crate::ecology::Ecology;
 
     mod diversity;
+    mod recheck;
 
     const HOME: usize = super::super::HOMES[0];
 
     impl Stock {
         fn step(&mut self, phase: u64, eco: &mut EcologySave, yards: &mut [Yard]) {
+            self.step_with_recheck(phase, eco, yards, false);
+        }
+
+        fn step_with_recheck(
+            &mut self,
+            phase: u64,
+            eco: &mut EcologySave,
+            yards: &mut [Yard],
+            recheck: bool,
+        ) {
             let mut arrivals = Grazing::default();
-            self.approach(eco.day * CYCLE + phase, eco, yards, &mut arrivals);
+            self.approach(eco.day * CYCLE + phase, eco, yards, &mut arrivals, recheck);
             arrivals.resolve(eco, phase, |s, who, meal, _| {
                 let Consumer::Domestic(k) = who else {
                     unreachable!()

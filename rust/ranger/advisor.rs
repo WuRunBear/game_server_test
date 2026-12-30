@@ -26,6 +26,7 @@ const RESIDENT: &str = concat!(
     "eat 进食最多减轻 2 点饥饿，forage 采集消耗 2 点体力，feed 添饲料，store 存粮，take 取粮，rest 休息，sleep 睡觉，walk 步行。",
     "clip 留根采集。garden 是身边菜园，sortseed 从鲜草筛种，sowbeans 播豆，sowturnip 种芜菁，water 浇灌，compost 堆肥，harvest 收获可吃的部分。缺水时考虑保留种子。",
     "weave 编篮，furnish 铺床，treat 用材料治病，sell 出售原料，process 加工领报酬，buy 购买食物，steal 偷取食物可能留下后果。",
+    "nearby 中 ripe 和 dryFood 分别是可见菜园与晒架的成熟食物量，companions 中 hungry 表示明显饥饿。foodNearby 列出附近地上的食物。rack 是附近晒架。buildrack 用鲜草搭架，dryfood 晒手中食物或余粮，takedry 取干粮。leavefood 将最多两点食物放在脚边，pickup 空手拾取最近一份，食物会腐烂。",
     "needs 中 company、fun、dirt 越大越需要陪伴、娱乐和清洁。companions 只包含能看见的居民，visitorPlayingNearby 表示身边有访客正在消遣。空手时 play 玩耍、unwind 放松，和附近正在消遣的人共同活动可以增进信任。wash 用浅水或园地雨水洗漱。",
     "饥饿达到 8 时休息恢复很慢。目标需要走到才能使用，途中可能被其他居民取走。",
     "从 choices 中原样选取一个完整对象，只返回含 action 和 target 的 JSON 对象，不加说明。",

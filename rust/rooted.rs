@@ -336,6 +336,13 @@ impl EcologySave {
 }
 
 impl Rooted {
+    pub(crate) fn large_grass(&self) -> usize {
+        self.patches
+            .iter()
+            .flatten()
+            .filter(|a| a.kind == Kind::Grass && a.biomass >= 9)
+            .count()
+    }
     pub(crate) fn next_id(&self) -> u64 {
         self.next_id
     }

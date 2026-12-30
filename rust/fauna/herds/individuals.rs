@@ -10,8 +10,8 @@ use crate::{
         experience::{Genome, Individual, Outcome},
         exposure,
         grazing::{
-            BITE, Consumer, Diner, Feeding, Grazing, around, choose_shoot, forage_near, refuge,
-            safe_at, wander, within_reach,
+            BASE_SIGHT, BITE, Consumer, Diner, Feeding, Grazing, around, choose_shoot,
+            edible_shoot, forage_near, in_sight, refuge, safe_at, wander, within_reach,
         },
         predation::{Predation, Quarry},
     },
@@ -205,6 +205,10 @@ fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
     }
 }
 impl Grazer {
+    fn sight(mood: Affect) -> f64 {
+        (BASE_SIGHT + f64::from(mood.appetite)).min(SIGHT)
+    }
+
     fn speed(&self) -> f64 {
         self.kind.speed() * self.individual.as_ref().map_or(1., |a| a.genome.speed())
     }
@@ -346,7 +350,7 @@ impl Grazer {
         }
         let roll = draw(s.seed ^ self.id as u32, s.day, phase as usize);
         if !danger && !self.ate {
-            let sight = (90. + f64::from(mood.appetite)).min(SIGHT);
+            let sight = Self::sight(mood);
             if let Some((id, goal)) =
                 forage_near(s, at, sight, self.kind.profile().diet, individual, |p| {
                     !risk(p)
@@ -514,6 +518,10 @@ impl Grazer {
 }
 
 impl Wildlife {
+    pub(crate) fn diner_id(&self, index: usize) -> u64 {
+        self.animals[index].id
+    }
+
     pub(in crate::fauna) fn prey_by_id(&self, id: u64) -> Option<(Kind, Point)> {
         let a = &self.animals[*self.schedule.slots.get(&id)?];
         Some((a.kind, a.position))
@@ -860,7 +868,7 @@ impl Wildlife {
         fauna: &Fauna,
         food: Option<&mut GroundFood>,
     ) {
-        let arrivals = self.seek(phase, s, t, fauna, food);
+        let arrivals = self.seek(phase, s, t, fauna, food, false);
         arrivals.resolve(s, phase, |s, who, meal, _| self.consume(s, who, meal));
     }
 
@@ -1039,8 +1047,9 @@ impl Wildlife {
         s: &mut EcologySave,
         t: &Terrain,
         fauna: &Fauna,
+        recheck_forage: bool,
     ) -> Grazing {
-        self.seek(phase, s, t, fauna, None)
+        self.seek(phase, s, t, fauna, None, recheck_forage)
     }
 
     fn water(&mut self, s: &mut EcologySave, phase: u64) {
@@ -1093,6 +1102,7 @@ impl Wildlife {
         t: &Terrain,
         fauna: &Fauna,
         food: Option<&mut GroundFood>,
+        recheck_forage: bool,
     ) -> Grazing {
         let now = s.day * CYCLE + phase;
         if s.spatial() {
@@ -1121,7 +1131,28 @@ impl Wildlife {
         self.schedule.wake[slot] = due;
         let mut moving = std::mem::take(&mut self.active);
         moving.retain(|&k| {
-            let id = self.animals[k].id;
+            let a = &self.animals[k];
+            let id = a.id;
+            if recheck_forage
+                && s.spatial()
+                && let Some((shoot, goal)) = a.shoot.zip(a.goal)
+                && in_sight(a.position, goal, || Grazer::sight(self.mood(s, fauna, a)))
+                && !edible_shoot(s, goal, shoot)
+            {
+                self.schedule.cancel(a.wake());
+                let a = &mut self.animals[k];
+                a.goal = None;
+                a.shoot = None;
+                a.activity = Activity::Hungry;
+                a.individual
+                    .as_mut()
+                    .expect("spatial grazer")
+                    .remember(s.day, goal, Outcome::Miss);
+                // The regular decision phase can choose a new route but cannot
+                // walk it this tick. Keep departures in (tick, ID) restore order.
+                thinking.insert(thinking.partition_point(|&other| other < id), id);
+                return false;
+            }
             let a = &mut self.animals[k];
             let from = a.cell(s);
             let travelling = a.walk(s);

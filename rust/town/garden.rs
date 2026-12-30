@@ -34,7 +34,7 @@ impl crate::World {
     /// Same geography, starting inventories, population size and weather.
     /// This comparison is deliberately restricted to new, unoccupied towns.
     pub fn town_food_trial(name: &str, policy: FoodPolicy) -> Result<Self, String> {
-        let mut w = Self::open(name, "town", COLS, None)?;
+        let mut w = Self::town_supply_trial(name, SupplyPolicy::Original)?;
         let crate::world::Scene::Landscape(l) = &mut w.scene else {
             unreachable!()
         };
@@ -282,7 +282,11 @@ impl Gardens {
         self.policy != FoodPolicy::Original
     }
     pub(super) fn material(&self) -> u64 {
-        self.bank.count() + self.patches.iter().map(Patch::material).sum::<u64>()
+        self.bank.material() + self.patches.iter().map(Patch::material).sum::<u64>()
+    }
+    pub(super) fn ripe_at(&self, i: usize) -> Option<u16> {
+        let j = sites().position(|site| site == i)?;
+        self.patches.get(j).map(Patch::ripe)
     }
     pub(super) fn view(&self, s: &EcologySave, i: usize, tick: u64) -> Option<Value> {
         if !self.enabled() {
@@ -306,6 +310,8 @@ impl Gardens {
         row["material"] = json!(self.material());
         row["cistern"] = json!(self.stored_water());
         row["dormant"] = json!(self.bank.count());
+        row["coated"] = json!(self.bank.coated());
+        row["delayed"] = json!(self.bank.delayed);
         row["sprouted"] = json!(self.bank.sprouted);
         row["decayed"] = json!(self.bank.decayed);
         row
@@ -325,7 +331,7 @@ impl Gardens {
     fn seed_bank(&self) -> bool {
         self.policy == FoodPolicy::Seasonal || self.explore()
     }
-    pub(super) fn dawn(&mut self, eco: &mut Ecology) {
+    pub(super) fn dawn(&mut self, eco: &mut Ecology, invest: bool) {
         eco.town_dawn(|i, rain| {
             if !self.storage() {
                 return 0;
@@ -340,7 +346,7 @@ impl Gardens {
             n
         });
         if self.seed_bank() {
-            self.bank.dawn(eco);
+            self.bank.dawn(eco, invest);
         }
     }
     pub(super) fn step(&mut self, s: &mut EcologySave, tick: u64) {
@@ -375,7 +381,13 @@ impl Gardens {
             }
         }
     }
-    pub(super) fn restore(&mut self, v: u8, tick: u64, s: &EcologySave) -> Result<(), String> {
+    pub(super) fn restore(
+        &mut self,
+        v: u8,
+        tick: u64,
+        s: &EcologySave,
+        invest: bool,
+    ) -> Result<(), String> {
         if v < 11 {
             if self != &Self::default() {
                 return Err("unexpected legacy gardens".into());
@@ -386,6 +398,7 @@ impl Gardens {
         let mut ids = HashSet::new();
         let c = &self.counts;
         if !self.bank.valid(s)
+            || !invest && (self.bank.coated() != 0 || self.bank.delayed != 0)
             || !self.seed_bank() && self.bank != Default::default()
             || self.patches.len() != HOMES.len() + 1
             || [
