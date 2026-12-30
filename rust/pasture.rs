@@ -17,12 +17,11 @@ struct Sample {
 fn trial() -> Result<(Vec<Sample>, Value), String> {
     let mut town = World::open("town", "town", 32, None)?;
     town.advance_empty(1)?;
-    let (id, _) = town.connect(None)?;
     let bytes = serde_json::to_vec(&town.save()).map_err(|e| e.to_string())?;
     let saved = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let mut resumed = World::open("town", "town", 32, Some(saved))?;
 
-    let replay = recording::record(&mut town, &id)?;
+    let replay = recording::record(&mut town)?;
     let point = &replay["shoot"];
     let mut samples = Vec::new();
     for frame in replay["frames"].as_array().unwrap() {
@@ -39,7 +38,6 @@ fn trial() -> Result<(Vec<Sample>, Value), String> {
             }
         }
     }
-    town.disconnect(&id);
     while town.tick() < CYCLE {
         town.step()?;
     }

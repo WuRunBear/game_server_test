@@ -335,6 +335,28 @@ dialog span{font-size:13px;color:#c5d7c9}
 #map .drowned{opacity:.52;filter:grayscale(1)}
 #rhythm{flex-wrap:wrap}
 @media(max-width:700px){#probe{margin-left:0;width:100%}#groundBar{padding:6px 9px}}
+
+.entryModes{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#startObserver{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;background:#fffae8;color:#174a3e;border-color:#507764;box-shadow:0 3px 0 #507764}
+#startObserver:disabled{box-shadow:none}
+#cameraTools,.watching #myActions,.watching #ownKey{display:none}
+.watching #cameraTools{display:flex;align-items:center;gap:6px}
+#cameraTools button{font-size:12px;padding:4px 8px;background:#e7eee6;color:#245446;border:1px solid #c2d4c5}
+#cameraTools button[aria-pressed=true]{color:#fff;background:#26684f}
+.watching #map{cursor:grab;touch-action:none}
+.watching #map.dragging{cursor:grabbing}
+.watching #map:after{content:'';pointer-events:none;position:absolute;top:50%;left:50%;width:10px;height:10px;border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #173b35aa;transform:translate(-50%,-50%)}
+.watching #map.tracking:after{display:none}
+.watching #mapTitle{color:#1d654e}
+.watching article>.title{flex-wrap:wrap}
+@media(max-width:1080px){
+  .watching #movement{order:1;width:100%;font-size:12px}
+}
+@media(max-width:540px){
+  #startObserver,#startTown{padding:8px 12px;font-size:13px}
+  .watching #cameraTools{order:2}
+  .watching #movement{order:3}
+}
 </style>
 </head>
 <body>
@@ -368,7 +390,11 @@ dialog span{font-size:13px;color:#c5d7c9}
   <div class="columns">
     <article>
       <div class="title">
-        <h2>小镇地图</h2><small id="movement">点击前往 · 方向键移动</small>
+        <h2 id="mapTitle">小镇地图</h2><small id="movement">点击前往 · 方向键移动</small>
+        <div id="cameraTools" role="group" aria-label="观察者镜头">
+          <button id="recenter">回镇中心</button>
+          <button id="trackCamera" aria-pressed="false" hidden>跟随所选</button>
+        </div>
         <div id="zoom" role="group" aria-label="地图范围">
           <button aria-pressed="false" data-cols="6" data-small="5">近景</button>
           <button aria-pressed="true" data-cols="11.5" data-small="9">街区</button>
@@ -406,7 +432,14 @@ dialog span{font-size:13px;color:#c5d7c9}
           <div class="caption">
             <h2>从镇中心的粮仓出发</h2>
             <p>跟着羊群找草，看看哪里的土壤最肥沃。</p>
-            <button id="startTown" type="submit" form="login">进入小镇　→</button>
+            <div class="entryModes">
+              <button id="startTown" type="submit" form="login">进入小镇　→</button>
+              <button id="startObserver" type="submit" form="login" title="自由观察，不创建或登录角色">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.6"/>
+                </svg>观察者模式
+              </button>
+            </div>
             <p id="help" role="alert"></p>
           </div>
         </div>
@@ -416,7 +449,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div id="timers"></div>
       </div>
       <div class="legend">
-        <span><i class="marker you"></i>自己</span><span><i class="marker"></i>其他玩家</span>
+        <span id="ownKey"><i class="marker you"></i>自己</span><span><i class="marker"></i><span id="playersKey">其他玩家</span></span>
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
         <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
@@ -429,7 +462,7 @@ dialog span{font-size:13px;color:#c5d7c9}
     <aside>
       <section id="guide">
         <h2>观察小镇</h2>
-        <div><i class="entity resident"></i><p><b>各自行动</b>居民有自己的作息。对照地图下方的时钟，看谁先做出下一次决定。</p></div>
+        <div><i class="entity resident"></i><p><b>自由观察</b>选择观察者模式，无需创建角色。拖动地图探索小镇，点选居民或动物跟随它。</p></div>
         <div><i class="entity sheep"></i><p><b>追踪觅食</b>点动物看它正往哪里走。吃到草后，记录里会出现那丛草的编号。</p></div>
         <div><i class="entity grass"></i><p><b>从生长到分解</b>查看草木和真菌，观察它们与土壤、枯落物之间的变化。</p></div>
         <button id="example" hidden>看开局回放 · 一丛草的去向　→</button>
@@ -503,6 +536,7 @@ const animalNames = {...wildlife, chicken:'鸡', sheep:'羊'};
 const plants = {grass:'草丛',tree:'树',fungus:'真菌'};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const errors = {
+  observation_unavailable:'此场景不支持观察者模式。', read_only:'观察者只能移动镜头。',invalid_position:'镜头在世界范围之外。',
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
   drowned:'已溺亡，无法继续行动。', too_far:'距离太远，请靠近后再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
   full:'已经吃饱。', busy:'上一项行动仍在进行中。', unsafe:'此地着火或淹水，无法行动。', hands_full:'双手已满。',
@@ -511,7 +545,8 @@ const errors = {
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
 const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map(), others = new Map();
-let socket, actor, snapshot, personal, player, target, pending, seq = 0, memberKey, optionsKey;
+let socket, actor, snapshot, personal, viewpoint, target, pending, seq = 0, memberKey, optionsKey;
+let observer=null, drag=null, suppressClick=false;
 const map = $('map'), scene = $('scene');
 // Render one server step behind live time, with a small allowance for packet
 // jitter. Never extrapolate positions or feed visual coordinates back to rules.
@@ -638,13 +673,16 @@ function notice(message, error=false) {
   $('notice').classList.toggle('error', error);
 }
 function send(packet) {
-  if (socket?.readyState === WebSocket.OPEN && actor) socket.send(JSON.stringify(packet));
+  if (socket?.readyState === WebSocket.OPEN && (actor || observer)) socket.send(JSON.stringify(packet));
 }
 function stop() {
   keys.clear();
   target = null;
   $('goal').hidden = $('stop').hidden = true;
-  text('movement', '点击前往 · 方向键移动');
+  if(observer)observer.following=false;
+  drag=null;
+  map.classList.remove('dragging','tracking');
+  text('movement', observer?'拖拽平移 · 点选跟随':'点击前往 · 方向键移动');
 }
 function clearMap() {
   stop();
@@ -676,14 +714,18 @@ function clearMap() {
 }
 function leave(message) {
   const old = socket;
-  socket = actor = snapshot = personal = player = pending = null;
+  socket = actor = snapshot = personal = viewpoint = pending = observer = null;
+  suppressClick=false;
   old?.close();
   clearMap();
-  document.body.classList.remove('joined');
+  document.body.classList.remove('joined','watching');
+  text('mapTitle','小镇地图');
+  text('playersKey','其他玩家');
+  map.setAttribute('aria-label','小镇环境，方向键移动，Esc 停止');
   text('connection', '未连接');
   text('connect', '进入小镇');
   text('help', message);
-  $('startTown').disabled = $('port').disabled = $('world').disabled = false;
+  $('startTown').disabled = $('startObserver').disabled = $('port').disabled = $('world').disabled = false;
   for (const id of ['residents','hungry','granary','stock','rabbits','voles','foxes','here','stamina','hunger','carrying','day']) text(id,'—');
   text('season','季节');
   $('elapsed').style.width = '0%';
@@ -694,39 +736,43 @@ function leave(message) {
 $('login').onsubmit = event => {
   event.preventDefault();
   if (socket) return leave('已离开，世界仍在运行。');
-  enterTown(false);
+  enterTown(event.submitter===$('startObserver')?'observe':'play');
 };
 $('newVisitor').onclick=()=>{
   if(personal?.exposure?.alive!==false)return;
   leave('');
-  enterTown(true);
+  enterTown('new');
 };
-function enterTown(newVisitor) {
+function enterTown(mode) {
+  const watching=mode==='observe';
   const port = Number($('port').value), worldId = $('world').value;
   if (!Number.isInteger(port) || port < 1 || port > 65535) return text('help','端口范围为 1 至 65535。');
   const key = 'town:'+port+':'+worldId;
-  let token = memory.get(key);
-  try { token ??= localStorage.getItem(key) || undefined; } catch {}
-  // Keep the original reconnect key until the server accepts a new identity.
-  if(newVisitor)token=undefined;
+  // A spectator never reads, sends or replaces the visitor's reconnect key.
+  let token;
+  if(mode==='play'){
+    token=memory.get(key);
+    try { token ??= localStorage.getItem(key) || undefined; } catch {}
+  }
   try { socket = new WebSocket('ws://127.0.0.1:'+port+'/'); }
   catch { return leave('无法连接，请检查浏览器的本机访问权限。'); }
   const ws = socket;
   text('help','');
   text('connection','正在连接');
   text('connect','取消');
-  $('startTown').disabled = $('port').disabled = $('world').disabled = true;
+  $('startTown').disabled = $('startObserver').disabled = $('port').disabled = $('world').disabled = true;
   ws.onopen = () => {
-    if (ws === socket) ws.send(JSON.stringify({type:'join', gameId:'town', worldId, token, sync:'delta'}));
+    if (ws === socket) ws.send(JSON.stringify({type:watching?'observe':'join', gameId:'town', worldId, token, sync:'delta'}));
   };
   ws.onclose = () => {
-    if (ws === socket) leave('连接已断开。请检查服务端，再点「进入小镇」重连。');
+    if (ws === socket) leave('连接已断开。请检查服务端，再点「'+(watching?'观察者模式':'进入小镇')+'」重连。');
   };
   ws.onmessage = event => {
     if (ws !== socket) return;
     let m;
     try { m = JSON.parse(event.data); } catch { return leave('服务端消息格式异常。'); }
     if (m.type === 'error') {
+      if(watching && m.code==='invalid_message')return leave('当前服务端不支持观察者模式，请重启新版小镇服务。');
       const reason = errors[m.code] || '服务端拒绝了请求。';
       if (!actor) return leave(reason);
       pending = null;
@@ -740,7 +786,7 @@ function enterTown(newVisitor) {
     const previousTick = snapshot?.tick;
     if (m.type === 'delta') {
       if (!snapshot || snapshot.tick !== m.from) {
-        snapshot = player = personal = null;
+        snapshot = viewpoint = personal = null;
         clearMap();
         text('period','同步中');
         return notice('正在重新同步地图…');
@@ -751,26 +797,39 @@ function enterTown(newVisitor) {
       Object.assign(snapshot.game.state,m.game);
       if (m.self) personal = m.self;
     } else {
-      if (!['state','welcome'].includes(m.type)) return;
-      if (m.snapshot?.game?.id !== 'town' || !m.self) return leave('请连接 town 小镇服务端。');
-      if (actor && !snapshot) notice('地图已同步。');
-      snapshot = m.snapshot;
-      personal = m.self;
-      $('me').hidden = false;
+      if (!['state','welcome','observing'].includes(m.type)) return;
+      if (m.snapshot?.game?.id !== 'town' || (watching?!m.camera:!m.self))return leave('请连接 town 小镇服务端。');
+      if ((actor || observer) && !snapshot) notice('地图已同步。');
+      snapshot=m.snapshot;
+      personal=watching?null:m.self;
+      $('me').hidden=watching;
     }
-    if (m.type === 'welcome') {
-      actor = m.playerId;
-      memory.set(key,m.token);
-      try { localStorage.setItem(key,m.token); } catch { notice('浏览器无法保存角色，请勿刷新或关闭页面。',true); }
-      seq = 0;
+    if (m.type==='observing' || m.type==='welcome') {
+      if(watching){
+        observer={home:m.camera,goal:m.camera,sent:m.camera,following:false};
+        document.body.classList.add('watching');
+        text('mapTitle','观察者模式');
+        text('playersKey','在线玩家');
+        map.setAttribute('aria-label','观察小镇，拖动或使用方向键平移，点选生物跟随，Esc 取消跟随');
+        stop();
+      }else{
+        actor=m.playerId;
+        memory.set(key,m.token);
+        try { localStorage.setItem(key,m.token); } catch { notice('浏览器无法保存角色，请勿刷新或关闭页面。',true); }
+        seq=0;
+      }
       document.body.classList.add('joined');
-      text('connection','已连接 · '+worldId);
-      text('connect','离开小镇');
+      text('connection',(watching?'只读观察 · ':'已连接 · ')+worldId);
+      text('connect',watching?'退出观察':'离开小镇');
     }
-    player = snapshot.players.find(p => p.id === actor);
-    if (!player) return leave('缺少自己的位置信息。');
+    const last=viewpoint;
+    viewpoint=watching?m.camera:snapshot.players.find(p=>p.id===actor);
+    if(!viewpoint)return leave('缺少视野中心坐标。');
+    const shifted=watching && (last?.x!==viewpoint.x || last?.y!==viewpoint.y);
+    // Don't pan through an area that the server has never sent.
+    if(shifted && camera && Math.hypot(viewpoint.x-camera.x,viewpoint.y-camera.y)>95)resetMotion();
     beginSample(previousTick);
-    render(m.type !== 'delta' || !camera || !!(m.entities || m.players || m.self));
+    render(m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self));
   };
 }
 
@@ -951,15 +1010,15 @@ function localGround(x,y) {
 const coords=e=>Math.round(e.x)+'，'+Math.round(e.y);
 const waterLevel=d=>d>snapshot.game.state.deepAbove?'深水':d?'浅水':'干地';
 function readGround() {
-  if(!player || !camera)return;
-  const p=cursor?{x:camera.x+cursor.dx/scale,y:camera.y+cursor.dy/scale}:player;
-  const g=cursor?localGround(p.x,p.y):{depth:personal.depth,minerals:personal.minerals,
+  if(!viewpoint || !camera)return;
+  const p=cursor?{x:camera.x+cursor.dx/scale,y:camera.y+cursor.dy/scale}:viewpoint;
+  const g=cursor||observer?localGround(p.x,p.y):{depth:personal.depth,minerals:personal.minerals,
     water:personal.soilWater,sea:personal.terrain==='sea',burning:personal.burning};
   const deep=g && g.depth>snapshot.game.state.deepAbove;
   const info=g?[g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
-    !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && '有溺水风险'].filter(Boolean).join(' · '):'观测范围外';
-  text('probe',(cursor?'指向':'脚下')+' ('+coords(p)+')　'+info);
-  $('probe').classList.toggle('danger',!!deep);
+    !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && !observer && '有溺水风险'].filter(Boolean).join(' · '):'观测范围外';
+  text('probe',(cursor?'指向':observer?'镜头':'脚下')+' ('+coords(p)+')　'+info);
+  $('probe').classList.toggle('danger',!!deep && !observer);
 }
 function showExposure() {
   const e=personal.exposure;
@@ -1286,8 +1345,8 @@ const bitten=new Set();
 function spark(row) {
   if(!$('callouts').checked || $('summary').checked || !row.tag)return;
   const layer=$('sparks'),x=row.x*scale,y=row.y*scale;
-  if(layer.childElementCount>=4 || Math.abs(row.x-player.x)>halfWidth-48/scale ||
-      row.y-player.y < -halfHeight+45/scale)return;
+  if(layer.childElementCount>=4 || Math.abs(row.x-viewpoint.x)>halfWidth-48/scale ||
+      row.y-viewpoint.y < -halfHeight+45/scale)return;
   for(const old of layer.children){
     if(Math.abs(x-old.anchor.x)<120 && Math.abs(y-old.anchor.y)<45)return;
   }
@@ -1447,7 +1506,7 @@ function updateClocks() {
       let best=Infinity;
       for(const a of o.previous.values()){
         if(groupOf(a)!==c.group || a.exposure?.alive===false)continue;
-        const d=Math.hypot(a.x-player.x,a.y-player.y)+(c.group==='animal' && !a.ration?220:0);
+        const d=Math.hypot(a.x-viewpoint.x,a.y-viewpoint.y)+(c.group==='animal' && !a.ration?220:0);
         if(d<best){best=d;e=a}
       }
     }
@@ -1591,6 +1650,7 @@ function pin(id) {
   const select = key=>key==='me'?$('me'):markers.get(key);
   select(pinned)?.classList.remove('pinned');
   pinned=id;
+  if(observer)observer.following=!!id;
   observation.focus=id?[...new Set([...observation.history,...(observation.frozen || [])])].filter(aboutPinned).slice(0,50):[];
   showLog();
   detailKey=initialStocks=null;
@@ -1604,8 +1664,19 @@ function pin(id) {
 $('unpin').onclick=()=>pin(null);
 $('me').dataset.actor='me';
 map.onpointermove = event=>{
+  if(observer && drag && event.pointerId===drag.id){
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+    if(!suppressClick && Math.hypot(dx,dy)<4)return;
+    suppressClick=true;
+    map.classList.add('dragging');
+    if(!map.hasPointerCapture(event.pointerId))map.setPointerCapture(event.pointerId);
+    hovered=cursor=null;
+    peek.hidden=true;
+    panTo(drag.origin.x-dx/scale,drag.origin.y-dy/scale);
+    return;
+  }
   if (event.pointerType==='touch') return;
-  if(!player)return;
+  if(!viewpoint)return;
   const bounds=map.getBoundingClientRect();
   cursor={dx:event.clientX-bounds.left-bounds.width/2,dy:event.clientY-bounds.top-bounds.height/2};
   readGround();
@@ -1749,17 +1820,8 @@ function inspect(cell) {
   }
   $('members').replaceChildren(...list);
 }
-function render(redraw = true) {
-  const state = snapshot.game.state;
-  for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
-  text('day','第 '+state.day+' 天');
-  const phase = snapshot.tick%1200;
-  $('elapsed').style.width = phase/12+'%';
-  const period = phase < 200 || phase >= 1100 ? '夜间' : phase < 400 ? '清晨' : phase < 900 ? '白天' : '傍晚';
-  text('period',period);
-  text('timeOfDay',daySeconds(snapshot.tick)+' / 60 秒');
-  text('stock',state.chickens+' / '+state.sheep);
-  text('here',coords(player));
+function renderActions() {
+  text('here',coords(viewpoint));
   showExposure();
   text('stamina',personal.stamina+' / 10');
   text('hunger',personal.hunger+' / 12');
@@ -1772,20 +1834,33 @@ function render(redraw = true) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
     if (b.value === 'sleep') b.hidden = !personal.actions.includes('sleep');
   }
+}
+function render(redraw = true) {
+  const state = snapshot.game.state;
+  for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
+  text('day','第 '+state.day+' 天');
+  const phase = snapshot.tick%1200;
+  $('elapsed').style.width = phase/12+'%';
+  const period = phase < 200 || phase >= 1100 ? '夜间' : phase < 400 ? '清晨' : phase < 900 ? '白天' : '傍晚';
+  text('period',period);
+  text('timeOfDay',daySeconds(snapshot.tick)+' / 60 秒');
+  text('stock',state.chickens+' / '+state.sheep);
+  if(personal)renderActions();
   if (!redraw) {
     observation.tick=snapshot.tick;
+    if(observer)updateObserver(subjects.get(pinned));
     updateClocks();
     return;
   }
-  position(scene,player);
+  position(scene,viewpoint);
   const cells = new Map();
   subjects.clear();
   habitats.clear();
-  if(personal.affect) subjects.set('me',{...personal,x:player.x,y:player.y,id:'me',kind:'me'});
+  if(personal?.affect) subjects.set('me',{...personal,x:viewpoint.x,y:viewpoint.y,id:'me',kind:'me'});
   // Keep a margin through the camera's short interpolation window. The map
   // clips it and the chooser still lists only tiles in the current viewport.
-  const inView = (p,margin=0) => Math.abs(p.x-player.x) < halfWidth+margin &&
-    Math.abs(p.y-player.y) < halfHeight+margin;
+  const inView = (p,margin=0) => Math.abs(p.x-viewpoint.x) < halfWidth+margin &&
+    Math.abs(p.y-viewpoint.y) < halfHeight+margin;
   const counts = new Map(), kept = new Set(), ground = [], sites = [];
   const showRoots=$('showRoots').checked;
   for (const land of snapshot.entities) {
@@ -1847,9 +1922,12 @@ function render(redraw = true) {
     selection.value = cells.has(previous) && inView(cells.get(previous).land,50) ? previous : '';
   }
   const follow = subjects.get(pinned);
-  const label = follow && follow.kind!=='me'?'跟随 '+actorName(follow):'跟随脚下';
+  const label = follow && follow.kind!=='me'?'跟随 '+actorName(follow):observer?'跟随镜头':'跟随脚下';
   if(selection.options[0].text!==label) selection.options[0].text=label;
-  const focus = selection.value || follow?.cellId || personal.cellId;
+  const column=v=>Math.min(state.cols-1,Math.floor(v/100));
+  const centerId=observer?'h'+(column(viewpoint.y)*state.cols+column(viewpoint.x)):personal.cellId;
+  const focus=selection.value || follow?.cellId || centerId;
+  if(observer)updateObserver(follow);
   for (const [id,el] of tiles) if (!cells.has(id)) { el.remove(); tiles.delete(id); }
   for (const c of cells.values()) tile(c,selection.value || ($('summary').checked ? focus : null));
   inspect(cells.get(focus));
@@ -1865,7 +1943,7 @@ function render(redraw = true) {
   }
   prune(others,online);
   if (target) {
-    if (Math.hypot(target.x-player.x,target.y-player.y)<0.1) stop();
+    if (Math.hypot(target.x-viewpoint.x,target.y-viewpoint.y)<0.1) stop();
     else place($('goal'),target.x,target.y);
   }
 }
@@ -1885,20 +1963,68 @@ for (const [name,label] of Object.entries(actions)) {
   $('actions').append(b);
 }
 $('stop').onclick = stop;
+
+// Observer input only requests a different public view. Keep the requested
+// centre separate from the last acknowledged snapshot to avoid drift on drag.
+function lookAt(x,y) {
+  const clamp=n=>Math.min(snapshot.game.state.size,Math.max(0,n));
+  observer.goal={x:clamp(x),y:clamp(y)};
+}
+function panTo(x,y) {
+  observer.following=false;
+  $('selection').value='';
+  lookAt(x,y);
+}
+function updateObserver(follow) {
+  if(!follow)observer.following=false;
+  if(observer.following)lookAt(follow.x,follow.y);
+  const button=$('trackCamera');
+  button.hidden=!follow;
+  button.setAttribute('aria-pressed',observer.following);
+  text('trackCamera',observer.following?'停止跟随':'跟随所选');
+  map.classList.toggle('tracking',observer.following);
+  text('movement',observer.following?'跟随 '+actorName(follow)+' · Esc 解除':'拖拽或方向键平移 · 点选跟随');
+}
+$('trackCamera').onclick=()=>{
+  if(!observer || !snapshot)return;
+  observer.following=!observer.following;
+  updateObserver(subjects.get(pinned));
+};
+$('recenter').onclick=()=>{
+  if(!observer || !snapshot)return;
+  stop();
+  panTo(observer.home.x,observer.home.y);
+  pin(null);
+};
+map.onpointerdown=event=>{
+  suppressClick=false;
+  if(!observer || !camera || !event.isPrimary || event.button!==0)return;
+  drag={id:event.pointerId,x:event.clientX,y:event.clientY,origin:camera};
+};
+map.onpointerup=map.onpointercancel=map.onlostpointercapture=event=>{
+  // Touch transfers implicit capture from the selected marker to the map.
+  if(event.type==='lostpointercapture' && event.target!==map)return;
+  if(event.pointerId!==drag?.id)return;
+  drag=null;
+  map.classList.remove('dragging');
+};
 map.onclick = event => {
-  if (!player) return;
+  if(suppressClick){suppressClick=false;return;}
+  if (!viewpoint) return;
   const id=event.target.dataset.actor;
   if (id && subjects.has(id)) {
     pin(id===pinned?null:id);
-    if (pinned && matchMedia('(max-width:900px)').matches)
+    if (!observer && pinned && matchMedia('(max-width:900px)').matches)
       $('subject').scrollIntoView({block:'nearest'});
     return;
   }
-  if(personal.exposure?.alive===false)return;
+  if(personal?.exposure?.alive===false)return;
   const rect = map.getBoundingClientRect();
-  const clamp = n => Math.max(0,Math.min(snapshot.game.state.size,n));
-  target = {x:clamp(camera.x+(event.clientX-rect.left-rect.width/2)/scale),
-    y:clamp(camera.y+(event.clientY-rect.top-rect.height/2)/scale)};
+  const x=camera.x+(event.clientX-rect.left-rect.width/2)/scale;
+  const y=camera.y+(event.clientY-rect.top-rect.height/2)/scale;
+  if(observer)return panTo(x,y);
+  const clamp=n=>Math.max(0,Math.min(snapshot.game.state.size,n));
+  target={x:clamp(x),y:clamp(y)};
   keys.clear();
   $('selection').value = '';
   $('goal').hidden = $('stop').hidden = false;
@@ -1906,17 +2032,47 @@ map.onclick = event => {
   text('movement','移动中 · Esc 停止');
 };
 document.addEventListener('keydown', event => {
-  if (replay.open || !player || personal.exposure?.alive===false || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === 'Escape') stop();
-  if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+  if (replay.open || !viewpoint || personal?.exposure?.alive===false || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape') {
+    stop();
+    if(observer)updateObserver(subjects.get(pinned));
+    return;
+  }
+  const key=direction(event);
+  if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key))return;
   event.preventDefault();
   if (target) stop();
-  keys.add(event.key);
+  if(observer && !keys.has(key))panStep([key]);
+  keys.add(key);
 });
-document.addEventListener('keyup',event=>keys.delete(event.key));
-window.addEventListener('blur',stop);
+function direction(event) {
+  const aliases={KeyA:'ArrowLeft',KeyD:'ArrowRight',KeyW:'ArrowUp',KeyS:'ArrowDown'};
+  return (observer && aliases[event.code]) || event.key;
+}
+function panStep(active) {
+  const dx=active.includes('ArrowRight')-active.includes('ArrowLeft');
+  const dy=active.includes('ArrowDown')-active.includes('ArrowUp');
+  const step=24/Math.max(1,Math.hypot(dx,dy));
+  panTo(observer.goal.x+step*dx,observer.goal.y+step*dy);
+}
+document.addEventListener('keyup',event=>keys.delete(direction(event)));
+window.addEventListener('blur',()=>{
+  if(!observer)return stop();
+  keys.clear();
+  drag=null;
+  map.classList.remove('dragging');
+});
 setInterval(()=>{
-  if (!player || socket.bufferedAmount > 2048) return;
+  if (!viewpoint || socket.bufferedAmount > 2048) return;
+  if(observer){
+    if(keys.size)panStep([...keys]);
+    const {goal,sent}=observer;
+    if(goal.x!==sent.x || goal.y!==sent.y){
+      send({type:'look',x:goal.x,y:goal.y});
+      observer.sent=goal;
+    }
+    return;
+  }
   if (target) send({type:'toward',seq:++seq,...target});
   else if (keys.size) send({type:'move',seq:++seq,x:keys.has('ArrowRight')-keys.has('ArrowLeft'),y:keys.has('ArrowDown')-keys.has('ArrowUp')});
 },50);

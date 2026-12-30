@@ -14,6 +14,17 @@ enum Input {
         game: Option<String>,
         sync: Option<String>,
     },
+    Observe {
+        #[serde(rename = "worldId")]
+        world: Option<String>,
+        #[serde(rename = "gameId")]
+        game: Option<String>,
+        sync: Option<String>,
+    },
+    Look {
+        x: f64,
+        y: f64,
+    },
     Move {
         seq: u64,
         x: f64,
@@ -42,7 +53,12 @@ fn parse(text: &str) -> Option<Input> {
     match &input {
         Input::Join {
             world, game, sync, ..
-        } if !valid(world) || !valid(game) || sync.as_deref().is_some_and(|s| s != "delta") => None,
+        }
+        | Input::Observe { world, game, sync }
+            if !valid(world) || !valid(game) || sync.as_deref().is_some_and(|s| s != "delta") =>
+        {
+            None
+        }
         Input::Act {
             seq,
             name,
@@ -135,9 +151,16 @@ impl Baseline {
     }
 }
 
+// An observer's position belongs only to this socket. It cannot become an
+// actor by sending a movement, action or another join message.
+enum Role {
+    Player(String),
+    Observer { x: f64, y: f64 },
+}
+
 #[derive(Default)]
 pub struct Client {
-    player: Option<String>,
+    role: Option<Role>,
     baseline: Option<Baseline>,
 }
 
@@ -146,60 +169,101 @@ fn error(code: &str) -> Option<Value> {
 }
 impl Client {
     pub fn joined(&self) -> bool {
-        self.player.is_some()
+        self.role.is_some()
     }
     pub fn detach(self, world: &mut World) {
-        if let Some(id) = self.player {
+        if let Some(Role::Player(id)) = self.role {
             world.disconnect(&id)
         }
     }
     pub fn publish(&mut self, world: &World) -> Option<Value> {
-        let (snapshot, personal) = world.project(self.player.as_deref()?)?;
-        Some(match &mut self.baseline {
+        let (snapshot, personal) = match self.role.as_ref()? {
+            Role::Player(id) => world.project(id)?,
+            Role::Observer { x, y } => (world.observe_town(*x, *y)?, Value::Null),
+        };
+        let mut packet = match &mut self.baseline {
             None => frame(&snapshot, &personal),
             Some(b) => b.encode(world.tick(), snapshot, personal),
-        })
+        };
+        if let Some(Role::Observer { x, y }) = &self.role {
+            packet["camera"] = json!({"x":x,"y":y});
+        }
+        Some(packet)
     }
     pub fn receive(&mut self, world: &mut World, text: &str) -> Option<Value> {
         let Some(input) = parse(text) else {
             return error("invalid_message");
         };
         if let Input::Join {
-            token,
             world: expected,
             game,
             sync,
-        } = input
+            ..
+        }
+        | Input::Observe {
+            world: expected,
+            game,
+            sync,
+        } = &input
         {
             if self.joined() {
                 return error("already_joined");
             }
-            if expected.is_some_and(|x| x != world.id())
-                || game.is_some_and(|g| world.game() == "empty" || g != world.game())
+            if expected.as_deref().is_some_and(|x| x != world.id())
+                || game
+                    .as_deref()
+                    .is_some_and(|g| world.game() == "empty" || g != world.game())
             {
                 return error("world_mismatch");
             }
-            let Ok((id, token)) = world.connect(token.as_deref()) else {
-                return error("join_rejected");
+            let (role, snapshot, personal, mut welcome) = if let Input::Join { token, .. } = &input
+            {
+                let Ok((id, token)) = world.connect(token.as_deref()) else {
+                    return error("join_rejected");
+                };
+                let (snapshot, personal) = world.project(&id).unwrap();
+                let welcome = json!({"type":"welcome","playerId":id,"token":token});
+                (Role::Player(id), snapshot, personal, welcome)
+            } else {
+                let Some((x, y)) = world.town_center() else {
+                    return error("observation_unavailable");
+                };
+                let snapshot = world.observe_town(x, y)?;
+                let welcome = json!({"type":"observing","camera":{"x":x,"y":y}});
+                (Role::Observer { x, y }, snapshot, Value::Null, welcome)
             };
-            let (snapshot, personal) = world.project(&id).unwrap();
-            let mut welcome =
-                json!({"type":"welcome","playerId":id,"token":token,"snapshot":snapshot});
-            if !personal.is_null() {
-                welcome["self"] = personal.clone();
-            }
-            self.player = Some(id);
+            self.role = Some(role);
             if sync.is_some() {
                 self.baseline = Some(Baseline {
                     full_at: world.tick(),
-                    snapshot,
-                    personal,
+                    snapshot: snapshot.clone(),
+                    personal: personal.clone(),
                 });
+            }
+            welcome["snapshot"] = snapshot;
+            if !personal.is_null() {
+                welcome["self"] = personal;
             }
             return Some(welcome);
         }
-        let Some(id) = &self.player else {
-            return error("not_joined");
+        let id = match self.role.as_mut() {
+            None => return error("not_joined"),
+            Some(Role::Player(id)) => id,
+            Some(Role::Observer { x, y }) => {
+                let Input::Look {
+                    x: next_x,
+                    y: next_y,
+                } = input
+                else {
+                    return error("read_only");
+                };
+                if !world.contains(next_x, next_y) {
+                    return error("invalid_position");
+                }
+                // At most one projection per tick, even during a rapid drag.
+                (*x, *y) = (next_x, next_y);
+                return None;
+            }
         };
         match input {
             Input::Act {
@@ -224,7 +288,8 @@ impl Client {
                     error("move_rejected")
                 }
             }
-            Input::Join { .. } => unreachable!(),
+            Input::Look { .. } => error("not_observing"),
+            Input::Join { .. } | Input::Observe { .. } => unreachable!(),
         }
     }
 }
@@ -232,6 +297,104 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observers_have_no_identity_and_leave_the_world_unchanged() {
+        let mut town = World::open("test", "town", 32, None).unwrap();
+        let mut control = World::open("test", "town", 32, None).unwrap();
+        let mut a = Client::default();
+        let mut b = Client::default();
+        for (message, reason) in [
+            (r#"{"type":"observe","worldId":"wrong"}"#, "world_mismatch"),
+            (r#"{"type":"observe","token":"unused"}"#, "invalid_message"),
+            (r#"{"type":"observe","sync":"anything"}"#, "invalid_message"),
+            (r#"{"type":"look","x":1,"y":0}"#, "not_joined"),
+        ] {
+            assert_eq!(a.receive(&mut town, message).unwrap()["code"], reason);
+            assert!(!a.joined());
+        }
+        let start = a
+            .receive(
+                &mut town,
+                r#"{"type":"observe","gameId":"town","worldId":"test","sync":"delta"}"#,
+            )
+            .unwrap();
+        assert_eq!(start["type"], "observing");
+        assert_eq!(start["snapshot"]["onlineCount"], 0);
+        assert_eq!(start["snapshot"]["players"], json!([]));
+        assert!(a.joined());
+        for key in ["token", "playerId", "self"] {
+            assert!(start.get(key).is_none())
+        }
+        let same = b.receive(&mut town, r#"{"type":"observe"}"#).unwrap();
+        assert!(same == start);
+        for (message, reason) in [
+            (r#"{"type":"move","seq":1,"x":1,"y":0}"#, "read_only"),
+            (r#"{"type":"toward","seq":2,"x":3,"y":4}"#, "read_only"),
+            (
+                r#"{"type":"act","name":"take","seq":3,"target":"h528"}"#,
+                "read_only",
+            ),
+            (r#"{"type":"join"}"#, "already_joined"),
+            (r#"{"type":"observe"}"#, "already_joined"),
+        ] {
+            assert_eq!(a.receive(&mut town, message).unwrap()["code"], reason)
+        }
+        for x in [1200, 0] {
+            assert!(
+                a.receive(
+                    &mut town,
+                    &json!({"type":"look","x":x,"y":3200}).to_string()
+                )
+                .is_none()
+            );
+        }
+        for x in [-1, 3201] {
+            let m = json!({"type":"look","x":x,"y":0});
+            assert_eq!(
+                a.receive(&mut town, &m.to_string()).unwrap()["code"],
+                "invalid_position"
+            );
+        }
+        town.step().unwrap();
+        let delta = a.publish(&town).unwrap();
+        assert_eq!(delta["type"], "delta");
+        assert_eq!(delta["camera"], json!({"x":0.0,"y":3200.0}));
+        assert!(delta.get("self").is_none());
+        assert!(
+            delta["entities"]["remove"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|id| id == "granary")
+        );
+        let frame = b.publish(&town).unwrap();
+        assert_eq!(frame["camera"], start["camera"]);
+        assert!(
+            frame["snapshot"]["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["id"] == "granary")
+        );
+        town.advance_empty(100).unwrap();
+        let full = a.publish(&town).unwrap();
+        assert_eq!(full["type"], "state");
+        assert_eq!(full["camera"], delta["camera"]);
+        assert!(full.get("self").is_none());
+        assert!(full["snapshot"] == town.observe_town(0., 3200.).unwrap());
+        a.detach(&mut town);
+        b.detach(&mut town);
+        control.advance_empty(101).unwrap();
+        assert!(town.save() == control.save());
+        let mut island = World::open("test", "island", 8, None).unwrap();
+        let mut c = Client::default();
+        assert_eq!(
+            c.receive(&mut island, r#"{"type":"observe"}"#).unwrap()["code"],
+            "observation_unavailable"
+        );
+        assert!(!c.joined());
+    }
 
     #[test]
     fn empty_world_has_no_game_or_private_state() {

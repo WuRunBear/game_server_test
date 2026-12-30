@@ -316,6 +316,9 @@ impl World {
     pub fn id(&self) -> &str {
         &self.id
     }
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        in_bounds(x, y, (self.cols * 100) as f64)
+    }
     pub fn game(&self) -> &'static str {
         match &self.scene {
             Scene::Empty => "empty",

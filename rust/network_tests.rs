@@ -23,6 +23,79 @@ pub(super) async fn packet(ws: &mut Socket, kind: &str) -> Value {
 }
 
 #[tokio::test]
+async fn town_observer_is_read_only_and_invisible_to_players() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::acquire(dir.path(), "test").unwrap();
+    let world = store.load("town", 32, 0).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (done, stop) = oneshot::channel::<()>();
+    let server = serve(
+        listener,
+        store,
+        world,
+        Control::new("rules", None).unwrap(),
+        async {
+            let _ = stop.await;
+        },
+    );
+    let clients = async {
+        let (mut player, _) = connect_async(&url).await.unwrap();
+        send(&mut player, json!({"type":"join","gameId":"town"})).await;
+        let welcome = packet(&mut player, "welcome").await;
+        let (mut viewer, _) = connect_async(&url).await.unwrap();
+        send(
+            &mut viewer,
+            json!({"type":"observe","gameId":"town","worldId":"test"}),
+        )
+        .await;
+        let start = packet(&mut viewer, "observing").await;
+        assert_eq!(start["snapshot"]["onlineCount"], 1);
+        assert_eq!(start["snapshot"]["players"], welcome["snapshot"]["players"]);
+        assert!(
+            !start
+                .to_string()
+                .contains(welcome["token"].as_str().unwrap())
+        );
+        assert!(start.get("self").is_none());
+        send(
+            &mut viewer,
+            json!({"type":"act","seq":1,"name":"take","target":"h528"}),
+        )
+        .await;
+        assert_eq!(packet(&mut viewer, "error").await["code"], "read_only");
+        send(&mut viewer, json!({"type":"look","x":100,"y":200})).await;
+        let moved = timeout(Duration::from_secs(4), async {
+            loop {
+                let p = packet(&mut viewer, "state").await;
+                if p["camera"]["x"] == 100.0 {
+                    break p;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(moved["snapshot"]["players"], json!([]));
+        assert!(moved.get("self").is_none());
+        let frame = packet(&mut player, "state").await;
+        assert!(frame.get("camera").is_none());
+        assert_eq!(frame["snapshot"]["onlineCount"], 1);
+        assert_eq!(frame["self"]["carrying"], 0);
+        send(&mut player, json!({"type":"look","x":100,"y":200})).await;
+        assert_eq!(packet(&mut player, "error").await["code"], "not_observing");
+        done.send(()).unwrap();
+    };
+    let (result, ()) = tokio::join!(server, clients);
+    result.unwrap();
+    let saved = Store::acquire(dir.path(), "test")
+        .unwrap()
+        .load("town", 32, 0)
+        .unwrap()
+        .save();
+    assert_eq!(json!(saved)["players"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn independent_clients_delta_and_restart() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::acquire(dir.path(), "test").unwrap();

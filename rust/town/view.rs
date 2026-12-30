@@ -16,6 +16,15 @@ fn position(i: usize) -> (usize, usize) {
 }
 
 impl crate::World {
+    pub fn town_center(&self) -> Option<(f64, f64)> {
+        let crate::world::Scene::Landscape(l) = &self.scene else {
+            return None;
+        };
+        l.town.as_ref()?;
+        let p = travel::center(COMMON);
+        Some((p.x, p.y))
+    }
+
     /// Offline trial totals without a player session or access to credentials.
     pub fn town_census(&self) -> Option<Value> {
         let crate::world::Scene::Landscape(l) = &self.scene else {

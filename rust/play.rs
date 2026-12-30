@@ -15,8 +15,7 @@ type Replay = OnceCell<Result<String, String>>;
 fn founding_town() -> Result<String, String> {
     let mut town = world_runtime::World::open("town", "town", 32, None)?;
     town.advance_empty(1)?;
-    let (id, _) = town.connect(None)?;
-    recording::record(&mut town, &id).map(|frames| recording::page(&frames))
+    recording::record(&mut town).map(|frames| recording::page(&frames))
 }
 
 pub async fn start(port: u16, id: &str, game: &str) -> Result<(), String> {

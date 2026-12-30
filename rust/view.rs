@@ -1,11 +1,13 @@
 //! Only public, nearby state leaves the world. The personal record is separate.
 use crate::{
-    World, terrain,
-    world::{Scene, cell, column},
+    World,
+    motion::Point,
+    terrain,
+    world::{Scene, column},
 };
 use serde_json::{Value, json};
 
-// This bounds player snapshots only. Residents make decisions from their own senses.
+// Public views have the same radius for players and independent observers.
 const TOWN_RADIUS: f64 = 720.;
 fn extend(base: &mut Value, extra: Value) {
     if let Value::Object(fields) = extra {
@@ -13,8 +15,20 @@ fn extend(base: &mut Value, extra: Value) {
     }
 }
 impl World {
+    /// Read the public neighbourhood without binding a player or creating a visitor.
+    pub fn observe_town(&self, x: f64, y: f64) -> Option<Value> {
+        if self.game() != "town" || !self.contains(x, y) {
+            return None;
+        }
+        self.project_at(Point { x, y }, None).map(|(view, _)| view)
+    }
+
     pub fn project(&self, id: &str) -> Option<(Value, Value)> {
-        let observer = &self.players[self.online.get(id)?.player];
+        let p = &self.players[self.online.get(id)?.player];
+        self.project_at(Point { x: p.x, y: p.y }, Some(id))
+    }
+
+    fn project_at(&self, observer: Point, id: Option<&str>) -> Option<(Value, Value)> {
         if matches!(self.scene, Scene::Empty) {
             let players: Vec<_> = self
                 .online
@@ -57,7 +71,7 @@ impl World {
                 let entities = island.nearby(self.tick, observer.x, observer.y);
                 return Some((
                     snapshot(island.view(self.tick), entities),
-                    island.personal(self.tick, id, observer.x, observer.y),
+                    island.personal(self.tick, id?, observer.x, observer.y),
                 ));
             }
             Scene::Landscape(land) => land,
@@ -118,17 +132,10 @@ impl World {
                 entities.push(habitat);
             }
         }
-        let here = cell(observer, cols);
         if let Some(w) = &s.wildlife {
             entities.extend(w.entities(nearby, s, &e.fauna));
         }
-        let mut personal = if s.cells[here][0] > 0 {
-            json!({"terrain":"land","cellId":format!("h{here}")})
-        } else {
-            json!({"terrain":"sea","cellId":null})
-        };
         if let Some(c) = &land.camp {
-            extend(&mut personal, c.personal(self.tick, id));
             let r = c.ranger(self.tick, s);
             if nearby(r["x"].as_f64().unwrap(), r["y"].as_f64().unwrap()) {
                 entities.push(r)
@@ -138,18 +145,29 @@ impl World {
             state["soilSpacing"] = json!(crate::environment::SPACING);
             state["deepAbove"] = json!(crate::environment::DEEP);
             extend(&mut state, town.summary(s));
-            let point = crate::motion::Point {
-                x: observer.x,
-                y: observer.y,
-            };
-            extend(&mut personal, town.personal(s, self.tick, id, point));
-            let local = crate::environment::sample(s, point);
+            entities.extend(town.entities(nearby, e, self.tick));
+        }
+        let public = snapshot(state, entities);
+        let Some(id) = id else {
+            return Some((public, Value::Null));
+        };
+        let here = observer.cell(cols);
+        let mut personal = if s.cells[here][0] > 0 {
+            json!({"terrain":"land","cellId":format!("h{here}")})
+        } else {
+            json!({"terrain":"sea","cellId":null})
+        };
+        if let Some(c) = &land.camp {
+            extend(&mut personal, c.personal(self.tick, id));
+        }
+        if let Some(town) = &land.town {
+            extend(&mut personal, town.personal(s, self.tick, id, observer));
+            let local = crate::environment::sample(s, observer);
             extend(
                 &mut personal,
                 json!({"soilWater":local.water,"minerals":local.nutrients,"burning":local.burning}),
             );
-            entities.extend(town.entities(nearby, e, self.tick));
         }
-        Some((snapshot(state, entities), personal))
+        Some((public, personal))
     }
 }

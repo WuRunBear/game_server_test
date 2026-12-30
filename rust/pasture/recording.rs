@@ -18,7 +18,8 @@ struct Grass {
 // Observe six seconds. Pick a publicly observed interaction, never a
 // predetermined animal, location or outcome. An absent animal might have
 // left the field of view, so only replay continuously visible participants.
-pub(super) fn record(town: &mut World, id: &str) -> Result<Value, String> {
+pub(super) fn record(town: &mut World) -> Result<Value, String> {
+    let (x, y) = town.town_center().ok_or("需要小镇场景")?;
     let start = town.tick();
     const FRAMES: usize = 120;
     let mut plants = BTreeMap::<String, Grass>::new();
@@ -27,7 +28,7 @@ pub(super) fn record(town: &mut World, id: &str) -> Result<Value, String> {
         if step > 0 {
             town.step()?;
         }
-        let (view, _) = town.project(id).ok_or("观察者未连接")?;
+        let view = town.observe_town(x, y).ok_or("无法观察镇中心")?;
         let rows = view["entities"].as_array().ok_or("缺少附近实体")?;
         for p in rows.iter().filter(|p| p["kind"] == "habitat") {
             for a in p["organisms"].as_array().ok_or("缺少草木记录")? {
