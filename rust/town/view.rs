@@ -73,7 +73,7 @@ impl Town {
             if nearby(p.x, p.y) {
                 result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
                     "x":p.x,"y":p.y,"moving":moving,"energy":fox.energy,"age":fox.age,
-                    "exposure":s.fox_exposure(fox).view(),
+                    "exposure":s.fox_exposure(fox).view(),"working":s.fox_work(fox),
                     "nextAt":s.fox_ready_at(fox),"affect":crate::fauna::fox_affect(s,fox,&self.wildlife)}));
             }
         }
@@ -88,7 +88,7 @@ impl Town {
                 "cellId":format!("h{}",r.cell),"activity":r.activity,
                 "hunger":r.body.hunger,"stamina":r.body.stamina,"carrying":r.body.carrying,
                 "exposure":r.body.exposure.view(),"depth":crate::environment::sample(s,p).depth,
-                "readyAt":r.body.ready_at,
+                "readyAt":r.body.ready_at,"working":r.body.working,"lastAction":r.body.last_action,
                 "nextAt":(r.motion.goal.is_none() && r.body.exposure.alive()).then_some(tick + u64::from(r.reconsider)),
                 "affect":self.resident_affect(s,index)}),
             );

@@ -108,7 +108,8 @@ impl EcologySave {
                 if let Some(r) = a.trip {
                     Some(r.position(tick, self.cols))
                 } else {
-                    a.track.map(|t| (t.position, t.goal.is_some()))
+                    a.track
+                        .map(|t| (t.position, t.goal.is_some() || t.pounce.is_some()))
                 }
             })
             .unwrap_or((center(fox.cell, self.cols), false))
@@ -201,8 +202,10 @@ impl Ecology {
                 let track = a.track.get_or_insert_with(|| {
                     Track::new(p.unwrap_or_else(|| center(fox.cell, s.cols)))
                 });
-                if !track.valid(fox.cell, s.cols)
-                    || p.is_some_and(|p| p != track.position || track.goal.is_some())
+                if !track.valid(fox.cell, s.cols, now, a.ready)
+                    || p.is_some_and(|p| {
+                        p != track.position || track.goal.is_some() || track.pounce.is_some()
+                    })
                 {
                     return Err("invalid hunter track".into());
                 }

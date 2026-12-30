@@ -49,31 +49,29 @@ fn schedule(live: &mut Ecology) -> &mut Schedule {
 fn resume(live: &Ecology, phase: u64) -> Ecology {
     let data = serde_json::to_vec(&live.state).unwrap();
     let saved: EcologySave = serde_json::from_slice(&data).unwrap();
-    saved.validate_hunter_positions(7).unwrap();
+    saved.validate_hunter_positions(8).unwrap();
     let mut back = Ecology::open(7, 8, 0, Some(saved)).unwrap();
     // These tests advance only hunters, leaving plant clocks at tick zero.
     back.restore_hunters(phase).unwrap();
     back
 }
 
+fn successful_roll() -> u64 {
+    (1..100)
+        .find(|&t| draw(7 ^ 0x37ab, t + POUNCE, 1) % 100 < 3)
+        .unwrap()
+}
+
 #[test]
 fn contact_crosses_boundaries_but_a_distant_animal_in_the_same_cell_is_safe() {
     let (mut live, mut prey, at) = meadow();
-    let mut body = Body {
-        energy: 50,
-        nutrients: 7,
-    };
     let far = Point {
         x: at.x + 65.,
         ..at
     };
-    let tick = (1..100)
-        .find(|&t| draw(7 ^ 0x37ab, t, 1) % 100 < 3)
-        .unwrap();
-    assert!(
-        matches!(FOX_PREDATION.pursue(&mut live.state, far, (1,tick), &mut body, &mut prey),
-        Hunt::Closing(p) if p == at)
-    );
+    let tick = successful_roll();
+    assert!(matches!(FOX_PREDATION.pursue(&live.state, far, 50, &prey),
+        Hunt::Closing(p) if p == at));
     let near = Point { x: at.x - 6., ..at };
     let left = near.cell(8);
     let right = at.cell(8);
@@ -83,7 +81,7 @@ fn contact_crosses_boundaries_but_a_distant_animal_in_the_same_cell_is_safe() {
         assert!(food(near) > food(far));
         assert_eq!(food(near), food(Point { x: at.x + 6., ..at }));
     }
-    let litter = live.state.litter[left];
+    let litter = live.state.litter[right];
     let a = schedule(&mut live);
     a.track = Some(Track::new(near));
     a.burn = 300;
@@ -94,13 +92,34 @@ fn contact_crosses_boundaries_but_a_distant_animal_in_the_same_cell_is_safe() {
     for t in 1..=tick {
         live.hunters(t, &mut prey);
     }
+    assert_eq!(
+        live.state.fox_work(&live.state.foxes[0]).unwrap(),
+        serde_json::json!({"action":"pounce","startedAt":tick,"endsAt":tick + POUNCE})
+    );
+    assert!(live.state.validate_hunter_positions(7).is_err());
+    for t in tick + 1..tick + POUNCE {
+        live.hunters(t, &mut prey);
+        assert_eq!(live.state.foxes[0].energy, 50);
+        assert_eq!(live.state.cells[right][3], 1);
+        assert_eq!(live.fauna.pack.stats.hunts, 0);
+    }
+    let mut restored = resume(&live, tick + POUNCE - 1);
+    let mut resumed_prey = prey.clone();
+    for t in tick + POUNCE..=tick + POUNCE + 1 {
+        live.hunters(t, &mut prey);
+        restored.hunters(t, &mut resumed_prey);
+    }
+    assert_eq!(restored.state, live.state);
+    assert_eq!(resumed_prey, prey);
+    assert_eq!(live.fauna.pack.stats.hunts, 1);
     let s = &live.state;
+    assert!(s.fox_work(&s.foxes[0]).is_none());
     assert_eq!(
         (s.events.kills, s.events.deaths, s.cells[right][3]),
         (1, 1, 0)
     );
     assert_eq!((s.foxes[0].energy, s.foxes[0].nutrients), (71, 9));
-    assert_eq!(s.litter[left], litter + 2);
+    assert_eq!(s.litter[right], litter + 2);
     assert!(prey.prey_near(s, at, 120., Kind::Rabbit).is_none());
 }
 
@@ -121,8 +140,12 @@ fn pursuit_closes_the_gap_before_the_first_attempt() {
         let (p, moving) = s.fox_position(&s.foxes[0], tick);
         assert!(p.distance_squared(at) < previous.distance_squared(at));
         if within_reach(p, at) {
+            assert_eq!(live.fauna.pack.stats.hunts, 0);
+            assert!(s.fox_work(&s.foxes[0]).is_some());
+            for t in tick + 1..=tick + POUNCE {
+                live.hunters(t, &mut prey);
+            }
             assert_eq!(live.fauna.pack.stats.hunts, 1);
-            assert!(!moving);
             return;
         }
         assert_eq!(live.fauna.pack.stats.hunts, 0);
@@ -130,6 +153,103 @@ fn pursuit_closes_the_gap_before_the_first_attempt() {
         previous = p;
     }
     panic!("the stationary prey was in reach within one search");
+}
+
+#[test]
+fn a_running_target_can_be_caught_only_if_the_hunter_keeps_up() {
+    let (mut live, mut prey, at) = meadow();
+    let tick = successful_roll();
+    let a = schedule(&mut live);
+    a.track = Some(Track::new(Point { x: at.x - 6., ..at }));
+    a.ready = tick;
+    a.burn = 300;
+    for t in 1..=tick {
+        live.hunters(t, &mut prey);
+    }
+    let mut state = serde_json::json!(prey);
+    let rabbit = &mut state["animals"][0];
+    rabbit["goal"] = serde_json::json!(Point {
+        x: at.x + 60.,
+        ..at
+    });
+    rabbit["activity"] = "fleeing".into();
+    rabbit["clock"]["next"] = tick.into();
+    rabbit["clock"]["upkeep"] = (tick + 10).into();
+    let mut prey: Wildlife = serde_json::from_value(state).unwrap();
+    prey.restore(8, &live.state, tick).unwrap();
+    let mut last = at;
+    for t in tick + 1..=tick + POUNCE {
+        prey.approach(t, &mut live.state, &live.terrain, &live.fauna);
+        let position = prey.prey_by_id(1).unwrap().1;
+        assert!(position.x > last.x);
+        last = position;
+        live.hunters(t, &mut prey);
+    }
+    assert!(!within_reach(at, last));
+    assert!(within_reach(
+        schedule(&mut live).track.unwrap().position,
+        last
+    ));
+    assert_eq!(live.state.events.kills, 1);
+    assert!(prey.prey_by_id(1).is_none());
+}
+
+#[test]
+fn a_pounce_cannot_substitute_another_animal_or_capture_at_a_distance() {
+    for replace in [true, false] {
+        let (mut live, mut prey, at) = meadow();
+        let mut changed = serde_json::json!(prey);
+        if replace {
+            changed["animals"][0]["id"] = 2.into();
+            changed["next_id"] = 3.into();
+        } else {
+            changed["animals"][0]["position"]["x"] = (at.x + 65.).into();
+        }
+        let mut other: Wildlife = serde_json::from_value(changed).unwrap();
+        other.restore(8, &live.state, 0).unwrap();
+        let tick = successful_roll();
+        let a = schedule(&mut live);
+        a.track = Some(Track::new(Point { x: at.x - 6., ..at }));
+        a.burn = 300;
+        a.ready = tick;
+        for t in 1..=tick {
+            live.hunters(t, &mut prey);
+        }
+        assert_eq!(schedule(&mut live).track.unwrap().pounce, Some(1));
+        for t in tick + 1..=tick + POUNCE {
+            live.hunters(t, &mut other);
+        }
+        assert_eq!(live.fauna.pack.stats.hunts, 1);
+        assert_eq!(live.state.events.kills, 0);
+        assert_eq!(live.state.foxes[0].energy, 50);
+        assert!(
+            other
+                .prey_near(&live.state, at, 120., Kind::Rabbit)
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn a_flood_interrupts_a_pounce_without_charging_the_prey() {
+    let (mut live, mut prey, at) = meadow();
+    let a = schedule(&mut live);
+    a.track = Some(Track::new(Point { x: at.x - 6., ..at }));
+    a.ready = 1;
+    live.hunters(1, &mut prey);
+    assert_eq!(schedule(&mut live).track.unwrap().pounce, Some(1));
+    for c in &mut live.state.cells {
+        if c[0] > 0 {
+            c[4] = 40;
+        }
+    }
+    for t in 2..=1 + POUNCE {
+        live.hunters(t, &mut prey);
+        assert!(live.state.fox_work(&live.state.foxes[0]).is_none());
+    }
+    assert_eq!(live.fauna.pack.stats.hunts, 0);
+    assert_eq!(live.state.events.kills, 0);
+    assert!(prey.prey_by_id(1).is_some());
 }
 
 #[test]
@@ -267,4 +387,12 @@ fn malformed_current_tracks_are_never_recreated_as_old_saves() {
     assert!(live.restore_hunters(0).is_err());
     schedule(&mut live).track = Some(Track::new(Point { x: -1., y: 10. }));
     assert!(live.restore_hunters(0).is_err());
+    let mut track = Track::new(super::super::center(live.state.foxes[0].cell, 8));
+    track.pounce = Some(1);
+    schedule(&mut live).track = Some(track);
+    schedule(&mut live).ready = POUNCE + 1;
+    assert!(live.restore_hunters(0).is_err());
+    assert!(live.restore_hunters(1).is_ok());
+    schedule(&mut live).track.as_mut().unwrap().pounce = Some(0);
+    assert!(live.restore_hunters(1).is_err());
 }

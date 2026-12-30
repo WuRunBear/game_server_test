@@ -62,7 +62,7 @@ pub(super) fn record(town: &mut World) -> Result<Value, String> {
                 "id": who, "kind": a["kind"], "cellId":a["cellId"], "bite":bite,"species":species,
                 "x": a["x"], "y": a["y"], "energy": a["energy"],
                 "eaten": a["eaten"], "ration": a["ration"],
-                "shootId": a["shootId"], "activity": a["activity"]
+                "shootId": a["shootId"], "activity": a["activity"], "working":a["working"]
             }));
         }
     }

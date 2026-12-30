@@ -25,6 +25,37 @@ pub(super) enum Action {
 use Action::*;
 pub(super) const LOCAL: [Action; 7] = [Eat, Forage, Feed, Store, Take, Rest, Sleep];
 
+impl Action {
+    fn duration(self) -> Option<u64> {
+        match self {
+            Eat => Some(60),
+            Forage => Some(100),
+            Store | Feed | Take => Some(40),
+            Rest => Some(90),
+            Sleep => Some(MAX_DURATION),
+            Walk | Blocked | Idle => None,
+        }
+    }
+}
+
+// A task occupies the actor, never the resource. A running task and the
+// previous result can coexist when a resident starts new work on completion.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Work {
+    pub action: Action,
+    pub started_at: u64,
+    pub ends_at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Outcome {
+    action: Action,
+    tick: u64,
+    code: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Intent {
@@ -74,6 +105,10 @@ pub(super) struct Human {
     // Rations withdrawn from the granary are for people, not green fodder.
     pub rations: bool,
     pub ready_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working: Option<Work>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_action: Option<Outcome>,
     #[serde(default)]
     hunger_in: u16,
     #[serde(default)]
@@ -103,12 +138,19 @@ impl Human {
             self.metabolize(10 + self.carrying);
         }
     }
-    pub fn step(&mut self, s: &mut EcologySave, p: Point) {
+    /// Advance the body even when busy or disconnected. The same sample
+    /// that affects breathing can also interrupt work and wake a resident.
+    pub fn step(&mut self, s: &mut EcologySave, p: Point, tick: u64) -> bool {
         if !self.exposure.alive() {
-            return;
+            return false;
         }
-        if self.exposure.step(sample(s, p).depth) {
+        let ground = sample(s, p);
+        let danger = ground.burning || ground.depth > DEEP;
+        if self.exposure.step(ground.depth) {
             self.metabolize(1);
+            if danger {
+                self.end(tick, "unsafe");
+            }
         } else {
             // Submerged remains stay at the point of loss. The open sea
             // has no terrestrial roots or decomposers to recover them.
@@ -116,7 +158,12 @@ impl Human {
             deposit(s, i, self.carrying);
             self.carrying = 0;
             self.rations = false;
+            self.end(tick, "drowned");
         }
+        danger
+    }
+    pub fn due(&self, tick: u64) -> bool {
+        self.working.is_some_and(|w| w.ends_at <= tick)
     }
     pub fn new(capacity: u16, hunger: u8) -> Self {
         Self {
@@ -126,12 +173,26 @@ impl Human {
             capacity,
             rations: false,
             ready_at: 0,
+            working: None,
+            last_action: None,
             hunger_in: Self::DIGESTION,
             distance: 0.,
             exposure: Exposure::default(),
         }
     }
-    pub fn valid(&self, tick: u64) -> bool {
+    fn end(&mut self, tick: u64, code: &'static str) -> bool {
+        let Some(work) = self.working.take() else {
+            return false;
+        };
+        self.ready_at = tick;
+        self.last_action = Some(Outcome {
+            action: work.action,
+            tick,
+            code: code.into(),
+        });
+        true
+    }
+    pub fn valid(&self, tick: u64, version: u8) -> bool {
         self.hunger <= 12
             && self.exposure.valid()
             && (self.exposure.alive() || self.carrying == 0)
@@ -142,6 +203,41 @@ impl Human {
             && (!self.rations || self.carrying > 0)
             && (1..=Self::DIGESTION).contains(&self.hunger_in)
             && self.ready_at <= tick + MAX_DURATION
+            && self.working.is_none_or(|w| {
+                version >= 8
+                    && self.exposure.alive()
+                    && w.started_at <= tick
+                    && tick < w.ends_at
+                    && w.ends_at == self.ready_at
+                    && w.action.duration() == Some(w.ends_at - w.started_at)
+            })
+            && self.last_action.as_ref().is_none_or(|a| {
+                version >= 8
+                    && a.action.duration().is_some()
+                    && a.tick <= tick
+                    && self.working.is_none_or(|w| a.tick <= w.started_at)
+                    && matches!(
+                        a.code.as_str(),
+                        "ok" | "moved"
+                            | "unsafe"
+                            | "drowned"
+                            | "cancelled"
+                            | "depleted"
+                            | "pantry_full"
+                            | "trough_full"
+                            | "not_on_land"
+                            | "full"
+                            | "exhausted"
+                            | "hands_full"
+                            | "empty_hands"
+                            | "not_fodder"
+                            | "no_trough"
+                            | "no_pantry"
+                            | "no_granary"
+                            | "not_home"
+                            | "not_tired"
+                    )
+            })
     }
 }
 
@@ -248,7 +344,36 @@ impl Access {
             _ => Ok(()),
         }
     }
-    pub fn execute(
+    pub fn begin(
+        self,
+        s: &EcologySave,
+        stores: &Stores,
+        b: &mut Human,
+        action: Action,
+    ) -> Result<(), &'static str> {
+        self.check(s, stores, b, action)?;
+        let ends_at = self.tick + action.duration().ok_or("invalid_action")?;
+        b.working = Some(Work {
+            action,
+            started_at: self.tick,
+            ends_at,
+        });
+        b.ready_at = ends_at;
+        Ok(())
+    }
+
+    // Inventory, hunger and capacity are evaluated at the end, after other
+    // actors may have used the same stock.
+    pub fn progress(self, s: &mut EcologySave, stores: &mut Stores, b: &mut Human) -> Option<bool> {
+        if !b.due(self.tick) {
+            return None;
+        }
+        let action = b.working?.action;
+        let result = self.execute(s, stores, b, action);
+        b.end(self.tick, result.err().unwrap_or("ok"));
+        Some(result.is_ok())
+    }
+    fn execute(
         self,
         s: &mut EcologySave,
         stores: &mut Stores,
@@ -304,15 +429,6 @@ impl Access {
         if b.carrying == 0 {
             b.rations = false;
         }
-        b.ready_at = self.tick
-            + match action {
-                Eat => 60,
-                Forage => 100,
-                Store | Feed | Take => 40,
-                Rest => 90,
-                Sleep => MAX_DURATION,
-                _ => unreachable!(),
-            };
         Ok(())
     }
 }
@@ -321,8 +437,12 @@ impl Town {
     pub(crate) fn alive(&self, id: &str) -> bool {
         self.visitors[id].exposure.alive()
     }
-    pub(crate) fn traveled(&mut self, id: &str, from: Point, to: Point) {
-        self.visitors.get_mut(id).unwrap().travel(from, to);
+    pub(crate) fn traveled(&mut self, id: &str, tick: u64, from: Point, to: Point) {
+        if from != to {
+            let b = self.visitors.get_mut(id).unwrap();
+            b.end(tick, "moved");
+            b.travel(from, to);
+        }
     }
     pub(crate) fn act(
         &mut self,
@@ -335,6 +455,13 @@ impl Town {
     ) -> &'static str {
         if !self.alive(id) {
             return "drowned";
+        }
+        if name == "cancel" {
+            return if self.visitors.get_mut(id).unwrap().end(tick, "cancelled") {
+                "ok"
+            } else {
+                "not_working"
+            };
         }
         let Ok(action) = Action::deserialize(Value::String(name.into())) else {
             return "invalid_action";
@@ -353,9 +480,9 @@ impl Town {
         }
         let b = self.visitors.get_mut(id).unwrap();
         access
-            .execute(s, &mut self.stores, b, action)
+            .begin(s, &self.stores, b, action)
             .err()
-            .unwrap_or("ok")
+            .unwrap_or("started")
     }
     pub(crate) fn personal(&self, s: &EcologySave, tick: u64, id: &str, position: Point) -> Value {
         let b = &self.visitors[id];
@@ -393,6 +520,7 @@ impl Town {
         json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,
             "exposure":b.exposure.view(),"depth":sample(s,position).depth,
             "grassNear":s.grass_near(position,REACH),"actionTargets":targets,
+            "working":b.working,"lastAction":b.last_action,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})
     }
 }

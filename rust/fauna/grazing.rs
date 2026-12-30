@@ -1,4 +1,4 @@
-//! A bite is resolved at contact. Animal lists have different owners and
+//! A bite is resolved at completion. Animal lists have different owners and
 //! overlapping IDs, but their requests compete for the same living tissue.
 use super::Body;
 use crate::{
@@ -9,12 +9,81 @@ use crate::{
     rooted::Rooted,
     world::column,
 };
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
 
 pub(crate) const BITE: PlantFood = PlantFood {
     source: PlantSource::Standing,
     units: 1,
 };
 pub(crate) const REACH: f64 = 8.;
+const BITE_TICKS: u64 = 8;
+
+// The animal holds its place for a bite, not the food. Keep only a stable
+// plant identity (or a visit to its own trough), never a transient slot.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Feeding {
+    pub ends_at: u64,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub shoot: Option<(u64, usize)>,
+}
+
+impl Feeding {
+    pub fn graze(now: u64, shoot: u64, cell: usize) -> Self {
+        Self {
+            ends_at: now + BITE_TICKS,
+            shoot: Some((shoot, cell)),
+        }
+    }
+
+    pub fn trough(now: u64) -> Self {
+        Self {
+            ends_at: now + BITE_TICKS,
+            shoot: None,
+        }
+    }
+
+    pub fn valid(
+        self,
+        s: &EcologySave,
+        now: u64,
+        position: Point,
+        trough: Option<Point>,
+        targets: &mut HashMap<u64, usize>,
+    ) -> bool {
+        if !(now + 1..=now + BITE_TICKS).contains(&self.ends_at) || self.ends_at <= BITE_TICKS {
+            return false;
+        }
+        match self.shoot {
+            Some((id, i)) => {
+                i < s.cells.len()
+                    && s.cells[i][0] > 0
+                    && within_reach(position, Rooted::position(s, i, id))
+                    && targets.insert(id, i).is_none_or(|old| old == i)
+            }
+            None => trough.is_some_and(|p| within_reach(position, p)),
+        }
+    }
+
+    pub fn visible(self, s: &EcologySave, nearby: impl Fn(f64, f64) -> bool) -> Option<u64> {
+        let (id, i) = self.shoot?;
+        let p = Rooted::position(s, i, id);
+        nearby(p.x, p.y).then_some(id)
+    }
+
+    pub fn view(self) -> Value {
+        json!({"action":if self.shoot.is_some() {"graze"} else {"trough"},
+            "startedAt":self.ends_at - BITE_TICKS, "endsAt":self.ends_at})
+    }
+
+    pub fn finish(self, s: &EcologySave, arrivals: &mut Grazing, diner: Diner) {
+        if let Some((id, i)) = self.shoot {
+            arrivals.arrive(s, id, Rooted::position(s, i, id), diner);
+        }
+    }
+}
 
 pub(crate) fn within_reach(position: Point, goal: Point) -> bool {
     position.distance_squared(goal) <= REACH * REACH

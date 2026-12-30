@@ -27,7 +27,9 @@ fn trial() -> Result<(Vec<Sample>, Value), String> {
     for frame in replay["frames"].as_array().unwrap() {
         let tick = frame["tick"].as_u64().unwrap();
         for a in frame["animals"].as_array().unwrap() {
-            if a["tookBite"] == true || (tick == 1 && a["shootId"] == point["id"]) {
+            if a["tookBite"] == true
+                || (a["shootId"] == point["id"] && (tick == 1 || a["working"]["startedAt"] == tick))
+            {
                 let delta = |k: &str| a[k].as_f64().unwrap() - point[k].as_f64().unwrap();
                 samples.push(Sample {
                     tick,
@@ -77,6 +79,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         let activity = match a["activity"].as_str().unwrap() {
             _ if a["tookBite"] == true => "吃到一口",
+            _ if a["working"]["action"] == "graze" => "开始取食，尚未扣草",
             _ if a["shootId"] == shoot["id"] => "正走向该草株",
             "grazing" => "采食",
             "hungry" => "未饱",
@@ -109,6 +112,18 @@ fn recorded_bites_require_physical_contact() {
         .collect();
     assert!(bites.len() >= participants);
     assert!(bites.iter().all(|s| s.distance <= 8.));
+    for bite in bites {
+        let prior = frames[(bite.tick - 2) as usize]["animals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == bite.animal["id"])
+            .unwrap();
+        assert_eq!(prior["shootId"], replay["shoot"]["id"]);
+        assert_eq!(prior["working"]["action"], "graze");
+        assert_eq!(prior["working"]["endsAt"], bite.tick);
+        assert_eq!(prior["tookBite"], false);
+    }
     assert!(
         frames
             .iter()

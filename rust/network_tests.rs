@@ -83,6 +83,23 @@ async fn town_observer_is_read_only_and_invisible_to_players() {
         assert_eq!(frame["self"]["carrying"], 0);
         send(&mut player, json!({"type":"look","x":100,"y":200})).await;
         assert_eq!(packet(&mut player, "error").await["code"], "not_observing");
+        send(
+            &mut player,
+            json!({"type":"act","name":"take","target":"h528","seq":1}),
+        )
+        .await;
+        let ack = packet(&mut player, "result").await;
+        assert_eq!(ack["code"], "started");
+        let work = packet(&mut player, "state").await;
+        assert_eq!(work["self"]["working"]["action"], "take");
+        assert_eq!(work["self"]["working"]["startedAt"], ack["tick"]);
+        assert_eq!(work["self"]["carrying"], 0);
+        send(&mut player, json!({"type":"act","name":"cancel","seq":2})).await;
+        assert_eq!(packet(&mut player, "result").await["code"], "ok");
+        let stopped = packet(&mut player, "state").await;
+        assert!(stopped["self"]["working"].is_null());
+        assert_eq!(stopped["self"]["lastAction"]["code"], "cancelled");
+        assert_eq!(stopped["self"]["carrying"], 0);
         done.send(()).unwrap();
     };
     let (result, ()) = tokio::join!(server, clients);

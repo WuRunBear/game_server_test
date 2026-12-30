@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 mod tests;
 
 const SEARCH: u64 = 36;
+const POUNCE: u64 = 4;
 const STEP: f64 = 5.5;
 const ALERT: f64 = 48.;
 
@@ -31,6 +32,9 @@ pub(super) struct Track {
     pub(super) position: Point,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub(super) goal: Option<Point>,
+    // Prey ID. The schedule's ready tick is the end of this action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pounce: Option<u64>,
     exposure: Exposure,
     // Fractional path length, carried through turns and across days.
     distance: f64,
@@ -41,12 +45,13 @@ impl Track {
         Self {
             position,
             goal: None,
+            pounce: None,
             exposure: Exposure::default(),
             distance: 0.,
         }
     }
 
-    pub(super) fn valid(self, cell: usize, cols: usize) -> bool {
+    pub(super) fn valid(self, cell: usize, cols: usize, now: u64, ready: u64) -> bool {
         let inside = |p: Point| {
             let bounds = 0.0..(cols * 100) as f64;
             bounds.contains(&p.x) && bounds.contains(&p.y)
@@ -58,11 +63,31 @@ impl Track {
                 .is_none_or(|p| inside(p) && self.position.distance_squared(p) <= 126. * 126.)
             && self.exposure.valid()
             && self.exposure.alive()
+            && self.pounce.is_none_or(|id| {
+                (1..MAX_SAFE).contains(&id)
+                    && self.goal.is_none()
+                    && ready > POUNCE
+                    && ready <= now + POUNCE
+            })
             && (0.0..100.).contains(&self.distance)
     }
 
-    fn walk(&mut self, s: &EcologySave) -> bool {
-        let Some(goal) = self.goal else { return false };
+    fn walk(&mut self, s: &EcologySave, wildlife: &Wildlife) -> bool {
+        // Continue closing at normal speed during the strike. A fleeing
+        // animal can still break contact, disappear or reach unsafe water.
+        let goal = if let Some(id) = self.pounce {
+            let Some((_, p)) = wildlife.prey_by_id(id) else {
+                return false;
+            };
+            if !safe_at(s, self.position) || !safe_at(s, p) {
+                return false;
+            }
+            p
+        } else if let Some(p) = self.goal {
+            p
+        } else {
+            return false;
+        };
         let here = sample(s, self.position);
         let next = self
             .position
@@ -106,14 +131,24 @@ impl EcologySave {
 
     pub(crate) fn validate_hunter_positions(&self, town_version: u8) -> Result<(), String> {
         if let Some(clock) = &self.hunter_clock
-            && clock
-                .0
-                .iter()
-                .any(|a| a.track.is_some() != (town_version >= 7))
+            && clock.0.iter().any(|a| {
+                a.track.is_some() != (town_version >= 7)
+                    || town_version < 8 && a.track.is_some_and(|t| t.pounce.is_some())
+            })
         {
             return Err("hunter positions disagree with town version".into());
         }
         Ok(())
+    }
+
+    pub(crate) fn fox_work(&self, fox: &Fox) -> Option<serde_json::Value> {
+        let clock = self.hunter_clock.as_ref()?;
+        let i = clock.0.binary_search_by_key(&fox.id, |a| a.id).ok()?;
+        let a = clock.0[i];
+        a.track?.pounce?;
+        Some(serde_json::json!({
+            "action": "pounce", "startedAt": a.ready - POUNCE, "endsAt": a.ready
+        }))
     }
 
     pub(crate) fn fox_exposure(&self, fox: &Fox) -> Exposure {
@@ -234,6 +269,7 @@ impl Pack {
                 let d = at.distance_squared(p);
                 (i != j
                     && a.trip.is_none()
+                    && a.track.unwrap().pounce.is_none()
                     && d <= 120. * 120.
                     && safe_at(s, p)
                     && self.blocked(s, self.mobile[j]).is_none())
@@ -262,6 +298,7 @@ impl Pack {
             // A flood can interrupt rest. Look for shallower ground even
             // while recovering, with no teleport if there is no way out.
             let a = &mut clock.0[i];
+            a.track.as_mut().unwrap().pounce = None;
             if track.goal.is_none_or(|p| p == at || !safe_at(s, p)) {
                 a.track.as_mut().unwrap().goal = refuge(s, at, roll, |_| true);
             }
@@ -269,14 +306,15 @@ impl Pack {
             return;
         }
         let diet = *self.world.get::<Predation>(entity).unwrap();
-        let hunt = diet.pursue(
-            s,
-            at,
-            (f.id, tick),
-            &mut self.world.get_mut::<Body>(entity).unwrap(),
-            wildlife,
-        );
-        if matches!(hunt, Hunt::Attempted) {
+        if let Some(target) = track.pounce {
+            diet.strike(
+                s,
+                at,
+                (f.id, tick),
+                target,
+                &mut self.world.get_mut::<Body>(entity).unwrap(),
+                wildlife,
+            );
             self.stats.hunts += 1;
             self.sync(entity, &mut s.foxes[i]);
             let gain = s.foxes[i].energy - f.energy;
@@ -284,9 +322,17 @@ impl Pack {
             return;
         }
         let walking = track.goal.is_some();
-        let mut goal = match hunt {
+        let mut goal = match diet.pursue(s, at, u16::from(f.energy), wildlife) {
             Hunt::Closing(p) => Some(p),
-            _ => None,
+            Hunt::Search => None,
+            Hunt::Pounce(target) => {
+                let a = &mut clock.0[i];
+                let track = a.track.as_mut().unwrap();
+                track.goal = None;
+                track.pounce = Some(target);
+                a.ready = tick + POUNCE;
+                return;
+            }
         };
         if goal.is_none()
             && let Some(j) = self.partner(s, clock, i, at)
@@ -332,7 +378,9 @@ impl Pack {
 
 impl Schedule {
     fn rest(&mut self, until: u64) {
-        self.track.as_mut().unwrap().goal = None;
+        let track = self.track.as_mut().unwrap();
+        track.goal = None;
+        track.pounce = None;
         self.ready = until;
     }
 }
@@ -362,7 +410,7 @@ impl Ecology {
                     s.events.fox_moves += 1;
                     a.ready = tick + 120;
                 }
-            } else if track.walk(s) {
+            } else if track.walk(s, wildlife) {
                 cost += MOVE_COST;
                 s.events.fox_moves += 1;
             }
@@ -411,6 +459,13 @@ impl Ecology {
             for (i, f) in s.foxes.iter().enumerate() {
                 self.fox_at[f.cell] = Some(i);
                 pack.occupied[f.cell] = Some(pack.mobile[i]);
+            }
+        }
+        // Alert after all hunters have moved so each prey sees one consistent
+        // set of threats before taking its own step.
+        for (a, &entity) in clock.0.iter().zip(&pack.mobile) {
+            if let Some(diet) = pack.world.get::<Predation>(entity) {
+                wildlife.alert(s, a.track.unwrap().position, ALERT, diet, tick);
             }
         }
         s.hunter_clock = Some(clock);

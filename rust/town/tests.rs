@@ -3,6 +3,8 @@ use super::*;
 use crate::{World, WorldSave, ecology::weather_seed, world::Scene};
 use serde_json::{Value, json};
 
+mod work;
+
 const SLOT: u64 = 100; // sampling interval for the conservation test
 
 fn world() -> World {
@@ -64,8 +66,15 @@ fn emotions_follow_the_same_life_in_views_decisions_and_restarts() {
         };
         settlement(w).resident_affect(&l.eco.state, 0)
     };
+    let r = &settlement(&w).residents[0];
+    assert_eq!(r.activity, Eat);
+    assert_eq!(r.body.working.unwrap().action, Eat);
+    let hungry = r.body.hunger;
+    assert!(u64::from(hungry) >= view["hunger"].as_u64().unwrap());
+    assert!(r.body.last_action.is_none());
+    w.advance_empty(60).unwrap();
+    assert!(settlement(&w).residents[0].body.hunger < hungry);
     let fed = feelings(&w);
-    assert_eq!(settlement(&w).residents[0].activity, Eat);
     assert!(u64::from(fed.appetite) < view["affect"]["appetite"].as_u64().unwrap());
     assert_eq!(fed, feelings(&restored(&w)));
 }
@@ -78,20 +87,20 @@ fn personal_clocks_allow_late_work_and_preserve_the_cost_of_previous_actions() {
         r.body = Human::new(8, 2);
         r.reconsider = 1 + i as u16 * 9;
     }
-    t.advance_residents(first, &mut s);
+    t.advance_people(first, &mut s, &[]);
     assert_eq!(t.residents[0].activity, Eat);
     assert_eq!(t.residents[1].activity, Sleep);
     let end = t.residents[0].body.ready_at;
     assert!(first < end && end < CYCLE);
     for tick in first + 1..end {
-        t.advance_residents(tick, &mut s);
+        t.advance_people(tick, &mut s, &[]);
         assert_eq!(t.residents[0].body.ready_at, end);
         assert_eq!(t.residents[0].activity, Eat);
     }
     assert_eq!(t.residents[1].activity, Eat);
     assert_eq!(t.residents[1].body.ready_at, end + 9);
     assert!(t.residents[1].body.ready_at > CYCLE);
-    t.advance_residents(end, &mut s);
+    t.advance_people(end, &mut s, &[]);
     assert_ne!(t.residents[0].activity, Eat);
     assert_eq!(t.residents[1].activity, Eat);
 }
@@ -107,12 +116,12 @@ fn a_controller_reply_does_not_interrupt_paid_work_or_hold_up_other_residents() 
     let order = json!({"action":"walk","target":"h461"});
     assert!(t.submit(&s, first, 0, 0, &order));
     for tick in first + 1..59 {
-        t.advance_residents(tick, &mut s);
+        t.advance_people(tick, &mut s, &[]);
         assert_eq!(t.residents[0].activity, Rest);
         assert!(t.residents[0].motion.goal.is_none());
     }
     assert_eq!(t.residents[1].activity, Eat);
-    t.advance_residents(59, &mut s);
+    t.advance_people(59, &mut s, &[]);
     assert_eq!(t.residents[0].activity, Walk);
     assert!(t.residents[0].motion.goal.is_some());
     assert!(!t.submit(&s, 60, 0, 0, &order));
@@ -183,9 +192,10 @@ fn living_town_is_not_fifty_player_sessions() {
     }
     assert!(!v.to_string().contains(&key));
     assert_eq!(w.act(&id, 1, "take", "h529", None), "too_far");
-    assert_eq!(w.act(&id, 2, "take", "h528", None), "ok");
+    assert_eq!(w.act(&id, 2, "take", "h528", None), "started");
     assert_eq!(w.act(&id, 3, "store", "h528", None), "busy");
-    assert_eq!(settlement(&w).stores.granary, 12);
+    assert_eq!(settlement(&w).stores.granary, 20);
+    assert_eq!(w.project(&id).unwrap().1["carrying"], 0);
     w.disconnect(&id);
     let mut again = restored(&w);
     again.advance_empty(100).unwrap();
@@ -193,7 +203,11 @@ fn living_town_is_not_fifty_player_sessions() {
     assert_eq!(id, same);
     assert_eq!(again.project(&id).unwrap().1["carrying"], 8);
     assert_eq!(again.act(&id, 1, "feed", "h528", None), "not_fodder");
-    assert_eq!(again.act(&id, 2, "store", "h528", None), "ok");
+    assert_eq!(again.act(&id, 2, "store", "h528", None), "started");
+    assert_eq!(settlement(&again).stores.granary, 12);
+    for _ in 0..40 {
+        again.step().unwrap();
+    }
     assert_eq!(settlement(&again).stores.granary, 20);
 }
 
@@ -213,13 +227,39 @@ fn a_building_can_be_nearer_across_a_boundary_than_in_its_own_catchment() {
         town.personal(&s, 0, "guest", doorstep)["actionTargets"]["take"],
         "h528"
     );
-    assert_eq!(town.act(&mut s, 0, "guest", doorstep, "take", "h528"), "ok");
+    assert_eq!(
+        town.act(&mut s, 0, "guest", doorstep, "take", "h528"),
+        "started"
+    );
     let r = &mut town.residents[0];
     r.cell = doorstep.cell(COLS);
     r.motion = Motion::at(doorstep);
     r.order = Some(Intent::new(Take, COMMON));
     town.decide(0, 0, &mut s);
     assert_eq!(town.residents[0].activity, Take);
+    assert_eq!(town.residents[0].body.carrying, 0);
+    let site = Access {
+        home: None,
+        position: doorstep,
+        tick: 40,
+    };
+    assert_eq!(
+        site.progress(
+            &mut s,
+            &mut town.stores,
+            town.visitors.get_mut("guest").unwrap()
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        Access {
+            home: Some(home(0)),
+            ..site
+        }
+        .progress(&mut s, &mut town.stores, &mut town.residents[0].body),
+        Some(true)
+    );
+    assert_eq!(town.visitors["guest"].carrying, 8);
     assert_eq!(
         town.residents[0].body.carrying,
         town.visitors["guest"].carrying
@@ -251,7 +291,25 @@ fn a_shoot_over_the_boundary_can_be_picked_without_crossing_it() {
         town.personal(&s, 0, "guest", p)["actionTargets"]["forage"],
         target
     );
-    assert_eq!(town.act(&mut s, 0, "guest", p, "forage", &target), "ok");
+    assert_eq!(
+        town.act(&mut s, 0, "guest", p, "forage", &target),
+        "started"
+    );
+    assert_eq!(before, s.cells[east][2]);
+    let site = Access {
+        home: None,
+        position: p,
+        tick: 100,
+    };
+    assert_eq!(
+        site.progress(
+            &mut s,
+            &mut town.stores,
+            town.visitors.get_mut("guest").unwrap()
+        ),
+        Some(true)
+    );
+    assert!(town.visitors["guest"].carrying > 0);
     assert_ne!(p.cell(COLS), east);
     assert_eq!(
         u16::from(before - s.cells[east][2]),
@@ -286,6 +344,17 @@ fn same_catchment_does_not_put_a_distant_shoot_in_reach() {
     }
     assert_eq!(r.motion.position, goal);
     town.decide(0, 40, &mut s);
+    assert_eq!(town.residents[0].body.carrying, 0);
+    assert_eq!(town.residents[0].body.working.unwrap().ends_at, 140);
+    let site = Access {
+        home: Some(home(0)),
+        position: goal,
+        tick: 140,
+    };
+    assert_eq!(
+        site.progress(&mut s, &mut town.stores, &mut town.residents[0].body),
+        Some(true)
+    );
     assert!(town.residents[0].body.carrying > 0);
 }
 
@@ -307,7 +376,11 @@ fn walking_cost_follows_length_even_when_repeatedly_crossing_a_line() {
 fn a_visitor_cannot_pause_submersion_by_disconnecting_or_reloading() {
     let mut w = world();
     let (id, key) = w.connect(None).unwrap();
-    assert_eq!(w.act(&id, 1, "take", "h528", None), "ok");
+    assert_eq!(w.act(&id, 1, "take", "h528", None), "started");
+    for _ in 0..40 {
+        w.step().unwrap();
+    }
+    assert_eq!(settlement(&w).visitors[&id].carrying, 8);
     w.disconnect(&id);
     let sea = w
         .ecology()
@@ -350,13 +423,13 @@ fn a_resident_can_wade_out_of_a_flood_and_recover() {
     r.motion = Motion::at(travel::center(h));
     r.body.ready_at = 175;
     r.reconsider = 175;
-    town.advance_residents(1, &mut s);
+    town.advance_people(1, &mut s, &[]);
     let b = &town.residents[0].body;
     assert_eq!(b.exposure.air, 99);
     assert!(b.exposure.wet > 0);
     assert!(town.residents[0].motion.goal.is_some());
     for tick in 2..=165 {
-        town.advance_residents(tick, &mut s);
+        town.advance_people(tick, &mut s, &[]);
     }
     let r = &town.residents[0];
     assert_eq!(r.body.exposure.air, 100);
@@ -375,11 +448,11 @@ fn a_drowned_resident_returns_food_once_and_cannot_be_reactivated() {
     r.motion = Motion::at(travel::center(h));
     r.body.carrying = 5;
     r.body.exposure.air = 1;
-    town.advance_residents(0, &mut s);
+    town.advance_people(0, &mut s, &[]);
     assert_eq!(s.litter[h], litter + 5);
     s.cells[h][4] = level;
     let mut copy = town.save(s.clone()).restore(s.seed, 0, &[]).unwrap().1;
-    copy.advance_residents(2, &mut s);
+    copy.advance_people(2, &mut s, &[]);
     assert_eq!(s.litter[h], litter + 5);
     assert_eq!(copy.summary(&s)["residents"], 49);
     assert!(copy.observe(&s, 2, 0, false).is_none());
@@ -435,7 +508,13 @@ fn nearby_clocks_and_confirmed_bites_are_distinct_from_intentions() {
         en_route.clear();
         for row in rows.iter().filter(|r| r["shootId"].is_string()) {
             assert!(row.get("bite").is_none());
-            assert!(row["nextAt"].is_null());
+            if row["working"].is_object() {
+                assert_eq!(row["working"]["action"], "graze");
+                assert_eq!(row["working"]["endsAt"], row["nextAt"]);
+                assert_eq!(row["moving"], false);
+            } else {
+                assert!(row["nextAt"].is_null());
+            }
             en_route.insert(
                 row["id"].as_str().unwrap().to_owned(),
                 row["shootId"].clone(),
@@ -542,13 +621,16 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     let position = t.residents[0].motion.goal.unwrap();
     let available = s.grass_near(position, actions::REACH);
     let collected = available.min(8);
-    Access {
+    let site = Access {
         home: None,
         position,
-        tick: 202,
-    }
-    .execute(&mut s, &mut t.stores, &mut other, Forage)
-    .unwrap();
+        tick: 102,
+    };
+    site.begin(&s, &t.stores, &mut other, Forage).unwrap();
+    assert_eq!(
+        Access { tick: 202, ..site }.progress(&mut s, &mut t.stores, &mut other),
+        Some(true)
+    );
     s.harvest_near(position, actions::REACH, u8::MAX);
     for _ in 202..270 {
         t.residents[0].walk(&s);
@@ -692,7 +774,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 7);
+    assert_eq!(state["version"], 8);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -896,7 +978,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 7);
+    assert_eq!(saved["game"]["state"]["version"], 8);
     for (i, a) in old
         .pointer(path)
         .unwrap()
@@ -1037,12 +1119,7 @@ fn carrying_capacity_changes_both_choices_and_authority() {
         home: Some(h),
     };
     assert_eq!(
-        access.execute(
-            &mut s,
-            &mut town.stores,
-            &mut town.residents[0].body,
-            Forage
-        ),
+        access.begin(&s, &town.stores, &mut town.residents[0].body, Forage),
         Err("hands_full")
     );
     assert_eq!(s.cells[h][2], before);
@@ -1050,15 +1127,27 @@ fn carrying_capacity_changes_both_choices_and_authority() {
     visitor.start_clock(1);
     let mut copy = s.clone();
     let mut body = town.residents[1].body.clone();
-    Access {
+    let site = Access {
         home: None,
         ..access
-    }
-    .execute(&mut s, &mut town.stores, &mut visitor, Forage)
-    .unwrap();
+    };
+    site.begin(&s, &town.stores, &mut visitor, Forage).unwrap();
     access
-        .execute(&mut copy, &mut town.stores, &mut body, Forage)
+        .begin(&copy, &town.stores, &mut body, Forage)
         .unwrap();
+    assert_eq!(body, visitor);
+    assert_eq!(
+        Access { tick: 100, ..site }.progress(&mut s, &mut town.stores, &mut visitor),
+        Some(true)
+    );
+    assert_eq!(
+        Access {
+            tick: 100,
+            ..access
+        }
+        .progress(&mut copy, &mut town.stores, &mut body),
+        Some(true)
+    );
     assert_eq!(body, visitor);
     assert_eq!(s, copy);
 }

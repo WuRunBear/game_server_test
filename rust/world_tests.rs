@@ -348,9 +348,31 @@ fn public_habitats_contain_local_individuals_and_harvesting_removes_real_shoots(
             grass
         };
         let before = visible(&w);
-        let command = if game == "town" { "forage" } else { "clear" };
-        assert_eq!(w.act(&id, 1, command, "h528", None), "ok");
-        assert!(visible(&w) < before);
+        if game == "town" {
+            // Compare with the same 100 steps of growth and grazing. Nothing
+            // is harvested while the visitor is still working.
+            let mut control = restored(&w.save(), game, 32);
+            control.connect(Some(&key)).unwrap();
+            assert_eq!(w.act(&id, 1, "forage", "h528", None), "started");
+            assert_eq!(visible(&w), before);
+            for _ in 0..99 {
+                w.step().unwrap();
+                control.step().unwrap();
+            }
+            assert_eq!(visible(&w), visible(&control));
+            w.step().unwrap();
+            control.step().unwrap();
+            let b = w.project(&id).unwrap().1;
+            assert_eq!(b["lastAction"]["code"], "ok");
+            assert!(visible(&w) < visible(&control));
+            assert_eq!(
+                visible(&control) - visible(&w),
+                b["carrying"].as_u64().unwrap()
+            );
+        } else {
+            assert_eq!(w.act(&id, 1, "clear", "h528", None), "ok");
+            assert!(visible(&w) < before);
+        }
         let loaded = restored(&w.save(), game, 32);
         assert!(loaded.save() == w.save());
     }

@@ -142,8 +142,8 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=7, 10)
-        ) || (self.version == 7) != self.ecology.spatial()
+            (1..=3, 8) | (4..=5, 9) | (6..=8, 10)
+        ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
         }
@@ -172,9 +172,11 @@ impl TownSave {
             || t.residents.len() != PEOPLE
             || t.visitors.len() != ids.len()
             || ids.iter().any(|id| {
-                !t.visitors
-                    .get(id)
-                    .is_some_and(|b| b.valid(tick) && b.capacity == 8)
+                !t.visitors.get(id).is_some_and(|b| {
+                    b.valid(tick, self.version)
+                        && b.capacity == 8
+                        && b.working.is_none_or(|w| w.action != Action::Sleep)
+                })
             })
         {
             return Err("invalid town stores or population".into());
@@ -198,7 +200,13 @@ impl TownSave {
                                 > actions::SITE_RADIUS.powi(2)
                         || r.order.is_some()
                 })
-                || !r.body.valid(tick)
+                || !r.body.valid(tick, self.version)
+                || r.body.working.is_some_and(|w| {
+                    r.activity != w.action
+                        || r.plan.is_some()
+                        || r.motion.goal.is_some()
+                        || w.ends_at - tick != u64::from(r.reconsider)
+                })
                 || !r.body.exposure.alive()
                     && (r.activity != Action::Idle || r.plan.is_some() || r.order.is_some())
                 || r.body.capacity != capacity(index)
@@ -282,7 +290,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 7,
+            version: 8,
             ecology,
             settlement: self.clone(),
         }
@@ -322,7 +330,7 @@ impl Town {
             .wildlife
             .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna);
         self.stock
-            .approach(&mut eco.state, &mut self.stores.yards, &mut arrivals);
+            .approach(tick, &mut eco.state, &mut self.stores.yards, &mut arrivals);
         arrivals.resolve(&mut eco.state, phase, |s, who, meal, source| {
             eco.fauna.bites.record(who, source, meal);
             match who {
@@ -330,13 +338,7 @@ impl Town {
                 Consumer::Domestic(k) => self.stock.consume(k, s, meal),
             }
         });
-        for p in players {
-            self.visitors
-                .get_mut(&p.id)
-                .unwrap()
-                .step(&mut eco.state, Point { x: p.x, y: p.y });
-        }
-        self.advance_residents(tick, &mut eco.state);
+        self.advance_people(tick, &mut eco.state, players);
         if phase == CYCLE {
             eco.town_dawn(&mut self.wildlife);
             self.stores.spoil(&mut eco.state);

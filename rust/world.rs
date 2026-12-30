@@ -518,7 +518,7 @@ impl World {
             Scene::Landscape(l) => {
                 let target = if item.is_some() { "" } else { target };
                 if let Some(town) = &mut l.town {
-                    return town.act(
+                    let code = town.act(
                         &mut l.eco.state,
                         self.tick,
                         id,
@@ -526,6 +526,12 @@ impl World {
                         name,
                         target,
                     );
+                    // A prior input still queued for this step must not
+                    // cancel a newer action. Later movement can interrupt it.
+                    if code == "started" {
+                        session.pending = None;
+                    }
+                    return code;
                 }
                 match &mut l.camp {
                     Some(c) => c.act(self.tick, &mut l.eco.state, id, p.x, p.y, name, target),
@@ -585,7 +591,7 @@ impl World {
             if let Scene::Landscape(l) = &mut self.scene
                 && let Some(town) = &mut l.town
             {
-                town.traveled(&p.id, start, Point { x: p.x, y: p.y });
+                town.traveled(&p.id, self.tick + 1, start, Point { x: p.x, y: p.y });
             }
             if from != to {
                 self.occupants[from].remove(&session.player);

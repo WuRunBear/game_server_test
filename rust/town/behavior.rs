@@ -365,7 +365,11 @@ impl Town {
             r.motion.position,
             index as u64,
             company(self.family(index), r.motion.position, r),
-            r.activity,
+            if r.body.working.is_some() {
+                Idle
+            } else {
+                r.activity
+            },
         )
     }
     fn decision<'a>(&'a self, s: &'a EcologySave, tick: u64, index: usize) -> Decision<'a> {
@@ -421,6 +425,7 @@ impl Town {
             "grassNear":s.grass_near(r.motion.position,REACH),
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,
+            "working":r.body.working,"lastAction":r.body.last_action,
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
             "granary":d.sees(COMMON).then_some(self.stores.granary),
             "nearby":nearby,"choices":choices}),
@@ -462,10 +467,24 @@ impl Town {
         true
     }
 
-    pub(super) fn advance_residents(&mut self, tick: u64, s: &mut EcologySave) {
+    pub(super) fn advance_people(
+        &mut self,
+        tick: u64,
+        s: &mut EcologySave,
+        players: &[crate::world::Player],
+    ) {
+        let mut due = Vec::new();
+        for (i, p) in players.iter().enumerate() {
+            let b = self.visitors.get_mut(&p.id).unwrap();
+            let pos = Point { x: p.x, y: p.y };
+            b.step(s, pos, tick);
+            if b.due(tick) {
+                due.push(PEOPLE + i);
+            }
+        }
         // Move first. At a common destination all contenders see each
         // other's actual positions, regardless of who gets to act first.
-        for r in &mut self.residents {
+        for (i, r) in self.residents.iter_mut().enumerate() {
             if tick % CYCLE == ORDER_DEADLINE {
                 r.advised = false;
             }
@@ -479,7 +498,10 @@ impl Town {
                 // Reconsider remaining work on the tick after arrival.
                 r.reconsider = if r.motion.goal.is_some() { 1 } else { 2 };
             }
-            r.body.step(s, r.motion.position);
+            let danger = r.body.step(s, r.motion.position, tick);
+            if r.body.due(tick) {
+                due.push(i);
+            }
             if !r.body.exposure.alive() {
                 r.order = None;
                 r.plan = None;
@@ -488,9 +510,34 @@ impl Town {
                 r.reconsider = 1;
             } else if !moving
                 && ((r.body.hunger != hunger && r.body.ready_at <= tick)
-                    || danger_at(s, r.motion.position) && r.activity != Blocked)
+                    || danger && r.activity != Blocked)
             {
                 r.reconsider = 0;
+            }
+        }
+        // Resolve simultaneous completions before planning. Neither a socket
+        // nor a controller has priority over a resident at the same store.
+        due.sort_unstable_by_key(|&i| (draw(s.seed, tick, i), i));
+        for i in due {
+            if i < PEOPLE {
+                let r = &mut self.residents[i];
+                let site = Access {
+                    home: Some(home(i)),
+                    position: r.motion.position,
+                    tick,
+                };
+                if site.progress(s, &mut self.stores, &mut r.body) == Some(false) {
+                    r.activity = Blocked;
+                }
+                r.reconsider = 1;
+            } else {
+                let p = &players[i - PEOPLE];
+                let site = Access {
+                    home: None,
+                    position: Point { x: p.x, y: p.y },
+                    tick,
+                };
+                site.progress(s, &mut self.stores, self.visitors.get_mut(&p.id).unwrap());
             }
         }
         let first = draw(s.seed, tick, 0) as usize % PEOPLE;
@@ -569,7 +616,7 @@ impl Town {
             position: r.motion.position,
         };
         r.activity = if access
-            .execute(s, &mut self.stores, &mut r.body, task.action)
+            .begin(s, &self.stores, &mut r.body, task.action)
             .is_ok()
         {
             task.action

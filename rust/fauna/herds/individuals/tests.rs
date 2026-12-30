@@ -53,8 +53,35 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
     w.animals[0].position = at;
     w.rebuild(&s, 199);
     let mut f = Fauna::new(&s, &t);
-    let queue = w.approach(200, &mut s, &t, &f);
-    queue.resolve(&mut s, 200, |s, who, meal, plant| {
+    for tick in 200..208 {
+        w.step(tick, &mut s, &t, &f);
+        assert!(!w.animals[0].ate);
+        assert_eq!(s.cells[source][2], 1);
+        let view = &w.entities(|_, _| true, &s, &f)[0];
+        assert_eq!(
+            view["working"],
+            json!({"action":"graze","startedAt":200,"endsAt":208})
+        );
+        assert_eq!(view["shootId"], format!("life-{id}"));
+        assert!(view.get("bite").is_none());
+    }
+    let bytes = serde_json::to_vec(&w).unwrap();
+    let mut resumed: Wildlife = serde_json::from_slice(&bytes).unwrap();
+    assert!(resumed.restore(7, &s, 207).is_err());
+    resumed.restore(8, &s, 207).unwrap();
+    assert_eq!(resumed, w);
+    let mut forged = w.clone();
+    forged.animals[0].feeding = Some(Feeding::trough(200));
+    assert!(forged.restore(8, &s, 207).is_err());
+    forged.animals[0].feeding = Some(Feeding::graze(201, id, source));
+    assert!(forged.restore(8, &s, 207).is_err());
+    let mut lost = s.clone();
+    assert!(lost.bite(source, id));
+    resumed.step(208, &mut lost, &t, &f);
+    assert!(!resumed.animals[0].ate);
+    assert!(resumed.animals[0].feeding.is_none());
+    let queue = w.approach(208, &mut s, &t, &f);
+    queue.resolve(&mut s, 208, |s, who, meal, plant| {
         assert_eq!(plant, (id, source));
         f.bites.record(who, plant, meal);
         w.consume(s, who, meal);
@@ -72,13 +99,55 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
             .visible(Consumer::Wild(0), &s, |x, y| Point { x, y } == goal)
             .is_some()
     );
-    w.restore(7, &s, 200).unwrap();
+    w.restore(8, &s, 208).unwrap();
     let (prey, position, body) = w.prey_near(&s, goal, REACH, Kind::Rabbit).unwrap();
     assert_eq!(position, at);
     assert!(w.prey_near(&s, goal, 1., Kind::Rabbit).is_none());
     assert_eq!(w.capture_id(&mut s, prey), body);
     assert_eq!((s.events.kills, s.cells[PATCH][3]), (1, 0));
-    w.restore(7, &s, 200).unwrap();
+    w.restore(8, &s, 208).unwrap();
+}
+
+#[test]
+fn a_nearby_predator_interrupts_only_its_prey_before_the_bite_settles() {
+    use crate::fauna::predation::Prey;
+    let hunter = Predation {
+        diet: &[Prey {
+            herd: &RABBIT,
+            food_units: 1,
+            catch_base: 1,
+            catch_per_animal: 1,
+            grass_divisor: 1,
+        }],
+        hunt_below: 40,
+        capacity: Body::default(),
+        energy_percent: 100,
+        nutrient_divisor: 1,
+    };
+    let (mut s, t, mut w) = pasture(2, 1, 4);
+    s.fine = Some(environment::Ground::new(&s, 0));
+    let (_, at) = choose_shoot(&s, PATCH, w.animals[0].position, RABBIT.diet).unwrap();
+    for a in &mut w.animals {
+        a.position = at;
+        a.clock.next = 200;
+    }
+    w.animals[1].clock.next = 275;
+    w.rebuild(&s, 199);
+    let fauna = Fauna::new(&s, &t);
+    w.step(200, &mut s, &t, &fauna);
+    assert!(w.animals[0].feeding.is_some() && w.animals[2].feeding.is_some());
+    w.alert(&s, at, 48., &hunter, 201);
+    w.alert(&s, at, 48., &hunter, 201);
+    assert!(w.animals[0].feeding.is_none());
+    assert_eq!(w.animals[0].clock.next, 201);
+    assert_eq!(w.animals[1].clock.next, 201);
+    assert_eq!(w.animals[2].feeding.unwrap().ends_at, 208);
+    // The predator has left again. Even if the same rabbit immediately
+    // returns to the same plant, the interrupted bite never completes.
+    for tick in 201..=208 {
+        w.step(tick, &mut s, &t, &fauna);
+    }
+    assert!(!w.animals[0].ate && !w.animals[1].ate && w.animals[2].ate);
 }
 
 #[test]

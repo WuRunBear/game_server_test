@@ -11,8 +11,8 @@ use crate::{
     fauna::{
         Body, deposit,
         grazing::{
-            BITE, Bites, Consumer, Diner, Grazing, choose_shoot, forage_near, refuge, safe_at,
-            wander, within_reach,
+            BITE, Bites, Consumer, Diner, Feeding, Grazing, choose_shoot, forage_near, refuge,
+            safe_at, wander, within_reach,
         },
     },
     food::{PlantDiet, PlantFood, PlantSource},
@@ -117,6 +117,8 @@ struct Animal {
     exposure: Exposure,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shoot: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    feeding: Option<Feeding>,
     species: Species,
     female: bool,
     age: u16,
@@ -149,6 +151,7 @@ impl Animal {
             motion: Motion::at(Self::resting_place(home, id)),
             exposure: Exposure::default(),
             shoot: None,
+            feeding: None,
             species,
             female,
             age: 0,
@@ -313,7 +316,7 @@ impl Animal {
         true
     }
 
-    fn plan(&mut self, eco: &mut EcologySave, yard: &mut Yard, mood: Affect) {
+    fn plan(&mut self, tick: u64, eco: &EcologySave, yard: &Yard, mood: Affect) {
         let at = self.motion.position;
         let profile = self.species.traits();
         let hungry = self.eaten < profile.ration;
@@ -346,7 +349,7 @@ impl Animal {
         let trough = center(self.home);
         let feeding = hungry && yard.feed > 0 && safe_at(eco, trough);
         if feeding && within_reach(at, trough) {
-            self.top_up(eco, yard);
+            self.start_trough(tick, eco, yard);
             return;
         }
         // Hunger can take an animal arbitrarily far from home. Only a
@@ -376,7 +379,28 @@ impl Animal {
         }
     }
 
-    fn contact(&mut self, eco: &EcologySave, index: usize, arrivals: &mut Grazing) {
+    fn start_trough(&mut self, tick: u64, eco: &EcologySave, yard: &Yard) {
+        if self.eaten < self.species.traits().ration
+            && yard.feed > 0
+            && safe_at(eco, self.motion.position)
+            && safe_at(eco, center(yard.home))
+        {
+            self.feeding = Some(Feeding::trough(tick));
+            self.activity = Activity::Hungry;
+        }
+    }
+
+    fn diner(&self, index: usize) -> Diner {
+        Diner {
+            consumer: Consumer::Domestic(index),
+            id: self.id,
+            position: self.motion.position,
+            shares_per_unit: 1,
+            diet: self.species.traits().diet,
+        }
+    }
+
+    fn contact(&mut self, tick: u64, eco: &EcologySave, index: usize, arrivals: &mut Grazing) {
         let (Some(id), Some(goal)) = (self.shoot, self.motion.goal) else {
             return;
         };
@@ -391,24 +415,21 @@ impl Animal {
         self.clock.wait = 8;
         let profile = self.species.traits();
         if self.eaten < profile.ration {
-            arrivals.arrive(
-                eco,
-                id,
-                goal,
-                Diner {
-                    consumer: Consumer::Domestic(index),
-                    id: self.id,
-                    position: self.motion.position,
-                    shares_per_unit: 1,
-                    diet: profile.diet,
-                },
-            );
+            if eco.spatial() {
+                self.clock.wait = 0;
+                if safe_at(eco, self.motion.position) && safe_at(eco, goal) {
+                    self.feeding = Some(Feeding::graze(tick, id, goal.cell(COLS)));
+                }
+            } else {
+                arrivals.arrive(eco, id, goal, self.diner(index));
+            }
         }
     }
 
     fn top_up(&mut self, eco: &mut EcologySave, yard: &mut Yard) {
         let profile = self.species.traits();
         let units = (profile.ration - self.eaten).min(yard.feed as u8);
+        let units = if eco.spatial() { units.min(1) } else { units };
         if units == 0
             || !safe_at(eco, self.motion.position)
             || !safe_at(eco, center(yard.home))
@@ -546,6 +567,25 @@ impl Stock {
             }
             if version < 6 {
                 a.start_clock();
+            }
+            if let Some(work) = a.feeding
+                && (version < 8
+                    || !eco.spatial()
+                    || a.home >= eco.cells.len()
+                    || a.motion.goal.is_some()
+                    || a.shoot.is_some()
+                    || a.eaten >= a.species.traits().ration
+                    || a.activity != Activity::Hungry
+                    || a.clock.wait != 0
+                    || !work.valid(
+                        eco,
+                        eco.day * CYCLE + phase,
+                        a.motion.position,
+                        Some(center(a.home)),
+                        &mut targets,
+                    ))
+            {
+                return Err("invalid livestock meal".into());
             }
             if let Some(id) = a.shoot {
                 let goal = a.motion.goal.ok_or("livestock target without a trip")?;
@@ -753,6 +793,7 @@ impl Stock {
 
     pub(super) fn approach(
         &mut self,
+        tick: u64,
         eco: &mut EcologySave,
         yards: &mut [Yard],
         arrivals: &mut Grazing,
@@ -783,16 +824,34 @@ impl Stock {
                 {
                     a.motion.goal = None;
                     let yard = yards
-                        .iter_mut()
+                        .iter()
                         .find(|yard| yard.home == a.home)
                         .expect("validated yard");
-                    a.top_up(eco, yard);
+                    a.start_trough(tick, eco, yard);
                 } else {
-                    a.contact(eco, k, arrivals);
+                    a.contact(tick, eco, k, arrivals);
                 }
                 continue;
             }
             let danger = !safe_at(eco, a.motion.position);
+            if let Some(work) = a.feeding {
+                if !danger && tick < work.ends_at {
+                    continue;
+                }
+                a.feeding = None;
+                if !danger {
+                    if work.shoot.is_some() {
+                        work.finish(eco, arrivals, a.diner(k));
+                    } else {
+                        let yard = yards
+                            .iter_mut()
+                            .find(|y| y.home == a.home)
+                            .expect("validated yard");
+                        a.top_up(eco, yard);
+                    }
+                    continue;
+                }
+            }
             if a.clock.wait > 0 && (!danger || a.activity == Activity::Stranded) {
                 continue;
             }
@@ -803,8 +862,8 @@ impl Stock {
                     .expect("validated yard");
                 let mood = self.animals[k].affect(eco, &self.animals);
                 let a = &mut self.animals[k];
-                a.plan(eco, yard, mood);
-                a.contact(eco, k, arrivals);
+                a.plan(tick, eco, yard, mood);
+                a.contact(tick, eco, k, arrivals);
                 continue;
             }
             a.clock.wait = 0;
@@ -812,7 +871,7 @@ impl Stock {
             // When hungry, finish an accessible meal before searching
             // further afield. A frightened animal also seeks bare refuge.
             if hungry && a.activity == Activity::Hungry && a.seek(eco, a.cell) {
-                a.contact(eco, k, arrivals);
+                a.contact(tick, eco, k, arrivals);
                 continue;
             }
             if danger || hungry {
@@ -820,7 +879,7 @@ impl Stock {
                 let a = &mut self.animals[k];
                 if let Some(i) = target {
                     if hungry && a.seek(eco, i) {
-                        a.contact(eco, k, arrivals);
+                        a.contact(tick, eco, k, arrivals);
                         continue;
                     }
                     if danger {
@@ -877,10 +936,12 @@ impl Stock {
             "cellId":format!("h{}",a.cell), "home":format!("h{}",a.home),
             "x":a.motion.position.x, "y":a.motion.position.y, "moving":a.motion.goal.is_some(), "activity":a.activity,
             "age":a.age,"female":a.female,"energy":a.body.energy,"nutrients":a.body.nutrients,
-            "shootId":a.shoot.filter(|_| a.motion.goal.is_some_and(|p| nearby(p.x,p.y))).map(|id| format!("life-{id}")),
+            "shootId":a.shoot.filter(|_| a.motion.goal.is_some_and(|p| nearby(p.x,p.y)))
+                .or_else(||a.feeding.and_then(|w|w.visible(eco, &nearby))).map(|id| format!("life-{id}")),
+            "working":a.feeding.map(Feeding::view),
             "eaten":a.eaten,"ration":a.species.traits().ration,
             "digestAt":(a.eaten > 0).then_some(tick + u64::from(a.clock.digestion)),
-            "nextAt":a.motion.goal.is_none().then_some(tick + u64::from(wait)),
+            "nextAt":a.motion.goal.is_none().then_some(a.feeding.map_or(tick + u64::from(wait), |w|w.ends_at)),
             "produced":a.produced,"affect":a.affect(eco, &self.animals),"exposure":a.exposure.view(),
             "brood":match a.brood {Brood::Ready=>"ready", Brood::Expecting(_)=>"expecting", Brood::Nursing(_)=>"nursing"}
             });
@@ -939,7 +1000,7 @@ mod tests {
     impl Stock {
         fn step(&mut self, phase: u64, eco: &mut EcologySave, yards: &mut [Yard]) {
             let mut arrivals = Grazing::default();
-            self.approach(eco, yards, &mut arrivals);
+            self.approach(eco.day * CYCLE + phase, eco, yards, &mut arrivals);
             arrivals.resolve(eco, phase, |s, who, meal, _| {
                 let Consumer::Domestic(k) = who else {
                     unreachable!()
@@ -990,6 +1051,57 @@ mod tests {
         eco.fine = Some(environment::Ground::new(&eco, 0));
         stock.animals.truncate(1);
         (eco, stock, yards)
+    }
+
+    #[test]
+    fn a_trough_bite_takes_time_and_rechecks_the_supply_after_reload() {
+        let (mut eco, mut stock, mut yards) = open_field();
+        yards[0].feed = 3;
+        stock.animals[0].motion = Motion::at(center(HOME));
+        stock.animals[0].species = Species::Sheep;
+        for tick in 1..=8 {
+            stock.step(tick, &mut eco, &mut yards);
+            assert_eq!((yards[0].feed, stock.animals[0].eaten), (3, 0));
+            let view = &stock.entities(|_, _| true, &eco, tick, &Bites::default())[0];
+            assert_eq!(
+                view["working"],
+                json!({"action":"trough","startedAt":1,"endsAt":9})
+            );
+        }
+        let bytes = serde_json::to_vec(&stock).unwrap();
+        let mut resumed: Stock = serde_json::from_slice(&bytes).unwrap();
+        assert!(resumed.restore_motion(7, &eco, 8).is_err());
+        resumed.restore_motion(8, &eco, 8).unwrap();
+        resumed.validate(&[HOME], &eco).unwrap();
+        let mut empty = [Yard::new(HOME)];
+        resumed.step(9, &mut eco, &mut empty);
+        assert_eq!(resumed.animals[0].eaten, 0);
+        assert!(resumed.animals[0].feeding.is_none());
+        stock.step(9, &mut eco, &mut yards);
+        assert_eq!((yards[0].feed, stock.animals[0].eaten), (2, 1));
+        assert!(stock.animals[0].feeding.is_none());
+    }
+
+    #[test]
+    fn grazing_in_floodwater_is_interrupted_before_it_pays_out() {
+        let (mut eco, mut stock, mut yards) = open_field();
+        eco.cells[HOME][2] = 1;
+        eco.rooted = Some(Rooted::found(&mut eco));
+        let (_, p) =
+            choose_shoot(&eco, HOME, center(HOME), Species::Chicken.traits().diet).unwrap();
+        stock.animals[0].motion = Motion::at(p);
+        stock.step(1, &mut eco, &mut yards);
+        assert!(stock.animals[0].feeding.is_some());
+        stock.restore_motion(8, &eco, 1).unwrap();
+        stock.validate(&[HOME], &eco).unwrap();
+        for cell in &mut eco.cells {
+            cell[4] = 55;
+        }
+        for tick in 2..=10 {
+            stock.step(tick, &mut eco, &mut yards);
+            assert!(stock.animals[0].feeding.is_none());
+            assert_eq!((stock.animals[0].eaten, eco.cells[HOME][2]), (0, 1));
+        }
     }
 
     #[test]

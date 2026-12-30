@@ -233,6 +233,9 @@ dialog span{font-size:13px;color:#c5d7c9}
 #timers b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #timers strong{color:#23634e;font-size:14px}
 #timers small{grid-column:2/4;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.working{position:relative;overflow:hidden}
+.working:after{content:"";position:absolute;inset:auto 0 0;height:3px;background:linear-gradient(to right,var(--fill,#378560) var(--progress),#91a69945 var(--progress));pointer-events:none}
+#forecast.working{--fill:var(--sun)}
 #journal{padding:13px 14px 9px}
 #journal h2:before{content:"";display:inline-block;width:8px;height:8px;margin:0 9px 2px 3px;background:#449562;box-shadow:0 0 0 4px #dbeedb;border-radius:50%}
 #journal.frozen h2:before{background:#bb7336;box-shadow:0 0 0 4px #f9e5c4}
@@ -262,6 +265,11 @@ dialog span{font-size:13px;color:#c5d7c9}
 #myActions .vitals{margin:7px 0 10px}
 #myActions button{padding:5px 3px}
 #myActions #stop{padding:4px 8px}
+#actions[hidden]{display:none}
+#myWork:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:#edf3e7;border-radius:8px;min-height:76px}
+#workLabel{font-size:14px;color:var(--forest)}
+#myActions #cancelWork{font-size:13px;padding:5px 12px;background:#fffaf1;color:#884527;border-color:#d8bda4}
+#cancelWork:disabled{opacity:.6}
 @media(max-width:1080px){
   #rhythm{column-gap:9px}
   #nearby{display:none}
@@ -445,7 +453,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         </div>
       </div>
       <div id="clocks">
-        <div class="title"><h2>个体时钟</h2><small>预计下次变化 · 点选跟踪</small></div>
+        <div class="title"><h2>个体时钟</h2><small>行动进度与代谢 · 点选跟踪</small></div>
         <div id="timers"></div>
       </div>
       <div class="legend">
@@ -500,6 +508,10 @@ dialog span{font-size:13px;color:#c5d7c9}
           <div><span>手持</span><b id="carrying">—</b></div>
         </div>
         <div class="actions" id="actions"></div>
+        <div id="myWork" hidden>
+          <b id="workLabel"></b>
+          <button id="cancelWork" type="button">中断行动</button>
+        </div>
         <button id="newVisitor" hidden>以新访客身份进入</button>
         <p id="notice" aria-live="polite">靠近草丛可采集，靠近粮仓可存取粮食。</p>
         <p id="availability">广场公仓可以存取粮食，民居饲槽可添加鲜草。</p>
@@ -528,14 +540,16 @@ const text = (id, value) => {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 };
 const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉'};
+const workNames = {...actions,graze:'啃草',trough:'吃饲料',pounce:'扑击'};
 const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', sleeping:'休息', roaming:'寻找草场',
   resting:'休息', fleeing:'逃离危险',
-  grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'吃饲料', sheltering:'避灾', stranded:'被困'};
+  grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'已吃饲料', sheltering:'避灾', stranded:'被困'};
 const wildlife = {rabbit:'野兔', vole:'田鼠', fox:'狐狸'};
 const animalNames = {...wildlife, chicken:'鸡', sheep:'羊'};
 const plants = {grass:'草丛',tree:'树',fungus:'真菌'};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const errors = {
+  moved:'移动中断了行动。', cancelled:'已主动中断。', not_working:'当前没有进行中的行动。',
   observation_unavailable:'此场景不支持观察者模式。', read_only:'观察者只能移动镜头。',invalid_position:'镜头在世界范围之外。',
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
   drowned:'已溺亡，无法继续行动。', too_far:'距离太远，请靠近后再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
@@ -687,6 +701,8 @@ function stop() {
 function clearMap() {
   stop();
   cursor=null;
+  $('actions').hidden=false;
+  $('myWork').hidden=true;
   $('breath').hidden=true;
   $('newVisitor').hidden=true;
   resetMotion();
@@ -780,10 +796,14 @@ function enterTown(mode) {
       return notice(reason,true);
     }
     if (m.type === 'result' && pending?.seq === m.seq) {
-      notice(m.code === 'ok' ? actions[pending.name]+'成功' : errors[m.code] || '行动失败 · '+m.code, m.code !== 'ok');
+      if(m.code==='started')notice('开始'+actions[pending.name]+'，完成后结算。');
+      else if(m.code==='ok')notice(pending.name==='cancel'?'行动已中断。':'已收到行动请求。');
+      else notice(errors[m.code] || '行动失败 · '+m.code,true);
       pending = null;
+      return;
     }
     const previousTick = snapshot?.tick;
+    const previousAction = personal?.lastAction;
     if (m.type === 'delta') {
       if (!snapshot || snapshot.tick !== m.from) {
         snapshot = viewpoint = personal = null;
@@ -825,6 +845,14 @@ function enterTown(mode) {
     const last=viewpoint;
     viewpoint=watching?m.camera:snapshot.players.find(p=>p.id===actor);
     if(!viewpoint)return leave('缺少视野中心坐标。');
+    const result=personal?.lastAction;
+    if(result && previousTick!=null && result.tick!==previousAction?.tick){
+      const label=actions[result.action];
+      if(result.code==='ok')notice(label+'完成。');
+      else if(result.code==='cancelled')notice('已中断'+label+'。');
+      else if(result.code==='moved')notice('移动中断了'+label+'。');
+      else notice(label+'中断 · '+(errors[result.code] || result.code),true);
+    }
     const shifted=watching && (last?.x!==viewpoint.x || last?.y!==viewpoint.y);
     // Don't pan through an area that the server has never sent.
     if(shifted && camera && Math.hypot(viewpoint.x-camera.x,viewpoint.y-camera.y)>95)resetMotion();
@@ -1282,7 +1310,7 @@ const groupOf=e=>plants[e.kind]?'plant':e.kind==='resident'?'resident':'animal';
 const typeOf=e=>e.species || e.kind;
 const shortId=id=>'#'+id.split('-').pop();
 const daySeconds=t=>(Math.floor(t%1200/2)/10).toFixed(1);
-const until=t=>Math.max(.1,(t-snapshot.tick)/20).toFixed(1)+' 秒';
+const until=t=>(Math.max(0,Math.ceil((t-snapshot.tick)/2))/10).toFixed(1)+' 秒';
 const signed=n=>n>0?'+'+n:String(n);
 const oneFilter=$('filters').querySelector('[data-kind=one]');
 function compare(before,e) {
@@ -1291,20 +1319,24 @@ function compare(before,e) {
     id:e.id,name:actorName(e),kind,icon:typeOf(e),tick:snapshot.tick,
     cell:e.cellId,x:e.x,y:e.y,verb,note,tag,shoot
   });
-  if(e.exposure && before.exposure){
-    if(before.exposure.alive && !e.exposure.alive)return report('溺亡','呼吸耗尽','溺亡');
+  if(before.exposure?.alive && e.exposure?.alive===false)return report('溺亡','呼吸耗尽','溺亡');
+  // A new job may already be active on the tick that the previous one ends.
+  // Only the receipt for that tick can say what succeeded or failed.
+  if(kind==='resident' && e.lastAction?.tick===snapshot.tick){
+    const {action,code}=e.lastAction, label=actions[action];
+    if(code!=='ok')return report(label+'中断',errors[code] || code,'中断');
+    const load=e.carrying-before.carrying, strength=e.stamina-before.stamina;
+    const change=action==='eat'?'饥饿 '+before.hunger+' → '+e.hunger:
+      load?'手持 '+before.carrying+' → '+e.carrying:'体力 '+before.stamina+' → '+e.stamina;
+    const tag=action==='eat'?'进食':load?label+' '+Math.abs(load):label+(strength?' 体力 '+signed(strength):'');
+    return report(label+'完成',change,tag);
+  }
+  if(e.exposure && before.exposure && !e.bite){
     if(before.exposure.air===100 && e.exposure.air<100)return report('进入深水','开始消耗呼吸','深水');
     if(!before.exposure.wet && e.exposure.wet)return report('涉水','身体开始变湿','涉水');
     if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
   }
   if (kind==='resident') {
-    if(e.readyAt>before.readyAt && actions[e.activity]){
-      const load=e.carrying-before.carrying, strength=e.stamina-before.stamina;
-      const change=e.activity==='eat'?'饥饿 '+before.hunger+' → '+e.hunger:
-        load?'手持 '+before.carrying+' → '+e.carrying:'体力 '+before.stamina+' → '+e.stamina;
-      const tag=e.activity==='eat'?'进食':load?actions[e.activity]+' '+Math.abs(load):actions[e.activity]+(strength?' 体力 '+signed(strength):'');
-      return report(actions[e.activity],change,tag);
-    }
     if(e.activity==='blocked' && before.activity!=='blocked')return report('行动受阻','准备重新判断','受阻');
     if(e.moving && !before.moving)return report('出发','体力 '+e.stamina+' · 手持 '+e.carrying,'');
     return;
@@ -1331,9 +1363,9 @@ function compare(before,e) {
     return report((e.bite.shared?'分食草丛 ':'吃到草丛 ')+shortId(shoot),
       gain+(grass?' · 草剩 '+grass.biomass+' 点':''),'吃草',shoot);
   }
-  if(e.eaten>before.eaten && e.activity==='feeding')return report('吃到饲料','胃中 '+before.eaten+' → '+e.eaten+' 口','吃饲料');
+  if(e.eaten>before.eaten && before.working?.action==='trough')return report('吃到饲料','胃中 '+before.eaten+' → '+e.eaten+' 口','吃饲料');
   if(e.eaten<before.eaten)return report('消化了一口','胃中 '+before.eaten+' → '+e.eaten+' 口','消化');
-  if(e.shootId && e.shootId!==before.shootId)return report('走向草丛 '+shortId(e.shootId),'尚未吃到 · 能量 '+e.energy,'',e.shootId);
+  if(e.moving && e.shootId && e.shootId!==before.shootId)return report('走向草丛 '+shortId(e.shootId),'尚未吃到 · 能量 '+e.energy,'',e.shootId);
   if(e.kind==='fox' && energy>0)return report('能量增加','能量 '+before.energy+' → '+e.energy,'能量 +'+energy);
   if(e.activity==='fleeing' && before.activity!=='fleeing')return report('逃离危险','能量 '+e.energy,'逃离');
   if(e.produced && !before.produced){
@@ -1456,14 +1488,23 @@ function observe(inView) {
        events.some(row=>o.filter==='all' || o.filter===row.kind || o.filter==='one' && aboutPinned(row)))showLog();
   }
 }
+function showProgress(node,work) {
+  node.classList.toggle('working',!!work);
+  if(!work)return;
+  const elapsed=snapshot.tick-work.startedAt;
+  const fraction=elapsed/Math.max(1,work.endsAt-work.startedAt);
+  node.style.setProperty('--progress',Math.min(100,Math.max(0,fraction*100))+'%');
+}
 function clockValue(e) {
   if(e.exposure?.alive===false)return '已溺亡';
-  if(e.kind==='me')return personal.readyAt>snapshot.tick?'还需 '+until(personal.readyAt):'可以行动';
+  if(e.working)return '剩 '+until(e.working.endsAt);
+  if(e.kind==='me')return personal.readyAt>snapshot.tick?'恢复中':'可以行动';
   if(e.moving){
     const shoot=subjects.get(e.shootId);
     return shoot?'距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)):'移动中';
   }
-  return e.nextAt>snapshot.tick?until(e.nextAt):'观察中';
+  // An idle animal's next wake-up isn't the duration of an action.
+  return plants[e.kind] && e.nextAt>snapshot.tick?until(e.nextAt):'';
 }
 function updateClocks() {
   const o=observation;
@@ -1494,9 +1535,11 @@ function updateClocks() {
       text('followShoot','跟踪草丛 '+shortId(shoot)+'　→');
     }
     text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
-    const status=follow.moving || follow.kind==='me'?'':plants[follow.kind]?'预计下次代谢　':'预计下次判断　';
-    const gut=follow.digestAt>snapshot.tick?' · 消化一口还需 '+until(follow.digestAt):'';
-    text('forecast',follow.exposure?.alive===false?'已溺亡，后续行动停止':status+clockValue(follow)+gut);
+    const status=follow.working?activity(follow):plants[follow.kind]?'预计下次代谢':'';
+    const gut=follow.digestAt>snapshot.tick?'消化一口还需 '+until(follow.digestAt):'';
+    text('forecast',follow.exposure?.alive===false?'已溺亡，后续行动停止':
+      [status,clockValue(follow),gut].filter(Boolean).join(' · '));
+    showProgress($('forecast'),follow.working);
   }
   for(const c of clocks){
     const observed=follow && follow.kind!=='me' && groupOf(follow)===c.group?follow:null;
@@ -1520,7 +1563,8 @@ function updateClocks() {
     const pressed=String(!!e && pinned===e.id);
     if(c.node.getAttribute('aria-pressed')!==pressed)c.node.setAttribute('aria-pressed',pressed);
     const time=e?clockValue(e):'—';
-    const note=e?.exposure?.alive===false?'行动已停止':e?(e.moving?activity(e):activity(e)+' · '+(plants[e.kind]?'下次代谢':'再判断')):'随视野更新';
+    const note=e?.exposure?.alive===false?'行动已停止':e?activity(e)+(plants[e.kind]?' · 下次代谢':''):'随视野更新';
+    showProgress(c.node,e?.working);
     if(c.left.textContent!==time)c.left.textContent=time;
     if(c.note.textContent!==note)c.note.textContent=note;
   }
@@ -1703,6 +1747,8 @@ function actorName(e) {
 function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.exposure?.alive===false)return '已溺亡';
+  if (e.working)return '正在'+workNames[e.working.action];
+  if (e.kind==='resident' && actions[e.activity])return '闲暇';
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
   if (e.bite)return '吃到草丛 '+shortId(e.bite.shootId);
@@ -1796,7 +1842,7 @@ function inspect(cell) {
   inspectPlot(land);
   // Moving actors publish new coordinates at 20 Hz. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','shootId','age','energy','nutrients','eaten','ration','brood','produced']);
+  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','age','energy','nutrients','eaten','ration','brood','produced']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];
@@ -1826,9 +1872,18 @@ function renderActions() {
   text('stamina',personal.stamina+' / 10');
   text('hunger',personal.hunger+' / 12');
   text('carrying',personal.carrying+' / '+personal.capacity);
-  const wait = Math.ceil((personal.readyAt-snapshot.tick)/20);
+  const work=personal.working;
+  $('actions').hidden=!!work;
+  $('myWork').hidden=!work;
+  $('cancelWork').disabled=!!pending;
+  showProgress($('myWork'),work);
+  if(work){
+    text('workLabel','正在'+workNames[work.action]+' · 剩 '+until(work.endsAt));
+    text('availability','移动或按 Esc 可中断行动。');
+    return;
+  }
   const tip = personal.rations ? '手持配给粮，只供人食用。' : '广场公仓可以存取粮食，民居饲槽可添加鲜草。';
-  text('availability',personal.exposure?.alive===false?'原角色的死亡会保存。创建新访客后，浏览器将默认重连新角色。':wait>0?'还需 '+wait+' 秒可再次行动。':
+  text('availability',personal.exposure?.alive===false?'原角色的死亡会保存。创建新访客后，浏览器将默认重连新角色。':personal.readyAt>snapshot.tick?'上次行动后恢复中。':
     '伸手可及的草 '+personal.grassNear+' 点，采集需要 4 点。'+tip);
   for (const b of $('actions').children) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
@@ -1907,7 +1962,7 @@ function render(redraw = true) {
   updateClocks();
   text('motion','移动中 '+moving);
   const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);
-  text('nearby',summary.length ? '附近居民上次行动 · '+summary.join('　') : '画面内没有居民');
+  text('nearby',summary.length ? '附近居民 · '+summary.join('　') : '画面内没有居民');
   const selection = $('selection');
   const choices = [...cells].filter(([,c])=>inView(c.land,50)).sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
     .map(([id,c]) => id+(c.site ? (c.site.kind === 'house' ? ' 民居' : ' 公仓') : ''));
@@ -1948,6 +2003,13 @@ function render(redraw = true) {
   }
 }
 $('selection').onchange = () => { if (snapshot) render(); };
+function cancelWork(){
+  if(!personal?.working || pending)return;
+  pending={type:'act',seq:++seq,name:'cancel'};
+  send(pending);
+  renderActions();
+}
+$('cancelWork').onclick=cancelWork;
 for (const [name,label] of Object.entries(actions)) {
   const b = make('button',label);
   b.value = name;
@@ -2036,6 +2098,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     stop();
     if(observer)updateObserver(subjects.get(pinned));
+    else cancelWork();
     return;
   }
   const key=direction(event);

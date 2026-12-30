@@ -8,10 +8,10 @@ use crate::{
     fauna::{
         Fauna, appraise, exposure,
         grazing::{
-            BITE, Consumer, Diner, Grazing, around, choose_shoot, forage_near, refuge, safe_at,
-            wander, within_reach,
+            BITE, Consumer, Diner, Feeding, Grazing, around, choose_shoot, forage_near, refuge,
+            safe_at, wander, within_reach,
         },
-        predation::Quarry,
+        predation::{Predation, Quarry},
     },
     food::GroundFood,
     motion::Point,
@@ -86,6 +86,20 @@ impl Schedule {
         }
     }
 
+    // Called before the due bucket is drained. A second alert in the
+    // same tick must not insert the animal twice.
+    fn interrupt(&mut self, a: &mut Grazer, now: u64) {
+        if a.goal.is_some() {
+            return;
+        }
+        a.feeding = None;
+        if a.clock.next > now {
+            self.cancel(a.wake());
+            a.clock.next = now;
+            self.book(a.wake());
+        }
+    }
+
     fn enter(&mut self, cell: usize, id: u64) {
         let row = &mut self.local[cell];
         let at = row.partition_point(|&n| n < id);
@@ -135,6 +149,8 @@ struct Grazer {
     // have a destination and remain ordinary walks on restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shoot: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    feeding: Option<Feeding>,
     activity: Activity,
     ate: bool,
     crossings: u8,
@@ -208,6 +224,12 @@ impl Grazer {
             && !self.ate
             && !danger
         {
+            if s.spatial() {
+                let work = Feeding::graze(now, id, p.cell(s.cols));
+                self.clock.next = work.ends_at;
+                self.feeding = Some(work);
+                return;
+            }
             arrivals.arrive(s, id, p, self.diner(k));
         }
         let jitter = u64::from(draw(s.seed ^ 0x5771, now, self.id as usize) % 43);
@@ -454,6 +476,33 @@ impl Grazer {
 }
 
 impl Wildlife {
+    pub(in crate::fauna) fn prey_by_id(&self, id: u64) -> Option<(Kind, Point)> {
+        let a = &self.animals[*self.schedule.slots.get(&id)?];
+        Some((a.kind, a.position))
+    }
+
+    // Hunters have just moved. Wake only the actual prey in their vicinity
+    // before draining this tick's bucket, including a bite due right now.
+    pub(in crate::fauna) fn alert(
+        &mut self,
+        s: &EcologySave,
+        at: Point,
+        radius: f64,
+        diet: &Predation,
+        now: u64,
+    ) {
+        for cell in around(at, radius, s.cols) {
+            for slot in 0..self.schedule.local[cell].len() {
+                let id = self.schedule.local[cell][slot];
+                let k = self.index(id);
+                let a = &mut self.animals[k];
+                if at.distance_squared(a.position) <= radius * radius && diet.threatens(a.kind) {
+                    self.schedule.interrupt(a, now);
+                }
+            }
+        }
+    }
+
     fn neighbours(
         &self,
         s: &EcologySave,
@@ -514,6 +563,7 @@ impl Wildlife {
             position,
             goal: None,
             shoot: None,
+            feeding: None,
             activity: Activity::Resting,
             ate: false,
             crossings: 0,
@@ -640,6 +690,18 @@ impl Wildlife {
                 }
             }
             let c = a.clock;
+            if let Some(work) = a.feeding
+                && (version < 8
+                    || !spatial
+                    || a.ate
+                    || a.goal.is_some()
+                    || a.activity != Activity::Hungry
+                    || c.next != work.ends_at
+                    || !a.kind.profile().diet.accepts(BITE)
+                    || !work.valid(s, now, a.position, None, &mut targets))
+            {
+                return Err("invalid grazer meal".into());
+            }
             if a.id == 0
                 || !seen.insert(a.id)
                 || (version < 6 && a.id <= last)
@@ -828,6 +890,7 @@ impl Wildlife {
         let ready = |a: &Grazer| {
             a.kind == kind
                 && a.goal.is_none()
+                && a.feeding.is_none()
                 && a.age >= 2
                 && now >= a.clock.fertile
                 && a.body.energy >= p.nursery + share
@@ -919,29 +982,30 @@ impl Wildlife {
     }
 
     fn water(&mut self, s: &mut EcologySave, phase: u64) {
+        let now = s.day * CYCLE + phase;
         if phase == 1 {
             // Hydrology changes at dawn. A dry sleeper need not pay for
             // another terrain lookup until then, unless it starts moving.
-            for a in &self.animals {
+            for a in &mut self.animals {
                 self.schedule.watch_water(s, a);
+                if s.burn_age[a.cell(s)] == 1 {
+                    self.schedule.interrupt(a, now);
+                }
             }
         }
-        let now = s.day * CYCLE + phase;
         let mut watched = std::mem::take(&mut self.schedule.exposed);
         watched.retain(|&id| {
             let k = self.index(id);
             let a = &mut self.animals[k];
             let depth = environment::sample(s, a.position).depth;
-            let submerged = depth > DEEP && a.exposure.air == 100;
+            let submerged = depth > DEEP && (phase == 1 || a.exposure.air == 100);
             if !a.exposure.step(depth) {
                 let dead = self.take(s, k);
                 deposit(s, dead.cell(s), dead.body.nutrients);
                 return false;
             }
-            if submerged && a.goal.is_none() && a.clock.next > now {
-                self.schedule.cancel(a.wake());
-                a.clock.next = now;
-                self.schedule.book(a.wake());
+            if submerged {
+                self.schedule.interrupt(a, now);
             }
             a.exposure != Exposure::default()
         });
@@ -1020,6 +1084,16 @@ impl Wildlife {
         });
         for id in thinking {
             let k = self.index(id);
+            if let Some(work) = self.animals[k].feeding.take() {
+                let a = &mut self.animals[k];
+                if safe_at(s, a.position) && !fauna.pack.threatens_at(s, a.position, a.kind) {
+                    work.finish(s, &mut arrivals, a.diner(k));
+                    // If another animal took the last blade, look again.
+                    a.clock.next = now + 1;
+                    self.schedule.book(a.wake());
+                    continue;
+                }
+            }
             let mood = s.spatial().then(|| self.mood(s, fauna, &self.animals[k]));
             let a = &mut self.animals[k];
             if now >= a.clock.digest {
@@ -1125,12 +1199,14 @@ impl Wildlife {
                     "x": a.position.x, "y": a.position.y, "moving": a.goal.is_some(),
                     "nextAt": a.goal.is_none().then_some(a.clock.next),
                     "shootId": a.shoot.filter(|_| a.goal.is_some_and(|p| nearby(p.x,p.y)))
+                        .or_else(|| a.feeding.and_then(|w| w.visible(s, &nearby)))
                         .map(|id| format!("life-{id}")),
                     "activity": a.activity, "age": a.age, "energy": a.body.energy,
                     "nutrients": a.body.nutrients, "affect": self.mood(s,fauna,a)
                 });
                 if s.spatial() {
                     view["exposure"] = a.exposure.view();
+                    view["working"] = json!(a.feeding.map(Feeding::view));
                 }
                 if let Some(bite) = fauna.bites.visible(Consumer::Wild(k), s, &nearby) {
                     view["bite"] = bite;

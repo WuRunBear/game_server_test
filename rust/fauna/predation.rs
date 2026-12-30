@@ -51,7 +51,7 @@ pub(super) struct Predation {
 pub(super) enum Hunt {
     Search,
     Closing(Point),
-    Attempted,
+    Pounce(u64),
 }
 
 const SIGHT: f64 = 120.;
@@ -94,25 +94,47 @@ impl Predation {
         }
     }
 
-    /// Follow the closest visible animal. There is no claim on that animal
-    /// while closing the gap. At contact only its own body can be captured.
+    /// Commit to one animal only on contact. The target remains free to move.
     pub(super) fn pursue(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        energy: u16,
+        wildlife: &Wildlife,
+    ) -> Hunt {
+        if energy >= self.hunt_below || !safe_at(s, at) {
+            return Hunt::Search;
+        }
+        let Some((_, target, p, _)) = self.sighted(s, at, wildlife) else {
+            return Hunt::Search;
+        };
+        if within_reach(at, p) {
+            Hunt::Pounce(target)
+        } else {
+            Hunt::Closing(p)
+        }
+    }
+
+    /// Only the originally targeted animal can be captured. Recheck range,
+    /// hazards and diet against the actual bodies at the end of the pounce.
+    pub(super) fn strike(
         &self,
         s: &mut EcologySave,
         at: Point,
         (id, tick): (u64, u64),
+        target: u64,
         body: &mut Body,
         wildlife: &mut Wildlife,
-    ) -> Hunt {
-        if body.energy >= self.hunt_below || !safe_at(s, at) {
-            return Hunt::Search;
-        }
-        let Some((prey, target, p, _)) = self.sighted(s, at, wildlife) else {
-            return Hunt::Search;
+    ) {
+        let Some((kind, p)) = wildlife.prey_by_id(target) else {
+            return;
         };
-        if !within_reach(at, p) {
-            return Hunt::Closing(p);
+        if !within_reach(at, p) || !safe_at(s, at) || !safe_at(s, p) {
+            return;
         }
+        let Some(prey) = self.diet.iter().find(|prey| prey.herd.kind == kind) else {
+            return;
+        };
         let i = p.cell(s.cols);
         let cover = u16::from(s.cells[i][2]) / prey.grass_divisor
             + u16::from(sample(s, p).depth / 2 + s.canopy[i] / 12);
@@ -123,7 +145,6 @@ impl Predation {
             let waste = body.digest(meal, self.capacity, 0, self.nutrient_divisor);
             deposit(s, at.cell(s.cols), waste);
         }
-        Hunt::Attempted
     }
 
     pub(super) fn threatens(&self, kind: Kind) -> bool {

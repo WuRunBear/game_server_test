@@ -198,10 +198,14 @@ function show(tick){
   current=frames[tick-start.tick];
   const last=events.findLastIndex(event=>event.f.tick<=tick);
   const active=events[last]?.f.tick===tick ? events[last] : null;
-  const lead=active?.a?.id || current.animals.find(a=>a.shootId===shoot.id)?.id || events[last]?.a?.id;
+  const lead=active?.a?.id || current.animals.find(a=>a.shootId===shoot.id && a.working)?.id ||
+    current.animals.find(a=>a.shootId===shoot.id)?.id || events[last]?.a?.id;
   focus=find(current,locked || lead) || current.animals[0];
   const eating=focus.tookBite;
-  const state=eating?'吃到一口':focus.shootId===shoot.id?'正在接近':focus.activity==='hungry'?'尚未吃饱':focus.activity==='grazing'?'已取食':'停留';
+  const work=focus.working;
+  const state=eating?'吃到一口':work && focus.shootId===shoot.id?
+    '正在取食 '+(tick-work.startedAt)+' / '+(work.endsAt-work.startedAt)+' 步':
+    focus.shootId===shoot.id?'正在接近':focus.activity==='hungry'?'尚未吃饱':focus.activity==='grazing'?'已取食':'停留';
   $('actor').textContent=name(focus);
   $('intent').textContent=state+(focus.ration?' · 胃中 '+focus.eaten+'/'+focus.ration+' 口':'');
   $('distance').textContent='距草丛 '+distance(focus);
