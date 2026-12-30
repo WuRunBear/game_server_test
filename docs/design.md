@@ -113,9 +113,19 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
 ## RBAC and permissions
 
 - **Roles**: accounts and `AuthResult.roles` carry role strings. Standard roles
-  are `player`, `observer` and `admin`; `AccountService` defaults new accounts
-  to `["player"]`. Unknown/custom roles remain valid account labels but grant no
-  implicit permissions.
+  are `player`, `observer`, `controller` and `admin`; `AccountService` defaults
+  new accounts to `["player"]`. Unknown/custom roles remain valid account labels
+  but grant no implicit permissions. `controller` is for external actor
+  controllers: it may only execute command names in
+  `GameDefinition.controllerCommands` (allowlist checked by
+  `canExecuteCommand`; player/admin run all commands; observer/unknown none).
+  `SessionInfo.controller` is a non-enumerable read-only getter; games skip
+  spawning player/visitor entities for controller-only sessions. Optional
+  `CONTROLLER_TOKEN` composes `createControllerTokenAuthenticator` with the
+  player authenticator in the entrypoint (matching token grants
+  `roles:["controller"]` without overriding participantKey; otherwise falls
+  back to accounts/`AUTH_TOKEN` or open guest behavior when no player auth is
+  configured). See `docs/town-control.md`.
 - **Auth resolution**: `WorldServer` resolves a session's roles during `hello`.
   `createAccountAuthenticator` returns the verified, enabled account's roles;
   `createTokenAuthenticator` and open-guest joins omit roles and therefore
@@ -147,6 +157,7 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
 | --- | --- | --- | --- |
 | `player` | yes | yes | no (`403 forbidden`) |
 | `observer` | yes (read-only) | no (`forbidden`) | no (`403 forbidden`) |
+| `controller` | yes | only `GameDefinition.controllerCommands` (else `forbidden`) | no (`403 forbidden`) |
 | `admin` | yes | yes (includes player) | yes (account bearer token) |
 | custom / unknown | yes | no (`forbidden`) | no (`403 forbidden`) |
 

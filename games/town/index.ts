@@ -82,6 +82,7 @@ import { buildEcologyViewPayload, createInitialEcology } from "./ecology.js";
 import { createInitialCrops, createInitialEconomy } from "./economy.js";
 import { createInitialInteriors } from "./interiors.js";
 import { ensureVisitorProfile } from "./interaction.js";
+import { releaseControllerSession } from "./control.js";
 import { createInitialHazards } from "./hazards.js";
 import { createInitialSecurity } from "./security.js";
 import type { System } from "../../src/game/definition.js";
@@ -100,6 +101,7 @@ export * from "./genetics.js";
 export * from "./lifecycle.js";
 export * from "./ecology.js";
 export * from "./hydrology.js";
+export * from "./control.js";
 export * from "./human-lifecycle.js";
 export * from "./human-system.js";
 export * from "./memory.js";
@@ -292,6 +294,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
     components: ALL_TOWN_COMPONENTS,
     systems,
     commands,
+    controllerCommands: ["control"],
 
     onCreate(world: World): void {
       world.createEntity("world", {
@@ -393,6 +396,14 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
         );
         return;
       }
+      // Controller-only sessions drive residents through the `control` channel
+      // and must not create a visitor entity.
+      if (
+        session.controller === true &&
+        !(session.roles ?? []).some((role) => role === "player" || role === "admin")
+      ) {
+        return;
+      }
       let eid = session.entityId;
       if (eid === null) {
         eid = spawnVisitor(
@@ -411,6 +422,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
     },
 
     onLeave(ctx: GameContext, session: SessionInfo): void {
+      releaseControllerSession(ctx.world, session.sessionId);
       if (session.entityId === null) return;
       const eid = session.entityId;
       if (!ctx.world.hasEntity(eid)) return;

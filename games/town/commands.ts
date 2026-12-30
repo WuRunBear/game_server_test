@@ -11,6 +11,7 @@ import { townEnterInteriorCommand, townExitInteriorCommand } from "./interiors.j
 import { townQuestCommand, townTalkCommand, townTradeCommand } from "./interaction.js";
 import { townWorkCommand } from "./work.js";
 import { townEcologyViewCommand } from "./ecology.js";
+import { townControlCommand } from "./control.js";
 import { isTownActorAlive } from "./hydrology.js";
 import { townAiCommand } from "./ai.js";
 
@@ -80,6 +81,7 @@ export function createTownCommands(sim: TownSim): Record<string, CommandHandler>
     quest: townQuestCommand(sim),
     work: townWorkCommand(sim),
     ecology: townEcologyViewCommand(sim),
+    control: townControlCommand,
     ai: townAiCommand,
   };
 }

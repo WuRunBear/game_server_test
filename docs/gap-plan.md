@@ -100,13 +100,20 @@ rather than scanning every entity every tick.
       dead local pids, clear failure for live concurrent writers, release on
       graceful shutdown, cross-process + entrypoint tests and docs
       (`src/persistence/world-lock.ts`, `tests/world-lock.test.ts`, `src/main.ts`).
-- [ ] D2. External per-resident controller channel: authenticated controller
-      sessions separate from visitors/observers, one controller per resident,
-      lease/claim/release handoff, offer/decide (or intent submission) with
-      tick deadlines, stale/duplicate decision rejection, no tick blocking, and
-      accepted plans persisted through the same `ResidentAIPlan`/directive path
-      as the in-server model service; example client + tests + docs.
-- [ ] D3. Controller-agent example/runbook and audit/redaction verification.
+- [x] D2. External per-resident controller channel: authenticated controller
+      sessions (`controller` RBAC role, `CONTROLLER_TOKEN` composition,
+      `controllerCommands` allowlist), one controller per resident, attach/
+      poll/decide/release/status with tick-deadline offers, stale/duplicate/
+      expired/invalid rejection, no tick blocking, accepted actions/plans via
+      `applyAiDecision`/`applyAiPlan` (`ResidentDirective`/`ResidentAIPlan`),
+      release on disconnect back to BT; `games/town/control.ts`,
+      `tests/town/control.test.ts`, `docs/town-control.md`.
+- [x] D3. Controller-agent example and runbook: `scripts/town-controller.ts`
+      (`pnpm town:controller`, token from env/arg never printed, `--plan`,
+      `--decisions`, `--mode`), live smoke with authenticated temp server
+      (valid token offer/accept; wrong token player + attach rejected
+      `not_controller`), token redaction checked in tests/audit/logs;
+      `docs/town-control.md`.
 
 ## Verification gate per item
 

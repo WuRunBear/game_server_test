@@ -56,7 +56,7 @@ import { restoreWorld, validateSnapshot } from "../persistence/snapshot.js";
 import type { WorldSnapshot } from "../persistence/types.js";
 import type { ClientConnection } from "./connection.js";
 import type { Authenticator } from "./auth.js";
-import { DEFAULT_AUTH_ROLES, canExecuteGameplayCommands, normalizeAuthRoles } from "./rbac.js";
+import { DEFAULT_AUTH_ROLES, canExecuteCommand, normalizeAuthRoles } from "./rbac.js";
 import {
   DEFAULT_MAX_TRANSFER_TICKETS,
   DEFAULT_TRANSFER_TICKET_TTL_TICKS,
@@ -266,6 +266,12 @@ class SessionState {
     Object.defineProperty(this.view, "observer", {
       get() {
         return state.observer;
+      },
+      enumerable: false,
+    });
+    Object.defineProperty(this.view, "controller", {
+      get() {
+        return state.roles.includes("controller");
       },
       enumerable: false,
     });
@@ -1692,7 +1698,7 @@ export class WorldServer {
       }
       return;
     }
-    if (!canExecuteGameplayCommands(session.roles)) {
+    if (!canExecuteCommand(session.roles, message.name, this.game.controllerCommands)) {
       this.recordAudit({
         actor: session.participantKey,
         action: "connection.forbidden",

@@ -26,7 +26,8 @@
     "chaos:test": "tsx scripts/soak-test.ts --mode chaos",
     "agent:mcp": "tsx agents/mcp-server.ts",
     "agent:auto": "tsx scripts/autopilot.ts",
-    "agent:town": "tsx scripts/town-autopilot.ts"
+    "agent:town": "tsx scripts/town-autopilot.ts",
+    "town:controller": "tsx scripts/town-controller.ts"
   },
   "engines": {
     "node": ">=22"

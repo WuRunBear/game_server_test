@@ -185,6 +185,16 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       needs/emotions and AI timers deliberately remain per-tick (documented).
       External controller channel remains in `docs/gap-plan.md` D2/D3.
 
+- [x] **4.9 External per-resident controller channel** — new `controller` RBAC
+      role + `GameDefinition.controllerCommands` allowlist and
+      `CONTROLLER_TOKEN` auth composition; town `control` command
+      (`attach`/`poll`/`decide`/`release`/`status`) with one controller per
+      resident, offer deadlines, stale/expired/invalid rejection, validated
+      single-action/plan decisions through `applyAiDecision`/`applyAiPlan`,
+      observation snapshots, release-on-disconnect back to BT, runtime-only
+      leases; `scripts/town-controller.ts` (`pnpm town:controller`); tests in
+      `tests/town/control.test.ts`; docs `docs/town-control.md`.
+
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
@@ -195,7 +205,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 929 with 4.5 observer-mode tests).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 969 after 4.5–4.9 and reference-gap work).
 
 ## Phase 6 — Survival Island depth
 

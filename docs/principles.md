@@ -149,9 +149,12 @@ assumptions:
 - **Town time-scale restore rule.** A snapshot must be restored with the same
   `TOWN_TICKS_PER_DAY`; snapshots store absolute ticks, not the scale value.
 - **External model control.** Town AI runs inside the server process against
-  an OpenAI-compatible endpoint with budgets/circuit breaker; there is no
-  separate authenticated per-resident controller protocol like MCP's agent
-  server. MCP agents and autopilot cover survival; town autopilot is a visitor.
+  an OpenAI-compatible endpoint with budgets/circuit breaker; external
+  controllers can alternatively use the authenticated `control` channel
+  (`controller` role / `CONTROLLER_TOKEN`, attach/poll/decide plans via
+  `ResidentDirective`/`ResidentAIPlan`; `docs/town-control.md`). Leases are
+  runtime-only and not persisted; MCP agents and autopilot still cover
+  survival/town visitors, not controller leases.
 - **Persistence.** File/SQLite stores are single-process with atomic writes,
   backups and fail-fast validation, but no multi-writer lock or historical
   multi-version migration suite; storage is not a distributed database.

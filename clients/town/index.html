@@ -5145,7 +5145,7 @@
     sendRaw({ type: "ping", t: Date.now() });
     updateMapEmpty();
     updateHud();
-    if (!state.observer) sendCommand("ecology", undefined, true);
+    if (state.filters.ecology && !state.observer) sendCommand("ecology", undefined, true);
   }
 
   function onReject(msg) {
@@ -5876,7 +5876,7 @@
   function updateEcologyProbe(sx, sy) {
     if (!el.mapProbe) return;
     var view = state.ecologyView;
-    if (!view || !state.map || !state.terrainReady || !state.view) { setHidden(el.mapProbe, true); return; }
+    if (!state.filters.ecology || !view || !state.map || !state.terrainReady || !state.view) { setHidden(el.mapProbe, true); return; }
     var v = state.view;
     var wx = state.cam.cx + (sx - state.viewW / 2) / state.cam.scale;
     var wy = state.cam.cy + (sy - state.viewH / 2) / state.cam.scale;

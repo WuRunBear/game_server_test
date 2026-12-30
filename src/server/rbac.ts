@@ -5,13 +5,15 @@
  * permissions:
  * - `player`: join/read state and execute gameplay commands.
  * - `observer`: join/read state only (read-only; gameplay commands forbidden).
+ * - `controller`: external actor-controller session; may only run commands
+ *   explicitly allowlisted by `GameDefinition.controllerCommands`.
  * - `admin`: player permissions plus ops admin routes.
  *
  * Unknown/custom roles are valid identity labels but grant no implicit
  * permissions. Multiple roles are combined by union.
  */
 
-export const STANDARD_ROLES = ["player", "observer", "admin"] as const;
+export const STANDARD_ROLES = ["player", "observer", "controller", "admin"] as const;
 export type StandardRole = (typeof STANDARD_ROLES)[number];
 
 /** Same role identifier grammar accepted by AccountService. */
@@ -48,6 +50,24 @@ export function canExecuteGameplayCommands(roles: readonly string[]): boolean {
     if (role === "player" || role === "admin") return true;
   }
   return false;
+}
+
+/**
+ * Whether the session may run a specific command. `player`/`admin` may run
+ * all game commands; `controller` may only run names in the game allowlist;
+ * `observer`/unknown/custom roles have no gameplay command permission.
+ */
+export function canExecuteCommand(
+  roles: readonly string[],
+  commandName: string,
+  controllerCommands?: readonly string[],
+): boolean {
+  if (canExecuteGameplayCommands(roles)) return true;
+  return (
+    roles.includes("controller") &&
+    controllerCommands !== undefined &&
+    controllerCommands.includes(commandName)
+  );
 }
 
 /** Whether any role grants ops admin access. */

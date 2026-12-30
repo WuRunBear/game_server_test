@@ -35,6 +35,7 @@ export {
   type SendOutcome,
 } from "./backpressure.js";
 export {
+  createControllerTokenAuthenticator,
   createTokenAuthenticator,
   type AuthRequest,
   type AuthResult,
@@ -45,6 +46,7 @@ export {
   MAX_AUTH_ROLES,
   ROLE_NAME_PATTERN,
   STANDARD_ROLES,
+  canExecuteCommand,
   canExecuteGameplayCommands,
   hasAdminRole,
   normalizeAuthRoles,

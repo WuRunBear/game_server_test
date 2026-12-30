@@ -3490,6 +3490,17 @@ export const TOWN_COMMAND_CATALOG: Readonly<
     description:
       "Request the compact current local ecology view (per-tile rooted plant richness, per-root-cell soil water/nutrients and standing-water depth) as a scoped `ecology` event for map overlays and terrain probes.",
   },
+  control: {
+    description:
+      "External controller channel (requires the kernel `controller` role): attach to one living resident, poll for a time-bounded decision offer, decide with a validated AI action/plan, release, or inspect status. Scoped `control` events carry offers/results; stale/late/duplicate decisions are rejected and the world never waits.",
+    payload: {
+      action: "attach|poll|decide|release|status",
+      residentId: "string (attach; resident id/name optional alias resident)",
+      mode: "continuous|daily (attach, optional; default continuous)",
+      offerId: "string (decide)",
+      answer: "object|string (decide; validated TownAIDecision action/plan)",
+    },
+  },
 };
 
 export interface ContentPlace {

@@ -118,7 +118,7 @@ import { FileWorldStore } from "./persistence/file-store.js";
 import type { WorldStore } from "./persistence/types.js";
 import { acquireWorldLocks, type WorldLock } from "./persistence/world-lock.js";
 import { AccountService, createAccountAuthenticator } from "./server/accounts.js";
-import { createTokenAuthenticator, type Authenticator } from "./server/auth.js";
+import { createControllerTokenAuthenticator, createTokenAuthenticator, type Authenticator } from "./server/auth.js";
 import { WorldHost } from "./server/host.js";
 import { OpsServer } from "./server/ops-server.js";
 import { DEFAULT_MAX_BUFFERED_BYTES } from "./server/backpressure.js";
@@ -485,6 +485,11 @@ async function runSingleWorld(log: Logger): Promise<void> {
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+  const rawControllerToken = process.env.CONTROLLER_TOKEN;
+  const controllerToken =
+    rawControllerToken !== undefined && rawControllerToken.length > 0
+      ? rawControllerToken
+      : undefined;
   const rawAccountsFile = process.env.ACCOUNTS_FILE;
   const accountsFile =
     rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
@@ -504,12 +509,16 @@ async function runSingleWorld(log: Logger): Promise<void> {
   }
   const accounts =
     accountsFile !== undefined ? await AccountService.open({ filePath: accountsFile }) : undefined;
-  const authenticate: Authenticator | undefined =
+  const baseAuthenticate: Authenticator | undefined =
     accounts !== undefined
       ? createAccountAuthenticator(accounts)
       : authToken !== undefined
         ? createTokenAuthenticator(authToken)
         : undefined;
+  const authenticate: Authenticator | undefined =
+    controllerToken !== undefined
+      ? createControllerTokenAuthenticator(controllerToken, baseAuthenticate)
+      : baseAuthenticate;
 
   const locks = await acquireStartupWorldLocks(dataDir, [worldId], log);
   let storeHandle: OpenedStore | null = null;
@@ -832,6 +841,11 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const rawAuthToken = process.env.AUTH_TOKEN;
   const authToken =
     rawAuthToken !== undefined && rawAuthToken.length > 0 ? rawAuthToken : undefined;
+  const rawControllerToken = process.env.CONTROLLER_TOKEN;
+  const controllerToken =
+    rawControllerToken !== undefined && rawControllerToken.length > 0
+      ? rawControllerToken
+      : undefined;
   const rawAccountsFile = process.env.ACCOUNTS_FILE;
   const accountsFile =
     rawAccountsFile !== undefined && rawAccountsFile.length > 0 ? rawAccountsFile : undefined;
@@ -856,12 +870,16 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
   const accounts =
     accountsFile !== undefined ? await AccountService.open({ filePath: accountsFile }) : undefined;
 
-  const authenticate: Authenticator | undefined =
+  const baseAuthenticate: Authenticator | undefined =
     accounts !== undefined
       ? createAccountAuthenticator(accounts)
       : authToken !== undefined
         ? createTokenAuthenticator(authToken)
         : undefined;
+  const authenticate: Authenticator | undefined =
+    controllerToken !== undefined
+      ? createControllerTokenAuthenticator(controllerToken, baseAuthenticate)
+      : baseAuthenticate;
 
   const locks = await acquireStartupWorldLocks(
     dataDir,

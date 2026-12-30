@@ -144,7 +144,8 @@ AI timers remain per-tick systems (documented as the remaining C2 scope in
   is ~42 KB raw base64 only on demand, not in periodic state.
 - The dashboard adds a `生态` filter chip: green overlay = rooted plant
   coverage, blue = standing-water depth; hovering the map shows a probe line
-  `(x,y) biome · 植被 % · 土壤水 · 养分 · 水深` (with shallow/deep warnings).
+  `(x,y) biome · 植被 % · 土壤水 · 养分 · 水深` (with shallow/deep warnings;
+  screenshot `docs/screenshots/town-ecology.png`).
   Observer sessions get the payload automatically and cannot ask for refresh
   (they use the join snapshot); `TownForage` overlay remains available.
 - Lab (`scripts/town-sim.ts`): `forage.ecology` on observations/day/summary

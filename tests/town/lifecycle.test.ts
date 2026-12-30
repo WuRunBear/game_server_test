@@ -180,6 +180,7 @@ describe("town join, visibility and visitor commands", () => {
     expect(content.animalSpecies).toHaveLength(11);
     // Commands catalog gained interiors enter/exit (2.2) and visitor interaction (2.3).
     expect(Object.keys(content.commands).sort()).toEqual([
+      "control",
       "ecology",
       "enter",
       "exit",

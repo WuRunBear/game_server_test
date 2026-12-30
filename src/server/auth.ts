@@ -32,6 +32,38 @@ function sha256(value: string): Buffer {
  * Build an authenticator that checks hello.token against a shared secret in
  * constant time. A missing token always fails.
  */
+export function createControllerTokenAuthenticator(
+  expectedControllerToken: string,
+  fallback?: Authenticator,
+): Authenticator {
+  if (
+    typeof expectedControllerToken !== "string" ||
+    expectedControllerToken.length === 0
+  ) {
+    throw new Error(
+      "createControllerTokenAuthenticator: expectedControllerToken must be a non-empty string",
+    );
+  }
+  const expectedDigest = sha256(expectedControllerToken);
+  return (request: AuthRequest): AuthResult => {
+    if (typeof request.token === "string" && request.token.length > 0) {
+      const providedDigest = sha256(request.token);
+      if (
+        providedDigest.length === expectedDigest.length &&
+        timingSafeEqual(providedDigest, expectedDigest)
+      ) {
+        // Do not override participantKey: each controller connection needs its
+        // own participant identity (multiple controllers may be connected).
+        return { ok: true, roles: ["controller"] };
+      }
+    }
+    if (fallback !== undefined) return fallback(request);
+    // No player auth configured: preserve open guest/player joins; only a
+    // matching token grants the controller role.
+    return { ok: true };
+  };
+}
+
 export function createTokenAuthenticator(expectedToken: string): Authenticator {
   if (typeof expectedToken !== "string" || expectedToken.length === 0) {
     throw new Error("createTokenAuthenticator: expectedToken must be a non-empty string");

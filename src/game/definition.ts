@@ -30,6 +30,14 @@ export interface SessionInfo {
    * map/content events to them but must not spawn a player or visitor entity.
    */
   readonly observer?: boolean;
+  /**
+   * True when the session carries the standard `controller` role (external
+   * actor controller, e.g. an external model deciding for a server-driven
+   * NPC). Controller sessions have no gameplay commands by default: only
+   * names listed in `GameDefinition.controllerCommands` are accepted, and
+   * games should skip spawning a player entity for controller-only sessions.
+   */
+  readonly controller?: boolean;
 }
 
 /**
@@ -99,6 +107,15 @@ export interface GameDefinition {
 
   /** Client command handlers keyed by command name. Unknown names are rejected. */
   commands?: Readonly<Record<string, CommandHandler>>;
+
+  /**
+   * Optional allowlist of command names that `controller` sessions may run
+   * (read-only `observer` sessions still cannot run any command; `player` and
+   * `admin` keep full access). Omitted/empty means controller sessions cannot
+   * execute commands. Kernel stays game-agnostic: the game validates payloads
+   * and enforces any per-resident leases itself.
+   */
+  controllerCommands?: readonly string[];
 
   /** Called once when a brand-new world is created (no snapshot). */
   onCreate?(world: World): void;
