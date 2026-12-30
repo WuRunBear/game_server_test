@@ -165,6 +165,7 @@ impl Resident {
         self.order = None;
         self.plan = None;
         self.motion.goal = None;
+        self.body.needs.visiting = None;
         self.activity = Action::Idle;
         self.reconsider = 1;
         if self.kin.due.take().is_some() {

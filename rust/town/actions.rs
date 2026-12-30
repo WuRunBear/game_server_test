@@ -20,6 +20,9 @@ pub(super) enum Action {
     Harvest,
     Compost,
     Water,
+    Play,
+    Unwind,
+    Wash,
     Feed,
     Store,
     Take,
@@ -38,15 +41,17 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 21] = [
-    Eat, Forage, Clip, SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Feed, Store, Take,
-    Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat,
+pub(super) const LOCAL: [Action; 24] = [
+    Eat, Forage, Clip, SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash,
+    Feed, Store, Take, Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat,
 ];
 
 impl Action {
     pub fn duration(self) -> Option<u64> {
         match self {
-            Eat | Treat => Some(60),
+            Eat | Treat | Wash => Some(60),
+            Play => Some(90),
+            Unwind => Some(80),
             Weave | Furnish => Some(120),
             Process => Some(80),
             Barter => Some(20),
@@ -110,7 +115,9 @@ impl Intent {
                 a if a.gardening() => {
                     gap <= SITE_RADIUS && (self.target == COMMON || HOMES.contains(&self.target))
                 }
-                Eat | Rest | Store | Feed | Take | Weave | Treat => gap <= 71.,
+                Play | Unwind | Wash | Eat | Rest | Store | Feed | Take | Weave | Treat => {
+                    gap <= 71.
+                }
                 Sell | Buy | Process | Steal => gap <= 71. && self.target == COMMON,
                 Sleep | Furnish => gap <= 71. && self.target == home,
                 _ => false,
@@ -149,6 +156,8 @@ pub(super) struct Human {
     pub exposure: Exposure,
     #[serde(default)]
     pub mind: mind::Mind,
+    #[serde(default, skip_serializing_if = "daily::Needs::empty")]
+    pub needs: daily::Needs,
     #[serde(default)]
     pub vital: life::Vital,
     #[serde(default)]
@@ -207,6 +216,10 @@ impl Human {
                 .as_ref()
                 .is_none_or(|a| permitted(a.action))
     }
+    pub fn did_daily(&self) -> bool {
+        self.working.is_some_and(|w| w.action.daily())
+            || self.last_action.as_ref().is_some_and(|a| a.action.daily())
+    }
     pub fn last_barter(&self) -> bool {
         self.last_action
             .as_ref()
@@ -229,6 +242,7 @@ impl Human {
             distance: 0.,
             exposure: Exposure::default(),
             mind: mind::Mind::default(),
+            needs: daily::Needs::default(),
             vital: life::Vital::adult(24),
             trade: trade::Craft::default(),
         }
@@ -300,6 +314,7 @@ impl Human {
                             | "not_tired"
                             | "dead"
                             | "healthy"
+                            | "clean"
                             | "price_changed"
                             | "no_market"
                             | "poor"
@@ -415,6 +430,7 @@ impl Access {
         match action {
             Eat if b.hunger == 0 => Err("full"),
             Eat if b.carrying == 0 && pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
+            a if a.daily() => self.daily_check(s, stores, b, a),
             a if a.gardening() => self.check_farm(s, &stores.gardens, b, a),
             Clip if !stores.gardens.clip() => Err("invalid_action"),
             Forage | Clip if b.stamina < 2 => Err("exhausted"),
@@ -473,6 +489,9 @@ impl Access {
         }
         let action = b.working?.action;
         let result = self.execute(s, stores, b, action);
+        if result.is_ok() && stores.routines() {
+            b.worked(action);
+        }
         match (action, result) {
             (Forage | Clip, Ok(())) => b.mind.learn(self.position, self.tick, 40),
             (Forage | Clip, Err("depleted")) => b.mind.learn(self.position, self.tick, -45),
@@ -504,6 +523,7 @@ impl Access {
                 b.stamina = (b.stamina + amount as u8).min(10);
                 deposit(s, self.position.cell(COLS), amount);
             }
+            a if a.daily() => self.daily_finish(s, stores, b, a)?,
             a if a.gardening() => self.farm(s, &mut stores.gardens, b, a)?,
             Forage | Clip => {
                 let capacity = (b.capacity - b.carrying) as u8;
@@ -650,7 +670,7 @@ impl Town {
             crowd,
             Idle,
         );
-        json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
+        json!({"needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at(COMMON).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
             "grassNear":s.grass_near(position,REACH),"garden":access.garden_site().and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,

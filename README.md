@@ -58,7 +58,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
-| `town` | 3200 × 3200 小镇，50 名居民、家畜和野生动物，可选外接模型 | 小镇读 v1 至 v11，写 v11，内含生态 v10 |
+| `town` | 3200 × 3200 小镇，50 名居民、家畜和野生动物，可选外接模型 | 小镇读 v1 至 v12，写 v12，内含生态 v10 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站读 v4 至 v6，写 v6，内含生态 v10 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态读 v8 至 v10，写 v10 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v8，写入 v8 |
@@ -100,6 +100,7 @@ cargo run --release --locked --bin simulate -- patrol 240
 cargo run --release --locked --bin simulate -- forage
 cargo run --release --locked --bin simulate -- census 40
 cargo run --release --locked --bin simulate -- food 120 town
+cargo run --release --locked --bin simulate -- daily 20 town
 cargo run --release --locked --bin simulate -- pasture
 cargo run --release --locked --bin simulate -- wilds watershed 128 240 --time
 cargo run --release --locked --bin simulate -- stress
@@ -113,7 +114,8 @@ cargo run --release --locked --bin simulate -- stress
 | `patrol [天数]` | 三座岛的巡护策略、玩家协作和野菜争抢。默认 240 天，结果写入 `build/patrol.csv`。末列 `totalForaged` 统计巡林员累计成功采集的次数 |
 | `forage` | [采集对照实验](rust/patrol/forage.rs)。在自然演化的前哨站比较不采、采后留下、采后自吃三种选择。仅在内存中运行，打印玩家离岛后的个体变化并核对重启结果 |
 | `census [天数] [世界名]` | 默认 town，40 天。输出每日 CSV，含居民、明显饥饿人数、各户合计存粮与饲料、公共库存、家畜、蛋奶、野生动物、生产者与分解真菌。只在内存里模拟 |
-| `food [天数] [世界名]` | 默认 town，60 天。七组新镇逐日对照留根、农事、家畜组成、蓄水、野草休眠与缺粮决策。字段和三座小镇实测见[食物循环](docs/TOWN_FOOD.md) |
+| `daily [天数] [世界名]` | 默认 town，20 天。用同一开局比较原有行为、个人日常、主动结伴。统计口径见[居民日常](docs/TOWN_DAILY.md) |
+| `food [天数] [世界名]` | 默认 town，60 天。沿用 v11 生活规则，七组新镇逐日对照留根、农事、家畜组成、蓄水、野草休眠与缺粮决策。字段和三座小镇实测见[食物循环](docs/TOWN_FOOD.md) |
 | `pasture` | 跟踪默认新镇首日的一株草和实际吃到它的动物，生成可拖动的 `build/pasture.html`。比较逐步运行和途中存档后离线推进至次日的结果 |
 | `场景 世界名 列数 天数 [--time 或 --restore]` | 省略选项逐行输出初始及每日世界存档，`--restore` 从标准输入读档，`--time` 仅测无人推进。场景可选 wilds、outpost、town、island |
 | `stress` | 用 10 万和 100 万合成个体测 Bevy ECS 的取食与移动循环。不能据此推算在线玩家容量 |
@@ -137,6 +139,8 @@ cargo run --release --locked --bin simulate -- stress
 1. 新访客从公仓坐标 (1650, 1650) 出发。点空地或用方向键移动，Esc 停止。点生物标记看详情。街区视角可看到 10 户民居，近景便于分辨个体。
 2. 走近草丛，查看「我的行动」里的可采数量。25 单位内凑够 4 点就能采集，手里最多拿 8 点。在民居的 55 单位范围内可以添草，靠近公仓可存粮、取粮或进食。
 3. 点击「离开小镇」再重新进入，同一浏览器、页面来源、端口和世界名会复用原角色。居民和家畜均不占在线玩家名额。默认每个岛日一分钟，停机补算按保存速度，最多 24 个现实小时且不超过 1,728,000 步。短期观察可先用 `simulate census`，避免改变正式世界。
+
+**看居民怎样安排闲暇。** 在「附近动态」点「日常」，或展开「居民日常」。点居民看孤独、无聊和污垢，数值越高，需求越强。找同伴时蓝色虚线指向视野内的人，跟踪两人可看是否实际相遇。手里没拿东西的访客可以靠近正在玩耍或放松的人，自己也选「玩耍」或「放松」。对方有自己的安排，也可能去吃饭或离开。水池的蓄雨会用于浇灌和洗漱。详见[个人偏好、共同活动与对照](docs/TOWN_DAILY.md)。
 
 **看菜园。** 点民居或广场展开「菜园」，能看到豆种、芜菁种、堆肥和蓄水。地图上的每株作物都可以点选，金边表示有可收成的部分。展开「农事与物产」看全镇收成、休眠野草种子、累计萌发和蛋奶。访客可带 4 点以上鲜草在园边筛种，等到有种时播种，缺水时浇灌，空手时收菜。附近居民也可能先一步取走收成。
 
@@ -172,6 +176,8 @@ cargo run --release --locked --bin simulate -- stress
 
 **地表协议。** 小镇的 `game.state.soilSpacing` 为 25，`deepAbove` 为 20。每个 `habitat.ground` 含 `water`、`minerals`、`depth` 三个长度 16 的行优先数组。土壤水和养分按所在小区读取，水深在小区中心之间双线性插值后四舍五入。水深是 0 至 40 的风险指标。玩家私有 `self` 有 `depth`、`soilWater`、`minerals`、`burning`、`grassNear` 和 `actionTargets`。玩家私有记录、居民和动物的 `exposure` 给出 `wet`、`air`（均为 0 至 100）及 `alive`。动物死亡后移出活动名单，离开视野也会使记录消失。
 
+小镇 v12 保存个人需求、找同伴的行程、实际结伴的最近记录和累计次数。旧镇升级时从中性需求与空活动史开始，保留旧有信任和在途任务，过去的日常不会倒推。
+
 小镇 v11 保存菜园、作物时钟、堆肥、雨水、野草休眠种子和农事统计。升级 v1 至 v10 保留原动物与库存，从空园、空水池、空种库开始。新镇才有鸭和山羊。切换控制者不会改变费用或提前完成农事。
 
 小镇 v10 保存居民的个人报价经验、进行中的双方约定、成交回执和累计统计。升级 v1 至 v9 从空记录开始。保持原有居民、在途动作和物资，已经死亡的居民不会重生。升级前请保留原存档，旧程序不能读取新版本。
@@ -196,6 +202,8 @@ cargo run --release --locked --bin simulate -- stress
 | --- | --- |
 | `forage`、`eat`、`rest` | 安全陆地。采集需要至少 4 点剩余容量和半径 25 内可采的 4 点草，可进食手中食物或有权使用的库存 |
 | `take`、`store` | 公仓开放存取，取粮需空手。居民也能把收获存入自家或吃自家口粮 |
+| `play`、`unwind` | 空手玩耍 90 步并消耗 1 体力，或空手放松 80 步。相距不超过 42 单位，共同消遣满 30 步可结伴 |
+| `wash` | 空手洗漱 60 步。有污垢时，站在安全浅水或靠近有蓄雨且能排水的园地。完成时重验，缺水返回 `no_water` |
 | `clip` | 留根采集，每丛至少留 1 点，可剪部分须凑够 4 点。和普通采集共用手艺、篮子和体力规则 |
 | `sortseed` | 在民居或公仓中心 55 单位内，手持至少 4 点鲜草，花 50 步从中取出 1 点作种 |
 | `sowbeans`、`sowturnip` | 80 步，消耗园中相应种子 1 点。每园 8 个位置 |
@@ -207,6 +215,8 @@ cargo run --release --locked --bin simulate -- stress
 | `treat` | 60 步，生病时用 1 点鲜草护理自己 |
 | `sell`、`process`、`buy` | 广场交易。卖 1 点鲜草或空手买 1 份口粮各 40 步，报价变动返回 `price_changed`。加工 1 点市场原料耗时 80 步，领取 1 币 |
 | `steal` | 空手在市场偷取 1 份口粮用 40 步，有目击者会受罚 |
+
+`game.state.daily` 含居民累计玩耍、放松、洗漱、找同伴和共同活动人次。可见居民、`self` 与受托模型观察的 `needs` 提供 `company`、`fun`、`dirt`、`style`、`visiting`、`lastShared`。模型另见 `companions` 和 `visitorPlayingNearby`，后者只表示身边有正在消遣且剩余时间足够的访客。访客在同伴记录中仅标为 `visitor`。
 
 `game.state.gardens` 给出全镇在田株数、成熟量、蓄水、休眠种子和累计劳动。住宅与公仓实体的 `garden` 给出实际作物、种子和水肥，玩家 `self.garden` 与受托居民观察中的 `garden` 仅在园边提供。外部控制者从 `choices` 选择同一组合法行动。完整口径见[小镇食物循环](docs/TOWN_FOOD.md)。
 

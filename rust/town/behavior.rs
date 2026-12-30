@@ -11,6 +11,8 @@ use crate::rooted::Rooted;
 use serde_json::{Value, json};
 use travel::center;
 
+mod leisure;
+
 pub(super) fn distance(a: usize, b: usize) -> usize {
     (a % COLS).abs_diff(b % COLS) + (a / COLS).abs_diff(b / COLS)
 }
@@ -74,7 +76,7 @@ impl Human {
         crowd: u8,
         last: Action,
     ) -> Affect {
-        self.mind.tint(Affect::sense(
+        self.needs.tint(self.mind.tint(Affect::sense(
             s.seed ^ 0x374b,
             id,
             Stimulus {
@@ -89,7 +91,7 @@ impl Human {
                 },
                 frustration: if last == Blocked { 85 } else { 0 },
             },
-        ))
+        )))
     }
 }
 
@@ -103,6 +105,7 @@ struct Decision<'a> {
     need: u16,
     family: &'a [Resident],
     affect: Affect,
+    guest_near: bool,
 }
 impl Decision<'_> {
     fn site(&self, position: Point) -> Access {
@@ -508,6 +511,7 @@ impl Decision<'_> {
             .or(self.r.plan)
             .or_else(|| self.delivery())
             .or_else(|| self.sleep())
+            .or_else(|| self.personal_time())
             .or_else(|| self.work())
     }
 }
@@ -553,6 +557,7 @@ impl Town {
             need: self.stock.need(self.residents[index].house()),
             family: &self.residents,
             affect: self.resident_affect(s, index),
+            guest_near: false,
         }
     }
     pub(crate) fn observe(
@@ -586,6 +591,9 @@ impl Town {
         })).collect();
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
+            "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),
+            "companions":self.residents.iter().enumerate().filter(|(j,other)| *j!=index && other.body.alive() && in_sight(r.motion.position,other.motion.position))
+                .map(|(j,other)|json!({"actor":format!("resident-{}",j+1),"x":other.motion.position.x,"y":other.motion.position.y,"activity":other.activity,"cellId":format!("h{}",other.cell)})).collect::<Vec<_>>(),
             "barter":self.barter.view(index),"name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
             "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,"memory":r.body.mind.personal(),
             "vital":r.body.vital,"kin":r.kin.public(),"craft":r.body.trade,"market":d.sees(COMMON).then(||self.stores.market.view()),"exposure":r.body.condition(),"depth":sample(s,r.motion.position).depth,
@@ -628,6 +636,7 @@ impl Town {
         // An external choice replaces the ongoing plan from here. Travel
         // already paid and work cooldowns are never reversed or skipped.
         if r.motion.goal.take().is_some() {
+            r.body.needs.visiting = None;
             r.activity = Idle;
             r.plan = None;
         }
@@ -644,9 +653,17 @@ impl Town {
     ) {
         let count = self.residents.len();
         let mut due = Vec::new();
+        let policy = self.stores.daily.unwrap();
+        let pulse = tick.is_multiple_of(60) && self.stores.routines();
         for (i, p) in players.iter().enumerate() {
             let b = self.visitors.get_mut(&p.id).unwrap();
             let pos = Point { x: p.x, y: p.y };
+            if pulse {
+                b.daily_tick(
+                    policy,
+                    daily::Style::new(s.seed, u64::from(crate::ecology::weather_seed(&p.id))),
+                );
+            }
             b.step(s, pos, tick);
             if b.due(tick) {
                 due.push(count + i);
@@ -661,11 +678,17 @@ impl Town {
             if !r.body.alive() {
                 continue;
             }
+            if pulse {
+                r.body
+                    .daily_tick(policy, daily::Style::new(s.seed, i as u64));
+            }
             let hunger = r.body.hunger;
             let moving = r.motion.goal.is_some();
             if moving {
                 r.walk(s);
-                if r.motion.goal.is_none()
+                let visiting = r.motion.goal.is_none() && r.body.needs.visiting.take().is_some();
+                if !visiting
+                    && r.motion.goal.is_none()
                     && r.plan.is_none()
                     && r.body.mind.bias(r.motion.position, tick) > 0
                     && s.grass_near(r.motion.position, REACH) < crate::food::SERVING.units
@@ -688,6 +711,9 @@ impl Town {
                 r.reconsider = 0;
             }
         }
+        // The shared interval ends before individual activities close. A pair
+        // whose overlap is exactly TOGETHER ticks still spent that time together.
+        self.shared_time(tick, players);
         // Resolve simultaneous completions before planning. Neither a socket
         // nor a controller has priority over a resident at the same store.
         due.sort_unstable_by_key(|&i| (draw(s.seed, tick, i), i));
@@ -745,7 +771,7 @@ impl Town {
             if self.try_barter(s, tick, i) {
                 continue;
             }
-            self.decide(i, tick, s);
+            self.decide(i, tick, s, players);
             let r = &mut self.residents[i];
             r.reconsider = if r.motion.goal.is_some() {
                 1
@@ -759,7 +785,13 @@ impl Town {
             };
         }
     }
-    pub(super) fn decide(&mut self, index: usize, tick: u64, s: &mut EcologySave) {
+    pub(super) fn decide(
+        &mut self,
+        index: usize,
+        tick: u64,
+        s: &mut EcologySave,
+        players: &[crate::world::Player],
+    ) {
         let r = &mut self.residents[index];
         if let Some(goal) = r.motion.goal {
             // Notice a patch picked clean within sight before reaching it.
@@ -779,11 +811,13 @@ impl Town {
                 return;
             }
             r.motion.goal = None;
+            r.body.needs.visiting = None;
         }
         if r.body.ready_at > tick && !danger_at(s, r.motion.position) {
             return;
         }
-        let d = self.decision(s, tick, index);
+        let mut d = self.decision(s, tick, index);
+        d.guest_near = self.guest_at_leisure(index, tick, players);
         let intent = d.select();
         // Without a current food sighting, an old report can justify a
         // scouting leg. Do not look up conditions at the remembered point.
@@ -804,6 +838,16 @@ impl Town {
         } else {
             None
         };
+        if intent.is_some_and(|i| i.action.leisure())
+            && let Some((peer, goal)) = d.visit()
+        {
+            let r = &mut self.residents[index];
+            r.body.needs.depart(peer, tick);
+            r.motion.goal = Some(goal);
+            r.activity = Walk;
+            r.plan = None;
+            return;
+        }
         let goal = if scout.is_some() {
             scout
         } else {

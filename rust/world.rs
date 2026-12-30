@@ -388,7 +388,11 @@ impl World {
             return None;
         };
         let town = l.town.as_ref()?;
-        town.observe(&l.eco.state, self.tick, town.index(actor)?, event_only)
+        let i = town.index(actor)?;
+        let mut view = town.observe(&l.eco.state, self.tick, i, event_only)?;
+        view["visitorPlayingNearby"] =
+            Value::Bool(town.guest_at_leisure(i, self.tick, &self.players));
+        Some(view)
     }
     pub fn submit_actor(&mut self, actor: &str, day: u64, answer: &Value) -> bool {
         if actor == "ranger-1" {

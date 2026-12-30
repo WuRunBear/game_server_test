@@ -3,7 +3,9 @@
 mod actions;
 mod barter;
 mod behavior;
+mod daily;
 pub use barter::BarterPolicy;
+pub use daily::DailyPolicy;
 mod foxes;
 mod garden;
 pub use garden::FoodPolicy;
@@ -73,6 +75,8 @@ impl Yard {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stores {
+    #[serde(default)]
+    daily: Option<DailyPolicy>,
     #[serde(default)]
     gardens: garden::Gardens,
     yards: Vec<Yard>,
@@ -172,7 +176,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=11, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=12, 10)
         ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
@@ -215,6 +219,7 @@ impl TownSave {
         }
         t.barter.restore(self.version, tick, &t.residents)?;
         t.stores.gardens.restore(self.version, tick, s)?;
+        t.restore_daily(self.version, tick)?;
         if t.residents
             .iter()
             .map(|r| &r.body)
@@ -355,6 +360,7 @@ impl Town {
         let mut town = Self {
             barter: barter::Book::new(PEOPLE),
             stores: Stores {
+                daily: Some(DailyPolicy::default()),
                 gardens: garden::Gardens::new(FoodPolicy::default()),
                 market: trade::Market::default(),
                 yards,
@@ -371,7 +377,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 11,
+            version: 12,
             ecology,
             settlement: self.clone(),
         }

@@ -116,7 +116,7 @@ impl Town {
         let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
             "residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,"ducks":ducks,"goats":goats,
-            "duckEggs":duck_eggs,"goatMilk":goat_milk,"gardens":self.stores.gardens.summary(),
+            "duckEggs":duck_eggs,"goatMilk":goat_milk,"daily":self.daily_summary(),"gardens":self.stores.gardens.summary(),
             "rabbits":s.cells.iter().map(|c|usize::from(c[3])).sum::<usize>(),
             "voles":s.voles.iter().copied().map(usize::from).sum::<usize>(),
             "hungry":self.residents.iter().filter(|r|r.body.alive() && r.body.hunger>=6).count(),
@@ -161,7 +161,7 @@ impl Town {
                 "kin":r.kin.public(),"vital":r.body.vital,"skill":r.body.trade.practice,"basket":r.body.trade.basket,"exposure":r.body.condition(),"depth":crate::environment::sample(s,p).depth,
                 "readyAt":r.body.ready_at,"working":r.body.working,"lastAction":r.body.last_action,
                 "nextAt":(r.motion.goal.is_none() && r.body.alive()).then_some(tick + u64::from(r.reconsider)),
-                "barter":self.barter.view(index),"experience":r.body.mind.summary(),"affect":self.resident_affect(s,index)}),
+                "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),"barter":self.barter.view(index),"experience":r.body.mind.summary(),"affect":self.resident_affect(s,index)}),
             );
         }
         for yard in &self.stores.yards {

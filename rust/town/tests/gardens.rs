@@ -130,7 +130,7 @@ fn legacy_town_receives_empty_beds_and_invalid_new_inventory_is_rejected() {
     assert!(t.stores.gardens.explore());
     migrated.advance_empty(CYCLE * 4).unwrap();
     let saved = json!(migrated.save());
-    assert_eq!(saved["game"]["state"]["version"], 11);
+    assert_eq!(saved["game"]["state"]["version"], 12);
     assert!(migrated.save() == restored(&migrated).save());
     let key = "/game/state/settlement/stores/gardens";
     let g = saved.pointer(key).unwrap();
@@ -174,7 +174,7 @@ fn an_external_controller_uses_the_same_recheck_as_a_local_gardener() {
     assert!(view["garden"].is_object());
     assert!(view["choices"].as_array().unwrap().contains(&order));
     assert!(t.submit(&s, 0, 0, 0, &order));
-    t.decide(0, ORDER_DEADLINE, &mut s);
+    t.decide(0, ORDER_DEADLINE, &mut s, &[]);
     let b = &mut t.residents[0].body;
     assert_eq!(b.working.unwrap().action, Compost);
     let at = Access {

@@ -11,7 +11,7 @@ mod rooted;
 pub mod survey;
 mod terrain;
 mod town;
-pub use town::{BarterPolicy, FoodPolicy};
+pub use town::{BarterPolicy, DailyPolicy, FoodPolicy};
 mod view;
 mod world;
 pub use world::{World, WorldSave, identifier};

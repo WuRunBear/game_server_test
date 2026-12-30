@@ -40,6 +40,7 @@ impl crate::World {
         };
         let t = l.town.as_mut().unwrap();
         t.stores.gardens.policy = policy;
+        t.stores.daily = Some(DailyPolicy::Original);
         if matches!(
             policy,
             FoodPolicy::Original | FoodPolicy::Clip | FoodPolicy::Gardens

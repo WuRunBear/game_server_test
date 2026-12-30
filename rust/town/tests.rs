@@ -147,8 +147,8 @@ fn a_setback_changes_the_next_decision_without_changing_legal_actions() {
     let (a, b) = (observe(&calm), observe(&shaken));
     assert_eq!(a["choices"], b["choices"]);
     assert!(a["affect"]["shelter"].as_u64() < b["affect"]["shelter"].as_u64());
-    calm.decide(0, ORDER_DEADLINE, &mut s.clone());
-    shaken.decide(0, ORDER_DEADLINE, &mut s);
+    calm.decide(0, ORDER_DEADLINE, &mut s.clone(), &[]);
+    shaken.decide(0, ORDER_DEADLINE, &mut s, &[]);
     assert!(matches!(calm.residents[0].activity, Forage | Clip | Walk));
     assert_eq!(shaken.residents[0].activity, Rest);
 }
@@ -239,7 +239,7 @@ fn a_building_can_be_nearer_across_a_boundary_than_in_its_own_catchment() {
     r.cell = doorstep.cell(COLS);
     r.motion = Motion::at(doorstep);
     r.order = Some(Intent::new(Take, COMMON));
-    town.decide(0, 0, &mut s);
+    town.decide(0, 0, &mut s, &[]);
     assert_eq!(town.residents[0].activity, Take);
     assert_eq!(town.residents[0].body.carrying, 0);
     let site = Access {
@@ -337,7 +337,7 @@ fn same_catchment_does_not_put_a_distant_shoot_in_reach() {
     r.body.hunger = 0;
     let answer = json!({"action":"forage","target":"h528"});
     assert!(town.submit(&s, 0, 0, 0, &answer));
-    town.decide(0, 0, &mut s);
+    town.decide(0, 0, &mut s, &[]);
     let r = &mut town.residents[0];
     let goal = r.motion.goal.unwrap();
     assert_eq!(goal.cell(COLS), COMMON);
@@ -347,7 +347,7 @@ fn same_catchment_does_not_put_a_distant_shoot_in_reach() {
         r.walk(&s);
     }
     assert_eq!(r.motion.position, goal);
-    town.decide(0, 40, &mut s);
+    town.decide(0, 40, &mut s, &[]);
     assert_eq!(town.residents[0].body.carrying, 0);
     assert_eq!(town.residents[0].body.working.unwrap().ends_at, 140);
     let site = Access {
@@ -610,7 +610,7 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     let i = h + 1;
     let answer = json!({"action":"forage","target":format!("h{i}")});
     assert!(town.submit(&s, 0, 0, 0, &answer));
-    town.decide(0, 0, &mut s);
+    town.decide(0, 0, &mut s, &[]);
     assert_eq!(
         (town.residents[0].cell, town.residents[0].activity),
         (h, Walk)
@@ -646,7 +646,7 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     );
     assert_eq!(t.residents[0].cell, i);
     assert!(t.residents[0].motion.goal.is_none());
-    t.decide(0, 300, &mut s);
+    t.decide(0, 300, &mut s, &[]);
     assert_eq!(other.carrying, u16::from(collected));
     assert_eq!(t.residents[0].activity, Blocked);
     assert_eq!(t.residents[0].body, before);
@@ -733,7 +733,7 @@ fn danger_and_depletion_interrupt_real_journeys_without_teleporting() {
         let (mut s, mut t) = fixture();
         let target = home(0) + 1;
         assert!(t.submit(&s, 0, 0, 0, &json!({"action":"forage","target":"h461"})));
-        t.decide(0, 200, &mut s);
+        t.decide(0, 200, &mut s, &[]);
         t.residents[0].walk(&s);
         let before = t.residents[0].motion.position;
         if danger {
@@ -741,7 +741,7 @@ fn danger_and_depletion_interrupt_real_journeys_without_teleporting() {
             t.residents[0].walk(&s);
         } else {
             s.harvest_near(t.residents[0].motion.goal.unwrap(), actions::REACH, u8::MAX);
-            t.decide(0, 220, &mut s);
+            t.decide(0, 220, &mut s, &[]);
         }
         let r = &t.residents[0];
         assert_eq!(r.motion.position, before);
@@ -778,7 +778,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 11);
+    assert_eq!(state["version"], 12);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -808,6 +808,10 @@ fn legacy_founders() -> World {
     World::town_food_trial("town", FoodPolicy::Original).unwrap()
 }
 fn strip_gardens(state: &mut Value) {
+    state["settlement"]["stores"]
+        .as_object_mut()
+        .unwrap()
+        .remove("daily");
     state["settlement"]["stores"]
         .as_object_mut()
         .unwrap()
@@ -996,7 +1000,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 11);
+    assert_eq!(saved["game"]["state"]["version"], 12);
     for (i, a) in old
         .pointer(path)
         .unwrap()
@@ -1091,7 +1095,7 @@ fn danger_changes_choices_and_a_safe_external_escape_is_honored() {
         0,
         &json!({"action":"walk","target":format!("h{east}")})
     ));
-    town.decide(0, 200, &mut s);
+    town.decide(0, 200, &mut s, &[]);
     assert_eq!(town.residents[0].cell, h);
     let start = town.residents[0].motion.position;
     for _ in 0..50 {

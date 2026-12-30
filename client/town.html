@@ -221,6 +221,8 @@ dialog span{font-size:13px;color:#c5d7c9}
 @keyframes reveal{0%{opacity:0}8%,84%{opacity:1}100%{opacity:0}}
 #track{background:#173c32;color:#ffdf83;border:1px solid #ffdf83;transform:translate(-50%,calc(-100% - 17px))}
 #trail{border-top:2px dashed #fff3a0;transform-origin:0 0;filter:drop-shadow(0 1px 1px #15342b)}
+#trail.visiting{border-color:#aaf1fe}
+#actors .resident.sought{outline:2px dashed #aaf1fe;outline-offset:3px;border-radius:50%;z-index:2}
 .summary :is(#track,#sparks,#trail){display:none}
 #clocks{padding:0 14px 10px}
 #clocks .title{padding:10px 0 7px}
@@ -241,12 +243,13 @@ dialog span{font-size:13px;color:#c5d7c9}
 #journal.frozen h2:before{background:#bb7336;box-shadow:0 0 0 4px #f9e5c4}
 #freeze{background:#edf2e9;color:#275746;font-size:12px;padding:4px 9px}
 #freeze[aria-pressed=true]{background:#ffdc8e;color:#543c22}
-#barterTotals{margin-top:9px;padding:6px 9px;background:#eef3e9;border-radius:7px;font-size:13px}
-#barterTotals summary{cursor:pointer;color:var(--forest)}
-#barterTotals small{display:block;font-size:12px;padding-top:4px}
+#journal details{margin-top:7px;padding:6px 9px;background:#eef3e9;border-radius:7px;font-size:13px}
+#journal summary{cursor:pointer;color:var(--forest)}
+#journal details small{display:block;font-size:12px;padding-top:4px}
+#journal #dailyTotals{background:#e9f3f5}
 #barterDetail{margin-top:7px;padding-top:6px;border-top:1px solid #42675d;white-space:pre-line;color:#ffdf9d;font-size:13px}
 #barterDetail:empty{display:none}
-#filters{display:flex;gap:3px;margin-top:10px}
+#filters{display:flex;flex-wrap:wrap;gap:3px;margin-top:10px}
 #filters button{flex:1;padding:4px 0;color:var(--muted);background:transparent;font-size:12px;border-radius:6px;white-space:nowrap}
 #filters button[aria-pressed=true]{background:#205443;color:#fff}
 #filters button[aria-pressed=false]:hover{background:#e5eee4}
@@ -267,6 +270,16 @@ dialog span{font-size:13px;color:#c5d7c9}
 #recentOne{color:#caeed2;font-size:13px;margin-top:6px}
 #forecast:empty,#recentOne:empty{display:none}
 #subject #unpin{background:#31564e}
+.needs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:12px;margin:7px 0}
+.needs span{background:linear-gradient(90deg,var(--meter,#397d87) var(--amount),#86a59a50 0) no-repeat bottom/100% 4px;padding-bottom:5px}
+.needs b{float:right;font-variant-numeric:tabular-nums}
+#subjectNeeds{--meter:#9be0e5}
+#outing,#myOuting,#styleSummary{display:block;font-size:12px;overflow-wrap:anywhere}
+#subject #outing{color:#b5eaf1}
+#myOuting{margin-bottom:7px}
+#myOuting:empty,#outing:empty,#styleSummary:empty{display:none}
+#dailyActions{margin-bottom:7px}
+#dailyActions button{background:#296a79}
 #myActions .vitals{margin:7px 0 10px}
 #myActions button{padding:5px 3px}
 #myActions #stop{padding:4px 8px}
@@ -314,7 +327,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 }
 @media(prefers-reduced-motion:reduce){.spark{animation:none}}
 #trail:after{content:"";position:absolute;right:-8px;top:-9px;height:14px;width:14px;border:2px solid #ffed94;border-radius:50%}
-#followShoot{margin-top:7px;font-size:12px;padding:5px 10px;background:#38675b;color:#ffffdf}
+#followTarget{margin-top:7px;font-size:12px;padding:5px 10px;background:#38675b;color:#ffffdf}
 #guide+#subject{margin-top:0}
 /* Garden plants keep their own coordinates and selectable IDs. */
 #roots .crop{position:absolute;left:0;top:0;transform:translate(-50%,-60%);font-size:clamp(11px,calc(var(--tile)*.17),23px);pointer-events:auto;cursor:pointer}
@@ -524,11 +537,14 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
         <small id="subjectInfo"></small><small id="habitat"></small>
         <small id="lifeStory"></small>
+        <div class="needs" id="subjectNeeds" hidden></div>
+        <small id="outing"></small>
         <div id="barterDetail"></div>
         <div id="forecast"></div>
         <div id="recentOne"></div>
-        <button id="followShoot" hidden></button>
+        <button id="followTarget" hidden></button>
         <details id="affect"><summary>情绪与偏好 <span id="feelSummary"></span></summary>
+          <small id="styleSummary"></small>
           <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
           <h3>当前偏好<b id="drive"></b></h3><div id="wants"></div>
           <p id="motive"></p>
@@ -537,6 +553,13 @@ dialog span{font-size:13px;color:#c5d7c9}
       </section>
       <section id="journal">
         <div class="title"><h2>附近动态</h2><button id="freeze" aria-pressed="false">暂停滚动</button></div>
+        <details id="dailyTotals" hidden>
+          <summary>居民日常　<span id="dailyCount"></span></summary>
+          <small id="dailyBreakdown"></small>
+          <small id="dailyAverage"></small>
+          <small>玩耍或放松时，两人在距离 42 内共处至少 30 步，可以结伴缓解孤独。点选正在找伴的居民，蓝色虚线指向视野内的同伴。</small>
+          <small>日常活动都需空手。身上有污垢时，可以在有蓄水的菜园或安全浅水洗漱。</small>
+        </details>
         <details id="barterTotals" hidden>
           <summary>全镇交换　<span id="barterCount"></span></summary>
           <small id="barterBreakdown"></small>
@@ -545,6 +568,7 @@ dialog span{font-size:13px;color:#c5d7c9}
           <button data-kind="all" aria-pressed="true">全部</button>
           <button data-kind="animal" aria-pressed="false">动物</button>
           <button data-kind="resident" aria-pressed="false">居民</button>
+          <button id="dailyFilter" data-kind="daily" aria-pressed="false" hidden>日常</button>
           <button id="barterFilter" data-kind="barter" aria-pressed="false" hidden>交换</button>
           <button data-kind="plant" aria-pressed="false">草木菌</button>
           <button data-kind="one" aria-pressed="false" hidden>只看它</button>
@@ -559,6 +583,9 @@ dialog span{font-size:13px;color:#c5d7c9}
           <div><span>饥饿</span><b id="hunger">—</b></div>
           <div><span>手持</span><b id="carrying">—</b></div>
         </div>
+        <div class="needs" id="myNeeds" hidden></div>
+        <small id="myOuting"></small>
+        <div class="actions" id="dailyActions" aria-label="日常活动" hidden></div>
         <div class="actions" id="actions"></div>
         <p id="farmHere" hidden></p>
         <div class="actions" id="fieldActions" aria-label="农事" hidden></div>
@@ -608,8 +635,14 @@ const farmActions = {
   water:['浇灌','优先用蓄水池收集的雨水，不足时可从同一区域更湿的土壤引水'],
   harvest:['收菜','空手收获成熟作物，带走口粮并留种']
 };
+const dailyActions = {
+  play:['玩耍','空手玩耍 90 步，消耗 1 体力。附近也有人玩耍或放松时可以结伴。'],
+  unwind:['放松','空手放松 80 步，树荫下更解闷。'],
+  wash:['洗漱','身上有污垢时，空手到有蓄水的菜园或安全浅水洗漱 60 步。']
+};
+const extraActions = {...farmActions,...dailyActions};
 const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
-  ...Object.fromEntries(Object.entries(farmActions).map(([name,[label]])=>[name,label]))};
+  ...Object.fromEntries(Object.entries(extraActions).map(([name,[label]])=>[name,label]))};
 const workNames = {...actions,barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
 const barterStages = {waiting:['等待交换','等待交换'],weaving:['为交换编篮','等对方编篮'],
   approaching:['前往交付','等待对方靠近'],handover:['交付物品','交付物品']};
@@ -627,6 +660,7 @@ const plants = {...wildPlants,...crops};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
+  clean:'身上很干净，暂时不用洗漱。',
   no_garden:'请靠近居民住宅或广场的菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
   unripe:'暂时没有成熟作物。',no_litter:'附近没有枯落物。',compost_full:'堆肥已满。',no_water:'蓄水和附近可引的水都不够。',not_dry:'菜园暂时无需浇灌。',
   dead:'角色已死亡。', healthy:'无需护理。', price_changed:'价格已变，交易取消。', no_market:'请前往广场市场。', poor:'钱不够。', no_material:'缺少鲜草。', market_full:'摊位已满。', unfunded:'钱箱余额不足。', equipped:'已有可用物品。', too_young:'尚不能劳作。',
@@ -639,6 +673,7 @@ const errors = {
   no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'请前往广场公仓。', not_tired:'体力已满。',
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
+const actionError=(action,code)=>action==='wash' && code==='no_water'?'请前往有蓄水的菜园或安全浅水。':errors[code];
 const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map(), others = new Map();
 let socket, actor, snapshot, personal, viewpoint, target, pending, seq = 0, memberKey, optionsKey;
 let observer=null, drag=null, suppressClick=false;
@@ -835,6 +870,8 @@ function clearMap() {
   $('flora').hidden=true;
   $('farmTotals').hidden=$('gardenPlot').hidden=$('farmHere').hidden=$('fieldActions').hidden=true;
   $('farmTotals').open=$('gardenPlot').open=false;
+  $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
+  for(const id of ['outing','myOuting','styleSummary'])text(id,'');
   $('crops').replaceChildren();
   cropKey=null;
   specimenKey = null;
@@ -922,7 +959,7 @@ function enterTown(mode) {
     if (m.type === 'result' && pending?.seq === m.seq) {
       if(m.code==='started')notice('开始'+actions[pending.name]+'，完成后结算。');
       else if(m.code==='ok')notice(pending.name==='cancel'?'行动已中断。':'已收到行动请求。');
-      else notice(errors[m.code] || '行动失败 · '+m.code,true);
+      else notice(actionError(pending.name,m.code) || '行动失败 · '+m.code,true);
       pending = null;
       if(personal)renderActions();
       return;
@@ -982,7 +1019,7 @@ function enterTown(mode) {
       if(result.code==='ok')notice(label+'完成。');
       else if(result.code==='cancelled')notice('已中断'+label+'。');
       else if(result.code==='moved')notice('移动中断了'+label+'。');
-      else notice(label+'中断 · '+(errors[result.code] || result.code),true);
+      else notice(label+'中断 · '+(actionError(result.action,result.code) || result.code),true);
     }
     const shifted=watching && (last?.x!==viewpoint.x || last?.y!==viewpoint.y);
     // Don't pan through an area that the server has never sent.
@@ -1508,6 +1545,49 @@ const daySeconds=t=>(Math.floor(t%1200*tickMs/100)/10).toFixed(1);
 const until=t=>(Math.max(0,Math.ceil((t-snapshot.tick)*tickMs/100))/10).toFixed(1)+' 秒';
 const signed=n=>n>0?'+'+n:String(n);
 const oneFilter=$('filters').querySelector('[data-kind=one]');
+const needLabels={company:'孤独',fun:'无聊',dirt:'污垢'};
+const needSummary=n=>Object.entries(needLabels).map(([key,label])=>label+' '+n[key]).join(' · ');
+function showNeeds(id,n) {
+  const box=$(id);
+  box.hidden=!n;
+  if(!n)return;
+  if(!box.childElementCount){
+    box.title='满分 100，数值越高越需要陪伴、消遣或洗漱。';
+    for(const [field,label] of Object.entries(needLabels)){
+      const row=make('span',label);
+      row.dataset.field=field;
+      row.append(make('b',''));
+      box.append(row);
+    }
+  }
+  for(const row of box.children){
+    const value=n[row.dataset.field];
+    if(row.lastChild.textContent===String(value))continue;
+    row.lastChild.textContent=value;
+    row.style.setProperty('--amount',value+'%');
+  }
+}
+// Only residents have public identities. 'visitor' never identifies a player.
+const companionName=(id,visible=subjects)=>id==='visitor'?'访客':visible.get(id)?.name || '居民 '+shortId(id);
+function outing(n){
+  const last=n?.lastShared;
+  if(!last)return '';
+  return '上次与'+companionName(last.peer)+'结伴 · '+actions[last.action]+' · 第 '+Math.floor(last.tick/1200)+' 天 '+daySeconds(last.tick)+' 秒';
+}
+function dailySummary(t) {
+  $('dailyTotals').hidden=$('dailyFilter').hidden=!t;
+  if(!t){
+    if(observation.filter==='daily'){observation.filter='all';showLog()}
+    return;
+  }
+  text('dailyCount','找伴 '+t.visits+' 次 · 结伴 '+t.shared+' 人次');
+  text('dailyBreakdown','全镇居民累计玩耍 '+t.play+' 次 · 放松 '+t.unwind+' 次 · 洗漱 '+t.wash+' 次');
+  text('dailyAverage',t.company==null?'':'在世居民平均　'+needSummary(t));
+}
+function visitTarget(e){
+  const peer=subjects.get(e?.needs?.visiting);
+  return peer?.kind==='resident' && inView(peer)?peer:null;
+}
 function barterSummary(t) {
   $('barterTotals').hidden=$('barterFilter').hidden=!t;
   if(!t)return;
@@ -1530,6 +1610,15 @@ function barterEvent(e,deal) {
   return {id:e.id,peer:deal.peer,name:e.name+' '+shortId(e.id),kind:'resident',icon:'resident',tick:deal.tick,cell:e.cellId,x:e.x,y:e.y,
     verb:'与 '+shortId(deal.peer)+' '+result,note:barterTerms(deal),tag:result};
 }
+function sharedEvent(e,last,other,visible) {
+  // The two activities need not match, and sharing time does not imply
+  // either activity has finished. Keep the completion receipts separate.
+  const name=companionName(last.peer,visible);
+  const note=e.name+'在'+actions[last.action]+(other?' · '+name+'在'+actions[other.action]:'');
+  return {id:e.id,companion:last.peer==='visitor'?null:last.peer,name:e.name,
+    daily:true,kind:'resident',icon:'resident',tick:last.tick,cell:e.cellId,x:e.x,y:e.y,
+    verb:'和'+name+'结伴',note,tag:'结伴'};
+}
 function compare(before,e,current) {
   const kind=groupOf(e), energy=e.energy-before.energy;
   const report=(verb,note,tag,shoot=null)=>({
@@ -1541,7 +1630,12 @@ function compare(before,e,current) {
   // Only the receipt for that tick can say what succeeded or failed.
   if(kind==='resident' && e.lastAction?.tick===snapshot.tick && e.lastAction.action!=='barter'){
     const {action,code}=e.lastAction, label=actions[action];
-    if(code!=='ok')return report(label+'中断',errors[code] || code,'中断');
+    if(code!=='ok')return {...report(label+'中断',actionError(action,code) || code,'中断'),daily:!!dailyActions[action]};
+    if(dailyActions[action] && e.needs && before.needs){
+      const changes=Object.entries(needLabels).filter(([k])=>e.needs[k]!==before.needs[k])
+        .map(([k,title])=>title+' '+before.needs[k]+' → '+e.needs[k]);
+      return {...report(label+'完成',changes.join(' · ') || '体力 '+e.stamina,label),daily:true};
+    }
     const load=e.carrying-before.carrying, strength=e.stamina-before.stamina;
     const change=action==='eat'?'饥饿 '+before.hunger+' → '+e.hunger:
       load?'手持 '+before.carrying+' → '+e.carrying:'体力 '+before.stamina+' → '+e.stamina;
@@ -1554,6 +1648,9 @@ function compare(before,e,current) {
     if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
   }
   if (kind==='resident') {
+    const visit=e.needs?.visiting;
+    if(visit && visit!==before.needs?.visiting)
+      return {...report('去找'+companionName(visit,current),'孤独 '+e.needs.company+' · 无聊 '+e.needs.fun,'找同伴'),daily:true};
     if(e.activity==='blocked' && before.activity!=='blocked' && e.barter?.last?.tick!==snapshot.tick)
       return report('行动受阻','准备重新判断','受阻');
     if(e.moving && !before.moving)return report('出发','体力 '+e.stamina+' · 手持 '+e.carrying,'');
@@ -1621,10 +1718,15 @@ function trackId(id) {
   pin(id);
   if(matchMedia('(max-width:900px)').matches)$('subject').scrollIntoView({block:'nearest'});
 }
-const aboutPinned=row=>row.id===pinned || row.shoot===pinned || row.peer===pinned;
-$('followShoot').onclick=()=>{
+const aboutPinned=row=>row.id===pinned || row.shoot===pinned || row.peer===pinned || row.companion===pinned;
+function inFilter(row){
+  const {filter}=observation;
+  return filter==='all' || filter===row.kind || (filter==='daily' && row.daily)
+    || (filter==='barter' && row.peer) || (filter==='one' && aboutPinned(row));
+}
+$('followTarget').onclick=()=>{
   observation.filter='one';
-  trackId($('followShoot').dataset.shoot);
+  trackId($('followTarget').dataset.id);
 };
 function showLog() {
   const o=observation,paused=!!o.frozen;
@@ -1635,20 +1737,21 @@ function showLog() {
   $('journal').classList.toggle('frozen',paused);
   text('freeze',paused?'恢复滚动':'暂停滚动');
   text('feedNote',paused?'列表已暂停 · 地图和世界仍在运行':'点记录跟踪个体 · 时间为当天已过秒数');
-  const visible=o.filter==='barter'?(o.frozen?o.frozen.filter(row=>row.peer):o.swaps):
-    o.filter==='one'?(o.frozen?o.frozen.filter(aboutPinned):o.focus):
-    (o.frozen || o.history).filter(row=>o.filter==='all' || row.kind===o.filter);
+  const visible=o.frozen?o.frozen.filter(inFilter):o.filter==='barter'?o.swaps:
+    o.filter==='one'?o.focus:o.history.filter(inFilter);
   const feed=$('feed');
   const list=visible.slice(0,paused?100:24).map(row=>{
     const b=make('button',''),stamp=make('span',Math.floor(row.tick/1200)+'天 '+daySeconds(row.tick)+'秒','stamp');
     b.title='第 '+Math.floor(row.tick/1200)+' 天 · 第 '+row.tick+' 步 · '+coords(row);
     b.append(icon(row.icon),make('b',row.name+' '+row.verb),stamp,make('small',row.note+' · '+coords(row)));
-    b.onclick=()=>trackId(row.peer && (row.peer===pinned || !subjects.has(row.id))?row.peer:row.id);
+    const peer=row.peer || row.companion;
+    b.onclick=()=>trackId(peer && (peer===pinned || !subjects.has(row.id))?peer:row.id);
     return b;
   });
   if(!list.length){
     const empty=paused?'暂停时没有相关记录。':o.filter==='one'?'等待这个个体的新变化。':
       o.filter==='barter'?'还没在附近看到交换结果。点选居民可查看交换意向。':
+      o.filter==='daily'?'正在留意附近居民找伴、玩耍、放松和洗漱的动静。':
       o.filter==='animal'?'最近没有看到动物取食或逃离。可点「开局回放」观察觅食。':'正在观察附近的变化…';
     list.push(make('div',empty,'emptyLog'));
   }
@@ -1675,6 +1778,8 @@ function resetJournal() {
   observation.swaps=[];
   $('barterTotals').open=false;
   barterSummary(null);
+  $('dailyTotals').open=false;
+  dailySummary(null);
   observation.focus=[];
   observation.filter='all';
   $('sparks').replaceChildren();
@@ -1695,10 +1800,17 @@ function observe(lives) {
   if(o.tick===t-1){
     // Both residents report the same handover. Keep a single receipt, even
     // when only the grass carrier is in view. A plan is never a receipt.
-    const seen=new Set();
+    const seen=new Set(),paired=new Set();
     for(const [id,e] of next){
       const prev=o.previous.get(id);
       if(!prev || prev===e)continue;
+      const last=e.needs?.lastShared;
+      if(last && last.tick===t && last.tick!==prev.needs?.lastShared?.tick && !paired.has(id)){
+        const other=next.get(last.peer)?.needs?.lastShared;
+        const together=other?.tick===t && other.peer===id;
+        if(together)paired.add(last.peer);
+        events.push(sharedEvent(e,last,together?other:null,next));
+      }
       const deal=e.barter?.last;
       if(deal && deal.tick>=o.tick && deal.tick<=t && prev.barter?.last?.tick!==deal.tick && !seen.has(deal.peer)){
         seen.add(id);
@@ -1723,8 +1835,7 @@ function observe(lives) {
       o.focus.length=Math.min(50,o.focus.length);
     }
     if(!o.repaint)o.repaint=t+18;
-    if(!o.frozen && !$('feed').querySelector('button') &&
-       events.some(row=>o.filter==='all' || o.filter===row.kind || o.filter==='barter' && row.peer || o.filter==='one' && aboutPinned(row)))showLog();
+    if(!o.frozen && !$('feed').querySelector('button') && events.some(inFilter))showLog();
   }
 }
 function showProgress(node,work) {
@@ -1750,6 +1861,7 @@ function updateClocks() {
   const o=observation;
   if(o.repaint && snapshot.tick>=o.repaint && !o.frozen && !$('feed').matches(':hover,:focus-within'))showLog();
   const follow=subjects.get(pinned);
+  const peer=visitTarget(follow);
   $('track').hidden=!follow || follow.kind==='me';
   $('trail').hidden=true;
   if(follow) {
@@ -1757,9 +1869,10 @@ function updateClocks() {
       const label=$('track');
       text('track',actorName(follow)+' · '+activity(follow));
       place(label,follow.x,follow.y);
-      const shoot=subjects.get(follow.shootId);
-      if(shoot){
-        const line=$('trail'),dx=shoot.x-follow.x,dy=shoot.y-follow.y;
+      const goal=peer || subjects.get(follow.shootId);
+      if(goal){
+        const line=$('trail'),dx=goal.x-follow.x,dy=goal.y-follow.y;
+        line.classList.toggle('visiting',!!peer);
         place(line,follow.x,follow.y);
         line.style.width=Math.hypot(dx,dy)*scale+'px';
         line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
@@ -1768,14 +1881,16 @@ function updateClocks() {
     }
     const event=o.focus[0];
     const shoot=follow.shootId || o.focus.find(row=>row.shoot && row.id===pinned)?.shoot;
-    const link=$('followShoot');
-    link.hidden=!shoot || !subjects.has(shoot);
-    if(!link.hidden && link.dataset.shoot!==shoot){
-      link.dataset.shoot=shoot;
-      text('followShoot','跟踪草丛 '+shortId(shoot)+'　→');
+    const link=$('followTarget'),id=peer?.id || shoot;
+    link.hidden=!id || !subjects.has(id);
+    if(!link.hidden && link.dataset.id!==id){
+      link.dataset.id=id;
+      text('followTarget','跟踪'+(peer?peer.name:'草丛 '+shortId(id))+'　→');
     }
     text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
-    const status=follow.working || follow.barter?.pending?activity(follow):plants[follow.kind]?'预计下次代谢':'';
+    const visit=follow.needs?.visiting;
+    const status=visit?'去找 '+companionName(visit)+(peer?' · 相距 '+Math.ceil(Math.hypot(peer.x-follow.x,peer.y-follow.y)):' · 同伴在视野外'):
+      follow.working || follow.barter?.pending?activity(follow):plants[follow.kind]?'预计下次代谢':'';
     const gut=follow.digestAt>snapshot.tick?'消化一口还需 '+until(follow.digestAt):'';
     text('forecast',follow.exposure?.alive===false?deathLabel(follow)+'，后续行动停止':
       [status,clockValue(follow),gut].filter(Boolean).join(' · '));
@@ -1880,7 +1995,7 @@ function showStocks(values) {
 }
 function inspectLife() {
   const e = subjects.get(pinned), f = subjects.get(hovered);
-  const target = markers.get(e?.shootId);
+  const target = markers.get(visitTarget(e)?.id || e?.shootId);
   if (sought !== target) {
     sought?.classList.remove('sought');
     target?.classList.add('sought');
@@ -1896,6 +2011,10 @@ function inspectLife() {
   if (e) {
     text('habitat',surroundings(e));
     text('barterDetail',e.barter?barterDetail(e.barter):'');
+    showNeeds('subjectNeeds',e.needs);
+    text('outing',outing(e.needs));
+    const style=e.needs?.style;
+    text('styleSummary',style?'性格偏好　社交 '+style.social+' · 爱玩 '+style.playful+' · 爱洁 '+style.tidy:'');
     const a = e.affect, values=plants[e.kind]?stocks(e):null;
     const key = JSON.stringify([actorName(e),subjectInfo(e),lifeStory(e),a,values]);
     if (key !== detailKey) {
@@ -1912,7 +2031,7 @@ function inspectLife() {
   peek.hidden=!f || pinned===hovered;
   if (!peek.hidden) {
     const a=f.affect, values=plants[f.kind]?stocks(f):null;
-    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values]);
+    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values,f.needs]);
     if (hoverKey===key) return;
     hoverKey=key;
     if (values) {
@@ -1926,6 +2045,7 @@ function inspectLife() {
     peek.replaceChildren(make('strong',actorName(f)+' · '+moods[topKey(a,moods)]),
       make('div',subjectInfo(f)),make('div',surroundings(f)),make('div',line(moods)),
       make('div','偏好 '+drives[priority]+' '+a[priority]+' · '+(priority==='social'?'探索 '+a.curiosity:'社交 '+a.social)),
+      ...(f.needs?[make('div',needSummary(f.needs))]:[]),
       make('small','点击查看动态情绪与偏好'));
   }
 }
@@ -2008,6 +2128,7 @@ function activity(e) {
   if (e.exposure?.alive===false)return deathLabel(e);
   if (e.barter?.pending && !e.working)return barterStage(e.barter.pending);
   if (e.working)return '正在'+workNames[e.working.action];
+  if (e.needs?.visiting)return '找同伴';
   if (e.kind==='resident' && workNames[e.activity])return '闲暇';
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
@@ -2108,7 +2229,7 @@ function inspect(cell) {
   inspectGarden(site);
   // Moving actors publish new coordinates each step. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','age','energy','nutrients','eaten','ration','brood','produced']);
+  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','age','energy','nutrients','eaten','ration','brood','produced','needs','visiting']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];
@@ -2135,6 +2256,8 @@ function inspect(cell) {
 function renderActions() {
   text('here',coords(viewpoint));
   showExposure();
+  showNeeds('myNeeds',personal.needs);
+  text('myOuting',outing(personal.needs));
   farmTools(personal.garden);
   text('stamina',personal.stamina+' / 10');
   text('hunger',personal.hunger+' / 12');
@@ -2145,6 +2268,7 @@ function renderActions() {
     market?.raw && '加工每份赚 1 币',personal.craft.basket && '篮子耐久 '+personal.craft.basket].filter(Boolean).join(' · '):'');
   const work=personal.working;
   $('actions').hidden=!!work;
+  $('dailyActions').hidden=!!work || !personal.actions.some(name=>dailyActions[name]);
   $('fieldActions').hidden=!!work || !personal.actions.some(name=>farmActions[name]);
   $('myWork').hidden=!work;
   $('cancelWork').disabled=!!pending;
@@ -2159,11 +2283,12 @@ function renderActions() {
     '伸手可及的草 '+personal.grassNear+' 点，采集需要 4 点。'+tip);
   for (const b of actionButtons) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
-    if (farmActions[b.value] || ['sleep','furnish','weave','treat','buy','sell','steal','process'].includes(b.value)) b.hidden = !personal.actions.includes(b.value);
+    if (extraActions[b.value] || ['sleep','furnish','weave','treat','buy','sell','steal','process'].includes(b.value)) b.hidden = !personal.actions.includes(b.value);
   }
 }
 function render(redraw = true) {
   const state = snapshot.game.state;
+  dailySummary(state.daily);
   barterSummary(state.barter);
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
   $('populationBox').title='累计出生 '+(state.births||0)+' · 死亡 '+(state.deaths||0)+' · 当前患病 '+(state.ill||0);
@@ -2294,7 +2419,7 @@ for (const [name,label] of Object.entries(actions)) {
   b.value = name;
   b.hidden = !['take','store','eat','forage','feed','rest'].includes(name);
   b.title=({steal:'有目击者会被罚款并失去信任',weave:'消耗 2 点鲜草，接下来 8 次采集加快',treat:'消耗 1 点鲜草缓解病情',sell:'出售 1 点鲜草',buy:'购买 1 份口粮',process:'将摊位的鲜草加工为口粮并领薪'})[name]||label;
-  if(farmActions[name])b.title=farmActions[name][1];
+  if(extraActions[name])b.title=extraActions[name][1];
   b.disabled = true;
   b.onclick = () => {
     if (!personal || pending || !personal.actions.includes(name)) return;
@@ -2303,7 +2428,7 @@ for (const [name,label] of Object.entries(actions)) {
     send(pending);
     renderActions();
   };
-  $(farmActions[name]?'fieldActions':'actions').append(b);
+  $(dailyActions[name]?'dailyActions':farmActions[name]?'fieldActions':'actions').append(b);
 }
 const actionButtons=$('myActions').querySelectorAll('.actions button');
 $('stop').onclick = stop;

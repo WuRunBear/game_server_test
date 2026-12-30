@@ -165,6 +165,34 @@ impl Patch {
 }
 
 impl Gardens {
+    fn wash_source(&self, s: &EcologySave, access: Access) -> Option<(usize, usize)> {
+        let (j, i) = access.patch(self).ok()?;
+        let at = sample(s, travel::center(i));
+        (self.patches[j].cistern > 0
+            && !at.burning
+            && at.depth <= DEEP
+            && (s.cells[i][1] < 100 || s.cells[i][4] < 40))
+            .then_some((j, i))
+    }
+    pub(in crate::town) fn can_wash(&self, s: &EcologySave, access: Access) -> bool {
+        self.wash_source(s, access).is_some()
+    }
+    pub(in crate::town) fn wash(
+        &mut self,
+        s: &mut EcologySave,
+        access: Access,
+    ) -> Result<(), &'static str> {
+        let (j, i) = self.wash_source(s, access).ok_or("no_water")?;
+        self.patches[j].cistern -= 1;
+        // The rinse drains back into the catchment, with no second credit for rain.
+        if s.cells[i][1] < 100 {
+            s.cells[i][1] += 1;
+            s.fine.as_mut().unwrap().drain_wash(i, s.cells[i][1]);
+        } else {
+            s.cells[i][4] += 1;
+        }
+        Ok(())
+    }
     pub(in crate::town) fn picked(&mut self, action: Action, n: u8) {
         self.counts.picked += u64::from(n);
         if action == Clip {

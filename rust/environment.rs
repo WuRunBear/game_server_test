@@ -181,6 +181,14 @@ impl Ground {
         let amount = (soil.water[from].saturating_sub(soil.water[to]) / 2).min(32);
         (amount >= 8).then_some((from, to, amount))
     }
+    pub(crate) fn drain_wash(&mut self, i: usize, moisture: u8) {
+        exchange(
+            &mut self.soil[i].water,
+            usize::from(moisture) * COUNT,
+            100,
+            i,
+        );
+    }
     pub(crate) fn pour(&mut self, i: usize, p: Point, cols: usize, amount: u8) {
         let water = &mut self.soil[i].water[slot(p, cols)];
         *water += amount * COUNT as u8;
