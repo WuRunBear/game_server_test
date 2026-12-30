@@ -18,6 +18,14 @@ export const DELTA_COMPONENTS = {
 } as const;
 export const DEFAULT_DELTA_COMPONENTS = DELTA_COMPONENTS.default;
 
+export const OBSERVER = {
+  helloField: "observer",
+  cameraField: "camera",
+  defaultCameraSpace: "default",
+  cameraSpaceMax: 64,
+} as const;
+export const OBSERVER_DEFAULT_CAMERA_SPACE = OBSERVER.defaultCameraSpace;
+
 export const CLIENT_MESSAGES = ["hello","command","ping"] as const;
 export const SERVER_MESSAGES = ["welcome","reject","state","commandResult","pong","error"] as const;
 
@@ -62,6 +70,12 @@ export const TRANSFER_TICKET_MAX = LIMITS.transferTicketMax;
 // Client -> server messages
 // ---------------------------------------------------------------------------
 
+export interface ObserverCamera {
+  x: number;
+  y: number;
+  space?: string;
+}
+
 export interface HelloMessage {
   type: "hello";
   protocol: number;
@@ -70,6 +84,8 @@ export interface HelloMessage {
   transferTicket?: string;
   encoding?: WireEncoding;
   deltaComponents?: boolean;
+  observer?: boolean;
+  camera?: ObserverCamera;
 }
 
 export interface CommandMessage {
@@ -174,6 +190,10 @@ export interface BuildHelloOptions {
   transferTicket?: string;
   encoding?: WireEncoding;
   deltaComponents?: boolean;
+  /** Open a read-only observer session (no entity, no participantKey/transferTicket). */
+  observer?: boolean;
+  /** Optional AOI anchor for an observer session (requires observer: true). */
+  camera?: ObserverCamera;
 }
 
 export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
@@ -195,6 +215,16 @@ export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
   }
   if (typeof opts.deltaComponents === "boolean") {
     message.deltaComponents = opts.deltaComponents;
+  }
+  if (opts.observer === true) {
+    message.observer = true;
+  }
+  if (opts.camera !== undefined) {
+    message.camera = {
+      x: opts.camera.x,
+      y: opts.camera.y,
+      ...(opts.camera.space !== undefined ? { space: opts.camera.space } : {}),
+    };
   }
   return message;
 }

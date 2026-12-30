@@ -30,6 +30,7 @@ import type {
 } from "../game/definition.js";
 import {
   DEFAULT_MAX_MESSAGE_BYTES,
+  OBSERVER_DEFAULT_CAMERA_SPACE,
   PROTOCOL_VERSION,
   TRANSFER_TICKET_MAX_LENGTH,
   encodeServerMessage,
@@ -212,6 +213,12 @@ interface SentEntityDeltaState {
   componentVersions: Map<string, number>;
 }
 
+interface ObserverView {
+  readonly x: number;
+  readonly y: number;
+  readonly space: string;
+}
+
 class SessionState {
   readonly view: SessionInfo;
   queuedCommands = 0;
@@ -236,6 +243,8 @@ class SessionState {
     readonly connection: ClientConnection,
     readonly roles: readonly string[],
     readonly deltaComponents: boolean,
+    readonly observer: boolean = false,
+    readonly observerView: ObserverView | null = null,
   ) {
     const state = this;
     this.view = {
@@ -247,10 +256,16 @@ class SessionState {
       connectedAtTick: this.connectedAtTick,
     };
     // Non-enumerable so existing session-view snapshots/equality stay stable;
-    // games read roles through the optional SessionInfo.roles property.
+    // games read roles/observer through the optional SessionInfo properties.
     Object.defineProperty(this.view, "roles", {
       get() {
         return state.roles;
+      },
+      enumerable: false,
+    });
+    Object.defineProperty(this.view, "observer", {
+      get() {
+        return state.observer;
       },
       enumerable: false,
     });
@@ -876,8 +891,16 @@ export class WorldServer {
       onlineKeys.add(session.participantKey);
     }
 
+    const wantsObserver = message.observer === true;
+    const observerView: ObserverView | null = wantsObserver
+      ? {
+          x: message.camera?.x ?? 0,
+          y: message.camera?.y ?? 0,
+          space: message.camera?.space ?? OBSERVER_DEFAULT_CAMERA_SPACE,
+        }
+      : null;
     let requestedKey = message.participantKey;
-    let sessionRoles: readonly string[] = DEFAULT_AUTH_ROLES;
+    let sessionRoles: readonly string[] = wantsObserver ? ["observer"] : DEFAULT_AUTH_ROLES;
     if (this.authenticate !== undefined) {
       const authRequest = {
         connectionId: conn.id,
@@ -963,7 +986,8 @@ export class WorldServer {
         this.closeConnection(conn);
         return;
       }
-      sessionRoles = normalizedRoles;
+      // Observer sessions are read-only regardless of the account's roles.
+      sessionRoles = wantsObserver ? ["observer"] : normalizedRoles;
       this.recordAudit({
         actor: requestedKey ?? "anonymous",
         action: "auth.success",
@@ -1032,7 +1056,15 @@ export class WorldServer {
     }
 
     let participantKey: string;
-    if (requestedKey !== undefined) {
+    if (wantsObserver) {
+      do {
+        participantKey = `observer-${this.nextGuestSeq}`;
+        this.nextGuestSeq += 1;
+      } while (
+        onlineKeys.has(participantKey) ||
+        this.world.findByOwnerKey(participantKey) !== undefined
+      );
+    } else if (requestedKey !== undefined) {
       participantKey = requestedKey;
     } else {
       do {
@@ -1044,7 +1076,7 @@ export class WorldServer {
       );
     }
 
-    if (onlineKeys.has(participantKey)) {
+    if (!wantsObserver && onlineKeys.has(participantKey)) {
       this.recordAudit({
         actor: participantKey,
         action: "session.reject",
@@ -1059,7 +1091,7 @@ export class WorldServer {
 
     const sessionId = `s${this.nextSessionSeq}`;
     this.nextSessionSeq += 1;
-    const boundEntity = this.world.findByOwnerKey(participantKey);
+    const boundEntity = wantsObserver ? undefined : this.world.findByOwnerKey(participantKey);
     const session = new SessionState(
       sessionId,
       participantKey,
@@ -1068,6 +1100,8 @@ export class WorldServer {
       conn,
       sessionRoles,
       message.deltaComponents === true,
+      wantsObserver,
+      observerView,
     );
     connectionState.sessionId = sessionId;
     this.sessions.set(sessionId, session);
@@ -1143,6 +1177,7 @@ export class WorldServer {
         sessionId,
         entityId: session.entityId,
         roles: [...session.roles],
+        ...(session.observer ? { observer: true } : {}),
         ...(transferLookup !== undefined
           ? { transfer: true, transferDigest: transferLookup.fingerprint }
           : {}),
@@ -1911,6 +1946,9 @@ export class WorldServer {
     if (session === undefined) {
       throw new Error(`bindEntity: unknown session "${sessionId}"`);
     }
+    if (session.observer) {
+      throw new Error(`bindEntity: session "${sessionId}" is a read-only observer`);
+    }
     if (!this.world.hasEntity(entityId)) {
       throw new Error(`bindEntity: unknown entity ${entityId}`);
     }
@@ -2399,8 +2437,9 @@ export class WorldServer {
     globalIds: EntityId[],
   ): void {
     const radius = this.viewRadius;
-    const viewerTransform =
-      session.entityId !== null
+    const viewerTransform = session.observer
+      ? session.observerView ?? undefined
+      : session.entityId !== null
         ? versions.get(session.entityId)?.snapshot.transform
         : undefined;
 
@@ -2420,7 +2459,12 @@ export class WorldServer {
             );
     const candidateIds = session.candidateIds;
     candidateIds.length = 0;
-    fillCandidateIds(candidateIds, globalIds, spatialIds, session.entityId);
+    fillCandidateIds(
+      candidateIds,
+      globalIds,
+      spatialIds,
+      session.observer ? null : session.entityId,
+    );
     const participantKey = session.participantKey;
     const tick = this.world.tick;
 

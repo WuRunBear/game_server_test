@@ -214,6 +214,8 @@ export const demoGame = defineGame({
   },
 
   onJoin(ctx: GameContext, session: SessionInfo): void {
+    // Read-only observers never spawn a player avatar.
+    if (session.observer === true) return;
     // Resumed sessions already have their persisted entity bound.
     if (session.entityId !== null) return;
     const { world } = ctx;

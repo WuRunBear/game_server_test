@@ -26,15 +26,18 @@ their byte-identical `examples/godot/sdk/` copies, and
 
 - `protocol.ts`: constants (`PROTOCOL_VERSION`, `ENCODINGS`, `DEFAULT_ENCODING`,
   `BINARY_FORMAT_VERSION`, `BINARY_MAGIC`, `DELTA_COMPONENTS`,
-  `DEFAULT_DELTA_COMPONENTS` (wire default `false`), limits), wire types,
+  `DEFAULT_DELTA_COMPONENTS` (wire default `false`), `OBSERVER`,
+  `OBSERVER_DEFAULT_CAMERA_SPACE`, limits), wire types, `ObserverCamera`,
   `buildHello/buildCommand/buildPing`, `parseServerMessage(raw)` (JSON),
   `worldUrl(baseUrl, worldId)`. `buildHello` accepts optional `participantKey`,
-  `token`, `transferTicket`, `encoding: "json" | "binary"` and
-  `deltaComponents: boolean` (all v2 additive fields;
-  `TRANSFER_TICKET_MAX = 256`). `encoding`/`deltaComponents` are omitted from
-  the hello unless explicitly passed (boolean `deltaComponents` is preserved
-  when passed). `WireEntity` includes optional `removedComponents` and
-  `removedTransform`.
+  `token`, `transferTicket`, `encoding: "json" | "binary"`,
+  `deltaComponents: boolean`, `observer: boolean` and `camera: {x, y, space?}`
+  (all v2 additive fields; `TRANSFER_TICKET_MAX = 256`).
+  `encoding`/`deltaComponents` are omitted from the hello unless explicitly
+  passed (boolean `deltaComponents` is preserved when passed). `WorldClient`
+  options accept `observer` and `camera` for read-only observation (no entity
+  is created/bound; see `docs/protocol.md` §2.3). `WireEntity` includes optional
+  `removedComponents` and `removedTransform`.
 - `binary.ts`: generated verbatim from `src/protocol/binary.ts` (only the type
   import path is rewritten to `./protocol.js`). Exposes
   `encodeBinaryClientMessage`, `decodeBinaryClientMessage`,
@@ -127,7 +130,7 @@ is guarded by `tests/sdk-codegen.test.ts`.
 Static `PersistentWorld.WorldProtocol` constants
 (`ProtocolVersion`, `EncodingJson`, `EncodingBinary`, `DefaultEncoding`,
 `BinaryFormatVersion`, `BinaryMagic`, limits) and JSON builders
-(`BuildHello(participantKey, token, protocolVersion, transferTicket, encoding, deltaComponents)`,
+(`BuildHello(participantKey, token, protocolVersion, transferTicket, encoding, deltaComponents, observer, camera)`,
 `BuildCommand`, `BuildPing`, `WorldUrl`) using `System.Text.Json`; works in
 Godot C# or plain .NET. `encoding` and nullable `bool? deltaComponents` are
 optional and omitted unless passed; the C# SDK has no binary codec or entity

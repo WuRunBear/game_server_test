@@ -23,6 +23,13 @@ export interface SessionInfo {
    * absent or unreadable.
    */
   readonly roles?: readonly string[];
+  /**
+   * True for a read-only observer session opened with `hello.observer`.
+   * Observer sessions have no bound entity, never own or resume world state,
+   * and cannot run gameplay commands. Games should still emit their public
+   * map/content events to them but must not spawn a player or visitor entity.
+   */
+  readonly observer?: boolean;
 }
 
 /**

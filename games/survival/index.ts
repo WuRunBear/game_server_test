@@ -365,6 +365,7 @@ export function createSurvivalGame(): GameDefinition {
         buildMapPayload(resolveSpaceMap(space), space),
       );
       ctx.emitTo(session.sessionId, "content", buildContentPayload());
+      if (session.observer === true) return;
       if (session.entityId !== null) return;
       const eid = spawnPlayerEntity(ctx.world, session);
       ctx.bindEntity(session.sessionId, eid);

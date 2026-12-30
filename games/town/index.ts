@@ -376,6 +376,8 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           { wildlife: liveWildlife, domestic: liveDomestic },
         ),
       );
+      // Read-only observers receive map/content only and never spawn or bind a visitor.
+      if (session.observer === true) return;
       let eid = session.entityId;
       if (eid === null) {
         eid = spawnVisitor(

@@ -9,6 +9,8 @@ import {
   DEFAULT_HELLO_ENCODING,
   DEFAULT_MAX_MESSAGE_BYTES,
   HELLO_ENCODINGS,
+  OBSERVER_CAMERA_SPACE_MAX,
+  OBSERVER_DEFAULT_CAMERA_SPACE,
   PROTOCOL_VERSION,
   TRANSFER_TICKET_MAX_LENGTH,
   type ClientMessage,
@@ -34,6 +36,14 @@ export const PROTOCOL_MANIFEST = {
     default: false,
     removedComponentsField: "removedComponents",
     removedTransformField: "removedTransform",
+  },
+
+  // Additive v2 read-only observer sessions (opt-in via hello.observer).
+  observer: {
+    helloField: "observer",
+    cameraField: "camera",
+    defaultCameraSpace: OBSERVER_DEFAULT_CAMERA_SPACE,
+    cameraSpaceMax: OBSERVER_CAMERA_SPACE_MAX,
   },
 
   clientMessages: ["hello", "command", "ping"],

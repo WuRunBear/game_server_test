@@ -5225,6 +5225,21 @@ strip shows live counts for all 11 species.
 > & security" and "Client contract" above; deep-dive:
 > [docs/town-hazards.md](town-hazards.md) §10.
 
+- **Read-only observer mode & smooth motion**: connection panel adds a
+  `只读观察` button that sends `hello {observer: true, camera: {x: 64, y: 64}}`
+  (protocol v2 additive field, `docs/protocol.md` §2.3). The observer receives
+  the same `map`/`content` events and public AOI state (town view radius 192
+  covers the whole map) but creates no visitor, occupies no visitor count,
+  cannot move/chat/interact (server rejects commands with `forbidden`; visitor
+  panel, interior bar and chat are hidden/disabled) and leaves the world
+  snapshot unchanged. The HUD shows `观察者（只读）`, connection meta shows
+  `只读观察者 observer-N`, and disconnect never sends `move`. Displayed actor
+  positions (residents, animals, visitors, selection rings, relationship
+  lines, hit testing) use display-only interpolation from the previous shown
+  point to the latest authoritative transform over one tick (capped 30–350 ms;
+  jumps > 12 tiles snap; `prefers-reduced-motion` disables easing). Server
+  transforms remain authoritative and hit-testing still selects by rendered
+  marker position; no visual coordinate is ever sent back as a game rule.
 - **Map & controls**: 128×128 rich map with all 17 tile codes (procedural detail
   glyphs, boardwalks beside water/wetland), 17 named region overlays/labels, 33
   buildings with doors, 18 POIs and 51 places; drag pan, wheel zoom, fit/detail

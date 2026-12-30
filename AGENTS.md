@@ -6,7 +6,7 @@ Persistent, headless, multi-participant world server. Clients (Godot, web, bots)
 
 **An independent, continuously running, saveable/restorable virtual world that multiple participants can join at the same time.**
 
-Design baseline: `docs/design.md`. Wire protocol: `docs/protocol.md`.
+Design baseline: `docs/design.md`. Product principles and handoff checklist: `docs/principles.md`. Wire protocol: `docs/protocol.md`.
 
 ## Non-negotiables
 

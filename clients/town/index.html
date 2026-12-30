@@ -1711,6 +1711,7 @@
         <h2 class="panel-title" id="conn-title">连接 <span class="panel-sub">协议 v2 · town</span></h2>
         <div class="row conn-actions">
           <button id="btn-connect" class="btn btn-primary" type="button">连接</button>
+          <button id="btn-observe" class="btn btn-ghost" type="button" title="只读观察：不创建访客、不占在线访客、不能发送操作">只读观察</button>
           <div class="conn-status" role="status" aria-live="polite"><span id="status-dot" class="dot dot-off" aria-hidden="true"></span><span id="status-text">未连接</span></div>
         </div>
         <div class="conn-meta" id="conn-meta">未加入世界</div>
@@ -2963,7 +2964,7 @@
 
   var el = {
     urlInput: $("ws-url"), keyInput: $("participant-key"), resetKeyBtn: $("btn-reset-key"),
-    tokenInput: $("auth-token"), connectBtn: $("btn-connect"), statusDot: $("status-dot"),
+    tokenInput: $("auth-token"), connectBtn: $("btn-connect"), observeBtn: $("btn-observe"), statusDot: $("status-dot"),
     statusText: $("status-text"), connMeta: $("conn-meta"), connSettings: $("conn-settings"),
     hudStatus: $("hud-status"), connDot: $("conn-dot"),
     hudTime: $("hud-time"), hudDay: $("hud-day"), hudWeekday: $("hud-weekday"), hudPhase: $("hud-phase"),
@@ -4417,6 +4418,8 @@
     sessionId: null,
     ownEntityId: null,
     participantKey: null,
+    observer: false,
+    motion: new Map(),
     tick: null,
     tickRate: 20,
     rtt: null,
@@ -4708,6 +4711,7 @@
     var hasSocket = !!state.ws;
     setText(el.connectBtn, hasSocket ? "断开" : "连接");
     setClass(el.connectBtn, "btn " + (hasSocket ? "btn-danger" : "btn-primary"));
+    if (el.observeBtn) el.observeBtn.disabled = hasSocket;
   }
 
   function lockInputs(locked) {
@@ -4715,6 +4719,7 @@
     el.keyInput.disabled = locked;
     el.tokenInput.disabled = locked;
     el.resetKeyBtn.disabled = locked;
+    if (el.observeBtn) el.observeBtn.disabled = locked;
   }
 
   function setConnSettingsOpen(open) {
@@ -4752,7 +4757,7 @@
     setHidden(el.mapEmpty, false);
     var text;
     if (!state.ws && !state.joined) {
-      text = "连接并加入 town 世界后显示小镇地图";
+      text = "连接并加入 town 世界后显示小镇地图（访客或只读观察）";
     } else if (!state.joined) {
       text = "正在加入世界…";
     } else {
@@ -4787,6 +4792,10 @@
   }
 
   function sendCommand(name, payload, silentFailure) {
+    if (state.observer) {
+      if (!silentFailure) addLog("info", "只读观察模式不能发送操作", { tag: "观察" });
+      return false;
+    }
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       if (!silentFailure) addLog("warn", "未连接服务器，无法发送操作", { tag: "警告" });
       return false;
@@ -4824,26 +4833,29 @@
     }
   }
 
-  function connect() {
+  function connect(observerMode) {
     if (state.ws) return;
+    var observing = observerMode === true;
     var url = el.urlInput.value.trim();
     if (!/^wss?:\/\/[^\s]+$/i.test(url)) {
       setStatus("error", "地址无效");
       addLog("warn", "服务器地址无效：需以 ws:// 或 wss:// 开头", { tag: "警告" });
       return;
     }
-    var key = el.keyInput.value.trim();
-    if (key.length > 128) {
-      setStatus("error", "身份标识过长");
-      addLog("warn", "参与者标识过长（最多 128 个字符）", { tag: "警告" });
-      return;
+    var key = observing ? "" : el.keyInput.value.trim();
+    if (!observing) {
+      if (key.length > 128) {
+        setStatus("error", "身份标识过长");
+        addLog("warn", "参与者标识过长（最多 128 个字符）", { tag: "警告" });
+        return;
+      }
+      if (/[\u0000-\u001f]/.test(key)) {
+        setStatus("error", "身份标识无效");
+        addLog("warn", "参与者标识不能包含控制字符", { tag: "警告" });
+        return;
+      }
+      if (key) storeKey(key);
     }
-    if (/[\u0000-\u001f]/.test(key)) {
-      setStatus("error", "身份标识无效");
-      addLog("warn", "参与者标识不能包含控制字符", { tag: "警告" });
-      return;
-    }
-    if (key) storeKey(key);
     var token = el.tokenInput.value.trim();
     if (token.length > 512) {
       setStatus("error", "令牌过长");
@@ -4865,18 +4877,24 @@
       return;
     }
     state.ws = socket;
+    state.observer = observing;
     state.rejected = false;
     state.hadError = false;
     clearPendingRequests();
     lockInputs(true);
     setStatus("connecting", "连接中…");
-    addLog("info", "正在连接 " + cleanText(url, 140) + " …", { tag: "连接" });
+    addLog("info", (observing ? "正在以只读观察者连接 " : "正在连接 ") + cleanText(url, 140) + " …", { tag: "连接" });
 
     socket.onopen = function () {
       if (state.ws !== socket) return;
       setStatus("joining", "已连接，正在加入…");
       var hello = { type: "hello", protocol: PROTOCOL_VERSION, deltaComponents: true };
-      if (key) hello.participantKey = key;
+      if (observing) {
+        hello.observer = true;
+        hello.camera = { x: 64, y: 64 };
+      } else if (key) {
+        hello.participantKey = key;
+      }
       if (token) hello.token = token;
       sendRaw(hello);
       startPing();
@@ -4899,7 +4917,7 @@
   function disconnect() {
     var socket = state.ws;
     if (!socket) return;
-    if (state.joined) sendRaw({ type: "command", name: "move", payload: { dx: 0, dy: 0 } });
+    if (state.joined && !state.observer) sendRaw({ type: "command", name: "move", payload: { dx: 0, dy: 0 } });
     state.ws = null;
     stopPing();
     try { socket.close(1000, "client disconnect"); } catch (_) { /* ignore */ }
@@ -4912,6 +4930,7 @@
 
   function clearWorldData() {
     state.entities.clear();
+    state.motion.clear();
     state.derived = null;
     state.indexDirty = true;
     state.map = null;
@@ -4999,6 +5018,8 @@
     state.sessionId = null;
     state.ownEntityId = null;
     state.participantKey = null;
+    state.observer = false;
+    state.motion.clear();
     state.tick = null;
     state.rtt = null;
     state.tickRate = 20;
@@ -5062,15 +5083,28 @@
     state.mapWarned = false;
     if (typeof msg.participantKey === "string" && msg.participantKey.length > 0) {
       state.participantKey = msg.participantKey;
-      el.keyInput.value = msg.participantKey;
-      storeKey(msg.participantKey);
+      if (!state.observer) {
+        el.keyInput.value = msg.participantKey;
+        storeKey(msg.participantKey);
+      }
     }
     clearWorldData();
-    setStatus("joined", "已加入世界");
+    setStatus("joined", state.observer ? "只读观察中" : "已加入世界");
     setConnSettingsOpen(false);
-    addLog("info", "已加入世界：身份 " + cleanText(state.participantKey || "—", 48) +
-      "，访客实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
-      "，会话 " + shortId(state.sessionId), { tag: "连接" });
+    var keyHintEl = $("key-hint");
+    if (keyHintEl) {
+      keyHintEl.textContent = state.observer
+        ? "只读观察 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · Esc 取消选择"
+        : "WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · 靠近门口可进入 · Esc 取消";
+    }
+    if (state.observer) {
+      addLog("info", "已以只读观察者加入世界：身份 " + cleanText(state.participantKey || "—", 48) +
+        "，不创建访客 · 会话 " + shortId(state.sessionId), { tag: "观察" });
+    } else {
+      addLog("info", "已加入世界：身份 " + cleanText(state.participantKey || "—", 48) +
+        "，访客实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
+        "，会话 " + shortId(state.sessionId), { tag: "连接" });
+    }
     sendRaw({ type: "ping", t: Date.now() });
     updateMapEmpty();
     updateHud();
@@ -5117,17 +5151,82 @@
     }
   }
 
+  // =====================================================================
+  // Display-only actor interpolation
+  // ---------------------------------------------------------------------
+  // Movement is still authoritative (server transforms are never modified).
+  // Each changed transform starts a short render interpolation from the
+  // currently displayed point to the new authoritative point, capped at one
+  // tick. A jump larger than MOTION_MAX_SNAP tiles snaps immediately (e.g.
+  // map teleports or a lag spike), and reduced motion disables easing.
+  // =====================================================================
+  var MOTION_MAX_SNAP = 12;
+  function motionClock() {
+    return (window.performance && typeof window.performance.now === "function")
+      ? window.performance.now()
+      : Date.now();
+  }
+
+  function renderedPoint(eid, tr, now) {
+    if (!tr || state.reducedMotion) return tr;
+    var m = state.motion.get(eid);
+    if (!m) return tr;
+    var t = m.dur > 0 ? (now - m.start) / m.dur : 1;
+    if (t >= 1) return tr;
+    if (t < 0) t = 0;
+    return { x: m.fx + (m.tx - m.fx) * t, y: m.fy + (m.ty - m.fy) * t };
+  }
+
+  function beginMotion(eid, before, after) {
+    if (!after || !Number.isFinite(after.x) || !Number.isFinite(after.y) ||
+        !before || !Number.isFinite(before.x) || !Number.isFinite(before.y)) {
+      state.motion.delete(eid);
+      return;
+    }
+    if (before.x === after.x && before.y === after.y) return;
+    if (state.reducedMotion) {
+      state.motion.delete(eid);
+      return;
+    }
+    var now = motionClock();
+    var current = renderedPoint(eid, before, now);
+    var dist = Math.hypot(after.x - current.x, after.y - current.y);
+    if (!Number.isFinite(dist) || dist > MOTION_MAX_SNAP) {
+      state.motion.delete(eid);
+      return;
+    }
+    var tickMs = state.tickRate > 0 && Number.isFinite(state.tickRate) ? 1000 / state.tickRate : 50;
+    var dur = Math.min(350, Math.max(30, tickMs));
+    state.motion.set(eid, {
+      fx: current.x,
+      fy: current.y,
+      tx: after.x,
+      ty: after.y,
+      start: now,
+      dur: dur
+    });
+  }
+
+  function renderedTransform(item, now) {
+    if (!item || !item.transform) return null;
+    return renderedPoint(item.eid, item.transform, now);
+  }
+
   function onState(msg) {
     if (typeof msg.tick === "number" && Number.isFinite(msg.tick)) state.tick = msg.tick;
     if (msg.full === true) {
       state.entities.clear();
+      state.motion.clear();
       state.derived = null;
       state.indexDirty = true;
     }
     if (Array.isArray(msg.remove)) {
       for (var i = 0; i < msg.remove.length; i += 1) {
         var removeId = Number(msg.remove[i]);
-        if (Number.isFinite(removeId)) state.entities.delete(removeId);
+        if (Number.isFinite(removeId)) {
+          state.entities.delete(removeId);
+          state.motion.delete(removeId);
+        }
       }
       state.indexDirty = true;
     }
@@ -5142,9 +5241,11 @@
         var existing = state.entities.get(id);
         if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
           var fresh = ent.id === id ? ent : Object.assign({}, ent, { id: id });
+          state.motion.delete(id);
           state.entities.set(id, fresh);
           continue;
         }
+        var prevTransform = existing.transform || null;
         var comps = {};
         if (existing.components && typeof existing.components === "object" && !Array.isArray(existing.components)) {
           var oldCompKeys = Object.keys(existing.components);
@@ -5163,8 +5264,13 @@
         merged.id = id;
         merged.kind = typeof ent.kind === "string" ? ent.kind : (typeof existing.kind === "string" ? existing.kind : "");
         merged.components = comps;
-        if (ent.removedTransform === true) delete merged.transform;
-        else if (ent.transform !== undefined) merged.transform = ent.transform;
+        if (ent.removedTransform === true) {
+          delete merged.transform;
+          state.motion.delete(id);
+        } else if (ent.transform !== undefined) {
+          merged.transform = ent.transform;
+          beginMotion(id, prevTransform, ent.transform);
+        }
         state.entities.set(id, merged);
       }
       state.indexDirty = true;
@@ -7435,7 +7541,10 @@
     }
 
     var ownVis = state.ownEntityId !== null ? d.byEid.get(state.ownEntityId) : null;
-    if (state.joined) {
+    if (state.joined && state.observer) {
+      setText(el.hudVisitor, "观察者（只读）");
+      setTitle(el.hudVisitor.parentNode, "只读观察者会话：不创建访客实体、不占在线访客、不能发送操作");
+    } else if (state.joined) {
       if (ownVis && ownVis.type === "visitor") {
         var vname = (ownVis.info && ownVis.info.name) || state.participantKey || "访客";
         var vt = ownVis.transform;
@@ -7487,8 +7596,8 @@
 
     // Connection meta
     if (state.joined) {
-      setText(el.connMeta, "身份 " + cleanText(state.participantKey || "—", 48) +
-        " · 实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
+      setText(el.connMeta, (state.observer ? "只读观察者 " : "身份 ") + cleanText(state.participantKey || "—", 48) +
+        (state.observer ? "" : " · 实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId)) +
         " · 会话 " + shortId(state.sessionId) +
         (state.tick === null ? "" : " · tick " + state.tick));
     } else if (state.ws) {
@@ -7502,9 +7611,12 @@
   }
 
   function updateChatEnabled() {
-    var disabled = !state.joined;
+    var disabled = !state.joined || state.observer;
     if (el.chatInput.disabled !== disabled) el.chatInput.disabled = disabled;
     if (el.sendChatBtn.disabled !== disabled) el.sendChatBtn.disabled = disabled;
+    if (el.chatInput && el.chatInput.placeholder !== (state.observer ? "只读观察模式不能聊天" : "输入聊天内容，回车发送（say）…")) {
+      el.chatInput.placeholder = state.observer ? "只读观察模式不能聊天" : "输入聊天内容，回车发送（say）…";
+    }
   }
 
   // =====================================================================
@@ -7926,6 +8038,12 @@
   }
 
   function updateInteriorUi(d) {
+    if (state.observer) {
+      if (el.interiorBar) setHidden(el.interiorBar, true);
+      if (el.nearbyPrompt) setHidden(el.nearbyPrompt, true);
+      if (state.insideView && state.insideView.buildingId) hideInteriorView(false);
+      return;
+    }
     populateBuildingSelect();
     syncInteriorView(d);
     updateNearbyPrompt(d);
@@ -9170,7 +9288,7 @@
     d = d || ensureDerived();
     var meta = interactionMeta();
     var supported = interactionSupported(d);
-    var show = !!(supported && state.joined);
+    var show = !!(supported && state.joined && !state.observer);
     setHidden(el.visitorPanel, !show);
     setHidden(el.hudInteractionChip, !show);
     if (!show) {
@@ -14291,7 +14409,7 @@
 
   function drawEntityRing(ctx, item, mode, now) {
     var v = state.view;
-    var tr = item.transform;
+    var tr = renderedTransform(item, now);
     if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
     if (item.type === "resident" && !state.filters.residents) return;
     if (item.type === "animal" && (item.info.wild ? !state.filters.wild : !state.filters.domestic)) return;
@@ -14333,7 +14451,8 @@
     if (!state.selected || state.selected.kind !== "resident") return;
     var sel = d.byRid.get(state.selected.rid);
     if (!sel || !sel.transform || !sel.relationships || !Array.isArray(sel.relationships.edges)) return;
-    var tr0 = sel.transform;
+    var overlayNow = motionClock();
+    var tr0 = renderedTransform(sel, overlayNow);
     if (!Number.isFinite(tr0.x) || !Number.isFinite(tr0.y)) return;
     var v = state.view, scale = v.scale;
     var x0 = v.left + tr0.x * scale;
@@ -14345,7 +14464,7 @@
       if (!edge || edge.id === undefined || edge.id === null) continue;
       var other = d.byRid.get(String(edge.id));
       if (!other || !other.transform) continue;
-      var tr1 = other.transform;
+      var tr1 = renderedTransform(other, overlayNow);
       if (!Number.isFinite(tr1.x) || !Number.isFinite(tr1.y)) continue;
       var kind = classifyRelationship(edge);
       if (kind === "stranger") continue;
@@ -14766,7 +14885,7 @@
       for (i = 0; i < d.animals.length; i += 1) {
         item = d.animals[i];
         if (item.info.wild ? !state.filters.wild : !state.filters.domestic) continue;
-        tr = item.transform;
+        tr = renderedTransform(item, now);
         if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) continue;
         sx = v.left + tr.x * scale;
         sy = v.top + tr.y * scale;
@@ -14778,7 +14897,7 @@
     if (state.filters.residents) {
       for (i = 0; i < d.residents.length; i += 1) {
         item = d.residents[i];
-        tr = item.transform;
+        tr = renderedTransform(item, now);
         if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) continue;
         sx = v.left + tr.x * scale;
         sy = v.top + tr.y * scale;
@@ -14788,7 +14907,7 @@
     }
     for (i = 0; i < d.visitors.length; i += 1) {
       item = d.visitors[i];
-      tr = item.transform;
+      tr = renderedTransform(item, now);
       if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) continue;
       sx = v.left + tr.x * scale;
       sy = v.top + tr.y * scale;
@@ -14978,8 +15097,9 @@
     var top = (0 - state.cam.cy) * scale + H / 2;
     var baseR = baseMarkerRadius(scale);
     var best = null, bestScore = Infinity;
+    var hitNow = motionClock();
     function test(item, type, radius, bias) {
-      var tr = item.transform;
+      var tr = renderedTransform(item, hitNow);
       if (!tr || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
       var ex = left + tr.x * scale;
       var ey = top + tr.y * scale;
@@ -15406,6 +15526,7 @@
   }
 
   function syncMovement() {
+    if (state.observer) return;
     if (interiorMoveLocked()) {
       if (state.lastIntent.dx !== 0 || state.lastIntent.dy !== 0) {
         if (state.joined && sendCommand("move", { dx: 0, dy: 0 }, true)) state.lastIntent = { dx: 0, dy: 0 };
@@ -15436,6 +15557,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var code = e.code;
     if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
+      if (state.observer) return;
       e.preventDefault();
       if (interiorMoveLocked()) return;
       if (!state.pressed.has(code)) {
@@ -15570,8 +15692,13 @@
     }
     el.connectBtn.addEventListener("click", function () {
       if (state.ws) disconnect();
-      else connect();
+      else connect(false);
     });
+    if (el.observeBtn) {
+      el.observeBtn.addEventListener("click", function () {
+        if (!state.ws) connect(true);
+      });
+    }
     el.resetKeyBtn.addEventListener("click", function () {
       var k = generateKey();
       el.keyInput.value = k;
@@ -15584,7 +15711,7 @@
     function connectOnEnter(e) {
       if (e.key === "Enter" && !state.ws) {
         e.preventDefault();
-        connect();
+        connect(false);
       }
     }
     el.urlInput.addEventListener("keydown", connectOnEnter);
@@ -15842,7 +15969,7 @@
     wireEvents();
     resizeCanvas();
 
-    addLog("info", "欢迎使用小镇观察台。填写服务器地址后点击“连接”加入 town 世界（WASD / 方向键移动访客）。", { tag: "系统", time: "--:--" });
+    addLog("info", "欢迎使用小镇观察台。填写服务器地址后点击“连接”以访客身份加入 town 世界（WASD / 方向键移动访客），或点击“只读观察”不创建访客直接观察。", { tag: "系统", time: "--:--" });
     updateHud(true);
     updateDetail(true);
     updateRoster(true);

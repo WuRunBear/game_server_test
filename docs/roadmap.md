@@ -153,6 +153,14 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `transferTicket`, binary/encoding constants); Godot 4.8 headless import + live WebSocket
       smoke (`welcome` protocol 2, 122 entities, `move ok=true`); no feature investment.
 
+- [x] **4.5 Live read-only observer & display interpolation** — additive v2 `hello.observer`
+      + optional `hello.camera` creates a no-entity, read-only session (`roles: ["observer"]`,
+      commands forbidden, snapshot byte-identical, `SessionInfo.observer` lets games skip
+      spawning); town dashboard `只读观察` button (visitor panel/interior/chat/movement hidden
+      or disabled) plus display-only one-tick actor interpolation and updated protocol/SDK/
+      principles docs. Kernel + town tests in `tests/observer-mode.test.ts`; headless Chrome
+      smoke verified observer → disconnect → player flow with 0 JS errors.
+
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
@@ -163,7 +171,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green.
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 929 with 4.5 observer-mode tests).
 
 ## Phase 6 — Survival Island depth
 

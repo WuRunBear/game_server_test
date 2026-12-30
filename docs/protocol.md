@@ -36,8 +36,9 @@ Any **breaking** change to message shapes, field names/types, or semantics
 requires bumping `PROTOCOL_VERSION` to a new value and publishing a new protocol
 version. Version 2 uses optional additive fields documented below (notably
 `hello.transferTicket`, the `transfer` event, the opt-in
-`hello.encoding: "binary"` frame codec, and negotiated per-component delta
-replication via `hello.deltaComponents`); existing v2 JSON clients that omit
+`hello.encoding: "binary"` frame codec, negotiated per-component delta
+replication via `hello.deltaComponents`, and read-only observer sessions via
+`hello.observer` + optional `hello.camera`); existing v2 JSON clients that omit
 them continue to work, and clients must ignore unknown Server → Client fields.
 `PROTOCOL_VERSION` stays `2` for these opt-in features because they are
 negotiated per connection and all JSON frames keep their v2 contract. A binary
@@ -163,7 +164,8 @@ Handshake rules:
    server-side (for example `observer` may join and receive state/events but
    gameplay commands are rejected with `forbidden`). `hello` has no client role
    field. When no hook is configured, `hello.token` is ignored and the session
-   is a `player`.
+   is a `player`. With `hello.observer: true`, roles are always forced to
+   `["observer"]` after authentication succeeds (section 2.3).
 5. If `hello.transferTicket` is present (optional cross-world transfer
    credential, 1–256 chars, no control characters):
    - The server looks up the ticket hash in the destination world's outstanding
@@ -267,6 +269,46 @@ connections:
 The generated TypeScript `WorldClient` option `encoding: "binary"` performs
 this handshake automatically (the hello is still sent as JSON text).
 
+### 2.3 Read-only observer sessions
+
+`hello.observer: true` opens a **read-only spectator session** for a client
+that wants to watch the world without becoming a participant:
+
+- `hello.participantKey` and `hello.transferTicket` must be omitted (schema
+  rejection `invalid_message`). `hello.token` is still checked when the server
+  has an authentication hook; the session's roles are forced to `["observer"]`.
+- The server generates a fresh `observer-<N>` key in `welcome.participantKey`
+  and always returns `welcome.entityId: null`. No entity is created, bound,
+  resumed or owned; a game's join hook reads `SessionInfo.observer === true` and
+  should only emit its public map/content events.
+- Optional `hello.camera` (`{ x, y, space? }`, default `{ x: 0, y: 0, space:
+  "default" }`) centers the session's area-of-interest query. The same view
+  radius as a player session applies, and owner-only components remain hidden.
+  Spatial entity presence/transform is public as for any viewer.
+- Gameplay commands from an observer session are rejected with `forbidden`
+  (or `commandResult { ok: false, error: "forbidden" }` when `requestId` is
+  present). The world still emits its public events (for example `map`,
+  `content`, `chat`) to observers.
+- Observers never appear as visitors/players, never receive owner components
+  or private records, and leave no world state behind: a world stepped with an
+  observer connected serializes identically to a world without one.
+- An observer connection cannot later switch to a player role: reconnect to
+  join as a player. `hello.camera` is rejected unless `observer: true`.
+
+```json
+{
+  "type": "hello",
+  "protocol": 2,
+  "observer": true,
+  "camera": { "x": 64, "y": 64 },
+  "deltaComponents": true
+}
+```
+
+The generated SDK `buildHello` / `BuildHello` / `build_hello` builders accept
+optional `observer` and `camera` arguments, and the TypeScript `WorldClient`
+accepts `observer: true` plus `camera` in its options.
+
 ---
 
 ## 3. Message reference
@@ -289,6 +331,8 @@ Request to join the world. Must be sent once per connection before any
 | `transferTicket` | string  | no       | Optional one-time cross-world transfer ticket, 1–256 chars, no control chars `U+0000`–`U+001F`, received in a `transfer` event from the source world. Single-use and TTL-bounded in destination ticks. Never logged. |
 | `encoding`       | string  | no       | Optional wire encoding request: `"json"` (default) or `"binary"`. `"binary"` switches the connection to binary WebSocket frames after this JSON hello (section 1.1/2.2). Any other value is `invalid_message`. |
 | `deltaComponents`| boolean | no       | Optional per-component delta replication negotiation (additive v2; default `false`). When `true`, later upserts for already-known entities are partial component/transform patches (`removedComponents`/`removedTransform` signal deletions) and the client must merge them into its entity cache. `full: true` first states and newly visible entities remain complete. Legacy/omitted clients keep receiving complete entities on every upsert. Must be a boolean if present. |
+| `observer`       | boolean | no       | Optional read-only observer session (additive v2, default `false`). Opens a spectator session with no bound entity and role `observer`; mutually exclusive with `participantKey` and `transferTicket`. Commands are forbidden; `welcome.participantKey` is a generated `observer-*` key and `welcome.entityId` is `null` (section 2.3). |
+| `camera`         | object  | no       | Optional AOI anchor for an observer session (requires `observer: true`): `{ "x": number, "y": number, "space"?: string }` with finite `x`/`y` and optional 1–64 char `space` without control characters. Defaults to `{ x: 0, y: 0, space: "default" }`. Must be omitted for non-observer sessions. |
 
 With a participant key:
 
@@ -352,6 +396,17 @@ the destination requires auth, include `token` as usual):
   "protocol": 2,
   "participantKey": "alice",
   "transferTicket": "8Kd...one-time-random-ticket..."
+}
+```
+
+Read-only observer session anchored at a camera position:
+
+```json
+{
+  "type": "hello",
+  "protocol": 2,
+  "observer": true,
+  "camera": { "x": 64, "y": 64 }
 }
 ```
 
@@ -461,8 +516,8 @@ Sent once when a `hello` is accepted, before any `state` for that session.
 | `type`           | string         | yes      | `"welcome"`. |
 | `protocol`       | integer        | yes      | Server protocol version, always `2` in this version. Clients should verify it equals `2`. |
 | `sessionId`      | string         | yes      | Opaque identifier for this connection's session. Changes on every new connection; do not use it to resume. |
-| `participantKey` | string         | yes      | The participant key for the session: either the key sent in `hello` or the server-generated guest key. |
-| `entityId`       | integer / null | yes      | Entity bound to this session, or `null` if none is bound (yet). May be auto-bound from an existing entity owned by `participantKey`, or assigned by the game's join hook. |
+| `participantKey` | string         | yes      | The participant key for the session: either the key sent in `hello`, the server-generated guest key, or a generated `observer-*` key for observer sessions. |
+| `entityId`       | integer / null | yes      | Entity bound to this session, or `null` if none is bound (yet). May be auto-bound from an existing entity owned by `participantKey`, or assigned by the game's join hook. Always `null` for observer sessions. |
 | `tick`           | integer        | yes      | World tick at the time of joining. |
 | `tickRate`       | number         | yes      | Simulation ticks per second (default `20`). One tick step is `dtMs = 1000 / tickRate` milliseconds. |
 

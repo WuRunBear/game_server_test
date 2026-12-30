@@ -5,6 +5,10 @@
  * Client -> server: hello, command, ping
  * Server -> client: welcome, reject, state, pong, error, commandResult
  *
+ * Additive v2 hello.observer: read-only observer sessions (no owned entity,
+ * participantKey or transferTicket; gameplay commands are forbidden). An
+ * optional hello.camera anchors the observer's area-of-interest view.
+ *
  * The protocol is deliberately transport-agnostic and client-agnostic: any
  * engine (Godot, browser, bot) can implement it from docs/protocol.md.
  */
@@ -19,6 +23,14 @@ export const TRANSFER_TICKET_MAX_LENGTH = 256;
 export const HELLO_ENCODINGS = ["json", "binary"] as const;
 export type HelloEncoding = (typeof HELLO_ENCODINGS)[number];
 export const DEFAULT_HELLO_ENCODING: HelloEncoding = "json";
+/** Optional AOI anchor for read-only observer sessions (hello.camera). */
+export interface ObserverCamera {
+  x: number;
+  y: number;
+  space?: string;
+}
+export const OBSERVER_DEFAULT_CAMERA_SPACE = "default";
+export const OBSERVER_CAMERA_SPACE_MAX = 64;
 
 // ---------------------------------------------------------------------------
 // Client -> server
@@ -63,6 +75,25 @@ export interface HelloMessage {
    * complete.
    */
   deltaComponents?: boolean;
+  /**
+   * Optional read-only observer session (additive in protocol v2). When true
+   * the server opens a spectator session: no entity is created or bound, the
+   * session is never treated as a participant identity for ownership or
+   * resume, `participantKey` and `transferTicket` are rejected, and gameplay
+   * commands are forbidden with `forbidden`. Welcome returns a server-generated
+   * `observer-*` key and `entityId: null`; state sync streams the public view
+   * around the observer camera (see `camera`). Observer sessions do not own
+   * entities and leave the world snapshot byte-identical to a world with no
+   * observer connected.
+   */
+  observer?: boolean;
+  /**
+   * Optional observer camera anchor (additive in protocol v2, requires
+   * `observer: true`). Defaults to `{x: 0, y: 0, space: "default"}`. The AOI
+   * query is centered here (same visibility radius as a player session);
+   * owner-only components are never visible to observers.
+   */
+  camera?: ObserverCamera;
 }
 
 export interface CommandMessage {
@@ -104,6 +135,19 @@ const transferTicketSchema = z
   .max(TRANSFER_TICKET_MAX_LENGTH)
   .regex(/^[^\u0000-\u001f]+$/, "transferTicket must not contain control characters");
 
+const ObserverCameraSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    space: z
+      .string()
+      .min(1)
+      .max(OBSERVER_CAMERA_SPACE_MAX)
+      .regex(/^[^\u0000-\u001f]+$/, "camera.space must not contain control characters")
+      .optional(),
+  })
+  .strict();
+
 const HelloSchema = z
   .object({
     type: z.literal("hello"),
@@ -113,8 +157,34 @@ const HelloSchema = z
     transferTicket: transferTicketSchema.optional(),
     encoding: z.enum(HELLO_ENCODINGS).optional(),
     deltaComponents: z.boolean().optional(),
+    observer: z.boolean().optional(),
+    camera: ObserverCameraSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.observer === true) {
+      if (value.participantKey !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["participantKey"],
+          message: "observer sessions must not set participantKey",
+        });
+      }
+      if (value.transferTicket !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["transferTicket"],
+          message: "observer sessions must not set transferTicket",
+        });
+      }
+    } else if (value.camera !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["camera"],
+        message: "camera requires observer: true",
+      });
+    }
+  });
 
 const CommandSchema = z
   .object({

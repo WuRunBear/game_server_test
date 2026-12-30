@@ -79,6 +79,14 @@ export const DELTA_COMPONENTS = {
 } as const;
 export const DEFAULT_DELTA_COMPONENTS = DELTA_COMPONENTS.default;
 
+export const OBSERVER = {
+  helloField: ${queryString(MANIFEST.observer.helloField)},
+  cameraField: ${queryString(MANIFEST.observer.cameraField)},
+  defaultCameraSpace: ${queryString(MANIFEST.observer.defaultCameraSpace)},
+  cameraSpaceMax: ${MANIFEST.observer.cameraSpaceMax},
+} as const;
+export const OBSERVER_DEFAULT_CAMERA_SPACE = OBSERVER.defaultCameraSpace;
+
 export const CLIENT_MESSAGES = ${JSON.stringify(MANIFEST.clientMessages)} as const;
 export const SERVER_MESSAGES = ${JSON.stringify(MANIFEST.serverMessages)} as const;
 
@@ -114,6 +122,12 @@ export const TRANSFER_TICKET_MAX = LIMITS.transferTicketMax;
 // Client -> server messages
 // ---------------------------------------------------------------------------
 
+export interface ObserverCamera {
+  x: number;
+  y: number;
+  space?: string;
+}
+
 export interface HelloMessage {
   type: "hello";
   protocol: number;
@@ -122,6 +136,8 @@ export interface HelloMessage {
   transferTicket?: string;
   encoding?: WireEncoding;
   deltaComponents?: boolean;
+  observer?: boolean;
+  camera?: ObserverCamera;
 }
 
 export interface CommandMessage {
@@ -226,6 +242,10 @@ export interface BuildHelloOptions {
   transferTicket?: string;
   encoding?: WireEncoding;
   deltaComponents?: boolean;
+  /** Open a read-only observer session (no entity, no participantKey/transferTicket). */
+  observer?: boolean;
+  /** Optional AOI anchor for an observer session (requires observer: true). */
+  camera?: ObserverCamera;
 }
 
 export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
@@ -247,6 +267,16 @@ export function buildHello(opts: BuildHelloOptions = {}): HelloMessage {
   }
   if (typeof opts.deltaComponents === "boolean") {
     message.deltaComponents = opts.deltaComponents;
+  }
+  if (opts.observer === true) {
+    message.observer = true;
+  }
+  if (opts.camera !== undefined) {
+    message.camera = {
+      x: opts.camera.x,
+      y: opts.camera.y,
+      ...(opts.camera.space !== undefined ? { space: opts.camera.space } : {}),
+    };
   }
   return message;
 }
@@ -390,6 +420,7 @@ import {
   type ClientMessage,
   type CommandResultMessage,
   type ErrorMessage,
+  type ObserverCamera,
   type PongMessage,
   type RejectMessage,
   type ServerMessage,
@@ -438,6 +469,10 @@ export interface WorldClientOptions {
    * request legacy complete-entity upserts (for compatibility tests).
    */
   deltaComponents?: boolean;
+  /** Open a read-only observer session (additive v2); no entity is created. */
+  observer?: boolean;
+  /** Optional observer AOI anchor; requires observer: true. */
+  camera?: ObserverCamera;
   WebSocket?: WebSocketCtor;
   protocolVersion?: number;
 }
@@ -515,6 +550,8 @@ export class WorldClient {
   private readonly protocolVersion: number;
   private readonly encodingValue: WireEncoding;
   private readonly deltaComponentsValue: boolean;
+  private readonly observerValue: boolean;
+  private readonly cameraValue: ObserverCamera | undefined;
 
   private socket: WebSocketLike | null = null;
   private readonly listeners = new Map<keyof WorldClientEventMap, Set<(payload: unknown) => void>>();
@@ -553,6 +590,25 @@ export class WorldClient {
       throw new Error("WorldClient: options.deltaComponents must be a boolean");
     }
     this.deltaComponentsValue = options.deltaComponents ?? true;
+    if (options.observer !== undefined && typeof options.observer !== "boolean") {
+      throw new Error("WorldClient: options.observer must be a boolean");
+    }
+    this.observerValue = options.observer ?? false;
+    if (options.camera !== undefined) {
+      if (
+        typeof options.camera !== "object" ||
+        options.camera === null ||
+        typeof options.camera.x !== "number" ||
+        typeof options.camera.y !== "number"
+      ) {
+        throw new Error("WorldClient: options.camera must be { x, y, space? }");
+      }
+      this.cameraValue = { ...options.camera };
+    }
+  }
+
+  get observer(): boolean {
+    return this.observerValue;
   }
 
   get encoding(): WireEncoding {
@@ -632,6 +688,8 @@ export class WorldClient {
         ...(transferTicket !== undefined ? { transferTicket } : {}),
         ...(this.encodingValue === "binary" ? { encoding: this.encodingValue } : {}),
         ...(this.deltaComponentsValue ? { deltaComponents: true } : {}),
+        ...(this.observerValue ? { observer: true } : {}),
+        ...(this.cameraValue !== undefined ? { camera: this.cameraValue } : {}),
       });
       try {
         socket.send(JSON.stringify(hello));
@@ -845,7 +903,7 @@ const REQUEST_ID_MAX := ${LIMITS.requestIdMax}
 const TRANSFER_TICKET_MAX := ${LIMITS.transferTicketMax}
 
 
-static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "", delta_components: bool = false) -> Dictionary:
+static func build_hello(participant_key: String = "", token: String = "", transfer_ticket: String = "", encoding: String = "", delta_components: bool = false, observer: bool = false, camera: Dictionary = {}) -> Dictionary:
     var message: Dictionary = {
         "type": MESSAGE_HELLO,
         "protocol": PROTOCOL_VERSION,
@@ -860,6 +918,10 @@ static func build_hello(participant_key: String = "", token: String = "", transf
         message["encoding"] = encoding
     if delta_components:
         message["deltaComponents"] = true
+    if observer:
+        message["observer"] = true
+    if not camera.is_empty():
+        message["camera"] = camera
     return message
 
 
@@ -1200,7 +1262,9 @@ ${errorConsts}
             int protocolVersion = ProtocolVersion,
             string? transferTicket = null,
             string? encoding = null,
-            bool? deltaComponents = null)
+            bool? deltaComponents = null,
+            bool? observer = null,
+            Dictionary<string, object?>? camera = null)
         {
             var message = new Dictionary<string, object?>
             {
@@ -1226,6 +1290,14 @@ ${errorConsts}
             if (deltaComponents.HasValue)
             {
                 message["deltaComponents"] = deltaComponents.Value;
+            }
+            if (observer.HasValue)
+            {
+                message["observer"] = observer.Value;
+            }
+            if (camera != null)
+            {
+                message["camera"] = camera;
             }
             return JsonSerializer.Serialize(message);
         }

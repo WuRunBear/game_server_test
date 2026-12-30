@@ -97,6 +97,18 @@ a connection (between steps). `connectedAtTick` is the world tick at that moment
   stays in the world and is rebound on the next join with the same key.
 - If a bound entity is destroyed during a tick, the session becomes unbound
   (`entityId = null`); the game can spawn a replacement and bind it.
+- **Read-only observer sessions**: additive `hello.observer: true` (with optional
+  `hello.camera: {x, y, space?}`) opens a spectator session. The server forces
+  roles to `["observer"]`, generates an `observer-<N>` key, skips owner lookup
+  and binding, and uses `camera` (default `{0, 0, "default"}`) as the AOI
+  anchor instead of a bound entity. Games see `SessionInfo.observer === true`
+  in `onJoin` and only emit public map/content events (no spawn). Gameplay
+  commands are rejected with `forbidden` by existing RBAC; `bindEntity` throws
+  for observer sessions. Owner-only components stay hidden; the observer never
+  creates entities or owns state, so snapshots are byte-identical with/without
+  it. `participantKey` and `transferTicket` are rejected in observer hellos;
+  when authentication is configured, `token` is still checked. See
+  `docs/protocol.md` §2.3.
 
 ## RBAC and permissions
 
@@ -477,6 +489,10 @@ strings).
   listings never expose hashes. `ACCOUNTS_FILE` takes precedence over
   `AUTH_TOKEN` (warning logged); single-world and multi-world hosts share the
   same account service.
+- **Read-only observers**: `hello.observer: true` + optional `camera` opens a
+  no-entity spectator session (`roles: ["observer"]`, generated `observer-N`
+  key, AOI anchored at camera, commands forbidden). Games skip spawning on
+  `SessionInfo.observer`. Additive v2 field; no snapshot impact.
 - **Command acknowledgements / RBAC**: commands may carry `requestId` (1..64 chars).
   Each such command produces exactly one `commandResult {requestId, name, ok,
   error?, tick}`: `ok:true` on dispatch, or `ok:false` with `error` one of
