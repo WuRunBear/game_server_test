@@ -211,6 +211,61 @@ export interface VisitorQuestsComponent {
   completedCount: number;
 }
 
+/** Physical timed actions available through the shared work adjudicator. */
+export type WorkActionId = "forage" | "fish";
+
+/** Stable completion/rejection codes recorded in `TownWork.lastAction` and work events. */
+export type WorkResultCode =
+  | "ok"
+  | "depleted"
+  | "hands_full"
+  | "moved"
+  | "out_of_range"
+  | "unsafe"
+  | "cancelled"
+  | "offline"
+  | "busy"
+  | "not_working"
+  | "not_here"
+  | "not_visitor"
+  | "invalid_action";
+
+/** One action currently occupying a timed work slot. Never reserves resources. */
+export interface WorkTaskComponent {
+  action: WorkActionId;
+  startedTick: number;
+  endsTick: number;
+  targetTile: number;
+  /** Forage biome at targetTile (forage only; revalidated on completion). */
+  biome?: ForageBiome;
+  /** Actor position when the action started; any real movement interrupts it. */
+  originX: number;
+  originY: number;
+}
+
+/** Last finished/aborted timed action for an actor. */
+export interface WorkOutcomeComponent {
+  action: WorkActionId | "cancel";
+  tick: number;
+  code: WorkResultCode;
+  targetTile?: number;
+  goodId?: GoodId;
+  qty?: number;
+}
+
+/**
+ * Persisted, replicated timed-action state attached lazily to actors (visitors
+ * now; available to any entity using the shared adjudicator). `startedTick` /
+ * `endsTick` are absolute world ticks; clients derive progress from world tick.
+ */
+export interface TownWorkComponent {
+  working: WorkTaskComponent | null;
+  lastAction: WorkOutcomeComponent | null;
+  completed: number;
+  failed: number;
+  cancelled: number;
+}
+
 /** Transient per-visitor interaction cooldowns (never persisted/replicated). */
 export interface VisitorInteractionRuntimeComponent {
   lastTalkTick: number;
@@ -910,6 +965,11 @@ export const VisitorInteractionRuntime = defineComponent<VisitorInteractionRunti
   { replicated: false, persist: false },
 );
 
+export const TownWork = defineComponent<TownWorkComponent>("TownWork", {
+  replicated: true,
+  persist: true,
+});
+
 export const TownInteriors = defineComponent<TownInteriorsComponent>("TownInteriors", {
   replicated: true,
   persist: true,
@@ -1065,6 +1125,7 @@ export const ALL_TOWN_COMPONENTS = [
   VisitorQuests,
   ResidentVisitorBonds,
   VisitorInteractionRuntime,
+  TownWork,
   TownInteriors,
   AnimalInfo,
   AnimalState,

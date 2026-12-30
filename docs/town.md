@@ -2584,6 +2584,27 @@ in the companion [docs/town-interaction.md](town-interaction.md).
   first action); daily offer refresh can persist rolled offers before a later
   action rejection.
 
+### Timed actions (`work` command, `TownWork`)
+
+Visitors can start physical timed tasks with `work { action: "forage" | "fish"
+| "cancel" }` (`games/town/work.ts`, full contract in
+[`docs/town-work.md`](town-work.md)). Starting records `TownWork.working`
+(`action`, `startedTick`, `endsTick`, `targetTile`, `originX`, `originY`,
+optional `biome`) and **never reserves resources or grants goods early**.
+At the completion tick the shared executor revalidates the live world and
+settles once: `forage` consumes up to 0.25 biomass from the current forage pool
+and adds 1 `vegetables`; `fish` adds 1 `fish` when a water tile is within reach.
+Same-tick completions sort by `(endsTick, entityId)`, so the lowest entity id
+wins contested biomass independent of command/query order. Movement intent,
+displacement > 0.08 tiles, entering a building, explicit `cancel` (`cancelled`)
+or offline advance (`offline`) drop the task with no yield and no biomass
+deduction; inventory capacity is rechecked at completion (`hands_full`).
+`TownWork` is replicated + persisted; the dashboard's visitor panel shows
+progress/remaining ticks, action buttons and last result, and handles `work`
+events (`started`/`completed`/`failed`/`cancelled`/`rejected`) in the log/toast.
+Resident activities still use their own `busyAction`/`busyUntilTick` timers
+(tracked in `docs/gap-plan.md`).
+
 ### Offline, AI, security, stats & lab integration
 - **Offline** (`advanceTownInteractionOffline`, called from `offline.ts` after
   housing): `VisitorProfile`/`VisitorQuests` preserved untouched (no earnings,
@@ -3700,6 +3721,7 @@ as `town-event`, no global event budget/cooldown).
 | `dialogue` | scoped to acting session on `talk` success/failure (never global) | success `{ action:"talk", ok:true, residentId, residentName, topic, text (≤240 chars), affinity, bond:{familiarity,trust,affection,talkCount}, standing, mood?, tick }`; failure `{ action:"talk", ok:false, reason, tick, topic?, residentId?, residentName?, retryAfterTicks? }` (`reason`: `invalid_payload`, `unknown_topic`, `no_session_entity`, `not_visitor`, `unknown_resident`, `sleeping`, `commuting`, `resident_not_here`, `resident_indoors`, `too_far`, `cooldown`) |
 | `trade` | scoped to acting session on `trade` command success/failure; distinct from `town-event` kind `trade` (daily caravan) | `list`: `{ action:"list", ok:true, wallet, inventory, inventoryUnits, maxUnits, maxStack, standing, accessibleVenueId, venues:[...], tick }`; `buy`/`sell`: `{ action, ok:true, venueId, buildingId, goodId, qty, unitPrice, total, wallet, inventory, inventoryUnits, stock, tick }`; `gift`: `{ action:"gift", ok:true, goodId, qty, residentId, residentName, text, bond:{familiarity,trust,affection,gifts}, standing, inventory, tick }`; failure `{ action, ok:false, reason, tick, ...context }` (`reason`: `invalid_payload`, `unknown_action`, `no_session_entity`, `not_visitor`, `unknown_good`, `invalid_qty`, `unknown_venue`, `closed`, `not_at_venue`, `not_inside`, `too_far`, `unknown_resident`, `resident_not_here`, `resident_indoors`, `sleeping`, `commuting`, `cooldown`, `insufficient_funds`, `insufficient_stock`, `inventory_full`, `inventory_stack_full`, `insufficient_items`, `venue_does_not_buy`, `venue_stock_full`, `venue_cash_low`) |
 | `quest` | scoped to acting session on `quest` command and successful `enter` visit-quest hook | `list`: `{ action:"list", ok:true, offers, active, completedCount, standing, tick }`; `accept`: `{ action:"accept", ok:true, quest, activeCount, tick }`; `abandon`: `{ action:"abandon", ok:true, questId, activeCount, tick }`; `turnin`: `{ action:"turnin", ok:true, quest, paidCoins, paidByGiver, paidByTreasury, rewardStanding, standing, wallet, activeCount, completedCount, bond:{familiarity,trust,affection}, tick }`; `progress`: `{ action:"progress", ok:true, questId, templateId, title, progress, target, ready, tick }`; failure `{ action, ok:false, reason, questId?, tick, ... }` (`reason`: `invalid_payload`, `unknown_action`, `no_session_entity`, `not_visitor`, `cooldown`, `already_active`, `unknown_offer`, `too_many_active`, `too_far`, `not_active`, `not_complete`, `giver_unavailable`, `resident_not_here`, `resident_indoors`, `sleeping`, `commuting`) |
+| `work` | `started`/`completed`/`failed`/`cancelled` broadcast via `emitAll`; per-session rejections via `emitTo` (never consumes the global `town-event` budget) | `{ phase: "started"\|"completed"\|"failed"\|"cancelled"\|"rejected", action, tick, actorEntityId, actorName?, code?, targetTile?, startedTick?, endsTick?, biome?, goodId?, qty? }`; see `docs/town-work.md` |
 | `ai` | scoped to requesting session on admin `ai` command success/failure (never broadcast; observer blocked by kernel RBAC before handler, no `ai` event) | success `{ ok:true, action, tick, ... }` (`status` → `status`; `assign` → `assigned, assignedEntityIds, unknown, status`; `unassign` → `removed, removedIds, assigned, assignedEntityIds, unknown, status`; `pause`/`resume` → `status`; `set` → `changedKeys, config, status`; `reload` → `config, status`; `status` is secret-free `TownAIStatus` with `running/paused/timerScheduled/inFlight/assignedEntityIds/unknownResidents/config/stats/circuit/budgets`, `config` is `describeTownAIConfig`); failure `{ ok:false, action, tick, error, reason?, message? }` (`error`: `forbidden` with `reason:"admin_role_required"` + `roles`, `invalid_payload`, `unknown_action`, `ai_unavailable` with `reason:"no_ai_service"`, `invalid_request`) |
 | `town-day` | day increments | `{ day, weekday }` |
 | `town-phase` | night↔dawn↔day↔dusk change | `{ phase, day, minuteOfDay }` |

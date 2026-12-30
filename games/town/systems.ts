@@ -228,6 +228,7 @@ import { createInteriorsSystem, type ResidentInteriorContext } from "./interiors
 import { createHazardsSystem } from "./hazards.js";
 import { createHealthSystem, hasLivingDoctor, isSymptomatic } from "./health.js";
 import { createSecuritySystem } from "./security.js";
+import { createWorkSystem } from "./work.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -2258,5 +2259,6 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createInteriorsSystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),
+    createWorkSystem(sim),
   ];
 }

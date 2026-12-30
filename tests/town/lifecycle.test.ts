@@ -187,6 +187,7 @@ describe("town join, visibility and visitor commands", () => {
       "say",
       "talk",
       "trade",
+      "work",
     ]);
     expect(content.places.length).toBe(33 + mapPayload.pois.length);
     expect(content.counts).toEqual({ residents: 12, wildlife: 20, domestic: 12 });

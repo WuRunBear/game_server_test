@@ -161,6 +161,14 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       principles docs. Kernel + town tests in `tests/observer-mode.test.ts`; headless Chrome
       smoke verified observer → disconnect → player flow with 0 JS errors.
 
+- [x] **4.6 Timed action adjudication** — shared `TownWork` component +
+      `games/town/work.ts`: visitor `work` command (`forage`/`fish`/`cancel`)
+      with start without reservation, completion revalidation, movement/cancel/
+      offline interrupts, deterministic same-tick ordering, inventory capacity
+      checks, persistence/restore, `work` events and dashboard progress/cancel/
+      last-result UI; 7 tests in `tests/town/work.test.ts`, headless Chrome
+      smoke 0 JS errors; `docs/town-work.md`.
+
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +

@@ -9,6 +9,7 @@ import { VisitorIndoor, VisitorIntent } from "./components.js";
 import type { TownSim } from "./helpers.js";
 import { townEnterInteriorCommand, townExitInteriorCommand } from "./interiors.js";
 import { townQuestCommand, townTalkCommand, townTradeCommand } from "./interaction.js";
+import { townWorkCommand } from "./work.js";
 import { townAiCommand } from "./ai.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -71,6 +72,7 @@ export function createTownCommands(sim: TownSim): Record<string, CommandHandler>
     talk: townTalkCommand(sim),
     trade: townTradeCommand(sim),
     quest: townQuestCommand(sim),
+    work: townWorkCommand(sim),
     ai: townAiCommand,
   };
 }

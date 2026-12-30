@@ -1246,6 +1246,10 @@
   /* ---------- Visitor interaction (dialogue / trade / gifts / quests) ---------- */
   .ix-block { margin-top: 5px; min-width: 0; }
   .ix-block .econ-block-title { margin-bottom: 2px; }
+  .visitor-work-status { min-height: 16px; font-size: 11px; color: #cbd5e1; line-height: 1.45; overflow-wrap: anywhere; }
+  .visitor-work-bar { height: 6px; margin: 3px 0 5px; border-radius: 999px; overflow: hidden; background: #101a2e; border: 1px solid #2a3a5a; }
+  .visitor-work-fill { width: 0%; height: 100%; background: linear-gradient(90deg, #38bdf8, #4ade80); transition: width 0.12s linear; }
+  @media (prefers-reduced-motion: reduce) { .visitor-work-fill { transition: none; } }
   .ix-hint { font-size: 10.5px; color: #93a7c7; line-height: 1.45; margin: 0 0 4px; overflow-wrap: anywhere; }
   .ix-hint strong { color: #fde68a; font-weight: 600; }
   .ix-bond { background: #0a1324; border: 1px solid #1b2944; border-radius: 8px; padding: 4px 6px; margin-bottom: 5px; min-width: 0; }
@@ -1756,6 +1760,16 @@
         <div class="ix-block">
           <div class="econ-block-title">互动统计 <span id="visitor-stats-note"></span></div>
           <div class="evo-line ix-stats-line" id="visitor-stats"></div>
+        </div>
+        <div class="ix-block" id="visitor-work-wrap">
+          <div class="econ-block-title">限时行动 Timed Work <span id="visitor-work-note">空闲</span></div>
+          <div class="visitor-work-status" id="visitor-work-status">空闲 · 可在草地/林间采集野菜，或到水边钓鱼</div>
+          <div class="visitor-work-bar" role="progressbar" aria-label="当前动作进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="visitor-work-bar"><div class="visitor-work-fill" id="visitor-work-fill"></div></div>
+          <div class="row ix-quick" role="group" aria-label="限时行动">
+            <button type="button" class="btn btn-small btn-accent" id="btn-work-forage">采集野菜</button>
+            <button type="button" class="btn btn-small" id="btn-work-fish">钓鱼</button>
+            <button type="button" class="btn btn-small btn-ghost" id="btn-work-cancel">取消行动</button>
+          </div>
         </div>
         <div class="ix-block hidden" id="visitor-active-wrap">
           <div class="econ-block-title">委托追踪 Quests <span id="visitor-active-note"></span></div>
@@ -3178,6 +3192,9 @@
     visitorStats: $("visitor-stats"), visitorStatsNote: $("visitor-stats-note"),
     visitorActiveWrap: $("visitor-active-wrap"), visitorActiveQuests: $("visitor-active-quests"),
     visitorActiveNote: $("visitor-active-note"), visitorLastDialogue: $("visitor-last-dialogue"),
+    visitorWorkNote: $("visitor-work-note"), visitorWorkStatus: $("visitor-work-status"),
+    visitorWorkBar: $("visitor-work-bar"), visitorWorkFill: $("visitor-work-fill"),
+    btnWorkForage: $("btn-work-forage"), btnWorkFish: $("btn-work-fish"), btnWorkCancel: $("btn-work-cancel"),
     btnOpenTrade: $("btn-open-trade"), btnOpenGift: $("btn-open-gift"), btnOpenQuests: $("btn-open-quests"),
     detResidentInteractionSection: $("det-interaction-section"), detInteractionNote: $("det-interaction-note"),
     detInteractionHint: $("det-interaction-hint"), detInteractionBond: $("det-interaction-bond"),
@@ -6025,6 +6042,9 @@
       case "quest":
         handleQuestEvent(p);
         break;
+      case "work":
+        handleWorkEvent(p);
+        break;
       case "chat":
         if (p && typeof p === "object") {
           var from = typeof p.from === "string" ? p.from : "?";
@@ -6035,6 +6055,41 @@
       default:
         break;
     }
+  }
+
+  function handleWorkEvent(p) {
+    if (!p || typeof p !== "object") return;
+    var phase = typeof p.phase === "string" ? p.phase : "";
+    var action = typeof p.action === "string" ? p.action : "";
+    var code = typeof p.code === "string" ? p.code : "";
+    var actZh = workActionLabel(action);
+    var actor = typeof p.actorName === "string" && p.actorName ? cleanText(p.actorName, 32) : "";
+    var mine = state.ownEntityId !== null && Number(p.actorEntityId) === state.ownEntityId;
+    if (!mine) return;
+    if (phase === "started") {
+      var total = Number(p.endsTick) - Number(p.startedTick);
+      var msg = "开始" + actZh + "（" + workResultZh("ok") + "前需等待 " + Math.max(1, total) + " tick，不预占资源）";
+      addLog("event", msg, { tag: "行动", kind: "work", icon: "🛠", title: "work · " + (action || "—") + " · tick " + (p.tick ?? "—") });
+      showToast(msg, "info");
+      announce(msg);
+    } else if (phase === "completed") {
+      var got = p.goodId ? "，获得 " + goodZh(p.goodId) + " ×" + (p.qty || 1) : "";
+      var okMsg = actZh + workResultZh("ok") + got;
+      addLog("event", okMsg, { tag: "行动", kind: "work", icon: "✅", title: "work · " + (action || "—") + " · " + (p.code || "ok") + " · tick " + (p.tick ?? "—") });
+      showToast(okMsg, "ok");
+      announce(okMsg);
+    } else if (phase === "cancelled") {
+      var cMsg = actZh + "已取消";
+      addLog("info", cMsg, { tag: "行动", kind: "work", icon: "✖", title: "work · cancel · tick " + (p.tick ?? "—") });
+      showToast(cMsg, "info");
+      announce(cMsg);
+    } else if (phase === "failed" || phase === "rejected") {
+      var rMsg = (phase === "rejected" ? "无法" : "") + actZh + (phase === "rejected" ? "：" : "失败：") + workResultZh(code);
+      addLog("warn", rMsg, { tag: "行动", kind: "work", icon: "⚠", title: "work · " + (code || "error") + (p.tick !== undefined ? " · tick " + p.tick : "") });
+      showToast(rMsg, "err");
+      announce(rMsg);
+    }
+    if (state.derived) { /* refresh happens on UI tick */ }
   }
 
   function handleInteriorEvent(p) {
@@ -6971,10 +7026,12 @@
           ? c.VisitorProfile : null;
         var vQuests = c.VisitorQuests && typeof c.VisitorQuests === "object" && !Array.isArray(c.VisitorQuests)
           ? c.VisitorQuests : null;
+        var vWork = c.TownWork && typeof c.TownWork === "object" && !Array.isArray(c.TownWork)
+          ? c.TownWork : null;
         var vItem = {
           type: "visitor", eid: ent.id, ent: ent,
           info: c.VisitorInfo || null, transform: ent.transform || null, indoor: vIndoor,
-          profile: vProfile, quests: vQuests
+          profile: vProfile, quests: vQuests, work: vWork
         };
         d.visitors.push(vItem);
         d.byEid.set(ent.id, vItem);
@@ -9177,6 +9234,49 @@
     setText(el.ivInteractHint, "点击室内人员可在详情面板选择话题交谈；公共交易场所内可直接买卖。");
   }
 
+  var WORK_ACTION_ZH = { forage: "采集野菜", fish: "钓鱼" };
+  var WORK_RESULT_ZH = {
+    ok: "完成", depleted: "资源已被采空", hands_full: "背包已满", moved: "移动打断",
+    out_of_range: "距离太远", unsafe: "位置不安全", cancelled: "已取消", offline: "离线中断",
+    busy: "正在行动中", not_working: "没有进行中的动作", not_here: "这里无法进行该行动",
+    not_visitor: "当前不是访客", invalid_action: "未知行动"
+  };
+  function workActionLabel(action) {
+    return WORK_ACTION_ZH[action] || cleanText(action || "行动", 24) || "行动";
+  }
+  function workResultZh(code) {
+    return WORK_RESULT_ZH[code] || cleanText(code || "未知结果", 32) || "未知结果";
+  }
+  function updateVisitorWork(own, d) {
+    var work = own && own.work && typeof own.work === "object" ? own.work : null;
+    var working = work && work.working && typeof work.working === "object" ? work.working : null;
+    var last = work && work.lastAction && typeof work.lastAction === "object" ? work.lastAction : null;
+    var now = state.tick !== null && Number.isFinite(Number(state.tick)) ? Number(state.tick) : 0;
+    var pct = 0;
+    var active = !!(own && working);
+    if (active) {
+      var total = Math.max(1, Number(working.endsTick) - Number(working.startedTick));
+      var elapsed = Math.max(0, Math.min(total, now - Number(working.startedTick)));
+      pct = Math.max(0, Math.min(100, Math.round((elapsed / total) * 100)));
+      var remain = Math.max(0, Math.ceil(total - elapsed));
+      setText(el.visitorWorkNote, "进行中 " + pct + "%");
+      setText(el.visitorWorkStatus, "正在" + workActionLabel(working.action) + " · 剩余 " + remain + " tick" +
+        (last ? " · 上次：" + workActionLabel(last.action) + " " + workResultZh(last.code) : ""));
+    } else {
+      setText(el.visitorWorkNote, "空闲");
+      setText(el.visitorWorkStatus, last
+        ? "上次：" + workActionLabel(last.action) + " · " + workResultZh(last.code) +
+          (last.goodId ? "（" + goodZh(last.goodId) + " ×" + (last.qty || 0) + "）" : "") +
+          (Number.isFinite(Number(last.tick)) ? " · tick " + last.tick : "")
+        : "空闲 · 可在草地/林间采集野菜，或到水边钓鱼");
+    }
+    if (el.visitorWorkFill) el.visitorWorkFill.style.width = pct + "%";
+    if (el.visitorWorkBar) el.visitorWorkBar.setAttribute("aria-valuenow", String(pct));
+    if (el.btnWorkForage) el.btnWorkForage.disabled = !own || active;
+    if (el.btnWorkFish) el.btnWorkFish.disabled = !own || active;
+    if (el.btnWorkCancel) el.btnWorkCancel.disabled = !active;
+  }
+
   function updateVisitorPanel(d, supported, meta) {
     var own = ownVisitor(d);
     var profile = own && own.profile ? own.profile : null;
@@ -9276,6 +9376,7 @@
       setHidden(el.visitorLastDialogue, true);
       setText(el.visitorLastDialogue, "");
     }
+    updateVisitorWork(own, d);
     setHidden(el.hudInteractionChip, false);
     setText(el.hudInteraction, "钱包 " + (wallet === null ? "—" : formatInt(wallet)) +
       " · 声望 " + (standing === null ? "—" : Math.round(standing)) + " · 任务 " + active.length + "/" + meta.questMaxActive);
@@ -9609,6 +9710,9 @@
   }
 
   function wireInteractionEvents() {
+    if (el.btnWorkForage) el.btnWorkForage.addEventListener("click", function () { sendCommand("work", { action: "forage" }, false); });
+    if (el.btnWorkFish) el.btnWorkFish.addEventListener("click", function () { sendCommand("work", { action: "fish" }, false); });
+    if (el.btnWorkCancel) el.btnWorkCancel.addEventListener("click", function () { sendCommand("work", { action: "cancel" }, false); });
     if (el.btnOpenTrade) el.btnOpenTrade.addEventListener("click", function () { openTradeDialog(); });
     if (el.btnOpenGift) el.btnOpenGift.addEventListener("click", function () { openGiftDialog(); });
     if (el.btnOpenQuests) el.btnOpenQuests.addEventListener("click", function () { openQuestDialog(); });

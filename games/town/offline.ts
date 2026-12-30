@@ -47,6 +47,7 @@ import { offlineAgeSkills } from "./skills.js";
 import { advanceTownEconomyOffline } from "./economy.js";
 import { advanceTownInteriorsOffline } from "./interiors.js";
 import { advanceTownInteractionOffline } from "./interaction.js";
+import { advanceTownWorkOffline } from "./work.js";
 import { advanceTownHazardsOffline } from "./hazards.js";
 import { advanceTownHealthOffline } from "./health.js";
 import { advanceTownSecurityOffline } from "./security.js";
@@ -190,6 +191,8 @@ export function advanceTownOffline(
   // Bounded offline visitor interaction: visitor profiles/quests preserved,
   // resident visitor bonds decay a small capped amount, no stats/events.
   advanceTownInteractionOffline(world, { fromTick: context.fromTick, toTick: context.toTick });
+  // Timed actions are interrupted by offline skipping (no stale reward).
+  advanceTownWorkOffline(world, context.toTick);
   for (const eid of world.query(AnimalInfo)) {
     if (world.hasComponent(eid, AnimalMotion)) {
       world.removeComponent(eid, AnimalMotion);

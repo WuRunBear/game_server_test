@@ -28,11 +28,11 @@ order. Players and server-driven actors use the same executor.
       ordering for same-tick contention; persist/resume mid-action; no double
       reward after restore or offline advance.
 - [x] A4. Town dashboard shows active work progress + cancel + last result;
-      events/log entries use Chinese labels; AI/lab/trace docs updated
-      (`docs/town-work.md`; headless smoke pending demo restart).
+      events/log entries use Chinese labels; docs in `docs/town-work.md`
+      (headless Chrome smoke: start → complete → inventory → cancel, 0 errors).
 - [x] A5. Tests: no reservation, contention, interruption, deterministic order,
       persistence/restart, time-scale parity (durations via `townTicks`),
-      offline cancel; headless smoke pending demo restart.
+      offline cancel; headless smoke passed.
 
 ## B. Local ecology and environment
 

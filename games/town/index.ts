@@ -110,6 +110,7 @@ export * from "./offline.js";
 export * from "./economy.js";
 export * from "./interiors.js";
 export * from "./interaction.js";
+export * from "./work.js";
 export * from "./hazards.js";
 export * from "./health.js";
 export * from "./security.js";

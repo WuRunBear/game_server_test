@@ -3481,6 +3481,11 @@ export const TOWN_COMMAND_CATALOG: Readonly<
       questId: "string (accept/abandon/turnin)",
     },
   },
+  work: {
+    description:
+      "Start a timed physical action (forage wild greens on a forage tile, or fish near water) or cancel the active one. Start does not reserve resources; completion revalidates the live world and settles once; moving/entering a building cancels the task.",
+    payload: { action: "forage|fish|cancel" },
+  },
 };
 
 export interface ContentPlace {
