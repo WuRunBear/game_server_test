@@ -39,10 +39,10 @@ impl Town {
         let (chickens, sheep) = self.stock.counts();
         let (eggs, milk) = self.stock.products();
         json!({
-            "residents":self.residents.len(),"chickens":chickens,"sheep":sheep,
+            "residents":self.residents.iter().filter(|r|r.body.exposure.alive()).count(),"chickens":chickens,"sheep":sheep,
             "rabbits":s.cells.iter().map(|c|usize::from(c[3])).sum::<usize>(),
             "voles":s.voles.iter().copied().map(usize::from).sum::<usize>(),
-            "hungry":self.residents.iter().filter(|r|r.body.hunger>=6).count(),
+            "hungry":self.residents.iter().filter(|r|r.body.exposure.alive() && r.body.hunger>=6).count(),
             "granary":self.stores.granary,"eggs":eggs,"milk":milk
         })
     }
@@ -64,7 +64,8 @@ impl Town {
             if nearby(p.x, p.y) {
                 result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
                     "x":p.x,"y":p.y,"moving":moving,"energy":fox.energy,"age":fox.age,
-                    "nextAt":s.fox_ready_at(fox),"affect":crate::fauna::fox_affect(s,fox)}));
+                    "exposure":s.fox_exposure(fox).view(),
+                    "nextAt":s.fox_ready_at(fox),"affect":crate::fauna::fox_affect(s,fox,&self.wildlife)}));
             }
         }
         for (index, r) in self.residents.iter().enumerate() {
@@ -77,8 +78,9 @@ impl Town {
                 "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":name(index),"home":format!("h{}",home(index)),
                 "cellId":format!("h{}",r.cell),"activity":r.activity,
                 "hunger":r.body.hunger,"stamina":r.body.stamina,"carrying":r.body.carrying,
+                "exposure":r.body.exposure.view(),"depth":crate::environment::sample(s,p).depth,
                 "readyAt":r.body.ready_at,
-                "nextAt":r.motion.goal.is_none().then_some(tick + u64::from(r.reconsider)),
+                "nextAt":(r.motion.goal.is_none() && r.body.exposure.alive()).then_some(tick + u64::from(r.reconsider)),
                 "affect":self.resident_affect(s,index)}),
             );
         }

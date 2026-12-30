@@ -11,6 +11,7 @@ mod view;
 
 use crate::ecology::{CYCLE, Ecology, EcologySave, draw, safe_ground as safe};
 use crate::fauna::{Wildlife, deposit, grazing::Consumer};
+use crate::motion::Point;
 use actions::{Action, Human, Intent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -73,7 +74,8 @@ impl Stores {
     fn spoil(&mut self, s: &mut EcologySave) {
         // A roof slows decay. A flooded or burning store loses its contents.
         let mut decay = |cell, n: &mut u16| {
-            let lost = if safe(s, cell) {
+            let ground = crate::environment::sample(s, travel::center(cell));
+            let lost = if !ground.burning && ground.depth <= crate::environment::DEEP {
                 *n / 16 + u16::from(*n > 0 && s.day.is_multiple_of(4))
             } else {
                 *n
@@ -140,10 +142,12 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6, 10)
-        ) {
+            (1..=3, 8) | (4..=5, 9) | (6..=7, 10)
+        ) || (self.version == 7) != self.ecology.spatial()
+        {
             return Err("invalid town ecology version".into());
         }
+        self.ecology.validate_hunter_positions(self.version)?;
         let mut eco = Ecology::open(seed, COLS, tick / CYCLE, Some(self.ecology))?;
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
@@ -176,20 +180,27 @@ impl TownSave {
             return Err("invalid town stores or population".into());
         }
         for (index, r) in t.residents.iter_mut().enumerate() {
-            if !land(s, r.cell)
+            if self.version < 7 && !land(s, r.cell)
                 || !r.motion.restore(self.version, r.cell)
                 || r.motion.goal.is_some_and(|goal| {
                     let target = goal.cell(COLS);
                     r.activity != Action::Walk
-                        || !land(s, target)
-                        // Weather just changed at dawn. The next step will
-                        // cancel any new hazard on an existing journey.
-                        || (self.version < 6 || !tick.is_multiple_of(CYCLE)) && !safe(s, target)
-                        || goal != place(target, index % FAMILY)
-                        || behavior::distance(r.cell, target) > 2
+                        || self.version < 7
+                            && (!land(s, target)
+                                || (self.version < 6 || !tick.is_multiple_of(CYCLE))
+                                    && !safe(s, target)
+                                || goal != place(target, index % FAMILY)
+                                || behavior::distance(r.cell, target) > 2)
+                        || self.version >= 7
+                            && r.motion.position.distance_squared(goal)
+                                > (actions::SIGHT + 71.).powi(2)
+                            && goal.distance_squared(travel::center(home(index)))
+                                > actions::SITE_RADIUS.powi(2)
                         || r.order.is_some()
                 })
                 || !r.body.valid(tick)
+                || !r.body.exposure.alive()
+                    && (r.activity != Action::Idle || r.plan.is_some() || r.order.is_some())
                 || r.body.capacity != capacity(index)
                 || !(1..=MAX_DURATION as u16).contains(&r.reconsider)
                 || self.version < 6
@@ -199,9 +210,9 @@ impl TownSave {
                 || r.order.is_some() && tick % CYCLE >= ORDER_DEADLINE + MAX_DURATION
                 || r.order.is_some() && tick % CYCLE < ORDER_DEADLINE && !r.advised
                 || r.order
-                    .is_some_and(|p| !p.valid(s, r.cell, home(index), true))
+                    .is_some_and(|p| !p.valid(r.motion.position, home(index), true))
                 || r.plan.is_some_and(|p| {
-                    r.activity != Action::Walk || !p.valid(s, r.cell, home(index), false)
+                    r.activity != Action::Walk || !p.valid(r.motion.position, home(index), false)
                 })
             {
                 return Err(format!("invalid town resident {}", index + 1));
@@ -223,6 +234,8 @@ fn capacity(index: usize) -> u16 {
 
 impl Town {
     pub(crate) fn new(s: &mut EcologySave) -> Self {
+        s.collect_basin(COMMON, &HOMES);
+        s.place_hunters();
         // Initial provisions come from the settlement sites, once, on founding.
         let seed = s.seed;
         let mut harvest = |i: usize| u16::from(s.harvest(i, 20));
@@ -238,9 +251,14 @@ impl Town {
             .map(|i| {
                 let mut body = Human::new(capacity(i), 2);
                 body.start_clock(i as u64);
+                let origin = travel::center(home(i));
+                let roll = draw(seed ^ 0xa5f2, 0, i);
+                let (dy, dx) =
+                    (std::f64::consts::TAU * f64::from(roll) / f64::from(u32::MAX)).sin_cos();
+                let position = origin.steer(dx, dy, 12. + f64::from(roll % 30));
                 Resident {
                     cell: home(i),
-                    motion: Motion::at(place(home(i), i % FAMILY)),
+                    motion: Motion::at(position),
                     body,
                     activity: Action::Sleep,
                     plan: None,
@@ -264,7 +282,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 6,
+            version: 7,
             ecology,
             settlement: self.clone(),
         }
@@ -276,19 +294,26 @@ impl Town {
         }
         Some(n - 1)
     }
-    pub(crate) fn join(&mut self, id: &str) {
+    pub(crate) fn join(&mut self, id: &str) -> Point {
         let mut visitor = Human::new(8, 2);
         visitor.start_clock(u64::from(crate::ecology::weather_seed(id)));
         self.visitors.insert(id.to_owned(), visitor);
+        travel::center(COMMON)
     }
 
-    pub(crate) fn advance(&mut self, from: u64, to: u64, eco: &mut Ecology) {
+    pub(crate) fn advance(
+        &mut self,
+        from: u64,
+        to: u64,
+        eco: &mut Ecology,
+        players: &[crate::world::Player],
+    ) {
         for tick in from + 1..=to {
-            self.step(tick, eco);
+            self.step(tick, eco, players);
         }
     }
 
-    fn step(&mut self, tick: u64, eco: &mut Ecology) {
+    fn step(&mut self, tick: u64, eco: &mut Ecology, players: &[crate::world::Player]) {
         eco.fauna.bites.clear();
         let phase = (tick - 1) % CYCLE + 1;
         eco.terrain.life_step(&mut eco.state, tick);
@@ -305,8 +330,11 @@ impl Town {
                 Consumer::Domestic(k) => self.stock.consume(k, s, meal),
             }
         });
-        for b in self.visitors.values_mut() {
-            b.metabolize(1);
+        for p in players {
+            self.visitors
+                .get_mut(&p.id)
+                .unwrap()
+                .step(&mut eco.state, Point { x: p.x, y: p.y });
         }
         self.advance_residents(tick, &mut eco.state);
         if phase == CYCLE {

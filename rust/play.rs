@@ -14,7 +14,7 @@ type Replay = OnceCell<Result<String, String>>;
 
 fn founding_town() -> Result<String, String> {
     let mut town = world_runtime::World::open("town", "town", 32, None)?;
-    town.advance_empty(recording::WATCH[0].0)?;
+    town.advance_empty(1)?;
     let (id, _) = town.connect(None)?;
     recording::record(&mut town, &id).map(|frames| recording::page(&frames))
 }
@@ -129,7 +129,7 @@ mod tests {
             read.unwrap();
             assert!(response.starts_with("HTTP/1.1 200 OK"));
             assert!(response.ends_with(cache.get().unwrap().as_ref().unwrap()));
-            assert!(response.contains("life-2332") && response.contains("\"tookBite\":true"));
+            assert!(response.contains("life-") && response.contains("\"tookBite\":true"));
             assert!(!response.contains("token") && !response.contains("__PASTURE_DATA__"));
         }
     }

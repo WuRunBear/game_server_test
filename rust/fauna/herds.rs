@@ -162,12 +162,22 @@ impl Species {
     }
 
     fn nursery_available(&self, s: &EcologySave, i: usize, rating: u16, roll: u32) -> bool {
-        let count = self.count(s, i);
+        self.nursery_conditions(self.count(s, i), rating, s.cells[i][2], s.cells[i][1], roll)
+    }
+
+    fn nursery_conditions(
+        &self,
+        count: u16,
+        rating: u16,
+        grass: u8,
+        moisture: u8,
+        roll: u32,
+    ) -> bool {
         (2..100).contains(&count)
             && count * 2 * self.crowding < rating
             && rating >= 50
-            && s.cells[i][2] >= self.grass
-            && s.cells[i][1] >= self.moisture
+            && grass >= self.grass
+            && moisture >= self.moisture
             && (roll >> 10).is_multiple_of(self.birth_denominator)
     }
 

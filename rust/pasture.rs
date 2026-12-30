@@ -6,7 +6,6 @@ use world_runtime::{World, ecology::CYCLE};
 
 #[path = "pasture/recording.rs"]
 mod recording;
-use recording::{PATCH, SHOOT, WATCH};
 
 struct Sample {
     tick: u64,
@@ -17,7 +16,7 @@ struct Sample {
 
 fn trial() -> Result<(Vec<Sample>, Value), String> {
     let mut town = World::open("town", "town", 32, None)?;
-    town.advance_empty(WATCH[0].0)?;
+    town.advance_empty(1)?;
     let (id, _) = town.connect(None)?;
     let bytes = serde_json::to_vec(&town.save()).map_err(|e| e.to_string())?;
     let saved = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -29,7 +28,7 @@ fn trial() -> Result<(Vec<Sample>, Value), String> {
     for frame in replay["frames"].as_array().unwrap() {
         let tick = frame["tick"].as_u64().unwrap();
         for a in frame["animals"].as_array().unwrap() {
-            if WATCH.contains(&(tick, a["id"].as_str().unwrap())) {
+            if a["tookBite"] == true || (tick == 1 && a["shootId"] == point["id"]) {
                 let delta = |k: &str| a[k].as_f64().unwrap() - point[k].as_f64().unwrap();
                 samples.push(Sample {
                     tick,
@@ -53,7 +52,11 @@ fn trial() -> Result<(Vec<Sample>, Value), String> {
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (samples, replay) = trial()?;
-    println!("小镇首日，观察 {PATCH} 的草株 {SHOOT}。距离按草株原坐标计算。");
+    let shoot = &replay["shoot"];
+    println!(
+        "小镇首日，观察坐标 ({}, {}) 的草株 {}。距离按草株原坐标计算。",
+        shoot["x"], shoot["y"], shoot["id"]
+    );
     for sample in samples {
         let a = sample.animal;
         let species = match a["species"].as_str().or(a["kind"].as_str()) {
@@ -75,7 +78,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             print!("  胃中 {}/{}", a["eaten"], a["ration"]);
         }
         let activity = match a["activity"].as_str().unwrap() {
-            _ if a["shootId"] == SHOOT => "正走向该草株",
+            _ if a["tookBite"] == true => "吃到一口",
+            _ if a["shootId"] == shoot["id"] => "正走向该草株",
             "grazing" => "采食",
             "hungry" => "未饱",
             other => other,
@@ -91,40 +95,26 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn farm_and_wild_animals_consume_the_same_shoot_in_arrival_order() {
+fn recorded_bites_require_physical_contact() {
     let (samples, replay) = trial().unwrap();
     let frames = replay["frames"].as_array().unwrap();
-    assert_eq!(frames.len(), WATCH.last().unwrap().0 as usize);
-    assert_eq!(replay["shoot"]["id"], SHOOT);
-    for (k, frame) in frames.iter().enumerate() {
-        assert_eq!(frame["tick"], k + 1);
-        assert_eq!(frame["animals"].as_array().unwrap().len(), 9);
+    assert!(frames.len() > 1);
+    let participants = frames[0]["animals"].as_array().unwrap().len();
+    assert!(participants >= 2);
+    for (step, f) in frames.iter().enumerate() {
+        assert_eq!(f["tick"], step + 1);
+        assert_eq!(f["animals"].as_array().unwrap().len(), participants);
     }
-    let at = |tick| samples.iter().find(|s| s.tick == tick).unwrap();
-    for tick in [1, 5, 38, 55] {
-        let s = at(tick);
-        assert_eq!(s.animal["shootId"], SHOOT);
-        assert!(s.distance > 8.);
-    }
-    let mut bites = 0;
-    for (previous, current) in samples.iter().zip(&samples[1..]) {
-        if current.biomass > previous.biomass {
-            assert_eq!(current.tick, 58);
-            assert_eq!(current.biomass - previous.biomass, 2);
-        } else if current.biomass != previous.biomass {
-            assert_eq!(current.animal["tookBite"], true);
-            assert_eq!(previous.biomass, current.biomass + 1);
-            assert!(current.distance <= 8.);
-            assert_eq!(current.animal["cellId"], PATCH);
-            bites += 1;
-        }
-    }
-    assert_eq!(bites, 11);
-    assert_eq!(at(6).animal["energy"], 24);
-    assert_eq!(at(9).animal["energy"], 40);
-    assert_eq!(at(58).biomass, 10);
-    assert_eq!(at(114).biomass, 2);
-    for (t, amount) in [(86, 1), (100, 2), (114, 3)] {
-        assert_eq!(at(t).animal["eaten"], amount);
-    }
+    let bites: Vec<_> = samples
+        .iter()
+        .filter(|a| a.animal["tookBite"] == true)
+        .collect();
+    assert!(bites.len() >= participants);
+    assert!(bites.iter().all(|s| s.distance <= 8.));
+    assert!(
+        frames
+            .iter()
+            .flat_map(|f| f["animals"].as_array().unwrap())
+            .any(|a| a["shootId"] == replay["shoot"]["id"] && a["tookBite"] == false)
+    );
 }

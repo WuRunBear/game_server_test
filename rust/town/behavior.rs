@@ -1,53 +1,66 @@
 //! A reactive priority selector. Each branch either fails its condition,
 //! runs a walk -> work sequence (remembered in plan), or completes locally.
 //! No remote resources are reserved while walking.
-use super::actions::{Access, Action::*, LOCAL};
+use super::actions::{Access, Action::*, LOCAL, REACH, SIGHT};
 use super::*;
 use crate::affect::{Affect, Stimulus};
+use crate::environment::{DEEP, sample};
+use crate::fauna::grazing::{around, refuge};
 use crate::motion::HUMAN_STEP;
+use crate::rooted::Rooted;
 use serde_json::{Value, json};
+use travel::center;
 
 pub(super) fn distance(a: usize, b: usize) -> usize {
     (a % COLS).abs_diff(b % COLS) + (a / COLS).abs_diff(b / COLS)
 }
 
-// Two steps of local sight. Hazards block both travel and discovery.
-fn visible(s: &EcologySave, cell: usize) -> Vec<usize> {
-    let mut seen = Vec::with_capacity(13);
-    seen.push(cell);
-    for near in neighbours(cell).filter(|&i| safe(s, i)) {
-        seen.push(near);
-        for far in neighbours(near) {
-            if safe(s, far) && !seen.contains(&far) {
-                seen.push(far);
-            }
-        }
-    }
-    seen
+fn in_sight(p: Point, q: Point) -> bool {
+    p.distance_squared(q) <= SIGHT.powi(2)
 }
 
-fn hazard(s: &EcologySave, observer: usize, i: usize) -> u8 {
-    if !safe(s, i) {
+// This index is for the public observation. Perception of plants and
+// bodies is independently filtered around the observer's actual position.
+fn visible(p: Point) -> impl Iterator<Item = usize> {
+    around(p, SIGHT, COLS).filter(move |&i| in_sight(p, center(i)))
+}
+
+fn danger_at(s: &EcologySave, p: Point) -> bool {
+    let ground = sample(s, p);
+    ground.burning || ground.depth > DEEP
+}
+
+fn hazard(s: &EcologySave, observer: Point, p: Point) -> u8 {
+    let here = sample(s, p);
+    if here.burning || here.depth > DEEP {
         return 100;
     }
-    let nearby = neighbours(i).any(|j| distance(observer, j) <= 2 && land(s, j) && !safe(s, j));
-    s.cells[i][4] * 3 + u8::from(nearby) * 35
+    let nearby =
+        neighbours(p.cell(COLS)).any(|i| in_sight(observer, center(i)) && s.burn_age[i] == 1);
+    here.depth * 3 + u8::from(nearby) * 35
 }
 
 #[test]
 fn scoring_a_visible_destination_does_not_reveal_distant_fires() {
     let mut s = Ecology::open(42, COLS, 0, None).unwrap().state;
-    let (observer, target) = (COMMON, COMMON + 2);
-    assert!(visible(&s, observer).contains(&target));
+    let (observer, target) = (center(COMMON), center(COMMON + 2));
+    assert!(visible(observer).any(|i| i == COMMON + 2));
     let clear = hazard(&s, observer, target);
-    s.burn_age[target + 1] = 1;
+    s.burn_age[COMMON + 3] = 1;
     assert_eq!(hazard(&s, observer, target), clear);
-    assert!(hazard(&s, observer + 1, target) > clear);
+    assert!(hazard(&s, center(COMMON + 1), target) > clear);
 }
 
-fn company(family: &[Resident], i: usize, observer: &Resident) -> u8 {
-    // The decision can use nearby family members, not the global population.
-    let n = family.iter().filter(|r| r.cell == i).count() - usize::from(observer.cell == i);
+fn company(family: &[Resident], p: Point, observer: &Resident) -> u8 {
+    let n = family
+        .iter()
+        .filter(|r| {
+            !std::ptr::eq(*r, observer)
+                && r.body.exposure.alive()
+                && in_sight(observer.motion.position, r.motion.position)
+                && r.motion.position.distance_squared(p) <= 100. * 100.
+        })
+        .count();
     (n * 25) as u8
 }
 
@@ -55,7 +68,7 @@ impl Human {
     pub(super) fn feelings(
         &self,
         s: &EcologySave,
-        cell: usize,
+        position: Point,
         id: u64,
         crowd: u8,
         last: Action,
@@ -66,7 +79,7 @@ impl Human {
             Stimulus {
                 hunger: self.hunger * 8,
                 fatigue: (10 - self.stamina) * 10,
-                danger: hazard(s, cell, cell),
+                danger: hazard(s, position, position),
                 crowd,
                 reward: match last {
                     Eat | Feed | Store => 65,
@@ -90,77 +103,109 @@ struct Decision<'a> {
     affect: Affect,
 }
 impl Decision<'_> {
-    fn site(&self, cell: usize) -> Access {
+    fn site(&self, position: Point) -> Access {
         Access {
             home: Some(home(self.index)),
             tick: self.tick,
-            cell,
+            position,
         }
     }
-    fn can(&self, action: Action, cell: usize) -> bool {
-        self.site(cell)
-            .check(self.s, self.stores, &self.r.body, action)
-            .is_ok()
+    fn sees(&self, i: usize) -> bool {
+        in_sight(self.r.motion.position, center(i))
     }
     fn local(&self, action: Action) -> Option<Intent> {
-        self.can(action, self.r.cell)
-            .then_some(Intent::new(action, self.r.cell))
+        let access = self.site(self.r.motion.position);
+        access
+            .check(self.s, self.stores, &self.r.body, action)
+            .ok()?;
+        Some(Intent::new(action, access.target(self.s, action)))
+    }
+    fn plants(&self, hint: Option<usize>) -> impl Iterator<Item = (usize, Point)> + '_ {
+        self.s
+            .reachable_grass(self.r.motion.position, SIGHT)
+            .filter(move |&(_, i, _, _)| hint.is_none_or(|target| i == target))
+            .map(|(_, i, id, _)| (i, Rooted::position(self.s, i, id)))
+            .filter(|&(_, p)| {
+                self.site(p)
+                    .check(self.s, self.stores, &self.r.body, Forage)
+                    .is_ok()
+            })
     }
     fn choices(&self) -> Vec<Intent> {
         let mut choices: Vec<_> = LOCAL.into_iter().filter_map(|a| self.local(a)).collect();
-        for i in visible(self.s, self.r.cell).into_iter().skip(1) {
-            if safe(self.s, self.r.cell) && self.can(Forage, i) {
-                choices.push(Intent::new(Forage, i));
+        if !self.danger() {
+            for (i, _) in self.plants(None) {
+                let order = Intent::new(Forage, i);
+                if !choices.contains(&order) {
+                    choices.push(order);
+                }
             }
-            if distance(self.r.cell, i) == 1 {
+        }
+        for i in visible(self.r.motion.position) {
+            if i != self.r.cell && !sample(self.s, center(i)).burning {
                 choices.push(Intent::new(Walk, i));
             }
         }
         choices
     }
     fn danger(&self) -> bool {
-        !safe(self.s, self.r.cell)
+        danger_at(self.s, self.r.motion.position)
     }
-    fn appeal(&self, i: usize) -> i32 {
-        let shelter = if i == home(self.index) {
+    fn appeal(&self, p: Point, food: u8) -> i32 {
+        let shelter = if self.site(p).at(home(self.index)) {
             100
         } else {
-            self.s.canopy[i]
+            self.s.canopy[p.cell(COLS)]
         };
         self.affect.attraction(
-            self.s.cells[i][2].saturating_mul(2),
+            food.saturating_mul(2),
             shelter,
-            company(self.family, i, self.r),
-            hazard(self.s, self.r.cell, i),
+            company(self.family, p, self.r),
+            hazard(self.s, self.r.motion.position, p),
         )
     }
-    fn escape(&self) -> Option<Intent> {
-        neighbours(self.r.cell)
-            .filter(|&i| safe(self.s, i))
-            .max_by_key(|&i| self.appeal(i) - distance(i, home(self.index)) as i32 * 12)
-            .map(|i| Intent::new(Walk, i))
+    // A nearby bank may lie in the very same catchment. Look outward
+    // from the body and take the first reachable strip of safe ground.
+    fn escape(&self) -> Option<Point> {
+        refuge(
+            self.s,
+            self.r.motion.position,
+            draw(self.s.seed, self.tick, self.index),
+            |_| true,
+        )
+    }
+    fn forage_goal(&self, hint: Option<usize>) -> Option<(usize, Point)> {
+        let from = self.r.motion.position;
+        self.plants(hint).max_by_key(|&(_, p)| {
+            let available = self.s.grass_near(p, REACH);
+            let distance = from.distance_squared(p).sqrt() as i32;
+            self.appeal(p, available) - distance
+        })
     }
     fn gather(&self) -> Option<Intent> {
-        let cell = self.r.cell;
-        let body = &self.r.body;
-        visible(self.s, cell)
-            .into_iter()
-            .filter(|&i| self.can(Forage, i))
-            .max_by_key(|&i| {
-                // Seek a full load, balancing travel against the density of
-                // the patch. Individual ties split the traffic in a crowd.
-                let available = i32::from(self.s.cells[i][2]);
-                let useful = available.min(i32::from(body.capacity - body.carrying));
-                (
-                    useful * 5 + available.min(30) - 8 * distance(cell, i) as i32 + self.appeal(i),
-                    draw(self.s.seed ^ self.index as u32, self.s.day, i),
-                )
-            })
-            .map(|i| Intent::new(Forage, i))
+        self.local(Forage)
+            .or_else(|| self.forage_goal(None).map(|(i, _)| Intent::new(Forage, i)))
+    }
+    // The h-number is only a search hint. Keep the same distance and
+    // risk trade-off for both the chosen shoot and the actual journey.
+    fn destination(&self, task: Intent) -> Option<Point> {
+        let from = self.r.motion.position;
+        let i = task.target;
+        match task.action {
+            Forage if self.r.plan == Some(task) => None,
+            Forage if self.local(Forage) == Some(task) => None,
+            Forage => self
+                .forage_goal(Some(i))
+                .map(|(_, p)| p)
+                .filter(|&p| p != from),
+            Walk => Some(center(i).toward(from, 30.)),
+            Feed | Take | Store if !self.site(from).at(i) => Some(center(i).toward(from, 40.)),
+            _ => None,
+        }
     }
     fn go_home(&self) -> Option<Intent> {
         let h = home(self.index);
-        (h != self.r.cell).then_some(Intent::new(Walk, h))
+        (!self.site(self.r.motion.position).at(h)).then_some(Intent::new(Walk, h))
     }
     fn meal(&self) -> Option<Intent> {
         let hunger = self.r.body.hunger;
@@ -175,8 +220,9 @@ impl Decision<'_> {
         }
         self.gather()
             .or_else(|| {
-                let i = self.r.cell;
-                (distance(i, COMMON) <= 2 && i != COMMON && self.stores.granary > 0)
+                (self.sees(COMMON)
+                    && !self.site(self.r.motion.position).at(COMMON)
+                    && self.stores.granary > 0)
                     .then_some(Intent::new(Walk, COMMON))
             })
             .or_else(|| self.local(Rest))
@@ -187,24 +233,23 @@ impl Decision<'_> {
             return None;
         }
         let h = home(self.index);
-        let d = distance(h, self.r.cell);
-        if d <= 2 {
+        if self.sees(h) {
             let yard = &self.stores.yards[self.index / FAMILY];
             if !b.rations && yard.feed < self.need && yard.food >= 8 {
                 return Some(Intent::new(Feed, h));
             }
             if !b.rations
                 && yard.food >= 40 - u16::from(self.affect.social) / 5
-                && distance(self.r.cell, COMMON) <= 2
+                && self.sees(COMMON)
                 && self.stores.granary < PUBLIC_CAP
-                && safe(self.s, COMMON)
+                && !danger_at(self.s, center(COMMON))
             {
                 return Some(Intent::new(Store, COMMON));
             }
-            if !safe(self.s, h) || yard.food >= CAP {
-                if distance(self.r.cell, COMMON) <= 2
+            if danger_at(self.s, center(h)) || yard.food >= CAP {
+                if self.sees(COMMON)
                     && self.stores.granary < PUBLIC_CAP
-                    && safe(self.s, COMMON)
+                    && !danger_at(self.s, center(COMMON))
                 {
                     return Some(Intent::new(Store, COMMON));
                 }
@@ -235,7 +280,7 @@ impl Decision<'_> {
         if self.r.body.stamina < 3 + self.affect.shelter / 25 {
             return self.local(Rest);
         }
-        if distance(self.r.cell, h) > 2 {
+        if !self.sees(h) {
             return self.go_home();
         }
         let yard = &self.stores.yards[self.index / FAMILY];
@@ -243,7 +288,9 @@ impl Decision<'_> {
         // fail and never acts as an actual reservation or edible stock.
         let mut incoming = 0;
         for other in self.family {
-            if distance(self.r.cell, other.cell) > 2 {
+            if !other.body.exposure.alive()
+                || !in_sight(self.r.motion.position, other.motion.position)
+            {
                 continue;
             }
             match other.plan {
@@ -259,8 +306,8 @@ impl Decision<'_> {
             }
         }
         if yard.food + incoming < 12
-            && distance(self.r.cell, COMMON) <= 2
-            && safe(self.s, COMMON)
+            && self.sees(COMMON)
+            && !danger_at(self.s, center(COMMON))
             && self.stores.granary > 0
         {
             return Some(Intent::new(Take, COMMON));
@@ -278,12 +325,7 @@ impl Decision<'_> {
             return self
                 .r
                 .order
-                .filter(|p| {
-                    p.action == Walk
-                        && distance(self.r.cell, p.target) == 1
-                        && safe(self.s, p.target)
-                })
-                .or_else(|| self.escape());
+                .filter(|p| p.action == Walk && !danger_at(self.s, center(p.target)));
         }
         // Higher-priority branches interrupt a running sequence. A failed
         // arrival never grants a duplicate meal or harvest.
@@ -299,32 +341,17 @@ impl Decision<'_> {
 
 impl Resident {
     pub(super) fn walk(&mut self, s: &EcologySave) {
-        let old = self.cell;
+        let old = self.motion.position;
         if !self.motion.advance(s, &mut self.cell, HUMAN_STEP) {
             self.activity = Blocked;
             self.plan = None;
             return;
         }
-        if old != self.cell {
-            self.body.travel(old, self.cell);
-        }
+        self.body.travel(old, self.motion.position);
         if self.motion.goal.is_none() && self.plan.is_none() {
             self.activity = Idle;
         }
     }
-}
-
-// Travel straight to nearby work, including diagonal approaches when both
-// sides of the corner are clear. Longer journeys reconsider each waypoint.
-fn waypoint(s: &EcologySave, start: usize, target: usize) -> Option<usize> {
-    let gap = distance(start, target);
-    let closer = || neighbours(start).filter(|&i| distance(i, target) < gap);
-    if gap <= 2 && safe(s, target) && closer().all(|i| safe(s, i)) {
-        return Some(target);
-    }
-    closer()
-        .filter(|&i| safe(s, i))
-        .min_by_key(|&i| s.cells[i][4])
 }
 
 impl Town {
@@ -335,9 +362,9 @@ impl Town {
         let r = &self.residents[index];
         r.body.feelings(
             s,
-            r.cell,
+            r.motion.position,
             index as u64,
-            company(self.family(index), r.cell, r),
+            company(self.family(index), r.motion.position, r),
             r.activity,
         )
     }
@@ -361,12 +388,16 @@ impl Town {
         event_only: bool,
     ) -> Option<Value> {
         let r = &self.residents[index];
-        if tick % CYCLE >= ORDER_DEADLINE || r.advised || r.order.is_some() {
+        if !r.body.exposure.alive()
+            || tick % CYCLE >= ORDER_DEADLINE
+            || r.advised
+            || r.order.is_some()
+        {
             return None;
         }
         let d = self.decision(s, tick, index);
         let h = home(index);
-        let yard = (distance(h, r.cell) <= 2).then_some(&self.stores.yards[index / FAMILY]);
+        let yard = d.sees(h).then_some(&self.stores.yards[index / FAMILY]);
         if event_only
             && !d.danger()
             && r.body.hunger < 6
@@ -379,17 +410,19 @@ impl Town {
         if choices.is_empty() {
             return None;
         }
-        let nearby:Vec<_>=visible(s,r.cell).into_iter().map(|i|json!({
+        let nearby:Vec<_>=visible(r.motion.position).map(|i|json!({
             "cellId":format!("h{i}"),"grass":s.cells[i][2],"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
         })).collect();
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
             "name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
             "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,
+            "exposure":r.body.exposure.view(),"depth":sample(s,r.motion.position).depth,
+            "grassNear":s.grass_near(r.motion.position,REACH),
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
-            "granary":(distance(r.cell,COMMON)<=2).then_some(self.stores.granary),
+            "granary":d.sees(COMMON).then_some(self.stores.granary),
             "nearby":nearby,"choices":choices}),
         )
     }
@@ -402,6 +435,7 @@ impl Town {
         answer: &Value,
     ) -> bool {
         if day != s.day
+            || !self.residents[index].body.exposure.alive()
             || tick % CYCLE >= ORDER_DEADLINE
             || self.residents[index].advised
             || self.residents[index].order.is_some()
@@ -435,14 +469,26 @@ impl Town {
             if tick % CYCLE == ORDER_DEADLINE {
                 r.advised = false;
             }
+            if !r.body.exposure.alive() {
+                continue;
+            }
             let hunger = r.body.hunger;
-            r.body.metabolize(1);
-            if r.motion.goal.is_some() {
+            let moving = r.motion.goal.is_some();
+            if moving {
                 r.walk(s);
                 // Reconsider remaining work on the tick after arrival.
                 r.reconsider = if r.motion.goal.is_some() { 1 } else { 2 };
-            } else if (r.body.hunger != hunger && r.body.ready_at <= tick)
-                || !safe(s, r.cell) && r.activity != Blocked
+            }
+            r.body.step(s, r.motion.position);
+            if !r.body.exposure.alive() {
+                r.order = None;
+                r.plan = None;
+                r.motion.goal = None;
+                r.activity = Idle;
+                r.reconsider = 1;
+            } else if !moving
+                && ((r.body.hunger != hunger && r.body.ready_at <= tick)
+                    || danger_at(s, r.motion.position) && r.activity != Blocked)
             {
                 r.reconsider = 0;
             }
@@ -451,6 +497,9 @@ impl Town {
         for offset in 0..PEOPLE {
             let i = (first + offset) % PEOPLE;
             let r = &mut self.residents[i];
+            if !r.body.exposure.alive() {
+                continue;
+            }
             r.reconsider = r.reconsider.saturating_sub(1);
             if r.reconsider > 0 {
                 continue;
@@ -471,51 +520,53 @@ impl Town {
     }
     pub(super) fn decide(&mut self, index: usize, tick: u64, s: &mut EcologySave) {
         let r = &mut self.residents[index];
-        if r.motion.goal.is_some() {
+        if let Some(goal) = r.motion.goal {
             // Notice a patch picked clean within sight before reaching it.
             // Nothing has been reserved, and completed travel is never refunded.
-            if let Some(Intent {
-                action: Forage,
-                target,
-            }) = r.plan
-                && s.cells[target][2] < crate::food::SERVING.units
-                && visible(s, r.cell).contains(&target)
+            if matches!(r.plan, Some(Intent { action: Forage, .. }))
+                && s.grass_near(goal, REACH) < crate::food::SERVING.units
             {
                 r.plan = None;
                 r.motion.goal = None;
                 r.activity = Blocked;
+                return;
             }
-            return;
+            if !danger_at(s, r.motion.position) || !danger_at(s, goal) {
+                return;
+            }
+            r.motion.goal = None;
         }
-        if r.body.ready_at > tick && safe(s, r.cell) {
+        if r.body.ready_at > tick && !danger_at(s, r.motion.position) {
             return;
         }
         let d = self.decision(s, tick, index);
         let intent = d.select();
+        let goal = match intent {
+            Some(task) => d.destination(task),
+            None if d.danger() => d.escape(),
+            None => None,
+        };
         let r = &mut self.residents[index];
         r.order = None;
         r.plan = None;
-        let Some(task) = intent else {
-            r.activity = if safe(s, r.cell) { Idle } else { Blocked };
-            return;
-        };
-        let target = task.target;
-        if r.cell != target {
-            if let Some(i) = waypoint(s, r.cell, target) {
-                r.motion.goal = Some(place(i, index % FAMILY));
-                r.activity = Walk;
-                if i != target || task.action != Walk {
-                    r.plan = Some(task);
-                }
-            } else {
-                r.activity = Blocked;
-            }
+        if let Some(p) = goal {
+            r.motion.goal = Some(p);
+            r.activity = Walk;
+            r.plan = intent.filter(|t| t.action != Walk);
             return;
         }
+        let Some(task) = intent else {
+            r.activity = if danger_at(s, r.motion.position) {
+                Blocked
+            } else {
+                Idle
+            };
+            return;
+        };
         let access = Access {
             home: Some(home(index)),
             tick,
-            cell: r.cell,
+            position: r.motion.position,
         };
         r.activity = if access
             .execute(s, &mut self.stores, &mut r.body, task.action)

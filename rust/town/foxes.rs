@@ -1,5 +1,5 @@
-//! Old town saves own fox routes. Migrate their precise progress to the
-//! shared hunter clock once; all landscapes then use the same movement.
+//! Old towns stored fox routes separately. Finish each existing journey
+//! once before switching to free movement.
 use super::{COLS, Ecology, Town, travel::center};
 use crate::{ecology::CYCLE, motion::Point};
 use serde::{Deserialize, Serialize};

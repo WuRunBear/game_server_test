@@ -12,6 +12,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+mod spatial;
+use spatial::Track;
+pub(super) use spatial::spatial_affect;
+
 const CROSS: u64 = 13;
 const WALK: u64 = 25;
 const BURN: u64 = CYCLE / 4;
@@ -29,6 +33,8 @@ struct Schedule {
     birthday: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trip: Option<Trip>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    track: Option<Track>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,6 +78,7 @@ impl Schedule {
                     1 + (roll >> 16) % CYCLE
                 },
             trip: None,
+            track: None,
         }
     }
     fn wake(self, now: u64) -> u64 {
@@ -97,7 +104,12 @@ impl EcologySave {
             .as_ref()
             .and_then(|c| {
                 let i = c.0.binary_search_by_key(&fox.id, |a| a.id).ok()?;
-                c.0[i].trip.map(|r| r.position(tick, self.cols))
+                let a = c.0[i];
+                if let Some(r) = a.trip {
+                    Some(r.position(tick, self.cols))
+                } else {
+                    a.track.map(|t| (t.position, t.goal.is_some()))
+                }
             })
             .unwrap_or((center(fox.cell, self.cols), false))
     }
@@ -127,7 +139,7 @@ impl Pack {
         s.events.fox_deaths += 1;
         if fox.age >= LIFESPAN {
             self.stats.old_age += 1;
-        } else {
+        } else if fox.energy == 0 {
             self.stats.starved += 1;
         }
     }
@@ -137,6 +149,7 @@ impl Ecology {
     pub(crate) fn restore_hunters(&mut self, phase: u64) -> Result<(), String> {
         let now = self.state.day * CYCLE + phase;
         let s = &mut self.state;
+        let spatial = s.spatial();
         let schedule = s.hunter_clock.get_or_insert_with(|| {
             HunterClock(
                 s.foxes
@@ -149,9 +162,12 @@ impl Ecology {
             return Err("invalid hunter roster".into());
         }
         let pack = &mut self.fauna.pack;
+        if spatial {
+            pack.rebuild_mobile();
+        }
         pack.in_transit.fill(false);
         pack.next_event = u64::MAX;
-        for (a, fox) in schedule.0.iter().zip(&s.foxes) {
+        for (a, fox) in schedule.0.iter_mut().zip(&s.foxes) {
             if a.id != fox.id
                 || !(now + 1..=now + RECOVERY).contains(&a.ready)
                 || !(now + 1..=now + BURN).contains(&a.burn)
@@ -174,11 +190,24 @@ impl Ecology {
                 }
                 let cell = r.position(now, s.cols).0.cell(s.cols);
                 let other = if cell == r.from { r.to } else { r.from };
-                if cell != fox.cell || self.fox_at[other].is_some() {
+                if cell != fox.cell || (a.track.is_none() && self.fox_at[other].is_some()) {
                     return Err("invalid fox location".into());
                 }
                 pack.in_transit[r.to] = true;
                 pack.in_transit[r.from] = true;
+            }
+            if spatial {
+                let p = a.trip.map(|r| r.position(now, s.cols).0);
+                let track = a.track.get_or_insert_with(|| {
+                    Track::new(p.unwrap_or_else(|| center(fox.cell, s.cols)))
+                });
+                if !track.valid(fox.cell, s.cols)
+                    || p.is_some_and(|p| p != track.position || track.goal.is_some())
+                {
+                    return Err("invalid hunter track".into());
+                }
+            } else if a.track.is_some() {
+                return Err("unexpected hunter track".into());
             }
             pack.next_event = pack.next_event.min(a.wake(now));
         }
@@ -202,6 +231,7 @@ impl Ecology {
             .expect("validated route");
         let a = &mut clock.0[k];
         a.trip = Some(Trip { from, to, start });
+        a.track = None;
         a.ready = (start + WALK).max(now + 1);
     }
 
@@ -209,6 +239,10 @@ impl Ecology {
         if tick % CYCLE == 1 {
             self.state.begin_day();
             self.fauna.pack.stats = FoxStats::default();
+        }
+        if self.state.spatial() {
+            self.spatial_hunters(tick, wildlife);
+            return;
         }
         if tick < self.fauna.pack.next_event {
             return;
@@ -482,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn founders_act_before_the_old_first_round() {
+    fn founders_move_off_center_and_resume_the_same_path() {
         let mut world = crate::World::open("town", "town", 32, None).unwrap();
         for tick in 1..200 {
             world.step().unwrap();
@@ -496,27 +530,28 @@ mod tests {
                 .iter()
                 .find(|f| live.state.fox_position(f, tick).1)
             {
-                let departure = *f;
+                let id = f.id;
+                let mut previous = live.state.fox_position(f, tick).0;
+                let mut moved = false;
                 let snapshot =
                     serde_json::from_slice(&serde_json::to_vec(&world.save()).unwrap()).unwrap();
                 let mut copy = crate::World::open("town", "town", 32, Some(snapshot)).unwrap();
-                for _ in 0..WALK {
+                for elapsed in 1..=WALK {
                     world.step().unwrap();
+                    let crate::world::Scene::Landscape(l) = &world.scene else {
+                        unreachable!()
+                    };
+                    let s = &l.eco.state;
+                    let fox = s.foxes.iter().find(|f| f.id == id).unwrap();
+                    let p = s.fox_position(fox, tick + elapsed).0;
+                    assert!(previous.distance_squared(p) <= 5.501 * 5.501);
+                    assert_eq!(p.cell(s.cols), fox.cell);
+                    moved |= previous != p && p != center(fox.cell, s.cols);
+                    previous = p;
                 }
+                assert!(moved);
                 copy.advance_empty(WALK).unwrap();
                 assert!(world.save() == copy.save());
-                let crate::world::Scene::Landscape(l) = &copy.scene else {
-                    unreachable!()
-                };
-                let arrival = l
-                    .eco
-                    .state
-                    .foxes
-                    .iter()
-                    .find(|g| g.id == departure.id)
-                    .unwrap();
-                assert!(l.eco.terrain.neighbours[departure.cell].contains(&arrival.cell));
-                assert!(!l.eco.state.fox_position(arrival, tick + WALK).1);
                 return;
             }
         }

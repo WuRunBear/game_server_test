@@ -1,6 +1,7 @@
 //! A patch supplies resources and hazards. Crossing its boundary is a
 //! consequence of moving, not an instruction to teleport to its centre.
-use super::{COLS, EcologySave, safe};
+use super::{COLS, EcologySave};
+use crate::environment::{sample, speed};
 use crate::motion::Point;
 use serde::{Deserialize, Serialize};
 
@@ -11,8 +12,7 @@ pub(super) fn center(cell: usize) -> Point {
     }
 }
 
-// Different hands can approach the same resource from different positions.
-// Vary the landing point by patch, but keep it stable across reconnections.
+// Historical starting layouts. This is not a travel destination.
 pub(super) fn place(cell: usize, slot: usize) -> Point {
     let center = center(cell);
     let slot = (slot * 7 + cell * 9) % 25;
@@ -58,24 +58,18 @@ impl Motion {
             && self.goal.is_none_or(|p| inside(p) && p != self.position)
     }
 
-    // Recheck the next stretch on every tick. Escape from a hazardous
-    // starting patch is allowed, cutting diagonally through a hazard is not.
-    pub fn advance(&mut self, s: &EcologySave, cell: &mut usize, speed: f64) -> bool {
+    // Water changes travel time. A fire can turn a mover away, but a
+    // burning start must not trap it in place.
+    pub fn advance(&mut self, s: &EcologySave, cell: &mut usize, pace: f64) -> bool {
         let Some(goal) = self.goal else { return true };
-        let next = self.position.toward(goal, speed);
-        let dest = next.cell(COLS);
-        let diagonal = dest / COLS != *cell / COLS && dest % COLS != *cell % COLS;
-        if !safe(s, goal.cell(COLS))
-            || (dest != *cell && !safe(s, dest))
-            || diagonal
-                && (!safe(s, *cell / COLS * COLS + dest % COLS)
-                    || !safe(s, dest / COLS * COLS + *cell % COLS))
-        {
+        let here = sample(s, self.position);
+        let next = self.position.toward(goal, pace * speed(here.depth));
+        if sample(s, goal).burning || (!here.burning && sample(s, next).burning) {
             self.goal = None;
             return false;
         }
         self.position = next;
-        *cell = dest;
+        *cell = next.cell(COLS);
         if next == goal {
             self.goal = None;
         }

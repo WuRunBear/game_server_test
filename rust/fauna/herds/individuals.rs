@@ -4,9 +4,13 @@ use super::{Body, GRAZERS, Kind, RABBIT, Species, VOLE, company, deposit};
 use crate::{
     affect::Affect,
     ecology::{CYCLE, EcologySave, MAX_SAFE, draw, safe_ground as dry},
+    environment::{self, DEEP, Exposure},
     fauna::{
         Fauna, appraise, exposure,
-        grazing::{BITE, Consumer, Diner, Grazing, choose_shoot, within_reach},
+        grazing::{
+            BITE, Consumer, Diner, Grazing, around, choose_shoot, forage_near, refuge, safe_at,
+            wander, within_reach,
+        },
         predation::Quarry,
     },
     food::GroundFood,
@@ -16,7 +20,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 #[cfg(test)]
 mod tests;
@@ -24,6 +28,12 @@ mod tests;
 // Only used to validate and resume journeys from town v3-v5 / ecology v9.
 const LEGACY_TRIPS: [(u64, usize); 3] = [(200, 160), (560, 160), (1050, 90)];
 const TRIP_STEPS: u64 = 56;
+const SIGHT: f64 = 150.;
+// The persistent count is a byte. Spatial motion only needs to guard
+// against overflow, not the legacy per-habitat population rule.
+fn index_capacity(spatial: bool) -> u16 {
+    if spatial { u16::from(u8::MAX) } else { 100 }
+}
 const PULSE: u64 = CYCLE / 5;
 
 // next is a wake time when stationary and the departure time while travelling.
@@ -55,6 +65,8 @@ struct Schedule {
     slots: HashMap<u64, usize>,
     wake: Vec<Vec<u64>>,
     local: Vec<Vec<u64>>,
+    // Only these animals need a water update between changes of terrain.
+    exposed: BTreeSet<u64>,
 }
 
 impl Schedule {
@@ -83,6 +95,14 @@ impl Schedule {
         let row = &mut self.local[cell];
         row.remove(row.binary_search(&id).expect("grazer location"));
     }
+
+    fn watch_water(&mut self, s: &EcologySave, a: &Grazer) {
+        if a.exposure != Exposure::default() || environment::sample(s, a.position).depth > 0 {
+            self.exposed.insert(a.id);
+        } else {
+            self.exposed.remove(&a.id);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -93,6 +113,12 @@ enum Activity {
     Fleeing,
     Grazing,
     Hungry,
+}
+
+// Coarse worlds never accrue either spatial state. Preserve their existing
+// save representation while still resuming a wet or tired animal exactly.
+fn is_default<T: PartialEq + Default>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,6 +138,12 @@ struct Grazer {
     activity: Activity,
     ate: bool,
     crossings: u8,
+    // Distance not yet charged as travel effort. A step crossing an index
+    // boundary costs precisely as much as a step anywhere else.
+    #[serde(default, skip_serializing_if = "is_default")]
+    distance: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    exposure: Exposure,
     #[serde(default)]
     clock: Clock,
 }
@@ -144,7 +176,7 @@ impl Kind {
     }
 }
 
-// Ordinary walks end inside the patch, away from its edges.
+// Destination used by the original coarse landscape simulations.
 fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
     Point {
         x: (cell % cols * 100 + 11 + (entropy % 79) as usize) as f64,
@@ -169,12 +201,14 @@ impl Grazer {
         fauna: &Fauna,
         arrivals: &mut Grazing,
     ) {
-        let danger = !dry(s, self.cell(s)) || fauna.pack.threatens(self.cell(s), self.kind);
-        if let Some(id) = self.shoot.take()
+        let danger =
+            !safe_at(s, self.position) || fauna.pack.threatens_at(s, self.position, self.kind);
+        let goal = self.goal.take();
+        if let (Some(id), Some(p)) = (self.shoot.take(), goal)
             && !self.ate
             && !danger
         {
-            arrivals.arrive(s, id, self.diner(k));
+            arrivals.arrive(s, id, p, self.diner(k));
         }
         let jitter = u64::from(draw(s.seed ^ 0x5771, now, self.id as usize) % 43);
         let energy = u64::from(self.body.energy);
@@ -222,10 +256,21 @@ impl Grazer {
         profile.store(s, i, profile.count(s, i) - 1, total);
     }
     fn affect(&self, s: &EcologySave, fauna: &Fauna) -> Affect {
+        self.sense(s, fauna, self.kind.profile().count(s, self.cell(s)) - 1)
+    }
+
+    fn sense(&self, s: &EcologySave, fauna: &Fauna, others: u16) -> Affect {
         let p = self.kind.profile();
         let i = self.cell(s);
-        let danger = if fauna.pack.threatens(i, self.kind) {
+        let danger = if fauna.pack.threatens_at(s, self.position, self.kind) {
             100
+        } else if s.spatial() {
+            let patch = environment::sample(s, self.position);
+            if patch.burning {
+                100
+            } else {
+                (patch.depth * 4).min(100)
+            }
         } else {
             exposure(s, i)
         };
@@ -233,10 +278,55 @@ impl Grazer {
             s.seed ^ p.seed_offset ^ 0x643a,
             self.id,
             (self.body.energy * 100 / p.capacity.energy) as u8,
-            p.grass_food(s, i),
+            if s.spatial() {
+                s.grass_near(self.position, 52.).min(100)
+            } else {
+                p.grass_food(s, i)
+            },
             danger,
-            company(p.count(s, i) - 1),
+            company(others),
         )
+    }
+
+    // Use nearby individuals and plants. The destination may be on this
+    // side of a boundary, diagonally across it, or several buckets away.
+    fn explore(&mut self, s: &EcologySave, fauna: &Fauna, phase: u64, mood: Affect) {
+        let at = self.position;
+        let risk = |p| fauna.pack.threatens_at(s, p, self.kind);
+        let danger = !safe_at(s, at) || risk(at);
+        let roll = draw(s.seed ^ self.id as u32, s.day, phase as usize);
+        if !danger && !self.ate {
+            let sight = (90. + f64::from(mood.appetite)).min(SIGHT);
+            if let Some((id, goal)) =
+                forage_near(s, at, sight, self.kind.profile().diet, |p| !risk(p))
+            {
+                self.shoot = Some(id);
+                self.goal = Some(goal);
+                self.activity = Activity::Roaming;
+                return;
+            }
+        }
+        if danger || !self.ate || roll % 100 < u32::from(mood.curiosity) / 3 {
+            // In the absence of forage, search beyond the current view.
+            self.goal = if danger {
+                refuge(s, at, roll, |p| !risk(p))
+            } else {
+                wander(s, at, roll, |p| !risk(p))
+            };
+            if self.goal.is_some() {
+                self.activity = if danger {
+                    Activity::Fleeing
+                } else {
+                    Activity::Roaming
+                };
+                return;
+            }
+        }
+        self.activity = if self.ate {
+            Activity::Resting
+        } else {
+            Activity::Hungry
+        };
     }
 
     fn decide(&mut self, s: &EcologySave, t: &Terrain, fauna: &Fauna, phase: u64) {
@@ -297,8 +387,8 @@ impl Grazer {
         };
         self.shoot = target.map(|(id, _)| id);
         let goal = target.map_or_else(|| stop(to, s.cols, roll), |(_, point)| point);
-        if !self.reached(goal, s.cols) {
-            self.goal = Some(goal);
+        self.goal = Some(goal);
+        if !self.reached(goal, s) {
             self.activity = if alarm {
                 Activity::Fleeing
             } else {
@@ -309,57 +399,126 @@ impl Grazer {
         }
     }
 
-    fn reached(&self, goal: Point, cols: usize) -> bool {
-        self.position == goal || (self.shoot.is_some() && within_reach(self.position, goal, cols))
+    fn reached(&self, goal: Point, s: &EcologySave) -> bool {
+        self.position == goal
+            || (self.shoot.is_some()
+                && (s.spatial() || self.cell(s) == goal.cell(s.cols))
+                && within_reach(self.position, goal))
     }
 
-    fn walk(&mut self, s: &mut EcologySave) {
+    fn walk(&mut self, s: &mut EcologySave) -> bool {
         let goal = self.goal.expect("active journey");
-        let next = self.position.toward(goal, self.kind.speed());
+        let speed = if s.spatial() {
+            self.kind.speed() * environment::speed(environment::sample(s, self.position).depth)
+        } else {
+            self.kind.speed()
+        };
+        let next = self.position.toward(goal, speed);
         let dest = next.cell(s.cols);
-        if !dry(s, goal.cell(s.cols))
-            || (dest != self.cell(s) && self.kind.profile().count(s, dest) >= 100)
+        // Aim for safety, but travelling to it can still involve a crossing.
+        if !safe_at(s, goal)
+            || (!s.spatial() && s.cells[dest][0] == 0)
+            || (s.spatial()
+                && environment::sample(s, next).burning
+                && !environment::sample(s, self.position).burning)
+            || (dest != self.cell(s)
+                && self.kind.profile().count(s, dest) >= index_capacity(s.spatial()))
         {
             self.goal = None;
             self.shoot = None;
         } else {
+            if s.spatial() {
+                self.distance += self.position.distance_squared(next).sqrt();
+            }
             if dest != self.cell(s) {
                 self.remove(s);
                 self.position = next;
-                self.crossings += 1;
+                if !s.spatial() {
+                    self.crossings += 1;
+                }
                 self.add(s);
             } else {
                 self.position = next;
             }
-            if self.reached(goal, s.cols) {
-                self.goal = None;
+            if !self.reached(goal, s) {
+                return true;
             }
         }
-        if self.goal.is_none() {
-            self.activity = if self.ate {
-                Activity::Resting
-            } else {
-                Activity::Hungry
-            };
-        }
+        self.activity = if self.ate {
+            Activity::Resting
+        } else {
+            Activity::Hungry
+        };
+        false
     }
 }
 
 impl Wildlife {
+    fn neighbours(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        radius: f64,
+        kind: Kind,
+    ) -> impl Iterator<Item = &Grazer> {
+        around(at, radius, s.cols)
+            .flat_map(|i| self.schedule.local[i].iter())
+            .map(|&id| &self.animals[self.index(id)])
+            .filter(move |a| a.kind == kind && at.distance_squared(a.position) <= radius * radius)
+    }
+
+    pub(in crate::fauna) fn prey_near(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        radius: f64,
+        kind: Kind,
+    ) -> Option<(u64, Point, Body)> {
+        self.neighbours(s, at, radius, kind)
+            .min_by(|a, b| {
+                at.distance_squared(a.position)
+                    .total_cmp(&at.distance_squared(b.position))
+                    .then(a.id.cmp(&b.id))
+            })
+            .map(|a| (a.id, a.position, a.body))
+    }
+
+    pub(in crate::fauna) fn capture_id(&mut self, s: &mut EcologySave, id: u64) -> Body {
+        let k = self.index(id);
+        match self.animals[k].kind {
+            Kind::Rabbit => s.events.kills += 1,
+            Kind::Vole => s.events.vole_kills += 1,
+        }
+        self.take(s, k).body
+    }
+
     fn spawn(&mut self, kind: Kind, cell: usize, body: Body, s: &EcologySave) {
         let id = self.next_id;
         self.next_id += 1;
+        let roll = draw(s.seed ^ 0x197b, id, cell);
+        let position = if s.spatial() {
+            // Initial terrain counts give us a search bucket only. Do not
+            // leave a bare strip of land along the edges of every bucket.
+            Point {
+                x: (cell % s.cols * 100) as f64 + f64::from(roll & 65535) * 100. / 65536.,
+                y: (cell / s.cols * 100) as f64 + f64::from(roll >> 16) * 100. / 65536.,
+            }
+        } else {
+            stop(cell, s.cols, roll)
+        };
         self.animals.push(Grazer {
             id,
             kind,
             age: 0,
             body,
-            position: stop(cell, s.cols, draw(s.seed ^ 0x197b, id, cell)),
+            position,
             goal: None,
             shoot: None,
             activity: Activity::Resting,
             ate: false,
             crossings: 0,
+            distance: 0.,
+            exposure: Exposure::default(),
             clock: Clock::start(s.seed, id, self.schedule.tick, body.energy),
         });
     }
@@ -418,6 +577,9 @@ impl Wildlife {
             self.schedule.slots.insert(a.id, k);
             self.schedule.book(a.wake());
             self.schedule.enter(a.cell(s), a.id);
+            if s.spatial() && !now.is_multiple_of(CYCLE) {
+                self.schedule.watch_water(s, a);
+            }
             if a.goal.is_some() {
                 travelling.push((a.clock.next, a.id, k));
             }
@@ -445,6 +607,8 @@ impl Wildlife {
         }
         let mut totals = vec![[(0u16, Body::default()); 2]; s.cells.len()];
         let mut targets = HashMap::new();
+        let spatial = s.spatial() && version >= 7;
+        let trip_steps = if spatial { TRIP_STEPS * 3 } else { TRIP_STEPS };
         let mut last = 0;
         let mut seen = std::collections::HashSet::with_capacity(self.animals.len());
         let inside = |p: Point| {
@@ -481,10 +645,14 @@ impl Wildlife {
                 || (version < 6 && a.id <= last)
                 || a.id >= self.next_id
                 || a.age > s.day + 1
-                || s.cells[i][0] == 0
+                || (!spatial && s.cells[i][0] == 0)
                 || !(1..=cap.energy).contains(&a.body.energy)
                 || !(1..=cap.nutrients).contains(&a.body.nutrients)
                 || a.crossings > 12
+                || !a.exposure.valid()
+                || !a.exposure.alive()
+                || !(0.0..=100. + PULSE as f64 * a.kind.speed()).contains(&a.distance)
+                || (!spatial && (a.exposure != Exposure::default() || a.distance != 0.))
                 || !(now + 1..=now + PULSE).contains(&c.upkeep)
                 || c.pulses >= 5
                 || c.fertile > now + CYCLE
@@ -499,7 +667,7 @@ impl Wildlife {
                 return Err(format!("invalid grazer {}", a.id));
             }
             if let Some(goal) = a.goal {
-                if !inside(goal) || c.next > now || now - c.next >= TRIP_STEPS || c.next == 0 {
+                if !inside(goal) || c.next > now || now - c.next >= trip_steps || c.next == 0 {
                     return Err("invalid grazer departure".into());
                 }
                 let j = goal.cell(s.cols);
@@ -510,6 +678,7 @@ impl Wildlife {
                         }
                         Rooted::position(s, j, id)
                     }
+                    None if spatial => goal,
                     None => stop(
                         j,
                         s.cols,
@@ -523,11 +692,14 @@ impl Wildlife {
                 // Weather may have changed while a trip crosses midnight.
                 // Walk will reject a destination that just became unsafe.
                 if s.cells[j][0] == 0
-                    || (!dry(s, j) && (c.next - 1) / CYCLE == s.day)
-                    || a.reached(goal, s.cols)
-                    || (i % s.cols).abs_diff(j % s.cols) + (i / s.cols).abs_diff(j / s.cols) > 1
+                    || (!spatial && !dry(s, j) && (c.next - 1) / CYCLE == s.day)
+                    || (i == j && a.reached(goal, s))
+                    || (!spatial
+                        && (i % s.cols).abs_diff(j % s.cols) + (i / s.cols).abs_diff(j / s.cols)
+                            > 1)
+                    || (spatial && a.position.distance_squared(goal) > 230. * 230.)
                     || a.position
-                        .toward(goal, (c.next + TRIP_STEPS - now) as f64 * a.kind.speed())
+                        .toward(goal, (c.next + trip_steps - now) as f64 * a.kind.speed())
                         != goal
                     || goal != expected
                 {
@@ -536,7 +708,7 @@ impl Wildlife {
             }
             last = a.id;
             let (n, b) = &mut totals[i][a.kind as usize];
-            if *n >= 100 {
+            if *n >= index_capacity(spatial) {
                 return Err("overcrowded wildlife patch".into());
             }
             *n += 1;
@@ -586,6 +758,7 @@ impl Wildlife {
     fn take(&mut self, s: &mut EcologySave, k: usize) -> Grazer {
         let a = self.animals.swap_remove(k);
         self.schedule.slots.remove(&a.id);
+        self.schedule.exposed.remove(&a.id);
         if a.goal.is_some() {
             self.active.retain(|&slot| slot != k);
         }
@@ -616,7 +789,9 @@ impl Wildlife {
         let a = &mut self.animals[k];
         let p = a.kind.profile();
         let i = a.cell(s);
-        let due = p.upkeep / 5 + u16::from(a.crossings);
+        let travel = (a.distance / 100.) as u16;
+        a.distance -= f64::from(travel) * 100.;
+        let due = p.upkeep / 5 + u16::from(a.crossings) + travel;
         a.clock.upkeep += PULSE;
         a.clock.pulses += 1;
         let birthday = a.clock.pulses == 5;
@@ -658,23 +833,46 @@ impl Wildlife {
                 && a.body.energy >= p.nursery + share
                 && a.body.nutrients >= 3
         };
-        if self.next_id >= MAX_SAFE
-            || !ready(a)
-            || !dry(s, i)
-            || !p.nursery_available(
-                s,
-                i,
-                rating,
-                draw(s.seed ^ p.seed_offset, now, a.id as usize),
-            )
-        {
+        let position = a.position;
+        let roll = draw(s.seed ^ p.seed_offset, now, a.id as usize);
+        if self.next_id >= MAX_SAFE || !ready(a) || !safe_at(s, position) {
             return;
         }
-        let Some(mate) = self.schedule.local[i]
-            .iter()
-            .copied()
-            .find(|&id| id != a.id && ready(&self.animals[self.index(id)]))
-        else {
+        let mate = if s.spatial() {
+            let neighbours = self.neighbours(s, position, 52., kind);
+            let mut peers = 0;
+            let mut mate = None;
+            for other in neighbours {
+                peers += 1;
+                if other.id != a.id && ready(other) && safe_at(s, other.position) {
+                    let candidate = (position.distance_squared(other.position), other.id);
+                    if mate.is_none_or(|best| candidate < best) {
+                        mate = Some(candidate);
+                    }
+                }
+            }
+            if p.count(s, i) >= index_capacity(true)
+                || !p.nursery_conditions(
+                    peers,
+                    rating,
+                    s.grass_near(position, 52.),
+                    environment::sample(s, position).water,
+                    roll,
+                )
+            {
+                return;
+            }
+            mate.map(|(_, id)| id)
+        } else {
+            if !p.nursery_available(s, i, rating, roll) {
+                return;
+            }
+            self.schedule.local[i]
+                .iter()
+                .copied()
+                .find(|&id| id != a.id && ready(&self.animals[self.index(id)]))
+        };
+        let Some(mate) = mate else {
             return;
         };
         for n in [k, self.index(mate)] {
@@ -694,9 +892,14 @@ impl Wildlife {
             },
             s,
         );
-        let baby = self.animals.last().unwrap();
+        let newborn = self.animals.len() - 1;
+        let baby = &mut self.animals[newborn];
+        if s.spatial() {
+            baby.position = position;
+            self.schedule.watch_water(s, baby);
+        }
         baby.add(s);
-        self.schedule.slots.insert(baby.id, self.animals.len() - 1);
+        self.schedule.slots.insert(baby.id, newborn);
         self.schedule.enter(i, baby.id);
         self.schedule.book(baby.wake());
         match kind {
@@ -714,6 +917,49 @@ impl Wildlife {
     ) -> Grazing {
         self.seek(phase, s, t, fauna, None)
     }
+
+    fn water(&mut self, s: &mut EcologySave, phase: u64) {
+        if phase == 1 {
+            // Hydrology changes at dawn. A dry sleeper need not pay for
+            // another terrain lookup until then, unless it starts moving.
+            for a in &self.animals {
+                self.schedule.watch_water(s, a);
+            }
+        }
+        let now = s.day * CYCLE + phase;
+        let mut watched = std::mem::take(&mut self.schedule.exposed);
+        watched.retain(|&id| {
+            let k = self.index(id);
+            let a = &mut self.animals[k];
+            let depth = environment::sample(s, a.position).depth;
+            let submerged = depth > DEEP && a.exposure.air == 100;
+            if !a.exposure.step(depth) {
+                let dead = self.take(s, k);
+                deposit(s, dead.cell(s), dead.body.nutrients);
+                return false;
+            }
+            if submerged && a.goal.is_none() && a.clock.next > now {
+                self.schedule.cancel(a.wake());
+                a.clock.next = now;
+                self.schedule.book(a.wake());
+            }
+            a.exposure != Exposure::default()
+        });
+        self.schedule.exposed = watched;
+    }
+
+    fn mood(&self, s: &EcologySave, fauna: &Fauna, a: &Grazer) -> Affect {
+        if !s.spatial() {
+            return a.affect(s, fauna);
+        }
+        let others = self
+            .neighbours(s, a.position, 52., a.kind)
+            .filter(|other| other.id != a.id)
+            .take(10)
+            .count() as u16;
+        a.sense(s, fauna, others)
+    }
+
     fn seek(
         &mut self,
         phase: u64,
@@ -723,6 +969,9 @@ impl Wildlife {
         food: Option<&mut GroundFood>,
     ) -> Grazing {
         let now = s.day * CYCLE + phase;
+        if s.spatial() {
+            self.water(s, phase);
+        }
         self.schedule.tick = now;
         let mut ground = Grazing::default();
         let mut arrivals = Grazing::default();
@@ -749,7 +998,10 @@ impl Wildlife {
             let id = self.animals[k].id;
             let a = &mut self.animals[k];
             let from = a.cell(s);
-            a.walk(s);
+            let travelling = a.walk(s);
+            if s.spatial() {
+                self.schedule.watch_water(s, a);
+            }
             if from != a.cell(s) {
                 self.schedule.exit(from, id);
                 self.schedule.enter(a.cell(s), id);
@@ -758,7 +1010,7 @@ impl Wildlife {
                     Kind::Vole => s.events.vole_moves += 1,
                 }
             }
-            if a.goal.is_some() {
+            if travelling {
                 return true;
             }
             self.schedule.cancel((a.clock.upkeep, id));
@@ -768,6 +1020,7 @@ impl Wildlife {
         });
         for id in thinking {
             let k = self.index(id);
+            let mood = s.spatial().then(|| self.mood(s, fauna, &self.animals[k]));
             let a = &mut self.animals[k];
             if now >= a.clock.digest {
                 a.ate = false;
@@ -785,18 +1038,32 @@ impl Wildlife {
             {
                 ground.at_serving(s, a.diner(k));
                 a.activity = Activity::Hungry;
+            } else if let Some(mood) = mood {
+                a.explore(s, fauna, phase, mood);
             } else {
                 a.decide(s, t, fauna, phase);
             }
-            if a.goal.is_some() {
+            if a.goal.is_some_and(|p| !a.reached(p, s)) {
                 a.clock.next = now;
                 moving.push(k);
             } else {
+                if a.goal.is_some() {
+                    a.activity = if a.ate {
+                        Activity::Resting
+                    } else {
+                        Activity::Hungry
+                    };
+                }
                 a.pause(now, s, k, fauna, &mut arrivals);
             }
             self.schedule.book(a.wake());
         }
         self.active = moving;
+        if phase == CYCLE {
+            // The next hydrology pass changes depths before any more
+            // animals move. A boundary save has no valid wetness index.
+            self.schedule.exposed.clear();
+        }
         if let Some(food) = food {
             ground.leftovers(s, food, phase, |s, who, body| self.consume(s, who, body));
         }
@@ -860,9 +1127,12 @@ impl Wildlife {
                     "shootId": a.shoot.filter(|_| a.goal.is_some_and(|p| nearby(p.x,p.y)))
                         .map(|id| format!("life-{id}")),
                     "activity": a.activity, "age": a.age, "energy": a.body.energy,
-                    "nutrients": a.body.nutrients, "affect": a.affect(s,fauna)
+                    "nutrients": a.body.nutrients, "affect": self.mood(s,fauna,a)
                 });
-                if let Some(bite) = fauna.bites.visible(Consumer::Wild(k), s, a.cell(s), &nearby) {
+                if s.spatial() {
+                    view["exposure"] = a.exposure.view();
+                }
+                if let Some(bite) = fauna.bites.visible(Consumer::Wild(k), s, &nearby) {
                     view["bite"] = bite;
                 }
                 view
@@ -890,10 +1160,6 @@ impl Quarry for Wildlife {
     }
     fn capture(&mut self, s: &mut EcologySave, species: &Species, i: usize) -> Body {
         let k = self.target(s, species, i).expect("sampled prey");
-        match species.kind {
-            Kind::Rabbit => s.events.kills += 1,
-            Kind::Vole => s.events.vole_kills += 1,
-        }
-        self.take(s, k).body
+        self.capture_id(s, self.animals[k].id)
     }
 }

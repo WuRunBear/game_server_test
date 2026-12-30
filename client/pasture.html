@@ -56,7 +56,7 @@ main{padding:15px 12px}.controls{padding:10px;gap:6px}.controls button,.controls
 </style>
 <main>
   <header>
-    <div><h1>一丛草的去向</h1><p>小镇首日 · 9 只动物取食期间，这丛草也在生长。</p></div>
+    <div><h1>一丛草的去向</h1><p id="intro">小镇首日</p></div>
     <div class="counter"><div class="line"><b>草丛剩余组织</b><strong id="left"></strong></div><div id="meter"></div></div>
   </header>
   <section>
@@ -77,7 +77,7 @@ main{padding:15px 12px}.controls{padding:10px;gap:6px}.controls button,.controls
       <div id="events"></div>
     </aside>
   </section>
-  <footer>只显示参与这株草取食的动物。点选地图上的个体可锁定跟踪，再点一次解除。虚线圈标出 8 单位的接触范围，取食还需同格。位置与草量来自服务端逐步快照，地表纹理为示意。</footer>
+  <footer>只显示参与这株草取食的动物。点选地图上的个体可锁定跟踪，再点一次解除。虚线圈标出 8 单位的接触范围，跨过土壤边界也能吃到。位置与草量来自服务端逐步快照，地表纹理为示意。</footer>
 </main>
 <script type="application/json" id="data">__PASTURE_DATA__</script>
 <script>
@@ -90,10 +90,8 @@ const distance=a=>Math.hypot(a.x-shoot.x,a.y-shoot.y).toFixed(2);
 const events=[];
 for(let i=1;i<frames.length;i++){
   const f=frames[i], before=frames[i-1];
-  if(f.biomass===before.biomass) continue;
-  if(f.biomass>before.biomass){events.push({f,growth:f.biomass-before.biomass});continue}
-  const a=f.animals.find(a=>a.tookBite);
-  if(a)events.push({f,a});
+  if(f.biomass>before.biomass)events.push({f,growth:f.biomass-before.biomass});
+  for(const a of f.animals)if(a.tookBite)events.push({f,a});
 }
 const art={
  chicken:['.....rrr....','....wrrrw...','...wwwwkwy..','...wwwwwyy..','w..wwwwr....','wwwwwwww....','.wwwwwww....','..wgggw.....','...yyy......','...y.y......'],
@@ -113,9 +111,10 @@ for(const [species,rows] of Object.entries(art)){
   }));
   icons[species]=c;
 }
-$('site').textContent=shoot.cellId+' · 草丛 #'+shoot.id.split('-')[1];
+$('intro').textContent='小镇首日 · '+start.animals.length+' 只动物先后吃到了同一丛草。';
+$('site').textContent='草丛 #'+shoot.id.split('-')[1];
 $('time').min=start.tick;$('time').max=end.tick;
-const bars=Array.from({length:start.biomass},()=>$('meter').appendChild(document.createElement('i')));
+const bars=Array.from({length:Math.max(...frames.map(f=>f.biomass))},()=>$('meter').appendChild(document.createElement('i')));
 const rows=events.map(({f,a,growth})=>{
   const b=document.createElement('button'), label=a?name(a):'草丛生长 +'+growth;
   for(const value of [f.tick,label,a?distance(a):'—',f.biomass]){
@@ -142,9 +141,7 @@ function layout(){
   scale=Math.min((width-92)/(Math.max(...xs)-Math.min(...xs)),(height-119)/(Math.max(...ys)-Math.min(...ys)));
   field.width=width;field.height=height;
   const g=field.getContext('2d');
-  const [,line]=xy({x:shoot.x,y:Math.floor(shoot.y/100)*100});
   g.fillStyle='#98b66d';g.fillRect(0,0,width,height);
-  g.fillStyle='#80ab62';g.fillRect(0,line,width,height);
   let seed=3287; const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   for(let i=0;i<width*height/45;i++){
     const x=Math.round(rand()*width),y=Math.round(rand()*height);
@@ -154,10 +151,6 @@ function layout(){
       if(i%7===0){g.fillStyle='#fff3af';g.fillRect(x+1,y-2,3,3)}
     }
   }
-  g.strokeStyle='#34563466';g.setLineDash([5,5]);
-  g.beginPath();g.moveTo(0,line);g.lineTo(width,line);g.stroke();
-  g.font='bold 12px system-ui';g.fillStyle='#34532f';
-  g.fillText('地块边界',15,line-8);
   if(current)draw();
 }
 function circle(x,y,r,color,fill=false){
@@ -207,7 +200,7 @@ function show(tick){
   const active=events[last]?.f.tick===tick ? events[last] : null;
   const lead=active?.a?.id || current.animals.find(a=>a.shootId===shoot.id)?.id || events[last]?.a?.id;
   focus=find(current,locked || lead) || current.animals[0];
-  const eating=active?.a?.id===focus.id;
+  const eating=focus.tookBite;
   const state=eating?'吃到一口':focus.shootId===shoot.id?'正在接近':focus.activity==='hungry'?'尚未吃饱':focus.activity==='grazing'?'已取食':'停留';
   $('actor').textContent=name(focus);
   $('intent').textContent=state+(focus.ration?' · 胃中 '+focus.eaten+'/'+focus.ration+' 口':'');

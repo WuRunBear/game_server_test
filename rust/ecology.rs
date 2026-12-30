@@ -84,6 +84,8 @@ pub struct EcologySave {
     // Town v3 already owns its own roster. Never create two copies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) wildlife: Option<fauna::Wildlife>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fine: Option<crate::environment::Ground>,
 }
 
 pub struct Ecology {
@@ -166,6 +168,9 @@ impl EcologySave {
         {
             return Err("invalid ecology version, identity or layer size".into());
         }
+        if let Some(fine) = &self.fine {
+            fine.validate(self)?;
+        }
         let e = self.events;
         let size = n as u32;
         let count = self.foxes.len() as u32;
@@ -199,12 +204,14 @@ impl EcologySave {
             let rabbits = u16::from(cell[3]);
             let voles = u16::from(self.voles[i]);
             if cell[0] != initial[i][0]
-                || cell[1..].iter().any(|&v| v > max)
-                || self.voles[i] > max
+                || [cell[1], cell[2], cell[4]].iter().any(|&v| v > max)
+                // Open water can hold a swimming animal or submerged remains,
+                // but has no terrestrial vegetation, soil or fire.
+                || (!self.spatial() && cell[3].max(self.voles[i]) > max)
                 || self.canopy[i] > max
                 || self.burn_age[i] > max.min(12)
                 || u16::from(self.nutrients[i]) + u16::from(cell[2]) > u16::from(max) * 2
-                || (max == 0 && self.litter[i] != 0)
+                || (!self.spatial() && max == 0 && self.litter[i] != 0)
                 || self.litter_out[i] > max.min(50)
                 || (self.litter_out[i] > 0 && t.drain[i] == i)
                 || !(rabbits..=rabbits * 6).contains(&self.rabbit_nutrients[i])
@@ -224,8 +231,8 @@ impl EcologySave {
             if f.id <= last
                 || f.id >= self.next_fox_id
                 || f.cell >= n
-                || occupied[f.cell]
-                || self.cells[f.cell][0] == 0
+                || (!self.spatial() && occupied[f.cell])
+                || (!self.spatial() && self.cells[f.cell][0] == 0)
                 || f.age >= 120
                 || !(1..=100).contains(&f.energy)
                 || !(1..=12).contains(&f.nutrients)
@@ -281,6 +288,7 @@ impl Ecology {
                 hunter_clock: None,
                 rooted: None,
                 wildlife: None,
+                fine: None,
             };
             terrain.found(&mut s);
             fauna::founders(&mut s, &terrain);
@@ -321,7 +329,15 @@ impl Ecology {
             .as_mut()
             .unwrap()
             .restore_clock(previous, s.seed, s.day * CYCLE + phase)?;
-        if s.wildlife.is_some() == town {
+        if town && s.fine.is_none() {
+            let cutoff = if previous == 8 {
+                0
+            } else {
+                s.rooted.as_ref().unwrap().next_id()
+            };
+            s.fine = Some(crate::environment::Ground::new(s, cutoff));
+        }
+        if s.wildlife.is_some() == town || s.spatial() != town {
             return Err("invalid wildlife owner".into());
         }
         if let Some(mut w) = s.wildlife.take() {

@@ -180,6 +180,7 @@ impl Terrain {
         let (_, rain, heat) = climate(s.day);
         self.water(s, rain, heat);
         self.forest(s, heat, structures);
+        s.settle_soil();
     }
 
     // The same weather front shades plants during the interval and supplies
@@ -227,7 +228,13 @@ impl Terrain {
                 start.saturating_sub(demand.saturating_sub(open_water + protection / 40));
             self.flows.evaporation += u64::from(start - moisture + open_water);
 
-            let capacity = 24 - slope / 2 + 6 * protection / 100;
+            // A low-lying, poorly permeable basin retains water below its rim.
+            let basin = s.fine.as_ref().and_then(|f| f.basin) == Some(i);
+            let capacity = if basin {
+                2
+            } else {
+                24 - slope / 2 + 6 * protection / 100
+            };
             let absorbed = surface.min(100 - moisture).min(capacity);
             surface -= absorbed;
             moisture += absorbed;
@@ -238,7 +245,12 @@ impl Terrain {
 
             let drain = self.drain[i];
             let rate = 60 + slope * 2 - protection / 4;
-            let flow = if drain == i { 0 } else { surface * rate / 100 };
+            let draining = if basin {
+                surface.saturating_sub(64)
+            } else {
+                surface
+            };
+            let flow = if drain == i { 0 } else { draining * rate / 100 };
             s.cells[i][4] = (surface - flow) as u8;
             if !self.disable_transport && flow >= 4 && s.litter[i] > 0 {
                 let movable = s.litter[i].min(flow / 4).min(50);

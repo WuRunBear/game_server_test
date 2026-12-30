@@ -62,11 +62,14 @@ fn hunter_affect(
         energy,
         prey_supply(diet.food(s, i)),
         super::exposure(s, i),
-        neighbours as u8 * 25,
+        neighbours.min(4) as u8 * 25,
     )
 }
 
-pub(crate) fn fox_affect(s: &EcologySave, f: &Fox) -> Affect {
+pub(crate) fn fox_affect(s: &EcologySave, f: &Fox, wildlife: &super::Wildlife) -> Affect {
+    if s.spatial() {
+        return timing::spatial_affect(s, f, wildlife);
+    }
     let i = f.cell;
     let neighbours = s
         .foxes
@@ -141,6 +144,8 @@ pub(super) struct Pack {
     pub(super) stats: FoxStats,
     pub(super) seek_mates: bool,
     world: World,
+    // Town hunters share space. These handles follow persistent ID order.
+    mobile: Vec<Entity>,
     occupied: Vec<Option<Entity>>,
     in_transit: Vec<bool>,
     next_event: u64,
@@ -157,6 +162,7 @@ impl Pack {
             stats: FoxStats::default(),
             seek_mates: true,
             world: World::new(),
+            mobile: Vec::new(),
             occupied: vec![None; n],
             in_transit: vec![false; n],
             next_event: u64::MAX,
@@ -171,7 +177,7 @@ impl Pack {
         pack
     }
 
-    fn spawn(&mut self, fox: Fox) {
+    fn spawn(&mut self, fox: Fox) -> Entity {
         let entity = self
             .world
             .spawn((
@@ -189,6 +195,7 @@ impl Pack {
             ))
             .id();
         self.occupied[fox.cell] = Some(entity);
+        entity
     }
 
     fn present(&self, i: usize) -> bool {
@@ -546,6 +553,17 @@ impl Pack {
             }
             return None;
         };
+        let (cub, _) = self.birth(s, entity, mate, cell);
+        Some((mate, cub))
+    }
+
+    fn birth(
+        &mut self,
+        s: &mut EcologySave,
+        entity: Entity,
+        mate: Entity,
+        cell: usize,
+    ) -> (Fox, Entity) {
         for parent in [entity, mate] {
             let mut body = self.world.get_mut::<Body>(parent).unwrap();
             body.energy -= 25;
@@ -558,11 +576,11 @@ impl Pack {
             energy: 50,
             nutrients: (2 * CUB_SHARE) as u8,
         };
-        self.spawn(cub);
+        let handle = self.spawn(cub);
         s.next_fox_id += 1;
         s.events.fox_births += 1;
         self.stats.births += 1;
-        Some((mate, cub))
+        (cub, handle)
     }
 }
 
@@ -630,11 +648,12 @@ mod tests {
         }
         s.canopy[8] = 100;
         let t = Terrain::new(&s.cells, s.cols);
-        let rested = fox_affect(&s, &s.foxes[0]);
+        let wildlife = crate::fauna::Wildlife::from_layers(&s);
+        let rested = fox_affect(&s, &s.foxes[0], &wildlife);
         assert_eq!(Pack::new(&s).routes(&s, &t), [(1, 0, 1)]);
 
         s.foxes[0].energy = 15;
-        let depleted = fox_affect(&s, &s.foxes[0]);
+        let depleted = fox_affect(&s, &s.foxes[0], &wildlife);
         assert!(depleted.shelter > rested.shelter && depleted.appetite > rested.appetite);
         assert_eq!(Pack::new(&s).routes(&s, &t), [(1, 0, 8)]);
         s.burn_age[8] = 1;

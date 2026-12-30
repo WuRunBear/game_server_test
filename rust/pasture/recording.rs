@@ -3,70 +3,91 @@
 use serde_json::{Value, json};
 use world_runtime::World;
 
-pub(super) const PATCH: &str = "h628";
-pub(super) const SHOOT: &str = "life-2332";
-pub(super) const WATCH: &[(u64, &str)] = &[
-    (1, "vole-865"),
-    (5, "rabbit-314"),
-    (6, "vole-865"),
-    (9, "rabbit-314"),
-    (38, "livestock-57"),
-    (55, "livestock-57"),
-    (56, "livestock-57"),
-    (58, "livestock-55"),
-    (59, "livestock-55"),
-    (66, "vole-867"),
-    (72, "vole-862"),
-    (86, "livestock-59"),
-    (99, "vole-864"),
-    (100, "livestock-59"),
-    (101, "livestock-59"),
-    (112, "livestock-58"),
-    (113, "livestock-59"),
-    (114, "livestock-59"),
-];
+use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default)]
+struct Grass {
+    origin: Value,
+    biomass: Vec<u64>,
+    eaters: BTreeSet<String>,
+    species: BTreeSet<String>,
+    bites: usize,
+    across: bool,
+}
+
+// Observe six seconds. Pick a publicly observed interaction, never a
+// predetermined animal, location or outcome. An absent animal might have
+// left the field of view, so only replay continuously visible participants.
 pub(super) fn record(town: &mut World, id: &str) -> Result<Value, String> {
-    let mut ids = Vec::new();
-    for &(_, who) in WATCH {
-        if !ids.contains(&who) {
-            ids.push(who);
-        }
-    }
-    // Keep the original coordinates even after the last bite removes the plant.
-    let mut origin = None;
-    let mut frames = Vec::new();
-    for tick in town.tick()..=WATCH.last().unwrap().0 {
-        if town.tick() < tick {
+    let start = town.tick();
+    const FRAMES: usize = 120;
+    let mut plants = BTreeMap::<String, Grass>::new();
+    let mut tracks = BTreeMap::<String, Vec<Value>>::new();
+    for step in 0..FRAMES {
+        if step > 0 {
             town.step()?;
         }
         let (view, _) = town.project(id).ok_or("观察者未连接")?;
         let rows = view["entities"].as_array().ok_or("缺少附近实体")?;
-        let patch = rows.iter().find(|e| e["id"] == PATCH).ok_or("看不到草场")?;
-        let plants = patch["organisms"].as_array().ok_or("缺少草木记录")?;
-        let shoot = plants.iter().find(|e| e["id"] == SHOOT);
-        if origin.is_none() {
-            let plant = shoot.ok_or("开局未见目标草株")?;
-            origin = Some(json!({"id": SHOOT, "cellId": PATCH, "x": plant["x"], "y": plant["y"]}));
+        for p in rows.iter().filter(|p| p["kind"] == "habitat") {
+            for a in p["organisms"].as_array().ok_or("缺少草木记录")? {
+                let name = a["id"].as_str().unwrap();
+                if step == 0 && a["kind"] == "grass" {
+                    plants.entry(name.to_owned()).or_default().origin = json!({
+                        "id":name,"x":a["x"],"y":a["y"],"cellId":p["id"]
+                    });
+                }
+                if let Some(grass) = plants.get_mut(name) {
+                    grass.biomass.push(a["biomass"].as_u64().unwrap());
+                }
+            }
         }
-        let biomass = shoot.map_or(0, |p| p["biomass"].as_u64().unwrap());
-        let mut animals = Vec::with_capacity(ids.len());
-        for &who in &ids {
-            let a = rows
-                .iter()
-                .find(|e| e["id"] == who)
-                .ok_or("看不到观察对象")?;
-            // Only the selected public animal fields enter the offline page.
-            animals.push(json!({
-                "id": who, "kind": a["kind"], "cellId":a["cellId"], "tookBite":a["bite"]["shootId"]==SHOOT, "species": a.get("species").unwrap_or(&a["kind"]),
+        for a in rows
+            .iter()
+            .filter(|a| matches!(a["kind"].as_str(), Some("livestock" | "rabbit" | "vole")))
+        {
+            let who = a["id"].as_str().unwrap();
+            let species = a.get("species").unwrap_or(&a["kind"]);
+            let bite = &a["bite"]["shootId"];
+            if step > 0
+                && let Some(grass) = bite.as_str().and_then(|k| plants.get_mut(k))
+            {
+                grass.bites += 1;
+                grass.eaters.insert(who.to_owned());
+                grass.species.insert(species.as_str().unwrap().to_owned());
+                grass.across |= grass.origin["cellId"] != a["cellId"];
+            }
+            tracks.entry(who.to_owned()).or_default().push(json!({
+                "id": who, "kind": a["kind"], "cellId":a["cellId"], "bite":bite,"species":species,
                 "x": a["x"], "y": a["y"], "energy": a["energy"],
                 "eaten": a["eaten"], "ration": a["ration"],
                 "shootId": a["shootId"], "activity": a["activity"]
             }));
         }
-        frames.push(json!({"tick": tick, "biomass": biomass, "animals": animals}));
     }
-    Ok(json!({"shoot":origin, "frames":frames}))
+    let (shoot, grass) = plants
+        .into_iter()
+        .filter(|(_, g)| g.bites > 0 && g.eaters.iter().all(|name| tracks[name].len() == FRAMES))
+        .max_by_key(|(_, g)| {
+            (
+                g.species.len() > 1,
+                g.across,
+                g.biomass.windows(2).any(|w| w[1] > w[0]),
+                g.eaters.len(),
+                g.bites,
+            )
+        })
+        .ok_or("这段时间内未见完整的取食过程")?;
+    let frames:Vec<_>=(0..FRAMES).map(|step|{
+        let animals:Vec<_>=grass.eaters.iter().map(|name|{
+            let mut a=tracks.get_mut(name).unwrap()[step].take();
+            let bite=a.as_object_mut().unwrap().remove("bite").unwrap();
+            a["tookBite"]=json!(step>0 && bite==shoot);
+            a
+        }).collect();
+        json!({"tick":start+step as u64,"biomass":grass.biomass.get(step).copied().unwrap_or(0),"animals":animals})
+    }).collect();
+    Ok(json!({"shoot":grass.origin,"frames":frames}))
 }
 
 pub(super) fn page(replay: &Value) -> String {

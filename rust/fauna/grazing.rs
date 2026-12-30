@@ -3,9 +3,11 @@
 use super::Body;
 use crate::{
     ecology::{EcologySave, draw, safe_ground},
+    environment::{DEEP, sample},
     food::{GroundFood, PlantDiet, PlantFood, PlantSource, SERVING},
     motion::Point,
     rooted::Rooted,
+    world::column,
 };
 
 pub(crate) const BITE: PlantFood = PlantFood {
@@ -14,8 +16,98 @@ pub(crate) const BITE: PlantFood = PlantFood {
 };
 pub(crate) const REACH: f64 = 8.;
 
-pub(crate) fn within_reach(position: Point, goal: Point, cols: usize) -> bool {
-    position.cell(cols) == goal.cell(cols) && position.distance_squared(goal) <= REACH * REACH
+pub(crate) fn within_reach(position: Point, goal: Point) -> bool {
+    position.distance_squared(goal) <= REACH * REACH
+}
+
+// The old population layers are only a broad-phase index in a spatial
+// world. A query can span a corner even when its radius is very small.
+pub(crate) fn around(at: Point, radius: f64, cols: usize) -> impl Iterator<Item = usize> {
+    let span = |v| column(v - radius, cols)..=column(v + radius, cols);
+    let xs = span(at.x);
+    span(at.y).flat_map(move |y| xs.clone().map(move |x| y * cols + x))
+}
+
+pub(crate) fn safe_at(s: &EcologySave, p: Point) -> bool {
+    let i = p.cell(s.cols);
+    if !s.spatial() {
+        return safe_ground(s, i);
+    }
+    let local = sample(s, p);
+    s.cells[i][0] > 0 && !local.burning && local.depth <= DEEP
+}
+
+/// Compare actual shoots, including those just across an index boundary.
+pub(crate) fn forage_near(
+    s: &EcologySave,
+    at: Point,
+    radius: f64,
+    diet: PlantDiet,
+    acceptable: impl Fn(Point) -> bool,
+) -> Option<(u64, Point)> {
+    if !diet.accepts(BITE) {
+        return None;
+    }
+    let mut best = (f64::INFINITY, u64::MAX);
+    let mut target = None;
+    for (distance, cell, id, _) in s.reachable_grass(at, radius) {
+        if (distance, id) < best {
+            let point = Rooted::position(s, cell, id);
+            if acceptable(point) {
+                target = Some((id, point));
+                best = (distance, id);
+            }
+        }
+    }
+    target
+}
+
+pub(crate) fn wander(
+    s: &EcologySave,
+    at: Point,
+    roll: u32,
+    acceptable: impl Fn(Point) -> bool,
+) -> Option<Point> {
+    let direction = std::f64::consts::TAU * f64::from(roll) / f64::from(u32::MAX);
+    let (dy, dx) = direction.sin_cos();
+    let probe = at.steer(dx, dy, 50. + f64::from(roll % 70));
+    let bounds = 0.0..(s.cols * 100) as f64;
+    if bounds.contains(&probe.x)
+        && bounds.contains(&probe.y)
+        && safe_at(s, probe)
+        && acceptable(probe)
+    {
+        Some(probe)
+    } else {
+        refuge(s, at, roll, acceptable)
+    }
+}
+
+/// Look for a nearby refuge in physical space. Rotate all rays together
+/// so different animals are not steered toward a shared lattice.
+pub(crate) fn refuge(
+    s: &EcologySave,
+    at: Point,
+    roll: u32,
+    acceptable: impl Fn(Point) -> bool,
+) -> Option<Point> {
+    let turn = std::f64::consts::TAU;
+    let start = turn * f64::from(roll) / f64::from(u32::MAX);
+    let bounds = 0.0..(s.cols * 100) as f64;
+    [18., 38., 75., 125.].into_iter().find_map(|distance| {
+        (0..10)
+            .map(|n| {
+                let (dy, dx) = (start + turn * f64::from(n) / 10.).sin_cos();
+                Point {
+                    x: at.x + dx * distance,
+                    y: at.y + dy * distance,
+                }
+            })
+            .filter(|&p| {
+                bounds.contains(&p.x) && bounds.contains(&p.y) && safe_at(s, p) && acceptable(p)
+            })
+            .min_by_key(|&p| sample(s, p).depth)
+    })
 }
 
 pub(crate) fn choose_shoot(
@@ -24,7 +116,7 @@ pub(crate) fn choose_shoot(
     position: Point,
     diet: PlantDiet,
 ) -> Option<(u64, Point)> {
-    if !diet.accepts(BITE) || !safe_ground(s, cell) || s.cells[cell][2] == 0 {
+    if !diet.accepts(BITE) || (!s.spatial() && !safe_ground(s, cell)) || s.cells[cell][2] == 0 {
         return None;
     }
     s.rooted.as_ref()?.nearest_grass(s, cell, position)
@@ -41,14 +133,14 @@ pub(crate) enum Consumer {
 // expire at the next step, before either roster can be reordered. Never
 // persist these observations or use them for decision-making.
 #[derive(Default)]
-pub(crate) struct Bites(std::collections::HashMap<Consumer, (u64, bool)>);
+pub(crate) struct Bites(std::collections::HashMap<Consumer, ((u64, usize), bool)>);
 
 impl Bites {
     pub(crate) fn clear(&mut self) {
         self.0.clear();
     }
 
-    pub(crate) fn record(&mut self, who: Consumer, shoot: u64, meal: Body) {
+    pub(crate) fn record(&mut self, who: Consumer, shoot: (u64, usize), meal: Body) {
         self.0.insert(who, (shoot, meal.nutrients == 0));
     }
 
@@ -56,10 +148,9 @@ impl Bites {
         &self,
         who: Consumer,
         s: &EcologySave,
-        cell: usize,
         nearby: impl Fn(f64, f64) -> bool,
     ) -> Option<serde_json::Value> {
-        let &(id, shared) = self.0.get(&who)?;
+        let &((id, cell), shared) = self.0.get(&who)?;
         // The last bite may already have removed the plant.
         let p = Rooted::position(s, cell, id);
         nearby(p.x, p.y)
@@ -85,11 +176,14 @@ struct Claim {
 pub(crate) struct Grazing(Vec<Claim>);
 
 impl Grazing {
-    pub(crate) fn arrive(&mut self, s: &EcologySave, shoot: u64, diner: Diner) {
-        let cell = diner.position.cell(s.cols);
+    pub(crate) fn arrive(&mut self, s: &EcologySave, shoot: u64, goal: Point, diner: Diner) {
+        let cell = goal.cell(s.cols);
         if diner.diet.accepts(BITE)
-            && safe_ground(s, cell)
-            && within_reach(diner.position, Rooted::position(s, cell, shoot), s.cols)
+            && (s.spatial() || diner.position.cell(s.cols) == cell)
+            && safe_at(s, diner.position)
+            && safe_at(s, goal)
+            && goal == Rooted::position(s, cell, shoot)
+            && within_reach(diner.position, goal)
         {
             self.0.push(Claim {
                 source: shoot,
@@ -103,7 +197,7 @@ impl Grazing {
         self,
         s: &mut EcologySave,
         phase: u64,
-        receive: impl FnMut(&mut EcologySave, Consumer, Body, u64),
+        receive: impl FnMut(&mut EcologySave, Consumer, Body, (u64, usize)),
     ) {
         self.distribute(s, phase, EcologySave::bite, receive);
     }
@@ -139,7 +233,7 @@ impl Grazing {
         s: &mut EcologySave,
         phase: u64,
         mut take: impl FnMut(&mut EcologySave, usize, u64) -> bool,
-        mut receive: impl FnMut(&mut EcologySave, Consumer, Body, u64),
+        mut receive: impl FnMut(&mut EcologySave, Consumer, Body, (u64, usize)),
     ) {
         self.0.sort_unstable_by_key(|claim| {
             let id = claim.diner.id;
@@ -179,7 +273,7 @@ impl Grazing {
                     energy: 14 / diner.shares_per_unit,
                     nutrients: u16::from(!shared),
                 },
-                source,
+                (source, cell),
             );
         }
     }
@@ -208,28 +302,24 @@ mod tests {
         let eater = Consumer::Wild(1);
         bites.record(
             eater,
-            id,
+            (id, PATCH),
             Body {
                 energy: 7,
                 nutrients: 0,
             },
         );
+        assert!(bites.visible(eater, &s, |x, _| x != point.x).is_none());
         assert!(
             bites
-                .visible(eater, &s, PATCH, |x, _| x != point.x)
-                .is_none()
-        );
-        assert!(
-            bites
-                .visible(Consumer::Domestic(1), &s, PATCH, |_, _| true)
+                .visible(Consumer::Domestic(1), &s, |_, _| true)
                 .is_none()
         );
         assert_eq!(
-            bites.visible(eater, &s, PATCH, |_, _| true).unwrap()["shared"],
+            bites.visible(eater, &s, |_, _| true).unwrap()["shared"],
             true
         );
         bites.clear();
-        assert!(bites.visible(eater, &s, PATCH, |_, _| true).is_none());
+        assert!(bites.visible(eater, &s, |_, _| true).is_none());
     }
 
     #[test]
@@ -242,6 +332,7 @@ mod tests {
                 queue.arrive(
                     &s,
                     shoot,
+                    position,
                     Diner {
                         consumer,
                         id: 1,
@@ -253,7 +344,7 @@ mod tests {
             }
             let mut winner = None;
             queue.resolve(&mut s, phase, |_, who, body, source| {
-                assert_eq!(source, shoot);
+                assert_eq!(source, (shoot, PATCH));
                 assert!(winner.is_none());
                 assert_eq!((body.energy, body.nutrients), (14, 1));
                 winner = Some(matches!(who, Consumer::Wild(_)));
@@ -280,10 +371,12 @@ mod tests {
         let mut distant = position;
         distant.x += if position.x < 450. { 12. } else { -12. };
         let mut queue = Grazing::default();
+        let goal = position;
         for (diet, position) in [(gathered, position), (DIET, distant)] {
             queue.arrive(
                 &s,
                 shoot,
+                goal,
                 Diner {
                     consumer: Consumer::Domestic(0),
                     id: 1,

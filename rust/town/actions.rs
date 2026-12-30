@@ -1,6 +1,12 @@
 use super::*;
+use crate::environment::{DEEP, Exposure, sample};
 use crate::food::SERVING;
+use crate::motion::Point;
 use serde_json::{Value, json};
+
+pub(super) const REACH: f64 = 25.;
+pub(super) const SITE_RADIUS: f64 = 55.;
+pub(super) const SIGHT: f64 = 220.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,23 +38,24 @@ impl Intent {
     pub fn wire(self) -> Value {
         json!({"action":self.action,"target":format!("h{}",self.target)})
     }
-    pub fn valid(self, s: &EcologySave, cell: usize, home: usize, order: bool) -> bool {
-        if !land(s, self.target) {
+    pub fn valid(self, pos: Point, home: usize, order: bool) -> bool {
+        if self.target >= COLS * COLS {
             return false;
         }
-        let gap = super::behavior::distance(cell, self.target);
+        // A plant in view can be up to a half diagonal from its index center.
+        let gap = pos.distance_squared(travel::center(self.target)).sqrt();
         if order {
             return match self.action {
-                Walk => gap == 1,
-                Forage => gap <= 2,
-                Eat | Rest | Store | Feed | Take => gap == 0,
-                Sleep => gap == 0 && cell == home,
+                Walk => gap <= SIGHT,
+                Forage => gap <= SIGHT + 71.,
+                Eat | Rest | Store | Feed | Take => gap <= 71.,
+                Sleep => gap <= 71. && self.target == home,
                 _ => false,
             };
         }
         match self.action {
-            Walk => gap > 0 && (self.target == home || self.target == COMMON),
-            Forage => gap <= 2,
+            Walk => self.target == home || self.target == COMMON,
+            Forage => gap <= SIGHT + 71.,
             Take => self.target == COMMON,
             Feed => self.target == home,
             Store => self.target == home || self.target == COMMON,
@@ -69,6 +76,10 @@ pub(super) struct Human {
     pub ready_at: u64,
     #[serde(default)]
     hunger_in: u16,
+    #[serde(default)]
+    distance: f64,
+    #[serde(default)]
+    pub exposure: Exposure,
 }
 
 impl Human {
@@ -84,14 +95,27 @@ impl Human {
         }
         self.hunger_in -= effort;
     }
-    pub fn travel(&mut self, from: usize, to: usize) {
-        let steps = super::behavior::distance(from, to) as u8;
-        self.stamina = self.stamina.saturating_sub(steps);
-        // Motion is already charged on boundary crossing for both control
-        // sources. Carrying a full load increases the energy spent.
-        let cost = 10 + self.carrying;
-        for _ in 0..steps {
-            self.metabolize(cost);
+    pub fn travel(&mut self, from: Point, to: Point) {
+        self.distance += from.distance_squared(to).sqrt();
+        while self.distance >= 100. {
+            self.distance -= 100.;
+            self.stamina = self.stamina.saturating_sub(1);
+            self.metabolize(10 + self.carrying);
+        }
+    }
+    pub fn step(&mut self, s: &mut EcologySave, p: Point) {
+        if !self.exposure.alive() {
+            return;
+        }
+        if self.exposure.step(sample(s, p).depth) {
+            self.metabolize(1);
+        } else {
+            // Submerged remains stay at the point of loss. The open sea
+            // has no terrestrial roots or decomposers to recover them.
+            let i = p.cell(COLS);
+            deposit(s, i, self.carrying);
+            self.carrying = 0;
+            self.rations = false;
         }
     }
     pub fn new(capacity: u16, hunger: u8) -> Self {
@@ -103,10 +127,15 @@ impl Human {
             rations: false,
             ready_at: 0,
             hunger_in: Self::DIGESTION,
+            distance: 0.,
+            exposure: Exposure::default(),
         }
     }
     pub fn valid(&self, tick: u64) -> bool {
         self.hunger <= 12
+            && self.exposure.valid()
+            && (self.exposure.alive() || self.carrying == 0)
+            && (0.0..100.).contains(&self.distance)
             && self.stamina <= 10
             && matches!(self.capacity, 4 | 8 | 12)
             && self.carrying <= self.capacity
@@ -121,26 +150,44 @@ impl Human {
 pub(super) struct Access {
     pub home: Option<usize>,
     pub tick: u64,
-    pub cell: usize,
+    pub position: Point,
 }
 impl Access {
+    pub fn at(self, i: usize) -> bool {
+        self.position.distance_squared(travel::center(i)) <= SITE_RADIUS.powi(2)
+    }
+    fn yard(self) -> Option<usize> {
+        HOMES.into_iter().find(|&i| self.at(i))
+    }
+    pub fn target(self, s: &EcologySave, action: Action) -> usize {
+        match action {
+            Forage => s
+                .reachable_grass(self.position, REACH)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)))
+                .map_or_else(|| self.position.cell(COLS), |(_, i, _, _)| i),
+            Take if self.at(COMMON) => COMMON,
+            Feed => self.yard().unwrap_or_else(|| self.position.cell(COLS)),
+            Store | Eat if self.at(COMMON) => COMMON,
+            Store | Eat | Sleep if self.home.is_some_and(|i| self.at(i)) => self.home.unwrap(),
+            _ => self.position.cell(COLS),
+        }
+    }
     fn pantry(self, stores: &Stores) -> Option<(u16, u16)> {
-        if self.cell == COMMON {
+        if self.at(COMMON) {
             Some((stores.granary, PUBLIC_CAP))
-        } else if self.home == Some(self.cell) {
-            stores.yard(self.cell).map(|y| (y.food, CAP))
         } else {
-            None
+            let i = self.home.filter(|&i| self.at(i))?;
+            stores.yard(i).map(|y| (y.food, CAP))
         }
     }
     fn pantry_mut(self, stores: &mut Stores) -> &mut u16 {
-        if self.cell == COMMON {
+        if self.at(COMMON) {
             &mut stores.granary
         } else {
             &mut stores
                 .yards
                 .iter_mut()
-                .find(|y| y.home == self.cell)
+                .find(|y| Some(y.home) == self.home)
                 .unwrap()
                 .food
         }
@@ -152,16 +199,31 @@ impl Access {
         b: &Human,
         action: Action,
     ) -> Result<(), &'static str> {
+        if !b.exposure.alive() {
+            return Err("drowned");
+        }
         if self.tick < b.ready_at {
             return Err("busy");
         }
-        if !land(s, self.cell) {
+        if !land(s, self.position.cell(COLS)) {
             return Err("not_on_land");
         }
-        if !safe(s, self.cell) {
+        let here = sample(s, self.position);
+        if here.depth > DEEP || here.burning {
             return Err("unsafe");
         }
         let pantry = self.pantry(stores);
+        // A reachable store or bed can still be underwater even when
+        // the visitor is standing on a dry bank beside it.
+        if matches!(action, Take | Feed | Store | Sleep)
+            || (action == Eat && b.carrying == 0 && pantry.is_some())
+        {
+            let point = travel::center(self.target(s, action));
+            let ground = sample(s, point);
+            if ground.burning || ground.depth > DEEP {
+                return Err("unsafe");
+            }
+        }
         match action {
             Eat if b.hunger == 0 => Err("full"),
             Eat if b.carrying == 0 && pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
@@ -169,17 +231,17 @@ impl Access {
             Forage if b.rations || b.capacity - b.carrying < u16::from(SERVING.units) => {
                 Err("hands_full")
             }
-            Forage if s.cells[self.cell][2] < SERVING.units => Err("depleted"),
+            Forage if s.grass_near(self.position, REACH) < SERVING.units => Err("depleted"),
             Store | Feed if b.carrying == 0 => Err("empty_hands"),
             Feed if b.rations => Err("not_fodder"),
-            Feed if stores.yard(self.cell).is_none() => Err("no_trough"),
-            Feed if stores.yard(self.cell).unwrap().feed >= CAP => Err("trough_full"),
+            Feed if self.yard().is_none() => Err("no_trough"),
+            Feed if stores.yard(self.yard().unwrap()).unwrap().feed >= CAP => Err("trough_full"),
             Store if pantry.is_none() => Err("no_pantry"),
             Store if pantry.is_some_and(|(n, cap)| n >= cap) => Err("pantry_full"),
-            Take if self.cell != COMMON => Err("no_granary"),
+            Take if !self.at(COMMON) => Err("no_granary"),
             Take if b.carrying > 0 => Err("hands_full"),
             Take if stores.granary == 0 => Err("depleted"),
-            Sleep if self.home != Some(self.cell) => Err("not_home"),
+            Sleep if !self.home.is_some_and(|i| self.at(i)) => Err("not_home"),
             Sleep if b.stamina >= 10 => Err("not_tired"),
             Rest if b.stamina >= 10 => Err("not_tired"),
             Walk | Blocked | Idle => Err("invalid_action"),
@@ -205,10 +267,10 @@ impl Access {
                 *food -= amount;
                 b.hunger -= amount as u8;
                 b.stamina = (b.stamina + amount as u8).min(10);
-                deposit(s, self.cell, amount);
+                deposit(s, self.position.cell(COLS), amount);
             }
             Forage => {
-                let amount = s.harvest(self.cell, (b.capacity - b.carrying) as u8);
+                let amount = s.harvest_near(self.position, REACH, (b.capacity - b.carrying) as u8);
                 b.carrying += u16::from(amount);
                 b.stamina -= 2;
             }
@@ -220,7 +282,7 @@ impl Access {
                     let yard = stores
                         .yards
                         .iter_mut()
-                        .find(|y| y.home == self.cell)
+                        .find(|y| Some(y.home) == self.yard())
                         .unwrap();
                     (&mut yard.feed, CAP)
                 };
@@ -256,7 +318,10 @@ impl Access {
 }
 
 impl Town {
-    pub(crate) fn traveled(&mut self, id: &str, from: usize, to: usize) {
+    pub(crate) fn alive(&self, id: &str) -> bool {
+        self.visitors[id].exposure.alive()
+    }
+    pub(crate) fn traveled(&mut self, id: &str, from: Point, to: Point) {
         self.visitors.get_mut(id).unwrap().travel(from, to);
     }
     pub(crate) fn act(
@@ -264,52 +329,70 @@ impl Town {
         s: &mut EcologySave,
         tick: u64,
         id: &str,
-        cell: usize,
+        position: Point,
         name: &str,
         target: &str,
     ) -> &'static str {
-        if target != format!("h{cell}") {
-            return "too_far";
+        if !self.alive(id) {
+            return "drowned";
         }
         let Ok(action) = Action::deserialize(Value::String(name.into())) else {
             return "invalid_action";
         };
-        let b = self.visitors.get_mut(id).unwrap();
-        Access {
+        let access = Access {
             home: None,
             tick,
-            cell,
+            position,
+        };
+        // A legacy client may only know the observer's h-number. Neither
+        // address can bypass the geometric reach check in execute.
+        if target != format!("h{}", access.target(s, action))
+            && target != format!("h{}", position.cell(COLS))
+        {
+            return "too_far";
         }
-        .execute(s, &mut self.stores, b, action)
-        .err()
-        .unwrap_or("ok")
+        let b = self.visitors.get_mut(id).unwrap();
+        access
+            .execute(s, &mut self.stores, b, action)
+            .err()
+            .unwrap_or("ok")
     }
-    pub(crate) fn personal(&self, s: &EcologySave, tick: u64, id: &str, cell: usize) -> Value {
+    pub(crate) fn personal(&self, s: &EcologySave, tick: u64, id: &str, position: Point) -> Value {
         let b = &self.visitors[id];
         let access = Access {
             home: None,
             tick,
-            cell,
+            position,
         };
         let actions: Vec<_> = LOCAL
             .into_iter()
             .filter(|a| access.check(s, &self.stores, b, *a).is_ok())
             .collect();
+        let mut targets = json!({});
+        for action in &actions {
+            let key = json!(action);
+            targets[key.as_str().unwrap()] = json!(format!("h{}", access.target(s, *action)));
+        }
         let crowd = self
             .residents
             .iter()
-            .filter(|r| r.cell == cell)
+            .filter(|r| {
+                r.body.exposure.alive()
+                    && r.motion.position.distance_squared(position) <= 100. * 100.
+            })
             .take(4)
             .count() as u8
             * 25;
         let affect = b.feelings(
             s,
-            cell,
+            position,
             u64::from(crate::ecology::weather_seed(id)),
             crowd,
             Idle,
         );
         json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,
+            "exposure":b.exposure.view(),"depth":sample(s,position).depth,
+            "grassNear":s.grass_near(position,REACH),"actionTargets":targets,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})
     }
 }

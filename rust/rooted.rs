@@ -1,6 +1,7 @@
 //! Stationary organisms own their tissue. A patch is a spatial bucket and
 //! a source of shared light, water, minerals and detritus, never a spawner.
 use crate::ecology::{CYCLE, EcologySave, MAX_SAFE, draw};
+use crate::environment::{self, DEEP};
 use crate::motion::Point;
 use crate::terrain::{CAPACITY, Terrain, climate};
 use serde::{Deserialize, Serialize};
@@ -114,10 +115,10 @@ impl Kind {
             Self::Fungus => 3,
         }
     }
-    fn limit(self, s: &EcologySave, t: &Terrain, i: usize) -> u8 {
+    fn limit(self, s: &EcologySave, t: &Terrain, i: usize, surface: u8) -> u8 {
         match self {
             Self::Grass => {
-                t.cover[i].saturating_sub(s.canopy[i] / 3 + 2 * s.cells[i][4].saturating_sub(20))
+                t.cover[i].saturating_sub(s.canopy[i] / 3 + 2 * surface.saturating_sub(20))
             }
             Self::Tree => t.tree_limit[i],
             Self::Fungus => self.capacity(),
@@ -151,7 +152,11 @@ impl Life {
             Activity::Dormant => 6 * CYCLE / 5,
             _ => CYCLE,
         };
-        let water = s.cells[i][1];
+        let water = if s.spatial() {
+            environment::sample(s, Rooted::position(s, i, self.id)).water
+        } else {
+            s.cells[i][1]
+        };
         let dry = u64::from(30_u8.saturating_sub(water)) * 5;
         recovery + dry + u64::from(draw(s.seed, tick, self.id as usize)) % (CYCLE / 5)
     }
@@ -175,8 +180,17 @@ impl Life {
         ability: Photosynthesis,
         tick: u64,
     ) {
-        let [_, water, _, _, surface] = s.cells[i];
-        let limit = self.kind.limit(s, t, i);
+        let [_, mut water, _, _, mut surface] = s.cells[i];
+        let mut supply = s.nutrients[i];
+        if s.spatial() {
+            let soil = environment::sample(s, Rooted::position(s, i, self.id));
+            water = soil.water;
+            surface = soil.depth;
+            // Roots draw from the soil under this individual. Mineral
+            // scarcity can constrain growth even in a lush catchment.
+            supply = soil.nutrients.div_ceil(3).min((water / 16) * 3);
+        }
+        let limit = self.kind.limit(s, t, i, surface);
         let cover = self.kind.cover(s, i);
         let shaded = if ability.canopy_shade {
             s.canopy[i] / 25
@@ -196,7 +210,7 @@ impl Life {
         self.energy = (self.energy + sun * 7).min(100);
         let growth = (self.kind.capacity() - self.biomass)
             .min(limit - cover)
-            .min(s.nutrients[i])
+            .min(supply)
             .min(self.energy / 14)
             .min(ability.max_growth)
             .min(water.div_ceil(32));
@@ -220,7 +234,12 @@ impl Life {
     }
 
     fn decompose(&mut self, s: &mut EcologySave, i: usize, heat: u32, enabled: bool) -> u8 {
-        let [_, water, grass, _, surface] = s.cells[i];
+        let [_, mut water, grass, _, mut surface] = s.cells[i];
+        if s.spatial() {
+            let soil = environment::sample(s, Rooted::position(s, i, self.id));
+            water = soil.water;
+            surface = soil.depth;
+        }
         self.energy = self.energy.saturating_sub(1);
         let room = CAPACITY - s.nutrients[i] - grass;
         let appetite = if !enabled || water < 10 {
@@ -245,14 +264,80 @@ impl Life {
     }
 }
 
+fn accessible(s: &EcologySave, p: Point) -> bool {
+    if !s.spatial() {
+        return true;
+    }
+    let terrain = environment::sample(s, p);
+    !terrain.burning && terrain.depth <= DEEP
+}
+
+impl EcologySave {
+    // Catchments only accelerate the lookup. An arm's reach is a circle,
+    // independent of which side of a bookkeeping boundary a shoot is on.
+    pub(crate) fn reachable_grass(
+        &self,
+        p: Point,
+        radius: f64,
+    ) -> impl Iterator<Item = (f64, usize, u64, u8)> + '_ {
+        let col = |n| crate::world::column(n, self.cols);
+        let xs = col(p.x - radius)..=col(p.x + radius);
+        let ys = col(p.y - radius)..=col(p.y + radius);
+        ys.flat_map(move |y| xs.clone().map(move |x| y * self.cols + x))
+            .flat_map(move |i| {
+                self.rooted
+                    .iter()
+                    .flat_map(move |life| life.patches[i].iter())
+                    .filter(|a| a.kind == Kind::Grass)
+                    .filter_map(move |a| {
+                        let at = Rooted::position(self, i, a.id);
+                        let d = p.distance_squared(at);
+                        (d <= radius * radius && accessible(self, at))
+                            .then_some((d, i, a.id, a.biomass))
+                    })
+            })
+    }
+
+    pub(crate) fn grass_near(&self, p: Point, radius: f64) -> u8 {
+        self.reachable_grass(p, radius)
+            .fold(0u8, |total, (_, _, _, n)| total.saturating_add(n))
+    }
+
+    pub(crate) fn harvest_near(&mut self, p: Point, radius: f64, limit: u8) -> u8 {
+        let mut sources: Vec<_> = self.reachable_grass(p, radius).collect();
+        sources.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+        let mut taken = 0;
+        for (_, i, id, n) in sources {
+            for _ in 0..n.min(limit - taken) {
+                if self.bite(i, id) {
+                    taken += 1;
+                }
+            }
+            if taken == limit {
+                break;
+            }
+        }
+        taken
+    }
+}
+
 impl Rooted {
+    pub(crate) fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
     /// Plants do not move. Rendering, route recovery and feeding all refer
     /// to this same point throughout the life of the organism.
     pub(crate) fn position(s: &EcologySave, i: usize, id: u64) -> Point {
         let roll = draw(s.seed ^ 0xa3fb, id, i);
+        let (edge, span) = if s.fine.as_ref().is_some_and(|f| id >= f.legacy_limit) {
+            (1, 98)
+        } else {
+            (5, 90)
+        };
         Point {
-            x: (i % s.cols * 100 + 5 + (roll % 90) as usize) as f64,
-            y: (i / s.cols * 100 + 5 + ((roll >> 16) % 90) as usize) as f64,
+            x: (i % s.cols * 100 + edge + (roll % span) as usize) as f64,
+            y: (i / s.cols * 100 + edge + ((roll >> 16) % span) as usize) as f64,
         }
     }
 
@@ -266,6 +351,7 @@ impl Rooted {
             .iter()
             .filter(|a| a.kind == Kind::Grass)
             .map(|a| (a.id, Self::position(s, i, a.id)))
+            .filter(|(_, p)| accessible(s, *p))
             .min_by(|(a, x), (b, y)| {
                 from.distance_squared(*x)
                     .total_cmp(&from.distance_squared(*y))
@@ -470,6 +556,7 @@ impl Rooted {
             };
             let a = &mut patch[k];
             debug_assert_eq!(a.next, tick);
+            let (water_before, minerals_before) = (s.cells[i][1], s.nutrients[i]);
             match a.kind.nutrition() {
                 Nutrition::Detritus => {
                     self.mineralized +=
@@ -485,6 +572,19 @@ impl Rooted {
                     a.photosynthesize(s, t, i, light, ability, tick);
                     self.uptake += u64::from(water - s.cells[i][1]);
                 }
+            }
+            if s.spatial() {
+                let p = Self::position(s, i, a.id);
+                let released = s.nutrients[i].saturating_sub(minerals_before);
+                let absorbed = minerals_before.saturating_sub(s.nutrients[i]);
+                s.fine.as_mut().unwrap().update_root(
+                    i,
+                    p,
+                    s.cols,
+                    water_before - s.cells[i][1],
+                    absorbed,
+                    released,
+                );
             }
             if a.biomass == 0 {
                 patch.remove(k);
@@ -520,7 +620,13 @@ impl Rooted {
         tick: u64,
     ) {
         let kind = self.patches[i][k].kind;
-        let [_, moisture, grass, _, water] = s.cells[j];
+        let [_, mut moisture, grass, _, mut water] = s.cells[j];
+        if s.spatial() {
+            let point = Self::position(s, j, self.next_id);
+            let soil = environment::sample(s, point);
+            moisture = soil.water;
+            water = soil.depth;
+        }
         if self.next_id >= MAX_SAFE
             || water > 20
             || s.burn_age[j] == 1
@@ -531,9 +637,11 @@ impl Rooted {
         let viable = match kind {
             Kind::Fungus => moisture >= 10 && s.litter[j] > 0,
             Kind::Grass => {
-                moisture >= 20 && grass < kind.limit(s, t, j) && grass + s.nutrients[j] < CAPACITY
+                moisture >= 20
+                    && grass < kind.limit(s, t, j, water)
+                    && grass + s.nutrients[j] < CAPACITY
             }
-            Kind::Tree => moisture >= 32 && s.canopy[j] < kind.limit(s, t, j),
+            Kind::Tree => moisture >= 32 && s.canopy[j] < kind.limit(s, t, j, water),
         };
         if !viable {
             return;

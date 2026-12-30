@@ -430,6 +430,7 @@ impl World {
             let token = secret()?;
             let id = secret()?[..32].to_string();
             let mid = (self.cols * 50) as f64;
+            let mut spawn = Point { x: mid, y: mid };
             let token_hash = hash(&token);
             self.by_hash.insert(token_hash.clone(), self.players.len());
             if let Scene::Island(i) = &mut self.scene {
@@ -438,12 +439,12 @@ impl World {
             if let Scene::Landscape(l) = &mut self.scene
                 && let Some(town) = &mut l.town
             {
-                town.join(&id);
+                spawn = town.join(&id);
             }
             self.players.push(Player {
                 id,
-                x: mid,
-                y: mid,
+                x: spawn.x,
+                y: spawn.y,
                 token_hash,
             });
             (self.players.len() - 1, token)
@@ -476,6 +477,7 @@ impl World {
             return false;
         };
         if seq <= session.last_move
+            || matches!(&self.scene, Scene::Landscape(l) if l.town.as_ref().is_some_and(|t| !t.alive(id)))
             || seq > MAX_SAFE
             || !x.is_finite()
             || !y.is_finite()
@@ -517,7 +519,7 @@ impl World {
                         &mut l.eco.state,
                         self.tick,
                         id,
-                        cell(p, self.cols),
+                        Point { x: p.x, y: p.y },
                         name,
                         target,
                     );
@@ -542,11 +544,16 @@ impl World {
             let p = &mut self.players[session.player];
             let from = cell(p, cols);
             let pos = (p.x, p.y);
+            let start = Point { x: p.x, y: p.y };
             let (budget, map) = match &self.scene {
                 Scene::Island(island) => (
                     5. * island.movement_scale(self.tick + 1, p.x, p.y),
                     Some(island.navigation()),
                 ),
+                Scene::Landscape(l) if l.town.is_some() => {
+                    let depth = crate::environment::sample(&l.eco.state, start).depth;
+                    (HUMAN_STEP * crate::environment::speed(depth), None)
+                }
                 Scene::Landscape(l) if l.eco.state.cells[from][0] == 0 => (2.25, None),
                 _ => (HUMAN_STEP, None),
             };
@@ -564,7 +571,6 @@ impl World {
                 session.route = None;
                 goal
             };
-            let start = Point { x: p.x, y: p.y };
             let next = if m.toward {
                 start.toward(Point { x, y }, budget)
             } else {
@@ -573,12 +579,12 @@ impl World {
             let end = (next.x.clamp(0., size), next.y.clamp(0., size));
             (p.x, p.y) = map.map_or(end, |nav| nav.clip(pos, end));
             let to = cell(p, cols);
+            if let Scene::Landscape(l) = &mut self.scene
+                && let Some(town) = &mut l.town
+            {
+                town.traveled(&p.id, start, Point { x: p.x, y: p.y });
+            }
             if from != to {
-                if let Scene::Landscape(l) = &mut self.scene
-                    && let Some(town) = &mut l.town
-                {
-                    town.traveled(&p.id, from, to);
-                }
                 self.occupants[from].remove(&session.player);
                 self.occupants[to].insert(session.player);
             }
@@ -616,7 +622,7 @@ impl World {
             Scene::Landscape(l) => l,
         };
         if let Some(town) = &mut land.town {
-            town.advance(self.tick, to, &mut land.eco);
+            town.advance(self.tick, to, &mut land.eco, &self.players);
             self.tick = to;
             return;
         }

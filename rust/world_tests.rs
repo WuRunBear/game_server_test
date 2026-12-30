@@ -301,7 +301,21 @@ fn migrating_the_frozen_islands_keeps_stocks_and_assigns_identities_only_once() 
 fn public_habitats_contain_local_individuals_and_harvesting_removes_real_shoots() {
     for (game, range) in [("town", 720.), ("outpost", 240.), ("wilds", 240.)] {
         let mut w = World::open("town", game, 32, None).unwrap();
-        let (id, _) = w.connect(None).unwrap();
+        let (id, key) = w.connect(None).unwrap();
+        if game == "town" {
+            // A real clump can be inside the same catchment but beyond
+            // reach of a visitor standing at the granary.
+            let s = w.ecology().unwrap();
+            let p = s
+                .reachable_grass(crate::motion::Point { x: 1650., y: 1650. }, 71.)
+                .filter(|&(_, i, _, _)| i == 528)
+                .map(|(_, i, id, _)| crate::rooted::Rooted::position(s, i, id))
+                .find(|&p| s.grass_near(p, 25.) >= 4)
+                .unwrap();
+            w.disconnect(&id);
+            (w.players[0].x, w.players[0].y) = (p.x, p.y);
+            w.connect(Some(&key)).unwrap();
+        }
         let visible = |w: &World| {
             let view = w.project(&id).unwrap().0;
             let list = view["entities"].as_array().unwrap();
@@ -313,7 +327,8 @@ fn public_habitats_contain_local_individuals_and_harvesting_removes_real_shoots(
             {
                 assert!(ids.insert(a["id"].as_str().unwrap()));
                 assert!(
-                    (a["x"].as_f64().unwrap() - 1600.).hypot(a["y"].as_f64().unwrap() - 1600.)
+                    (a["x"].as_f64().unwrap() - w.players[0].x)
+                        .hypot(a["y"].as_f64().unwrap() - w.players[0].y)
                         <= range
                 );
             }

@@ -2,10 +2,15 @@
 //! catches them and how much of a catch it can use.
 
 use super::{
-    Body, deposit,
+    Body, Wildlife, deposit,
+    grazing::{safe_at, within_reach},
     herds::{Kind, Species},
 };
-use crate::ecology::{EcologySave, draw};
+use crate::{
+    ecology::{EcologySave, draw},
+    environment::sample,
+    motion::Point,
+};
 use bevy_ecs::prelude::Component;
 
 /// Sample the local supply without reserving a meal. On a successful
@@ -43,7 +48,84 @@ pub(super) struct Predation {
     pub nutrient_divisor: u16,
 }
 
+pub(super) enum Hunt {
+    Search,
+    Closing(Point),
+    Attempted,
+}
+
+const SIGHT: f64 = 120.;
+
 impl Predation {
+    fn sighted(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        wildlife: &Wildlife,
+    ) -> Option<(&Prey, u64, Point, Body)> {
+        self.diet
+            .iter()
+            .filter_map(|prey| {
+                let (target, p, meal) = wildlife.prey_near(s, at, SIGHT, prey.herd.kind)?;
+                safe_at(s, p).then_some((prey, target, p, meal))
+            })
+            .min_by(|(_, a, p, _), (_, b, q, _)| {
+                at.distance_squared(*p)
+                    .total_cmp(&at.distance_squared(*q))
+                    .then(a.cmp(b))
+            })
+    }
+
+    // Compare resting places using only prey visible from here. Crossing
+    // a lookup boundary cannot erase the sighting or reveal a distant meal.
+    pub(super) fn food_signal(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        wildlife: &Wildlife,
+    ) -> impl Fn(Point) -> u8 {
+        let known = self
+            .sighted(s, at, wildlife)
+            .map(|(_, _, p, meal)| (p, f64::from(self.usable_energy(meal) * 4).min(100.)));
+        move |candidate| {
+            known.map_or(0, |(p, value)| {
+                (value * (1. - candidate.distance_squared(p).sqrt() / SIGHT).max(0.)) as u8
+            })
+        }
+    }
+
+    /// Follow the closest visible animal. There is no claim on that animal
+    /// while closing the gap. At contact only its own body can be captured.
+    pub(super) fn pursue(
+        &self,
+        s: &mut EcologySave,
+        at: Point,
+        (id, tick): (u64, u64),
+        body: &mut Body,
+        wildlife: &mut Wildlife,
+    ) -> Hunt {
+        if body.energy >= self.hunt_below || !safe_at(s, at) {
+            return Hunt::Search;
+        }
+        let Some((prey, target, p, _)) = self.sighted(s, at, wildlife) else {
+            return Hunt::Search;
+        };
+        if !within_reach(at, p) {
+            return Hunt::Closing(p);
+        }
+        let i = p.cell(s.cols);
+        let cover = u16::from(s.cells[i][2]) / prey.grass_divisor
+            + u16::from(sample(s, p).depth / 2 + s.canopy[i] / 12);
+        let chance = (prey.catch_base + prey.catch_per_animal).saturating_sub(cover);
+        if draw(s.seed ^ 0x37ab, tick, id as usize) % 100 < u32::from(chance) {
+            let mut meal = wildlife.capture_id(s, target);
+            meal.energy = self.usable_energy(meal);
+            let waste = body.digest(meal, self.capacity, 0, self.nutrient_divisor);
+            deposit(s, at.cell(s.cols), waste);
+        }
+        Hunt::Attempted
+    }
+
     pub(super) fn threatens(&self, kind: Kind) -> bool {
         self.diet.iter().any(|prey| prey.herd.kind == kind)
     }

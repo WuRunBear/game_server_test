@@ -321,6 +321,20 @@ dialog span{font-size:13px;color:#c5d7c9}
 #timers button:disabled{grid-template-columns:1fr auto;gap:2px}
 #timers button:disabled small{grid-column:1/3}
 #timers button:disabled b{font-size:12px}
+
+#groundBar{display:none;align-items:center;gap:6px 10px;flex-wrap:wrap;background:#f3f6f0;padding:6px 14px;color:#34574a;font-size:12px}
+.joined #groundBar{display:flex}
+#groundBar select{font-size:13px;background:white;padding:4px 8px;color:#1f5546;border-radius:6px;border:1px solid #bfd1c0}
+#groundBar i{display:inline-block;vertical-align:middle;border-radius:4px;margin-inline:5px;width:54px;height:8px}
+#probe{margin-left:auto;font-variant-numeric:tabular-nums}
+#probe.danger{font-weight:bold;color:#a23e1d}
+#breath{position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;background:#0b3f57ed;border-radius:8px;border:1px solid #9adae8;color:white;padding:7px 12px;max-width:96%;width:max-content;font-size:13px;font-weight:bold}
+#breath.urgent{background:#872907ed;border-color:#ffd286}
+#actors .entity.wet{filter:drop-shadow(0 2px 1px #64e9ff)}
+#actors .entity.submerged{outline:2px solid #fc9955;border-radius:50%}
+#map .drowned{opacity:.52;filter:grayscale(1)}
+#rhythm{flex-wrap:wrap}
+@media(max-width:700px){#probe{margin-left:0;width:100%}#groundBar{padding:6px 9px}}
 </style>
 </head>
 <body>
@@ -357,7 +371,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <h2>小镇地图</h2><small id="movement">点击前往 · 方向键移动</small>
         <div id="zoom" role="group" aria-label="地图范围">
           <button aria-pressed="false" data-cols="6" data-small="5">近景</button>
-          <button aria-pressed="true" data-cols="11" data-small="9">街区</button>
+          <button aria-pressed="true" data-cols="11.5" data-small="9">街区</button>
           <button aria-pressed="false" data-cols="12" data-small="10">远景</button>
         </div>
       </div>
@@ -365,10 +379,18 @@ dialog span{font-size:13px;color:#c5d7c9}
         <span id="period"></span><span id="timeOfDay"></span><span id="motion"></span><span id="nearby"></span>
         <label><input type="checkbox" id="callouts" checked>动态标注</label>
         <label><input type="checkbox" id="showRoots">草木与真菌</label>
-        <label><input type="checkbox" id="summary">按地块统计</label>
+        <label><input type="checkbox" id="summary">区域统计</label>
+      </div>
+      <div id="groundBar">
+        <select id="surfaceMode" aria-label="地表图层">
+          <option value="natural">自然地表</option><option value="minerals">土壤养分</option>
+          <option value="water">土壤水分</option><option value="depth">积水深度</option>
+        </select>
+        <span><span id="low"></span><i id="ramp"></i><span id="high"></span></span>
+        <span id="probe"></span>
       </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
-      <div id="map" tabindex="0" role="application" aria-label="附近地块，方向键移动，Esc 停止">
+      <div id="map" tabindex="0" role="application" aria-label="小镇环境，方向键移动，Esc 停止">
         <div id="scene">
           <canvas id="landscape" aria-hidden="true"></canvas>
           <div id="roots" aria-hidden="true"></div>
@@ -377,12 +399,13 @@ dialog span{font-size:13px;color:#c5d7c9}
           <div id="trail" hidden></div><div id="track" hidden></div>
         </div>
         <div id="me" class="marker you" hidden></div>
+        <div id="breath" hidden></div>
         <div id="peek" hidden></div>
         <div id="intro">
           <canvas id="valley" width="480" height="240" aria-hidden="true"></canvas>
           <div class="caption">
             <h2>从镇中心的粮仓出发</h2>
-            <p>跟着一只羊去觅食，或是看一丛草长出新叶。</p>
+            <p>跟着羊群找草，看看哪里的土壤最肥沃。</p>
             <button id="startTown" type="submit" form="login">进入小镇　→</button>
             <p id="help" role="alert"></p>
           </div>
@@ -397,7 +420,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
         <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
-        <span>草量 <i class="band"></i>多</span><span>脚下白圈表示移动中</span><span>点标记查看详情</span>
+        <span>草量 <i class="band"></i>多</span><span>白圈表示移动</span><span>水深超过 20 会耗氧，满氧可支撑 5 秒</span>
         <span id="rootKey" class="root-key" hidden>
           <span><i class="sprig grass"></i>草</span><span><i class="sprig tree"></i>树</span><span><i class="sprig fungus"></i>真菌</span>
         </span>
@@ -444,12 +467,13 @@ dialog span{font-size:13px;color:#c5d7c9}
           <div><span>手持</span><b id="carrying">—</b></div>
         </div>
         <div class="actions" id="actions"></div>
-        <p id="notice" aria-live="polite">到达目标格后可就地行动。</p>
+        <button id="newVisitor" hidden>以新访客身份进入</button>
+        <p id="notice" aria-live="polite">靠近草丛可采集，靠近粮仓可存取粮食。</p>
         <p id="availability">广场公仓可以存取粮食，民居饲槽可添加鲜草。</p>
       </section>
       <section>
-        <div class="title"><h2>地块见闻</h2><select id="selection" aria-label="查看地块"><option value="">跟随脚下</option></select></div>
-        <p id="terrain">选择附近地块可逐个查看居民、动物、草木与真菌。</p>
+        <div class="title"><h2>附近见闻</h2><select id="selection" aria-label="查看区域"><option value="">跟随脚下</option></select></div>
+        <p id="terrain">选择附近区域可逐个查看居民、动物、草木与真菌。</p>
         <p id="stores"></p>
         <details id="flora" hidden>
           <summary>草木与真菌<small id="rootCount"></small></summary>
@@ -480,7 +504,7 @@ const plants = {grass:'草丛',tree:'树',fungus:'真菌'};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const errors = {
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
-  too_far:'请站到目标格再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
+  drowned:'已溺亡，无法继续行动。', too_far:'距离太远，请靠近后再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
   full:'已经吃饱。', busy:'上一项行动仍在进行中。', unsafe:'此地着火或淹水，无法行动。', hands_full:'双手已满。',
   empty_hands:'手里没有物资。', not_fodder:'配给粮只供人食用。', no_trough:'此处没有饲槽。', trough_full:'饲槽已满。',
   no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'请前往广场公仓。', not_tired:'体力已满。',
@@ -624,6 +648,9 @@ function stop() {
 }
 function clearMap() {
   stop();
+  cursor=null;
+  $('breath').hidden=true;
+  $('newVisitor').hidden=true;
   resetMotion();
   tiles.clear();
   resetJournal();
@@ -661,17 +688,27 @@ function leave(message) {
   text('season','季节');
   $('elapsed').style.width = '0%';
   text('availability','广场公仓可以存取粮食，民居饲槽可添加鲜草。');
-  text('terrain','选择附近地块可逐个查看居民、动物、草木与真菌。');
-  notice('到达目标格后可就地行动。');
+  text('terrain','选择附近区域可逐个查看居民、动物、草木与真菌。');
+  notice('靠近草丛可采集，靠近粮仓可存取粮食。');
 }
 $('login').onsubmit = event => {
   event.preventDefault();
   if (socket) return leave('已离开，世界仍在运行。');
+  enterTown(false);
+};
+$('newVisitor').onclick=()=>{
+  if(personal?.exposure?.alive!==false)return;
+  leave('');
+  enterTown(true);
+};
+function enterTown(newVisitor) {
   const port = Number($('port').value), worldId = $('world').value;
   if (!Number.isInteger(port) || port < 1 || port > 65535) return text('help','端口范围为 1 至 65535。');
   const key = 'town:'+port+':'+worldId;
   let token = memory.get(key);
   try { token ??= localStorage.getItem(key) || undefined; } catch {}
+  // Keep the original reconnect key until the server accepts a new identity.
+  if(newVisitor)token=undefined;
   try { socket = new WebSocket('ws://127.0.0.1:'+port+'/'); }
   catch { return leave('无法连接，请检查浏览器的本机访问权限。'); }
   const ws = socket;
@@ -735,7 +772,7 @@ $('login').onsubmit = event => {
     beginSample(previousTick);
     render(m.type !== 'delta' || !camera || !!(m.entities || m.players || m.self));
   };
-};
+}
 
 function make(tag,content,cls='') {
   const node = document.createElement(tag);
@@ -875,12 +912,80 @@ function plot(land) {
 // A single pixel-art surface travels with the actor layer. Only terrain and
 // sites can invalidate it. Coordinates seed the texture, so it never twinkles.
 const landscape = $('landscape'), unit = 48;
+const layersKey={
+  natural:['#65bbbc','#184873','浅水','深水'],
+  minerals:['#a17451','#a7e779','贫瘠','肥沃'],
+  water:['#c8a768','#3899bb','干燥','湿润'],
+  depth:['#c4bc83','#163f79','陆地','深水']
+};
+let cursor;
+function layerLegend() {
+  const [a,b,low,high]=layersKey[$('surfaceMode').value];
+  $('ramp').style.background='linear-gradient(90deg,'+a+','+b+')';
+  text('low',low);
+  text('high',high);
+}
+$('surfaceMode').onchange=()=>{layerLegend();if(snapshot)render()};
+layerLegend();
+
+// Soil is sampled at the root. Surface depth uses the four neighbouring
+// samples, with the same centre offsets and rounding as the server.
+function localGround(x,y) {
+  const {cols,size,soilSpacing:step}=snapshot.game.state;
+  if(!step || x<0 || y<0 || x>size || y>size)return null;
+  const side=100/step, last=cols*side-1;
+  const point=(x,y)=>habitats.get('h'+(Math.floor(y/side)*cols+Math.floor(x/side)));
+  const slot=(x,y)=>y%side*side+x%side;
+  const i=Math.min(last,Math.floor(x/step)),j=Math.min(last,Math.floor(y/step));
+  const land=point(i,j),base=land?.ground;
+  if(!base)return null;
+  const k=slot(i,j);
+  const ax=Math.max(0,Math.min(last,x/step-.5)),ay=Math.max(0,Math.min(last,y/step-.5));
+  const a=Math.floor(ax),b=Math.floor(ay),u=ax-a,v=ay-b;
+  const depth=(m,n)=>point(m,n)?.ground?.depth[slot(m,n)]??base.depth[k];
+  const right=Math.min(a+1,last);
+  const row=n=>depth(a,n)*(1-u)+depth(right,n)*u;
+  return {depth:Math.round(row(b)*(1-v)+row(Math.min(last,b+1))*v),
+    water:base.water[k], minerals:base.minerals[k], sea:!land.elevation, burning:land.burnAge===1};
+}
+const coords=e=>Math.round(e.x)+'，'+Math.round(e.y);
+const waterLevel=d=>d>snapshot.game.state.deepAbove?'深水':d?'浅水':'干地';
+function readGround() {
+  if(!player || !camera)return;
+  const p=cursor?{x:camera.x+cursor.dx/scale,y:camera.y+cursor.dy/scale}:player;
+  const g=cursor?localGround(p.x,p.y):{depth:personal.depth,minerals:personal.minerals,
+    water:personal.soilWater,sea:personal.terrain==='sea',burning:personal.burning};
+  const deep=g && g.depth>snapshot.game.state.deepAbove;
+  const info=g?[g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
+    !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && '有溺水风险'].filter(Boolean).join(' · '):'观测范围外';
+  text('probe',(cursor?'指向':'脚下')+' ('+coords(p)+')　'+info);
+  $('probe').classList.toggle('danger',!!deep);
+}
+function showExposure() {
+  const e=personal.exposure;
+  if(!e)return;
+  const deep=personal.depth>snapshot.game.state.deepAbove;
+  const warning=$('breath');
+  warning.hidden=e.alive && !e.wet && e.air===100 && !personal.depth;
+  warning.classList.toggle('urgent',deep || !e.alive);
+  $('me').classList.toggle('drowned',!e.alive);
+  $('newVisitor').hidden=e.alive;
+  if(!e.alive) {
+    if(target || keys.size)stop();
+    text('breath','已溺亡 · 可继续观察世界');
+  } else if(!warning.hidden) {
+    text('breath', (deep?'深水！请立即上岸':personal.depth?'正在涉水':'正在晾干')
+      +'　湿身 '+e.wet+'%　呼吸 '+e.air+'%');
+  }
+}
+
 const terrainCache = new Map();
 const atlas = document.createElement('canvas');
 let groundKey = '';
 function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
-  const key = surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature].join('/')).join(';')
+  const mode=$('surfaceMode').value;
+  const key = mode+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
     + '|' + sites.map(p=>p.cellId).join();
   if (key === groundKey) return;
   groundKey = key;
@@ -923,70 +1028,69 @@ function paintGround(surroundings,sites) {
       rect(x-w+1,v-1,w,1,tall?'#428662':'#7a9c50');
     }
   }
-  // Feather transitions by mixing the surrounding ground colours. Never
-  // smooth away a flooded or burning patch when computing its status.
+  // Blend nearby ground cover for the illustration. Overlay measurements
+  // are deliberately flat over each 25-unit root zone. A wet bank or deep
+  // pool always uses the real depth, independent of the ground colour.
   const tones = new Map();
+  const inputs = new Map();
   for (const [i,p] of land) {
-    const lush = Math.min(1,p.grass/74), dry = Math.max(0,40-p.moisture)/40;
-    const rock = Math.max(0,p.elevation-82), forest = Math.min(1,p.canopy/65);
-    tones.set(i,[127-74*lush+35*dry-24*forest,145-12*lush-24*dry-34*forest,83+6*lush+rock-12*dry-10*forest,p.surface]);
+    const lush=Math.min(1,p.grass/74),dry=Math.max(0,40-p.moisture)/40;
+    const rock=Math.max(0,p.elevation-82),forest=Math.min(1,p.canopy/65);
+    const tone=[133-76*lush+35*dry-29*forest,152-12*lush-24*dry-35*forest,84+6*lush+rock-12*dry-10*forest];
+    tones.set(i,tone);
+    inputs.set(i,[tone,p.ground?.depth].join());
   }
-  // Repaint only changed patches and the seams that depend on them. Keep
-  // the atlas private to this connection and copy only the current view.
-  const patch = soil.createImageData(unit,unit), pixels=patch.data;
+  const patch=soil.createImageData(unit,unit),pixels=patch.data;
+  const offsets=[0,-1,1,-cols,cols,-cols-1,-cols+1,cols-1,cols+1];
+  const heat=mode==='minerals'||mode==='water';
+  const deep=snapshot.game.state.deepAbove;
   for (const [i,p] of land) {
-    const x = i%cols*unit, y = Math.floor(i/cols)*unit;
-    const offsets=[0,-1,1,-cols,cols];
-    const signature=offsets.map(d=>tones.get(i+d)).join('|')+'|'+p.canopy+'|'+!!p.organisms;
-    if (terrainCache.get(i)===signature) continue;
+    const x=i%cols*unit,y=Math.floor(i/cols)*unit;
+    const signature=[mode,heat && p.ground?.[mode],...offsets.map(d=>inputs.get(i+d))].join('|');
+    if(terrainCache.get(i)===signature)continue;
     terrainCache.set(i,signature);
-    seed = i*3929+519;
-    const here = tones.get(i);
-    for (let a=0;a<unit;a+=2) for (let b=0;b<unit;b+=2) {
-      const u = a-23, v = b-23;
-      const other = tones.get(i+(Math.abs(u)>Math.abs(v)?Math.sign(u):cols*Math.sign(v))) || here;
-      const w = Math.max(0,(Math.max(Math.abs(u),Math.abs(v))-5+roll(5))/42);
-      const shade = roll(12)-6 + (roll(28)===0 ? -13:0);
-      const xx=x+a, yy=y+b;
-      // Shallow runoff only darkens the grass. Depth and a continuous
-      // shoreline shared by neighbouring cells shape the larger pools.
-      const depth = here[3]+(other[3]-here[3])*w;
-      const ripple = 2*Math.sin(xx*.13+yy*.08)+1.6*Math.cos(yy*.24-xx*.06)+shade*.12;
-      const water = depth>4 && depth+ripple>9;
-      const color = water ? (depth>20?[32,81,122]:depth+ripple>11?[45,106,139]:[76,138,140]) : null;
+    seed=i*3929+519;
+    const here=tones.get(i);
+    for(let a=0;a<unit;a+=2)for(let b=0;b<unit;b+=2){
+      const dx=(a+1)/unit-.5,dy=(b+1)/unit-.5;
+      const u=Math.abs(dx),v=Math.abs(dy);
+      const x1=Math.sign(dx),y1=Math.sign(dy)*cols;
+      const h=tones.get(i+x1)||here,t=tones.get(i+y1)||here,c=tones.get(i+x1+y1)||here;
+      const local=localGround((x+a+1)*100/unit,(y+b+1)*100/unit);
+      const depth=local?.depth??p.surface;
+      let shade=roll(10)-5+(roll(28)===0?-11:0), color=null;
+      if(heat && local && !local.sea){
+        const w=Math.min(1,mode==='minerals'?local.minerals/10:local.water/100);
+        color=mode==='minerals'?[161+w*6,116+w*115,81+w*40]:[200-w*144,167-w*14,104+w*83];
+        shade*=.4;
+      }else if(depth>deep)color=[34-depth*.45,110-depth*1.05,157-depth*.84];
+      else if(depth>0)color=[102-depth*2.45,188-depth*2,189-depth*1.35];
+      else if(mode==='depth')color=[196,188,131];
+      if(depth>0 && !heat && roll(31)===0)shade+=21;
       const start=(b*unit+a)*4;
-      for(let k=0;k<3;k++) {
-        const c = color ? color[k]+shade : here[k]+(other[k]-here[k])*w+shade+Math.min(8,depth)*[ -3,-1,2 ][k];
-        pixels[start+k]=pixels[start+4+k]=pixels[start+unit*4+k]=pixels[start+unit*4+4+k]=c;
+      for(let k=0;k<3;k++){
+        const base=(here[k]*(1-u)+h[k]*u)*(1-v)+(t[k]*(1-u)+c[k]*u)*v;
+        const weight=mode==='natural'?Math.min(1,depth/11):1;
+        const value=color?base+(color[k]-base)*weight:base;
+        pixels[start+k]=pixels[start+4+k]=pixels[start+unit*4+k]=pixels[start+unit*4+4+k]=value+shade;
       }
       pixels[start+3]=pixels[start+7]=pixels[start+unit*4+3]=pixels[start+unit*4+7]=255;
     }
     soil.putImageData(patch,x,y);
-    if (p.surface>10) {
-      for (let j=0;j<7;j++) rect(x+4+roll(32),y+3+roll(42),3+roll(6),1,'#78bdcc99');
-      continue;
-    }
-    for (let j=0;j<25;j++) {
-      const xx=x+roll(46), yy=y+roll(46);
-      if (roll(100)<p.grass) {
-        rect(xx,yy,2,2,'#224b3677');
-        rect(xx,yy-1,1,2,roll(9)?'#9bc264':'#f1dd98');
-      } else if (roll(100)<p.elevation-45) {
-        rect(xx,yy,3,2,'#516458');
+    if(mode!=='natural')continue;
+    for(let j=0;j<22;j++){
+      const xx=x+1+roll(45),yy=y+2+roll(44);
+      const level=localGround(xx*100/unit,yy*100/unit)?.depth;
+      if(level) {
+        if(roll(4)===1)rect(xx,yy,3,1,'#98e9ff86');
+      } else if(roll(100)<p.grass) {
+        rect(xx,yy,2,2,'#284d3b70');
+        rect(xx,yy-1,1,2,roll(9)?'#a3c56d':'#f1dd98');
+      } else if(roll(100)<p.elevation-45){
+        rect(xx,yy,2,2,'#516458');
         rect(xx,yy,2,1,'#a0ad88');
       }
     }
-    // Older snapshots only contained the total ground and canopy cover.
-    if (p.organisms) continue;
-    for (let j=0;j<Math.floor(p.grass/12);j++) {
-      const xx=x+3+roll(42), yy=y+3+roll(42);
-      rect(xx-2,yy,5,2,'#234f3899');
-      rect(xx-1,yy-2,3,3,'#397449');
-      rect(xx-1,yy-2,2,1,'#749744');
-    }
-    seed = i*1237;
-    for (let j=0;j<Math.ceil(p.canopy/5);j++)
-      tree(x+4+roll(40),y+9+roll(34),roll(3)>0);
   }
   brush=g;
   for (const i of land.keys()) {
@@ -997,6 +1101,7 @@ function paintGround(surroundings,sites) {
   const pos = site=>[Math.round(site.x*unit/100),Math.round(site.y*unit/100)];
   // Draw once into the terrain, underneath roads and roofs. The optional
   // inspection layer uses the same positions, including obscured specimens.
+  g.globalAlpha=mode==='natural'?1:.27;
   for (const p of surroundings) for (const e of plot(p).rows) {
     const [x,y] = pos(e);
     if (e.kind==='tree') tree(x,y,e.biomass>=10);
@@ -1013,27 +1118,42 @@ function paintGround(surroundings,sites) {
       rect(x-1,y-2,3,1,'#c18972');
     }
   }
+  g.globalAlpha=1;
   const plaza = sites.find(p=>p.kind==='granary');
-  // The street drawing connects visible doorways, with no movement bonus.
-  if (plaza) {
-    const [cx,cy]=pos(plaza);
-    const houses=sites.filter(p=>p.kind==='house').map(pos);
-    const links=[];
-    for (const [x,y] of houses) {
-      const lane=y+Math.sign(cy-y)*30;
-      links.push([x,y,x,lane],[x,lane,cx,lane],[cx,lane,cx,cy]);
-    }
-    for (const [r,c] of [[6,'#54694a'],[5,'#93855f'],[4,'#b2a179']]) {
-      for (const [x,y,u,v] of links)
-        rect(Math.min(x,u)-r,Math.min(y,v)-r,Math.abs(u-x)+2*r,Math.abs(v-y)+2*r,c);
+  // Footpaths connect nearby doors and fade out in water. They never
+  // determine where a character may walk.
+  if(plaza && mode==='natural') {
+    const joined=[pos(plaza)],waiting=sites.filter(p=>p.kind==='house').map(pos);
+    const paths=[];
+    while(waiting.length){
+      let best=Infinity,which,from;
+      for(const a of joined)waiting.forEach((b,k)=>{
+        const d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+        if(d<best){best=d;which=k;from=a}
+      });
+      const [x,y]=from,door=waiting.splice(which,1)[0],[u,v]=door;
+      joined.push(door);
+      const bend=Math.sin(x*8+y*71)*.22;
+      const dots=[];
+      for(let n=0;n<=best;n++){
+        const w=n/best,curve=4*w*(1-w)*bend;
+        const px=x+(u-x)*w+(v-y)*curve,py=y+(v-y)*w+(x-u)*curve+8;
+        const patch=localGround(px*100/unit,py*100/unit);
+        if(patch && patch.depth<6)dots.push([px,py]);
+      }
+      paths.push(dots);
     }
     seed=854;
-    for (const [x,y,u,v] of links) for (let j=0;j<6;j++) {
-      rect(Math.min(x,u)+roll(Math.abs(u-x)+6)-3,Math.min(y,v)+roll(Math.abs(v-y)+6)-3,2,1,'#826f535e');
+    for(const [r,c] of [[5,'#808454'],[4,'#ae996b'],[3,'#c5ae7e']]){
+      g.fillStyle=c;
+      for(const path of paths)for(const [x,y] of path){
+        g.beginPath();
+        g.arc(x,y,r+roll(2)*.3,0,2*Math.PI);
+        g.fill();
+      }
     }
-    rect(cx-32,cy-26,64,52,'#716d56');
-    for(let j=0;j<8;j++) for(let k=0;k<10;k++)
-      rect(cx-31+j*8,cy-25+k*5,7,4,roll(3)?'#a29678':'#ada382');
+    for(const path of paths)for(const [x,y] of path)if(roll(5)===0)
+      rect(x+roll(7)-3,y+roll(7)-3,1+roll(2),1,'#6b5a383f');
   }
   for (const [i,p] of land) {
     const x=i%cols*unit, y=Math.floor(i/cols)*unit;
@@ -1049,18 +1169,16 @@ function paintGround(surroundings,sites) {
   }
   const roofs=[['#96503b','#c7724d'],['#83533c','#ab7048'],['#346981','#538ca0'],
     ['#765077','#9f71a0'],['#934632','#b75b41'],['#986827','#c18b3a']];
+  g.globalAlpha=mode==='natural'?1:.4;
   for(const site of sites) {
     const [x,y]=pos(site), hall=site===plaza, i=Number(site.cellId.slice(1));
     const [dark,light]=hall?['#9b6728','#e0a441']:roofs[Math.floor(i/2+Math.floor(i/cols)/4)%roofs.length];
-    const w=hall?21:16, h=hall?15:12, edge='#222a2a';
+    const w=hall?18:12+i%3, h=hall?13:9+i%2, edge='#222a2a';
     if (!hall) {
-      // Fenced yard with an opening at the door.
-      for(const side of [-1,1]) {
-        const xx=x+side*21;
-        rect(xx,y-17,2,35,'#5d5034');
-        rect(Math.min(x+side*6,xx),y+16,16,2,'#664d35');
-        for(let j=0;j<5;j++) rect(xx,y+16-j*8,2,2,'#edc087');
-      }
+      const fence=i%2?1:-1;
+      const xx=x+fence*(w+4),yy=y-h+2;
+      rect(xx,yy,2,h+9,'#5d5034');
+      for(let j=0;j<4;j++)rect(xx,yy+j*5,2,2,'#edc087');
     }
     rect(x-w+3,y-h+4,w*2+1,h*2+1,'#152a2a88');
     rect(x-w-1,y-h-1,2*w+2,2*h+2,edge);
@@ -1082,6 +1200,7 @@ function paintGround(surroundings,sites) {
       rect(x+w-8,y-h-2,2,5,'#ac9281');
     }
   }
+  g.globalAlpha=1;
 }
 
 const moods = {joy:'喜悦',fear:'恐惧',anger:'愤怒',sadness:'悲伤',disgust:'厌恶',surprise:'惊讶'};
@@ -1113,6 +1232,12 @@ function compare(before,e) {
     id:e.id,name:actorName(e),kind,icon:typeOf(e),tick:snapshot.tick,
     cell:e.cellId,x:e.x,y:e.y,verb,note,tag,shoot
   });
+  if(e.exposure && before.exposure){
+    if(before.exposure.alive && !e.exposure.alive)return report('溺亡','呼吸耗尽','溺亡');
+    if(before.exposure.air===100 && e.exposure.air<100)return report('进入深水','开始消耗呼吸','深水');
+    if(!before.exposure.wet && e.exposure.wet)return report('涉水','身体开始变湿','涉水');
+    if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
+  }
   if (kind==='resident') {
     if(e.readyAt>before.readyAt && actions[e.activity]){
       const load=e.carrying-before.carrying, strength=e.stamina-before.stamina;
@@ -1201,8 +1326,8 @@ function showLog() {
   const feed=$('feed');
   const list=visible.slice(0,paused?100:24).map(row=>{
     const b=make('button',''),stamp=make('span',Math.floor(row.tick/1200)+'天 '+daySeconds(row.tick)+'秒','stamp');
-    b.title='第 '+Math.floor(row.tick/1200)+' 天 · 第 '+row.tick+' 步 · '+row.cell;
-    b.append(icon(row.icon),make('b',row.name+' '+row.verb),stamp,make('small',row.cell+' · '+row.note));
+    b.title='第 '+Math.floor(row.tick/1200)+' 天 · 第 '+row.tick+' 步 · '+coords(row);
+    b.append(icon(row.icon),make('b',row.name+' '+row.verb),stamp,make('small',row.note+' · '+coords(row)));
     b.onclick=()=>trackId(row.id);
     return b;
   });
@@ -1273,6 +1398,7 @@ function observe(inView) {
   }
 }
 function clockValue(e) {
+  if(e.exposure?.alive===false)return '已溺亡';
   if(e.kind==='me')return personal.readyAt>snapshot.tick?'还需 '+until(personal.readyAt):'可以行动';
   if(e.moving){
     const shoot=subjects.get(e.shootId);
@@ -1311,15 +1437,16 @@ function updateClocks() {
     text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
     const status=follow.moving || follow.kind==='me'?'':plants[follow.kind]?'预计下次代谢　':'预计下次判断　';
     const gut=follow.digestAt>snapshot.tick?' · 消化一口还需 '+until(follow.digestAt):'';
-    text('forecast',status+clockValue(follow)+gut);
+    text('forecast',follow.exposure?.alive===false?'已溺亡，后续行动停止':status+clockValue(follow)+gut);
   }
   for(const c of clocks){
     const observed=follow && follow.kind!=='me' && groupOf(follow)===c.group?follow:null;
     let e=observed || o.previous.get(c.id);
+    if(!observed && e?.exposure?.alive===false)e=null;
     if(!e){
       let best=Infinity;
       for(const a of o.previous.values()){
-        if(groupOf(a)!==c.group)continue;
+        if(groupOf(a)!==c.group || a.exposure?.alive===false)continue;
         const d=Math.hypot(a.x-player.x,a.y-player.y)+(c.group==='animal' && !a.ration?220:0);
         if(d<best){best=d;e=a}
       }
@@ -1334,7 +1461,7 @@ function updateClocks() {
     const pressed=String(!!e && pinned===e.id);
     if(c.node.getAttribute('aria-pressed')!==pressed)c.node.setAttribute('aria-pressed',pressed);
     const time=e?clockValue(e):'—';
-    const note=e?(e.moving?activity(e):activity(e)+' · '+(plants[e.kind]?'下次代谢':'再判断')):'随视野更新';
+    const note=e?.exposure?.alive===false?'行动已停止':e?(e.moving?activity(e):activity(e)+' · '+(plants[e.kind]?'下次代谢':'再判断')):'随视野更新';
     if(c.left.textContent!==time)c.left.textContent=time;
     if(c.note.textContent!==note)c.note.textContent=note;
   }
@@ -1355,9 +1482,9 @@ function buildReadings(id,labels,colors) {
 buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
 buildReadings('wants',drives,[]);
 function subjectInfo(e) {
-  if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',e.cellId,activity(e),'日龄 '+e.age].join(' · ');
+  if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
-  const description = [kind,e.cellId,activity(e),e.home && '家 '+e.home,
+  const description = [kind,coords(e),activity(e),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
     e.hunger!=null && '饥饿 '+e.hunger+'/12 · 体力 '+e.stamina+'/10 · 手持 '+e.carrying,
     e.ration!=null && '胃中 '+e.eaten+'/'+e.ration+' 口',
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
@@ -1366,18 +1493,17 @@ function subjectInfo(e) {
 function surroundings(e) {
   const p=habitats.get(e.cellId);
   if (!p) return '';
-  const terrain=p.burnAge===1?'起火':p.surface>20?'淹水地':p.canopy>=50?'林地':p.grass<12?'稀草地':'草地';
-  const facts=[terrain,'草 '+p.grass,'积水 '+p.surface];
-  if (plants[e.kind]) facts.push('土壤水 '+p.moisture);
-  if ((e.kind==='rabbit' || e.kind==='vole') && p.fox) facts.push('同地有狐狸');
+  const g=localGround(e.x,e.y);
+  if(!g)return '';
+  const facts=[g.burning?'起火':waterLevel(g.depth),'水深 '+g.depth];
+  if (!g.sea) facts.push('土壤水 '+g.water,'养分 '+g.minerals);
   const shoot=subjects.get(e.shootId);
   if (shoot) facts.push('距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)),'剩余 '+shoot.biomass+' 点草');
-  if (e.kind==='fox' && (p.rabbits || p.voles)) facts.push('同地有猎物');
   return facts.join(' · ');
 }
 function stocks(e) {
   const p=habitats.get(e.cellId);
-  return {体内养分:e.biomass,储能:e.energy,土壤养分:p.nutrients,枯落物:p.litter};
+  return {体内养分:e.biomass,储能:e.energy,根部养分:localGround(e.x,e.y)?.minerals??p.nutrients,区域枯落物:p.litter};
 }
 function showStocks(values) {
   // These are comparisons between two observations, not a causal estimate
@@ -1479,6 +1605,10 @@ $('unpin').onclick=()=>pin(null);
 $('me').dataset.actor='me';
 map.onpointermove = event=>{
   if (event.pointerType==='touch') return;
+  if(!player)return;
+  const bounds=map.getBoundingClientRect();
+  cursor={dx:event.clientX-bounds.left-bounds.width/2,dy:event.clientY-bounds.top-bounds.height/2};
+  readGround();
   const id=event.target.dataset.actor;
   if (id!==hovered) {
     hovered=id;
@@ -1491,7 +1621,7 @@ map.onpointermove = event=>{
   const top=Math.max(4,Math.min(y+9,rect.height-peek.offsetHeight-5));
   peek.style.transform='translate('+Math.round(left)+'px,'+Math.round(top)+'px)';
 };
-map.onpointerleave=()=>{hovered=null;peek.hidden=true};
+map.onpointerleave=()=>{cursor=null;readGround();hovered=null;peek.hidden=true};
 map.onpointerout=event=>{if (event.target.dataset.actor===hovered) map.onpointerleave()};
 function actorName(e) {
   if (e.kind === 'me') return '我';
@@ -1501,6 +1631,7 @@ function actorName(e) {
 }
 function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
+  if (e.exposure?.alive===false)return '已溺亡';
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
   if (e.bite)return '吃到草丛 '+shortId(e.bite.shootId);
@@ -1530,6 +1661,11 @@ function marker(e) {
     if(!plant && old && e.x!==old.x)el.classList.toggle('left',e.x<old.x);
     position(el,e);
     el.classList.toggle('moving',!!e.moving || paths.has(el));
+    if(e.exposure){
+      el.classList.toggle('wet',e.exposure.wet>0);
+      el.classList.toggle('submerged',e.exposure.air<100 && e.exposure.alive);
+      el.classList.toggle('drowned',!e.exposure.alive);
+    }
   }
   if (e.affect || plant) subjects.set(e.id,e);
 }
@@ -1551,8 +1687,9 @@ function tile(cell, focus) {
   }
   el.classList.toggle('focus',land.id === focus);
   if (!map.classList.contains('summary')) return;
+  const foxes=cell.wild.filter(e=>e.kind==='fox').length;
   const amounts=[site && (site.kind==='house'?'民居':'公仓'),people.length && '人 '+people.length,
-    livestockLabel(stock),land.rabbits && '兔 '+land.rabbits,land.voles && '鼠 '+land.voles,land.fox && '狐 1'].filter(Boolean);
+    livestockLabel(stock),land.rabbits && '兔 '+land.rabbits,land.voles && '鼠 '+land.voles,foxes && '狐 '+foxes].filter(Boolean);
   const label=amounts.join('\n');
   if (el.textContent!==label) el.replaceChildren(...(label?[make('b',label,'tally')]:[]));
 }
@@ -1582,7 +1719,7 @@ function inspectPlot(land) {
 }
 function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
-  text('terrain',land ? [land.id,'草量 '+land.grass,'树冠 '+land.canopy,'土壤水 '+land.moisture,'积水 '+land.surface,
+  text('terrain',land ? ['周边合计','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
     people.length && '居民 '+people.length,livestockLabel(stock),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
   text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed : '广场粮仓 '+site.food);
   inspectPlot(land);
@@ -1601,7 +1738,7 @@ function inspect(cell) {
     if (a.brood === 'expecting') detail.push(a.species === 'chicken' ? '孵化中' : '怀孕');
     if (a.brood === 'nursing') detail.push(a.species === 'chicken' ? '育雏' : '哺乳');
     if (a.produced) detail.push(a.species === 'chicken' ? '已产蛋' : '已产奶');
-    if (a.home) detail.push('家 '+a.home);
+    if (a.exposure?.wet) detail.push('湿身');
     const row = make('button','',person ? 'member' : 'member animal');
     row.setAttribute('aria-pressed',a.id===pinned);
     row.onclick=()=>pin(pinned===a.id?null:a.id);
@@ -1622,13 +1759,15 @@ function render(redraw = true) {
   text('period',period);
   text('timeOfDay',daySeconds(snapshot.tick)+' / 60 秒');
   text('stock',state.chickens+' / '+state.sheep);
-  text('here',personal.cellId || '海上');
+  text('here',coords(player));
+  showExposure();
   text('stamina',personal.stamina+' / 10');
   text('hunger',personal.hunger+' / 12');
   text('carrying',personal.carrying+' / '+personal.capacity);
   const wait = Math.ceil((personal.readyAt-snapshot.tick)/20);
   const tip = personal.rations ? '手持配给粮，只供人食用。' : '广场公仓可以存取粮食，民居饲槽可添加鲜草。';
-  text('availability',wait>0 ? '还需 '+wait+' 秒可再次行动。' : tip);
+  text('availability',personal.exposure?.alive===false?'原角色的死亡会保存。创建新访客后，浏览器将默认重连新角色。':wait>0?'还需 '+wait+' 秒可再次行动。':
+    '伸手可及的草 '+personal.grassNear+' 点，采集需要 4 点。'+tip);
   for (const b of $('actions').children) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
     if (b.value === 'sleep') b.hidden = !personal.actions.includes('sleep');
@@ -1642,7 +1781,7 @@ function render(redraw = true) {
   const cells = new Map();
   subjects.clear();
   habitats.clear();
-  if(personal.affect) subjects.set('me',{id:'me',kind:'me',cellId:personal.cellId,affect:personal.affect});
+  if(personal.affect) subjects.set('me',{...personal,x:player.x,y:player.y,id:'me',kind:'me'});
   // Keep a margin through the camera's short interpolation window. The map
   // clips it and the chooser still lists only tiles in the current viewport.
   const inView = (p,margin=0) => Math.abs(p.x-player.x) < halfWidth+margin &&
@@ -1666,6 +1805,7 @@ function render(redraw = true) {
     }
   }
   paintGround(ground,sites);
+  readGround();
   let moving = 0;
   for (const e of snapshot.entities) {
     // A partly visible tile can have a selectable resident or animal at
@@ -1674,7 +1814,7 @@ function render(redraw = true) {
       marker(e);
       kept.add(e.id);
       if (inView(e) && e.moving) moving++;
-      if (inView(e) && e.kind === 'resident') {
+      if (inView(e) && e.kind === 'resident' && e.exposure?.alive!==false) {
         const label = activity(e);
         counts.set(label,(counts.get(label) || 0)+1);
       }
@@ -1700,7 +1840,10 @@ function render(redraw = true) {
     const previous = selection.value;
     optionsKey = choices.join();
     selection.length = 1;
-    for (const title of choices) selection.add(new Option(title,title.split(' ')[0]));
+    for (const title of choices) {
+      const [id,label]=title.split(' ');
+      selection.add(new Option(coords(cells.get(id).land)+(label?' '+label:''),id));
+    }
     selection.value = cells.has(previous) && inView(cells.get(previous).land,50) ? previous : '';
   }
   const follow = subjects.get(pinned);
@@ -1733,9 +1876,9 @@ for (const [name,label] of Object.entries(actions)) {
   b.hidden = name === 'sleep';
   b.disabled = true;
   b.onclick = () => {
-    if (!personal?.cellId || pending || !personal.actions.includes(name)) return;
+    if (!personal || pending || !personal.actions.includes(name)) return;
     stop();
-    pending = {type:'act',seq:++seq,name,target:personal.cellId};
+    pending = {type:'act',seq:++seq,name,target:personal.actionTargets?.[name]??personal.cellId};
     send(pending);
     render();
   };
@@ -1751,6 +1894,7 @@ map.onclick = event => {
       $('subject').scrollIntoView({block:'nearest'});
     return;
   }
+  if(personal.exposure?.alive===false)return;
   const rect = map.getBoundingClientRect();
   const clamp = n => Math.max(0,Math.min(snapshot.game.state.size,n));
   target = {x:clamp(camera.x+(event.clientX-rect.left-rect.width/2)/scale),
@@ -1762,7 +1906,7 @@ map.onclick = event => {
   text('movement','移动中 · Esc 停止');
 };
 document.addEventListener('keydown', event => {
-  if (replay.open || !player || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (replay.open || !player || personal.exposure?.alive===false || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === 'Escape') stop();
   if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
   event.preventDefault();

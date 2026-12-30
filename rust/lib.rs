@@ -2,6 +2,7 @@
 mod affect;
 mod camp;
 pub mod ecology;
+mod environment;
 mod fauna;
 mod food;
 mod island;

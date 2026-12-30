@@ -77,7 +77,7 @@ impl World {
                 let x = (col * 100 + 50) as f64;
                 let y = (row * 100 + 50) as f64;
                 let [elevation, moisture, grass, rabbits, surface] = s.cells[i];
-                if elevation == 0 || !nearby(x, y) {
+                if (elevation == 0 && !s.spatial()) || !nearby(x, y) {
                     continue;
                 }
                 let outlet = e.terrain.drain[i];
@@ -109,6 +109,9 @@ impl World {
                 if let Some(c) = &land.camp {
                     extend(&mut habitat, c.site(i))
                 }
+                if let Some(ground) = &s.fine {
+                    habitat["ground"] = ground.layers(s, i);
+                }
                 if let Some(life) = &s.rooted {
                     habitat["organisms"] = Value::Array(life.entities(s, i, nearby));
                 }
@@ -132,8 +135,19 @@ impl World {
             }
         }
         if let Some(town) = &land.town {
+            state["soilSpacing"] = json!(crate::environment::SPACING);
+            state["deepAbove"] = json!(crate::environment::DEEP);
             extend(&mut state, town.summary(s));
-            extend(&mut personal, town.personal(s, self.tick, id, here));
+            let point = crate::motion::Point {
+                x: observer.x,
+                y: observer.y,
+            };
+            extend(&mut personal, town.personal(s, self.tick, id, point));
+            let local = crate::environment::sample(s, point);
+            extend(
+                &mut personal,
+                json!({"soilWater":local.water,"minerals":local.nutrients,"burning":local.burning}),
+            );
             entities.extend(town.entities(nearby, e, self.tick));
         }
         Some((snapshot(state, entities), personal))

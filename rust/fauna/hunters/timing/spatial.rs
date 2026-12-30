@@ -1,0 +1,418 @@
+//! Town hunters store a position, a destination and a search deadline.
+//! A destination grants neither an exclusive territory nor a future meal.
+use super::{
+    BURN, CYCLE, Ecology, EcologySave, Entity, Fox, HunterClock, Individual, LIFESPAN, Location,
+    MOVE_COST, Pack, Point, Predation, RECOVERY, Schedule, Wildlife, draw,
+};
+use crate::{
+    affect::Affect,
+    ecology::MAX_SAFE,
+    environment::{self, Exposure, sample},
+    fauna::{
+        Body, appraise,
+        grazing::{refuge, safe_at, within_reach},
+        herds::Kind,
+        hunters::{DAILY_COST, FOX_PREDATION},
+        predation::Hunt,
+    },
+};
+use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+mod tests;
+
+const SEARCH: u64 = 36;
+const STEP: f64 = 5.5;
+const ALERT: f64 = 48.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Track {
+    pub(super) position: Point,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub(super) goal: Option<Point>,
+    exposure: Exposure,
+    // Fractional path length, carried through turns and across days.
+    distance: f64,
+}
+
+impl Track {
+    pub(super) fn new(position: Point) -> Self {
+        Self {
+            position,
+            goal: None,
+            exposure: Exposure::default(),
+            distance: 0.,
+        }
+    }
+
+    pub(super) fn valid(self, cell: usize, cols: usize) -> bool {
+        let inside = |p: Point| {
+            let bounds = 0.0..(cols * 100) as f64;
+            bounds.contains(&p.x) && bounds.contains(&p.y)
+        };
+        inside(self.position)
+            && self.position.cell(cols) == cell
+            && self
+                .goal
+                .is_none_or(|p| inside(p) && self.position.distance_squared(p) <= 126. * 126.)
+            && self.exposure.valid()
+            && self.exposure.alive()
+            && (0.0..100.).contains(&self.distance)
+    }
+
+    fn walk(&mut self, s: &EcologySave) -> bool {
+        let Some(goal) = self.goal else { return false };
+        let here = sample(s, self.position);
+        let next = self
+            .position
+            .toward(goal, STEP * environment::speed(here.depth));
+        if !here.burning && sample(s, next).burning {
+            self.goal = None;
+            return false;
+        }
+        self.distance += self.position.distance_squared(next).sqrt();
+        self.position = next;
+        if self.distance >= 100. {
+            self.distance -= 100.;
+            return true;
+        }
+        false
+    }
+}
+
+impl EcologySave {
+    // Only called at founding. Existing tracks and legacy journeys are
+    // restored at their exact previous positions.
+    pub(crate) fn place_hunters(&mut self) {
+        let mut clock = self.hunter_clock.take().expect("town hunters");
+        for (f, a) in self.foxes.iter().zip(&mut clock.0) {
+            let origin = super::center(f.cell, self.cols);
+            let point = (0..4)
+                .map(|k| {
+                    let roll = draw(self.seed ^ 0xe5a7, f.id, k);
+                    let offset = |v: u32| f64::from(v % 77) - 38.;
+                    Point {
+                        x: origin.x + offset(roll),
+                        y: origin.y + offset(roll >> 16),
+                    }
+                })
+                .min_by_key(|&p| sample(self, p).depth)
+                .unwrap();
+            a.track = Some(Track::new(point));
+        }
+        self.hunter_clock = Some(clock);
+    }
+
+    pub(crate) fn validate_hunter_positions(&self, town_version: u8) -> Result<(), String> {
+        if let Some(clock) = &self.hunter_clock
+            && clock
+                .0
+                .iter()
+                .any(|a| a.track.is_some() != (town_version >= 7))
+        {
+            return Err("hunter positions disagree with town version".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn fox_exposure(&self, fox: &Fox) -> Exposure {
+        self.hunter_clock
+            .as_ref()
+            .and_then(|clock| {
+                let i = clock.0.binary_search_by_key(&fox.id, |a| a.id).ok()?;
+                Some(clock.0[i].track?.exposure)
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl HunterClock {
+    fn crowd(&self, at: Point, id: u64) -> u8 {
+        self.0
+            .iter()
+            .filter(|a| a.id != id && at.distance_squared(a.track.unwrap().position) <= 100. * 100.)
+            .take(4)
+            .count() as u8
+            * 25
+    }
+
+    fn mood(&self, s: &EcologySave, f: &Fox, at: Point, food: u8) -> Affect {
+        let local = sample(s, at);
+        appraise(
+            s.seed ^ 0x517a,
+            f.id,
+            f.energy,
+            food,
+            if local.burning {
+                100
+            } else {
+                local.depth.saturating_mul(3).min(100)
+            },
+            self.crowd(at, f.id),
+        )
+    }
+
+    fn roam(
+        &self,
+        s: &EcologySave,
+        f: &Fox,
+        at: Point,
+        roll: u32,
+        food: impl Fn(Point) -> u8,
+    ) -> Option<Point> {
+        let mood = self.mood(s, f, at, food(at));
+        let turn = std::f64::consts::TAU;
+        let angle = turn * f64::from(roll) / f64::from(u32::MAX);
+        let range = 40. + f64::from(mood.curiosity) * 0.75;
+        let bounds = 0.0..(s.cols * 100) as f64;
+        (0..8)
+            .map(|k| {
+                let (dy, dx) = (angle + turn * f64::from(k) / 8.).sin_cos();
+                Point {
+                    x: at.x + dx * range,
+                    y: at.y + dy * range,
+                }
+            })
+            .filter(|&p| bounds.contains(&p.x) && bounds.contains(&p.y) && safe_at(s, p))
+            .max_by_key(|&p| {
+                let i = p.cell(s.cols);
+                mood.attraction(
+                    food(p),
+                    s.canopy[i].max(s.cells[i][2]),
+                    self.crowd(p, f.id),
+                    sample(s, p).depth.saturating_mul(3),
+                )
+            })
+    }
+}
+
+pub(in crate::fauna::hunters) fn spatial_affect(
+    s: &EcologySave,
+    f: &Fox,
+    wildlife: &Wildlife,
+) -> Affect {
+    let clock = s.hunter_clock.as_ref().expect("town hunter clock");
+    let i = clock.0.binary_search_by_key(&f.id, |a| a.id).unwrap();
+    let at = clock.0[i].track.unwrap().position;
+    clock.mood(s, f, at, FOX_PREDATION.food_signal(s, at, wildlife)(at))
+}
+
+impl Pack {
+    pub(super) fn rebuild_mobile(&mut self) {
+        let mut query = self.world.query::<(Entity, &Individual)>();
+        self.mobile = query.iter(&self.world).map(|(entity, _)| entity).collect();
+        self.mobile
+            .sort_unstable_by_key(|&e| self.world.get::<Individual>(e).unwrap().id);
+    }
+
+    pub(in crate::fauna) fn threatens_at(&self, s: &EcologySave, p: Point, kind: Kind) -> bool {
+        if !s.spatial() {
+            return self.threatens(p.cell(s.cols), kind);
+        }
+        s.hunter_clock.as_ref().is_some_and(|clock| {
+            clock.0.iter().zip(&self.mobile).any(|(a, &e)| {
+                p.distance_squared(a.track.unwrap().position) <= ALERT * ALERT
+                    && self
+                        .world
+                        .get::<Predation>(e)
+                        .is_some_and(|diet| diet.threatens(kind))
+            })
+        })
+    }
+
+    fn partner(&self, s: &EcologySave, clock: &HunterClock, i: usize, at: Point) -> Option<usize> {
+        if !self.seek_mates || self.blocked(s, self.mobile[i]).is_some() {
+            return None;
+        }
+        clock
+            .0
+            .iter()
+            .enumerate()
+            .filter_map(|(j, a)| {
+                let p = a.track.unwrap().position;
+                let d = at.distance_squared(p);
+                (i != j
+                    && a.trip.is_none()
+                    && d <= 120. * 120.
+                    && safe_at(s, p)
+                    && self.blocked(s, self.mobile[j]).is_none())
+                .then_some((j, d))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(j, _)| j)
+    }
+
+    fn decide(
+        &mut self,
+        s: &mut EcologySave,
+        clock: &mut HunterClock,
+        i: usize,
+        tick: u64,
+        wildlife: &mut Wildlife,
+        capacity: usize,
+    ) {
+        let f = s.foxes[i];
+        let entity = self.mobile[i];
+        let track = clock.0[i].track.unwrap();
+        let at = track.position;
+        let roll = draw(s.seed ^ 0x2c3d, tick, f.id as usize);
+        let jitter = u64::from(roll % 61);
+        if !safe_at(s, at) {
+            // A flood can interrupt rest. Look for shallower ground even
+            // while recovering, with no teleport if there is no way out.
+            let a = &mut clock.0[i];
+            if track.goal.is_none_or(|p| p == at || !safe_at(s, p)) {
+                a.track.as_mut().unwrap().goal = refuge(s, at, roll, |_| true);
+            }
+            a.ready = a.ready.max(tick + 1);
+            return;
+        }
+        let diet = *self.world.get::<Predation>(entity).unwrap();
+        let hunt = diet.pursue(
+            s,
+            at,
+            (f.id, tick),
+            &mut self.world.get_mut::<Body>(entity).unwrap(),
+            wildlife,
+        );
+        if matches!(hunt, Hunt::Attempted) {
+            self.stats.hunts += 1;
+            self.sync(entity, &mut s.foxes[i]);
+            let gain = s.foxes[i].energy - f.energy;
+            clock.0[i].rest(tick + 120 + jitter + u64::from(gain) * 10);
+            return;
+        }
+        let walking = track.goal.is_some();
+        let mut goal = match hunt {
+            Hunt::Closing(p) => Some(p),
+            _ => None,
+        };
+        if goal.is_none()
+            && let Some(j) = self.partner(s, clock, i, at)
+        {
+            let mate = clock.0[j].track.unwrap().position;
+            if !within_reach(at, mate) {
+                goal = Some(mate);
+            } else {
+                if s.next_fox_id < MAX_SAFE
+                    && s.foxes.len() < capacity
+                    && sample(s, at).depth <= 10
+                    && draw(s.seed ^ 0x8d91, tick, f.id as usize) % 100 < 25
+                {
+                    let (cub, handle) = self.birth(s, entity, self.mobile[j], f.cell);
+                    for k in [i, j] {
+                        self.sync(self.mobile[k], &mut s.foxes[k]);
+                        clock.0[k].rest(tick + RECOVERY);
+                    }
+                    self.mobile.push(handle);
+                    s.foxes.push(cub);
+                    let mut a = Schedule::new(s.seed, tick, cub);
+                    a.track = Some(Track::new(at));
+                    clock.0.push(a);
+                    return;
+                }
+                clock.0[i].rest(tick + 120 + jitter);
+                return;
+            }
+        }
+        if walking {
+            goal = goal.or(track.goal.filter(|&p| p != at));
+        } else {
+            goal = goal.or_else(|| clock.roam(s, &f, at, roll, diet.food_signal(s, at, wildlife)));
+            clock.0[i].ready = tick + SEARCH;
+        }
+        if goal.is_none() || clock.0[i].ready <= tick {
+            clock.0[i].rest(tick + 120 + u64::from(f.energy) * 2 + jitter);
+        } else {
+            clock.0[i].track.as_mut().unwrap().goal = goal;
+        }
+    }
+}
+
+impl Schedule {
+    fn rest(&mut self, until: u64) {
+        self.track.as_mut().unwrap().goal = None;
+        self.ready = until;
+    }
+}
+
+impl Ecology {
+    pub(super) fn spatial_hunters(&mut self, tick: u64, wildlife: &mut Wildlife) {
+        let s = &mut self.state;
+        let mut clock = s.hunter_clock.take().expect("town hunters");
+        let pack = &mut self.fauna.pack;
+        let mut i = 0;
+        let mut reindex = false;
+        while i < clock.0.len() {
+            let a = &mut clock.0[i];
+            let track = a.track.as_mut().unwrap();
+            let entity = pack.mobile[i];
+            let mut cost = 0;
+            if a.burn == tick {
+                a.burn += BURN;
+                cost += DAILY_COST / 4;
+            }
+            if let Some(r) = a.trip {
+                // A pre-v7 journey already in progress settles once.
+                track.position = r.position(tick, s.cols).0;
+                if a.ready == tick {
+                    pack.release(a.trip.take().unwrap());
+                    cost += MOVE_COST;
+                    s.events.fox_moves += 1;
+                    a.ready = tick + 120;
+                }
+            } else if track.walk(s) {
+                cost += MOVE_COST;
+                s.events.fox_moves += 1;
+            }
+            let local = sample(s, track.position);
+            let alive = track.exposure.step(local.depth);
+            let f = &mut s.foxes[i];
+            let cell = track.position.cell(s.cols);
+            if cell != f.cell {
+                f.cell = cell;
+                pack.world.get_mut::<Location>(entity).unwrap().0 = cell;
+                reindex = true;
+            }
+            if a.birthday == tick {
+                f.age += 1;
+                pack.world.get_mut::<Individual>(entity).unwrap().age = f.age;
+                a.birthday += CYCLE;
+            }
+            if cost > 0 {
+                let mut body = pack.world.get_mut::<Body>(entity).unwrap();
+                body.energy = body.energy.saturating_sub(cost);
+                f.energy = body.energy as u8;
+            }
+            if !alive || f.age >= LIFESPAN || f.energy == 0 {
+                let gone = s.foxes.remove(i);
+                pack.retire(s, gone, entity, a.trip);
+                pack.mobile.remove(i);
+                clock.0.remove(i);
+                reindex = true;
+                continue;
+            }
+            if a.trip.is_none()
+                && (a.ready == tick
+                    || track.goal.is_some()
+                    || local.depth > environment::DEEP
+                    || local.burning)
+            {
+                let n = s.foxes.len();
+                pack.decide(s, &mut clock, i, tick, wildlife, self.terrain.land.len());
+                reindex |= n != s.foxes.len();
+            }
+            i += 1;
+        }
+        if reindex {
+            self.fox_at.fill(None);
+            pack.occupied.fill(None);
+            for (i, f) in s.foxes.iter().enumerate() {
+                self.fox_at[f.cell] = Some(i);
+                pack.occupied[f.cell] = Some(pack.mobile[i]);
+            }
+        }
+        s.hunter_clock = Some(clock);
+    }
+}
