@@ -1,31 +1,12 @@
 //! Follow one plant in the founding town. These are observation times
 //! and visible identities only. No action changes the world for the trial.
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::fs;
 use world_runtime::{World, ecology::CYCLE};
 
-const PATCH: &str = "h628";
-const SHOOT: &str = "life-2332";
-const WATCH: &[(u64, &str)] = &[
-    (1, "vole-865"),
-    (5, "rabbit-314"),
-    (6, "vole-865"),
-    (9, "rabbit-314"),
-    (38, "livestock-57"),
-    (55, "livestock-57"),
-    (56, "livestock-57"),
-    (58, "livestock-55"),
-    (59, "livestock-55"),
-    (66, "vole-867"),
-    (72, "vole-862"),
-    (86, "livestock-59"),
-    (99, "vole-864"),
-    (100, "livestock-59"),
-    (101, "livestock-59"),
-    (112, "livestock-58"),
-    (113, "livestock-59"),
-    (114, "livestock-59"),
-];
+#[path = "pasture/recording.rs"]
+mod recording;
+use recording::{PATCH, SHOOT, WATCH};
 
 struct Sample {
     tick: u64,
@@ -42,55 +23,22 @@ fn trial() -> Result<(Vec<Sample>, Value), String> {
     let saved = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let mut resumed = World::open("town", "town", 32, Some(saved))?;
 
-    let mut ids = Vec::new();
-    for &(_, who) in WATCH {
-        if !ids.contains(&who) {
-            ids.push(who);
-        }
-    }
-    // Keep the original coordinates even after the last bite removes the plant.
-    let mut origin = None;
+    let replay = recording::record(&mut town, &id)?;
+    let point = &replay["shoot"];
     let mut samples = Vec::new();
-    let mut frames = Vec::new();
-    for tick in town.tick()..=WATCH.last().unwrap().0 {
-        if town.tick() < tick {
-            town.step()?;
-        }
-        let (view, _) = town.project(&id).ok_or("观察者未连接")?;
-        let rows = view["entities"].as_array().ok_or("缺少附近实体")?;
-        let patch = rows.iter().find(|e| e["id"] == PATCH).ok_or("看不到草场")?;
-        let plants = patch["organisms"].as_array().ok_or("缺少草木记录")?;
-        let shoot = plants.iter().find(|e| e["id"] == SHOOT);
-        if origin.is_none() {
-            let plant = shoot.ok_or("开局未见目标草株")?;
-            origin = Some(json!({"id": SHOOT, "cellId": PATCH, "x": plant["x"], "y": plant["y"]}));
-        }
-        let point = origin.as_ref().unwrap();
-        let biomass = shoot.map_or(0, |p| p["biomass"].as_u64().unwrap());
-        let mut animals = Vec::with_capacity(ids.len());
-        for &who in &ids {
-            let a = rows
-                .iter()
-                .find(|e| e["id"] == who)
-                .ok_or("看不到观察对象")?;
-            if WATCH.contains(&(tick, who)) {
+    for frame in replay["frames"].as_array().unwrap() {
+        let tick = frame["tick"].as_u64().unwrap();
+        for a in frame["animals"].as_array().unwrap() {
+            if WATCH.contains(&(tick, a["id"].as_str().unwrap())) {
                 let delta = |k: &str| a[k].as_f64().unwrap() - point[k].as_f64().unwrap();
                 samples.push(Sample {
                     tick,
-                    biomass,
+                    biomass: frame["biomass"].as_u64().unwrap(),
                     distance: delta("x").hypot(delta("y")),
                     animal: a.clone(),
                 });
             }
-            // Only the selected public animal fields enter the offline page.
-            animals.push(json!({
-                "id": who, "species": a.get("species").unwrap_or(&a["kind"]),
-                "x": a["x"], "y": a["y"], "energy": a["energy"],
-                "eaten": a["eaten"], "ration": a["ration"],
-                "shootId": a["shootId"], "activity": a["activity"]
-            }));
         }
-        frames.push(json!({"tick": tick, "biomass": biomass, "animals": animals}));
     }
     town.disconnect(&id);
     while town.tick() < CYCLE {
@@ -100,7 +48,7 @@ fn trial() -> Result<(Vec<Sample>, Value), String> {
     if town.save() != resumed.save() {
         return Err("同株取食的逐帧运行与途中重启结果不一致".into());
     }
-    Ok((samples, json!({"shoot": origin, "frames": frames})))
+    Ok((samples, replay))
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -135,8 +83,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("  {activity}");
     }
     println!("逐帧运行与途中重启补算到次日的完整存档一致。");
-    let encoded = replay.to_string().replace('<', "\\u003c");
-    let page = include_str!("../client/pasture.html").replace("__PASTURE_DATA__", &encoded);
+    let page = recording::page(&replay);
     fs::create_dir_all("build")?;
     fs::write("build/pasture.html", page)?;
     println!("在浏览器打开 build/pasture.html 可逐步查看这株草的变化。");
@@ -165,6 +112,7 @@ fn farm_and_wild_animals_consume_the_same_shoot_in_arrival_order() {
             assert_eq!(current.tick, 58);
             assert_eq!(current.biomass - previous.biomass, 2);
         } else if current.biomass != previous.biomass {
+            assert_eq!(current.animal["tookBite"], true);
             assert_eq!(previous.biomass, current.biomass + 1);
             assert!(current.distance <= 8.);
             assert_eq!(current.animal["cellId"], PATCH);

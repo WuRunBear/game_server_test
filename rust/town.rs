@@ -289,6 +289,7 @@ impl Town {
     }
 
     fn step(&mut self, tick: u64, eco: &mut Ecology) {
+        eco.fauna.bites.clear();
         let phase = (tick - 1) % CYCLE + 1;
         eco.terrain.life_step(&mut eco.state, tick);
         eco.hunters(tick, &mut self.wildlife);
@@ -297,9 +298,12 @@ impl Town {
             .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna);
         self.stock
             .approach(&mut eco.state, &mut self.stores.yards, &mut arrivals);
-        arrivals.resolve(&mut eco.state, phase, |s, who, meal| match who {
-            Consumer::Wild(_) => self.wildlife.consume(s, who, meal),
-            Consumer::Domestic(k) => self.stock.consume(k, s, meal),
+        arrivals.resolve(&mut eco.state, phase, |s, who, meal, source| {
+            eco.fauna.bites.record(who, source, meal);
+            match who {
+                Consumer::Wild(_) => self.wildlife.consume(s, who, meal),
+                Consumer::Domestic(k) => self.stock.consume(k, s, meal),
+            }
         });
         for b in self.visitors.values_mut() {
             b.metabolize(1);

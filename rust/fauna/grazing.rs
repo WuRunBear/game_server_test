@@ -31,10 +31,40 @@ pub(crate) fn choose_shoot(
 }
 
 // Indices are valid only within this step. They never set the priority.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Consumer {
     Wild(usize),
     Domestic(usize),
+}
+
+// Only successful contacts from the current town step. Roster indices
+// expire at the next step, before either roster can be reordered. Never
+// persist these observations or use them for decision-making.
+#[derive(Default)]
+pub(crate) struct Bites(std::collections::HashMap<Consumer, (u64, bool)>);
+
+impl Bites {
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn record(&mut self, who: Consumer, shoot: u64, meal: Body) {
+        self.0.insert(who, (shoot, meal.nutrients == 0));
+    }
+
+    pub(crate) fn visible(
+        &self,
+        who: Consumer,
+        s: &EcologySave,
+        cell: usize,
+        nearby: impl Fn(f64, f64) -> bool,
+    ) -> Option<serde_json::Value> {
+        let &(id, shared) = self.0.get(&who)?;
+        // The last bite may already have removed the plant.
+        let p = Rooted::position(s, cell, id);
+        nearby(p.x, p.y)
+            .then(|| serde_json::json!({"shootId":format!("life-{id}"),"shared":shared}))
+    }
 }
 
 pub(crate) struct Diner {
@@ -73,7 +103,7 @@ impl Grazing {
         self,
         s: &mut EcologySave,
         phase: u64,
-        receive: impl FnMut(&mut EcologySave, Consumer, Body),
+        receive: impl FnMut(&mut EcologySave, Consumer, Body, u64),
     ) {
         self.distribute(s, phase, EcologySave::bite, receive);
     }
@@ -94,9 +124,14 @@ impl Grazing {
         s: &mut EcologySave,
         portions: &mut GroundFood,
         tick: u64,
-        receive: impl FnMut(&mut EcologySave, Consumer, Body),
+        mut receive: impl FnMut(&mut EcologySave, Consumer, Body),
     ) {
-        self.distribute(s, tick, |_, i, _| portions.bite(i), receive);
+        self.distribute(
+            s,
+            tick,
+            |_, i, _| portions.bite(i),
+            |s, who, meal, _| receive(s, who, meal),
+        );
     }
 
     fn distribute(
@@ -104,7 +139,7 @@ impl Grazing {
         s: &mut EcologySave,
         phase: u64,
         mut take: impl FnMut(&mut EcologySave, usize, u64) -> bool,
-        mut receive: impl FnMut(&mut EcologySave, Consumer, Body),
+        mut receive: impl FnMut(&mut EcologySave, Consumer, Body, u64),
     ) {
         self.0.sort_unstable_by_key(|claim| {
             let id = claim.diner.id;
@@ -144,6 +179,7 @@ impl Grazing {
                     energy: 14 / diner.shares_per_unit,
                     nutrients: u16::from(!shared),
                 },
+                source,
             );
         }
     }
@@ -166,6 +202,37 @@ mod tests {
     }
 
     #[test]
+    fn observations_require_visible_grass_even_on_the_last_shared_bite() {
+        let (s, id, point) = blade();
+        let mut bites = Bites::default();
+        let eater = Consumer::Wild(1);
+        bites.record(
+            eater,
+            id,
+            Body {
+                energy: 7,
+                nutrients: 0,
+            },
+        );
+        assert!(
+            bites
+                .visible(eater, &s, PATCH, |x, _| x != point.x)
+                .is_none()
+        );
+        assert!(
+            bites
+                .visible(Consumer::Domestic(1), &s, PATCH, |_, _| true)
+                .is_none()
+        );
+        assert_eq!(
+            bites.visible(eater, &s, PATCH, |_, _| true).unwrap()["shared"],
+            true
+        );
+        bites.clear();
+        assert!(bites.visible(eater, &s, PATCH, |_, _| true).is_none());
+    }
+
+    #[test]
     fn overlapping_ids_from_different_rosters_compete_independently_of_iteration_order() {
         let (original, shoot, position) = blade();
         let contest = |phase, order: [Consumer; 2]| {
@@ -185,7 +252,8 @@ mod tests {
                 );
             }
             let mut winner = None;
-            queue.resolve(&mut s, phase, |_, who, body| {
+            queue.resolve(&mut s, phase, |_, who, body, source| {
+                assert_eq!(source, shoot);
                 assert!(winner.is_none());
                 assert_eq!((body.energy, body.nutrients), (14, 1));
                 winner = Some(matches!(who, Consumer::Wild(_)));
@@ -225,7 +293,7 @@ mod tests {
                 },
             );
         }
-        queue.resolve(&mut s, 200, |_, _, _| panic!("invalid meal"));
+        queue.resolve(&mut s, 200, |_, _, _, _| panic!("invalid meal"));
         assert_eq!(s.cells[PATCH][2], 1);
     }
 }

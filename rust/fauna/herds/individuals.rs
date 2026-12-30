@@ -576,7 +576,7 @@ impl Wildlife {
         food: Option<&mut GroundFood>,
     ) {
         let arrivals = self.seek(phase, s, t, fauna, food);
-        arrivals.resolve(s, phase, |s, who, meal| self.consume(s, who, meal));
+        arrivals.resolve(s, phase, |s, who, meal, _| self.consume(s, who, meal));
     }
 
     fn index(&self, id: u64) -> usize {
@@ -846,20 +846,26 @@ impl Wildlife {
     ) -> Vec<Value> {
         self.animals
             .iter()
-            .filter(|a| nearby(a.position.x, a.position.y))
-            .map(|a| {
+            .enumerate()
+            .filter(|(_, a)| nearby(a.position.x, a.position.y))
+            .map(|(k, a)| {
                 let kind = match a.kind {
                     Kind::Rabbit => "rabbit",
                     Kind::Vole => "vole",
                 };
-                json!({
+                let mut view = json!({
                     "kind": kind, "id": format!("{kind}-{}",a.id), "cellId": format!("h{}",a.cell(s)),
                     "x": a.position.x, "y": a.position.y, "moving": a.goal.is_some(),
+                    "nextAt": a.goal.is_none().then_some(a.clock.next),
                     "shootId": a.shoot.filter(|_| a.goal.is_some_and(|p| nearby(p.x,p.y)))
                         .map(|id| format!("life-{id}")),
                     "activity": a.activity, "age": a.age, "energy": a.body.energy,
                     "nutrients": a.body.nutrients, "affect": a.affect(s,fauna)
-                })
+                });
+                if let Some(bite) = fauna.bites.visible(Consumer::Wild(k), s, a.cell(s), &nearby) {
+                    view["bite"] = bite;
+                }
+                view
             })
             .collect()
     }

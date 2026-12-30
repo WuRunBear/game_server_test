@@ -113,6 +113,7 @@ pub fn founders(s: &mut EcologySave, t: &Terrain) {
 pub struct Fauna {
     historical: Option<HerdDynamics>,
     pack: Pack,
+    pub(crate) bites: grazing::Bites,
 }
 
 impl Fauna {
@@ -128,6 +129,7 @@ impl Fauna {
         Self {
             historical: None,
             pack: Pack::new(s),
+            bites: grazing::Bites::default(),
         }
     }
 

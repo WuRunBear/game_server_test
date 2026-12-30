@@ -7,7 +7,7 @@ use crate::{
     ecology::{CYCLE, EcologySave, MAX_SAFE, draw},
     fauna::{
         Body, deposit,
-        grazing::{BITE, Consumer, Diner, Grazing, choose_shoot, within_reach},
+        grazing::{BITE, Bites, Consumer, Diner, Grazing, choose_shoot, within_reach},
     },
     food::{PlantDiet, PlantFood, PlantSource},
     rooted::Rooted,
@@ -697,17 +697,33 @@ impl Stock {
         &self,
         nearby: impl Fn(f64, f64) -> bool,
         eco: &EcologySave,
+        tick: u64,
+        bites: &Bites,
     ) -> Vec<Value> {
-        self.animals.iter().filter(|a|nearby(a.motion.position.x,a.motion.position.y)).map(|a| json!({
+        self.animals.iter().enumerate()
+            .filter(|(_, a)| nearby(a.motion.position.x, a.motion.position.y))
+            .map(|(k, a)| {
+            let mut wait = a.clock.wait.max(1);
+            if a.eaten > 0 {
+                wait = wait.min(a.clock.digestion);
+            }
+            let mut view = json!({
             "id":format!("livestock-{}",a.id), "kind":"livestock", "species":a.species,
             "cellId":format!("h{}",a.cell), "home":format!("h{}",a.home),
             "x":a.motion.position.x, "y":a.motion.position.y, "moving":a.motion.goal.is_some(), "activity":a.activity,
             "age":a.age,"female":a.female,"energy":a.body.energy,"nutrients":a.body.nutrients,
             "shootId":a.shoot.filter(|_| a.motion.goal.is_some_and(|p| nearby(p.x,p.y))).map(|id| format!("life-{id}")),
             "eaten":a.eaten,"ration":a.species.traits().ration,
+            "digestAt":(a.eaten > 0).then_some(tick + u64::from(a.clock.digestion)),
+            "nextAt":a.motion.goal.is_none().then_some(tick + u64::from(wait)),
             "produced":a.produced,"affect":a.affect(eco, &self.animals),
             "brood":match a.brood {Brood::Ready=>"ready", Brood::Expecting(_)=>"expecting", Brood::Nursing(_)=>"nursing"}
-        })).collect()
+            });
+            if let Some(bite) = bites.visible(Consumer::Domestic(k), eco, a.cell, &nearby) {
+                view["bite"] = bite;
+            }
+            view
+        }).collect()
     }
 
     pub(super) fn counts(&self) -> (usize, usize) {
@@ -759,7 +775,7 @@ mod tests {
         fn step(&mut self, phase: u64, eco: &mut EcologySave, yards: &mut [Yard]) {
             let mut arrivals = Grazing::default();
             self.approach(eco, yards, &mut arrivals);
-            arrivals.resolve(eco, phase, |s, who, meal| {
+            arrivals.resolve(eco, phase, |s, who, meal, _| {
                 let Consumer::Domestic(k) = who else {
                     unreachable!()
                 };
@@ -823,7 +839,10 @@ mod tests {
         assert!(safe(&eco, HOME));
         let alarm = stock.animals[0].affect(&eco, &stock.animals);
         assert!(alarm.fear > before.fear && alarm.shelter > before.shelter);
-        assert_eq!(stock.entities(|_, _| true, &eco)[0]["affect"], json!(alarm));
+        assert_eq!(
+            stock.entities(|_, _| true, &eco, 0, &Bites::default())[0]["affect"],
+            json!(alarm)
+        );
         let mut blocked = stock.clone();
         stock.window(200, &mut eco.clone(), &mut yards);
         assert_eq!(stock.animals[0].cell, grove);
@@ -955,12 +974,18 @@ mod tests {
         stock.step(depart, &mut eco, &mut yards);
         let a = &stock.animals[0];
         assert!(a.shoot.is_some() && a.motion.goal.is_some());
-        let view = stock.entities(|_, _| true, &eco);
+        let view = stock.entities(|_, _| true, &eco, 0, &Bites::default());
         assert_eq!(view[0]["shootId"], format!("life-{}", a.shoot.unwrap()));
         assert_eq!(view[0]["ration"], 3);
         assert_eq!(view[0]["eaten"], 0);
         assert!(
-            stock.entities(|x, _| x < ((meadow % COLS) * 100) as f64, &eco)[0]["shootId"].is_null()
+            stock.entities(
+                |x, _| x < ((meadow % COLS) * 100) as f64,
+                &eco,
+                0,
+                &Bites::default()
+            )[0]["shootId"]
+                .is_null()
         );
         for fire in [false, true] {
             let (mut s, mut herd, mut pens) = (eco.clone(), stock.clone(), yards.clone());

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src ws://127.0.0.1:*">
-<title>小镇日常 · World Runtime</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; connect-src ws://127.0.0.1:*">
+<title>小镇日常 · 生态观察</title>
 <style>
 :root{--paper:#fffef8;--ink:#173b35;--muted:#526c63;--line:#ced8ca;--forest:#164f42;--sun:#ffcf72;--content:1500px}
 *{box-sizing:border-box}
@@ -57,16 +57,16 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 #roots{position:absolute;inset:0;isolation:isolate;pointer-events:none}
 .sprig{display:inline-block;position:relative;width:1em;height:1em;font-size:15px;vertical-align:-.1em}
 .sprig:before,.sprig:after{content:"";box-sizing:border-box;position:absolute;border:1px solid #172f2b}
-.grass:before,.grass:after{width:58%;height:74%;bottom:5%;left:0;background:#93cd54;border-radius:0 100% 0 100%}
-.grass:after{left:43%;height:88%;border-radius:100% 0 100% 0;background:#cdf986}
-.tree:before,.fungus:before{width:34%;height:55%;bottom:0;left:33%;background:#d5a36e}
-.tree:after{width:90%;height:78%;left:5%;top:0;border-radius:50% 50% 30% 30%;background:#48d2a1;box-shadow:inset 0 -2px #179472}
-.fungus:before{background:#fff5c8}
-.fungus:after{width:100%;height:62%;left:0;top:4%;border-radius:65% 65% 20% 20%;background:#ff91ae}
+.sprig.grass:before,.sprig.grass:after{width:58%;height:74%;bottom:5%;left:0;background:#93cd54;border-radius:0 100% 0 100%}
+.sprig.grass:after{left:43%;height:88%;border-radius:100% 0 100% 0;background:#cdf986}
+.sprig.tree:before,.sprig.fungus:before{width:34%;height:55%;bottom:0;left:33%;background:#d5a36e}
+.sprig.tree:after{width:90%;height:78%;left:5%;top:0;border-radius:50% 50% 30% 30%;background:#48d2a1;box-shadow:inset 0 -2px #179472}
+.sprig.fungus:before{background:#fff5c8}
+.sprig.fungus:after{width:100%;height:62%;left:0;top:4%;border-radius:65% 65% 20% 20%;background:#ff91ae}
 #roots .sprig{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:clamp(8px,calc(var(--tile)*.15),17px);pointer-events:auto;cursor:pointer}
 #roots .sprig:is(:hover,.pinned){z-index:1;outline:2px solid #fff9c4;outline-offset:2px;border-radius:50%;background:#102c2b}
 #roots .sprig.sought{z-index:1;outline:2px dashed #fff9c4;outline-offset:3px;border-radius:50%;background:#102c2b}
-.marker,.entity{border:1.5px solid #162035;background:#af9bf7;border-radius:50%;box-shadow:0 1px 2px #0e1c34a6}
+.marker{border:1.5px solid #162035;background:#af9bf7;border-radius:50%;box-shadow:0 1px 2px #0e1c34a6}
 .marker{width:14px;height:14px}
 #map .marker,#goal{position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none}
 #map #me{left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);pointer-events:auto;cursor:pointer}
@@ -74,21 +74,10 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 .marker.you:before{content:"";position:absolute;inset:3px;background:#192746}
 #me:after{content:"你";position:absolute;right:12px;bottom:12px;border-radius:4px;color:#ffe8a0;background:#171f2cf5;transform:rotate(-45deg);padding:0 6px;font:bold 12px/19px system-ui;pointer-events:none}
 #actors{position:absolute;inset:0;isolation:isolate;pointer-events:none}
-.entity{background:var(--color)}
-.resident{--color:#9eb3ff}
-.chicken{--color:#ffc750}
-.sheep{--color:#fff4cf;border-radius:25%}
-.fox,.rabbit,.vole{border-radius:1px;transform:rotate(45deg)}
-.fox{--color:#ff7647}
-.rabbit{--color:#79e4dc}
-.vole{--color:#e3a278}
-#actors .entity{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:clamp(7px,calc(var(--tile)*.126),15px);aspect-ratio:1;pointer-events:auto;cursor:pointer}
-#actors :is(.chicken,.rabbit){width:clamp(6px,calc(var(--tile)*.092),11px)}
-#actors .vole{width:clamp(5px,calc(var(--tile)*.075),9px)}
-#actors :is(.fox,.rabbit,.vole){transform:translate(-50%,-50%) rotate(45deg)}
-#actors .moving{z-index:1;box-shadow:0 0 0 1.5px #fff9ca,0 0 0 2.5px #183c4999;will-change:translate}
+#actors .entity{position:absolute;left:0;top:0;aspect-ratio:1;pointer-events:auto;cursor:pointer}
+#actors .moving{z-index:1;will-change:translate}
 #actors.names .resident.moving:after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 6px);translate:-50% 0;border-radius:4px;background:#121f32e8;color:#fff6ce;font:600 12px/1.5 system-ui;padding:0 5px;white-space:nowrap;pointer-events:none}
-#actors .entity:before{content:"";position:absolute;inset:-3px}
+#actors .entity:before{content:"";position:absolute}
 #actors .entity:is(:hover,.pinned),#me.pinned{z-index:3;outline:2px solid #fff9c4;outline-offset:3px}
 #goal{width:23px;height:23px;border-radius:50%;border:2px solid #ffeb87;box-shadow:0 0 0 1px #594b25}
 #peek{position:absolute;pointer-events:none;top:0;left:0;z-index:5;width:min(286px,95%);padding:10px 13px;border:1px solid #59708b;border-radius:7px;background:#0d1525f7;color:#e1e8f3;box-shadow:0 4px 14px #14243955;font-size:13px;line-height:1.75;text-wrap:pretty}
@@ -110,12 +99,9 @@ small,#location,.legend,#terrain,#stores,#notice{font-size:13px;color:var(--mute
 #reserves b{color:#fff;margin-left:6px;font-size:15px}
 #reserves em{font-style:normal;margin-left:5px;font-size:12px;color:#ffb192}
 #reserves .gain{color:#91dfac}
-#subject[hidden]+section{margin-top:0}
-#intro{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;gap:12px}
+
+#intro{position:absolute;inset:0}
 .joined #intro{display:none}
-#intro h2{font:700 26px/1.4 serif;letter-spacing:2px}
-#intro p{max-width:295px}
-code{display:inline-block;background:#ffffff99;border-radius:6px;padding:6px 10px;font-size:13px}
 .legend{gap:10px;flex-wrap:wrap;padding:9px 14px}
 .legend i{display:inline-block;vertical-align:-1px;width:11px;height:11px;margin-right:5px}
 .legend .band{background:linear-gradient(90deg,#a09751,#397d4c);width:40px;border-radius:2px}
@@ -181,12 +167,160 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
   article .title{flex-wrap:wrap}
   #rhythm{flex-wrap:wrap;font-size:12px;column-gap:9px}
   #nearby{flex-basis:100%;order:1}
-  #actors .moving{box-shadow:0 0 0 1px #fff,0 0 0 2px #143c35bb}
   #zoom button{padding:5px 10px}
   #movement{order:1;width:100%;font-size:12px}
   .legend{gap:5px}
-  #intro h2{font-size:21px}
 }
+
+/* Nearby observations and per-individual clocks */
+header{background:#123c33}
+#sample{margin-left:auto;background:#234e43;color:#ffdf99;border-color:#557366;font-size:13px}
+body:not(.joined) :is(.stats,article>.title,#clock,.legend,aside>section:not(#guide),#clocks),.joined #guide{display:none}
+body:not(.joined) .columns{margin-top:clamp(18px,5vh,70px)}
+body:not(.joined) article{border-color:#9db297}
+body:not(.joined) #map{aspect-ratio:1.87;min-height:405px}
+#intro{padding:0;align-content:start;text-align:left;display:block;color:#16382e}
+#valley{position:absolute;width:100%;height:100%;inset:0;image-rendering:pixelated}
+.caption{position:relative;display:block;padding:clamp(16px,3vw,46px)}
+#intro h2{font:750 clamp(21px,2.5vw,36px)/1.4 system-ui;letter-spacing:.04em}
+#intro p{max-width:none;margin:7px 0 17px}
+#startTown{padding:10px 19px;background:#134a3b;box-shadow:0 3px 0 #0e372c}
+#help:not(:empty){padding:8px 12px;background:#fff9e7;color:#8e361d;border-radius:6px;max-width:410px}
+#guide{padding:22px}
+#guide h2{font-size:20px}
+#guide>div{display:grid;grid-template-columns:38px 1fr;gap:12px;align-items:start;padding:15px 0;color:var(--muted)}
+#guide>div+div{border-top:1px solid #dbe2d6}
+#guide b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+#example{width:100%;padding:11px 5px;color:#184b3d;background:#e5efdf}
+dialog{padding:0;max-width:96vw;width:1180px;background:#f4f3eb;border:none;border-radius:14px;color:var(--paper);overflow:hidden}
+dialog::backdrop{background:#071b18bc}
+dialog .title{padding:10px 16px;background:#173e32}
+dialog span{font-size:13px;color:#c5d7c9}
+#closeReplay{background:#345c50;font-size:13px}
+#film{display:block;height:min(85vh,806px);width:100%;border:none}
+#timeOfDay{color:#386458;font:600 13px ui-monospace,monospace}
+.entity{display:inline-block;width:1em;height:1em;font-size:32px}
+.entity canvas{display:block;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
+#actors .entity{width:clamp(14px,calc(var(--tile)*.24),29px);height:auto;transform:translate(-50%,-60%);filter:drop-shadow(0 1px 1px #18251566)}
+#actors :is(.chicken,.rabbit){width:clamp(12px,calc(var(--tile)*.20),25px)}
+#actors .vole{width:clamp(10px,calc(var(--tile)*.16),21px)}
+#actors .entity:before{inset:auto 7% 0;height:29%;background:#192c2c66;border-radius:50%;z-index:-1}
+#actors .moving:before{box-shadow:0 0 0 1px #fff4c6}
+#actors .entity.left canvas{transform:scaleX(-1)}
+#actors .entity:is(:hover,.pinned){border-radius:50%;background:#ffe58755;outline-offset:1px}
+#actors.names .resident.moving.pinned:after{display:none}
+.legend{border-top:1px solid #e6ebde;gap:4px 12px;font-size:12px;padding:6px 14px}
+.legend i.entity{width:21px;height:21px;vertical-align:middle;margin-right:3px}
+#sparks,#track,#trail{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
+#sparks{z-index:2}
+.spark,#track{padding:3px 7px;font-size:12px;font-weight:600;border-radius:5px;line-height:1.5;color:#fff5c7;background:#122a25ef;white-space:nowrap;box-shadow:0 2px 3px #142d2540}
+.spark{position:absolute;transform:translate(-50%,calc(-100% - 14px));animation:reveal 2.6s both}
+.spark.plant{color:#bdff9d}
+.spark.animal{color:#ffdb8a}
+.spark:after,#track:after{content:"";position:absolute;border:4px solid transparent;border-top-color:#122a25ef;top:100%;left:calc(50% - 4px)}
+@keyframes reveal{0%{opacity:0}8%,84%{opacity:1}100%{opacity:0}}
+#track{background:#173c32;color:#ffdf83;border:1px solid #ffdf83;transform:translate(-50%,calc(-100% - 17px))}
+#trail{border-top:2px dashed #fff3a0;transform-origin:0 0;filter:drop-shadow(0 1px 1px #15342b)}
+.summary :is(#track,#sparks,#trail){display:none}
+#clocks{padding:0 14px 10px}
+#clocks .title{padding:10px 0 7px}
+#clocks h2{font-size:15px}
+#clocks small{font-size:12px}
+#timers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#timers button{display:grid;grid-template-columns:28px 1fr auto;gap:1px 8px;align-items:center;font-size:13px;text-align:left;padding:6px 9px;background:#eef3e9;color:var(--ink);font-weight:600}
+#timers button:enabled:hover,#timers button[aria-pressed=true]{background:#deeddd;border-color:#71a783;filter:none}
+#timers .entity{font-size:27px;grid-row:span 2}
+#timers b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#timers strong{color:#23634e;font-size:14px}
+#timers small{grid-column:2/4;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#journal{padding:13px 14px 9px}
+#journal h2:before{content:"";display:inline-block;width:8px;height:8px;margin:0 9px 2px 3px;background:#449562;box-shadow:0 0 0 4px #dbeedb;border-radius:50%}
+#journal.frozen h2:before{background:#bb7336;box-shadow:0 0 0 4px #f9e5c4}
+#freeze{background:#edf2e9;color:#275746;font-size:12px;padding:4px 9px}
+#freeze[aria-pressed=true]{background:#ffdc8e;color:#543c22}
+#filters{display:flex;gap:3px;margin-top:10px}
+#filters button{flex:1;padding:4px 0;color:var(--muted);background:transparent;font-size:12px;border-radius:6px;white-space:nowrap}
+#filters button[aria-pressed=true]{background:#205443;color:#fff}
+#filters button[aria-pressed=false]:hover{background:#e5eee4}
+#feed{height:224px;overflow-y:auto;margin-top:5px;overscroll-behavior:contain;scrollbar-width:thin}
+#feed button{height:56px;display:grid;grid-template-columns:31px minmax(0,1fr) auto;gap:0 8px;align-items:center;width:100%;border:0;border-top:1px solid #e6ebde;background:transparent;text-align:left;color:var(--ink);font-weight:500;font-size:13px;padding:6px 3px;border-radius:0}
+#feed button:hover,#feed button:focus-visible{background:#edf3e7;filter:none}
+#feed .entity{font-size:28px;grid-row:span 2;align-self:center}
+#feed b{font-weight:650;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#feed .stamp{font-weight:400;font-size:11px;color:var(--muted)}
+#feed small{grid-column:2/4;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#feedNote{display:block;line-height:1.4;border-top:1px solid var(--line);font-size:12px;padding:8px 0 0}
+.emptyLog{display:grid;place-content:center;min-height:100%;padding:20px;text-align:center;color:var(--muted);font-size:13px}
+#subject{background:#163c36;border-color:#163c36;padding:13px 15px}
+#subject small,#motive{color:#c1dbd2}
+#subject summary{cursor:pointer;font-size:13px;color:#c1dbd2;padding-top:8px}
+#feelSummary{color:#ffdf9d;float:right}
+#forecast{background:#255348;margin-top:9px;padding:7px 10px;border-radius:6px;font-size:13px;color:#ffdf9d}
+#recentOne{color:#caeed2;font-size:13px;margin-top:6px}
+#forecast:empty,#recentOne:empty{display:none}
+#subject #unpin{background:#31564e}
+#myActions .vitals{margin:7px 0 10px}
+#myActions button{padding:5px 3px}
+#myActions #stop{padding:4px 8px}
+@media(max-width:1080px){
+  #rhythm{column-gap:9px}
+  #nearby{display:none}
+  #timers button{gap:1px 4px;padding:5px;grid-template-columns:1fr auto}
+  #timers .entity{display:none}
+  #timers small{grid-column:1/3}
+}
+@media(max-width:900px){
+  #sample{margin-left:0}
+  body:not(.joined) .columns{margin-top:14px}
+  #map{aspect-ratio:1.27}
+  body:not(.joined) #map{aspect-ratio:1.52;min-height:280px}
+  #guide{padding:16px}
+  #guide>div{padding:11px 0}
+  #timers .entity{display:inline-block}
+  #timers button{grid-template-columns:28px 1fr auto;gap:2px 6px}
+  #timers small{grid-column:2/4}
+}
+@media(max-width:620px){
+  #rhythm{flex-wrap:wrap;gap:5px 12px}
+  #rhythm label:first-of-type{margin-left:0}
+  #rhythm label{font-size:12px}
+  #map{aspect-ratio:1}
+  #intro p{font-size:12px}
+  #valley{object-fit:cover;object-position:55%}
+  #timers button{display:flex;align-items:start;flex-direction:column;padding:4px 6px;gap:0}
+  #timers .entity{display:none}
+  #timers small,#timers b{max-width:100%;font-size:11px}
+  #timers strong{font-size:14px}
+  #clocks{padding:0 8px 8px}
+  #timers{gap:4px}
+  dialog .title{padding:8px}
+  dialog .title span{display:none}
+  .stats{padding:6px 0;gap:4px}
+  #timeOfDay{font-size:12px}
+  #filters button{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){.spark{animation:none}}
+#trail:after{content:"";position:absolute;right:-8px;top:-9px;height:14px;width:14px;border:2px solid #ffed94;border-radius:50%}
+#followShoot{margin-top:7px;font-size:12px;padding:5px 10px;background:#38675b;color:#ffffdf}
+#guide+#subject{margin-top:0}
+@media(min-width:901px) and (max-height:810px){
+  header{padding-block:4px}
+  .stats{padding:7px 0}
+  article .title{padding-block:6px}
+  #rhythm{padding-block:5px}
+  .joined #map{aspect-ratio:1.94}
+  #clocks .title{padding:6px 0 4px}
+  #clocks{padding-bottom:7px}
+}
+#feed button:hover{box-shadow:inset 3px 0 #4b885f}
+#feed button:hover b{color:#226947}
+
+#journal{margin-top:0}
+#subject:not([hidden])+#journal{margin-top:12px}
+#startTown:disabled{box-shadow:none}
+#timers button:disabled{grid-template-columns:1fr auto;gap:2px}
+#timers button:disabled small{grid-column:1/3}
+#timers button:disabled b{font-size:12px}
 </style>
 </head>
 <body>
@@ -199,6 +333,7 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
     </svg>
     <div><h1>小镇日常</h1><div id="connection">未连接</div></div>
   </div>
+  <button id="sample" type="button" hidden>▷　开局回放</button>
   <form id="login">
     <label>本机端口<input id="port" value="3000" inputmode="numeric" pattern="[0-9]{1,5}" required></label>
     <label>世界<input id="world" value="town" pattern="[A-Za-z0-9_\-]{1,64}" required></label>
@@ -227,7 +362,8 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
         </div>
       </div>
       <div id="rhythm">
-        <span id="period"></span><span id="motion"></span><span id="nearby"></span>
+        <span id="period"></span><span id="timeOfDay"></span><span id="motion"></span><span id="nearby"></span>
+        <label><input type="checkbox" id="callouts" checked>动态标注</label>
         <label><input type="checkbox" id="showRoots">草木与真菌</label>
         <label><input type="checkbox" id="summary">按地块统计</label>
       </div>
@@ -237,39 +373,70 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
           <canvas id="landscape" aria-hidden="true"></canvas>
           <div id="roots" aria-hidden="true"></div>
           <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
+          <div id="sparks" aria-hidden="true"></div>
+          <div id="trail" hidden></div><div id="track" hidden></div>
         </div>
         <div id="me" class="marker you" hidden></div>
         <div id="peek" hidden></div>
         <div id="intro">
-          <h2>从镇中心的粮仓出发</h2>
-          <p>先在项目目录启动服务，再点「进入小镇」。浏览器会为同一端口和世界保留角色。</p>
-          <code>cargo run --release --locked -- town</code>
-          <p id="help" role="alert"></p>
+          <canvas id="valley" width="480" height="240" aria-hidden="true"></canvas>
+          <div class="caption">
+            <h2>从镇中心的粮仓出发</h2>
+            <p>跟着一只羊去觅食，或是看一丛草长出新叶。</p>
+            <button id="startTown" type="submit" form="login">进入小镇　→</button>
+            <p id="help" role="alert"></p>
+          </div>
         </div>
+      </div>
+      <div id="clocks">
+        <div class="title"><h2>个体时钟</h2><small>预计下次变化 · 点选跟踪</small></div>
+        <div id="timers"></div>
       </div>
       <div class="legend">
         <span><i class="marker you"></i>自己</span><span><i class="marker"></i>其他玩家</span>
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
         <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
-        <span>草量 <i class="band"></i>多</span><span>白圈表示移动中</span><span>点标记查看详情</span>
+        <span>草量 <i class="band"></i>多</span><span>脚下白圈表示移动中</span><span>点标记查看详情</span>
         <span id="rootKey" class="root-key" hidden>
           <span><i class="sprig grass"></i>草</span><span><i class="sprig tree"></i>树</span><span><i class="sprig fungus"></i>真菌</span>
         </span>
       </div>
     </article>
     <aside>
+      <section id="guide">
+        <h2>观察小镇</h2>
+        <div><i class="entity resident"></i><p><b>各自行动</b>居民有自己的作息。对照地图下方的时钟，看谁先做出下一次决定。</p></div>
+        <div><i class="entity sheep"></i><p><b>追踪觅食</b>点动物看它正往哪里走。吃到草后，记录里会出现那丛草的编号。</p></div>
+        <div><i class="entity grass"></i><p><b>从生长到分解</b>查看草木和真菌，观察它们与土壤、枯落物之间的变化。</p></div>
+        <button id="example" hidden>看开局回放 · 一丛草的去向　→</button>
+      </section>
       <section id="subject" hidden>
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
         <small id="subjectInfo"></small><small id="habitat"></small>
-        <div id="affect">
+        <div id="forecast"></div>
+        <div id="recentOne"></div>
+        <button id="followShoot" hidden></button>
+        <details id="affect"><summary>情绪与偏好 <span id="feelSummary"></span></summary>
           <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
           <h3>当前偏好<b id="drive"></b></h3><div id="wants"></div>
           <p id="motive"></p>
-        </div>
+        </details>
         <div id="botany" hidden><div id="reserves"></div><small id="since"></small></div>
       </section>
-      <section>
+      <section id="journal">
+        <div class="title"><h2>附近动态</h2><button id="freeze" aria-pressed="false">暂停滚动</button></div>
+        <div id="filters" role="group" aria-label="筛选附近动态">
+          <button data-kind="all" aria-pressed="true">全部</button>
+          <button data-kind="animal" aria-pressed="false">动物</button>
+          <button data-kind="resident" aria-pressed="false">居民</button>
+          <button data-kind="plant" aria-pressed="false">草木菌</button>
+          <button data-kind="one" aria-pressed="false" hidden>只看它</button>
+        </div>
+        <div id="feed" tabindex="0" aria-label="附近发生的事"></div>
+        <small id="feedNote">点记录跟踪个体 · 暂停滚动不会暂停世界</small>
+      </section>
+      <section id="myActions">
         <div class="title"><h2>我的行动</h2><div id="location"><span id="here">—</span><button id="stop" hidden>停止</button></div></div>
         <div class="vitals">
           <div><span>体力</span><b id="stamina">—</b></div>
@@ -293,6 +460,10 @@ select{padding:5px 8px;max-width:60%;font-size:13px}
     </aside>
   </div>
 </main>
+<dialog id="replay" aria-label="开局回放">
+  <div class="title"><b>开局回放 · 独立示例</b><span>当前世界继续运行</span><button id="closeReplay">返回小镇　×</button></div>
+  <iframe id="film" title="一丛草的去向"></iframe>
+</dialog>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -305,7 +476,7 @@ const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', 
   grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'吃饲料', sheltering:'避灾', stranded:'被困'};
 const wildlife = {rabbit:'野兔', vole:'田鼠', fox:'狐狸'};
 const animalNames = {...wildlife, chicken:'鸡', sheep:'羊'};
-const plants = {grass:'草',tree:'树',fungus:'真菌'};
+const plants = {grass:'草丛',tree:'树',fungus:'真菌'};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const errors = {
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
@@ -412,8 +583,10 @@ function resizeMap() {
   halfWidth = cols * 50;
   halfHeight = height / (2 * scale);
   map.style.setProperty('--tile',scale * 100+'px');
+  $('sparks').replaceChildren();
   $('actors').classList.toggle('names',scale >= 1.1);
   if (snapshot) {
+    observation.tick=null;
     resetMotion();
     render();
   }
@@ -453,6 +626,7 @@ function clearMap() {
   stop();
   resetMotion();
   tiles.clear();
+  resetJournal();
   pin(null);
   subjects.clear();
   habitats.clear();
@@ -482,7 +656,7 @@ function leave(message) {
   text('connection', '未连接');
   text('connect', '进入小镇');
   text('help', message);
-  $('port').disabled = $('world').disabled = false;
+  $('startTown').disabled = $('port').disabled = $('world').disabled = false;
   for (const id of ['residents','hungry','granary','stock','rabbits','voles','foxes','here','stamina','hunger','carrying','day']) text(id,'—');
   text('season','季节');
   $('elapsed').style.width = '0%';
@@ -504,7 +678,7 @@ $('login').onsubmit = event => {
   text('help','');
   text('connection','正在连接');
   text('connect','取消');
-  $('port').disabled = $('world').disabled = true;
+  $('startTown').disabled = $('port').disabled = $('world').disabled = true;
   ws.onopen = () => {
     if (ws === socket) ws.send(JSON.stringify({type:'join', gameId:'town', worldId, token, sync:'delta'}));
   };
@@ -569,6 +743,124 @@ function make(tag,content,cls='') {
   node.textContent = content;
   return node;
 }
+// The map, clock samples and event list use the same pixel silhouettes.
+const art={
+ resident:['....bbbb....','...bttttb...','..bbbbbbbb..','..bppppppb..','..bpkppkpb..','...pppppp...','...dddddd...','..pdccdddp..','..pdccdddp..','...dddddd...','...kk..kk...','...bb..bb...'],
+ fox:['.....o...o..','.....oo.oo..','w....ooooo..','wo...okook..','.oooorwwwwk.','..ooorowww..','..roooooo...','...kk..kk...'],
+ grass:['..........l.','....L....ll.','...LL...ll..','...LL...ll..','l..LL..lL..l','ll..Ll.LL.ll','.ll.Ll.Llll.','..llLLLLll..','...llllllll.','..LLLLLlll..'],
+ tree:['.....ll.....','....llLl....','...llLLLl...','..llLLLLLl..','...llLLLl...','..llLLLLLl..','.llLLLLLLLl.','..llLLLLLl..','.llLLLLLLLl.','LLLLLLLLLLLL','.....bb.....','.....bb.....'],
+ fungus:['....pppp....','..pppwwppp..','.pwwpppppwp.','.pppppppppp.','ppppwwpppppp','gggggggggggg','....gwww....','....gwww....','...gwwwww...'],
+ chicken:['.....rrr....','....wrrrw...','...wwwwkwy..','...wwwwwyy..','w..wwwwr....','wwwwwwww....','.wwwwwww....','..wgggw.....','...yyy......','...y.y......'],
+ sheep:['..wwwwww....','.wwwwwwww...','wwwwwwwwbbbw','wwwwwwwbbwbk','wwwwwwwbbkbb','.gwwwwwgbbb.','..gggggg....','..b.b.b.b...','..k.k.k.k...'],
+ rabbit:['......w.w...','......wpw...','......wpw...','..www.wwww..','.wwwwwwwkw..','wwwwwwwwwwp.','.wwwwwwgg...','..ggg.gw....','..www.www...'],
+ vole:['.......b....','....tttpt...','...bttttt...','..btttttkt..','bbbtttttttp.','...bbbbbb...','....kk.kk...']
+};
+const palette={o:'#ff832d',c:'#90c8fe',d:'#6085ce',l:'#c6ed58',L:'#559041',w:'#fffbee',r:'#df4a2c',y:'#efaa31',g:'#b7bdb3',b:'#624438',p:'#eda598',t:'#b9865d',k:'#172c27'};
+const icons={};
+for(const [species,rows] of Object.entries(art)){
+  const c=document.createElement('canvas');c.width=c.height=14;
+  const g=c.getContext('2d');
+  for(const edge of [true,false])rows.forEach((line,j)=>[...line].forEach((ch,i)=>{
+    if(ch==='.')return;
+    g.fillStyle=edge?'#263d32':palette[ch];
+    g.fillRect(i+(edge?0:1),j+Math.floor((14-rows.length)/2)-(edge?1:0),edge?3:1,edge?3:1);
+  }));
+  icons[species]=c;
+}
+
+function icon(kind) {
+  const c=document.createElement('canvas');
+  c.width=c.height=14;
+  c.getContext('2d').drawImage(icons[kind],0,0);
+  const el=make('i','','entity '+kind);
+  el.setAttribute('aria-hidden','true');
+  el.append(c);
+  return el;
+}
+for(const el of document.querySelectorAll('.entity')){
+  el.replaceWith(icon(el.classList[1]));
+}
+// Decorative pre-login scene. No synthetic actors enter the live view.
+function paintValley() {
+  const g=$('valley').getContext('2d');
+  g.imageSmoothingEnabled=false;
+  let seed=317;
+  const rand=n=>Math.floor((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296*n);
+  const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+  const sky=g.createLinearGradient(0,0,0,140);
+  sky.addColorStop(0,'#b5dfdd');sky.addColorStop(.8,'#fff2c6');
+  rect(0,0,480,240,sky);
+  for(let i=-19;i<=19;i++){
+    const w=Math.round(Math.sqrt(380-i*i));
+    rect(370-w,49+i,w*2,1,'#ffdf83');
+  }
+  for(const [x,y] of [[272,34],[215,56],[412,48],[340,64],[49,85]]){
+    for(let j=0;j<12;j++)rect(x+rand(40),y-rand(9),rand(18)+9,6,'#fffbe4');
+  }
+  for(let x=0;x<480;x+=2) {
+    const a=x/38;
+    rect(x,109+14*Math.sin(a*.98)+6*Math.cos(a*2.7)-Math.max(0,x-170)/11+rand(3),2,160,'#8ab9a4');
+    rect(x,119+10*Math.sin(a*1.29+2)+5*Math.cos(a*3.5)-x/30+rand(3),2,160,'#619887');
+    rect(x,139+10*Math.sin(a*.85)+rand(5),2,160,'#478069');
+    rect(x,150+10*Math.cos(a*.92),2,160,'#94b962');
+    rect(x,171+10*Math.sin(a*.68),2,160,'#b7ce6b');
+    rect(x,206+13*Math.cos(a*.63),2,160,'#8cb354');
+  }
+  for(let i=0;i<1560;i++){
+    const x=rand(480),y=161+rand(80);
+    rect(x,y,rand(4)+1,1,rand(2)?'#38703744':'#fff49555');
+    if(!rand(13))rect(x,y-2,2,2,rand(3)?'#fff3ac':'#ffa072');
+  }
+  for(let y=158;y<240;y++){
+    const x=315+16*Math.sin((y-158)/14)-(y-158),w=5+Math.round((y-158)*.35);
+    rect(x-w,y,w*2,1,'#d7ad67');rect(x-w+3,y,w*2-6,1,'#f0d58f');
+    rect(x+rand(w)-5,y,2,1,'#c79554');
+  }
+  const pine=(x,y,h)=>{
+    rect(x-h/3,y,h*.8,3,'#25423855');
+    rect(x-2,y-h*.4,5,h*.43,'#694831');
+    for(let j=0;j<4;j++){
+      const b=y-h*(.16+.18*j),w=Math.round(h*(.26-.035*j));
+      for(let k=0;k<w;k+=2){
+        rect(x-w+k,b-k*1.5,(w-k)*2+2,4,'#215444');
+        rect(x-w+k,b-k*1.5,w-k+1,3,j<2?'#397a52':'#509859');
+      }
+    }
+  };
+  for(let x=0;x<480;x+=7+rand(15))pine(x,154+rand(9),13+rand(26));
+  function house(x,y,n) {
+    g.save(); g.translate(x,y);g.scale(n,n);
+    rect(-22,-4,49,7,'#4a633999');rect(-19,-25,38,26,'#4e3729');rect(-17,-24,34,23,'#ffda93');
+    rect(7,-37,6,20,'#5b4032');rect(8,-35,3,17,'#bb6041');
+    for(let j=0;j<16;j++){
+      const w=12+Math.floor(.63*j);
+      rect(-w,-37+j,w*2,3,'#6d382e');
+      rect(1-w,-36+j,w*2-2,1,j%4===3?'#b5462f':'#e2753d');
+    }
+    rect(-4,-13,8,14,'#653f2c');rect(-2,-11,4,11,'#995337');
+    for(const i of [-14,8]){rect(i,-14,6,8,'#65412e');rect(i+1,-13,4,5,'#fff796')}
+    g.restore();
+  }
+  house(264,151,.82);house(318,164,1.35);house(376,155,.93);
+  for(const [x,y,h] of [[217,166,44],[230,162,32],[411,165,58],[60,183,58],[18,202,95],[463,205,118],[430,199,67],[88,211,39],[6,240,75],[480,240,88]])pine(x,y,h);
+  for(const [kind,x,y,n] of [['chicken',194,175,16],['resident',300,164,23],['sheep',347,185,30],['sheep',388,177,21],['rabbit',123,201,21],['grass',150,209,16],['grass',368,207,14]]){
+    rect(x+2,y+n-4,n-2,3,'#35593377');g.drawImage(icons[kind],x,y,n,n);
+  }
+}
+paintValley();
+
+const replay=$('replay');
+if(location.protocol==='http:' || location.protocol==='https:'){
+  $('sample').hidden=$('example').hidden=false;
+  $('sample').onclick=$('example').onclick=()=>{
+    stop();
+    replay.showModal();
+    $('film').src='/pasture';
+  };
+}
+$('closeReplay').onclick=()=>replay.close();
+replay.onclose=()=>$('film').removeAttribute('src');
+
 // A delta replaces the entire habitat. Reuse its observers' records while
 // only the animals move. The server remains the source of positions and IDs.
 const rooted = new WeakMap();
@@ -797,6 +1089,257 @@ const drives = {appetite:'觅食',shelter:'避险',social:'结伴',curiosity:'�
 const topKey = (values,labels) => Object.keys(labels).reduce((a,b)=>values[a]>=values[b]?a:b);
 const subjects = new Map(), habitats = new Map(), peek = $('peek');
 let pinned, hovered, detailKey, hoverKey, specimenKey, initialStocks, sought;
+// Session-local observations. An intention is not a bite. Only a successful
+// server receipt ties a specific mouth to a specific plant, including shares.
+const observation={tick:null, previous:new Map(), history:[], focus:[], filter:'all', frozen:null, repaint:0};
+const clocks=['resident','animal','plant'].map((group,i)=>{
+  const node=make('button',''),name=make('b',''),left=make('strong',''),note=make('small','');
+  node.append(name,left,note);
+  $('timers').append(node);
+  const item={group,node,name,left,note,empty:['附近未见居民','附近未见动物','附近未见草木'][i]};
+  node.onclick=()=>item.id && trackId(item.id);
+  return item;
+});
+const groupOf=e=>plants[e.kind]?'plant':e.kind==='resident'?'resident':'animal';
+const typeOf=e=>e.species || e.kind;
+const shortId=id=>'#'+id.split('-').pop();
+const daySeconds=t=>(Math.floor(t%1200/2)/10).toFixed(1);
+const until=t=>Math.max(.1,(t-snapshot.tick)/20).toFixed(1)+' 秒';
+const signed=n=>n>0?'+'+n:String(n);
+const oneFilter=$('filters').querySelector('[data-kind=one]');
+function compare(before,e) {
+  const kind=groupOf(e), energy=e.energy-before.energy;
+  const report=(verb,note,tag,shoot=null)=>({
+    id:e.id,name:actorName(e),kind,icon:typeOf(e),tick:snapshot.tick,
+    cell:e.cellId,x:e.x,y:e.y,verb,note,tag,shoot
+  });
+  if (kind==='resident') {
+    if(e.readyAt>before.readyAt && actions[e.activity]){
+      const load=e.carrying-before.carrying, strength=e.stamina-before.stamina;
+      const change=e.activity==='eat'?'饥饿 '+before.hunger+' → '+e.hunger:
+        load?'手持 '+before.carrying+' → '+e.carrying:'体力 '+before.stamina+' → '+e.stamina;
+      const tag=e.activity==='eat'?'进食':load?actions[e.activity]+' '+Math.abs(load):actions[e.activity]+(strength?' 体力 '+signed(strength):'');
+      return report(actions[e.activity],change,tag);
+    }
+    if(e.activity==='blocked' && before.activity!=='blocked')return report('行动受阻','准备重新判断','受阻');
+    if(e.moving && !before.moving)return report('出发','体力 '+e.stamina+' · 手持 '+e.carrying,'');
+    return;
+  }
+  if (kind==='plant') {
+    const change=e.biomass-before.biomass;
+    const tissue='组织 '+before.biomass+' → '+e.biomass;
+    // Public activity is the most recent update. A new deadline distinguishes
+    // another growth/decay step from harvesting a plant that grew earlier.
+    if(e.nextAt!==before.nextAt){
+      if(e.activity==='feeding')return report('分解枯落物','储能 '+before.energy+' → '+e.energy,'分解');
+      if(e.activity==='spreading')return report('繁殖',tissue,'繁殖');
+      if(change>0)return report('长出新组织',tissue,'生长 +'+change);
+      if(e.activity==='wilting' && change<0)return report('枯萎',tissue,'枯萎 '+change);
+      if(e.activity==='dormant' && before.activity!=='dormant')return report('进入休眠','储能 '+e.energy,'休眠');
+    }
+    if(change<0 && !bitten.has(e.id))return report('组织减少',tissue,'');
+    return;
+  }
+  if(e.bite){
+    const shoot=e.bite.shootId;
+    const gain=e.ration?'胃中 '+e.eaten+'/'+e.ration+' 口':'能量 '+before.energy+' → '+e.energy;
+    const grass=subjects.get(shoot);
+    return report((e.bite.shared?'分食草丛 ':'吃到草丛 ')+shortId(shoot),
+      gain+(grass?' · 草剩 '+grass.biomass+' 点':''),'吃草',shoot);
+  }
+  if(e.eaten>before.eaten && e.activity==='feeding')return report('吃到饲料','胃中 '+before.eaten+' → '+e.eaten+' 口','吃饲料');
+  if(e.eaten<before.eaten)return report('消化了一口','胃中 '+before.eaten+' → '+e.eaten+' 口','消化');
+  if(e.shootId && e.shootId!==before.shootId)return report('走向草丛 '+shortId(e.shootId),'尚未吃到 · 能量 '+e.energy,'',e.shootId);
+  if(e.kind==='fox' && energy>0)return report('能量增加','能量 '+before.energy+' → '+e.energy,'能量 +'+energy);
+  if(e.activity==='fleeing' && before.activity!=='fleeing')return report('逃离危险','能量 '+e.energy,'逃离');
+  if(e.produced && !before.produced){
+    const action=e.species==='sheep'?'产奶':'产蛋';
+    return report(action,'家 '+e.home,action);
+  }
+}
+const bitten=new Set();
+function spark(row) {
+  if(!$('callouts').checked || $('summary').checked || !row.tag)return;
+  const layer=$('sparks'),x=row.x*scale,y=row.y*scale;
+  if(layer.childElementCount>=4 || Math.abs(row.x-player.x)>halfWidth-48/scale ||
+      row.y-player.y < -halfHeight+45/scale)return;
+  for(const old of layer.children){
+    if(Math.abs(x-old.anchor.x)<120 && Math.abs(y-old.anchor.y)<45)return;
+  }
+  const el=make('div',row.name.split(' #')[0]+' · '+(row.tag||row.verb),'spark '+row.kind);
+  el.anchor={x,y};
+  el.style.translate=x+'px '+y+'px';
+  layer.append(el);
+  setTimeout(()=>el.remove(),2600);
+}
+$('callouts').onchange=()=>$('sparks').replaceChildren();
+function trackId(id) {
+  if(!subjects.has(id)){
+    text('feedNote','它已离开画面或消失，记录仍保留。');
+    return;
+  }
+  if($('summary').checked){$('summary').checked=false;map.classList.remove('summary')}
+  pin(id);
+  if(matchMedia('(max-width:900px)').matches)$('subject').scrollIntoView({block:'nearest'});
+}
+const aboutPinned=row=>row.id===pinned || row.shoot===pinned;
+$('followShoot').onclick=()=>{
+  observation.filter='one';
+  trackId($('followShoot').dataset.shoot);
+};
+function showLog() {
+  const o=observation,paused=!!o.frozen;
+  if((!pinned || pinned==='me') && o.filter==='one')o.filter='all';
+  oneFilter.hidden=!pinned || pinned==='me';
+  for(const b of $('filters').children)b.setAttribute('aria-pressed',o.filter===b.dataset.kind);
+  $('freeze').setAttribute('aria-pressed',paused);
+  $('journal').classList.toggle('frozen',paused);
+  text('freeze',paused?'恢复滚动':'暂停滚动');
+  text('feedNote',paused?'列表已暂停 · 地图和世界仍在运行':'点记录跟踪个体 · 时间为当天已过秒数');
+  const visible=o.filter==='one'?(o.frozen?o.frozen.filter(aboutPinned):o.focus):
+    (o.frozen || o.history).filter(row=>o.filter==='all' || row.kind===o.filter);
+  const feed=$('feed');
+  const list=visible.slice(0,paused?100:24).map(row=>{
+    const b=make('button',''),stamp=make('span',Math.floor(row.tick/1200)+'天 '+daySeconds(row.tick)+'秒','stamp');
+    b.title='第 '+Math.floor(row.tick/1200)+' 天 · 第 '+row.tick+' 步 · '+row.cell;
+    b.append(icon(row.icon),make('b',row.name+' '+row.verb),stamp,make('small',row.cell+' · '+row.note));
+    b.onclick=()=>trackId(row.id);
+    return b;
+  });
+  if(!list.length){
+    const empty=paused?'暂停时没有相关记录。':o.filter==='one'?'等待这个个体的新变化。':
+      o.filter==='animal'?'最近没有看到动物取食或逃离。可点「开局回放」观察觅食。':'正在观察附近的变化…';
+    list.push(make('div',empty,'emptyLog'));
+  }
+  feed.replaceChildren(...list);
+  feed.scrollTop=0;
+  o.repaint=0;
+}
+function freeze(on) {
+  observation.frozen=on?[...new Set([...observation.history,...observation.focus])]:null;
+  showLog();
+}
+$('freeze').onclick=()=>freeze(!observation.frozen);
+for(const b of $('filters').children)b.onclick=()=>{
+  observation.filter=b.dataset.kind;
+  showLog();
+};
+// Keep a row under the pointer or keyboard stable while inspecting it.
+$('feed').onwheel=()=>{if(!observation.frozen)freeze(true)};
+$('feed').ontouchmove=()=>{if(!observation.frozen)freeze(true)};
+function resetJournal() {
+  observation.previous.clear();
+  observation.tick=null;
+  observation.history=[];
+  observation.focus=[];
+  observation.filter='all';
+  $('sparks').replaceChildren();
+  $('trail').hidden=$('track').hidden=true;
+  for(const c of clocks)c.id=null;
+  freeze(false);
+}
+function observe(inView) {
+  const o=observation,t=snapshot.tick;
+  if(o.tick===t)return;
+  const next=new Map(),events=[];
+  bitten.clear();
+  for(const e of subjects.values()){
+    if(e.kind==='me' || !inView(e))continue;
+    next.set(e.id,e);
+    if(e.bite)bitten.add(e.bite.shootId);
+  }
+  if(o.tick===t-1){
+    for(const [id,e] of next){
+      const prev=o.previous.get(id);
+      if(!prev || prev===e)continue;
+      const row=compare(prev,e);
+      if(row)events.push(row);
+    }
+  }
+  o.tick=t;
+  o.previous=next;
+  if(events.length){
+    events.sort((a,b)=>Number(!!b.tag)-Number(!!a.tag));
+    for(const row of events)spark(row);
+    o.history.unshift(...events);
+    o.history.length=Math.min(600,o.history.length);
+    if(pinned){
+      o.focus.unshift(...events.filter(aboutPinned));
+      o.focus.length=Math.min(50,o.focus.length);
+    }
+    if(!o.repaint)o.repaint=t+18;
+    if(!o.frozen && !$('feed').querySelector('button') &&
+       events.some(row=>o.filter==='all' || o.filter===row.kind || o.filter==='one' && aboutPinned(row)))showLog();
+  }
+}
+function clockValue(e) {
+  if(e.kind==='me')return personal.readyAt>snapshot.tick?'还需 '+until(personal.readyAt):'可以行动';
+  if(e.moving){
+    const shoot=subjects.get(e.shootId);
+    return shoot?'距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)):'移动中';
+  }
+  return e.nextAt>snapshot.tick?until(e.nextAt):'观察中';
+}
+function updateClocks() {
+  const o=observation;
+  if(o.repaint && snapshot.tick>=o.repaint && !o.frozen && !$('feed').matches(':hover,:focus-within'))showLog();
+  const follow=subjects.get(pinned);
+  $('track').hidden=!follow || follow.kind==='me';
+  $('trail').hidden=true;
+  if(follow) {
+    if(follow.kind!=='me'){
+      const label=$('track');
+      text('track',actorName(follow)+' · '+activity(follow));
+      place(label,follow.x,follow.y);
+      const shoot=subjects.get(follow.shootId);
+      if(shoot){
+        const line=$('trail'),dx=shoot.x-follow.x,dy=shoot.y-follow.y;
+        place(line,follow.x,follow.y);
+        line.style.width=Math.hypot(dx,dy)*scale+'px';
+        line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
+        line.hidden=false;
+      }
+    }
+    const event=o.focus[0];
+    const shoot=follow.shootId || o.focus.find(row=>row.shoot && row.id===pinned)?.shoot;
+    const link=$('followShoot');
+    link.hidden=!shoot || !subjects.has(shoot);
+    if(!link.hidden && link.dataset.shoot!==shoot){
+      link.dataset.shoot=shoot;
+      text('followShoot','跟踪草丛 '+shortId(shoot)+'　→');
+    }
+    text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
+    const status=follow.moving || follow.kind==='me'?'':plants[follow.kind]?'预计下次代谢　':'预计下次判断　';
+    const gut=follow.digestAt>snapshot.tick?' · 消化一口还需 '+until(follow.digestAt):'';
+    text('forecast',status+clockValue(follow)+gut);
+  }
+  for(const c of clocks){
+    const observed=follow && follow.kind!=='me' && groupOf(follow)===c.group?follow:null;
+    let e=observed || o.previous.get(c.id);
+    if(!e){
+      let best=Infinity;
+      for(const a of o.previous.values()){
+        if(groupOf(a)!==c.group)continue;
+        const d=Math.hypot(a.x-player.x,a.y-player.y)+(c.group==='animal' && !a.ration?220:0);
+        if(d<best){best=d;e=a}
+      }
+    }
+    if(c.id!==e?.id){
+      c.id=e?.id;
+      c.node.querySelector('i')?.remove();
+      if(e)c.node.prepend(icon(typeOf(e)));
+      c.node.disabled=!e;
+      c.name.textContent=e?actorName(e):c.empty;
+    }
+    const pressed=String(!!e && pinned===e.id);
+    if(c.node.getAttribute('aria-pressed')!==pressed)c.node.setAttribute('aria-pressed',pressed);
+    const time=e?clockValue(e):'—';
+    const note=e?(e.moving?activity(e):activity(e)+' · '+(plants[e.kind]?'下次代谢':'再判断')):'随视野更新';
+    if(c.left.textContent!==time)c.left.textContent=time;
+    if(c.note.textContent!==note)c.note.textContent=note;
+  }
+}
+
 function buildReadings(id,labels,colors) {
   for(const [k,label] of Object.entries(labels)) {
     const row = make('div',label,'reading'), bar=make('span',''), fill=make('i','');
@@ -815,6 +1358,7 @@ function subjectInfo(e) {
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',e.cellId,activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
   const description = [kind,e.cellId,activity(e),e.home && '家 '+e.home,
+    e.hunger!=null && '饥饿 '+e.hunger+'/12 · 体力 '+e.stamina+'/10 · 手持 '+e.carrying,
     e.ration!=null && '胃中 '+e.eaten+'/'+e.ration+' 口',
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
   return description.filter(Boolean).join(' · ');
@@ -858,7 +1402,12 @@ function inspectLife() {
     target?.classList.add('sought');
     sought=target;
   }
-  if (!e) pinned = null;
+  if (!e && pinned) {
+    pinned=null;
+    observation.focus=[];
+    showLog();
+    text('feedNote','跟踪对象已离开画面或消失。');
+  }
   $('subject').hidden=!e;
   if (e) {
     text('habitat',surroundings(e));
@@ -899,6 +1448,7 @@ function showAffect(e) {
   text('mood',moods[topKey(a,moods)]);
   const primary = topKey(a,drives);
   text('drive',drives[primary]);
+  text('feelSummary',moods[topKey(a,moods)]+' · '+drives[primary]);
   for(const k in {...moods,...drives}) {
     text('val-'+k,a[k]);
     $('fill-'+k).style.width=a[k]+'%';
@@ -915,6 +1465,8 @@ function pin(id) {
   const select = key=>key==='me'?$('me'):markers.get(key);
   select(pinned)?.classList.remove('pinned');
   pinned=id;
+  observation.focus=id?[...new Set([...observation.history,...(observation.frozen || [])])].filter(aboutPinned).slice(0,50):[];
+  showLog();
   detailKey=initialStocks=null;
   select(id)?.classList.add('pinned');
   // The list lets the user select another individual even if their markers
@@ -951,6 +1503,8 @@ function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
+  if (e.bite)return '吃到草丛 '+shortId(e.bite.shootId);
+  if (e.activity==='grazing')return '已取食';
   if (e.shootId) return (e.activity==='fleeing'?'避敌去往':'走向')+'草株 #'+e.shootId.split('-').pop();
   if (e.activity==='roaming' && wildlife[e.kind]) return e.moving?'游走':'停留';
   // A walk can end before the next decision replaces the last action.
@@ -962,7 +1516,7 @@ function marker(e) {
   let el = markers.get(e.id);
   const plant=plants[e.kind];
   if (!el) {
-    el = make('i','',(plant?'sprig ':'entity ')+(e.species || e.kind));
+    el = plant?make('i','','sprig '+e.kind):icon(typeOf(e));
     el.dataset.actor = e.id;
     if (pinned===e.id) el.classList.add('pinned');
     if(e.kind==='resident') el.dataset.name=e.name;
@@ -972,6 +1526,8 @@ function marker(e) {
   // Deltas keep the same record for unchanged individuals. A zoom or
   // resynchronisation clears poses and therefore repositions every marker.
   if (poses.get(el)!==e) {
+    const old=poses.get(el);
+    if(!plant && old && e.x!==old.x)el.classList.toggle('left',e.x<old.x);
     position(el,e);
     el.classList.toggle('moving',!!e.moving || paths.has(el));
   }
@@ -1064,6 +1620,7 @@ function render(redraw = true) {
   $('elapsed').style.width = phase/12+'%';
   const period = phase < 200 || phase >= 1100 ? '夜间' : phase < 400 ? '清晨' : phase < 900 ? '白天' : '傍晚';
   text('period',period);
+  text('timeOfDay',daySeconds(snapshot.tick)+' / 60 秒');
   text('stock',state.chickens+' / '+state.sheep);
   text('here',personal.cellId || '海上');
   text('stamina',personal.stamina+' / 10');
@@ -1076,7 +1633,11 @@ function render(redraw = true) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
     if (b.value === 'sleep') b.hidden = !personal.actions.includes('sleep');
   }
-  if (!redraw) return;
+  if (!redraw) {
+    observation.tick=snapshot.tick;
+    updateClocks();
+    return;
+  }
   position(scene,player);
   const cells = new Map();
   subjects.clear();
@@ -1095,15 +1656,13 @@ function render(redraw = true) {
     ground.push(land);
     habitats.set(land.id,land);
     cells.set(land.id,{land,people:[],stock:[],wild:[]});
-    if (showRoots) {
-      for (const e of plot(land).rows) {
+    // Read visible plants even if their click targets are hidden.
+    for(const e of plot(land).rows){
+      subjects.set(e.id,e);
+      if(showRoots || e.id===pinned) {
         marker(e);
         kept.add(e.id);
       }
-    } else if (pinned) {
-      // Tracking from the list also works when the overlay is switched off.
-      const selected=plot(land).rows.find(e=>e.id===pinned);
-      if (selected) subjects.set(selected.id,selected);
     }
   }
   paintGround(ground,sites);
@@ -1129,6 +1688,8 @@ function render(redraw = true) {
   }
   prune(markers,kept);
   inspectLife();
+  observe(inView);
+  updateClocks();
   text('motion','移动中 '+moving);
   const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);
   text('nearby',summary.length ? '附近居民上次行动 · '+summary.join('　') : '画面内没有居民');
@@ -1201,7 +1762,7 @@ map.onclick = event => {
   text('movement','移动中 · Esc 停止');
 };
 document.addEventListener('keydown', event => {
-  if (!player || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (replay.open || !player || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === 'Escape') stop();
   if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
   event.preventDefault();

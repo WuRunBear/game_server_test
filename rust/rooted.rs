@@ -561,7 +561,7 @@ impl Rooted {
                 let Point { x, y } = Self::position(s, i, a.id);
                 nearby(x, y).then(|| {
                     json!({"id":format!("life-{}",a.id),"kind":a.kind,"x":x as usize,"y":y as usize,
-                "age":s.day - a.born,"biomass":a.biomass,"energy":a.energy,"activity":a.activity})
+                "age":s.day - a.born,"biomass":a.biomass,"energy":a.energy,"activity":a.activity,"nextAt":a.next})
                 })
             })
             .collect()

@@ -46,6 +46,13 @@ footer{margin-top:14px;color:#62756b;font-size:13px}
 @media(max-width:800px){section{display:block}aside{margin-top:14px;width:auto}.board{min-height:0;aspect-ratio:1.25}
 main{padding:15px 12px}.controls{padding:10px;gap:6px}.controls button,.controls select{padding:6px 9px}
 .focus{font-size:14px;padding:10px;gap:4px 11px}#play{min-width:62px}h1{font-size:25px}.counter{flex:1}}
+@media(min-width:801px) and (max-height:750px){
+  main{padding:10px 18px}header{margin-bottom:10px}h1{font-size:22px}p{margin-top:1px}
+  aside{padding:9px 10px;width:305px}aside .line{padding-bottom:4px}
+  .cols{height:25px}#events button{height:clamp(28px,calc((100vh - 179px)/12),38px)}
+  .board{min-height:230px}.controls{padding:8px}.focus{gap:4px 10px;font-size:13px;padding:9px}
+  footer{margin-top:6px;font-size:12px}
+}
 </style>
 <main>
   <header>
@@ -85,10 +92,7 @@ for(let i=1;i<frames.length;i++){
   const f=frames[i], before=frames[i-1];
   if(f.biomass===before.biomass) continue;
   if(f.biomass>before.biomass){events.push({f,growth:f.biomass-before.biomass});continue}
-  const a=f.animals.find(a=>{
-    const old=find(before,a.id);
-    return distance(a)<=8 && (a.eaten>old.eaten || old.shootId===shoot.id && a.activity==='grazing');
-  });
+  const a=f.animals.find(a=>a.tookBite);
   if(a)events.push({f,a});
 }
 const art={
@@ -128,6 +132,7 @@ const field=document.createElement('canvas');
 let width,height,scale,x0,y0,locked,timer,focus,current;
 const xy=p=>[(p.x-x0)*scale+width/2,(p.y-y0)*scale+height/2];
 function layout(){
+  if(!canvas.clientWidth || !canvas.clientHeight)return;
   width=canvas.clientWidth;height=canvas.clientHeight;
   const ratio=window.devicePixelRatio || 1;
   canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
@@ -160,6 +165,7 @@ function circle(x,y,r,color,fill=false){
   if(fill){ctx.fillStyle=color;ctx.fill()}else{ctx.strokeStyle=color;ctx.stroke()}
 }
 function draw(){
+  if(!width || !height)return;
   ctx.drawImage(field,0,0);
   const [sx,sy]=xy(shoot), [ax,ay]=xy(focus);
   ctx.lineWidth=2;ctx.setLineDash([4,4]);

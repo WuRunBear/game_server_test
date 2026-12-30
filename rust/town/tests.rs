@@ -198,6 +198,52 @@ fn living_town_is_not_fifty_player_sessions() {
 }
 
 #[test]
+fn nearby_clocks_and_confirmed_bites_are_distinct_from_intentions() {
+    let mut w = world();
+    let (id, key) = w.connect(None).unwrap();
+    let view = |w: &World, who: &str| {
+        w.project(&id).unwrap().0["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == who)
+            .unwrap()
+            .clone()
+    };
+    assert_ne!(
+        view(&w, "resident-1")["nextAt"],
+        view(&w, "resident-2")["nextAt"]
+    );
+    for _ in 0..5 {
+        w.step().unwrap();
+    }
+    let vole = view(&w, "vole-865");
+    assert_eq!(vole["shootId"], "life-2332");
+    assert!(vole.get("bite").is_none());
+    assert!(vole["nextAt"].is_null());
+    w.step().unwrap();
+    let fed = view(&w, "vole-865");
+    assert!(fed["shootId"].is_null());
+    assert_eq!(fed["bite"]["shootId"], "life-2332");
+    assert!(fed["nextAt"].as_u64().unwrap() > w.tick());
+    let mut copy = restored(&w);
+    copy.connect(Some(&key)).unwrap();
+    let after = view(&copy, "vole-865");
+    assert!(after.get("bite").is_none());
+    assert_eq!(after["nextAt"], fed["nextAt"]);
+    w.step().unwrap();
+    assert!(view(&w, "vole-865").get("bite").is_none());
+    for _ in 7..86 {
+        w.step().unwrap();
+    }
+    let sheep = view(&w, "livestock-59");
+    assert_eq!(sheep["bite"]["shootId"], "life-2332");
+    assert_eq!(sheep["eaten"], 1);
+    assert_eq!(sheep["nextAt"], 100);
+    assert!(sheep["digestAt"].as_u64().unwrap() > 100);
+}
+
+#[test]
 fn town_view_covers_the_district_but_keeps_a_local_boundary() {
     let mut w = world();
     let (id, _) = w.connect(None).unwrap();

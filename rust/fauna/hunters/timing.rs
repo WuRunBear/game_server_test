@@ -86,6 +86,12 @@ impl Schedule {
 }
 
 impl EcologySave {
+    pub(crate) fn fox_ready_at(&self, fox: &Fox) -> Option<u64> {
+        let clock = self.hunter_clock.as_ref()?;
+        let index = clock.0.binary_search_by_key(&fox.id, |a| a.id).ok()?;
+        Some(clock.0[index].ready)
+    }
+
     pub(crate) fn fox_position(&self, fox: &Fox, tick: u64) -> (Point, bool) {
         self.hunter_clock
             .as_ref()
