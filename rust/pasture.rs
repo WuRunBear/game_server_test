@@ -60,7 +60,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     for sample in samples {
         let a = sample.animal;
         let species = match a["species"].as_str().or(a["kind"].as_str()) {
-            Some("sheep") => "羊",
+            Some("sheep") => "绵羊",
+            Some("duck") => "鸭",
+            Some("goat") => "山羊",
             Some("chicken") => "鸡",
             Some("rabbit") => "野兔",
             Some("vole") => "田鼠",

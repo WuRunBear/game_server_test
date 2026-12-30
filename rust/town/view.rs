@@ -73,6 +73,32 @@ impl crate::World {
         );
         row["materials"] = json!(t.material());
         row["foxes"] = json!(l.eco.state.foxes.len());
+        row["grass"] = json!(
+            l.eco
+                .state
+                .cells
+                .iter()
+                .map(|c| u64::from(c[2]))
+                .sum::<u64>()
+        );
+        row["localGrass"] = json!(
+            l.eco
+                .state
+                .cells
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| HOMES.iter().any(|&h| behavior::distance(*i, h) <= 2))
+                .map(|(_, c)| u64::from(c[2]))
+                .sum::<u64>()
+        );
+        row["litter"] = json!(
+            l.eco
+                .state
+                .litter
+                .iter()
+                .map(|&n| u64::from(n))
+                .sum::<u64>()
+        );
         let (producers, decomposers, _) = l.eco.state.rooted_totals();
         row["producers"] = json!(producers);
         row["decomposers"] = json!(decomposers);
@@ -86,8 +112,11 @@ impl Town {
     pub(crate) fn summary(&self, s: &EcologySave) -> Value {
         let (chickens, sheep) = self.stock.counts();
         let (eggs, milk) = self.stock.products();
+        let (ducks, goats) = self.stock.ducks_goats();
+        let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
-            "residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,
+            "residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,"ducks":ducks,"goats":goats,
+            "duckEggs":duck_eggs,"goatMilk":goat_milk,"gardens":self.stores.gardens.summary(),
             "rabbits":s.cells.iter().map(|c|usize::from(c[3])).sum::<usize>(),
             "voles":s.voles.iter().copied().map(usize::from).sum::<usize>(),
             "hungry":self.residents.iter().filter(|r|r.body.alive() && r.body.hunger>=6).count(),
@@ -142,7 +171,7 @@ impl Town {
             let (x, y) = position(yard.home);
             result.push(
                 json!({"id":format!("house-{}",yard.home),"kind":"house","x":x,"y":y,
-                "cellId":format!("h{}",yard.home),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
+                "cellId":format!("h{}",yard.home),"garden":self.stores.gardens.view(s,yard.home,tick),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
             );
         }
         if !visible(COMMON) {
@@ -150,7 +179,7 @@ impl Town {
         }
         let (x, y) = position(COMMON);
         result.push(json!({"id":"granary","kind":"granary","x":x,"y":y,
-            "cellId":format!("h{COMMON}"),"food":self.stores.granary,"market":self.stores.market.view()}));
+            "cellId":format!("h{COMMON}"),"garden":self.stores.gardens.view(s,COMMON,tick),"food":self.stores.granary,"market":self.stores.market.view()}));
         result
     }
 }

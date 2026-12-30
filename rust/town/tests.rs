@@ -3,6 +3,7 @@ use super::*;
 use crate::{World, WorldSave, ecology::weather_seed, world::Scene};
 use serde_json::{Value, json};
 
+mod gardens;
 mod society;
 mod work;
 
@@ -148,7 +149,7 @@ fn a_setback_changes_the_next_decision_without_changing_legal_actions() {
     assert!(a["affect"]["shelter"].as_u64() < b["affect"]["shelter"].as_u64());
     calm.decide(0, ORDER_DEADLINE, &mut s.clone());
     shaken.decide(0, ORDER_DEADLINE, &mut s);
-    assert!(matches!(calm.residents[0].activity, Forage | Walk));
+    assert!(matches!(calm.residents[0].activity, Forage | Clip | Walk));
     assert_eq!(shaken.residents[0].activity, Rest);
 }
 
@@ -163,9 +164,11 @@ fn living_town_is_not_fifty_player_sessions() {
         (
             state["residents"].as_u64(),
             state["chickens"].as_u64(),
-            state["sheep"].as_u64()
+            state["sheep"].as_u64(),
+            state["ducks"].as_u64(),
+            state["goats"].as_u64()
         ),
-        (Some(50), Some(40), Some(20))
+        (Some(50), Some(28), Some(14), Some(12), Some(6))
     );
     assert!(
         state["rabbits"].as_u64().unwrap() > 100
@@ -771,11 +774,11 @@ fn live_catch_up_and_mid_route_restarts_agree_through_dawn() {
 
 #[test]
 fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
-    let w = world();
+    let w = legacy_founders();
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 10);
+    assert_eq!(state["version"], 11);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -801,7 +804,17 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     assert!(open(invalid).is_err());
 }
 
+fn legacy_founders() -> World {
+    World::town_food_trial("town", FoodPolicy::Original).unwrap()
+}
+fn strip_gardens(state: &mut Value) {
+    state["settlement"]["stores"]
+        .as_object_mut()
+        .unwrap()
+        .remove("gardens");
+}
 fn as_legacy_town(state: &mut Value) {
+    strip_gardens(state);
     state["settlement"]
         .as_object_mut()
         .unwrap()
@@ -862,7 +875,7 @@ fn as_legacy_ecology(eco: &mut Value) {
 
 #[test]
 fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
-    let mut old = json!(world().save());
+    let mut old = json!(legacy_founders().save());
     // Reconstruct a v3 departure at its actual scheduled tick. No plant
     // identities, digestion timers or individual wake times existed yet.
     old["tick"] = json!(200);
@@ -903,7 +916,7 @@ fn town_v3_upgrade_preserves_the_animals_already_in_flight() {
 
 #[test]
 fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
-    let mut w = world();
+    let mut w = legacy_founders();
     let mut old = json!(w.save());
     let initial = w.ecology().unwrap().rooted.as_ref().unwrap().next_id();
     w.advance_empty(21).unwrap();
@@ -983,7 +996,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 10);
+    assert_eq!(saved["game"]["state"]["version"], 11);
     for (i, a) in old
         .pointer(path)
         .unwrap()
@@ -1004,7 +1017,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
 
 #[test]
 fn old_populations_split_once_and_invalid_individuals_never_reseed() {
-    let w = world();
+    let w = legacy_founders();
     let mut old = json!(w.save());
     let state = &mut old["game"]["state"];
     state["settlement"]
@@ -1227,8 +1240,18 @@ fn inventory(w: &World) -> u64 {
 #[test]
 fn a_full_season_cycle_balances_households_livestock_and_wildlife() {
     let mut w = world();
+    let water = |w: &World| {
+        w.ecology()
+            .unwrap()
+            .cells
+            .iter()
+            .map(|c| u64::from(c[1]) + u64::from(c[4]))
+            .sum::<u64>()
+            + settlement(w).stores.gardens.stored_water()
+    };
     let mut seen = Vec::new();
     for day in 0..40 {
+        let before_water = water(&w);
         let before = inventory(&w);
         for _ in 0..11 {
             w.advance_empty(SLOT).unwrap();
@@ -1248,12 +1271,17 @@ fn a_full_season_cycle_balances_households_livestock_and_wildlife() {
         };
         let f = l.eco.terrain.flows;
         assert_eq!(
+            before_water + f.rain,
+            water(&w) + f.evaporation + f.uptake + f.drainage + f.discharge + f.overflow,
+            "water on day {day}"
+        );
+        assert_eq!(
             before + f.deposited,
             inventory(&w) + f.leached + f.fire_loss + u64::from(l.eco.to_sea),
             "day {day}"
         );
     }
-    for activity in [Walk, Forage, Eat, Store, Feed, Rest, Sleep, Take] {
+    for activity in [Walk, Clip, Eat, Store, Feed, Rest, Sleep, Take] {
         assert!(seen.contains(&activity), "{activity:?}");
     }
     let mut skip = world();

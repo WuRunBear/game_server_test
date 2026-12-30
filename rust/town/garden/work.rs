@@ -1,0 +1,214 @@
+use super::*;
+
+impl Action {
+    pub(in crate::town) fn gardening(self) -> bool {
+        matches!(
+            self,
+            SortSeed | SowBeans | SowTurnip | Harvest | Compost | Water
+        )
+    }
+}
+
+impl Access {
+    pub(in crate::town) fn garden_site(self) -> Option<usize> {
+        sites().find(|&i| self.at(i))
+    }
+    fn patch(self, g: &Gardens) -> Result<(usize, usize), &'static str> {
+        if !g.enabled() {
+            return Err("no_garden");
+        }
+        let (j, i) = sites()
+            .enumerate()
+            .find(|&(_, i)| self.at(i))
+            .ok_or("no_garden")?;
+        Ok((j, i))
+    }
+    pub(in crate::town) fn check_farm(
+        self,
+        s: &EcologySave,
+        g: &Gardens,
+        b: &Human,
+        a: Action,
+    ) -> Result<(), &'static str> {
+        let (j, i) = self.patch(g)?;
+        let p = &g.patches[j];
+        if b.stamina == 0 {
+            return Err("exhausted");
+        }
+        match a {
+            SortSeed if b.rations || b.carrying < u16::from(crate::food::SERVING.units) => {
+                Err("no_material")
+            }
+            SortSeed if p.seeds.iter().all(|&n| n >= SEEDS) => Err("seed_full"),
+            SowBeans | SowTurnip => {
+                let k = p.open().ok_or("garden_full")?;
+                let at = sample(s, point(i, k));
+                if at.burning || at.depth > DEEP {
+                    return Err("unsafe");
+                }
+                if p.seeds[usize::from(a == SowTurnip)] == 0 || g.counts.planted >= MAX_SAFE {
+                    return Err("no_seed");
+                }
+                Ok(())
+            }
+            Harvest if b.carrying > 0 => Err("hands_full"),
+            Harvest if p.pick(s, i).is_none() => Err("unripe"),
+            Compost if p.scraps + p.compost >= BIN => Err("compost_full"),
+            Compost if s.litter[i] == 0 => Err("no_litter"),
+            Water if p.dry(s, i) == 0 => Err("not_dry"),
+            Water if p.thirsty(s, i).is_none() => Err("no_water"),
+            _ => Ok(()),
+        }
+    }
+    // Access::execute rechecks range, hazards and inventory at completion.
+    pub(in crate::town) fn farm(
+        self,
+        s: &mut EcologySave,
+        g: &mut Gardens,
+        b: &mut Human,
+        a: Action,
+    ) -> Result<(), &'static str> {
+        let (j, i) = self.patch(g)?;
+        let p = &mut g.patches[j];
+        match a {
+            SortSeed => {
+                // A cut of mixed wild herbs contains propagules. Separate
+                // one unit from the load, never turn rations into seeds.
+                let first = (draw(s.seed ^ 0x7ab1, self.tick, i) % 2) as usize;
+                let k = if p.seeds[first] >= SEEDS {
+                    1 - first
+                } else {
+                    first
+                };
+                p.seeds[k] += 1;
+                b.carrying -= 1;
+                g.counts.sorted += 1;
+            }
+            SowBeans | SowTurnip => {
+                let k = p.open().ok_or("garden_full")?;
+                let species = if a == SowBeans {
+                    Variety::Beans
+                } else {
+                    Variety::Turnip
+                };
+                p.seeds[species as usize] -= 1;
+                g.counts.planted += 1;
+                p.crops[k] = Some(Crop {
+                    id: g.counts.planted,
+                    species,
+                    born: self.tick,
+                    next: self.tick + species.interval(),
+                    biomass: 1,
+                    energy: 14,
+                });
+            }
+            Harvest => {
+                let k = p.pick(s, i).ok_or("unripe")?;
+                let mut crop = p.crops[k].take().unwrap();
+                let saved = p.seed_cost(crop);
+                let n = p.ready(crop).min(b.capacity as u8);
+                p.seeds[crop.species as usize] += saved;
+                crop.biomass -= saved + n;
+                if crop.species == Variety::Beans {
+                    p.crops[k] = Some(crop);
+                } else {
+                    deposit(s, i, u16::from(crop.biomass));
+                }
+                b.rations = true;
+                b.carrying = u16::from(n);
+                g.counts.harvested += u64::from(n);
+            }
+            Compost => {
+                let n = s.litter[i].min(u32::from(8.min(BIN - p.scraps - p.compost))) as u8;
+                if p.scraps == 0 {
+                    p.ripen_at = self.tick + COMPOST_STEP;
+                }
+                s.litter[i] -= u32::from(n);
+                p.scraps += n;
+            }
+            Water => {
+                let at = p.thirsty(s, i).ok_or("no_water")?;
+                if p.cistern > 0 {
+                    let amount = p.cistern.min(2);
+                    s.fine.as_mut().unwrap().pour(i, at, COLS, amount);
+                    s.cells[i][1] += amount;
+                    p.cistern -= amount;
+                } else if !s.fine.as_mut().unwrap().irrigate(i, at, COLS) {
+                    return Err("no_water");
+                }
+                g.counts.irrigated += 1;
+            }
+            _ => unreachable!(),
+        }
+        b.stamina -= 1;
+        Ok(())
+    }
+}
+
+impl Patch {
+    fn pick(&self, s: &EcologySave, i: usize) -> Option<usize> {
+        self.crops
+            .iter()
+            .enumerate()
+            .filter_map(|(k, c)| {
+                let a = (*c)?;
+                let at = sample(s, point(i, k));
+                (a.ripe() > 0 && at.depth <= DEEP && !at.burning).then_some((
+                    k,
+                    self.ready(a),
+                    a.born,
+                ))
+            })
+            .max_by_key(|&(_, n, born)| (n, std::cmp::Reverse(born)))
+            .map(|(k, _, _)| k)
+    }
+}
+
+impl Gardens {
+    pub(in crate::town) fn picked(&mut self, action: Action, n: u8) {
+        self.counts.picked += u64::from(n);
+        if action == Clip {
+            self.counts.clipped += 1;
+        }
+    }
+    pub(in crate::town) fn seed_shortage(&self, i: usize) -> bool {
+        self.enabled()
+            && sites().position(|n| n == i).is_some_and(|k| {
+                let p = &self.patches[k];
+                p.open().is_some() && p.seeds[0] + p.seeds[1] < 2
+            })
+    }
+    pub(in crate::town) fn chores(&self, s: &EcologySave, i: usize) -> Vec<Action> {
+        if !self.enabled() {
+            return vec![];
+        }
+        let Some(j) = sites().position(|n| n == i) else {
+            return vec![];
+        };
+        let p = &self.patches[j];
+        let mut tasks = vec![];
+        if p.count() > 0 && p.dry(s, i) > 0 {
+            tasks.push(Water);
+        }
+        if let Some(k) = p.open() {
+            let root = point(i, k);
+            let water = sample(s, root).water;
+            // If nobody can irrigate this bed, save seed for wetter days.
+            let irrigation = p.cistern > 0
+                || s.fine
+                    .as_ref()
+                    .is_some_and(|g| g.irrigation(i, root, COLS).is_some());
+            if water >= Variety::Turnip.moisture() {
+                tasks.extend([SowTurnip, SowBeans]);
+            } else if !self.explore() || irrigation {
+                tasks.extend([SowBeans, SowTurnip]);
+            } else if water >= Variety::Beans.moisture() {
+                tasks.push(SowBeans);
+            }
+        }
+        if p.count() > 0 && p.scraps + p.compost < 12 && s.litter[i] >= 3 {
+            tasks.push(Compost);
+        }
+        tasks
+    }
+}

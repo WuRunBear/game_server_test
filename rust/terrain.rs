@@ -173,12 +173,20 @@ impl Terrain {
     }
 
     pub fn advance(&mut self, s: &mut EcologySave, structures: &[u8]) {
+        self.advance_with_capture(s, structures, |_, _| 0);
+    }
+    pub(crate) fn advance_with_capture(
+        &mut self,
+        s: &mut EcologySave,
+        structures: &[u8],
+        capture: impl FnMut(usize, u8) -> u8,
+    ) {
         self.flows = Flows::default();
         if let Some(life) = &mut s.rooted {
             life.finish_day(self);
         }
         let (_, rain, heat) = climate(s.day);
-        self.water(s, rain, heat);
+        self.water(s, rain, heat, capture);
         self.forest(s, heat, structures);
         s.settle_soil();
     }
@@ -200,7 +208,13 @@ impl Terrain {
         (rain as f64 * (1.2 - distance + height as f64 / 250.0) * strength).round() as u8
     }
 
-    fn water(&mut self, s: &mut EcologySave, rain: u32, heat: u32) {
+    fn water(
+        &mut self,
+        s: &mut EcologySave,
+        rain: u32,
+        heat: u32,
+        mut capture: impl FnMut(usize, u8) -> u8,
+    ) {
         let mut rainfall = 0;
         self.runoff.fill(0);
         self.incoming.fill(0);
@@ -211,8 +225,8 @@ impl Terrain {
         for &i in &self.land {
             let [height, moisture, grass, _, surface] = s.cells[i];
             self.rain[i] = Self::local_rain(s, i, s.day, rain);
-            let local = u32::from(self.rain[i]);
-            rainfall += local;
+            rainfall += u32::from(self.rain[i]);
+            let local = u32::from(self.rain[i] - capture(i, self.rain[i]));
             let protection = if self.disable_retention {
                 0
             } else {
@@ -481,8 +495,8 @@ mod tests {
         ] {
             s.day = day;
             reverse.day = day;
-            t.water(&mut s, 0, 5);
-            other.water(&mut reverse, 0, 5);
+            t.water(&mut s, 0, 5, |_, _| 0);
+            other.water(&mut reverse, 0, 5, |_, _| 0);
             assert_eq!(s, reverse);
             assert_eq!([s.cells[0][4], s.cells[1][4], s.cells[2][4]], water);
             assert_eq!(s.litter[..3], litter);

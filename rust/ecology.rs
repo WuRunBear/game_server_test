@@ -431,8 +431,11 @@ impl Ecology {
         self.state.foxes[index].cell = to;
     }
 
-    pub(crate) fn town_dawn(&mut self, _animals: &mut fauna::Wildlife) {
-        self.finish_day(&[]);
+    pub(crate) fn town_dawn(&mut self, capture: impl FnMut(usize, u8) -> u8) {
+        self.state.day += 1;
+        self.terrain
+            .advance_with_capture(&mut self.state, &[], capture);
+        self.reindex();
     }
 
     fn finish_day(&mut self, structures: &[u8]) {

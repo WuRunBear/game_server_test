@@ -13,6 +13,13 @@ pub(super) const SIGHT: f64 = 220.;
 pub(super) enum Action {
     Eat,
     Forage,
+    Clip,
+    SortSeed,
+    SowTurnip,
+    SowBeans,
+    Harvest,
+    Compost,
+    Water,
     Feed,
     Store,
     Take,
@@ -31,8 +38,9 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 14] = [
-    Eat, Forage, Feed, Store, Take, Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat,
+pub(super) const LOCAL: [Action; 21] = [
+    Eat, Forage, Clip, SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Feed, Store, Take,
+    Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat,
 ];
 
 impl Action {
@@ -43,7 +51,11 @@ impl Action {
             Process => Some(80),
             Barter => Some(20),
             Sell | Buy | Steal => Some(40),
-            Forage => Some(100),
+            Forage | Clip => Some(100),
+            SowBeans | SowTurnip => Some(80),
+            SortSeed | Water => Some(50),
+            Harvest => Some(60),
+            Compost => Some(70),
             Store | Feed | Take => Some(40),
             Rest => Some(90),
             Sleep => Some(MAX_DURATION),
@@ -94,7 +106,10 @@ impl Intent {
         if order {
             return match self.action {
                 Walk => gap <= SIGHT,
-                Forage => gap <= SIGHT + 71.,
+                Forage | Clip => gap <= SIGHT + 71.,
+                a if a.gardening() => {
+                    gap <= SITE_RADIUS && (self.target == COMMON || HOMES.contains(&self.target))
+                }
                 Eat | Rest | Store | Feed | Take | Weave | Treat => gap <= 71.,
                 Sell | Buy | Process | Steal => gap <= 71. && self.target == COMMON,
                 Sleep | Furnish => gap <= 71. && self.target == home,
@@ -103,7 +118,7 @@ impl Intent {
         }
         match self.action {
             Walk => self.target == home || self.target == COMMON,
-            Forage => gap <= SIGHT + 71.,
+            Forage | Clip => gap <= SIGHT + 71.,
             Take | Sell | Buy | Process | Steal => self.target == COMMON,
             Feed => self.target == home,
             Store => self.target == home || self.target == COMMON,
@@ -183,6 +198,14 @@ impl Human {
             self.die(s, p, tick, life::Death::Drowned);
         }
         danger
+    }
+    pub fn farm_valid(&self, version: u8, g: &garden::Gardens) -> bool {
+        let permitted = |a: Action| g.permits(a, version);
+        self.working.is_none_or(|w| permitted(w.action))
+            && self
+                .last_action
+                .as_ref()
+                .is_none_or(|a| permitted(a.action))
     }
     pub fn last_barter(&self) -> bool {
         self.last_action
@@ -285,6 +308,15 @@ impl Human {
                             | "unfunded"
                             | "equipped"
                             | "too_young"
+                            | "no_garden"
+                            | "no_seed"
+                            | "garden_full"
+                            | "unripe"
+                            | "no_litter"
+                            | "compost_full"
+                            | "no_water"
+                            | "not_dry"
+                            | "seed_full"
                     )
             })
     }
@@ -306,7 +338,10 @@ impl Access {
     }
     pub fn target(self, s: &EcologySave, action: Action) -> usize {
         match action {
-            Forage => s
+            a if a.gardening() => self
+                .garden_site()
+                .unwrap_or_else(|| self.position.cell(COLS)),
+            Forage | Clip => s
                 .reachable_grass(self.position, REACH)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)))
                 .map_or_else(|| self.position.cell(COLS), |(_, i, _, _)| i),
@@ -368,7 +403,8 @@ impl Access {
         if matches!(
             action,
             Take | Feed | Store | Sleep | Furnish | Sell | Buy | Process | Steal
-        ) || (action == Eat && b.carrying == 0 && pantry.is_some())
+        ) || action.gardening()
+            || (action == Eat && b.carrying == 0 && pantry.is_some())
         {
             let point = travel::center(self.target(s, action));
             let ground = sample(s, point);
@@ -379,10 +415,13 @@ impl Access {
         match action {
             Eat if b.hunger == 0 => Err("full"),
             Eat if b.carrying == 0 && pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
-            Forage if b.stamina < 2 => Err("exhausted"),
-            Forage if b.rations || b.capacity - b.carrying < u16::from(SERVING.units) => {
+            a if a.gardening() => self.check_farm(s, &stores.gardens, b, a),
+            Clip if !stores.gardens.clip() => Err("invalid_action"),
+            Forage | Clip if b.stamina < 2 => Err("exhausted"),
+            Forage | Clip if b.rations || b.capacity - b.carrying < u16::from(SERVING.units) => {
                 Err("hands_full")
             }
+            Clip if s.clippable(self.position, REACH) < SERVING.units => Err("depleted"),
             Forage if s.grass_near(self.position, REACH) < SERVING.units => Err("depleted"),
             Store | Feed if b.carrying == 0 => Err("empty_hands"),
             Feed if b.rations => Err("not_fodder"),
@@ -435,8 +474,8 @@ impl Access {
         let action = b.working?.action;
         let result = self.execute(s, stores, b, action);
         match (action, result) {
-            (Forage, Ok(())) => b.mind.learn(self.position, self.tick, 40),
-            (Forage, Err("depleted")) => b.mind.learn(self.position, self.tick, -45),
+            (Forage | Clip, Ok(())) => b.mind.learn(self.position, self.tick, 40),
+            (Forage | Clip, Err("depleted")) => b.mind.learn(self.position, self.tick, -45),
             (Eat | Feed | Store, Ok(())) => b.mind.feel(10),
             (_, Err(_)) => b.mind.feel(-12),
             _ => {}
@@ -465,8 +504,15 @@ impl Access {
                 b.stamina = (b.stamina + amount as u8).min(10);
                 deposit(s, self.position.cell(COLS), amount);
             }
-            Forage => {
-                let amount = s.harvest_near(self.position, REACH, (b.capacity - b.carrying) as u8);
+            a if a.gardening() => self.farm(s, &mut stores.gardens, b, a)?,
+            Forage | Clip => {
+                let capacity = (b.capacity - b.carrying) as u8;
+                let amount = if action == Clip {
+                    s.clip_near(self.position, REACH, capacity)
+                } else {
+                    s.harvest_near(self.position, REACH, capacity)
+                };
+                stores.gardens.picked(action, amount);
                 b.carrying += u16::from(amount);
                 b.stamina -= 2;
                 b.practice(s, self.position);
@@ -606,7 +652,7 @@ impl Town {
         );
         json!({"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at(COMMON).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
-            "grassNear":s.grass_near(position,REACH),"actionTargets":targets,
+            "grassNear":s.grass_near(position,REACH),"garden":access.garden_site().and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})
     }

@@ -28,6 +28,51 @@ use serde_json::{Value, json};
 enum Species {
     Chicken,
     Sheep,
+    Duck,
+    Goat,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shelter {
+    Coop,
+    Stall,
+}
+
+impl Shelter {
+    fn places(self) -> usize {
+        match self {
+            Self::Coop => 8,
+            Self::Stall => 4,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Product {
+    Eggs { skip: u32 },
+    Milk,
+}
+
+#[derive(Clone, Copy)]
+enum Pasture {
+    Any,
+    WetBank,
+    DrySlope,
+}
+
+impl Pasture {
+    fn preferred(self, eco: &EcologySave, origin: Point, target: Point) -> bool {
+        let ground = environment::sample(eco, target);
+        match self {
+            Self::Any => true,
+            Self::WetBank => ground.depth > 0 || ground.water >= 60,
+            Self::DrySlope => {
+                ground.depth == 0
+                    && (ground.water < 35
+                        || eco.cells[target.cell(COLS)][0] > eco.cells[origin.cell(COLS)][0])
+            }
+        }
+    }
 }
 
 // One climate cycle is forty island days. Reproduction takes a number of
@@ -39,8 +84,11 @@ struct Husbandry {
     lifespan: u16,
     expecting: u8,
     nursing: u8,
-    places: usize,
-    milk: bool,
+    shelter: Shelter,
+    product: Product,
+    pasture: Pasture,
+    swims: bool,
+    pace: f64,
 }
 
 impl Species {
@@ -54,8 +102,11 @@ impl Species {
                 lifespan: 200,
                 expecting: 3,
                 nursing: 5,
-                places: 8,
-                milk: false,
+                shelter: Shelter::Coop,
+                product: Product::Eggs { skip: 3 },
+                pasture: Pasture::Any,
+                swims: false,
+                pace: 2.5,
             },
             Self::Sheep => Husbandry {
                 diet,
@@ -64,8 +115,37 @@ impl Species {
                 lifespan: 400,
                 expecting: 17,
                 nursing: 14,
-                places: 4,
-                milk: true,
+                shelter: Shelter::Stall,
+                product: Product::Milk,
+                pasture: Pasture::Any,
+                swims: false,
+                pace: 3.,
+            },
+            Self::Duck => Husbandry {
+                diet,
+                ration: 1,
+                maturity: 20,
+                lifespan: 230,
+                expecting: 4,
+                nursing: 6,
+                shelter: Shelter::Coop,
+                product: Product::Eggs { skip: 2 },
+                pasture: Pasture::WetBank,
+                swims: true,
+                pace: 2.25,
+            },
+            Self::Goat => Husbandry {
+                diet,
+                ration: 3,
+                maturity: 36,
+                lifespan: 360,
+                expecting: 16,
+                nursing: 18,
+                shelter: Shelter::Stall,
+                product: Product::Milk,
+                pasture: Pasture::DrySlope,
+                swims: false,
+                pace: 3.25,
             },
         }
     }
@@ -180,10 +260,7 @@ impl Animal {
     }
 
     fn speed(&self) -> f64 {
-        match self.species {
-            Species::Chicken => 2.5,
-            Species::Sheep => 3.,
-        }
+        self.species.traits().pace
     }
 
     fn traits(&self) -> &Individual {
@@ -264,6 +341,8 @@ impl Animal {
             (
                 if local.burning {
                     100
+                } else if self.species.traits().swims {
+                    local.depth
                 } else {
                     (local.depth * 4).min(100)
                 },
@@ -335,6 +414,35 @@ impl Animal {
         true
     }
 
+    // The same shoots, memories and reach checks apply to all grazers. A
+    // habitat preference buys a limited detour, never access to hidden grass.
+    fn forage(&self, eco: &EcologySave, sight: f64, appetite: u8) -> Option<(u64, Point)> {
+        let at = self.motion.position;
+        let profile = self.species.traits();
+        let memories = self.traits();
+        let best = forage_near(eco, at, sight, profile.diet, memories, |_| true)?;
+        let preferred = |p| profile.pasture.preferred(eco, at, p);
+        if matches!(profile.pasture, Pasture::Any) || preferred(best.1) {
+            return Some(best);
+        }
+        let reserve = self.body.energy / u16::from(profile.ration);
+        let detour = f64::from(reserve.min(u16::from(100 - appetite) / 2));
+        let cost = |p| at.distance_squared(p).sqrt() - memories.bias(eco.day, p);
+        Some(
+            forage_near(eco, at, sight, profile.diet, memories, preferred)
+                .filter(|&(_, p)| cost(p) < cost(best.1) + detour)
+                .unwrap_or(best),
+        )
+    }
+
+    fn afloat(&self, eco: &EcologySave) -> bool {
+        if !self.species.traits().swims {
+            return false;
+        }
+        let ground = environment::sample(eco, self.motion.position);
+        ground.depth > DEEP && !ground.burning
+    }
+
     fn plan(&mut self, tick: u64, eco: &EcologySave, yard: &Yard, mood: Affect) {
         let at = self.motion.position;
         let profile = self.species.traits();
@@ -346,21 +454,27 @@ impl Animal {
         );
         self.clock.wait = 0;
         if !safe_at(eco, at) {
-            self.remember(eco.day, Outcome::Danger);
+            // A floating bird can breathe while it seeks a bank, but cannot
+            // take a bite from a submerged meadow or a flooded trough.
+            let afloat = self.afloat(eco);
+            if !afloat {
+                self.remember(eco.day, Outcome::Danger);
+            }
             self.motion.goal = refuge(eco, at, roll, |_| true);
             if self.motion.goal.is_some() {
                 self.activity = Activity::Sheltering;
             } else {
-                self.activity = Activity::Stranded;
+                self.activity = if afloat {
+                    Activity::Sleeping
+                } else {
+                    Activity::Stranded
+                };
                 self.clock.wait = 11;
             }
             return;
         }
         let sight = 90. + f64::from(mood.appetite) * 0.8;
-        if hungry
-            && let Some((id, goal)) =
-                forage_near(eco, at, sight, profile.diet, self.traits(), |_| true)
-        {
+        if hungry && let Some((id, goal)) = self.forage(eco, sight, mood.appetite) {
             self.shoot = Some(id);
             self.motion.goal = Some(goal);
             self.activity = Activity::Roaming;
@@ -534,7 +648,14 @@ impl Animal {
         self.clock.effort += (10 + exposure + fire + travel) * size;
         self.body.energy = self.body.energy.saturating_sub(self.clock.effort / DAY);
         self.clock.effort %= DAY;
-        if (eco.spatial() && !self.exposure.step(local.depth))
+        // Floating limits immersion, not wetness, fire or the energy cost of
+        // a crossing. An exhausted bird still dies and returns its tissue.
+        let immersion = if profile.swims {
+            local.depth.min(DEEP)
+        } else {
+            local.depth
+        };
+        if (eco.spatial() && !self.exposure.step(immersion))
             || self.body.energy == 0
             || self.age >= profile.lifespan
         {
@@ -565,9 +686,29 @@ pub(super) struct Stock {
 
 impl Stock {
     pub(super) fn new(homes: &[usize], seed: u32) -> Self {
+        Self::found(homes, seed, false)
+    }
+
+    pub(super) fn diverse(homes: &[usize], seed: u32) -> Self {
+        Self::found(homes, seed, true)
+    }
+
+    fn found(homes: &[usize], seed: u32, diverse: bool) -> Self {
         let mut animals = Vec::new();
-        for &home in homes {
-            for (species, n) in [(Species::Chicken, 4), (Species::Sheep, 2)] {
+        for (index, &home) in homes.iter().enumerate() {
+            // Rotate founding flocks, keeping the number, energy and tissue
+            // of each household fixed. No later census can repopulate a pen.
+            let birds = if diverse && index % 3 == 1 {
+                Species::Duck
+            } else {
+                Species::Chicken
+            };
+            let herd = if diverse && index % 3 == 2 {
+                Species::Goat
+            } else {
+                Species::Sheep
+            };
+            for (species, n) in [(birds, 4), (herd, 2)] {
                 for k in 0..n {
                     let id = animals.len() as u64 + 1;
                     let mut a = Animal::new(
@@ -599,6 +740,9 @@ impl Stock {
     ) -> Result<(), String> {
         let mut targets = std::collections::HashMap::new();
         for a in &mut self.animals {
+            if version < 11 && matches!(a.species, Species::Duck | Species::Goat) {
+                return Err("unexpected livestock species in old town".into());
+            }
             if version < 9 {
                 a.individual.get_or_insert_with(|| {
                     Individual::new(Genome::founder(eco.seed ^ 0x57ac, a.id))
@@ -755,8 +899,8 @@ impl Stock {
             last = a.id;
         }
         for &home in homes {
-            for species in [Species::Chicken, Species::Sheep] {
-                if self.places_used(home, species) > species.traits().places {
+            for shelter in [Shelter::Coop, Shelter::Stall] {
+                if self.places_used(home, shelter) > shelter.places() {
                     return Err("overcrowded livestock pen".into());
                 }
             }
@@ -764,10 +908,10 @@ impl Stock {
         Ok(())
     }
 
-    fn places_used(&self, home: usize, species: Species) -> usize {
+    fn places_used(&self, home: usize, shelter: Shelter) -> usize {
         self.animals
             .iter()
-            .filter(|a| a.home == home && a.species == species)
+            .filter(|a| a.home == home && a.species.traits().shelter == shelter)
             .map(|a| 1 + usize::from(matches!(a.brood, Brood::Expecting(_))))
             .sum()
     }
@@ -783,7 +927,7 @@ impl Stock {
         let home = yard.home;
         let size = u16::from(p.ration);
         let position = a.motion.position;
-        let space = self.places_used(home, species) < p.places;
+        let space = self.places_used(home, p.shelter) < p.shelter.places();
         // A yard accounts for shelter and products. An encounter in the
         // pasture depends on the two animals, not on ownership of a yard.
         let present = |a: &Animal| {
@@ -844,10 +988,9 @@ impl Stock {
             Brood::Ready => Brood::Ready,
         };
         // Eggs need no rooster. Milk is only available during lactation.
-        let producing = if p.milk {
-            matches!(a.brood, Brood::Nursing(_))
-        } else {
-            a.brood == Brood::Ready && !roll.is_multiple_of(3)
+        let producing = match p.product {
+            Product::Milk => matches!(a.brood, Brood::Nursing(_)),
+            Product::Eggs { skip } => a.brood == Brood::Ready && !roll.is_multiple_of(skip),
         };
         if producing
             && present(a)
@@ -934,7 +1077,7 @@ impl Stock {
                     continue;
                 }
             }
-            if a.clock.wait > 0 && (!danger || a.activity == Activity::Stranded) {
+            if a.clock.wait > 0 && (!danger || a.activity == Activity::Stranded || a.afloat(eco)) {
                 continue;
             }
             if eco.spatial() {
@@ -1035,19 +1178,32 @@ impl Stock {
         }).collect()
     }
 
+    fn count(&self, species: Species) -> usize {
+        self.animals.iter().filter(|a| a.species == species).count()
+    }
+
     pub(super) fn counts(&self) -> (usize, usize) {
-        let chickens = self
-            .animals
-            .iter()
-            .filter(|a| a.species == Species::Chicken)
-            .count();
-        (chickens, self.animals.len() - chickens)
+        (self.count(Species::Chicken), self.count(Species::Sheep))
+    }
+
+    pub(super) fn ducks_goats(&self) -> (usize, usize) {
+        (self.count(Species::Duck), self.count(Species::Goat))
+    }
+
+    pub(super) fn duck_eggs_goat_milk(&self) -> (u16, u16) {
+        let products = |species| {
+            self.animals
+                .iter()
+                .filter(|a| a.species == species && a.produced)
+                .count() as u16
+        };
+        (products(Species::Duck), products(Species::Goat))
     }
 
     pub(super) fn products(&self) -> (u16, u16) {
         let mut result = (0, 0);
         for a in self.animals.iter().filter(|a| a.produced) {
-            if a.species.traits().milk {
+            if matches!(a.species.traits().product, Product::Milk) {
                 result.1 += 1;
             } else {
                 result.0 += 1;
@@ -1077,6 +1233,8 @@ impl Stock {
 mod tests {
     use super::*;
     use crate::ecology::Ecology;
+
+    mod diversity;
 
     const HOME: usize = super::super::HOMES[0];
 

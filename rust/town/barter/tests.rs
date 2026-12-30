@@ -140,6 +140,11 @@ fn old_towns_start_without_quotes_and_invalid_deals_fail_closed() {
         .remove("barter");
     assert!(open(legacy.clone()).is_err());
     legacy["game"]["state"]["version"] = json!(9);
+    legacy["game"]["state"]["settlement"]["stores"]
+        .as_object_mut()
+        .unwrap()
+        .remove("gardens");
+    parts(&mut w).0.stores.gardens = garden::Gardens::new(FoodPolicy::default());
     assert!(open(legacy).unwrap().save() == w.save());
     let (t, s) = parts(&mut w);
     assert!(t.try_barter(s, 0, 4));

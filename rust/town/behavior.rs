@@ -84,7 +84,7 @@ impl Human {
                 crowd,
                 reward: match last {
                     Eat | Feed | Store => 65,
-                    Forage | Take | Rest => 35,
+                    Forage | Clip | Take | Rest => 35,
                     _ => 0,
                 },
                 frustration: if last == Blocked { 85 } else { 0 },
@@ -136,7 +136,15 @@ impl Decision<'_> {
     fn choices(&self) -> Vec<Intent> {
         let mut choices: Vec<_> = LOCAL.into_iter().filter_map(|a| self.local(a)).collect();
         if !self.danger() {
-            for (i, _) in self.plants(None) {
+            for (i, p) in self.plants(None) {
+                if self.stores.gardens.clip()
+                    && self.s.clippable(p, REACH) >= crate::food::SERVING.units
+                {
+                    let clip = Intent::new(Clip, i);
+                    if !choices.contains(&clip) {
+                        choices.push(clip);
+                    }
+                }
                 let order = Intent::new(Forage, i);
                 if !choices.contains(&order) {
                     choices.push(order);
@@ -177,14 +185,56 @@ impl Decision<'_> {
         )
     }
     fn forage_goal(&self, hint: Option<usize>) -> Option<(usize, Point)> {
+        self.pick_goal(hint, Forage)
+    }
+    fn pick_goal(&self, hint: Option<usize>, method: Action) -> Option<(usize, Point)> {
         let from = self.r.motion.position;
-        self.plants(hint).max_by_key(|&(_, p)| {
-            let available = self.s.grass_near(p, REACH);
-            let distance = from.distance_squared(p).sqrt() as i32;
-            self.appeal(p, available) - distance + self.r.body.mind.bias(p, self.tick)
-        })
+        self.plants(hint)
+            .filter(|&(_, p)| {
+                method != Clip || self.s.clippable(p, REACH) >= crate::food::SERVING.units
+            })
+            .max_by_key(|&(_, p)| {
+                let available = self.s.grass_near(p, REACH);
+                let distance = from.distance_squared(p).sqrt() as i32;
+                self.appeal(p, available) - distance + self.r.body.mind.bias(p, self.tick)
+            })
+    }
+    // Follow an individual bearing for a few hours, one visible leg at a
+    // time. Pick actual walk choices, never inspect food beyond sight.
+    fn explore(&self) -> Option<Point> {
+        let from = self.r.motion.position;
+        let bearing = draw(self.s.seed ^ 0x47cd, self.tick / (CYCLE / 4), self.index);
+        let dx = (bearing % 201) as f64 - 100.;
+        let dy = ((bearing >> 8) % 201) as f64 - 100.;
+        let heading = from.steer(dx, dy, SIGHT);
+        visible(from)
+            .filter(|&i| i != self.r.cell)
+            .map(center)
+            .filter(|&p| {
+                from.distance_squared(p) >= (SIGHT / 2.).powi(2)
+                    && (1..=9).all(|n| !danger_at(self.s, from.toward(p, f64::from(n) * 25.)))
+            })
+            .max_by_key(|&p| {
+                self.appeal(p, 0) + self.r.body.mind.bias(p, self.tick)
+                    - heading.distance_squared(p).sqrt() as i32
+            })
+            .map(|p| p.toward(from, 30.))
     }
     fn gather(&self) -> Option<Intent> {
+        if self.stores.gardens.clip() && self.r.body.hunger < 6 {
+            if let Some(action) = self.local(Clip).or_else(|| {
+                self.pick_goal(None, Clip)
+                    .map(|(i, _)| Intent::new(Clip, i))
+            }) {
+                return Some(action);
+            }
+            if self.r.body.hunger < 3
+                && self.sees(self.r.house())
+                && self.stores.yard(self.r.house()).unwrap().food > 4
+            {
+                return None;
+            }
+        }
         self.local(Forage)
             .or_else(|| self.forage_goal(None).map(|(i, _)| Intent::new(Forage, i)))
     }
@@ -194,10 +244,10 @@ impl Decision<'_> {
         let from = self.r.motion.position;
         let i = task.target;
         match task.action {
-            Forage if self.r.plan == Some(task) => None,
-            Forage if self.local(Forage) == Some(task) => None,
-            Forage => self
-                .forage_goal(Some(i))
+            Forage | Clip if self.r.plan == Some(task) => None,
+            Forage | Clip if self.local(task.action) == Some(task) => None,
+            Forage | Clip => self
+                .pick_goal(Some(i), task.action)
                 .map(|(_, p)| p)
                 .filter(|&p| p != from),
             Walk => Some(center(i).toward(from, 30.)),
@@ -218,6 +268,9 @@ impl Decision<'_> {
         }
         if let Some(eat) = self.local(Eat) {
             return Some(eat);
+        }
+        if let Some(harvest) = self.local(Harvest) {
+            return Some(harvest);
         }
         if hunger >= 2
             && let Some(purchase) = self.local(Buy)
@@ -240,6 +293,13 @@ impl Decision<'_> {
                     .then(|| self.local(Steal))
                     .flatten()
             })
+            .or_else(|| {
+                self.stores
+                    .gardens
+                    .explore()
+                    .then(|| self.garden_work())
+                    .flatten()
+            })
             .or_else(|| self.local(Rest))
     }
     fn delivery(&self) -> Option<Intent> {
@@ -250,6 +310,13 @@ impl Decision<'_> {
         let h = self.r.house();
         if self.sees(h) {
             let yard = self.stores.yard(self.r.house()).unwrap();
+            if yard.food >= 4
+                && self.site(self.r.motion.position).at(h)
+                && self.stores.gardens.seed_shortage(h)
+                && let Some(action) = self.local(SortSeed)
+            {
+                return Some(action);
+            }
             if !b.rations
                 && yard.food >= 10
                 && self.site(self.r.motion.position).at(h)
@@ -315,12 +382,45 @@ impl Decision<'_> {
         }
         self.go_home().or_else(|| self.local(Sleep))
     }
+    fn garden_work(&self) -> Option<Intent> {
+        let i = self.site(self.r.motion.position).garden_site()?;
+        if !self.stores.gardens.enabled() {
+            return None;
+        }
+        let food = self.stores.yard(i).map_or(self.stores.granary, |y| y.food);
+        // Observe others at work without reserving any future harvest.
+        let busy = |task: Action| {
+            self.family.iter().any(|other| {
+                other.body.working.is_some_and(|w| w.action == task)
+                    && in_sight(self.r.motion.position, other.motion.position)
+                    && self.site(other.motion.position).at(i)
+            })
+        };
+        if food < 32
+            && !busy(Harvest)
+            && let Some(a) = self.local(Harvest)
+        {
+            return Some(a);
+        }
+        if food < 4 && self.r.body.hunger >= 2 && !self.stores.gardens.explore() {
+            return None;
+        }
+        self.stores
+            .gardens
+            .chores(self.s, i)
+            .into_iter()
+            .filter(|&a| !busy(a))
+            .find_map(|a| self.local(a))
+    }
     fn work(&self) -> Option<Intent> {
         let h = self.r.house();
         // Tired or shaken residents may stop early. Immediate danger, hunger
         // and a load already in transit have higher priority than routine work.
         if self.r.body.stamina < 3 + self.affect.shelter / 25 {
             return self.local(Rest);
+        }
+        if let Some(task) = self.garden_work() {
+            return Some(task);
         }
         // Surplus wages can buy a preserved ration for the journey home.
         if self.r.body.trade.coins >= 10
@@ -350,7 +450,7 @@ impl Decision<'_> {
             }
             match other.plan {
                 Some(Intent {
-                    action: Forage | Take,
+                    action: Forage | Clip | Take,
                     ..
                 }) => incoming += other.body.capacity,
                 Some(Intent { action: Buy, .. }) => incoming += 1,
@@ -490,6 +590,7 @@ impl Town {
             "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,"memory":r.body.mind.personal(),
             "vital":r.body.vital,"kin":r.kin.public(),"craft":r.body.trade,"market":d.sees(COMMON).then(||self.stores.market.view()),"exposure":r.body.condition(),"depth":sample(s,r.motion.position).depth,
             "grassNear":s.grass_near(r.motion.position,REACH),
+            "garden":d.site(r.motion.position).garden_site().and_then(|i|self.stores.gardens.view(s,i,tick)),
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,
             "working":r.body.working,"lastAction":r.body.last_action,
@@ -663,9 +764,11 @@ impl Town {
         if let Some(goal) = r.motion.goal {
             // Notice a patch picked clean within sight before reaching it.
             // Nothing has been reserved, and completed travel is never refunded.
-            if matches!(r.plan, Some(Intent { action: Forage, .. }))
-                && s.grass_near(goal, REACH) < crate::food::SERVING.units
-            {
+            if match r.plan.map(|t| t.action) {
+                Some(Clip) => s.clippable(goal, REACH) < crate::food::SERVING.units,
+                Some(Forage) => s.grass_near(goal, REACH) < crate::food::SERVING.units,
+                _ => false,
+            } {
                 r.body.mind.learn(goal, tick, -45);
                 r.plan = None;
                 r.motion.goal = None;
@@ -684,14 +787,20 @@ impl Town {
         let intent = d.select();
         // Without a current food sighting, an old report can justify a
         // scouting leg. Do not look up conditions at the remembered point.
+        let explore = d.stores.gardens.explore() && d.r.body.vital.age >= 3;
         let scout = if d.r.order.is_none()
             && !d.danger()
-            && d.r.body.hunger >= 6
+            && d.r.body.hunger >= if explore { 4 } else { 6 }
             && d.r.body.stamina >= 3
             && d.r.body.carrying == 0
-            && intent.is_none_or(|t| matches!(t.action, Rest | Sleep | Walk) && t.target != COMMON)
-        {
-            d.r.body.mind.scout(d.r.motion.position, tick)
+            && intent.is_none_or(|t| {
+                matches!(t.action, Rest | Sleep | Walk)
+                    && (t.target != COMMON || explore && t.action == Rest)
+            }) {
+            d.r.body
+                .mind
+                .scout(d.r.motion.position, tick, if explore { SIGHT } else { 25. })
+                .or_else(|| explore.then(|| d.explore()).flatten())
         } else {
             None
         };

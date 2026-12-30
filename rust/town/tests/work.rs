@@ -138,7 +138,7 @@ fn an_interrupted_sleep_does_not_restore_strength_and_a_lost_harvest_is_empty() 
 
 #[test]
 fn v7_paid_cooldowns_are_not_replayed_and_forged_work_is_rejected() {
-    let mut w = world();
+    let mut w = legacy_founders();
     let (id, _) = w.connect(None).unwrap();
     assert_eq!(w.act(&id, 1, "take", "h528", None), "started");
     let saved = json!(w.save());
@@ -158,6 +158,7 @@ fn v7_paid_cooldowns_are_not_replayed_and_forged_work_is_rejected() {
         .as_object_mut()
         .unwrap()
         .remove("barter");
+    strip_gardens(&mut old["game"]["state"]);
     assert!(open(old.clone()).is_err());
     let b = old.pointer_mut(&path).unwrap();
     b.as_object_mut().unwrap().remove("working");

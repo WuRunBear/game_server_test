@@ -151,13 +151,13 @@ impl Mind {
             .sum::<i32>()
             .clamp(-100, 100)
     }
-    pub fn scout(&self, from: Point, tick: u64) -> Option<Point> {
+    pub fn scout(&self, from: Point, tick: u64, ignore_within: f64) -> Option<Point> {
         self.places
             .iter()
             .filter(|m| {
                 m.weight > 0
                     && tick.saturating_sub(m.tick) < HORIZON
-                    && m.point.distance_squared(from) > 25. * 25.
+                    && m.point.distance_squared(from) > ignore_within.powi(2)
             })
             .max_by_key(|m| {
                 self.bias(m.point, tick) - (from.distance_squared(m.point).sqrt() / 25.) as i32

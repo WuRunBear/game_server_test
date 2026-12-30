@@ -172,6 +172,29 @@ impl Ground {
         soil.minerals[k] = soil.minerals[k] - absorbed + released;
     }
 
+    // Move water between two root zones in one catchment. No net change
+    // in the catchment total and no water from a virtual well.
+    pub(crate) fn irrigation(&self, i: usize, p: Point, cols: usize) -> Option<(usize, usize, u8)> {
+        let soil = &self.soil[i];
+        let to = slot(p, cols);
+        let from = (0..COUNT).max_by_key(|&j| soil.water[j])?;
+        let amount = (soil.water[from].saturating_sub(soil.water[to]) / 2).min(32);
+        (amount >= 8).then_some((from, to, amount))
+    }
+    pub(crate) fn pour(&mut self, i: usize, p: Point, cols: usize, amount: u8) {
+        let water = &mut self.soil[i].water[slot(p, cols)];
+        *water += amount * COUNT as u8;
+        debug_assert!(*water <= 100);
+    }
+    pub(crate) fn irrigate(&mut self, i: usize, p: Point, cols: usize) -> bool {
+        let Some((from, to, amount)) = self.irrigation(i, p, cols) else {
+            return false;
+        };
+        self.soil[i].water[from] -= amount;
+        self.soil[i].water[to] += amount;
+        true
+    }
+
     pub fn layers(&self, s: &EcologySave, i: usize) -> serde_json::Value {
         let soil = &self.soil[i];
         let depth: [u8; COUNT] = std::array::from_fn(|k| depth_node(s, i, k));

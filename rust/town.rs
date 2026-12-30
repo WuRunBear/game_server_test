@@ -5,6 +5,8 @@ mod barter;
 mod behavior;
 pub use barter::BarterPolicy;
 mod foxes;
+mod garden;
+pub use garden::FoodPolicy;
 mod life;
 mod mind;
 mod stock;
@@ -71,6 +73,8 @@ impl Yard {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stores {
+    #[serde(default)]
+    gardens: garden::Gardens,
     yards: Vec<Yard>,
     granary: u16,
     #[serde(default)]
@@ -168,7 +172,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=10, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=11, 10)
         ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
@@ -210,6 +214,15 @@ impl TownSave {
             }
         }
         t.barter.restore(self.version, tick, &t.residents)?;
+        t.stores.gardens.restore(self.version, tick, s)?;
+        if t.residents
+            .iter()
+            .map(|r| &r.body)
+            .chain(t.visitors.values())
+            .any(|b| !b.farm_valid(self.version, &t.stores.gardens))
+        {
+            return Err("invalid cultivation work".into());
+        }
         if t.stores.yards.len() != HOMES.len()
             || !t.balanced()
             || !t.valid_family(tick)
@@ -254,6 +267,14 @@ impl TownSave {
                         || r.order.is_some()
                 })
                 || !r.body.valid(tick, self.version)
+                || [
+                    Some(r.activity),
+                    r.order.map(|p| p.action),
+                    r.plan.map(|p| p.action),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|a| !t.stores.gardens.permits(a, self.version))
                 || !r.body.mind.valid(tick, count, Some(index))
                 || r.body.working.is_some_and(|w| {
                     r.activity != w.action
@@ -334,12 +355,13 @@ impl Town {
         let mut town = Self {
             barter: barter::Book::new(PEOPLE),
             stores: Stores {
+                gardens: garden::Gardens::new(FoodPolicy::default()),
                 market: trade::Market::default(),
                 yards,
                 granary: harvest(COMMON),
             },
             residents,
-            stock: Stock::new(&HOMES, seed),
+            stock: Stock::diverse(&HOMES, seed),
             wildlife: Wildlife::from_layers(s),
             visitors: BTreeMap::new(),
             fox_routes: None,
@@ -349,7 +371,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 10,
+            version: 11,
             ecology,
             settlement: self.clone(),
         }
@@ -397,9 +419,10 @@ impl Town {
                 Consumer::Domestic(k) => self.stock.consume(k, s, meal),
             }
         });
+        self.stores.gardens.step(&mut eco.state, tick);
         self.advance_people(tick, &mut eco.state, players);
         if phase == CYCLE {
-            eco.town_dawn(&mut self.wildlife);
+            self.stores.gardens.dawn(eco);
             self.stores.spoil(&mut eco.state);
             self.families(tick / CYCLE, eco.state.seed);
             self.barter.grow(self.residents.len());

@@ -1,0 +1,136 @@
+use super::*;
+use crate::ecology::weather_seed;
+
+fn setup() -> (EcologySave, Town) {
+    let mut eco = Ecology::open(weather_seed("town"), COLS, 0, None).unwrap();
+    eco.enable_life(true, 0).unwrap();
+    let mut s = eco.state;
+    let t = Town::new(&mut s);
+    (s, t)
+}
+fn access(tick: u64) -> Access {
+    Access {
+        home: None,
+        tick,
+        position: travel::center(COMMON),
+    }
+}
+fn plant(species: Variety, biomass: u8) -> Crop {
+    Crop {
+        id: 1,
+        species,
+        born: 0,
+        next: species.interval(),
+        biomass,
+        energy: 14,
+    }
+}
+
+#[test]
+fn harvesting_saves_real_seed_and_leaves_only_the_beans_rooted() {
+    for species in [Variety::Beans, Variety::Turnip] {
+        let (mut s, mut t) = setup();
+        let g = &mut t.stores.gardens;
+        let n = species.size();
+        g.patches.last_mut().unwrap().crops[0] = Some(plant(species, n));
+        g.counts.planted = 1;
+        let mut a = Human::new(4, 0);
+        let mut b = Human::new(8, 0);
+        let before = s.litter[COMMON];
+        for worker in [&mut a, &mut b] {
+            access(0).begin(&s, &t.stores, worker, Harvest).unwrap();
+        }
+        assert_eq!(access(59).progress(&mut s, &mut t.stores, &mut a), None);
+        assert_eq!(
+            access(60).progress(&mut s, &mut t.stores, &mut a),
+            Some(true)
+        );
+        assert_eq!(
+            access(60).progress(&mut s, &mut t.stores, &mut b),
+            Some(false)
+        );
+        assert_eq!(a.carrying, 4);
+        assert!(a.rations);
+        assert_eq!(b.carrying, 0);
+        let p = t.stores.gardens.patches.last().unwrap();
+        assert_eq!(p.seeds[species as usize], 1);
+        assert_eq!(p.count(), usize::from(species == Variety::Beans));
+        assert_eq!(
+            p.material() + u64::from(a.carrying) + u64::from(s.litter[COMMON] - before),
+            u64::from(n)
+        );
+    }
+}
+
+#[test]
+fn a_dry_bed_needs_water_and_material_to_grow() {
+    let (mut s, mut t) = setup();
+    s.cells[COMMON][1] = 0;
+    s.nutrients[COMMON] = 0;
+    s.fine = Some(crate::environment::Ground::new(&s, 0));
+    let g = &mut t.stores.gardens;
+    let p = g.patches.last_mut().unwrap();
+    p.crops[0] = Some(plant(Variety::Beans, 1));
+    p.seeds = [1, 1];
+    g.counts.planted = 1;
+    let mut b = Human::new(8, 0);
+    assert_eq!(access(0).check(&s, &t.stores, &b, Water), Err("no_water"));
+    let g = &mut t.stores.gardens;
+    assert!(!g.chores(&s, COMMON).contains(&SowBeans));
+    g.patches.last_mut().unwrap().cistern = 2;
+    assert!(g.chores(&s, COMMON).contains(&Water));
+    access(0).begin(&s, &t.stores, &mut b, Water).unwrap();
+    assert_eq!(
+        access(50).progress(&mut s, &mut t.stores, &mut b),
+        Some(true)
+    );
+    assert_eq!(s.cells[COMMON][1], 2);
+    assert_eq!(sample(&s, point(COMMON, 0)).water, 32);
+    assert_eq!(t.stores.gardens.stored_water(), 0);
+    assert_eq!(access(50).check(&s, &t.stores, &b, Water), Err("not_dry"));
+    let g = &mut t.stores.gardens;
+    let mut poor = g.clone();
+    let mut control = s.clone();
+    poor.step(&mut control, 400);
+    assert_eq!(poor.patches.last().unwrap().crops[0].unwrap().biomass, 1);
+    g.patches.last_mut().unwrap().compost = 2;
+    let before = g.material();
+    g.step(&mut s, 400);
+    let p = g.patches.last().unwrap();
+    assert!(p.crops[0].unwrap().biomass > 1);
+    assert_eq!(g.material(), before);
+    assert_eq!(s.cells[COMMON][1], 1);
+    s.fine.as_ref().unwrap().validate(&s).unwrap();
+}
+
+#[test]
+fn no_founding_gifts_and_no_regrowth_without_a_parent_or_a_seed() {
+    let mut eco = Ecology::open(weather_seed("town"), COLS, 0, None).unwrap();
+    eco.enable_life(true, 0).unwrap();
+    let mut g = Gardens::new(FoodPolicy::default());
+    assert_eq!(g.material(), 0);
+    assert_eq!(g.stored_water(), 0);
+    g.dawn(&mut eco);
+    assert!(g.bank.count() > 0);
+    assert!(g.bank.valid(&eco.state));
+    // Same rain, same soil and no living grasses. Only one history has seeds.
+    let s = &mut eco.state;
+    for i in 0..s.cells.len() {
+        while s.cells[i][2] > 0 {
+            assert!(s.harvest(i, 1) > 0);
+        }
+    }
+    let mut empty = crate::rooted::seeds::SeedBank::default();
+    eco.state.day += 19;
+    empty.dawn(&mut eco);
+    assert_eq!(empty.count(), 0);
+    assert!(eco.state.cells.iter().all(|c| c[2] == 0));
+    let available = g.bank.count();
+    g.bank.dawn(&mut eco);
+    assert!(g.bank.sprouted > 0);
+    assert_eq!(g.bank.sprouted + g.bank.count() + g.bank.decayed, available);
+    assert_eq!(
+        g.bank.sprouted,
+        eco.state.cells.iter().map(|c| u64::from(c[2])).sum::<u64>()
+    );
+}

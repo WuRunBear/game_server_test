@@ -33,7 +33,7 @@ fn only_nearby_listeners_learn_and_a_failed_tip_changes_trust() {
     t.encounters(180, &[]);
     let tip = &mut t.residents[1].body.mind;
     assert!(tip.bias(patch, 180) > 0);
-    assert_eq!(tip.scout(p, 180), Some(p.toward(patch, 120.)));
+    assert_eq!(tip.scout(p, 180, 25.), Some(p.toward(patch, 120.)));
     assert_eq!(tip.personal()["places"][0]["source"], "resident-1");
     assert_eq!(tip.personal()["places"][0]["tick"], 5);
     let trust = tip.trust(0);
@@ -221,7 +221,7 @@ fn saved_kinship_and_market_preserve_births_and_fail_closed_on_corruption() {
 
 #[test]
 fn old_bodies_start_without_invented_memories_or_replaying_work() {
-    let mut w = world();
+    let mut w = legacy_founders();
     let (id, _) = w.connect(None).unwrap();
     assert_eq!(w.act(&id, 1, "take", "h528", None), "started");
     w.disconnect(&id);
@@ -232,6 +232,7 @@ fn old_bodies_start_without_invented_memories_or_replaying_work() {
         .as_object_mut()
         .unwrap()
         .remove("barter");
+    strip_gardens(state);
     let town = &mut state["settlement"];
     town["stores"].as_object_mut().unwrap().remove("market");
     for y in town["stores"]["yards"].as_array_mut().unwrap() {

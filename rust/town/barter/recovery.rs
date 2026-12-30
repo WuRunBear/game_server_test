@@ -128,7 +128,8 @@ impl Deal {
                     && [seller, buyer].into_iter().all(|r| {
                         idle(r)
                             || r.body.working.is_some_and(|w| {
-                                w.action == Rest || w.action == Forage && r.body.trade.basket == 0
+                                w.action == Rest
+                                    || matches!(w.action, Forage | Clip) && r.body.trade.basket == 0
                             })
                     })
             }
@@ -137,10 +138,9 @@ impl Deal {
                     && seller.motion.goal.is_none()
                     && working(seller, Weave)
                     && (idle(buyer)
-                        || buyer
-                            .body
-                            .working
-                            .is_some_and(|w| w.action == Forage && w.ends_at <= self.until))
+                        || buyer.body.working.is_some_and(|w| {
+                            matches!(w.action, Forage | Clip) && w.ends_at <= self.until
+                        }))
             }
             Stage::Approaching => {
                 self.until <= tick + APPROACH

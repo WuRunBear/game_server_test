@@ -25,7 +25,7 @@ pub enum BarterPolicy {
 impl crate::World {
     /// Run a controlled comparison from founding, never change a running policy.
     pub fn town_barter_trial(name: &str, policy: BarterPolicy) -> Result<Self, String> {
-        let mut w = Self::open(name, "town", COLS, None)?;
+        let mut w = Self::town_food_trial(name, FoodPolicy::Original)?;
         let crate::world::Scene::Landscape(l) = &mut w.scene else {
             unreachable!()
         };
@@ -138,7 +138,7 @@ impl Book {
     pub(super) fn worked(&mut self, i: usize, a: Action, left: u8) {
         if a == Weave {
             self.counts.weaves += 1;
-        } else if a == Forage {
+        } else if matches!(a, Forage | Clip) {
             self.counts.forages += 1;
             if self.records[i].acquired {
                 self.counts.traded_uses += 1;

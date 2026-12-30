@@ -8,6 +8,7 @@ use std::{
 use world_runtime::{World, ecology::CYCLE};
 mod barter_report;
 mod exchange;
+mod food_report;
 mod fox_report;
 mod pasture;
 mod patrol;
@@ -66,6 +67,14 @@ fn stress(count: usize) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "food") {
+        if args.len() > 3 {
+            return Err("usage: simulate food [days] [world]".into());
+        }
+        let days = args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(60);
+        let name = args.get(2).map_or("town", String::as_str);
+        return food_report::run(name, days, io::BufWriter::new(io::stdout().lock()));
+    }
     if args == ["exchange"] {
         exchange::run();
         return Ok(());
@@ -106,6 +115,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "granary",
             "chickens",
             "sheep",
+            "ducks",
+            "goats",
+            "duckEggs",
+            "goatMilk",
             "eggs",
             "milk",
             "rabbits",
@@ -164,7 +177,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | census [days] [world]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | census [days] [world]"
                 .into(),
         );
     }

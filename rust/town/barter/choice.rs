@@ -90,7 +90,7 @@ impl Terms {
         }
         let cutting = self.gather
             || b.working
-                .is_some_and(|w| w.action == Forage && w.ends_at > tick);
+                .is_some_and(|w| matches!(w.action, Forage | Clip) && w.ends_at > tick);
         let load = if cutting {
             (b.carrying + u16::from(s.grass_near(site.position, REACH))).min(b.capacity)
         } else {
@@ -198,9 +198,9 @@ impl Town {
                 .last
                 .is_none_or(|v| tick >= v.tick + CYCLE / 4)
             && !behavior::danger_at(s, r.motion.position)
-            && r.body
-                .working
-                .is_none_or(|w| w.action == Rest || w.action == Forage && r.body.trade.basket == 0)
+            && r.body.working.is_none_or(|w| {
+                w.action == Rest || matches!(w.action, Forage | Clip) && r.body.trade.basket == 0
+            })
     }
 
     pub(in crate::town) fn try_barter(&mut self, s: &EcologySave, tick: u64, i: usize) -> bool {
@@ -237,7 +237,7 @@ impl Town {
                 let y = &self.residents[buyer].body;
                 if y.trade.basket > 0
                     || (y.carrying == 0
-                        && y.working.is_none_or(|w| w.action != Forage)
+                        && y.working.is_none_or(|w| !matches!(w.action, Forage | Clip))
                         && self
                             .site(buyer, tick)
                             .check(s, &self.stores, y, Forage)

@@ -109,7 +109,8 @@ impl Town {
                 == u64::from(FUND) + PEOPLE as u64 * u64::from(WALLET)
     }
     pub(super) fn material(&self) -> u64 {
-        u64::from(self.stores.market.stock())
+        self.stores.gardens.material()
+            + u64::from(self.stores.market.stock())
             + self
                 .stores
                 .yards
@@ -190,7 +191,7 @@ impl Human {
     }
     pub fn duration(&self, a: Action) -> Option<u64> {
         let base = a.duration()?;
-        Some(if a == Forage {
+        Some(if matches!(a, Forage | Clip) {
             base - u64::from((self.trade.practice / 4).min(5)) * 4
                 - u64::from(self.trade.basket > 0) * SAVING
         } else {

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+pub(crate) mod seeds;
 #[cfg(test)]
 mod tests;
 
@@ -304,11 +305,24 @@ impl EcologySave {
     }
 
     pub(crate) fn harvest_near(&mut self, p: Point, radius: f64, limit: u8) -> u8 {
+        self.cut_near(p, radius, limit, 0)
+    }
+
+    pub(crate) fn clip_near(&mut self, p: Point, radius: f64, limit: u8) -> u8 {
+        self.cut_near(p, radius, limit, 1)
+    }
+    pub(crate) fn clippable(&self, p: Point, radius: f64) -> u8 {
+        self.reachable_grass(p, radius)
+            .fold(0u8, |sum, (_, _, _, n)| {
+                sum.saturating_add(n.saturating_sub(1))
+            })
+    }
+    fn cut_near(&mut self, p: Point, radius: f64, limit: u8, stubble: u8) -> u8 {
         let mut sources: Vec<_> = self.reachable_grass(p, radius).collect();
         sources.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
         let mut taken = 0;
         for (_, i, id, n) in sources {
-            for _ in 0..n.min(limit - taken) {
+            for _ in 0..n.saturating_sub(stubble).min(limit - taken) {
                 if self.bite(i, id) {
                     taken += 1;
                 }
@@ -518,6 +532,10 @@ impl Rooted {
         burned
     }
 
+    pub(crate) fn cultivated_uptake(&mut self, water: u8) {
+        self.uptake += u64::from(water);
+    }
+
     pub(crate) fn finish_day(&mut self, t: &mut Terrain) {
         t.flows.uptake = std::mem::take(&mut self.uptake);
         t.flows.mineralized = std::mem::take(&mut self.mineralized);
@@ -527,7 +545,11 @@ impl Rooted {
         let a = &mut self.patches[i][k];
         a.next = tick + a.rest_interval(s, i, tick);
         debug_assert!(a.next > tick && a.next < tick + WHEEL);
-        t.rooted_due[(a.next % WHEEL) as usize].push((i, a.id));
+        // A seed can germinate before the first indexed plant step. In
+        // that case the lazy rebuild below will include its saved clock.
+        if !t.rooted_due.is_empty() {
+            t.rooted_due[(a.next % WHEEL) as usize].push((i, a.id));
+        }
     }
 
     pub(crate) fn step(&mut self, s: &mut EcologySave, t: &mut Terrain, tick: u64) {
