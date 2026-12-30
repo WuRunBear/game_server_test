@@ -24,6 +24,10 @@ async fn listeners() -> (Client, TcpListener, TcpListener) {
             key: KEY.into(),
             model: "test-model".into(),
             deadline: Duration::from_secs(5),
+            queue: Arc::new(Queue::new(Limits {
+                failures: 8,
+                ..Limits::default()
+            })),
         },
         server,
         model,
@@ -108,6 +112,130 @@ async fn assert_cancelled(mut socket: TcpStream) {
     assert!(!matches!(socket.read(&mut data).await,Ok(n) if n>0));
 }
 
+#[test]
+fn roster_allows_later_births_but_never_duplicate_or_cross_world_assignments() {
+    assert_eq!(
+        actors("resident-1, resident-72").unwrap(),
+        ["resident-1", "resident-72"]
+    );
+    assert_eq!(actors(RANGER).unwrap(), [RANGER]);
+    for text in [
+        "",
+        "resident-01",
+        "resident-0",
+        "resident-1,",
+        "player-1",
+        "ranger-1,resident-1",
+        "resident-2,resident-2",
+    ] {
+        assert!(actors(text).is_err());
+    }
+}
+
+#[tokio::test]
+async fn group_shares_slots_cancels_on_withdrawal_and_rechecks_plan_each_morning() {
+    let (mut a, server, model) = listeners().await;
+    a.queue = Arc::new(Queue::new(Limits {
+        concurrent: 1,
+        ..Default::default()
+    }));
+    a.actor = "resident-1".into();
+    let mut b = a.clone();
+    b.actor = "resident-2".into();
+    let choice = json!({"action":"rest","target":"h528"});
+    let walk = json!({"action":"walk","target":"h529"});
+    let request = |actor: &str, id: &str, day: u64| {
+        json!({"type":"decision","id":id,"remainingMs":5000,
+        "view":{"day":day,"actor":actor,"choices":[choice,walk]}})
+    };
+    timeout(Duration::from_secs(8), async {
+        let first = tokio::spawn(async move { a.run().await });
+        let mut one = authenticate(&server, "resident-1", true).await;
+        let second = tokio::spawn(async move { b.run().await });
+        let mut two = authenticate(&server, "resident-2", true).await;
+        send(&mut one, request("resident-1", "one", 1)).await;
+        let (inflight, seen) = http_request(&model).await;
+        assert_eq!(seen["actor"], "resident-1");
+        send(&mut two, request("resident-2", "today", 1)).await;
+        assert!(
+            timeout(Duration::from_millis(75), model.accept())
+                .await
+                .is_err()
+        );
+        send(&mut one, json!({"type":"cancel","id":"one"})).await;
+        assert_cancelled(inflight).await;
+        let (pending, seen) = http_request(&model).await;
+        assert_eq!(seen["actor"], "resident-2");
+        let plan = json!({"plan":[choice,walk,choice]});
+        respond(pending, &plan.to_string()).await;
+        assert_eq!(
+            receive(&mut two).await,
+            json!({"type":"decide","id":"today","answer":choice})
+        );
+        send(
+            &mut two,
+            json!({"type":"decision_result","id":"today","code":"accepted"}),
+        )
+        .await;
+        send(&mut two, request("resident-2", "tomorrow", 2)).await;
+        assert_eq!(
+            receive(&mut two).await,
+            json!({"type":"decide","id":"tomorrow","answer":walk})
+        );
+        send(
+            &mut two,
+            json!({"type":"decision_result","id":"tomorrow","code":"accepted"}),
+        )
+        .await;
+        let mut third = request("resident-2", "third", 3);
+        third["view"]["choices"] = json!([walk]);
+        send(&mut two, third).await;
+        let (pending, seen) = http_request(&model).await;
+        assert_eq!(seen["day"], 3);
+        respond(pending, &walk.to_string()).await;
+        assert_eq!(receive(&mut two).await["answer"], walk);
+        first.abort();
+        second.abort();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn expired_requests_do_not_contact_model_and_malformed_plans_are_dropped() {
+    let (mut client, _, model) = listeners().await;
+    client.actor = "resident-51".into();
+    let choice = json!({"action":"rest","target":"h528"});
+    let view = json!({"actor":client.actor,"day":4,"choices":[choice]});
+    assert!(
+        client
+            .answer("late".into(), view.clone(), Some(0), None)
+            .await
+            .is_none()
+    );
+    // Sending a late packet to a real model would leave a connection pending.
+    assert!(
+        timeout(Duration::from_millis(20), model.accept())
+            .await
+            .is_err()
+    );
+    for invalid in [
+        json!({"plan":[]}),
+        json!({"plan":[choice,choice,choice,choice]}),
+        json!({"plan":[choice,{"action":"eat","target":"h528"}]}),
+        json!({"plan":[choice],"other":true}),
+    ] {
+        let (proposal, ()) = tokio::join!(
+            client.answer("invalid".into(), view.clone(), Some(5000), None),
+            async {
+                let (socket, _) = http_request(&model).await;
+                respond(socket, &invalid.to_string()).await;
+            }
+        );
+        assert!(proposal.is_none());
+    }
+}
+
 #[tokio::test]
 async fn reconnect_and_cancel_model_on_withdrawal_disconnect_and_shutdown() {
     let (client, server, model) = listeners().await;
@@ -153,13 +281,21 @@ async fn town_model_only_submits_an_offered_choice_for_its_own_resident() {
     let view = json!({"day":1,"actor":ACTOR,"choices":[choice]});
     let mut other = view.clone();
     other["actor"] = json!("resident-1");
-    assert!(client.answer("foreign".into(), other).await.is_none());
+    assert!(
+        client
+            .answer("foreign".into(), other, None, None)
+            .await
+            .is_none()
+    );
     timeout(Duration::from_secs(5), async {
-        let (answer, ()) = tokio::join!(client.answer("invalid".into(), view.clone()), async {
-            let (socket, observation) = http_request(&model).await;
-            assert_eq!(observation, view);
-            respond(socket, r#"{"action":"feed","target":"h123"}"#).await;
-        });
+        let (answer, ()) = tokio::join!(
+            client.answer("invalid".into(), view.clone(), None, None),
+            async {
+                let (socket, observation) = http_request(&model).await;
+                assert_eq!(observation, view);
+                respond(socket, r#"{"action":"feed","target":"h123"}"#).await;
+            }
+        );
         assert!(answer.is_none());
         let task = tokio::spawn(async move { client.run().await });
         let mut ws = authenticate(&server, ACTOR, true).await;
@@ -181,7 +317,7 @@ async fn town_model_only_submits_an_offered_choice_for_its_own_resident() {
 async fn model_timeout_and_malformed_replies_are_not_submitted() {
     let (mut client, _, model) = listeners().await;
     client.deadline = Duration::from_millis(200);
-    let (result, ()) = tokio::join!(client.answer("one".into(), json!({})), async {
+    let (result, ()) = tokio::join!(client.answer("one".into(), json!({}), None, None), async {
         let (socket, _) = http_request(&model).await;
         assert_cancelled(socket).await
     });
@@ -189,10 +325,11 @@ async fn model_timeout_and_malformed_replies_are_not_submitted() {
     client.deadline = Duration::from_secs(2);
     let oversized = json!({"content":"x".repeat(4096)}).to_string();
     for invalid in ["not JSON", "[]", oversized.as_str()] {
-        let (result, ()) = tokio::join!(client.answer("two".into(), json!({})), async {
-            let (socket, _) = http_request(&model).await;
-            respond(socket, invalid).await
-        });
+        let (result, ()) =
+            tokio::join!(client.answer("two".into(), json!({}), None, None), async {
+                let (socket, _) = http_request(&model).await;
+                respond(socket, invalid).await
+            });
         assert!(result.is_none());
     }
 }

@@ -270,7 +270,7 @@ const projects = {
   build:['搭建','hut','build','shelter','用一份木柴搭建了雨棚'],
   rainwater:['饮水','water','drink','shelter','喝了雨棚收集的水'],
   catch:['赶海','crab','gather','crabs','捉到一只招潮蟹！点「煮汤」带回营火。'],
-  cook:['煮汤','pot','cook','camp','开始煮蟹汤，8 秒后可分享两份。'],
+  cook:['煮汤','pot','cook','camp','开始煮蟹汤，煮好后可分享两份。'],
   serve:['分汤','pot','serve','camp','喝下一碗热汤，恢复饱食、水分和保暖。'],
   wait:['看锅',null,null,'camp'],
   visit:['查看',null,null,'garden'], cover:['避雨',null,null,'shelter'], rest:['取暖',null,null,'camp'],
@@ -294,7 +294,7 @@ const errors = {
   ground_full:'地上放不下更多物品了。',not_found:'物品已经不在原地了。',
   chest_full:'这只木箱已经装满了。',not_empty:'先取走箱内物品才能拆除。',
   high_tide:'水淹过了蟹滩，等退潮露滩再来。',no_crab:'需要一只蟹，退潮后去西岸赶海吧。',
-  fire_out:'先点燃营火再煮汤。',low_fire:'火力不足 8 秒，先添一份木柴。',
+  fire_out:'先点燃营火再煮汤。',low_fire:'火力不足，先添一份木柴。',
   pot_busy:'汤锅还在用，喝完这锅才能继续煮。',not_ready:'锅里还没有可以喝的蟹汤。',
   invalid_action:'当前世界不支持这项操作',invalid_target:'这里没有可用目标',move_rejected:'移动未成功',
   join_rejected:'这个角色已在线或原存档不可用。请检查世界名，或选择其他角色或临时访客。',
@@ -313,8 +313,9 @@ function notify(message, bad=false, delay=2600) {
   text('notice',message); $('notice').classList.toggle('bad',bad);
   clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>text('notice',''),delay);
 }
+let tickMs=50;
 function format(ticks) {
-  const n=Math.ceil(Math.max(0,ticks)/20);
+  const n=Math.ceil(Math.max(0,ticks)*tickMs/1000);
   return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
 function sites() { return [...game.nodes, game.camp, game.garden, game.shelter, game.crabs]; }
@@ -347,12 +348,16 @@ function logout(reason) {
 function readSlot(key) {
   try {return localStorage.getItem(key) || memory.get(key);} catch {return memory.get(key);}
 }
-// 每条记录完整替换，避免走远后仍保留木箱内容等局部信息。
+// upsert 整条替换以清除走远后不可见的木箱内容。patch 只更新已有行。
 function updateRows(rows,patch) {
   if (!patch) return rows;
   const byId=new Map((rows??[]).map(row=>[row.id,row]));
   for (const id of patch.remove??[]) byId.delete(id);
   for (const row of patch.upsert??[]) byId.set(row.id,row);
+  for (const row of patch.patch??[]) {
+    if (!byId.has(row.id)) return null;
+    byId.set(row.id,{...byId.get(row.id),...row});
+  }
   return [...byId.values()];
 }
 function applyDelta(base,msg) {
@@ -382,7 +387,7 @@ $('login').onsubmit = event => {
   for (const id of ['port','world','slot']) $(id).disabled=true;
   text('connect','取消'); text('status','连接中'); text('welcome','正在前往小岛…');
   setTimeout(()=>{if (socket===ws&&!me) logout('连接超时，请确认本机荒岛服务已启动。');},6500);
-  const join={type:'join',worldId:world,gameId:'island',token:saved,sync:'delta'};
+  const join={type:'join',worldId:world,gameId:'island',token:saved,sync:'fields'};
   ws.onopen=()=>{if (socket===ws) ws.send(JSON.stringify(join));};
   ws.onclose=()=>{if (socket===ws) logout(me?'连接中断，请重新登岛。':'未能连接。请先启动本机荒岛服务，并核对端口。');};
   ws.onmessage=event=>{
@@ -392,7 +397,8 @@ $('login').onsubmit = event => {
       if (scene.inert&&msg.type!=='state'&&msg.type!=='welcome') return;
       if (msg.type==='error') {
         if (!playerId&&join.sync&&msg.code==='invalid_message') {
-          delete join.sync;
+          if (join.sync==='fields') join.sync='delta';
+          else delete join.sync;
           return ws.send(JSON.stringify(join));
         }
         const reason=errors[msg.code]||'本次请求未成功，请重试。';
@@ -416,8 +422,10 @@ $('login').onsubmit = event => {
       }
       const delta=msg.type==='delta';
       if (!delta&&msg.type!=='welcome'&&msg.type!=='state') return;
-      if (delta&&(!snapshot||msg.from!==snapshot.tick)) return waitForState();
+      if (delta&&(!snapshot||msg.from!==snapshot.tick||msg.tick!==msg.from+1)) return waitForState();
       const next=delta?applyDelta(snapshot,msg):msg.snapshot;
+      if (delta&&(!next.players||!next.entities)) return waitForState();
+      if (!delta) tickMs=msg.tickMs??50;
       if (next.game?.id!=='island') return logout('当前端口运行的不是荒岛世界，请切换服务或端口。');
       if (next.worldId!==world) return logout('世界名不一致，请将世界改为「'+next.worldId+'」再登岛。');
       if (scene.inert) {
@@ -491,7 +499,7 @@ function towardGoal() {
   const {x,y}=target;
   if (!game.navigation) return walk((x-me.x)/5,(y-me.y)/5);
   if (target.sentAt===snapshot.tick) return;
-  // 绕行可能暂时远离终点，只有服务端坐标连续一秒没动才停下。
+  // 绕行可能暂时远离终点，只有服务端坐标连续 20 步没动才停下。
   if (!target.position||distance(target.position)>.001) {
     target.position={x:me.x,y:me.y,tick:snapshot.tick};
   } else if (snapshot.tick-target.position.tick>=20) {
@@ -770,7 +778,7 @@ function updateHUD() {
   text('potInfo',ready?pot.remaining+'份 · 剩'+format(pot.expiresAt-tick):
     cooking?'开锅 '+format(pot.readyAt-tick):p.crab?'已带 1 只蟹':'需 1 只蟹');
   text('potVerb',taskAt('pot')[0]);
-  $('potTask').title=ready?'直接喝一份汤，倒计时结束后变质':cooking?'正在煮汤，前往营火旁等候':'需一只蟹和至少 8 秒火力，可煮两份汤';
+  $('potTask').title=ready?'直接喝一份汤，倒计时结束后变质':cooking?'正在煮汤，前往营火旁等候':'需一只蟹和至少 '+format(160)+' 火力，可煮两份汤';
   text('coords',Math.round(me.x)+' , '+Math.round(me.y));
   text('day',(game.phase==='day'?'入夜 ':'天亮 ')+format(game.nextPhaseAt-tick));
   text('dawns','守夜 '+camp.dawns+' 次');
@@ -1232,7 +1240,7 @@ function label(node) {
   else if (node.id==='garden') stock=({empty:'播种',seed:'待发芽',growing:'生长中',ripe:'收果'})[node.stage];
   else if(node.id==='shelter') stock=complete()?'避雨':node.built+'/'+node.required;
   else if(node.id==='camp') stock=node.litUntil?'燃烧中':'待点燃';
-  else stock=node.remaining?node.remaining+'/'+node.capacity:Math.ceil((node.readyAt-snapshot.tick)/20)+'秒';
+  else stock=node.remaining?node.remaining+'/'+node.capacity:format(node.readyAt-snapshot.tick);
   if(small&&!outer&&!beachNode&&node.remaining) stock=node.remaining;
   if(small&&node.id==='camp') stock=node.litUntil?'添柴':'生火';
   const title=beachNode?'蟹滩 '+stock:small&&outer?names[node.id]:names[node.id]+' '+stock;

@@ -201,7 +201,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #timeOfDay{color:#386458;font:600 13px ui-monospace,monospace}
 .entity{display:inline-block;width:1em;height:1em;font-size:32px}
 .entity canvas{display:block;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
-#actors .entity{width:clamp(14px,calc(var(--tile)*.24),29px);height:auto;transform:translate(-50%,-60%);filter:drop-shadow(0 1px 1px #18251566)}
+#actors .entity{width:clamp(14px,calc(var(--tile)*.24),29px);height:auto;transform:translate(-50%,-60%)}
 #actors :is(.chicken,.rabbit){width:clamp(12px,calc(var(--tile)*.20),25px)}
 #actors .vole{width:clamp(10px,calc(var(--tile)*.16),21px)}
 #actors .entity:before{inset:auto 7% 0;height:29%;background:#192c2c66;border-radius:50%;z-index:-1}
@@ -338,7 +338,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #probe.danger{font-weight:bold;color:#a23e1d}
 #breath{position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;background:#0b3f57ed;border-radius:8px;border:1px solid #9adae8;color:white;padding:7px 12px;max-width:96%;width:max-content;font-size:13px;font-weight:bold}
 #breath.urgent{background:#872907ed;border-color:#ffd286}
-#actors .entity.wet{filter:drop-shadow(0 2px 1px #64e9ff)}
+#actors .entity.wet:before{box-shadow:0 2px 1px #64e9ff}
 #actors .entity.submerged{outline:2px solid #fc9955;border-radius:50%}
 #map .drowned{opacity:.52;filter:grayscale(1)}
 #rhythm{flex-wrap:wrap}
@@ -387,7 +387,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 <main>
   <div class="stats" aria-label="全镇概况">
     <div><span id="season">季节</span><b id="day">—</b></div>
-    <div>居民<b id="residents">—</b></div>
+    <div id="populationBox">居民<b id="residents">—</b></div>
     <div>饥饿<b id="hungry">—</b></div>
     <div>公粮<b id="granary">—</b></div>
     <div>鸡 / 羊<b id="stock">—</b></div>
@@ -461,7 +461,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <span><i class="entity resident"></i>居民</span><span><i class="entity chicken"></i>鸡</span>
         <span><i class="entity sheep"></i>羊</span><span><i class="entity fox"></i>狐狸</span>
         <span><i class="entity rabbit"></i>野兔</span><span><i class="entity vole"></i>田鼠</span>
-        <span>草量 <i class="band"></i>多</span><span>白圈表示移动</span><span>水深超过 20 会耗氧，满氧可支撑 5 秒</span>
+        <span>草量 <i class="band"></i>多</span><span>白圈表示移动</span><span>水深超过 20 会耗氧，满氧可支撑 100 步</span>
         <span id="rootKey" class="root-key" hidden>
           <span><i class="sprig grass"></i>草</span><span><i class="sprig tree"></i>树</span><span><i class="sprig fungus"></i>真菌</span>
         </span>
@@ -478,6 +478,7 @@ dialog span{font-size:13px;color:#c5d7c9}
       <section id="subject" hidden>
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
         <small id="subjectInfo"></small><small id="habitat"></small>
+        <small id="lifeStory"></small>
         <div id="forecast"></div>
         <div id="recentOne"></div>
         <button id="followShoot" hidden></button>
@@ -514,6 +515,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         </div>
         <button id="newVisitor" hidden>以新访客身份进入</button>
         <p id="notice" aria-live="polite">靠近草丛可采集，靠近粮仓可存取粮食。</p>
+        <small id="purse"></small>
         <p id="availability">广场公仓可以存取粮食，民居饲槽可添加鲜草。</p>
       </section>
       <section>
@@ -539,7 +541,7 @@ const $ = id => document.getElementById(id);
 const text = (id, value) => {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 };
-const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉'};
+const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮'};
 const workNames = {...actions,graze:'啃草',trough:'吃饲料',pounce:'扑击'};
 const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', sleeping:'休息', roaming:'寻找草场',
   resting:'休息', fleeing:'逃离危险',
@@ -548,7 +550,9 @@ const wildlife = {rabbit:'野兔', vole:'田鼠', fox:'狐狸'};
 const animalNames = {...wildlife, chicken:'鸡', sheep:'羊'};
 const plants = {grass:'草丛',tree:'树',fungus:'真菌'};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
+const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
+  dead:'角色已死亡。', healthy:'无需护理。', price_changed:'价格已变，交易取消。', no_market:'请前往广场市场。', poor:'钱不够。', no_material:'缺少鲜草。', market_full:'摊位已满。', unfunded:'钱箱余额不足。', equipped:'已有可用物品。', too_young:'尚不能劳作。',
   moved:'移动中断了行动。', cancelled:'已主动中断。', not_working:'当前没有进行中的行动。',
   observation_unavailable:'此场景不支持观察者模式。', read_only:'观察者只能移动镜头。',invalid_position:'镜头在世界范围之外。',
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
@@ -564,7 +568,34 @@ let observer=null, drag=null, suppressClick=false;
 const map = $('map'), scene = $('scene');
 // Render one server step behind live time, with a small allowance for packet
 // jitter. Never extrapolate positions or feed visual coordinates back to rules.
-const tickMs = 50, paths = new Map(), poses = new Map();
+let tickMs = 50;
+let paintId=0, dirty=false, baseTick=null;
+function inView(p,margin=0) {
+  return Math.abs(p.x-viewpoint.x)<halfWidth+margin && Math.abs(p.y-viewpoint.y)<halfHeight+margin;
+}
+// Read every sample for the journal, including single-tick bites. Under load
+// the screen only needs the newest map. Never queue a backlog of DOM writes.
+function* visibleLives(){
+  for(const row of snapshot.entities){
+    if(row.kind==='habitat' && inView(row,100))yield* plot(row).rows;
+    if(row.kind==='resident' || row.kind==='livestock' || wildlife[row.kind])yield row;
+  }
+}
+function schedulePaint(previousTick,redraw){
+  if(redraw)observe(visibleLives());
+  else observation.tick=snapshot.tick;
+  dirty ||= redraw;
+  if(paintId)return;
+  baseTick=previousTick;
+  paintId=requestAnimationFrame(()=>{
+    paintId=0;
+    if(!snapshot || !viewpoint)return;
+    beginSample(baseTick);
+    render(dirty);
+    dirty=false;
+  });
+}
+const paths = new Map(), poses = new Map();
 let camera, frame = 0, startTime = 0, endTime = 0;
 function resetMotion() {
   cancelAnimationFrame(frame);
@@ -673,13 +704,16 @@ for (const button of $('zoom').children) {
 resizeMap();
 new ResizeObserver(resizeMap).observe(map);
 
-// Keep the last full view as the baseline. Moving past the edge of an area
-// removes entities, and every upsert replaces an entire record.
+// An upsert can revoke a formerly visible field. Only patch existing rows.
 function updated(rows, change) {
   if (!change) return rows;
   const byId = new Map(rows.map(row => [row.id,row]));
   for (const id of change.remove || []) byId.delete(id);
   for (const row of change.upsert || []) byId.set(row.id,row);
+  for (const row of change.patch || []) {
+    if (!byId.has(row.id)) return null;
+    byId.set(row.id,{...byId.get(row.id),...row});
+  }
   return [...byId.values()];
 }
 function notice(message, error=false) {
@@ -699,6 +733,8 @@ function stop() {
   text('movement', observer?'拖拽平移 · 点选跟随':'点击前往 · 方向键移动');
 }
 function clearMap() {
+  cancelAnimationFrame(paintId);
+  paintId=0;dirty=false;
   stop();
   cursor=null;
   $('actions').hidden=false;
@@ -777,8 +813,9 @@ function enterTown(mode) {
   text('connection','正在连接');
   text('connect','取消');
   $('startTown').disabled = $('startObserver').disabled = $('port').disabled = $('world').disabled = true;
+  const join={type:watching?'observe':'join', gameId:'town', worldId, token, sync:'fields'};
   ws.onopen = () => {
-    if (ws === socket) ws.send(JSON.stringify({type:watching?'observe':'join', gameId:'town', worldId, token, sync:'delta'}));
+    if (ws === socket) ws.send(JSON.stringify(join));
   };
   ws.onclose = () => {
     if (ws === socket) leave('连接已断开。请检查服务端，再点「'+(watching?'观察者模式':'进入小镇')+'」重连。');
@@ -788,6 +825,11 @@ function enterTown(mode) {
     let m;
     try { m = JSON.parse(event.data); } catch { return leave('服务端消息格式异常。'); }
     if (m.type === 'error') {
+      if (!actor && !observer && join.sync && m.code==='invalid_message') {
+        if (join.sync==='fields') join.sync='delta';
+        else delete join.sync;
+        return ws.send(JSON.stringify(join));
+      }
       if(watching && m.code==='invalid_message')return leave('当前服务端不支持观察者模式，请重启新版小镇服务。');
       const reason = errors[m.code] || '服务端拒绝了请求。';
       if (!actor) return leave(reason);
@@ -800,26 +842,33 @@ function enterTown(mode) {
       else if(m.code==='ok')notice(pending.name==='cancel'?'行动已中断。':'已收到行动请求。');
       else notice(errors[m.code] || '行动失败 · '+m.code,true);
       pending = null;
+      if(personal)renderActions();
       return;
     }
     const previousTick = snapshot?.tick;
     const previousAction = personal?.lastAction;
+    const previousWork = personal?.working?.startedAt;
     if (m.type === 'delta') {
-      if (!snapshot || snapshot.tick !== m.from) {
+      const valid = snapshot && snapshot.tick===m.from && m.tick===m.from+1;
+      const players = valid && updated(snapshot.players,m.players);
+      const entities = valid && updated(snapshot.entities,m.entities);
+      if (!players || !entities) {
         snapshot = viewpoint = personal = null;
         clearMap();
         text('period','同步中');
         return notice('正在重新同步地图…');
       }
       snapshot.tick = m.tick;
-      snapshot.players = updated(snapshot.players,m.players);
-      snapshot.entities = updated(snapshot.entities,m.entities);
+      snapshot.players = players;
+      snapshot.entities = entities;
+      snapshot.onlineCount = m.onlineCount ?? snapshot.onlineCount;
       Object.assign(snapshot.game.state,m.game);
       if (m.self) personal = m.self;
     } else {
       if (!['state','welcome','observing'].includes(m.type)) return;
       if (m.snapshot?.game?.id !== 'town' || (watching?!m.camera:!m.self))return leave('请连接 town 小镇服务端。');
       if ((actor || observer) && !snapshot) notice('地图已同步。');
+      tickMs = m.tickMs ?? 50;
       snapshot=m.snapshot;
       personal=watching?null:m.self;
       $('me').hidden=watching;
@@ -856,8 +905,9 @@ function enterTown(mode) {
     const shifted=watching && (last?.x!==viewpoint.x || last?.y!==viewpoint.y);
     // Don't pan through an area that the server has never sent.
     if(shifted && camera && Math.hypot(viewpoint.x-camera.x,viewpoint.y-camera.y)>95)resetMotion();
-    beginSample(previousTick);
-    render(m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self));
+    if(personal && previousWork!==personal.working?.startedAt)renderActions();
+    schedulePaint(previousTick,m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self));
+    if (!watching) drive();
   };
 }
 
@@ -1059,7 +1109,7 @@ function showExposure() {
   $('newVisitor').hidden=e.alive;
   if(!e.alive) {
     if(target || keys.size)stop();
-    text('breath','已溺亡 · 可继续观察世界');
+    text('breath',deathLabel(personal)+' · 可继续观察世界');
   } else if(!warning.hidden) {
     text('breath', (deep?'深水！请立即上岸':personal.depth?'正在涉水':'正在晾干')
       +'　湿身 '+e.wet+'%　呼吸 '+e.air+'%');
@@ -1309,17 +1359,17 @@ const clocks=['resident','animal','plant'].map((group,i)=>{
 const groupOf=e=>plants[e.kind]?'plant':e.kind==='resident'?'resident':'animal';
 const typeOf=e=>e.species || e.kind;
 const shortId=id=>'#'+id.split('-').pop();
-const daySeconds=t=>(Math.floor(t%1200/2)/10).toFixed(1);
-const until=t=>(Math.max(0,Math.ceil((t-snapshot.tick)/2))/10).toFixed(1)+' 秒';
+const daySeconds=t=>(Math.floor(t%1200*tickMs/100)/10).toFixed(1);
+const until=t=>(Math.max(0,Math.ceil((t-snapshot.tick)*tickMs/100))/10).toFixed(1)+' 秒';
 const signed=n=>n>0?'+'+n:String(n);
 const oneFilter=$('filters').querySelector('[data-kind=one]');
-function compare(before,e) {
+function compare(before,e,current) {
   const kind=groupOf(e), energy=e.energy-before.energy;
   const report=(verb,note,tag,shoot=null)=>({
     id:e.id,name:actorName(e),kind,icon:typeOf(e),tick:snapshot.tick,
     cell:e.cellId,x:e.x,y:e.y,verb,note,tag,shoot
   });
-  if(before.exposure?.alive && e.exposure?.alive===false)return report('溺亡','呼吸耗尽','溺亡');
+  if(before.exposure?.alive && e.exposure?.alive===false)return report(deathLabel(e),'生命结束',deathLabel(e));
   // A new job may already be active on the tick that the previous one ends.
   // Only the receipt for that tick can say what succeeded or failed.
   if(kind==='resident' && e.lastAction?.tick===snapshot.tick){
@@ -1359,7 +1409,7 @@ function compare(before,e) {
   if(e.bite){
     const shoot=e.bite.shootId;
     const gain=e.ration?'胃中 '+e.eaten+'/'+e.ration+' 口':'能量 '+before.energy+' → '+e.energy;
-    const grass=subjects.get(shoot);
+    const grass=current.get(shoot);
     return report((e.bite.shared?'分食草丛 ':'吃到草丛 ')+shortId(shoot),
       gain+(grass?' · 草剩 '+grass.biomass+' 点':''),'吃草',shoot);
   }
@@ -1454,13 +1504,13 @@ function resetJournal() {
   for(const c of clocks)c.id=null;
   freeze(false);
 }
-function observe(inView) {
+function observe(lives) {
   const o=observation,t=snapshot.tick;
   if(o.tick===t)return;
   const next=new Map(),events=[];
   bitten.clear();
-  for(const e of subjects.values()){
-    if(e.kind==='me' || !inView(e))continue;
+  for(const e of lives){
+    if(!inView(e))continue;
     next.set(e.id,e);
     if(e.bite)bitten.add(e.bite.shootId);
   }
@@ -1468,7 +1518,7 @@ function observe(inView) {
     for(const [id,e] of next){
       const prev=o.previous.get(id);
       if(!prev || prev===e)continue;
-      const row=compare(prev,e);
+      const row=compare(prev,e,next);
       if(row)events.push(row);
     }
   }
@@ -1496,7 +1546,7 @@ function showProgress(node,work) {
   node.style.setProperty('--progress',Math.min(100,Math.max(0,fraction*100))+'%');
 }
 function clockValue(e) {
-  if(e.exposure?.alive===false)return '已溺亡';
+  if(e.exposure?.alive===false)return deathLabel(e);
   if(e.working)return '剩 '+until(e.working.endsAt);
   if(e.kind==='me')return personal.readyAt>snapshot.tick?'恢复中':'可以行动';
   if(e.moving){
@@ -1537,7 +1587,7 @@ function updateClocks() {
     text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
     const status=follow.working?activity(follow):plants[follow.kind]?'预计下次代谢':'';
     const gut=follow.digestAt>snapshot.tick?'消化一口还需 '+until(follow.digestAt):'';
-    text('forecast',follow.exposure?.alive===false?'已溺亡，后续行动停止':
+    text('forecast',follow.exposure?.alive===false?deathLabel(follow)+'，后续行动停止':
       [status,clockValue(follow),gut].filter(Boolean).join(' · '));
     showProgress($('forecast'),follow.working);
   }
@@ -1584,6 +1634,19 @@ function buildReadings(id,labels,colors) {
 }
 buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
 buildReadings('wants',drives,[]);
+function lifeStory(e) {
+  const m=e.experience, k=e.kin, t=e.traits, v=e.vital;
+  if(t)return '第 '+t.generation+' 代 · 步速 '+t.pace+'% · 记住 '+t.memories+' 处 · 保留 '+t.retention+' 天';
+  if(!v)return '';
+  const number=id=>'#'+id.split('-').pop();
+  return ['日龄 '+v.age,'健康 '+v.health+'/100',v.sick && '病情 '+v.sick+'/12',
+    k?.parents && '双亲 '+k.parents.map(number).join('、'),k?.partner && '伴侣 '+number(k.partner),
+    k?.due && '预产日 '+k.due,'采集经验 '+(e.skill??e.craft?.practice??0),
+    (e.basket||e.craft?.basket) && '篮子剩 '+(e.basket||e.craft.basket)+' 次',
+    m && '心境 '+signed(m.mood),m && '记住 '+m.places+' 处（听说 '+m.reports+' 处）',
+    m && '熟人 '+m.contacts,e.memory && '记住 '+e.memory.places.length+' 处',
+    e.craft && '钱币 '+e.craft.coins].filter(Boolean).join(' · ');
+}
 function subjectInfo(e) {
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
@@ -1641,11 +1704,12 @@ function inspectLife() {
   if (e) {
     text('habitat',surroundings(e));
     const a = e.affect, values=plants[e.kind]?stocks(e):null;
-    const key = JSON.stringify([actorName(e),subjectInfo(e),a,values]);
+    const key = JSON.stringify([actorName(e),subjectInfo(e),lifeStory(e),a,values]);
     if (key !== detailKey) {
       detailKey = key;
       text('subjectName',actorName(e));
       text('subjectInfo',subjectInfo(e));
+      text('lifeStory',lifeStory(e));
       $('affect').hidden=!a;
       $('botany').hidden=!values;
       if (values) showStocks(values);
@@ -1746,7 +1810,7 @@ function actorName(e) {
 }
 function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
-  if (e.exposure?.alive===false)return '已溺亡';
+  if (e.exposure?.alive===false)return deathLabel(e);
   if (e.working)return '正在'+workNames[e.working.action];
   if (e.kind==='resident' && actions[e.activity])return '闲暇';
   if (e.kind==='me') return '由你控制';
@@ -1838,9 +1902,9 @@ function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
   text('terrain',land ? ['周边合计','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
     people.length && '居民 '+people.length,livestockLabel(stock),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
-  text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed : '广场粮仓 '+site.food);
+  text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed+(site.bed?' · 床铺剩 '+site.bed+' 次':' · 无床铺') : '广场粮仓 '+site.food+(site.market?' · 市场鲜草 '+site.market.raw+' · 口粮 '+site.market.meals+' · 成交 '+site.market.sales+' 次':''));
   inspectPlot(land);
-  // Moving actors publish new coordinates at 20 Hz. Only refresh the
+  // Moving actors publish new coordinates each step. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
   const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','age','energy','nutrients','eaten','ration','brood','produced']);
   if (memberKey === key) return;
@@ -1872,6 +1936,10 @@ function renderActions() {
   text('stamina',personal.stamina+' / 10');
   text('hunger',personal.hunger+' / 12');
   text('carrying',personal.carrying+' / '+personal.capacity);
+  const market=personal.market;
+  text('purse',personal.craft?['健康 '+personal.vital.health,'钱币 '+personal.craft.coins,
+    market && '鲜草收购 '+market.bid+' 币',market && '口粮 '+market.ask+' 币（剩 '+market.meals+'）',
+    market?.raw && '加工每份赚 1 币',personal.craft.basket && '篮子耐久 '+personal.craft.basket].filter(Boolean).join(' · '):'');
   const work=personal.working;
   $('actions').hidden=!!work;
   $('myWork').hidden=!work;
@@ -1887,18 +1955,19 @@ function renderActions() {
     '伸手可及的草 '+personal.grassNear+' 点，采集需要 4 点。'+tip);
   for (const b of $('actions').children) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
-    if (b.value === 'sleep') b.hidden = !personal.actions.includes('sleep');
+    if (['sleep','furnish','weave','treat','buy','sell','steal','process'].includes(b.value)) b.hidden = !personal.actions.includes(b.value);
   }
 }
 function render(redraw = true) {
   const state = snapshot.game.state;
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
+  $('populationBox').title='累计出生 '+(state.births||0)+' · 死亡 '+(state.deaths||0)+' · 当前患病 '+(state.ill||0);
   text('day','第 '+state.day+' 天');
   const phase = snapshot.tick%1200;
   $('elapsed').style.width = phase/12+'%';
   const period = phase < 200 || phase >= 1100 ? '夜间' : phase < 400 ? '清晨' : phase < 900 ? '白天' : '傍晚';
   text('period',period);
-  text('timeOfDay',daySeconds(snapshot.tick)+' / 60 秒');
+  text('timeOfDay',daySeconds(snapshot.tick)+' / '+Number((1200*tickMs/1000).toFixed(2))+' 秒');
   text('stock',state.chickens+' / '+state.sheep);
   if(personal)renderActions();
   if (!redraw) {
@@ -1914,8 +1983,7 @@ function render(redraw = true) {
   if(personal?.affect) subjects.set('me',{...personal,x:viewpoint.x,y:viewpoint.y,id:'me',kind:'me'});
   // Keep a margin through the camera's short interpolation window. The map
   // clips it and the chooser still lists only tiles in the current viewport.
-  const inView = (p,margin=0) => Math.abs(p.x-viewpoint.x) < halfWidth+margin &&
-    Math.abs(p.y-viewpoint.y) < halfHeight+margin;
+
   const counts = new Map(), kept = new Set(), ground = [], sites = [];
   const showRoots=$('showRoots').checked;
   for (const land of snapshot.entities) {
@@ -1958,7 +2026,6 @@ function render(redraw = true) {
   }
   prune(markers,kept);
   inspectLife();
-  observe(inView);
   updateClocks();
   text('motion','移动中 '+moving);
   const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);
@@ -2013,14 +2080,15 @@ $('cancelWork').onclick=cancelWork;
 for (const [name,label] of Object.entries(actions)) {
   const b = make('button',label);
   b.value = name;
-  b.hidden = name === 'sleep';
+  b.hidden = !['take','store','eat','forage','feed','rest'].includes(name);
+  b.title=({steal:'有目击者会被罚款并失去信任',weave:'消耗 2 点鲜草，接下来 8 次采集加快',treat:'消耗 1 点鲜草缓解病情',sell:'出售 1 点鲜草',buy:'购买 1 份口粮',process:'将摊位的鲜草加工为口粮并领薪'})[name]||label;
   b.disabled = true;
   b.onclick = () => {
     if (!personal || pending || !personal.actions.includes(name)) return;
     stop();
     pending = {type:'act',seq:++seq,name,target:personal.actionTargets?.[name]??personal.cellId};
     send(pending);
-    render();
+    renderActions();
   };
   $('actions').append(b);
 }
@@ -2092,6 +2160,7 @@ map.onclick = event => {
   $('goal').hidden = $('stop').hidden = false;
   place($('goal'),target.x,target.y);
   text('movement','移动中 · Esc 停止');
+  drive();
 };
 document.addEventListener('keydown', event => {
   if (replay.open || !viewpoint || personal?.exposure?.alive===false || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -2107,6 +2176,7 @@ document.addEventListener('keydown', event => {
   if (target) stop();
   if(observer && !keys.has(key))panStep([key]);
   keys.add(key);
+  if(!observer && !event.repeat)drive();
 });
 function direction(event) {
   const aliases={KeyA:'ArrowLeft',KeyD:'ArrowRight',KeyW:'ArrowUp',KeyS:'ArrowDown'};
@@ -2125,19 +2195,20 @@ window.addEventListener('blur',()=>{
   drag=null;
   map.classList.remove('dragging');
 });
-setInterval(()=>{
-  if (!viewpoint || socket.bufferedAmount > 2048) return;
-  if(observer){
-    if(keys.size)panStep([...keys]);
-    const {goal,sent}=observer;
-    if(goal.x!==sent.x || goal.y!==sent.y){
-      send({type:'look',x:goal.x,y:goal.y});
-      observer.sent=goal;
-    }
-    return;
-  }
+function drive(){
+  if (!viewpoint || observer || socket.bufferedAmount > 2048) return;
   if (target) send({type:'toward',seq:++seq,...target});
   else if (keys.size) send({type:'move',seq:++seq,x:keys.has('ArrowRight')-keys.has('ArrowLeft'),y:keys.has('ArrowDown')-keys.has('ArrowUp')});
+}
+// Panning is local input and remains responsive on a slow world clock.
+setInterval(()=>{
+  if (!observer || !viewpoint || socket.bufferedAmount > 2048) return;
+  if(keys.size)panStep([...keys]);
+  const {goal,sent}=observer;
+  if(goal.x!==sent.x || goal.y!==sent.y){
+    send({type:'look',x:goal.x,y:goal.y});
+    observer.sent=goal;
+  }
 },50);
 </script>
 </body>

@@ -3,6 +3,13 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use world_runtime::{World, ecology::MAX_SAFE, identifier};
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SyncMode {
+    Delta,
+    Fields,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Input {
@@ -12,14 +19,14 @@ enum Input {
         world: Option<String>,
         #[serde(rename = "gameId")]
         game: Option<String>,
-        sync: Option<String>,
+        sync: Option<SyncMode>,
     },
     Observe {
         #[serde(rename = "worldId")]
         world: Option<String>,
         #[serde(rename = "gameId")]
         game: Option<String>,
-        sync: Option<String>,
+        sync: Option<SyncMode>,
     },
     Look {
         x: f64,
@@ -45,17 +52,16 @@ enum Input {
 
 fn parse(text: &str) -> Option<Input> {
     let value: Value = serde_json::from_str(text).ok()?;
-    if value.as_object()?.values().any(|v| v.is_null()) {
+    if value.as_object()?.values().any(|v| v.is_null())
+        || value.get("sync").is_some_and(|s| !s.is_string())
+    {
         return None;
     }
     let input: Input = serde_json::from_value(value).ok()?;
     let valid = |field: &Option<String>| field.as_deref().is_none_or(identifier);
     match &input {
-        Input::Join {
-            world, game, sync, ..
-        }
-        | Input::Observe { world, game, sync }
-            if !valid(world) || !valid(game) || sync.as_deref().is_some_and(|s| s != "delta") =>
+        Input::Join { world, game, .. } | Input::Observe { world, game, .. }
+            if !valid(world) || !valid(game) =>
         {
             None
         }
@@ -75,7 +81,24 @@ fn parse(text: &str) -> Option<Input> {
     }
 }
 
-fn changes(before: &Value, after: &Value) -> Option<Value> {
+// The inputs are already filtered for this viewer. When a property goes
+// out of scope (e.g. a chest's contents) replace the whole record, so
+// absence is never confused with an unchanged property or explicit null.
+fn patch_row(old: &Value, row: &Value) -> Option<Value> {
+    let prev = old.as_object()?;
+    let next = row.as_object()?;
+    if old["kind"] != row["kind"] || prev.keys().any(|k| !next.contains_key(k)) {
+        return None;
+    }
+    let changed: serde_json::Map<_, _> = next
+        .iter()
+        .filter(|(k, v)| *k == "id" || prev.get(*k) != Some(*v))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    (changed.len() < next.len()).then_some(Value::Object(changed))
+}
+
+fn changes(before: &Value, after: &Value, mode: SyncMode) -> Option<Value> {
     if before == after {
         return None;
     }
@@ -85,10 +108,22 @@ fn changes(before: &Value, after: &Value) -> Option<Value> {
         v["id"].as_str().unwrap()
     }
     let mut by_id: HashMap<_, _> = old.iter().map(|v| (key(v), v)).collect();
-    let upsert: Vec<_> = new
-        .iter()
-        .filter(|r| by_id.remove(key(r)) != Some(*r))
-        .collect();
+    let mut upsert = Vec::new();
+    let mut patch = Vec::new();
+    for row in new {
+        if let Some(previous) = by_id.remove(key(row)) {
+            if previous == row {
+                continue;
+            }
+            if matches!(mode, SyncMode::Fields)
+                && let Some(diff) = patch_row(previous, row)
+            {
+                patch.push(diff);
+                continue;
+            }
+        }
+        upsert.push(row);
+    }
     let remove: Vec<_> = old
         .iter()
         .filter(|r| by_id.contains_key(key(r)))
@@ -97,6 +132,9 @@ fn changes(before: &Value, after: &Value) -> Option<Value> {
     let mut delta = json!({});
     if !upsert.is_empty() {
         delta["upsert"] = json!(upsert)
+    }
+    if !patch.is_empty() {
+        delta["patch"] = Value::Array(patch);
     }
     if !remove.is_empty() {
         delta["remove"] = json!(remove)
@@ -113,6 +151,7 @@ fn frame(snapshot: &Value, personal: &Value) -> Value {
 }
 
 struct Baseline {
+    mode: SyncMode,
     full_at: u64,
     snapshot: Value,
     personal: Value,
@@ -122,21 +161,26 @@ impl Baseline {
     fn encode(&mut self, tick: u64, snapshot: Value, personal: Value) -> Value {
         let prev = &self.snapshot;
         let from = prev["tick"].as_u64().unwrap();
-        let packet = if tick != from + 1 || tick - self.full_at >= 100 {
+        let state = &snapshot["game"]["state"];
+        let previous_state = &prev["game"]["state"];
+        let game_key_removed = previous_state
+            .as_object()
+            .is_some_and(|map| map.keys().any(|key| state.get(key).is_none()));
+        let packet = if tick != from + 1 || tick - self.full_at >= 100 || game_key_removed {
             self.full_at = tick;
             frame(&snapshot, &personal)
         } else {
             let mut delta = json!({"type":"delta","from":from,"tick":tick});
             for key in ["entities", "players"] {
-                if let Some(diff) = changes(&prev[key], &snapshot[key]) {
+                if let Some(diff) = changes(&prev[key], &snapshot[key], self.mode) {
                     delta[key] = diff;
                 }
             }
             if snapshot["onlineCount"] != prev["onlineCount"] {
                 delta["onlineCount"] = snapshot["onlineCount"].clone();
             }
-            for (key, value) in snapshot["game"]["state"].as_object().into_iter().flatten() {
-                if *value != prev["game"]["state"][key] {
+            for (key, value) in state.as_object().into_iter().flatten() {
+                if previous_state.get(key) != Some(value) {
                     delta["game"][key] = value.clone();
                 }
             }
@@ -162,6 +206,7 @@ enum Role {
 pub struct Client {
     role: Option<Role>,
     baseline: Option<Baseline>,
+    camera_dirty: bool,
 }
 
 fn error(code: &str) -> Option<Value> {
@@ -170,6 +215,9 @@ fn error(code: &str) -> Option<Value> {
 impl Client {
     pub fn joined(&self) -> bool {
         self.role.is_some()
+    }
+    pub fn camera_moved(&self) -> bool {
+        self.camera_dirty
     }
     pub fn detach(self, world: &mut World) {
         if let Some(Role::Player(id)) = self.role {
@@ -187,6 +235,7 @@ impl Client {
         };
         if let Some(Role::Observer { x, y }) = &self.role {
             packet["camera"] = json!({"x":x,"y":y});
+            self.camera_dirty = false;
         }
         Some(packet)
     }
@@ -233,8 +282,9 @@ impl Client {
                 (Role::Observer { x, y }, snapshot, Value::Null, welcome)
             };
             self.role = Some(role);
-            if sync.is_some() {
+            if let Some(mode) = sync {
                 self.baseline = Some(Baseline {
+                    mode: *mode,
                     full_at: world.tick(),
                     snapshot: snapshot.clone(),
                     personal: personal.clone(),
@@ -260,7 +310,8 @@ impl Client {
                 if !world.contains(next_x, next_y) {
                     return error("invalid_position");
                 }
-                // At most one projection per tick, even during a rapid drag.
+                // The publisher coalesces drag events, including on slow worlds.
+                self.camera_dirty |= (*x, *y) != (next_x, next_y);
                 (*x, *y) = (next_x, next_y);
                 return None;
             }
@@ -293,6 +344,9 @@ impl Client {
         }
     }
 }
+
+#[cfg(test)]
+mod fields_tests;
 
 #[cfg(test)]
 mod tests {
@@ -438,6 +492,7 @@ mod tests {
             "entities":[],"onlineCount":2,"game":{"state":{"day":2}}})
         };
         let mut base = Baseline {
+            mode: SyncMode::Delta,
             full_at: 0,
             snapshot: frame(0, json!([{"id":"a","x":1},{"id":"b","x":4}])),
             personal: json!({}),

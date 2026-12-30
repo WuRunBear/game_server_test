@@ -1,0 +1,39 @@
+{
+  "observe": {"type":"observe","sync":"fields","gameId":"town","worldId":"contract"},
+  "first": {
+    "type":"observing","camera":{"x":20,"y":40},
+    "snapshot":{
+      "worldId":"contract","tick":15,"onlineCount":1,
+      "game":{"id":"town","state":{"day":0,"weather":"rain"}},
+      "players":[{"id":"a","x":12,"y":34}],
+      "entities":[
+        {"id":"r","kind":"rabbit","x":10,"y":4,"target":"old","needs":{"energy":4,"food":3}},
+        {"id":"c","kind":"chest","x":2,"y":5,"contents":{"wood":2}},
+        {"id":"old","kind":"plant"}
+      ]
+    }
+  },
+  "delta":{
+    "type":"delta","from":15,"tick":16,"onlineCount":2,"camera":{"x":20,"y":40},
+    "game":{"weather":null},
+    "players":{"patch":[{"id":"a","x":15}],"upsert":[{"id":"b","x":20,"y":30}]},
+    "entities":{
+      "patch":[{"id":"r","x":11,"target":null,"needs":{"energy":3}}],
+      "upsert":[{"id":"c","kind":"chest","x":2,"y":5},{"id":"new","kind":"plant"}],
+      "remove":["old"]
+    }
+  },
+  "last": {
+    "type":"state","camera":{"x":20,"y":40},
+    "snapshot":{
+      "worldId":"contract","tick":16,"onlineCount":2,
+      "game":{"id":"town","state":{"day":0,"weather":null}},
+      "players":[{"id":"a","x":15,"y":34},{"id":"b","x":20,"y":30}],
+      "entities":[
+        {"id":"r","kind":"rabbit","x":11,"y":4,"target":null,"needs":{"energy":3}},
+        {"id":"c","kind":"chest","x":2,"y":5},
+        {"id":"new","kind":"plant"}
+      ]
+    }
+  }
+}

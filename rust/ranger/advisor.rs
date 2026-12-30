@@ -22,11 +22,15 @@ const INSTRUCTION: &str = concat!(
 const RESIDENT: &str = concat!(
     "你扮演 actor 指定的小镇居民。依据自己的见闻和需要，选择早晨的下一步行动。hunger 越高越饿，stamina 越高体力越好，carrying 是随身食物量。",
     "在自己的饮食、安全、休息、家庭储粮和牲畜口粮之间权衡。homeFood 是家中存粮，homeFeed 是槽内饲料，feedDemand 是牲畜的需求。",
+    "结合 memory 中有时效的见闻、vital 身体状况、kin 亲属、craft 手艺与财物作判断。未见到的市场和仓库情况未知。",
     "eat 进食最多减轻 2 点饥饿，forage 采集消耗 2 点体力，feed 添饲料，store 存粮，take 取粮，rest 休息，sleep 睡觉，walk 步行。",
+    "weave 编篮，furnish 铺床，treat 用材料治病，sell 出售原料，process 加工领报酬，buy 购买食物，steal 偷取食物可能留下后果。",
     "饥饿达到 8 时休息恢复很慢。目标需要走到才能使用，途中可能被其他居民取走。",
-    "从 choices 中原样选取一个完整对象，只返回含 action 和 target 的 JSON 对象，不加说明。"
+    "从 choices 中原样选取一个完整对象，只返回含 action 和 target 的 JSON 对象，不加说明。",
+    r#"如需要连续几天重复或调整选择，可返回 {"plan":[第一天的对象,第二天的对象]}，每个对象都必须来自 choices，最多三天。后续步骤要重新检查可行性。"#
 );
 
+#[derive(Clone)]
 pub(super) struct Endpoint {
     pub uri: Uri,
     addresses: Vec<SocketAddr>,
@@ -63,7 +67,7 @@ impl Endpoint {
         TcpStream::connect(self.addresses.as_slice()).await
     }
 
-    pub async fn ask(&self, model: &str, view: Value) -> Option<Value> {
+    pub async fn ask(&self, model: &str, view: &Value) -> Option<Vec<Value>> {
         let choices = view["choices"].as_array();
         let instruction = if choices.is_some() {
             RESIDENT
@@ -88,7 +92,44 @@ impl Endpoint {
         let reply: Value = serde_json::from_slice(&bytes).ok()?;
         let content = reply["choices"][0]["message"]["content"].as_str()?;
         let answer: Value = serde_json::from_str(content).ok()?;
-        (answer.is_object() && choices.is_none_or(|list| list.contains(&answer))).then_some(answer)
+        if let Some(steps) = answer.get("plan") {
+            let choices = choices?;
+            let steps = steps.as_array()?;
+            return (answer.as_object()?.len() == 1
+                && (1..=3).contains(&steps.len())
+                && steps.iter().all(|step| choices.contains(step)))
+            .then(|| steps.clone());
+        }
+        let offered = match choices {
+            Some(list) => list.contains(&answer),
+            None => ranger_choice(view, &answer),
+        };
+        offered.then_some(vec![answer])
+    }
+}
+
+fn ranger_choice(view: &Value, answer: &Value) -> bool {
+    let Some(fields) = answer.as_object() else {
+        return false;
+    };
+    if answer["action"] == "rest" {
+        return fields.len() == 1;
+    }
+    let target = &answer["target"];
+    if fields.len() != 2 || !target.is_string() {
+        return false;
+    }
+    match answer["action"].as_str() {
+        Some("clear") => view["options"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|row| row["id"] == *target)),
+        Some("forage") => view["forageOptions"]
+            .as_array()
+            .is_some_and(|list| list.contains(target)),
+        Some("eat") => view["eatOptions"]
+            .as_array()
+            .is_some_and(|list| list.contains(target)),
+        _ => false,
     }
 }
 
@@ -181,6 +222,27 @@ async fn response(stream: impl tokio::io::AsyncRead + Unpin) -> Option<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ranger_cannot_reuse_an_unrelated_target() {
+        let view = json!({"options":[{"id":"h1"}], "forageOptions":["h2"], "eatOptions":["h3"]});
+        for (action, target) in [("clear", "h1"), ("forage", "h2"), ("eat", "h3")] {
+            for place in ["h1", "h2", "h3"] {
+                assert_eq!(
+                    ranger_choice(&view, &json!({"action":action,"target":place})),
+                    place == target
+                );
+            }
+        }
+        assert!(ranger_choice(&view, &json!({"action":"rest"})));
+        assert!(!ranger_choice(
+            &view,
+            &json!({"action":"rest","target":"h1"})
+        ));
+        assert!(!ranger_choice(
+            &view,
+            &json!({"action":"forage","target":"h2","extra":"h3"})
+        ));
+    }
     #[test]
     fn only_literal_loopback_and_localhost_are_supported() {
         for ok in [

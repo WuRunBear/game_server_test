@@ -1,15 +1,18 @@
-//! Optional controller for one actor. A stalled model can never stall the world.
+//! Optional controllers for a group of actors with a shared inference budget.
 #[path = "ranger/advisor.rs"]
 mod advisor;
+#[path = "ranger/queue.rs"]
+mod queue;
 #[cfg(test)]
 #[path = "ranger/tests.rs"]
 mod tests;
 
 use advisor::Endpoint;
 use futures_util::{SinkExt, StreamExt};
+use queue::{Limits, Queue};
 use serde_json::{Value, json};
-use std::{env, time::Duration};
-use tokio::time::{sleep, timeout};
+use std::{collections::HashSet, env, sync::Arc, time::Duration};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_tungstenite::{
     client_async_with_config,
     tungstenite::{Message, protocol::WebSocketConfig},
@@ -19,6 +22,7 @@ const RANGER: &str = "ranger-1";
 const RETRY: Duration = Duration::from_millis(250);
 const MAX_RETRY: Duration = Duration::from_secs(5);
 
+#[derive(Clone)]
 struct Client {
     world: Endpoint,
     advisor: Endpoint,
@@ -27,20 +31,79 @@ struct Client {
     key: String,
     model: String,
     deadline: Duration,
+    queue: Arc<Queue>,
+}
+
+struct Plan {
+    day: u64,
+    steps: Vec<Value>,
+}
+
+struct Proposal {
+    deadline: Instant,
+    message: Message,
+    continuation: Option<Plan>,
+}
+
+fn actors(raw: &str) -> Result<Vec<String>, &'static str> {
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    for id in raw.split(',').map(str::trim) {
+        let resident = id.strip_prefix("resident-").is_some_and(|n| {
+            n.as_bytes()
+                .first()
+                .is_some_and(|b| matches!(b, b'1'..=b'9'))
+                && n.parse::<usize>().is_ok()
+        });
+        if !(id == RANGER || resident) || !seen.insert(id) || result.len() >= 256 {
+            return Err("Expected up to 256 distinct resident IDs or ranger-1");
+        }
+        result.push(id.into());
+    }
+    if seen.contains(RANGER) && result.len() > 1 {
+        return Err("Do not mix the outpost ranger with town residents");
+    }
+    Ok(result)
+}
+
+fn number(name: &'static str, default: usize, max: usize) -> Result<usize, &'static str> {
+    match env::var(name) {
+        Err(env::VarError::NotPresent) => Ok(default),
+        Ok(value) => value
+            .parse()
+            .ok()
+            .filter(|n| (1..=max).contains(n))
+            .ok_or(name),
+        _ => Err(name),
+    }
+}
+
+fn urgent(view: &Value) -> bool {
+    view["hunger"].as_u64().is_some_and(|h| h >= 8)
+        || view["depth"].as_u64().is_some_and(|d| d > 20)
+        || view["nearby"].as_array().is_some_and(|cells| {
+            cells
+                .iter()
+                .any(|c| c["cellId"] == view["cellId"] && c["burning"] == true)
+        })
 }
 
 impl Client {
-    fn from_env() -> Result<Self, &'static str> {
+    fn from_env() -> Result<Vec<Self>, &'static str> {
         let world = Endpoint::parse(
             &env::var("WORLD_URL").unwrap_or_else(|_| "ws://127.0.0.1:3000".into()),
             "ws",
         )
         .ok_or("WORLD_URL must be a loopback ws:// address without credentials or a fragment")?;
-        let actor = env::var("RANGER_ACTOR").unwrap_or_else(|_| RANGER.into());
-        if !world_runtime::identifier(&actor) {
-            return Err("Invalid RANGER_ACTOR");
-        }
-        let default_world = if actor == RANGER { "outpost" } else { "town" };
+        let raw = env::var("RANGER_ACTORS")
+            .or_else(|_| env::var("RANGER_ACTOR"))
+            .unwrap_or_else(|_| RANGER.into());
+        let actors = actors(&raw)?;
+        let default_world = if actors[0] == RANGER {
+            "outpost"
+        } else {
+            "town"
+        };
         let world_id = env::var("WORLD_ID").unwrap_or_else(|_| default_world.into());
         if !world_runtime::identifier(&world_id) {
             return Err("Invalid WORLD_ID");
@@ -60,41 +123,104 @@ impl Client {
         if model.trim().is_empty() {
             return Err("RANGER_MODEL must not be empty");
         }
-        Ok(Self {
-            world,
-            world_id,
-            actor,
-            key,
-            advisor,
-            model,
-            deadline: Duration::from_secs(8),
-        })
+        let defaults = Limits::default();
+        let queue = Arc::new(Queue::new(Limits {
+            concurrent: number("RANGER_CONCURRENCY", defaults.concurrent, 64)?,
+            per_minute: number("RANGER_RPM", defaults.per_minute, 3600)?,
+            failures: number("RANGER_FAILURE_LIMIT", defaults.failures, 100)?,
+            cooldown: Duration::from_millis(number("RANGER_COOLDOWN_MS", 30_000, 3_600_000)? as u64),
+        }));
+        let deadline = Duration::from_millis(number("RANGER_TIMEOUT_MS", 8000, 120_000)? as u64);
+        Ok(actors
+            .into_iter()
+            .map(|actor| Self {
+                world: world.clone(),
+                world_id: world_id.clone(),
+                actor,
+                key: key.clone(),
+                advisor: advisor.clone(),
+                model: model.clone(),
+                deadline,
+                queue: queue.clone(),
+            })
+            .collect())
     }
 
-    async fn answer(&self, id: String, view: Value) -> Option<Message> {
+    async fn answer(
+        &self,
+        id: String,
+        view: Value,
+        remaining: Option<u64>,
+        previous: Option<Plan>,
+    ) -> Option<Proposal> {
         if self.actor != RANGER
             && (view["actor"] != self.actor
                 || view["choices"].as_array().is_none_or(|v| v.is_empty()))
         {
             return None;
         }
-        let answer = match timeout(self.deadline, self.advisor.ask(&self.model, view)).await {
-            Ok(Some(answer)) => answer,
-            Ok(None) => {
-                eprintln!("{} model unavailable or invalid answer", self.actor);
+        let budget = remaining.map_or(self.deadline, |ms| {
+            self.deadline
+                .min(Duration::from_millis(ms.saturating_sub(20)))
+        });
+        if budget.is_zero() {
+            return None;
+        }
+        let deadline = Instant::now() + budget;
+        let urgent = urgent(&view);
+        let continuation = previous.filter(|p| {
+            !urgent
+                && view["day"] == p.day
+                && view["lastAction"]["code"]
+                    .as_str()
+                    .is_none_or(|code| code == "ok")
+                && view["choices"]
+                    .as_array()
+                    .is_some_and(|list| list.contains(&p.steps[0]))
+        });
+        let mut steps = if let Some(plan) = continuation {
+            plan.steps
+        } else {
+            let Some(ticket) = self.queue.admit(deadline, urgent).await else {
+                eprintln!(
+                    "{} model budget unavailable; using local decisions",
+                    self.actor
+                );
                 return None;
-            }
-            Err(_) => {
-                eprintln!("{} model timed out", self.actor);
+            };
+            let answer = timeout_at(deadline, self.advisor.ask(&self.model, &view))
+                .await
+                .ok()
+                .flatten();
+            ticket.finish(answer.is_some());
+            let Some(steps) = answer else {
+                eprintln!(
+                    "{} model failed, timed out or returned an invalid choice",
+                    self.actor
+                );
                 return None;
-            }
+            };
+            steps
         };
+        let answer = steps.remove(0);
         let text = json!({"type":"decide","id":id,"answer":answer}).to_string();
         if text.len() > 4096 {
             eprintln!("{} decision too large", self.actor);
             return None;
         }
-        Some(Message::text(text))
+        let continuation = if steps.is_empty() {
+            None
+        } else {
+            Some(Plan {
+                day: view["day"].as_u64()?.checked_add(1)?,
+                steps,
+            })
+        };
+        Some(Proposal {
+            deadline,
+            message: Message::text(text),
+            continuation,
+        })
     }
 
     async fn session(&self, retry: &mut Duration) -> Option<()> {
@@ -114,6 +240,8 @@ impl Client {
         socket.send(Message::text(hello.to_string())).await.ok()?;
         let mut controlled = false;
         let mut current = None;
+        let mut proposed = None;
+        let mut accepted = None;
         // Dropping the in-flight future closes its HTTP connection immediately.
         // The WebSocket stays responsive to cancellation even while the model is busy.
         let mut pending = None;
@@ -125,7 +253,11 @@ impl Client {
                     None=>std::future::pending().await,
                 }}=>{
                     pending=None;
-                    if let Some(answer)=result {socket.send(answer).await.ok()?;}
+                    if let Some(Proposal{deadline,message,continuation})=result
+                        && Instant::now() < deadline {
+                        timeout_at(deadline,socket.send(message)).await.ok()?.ok()?;
+                        proposed=continuation;
+                    }
                     continue
                 }
             };
@@ -154,14 +286,23 @@ impl Client {
                 continue;
             };
             match kind {
-                "cancel" if current.as_deref() == Some(id) => pending = None,
+                "cancel" if current.as_deref() == Some(id) => {
+                    pending = None;
+                    proposed = None;
+                    accepted = None;
+                }
                 "decision" if current.as_deref() != Some(id) && packet["view"].is_object() => {
                     current = Some(id.to_string());
-                    pending = Some(Box::pin(
-                        self.answer(id.to_string(), packet["view"].clone()),
-                    ));
+                    proposed = None;
+                    pending = Some(Box::pin(self.answer(
+                        id.to_string(),
+                        packet["view"].clone(),
+                        packet["remainingMs"].as_u64(),
+                        accepted.take(),
+                    )));
                 }
-                "decision_result" => {
+                "decision_result" if current.as_deref() == Some(id) => {
+                    accepted = proposed.take().filter(|_| packet["code"] == "accepted");
                     if let Some(code @ ("accepted" | "rejected" | "stale")) =
                         packet["code"].as_str()
                     {
@@ -190,9 +331,9 @@ impl Client {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), &'static str> {
-    let client = Client::from_env()?;
+    let clients = Client::from_env()?;
     tokio::select! {
-        _=client.run()=>{},
+        _=futures_util::future::join_all(clients.iter().map(Client::run))=>{},
         _=tokio::signal::ctrl_c()=>{},
     }
     Ok(())

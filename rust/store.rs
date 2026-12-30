@@ -9,6 +9,7 @@ use world_runtime::{World, WorldSave, identifier};
 
 pub const TICK_MS: u64 = 50;
 const MAX_OFFLINE_MS: u64 = 86_400_000;
+pub const TICK_RANGE: std::ops::RangeInclusive<u64> = 4..=72_000;
 
 pub struct Store {
     id: String,
@@ -59,7 +60,24 @@ impl Store {
         })
     }
 
+    #[cfg(test)]
     pub fn load(&self, game: &str, cols: usize, now: u64) -> Result<World, String> {
+        self.resume(game, cols, now, TICK_MS)
+            .map(|(world, _)| world)
+    }
+
+    /// Return the world and the elapsed part of its next tick in the new cadence.
+    /// The old cadence applies to the entire interval when the host was down.
+    pub fn resume(
+        &self,
+        game: &str,
+        cols: usize,
+        now: u64,
+        tick_ms: u64,
+    ) -> Result<(World, u64), String> {
+        if !TICK_RANGE.contains(&tick_ms) {
+            return Err("WORLD_TICK_MS must be an integer in 4..=72000".into());
+        }
         let bytes = match fs::read(&self.file) {
             Ok(b) => b,
             Err(e)
@@ -67,7 +85,7 @@ impl Store {
                     && fs::symlink_metadata(&self.file)
                         .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) =>
             {
-                return World::open(&self.id, game, cols, None);
+                return World::open(&self.id, game, cols, None).map(|w| (w, 0));
             }
             Err(e) => return Err(format!("cannot read world: {e}")),
         };
@@ -78,14 +96,21 @@ impl Store {
                 e.column()
             )
         })?;
+        let old_tick_ms = saved.tick_ms.unwrap_or(TICK_MS);
+        if !TICK_RANGE.contains(&old_tick_ms) {
+            return Err("invalid saved tick duration".into());
+        }
         let elapsed = now
             .saturating_sub(saved.saved_at_ms.unwrap_or(now))
-            .min(MAX_OFFLINE_MS);
+            .min(MAX_OFFLINE_MS)
+            .min((MAX_OFFLINE_MS / TICK_MS) * old_tick_ms);
         self.last_saved
             .fetch_max(saved.saved_at_ms.unwrap_or(0), Ordering::Relaxed);
+        let offset = saved.tick_offset_ms.unwrap_or_default();
         let mut world = World::open(&self.id, game, cols, Some(saved))?;
-        world.advance_empty(elapsed / TICK_MS)?;
-        Ok(world)
+        let total = elapsed + offset;
+        world.advance_empty(total / old_tick_ms)?;
+        Ok((world, (total % old_tick_ms) * tick_ms / old_tick_ms))
     }
 
     pub fn write(&self, mut snapshot: WorldSave, now: u64) -> Result<(), String> {
