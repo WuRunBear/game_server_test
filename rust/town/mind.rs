@@ -107,6 +107,9 @@ impl Mind {
     pub fn feel(&mut self, delta: i16) {
         self.mood = (self.mood + delta).clamp(-100, 100);
     }
+    pub fn distressed(&self) -> bool {
+        self.alarm >= 30 || self.mood <= -10
+    }
     pub fn learn(&mut self, p: Point, tick: u64, impact: i16) {
         self.feel(impact / 2);
         if impact < -50 {

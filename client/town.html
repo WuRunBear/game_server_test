@@ -249,6 +249,12 @@ dialog span{font-size:13px;color:#c5d7c9}
 #journal summary{cursor:pointer;color:var(--forest)}
 #journal details small{display:block;font-size:12px;padding-top:4px}
 #journal #dailyTotals{background:#e9f3f5}
+#planSummary{margin:5px 0;padding:6px 0;border-top:1px solid #bdd7d6;border-bottom:1px solid #bdd7d6}
+#planSummary b{font-size:12px;color:#175969}
+#planSummary #goalRecords:empty{display:none}
+#visibleGoals:not([hidden]){display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 7px}
+#visibleGoals button{font-size:12px;font-weight:500;padding:3px 7px;background:#fff;border:1px solid #c8dcde;color:#125264}
+#visibleGoals button[aria-pressed=true]{background:#226c79;color:#fff}
 #barterDetail{margin-top:7px;padding-top:6px;border-top:1px solid #42675d;white-space:pre-line;color:#ffdf9d;font-size:13px}
 #barterDetail:empty{display:none}
 #contactOptions:not([hidden]){display:flex;gap:6px;align-items:center;margin:8px 0 3px;color:var(--muted);font-size:12px}
@@ -273,6 +279,17 @@ dialog span{font-size:13px;color:#c5d7c9}
 #recentOne{color:#caeed2;font-size:13px;margin-top:6px}
 #forecast:empty,#recentOne:empty{display:none}
 #subject #unpin{background:#31564e}
+#outlook{margin:8px 0;padding:9px 11px;background:#214e45;border-radius:7px;font-size:13px}
+#outlook .title{gap:8px;color:#ffdf9d}
+#goalUrgency{font-size:12px;font-variant-numeric:tabular-nums}
+#outlook small,#dailyTip{display:block;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+#outlook #goalPeer{color:#b5eaf1}
+#outlook small:empty,#dailyTip:empty,#goalSteps:empty{display:none}
+#goalSteps{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:5px 0;color:#b1dbcc}
+#goalSteps b{font-weight:500;color:#e3f3e9;background:#315f55;padding:2px 6px;border-radius:4px}
+#goalSteps b[aria-current=step]{background:#ffdf9d;color:#193e35}
+#goalHistory{margin-top:5px;padding-top:5px;border-top:1px solid #427167}
+#dailyTip{margin-bottom:8px}
 .needs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:12px;margin:7px 0}
 .needs:not([hidden]):has([data-field=shelterNeed]:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}
 .needs span{background:linear-gradient(90deg,var(--meter,#397d87) var(--amount),#86a59a50 0) no-repeat bottom/100% 4px;padding-bottom:5px}
@@ -768,7 +785,7 @@ body.wide-map article #map~*{display:none!important}
     <aside>
       <section id="guide">
         <h2>观察小镇</h2>
-        <div><i class="entity resident"></i><p><b>寻找居民</b>进入观察者模式，点「全图」查看各地的青蓝色人群。点地图放大，再点居民跟随。</p></div>
+        <div><i class="entity resident"></i><p><b>寻找居民</b>进入观察者模式，点「全图」查看各地的青蓝色人群。点地图放大，再点居民查看打算和经历。</p></div>
         <div><i class="entity sheep"></i><p><b>追踪觅食</b>点动物看它正往哪里走。吃到草后，记录里会出现那丛草的编号。</p></div>
         <div><i class="entity turnip"></i><p><b>开垦农园</b>在空地上用鲜草开垦农园。完工后带至少 4 点鲜草来筛种，再播种、堆肥和浇灌。</p></div>
         <button id="example" hidden>看开局回放 · 一丛草的去向　→</button>
@@ -785,6 +802,15 @@ body.wide-map article #map~*{display:none!important}
       </section>
       <section id="subject" hidden>
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
+        <div id="outlook" hidden aria-label="居民计划">
+          <div class="title"><b id="goalName"></b><span id="goalUrgency"></span></div>
+          <small id="goalContext"></small>
+          <small id="goalPeer"></small>
+          <div id="goalSteps" aria-label="预计行动顺序"></div>
+          <small id="goalTime"></small>
+          <small id="goalHistory"></small>
+          <small id="goalTotals"></small>
+        </div>
         <small id="subjectInfo"></small><small id="habitat"></small>
         <small id="lifeStory"></small>
         <button id="showLife" hidden>查看生平　→</button>
@@ -827,9 +853,18 @@ body.wide-map article #map~*{display:none!important}
         </details>
         <details id="dailyTotals" hidden>
           <summary>居民日常　<span id="dailyCount"></span></summary>
+          <div id="planSummary" hidden>
+            <b id="activePlans"></b>
+            <small id="planResults"></small>
+            <small id="goalRecords"></small>
+          </div>
+          <div id="goalPicker" hidden>
+            <small>镜头内的计划 · 点目标跟随居民，再点可换人</small>
+            <div id="visibleGoals"></div>
+          </div>
           <small id="dailyBreakdown"></small>
           <small id="dailyAverage"></small>
-          <small>玩耍或放松时，两人在距离 42 内共处至少 30 步，可以结伴缓解孤独。点选正在找伴的居民，蓝色虚线指向视野内的同伴。</small>
+          <small id="companyRules"></small>
           <small>日常活动都需空手。身上有污垢时，可以在有蓄水的菜园或安全浅水洗漱。</small>
         </details>
         <details id="barterTotals" hidden>
@@ -860,6 +895,7 @@ body.wide-map article #map~*{display:none!important}
         <div class="needs" id="myNeeds" hidden></div>
         <small id="myOuting"></small>
         <div class="actions" id="dailyActions" aria-label="日常活动" hidden></div>
+        <small id="dailyTip"></small>
         <div class="actions" id="actions"></div>
         <div id="animalTools" hidden>
           <b id="animalFocus">与动物互动</b>
@@ -933,6 +969,10 @@ const portionActions = {
 const dailyActions = {
   play:['玩耍','空手玩耍 90 步，消耗 1 体力。附近也有人玩耍或放松时可以结伴。'],
   unwind:['放松','空手放松 80 步，树荫下更解闷。'],
+  chat:['交谈','空手交谈 70 步。与身边愿意回应的人共同活动 30 步，缓解孤独与无聊。'],
+  comfort:['安慰','空手安慰 80 步。对方有困扰且愿意结伴时，有机会改善对方的心情和信任。'],
+  practice:['练习手艺','空手练习 100 步，消耗 1 体力。手艺熟练后，编篮、铺床更快。'],
+  exercise:['锻炼','空手锻炼 90 步，消耗 2 体力。体能提升后，长途步行不易饿。'],
   shelter:['避雨歇脚','走到住宅、草屋、粮仓或粮站中心 30 以内就能挡雨，也可在屋檐下歇脚 60 步，恢复至多 1 点体力。'],
   wash:['洗漱','身上有污垢时，空手到有蓄水的菜园或安全浅水洗漱 60 步。']
 };
@@ -964,6 +1004,7 @@ const plants = {...wildPlants,...crops};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const deathLabel=e=>({injury:'伤重死亡',drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
+  no_partner:'没有等到合适的同伴回应。靠近正在休闲的人，试着一起活动 30 步。',
   escaped:'动物已离开或被抢先捕获。',refused:'动物没有吃下鲜草，食物仍在手里。',missed:'捕猎落空。',bitten:'靠得太近，被咬伤了。',
   occupied:'这里已经有人动工，请换一处空地。',no_site:'请靠近正在建造的工地。',no_space:'没有可用空间。',
   pile_full:'附近放下的食物太多，换个位置试试。',
@@ -1328,7 +1369,8 @@ function clearMap() {
   $('farmTotals').hidden=$('gardenPlot').hidden=$('farmHere').hidden=$('fieldActions').hidden=true;
   $('farmTotals').open=$('gardenPlot').open=false;
   $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
-  for(const id of ['outing','myOuting','styleSummary','strategySummary'])text(id,'');
+  $('goalPicker').hidden=$('outlook').hidden=true;
+  for(const id of ['outing','myOuting','dailyTip','styleSummary','strategySummary'])text(id,'');
   $('crops').replaceChildren();
   $('portionList').replaceChildren();
   portionListKey=null;
@@ -2682,23 +2724,131 @@ function showNeeds(id,n,shelterNeed) {
 }
 // Only residents have public identities. 'visitor' never identifies a player.
 const companionName=(id,visible=subjects)=>id==='visitor'?'访客':visible.get(id)?.name || '居民 '+shortId(id);
+const goalNames={
+  meal:'填饱肚子',sleep:'睡一觉',clean:'洗去污垢',company:'找人作伴',care:'关心同伴',fun:'调剂心情',
+  craft:'精进手艺',fitness:'增强体能',stores:'储备食物',shelter:'找地方避雨',
+  build:'营建聚落',work:'处理日常事务',rest:'恢复体力'
+};
+const focusNames={craft:'手艺',fitness:'锻炼',company:'交友',clean:'整洁'};
+const goalResultLabels={done:'达成',failed:'未完成',changed:'改了主意',missed:'错过机会'};
+const planStamp=t=>'第 '+Math.floor(t/1200)+' 天 '+daySeconds(t)+' 秒';
+const abilityText=n=>n?.skill!=null && n.fitness!=null?'手艺 '+n.skill+' · 体能 '+n.fitness:'';
+const plannedGoal=e=>e?.exposure?.alive!==false && goalNames[e?.outlook?.goal];
+// Only show evidence that is in this snapshot. A forecast is not an action receipt.
+function goalContext(e) {
+  const n=e.needs;
+  const held='手持 '+e.carrying+' 份',energy='体力 '+e.stamina+'/10';
+  switch(e.outlook.goal){
+    case 'meal':return '饥饿 '+e.hunger+'/12 · '+held;
+    case 'sleep':case 'rest':return energy;
+    case 'clean':return n?'污垢 '+n.dirt+'/100':'';
+    case 'company':return n?'孤独 '+n.company+'/100':'';
+    case 'care':{
+      const other=subjects.get(e.outlook.peer);
+      if(!other || !inView(other))return '';
+      return [
+        other.needs && '对方孤独 '+other.needs.company+'/100',
+        other.vital && '健康 '+other.vital.health+'/100',
+        other.experience && '心境 '+signed(other.experience.mood)
+      ].filter(Boolean).join(' · ');
+    }
+    case 'fun':return n?'无聊 '+n.fun+'/100':'';
+    case 'craft':case 'fitness':return [abilityText(n),energy].filter(Boolean).join(' · ');
+    case 'stores':return [e.strategy?.reserveTarget!=null?'备粮目标 '+e.strategy.reserveTarget+' 份':'',held].filter(Boolean).join(' · ');
+    case 'shelter':return '避雨需求 '+e.shelterNeed+'/100 · 湿身 '+e.exposure.wet+'%';
+    case 'build':return [e.home===null?'尚未定居':'',held].filter(Boolean).join(' · ');
+    case 'work':return energy+' · '+held;
+    default:return '';
+  }
+}
+function showOutlook(e) {
+  const p=e.outlook;
+  $('outlook').hidden=!p || e.kind!=='resident';
+  if($('outlook').hidden)return;
+  const active=plannedGoal(e),steps=active?p.steps:[];
+  text('goalName',active?'打算'+active:e.exposure?.alive===false?'计划已停止':'暂无计划');
+  text('goalUrgency',active?'紧迫度 '+p.urgency+'/100':'');
+  text('goalContext',active?goalContext(e):'');
+  const peer=subjects.get(p.peer);
+  text('goalPeer',active && p.peer?'目标同伴 · '+companionName(p.peer)+(peer && inView(peer)?' · 相隔 '+Math.ceil(Math.hypot(e.x-peer.x,e.y-peer.y)):' · 不在画面内'):'');
+  const list=$('goalSteps'),current=e.working?.action || (e.moving?'walk':null);
+  const key=[current,...steps].join('/');
+  if(list.dataset.key!==key){
+    list.dataset.key=key;
+    list.replaceChildren();
+    for(const [i,step] of steps.entries()){
+      const node=make('b',workNames[step] || activities[step] || '行动');
+      if(i===0 && current===step)node.setAttribute('aria-current','step');
+      list.append(i?'→':'预计',node);
+    }
+  }
+  const estimate=p.cost>0?' · 预计共 '+Number((p.cost*tickMs/1000).toFixed(1))+' 秒':'';
+  text('goalTime',active?planStamp(p.since)+' 起'+estimate:'');
+  const last=p.last;
+  text('goalHistory',last?planStamp(last.tick)+' · '+(goalNames[last.goal] || '计划')+' · '+(goalResultLabels[last.result] || '结束'):'');
+  text('goalTotals','累计完成 '+p.completed+' 项 · 中止 '+p.abandoned+' 项');
+}
+// Reuse buttons so a resident changing plans doesn't take keyboard focus away.
+const goalButtons=new Map();
+for(const [goal,label] of Object.entries(goalNames)){
+  const button=make('button',label);
+  button.dataset.goal=goal;
+  button.onclick=()=>{
+    const group=button.members;
+    if(group?.length)trackId(group[(group.indexOf(pinned)+1)%group.length]);
+  };
+  $('visibleGoals').append(button);
+  goalButtons.set(goal,button);
+}
+function showVisibleGoals(){
+  if(archives || !$('dailyTotals').open)return;
+  const groups=new Map();
+  for(const e of subjects.values()){
+    if(e.kind!=='resident' || !plannedGoal(e) || !inView(e))continue;
+    const goal=e.outlook.goal;
+    if(!groups.has(goal))groups.set(goal,[]);
+    groups.get(goal).push(e.id);
+  }
+  $('goalPicker').hidden=groups.size===0;
+  for(const [goal,b] of goalButtons){
+    b.members=groups.get(goal);
+    const hidden=!b.members;
+    if(b.hidden!==hidden)b.hidden=hidden;
+    if(!b.members)continue;
+    const label=goalNames[goal]+' '+b.members.length,pressed=String(b.members.includes(pinned));
+    if(b.textContent!==label)b.textContent=label;
+    if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
+  }
+}
+$('dailyTotals').ontoggle=showVisibleGoals;
 function outing(n){
   const last=n?.lastShared;
   if(!last)return '';
   return '上次与'+companionName(last.peer)+'结伴 · '+actions[last.action]+' · 第 '+Math.floor(last.tick/1200)+' 天 '+daySeconds(last.tick)+' 秒';
 }
-function dailySummary(t) {
+function dailySummary(t,plans) {
   $('dailyTotals').hidden=$('dailyFilter').hidden=!t;
+  $('planSummary').hidden=!plans;
   if(!t){
     if(observation.filter==='daily'){observation.filter='all';showLog()}
     return;
   }
   text('dailyCount','找伴 '+t.visits+' 次 · 结伴 '+t.shared+' 人次');
-  text('dailyBreakdown','全镇居民累计玩耍 '+t.play+' 次 · 放松 '+t.unwind+' 次 · 洗漱 '+t.wash+' 次');
-  text('dailyAverage',t.company==null?'':'在世居民平均　'+needSummary(t));
+  if(plans){
+    const changed=plans.abandoned-plans.failed-plans.missed;
+    text('activePlans','全镇进行中 '+plans.active+' 项 · 其中 '+plans.multiStep+' 项还需多步');
+    text('planResults','累计完成 '+plans.completed+' 项 · 改变打算 '+changed+' 次 · 受阻 '+plans.failed+' 次 · 错过机会 '+plans.missed+' 次');
+    const records=Object.entries(plans.goals).filter(([key,n])=>goalNames[key] && n>0);
+    text('goalRecords',records.length?'达成目标　'+records.map(([key,n])=>goalNames[key]+' '+n).join(' · '):'');
+  }
+  const extended=t.chat!=null;
+  const items=['play','unwind','wash','chat','comfort','practice','exercise'].filter(k=>t[k]!=null);
+  text('dailyBreakdown','全镇居民累计完成　'+items.map(k=>actions[k]+' '+t[k]+' 次').join(' · '));
+  text('dailyAverage',t.company==null?'':'在世居民平均　'+[needSummary(t),abilityText(t)].filter(Boolean).join(' · '));
+  text('companyRules',(extended?'交谈、安慰、玩耍或放松':'玩耍或放松')+'时，两人在距离 42 内共处至少 30 步，可以结伴缓解孤独。蓝色虚线指向画面内的目标同伴。');
 }
 function visitTarget(e){
-  const peer=subjects.get(e?.needs?.visiting);
+  const peer=subjects.get(e?.needs?.visiting || (plannedGoal(e) && e.outlook.peer));
   return peer?.kind==='resident' && inView(peer)?peer:null;
 }
 // A search heads toward a point, without claiming a food source there.
@@ -2766,7 +2916,7 @@ function compare(before,e,current) {
     if(interactions[action] && e.encounter?.tick===snapshot.tick)return;
     if(code!=='ok')return {...report(label+'中断',actionError(action,code) || code,'中断'),daily:!!dailyActions[action]};
     if(dailyActions[action] && e.needs && before.needs){
-      const changes=Object.entries(needLabels).filter(([k])=>e.needs[k]!==before.needs[k])
+      const changes=Object.entries({...needLabels,skill:'手艺',fitness:'体能'}).filter(([k])=>e.needs[k]!=null && before.needs[k]!=null && e.needs[k]!==before.needs[k])
         .map(([k,title])=>title+' '+before.needs[k]+' → '+e.needs[k]);
       return {...report(label+'完成',changes.join(' · ') || '体力 '+e.stamina,label),daily:true};
     }
@@ -2892,7 +3042,7 @@ function showLog() {
     const empty=paused?'暂停时没有相关记录。':o.filter==='one'?'等待这个个体的新变化。':
       o.filter==='contact'?'正在观察投喂、驱赶和捕猎等接触。勾选日常避让也能看到动物躲开谁。':
       o.filter==='barter'?'还没在附近看到交换结果。点选居民可查看交换意向。':
-      o.filter==='daily'?'正在留意附近居民找伴、玩耍、放松和洗漱的动静。':
+      o.filter==='daily'?'正在留意附近居民的日常活动。展开「居民日常」查看统计。':
       o.filter==='animal'?'最近没有看到动物取食或逃离。可点「开局回放」观察觅食。':'正在观察附近的变化…';
     list.push(make('div',empty,'emptyLog'));
   }
@@ -3089,7 +3239,7 @@ function updateClocks() {
     const pressed=String(!!e && pinned===e.id);
     if(c.node.getAttribute('aria-pressed')!==pressed)c.node.setAttribute('aria-pressed',pressed);
     const time=e?clockValue(e):'—';
-    const note=e?.exposure?.alive===false?'行动已停止':e?activity(e)+(plants[e.kind]?' · 下次代谢':''):'随视野更新';
+    const note=e?.exposure?.alive===false?'行动已停止':e?activity(e)+(plants[e.kind]?' · 下次代谢':plannedGoal(e)?' · 想'+plannedGoal(e):''):'随视野更新';
     showProgress(c.node,e?.working);
     if(c.left.textContent!==time)c.left.textContent=time;
     if(c.note.textContent!==note)c.note.textContent=note;
@@ -3119,6 +3269,7 @@ function lifeStory(e) {
   const number=id=>'#'+id.split('-').pop();
   return ['日龄 '+v.age,'健康 '+v.health+'/100',v.sick && '病情 '+v.sick+'/12',
     k?.parents && '双亲 '+k.parents.map(number).join('、'),k?.partner && '伴侣 '+number(k.partner),
+    snapshot.game.state.daily?.chat!=null && abilityText(e.needs),
     k?.due && '预产日 '+k.due,'采集经验 '+(e.skill??e.craft?.practice??0),
     (e.basket||e.craft?.basket) && '篮子剩 '+(e.basket||e.craft.basket)+' 次',
     m && '心境 '+signed(m.mood),m && '记住 '+m.places+' 处（听说 '+m.reports+' 处）',
@@ -3202,12 +3353,14 @@ function inspectLife() {
   $('showLife').hidden=e?.kind!=='resident' || $('openHistory').disabled;
   if (e) {
     text('habitat',surroundings(e));
+    showOutlook(e);
     text('barterDetail',e.barter?barterDetail(e.barter):'');
     showNeeds('subjectNeeds',e.needs,e.shelterNeed);
     text('outing',outing(e.needs));
     text('strategySummary',strategySummary(e.strategy));
     const style=e.needs?.style;
-    text('styleSummary',style?'性格偏好　社交 '+style.social+' · 爱玩 '+style.playful+' · 爱洁 '+style.tidy:'');
+    const focus=focusNames[e.outlook?.focus];
+    text('styleSummary',[focus && '平时偏爱'+focus,style && '社交 '+style.social+' · 爱玩 '+style.playful+' · 爱洁 '+style.tidy].filter(Boolean).join('　'));
     const a = e.affect, values=plants[e.kind]?stocks(e):null;
     const key = JSON.stringify([actorName(e),subjectInfo(e),lifeStory(e),a,values]);
     if (key !== detailKey) {
@@ -3224,7 +3377,7 @@ function inspectLife() {
   peek.hidden=!f || pinned===hovered;
   if (!peek.hidden) {
     const a=f.affect, values=plants[f.kind]?stocks(f):null;
-    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values,f.needs]);
+    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values,f.needs,plannedGoal(f)]);
     if (hoverKey===key) return;
     hoverKey=key;
     if(f.kind==='portion'){
@@ -3240,10 +3393,11 @@ function inspectLife() {
     const line = labels=>Object.entries(labels).map(([k,v])=>v[0]+a[k]).join(' ');
     const priority=topKey(a,drives);
     peek.replaceChildren(make('strong',actorName(f)+' · '+moods[topKey(a,moods)]),
+      ...(plannedGoal(f)?[make('div','打算'+plannedGoal(f))]:[]),
       make('div',subjectInfo(f)),make('div',surroundings(f)),make('div',line(moods)),
       make('div','偏好 '+drives[priority]+' '+a[priority]+' · '+(priority==='social'?'探索 '+a.curiosity:'社交 '+a.social)),
       ...(f.needs?[make('div',needSummary(f.needs))]:[]),
-      make('small','点击查看动态情绪与偏好'));
+      make('small',f.outlook?'点击查看行动计划与经历':'点击查看动态情绪与偏好'));
   }
 }
 function showAffect(e) {
@@ -3516,7 +3670,8 @@ function renderActions() {
   text('here',coords(viewpoint));
   showExposure();
   showNeeds('myNeeds',personal.needs,personal.shelterNeed);
-  text('myOuting',outing(personal.needs));
+  const extended=snapshot.game.state.daily?.chat!=null;
+  text('myOuting',[extended && abilityText(personal.needs),outing(personal.needs)].filter(Boolean).join(' · '));
   farmTools(personal.garden);
   text('stamina',personal.stamina+' / 10');
   text('hunger',personal.hunger+' / 12');
@@ -3534,13 +3689,16 @@ function renderActions() {
     personal.actions.some(name=>buildActions[name])?'选择建筑开工，其他人也可续建。':
     personal.carrying<2 || personal.rations?'每次需 2 点鲜草和 2 点体力。':'靠近空地或工地中心 45 以内，至少留 2 点体力。'));
   $('dailyActions').hidden=!!work || !personal.actions.some(name=>dailyActions[name]);
+  const canTalk=extended && !work && personal.actions.includes('chat');
+  text('dailyTip',canTalk?'靠近正在玩耍、放松或交谈的人。双方在 42 以内共同活动 30 步才可能结伴。安慰需要对方有困扰。':'');
   $('fieldActions').hidden=!!work || !personal.actions.some(name=>farmActions[name]);
   $('myWork').hidden=!work;
   $('cancelWork').disabled=!!pending;
   showProgress($('myWork'),work);
   if(work){
     text('workLabel','正在'+workNames[work.action]+' · 剩 '+until(work.endsAt));
-    text('availability','移动或按 Esc 可中断行动。');
+    const waiting=['chat','comfort'].includes(work.action) && !(personal.needs?.lastShared?.tick>=work.startedAt);
+    text('availability',(waiting?'正在等待身边的人回应。':'')+'移动或按 Esc 可中断行动。');
     return;
   }
   const tip = personal.rations ? '手持配给粮，只供人食用。' : snapshot.game.state.hasPlaza===false
@@ -3795,7 +3953,7 @@ $('coordinates').onsubmit=event=>{
 function render(redraw = true) {
   const state = snapshot.game.state;
   encounterSummary(state.interactions);
-  dailySummary(state.daily);
+  dailySummary(state.daily,state.autonomy);
   barterSummary(state.barter);
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
   text('grainLabel',state.hasPlaza===false?'粮站存粮':'公粮');
@@ -3886,6 +4044,7 @@ function render(redraw = true) {
   prune(markers,kept);
   renderSites(sites);
   inspectLife();
+  showVisibleGoals();
   updateClocks();
   text('motion','移动中 '+moving);
   const summary = [...counts].sort((a,b)=>b[1]-a[1]).map(([name,n])=>name+' '+n);

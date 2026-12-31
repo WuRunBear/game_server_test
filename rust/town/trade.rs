@@ -203,6 +203,8 @@ impl Human {
         Some(if matches!(a, Forage | Clip) {
             base - u64::from((self.trade.practice / 4).min(5)) * 4
                 - u64::from(self.trade.basket > 0) * SAVING
+        } else if matches!(a, Weave | Furnish) {
+            base - u64::from(self.needs.skill()) / 4
         } else {
             base
         })

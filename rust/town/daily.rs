@@ -68,6 +68,17 @@ struct Counts {
     visits: u64,
 }
 
+// An activity can be interrupted after a shared moment. Keep completions
+// separate from meetings, and derive ability from time actually invested.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pursuits {
+    chat: u64,
+    comfort: u64,
+    practice: u64,
+    exercise: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Together {
@@ -85,6 +96,8 @@ pub(super) struct Needs {
     pub fun: u8,
     pub dirt: u8,
     counts: Counts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pursuits: Option<Pursuits>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub visiting: Option<usize>,
     pub visit_at: u64,
@@ -94,21 +107,31 @@ pub(super) struct Needs {
 
 impl Action {
     pub(super) fn leisure(self) -> bool {
-        matches!(self, Play | Unwind)
+        matches!(self, Play | Unwind | Chat | Comfort)
     }
     pub(super) fn daily(self) -> bool {
-        self.leisure() || self == Wash
+        self.leisure() || matches!(self, Wash | Practice | Exercise)
+    }
+    pub(super) fn pursuit(self) -> bool {
+        matches!(self, Chat | Comfort | Practice | Exercise)
     }
 }
 
 impl Needs {
+    pub fn skill(&self) -> u8 {
+        (self.pursuits.unwrap_or_default().practice.min(10) * 10) as u8
+    }
+    pub fn fitness(&self) -> u8 {
+        (self.pursuits.unwrap_or_default().exercise.min(10) * 10) as u8
+    }
     pub fn empty(&self) -> bool {
         self == &Self::default()
     }
     pub fn view(&self, style: Style) -> Value {
         let id = |i: usize| format!("resident-{}", i + 1);
         let shared=self.last_shared.map(|v|json!({"peer":v.peer.map(id).unwrap_or_else(||"visitor".into()),"tick":v.tick,"action":v.action}));
-        json!({"company":self.company,"fun":self.fun,"dirt":self.dirt,"style":style,"visiting":self.visiting.map(id),"lastShared":shared})
+        json!({"company":self.company,"fun":self.fun,"dirt":self.dirt,"style":style,
+            "skill":self.skill(),"fitness":self.fitness(),"visiting":self.visiting.map(id),"lastShared":shared})
     }
     pub fn depart(&mut self, to: usize, tick: u64) {
         self.visiting = Some(to);
@@ -139,6 +162,14 @@ impl Needs {
 }
 
 impl Human {
+    // Consolation is useful only to a lonely, ailing, injured or distressed
+    // listener. It can improve morale but never heal a wound or cure illness.
+    pub(super) fn needs_comfort(&self) -> bool {
+        self.needs.company >= 50
+            || self.vital.sick >= 3
+            || self.vital.health < 60
+            || self.mind.distressed()
+    }
     pub(super) fn daily_tick(&mut self, policy: DailyPolicy, style: Style) {
         if !self.alive()
             || policy == DailyPolicy::Original
@@ -163,14 +194,18 @@ impl Human {
             && self.needs.last_shared.is_none_or(|v| v.tick < w.started_at))
         .then_some(w)
     }
-    fn share(&mut self, peer: Option<usize>, tick: u64, action: Action) {
+    fn share(&mut self, peer: Option<usize>, tick: u64, action: Action, heard: Action) {
         let n = &mut self.needs;
         n.last_shared = Some(Together { peer, tick, action });
         n.company = n.company.saturating_sub(65);
         n.counts.shared += 1;
-        self.mind.feel(16);
+        let comforted = heard == Comfort;
+        self.mind.feel(if comforted { 34 } else { 16 });
+        if heard == Chat || action == Chat {
+            n.fun = n.fun.saturating_sub(20);
+        }
         if let Some(j) = peer {
-            self.mind.meet(j, tick, 4);
+            self.mind.meet(j, tick, if comforted { 10 } else { 4 });
         }
     }
 }
@@ -183,14 +218,16 @@ impl Access {
         b: &Human,
         a: Action,
     ) -> Result<(), &'static str> {
-        if !stores.routines() {
+        if !stores.routines() || a.pursuit() && !stores.scattered() {
             return Err("invalid_action");
         }
         if b.carrying > 0 {
             return Err("hands_full");
         }
         match a {
-            Play if b.stamina == 0 => Err("exhausted"),
+            Play | Practice if b.stamina == 0 => Err("exhausted"),
+            Exercise if b.stamina < 2 => Err("exhausted"),
+            Chat | Comfort if !stores.community() => Err("invalid_action"),
             Wash if b.needs.dirt == 0 => Err("clean"),
             Wash if crate::environment::sample(s, self.position).depth == 0
                 && !stores.gardens.can_wash(s, self) =>
@@ -235,6 +272,35 @@ impl Access {
                 b.exposure.wet = b.exposure.wet.max(24);
                 n.counts.wash += 1;
             }
+            Chat | Comfort => {
+                let start = b.working.ok_or("no_partner")?.started_at;
+                if !n
+                    .last_shared
+                    .is_some_and(|v| v.tick >= start + TOGETHER && v.action == a)
+                {
+                    return Err("no_partner");
+                }
+                let c = n.pursuits.get_or_insert_default();
+                if a == Chat {
+                    c.chat += 1;
+                } else {
+                    c.comfort += 1;
+                }
+            }
+            Practice => {
+                b.stamina -= 1;
+                b.mind.feel(i16::from(n.fun.min(36) / 2));
+                n.fun = n.fun.saturating_sub(36);
+                n.pursuits.get_or_insert_default().practice += 1;
+            }
+            Exercise => {
+                b.stamina -= 2;
+                b.mind.feel(i16::from(n.fun.min(48) / 2));
+                n.fun = n.fun.saturating_sub(48);
+                n.dirt = (n.dirt + 12).min(100);
+                n.pursuits.get_or_insert_default().exercise += 1;
+                b.metabolize(24);
+            }
             _ => unreachable!(),
         }
         Ok(())
@@ -257,6 +323,8 @@ impl Town {
     }
     pub(super) fn daily_summary(&self) -> Value {
         let mut c = Counts::default();
+        let mut pursuits = Pursuits::default();
+        let (mut skill, mut fitness) = (0u64, 0u64);
         let mut pressure = [0u64; 3];
         let mut living = 0u64;
         for r in &self.residents {
@@ -266,8 +334,16 @@ impl Town {
             c.wash += n.counts.wash;
             c.play += n.counts.play;
             c.unwind += n.counts.unwind;
+            if let Some(done) = n.pursuits {
+                pursuits.chat += done.chat;
+                pursuits.comfort += done.comfort;
+                pursuits.practice += done.practice;
+                pursuits.exercise += done.exercise;
+            }
             if r.body.alive() {
                 living += 1;
+                skill += u64::from(n.skill());
+                fitness += u64::from(n.fitness());
                 for (sum, p) in pressure.iter_mut().zip([n.company, n.fun, n.dirt]) {
                     *sum += u64::from(p);
                 }
@@ -276,6 +352,14 @@ impl Town {
         let mut result = json!(c);
         for (name, total) in ["company", "fun", "dirt"].into_iter().zip(pressure) {
             result[name] = json!(total / living.max(1));
+        }
+        if self.stores.scattered() {
+            result["chat"] = json!(pursuits.chat);
+            result["comfort"] = json!(pursuits.comfort);
+            result["practice"] = json!(pursuits.practice);
+            result["exercise"] = json!(pursuits.exercise);
+            result["skill"] = json!(skill / living.max(1));
+            result["fitness"] = json!(fitness / living.max(1));
         }
         result
     }
@@ -305,14 +389,30 @@ impl Town {
                     if d > mind::VOICE.powi(2)
                         || trust < 0
                         || peer(i).is_some_and(|k| second.mind.trust(k) < 0)
+                        || w.action == Comfort && !second.needs_comfort()
+                        || work.action == Comfort && !b.needs_comfort()
                     {
                         return None;
                     }
-                    Some((j, work.action, i32::from(trust) - d.sqrt() as i32))
+                    // A hoped-for meeting improves the chance of choosing
+                    // this partner, but grants no right to their time.
+                    let sought = |who: usize, other: usize| {
+                        self.residents
+                            .get(who)
+                            .and_then(|r| r.outlook.as_ref()?.intended_peer())
+                            == Some(other)
+                    };
+                    let preference = 24 * i32::from(sought(i, j) || sought(j, i));
+                    Some((
+                        j,
+                        work.action,
+                        preference + i32::from(trust) - d.sqrt() as i32,
+                    ))
                 })
                 .max_by_key(|(j, _, score)| (*score, draw(0xa775, tick, *j)));
             if let Some((j, a, _)) = other {
-                for (actor, companion, action) in [(i, j, w.action), (j, i, a)] {
+                for (actor, companion, action, heard) in [(i, j, w.action, a), (j, i, a, w.action)]
+                {
                     let person = if let Some(k) = peer(actor) {
                         &mut self.residents[k].body
                     } else {
@@ -320,7 +420,7 @@ impl Town {
                             .get_mut(&players[actor - resident_count].id)
                             .unwrap()
                     };
-                    person.share(peer(companion), tick, action);
+                    person.share(peer(companion), tick, action, heard);
                 }
             }
         }
@@ -352,15 +452,26 @@ impl Town {
             if !enabled {
                 return n.empty() && !b.did_daily();
             }
+            let p = n.pursuits.unwrap_or_default();
             n.fun <= 100
                 && n.dirt <= 100
                 && n.company <= 100
-                && [c.play, c.wash, c.unwind, c.visits, c.shared]
-                    .into_iter()
-                    .all(|v| v <= tick)
+                && n.pursuits
+                    .is_none_or(|_| version >= 20 && p != Pursuits::default())
+                && [
+                    c.play, c.wash, c.unwind, c.visits, c.shared, p.chat, p.comfort, p.practice,
+                    p.exercise,
+                ]
+                .into_iter()
+                .all(|v| v <= tick)
+                && p.chat + p.comfort <= c.shared
                 && c.play * Play.duration().unwrap()
                     + c.wash * Wash.duration().unwrap()
                     + c.unwind * Unwind.duration().unwrap()
+                    + p.chat * Chat.duration().unwrap()
+                    + p.comfort * Comfort.duration().unwrap()
+                    + p.practice * Practice.duration().unwrap()
+                    + p.exercise * Exercise.duration().unwrap()
                     <= tick
                 && c.shared <= tick / TOGETHER
                 && (c.shared == 0) == n.last_shared.is_none()
@@ -369,6 +480,7 @@ impl Town {
                         && v.peer.is_none_or(known)
                         && (TOGETHER..=tick).contains(&v.tick)
                         && v.action.leisure()
+                        && (version >= 20 || !v.action.pursuit())
                 })
                 && (shared || n.company == 0)
                 && (c.visits == 0) == (n.visit_at == 0)
@@ -377,6 +489,9 @@ impl Town {
         };
         for (i, r) in self.residents.iter().enumerate() {
             if !valid(&r.body, Some(i))
+                || version < 20
+                    && (r.activity.pursuit()
+                        || r.order.iter().chain(&r.plan).any(|p| p.action.pursuit()))
                 || r.body.needs.visiting.is_some()
                     && (r.motion.goal.is_none() || r.plan.is_some() || r.activity != Walk)
                 || !enabled && (r.activity.daily() || r.order.is_some_and(|p| p.action.daily()))

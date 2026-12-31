@@ -15,6 +15,7 @@ use travel::center;
 mod encounters;
 mod expansion;
 mod foresight;
+pub(super) mod goap;
 mod leisure;
 mod supplies;
 
@@ -745,6 +746,9 @@ impl Town {
                 "id":a.target,"x":a.at.x,"y":a.at.y,"hungry":a.hungry,"trust":a.trust,"friend":a.friend.and_then(Keeper::public)
             })).collect();
         }
+        if let Some(o) = &r.outlook {
+            observation["outlook"] = o.view(s.seed, index);
+        }
         observation["strategy"] = self.preparedness(s, tick, index, true);
         observation["weather"] = self.sky(tick);
         observation["rainNow"] = json!(local.rain);
@@ -782,6 +786,9 @@ impl Town {
             r.body.needs.visiting = None;
             r.activity = Idle;
             r.plan = None;
+        }
+        if let Some(o) = &mut r.outlook {
+            o.changed(tick);
         }
         r.order = Some(order);
         r.advised = true;
@@ -840,6 +847,11 @@ impl Town {
             let moving = r.motion.goal.is_some();
             if moving {
                 r.walk(s);
+                if r.motion.goal.is_none()
+                    && let Some(o) = &mut r.outlook
+                {
+                    o.receipt(tick, Walk, r.activity != Blocked);
+                }
                 let visiting = r.motion.goal.is_none() && r.body.needs.visiting.take().is_some();
                 if !visiting
                     && r.motion.goal.is_none()
@@ -858,6 +870,9 @@ impl Town {
                     .observe_exposure(s, r.motion.position, tick, i as u64, local.exposed());
             }
             let danger = r.body.step(s, r.motion.position, tick, local.exposed());
+            if danger && let Some(o) = &mut r.outlook {
+                o.changed(tick);
+            }
             if r.body.due(tick) && r.activity != Barter {
                 due.push(i);
             }
@@ -889,6 +904,9 @@ impl Town {
                 };
                 let acted = r.body.working.unwrap().action;
                 let success = site.progress(s, &mut self.stores, &mut r.body) == Some(true);
+                if let Some(o) = &mut r.outlook {
+                    o.receipt(tick, acted, success);
+                }
                 if !success {
                     r.activity = Blocked
                 }
@@ -960,6 +978,7 @@ impl Town {
         players: &[crate::world::Player],
     ) {
         let r = &mut self.residents[index];
+        r.interrupt_route(s, tick);
         if let Some(goal) = r.motion.goal {
             // Notice a patch picked clean within sight before reaching it.
             // Nothing has been reserved, and completed travel is never refunded.
@@ -990,6 +1009,9 @@ impl Town {
         if r.body.ready_at > tick && !danger_at(s, r.motion.position) {
             return;
         }
+        if self.continue_plan(s, index, tick) {
+            return;
+        }
         let mut d = self.decision(s, tick, index);
         d.guest_near = self.guest_at_leisure(index, tick, players);
         let intent = d.select();
@@ -997,6 +1019,12 @@ impl Town {
             && let Some(plan) = self.choose_encounter(&d, intent)
         {
             self.send_to_animal(s, tick, index, plan);
+            return;
+        }
+        if d.r.outlook.is_some()
+            && let Some(proposal) = d.deliberate(intent)
+        {
+            self.start_plan(s, index, tick, proposal);
             return;
         }
         // Without a current food sighting, an old report can justify a

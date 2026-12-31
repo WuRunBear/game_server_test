@@ -1,0 +1,414 @@
+//! Local deliberation for pioneer towns. Only the current step is executable.
+//! Predicted effects never enter a body, a store or another person's schedule.
+use super::*;
+use std::collections::BTreeMap;
+
+mod search;
+#[cfg(test)]
+mod tests;
+mod wishes;
+
+const LIMIT: usize = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Goal {
+    Meal,
+    Sleep,
+    Rest,
+    Clean,
+    Company,
+    Care,
+    Fun,
+    Craft,
+    Fitness,
+    Stores,
+    Build,
+    Work,
+    Shelter,
+}
+
+fn purpose(a: Action) -> Option<Goal> {
+    Some(match a {
+        Eat => Goal::Meal,
+        Sleep => Goal::Sleep,
+        Rest => Goal::Rest,
+        Wash => Goal::Clean,
+        Chat => Goal::Company,
+        Comfort => Goal::Care,
+        Play | Unwind => Goal::Fun,
+        Weave | Practice => Goal::Craft,
+        Exercise => Goal::Fitness,
+        Store | Feed | DryFood => Goal::Stores,
+        BuildHut | BuildField | BuildDepot | Construct | Settle | BuildRack | Furnish => {
+            Goal::Build
+        }
+        Shelter => Goal::Shelter,
+        LeaveFood | Treat | SortSeed | SowBeans | SowTurnip | Compost | Water | Harvest
+        | Process | Sell | TakeDry | UnloadRack | Buy | Take | Pickup | Clip | Forage => Goal::Work,
+        _ => return None,
+    })
+}
+fn interest(seed: u32, index: usize) -> Goal {
+    let style = daily::Style::new(seed, index as u64);
+    let craft = draw(seed ^ 0x36f2, 1, index) % 101;
+    let athletic = draw(seed ^ 0x6a42, 2, index) % 101;
+    [
+        (Goal::Craft, craft),
+        (Goal::Fitness, athletic),
+        (Goal::Company, style.social.into()),
+        (Goal::Clean, style.tidy.into()),
+    ]
+    .into_iter()
+    .max_by_key(|&(_, v)| v)
+    .unwrap()
+    .0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+enum Step {
+    Go(Point),
+    Do(Action),
+}
+impl Step {
+    fn action(self) -> Action {
+        match self {
+            Self::Go(_) => Walk,
+            Self::Do(a) => a,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Plan {
+    goal: Goal,
+    steps: Vec<Step>,
+    peer: Option<usize>,
+    since: u64,
+    cost: u64,
+    urgency: u8,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ResultKind {
+    Done,
+    Failed,
+    Changed,
+    Missed,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Last {
+    goal: Goal,
+    tick: u64,
+    result: ResultKind,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::town) struct Outlook {
+    plan: Option<Plan>,
+    // A bounded diary. Per goal keep a count and the most recent success.
+    done: BTreeMap<Goal, (u64, u64)>,
+    failed: u64,
+    changed: u64,
+    missed: u64,
+    last: Option<Last>,
+}
+impl Outlook {
+    fn completed(&self) -> u64 {
+        self.done.values().map(|p| p.0).sum()
+    }
+    fn abandoned(&self) -> u64 {
+        self.failed + self.changed + self.missed
+    }
+    fn recently(&self, goal: Goal, tick: u64, window: u64) -> bool {
+        self.done
+            .get(&goal)
+            .is_some_and(|&(_, t)| tick < t + window)
+    }
+    pub(in crate::town) fn busy(&self) -> bool {
+        self.plan.is_some()
+    }
+    pub(in crate::town) fn intended_peer(&self) -> Option<usize> {
+        self.plan.as_ref().and_then(|p| p.peer)
+    }
+    fn end(&mut self, tick: u64, result: ResultKind) {
+        let Some(plan) = self.plan.take() else { return };
+        let goal = plan.goal;
+        match result {
+            ResultKind::Done => {
+                let record = self.done.entry(goal).or_default();
+                record.0 += 1;
+                record.1 = tick;
+            }
+            ResultKind::Failed => self.failed += 1,
+            ResultKind::Missed => self.missed += 1,
+            ResultKind::Changed => self.changed += 1,
+        }
+        self.last = Some(Last { goal, result, tick });
+    }
+    // A step advances only on actual arrival or a successful work receipt.
+    pub(super) fn receipt(&mut self, tick: u64, a: Action, ok: bool) {
+        let Some(plan) = &mut self.plan else { return };
+        if !ok || plan.steps[0].action() != a {
+            self.end(
+                tick,
+                if matches!(a, Chat | Comfort) {
+                    ResultKind::Missed
+                } else {
+                    ResultKind::Failed
+                },
+            );
+            return;
+        }
+        plan.steps.remove(0);
+        if plan.steps.is_empty() {
+            self.end(tick, ResultKind::Done)
+        }
+    }
+    pub(super) fn changed(&mut self, tick: u64) {
+        self.end(tick, ResultKind::Changed)
+    }
+    pub(in crate::town) fn stop(&mut self) {
+        self.plan = None;
+    }
+    pub(in crate::town) fn view(&self, seed: u32, i: usize) -> Value {
+        let active = self.plan.as_ref();
+        let steps: Vec<_> = active
+            .iter()
+            .flat_map(|p| p.steps.iter().map(|x| x.action()))
+            .collect();
+        json!({"goal":active.map(|p|p.goal),"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
+            "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
+            "focus":interest(seed,i),"completed":self.completed(),"abandoned":self.abandoned(),"last":self.last})
+    }
+    fn valid(&self, r: &Resident, me: usize, count: usize, tick: u64, cols: usize) -> bool {
+        if [self.changed, self.failed, self.missed]
+            .iter()
+            .any(|&n| n > tick)
+            || self
+                .done
+                .values()
+                .any(|&(n, when)| n == 0 || n > when || when > tick)
+            || self.completed() > tick
+            || self.abandoned() > tick.saturating_mul(2)
+            || (self.completed() + self.abandoned() == 0) != self.last.is_none()
+            || self.last.is_some_and(|l| {
+                l.tick > tick
+                    || self.done.values().any(|&(_, when)| when > l.tick)
+                    || match l.result {
+                        ResultKind::Done => {
+                            self.done.get(&l.goal).is_none_or(|&(_, t)| t != l.tick)
+                        }
+                        ResultKind::Changed => self.changed == 0,
+                        ResultKind::Failed => self.failed == 0,
+                        ResultKind::Missed => self.missed == 0,
+                    }
+            })
+        {
+            return false;
+        }
+        let Some(p) = &self.plan else { return true };
+        if !r.body.alive()
+            || r.order.is_some()
+            || r.plan.is_some()
+            || p.since > tick
+            || p.cost == 0
+            || p.cost > CYCLE
+            || tick - p.since > CYCLE
+            || p.urgency > 100
+            || p.steps.is_empty()
+            || p.steps.len() > LIMIT
+            || p.peer.is_some_and(|j| {
+                j >= count || j == me || !matches!(p.goal, Goal::Company | Goal::Care)
+            })
+            || p.steps.last().and_then(|s| purpose(s.action())) != Some(p.goal)
+            || r.body
+                .working
+                .is_some_and(|w| p.steps[0] != Step::Do(w.action))
+            || r.motion.goal.is_some_and(|g| p.steps[0] != Step::Go(g))
+        {
+            return false;
+        }
+        let mut at = r.motion.position;
+        for (k, &s) in p.steps.iter().enumerate() {
+            match s {
+                Step::Go(to) => {
+                    if ![to.x, to.y]
+                        .into_iter()
+                        .all(|x| (0.0..(cols * 100) as f64).contains(&x))
+                        || !in_sight(at, to)
+                        || !matches!(p.steps.get(k + 1), Some(Step::Do(_)))
+                    {
+                        return false;
+                    }
+                    at = to;
+                }
+                Step::Do(a) => {
+                    if purpose(a).is_none() || k + 1 < p.steps.len() && !search::preparation(a) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+impl Town {
+    pub(in crate::town) fn restore_plans(
+        &mut self,
+        version: u8,
+        tick: u64,
+        cols: usize,
+    ) -> Result<(), String> {
+        let n = self.residents.len();
+        for (i, r) in self.residents.iter_mut().enumerate() {
+            if r.outlook.is_some() != (version >= 20)
+                || r.outlook
+                    .as_ref()
+                    .is_some_and(|o| !o.valid(r, i, n, tick, cols))
+            {
+                return Err(format!("invalid resident plan {}", i + 1));
+            }
+            if matches!(version, 18 | 19) {
+                r.outlook = Some(Outlook::default());
+            }
+        }
+        Ok(())
+    }
+    pub(in crate::town) fn autonomy_summary(&self) -> Value {
+        let (mut active, mut multi, mut failed, mut missed, mut abandoned, mut completed) =
+            (0, 0, 0, 0, 0, 0);
+        let mut goals = BTreeMap::<Goal, u64>::new();
+        for o in self.residents.iter().filter_map(|r| r.outlook.as_ref()) {
+            if let Some(p) = &o.plan {
+                active += 1;
+                multi += usize::from(p.steps.len() > 1);
+            }
+            for (&goal, &(n, _)) in &o.done {
+                *goals.entry(goal).or_default() += n;
+            }
+            failed += o.failed;
+            missed += o.missed;
+            abandoned += o.abandoned();
+            completed += o.completed();
+        }
+        json!({"active":active,"multiStep":multi,"completed":completed,"abandoned":abandoned,
+            "failed":failed,"missed":missed,"goals":goals})
+    }
+}
+
+impl Resident {
+    pub(super) fn interrupt_route(&mut self, s: &EcologySave, tick: u64) {
+        let Some(plan) = self.outlook.as_ref().and_then(|o| o.plan.as_ref()) else {
+            return;
+        };
+        let Some(to) = self.motion.goal else { return };
+        let from = self.motion.position;
+        let empty = match plan.steps.get(1) {
+            Some(Step::Do(Clip)) => s.clippable(to, REACH) < crate::food::SERVING.units,
+            Some(Step::Do(Forage)) => s.grass_near(to, REACH) < crate::food::SERVING.units,
+            _ => false,
+        };
+        let unsafe_path =
+            danger_at(s, from) || danger_at(s, from.toward(to, 25.)) || danger_at(s, to);
+        if empty
+            || unsafe_path
+            || self.body.hunger >= 6 && plan.goal != Goal::Meal && self.body.carrying > 0
+        {
+            if empty {
+                self.body.mind.learn(to, tick, -45);
+            }
+            self.outlook.as_mut().unwrap().end(
+                tick,
+                if empty {
+                    ResultKind::Failed
+                } else {
+                    ResultKind::Changed
+                },
+            );
+            self.motion.goal = None;
+            self.body.needs.visiting = None;
+            self.activity = Blocked;
+        }
+    }
+}
+impl Town {
+    // Recovery and opportunity changes are handled between steps. Only the
+    // normal actuator can begin work; projected body values are never used.
+    pub(super) fn continue_plan(&mut self, s: &EcologySave, index: usize, tick: u64) -> bool {
+        let r = &self.residents[index];
+        let Some(plan) = r.outlook.as_ref().and_then(|o| o.plan.as_ref()) else {
+            return false;
+        };
+        let at = r.motion.position;
+        let now = self.stores.weather_at(s, &r.body, at, tick);
+        let next = plan.steps[0];
+        let visit = plan
+            .peer
+            .filter(|_| matches!(plan.steps.get(1), Some(Step::Do(Chat | Comfort))));
+        let interrupt = r.order.is_some()
+            || danger_at(s, at)
+            || tick >= plan.since + CYCLE
+            || tick > plan.since
+                && ((plan.goal != Goal::Meal && r.body.hunger >= 5)
+                    || (!matches!(plan.goal, Goal::Shelter | Goal::Sleep | Goal::Meal)
+                        && now.need >= 65
+                        && self.stores.roof(at).is_none()));
+        let lost = plan.peer.is_some_and(|i| {
+            let other = &self.residents[i];
+            let p = other.motion.position;
+            !in_sight(at, p)
+                || !other.body.alive()
+                || other.activity == Sleep
+                || matches!(next, Step::Do(Chat | Comfort))
+                    && at.distance_squared(p) > mind::VOICE.powi(2)
+        });
+        let r = &mut self.residents[index];
+        if interrupt || lost {
+            r.outlook.as_mut().unwrap().end(
+                tick,
+                if lost {
+                    ResultKind::Missed
+                } else {
+                    ResultKind::Changed
+                },
+            );
+            return false;
+        }
+        let site = Access {
+            cols: s.cols,
+            position: at,
+            tick,
+            actor: Some(index),
+            home: r.house(),
+        };
+        match next {
+            Step::Go(p) if !danger_at(s, p) && in_sight(at, p) && p != at => {
+                if let Some(i) = visit {
+                    r.body.needs.depart(i, tick);
+                }
+                r.motion.goal = Some(p);
+                r.activity = Walk;
+                true
+            }
+            Step::Do(a) if site.begin(s, &self.stores, &mut r.body, a).is_ok() => {
+                r.activity = a;
+                true
+            }
+            _ => {
+                r.outlook.as_mut().unwrap().end(tick, ResultKind::Failed);
+                r.activity = Blocked;
+                false
+            }
+        }
+    }
+
+    pub(super) fn start_plan(&mut self, s: &EcologySave, index: usize, tick: u64, proposal: Plan) {
+        self.residents[index].outlook.as_mut().unwrap().plan = Some(proposal);
+        self.continue_plan(s, index, tick);
+    }
+}

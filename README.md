@@ -58,7 +58,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
-| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v19，分散开局写 v19，原镇写 v17，内含生态 v10 |
+| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v20，分散开局写 v20，原镇写 v17，内含生态 v10 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站读 v4 至 v6，写 v6，内含生态 v10 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态读 v8 至 v10，写 v10 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v8，写入 v8 |
@@ -114,6 +114,7 @@ cargo run --release --locked --bin simulate -- stress
 | `patrol [天数]` | 三座岛的巡护策略、玩家协作和野菜争抢。默认 240 天，结果写入 `build/patrol.csv`。末列 `totalForaged` 统计巡林员累计成功采集的次数 |
 | `forage` | [采集对照实验](rust/patrol/forage.rs)。在自然演化的前哨站比较不采、采后留下、采后自吃三种选择。仅在内存中运行，打印玩家离岛后的个体变化并核对重启结果 |
 | `census [天数] [世界名] [32或128]` | 默认 town，40 天，32 列。用 `census 4 town-pioneers 128` 观察合建、迁居、粮站收支、未定居人数和聚落变化。输出每日 CSV，含居民、明显饥饿人数、各户合计存粮与饲料、公共库存、家畜、蛋奶、野生动物、生产者与分解真菌。只在内存里模拟 |
+| `autonomy [天数] [世界名]` | 从空的 128 列分散世界开始，默认 `town-pioneers`，6 天。逐日统计实际完成、放弃、扑空、技能、社交与生产，见[自主生活与规划](docs/TOWN_AUTONOMY.md) |
 | `journeys [天数] [世界名]` | 默认 town，60 天。分别观察搜索记忆、食槽视距、靠近同类和收回湿粮。九组同起点比较还包括[生理与建设](docs/TOWN_LIFE.md)、[天气与避雨](docs/TOWN_WEATHER.md)和[生存策略](docs/TOWN_SURVIVAL.md)，记录每日摄食、死亡原因和繁殖结果。见[小镇探索对照](docs/TOWN_JOURNEYS.md) |
 | `supply [天数] [世界名]` | 默认 town，60 天。七组同开局比较动物取食、野草休眠、播种、寻粮、晾晒与地面食物。见[食物去向与生态缺陷](docs/TOWN_SUPPLY.md) |
 | `daily [天数] [世界名]` | 默认 town，20 天。用同一开局比较原有行为、个人日常、主动结伴。统计口径见[居民日常](docs/TOWN_DAILY.md) |
@@ -127,6 +128,8 @@ cargo run --release --locked --bin simulate -- stress
 ## 小镇生活
 
 **大镇试玩。** 默认的 `play-town` 使用 128 列、12800 × 12800 的 `town-pioneers`，存档为 `data/rust-worlds/town-pioneers.json`。新建时 300 名居民分散在 10 处随机干地，每处 30 人和 6 只散养家畜。全岛没有预建房屋、农田、粮站、市场、公共粮仓或初始库存。打开「观察者模式」和「全图」，青蓝色点是实际居民。点一处人群放大，查看他们如何找食物、合建和定居。详见[分散开局](docs/TOWN_PIONEERS.md)。
+
+**看居民自己安排生活。** 在「观察者模式」中点一个居民。右侧显示想做什么、紧迫度、剩余步骤、上一次结果和兴趣。打开「附近动态 → 居民日常」，点画面里的目标可轮换跟踪。玩家可以空手交谈、安慰、练习手艺或锻炼。交谈和安慰要等附近的人回应。详见[自主生活与规划](docs/TOWN_AUTONOMY.md)。
 
 **人与动物。** 在分散开局中，打开「附近动态 → 人与动物」看全岛累计次数，选「互动」只看镜头附近。点选动物能看最近的接触和信任。以玩家身份接近后，在「我的行动」里递草、驱赶或尝试捕猎。狐狸可能捕走家禽，赶得太近也可能被咬伤。用 `cargo run --locked --release --bin simulate -- census 6 town-pioneers 128` 看无人干预的逐日统计。详见[人与动物的接触](docs/TOWN_CONTACTS.md)。
 
@@ -188,13 +191,15 @@ cargo run --release --locked --bin simulate -- stress
 
 **小镇协议中的情绪。** 附近的 `resident`、`livestock`、`rabbit`、`vole`、`fox`、玩家私有的 `self` 和居民模型观察均提供 `affect`。`habitat.rabbits` 和 `habitat.voles` 仅汇总数量，地块不再提供 `rabbitAffect`、`voleAffect`。喜悦、恐惧、愤怒、悲伤、厌恶、惊讶分别为 `joy`、`fear`、`anger`、`sadness`、`disgust`、`surprise`。觅食、避险、结伴、探索分别为 `appetite`、`shelter`、`social`、`curiosity`。各项均为 0 至 100 的强度。服务端按现有存档中的身体、环境和行动结果推导，客户端不能写入。
 
-**居民的行动。** 默认每步 50 毫秒，一个岛日 1,200 步。居民在行动完成、遇险、需求变化或休息结束时按[行为树](rust/town/behavior.rs)重新判断。途中每步按速度推进，可以斜向穿过草地或涉水，也会因危险或食物耗尽中断。居民会参考附近家人的负重和在途任务估计缺口。计划不预占资源，跨日不重置路线。
+**居民的行动。** 默认每步 50 毫秒，一个岛日 1,200 步。居民在行动完成、遇险、需求变化或休息结束时重新判断。分散小镇结合[行为树](rust/town/behavior.rs)和[目标导向行动规划（GOAP）](rust/town/behavior/goap.rs)，原镇沿用行为树。途中每步按速度推进，可以斜向穿过草地或涉水，也会因危险或食物耗尽中断。居民会参考附近家人的负重和在途任务估计缺口。计划不预占资源，跨日不重置路线。
 
 **位置与存档。** `resident`、`livestock`、`rabbit`、`vole` 和 `fox` 均提供 `id`、`x`、`y`、`cellId` 和 `moving`。坐标可带小数，`cellId` 用于分区检索和统计。同一片地可以有多只狐狸，按 `fox-编号` 遍历个体，旧字段 `habitat.fox` 最多表示其中一只。`rabbit-编号`、`vole-编号` 跨地块和重启保持不变，另有 `age`（天）、`energy`、`nutrients` 和 `activity`（`resting`、`roaming`、`fleeing`、`grazing`、`hungry`）。在途家畜、兔、鼠的 `shootId` 指向计划取食的 `life-编号`。若没有目标或目标坐标在服务端同步范围外，值为 `null`。目标可能已被他人采走。家畜另有 `eaten`（胃中尚未消化的量）和 `ration`（胃容量）。
 
 **时间与取食记录。** 玩家私有记录、居民和小镇动物用 `working` 表示正在进行的限时动作，空闲或仅移动时为 `null`。例如 `{"action":"take","startedAt":10,"endsAt":50}`。两个时间都是绝对 Tick，差值乘首包的 `tickMs` 再除以 1000 得到现实秒数。 `nextAt` 是预计下一次判断或草木真菌代谢的绝对 Tick，居民与草食动物行走时为 `null`。家畜的 `digestAt` 表示下一口消化完成的 Tick，胃空时为 `null`。居民和玩家以 `lastAction` 记录最近一次已结束的人类动作，含 `action`、`tick`、`code`，尚无结果时为 `null`。上一个动作完成和下一个动作开始可能发生在同一步。居民另有 `hunger`、`stamina`、`carrying` 和 `readyAt`。小镇动物成功取食且食物位置在观察范围内时，仅当步附带 `bite: {shootId, shared}`。其中 `shared` 为真表示分到了同一步已扣除的那一份草，不能重复扣减。取食记录不进入存档。
 
 **地表协议。** 小镇的 `game.state.soilSpacing` 为 25，`deepAbove` 为 20。每个 `habitat.ground` 含 `water`、`minerals`、`depth` 三个长度 16 的行优先数组。土壤水和养分按所在小区读取，水深在小区中心之间双线性插值后四舍五入。水深是 0 至 40 的风险指标。玩家私有 `self` 有 `depth`、`soilWater`、`minerals`、`burning`、`grassNear` 和 `actionTargets`。玩家私有记录、居民和动物的 `exposure` 给出 `wet`、`air`（均为 0 至 100）及 `alive`。动物死亡后移出活动名单，离开视野也会使记录消失。
+
+小镇 v20 给分散开局增加 [GOAP 计划](docs/TOWN_AUTONOMY.md)。v18、v19 存档保留原进度，按下一次实际决策生成计划。居民实体和外部控制观察的 `outlook` 给出目标与预测，`state.autonomy` 为全镇统计。玩家从 `self.actions` 选 `chat`、`comfort`、`practice` 或 `exercise`，按 `self.actionTargets` 提交当前地点，例如 `{"type":"act","seq":1,"name":"practice","target":"h528"}`。模型从 `choices` 原样选一个选项。社交无人回应可能以 `no_partner` 结束。手艺与体能见 `needs.skill` 和 `needs.fitness`。
 
 小镇 v19 给分散开局增加[个体互动](docs/TOWN_CONTACTS.md)。读入 v18 后从空的互动记录开始，保留原有个体和建设进度。`state.interactions` 给出各类累计次数，实体可带 `encounter`、`trust`、`friend`。玩家按 `self.animalActions` 的 `action` 和 `target` 发指令，例如 `{"type":"act","seq":1,"name":"offer","target":"livestock-1"}`。递草 `offer`、驱赶 `drive`、捕猎 `hunt` 以动物编号为目标。开始后 `working.animal` 保留同一编号，完成时才结算。居民模型的 `animals` 和 `choices` 遵循相同的视距与行动限制。
 
@@ -276,7 +281,7 @@ try { .\target\release\world-runtime.exe play-town } finally { if (!$controller.
 
 - `rules` 关闭外部控制。即使设置了密钥，小镇仍需显式启用 `daily` 或 `event`。前者每天早晨可请求一次，后者限于遇险、上次行动受阻、明显饥饿或附近家中存粮低于 10 点的时刻。
 - 控制连接沿用[控制连接协议](#控制连接协议)，将 `worldId` 设为实际世界名，`actor` 填已有居民的编号，建镇时为 `resident-1` 至 `resident-50`，后续出生依次追加。同一居民同时只能有一个控制者，不同居民可并发。该密钥可以申请镇内任一居民，请只交给可信的本机控制客户端。
-- 只从该居民 `view.choices` 中选一个完整对象，如 `{"action":"eat","target":"h460"}`。视图包含自身坐标、需求、身边地块和可见库存。第 200 步关闭外部指令窗口，模型默认限时 8 秒且须遵守更短的剩余期限。等待期间居民继续自主行动，已采纳的指令在下一次就绪时处理，途中可被打断，到场后重新裁决。迟到、掉线、答案无效或无人接管时按行为树继续。模型无法直接修改物资、位置或时间。
+- 只从该居民 `view.choices` 中选一个完整对象，如 `{"action":"eat","target":"h460"}`。视图包含自身坐标、需求、身边地块和可见库存。第 200 步关闭外部指令窗口，模型默认限时 8 秒且须遵守更短的剩余期限。等待期间居民继续自主行动，已采纳的指令在下一次就绪时处理，途中可被打断，到场后重新裁决。迟到、掉线、答案无效或无人接管时继续本地决策。模型无法直接修改物资、位置或时间。
 
 ## 大岛生态实验
 

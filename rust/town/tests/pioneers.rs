@@ -16,6 +16,8 @@ fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let t = settlement(&w);
     let sites = t.stores.landings.unwrap();
     assert_eq!(t.residents.len(), 300);
+    assert!(t.residents.iter().any(|r| r.body.hunger == 0));
+    assert!(t.residents.iter().any(|r| r.body.hunger >= 4));
     assert_eq!(
         t.residents
             .iter()
@@ -79,8 +81,17 @@ fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let ai = w.observe_actor("resident-300", false).unwrap();
     assert!(ai["home"].is_null() && ai["homeFood"].is_null() && ai["market"].is_null());
     let saved = t.save(s.clone());
-    assert_eq!(saved.version, 19);
+    assert_eq!(saved.version, 20);
+    let mut broken = saved.clone();
+    broken.settlement.residents[0].outlook = None;
+    assert!(broken.restore(s.seed, 0, &[]).is_err());
     let mut legacy = saved.clone();
+    legacy.version = 19;
+    assert!(legacy.clone().restore(s.seed, 0, &[]).is_err());
+    for r in &mut legacy.settlement.residents {
+        r.outlook = None;
+    }
+    assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 18;
     assert!(legacy.clone().restore(s.seed, 0, &[]).is_err());
     legacy.settlement.contacts = None;
@@ -187,6 +198,14 @@ fn pioneers_harvest_build_and_move_in_without_a_controller() {
             && c["construction"]["moves"].as_u64().unwrap() > 0
     );
     assert!(c["settlements"].as_array().unwrap().len() > 1);
+    for goal in [
+        "meal", "company", "care", "craft", "fitness", "build", "stores",
+    ] {
+        assert!(
+            c["autonomy"]["goals"][goal].as_u64().is_some_and(|n| n > 0),
+            "{goal}"
+        );
+    }
     for k in ["offer", "flee", "drive", "chase"] {
         assert!(c["interactions"][k].as_u64().is_some_and(|n| n > 0), "{k}");
     }

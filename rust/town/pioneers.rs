@@ -85,10 +85,18 @@ impl Town {
                             && crate::environment::sample(s, p).depth == 0
                     })
                     .ok_or("no dry landing position")?;
-                let mut body = Human::new(capacity(i), 2);
+                // Arrivals have different immediate needs. They start with no
+                // fabricated skills, friends, work history or possessions.
+                let initial = |channel, span| (draw(s.seed ^ 0xb328, channel, i) % span) as u8;
+                let mut body = Human::new(capacity(i), initial(0, 5));
+                body.stamina = 5 + initial(1, 6);
+                body.needs.fun = initial(2, 51);
+                body.needs.company = initial(3, 71);
+                body.needs.dirt = initial(4, 46);
                 body.start_clock(i as u64);
                 body.vital.age = 18 + (draw(s.seed, 1, i) % 48) as u16;
                 residents.push(Resident {
+                    outlook: Some(Default::default()),
                     kin: life::Kin::default(),
                     cell: position.cell(s.cols),
                     motion: Motion::at(position),

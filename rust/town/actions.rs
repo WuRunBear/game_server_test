@@ -34,6 +34,10 @@ pub(super) enum Action {
     Play,
     Unwind,
     Wash,
+    Chat,
+    Comfort,
+    Practice,
+    Exercise,
     Feed,
     Offer,
     Drive,
@@ -56,19 +60,19 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 36] = [
+pub(super) const LOCAL: [Action; 40] = [
     Shelter, BuildHut, BuildField, BuildDepot, Construct, Settle, Eat, Forage, Clip, SortSeed,
     SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take, Rest,
     Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry,
-    UnloadRack, LeaveFood, Pickup,
+    UnloadRack, LeaveFood, Pickup, Chat, Comfort, Practice, Exercise,
 ];
 
 impl Action {
     pub fn duration(self) -> Option<u64> {
         match self {
             Eat | Treat | Wash | Shelter => Some(60),
-            Play => Some(90),
-            Unwind => Some(80),
+            Play | Exercise => Some(90),
+            Unwind | Comfort => Some(80),
             BuildHut | BuildField | BuildDepot | Construct => Some(140),
             Settle => Some(80),
             Weave | Furnish | BuildRack => Some(120),
@@ -78,11 +82,11 @@ impl Action {
             Process => Some(80),
             Barter => Some(20),
             Sell | Buy | Steal => Some(40),
-            Forage | Clip => Some(100),
+            Forage | Clip | Practice => Some(100),
             SowBeans | SowTurnip => Some(80),
             SortSeed | Water => Some(50),
             Harvest => Some(60),
-            Compost | DryFood => Some(70),
+            Compost | DryFood | Chat => Some(70),
             Store | Feed | Take | TakeDry | UnloadRack => Some(40),
             Rest => Some(90),
             Sleep => Some(MAX_DURATION),
@@ -151,9 +155,8 @@ impl Intent {
                 Forage | Clip => gap <= SIGHT + 71.,
                 LeaveFood | Pickup => gap <= 71.,
                 a if a.gardening() || a.preserving() => gap <= SITE_RADIUS,
-                Play | Unwind | Wash | Eat | Rest | Store | Feed | Take | Weave | Treat => {
-                    gap <= 71.
-                }
+                a if a.daily() => gap <= 71.,
+                Eat | Rest | Store | Feed | Take | Weave | Treat => gap <= 71.,
                 Sell | Buy | Process | Steal => gap <= 95. && self.target == common(cols),
                 Sleep | Furnish => gap <= 71. && Some(self.target) == home,
                 _ => false,
@@ -221,12 +224,20 @@ impl Human {
         }
         self.hunger_in -= effort;
     }
+    pub fn travel_progress(&self) -> f64 {
+        self.distance
+    }
+    pub fn travel_cost(remainder: f64, from: Point, to: Point) -> (f64, u16) {
+        let total = remainder + from.distance_squared(to).sqrt();
+        (total % 100., (total / 100.).floor() as u16)
+    }
     pub fn travel(&mut self, from: Point, to: Point) {
-        self.distance += from.distance_squared(to).sqrt();
-        while self.distance >= 100. {
-            self.distance -= 100.;
+        let (remainder, effort) = Self::travel_cost(self.distance, from, to);
+        self.distance = remainder;
+        for _ in 0..effort {
             self.stamina = self.stamina.saturating_sub(1);
-            self.metabolize(10 + self.carrying);
+            // Conditioning improves walking economy, never carrying capacity.
+            self.metabolize(10 - u16::from(self.needs.fitness()) / 20 + self.carrying);
         }
     }
     /// Advance the body even when busy or disconnected. The same sample
@@ -339,6 +350,7 @@ impl Human {
                 }) && version >= 8
                     && self.alive()
                     && (version >= 15 || !w.action.construction())
+                    && (version >= 20 || !w.action.pursuit())
                     && w.started_at <= tick
                     && tick < w.ends_at
                     && w.ends_at == self.ready_at
@@ -353,9 +365,11 @@ impl Human {
                 version >= 8
                     && (version >= 15 || !a.action.construction())
                     && (version >= 19 || !a.action.contact())
+                    && (version >= 20 || !a.action.pursuit())
                     && a.action.duration().is_some()
                     && a.tick <= tick
                     && self.working.is_none_or(|w| a.tick <= w.started_at)
+                    && (a.code != "no_partner" || matches!(a.action, Chat | Comfort))
                     && matches!(
                         a.code.as_str(),
                         "ok" | "moved"
@@ -404,6 +418,7 @@ impl Human {
                             | "no_litter"
                             | "compost_full"
                             | "no_water"
+                            | "no_partner"
                             | "not_dry"
                             | "escaped"
                             | "refused"

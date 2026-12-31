@@ -196,6 +196,8 @@ impl Stores {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Resident {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outlook: Option<behavior::goap::Outlook>,
     #[serde(default)]
     kin: life::Kin,
     cell: usize,
@@ -253,7 +255,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=19, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=20, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -274,6 +276,7 @@ impl TownSave {
             return Err("invalid town founding".into());
         }
         t.restore_contacts(self.version, tick, s)?;
+        t.restore_plans(self.version, tick, s.cols)?;
         if t.stores.cols() != s.cols {
             return Err("invalid settlement width".into());
         }
@@ -463,6 +466,7 @@ impl Town {
                     (std::f64::consts::TAU * f64::from(roll) / f64::from(u32::MAX)).sin_cos();
                 let position = origin.steer(dx, dy, 12. + f64::from(roll % 30));
                 Resident {
+                    outlook: None,
                     kin: life::Kin::at(site),
                     cell: site,
                     motion: Motion::at(position),
@@ -521,7 +525,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: if self.stores.scattered() { 19 } else { 17 },
+            version: if self.stores.scattered() { 20 } else { 17 },
             ecology,
             settlement: self.clone(),
         }

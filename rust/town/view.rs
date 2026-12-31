@@ -190,6 +190,7 @@ impl Town {
         let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
             "interactions":self.contacts.as_ref().map(|book|&book.totals),
+            "autonomy":self.stores.scattered().then(||self.autonomy_summary()),
             "hasPlaza":self.stores.plaza().is_some(),
             "founders":self.stores.founders(),
             "unhoused":self.residents.iter().filter(|r|r.body.alive() && r.house().is_none()).count(),
@@ -239,6 +240,7 @@ impl Town {
                 json!({"id":format!("resident-{}",index+1),"kind":"resident",
                 "rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
                 "strategy":self.preparedness(s,tick,index,false),
+                "outlook":r.outlook.as_ref().map(|o|o.view(s.seed,index)),
                 "seekingRoof":r.plan.is_some_and(|t| t.action==Action::Shelter),
                 "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":self.name(index),"home":r.house().map(|h|format!("h{h}")),
                 "cellId":format!("h{}",r.cell),"activity":r.activity,

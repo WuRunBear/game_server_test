@@ -1,4 +1,5 @@
 use super::*;
+mod pursuits;
 #[test]
 fn preferences_are_individual() {
     let mut scores = (0..PEOPLE).map(|i| Style::new(17, i as u64).social);

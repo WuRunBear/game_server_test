@@ -197,6 +197,7 @@ impl Town {
         r.body.alive()
             && r.motion.goal.is_none()
             && r.plan.is_none()
+            && !r.outlook.as_ref().is_some_and(|o| o.busy())
             && r.order.is_none()
             && !r.advised
             && r.activity != Sleep

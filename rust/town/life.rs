@@ -166,6 +166,9 @@ impl Resident {
             && self.motion.goal.is_none()
     }
     pub fn stop(&mut self, s: &mut EcologySave) {
+        if let Some(o) = &mut self.outlook {
+            o.stop();
+        }
         self.order = None;
         self.plan = None;
         self.motion.goal = None;
@@ -251,6 +254,7 @@ impl Town {
                     draw(seed ^ 0xa111, day, i),
                 );
                 births.push(Resident {
+                    outlook: self.stores.scattered().then(Default::default),
                     kin: Kin {
                         house: a.house(),
                         parents: Some([i, partner]),
