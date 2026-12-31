@@ -400,26 +400,29 @@ export function grazeLocalPlant(
 }
 
 /**
- * Graze from the nearest live rooted patches around a tile (3x3 neighbourhood,
- * same tile first, then by squared distance / tile index). One tick's intake is
- * spread across touching patches, so an animal standing just beside a tuft can
- * still reach it. Returns total eaten and whether any stock changed.
+ * Graze from the local rooted patch around a tile: current tile first, then
+ * expanding Chebyshev rings up to `radius` (0 = current tile only, 1 = 3x3).
+ * Tiles are ordered by squared distance and tile index; remaining intake spills
+ * to the next closest live tile only after closer stock is exhausted. Because
+ * per-tile stock is finite and preserves `ECOLOGY_GRAZING_RESERVE`, a local
+ * patch eventually depletes and the animal must relocate to keep eating.
  */
-export function grazeNearbyForage(
+export function grazeLocalPatch(
   eco: TownEcologyComponent,
   forage: TownForageComponent,
   map: TownMap,
   centerTile: number,
+  radius: number,
   canEatBiome: (biome: ForageBiome) => boolean,
   amount: number,
 ): { eaten: number; changed: boolean } {
   if (!Number.isFinite(amount) || amount <= 0) return { eaten: 0, changed: false };
+  const r = Math.max(0, Math.floor(radius));
   const cx = centerTile % map.width;
   const cy = Math.floor(centerTile / map.width);
   const options: Array<{ tile: number; biome: ForageBiome; dist: number }> = [];
-  // 5x5 neighbourhood: reach nearby tufts while still preferring the closest.
-  for (let dy = -2; dy <= 2; dy += 1) {
-    for (let dx = -2; dx <= 2; dx += 1) {
+  for (let dy = -r; dy <= r; dy += 1) {
+    for (let dx = -r; dx <= r; dx += 1) {
       const x = cx + dx;
       const y = cy + dy;
       if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
@@ -444,6 +447,21 @@ export function grazeNearbyForage(
     }
   }
   return { eaten: round6(eaten), changed };
+}
+
+/**
+ * Legacy 5x5 helper (kept for callers that want a wider reach). New animal
+ * behavior uses the species-sized `grazeLocalPatch`.
+ */
+export function grazeNearbyForage(
+  eco: TownEcologyComponent,
+  forage: TownForageComponent,
+  map: TownMap,
+  centerTile: number,
+  canEatBiome: (biome: ForageBiome) => boolean,
+  amount: number,
+): { eaten: number; changed: boolean } {
+  return grazeLocalPatch(eco, forage, map, centerTile, 2, canEatBiome, amount);
 }
 
 /** Apply hazard stress to local plants/soil (returns lost plant biomass). */

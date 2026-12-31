@@ -216,6 +216,17 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       daily history directories + `docs/town.md` §Daily history;
       screenshot `docs/screenshots/town-history-observer.png`.
 
+- [x] **4.11 Emergent animal foraging & shared base behaviors** — finite
+      local `TownEcology.plantBiomass` patch consumption (`grazeLocalPatch`),
+      depletion/ratio-improvement-triggered relocation with failed-search
+      backoff, shared six base behaviors (`rest/forage/move/flee/pursue/social`)
+      mapped onto existing wire labels, per-species `SPECIES_FORAGE_DEFS`
+      params/bouts, heritable foraging strategy derived from existing genome
+      loci (no schema/locus changes), wild free-roaming vs domestic home range,
+      livestock pasture preference with forage fallback, short realtime bouts,
+      multi-day balance/perf/relocation tests (`tests/town/foraging-emergence.test.ts`);
+      dashboard hover/detail shows base behavior, gait and walk/run speeds;
+      docs `docs/town.md` §locomotion/shared base behaviors, `docs/town-ecology.md`.
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
@@ -226,7 +237,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 981 after 4.5–4.10, locomotion gait and reference-gap work).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 997 after 4.5–4.11, locomotion gait and reference-gap work).
 
 ## Phase 6 — Survival Island depth
 

@@ -63,14 +63,12 @@ import {
 import {
   AGE_SPEED_FACTOR,
   ANIMAL_HIGH_ANGER_THRESHOLD,
-  ANIMAL_HIGH_DISGUST_THRESHOLD,
   ANIMAL_HIGH_FEAR_THRESHOLD,
-  ANIMAL_HIGH_JOY_THRESHOLD,
-  ANIMAL_HIGH_SADNESS_THRESHOLD,
   CLINIC_RECOVERY_ENERGY_BONUS,
   COLOCATED_SOCIAL_BONUS,
   DOMESTIC_SPECIES,
   FLEE_CHECK_INTERVAL,
+  FORAGE_BIOMES,
   FORAGE_BIOME_DENSITY,
   HOME_HYGIENE_COMFORT_BONUS,
   HOME_REST_ENERGY_COMFORT_BONUS,
@@ -94,6 +92,7 @@ import {
   SOCIAL_ENCOUNTER_BOOST,
   SOCIAL_EVENT_COOLDOWN_TICKS,
   SPECIES_DEFS,
+  SPECIES_FORAGE_DEFS,
   TOWN_TICKS_PER_DAY,
   TOWN_TIME_SCALE,
   VISITOR_RADIUS,
@@ -111,6 +110,7 @@ import {
   weatherForTick,
   type AnimalBehavior,
   type AnimalSpecies,
+  type ForageBiome,
   type HazardKind,
   type TemperatureBand,
   type WeatherKind,
@@ -186,6 +186,7 @@ import {
   forageBiomeAtTile,
   forageIntakePerTick,
   gestationTicksFor,
+  isForagingSpecies,
   isPetSpecies,
   makePregnancy,
   matingCooldownTicksFor,
@@ -194,6 +195,12 @@ import {
   satietyDecayPerTick,
   speciesCanForageBiome,
 } from "./lifecycle.js";
+import {
+  behaviorLabelForBase,
+  deriveAnimalForagingStrategy,
+  findNearbyLiveForageTile,
+  localForagePatchRatio,
+} from "./foraging.js";
 import {
   animalCoverScore,
   animalRestChance,
@@ -234,7 +241,7 @@ import { createHazardsSystem } from "./hazards.js";
 import { createHealthSystem, hasLivingDoctor, isSymptomatic } from "./health.js";
 import { createSecuritySystem } from "./security.js";
 import { createWorkSystem } from "./work.js";
-import { ECOLOGY_GRAZING_RESERVE, createLocalEcologySystem, ensureTownEcology, grazeNearbyForage } from "./ecology.js";
+import { ECOLOGY_GRAZING_RESERVE, createLocalEcologySystem, ensureTownEcology, grazeLocalPatch } from "./ecology.js";
 import { createExposureSystem, movementSpeedFactor } from "./hydrology.js";
 
 // ---------------------------------------------------------------------------
@@ -1049,7 +1056,7 @@ function candidateTilesForAnimal(
   eid: EntityId,
   prefs: AnimalPreferencesComponent,
   emotions: EmotionsComponent,
-  motion: AnimalMotionComponent,
+  anchorTile: number,
   currentTile: number,
   tick: number,
   seed: number,
@@ -1073,7 +1080,7 @@ function candidateTilesForAnimal(
       candidates = samplePoolCandidates(pool, 10, seed, eid, tick, 0xf0);
       const near = collectNearbyCandidates(
         map,
-        motion.homeTile,
+        anchorTile,
         6,
         (tx, ty) => isWalkableTile(map, tx, ty),
         seed,
@@ -1089,7 +1096,7 @@ function candidateTilesForAnimal(
       const radius = 5 + exploreBonus;
       candidates = collectNearbyCandidates(
         map,
-        motion.homeTile,
+        anchorTile,
         radius,
         (tx, ty) => isWalkableTile(map, tx, ty),
         seed,
@@ -1104,7 +1111,7 @@ function candidateTilesForAnimal(
       const radius = 9 + exploreBonus;
       candidates = collectNearbyCandidates(
         map,
-        motion.homeTile,
+        anchorTile,
         radius,
         (tx, ty) => isWalkableTile(map, tx, ty),
         seed,
@@ -1120,7 +1127,7 @@ function candidateTilesForAnimal(
       const radius = (species === "dog" ? 5 : 4) + exploreBonus;
       candidates = collectNearbyCandidates(
         map,
-        motion.homeTile,
+        anchorTile,
         radius,
         (tx, ty) => isWalkableTile(map, tx, ty),
         seed,
@@ -1134,7 +1141,7 @@ function candidateTilesForAnimal(
     case "chicken": {
       candidates = collectNearbyCandidates(
         map,
-        motion.homeTile,
+        anchorTile,
         3 + exploreBonus,
         (tx, ty) => isWalkableTile(map, tx, ty),
         seed,
@@ -1282,20 +1289,61 @@ function findBirthTile(
   return centerTile;
 }
 
-function defaultWanderBehavior(species: AnimalSpecies): AnimalBehavior {
-  switch (species) {
-    case "deer":
-    case "cow":
-    case "sheep":
-    case "horse":
-      return "grazing";
-    case "chicken":
-      return "pecking";
-    case "dog":
-      return "patrolling";
-    default:
-      return "wandering";
+/** Convert a bout duration expressed in legacy 2400-ticks/day units to live ticks. */
+function liveAnimalBoutTicks(legacyTicks: number): number {
+  return Math.max(1, Math.round(townTicks(legacyTicks)));
+}
+
+/** Species-specific live-forage destination filter (pasture is a preference, not a hard lock). */
+function animalForageTileAllowed(
+  _map: TownMap,
+  species: AnimalSpecies,
+): (tile: number, biome: ForageBiome) => boolean {
+  return (_tile, biome) => speciesCanForageBiome(species, biome);
+}
+
+/** Deterministic nearby walkable destination used when a move bout has no scored target. */
+function pickNearbyWalkableMoveTile(
+  map: TownMap,
+  fromTile: number,
+  seed: number,
+  eid: EntityId,
+  tick: number,
+  anchorTile: number,
+  maxHomeDistance: number,
+  tileAllowed?: (tile: number) => boolean,
+): number | null {
+  const candidates = collectNearbyCandidates(
+    map,
+    fromTile,
+    2,
+    (tx, ty) => isWalkableTile(map, tx, ty),
+    seed,
+    eid,
+    tick,
+    8,
+    0x77a7,
+  );
+  const ax = anchorTile % map.width;
+  const ay = Math.floor(anchorTile / map.width);
+  for (const tile of candidates) {
+    if (tile === fromTile) continue;
+    if (tileAllowed !== undefined && !tileAllowed(tile)) continue;
+    if (maxHomeDistance > 0) {
+      const tx = tile % map.width;
+      const ty = Math.floor(tile / map.width);
+      if (Math.max(Math.abs(tx - ax), Math.abs(ty - ay)) > maxHomeDistance) continue;
+    }
+    return tile;
   }
+  return null;
+}
+
+/** Transient failed-search backoff: avoid per-tick search/pathfinding churn on barren ground. */
+function animalForageSearchBackoffTicks(strategy: {
+  boutLegacyTicks: { move: number };
+}): number {
+  return liveAnimalBoutTicks(Math.max(8, Math.ceil(strategy.boutLegacyTicks.move * 4)));
 }
 
 export function createAnimalSystem(sim: TownSim): System {
@@ -1524,7 +1572,11 @@ export function createAnimalSystem(sim: TownSim): System {
       const genome = ensureAnimalGenome(world, eid, sim.seed, info);
       let lifecycle = ensureAnimalLifecycle(world, eid, sim.seed, info, genome);
       const phenotypes = expressAnimalGenome(genome);
+      const strategy = deriveAnimalForagingStrategy(species, genome);
       const tile = tileOfPosition(map, transform.x, transform.y);
+      // Wild animals anchor local wandering around their current tile (stable
+      // across snapshot restore); domestic animals keep their home/yard anchor.
+      const anchorTile = info.wild ? tile : motion.homeTile;
 
       // --- Lifecycle: aging, old age, satiety/forage/pet feeding, starvation ---
       lifecycle = { ...lifecycle, ageTicks: lifecycle.ageTicks + 1 };
@@ -1553,11 +1605,12 @@ export function createAnimalSystem(sim: TownSim): System {
         const scavenging = pet && satiety < PET_SCAVENGE_SATIETY_THRESHOLD;
         if (!pet || scavenging) {
           const intake = forageIntakePerTick(species, genome, scavenging);
-          const result = grazeNearbyForage(
+          const result = grazeLocalPatch(
             eco,
             forage,
             map,
             tile,
+            strategy.patchRadius,
             (biome) => speciesCanForageBiome(species, biome),
             intake.biomass,
           );
@@ -1863,12 +1916,12 @@ export function createAnimalSystem(sim: TownSim): System {
               eid,
               prefs,
               emotions,
-              motion,
+              anchorTile,
               tile,
               ctx.tick,
               sim.seed,
-                eco,
-              )
+              eco,
+            )
             const best = selectBestAnimalCandidate(
               map,
               candidates,
@@ -1876,7 +1929,7 @@ export function createAnimalSystem(sim: TownSim): System {
               emotions,
               {
                 currentTile: tile,
-                homeTile: motion.homeTile,
+                homeTile: anchorTile,
                 weather: weatherKind,
                 cycleActive,
                 sameSpecies: sameSpeciesPoints,
@@ -2038,108 +2091,306 @@ export function createAnimalSystem(sim: TownSim): System {
         }
       }
 
-      // --- Normal decision (preference/emotion-scored destination or rest) ---
-      if (ctx.tick >= motion.nextDecisionTick) {
-        const span = Math.max(1, def.decisionMax - def.decisionMin + 1);
-        let interval = def.decisionMin + (hash32(sim.seed, eid, ctx.tick, 404) % span);
-        if (emotions.joy >= ANIMAL_HIGH_JOY_THRESHOLD) {
-          interval = Math.round(interval * 1.25);
-        }
-        if (emotions.fear >= ANIMAL_HIGH_FEAR_THRESHOLD) {
-          interval = Math.round(interval * 0.75);
-        }
-        motion.nextDecisionTick = ctx.tick + Math.max(townTicks(12), interval);
-        const roll = hash32(sim.seed, eid, ctx.tick, 405) % 100;
-        let dest: number | null = null;
-        let behavior: AnimalBehavior = state.behavior;
-        let clear = false;
-        let handled = false;
+      // --- Shared base behavior: patch arrival, depletion-triggered switch, bouts ---
+      const moveLabel = behaviorLabelForBase(species, "move");
+      const forageLabel = behaviorLabelForBase(species, "forage");
+      const pet = isPetSpecies(species);
+      const scavenging = pet && lifecycle.satiety < PET_SCAVENGE_SATIETY_THRESHOLD;
+      const activelyForages = isForagingSpecies(species) && (!pet || scavenging);
+      const preferredForageBiome = (FORAGE_BIOMES as readonly string[]).includes(prefs.favoriteBiome)
+        ? (prefs.favoriteBiome as ForageBiome)
+        : null;
+      const livestockPasturePreference =
+        species === "cow" || species === "sheep" || species === "horse";
 
-        if (species === "dog") {
-          const owner =
-            info.ownerResidentId !== null ? residentById.get(info.ownerResidentId) : undefined;
-          const night = !cycleActive;
-          if (owner && !night) {
-            const dist = Math.hypot(owner.x - transform.x, owner.y - transform.y);
-            if (dist > 2.2) {
-              dest = tileOfPosition(map, owner.x, owner.y);
-              behavior = "following";
-              handled = true;
-            }
+      let movingToForage =
+        motion.destKey !== null && motion.destKey.startsWith("forage:") && motion.destTile !== null;
+      if (movingToForage) {
+        const arrived = motion.destTile === tile || isAtDestination(motion);
+        if (arrived) {
+          clearDestination(motion);
+          movingToForage = false;
+          motion.nextForageSearchTick = 0;
+          motion.nextDecisionTick = Math.max(
+            motion.nextDecisionTick,
+            ctx.tick + liveAnimalBoutTicks(strategy.boutLegacyTicks.forage),
+          );
+          state = setAnimalBehavior(world, eid, state, forageLabel);
+        }
+      }
+
+      // Depletion-triggered patch switch: a hungry forager on a local patch
+      // below its species+heritable threshold immediately paths to a nearby
+      // live richer tile (after a failed-search backoff); on arrival it resumes
+      // its species forage label.
+      if (
+        !movingToForage &&
+        activelyForages &&
+        state.behavior !== "sleeping" &&
+        state.behavior !== "fleeing" &&
+        state.behavior !== "hunting" &&
+        ctx.tick >= (motion.nextForageSearchTick ?? 0)
+      ) {
+        const patchRatio = localForagePatchRatio(map, eco, species, tile, strategy.patchRadius);
+        if (
+          patchRatio <= strategy.depletionThreshold &&
+          lifecycle.satiety < strategy.satietyTarget
+        ) {
+          const candidate = findNearbyLiveForageTile(map, eco, species, tile, strategy, {
+            homeTile: anchorTile,
+            homeRangeRadius: info.wild ? 0 : SPECIES_FORAGE_DEFS[species].homeRangeRadius,
+            allowed: animalForageTileAllowed(map, species),
+            preferredBiome: preferredForageBiome,
+            strictPreferredBiome: livestockPasturePreference,
+            currentRatio: patchRatio,
+            seed: sim.seed,
+            eid,
+            tick: ctx.tick,
+          });
+          let routed = false;
+          if (
+            candidate !== null &&
+            candidate.tile !== tile &&
+            setPathDestination(sim, motion, tile, candidate.tile, `forage:${eid}:${ctx.tick}`)
+          ) {
+            routed = true;
+            movingToForage = true;
+            motion.nextForageSearchTick = 0;
+            motion.nextDecisionTick = ctx.tick + liveAnimalBoutTicks(strategy.boutLegacyTicks.move);
+            state = setAnimalBehavior(world, eid, state, moveLabel);
+          }
+          if (!routed) {
+            motion.nextForageSearchTick =
+              ctx.tick + animalForageSearchBackoffTicks(strategy);
           }
         }
+      }
 
-        if (!handled && lifecycle.ageTicks < lifecycle.maturityTicks) {
-          const motherId = genome.parentIds[0];
-          if (motherId !== null && world.hasEntity(motherId)) {
-            const motherTr = world.getTransform(motherId);
-            if (motherTr) {
-              const dist = Math.hypot(motherTr.x - transform.x, motherTr.y - transform.y);
+      // --- Normal decision on bout expiry (shared weighted activity budget) ---
+      const arrivedAtDestination =
+        motion.destTile !== null && !movingToForage && isAtDestination(motion);
+      if (arrivedAtDestination) {
+        // Don't keep a "moving" label standing still after arrival; decide the
+        // next action immediately (move fallback / rest / forage).
+        motion.nextDecisionTick = Math.min(motion.nextDecisionTick, ctx.tick);
+      }
+      const activePath = motion.destTile !== null && !isAtDestination(motion);
+      if (ctx.tick >= motion.nextDecisionTick) {
+        if (movingToForage || activePath) {
+          // Keep walking to the chosen destination; do not re-roll mid-path.
+          motion.nextDecisionTick = ctx.tick + liveAnimalBoutTicks(strategy.boutLegacyTicks.move);
+        } else {
+          if (motion.destTile !== null) clearDestination(motion);
+          let dest: number | null = null;
+          let behavior: AnimalBehavior = state.behavior;
+          let clear = false;
+          let handled = false;
+          let nextLegacyBout = strategy.boutLegacyTicks.move;
+          let pathKind: "forage" | "social" | "wander" | null = null;
+          const restBehavior: AnimalBehavior =
+            !cycleActive && (species === "cat" || species === "bird" || species === "dog")
+              ? "sleeping"
+              : behaviorLabelForBase(species, "rest");
+
+          if (species === "dog") {
+            const owner =
+              info.ownerResidentId !== null ? residentById.get(info.ownerResidentId) : undefined;
+            const night = !cycleActive;
+            if (owner && !night) {
+              const dist = Math.hypot(owner.x - transform.x, owner.y - transform.y);
               if (dist > 2.2) {
-                dest = tileOfPosition(map, motherTr.x, motherTr.y);
+                dest = tileOfPosition(map, owner.x, owner.y);
                 behavior = "following";
+                nextLegacyBout = strategy.boutLegacyTicks.social;
+                pathKind = "social";
                 handled = true;
               }
             }
           }
-        }
 
-        // Hungry predators roam toward the nearest available prey (then hunt
-        // once it enters huntRadius / a chase trigger fires).
-        if (!handled && def.prey.length > 0 && lifecycle.satiety < 65) {
-          let nearestPreyEid: EntityId | null = null;
-          let nearestPreyDist = Infinity;
-          let nearestPreyTile: number | null = null;
-          for (const otherEid of world.query(AnimalInfo)) {
-            if (otherEid === eid) continue;
-            const otherInfo = world.getComponent(otherEid, AnimalInfo);
-            if (otherInfo === undefined || !def.prey.includes(otherInfo.species)) continue;
-            const otherTr = world.getTransform(otherEid);
-            if (!otherTr) continue;
-            const d = Math.hypot(otherTr.x - transform.x, otherTr.y - transform.y);
-            if (d < nearestPreyDist - 1e-9 || (Math.abs(d - nearestPreyDist) <= 1e-9 && (nearestPreyEid === null || otherEid < nearestPreyEid))) {
-              nearestPreyDist = d;
-              nearestPreyEid = otherEid;
-              nearestPreyTile = tileOfPosition(map, otherTr.x, otherTr.y);
+          if (!handled && lifecycle.ageTicks < lifecycle.maturityTicks) {
+            const motherId = genome.parentIds[0];
+            if (motherId !== null && world.hasEntity(motherId)) {
+              const motherTr = world.getTransform(motherId);
+              if (motherTr) {
+                const dist = Math.hypot(motherTr.x - transform.x, motherTr.y - transform.y);
+                if (dist > 2.2) {
+                  dest = tileOfPosition(map, motherTr.x, motherTr.y);
+                  behavior = "following";
+                  nextLegacyBout = strategy.boutLegacyTicks.social;
+                  pathKind = "social";
+                  handled = true;
+                }
+              }
             }
           }
-          if (nearestPreyTile !== null && nearestPreyDist > 1.5) {
-            dest = nearestPreyTile;
-            behavior = "wandering";
-            handled = true;
-          }
-        }
 
-        if (!handled) {
-          let restChance = animalRestChance(
-            species,
-            prefs,
-            emotions,
-            cycleActive,
-            weatherKind,
-          );
-          if (lifecycle.satiety < 35) restChance = 0;
-          else if (lifecycle.satiety < 60) restChance = Math.max(5, restChance - 40);
-          const wantsCover =
-            badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover;
-          const restBehavior: AnimalBehavior =
-            !cycleActive && (species === "cat" || species === "bird" || species === "dog")
-              ? "sleeping"
-              : "resting";
-          if (roll < restChance) {
-            if (wantsCover) {
+          // Hungry predators roam toward the nearest available prey (then hunt
+          // once it enters huntRadius / a chase trigger fires).
+          if (!handled && def.prey.length > 0 && lifecycle.satiety < 65) {
+            let nearestPreyEid: EntityId | null = null;
+            let nearestPreyDist = Infinity;
+            let nearestPreyTile: number | null = null;
+            for (const otherEid of world.query(AnimalInfo)) {
+              if (otherEid === eid) continue;
+              const otherInfo = world.getComponent(otherEid, AnimalInfo);
+              if (otherInfo === undefined || !def.prey.includes(otherInfo.species)) continue;
+              const otherTr = world.getTransform(otherEid);
+              if (!otherTr) continue;
+              const d = Math.hypot(otherTr.x - transform.x, otherTr.y - transform.y);
+              if (
+                d < nearestPreyDist - 1e-9 ||
+                (Math.abs(d - nearestPreyDist) <= 1e-9 &&
+                  (nearestPreyEid === null || otherEid < nearestPreyEid))
+              ) {
+                nearestPreyDist = d;
+                nearestPreyEid = otherEid;
+                nearestPreyTile = tileOfPosition(map, otherTr.x, otherTr.y);
+              }
+            }
+            if (nearestPreyTile !== null && nearestPreyDist > 1.5) {
+              dest = nearestPreyTile;
+              behavior = moveLabel;
+              nextLegacyBout = strategy.boutLegacyTicks.move;
+              pathKind = "wander";
+              handled = true;
+            }
+          }
+
+          if (!handled) {
+            const restChance = animalRestChance(
+              species,
+              prefs,
+              emotions,
+              cycleActive,
+              weatherKind,
+            );
+            const weightForage = activelyForages
+              ? strategy.activityWeights.forage *
+                (lifecycle.satiety < strategy.hungerThreshold
+                  ? 2.4
+                  : lifecycle.satiety >= strategy.satietyTarget
+                    ? 0.15
+                    : 1)
+              : 0;
+            const weightRest =
+              strategy.activityWeights.rest *
+              (lifecycle.satiety >= strategy.satietyTarget
+                ? 1.7
+                : lifecycle.satiety < strategy.hungerThreshold
+                  ? 0.5
+                  : 1) *
+              (0.6 + restChance / 120);
+            const weightMove = strategy.activityWeights.move * (cycleActive ? 1 : 0.7);
+            const weightSocial =
+              strategy.activityWeights.social *
+              (0.7 + 0.6 * (clamp(prefs.sociability, 0, 100) / 100));
+            const totalWeight = weightForage + weightRest + weightMove + weightSocial;
+            const roll =
+              totalWeight > 0
+                ? ((hash32(sim.seed, eid, ctx.tick, 406) >>> 0) / 4294967296) * totalWeight
+                : 0;
+            let chosen: "forage" | "rest" | "move" | "social" = "move";
+            if (roll < weightForage) chosen = "forage";
+            else if (roll < weightForage + weightRest) chosen = "rest";
+            else if (roll < weightForage + weightRest + weightMove) chosen = "move";
+            else if (totalWeight > 0) chosen = "social";
+
+            if (chosen === "rest") {
+              behavior = restBehavior;
+              nextLegacyBout = strategy.boutLegacyTicks.rest;
+              const wantsCover =
+                badWeather && !isBadWeather(prefs.favoriteWeather) && !atCover;
+              if (wantsCover) {
+                const candidates = candidateTilesForAnimal(
+                  map,
+                  species,
+                  eid,
+                  prefs,
+                  emotions,
+                  anchorTile,
+                  tile,
+                  ctx.tick,
+                  sim.seed,
+                  eco,
+                );
+                const best = selectBestAnimalCandidate(
+                  map,
+                  candidates,
+                  prefs,
+                  emotions,
+                  {
+                    currentTile: tile,
+                    homeTile: anchorTile,
+                    weather: weatherKind,
+                    cycleActive,
+                    sameSpecies: sameSpeciesPoints,
+                  },
+                  sim.seed,
+                  eid,
+                  ctx.tick,
+                  foragingContext,
+                );
+                if (
+                  best !== tile &&
+                  animalCoverScore(map, best, prefs) > animalCoverScore(map, tile, prefs)
+                ) {
+                  dest = best;
+                } else {
+                  clear = true;
+                }
+              } else {
+                clear = true;
+              }
+            } else if (chosen === "forage") {
+              behavior = forageLabel;
+              nextLegacyBout = strategy.boutLegacyTicks.forage;
+              const patchRatio = localForagePatchRatio(map, eco, species, tile, strategy.patchRadius);
+              if (
+                patchRatio <= strategy.depletionThreshold &&
+                lifecycle.satiety < strategy.satietyTarget
+              ) {
+                if (ctx.tick >= (motion.nextForageSearchTick ?? 0)) {
+                  const candidate = findNearbyLiveForageTile(map, eco, species, tile, strategy, {
+                    homeTile: anchorTile,
+                    homeRangeRadius: info.wild ? 0 : SPECIES_FORAGE_DEFS[species].homeRangeRadius,
+                    allowed: animalForageTileAllowed(map, species),
+                    preferredBiome: preferredForageBiome,
+                    strictPreferredBiome: livestockPasturePreference,
+                    currentRatio: patchRatio,
+                    seed: sim.seed,
+                    eid,
+                    tick: ctx.tick,
+                  });
+                  if (candidate !== null && candidate.tile !== tile) {
+                    dest = candidate.tile;
+                    behavior = moveLabel;
+                    nextLegacyBout = strategy.boutLegacyTicks.move;
+                    pathKind = "forage";
+                  } else {
+                    clear = true;
+                    motion.nextForageSearchTick =
+                      ctx.tick + animalForageSearchBackoffTicks(strategy);
+                  }
+                } else {
+                  clear = true;
+                }
+              } else {
+                clear = true;
+              }
+            } else if (chosen === "social") {
               const candidates = candidateTilesForAnimal(
                 map,
                 species,
                 eid,
                 prefs,
                 emotions,
-                motion,
+                anchorTile,
                 tile,
                 ctx.tick,
                 sim.seed,
-                  eco,
-                )
+                eco,
+              );
               const best = selectBestAnimalCandidate(
                 map,
                 candidates,
@@ -2147,7 +2398,7 @@ export function createAnimalSystem(sim: TownSim): System {
                 emotions,
                 {
                   currentTile: tile,
-                  homeTile: motion.homeTile,
+                  homeTile: anchorTile,
                   weather: weatherKind,
                   cycleActive,
                   sameSpecies: sameSpeciesPoints,
@@ -2157,62 +2408,115 @@ export function createAnimalSystem(sim: TownSim): System {
                 ctx.tick,
                 foragingContext,
               );
-              if (best !== tile && animalCoverScore(map, best, prefs) > animalCoverScore(map, tile, prefs)) {
+              if (best !== tile) {
                 dest = best;
-                behavior = restBehavior;
+                pathKind = "social";
               } else {
                 clear = true;
-                behavior = restBehavior;
               }
+              behavior = behaviorLabelForBase(species, "social");
+              nextLegacyBout = strategy.boutLegacyTicks.social;
             } else {
-              clear = true;
-              behavior = restBehavior;
-            }
-          } else {
-            const candidates = candidateTilesForAnimal(
-              map,
-              species,
-              eid,
-              prefs,
-              emotions,
-              motion,
-              tile,
-              ctx.tick,
-              sim.seed,
+              const candidates = candidateTilesForAnimal(
+                map,
+                species,
+                eid,
+                prefs,
+                emotions,
+                anchorTile,
+                tile,
+                ctx.tick,
+                sim.seed,
                 eco,
-              )
-            const best = selectBestAnimalCandidate(
-              map,
-              candidates,
-              prefs,
-              emotions,
-              {
-                currentTile: tile,
-                homeTile: motion.homeTile,
-                weather: weatherKind,
-                cycleActive,
-                sameSpecies: sameSpeciesPoints,
-              },
-              sim.seed,
-              eid,
-              ctx.tick,
-              foragingContext,
-            );
-            if (best !== tile) dest = best;
-            else clear = true;
-            behavior = defaultWanderBehavior(species);
-            if (behavior === "patrolling" && species === "cat") behavior = "wandering";
+              );
+              const best = selectBestAnimalCandidate(
+                map,
+                candidates,
+                prefs,
+                emotions,
+                {
+                  currentTile: tile,
+                  homeTile: anchorTile,
+                  weather: weatherKind,
+                  cycleActive,
+                  sameSpecies: sameSpeciesPoints,
+                },
+                sim.seed,
+                eid,
+                ctx.tick,
+                foragingContext,
+              );
+              if (best !== tile) {
+                dest = best;
+                pathKind = "wander";
+                behavior = moveLabel;
+                nextLegacyBout = strategy.boutLegacyTicks.move;
+              } else {
+                const walkTile = pickNearbyWalkableMoveTile(
+                  map,
+                  tile,
+                  sim.seed,
+                  eid,
+                  ctx.tick,
+                  anchorTile,
+                  info.wild ? 0 : SPECIES_FORAGE_DEFS[species].homeRangeRadius,
+                  livestockPasturePreference
+                    ? (candidateTile) =>
+                        !info.wild && map.tiles[candidateTile] === TILE_PASTURE
+                    : undefined,
+                );
+                if (walkTile !== null) {
+                  dest = walkTile;
+                  pathKind = "wander";
+                  behavior = moveLabel;
+                  nextLegacyBout = strategy.boutLegacyTicks.move;
+                } else if (activelyForages && lifecycle.satiety < strategy.satietyTarget) {
+                  clear = true;
+                  behavior = forageLabel;
+                  nextLegacyBout = strategy.boutLegacyTicks.forage;
+                } else {
+                  clear = true;
+                  behavior = restBehavior;
+                  nextLegacyBout = strategy.boutLegacyTicks.rest;
+                }
+              }
+            }
           }
-        }
 
-        if (clear) {
-          clearDestination(motion);
-        } else if (dest !== null && dest !== tile) {
-          setPathDestination(sim, motion, tile, dest, `wander:${eid}:${ctx.tick}`);
-        } else if (dest !== null && dest === tile) {
-          clearDestination(motion);
+          if (clear) {
+            clearDestination(motion);
+          } else if (dest !== null && dest !== tile) {
+            const prefix = pathKind ?? (behavior === "following" ? "social" : "wander");
+            const pathSet = setPathDestination(sim, motion, tile, dest, `${prefix}:${eid}:${ctx.tick}`);
+            if (!pathSet) {
+              clearDestination(motion);
+              if (pathKind === "forage") {
+                motion.nextForageSearchTick =
+                  ctx.tick + animalForageSearchBackoffTicks(strategy);
+              }
+              if (behavior === moveLabel) {
+                if (activelyForages && lifecycle.satiety < strategy.satietyTarget) {
+                  behavior = forageLabel;
+                  nextLegacyBout = strategy.boutLegacyTicks.forage;
+                } else {
+                  behavior = restBehavior;
+                  nextLegacyBout = strategy.boutLegacyTicks.rest;
+                }
+              } else if (
+                behavior === behaviorLabelForBase(species, "social") &&
+                species !== "dog" &&
+                species !== "cat"
+              ) {
+                behavior = restBehavior;
+                nextLegacyBout = strategy.boutLegacyTicks.rest;
+              }
+            }
+          } else if (dest !== null && dest === tile) {
+            clearDestination(motion);
+          }
+          state = setAnimalBehavior(world, eid, state, behavior);
+          motion.nextDecisionTick = ctx.tick + liveAnimalBoutTicks(nextLegacyBout);
         }
-        state = setAnimalBehavior(world, eid, state, behavior);
       }
 
       advanceAlongPath(world, eid, motion, def.walkSpeed * speedFactor, map);

@@ -42,7 +42,7 @@ No per-plant timer array is persisted; wake times are a pure function of tick,
 seed and id, so restarts never double-process or skip a wake-up. Slot
 assignment, weather/season/hazard multipliers and the update equations are
 tested for exactness, partial-day processing and snapshot-restore determinism
-(`tests/town/ecology.test.ts`). Resident needs/emotions, animal movement and
+with active animal movement (`tests/town/ecology.test.ts`). Resident needs/emotions, animal movement and
 AI timers remain per-tick systems (documented as the remaining C2 scope in
 `docs/gap-plan.md`).
 
@@ -61,15 +61,38 @@ AI timers remain per-tick systems (documented as the remaining C2 scope in
   below `ECOLOGY_ESTABLISH_CHANCE = 20%`. If every neighbour is dead, the patch
   stays empty indefinitely. Removing all living plants in an area therefore
   leads to local extinction without automatic replenishment.
-- **Animal grazing** (`grazeNearbyForage`): an animal consumes its per-tick
-  intake from the nearest live patches within a 5×5-tile neighbourhood (same
-  tile first, then squared distance/tile index). Patches retain a root reserve
-  of `ECOLOGY_GRAZING_RESERVE = 0.08`, so ordinary grazing does not kill a
-  patch; once all nearby patches are at/below the reserve the animal gets no
-  intake and its hunger bias guides it toward live patches (candidates include
-  nearby live forage; rest chance is suppressed when hungry). Each eaten unit
-  returns `25%` of its nutrient content to the local cell as dung litter; the
-  rest is respired/lost (tracked as grazing loss).
+- **Animal grazing** (`grazeLocalPatch`): each foraging tick an animal consumes
+  its intake (biomass scaled by species `intakeScale`; rabbit 1.6×, bird 1.8×,
+  chicken 1×, deer 2.2×, sheep 2.8×, cow 3×, horse 3.2×, predators/pets 1×) from
+  the nearest live tiles in its species-sized local patch around the current
+  tile (`AnimalForagingStrategy.patchRadius`, Chebyshev radius: 0 = current
+  tile only, 1 = 3×3 for deer/cow/sheep/horse; ordered by squared distance/tile
+  index). Patches retain a root reserve of `ECOLOGY_GRAZING_RESERVE = 0.08`,
+  so ordinary grazing does not kill a patch. Satiety uses the steepened
+  foraging-locus conversion `biomass × (0.45 + 1.15*foraging) × (1.1 -
+  0.25*metabolism) * 1.35`. Because per-tile stock is finite, a hungry forager
+  whose local patch ratio (`localForagePatchRatio`: standing edible biomass /
+  capacity within `patchRadius`) falls at/below its species+heritable
+  `depletionThreshold` while `satiety < satietyTarget` immediately switches
+  patch (`isLocalForagePatchDepleted` / `findNearbyLiveForageTile` in
+  `foraging.ts`): deterministic outward Chebyshev ring scan up to the species
+  search radius (every ring scanned; `searchStep` only batches early-stop
+  checks), skipping non-walkable tiles and requiring a candidate ratio
+  `>= currentRatio + minImprovement` (default 0.06) over the current patch
+  (initially `>= max(minimumRatio, depletionThreshold)`, with a
+  `minimumRatio`-only fallback) so equal/depleted tiles do not churn; failed searches
+  or paths set the transient `AnimalMotion.nextForageSearchTick` backoff
+  (scaled `max(8, ceil(moveBout × 4))` legacy ticks). Wild animals pass home
+  range 0/current-tile anchor (free to relocate from spawn); domestic animals
+  use their `homeRangeRadius` where >0 (dog 10, cat 6, chicken 8). Livestock
+  (cow/sheep/horse) are not pasture-locked: any `speciesCanForageBiome` tile is
+  edible, `strictPreferredBiome` tries live pasture first and falls back to
+  grass/meadow when pasture is depleted. On success the animal paths/walks
+  there (`move` label) and resumes its species `forage` label on arrival — the
+  foraging loop emerges from depletion + satiety feedback. `grazeNearbyForage`
+  remains only a legacy 5×5 wrapper around `grazeLocalPatch(..., 2)`. Each
+  eaten unit returns `25%` of its nutrient content to the local cell as dung
+  litter; the rest is respired/lost (tracked as grazing loss).
 - **Visitor harvest** (`work` forage): completion calls `grazeLocalPlant(...,
   preserveRoot = false)`, so visitors may harvest the last tissue and kill a
   patch; a completed forage consumes up to `0.25` biomass and grants 1

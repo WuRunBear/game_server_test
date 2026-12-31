@@ -2693,6 +2693,15 @@
     grazing: "吃草", wandering: "游荡", resting: "休息", fleeing: "逃跑", hunting: "捕猎",
     eating: "进食", following: "跟随", patrolling: "巡逻", pecking: "啄食", herding: "群聚", sleeping: "睡眠"
   };
+  // Shared base behaviors behind the existing wire labels (rest/forage/move/flee/pursue/social).
+  var ANIMAL_BASE_BEHAVIOR_BY_LABEL = {
+    grazing: "forage", pecking: "forage",
+    resting: "rest", sleeping: "rest",
+    wandering: "move", patrolling: "move",
+    fleeing: "flee", hunting: "pursue", eating: "forage",
+    following: "social", herding: "social"
+  };
+  var ANIMAL_BASE_BEHAVIOR_ZH = { rest: "休息", forage: "采食", move: "移动", flee: "逃跑", pursue: "追猎", social: "社交" };
   var WEATHER_ZH = { clear: "晴朗", overcast: "多云", rain: "下雨", storm: "暴雨" };
   var PHASE_ZH = { night: "夜晚", dawn: "黎明", day: "白天", dusk: "黄昏" };
   var SEASON_ZH = { spring: "春季", summer: "夏季", autumn: "秋季", winter: "冬季" };
@@ -3649,6 +3658,37 @@
   function goalZh(code) { return GOAL_ZH[code] || code || "—"; }
   function aiActionZh(code) { return AI_ACTION_ZH[code] || code || "—"; }
   function behaviorZh(code) { return BEHAVIOR_ZH[code] || code || "—"; }
+  function animalBaseBehavior(code) { return ANIMAL_BASE_BEHAVIOR_BY_LABEL[code] || null; }
+  function animalBaseBehaviorZh(code) {
+    var base = animalBaseBehavior(code);
+    return base ? (ANIMAL_BASE_BEHAVIOR_ZH[base] || base) : "—";
+  }
+  function animalGaitZh(code) {
+    return code === "fleeing" || code === "hunting" ? "奔跑" : "走路";
+  }
+  function animalSpeciesMeta(species) {
+    if (state.speciesById && typeof state.speciesById.get === "function") {
+      var cached = state.speciesById.get(species);
+      if (cached) return cached;
+    }
+    return contentMetaById("animalSpecies", species);
+  }
+  function animalSpeedText(species) {
+    var meta = animalSpeciesMeta(species);
+    if (!meta) return "";
+    var walk = Number(meta.walkSpeed);
+    var run = Number(meta.runSpeed);
+    if (!Number.isFinite(walk) || !Number.isFinite(run) || walk <= 0 || run <= 0) return "";
+    var tps = Number(state.tickRate);
+    if (!Number.isFinite(tps) || tps <= 0) tps = 20;
+    function fmtRate(v) { return v >= 10 ? v.toFixed(1) : v.toFixed(2); }
+    return "走 " + fmtRate(walk * tps) + " / 跑 " + fmtRate(run * tps) + " 格/秒";
+  }
+  function animalBehaviorSummary(code) {
+    var base = animalBaseBehavior(code);
+    return "基础行为：" + (base ? ANIMAL_BASE_BEHAVIOR_ZH[base] + "（" + base + "）" : "—") +
+      " · 步态：" + animalGaitZh(code);
+  }
   function weatherZh(kind) { return WEATHER_ZH[kind] || kind || "—"; }
   function phaseZh(phase) { return PHASE_ZH[phase] || phase || "—"; }
   function seasonZh(id) { return SEASON_ZH[id] || id || "—"; }
@@ -4620,6 +4660,7 @@
       var regionCount = Array.isArray(map.regions) ? map.regions.length : 0;
       parts.push("小镇地图 " + map.width + "×" + map.height + " 格，" + tileCount + " 种地形，" + regionCount + " 个命名区域。");
       parts.push("当前显示：居民 " + d.residents.length + "，野生动物 " + d.wild + "，家养动物 " + d.domestic + "。");
+      parts.push("动物就近采食，小块食物耗尽会换点；受惊或追猎时奔跑，其余时间走路。");
     } else {
       parts.push("地图尚未加载。连接并加入 town 世界后显示小镇地图。");
     }
@@ -7339,7 +7380,9 @@
     function appendChip(sp) {
       var chip = document.createElement("span");
       chip.className = "sp-chip";
-      chip.title = speciesZh(sp.id) + (sp.wild ? "（野生）" : "（家养）");
+      var spSpeedTip = animalSpeedText(sp.id);
+      chip.title = speciesZh(sp.id) + (sp.wild ? "（野生）" : "（家养）") +
+        (spSpeedTip ? " · " + spSpeedTip : "");
       var dot = document.createElement("span");
       dot.className = "sp-dot";
       dot.style.background = SPECIES_COLORS[sp.id] || "#94a3b8";
@@ -13684,7 +13727,13 @@
       setText(el.detAnimalTag, ainfo.wild ? "野生" : "家养");
       setClass(el.detAnimalTag, "brain-badge " + (ainfo.wild ? "wild" : "domestic"));
       setText(el.detailSub, speciesZh(species) + " #" + animal.eid);
-      setText(el.detAnimalBehavior, behaviorZh(beh));
+      var aSpeedTxt = animalSpeedText(species);
+      setText(el.detAnimalBehavior, behaviorZh(beh) + " · " + animalBehaviorSummary(beh) +
+        (aSpeedTxt ? " · " + aSpeedTxt : ""));
+      setTitle(el.detAnimalBehavior, "AnimalState.behavior " + (beh || "—") +
+        " · base " + (animalBaseBehavior(beh) || "—") +
+        " · gait " + (animalGaitZh(beh) === "奔跑" ? "run" : "walk") +
+        (aSpeedTxt ? " · " + aSpeedTxt : ""));
       setText(el.detAnimalHome, ainfo.homeId ? placeLabel(ainfo.homeId) : "—");
       if (ainfo.ownerResidentId) {
         setText(el.detAnimalOwner, residentNameById(ainfo.ownerResidentId, d));
@@ -15600,6 +15649,9 @@
         var alines = [];
         alines.push('<div class="tt-title">' + esc(speciesZh(sp)) + ' <span class="tt-sub">#' + esc(item.eid) + ' · ' + esc(sp) + '</span></div>');
         alines.push('<div class="tt-row">' + (ainfo.wild ? "野生动物" : "家养动物") + ' · ' + esc(behaviorZh(beh)) + '</div>');
+        alines.push('<div class="tt-row">' + esc(animalBehaviorSummary(beh)) + '</div>');
+        var tSpeedTxt = animalSpeedText(sp);
+        if (tSpeedTxt) alines.push('<div class="tt-row">物种步速：' + esc(tSpeedTxt) + '</div>');
         alines.push('<div class="tt-row">栖息地：' + esc(ainfo.homeId ? placeLabel(ainfo.homeId) : "—") +
           (ainfo.ownerResidentId ? ' · 主人 ' + esc(residentNameById(ainfo.ownerResidentId, d)) : '') + '</div>');
         if (item.lifecycle) {
@@ -15950,8 +16002,12 @@
     Object.keys(ACTIVITY_ZH).forEach(function (code) { item(g, ACTIVITY_RING[code], ACTIVITY_ZH[code], "ring"); });
     g = section("居民职业（填充颜色）");
     Object.keys(ROLE_ZH).forEach(function (role) { item(g, ROLE_COLORS[role], ROLE_ZH[role]); });
-    g = section("动物物种（像素造型 + 颜色）");
+    g = section("动物物种（像素造型 + 颜色 · 就近采食）");
     SPECIES_ORDER.forEach(function (sp) { item(g, SPECIES_COLORS[sp], speciesZh(sp)); });
+    var animalNote = document.createElement("p");
+    animalNote.className = "lg-note";
+    animalNote.textContent = "动物就近采食，小块食物耗尽会换点；受惊或追猎时奔跑。基础行为：休息 / 采食 / 移动 / 逃跑 / 追猎 / 社交；悬停动物可看基础行为、步态与走/跑速度。";
+    g.parentNode.appendChild(animalNote);
     g = section("情绪（Emotions · 主调色）");
     EMOTION_KEYS.forEach(function (key) { item(g, EMOTION_COLORS[key], EMOTION_ZH[key] + "（" + EMOTION_SHORT[key] + "）"); });
     g = section("标记");

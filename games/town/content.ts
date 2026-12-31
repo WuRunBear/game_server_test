@@ -802,6 +802,22 @@ export const ANIMAL_BEHAVIORS: readonly AnimalBehavior[] = [
   "sleeping",
 ];
 
+/**
+ * Shared small base-behavior set executed for every animal species. Species
+ * differences come from `SPECIES_FORAGE_DEFS` parameters and visible wire
+ * labels, never from per-species behavior code.
+ */
+export type AnimalBaseBehavior = "rest" | "forage" | "move" | "flee" | "pursue" | "social";
+
+export const ANIMAL_BASE_BEHAVIORS: readonly AnimalBaseBehavior[] = [
+  "rest",
+  "forage",
+  "move",
+  "flee",
+  "pursue",
+  "social",
+];
+
 // ---------------------------------------------------------------------------
 // Roles / schedules
 // ---------------------------------------------------------------------------
@@ -1433,6 +1449,265 @@ export const DOMESTIC_SPECIES: readonly AnimalSpecies[] = [
   "chicken",
   "horse",
 ];
+
+export interface SpeciesActivityWeights {
+  forage: number;
+  rest: number;
+  move: number;
+  social: number;
+}
+
+/**
+ * Species foraging/activity parameter table (all 11 species share the same
+ * base-behavior executor). Durations are expressed in legacy 2400-ticks/day
+ * units and scaled at runtime with `townTicks`; ratios are relative to local
+ * per-tile forage capacity.
+ */
+export interface SpeciesForageDef {
+  /** Wire-visible label while eating local forage. */
+  forageLabel: AnimalBehavior;
+  /** Wire-visible label while resting during the active cycle. */
+  restLabel: AnimalBehavior;
+  /** Wire-visible label while moving/wandering. */
+  moveLabel: AnimalBehavior;
+  /** Wire-visible label while moving with companions (following/herding). */
+  socialLabel: AnimalBehavior;
+  /** Chebyshev radius (tiles) of the small local grazing patch; 0 = current tile only. */
+  patchRadius: number;
+  /** Local patch biomass ratio (0..1 of capacity) at/below which a hungry animal switches patches. */
+  depletionThreshold: number;
+  /** Base search radius (tiles) for a nearby live forage patch. */
+  searchRadius: number;
+  /** Ring spacing for the deterministic expanding live-forage search (1 = every ring). */
+  searchStep: number;
+  /** Max distance from AnimalMotion.homeTile for anchored species; 0 = roam freely. */
+  homeRangeRadius: number;
+  /** Relative biomass intake multiplier (large grazers process more plant matter than rabbits). */
+  intakeScale: number;
+  /** Legacy-tick bout lengths (scaled via townTicks at runtime). */
+  forageBoutLegacyTicks: number;
+  restBoutLegacyTicks: number;
+  moveBoutLegacyTicks: number;
+  socialBoutLegacyTicks: number;
+  /** Satiety below which the animal is hungry and prioritizes foraging. */
+  hungerThreshold: number;
+  /** Satiety at/above which the animal prefers rest/social over active foraging. */
+  satietyTarget: number;
+  /** Relative activity budget weights (before heritable strategy modulation). */
+  activityWeights: SpeciesActivityWeights;
+}
+
+export const SPECIES_FORAGE_DEFS: Readonly<Record<AnimalSpecies, SpeciesForageDef>> = Object.freeze({
+  deer: {
+    forageLabel: "grazing",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 1,
+    depletionThreshold: 0.35,
+    searchRadius: 12,
+    searchStep: 2,
+    homeRangeRadius: 0,
+    intakeScale: 2.2,
+    forageBoutLegacyTicks: 10,
+    restBoutLegacyTicks: 18,
+    moveBoutLegacyTicks: 4,
+    socialBoutLegacyTicks: 6,
+    hungerThreshold: 52,
+    satietyTarget: 90,
+    activityWeights: { forage: 5, rest: 3, move: 2, social: 2 },
+  },
+  rabbit: {
+    forageLabel: "grazing",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 0,
+    depletionThreshold: 0.34,
+    searchRadius: 6,
+    searchStep: 1,
+    homeRangeRadius: 0,
+    intakeScale: 1.6,
+    forageBoutLegacyTicks: 0.8,
+    restBoutLegacyTicks: 2,
+    moveBoutLegacyTicks: 1,
+    socialBoutLegacyTicks: 1.2,
+    hungerThreshold: 52,
+    satietyTarget: 90,
+    activityWeights: { forage: 5, rest: 2.5, move: 3, social: 1.5 },
+  },
+  fox: {
+    forageLabel: "eating",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "following",
+    patchRadius: 0,
+    depletionThreshold: 0.3,
+    searchRadius: 10,
+    searchStep: 1,
+    homeRangeRadius: 0,
+    intakeScale: 1,
+    forageBoutLegacyTicks: 1,
+    restBoutLegacyTicks: 4,
+    moveBoutLegacyTicks: 2,
+    socialBoutLegacyTicks: 2,
+    hungerThreshold: 55,
+    satietyTarget: 88,
+    activityWeights: { forage: 0, rest: 2.2, move: 4, social: 0.8 },
+  },
+  wolf: {
+    forageLabel: "eating",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 0,
+    depletionThreshold: 0.3,
+    searchRadius: 14,
+    searchStep: 2,
+    homeRangeRadius: 0,
+    intakeScale: 1,
+    forageBoutLegacyTicks: 1,
+    restBoutLegacyTicks: 5,
+    moveBoutLegacyTicks: 2.5,
+    socialBoutLegacyTicks: 4,
+    hungerThreshold: 55,
+    satietyTarget: 90,
+    activityWeights: { forage: 0, rest: 2.5, move: 3.5, social: 2.5 },
+  },
+  bird: {
+    forageLabel: "pecking",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 0,
+    depletionThreshold: 0.42,
+    searchRadius: 8,
+    searchStep: 1,
+    homeRangeRadius: 0,
+    intakeScale: 1.8,
+    forageBoutLegacyTicks: 0.5,
+    restBoutLegacyTicks: 1.5,
+    moveBoutLegacyTicks: 0.8,
+    socialBoutLegacyTicks: 1,
+    hungerThreshold: 55,
+    satietyTarget: 88,
+    activityWeights: { forage: 5, rest: 2, move: 3, social: 2 },
+  },
+  dog: {
+    forageLabel: "eating",
+    restLabel: "resting",
+    moveLabel: "patrolling",
+    socialLabel: "following",
+    patchRadius: 0,
+    depletionThreshold: 0.36,
+    searchRadius: 6,
+    searchStep: 1,
+    homeRangeRadius: 10,
+    intakeScale: 1,
+    forageBoutLegacyTicks: 0.5,
+    restBoutLegacyTicks: 3,
+    moveBoutLegacyTicks: 1.2,
+    socialBoutLegacyTicks: 1,
+    hungerThreshold: 40,
+    satietyTarget: 80,
+    activityWeights: { forage: 0.8, rest: 3, move: 4, social: 2 },
+  },
+  cat: {
+    forageLabel: "eating",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "following",
+    patchRadius: 0,
+    depletionThreshold: 0.36,
+    searchRadius: 5,
+    searchStep: 1,
+    homeRangeRadius: 6,
+    intakeScale: 1,
+    forageBoutLegacyTicks: 0.5,
+    restBoutLegacyTicks: 5,
+    moveBoutLegacyTicks: 1.5,
+    socialBoutLegacyTicks: 2,
+    hungerThreshold: 30,
+    satietyTarget: 80,
+    activityWeights: { forage: 0.5, rest: 5, move: 2, social: 1 },
+  },
+  cow: {
+    forageLabel: "grazing",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 1,
+    depletionThreshold: 0.42,
+    searchRadius: 10,
+    searchStep: 2,
+    homeRangeRadius: 0,
+    intakeScale: 3,
+    forageBoutLegacyTicks: 12,
+    restBoutLegacyTicks: 20,
+    moveBoutLegacyTicks: 4,
+    socialBoutLegacyTicks: 6,
+    hungerThreshold: 50,
+    satietyTarget: 92,
+    activityWeights: { forage: 6, rest: 4, move: 1.5, social: 1.5 },
+  },
+  sheep: {
+    forageLabel: "grazing",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 1,
+    depletionThreshold: 0.44,
+    searchRadius: 8,
+    searchStep: 2,
+    homeRangeRadius: 0,
+    intakeScale: 2.8,
+    forageBoutLegacyTicks: 9,
+    restBoutLegacyTicks: 16,
+    moveBoutLegacyTicks: 3,
+    socialBoutLegacyTicks: 5,
+    hungerThreshold: 50,
+    satietyTarget: 90,
+    activityWeights: { forage: 6, rest: 3.5, move: 2, social: 3 },
+  },
+  chicken: {
+    forageLabel: "pecking",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 0,
+    depletionThreshold: 0.42,
+    searchRadius: 4,
+    searchStep: 1,
+    homeRangeRadius: 8,
+    intakeScale: 1,
+    forageBoutLegacyTicks: 0.4,
+    restBoutLegacyTicks: 1.2,
+    moveBoutLegacyTicks: 0.5,
+    socialBoutLegacyTicks: 0.8,
+    hungerThreshold: 55,
+    satietyTarget: 90,
+    activityWeights: { forage: 6, rest: 2.5, move: 2.5, social: 2 },
+  },
+  horse: {
+    forageLabel: "grazing",
+    restLabel: "resting",
+    moveLabel: "wandering",
+    socialLabel: "herding",
+    patchRadius: 1,
+    depletionThreshold: 0.42,
+    searchRadius: 12,
+    searchStep: 2,
+    homeRangeRadius: 0,
+    intakeScale: 3.2,
+    forageBoutLegacyTicks: 10,
+    restBoutLegacyTicks: 18,
+    moveBoutLegacyTicks: 3,
+    socialBoutLegacyTicks: 5,
+    hungerThreshold: 50,
+    satietyTarget: 92,
+    activityWeights: { forage: 5.5, rest: 3, move: 2.5, social: 1.5 },
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Heritable genomes, lifecycle and forage/ecology definitions
@@ -3587,6 +3862,7 @@ export function buildTownContentPayload(
   });
   const species = (Object.keys(SPECIES_DEFS) as AnimalSpecies[]).map((s) => {
     const def = SPECIES_DEFS[s];
+    const forageDef = SPECIES_FORAGE_DEFS[s];
     return {
       id: def.species,
       label: def.label,
@@ -3600,6 +3876,27 @@ export function buildTownContentPayload(
       preferenceRests: [...SPECIES_PREFERENCE_RESTS[s]],
       activityCycles: [...SPECIES_ACTIVITY_CYCLES[s]],
       sociabilityRange: [...SPECIES_SOCIABILITY_RANGE[s]],
+      forage: {
+        labels: {
+          forage: forageDef.forageLabel,
+          rest: forageDef.restLabel,
+          move: forageDef.moveLabel,
+          social: forageDef.socialLabel,
+        },
+        patchRadius: forageDef.patchRadius,
+        depletionThreshold: forageDef.depletionThreshold,
+        searchRadius: forageDef.searchRadius,
+        searchStep: forageDef.searchStep,
+        homeRangeRadius: forageDef.homeRangeRadius,
+        intakeScale: forageDef.intakeScale,
+        forageBoutLegacyTicks: forageDef.forageBoutLegacyTicks,
+        restBoutLegacyTicks: forageDef.restBoutLegacyTicks,
+        moveBoutLegacyTicks: forageDef.moveBoutLegacyTicks,
+        socialBoutLegacyTicks: forageDef.socialBoutLegacyTicks,
+        hungerThreshold: forageDef.hungerThreshold,
+        satietyTarget: forageDef.satietyTarget,
+        activityWeights: { ...forageDef.activityWeights },
+      },
       lifecycle: {
         maturityTicks: SPECIES_LIFECYCLE[s].maturityTicks,
         lifespanTicks: SPECIES_LIFECYCLE[s].lifespanTicks,
@@ -3716,6 +4013,7 @@ export function buildTownContentPayload(
     aiActions: [...AI_ACTIONS],
     animalSpecies: species,
     animalBehaviors: [...ANIMAL_BEHAVIORS],
+    animalBaseBehaviors: [...ANIMAL_BASE_BEHAVIORS],
     animalGeneLoci: ANIMAL_GENE_LOCI.map((locus) => ({ ...ANIMAL_GENE_META[locus] })),
     residentGeneLoci: RESIDENT_GENE_LOCI.map((locus) => ({ ...RESIDENT_GENE_META[locus] })),
     forageBiomes: [...FORAGE_BIOMES],

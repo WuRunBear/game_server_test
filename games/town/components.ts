@@ -639,6 +639,8 @@ export interface AnimalMotionComponent {
   repathTick: number;
   lastHuntDay: number;
   busyUntilTick: number;
+  /** Tick before which the animal should not rerun live-forage search (transient backoff). */
+  nextForageSearchTick?: number;
   /** Fractional emotion accumulators (transient). */
   emotionAcc: EmotionsComponent;
 }

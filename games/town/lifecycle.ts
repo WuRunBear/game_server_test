@@ -17,6 +17,7 @@ import {
   FORAGE_BIOMES,
   FORAGE_BIOME_DENSITY,
   SPECIES_DEFS,
+  SPECIES_FORAGE_DEFS,
   SPECIES_LIFECYCLE,
   TOWN_TICKS_PER_DAY,
   roundTownQuantity,
@@ -170,9 +171,16 @@ export function forageIntakePerTick(
   const size = animalPhenotype(genome, "size");
   const sizeFactor = 0.8 + 0.4 * size;
   const petFactor = petScavenging ? 0.5 : 1;
-  const biomass = FORAGE_INTAKE_PER_TICK * sizeFactor * petFactor;
+  // Large grazers process more plant matter per tick than small foragers;
+  // rabbits use 1x so existing selection/energetics calibrations hold.
+  const speciesScale = SPECIES_FORAGE_DEFS[species].intakeScale;
+  const biomass = FORAGE_INTAKE_PER_TICK * sizeFactor * petFactor * speciesScale;
+  // Steeper foraging-locus response keeps low-foraging phenotypes selected
+  // against under finite patches while high-foraging phenotypes can sustain
+  // active patch switching; rabbits/birds use species intakeScale to offset
+  // local-patch travel overhead.
   const satiety =
-    biomass * (0.85 + 0.65 * foraging) * (1.1 - 0.25 * metabolism) * 1.35;
+    biomass * (0.45 + 1.15 * foraging) * (1.1 - 0.25 * metabolism) * 1.35;
   return { biomass, satiety };
 }
 

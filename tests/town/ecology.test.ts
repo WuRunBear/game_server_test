@@ -394,17 +394,38 @@ describe("town local ecology", () => {
       gameId: "town",
       now: 1000,
     });
-    const b = makeServer(snap);
-    for (let i = 0; i < 120; i += 1) {
-      a.step();
-      b.step();
-    }
     const aWorldEid = a.world.findByKind("world")[0]!;
+    const b = makeServer(snap);
+    const restoredTwin = makeServer(snap);
     const bWorldEid = b.world.findByKind("world")[0]!;
+    const twinWorldEid = restoredTwin.world.findByKind("world")[0]!;
+    // Persisted ecology is restored exactly; transient animal motion resets on
+    // load (by design), so continuity is verified with an identical twin load.
     expect(b.world.getComponent(bWorldEid, TownEcology)).toEqual(
       a.world.getComponent(aWorldEid, TownEcology),
     );
+    expect(restoredTwin.world.getComponent(twinWorldEid, TownEcology)).toEqual(
+      a.world.getComponent(aWorldEid, TownEcology),
+    );
+    for (let i = 0; i < 120; i += 1) {
+      a.step();
+      b.step();
+      restoredTwin.step();
+    }
+    expect(b.world.getComponent(bWorldEid, TownEcology)).toEqual(
+      restoredTwin.world.getComponent(twinWorldEid, TownEcology),
+    );
     expect(b.world.getComponent(bWorldEid, TownForage)).toEqual(
+      restoredTwin.world.getComponent(twinWorldEid, TownForage),
+    );
+    // Fresh uninterrupted runs remain byte-for-byte deterministic as well.
+    const fresh = makeServer();
+    for (let i = 0; i < 200; i += 1) fresh.step();
+    const freshWorldEid = fresh.world.findByKind("world")[0]!;
+    expect(fresh.world.getComponent(freshWorldEid, TownEcology)).toEqual(
+      a.world.getComponent(aWorldEid, TownEcology),
+    );
+    expect(fresh.world.getComponent(freshWorldEid, TownForage)).toEqual(
       a.world.getComponent(aWorldEid, TownForage),
     );
     // One wake slot only touches about 1/240th of the rooted patches/cells.

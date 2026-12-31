@@ -566,6 +566,7 @@ export function buildAnimalMotion(homeTile: number): AnimalMotionComponent {
     repathTick: 0,
     lastHuntDay: 0,
     busyUntilTick: 0,
+    nextForageSearchTick: 0,
     emotionAcc: zeroEmotionAcc(),
   };
 }

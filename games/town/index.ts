@@ -101,6 +101,7 @@ export * from "./emotions.js";
 export * from "./genetics.js";
 export * from "./lifecycle.js";
 export * from "./ecology.js";
+export * from "./foraging.js";
 export * from "./hydrology.js";
 export * from "./control.js";
 export * from "./human-lifecycle.js";

@@ -7,7 +7,8 @@ persistence, snapshot/restore, offline catch-up, multi-participant visibility,
 deterministic fixed-tick simulation, A* pathfinding, a behavior-tree NPC brain,
 per-creature deterministic preferences/traits and dynamic basic emotions,
 multi-generation animal genetics (diploid genomes, mutation, lifecycle,
-predation and forage-driven carrying capacity), heritable resident
+predation and local patch forage-driven carrying capacity, shared animal base
+behaviors with heritable foraging strategy), heritable resident
 temperament genomes with a full human lifecycle (aging, courtship, marriage,
 pregnancy/birth, old-age death, home/job inheritance and succession), bounded
 long-term memory/dynamic relationships/skill growth, a closed economy loop
@@ -84,12 +85,13 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`, `RESIDENT_RUN_STEP`/`VISITOR_WALK_STEP`/`VISITOR_RUN_STEP`/`VISITOR_INTERACTIVE_WALK_STEP`/`VISITOR_INTERACTIVE_RUN_STEP`, `roundTownQuantity`, `townCheckInterval`), species `walkSpeed`/`runSpeed` table, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
+| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`, `RESIDENT_RUN_STEP`/`VISITOR_WALK_STEP`/`VISITOR_RUN_STEP`/`VISITOR_INTERACTIVE_WALK_STEP`/`VISITOR_INTERACTIVE_RUN_STEP`, `roundTownQuantity`, `townCheckInterval`), species `walkSpeed`/`runSpeed` table, shared animal base behaviors (`AnimalBaseBehavior`, `ANIMAL_BASE_BEHAVIORS`), species forage/activity parameter table (`SPECIES_FORAGE_DEFS`/`SpeciesForageDef`: wire labels, `patchRadius`, `depletionThreshold`, `searchRadius`, `searchStep`, `homeRangeRadius`, `intakeScale`, forage/rest/move/social bout durations, `hungerThreshold`, `satietyTarget`, activity weights), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction`, 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security`, and shared-behavior `animalBaseBehaviors` + per-species `forage` metadata) |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal, 2.4 temperature-band/hazard/illness discomfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
 | `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`/`inheritResidentGenome`, bounded `mutateAllele`, litter/sex helpers, `cloneResidentGenome` |
-| `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake, `TownForage` capacity/initial/regrowth/consume helpers |
+| `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers (`isForagingSpecies`, `isPredatorSpecies`, `isPetSpecies`, `speciesCanForageBiome`, `forageBiomeAtTile`), `FORAGE_START_FRACTION = 0.65`, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake (`forageIntakePerTick`: biomass scaled by species `intakeScale`; satiety `biomass × (0.45 + 1.15*foraging) × (1.1 - 0.25*metabolism) × 1.35`, steeper foraging-locus response), `TownForage` capacity/initial/regrowth/consume helpers |
+| `foraging.ts` | Shared animal base-behavior and foraging-strategy helpers: `ANIMAL_ACTIVITY_LABEL_BASE`, `baseBehaviorForLabel`, `behaviorLabelForBase`, `deriveAnimalForagingStrategy` (heritable patch threshold/search/exploration/risk/forage+rest bias/activity weights/bout durations from existing genome loci), `localForagePatchRatio`, `isLocalForagePatchDepleted`, `findNearbyLiveForageTile` (deterministic all-ring Chebyshev search over local `TownEcology.plantBiomass` patches; `currentRatio`/`minImprovement` guard against equal-patch churn, `strictPreferredBiome` fallback, optional domestic home range, skips non-walkable tiles), `speciesForageDef` |
 | `human-lifecycle.ts` | Pure deterministic human lifecycle helpers/constants: effective lifespan/elder boundary/stage helpers, founder/newborn lifecycle & family, sex/birth helpers, conception chance & litter size, pregnancy creation/clone, newborn naming, close-kin/courtship compatibility, `WORKER_ROLES` |
 | `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry; conserved birth-gift and estate economy hooks; `handleResidentIllnessDeath` reuses the same grief/estate/widow/home-inheritance/job-succession hooks with `cause: "illness"` and `illnessDeaths++`; home capacity/room checks use `homeCapacity` (tier 4/6/8) |
 | `hazards.ts` | 2.4 seasons/temperature/weather-extreme layer: `createInitialHazards`/`ensureHazards`, pure `cloneHazards`/`rollHazardForDay`/`applyHazardDayEffects`, `createHazardsSystem` (every-tick season/temperature sync, daily 07:00 expiry/roll/crop-forage-market stress/stats/events/memories), conservative `advanceTownHazardsOffline` (see [docs/town-hazards.md](town-hazards.md)) |
@@ -108,7 +110,7 @@ configuration is not persisted in the snapshot.
 | `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. persisted server-only `TownWorldMeta` seed, `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
 | `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats, `defaultTownAIStats`/`ensureAiStats`), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
 | `brains.ts` | Routine derivation, `residentTravelGait` (walk/run decision), the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
-| `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (seasonal/hazard forage regrowth), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
+| `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (local wake-slot soil/plant patches + derived `TownForage` summary), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (shared six base behaviors `rest`/`forage`/`move`/`flee`/`pursue`/`social`, finite local patch foraging with depletion-triggered patch switching, species-sized `grazeLocalPatch` intake, lifecycle/birth/death/predation), visitors (skip `VisitorIndoor`) |
 | `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade`, `quest` and admin-only `ai` command handlers (`ai` omitted from public visitor `content.commands`; interaction handlers live in `interaction.ts`; `ai` handler lives in `ai.ts`; movement ignored while inside) |
 | `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests; 2.4 conservative hazards sync/expiry, capped 3-day health, capped 3-day security with no new hazards/stress/stats/events/money movement) |
 | `ai.ts` | Full 2.5 bridge: `parseTownAIConfig`/`normalizeTownAIConfig`/`applyTownAIConfigPatch`/`describeTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`, budgets/circuit/skip-sleeping/plan keys), `TownAIService` (secret-free, runtime update/assign/unassign/pause/resume/reload, token budgets, circuit breaker, timer/generation lifecycle, `WeakMap<World, TownAIService>` registry, dead-assigned pruning), `buildObservation` (enriched bounded deterministic context), `TOWN_AI_SYSTEM_PROMPT`, `buildChatRequestBody`, `parseAiDecision`/`validateDecisionTarget`/`validatePlanDecision`/`applyAiDecision`/`applyAiPlan`/`extractUsage`, `createAiPlanSystem` (tick-time multi-step `ResidentAIPlan`), `townAiCommand` (admin `ai`), required User-Agent/per-resident session headers |
@@ -256,13 +258,22 @@ day = 24 real hours) without changing game-time semantics.
   tiles/s) in scaled modes (legacy 0.7 / 1.05). Without the cap the realtime
   scale gave ~0.0013 tiles/tick (one tile per ~38 real seconds) for
   residents/visitors and froze the live world.
+- **Animal behavior cadence**: animal behavior bouts are game-time scaled
+  (`townTicks`) from short legacy-tick lengths (`SPECIES_FORAGE_DEFS`), so at
+  realtime (1 legacy tick = 36 real seconds at 20 Hz) small foragers
+  (chicken/bird/rabbit) switch every tens of seconds to ~2 minutes and grazers
+  switch every ~6–12 minutes (up to ~17 with heritable modifiers) — never
+  hours-long static grazing/pecking. A depleted local forage patch can still
+  force an earlier move (patch switch) regardless of the bout timer.
+  `walkSpeed` is used for ordinary travel/foraging/resting (`forage`/`move`/
+  `rest`/`social`); `runSpeed` is used for `fleeing` and `hunting`/chasing.
 - **Scaled with game time**: all per-tick rates (needs decay/recovery,
   emotion relaxation/appraisal, social/comfort/illness/weather modifiers, animal
   satiety decay/forage intake, animal satiety/forage/movement speed up to the
   locomotion cap, skill practice rates, time-scale comfort coefficients);
   all durations/intervals/cooldowns/windows/timers (meal/wash/shop/rest
-  activities, event cooldowns, rest/flee/hunt intervals, animal decision
-  intervals and hunt cooldowns, mating checks, gestation/maturity/lifespan and
+  activities, event cooldowns, rest/flee/hunt intervals, animal behavior
+  bout/search/rest durations and hunt cooldowns, mating checks, gestation/maturity/lifespan and
   starvation ticks, security response ticks, human courtship/gestation/birth
   cooldown/aging via `TOWN_TICKS_PER_DAY`, deferred pregnancy `townTicks(600)`,
   schedule windows and opening hours remain game-minute based); day/minute/season
@@ -667,10 +678,16 @@ is empty, with each resident's preferences:
 tile/biome code 0..16, e.g. `"11": { name: "deep_forest", label: "Deep Forest",
 zh: "深林" }`), `activities` (13), `goals`, `aiActions` (9; unchanged in 2.5),
 `animalSpecies` (11,
-each with `preferenceBiomes`, `preferenceRests`, `activityCycles`,
-`sociabilityRange`, `prey`, `nocturnalHunter` and `lifecycle`
-`{maturityTicks, lifespanTicks, gestationTicks, matingCooldownTicks, maxLitter,
-pet, forageBiomes}`), `animalBehaviors`, `animalGeneLoci` (9 gene metadata
+each with `walkSpeed`, `runSpeed`, `preferenceBiomes`, `preferenceRests`,
+`activityCycles`, `sociabilityRange`, `prey`, `nocturnalHunter`, `forage`
+(`labels.forage/rest/move/social`, `patchRadius`, `depletionThreshold`,
+`searchRadius`, `searchStep`, `homeRangeRadius`, `intakeScale`,
+`forageBoutLegacyTicks`/`restBoutLegacyTicks`/`moveBoutLegacyTicks`/
+`socialBoutLegacyTicks`, `hungerThreshold`, `satietyTarget`, `activityWeights`)
+and `lifecycle` `{maturityTicks, lifespanTicks, gestationTicks,
+matingCooldownTicks, maxLitter, pet, forageBiomes}`), `animalBehaviors` (11
+legacy wire labels), `animalBaseBehaviors` (6 shared base behaviors),
+`animalGeneLoci` (9 gene metadata
 objects `{id,label,zh,effect}`), `residentGeneLoci` (5 metadata objects),
 `forageBiomes` (9), `animalPreferenceBiomes` (13 incl. `deep_forest`, `meadow`,
 `wetland`, `rock`, `orchard`), `animalPreferenceRests`, `animalActivityCycles`,
@@ -707,7 +724,8 @@ entity state; clients must maintain the live roster from entities). The payload
 was **~33.8 KB** (33,815 chars; ~34 KB UTF-8) for 50 residents + 18 POIs before
 1.7 added `skills`/`memoryKinds`/`relationshipKinds` and
 `roles[].primarySkill` (2.1 added further economy metadata; 2.2 was 55,402 B;
-2.3 was 58,411 B; 2.4 is **61,674 B** / ~60.2 KiB).
+2.3 was 58,411 B; 2.4/2.5 was **61,674 B** / ~60.2 KiB; shared-behavior metadata
+adds per-species `forage` fields and `animalBaseBehaviors`).
 
 ## Local ecology, hydrology & exposure
 
@@ -718,11 +736,19 @@ standing-water depth) and one rooted plant patch per 128×128 tile
 the replicated per-biome summary rebuilt from local stocks so the dashboard's
 `草场` overlay, economy/lab metrics and capacities keep working. Plants/cells
 wake in 240 deterministic slots per day derived from `(seed, id)` and absolute
-tick; growth is limited by local water/nutrients/weather/season/hazard, animal
-grazing uses live patches in a 5×5 neighbourhood with a root reserve, visitor
-forage can harvest the last tissue, dead tissue/animal dung enters litter and
-fungi decompose it back to soil nutrients (conserved nutrient ledger), and
-empty patches only establish from a living neighbour (no hidden restock).
+tick; growth is limited by local water/nutrients/weather/season/hazard. Animal
+grazing consumes the species-sized local patch around the current tile
+(`grazeLocalPatch`, `patchRadius`: 0 = current tile only, 1 = 3×3 including
+deer/cow/sheep/horse, biomass scaled by species `intakeScale`) while patches
+retain a root reserve (`ECOLOGY_GRAZING_RESERVE`). As soon as a hungry forager's
+local patch ratio falls below its species/strategy departure threshold (or
+intake stalls), it selects a nearby live forage tile within its species search
+radius, path/walks there and resumes foraging, so foraging loops (eat →
+deplete → move → eat → rest → repeat) emerge from finite local food and satiety
+feedback rather than a scripted cycle. Visitor forage can harvest the last
+tissue, dead tissue/animal dung enters litter and fungi decompose it back to
+soil nutrients (conserved nutrient ledger), and empty patches only establish
+from a living neighbour (no hidden restock).
 `applyEcologyHazardDay` applies drought/heat/cold/flood stress locally and
 `cropSoilFactor` couples farmland crop growth/residue to local soil.
 `hydrology.ts` adds local depth-driven exposure (`TownExposure` wet/air/alive)
@@ -760,8 +786,11 @@ realtime stays observable). Realtime values below are tiles/second at 20 Hz
 - **Animals**: fleeing uses `runSpeed × (1 + fear/300) × speedGeneFactor ×
   ageSpeedFactor × satiety × hydro`; hunting/chasing uses `runSpeed ×
   aggression (1.1 when anger ≥ 60) × speedGeneFactor × ageSpeedFactor ×
-  satiety × hydro`; normal movement uses `walkSpeed` with the same modifiers.
-  `buildTownContentPayload()` exposes `walkSpeed`/`runSpeed` per species.
+  satiety × hydro`; normal movement (shared base behaviors `forage`/`move`/
+  `rest`/`social`) uses `walkSpeed` with the same modifiers.
+  `buildTownContentPayload()` exposes `walkSpeed`/`runSpeed` per species; the
+  town dashboard shows them as tiles/second on the species chips and animal
+  hover/detail when present.
 - **Residents (human species)**: `RESIDENT_WALK_STEP = townMotionRate(0.95)`
   and `RESIDENT_RUN_STEP = townMotionRate(1.75)` (legacy 0.95/1.75 tiles/tick;
   realtime 0.095/0.175 = ~1.9/3.5 tiles/s). `residentTravelGait(ctx)` returns
@@ -961,8 +990,10 @@ orchard, grass`; dog `home, grass, plaza, yard, meadow`; cat `home, grass,
 sand, forest, orchard, meadow, rock`; cow/sheep/horse `pasture`; chicken
 `yard, grass, farmland, meadow, orchard`. Every species therefore has access
 to at least one of the new deep forest / meadow / wetland / rock / orchard
-biomes except the pasture-only grazers (whose spatial variety comes from
-pasture tiles, buddy groups, weather and cycle).
+biomes except cow/sheep/horse, whose preference set is pasture only (their
+live-forage selection prefers live pasture while any exists but can fall back
+to grass/meadow when pasture is depleted; spatial variety comes from pasture,
+buddy groups, weather and cycle).
 
 `buildAnimalPreferences` derives favorite biome/rest/prey/sociability/
 buddyGroup/weather/cycle/sensitivity deterministically from
@@ -1064,14 +1095,16 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
     (≥ 60) without a threat makes prey retreat toward preferred cover; fear
     also adds cover/home bias to destination scoring. Chickens are treated as
     flee-capable with base radius 3.
-  - **Joy ≥ 60** lengthens decision intervals (linger/graze +25%) and boosts
-    favorite-biome destination scoring; **sadness ≥ 60** raises rest chance and
-    strengthens buddy attraction; **anger ≥ 60** raises predator hunt
-    willingness (hash gate 70% instead of 35%), speeds up chasing (+10%) and
-    shortens hunt cooldown after a catch (×0.6), and biases prey selection
-    toward the favorite prey (factor 0.42); crowding raises anger/disgust which
-    penalizes crowded destinations; **disgust ≥ 50** penalizes crowded
-    candidates and boosts cover.
+  - **Joy ≥ 60** lowers animal rest chance (−10 in `animalRestChance`) and
+    boosts favorite-biome/buddy destination scoring (joy ≥ 50 emotional bonus;
+    it no longer stretches decision intervals — bouts come from the heritable
+    strategy budget); **sadness ≥ 60** raises rest chance (+18) and strengthens
+    buddy attraction; **anger ≥ 60** raises predator hunt willingness (hash
+    gate 65% instead of 30%), speeds up chasing (+10%) and shortens hunt
+    cooldown after a catch (×0.6), and biases prey selection toward the
+    favorite prey (factor 0.42); crowding raises anger/disgust which penalizes
+    crowded destinations; **disgust ≥ 50** penalizes crowded candidates and
+    boosts cover; **fear ≥ 60** on an active cycle lowers rest chance (−5).
   - On a successful catch the predator gets joy +12, anger −8, fear −5.
   - Bad weather disliked by the animal raises rest chance and biases candidate
     scoring toward cover (deep forest/forest/orchard/wetland/door/yard,
@@ -2139,8 +2172,9 @@ time/`Math.random`).
   { buildingId: "string (building/place id)" }` and `exit` (no payload); 2.3
   adds `talk`/`trade`/`quest` metadata (see Visitor interaction); 2.4 adds
   seasons/hazards/health/security metadata (see Seasons, hazards, health &
-  security). Content payload is **61,674 B** in 2.4 (58,411 B in 2.3; 55,402 B
-  in 2.2; ~40 KB before 2.2).
+  security) and shared-behavior `animalBaseBehaviors` + per-species `forage`
+  metadata. Content payload was **61,674 B** in 2.4/2.5 (58,411 B in 2.3;
+  55,402 B in 2.2; ~40 KB before 2.2) before the shared-behavior fields.
 
 ### Visitor `enter` / `exit`, occupancy & services
 
@@ -2420,7 +2454,8 @@ time/`Math.random`).
     895), purchases 4119, retailSpent 8221, wages 8227, crops 2152, produced
     3001; public avg comfort 69.33 / cleanliness 78.33 / condition 66.80;
     overcrowdedHomes 0; indoor 67 at home at day end.
-  - Content/first-state budget (2.5 current): `content` 61,674 B, map 51,903 B,
+  - Content/first-state budget (2.5 baseline before shared-behavior metadata):
+    `content` 61,674 B, map 51,903 B,
     first full state frame **387,379 B** (2.4 was 387,171 B; +208 B from
     expanded transient `TownAIStats`; perf-test ceiling 395,000 B, ~7.6 KB
     headroom; 2.3 was 58,411 B / 378,572 B / 380,000 B); 1000-tick/
@@ -2762,8 +2797,9 @@ reasons, counters and example client: [`docs/town-control.md`](town-control.md)
   external −60, `moneySupply 2111 + external −60 = initialMoney 2051`
   conserved; all invariants 0 incl. `invalidInteraction` (101/601/601 samples).
   Content 58,411 B in 2.3 (+~3 KB vs 2.2), first full 50-resident state frame
-  378,572 B (2.5 current: content 61,674 B, first state **387,379 B** under
-  the 395,000 B perf-test ceiling; 2.4 was 387,171 B); full default lab flows
+  378,572 B (2.5 baseline: content 61,674 B before shared-behavior metadata,
+  first state **387,379 B** under the 395,000 B perf-test ceiling; 2.4 was
+  387,171 B); full default lab flows
   otherwise match the 2.2 baseline (passive observer).
 - **Tests**: `tests/town/interaction.test.ts` 17 tests covers funding/
   conservation/reconnect, talk validation/dialogue/effects/eviction, trade
@@ -3043,8 +3079,9 @@ injuryHealthLoss }`.
    day/phase/weather events.
 2. `hazardsSystem` (`hazards.ts`) — every-tick season/temperature/band sync,
    daily 07:00 hazard expiry/roll/stress/stats/events/memories.
-3. `ecologySystem` — daily forage regrowth × weather × seasonal × active
-   hazard factor (`regrowForageForDay`).
+3. `ecologySystem` — `createLocalEcologySystem` wrapper: 240 wake slots/day
+   update local soil/plant patches and rebuild the derived `TownForage`
+   summary (see Local ecology above).
 4. `humanLifecycleSystem` — 06:00 aging/stage/marriage/birth/old-age death/
    succession; also exports `handleResidentIllnessDeath`.
 5. `healthSystem` (`health.ts`) — every-20-tick clinic treatment checks and
@@ -3063,7 +3100,7 @@ injuryHealthLoss }`.
 10. `economySystem` — work accrual + daily settlement with 4-season crops and
     seasonal weather.
 11. `interiorsSystem` — daily housing pass + deferred `housing` event.
-12. `animalSystem` — animal lifecycle/forage/predation.
+12. `animalSystem` — shared animal base behaviors, local foraging/patch switching, lifecycle/birth/death/predation.
 13. `visitorSystem` — visitor movement (skip `VisitorIndoor`).
 
 ### AI, offline, lab, client & tests (2.4)
@@ -3145,8 +3182,8 @@ injuryHealthLoss }`.
     **395,000 B**; measured first full state **387,171 B** at 50 residents in
     2.4 (+8.6 KB: 3 world singletons, 50 `ResidentHealth`, content metadata;
     1000-tick snapshot remains < 400,000 B). 2.5 measures **387,379 B** (+208 B
-    from expanded transient `TownAIStats`). Content payload **61,674 B**
-    (unchanged in 2.5).
+    from expanded transient `TownAIStats`). Content payload **61,674 B** in
+    2.4/2.5 before shared-behavior metadata.
 - **Tests**: new `tests/town/hazards-health-security.test.ts` (17 tests) covers
   calendar/season cycle and day-1 weather, hazard schedule/grace/cooldown/
   window/expiry, day-8 flood stress + snapshot/restore, pure hazard damage
@@ -3201,7 +3238,7 @@ injuryHealthLoss }`.
   counterparty, conserved); offline security is bookkeeping-only with no money
   or injury movement.
 
-## Animals (`planner.ts`, `systems.ts`, `content.ts`)
+## Animals (`planner.ts`, `systems.ts`, `content.ts`, `foraging.ts`)
 
 Default total 160 (100 wild + 60 domestic). Counts for arbitrary
 `wildlifeCount`/`domesticCount` are allocated proportionally to the base counts
@@ -3209,21 +3246,178 @@ by largest remainder with stable species-order tie-break
 (`allocateSpeciesCounts`). Entity kind = species name; all animals use the same
 `"default"` space.
 
-| Species | Wild | Base count (default) | Speed / flee | Decision ticks | Flee radius | Hunt radius / prey / cooldown |
-|---|---|---|---|---|---|---|
-| deer | yes | 22 | 0.24 / 0.40 | 80–200 | 5 (people, fox/wolf) | — |
-| rabbit | yes | 34 | 0.20 / 0.36 | 50–140 | 4 (people, fox/wolf) | — |
-| fox | yes | 10 | 0.24 / 0.34 | 70–160 | — | 9 / rabbit, chicken / 900 (any time) |
-| wolf | yes | 6 | 0.28 / 0.36 | 80–190 | — | 11 / deer, rabbit / 900 (dusk/night only: 19:00–06:00) |
-| bird | yes | 28 | 0.36 / 0.55 | 35–110 | 3 (people, fox/wolf) | — |
-| dog | no | 10 | 0.28 / 0.34 | 30–70 | — | follows owner (home door patrol otherwise) |
-| cat | no | 14 | 0.16 / 0.28 | 70–180 | — | — |
-| cow | no | 8 | 0.08 / 0.12 | 140–300 | — | — |
-| sheep | no | 12 | 0.10 / 0.16 | 110–260 | — | — |
-| chicken | no | 12 | 0.08 / 0.20 | 35–90 | — | — |
-| horse | no | 4 | 0.18 / 0.26 | 100–220 | — | — |
+### Shared base behaviors
 
-(Speeds are tiles/tick.)
+All 11 species execute the same six base behaviors — `rest`, `forage`, `move`,
+`flee`, `pursue`, `social` (`ANIMAL_BASE_BEHAVIORS` / `AnimalBaseBehavior`):
+species differences live only in the `SPECIES_FORAGE_DEFS` parameter tables
+and wire labels, never in per-species behavior code. Wire/trace
+`AnimalState.behavior` keeps the 11 legacy labels; the pure mapping
+(`ANIMAL_ACTIVITY_LABEL_BASE`, `baseBehaviorForLabel`, `behaviorLabelForBase`,
+mirrored by the town dashboard's hover/detail derivation) is:
+
+| Base behavior | Existing wire labels | Gait / motion | Notes |
+|---|---|---|---|
+| `rest` | `resting`, `sleeping` | walk/stationary | `sleeping` used on inactive cycles for cat/bird/dog; bad disliked weather moves to cover when available |
+| `forage` | `grazing`, `pecking`, `eating` | walk | `eating` is the species `forageLabel` for fox/wolf/dog/cat: dogs/cats show `eating` when scavenging at `satiety < 20`, predators (no forage biomes) show `eating` as their post-catch feeding label; others use `grazing`/`pecking` |
+| `move` | `wandering`, `patrolling` | walk | ordinary destination travel / patrol; dog's move label is `patrolling` |
+| `flee` | `fleeing` | **run** | fear/flee path uses `runSpeed` |
+| `pursue` | `hunting` | **run** | predator chase uses `runSpeed` |
+| `social` | `following`, `herding` | walk | dog owner-follow and juvenile mother-follow use `following`; herd/companion label per species (`herding` or `following`) |
+
+At bout expiry the shared activity budget chooses `forage`, `rest`, `move`
+or `social` (with species parameter weights × heritable strategy biases, satiety
+factors, `animalRestChance`, cycle, weather and sociability — see below); an
+in-progress move/forage path is not re-rolled until arrival, dogs/juveniles
+override to follow owner/mother when farther than ~2.2 tiles, and hungry
+predators (`satiety < 65`) override to roam toward the nearest available prey.
+`fleeing` and `hunting` always use `runSpeed`; all other behavior uses
+`walkSpeed` (plus speed-gene/age/satiety/hydro multipliers; see Locomotion).
+
+### Finite local patches & patch switching
+
+`TownEcology.plantBiomass` is per-tile finite (see Local ecology above). Each
+foraging tick consumes the species-sized local patch around the animal's tile:
+`grazeLocalPatch(..., strategy.patchRadius)` (`patchRadius`: 0 = current tile
+only, 1 = 3×3 Chebyshev for deer/cow/sheep/horse), preferring closer live
+tiles, preserving `ECOLOGY_GRAZING_RESERVE = 0.08`, and scaling biomass
+consumption by species `intakeScale` (`forageIntakePerTick` in `lifecycle.ts`:
+rabbit 1.6×, bird 1.8×, chicken 1×, deer 2.2×, sheep 2.8×, cow 3×, horse
+3.2×; predators/pets 1×). Satiety gain uses the steepened foraging-locus
+response `biomass × (0.45 + 1.15*foraging) × (1.1 - 0.25*metabolism) × 1.35`;
+the steeper response keeps low-foraging phenotypes selected under finite
+patches while high-foraging phenotypes sustain active patch switching, and
+rabbit/bird `intakeScale` offsets local-patch travel overhead. `FORAGE_START_FRACTION = 0.65`
+sets initial standing biomass; species thresholds stay at least 0.05 below it
+even at high foraging (small foragers chicken/bird/rabbit at least 0.15 below),
+so fresh patches are not abandoned immediately.
+
+When a hungry forager's local patch ratio (`localForagePatchRatio`: edible
+biome standing biomass / capacity within `patchRadius`) falls at/below its
+species+strategy `depletionThreshold` while `satiety < satietyTarget` (checked
+every tick; not while sleeping/fleeing/hunting and only when
+`ctx.tick >= (AnimalMotion.nextForageSearchTick ?? 0)`), the animal
+immediately switches patch (`isLocalForagePatchDepleted` /
+`findNearbyLiveForageTile` in `foraging.ts`):
+
+- **Improvement guard**: a candidate must have patch ratio at least
+  `currentRatio + minImprovement` (default `0.06`; `minimumRatio >= 1` returns
+  null). The primary scan requires ratio `>= max(minimumRatio,
+  depletionThreshold)`; if no candidate qualifies and `minimumRatio <
+  depletionThreshold`, a fallback scan uses `minimumRatio`. This rejects
+  equal-ratio/depleted targets and prevents churn on uniformly barren ground.
+- **Ring scan**: deterministic outward Chebyshev rings up to
+  `strategy.searchRadius`; every ring is scanned (`searchStep` only batches
+  early-stop checks, so even rings are never skipped). Early stop occurs once
+  the best candidate reaches `earlyStopRatio = clamp(max(strictFloor + 0.1,
+  minimumRatio + 0.15), 0, 1)` at an outer/batched ring. Non-walkable tiles and
+  tiles with biomass `<= reserve + 0.01` are skipped; optional `homeRangeRadius`
+  is applied only to domestic animals where >0 (dog 10, cat 6, chicken 8;
+  rabbit/bird 0 = free). Wild animals always pass `homeRangeRadius: 0` and use
+  their current tile as anchor — they can relocate far from their spawn anchor
+  (wild home-range filter removed; domestic animals keep `motion.homeTile`).
+- **Livestock preference, not lock**: `animalForageTileAllowed` accepts any
+  `speciesCanForageBiome` tile for all species (no pasture-only forage lock).
+  Cow/sheep/horse pass `strictPreferredBiome: true` with their pasture
+  favourite: the first scan tries only live preferred-biome (pasture) tiles
+  above the floor, then falls back to all edible biomes (grass/meadow) when
+  pasture is depleted.
+- **Scoring**: biomass ratio weight `12 + 14*foraging + 6*(exploration - 0.5)`,
+  favourite biome +2.5, distance cost `2.0 / max(0.5, exploration)`, plus
+  deterministic jitter; tie-break lowest tile id. (Destination candidate
+  sampling for grazers still samples nearby pasture tiles; the non-pasture
+  fallback applies to live-forage patch selection and consumption.)
+- **Path, arrival & backoff**: on success the animal paths with a `forage:`
+  destination key while showing its `move` label; on arrival it clears the
+  path, resets `nextForageSearchTick = 0`, shows its species `forage` label
+  (`grazing`/`pecking`/`eating`) and gets a forage bout. A failed search or
+  failed path sets transient `AnimalMotion.nextForageSearchTick = tick +
+  animalForageSearchBackoffTicks(strategy)` (`max(8, ceil(moveBout * 4))`
+  legacy ticks, scaled) so searches/pathfinding do not retry every tick on
+  barren ground; the same depleted-patch check also runs when a `forage` bout
+  is chosen. `AnimalMotion` remains transient-only (`persist: false`).
+- **Move fallback**: a `move` bout with no scored destination picks a nearby
+  walkable tile within 2 tiles (`pickNearbyWalkableMoveTile`, respecting
+  domestic home range and livestock pasture), else falls back to the `forage`
+  label when hungry or the `rest` label; arriving at a non-forage destination
+  triggers an immediate next decision so a `move` label never stands still.
+
+Foraging loops (eat → deplete local patch → move → eat → rest → repeat)
+therefore emerge from finite local food and satiety feedback instead of a
+scripted cycle. The legacy 5×5 helper `grazeNearbyForage` remains only as a
+wrapper around `grazeLocalPatch(..., 2)`. `tests/town/ecology.test.ts`
+restore-determinism checks account for active animal movement after restore.
+`tests/town/foraging-emergence.test.ts` covers far-from-spawn wild relocation,
+threshold margin below `FORAGE_START_FRACTION`, equal-ratio rejection/backoff,
+all-ring scan with `searchStep > 1`, livestock grass/meadow fallback when
+pasture is depleted, bounded failed-search backoff, no standing move decisions,
+multi-day rabbit/bird balance, strategy inheritance and content metadata.
+Core balance probes: 5-day rabbit mean satiety 92.5, bird 91.6, 0 starvation
+deaths; 10-day starvation deaths 26 → 1 after the energy/re-route fixes.
+
+### Heritable foraging strategy
+
+Every animal's strategy is a pure deterministic function of its species
+parameters and existing expressed genome loci (`deriveAnimalForagingStrategy`
+in `foraging.ts`), using `foraging` (F), `metabolism` (M), `fearfulness` (Ff),
+`sociability` (S) and `speed` (Sp) phenotypes 0..1. No new genome schema, loci
+or snapshot fields are added; inheritance and `TOWN_MUTATION_RATE` therefore
+make these behavioral traits selectable across generations.
+
+| Strategy parameter | Derivation / effect (clamped) |
+|---|---|
+| `exploration` | `clamp(0.95 + 0.55*(F-0.5) + 0.25*(Sp-0.5) - 0.35*(Ff-0.5), 0.45, 1.6)`; scales search radius, move weight, move bout duration and travel cost |
+| `depletionThreshold` | `clamp(base + 0.14*(F-0.5), 0.05, 0.85)` — higher foraging leaves a thinning patch sooner |
+| `searchRadius` | `max(1, round(base.searchRadius * exploration))` |
+| `riskTolerance` | `clamp(1.0 - 0.65*(Ff-0.5) + 0.25*(F-0.5) + 0.15*(Sp-0.5), 0.25, 1.75)`; feeds move activity weight (`0.8 + 0.4*riskTolerance`) |
+| `forageBias` | `clamp(1.0 + 0.35*(F-0.5) + 0.15*(M-0.5) - 0.10*(Ff-0.5), 0.5, 1.5)`; multiplies forage weight |
+| `restBias` | `clamp(1.0 - 0.30*(F-0.5) - 0.20*(M-0.5) - 0.20*(Ff-0.5) + 0.15*(S-0.5), 0.5, 1.5)`; multiplies rest weight |
+| `satietyTarget` / `hungerThreshold` | `clamp(base ± 6*(F-0.5) ∓ 5*(M-0.5), 55, 99)` / `clamp(base + 4*(M-0.5) - 3*(F-0.5), 20, 85)` |
+| `activityWeights` | base weights × `forageBias` (forage), × `restBias` (rest), × `(0.75 + 0.5*exploration)*(0.8 + 0.4*riskTolerance)` (move), × `(0.65 + 0.7*clamp(S))` (social) |
+| `boutLegacyTicks` | forage `×(0.9 + 0.2*(1-F) + 0.1*M)`, rest `×(0.8 + 0.4*(1-M) + 0.2*(1-F))`, move `×(0.8 + 0.4*exploration)`, social `×(0.8 + 0.4*S)`; min 0.05 legacy tick |
+
+Evolutionary direction: higher `foraging` leaves depleted patches sooner,
+searches wider and forages more; higher `metabolism` increases hunger-driven
+foraging/energy drain and lowers rest; higher `fearfulness` narrows
+exploration, lowers risk tolerance and raises rest; higher `sociability` adds
+social/herding time; higher `speed` widens exploration and move time.
+`findNearbyLiveForageTile` also uses `foraging`/`exploration` in its richness
+and travel-cost weights. `coat` remains neutral.
+
+### Species forage / activity parameter table (`SPECIES_FORAGE_DEFS`)
+
+Labels are `forage / rest / move / social` wire labels; `Patch r / thr` =
+Chebyshev patch radius (tiles) / local biomass-ratio departure threshold;
+`Search r (step) / home` = base search radius (ring step only batches early-stop
+checks; all rings are scanned) / domestic home-range anchor radius (0 = free;
+wild animals always use 0/current tile); `Intake` = biomass intake multiplier;
+`Bouts F/R/M/S` =
+base forage/rest/move/social bout lengths in legacy 2400-ticks/day units
+(scaled with `townTicks`, then heritable modifiers); `Hunger / target` =
+hunger threshold / satiety target; `Weights F/R/M/S` = base activity weights;
+walk/run speeds are in the Locomotion table above.
+
+| Species | Wild | Base | Labels F / R / M / S | Patch r / thr | Search r (step) / home | Intake | Bouts F/R/M/S | Hunger / target | Weights F/R/M/S | Flee radius | Hunt radius / prey / cooldown |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| deer | yes | 22 | grazing / resting / wandering / herding | 1 / 0.35 | 12 (2) / 0 | 2.2× | 10 / 18 / 4 / 6 | 52 / 90 | 5 / 3 / 2 / 2 | 5 (people, fox/wolf) | — |
+| rabbit | yes | 34 | grazing / resting / wandering / herding | 0 / 0.34 | 6 (1) / 0 | 1.6× | 0.8 / 2 / 1 / 1.2 | 52 / 90 | 5 / 2.5 / 3 / 1.5 | 4 (people, fox/wolf) | — |
+| fox | yes | 10 | eating / resting / wandering / following | 0 / 0.30 | 10 (1) / 0 | 1× | 1 / 4 / 2 / 2 | 55 / 88 | 0 / 2.2 / 4 / 0.8 | — | 9 / rabbit, chicken / 900 (any time) |
+| wolf | yes | 6 | eating / resting / wandering / herding | 0 / 0.30 | 14 (2) / 0 | 1× | 1 / 5 / 2.5 / 4 | 55 / 90 | 0 / 2.5 / 3.5 / 2.5 | — | 11 / deer, rabbit / 900 (dusk/night only: 19:00–06:00) |
+| bird | yes | 28 | pecking / resting / wandering / herding | 0 / 0.42 | 8 (1) / 0 | 1.8× | 0.5 / 1.5 / 0.8 / 1 | 55 / 88 | 5 / 2 / 3 / 2 | 3 (people, fox/wolf) | — |
+| dog | no | 10 | eating / resting / patrolling / following | 0 / 0.36 | 6 (1) / 10 | 1× | 0.5 / 3 / 1.2 / 1 | 40 / 80 | 0.8 / 3 / 4 / 2 | — | follows owner (social `following`; `patrolling` move label) |
+| cat | no | 14 | eating / resting / wandering / following | 0 / 0.36 | 5 (1) / 6 | 1× | 0.5 / 5 / 1.5 / 2 | 30 / 80 | 0.5 / 5 / 2 / 1 | — | — |
+| cow | no | 8 | grazing / resting / wandering / herding | 1 / 0.42 | 10 (2) / 0 | 3× | 12 / 20 / 4 / 6 | 50 / 92 | 6 / 4 / 1.5 / 1.5 | — | — |
+| sheep | no | 12 | grazing / resting / wandering / herding | 1 / 0.44 | 8 (2) / 0 | 2.8× | 9 / 16 / 3 / 5 | 50 / 90 | 6 / 3.5 / 2 / 3 | — | — |
+| chicken | no | 12 | pecking / resting / wandering / herding | 0 / 0.42 | 4 (1) / 8 | 1× | 0.4 / 1.2 / 0.5 / 0.8 | 55 / 90 | 6 / 2.5 / 2.5 / 2 | — | — |
+| horse | no | 4 | grazing / resting / wandering / herding | 1 / 0.42 | 12 (2) / 0 | 3.2× | 10 / 18 / 3 / 5 | 50 / 92 | 5.5 / 3 / 2.5 / 1.5 | — | — |
+
+At realtime (`TOWN_TICKS_PER_DAY=1728000`, 20 Hz) one legacy tick = 36 real
+seconds, so e.g. chicken forage/rest bouts are ~14 s / ~43 s, bird ~18 s /
+~54 s, rabbit ~29 s / ~72 s, fox ~36 s / ~144 s, and grazers
+deer/cow/sheep/horse ~6–12 minutes (up to ~17 minutes with heritable
+modifiers) — short behavior switches, never hours-long static
+grazing/pecking. A depleted local patch triggers an immediate relocation
+regardless of the remaining bout.
 
 - **Habitats / zones (128×128)**: `TownZones` exposes `grassTiles`,
   `forestTiles`, `deepForestTiles`, `meadowTiles`, `wetlandTiles`, `rockTiles`,
@@ -3261,28 +3455,46 @@ by largest remainder with stable species-order tie-break
   above and genetics/lifecycle sections below). Each tick appraises emotions
   from nearby predators/humans, weather, cover, favorite biome/rest, buddies,
   crowding, rest, hunting, **genome fearfulness** and **genome sociability**
-  (scoring blends 40% preference / 60% expressed sociability). Normal decisions
-  (every `decisionMin..Max` ticks, modified by joy +25% interval / fear −25%)
-  sample species-specific destination candidates (deer/wolf from east-bank
-  woods pool; fox from fox-habitat pool + nearby; rabbit/bird/dog/cat/chicken
-  from nearby walkable tiles around home anchor; grazers from nearby
-  **pasture** tiles within 4–5 tiles), add a forage-availability bonus when
-  hungry (`satiety<65`, preferred/suitable biome with biomass >0), and pick the
-  best `scoreAnimalDestination` candidate: favorite biome +34, favorite rest
-  +9, home/current distance penalties, buddy attraction when sociability ≥ 50
-  (or solitude when < 50), weather-sensitive cover bonus (+26 × cover for bad
-  weather disliked), genome sociability blend and emotional biases (fear/joy/
-  anger/sadness/disgust). Rest is chosen via `animalRestChance` (species base,
-  activityCycle ±, sadness +18, joy −10, fear −5 when active, bad weather +12;
-  hungry animals (<35 satiety) get −25 rest chance), and sleeps (`sleeping`)
-  when the activity cycle is inactive for cats/birds/dogs; on rest with disliked
-  bad weather and no cover, the animal first moves to the best cover candidate.
-  Low fear (<25) extends nearby wander radius by 2 tiles. Dogs follow their
-  owner within 2.2 tiles during the owner's active cycle, otherwise patrol/rest
-  by home; juveniles (<maturity) follow their living mother (`parentIds[0]`)
-  when farther than ~2.2 tiles; grazers stay on pasture tiles (`TILE_PASTURE`).
-  Behavior labels: `grazing`, `wandering`, `resting`, `sleeping`, `pecking`,
-  `patrolling`, `following`, `fleeing`, `hunting`, `eating`, `herding`.
+  (scoring blends 40% preference / 60% expressed sociability). At bout expiry
+  the shared activity budget chooses among `forage`/`rest`/`move`/`social`:
+  `forage` weight = `strategy.activityWeights.forage` × satiety factor
+  (`×2.4` below `hungerThreshold`, `×0.15` at/above `satietyTarget`, else
+  `×1`; only for actively foraging species — predators never graze, pets
+  dog/cat only when scavenging at `satiety < 20`); `rest` weight =
+  `activityWeights.rest` × satiety factor (`×1.7` at/above target, `×0.5`
+  below hunger) × `(0.6 + restChance/120)` where `restChance` is
+  `animalRestChance` (species base, active cycle −10 / inactive +30, sadness
+  ≥ 60 +18, joy ≥ 60 −10, fear ≥ 60 & active −5, disliked bad weather +12,
+  clamp 5..90); `move` weight = `activityWeights.move` × (active cycle ? 1 :
+  0.7); `social` weight = `activityWeights.social` × (0.7 + 0.6 ×
+  sociability/100). Chosen destination candidates are sampled by species
+  (deer/wolf from east-bank woods pool; fox from fox-habitat pool + nearby;
+  rabbit/bird/dog/cat/chicken from nearby walkable tiles around home anchor;
+  grazers from nearby **pasture** tiles within 4–5 tiles, plus nearby live
+  rooted patches for hungry foragers) and pass through
+  `scoreAnimalDestination`: favorite biome +34, favorite rest +9, home/current
+  distance penalties, buddy attraction when sociability ≥ 50 (or solitude when
+  < 50), weather-sensitive cover bonus (+26 × cover for bad weather disliked),
+  genome sociability blend and emotional biases (fear/joy/anger/sadness/
+  disgust); hungry animals (`satiety < 65`) get a forage-availability bonus
+  from live local patch biomass (`selectBestAnimalCandidate`). Resting with
+  disliked bad weather and no cover first moves to the best cover candidate;
+  `sleeping` (`rest`) is used on the inactive cycle for cats/birds/dogs. Low
+  fear (<25) extends the nearby wander radius by 2 tiles. Dogs follow their
+  owner within 2.2 tiles during the owner's active cycle (otherwise
+  patrol/rest by home); juveniles (<maturity) follow their living mother
+  (`parentIds[0]`) when farther than ~2.2 tiles. Cow/sheep/horse still sample
+  nearby pasture for ordinary destination moves and prefer live pasture for
+  forage patch selection (`strictPreferredBiome`), but are no longer
+  pasture-locked: when nearby pasture is depleted they can walk to and graze
+  grass/meadow tiles allowed by `speciesCanForageBiome` (daily provisioning
+  ≥ 60 unchanged). Wild animals have no home-range lock (0 home range, current
+  tile anchor) and can relocate from their spawn area. A `move` decision with
+  no scored destination picks a nearby walkable tile, else falls back to
+  `forage`/`rest`; arriving at a non-forage destination triggers an immediate
+  next decision. Behavior labels: `grazing`, `wandering`, `resting`,
+  `sleeping`, `pecking`, `patrolling`, `following`, `fleeing`, `hunting`,
+  `eating`, `herding`.
 - **Fleeing**: prey check every `12 + eid % 7` ticks for flee-capable species
   (deer, rabbit, bird, and chickens with base radius 3); a fox/wolf (or
   resident/visitor for prey) within the effective radius
@@ -3311,7 +3523,7 @@ by largest remainder with stable species-order tie-break
   (`predator`, `prey`, entity ids, `"A fox caught a rabbit."`). Chases are
   abandoned if prey disappears, leaves radius (>18 tiles, species mismatch),
   the wolf hunting window ends, or the path is unreachable. A hungry predator
-  whose normal decision fires (`satiety < 65`) roams toward the nearest
+  whose activity bout expires (`satiety < 65`) roams toward the nearest
   available prey (deterministic entity scan) until it enters hunt radius.
 - **Natural lifecycle instead of restock**: the old daily restock mechanism is
   **removed** (no `restock` event or up-to-base spawning). Founders start as
@@ -3340,11 +3552,11 @@ loci), `birthTick` = birth tick.
 
 | Locus | Phenotype effect (helper formulas) |
 |---|---|
-| `speed` | movement/flee/chase multiplier `0.75 + 0.5*p` (0.75..1.25) |
-| `fearfulness` | flee radius `× (0.8 + 0.4*p)`; positive fear appraisal `× (0.75 + 0.5*p)`; emotion baseline fear `+(p-0.5)*10` |
-| `sociability` | destination scoring effective sociability `round(0.4*prefs.sociability + 0.6*p*100)`; drives buddy attraction/crowding behavior |
-| `metabolism` | satiety decay multiplier `(0.7 + 0.6*p)` and forage gain `(1.1 - 0.25*p)` (higher = faster drain / lower conversion) |
-| `foraging` | biomass satiety conversion `(0.85 + 0.65*p)` (higher = more satiety per unit forage) |
+| `speed` | movement/flee/chase multiplier `0.75 + 0.5*p` (0.75..1.25); feeds derived foraging strategy (`exploration`, `riskTolerance`) |
+| `fearfulness` | flee radius `× (0.8 + 0.4*p)`; positive fear appraisal `× (0.75 + 0.5*p)`; emotion baseline fear `+(p-0.5)*10`; feeds strategy (narrows exploration, lowers risk tolerance, raises rest bias) |
+| `sociability` | destination scoring effective sociability `round(0.4*prefs.sociability + 0.6*p*100)`; drives buddy attraction/crowding behavior; feeds strategy (social activity weight and social bout duration) |
+| `metabolism` | satiety decay multiplier `(0.7 + 0.6*p)` and forage gain `(1.1 - 0.25*p)` (higher = faster drain / lower conversion); feeds strategy (hunger threshold, satiety target, forage/rest biases, bout durations) |
+| `foraging` | biomass satiety conversion `(0.45 + 1.15*p)` (steeper response keeps low-foraging phenotypes selected under finite patches while high-foraging can sustain patch switching); feeds strategy (higher patch departure threshold, wider search/exploration, stronger forage bias, richness weight, bout durations) |
 | `fertility` | conception chance (`avgFert`), litter size, gestation/cooldown scaling (higher = larger litters & shorter cycles) |
 | `longevity` | lifespan `baseLifespan × (0.8 + 0.45*p)` |
 | `size` | biomass intake/demand factor `0.8 + 0.4*p`, satiety decay `×(0.8 + 0.35*p)`, capture radius `+0.35*(predSize-0.5) - 0.25*(preySize-0.5)`; also exposed as visual scale hint (never changes transform coordinates) |
@@ -3359,6 +3571,16 @@ default 0.05) per allele, bounded delta `MUTATION_MAX_DELTA = 90`, clamped
 0..1000; `conceiveLitterSize(seed, species, fertility, tick, motherId,
 sireId)` computes deterministic litter size in `1..maxLitter`;
 `sexForBirth` gives deterministic 50/50 sex.
+
+**Heritable foraging strategy**: `deriveAnimalForagingStrategy(species, genome)`
+(`foraging.ts`) derives patch departure threshold, search/exploration radius,
+risk tolerance, forage/rest bias, hunger/satiety targets, activity weights and
+bout lengths as a pure deterministic function of the expressed `foraging`,
+`metabolism`, `fearfulness`, `sociability` and `speed` phenotypes (formulas in
+Animals → Heritable foraging strategy). No new genome loci, schema or snapshot
+fields are added: inheritance plus `TOWN_MUTATION_RATE` make these behavioral
+parameters selectable over generations (see the formulas table for how each
+locus shifts behavior). `coat` stays neutral.
 
 ### `AnimalLifecycle` (replicated, persisted)
 
@@ -3417,7 +3639,7 @@ least `tick + cooldownFor`. `TownStats.births += born`,
 `maxGeneration` updates, `town-event` kind `birth` emitted (cooldown 20 ticks,
 budget-bounded) with `{ species, motherId, fatherId, count, generation,
 litterSize }`. Newborns are juveniles, follow their mother when >2.2 tiles
-away (normal follow decision), and cannot mate until mature.
+away (`social`/`following` bout), and cannot mate until mature.
 
 ### `TownForage` & carrying capacity (persisted global `TownForage`)
 
@@ -3442,15 +3664,20 @@ Satiety decay per tick is `0.016 * (0.7+0.6*metabolism) * (0.8+0.35*size)` ×
 sleeping 0.6 × predator 0.08, applied **after** feeding/forage each tick.
 Herbivores (and pets scavenging below 20 satiety) on a tile whose biome is in
 their species forage set and `satiety < 95` (not fleeing/hunting) consume
-`0.012 * (0.8+0.4*size) * (petScavenge ? 0.5 : 1)` biomass and gain satiety
-`eaten * (0.85+0.65*foraging) * (1.1-0.25*metabolism) * 1.35`. If the biome
-pool is empty, no intake; low `foraging`/high `metabolism` animals lose satiety
-and can starve (selective pressure), while high `foraging`/low `metabolism`
-maintain positive energy balance. Pets (dog/cat) are fed by their household
-once per day to at least 85 satiety; domestic livestock/poultry (cow/sheep/
-horse/chicken) are provisioned once per day to at least 60 satiety (they still
-graze pasture/yard/farmland/etc.); predators (fox/wolf) gain satiety only from
-successful hunts (`95 × (0.7 + 0.6*preySize)`, capped 100). Satiety 0 for
+`0.012 * (0.8+0.4*size) * intakeScale * (petScavenge ? 0.5 : 1)` biomass and
+gain satiety `eaten * (0.45 + 1.15*foraging) * (1.1 - 0.25*metabolism) * 1.35`
+(`intakeScale` rabbit 1.6, bird 1.8, chicken 1, deer 2.2, sheep 2.8, cow 3,
+horse 3.2, predators/pets 1). If the local patch is empty, no intake; low
+`foraging`/high `metabolism` animals lose satiety and can starve (selective
+pressure), while high `foraging`/low `metabolism` maintain positive energy
+balance (steeper 0.45+1.15 response + rabbit/bird species scale keeps small
+foragers sustainable: 5-day probe rabbit mean satiety 92.5 / bird 91.6 with 0
+starvation deaths; 10-day starvation deaths 26 → 1). Pets (dog/cat) are fed by
+their household once per day to at least 85 satiety; domestic livestock/poultry
+(cow/sheep/horse/chicken) are provisioned once per day to at least 60 satiety
+(they graze pasture, or fall back to grass/meadow when pasture is depleted);
+predators (fox/wolf) gain satiety only from successful hunts
+(`95 × (0.7 + 0.6*preySize)`, capped 100). Satiety 0 for
 `STARVATION_DEATH_TICKS = townTicks(360)` consecutive ticks causes starvation death
 (`satiety > 0` resets `starveTicks`); `ageTicks >= lifespanTicks` causes
 old-age death. Both destroy the entity, increment `TownStats.naturalDeaths`
@@ -3509,11 +3736,11 @@ metadata or entity kind is added (snapshot bytes unchanged in kind).
 | `VisitorQuests` | `{ offersDay, offers: QuestOffer[], active: ActiveVisitorQuest[], completedCount }` | true | true | ≤3 daily offers + ≤3 active quests; plain quest records (see Visitor interaction); persists across days/restore |
 | `VisitorInteractionRuntime` | `{ lastTalkTick, lastTradeTick, lastQuestTick, talkCooldownByResident: Record<string, number> }` | false | false | transient per-visitor cooldowns; per-resident talk map pruned to 16 recent entries; reset on restore |
 | `AnimalInfo` | `{ species, wild, homeId, ownerResidentId: string\|null }` | true | true | |
-| `AnimalState` | `{ behavior }` (11 codes: grazing, wandering, resting, fleeing, hunting, eating, following, patrolling, pecking, herding, sleeping) | true | true | |
+| `AnimalState` | `{ behavior }` (11 codes: grazing, wandering, resting, fleeing, hunting, eating, following, patrolling, pecking, herding, sleeping) | true | true | unchanged wire/trace labels; mapped to the 6 shared base behaviors rest/forage/move/flee/pursue/social (`ANIMAL_ACTIVITY_LABEL_BASE`, `foraging.ts`) |
 | `AnimalPreferences` | `{ favoriteBiome, favoriteRest, favoritePrey: species\|null, sociability, buddyGroup, favoriteWeather, activityCycle, emotionalSensitivity }` | true | true | deterministic per animal; see Preferences section |
 | `AnimalGenome` | `{ species, generation, lineageId, parentIds: [number\|null, number\|null], birthTick, loci: Record<"speed"\|"fearfulness"\|"sociability"\|"metabolism"\|"foraging"\|"fertility"\|"longevity"\|"size"\|"coat", [number, number]> }` | true | true | diploid 9-locus genome, alleles 0..1000; founders generation 0, offspring recombine + mutate |
 | `AnimalLifecycle` | `{ sex: "male"\|"female", ageTicks, maturityTicks, lifespanTicks, satiety, reproductionCooldownUntilTick, pregnancy: { dueTick, conceivedTick, sireId, sireGeneration, sireLoci, litterSize }\|null, starveTicks, lastFedDay }` | true | true | persisted vitals/reproduction; pregnancy stores paternal loci so restore mid-pregnancy works |
-| `AnimalMotion` | homeTile, path/dest, decision/flee/hunt timers, targetEid/targetTile, lastHuntDay, busyUntilTick, emotion accumulators | false | false | lazily rebuilt after restore |
+| `AnimalMotion` | homeTile, path/dest (incl. `forage:` patch-switch destinations), bout decision/flee/hunt timers, `nextForageSearchTick?: number` (failed-search/path backoff, init 0), targetEid/targetTile, lastHuntDay, busyUntilTick, emotion accumulators | false | false | lazily rebuilt after restore; heritable foraging strategy is not persisted (re-derived from `AnimalGenome`) |
 | `TownClock` | `{ day, minuteOfDay, phase, weekday }` | true | true | world singleton |
 | `TownWeather` | `{ kind: "clear"\|"overcast"\|"rain"\|"storm" }` | true | true | world singleton; unchanged by 2.4 (season/temperature/hazard live in `TownHazards`) |
 | `TownDemography` | `{ nextResidentNumber, lastLifecycleDay }` | true | true | world singleton human demography bookkeeping; fresh world starts at `residentCount + 1` and `lastLifecycleDay: 1` |
@@ -3566,10 +3793,12 @@ Executed in order every tick after queued commands:
    pass (roll hazard when eligible, apply crop/forage/market stress, update
    `TownStats.hazards`/`hazardDays`, emit `town-hazard` start/`town-event.hazard`
    and hazard memories). See Seasons, hazards, health & security above.
-3. `ecologySystem`: ensures `TownForage`; on a day change
-   (`clock.day > lastRegrowthDay`) applies deterministic weather × seasonal ×
-   active-hazard regrowth to every biome pool (clamped to capacity), sets
-   `lastRegrowthDay`.
+3. `ecologySystem` (`createEcologySystem` → `createLocalEcologySystem`):
+   ensures `TownEcology` + derived `TownForage` summary; 240 deterministic wake
+   slots per day process soil cells (water/litter/fungi/depth) and rooted plant
+   patches (local growth/senescence/death/establishment from living neighbours);
+   `TownForage` biome pools are rebuilt from local stocks rather than
+   biome-wide daily regrowth. See Local ecology above.
 4. `humanLifecycleSystem`: ensures missing `ResidentLifecycle`/`ResidentFamily`/
    `TownDemography` for fallback/manually built worlds; once per day at/after
    06:00 (`clock.day > lastLifecycleDay && minuteOfDay >= 360`) runs aging,
@@ -3639,18 +3868,33 @@ Executed in order every tick after queued commands:
     transfers, stats/`moneySupply`, bounded `housing` event); flush a deferred
     `TownRuntime.pendingHousingEvent` on the next tick with event budget (drop
     after 8 ticks if still blocked). See Building interiors & housing above.
-12. `animalSystem`: clone/read `TownForage`; build resident/human/predator
-    lookup; collect animal entries and species positions; for each animal in
-    ascending id: age + old-age death check; pet/domestic daily provisioning;
-    forage biomass consumption/gain (or pet scavenging); satiety decay; starvation
-    counter/death check; due-birth litter creation; spatial-query mating and
-    pregnancy update; write `AnimalLifecycle`; appraise emotions (with genome
-    fearfulness); busy check; fear/speed-gene-scaled prey flee/retreat; predatory
-    prey-seeking/hunting with favorite-prey, anger, size-capture and satiety; or
-    preference/forage/emotion-scored destination/rest decision (juveniles follow
-    mother); advance along path; persist forage pools if consumed; refresh
-    `TownStats` population counts. Hunt/birth/starvation/old-age all update
-    stats and emit bounded events.
+12. `animalSystem`: clone/read `TownForage`/`TownEcology`; build
+    resident/human/predator lookup; collect animal entries and species positions;
+    for each animal in ascending id: derive `strategy =
+    deriveAnimalForagingStrategy(species, genome)`; age + old-age death check;
+    pet/domestic daily provisioning; local patch grazing via `grazeLocalPatch`
+    with `strategy.patchRadius` and intake scaled by `intakeScale` (or pet
+    scavenging); satiety decay; starvation counter/death check; due-birth litter
+    creation; spatial-query mating and pregnancy update; write
+    `AnimalLifecycle`; appraise emotions (with genome fearfulness); busy check;
+    fear/speed-gene-scaled prey flee/retreat; predatory prey-seeking/hunting with
+    favorite-prey, anger, size-capture and satiety; then shared base behavior:
+    patch arrival (`forage:` path → species forage label + forage bout, reset
+    search backoff), depletion-triggered patch switch for hungry foragers
+    (`depletionThreshold`/`satietyTarget` → `findNearbyLiveForageTile` with
+    `currentRatio` and `minImprovement` (~0.06) guard, all-ring scan,
+    `homeRangeRadius` only for domestic animals, `strictPreferredBiome`
+    livestock pasture preference with grass/meadow fallback → move label +
+    path; failed search/path sets `nextForageSearchTick` backoff), and on bout
+    expiry the weighted `forage`/`rest`/`move`/`social` decision (heritable
+    activity weights, satiety/rest chance/weather/cycle/sociability, dog
+    owner-follow, juvenile mother-follow, hungry predator prey-roam; no
+    re-roll mid-path; move with no scored destination picks a nearby walkable
+    tile or falls back to `forage`/`rest`; arrival at a non-forage destination
+    triggers an immediate decision); advance along path at `walkSpeed` (flee/
+    hunt already advanced at `runSpeed`); persist forage/ecology pools if
+    consumed; refresh `TownStats` population counts. Hunt/birth/starvation/
+    old-age all update stats and emit bounded events.
 13. `visitorSystem`: for each visitor with `VisitorIntent` and no
     `VisitorIndoor` component, move with non-zero direction using
     `VISITOR_WALK_STEP` or `VISITOR_RUN_STEP` when `intent.run === true`
@@ -3903,7 +4147,9 @@ residentOldAgeDeaths, marriages, hunts, meals, tradeImports, tradeExports`).
   hats/activity poses/AI sparkle/activity foot rings/health rings), pixel
   animal and visitor sprites, POI props, crop/forage/ecology overlays, day/night
   tint and animated rain; hover, click selection, interior markers, occupancy
-  badges, favorite/relationship overlays and hit testing keep working.
+  badges, favorite/relationship overlays and hit testing keep working. Animal
+  hover/detail show the shared base behavior, gait and species walk/run speeds,
+  and the legend notes nearby patch foraging and depleted-patch switching.
 
 ## Events
 
@@ -4884,8 +5130,9 @@ timeout/fallback).
   hazards/health/security components + content metadata, and measures
   **387,379 B** with 2.5 (expanded transient `TownAIStats`; +208 B;
   perf-test ceiling 395,000 B; ~7.6 KB headroom); map payload ~51.9 KB and
-  content payload **61,674 B** (unchanged in 2.5; 58,411 B in 2.3; 55,402 B in
-  2.2; ~40 KB before 2.2; pre-1.7 ~33,815 chars + 2.1 economy metadata).
+  content payload **61,674 B** in 2.4/2.5 before shared-behavior metadata
+  (58,411 B in 2.3; 55,402 B in 2.2; ~40 KB before 2.2; pre-1.7 ~33,815 chars
+  + 2.1 economy metadata).
 
 ## Performance reference
 
@@ -5480,8 +5727,16 @@ strip shows live counts for all 11 species.
   Animal markers are subtly scaled by expressed `size` phenotype (`0.86..1.14`,
   transform coordinates never mutated), show a generation ring when
   `AnimalGenome.generation >= 1` (colour cycles by generation) and a `Gx` badge
-  when zoomed in. Legend includes the evolution/ecology markers (forage gradient,
-  generation ring, coat swatch). Hotkeys: WASD/arrows move the visitor
+  when zoomed in. Animal hover tooltips show the existing behavior label
+  (`AnimalState.behavior`), a derived base behavior (`rest`/`forage`/`move`/
+  `flee`/`pursue`/`social` from `ANIMAL_ACTIVITY_LABEL_BASE`), gait
+  (`奔跑` for `fleeing`/`hunting`, `走路` otherwise) and species walk/run speeds
+  (tiles/s from `content.animalSpecies[].walkSpeed/runSpeed × tickRate`, hidden
+  when absent); the selected-animal detail shows the same summary, and species
+  chips show walk/run speed in their title. Legend includes the animal section
+  note ("动物就近采食，小块食物耗尽会换点；受惊或追猎时奔跑。基础行为：休息 /
+  采食 / 移动 / 逃跑 / 追猎 / 社交") plus evolution/ecology markers (forage
+  gradient, generation ring, coat swatch). Hotkeys: WASD/arrows move the visitor
   (`move`), Esc closes the legend or clears selection, Enter connects while
   disconnected; chat sends `say` (≤120 chars). Mobile layout stacks the sidebar
   without horizontal overflow.
@@ -5542,8 +5797,9 @@ strip shows live counts for all 11 species.
   `aria-pressed`) combine with the existing search/role/mood filters without
   changing their behavior; stage UI hides and resets on legacy servers. Clicking
   a row selects the resident (existing focus/announce behavior).
-- **Animal detail**: existing behavior/home/owner/position, emotions, mood badge
-  and preferences, plus a `生命史 Lifecycle` section when `AnimalLifecycle` is
+- **Animal detail**: behavior label + derived base behavior/gait/walk-run speed
+  (`基础行为：… · 步态：… · 走 X / 跑 Y 格/秒`), home/owner/position, emotions,
+  mood badge and preferences, plus a `生命史 Lifecycle` section when `AnimalLifecycle` is
   present: sex, age class (`juvenile` < maturity, `elder` ≥ 80% lifespan,
   otherwise `adult`), age/maturity/lifespan in days (`ticks / content.ticksPerDay`; exact ticks
   in tooltip), a 0..100 satiety bar/value, and reproduction status — pregnancy
