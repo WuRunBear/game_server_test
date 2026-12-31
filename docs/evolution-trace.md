@@ -554,6 +554,21 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   `sampleEveryTicks`, and the final tick if not already sampled. The town lab
   writes synchronously line-by-line, so the observer's live-follow mode works
   while `pnpm sim:town --record` is still writing (see §Live observation).
+- **Dynamic map updates (construction)**: broadcast `mapDelta` is recorded as
+  a normal trace/history event line (`name:"mapDelta"`, `kind:"construction"`,
+  `category:"construction"`, `text:"地图更新"`, `data:{tiles,buildings,places,
+  interiors}`). The town lab and live history recorder also apply each delta to
+  their map copy (tiles/buildings/places/interiors upserts via
+  `applyTownMapDelta`), and the recorder rebuilds its map from baseline +
+  persisted completed/sites via `applyConstructionToMap` on signature changes
+  so new-day meta maps include restored/offline structures. Completion deltas
+  repeat the footprint/door tiles idempotently; place payloads include `door`
+  and additive `tileX`/`tileY`. `town-event` kinds `construction`
+  (started/halfway/completed) and `housing` (`phase: "move"`) remain in the
+  event stream under `construction`/`economy`. Observer/dashboard parse and
+  live-tail apply trace `mapDelta` records to `meta.map` and suppress them from
+  the visible event list; observer replay therefore shows the latest structure
+  state across the trace/day for all samples.
 
 ### Replayable event lines (`type:"event"`)
 
@@ -572,9 +587,9 @@ event line is self-contained and ordered by `tick` (then by line order):
 | `type` | `"event"` | Line discriminator. |
 | `tick` / `day` | integer | World tick and 1-based day (`floor(tick / ticksPerDay) + 1`). |
 | `minuteOfDay` / `timeOfDay` | `0..1439` / `"HH:MM"` | Game clock time derived from the tick. |
-| `name` | string | Source broadcast event: `town-event`, `town-weather`, `town-hazard`, `town-season`, `chat`, `work` (unknown broadcast events are kept generically). |
-| `kind` | string | Specific kind (`meal`, `birth`, `death`, `marriage`, `wage`, `trade`, `harvest`, `housing`, `hazard`, `illness`, `incident`, `work`, `chat`, `weather`, ...; for `town-weather` it is the new weather kind). |
-| `category` | string | Filter bucket: `life`, `daily`, `economy`, `health`, `safety`, `environment`, `chat`, `work`, `other`. |
+| `name` | string | Source broadcast event: `town-event`, `town-weather`, `town-hazard`, `town-season`, `chat`, `work`, `mapDelta` (unknown broadcast events are kept generically). `mapDelta` records carry tiles/buildings/places/interiors in `data`. |
+| `kind` | string | Specific kind (`meal`, `birth`, `death`, `marriage`, `wage`, `trade`, `harvest`, `housing` incl. construction household `move`, `construction`, `hazard`, `illness`, `incident`, `work`, `chat`, `weather`, ...; for `town-weather` it is the new weather kind). |
+| `category` | string | Filter bucket: `life`, `daily`, `economy`, `health`, `safety`, `environment`, `chat`, `work`, `construction`, `other`. |
 | `text` | string | Human-readable description (from the event payload; chat/work/weather/hazard/season events get a derived label). |
 | `data` | object | Kind-specific payload fields copied from the broadcast event (e.g. `residentId`, `placeId`, `species`, `incidentId`, `goodId`, ...). |
 

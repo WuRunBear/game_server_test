@@ -2660,19 +2660,19 @@
   var RESIDENT_SEX_ZH = { male: "男", female: "女" };
   var RESIDENT_SEX_GLYPH = { male: "♂", female: "♀" };
   var ACTIVITY_ZH = {
-    sleeping: "睡眠", eating: "用餐", drinking: "喝水", working: "工作", commuting: "赶路",
+    sleeping: "睡眠", eating: "用餐", drinking: "喝水", working: "工作", building: "建造", commuting: "赶路",
     shopping: "采购", socializing: "社交", leisure: "休闲", sheltering: "避雨",
     wandering: "漫步", resting: "休息", studying: "学习", washing: "洗漱"
   };
   var ACTIVITY_RING = {
     sleeping: "#818cf8", resting: "#a5b4fc", eating: "#fb923c", drinking: "#38bdf8",
-    washing: "#60a5fa", working: "#fbbf24", studying: "#fbbf24", commuting: "#94a3b8",
+    washing: "#60a5fa", working: "#fbbf24", building: "#f97316", studying: "#fbbf24", commuting: "#94a3b8",
     socializing: "#4ade80", leisure: "#34d399", wandering: "#2dd4bf",
     shopping: "#f472b6", sheltering: "#c084fc"
   };
   var GOAL_ZH = {
     sleep: "睡觉", eat: "进食", breakfast: "早餐", lunch: "午餐", dinner: "晚餐",
-    drink: "饮水", wash: "洗漱", work: "工作", school: "上学", socialize: "社交",
+    drink: "饮水", wash: "洗漱", work: "工作", build: "建造", school: "上学", socialize: "社交",
     leisure: "休闲", shop: "购物", shelter: "避雨", rest: "歇息", wander: "闲逛", ai: "AI 指令"
   };
   var AI_ACTION_ZH = {
@@ -2719,7 +2719,7 @@
   var INCIDENT_STATUS_ZH = { pending: "待处置", resolved: "已解决", prevented: "已预防", unresolved: "未解决" };
   var WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   var BUILDING_TYPE_ZH = {
-    home: "住宅", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
+    home: "住宅", construction: "施工中", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
     shop: "商店", bakery: "面包房", tavern: "酒馆", smithy: "铁匠铺", carpentry: "木工坊",
     guard_post: "警卫站", tailor: "裁缝铺", library: "图书馆", farmhouse: "农舍",
     barn: "谷仓", stable: "马厩"
@@ -2740,6 +2740,7 @@
     work: "工作", meal: "用餐", social: "社交", shelter: "避雨", hunt: "捕猎", birth: "出生", death: "死亡", restock: "补充",
     "resident-born": "新生", "resident-died": "逝世", marriage: "婚姻", "resident-aged": "成长", relationship: "关系",
     wage: "工资", harvest: "收获", production: "生产", trade: "贸易", purchase: "购买", housing: "住房",
+    construction: "建造",
     hazard: "灾害", illness: "疾病", clinic: "诊所", security: "治安", incident: "警情",
     exposure: "涉水"
   };
@@ -2973,7 +2974,7 @@
     "river-valley": [100, 44]
   };
   var BUILDING_COLORS = {
-    home: "#8a4b3c", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
+    home: "#8a4b3c", construction: "#b45309", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
     market: "#b07a2e", shop: "#a06a2f", bakery: "#b8863e", tavern: "#9a5a2e",
     smithy: "#6b6f78", carpentry: "#7d5a3a", guard_post: "#5a6b8a", tailor: "#8c5a8a",
     library: "#4a6fa5", farmhouse: "#7a5a3c", barn: "#8f3f34", stable: "#6f5a3f"
@@ -4502,6 +4503,7 @@
     entities: new Map(),
     map: null,
     content: null,
+    pendingMapDeltas: [],
     placesById: new Map(),
     rolesById: new Map(),
     speciesById: new Map(),
@@ -5013,6 +5015,7 @@
     state.indexDirty = true;
     state.map = null;
     state.content = null;
+    state.pendingMapDeltas = [];
     state.knownResidents = new Map();
     state.deadResidentIds = new Set();
     state.selectedResidentSeen = false;
@@ -6028,6 +6031,7 @@
     state.hover = null;
     addLog("info", "地图已加载：" + width + "×" + height + "，建筑 " + buildings.length + "，地点 " + pois.length +
       (regions.length ? "，区域 " + regions.length : "") + "，种子 " + cleanText(payload.seed, 20), { tag: "地图" });
+    flushPendingMapDeltas();
   }
 
   function onContentEvent(payload) {
@@ -6089,6 +6093,176 @@
       (payload.biomeLabels && typeof payload.biomeLabels === "object" ? "，地形标签 " + Object.keys(payload.biomeLabels).length : ""), { tag: "内容" });
     updateHud(true);
     updateDetail(true);
+    flushPendingMapDeltas();
+  }
+
+  function mapDeltaUpsert(list, raw, idFields) {
+    if (!Array.isArray(list) || !raw || typeof raw !== "object" || Array.isArray(raw)) return "invalid";
+    var rawIds = [];
+    for (var f = 0; f < idFields.length; f += 1) {
+      var rv = raw[idFields[f]];
+      if (rv !== undefined && rv !== null && String(rv) !== "") {
+        var rid = String(rv);
+        if (rawIds.indexOf(rid) === -1) rawIds.push(rid);
+      }
+    }
+    if (!rawIds.length) return "invalid";
+    for (var i = 0; i < list.length; i += 1) {
+      var existing = list[i];
+      if (!existing || typeof existing !== "object") continue;
+      var matched = false;
+      for (var g = 0; g < idFields.length && !matched; g += 1) {
+        var ev = existing[idFields[g]];
+        if (ev !== undefined && ev !== null && rawIds.indexOf(String(ev)) !== -1) matched = true;
+      }
+      if (!matched) continue;
+      var same = false;
+      try { same = JSON.stringify(existing) === JSON.stringify(raw); } catch (err) { same = false; }
+      if (same) return "unchanged";
+      var copy = {};
+      for (var ck in raw) {
+        if (Object.prototype.hasOwnProperty.call(raw, ck)) copy[ck] = raw[ck];
+      }
+      if (idFields[0] === "id" && copy.id !== undefined && copy.id !== null) copy.id = String(copy.id);
+      list[i] = copy;
+      return "updated";
+    }
+    var added = {};
+    for (var ak in raw) {
+      if (Object.prototype.hasOwnProperty.call(raw, ak)) added[ak] = raw[ak];
+    }
+    if (idFields[0] === "id" && added.id !== undefined && added.id !== null) added.id = String(added.id);
+    list.push(added);
+    return "added";
+  }
+
+  function applyMapDelta(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+    if (!state.map || !state.content) {
+      if (!Array.isArray(state.pendingMapDeltas)) state.pendingMapDeltas = [];
+      if (state.pendingMapDeltas.length < 32) state.pendingMapDeltas.push(payload);
+      return;
+    }
+    var map = state.map;
+    var content = state.content;
+    var tilesChanged = false;
+    var tileCount = 0;
+    if (Array.isArray(payload.tiles) && Array.isArray(map.tiles)) {
+      var w = Number(map.width), h = Number(map.height);
+      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+        for (var ti = 0; ti < payload.tiles.length; ti += 1) {
+          var t = payload.tiles[ti];
+          if (!t || typeof t !== "object") continue;
+          var tx = Number(t.x), ty = Number(t.y), tcode = Number(t.code);
+          if (!Number.isFinite(tx) || !Number.isFinite(ty) || !Number.isFinite(tcode)) continue;
+          tx = Math.floor(tx); ty = Math.floor(ty);
+          if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
+          var tidx = ty * w + tx;
+          if (map.tiles[tidx] === tcode) continue;
+          map.tiles[tidx] = tcode;
+          tilesChanged = true;
+          tileCount += 1;
+        }
+      }
+    }
+    var bAdded = 0, bUpdated = 0;
+    if (!Array.isArray(map.buildings)) map.buildings = [];
+    if (Array.isArray(payload.buildings)) {
+      for (var bi = 0; bi < payload.buildings.length; bi += 1) {
+        var bStatus = mapDeltaUpsert(map.buildings, payload.buildings[bi], ["id"]);
+        if (bStatus === "added") bAdded += 1;
+        else if (bStatus === "updated") bUpdated += 1;
+      }
+    }
+    var pAdded = 0, pUpdated = 0;
+    if (Array.isArray(payload.places)) {
+      if (!Array.isArray(map.places)) map.places = [];
+      if (!Array.isArray(content.places)) content.places = [];
+      for (var pi = 0; pi < payload.places.length; pi += 1) {
+        var pr = payload.places[pi];
+        var mapPlace = null;
+        if (pr && typeof pr === "object" && !Array.isArray(pr)) {
+          var placeDo = pr.door && typeof pr.door === "object" && !Array.isArray(pr.door) ? pr.door : null;
+          var placeTx = Number(pr.tileX), placeTy = Number(pr.tileY);
+          if (!Number.isFinite(placeTx) && placeDo) placeTx = Number(placeDo.x);
+          if (!Number.isFinite(placeTy) && placeDo) placeTy = Number(placeDo.y);
+          if (pr.id !== undefined && pr.id !== null && String(pr.id) !== "") {
+            mapPlace = {
+              id: String(pr.id),
+              kind: typeof pr.kind === "string" && pr.kind ? pr.kind : "building",
+              type: typeof pr.type === "string" ? pr.type : "",
+              name: typeof pr.name === "string" && pr.name ? pr.name : String(pr.id),
+              tileX: Number.isFinite(placeTx) ? Math.trunc(placeTx) : 0,
+              tileY: Number.isFinite(placeTy) ? Math.trunc(placeTy) : 0
+            };
+          }
+        }
+        var stMap = mapPlace ? mapDeltaUpsert(map.places, mapPlace, ["id"]) : "invalid";
+        var stContent = mapDeltaUpsert(content.places, pr, ["id"]);
+        if (stMap === "added" || stContent === "added") pAdded += 1;
+        else if (stMap === "updated" || stContent === "updated") pUpdated += 1;
+      }
+    }
+    var iAdded = 0, iUpdated = 0;
+    if (Array.isArray(payload.interiors)) {
+      if (!Array.isArray(content.interiors)) content.interiors = [];
+      for (var ii = 0; ii < payload.interiors.length; ii += 1) {
+        var iStatus = mapDeltaUpsert(content.interiors, payload.interiors[ii], ["id", "buildingId"]);
+        if (iStatus === "added") iAdded += 1;
+        else if (iStatus === "updated") iUpdated += 1;
+      }
+    }
+    if (!tilesChanged && !bAdded && !bUpdated && !pAdded && !pUpdated && !iAdded && !iUpdated) return;
+    buildPlacesLookup();
+    if (tilesChanged) {
+      state.terrainCanvas = null;
+      state.terrainReady = false;
+      state.ecologyCanvas = null;
+      state.ecologyCanvasKey = "";
+      state.forageOverlay = null;
+      state.forageSig = "";
+      buildTerrain();
+    }
+    rebuildBiomeLabels();
+    state.contentVersion = (state.contentVersion || 0) + 1;
+    state.interiorMeta = null;
+    state.interiorMetaVersion = -1;
+    state.interiorMetaPlacesVersion = -1;
+    state.buildingPickerSig = "";
+    state.housingBuilt = false;
+    state.housingTotalHomes = 0;
+    buildLegend();
+    populateBuildingSelect();
+    hideTooltip();
+    state.hover = null;
+    updateDetail(true);
+    updateNearbyPrompt(ensureDerived());
+    updateMapSummary();
+    var bits = [];
+    if (tilesChanged) bits.push("地块 " + tileCount);
+    if (bAdded || bUpdated) {
+      var conNames = [];
+      if (Array.isArray(payload.buildings)) {
+        payload.buildings.forEach(function (pb) {
+          if (pb && typeof pb === "object" && pb.type === "construction" && pb.id !== undefined && pb.id !== null) {
+            var nm = typeof pb.name === "string" && pb.name ? pb.name : String(pb.id);
+            if (conNames.indexOf(nm) === -1) conNames.push(nm);
+          }
+        });
+      }
+      bits.push("建筑 新增 " + bAdded + (bUpdated ? " / 更新 " + bUpdated : "") +
+        (conNames.length ? "（施工：" + conNames.slice(0, 2).join("、") + (conNames.length > 2 ? " 等" : "") + "）" : ""));
+    }
+    if (pAdded || pUpdated) bits.push("地点 新增 " + pAdded + (pUpdated ? " / 更新 " + pUpdated : ""));
+    if (iAdded || iUpdated) bits.push("室内 新增 " + iAdded + (iUpdated ? " / 更新 " + iUpdated : ""));
+    addLog("info", "地图更新：" + bits.join(" · "), { tag: "地图" });
+  }
+
+  function flushPendingMapDeltas() {
+    if (!state.map || !state.content || !Array.isArray(state.pendingMapDeltas) || !state.pendingMapDeltas.length) return;
+    var queued = state.pendingMapDeltas.slice();
+    state.pendingMapDeltas.length = 0;
+    for (var i = 0; i < queued.length; i += 1) applyMapDelta(queued[i]);
   }
 
   function handleEvent(ev) {
@@ -6098,6 +6272,7 @@
     switch (name) {
       case "map": onMapEvent(p); break;
       case "content": onContentEvent(p); break;
+      case "mapDelta": applyMapDelta(p); break;
       case "town-day":
         if (p && typeof p === "object") {
           addLog("event", "新的一天：第 " + cleanText(p.day, 12) + " 天 · " + (WEEKDAY_ZH[Number(p.weekday)] || "—"), { tag: "日期", kind: "day" });
@@ -6526,6 +6701,37 @@
         if (typeof p.text === "string" && p.text) return { text: p.text, icon: "🏠" };
         var hFallbackCount = Number.isFinite(Number(p.count)) ? Number(p.count) : 1;
         return { text: hFallbackCount + " 户家庭更新了住房（第 " + (p.day === undefined || p.day === null ? "—" : cleanText(p.day, 12)) + " 天）", icon: "🏠" };
+      }
+      case "construction": {
+        var conBid = p.buildingId !== undefined && p.buildingId !== null ? String(p.buildingId)
+          : (p.homeId !== undefined && p.homeId !== null ? String(p.homeId)
+            : (p.id !== undefined && p.id !== null ? String(p.id) : ""));
+        var conPhase = typeof p.phase === "string" ? p.phase
+          : (typeof p.action === "string" ? p.action : (typeof p.event === "string" ? p.event : ""));
+        var conName = typeof p.zh === "string" && p.zh.trim() ? cleanText(p.zh.trim(), 60)
+          : (typeof p.name === "string" && p.name ? cleanText(p.name, 60)
+            : (typeof p.buildingName === "string" && p.buildingName ? cleanText(p.buildingName, 60)
+              : (conBid ? placeName(conBid) : "新建筑")));
+        var conText = "";
+        if (conPhase === "start" || conPhase === "started") {
+          conText = conName + " 开始施工";
+          if (Array.isArray(p.builderNames) && p.builderNames.length > 0) {
+            var conBuilders = p.builderNames.slice(0, 3).map(function (n) { return cleanText(String(n), 24); }).filter(Boolean);
+            if (conBuilders.length > 0) conText += "（" + conBuilders.join("、") + "）";
+          }
+        } else if (conPhase === "halfway" || conPhase === "half") {
+          var conDone = Number(p.laborDone), conNeed = Number(p.laborRequired);
+          conText = conName + " 施工过半" +
+            (Number.isFinite(conDone) && Number.isFinite(conNeed) && conNeed > 0
+              ? "（" + Math.max(0, Math.min(100, Math.round(conDone / conNeed * 100))) + "%）" : "");
+        } else if (conPhase === "complete" || conPhase === "completed" || conPhase === "done") {
+          conText = conName + " 施工完成";
+        } else if (typeof p.text === "string" && p.text) {
+          conText = cleanText(p.text, 140);
+        } else {
+          conText = conName + " 建造进度更新";
+        }
+        return { text: conText, icon: "🔨" };
       }
       case "hazard": {
         var hzKind2 = typeof p.hazard === "string" ? p.hazard
@@ -7846,6 +8052,11 @@
   function requestEnterBuilding(buildingId) {
     if (!buildingId) return;
     if (!state.joined) { addLog("warn", "尚未加入世界，无法进入建筑", { tag: "警告" }); return; }
+    var targetB = findBuildingById(buildingId);
+    if (targetB && targetB.type === "construction") {
+      addLog("info", "该建筑正在施工中，尚未开放进入", { tag: "室内" });
+      return;
+    }
     var d = ensureDerived();
     var own = ownVisitor(d);
     if (own && own.indoor) {
@@ -12766,8 +12977,9 @@
     setText(el.detBuildingSub, subBits.join(" · "));
     setText(el.detailSub, zh);
     var openInfo = def ? interiorOpenInfo(def, d) : { status: "unknown", text: "—", hours: "—" };
+    var isConstruction = !def && b.type === "construction";
     var accessCls = "iv-badge";
-    var accessText = def ? interiorAccessZh(def.access) : "建筑";
+    var accessText = def ? interiorAccessZh(def.access) : (isConstruction ? "施工中" : "建筑");
     if (def) {
       if (def.access === "public") {
         accessCls += " " + openInfo.status;
@@ -12880,7 +13092,7 @@
       setHtml(el.detBuildingOccupants, "");
     }
     if (el.btnBuildingEnter) {
-      el.btnBuildingEnter.textContent = def ? "进入 " + interiorZh(def) : "进入建筑";
+      el.btnBuildingEnter.textContent = def ? "进入 " + interiorZh(def) : (isConstruction ? "施工中" : "进入建筑");
       var own = ownVisitor(d);
       var ownIndoor = own && own.indoor ? own.indoor : null;
       el.btnBuildingEnter.disabled = !state.joined || !meta.available || !def || !!ownIndoor;
@@ -12888,6 +13100,7 @@
       var titleBits = [];
       if (!state.joined) titleBits.push("尚未加入世界");
       else if (!meta.available) titleBits.push("旧版服务器未提供室内数据");
+      else if (isConstruction) titleBits.push("施工中，完成后可进入");
       else if (!def) titleBits.push("该建筑无室内信息");
       else if (ownIndoor) titleBits.push("当前已在室内");
       else titleBits.push("访客进入（服务端校验距离 / 开放时间 / 人数）");
@@ -14260,13 +14473,14 @@
   }
   var LIVE_ROOF_VARIANTS = {
     home: ["#8a4b3c", "#7d4a3a", "#6f4b52", "#56506e", "#8a5a36", "#5f5a4e"],
+    construction: ["#b45309"],
     town_hall: ["#6f5aa0"], school: ["#3f78a0"], clinic: ["#3d8a78"], market: ["#b07a2e"],
     shop: ["#a06a2f"], bakery: ["#c19046"], tavern: ["#93512a"], smithy: ["#5f646e"],
     carpentry: ["#7d5a3a"], guard_post: ["#55688a"], tailor: ["#8c5a8a"],
     library: ["#4a6fa5"], farmhouse: ["#7a5a3c"], barn: ["#8f3f34"], stable: ["#6f5a3f"]
   };
   var LIVE_WALL_COLORS = {
-    home: "#c9b591", town_hall: "#b8ad97", school: "#c4bba4", clinic: "#cfd4cf",
+    home: "#c9b591", construction: "#6d5a40", town_hall: "#b8ad97", school: "#c4bba4", clinic: "#cfd4cf",
     market: "#c4a97a", shop: "#c9b28a", bakery: "#d2b78f", tavern: "#b99a72",
     smithy: "#9a958c", carpentry: "#b3946c", guard_post: "#a9a89c", tailor: "#c2a69d",
     library: "#b9b39f", farmhouse: "#b99d76", barn: "#9c6b4c", stable: "#a88a63"
@@ -14318,7 +14532,58 @@
     };
   }
 
+  function drawConstructionSite(ctx, b, tilePx, mapX, mapY) {
+    var rx = Math.round(mapX + Number(b.x) * tilePx);
+    var ry = Math.round(mapY + Number(b.y) * tilePx);
+    var rw = Math.max(4, Math.round(Number(b.w) * tilePx));
+    var rh = Math.max(4, Math.round(Number(b.h) * tilePx));
+    var ap = clamp(Math.floor(tilePx * 0.5), 1, 4);
+    function R(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+    R(rx + ap, ry + ap, rw + ap, rh + ap, "rgba(4, 8, 14, 0.34)");
+    R(rx, ry, rw, rh, "#5f4e38");
+    R(rx + ap, ry + ap, Math.max(1, rw - ap * 2), Math.max(1, rh - ap * 2), "#756146");
+    var gy = ry + ap * 2;
+    for (var gx = rx + ap * 2; gx < rx + rw - ap * 2; gx += Math.max(3, ap * 3)) {
+      R(gx, gy, Math.max(1, ap >> 1), Math.max(1, rh - ap * 5), "rgba(40, 30, 18, 0.28)");
+    }
+    var baseH = Math.max(ap * 2, Math.round(rh * 0.26));
+    R(rx + ap, ry + rh - baseH - ap, Math.max(1, rw - ap * 2), baseH, "#a4947a");
+    R(rx + ap, ry + rh - ap, Math.max(1, rw - ap * 2), ap, "#5a4a34");
+    for (var bx = rx + ap * 2; bx < rx + rw - ap * 2; bx += Math.max(4, ap * 4)) {
+      R(bx, ry + rh - baseH - ap, Math.max(1, ap >> 1), baseH, "rgba(70, 56, 40, 0.45)");
+    }
+    var topY = ry + ap * 2;
+    var bottomY = ry + rh - ap;
+    var postW = Math.max(1, ap);
+    R(rx + ap, topY, postW, Math.max(1, bottomY - topY), "#8a5a34");
+    R(rx + rw - ap - postW, topY, postW, Math.max(1, bottomY - topY), "#8a5a34");
+    R(rx + ap, topY, Math.max(1, rw - ap * 2), Math.max(1, ap), "#a97a4a");
+    var midY = ry + Math.round(rh * 0.46);
+    R(rx + ap, midY, Math.max(1, rw - ap * 2), Math.max(1, ap), "#9c6e42");
+    var braceStep = Math.max(2, ap * 2);
+    for (var br = 0; br < 4; br += 1) {
+      R(rx + ap * 2 + br * braceStep, midY - ap - br * ap, braceStep, Math.max(1, ap >> 1), "rgba(169, 122, 74, 0.82)");
+    }
+    var stripeW = Math.max(2, ap * 2);
+    var barY = ry + rh - Math.max(2, ap * 2);
+    for (var sx = rx; sx < rx + rw; sx += stripeW) {
+      ctx.fillStyle = (Math.floor((sx - rx) / stripeW) % 2 === 0) ? "#f59e0b" : "#1f2937";
+      ctx.fillRect(sx, barY, Math.min(stripeW, rx + rw - sx), Math.max(1, ap));
+    }
+    ctx.save();
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
+    ctx.lineWidth = Math.max(1, Math.min(2.5, tilePx * 0.14));
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(rx + 1, ry + 1, Math.max(1, rw - 2), Math.max(1, rh - 2));
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   function drawLiveBuilding(ctx, b, tilePx, mapX, mapY) {
+    if (b.type === "construction") {
+      drawConstructionSite(ctx, b, tilePx, mapX, mapY);
+      return;
+    }
     var a = liveBuildingArt(b, tilePx, mapX, mapY);
     var ap = a.ap, rx = a.rx, ry = a.ry, rw = a.rw, rh = a.rh, roofH = a.roofH;
     function R(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
@@ -14559,6 +14824,9 @@
     if (activity === "working") {
       var tool = res.role === "smith" ? "#b8c0c8" : (res.role === "farmer" ? "#e0c06a" : "#a77a4a");
       P(6, 3, 1, 3, tool); P(6, 2, 1, 1, "#6b4a2c");
+    } else if (activity === "building") {
+      P(6, 3, 1, 3, "#a77a4a"); P(6, 2, 1, 1, "#6b4a2c");
+      P(7, 2, 1, 1, "#cbd5e1");
     } else if (activity === "eating") P(4, 2, 1, 1, "#d98c3f");
     else if (activity === "studying") P(1, 4, 1, 2, "#e8e3d3");
     else if (activity === "shopping") P(5, 5, 2, 2, "#b07a2e");
@@ -14601,6 +14869,7 @@
     ctx.save();
     for (var i = 0; i < map.buildings.length; i += 1) {
       var b = map.buildings[i];
+      if (b.type === "construction") continue;
       var a = liveBuildingArt(b, scale, mapX, mapY);
       if (a.rx + a.rw < mapX - 20 || a.ry + a.rh < mapY - 20 ||
           a.rx > mapX + map.width * scale + 20 || a.ry > mapY + map.height * scale + 20) continue;
@@ -15152,9 +15421,15 @@
           });
         }
       }
-      if (showTypeLabel && b.type !== "home") {
+      var isConstruction = b.type === "construction";
+      if ((showTypeLabel || (isConstruction && scale >= 4.2)) && b.type !== "home") {
         var label = BUILDING_TYPE_ZH[b.type] || b.name || b.id || "建筑";
-        drawLabelPill(ctx, label, sx + sw / 2, sy + sh / 2, {
+        drawLabelPill(ctx, label, sx + sw / 2, sy + sh / 2, isConstruction ? {
+          size: clamp(scale * 0.82, 9, 12),
+          bg: "rgba(66,32,6,0.88)",
+          stroke: "rgba(245,158,11,0.72)",
+          color: "#fde68a"
+        } : {
           size: clamp(scale * 0.82, 9, 12),
           bg: "rgba(7,12,22,0.74)",
           color: "#f1f5f9"
@@ -16014,6 +16289,7 @@
     g = section("标记");
     item(g, "#f8fafc", "访客（青衣像素小人）");
     item(g, "#fbbf24", "AI 居民（星标）");
+    item(g, BUILDING_COLORS.construction || "#b45309", "施工中建筑（脚手架 / 琥珀虚线）", "tile");
     item(g, "#f59e0b", "选中目标（光环）", "ring");
     item(g, FAV_COLOR, "最爱地点（选中居民，粉色虚线）", "ring");
     item(g, "#94a3b8", "室内居民（半透明）");

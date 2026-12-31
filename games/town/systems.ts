@@ -32,6 +32,7 @@ import {
   ResidentSkills,
   ResidentState,
   TownClock,
+  TownConstruction,
   TownEcology,
   TownForage,
   TownHazards,
@@ -243,6 +244,7 @@ import { createSecuritySystem } from "./security.js";
 import { createWorkSystem } from "./work.js";
 import { ECOLOGY_GRAZING_RESERVE, createLocalEcologySystem, ensureTownEcology, grazeLocalPatch } from "./ecology.js";
 import { createExposureSystem, movementSpeedFactor } from "./hydrology.js";
+import { createConstructionMapSyncSystem, createConstructionSystem } from "./construction.js";
 
 // ---------------------------------------------------------------------------
 // 1. Clock / weather
@@ -690,6 +692,8 @@ export function createResidentSystem(sim: TownSim): System {
     // behavior tree locate friends' current places.
     const residentEids = world.query(ResidentInfo);
     const interiors = world.getComponent(worldEid, TownInteriors);
+    const construction = world.getComponent(worldEid, TownConstruction);
+    const activeConstructionSiteIds = (construction?.sites ?? []).map((site) => site.id);
     const rosterRefs: Array<{ id: string; household: number }> = [];
     const residentById = new Map<string, EntityId>();
     const placeOccupants = new Map<string, string[]>();
@@ -885,6 +889,11 @@ export function createResidentSystem(sim: TownSim): System {
       }
 
       const routine = buildRoutine(info, motion, clock.day);
+      let constructionSiteId: string | null = null;
+      if (construction !== undefined) {
+        const site = construction.sites.find((entry) => entry.builderIds.includes(info.id));
+        if (site !== undefined) constructionSiteId = site.id;
+      }
       const bctx: ResidentBrainContext = {
         tick: ctx.tick,
         world,
@@ -912,6 +921,8 @@ export function createResidentSystem(sim: TownSim): System {
         health,
         clinicAvailable,
         routine,
+        constructionSiteId,
+        activeConstructionSiteIds,
       };
 
       if (directive !== null) {
@@ -2590,6 +2601,7 @@ export function createVisitorSystem(sim: TownSim): System {
 /** Build the ordered town system list for a simulation configuration. */
 export function createTownSystems(sim: TownSim): readonly System[] {
   return [
+    createConstructionMapSyncSystem(sim),
     createClockSystem(sim),
     createHazardsSystem(sim),
     createEcologySystem(sim),
@@ -2601,6 +2613,7 @@ export function createTownSystems(sim: TownSim): readonly System[] {
     createResidentSystem(sim),
     createEconomySystem(sim),
     createInteriorsSystem(sim),
+    createConstructionSystem(sim),
     createAnimalSystem(sim),
     createVisitorSystem(sim),
     createWorkSystem(sim),

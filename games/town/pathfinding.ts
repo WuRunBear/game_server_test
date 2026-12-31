@@ -37,12 +37,7 @@ export class GridPathfinder {
     this.height = map.height;
     const n = map.width * map.height;
     this.cost10 = new Int16Array(n);
-    for (let i = 0; i < n; i += 1) {
-      const code = map.tiles[i] ?? 7;
-      if (isWalkableTileCode(code)) {
-        this.cost10[i] = Math.max(1, Math.round((TILE_COST[code] ?? 1) * 10));
-      }
-    }
+    this.rebuild(map);
     this.gScore = new Float64Array(n);
     this.fScore = new Float64Array(n);
     this.hScore = new Float64Array(n);
@@ -52,6 +47,18 @@ export class GridPathfinder {
     this.heapStamp = new Int32Array(n);
     this.heapPos = new Int32Array(n);
     this.heap = new Int32Array(n);
+  }
+
+  /** Refresh walkable cost grid after map tile mutations (same dimensions). */
+  rebuild(map: TownMap): void {
+    const n = this.width * this.height;
+    this.cost10.fill(0);
+    for (let i = 0; i < n; i += 1) {
+      const code = map.tiles[i] ?? 7;
+      if (isWalkableTileCode(code)) {
+        this.cost10[i] = Math.max(1, Math.round((TILE_COST[code] ?? 1) * 10));
+      }
+    }
   }
 
   private heuristic(index: number, goalX: number, goalY: number): number {

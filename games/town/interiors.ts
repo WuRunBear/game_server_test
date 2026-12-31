@@ -22,6 +22,7 @@ import {
   ResidentInfo,
   ResidentState,
   TownClock,
+  TownConstruction,
   TownEconomy,
   TownInteriors,
   TownRuntime,
@@ -41,6 +42,7 @@ import {
 } from "./components.js";
 import {
   CLINIC_RECOVERY_ENERGY_BONUS,
+  CONSTRUCTION_DEFS,
   FURNITURE_DEFS,
   HOME_CLEAN_MIN_DECAY,
   HOME_CLEAN_RESTORE,
@@ -115,6 +117,7 @@ import {
 } from "./economy.js";
 import { recordResidentMemory } from "./memory.js";
 import { onVisitorEnteredBuilding } from "./interaction.js";
+import { allHomeIds, allHomeInteriorDefs, completedHomes, interiorDefForWorld } from "./homes.js";
 import { clamp, hash32, hashString } from "./random.js";
 
 function clampInt(value: number, min: number, max: number): number {
@@ -152,6 +155,28 @@ function initialHomeFurniture(occupancy: number, capacity: number): HomeFurnitur
   };
 }
 
+/** Build deterministic tier-1 interior state for one home (baseline or constructed). */
+export function createHomeInteriorState(
+  seed: number,
+  homeId: string,
+  occupancy: number,
+): InteriorStateComponent {
+  const h = hashString(homeId);
+  const tier = 1;
+  const capacity = homeTierCapacity(tier);
+  const furniture = initialHomeFurniture(occupancy, capacity);
+  const cleanliness = 82 + (hash32(seed, h, 0x1c1e) % 13);
+  const condition = 86 + (hash32(seed, h, 0xc0de) % 11);
+  const comfort = computeHomeComfort(tier, cleanliness, condition, furniture, occupancy);
+  return {
+    cleanliness,
+    condition,
+    comfort,
+    tier,
+    furniture,
+  };
+}
+
 /**
  * Build the initial compact dynamic interior state (all 33 buildings). Homes
  * start at tier 1 with founder occupation-based beds/tables and deterministic
@@ -170,19 +195,7 @@ export function createInitialInteriors(
     const h = hashString(def.id);
     if (def.type === "home") {
       const occ = occupancy.get(def.id) ?? 0;
-      const tier = 1;
-      const capacity = homeTierCapacity(tier);
-      const furniture = initialHomeFurniture(occ, capacity);
-      const cleanliness = 82 + (hash32(seed, h, 0x1c1e) % 13);
-      const condition = 86 + (hash32(seed, h, 0xc0de) % 11);
-      const comfort = computeHomeComfort(tier, cleanliness, condition, furniture, occ);
-      buildings[def.id] = {
-        cleanliness,
-        condition,
-        comfort,
-        tier,
-        furniture,
-      };
+      buildings[def.id] = createHomeInteriorState(seed, def.id, occ);
     } else {
       const cleanliness = 80 + (hash32(seed, h, 0x1c1e) % 15);
       const condition = 85 + (hash32(seed, h, 0xc0de) % 11);
@@ -197,11 +210,53 @@ export function createInitialInteriors(
   return { lastDailyDay: 1, buildings };
 }
 
+function homeOccupancyMap(world: World): Map<string, number> {
+  const occupancy = new Map<string, number>();
+  for (const eid of world.query(ResidentInfo)) {
+    const info = world.getComponent(eid, ResidentInfo);
+    if (info === undefined) continue;
+    occupancy.set(info.homeId, (occupancy.get(info.homeId) ?? 0) + 1);
+  }
+  return occupancy;
+}
+
+function applyDynamicHomeStates(
+  world: World,
+  seed: number,
+  current: TownInteriorsComponent,
+): TownInteriorsComponent {
+  const completed = completedHomes(world);
+  if (completed.length === 0) return current;
+  const occupancy = homeOccupancyMap(world);
+  let buildings: Record<string, InteriorStateComponent> | null = null;
+  for (const structure of completed) {
+    if (current.buildings[structure.id] !== undefined) continue;
+    if (buildings === null) buildings = { ...current.buildings };
+    buildings[structure.id] = createHomeInteriorState(
+      seed,
+      structure.id,
+      occupancy.get(structure.id) ?? 0,
+    );
+  }
+  if (buildings === null) return current;
+  const next: TownInteriorsComponent = { ...current, buildings };
+  world.setComponent(getWorldEntity(world), TownInteriors, next);
+  return next;
+}
+
+/** Ensure interior state exists for completed dynamic homes (safe for legacy snapshots). */
+export function ensureDynamicHomeInteriors(world: World, seed: number): TownInteriorsComponent {
+  const worldEid = getWorldEntity(world);
+  const current = world.getComponent(worldEid, TownInteriors);
+  if (current === undefined) return ensureInteriors(world, seed);
+  return applyDynamicHomeStates(world, seed, current);
+}
+
 /** Ensure `TownInteriors` exists (fresh worlds get it in onCreate; fallback for manual/legacy worlds). */
 export function ensureInteriors(world: World, seed: number): TownInteriorsComponent {
   const worldEid = getWorldEntity(world);
   const existing = world.getComponent(worldEid, TownInteriors);
-  if (existing !== undefined) return existing;
+  if (existing !== undefined) return applyDynamicHomeStates(world, seed, existing);
   const residents: Array<Pick<ResidentInfoComponent, "homeId">> = [];
   for (const eid of world.query(ResidentInfo)) {
     const info = world.getComponent(eid, ResidentInfo);
@@ -211,7 +266,7 @@ export function ensureInteriors(world: World, seed: number): TownInteriorsCompon
   const clock = world.getComponent(worldEid, TownClock);
   if (clock !== undefined) created.lastDailyDay = clock.day;
   world.setComponent(worldEid, TownInteriors, created);
-  return created;
+  return applyDynamicHomeStates(world, seed, created);
 }
 
 /** Home capacity for assignment/birth checks (fallback to legacy max when interiors are absent). */
@@ -348,7 +403,7 @@ export function hasInteriorServiceCapacity(
   kind: InteriorServiceKind,
   extra: number = 1,
 ): boolean {
-  const def = INTERIOR_DEFS[buildingId];
+  const def = interiorDefForWorld(world, buildingId);
   if (def === undefined) return true;
   const service = def.services.find((s) => s.kind === kind);
   if (service === undefined) return true;
@@ -469,7 +524,7 @@ export function townEnterInteriorCommand(sim: TownSim) {
       failInterior(ctx, session, "enter", buildingId, "already_inside");
       return;
     }
-    const def = INTERIOR_DEFS[buildingId];
+    const def = interiorDefForWorld(world, buildingId);
     const place = findPlace(sim.map, buildingId);
     if (def === undefined || place === undefined || place.kind !== "building") {
       failInterior(ctx, session, "enter", buildingId, "unknown_building");
@@ -588,7 +643,7 @@ export function canVisitorEnterInterior(
   transform: { x: number; y: number } | undefined,
   tick: number,
 ): { ok: true } | { ok: false; reason: InteriorCommandFailureReason } {
-  const def = INTERIOR_DEFS[buildingId];
+  const def = interiorDefForWorld(world, buildingId);
   const place = findPlace(map, buildingId);
   if (def === undefined || place === undefined || place.kind !== "building") {
     return { ok: false, reason: "unknown_building" };
@@ -694,6 +749,37 @@ function creditWorkplaceOrTreasury(
  * (furniture/cloth venue stock + coin transfer), public staff maintenance and
  * comfort recomputation. Emits bounded `housing` events for upgrades only.
  */
+function constructionTimberHoldback(
+  world: World,
+  interiorDefs: ReadonlyArray<{ id: string; type: string }>,
+  buildings: Readonly<Record<string, InteriorStateComponent>>,
+  byHome: ReadonlyMap<string, readonly unknown[]>,
+): number {
+  const def = CONSTRUCTION_DEFS.house;
+  const homeDefs = interiorDefs.filter((entry) => entry.type === "home");
+  let residents = 0;
+  let capacity = 0;
+  let overcrowded = false;
+  for (const homeDef of homeDefs) {
+    const occ = (byHome.get(homeDef.id) ?? []).length;
+    residents += occ;
+    const tier = Math.max(1, Math.round(buildings[homeDef.id]?.tier ?? 1));
+    const cap = homeTierCapacity(tier);
+    capacity += cap;
+    if (occ > cap) overcrowded = true;
+  }
+  const density = residents > homeDefs.length * def.demand.densityResidentsPerHome;
+  const headroom = capacity - residents;
+  const construction = world.getComponent(getWorldEntity(world), TownConstruction);
+  const activeSite = (construction?.sites.length ?? 0) > 0;
+  const needTimber =
+    activeSite ||
+    (def.demand.overcrowdedTriggers && overcrowded) ||
+    density ||
+    headroom <= def.demand.headroomThreshold;
+  return needTimber ? def.timberCost : 0;
+}
+
 export function runDailyInteriorsPass(
   world: World,
   sim: TownSim,
@@ -707,11 +793,14 @@ export function runDailyInteriorsPass(
   for (const id of Object.keys(current.buildings)) {
     buildings[id] = cloneInteriorState(current.buildings[id]!);
   }
-  // Ensure every static interior exists even if a legacy snapshot lacked it.
-  for (const def of INTERIOR_DEF_LIST) {
+  const interiorDefs = allHomeInteriorDefs(world);
+  // Ensure every interior (baseline + completed dynamic homes) exists.
+  for (const def of interiorDefs) {
     if (buildings[def.id] === undefined) {
-      const fallback = createInitialInteriors(sim.seed, []).buildings[def.id]!;
-      buildings[def.id] = fallback;
+      buildings[def.id] =
+        def.type === "home"
+          ? createHomeInteriorState(sim.seed, def.id, 0)
+          : createInitialInteriors(sim.seed, []).buildings[def.id]!;
     }
   }
   const rows = residentHousingRows(world);
@@ -722,6 +811,12 @@ export function runDailyInteriorsPass(
     byHome.set(row.info.homeId, list);
   }
   const economy = cloneEconomy(ensureEconomy(world, sim));
+  const timberHoldback = constructionTimberHoldback(
+    world,
+    interiorDefs,
+    buildings,
+    byHome,
+  );
   const weather = world.getComponent(worldEid, TownWeather)?.kind ?? "clear";
   const stormDay = weather === "storm";
   const upgradeEvents: Array<{
@@ -744,7 +839,7 @@ export function runDailyInteriorsPass(
     upgradeSpent: 0,
   };
 
-  for (const def of INTERIOR_DEF_LIST) {
+  for (const def of interiorDefs) {
     const state = buildings[def.id]!;
     if (def.type === "home") {
       const members = byHome.get(def.id) ?? [];
@@ -790,7 +885,10 @@ export function runDailyInteriorsPass(
         const materialCoins = timber * timberPrice;
         const totalCoins = nextTier.upgradeCoins + materialCoins;
         const marketTimber = stockCount(economy.market.stock, "timber");
-        const timberReserve = productionReserve(economy, "timber");
+        // Hold back one new-house kit of timber so upgrades/furniture do not
+        // starve NPC construction demand; normal housing growth still upgrades
+        // whenever market stock exceeds the production + construction reserve.
+        const timberReserve = productionReserve(economy, "timber") + timberHoldback;
         const payer = payerForHome(rows, def.id);
         if (
           payer !== undefined &&
@@ -1013,9 +1111,13 @@ export function advanceTownInteriorsOffline(
   for (const id of Object.keys(current.buildings)) {
     buildings[id] = cloneInteriorState(current.buildings[id]!);
   }
-  for (const def of INTERIOR_DEF_LIST) {
+  const interiorDefs = allHomeInteriorDefs(world);
+  for (const def of interiorDefs) {
     if (buildings[def.id] === undefined) {
-      buildings[def.id] = createInitialInteriors(seed, []).buildings[def.id]!;
+      buildings[def.id] =
+        def.type === "home"
+          ? createHomeInteriorState(seed, def.id, 0)
+          : createInitialInteriors(seed, []).buildings[def.id]!;
     }
   }
   const elapsedDays = Math.max(0, Math.floor((toTick - fromTick) / TOWN_TICKS_PER_DAY));
@@ -1040,7 +1142,7 @@ export function advanceTownInteriorsOffline(
     const day = fromDay + i;
     const weather = weatherForTick(tickForMinute(Math.max(1, day), 12 * 60), seed);
     const stormDay = weather === "storm";
-    for (const def of INTERIOR_DEF_LIST) {
+    for (const def of interiorDefs) {
       const state = buildings[def.id]!;
       if (def.type === "home") {
         const occupancy = (byHome.get(def.id) ?? []).length;
@@ -1087,7 +1189,13 @@ export function advanceTownInteriorsOffline(
     return result;
   }
   const economy = cloneEconomy(economyRaw);
-  for (const def of INTERIOR_DEF_LIST) {
+  const timberHoldback = constructionTimberHoldback(
+    world,
+    interiorDefs,
+    buildings,
+    byHome,
+  );
+  for (const def of interiorDefs) {
     if (def.type !== "home") continue;
     const state = buildings[def.id]!;
     const occupancy = (byHome.get(def.id) ?? []).length;
@@ -1098,7 +1206,12 @@ export function advanceTownInteriorsOffline(
     const materialCoins = timber * marketPrice(economy, "timber");
     const totalCoins = nextTier.upgradeCoins + materialCoins;
     if (economy.treasury < totalCoins) continue;
-    if (stockCount(economy.market.stock, "timber") < timber) continue;
+    if (
+      stockCount(economy.market.stock, "timber") - timber <
+      productionReserve(economy, "timber") + timberHoldback
+    ) {
+      continue;
+    }
     economy.treasury -= totalCoins;
     creditWorkplaceOrTreasury(economy, "carpentry", nextTier.upgradeCoins);
     economy.market.cash += materialCoins;
@@ -1192,7 +1305,7 @@ export function summarizeTownInteriors(world: World): TownInteriorSummary | null
   let occupiedHomes = 0;
   let overcrowdedHomes = 0;
   const furniture = { beds: 0, tables: 0, decor: 0 };
-  for (const def of INTERIOR_DEF_LIST) {
+  for (const def of allHomeInteriorDefs(world)) {
     const state = interiors.buildings[def.id];
     if (state === undefined) continue;
     if (def.type === "home") {
@@ -1224,7 +1337,7 @@ export function summarizeTownInteriors(world: World): TownInteriorSummary | null
   for (const eid of world.query(ResidentInfo)) {
     const state = world.getComponent(eid, ResidentState);
     if (state === undefined || !state.indoor || state.placeId === null) continue;
-    const def = INTERIOR_DEFS[state.placeId];
+    const def = interiorDefForWorld(world, state.placeId);
     if (def === undefined) continue;
     residentsIndoor += 1;
     if (def.access === "private") residentsAtHome += 1;
@@ -1236,7 +1349,7 @@ export function summarizeTownInteriors(world: World): TownInteriorSummary | null
   for (const eid of world.query(VisitorIndoor)) {
     const indoor = world.getComponent(eid, VisitorIndoor);
     if (indoor === undefined) continue;
-    const def = INTERIOR_DEFS[indoor.buildingId];
+    const def = interiorDefForWorld(world, indoor.buildingId);
     if (def === undefined) continue;
     visitorsIndoor += 1;
     if (def.access === "private") visitorsAtHome += 1;
@@ -1296,7 +1409,8 @@ export function publicInteriorState(
   return homeInteriorState(world, buildingId);
 }
 
-export function homeIdList(): string[] {
+export function homeIdList(world?: World): string[] {
+  if (world !== undefined) return allHomeIds(world);
   return Array.from({ length: 18 }, (_, index) => homeIdForHousehold(index + 1));
 }
 

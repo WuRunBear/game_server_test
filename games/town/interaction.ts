@@ -109,6 +109,7 @@ import {
   writeTownEconomy,
 } from "./economy.js";
 import { getWorldEntity, type TownSim } from "./helpers.js";
+import { homeDisplayZh, interiorDefForWorld } from "./homes.js";
 import { dominantEmotion, nudgeEmotions } from "./emotions.js";
 import { recordResidentMemory } from "./memory.js";
 import { dynamicFriendIds, rivalIds } from "./relationships.js";
@@ -174,6 +175,7 @@ const ACTIVITY_ZH: Readonly<Record<string, string>> = {
   eating: "吃饭",
   drinking: "喝东西",
   working: "工作",
+  building: "建造",
   commuting: "赶路",
   shopping: "购物",
   socializing: "和人聊天",
@@ -571,12 +573,9 @@ function updateVisitorBond(
 
 function residentPlaceZh(world: World, placeId: string | null): string | null {
   if (placeId === null) return null;
-  const def = INTERIOR_DEFS[placeId];
+  const def = interiorDefForWorld(world, placeId);
   if (def !== undefined) return def.zh;
-  if (placeId.startsWith("home-")) {
-    const index = homeHouseholdNumber(placeId) - 1;
-    return HOME_ZH_NAMES[index] ?? HOME_NAMES[index] ?? placeId;
-  }
+  if (placeId.startsWith("home-")) return homeDisplayZh(world, placeId);
   if (placeId === "plaza") return "广场";
   if (placeId === "farm-field") return "农田";
   if (placeId === "riverbank") return "河岸";
@@ -683,10 +682,7 @@ function buildDialogueText(params: DialogueParams): string {
   const primarySkill = roleSkillLevel(skills, info.role);
   const topSkill = topSkills(skills, 1)[0] ?? null;
   const homeTier = homeTierDef(homeState?.tier ?? 1);
-  const homeZh =
-    HOME_ZH_NAMES[homeHouseholdNumber(info.homeId) - 1] ??
-    HOME_NAMES[homeHouseholdNumber(info.homeId) - 1] ??
-    info.homeId;
+  const homeZh = homeDisplayZh(world, info.homeId);
   const friendIds = dynamicFriendIds(relationships, prefs, 2);
   const rivalId = rivalIds(relationships, 1)[0] ?? null;
   const recentMemory = memory?.memories.slice().sort((a, b) => b.tick - a.tick || b.importance - a.importance)[0];

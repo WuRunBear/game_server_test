@@ -759,6 +759,32 @@ export function generateTownMap(seed: number): TownMap {
   }
 
   // 15. Zones for animal/spawn planning, biome preferences and content.
+  const zones = computeTownZones(tiles, width, height);
+
+  const places: PlaceDef[] = [...buildings, ...pois];
+
+  return {
+    width,
+    height,
+    seed,
+    tiles,
+    buildings,
+    pois,
+    places,
+    regions: TOWN_REGIONS.map((r) => ({ ...r })),
+    zones,
+    spawn: { x: TOWN_SPAWN.x, y: TOWN_SPAWN.y },
+    river: { x0: RIVER_X0, x1: RIVER_X1 },
+    bridge: { x0: BRIDGE_X0, x1: BRIDGE_X1, y0: BRIDGE_Y0, y1: BRIDGE_Y1 },
+  };
+}
+
+/** Recompute derived tile zones from a tile grid (used for dynamic map sync). */
+export function computeTownZones(
+  tiles: readonly TownTile[],
+  width: number,
+  height: number,
+): TownZones {
   const zones: TownZones = {
     pastureTiles: [],
     farmTiles: [],
@@ -779,6 +805,7 @@ export function generateTownMap(seed: number): TownMap {
     eastBankTiles: [],
     walkableTiles: [],
   };
+  const at = (x: number, y: number): TownTile => tiles[y * width + x] ?? TILE_GRASS;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const code = at(x, y);
@@ -827,7 +854,10 @@ export function generateTownMap(seed: number): TownMap {
       if (natural) zones.grassForestTiles.push(idx);
       if (
         x >= EAST_WOODS_X0 &&
-        (code === TILE_FOREST || code === TILE_DEEP_FOREST || code === TILE_MEADOW || code === TILE_GRASS)
+        (code === TILE_FOREST ||
+          code === TILE_DEEP_FOREST ||
+          code === TILE_MEADOW ||
+          code === TILE_GRASS)
       ) {
         zones.eastWoodsTiles.push(idx);
       }
@@ -849,23 +879,7 @@ export function generateTownMap(seed: number): TownMap {
       }
     }
   }
-
-  const places: PlaceDef[] = [...buildings, ...pois];
-
-  return {
-    width,
-    height,
-    seed,
-    tiles,
-    buildings,
-    pois,
-    places,
-    regions: TOWN_REGIONS.map((r) => ({ ...r })),
-    zones,
-    spawn: { x: TOWN_SPAWN.x, y: TOWN_SPAWN.y },
-    river: { x0: RIVER_X0, x1: RIVER_X1 },
-    bridge: { x0: BRIDGE_X0, x1: BRIDGE_X1, y0: BRIDGE_Y0, y1: BRIDGE_Y1 },
-  };
+  return zones;
 }
 
 export function findPlace(map: TownMap, id: string): PlaceDef | undefined {
@@ -912,6 +926,104 @@ export function nearestWalkableTileIndex(
     }
   }
   return -1;
+}
+
+export interface TownMapDeltaPlace {
+  id: string;
+  kind: "building" | "poi";
+  type: string;
+  name: string;
+  door: { x: number; y: number };
+}
+
+export interface TownMapDeltaPatch {
+  tiles?: ReadonlyArray<{ x: number; y: number; code: number }>;
+  buildings?: ReadonlyArray<{
+    id: string;
+    type: string;
+    name: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    door: { x: number; y: number };
+  }>;
+  places?: ReadonlyArray<TownMapDeltaPlace>;
+}
+
+/**
+ * Apply a broadcast `mapDelta` payload to a local/derived map copy (used by
+ * history recorder/scripts; the authoritative live map is rebuilt by
+ * `syncConstructionMap`).
+ */
+export function applyTownMapDelta(map: TownMap, patch: TownMapDeltaPatch): void {
+  for (const patchTile of patch.tiles ?? []) {
+    if (
+      patchTile.x < 0 ||
+      patchTile.y < 0 ||
+      patchTile.x >= map.width ||
+      patchTile.y >= map.height
+    ) {
+      continue;
+    }
+    map.tiles[patchTile.y * map.width + patchTile.x] = patchTile.code as TownTile;
+  }
+  for (const building of patch.buildings ?? []) {
+    const index = map.buildings.findIndex((entry) => entry.id === building.id);
+    const nextBuilding: BuildingDef = {
+      id: building.id,
+      type: building.type,
+      name: building.name,
+      kind: "building",
+      x: building.x,
+      y: building.y,
+      w: building.w,
+      h: building.h,
+      door: { x: building.door.x, y: building.door.y },
+    };
+    if (index >= 0) map.buildings[index] = nextBuilding;
+    else map.buildings.push(nextBuilding);
+  }
+  const placeOverrides = new Map<string, TownMapDeltaPlace>();
+  for (const place of patch.places ?? []) placeOverrides.set(place.id, place);
+  const buildings: PlaceDef[] = map.buildings.map((building) => ({
+    ...building,
+    door: { ...building.door },
+  }));
+  const pois: PlaceDef[] = map.pois.map((poi) => ({
+    ...poi,
+    door: { ...poi.door },
+  }));
+  const merged: PlaceDef[] = [];
+  for (const place of [...buildings, ...pois]) {
+    const override = placeOverrides.get(place.id);
+    if (override !== undefined) {
+      merged.push({
+        ...place,
+        type: override.type,
+        name: override.name,
+        door: { ...override.door },
+      });
+    } else {
+      merged.push(place);
+    }
+  }
+  for (const override of placeOverrides.values()) {
+    if (!merged.some((entry) => entry.id === override.id)) {
+      const building = map.buildings.find((entry) => entry.id === override.id);
+      if (building !== undefined) {
+        merged.push({
+          ...building,
+          kind: "building",
+          type: override.type,
+          name: override.name,
+          door: { ...override.door },
+        });
+      }
+    }
+  }
+  map.places = merged;
+  map.zones = computeTownZones(map.tiles, map.width, map.height);
 }
 
 /** Compact `map` event payload sent to clients on join. */

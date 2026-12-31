@@ -30,6 +30,7 @@ import {
   ResidentSkills,
   ResidentState,
   TownClock,
+  TownConstruction,
   TownCrops,
   TownEconomy,
   TownForage,
@@ -84,7 +85,8 @@ import { rolePrimarySkillFor, skillLevel, topSkills } from "./skills.js";
 import { summarizeTownInteriors } from "./interiors.js";
 import { summarizeTownInteraction } from "./interaction.js";
 import { auditTownMoney } from "./economy.js";
-import { buildTownMapPayload, type TownMap } from "./map.js";
+import { applyTownMapDelta, buildTownMapPayload, type TownMap } from "./map.js";
+import { applyConstructionToMap } from "./construction.js";
 
 export const TOWN_HISTORY_VERSION = 1;
 export const TOWN_HISTORY_GAME_ID = "town";
@@ -136,6 +138,7 @@ export type TownHistoryEventCategory =
   | "environment"
   | "chat"
   | "work"
+  | "construction"
   | "other";
 
 export interface TownHistoryEventRecord {
@@ -186,6 +189,8 @@ const EVENT_KIND_CATEGORY: Readonly<Record<string, TownHistoryEventCategory>> = 
   season: "environment",
   // work
   work: "work",
+  // construction
+  construction: "construction",
 };
 
 const WEATHER_ZH: Readonly<Record<string, string>> = {
@@ -255,6 +260,17 @@ export function buildTownHistoryEvent(
     minuteOfDay,
     timeOfDay: formatMinuteOfDay(minuteOfDay),
   };
+
+  if (name === "mapDelta") {
+    return {
+      ...base,
+      name,
+      kind: "construction",
+      category: "construction",
+      text: "地图更新",
+      data: { ...payload },
+    };
+  }
 
   if (name === "town-event") {
     const kind = typeof payload.kind === "string" && payload.kind.length > 0 ? payload.kind : "event";
@@ -1248,6 +1264,8 @@ export class TownHistoryRecorder {
   private readonly seed: number;
   private readonly config: TownHistoryConfig;
   private readonly map: TownMap;
+  private readonly baselineMap: TownMap;
+  private lastConstructionSignature: string | null = null;
   private readonly onError: ((context: string, error: unknown) => void) | undefined;
   private readonly now: () => number;
   private pendingEvents: TownHistoryEventRecord[] = [];
@@ -1276,6 +1294,7 @@ export class TownHistoryRecorder {
     this.seed = options.seed;
     this.config = { ...options.config };
     this.map = options.map;
+    this.baselineMap = structuredClone(options.map);
     this.now = options.now ?? Date.now;
     this.onError = options.onError;
     this.archive = new DailyHistoryArchive({
@@ -1299,6 +1318,11 @@ export class TownHistoryRecorder {
   /** Event tap sink (call from `WorldServerOptions.onGameEvent`). */
   onGameEvent(notification: GameEventNotification): void {
     if (this.closed) return;
+    if (notification.name === "mapDelta" && notification.scope === "broadcast") {
+      if (notification.payload !== null && typeof notification.payload === "object") {
+        applyTownMapDelta(this.map, notification.payload as Parameters<typeof applyTownMapDelta>[1]);
+      }
+    }
     const record = buildTownHistoryEvent(notification, this.ticksPerDay);
     if (record === null) return;
     if (this.pendingEvents.length >= MAX_PENDING_EVENTS) {
@@ -1311,9 +1335,50 @@ export class TownHistoryRecorder {
     this.pendingEvents.push(record);
   }
 
+  /**
+   * Keep the recorder's map copy in sync with persisted construction state
+   * (restored snapshots, offline catch-up, missed deltas). Cheap when unchanged.
+   */
+  private syncConstructionFromWorld(world: World): void {
+    const worldEid = getWorldEntity(world);
+    const construction = world.getComponent(worldEid, TownConstruction);
+    const completed = construction?.completed ?? [];
+    const sites = construction?.sites ?? [];
+    const signature = JSON.stringify({
+      completed: completed.map((entry) => [
+        entry.id,
+        entry.type,
+        entry.name,
+        entry.x,
+        entry.y,
+        entry.w,
+        entry.h,
+        entry.door.x,
+        entry.door.y,
+      ]),
+      sites: sites.map((entry) => [
+        entry.id,
+        entry.kind,
+        entry.name,
+        entry.x,
+        entry.y,
+        entry.w,
+        entry.h,
+        entry.door.x,
+        entry.door.y,
+      ]),
+    });
+    if (this.lastConstructionSignature === signature) return;
+    const fresh = structuredClone(this.baselineMap);
+    applyConstructionToMap(fresh, { completed, sites });
+    Object.assign(this.map, fresh);
+    this.lastConstructionSignature = signature;
+  }
+
   /** Flush queued events + write due samples for the current tick. */
   afterStep(world: World, tick: number): void {
     if (this.closed) return;
+    this.syncConstructionFromWorld(world);
     const before = getWorldEntity(world);
     const clock = world.getComponent(before, TownClock) ?? clockForTick(tick);
     const day = Math.max(1, Math.trunc(clock.day));

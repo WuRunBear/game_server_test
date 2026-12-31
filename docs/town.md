@@ -17,7 +17,11 @@ skill wages with 15% income tax, subsidies/transfers/pensions/benefits/estates,
 shared household pantries with home/purchased/relief meals, 14 goods, 16
 weather/season-sensitive farmland crop plots, workplace production recipes,
 market/shop stock and bounded prices, and a capped external caravan), 33
-enterable building interiors with 15 room layouts, visitor `enter`/`exit` and
+baseline enterable building interiors (plus dynamically constructed homes) with
+15 room layouts, NPC need-driven house construction (`TownConstruction`:
+daily demand, deterministic sites, conserved treasury/market/carpentry funding,
+builder BT branch, progress/completion/household move, dynamic home interiors,
+`mapDelta`), visitor `enter`/`exit` and
 scoped `interior` notices, household home tiers/furniture/comfort linked to the
 conserved economy with tier-based household capacity, a visitor interaction
 layer (deterministic contextual Chinese `talk` dialogue, conserved venue
@@ -45,9 +49,11 @@ Detailed companions (implementation deep-dives): [docs/town-human-lifecycle.md](
 (economy, 2.1), [docs/town-interiors-housing.md](town-interiors-housing.md)
 (building interiors & housing, 2.2), [docs/town-interaction.md](town-interaction.md)
 (visitor interaction, 2.3), [docs/town-hazards.md](town-hazards.md)
-(seasons, hazards, health & security, 2.4) and [docs/town-llm.md](town-llm.md)
-(deeper LLM integration, 2.5). This file is the merged, authoritative summary;
-keep the companions in sync for exhaustive formulas/tests.
+(seasons, hazards, health & security, 2.4), [docs/town-llm.md](town-llm.md)
+(deeper LLM integration, 2.5) and
+[docs/town-construction.md](town-construction.md)
+(NPC need-driven house construction, 4.12). This file is the merged,
+authoritative summary; keep the companions in sync for exhaustive formulas/tests.
 
 ## Quick start
 
@@ -85,15 +91,15 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`, `RESIDENT_RUN_STEP`/`VISITOR_WALK_STEP`/`VISITOR_RUN_STEP`/`VISITOR_INTERACTIVE_WALK_STEP`/`VISITOR_INTERACTIVE_RUN_STEP`, `roundTownQuantity`, `townCheckInterval`), species `walkSpeed`/`runSpeed` table, shared animal base behaviors (`AnimalBaseBehavior`, `ANIMAL_BASE_BEHAVIORS`), species forage/activity parameter table (`SPECIES_FORAGE_DEFS`/`SpeciesForageDef`: wire labels, `patchRadius`, `depletionThreshold`, `searchRadius`, `searchStep`, `homeRangeRadius`, `intakeScale`, forage/rest/move/social bout durations, `hungerThreshold`, `satietyTarget`, activity weights), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction`, 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security`, and shared-behavior `animalBaseBehaviors` + per-species `forage` metadata) |
-| `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
-| `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
+| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`, `RESIDENT_RUN_STEP`/`VISITOR_WALK_STEP`/`VISITOR_RUN_STEP`/`VISITOR_INTERACTIVE_WALK_STEP`/`VISITOR_INTERACTIVE_RUN_STEP`, `roundTownQuantity`, `townCheckInterval`), species `walkSpeed`/`runSpeed` table, shared animal base behaviors (`AnimalBaseBehavior`, `ANIMAL_BASE_BEHAVIORS`), species forage/activity parameter table (`SPECIES_FORAGE_DEFS`/`SpeciesForageDef`: wire labels, `patchRadius`, `depletionThreshold`, `searchRadius`, `searchStep`, `homeRangeRadius`, `intakeScale`, forage/rest/move/social bout durations, `hungerThreshold`, `satietyTarget`, activity weights), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction`, 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security`, shared-behavior `animalBaseBehaviors` + per-species `forage` metadata, and NPC construction `constructionDefs`, dynamic home helpers, `buildInteriorContentEntry`/`extraInteriors`, live `places`, activity `building` and goal `build`) |
+| `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones (`computeTownZones`), region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS`, `applyTownMapDelta` (map-copy upsert helper for `mapDelta`) |
+| `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice (dynamic `home-N` indoor classification + `constructionSiteIds` outdoor exclusion), animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal, 2.4 temperature-band/hazard/illness discomfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
 | `genetics.ts` | diploid genome helpers (`pairPhenotype`, `expressAnimalGenome`, `expressResidentGenome`), deterministic founder genomes, Mendelian `inheritAnimalGenome`/`inheritResidentGenome`, bounded `mutateAllele`, litter/sex helpers, `cloneResidentGenome` |
 | `lifecycle.ts` | species maturity/lifespan/gestation/cooldown/forage helpers (`isForagingSpecies`, `isPredatorSpecies`, `isPetSpecies`, `speciesCanForageBiome`, `forageBiomeAtTile`), `FORAGE_START_FRACTION = 0.65`, `founderAnimalLifecycle`, `newbornAnimalLifecycle`, `ageClassFor`, `ageSpeedFactor`, satiety/forage intake (`forageIntakePerTick`: biomass scaled by species `intakeScale`; satiety `biomass × (0.45 + 1.15*foraging) × (1.1 - 0.25*metabolism) × 1.35`, steeper foraging-locus response), `TownForage` capacity/initial/regrowth/consume helpers |
 | `foraging.ts` | Shared animal base-behavior and foraging-strategy helpers: `ANIMAL_ACTIVITY_LABEL_BASE`, `baseBehaviorForLabel`, `behaviorLabelForBase`, `deriveAnimalForagingStrategy` (heritable patch threshold/search/exploration/risk/forage+rest bias/activity weights/bout durations from existing genome loci), `localForagePatchRatio`, `isLocalForagePatchDepleted`, `findNearbyLiveForageTile` (deterministic all-ring Chebyshev search over local `TownEcology.plantBiomass` patches; `currentRatio`/`minImprovement` guard against equal-patch churn, `strictPreferredBiome` fallback, optional domestic home range, skips non-walkable tiles), `speciesForageDef` |
 | `human-lifecycle.ts` | Pure deterministic human lifecycle helpers/constants: effective lifespan/elder boundary/stage helpers, founder/newborn lifecycle & family, sex/birth helpers, conception chance & litter size, pregnancy creation/clone, newborn naming, close-kin/courtship compatibility, `WORKER_ROLES` |
-| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry; conserved birth-gift and estate economy hooks; `handleResidentIllnessDeath` reuses the same grief/estate/widow/home-inheritance/job-succession hooks with `cause: "illness"` and `illnessDeaths++`; home capacity/room checks use `homeCapacity` (tier 4/6/8) |
+| `human-system.ts` | `createHumanLifecycleSystem(sim)`: daily 06:00 aging/stage transitions/old-age deaths/courtship/marriage/home inheritance/job succession/conception + every-tick due births/deferred-pregnancy retry; conserved birth-gift and estate economy hooks; `handleResidentIllnessDeath` reuses the same grief/estate/widow/home-inheritance/job-succession hooks with `cause: "illness"` and `illnessDeaths++`; home capacity/room checks use `homeCapacity` (tier 4/6/8); marriage home search scans `allHomeIds` (baseline + completed dynamic homes) |
 | `hazards.ts` | 2.4 seasons/temperature/weather-extreme layer: `createInitialHazards`/`ensureHazards`, pure `cloneHazards`/`rollHazardForDay`/`applyHazardDayEffects`, `createHazardsSystem` (every-tick season/temperature sync, daily 07:00 expiry/roll/crop-forage-market stress/stats/events/memories), conservative `advanceTownHazardsOffline` (see [docs/town-hazards.md](town-hazards.md)) |
 | `health.ts` | 2.4 resident health/illness/clinic layer: initial/fallback `ResidentHealth` (`makeInitialResidentHealth` in helpers), `ensureTownHealthComponent`/`ensureResidentHealth`, `isSymptomatic`/`isIncubating`/`hasLivingDoctor`/`isClinicOpen`, `runDailyHealthPass` (07:00 progression/recovery/death/onsets/stats/events), per-20-tick `createHealthSystem` clinic treatment (doctor care skill, capacity, conserved fee), capped `advanceTownHealthOffline` (see [docs/town-hazards.md](town-hazards.md)) |
 | `security.ts` | 2.4 town security/guard incidents: `createInitialSecurity`/`ensureSecurity`, `guardCoveragePreview`, `incidentPlaceForDay`/`incidentKindForDay`, `runDailySecurityRoll` (18:00), `resolveActiveIncident` (60 ticks), `createSecuritySystem`, outcomes (theft external loss, dispute relationships, accident health, predator fear), patrols/securityLevel/stats/events/memories, bounded `advanceTownSecurityOffline` (see [docs/town-hazards.md](town-hazards.md)) |
@@ -102,20 +108,22 @@ configuration is not persisted in the snapshot.
 | `skills.ts` | 12 skill ids/`ROLE_PRIMARY_SKILL` mapping, founder/newborn profiles, learning-rate/diminishing-return/practice arithmetic, top skills, offline practice |
 | `social-system.ts` | `createSocietySystem(sim)`: per-tick work/study skill practice (teacher bonus), daily memory/relationship pass & co-working bonds; marriage/birth/death hooks and memory helpers for meals/shelter/favorites/work |
 | `economy.ts` | Money accounts/conservation audit (incl. visitor wallets via `sumVisitorWallets`, `MoneyAudit.visitors`, `computeMoneySupplyTown(..., visitorWallets = 0)`, exported `writeTownEconomy` and `marketStockCap`/`workplaceStockCap`), wages/taxes/subsidies/transfers, shared household pantries, meal/drink/shopping (furniture errands route into home furniture/comfort), 16 crop plots, workplace production, shop restock, bounded prices and external caravan trade, birth-gift/estate hooks, `createEconomySystem`, `advanceTownEconomyOffline`, economy helpers/constants (see [docs/town-economy.md](town-economy.md)) |
-| `interiors.ts` | Initial/fallback interior state (`createInitialInteriors`/`ensureInteriors`), derived occupancy/service usage, visitor `enter`/`exit` handlers with validation + scoped `interior` notices (successful `enter` calls `onVisitorEnteredBuilding` for visit quests), daily housing pass (`runDailyInteriorsPass`), `createInteriorsSystem`, capped offline housing pass (`advanceTownInteriorsOffline`), `summarizeTownInteriors`, `homeCapacity` (see [docs/town-interiors-housing.md](town-interiors-housing.md)) |
+| `interiors.ts` | Initial/fallback interior state (`createInitialInteriors`/`ensureInteriors`), derived occupancy/service usage, visitor `enter`/`exit` handlers with validation + scoped `interior` notices (successful `enter` calls `onVisitorEnteredBuilding` for visit quests), daily housing pass (`runDailyInteriorsPass`), `createInteriorsSystem`, capped offline housing pass (`advanceTownInteriorsOffline`), `summarizeTownInteriors`, `homeCapacity`; dynamic constructed-home interior states/defs (`ensureDynamicHomeInteriors`, `allHomeInteriorDefs`, `interiorDefForWorld`, `homeIdList(world?)`), and construction timber-kit holdback in daily/offline home-upgrade reserves (see [docs/town-interiors-housing.md](town-interiors-housing.md)) |
+| `construction.ts` | NPC need-driven house construction: `ensureConstruction`, `evaluateHousingDemand`/`evaluateConstructionDemand`, `findHouseSite`, `houseConstructionCost`/`canAffordHouseConstruction`, conserved start payment, `advanceConstruction` (builder progress/completion/household move/pantry transfer), `syncConstructionMap` (baseline + completed/sites → map/zones/pathfinder/places/interiors), `buildConstructionStartDelta`/`buildConstructionCompleteDelta`, `applyConstructionToMap` (map-copy restore helper), density-aware demand/timber import, deterministic subset household selection/cohesive move/pantry split, footprint forage-capacity clearing, `createConstructionMapSyncSystem`/`createConstructionSystem` (see [docs/town-construction.md](town-construction.md)) |
+| `homes.ts` | Runtime dynamic home helpers: `completedHomes`/`activeSites`, `dynamicHomeInteriorDefs`/`allHomeInteriorDefs`/`allHomeIds`, `interiorDefForWorld`, `homeDisplayName`/`homeDisplayZh` (baseline `home-01..18` + completed constructed homes) |
 | `interaction.ts` | Visitor interaction layer: `ensureVisitorProfile`/quests/runtime, resident→visitor bond updates, deterministic contextual Chinese dialogue composer, `talk`/`trade`/`quest` command handlers, quest offer generation/progress/turn-in hooks (`onVisitorEnteredBuilding`), capped offline bond decay `advanceTownInteractionOffline`, `summarizeTownInteraction` (see [docs/town-interaction.md](town-interaction.md)) |
-| `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
+| `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers and `rebuild(map)` for map mutations |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
 | `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, deterministic founder wallets (`ResidentPlan.economy`), empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
-| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. persisted server-only `TownWorldMeta` seed, `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
+| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. persisted server-only `TownWorldMeta` seed, `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, persisted+replicated `TownConstruction`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
 | `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats, `defaultTownAIStats`/`ensureAiStats`), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
-| `brains.ts` | Routine derivation, `residentTravelGait` (walk/run decision), the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
-| `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (local wake-slot soil/plant patches + derived `TownForage` summary), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (shared six base behaviors `rest`/`forage`/`move`/`flee`/`pursue`/`social`, finite local patch foraging with depletion-triggered patch switching, species-sized `grazeLocalPatch` intake, lifecycle/birth/death/predation), visitors (skip `VisitorIndoor`) |
+| `brains.ts` | Routine derivation, `residentTravelGait` (walk/run decision), the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field; NPC construction `build-site` branch (`goal: "build"`, activity `building`, outdoor site) after urgent/illness/breakfast and before normal work/school; active construction sites excluded from non-builder social/leisure/nearest-place/friend/comfort/shelter/wander candidates and weighted non-indoor) |
+| `systems.ts` | `createTownSystems`: construction map sync first (`createConstructionMapSyncSystem`: ensure `TownConstruction` + re-apply restored/completed/sites to map/zones/pathfinder/places/interiors), clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (local wake-slot soil/plant patches + derived `TownForage` summary), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context, passes `constructionSiteId`/`activeConstructionSiteIds` to BT), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), construction (`createConstructionSystem`: daily 07:00+ demand check then per-tick site progress/completion), animals (shared six base behaviors `rest`/`forage`/`move`/`flee`/`pursue`/`social`, finite local patch foraging with depletion-triggered patch switching, species-sized `grazeLocalPatch` intake, lifecycle/birth/death/predation), visitors (skip `VisitorIndoor`) |
 | `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade`, `quest` and admin-only `ai` command handlers (`ai` omitted from public visitor `content.commands`; interaction handlers live in `interaction.ts`; `ai` handler lives in `ai.ts`; movement ignored while inside) |
 | `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests; 2.4 conservative hazards sync/expiry, capped 3-day health, capped 3-day security with no new hazards/stress/stats/events/money movement) |
-| `ai.ts` | Full 2.5 bridge: `parseTownAIConfig`/`normalizeTownAIConfig`/`applyTownAIConfigPatch`/`describeTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`, budgets/circuit/skip-sleeping/plan keys), `TownAIService` (secret-free, runtime update/assign/unassign/pause/resume/reload, token budgets, circuit breaker, timer/generation lifecycle, `WeakMap<World, TownAIService>` registry, dead-assigned pruning), `buildObservation` (enriched bounded deterministic context), `TOWN_AI_SYSTEM_PROMPT`, `buildChatRequestBody`, `parseAiDecision`/`validateDecisionTarget`/`validatePlanDecision`/`applyAiDecision`/`applyAiPlan`/`extractUsage`, `createAiPlanSystem` (tick-time multi-step `ResidentAIPlan`), `townAiCommand` (admin `ai`), required User-Agent/per-resident session headers |
-| `history.ts` | Daily history & replayable events: `TownHistoryRecorder` (buffers broadcast events from the `WorldServer.onGameEvent` tap, writes samples/events in `afterStep`, handles day rollover/resume via `DailyHistoryArchive`), `captureTownHistorySample` (live world sample: residents, `animals`, `visitors`, counts/activity/needs/emotions, environment/health/security, lifecycle/society/economy/interiors/interaction summaries, forage, temperament; no lab timing), `buildTownHistoryMeta` (town map payload + `worldId`/`day`/`history`), `buildTownHistoryEvent`/`categorizeTownHistoryEvent` (broadcast events → categorized `event` records), `defaultTownHistorySampleEvery` (≈120 samples/day, ≥120 ticks) |
-| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors`/2.4 `TownHazards`/`TownHealth`/`TownSecurity` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), re-exports (incl. `economy.js`, `interiors.js`, `interaction.js`, `hazards.js`, `health.js`, `security.js`, `ai.js`) |
+| `ai.ts` | Full 2.5 bridge: `parseTownAIConfig`/`normalizeTownAIConfig`/`applyTownAIConfigPatch`/`describeTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`, budgets/circuit/skip-sleeping/plan keys), dynamic completed-home `validPlaces`/`validateDecisionTarget` support (active sites invalid), `TownAIService` (secret-free, runtime update/assign/unassign/pause/resume/reload, token budgets, circuit breaker, timer/generation lifecycle, `WeakMap<World, TownAIService>` registry, dead-assigned pruning), `buildObservation` (enriched bounded deterministic context), `TOWN_AI_SYSTEM_PROMPT`, `buildChatRequestBody`, `parseAiDecision`/`validateDecisionTarget`/`validatePlanDecision`/`applyAiDecision`/`applyAiPlan`/`extractUsage`, `createAiPlanSystem` (tick-time multi-step `ResidentAIPlan`), `townAiCommand` (admin `ai`), required User-Agent/per-resident session headers |
+| `history.ts` | Daily history & replayable events: `TownHistoryRecorder` (buffers broadcast events from the `WorldServer.onGameEvent` tap, writes samples/events in `afterStep`, handles day rollover/resume via `DailyHistoryArchive`), `captureTownHistorySample` (live world sample: residents, `animals`, `visitors`, counts/activity/needs/emotions, environment/health/security, lifecycle/society/economy/interiors/interaction summaries, forage, temperament; no lab timing), `buildTownHistoryMeta` (town map payload + `worldId`/`day`/`history`), `buildTownHistoryEvent`/`categorizeTownHistoryEvent` (broadcast events → categorized `event` records incl. `mapDelta` as `name:"mapDelta"`, `kind/category:"construction"`, `text:"地图更新"`, `data:{tiles,buildings,places,interiors}`; recorder applies deltas to its map copy and syncs construction signature via `applyConstructionToMap` for new-day meta maps), `defaultTownHistorySampleEvery` (≈120 samples/day, ≥120 ticks) |
+| `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors`/`TownConstruction`/2.4 `TownHazards`/`TownHealth`/`TownSecurity` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), construction map re-sync + live places/content extras (`extraInteriors: dynamicHomeInteriorDefs`), re-exports (incl. `economy.js`, `interiors.js`, `construction.js`, `homes.js`, `interaction.js`, `hazards.js`, `health.js`, `security.js`, `ai.js`) |
 
 ## Configuration / environment variables
 
@@ -506,9 +514,12 @@ or prioritize smaller `type` overlays).
   y=30..62`; north-west connector `x=47..48, y=8..62`. **Plaza** `x=56..72,
   y=54..73` (code 3) overrides roads inside it. **Spawn**: `TOWN_SPAWN =
   { x: 64, y: 64 }` on the plaza.
-- **Homes & civic buildings**: 18 homes + 15 public buildings = 33. The north
-  district now hosts home-01..13 and town-hall/school/library; home-14..18
-  remain around the west-central tavern; clinic moved to South Meadow.
+- **Homes & civic buildings (baseline)**: 18 homes (`home-01..home-18`) + 15
+  public buildings = 33. The north district hosts home-01..13 and
+  town-hall/school/library; home-14..18 remain around the west-central tavern;
+  clinic moved to South Meadow. Runtime NPC house construction can append
+  dynamic homes (`home-19+`) and active `construction` sites; see
+  [docs/town-construction.md](town-construction.md).
 - **POIs (18)**: existing IDs `plaza`, `well`, `pond`, `riverbank`,
   `farm-field`, `pasture`, `farmyard`, `orchard`, `woods`, `east-meadow`,
   `north-meadow`, `south-grove`, `fishery` are all preserved (some moved);
@@ -516,16 +527,22 @@ or prioritize smaller `type` overlays).
   `RESIDENT_LEISURE_PLACE_POOL` has 15 options, including the new POIs
   `great-woods`, `old-oak`, `marsh`, `wildflower-meadow` and `hilltop`.
 
-### Buildings (33)
+### Buildings (33 baseline; dynamic NPC construction adds homes/sites)
 
-All buildings are solid footprints (`code 7`) with exactly one walkable door
-tile (`code 8`) on the perimeter. Each of the 33 buildings has a static interior
-definition (`content.ts`: 18 private homes + 9 public buildings + 6 staff-only
-buildings; 15 shared room layouts, access/opening hours/capacity/services),
-linked by the same building/place id and door tile; dynamic state lives in the
-world `TownInteriors` singleton. Residents walk to the door tile and `indoor`
-becomes `true` while "inside" a building; visitors enter public interiors via
-`enter { buildingId }` / `exit` (see Building interiors & housing).
+All baseline buildings are solid footprints (`code 7`) with exactly one
+walkable door tile (`code 8`) on the perimeter. Each of the 33 baseline
+buildings has a static interior definition (`content.ts`: 18 private homes + 9
+public buildings + 6 staff-only buildings; 15 shared room layouts,
+access/opening hours/capacity/services), linked by the same building/place id
+and door tile; dynamic state lives in the world `TownInteriors` singleton.
+Dynamically constructed homes (`home-19+`, runtime `dynamicHomeInteriorDef`)
+get equivalent interior defs/states via `homes.ts`/`interiors.ts`; active sites
+use map type `construction` (not enterable). Residents walk to the door tile
+and `indoor` becomes `true` while "inside" a building; visitors enter public
+interiors via `enter { buildingId }` / `exit` (see Building interiors & housing
+and [docs/town-construction.md](town-construction.md)). The table below lists
+the baseline 33 buildings; runtime construction appends new entries and
+broadcasts `mapDelta`.
 
 | Id | Type | Name | Footprint (x,y,w,h) | Door |
 |---|---|---|---|---|
@@ -586,11 +603,12 @@ becomes `true` while "inside" a building; visitors enter public interiors via
 | `wildflower-meadow` | meadow | Wildflower Meadow | 55,46 |
 | `hilltop` | rock | Hilltop Rocks | 121,12 |
 
-Place IDs (buildings + POIs) are static and seed-independent (`TOWN_PLACE_IDS`,
-**51 places**). All 51 place tile targets are reachable from the plaza spawn
-(tested via A*); all 33 home/workplace IDs used by roles still exist
-(`workplaceId` unchanged; doctor still walks to `clinic` at its new South
-Meadow location). POI clearings are small and explicit: 3×3 sand at
+Baseline place IDs (33 buildings + 18 POIs) are static and seed-independent
+(`TOWN_PLACE_IDS`, **51 baseline places**); runtime NPC construction appends
+new building/place entries (`home-19+`) and broadcasts `mapDelta`. All baseline
+place tile targets are reachable from the plaza spawn (tested via A*); all 33
+baseline home/workplace IDs used by roles still exist (`workplaceId` unchanged;
+doctor still walks to `clinic` at its new South Meadow location). POI clearings are small and explicit: 3×3 sand at
 `riverbank` (x96..98,y71..73), 3×3 sand at `fishery` (x103..105,y79..81),
 and the `hilltop` tile is rock; other natural POIs sit on trail/meadow/orchard
 tiles. `north-meadow`, `great-woods`, `old-oak`, `marsh`,
@@ -626,7 +644,9 @@ tiles. `north-meadow`, `great-woods`, `old-oak`, `marsh`,
 
 Sent on every join via `ctx.emitTo(sessionId, "map", buildTownMapPayload(map))`
 (fresh copy per call; **~51.9 KB** / 51,903 UTF-8 bytes, 51,725 JSON chars for
-the default 128×128 map; the first `state` frame including map+content events
+the baseline 128×128 map; joins reflect the live map at join time — baseline +
+persisted/active constructed sites and completed homes, see
+[docs/town-construction.md](town-construction.md); the first `state` frame including map+content events
 and all entities was **~294 KB** before the human-lifecycle additions (~310 KB
 after 1.6; ~355 KB with 2.1; 375,192 B with 2.2; 378,572 B with 2.3 visitor
 interaction components + content metadata; 387,171 B with 2.4
@@ -676,7 +696,8 @@ is empty, with each resident's preferences:
 `residentSocialPlaces`, `residentLeisurePlaces`, `emotionKeys` (`fear`, `joy`,
 `anger`, `sadness`, `disgust`), `biomeLabels` (Chinese/English labels for every
 tile/biome code 0..16, e.g. `"11": { name: "deep_forest", label: "Deep Forest",
-zh: "深林" }`), `activities` (13), `goals`, `aiActions` (9; unchanged in 2.5),
+zh: "深林" }`), `activities` (14 including `building`), `goals` (including
+`build`), `aiActions` (9; unchanged in 2.5),
 `animalSpecies` (11,
 each with `walkSpeed`, `runSpeed`, `preferenceBiomes`, `preferenceRests`,
 `activityCycles`, `sociabilityRange`, `prey`, `nocturnalHunter`, `forage`
@@ -691,7 +712,8 @@ legacy wire labels), `animalBaseBehaviors` (6 shared base behaviors),
 objects `{id,label,zh,effect}`), `residentGeneLoci` (5 metadata objects),
 `forageBiomes` (9), `animalPreferenceBiomes` (13 incl. `deep_forest`, `meadow`,
 `wetland`, `rock`, `orchard`), `animalPreferenceRests`, `animalActivityCycles`,
-`weatherKinds`, `phases`, `places` (51), `counts`, `ticksPerDay`, the
+`weatherKinds`, `phases`, `places` (live map places: 51 baseline + dynamic
+constructed/site entries at join), `counts`, `ticksPerDay`, the
 `commands` catalog (`enter`, `exit`, `move`, `quest`, `say`, `talk`, `trade`;
 the admin-only `ai` runtime-control command is intentionally omitted from the
 public visitor catalog),
@@ -700,8 +722,9 @@ targetStock, food }`), `crops` (`wheat`/`vegetables` `{ id, label, zh, good,
 growDays, baseYield }`), `privateWorkplaces` (9 ids), and `recipes`
 (`[{ workplaceId, recipes: [{ id, label, inputs, outputs, batchesPerLabor }] }]`
 for the six recipe workplaces), additive 2.2 interiors/housing metadata:
-`interiors` (33 entries with access/hours/capacity/services/layout/tierLayouts/
-staffRoles/door), `interiorLayouts` (15 `{ width, height, rooms }` layouts), and
+`interiors` (33 baseline entries with access/hours/capacity/services/layout/
+tierLayouts/staffRoles/door, plus dynamic completed-home entries via
+`extraInteriors`), `interiorLayouts` (15 `{ width, height, rooms }` layouts), and
 `housing` (tier table, furniture catalog, effect/cleaning constants; full schema
 in Building interiors & housing), and additive 2.3 interaction metadata:
 `interaction` (`initialWallet: 30`, `inventoryMaxUnits: 24`,
@@ -716,8 +739,12 @@ forageRegrowth}`), `calendar` (`{daysPerSeason, seasonsPerYear, yearDays}`),
 `hazards` (4 definitions), `temperatureBands` (7 ids), `illnesses` (5
 `{id, label, zh, baseDurationDays}`), `incidents` (4 `{id, label, zh, weight}`),
 `health` (`{min, max, initial, dailyMinute, dailyBaseRisk, maxSickFraction,
-clinicDailyCapacity, clinicTreatmentFee}`), and `security` (`{initialLevel,
-incidentMinute, cooldownDays, responseTicks, baseIncidentChance}`).
+clinicDailyCapacity, clinicTreatmentFee}`), `security` (`{initialLevel,
+incidentMinute, cooldownDays, responseTicks, baseIncidentChance}`), and NPC
+construction `constructionDefs` (serialized `CONSTRUCTION_DEFS` entries incl.
+footprint/mapType/interiorType/tier/capacity/timberCost/laborCoins/
+laborRequired/maxBuilders/namePrefix/zhNamePrefix/demand/windows); built homes
+also appear in `interiors` and `places`.
 `content.residents` and `counts` reflect the living roster and live wildlife/
 domestic counts at join time (births/deaths after join still arrive only via
 entity state; clients must maintain the live roster from entities). The payload
@@ -815,7 +842,7 @@ realtime stays observable). Realtime values below are tiles/second at 20 Hz
   `FIRST_NAMES` (40 given names) × `LAST_NAMES` (25 surnames), combined as
   Chinese full names `surname + given` (e.g. `林晓梅`), shuffled with `mulberry32(seed ^
   0x9a11f00d)` (deterministic, same for a seed).
-- **Homes**: 18 homes (`home-01..home-18`). Founder household distribution:
+- **Homes (baseline)**: 18 homes (`home-01..home-18`); completed constructed homes (`home-19+`) are added at runtime via `TownConstruction`/`homes.ts`. Founder household distribution:
   `base = floor(count/18)`, `rem = count % 18`; homes `0..rem-1` get `base+1`
   residents, the rest `base` (for 50: 14 homes × 3, 4 homes × 2;
   `household = homeIndex + 1`). Residents spawn at their home door tile and
@@ -2115,7 +2142,7 @@ time/`Math.random`).
 
 ### Static interiors & content payload
 
-- **33 interiors**: 18 private homes (`home-01..home-18`, `access: "private"`,
+- **33 baseline interiors** (+ dynamic completed-home interiors): 18 private homes (`home-01..home-18`, `access: "private"`,
   always-open `openMin`/`closeMin: null`, no services, live capacity from home
   tier 4/6/8) + **9 public** + **6 staff-only** buildings. Every interior id
   equals its building/place id; `door` comes from the same map place
@@ -2341,7 +2368,7 @@ time/`Math.random`).
   furniture/comfort); existing `purchases`/`retailSpent`, milestone memory and
   `purchase` event still apply.
 - **Comfort effects** (per resident per tick when `state.indoor &&
-  state.placeId` is one of the 33 interiors; context `{ atHome, homeComfort,
+  state.placeId` is an interior — 33 baseline + dynamic constructed homes; context `{ atHome, homeComfort,
   publicComfort, publicCleanliness, clinic }`, defaults 50/80 if components
   missing):
   - Needs: sleeping at home `energy += 0.04×comfort/100`, `hygiene +=
@@ -2479,6 +2506,49 @@ time/`Math.random`).
   interiors/housing 84/84 CDP checks and visitor interaction live flows:
   visitor HUD/panel, 互动 talk topics/bonds/dialogue, trade/gift dialogs,
   quest board, indoor interaction bar, scoped event log, legacy fallback).
+
+## NPC house construction (`construction.ts`, `homes.ts`, 4.12)
+
+Code-first need-driven construction layer: persisted+replicated
+`TownConstruction` world singleton (`{ nextHomeNumber: 19, lastDemandDay,
+lastStartDay, totalStarted, totalCompleted, sites, completed }`),
+`CONSTRUCTION_DEFS.house` (5×4 footprint on grass/meadow, map type
+`construction` → `home`, tier-1 capacity 4 `home-tier-1` interior, timber 3,
+laborCoins 20, laborRequired `townTicks(60)`, maxBuilders 2, names
+`New Home N` / `新居 N` from 19, daily demand 07:00 check with
+`headroomThreshold: 6`, overcrowded trigger, density trigger
+`residents > homes * 3` (`densityResidentsPerHome: 3`), max 1 concurrent site,
+work window 07:00–19:00), conserved treasury → market (`materialCoins = 3 *
+timber price`) + carpentry (`laborCoins = 20`) funding with density-only
+missing-kit import from external traders at wholesale price (conserved;
+overcrowding-only shortfall still blocks), deterministic reachable site
+placement (≤24 candidate trials), footprint forage-capacity clearing, builder
+BT branch (`construction-branch`/`build-site` → activity `building`, goal
+`build`, outdoor site, carpenters preferred then adults/elders, max 2),
+progress (`+1` per active builder per tick in window, halfway/completed
+events), completion household move (uses old-home tier capacity; prioritizes
+overcrowded/full/fullest homes with the first ranked home always yielding a
+non-empty mover set and never bypassing to a non-overcrowded home; whole
+household if ≤4 else deterministic subset scoring up to 4 movers prioritizing
+old-home minors with a parent, old-capacity relief, strict coherence and fewer
+spouse/courtship splits; nuclear5 splits one parent+children, single-parent+4
+uses sibling-cohort fallback, orphan minor cohorts allowed; pantry split
+`floor(qty*movers/oldOccupants)` with remainder old and new pantry always
+created), active construction sites excluded from non-builder brain
+destination candidates (social/leisure/nearest-place/friend/comfort/shelter/
+wander) and weighted non-indoor while builders use only the dedicated
+`build-site` branch, dynamic home interiors/names/lists (`homes.ts`;
+AI/preference validation accepts completed homes, rejects active sites; daily/
+offline home upgrades hold back one 3-timber house kit under construction
+pressure),
+`mapDelta` start/complete broadcasts (complete includes footprint tiles; places
+carry `door` + `tileX`/`tileY`; applied incrementally by clients preserving
+camera/selection), history records `mapDelta` event lines (recorder applies
+deltas + rebuilds meta map from baseline via `applyConstructionToMap`),
+offline freeze (no progress/completion/payment/events) and restore map re-sync.
+
+Exhaustive definitions, formulas, payloads, systems, client contract and tests:
+[docs/town-construction.md](town-construction.md).
 
 ## Visitor interaction — dialogue, trade, gifts & quests (`interaction.ts`, 2.3)
 
@@ -2808,10 +2878,8 @@ reasons, counters and example client: [`docs/town-control.md`](town-control.md)
   `tests/town/lifecycle.test.ts` catalog expectation includes
   `quest`/`talk`/`trade`; `tests/town/wellbeing.test.ts` had a test-only timeout
   bump 15s→30s for its 7-day 24-resident regression (assertions unchanged).
-  Counts at HEAD: `tests/town` 17 files / 173 tests (16 files / 158 before +
-  `ai-deep.test.ts` 15), + `tests/town-sim.test.ts` (7) = 18 files / 180 tests,
-  path filter incl. `tests/town-autopilot.test.ts` (10) = 19 files / 190 tests;
-  full suite 89 files / 908 tests.
+  Counts at this change: `tests/town` 25 files; full suite **101 files / 1014
+  tests** (typecheck/build/sdk:check pass).
 
 ## Seasons, hazards, health & security (`hazards.ts`, `health.ts`, `security.ts`, 2.4)
 
@@ -3193,11 +3261,9 @@ injuryHealthLoss }`.
   symptomatic rest/clinic behavior, security prevention/resolution effects,
   unresolved theft external conservation, conservative offline behavior, AI
   observation fields, content metadata, deterministic forced state, and the
-  32-day small-town lab. Counts at HEAD: `tests/town` **17 files / 173 tests**
-  (16 files / 158 before + `ai-deep.test.ts` 15), with
-  `tests/town-sim.test.ts` (7) **18 files / 180 tests**, and the `tests/town`
-  path filter including `tests/town-autopilot.test.ts` (10) **19 files / 190
-  tests**; full suite **89 files / 908 tests**. `perf.test.ts` updated to the
+  32-day small-town lab. Counts at this change: `tests/town` **25 files**;
+  full suite **101 files / 1014 tests** (typecheck/build/sdk:check pass).
+  `perf.test.ts` updated to the
   395 KB ceiling; `tests/town-sim.test.ts` checks the new fields/formatters/
   resident health/invariants.
 - **Client contract & UI (implemented)**: all 2.4 state is replicated plain
@@ -3749,9 +3815,10 @@ metadata or entity kind is added (snapshot bytes unchanged in kind).
 | `TownSecurity` | `{ lastDailyDay, securityLevel: 0..100, activeIncident: SecurityIncident \| null, lastIncident: SecurityIncident \| null, lastIncidentDay, cooldownUntilDay, patrols }`; `SecurityIncident = { id, kind: "theft"\|"dispute"\|"accident"\|"predator_sighting", day, placeId, severity: 1\|2\|3, status: "pending"\|"resolved"\|"prevented"\|"unresolved", victimId: string\|null, otherId: string\|null, responderId: string\|null, reportedTick, resolveTick, resolvedTick: number\|null, lossCoins, injuryHealthLoss }` | true | true | 2.4 world singleton; `securityLevel` starts 70; one pending incident + last finalized incident; guard patrol bookkeeping; see Security below |
 | `TownStats` | `{ residents, wildlife, domestic, hunts, socialEncounters, meals, births, naturalDeaths, starvationDeaths, oldAgeDeaths, maxGeneration, residentBirths, residentDeaths, residentOldAgeDeaths, marriages, residentMaxGeneration, memoriesRecorded, memoriesForgotten, friendshipsFormed, conflicts, skillLevelUps, relationshipEdgesFormed, relationshipEdgesPruned, moneySupply, wagesPaid, taxesCollected, subsidiesPaid, reliefSpent, purchases, retailSpent, mealsHome, mealsPurchased, mealsRelief, cropsHarvested, goodsProduced, goodsConsumed, tradeImports, tradeExports, interiorVisits, homeUpgrades, furnitureBought, homeCleanings, homeRepairs, visitorTalks, visitorTrades, visitorGifts, visitorQuestsAccepted, visitorQuestsCompleted, visitorCoinsSpent, visitorCoinsEarned, hazards, hazardDays, illnesses, recoveries, illnessDeaths, clinicVisits, incidents, incidentsResolved, incidentsPrevented, patrols }` | true | true | world singleton; animal `naturalDeaths = starvationDeaths + oldAgeDeaths` (predation counted in hunts); `residentDeaths = residentOldAgeDeaths + illnessDeaths`; 37 additive counters: 15 economy + 5 interiors/housing (`interiorVisits`, `homeUpgrades`, `furnitureBought`, `homeCleanings`, `homeRepairs`) + 7 visitor interaction (`visitorTalks`, `visitorTrades`, `visitorGifts`, `visitorQuestsAccepted`, `visitorQuestsCompleted`, `visitorCoinsSpent`, `visitorCoinsEarned`) + 10 hazards/health/security (`hazards`, `hazardDays`, `illnesses`, `recoveries`, `illnessDeaths`, `clinicVisits`, `incidents`, `incidentsResolved`, `incidentsPrevented`, `patrols`); `moneySupply` includes visitor wallets |
 | `TownForage` | `{ lastRegrowthDay, biomes: Record<"grass"\|"meadow"\|"forest"\|"deep_forest"\|"wetland"\|"orchard"\|"farmland"\|"pasture"\|"yard", { biomass, capacity }> }` | true | true | world singleton forage biomass pools / daily regrowth |
-| `TownEconomy` | `{ lastSettledDay, initialMoney, treasury, externalBalance, market: { cash, stock }, workplaces: Record<workplaceId, { cash, stock }>, households: Record<homeId, { stock }>, prices: Record<GoodId, number>, populationScale }` | true | true | world singleton accounts/stocks/prices (unchanged by 2.3); `stock` sparse `Partial<Record<GoodId, number>>` positive ints; `prices` holds all 14 goods; household pantries keyed `home-01..18`; conservation includes visitor wallets (`MoneyAudit.visitors`, `sumVisitorWallets`) |
+| `TownEconomy` | `{ lastSettledDay, initialMoney, treasury, externalBalance, market: { cash, stock }, workplaces: Record<workplaceId, { cash, stock }>, households: Record<homeId, { stock }>, prices: Record<GoodId, number>, populationScale }` | true | true | world singleton accounts/stocks/prices (unchanged by 2.3); `stock` sparse `Partial<Record<GoodId, number>>` positive ints; `prices` holds all 14 goods; household pantries keyed `home-01..18` baseline + completed dynamic homes (`home-19+`); conservation includes visitor wallets (`MoneyAudit.visitors`, `sumVisitorWallets`) |
 | `TownCrops` | `{ lastGrowthDay, plots: CropPlot[] }`; `CropPlot = { id, x, y, crop: CropKind\|null, stage: "fallow"\|"growing"\|"ripe", growth: 0..100, health: 0..100 }` | true | true | world singleton 16 farmland plot states persisted/replicated for client overlay |
-| `TownInteriors` | `{ lastDailyDay, buildings: Record<buildingId, InteriorState> }`; `InteriorState = { cleanliness: 0..100, condition: 20..100, comfort: 0..100, tier: 1..3 (homes) \| 0 (public/staff), furniture?: { beds, tables, decor }, lastUpgradeDay?, lastCleanDay?, lastRepairDay? }` | true | true | world singleton dynamic state for all 33 interiors (static rooms/access/capacities remain in `content.ts`); homes have `furniture`; optional day fields omitted until set; ~3–4 KB in snapshots |
+| `TownInteriors` | `{ lastDailyDay, buildings: Record<buildingId, InteriorState> }`; `InteriorState = { cleanliness: 0..100, condition: 20..100, comfort: 0..100, tier: 1..3 (homes) \| 0 (public/staff), furniture?: { beds, tables, decor }, lastUpgradeDay?, lastCleanDay?, lastRepairDay? }` | true | true | world singleton dynamic state for all 33 baseline interiors + completed dynamic constructed homes (static rooms/access/capacities remain in `content.ts`/`homes.ts`; `ensureDynamicHomeInteriors` lazily creates states); homes have `furniture`; optional day fields omitted until set; ~3–4 KB baseline in snapshots |
+| `TownConstruction` | `{ nextHomeNumber, lastDemandDay, lastStartDay, totalStarted, totalCompleted, sites: ConstructionSite[], completed: CompletedStructure[] }` (`ConstructionSite` fields incl. `id/kind:"house"/name/zh/x/y/w/h/door/startedDay/laborRequired/laborDone/builderIds/laborCoins/materialCoins/timberCost`; `CompletedStructure` adds `type:"home"`, `completedDay`) | true | true | world singleton NPC construction state; starts `nextHomeNumber: 19`, empty lists; `ensureConstruction` defaults/normalizes legacy snapshots; see [docs/town-construction.md](town-construction.md) |
 | `TownAIStats` | `{ enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState: "closed"\|"open"\|"half_open", consecutiveFailures }` | true | false | world singleton; updated by `TownAIService`; reset to defaults on restore (`enabled:false`, `paused:false`, `model:""`, `circuitState:"closed"`, counters 0); `getStats()` additionally exposes `totalLatencyMs` and `completed` |
 | `TownRuntime` | `{ eventBudget, lastEventTick: Record<string, number>, pendingHousingEvent?: { text, extra, queuedTick } }` | false | false | server-only scratch, lazily ensured (no restock timer); `pendingHousingEvent` defers one housing summary when day-boundary event budget is exhausted (dropped after 8 ticks if still blocked) |
 
@@ -3759,8 +3826,8 @@ Entity kinds:
 
 - `world` — global singleton (no transform): `TownClock`, `TownWeather`,
   `TownHazards`, `TownHealth`, `TownSecurity`, `TownDemography`, `TownForage`,
-  `TownEconomy`, `TownCrops`, `TownInteriors`, `TownStats`, `TownAIStats`,
-  `TownRuntime`.
+  `TownEconomy`, `TownCrops`, `TownInteriors`, `TownConstruction`, `TownStats`,
+  `TownAIStats`, `TownRuntime`.
 - `resident` — transform + `ResidentInfo`, `ResidentState`, `ResidentNeeds`,
   `ResidentPreferences`, `ResidentGenome`, `ResidentLifecycle`,
   `ResidentFamily`, `ResidentMemory`, `ResidentRelationships`,
@@ -3777,12 +3844,19 @@ Entity kinds:
   (`ownerKey = participantKey`).
 
 Default total entities on a fresh world: `1 + 50 + 160 = 211` (plus visitor
-entities when participants join; no new entity kinds in 2.2/2.3/2.4).
+entities when participants join; no new entity kinds in 2.2/2.3/2.4/4.12 —
+construction adds a world singleton and map/place/interior entries only).
 
 ## Systems (`systems.ts`)
 
-Executed in order every tick after queued commands:
+Executed in order every tick after queued commands (NPC construction adds
+step 0 first and step 11b after interiors; the other numbering is unchanged):
 
+0. `constructionMapSyncSystem` (`createConstructionMapSyncSystem` in
+   `construction.ts`): ensures `TownConstruction` and runs
+   `syncConstructionMap` to re-apply persisted completed homes/active sites to
+   the map, zones, pathfinder, places and dynamic interiors (idempotent via
+   baseline signature; handles restore/legacy worlds before anything else).
 1. `clockSystem`: resets `TownRuntime.eventBudget = 4`, ensures `TownAIStats`,
    writes `TownClock`/`TownWeather` from pure tick functions and emits
    `town-day` (day change), `town-phase` (phase change), `town-weather` (kind
@@ -3850,9 +3924,12 @@ Executed in order every tick after queued commands:
    hazard/illness appraisal); resolve symptomatic/clinic context; if busy skip;
    else AI directive or BT (using memory/relationship/skills, tavern-seat/
    bakery-counter meal gating with fallback, 2.4 illness clinic/rest and
-   harsh-environment shelter branches); advance along path; social encounter
-   event check (encounter appraisal updates relationships/memories/emotions/
-   skills).
+   harsh-environment shelter branches, and NPC construction `build-site`
+   branch with assigned `constructionSiteId`; passes
+   `activeConstructionSiteIds` to exclude active sites from non-builder
+   destination candidates); advance along path; social
+   encounter event check (encounter appraisal updates relationships/memories/
+   emotions/skills).
 10. `economySystem`: ensure `TownEconomy`/`TownCrops` and missing
     `ResidentEconomy`; when `clock.day > lastSettledDay` run deterministic
     `settleTownDay` for the completed day (4-season crops → production → bakery
@@ -3868,6 +3945,15 @@ Executed in order every tick after queued commands:
     transfers, stats/`moneySupply`, bounded `housing` event); flush a deferred
     `TownRuntime.pendingHousingEvent` on the next tick with event budget (drop
     after 8 ticks if still blocked). See Building interiors & housing above.
+11b. `constructionSystem` (`createConstructionSystem` in `construction.ts`):
+    ensures `TownConstruction`; when `clock.day > lastDemandDay &&
+    minuteOfDay >= 420` runs `evaluateConstructionDemand` (07:00 daily demand
+    check, deterministic site/payment/start + `town-event.construction` +
+    `mapDelta`); then `advanceConstruction` replaces dead builders, adds +1
+    labor per active builder per tick during 07:00–19:00, emits halfway event
+    and completes at `laborRequired` (map flip, dynamic interior, household
+    move/pantry transfer, `housing` move event, `mapDelta`). See
+    [docs/town-construction.md](town-construction.md).
 12. `animalSystem`: clone/read `TownForage`/`TownEcology`; build
     resident/human/predator lookup; collect animal entries and species positions;
     for each animal in ascending id: derive `strategy =
@@ -4104,13 +4190,19 @@ residentOldAgeDeaths, marriages, hunts, meals, tradeImports, tradeExports`).
   measure per-tick duration.
 - **Events**: the `WorldServer.onGameEvent` tap forwards broadcasts to the
   recorder; `buildTownHistoryEvent` maps `town-event` (payload `kind`/`text` +
-  `data` extras), `town-weather`, `town-hazard`, `town-season`, `chat` and
-  `work` (broadcast work phases) into `{type:"event", tick, day, minuteOfDay,
-  timeOfDay, name, kind, category, text, data}`. Categories: `life`, `daily`,
-  `economy`, `health`, `safety`, `environment`, `chat`, `work`, `other`.
-  Session-scoped events (`map`/`content`/`ecology`/`interior`/`dialogue`/
-  `trade`/`quest`/`ai`/per-session work rejections) and pure clock events
-  (`town-day`, `town-phase`) are not recorded. Events are buffered from the
+  `data` extras), `town-weather`, `town-hazard`, `town-season`, `chat`,
+  `work` (broadcast work phases) and `mapDelta` into `{type:"event", tick,
+  day, minuteOfDay, timeOfDay, name, kind, category, text, data}`. `mapDelta`
+  is recorded as `{name:"mapDelta", kind:"construction", category:"construction",
+  text:"地图更新", data:{tiles,buildings,places,interiors}}`; the recorder
+  applies deltas to its map copy, and tracks the construction signature to
+  rebuild its map from baseline + `applyConstructionToMap` so new-day meta maps
+  include restored/offline structures. Categories: `life`, `daily`, `economy`,
+  `health`, `safety`, `environment`, `chat`, `work`, `construction`, `other`.
+  Session-scoped events
+  (`map`/`content`/`ecology`/`interior`/`dialogue`/`trade`/`quest`/`ai`/
+  per-session work rejections) and pure clock events (`town-day`,
+  `town-phase`) are not recorded. Events are buffered from the
   tap and flushed in `afterStep` with the day's samples (queue capped at 4096,
   oldest dropped with one warning). See `docs/evolution-trace.md` §Replayable
   event lines for the record table.
@@ -4158,8 +4250,12 @@ message. `town-event` payloads include `kind`, `text`, `tick`, plus
 kind-specific fields; only 4 `town-event`s can be emitted per tick
 (`MAX_TOWN_EVENTS_PER_TICK`) and per-kind cooldowns suppress chatter. Live town
 history additionally mirrors broadcast events (`town-event`, `town-weather`,
-`town-hazard`, `town-season`, `chat`, broadcast `work`) into the daily
-replayable `event` stream (see §Daily history directories & replayable events).
+`town-hazard`, `town-season`, `chat`, broadcast `work`, and `mapDelta`) into the
+daily replayable `event` stream (see §Daily history directories & replayable
+events); `mapDelta` is logged as a `construction` event and applied to the map
+copy. Observer traces apply `mapDelta` to `meta.map` during parse/live tail and
+suppress it from the visible event list (replay shows the latest structure
+state across the trace).
 `interior`, `dialogue`, `trade`, `quest` and `ai` are **scoped** session
 events delivered via `ctx.emitTo` only to the acting session (never broadcast
 as `town-event`, no global event budget/cooldown).
@@ -4168,6 +4264,7 @@ as `town-event`, no global event budget/cooldown).
 |---|---|---|
 | `map` | every join (to that session) | map payload above |
 | `content` | every join (to that session) | content payload above |
+| `mapDelta` | broadcast (`ctx.emitAll`) when NPC construction starts/completes a site; also recorded as a history/trace `event` line (`category:"construction"`) | `{ tiles: [{x,y,code}], buildings: [MapBuildingPayload], places: [ContentPlace], interiors: [ContentInteriorPayload] }`; start = footprint/door tiles + building/place type `construction` + `interiors: []`; complete = footprint/door tiles + building/place type `home` + new home interior entry; places include `door` + `tileX`/`tileY`; see [docs/town-construction.md](town-construction.md) |
 | `interior` | scoped to acting session (`ctx.emitTo`) on visitor `enter`/`exit` success or failure; never broadcast as `town-event` | `{ action: "enter"\|"exit", ok, buildingId: string\|null, interiorId?, type?, name?, reason?, tick, occupants?, capacity?, residentOccupants? }` (`reason`: `invalid_payload`, `no_session_entity`, `not_visitor`, `already_inside`, `not_inside`, `unknown_building`, `too_far`, `private`, `staff_only`, `closed`, `full`) |
 | `dialogue` | scoped to acting session on `talk` success/failure (never global) | success `{ action:"talk", ok:true, residentId, residentName, topic, text (≤240 chars), affinity, bond:{familiarity,trust,affection,talkCount}, standing, mood?, tick }`; failure `{ action:"talk", ok:false, reason, tick, topic?, residentId?, residentName?, retryAfterTicks? }` (`reason`: `invalid_payload`, `unknown_topic`, `no_session_entity`, `not_visitor`, `unknown_resident`, `sleeping`, `commuting`, `resident_not_here`, `resident_indoors`, `too_far`, `cooldown`) |
 | `trade` | scoped to acting session on `trade` command success/failure; distinct from `town-event` kind `trade` (daily caravan) | `list`: `{ action:"list", ok:true, wallet, inventory, inventoryUnits, maxUnits, maxStack, standing, accessibleVenueId, venues:[...], tick }`; `buy`/`sell`: `{ action, ok:true, venueId, buildingId, goodId, qty, unitPrice, total, wallet, inventory, inventoryUnits, stock, tick }`; `gift`: `{ action:"gift", ok:true, goodId, qty, residentId, residentName, text, bond:{familiarity,trust,affection,gifts}, standing, inventory, tick }`; failure `{ action, ok:false, reason, tick, ...context }` (`reason`: `invalid_payload`, `unknown_action`, `no_session_entity`, `not_visitor`, `unknown_good`, `invalid_qty`, `unknown_venue`, `closed`, `not_at_venue`, `not_inside`, `too_far`, `unknown_resident`, `resident_not_here`, `resident_indoors`, `sleeping`, `commuting`, `cooldown`, `insufficient_funds`, `insufficient_stock`, `inventory_full`, `inventory_stack_full`, `insufficient_items`, `venue_does_not_buy`, `venue_stock_full`, `venue_cash_low`) |
@@ -4197,7 +4294,8 @@ as `town-event`, no global event budget/cooldown).
 | `town-event` kind `production` | daily settlement with workplace output (cooldown 220; budget-bounded) | `{ kind, text, tick, day, produced: Partial<Record<GoodId, number>> }` |
 | `town-event` kind `trade` | daily settlement with imports/exports (cooldown 400; budget-bounded) | `{ kind, text, tick, day, imports, exports, importValue, exportValue }` (`imports`/`exports` are `Partial<Record<GoodId, number>>` maps) |
 | `town-event` kind `purchase` | major clothes/furniture purchase from the shopping action (cooldown 240; budget-bounded) | `{ kind, text, tick, residentId, residentName, placeId, item: "clothes"\|"furniture", spent }` (`spent` = total shopping trip cost) |
-| `town-event` kind `housing` | daily housing pass with ≥1 home upgrade (cooldown 300; budget-bounded; one summary per day, deferred via `TownRuntime.pendingHousingEvent` when the day-boundary budget was spent) | `{ kind, text, tick, day, count, upgrades: [{ homeId, tier, residentId, residentName, cost, materials: { timber } }] }` |
+| `town-event` kind `housing` | daily housing pass with ≥1 home upgrade (cooldown 300; budget-bounded; one summary per day, deferred via `TownRuntime.pendingHousingEvent` when the day-boundary budget was spent) **or** household move into a completed constructed home (`phase: "move"`) | daily pass `{ kind, text, tick, day, count, upgrades: [{ homeId, tier, residentId, residentName, cost, materials: { timber } }] }`; move `{ kind, text, tick, phase: "move", homeId, fromHomeId, residentIds, day }` |
+| `town-event` kind `construction` | NPC construction site started / halfway / completed (cooldown `townTicks(5)`; budget-bounded) | started `{ kind, text, tick, phase: "started", id, homeId, structureKind: "house", tile, x, y, w, h, door, laborRequired, builderIds, builderNames, laborCoins, materialCoins, timberCost, startedDay }`; halfway `{ phase: "halfway", id, homeId, structureKind, tile, laborDone, laborRequired, builderIds }`; completed `{ phase: "completed", id, homeId, structureKind, tile, x, y, w, h, door, completedDay }` |
 | `town-event` kind `hazard` | 2.4 hazard start/end summary (cooldown 120; budget-bounded) | start `{ kind, text, tick, action: "start", hazard, severity, startDay, endDay, day }`; end `{ kind, text, tick, action: "end", hazard, severity, startDay, endDay }` |
 | `town-event` kind `illness` | 2.4 daily health pass with new onsets/recoveries/deaths (cooldown 60; budget-bounded) | `{ kind, text, tick, day, newOnsets, recoveries, deaths, kinds }` (`kinds` maps illness kind → onset count) |
 | `town-event` kind `clinic` | 2.4 clinic treatment check treated ≥1 patient (cooldown 30; budget-bounded) | `{ kind, text, tick, day, treated, fee, doctorId }` |
@@ -4601,7 +4699,7 @@ MAX_AI_OBSERVATION_CHARS` (`12000`).
 
 `TOWN_AI_SYSTEM_PROMPT` asks for one strict JSON object and nothing else,
 listing all 9 allowed actions, default targets, reason length (<140) and
-requiring targets from `validPlaces` (or a resident id/name for `socialize`),
+requiring targets from `validPlaces` (includes completed dynamic constructed homes `home-N+`; active construction sites are invalid; or a resident id/name for `socialize`),
 plus the optional `goal`/`plan` contract (1..4 steps, first applied
 immediately, optional `until` 1..600 ticks). It instructs the model to use life
 stage (child/teen/adult/elder), family (spouseId, childrenCount, parentIds,
@@ -5084,7 +5182,7 @@ timeout/fallback).
   advance is a no-op for these paths. These offline paths emit no events and do
   not modify `TownStats` or replay population/lifecycle events; offline tests
   keep resident wallets and `TownStats` byte-identical. A capped jump of days
-  is O(residents+animals+forage pools+33 interiors+bond edges), no unbounded
+  is O(residents+animals+forage pools+33 baseline interiors (+ dynamic constructed homes)+bond edges), no unbounded
   loops; deterministic and safe after extreme jumps. Full online-vs-offline
   parity is not expected because biology is paused by design and social/economy/
   housing/interaction/hazard/health/security aging are simplified closed forms.
@@ -5118,7 +5216,7 @@ timeout/fallback).
   ms/tick on its machine).
   Growth is bounded (`TownCrops` 16 plots,
   sparse `TownEconomy` stocks/pantries/accounts/prices, `ResidentEconomy`/
-  `ResidentHealth` per resident, compact `TownInteriors` for 33 buildings ~3–4
+  `ResidentHealth` per resident, compact `TownInteriors` for 33 baseline buildings (+ dynamic constructed homes) ~3–4
   KB, fixed-size `TownHazards`/`TownHealth`/`TownSecurity`, static rooms in
   content not snapshots; no arrays grow with time). The bounded memory/
   relationship/skill/interaction caps (24 memories, 24 edges, 8 visitor bonds
@@ -5191,12 +5289,11 @@ accrual batches persisted writes every 20 ticks, clinic checks run every 20
 ticks, meal/shopping/interaction actions are command/event-driven (no per-tick
 interaction system), daily settlement, hazard/health/security daily passes and
 the housing pass run once per `TOWN_TICKS_PER_DAY` (2400 default), and interior comfort/occupancy/
-temperature lookups are O(1)/small per resident. Town tests: `tests/town/`
-**17 files / 173 tests** (16 files / 158 before + `ai-deep.test.ts` 15 tests);
-adding `tests/town-sim.test.ts` (7 tests) gives **18 files / 180 tests**, and
-the `tests/town` path filter also matches `tests/town-autopilot.test.ts` (10
-tests) → **19 files / 190 tests** (full suite 89 files / 908 tests).
-Timings vary by machine/load; all bounds are deliberately generous.
+temperature lookups are O(1)/small per resident. Construction adds O(sites)
+tick work plus daily 07:00 site scan/path validation only when demand starts.
+Town tests: `tests/town/` **25 files**; full suite **101 files / 1014 tests**
+(typecheck/build/sdk:check pass). Timings vary by machine/load; all bounds are
+deliberately generous.
 
 ## Client contract (for the future town web dashboard)
 
@@ -5208,7 +5305,7 @@ receive them again). Recommended rendering/state use:
 - **Map**: draw `width × height` grid from `tiles` using `legend[code]`
   (`name`, English `label`, Chinese `zh`, `walkable`, `cost`) and `biomes`
   (code→name); draw `buildings` rectangles (`x,y,w,h`) with a door marker at
-  `door`; label `pois`/`places` (51 places in 128×128). New tile codes are
+  `door`; label `pois`/`places` (51 baseline places in 128×128; runtime construction can extend live map places). New tile codes are
   **11 `deep_forest` (Deep Forest / 深林, cost 1.8, cover 1.0)**, **12 `meadow`
   (Meadow / 草甸, 0.95)**, **13 `wetland` (Wetland / 湿地, 1.75, cover 0.6)**,
   **14 `rock` (Rock / 岩地, 1.8, cover 0.3)**, **15 `orchard` (Orchard / 果园,
@@ -5423,7 +5520,10 @@ receive them again). Recommended rendering/state use:
   `questAcceptRadius`, `questTurninRadius`, `topics`, `venues`,
   `questTemplates`), 2.4 seasons/hazards/health/security metadata: `seasons`,
   `calendar`, `hazards`, `temperatureBands`, `illnesses`, `incidents`, `health`,
-  `security`, and `commands` catalog (`enter`/`exit`/`move`/`quest`/
+  `security`, 4.12 NPC construction `constructionDefs` (definitions as above),
+  live `places` (baseline + active sites/completed homes), dynamic completed
+  home entries in `interiors`, activities incl. `building` / goals incl.
+  `build`, and `commands` catalog (`enter`/`exit`/`move`/`quest`/
   `say`/`talk`/`trade`).
 - **Commands**: send `command` `move {dx,dy}` each tick/change to walk (visitor
   entity walks with collision, speed 0.7 tiles/tick); `say {text}` to chat;
@@ -5436,9 +5536,23 @@ receive them again). Recommended rendering/state use:
   `commandResult` (handled command business failures still ack `ok: true`).
 - Whole town visibility: join with viewRadius 192 (server default) or larger;
   AOI still works if the operator lowers `VIEW_RADIUS`.
-- Map dimensions are 128×128 (`spawn {x:64,y:64}`), with 33 buildings, **18
-  POIs**, 51 places and 17 named regions; a dashboard must not assume old
-  80×80 coordinates, old POI coordinates or 13 POIs / 43/46 places.
+- Map dimensions are 128×128 (`spawn {x:64,y:64}`), with 33 baseline
+  buildings, **18 POIs**, 51 baseline places and 17 named regions; a dashboard
+  must not assume old 80×80 coordinates, old POI coordinates or 13 POIs /
+  43/46 places. Runtime NPC construction appends dynamic homes (`home-19+`) and
+  active `construction` building/place entries via `mapDelta`:
+  - Active sites have map building type `construction` (`施工中`, amber scaffold
+    rendering, disabled enter/no interior); completing flips the same id to
+    `home` and adds its interior/place entry.
+  - Clients must apply `mapDelta` incrementally (`tiles` patches, `buildings`/
+    `places`/`interiors` upserts by id, rebuild terrain/biome labels/legend/
+    building select/interior metadata, queued until `map`+`content` if needed),
+    preserve camera/selection/roster, and not call fitTown or reset selection.
+  - `content.interiors` and `content.places` at join include dynamic completed
+    homes; `content.constructionDefs` is additive. Legacy servers omit
+    `TownConstruction`/`mapDelta`/`constructionDefs` and continue to render
+    baseline maps; missing `TownConstruction` snapshots are defaulted
+    server-side.
 - **Legacy evolution fallback**: older servers omit `AnimalGenome`,
   `AnimalLifecycle`, `ResidentGenome`, `ResidentLifecycle`, `ResidentFamily`,
   `ResidentMemory`, `ResidentRelationships`, `ResidentSkills`,
@@ -5717,7 +5831,7 @@ strip shows live counts for all 11 species.
   marker position; no visual coordinate is ever sent back as a game rule.
 - **Map & controls**: 128×128 rich map with all 17 tile codes (procedural detail
   glyphs, boardwalks beside water/wetland), 17 named region overlays/labels, 33
-  buildings with doors, 18 POIs and 51 places; drag pan, wheel zoom, fit/detail
+  buildings with doors, 18 POIs and 51 baseline places (plus dynamic constructed homes/sites via `mapDelta`); drag pan, wheel zoom, fit/detail
   presets, follow selection, entity/building/POI/region tooltips and click
   selection. Filters: `居民`, `野生`, `家养`, `建筑`, `POI`, `区域` and `草场`
   (forage overlay, default off; green = biomass rich → red = depleted, mapped
@@ -5912,12 +6026,9 @@ traces. Survival trace rendering is unchanged. Example screenshot:
 
 ## Tests (`tests/town/`)
 
-Town test suites: `tests/town/` has **17 files / 173 tests** (16 files / 158
-before + `ai-deep.test.ts` 15 tests); adding `tests/town-sim.test.ts` (7
-tests) gives **18 files / 180 tests**, and the `tests/town` path filter also
-matches `tests/town-autopilot.test.ts` (10 tests) → **19 files / 190 tests**
-(`vitest list` counts at HEAD; full suite 89 files / 908 tests). Counts below
-are per-file; keep tests deterministic and fast.
+Town test suites: `tests/town/` has **25 files** at this change; the full
+repository suite is **101 files / 1014 tests** (typecheck/build/sdk:check
+pass). Counts below are per-file; keep tests deterministic and fast.
 
 - `behavior-tree.test.ts` — engine semantics: selector/sequence short-circuit,
   conditions/actions/inverter/succeeder, cooldown arming/reset, reactive
@@ -6113,6 +6224,20 @@ are per-file; keep tests deterministic and fast.
   cycles, animal emotion appraisal, calm-vs-fearful rabbit flee-radius
   integration; replication, snapshot save/restore, content payload
   (`biomeLabels`, new biomes) and AI observation/prompt checks.
+- `construction.test.ts` (16 tests) — NPC need-driven house construction:
+  demand/headroom/overcrowding/density triggers, legacy snapshot upgrade,
+  deterministic reachable site start/07:00 timing/forage capacity clearing/
+  `mapDelta`/carpenter preference, conserved treasury → market/carpentry
+  payment and insufficient resources, density-only timber-kit import
+  conservation, builder travel/work-window pause/completion/household move/
+  interior/delta, deterministic subset household selection/pantry split
+  (nuclear5, single-parent+4, orphan5, two-nuclear5 without bypassing
+  `home-01`, spouse/courtship pair ties) and next house (`home-20`),
+  dynamic-home AI/controller validation & preference weighting, active-site
+  exclusion from non-builder brain destinations with dedicated builder branch,
+  snapshot restore + offline freeze + determinism, `mapDelta` map
+  copies/history category, and realtime `townTicks` labor scaling (see
+  [docs/town-construction.md](town-construction.md)).
 - `tests/town-sim.test.ts` (outside `tests/town/`, 7 tests) — CLI arg parsing/
   defaults/validation/usage/runner options; deterministic 1-day simulation with
   `residentLifecycle`/`society`/`economy` plus 2.4 `environment`/`health`/
@@ -6126,7 +6251,8 @@ are per-file; keep tests deterministic and fast.
 - `tests/town-autopilot.test.ts` (outside `tests/town/`, 10 tests) — town
   autopilot map/content parsing, navigation/regions/targets, bounded chat,
   CLI args/exit codes and live join/move/chat smoke; included by the
-  `tests/town` path filter (part of the 19 files / 190 tests count above).
+  `tests/town` path filter (part of the 25-file town test set / full 101-file,
+  1014-test suite above).
 
 ## Limitations & future work
 
@@ -6546,7 +6672,7 @@ prints `formatSummary(summary)` (human) or `JSON.stringify(summary)`
   hazards/health/security).
 - Needs at the end of the final day: `needs: { avg, min, max }` per need
   (`hunger`, `thirst`, `energy`, `social`, `hygiene`).
-- `activityCounts` (all 13 activity codes summed across all day observations),
+- `activityCounts` (all 14 activity codes including `building` summed across all day observations),
   `activitiesSeen`, `events`, `totalEvents`, `needs`, `emotions` (final
   avg/min/max for fear/joy/anger/sadness/disgust across residents),
   `invariants`.
@@ -6679,7 +6805,7 @@ The first line is `meta` and every following line is `sample`:
       "wild": { ... }, "domestic": { ... }, "bySpecies": { "rabbit": { "foraging": 0.5, ... }, ... }
     }
   },
-  "activityCounts": { "sleeping": 50, "eating": 0, ... /* all 13 codes */ },
+  "activityCounts": { "sleeping": 50, "eating": 0, ... /* all 14 codes incl. building */ },
   "brainCounts": { "bt": 50, "ai": 0 }, "aiDirectives": 0,
   "needsAvg": { "hunger": 82, "thirst": 80, "energy": 92, "social": 70, "hygiene": 88 },
   "emotionsAvg": { "fear": 12, "joy": 48, "anger": 10, "sadness": 9, "disgust": 8 },

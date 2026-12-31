@@ -33,6 +33,7 @@ import {
 import {
   BREAKFAST_HUNGER_THRESHOLD,
   BREAKFAST_WINDOW_MINUTES,
+  CONSTRUCTION_DEFS,
   COMMUTE_DISTANCE_FACTOR,
   COMMUTE_MARGIN_MINUTES,
   DINNER_HUNGER_THRESHOLD,
@@ -102,6 +103,7 @@ import {
   type TownSim,
 } from "./helpers.js";
 import { nudgeEmotions } from "./emotions.js";
+import { activeSites } from "./homes.js";
 import {
   chooseDinnerVenue,
   chooseFromWeighted,
@@ -351,6 +353,21 @@ export interface ResidentBrainContext {
   health?: ResidentHealthComponent | null;
   clinicAvailable?: boolean;
   routine: ResidentRoutine;
+  /** Active construction site where this resident is assigned as a builder, if any. */
+  constructionSiteId?: string | null;
+  /** Active construction site ids excluded from general destination lists. */
+  activeConstructionSiteIds?: readonly string[];
+}
+
+function activeConstructionSiteIds(ctx: ResidentBrainContext): readonly string[] {
+  if (ctx.activeConstructionSiteIds !== undefined) return ctx.activeConstructionSiteIds;
+  const ids = activeSites(ctx.world).map((site) => site.id);
+  ctx.activeConstructionSiteIds = ids;
+  return ids;
+}
+
+function isActiveConstructionPlace(ctx: ResidentBrainContext, placeId: string): boolean {
+  return activeConstructionSiteIds(ctx).includes(placeId);
 }
 
 function currentTile(ctx: ResidentBrainContext): number {
@@ -526,6 +543,7 @@ function nearestPlace(
   let best: PlaceDef | null = null;
   let bestDist = Infinity;
   for (const id of candidates) {
+    if (isActiveConstructionPlace(ctx, id)) continue;
     const place = getSimPlace(ctx.sim, id);
     if (!place) continue;
     const dist = tileDistance(ctx.sim.map, fromTile, placeTile(ctx.sim.map, place));
@@ -613,6 +631,7 @@ function awakePlacesForIds(ctx: ResidentBrainContext, ids: readonly string[]): s
     if (friendState === undefined) continue;
     if (friendState.activity === "commuting" || friendState.activity === "sleeping") continue;
     if (friendState.placeId === null) continue;
+    if (isActiveConstructionPlace(ctx, friendState.placeId)) continue;
     if (!getSimPlace(ctx.sim, friendState.placeId)) continue;
     if (!places.includes(friendState.placeId)) places.push(friendState.placeId);
   }
@@ -663,6 +682,7 @@ function uniqueValidPlaces(
   for (const raw of candidates) {
     const placeId = resolveResidentPlaceId(ctx, raw);
     if (out.includes(placeId)) continue;
+    if (isActiveConstructionPlace(ctx, placeId)) continue;
     if (!getSimPlace(ctx.sim, placeId)) continue;
     out.push(placeId);
   }
@@ -702,6 +722,7 @@ function chooseSocialPlace(ctx: ResidentBrainContext): string {
       rivalPlaces,
       memoryPlaceBias: memoryBiasMap(ctx),
       homePlaceId: ctx.info.homeId,
+      constructionSiteIds: activeConstructionSiteIds(ctx),
     },
     roll,
   );
@@ -738,6 +759,7 @@ function chooseLeisurePlace(ctx: ResidentBrainContext): string {
     rivalPlaces,
     memoryPlaceBias: memoryBiasMap(ctx),
     homePlaceId: ctx.info.homeId,
+    constructionSiteIds: activeConstructionSiteIds(ctx),
   };
   const weights = candidates.map((placeId) => residentPlaceWeight(placeId, ctx.preferences, placeCtx));
   // Wind down at home in the ~2 hours before bed.
@@ -758,7 +780,9 @@ function chooseComfortPlace(ctx: ResidentBrainContext): string {
   const closePlaces = closeFriendAwakePlaces(ctx);
   if (closePlaces.length > 0) return closePlaces[0]!;
   const favorite = resolveResidentPlaceId(ctx, ctx.preferences.favoriteLeisurePlace);
-  return getSimPlace(ctx.sim, favorite) ? favorite : ctx.info.homeId;
+  return getSimPlace(ctx.sim, favorite) && !isActiveConstructionPlace(ctx, favorite)
+    ? favorite
+    : ctx.info.homeId;
 }
 
 /**
@@ -773,7 +797,10 @@ function chooseShelterPlace(ctx: ResidentBrainContext): string {
   if (category === "student") return "library";
   const nearest = nearestPlace(ctx, ["tavern", "library"]);
   const favorite = ctx.preferences.favoriteSocialPlace;
-  if (favorite === "tavern" || favorite === "library") {
+  if (
+    (favorite === "tavern" || favorite === "library") &&
+    !isActiveConstructionPlace(ctx, favorite)
+  ) {
     const favPlace = getSimPlace(ctx.sim, favorite);
     if (favPlace && nearest) {
       const from = currentTile(ctx);
@@ -817,7 +844,7 @@ function travelToPlace(
       activity: onArriveActivity,
       goal,
       placeId,
-      indoor: place.kind === "building",
+      indoor: place.kind === "building" && place.type !== "construction",
       brain,
     });
     return { status: "arrived", place };
@@ -1026,6 +1053,27 @@ const actionShelter: BtNode<ResidentBrainContext> = action("shelter", (ctx) => {
 
 const actionBreakfast: BtNode<ResidentBrainContext> = action("breakfast", (ctx) => {
   return eatAtPlace(ctx, ctx.info.homeId, "breakfast", EAT_RESTORE_HOME, "bt", true);
+});
+
+function activeConstructionSite(ctx: ResidentBrainContext): string | null {
+  const siteId = ctx.constructionSiteId ?? null;
+  if (siteId === null) return null;
+  const def = CONSTRUCTION_DEFS.house;
+  if (ctx.minute < def.workStartMinute || ctx.minute >= def.workEndMinute) return null;
+  const place = getSimPlace(ctx.sim, siteId);
+  if (place === undefined || place.type !== "construction") return null;
+  return siteId;
+}
+
+const actionBuildSite: BtNode<ResidentBrainContext> = action("build-site", (ctx) => {
+  const siteId = activeConstructionSite(ctx);
+  if (siteId === null) return "failure";
+  const { status } = travelToPlace(ctx, siteId, "build", "building");
+  if (status === "unreachable") return "failure";
+  if (status === "arrived" && ctx.state.indoor) {
+    setState(ctx, { indoor: false });
+  }
+  return "running";
 });
 
 const actionWorkOrSchool: BtNode<ResidentBrainContext> = action("work-or-school", (ctx) => {
@@ -1252,7 +1300,8 @@ const actionWander: BtNode<ResidentBrainContext> = action("wander", (ctx) => {
   const block = Math.floor(ctx.minute / 120);
   const candidates = ["plaza", "pond", "orchard", "home"] as const;
   const idx = hash32(ctx.sim.seed, residentHash(ctx), ctx.day, block, 452) % candidates.length;
-  const placeId = candidates[idx]!;
+  const rawPlaceId = candidates[idx]!;
+  const placeId = isActiveConstructionPlace(ctx, rawPlaceId) ? "plaza" : rawPlaceId;
   const { status } = travelToPlace(ctx, placeId, "wander", "wandering");
   if (status === "unreachable") return "failure";
   return "running";
@@ -1379,6 +1428,13 @@ export const RESIDENT_BEHAVIOR_TREE: BtNode<ResidentBrainContext> = selector(
         actionBreakfast,
       ],
       "breakfast-branch",
+    ),
+    sequence(
+      [
+        condition("construction-site", (ctx) => activeConstructionSite(ctx) !== null),
+        actionBuildSite,
+      ],
+      "construction-branch",
     ),
     sequence(
       [

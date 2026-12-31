@@ -37,8 +37,6 @@ import {
   type TownDemographyComponent,
 } from "./components.js";
 import {
-  HOME_COUNT,
-  HOME_NAMES,
   HUMAN_LIFECYCLE_MINUTE,
   ROLE_DEFS,
   TOWN_TICKS_PER_DAY,
@@ -100,6 +98,7 @@ import {
 } from "./skills.js";
 import { handleResidentBirthEconomy, handleResidentEstate } from "./economy.js";
 import { homeCapacity } from "./interiors.js";
+import { allHomeIds, homeDisplayName } from "./homes.js";
 
 interface LivingResident {
   eid: EntityId;
@@ -128,9 +127,8 @@ function compareResidents(a: { id: string }, b: { id: string }): number {
   return residentNumber(a.id) - residentNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-function homeName(homeId: string): string {
-  const idx = homeHouseholdNumber(homeId) - 1;
-  return HOME_NAMES[Math.max(0, Math.min(HOME_COUNT - 1, idx))] ?? homeId;
+function homeName(world: World, homeId: string): string {
+  return homeDisplayName(world, homeId);
 }
 
 function writeInfo(
@@ -344,8 +342,7 @@ function findMarriageDestination(
   }
   // No room in either partner's home: look for an available home for both
   // (tier capacity: 4/6/8 depending on housing upgrades).
-  for (let i = 1; i <= HOME_COUNT; i += 1) {
-    const homeId = `home-${String(i).padStart(2, "0")}`;
+  for (const homeId of allHomeIds(world)) {
     const occ = occupancy.get(homeId) ?? 0;
     if (occ + groupA.length + groupB.length <= homeCapacity(world, homeId)) {
       return { homeId, movers: [...groupA, ...groupB] };
@@ -408,7 +405,7 @@ function marryResidents(
     runtime,
     "marriage",
     townTicks(10),
-    `${a.info.name} and ${b.info.name} married at ${homeName(destHome)}.`,
+    `${a.info.name} and ${b.info.name} married at ${homeName(world, destHome)}.`,
     {
       residentId: a.info.id,
       residentName: a.info.name,

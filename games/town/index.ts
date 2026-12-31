@@ -22,6 +22,7 @@ import {
   ResidentPreferences,
   TownAIStats,
   TownClock,
+  TownConstruction,
   TownCrops,
   TownDemography,
   TownEconomy,
@@ -74,10 +75,13 @@ import {
   spawnVisitor,
   type AnimalPlan,
   type ResidentPlan,
+  type TownSim,
 } from "./helpers.js";
 import { createTownSystems } from "./systems.js";
 import { createTownCommands } from "./commands.js";
 import { advanceTownOffline } from "./offline.js";
+import { createInitialConstruction, syncConstructionMap } from "./construction.js";
+import { dynamicHomeInteriorDefs } from "./homes.js";
 import { createInitialForage } from "./lifecycle.js";
 import { buildEcologyViewPayload, createInitialEcology } from "./ecology.js";
 import { createInitialCrops, createInitialEconomy } from "./economy.js";
@@ -102,6 +106,8 @@ export * from "./genetics.js";
 export * from "./lifecycle.js";
 export * from "./ecology.js";
 export * from "./foraging.js";
+export * from "./homes.js";
+export * from "./construction.js";
 export * from "./hydrology.js";
 export * from "./control.js";
 export * from "./human-lifecycle.js";
@@ -124,6 +130,8 @@ export * from "./health.js";
 export * from "./security.js";
 export * from "./ai.js";
 export * from "./history.js";
+
+const gameSimRegistry = new WeakMap<GameDefinition, TownSim>();
 
 export interface TownGameOptions {
   seed?: number;
@@ -264,13 +272,6 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
   const initialCrops = createInitialCrops(map, resolved.seed);
   initialStats.moneySupply = initialEconomy.initialMoney;
 
-  const contentPlaces: ContentPlace[] = map.places.map((p) => ({
-    id: p.id,
-    kind: p.kind,
-    type: p.type,
-    name: p.name,
-    door: { x: p.door.x, y: p.door.y },
-  }));
   const contentResidents: ContentResident[] = residentPlans.map((plan) => ({
     id: plan.info.id,
     name: plan.info.name,
@@ -292,7 +293,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
   const commands = createTownCommands(sim);
   const initialForage = createInitialForage(sim.map);
 
-  return defineGame({
+  const game = defineGame({
     id: "town",
     components: ALL_TOWN_COMPONENTS,
     systems,
@@ -311,6 +312,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           [TownForage, initialForage],
           [TownEcology, createInitialEcology(sim.map, sim.seed, initialForage)],
           [TownEconomy, initialEconomy],
+          [TownConstruction, createInitialConstruction()],
           [TownCrops, initialCrops],
           [
             TownInteriors,
@@ -346,6 +348,15 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
     },
 
     onJoin(ctx: GameContext, session: SessionInfo): void {
+      // Re-apply persisted construction state before sending map/content.
+      syncConstructionMap(ctx.world, sim);
+      const livePlaces: ContentPlace[] = sim.map.places.map((p) => ({
+        id: p.id,
+        kind: p.kind,
+        type: p.type,
+        name: p.name,
+        door: { x: p.door.x, y: p.door.y },
+      }));
       ctx.emitTo(session.sessionId, "map", buildTownMapPayload(sim.map));
       // Content reflects the current living roster (births/deaths are dynamic),
       // falling back to the planned founders if components are still missing.
@@ -383,11 +394,12 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
         session.sessionId,
         "content",
         buildTownContentPayload(
-          contentPlaces,
+          livePlaces,
           liveResidents.length > 0 || contentResidents.length === 0
             ? liveResidents
             : contentResidents,
           { wildlife: liveWildlife, domestic: liveDomestic },
+          { extraInteriors: dynamicHomeInteriorDefs(ctx.world) },
         ),
       );
       // Read-only observers receive public map/content/ecology views and never
@@ -439,6 +451,13 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
       advanceTownOffline(world, context, sim.seed);
     },
   });
+  gameSimRegistry.set(game, sim);
+  return game;
+}
+
+/** Runtime TownSim closure for a game created by `createTownGame` (tests/tools). */
+export function getTownSim(game: GameDefinition): TownSim | undefined {
+  return gameSimRegistry.get(game);
 }
 
 function countVisitors(world: World): number {

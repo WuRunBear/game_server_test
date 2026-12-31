@@ -54,9 +54,6 @@ import {
   CROP_KINDS,
   GOOD_IDS,
   GOOD_DEFS,
-  HOME_COUNT,
-  INTERIOR_DEF_LIST,
-  INTERIOR_DEFS,
   ResidentDirective,
   ResidentEconomy,
   ResidentFamily,
@@ -92,7 +89,10 @@ import {
   VisitorQuests,
   WILDLIFE_SPECIES,
   auditTownMoney,
+  allHomeInteriorDefs,
+  applyTownMapDelta,
   homeTierCapacity,
+  interiorDefForWorld,
   summarizeTownInteraction,
   summarizeTownInteriors,
   summarizeEcology,
@@ -1868,7 +1868,8 @@ function buildInteriorSummary(
     Number.isInteger(value) &&
     value >= min &&
     value <= max;
-  for (const def of INTERIOR_DEF_LIST) {
+  const interiorDefs = allHomeInteriorDefs(world);
+  for (const def of interiorDefs) {
     const state = component.buildings[def.id];
     if (state === undefined || typeof state !== "object" || state === null) {
       invariants.invalidInteriors += 1;
@@ -1902,8 +1903,9 @@ function buildInteriorSummary(
       }
     }
   }
-  for (let index = 0; index < HOME_COUNT; index += 1) {
-    const homeId = `home-${String(index + 1).padStart(2, "0")}`;
+  for (const homeDef of interiorDefs) {
+    if (homeDef.type !== "home") continue;
+    const homeId = homeDef.id;
     const state = component.buildings[homeId];
     if (state === undefined) continue;
     const tier = finiteRange(state.tier, 1, 3) ? (state.tier as number) : 1;
@@ -1916,7 +1918,7 @@ function buildInteriorSummary(
   for (const eid of world.query(VisitorIndoor)) {
     const indoor = world.getComponent(eid, VisitorIndoor);
     const transform = world.getTransform(eid);
-    const def = indoor !== undefined ? INTERIOR_DEFS[indoor.buildingId] : undefined;
+    const def = indoor !== undefined ? interiorDefForWorld(world, indoor.buildingId) : undefined;
     const place = indoor !== undefined ? map.buildings.find((b) => b.id === indoor.buildingId) : undefined;
     let valid =
       indoor !== undefined &&
@@ -3460,6 +3462,28 @@ export function runTownSim(options: TownSimOptions = {}): TownSimRunResult {
         if (name === "content") {
           joinInfo.contentSeen = true;
           joinInfo.contentBytes = Buffer.byteLength(JSON.stringify(ev.payload ?? null), "utf8");
+          continue;
+        }
+        if (name === "mapDelta") {
+          if (ev.payload !== null && typeof ev.payload === "object") {
+            applyTownMapDelta(map, ev.payload as Parameters<typeof applyTownMapDelta>[1]);
+            if (writer !== undefined) {
+              const eventTick = world.tick;
+              const eventClock = clockForTick(eventTick);
+              writer.write({
+                type: "event",
+                tick: eventTick,
+                day: eventClock.day,
+                minuteOfDay: eventClock.minuteOfDay,
+                timeOfDay: formatTimeOfDay(eventClock.minuteOfDay),
+                name: "mapDelta",
+                kind: "construction",
+                category: "construction",
+                text: "地图更新",
+                data: ev.payload,
+              });
+            }
+          }
           continue;
         }
         let key = name;

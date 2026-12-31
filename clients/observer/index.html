@@ -2078,13 +2078,13 @@
     landmark: "#f59e0b", wetland: "#2dd4bf", rock: "#cbd5e1"
   };
   var TOWN_BUILDING_COLORS = {
-    home: "#8a4b3c", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
+    home: "#8a4b3c", construction: "#b45309", town_hall: "#7b5ea7", school: "#3f7ea6", clinic: "#3f8f7a",
     market: "#b07a2e", shop: "#a06a2f", bakery: "#b8863e", tavern: "#9a5a2e",
     smithy: "#6b6f78", carpentry: "#7d5a3a", guard_post: "#5a6b8a", tailor: "#8c5a8a",
     library: "#4a6fa5", farmhouse: "#7a5a3c", barn: "#8f3f34", stable: "#6f5a3f"
   };
   var TOWN_BUILDING_ZH = {
-    home: "住宅", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
+    home: "住宅", construction: "施工中", town_hall: "市政厅", school: "学校", clinic: "诊所", market: "集市",
     shop: "商店", bakery: "面包房", tavern: "酒馆", smithy: "铁匠铺", carpentry: "木工坊",
     guard_post: "警卫站", tailor: "裁缝铺", library: "图书馆", farmhouse: "农舍",
     barn: "谷仓", stable: "马厩"
@@ -2094,19 +2094,19 @@
     pasture: "牧场", yard: "农家院", orchard: "果园", woods: "树林", meadow: "草甸",
     grove: "树丛", fishery: "渔场", landmark: "地标", wetland: "湿地", rock: "岩地"
   };
-  var TOWN_EVENT_CATEGORY_ORDER = ["life", "daily", "economy", "health", "safety", "environment", "chat", "work", "other"];
+  var TOWN_EVENT_CATEGORY_ORDER = ["life", "daily", "economy", "construction", "health", "safety", "environment", "chat", "work", "other"];
   var TOWN_EVENT_CATEGORY_ZH = {
-    life: "生命", daily: "生活", economy: "经济", health: "健康", safety: "治安",
+    life: "生命", daily: "生活", economy: "经济", construction: "建造", health: "健康", safety: "治安",
     environment: "环境", chat: "会话", work: "劳作", other: "其他"
   };
   var TOWN_EVENT_CATEGORY_COLORS = {
-    life: "#f472b6", daily: "#fbbf24", economy: "#4ade80", health: "#38bdf8",
+    life: "#f472b6", daily: "#fbbf24", economy: "#4ade80", construction: "#f97316", health: "#38bdf8",
     safety: "#fb923c", environment: "#a78bfa", chat: "#7dd3fc", work: "#facc15", other: "#94a3b8"
   };
   var TOWN_EVENT_KIND_ZH = {
     birth: "出生", death: "死亡", marriage: "结婚", pregnancy: "怀孕", adolescence: "成年",
     meal: "用餐", meal_venue: "餐食", social: "社交", relationship: "关系", shelter: "避雨",
-    housing: "住房", wage: "工资", trade: "贸易", purchase: "购买", production: "生产",
+    housing: "住房", construction: "建造", wage: "工资", trade: "贸易", purchase: "购买", production: "生产",
     harvest: "收获", price: "物价", illness: "疾病", clinic: "就医", exposure: "暴露",
     incident: "事件", security: "治安", hunt: "捕猎", hazard: "灾害", weather: "天气",
     season: "季节", work: "工作", chat: "聊天"
@@ -3697,6 +3697,7 @@
     if (name === "town-event") {
       if (kind === "birth" || kind === "death" || kind === "marriage" || kind === "pregnancy" || kind === "adolescence") return "life";
       if (kind === "meal" || kind === "meal_venue" || kind === "social" || kind === "relationship" || kind === "shelter") return "daily";
+      if (kind === "construction") return "construction";
       if (kind === "wage" || kind === "trade" || kind === "purchase" || kind === "production" || kind === "harvest" || kind === "price" || kind === "housing") return "economy";
       if (kind === "illness" || kind === "clinic" || kind === "exposure") return "health";
       if (kind === "incident" || kind === "security" || kind === "hunt") return "safety";
@@ -3704,6 +3705,116 @@
       if (kind === "work") return "work";
     }
     return "other";
+  }
+
+  function isMapDeltaEventRecord(raw) {
+    if (!isPlainObject(raw) || raw.type !== "event") return false;
+    return raw.name === "mapDelta" || (raw.name === "town-event" && raw.kind === "mapDelta");
+  }
+
+  function normalizeObserverMapPlace(raw) {
+    if (!isPlainObject(raw)) return null;
+    var id = raw.id !== undefined && raw.id !== null ? String(raw.id) : "";
+    if (!id) return null;
+    var door = isPlainObject(raw.door) ? raw.door : null;
+    var tx = finiteOrNull(raw.tileX);
+    var ty = finiteOrNull(raw.tileY);
+    if (tx === null && door) tx = finiteOrNull(door.x);
+    if (ty === null && door) ty = finiteOrNull(door.y);
+    return {
+      id: id,
+      kind: typeof raw.kind === "string" && raw.kind ? raw.kind : "building",
+      type: typeof raw.type === "string" ? raw.type : "",
+      name: typeof raw.name === "string" && raw.name ? raw.name : id,
+      tileX: tx === null ? 0 : Math.trunc(tx),
+      tileY: ty === null ? 0 : Math.trunc(ty)
+    };
+  }
+
+  function normalizeObserverMapBuilding(raw) {
+    if (!isPlainObject(raw)) return null;
+    var id = raw.id !== undefined && raw.id !== null ? String(raw.id) : "";
+    var x = finiteOrNull(raw.x), y = finiteOrNull(raw.y), w = finiteOrNull(raw.w), h = finiteOrNull(raw.h);
+    if (!id || x === null || y === null || w === null || h === null) return null;
+    var door = isPlainObject(raw.door) ? raw.door : null;
+    var dx = door ? finiteOrNull(door.x) : null;
+    var dy = door ? finiteOrNull(door.y) : null;
+    return {
+      id: id,
+      type: typeof raw.type === "string" && raw.type ? raw.type : "building",
+      name: typeof raw.name === "string" && raw.name ? raw.name : id,
+      x: x, y: y, w: w, h: h,
+      door: { x: dx === null ? 0 : dx, y: dy === null ? 0 : dy }
+    };
+  }
+
+  function applyObserverMapDelta(meta, rawData) {
+    if (!meta || meta.mode !== "town" || !isPlainObject(meta.spaces)) return false;
+    var map = meta.spaces[meta.defaultSpace || "default"] || meta.spaces["default"] || null;
+    if (!map || !isPlainObject(rawData)) return false;
+    var changed = false;
+    if (Array.isArray(rawData.tiles) && Array.isArray(map.tiles)) {
+      var width = finiteOrNull(map.width), height = finiteOrNull(map.height);
+      if (width !== null && height !== null) {
+        for (var ti = 0; ti < rawData.tiles.length; ti += 1) {
+          var patch = rawData.tiles[ti];
+          if (!isPlainObject(patch)) continue;
+          var tx = finiteOrNull(patch.x), ty = finiteOrNull(patch.y), code = finiteOrNull(patch.code);
+          if (tx === null || ty === null || code === null) continue;
+          var x = Math.trunc(tx), y = Math.trunc(ty);
+          if (x < 0 || y < 0 || x >= width || y >= height) continue;
+          var idx = y * width + x;
+          var next = Math.trunc(code);
+          if (map.tiles[idx] !== next) {
+            map.tiles[idx] = next;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (Array.isArray(rawData.buildings)) {
+      if (!Array.isArray(map.buildings)) map.buildings = [];
+      for (var bi = 0; bi < rawData.buildings.length; bi += 1) {
+        var nb = normalizeObserverMapBuilding(rawData.buildings[bi]);
+        if (!nb) continue;
+        var bFound = false;
+        for (var bj = 0; bj < map.buildings.length; bj += 1) {
+          var eb = map.buildings[bj];
+          if (eb && String(eb.id) === nb.id) {
+            map.buildings[bj] = nb;
+            bFound = true;
+            changed = true;
+            break;
+          }
+        }
+        if (!bFound) {
+          map.buildings.push(nb);
+          changed = true;
+        }
+      }
+    }
+    if (Array.isArray(rawData.places)) {
+      if (!Array.isArray(map.places)) map.places = [];
+      for (var pi = 0; pi < rawData.places.length; pi += 1) {
+        var np = normalizeObserverMapPlace(rawData.places[pi]);
+        if (!np) continue;
+        var pFound = false;
+        for (var pj = 0; pj < map.places.length; pj += 1) {
+          var ep = map.places[pj];
+          if (ep && String(ep.id) === np.id) {
+            map.places[pj] = np;
+            pFound = true;
+            changed = true;
+            break;
+          }
+        }
+        if (!pFound) {
+          map.places.push(np);
+          changed = true;
+        }
+      }
+    }
+    return changed;
   }
 
   function normalizeTraceEvent(raw, order, meta, line) {
@@ -3767,6 +3878,12 @@
       var row = rows[k];
       if (row.obj.type === "meta") throw new Error("第 " + row.line + " 行出现重复的 meta 行");
       if (row.obj.type === "event") {
+        if (isMapDeltaEventRecord(row.obj)) {
+          var deltaData = isPlainObject(row.obj.data) ? row.obj.data
+            : (isPlainObject(row.obj.payload) ? row.obj.payload : null);
+          applyObserverMapDelta(meta, deltaData);
+          continue;
+        }
         var parsedEvent = normalizeTraceEvent(row.obj, events.length, meta, row.line);
         if (parsedEvent) events.push(parsedEvent); else ignored += 1;
         continue;
@@ -3831,11 +3948,12 @@
     }
     if (lastLf === -1) {
       parser.pending = data;
-      return { samples: [], events: [] };
+      return { samples: [], events: [], mapChanged: false };
     }
     parser.pending = data.slice(lastLf + 1);
     var newSamples = [];
     var newEvents = [];
+    var mapChanged = false;
     var lineStart = 0;
     for (var pos = 0; pos <= lastLf; pos += 1) {
       if (data[pos] !== 0x0a) continue;
@@ -3866,6 +3984,12 @@
       }
       if (obj.type === "meta") throw new Error("第 " + parser.lineNo + " 行出现重复的 meta 行");
       if (obj.type === "event") {
+        if (isMapDeltaEventRecord(obj)) {
+          var liveDeltaData = isPlainObject(obj.data) ? obj.data
+            : (isPlainObject(obj.payload) ? obj.payload : null);
+          if (applyObserverMapDelta(parser.meta, liveDeltaData)) mapChanged = true;
+          continue;
+        }
         var liveEvent = normalizeTraceEvent(obj, parser.events.length, parser.meta, parser.lineNo);
         if (liveEvent) {
           parser.events.push(liveEvent);
@@ -3886,7 +4010,7 @@
         parser.meta.days = parser.maxDay;
       }
     }
-    return { samples: newSamples, events: newEvents };
+    return { samples: newSamples, events: newEvents, mapChanged: mapChanged };
   }
 
   // =====================================================================
@@ -4650,6 +4774,19 @@
     return out;
   }
 
+  function rebuildRenderSpacesForMeta(meta) {
+    if (!state.trace || !meta || !isPlainObject(meta.spaces)) return;
+    var renderSpaces = {};
+    Object.keys(meta.spaces).forEach(function (key) {
+      renderSpaces[key] = buildSpaceRender(meta.spaces[key]);
+    });
+    state.trace.meta = meta;
+    state.trace.spaces = meta.spaces;
+    state.trace.renderSpaces = renderSpaces;
+    state.hoverEntityId = null;
+    hideAllTooltips();
+  }
+
   function applyTrace(parsed, sourceName) {
     stopPlayback(true);
     var meta = parsed.meta;
@@ -4973,6 +5110,7 @@
       var fed = feedLiveParser(live.parser, bytes);
       var newSamples = fed.samples;
       var newEvents = fed.events;
+      var mapChanged = !!fed.mapChanged;
       live.offset = endOffsetHeader;
       live.lastError = null;
       var parser = live.parser;
@@ -4990,7 +5128,8 @@
             renderAll();
           }
           appliedFresh = true;
-        } else if (newSamples.length > 0 || newEvents.length > 0) {
+        } else if (newSamples.length > 0 || newEvents.length > 0 || mapChanged) {
+          if (mapChanged) rebuildRenderSpacesForMeta(parser.meta);
           appendLiveSamples(newSamples, parser.ignored, newEvents);
         }
       }
@@ -6635,13 +6774,14 @@
   }
   var TOWN_ROOF_VARIANTS = {
     home: ["#8a4b3c", "#7d4a3a", "#6f4b52", "#56506e", "#8a5a36", "#5f5a4e"],
+    construction: ["#b45309"],
     town_hall: ["#6f5aa0"], school: ["#3f78a0"], clinic: ["#3d8a78"], market: ["#b07a2e"],
     shop: ["#a06a2f"], bakery: ["#c19046"], tavern: ["#93512a"], smithy: ["#5f646e"],
     carpentry: ["#7d5a3a"], guard_post: ["#55688a"], tailor: ["#8c5a8a"],
     library: ["#4a6fa5"], farmhouse: ["#7a5a3c"], barn: ["#8f3f34"], stable: ["#6f5a3f"]
   };
   var TOWN_WALL_COLORS = {
-    home: "#c9b591", town_hall: "#b8ad97", school: "#c4bba4", clinic: "#cfd4cf",
+    home: "#c9b591", construction: "#6d5a40", town_hall: "#b8ad97", school: "#c4bba4", clinic: "#cfd4cf",
     market: "#c4a97a", shop: "#c9b28a", bakery: "#d2b78f", tavern: "#b99a72",
     smithy: "#9a958c", carpentry: "#b3946c", guard_post: "#a9a89c", tailor: "#c2a69d",
     library: "#b9b39f", farmhouse: "#b99d76", barn: "#9c6b4c", stable: "#a88a63"

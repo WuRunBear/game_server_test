@@ -227,17 +227,47 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       multi-day balance/perf/relocation tests (`tests/town/foraging-emergence.test.ts`);
       dashboard hover/detail shows base behavior, gait and walk/run speeds;
       docs `docs/town.md` §locomotion/shared base behaviors, `docs/town-ecology.md`.
+
+- [x] **4.12 NPC need-driven house construction** — persisted+replicated
+      `TownConstruction` singleton + `CONSTRUCTION_DEFS.house` (5×4 grass/meadow
+      footprint, tier-1 capacity 4 home, timber 3/laborCoins 20/laborRequired
+      `townTicks(60)`, max 2 builders, `New Home N`/`新居 N` from 19); daily
+      07:00 demand evaluation (overcrowded, headroom ≤6, or density >3
+      residents per home; max 1 site/day, concurrent sites 1), deterministic
+      reachable site placement near spawn/plaza (≤24 trials) with
+      tile/zone/pathfinder/forage-capacity updates, conserved treasury → market
+      (3 × timber market price) + carpentry funding with density-only external
+      timber import and upgrade timber-kit holdback, carpenters-first builder
+      assignment + BT `build-site` branch (activity `building`, goal `build`,
+      outdoor site, 07:00–19:00 progress, pause outside window/no builders),
+      completion tier-aware deterministic subset household move/pantry split
+      (nuclear5 one-parent+children split, single-parent+4 sibling cohort,
+      orphan cohorts allowed, spouse/courtship pair preservation, first ranked
+      home never bypassed to non-overcrowded)/dynamic home interiors
+      (`homes.ts`), dynamic-home AI/preferences support, active construction
+      sites excluded from non-builder brain destination candidates while
+      builders route only via the dedicated `build-site` branch, `mapDelta`
+      start/complete broadcasts recorded as history/trace event lines with
+      recorder meta-map rebuild + incremental dashboard updates
+      (camera/selection preserved, `施工中` site rendering), `town-event`
+      `construction`/`housing` move events, `construction` history category,
+      offline freeze/restore map sync; 16 tests in
+      `tests/town/construction.test.ts` (full suite 101 files / 1014 tests,
+      typecheck/build/sdk:check green; default 50-resident 20-day probe: 3
+      completed houses `home-19..21`, 21 homes, pop 61, conserved money); docs
+      `docs/town-construction.md`.
+
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
       survival profile, loopback ops, optional `.env`), Caddy automatic TLS + nginx WS configs,
       CI Docker build/smoke job, GHCR release workflow, deployment docs.
 - [x] **5.2 Docs & screenshots** — README, AGENTS.md, docs/* (design, protocol, sdk, deployment,
-      accessibility, survival-validation, evolution-trace, town + 7 companion deep-dives,
+      accessibility, survival-validation, evolution-trace, town + 8 companion deep-dives,
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 997 after 4.5–4.11, locomotion gait and reference-gap work).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1014 tests across 101 files after 4.5–4.12, locomotion gait, reference-gap and construction edge work).
 
 ## Phase 6 — Survival Island depth
 

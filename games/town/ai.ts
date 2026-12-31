@@ -85,6 +85,7 @@ import {
   interiorServiceCapacity,
   interiorServiceUsage,
 } from "./interiors.js";
+import { completedHomes, interiorDefForWorld } from "./homes.js";
 import { hasLivingDoctor } from "./health.js";
 import { guardCoveragePreview } from "./security.js";
 
@@ -956,7 +957,12 @@ export function validateDecisionTarget(
     return { ok: false, error: "target_required" };
   }
   if (decision.target === null) return { ok: true };
-  if (TOWN_PLACE_IDS.has(decision.target)) return { ok: true };
+  if (
+    TOWN_PLACE_IDS.has(decision.target) ||
+    interiorDefForWorld(world, decision.target) !== undefined
+  ) {
+    return { ok: true };
+  }
   if (decision.action === "socialize" && findResidentByNameOrId(world, decision.target)) {
     return { ok: true };
   }
@@ -1631,7 +1637,9 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
   const homeCapacity = homeTierCapacity(homeTier);
   const homeFurniture = homeState?.furniture ?? { beds: 0, tables: 0, decor: 0 };
   const currentDef =
-    state.indoor && state.placeId !== null ? INTERIOR_DEFS[state.placeId] : undefined;
+    state.indoor && state.placeId !== null
+      ? interiorDefForWorld(world, state.placeId)
+      : undefined;
   const currentState =
     currentDef !== undefined && state.placeId !== null
       ? townInteriors?.buildings[state.placeId]
@@ -1787,7 +1795,12 @@ export function buildObservation(world: World, eid: EntityId): TownAIObservation
         : { fearfulness: 0.5, sociability: 0.5, diligence: 0.5, curiosity: 0.5, metabolism: 0.5 },
     position: { x: Math.floor(transform.x), y: Math.floor(transform.y) },
     nearbyResidents: nearby.slice(0, 5).map((n) => ({ id: n.id, name: n.name, activity: n.activity })),
-    validPlaces: [...TOWN_PLACE_ID_LIST],
+    validPlaces: [
+      ...new Set([
+        ...TOWN_PLACE_ID_LIST,
+        ...completedHomes(world).map((structure) => structure.id),
+      ]),
+    ].sort(),
     memories: {
       count: memory?.memories.length ?? 0,
       top: recallRows,

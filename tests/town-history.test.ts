@@ -6,14 +6,27 @@ import { silentLogger } from "../src/core/logger.js";
 import { WorldServer } from "../src/server/world-server.js";
 import { DailyHistoryArchive } from "../src/server/daily-history.js";
 import {
+  ResidentFamily,
+  ResidentInfo,
+  ResidentState,
+  TILE_DOOR,
+  TOWN_SPACE,
   TOWN_TICKS_PER_DAY,
+  TownClock,
+  TownConstruction,
+  TownEconomy,
   TownHistoryRecorder,
+  advanceConstruction,
   buildTownHistoryEvent,
   captureTownHistorySample,
+  clockForTick,
   createTownGame,
   defaultTownHistorySampleEvery,
   generateTownMap,
+  getTownSim,
+  homeHouseholdNumber,
   resolveTownGameOptions,
+  tickForMinute,
   type TownHistorySample,
 } from "../games/town/index.js";
 
@@ -69,7 +82,7 @@ function createHarness(root: string, options: { sampleEveryTicks?: number; reten
     logger: silentLogger(),
     onGameEvent: (event) => holder.recorder.onGameEvent(event),
   });
-  return { server, holder, map };
+  return { server, holder, map, game, sim: getTownSim(game)! };
 }
 
 describe("town daily history recorder", () => {
@@ -343,6 +356,180 @@ describe("town daily history recorder", () => {
         TOWN_TICKS_PER_DAY,
       ),
     ).toBeNull();
+  });
+
+  it("records mapDelta history events and syncs recorder map meta from restored active-site and completed-house state", () => {
+    const root = join(makeTempDir(), "history-construction");
+    const { server, holder, sim } = createHarness(root, { sampleEveryTicks: 120 });
+    const world = server.world;
+    const worldEid = world.findByKind("world")[0]!;
+    const rows: Array<{ eid: number; info: { id: string } }> = [];
+    for (const eid of world.query(ResidentInfo) as number[]) {
+      const info = world.getComponent(eid, ResidentInfo);
+      if (info !== undefined) rows.push({ eid, info });
+    }
+    rows.sort((a, b) => (a.info.id < b.info.id ? -1 : 1));
+    for (const row of rows.slice(0, 5)) {
+      const info = world.getComponent(row.eid, ResidentInfo)!;
+      world.setComponent(row.eid, ResidentInfo, {
+        ...info,
+        homeId: "home-01",
+        household: homeHouseholdNumber("home-01"),
+      });
+      const family = world.getComponent(row.eid, ResidentFamily);
+      if (family !== undefined) {
+        world.setComponent(row.eid, ResidentFamily, { ...family, homeId: "home-01" });
+      }
+    }
+    const economy = structuredClone(
+      world.getComponent(worldEid, TownEconomy)!,
+    );
+    const added = Math.max(0, 200 - economy.treasury);
+    economy.treasury += added;
+    economy.externalBalance -= added;
+    economy.market.stock.timber = Math.max(8, economy.market.stock.timber ?? 0);
+    world.setComponent(worldEid, TownEconomy, economy);
+
+    let started = false;
+    for (let i = 0; i < 820 && !started; i += 1) {
+      server.step();
+      holder.recorder.afterStep(world, world.tick);
+      started = world.getComponent(worldEid, TownConstruction)!.sites.length > 0;
+    }
+    expect(started).toBe(true);
+    const site = world.getComponent(worldEid, TownConstruction)!.sites[0]!;
+    expect(site.id).toBe("home-19");
+
+    holder.recorder.finish(world, world.tick);
+    const day1Lines = readJsonl(join(root, "day-0001", "trace.jsonl"));
+    const day1Events = day1Lines.filter((line) => line.type === "event");
+    const mapDeltaEvents = day1Events.filter((line) => line.name === "mapDelta");
+    expect(mapDeltaEvents.length).toBeGreaterThanOrEqual(1);
+    expect(mapDeltaEvents[0]).toMatchObject({
+      type: "event",
+      name: "mapDelta",
+      kind: "construction",
+      category: "construction",
+      text: "地图更新",
+      day: 1,
+    });
+    expect(typeof mapDeltaEvents[0]!.tick).toBe("number");
+    expect(mapDeltaEvents[0]!.data.buildings[0]).toMatchObject({
+      id: "home-19",
+      type: "construction",
+      name: "New Home 19",
+    });
+    expect(mapDeltaEvents[0]!.data.places[0]).toMatchObject({
+      id: "home-19",
+      tileX: site.door.x,
+      tileY: site.door.y,
+      door: site.door,
+    });
+    expect(day1Lines[0]!.map.buildings.some((b: any) => b.id === "home-19")).toBe(false);
+    const indexAfterDay1 = JSON.parse(readFileSync(join(root, "index.json"), "utf8")) as {
+      days: Array<Record<string, any>>;
+    };
+    expect(indexAfterDay1.days.find((d) => d.day === 1)!.events).toBe(day1Events.length);
+
+    const makeRecorder = () =>
+      new TownHistoryRecorder({
+        root,
+        worldId: "history-test",
+        tickRate: 20,
+        ticksPerDay: TOWN_TICKS_PER_DAY,
+        sampleEveryTicks: 120,
+        map: generateTownMap(4242),
+        seed: 4242,
+        config: { residentCount: 6, wildlifeCount: 6, domesticCount: 3 },
+        retentionDays: 0,
+        now: () => 1_700_000_000_000,
+        onError: (context, error) => {
+          throw new Error(`history error ${context}: ${String(error)}`);
+        },
+      });
+
+    // Fresh recorder mid-restore with an active persisted site: day-2 meta has the site.
+    const activeRecorder = makeRecorder();
+    holder.recorder = activeRecorder;
+    const day2Tick = TOWN_TICKS_PER_DAY + 10;
+    world.setTick(day2Tick);
+    world.setComponent(worldEid, TownClock, clockForTick(day2Tick));
+    activeRecorder.afterStep(world, day2Tick);
+    activeRecorder.finish(world, day2Tick);
+    const day2Meta = readJsonl(join(root, "day-0002", "trace.jsonl"))[0]!;
+    expect(day2Meta.map.buildings.find((b: any) => b.id === "home-19")).toMatchObject({
+      id: "home-19",
+      type: "construction",
+      name: "New Home 19",
+      x: site.x,
+      y: site.y,
+      w: site.w,
+      h: site.h,
+      door: site.door,
+    });
+    expect(day2Meta.map.places.find((p: any) => p.id === "home-19")).toMatchObject({
+      id: "home-19",
+      type: "construction",
+    });
+    expect(day2Meta.map.tiles[site.door.y * 128 + site.door.x]).toBe(TILE_DOOR);
+
+    // Complete the house offline/no-delta, then a new recorder's next-day meta reflects it.
+    const construction = world.getComponent(worldEid, TownConstruction)!;
+    world.setComponent(worldEid, TownConstruction, {
+      ...construction,
+      sites: [
+        {
+          ...site,
+          laborRequired: 1,
+          laborDone: 0,
+          builderIds: [site.builderIds[0]!],
+        },
+      ],
+    });
+    const builder = rows.find((row) => row.info.id === site.builderIds[0])!;
+    world.setTransform(builder.eid, {
+      x: site.door.x + 0.5,
+      y: site.door.y + 0.5,
+      space: TOWN_SPACE,
+    });
+    world.setComponent(builder.eid, ResidentState, {
+      activity: "building",
+      goal: "build",
+      placeId: site.id,
+      brain: "bt",
+      indoor: false,
+    });
+    const completeTick = tickForMinute(2, 430);
+    world.setTick(completeTick);
+    world.setComponent(worldEid, TownClock, clockForTick(completeTick));
+    advanceConstruction(world, sim);
+    expect(world.getComponent(worldEid, TownConstruction)!.completed).toHaveLength(1);
+
+    const completedRecorder = makeRecorder();
+    holder.recorder = completedRecorder;
+    const day3Tick = 2 * TOWN_TICKS_PER_DAY + 10;
+    world.setTick(day3Tick);
+    world.setComponent(worldEid, TownClock, clockForTick(day3Tick));
+    completedRecorder.afterStep(world, day3Tick);
+    completedRecorder.finish(world, day3Tick);
+    const day3Meta = readJsonl(join(root, "day-0003", "trace.jsonl"))[0]!;
+    expect(day3Meta.map.buildings.find((b: any) => b.id === "home-19")).toMatchObject({
+      id: "home-19",
+      type: "home",
+      name: "New Home 19",
+    });
+    expect(day3Meta.map.places.find((p: any) => p.id === "home-19")).toMatchObject({
+      id: "home-19",
+      type: "home",
+    });
+    expect(day3Meta.map.tiles[site.door.y * 128 + site.door.x]).toBe(TILE_DOOR);
+    for (let yy = site.y; yy < site.y + site.h; yy += 1) {
+      for (let xx = site.x; xx < site.x + site.w; xx += 1) {
+        const expected =
+          xx === site.door.x && yy === site.door.y ? TILE_DOOR : 7;
+        expect(day3Meta.map.tiles[yy * 128 + xx]).toBe(expected);
+      }
+    }
   });
 
   it("default sample cadence keeps roughly 240 samples/day and never exceeds 120-tick spacing", () => {

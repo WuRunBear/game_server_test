@@ -315,11 +315,58 @@ export interface InteriorStateComponent {
   lastRepairDay?: number;
 }
 
-/** Persisted/replicated world singleton with dynamic interior state for all 33 buildings. */
+/** Persisted/replicated world singleton with dynamic interior state for all buildings. */
 export interface TownInteriorsComponent {
   /** Last simulated day whose daily interiors pass completed. */
   lastDailyDay: number;
   buildings: Record<string, InteriorStateComponent>;
+}
+
+/** One active construction site (currently only `house` / final home-* id). */
+export interface ConstructionSite {
+  /** Stable final building/place/interior id assigned at start (e.g. home-19). */
+  id: string;
+  kind: "house";
+  name: string;
+  zh: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  door: { x: number; y: number };
+  startedDay: number;
+  laborRequired: number;
+  laborDone: number;
+  builderIds: string[];
+  laborCoins: number;
+  materialCoins: number;
+  timberCost: number;
+}
+
+/** One completed dynamically constructed structure (persists final map/home identity). */
+export interface CompletedStructure {
+  id: string;
+  kind: "house";
+  type: "home";
+  name: string;
+  zh: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  door: { x: number; y: number };
+  completedDay: number;
+}
+
+/** Persisted/replicated world singleton for NPC-driven construction. */
+export interface TownConstructionComponent {
+  nextHomeNumber: number;
+  lastDemandDay: number;
+  lastStartDay: number;
+  totalStarted: number;
+  totalCompleted: number;
+  sites: ConstructionSite[];
+  completed: CompletedStructure[];
 }
 
 export interface AnimalInfoComponent {
@@ -1027,6 +1074,11 @@ export const TownInteriors = defineComponent<TownInteriorsComponent>("TownInteri
   persist: true,
 });
 
+export const TownConstruction = defineComponent<TownConstructionComponent>("TownConstruction", {
+  replicated: true,
+  persist: true,
+});
+
 export const AnimalInfo = defineComponent<AnimalInfoComponent>("AnimalInfo", {
   replicated: true,
   persist: true,
@@ -1194,6 +1246,7 @@ export const ALL_TOWN_COMPONENTS = [
   VisitorInteractionRuntime,
   TownWork,
   TownInteriors,
+  TownConstruction,
   AnimalInfo,
   AnimalState,
   AnimalPreferences,

@@ -68,8 +68,25 @@ export const BUILDING_PLACE_IDS: ReadonlySet<string> = new Set(
   BUILDING_SPECS.map((b) => b.id),
 );
 
-export function isIndoorPlaceId(placeId: string): boolean {
-  return BUILDING_PLACE_IDS.has(placeId);
+export interface IndoorPlaceOptions {
+  /** Active construction site ids excluded from indoor classification. */
+  constructionSiteIds?: readonly string[];
+}
+
+export function isIndoorPlaceId(
+  placeId: string,
+  options?: IndoorPlaceOptions | ReadonlySet<string> | readonly string[],
+): boolean {
+  if (options !== undefined) {
+    if (options instanceof Set) {
+      if (options.has(placeId)) return false;
+    } else if ("constructionSiteIds" in options) {
+      if (options.constructionSiteIds?.includes(placeId)) return false;
+    } else if ((options as readonly string[]).includes(placeId)) {
+      return false;
+    }
+  }
+  return BUILDING_PLACE_IDS.has(placeId) || /^home-\d+$/.test(placeId);
 }
 
 function speciesCode(species: AnimalSpecies): number {
@@ -298,6 +315,8 @@ export interface ResidentPlaceContext {
   memoryPlaceBias?: ReadonlyMap<string, number>;
   /** Actual building id of the resident's home (maps the "home" favorite alias). */
   homePlaceId?: string;
+  /** Active construction sites are not yet indoor homes. */
+  constructionSiteIds?: readonly string[];
 }
 
 /**
@@ -310,7 +329,7 @@ export function residentPlaceWeight(
   ctx: ResidentPlaceContext,
 ): number {
   let weight = 1;
-  const indoor = isIndoorPlaceId(placeId);
+  const indoor = isIndoorPlaceId(placeId, ctx.constructionSiteIds);
   const isHome =
     placeId === "home" || (ctx.homePlaceId !== undefined && placeId === ctx.homePlaceId);
   const favoriteRef =

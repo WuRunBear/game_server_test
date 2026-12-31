@@ -611,12 +611,12 @@ export function homeHouseholdNumber(homeId: string): number {
   const match = /^home-(\d+)$/.exec(homeId);
   if (!match) return 1;
   const value = Number(match[1]);
-  return Number.isSafeInteger(value) && value >= 1 && value <= HOME_COUNT ? value : 1;
+  return Number.isSafeInteger(value) && value >= 1 ? value : 1;
 }
 
 export function homeIdForHousehold(household: number): string {
-  const clamped = Math.max(1, Math.min(HOME_COUNT, Math.floor(household)));
-  return `home-${String(clamped).padStart(2, "0")}`;
+  const value = Number.isFinite(household) ? Math.max(1, Math.floor(household)) : 1;
+  return `home-${String(value).padStart(2, "0")}`;
 }
 
 /** Number of founders assigned each role by the roster template for `count` residents. */
@@ -674,6 +674,7 @@ export type ActivityCode =
   | "eating"
   | "drinking"
   | "working"
+  | "building"
   | "commuting"
   | "shopping"
   | "socializing"
@@ -689,6 +690,7 @@ export const ACTIVITY_CODES: readonly ActivityCode[] = [
   "eating",
   "drinking",
   "working",
+  "building",
   "commuting",
   "shopping",
   "socializing",
@@ -709,6 +711,7 @@ export type GoalCode =
   | "drink"
   | "wash"
   | "work"
+  | "build"
   | "school"
   | "socialize"
   | "leisure"
@@ -727,6 +730,7 @@ export const GOAL_CODES: readonly GoalCode[] = [
   "drink",
   "wash",
   "work",
+  "build",
   "school",
   "socialize",
   "leisure",
@@ -3486,6 +3490,130 @@ const PUBLIC_INTERIOR_SPECS: readonly PublicInteriorSpec[] = [
   },
 ];
 
+/** Stable public construction prefix/helpers for dynamically built homes. */
+export function dynamicHomeNameForNumber(homeNumber: number): string {
+  return `New Home ${homeNumber}`;
+}
+
+export function dynamicHomeZhNameForNumber(homeNumber: number): string {
+  return `新居 ${homeNumber}`;
+}
+
+/** Build a dynamic tier-1 home interior definition (same schema as baseline homes). */
+export function dynamicHomeInteriorDef(
+  homeNumber: number,
+  name?: string,
+  zh?: string,
+): InteriorDef {
+  const id = homeIdForHousehold(homeNumber);
+  return {
+    id,
+    buildingId: id,
+    type: "home",
+    name: name ?? dynamicHomeNameForNumber(homeNumber),
+    zh: zh ?? dynamicHomeZhNameForNumber(homeNumber),
+    access: "private",
+    openMin: null,
+    closeMin: null,
+    weekdaysOnly: false,
+    capacity: homeTierDef(1).capacity,
+    layoutId: homeTierDef(1).layoutId,
+    tierLayoutIds: HOME_TIER_DEFS.map((tier) => tier.layoutId),
+    services: [],
+  };
+}
+
+/** Baseline home name, or deterministic dynamic name for home-19+. */
+export function homeNameForNumber(homeNumber: number): string {
+  if (homeNumber >= 1 && homeNumber <= HOME_COUNT) {
+    return HOME_NAMES[homeNumber - 1] ?? homeIdForHousehold(homeNumber);
+  }
+  return dynamicHomeNameForNumber(homeNumber);
+}
+
+/** Baseline home zh name, or deterministic dynamic name for home-19+. */
+export function homeZhNameForNumber(homeNumber: number): string {
+  if (homeNumber >= 1 && homeNumber <= HOME_COUNT) {
+    return HOME_ZH_NAMES[homeNumber - 1] ?? homeIdForHousehold(homeNumber);
+  }
+  return dynamicHomeZhNameForNumber(homeNumber);
+}
+
+// ---------------------------------------------------------------------------
+// NPC construction definitions (code-first; extensible construct kinds)
+// ---------------------------------------------------------------------------
+
+export type ConstructionKind = "house";
+
+export interface ConstructionWorkWindow {
+  startMinute: number;
+  endMinute: number;
+}
+
+export interface ConstructionDemandDef {
+  /** Trigger when total spare beds across all homes <= this threshold. */
+  headroomThreshold: number;
+  /** Trigger immediately when any home occupancy exceeds capacity. */
+  overcrowdedTriggers: boolean;
+  /** Trigger when residents exceed homes * densityResidentsPerHome. */
+  densityResidentsPerHome: number;
+  /** Maximum concurrent active sites by policy. */
+  maxConcurrentSites: number;
+}
+
+export interface ConstructionDef {
+  id: ConstructionKind;
+  kind: ConstructionKind;
+  label: string;
+  zh: string;
+  footprint: { w: number; h: number };
+  mapType: string;
+  interiorType: string;
+  tier: number;
+  capacity: number;
+  timberCost: number;
+  laborCoins: number;
+  /** Work units required; one builder contributes 1 per tick at the site. */
+  laborRequired: number;
+  maxBuilders: number;
+  namePrefix: string;
+  zhNamePrefix: string;
+  demand: ConstructionDemandDef;
+  /** Daily demand evaluation/window (minutes of day). */
+  demandCheckMinute: number;
+  workStartMinute: number;
+  workEndMinute: number;
+}
+
+export const CONSTRUCTION_DEFS: Readonly<Record<ConstructionKind, ConstructionDef>> = Object.freeze({
+  house: {
+    id: "house",
+    kind: "house",
+    label: "House",
+    zh: "住宅",
+    footprint: { w: 5, h: 4 },
+    mapType: "home",
+    interiorType: "home",
+    tier: 1,
+    capacity: 4,
+    timberCost: 3,
+    laborCoins: 20,
+    laborRequired: townTicks(60),
+    maxBuilders: 2,
+    namePrefix: "New Home",
+    zhNamePrefix: "新居",
+    demand: {
+      headroomThreshold: 6,
+      overcrowdedTriggers: true,
+      densityResidentsPerHome: 3,
+      maxConcurrentSites: 1,
+    },
+    demandCheckMinute: 420,
+    workStartMinute: 420,
+    workEndMinute: 1140,
+  },
+});
+
 /** All 33 building interiors (18 private homes + 15 public/staff buildings), sorted by id. */
 export const INTERIOR_DEF_LIST: readonly InteriorDef[] = Object.freeze([
   ...Array.from({ length: HOME_COUNT }, (_, index): InteriorDef => {
@@ -3817,6 +3945,9 @@ export interface ContentPlace {
   type: string;
   name: string;
   door: { x: number; y: number };
+  /** Additive tile alias matching the join `map.places` payload shape. */
+  tileX?: number;
+  tileY?: number;
 }
 
 export interface ContentResident {
@@ -3836,6 +3967,35 @@ export interface ContentResident {
   emotionalSensitivity: number;
 }
 
+/** Shared interior upsert/content entry schema (also used by `mapDelta`). */
+export function buildInteriorContentEntry(
+  def: InteriorDef,
+  door?: { x: number; y: number },
+): Record<string, unknown> {
+  return {
+    id: def.id,
+    buildingId: def.buildingId,
+    type: def.type,
+    name: def.name,
+    zh: def.zh,
+    access: def.access,
+    openMin: def.openMin,
+    closeMin: def.closeMin,
+    weekdaysOnly: def.weekdaysOnly,
+    capacity: def.capacity,
+    layout: def.layoutId,
+    ...(def.tierLayoutIds !== undefined ? { tierLayouts: [...def.tierLayoutIds] } : {}),
+    services: def.services.map((s) => ({ kind: s.kind, capacity: s.capacity })),
+    ...(def.staffRoles !== undefined ? { staffRoles: [...def.staffRoles] } : {}),
+    ...(door !== undefined ? { door: { x: door.x, y: door.y } } : {}),
+  };
+}
+
+export interface TownContentPayloadOptions {
+  /** Additional dynamic interior definitions (e.g. constructed homes). */
+  extraInteriors?: readonly InteriorDef[];
+}
+
 /**
  * Build the `content` event payload: roles, residents, activities, species,
  * places and the command catalog (fresh plain JSON-serializable object).
@@ -3844,6 +4004,7 @@ export function buildTownContentPayload(
   places: readonly ContentPlace[],
   residents: readonly ContentResident[],
   counts: { wildlife: number; domestic: number },
+  options?: TownContentPayloadOptions,
 ): Record<string, unknown> {
   const roles = RESIDENT_ROLES.map((role) => {
     const def = ROLE_DEFS[role];
@@ -3909,26 +4070,16 @@ export function buildTownContentPayload(
     };
   });
   const doorById = new Map(places.map((p) => [p.id, { x: p.door.x, y: p.door.y }]));
-  const interiors = INTERIOR_DEF_LIST.map((def) => {
-    const door = doorById.get(def.id);
-    return {
-      id: def.id,
-      buildingId: def.buildingId,
-      type: def.type,
-      name: def.name,
-      zh: def.zh,
-      access: def.access,
-      openMin: def.openMin,
-      closeMin: def.closeMin,
-      weekdaysOnly: def.weekdaysOnly,
-      capacity: def.capacity,
-      layout: def.layoutId,
-      ...(def.tierLayoutIds !== undefined ? { tierLayouts: [...def.tierLayoutIds] } : {}),
-      services: def.services.map((s) => ({ kind: s.kind, capacity: s.capacity })),
-      ...(def.staffRoles !== undefined ? { staffRoles: [...def.staffRoles] } : {}),
-      ...(door !== undefined ? { door: { x: door.x, y: door.y } } : {}),
-    };
-  });
+  const allInteriorDefs: InteriorDef[] = [...INTERIOR_DEF_LIST];
+  const seenInteriorIds = new Set(allInteriorDefs.map((def) => def.id));
+  for (const def of options?.extraInteriors ?? []) {
+    if (seenInteriorIds.has(def.id)) continue;
+    seenInteriorIds.add(def.id);
+    allInteriorDefs.push(def);
+  }
+  const interiors = allInteriorDefs.map((def) =>
+    buildInteriorContentEntry(def, doorById.get(def.id)),
+  );
   const interiorLayouts: Record<string, unknown> = {};
   for (const lay of Object.values(INTERIOR_LAYOUTS)) {
     interiorLayouts[lay.id] = {
@@ -4079,6 +4230,27 @@ export function buildTownContentPayload(
     interiors,
     interiorLayouts,
     housing,
+    constructionDefs: Object.values(CONSTRUCTION_DEFS).map((def) => ({
+      id: def.id,
+      kind: def.kind,
+      label: def.label,
+      zh: def.zh,
+      footprint: { ...def.footprint },
+      mapType: def.mapType,
+      interiorType: def.interiorType,
+      tier: def.tier,
+      capacity: def.capacity,
+      timberCost: def.timberCost,
+      laborCoins: def.laborCoins,
+      laborRequired: def.laborRequired,
+      maxBuilders: def.maxBuilders,
+      namePrefix: def.namePrefix,
+      zhNamePrefix: def.zhNamePrefix,
+      demand: { ...def.demand },
+      demandCheckMinute: def.demandCheckMinute,
+      workStartMinute: def.workStartMinute,
+      workEndMinute: def.workEndMinute,
+    })),
     interaction: {
       initialWallet: VISITOR_INITIAL_WALLET,
       inventoryMaxUnits: VISITOR_INVENTORY_MAX_UNITS,
