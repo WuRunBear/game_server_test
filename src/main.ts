@@ -13,7 +13,8 @@
  *   SNAPSHOT_COMPRESSION     snapshot storage compression: "gzip" (default) or "none"
  *   TICK_RATE                simulation ticks per second (default 20)
  *   VIEW_RADIUS              area-of-interest radius (default: 32 demo, 24 survival,
- *                            128 town; town's 128 covers the whole 80x80 map)
+ *                            192 survival island-town scenario, 128 town; town's
+ *                            128 covers the whole 80x80 map)
  *   SAVE_INTERVAL_TICKS      auto-save cadence in ticks (default 1200; 0 disables)
  *   OFFLINE_CATCHUP          offline progress on restore: "1"/"true" (default) or
  *                            "0"/"false" to disable; other values are rejected
@@ -54,6 +55,14 @@
  *                            /status, /admin/save, /admin/save-all, /admin/kick,
  *                            /worlds/<id>/status, /worlds/<id>/admin/save and
  *                            /worlds/<id>/admin/kick.
+ *   SURVIVAL_SCENARIO        optional survival scenario: "island-town" runs the
+ *                            island-town NPC town scenario (game id
+ *                            "survival-island-town", default 300 villagers);
+ *                            unset/empty keeps the default survival-island game
+ *   SURVIVAL_TOWN_SEED       island-town scenario map/NPC seed (non-negative
+ *                            safe integer; default 0x70a175)
+ *   SURVIVAL_TOWN_MAP_SIZE   island-town square island size, 64..192 (default 128)
+ *   SURVIVAL_TOWN_NPC_COUNT  island-town villagers, 1..400 (default 300)
  *   TRACE_RECORD_PATH        optional JSONL evolution trace output path for a
  *                            running survival world (unset/empty disables). In
  *                            single-world mode this is the exact file path; in
@@ -319,7 +328,9 @@ async function pickGame(name: string): Promise<GameDefinition> {
 }
 
 async function gameDefaultViewRadius(gameName: string): Promise<number> {
-  if (gameName === "survival") return 24;
+  if (gameName === "survival") {
+    return (await loadSurvivalModule()).SURVIVAL_DEFAULT_VIEW_RADIUS;
+  }
   if (gameName === "town") return (await loadTownModule()).TOWN_DEFAULT_VIEW_RADIUS;
   return 32;
 }

@@ -1600,7 +1600,8 @@
     player: "玩家", rabbit: "野兔", boar: "野猪", wolf: "狼", trader: "商人",
     tree: "树", stone: "岩石", driftwood: "浮木", berry_bush: "浆果丛", iron_rock: "铁矿石", herb: "草药",
     crop: "作物", campfire: "篝火", chest: "箱子", wall: "木墙", bed: "简易床",
-    portal: "传送门", corpse: "遗体", world: "世界"
+    portal: "传送门", corpse: "遗体", villager: "村民", "construction-site": "施工中",
+    shelter: "庇护所", storehouse: "仓库", workshop: "工坊", world: "世界"
   };
   var RESOURCE_LABELS = {
     tree: "树", stone: "岩石", driftwood: "浮木", berry_bush: "浆果丛", iron_rock: "铁矿石", herb: "草药"
@@ -1620,6 +1621,7 @@
     { id: "players", label: "玩家", kinds: ["player"] },
     { id: "animals", label: "动物", kinds: ["rabbit", "boar", "wolf"] },
     { id: "resources", label: "资源", kinds: ["tree", "stone", "driftwood", "berry_bush", "iron_rock", "herb", "crop"] },
+    { id: "settlement", label: "聚落", kinds: ["villager", "construction-site", "shelter", "storehouse", "workshop"] },
     { id: "structures", label: "建筑", kinds: ["campfire", "chest", "wall", "bed"] },
     { id: "other", label: "其他", kinds: ["portal", "trader", "corpse"] }
   ];
@@ -1653,11 +1655,19 @@
     chest: { shape: "chest", fill: "#d97706", stroke: "#451a03", size: 1.05, priority: 41 },
     wall: { shape: "square", fill: "#94a3b8", stroke: "#1e293b", size: 0.95, priority: 42 },
     bed: { shape: "bed", fill: "#c084fc", stroke: "#3b0764", size: 1.05, priority: 43 },
+    "construction-site": { shape: "scaffold", fill: "#f59e0b", stroke: "#78350f", size: 1.05, priority: 46 },
+    shelter: { shape: "house", fill: "#c2703d", stroke: "#431407", size: 1.1, priority: 44 },
+    storehouse: { shape: "granary", fill: "#d9a441", stroke: "#451a03", size: 1.12, priority: 45 },
+    workshop: { shape: "workshop", fill: "#60a5fa", stroke: "#172554", size: 1.1, priority: 47 },
+    villager: { shape: "person", fill: "#34d399", stroke: "#064e3b", size: 0.85, priority: 60 },
     portal: { shape: "ring", fill: "#a855f7", stroke: "#2e1065", size: 1.3, priority: 75 },
     corpse: { shape: "cross", fill: "#9ca3af", stroke: "#1f2937", size: 0.85, priority: 45 },
     _default: { shape: "circle", fill: "#e2e8f0", stroke: "#334155", size: 0.85, priority: 30 }
   };
-  var LABEL_KINDS = { player: true, trader: true, portal: true, chest: true };
+  var LABEL_KINDS = {
+    player: true, trader: true, portal: true, chest: true,
+    villager: true, "construction-site": true, shelter: true, storehouse: true, workshop: true
+  };
 
   var CHART1_SERIES = [
     { id: "rabbit", label: "野兔", color: "#f1f5f9" },
@@ -1691,6 +1701,11 @@
     { kind: "chest", label: "箱子" },
     { kind: "wall", label: "木墙" },
     { kind: "bed", label: "简易床" },
+    { kind: "villager", label: "村民" },
+    { kind: "construction-site", label: "施工中" },
+    { kind: "shelter", label: "庇护所" },
+    { kind: "storehouse", label: "仓库" },
+    { kind: "workshop", label: "工坊" },
     { kind: "portal", label: "传送门" },
     { kind: "corpse", label: "遗体" }
   ];
@@ -6290,6 +6305,135 @@
         roundedRectPath(ctx, -r * 0.92, -r * 0.54, r * 0.72, r * 1.08, Math.min(1.4, r * 0.22));
         ctx.fill();
         break;
+      case "person":
+        if (r < 2.8) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = fill;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.82, r * 0.95);
+          ctx.quadraticCurveTo(-r * 0.6, r * 0.05, 0, r * 0.02);
+          ctx.quadraticCurveTo(r * 0.6, r * 0.05, r * 0.82, r * 0.95);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fde3c4";
+          ctx.beginPath();
+          ctx.arc(0, -r * 0.5, r * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        break;
+      case "scaffold": {
+        var sc = r * 0.92;
+        ctx.fillStyle = "rgba(251,191,36,0.25)";
+        ctx.fillRect(-sc, -sc, sc * 2, sc * 2);
+        ctx.strokeStyle = stroke;
+        ctx.strokeRect(-sc, -sc, sc * 2, sc * 2);
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = Math.max(1, lw * 1.1);
+        ctx.beginPath();
+        ctx.moveTo(-sc, -sc);
+        ctx.lineTo(sc, sc);
+        ctx.moveTo(sc, -sc);
+        ctx.lineTo(-sc, sc);
+        ctx.moveTo(-sc, 0);
+        ctx.lineTo(sc, 0);
+        ctx.stroke();
+        if (r >= 4.5) {
+          ctx.beginPath();
+          ctx.moveTo(-sc * 0.7, -sc * 0.2);
+          ctx.lineTo(0, -sc * 1.25);
+          ctx.lineTo(sc * 0.7, -sc * 0.2);
+          ctx.stroke();
+        }
+        break;
+      }
+      case "house": {
+        var hs = r * 0.86;
+        ctx.fillStyle = "#e2c08d";
+        ctx.strokeStyle = stroke;
+        roundedRectPath(ctx, -hs * 0.78, -hs * 0.1, hs * 1.56, hs * 1.02, Math.min(1.5, hs * 0.18));
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-hs * 1.04, -hs * 0.06);
+        ctx.lineTo(0, -hs * 1.04);
+        ctx.lineTo(hs * 1.04, -hs * 0.06);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.stroke();
+        if (r >= 3.6) {
+          ctx.fillStyle = "#5b3517";
+          ctx.fillRect(-hs * 0.14, hs * 0.34, hs * 0.28, hs * 0.58);
+        }
+        break;
+      }
+      case "granary": {
+        var gs = r * 0.92;
+        ctx.fillStyle = "#e8c37a";
+        ctx.strokeStyle = stroke;
+        roundedRectPath(ctx, -gs * 0.82, -gs * 0.05, gs * 1.64, gs * 0.98, Math.min(1.5, gs * 0.16));
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-gs * 1.02, -gs * 0.02);
+        ctx.lineTo(-gs * 0.58, -gs * 0.86);
+        ctx.lineTo(gs * 0.58, -gs * 0.86);
+        ctx.lineTo(gs * 1.02, -gs * 0.02);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.stroke();
+        if (r >= 3.4) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(0.9, lw * 0.75);
+          ctx.beginPath();
+          ctx.moveTo(-gs * 0.18, gs * 0.08);
+          ctx.lineTo(-gs * 0.18, gs * 0.9);
+          ctx.moveTo(gs * 0.18, gs * 0.08);
+          ctx.lineTo(gs * 0.18, gs * 0.9);
+          ctx.moveTo(0, gs * 0.08);
+          ctx.lineTo(0, gs * 0.9);
+          ctx.stroke();
+        }
+        break;
+      }
+      case "workshop": {
+        var ws = r * 0.9;
+        ctx.fillStyle = "#475569";
+        ctx.strokeStyle = stroke;
+        ctx.fillRect(ws * 0.38, -ws * 1.12, ws * 0.32, ws * 0.8);
+        ctx.strokeRect(ws * 0.38, -ws * 1.12, ws * 0.32, ws * 0.8);
+        ctx.fillStyle = fill;
+        roundedRectPath(ctx, -ws * 0.88, -ws * 0.22, ws * 1.76, ws * 1.12, Math.min(1.5, ws * 0.16));
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-ws * 0.98, -ws * 0.2);
+        ctx.lineTo(-ws * 0.52, -ws * 0.8);
+        ctx.lineTo(ws * 0.52, -ws * 0.8);
+        ctx.lineTo(ws * 0.98, -ws * 0.2);
+        ctx.closePath();
+        ctx.fillStyle = "#334155";
+        ctx.fill();
+        ctx.stroke();
+        if (r >= 3.6) {
+          ctx.fillStyle = "#e0f2fe";
+          ctx.beginPath();
+          ctx.arc(0, ws * 0.34, ws * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#1e3a8a";
+          ctx.beginPath();
+          ctx.arc(0, ws * 0.34, ws * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
       case "ring":
         if (r >= 4) {
           ctx.strokeStyle = "rgba(216,180,254,0.35)";
@@ -7778,7 +7922,8 @@
 
     // Entities
     var rBase = clamp(tilePx * 0.38, 2.2, 12);
-    var groupCounts = { players: 0, animals: 0, resources: 0, structures: 0, other: 0 };
+    var groupCounts = {};
+    GROUPS.forEach(function (g) { groupCounts[g.id] = 0; });
     var spaceEntityCount = 0;
     var items = [];
     for (var ei = 0; ei < sample.entities.length; ei += 1) {
@@ -7815,6 +7960,8 @@
       for (var li = 0; li < items.length; li += 1) {
         var lit = items[li];
         if (!LABEL_KINDS[lit.e.kind]) continue;
+        // Villagers only show a label while hovered so hundreds do not flood the map.
+        if (lit.e.kind === "villager" && (hoveredId === null || lit.e.id !== hoveredId)) continue;
         var label = kindLabel(lit.e.kind) + " #" + lit.e.id;
         var ly = lit.sy - lit.r - 4;
         ctx.lineWidth = 3;
@@ -9587,6 +9734,9 @@
       { kind: "wolf", label: "狼", color: "#ef4444" },
       { kind: "player", label: "玩家", color: "#22d3ee" }
     ];
+    if (countKindOverall(sample, "villager") > 0) {
+      popRows.push({ kind: "villager", label: "村民", color: "#34d399" });
+    }
     popRows.forEach(function (pr) {
       var tr = document.createElement("tr");
       var nameCell = document.createElement("td");
@@ -9651,7 +9801,10 @@
     Object.keys(entityKindCounts).forEach(function (k) {
       if (!Object.prototype.hasOwnProperty.call(otherMap, k)) otherMap[k] = entityKindCounts[k];
     });
-    var otherOrder = ["campfire", "chest", "wall", "bed", "portal", "trader", "crop", "corpse"];
+    var otherOrder = [
+      "villager", "construction-site", "shelter", "storehouse", "workshop",
+      "campfire", "chest", "wall", "bed", "portal", "trader", "crop", "corpse"
+    ];
     var otherKeys = Object.keys(otherMap).filter(function (k) { return (otherMap[k] || 0) > 0; });
     otherKeys.sort(function (a, b) {
       var ia = otherOrder.indexOf(a), ib = otherOrder.indexOf(b);

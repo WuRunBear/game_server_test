@@ -126,7 +126,15 @@ operators ── SSH tunnel / localhost ──▶ 127.0.0.1:3101 (world-town ops
 - `world-survival` uses the same settings with `GAME=survival`,
   `WORLD_ID=survival-island`, `VIEW_RADIUS=24`, and a separate
   `survival-data` volume. It is behind the `survival` profile so a town-only
-  host does not pay for it.
+  host does not pay for it. To enable the island-town scenario on this
+  survival container in production Compose, add `SURVIVAL_SCENARIO=island-town`
+  to the env file (`.env` is passed via `env_file`) and also override the
+  pinned `VIEW_RADIUS: "24"` (for example with `SURVIVAL_SCENARIO` and
+  `VIEW_RADIUS` environment entries or by editing the compose override); use a
+  fresh `SURVIVAL_WORLD_ID`/volume or clear the old `survival-island` snapshot
+  (see §World tuning). For the basic `docker-compose.yml`, add those variables
+  under the service's `environment:` mapping (or pass them with `docker run
+  -e`), since that file does not use `env_file`.
 - Both worlds run with `restart: unless-stopped`, `init: true`,
   `read_only: true` root filesystem, `tmpfs` at `/tmp`, `cap_drop: [ALL]`,
   `no-new-privileges`, image/Compose healthchecks, `stop_grace_period: 30s`,
@@ -493,9 +501,14 @@ Optional variables are listed as comments in `docker-compose.yml`:
 `TRACE_RECORD_PATH`, `TRACE_SAMPLE_EVERY`, `SURVIVAL_WORLD_SCALE`,
 `SURVIVAL_MAP_SEED`, `SURVIVAL_ISLET_SEED`, `SURVIVAL_ACTIVE_RADIUS`,
 `SURVIVAL_LOD_SECTOR`, `SURVIVAL_LOD_RADIUS`, `SURVIVAL_LOD_LINGER_TICKS`,
-`WORLDS`, `AUTH_TOKEN`, `ADMIN_TOKEN`, `ACCOUNTS_FILE`. A gitignored `.env`
-file is auto-loaded by `src/main.ts` before store construction, so
-`SNAPSHOT_COMPRESSION` and the other variables can be set there too.
+`WORLDS`, `AUTH_TOKEN`, `ADMIN_TOKEN`, `ACCOUNTS_FILE`. The island-town
+scenario variables (`SURVIVAL_SCENARIO`, `SURVIVAL_TOWN_SEED`,
+`SURVIVAL_TOWN_MAP_SIZE`, `SURVIVAL_TOWN_NPC_COUNT`) are not pre-listed in
+`docker-compose.yml`; add them under `environment:` (or pass with
+`docker run -e`) as described in §World tuning. A gitignored `.env` file is
+auto-loaded by `src/main.ts` before store construction when present in the
+container, so `SNAPSHOT_COMPRESSION` and the other variables can be set there
+too (the production Compose file passes `.env` via `env_file`).
 
 Example with `docker run` environment flags:
 
@@ -692,6 +705,10 @@ The optional live evolution trace is survival-only and written under the
   receiving `<worldId>.jsonl` per survival world);
 - `TRACE_SAMPLE_EVERY` (default `120` ticks = 6s at 20 Hz).
 
+With `SURVIVAL_SCENARIO=island-town` on the survival container the live trace
+uses the same survival JSONL schema with `meta.gameId` `"survival-island-town"`
+and the 128×128 `希望岛` map; the observer renders the settlement kinds.
+
 The file is truncated on server start and a final sample is written on graceful
 shutdown. To view it with the host observer dashboard (`pnpm serve:observer`,
 which serves the repository root), either mount a host directory under the repo
@@ -851,6 +868,38 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   `SURVIVAL_LOD_SECTOR`, `SURVIVAL_LOD_RADIUS`, `SURVIVAL_LOD_LINGER_TICKS`
   tune the survival world and wildlife sector LOD (scale 8 ≈ 10.2k entities,
   512×512 + 256×256 maps).
+- `SURVIVAL_SCENARIO=island-town` enables the survival island-town scenario
+  (default unset keeps default survival; invalid values fail startup).
+  `SURVIVAL_TOWN_SEED` (non-negative safe integer, default `0x70a175`),
+  `SURVIVAL_TOWN_MAP_SIZE` (`64..192`, default `128`) and
+  `SURVIVAL_TOWN_NPC_COUNT` (`2..400`, default `300`) tune it; all are read at
+  module load and validated whenever set. The scenario main map uses
+  `SURVIVAL_TOWN_SEED`/`SURVIVAL_TOWN_MAP_SIZE` and ignores `SURVIVAL_MAP_SEED`,
+  while `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED` still control the islet
+  and portal scale/seed. The scenario uses game id `survival-island-town`
+  (default `survival-island`) and its own snapshot `gameState`
+  (`{scenario, seed, mapSize, npcCount, worldScale, isletSeed, isletWidth,
+  isletHeight}`); a snapshot saved under a different seed/map size/NPC
+  count/world scale/islet config fails restore (`Island town snapshot config
+  mismatch`), and existing default-survival snapshots do not match the scenario
+  game id. Restored worlds are deterministic relative to each other but
+  continuation may differ slightly from an uninterrupted run (transient
+  runtime state resets). Use a
+  fresh `WORLD_ID`/data directory when switching; in a plain `pnpm start` /
+  `docker run` without `WORLD_ID`, the world id defaults to the scenario game
+  id `survival-island-town`, while Compose files pin `WORLD_ID=survival-island`
+  (override it together with a fresh volume if you want a new world id).
+- Default survival `VIEW_RADIUS` is `24`, but the island-town scenario defaults
+  to `192`. With 300 villagers at radius 192, join state is large (~180 KB) and
+  an active client can see ~0.4–0.6 MB/s peak while the town is busy; for
+  remote/production clients lower `VIEW_RADIUS` (the replicated `Settlement`
+  HUD totals stay authoritative under AOI) or budget the bandwidth (local demo
+  is fine). `docker-compose.yml` / `docker-compose.prod.yml` pin
+  `VIEW_RADIUS=24` for `world-survival`, and the basic Compose file does not
+  pass arbitrary `.env` keys into the container; set `VIEW_RADIUS=192` (or
+  another value) and the scenario env explicitly (`environment:` entries or
+  `docker run -e`, or `.env` + override in production Compose). See
+  [`docs/island-town.md`](island-town.md).
 - `TICK_RATE`, `VIEW_RADIUS`, `SAVE_INTERVAL_TICKS`, `SNAPSHOT_BACKUPS`,
   `MAX_CONNECTIONS`, `MAX_BUFFERED_BYTES`, `HEARTBEAT_INTERVAL_MS` tune kernel
   runtime behavior.

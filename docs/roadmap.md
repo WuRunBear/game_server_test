@@ -263,11 +263,11 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       survival profile, loopback ops, optional `.env`), Caddy automatic TLS + nginx WS configs,
       CI Docker build/smoke job, GHCR release workflow, deployment docs.
 - [x] **5.2 Docs & screenshots** — README, AGENTS.md, docs/* (design, protocol, sdk, deployment,
-      accessibility, survival-validation, evolution-trace, town + 8 companion deep-dives,
+      accessibility, survival-validation, island-town, evolution-trace, town + 8 companion deep-dives,
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1014 tests across 101 files after 4.5–4.12, locomotion gait, reference-gap and construction edge work).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work).
 
 ## Phase 6 — Survival Island depth
 
@@ -278,6 +278,37 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       scarcity-driven bounded herd migration between island/islet (`migration` events),
       deterministic wildlife disease outbreaks (`disease` events, immunity, birth suppression),
       exact online/offline parity, additive trace/day metrics; 60-day labs measured.
+- [x] **6.3 Island-town scenario** — `SURVIVAL_SCENARIO=island-town` opt-in survival
+      scenario (default unchanged): generated 128×128 `希望岛` island (`SURVIVAL_TOWN_SEED`
+      `0x70a175`, `SURVIVAL_TOWN_MAP_SIZE` 64..192, `SURVIVAL_TOWN_NPC_COUNT` 2..400,
+      fail-fast invalid env), game id `survival-island-town`, view radius 192; 300
+      deterministic villagers (30 gatherers, 15 builders, 255 settlers) spawning/placing
+      sites only on non-tide-floodable grass/forest/rock (sand/beach excluded) with
+      tide-floodable/unsafe movement rejected and idle/homing/wander movement at stride 2
+      (10 Hz doubled step; task-bound gatherers/builders per tick) plus scenario-only
+      `Villager`/`Settlement`/`ConstructionSite` components (30 total; `ALL_COMPONENTS`
+      stays 27) and `WeakMap` runtime rebuilt after restore (restored worlds deterministic
+      relative to each other; continuation may differ slightly from an uninterrupted run);
+      gatherers harvest wood/stone
+      into settlement stock (3:1 split, depletion/respawn), builders construct 42 target
+      buildings (5 campfires/30 shelters/3 storehouses/4 workshops; max 2 sites, max 4
+      builders/site, workshop +1 bonus every 4th tick, atomic material deduction,
+      deterministic site placement), settlers converge to golden-angle town rings;
+      events `settlement-founded`/`construction-started`/`construction-completed`;
+      additive content `scenario`/`buildings` on join; scenario snapshot `gameState`
+      `{scenario, seed, mapSize, npcCount, worldScale, isletSeed, isletWidth, isletHeight}`
+      config mismatch fails fast (islet/portal scale env persisted; main map ignores
+      `SURVIVAL_MAP_SEED`) and offline catch-up freezes village/construction while
+      base survival evolves; `pnpm sim:island-town` lab (default 2 days completes at tick
+      1900, ~0.27 ms/tick, 407 resources, 851 entities; `--record` survival trace,
+      failures exit 1 and emit no `tracePath`; `--npc-count` 2..400); web-client
+      villager/construction/building rendering + authoritative-`Settlement` HUD chip
+      (campfires, active sites, `scenario.npcCount`, partial-role `视野内` marker) +
+      localized events; 300 villagers at `VIEW_RADIUS=192` ≈180 KB join state /
+      ~0.4–0.6 MB/s peak per active client; observer `聚落` group/rows/labels; 12 tests in
+      `tests/survival/island-town.test.ts`
+      (survival suite 23 files/260 tests; full suite 102 files/1026 tests);
+      docs `docs/island-town.md`.
 
 ## Execution order
 
@@ -286,6 +317,6 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
 4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
 5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
-6. Phase 6.1–6.2 (survival content) interleaved when independent
+6. Phase 6.1–6.3 (survival content) interleaved when independent
 7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
    default lab and soak run, release notes.

@@ -88,6 +88,16 @@ import {
   createInitialFactions,
   createInitialQuestLog,
 } from "./progression.js";
+import { ISLAND_TOWN_ENABLED } from "./scenario-config.js";
+import {
+  advanceIslandTownOffline,
+  buildIslandTownContentPayload,
+  ISLAND_TOWN_COMPONENTS,
+  islandTownSystem,
+  restoreIslandTownState,
+  saveIslandTownState,
+  spawnIslandTownWorld,
+} from "./island-town.js";
 
 export * from "./components.js";
 export * from "./content.js";
@@ -102,6 +112,8 @@ export * from "./offline.js";
 export * from "./progression.js";
 export * from "./trace.js";
 export * from "./lod.js";
+export * from "./scenario-config.js";
+export * from "./island-town.js";
 
 /** Portal proximity exclusion radius used by resource/wildlife planners. */
 const PORTAL_SPAWN_EXCLUSION_RADIUS = 1.5;
@@ -341,6 +353,42 @@ function sessionSpace(world: World, session: SessionInfo): string {
   return DEFAULT_SPACE;
 }
 
+function createBaseWorld(world: World): void {
+  createWorldEntity(world);
+  const portals = createPortals(world);
+  spawnSpaceEcology(world, SURVIVAL_MAP, DEFAULT_SPACE, portals);
+  createTrader(world);
+  spawnSpaceEcology(world, ISLET_MAP, ISLET_SPACE, portals);
+}
+
+function joinSurvivalSession(
+  ctx: GameContext,
+  session: SessionInfo,
+  content: unknown,
+): void {
+  const space = sessionSpace(ctx.world, session);
+  ctx.emitTo(session.sessionId, "map", buildMapPayload(resolveSpaceMap(space), space));
+  ctx.emitTo(session.sessionId, "content", content);
+  if (session.observer === true) return;
+  if (
+    session.controller === true &&
+    !(session.roles ?? []).some((role) => role === "player" || role === "admin")
+  ) {
+    return;
+  }
+  if (session.entityId !== null) return;
+  const eid = spawnPlayerEntity(ctx.world, session);
+  ctx.bindEntity(session.sessionId, eid);
+}
+
+function leaveSurvivalSession(ctx: GameContext, session: SessionInfo): void {
+  if (session.entityId === null) return;
+  const eid = session.entityId;
+  if (!ctx.world.hasEntity(eid)) return;
+  // Stop drifting while offline; the entity itself persists for reconnect.
+  setIntent(ctx.world, eid, 0, 0);
+}
+
 /** Build a fresh, stateless survival-island GameDefinition. */
 export function createSurvivalGame(): GameDefinition {
   return defineGame({
@@ -350,39 +398,15 @@ export function createSurvivalGame(): GameDefinition {
     commands: survivalCommands,
 
     onCreate(world: World): void {
-      createWorldEntity(world);
-      const portals = createPortals(world);
-      spawnSpaceEcology(world, SURVIVAL_MAP, DEFAULT_SPACE, portals);
-      createTrader(world);
-      spawnSpaceEcology(world, ISLET_MAP, ISLET_SPACE, portals);
+      createBaseWorld(world);
     },
 
     onJoin(ctx: GameContext, session: SessionInfo): void {
-      const space = sessionSpace(ctx.world, session);
-      ctx.emitTo(
-        session.sessionId,
-        "map",
-        buildMapPayload(resolveSpaceMap(space), space),
-      );
-      ctx.emitTo(session.sessionId, "content", buildContentPayload());
-      if (session.observer === true) return;
-      if (
-        session.controller === true &&
-        !(session.roles ?? []).some((role) => role === "player" || role === "admin")
-      ) {
-        return;
-      }
-      if (session.entityId !== null) return;
-      const eid = spawnPlayerEntity(ctx.world, session);
-      ctx.bindEntity(session.sessionId, eid);
+      joinSurvivalSession(ctx, session, buildContentPayload());
     },
 
     onLeave(ctx: GameContext, session: SessionInfo): void {
-      if (session.entityId === null) return;
-      const eid = session.entityId;
-      if (!ctx.world.hasEntity(eid)) return;
-      // Stop drifting while offline; the entity itself persists for reconnect.
-      setIntent(ctx.world, eid, 0, 0);
+      leaveSurvivalSession(ctx, session);
     },
 
     advanceOffline(world: World, context: OfflineAdvanceContext): void {
@@ -391,5 +415,53 @@ export function createSurvivalGame(): GameDefinition {
   });
 }
 
-/** Shared stateless game instance; safe across multiple hosts in tests. */
-export const survivalGame: GameDefinition = createSurvivalGame();
+/**
+ * Build the isolated island-town scenario GameDefinition: the default
+ * survival game plus the 300-NPC town scenario, scenario components, system
+ * and snapshot/save hooks (game id "survival-island-town").
+ */
+export function createIslandTownGame(): GameDefinition {
+  return defineGame({
+    id: "survival-island-town",
+    components: [...ALL_COMPONENTS, ...ISLAND_TOWN_COMPONENTS],
+    systems: [...survivalSystems, islandTownSystem],
+    commands: survivalCommands,
+
+    onCreate(world: World): void {
+      createBaseWorld(world);
+      spawnIslandTownWorld(world);
+    },
+
+    onJoin(ctx: GameContext, session: SessionInfo): void {
+      joinSurvivalSession(ctx, session, buildIslandTownContentPayload());
+    },
+
+    onLeave(ctx: GameContext, session: SessionInfo): void {
+      leaveSurvivalSession(ctx, session);
+    },
+
+    saveState(): unknown {
+      return saveIslandTownState();
+    },
+
+    restoreState(world: World, state: unknown): void {
+      restoreIslandTownState(world, state);
+    },
+
+    advanceOffline(world: World, context: OfflineAdvanceContext): void {
+      advanceIslandTownOffline(world, context);
+    },
+  });
+}
+
+/** Default AOI radius for the active survival module instance. */
+export const SURVIVAL_DEFAULT_VIEW_RADIUS = ISLAND_TOWN_ENABLED ? 192 : 24;
+
+/**
+ * Shared stateless game instance; safe across multiple hosts in tests. When
+ * `SURVIVAL_SCENARIO=island-town` is set at module load this is the scenario
+ * game ("survival-island-town"); otherwise the original survival-island game.
+ */
+export const survivalGame: GameDefinition = ISLAND_TOWN_ENABLED
+  ? createIslandTownGame()
+  : createSurvivalGame();

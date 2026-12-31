@@ -7,6 +7,7 @@
  */
 import { tideAtTick } from "./tide.js";
 import { PORTAL_SAFE_DISTANCE } from "./portals.js";
+import { ISLAND_TOWN_CONFIG, ISLAND_TOWN_ENABLED } from "./scenario-config.js";
 
 // ---------------------------------------------------------------------------
 // Environment configuration (read once at module load)
@@ -124,13 +125,17 @@ export const LOD_RADIUS = resolveLodRadius(ACTIVE_RADIUS);
 /** Hysteresis ticks for sector LOD from `SURVIVAL_LOD_LINGER_TICKS` (default 40). */
 export const LOD_LINGER_TICKS = resolveLodLingerTicks();
 
-export const MAP_WIDTH = Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
+export const MAP_WIDTH = ISLAND_TOWN_ENABLED
+  ? ISLAND_TOWN_CONFIG.mapSize
+  : Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
 export const MAP_HEIGHT = MAP_WIDTH;
-export const MAP_SEED = resolveSeed(
-  "SURVIVAL_MAP_SEED",
-  process.env.SURVIVAL_MAP_SEED,
-  DEFAULT_MAP_SEED,
-);
+export const MAP_SEED = ISLAND_TOWN_ENABLED
+  ? ISLAND_TOWN_CONFIG.seed
+  : resolveSeed(
+      "SURVIVAL_MAP_SEED",
+      process.env.SURVIVAL_MAP_SEED,
+      DEFAULT_MAP_SEED,
+    );
 
 export const ISLET_WIDTH = Math.max(16, Math.round(BASE_ISLET_SIZE * WORLD_SCALE));
 export const ISLET_HEIGHT = ISLET_WIDTH;
@@ -156,9 +161,11 @@ export type TileType = 0 | 1 | 2 | 3 | 4;
 export const DEFAULT_SPACE = "default";
 export const ISLET_SPACE = "islet";
 export const SPACE_IDS: readonly string[] = Object.freeze([DEFAULT_SPACE, ISLET_SPACE]);
+/** Chinese display name of the main island in the island-town scenario. */
+export const ISLAND_TOWN_SPACE_NAME = "希望岛";
 /** Chinese display labels for map payloads. */
 export const SPACE_NAMES: Readonly<Record<string, string>> = Object.freeze({
-  [DEFAULT_SPACE]: "主岛",
+  [DEFAULT_SPACE]: ISLAND_TOWN_ENABLED ? ISLAND_TOWN_SPACE_NAME : "主岛",
   [ISLET_SPACE]: "副岛",
 });
 export const SPACE_LABELS = SPACE_NAMES;
@@ -278,6 +285,9 @@ function valueNoise(seed: number, x: number, y: number, scale: number): number {
  * biomes. Geometry scales with the map dimensions.
  */
 export function generateMap(seed: number = MAP_SEED): IslandMap {
+  if (ISLAND_TOWN_ENABLED) {
+    return generateIslandTownMap(seed, ISLAND_TOWN_CONFIG.mapSize);
+  }
   const width = MAP_WIDTH;
   const height = MAP_HEIGHT;
   const factor = Math.min(width, height) / BASE_MAP_SIZE;
@@ -307,6 +317,72 @@ export function generateMap(seed: number = MAP_SEED): IslandMap {
         } else {
           const elevation = mountainNoise * 0.85 + (1 - radial) * 0.25;
           const moisture = shoreNoise * 0.65 + coastNoise * 0.35;
+          if (elevation > 0.72) {
+            tile = TILE_ROCK;
+          } else if (moisture > 0.56) {
+            tile = TILE_FOREST;
+          } else {
+            tile = TILE_GRASS;
+          }
+        }
+      }
+      tiles[y * width + x] = tile;
+    }
+  }
+
+  return { width, height, tiles };
+}
+
+/**
+ * Generate the deterministic island-town scenario island: a square map with a
+ * water border, a two-lobed wavy coastline, a small carved bay, a sand beach
+ * ring, a guaranteed central grass clearing for the settlement and surrounding
+ * grass/forest/rock interior. Uses only the five survival tile ids and is
+ * distinct from the original `generateMap` layout.
+ */
+export function generateIslandTownMap(
+  seed: number = MAP_SEED,
+  size: number = ISLAND_TOWN_CONFIG.mapSize,
+): IslandMap {
+  const width = size;
+  const height = size;
+  const factor = Math.min(width, height) / BASE_MAP_SIZE;
+  const tiles: TileType[] = new Array(width * height);
+  const cx = (width - 1) / 2;
+  const cy = (height - 1) / 2;
+  const clearingRadius = 9 * factor;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let tile: TileType;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        tile = TILE_WATER;
+      } else {
+        const dx = x - cx;
+        const dy = y - cy;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        const coastNoise = valueNoise(seed ^ 0x51c0, x, y, 11 * factor);
+        const shoreNoise = valueNoise(seed ^ 0x52e1, x, y, 6 * factor);
+        const landNoise = valueNoise(seed ^ 0x53a2, x, y, 8 * factor);
+        const bayNoise = valueNoise(seed ^ 0x54b3, x, y, 9 * factor);
+        const lobes =
+          1 + 0.14 * Math.cos(2 * angle + 0.7) + 0.07 * Math.sin(3 * angle - 0.4);
+        const edgeRadius = (24.5 + (coastNoise - 0.5) * 11) * factor * lobes;
+        const radial = dist / edgeRadius;
+        const bay =
+          radial > 0.5 && bayNoise > 0.66
+            ? Math.min(0.35, (bayNoise - 0.66) * 4 * (radial - 0.5))
+            : 0;
+        if (radial > 1 - bay) {
+          tile = TILE_WATER;
+        } else if (dist <= clearingRadius) {
+          tile = TILE_GRASS;
+        } else if (radial > 0.84 + (shoreNoise - 0.5) * 0.1) {
+          tile = TILE_SAND;
+        } else {
+          const elevation = landNoise * 0.8 + (1 - radial) * 0.3;
+          const moisture = shoreNoise * 0.6 + coastNoise * 0.25 + landNoise * 0.15;
           if (elevation > 0.72) {
             tile = TILE_ROCK;
           } else if (moisture > 0.56) {

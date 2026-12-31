@@ -18,20 +18,93 @@ population-level wildlife disease/epidemics, crafting/building,
 barter trading with a trader NPC, death/respawn, corpse looting, snapshot
 save/restore, reconnect/resume and closed-form offline evolution, code-first
 quests/achievements/factions progression, plus a machine-readable command
-catalog in the content event for AI agents.
+catalog in the content event for AI agents. It also includes an optional
+**island-town scenario** (300 autonomous villagers building a town on a
+generated 128×128 `希望岛` island; see below and
+[`docs/island-town.md`](island-town.md)).
+
+### Island-town scenario
+
+Set `SURVIVAL_SCENARIO=island-town` for `GAME=survival` to run the scenario
+(default unset/empty keeps the original survival game unchanged):
+
+- Config (`games/survival/scenario-config.ts`, read/validated at module load):
+  `SURVIVAL_TOWN_SEED` (default `0x70a175` = `7381365`), `SURVIVAL_TOWN_MAP_SIZE`
+  (`64..192`, default `128`), `SURVIVAL_TOWN_NPC_COUNT` (`2..400`, default
+  `300`, minimum 2 so every town has at least one gatherer and builder).
+  Invalid non-empty scenario/values throw; town tuning env is validated
+  whenever present even when the scenario is disabled. Scenario game id is
+  `"survival-island-town"` (default remains `"survival-island"`); default view
+  radius is `192` vs `24`.
+- Adds a deterministic square island map `generateIslandTownMap(seed, size)`
+  (two-lobed coastline + bays, sand ring, central grass clearing radius
+  `9*(size/64)`, grass/forest/rock interior, water border, payload name
+  `希望岛`; default 128×128, area factor 4, 360 main-island resource nodes +
+  47 islet = 407), 300 deterministically spawned villagers (30 gatherers, 15
+  builders, 255 settlers at default; `--npc-count`/env minimum 2 yields 1/1/0
+  and 1 campfire + 1 shelter + 1 storehouse targets, completing at tick 1168),
+  four building blueprints (`campfire`, `shelter`, `storehouse`, `workshop`; 42
+  total targets at 300 NPCs), and three scenario-only replicated/persisted
+  components (`Villager`, `Settlement`, `ConstructionSite`) — scenario
+  components total 30 vs default `ALL_COMPONENTS` 27. Villagers spawn and
+  construction sites are placed only on non-tide-floodable grass/forest/rock
+  (sand/beach excluded); villager movement rejects tide-floodable sand or
+  unsafe-from-tide steps (NPCs stay on non-floodable ground at all tide
+  phases), and idle/homing/wandering movement updates at stride 2 (10 Hz with
+  doubled step, same speed) while task-bound gatherers/builders stay per-tick.
+  The default map/content/commands/entity counts remain unchanged;
+  portals/trader/player spawn/ecology/wildlife work on the new map and the
+  islet is unchanged. The scenario main island uses `SURVIVAL_TOWN_SEED`/
+  `SURVIVAL_TOWN_MAP_SIZE` and ignores `SURVIVAL_MAP_SEED`, while
+  `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED` still control islet/portal
+  scale/seed.
+- Joins emit the normal `map`/`content` events; scenario `content` adds
+  `scenario` and `buildings` metadata. Broadcast events add
+  `settlement-founded`, `construction-started` and `construction-completed`.
+- Snapshot metadata (`gameState`) is `{ scenario: "island-town", seed, mapSize,
+  npcCount, worldScale, isletSeed, isletWidth, isletHeight }`; mismatched
+  scenario/islet/scale config fails restore with
+  `Island town snapshot config mismatch: ...`. Offline catch-up runs the base
+  survival offline evolution while villagers/construction/buildings/stock stay
+  frozen (no events). Transient AI state is a `WeakMap<World, ...>` rebuilt on
+  restore/next tick; restored worlds are deterministic relative to each other
+  and resume building, but continuation may differ slightly from an
+  uninterrupted run because transient targets/cooldowns/assignments/timers
+  reset.
+- Clients: `clients/web/index.html` draws villagers (role colors),
+  construction sites (scaffold + progress bar) and
+  `shelter`/`storehouse`/`workshop`, shows a `村民 N · 施工 N · 建筑 N` HUD chip
+  whose totals come from the replicated `Settlement` singleton (campfires
+  included; active sites = `startedTotal - completedTotal`; total villagers
+  from content `scenario.npcCount`; role breakdown marked `视野内` when the
+  visible villager subset is partial) so counts stay correct under AOI,
+  localizes the three settlement events and reads map names from the payload;
+  `clients/observer/index.html` adds a `聚落` group/labels/shapes and villager
+  rows for scenario survival traces. Headless lab: `pnpm sim:island-town`
+  (default 2 days completes the town at tick 1900; `--npc-count` `2..400`;
+  `--record` writes a normal survival JSONL trace with `gameId:
+  "survival-island-town"`, and trace-recording failures throw a clear
+  `Failed to start/finish trace recording` error, exit 1 and produce no
+  `tracePath`). Bandwidth: 300 villagers at default `VIEW_RADIUS=192` give
+  ~180 KB join state and ~0.4–0.6 MB/s peak per active client; use a smaller
+  `VIEW_RADIUS` or budget for higher bandwidth. Full details:
+  [`docs/island-town.md`](island-town.md).
 
 ## World & map
 
 - Two spaces (`games/survival/map.ts`):
-  - `DEFAULT_SPACE = "default"` (label `主岛`): deterministic 64×64 tile island
-    generated from fixed `MAP_SEED` (`SURVIVAL_MAP`), unchanged layout.
+  - `DEFAULT_SPACE = "default"` (label `主岛`, or `希望岛` in the island-town
+    scenario): deterministic 64×64 tile island generated from fixed `MAP_SEED`
+    (`SURVIVAL_MAP`), unchanged layout in default survival; the scenario
+    replaces it with the generated square island (see above).
   - `ISLET_SPACE = "islet"` (label `副岛`): deterministic 32×32 tile islet
     generated from fixed `ISLET_SEED` (`ISLET_MAP`, `generateIsletMap(seed)`)
     with the same noise/radial style: water border/coast, sand beach ring and
     walkable grass/forest/rock interior with enough tiles for resources,
     wildlife, portals and distant forest wolves.
   - `SPACE_IDS = ["default", "islet"]`, `SPACE_NAMES` / `SPACE_LABELS` map space
-    ids to Chinese display labels `主岛` / `副岛`.
+    ids to Chinese display labels `主岛` / `副岛` (`希望岛` / `副岛` in the
+    scenario).
   - `getSpaceMap(space)` returns the map for a known space or `undefined`;
     `resolveSpaceMap(space)` returns `getSpaceMap(space) ?? SURVIVAL_MAP` as a
     backward-compatible fallback for unknown/pre-existing spaces. New gameplay
@@ -153,6 +226,16 @@ Scale formulas:
 - Default environment (all environment variables unset) is identical to the
   original world: 64×64 default island, 32×32 islet, base seeds, counts, caps
   and behavior; all existing tests pass unchanged.
+- **Island-town scenario interaction:** when `SURVIVAL_SCENARIO=island-town`,
+  `MAP_WIDTH`/`MAP_HEIGHT`/`MAP_SEED` come from `SURVIVAL_TOWN_MAP_SIZE`/
+  `SURVIVAL_TOWN_SEED` (scenario map generator); `SURVIVAL_MAP_SEED` is
+  ignored for this main island. `DEFAULT_AREA_SCALE` follows the scenario
+  dimensions (4 at default 128×128), scaling main-island resources/fauna,
+  while `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED` still size/seed the islet
+  and portal offsets (default scale 1 keeps the islet 32×32). The resolved
+  config plus `worldScale`/`isletSeed`/`isletWidth`/`isletHeight` is stored in
+  snapshot `gameState` and restore fails fast on any seed/mapSize/npcCount/
+  worldScale/islet mismatch. See [`docs/island-town.md`](island-town.md).
 
 ### Active-radius wildlife dormancy (LOD)
 
@@ -295,7 +378,8 @@ runs (single slow tick 89 ms on the join tick; several 50–90 ms spikes in
 chaos/auto-save runs), while steady-state p50/p95 stayed far below 50 ms.
 Deterministic parity is covered by
 `tests/survival/{lod,active-radius,perf-equivalence,world-scale}.test.ts` and
-the existing survival suite (247 tests incl. LOD/scale additions).
+the existing survival suite (260 tests across 23 files incl. LOD/scale and
+island-town additions).
 
 Large-scale benchmark (`--entities 10000 --clients 32 --seconds 10 --json`,
 synthetic game) measured 203 ticks, p50 4.43 ms, p95 5.02 ms, max 27.3 ms,
@@ -371,6 +455,29 @@ Entity kinds:
 `Status` and `EnemyBrain` are `persist: false`; snapshots omit them and systems
 recompute them after restore.
 
+### Island-town scenario-only components and entity kinds
+
+These exist only in the scenario game (`survivalGame.components` = 30 when
+`SURVIVAL_SCENARIO=island-town`); they are never in the default
+`ALL_COMPONENTS` (27) and default entity kinds above are unchanged
+(`games/survival/island-town.ts`, details in
+[`docs/island-town.md`](island-town.md)):
+
+| Component | Shape | replicated | persist | cadence |
+|---|---|---|---|---|
+| `Villager` | `{ id: string; name: string; role: "gatherer" \| "builder" \| "settler" }` | `true` | `true` | every 4 ticks |
+| `Settlement` | `{ center: {x,y}; stock: {wood,stone}; buildings: {campfire,shelter,storehouse,workshop}; lastPlanTick; startedTotal; completedTotal; founded }` (global `world` singleton) | `true` | `true` | every 5 ticks |
+| `ConstructionSite` | `{ id: string; kind: "campfire" \| "shelter" \| "storehouse" \| "workshop"; progress; required; startedTick }` | `true` | `true` | every 3 ticks |
+
+- `villager` — transform + `Villager` only (no `PlayerInfo`/`Inventory`/
+  `Needs`/`Health`); deterministic island spawns with ids `villager-NNN`,
+  names `岛民-NNN`.
+- `construction-site` — transform + `ConstructionSite`; an in-progress town
+  building, replaced on completion by the final entity at the same transform.
+- `shelter`, `storehouse`, `workshop` — completed town buildings (transform
+  only, no ownerKey); campfires are ordinary `campfire` entities with
+  `Campfire`.
+
 ## Content (`games/survival/content.ts`)
 
 Items (id, label, stack, kind, optional durability/spoil fields, effect):
@@ -433,7 +540,12 @@ Command catalog (`buildContentPayload().commands`):
 `buildContentPayload()` returns
 `{ items, recipes, commands, trades, quests, achievements, factions }` (plain
 JSON-serializable, fresh copies per call, including fresh nested trade
-`give`/`get` objects and fresh quest/achievement/faction copies). `commands` is
+`give`/`get` objects and fresh quest/achievement/faction copies). In the
+island-town scenario only, the join `content` event uses
+`buildIslandTownContentPayload()` which adds `scenario`
+(`{ id: "island-town", seed, mapSize, npcCount, targets }`) and `buildings`
+(`TownBuildingDef[]` with `kind`, `label`, `cost`, `workTicks`, optional
+`capacity`, `description`); the default payload has neither key. `commands` is
 keyed by every registered key of `survivalCommands` with the exact same set (19
 commands): `move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`,
 `sethome`, `deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`,
@@ -693,7 +805,8 @@ trader is not duplicated).
 - Resource/spawn planning avoids floodable tiles (driftwood remains on
   non-floodable sand); player spawns skip floodable tiles.
 - `buildMapPayload(mapOrSpace?, space?)` (and the `map` event) includes
-  `space: string`, `name: string` (`主岛`/`副岛`), plus existing `width`,
+  `space: string`, `name: string` (`主岛`/`副岛` in default survival; `希望岛`/`副岛`
+  in the island-town scenario), plus existing `width`,
   `height`, `tiles`, `biomes`, and per-map `floodable: number[]`: sorted
   ascending row-major tile indices (`ty * width + tx`) of floodable sand tiles
   matching `isTideFloodableTile`. Accepts a map and/or space name and defaults
@@ -1571,7 +1684,8 @@ empty/default state without errors.
   unchanged), emit `"travel" { entityId, fromSpace, toSpace, x, y }` to all, and
   to the owning session (found via `ctx.listSessions()` with matching
   `entityId`) emit `"map"` with the target space's payload (including
-  `space`/`name`) plus an info `"notice"` (`已穿越到主岛/副岛`). Players outside
+  `space`/`name`) plus an info `"notice"` (`已穿越到主岛/副岛`, or
+  `已穿越到希望岛/副岛` in the island-town scenario). Players outside
   radius, dead players, and players on portal cooldown are ignored; multiple
   players travel independently. Target landing is far enough from the
   destination portal that cooldown also prevents immediate bounce.
@@ -1784,6 +1898,19 @@ dead respawn) → day transitions/ecology+wildlife (weather-coupled vegetation,
 starvation, rabbits, boars, migration, disease) → final wolves. The hook uses
 only game modules/constants (no closure state, no wall clock, no `Math.random`).
 
+**Island-town scenario offline:** `advanceIslandTownOffline` first runs the
+base `advanceSurvivalOffline` above, then drops the transient
+`IslandTownRuntime` WeakMap entry. Scenario entities/state — villagers
+(positions/roles), construction sites/progress, completed town
+`shelter`/`storehouse`/`workshop` entities, `Settlement` stock/buildings/
+counters — are left untouched (frozen) across the offline jump with no
+scenario events; the next online tick rebuilds runtime state and resumes
+construction. Restored worlds are deterministic relative to each other, but
+continuation may differ slightly from an uninterrupted run because transient
+runtime state (gatherer targets/cooldowns, builder assignments, wander
+timers) resets. Scenario snapshot config mismatches fail restore before
+offline evolution runs.
+
 ## Commands summary (client → server `command` name/payload)
 
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
@@ -1804,7 +1931,7 @@ descriptions and payload field hints, is advertised machine-readably in the
 
 | name | target | payload |
 |---|---|---|
-| `map` | on join / portal travel, `emitTo` | `{ space: "default" \| "islet", name: "主岛" \| "副岛", width, height, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices for that map) }` (default 64×64 / islet 32×32) |
+| `map` | on join / portal travel, `emitTo` | `{ space: "default" \| "islet", name: "主岛" \| "副岛", width, height, tiles: number[] (row-major), biomes: { "0": "water", "1": "sand", "2": "grass", "3": "forest", "4": "rock" }, floodable: number[] (sorted row-major floodable sand indices for that map) }` (default 64×64 / islet 32×32; island-town scenario `default` is `希望岛` at scenario size, default 128×128) |
 | `travel` | all | `{ entityId, fromSpace, toSpace, x, y }` (portal teleport) |
 | `content` | on join, `emitTo` | `{ items: Record<id, {label,stack,kind,maxDurability?,spoilTicks?,spoilInto?,...}>, recipes: Array<{id,label,inputs,station?}>, commands: Record<commandName, { description: string, payload?: Record<field, hint> }>, trades: TradeOffer[], quests: QuestDef[], achievements: AchievementDef[], factions: FactionDef[] }` |
 | `notice` | actor `emitTo` | `{ level: "info" \| "warn", message: string }` |
@@ -1847,6 +1974,9 @@ descriptions and payload field hints, is advertised machine-readably in the
 | `achievement` | actor `emitTo` | `{ entityId, achievementId, unlockedAtTick }` |
 | `reputation` | actor `emitTo` | `{ entityId, factionId, delta, value, reason }` |
 | `faction` | actor `emitTo` | `{ action: "status", entityId, pledgedFaction, reputation, day, factions: FactionView[] }`, `{ action: "pledge", entityId, factionId, pledgedFaction, reputation }`, or `{ action: "supply", entityId, factionId, day, items }` |
+| `settlement-founded` | all (island-town scenario only) | `{ x, y, npcCount, targets: { campfire, shelter, storehouse, workshop } }` (once on the first scenario system tick) |
+| `construction-started` | all (island-town scenario only) | `{ entityId, id, kind, x, y, required, startedTick }` (`id` = `site-NNN`) |
+| `construction-completed` | all (island-town scenario only) | `{ entityId, siteEntityId, siteId, kind, x, y }` (`entityId` = final building, `siteEntityId` = removed site) |
 
 ## System order (fixed)
 
@@ -1904,7 +2034,10 @@ descriptions and payload field hints, is advertised machine-readably in the
    same space within that radius of its pre-move position is simulated; sleeping
    creatures keep their position and brain state untouched.
 
-Commands are drained by the kernel before systems run each tick.
+Commands are drained by the kernel before systems run each tick. In the
+island-town scenario, `islandTownSystem` is appended after the base
+`survivalSystems` list (components `[...ALL_COMPONENTS, ...ISLAND_TOWN_COMPONENTS]`,
+systems `[...survivalSystems, islandTownSystem]`).
 
 ## Validation checklist
 
@@ -2095,9 +2228,9 @@ Commands are drained by the kernel before systems run each tick.
   outbreaks/deaths/recovered/birthsSuppressed; legacy fresh samples keep the
   original 4 per-space fields and `traceEcologyFromRaw` stays legacy-exact)
   and `runEvolutionSim` daily/summary additive metrics.
-  The survival suite now has 21 test files / 239 tests (226 existing + 13 new);
-  all pass alongside `typecheck`, `build`, trace/offline-advance/stability and
-  persistence-policy suites.
+  The survival suite was 21 test files / 239 tests at that point (now 23 files
+  / 260 tests with island-town); all pass alongside `typecheck`, `build`,
+  trace/offline-advance/stability and persistence-policy suites.
 - Quests, achievements and factions (`tests/survival/quests-achievements-factions.test.ts`):
   content payload quests/achievements/factions/commands/fresh copies, component
   policies and spawn defaults, legacy normalization, quest status/accept/locked
@@ -2111,5 +2244,29 @@ Commands are drained by the kernel before systems run each tick.
   snapshot persistence, offline snapshot restore preserving progression while
   advancing crossed-night progress/achievement silently, dead players skipped
   offline.
+- Island-town scenario (`tests/survival/island-town.test.ts`, 12 tests; full
+  design in [`docs/island-town.md`](island-town.md)): default survival
+  unchanged when scenario env unset (game id, 27 components, 64×64 map,
+  `主岛`, no snapshot hooks, default factory stays default); scenario
+  activation (game id `survival-island-town`, 30 components, cadences,
+  save/restore hooks, view radius 192); invalid scenario/town env fail-fast
+  (including `SURVIVAL_TOWN_NPC_COUNT` bounds `2..400`) while empty scenario
+  stays default; custom seed/map-size/npc-count applied; additive content
+  payload (scenario + 4 buildings, fresh JSON copies, default content
+  unchanged); deterministic 128×128 `希望岛` map (water border, all biomes,
+  central clearing, area-scaled resources, distinct from legacy layout, safe
+  portals/trader); 300 deterministic spread villagers with role split
+  30/15/255, unique names/ids, safe distinct tide-safe non-sand tiles, no
+  player components/Needs/Health, determinism across worlds/ticks; per-tick
+  performance budget; gather→build loop (atomic stock deduction, ≤2 sites,
+  builder assignment/progress, node depletion/respawn scheduling, all targets
+  completed on final transforms, lit campfire warms player via `needsSystem`,
+  post-completion stability, sparse JSON events, no NPC gather events);
+  default 300-NPC completion within 2400 ticks (42 buildings, walkable
+  tide-safe settler ends in town ring); snapshot/restore mid-build checks
+  (gameState includes `worldScale`/`isletSeed`/`isletWidth`/`isletHeight`,
+  two independent restores match, continuation to completion), offline freeze
+  with base clock advancing and resume; snapshot config mismatch/shape
+  validation (all gameState fields) and end-to-end `WorldHost` rejection.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

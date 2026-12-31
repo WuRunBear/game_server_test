@@ -105,6 +105,8 @@
   #hud-tide.tide-low { color: #cbd5e1; }
   #hud-region-chip { border-color: rgba(167, 139, 250, 0.45); background: rgba(56, 34, 112, 0.5); }
   #hud-region { color: #ddd6fe; font-weight: 700; }
+  #hud-town-chip { border-color: rgba(52, 211, 153, 0.4); background: rgba(12, 44, 38, 0.55); }
+  #hud-town { color: #a7f3d0; font-weight: 600; }
   .region-label { color: #a5b4fc; }
 
   /* ---------- Layout ---------- */
@@ -771,6 +773,7 @@
     </div>
     <div class="hud-group" role="group" aria-label="世界状态">
       <div class="hud-chip" id="hud-region-chip" title="当前所在区域"><span class="region-label">区域</span><span class="sep region-sep">·</span><span id="hud-region">主岛</span></div>
+      <div class="hud-chip hidden" id="hud-town-chip" title="聚落：村民与建筑统计"><span>聚落</span><span class="sep">·</span><span id="hud-town">—</span></div>
       <div class="hud-chip hidden" id="hud-achievement-chip" title="已解锁成就"><span class="ach-chip-icon" aria-hidden="true">★</span><span>成就</span><span id="hud-achievements">0/0</span></div>
       <div class="hud-chip" id="hud-clock" title="世界时钟、季节、天气与潮汐（WorldClock / Season / Weather / Tide）">
         <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span><span class="sep">·</span><span id="hud-tide">潮汐 —</span>
@@ -1000,7 +1003,41 @@
     corpse: "遗体",
     portal: "传送门",
     trader: "商人",
+    villager: "村民",
+    "construction-site": "施工中",
+    shelter: "庇护所",
+    storehouse: "仓库",
+    workshop: "工坊",
     world: "世界"
+  };
+  var VILLAGER_ROLE_LABELS = {
+    gatherer: "采集者",
+    builder: "建造者",
+    settler: "定居者"
+  };
+  var VILLAGER_ROLE_COLORS = {
+    gatherer: "#34d399",
+    builder: "#fbbf24",
+    settler: "#38bdf8"
+  };
+  var VILLAGER_ROLE_DEFAULT_COLOR = "#2dd4bf";
+  var HOVER_KINDS = {
+    villager: true,
+    "construction-site": true,
+    shelter: true,
+    storehouse: true,
+    workshop: true,
+    player: true,
+    trader: true,
+    campfire: true,
+    chest: true,
+    bed: true,
+    portal: true,
+    corpse: true,
+    boar: true,
+    wolf: true,
+    rabbit: true,
+    crop: true
   };
   var REGION_LABELS = {
     default: "主岛",
@@ -1083,6 +1120,8 @@
     connMeta: $("conn-meta"),
     connDot: $("conn-dot"),
     hudRegion: $("hud-region"),
+    hudTownChip: $("hud-town-chip"),
+    hudTown: $("hud-town"),
     hudTime: $("hud-time"),
     hudDay: $("hud-day"),
     hudSeason: $("hud-season"),
@@ -1183,6 +1222,8 @@
     tideValue: null,
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
+    hover: null,
+    townCounts: null,
     pingTimer: null,
     requestSeq: 0,
     pendingRequests: new Map(),
@@ -1250,6 +1291,8 @@
       state.lastDead ? "角色已倒下，等待重生。" : (state.joined ? "角色存活。" : "尚未加入世界。")
     ];
     if (placement) parts.push(placement);
+    var townText = townSummaryText(state.townCounts);
+    if (townText) parts.push("聚落：" + townText + "。");
     parts.push("键盘操作：WASD 或方向键移动；E 采集；F 攻击；R 喝水；Y 钓鱼；G 搜刮；T 添柴；H 设置重生点；X 拆除；Q 任务；B 阵营；Esc 取消放置或种植。");
     var text = parts.join(" ");
     if (el.gameSummary.textContent !== text) el.gameSummary.textContent = text;
@@ -1353,6 +1396,8 @@
 
   function regionLabel(space) {
     var key = normalizeSpace(space);
+    var map = Object.prototype.hasOwnProperty.call(state.maps, key) ? state.maps[key] : null;
+    if (map && typeof map.name === "string" && map.name) return map.name;
     if (Object.prototype.hasOwnProperty.call(REGION_LABELS, key)) return REGION_LABELS[key];
     return cleanText(key, 20) || "未知区域";
   }
@@ -1540,6 +1585,151 @@
     var c = comp(ent, "Trader");
     var name = c && typeof c.name === "string" && c.name.trim() ? cleanText(c.name, 18) : "";
     return name || "商人";
+  }
+
+  function villagerInfo(ent) {
+    var c = comp(ent, "Villager");
+    var name = c && typeof c.name === "string" && c.name.trim() ? cleanText(c.name, 20) : "";
+    var role = c && typeof c.role === "string" && c.role.trim() ? cleanText(c.role, 16) : "";
+    var roleKey = role.toLowerCase();
+    var roleLabel = Object.prototype.hasOwnProperty.call(VILLAGER_ROLE_LABELS, roleKey)
+      ? VILLAGER_ROLE_LABELS[roleKey]
+      : (role || "村民");
+    var roleColor = Object.prototype.hasOwnProperty.call(VILLAGER_ROLE_COLORS, roleKey)
+      ? VILLAGER_ROLE_COLORS[roleKey]
+      : VILLAGER_ROLE_DEFAULT_COLOR;
+    return {
+      name: name || ("村民 #" + ent.id),
+      role: role,
+      roleKey: roleKey,
+      roleLabel: roleLabel,
+      roleColor: roleColor
+    };
+  }
+
+  function constructionInfo(ent) {
+    var c = comp(ent, "ConstructionSite");
+    var kind = c && typeof c.kind === "string" && c.kind ? cleanText(c.kind, 24) : "";
+    var progress = c ? Number(c.progress) : NaN;
+    var required = c ? Number(c.required) : NaN;
+    if (!Number.isFinite(progress)) progress = NaN;
+    if (!Number.isFinite(required)) required = NaN;
+    var ratio = null;
+    if (Number.isFinite(progress) && Number.isFinite(required) && required > 0) {
+      ratio = Math.max(0, Math.min(1, progress / required));
+    }
+    return {
+      kind: kind,
+      label: kind ? kindLabel(kind) : "建筑",
+      progress: progress,
+      required: required,
+      ratio: ratio
+    };
+  }
+
+  function computeTownCounts() {
+    var counts = {
+      villagers: 0,
+      visibleVillagers: 0,
+      rolePartial: false,
+      gatherers: 0,
+      builders: 0,
+      settlers: 0,
+      constructionSites: 0,
+      visibleSites: 0,
+      campfires: 0,
+      shelters: 0,
+      storehouses: 0,
+      workshops: 0,
+      buildings: 0,
+      total: 0,
+      authoritative: false
+    };
+    state.entities.forEach(function (ent) {
+      if (!ent || typeof ent.kind !== "string") return;
+      if (ent.kind === "villager") {
+        counts.villagers += 1;
+        counts.visibleVillagers += 1;
+        var v = comp(ent, "Villager");
+        var role = v && typeof v.role === "string" ? v.role.toLowerCase() : "";
+        if (role === "gatherer") counts.gatherers += 1;
+        else if (role === "builder") counts.builders += 1;
+        else if (role === "settler") counts.settlers += 1;
+      } else if (ent.kind === "construction-site") {
+        counts.constructionSites += 1;
+        counts.visibleSites += 1;
+      } else if (ent.kind === "shelter") {
+        counts.shelters += 1;
+        counts.buildings += 1;
+      } else if (ent.kind === "storehouse") {
+        counts.storehouses += 1;
+        counts.buildings += 1;
+      } else if (ent.kind === "workshop") {
+        counts.workshops += 1;
+        counts.buildings += 1;
+      }
+    });
+    // Settlement is a replicated world singleton: authoritative totals even
+    // when AOI only includes part of the island (campfires included).
+    var settlement = comp(worldEntity(), "Settlement");
+    var sb = settlement && settlement.buildings && typeof settlement.buildings === "object"
+      ? settlement.buildings : null;
+    if (sb) {
+      var sf = function (v) {
+        var n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+      };
+      counts.campfires = sf(sb.campfire);
+      counts.shelters = sf(sb.shelter);
+      counts.storehouses = sf(sb.storehouse);
+      counts.workshops = sf(sb.workshop);
+      counts.buildings = counts.campfires + counts.shelters + counts.storehouses + counts.workshops;
+      var started = Number(settlement.startedTotal);
+      var completed = Number(settlement.completedTotal);
+      if (Number.isFinite(started) && Number.isFinite(completed)) {
+        counts.constructionSites = Math.max(0, Math.floor(started) - Math.floor(completed));
+      }
+      var scenario = state.content && state.content.scenario && typeof state.content.scenario === "object"
+        ? state.content.scenario : null;
+      var npcTotal = scenario ? Number(scenario.npcCount) : NaN;
+      if (Number.isFinite(npcTotal) && npcTotal >= 0) {
+        counts.rolePartial = counts.visibleVillagers !== Math.floor(npcTotal);
+        counts.villagers = Math.floor(npcTotal);
+      }
+      counts.authoritative = true;
+    }
+    counts.total = counts.villagers + counts.constructionSites + counts.buildings;
+    return counts;
+  }
+
+  function townSummaryText(counts) {
+    if (!counts || counts.total <= 0) return "";
+    var parts = [];
+    if (counts.villagers > 0) parts.push("村民 " + counts.villagers);
+    if (counts.constructionSites > 0) parts.push("施工 " + counts.constructionSites);
+    if (counts.buildings > 0) parts.push("建筑 " + counts.buildings);
+    return parts.join(" · ");
+  }
+
+  function updateTownHud() {
+    var counts = computeTownCounts();
+    state.townCounts = counts;
+    if (!el.hudTownChip || !el.hudTown) return;
+    if (counts.total <= 0) {
+      el.hudTown.textContent = "—";
+      el.hudTownChip.classList.add("hidden");
+      return;
+    }
+    el.hudTown.textContent = townSummaryText(counts);
+    el.hudTownChip.classList.remove("hidden");
+    var roleText = (counts.rolePartial ? "视野内 " : "") +
+      "采集 " + counts.gatherers + " · 建造 " + counts.builders + " · 定居 " + counts.settlers;
+    var title = "聚落统计：村民 " + counts.villagers + "（" + roleText + "）" +
+      " · 施工中 " + counts.constructionSites +
+      " · 已建成 " + counts.buildings +
+      "（篝火 " + counts.campfires + " · 庇护所 " + counts.shelters +
+      " · 仓库 " + counts.storehouses + " · 工坊 " + counts.workshops + "）";
+    el.hudTownChip.title = title;
   }
 
   function findNearbyTrader() {
@@ -2018,6 +2208,8 @@
     state.tideValue = null;
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
+    state.hover = null;
+    state.townCounts = null;
     state.lastInvSig = "";
     state.lastCraftSig = "";
     state.lastChestSig = "";
@@ -2102,6 +2294,8 @@
     state.tideValue = null;
     state.pressed.clear();
     state.lastIntent = { dx: 0, dy: 0 };
+    state.hover = null;
+    state.townCounts = null;
     state.lastInvSig = "";
     state.lastCraftSig = "";
     state.lastChestSig = "";
@@ -3062,6 +3256,29 @@
         } else {
           addLog("event", entityDisplayName(p.by) + " 拆除了 " + dcKind);
         }
+        break;
+      }
+      case "settlement-founded": {
+        var settlementName = cleanText(
+          p.name || p.settlementName || p.region || p.space || "",
+          30
+        );
+        addLog("info", "聚落建立" + (settlementName ? "：" + settlementName : "") + "，村民开始建设家园");
+        if (settlementName) toast("info", "聚落建立：" + settlementName);
+        break;
+      }
+      case "construction-started":
+      case "construction-completed": {
+        var cBlueprintRaw = p.kind || p.blueprint || p.buildingKind || p.buildingType || p.building || p.name || "";
+        var cBlueprint = typeof cBlueprintRaw === "string" && cBlueprintRaw
+          ? kindLabel(cBlueprintRaw)
+          : "建筑";
+        var cDone = name === "construction-completed";
+        var cWhere = Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))
+          ? "（" + fmtNum(p.x) + ", " + fmtNum(p.y) + "）"
+          : "";
+        addLog(cDone ? "info" : "event", (cDone ? "建筑落成：" : "开始施工：") + cBlueprint + cWhere);
+        if (cDone) toast("info", "建筑落成：" + cBlueprint);
         break;
       }
       case "traded": {
@@ -4465,6 +4682,9 @@
     el.hudNet.textContent = "tick " + (state.tick === null ? "—" : state.tick) +
       " · " + (Number.isFinite(state.tickRate) ? Math.round(state.tickRate) : "—") + " Hz · RTT " + rttText;
 
+    // Island-town settlement counts (villagers / construction sites / buildings)
+    updateTownHud();
+
     // Closed-loop vegetation ecology (global entity kind "world", component Ecology)
     updateEcologyPanel();
 
@@ -4696,6 +4916,20 @@
   function onCanvasContextMenu(e) {
     e.preventDefault();
     if (state.placementMode) setPlacement(false);
+  }
+
+  function onCanvasHover(e) {
+    if (!state.joined) return;
+    var rect = el.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    state.hover = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
+  }
+
+  function onCanvasLeave() {
+    state.hover = null;
   }
 
   // ---------------------------------------------------------------------
@@ -5539,9 +5773,416 @@
     ctx.stroke();
   }
 
+  function drawVillagerEntity(ent, sx, sy) {
+    var info = villagerInfo(ent);
+    var r = TILE * 0.2;
+    ctx.save();
+    drawShadow(sx, sy + r * 0.95, r * 0.95, r * 0.34);
+    // Body / tunic colored by role (gatherer green, builder amber, settler blue)
+    ctx.fillStyle = info.roleColor;
+    ctx.strokeStyle = "rgba(6, 18, 28, 0.85)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(sx, sy + r * 0.34, r * 0.72, Math.PI, 0);
+    ctx.lineTo(sx + r * 0.72, sy + r * 0.9);
+    ctx.lineTo(sx - r * 0.72, sy + r * 0.9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Head
+    ctx.fillStyle = "#fde3c4";
+    ctx.beginPath();
+    ctx.arc(sx, sy - r * 0.38, r * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Small role accent
+    if (info.roleKey === "builder") {
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(sx, sy - r * 0.58, r * 0.48, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(6, 18, 28, 0.7)";
+      ctx.stroke();
+    } else if (info.roleKey === "gatherer") {
+      ctx.fillStyle = "#bbf7d0";
+      ctx.beginPath();
+      ctx.arc(sx + r * 0.34, sy - r * 0.5, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (info.roleKey === "settler") {
+      ctx.fillStyle = "#e0f2fe";
+      ctx.beginPath();
+      ctx.arc(sx, sy + r * 0.34, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawConstructionSiteEntity(ent, sx, sy, now) {
+    var r = TILE * 0.44;
+    var info = constructionInfo(ent);
+    var reduced = prefersReducedMotion();
+    var t = reduced ? 0 : now;
+    var seed = Number(ent.id);
+    if (!Number.isFinite(seed)) seed = 0;
+    var pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(t / 480 + seed * 0.7));
+    ctx.save();
+    drawShadow(sx, sy + r * 0.68, r * 1.02, r * 0.32);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.42)";
+    ctx.fillRect(sx - r * 0.86, sy - r * 0.86, r * 1.72, r * 1.72);
+    // Dashed amber blueprint pad
+    ctx.strokeStyle = "rgba(251, 191, 36, " + pulse.toFixed(3) + ")";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(sx - r * 0.86, sy - r * 0.86, r * 1.72, r * 1.72);
+    ctx.setLineDash([]);
+    // Faint blueprint silhouette of the target building
+    ctx.strokeStyle = "rgba(253, 230, 138, 0.52)";
+    ctx.lineWidth = 1.2;
+    if (info.kind === "campfire") {
+      ctx.beginPath();
+      ctx.arc(sx, sy + r * 0.12, r * 0.32, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.35, sy + r * 0.45);
+      ctx.lineTo(sx + r * 0.35, sy + r * 0.15);
+      ctx.moveTo(sx + r * 0.35, sy + r * 0.45);
+      ctx.lineTo(sx - r * 0.35, sy + r * 0.15);
+      ctx.stroke();
+    } else if (info.kind === "workshop") {
+      ctx.strokeRect(sx - r * 0.38, sy - r * 0.18, r * 0.76, r * 0.62);
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.44, sy - r * 0.18);
+      ctx.lineTo(sx - r * 0.28, sy - r * 0.5);
+      ctx.lineTo(sx + r * 0.28, sy - r * 0.5);
+      ctx.lineTo(sx + r * 0.44, sy - r * 0.18);
+      ctx.stroke();
+      ctx.strokeRect(sx + r * 0.18, sy - r * 0.72, r * 0.16, r * 0.3);
+    } else {
+      ctx.strokeRect(sx - r * 0.38, sy - r * 0.1, r * 0.76, r * 0.54);
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.5, sy - r * 0.1);
+      ctx.lineTo(sx, sy - r * 0.56);
+      ctx.lineTo(sx + r * 0.5, sy - r * 0.1);
+      ctx.stroke();
+      if (info.kind === "storehouse") {
+        ctx.beginPath();
+        ctx.moveTo(sx - r * 0.2, sy + r * 0.44);
+        ctx.lineTo(sx - r * 0.2, sy + r * 0.12);
+        ctx.moveTo(sx + r * 0.2, sy + r * 0.44);
+        ctx.lineTo(sx + r * 0.2, sy + r * 0.12);
+        ctx.stroke();
+      }
+    }
+    // Amber scaffolding posts, beams and brace
+    var px = r * 0.72;
+    var topY = sy - r * 0.82;
+    var botY = sy + r * 0.74;
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = Math.max(1.6, r * 0.14);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx - px, topY);
+    ctx.lineTo(sx - px, botY);
+    ctx.moveTo(sx + px, topY);
+    ctx.lineTo(sx + px, botY);
+    ctx.moveTo(sx - px, topY + r * 0.2);
+    ctx.lineTo(sx + px, topY + r * 0.2);
+    ctx.moveTo(sx - px, botY - r * 0.2);
+    ctx.lineTo(sx + px, botY - r * 0.2);
+    ctx.moveTo(sx - px, topY + r * 0.2);
+    ctx.lineTo(sx + px, botY - r * 0.2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(120, 53, 15, 0.8)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx - px, topY, px * 2, botY - topY);
+    ctx.lineCap = "butt";
+    ctx.restore();
+  }
+
+  function drawShelterEntity(sx, sy) {
+    var w = TILE * 0.78, h = TILE * 0.62;
+    drawShadow(sx, sy + h * 0.44, w * 0.56, TILE * 0.15);
+    ctx.save();
+    ctx.fillStyle = "#d9b27c";
+    ctx.strokeStyle = "#3f2a14";
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(sx - w * 0.36, sy - h * 0.06, w * 0.72, h * 0.52);
+    ctx.strokeRect(sx - w * 0.36, sy - h * 0.06, w * 0.72, h * 0.52);
+    ctx.beginPath();
+    ctx.moveTo(sx - w * 0.56, sy - h * 0.04);
+    ctx.lineTo(sx, sy - h * 0.62);
+    ctx.lineTo(sx + w * 0.56, sy - h * 0.04);
+    ctx.closePath();
+    ctx.fillStyle = "#b4532a";
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(254, 215, 170, 0.55)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sx - w * 0.34, sy - h * 0.2);
+    ctx.lineTo(sx, sy - h * 0.54);
+    ctx.lineTo(sx + w * 0.34, sy - h * 0.2);
+    ctx.stroke();
+    ctx.fillStyle = "#5a3b20";
+    ctx.fillRect(sx - w * 0.1, sy + h * 0.16, w * 0.2, h * 0.3);
+    ctx.strokeStyle = "#2f1c0b";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx - w * 0.1, sy + h * 0.16, w * 0.2, h * 0.3);
+    ctx.fillStyle = "#fde68a";
+    ctx.fillRect(sx + w * 0.16, sy + h * 0.08, w * 0.11, h * 0.12);
+    ctx.strokeStyle = "#3f2a14";
+    ctx.strokeRect(sx + w * 0.16, sy + h * 0.08, w * 0.11, h * 0.12);
+    ctx.restore();
+  }
+
+  function drawStorehouseEntity(sx, sy) {
+    var w = TILE * 0.86, h = TILE * 0.62;
+    drawShadow(sx, sy + h * 0.44, w * 0.58, TILE * 0.16);
+    ctx.save();
+    ctx.fillStyle = "#e2c48f";
+    ctx.strokeStyle = "#3f2a14";
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(sx - w * 0.44, sy - h * 0.1, w * 0.88, h * 0.56);
+    ctx.strokeRect(sx - w * 0.44, sy - h * 0.1, w * 0.88, h * 0.56);
+    ctx.beginPath();
+    ctx.moveTo(sx - w * 0.56, sy - h * 0.08);
+    ctx.lineTo(sx - w * 0.36, sy - h * 0.58);
+    ctx.lineTo(sx + w * 0.36, sy - h * 0.58);
+    ctx.lineTo(sx + w * 0.56, sy - h * 0.08);
+    ctx.closePath();
+    ctx.fillStyle = "#8b5e34";
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(254, 243, 199, 0.5)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(sx - w * 0.28, sy - h * 0.44);
+    ctx.lineTo(sx + w * 0.28, sy - h * 0.44);
+    ctx.stroke();
+    ctx.fillStyle = "#6b4423";
+    ctx.fillRect(sx - w * 0.16, sy + h * 0.1, w * 0.32, h * 0.36);
+    ctx.strokeStyle = "#2f1c0b";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx - w * 0.16, sy + h * 0.1, w * 0.32, h * 0.36);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + h * 0.1);
+    ctx.lineTo(sx, sy + h * 0.46);
+    ctx.stroke();
+    ctx.fillStyle = "#c98f4b";
+    ctx.strokeStyle = "#4a2f18";
+    ctx.fillRect(sx + w * 0.26, sy + h * 0.24, w * 0.14, h * 0.22);
+    ctx.strokeRect(sx + w * 0.26, sy + h * 0.24, w * 0.14, h * 0.22);
+    ctx.fillRect(sx - w * 0.4, sy + h * 0.28, w * 0.13, h * 0.18);
+    ctx.strokeRect(sx - w * 0.4, sy + h * 0.28, w * 0.13, h * 0.18);
+    ctx.restore();
+  }
+
+  function drawWorkshopEntity(sx, sy) {
+    var w = TILE * 0.86, h = TILE * 0.62;
+    drawShadow(sx, sy + h * 0.44, w * 0.58, TILE * 0.16);
+    ctx.save();
+    ctx.fillStyle = "#64748b";
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(sx + w * 0.18, sy - h * 0.72, w * 0.16, h * 0.56);
+    ctx.strokeRect(sx + w * 0.18, sy - h * 0.72, w * 0.16, h * 0.56);
+    ctx.fillStyle = "#94a3b8";
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(sx - w * 0.44, sy - h * 0.08, w * 0.88, h * 0.54);
+    ctx.strokeRect(sx - w * 0.44, sy - h * 0.08, w * 0.88, h * 0.54);
+    ctx.beginPath();
+    ctx.moveTo(sx - w * 0.54, sy - h * 0.06);
+    ctx.lineTo(sx - w * 0.32, sy - h * 0.5);
+    ctx.lineTo(sx + w * 0.32, sy - h * 0.5);
+    ctx.lineTo(sx + w * 0.54, sy - h * 0.06);
+    ctx.closePath();
+    ctx.fillStyle = "#475569";
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(sx - w * 0.12, sy + h * 0.12, w * 0.24, h * 0.34);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx - w * 0.12, sy + h * 0.12, w * 0.24, h * 0.34);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.beginPath();
+    ctx.arc(sx + w * 0.27, sy + h * 0.12, w * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.arc(sx + w * 0.27, sy + h * 0.12, w * 0.035, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function tooltipAccentColor(kind) {
+    if (kind === "villager") return "#34d399";
+    if (kind === "construction-site") return "#f59e0b";
+    if (kind === "shelter") return "#b4532a";
+    if (kind === "storehouse") return "#d9a441";
+    if (kind === "workshop") return "#60a5fa";
+    if (kind === "trader") return "#fde68a";
+    if (kind === "player") return "#38bdf8";
+    return "#94a3b8";
+  }
+
+  function buildEntityTooltip(ent) {
+    var kind = ent.kind;
+    var title = kindLabel(kind);
+    var lines = [];
+    if (kind === "villager") {
+      var vInfo = villagerInfo(ent);
+      title = vInfo.name;
+      lines.push("角色：" + vInfo.roleLabel + (vInfo.role ? "（" + vInfo.role + "）" : ""));
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "construction-site") {
+      var cInfo = constructionInfo(ent);
+      title = "施工中 · " + cInfo.label;
+      if (cInfo.ratio !== null) {
+        lines.push("进度：" + Math.round(cInfo.ratio * 100) + "%（" + fmtNum(cInfo.progress) + " / " + fmtNum(cInfo.required) + "）");
+      } else {
+        lines.push("蓝图：" + cInfo.label);
+      }
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "shelter" || kind === "storehouse" || kind === "workshop") {
+      title = kindLabel(kind);
+      lines.push("已完成建筑 · 实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "player") {
+      var pInfo = comp(ent, "PlayerInfo");
+      var pName = pInfo && typeof pInfo.name === "string" && pInfo.name.trim()
+        ? cleanText(pInfo.name, 24)
+        : "玩家#" + ent.id;
+      var own = state.ownEntityId !== null && ent.id === state.ownEntityId;
+      title = pName + (own ? "（你）" : "");
+      lines.push("玩家 · 实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "trader") {
+      title = traderName(ent);
+      lines.push("商人 · 靠近可交易");
+      return { title: title, lines: lines };
+    }
+    if (kind === "campfire") {
+      var cf = comp(ent, "Campfire");
+      var lit = !!(cf && cf.lit === true);
+      title = lit ? "篝火" : "熄灭的篝火";
+      if (cf && Number.isFinite(cf.fuelTicks) && Number.isFinite(cf.maxFuelTicks) && cf.maxFuelTicks > 0) {
+        lines.push("燃料：" + Math.round(Math.max(0, Math.min(1, cf.fuelTicks / cf.maxFuelTicks)) * 100) + "%");
+      }
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "chest") {
+      title = "箱子";
+      var chest = chestSummary(ent);
+      lines.push("物品 ×" + chest.total);
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "bed") {
+      title = "简易床";
+      lines.push(bedIsOwnHome(ent) ? "你的重生点" : "实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "portal") {
+      title = "传送门";
+      var portalComp = comp(ent, "Portal");
+      if (portalComp && typeof portalComp.targetSpace === "string" && portalComp.targetSpace) {
+        lines.push("通往 " + regionLabel(portalComp.targetSpace));
+      }
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "corpse") {
+      var corpse = corpseInfo(ent);
+      title = corpse.name + "的遗体";
+      lines.push(corpse.itemCount > 0 ? "可搜刮 ×" + corpse.itemCount : "已搜空");
+      return { title: title, lines: lines };
+    }
+    if (kind === "crop") {
+      var cropComp = comp(ent, "Crop");
+      var cropReady = !!(cropComp && (cropComp.ready === true ||
+        (Number.isFinite(Number(cropComp.growth)) && Number(cropComp.growth) >= CROP_MATURE_GROWTH)));
+      title = cropReady ? "作物（可收获）" : "作物";
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    if (kind === "boar" || kind === "wolf" || kind === "rabbit") {
+      title = kindLabel(kind);
+      lines.push("实体 #" + ent.id);
+      return { title: title, lines: lines };
+    }
+    return null;
+  }
+
+  function drawEntityTooltip(ent, mx, my, W, H) {
+    var tip = buildEntityTooltip(ent);
+    if (!tip) return;
+    var padX = 8, padY = 6, lineH = 14, titleH = 16;
+    var titleFont = "700 12px " + FONT_STACK;
+    var lineFont = "11px " + FONT_STACK;
+    ctx.save();
+    ctx.font = titleFont;
+    var titleText = clipLabel(tip.title, 24);
+    var maxW = ctx.measureText(titleText).width;
+    var lineTexts = [];
+    ctx.font = lineFont;
+    for (var i = 0; i < tip.lines.length; i += 1) {
+      var lineText = clipLabel(tip.lines[i], 30);
+      lineTexts.push(lineText);
+      maxW = Math.max(maxW, ctx.measureText(lineText).width);
+    }
+    var boxW = Math.min(Math.max(84, Math.ceil(maxW) + padX * 2 + 4), Math.max(84, W - 8));
+    var boxH = padY * 2 + titleH + lineTexts.length * lineH;
+    var bx = mx + 14;
+    var by = my + 14;
+    if (bx + boxW > W - 4) bx = mx - boxW - 14;
+    if (by + boxH > H - 4) by = my - boxH - 14;
+    bx = Math.max(4, Math.min(bx, Math.max(4, W - boxW - 4)));
+    by = Math.max(4, Math.min(by, Math.max(4, H - boxH - 4)));
+    var radius = 6;
+    ctx.beginPath();
+    ctx.moveTo(bx + radius, by);
+    ctx.lineTo(bx + boxW - radius, by);
+    ctx.quadraticCurveTo(bx + boxW, by, bx + boxW, by + radius);
+    ctx.lineTo(bx + boxW, by + boxH - radius);
+    ctx.quadraticCurveTo(bx + boxW, by + boxH, bx + boxW - radius, by + boxH);
+    ctx.lineTo(bx + radius, by + boxH);
+    ctx.quadraticCurveTo(bx, by + boxH, bx, by + boxH - radius);
+    ctx.lineTo(bx, by + radius);
+    ctx.quadraticCurveTo(bx, by, bx + radius, by);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(8, 15, 30, 0.94)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = tooltipAccentColor(ent.kind);
+    ctx.fillRect(bx + 1.5, by + radius, 3, Math.max(0, boxH - radius * 2));
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = titleFont;
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillText(titleText, bx + padX + 3, by + padY + 8);
+    ctx.font = lineFont;
+    ctx.fillStyle = "#cbd5e1";
+    for (var j = 0; j < lineTexts.length; j += 1) {
+      ctx.fillText(lineTexts[j], bx + padX + 3, by + padY + 8 + titleH + j * lineH);
+    }
+    ctx.restore();
+  }
+
   function entityLayer(ent) {
     if (ent.kind === "wall") return 4;
-    if (ent.kind === "player" || ent.kind === "trader") return 3;
+    if (ent.kind === "player" || ent.kind === "trader" || ent.kind === "villager") return 3;
     if (ent.kind === "boar" || ent.kind === "wolf" || ent.kind === "rabbit") return 2;
     return 1;
   }
@@ -5562,6 +6203,11 @@
     else if (kind === "wall") drawWallEntity(sx, sy);
     else if (kind === "bed") drawBedEntity(ent, sx, sy);
     else if (kind === "portal") drawPortalEntity(ent, sx, sy, now);
+    else if (kind === "villager") drawVillagerEntity(ent, sx, sy);
+    else if (kind === "construction-site") drawConstructionSiteEntity(ent, sx, sy, now);
+    else if (kind === "shelter") drawShelterEntity(sx, sy);
+    else if (kind === "storehouse") drawStorehouseEntity(sx, sy);
+    else if (kind === "workshop") drawWorkshopEntity(sx, sy);
     else drawUnknownEntity(sx, sy);
 
     var barW = 24, barH = 4;
@@ -5572,7 +6218,7 @@
     // Health bar above any entity carrying a Health component (players, enemies, rabbits, ...)
     // Portals and traders never show a health bar.
     var health = comp(ent, "Health");
-    if (kind !== "portal" && kind !== "trader" && health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
+    if (kind !== "portal" && kind !== "trader" && kind !== "villager" && health && Number.isFinite(health.current) && Number.isFinite(health.max) && health.max > 0) {
       hasAnyBar = true;
       var ratio = Math.max(0, Math.min(1, health.current / health.max));
       var bx = sx - barW / 2;
@@ -5595,6 +6241,21 @@
         ctx.fillStyle = cf.lit === true ? (fuelRatio > 0.25 ? "#fb923c" : "#f59e0b") : "#64748b";
         ctx.fillRect(fbx, fy, barW * fuelRatio, barH);
         topBarY = fy;
+        hasAnyBar = true;
+      }
+    }
+
+    // Construction progress bar (ConstructionSite progress / required)
+    if (kind === "construction-site") {
+      var siteBar = constructionInfo(ent);
+      if (siteBar.ratio !== null) {
+        var syBar = hasAnyBar ? barY - barH - 4 : barY;
+        var sbx = sx - barW / 2;
+        ctx.fillStyle = "rgba(4, 10, 22, 0.8)";
+        ctx.fillRect(sbx - 1, syBar - 1, barW + 2, barH + 2);
+        ctx.fillStyle = siteBar.ratio >= 1 ? "#22c55e" : "#fbbf24";
+        ctx.fillRect(sbx, syBar, barW * siteBar.ratio, barH);
+        topBarY = syBar;
         hasAnyBar = true;
       }
     }
@@ -5667,6 +6328,21 @@
       var portalComp = comp(ent, "Portal");
       if (portalComp && typeof portalComp.targetSpace === "string" && portalComp.targetSpace) {
         subLabel = "通往 " + regionLabel(portalComp.targetSpace);
+      }
+    } else if (kind === "villager") {
+      // Villagers are labeled on hover only so 300 residents do not flood the map.
+      label = null;
+    } else if (kind === "construction-site") {
+      var siteLabel = constructionInfo(ent);
+      var siteCount = state.townCounts ? state.townCounts.constructionSites : 0;
+      label = siteCount <= 12 ? "施工中 · " + siteLabel.label : "施工中";
+      labelColor = "#fde68a";
+      if (siteLabel.ratio !== null) subLabel = "进度 " + Math.round(siteLabel.ratio * 100) + "%";
+    } else if (kind === "shelter" || kind === "storehouse" || kind === "workshop") {
+      var townCountsForLabel = state.townCounts;
+      if (!townCountsForLabel || townCountsForLabel.buildings <= 12) {
+        label = kindLabel(kind);
+        labelColor = "#fef3c7";
       }
     } else if (kind !== "tree" && kind !== "stone" && kind !== "driftwood" &&
         kind !== "berry_bush" && kind !== "iron_rock" && kind !== "herb" && kind !== "wall") {
@@ -5930,13 +6606,40 @@
     // Draw entities in the current space (excluding global "world" singleton and non-spatial entities)
     var curSpace = currentSpace();
     var drawList = [];
+    var townCounts = {
+      villagers: 0, gatherers: 0, builders: 0, settlers: 0,
+      constructionSites: 0, shelters: 0, storehouses: 0, workshops: 0,
+      buildings: 0, total: 0
+    };
     state.entities.forEach(function (ent) {
-      if (!ent || ent.kind === "world") return;
+      if (!ent || typeof ent.kind !== "string") return;
+      if (ent.kind === "villager") {
+        townCounts.villagers += 1;
+        var townVillager = comp(ent, "Villager");
+        var townRole = townVillager && typeof townVillager.role === "string" ? townVillager.role.toLowerCase() : "";
+        if (townRole === "gatherer") townCounts.gatherers += 1;
+        else if (townRole === "builder") townCounts.builders += 1;
+        else if (townRole === "settler") townCounts.settlers += 1;
+      } else if (ent.kind === "construction-site") {
+        townCounts.constructionSites += 1;
+      } else if (ent.kind === "shelter") {
+        townCounts.shelters += 1;
+        townCounts.buildings += 1;
+      } else if (ent.kind === "storehouse") {
+        townCounts.storehouses += 1;
+        townCounts.buildings += 1;
+      } else if (ent.kind === "workshop") {
+        townCounts.workshops += 1;
+        townCounts.buildings += 1;
+      }
+      if (ent.kind === "world") return;
       var tr = ent.transform;
       if (!tr || typeof tr !== "object" || !Number.isFinite(tr.x) || !Number.isFinite(tr.y)) return;
       if (normalizeSpace(tr.space) !== curSpace) return;
       drawList.push(ent);
     });
+    townCounts.total = townCounts.villagers + townCounts.constructionSites + townCounts.buildings;
+    state.townCounts = townCounts;
     drawList.sort(function (a, b) {
       var la = entityLayer(a), lb = entityLayer(b);
       if (la !== lb) return la - lb;
@@ -5945,12 +6648,28 @@
       return (Number(a.id) || 0) - (Number(b.id) || 0);
     });
     var margin = TILE * 2.5;
+    var hoverPoint = state.hover && !state.placementMode ? state.hover : null;
+    var hoverCandidate = null;
+    var hoverBest = Infinity;
     for (var d = 0; d < drawList.length; d += 1) {
       var ent = drawList[d];
       var ex = halfW + (ent.transform.x - cam.x) * TILE;
       var ey = halfH + (ent.transform.y - cam.y) * TILE;
       if (ex < -margin || ey < -margin || ex > W + margin || ey > H + margin) continue;
       drawEntity(ent, ex, ey, now);
+      if (hoverPoint && HOVER_KINDS[ent.kind]) {
+        var hdx = ex - hoverPoint.x;
+        var hdy = ey - hoverPoint.y;
+        var hoverTh = ent.kind === "villager" ? TILE * 0.7 : TILE * 0.95;
+        var hoverDist2 = hdx * hdx + hdy * hdy;
+        if (hoverDist2 <= hoverTh * hoverTh) {
+          var hoverScore = hoverDist2 / (hoverTh * hoverTh);
+          if (hoverScore <= hoverBest) {
+            hoverBest = hoverScore;
+            hoverCandidate = ent;
+          }
+        }
+      }
     }
 
     // Own respawn point marker
@@ -5976,6 +6695,9 @@
 
     drawSeason(W, H, now);
     drawWeather(W, H, now);
+    if (hoverCandidate && hoverPoint) {
+      drawEntityTooltip(hoverCandidate, hoverPoint.x, hoverPoint.y, W, H);
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -6037,6 +6759,8 @@
 
     el.canvas.addEventListener("click", onCanvasClick);
     el.canvas.addEventListener("contextmenu", onCanvasContextMenu);
+    el.canvas.addEventListener("mousemove", onCanvasHover);
+    el.canvas.addEventListener("mouseleave", onCanvasLeave);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", releaseAllKeys);
