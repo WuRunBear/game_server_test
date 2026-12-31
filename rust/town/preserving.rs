@@ -50,11 +50,66 @@ struct Counts {
     spoiled: u64,
 }
 
+enum Loss {
+    Rain,
+    Decay,
+    Collapse,
+    Disaster,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Losses {
+    rain: u64,
+    decay: u64,
+    collapse: u64,
+    disaster: u64,
+    unknown: u64,
+}
+
+impl Losses {
+    fn record(&mut self, cause: Loss, amount: u16) {
+        let total = match cause {
+            Loss::Rain => &mut self.rain,
+            Loss::Decay => &mut self.decay,
+            Loss::Collapse => &mut self.collapse,
+            Loss::Disaster => &mut self.disaster,
+        };
+        *total += u64::from(amount);
+    }
+
+    fn total(&self) -> Option<u64> {
+        [
+            self.rain,
+            self.decay,
+            self.collapse,
+            self.disaster,
+            self.unknown,
+        ]
+        .into_iter()
+        .try_fold(0, u64::checked_add)
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ledger {
+    unloaded: u64,
+    losses: Losses,
+}
+
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Preserving {
     racks: Vec<Rack>,
     counts: Counts,
+    // Absent only on legacy input. Explicit null is not a valid ledger.
+    #[serde(default, deserialize_with = "read_ledger")]
+    ledger: Option<Ledger>,
+}
+
+fn read_ledger<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Ledger>, D::Error> {
+    Ledger::deserialize(d).map(Some)
 }
 
 impl Rack {
@@ -101,26 +156,34 @@ impl Batch {
         SUNSET.saturating_sub(phase.max(SUNRISE))
     }
 
-    fn dawn(&mut self, day: u64, rain: u8, heat: u8) {
+    fn dawn(&mut self, day: u64, rain: u8, heat: u8) -> Option<Loss> {
         let dawn = day * CYCLE;
         if self.loaded >= dawn {
-            return;
+            return None;
         }
-        if self.dried != 0 {
-            if rain >= 24 || (day - self.dried).is_multiple_of(10) {
-                self.units -= 1;
-            }
-            return;
-        }
-        // Only daylight after loading counts. A late delivery can get
-        // rained on overnight but cannot claim the previous afternoon.
-        let age = (dawn - self.loaded) / CYCLE;
-        if rain >= 20 || age > 0 && age.is_multiple_of(3) {
+        // Keep one loss at most per batch per day. Rain wins ties with age.
+        let wet = self.dried == 0;
+        let (age, interval, threshold) = if wet {
+            ((dawn - self.loaded) / CYCLE, 3, 20)
+        } else {
+            (day - self.dried, 10, 24)
+        };
+        let cause = if rain >= threshold {
+            Some(Loss::Rain)
+        } else if age > 0 && age.is_multiple_of(interval) {
+            Some(Loss::Decay)
+        } else {
+            None
+        };
+        if cause.is_some() {
             self.units -= 1;
+        }
+        if !wet {
+            return cause;
         }
         if rain >= 20 {
             self.sun = self.sun.saturating_sub(2);
-            return;
+            return cause;
         }
         // The same local weather front that supplied the soil also shades
         // the rack. Evaporation is slower on wet days.
@@ -130,6 +193,7 @@ impl Batch {
         if self.sun == SUN {
             self.dried = day;
         }
+        cause
     }
 }
 
@@ -149,6 +213,7 @@ impl Preserving {
     pub(super) fn new() -> Self {
         Self {
             racks: vec![Rack::default(); HOMES.len() + 1],
+            ledger: Some(Ledger::default()),
             ..Self::default()
         }
     }
@@ -156,7 +221,10 @@ impl Preserving {
         self.racks.get(sites().position(|i| i == site)?)
     }
     pub(super) fn built(&self, site: usize) -> bool {
-        self.at(site).is_some_and(|r| r.frame > 0)
+        self.frame(site) > 0
+    }
+    pub(super) fn frame(&self, site: usize) -> u16 {
+        self.at(site).map_or(0, |r| r.frame)
     }
     pub(super) fn empty(&self, site: usize) -> bool {
         self.at(site)
@@ -164,6 +232,12 @@ impl Preserving {
     }
     pub(super) fn ready(&self, site: usize) -> u16 {
         self.at(site).map_or(0, Rack::ready)
+    }
+    pub(super) fn drying(&self, site: usize) -> u16 {
+        self.at(site).map_or(0, |r| r.stock() - r.ready())
+    }
+    pub(super) fn unloaded(&self) -> u64 {
+        self.ledger.as_ref().unwrap().unloaded
     }
     pub(super) fn material(&self) -> u64 {
         self.racks
@@ -188,6 +262,8 @@ impl Preserving {
                 .sum::<u16>()
         );
         row["ready"] = json!(self.racks.iter().map(Rack::ready).sum::<u16>());
+        row["unloaded"] = json!(self.unloaded());
+        row["losses"] = json!(self.ledger.as_ref().unwrap().losses);
         row
     }
     pub(super) fn dawn(&mut self, s: &mut EcologySave) {
@@ -197,20 +273,27 @@ impl Preserving {
                 continue;
             }
             let ground = sample(s, travel::center(site));
-            let frame = if ground.burning || ground.depth > DEEP {
+            let disaster = ground.burning || ground.depth > DEEP;
+            let frame = if disaster {
                 0
             } else {
                 Rack::remaining(r.built, s.day)
             };
             let worn = r.frame - frame;
             let before = r.stock();
+            let mut cause = None;
             if frame == 0 {
+                cause = Some(if disaster {
+                    Loss::Disaster
+                } else {
+                    Loss::Collapse
+                });
                 *r = Rack::default();
             } else {
                 r.frame = frame;
                 if let Some(b) = &mut r.batch {
                     let wet = b.dried == 0;
-                    b.dawn(s.day, Terrain::local_rain(s, site, s.day, rain), heat as u8);
+                    cause = b.dawn(s.day, Terrain::local_rain(s, site, s.day, rain), heat as u8);
                     if b.units == 0 {
                         r.batch = None;
                     } else if wet && b.dried != 0 {
@@ -219,6 +302,9 @@ impl Preserving {
                 }
             }
             let lost = before - r.stock();
+            if let Some(cause) = cause {
+                self.ledger.as_mut().unwrap().losses.record(cause, lost);
+            }
             self.counts.weathered += u64::from(worn);
             self.counts.spoiled += u64::from(lost);
             deposit(s, site, worn + lost);
@@ -239,15 +325,29 @@ impl Preserving {
             return Ok(());
         }
         let c = &self.counts;
-        // A site cannot be rebuilt or cleared of a wet batch more than
-        // once in a day. Reject impossible counters even if they net to zero.
+        if version == 13 {
+            if self.ledger.is_some() {
+                return Err("unexpected legacy drying ledger".into());
+            }
+            let mut ledger = Ledger::default();
+            ledger.losses.unknown = c.spoiled;
+            self.ledger = Some(ledger);
+        }
+        let ledger = self.ledger.as_ref().ok_or("missing drying ledger")?;
+        let unloaded = ledger.unloaded;
+        // Taking back a wet batch frees the rack for another load that day.
+        // Only the amount left after those withdrawals is bounded by one
+        // full batch per site per day. Gross loads still take at least a tick.
         let opportunities = (s.day + 1) * (HOMES.len() as u64 + 1);
         if tick / CYCLE != s.day
             || self.racks.len() != HOMES.len() + 1
             || !enabled && self != &Self::new()
             || self.racks.iter().any(|r| !r.valid(tick))
             || c.built > opportunities
-            || c.loaded > opportunities * u64::from(BATCH)
+            || c.loaded > (tick + 1) * (HOMES.len() as u64 + 1) * u64::from(BATCH)
+            || unloaded > c.loaded
+            || c.loaded - unloaded > opportunities * u64::from(BATCH)
+            || ledger.losses.total() != Some(c.spoiled)
             || c.built == 0 && c.loaded > 0
             || c.taken > c.loaded
             || c.spoiled > c.loaded
@@ -260,9 +360,9 @@ impl Preserving {
         let units = self.racks.iter().map(|r| u64::from(r.stock())).sum::<u64>();
         let ready = self.racks.iter().map(|r| u64::from(r.ready())).sum::<u64>();
         if c.built * u64::from(FRAME) != frames + c.weathered
-            || c.loaded != units + c.taken + c.spoiled
+            || c.loaded != units + c.taken + unloaded + c.spoiled
             || c.dried < c.taken + ready
-            || c.dried + units - ready > c.loaded
+            || c.dried + units - ready + unloaded > c.loaded
         {
             return Err("unbalanced drying racks".into());
         }
@@ -272,7 +372,7 @@ impl Preserving {
 
 impl Action {
     pub(in crate::town) fn preserving(self) -> bool {
-        matches!(self, BuildRack | DryFood | TakeDry)
+        matches!(self, BuildRack | DryFood | TakeDry | UnloadRack)
     }
 }
 
@@ -297,7 +397,7 @@ impl Access {
     ) -> Result<(), &'static str> {
         let i = self
             .rack_site()
-            .filter(|_| stores.preserve_enabled())
+            .filter(|_| stores.permits_supply(a))
             .ok_or("no_rack")?;
         let ground = sample(s, travel::center(i));
         if ground.burning || ground.depth > DEEP {
@@ -307,13 +407,14 @@ impl Access {
         match a {
             BuildRack if p.built(i) => Err("equipped"),
             BuildRack if b.rations || b.carrying < FRAME => Err("no_material"),
-            DryFood | TakeDry if !p.built(i) => Err("no_rack"),
+            DryFood | TakeDry | UnloadRack if !p.built(i) => Err("no_rack"),
             DryFood if !p.empty(i) => Err("rack_busy"),
             DryFood if self.batch_size(stores, b) == 0 => Err("no_surplus"),
             BuildRack | DryFood if b.stamina == 0 => Err("exhausted"),
-            TakeDry if b.carrying != 0 => Err("hands_full"),
+            TakeDry | UnloadRack if b.carrying != 0 => Err("hands_full"),
             TakeDry if p.ready(i) == 0 => Err("not_ready"),
-            BuildRack | DryFood | TakeDry => Ok(()),
+            UnloadRack if p.drying(i) == 0 => Err("no_wet"),
+            BuildRack | DryFood | TakeDry | UnloadRack => Ok(()),
             _ => Err("invalid_action"),
         }
     }
@@ -354,7 +455,7 @@ impl Access {
                 });
                 stores.preserving.counts.loaded += u64::from(n);
             }
-            TakeDry => {
+            TakeDry | UnloadRack => {
                 let rack = &mut stores.preserving.racks[j];
                 let batch = rack.batch.as_mut().ok_or("not_ready")?;
                 let n = b.capacity.min(batch.units);
@@ -364,7 +465,11 @@ impl Access {
                 if batch.units == 0 {
                     rack.batch = None;
                 }
-                stores.preserving.counts.taken += u64::from(n);
+                if a == TakeDry {
+                    stores.preserving.counts.taken += u64::from(n);
+                } else {
+                    stores.preserving.ledger.as_mut().unwrap().unloaded += u64::from(n);
+                }
             }
             _ => unreachable!(),
         }

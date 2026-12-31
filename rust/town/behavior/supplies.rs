@@ -29,7 +29,7 @@ impl Decision<'_> {
             .filter(|&i| self.sees(i) && !self.site(from).at(i) && self.clear_path(center(i)))
             .filter_map(|i| {
                 let there = self.site(center(i));
-                [Eat, TakeDry, Harvest, Buy, Process]
+                [Eat, TakeDry, Harvest, UnloadRack, Buy, Process]
                     .into_iter()
                     .find(|&a| there.check(self.s, self.stores, body, a).is_ok())
                     .map(|a| (Intent::new(a, i), center(i)))
@@ -64,6 +64,32 @@ impl Decision<'_> {
         });
         hungry.then(|| self.local(LeaveFood)).flatten()
     }
+    // A frail rack or heavy rain can make keeping the batch indoors
+    // worthwhile, even before the actor needs to eat.
+    pub(super) fn salvage(&self) -> Option<Intent> {
+        if !self.stores.permits_supply(UnloadRack) {
+            return None;
+        }
+        let site = self.site(self.r.motion.position);
+        let i = site.rack_site()?;
+        let (stock, _) = site.pantry(self.stores)?;
+        if self.stores.preserving.drying(i) == 0 || stock >= 24 {
+            return None;
+        }
+        let (_, rain, _) = crate::terrain::climate(self.s.day);
+        if self.stores.preserving.frame(i) > 1
+            && crate::terrain::Terrain::local_rain(self.s, i, self.s.day, rain) < 20
+        {
+            return None;
+        }
+        if self.family.iter().any(|r| {
+            r.body.working.is_some_and(|w| w.action == UnloadRack)
+                && self.site(r.motion.position).at(i)
+        }) {
+            return None;
+        }
+        self.local(UnloadRack)
+    }
     pub(super) fn preserve(&self, task: Action) -> Option<Intent> {
         if !self.stores.preserve_enabled() {
             return None;
@@ -71,7 +97,10 @@ impl Decision<'_> {
         let site = self.site(self.r.motion.position);
         let i = site.rack_site()?;
         let (stock, _) = site.pantry(self.stores)?;
-        if task == DryFood && !preserving::Preserving::fair_weather(self.s, i, self.tick) {
+        if task == DryFood
+            && (!preserving::Preserving::fair_weather(self.s, i, self.tick)
+                || self.stores.permits_supply(UnloadRack) && self.stores.preserving.frame(i) <= 1)
+        {
             return None;
         }
         if stock < if task == BuildRack { 12 } else { 24 }

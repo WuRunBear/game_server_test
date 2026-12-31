@@ -11,6 +11,25 @@ pub(super) enum Kind {
     Vole,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Breeding {
+    Immature,
+    Busy,
+    Recovery,
+    LowEnergy,
+    LowNutrients,
+    Unsafe,
+    Alone,
+    NoMate,
+    Capacity,
+    Crowded,
+    Habitat,
+    Grass,
+    Moisture,
+    Roll,
+    Birth,
+}
+
 pub(super) struct Species {
     pub(super) kind: Kind,
     diet: PlantDiet,
@@ -162,23 +181,33 @@ impl Species {
     }
 
     fn nursery_available(&self, s: &EcologySave, i: usize, rating: u16, roll: u32) -> bool {
-        self.nursery_conditions(self.count(s, i), rating, s.cells[i][2], s.cells[i][1], roll)
+        self.nursery_block(self.count(s, i), rating, s.cells[i][2], s.cells[i][1], roll)
+            .is_none()
     }
 
-    fn nursery_conditions(
+    fn nursery_block(
         &self,
         count: u16,
         rating: u16,
         grass: u8,
         moisture: u8,
         roll: u32,
-    ) -> bool {
-        (2..100).contains(&count)
-            && count * 2 * self.crowding < rating
-            && rating >= 50
-            && grass >= self.grass
-            && moisture >= self.moisture
-            && (roll >> 10).is_multiple_of(self.birth_denominator)
+    ) -> Option<Breeding> {
+        if count < 2 {
+            Some(Breeding::Alone)
+        } else if count >= 100 || count * 2 * self.crowding >= rating {
+            Some(Breeding::Crowded)
+        } else if rating < 50 {
+            Some(Breeding::Habitat)
+        } else if grass < self.grass {
+            Some(Breeding::Grass)
+        } else if moisture < self.moisture {
+            Some(Breeding::Moisture)
+        } else if !(roll >> 10).is_multiple_of(self.birth_denominator) {
+            Some(Breeding::Roll)
+        } else {
+            None
+        }
     }
 
     fn breed(&self, s: &mut EcologySave, i: usize, rating: u16, roll: u32) -> bool {

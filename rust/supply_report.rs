@@ -26,7 +26,35 @@ const COLUMNS: &[(&str, &str)] = &[
     ),
 ];
 
-pub fn run(args: &[String], mut out: impl Write) -> Result<(), Box<dyn std::error::Error>> {
+const LIFE: &str = "deaths predation drowned depleted risk birthdays immature busy recovery lowEnergy lowNutrients unsafe alone noMate capacity crowded habitat grass moisture roll births";
+const JOURNEYS: &[(&str, &str)] = &[
+    ("preserving", "unloaded"),
+    ("losses", "rain decay collapse disaster unknown"),
+    ("rabbit", LIFE),
+    ("vole", LIFE),
+];
+pub fn run(args: &[String], out: impl Write) -> Result<(), Box<dyn std::error::Error>> {
+    report(args, out, false)
+}
+pub fn report(
+    args: &[String],
+    mut out: impl Write,
+    journeys: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use SupplyPolicy::*;
+    let (command, policies, extra): (&str, &[SupplyPolicy], &[_]) = if journeys {
+        (
+            "journeys",
+            &[Sharing, Explore, Local, Company, Salvage],
+            JOURNEYS,
+        )
+    } else {
+        (
+            "supply",
+            &[Original, Watch, Dormancy, Beds, Routes, Racks, Sharing],
+            &[],
+        )
+    };
     let days = args
         .first()
         .map(|s| s.parse::<u64>())
@@ -34,10 +62,10 @@ pub fn run(args: &[String], mut out: impl Write) -> Result<(), Box<dyn std::erro
         .unwrap_or(60);
     let name = args.get(1).map_or("town", String::as_str);
     if args.len() > 2 || days > MAX_SAFE / CYCLE || !identifier(name) {
-        return Err("usage: simulate supply [days] [world]".into());
+        return Err(format!("usage: simulate {command} [days] [world]").into());
     }
     write!(out, "policy")?;
-    for &(group, fields) in COLUMNS {
+    for &(group, fields) in COLUMNS.iter().chain(extra) {
         for field in fields.split_whitespace() {
             if group.is_empty() {
                 write!(out, ",{field}")?;
@@ -47,8 +75,7 @@ pub fn run(args: &[String], mut out: impl Write) -> Result<(), Box<dyn std::erro
         }
     }
     writeln!(out)?;
-    use SupplyPolicy::*;
-    for policy in [Original, Watch, Dormancy, Beds, Routes, Racks, Sharing] {
+    for &policy in policies {
         let mut town = World::town_supply_trial(name, policy)?;
         let label = serde_json::to_value(policy)?;
         for day in 0..=days {
@@ -56,8 +83,14 @@ pub fn run(args: &[String], mut out: impl Write) -> Result<(), Box<dyn std::erro
             let mut row = town.town_census().ok_or("missing town census")?;
             row["grazing"] = meals;
             write!(out, "{}", label.as_str().ok_or("invalid trial")?)?;
-            for &(group, fields) in COLUMNS {
-                let data = if group.is_empty() { &row } else { &row[group] };
+            for &(group, fields) in COLUMNS.iter().chain(extra) {
+                let data = match group {
+                    "" => &row,
+                    "losses" => &row["preserving"]["losses"],
+                    "rabbit" => &row["grazing"]["life"]["rabbits"],
+                    "vole" => &row["grazing"]["life"]["voles"],
+                    _ => &row[group],
+                };
                 for field in fields.split_whitespace() {
                     write!(
                         out,
@@ -95,4 +128,35 @@ fn identical_founding_and_unique_columns() {
         rows.iter()
             .all(|(_, r)| r == &rows[0].1 && r.split(',').count() + 1 == fields.len())
     );
+}
+
+#[test]
+fn journeys_keep_the_legacy_trial_at_identical_founding_and_separate_life_counts() {
+    let mut out = Vec::new();
+    report(&["0".into()], &mut out, true).unwrap();
+    let csv = String::from_utf8(out).unwrap();
+    let mut lines = csv.lines();
+    let fields = lines.next().unwrap().split(',').collect::<Vec<_>>();
+    assert_eq!(
+        fields
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        fields.len()
+    );
+    for field in [
+        "rabbit.unsafe",
+        "vole.depleted",
+        "losses.disaster",
+        "preserving.unloaded",
+    ] {
+        assert!(fields.contains(&field));
+    }
+    let arms: Vec<_> = lines.map(|l| l.split_once(',').unwrap()).collect();
+    assert_eq!(arms.len(), 5);
+    assert!(
+        arms.iter()
+            .all(|arm| arm.1 == arms[0].1 && arm.1.split(',').count() + 1 == fields.len())
+    );
+    assert!(report(&["1".into(), "bad/world".into()], Vec::new(), true).is_err());
 }

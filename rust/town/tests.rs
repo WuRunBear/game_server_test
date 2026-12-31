@@ -4,6 +4,7 @@ use crate::{World, WorldSave, ecology::weather_seed, world::Scene};
 use serde_json::{Value, json};
 
 mod gardens;
+mod journeys;
 mod society;
 mod supply;
 mod work;
@@ -779,7 +780,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 13);
+    assert_eq!(state["version"], 14);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -1007,7 +1008,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 13);
+    assert_eq!(saved["game"]["state"]["version"], 14);
     for (i, a) in old
         .pointer(path)
         .unwrap()

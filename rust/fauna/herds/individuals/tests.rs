@@ -2,6 +2,8 @@ use super::*;
 use crate::ecology::{CYCLE, Ecology, Fox};
 use crate::fauna::grazing::REACH;
 
+mod demography;
+
 const PATCH: usize = 36;
 fn spatial(s: &mut EcologySave, w: &mut Wildlife) {
     s.fine = Some(environment::Ground::new(s, 0));
@@ -95,7 +97,7 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
             .bias(s.day, at)
             < 0.
     );
-    let queue = w.approach(208, &mut s, &t, &f, false);
+    let queue = w.approach(208, &mut s, &t, &f, Foraging::Direct);
     queue.resolve(&mut s, 208, |s, who, meal, plant| {
         assert_eq!(plant, (id, source));
         f.bites.record(who, plant, meal);
@@ -309,7 +311,7 @@ fn a_past_scare_changes_target_after_reload_but_not_after_forgetting() {
     let choose = |w: &Wildlife, s: &EcologySave| {
         let f = Fauna::new(s, &t);
         let mut a = w.animals[0].clone();
-        a.explore(s, &f, 200, a.affect(s, &f));
+        a.explore(s, &f, 200, a.affect(s, &f), Foraging::Direct, None);
         a.goal
     };
     assert_eq!(choose(&w, &s), Some(left));
@@ -574,7 +576,17 @@ fn a_rival_eating_the_last_visible_shoot_interrupts_the_trip_even_after_reload()
         w.rebuild(&s, 199);
         let f = Fauna::new(&s, &t);
         let step = |w: &mut Wildlife, s: &mut EcologySave, tick, recheck| {
-            let queue = w.approach(tick, s, &t, &f, recheck);
+            let queue = w.approach(
+                tick,
+                s,
+                &t,
+                &f,
+                if recheck {
+                    Foraging::Recheck
+                } else {
+                    Foraging::Direct
+                },
+            );
             queue.resolve(s, tick, |s, who, meal, _| w.consume(s, who, meal));
         };
         for tick in 200..=209 {
@@ -924,7 +936,7 @@ fn a_midnight_trip_survives_departure_of_a_neighbour_and_digesting_allows_a_seco
     arrange(&mut w, &s, 1199);
     w.step(1199, &mut s, &t, &f);
     assert!(w.animals[0].goal.is_some());
-    w.take(&mut s, 1);
+    w.take(&mut s, 1, Death::Depleted);
     w.step(1200, &mut s, &t, &f);
     s.day = 1;
     let mut resumed: Wildlife = serde_json::from_value(json!(w)).unwrap();
@@ -949,4 +961,45 @@ fn a_midnight_trip_survives_departure_of_a_neighbour_and_digesting_allows_a_seco
     assert!(count >= 2);
     assert_eq!(w, resumed);
     assert_eq!(s, other);
+}
+
+#[test]
+fn an_outing_can_follow_a_sighting_but_cannot_move_the_other_animal() {
+    let (mut s, t, mut w) = patch(2, 0);
+    spatial(&mut s, &mut w);
+    for (k, a) in w.animals.iter_mut().enumerate() {
+        a.position = Point {
+            x: 410. + 80. * k as f64,
+            y: 450.,
+        };
+    }
+    let f = Fauna::new(&s, &t);
+    w.rebuild(&s, 199);
+    w.animals[0].ate = true;
+    w.animals[0].clock.digest = 800;
+    let mut mood = w.mood(&s, &f, &w.animals[0]);
+    mood.social = 95;
+    mood.curiosity = 65;
+    let peer = w.animals[1].clone();
+    let target = w.company_goal(&s, &f, 0, mood).unwrap();
+    assert_eq!(target, Point { x: 458., y: 450. });
+    let phase = (200..800)
+        .find(|&p| {
+            draw(s.seed ^ w.animals[0].id as u32, s.day, p as usize) % 100
+                < u32::from(mood.curiosity) / 3
+        })
+        .unwrap();
+    w.animals[0].explore(&s, &f, phase, mood, Foraging::Company, Some(target));
+    assert_eq!(w.animals[0].goal, Some(target));
+    assert!(peer == w.animals[1]);
+    let mut solitary = mood;
+    solitary.social = 8;
+    assert_eq!(w.company_goal(&s, &f, 0, solitary), None);
+    w.animals[1].position.x = 640.;
+    w.rebuild(&s, 199);
+    assert_eq!(w.company_goal(&s, &f, 0, mood), None);
+    w.animals[1] = peer;
+    w.rebuild(&s, 199);
+    w.animals[0].ate = false;
+    assert_eq!(w.company_goal(&s, &f, 0, mood), None);
 }

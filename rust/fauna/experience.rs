@@ -105,6 +105,9 @@ struct Place {
 pub(crate) struct Individual {
     pub(crate) genome: Genome,
     places: Vec<Place>,
+    // A bounded trail of empty searches. A meal starts a new search.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    trail: Vec<Point>,
 }
 
 impl Individual {
@@ -112,12 +115,18 @@ impl Individual {
         Self {
             genome,
             places: Vec::new(),
+            trail: Vec::new(),
         }
     }
 
     pub(crate) fn valid(&self, s: &EcologySave, id: u64) -> bool {
         let bounds = 0.0..(s.cols * 100) as f64;
         self.genome.valid(id)
+            && self.trail.len() <= LIMIT
+            && self
+                .trail
+                .iter()
+                .all(|p| bounds.contains(&p.x) && bounds.contains(&p.y))
             && self.places.len() <= LIMIT
             && self.places.windows(2).all(|w| w[0].day <= w[1].day)
             && self
@@ -127,6 +136,9 @@ impl Individual {
     }
 
     pub(crate) fn remember(&mut self, day: u64, at: Point, outcome: Outcome) {
+        if matches!(outcome, Outcome::Meal) {
+            self.trail.clear();
+        }
         let keep = self.genome.retention();
         self.places.retain(|m| {
             day - m.day < keep
@@ -191,6 +203,34 @@ impl Individual {
             .map(|m| at.toward(m.at, sight.min(120.)))
     }
 
+    pub(crate) fn searching(&self) -> bool {
+        !self.trail.is_empty()
+    }
+
+    // Only call after a local scan with no acceptable shoots. A remembered
+    // meal inside this empty view no longer warrants a return journey.
+    pub(super) fn scanned(&mut self, at: Point, sight: f64) {
+        self.places
+            .retain(|m| m.outcome != Outcome::Meal || m.at.distance_squared(at) > sight * sight);
+        if self
+            .trail
+            .last()
+            .is_some_and(|p| p.distance_squared(at) < 16. * 16.)
+        {
+            return;
+        }
+        if self.trail.len() == LIMIT {
+            self.trail.remove(0);
+        }
+        self.trail.push(at);
+    }
+    pub(super) fn search_score(&self, day: u64, p: Point) -> f64 {
+        let mut value = self.bias(day, p);
+        for at in &self.trail {
+            value -= (195. - at.distance_squared(p).sqrt()).max(0.);
+        }
+        value
+    }
     pub(crate) fn view(&self, day: u64) -> Value {
         let days = self.genome.retention();
         json!({"generation": self.genome.generation, "pace": self.genome.pace(),

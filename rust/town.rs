@@ -185,7 +185,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=13, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=14, 10)
         ) || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
@@ -391,7 +391,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 13,
+            version: 14,
             ecology,
             settlement: self.clone(),
         }
@@ -427,16 +427,27 @@ impl Town {
         let phase = (tick - 1) % CYCLE + 1;
         eco.terrain.life_step(&mut eco.state, tick);
         eco.hunters(tick, &mut self.wildlife);
-        let watch = self.stores.enabled(SupplyPolicy::Watch);
+        use crate::fauna::grazing::Foraging;
+        let strategy = if self.stores.enabled(SupplyPolicy::Company) {
+            Foraging::Company
+        } else if self.stores.enabled(SupplyPolicy::Local) {
+            Foraging::Local
+        } else if self.stores.enabled(SupplyPolicy::Explore) {
+            Foraging::Explore
+        } else if self.stores.enabled(SupplyPolicy::Watch) {
+            Foraging::Recheck
+        } else {
+            Foraging::Direct
+        };
         let mut arrivals =
             self.wildlife
-                .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna, watch);
+                .approach(phase, &mut eco.state, &eco.terrain, &eco.fauna, strategy);
         self.stock.approach(
             tick,
             &mut eco.state,
             &mut self.stores.yards,
             &mut arrivals,
-            watch,
+            strategy,
         );
         arrivals.resolve(&mut eco.state, phase, |s, who, meal, source| {
             eco.fauna.bites.record(who, source, meal);

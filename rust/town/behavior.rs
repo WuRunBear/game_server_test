@@ -258,7 +258,8 @@ impl Decision<'_> {
             Pickup if self.r.plan == Some(task) || self.local(Pickup).is_some() => None,
             Pickup => self.closest_meal(Some(i)).map(|p| p.toward(from, 10.)),
             Walk => Some(center(i).toward(from, 30.)),
-            Eat | Harvest | TakeDry | Feed | Take | Store | Sell | Buy | Process | Steal
+            Eat | Harvest | TakeDry | UnloadRack | Feed | Take | Store | Sell | Buy | Process
+            | Steal
                 if !self.site(from).at(i) =>
             {
                 Some(center(i).toward(from, 40.))
@@ -282,6 +283,7 @@ impl Decision<'_> {
             .local(Pickup)
             .or_else(|| self.local(Harvest))
             .or_else(|| self.local(TakeDry))
+            .or_else(|| (hunger >= 4).then(|| self.local(UnloadRack)).flatten())
         {
             return Some(harvest);
         }
@@ -437,7 +439,11 @@ impl Decision<'_> {
         if self.r.body.stamina < 3 + self.affect.shelter / 25 {
             return self.local(Rest);
         }
-        if let Some(task) = self.garden_work().or_else(|| self.preserve(DryFood)) {
+        if let Some(task) = self
+            .salvage()
+            .or_else(|| self.garden_work())
+            .or_else(|| self.preserve(DryFood))
+        {
             return Some(task);
         }
         // Surplus wages can buy a preserved ration for the journey home.
@@ -603,7 +609,7 @@ impl Town {
         }
         let nearby:Vec<_>=visible(r.motion.position).map(|i|json!({
             "cellId":format!("h{i}"),"grass":s.cells[i][2],
-            "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.preserving.ready(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
+            "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.preserving.ready(i),"drying":self.stores.preserving.drying(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
         })).collect();
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,

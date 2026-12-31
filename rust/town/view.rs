@@ -39,6 +39,10 @@ impl crate::World {
         {
             return Err("expected an offline town and at most one day".into());
         }
+        let crate::world::Scene::Landscape(l) = &mut self.scene else {
+            unreachable!()
+        };
+        l.town.as_mut().unwrap().wildlife.start_demography();
         let mut wild = std::collections::HashSet::new();
         let mut stock = std::collections::HashSet::new();
         let (mut wild_bites, mut stock_bites, mut shared) = (0_u64, 0_u64, 0_u64);
@@ -62,8 +66,12 @@ impl crate::World {
                 }
             }
         }
+        let crate::world::Scene::Landscape(l) = &mut self.scene else {
+            unreachable!()
+        };
+        let life = l.town.as_mut().unwrap().wildlife.take_demography();
         Ok(
-            json!({"wildDiners":wild.len(),"stockDiners":stock.len(),"wildBites":wild_bites,
+            json!({"life":life, "wildDiners":wild.len(),"stockDiners":stock.len(),"wildBites":wild_bites,
             "stockBites":stock_bites,"sharedBites":shared,"grassRemoved":wild_bites+stock_bites-shared}),
         )
     }

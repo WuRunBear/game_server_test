@@ -157,7 +157,7 @@ fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration
     assert!((1..10).contains(&view["sun"].as_u64().unwrap()));
     assert_eq!(view["drying"], 8);
     let mut copy: Preserving = serde_json::from_value(json!(stores.preserving)).unwrap();
-    copy.restore(13, true, s.day * CYCLE, &s).unwrap();
+    copy.restore(14, true, s.day * CYCLE, &s).unwrap();
     s.day += 1;
     stores.preserving.dawn(&mut s);
     copy.dawn(&mut s.clone());
@@ -186,11 +186,87 @@ fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration
     assert!(stores.preserving.empty(COMMON));
     stores
         .preserving
-        .restore(13, true, s.day * CYCLE, &s)
+        .restore(14, true, s.day * CYCLE, &s)
         .unwrap();
     perform(&mut s, &mut stores, &mut a, end, DryFood);
     assert!(!a.rations);
     assert_eq!(stores.preserving.view(COMMON).unwrap()["sun"], 0);
+}
+
+#[test]
+fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
+    let (mut s, mut stores) = loaded();
+    s.day += 1;
+    stores.preserving.dawn(&mut s);
+    let sunlight = stores.preserving.view(COMMON).unwrap()["sun"].clone();
+    let here = at(COMMON, s.day * CYCLE);
+    let mut visitor = Human::new(4, 0);
+    stores.supply = Some(SupplyPolicy::Sharing);
+    assert_eq!(
+        here.check(&s, &stores, &visitor, UnloadRack),
+        Err("no_rack")
+    );
+    stores.supply = Some(SupplyPolicy::Salvage);
+    perform(&mut s, &mut stores, &mut visitor, here, UnloadRack);
+    assert!(visitor.rations);
+    assert_eq!(visitor.carrying, 4);
+    let end = at(COMMON, visitor.ready_at);
+    assert_eq!(
+        end.check(&s, &stores, &visitor, UnloadRack),
+        Err("hands_full")
+    );
+    assert_eq!(stores.preserving.view(COMMON).unwrap()["sun"], sunlight);
+    let mut copy: Preserving = serde_json::from_value(json!(&stores.preserving)).unwrap();
+    copy.restore(14, true, end.tick, &s).unwrap();
+    assert_eq!(copy.drying(COMMON), 4);
+    assert_eq!(copy.unloaded(), 4);
+    assert_eq!(copy.summary()["taken"], 0);
+    let mut last = Human::new(8, 0);
+    let mut rival = last.clone();
+    end.begin(&s, &stores, &mut last, UnloadRack).unwrap();
+    end.begin(&s, &stores, &mut rival, UnloadRack).unwrap();
+    let finished = at(COMMON, last.ready_at);
+    assert_eq!(
+        finished.progress(&mut s, &mut stores, &mut last),
+        Some(true)
+    );
+    assert_eq!(
+        finished.progress(&mut s, &mut stores, &mut rival),
+        Some(false)
+    );
+    assert_eq!((last.carrying, rival.carrying), (4, 0));
+    assert_eq!(
+        finished.check(&s, &stores, &rival, UnloadRack),
+        Err("no_wet")
+    );
+    perform(&mut s, &mut stores, &mut last, finished, DryFood);
+    assert_eq!(stores.preserving.view(COMMON).unwrap()["sun"], 0);
+    assert_eq!(stores.preserving.unloaded(), 8);
+    assert_eq!(
+        stores.preserving.material() + u64::from(visitor.carrying),
+        12
+    );
+    stores
+        .preserving
+        .restore(14, true, last.ready_at, &s)
+        .unwrap();
+    // Resume the earlier partial batch. It finishes during the next withdrawal.
+    stores.preserving = copy;
+    let start = at(COMMON, (s.day + 1) * CYCLE - 10);
+    start.begin(&s, &stores, &mut rival, UnloadRack).unwrap();
+    s.day += 1;
+    stores.preserving.dawn(&mut s);
+    assert_eq!(
+        at(COMMON, rival.ready_at).progress(&mut s, &mut stores, &mut rival),
+        Some(false)
+    );
+    assert_eq!(rival.carrying, 0);
+    assert_eq!(stores.preserving.ready(COMMON), 4);
+    assert_eq!(stores.preserving.summary()["dried"], 4);
+    assert_eq!(
+        at(COMMON, rival.ready_at).check(&s, &stores, &rival, UnloadRack),
+        Err("no_wet")
+    );
 }
 
 #[test]
@@ -201,16 +277,18 @@ fn rain_cannot_finish_a_batch_and_nightfall_cannot_claim_daylight() {
         sun: 0,
         dried: 0,
     };
-    batch.dawn(1, 0, 10);
+    assert!(batch.dawn(1, 0, 10).is_none());
     assert_eq!(batch.sun, 0);
-    batch.dawn(2, 9, 6);
+    assert!(batch.dawn(2, 9, 6).is_none());
     assert_eq!(batch.sun, 4);
-    batch.dawn(3, 24, 9);
+    assert!(matches!(batch.dawn(3, 24, 9), Some(Loss::Rain)));
     assert_eq!((batch.units, batch.sun, batch.dried), (5, 2, 0));
-    batch.dawn(4, 0, 10);
+    assert!(matches!(batch.dawn(4, 0, 10), Some(Loss::Decay)));
     assert_eq!((batch.units, batch.sun, batch.dried), (4, SUN, 4));
-    batch.dawn(5, 24, 10);
+    assert!(matches!(batch.dawn(5, 24, 10), Some(Loss::Rain)));
     assert_eq!(batch.units, 3);
+    assert!(matches!(batch.dawn(14, 24, 10), Some(Loss::Rain)));
+    assert_eq!(batch.units, 2);
 }
 
 #[test]
@@ -229,7 +307,7 @@ fn rot_wear_fire_and_flood_return_every_unit_to_litter() {
         for day in 21..=46 {
             s.day = day;
             racks.dawn(&mut s);
-            racks.restore(13, true, s.day * CYCLE, &s).unwrap();
+            racks.restore(14, true, s.day * CYCLE, &s).unwrap();
             assert_eq!(racks.material() + u64::from(s.litter[COMMON] - before), 12);
             if hazard > 0 {
                 assert_eq!(racks.material(), 0);
@@ -237,25 +315,71 @@ fn rot_wear_fire_and_flood_return_every_unit_to_litter() {
         }
         assert_eq!(racks.summary()["weathered"], 4);
         assert_eq!(racks.summary()["spoiled"], 8);
+        let losses = &racks.summary()["losses"];
+        if hazard > 0 {
+            assert_eq!(losses["disaster"], 8);
+        } else {
+            assert!(losses["decay"].as_u64().unwrap() > 0);
+            assert!(losses["collapse"].as_u64().unwrap() > 0);
+        }
         assert!(!racks.built(COMMON));
     }
+}
+
+#[test]
+fn v13_losses_stay_unknown_and_v14_must_balance_every_cause() {
+    let (mut s, mut stores) = loaded();
+    for day in 21..=32 {
+        s.day = day;
+        stores.preserving.dawn(&mut s);
+    }
+    let tick = s.day * CYCLE;
+    let old = stores.preserving;
+    let mut value = json!(&old);
+    value.as_object_mut().unwrap().remove("ledger");
+    let mut copy: Preserving = serde_json::from_value(value).unwrap();
+    assert!(copy.restore(14, true, tick, &s).is_err());
+    copy.restore(13, true, tick, &s).unwrap();
+    assert!(old.counts.spoiled > 0);
+    assert_eq!(copy.material(), old.material());
+    assert_eq!(copy.summary()["losses"]["unknown"], old.counts.spoiled);
+    copy.restore(14, true, tick, &s).unwrap();
+    assert!(copy.restore(13, true, tick, &s).is_err());
+    assert!(copy.restore(14, false, tick, &s).is_err());
+    for (field, n) in [("rain", 1), ("disaster", u64::MAX)] {
+        let mut value = json!(&copy);
+        value["ledger"]["losses"][field] = json!(n);
+        let mut invalid: Preserving = serde_json::from_value(value).unwrap();
+        assert!(invalid.restore(14, true, tick, &s).is_err());
+    }
+    let mut value = json!(&copy);
+    value["ledger"]["losses"]
+        .as_object_mut()
+        .unwrap()
+        .remove("decay");
+    assert!(serde_json::from_value::<Preserving>(value).is_err());
+    let mut empty = Preserving::new();
+    empty.ledger = None;
+    empty.restore(13, false, tick, &s).unwrap();
+    assert_eq!(empty.material(), 0);
+    empty.restore(14, false, tick, &s).unwrap();
 }
 
 #[test]
 fn old_saves_gain_no_stock_and_bad_clocks_or_totals_fail_closed() {
     let (s, stores) = loaded();
     let mut old = Preserving::default();
-    assert!(old.restore(13, true, s.day * CYCLE, &s).is_err());
+    assert!(old.restore(14, true, s.day * CYCLE, &s).is_err());
     old.restore(12, true, s.day * CYCLE, &s).unwrap();
     assert_eq!(old.material(), 0);
     let p = stores.preserving;
     p.clone()
-        .restore(13, true, s.day * CYCLE + 190, &s)
+        .restore(14, true, s.day * CYCLE + 190, &s)
         .unwrap();
     assert!(p.clone().restore(12, true, s.day * CYCLE, &s).is_err());
     assert!(
         p.clone()
-            .restore(13, false, s.day * CYCLE + 190, &s)
+            .restore(14, false, s.day * CYCLE + 190, &s)
             .is_err()
     );
     for (path, value) in [
@@ -266,12 +390,13 @@ fn old_saves_gain_no_stock_and_bad_clocks_or_totals_fail_closed() {
         ("/counts/dried", json!(8)),
         ("/counts/taken", json!(1)),
         ("/counts/weathered", json!(1)),
+        ("/ledger/unloaded", json!(1)),
     ] {
         let mut bad = json!(&p);
         *bad.pointer_mut(path).unwrap() = value;
         let mut invalid: Preserving = serde_json::from_value(bad).unwrap();
         assert!(
-            invalid.restore(13, true, s.day * CYCLE + 190, &s).is_err(),
+            invalid.restore(14, true, s.day * CYCLE + 190, &s).is_err(),
             "{path}"
         );
     }

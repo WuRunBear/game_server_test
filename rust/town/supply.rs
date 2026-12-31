@@ -17,8 +17,12 @@ pub enum SupplyPolicy {
     Beds,
     Routes,
     Racks,
-    #[default]
     Sharing,
+    Explore,
+    Local,
+    Company,
+    #[default]
+    Salvage,
 }
 
 impl crate::World {
@@ -39,7 +43,9 @@ impl Stores {
         self.enabled(SupplyPolicy::Racks)
     }
     pub(super) fn permits_supply(&self, a: Action) -> bool {
-        if a.preserving() {
+        if a == UnloadRack {
+            self.enabled(SupplyPolicy::Salvage)
+        } else if a.preserving() {
             self.preserve_enabled()
         } else {
             !matches!(a, LeaveFood | Pickup) || self.enabled(SupplyPolicy::Sharing)
@@ -57,8 +63,19 @@ impl Town {
         if (version >= 13) != st.supply.is_some() {
             return Err("invalid supply policy".into());
         }
+        if version < 14 && st.enabled(SupplyPolicy::Explore) {
+            return Err("unexpected foraging rules".into());
+        }
+        if !st.enabled(SupplyPolicy::Explore)
+            && (self.stock.has_trails() || self.wildlife.has_trails())
+        {
+            return Err("unexpected search history".into());
+        }
         let enabled = st.preserve_enabled();
         st.preserving.restore(version, enabled, tick, s)?;
+        if !st.permits_supply(UnloadRack) && st.preserving.unloaded() != 0 {
+            return Err("unexpected rack withdrawals".into());
+        }
         let sharing = st.enabled(SupplyPolicy::Sharing);
         st.portions.restore(version, sharing, tick, s)?;
         if self.residents.iter().any(|r| {
@@ -78,7 +95,7 @@ impl Town {
         {
             return Err("unexpected supply action".into());
         }
-        if version < 13 {
+        if version < 13 || version == 13 && st.supply == Some(SupplyPolicy::Sharing) {
             st.supply = Some(SupplyPolicy::default());
         }
         Ok(())

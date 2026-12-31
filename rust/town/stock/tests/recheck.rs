@@ -95,3 +95,49 @@ fn a_distant_animal_cannot_see_its_housemate_emptying_the_trough() {
     }
     panic!("the trough never came into view");
 }
+
+#[test]
+fn remote_fodder_cannot_change_an_explorers_departure() {
+    let (mut eco, mut herd, mut yards) = open_field();
+    eco.rooted = Some(Rooted::found(&mut eco));
+    herd.animals[0].motion = Motion::at(center(HOME + 3));
+    herd.animals[0].cell = HOME + 3;
+    let decide = |feed: u16, strategy| {
+        let mut candidate = herd.clone();
+        let mut yard = yards[0].clone();
+        yard.feed = feed;
+        let mood = candidate.animals[0].affect(&eco, &candidate.animals);
+        candidate.animals[0].plan(1, &eco, &yard, mood, strategy);
+        candidate
+    };
+    let fed = decide(2, Foraging::Local);
+    assert!(fed == decide(0, Foraging::Local));
+    assert_eq!(
+        decide(2, Foraging::Explore).animals[0].motion.goal,
+        Some(center(HOME))
+    );
+    let goal = fed.animals[0].motion.goal.unwrap();
+    let sight = Animal::sight(herd.animals[0].affect(&eco, &herd.animals));
+    let length = goal.distance_squared(center(HOME + 3)).sqrt();
+    assert!(length <= sight.min(119.) + 1e-8);
+    let visible = fed.entities(|_, _| true, &eco, 1, &Bites::default());
+    assert_eq!(visible[0]["searchGoal"], json!(goal));
+    let far = fed.entities(
+        |x, y| x != goal.x || y != goal.y,
+        &eco,
+        1,
+        &Bites::default(),
+    );
+    assert!(far[0].get("searchGoal").is_none());
+    let mut resumed: Stock = serde_json::from_value(json!(fed)).unwrap();
+    resumed.restore_motion(14, &eco, 1).unwrap();
+    resumed.validate(&[HOME], &eco).unwrap();
+    yards[0].feed = 2;
+    let a = &mut resumed.animals[0];
+    a.cell = HOME;
+    a.motion = Motion::at(center(HOME));
+    let mood = a.affect(&eco, &[]);
+    a.plan(2, &eco, &yards[0], mood, Foraging::Local);
+    assert!(a.feeding.is_some());
+    assert_eq!(yards[0].feed, 2);
+}

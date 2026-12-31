@@ -222,6 +222,8 @@ dialog span{font-size:13px;color:#c5d7c9}
 #track{background:#173c32;color:#ffdf83;border:1px solid #ffdf83;transform:translate(-50%,calc(-100% - 17px))}
 #trail{border-top:2px dashed #fff3a0;transform-origin:0 0;filter:drop-shadow(0 1px 1px #15342b)}
 #trail.visiting{border-color:#aaf1fe}
+#trail.exploring,#trail.exploring:after{border-color:#ffb367}
+#trail.exploring:before{content:"";position:absolute;left:min(60%,44px);top:-6px;width:7px;height:7px;border:solid #ffe2a5;border-width:3px 3px 0 0;transform:rotate(45deg)}
 #actors .resident.sought{outline:2px dashed #aaf1fe;outline-offset:3px;border-radius:50%;z-index:2}
 .summary :is(#track,#sparks,#trail){display:none}
 #clocks{padding:0 14px 10px}
@@ -519,6 +521,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <p id="farmBreakdown"></p>
         <p id="farmProducts"></p>
         <p id="rackTotals"></p>
+        <p id="rackLosses"></p>
         <p id="portionTotals"></p>
         <small id="foodGuide" hidden>播种时优先挑选根部条件合适的空位。饥饿的居民会寻找看得见的现成食物。放下的食物谁都可以捡，过期后成为枯落物。</small>
         <small>蛋奶按在世家畜各自最近一次结算统计。点选地图上的作物可跟踪生长。</small>
@@ -653,7 +656,8 @@ const farmActions = {
   harvest:['收菜','空手收获成熟作物，带走口粮并留种'],
   buildrack:['搭晒架','用 4 点鲜草和 1 体力搭架，耗时 120 步。'],
   dryfood:['晒食物','先晒手中食物，空手可用有权取用的余粮，仓内留 12 点。每批最多 12 点，耗时 70 步、1 体力。'],
-  takedry:['取干粮','空手到晒架取干粮，耗时 40 步。']
+  takedry:['取干粮','空手到晒架取干粮，耗时 40 步。'],
+  unloadrack:['收回湿粮','空手收回湿粮作普通口粮，耗时 40 步。取走部分失去晾晒进度，架上余粮继续晾晒。']
 };
 const portionActions = {
   leavefood:['放下食物','在脚下放下最多 2 点食物，任何人都能捡，耗时 30 步。'],
@@ -685,7 +689,7 @@ const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯�
 const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
   pile_full:'附近放下的食物太多，换个位置试试。',
-  no_rack:'请靠近民居或广场，确认已搭好晒架。',rack_busy:'架上还有食物，先等它晒干并取走。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',
+  no_rack:'请靠近民居或广场，确认已搭好晒架。',rack_busy:'架上还有食物，请先腾空晒架。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',no_wet:'晒架已空或粮食已经晒干。',
   clean:'身上很干净，暂时不用洗漱。',
   no_garden:'请靠近居民住宅或广场的菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
   unripe:'暂时没有成熟作物。',no_litter:'附近没有枯落物。',compost_full:'堆肥已满。',no_water:'蓄水和附近可引的水都不够。',not_dry:'菜园暂时无需浇灌。',
@@ -702,6 +706,7 @@ const errors = {
 const actionErrors={
   wash:{no_water:'请前往有蓄水的菜园或安全浅水。'},
   buildrack:{equipped:'这里已经有晒架。',no_material:'搭晒架需要 4 点鲜草。'},
+  unloadrack:{hands_full:'空手才能收回湿粮。'},
   leavefood:{empty_hands:'手里没有食物可以放下。'},
   pickup:{depleted:'附近已经没有可捡的食物。',hands_full:'请先腾出双手再捡食物。'}
 };
@@ -1244,7 +1249,10 @@ function farmStats(state){
   text('farmWater',g?.cistern==null?'':'全镇蓄水 '+g.cistern+' 点 · 休眠中的野草种子 '+g.dormant+thick(g.coated)+' · 累计萌发 '+g.sprouted+thick(g.delayed));
   text('farmBreakdown',!g?'':'全镇累计　采草 '+g.picked+' 点（留根采集 '+g.clipped+' 次） · 筛种 '+g.sorted+' 次 · 播种 '+g.planted+' 株 · 收获 '+g.harvested+' 点 · 枯萎 '+g.wilted+' 株 · 堆肥发酵 '+g.composted+' 点 · 浇灌 '+g.irrigated+' 次');
   text('farmProducts','鸡蛋 '+(state.eggs-(state.duckEggs||0))+' 点 · 鸭蛋 '+(state.duckEggs||0)+' 点 · 绵羊奶 '+(state.milk-(state.goatMilk||0))+' 点 · 山羊奶 '+(state.goatMilk||0)+' 点');
-  text('rackTotals',!r?'':'晒架 '+r.racks+' 座 · 晾晒中 '+r.drying+' 点 · 干粮 '+r.ready+' 点。累计搭架 '+r.built+' 座 · 上架 '+r.loaded+' 点 · 晒干 '+r.dried+' 点 · 取走 '+r.taken+' 点 · 食物损耗 '+r.spoiled+' 点'+(r.weathered==null?'':' · 架材损耗 '+r.weathered+' 点')+'。');
+  const loss=r?.losses;
+  text('rackTotals',!r?'':'晒架 '+r.racks+' 座 · 晾晒中 '+r.drying+' 点 · 干粮 '+r.ready+' 点。累计搭架 '+r.built+' 座 · 上架 '+r.loaded+' 点 · 晒干 '+r.dried+' 点 · 取走干粮 '+r.taken+' 点'
+    +(r.unloaded==null?'':' · 收回湿粮 '+r.unloaded+' 点')+(r.weathered==null?'':' · 架材损耗 '+r.weathered+' 点')+'。');
+  text('rackLosses',!r?'':'架上食物累计损耗 '+r.spoiled+' 点'+(!loss?'':'（雨淋 '+loss.rain+' · 腐烂 '+loss.decay+' · 晒架倒塌 '+loss.collapse+' · 灾害 '+loss.disaster+' · 原因不明 '+loss.unknown+'）'));
   text('portionTotals',!p?'':'地上食物 '+p.onGround+' 点。累计放下 '+p.placed+' 点 · 捡起 '+p.taken+' 点 · 腐烂 '+p.spoiled+' 点。');
 }
 function rackStatus(r){
@@ -1278,7 +1286,8 @@ function inspectGarden(site){
   $('crops').replaceChildren(...list);
 }
 function farmTools(g) {
-  text('rackHere',rackStatus(personal.rack));
+  const canUnload=personal.rack?.drying && personal.actions.includes('unloadrack');
+  text('rackHere',rackStatus(personal.rack)+(canUnload?'。收回作口粮的部分会失去晾晒进度，余粮继续晾晒。':''));
   $('farmHere').hidden=!g;
   if(!g)return;
   const tip=g.ripe && personal.carrying?'空手才能收菜。':
@@ -1655,6 +1664,12 @@ function visitTarget(e){
   const peer=subjects.get(e?.needs?.visiting);
   return peer?.kind==='resident' && inView(peer)?peer:null;
 }
+// A search heads toward a point, without claiming a food source there.
+function searchTarget(e) {
+  const goal=e?.searchGoal;
+  return goal && Number.isFinite(goal.x) && Number.isFinite(goal.y)
+    && !e.shootId && !e.bite && !e.working && e.exposure?.alive!==false ? goal : null;
+}
 function barterSummary(t) {
   $('barterTotals').hidden=$('barterFilter').hidden=!t;
   if(!t)return;
@@ -1759,6 +1774,8 @@ function compare(before,e,current) {
     const action=laysEggs(e)?'产蛋':'产奶';
     return report(action,'家 '+e.home,action);
   }
+  const search=searchTarget(e);
+  if(search && !searchTarget(before))return report('开始探索','前往（'+coords(search)+'）','');
 }
 const bitten=new Set();
 function spark(row) {
@@ -1918,10 +1935,9 @@ function clockValue(e) {
   if(e.working)return '剩 '+until(e.working.endsAt);
   if(e.barter?.pending)return (e.barter.pending.stage==='approaching'?'限时 ':'剩 ')+until(e.barter.pending.until);
   if(e.kind==='me')return personal.readyAt>snapshot.tick?'恢复中':'可以行动';
-  if(e.moving){
-    const shoot=subjects.get(e.shootId);
-    return shoot?'距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)):'移动中';
-  }
+  const goal=searchTarget(e) || (e.moving && subjects.get(e.shootId));
+  if(goal)return '距目标 '+Math.ceil(Math.hypot(e.x-goal.x,e.y-goal.y));
+  if(e.moving)return '移动中';
   // An idle animal's next wake-up isn't the duration of an action.
   return plants[e.kind] && e.nextAt>snapshot.tick?until(e.nextAt):'';
 }
@@ -1929,37 +1945,39 @@ function updateClocks() {
   const o=observation;
   if(o.repaint && snapshot.tick>=o.repaint && !o.frozen && !$('feed').matches(':hover,:focus-within'))showLog();
   const follow=subjects.get(pinned);
-  const peer=visitTarget(follow);
+  const peer=visitTarget(follow),search=searchTarget(follow);
   $('approachFood').hidden=follow?.kind!=='portion' || !personal || personal.exposure?.alive===false
     || !!personal.working || !!pending || Math.hypot(follow.x-viewpoint.x,follow.y-viewpoint.y)<=25;
   $('track').hidden=!follow || follow.kind==='me';
   $('trail').hidden=true;
+  $('trail').classList.toggle('visiting',!!peer);
+  $('trail').classList.toggle('exploring',!!search);
   if(follow) {
     if(follow.kind!=='me'){
       const label=$('track');
       text('track',actorName(follow)+' · '+activity(follow));
       place(label,follow.x,follow.y);
-      const goal=peer || subjects.get(follow.shootId);
+      const goal=peer || search || subjects.get(follow.shootId);
       if(goal){
         const line=$('trail'),dx=goal.x-follow.x,dy=goal.y-follow.y;
-        line.classList.toggle('visiting',!!peer);
         place(line,follow.x,follow.y);
         line.style.width=Math.hypot(dx,dy)*scale+'px';
         line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
-        line.hidden=false;
+        line.hidden=dx===0 && dy===0;
       }
     }
     const event=o.focus[0];
     const shoot=follow.shootId || o.focus.find(row=>row.shoot && row.id===pinned)?.shoot;
     const link=$('followTarget'),id=peer?.id || shoot;
-    link.hidden=!id || !subjects.has(id);
+    link.hidden=!!search || !id || !subjects.has(id);
     if(!link.hidden && link.dataset.id!==id){
       link.dataset.id=id;
       text('followTarget','跟踪'+(peer?peer.name:'草丛 '+shortId(id))+'　→');
     }
     text('recentOne',event?'第 '+Math.floor(event.tick/1200)+' 天 '+daySeconds(event.tick)+' 秒 · '+event.name+' '+event.verb+' · '+event.note:'');
     const visit=follow.needs?.visiting;
-    const status=visit?'去找 '+companionName(visit)+(peer?' · 相距 '+Math.ceil(Math.hypot(peer.x-follow.x,peer.y-follow.y)):' · 同伴在视野外'):
+    const status=search?'探索目标（'+coords(search)+'）':
+      visit?'去找 '+companionName(visit)+(peer?' · 相距 '+Math.ceil(Math.hypot(peer.x-follow.x,peer.y-follow.y)):' · 同伴在视野外'):
       follow.working || follow.barter?.pending?activity(follow):plants[follow.kind]?'预计下次代谢':'';
     const gut=follow.digestAt>snapshot.tick?'消化一口还需 '+until(follow.digestAt):'';
     text('forecast',follow.exposure?.alive===false?deathLabel(follow)+'，后续行动停止':
@@ -2211,6 +2229,7 @@ function activity(e) {
   if (e.kind==='me') return '由你控制';
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
   if (e.bite)return '吃到草丛 '+shortId(e.bite.shootId);
+  if (searchTarget(e))return '正在探索';
   if (e.activity==='grazing')return '已取食';
   if (e.shootId) return (e.activity==='fleeing'?'避敌去往':'走向')+'草株 #'+e.shootId.split('-').pop();
   if (e.activity==='roaming' && wildlife[e.kind]) return e.moving?'游走':'停留';
@@ -2326,7 +2345,7 @@ function inspect(cell) {
   inspectPortions(cell?.food || []);
   // Moving actors publish new coordinates each step. Only refresh the
   // inspection rows when a displayed attribute or membership changes.
-  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','age','energy','nutrients','eaten','ration','brood','produced','needs','visiting']);
+  const key = JSON.stringify([pinned,people,stock,wild],['id','moving','activity','working','action','shootId','searchGoal','age','energy','nutrients','eaten','ration','brood','produced','needs','visiting']);
   if (memberKey === key) return;
   memberKey = key;
   const list = [];

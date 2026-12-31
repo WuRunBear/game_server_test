@@ -12,8 +12,8 @@ use crate::{
         Body, deposit,
         experience::{Genome, Individual, Outcome},
         grazing::{
-            BASE_SIGHT, BITE, Bites, Consumer, Diner, Feeding, Grazing, choose_shoot, edible_shoot,
-            forage_near, in_sight, refuge, safe_at, wander, within_reach,
+            BASE_SIGHT, BITE, Bites, Consumer, Diner, Feeding, Foraging, Grazing, choose_shoot,
+            edible_shoot, forage_near, in_sight, refuge, safe_at, scout, wander, within_reach,
         },
     },
     food::{PlantDiet, PlantFood, PlantSource},
@@ -467,7 +467,14 @@ impl Animal {
         ground.depth > DEEP && !ground.burning
     }
 
-    fn plan(&mut self, tick: u64, eco: &EcologySave, yard: &Yard, mood: Affect) {
+    fn plan(
+        &mut self,
+        tick: u64,
+        eco: &EcologySave,
+        yard: &Yard,
+        mood: Affect,
+        strategy: Foraging,
+    ) {
         let at = self.motion.position;
         let profile = self.species.traits();
         let hungry = self.eaten < profile.ration;
@@ -506,7 +513,11 @@ impl Animal {
         }
 
         let trough = center(self.home);
-        let feeding = hungry && yard.feed > 0 && safe_at(eco, trough);
+        // Knowing where home is does not reveal whether the trough has
+        // been refilled. Previous meals still provide a direction to try.
+        let visible = !matches!(strategy, Foraging::Local | Foraging::Company)
+            || at.distance_squared(trough) <= sight * sight;
+        let feeding = hungry && visible && yard.feed > 0 && safe_at(eco, trough);
         if feeding && within_reach(at, trough) {
             self.start_trough(tick, eco, yard);
             return;
@@ -515,11 +526,21 @@ impl Animal {
         // physical return to the trough can consume stored provisions.
         if hungry && !feeding {
             self.activity = Activity::Hungry;
-            self.motion.goal = self
-                .traits()
-                .search(eco.day, at, sight)
-                .filter(|&goal| safe_at(eco, goal))
-                .or_else(|| wander(eco, at, roll, |_| true));
+            self.motion.goal = if strategy.explores() {
+                scout(
+                    eco,
+                    at,
+                    sight,
+                    roll,
+                    self.individual.as_mut().unwrap(),
+                    |_| true,
+                )
+            } else {
+                self.traits()
+                    .search(eco.day, at, sight)
+                    .filter(|&goal| safe_at(eco, goal))
+                    .or_else(|| wander(eco, at, roll, |_| true))
+            };
         } else if !feeding && at.distance_squared(trough) <= 28. * 28. {
             self.activity = Activity::Sleeping;
             self.clock.wait = MAX_PAUSE;
@@ -709,6 +730,11 @@ pub(super) struct Stock {
 }
 
 impl Stock {
+    pub(super) fn has_trails(&self) -> bool {
+        self.animals
+            .iter()
+            .any(|a| a.individual.as_ref().is_some_and(|i| i.searching()))
+    }
     pub(super) fn diner_id(&self, index: usize) -> u64 {
         self.animals[index].id
     }
@@ -1043,9 +1069,9 @@ impl Stock {
         eco: &mut EcologySave,
         yards: &mut [Yard],
         arrivals: &mut Grazing,
-        recheck_forage: bool,
+        strategy: Foraging,
     ) {
-        if recheck_forage && eco.spatial() {
+        if strategy.rechecks() && eco.spatial() {
             // Stop before paying for a new stride. Previously accrued effort,
             // basal metabolism and digestion still count on a change of plan.
             for k in 0..self.animals.len() {
@@ -1133,7 +1159,7 @@ impl Stock {
                     .expect("validated yard");
                 let mood = self.animals[k].affect(eco, &self.animals);
                 let a = &mut self.animals[k];
-                a.plan(tick, eco, yard, mood);
+                a.plan(tick, eco, yard, mood, strategy);
                 a.contact(tick, eco, k, arrivals);
                 continue;
             }
@@ -1217,6 +1243,10 @@ impl Stock {
             "produced":a.produced,"affect":a.affect(eco, &self.animals),"exposure":a.exposure.view(),
             "brood":match a.brood {Brood::Ready=>"ready", Brood::Expecting(_)=>"expecting", Brood::Nursing(_)=>"nursing"}
             });
+            if a.activity==Activity::Hungry && a.shoot.is_none()
+                && let Some(p)=a.motion.goal.filter(|p|nearby(p.x,p.y)) {
+                view["searchGoal"]=json!(p);
+            }
             if let Some(bite) = bites.visible(Consumer::Domestic(k), eco, &nearby) {
                 view["bite"] = bite;
             }
@@ -1298,7 +1328,17 @@ mod tests {
             recheck: bool,
         ) {
             let mut arrivals = Grazing::default();
-            self.approach(eco.day * CYCLE + phase, eco, yards, &mut arrivals, recheck);
+            self.approach(
+                eco.day * CYCLE + phase,
+                eco,
+                yards,
+                &mut arrivals,
+                if recheck {
+                    Foraging::Recheck
+                } else {
+                    Foraging::Direct
+                },
+            );
             arrivals.resolve(eco, phase, |s, who, meal, _| {
                 let Consumer::Domestic(k) = who else {
                     unreachable!()

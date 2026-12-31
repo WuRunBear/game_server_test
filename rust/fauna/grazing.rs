@@ -152,6 +152,67 @@ pub(crate) fn forage_near(
     target
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Foraging {
+    Direct,
+    Recheck,
+    Explore,
+    Local,
+    Company,
+}
+impl Foraging {
+    pub(crate) fn explores(self) -> bool {
+        matches!(self, Self::Explore | Self::Local | Self::Company)
+    }
+
+    pub(crate) fn rechecks(self) -> bool {
+        self != Self::Direct
+    }
+}
+
+/// No resource query beyond the original scan. An animal can follow a
+/// memory one leg at a time. Otherwise favour routes away from recent
+/// empty scans, with an individual bearing to break ties in open country.
+pub(crate) fn scout(
+    s: &EcologySave,
+    at: Point,
+    sight: f64,
+    roll: u32,
+    individual: &mut Individual,
+    acceptable: impl Fn(Point) -> bool,
+) -> Option<Point> {
+    individual.scanned(at, sight);
+    let bounds = 0.0..(s.cols * 100) as f64;
+    let safe =
+        |p: Point| bounds.contains(&p.x) && bounds.contains(&p.y) && safe_at(s, p) && acceptable(p);
+    let clear = |p: Point| (1..=6).all(|step| safe(at.toward(p, step as f64 * 20.)));
+    if let Some(target) = individual.search(s.day, at, sight)
+        && clear(target)
+    {
+        return Some(target);
+    }
+    let turn = std::f64::consts::TAU;
+    let heading = turn * f64::from(roll) / f64::from(u32::MAX);
+    // Preserve the old spread of trip lengths. A longer fixed stride
+    // charges more travel on average even if the heading is better.
+    for range in [sight.min(50. + f64::from(roll % 70)), 45., 18.] {
+        let mut best = None;
+        for k in 0..10 {
+            let angle = heading + turn * f64::from(k) / 10.;
+            let (dy, dx) = angle.sin_cos();
+            let p = at.steer(dx, dy, range);
+            let score = individual.search_score(s.day, p) - f64::from(k) * 0.25;
+            if best.is_none_or(|(old, _)| score > old) && clear(p) {
+                best = Some((score, p));
+            }
+        }
+        if let Some((_, goal)) = best {
+            return Some(goal);
+        }
+    }
+    None
+}
+
 pub(crate) fn wander(
     s: &EcologySave,
     at: Point,
@@ -387,6 +448,58 @@ mod tests {
         s.rooted = Some(Rooted::found(&mut s));
         let (id, pos) = choose_shoot(&s, PATCH, Point::default(), DIET).unwrap();
         (s, id, pos)
+    }
+
+    #[test]
+    fn empty_scans_discourage_backtracking_until_an_actual_meal() {
+        use crate::fauna::experience::{Genome, Outcome};
+        let mut s = Ecology::open(4, 8, 0, None).unwrap().state;
+        s.cells.fill([60, 50, 0, 0, 0]);
+        s.fine = Some(crate::environment::Ground::new(&s, 0));
+        let mut mind = Individual::new(Genome::founder(s.seed, 1));
+        let start = Point { x: 320., y: 310. };
+        let east = Point { x: 430., y: 310. };
+        mind.remember(0, start, Outcome::Meal);
+        let mut old = mind.clone();
+        let first = scout(&s, start, 110., 60, &mut mind, |_| true).unwrap();
+        assert!(first.distance_squared(east) < 0.001);
+        assert!(mind.searching());
+        assert!(old.search(0, east, 95.).is_some());
+        assert!(mind.search(0, east, 95.).is_none());
+        let mut copy: Individual = serde_json::from_value(json!(mind)).unwrap();
+        let roll = u32::MAX / 2;
+        let goal = scout(&s, east, 95., roll, &mut copy, |_| true).unwrap();
+        assert!(goal.x > east.x && goal.distance_squared(east) < 96. * 96.);
+        assert_eq!(Some(goal), scout(&s, east, 95., roll, &mut mind, |_| true));
+        assert_eq!(mind, copy);
+        assert_eq!(scout(&s, east, 95., roll, &mut copy, |_| false), None);
+        mind.remember(0, goal, Outcome::Meal);
+        assert!(!mind.searching());
+        old.remember(0, goal, Outcome::Meal);
+        assert_eq!(mind.search(0, start, 95.), old.search(0, start, 95.));
+    }
+
+    #[test]
+    fn search_probes_cannot_look_past_their_radius_or_cross_a_burning_strip() {
+        use crate::fauna::experience::Genome;
+        let mut s = Ecology::open(4, 8, 0, None).unwrap().state;
+        s.cells.fill([60, 50, 0, 0, 0]);
+        s.fine = Some(crate::environment::Ground::new(&s, 0));
+        let at = Point { x: 390., y: 350. };
+        let scan = |s: &EcologySave| {
+            let mut mind = Individual::new(Genome::founder(s.seed, 1));
+            scout(s, at, 90., 0, &mut mind, |p| {
+                assert!(at.distance_squared(p) <= 90.01 * 90.01);
+                true
+            })
+            .unwrap()
+        };
+        let first = scan(&s);
+        assert!(first.x > at.x);
+        s.burn_age[3 * 8 + 5] = 1;
+        assert_eq!(first, scan(&s));
+        s.burn_age[3 * 8 + 4] = 1;
+        assert!(scan(&s).x < 400.);
     }
 
     #[test]

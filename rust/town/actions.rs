@@ -23,6 +23,7 @@ pub(super) enum Action {
     BuildRack,
     DryFood,
     TakeDry,
+    UnloadRack,
     LeaveFood,
     Pickup,
     Play,
@@ -46,10 +47,10 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 29] = [
+pub(super) const LOCAL: [Action; 30] = [
     Eat, Forage, Clip, SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash,
     Feed, Store, Take, Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack,
-    DryFood, TakeDry, LeaveFood, Pickup,
+    DryFood, TakeDry, UnloadRack, LeaveFood, Pickup,
 ];
 
 impl Action {
@@ -68,7 +69,7 @@ impl Action {
             SortSeed | Water => Some(50),
             Harvest => Some(60),
             Compost | DryFood => Some(70),
-            Store | Feed | Take | TakeDry => Some(40),
+            Store | Feed | Take | TakeDry | UnloadRack => Some(40),
             Rest => Some(90),
             Sleep => Some(MAX_DURATION),
             Walk | Blocked | Idle => None,
@@ -135,7 +136,7 @@ impl Intent {
             Walk => self.target == home || self.target == COMMON,
             Pickup => gap <= SIGHT + 71.,
             Eat => gap <= SIGHT && (self.target == home || self.target == COMMON),
-            Harvest | TakeDry => {
+            Harvest | TakeDry | UnloadRack => {
                 gap <= SIGHT && (self.target == COMMON || HOMES.contains(&self.target))
             }
             Forage | Clip => gap <= SIGHT + 71.,
@@ -348,6 +349,7 @@ impl Human {
                             | "rack_busy"
                             | "no_surplus"
                             | "not_ready"
+                            | "no_wet"
                             | "no_garden"
                             | "no_seed"
                             | "garden_full"
