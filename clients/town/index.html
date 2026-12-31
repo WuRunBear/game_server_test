@@ -8510,8 +8510,9 @@
 
   function renderResidentInteraction(res, d, info) {
     var supported = interactionSupported(d);
-    setHidden(el.detResidentInteractionSection, !supported);
-    if (!supported || !res) return;
+    var show = !!(supported && res && state.joined && !state.observer);
+    setHidden(el.detResidentInteractionSection, !show);
+    if (!show) return;
     var meta = interactionMeta();
     var rid = String((info && info.id) || (res.info && res.info.id) || "");
     var rname = (info && info.name) || (res.info && res.info.name) || rid || "居民";
