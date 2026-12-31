@@ -2637,7 +2637,7 @@
   var MAX_LOG_ENTRIES = 300;
   var MAX_PENDING = 512;
   var STORAGE_KEY = "pworld.town.client.participantKey";
-  var TILE_PX = 16;
+  var TILE_PX = 8;
   var DETAIL_ZOOM_FACTOR = 2.2;
   var TAU = Math.PI * 2;
   var FONT_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif';
@@ -2915,11 +2915,11 @@
   var LOG_TAG = { info: "系统", warn: "警告", chat: "聊天", event: "事件" };
 
   var TILE_RGB = {
-    water: [27, 77, 116], grass: [59, 118, 72], road: [92, 101, 112], plaza: [129, 118, 98],
-    forest: [31, 84, 57], farmland: [116, 99, 58], pasture: [76, 120, 73],
-    building: [42, 49, 66], door: [200, 158, 86], sand: [176, 154, 106], bridge: [133, 102, 66],
-    deep_forest: [18, 64, 45], meadow: [100, 148, 78], wetland: [58, 104, 92],
-    rock: [122, 120, 112], orchard: [82, 134, 70], trail: [150, 122, 84]
+    water: [28, 82, 116], grass: [62, 114, 72], road: [52, 58, 68], plaza: [126, 114, 94],
+    forest: [34, 82, 54], farmland: [114, 96, 58], pasture: [82, 124, 72],
+    building: [46, 52, 64], door: [172, 136, 88], sand: [188, 168, 122], bridge: [126, 96, 62],
+    deep_forest: [22, 62, 42], meadow: [98, 144, 78], wetland: [54, 100, 88],
+    rock: [114, 112, 106], orchard: [80, 130, 72], trail: [140, 114, 80]
   };
   var UNKNOWN_TILE_RGB = [108, 114, 106];
   var BOARDWALK_RGB = [124, 96, 66];
@@ -6576,225 +6576,15 @@
   // =====================================================================
   // Terrain pre-render
   // =====================================================================
-  function drawTileDetail(g, name, px, py, x, y, hv, isBoardwalk) {
-    var T = TILE_PX;
-    if (name === "deep_forest") {
-      // dense multi-layer canopy (three overlapping crowns)
-      var d1x = T * (0.22 + (hv % 5) * 0.04), d1y = T * (0.24 + ((hv >> 3) % 5) * 0.04);
-      g.fillStyle = "rgba(6, 28, 19, 0.62)";
-      g.beginPath(); g.arc(px + d1x, py + d1y, T * 0.3, 0, TAU); g.fill();
-      g.fillStyle = "rgba(12, 42, 29, 0.58)";
-      g.beginPath(); g.arc(px + T * (0.68 + ((hv >> 5) % 4) * 0.04), py + T * (0.62 + ((hv >> 7) % 4) * 0.04), T * 0.27, 0, TAU); g.fill();
-      g.fillStyle = "rgba(8, 35, 24, 0.55)";
-      g.beginPath(); g.arc(px + T * (0.4 + ((hv >> 9) % 4) * 0.05), py + T * 0.76, T * 0.23, 0, TAU); g.fill();
-      g.fillStyle = "rgba(110, 185, 125, 0.16)";
-      g.beginPath(); g.arc(px + d1x - T * 0.07, py + d1y - T * 0.07, T * 0.14, 0, TAU); g.fill();
-      g.beginPath(); g.arc(px + T * 0.66, py + T * 0.6, T * 0.1, 0, TAU); g.fill();
-      return;
-    }
-    if (name === "meadow") {
-      g.strokeStyle = "rgba(220, 245, 175, 0.28)";
-      g.lineWidth = 1;
-      var m1x = T * (0.16 + (hv % 10) * 0.07), m1y = T * (0.5 + ((hv >> 4) % 8) * 0.05);
-      g.beginPath(); g.moveTo(px + m1x, py + m1y); g.lineTo(px + m1x + T * 0.04, py + m1y - T * 0.24); g.stroke();
-      g.beginPath(); g.moveTo(px + m1x + T * 0.16, py + m1y); g.lineTo(px + m1x + T * 0.14, py + m1y - T * 0.2); g.stroke();
-      var flowerColors = ["rgba(255,250,210,0.9)", "rgba(253,200,225,0.9)", "rgba(255,225,120,0.9)", "rgba(230,205,255,0.9)", "rgba(255,255,255,0.85)"];
-      var flw = Math.max(1.2, T * 0.085);
-      for (var fi = 0; fi < 3; fi += 1) {
-        var fx = T * (0.16 + (((hv >> (fi * 3)) % 11) * 0.07));
-        var fy = T * (0.2 + (((hv >> (fi * 3 + 5)) % 9) * 0.07));
-        g.fillStyle = flowerColors[(hv + fi * 2 + x + y) % flowerColors.length];
-        g.beginPath(); g.arc(px + fx, py + fy, flw, 0, TAU); g.fill();
-      }
-      return;
-    }
-    if (name === "wetland") {
-      g.fillStyle = "rgba(20, 62, 92, 0.55)";
-      g.beginPath();
-      g.ellipse(px + T * 0.5, py + T * 0.55, T * 0.34, T * 0.22, 0, 0, TAU);
-      g.fill();
-      g.fillStyle = "rgba(210, 230, 235, 0.12)";
-      g.beginPath(); g.ellipse(px + T * 0.44, py + T * 0.5, T * 0.16, T * 0.06, 0, 0, TAU); g.fill();
-      g.strokeStyle = "rgba(196, 224, 150, 0.55)";
-      g.lineWidth = 1;
-      for (var ri = 0; ri < 3; ri += 1) {
-        var rx = T * (0.14 + (((hv >> (ri * 4)) % 9) * 0.085));
-        var ry = T * (0.6 + (((hv >> (ri * 3 + 4)) % 4) * 0.06));
-        var rh = T * (0.3 + ((hv >> (ri * 2 + 8)) % 3) * 0.06);
-        g.beginPath(); g.moveTo(px + rx, py + ry); g.lineTo(px + rx + T * 0.02, py + ry - rh); g.stroke();
-        g.fillStyle = "rgba(164, 120, 74, 0.75)";
-        g.fillRect(px + rx - 0.5, py + ry - rh - T * 0.08, Math.max(1.5, T * 0.1), Math.max(2, T * 0.14));
-      }
-      g.fillStyle = "rgba(30, 40, 30, 0.16)";
-      g.fillRect(px + T * (0.16 + (hv % 4) * 0.08), py + T * 0.82, Math.max(2, T * 0.16), Math.max(1.5, T * 0.08));
-      return;
-    }
-    if (name === "rock") {
-      var ox = T * (0.2 + (hv % 4) * 0.08), oy = T * (0.26 + ((hv >> 3) % 4) * 0.07);
-      var rw = T * (0.34 + ((hv >> 5) % 3) * 0.06), rh2 = T * (0.3 + ((hv >> 7) % 3) * 0.05);
-      g.fillStyle = "rgba(66, 66, 62, 0.55)";
-      g.beginPath();
-      g.moveTo(px + ox - rw * 0.9, py + oy + rh2 * 0.8);
-      g.lineTo(px + ox - rw * 0.45, py + oy - rh2 * 0.75);
-      g.lineTo(px + ox + rw * 0.45, py + oy - rh2 * 0.55);
-      g.lineTo(px + ox + rw, py + oy + rh2 * 0.6);
-      g.lineTo(px + ox + rw * 0.3, py + oy + rh2);
-      g.lineTo(px + ox - rw * 0.5, py + oy + rh2 * 0.95);
-      g.closePath(); g.fill();
-      g.fillStyle = "rgba(232, 232, 224, 0.28)";
-      g.beginPath();
-      g.moveTo(px + ox - rw * 0.45, py + oy - rh2 * 0.75);
-      g.lineTo(px + ox + rw * 0.45, py + oy - rh2 * 0.55);
-      g.lineTo(px + ox + rw * 0.1, py + oy + rh2 * 0.1);
-      g.lineTo(px + ox - rw * 0.55, py + oy + rh2 * 0.05);
-      g.closePath(); g.fill();
-      g.fillStyle = "rgba(0, 0, 0, 0.2)";
-      g.beginPath();
-      g.moveTo(px + ox + rw * 0.1, py + oy + rh2 * 0.1);
-      g.lineTo(px + ox + rw, py + oy + rh2 * 0.6);
-      g.lineTo(px + ox + rw * 0.3, py + oy + rh2);
-      g.closePath(); g.fill();
-      g.fillStyle = "rgba(80, 80, 76, 0.42)";
-      g.beginPath(); g.arc(px + T * 0.78, py + T * 0.76, T * 0.11, 0, TAU); g.fill();
-      return;
-    }
-    if (name === "orchard") {
-      g.strokeStyle = "rgba(0, 0, 0, 0.1)";
-      g.lineWidth = 1;
-      g.beginPath(); g.moveTo(px, py + T * 0.5); g.lineTo(px + T, py + T * 0.5); g.stroke();
-      var ocx = px + T * (0.5 + (((x + y) % 2 === 0) ? -0.12 : 0.12));
-      var ocy = py + T * 0.5;
-      g.fillStyle = "rgba(24, 72, 34, 0.58)";
-      g.beginPath(); g.arc(ocx, ocy, T * 0.3, 0, TAU); g.fill();
-      g.fillStyle = "rgba(150, 205, 130, 0.25)";
-      g.beginPath(); g.arc(ocx - T * 0.08, ocy - T * 0.08, T * 0.14, 0, TAU); g.fill();
-      var fruitCols = ["rgba(248, 113, 113, 0.95)", "rgba(251, 191, 36, 0.95)", "rgba(251, 146, 60, 0.95)"];
-      g.fillStyle = fruitCols[(x * 3 + y * 5 + hv) % fruitCols.length];
-      g.beginPath(); g.arc(ocx - T * 0.15, ocy + T * 0.08, Math.max(1.1, T * 0.07), 0, TAU); g.fill();
-      g.beginPath(); g.arc(ocx + T * 0.14, ocy - T * 0.05, Math.max(1.1, T * 0.07), 0, TAU); g.fill();
-      return;
-    }
-    if (name === "trail") {
-      if (isBoardwalk) {
-        g.fillStyle = "rgba(0, 0, 0, 0.25)";
-        for (var bp = T * 0.14; bp < T; bp += Math.max(3, T * 0.27)) {
-          g.fillRect(px, py + bp, T, 1);
-        }
-        g.fillStyle = "rgba(255, 255, 255, 0.12)";
-        var rail2 = Math.max(1.5, T * 0.1);
-        g.fillRect(px + T * 0.08, py, rail2, T);
-        g.fillRect(px + T * 0.92 - rail2, py, rail2, T);
-        return;
-      }
-      var peb = Math.max(1.2, T * 0.08);
-      g.fillStyle = "rgba(255, 240, 200, 0.12)";
-      g.fillRect(px + T * (0.14 + (hv % 12) * 0.06), py + T * (0.16 + ((hv >> 4) % 10) * 0.07), peb, peb);
-      g.fillStyle = "rgba(60, 42, 22, 0.18)";
-      g.fillRect(px + T * (0.3 + ((hv >> 8) % 8) * 0.06), py + T * (0.3 + ((hv >> 12) % 8) * 0.06), peb, peb);
-      g.fillStyle = "rgba(255, 240, 200, 0.1)";
-      g.beginPath(); g.arc(px + T * (0.55 + ((hv >> 2) % 4) * 0.08), py + T * (0.7 - ((hv >> 6) % 3) * 0.08), peb * 0.8, 0, TAU); g.fill();
-      return;
-    }
-    if (name === "water") {
-      if ((x + y * 2) % 4 === 0) {
-        var wy = py + T * (0.3 + (hv % 5) * 0.1);
-        g.strokeStyle = "rgba(255,255,255,0.09)";
-        g.lineWidth = 1;
-        g.beginPath();
-        g.moveTo(px + T * 0.12, wy);
-        g.quadraticCurveTo(px + T * 0.33, wy - T * 0.08, px + T * 0.54, wy);
-        g.quadraticCurveTo(px + T * 0.72, wy + T * 0.08, px + T * 0.88, wy);
-        g.stroke();
-      }
-      return;
-    }
-    if (name === "forest") {
-      var f1x = T * (0.2 + (hv % 7) * 0.04);
-      var f1y = T * (0.2 + ((hv >> 3) % 7) * 0.04);
-      g.fillStyle = "rgba(9, 38, 26, 0.58)";
-      g.beginPath(); g.arc(px + f1x, py + f1y, T * 0.26, 0, TAU); g.fill();
-      g.fillStyle = "rgba(120, 190, 130, 0.14)";
-      g.beginPath(); g.arc(px + f1x - T * 0.06, py + f1y - T * 0.06, T * 0.13, 0, TAU); g.fill();
-      var f2x = T * (0.58 + ((hv >> 5) % 5) * 0.04);
-      var f2y = T * (0.58 + ((hv >> 8) % 5) * 0.04);
-      g.fillStyle = "rgba(12, 46, 32, 0.52)";
-      g.beginPath(); g.arc(px + f2x, py + f2y, T * 0.21, 0, TAU); g.fill();
-      return;
-    }
-    if (name === "farmland") {
-      g.strokeStyle = "rgba(0,0,0,0.16)";
-      g.lineWidth = 1;
-      var step = Math.max(3, T * 0.25);
-      for (var ly = T * 0.2; ly < T; ly += step) {
-        g.beginPath(); g.moveTo(px, py + ly); g.lineTo(px + T, py + ly); g.stroke();
-      }
-      g.fillStyle = "rgba(226, 190, 90, 0.38)";
-      var dot = Math.max(1.5, T * 0.09);
-      var cstep = Math.max(4, T * 0.34);
-      for (var cx = T * 0.16; cx < T; cx += cstep) {
-        g.fillRect(px + cx + ((hv >> 2) % 3), py + T * 0.12 + (((hv >> 4) % 2) * T * 0.25), dot, dot);
-      }
-      return;
-    }
-    if (name === "bridge") {
-      g.strokeStyle = "rgba(0,0,0,0.22)";
-      g.lineWidth = 1;
-      var bstep = Math.max(3, T * 0.21);
-      for (var by = T * 0.16; by < T; by += bstep) {
-        g.beginPath(); g.moveTo(px, py + by); g.lineTo(px + T, py + by); g.stroke();
-      }
-      g.fillStyle = "rgba(255,255,255,0.08)";
-      var rail = Math.max(1, T * 0.08);
-      g.fillRect(px + T * 0.1, py, rail, T);
-      g.fillRect(px + T * 0.9 - rail, py, rail, T);
-      return;
-    }
-    if (name === "plaza") {
-      g.strokeStyle = "rgba(0,0,0,0.10)";
-      g.lineWidth = 1;
-      g.strokeRect(px + 0.5, py + 0.5, T - 1, T - 1);
-      g.beginPath();
-      g.moveTo(px, py + T / 2); g.lineTo(px + T, py + T / 2);
-      g.moveTo(px + T / 2, py); g.lineTo(px + T / 2, py + T);
-      g.stroke();
-      return;
-    }
-    if (name === "grass" || name === "pasture") {
-      var gx = px + T * (0.18 + (hv % 14) * 0.045);
-      var gy = py + T * (0.34 + ((hv >> 4) % 12) * 0.04);
-      g.strokeStyle = name === "pasture" ? "rgba(190,235,150,0.20)" : "rgba(200,240,170,0.14)";
-      g.lineWidth = 1;
-      g.beginPath(); g.moveTo(gx - T * 0.09, gy); g.lineTo(gx, gy - T * 0.13); g.lineTo(gx + T * 0.09, gy); g.stroke();
-      g.fillStyle = "rgba(255,255,255,0.05)";
-      g.fillRect(px + T * (0.15 + ((hv >> 8) % 18) * 0.035), py + T * (0.18 + ((hv >> 12) % 16) * 0.035), Math.max(1, T * 0.08), Math.max(1, T * 0.08));
-      return;
-    }
-    if (name === "road" || name === "sand") {
-      var sp = Math.max(1, T * 0.08);
-      g.fillStyle = "rgba(255,255,255,0.05)";
-      g.fillRect(px + T * (0.12 + (hv % 16) * 0.045), py + T * (0.18 + ((hv >> 5) % 16) * 0.04), sp, sp);
-      g.fillStyle = "rgba(0,0,0,0.12)";
-      g.fillRect(px + T * (0.5 + ((hv >> 8) % 8) * 0.045), py + T * (0.5 + ((hv >> 12) % 8) * 0.04), sp, sp);
-      return;
-    }
-    // Unknown future tile code: neutral walkable fallback with subtle speck pattern.
-    var us = Math.max(1.5, T * 0.1);
-    g.fillStyle = "rgba(255,255,255,0.1)";
-    g.fillRect(px + T * 0.25, py + T * 0.25, us, us);
-    g.fillRect(px + T * 0.62, py + T * 0.62, us, us);
+  function pixelTileName(map, code) {
+    var key = String(code);
+    var entry = map.legend ? map.legend[key] : null;
+    if (entry && typeof entry.name === "string" && entry.name) return entry.name;
+    if (map.biomes && typeof map.biomes[key] === "string" && map.biomes[key]) return map.biomes[key];
+    return TILE_FALLBACK_CODES[code] || "unknown";
   }
 
-  function neighborIsBoardwalk(tiles, w, h, x, y) {
-    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    for (var i = 0; i < dirs.length; i += 1) {
-      var nx = x + dirs[i][0], ny = y + dirs[i][1];
-      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-      var c = tiles[ny * w + nx];
-      if (c === 0 || c === 13) return true;
-    }
-    return false;
-  }
-
+  // Pixel-art terrain atlas: 8x8 art pixels per tile, cached once per map.
   function buildTerrain() {
     var map = state.map;
     if (!map) return;
@@ -6805,23 +6595,148 @@
     var g = c.getContext("2d");
     if (!g) { state.terrainReady = false; return; }
     var tiles = map.tiles;
+    var names = new Array(w * h);
+    for (var ni = 0; ni < names.length; ni += 1) names[ni] = pixelTileName(map, tiles[ni]);
+    function nameAt(x, y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return null;
+      return names[y * w + x];
+    }
+    function isRoadLike(n) { return n === "road" || n === "plaza" || n === "bridge" || n === "trail"; }
     for (var y = 0; y < h; y += 1) {
       for (var x = 0; x < w; x += 1) {
-        var code = tiles[y * w + x];
-        var key = String(code);
-        var entry = map.legend && map.legend[key] ? map.legend[key] : null;
-        var name = (entry && typeof entry.name === "string" && entry.name)
-          ? entry.name
-          : (TILE_FALLBACK_CODES[code] || (map.biomes && typeof map.biomes[key] === "string" ? map.biomes[key] : null) || "unknown");
-        var isBoardwalk = name === "trail" && neighborIsBoardwalk(tiles, w, h, x, y);
-        var rgb = isBoardwalk ? BOARDWALK_RGB : (TILE_RGB[name] || UNKNOWN_TILE_RGB);
+        var name = names[y * w + x];
+        var base = TILE_RGB[name] || UNKNOWN_TILE_RGB;
         var hv = hash2(x, y);
-        var d = ((hv & 15) - 7.5) * 0.9;
         var px = x * TILE_PX, py = y * TILE_PX;
-        g.fillStyle = "rgb(" + clamp(Math.round(rgb[0] + d), 0, 255) + "," +
-          clamp(Math.round(rgb[1] + d), 0, 255) + "," + clamp(Math.round(rgb[2] + d), 0, 255) + ")";
+        var d = ((hv & 15) - 7.5) * 0.9;
+        g.fillStyle = "rgb(" + clamp(Math.round(base[0] + d), 0, 255) + "," +
+          clamp(Math.round(base[1] + d), 0, 255) + "," + clamp(Math.round(base[2] + d), 0, 255) + ")";
         g.fillRect(px, py, TILE_PX, TILE_PX);
-        drawTileDetail(g, name, px, py, x, y, hv, isBoardwalk);
+        var left = nameAt(x - 1, y), right = nameAt(x + 1, y);
+        var up = nameAt(x, y - 1), down = nameAt(x, y + 1);
+        function R(ix, iy, iw, ih, color) { g.fillStyle = color; g.fillRect(px + ix, py + iy, iw, ih); }
+        if (name === "grass" || name === "pasture" || name === "meadow" || name === "orchard") {
+          R(1 + (hv % 3), 4 + ((hv >> 3) % 3), 1, 2, "rgba(28, 62, 34, 0.42)");
+          R(5 - (hv % 2), 2 + ((hv >> 5) % 3), 1, 2, "rgba(52, 96, 50, 0.48)");
+          if (name === "meadow" || name === "pasture") {
+            var flower = ["#f7e8a4", "#f5b6c8", "#e8d6ff", "#fff7d6"][(hv >>> 2) & 3];
+            R(2 + ((hv >> 6) & 3), 2 + ((hv >>> 9) & 3), 1, 1, flower);
+            if ((hv & 3) === 0) R(5, 6, 1, 1, flower);
+          }
+          if (name === "pasture" && (hv & 15) === 0) R(4, 4, 1, 3, "rgba(96, 70, 42, 0.65)");
+          if (name === "orchard") {
+            R(3, 4, 2, 3, "#5a3f27");
+            R(2, 2, 4, 3, "#2f6a37");
+            R(3, 1, 2, 1, "#3f8246");
+            R(4, 3, 1, 1, ["#f87171", "#fbbf24", "#fb923c"][hv % 3]);
+          }
+        } else if (name === "forest" || name === "deep_forest") {
+          var deep = name === "deep_forest";
+          R(0, 0, TILE_PX, TILE_PX, deep ? "rgba(8, 34, 22, 0.5)" : "rgba(12, 44, 28, 0.32)");
+          var treeAt = function (ox, oy) {
+            R(ox + 1, oy + 4, 2, 3, deep ? "#2a2018" : "#3a2c1e");
+            R(ox, oy + 1, 6, 4, deep ? "#123b28" : "#1d4d32");
+            R(ox + 1, oy, 4, 1, deep ? "#1b5236" : "#2a6a42");
+            R(ox + 1, oy + 1, 2, 2, deep ? "#1e5a3c" : "#347a4c");
+            R(ox + 4, oy + 3, 2, 2, deep ? "#0d2c1e" : "#16402a");
+          };
+          treeAt((hv & 1) ? 0 : 1, (hv & 2) ? 0 : 1);
+          if ((hv & 7) < (deep ? 6 : 3)) treeAt(2 + ((hv >> 2) & 1), 2 + ((hv >> 4) & 1));
+          if (deep && ((hv >> 3) & 1)) R(0, 6, 8, 2, "rgba(5, 22, 14, 0.32)");
+        } else if (name === "water") {
+          R(0, 0, TILE_PX, 2, "rgba(255,255,255,0.035)");
+          if (((x * 3 + y * 5 + hv) & 7) < 3) {
+            R(1 + (hv % 3), 2 + ((hv >> 3) % 4), 4, 1, "rgba(170, 216, 240, 0.28)");
+            R(3 + (hv % 2), 5 + ((hv >> 5) % 2), 2, 1, "rgba(200, 232, 248, 0.16)");
+          }
+          var foam = "rgba(184, 226, 242, 0.38)";
+          if (left !== null && left !== "water" && left !== "bridge") R(0, 0, 1, TILE_PX, foam);
+          if (right !== null && right !== "water" && right !== "bridge") R(TILE_PX - 1, 0, 1, TILE_PX, foam);
+          if (up !== null && up !== "water" && up !== "bridge") R(0, 0, TILE_PX, 1, foam);
+          if (down !== null && down !== "water" && down !== "bridge") R(0, TILE_PX - 1, TILE_PX, 1, foam);
+        } else if (name === "sand") {
+          R(1 + (hv % 5), 2 + ((hv >> 3) % 4), 1, 1, "rgba(120, 96, 60, 0.35)");
+          R(4 + ((hv >> 2) % 3), 5, 1, 1, "rgba(255, 245, 220, 0.25)");
+          var wet = "rgba(112, 142, 146, 0.4)";
+          if (left === "water") R(0, 0, 1, TILE_PX, wet);
+          if (right === "water") R(TILE_PX - 1, 0, 1, TILE_PX, wet);
+          if (up === "water") R(0, 0, TILE_PX, 1, wet);
+          if (down === "water") R(0, TILE_PX - 1, TILE_PX, 1, wet);
+        } else if (name === "road") {
+          R(1 + (hv % 6), 1 + ((hv >> 4) % 6), 1, 1, "rgba(255,255,255,0.05)");
+          R(2 + ((hv >> 3) % 4), 4 + ((hv >> 7) % 3), 1, 1, "rgba(0,0,0,0.16)");
+          var rl = left === "road", rr = right === "road", ru = up === "road", rd = down === "road";
+          if (rl && rr && !ru && !rd) {
+            if ((x & 1) === 0) R(1, 3, 5, 1, "rgba(232, 214, 156, 0.62)");
+          } else if (ru && rd && !rl && !rr) {
+            if ((y & 1) === 0) R(3, 1, 1, 5, "rgba(232, 214, 156, 0.62)");
+          } else if ((rl || rr) && (ru || rd)) {
+            R(3, 3, 2, 2, "rgba(0,0,0,0.14)");
+          }
+          var curb = "rgba(176, 170, 158, 0.32)";
+          if (left !== null && !isRoadLike(left) && left !== "building" && left !== "door") R(0, 0, 1, TILE_PX, curb);
+          if (right !== null && !isRoadLike(right) && right !== "building" && right !== "door") R(TILE_PX - 1, 0, 1, TILE_PX, curb);
+          if (up !== null && !isRoadLike(up) && up !== "building" && up !== "door") R(0, 0, TILE_PX, 1, curb);
+          if (down !== null && !isRoadLike(down) && down !== "building" && down !== "door") R(0, TILE_PX - 1, TILE_PX, 1, curb);
+        } else if (name === "plaza") {
+          R(0, 0, TILE_PX, 1, "rgba(0,0,0,0.12)");
+          R(0, 4, TILE_PX, 1, "rgba(0,0,0,0.12)");
+          R(((x & 1) ? 4 : 0), 0, 1, 4, "rgba(0,0,0,0.12)");
+          R(((x & 1) ? 2 : 6), 4, 1, 4, "rgba(0,0,0,0.12)");
+          R(1 + (hv % 5), 2 + ((hv >> 3) % 4), 2, 1, "rgba(255, 245, 225, 0.1)");
+          if (left === "road") R(0, 0, 1, TILE_PX, "rgba(230, 220, 200, 0.25)");
+          if (right === "road") R(TILE_PX - 1, 0, 1, TILE_PX, "rgba(230, 220, 200, 0.25)");
+          if (up === "road") R(0, 0, TILE_PX, 1, "rgba(230, 220, 200, 0.25)");
+          if (down === "road") R(0, TILE_PX - 1, TILE_PX, 1, "rgba(230, 220, 200, 0.25)");
+        } else if (name === "farmland") {
+          R(0, 1, TILE_PX, 1, "rgba(60, 42, 22, 0.4)");
+          R(0, 4, TILE_PX, 1, "rgba(60, 42, 22, 0.32)");
+          R(0, 7, TILE_PX, 1, "rgba(60, 42, 22, 0.32)");
+          var cropCol = ["#6fa34a", "#8fbf5a", "#d9c15a"][(hv >>> 4) % 3];
+          R(1 + (hv % 2), 2, 1, 2, cropCol);
+          R(4 + ((hv >> 2) % 2), 5, 1, 2, cropCol);
+          if ((hv & 3) === 0) R(6, 2, 1, 1, "#e8d67a");
+        } else if (name === "trail") {
+          R(0, 0, 1, TILE_PX, "rgba(72, 56, 34, 0.25)");
+          R(TILE_PX - 1, 0, 1, TILE_PX, "rgba(72, 56, 34, 0.22)");
+          R(2 + (hv % 4), 1 + ((hv >> 3) % 5), 2, 1, "rgba(206, 184, 140, 0.25)");
+          R(1 + ((hv >> 2) % 5), 4 + ((hv >> 5) % 3), 1, 1, "rgba(70, 52, 30, 0.35)");
+          if ((hv & 7) === 0) R(5, 5, 1, 1, "rgba(88, 110, 62, 0.6)");
+        } else if (name === "wetland") {
+          R(0, 0, TILE_PX, TILE_PX, "rgba(20, 56, 52, 0.25)");
+          if (((hv >>> 3) & 3) !== 0) {
+            g.fillStyle = "rgba(22, 74, 96, 0.65)";
+            g.beginPath();
+            g.ellipse(px + 2 + (hv % 3), py + 2 + ((hv >> 3) % 3), 2.4, 1.6, 0, 0, TAU);
+            g.fill();
+          }
+          R(1 + (hv % 2), 1, 1, 4, "rgba(190, 214, 140, 0.55)");
+          R(5 + ((hv >> 2) % 2), 2, 1, 4, "rgba(160, 190, 118, 0.5)");
+          if ((hv & 7) === 0) R(3, 5, 2, 1, "#4f8a4a");
+        } else if (name === "rock") {
+          R(1, 1, 4, 3, "rgba(70, 70, 66, 0.75)");
+          R(2, 1, 3, 1, "rgba(170, 168, 158, 0.55)");
+          R(5, 4, 3, 3, "rgba(74, 74, 70, 0.65)");
+          R(5, 4, 2, 1, "rgba(190, 186, 176, 0.35)");
+          R(0, 6, 2, 2, "rgba(50, 50, 46, 0.4)");
+        } else if (name === "bridge") {
+          var horizontal = left === "bridge" || right === "bridge";
+          if (horizontal) {
+            for (var bi = 0; bi < 4; bi += 1) R(bi * 2, 1, 1, 6, "rgba(50, 32, 16, 0.4)");
+            R(0, 0, TILE_PX, 1, "rgba(40, 26, 12, 0.65)");
+            R(0, TILE_PX - 1, TILE_PX, 1, "rgba(40, 26, 12, 0.65)");
+          } else {
+            for (var bj = 0; bj < 4; bj += 1) R(1, bj * 2, 6, 1, "rgba(50, 32, 16, 0.4)");
+            R(0, 0, 1, TILE_PX, "rgba(40, 26, 12, 0.65)");
+            R(TILE_PX - 1, 0, 1, TILE_PX, "rgba(40, 26, 12, 0.65)");
+          }
+          R(2 + (hv % 4), 3, 2, 1, "rgba(255, 230, 190, 0.18)");
+        } else if (name === "building") {
+          R(0, 0, TILE_PX, TILE_PX, "rgba(20, 24, 34, 0.15)");
+          R(1 + (hv % 5), 1 + ((hv >> 3) % 5), 1, 1, "rgba(255,255,255,0.05)");
+        } else if (name === "door") {
+          R(0, 0, TILE_PX, TILE_PX, "rgba(255, 214, 140, 0.14)");
+        }
       }
     }
     state.terrainCanvas = c;
@@ -14281,10 +14196,406 @@
     }
   }
 
-  function baseMarkerRadius(scale) { return clamp(scale * 0.36, 2.4, 7.2); }
+  // ---------------------------------------------------------------------
+  // Pixel-art props: buildings, POIs, residents/animals/visitors
+  // ---------------------------------------------------------------------
+  function liveHashText(text) {
+    var h = 2166136261;
+    var str = String(text === null || text === undefined ? "" : text);
+    for (var i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+  var LIVE_ROOF_VARIANTS = {
+    home: ["#8a4b3c", "#7d4a3a", "#6f4b52", "#56506e", "#8a5a36", "#5f5a4e"],
+    town_hall: ["#6f5aa0"], school: ["#3f78a0"], clinic: ["#3d8a78"], market: ["#b07a2e"],
+    shop: ["#a06a2f"], bakery: ["#c19046"], tavern: ["#93512a"], smithy: ["#5f646e"],
+    carpentry: ["#7d5a3a"], guard_post: ["#55688a"], tailor: ["#8c5a8a"],
+    library: ["#4a6fa5"], farmhouse: ["#7a5a3c"], barn: ["#8f3f34"], stable: ["#6f5a3f"]
+  };
+  var LIVE_WALL_COLORS = {
+    home: "#c9b591", town_hall: "#b8ad97", school: "#c4bba4", clinic: "#cfd4cf",
+    market: "#c4a97a", shop: "#c9b28a", bakery: "#d2b78f", tavern: "#b99a72",
+    smithy: "#9a958c", carpentry: "#b3946c", guard_post: "#a9a89c", tailor: "#c2a69d",
+    library: "#b9b39f", farmhouse: "#b99d76", barn: "#9c6b4c", stable: "#a88a63"
+  };
+  var LIVE_ROLE_HAT_COLORS = {
+    farmer: "#d9b65c", baker: "#f1ede2", guard: "#8a97ad", doctor: "#f0f2f4",
+    fisher: "#7a8f9c", merchant: "#a06a2f", shopkeeper: "#a06a2f", teacher: "#5c6b8a",
+    tailor: "#b07aa4", smith: "#5a5f68", carpenter: "#a57b52"
+  };
+  function liveSpriteUnit(scale) { return clamp(Math.round(scale * 0.3), 1, 6); }
+  function liveAnimalUnit(scale) { return clamp(Math.round(scale * 0.17), 1, 3); }
+
+  function liveBuildingArt(b, tilePx, mapX, mapY) {
+    var rx = Math.round(mapX + Number(b.x) * tilePx);
+    var ry = Math.round(mapY + Number(b.y) * tilePx);
+    var rw = Math.max(4, Math.round(Number(b.w) * tilePx));
+    var rh = Math.max(4, Math.round(Number(b.h) * tilePx));
+    var seed = liveHashText(String(b.id || b.type || "b"));
+    var roofs = LIVE_ROOF_VARIANTS[b.type] || [BUILDING_COLORS[b.type] || "#7a5a3c"];
+    var roof = roofs[seed % roofs.length];
+    var wall = LIVE_WALL_COLORS[b.type] || "#c2b08c";
+    var ap = clamp(Math.floor(tilePx * 0.5), 1, 4);
+    var roofH = Math.max(ap * 3, Math.round(rh * (b.type === "home" ? 0.64 : 0.6)));
+    var wallH = Math.max(ap * 2, rh - roofH);
+    var roofX = rx - ap;
+    var roofW = rw + ap * 2;
+    var roofY = ry - ap;
+    var doorCx = rx + Math.round(rw * (0.38 + ((seed >>> 4) & 7) / 32));
+    if (b.door && Number.isFinite(Number(b.door.x))) {
+      var dx = mapX + (Number(b.door.x) + 0.5) * tilePx;
+      doorCx = clamp(Math.round(dx), rx + ap * 3, rx + rw - ap * 3);
+    }
+    var doorW = Math.max(ap * 2, Math.round(ap * 1.6));
+    var winW = Math.max(ap, 2);
+    var winH = Math.max(ap, 2);
+    var winY = ry + roofH + Math.round(wallH * 0.28);
+    var winXs = [];
+    var count = Math.max(1, Math.floor((rw - ap * 4) / (winW * 5)));
+    for (var i = 0; i < count; i += 1) {
+      var wx = Math.round(rx + ap * 2 + (i + 0.5) * ((rw - ap * 4) / count) - winW / 2);
+      if (Math.abs(wx + winW / 2 - doorCx) < doorW * 1.15) continue;
+      winXs.push(wx);
+    }
+    return {
+      rx: rx, ry: ry, rw: rw, rh: rh, ap: ap, seed: seed,
+      roof: roof, wall: wall, roofH: roofH, wallH: wallH,
+      roofX: roofX, roofY: roofY, roofW: roofW,
+      doorCx: doorCx, doorW: doorW, winXs: winXs, winY: winY, winW: winW, winH: winH
+    };
+  }
+
+  function drawLiveBuilding(ctx, b, tilePx, mapX, mapY) {
+    var a = liveBuildingArt(b, tilePx, mapX, mapY);
+    var ap = a.ap, rx = a.rx, ry = a.ry, rw = a.rw, rh = a.rh, roofH = a.roofH;
+    function R(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+    R(rx + ap, ry + ap, rw + ap, rh + ap, "rgba(4, 8, 14, 0.4)");
+    R(rx, ry + roofH - ap, rw, ap * 2, "rgba(20, 16, 12, 0.3)");
+    R(rx, ry + roofH, rw, a.wallH, a.wall);
+    R(rx, ry + rh - Math.max(1, ap >> 1), rw, Math.max(1, ap >> 1), shadeHex(a.wall, 0.82));
+    var beam = "#4b3624";
+    R(rx, ry + rh - ap, rw, ap, beam);
+    R(rx, ry + roofH, ap, a.wallH, beam);
+    R(rx + rw - ap, ry + roofH, ap, a.wallH, beam);
+    var beamCount = Math.max(1, Math.floor(rw / (ap * 8)));
+    for (var bi = 1; bi < beamCount; bi += 1) {
+      R(rx + Math.round((rw * bi) / beamCount) - Math.floor(ap / 2), ry + roofH, Math.max(1, ap >> 1), a.wallH, "rgba(76,54,36,0.5)");
+    }
+    for (var si = 0; si < 3; si += 1) {
+      var wx0 = rx + ap + ((a.seed >>> (si * 3)) % Math.max(1, rw - ap * 3));
+      var wy0 = ry + roofH + ap + ((a.seed >>> (si * 4 + 2)) % Math.max(1, a.wallH - ap * 2));
+      R(wx0, wy0, ap, Math.max(1, ap >> 1), "rgba(80, 60, 40, 0.2)");
+    }
+    for (var wi = 0; wi < a.winXs.length; wi += 1) {
+      var wx = a.winXs[wi], wy = a.winY;
+      R(wx - ap, wy - ap, a.winW + ap * 2, a.winH + ap * 2, "#3a2a1a");
+      R(wx, wy, a.winW, a.winH, "rgba(126, 176, 196, 0.9)");
+      if (a.winW >= 2 && a.winH >= 2) {
+        R(wx, wy, Math.max(1, a.winW >> 1), Math.max(1, a.winH >> 1), "rgba(210, 238, 246, 0.7)");
+      }
+      if (ap >= 2) R(wx + Math.floor(a.winW / 2), wy, Math.max(1, ap >> 1), a.winH, "#3a2a1a");
+      if (a.winH >= 4) R(wx, wy + Math.floor(a.winH / 2), a.winW, Math.max(1, ap >> 1), "#3a2a1a");
+    }
+    var doorTop = ry + rh - Math.max(ap * 3, Math.round(a.wallH * 0.76));
+    var doorX = a.doorCx - Math.round(a.doorW / 2);
+    R(doorX - ap, doorTop - ap, a.doorW + ap * 2, ry + rh - doorTop + ap, "#2c1c0f");
+    R(doorX, doorTop, a.doorW, ry + rh - doorTop, "#6a4326");
+    R(doorX, doorTop, a.doorW, Math.max(1, ap >> 1), "#8a5a34");
+    R(doorX + Math.floor(a.doorW / 2), doorTop + ap, Math.max(1, ap >> 1), Math.max(ap, Math.round((ry + rh - doorTop) * 0.5)), "#3c2512");
+    R(doorX + a.doorW - Math.max(1, ap), doorTop + Math.round((ry + rh - doorTop) * 0.45), Math.max(1, ap >> 1), Math.max(1, ap >> 1), "#f0c36a");
+    R(doorX - ap, ry + rh - Math.max(1, ap >> 1), a.doorW + ap * 2, Math.max(1, ap >> 1), "rgba(200, 190, 170, 0.5)");
+    var roofLight = shadeHex(a.roof, 1.12);
+    var roofMid = shadeHex(a.roof, 0.82);
+    var roofDark = shadeHex(a.roof, 0.56);
+    R(a.roofX - 1, a.roofY - 1, a.roofW + 2, roofH + 2, "rgba(10, 12, 16, 0.85)");
+    R(a.roofX, a.roofY, a.roofW, roofH, roofMid);
+    var topH = Math.round(roofH * 0.46);
+    R(a.roofX, a.roofY, a.roofW, topH, roofLight);
+    R(a.roofX, a.roofY + topH - Math.max(1, ap >> 1), a.roofW, Math.max(1, ap), shadeHex(a.roof, 1.42));
+    R(a.roofX, a.roofY + topH + ap, a.roofW, Math.max(1, roofH - topH - ap), roofMid);
+    var rowStep = Math.max(2, ap * 2);
+    for (var sy3 = a.roofY + rowStep; sy3 < a.roofY + roofH - 1; sy3 += rowStep) {
+      R(a.roofX + ap, sy3, Math.max(1, a.roofW - ap * 2), 1, "rgba(20, 14, 10, 0.22)");
+    }
+    for (var col = a.roofX + ap * 2; col < a.roofX + a.roofW - ap; col += Math.max(2, ap * 3)) {
+      R(col, a.roofY + topH + ap, 1, Math.max(1, roofH - topH - ap * 2), "rgba(20, 14, 10, 0.16)");
+    }
+    R(a.roofX, a.roofY + roofH - ap, a.roofW, ap, roofDark);
+    R(a.roofX, a.roofY, Math.max(1, ap), roofH, "rgba(20, 14, 10, 0.16)");
+    R(a.roofX + a.roofW - Math.max(1, ap), a.roofY, Math.max(1, ap), roofH, "rgba(10, 8, 6, 0.3)");
+    R(a.roofX, a.roofY, Math.max(1, ap), Math.max(1, ap), "rgba(10, 8, 6, 0.38)");
+    R(a.roofX + a.roofW - Math.max(1, ap), a.roofY, Math.max(1, ap), Math.max(1, ap), "rgba(10, 8, 6, 0.38)");
+    if ((a.seed & 5) === 1 && b.type !== "market" && b.type !== "stable") {
+      var chx = rx + rw - ap * 4, chy = a.roofY - ap * 2;
+      R(chx - 1, chy - 1, ap * 3 + 2, ap * 3 + 2, "rgba(10, 10, 12, 0.8)");
+      R(chx, chy, ap * 3, ap * 3, "#8a5b47");
+      R(chx, chy, ap * 3, Math.max(1, ap >> 1), "#5a3a2c");
+      if (ap >= 2) R(chx + ap, chy + ap, Math.max(1, ap >> 1), Math.max(1, ap >> 1), "#c78467");
+    }
+    if (b.type !== "home") {
+      var signW = Math.max(ap * 4, Math.round(a.doorW * 1.8));
+      var signX = clamp(a.doorCx - Math.round(signW / 2), rx + ap, rx + rw - signW - ap);
+      var signY = Math.max(ry + roofH, doorTop - ap * 3);
+      R(signX - 1, signY - 1, signW + 2, ap * 2 + 2, "#2a1c10");
+      R(signX, signY, signW, ap * 2, BUILDING_COLORS[b.type] || a.roof);
+      if (b.type === "clinic") {
+        R(signX + Math.floor(signW / 2) - Math.max(1, Math.floor(ap / 2)), signY + 1, Math.max(2, ap), Math.max(1, ap * 2 - 2), "#f8fafc");
+        R(signX + Math.floor(signW / 2) - ap, signY + Math.max(1, ap - 1), Math.max(ap * 3, 3), Math.max(1, ap), "#f8fafc");
+      } else if (b.type === "bakery" || b.type === "tavern" || b.type === "market") {
+        var stripeW = Math.max(2, Math.round(signW / 6));
+        for (var stx = 0; stx < signW; stx += stripeW * 2) {
+          R(signX + stx, signY, Math.min(stripeW, signW - stx), ap * 2, "rgba(248, 236, 210, 0.72)");
+        }
+      } else {
+        R(signX + ap, signY + Math.max(1, Math.floor(ap / 2)), Math.max(1, signW - ap * 2), Math.max(1, ap >> 1), "rgba(250, 236, 200, 0.55)");
+      }
+    }
+    if (b.type === "town_hall" || b.type === "school" || b.type === "library") {
+      var cx2 = a.roofX + Math.round(a.roofW * 0.5);
+      R(cx2 - ap, a.roofY - ap * 2, ap * 2, ap * 2, roofDark);
+      R(cx2 - ap, a.roofY - ap * 2, ap * 2, Math.max(1, ap >> 1), shadeHex(a.roof, 1.5));
+    }
+  }
+
+  function drawLivePoi(ctx, p, tilePx, mapX, mapY) {
+    var cx = Math.round(mapX + (Number(p.x) + 0.5) * tilePx);
+    var cy = Math.round(mapY + (Number(p.y) + 0.5) * tilePx);
+    var u = Math.max(1, Math.round(tilePx * 0.3));
+    function R(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(cx + x * u, cy + y * u, w * u, h * u); }
+    var type = p.type;
+    if (type === "plaza") {
+      R(-3, -1, 7, 3, "rgba(0,0,0,0.25)");
+      R(-3, -2, 7, 3, "#9a9488"); R(-2, -2, 5, 1, "#c7c0b2");
+      R(-2, -1, 5, 1, "#3f8ab0"); R(0, -4, 1, 3, "#c7c0b2"); R(-1, -5, 3, 1, "#e2dccf");
+    } else if (type === "well") {
+      R(-2, -2, 5, 4, "rgba(0,0,0,0.25)"); R(-2, -2, 5, 4, "#8f8a7e");
+      R(-1, -1, 3, 2, "#3a6f8f"); R(-2, -4, 1, 2, "#5a3f27"); R(2, -4, 1, 2, "#5a3f27"); R(-2, -5, 5, 1, "#8a4b3c");
+    } else if (type === "landmark") {
+      R(-1, -1, 3, 4, "#4a3220"); R(-4, -5, 9, 5, "#1e4d30"); R(-3, -6, 7, 2, "#2d6a42");
+      R(-2, -4, 3, 2, "#3f8050"); R(3, -3, 2, 2, "#163d27"); R(-4, 2, 9, 1, "rgba(0,0,0,0.25)");
+    } else if (type === "pond" || type === "wetland") {
+      R(-3, -1, 6, 2, "rgba(26, 84, 108, 0.6)"); R(-2, -2, 2, 2, "#4a9a58");
+      R(2, 0, 2, 1, "#4a9a58"); R(-4, -3, 1, 3, "#7fa85a"); R(3, -4, 1, 4, "#6f9850");
+    } else if (type === "riverbank" || type === "fishery") {
+      R(-3, 1, 6, 1, "#7a5a38"); R(-2, 0, 1, 2, "#5a3f27"); R(2, 0, 1, 2, "#5a3f27");
+      if (type === "fishery") { R(-4, -5, 1, 6, "#4b3624"); R(-3, -5, 2, 1, "#c7b28c"); }
+      else { R(-3, -2, 1, 4, "#6f9850"); R(2, -3, 1, 4, "#7fa85a"); }
+    } else if (type === "woods" || type === "grove") {
+      R(-2, -1, 5, 5, "rgba(12, 40, 24, 0.55)"); R(-1, 0, 3, 3, "#205534"); R(0, -1, 2, 2, "#2f7046");
+    } else if (type === "orchard") {
+      R(0, -1, 1, 3, "#5a3f27"); R(-2, -4, 5, 4, "#2f6a37"); R(-1, -5, 3, 1, "#3f8246");
+      R(1, -3, 1, 1, "#f87171"); R(-1, -2, 1, 1, "#fbbf24");
+    } else if (type === "pasture" || type === "yard") {
+      R(-4, -2, 1, 4, "#7a5a38"); R(-4, -2, 6, 1, "#7a5a38"); R(1, -2, 1, 4, "#7a5a38");
+      if (type === "yard") { R(-1, 0, 3, 2, "#d9b65c"); R(-1, 0, 3, 1, "#edd07a"); }
+    } else if (type === "meadow") {
+      R(-2, -1, 1, 1, "#f7e8a4"); R(1, -2, 1, 1, "#f5b6c8"); R(0, 1, 1, 1, "#e8d6ff"); R(-1, -3, 1, 2, "#4f8a4a");
+    } else if (type === "farm_field") {
+      R(0, -3, 1, 5, "#6a4a2c"); R(-2, -2, 5, 1, "#6a4a2c"); R(-1, -4, 3, 2, "#d9b65c");
+    } else {
+      R(0, -2, 1, 4, "#6a4a2c"); R(-2, -3, 5, 2, "#c9b591");
+    }
+  }
+
+  function drawLiveAnimalSprite(ctx, sp, sx, sy, tilePx, opts) {
+    var c = SPECIES_COLORS[sp] || "#94a3b8";
+    var dark = shadeHex(c, 0.62);
+    var light = shadeHex(c, 1.24);
+    var sizeFactor = opts && Number.isFinite(Number(opts.sizeFactor)) ? clamp(Number(opts.sizeFactor), 0.8, 1.3) : 1;
+    var u = Math.max(1, Math.round(tilePx * 0.17 * sizeFactor));
+    var feetY = Math.round(sy + tilePx * 0.14);
+    var baseX = Math.round(sx);
+    function P(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(baseX + x * u, feetY + y * u, w * u, h * u); }
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath(); ctx.ellipse(baseX, feetY, Math.max(2, u * 3), Math.max(1, u), 0, 0, TAU); ctx.fill();
+    if (sp === "rabbit") {
+      P(-2, -2, 3, 2, c); P(1, -3, 2, 2, c); P(1, -5, 1, 2, light); P(2, -5, 1, 2, light);
+      P(-3, -1, 1, 1, light); P(-2, 0, 1, 1, dark); P(1, 0, 1, 1, dark);
+    } else if (sp === "bird") {
+      P(-1, -3, 2, 2, c); P(-3, -3, 2, 1, light); P(1, -3, 2, 1, light);
+      P(1, -2, 1, 1, dark); P(0, -1, 1, 1, "#f59e0b");
+    } else if (sp === "fox" || sp === "wolf") {
+      P(-2, -3, 4, 2, c); P(1, -4, 2, 2, c); P(2, -5, 1, 1, c); P(2, -2, 1, 1, dark);
+      P(3, -3, 1, 2, sp === "fox" ? "#f8fafc" : dark); P(-3, -3, 2, 1, sp === "fox" ? "#f8fafc" : light);
+      P(-2, -1, 1, 1, dark); P(1, -1, 1, 1, dark);
+    } else if (sp === "deer") {
+      P(-2, -4, 5, 2, c); P(2, -5, 2, 2, c); P(2, -7, 1, 2, "#c9a26d"); P(3, -7, 1, 2, "#c9a26d");
+      P(-3, -3, 1, 1, light); P(-2, -2, 1, 2, dark); P(0, -2, 1, 2, dark); P(2, -2, 1, 2, dark);
+    } else if (sp === "cow") {
+      P(-3, -4, 5, 3, "#f1ede2"); P(2, -4, 2, 2, "#f1ede2"); P(-1, -4, 2, 2, "#3f3a34");
+      P(3, -4, 1, 1, "#f0b7b7"); P(-3, -1, 1, 2, "#e2dccf"); P(-1, -1, 1, 2, "#e2dccf");
+      P(1, -1, 1, 2, "#e2dccf"); P(3, -1, 1, 2, "#e2dccf");
+    } else if (sp === "sheep") {
+      P(-3, -4, 5, 3, "#f5f2e9"); P(2, -3, 2, 2, "#3f3a34"); P(-2, -1, 1, 2, "#3f3a34");
+      P(1, -1, 1, 2, "#3f3a34"); P(-2, -5, 2, 1, light); P(0, -5, 2, 1, light);
+    } else if (sp === "horse") {
+      P(-3, -4, 5, 2, c); P(2, -5, 2, 2, c); P(2, -7, 1, 2, dark); P(-3, -5, 1, 2, dark);
+      P(-3, -2, 1, 2, dark); P(0, -2, 1, 2, dark); P(2, -2, 1, 2, dark); P(1, -4, 1, 1, light);
+    } else if (sp === "chicken") {
+      P(-1, -3, 3, 2, c); P(1, -4, 1, 2, c); P(2, -4, 1, 1, "#e0523f");
+      P(-2, -3, 1, 1, light); P(0, -1, 1, 1, "#e8a53a");
+    } else if (sp === "dog" || sp === "cat") {
+      P(-2, -3, 3, 2, c); P(1, -4, 2, 2, c); P(2, -5, 1, 1, c);
+      P(-3, -3, 1, 2, dark); P(-2, -1, 1, 1, dark); P(1, -1, 1, 1, dark);
+    } else {
+      P(-1, -2, 3, 2, c); P(1, -3, 1, 1, light);
+    }
+    ctx.restore();
+  }
+
+  function drawLiveResidentSprite(ctx, res, sx, sy, tilePx, opts) {
+    opts = opts || {};
+    var sp = opts.sp || liveSpriteUnit(tilePx);
+    var seed = liveHashText(String(res.id || res.name || ""));
+    var clothes = opts.clothes || ROLE_COLORS[res.role] || "#94a3b8";
+    var pants = shadeHex(clothes, 0.42);
+    var skin = ["#f1c9a5", "#e2b08a", "#c98e64", "#a06a45"][seed % 4];
+    var hair = res.ageGroup === "elder"
+      ? ["#d9d9d9", "#b9b9b9"][seed % 2]
+      : ["#2a1e16", "#3b2a1d", "#4d3826", "#1c1c22", "#6a4a2c"][seed % 5];
+    var hat = opts.hat !== undefined ? opts.hat : (LIVE_ROLE_HAT_COLORS[res.role] || null);
+    var ageScale = res.ageGroup === "child" ? 0.72 : (res.ageGroup === "teen" ? 0.88 : 1);
+    var p = Math.max(1, Math.round(sp * ageScale));
+    var feetY = Math.round(sy + tilePx * 0.14);
+    var baseX = Math.round(sx - p * 3.5);
+    var baseY = feetY - p * 9;
+    function P(ix, iy, iw, ih, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(baseX + ix * p, baseY + iy * p, iw * p, ih * p);
+    }
+    ctx.save();
+    if (opts.alpha !== undefined) ctx.globalAlpha = clamp(opts.alpha, 0, 1);
+    ctx.fillStyle = "rgba(0,0,0,0.34)";
+    ctx.beginPath();
+    ctx.ellipse(Math.round(sx), feetY, p * 3.4, p * 1.2, 0, 0, TAU);
+    ctx.fill();
+    var ringColor = ACTIVITY_RING[res.activity] || "#64748b";
+    if (p >= 2 && res.activity) {
+      ctx.strokeStyle = hexToRgba(ringColor, 0.75);
+      ctx.lineWidth = Math.max(1, p * 0.5);
+      ctx.beginPath();
+      ctx.ellipse(Math.round(sx), feetY, p * 4.2, p * 1.7, 0, 0, TAU);
+      ctx.stroke();
+    }
+    var activity = res.activity || "";
+    var walking = activity === "commuting" || activity === "wandering";
+    if (walking) {
+      P(2, 6, 1, 2, pants); P(4, 6, 1, 1, pants); P(5, 7, 1, 2, pants);
+      P(1, 8, 1, 1, "#2b2118"); P(5, 8, 1, 1, "#2b2118");
+    } else {
+      P(2, 6, 1, 2, pants); P(4, 6, 1, 2, pants);
+      P(1, 8, 2, 1, "#2b2118"); P(4, 8, 2, 1, "#2b2118");
+    }
+    P(2, 3, 3, 3, clothes);
+    P(1, 4, 1, 1, clothes); P(5, 4, 1, 1, clothes);
+    P(2, 5, 3, 1, shadeHex(clothes, 0.68));
+    P(2, 1, 3, 2, skin);
+    if (hat) {
+      P(1, 0, 5, 1, hat);
+      P(2, -1, 3, 1, hat);
+      P(1, 0, 5, 1, shadeHex(hat, 0.86));
+    } else {
+      P(2, 0, 3, 1, hair);
+      P(1, 1, 1, 1, hair);
+      P(5, 1, 1, 1, hair);
+      if (res.sex === "female" && p >= 2) P(1, 2, 1, 2, hair);
+    }
+    if (p >= 2) { P(2, 2, 1, 1, "#1c1917"); P(4, 2, 1, 1, "#1c1917"); }
+    if (res.role === "doctor") { P(2, 3, 3, 2, "#eef1f4"); P(3, 3, 1, 1, "#c0392b"); }
+    if (activity === "working") {
+      var tool = res.role === "smith" ? "#b8c0c8" : (res.role === "farmer" ? "#e0c06a" : "#a77a4a");
+      P(6, 3, 1, 3, tool); P(6, 2, 1, 1, "#6b4a2c");
+    } else if (activity === "eating") P(4, 2, 1, 1, "#d98c3f");
+    else if (activity === "studying") P(1, 4, 1, 2, "#e8e3d3");
+    else if (activity === "shopping") P(5, 5, 2, 2, "#b07a2e");
+    else if (activity === "socializing") { P(1, 3, 1, 1, skin); P(5, 3, 1, 1, skin); }
+    else if (activity === "washing") P(4, 2, 1, 1, "#bfe4f5");
+    else if (activity === "drinking") P(4, 2, 1, 1, "#7dd3fc");
+    if (res.brain === "ai") {
+      ctx.fillStyle = "#fde047";
+      ctx.fillRect(baseX + p * 5, baseY - p * 2, Math.max(1, p), Math.max(1, p));
+      ctx.fillStyle = "#fef9c3";
+      ctx.fillRect(baseX + p * 5, baseY - p * 2, Math.max(1, Math.ceil(p * 0.5)), Math.max(1, Math.ceil(p * 0.5)));
+    }
+    ctx.restore();
+    if (activity === "sleeping" || activity === "sheltering") {
+      ctx.save();
+      ctx.font = "700 " + Math.max(8, Math.round(p * 5)) + "px " + FONT_STACK;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(7,12,22,0.85)";
+      var glyph = activity === "sleeping" ? "z" : "!";
+      ctx.strokeText(glyph, baseX + p * 6, baseY - 1);
+      ctx.fillStyle = activity === "sleeping" ? "#c7d2fe" : "#e9d5ff";
+      ctx.fillText(glyph, baseX + p * 6, baseY - 1);
+      ctx.restore();
+    }
+  }
+
+  function liveNightStrength(phase) {
+    if (phase === "night") return 1;
+    if (phase === "dusk") return 0.72;
+    if (phase === "dawn") return 0.35;
+    return 0;
+  }
+
+  function drawLiveNightLights(ctx, map, scale, mapX, mapY, phase) {
+    var strength = liveNightStrength(phase);
+    if (strength <= 0.05) return;
+    var ap = clamp(Math.floor(scale * 0.5), 1, 4);
+    ctx.save();
+    for (var i = 0; i < map.buildings.length; i += 1) {
+      var b = map.buildings[i];
+      var a = liveBuildingArt(b, scale, mapX, mapY);
+      if (a.rx + a.rw < mapX - 20 || a.ry + a.rh < mapY - 20 ||
+          a.rx > mapX + map.width * scale + 20 || a.ry > mapY + map.height * scale + 20) continue;
+      var lit = (a.seed & 3) !== 0;
+      for (var w = 0; w < a.winXs.length; w += 1) {
+        if (!lit && w > 0) continue;
+        var wx = a.winXs[w], wy = a.winY;
+        ctx.fillStyle = "rgba(255, 196, 102, " + (0.18 * strength).toFixed(2) + ")";
+        ctx.fillRect(wx - a.ap * 2, wy - a.ap * 2, a.winW + a.ap * 4, a.winH + a.ap * 4);
+        ctx.fillStyle = "rgba(255, 208, 122, " + (0.92 * strength).toFixed(2) + ")";
+        ctx.fillRect(wx, wy, a.winW, a.winH);
+        ctx.fillStyle = "rgba(255, 244, 200, " + (0.8 * strength).toFixed(2) + ")";
+        ctx.fillRect(wx, wy, Math.max(1, a.winW >> 1), Math.max(1, a.winH >> 1));
+      }
+      if (b.type !== "home" && b.door && Number.isFinite(Number(b.door.x)) && Number.isFinite(Number(b.door.y))) {
+        var lx = Math.round(mapX + (Number(b.door.x) + 1.3) * scale);
+        var ly = Math.round(mapY + (Number(b.door.y) + 0.3) * scale);
+        var rad = Math.max(6, scale * 2.6);
+        var grd = ctx.createRadialGradient(lx, ly, 0, lx, ly, rad);
+        grd.addColorStop(0, "rgba(255, 200, 110, " + (0.4 * strength).toFixed(2) + ")");
+        grd.addColorStop(1, "rgba(255, 200, 110, 0)");
+        ctx.fillStyle = grd;
+        ctx.beginPath(); ctx.arc(lx, ly, rad, 0, TAU); ctx.fill();
+        ctx.fillStyle = "rgba(255, 227, 150, " + (0.95 * strength).toFixed(2) + ")";
+        ctx.fillRect(lx - ap, ly - ap, Math.max(2, ap * 2), Math.max(2, ap * 2));
+      }
+    }
+    for (var li = 0; li < map.pois.length; li += 1) {
+      var p = map.pois[li];
+      if (p.type !== "plaza" && p.type !== "well") continue;
+      var px = Math.round(mapX + (Number(p.x) + 0.5) * scale);
+      var py = Math.round(mapY + (Number(p.y) + 0.5) * scale);
+      var rad2 = Math.max(8, scale * 3.2);
+      var g2 = ctx.createRadialGradient(px, py, 0, px, py, rad2);
+      g2.addColorStop(0, "rgba(255, 214, 140, " + (0.3 * strength).toFixed(2) + ")");
+      g2.addColorStop(1, "rgba(255, 214, 140, 0)");
+      ctx.fillStyle = g2;
+      ctx.beginPath(); ctx.arc(px, py, rad2, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function baseMarkerRadius(scale) { return Math.max(5, liveSpriteUnit(scale) * 3.2); }
   function residentRingRadius(scale) {
-    var r = baseMarkerRadius(scale);
-    return r + Math.max(1.4, r * 0.34) + 0.6;
+    return baseMarkerRadius(scale) + Math.max(1.2, scale * 0.12);
   }
   function animalRadiusFor(item, scale) {
     var sp = (item.info && item.info.species) || item.ent.kind || "";
@@ -14292,10 +14603,11 @@
     var sizeFactor = sizePheno !== null && sizePheno !== undefined && Number.isFinite(Number(sizePheno))
       ? 0.86 + 0.28 * clamp(Number(sizePheno), 0, 1)
       : 1;
-    return baseMarkerRadius(scale) * (SPECIES_SIZE[sp] || 1) * sizeFactor;
+    var u = Math.max(1, Math.round(scale * 0.17 * sizeFactor));
+    return Math.max(3.4, u * 3.2) * (SPECIES_SIZE[sp] || 1);
   }
   function visitorRadiusFor(scale) {
-    return Math.max(baseMarkerRadius(scale) * 1.15, 4.4) * 1.45;
+    return Math.max(5.5, liveSpriteUnit(scale) * 3.4);
   }
   function markerRadiusForItem(item, scale) {
     if (item.type === "resident") return residentRingRadius(scale);
@@ -14305,50 +14617,36 @@
 
   function drawResidentMarker(ctx, r, sx, sy, scale, baseR, day) {
     var info = r.info, st = r.state;
-    var color = ROLE_COLORS[info.role] || "#94a3b8";
     var act = st ? st.activity : "";
-    var ring = ACTIVITY_RING[act] || "#64748b";
-    var rpx = baseR;
     var indoor = !!(st && st.indoor);
+    var selected = !!(state.selected && state.selected.kind === "resident" && state.selected.rid === info.id);
+    var hovered = !!(state.hover && state.hover.kind === "entity" && state.hover.eid === r.eid);
+    var p = liveSpriteUnit(scale);
+    var feetY = Math.round(sy + scale * 0.14);
+    drawLiveResidentSprite(ctx, {
+      id: info.id, name: info.name, role: info.role,
+      activity: act, ageGroup: info.ageGroup,
+      sex: r.lifecycle && r.lifecycle.sex ? r.lifecycle.sex : "",
+      brain: st && st.brain === "ai" ? "ai" : "bt"
+    }, sx, sy, scale, { sp: p, alpha: (indoor && !selected && !hovered) ? 0.58 : 1 });
+
     var hinfo = r.health ? healthStatusInfo(r.health, day) : null;
     var hasIll = !!(hinfo && hinfo.hasActiveIllness);
-    ctx.save();
-    if (indoor) ctx.globalAlpha = 0.82;
-    ctx.beginPath();
-    ctx.arc(sx, sy, rpx + Math.max(1.4, rpx * 0.34), 0, TAU);
-    ctx.strokeStyle = ring;
-    ctx.lineWidth = Math.max(1.2, rpx * 0.28);
-    ctx.stroke();
     if (hasIll) {
       var illColor = hinfo.incubating ? "#fbbf24" : (hinfo.treated ? "#2dd4bf" : "#f87171");
-      var illR = rpx + Math.max(2.4, rpx * 0.58) + 2.1;
+      var illRx = Math.max(7, p * 4.5);
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(sx, sy, illR, 0, TAU);
+      ctx.ellipse(sx, feetY, illRx, Math.max(3, illRx * 0.46), 0, 0, TAU);
       ctx.strokeStyle = illColor;
-      ctx.lineWidth = Math.max(1.4, rpx * 0.3);
+      ctx.lineWidth = Math.max(1.4, p * 0.55);
       if (hinfo.incubating) ctx.setLineDash([2.5, 2]);
       ctx.stroke();
       ctx.setLineDash([]);
-    }
-    ctx.beginPath();
-    ctx.arc(sx, sy, rpx, 0, TAU);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = "#081018";
-    ctx.stroke();
-    if (rpx >= 3.6) {
-      ctx.beginPath();
-      ctx.arc(sx - rpx * 0.28, sy - rpx * 0.28, Math.max(0.7, rpx * 0.22), 0, TAU);
-      ctx.fillStyle = "rgba(255,255,255,0.5)";
-      ctx.fill();
-    }
-    ctx.restore();
-
-    if (hasIll) {
-      var bxs = sx + rpx + 1.8;
-      var bys = sy - rpx - 1.8;
-      var br = Math.max(2.8, rpx * 0.58);
+      ctx.restore();
+      var bxs = Math.round(sx + p * 4.4);
+      var bys = Math.round(feetY - p * 9 - 2);
+      var br = Math.max(2.8, p * 1.35);
       ctx.beginPath();
       ctx.arc(bxs, bys, br, 0, TAU);
       ctx.fillStyle = hinfo.incubating ? "#f59e0b" : (hinfo.treated ? "#14b8a6" : "#ef4444");
@@ -14363,216 +14661,24 @@
       ctx.moveTo(bxs, bys - br * 0.5); ctx.lineTo(bxs, bys + br * 0.5);
       ctx.stroke();
     }
-
-    if (act === "sleeping") {
-      var fs = clamp(rpx * 2.1, 8, 12);
-      ctx.font = "700 " + fs + "px " + FONT_STACK;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = "rgba(7,12,22,0.85)";
-      ctx.strokeText("z", sx + rpx + 2, sy - rpx - 1);
-      ctx.fillStyle = "#c7d2fe";
-      ctx.fillText("z", sx + rpx + 2, sy - rpx - 1);
-    } else if (act === "sheltering") {
-      var fs2 = clamp(rpx * 2.0, 8, 12);
-      ctx.font = "800 " + fs2 + "px " + FONT_STACK;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = "rgba(7,12,22,0.85)";
-      ctx.strokeText("!", sx + rpx + 2, sy - rpx - 1);
-      ctx.fillStyle = "#e9d5ff";
-      ctx.fillText("!", sx + rpx + 2, sy - rpx - 1);
-    }
-    if (st && st.brain === "ai") {
-      var ar = Math.max(1.9, rpx * 0.52);
-      drawStar(ctx, sx + rpx * 0.95, sy - rpx * 0.95, ar, 4, "#fbbf24", "#081018");
-    }
   }
 
   function drawAnimalMarker(ctx, a, sx, sy, scale, baseR) {
     var sp = (a.info && a.info.species) || a.ent.kind || "";
-    var color = SPECIES_COLORS[sp] || "#cbd5e1";
-    var size = SPECIES_SIZE[sp] || 1;
-    var r = baseR * size;
     var beh = a.state ? a.state.behavior : "";
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = "#081018";
-
-    if (sp === "bird") {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(1.4, r * 0.42);
-      ctx.lineCap = "round";
-      var w = r * 1.25;
-      ctx.beginPath();
-      ctx.moveTo(sx - w, sy - r * 0.35);
-      ctx.quadraticCurveTo(sx - w * 0.35, sy - r * 0.9, sx, sy);
-      ctx.quadraticCurveTo(sx + w * 0.35, sy - r * 0.9, sx + w, sy - r * 0.35);
-      ctx.stroke();
-      ctx.lineCap = "butt";
-    } else if (sp === "fox") {
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - r * 1.45);
-      ctx.lineTo(sx + r * 1.15, sy);
-      ctx.lineTo(sx, sy + r * 1.45);
-      ctx.lineTo(sx - r * 1.15, sy);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.lineWidth = 1.1;
-      ctx.strokeStyle = "#081018";
-      ctx.stroke();
-    } else if (sp === "wolf") {
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - r * 1.5);
-      ctx.lineTo(sx + r * 1.25, sy + r * 1.05);
-      ctx.lineTo(sx - r * 1.25, sy + r * 1.05);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    } else if (sp === "dog") {
-      rr(ctx, sx - r, sy - r, r * 2, r * 2, Math.max(1, r * 0.4));
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    } else if (sp === "cat") {
-      ctx.fillStyle = color;
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(sx - r * 0.9, sy - r * 0.25);
-      ctx.lineTo(sx - r * 0.75, sy - r * 1.42);
-      ctx.lineTo(sx - r * 0.05, sy - r * 0.72);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(sx + r * 0.9, sy - r * 0.25);
-      ctx.lineTo(sx + r * 0.75, sy - r * 1.42);
-      ctx.lineTo(sx + r * 0.05, sy - r * 0.72);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(sx, sy, r * 0.92, 0, TAU);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.lineWidth = 1.1;
-      ctx.strokeStyle = "#081018";
-      ctx.stroke();
-    } else if (sp === "cow") {
-      rr(ctx, sx - r * 1.1, sy - r * 0.78, r * 2.2, r * 1.56, r * 0.45);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      if (r >= 3.2) {
-        ctx.fillStyle = "#1f2937";
-        ctx.beginPath();
-        ctx.arc(sx - r * 0.35, sy - r * 0.12, r * 0.28, 0, TAU);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(sx + r * 0.45, sy + r * 0.22, r * 0.22, 0, TAU);
-        ctx.fill();
-      }
-    } else if (sp === "sheep") {
-      ctx.beginPath();
-      ctx.arc(sx, sy, r * 1.02, 0, TAU);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(sx - r * 0.52, sy - r * 0.22, r * 0.4, 0, TAU);
-      ctx.arc(sx + r * 0.5, sy + r * 0.2, r * 0.36, 0, TAU);
-      ctx.fillStyle = "rgba(0,0,0,0.12)";
-      ctx.fill();
-    } else if (sp === "chicken") {
-      ctx.beginPath();
-      ctx.arc(sx, sy, r * 0.78, 0, TAU);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(sx + r * 0.18, sy - r * 0.78, r * 0.26, 0, TAU);
-      ctx.fillStyle = "#ef4444";
-      ctx.fill();
-    } else if (sp === "horse") {
-      rr(ctx, sx - r * 1.06, sy - r * 0.68, r * 2.12, r * 1.36, r * 0.5);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      ctx.fillStyle = "rgba(0,0,0,0.25)";
-      ctx.fillRect(sx - r * 0.95, sy - r * 0.95, r * 0.55, r * 0.5);
-    } else if (sp === "rabbit") {
-      ctx.fillStyle = color;
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 0.9;
-      if (r >= 2.6) {
-        ctx.beginPath();
-        ctx.ellipse(sx - r * 0.32, sy - r * 0.95, r * 0.2, r * 0.52, -0.18, 0, TAU);
-        ctx.fill(); ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(sx + r * 0.32, sy - r * 0.95, r * 0.2, r * 0.52, 0.18, 0, TAU);
-        ctx.fill(); ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(sx, sy, r * 0.84, 0, TAU);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.lineWidth = 1.1;
-      ctx.strokeStyle = "#081018";
-      ctx.stroke();
-    } else if (sp === "deer") {
-      if (r >= 3) {
-        ctx.strokeStyle = "#e8d5b5";
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(sx - r * 0.35, sy - r * 0.85);
-        ctx.lineTo(sx - r * 0.55, sy - r * 1.55);
-        ctx.moveTo(sx - r * 0.55, sy - r * 1.3);
-        ctx.lineTo(sx - r * 0.85, sy - r * 1.42);
-        ctx.moveTo(sx + r * 0.35, sy - r * 0.85);
-        ctx.lineTo(sx + r * 0.55, sy - r * 1.55);
-        ctx.moveTo(sx + r * 0.55, sy - r * 1.3);
-        ctx.lineTo(sx + r * 0.85, sy - r * 1.42);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, TAU);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, TAU);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    }
-
+    var sizePheno = a.sizePheno;
+    var sizeFactor = sizePheno !== null && sizePheno !== undefined && Number.isFinite(Number(sizePheno))
+      ? 0.86 + 0.28 * clamp(Number(sizePheno), 0, 1)
+      : 1;
+    drawLiveAnimalSprite(ctx, sp, sx, sy, scale, { sizeFactor: sizeFactor });
+    var r = animalRadiusFor(a, scale);
+    var feetY = Math.round(sy + scale * 0.14);
     var agen = a.genome && Number.isFinite(Number(a.genome.generation)) ? Math.floor(Number(a.genome.generation)) : 0;
     if (agen >= 1) {
       var genColor = GEN_RING_COLORS[agen % GEN_RING_COLORS.length];
       ctx.save();
       ctx.beginPath();
-      ctx.arc(sx, sy, r + 2.7, 0, TAU);
+      ctx.ellipse(sx, feetY, r + 2.2, Math.max(2.4, (r + 2.2) * 0.48), 0, 0, TAU);
       ctx.strokeStyle = genColor;
       ctx.globalAlpha = 0.8;
       ctx.lineWidth = Math.max(1, r * 0.16);
@@ -14585,52 +14691,41 @@
         ctx.textBaseline = "bottom";
         ctx.lineWidth = 2.2;
         ctx.strokeStyle = "rgba(7,12,22,0.85)";
-        ctx.strokeText("G" + agen, sx, sy - r - 3.2);
+        ctx.strokeText("G" + agen, sx, sy - r - 5);
         ctx.fillStyle = genColor;
-        ctx.fillText("G" + agen, sx, sy - r - 3.2);
+        ctx.fillText("G" + agen, sx, sy - r - 5);
         ctx.restore();
       }
     }
-
-    if (beh === "hunting") {
+    if (beh === "hunting" || beh === "fleeing") {
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(sx, sy, r + 2.4, 0, TAU);
-      ctx.strokeStyle = "#ef4444";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    } else if (beh === "fleeing") {
-      ctx.beginPath();
-      ctx.arc(sx, sy, r + 2.2, 0, TAU);
-      ctx.strokeStyle = "rgba(248,250,252,0.85)";
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([2, 2]);
+      ctx.ellipse(sx, feetY, r + 2.4, Math.max(2.6, (r + 2.4) * 0.48), 0, 0, TAU);
+      if (beh === "hunting") {
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 1.5;
+      } else {
+        ctx.strokeStyle = "rgba(248,250,252,0.85)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([2, 2]);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
     }
   }
 
   function drawVisitorMarker(ctx, vis, sx, sy, scale, baseR, own) {
-    var size = visitorRadiusFor(scale);
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - size);
-    ctx.lineTo(sx + size, sy);
-    ctx.lineTo(sx, sy + size);
-    ctx.lineTo(sx - size, sy);
-    ctx.closePath();
-    ctx.fillStyle = own ? "#f8fafc" : "#7dd3fc";
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = own ? "#f59e0b" : "#081018";
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(sx, sy, Math.max(1, size * 0.25), 0, TAU);
-    ctx.fillStyle = "#0f172a";
-    ctx.fill();
+    var p = liveSpriteUnit(scale);
+    drawLiveResidentSprite(ctx, {
+      id: "visitor-" + vis.eid, name: (vis.info && vis.info.name) || "访客",
+      role: "", activity: "commuting", ageGroup: "adult", sex: "female", brain: "bt"
+    }, sx, sy, scale, { sp: p, clothes: own ? "#f8fafc" : "#5aa6c9", hat: own ? "#f59e0b" : "#c9a15c" });
     var isSel = state.selected && state.selected.kind === "visitor" && state.selected.eid === vis.eid;
     if (!isSel && (own || scale >= 15)) {
       var name = (vis.info && vis.info.name) || (own ? (state.participantKey || "访客") : "访客");
       var label = (own ? "你 · " : "访客 · ") + name;
-      drawLabelPill(ctx, label, sx, sy - size - 9, {
+      drawLabelPill(ctx, label, sx, sy - p * 9 - 12, {
         size: 10,
         bg: "rgba(7,12,22,0.82)",
         stroke: own ? "rgba(245,158,11,0.6)" : null,
@@ -14670,21 +14765,25 @@
     var sy = v.top + tr.y * v.scale;
     if (sx < -30 || sy < -30 || sx > v.W + 30 || sy > v.H + 30) return;
     var mr = markerRadiusForItem(item, v.scale);
+    var feetY = sy + v.scale * 0.14;
+    var p = liveSpriteUnit(v.scale);
+    var ringRx = Math.max(mr + 3, p * 3.8);
+    var ringRy = Math.max(3, ringRx * 0.46);
     if (mode === "selected") {
       var pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
       ctx.beginPath();
-      ctx.arc(sx, sy, mr + 5 + pulse * 2.2, 0, TAU);
+      ctx.ellipse(sx, feetY, ringRx + 3 + pulse * 2.2, ringRy + (3 + pulse * 2.2) * 0.46, 0, 0, TAU);
       ctx.strokeStyle = "rgba(251,191,36,0.95)";
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(sx, sy, mr + 2.4, 0, TAU);
+      ctx.ellipse(sx, feetY, ringRx + 1.2, ringRy + 1.2 * 0.46, 0, 0, TAU);
       ctx.strokeStyle = "rgba(255,255,255,0.85)";
       ctx.lineWidth = 1;
       ctx.stroke();
       var label = selectedLabelFor(item);
-      var labelY = sy - mr - 14;
-      if (labelY < 14) labelY = sy + mr + 16;
+      var labelY = feetY - p * 9 - 12;
+      if (labelY < 14) labelY = feetY + p * 4 + 14;
       drawLabelPill(ctx, label, sx, labelY, {
         size: 11,
         bg: "rgba(15,23,42,0.94)",
@@ -14693,7 +14792,7 @@
       });
     } else {
       ctx.beginPath();
-      ctx.arc(sx, sy, mr + 4.2, 0, TAU);
+      ctx.ellipse(sx, feetY, ringRx + 2.2, ringRy + 2.2 * 0.46, 0, 0, TAU);
       ctx.strokeStyle = "rgba(255,255,255,0.82)";
       ctx.lineWidth = 1.3;
       ctx.stroke();
@@ -14879,21 +14978,7 @@
       if (cx < -30 || cy < -30 || cx > v.W + 30 || cy > v.H + 30) continue;
       var color = POI_COLORS[p.type] || "#fbbf24";
       var r = clamp(scale * 0.32, 3.2, 7);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + 3.8, 0, TAU);
-      ctx.fillStyle = "rgba(7,12,22,0.5)";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - r * 1.25);
-      ctx.lineTo(cx + r * 1.25, cy);
-      ctx.lineTo(cx, cy + r * 1.25);
-      ctx.lineTo(cx - r * 1.25, cy);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = "#081018";
-      ctx.stroke();
+      drawLivePoi(ctx, p, scale, v.left, v.top);
       if (hoverId === p.id) {
         ctx.beginPath();
         ctx.arc(cx, cy, r + 6, 0, TAU);
@@ -14942,8 +15027,6 @@
 
   function drawBuildings(ctx, now, favorites) {
     var map = state.map, v = state.view, scale = v.scale, d = ensureDerived();
-    var phase = d.clock && d.clock.phase ? d.clock.phase : "day";
-    var lightsOn = phase === "night" || phase === "dusk";
     var showTypeLabel = scale >= 5.8;
     var showHomeLabel = scale >= 14;
     var selPlace = selectedPlaceId(d);
@@ -14951,8 +15034,11 @@
     var hoverId = state.hover && state.hover.kind === "building" ? state.hover.building.id : null;
     var metaB = ensureInteriorMeta();
     var activeSick = d.healthSummary ? (d.healthSummary.sick + d.healthSummary.incubating) : 0;
-    for (var i = 0; i < map.buildings.length; i += 1) {
-      var b = map.buildings[i];
+    var order = map.buildings.slice().sort(function (a, b) {
+      return (Number(a.y) + Number(a.h)) - (Number(b.y) + Number(b.h)) || (Number(a.x) - Number(b.x));
+    });
+    for (var i = 0; i < order.length; i += 1) {
+      var b = order[i];
       var bxTile = Number(b.x), byTile = Number(b.y), bwTile = Number(b.w), bhTile = Number(b.h);
       if (!Number.isFinite(bxTile) || !Number.isFinite(byTile) || !Number.isFinite(bwTile) || !Number.isFinite(bhTile)) continue;
       var sx = v.left + bxTile * scale;
@@ -14960,71 +15046,13 @@
       var sw = bwTile * scale;
       var sh = bhTile * scale;
       if (sx + sw < -12 || sy + sh < -12 || sx > v.W + 12 || sy > v.H + 12) continue;
-      var color = BUILDING_COLORS[b.type] || "#64748b";
-      var inset = Math.max(1, Math.min(3, scale * 0.1));
-      var x = sx + inset, y = sy + inset, w = sw - inset * 2, h = sh - inset * 2;
+      drawLiveBuilding(ctx, b, scale, v.left, v.top);
+      var x = sx, y = sy, w = sw, h = sh;
       var rad = Math.min(4, Math.max(1.5, scale * 0.2));
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
-      rr(ctx, x + 1.5, y + 2.5, w, h, rad);
-      ctx.fill();
-      rr(ctx, x, y, w, h, rad);
-      ctx.fillStyle = shadeHex(color, 0.7);
-      ctx.fill();
-      ctx.strokeStyle = "#081018";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      var ri = Math.max(1.2, Math.min(4, scale * 0.16));
-      if (w > ri * 2 + 2 && h > ri * 2 + 2) {
-        rr(ctx, x + ri, y + ri, w - ri * 2, h - ri * 2, Math.min(3, Math.max(1, scale * 0.14)));
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.16)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-      if (scale >= 7) {
-        ctx.strokeStyle = "rgba(0,0,0,0.22)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        if (w >= h) {
-          ctx.moveTo(x + ri + 2, y + h / 2);
-          ctx.lineTo(x + w - ri - 2, y + h / 2);
-        } else {
-          ctx.moveTo(x + w / 2, y + ri + 2);
-          ctx.lineTo(x + w / 2, y + h - ri - 2);
-        }
-        ctx.stroke();
-      }
-      if (scale >= 8.5) {
-        var cols = clamp(Math.floor(bwTile / 1.8), 1, 4);
-        var rows = bhTile >= 5 ? 2 : 1;
-        var ws = clamp(scale * 0.22, 2, 4);
-        ctx.fillStyle = lightsOn ? "rgba(253, 224, 71, 0.88)" : "rgba(15, 23, 42, 0.5)";
-        for (var row = 0; row < rows; row += 1) {
-          for (var col = 0; col < cols; col += 1) {
-            var wx = x + (w * (col + 0.5)) / cols - ws / 2;
-            var wy = y + (h * (row + 0.5)) / rows - ws / 2;
-            if (col === Math.floor(cols / 2) && row === rows - 1) continue; // leave room near door
-            ctx.fillRect(wx, wy, ws, ws);
-          }
-        }
-      }
-      if (b.door && Number.isFinite(Number(b.door.x)) && Number.isFinite(Number(b.door.y))) {
-        var dx = v.left + (Number(b.door.x) + 0.5) * scale;
-        var dy = v.top + (Number(b.door.y) + 0.5) * scale;
-        var dr = clamp(scale * 0.16, 1.8, 3.2);
-        ctx.beginPath();
-        ctx.arc(dx, dy, dr, 0, TAU);
-        ctx.fillStyle = "#fcd34d";
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "#3f2a07";
-        ctx.stroke();
-      }
       if (hoverId === b.id) {
         rr(ctx, x, y, w, h, rad);
         ctx.strokeStyle = "rgba(255,255,255,0.85)";
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.6;
         ctx.setLineDash([3, 2]);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -15094,8 +15122,8 @@
           var openInfoM = interiorOpenInfo(iDef, d);
           var occM = buildingOccupantCount(d, b.id);
           ctx.save();
-          var mDotX = x + w - clamp(scale * 0.35, 2.5, 5);
-          var mDotY = y + clamp(scale * 0.35, 2.5, 5);
+          var mDotX = sx + sw - clamp(scale * 0.35, 2.5, 5);
+          var mDotY = sy + clamp(scale * 0.35, 2.5, 5);
           var mDotR = clamp(scale * 0.16, 2, 3.6);
           ctx.beginPath();
           ctx.arc(mDotX, mDotY, mDotR, 0, TAU);
@@ -15110,8 +15138,8 @@
             ctx.font = "700 " + bf.toFixed(1) + "px " + FONT_STACK;
             var bw = Math.max(bf + 5, ctx.measureText(badgeTxt).width + 7);
             var bh = bf + 4;
-            var bx = x + w - bw - 1;
-            var by = y + 1;
+            var bx = sx + sw - bw - 1;
+            var by = sy + 1;
             rr(ctx, bx, by, bw, bh, 4);
             ctx.fillStyle = openInfoM.open ? "rgba(120, 53, 15, 0.92)" : "rgba(51, 65, 85, 0.92)";
             ctx.fill();
@@ -15274,8 +15302,9 @@
     state.view.W = W;
     state.view.H = H;
 
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = scale < 7;
     ctx.drawImage(state.terrainCanvas, left, top, mapW, mapH);
+    ctx.imageSmoothingEnabled = true;
 
     var phase = d.clock && d.clock.phase ? d.clock.phase : "day";
     var tint = PHASE_TINT[phase];
@@ -15337,6 +15366,7 @@
     if (state.filters.buildings) drawBuildings(ctx, now, favs);
     if (state.filters.relationships && state.filters.residents) drawRelationshipOverlay(ctx, d);
     drawEntities(ctx, now);
+    drawLiveNightLights(ctx, map, scale, left, top, phase);
     drawWeatherParticles(ctx, weather, now, left, top, mapW, mapH);
   }
 

@@ -208,7 +208,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       + band event ticks; town map replaced with top-down pixel art (terrain
       atlas, roofed buildings with windows/doors/signs/night lights, procedural
       resident/visitor/animal sprites, POI props, day/night tint, rain streaks,
-      hover tooltips/filters for all groups); tests `tests/town-history.test.ts`
+      hover tooltips/filters for all groups); the live town dashboard
+      (`clients/town/index.html`) uses the same pixel-art terrain, buildings
+      and resident/visitor/animal sprites with existing hover/select/overlay
+      behavior preserved; tests `tests/town-history.test.ts`
       + `tests/observer-server.test.ts`; docs `docs/evolution-trace.md` §Town
       daily history directories + `docs/town.md` §Daily history;
       screenshot `docs/screenshots/town-history-observer.png`.

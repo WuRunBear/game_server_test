@@ -3831,6 +3831,14 @@ residentOldAgeDeaths, marriages, hunts, meals, tradeImports, tradeExports`).
   markers or flat square building blocks. Legacy lab traces without events or
   animal/visitor positions still load; `?history=` works for any archived
   world directory.
+- **Live town dashboard (`clients/town/index.html`)**: the same pixel-art
+  style is applied to the live WS map — cached pixel terrain atlas (17 tile
+  types), pitched-roof pixel buildings with windows/doors/signs/chimneys and
+  night window/lamp lighting, procedural pixel resident sprites (role outfits/
+  hats/activity poses/AI sparkle/activity foot rings/health rings), pixel
+  animal and visitor sprites, POI props, crop/forage/ecology overlays, day/night
+  tint and animated rain; hover, click selection, interior markers, occupancy
+  badges, favorite/relationship overlays and hit testing keep working.
 
 ## Events
 
