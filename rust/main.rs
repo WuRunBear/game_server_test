@@ -1,5 +1,6 @@
 mod clock;
 mod control;
+mod history;
 mod hosts;
 mod play;
 mod protocol;
@@ -155,6 +156,7 @@ async fn serve_timed(
 ) -> Result<(), String> {
     let store = Arc::new(store);
     let mut pending: Option<Checkpoint> = None;
+    let mut recording: Option<Checkpoint> = None;
     let mut clients = HashMap::<u64, Connection>::new();
     let mut key = 0u64;
     let (events, mut input) = mpsc::channel(1024);
@@ -169,6 +171,15 @@ async fn serve_timed(
             _=time::sleep_until(clock.next)=>{
                 if let Err(e)=world.step(){break Err(e)}
                 clock.advanced();
+                if world.game() == "town" && world.tick().is_multiple_of(world_runtime::ecology::CYCLE) {
+                    if let Some(job) = recording.take() {
+                        finish(job).await?;
+                    }
+                    let history = store.history.clone();
+                    let snapshot = world.save();
+                    let cols = world.ecology().unwrap().cols;
+                    recording = Some(tokio::task::spawn_blocking(move || history.capture(snapshot, cols)));
+                }
                 // Never drop simulation work. While behind, skip obsolete
                 // projections: the next frame after a gap is a full resync.
                 let publish = clock.next > Instant::now() || last_frame.elapsed() >= Duration::from_millis(250);
@@ -185,6 +196,9 @@ async fn serve_timed(
                 if clock.next <= Instant::now() {tokio::task::yield_now().await}
             }
             _=maintenance.tick()=>{
+                if recording.as_ref().is_some_and(Checkpoint::is_finished) {
+                    finish(recording.take().unwrap()).await?;
+                }
                 // Connections and cameras run in real time even on a slow world.
                 clients.retain(|key,c|{
                     if !control.owns(*key) && !c.client.joined() && c.since.elapsed()>=TIMEOUT {
@@ -202,7 +216,8 @@ async fn serve_timed(
                         && let Err(e)=finish(pending.take().unwrap()).await {
                         eprintln!("Checkpoint failed: {e}");
                     }
-                    if pending.is_none(){pending=Some(persist(store.clone(),&world,&clock))}
+                    // Never let a world checkpoint overtake its day record.
+                    if pending.is_none() && recording.is_none(){pending=Some(persist(store.clone(),&world,&clock))}
                 }
             }
             incoming=listener.accept()=>{
@@ -232,6 +247,9 @@ async fn serve_timed(
     };
     drop(listener);
     drop(clients);
+    if let Some(job) = recording {
+        finish(job).await?;
+    }
     if let Some(job) = pending
         && let Err(e) = finish(job).await
     {
@@ -303,10 +321,21 @@ async fn main() -> Result<(), String> {
         "play-town" => "town".to_owned(),
         _ => command,
     };
-    let id = option("WORLD_ID", if game == "empty" { "main" } else { &game });
-    let cols = option("COLS", &default_cols(&game).to_string())
-        .parse()
-        .map_err(|_| "invalid COLS")?;
+    let frontier = demo && game == "town" && std::env::var_os("WORLD_ID").is_none();
+    let cols = option(
+        "COLS",
+        &if frontier { 128 } else { default_cols(&game) }.to_string(),
+    )
+    .parse()
+    .map_err(|_| "invalid COLS")?;
+    let id = option(
+        "WORLD_ID",
+        match game.as_str() {
+            "empty" => "main",
+            "town" if cols == 128 => "town-frontier",
+            _ => &game,
+        },
+    );
     let host = if demo {
         "127.0.0.1".to_owned()
     } else {
@@ -327,6 +356,7 @@ async fn main() -> Result<(), String> {
             listener.local_addr().map_err(|e| e.to_string())?.port(),
             &id,
             &game,
+            (game == "town").then(|| store.history.clone()),
         )
         .await?;
     }

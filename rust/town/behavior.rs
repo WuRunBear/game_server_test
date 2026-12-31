@@ -9,13 +9,18 @@ use crate::fauna::grazing::{around, refuge};
 use crate::motion::HUMAN_STEP;
 use crate::rooted::Rooted;
 use serde_json::{Value, json};
+#[cfg(test)]
 use travel::center;
 
+mod expansion;
 mod leisure;
 mod supplies;
 
 pub(super) fn distance(a: usize, b: usize) -> usize {
-    (a % COLS).abs_diff(b % COLS) + (a / COLS).abs_diff(b / COLS)
+    grid_distance(a, b, COLS)
+}
+pub(super) fn grid_distance(a: usize, b: usize, cols: usize) -> usize {
+    (a % cols).abs_diff(b % cols) + (a / cols).abs_diff(b / cols)
 }
 
 fn in_sight(p: Point, q: Point) -> bool {
@@ -24,8 +29,8 @@ fn in_sight(p: Point, q: Point) -> bool {
 
 // This index is for the public observation. Perception of plants and
 // bodies is independently filtered around the observer's actual position.
-fn visible(p: Point) -> impl Iterator<Item = usize> {
-    around(p, SIGHT, COLS).filter(move |&i| in_sight(p, center(i)))
+fn visible(p: Point, cols: usize) -> impl Iterator<Item = usize> {
+    around(p, SIGHT, cols).filter(move |&i| in_sight(p, travel::at(i, cols)))
 }
 
 pub(super) fn danger_at(s: &EcologySave, p: Point) -> bool {
@@ -38,8 +43,8 @@ fn hazard(s: &EcologySave, observer: Point, p: Point) -> u8 {
     if here.burning || here.depth > DEEP {
         return 100;
     }
-    let nearby =
-        neighbours(p.cell(COLS)).any(|i| in_sight(observer, center(i)) && s.burn_age[i] == 1);
+    let nearby = adjacent(p.cell(s.cols), s.cols)
+        .any(|i| in_sight(observer, travel::at(i, s.cols)) && s.burn_age[i] == 1);
     here.depth * 3 + u8::from(nearby) * 35
 }
 
@@ -47,7 +52,7 @@ fn hazard(s: &EcologySave, observer: Point, p: Point) -> u8 {
 fn scoring_a_visible_destination_does_not_reveal_distant_fires() {
     let mut s = Ecology::open(42, COLS, 0, None).unwrap().state;
     let (observer, target) = (center(COMMON), center(COMMON + 2));
-    assert!(visible(observer).any(|i| i == COMMON + 2));
+    assert!(visible(observer, COLS).any(|i| i == COMMON + 2));
     let clear = hazard(&s, observer, target);
     s.burn_age[COMMON + 3] = 1;
     assert_eq!(hazard(&s, observer, target), clear);
@@ -111,20 +116,25 @@ struct Decision<'a> {
 impl Decision<'_> {
     fn site(&self, position: Point) -> Access {
         Access {
+            cols: self.s.cols,
+            actor: Some(self.index),
             home: Some(self.r.house()),
             tick: self.tick,
             position,
         }
     }
     fn sees(&self, i: usize) -> bool {
-        in_sight(self.r.motion.position, center(i))
+        in_sight(self.r.motion.position, travel::at(i, self.s.cols))
     }
     fn local(&self, action: Action) -> Option<Intent> {
         let access = self.site(self.r.motion.position);
         access
             .check(self.s, self.stores, &self.r.body, action)
             .ok()?;
-        Some(Intent::new(action, access.target(self.s, action)))
+        Some(Intent::new(
+            action,
+            access.target(self.s, self.stores, action),
+        ))
     }
     fn plants(&self, hint: Option<usize>) -> impl Iterator<Item = (usize, Point)> + '_ {
         self.s
@@ -155,8 +165,8 @@ impl Decision<'_> {
                 }
             }
         }
-        for i in visible(self.r.motion.position) {
-            if i != self.r.cell && !sample(self.s, center(i)).burning {
+        for i in visible(self.r.motion.position, self.s.cols) {
+            if i != self.r.cell && !sample(self.s, travel::at(i, self.s.cols)).burning {
                 choices.push(Intent::new(Walk, i));
             }
         }
@@ -169,7 +179,7 @@ impl Decision<'_> {
         let shelter = if self.site(p).at(self.r.house()) {
             100
         } else {
-            self.s.canopy[p.cell(COLS)]
+            self.s.canopy[p.cell(self.s.cols)]
         };
         self.affect.attraction(
             food.saturating_mul(2),
@@ -211,9 +221,9 @@ impl Decision<'_> {
         let dx = (bearing % 201) as f64 - 100.;
         let dy = ((bearing >> 8) % 201) as f64 - 100.;
         let heading = from.steer(dx, dy, SIGHT);
-        visible(from)
+        visible(from, self.s.cols)
             .filter(|&i| i != self.r.cell)
-            .map(center)
+            .map(|i| travel::at(i, self.s.cols))
             .filter(|&p| {
                 from.distance_squared(p) >= (SIGHT / 2.).powi(2)
                     && (1..=9).all(|n| !danger_at(self.s, from.toward(p, f64::from(n) * 25.)))
@@ -257,12 +267,23 @@ impl Decision<'_> {
             Eat if self.r.body.carrying > 0 => None,
             Pickup if self.r.plan == Some(task) || self.local(Pickup).is_some() => None,
             Pickup => self.closest_meal(Some(i)).map(|p| p.toward(from, 10.)),
-            Walk => Some(center(i).toward(from, 30.)),
-            Eat | Harvest | TakeDry | UnloadRack | Feed | Take | Store | Sell | Buy | Process
-            | Steal
+            a if a.construction()
+                && from.distance_squared(travel::at(i, self.s.cols)) > 45. * 45. =>
+            {
+                Some(travel::at(i, self.s.cols))
+            }
+            Sell | Buy | Process | Steal
+                if !self.site(from).at_market(self.stores)
+                    && self.stores.enabled(SupplyPolicy::Vital) =>
+            {
+                Some(self.stores.market_point())
+            }
+            Walk => Some(travel::at(i, self.s.cols).toward(from, 30.)),
+            Eat | SortSeed | Harvest | TakeDry | UnloadRack | Feed | Take | Store | Sell | Buy
+            | Process | Steal
                 if !self.site(from).at(i) =>
             {
-                Some(center(i).toward(from, 40.))
+                Some(travel::at(i, self.s.cols).toward(from, 40.))
             }
             _ => None,
         }
@@ -300,10 +321,10 @@ impl Decision<'_> {
             .or_else(|| self.gather())
             .or_else(|| {
                 (!self.stores.enabled(SupplyPolicy::Routes)
-                    && self.sees(COMMON)
-                    && !self.site(self.r.motion.position).at(COMMON)
+                    && self.sees(common(self.s.cols))
+                    && !self.site(self.r.motion.position).at(common(self.s.cols))
                     && (self.stores.granary > 0 || self.stores.market.stock() > 0))
-                    .then_some(Intent::new(Walk, COMMON))
+                    .then_some(Intent::new(Walk, common(self.s.cols)))
             })
             .or_else(|| {
                 (hunger == 12 && self.affect.social < 65)
@@ -356,31 +377,31 @@ impl Decision<'_> {
             }
             if !b.rations
                 && yard.food >= 14
-                && self.sees(COMMON)
+                && self.sees(common(self.s.cols))
                 && self.stores.market.stock() < 24
                 && b.trade.coins < 12
                 && self.stores.market.coins >= 3
-                && !danger_at(self.s, center(COMMON))
+                && !danger_at(self.s, travel::at(common(self.s.cols), self.s.cols))
             {
-                return Some(Intent::new(Sell, COMMON));
+                return Some(Intent::new(Sell, common(self.s.cols)));
             }
             if !b.rations && yard.feed < self.need && yard.food >= 8 {
                 return Some(Intent::new(Feed, h));
             }
             if !b.rations
                 && yard.food >= 40 - u16::from(self.affect.social) / 5
-                && self.sees(COMMON)
+                && self.sees(common(self.s.cols))
                 && self.stores.granary < PUBLIC_CAP
-                && !danger_at(self.s, center(COMMON))
+                && !danger_at(self.s, travel::at(common(self.s.cols), self.s.cols))
             {
-                return Some(Intent::new(Store, COMMON));
+                return Some(Intent::new(Store, common(self.s.cols)));
             }
-            if danger_at(self.s, center(h)) || yard.food >= CAP {
-                if self.sees(COMMON)
+            if danger_at(self.s, travel::at(h, self.s.cols)) || yard.food >= CAP {
+                if self.sees(common(self.s.cols))
                     && self.stores.granary < PUBLIC_CAP
-                    && !danger_at(self.s, center(COMMON))
+                    && !danger_at(self.s, travel::at(common(self.s.cols), self.s.cols))
                 {
-                    return Some(Intent::new(Store, COMMON));
+                    return Some(Intent::new(Store, common(self.s.cols)));
                 }
                 return self.local(Rest);
             }
@@ -403,7 +424,9 @@ impl Decision<'_> {
         self.go_home().or_else(|| self.local(Sleep))
     }
     fn garden_work(&self) -> Option<Intent> {
-        let i = self.site(self.r.motion.position).garden_site()?;
+        let i = self
+            .site(self.r.motion.position)
+            .garden_site(&self.stores.gardens)?;
         if !self.stores.gardens.enabled() {
             return None;
         }
@@ -480,28 +503,31 @@ impl Decision<'_> {
                 Some(Intent { action: Buy, .. }) => incoming += 1,
                 Some(Intent {
                     action: Store,
-                    target: COMMON,
-                }) => {}
+                    target,
+                }) if target == common(self.s.cols) => {}
                 _ => incoming += other.body.carrying,
             }
         }
-        if yard.food + incoming < 12 && self.sees(COMMON) && !danger_at(self.s, center(COMMON)) {
+        if yard.food + incoming < 12
+            && self.sees(common(self.s.cols))
+            && !danger_at(self.s, travel::at(common(self.s.cols), self.s.cols))
+        {
             // Reserve the last communal servings for households without
             // spending power if dry rations are affordable.
-            let market = self.site(center(COMMON));
+            let market = self.site(travel::at(common(self.s.cols), self.s.cols));
             if (self.stores.granary < self.r.body.capacity || self.affect.social >= 60)
                 && market.check(self.s, self.stores, &self.r.body, Buy).is_ok()
             {
-                return Some(Intent::new(Buy, COMMON));
+                return Some(Intent::new(Buy, common(self.s.cols)));
             }
             if self.stores.granary > 0 {
-                return Some(Intent::new(Take, COMMON));
+                return Some(Intent::new(Take, common(self.s.cols)));
             }
             if market
                 .check(self.s, self.stores, &self.r.body, Process)
                 .is_ok()
             {
-                return Some(Intent::new(Process, COMMON));
+                return Some(Intent::new(Process, common(self.s.cols)));
             }
         }
         let shortage = 32_u16.saturating_sub(yard.food) + self.need.saturating_sub(yard.feed);
@@ -514,10 +540,9 @@ impl Decision<'_> {
     }
     fn select(&self) -> Option<Intent> {
         if self.danger() {
-            return self
-                .r
-                .order
-                .filter(|p| p.action == Walk && !danger_at(self.s, center(p.target)));
+            return self.r.order.filter(|p| {
+                p.action == Walk && !danger_at(self.s, travel::at(p.target, self.s.cols))
+            });
         }
         // Higher-priority branches interrupt a running sequence. A failed
         // arrival never grants a duplicate meal or harvest.
@@ -530,6 +555,7 @@ impl Decision<'_> {
             })
             .or_else(|| self.meal())
             .or(self.r.plan)
+            .or_else(|| self.expand())
             .or_else(|| self.delivery())
             .or_else(|| self.sleep())
             .or_else(|| self.personal_time())
@@ -607,9 +633,9 @@ impl Town {
         if choices.is_empty() {
             return None;
         }
-        let nearby:Vec<_>=visible(r.motion.position).map(|i|json!({
+        let nearby:Vec<_>=visible(r.motion.position,s.cols).map(|i|json!({
             "cellId":format!("h{i}"),"grass":s.cells[i][2],
-            "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.preserving.ready(i),"drying":self.stores.preserving.drying(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
+            "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.rack_ready(i),"drying":self.stores.rack_drying(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
         })).collect();
         Some(
             json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
@@ -618,17 +644,17 @@ impl Town {
                 .map(|(j,other)|json!({"actor":format!("resident-{}",j+1),"x":other.motion.position.x,"y":other.motion.position.y,"activity":other.activity,"hungry":other.body.hunger>=6,"cellId":format!("h{}",other.cell)})).collect::<Vec<_>>(),
             "barter":self.barter.view(index),"name":super::view::name(index),"cellId":format!("h{}",r.cell),"home":format!("h{h}"),
             "x":r.motion.position.x,"y":r.motion.position.y,"affect":d.affect,"memory":r.body.mind.personal(),
-            "vital":r.body.vital,"kin":r.kin.public(),"craft":r.body.trade,"market":d.sees(COMMON).then(||self.stores.market.view()),"exposure":r.body.condition(),"depth":sample(s,r.motion.position).depth,
+            "vital":r.body.vital,"kin":r.kin.public(),"craft":r.body.trade,"market":d.sees(common(s.cols)).then(||self.stores.market.view()),"exposure":r.body.condition(),"depth":sample(s,r.motion.position).depth,
             "grassNear":s.grass_near(r.motion.position,REACH),
-            "rack":d.site(r.motion.position).rack_site().and_then(|i|self.stores.preserving.view(i)),
-            "foodNearby":self.stores.portions.entities(|x,y| in_sight(r.motion.position,Point{x,y})).collect::<Vec<_>>(),
-            "garden":d.site(r.motion.position).garden_site().and_then(|i|self.stores.gardens.view(s,i,tick)),
+            "rack":d.site(r.motion.position).rack_site().and_then(|i|self.stores.rack_view(i)),
+            "foodNearby":self.stores.portions.entities(|x,y| in_sight(r.motion.position,Point{x,y}),s.cols).collect::<Vec<_>>(),
+            "garden":d.site(r.motion.position).garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),
             "stamina":r.body.stamina,"hunger":r.body.hunger,"carrying":r.body.carrying,
             "rations":r.body.rations,"capacity":r.body.capacity,"last":r.activity,
             "working":r.body.working,"lastAction":r.body.last_action,
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
-            "granary":d.sees(COMMON).then_some(self.stores.granary),
-            "nearby":nearby,"choices":choices}),
+            "granary":d.sees(common(s.cols)).then_some(self.stores.granary),
+            "buildings":self.construction_entities(s,tick,|i|d.sees(i)), "nearby":nearby,"choices":choices}),
         )
     }
     pub(crate) fn submit(
@@ -745,6 +771,8 @@ impl Town {
             if i < count {
                 let r = &mut self.residents[i];
                 let site = Access {
+                    cols: s.cols,
+                    actor: Some(i),
                     home: Some(r.house()),
                     position: r.motion.position,
                     tick,
@@ -758,12 +786,17 @@ impl Town {
                 if success {
                     self.barter.worked(i, acted, r.body.trade.basket);
                 }
+                if success && acted.construction() {
+                    self.after_build(i, acted, site);
+                }
                 if success && acted == Steal {
                     self.witnesses(Some(i), site.position, tick, players, None);
                 }
             } else {
                 let p = &players[i - count];
                 let site = Access {
+                    cols: s.cols,
+                    actor: None,
                     home: None,
                     position: Point { x: p.x, y: p.y },
                     tick,
@@ -853,7 +886,7 @@ impl Town {
             && d.r.body.carrying == 0
             && intent.is_none_or(|t| {
                 matches!(t.action, Rest | Sleep | Walk)
-                    && (t.target != COMMON || explore && t.action == Rest)
+                    && (t.target != common(s.cols) || explore && t.action == Rest)
             }) {
             d.r.body
                 .mind
@@ -899,6 +932,8 @@ impl Town {
             return;
         };
         let access = Access {
+            cols: s.cols,
+            actor: Some(index),
             home: Some(r.house()),
             tick,
             position: r.motion.position,

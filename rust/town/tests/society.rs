@@ -3,6 +3,8 @@ use crate::town::{actions::REACH, travel::center};
 
 fn stall(tick: u64) -> Access {
     Access {
+        cols: crate::town::COLS,
+        actor: None,
         position: center(COMMON),
         home: None,
         tick,
@@ -156,6 +158,8 @@ fn basket_and_practice_shorten_real_work_and_worn_fibres_return_to_soil() {
 fn dry_bedding_and_care_need_real_material_and_a_household() {
     let (mut s, mut t) = fixture();
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: Some(home(0)),
         position: center(home(0)),
         tick: 0,

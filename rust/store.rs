@@ -12,6 +12,7 @@ const MAX_OFFLINE_MS: u64 = 86_400_000;
 pub const TICK_RANGE: std::ops::RangeInclusive<u64> = 4..=72_000;
 
 pub struct Store {
+    pub history: crate::history::History,
     id: String,
     file: PathBuf,
     _lock: File,
@@ -53,6 +54,7 @@ impl Store {
         lock.try_lock()
             .map_err(|e| format!("cannot lock world {id}: {e}"))?;
         Ok(Self {
+            history: crate::history::History::new(&file, id),
             id: id.into(),
             file,
             _lock: lock,
@@ -85,7 +87,9 @@ impl Store {
                     && fs::symlink_metadata(&self.file)
                         .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) =>
             {
-                return World::open(&self.id, game, cols, None).map(|w| (w, 0));
+                let mut world = World::open(&self.id, game, cols, None)?;
+                self.history.resume(&mut world, false, 0)?;
+                return Ok((world, 0));
             }
             Err(e) => return Err(format!("cannot read world: {e}")),
         };
@@ -109,7 +113,7 @@ impl Store {
         let offset = saved.tick_offset_ms.unwrap_or_default();
         let mut world = World::open(&self.id, game, cols, Some(saved))?;
         let total = elapsed + offset;
-        world.advance_empty(total / old_tick_ms)?;
+        self.history.resume(&mut world, true, total / old_tick_ms)?;
         Ok((world, (total % old_tick_ms) * tick_ms / old_tick_ms))
     }
 
@@ -141,7 +145,8 @@ impl Store {
         if result.is_err() {
             let _ = fs::remove_file(tmp);
         }
-        result.map_err(|e| format!("failed to persist world: {e}"))
+        result.map_err(|e| format!("failed to persist world: {e}"))?;
+        self.history.commit(snapshot.tick())
     }
 }
 

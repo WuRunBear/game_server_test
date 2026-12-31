@@ -253,6 +253,8 @@ impl Town {
     fn progress_deal(&mut self, s: &EcologySave, tick: u64, d: &mut Deal) -> Option<bool> {
         use Stage::*;
         let site = |r: &Resident| Access {
+            cols: s.cols,
+            actor: None,
             home: Some(r.house()),
             tick,
             position: r.motion.position,

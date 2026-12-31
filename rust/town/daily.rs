@@ -217,7 +217,7 @@ impl Access {
                 n.counts.play += 1;
             }
             Unwind => {
-                let calm = if s.canopy[self.position.cell(COLS)] >= 20 {
+                let calm = if s.canopy[self.position.cell(s.cols)] >= 20 {
                     48
                 } else {
                     35

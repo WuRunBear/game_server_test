@@ -60,6 +60,8 @@ fn only_one_visitor_can_finish_picking_up_a_real_portion_after_reload() {
 fn expired_food_returns_to_the_same_ground_even_during_pickup() {
     let (mut s, mut t) = fixture();
     let at = |tick| Access {
+        cols: crate::town::COLS,
+        actor: None,
         position: center(COMMON),
         home: None,
         tick,
@@ -100,6 +102,8 @@ fn residents_can_offer_food_to_a_child_who_has_to_walk_and_pick_it_up() {
     t.decide(0, 1, &mut s, &[]);
     assert_eq!(t.residents[0].activity, LeaveFood);
     let at = Access {
+        cols: crate::town::COLS,
+        actor: None,
         position: donor,
         home: Some(home(0)),
         tick: 31,

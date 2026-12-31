@@ -21,8 +21,10 @@ pub enum SupplyPolicy {
     Explore,
     Local,
     Company,
-    #[default]
     Salvage,
+    Physiology,
+    #[default]
+    Vital,
 }
 
 impl crate::World {
@@ -43,7 +45,9 @@ impl Stores {
         self.enabled(SupplyPolicy::Racks)
     }
     pub(super) fn permits_supply(&self, a: Action) -> bool {
-        if a == UnloadRack {
+        if a.construction() {
+            self.enabled(SupplyPolicy::Vital)
+        } else if a == UnloadRack {
             self.enabled(SupplyPolicy::Salvage)
         } else if a.preserving() {
             self.preserve_enabled()
@@ -63,7 +67,10 @@ impl Town {
         if (version >= 13) != st.supply.is_some() {
             return Err("invalid supply policy".into());
         }
-        if version < 14 && st.enabled(SupplyPolicy::Explore) {
+        if version < 14 && st.enabled(SupplyPolicy::Explore)
+            || version < 15 && st.enabled(SupplyPolicy::Physiology)
+            || !st.enabled(SupplyPolicy::Physiology) && self.wildlife.has_stress()
+        {
             return Err("unexpected foraging rules".into());
         }
         if !st.enabled(SupplyPolicy::Explore)
@@ -95,7 +102,10 @@ impl Town {
         {
             return Err("unexpected supply action".into());
         }
-        if version < 13 || version == 13 && st.supply == Some(SupplyPolicy::Sharing) {
+        if version < 13
+            || version == 13 && st.supply == Some(SupplyPolicy::Sharing)
+            || version == 14 && st.supply == Some(SupplyPolicy::Salvage)
+        {
             st.supply = Some(SupplyPolicy::default());
         }
         Ok(())
@@ -134,13 +144,17 @@ impl Portions {
     pub fn summary(&self) -> Value {
         json!({"placed":self.placed,"taken":self.taken,"spoiled":self.spoiled,"onGround":self.material()})
     }
-    pub fn entities(&self, nearby: impl Fn(f64, f64) -> bool) -> impl Iterator<Item = Value> {
+    pub fn entities(
+        &self,
+        nearby: impl Fn(f64, f64) -> bool,
+        cols: usize,
+    ) -> impl Iterator<Item = Value> {
         self.food
             .iter()
             .filter(move |f| nearby(f.position.x, f.position.y))
-            .map(|f| {
+            .map(move |f| {
                 json!({"id":format!("portion-{}",f.id),"kind":"portion",
-                "x":f.position.x,"y":f.position.y,"cellId":format!("h{}",f.position.cell(COLS)),
+                "x":f.position.x,"y":f.position.y,"cellId":format!("h{}",f.position.cell(cols)),
                 "units":f.units,"expiresAt":f.expires_at})
             })
     }
@@ -166,8 +180,8 @@ impl Portions {
                 && f.expires_at <= tick + SHELF_LIFE
                 && [f.position.x, f.position.y]
                     .iter()
-                    .all(|x| (0.0..(COLS * 100) as f64).contains(x))
-                && land(s, f.position.cell(COLS))
+                    .all(|x| (0.0..(s.cols * 100) as f64).contains(x))
+                && land(s, f.position.cell(s.cols))
         };
         if (!enabled && *self != Self::new())
             || !(1..=MAX_SAFE).contains(&self.next_id)
@@ -193,7 +207,7 @@ impl Portions {
             if p.expires_at > tick && Self::accessible(s, p.position) {
                 return true;
             }
-            deposit(s, p.position.cell(COLS), u16::from(p.units));
+            deposit(s, p.position.cell(s.cols), u16::from(p.units));
             self.spoiled += u64::from(p.units);
             false
         });

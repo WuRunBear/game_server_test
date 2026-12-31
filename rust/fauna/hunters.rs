@@ -146,6 +146,9 @@ pub(super) struct Pack {
     world: World,
     // Town hunters share space. These handles follow persistent ID order.
     mobile: Vec<Entity>,
+    // All hunters in a region, not just the last occupant. Town only.
+    by_region: Vec<Vec<usize>>,
+    populated: Vec<usize>,
     occupied: Vec<Option<Entity>>,
     in_transit: Vec<bool>,
     next_event: u64,
@@ -163,6 +166,8 @@ impl Pack {
             seek_mates: true,
             world: World::new(),
             mobile: Vec::new(),
+            by_region: Vec::new(),
+            populated: Vec::new(),
             occupied: vec![None; n],
             in_transit: vec![false; n],
             next_event: u64::MAX,

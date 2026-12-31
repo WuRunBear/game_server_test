@@ -1,9 +1,11 @@
-//! Optional local demo host. No filesystem or live-world access.
+//! Optional local demo host. No mutable world access. Only public history
+//! from the selected town's archive can be queried by the demo page.
+use crate::history::History;
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::OnceCell,
+    sync::{OnceCell, Semaphore},
     time::timeout,
 };
 
@@ -12,13 +14,24 @@ mod recording;
 
 type Replay = OnceCell<Result<String, String>>;
 
+#[derive(Clone)]
+struct Reader {
+    history: History,
+    slots: Arc<Semaphore>,
+}
+
 fn founding_town() -> Result<String, String> {
     let mut town = world_runtime::World::open("town", "town", 32, None)?;
     town.advance_empty(1)?;
     recording::record(&mut town).map(|frames| recording::page(&frames))
 }
 
-pub async fn start(port: u16, id: &str, game: &str) -> Result<(), String> {
+pub async fn start(
+    port: u16,
+    id: &str,
+    game: &str,
+    history: Option<History>,
+) -> Result<(), String> {
     let listener = TcpListener::bind("127.0.0.1:5173")
         .await
         .map_err(|e| format!("demo port 5173: {e}"))?;
@@ -38,14 +51,19 @@ pub async fn start(port: u16, id: &str, game: &str) -> Result<(), String> {
     let page: Arc<str> = page.into();
     // Build the optional sample only on first use, off the live tick loop.
     let replay = (game == "town").then(|| Arc::new(Replay::new()));
+    let reader = history.map(|history| Reader {
+        history,
+        slots: Arc::new(Semaphore::new(2)),
+    });
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             let page = page.clone();
             let replay = replay.clone();
+            let reader = reader.clone();
             tokio::spawn(async move {
                 let _ = timeout(
                     Duration::from_secs(15),
-                    respond(socket, &page, replay.as_deref()),
+                    respond(socket, &page, replay.as_deref(), reader),
                 )
                 .await;
             });
@@ -59,6 +77,7 @@ async fn respond(
     mut stream: TcpStream,
     page: &str,
     replay: Option<&Replay>,
+    reader: Option<Reader>,
 ) -> std::io::Result<()> {
     let mut request = [0; 8192];
     let mut n = 0;
@@ -71,6 +90,41 @@ async fn respond(
         if request[..n].windows(4).any(|s| s == b"\r\n\r\n") {
             break;
         }
+    }
+    if let Some(reader) = reader
+        && request.starts_with(b"GET /history")
+    {
+        let path = String::from_utf8_lossy(&request[..n])
+            .split_ascii_whitespace()
+            .nth(1)
+            .unwrap_or("")
+            .to_owned();
+        let permit = reader
+            .slots
+            .acquire_owned()
+            .await
+            .map_err(std::io::Error::other)?;
+        let reply = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            reader
+                .history
+                .query(&path)
+                .map(|v| v.map(|body| body.to_string()))
+        })
+        .await
+        .map_err(std::io::Error::other)?;
+        let (status, body) = match reply {
+            Ok(Some(data)) => ("200 OK", data),
+            Ok(None) => ("404 Not Found", r#"{"error":"not_found"}"#.to_owned()),
+            Err(e) => {
+                eprintln!("Town history read failed: {e}");
+                (
+                    "500 Internal Server Error",
+                    r#"{"error":"invalid_archive"}"#.to_owned(),
+                )
+            }
+        };
+        return send(&mut stream, status, "application/json", &body).await;
     }
     let (status, body) = if request.starts_with(b"GET / HTTP/1.") {
         ("200 OK", page)
@@ -94,8 +148,12 @@ async fn respond(
     } else {
         ("404 Not Found", "")
     };
+    send(&mut stream, status, "text/html", body).await
+}
+
+async fn send(stream: &mut TcpStream, status: &str, mime: &str, body: &str) -> std::io::Result<()> {
     let headers = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
         body.len()
     );
     stream.write_all(headers.as_bytes()).await?;
@@ -105,6 +163,49 @@ async fn respond(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn history_routes_serve_only_selected_public_dates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::acquire(dir.path(), "public-test").unwrap();
+        let _ = store.load("town", 32, 0).unwrap();
+        for (path, status) in [
+            ("/history", "200"),
+            ("/history/day/0/1600/1600", "200"),
+            ("/history/life/resident-1", "200"),
+            ("/history/day/1/1600/1600", "404"),
+            ("/history/../public-test.json", "404"),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap())
+                .await
+                .unwrap();
+            let (socket, _) = listener.accept().await.unwrap();
+            client
+                .write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut response = String::new();
+            let reader = Reader {
+                history: store.history.clone(),
+                slots: Arc::new(Semaphore::new(1)),
+            };
+            let (reply, read) = tokio::join!(
+                respond(socket, "page", None, Some(reader)),
+                client.read_to_string(&mut response)
+            );
+            reply.unwrap();
+            read.unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+            assert!(response.contains("Content-Type: application/json"));
+            let body = response.split_once("\r\n\r\n").unwrap().1;
+            let contents: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert!(!body.contains("tokenHash") && !body.contains("visitors"));
+            if status == "200" {
+                assert_eq!(contents, store.history.query(path).unwrap().unwrap());
+            }
+        }
+    }
 
     #[tokio::test]
     async fn town_replay_is_built_once_and_contains_only_the_sample() {
@@ -121,7 +222,7 @@ mod tests {
                 .unwrap();
             let mut response = String::new();
             let (reply, read) = tokio::join!(
-                respond(socket, "live page", Some(&cache)),
+                respond(socket, "live page", Some(&cache), None),
                 client.read_to_string(&mut response)
             );
             reply.unwrap();
@@ -145,7 +246,7 @@ mod tests {
                 .write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
                 .await
                 .unwrap();
-            respond(socket, "岛", None).await.unwrap();
+            respond(socket, "岛", None, None).await.unwrap();
             let mut text = String::new();
             client.read_to_string(&mut text).await.unwrap();
             assert_eq!(text.ends_with("岛"), path == "/");

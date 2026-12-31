@@ -17,10 +17,6 @@ const SUN: u8 = 10;
 const SUNRISE: u64 = 100;
 const SUNSET: u64 = 900;
 
-fn sites() -> impl Iterator<Item = usize> {
-    HOMES.into_iter().chain([COMMON])
-}
-
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Batch {
@@ -217,25 +213,6 @@ impl Preserving {
             ..Self::default()
         }
     }
-    fn at(&self, site: usize) -> Option<&Rack> {
-        self.racks.get(sites().position(|i| i == site)?)
-    }
-    pub(super) fn built(&self, site: usize) -> bool {
-        self.frame(site) > 0
-    }
-    pub(super) fn frame(&self, site: usize) -> u16 {
-        self.at(site).map_or(0, |r| r.frame)
-    }
-    pub(super) fn empty(&self, site: usize) -> bool {
-        self.at(site)
-            .is_some_and(|r| r.frame > 0 && r.batch.is_none())
-    }
-    pub(super) fn ready(&self, site: usize) -> u16 {
-        self.at(site).map_or(0, Rack::ready)
-    }
-    pub(super) fn drying(&self, site: usize) -> u16 {
-        self.at(site).map_or(0, |r| r.stock() - r.ready())
-    }
     pub(super) fn unloaded(&self) -> u64 {
         self.ledger.as_ref().unwrap().unloaded
     }
@@ -244,13 +221,6 @@ impl Preserving {
             .iter()
             .map(|r| u64::from(r.frame + r.stock()))
             .sum()
-    }
-    pub(super) fn view(&self, site: usize) -> Option<Value> {
-        let r = self.at(site)?;
-        Some(
-            json!({"frame":r.frame,"capacity":BATCH,"drying":r.stock()-r.ready(),"ready":r.ready(),
-              "sun":r.batch.as_ref().map_or(0,|b|b.sun),"required":SUN}),
-        )
     }
     pub(super) fn summary(&self) -> Value {
         let mut row = serde_json::to_value(&self.counts).unwrap();
@@ -268,11 +238,11 @@ impl Preserving {
     }
     pub(super) fn dawn(&mut self, s: &mut EcologySave) {
         let (_, rain, heat) = climate(s.day);
-        for (site, r) in sites().zip(&mut self.racks) {
+        for (site, r) in original_sites(s.cols).zip(&mut self.racks) {
             if r.frame == 0 {
                 continue;
             }
-            let ground = sample(s, travel::center(site));
+            let ground = sample(s, travel::at(site, s.cols));
             let disaster = ground.burning || ground.depth > DEEP;
             let frame = if disaster {
                 0
@@ -376,14 +346,51 @@ impl Action {
     }
 }
 
+impl Stores {
+    fn rack_at(&self, site: usize) -> Option<&Rack> {
+        self.preserving
+            .racks
+            .get(original_sites(self.cols()).position(|i| i == site)?)
+    }
+    pub(super) fn rack_built(&self, site: usize) -> bool {
+        self.rack_frame(site) > 0
+    }
+    pub(super) fn rack_frame(&self, site: usize) -> u16 {
+        self.rack_at(site).map_or(0, |r| r.frame)
+    }
+    pub(super) fn rack_empty(&self, site: usize) -> bool {
+        self.rack_at(site)
+            .is_some_and(|r| r.frame > 0 && r.batch.is_none())
+    }
+    pub(super) fn rack_ready(&self, site: usize) -> u16 {
+        self.rack_at(site).map_or(0, Rack::ready)
+    }
+    pub(super) fn rack_drying(&self, site: usize) -> u16 {
+        self.rack_at(site).map_or(0, |r| r.stock() - r.ready())
+    }
+    pub(super) fn rack_view(&self, site: usize) -> Option<Value> {
+        let r = self.rack_at(site)?;
+        Some(
+            json!({"frame":r.frame,"capacity":BATCH,"drying":r.stock()-r.ready(),"ready":r.ready(),
+              "sun":r.batch.as_ref().map_or(0,|b|b.sun),"required":SUN}),
+        )
+    }
+}
+
 impl Access {
     pub(in crate::town) fn rack_site(self) -> Option<usize> {
-        sites().find(|&i| self.at(i))
+        original_sites(self.cols).find(|&i| self.at(i))
     }
     fn batch_size(self, stores: &Stores, b: &Human) -> u16 {
         if b.carrying > 0 {
             b.carrying.min(BATCH)
         } else {
+            // An overlapping depot or a neighbour's pantry cannot feed this rack.
+            let site = self.rack_site();
+            let pantry = self.depot(stores).or(self.home);
+            if pantry != site {
+                return 0;
+            }
             self.pantry(stores)
                 .map_or(0, |(n, _)| n.saturating_sub(RESERVE).min(BATCH))
         }
@@ -399,21 +406,20 @@ impl Access {
             .rack_site()
             .filter(|_| stores.permits_supply(a))
             .ok_or("no_rack")?;
-        let ground = sample(s, travel::center(i));
+        let ground = sample(s, travel::at(i, s.cols));
         if ground.burning || ground.depth > DEEP {
             return Err("unsafe");
         }
-        let p = &stores.preserving;
         match a {
-            BuildRack if p.built(i) => Err("equipped"),
+            BuildRack if stores.rack_built(i) => Err("equipped"),
             BuildRack if b.rations || b.carrying < FRAME => Err("no_material"),
-            DryFood | TakeDry | UnloadRack if !p.built(i) => Err("no_rack"),
-            DryFood if !p.empty(i) => Err("rack_busy"),
+            DryFood | TakeDry | UnloadRack if !stores.rack_built(i) => Err("no_rack"),
+            DryFood if !stores.rack_empty(i) => Err("rack_busy"),
             DryFood if self.batch_size(stores, b) == 0 => Err("no_surplus"),
             BuildRack | DryFood if b.stamina == 0 => Err("exhausted"),
             TakeDry | UnloadRack if b.carrying != 0 => Err("hands_full"),
-            TakeDry if p.ready(i) == 0 => Err("not_ready"),
-            UnloadRack if p.drying(i) == 0 => Err("no_wet"),
+            TakeDry if stores.rack_ready(i) == 0 => Err("not_ready"),
+            UnloadRack if stores.rack_drying(i) == 0 => Err("no_wet"),
             BuildRack | DryFood | TakeDry | UnloadRack => Ok(()),
             _ => Err("invalid_action"),
         }
@@ -426,7 +432,9 @@ impl Access {
         b: &mut Human,
         a: Action,
     ) -> Result<(), &'static str> {
-        let j = sites().position(|i| self.at(i)).ok_or("no_rack")?;
+        let j = original_sites(self.cols)
+            .position(|i| self.at(i))
+            .ok_or("no_rack")?;
         match a {
             BuildRack => {
                 b.carrying -= FRAME;

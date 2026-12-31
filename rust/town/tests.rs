@@ -3,6 +3,7 @@ use super::*;
 use crate::{World, WorldSave, ecology::weather_seed, world::Scene};
 use serde_json::{Value, json};
 
+mod expansion;
 mod gardens;
 mod journeys;
 mod society;
@@ -245,6 +246,8 @@ fn a_building_can_be_nearer_across_a_boundary_than_in_its_own_catchment() {
     assert_eq!(town.residents[0].activity, Take);
     assert_eq!(town.residents[0].body.carrying, 0);
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         position: doorstep,
         tick: 40,
@@ -303,6 +306,8 @@ fn a_shoot_over_the_boundary_can_be_picked_without_crossing_it() {
     );
     assert_eq!(before, s.cells[east][2]);
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         position: p,
         tick: 100,
@@ -353,6 +358,8 @@ fn same_catchment_does_not_put_a_distant_shoot_in_reach() {
     assert_eq!(town.residents[0].body.carrying, 0);
     assert_eq!(town.residents[0].body.working.unwrap().ends_at, 140);
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: Some(home(0)),
         position: goal,
         tick: 140,
@@ -628,6 +635,8 @@ fn a_running_task_can_fail_after_observation_and_after_reload() {
     let available = s.grass_near(position, actions::REACH);
     let collected = available.min(8);
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         position,
         tick: 102,
@@ -780,7 +789,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 14);
+    assert_eq!(state["version"], 15);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -1008,7 +1017,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 14);
+    assert_eq!(saved["game"]["state"]["version"], 15);
     for (i, a) in old
         .pointer(path)
         .unwrap()
@@ -1144,6 +1153,8 @@ fn carrying_capacity_changes_both_choices_and_authority() {
     );
     assert!(!town.submit(&s, 0, 0, 0, &answer));
     let access = Access {
+        cols: crate::town::COLS,
+        actor: None,
         tick: 0,
         position,
         home: Some(h),

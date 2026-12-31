@@ -20,6 +20,11 @@ pub(super) enum Action {
     Harvest,
     Compost,
     Water,
+    BuildHut,
+    BuildField,
+    BuildDepot,
+    Construct,
+    Settle,
     BuildRack,
     DryFood,
     TakeDry,
@@ -47,10 +52,11 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 30] = [
-    Eat, Forage, Clip, SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash,
-    Feed, Store, Take, Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack,
-    DryFood, TakeDry, UnloadRack, LeaveFood, Pickup,
+pub(super) const LOCAL: [Action; 35] = [
+    BuildHut, BuildField, BuildDepot, Construct, Settle, Eat, Forage, Clip, SortSeed, SowBeans,
+    SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take, Rest, Sleep, Weave,
+    Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry, UnloadRack, LeaveFood,
+    Pickup,
 ];
 
 impl Action {
@@ -59,6 +65,8 @@ impl Action {
             Eat | Treat | Wash => Some(60),
             Play => Some(90),
             Unwind => Some(80),
+            BuildHut | BuildField | BuildDepot | Construct => Some(140),
+            Settle => Some(80),
             Weave | Furnish | BuildRack => Some(120),
             LeaveFood | Pickup => Some(30),
             Process => Some(80),
@@ -110,39 +118,39 @@ impl Intent {
     pub fn wire(self) -> Value {
         json!({"action":self.action,"target":format!("h{}",self.target)})
     }
-    pub fn valid(self, pos: Point, home: usize, order: bool) -> bool {
-        if self.target >= COLS * COLS {
+    pub fn valid(self, pos: Point, home: usize, order: bool, cols: usize) -> bool {
+        if self.target >= cols * cols {
             return false;
         }
         // A plant in view can be up to a half diagonal from its index center.
-        let gap = pos.distance_squared(travel::center(self.target)).sqrt();
+        let gap = pos.distance_squared(travel::at(self.target, cols)).sqrt();
         if order {
             return match self.action {
                 Walk => gap <= SIGHT,
+                a if a.construction() => gap <= actions::SITE_RADIUS,
                 Forage | Clip => gap <= SIGHT + 71.,
                 LeaveFood | Pickup => gap <= 71.,
-                a if a.gardening() || a.preserving() => {
-                    gap <= SITE_RADIUS && (self.target == COMMON || HOMES.contains(&self.target))
-                }
+                a if a.gardening() || a.preserving() => gap <= SITE_RADIUS,
                 Play | Unwind | Wash | Eat | Rest | Store | Feed | Take | Weave | Treat => {
                     gap <= 71.
                 }
-                Sell | Buy | Process | Steal => gap <= 71. && self.target == COMMON,
+                Sell | Buy | Process | Steal => gap <= 95. && self.target == common(cols),
                 Sleep | Furnish => gap <= 71. && self.target == home,
                 _ => false,
             };
         }
         match self.action {
-            Walk => self.target == home || self.target == COMMON,
+            a if a.construction() => gap <= SIGHT,
+            SortSeed => gap <= SIGHT,
+            Take => gap <= SIGHT || self.target == common(cols),
+            Walk => self.target == home || self.target == common(cols),
             Pickup => gap <= SIGHT + 71.,
-            Eat => gap <= SIGHT && (self.target == home || self.target == COMMON),
-            Harvest | TakeDry | UnloadRack => {
-                gap <= SIGHT && (self.target == COMMON || HOMES.contains(&self.target))
-            }
+            Eat => gap <= SIGHT,
+            Harvest | TakeDry | UnloadRack => gap <= SIGHT,
             Forage | Clip => gap <= SIGHT + 71.,
-            Take | Sell | Buy | Process | Steal => self.target == COMMON,
+            Sell | Buy | Process | Steal => self.target == common(cols),
             Feed => self.target == home,
-            Store => self.target == home || self.target == COMMON,
+            Store => self.target == home || self.target == common(cols) || gap <= SIGHT,
             _ => false,
         }
     }
@@ -298,6 +306,7 @@ impl Human {
             && self.working.is_none_or(|w| {
                 version >= 8
                     && self.alive()
+                    && (version >= 15 || !w.action.construction())
                     && w.started_at <= tick
                     && tick < w.ends_at
                     && w.ends_at == self.ready_at
@@ -310,6 +319,7 @@ impl Human {
             })
             && self.last_action.as_ref().is_none_or(|a| {
                 version >= 8
+                    && (version >= 15 || !a.action.construction())
                     && a.action.duration().is_some()
                     && a.tick <= tick
                     && self.working.is_none_or(|w| a.tick <= w.started_at)
@@ -338,6 +348,9 @@ impl Human {
                             | "clean"
                             | "price_changed"
                             | "no_market"
+                            | "occupied"
+                            | "no_site"
+                            | "no_space"
                             | "poor"
                             | "no_material"
                             | "market_full"
@@ -367,47 +380,61 @@ impl Human {
 /// Re-evaluated at the physical site, even for a previously accepted intent.
 #[derive(Clone, Copy)]
 pub(super) struct Access {
+    pub cols: usize,
+    pub actor: Option<usize>,
     pub home: Option<usize>,
     pub tick: u64,
     pub position: Point,
 }
 impl Access {
     pub fn at(self, i: usize) -> bool {
-        self.position.distance_squared(travel::center(i)) <= SITE_RADIUS.powi(2)
+        self.position.distance_squared(travel::at(i, self.cols)) <= SITE_RADIUS.powi(2)
     }
-    fn yard(self) -> Option<usize> {
-        HOMES.into_iter().find(|&i| self.at(i))
+    fn yard(self, stores: &Stores) -> Option<usize> {
+        stores.yards.iter().map(|y| y.home).find(|&i| self.at(i))
     }
-    pub fn target(self, s: &EcologySave, action: Action) -> usize {
+    pub fn target(self, s: &EcologySave, stores: &Stores, action: Action) -> usize {
         match action {
-            a if a.preserving() => self.rack_site().unwrap_or_else(|| self.position.cell(COLS)),
+            a if a.preserving() => self
+                .rack_site()
+                .unwrap_or_else(|| self.position.cell(self.cols)),
             a if a.gardening() => self
-                .garden_site()
-                .unwrap_or_else(|| self.position.cell(COLS)),
+                .garden_site(&stores.gardens)
+                .unwrap_or_else(|| self.position.cell(self.cols)),
             Forage | Clip => s
                 .reachable_grass(self.position, REACH)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)))
-                .map_or_else(|| self.position.cell(COLS), |(_, i, _, _)| i),
-            Take | Buy | Steal | Sell | Process if self.at(COMMON) => COMMON,
-            Feed => self.yard().unwrap_or_else(|| self.position.cell(COLS)),
-            Store | Eat if self.at(COMMON) => COMMON,
+                .map_or_else(|| self.position.cell(self.cols), |(_, i, _, _)| i),
+            Buy | Steal | Sell | Process if self.at_market(stores) => common(self.cols),
+            Take | Store | Eat if self.depot(stores).is_some() => self.depot(stores).unwrap(),
+            Feed => self
+                .yard(stores)
+                .unwrap_or_else(|| self.position.cell(self.cols)),
+
             Store | Eat | Sleep | Furnish if self.home.is_some_and(|i| self.at(i)) => {
                 self.home.unwrap()
             }
-            _ => self.position.cell(COLS),
+            _ => self.position.cell(self.cols),
         }
     }
     pub(super) fn pantry(self, stores: &Stores) -> Option<(u16, u16)> {
-        if self.at(COMMON) {
-            Some((stores.granary, PUBLIC_CAP))
+        if let Some(site) = self.depot(stores) {
+            Some((
+                stores.public_stock(site),
+                if site == common(self.cols) {
+                    PUBLIC_CAP
+                } else {
+                    CAP
+                },
+            ))
         } else {
             let i = self.home.filter(|&i| self.at(i))?;
             stores.yard(i).map(|y| (y.food, CAP))
         }
     }
     pub(super) fn pantry_mut(self, stores: &mut Stores) -> &mut u16 {
-        if self.at(COMMON) {
-            &mut stores.granary
+        if let Some(site) = self.depot(stores) {
+            stores.public_mut(site)
         } else {
             &mut stores
                 .yards
@@ -433,7 +460,7 @@ impl Access {
         if self.tick < b.ready_at {
             return Err("busy");
         }
-        if !land(s, self.position.cell(COLS)) {
+        if !land(s, self.position.cell(self.cols)) {
             return Err("not_on_land");
         }
         let here = sample(s, self.position);
@@ -449,7 +476,11 @@ impl Access {
         ) || action.gardening()
             || (action == Eat && b.carrying == 0 && pantry.is_some())
         {
-            let point = travel::center(self.target(s, action));
+            let point = if matches!(action, Sell | Buy | Process | Steal) {
+                stores.market_point()
+            } else {
+                travel::at(self.target(s, stores, action), s.cols)
+            };
             let ground = sample(s, point);
             if ground.burning || ground.depth > DEEP {
                 return Err("unsafe");
@@ -459,6 +490,7 @@ impl Access {
             Eat if b.hunger == 0 => Err("full"),
             Eat if b.carrying == 0 && pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
             LeaveFood | Pickup => self.check_portion(s, stores, b, action),
+            a if a.construction() => self.check_build(s, stores, b, a),
             a if a.preserving() => self.check_rack(s, stores, b, a),
             a if a.daily() => self.daily_check(s, stores, b, a),
             a if a.gardening() => {
@@ -473,13 +505,15 @@ impl Access {
             Forage if s.grass_near(self.position, REACH) < SERVING.units => Err("depleted"),
             Store | Feed if b.carrying == 0 => Err("empty_hands"),
             Feed if b.rations => Err("not_fodder"),
-            Feed if self.yard().is_none() => Err("no_trough"),
-            Feed if stores.yard(self.yard().unwrap()).unwrap().feed >= CAP => Err("trough_full"),
+            Feed if self.yard(stores).is_none() => Err("no_trough"),
+            Feed if stores.yard(self.yard(stores).unwrap()).unwrap().feed >= CAP => {
+                Err("trough_full")
+            }
             Store if pantry.is_none() => Err("no_pantry"),
             Store if pantry.is_some_and(|(n, cap)| n >= cap) => Err("pantry_full"),
-            Take if !self.at(COMMON) => Err("no_granary"),
+            Take if self.depot(stores).is_none() => Err("no_granary"),
             Take if b.carrying > 0 => Err("hands_full"),
-            Take if stores.granary == 0 => Err("depleted"),
+            Take if pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
             Sleep if !self.home.is_some_and(|i| self.at(i)) => Err("not_home"),
             Sleep if b.stamina >= 10 => Err("not_tired"),
             Rest if b.stamina >= 10 => Err("not_tired"),
@@ -544,6 +578,7 @@ impl Access {
         self.check(s, stores, b, action)?;
         match action {
             Eat => {
+                let pantry = b.carrying == 0;
                 let food = if b.carrying > 0 {
                     &mut b.carrying
                 } else {
@@ -551,11 +586,15 @@ impl Access {
                 };
                 let amount = (*food).min(2).min(u16::from(b.hunger));
                 *food -= amount;
+                if pantry {
+                    self.transfer(stores, b, Eat, amount);
+                }
                 b.hunger -= amount as u8;
                 b.stamina = (b.stamina + amount as u8).min(10);
-                deposit(s, self.position.cell(COLS), amount);
+                deposit(s, self.position.cell(self.cols), amount);
             }
             LeaveFood | Pickup => self.portion(s, stores, b, action)?,
+            a if a.construction() => self.build(stores, b, a),
             a if a.preserving() => self.rack(s, stores, b, a)?,
             a if a.daily() => self.daily_finish(s, stores, b, a)?,
             a if a.gardening() => {
@@ -579,20 +618,26 @@ impl Access {
                     let (_, limit) = self.pantry(stores).unwrap();
                     (self.pantry_mut(stores), limit)
                 } else {
+                    let site = self.yard(stores);
                     let yard = stores
                         .yards
                         .iter_mut()
-                        .find(|y| Some(y.home) == self.yard())
+                        .find(|y| Some(y.home) == site)
                         .unwrap();
                     (&mut yard.feed, CAP)
                 };
                 let amount = b.carrying.min(cap - *stock);
                 *stock += amount;
+                if action == Store {
+                    self.transfer(stores, b, Store, amount);
+                }
                 b.carrying -= amount;
             }
             Take => {
-                b.carrying = b.capacity.min(stores.granary);
-                stores.granary -= b.carrying;
+                let stock = self.pantry_mut(stores);
+                b.carrying = b.capacity.min(*stock);
+                *stock -= b.carrying;
+                self.transfer(stores, b, Take, b.carrying);
                 b.rations = true;
             }
             Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
@@ -658,14 +703,16 @@ impl Town {
             return "invalid_action";
         };
         let access = Access {
+            cols: s.cols,
+            actor: None,
             home: None,
             tick,
             position,
         };
         // A legacy client may only know the observer's h-number. Neither
         // address can bypass the geometric reach check in execute.
-        if target != format!("h{}", access.target(s, action))
-            && target != format!("h{}", position.cell(COLS))
+        if target != format!("h{}", access.target(s, &self.stores, action))
+            && target != format!("h{}", position.cell(s.cols))
         {
             return "too_far";
         }
@@ -678,6 +725,8 @@ impl Town {
     pub(crate) fn personal(&self, s: &EcologySave, tick: u64, id: &str, position: Point) -> Value {
         let b = &self.visitors[id];
         let access = Access {
+            cols: s.cols,
+            actor: None,
             home: None,
             tick,
             position,
@@ -689,7 +738,8 @@ impl Town {
         let mut targets = json!({});
         for action in &actions {
             let key = json!(action);
-            targets[key.as_str().unwrap()] = json!(format!("h{}", access.target(s, *action)));
+            targets[key.as_str().unwrap()] =
+                json!(format!("h{}", access.target(s, &self.stores, *action)));
         }
         let crowd = self
             .residents
@@ -708,8 +758,8 @@ impl Town {
             Idle,
         );
         json!({"needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
-            "vital":b.vital,"craft":b.trade,"market":access.at(COMMON).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
-            "rack":access.rack_site().and_then(|i|self.stores.preserving.view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site().and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
+            "vital":b.vital,"craft":b.trade,"market":access.at_market(&self.stores).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
+            "rack":access.rack_site().and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})
     }

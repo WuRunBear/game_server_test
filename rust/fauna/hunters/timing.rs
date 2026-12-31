@@ -164,7 +164,7 @@ impl Ecology {
         }
         let pack = &mut self.fauna.pack;
         if spatial {
-            pack.rebuild_mobile();
+            pack.rebuild_mobile(&s.foxes);
         }
         pack.in_transit.fill(false);
         pack.next_event = u64::MAX;

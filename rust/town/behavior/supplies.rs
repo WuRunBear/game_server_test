@@ -2,7 +2,7 @@
 use super::*;
 
 impl Decision<'_> {
-    fn clear_path(&self, p: Point) -> bool {
+    pub(super) fn clear_path(&self, p: Point) -> bool {
         let from = self.r.motion.position;
         (1..=9).all(|n| !danger_at(self.s, from.toward(p, f64::from(n) * 25.)))
     }
@@ -11,7 +11,7 @@ impl Decision<'_> {
         self.stores
             .portions
             .visible(self.s, from, self.tick)
-            .filter(|p| hint.is_none_or(|i| i == p.cell(COLS)) && self.clear_path(*p))
+            .filter(|p| hint.is_none_or(|i| i == p.cell(self.s.cols)) && self.clear_path(*p))
             .min_by(|a, b| {
                 from.distance_squared(*a)
                     .total_cmp(&from.distance_squared(*b))
@@ -23,20 +23,29 @@ impl Decision<'_> {
             return None;
         }
         let from = self.r.motion.position;
-        let pantry = HOMES
-            .into_iter()
-            .chain([COMMON])
-            .filter(|&i| self.sees(i) && !self.site(from).at(i) && self.clear_path(center(i)))
+        let pantry = self
+            .stores
+            .gardens
+            .sites
+            .iter()
+            .copied()
+            .chain(self.stores.works.public_sites())
+            .chain([self.r.house()])
+            .filter(|&i| {
+                self.sees(i)
+                    && !self.site(from).at(i)
+                    && self.clear_path(travel::at(i, self.s.cols))
+            })
             .filter_map(|i| {
-                let there = self.site(center(i));
+                let there = self.site(travel::at(i, self.s.cols));
                 [Eat, TakeDry, Harvest, UnloadRack, Buy, Process]
                     .into_iter()
                     .find(|&a| there.check(self.s, self.stores, body, a).is_ok())
-                    .map(|a| (Intent::new(a, i), center(i)))
+                    .map(|a| (Intent::new(a, i), travel::at(i, self.s.cols)))
             });
         let portion = self
             .closest_meal(None)
-            .map(|p| (Intent::new(Pickup, p.cell(COLS)), p));
+            .map(|p| (Intent::new(Pickup, p.cell(self.s.cols)), p));
         pantry
             .chain(portion)
             .min_by_key(|(task, p)| {
@@ -73,11 +82,11 @@ impl Decision<'_> {
         let site = self.site(self.r.motion.position);
         let i = site.rack_site()?;
         let (stock, _) = site.pantry(self.stores)?;
-        if self.stores.preserving.drying(i) == 0 || stock >= 24 {
+        if self.stores.rack_drying(i) == 0 || stock >= 24 {
             return None;
         }
         let (_, rain, _) = crate::terrain::climate(self.s.day);
-        if self.stores.preserving.frame(i) > 1
+        if self.stores.rack_frame(i) > 1
             && crate::terrain::Terrain::local_rain(self.s, i, self.s.day, rain) < 20
         {
             return None;
@@ -99,7 +108,7 @@ impl Decision<'_> {
         let (stock, _) = site.pantry(self.stores)?;
         if task == DryFood
             && (!preserving::Preserving::fair_weather(self.s, i, self.tick)
-                || self.stores.permits_supply(UnloadRack) && self.stores.preserving.frame(i) <= 1)
+                || self.stores.permits_supply(UnloadRack) && self.stores.rack_frame(i) <= 1)
         {
             return None;
         }

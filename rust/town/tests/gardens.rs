@@ -20,6 +20,8 @@ fn cut_keeps_the_same_roots_but_another_forager_can_remove_them() {
         .find(|&p| s.clippable(p, actions::REACH) >= 4)
         .unwrap();
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         tick: 0,
         position: p,
@@ -56,6 +58,8 @@ fn visitor_finishes_sorting_offline_and_two_sowers_compete_for_the_same_seed() {
     b.carrying = 4;
     b.rations = true;
     let at = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         position: travel::center(COMMON),
         tick: 0,
@@ -130,7 +134,7 @@ fn legacy_town_receives_empty_beds_and_invalid_new_inventory_is_rejected() {
     assert!(t.stores.gardens.explore());
     migrated.advance_empty(CYCLE * 4).unwrap();
     let saved = json!(migrated.save());
-    assert_eq!(saved["game"]["state"]["version"], 14);
+    assert_eq!(saved["game"]["state"]["version"], 15);
     assert!(migrated.save() == restored(&migrated).save());
     let key = "/game/state/settlement/stores/gardens";
     let g = saved.pointer(key).unwrap();
@@ -178,6 +182,8 @@ fn an_external_controller_uses_the_same_recheck_as_a_local_gardener() {
     let b = &mut t.residents[0].body;
     assert_eq!(b.working.unwrap().action, Compost);
     let at = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: Some(home),
         position: travel::center(home),
         tick: b.ready_at,

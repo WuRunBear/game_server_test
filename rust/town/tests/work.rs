@@ -116,6 +116,8 @@ fn an_interrupted_sleep_does_not_restore_strength_and_a_lost_harvest_is_empty() 
         .find(|&p| s.grass_near(p, actions::REACH) >= 4)
         .unwrap();
     let site = Access {
+        cols: crate::town::COLS,
+        actor: None,
         position: grass,
         home: None,
         tick: 0,

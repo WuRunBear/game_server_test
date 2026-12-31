@@ -13,6 +13,7 @@ mod terrain;
 mod town;
 pub use town::{BarterPolicy, DailyPolicy, FoodPolicy, SupplyPolicy};
 mod view;
+pub use view::TOWN_RADIUS;
 mod world;
 pub use world::{World, WorldSave, identifier};
 #[cfg(test)]

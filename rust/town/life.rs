@@ -66,7 +66,7 @@ impl Human {
         self.vital.health = 0;
         deposit(
             s,
-            p.cell(COLS),
+            p.cell(s.cols),
             self.carrying + self.vital.reserve + self.trade.scrap(),
         );
         self.carrying = 0;
@@ -81,7 +81,7 @@ impl Human {
         if self.carrying > 0 && tick.is_multiple_of(if self.rations { 6 * CYCLE } else { CYCLE }) {
             self.carrying -= 1;
             self.rations &= self.carrying > 0;
-            deposit(s, p.cell(COLS), 1);
+            deposit(s, p.cell(s.cols), 1);
         }
         let v = &mut self.vital;
         // Sustained wet exposure leads to illness. Recovery needs time and food.
@@ -101,7 +101,7 @@ impl Human {
             v.age = v.age.saturating_add(1);
             if v.reserve > 0 {
                 v.reserve -= 1;
-                deposit(s, p.cell(COLS), 1);
+                deposit(s, p.cell(s.cols), 1);
             }
             if v.age > 150 {
                 v.health = v.health.saturating_sub(6);
@@ -131,8 +131,11 @@ pub(super) struct Kin {
 }
 impl Kin {
     pub fn founder(i: usize) -> Self {
+        Self::at(home(i))
+    }
+    pub fn at(house: usize) -> Self {
         Self {
-            house: home(i),
+            house,
             ..Self::default()
         }
     }
@@ -181,15 +184,20 @@ impl Town {
         self.residents.iter().enumerate().all(|(i, r)| {
             let k = &r.kin;
             let day = tick / CYCLE;
-            HOMES.contains(&k.house)
+            self.stores.yard(k.house).is_some()
                 && k.next <= day + GESTATION + 12
                 && (if i < PEOPLE {
-                    k.parents.is_none() && k.house == home(i) && r.body.capacity == capacity(i)
+                    k.parents.is_none()
+                        && (k.house == homes(self.stores.cols())[i / FAMILY]
+                            || self.stores.works.is_hut(k.house))
+                        && r.body.capacity == capacity(i)
                 } else {
                     k.parents.is_some_and(|[a, b]| {
                         a < b
                             && b < i
-                            && self.residents[a].house() == k.house
+                            && (self.residents[a].house() == k.house
+                                || self.stores.works.is_hut(k.house)
+                                || self.stores.works.is_hut(self.residents[a].house()))
                             && !self.residents[a].kin.related(a, &self.residents[b].kin, b)
                     }) && r.body.capacity == 4
                 })
@@ -276,7 +284,7 @@ impl Town {
                 || b.body.mind.trust(i) < 8
                 || a.motion
                     .position
-                    .distance_squared(travel::center(a.house()))
+                    .distance_squared(travel::at(a.house(), self.stores.cols()))
                     > actions::SITE_RADIUS.powi(2)
                 || !draw(seed, day, i).is_multiple_of(4)
             {

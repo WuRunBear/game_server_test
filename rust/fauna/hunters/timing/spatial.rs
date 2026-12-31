@@ -10,7 +10,7 @@ use crate::{
     environment::{self, Exposure, sample},
     fauna::{
         Body, appraise,
-        grazing::{refuge, safe_at, within_reach},
+        grazing::{around, refuge, safe_at, within_reach},
         herds::Kind,
         hunters::{DAILY_COST, FOX_PREDATION},
         predation::Hunt,
@@ -234,7 +234,22 @@ pub(in crate::fauna::hunters) fn spatial_affect(
 }
 
 impl Pack {
-    pub(super) fn rebuild_mobile(&mut self) {
+    fn index_regions(&mut self, foxes: &[Fox]) {
+        self.by_region.resize_with(self.occupied.len(), Vec::new);
+        for i in self.populated.drain(..) {
+            self.by_region[i].clear();
+        }
+        for (slot, fox) in foxes.iter().enumerate() {
+            let region = &mut self.by_region[fox.cell];
+            if region.is_empty() {
+                self.populated.push(fox.cell);
+            }
+            region.push(slot);
+        }
+    }
+
+    pub(super) fn rebuild_mobile(&mut self, foxes: &[Fox]) {
+        self.index_regions(foxes);
         let mut query = self.world.query::<(Entity, &Individual)>();
         self.mobile = query.iter(&self.world).map(|(entity, _)| entity).collect();
         self.mobile
@@ -245,15 +260,21 @@ impl Pack {
         if !s.spatial() {
             return self.threatens(p.cell(s.cols), kind);
         }
-        s.hunter_clock.as_ref().is_some_and(|clock| {
-            clock.0.iter().zip(&self.mobile).any(|(a, &e)| {
-                p.distance_squared(a.track.unwrap().position) <= ALERT * ALERT
+        let Some(clock) = s.hunter_clock.as_ref().filter(|_| !self.mobile.is_empty()) else {
+            return false;
+        };
+        // A 128-column town can hold hundreds of hunters. Check the physical
+        // distance and actual diet of each candidate in the nearby buckets.
+        around(p, ALERT, s.cols)
+            .flat_map(|cell| &self.by_region[cell])
+            .any(|&slot| {
+                let hunter = clock.0[slot].track.unwrap();
+                p.distance_squared(hunter.position) <= ALERT * ALERT
                     && self
                         .world
-                        .get::<Predation>(e)
+                        .get::<Predation>(self.mobile[slot])
                         .is_some_and(|diet| diet.threatens(kind))
             })
-        })
     }
 
     fn partner(&self, s: &EcologySave, clock: &HunterClock, i: usize, at: Point) -> Option<usize> {
@@ -454,6 +475,7 @@ impl Ecology {
             i += 1;
         }
         if reindex {
+            pack.index_regions(&s.foxes);
             self.fox_at.fill(None);
             pack.occupied.fill(None);
             for (i, f) in s.foxes.iter().enumerate() {

@@ -135,7 +135,7 @@ impl Crop {
                 s.fine
                     .as_mut()
                     .unwrap()
-                    .update_root(site, p, COLS, 1, from_soil, 0);
+                    .update_root(site, p, s.cols, 1, from_soil, 0);
                 s.rooted.as_mut().unwrap().cultivated_uptake(1);
             }
         }
@@ -155,11 +155,12 @@ struct Patch {
     cistern: u8,
 }
 
-fn sites() -> impl Iterator<Item = usize> {
-    HOMES.into_iter().chain([COMMON])
+#[cfg(test)]
+fn point(i: usize, k: usize) -> Point {
+    root(i, k, COLS)
 }
-fn point(site: usize, k: usize) -> Point {
-    let origin = travel::center(site);
+fn root(site: usize, k: usize, cols: usize) -> Point {
+    let origin = travel::at(site, cols);
     // All eight plants draw from different 25-unit root zones.
     Point {
         x: origin.x + 25. * ((k % 4) as f64 - 1.5),
@@ -204,12 +205,12 @@ impl Patch {
             .enumerate()
             .filter_map(|(k, c)| {
                 let crop = (*c)?;
-                let p = point(i, k);
+                let p = root(i, k, s.cols);
                 let soil = sample(s, p);
                 (soil.water < crop.species.moisture()
                     && soil.depth <= DEEP
                     && !soil.burning
-                    && (self.cistern > 0 || s.fine.as_ref()?.irrigation(i, p, COLS).is_some()))
+                    && (self.cistern > 0 || s.fine.as_ref()?.irrigation(i, p, s.cols).is_some()))
                 .then_some((soil.water, p))
             })
             .min_by_key(|(v, _)| *v)
@@ -220,14 +221,14 @@ impl Patch {
             .iter()
             .enumerate()
             .filter(|(k, c)| {
-                c.is_some_and(|a| sample(s, point(i, *k)).water < a.species.moisture())
+                c.is_some_and(|a| sample(s, root(i, *k, s.cols)).water < a.species.moisture())
             })
             .count()
     }
     fn view(&self, s: &EcologySave, i: usize, tick: u64) -> Value {
         let crops:Vec<_>=self.crops.iter().enumerate().filter_map(|(k,c)|{
             let a=(*c)?;
-            let p=point(i,k);
+            let p=root(i,k,s.cols);
             let g=sample(s,p);
             Some(json!({"id":a.id,"species":a.species,"x":p.x,"y":p.y,"biomass":a.biomass,
               "ready":self.ready(a),"water":g.water,"nutrients":g.nutrients,"dry":g.water<a.species.moisture(),
@@ -254,6 +255,8 @@ struct Activity {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Gardens {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) sites: Vec<usize>,
     policy: FoodPolicy,
     patches: Vec<Patch>,
     counts: Activity,
@@ -262,8 +265,16 @@ pub(super) struct Gardens {
 
 impl Gardens {
     pub(super) fn new(policy: FoodPolicy) -> Self {
+        Self::on_grid(policy, COLS)
+    }
+    pub(super) fn open_field(&mut self, i: usize) {
+        self.sites.push(i);
+        self.patches.push(Patch::default());
+    }
+    pub(super) fn on_grid(policy: FoodPolicy, cols: usize) -> Self {
         Self {
             policy,
+            sites: original_sites(cols).collect(),
             patches: vec![Patch::default(); HOMES.len() + 1],
             ..Self::default()
         }
@@ -285,14 +296,14 @@ impl Gardens {
         self.bank.material() + self.patches.iter().map(Patch::material).sum::<u64>()
     }
     pub(super) fn ripe_at(&self, i: usize) -> Option<u16> {
-        let j = sites().position(|site| site == i)?;
+        let j = self.sites.iter().copied().position(|site| site == i)?;
         self.patches.get(j).map(Patch::ripe)
     }
     pub(super) fn view(&self, s: &EcologySave, i: usize, tick: u64) -> Option<Value> {
         if !self.enabled() {
             return None;
         }
-        let j = sites().position(|n| n == i)?;
+        let j = self.sites.iter().copied().position(|n| n == i)?;
         Some(self.patches[j].view(s, i, tick))
     }
     pub(super) fn summary(&self) -> Value {
@@ -336,7 +347,7 @@ impl Gardens {
             if !self.storage() {
                 return 0;
             }
-            let Some(j) = sites().position(|h| h == i) else {
+            let Some(j) = self.sites.iter().copied().position(|h| h == i) else {
                 return 0;
             };
             let tank = &mut self.patches[j].cistern;
@@ -353,9 +364,9 @@ impl Gardens {
         if !self.enabled() {
             return;
         }
-        for (i, p) in sites().zip(&mut self.patches) {
+        for (i, p) in self.sites.iter().copied().zip(&mut self.patches) {
             if p.scraps > 0 && tick >= p.ripen_at {
-                let soil = sample(s, travel::center(i));
+                let soil = sample(s, travel::at(i, s.cols));
                 if !soil.burning && soil.depth <= DEEP && soil.water >= 12 {
                     let n = p.scraps.min(3);
                     p.scraps -= n;
@@ -373,7 +384,7 @@ impl Gardens {
                 if a.next > tick && s.burn_age[i] != 1 {
                     continue;
                 }
-                a.grow(s, i, point(i, k), &mut p.compost, tick);
+                a.grow(s, i, root(i, k, s.cols), &mut p.compost, tick);
                 if a.biomass == 0 {
                     self.counts.wilted += 1;
                     *slot = None;
@@ -395,12 +406,16 @@ impl Gardens {
             *self = Self::new(FoodPolicy::default());
             return Ok(());
         }
+        if v < 15 && self.sites.is_empty() {
+            self.sites = original_sites(s.cols).collect();
+        }
         let mut ids = HashSet::new();
         let c = &self.counts;
         if !self.bank.valid(s)
             || !invest && (self.bank.coated() != 0 || self.bank.delayed != 0)
             || !self.seed_bank() && self.bank != Default::default()
-            || self.patches.len() != HOMES.len() + 1
+            || self.patches.len() != self.sites.len()
+            || self.sites.len() < HOMES.len() + 1
             || [
                 c.planted,
                 c.harvested,

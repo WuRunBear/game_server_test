@@ -10,17 +10,23 @@ impl Action {
 }
 
 impl Access {
-    pub(in crate::town) fn garden_site(self) -> Option<usize> {
-        sites().find(|&i| self.at(i))
+    pub(in crate::town) fn garden_site(self, g: &Gardens) -> Option<usize> {
+        g.sites
+            .iter()
+            .copied()
+            .filter(|&i| self.at(i))
+            .min_by(|&a, &b| {
+                self.position
+                    .distance_squared(travel::at(a, self.cols))
+                    .total_cmp(&self.position.distance_squared(travel::at(b, self.cols)))
+            })
     }
     fn patch(self, g: &Gardens) -> Result<(usize, usize), &'static str> {
         if !g.enabled() {
             return Err("no_garden");
         }
-        let (j, i) = sites()
-            .enumerate()
-            .find(|&(_, i)| self.at(i))
-            .ok_or("no_garden")?;
+        let i = self.garden_site(g).ok_or("no_garden")?;
+        let j = g.sites.iter().position(|&site| site == i).unwrap();
         Ok((j, i))
     }
     pub(in crate::town) fn check_farm(
@@ -43,7 +49,7 @@ impl Access {
             SortSeed if p.seeds.iter().all(|&n| n >= SEEDS) => Err("seed_full"),
             SowBeans | SowTurnip => {
                 let k = p.sowing_site(s, i, a, selective)?;
-                let at = sample(s, point(i, k));
+                let at = sample(s, root(i, k, s.cols));
                 if at.burning || at.depth > DEEP {
                     return Err("unsafe");
                 }
@@ -132,10 +138,10 @@ impl Access {
                 let at = p.thirsty(s, i).ok_or("no_water")?;
                 if p.cistern > 0 {
                     let amount = p.cistern.min(2);
-                    s.fine.as_mut().unwrap().pour(i, at, COLS, amount);
+                    s.fine.as_mut().unwrap().pour(i, at, s.cols, amount);
                     s.cells[i][1] += amount;
                     p.cistern -= amount;
-                } else if !s.fine.as_mut().unwrap().irrigate(i, at, COLS) {
+                } else if !s.fine.as_mut().unwrap().irrigate(i, at, s.cols) {
                     return Err("no_water");
                 }
                 g.counts.irrigated += 1;
@@ -173,7 +179,7 @@ impl Patch {
                 if slot.is_some() {
                     return None;
                 }
-                let soil = sample(s, point(i, k));
+                let soil = sample(s, root(i, k, s.cols));
                 if soil.depth > DEEP || soil.burning {
                     return None;
                 }
@@ -200,7 +206,7 @@ impl Patch {
             .enumerate()
             .filter_map(|(k, c)| {
                 let a = (*c)?;
-                let at = sample(s, point(i, k));
+                let at = sample(s, root(i, k, s.cols));
                 (a.ripe() > 0 && at.depth <= DEEP && !at.burning).then_some((
                     k,
                     self.ready(a),
@@ -215,7 +221,7 @@ impl Patch {
 impl Gardens {
     fn wash_source(&self, s: &EcologySave, access: Access) -> Option<(usize, usize)> {
         let (j, i) = access.patch(self).ok()?;
-        let at = sample(s, travel::center(i));
+        let at = sample(s, travel::at(i, s.cols));
         (self.patches[j].cistern > 0
             && !at.burning
             && at.depth <= DEEP
@@ -249,10 +255,15 @@ impl Gardens {
     }
     pub(in crate::town) fn seed_shortage(&self, i: usize) -> bool {
         self.enabled()
-            && sites().position(|n| n == i).is_some_and(|k| {
-                let p = &self.patches[k];
-                p.open().is_some() && p.seeds[0] + p.seeds[1] < 2
-            })
+            && self
+                .sites
+                .iter()
+                .copied()
+                .position(|n| n == i)
+                .is_some_and(|k| {
+                    let p = &self.patches[k];
+                    p.open().is_some() && p.seeds[0] + p.seeds[1] < 2
+                })
     }
     pub(in crate::town) fn chores(
         &self,
@@ -263,7 +274,7 @@ impl Gardens {
         if !self.enabled() {
             return vec![];
         }
-        let Some(j) = sites().position(|n| n == i) else {
+        let Some(j) = self.sites.iter().copied().position(|n| n == i) else {
             return vec![];
         };
         let p = &self.patches[j];
@@ -272,21 +283,20 @@ impl Gardens {
             tasks.push(Water);
         }
         if let Ok(k) = p.sowing_site(s, i, SowTurnip, selective) {
-            let root = point(i, k);
-            let water = sample(s, root).water;
+            let here = root(i, k, s.cols);
+            let water = sample(s, here).water;
             // If nobody can irrigate this bed, save seed for wetter days.
             let irrigation = p.cistern > 0
                 || s.fine
                     .as_ref()
-                    .is_some_and(|g| g.irrigation(i, root, COLS).is_some());
+                    .is_some_and(|g| g.irrigation(i, here, s.cols).is_some());
             if water >= Variety::Turnip.moisture() {
                 tasks.extend([SowTurnip, SowBeans]);
             } else if !self.explore() || irrigation {
                 tasks.extend([SowBeans, SowTurnip]);
-            } else if p
-                .sowing_site(s, i, SowBeans, selective)
-                .is_ok_and(|slot| sample(s, point(i, slot)).water >= Variety::Beans.moisture())
-            {
+            } else if p.sowing_site(s, i, SowBeans, selective).is_ok_and(|slot| {
+                sample(s, root(i, slot, s.cols)).water >= Variety::Beans.moisture()
+            }) {
                 tasks.push(SowBeans);
             }
         }

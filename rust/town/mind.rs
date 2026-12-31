@@ -34,7 +34,7 @@ pub(super) struct Mind {
     alarm: u8,
 }
 impl Mind {
-    pub fn valid(&self, tick: u64, count: usize, me: Option<usize>) -> bool {
+    pub fn valid(&self, tick: u64, count: usize, me: Option<usize>, cols: usize) -> bool {
         let known = |i| i < count && Some(i) != me;
         self.places.len() <= PLACES
             && self.ties.len() <= CONTACTS
@@ -46,7 +46,7 @@ impl Mind {
                     && m.source.is_none_or(known)
                     && [m.point.x, m.point.y]
                         .into_iter()
-                        .all(|x| (0.0..(COLS * 100) as f64).contains(&x))
+                        .all(|x| (0.0..(cols * 100) as f64).contains(&x))
             })
             && self.ties.iter().enumerate().all(|(j, b)| {
                 known(b.actor)

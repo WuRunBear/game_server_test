@@ -24,7 +24,7 @@ fn v13_upgrade_keeps_the_existing_food_and_v14_requires_its_ledger() {
     assert_eq!(inventory(&old), inventory(&upgraded));
     assert_eq!(
         settlement(&upgraded).stores.supply,
-        Some(SupplyPolicy::Salvage)
+        Some(SupplyPolicy::Vital)
     );
     assert!(upgraded.save() == restored(&upgraded).save());
 }
@@ -44,8 +44,16 @@ fn offline_demography_records_every_death_and_counts_no_observer() {
         );
         assert_eq!(
             n("deaths"),
-            n("predation") + n("drowned") + n("risk") + n("depleted")
+            n("predation")
+                + n("drowned")
+                + n("risk")
+                + n("depleted")
+                + n("ageing")
+                + n("burns")
+                + n("malnutrition")
+                + n("drought")
         );
+        assert_eq!(n("risk"), 0);
         assert!(n("birthdays") > 0);
         assert_eq!(
             w.survey_town_grazing(0).unwrap()["life"][name]["birthdays"],

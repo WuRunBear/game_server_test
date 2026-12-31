@@ -13,7 +13,7 @@ fn resume(stock: &Stock, eco: &EcologySave, phase: u64) -> Stock {
 fn mixed_founders_replace_animals_without_adding_food_or_energy() {
     let (eco, _, _) = open_field();
     let mut old = Stock::new(&HOMES, eco.seed);
-    let mut mixed = Stock::diverse(&HOMES, eco.seed);
+    let mut mixed = Stock::diverse(&HOMES, eco.seed, eco.cols);
     assert_eq!(mixed.counts(), (28, 14));
     assert_eq!(mixed.ducks_goats(), (12, 6));
     assert_eq!(mixed.nutrients(), old.nutrients());

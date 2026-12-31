@@ -16,6 +16,7 @@ enum Breeding {
     Immature,
     Busy,
     Recovery,
+    Frail,
     LowEnergy,
     LowNutrients,
     Unsafe,
@@ -40,6 +41,7 @@ pub(super) struct Species {
     nursery: u16,
     heads_per_grass: u16,
     risk: u16,
+    senescence: u64,
     crowding: u16,
     grass: u8,
     moisture: u8,
@@ -60,6 +62,7 @@ pub(super) const RABBIT: Species = Species {
     nursery: 12,
     heads_per_grass: 1,
     risk: 3,
+    senescence: 45,
     crowding: 5,
     grass: 36,
     moisture: 25,
@@ -80,6 +83,7 @@ pub(super) const VOLE: Species = Species {
     nursery: 7,
     heads_per_grass: 2,
     risk: 4,
+    senescence: 30,
     crowding: 3,
     grass: 40,
     moisture: 30,
@@ -93,6 +97,10 @@ const GRAZERS: [&Species; 2] = [&RABBIT, &VOLE];
 // Borrow the existing v8 population layers. There is no second copy of the
 // herds to synchronize with the land or rebuild after loading a save.
 impl Species {
+    fn parent_cost(&self) -> u16 {
+        (self.birth_cost + self.nursery) / 2
+    }
+
     pub(super) fn count(&self, s: &EcologySave, i: usize) -> u16 {
         u16::from(match self.kind {
             Kind::Rabbit => s.cells[i][3],

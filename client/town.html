@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; connect-src ws://127.0.0.1:*">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self' ws://127.0.0.1:*">
 <title>小镇日常 · 生态观察</title>
 <style>
 :root{--paper:#fffef8;--ink:#173b35;--muted:#526c63;--line:#ced8ca;--forest:#164f42;--sun:#ffcf72;--content:1500px}
@@ -330,7 +330,8 @@ dialog span{font-size:13px;color:#c5d7c9}
 @media(prefers-reduced-motion:reduce){.spark{animation:none}}
 #trail:after{content:"";position:absolute;right:-8px;top:-9px;height:14px;width:14px;border:2px solid #ffed94;border-radius:50%}
 #followTarget,#approachFood{margin-top:7px;font-size:12px;padding:5px 10px;background:#38675b;color:#ffffdf}
-#guide+#subject{margin-top:0}
+#world{width:119px}
+@media(max-width:540px){#world{width:94px}}
 /* Garden plants keep their own coordinates and selectable IDs. */
 #roots :is(.crop,.portion){position:absolute;left:0;top:0;transform:translate(-50%,-60%);font-size:clamp(11px,calc(var(--tile)*.17),23px);pointer-events:auto;cursor:pointer}
 #roots .portion{font-size:clamp(14px,calc(var(--tile)*.22),26px);background:#fff0c5;border:1px solid #693421;border-radius:50%;box-shadow:0 1px 3px #32231688;z-index:1}
@@ -380,8 +381,10 @@ dialog span{font-size:13px;color:#c5d7c9}
 #feed button:hover{box-shadow:inset 3px 0 #4b885f}
 #feed button:hover b{color:#226947}
 
-#journal{margin-top:0}
-#subject:not([hidden])+#journal{margin-top:12px}
+#archivePanel,#archivePanel[hidden]+#subject,#subject[hidden] + #overview {margin-top:0}
+.archived #subject[hidden] + #overview {margin-top:14px}
+.joined:not(.watching) aside {display:flex;flex-direction:column}
+.joined:not(.watching) aside :is(#journal,#nearbyInfo) {order:1}
 #startTown:disabled{box-shadow:none}
 #timers button:disabled{grid-template-columns:1fr auto;gap:2px}
 #timers button:disabled small{grid-column:1/3}
@@ -421,6 +424,97 @@ dialog span{font-size:13px;color:#c5d7c9}
   #startObserver,#startTown{padding:8px 12px;font-size:13px}
   .watching #cameraTools{order:2}
   .watching #movement{order:3}
+}
+/* Building footprints are below living markers. The hit regions travel with
+   the scene, including while the observer drags. */
+#sites {position:absolute;inset:0;pointer-events:none}
+.summary #sites,.unlabelled #sites .sign {display:none}
+#sites button {position:absolute;left:0;top:0;padding:0;min-width:12px;min-height:10px;background:transparent;
+  border-radius:3px;border:1px solid transparent;pointer-events:auto;filter:none}
+#sites button:is(:hover,[aria-pressed=true],:focus-visible) {border-color:#ffefb1;box-shadow:0 0 0 1px #23392c}
+#sites button .sign {position:absolute;z-index:1;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);padding:1px 5px;
+  font:650 clamp(10px,calc(var(--tile)*.15),13px)/1.5 system-ui;letter-spacing:.02em;white-space:nowrap;
+  color:#ffebae;background:#19352eef;border:1px solid #c4a86e;border-radius:4px;box-shadow:0 2px 3px #201b0c4d}
+#sites button.minor:not(:hover,[aria-pressed=true],:focus-visible) .sign {display:none}
+#sites button.public .sign {bottom:calc(100% + var(--tile)*.29)}
+#sites button.compact .sign {bottom:calc(100% + 4px)}
+#sites button.scaffold .sign {bottom:calc(100% + 4px)}
+#sites button.granary .sign {left:8%}
+#sites button.market .sign {left:95%;background:#632e22;color:#fff2cd;border-color:#efad70}
+#sites button.garden .sign {bottom:auto;top:calc(100% + 3px);color:#e6f7c5;background:#224529;border-color:#b0d17a}
+#sites button.scaffold .sign {background:#f7ca69;color:#402e20;border-color:#553721}
+#sites button:is(:hover,[aria-pressed=true]) .sign {z-index:3}
+#siteInfo:not([hidden]) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 8px;
+  padding:9px 14px;background:#163e35;color:#f6f3dc;font-size:13px}
+#siteName {color:var(--sun);font-size:15px}
+#siteInfo small {color:#c4dfce}
+#siteFacts,#siteMore {flex-basis:100%}
+#siteLinks,#builders {display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+#siteInfo button,#showLife {font-size:12px;padding:4px 9px;color:#fff4ca;background:#2e584c;border-color:#4d7669}
+#siteInfo #nearSite {color:#153d2b;background:var(--sun);border-color:transparent}
+#siteInfo #closeSite {font-size:17px;padding:0 6px}
+#showLife {margin-top:7px;display:block}
+#showLife[hidden] {display:none}
+#builders span {padding:2px 4px;color:#fff2c9}
+#townTools {display:none;background:#f8f8ee;gap:6px 8px;padding:7px 14px;border-top:1px solid #e5e8dd;
+  flex-wrap:wrap;align-items:center;font-size:12px}
+.joined #townTools {display:flex}
+#townTools select {min-width:90px;max-width:min(345px,45%);font-size:12px;padding:4px 8px}
+#townTools label {margin-left:auto;font-size:12px}
+#showSites {width:14px;height:14px;accent-color:var(--forest);cursor:pointer}
+#extent {white-space:nowrap;letter-spacing:.03em}
+#townTools button,#timeline button,#archivePanel button,#coordinates button {font-size:12px;padding:5px 9px;line-height:1.4}
+#openHistory {background:#233c37;color:#ffde94}
+#timeline {padding:8px 14px;background:#fff3d7;border-block:1px solid #e8d5a3}
+#dayControls,#lookupLife {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#dayControls[hidden] {display:none}
+#days {flex:1;min-width:80px;width:auto;padding:0;accent-color:#985324;cursor:pointer}
+:is(#timeline,#archivePanel,#overview) input[type=number] {width:74px;background:#fffef7;color:#203a31;
+  font-size:13px;padding:4px 6px;border-color:#b8c4ba}
+#dayStatus {display:block;color:#75471d;margin-top:5px;font-size:12px}
+#pickDay {gap:6px}
+#goLive {background:#8c491e}
+#archivePanel label {font-size:12px}
+#dailyHistory[hidden] {display:none}
+#archivePanel input[type=checkbox] {width:14px;height:14px;accent-color:var(--forest)}
+.archived :is(#journal,#openHistory,#recentOne,#rhythm label:first-of-type,#clocks) {display:none}
+.archived #mapTitle,.archived #day {color:#954f1e}
+.archived .stats {background:#fff3da}
+.archived #map {box-shadow:inset 0 0 0 2px #e1b86b}
+#archivePanel {background:#fffaf0;border-color:#d6bc88}
+#archivePanel h2 {color:#76431b}
+#archiveNote {display:block;font-size:12px;margin-top:5px}
+#lookupLife {margin:10px 0}
+#archiveRows {max-height:300px;overflow:auto}
+#archiveRows div {padding:7px 0;border-top:1px solid #e8ddc8;color:#50402b;font-size:13px}
+#archiveRows button {background:#e7ebdc;color:#1d5343;font-weight:600;padding:4px 8px;margin-right:6px}
+#overview {font-size:13px}
+#overview small {display:block;font-size:12px}
+.overviewBody {display:grid;grid-template-columns:37% minmax(0,1fr);gap:10px;align-items:center;margin-top:9px}
+#locator {width:100%;height:auto;border-radius:7px}
+.watching #locator {cursor:crosshair}
+#coordinates {gap:4px;flex-wrap:wrap;margin-block:6px}
+#coordinates label {gap:3px;font-size:12px}
+#overview #coordinates input {width:58px;padding:4px;font-size:12px;appearance:textfield}
+#coordinates input::-webkit-inner-spin-button {appearance:none}
+body:not(.watching) #coordinates {display:none}
+#depotTotals:not(:empty) {margin-top:8px;padding:5px 8px;background:#edf3e7;color:#31583d;border-radius:5px}
+#worksites {margin-top:8px;max-height:175px;overflow:auto}
+#worksites button {display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;background:transparent;
+  border-radius:0;border-top:1px solid var(--line);color:var(--ink);font-size:13px;padding:7px 2px}
+#worksites button:is(:hover,[aria-pressed=true]) {background:#eef1e4}
+#worksites span {color:#8d591b}
+#buildTools {margin-top:8px;padding:7px 8px;border-radius:6px;background:#f4f1df}
+#buildTools small {display:block;font-size:12px}
+#buildActions:not([hidden]) {margin-top:5px}
+@media(max-width:600px) {
+  #dayControls #days {min-width:55%}
+  #extent {width:100%}
+  #townTools label {margin-left:0}
+  #townTools {gap:5px;padding:6px 9px}
+  #townTools button {padding:5px 6px}
+  #townTools select {max-width:38%}
+  #sites button.public .sign {font-size:10px;padding:0 3px}
 }
 </style>
 </head>
@@ -466,6 +560,26 @@ dialog span{font-size:13px;color:#c5d7c9}
           <button aria-pressed="false" data-cols="12" data-small="10">远景</button>
         </div>
       </div>
+      <div id="townTools">
+        <b id="extent"></b>
+        <select id="destinations" aria-label="聚落与地标"></select>
+        <button id="goSettlement">定位</button>
+        <label><input type="checkbox" id="showSites" checked>地标</label>
+        <button id="openHistory" disabled>世界历史</button>
+      </div>
+      <div id="timeline" hidden>
+        <div id="dayControls">
+          <button id="dayBack" aria-label="上一条记录">◀</button>
+          <input type="range" id="days" min="0" max="0" value="0" aria-label="按记录日期回看">
+          <button id="dayNext" aria-label="下一条记录">▶</button>
+          <form id="pickDay">
+            <label>第 <input type="number" min="0" id="dayInput" required> 天</label>
+            <button>查看</button>
+          </form>
+          <button id="goLive">返回实时</button>
+        </div>
+        <small id="dayStatus" role="status"></small>
+      </div>
       <div id="rhythm">
         <span id="period"></span><span id="timeOfDay"></span><span id="motion"></span><span id="nearby"></span>
         <label><input type="checkbox" id="callouts" checked>动态标注</label>
@@ -484,6 +598,7 @@ dialog span{font-size:13px;color:#c5d7c9}
       <div id="map" tabindex="0" role="application" aria-label="小镇环境，方向键移动，Esc 停止">
         <div id="scene">
           <canvas id="landscape" aria-hidden="true"></canvas>
+          <div id="sites"></div>
           <div id="roots" aria-hidden="true"></div>
           <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
           <div id="sparks" aria-hidden="true"></div>
@@ -508,6 +623,16 @@ dialog span{font-size:13px;color:#c5d7c9}
             <p id="help" role="alert"></p>
           </div>
         </div>
+      </div>
+      <div id="siteInfo" hidden>
+        <div><b id="siteName"></b> <small id="siteCoords"></small></div>
+        <div id="siteLinks">
+          <button id="openGarden">菜园</button><button id="openStall">市场</button><button id="openDoor">粮仓</button>
+          <button id="nearSite"></button><button id="closeSite" aria-label="关闭地标详情">×</button>
+        </div>
+        <p id="siteFacts"></p>
+        <small id="siteMore"></small>
+        <div id="builders"></div>
       </div>
       <div id="clocks">
         <div class="title"><h2>个体时钟</h2><small>行动进度与代谢 · 点选跟踪</small></div>
@@ -549,10 +674,21 @@ dialog span{font-size:13px;color:#c5d7c9}
         <div><i class="entity turnip"></i><p><b>照料菜园</b>带至少 4 点鲜草到民居或广场筛种。播种后可堆肥、浇灌，成熟时空手收菜。</p></div>
         <button id="example" hidden>看开局回放 · 一丛草的去向　→</button>
       </section>
+      <section id="archivePanel" hidden>
+        <div class="title"><h2 id="archiveTitle">当日大事</h2><button id="backToDay" hidden>当日大事</button></div>
+        <small id="archiveNote"></small>
+        <form id="lookupLife">
+          <label>居民编号 <input type="number" min="1" id="residentNumber" placeholder="1" required></label>
+          <button>查生平</button>
+        </form>
+        <label id="dailyHistory" hidden><input type="checkbox" id="allDays" checked>包含每日健康和饥饿</label>
+        <div id="archiveRows"></div>
+      </section>
       <section id="subject" hidden>
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
         <small id="subjectInfo"></small><small id="habitat"></small>
         <small id="lifeStory"></small>
+        <button id="showLife" hidden>查看生平　→</button>
         <div class="needs" id="subjectNeeds" hidden></div>
         <small id="outing"></small>
         <div id="barterDetail"></div>
@@ -567,6 +703,20 @@ dialog span{font-size:13px;color:#c5d7c9}
           <p id="motive"></p>
         </details>
         <div id="botany" hidden><div id="reserves"></div><small id="since"></small></div>
+      </section>
+      <section id="overview">
+        <div class="title"><h2>聚落与营建</h2><small id="projectTotal"></small></div>
+        <div class="overviewBody">
+          <canvas id="locator" width="320" height="320" aria-label="世界坐标与聚落位置"></canvas>
+          <div>
+            <b id="townCount"></b>
+            <small id="where"></small>
+            <form id="coordinates"><label>X<input type="number" id="panX" min="0" required></label><label>Y<input type="number" min="0" id="panY" required></label><button>定位</button></form>
+            <small id="howToPan"></small>
+          </div>
+        </div>
+        <small id="depotTotals"></small>
+        <div id="worksites"></div>
       </section>
       <section id="journal">
         <div class="title"><h2>附近动态</h2><button id="freeze" aria-pressed="false">暂停滚动</button></div>
@@ -604,6 +754,11 @@ dialog span{font-size:13px;color:#c5d7c9}
         <small id="myOuting"></small>
         <div class="actions" id="dailyActions" aria-label="日常活动" hidden></div>
         <div class="actions" id="actions"></div>
+        <div id="buildTools" hidden>
+          <b>营建</b>
+          <small id="buildHint"></small>
+          <div class="actions" id="buildActions" aria-label="建造"></div>
+        </div>
         <p id="farmHere" hidden></p>
         <small id="rackHere"></small>
         <div class="actions" id="fieldActions" aria-label="农事" hidden></div>
@@ -616,7 +771,7 @@ dialog span{font-size:13px;color:#c5d7c9}
         <small id="purse"></small>
         <p id="availability">广场公仓可以存取粮食，民居饲槽可添加鲜草。</p>
       </section>
-      <section>
+      <section id="nearbyInfo">
         <div class="title"><h2>附近见闻</h2><select id="selection" aria-label="查看区域"><option value="">跟随脚下</option></select></div>
         <p id="terrain">选择附近区域可逐个查看居民、动物、草木与真菌。</p>
         <p id="stores"></p>
@@ -668,10 +823,16 @@ const dailyActions = {
   unwind:['放松','空手放松 80 步，树荫下更解闷。'],
   wash:['洗漱','身上有污垢时，空手到有蓄水的菜园或安全浅水洗漱 60 步。']
 };
-const extraActions = {...farmActions,...dailyActions,...portionActions};
+const buildActions = {
+  buildhut:['搭草屋','带鲜草去可用空地，为新住户搭起屋架。'],
+  buildfield:['开农园','备好鲜草，在空地开垦可播种的农园。'],
+  builddepot:['建粮站','带鲜草去可用空地，建造可以共同存取的粮站。'],
+  construct:['续建','带鲜草到工地接续施工，其他人也可出力。']
+};
+const extraActions = {...farmActions,...dailyActions,...portionActions,...buildActions};
 const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
   ...Object.fromEntries(Object.entries(extraActions).map(([name,[label]])=>[name,label]))};
-const workNames = {...actions,barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
+const workNames = {...actions,settle:'迁居',barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
 const barterStages = {waiting:['等待交换','等待交换'],weaving:['为交换编篮','等对方编篮'],
   approaching:['前往交付','等待对方靠近'],handover:['交付物品','交付物品']};
 const barterStage = deal => barterStages[deal.stage]?.[deal.selling?0:1] || '准备交换';
@@ -688,10 +849,11 @@ const plants = {...wildPlants,...crops};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
 const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
+  occupied:'这里已经有人动工，请换一处空地。',no_site:'请靠近正在建造的工地。',no_space:'没有可用空间。',
   pile_full:'附近放下的食物太多，换个位置试试。',
   no_rack:'请靠近民居或广场，确认已搭好晒架。',rack_busy:'架上还有食物，请先腾空晒架。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',no_wet:'晒架已空或粮食已经晒干。',
   clean:'身上很干净，暂时不用洗漱。',
-  no_garden:'请靠近居民住宅或广场的菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
+  no_garden:'请靠近农园、住宅或广场的菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
   unripe:'暂时没有成熟作物。',no_litter:'附近没有枯落物。',compost_full:'堆肥已满。',no_water:'蓄水和附近可引的水都不够。',not_dry:'菜园暂时无需浇灌。',
   dead:'角色已死亡。', healthy:'无需护理。', price_changed:'价格已变，交易取消。', no_market:'请前往广场市场。', poor:'钱不够。', no_material:'缺少鲜草。', market_full:'摊位已满。', unfunded:'钱箱余额不足。', equipped:'已有可用物品。', too_young:'尚不能劳作。',
   moved:'移动中断了行动。', cancelled:'已主动中断。', not_working:'当前没有进行中的行动。',
@@ -714,6 +876,10 @@ const actionError=(action,code)=>actionErrors[action]?.[code] || errors[code];
 const memory = new Map(), keys = new Set(), tiles = new Map(), markers = new Map(), others = new Map();
 let socket, actor, snapshot, personal, viewpoint, target, pending, seq = 0, memberKey, optionsKey;
 let observer=null, drag=null, suppressClick=false;
+// Keep accepting live deltas during historical observation. A day snapshot
+// never becomes a baseline for the socket or a source of player commands.
+let live={}, archives=null;
+const demoPort=Number($('port').defaultValue);
 const map = $('map'), scene = $('scene');
 // Render one server step behind live time, with a small allowance for packet
 // jitter. Never extrapolate positions or feed visual coordinates back to rules.
@@ -876,7 +1042,7 @@ function notice(message, error=false) {
   $('notice').classList.toggle('error', error);
 }
 function send(packet) {
-  if (socket?.readyState === WebSocket.OPEN && (actor || observer)) socket.send(JSON.stringify(packet));
+  if (archives?.day==null && socket?.readyState === WebSocket.OPEN && (actor || observer)) socket.send(JSON.stringify(packet));
 }
 function stop() {
   keys.clear();
@@ -898,6 +1064,7 @@ function clearMap() {
   $('newVisitor').hidden=true;
   resetMotion();
   tiles.clear();
+  clearSites();
   resetJournal();
   pin(null);
   subjects.clear();
@@ -931,6 +1098,10 @@ function clearMap() {
 }
 function leave(message) {
   const old = socket;
+  live={};
+  closeArchive();
+  $('coordinates').reset();
+  $('lookupLife').reset();
   socket = actor = snapshot = personal = viewpoint = pending = observer = null;
   suppressClick=false;
   old?.close();
@@ -1010,37 +1181,40 @@ function enterTown(mode) {
       if(personal)renderActions();
       return;
     }
-    const previousTick = snapshot?.tick;
-    const previousAction = personal?.lastAction;
-    const previousWork = personal?.working?.startedAt;
+    const previousTick = live.snapshot?.tick;
+    const previousAction = live.personal?.lastAction;
+    const previousWork = live.personal?.working?.startedAt;
     if (m.type === 'delta') {
-      const valid = snapshot && snapshot.tick===m.from && m.tick===m.from+1;
-      const players = valid && updated(snapshot.players,m.players);
-      const entities = valid && updated(snapshot.entities,m.entities);
+      const base=live.snapshot;
+      const valid = base && base.tick===m.from && m.tick===m.from+1;
+      const players = valid && updated(base.players,m.players);
+      const entities = valid && updated(base.entities,m.entities);
       if (!players || !entities) {
+        live.snapshot=null;
+        if(archives)return;
         snapshot = viewpoint = personal = null;
         clearMap();
         text('period','同步中');
         return notice('正在重新同步地图…');
       }
-      snapshot.tick = m.tick;
-      snapshot.players = players;
-      snapshot.entities = entities;
-      snapshot.onlineCount = m.onlineCount ?? snapshot.onlineCount;
-      Object.assign(snapshot.game.state,m.game);
-      if (m.self) personal = m.self;
+      base.tick = m.tick;
+      base.players = players;
+      base.entities = entities;
+      base.onlineCount = m.onlineCount ?? base.onlineCount;
+      Object.assign(base.game.state,m.game);
+      if (m.self) live.personal = m.self;
     } else {
       if (!['state','welcome','observing'].includes(m.type)) return;
       if (m.snapshot?.game?.id !== 'town' || (watching?!m.camera:!m.self))return leave('请连接 town 小镇服务端。');
       if ((actor || observer) && !snapshot) notice('地图已同步。');
       tickMs = m.tickMs ?? 50;
-      snapshot=m.snapshot;
-      personal=watching?null:m.self;
-      $('me').hidden=watching;
+      live.snapshot=m.snapshot;
+      live.personal=watching?null:m.self;
+      if(archives?.day==null)$('me').hidden=watching;
     }
     if (m.type==='observing' || m.type==='welcome') {
       if(watching){
-        observer={home:m.camera,goal:m.camera,sent:m.camera,following:false};
+        observer=live.observer={home:m.camera,goal:m.camera,sent:m.camera,following:false};
         document.body.classList.add('watching');
         text('mapTitle','观察者模式');
         text('playersKey','在线玩家');
@@ -1053,12 +1227,17 @@ function enterTown(mode) {
         seq=0;
       }
       document.body.classList.add('joined');
+      showLog();
+      $('openHistory').disabled=port!==demoPort || !['http:','https:'].includes(location.protocol);
+      $('openHistory').title=$('openHistory').disabled?'请从 play-town 试玩服务进入同一世界。':'按天回看地图、事件与居民生平';
       text('connection',(watching?'只读观察 · ':'已连接 · ')+worldId);
       text('connect',watching?'退出观察':'离开小镇');
     }
+    live.viewpoint=watching?m.camera:live.snapshot.players.find(p=>p.id===actor);
+    if(!live.viewpoint)return leave('缺少视野中心坐标。');
+    if(archives?.day!=null)return;
     const last=viewpoint;
-    viewpoint=watching?m.camera:snapshot.players.find(p=>p.id===actor);
-    if(!viewpoint)return leave('缺少视野中心坐标。');
+    ({snapshot,viewpoint,personal,observer}=live);
     const result=personal?.lastAction;
     if(result && previousTick!=null && result.tick!==previousAction?.tick){
       const label=actions[result.action];
@@ -1205,6 +1384,223 @@ if(location.protocol==='http:' || location.protocol==='https:'){
 }
 $('closeReplay').onclick=()=>replay.close();
 replay.onclose=()=>$('film').removeAttribute('src');
+
+// Public daily archive. The local journal is deliberately disconnected from
+// this view: observations one day apart do not describe a continuous action.
+const dayInput=$('dayInput'),slider=$('days');
+let indexRequest,dayRequest,lifeRequest;
+async function archiveJSON(url,signal) {
+  const response=await fetch('/history'+url,{signal,cache:'no-store',credentials:'omit'});
+  if(!response.ok)throw Error(response.status===404?'没有这条历史记录。':'读取失败，请稍后再试。');
+  return response.json();
+}
+function closeArchive() {
+  indexRequest?.abort();
+  dayRequest?.abort();
+  lifeRequest?.abort();
+  archives=null;
+  $('timeline').hidden=$('archivePanel').hidden=true;
+  $('archiveRows').replaceChildren();
+  document.body.classList.remove('archived');
+}
+function resetProjection() {
+  cancelAnimationFrame(paintId);
+  paintId=0;
+  dirty=false;
+  resetMotion();
+  $('sparks').replaceChildren();
+  peek.hidden=true;
+  hovered=detailKey=hoverKey=initialStocks=null;
+  (pinned==='me'?$('me'):markers.get(pinned))?.classList.remove('pinned');
+  pinned=null;
+  $('selection').value='';
+  observation.tick=null;
+  observation.focus=[];
+  observation.previous.clear();
+  clearSites();
+}
+function goLive(){
+  if(!archives){closeArchive();return}
+  if(!live.snapshot){
+    text('dayStatus','实时地图正在同步，请稍后返回。');
+    return;
+  }
+  stop();
+  closeArchive();
+  resetProjection();
+  ({snapshot,viewpoint,personal,observer}=live);
+  document.body.classList.toggle('watching',!!observer);
+  $('me').hidden=!!observer;
+  text('mapTitle',observer?'观察者模式':'小镇地图');
+  map.setAttribute('aria-label',observer?'观察小镇，拖动或按方向键平移':'小镇环境，方向键移动，Esc 停止');
+  stop();
+  schedulePaint(null,true);
+  showLog();
+}
+function dayPosition(day) {
+  const i=archives.days.indexOf(day);
+  if(i<0)return false;
+  slider.max=archives.days.length-1;
+  slider.value=i;
+  slider.setAttribute('aria-valuetext','第 '+day+' 天');
+  dayInput.value=day;
+  $('dayBack').disabled=i===0;
+  $('dayNext').disabled=i===archives.days.length-1;
+  return true;
+}
+function showArchiveRows(person,rows){
+  $('backToDay').hidden=!person;
+  text('archiveTitle',person?'居民 '+shortId(person)+' 的生平':'第 '+archives.day+' 天大事');
+  text('archiveNote',person?'点击日期回看当天。生平只包含实际留存的事件。':'点日期或坐标回看。实时世界仍在运行。');
+  $('dailyHistory').hidden=!person;
+  archives.visibleEvents=rows;
+  const list=rows.filter(e=>!person || $('allDays').checked || e.kind!=='daily').map(e=>{
+    const row=make('div','');
+    const location=Number.isFinite(e.x) && Number.isFinite(e.y);
+    const date=make('button','第 '+e.day+' 天'+(location?' · '+coords(e):''));
+    date.onclick=()=>loadDay(e.day,location?{x:e.x,y:e.y}:viewpoint,e.id);
+    row.append(date,make('span',e.text));
+    if(e.id?.startsWith('resident-') && !person){
+      const who=make('button',shortId(e.id)+' 生平');
+      who.onclick=()=>loadLife(e.id);
+      row.append(' ',who);
+    }
+    return row;
+  });
+  if(!list.length)list.push(make('div','这段时间没有记录到大事。'));
+  $('archiveRows').replaceChildren(...list);
+  $('archiveRows').scrollTop=0;
+}
+async function loadLife(id) {
+  const book=archives;
+  if(!book || !/^resident-[0-9]+$/.test(id))return;
+  lifeRequest?.abort();
+  const {signal}=lifeRequest=new AbortController();
+  const box=$('archiveRows');
+  $('residentNumber').value=id.slice('resident-'.length);
+  $('backToDay').hidden=false;
+  $('dailyHistory').hidden=true;
+  text('archiveTitle','居民 '+shortId(id)+' 的生平');
+  text('archiveNote','正在读取…');
+  box.replaceChildren();
+  book.person=id;
+  try {
+    const data=await archiveJSON('/life/'+id,signal);
+    if(archives!==book || signal.aborted)return;
+    if(data.worldId!==$('world').value || data.id!==id || !Array.isArray(data.events))throw Error('生平数据不匹配。');
+    showArchiveRows(id,data.events);
+  } catch(error) {
+    if(!signal.aborted)text('archiveNote',error.message);
+  }
+}
+async function loadDay(day,point,id=null,panning=false) {
+  const book=archives;
+  if(!book || !dayPosition(day)){
+    text('dayStatus','没有第 '+day+' 天的记录。请沿时间轴选择已留存的日期。');
+    return;
+  }
+  dayRequest?.abort();
+  const {signal}=dayRequest=new AbortController();
+  const {x,y}=point;
+  text('dayStatus','正在读取第 '+day+' 天…');
+  book.loading=true;
+  const previous=book.day;
+  try {
+    const data=await archiveJSON('/day/'+day+'/'+x+'/'+y,signal);
+    if(archives!==book || signal.aborted)return;
+    const next=data.snapshot;
+    if(next?.game?.id!=='town' || next.worldId!==$('world').value || next.game.state.day!==day ||
+       !Array.isArray(next.entities) || !Array.isArray(data.events))throw Error('日期或世界不匹配。');
+    const goal=observer?.goal;
+    if(previous!==day){
+      stop();
+      resetProjection();
+      $('me').hidden=$('breath').hidden=true;
+      document.body.classList.add('archived','watching');
+      $('dayControls').hidden=$('archivePanel').hidden=false;
+      text('mapTitle','历史回看');
+      map.setAttribute('aria-label','历史地图，第 '+day+' 天，拖动或按方向键平移');
+      book.day=day;
+      book.events=data.events;
+      if(!book.person)showArchiveRows(null,book.events);
+    }else resetMotion();
+    snapshot=next;
+    viewpoint={x,y};
+    personal=null;
+    const center=Math.floor(next.game.state.size/200)*100+50;
+    observer={home:{x:center,y:center},sent:viewpoint,goal:panning?goal:viewpoint,following:false};
+    render();
+    if(id && subjects.has(id))pin(id);
+    else if(id && mapSites.has(id))pickSite(id);
+    if(book.initialLife){
+      loadLife(book.initialLife);
+      book.initialLife=null;
+    }
+    text('dayStatus','第 '+book.days[0]+' 至 '+book.days.at(-1)+' 天 · 已存 '+book.days.length+' 日 · 回看只读，实时世界仍在运行。');
+  } catch(error) {
+    if(signal.aborted)return;
+    if(previous==null)goLive();
+    else{
+      dayPosition(previous);
+      observer.goal=viewpoint;
+    }
+    $('timeline').hidden=false;
+    text('dayStatus',error.message);
+  } finally {
+    if(!signal.aborted)book.loading=false;
+  }
+}
+async function openArchive(id=null) {
+  if(archives){if(id && archives.day!=null)loadLife(id);return}
+  if(!viewpoint || $('openHistory').disabled)return;
+  indexRequest?.abort();
+  const {signal}=indexRequest=new AbortController();
+  $('timeline').hidden=false;
+  $('dayControls').hidden=true;
+  text('dayStatus','正在读取已记录的日期…');
+  try {
+    const index=await archiveJSON('',signal);
+    if(signal.aborted || !viewpoint)return;
+    if(index.worldId!==$('world').value)throw Error('当前试玩页和连接的世界不一致。');
+    if(!index.days?.length)throw Error('还没有归档，请等到下一次换日再查看。');
+    archives={days:index.days,day:null,initialLife:id};
+    stop();
+    dayInput.min=index.firstDay;
+    dayInput.max=index.lastDay;
+    await loadDay(index.lastDay,viewpoint);
+  } catch(error) {
+    if(!signal.aborted)text('dayStatus',error.message);
+  }
+}
+$('allDays').onchange=()=>{
+  if(archives?.person)showArchiveRows(archives.person,archives.visibleEvents);
+};
+$('showLife').onclick=async()=>{
+  await openArchive(pinned);
+  if(archives)$('archivePanel').scrollIntoView({block:'nearest'});
+};
+$('lookupLife').onsubmit=event=>{
+  event.preventDefault();
+  loadLife('resident-'+Number($('residentNumber').value));
+};
+$('backToDay').onclick=()=>{
+  lifeRequest?.abort();
+  archives.person=null;
+  showArchiveRows(null,archives.events);
+};
+$('goLive').onclick=goLive;
+$('openHistory').onclick=()=>openArchive();
+$('dayBack').onclick=()=>loadDay(archives.days[Number(slider.value)-1],viewpoint);
+$('dayNext').onclick=()=>loadDay(archives.days[Number(slider.value)+1],viewpoint);
+$('pickDay').onsubmit=event=>{
+  event.preventDefault();
+  loadDay(Number(dayInput.value),viewpoint);
+};
+slider.oninput=()=>{
+  dayInput.value=archives.days[slider.value];
+  slider.setAttribute('aria-valuetext','第 '+dayInput.value+' 天');
+};
+slider.onchange=()=>loadDay(archives.days[slider.value],viewpoint);
 
 // A delta replaces the entire habitat. Reuse its observers' records while
 // only the animals move. The server remains the source of positions and IDs.
@@ -1366,13 +1762,16 @@ function showExposure() {
 }
 
 const terrainCache = new Map();
-const atlas = document.createElement('canvas');
+// Keep a rolling atlas, larger than the largest 720-radius view. This
+// bounds pixel storage even as the world's side length grows.
+const atlas = document.createElement('canvas'), slots=32;
+atlas.width=atlas.height=slots*unit;
 let groundKey = '';
 function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
   const mode=$('surfaceMode').value;
   const key = mode+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
-    + '|' + sites.map(p=>p.cellId+(p.rack?.frame?(p.rack.ready?'r':p.rack.drying?'d':'e'):'')).join();
+    + '|' + sites.map(p=>[p.id,p.building,p.completedAt,p.progress,!!p.garden,!!p.market].join('/')+(p.rack?.frame?(p.rack.ready?'r':p.rack.drying?'d':'e'):'')).join();
   if (key === groundKey) return;
   groundKey = key;
   const land = new Map();
@@ -1388,7 +1787,6 @@ function paintGround(surroundings,sites) {
     left:'calc(var(--tile) * '+left+')',top:'calc(var(--tile) * '+top+')',
     width:'calc(var(--tile) * '+landscape.width/unit+')',height:'calc(var(--tile) * '+landscape.height/unit+')'
   });
-  if (atlas.width!==cols*unit) atlas.width=atlas.height=cols*unit;
   const g = landscape.getContext('2d'), soil = atlas.getContext('2d');
   g.setTransform(1,0,0,1,0,0);
   g.clearRect(0,0,width,height);
@@ -1433,8 +1831,10 @@ function paintGround(surroundings,sites) {
   for (const [i,p] of land) {
     const x=i%cols*unit,y=Math.floor(i/cols)*unit;
     const signature=[mode,heat && p.ground?.[mode],...offsets.map(d=>inputs.get(i+d))].join('|');
-    if(terrainCache.get(i)===signature)continue;
-    terrainCache.set(i,signature);
+    const ax=x%atlas.width, ay=y%atlas.height, slot=ay*atlas.width+ax;
+    if(terrainCache.get(slot)===i+signature)continue;
+    terrainCache.set(slot,i+signature);
+    soil.setTransform(1,0,0,1,ax-x,ay-y);
     seed=i*3929+519;
     const here=tones.get(i);
     for(let a=0;a<unit;a+=2)for(let b=0;b<unit;b+=2){
@@ -1462,7 +1862,7 @@ function paintGround(surroundings,sites) {
       }
       pixels[start+3]=pixels[start+7]=pixels[start+unit*4+3]=pixels[start+unit*4+7]=255;
     }
-    soil.putImageData(patch,x,y);
+    soil.putImageData(patch,ax,ay);
     if(mode!=='natural')continue;
     for(let j=0;j<22;j++){
       const xx=x+1+roll(45),yy=y+2+roll(44);
@@ -1481,7 +1881,7 @@ function paintGround(surroundings,sites) {
   brush=g;
   for (const i of land.keys()) {
     const x=i%cols*unit,y=Math.floor(i/cols)*unit;
-    g.drawImage(atlas,x,y,unit,unit,x,y,unit,unit);
+    g.drawImage(atlas,x%atlas.width,y%atlas.height,unit,unit,x,y,unit,unit);
   }
 
   const pos = site=>[Math.round(site.x*unit/100),Math.round(site.y*unit/100)];
@@ -1508,17 +1908,23 @@ function paintGround(surroundings,sites) {
   const plaza = sites.find(p=>p.kind==='granary');
   // Footpaths connect nearby doors and fade out in water. They never
   // determine where a character may walk.
-  if(plaza && mode==='natural') {
-    const joined=[pos(plaza)],waiting=sites.filter(p=>p.kind==='house').map(pos);
+  if(sites.length && mode==='natural') {
+    const start=plaza || sites[0];
+    // Each door only needs its nearest link to the connected set.
+    const waiting=sites.filter(p=>p!==start).map(p=>({point:pos(p),distance:Infinity}));
+    let door=pos(start);
     const paths=[];
     while(waiting.length){
-      let best=Infinity,which,from;
-      for(const a of joined)waiting.forEach((b,k)=>{
-        const d=Math.hypot(a[0]-b[0],a[1]-b[1]);
-        if(d<best){best=d;which=k;from=a}
+      let best=Infinity,which;
+      waiting.forEach((link,k)=>{
+        const d=Math.hypot(door[0]-link.point[0],door[1]-link.point[1]);
+        if(d<link.distance){link.distance=d;link.from=door}
+        if(link.distance<best){best=link.distance;which=k}
       });
-      const [x,y]=from,door=waiting.splice(which,1)[0],[u,v]=door;
-      joined.push(door);
+      const {point,from:[x,y]}=waiting.splice(which,1)[0];
+      door=point;
+      const [u,v]=point;
+      if(best>unit*2.6)continue;
       const bend=Math.sin(x*8+y*71)*.22;
       const dots=[];
       for(let n=0;n<=best;n++){
@@ -1558,8 +1964,72 @@ function paintGround(surroundings,sites) {
   g.globalAlpha=mode==='natural'?1:.4;
   for(const site of sites) {
     const [x,y]=pos(site), hall=site===plaza, i=Number(site.cellId.slice(1));
-    const [dark,light]=hall?['#9b6728','#e0a441']:roofs[Math.floor(i/2+Math.floor(i/cols)/4)%roofs.length];
-    const w=hall?18:12+i%3, h=hall?13:9+i%2, edge='#222a2a';
+    if (site.garden) {
+      // Each terrace is centred on the same four root zones as the crops.
+      for (const dy of [-18,18]) {
+        const top=y+dy-4;
+        rect(x-23,top-1,46,11,'#573e2b');
+        rect(x-22,top,44,9,'#956037');
+        for(let k=0;k<4;k++){
+          const left=x-22+k*12;
+          rect(left,top,8,8,'#965931');
+          for(let row=0;row<3;row++){
+            const d=(i+k+row)%3;
+            rect(left,top+1+3*row,8,1,'#623821');
+            rect(left,top+3*row,7,1,'#bf8550');
+            rect(left+1+d,top+3*row,1,2,'#87502e');
+            rect(left+4+d,top+3*row,1,1,'#dfa566');
+          }
+        }
+        for (const dx of [-23,21]){
+          rect(x+dx,top-1,2,10,'#6c461e');
+          rect(x+dx,top-2,2,3,'#f0c389');
+          rect(x+dx,top+6,2,3,'#dca165');
+        }
+      }
+    }
+    if (site.market) {
+      // The stall's trading position sits 40 world units east of the store.
+      const [u]=pos(marketPoint(site));
+      rect(u-8,y-8,17,19,'#342526');
+      rect(u-6,y-3,13,8,'#643c2c');
+      rect(u-6,y+1,13,3,'#dec192');
+      rect(u-8,y+4,17,1,'#342526');
+      rect(u-7,y+5,15,4,'#b97c42');
+      for(let j=0;j<5;j++){
+        rect(u-7+j*3,y-7,3,6,j%2?'#fcf1bd':'#df4b32');
+        rect(u-7+j*3,y-1,3,2,j%2?'#dda259':'#982a22');
+        rect(u-6+j*3,y+2,2,2,['#ec6337','#d5971e','#70a43e'][j%3]);
+      }
+    }
+    if (workingSite(site)) {
+      rect(x-18,y-10,36,22,'#513c2e');
+      rect(x-17,y-9,34,20,'#b79166');
+      for(const dx of [-15,-5,5,15]) {
+        rect(x+dx-1,y-11,3,22,'#69472a');
+        rect(x+dx-1,y-12,3,3,'#f1ba73');
+      }
+      for(let j=0;j<Math.ceil(site.progress*4/site.required);j++){
+        rect(x-16,y+6-j*4,33,4,'#714222');
+        rect(x-16,y+6-j*4,33,2,'#e1b875');
+      }
+      rect(x-17,y+12,34,4,'#153027');
+      rect(x-16,y+13,Math.round(32*site.progress/site.required),2,'#ffcf61');
+      continue;
+    }
+    if(site.building==='field') {
+      rect(x-8,y-8,17,16,'#573f27');
+      rect(x-6,y-6,13,12,'#cfad76');
+      rect(x-5,y-5,11,10,'#4d9c9f');
+      rect(x+2,y+1,3,1,'#91cdd5');
+      rect(x-3,y-1,3,1,'#75bacc');
+      rect(x-4,y-4,6,1,'#b5f1de');
+      rect(x-5,y+6,12,1,'#91623b');
+      continue;
+    }
+    const [dark,light]=hall?['#9b6728','#e0a441']:site.building==='hut'?['#6d7134','#b9b65a']:
+      site.building==='depot'?['#325351','#489b90']:roofs[Math.floor(i/2+Math.floor(i/cols)/4)%roofs.length];
+    const w=hall?10:12+i%3, h=hall?11:9+i%2, edge='#222a2a';
     if (!hall) {
       const fence=i%2?1:-1;
       const xx=x+fence*(w+4),yy=y-h+2;
@@ -1577,10 +2047,10 @@ function paintGround(surroundings,sites) {
     rect(x-3,y+h-5,6,6,edge);
     rect(x-1,y+h-3,2,4,'#ffd76e');
     for(const side of [-1,1]) rect(x+side*(w-6)-1,y+h-4,3,3,'#614539');
-    if (hall) {
-      rect(x-5,y-10,10,10,edge);
-      rect(x-1,y-9,2,8,'#ffd467');
-      rect(x-3,y-7,6,3,'#ffd467');
+    if (hall || site.building==='depot') {
+      rect(x-5,y-9,10,10,edge);
+      rect(x-1,y-8,2,8,'#ffd467');
+      for(const dy of [-7,-4])for(const dx of [-3,1])rect(x+dx,y+dy,2,2,'#ffd467');
     } else {
       rect(x+w-9,y-h-3,4,7,edge);
       rect(x+w-8,y-h-2,2,5,'#ac9281');
@@ -1966,8 +2436,8 @@ function updateClocks() {
         line.hidden=dx===0 && dy===0;
       }
     }
-    const event=o.focus[0];
-    const shoot=follow.shootId || o.focus.find(row=>row.shoot && row.id===pinned)?.shoot;
+    const event=archives?null:o.focus[0];
+    const shoot=follow.shootId || !archives && o.focus.find(row=>row.shoot && row.id===pinned)?.shoot;
     const link=$('followTarget'),id=peer?.id || shoot;
     link.hidden=!!search || !id || !subjects.has(id);
     if(!link.hidden && link.dataset.id!==id){
@@ -2028,8 +2498,10 @@ function buildReadings(id,labels,colors) {
 buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
 buildReadings('wants',drives,[]);
 function lifeStory(e) {
-  const m=e.experience, k=e.kin, t=e.traits, v=e.vital;
-  if(t)return '第 '+t.generation+' 代 · 步速 '+t.pace+'% · 记住 '+t.memories+' 处 · 保留 '+t.retention+' 天';
+  const m=e.experience, k=e.kin, t=e.traits, v=e.vital,c=e.condition;
+  if(t)return ['第 '+t.generation+' 代','步速 '+t.pace+'%','记住 '+t.memories+' 处','保留 '+t.retention+' 天',
+    c && '健康 '+c.health+'/100',c && '衰老 '+c.ageing,c && '烧伤 '+c.burns,
+    c && '营养不良 '+c.malnutrition,c && '旱热压力 '+c.drought].filter(Boolean).join(' · ');
   if(!v)return '';
   const number=id=>'#'+id.split('-').pop();
   return ['日龄 '+v.age,'健康 '+v.health+'/100',v.sick && '病情 '+v.sick+'/12',
@@ -2098,6 +2570,7 @@ function inspectLife() {
     text('feedNote','跟踪对象已离开画面或消失。');
   }
   $('subject').hidden=!e;
+  $('showLife').hidden=e?.kind!=='resident' || $('openHistory').disabled;
   if (e) {
     text('habitat',surroundings(e));
     text('barterDetail',e.barter?barterDetail(e.barter):'');
@@ -2173,7 +2646,7 @@ function pin(id) {
   select(id)?.classList.add('pinned');
   // The list lets the user select another individual even if their markers
   // coincide. Follow the selected ID, never a count or a patch index.
-  if (pinned) $('selection').value = '';
+  if (pinned){$('selection').value='';pickedSite=null}
   if (snapshot) render();
   else inspectLife();
 }
@@ -2288,7 +2761,7 @@ function tile(cell, focus) {
   el.classList.toggle('focus',land.id === focus);
   if (!map.classList.contains('summary')) return;
   const foxes=cell.wild.filter(e=>e.kind==='fox').length;
-  const amounts=[site && (site.kind==='house'?'民居':'公仓'),site?.garden?.plots && '菜 '+site.garden.plots,
+  const amounts=[site && siteLabel(site),site?.garden?.plots && '菜 '+site.garden.plots,
     cell.food.length && '食 '+cell.food.reduce((sum,e)=>sum+e.units,0),people.length && '人 '+people.length,
     livestockLabel(stock),land.rabbits && '兔 '+land.rabbits,land.voles && '鼠 '+land.voles,foxes && '狐 '+foxes].filter(Boolean);
   const label=amounts.join('\n');
@@ -2338,7 +2811,7 @@ function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
   text('terrain',land ? ['周边合计','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
     people.length && '居民 '+people.length,livestockLabel(stock),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
-  text('stores',!site ? '' : site.kind === 'house' ? '家庭口粮 '+site.food+' · 饲槽 '+site.feed+(site.bed?' · 床铺剩 '+site.bed+' 次':' · 无床铺') : '广场粮仓 '+site.food+(site.market?' · 市场鲜草 '+site.market.raw+' · 口粮 '+site.market.meals+' · 成交 '+site.market.sales+' 次':''));
+  text('stores',site?[siteLabel(site),siteDetails(site,'door')[0],site.market && siteDetails(site,'market')[0]].filter(Boolean).join(' · '):'');
   inspectPlot(land);
   inspectGarden(site);
   text('rackNearby',rackStatus(site?.rack));
@@ -2384,6 +2857,12 @@ function renderActions() {
     market?.raw && '加工每份赚 1 币',personal.craft.basket && '篮子耐久 '+personal.craft.basket].filter(Boolean).join(' · '):'');
   const work=personal.working;
   $('actions').hidden=!!work;
+  $('buildTools').hidden=!!work || !snapshot.game.state.settlements || personal.exposure?.alive===false;
+  const costs=snapshot.game.state.construction?.costs;
+  const hint=costs?'草屋 '+costs.hut+'、农园 '+costs.field+'、粮站 '+costs.depot+' 点鲜草。':'';
+  text('buildHint',hint+(personal.actions.includes('construct')?'在这里可继续施工。':
+    personal.actions.some(name=>buildActions[name])?'选择建筑开工，其他人也可续建。':
+    personal.carrying<2 || personal.rations?'每次需 2 点鲜草和 2 点体力。':'靠近空地或工地中心 45 以内，至少留 2 点体力。'));
   $('dailyActions').hidden=!!work || !personal.actions.some(name=>dailyActions[name]);
   $('fieldActions').hidden=!!work || !personal.actions.some(name=>farmActions[name]);
   $('myWork').hidden=!work;
@@ -2402,6 +2881,235 @@ function renderActions() {
     if (extraActions[b.value] || ['sleep','furnish','weave','treat','buy','sell','steal','process'].includes(b.value)) b.hidden = !personal.actions.includes(b.value);
   }
 }
+// Keep real site identities distinct from the spatial index. In particular,
+// the stall, garden and granary have separate interactions at the plaza.
+const labels={granary:'粮仓',house:'民居',field:'农园',depot:'共享粮站',hut:'草屋',market:'市场',garden:'菜园'};
+const workingSite=s=>s.kind==='construction' && s.completedAt==null;
+const siteLabel=s=>labels[s.building || s.kind]+(workingSite(s)?'工地':'');
+const marketPoint=s=>({x:s.x+40,y:s.y});
+const mapSites=new Map(),pins=new Map();
+let pickedSite=null,buildingKey,partnersKey,locatorKey,destKey,footprints;
+function clearSites() {
+  pickedSite=null;
+  pins.clear();
+  mapSites.clear();
+  buildingKey=partnersKey=locatorKey=destKey=footprints=null;
+  $('sites').replaceChildren();
+  $('siteInfo').hidden=true;
+}
+function supplies(s){
+  return s?.delivered==null?'':'入库 '+s.delivered+' · 取用 '+s.used+'（其中他人取用 '+s.shared+'）· 腐坏 '+s.spoiled;
+}
+function siteDetails(s,part) {
+  if(part==='garden')return [plotStatus(s.garden),gardenSupplies(s.garden)+' · 肥力 '+s.garden.compost+
+    ' · 发酵中 '+s.garden.scraps+(s.garden.plots?'':' · 尚未播种')];
+  if(part==='market'){
+    const m=s.market;
+    return ['鲜草收购 '+m.bid+' 币 · 口粮售价 '+m.ask+' 币 · 已成交 '+m.sales+' 次',
+      '鲜草库存 '+m.raw+' 点 · 口粮 '+m.meals+' 份 · 钱箱 '+m.coins+' 币'];
+  }
+  if(workingSite(s))return ['建造进度 '+s.progress+' / '+s.required,'每次施工需要 2 点鲜草和 2 点体力，耗时 140 步。'];
+  const stores=s.food==null?'':(s.kind==='granary'?'公共储粮 ':s.building==='depot'?'共享储粮 ':'家庭口粮 ')+s.food+
+    (s.feed==null?'':' · 饲槽 '+s.feed+(s.bed?' · 床铺剩 '+s.bed+' 次':' · 无床铺'));
+  if(s.building==='field')return siteDetails(s,'garden');
+  return [stores,s.garden?'菜园 '+plotStatus(s.garden):s.building==='depot'?supplies(s) || '附近的人可以存取粮食。':''];
+}
+function pickSite(id,part='door') {
+  const s=mapSites.get(id);
+  pickedSite=s?{id,part}:null;
+  $('selection').value=s?.cellId || '';
+  pin(null);
+  if(s){
+    if(part==='garden' || s.building==='field')$('gardenPlot').open=true;
+    $('siteInfo').scrollIntoView({block:'nearest'});
+  }
+}
+$('closeSite').onclick=()=>pickSite(null);
+for(const [id,part] of [['openGarden','garden'],['openStall','market'],['openDoor','door']]){
+  $(id).onclick=()=>pickSite(pickedSite.id,part);
+}
+function goPoint(p) {
+  if(!viewpoint)return;
+  if(observer){
+    stop();
+    panTo(p.x,p.y);
+    pin(null);
+  } else if(personal?.exposure?.alive!==false && !personal?.working && !pending)walkTo(p.x,p.y);
+}
+$('nearSite').onclick=()=>{
+  const s=mapSites.get(pickedSite?.id);
+  if(s)goPoint(pickedSite.part==='market'?marketPoint(s):s);
+};
+$('showSites').onchange=()=>map.classList.toggle('unlabelled',!$('showSites').checked);
+function inspectSite(){
+  const s=mapSites.get(pickedSite?.id);
+  $('siteInfo').hidden=!s;
+  if(!s){pickedSite=null;return}
+  const {part}=pickedSite,p=part==='market'?marketPoint(s):s;
+  text('siteName',part==='door'?siteLabel(s):part==='garden'&&s.building==='field'?labels.field:labels[part]);
+  text('siteCoords','('+coords(p)+')');
+  $('openGarden').hidden=!s.garden || part==='garden' || s.building==='field';
+  $('openStall').hidden=!s.market || part==='market';
+  $('openDoor').hidden=part==='door' || s.building==='field';
+  text('openDoor',siteLabel(s));
+  const [facts,more]=siteDetails(s,part);
+  text('siteFacts',facts);
+  text('siteMore',more);
+  text('nearSite',observer?'移至中心':'走近');
+  $('nearSite').disabled=!!personal && (personal.exposure?.alive===false || !!pending || !!personal.working);
+  const team=s.contributors || [];
+  const key=JSON.stringify([s.id,s.completedAt,team,team.map(t=>subjects.get(t.actor)?.name)]);
+  if(partnersKey===key)return;
+  partnersKey=key;
+  const roster=[];
+  if(team.length){
+    const date=t=>'第 '+Math.floor(t/1200)+' 天';
+    roster.push(make('small',date(s.startedAt)+' 开工'+(workingSite(s)?'':' · '+date(s.completedAt)+' 完工')+'　'+(team.length>1?'共同建造':'建造者')));
+    for(const {actor,units} of team){
+      const person=subjects.get(actor),label=companionName(actor)+' × '+units;
+      const item=make(person?'button':'span',label);
+      if(person)item.onclick=()=>trackId(actor);
+      roster.push(item);
+    }
+  }
+  $('builders').replaceChildren(...roster);
+}
+function renderSites(sites) {
+  if(footprints && footprints.scale===scale && footprints.picked===pickedSite && footprints.sites.length===sites.length &&
+     footprints.sites.every((s,i)=>s===sites[i])){
+    inspectSite();
+    overview(sites);
+    return;
+  }
+  footprints={sites,picked:pickedSite,scale};
+  const keep=new Set(),occupied=new Set(sites.map(p=>p.cellId));
+  mapSites.clear();
+  function hit(s,part,x,y,w,h,cls,title) {
+    const key=s.id+'-'+part;
+    if(part==='north')part='garden';
+    keep.add(key);
+    let b=pins.get(key);
+    if(!b){
+      b=make('button','');
+      b.append(make('span','','sign'));
+      b.dataset.site=s.id;
+      b.dataset.part=part;
+      // Avoid a transformed per-door stacking context. Residents may walk
+      // over a roof, while its name stays legible above the moving sprites.
+      const at=n=>'calc(var(--tile) * '+n/100+')';
+      Object.assign(b.style,{width:at(w),height:at(h),left:at(x-w/2),top:at(y-h/2)});
+      $('sites').append(b);
+      pins.set(key,b);
+    }
+    if(b.firstChild.textContent!==title)b.firstChild.textContent=title;
+    if(b.className!==cls)b.className=cls;
+    const hint=title+' · '+siteDetails(s,part)[0];
+    if(b.title!==hint)b.title=hint;
+    const selected=String(pickedSite?.id===s.id && pickedSite.part===part);
+    if(b.getAttribute('aria-pressed')!==selected)b.setAttribute('aria-pressed',selected);
+  }
+  for(const s of sites) {
+    mapSites.set(s.id,s);
+    const hall=s.kind==='granary';
+    // Dense streets keep the grain store and market labelled. Show the
+    // name of an obscured neighbouring roof on hover, focus or selection.
+    const north='h'+(Number(s.cellId.slice(1))-snapshot.game.state.cols);
+    const crowded=occupied.has(north) || (scale<.7 && s.building==='depot');
+    const style=hall?'public granary':s.kind==='house'?'minor':workingSite(s)?'scaffold':
+      crowded?'minor':s.garden?'public':'compact';
+    hit(s,'door',s.x,s.y,hall?46:56,44,style,workingSite(s)?'在建 '+s.progress+'/'+s.required:siteLabel(s));
+    if(s.market)hit(s,'market',marketPoint(s).x,s.y,36,40,'public market','市场');
+    if(s.garden && s.building!=='field'){
+      hit(s,'garden',s.x,s.y+37.5,96,22,'garden'+(hall?'':' minor'),'菜园');
+      hit(s,'north',s.x,s.y-37.5,96,22,'minor','菜园');
+    }
+  }
+  prune(pins,keep);
+  inspectSite();
+  overview(sites);
+}
+
+// The overview shows published settlement locations and the actual camera
+// rectangle. It never fills in unknown terrain or hidden inhabitants.
+const locator=$('locator');
+function overview(sites) {
+  const {size,settlements=[],construction:c}=snapshot.game.state;
+  const center=Math.floor(size/200)*100+50;
+  const projects=sites.filter(s=>s.kind==='construction');
+  const homes=settlements.map((s,i)=>['settlement-'+s.id,'聚落 '+(i+1)+' · '+s.homes+' 户 '+s.residents+' 人',s]);
+  const options=[['town','中心粮仓',{x:center,y:center}],['stall','广场市场',{x:center+40,y:center}],...homes,
+    ...projects.map(s=>[s.id,siteLabel(s),s])];
+  const menu=$('destinations'),next=JSON.stringify(options.map(([id,title,p])=>[id,title,p.x,p.y]));
+  if(next!==destKey) {
+    destKey=next;
+    const before=menu.value;
+    menu.replaceChildren(...options.map(([id,title,p])=>{
+      const entry=new Option(title+' ('+coords(p)+')',id);
+      entry.dataset.x=p.x;
+      entry.dataset.y=p.y;
+      return entry;
+    }));
+    if(options.some(([id])=>id===before))menu.value=before;
+  }
+  text('goSettlement',observer?'定位':'前往');
+  $('goSettlement').disabled=!!personal && (!!pending || !!personal.working || personal.exposure?.alive===false);
+  text('extent',size+' × '+size);
+  text('depotTotals',c?.depots && c.delivered!=null?'粮站累计　'+supplies(c):'');
+  text('projectTotal',c?'在建 '+(c.started-c.finished)+' · 已建 '+c.finished:'附近新建 '+projects.length);
+  text('townCount',settlements.length?'聚落 '+settlements.length+' 处'+(c?' · 迁居 '+c.moves+' 次':''):'镇中心');
+  text('where',c?'草屋 '+c.huts+' · 农园 '+c.fields+' · 粮站 '+c.depots+' · 合建 '+c.cooperative:'坐标 '+coords(viewpoint));
+  text('howToPan',observer?'点击示意图或输入坐标移动镜头。':'方框为当前视野。前往目标时会直线行走，请留意深水。');
+  if(Number($('panX').max)!==size)$('panX').max=$('panY').max=size;
+  const px=locator.width/size;
+  const key=[size,Math.round(viewpoint.x*px),Math.round(viewpoint.y*px),halfWidth,halfHeight,destKey].join('|');
+  if(key!==locatorKey){
+    locatorKey=key;
+    const g=locator.getContext('2d'),w=locator.width;
+    g.fillStyle='#173e37';g.fillRect(0,0,w,w);
+    g.fillStyle='#497068';
+    for(let y=20;y<w;y+=20)for(let x=20;x<w;x+=20)g.fillRect(x-1,y-1,2,2);
+    g.strokeStyle='#d4fdea';g.lineWidth=3;
+    const v=[px*(viewpoint.x-halfWidth),px*(viewpoint.y-halfHeight),2*px*halfWidth,2*px*halfHeight];
+    g.fillStyle='#b8fff13d';g.fillRect(...v);g.strokeRect(...v);
+    for(const p of settlements){
+      g.fillStyle='#fbc05b';
+      g.beginPath();g.arc(p.x*px,p.y*px,7,0,Math.PI*2);g.fill();
+    }
+    g.fillStyle='#fff3cb';g.fillRect(center*px-4,center*px-4,8,8);
+    if(observer){
+      const x=viewpoint.x*px,y=viewpoint.y*px;
+      $('panX').placeholder=Math.round(viewpoint.x);
+      $('panY').placeholder=Math.round(viewpoint.y);
+      g.fillStyle='#fff';g.fillRect(x-2,y-2,4,4);
+    }
+  }
+  const nextList=JSON.stringify([pickedSite?.id,projects.map(s=>[s.id,s.progress,s.completedAt,s.contributors?.length])]);
+  if(nextList===buildingKey)return;
+  buildingKey=nextList;
+  const rows=projects.sort((a,b)=>Number(workingSite(b))-Number(workingSite(a)) || b.startedAt-a.startedAt).map(s=>{
+    const b=make('button','');
+    b.append(make('b',siteLabel(s)),make('small',coords(s)),make('span',(s.contributors?.length||0)+' 人 · '+
+      (workingSite(s)?s.progress+'/'+s.required:'已建成')));
+    b.setAttribute('aria-pressed',s.id===pickedSite?.id);
+    b.onclick=()=>{if(observer)goPoint(s);pickSite(s.id)};
+    return b;
+  });
+  $('worksites').replaceChildren(...(rows.length?rows:[make('small','视野内暂时没有新建筑或工地。')]));
+}
+$('goSettlement').onclick=()=>{
+  const option=$('destinations').selectedOptions[0];
+  if(option)goPoint({x:Number(option.dataset.x),y:Number(option.dataset.y)});
+};
+locator.onclick=event=>{
+  if(!observer || !viewpoint)return;
+  const r=locator.getBoundingClientRect(),size=snapshot.game.state.size;
+  goPoint({x:size*(event.clientX-r.left)/r.width,y:size*(event.clientY-r.top)/r.height});
+};
+$('coordinates').onsubmit=event=>{
+  event.preventDefault();
+  if(observer){goPoint({x:Number($('panX').value),y:Number($('panY').value)});$('coordinates').reset()}
+};
+
 function render(redraw = true) {
   const state = snapshot.game.state;
   dailySummary(state.daily);
@@ -2433,7 +3141,7 @@ function render(redraw = true) {
   const counts = new Map(), kept = new Set(), ground = [], sites = [];
   const showRoots=$('showRoots').checked;
   for (const land of snapshot.entities) {
-    if (land.kind==='house' || land.kind==='granary') sites.push(land);
+    if (land.kind==='house' || land.kind==='granary' || land.kind==='construction') sites.push(land);
     if (land.kind!=='habitat') continue;
     if (!inView(land,100)) continue;
     ground.push(land);
@@ -2483,9 +3191,10 @@ function render(redraw = true) {
     if (e.kind === 'resident') cell.people.push(e);
     if (e.kind === 'livestock') cell.stock.push(e);
     if (wildlife[e.kind]) cell.wild.push(e);
-    if (e.kind === 'house' || e.kind === 'granary') cell.site = e;
+    if (e.kind==='house' || e.kind==='granary' || e.kind==='construction') cell.site=e;
   }
   prune(markers,kept);
+  renderSites(sites);
   inspectLife();
   updateClocks();
   text('motion','移动中 '+moving);
@@ -2493,7 +3202,7 @@ function render(redraw = true) {
   text('nearby',summary.length ? '附近居民 · '+summary.join('　') : '画面内没有居民');
   const selection = $('selection');
   const choices = [...cells].filter(([,c])=>inView(c.land,50)).sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
-    .map(([id,c]) => id+(c.site ? (c.site.kind === 'house' ? ' 民居' : ' 公仓') : ''));
+    .map(([id,c]) => id+(c.site ? ' '+siteLabel(c.site) : ''));
   if (optionsKey !== choices.join()) {
     const previous = selection.value;
     optionsKey = choices.join();
@@ -2529,9 +3238,9 @@ function render(redraw = true) {
     else place($('goal'),target.x,target.y);
   }
 }
-$('selection').onchange = () => { if (snapshot) render(); };
+$('selection').onchange = () => { pickedSite=null;if (snapshot) render(); };
 function cancelWork(){
-  if(!personal?.working || pending)return;
+  if(!personal?.working || pending || archives)return;
   pending={type:'act',seq:++seq,name:'cancel'};
   send(pending);
   renderActions();
@@ -2545,13 +3254,13 @@ for (const [name,label] of Object.entries(actions)) {
   if(extraActions[name])b.title=extraActions[name][1];
   b.disabled = true;
   b.onclick = () => {
-    if (!personal || pending || !personal.actions.includes(name)) return;
+    if (!personal || archives || pending || !personal.actions.includes(name)) return;
     stop();
     pending = {type:'act',seq:++seq,name,target:personal.actionTargets?.[name]??personal.cellId};
     send(pending);
     renderActions();
   };
-  $(dailyActions[name]?'dailyActions':farmActions[name]?'fieldActions':'actions').append(b);
+  $(buildActions[name]?'buildActions':dailyActions[name]?'dailyActions':farmActions[name]?'fieldActions':'actions').append(b);
 }
 const actionButtons=$('myActions').querySelectorAll('.actions button');
 $('stop').onclick = stop;
@@ -2585,6 +3294,7 @@ $('trackCamera').onclick=()=>{
 $('recenter').onclick=()=>{
   if(!observer || !snapshot)return;
   stop();
+  $('coordinates').reset();
   panTo(observer.home.x,observer.home.y);
   pin(null);
 };
@@ -2603,6 +3313,8 @@ map.onpointerup=map.onpointercancel=map.onlostpointercapture=event=>{
 map.onclick = event => {
   if(suppressClick){suppressClick=false;return;}
   if (!viewpoint) return;
+  const place=event.target.closest('[data-site]')?.dataset;
+  if(place)return pickSite(place.site,place.part);
   const id=event.target.dataset.actor;
   if (id && subjects.has(id)) {
     pin(id===pinned?null:id);
@@ -2668,7 +3380,7 @@ window.addEventListener('blur',()=>{
   map.classList.remove('dragging');
 });
 function drive(){
-  if (!viewpoint || observer || socket.bufferedAmount > 2048) return;
+  if (!viewpoint || observer || archives || socket.bufferedAmount > 2048) return;
   if (target) send({type:'toward',seq:++seq,...target});
   else if (keys.size) send({type:'move',seq:++seq,x:keys.has('ArrowRight')-keys.has('ArrowLeft'),y:keys.has('ArrowDown')-keys.has('ArrowUp')});
 }
@@ -2678,6 +3390,10 @@ setInterval(()=>{
   if(keys.size)panStep([...keys]);
   const {goal,sent}=observer;
   if(goal.x!==sent.x || goal.y!==sent.y){
+    if(archives){
+      if(archives.day!=null && !archives.loading && !drag)loadDay(archives.day,goal,null,true);
+      return;
+    }
     send({type:'look',x:goal.x,y:goal.y});
     observer.sent=goal;
   }

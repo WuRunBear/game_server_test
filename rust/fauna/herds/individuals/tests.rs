@@ -2,6 +2,7 @@ use super::*;
 use crate::ecology::{CYCLE, Ecology, Fox};
 use crate::fauna::grazing::REACH;
 
+mod condition;
 mod demography;
 
 const PATCH: usize = 36;
@@ -372,7 +373,7 @@ fn faster_grazers_pay_more_for_an_equal_distance() {
     }
     assert!(w.animals[0].speed() < w.animals[1].speed());
     for k in 0..2 {
-        assert!(w.pulse(k, &mut s, &t));
+        assert!(w.pulse(k, &mut s, &t, Foraging::Direct));
     }
     assert_eq!(w.animals[0].body.energy, w.animals[1].body.energy + 1);
     assert_eq!(
@@ -981,7 +982,7 @@ fn an_outing_can_follow_a_sighting_but_cannot_move_the_other_animal() {
     mood.social = 95;
     mood.curiosity = 65;
     let peer = w.animals[1].clone();
-    let target = w.company_goal(&s, &f, 0, mood).unwrap();
+    let target = w.company_goal(&s, &f, 0, mood, Foraging::Company).unwrap();
     assert_eq!(target, Point { x: 458., y: 450. });
     let phase = (200..800)
         .find(|&p| {
@@ -994,12 +995,12 @@ fn an_outing_can_follow_a_sighting_but_cannot_move_the_other_animal() {
     assert!(peer == w.animals[1]);
     let mut solitary = mood;
     solitary.social = 8;
-    assert_eq!(w.company_goal(&s, &f, 0, solitary), None);
+    assert_eq!(w.company_goal(&s, &f, 0, solitary, Foraging::Company), None);
     w.animals[1].position.x = 640.;
     w.rebuild(&s, 199);
-    assert_eq!(w.company_goal(&s, &f, 0, mood), None);
+    assert_eq!(w.company_goal(&s, &f, 0, mood, Foraging::Company), None);
     w.animals[1] = peer;
     w.rebuild(&s, 199);
     w.animals[0].ate = false;
-    assert_eq!(w.company_goal(&s, &f, 0, mood), None);
+    assert_eq!(w.company_goal(&s, &f, 0, mood, Foraging::Company), None);
 }

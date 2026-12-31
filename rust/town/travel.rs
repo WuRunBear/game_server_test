@@ -6,15 +6,21 @@ use crate::motion::Point;
 use serde::{Deserialize, Serialize};
 
 pub(super) fn center(cell: usize) -> Point {
+    at(cell, COLS)
+}
+pub(super) fn at(cell: usize, cols: usize) -> Point {
     Point {
-        x: (cell % COLS * 100 + 50) as f64,
-        y: (cell / COLS * 100 + 50) as f64,
+        x: (cell % cols * 100 + 50) as f64,
+        y: (cell / cols * 100 + 50) as f64,
     }
 }
 
 // Historical starting layouts. This is not a travel destination.
 pub(super) fn place(cell: usize, slot: usize) -> Point {
-    let center = center(cell);
+    offset(cell, slot, COLS)
+}
+pub(super) fn offset(cell: usize, slot: usize, cols: usize) -> Point {
+    let center = at(cell, cols);
     let slot = (slot * 7 + cell * 9) % 25;
     Point {
         x: center.x + 17. * ((slot % 5) as f64 - 2.),
@@ -38,8 +44,8 @@ impl Motion {
         }
     }
 
-    pub fn restore(&mut self, version: u8, cell: usize) -> bool {
-        if cell >= COLS * COLS {
+    pub fn restore(&mut self, version: u8, cell: usize, cols: usize) -> bool {
+        if cell >= cols * cols {
             return false;
         }
         if version == 1 {
@@ -49,12 +55,12 @@ impl Motion {
             *self = Self::at(center(cell));
         }
         let inside = |p: Point| {
-            let bounds = 0.0..(COLS * 100) as f64;
+            let bounds = 0.0..(cols * 100) as f64;
             bounds.contains(&p.x) && bounds.contains(&p.y)
         };
         inside(self.position)
             && *self != Self::default()
-            && self.position.cell(COLS) == cell
+            && self.position.cell(cols) == cell
             && self.goal.is_none_or(|p| inside(p) && p != self.position)
     }
 
@@ -69,7 +75,7 @@ impl Motion {
             return false;
         }
         self.position = next;
-        *cell = next.cell(COLS);
+        *cell = next.cell(s.cols);
         if next == goal {
             self.goal = None;
         }

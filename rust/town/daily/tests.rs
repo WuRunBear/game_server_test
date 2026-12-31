@@ -49,6 +49,8 @@ fn gather(t: &mut Town, s: &EcologySave, index: usize, a: Action, offset: f64, t
     r.body.needs.company = 85;
     r.body.needs.fun = 80;
     let at = Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: Some(r.house()),
         position: p,
         tick,
@@ -203,6 +205,8 @@ fn a_controller_cannot_override_clean_hands_or_claim_a_spent_water_unit() {
     let h = t.residents[0].house();
     let p = center(h);
     let site = |tick| Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: Some(h),
         position: p,
         tick,

@@ -8,7 +8,7 @@ use crate::{
 use serde_json::{Value, json};
 
 // Public views have the same radius for players and independent observers.
-const TOWN_RADIUS: f64 = 720.;
+pub const TOWN_RADIUS: f64 = 720.;
 fn extend(base: &mut Value, extra: Value) {
     if let Value::Object(fields) = extra {
         base.as_object_mut().unwrap().extend(fields);
@@ -20,15 +20,36 @@ impl World {
         if self.game() != "town" || !self.contains(x, y) {
             return None;
         }
-        self.project_at(Point { x, y }, None).map(|(view, _)| view)
+        self.project_at(Point { x, y }, None, None)
+            .map(|(view, _)| view)
+    }
+
+    /// A public, player-free square for recording a town day. Half-open bounds
+    /// give each entity exactly one owner when the daily map is written in parts.
+    pub fn town_history_block(&self, x: usize, y: usize, width: usize) -> Option<Value> {
+        if self.game() != "town" || width == 0 {
+            return None;
+        }
+        let half = width as f64 / 2.;
+        let center = Point {
+            x: x as f64 + half,
+            y: y as f64 + half,
+        };
+        self.project_at(center, None, Some(half))
+            .map(|(view, _)| view)
     }
 
     pub fn project(&self, id: &str) -> Option<(Value, Value)> {
         let p = &self.players[self.online.get(id)?.player];
-        self.project_at(Point { x: p.x, y: p.y }, Some(id))
+        self.project_at(Point { x: p.x, y: p.y }, Some(id), None)
     }
 
-    fn project_at(&self, observer: Point, id: Option<&str>) -> Option<(Value, Value)> {
+    fn project_at(
+        &self,
+        observer: Point,
+        id: Option<&str>,
+        block: Option<f64>,
+    ) -> Option<(Value, Value)> {
         if matches!(self.scene, Scene::Empty) {
             let players: Vec<_> = self
                 .online
@@ -44,27 +65,42 @@ impl World {
             ));
         }
         let cols = self.cols;
-        let radius = match &self.scene {
+        let radius = block.unwrap_or(match &self.scene {
             Scene::Island(_) => 160.,
             Scene::Landscape(land) if land.town.is_some() => TOWN_RADIUS,
             _ => 240.,
+        });
+        let nearby = |x: f64, y: f64| match block {
+            Some(r) => {
+                let inside = |v: f64, center: f64| {
+                    let edge = (cols * 100) as f64;
+                    (center - r..center + r).contains(&v) || (v == edge && center + r == edge)
+                };
+                inside(x, observer.x) && inside(y, observer.y)
+            }
+            None => (x - observer.x).hypot(y - observer.y) <= radius,
         };
-        let nearby = |x: f64, y: f64| (x - observer.x).hypot(y - observer.y) <= radius;
         let range = |p| column(p - radius, cols)..=column(p + radius, cols);
         let mut players = vec![];
-        for row in range(observer.y) {
-            for col in range(observer.x) {
-                for &index in &self.occupants[row * cols + col] {
-                    let p = &self.players[index];
-                    if nearby(p.x, p.y) {
-                        players.push(json!({"id":p.id,"x":p.x,"y":p.y}));
+        if block.is_none() {
+            for row in range(observer.y) {
+                for col in range(observer.x) {
+                    for &index in &self.occupants[row * cols + col] {
+                        let p = &self.players[index];
+                        if nearby(p.x, p.y) {
+                            players.push(json!({"id":p.id,"x":p.x,"y":p.y}));
+                        }
                     }
                 }
             }
         }
         let snapshot = |state: Value, entities: Vec<Value>| {
-            json!({"worldId":self.id,"tick":self.tick,"onlineCount":self.online.len(),
-            "players":players,"entities":entities,"game":{"id":self.game(),"state":state}})
+            let mut public = json!({"worldId":self.id,"tick":self.tick,"onlineCount":self.online.len(),
+                "players":players,"game":{"id":self.game()}});
+            // Move the projected block instead of serializing each organism twice.
+            public["entities"] = Value::Array(entities);
+            public["game"]["state"] = state;
+            public
         };
         let land = match &self.scene {
             Scene::Island(island) => {

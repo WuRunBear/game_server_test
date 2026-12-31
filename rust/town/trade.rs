@@ -113,6 +113,7 @@ impl Town {
             + self.stores.preserving.material()
             + self.stores.portions.material()
             + u64::from(self.stores.market.stock())
+            + self.stores.works.material()
             + self
                 .stores
                 .yards
@@ -205,7 +206,7 @@ impl Human {
         if self.trade.basket > 0 {
             self.trade.basket -= 1;
             if self.trade.basket == 0 {
-                deposit(s, p.cell(COLS), BASKET)
+                deposit(s, p.cell(s.cols), BASKET)
             }
         }
     }
@@ -221,7 +222,7 @@ impl Access {
     }
     pub fn check_trade(self, stores: &Stores, b: &Human, a: Action) -> Result<(), &'static str> {
         let m = &stores.market;
-        if matches!(a, Sell | Buy | Process | Steal) && !self.at(COMMON) {
+        if matches!(a, Sell | Buy | Process | Steal) && !self.at_market(stores) {
             return Err("no_market");
         }
         let raw = if b.rations { 0 } else { b.carrying };
@@ -275,7 +276,7 @@ impl Access {
             Treat => {
                 b.carrying -= 1;
                 b.vital.sick = b.vital.sick.saturating_sub(6);
-                deposit(s, self.position.cell(COLS), 1);
+                deposit(s, self.position.cell(s.cols), 1);
             }
             Sell => {
                 let price = m.bid();

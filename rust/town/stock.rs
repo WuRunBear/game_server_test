@@ -1,9 +1,9 @@
 //! A real bite or a visit to the trough fills the same stomach. Digestion
 //! frees space again, without resetting any animal at a global mealtime.
 
-use super::{
-    CAP, COLS, Motion, Yard, behavior::distance, land, neighbours, place, safe, travel::center,
-};
+use super::{CAP, COLS, Motion, Yard, adjacent, behavior::grid_distance, land, safe, travel};
+#[cfg(test)]
+use super::{behavior::distance, neighbours, place, travel::center};
 use crate::{
     affect::{Affect, Stimulus},
     ecology::{CYCLE, EcologySave, MAX_SAFE, draw},
@@ -69,7 +69,8 @@ impl Pasture {
             Self::DrySlope => {
                 ground.depth == 0
                     && (ground.water < 35
-                        || eco.cells[target.cell(COLS)][0] > eco.cells[origin.cell(COLS)][0])
+                        || eco.cells[target.cell(eco.cols)][0]
+                            > eco.cells[origin.cell(eco.cols)][0])
             }
         }
     }
@@ -219,22 +220,33 @@ struct Animal {
 }
 
 impl Animal {
-    fn resting_place(home: usize, id: u64) -> Point {
+    fn resting_place(home: usize, id: u64, cols: usize) -> Point {
         let roll = draw(0x57a3, id, home);
-        let base = center(home);
+        let base = travel::at(home, cols);
         Point {
             x: base.x + f64::from(roll & 255) / 8. - 16.,
             y: base.y + f64::from(roll >> 24) / 8. - 16.,
         }
     }
 
+    #[cfg(test)]
     fn new(id: u64, home: usize, species: Species, female: bool, genome: Genome) -> Self {
+        Self::born(id, home, species, female, genome, COLS)
+    }
+    fn born(
+        id: u64,
+        home: usize,
+        species: Species,
+        female: bool,
+        genome: Genome,
+        cols: usize,
+    ) -> Self {
         let size = u16::from(species.traits().ration);
         Self {
             id,
             home,
             cell: home,
-            motion: Motion::at(Self::resting_place(home, id)),
+            motion: Motion::at(Self::resting_place(home, id, cols)),
             exposure: Exposure::default(),
             shoot: None,
             feeding: None,
@@ -298,9 +310,9 @@ impl Animal {
         (DAY * 3 / 4 + 10 * self.body.energy.min(60 * size) / size) / size
     }
 
-    fn head_for(&mut self, cell: usize, activity: Activity) {
+    fn head_for(&mut self, cell: usize, activity: Activity, cols: usize) {
         self.shoot = None;
-        let goal = place(cell, 5 + self.id as usize % 20);
+        let goal = travel::offset(cell, 5 + self.id as usize % 20, cols);
         self.motion.goal = (self.motion.position != goal).then_some(goal);
         self.activity = activity;
     }
@@ -316,7 +328,7 @@ impl Animal {
         if !safe(eco, cell) {
             return 100;
         }
-        let fire = neighbours(cell).any(|i| eco.burn_age[i] == 1);
+        let fire = adjacent(cell, eco.cols).any(|i| eco.burn_age[i] == 1);
         (4 * eco.cells[cell][4] + 50 * u8::from(fire)).min(100)
     }
 
@@ -374,9 +386,11 @@ impl Animal {
             2
         };
         let affect = self.affect(eco, animals);
-        neighbours(self.cell)
+        adjacent(self.cell, eco.cols)
             .chain([self.cell])
-            .filter(|&i| safe(eco, i) && (i == self.cell || distance(i, self.home) <= range))
+            .filter(|&i| {
+                safe(eco, i) && (i == self.cell || grid_distance(i, self.home, eco.cols) <= range)
+            })
             .max_by_key(|&i| {
                 let grass = eco.cells[i][2];
                 let cover = if i == self.home { 100 } else { eco.canopy[i] };
@@ -389,12 +403,12 @@ impl Animal {
     }
 
     fn return_step(&mut self, eco: &EcologySave) {
-        let remaining = distance(self.cell, self.home);
-        let target = neighbours(self.cell)
-            .filter(|&i| safe(eco, i) && distance(i, self.home) < remaining)
+        let remaining = grid_distance(self.cell, self.home, eco.cols);
+        let target = adjacent(self.cell, eco.cols)
+            .filter(|&i| safe(eco, i) && grid_distance(i, self.home, eco.cols) < remaining)
             .min_by_key(|&i| eco.cells[i][4]);
         if let Some(i) = target {
-            self.head_for(i, Activity::Returning);
+            self.head_for(i, Activity::Returning, eco.cols);
         } else if !safe(eco, self.cell) {
             self.activity = Activity::Stranded;
         } else if self.cell != self.home {
@@ -421,7 +435,7 @@ impl Animal {
     fn lost_food(&self, eco: &EcologySave, animals: &[Animal], yards: &[Yard]) -> Option<Point> {
         let goal = self.motion.goal?;
         let trough = self.activity == Activity::Returning
-            && goal == center(self.home)
+            && goal == travel::at(self.home, eco.cols)
             && self.eaten < self.species.traits().ration;
         if self.shoot.is_none() && !trough {
             return None;
@@ -512,11 +526,13 @@ impl Animal {
             return;
         }
 
-        let trough = center(self.home);
+        let trough = travel::at(self.home, eco.cols);
         // Knowing where home is does not reveal whether the trough has
         // been refilled. Previous meals still provide a direction to try.
-        let visible = !matches!(strategy, Foraging::Local | Foraging::Company)
-            || at.distance_squared(trough) <= sight * sight;
+        let visible = !matches!(
+            strategy,
+            Foraging::Local | Foraging::Company | Foraging::Vital
+        ) || at.distance_squared(trough) <= sight * sight;
         let feeding = hungry && visible && yard.feed > 0 && safe_at(eco, trough);
         if feeding && within_reach(at, trough) {
             self.start_trough(tick, eco, yard);
@@ -549,7 +565,7 @@ impl Animal {
             let home = if feeding {
                 trough
             } else {
-                Self::resting_place(self.home, self.id)
+                Self::resting_place(self.home, self.id, eco.cols)
             };
             if safe_at(eco, home) {
                 self.motion.goal = Some(home);
@@ -567,7 +583,7 @@ impl Animal {
         if self.eaten < self.species.traits().ration
             && yard.feed > 0
             && safe_at(eco, self.motion.position)
-            && safe_at(eco, center(yard.home))
+            && safe_at(eco, travel::at(yard.home, eco.cols))
         {
             self.feeding = Some(Feeding::trough(tick));
             self.activity = Activity::Hungry;
@@ -589,7 +605,7 @@ impl Animal {
             return;
         };
         if !within_reach(self.motion.position, goal)
-            || (!eco.spatial() && self.cell != goal.cell(COLS))
+            || (!eco.spatial() && self.cell != goal.cell(eco.cols))
         {
             return;
         }
@@ -602,7 +618,7 @@ impl Animal {
             if eco.spatial() {
                 self.clock.wait = 0;
                 if safe_at(eco, self.motion.position) && safe_at(eco, goal) {
-                    self.feeding = Some(Feeding::graze(tick, id, goal.cell(COLS)));
+                    self.feeding = Some(Feeding::graze(tick, id, goal.cell(eco.cols)));
                 }
             } else {
                 arrivals.arrive(eco, id, goal, self.diner(index));
@@ -616,9 +632,9 @@ impl Animal {
         let units = if eco.spatial() { units.min(1) } else { units };
         if units == 0
             || !safe_at(eco, self.motion.position)
-            || !safe_at(eco, center(yard.home))
+            || !safe_at(eco, travel::at(yard.home, eco.cols))
             || if eco.spatial() {
-                !within_reach(self.motion.position, center(yard.home))
+                !within_reach(self.motion.position, travel::at(yard.home, eco.cols))
             } else {
                 self.cell != yard.home
             }
@@ -740,14 +756,14 @@ impl Stock {
     }
 
     pub(super) fn new(homes: &[usize], seed: u32) -> Self {
-        Self::found(homes, seed, false)
+        Self::found(homes, seed, false, COLS)
     }
 
-    pub(super) fn diverse(homes: &[usize], seed: u32) -> Self {
-        Self::found(homes, seed, true)
+    pub(super) fn diverse(homes: &[usize], seed: u32, cols: usize) -> Self {
+        Self::found(homes, seed, true, cols)
     }
 
-    fn found(homes: &[usize], seed: u32, diverse: bool) -> Self {
+    fn found(homes: &[usize], seed: u32, diverse: bool, cols: usize) -> Self {
         let mut animals = Vec::new();
         for (index, &home) in homes.iter().enumerate() {
             // Rotate founding flocks, keeping the number, energy and tissue
@@ -765,12 +781,13 @@ impl Stock {
             for (species, n) in [(birds, 4), (herd, 2)] {
                 for k in 0..n {
                     let id = animals.len() as u64 + 1;
-                    let mut a = Animal::new(
+                    let mut a = Animal::born(
                         id,
                         home,
                         species,
                         k != 0,
                         Genome::founder(seed ^ 0x57ac, id),
+                        cols,
                     );
                     a.age = species.traits().maturity + (a.id % 11) as u16;
                     a.body.energy *= 2;
@@ -807,11 +824,11 @@ impl Stock {
                     a.unborn = Some(Genome::founder(eco.seed ^ 0x9f15, a.id));
                 }
             }
-            if !a.motion.restore(version, a.cell)
+            if !a.motion.restore(version, a.cell, eco.cols)
                 || (version < 7 && !land(eco, a.cell))
                 || version < 7
                     && (version < 6 || phase != 0)
-                    && a.motion.goal.is_some_and(|p| !safe(eco, p.cell(COLS)))
+                    && a.motion.goal.is_some_and(|p| !safe(eco, p.cell(eco.cols)))
             {
                 return Err("invalid livestock position".into());
             }
@@ -831,7 +848,7 @@ impl Stock {
                         eco,
                         eco.day * CYCLE + phase,
                         a.motion.position,
-                        Some(center(a.home)),
+                        Some(travel::at(a.home, eco.cols)),
                         &mut targets,
                     ))
             {
@@ -839,7 +856,7 @@ impl Stock {
             }
             if let Some(id) = a.shoot {
                 let goal = a.motion.goal.ok_or("livestock target without a trip")?;
-                let cell = goal.cell(COLS);
+                let cell = goal.cell(eco.cols);
                 // Only v5 journeys had prescribed departure windows.
                 let possible = version >= 6
                     || [200, 500].into_iter().any(|start| {
@@ -897,12 +914,14 @@ impl Stock {
                 || !a.exposure.valid()
                 || !a.exposure.alive()
                 || (!eco.spatial() && a.exposure != Exposure::default())
-                || a.motion.position.cell(COLS) != a.cell
+                || a.motion.position.cell(eco.cols) != a.cell
                 || a.motion.goal.is_some_and(|p| {
-                    let i = p.cell(COLS);
+                    let i = p.cell(eco.cols);
                     !land(eco, i)
                         || a.clock.wait != 0
-                        || (!eco.spatial() && (distance(i, a.cell) > 1 || distance(i, a.home) > 2))
+                        || (!eco.spatial()
+                            && (grid_distance(i, a.cell, eco.cols) > 1
+                                || grid_distance(i, a.home, eco.cols) > 2))
                         || match a.shoot {
                             Some(id) => {
                                 a.activity != Activity::Roaming
@@ -913,9 +932,9 @@ impl Stock {
                                     || a.motion.position.distance_squared(p) > 230. * 230.
                             }
                             None if eco.spatial() && a.activity == Activity::Returning => {
-                                p != center(a.home)
-                                    && p != Animal::resting_place(a.home, a.id)
-                                    && p != place(i, 5 + a.id as usize % 20)
+                                p != travel::at(a.home, eco.cols)
+                                    && p != Animal::resting_place(a.home, a.id, eco.cols)
+                                    && p != travel::offset(i, 5 + a.id as usize % 20, eco.cols)
                             }
                             None if eco.spatial()
                                 && matches!(
@@ -926,7 +945,7 @@ impl Stock {
                                 a.motion.position.distance_squared(p) > 125.01 * 125.01
                             }
                             None => {
-                                p != place(i, 5 + a.id as usize % 20)
+                                p != travel::offset(i, 5 + a.id as usize % 20, eco.cols)
                                     || !matches!(
                                         a.activity,
                                         Activity::Roaming | Activity::Returning
@@ -934,7 +953,7 @@ impl Stock {
                             }
                         }
                 })
-                || (!eco.spatial() && distance(a.cell, a.home) > 2)
+                || (!eco.spatial() && grid_distance(a.cell, a.home, eco.cols) > 2)
                 || a.age >= t.lifespan
                 || a.eaten > t.ration
                 || a.clock.effort >= DAY
@@ -1024,7 +1043,8 @@ impl Stock {
             Brood::Expecting(1) => {
                 let genome = a.unborn.take().expect("validated brood");
                 if present(a) && healthy && self.next_id < MAX_SAFE {
-                    let mut child = Animal::new(self.next_id, home, species, roll & 1 == 0, genome);
+                    let mut child =
+                        Animal::born(self.next_id, home, species, roll & 1 == 0, genome, eco.cols);
                     child.cell = a.cell;
                     child.motion = Motion::at(a.motion.position);
                     self.next_id += 1;
@@ -1048,7 +1068,8 @@ impl Stock {
         };
         if producing
             && present(a)
-            && (!eco.spatial() || position.distance_squared(center(home)) <= 30. * 30.)
+            && (!eco.spatial()
+                || position.distance_squared(travel::at(home, eco.cols)) <= 30. * 30.)
             && yard.food < CAP
             && a.body.energy > 20 * size
             && a.body.nutrients > 2 * size
@@ -1115,7 +1136,7 @@ impl Stock {
                     a.activity = Activity::Stranded;
                 } else if eco.spatial()
                     && a.activity == Activity::Returning
-                    && within_reach(a.motion.position, center(a.home))
+                    && within_reach(a.motion.position, travel::at(a.home, eco.cols))
                 {
                     a.motion.goal = None;
                     let yard = yards
@@ -1180,7 +1201,7 @@ impl Stock {
                         continue;
                     }
                     if danger {
-                        a.head_for(i, Activity::Roaming);
+                        a.head_for(i, Activity::Roaming, eco.cols);
                         continue;
                     }
                 } else {

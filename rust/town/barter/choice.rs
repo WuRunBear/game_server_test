@@ -54,6 +54,8 @@ impl Book {
             return true;
         }
         let site = Access {
+            cols: s.cols,
+            actor: None,
             home: Some(r.house()),
             tick,
             position: r.motion.position,
@@ -75,6 +77,8 @@ impl Terms {
     fn gains(&self, s: &EcologySave, stores: &Stores, r: &Resident, tick: u64) -> [i32; PRICES] {
         let b = &r.body;
         let site = Access {
+            cols: s.cols,
+            actor: None,
             home: Some(r.house()),
             tick,
             position: r.motion.position,
@@ -179,6 +183,8 @@ impl Town {
     fn site(&self, i: usize, tick: u64) -> Access {
         let r = &self.residents[i];
         Access {
+            cols: self.stores.cols(),
+            actor: Some(i),
             home: Some(r.house()),
             tick,
             position: r.motion.position,

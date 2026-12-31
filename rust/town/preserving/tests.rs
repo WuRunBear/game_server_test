@@ -10,6 +10,8 @@ fn setup() -> (EcologySave, Stores) {
 
 fn at(site: usize, tick: u64) -> Access {
     Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         position: travel::center(site),
         tick,
@@ -100,7 +102,7 @@ fn a_shared_rack_confers_no_access_to_another_households_pantry() {
     };
     perform(&mut s, &mut stores, &mut visitor, resident, DryFood);
     assert_eq!(stores.yards[0].food, 12);
-    let view = stores.preserving.view(home).unwrap();
+    let view = stores.rack_view(home).unwrap();
     assert_eq!(view["drying"], 5);
     assert_eq!(view["ready"], 0);
     let mut passerby = Human::new(8, 0);
@@ -144,7 +146,7 @@ fn a_lost_surplus_or_a_fire_at_completion_does_not_charge_the_worker() {
     );
     assert_eq!((worker.carrying, worker.stamina), (2, 9));
     assert!(worker.rations);
-    assert!(stores.preserving.empty(COMMON));
+    assert!(stores.rack_empty(COMMON));
     assert_eq!(stores.preserving.summary()["loaded"], 0);
 }
 
@@ -153,7 +155,7 @@ fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration
     let (mut s, mut stores) = loaded();
     s.day += 1;
     stores.preserving.dawn(&mut s);
-    let view = stores.preserving.view(COMMON).unwrap();
+    let view = stores.rack_view(COMMON).unwrap();
     assert!((1..10).contains(&view["sun"].as_u64().unwrap()));
     assert_eq!(view["drying"], 8);
     let mut copy: Preserving = serde_json::from_value(json!(stores.preserving)).unwrap();
@@ -162,14 +164,14 @@ fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration
     stores.preserving.dawn(&mut s);
     copy.dawn(&mut s.clone());
     assert!(stores.preserving == copy);
-    assert_eq!(copy.ready(COMMON), 8);
+    assert_eq!(copy.summary()["ready"], 8);
     let mut a = Human::new(4, 0);
     let mut b = a.clone();
     let here = at(COMMON, 22 * CYCLE);
     perform(&mut s, &mut stores, &mut a, here, TakeDry);
     assert_eq!(a.carrying, 4);
     assert!(a.rations);
-    assert_eq!(stores.preserving.ready(COMMON), 4);
+    assert_eq!(stores.rack_ready(COMMON), 4);
     let mut c = b.clone();
     for worker in [&mut b, &mut c] {
         at(COMMON, 22 * CYCLE + 40)
@@ -183,14 +185,14 @@ fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration
     assert_eq!((b.carrying, c.carrying), (4, 0));
     assert_eq!(stores.preserving.summary()["taken"], 8);
     assert_eq!(stores.preserving.material(), 4);
-    assert!(stores.preserving.empty(COMMON));
+    assert!(stores.rack_empty(COMMON));
     stores
         .preserving
         .restore(14, true, s.day * CYCLE, &s)
         .unwrap();
     perform(&mut s, &mut stores, &mut a, end, DryFood);
     assert!(!a.rations);
-    assert_eq!(stores.preserving.view(COMMON).unwrap()["sun"], 0);
+    assert_eq!(stores.rack_view(COMMON).unwrap()["sun"], 0);
 }
 
 #[test]
@@ -198,7 +200,7 @@ fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
     let (mut s, mut stores) = loaded();
     s.day += 1;
     stores.preserving.dawn(&mut s);
-    let sunlight = stores.preserving.view(COMMON).unwrap()["sun"].clone();
+    let sunlight = stores.rack_view(COMMON).unwrap()["sun"].clone();
     let here = at(COMMON, s.day * CYCLE);
     let mut visitor = Human::new(4, 0);
     stores.supply = Some(SupplyPolicy::Sharing);
@@ -215,10 +217,10 @@ fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
         end.check(&s, &stores, &visitor, UnloadRack),
         Err("hands_full")
     );
-    assert_eq!(stores.preserving.view(COMMON).unwrap()["sun"], sunlight);
+    assert_eq!(stores.rack_view(COMMON).unwrap()["sun"], sunlight);
     let mut copy: Preserving = serde_json::from_value(json!(&stores.preserving)).unwrap();
     copy.restore(14, true, end.tick, &s).unwrap();
-    assert_eq!(copy.drying(COMMON), 4);
+    assert_eq!(copy.summary()["drying"], 4);
     assert_eq!(copy.unloaded(), 4);
     assert_eq!(copy.summary()["taken"], 0);
     let mut last = Human::new(8, 0);
@@ -240,7 +242,7 @@ fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
         Err("no_wet")
     );
     perform(&mut s, &mut stores, &mut last, finished, DryFood);
-    assert_eq!(stores.preserving.view(COMMON).unwrap()["sun"], 0);
+    assert_eq!(stores.rack_view(COMMON).unwrap()["sun"], 0);
     assert_eq!(stores.preserving.unloaded(), 8);
     assert_eq!(
         stores.preserving.material() + u64::from(visitor.carrying),
@@ -261,7 +263,7 @@ fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
         Some(false)
     );
     assert_eq!(rival.carrying, 0);
-    assert_eq!(stores.preserving.ready(COMMON), 4);
+    assert_eq!(stores.rack_ready(COMMON), 4);
     assert_eq!(stores.preserving.summary()["dried"], 4);
     assert_eq!(
         at(COMMON, rival.ready_at).check(&s, &stores, &rival, UnloadRack),
@@ -322,7 +324,7 @@ fn rot_wear_fire_and_flood_return_every_unit_to_litter() {
             assert!(losses["decay"].as_u64().unwrap() > 0);
             assert!(losses["collapse"].as_u64().unwrap() > 0);
         }
-        assert!(!racks.built(COMMON));
+        assert_eq!(racks.summary()["racks"], 0);
     }
 }
 
@@ -431,5 +433,5 @@ fn an_in_progress_visitor_build_is_paid_once_after_restart() {
     };
     let t = l.town.as_ref().unwrap();
     assert_eq!(t.visitors[&id].carrying, 0);
-    assert!(t.stores.preserving.built(COMMON));
+    assert!(t.stores.rack_built(COMMON));
 }

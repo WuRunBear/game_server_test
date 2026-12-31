@@ -26,7 +26,7 @@ const COLUMNS: &[(&str, &str)] = &[
     ),
 ];
 
-const LIFE: &str = "deaths predation drowned depleted risk birthdays immature busy recovery lowEnergy lowNutrients unsafe alone noMate capacity crowded habitat grass moisture roll births";
+const LIFE: &str = "deaths predation drowned depleted risk ageing burns malnutrition drought birthdays frail immature busy recovery lowEnergy lowNutrients unsafe alone noMate capacity crowded habitat grass moisture roll births";
 const JOURNEYS: &[(&str, &str)] = &[
     ("preserving", "unloaded"),
     ("losses", "rain decay collapse disaster unknown"),
@@ -45,7 +45,7 @@ pub fn report(
     let (command, policies, extra): (&str, &[SupplyPolicy], &[_]) = if journeys {
         (
             "journeys",
-            &[Sharing, Explore, Local, Company, Salvage],
+            &[Sharing, Explore, Local, Company, Salvage, Physiology, Vital],
             JOURNEYS,
         )
     } else {
@@ -147,13 +147,15 @@ fn journeys_keep_the_legacy_trial_at_identical_founding_and_separate_life_counts
     for field in [
         "rabbit.unsafe",
         "vole.depleted",
+        "rabbit.burns",
+        "vole.frail",
         "losses.disaster",
         "preserving.unloaded",
     ] {
         assert!(fields.contains(&field));
     }
     let arms: Vec<_> = lines.map(|l| l.split_once(',').unwrap()).collect();
-    assert_eq!(arms.len(), 5);
+    assert_eq!(arms.len(), 7);
     assert!(
         arms.iter()
             .all(|arm| arm.1 == arms[0].1 && arm.1.split(',').count() + 1 == fields.len())

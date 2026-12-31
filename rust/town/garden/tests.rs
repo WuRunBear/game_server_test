@@ -10,6 +10,8 @@ fn setup() -> (EcologySave, Town) {
 }
 fn access(tick: u64) -> Access {
     Access {
+        cols: crate::town::COLS,
+        actor: None,
         home: None,
         tick,
         position: travel::center(COMMON),

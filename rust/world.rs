@@ -87,6 +87,9 @@ fn optional_field<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     T::deserialize(d).map(Some)
 }
 impl WorldSave {
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
     pub fn durable_clock(&self) -> bool {
         self.version == 2
     }
@@ -213,7 +216,8 @@ impl World {
     ) -> Result<Self, String> {
         let valid = match game {
             "wilds" => (8..=128).contains(&cols),
-            "outpost" | "town" => cols == 32,
+            "outpost" => cols == 32,
+            "town" => matches!(cols, 32 | 128),
             "island" | "empty" => cols == 8,
             _ => false,
         };
@@ -275,7 +279,9 @@ impl World {
             }
             ("town", saved) => {
                 let (eco, town) = match saved {
-                    Some(GameSave::Town(save)) => save.restore(seed, tick, &ids())?,
+                    Some(GameSave::Town(save)) if save.cols() == cols => {
+                        save.restore(seed, tick, &ids())?
+                    }
                     None => {
                         let mut eco = Ecology::open(seed, cols, 0, None)?;
                         eco.enable_life(true, 0)?;

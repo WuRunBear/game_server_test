@@ -10,8 +10,9 @@ use crate::{
         experience::{Genome, Individual, Outcome},
         exposure,
         grazing::{
-            BASE_SIGHT, BITE, Consumer, Diner, Feeding, Foraging, Grazing, around, choose_shoot,
-            edible_shoot, forage_near, in_sight, refuge, safe_at, scout, wander, within_reach,
+            BASE_SIGHT, BITE, Consumer, Diner, Feeding, Foraging, GRASS_ENERGY, Grazing, around,
+            choose_shoot, edible_shoot, forage_near, in_sight, refuge, safe_at, scout, scout_route,
+            wander, within_reach,
         },
         predation::{Predation, Quarry},
     },
@@ -24,8 +25,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 
+mod condition;
 mod demography;
 use super::Breeding;
+use condition::Condition;
 use demography::{Death, Demography};
 
 #[cfg(test)]
@@ -147,6 +150,8 @@ struct Grazer {
     id: u64,
     kind: Kind,
     age: u64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    condition: Condition,
     body: Body,
     position: Point,
     #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -210,7 +215,49 @@ fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
         y: (cell / cols * 100 + 11 + ((entropy >> 12) % 79) as usize) as f64,
     }
 }
+fn clear_path(s: &EcologySave, at: Point, goal: Point, safe: impl Fn(Point) -> bool) -> bool {
+    let samples = (at.distance_squared(goal).sqrt() / 15.).ceil() as usize;
+    (1..=samples).all(|n| {
+        let p = at.toward(goal, n as f64 * 15.);
+        safe_at(s, p) && safe(p)
+    })
+}
+
 impl Grazer {
+    // Being able to digest again is not the same as needing food. If
+    // tissue is already full, wait until a whole bite of energy will fit.
+    fn needs_bite(&self, strategy: Foraging) -> bool {
+        let p = self.kind.profile();
+        !self.ate
+            && (strategy != Foraging::Vital
+                || self.body.nutrients < p.capacity.nutrients
+                || self.body.energy + GRASS_ENERGY / p.heads_per_grass <= p.capacity.energy)
+    }
+
+    fn breeding_block(&self, now: u64) -> Option<Breeding> {
+        let p = self.kind.profile();
+
+        if self.age < 2 {
+            Some(Breeding::Immature)
+        } else if self.goal.is_some() || self.feeding.is_some() {
+            Some(Breeding::Busy)
+        } else if now < self.clock.fertile {
+            Some(Breeding::Recovery)
+        } else if self.condition.health() < 60 {
+            Some(Breeding::Frail)
+        } else if self.body.energy < p.nursery + p.parent_cost() {
+            Some(Breeding::LowEnergy)
+        } else if self.body.nutrients < 3 {
+            Some(Breeding::LowNutrients)
+        } else {
+            None
+        }
+    }
+
+    fn wants_meeting(&self, now: u64, mood: Affect, strategy: Foraging) -> bool {
+        strategy == Foraging::Vital && mood.social > mood.fear && self.breeding_block(now).is_none()
+    }
+
     fn sight(mood: Affect) -> f64 {
         (BASE_SIGHT + f64::from(mood.appetite)).min(SIGHT)
     }
@@ -246,7 +293,15 @@ impl Grazer {
         k: usize,
         fauna: &Fauna,
         arrivals: &mut Grazing,
+        strategy: Foraging,
     ) {
+        if matches!(self.activity, Activity::Roaming | Activity::Fleeing) {
+            self.activity = if self.needs_bite(strategy) {
+                Activity::Hungry
+            } else {
+                Activity::Resting
+            };
+        }
         let danger =
             !safe_at(s, self.position) || fauna.pack.threatens_at(s, self.position, self.kind);
         let goal = self.goal.take();
@@ -335,7 +390,7 @@ impl Grazer {
             } else {
                 p.grass_food(s, i)
             },
-            danger.max(
+            danger.max(100 - self.condition.health()).max(
                 self.individual
                     .as_ref()
                     .map_or(0, |a| a.alarm(s.day, self.position)),
@@ -358,16 +413,17 @@ impl Grazer {
         let at = self.position;
         let risk = |p| fauna.pack.threatens_at(s, p, self.kind);
         let danger = !safe_at(s, at) || risk(at);
+        let hungry = self.needs_bite(strategy);
         let individual = self.individual.as_mut().expect("spatial grazer");
         if danger {
             individual.remember(s.day, at, Outcome::Danger);
         }
         let roll = draw(s.seed ^ self.id as u32, s.day, phase as usize);
-        if !danger && !self.ate {
+        if !danger && hungry {
             let sight = Self::sight(mood);
             if let Some((id, goal)) =
                 forage_near(s, at, sight, self.kind.profile().diet, individual, |p| {
-                    !risk(p)
+                    !risk(p) && (strategy != Foraging::Vital || clear_path(s, at, p, |q| !risk(q)))
                 })
             {
                 self.shoot = Some(id);
@@ -376,7 +432,29 @@ impl Grazer {
                 return;
             }
             if strategy.explores() {
-                self.goal = scout(s, at, sight, roll, individual, |p| !risk(p));
+                self.goal = if strategy == Foraging::Vital {
+                    // The next visible stretch can look more promising than the
+                    // current one without revealing a single faraway plant.
+                    let water = self.kind.profile().moisture;
+                    let thirsty = self.condition.drought > 0;
+                    scout_route(
+                        s,
+                        at,
+                        sight,
+                        roll,
+                        individual,
+                        |p| !risk(p),
+                        |p| {
+                            let patch = environment::sample(s, p);
+                            let soil = f64::from(patch.water.min(water)) / f64::from(water);
+                            let shade = f64::from(s.canopy[p.cell(s.cols)].min(40)) / 10.;
+                            let wet = f64::from(patch.depth);
+                            (if thirsty { 36. } else { 12. }) * soil + shade - wet
+                        },
+                    )
+                } else {
+                    scout(s, at, sight, roll, individual, |p| !risk(p))
+                };
                 self.activity = if self.goal.is_some() {
                     Activity::Roaming
                 } else {
@@ -393,11 +471,15 @@ impl Grazer {
                 return;
             }
         }
-        if danger || !self.ate || roll % 100 < u32::from(mood.curiosity) / 3 {
+        if danger
+            || hungry
+            || company_goal.is_some() && self.wants_meeting(s.day * CYCLE + phase, mood, strategy)
+            || roll % 100 < u32::from(mood.curiosity) / 3
+        {
             // In the absence of forage, search beyond the current view.
             self.goal = if danger {
                 refuge(s, at, roll, |p| !risk(p))
-            } else if self.ate && company_goal.is_some() {
+            } else if !hungry && company_goal.is_some() {
                 company_goal
             } else {
                 wander(s, at, roll, |p| !risk(p))
@@ -411,10 +493,10 @@ impl Grazer {
                 return;
             }
         }
-        self.activity = if self.ate {
-            Activity::Resting
-        } else {
+        self.activity = if hungry {
             Activity::Hungry
+        } else {
+            Activity::Resting
         };
     }
 
@@ -533,11 +615,6 @@ impl Grazer {
                 return true;
             }
         }
-        self.activity = if self.ate {
-            Activity::Resting
-        } else {
-            Activity::Hungry
-        };
         false
     }
 }
@@ -635,6 +712,7 @@ impl Wildlife {
             id,
             kind,
             age: 0,
+            condition: Condition::default(),
             body,
             position,
             goal: None,
@@ -794,6 +872,7 @@ impl Wildlife {
                 || (version < 6 && a.id <= last)
                 || a.id >= self.next_id
                 || a.age > s.day + 1
+                || !a.condition.valid(spatial, version, a.age, a.kind.profile())
                 || (!spatial && s.cells[i][0] == 0)
                 || !(1..=cap.energy).contains(&a.body.energy)
                 || !(1..=cap.nutrients).contains(&a.body.nutrients)
@@ -939,7 +1018,7 @@ impl Wildlife {
 
     // Every body pays in small instalments, including during movement.
     // Survival and reproduction are checked on its own biological clock.
-    fn pulse(&mut self, k: usize, s: &mut EcologySave, t: &Terrain) -> bool {
+    fn pulse(&mut self, k: usize, s: &mut EcologySave, t: &Terrain, strategy: Foraging) -> bool {
         let a = &mut self.animals[k];
         let p = a.kind.profile();
         let i = a.cell(s);
@@ -951,13 +1030,19 @@ impl Wildlife {
         a.clock.pulses += 1;
         let birthday = a.clock.pulses == 5;
         let rating = u16::from((p.habitat)(s, t, i));
-        let risk = p.risk + 30_u16.saturating_sub(rating) / 3;
         let death = if a.body.energy <= due {
             Some(Death::Depleted)
-        } else if birthday
-            && draw(s.seed ^ p.seed_offset ^ 0xa4f7, a.age, a.id as usize) % 100 < u32::from(risk)
-        {
-            Some(Death::Risk)
+        } else if strategy == Foraging::Vital && s.spatial() {
+            let paid = Body {
+                energy: a.body.energy - due,
+                ..a.body
+            };
+            a.condition.update(s, a.position, p, a.age, paid)
+        } else if birthday {
+            // Historical comparisons and non-spatial worlds retain their old clock.
+            let risk = p.risk + 30_u16.saturating_sub(rating) / 3;
+            (draw(s.seed ^ p.seed_offset ^ 0xa4f7, a.age, a.id as usize) % 100 < u32::from(risk))
+                .then_some(Death::Risk)
         } else {
             None
         };
@@ -987,29 +1072,14 @@ impl Wildlife {
         let i = a.cell(s);
         let kind = a.kind;
         let p = kind.profile();
-        let share = (p.birth_cost + p.nursery) / 2;
-        let blocked = |a: &Grazer| {
-            if a.age < 2 {
-                Some(Breeding::Immature)
-            } else if a.goal.is_some() || a.feeding.is_some() {
-                Some(Breeding::Busy)
-            } else if now < a.clock.fertile {
-                Some(Breeding::Recovery)
-            } else if a.body.energy < p.nursery + share {
-                Some(Breeding::LowEnergy)
-            } else if a.body.nutrients < 3 {
-                Some(Breeding::LowNutrients)
-            } else {
-                None
-            }
-        };
-        let ready = |a: &Grazer| a.kind == kind && blocked(a).is_none();
+        let share = p.parent_cost();
+        let ready = |a: &Grazer| a.kind == kind && a.breeding_block(now).is_none();
         let position = a.position;
         let roll = draw(s.seed ^ p.seed_offset, now, a.id as usize);
         if self.next_id >= MAX_SAFE {
             return Breeding::Capacity;
         }
-        if let Some(reason) = blocked(a) {
+        if let Some(reason) = a.breeding_block(now) {
             return reason;
         }
         if !safe_at(s, position) {
@@ -1148,36 +1218,47 @@ impl Wildlife {
         self.schedule.exposed = watched;
     }
 
-    // A fed animal on a voluntary outing can approach a sighting.
-    // It has no access to the other animal's fertility or future route.
+    // A fed grazer can choose company on an outing. A fit adult may also
+    // set out specifically to meet a visible adult. Its own readiness
+    // is known, the other's reserves and fertility are not.
     fn company_goal(
         &self,
         s: &EcologySave,
         fauna: &Fauna,
         k: usize,
         mood: Affect,
+        strategy: Foraging,
     ) -> Option<Point> {
         let a = &self.animals[k];
-        if !a.ate || a.clock.digest <= self.schedule.tick || mood.social <= mood.curiosity {
+        let now = self.schedule.tick;
+        if a.needs_bite(strategy) || a.ate && a.clock.digest <= now {
+            return None;
+        }
+        let meeting = a.wants_meeting(now, mood, strategy);
+        if !meeting && mood.social <= mood.curiosity {
             return None;
         }
         let at = a.position;
         let peer = self
             .neighbours(s, at, Grazer::sight(mood), a.kind)
-            .filter(|other| other.id != a.id)
+            .filter(|b| b.id != a.id && (!meeting || b.age >= 2))
             .min_by(|a, b| {
                 at.distance_squared(a.position)
                     .total_cmp(&at.distance_squared(b.position))
                     .then(a.id.cmp(&b.id))
             })?;
         if at.distance_squared(peer.position) <= 52. * 52. {
-            return None;
+            return meeting.then_some(at);
         }
         let goal = peer.position.toward(at, 32.);
+        let clear = |p| !fauna.pack.threatens_at(s, p, a.kind);
+        if strategy == Foraging::Vital {
+            return clear_path(s, at, goal, clear).then_some(goal);
+        }
         (1..=6)
             .all(|n| {
                 let p = at.toward(goal, f64::from(n) * 20.);
-                safe_at(s, p) && !fauna.pack.threatens_at(s, p, a.kind)
+                safe_at(s, p) && clear(p)
             })
             .then_some(goal)
     }
@@ -1217,7 +1298,7 @@ impl Wildlife {
         let mut due = std::mem::take(&mut self.schedule.wake[slot]);
         for id in due.drain(..) {
             let k = self.index(id);
-            if self.animals[k].clock.upkeep <= now && !self.pulse(k, s, t) {
+            if self.animals[k].clock.upkeep <= now && !self.pulse(k, s, t, strategy) {
                 continue;
             }
             let a = &self.animals[k];
@@ -1270,7 +1351,7 @@ impl Wildlife {
                 return true;
             }
             self.schedule.cancel((a.clock.upkeep, id));
-            a.pause(now, s, k, fauna, &mut arrivals);
+            a.pause(now, s, k, fauna, &mut arrivals, strategy);
             self.schedule.book(a.wake());
             false
         });
@@ -1295,8 +1376,8 @@ impl Wildlife {
             }
             let mood = s.spatial().then(|| self.mood(s, fauna, &self.animals[k]));
             let company_goal = mood
-                .filter(|_| strategy == Foraging::Company)
-                .and_then(|m| self.company_goal(s, fauna, k, m));
+                .filter(|_| matches!(strategy, Foraging::Company | Foraging::Vital))
+                .and_then(|m| self.company_goal(s, fauna, k, m, strategy));
             let a = &mut self.animals[k];
             if now >= a.clock.digest {
                 a.ate = false;
@@ -1323,14 +1404,7 @@ impl Wildlife {
                 a.clock.next = now;
                 moving.push(k);
             } else {
-                if a.goal.is_some() {
-                    a.activity = if a.ate {
-                        Activity::Resting
-                    } else {
-                        Activity::Hungry
-                    };
-                }
-                a.pause(now, s, k, fauna, &mut arrivals);
+                a.pause(now, s, k, fauna, &mut arrivals, strategy);
             }
             self.schedule.book(a.wake());
         }
@@ -1411,6 +1485,7 @@ impl Wildlife {
                 });
                 if s.spatial() {
                     view["exposure"] = a.exposure.view();
+                    view["condition"] = a.condition.view();
                     view["working"] = json!(a.feeding.map(Feeding::view));
                     view["traits"] = a.individual.as_ref().expect("spatial grazer").view(s.day);
                 }

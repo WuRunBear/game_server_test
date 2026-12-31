@@ -16,6 +16,11 @@ struct Counts {
     drowned: u64,
     depleted: u64,
     risk: u64,
+    ageing: u64,
+    malnutrition: u64,
+    burns: u64,
+    drought: u64,
+    frail: u64,
     birthdays: u64,
     immature: u64,
     busy: u64,
@@ -40,6 +45,10 @@ pub(super) enum Death {
     Drowned,
     Depleted,
     Risk,
+    Ageing,
+    Malnutrition,
+    Burns,
+    Drought,
 }
 
 impl Demography {
@@ -58,6 +67,10 @@ impl Demography {
             Death::Drowned => &mut c.drowned,
             Death::Depleted => &mut c.depleted,
             Death::Risk => &mut c.risk,
+            Death::Ageing => &mut c.ageing,
+            Death::Malnutrition => &mut c.malnutrition,
+            Death::Burns => &mut c.burns,
+            Death::Drought => &mut c.drought,
         };
         *field += 1;
     }
@@ -66,6 +79,7 @@ impl Demography {
         let c = self.species(kind);
         c.birthdays += 1;
         let field = match outcome {
+            Breeding::Frail => &mut c.frail,
             Breeding::Immature => &mut c.immature,
             Breeding::Busy => &mut c.busy,
             Breeding::Recovery => &mut c.recovery,

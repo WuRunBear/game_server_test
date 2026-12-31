@@ -22,6 +22,7 @@ pub(crate) const BITE: PlantFood = PlantFood {
 };
 pub(crate) const REACH: f64 = 8.;
 pub(crate) const BASE_SIGHT: f64 = 90.;
+pub(super) const GRASS_ENERGY: u16 = 14;
 const BITE_TICKS: u64 = 8;
 
 // The animal holds its place for a bite, not the food. Keep only a stable
@@ -159,10 +160,14 @@ pub(crate) enum Foraging {
     Explore,
     Local,
     Company,
+    Vital,
 }
 impl Foraging {
     pub(crate) fn explores(self) -> bool {
-        matches!(self, Self::Explore | Self::Local | Self::Company)
+        matches!(
+            self,
+            Self::Explore | Self::Local | Self::Company | Self::Vital
+        )
     }
 
     pub(crate) fn rechecks(self) -> bool {
@@ -180,6 +185,20 @@ pub(crate) fn scout(
     roll: u32,
     individual: &mut Individual,
     acceptable: impl Fn(Point) -> bool,
+) -> Option<Point> {
+    scout_route(s, at, sight, roll, individual, acceptable, |_| 0.)
+}
+
+// The preference callback is evaluated only for safe points in sight.
+// Memory-based journeys never query a remote destination's current state.
+pub(super) fn scout_route(
+    s: &EcologySave,
+    at: Point,
+    sight: f64,
+    roll: u32,
+    individual: &mut Individual,
+    acceptable: impl Fn(Point) -> bool,
+    preference: impl Fn(Point) -> f64,
 ) -> Option<Point> {
     individual.scanned(at, sight);
     let bounds = 0.0..(s.cols * 100) as f64;
@@ -201,8 +220,12 @@ pub(crate) fn scout(
             let angle = heading + turn * f64::from(k) / 10.;
             let (dy, dx) = angle.sin_cos();
             let p = at.steer(dx, dy, range);
-            let score = individual.search_score(s.day, p) - f64::from(k) * 0.25;
-            if best.is_none_or(|(old, _)| score > old) && clear(p) {
+            let base = individual.search_score(s.day, p) - f64::from(k) * 0.25;
+            if !clear(p) {
+                continue;
+            }
+            let score = base + preference(p);
+            if best.is_none_or(|(old, _)| score > old) {
                 best = Some((score, p));
             }
         }
@@ -425,7 +448,7 @@ impl Grazing {
                 s,
                 diner.consumer,
                 Body {
-                    energy: 14 / diner.shares_per_unit,
+                    energy: GRASS_ENERGY / diner.shares_per_unit,
                     nutrients: u16::from(!shared),
                 },
                 (source, cell),

@@ -109,14 +109,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pasture::run()?;
         return Ok(());
     }
-    if args.first().is_some_and(|a| a == "census") && args.len() <= 3 {
+    if args.first().is_some_and(|a| a == "census") && args.len() <= 4 {
         let days = args
             .get(1)
             .map(|x| x.parse::<u64>())
             .transpose()?
             .unwrap_or(40);
         let name = args.get(2).map_or("town", String::as_str);
-        let mut town = World::open(name, "town", 32, None)?;
+        let cols = args.get(3).map_or(Ok(32), |c| c.parse::<usize>())?;
+        let mut town = World::open(name, "town", cols, None)?;
         let fields = [
             "day",
             "residents",
@@ -154,6 +155,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "losses",
             "raw",
             "meals",
+            "groups",
+            "occupied",
+            "started",
+            "finished",
+            "cooperative",
+            "huts",
+            "fields",
+            "depots",
+            "moves",
+            "delivered",
+            "used",
+            "shared",
+            "spoiled",
         ];
         let mut out = io::BufWriter::new(io::stdout().lock());
         writeln!(out, "{}", fields.join(","))?;
@@ -161,7 +175,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if day != 0 {
                 town.advance_empty(CYCLE)?;
             }
-            let row = town.town_census().unwrap();
+            let mut row = town.town_census().unwrap();
+            let groups = row["settlements"].as_array().unwrap();
+            let occupied = groups
+                .iter()
+                .filter(|g| g["residents"].as_u64() != Some(0))
+                .count();
+            row["groups"] = serde_json::json!(groups.len());
+            row["occupied"] = serde_json::json!(occupied);
+            for (k, v) in row["construction"].as_object().unwrap().clone() {
+                row[k] = v;
+            }
             writeln!(out, "{}", fields.map(|key| row[key].to_string()).join(","))?;
         }
         return Ok(());
@@ -188,7 +212,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | journeys [days] [world] | supply [days] [world] | daily [days] [world] | census [days] [world]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | journeys [days] [world] | supply [days] [world] | daily [days] [world] | census [days] [world] [32|128]"
                 .into(),
         );
     }

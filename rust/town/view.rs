@@ -14,8 +14,8 @@ pub(super) fn name(index: usize) -> String {
     )
 }
 
-fn position(i: usize) -> (usize, usize) {
-    ((i % COLS) * 100 + 50, (i / COLS) * 100 + 50)
+fn position(i: usize, cols: usize) -> (usize, usize) {
+    ((i % cols) * 100 + 50, (i / cols) * 100 + 50)
 }
 
 impl crate::World {
@@ -24,7 +24,7 @@ impl crate::World {
             return None;
         };
         l.town.as_ref()?;
-        let p = travel::center(COMMON);
+        let p = travel::at(common(l.eco.state.cols), l.eco.state.cols);
         Some((p.x, p.y))
     }
 
@@ -144,7 +144,9 @@ impl crate::World {
                 .cells
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| HOMES.iter().any(|&h| behavior::distance(*i, h) <= 2))
+                .filter(|(i, _)| homes(l.eco.state.cols)
+                    .iter()
+                    .any(|&h| behavior::grid_distance(*i, h, l.eco.state.cols) <= 2))
                 .map(|(_, c)| u64::from(c[2]))
                 .sum::<u64>()
         );
@@ -172,7 +174,7 @@ impl Town {
         let (ducks, goats) = self.stock.ducks_goats();
         let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
-            "residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,"ducks":ducks,"goats":goats,
+            "settlements":self.settlements(),"construction":self.stores.works.summary(),"residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,"ducks":ducks,"goats":goats,
             "duckEggs":duck_eggs,"goatMilk":goat_milk,"daily":self.daily_summary(),"preserving":self.stores.preserving.summary(),"portions":self.stores.portions.summary(),"gardens":self.stores.gardens.summary(),
             "rabbits":s.cells.iter().map(|c|usize::from(c[3])).sum::<usize>(),
             "voles":s.voles.iter().copied().map(usize::from).sum::<usize>(),
@@ -191,11 +193,11 @@ impl Town {
     ) -> Vec<Value> {
         let s = &eco.state;
         let visible = |cell| {
-            let (x, y) = position(cell);
+            let (x, y) = position(cell, s.cols);
             nearby(x as f64, y as f64)
         };
         let mut result = self.stock.entities(&nearby, s, tick, &eco.fauna.bites);
-        result.extend(self.stores.portions.entities(&nearby));
+        result.extend(self.stores.portions.entities(&nearby, s.cols));
         result.extend(self.wildlife.entities(&nearby, s, &eco.fauna));
         for fox in &s.foxes {
             let (p, moving) = s.fox_position(fox, tick);
@@ -222,22 +224,23 @@ impl Town {
                 "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),"barter":self.barter.view(index),"experience":r.body.mind.summary(),"affect":self.resident_affect(s,index)}),
             );
         }
-        for yard in &self.stores.yards {
+        for yard in self.stores.yards.iter().take(HOMES.len()) {
             if !visible(yard.home) {
                 continue;
             }
-            let (x, y) = position(yard.home);
+            let (x, y) = position(yard.home, s.cols);
             result.push(
                 json!({"id":format!("house-{}",yard.home),"kind":"house","x":x,"y":y,
-                "cellId":format!("h{}",yard.home),"rack":self.stores.preserving.view(yard.home),"garden":self.stores.gardens.view(s,yard.home,tick),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
+                "cellId":format!("h{}",yard.home),"rack":self.stores.rack_view(yard.home),"garden":self.stores.gardens.view(s,yard.home,tick),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
             );
         }
-        if !visible(COMMON) {
+        result.extend(self.construction_entities(s, tick, visible));
+        if !visible(common(s.cols)) {
             return result;
         }
-        let (x, y) = position(COMMON);
+        let (x, y) = position(common(s.cols), s.cols);
         result.push(json!({"id":"granary","kind":"granary","x":x,"y":y,
-            "cellId":format!("h{COMMON}"),"rack":self.stores.preserving.view(COMMON),"garden":self.stores.gardens.view(s,COMMON,tick),"food":self.stores.granary,"market":self.stores.market.view()}));
+            "cellId":format!("h{}",common(s.cols)),"rack":self.stores.rack_view(common(s.cols)),"garden":self.stores.gardens.view(s,common(s.cols),tick),"food":self.stores.granary,"market":self.stores.market.view(),"marketX":self.stores.market_point().x,"marketY":self.stores.market_point().y}));
         result
     }
 }

@@ -20,7 +20,7 @@ cargo run --locked --release -- worlds
 | 世界 ID | 1 到 64 个英文字母、数字、下划线或连字符。列表中仅大小写不同的名称也算重复。存档为 `<SAVE_DIR>/<ID>.json` |
 | 端口 | 每个固定端口只能列一次。可多次指定 0，由操作系统分配空闲端口，从各世界的启动消息查看 |
 | 每步毫秒 | 可选范围 4 到 72000。省略时沿用 `WORLD_TICK_MS`，默认 50 |
-| COLS | `wilds` 可选 8 到 128，默认 32。`town` 与 `outpost` 固定 32，`island` 和 `empty` 固定 8 |
+| COLS | `wilds` 可选 8 到 128，默认 32。`town` 可选 32 或 128，默认 32。小镇同时维护同名 `.history` 目录，停服备份时与 JSON 一起保留。`outpost` 固定 32，`island` 和 `empty` 固定 8 |
 
 `HOST` 默认是本机回环地址 `127.0.0.1`，`SAVE_DIR` 默认是 `data/rust-worlds`。所有世界共用这两个配置。多世界模式忽略单世界的 `WORLD_ID`、`PORT`、`COLS`。使用外部控制时，进程内适用的场景读取同一组 `RANGER_MODE` 和 `RANGER_KEY`。若不同世界的管理员不应共享这份授权，用不同进程和不同密钥分别启动。
 
