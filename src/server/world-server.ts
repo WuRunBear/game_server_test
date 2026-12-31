@@ -83,6 +83,17 @@ const DEFAULT_VIEW_RADIUS = 32;
 const DEFAULT_MAX_COMMANDS_PER_TICK = 8;
 const DEFAULT_MAX_MESSAGES_PER_TICK = 128;
 
+/** Event notification passed to the optional kernel event tap (`onGameEvent`). */
+export interface GameEventNotification {
+  readonly name: string;
+  readonly payload?: unknown;
+  readonly scope: "broadcast" | "session";
+  /** Present for scoped (`emitTo`) events; omitted for broadcast events. */
+  readonly sessionId?: string;
+  /** World tick at the moment the event was emitted. */
+  readonly tick: number;
+}
+
 export interface WorldServerOptions {
   game: GameDefinition;
   worldId: string;
@@ -114,6 +125,15 @@ export interface WorldServerOptions {
   slowTickTopSystems?: number;
   /** Optional shared structured audit log sink. */
   audit?: AuditLog;
+  /**
+   * Optional generic event tap invoked synchronously whenever a game event is
+   * enqueued (`emitAll` once per broadcast, `emitTo` once per existing target
+   * session), even when no client is connected. Intended for recorders and
+   * diagnostics; hook errors are logged and never interrupt the tick/game.
+   * Payloads are passed by reference; consumers must serialize/copy
+   * synchronously and avoid retaining mutable game state.
+   */
+  onGameEvent?: (event: GameEventNotification) => void;
   /** Default destination-world tick TTL for issued transfer tickets (default 1200). */
   transferTicketTtlTicks?: number;
   /** Maximum outstanding transfer tickets retained by this server (default 1024). */
@@ -285,6 +305,7 @@ export class WorldServer {
   readonly auditLog: AuditLog;
 
   private readonly logger: Logger;
+  private readonly onGameEventHook: ((event: GameEventNotification) => void) | undefined;
   private readonly worldIdValue: string;
   private readonly tickRateValue: number;
   private viewRadius: number;
@@ -388,6 +409,10 @@ export class WorldServer {
     this.maxMessagesPerTick = maxMessagesPerTick;
     this.maxMessageBytes = maxMessageBytes;
     this.logger = options.logger ?? createLogger("world-server");
+    if (options.onGameEvent !== undefined && typeof options.onGameEvent !== "function") {
+      throw new Error("WorldServer: onGameEvent must be a function");
+    }
+    this.onGameEventHook = options.onGameEvent;
     if (options.authenticate !== undefined && typeof options.authenticate !== "function") {
       throw new Error("WorldServer: authenticate must be a function");
     }
@@ -1984,18 +2009,46 @@ export class WorldServer {
     }
   }
 
+  private notifyGameEvent(event: GameEventNotification): void {
+    const hook = this.onGameEventHook;
+    if (hook === undefined) return;
+    try {
+      hook(event);
+    } catch (error) {
+      this.logger.error("onGameEvent hook failed", {
+        name: event.name,
+        scope: event.scope,
+        error: describeError(error),
+      });
+    }
+  }
+
   private emitTo(sessionId: string, name: string, payload?: unknown): void {
     this.assertEventName("emitTo", name);
     const session = this.sessions.get(sessionId);
     if (session === undefined) return;
     session.events.push(payload === undefined ? { name } : { name, payload });
+    this.notifyGameEvent({
+      name,
+      ...(payload !== undefined ? { payload } : {}),
+      scope: "session",
+      sessionId,
+      tick: this.world.tick,
+    });
   }
 
   private emitAll(name: string, payload?: unknown): void {
     this.assertEventName("emitAll", name);
+    const event = payload === undefined ? { name } : { name, payload };
     for (const session of this.sessions.values()) {
-      session.events.push(payload === undefined ? { name } : { name, payload });
+      session.events.push(event);
     }
+    this.notifyGameEvent({
+      name,
+      ...(payload !== undefined ? { payload } : {}),
+      scope: "broadcast",
+      tick: this.world.tick,
+    });
   }
 
   // ---------------------------------------------------------------------------

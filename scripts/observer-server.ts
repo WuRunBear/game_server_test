@@ -11,11 +11,16 @@
  * is past the current file size (truncated/restarted file) the server responds
  * with `X-Reset: 1` and the whole file from byte 0.
  *
+ *   GET /api/history?path=<root-relative dir>
+ *
+ * returns the `index.json` of a per-day town history directory (days list
+ * with counts/counters) for the observer's history day selector.
+ *
  * Usage:
  *   pnpm serve:observer [--port 5174] [--host 127.0.0.1] [--root .]
  */
 import { createReadStream, realpathSync, statSync } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { open, readFile, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -291,6 +296,85 @@ async function handleTraceApi(
   }
 }
 
+async function handleHistoryApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  query: URLSearchParams,
+  root: string,
+  rootReal: string,
+): Promise<void> {
+  const rawPath = query.get("path");
+  if (rawPath === null || rawPath.length === 0 || rawPath.trim().length === 0) {
+    sendJson(req, res, 400, { error: "Missing path query parameter" });
+    return;
+  }
+  if (rawPath.includes("\0") || containsTraversal(rawPath)) {
+    sendJson(req, res, 403, { error: "Path escapes the served root" });
+    return;
+  }
+  const relativePath = rawPath.replace(/^\/+/, "");
+  const candidate = resolve(root, relativePath);
+  if (!isInsideRoot(root, candidate)) {
+    sendJson(req, res, 403, { error: "Path escapes the served root" });
+    return;
+  }
+  let realDir: string;
+  try {
+    realDir = await realpath(candidate);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      sendJson(req, res, 404, { error: `History directory not found: ${rawPath}` });
+      return;
+    }
+    throw err;
+  }
+  if (!isInsideRoot(rootReal, realDir)) {
+    sendJson(req, res, 403, { error: "Path escapes the served root" });
+    return;
+  }
+  const indexPath = resolve(realDir, "index.json");
+  let text: string;
+  try {
+    const info = await stat(indexPath);
+    if (!info.isFile()) {
+      sendJson(req, res, 404, { error: `History index not found: ${rawPath}` });
+      return;
+    }
+    text = await readFile(indexPath, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      sendJson(req, res, 404, { error: `History index not found: ${rawPath}` });
+      return;
+    }
+    throw err;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (err) {
+    sendJson(req, res, 422, {
+      error: `Invalid history index JSON: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    sendJson(req, res, 422, { error: "History index must be a JSON object" });
+    return;
+  }
+  const index = parsed as Record<string, unknown>;
+  if (!Array.isArray(index.days)) {
+    sendJson(req, res, 422, { error: "History index is missing a days array" });
+    return;
+  }
+  const body = Buffer.from(JSON.stringify(index), "utf8");
+  sendBuffer(req, res, 200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  }, body);
+}
+
 async function handleStatic(
   req: IncomingMessage,
   res: ServerResponse,
@@ -386,6 +470,10 @@ async function handleRequest(
 
   if (parsed.pathname === "/api/trace") {
     await handleTraceApi(req, res, parsed.query, root, rootReal);
+    return;
+  }
+  if (parsed.pathname === "/api/history") {
+    await handleHistoryApi(req, res, parsed.query, root, rootReal);
     return;
   }
   if (parsed.pathname.startsWith("/api/")) {
@@ -552,7 +640,8 @@ export function usage(): string {
     "Usage: pnpm serve:observer [options]",
     "",
     "Serves the repository root plus GET /api/trace?path=<file>&offset=<bytes>",
-    "for live-following evolution traces in clients/observer/index.html.",
+    "for live-following evolution traces and GET /api/history?path=<dir> for",
+    "per-day town history indexes in clients/observer/index.html.",
     "",
     "Options:",
     `  --host <addr>   Bind address (default ${DEFAULT_HOST})`,

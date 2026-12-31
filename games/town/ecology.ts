@@ -31,6 +31,7 @@ import {
   TownForage,
   TownHazards,
   TownWeather,
+  TownWorldMeta,
   type ActiveHazard,
   type TownEcologyComponent,
   type TownForageComponent,
@@ -960,6 +961,9 @@ export function createLocalEcologySystem(
   return (ctx: GameContext): void => {
     const { world } = ctx;
     const worldEid = getWorldEntity(world);
+    if (world.getComponent(worldEid, TownWorldMeta) === undefined) {
+      world.setComponent(worldEid, TownWorldMeta, { seed: sim.seed });
+    }
     const ensured = ensureTownEcology(world, sim.map, sim.seed);
     const eco = ensured.eco;
     let forage = ensured.forage;

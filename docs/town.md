@@ -105,13 +105,14 @@ configuration is not persisted in the snapshot.
 | `pathfinding.ts` | Deterministic 8-directional A* `GridPathfinder` with reusable scratch buffers |
 | `behavior-tree.ts` | Generic reactive behavior-tree engine (Selector/Sequence/Condition/Action/Inverter/Succeeder/Cooldown) |
 | `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, deterministic founder wallets (`ResidentPlan.economy`), empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
-| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
+| `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. persisted server-only `TownWorldMeta` seed, `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
 | `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats, `defaultTownAIStats`/`ensureAiStats`), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
 | `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
 | `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (seasonal/hazard forage regrowth), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
 | `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade`, `quest` and admin-only `ai` command handlers (`ai` omitted from public visitor `content.commands`; interaction handlers live in `interaction.ts`; `ai` handler lives in `ai.ts`; movement ignored while inside) |
 | `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests; 2.4 conservative hazards sync/expiry, capped 3-day health, capped 3-day security with no new hazards/stress/stats/events/money movement) |
 | `ai.ts` | Full 2.5 bridge: `parseTownAIConfig`/`normalizeTownAIConfig`/`applyTownAIConfigPatch`/`describeTownAIConfig` (incl. `TOWN_AI_REASONING_EFFORT`, budgets/circuit/skip-sleeping/plan keys), `TownAIService` (secret-free, runtime update/assign/unassign/pause/resume/reload, token budgets, circuit breaker, timer/generation lifecycle, `WeakMap<World, TownAIService>` registry, dead-assigned pruning), `buildObservation` (enriched bounded deterministic context), `TOWN_AI_SYSTEM_PROMPT`, `buildChatRequestBody`, `parseAiDecision`/`validateDecisionTarget`/`validatePlanDecision`/`applyAiDecision`/`applyAiPlan`/`extractUsage`, `createAiPlanSystem` (tick-time multi-step `ResidentAIPlan`), `townAiCommand` (admin `ai`), required User-Agent/per-resident session headers |
+| `history.ts` | Daily history & replayable events: `TownHistoryRecorder` (buffers broadcast events from the `WorldServer.onGameEvent` tap, writes samples/events in `afterStep`, handles day rollover/resume via `DailyHistoryArchive`), `captureTownHistorySample` (live world sample: residents, `animals`, `visitors`, counts/activity/needs/emotions, environment/health/security, lifecycle/society/economy/interiors/interaction summaries, forage, temperament; no lab timing), `buildTownHistoryMeta` (town map payload + `worldId`/`day`/`history`), `buildTownHistoryEvent`/`categorizeTownHistoryEvent` (broadcast events → categorized `event` records), `defaultTownHistorySampleEvery` (≈120 samples/day, ≥120 ticks) |
 | `index.ts` | `createTownGame` (incl. `human` option), `townGame`, `TOWN_DEFAULT_VIEW_RADIUS`, economy/crops/`TownInteriors`/2.4 `TownHazards`/`TownHealth`/`TownSecurity` world-singleton creation in `onCreate`, `createTownCommands(sim)`, `onJoin` first-time visitor profile/quests ensure (initial 30-coin wallet funded once from external balance), re-exports (incl. `economy.js`, `interiors.js`, `interaction.js`, `hazards.js`, `health.js`, `security.js`, `ai.js`) |
 
 ## Configuration / environment variables
@@ -133,6 +134,10 @@ exported for tests). Invalid values throw descriptive errors at startup.
 | `TOWN_HUMAN_COURTSHIP_DAYS` | integer `0..30` | `2` | courtship duration before marriage in sim days (`0` = immediate next daily step) |
 | `VIEW_RADIUS` (kernel/main) | number `>= 0` | `192` for town | 192 covers any point of the 128×128 map from any other (max diagonal distance < 180; `Infinity` also works) |
 | `TOWN_TICKS_PER_DAY` | integer `240..1728000` (read by `content.ts` at module load, **not** `parseTownGameEnv`) | `2400` | Simulation ticks per in-game day (24h). `2400` is the legacy fast-lab default (120 s/day at 20 tps); `1728000` with `TICK_RATE=20` gives 1 game second = 1 real second (24 h/day). See §Time-scale decoupling. |
+| `TOWN_HISTORY` (`main.ts`) | `1/true/on` or `0/false/off` | enabled | Enable per-day town history directories + replayable event stream (`games/town/history.ts` + `src/server/daily-history.ts`). Only town worlds record history. |
+| `TOWN_HISTORY_DIR` (`main.ts`) | non-empty path (no NUL) | `<WORLD_DATA_DIR>/town-history` | Base directory; each town world writes `<dir>/<worldId>/` (`index.json` + `day-NNNN/{day.json,trace.jsonl}`). |
+| `TOWN_HISTORY_SAMPLE_EVERY` (`main.ts`) | positive integer ticks | `max(120, ceil(ticksPerDay / 120))` | History sample cadence. Realtime `1,728,000` ticks/day → `14400` ticks (~12 real minutes, 120 samples/day); fast `2400` → `120` ticks (20/day). |
+| `TOWN_HISTORY_RETENTION_DAYS` (`main.ts`) | integer `>= 0` | `30` | Keep at most this many day directories; oldest closed days are pruned on rollover (`0` = keep all). |
 
 `main.ts` picks `townGame` for `GAME=town` and for `WORLDS=...:<id>:town` (game
 name `town`), and uses `TOWN_DEFAULT_VIEW_RADIUS = 192` as the town default.
@@ -3744,12 +3749,98 @@ command handler.
     events). Residents/animals are server-driven and cannot be commanded
     directly.
 
+## Daily history directories & replayable events (`history.ts`, `src/server/daily-history.ts`)
+
+Town live worlds maintain a durable, replayable per-day archive independent of
+the snapshot file. The generic writer lives in the kernel
+(`src/server/daily-history.ts` → `DailyHistoryArchive`), the town sample/event
+builder in `games/town/history.ts` (`TownHistoryRecorder`), the generic event
+tap in `WorldServer` (`onGameEvent`, invoked once per broadcast or per session
+`emitTo` target even with no clients connected), and `src/main.ts` wires them
+for single- and multi-world town hosts. `TownWorldMeta { seed }` is persisted on
+the world singleton so map regeneration for history metadata is deterministic
+after restore regardless of env changes.
+
+Layout under `<TOWN_HISTORY_DIR>/<worldId>/`:
+
+```
+index.json                 {type:"history-index",version:1,worldId,gameId,updatedAt,days:[HistoryDayEntry...]}
+day-0001/day.json          HistoryDayEntry (same object as in index.days)
+day-0001/trace.jsonl       first line meta (type:"meta", gameId:"town", worldId, seed,
+                           config, tickRate, ticksPerDay, sampleEveryTicks, recordedAt,
+                           days:1, day, history:{daily:true,day,version}, map)
+                           then interleaved {type:"sample"} and {type:"event"} lines
+```
+
+`HistoryDayEntry` = `{day, dir, startTick, endTick, startMinuteOfDay,
+endMinuteOfDay, weekday, closed, samples, events, openedAt, closedAt, summary}`.
+`summary` (written when the day closes) records `day, season, weather,
+residents, wildlife, domestic, animals, visitors, moneySupply` and key
+cumulative `stats` (`births, naturalDeaths, residentBirths, residentDeaths,
+residentOldAgeDeaths, marriages, hunts, meals, tradeImports, tradeExports`).
+
+- **Day rollover**: when the clock day increases, `closeDay(prev, {endTick,
+  endMinuteOfDay, summary})` finalises the previous directory, then the next
+  day directory opens with its own meta line, an initial sample at the boundary
+  tick, and a fresh `sampleIndex` sequence. Every day file is independently
+  replayable by the observer.
+- **Samples**: taken at the day boundary and every `sampleEveryTicks`; shape is
+  the town sample the observer normalizes (`residents` full per-resident rows,
+  `animals` `{id,species,wild,x,y,ageClass,generation,behavior}`, `visitors`
+  `{id,name,x,y,indoor}`, `counts`, `animalCounts`, `activityCounts`,
+  `brainCounts`, `aiDirectives`, `needsAvg`, `emotionsAvg`, `environment`,
+  `health`, `security`, `stats`, `forage`, `residentTemperamentAvg`,
+  `residentLifecycle`, `society`, `economy`, `interiors`, `interaction`,
+  `entityTotal`) but omits lab timing (`msPerTick`) — live server samples do not
+  measure per-tick duration.
+- **Events**: the `WorldServer.onGameEvent` tap forwards broadcasts to the
+  recorder; `buildTownHistoryEvent` maps `town-event` (payload `kind`/`text` +
+  `data` extras), `town-weather`, `town-hazard`, `town-season`, `chat` and
+  `work` (broadcast work phases) into `{type:"event", tick, day, minuteOfDay,
+  timeOfDay, name, kind, category, text, data}`. Categories: `life`, `daily`,
+  `economy`, `health`, `safety`, `environment`, `chat`, `work`, `other`.
+  Session-scoped events (`map`/`content`/`ecology`/`interior`/`dialogue`/
+  `trade`/`quest`/`ai`/per-session work rejections) and pure clock events
+  (`town-day`, `town-phase`) are not recorded. Events are buffered from the
+  tap and flushed in `afterStep` with the day's samples (queue capped at 4096,
+  oldest dropped with one warning). See `docs/evolution-trace.md` §Replayable
+  event lines for the record table.
+- **Restart / resume / errors**: a new recorder resumes the archive from
+  `index.json` (or rebuilds it from `day-*/day.json` / scanning `trace.jsonl`
+  when missing/corrupt). `beginDay` on an existing day rescans the trace for
+  sample/event counts and last tick, appends without duplicating the meta line,
+  and continues `sampleIndex` from the existing sample count. A world restored
+  to a day older than recorded history skips new records with one warning.
+  `finish()` flushes the last pending events/sample and closes the file handle
+  without closing the day (`closed:false` so it resumes after restart).
+  Retention prunes oldest closed day directories beyond
+  `TOWN_HISTORY_RETENTION_DAYS`. All file errors are reported through
+  `onError`/logged warnings; a failed recorder setup disables history without
+  failing world startup.
+- **Observer**: `scripts/observer-server.ts` adds `GET /api/history?path=<dir>`
+  (returns the history index JSON; 400/403/404/422 on bad input). The observer
+  page accepts `?history=/data/town-demo/town-history/town-demo` (optional
+  `&day=N`, `&follow=0`), shows a **每日目录** day selector, live-follows the
+  latest open day and auto-switches when the index reports a new day, and
+  renders an **事件流** panel (category filters, click-to-jump to the nearest
+  sample, active event highlight/auto-scroll) plus band event ticks. The town
+  map is drawn as top-down pixel art: cached pixel terrain, pixel buildings
+  with pitched roofs/windows/doors/signs and warm night window light, resident/
+  visitor/animal pixel sprites (activities/roles/hats, shadows, activity foot
+  rings, AI sparkles), POI props, day/night tint and rain streaks — no dot
+  markers or flat square building blocks. Legacy lab traces without events or
+  animal/visitor positions still load; `?history=` works for any archived
+  world directory.
+
 ## Events
 
 All events are transient and delivered attached to the session's next `state`
 message. `town-event` payloads include `kind`, `text`, `tick`, plus
 kind-specific fields; only 4 `town-event`s can be emitted per tick
-(`MAX_TOWN_EVENTS_PER_TICK`) and per-kind cooldowns suppress chatter.
+(`MAX_TOWN_EVENTS_PER_TICK`) and per-kind cooldowns suppress chatter. Live town
+history additionally mirrors broadcast events (`town-event`, `town-weather`,
+`town-hazard`, `town-season`, `chat`, broadcast `work`) into the daily
+replayable `event` stream (see §Daily history directories & replayable events).
 `interior`, `dialogue`, `trade`, `quest` and `ai` are **scoped** session
 events delivered via `ctx.emitTo` only to the acting session (never broadcast
 as `town-event`, no global event budget/cooldown).

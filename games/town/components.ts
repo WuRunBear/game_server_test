@@ -573,6 +573,11 @@ export interface ForagePoolComponent {
   capacity: number;
 }
 
+/** Persisted server-only static world metadata (seed for deterministic map regeneration). */
+export interface TownWorldMetaComponent {
+  seed: number;
+}
+
 /** Persisted global forage/ecology pools per biome (summary derived from TownEcology). */
 export interface TownForageComponent {
   lastRegrowthDay: number;
@@ -1049,6 +1054,11 @@ export const ResidentGenome = defineComponent<ResidentGenomeComponent>("Resident
   persist: true,
 });
 
+export const TownWorldMeta = defineComponent<TownWorldMetaComponent>("TownWorldMeta", {
+  replicated: false,
+  persist: true,
+});
+
 export const TownForage = defineComponent<TownForageComponent>("TownForage", {
   replicated: true,
   persist: true,
@@ -1194,6 +1204,7 @@ export const ALL_TOWN_COMPONENTS = [
   TownEconomy,
   TownCrops,
   TownDemography,
+  TownWorldMeta,
   TownForage,
   TownEcology,
   TownExposure,

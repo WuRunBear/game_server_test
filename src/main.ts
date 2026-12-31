@@ -87,6 +87,16 @@
  *   TOWN_AI_TEMPERATURE      sampling temperature, 0..2 (default 0.2)
  *   TOWN_AI_REASONING_EFFORT optional reasoning effort field sent in town AI chat
  *                            requests ("none", "low", ...); unset omits it
+ *   TOWN_HISTORY             "1"/"true"/"on" (default) or "0"/"false"/"off" to
+ *                            disable per-day town history directories (daily
+ *                            trace.jsonl with meta + samples + replayable events).
+ *                            Only town worlds record history.
+ *   TOWN_HISTORY_DIR         base directory for town history; each world writes
+ *                            to <dir>/<worldId>/ (default "${WORLD_DATA_DIR}/town-history")
+ *   TOWN_HISTORY_SAMPLE_EVERY positive integer ticks between history samples
+ *                            (default: ~120 samples/day, min 120 ticks)
+ *   TOWN_HISTORY_RETENTION_DAYS keep at most this many day directories, pruning
+ *                            oldest closed days (default 30; 0 = keep all)
  *   SLOW_TICK_MS             tick duration above which a tick counts/logs as slow
  *                            (default 50; finite > 0)
  *   SLOW_TICK_COOLDOWN_MS    minimum ms between slow-tick warnings (default 5000)
@@ -112,7 +122,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger, type Logger } from "./core/logger.js";
 import type { World } from "./core/world.js";
-import type { TownAIConfig } from "../games/town/index.js";
+import type { TownAIConfig, TownHistoryRecorder } from "../games/town/index.js";
 import type { GameDefinition } from "./game/definition.js";
 import { FileWorldStore } from "./persistence/file-store.js";
 import type { WorldStore } from "./persistence/types.js";
@@ -333,6 +343,118 @@ function parseTraceRecordPath(raw: string | undefined): string | undefined {
   return raw;
 }
 
+interface TownHistoryEnvConfig {
+  enabled: boolean;
+  baseDir: string;
+  sampleEvery: number | undefined;
+  retentionDays: number;
+}
+
+function parseTownHistoryConfig(env: NodeJS.ProcessEnv, dataDir: string): TownHistoryEnvConfig {
+  let enabled = true;
+  const toggleRaw = env.TOWN_HISTORY;
+  if (toggleRaw !== undefined && toggleRaw.trim() !== "") {
+    const normalized = toggleRaw.trim().toLowerCase();
+    if (normalized === "0" || normalized === "false" || normalized === "off" || normalized === "no") {
+      enabled = false;
+    } else if (
+      normalized === "1" ||
+      normalized === "true" ||
+      normalized === "on" ||
+      normalized === "yes"
+    ) {
+      enabled = true;
+    } else {
+      throw new Error(
+        `Invalid TOWN_HISTORY: ${toggleRaw} (expected 0/1/true/false/on/off)`,
+      );
+    }
+  }
+  const rawDir = env.TOWN_HISTORY_DIR;
+  const baseDir =
+    rawDir !== undefined && rawDir.trim() !== "" ? rawDir.trim() : join(dataDir, "town-history");
+  if (baseDir.includes("\0")) {
+    throw new Error("Invalid TOWN_HISTORY_DIR: must not contain NUL bytes");
+  }
+  let sampleEvery: number | undefined;
+  const rawSampleEvery = env.TOWN_HISTORY_SAMPLE_EVERY;
+  if (rawSampleEvery !== undefined && rawSampleEvery.trim() !== "") {
+    const value = Number(rawSampleEvery);
+    if (!Number.isInteger(value) || value < 1) {
+      throw new Error(
+        `Invalid TOWN_HISTORY_SAMPLE_EVERY: ${rawSampleEvery} (expected a positive integer)`,
+      );
+    }
+    sampleEvery = value;
+  }
+  let retentionDays = 30;
+  const rawRetention = env.TOWN_HISTORY_RETENTION_DAYS;
+  if (rawRetention !== undefined && rawRetention.trim() !== "") {
+    const value = Number(rawRetention);
+    if (!Number.isInteger(value) || value < 0) {
+      throw new Error(
+        `Invalid TOWN_HISTORY_RETENTION_DAYS: ${rawRetention} (expected an integer >= 0)`,
+      );
+    }
+    retentionDays = value;
+  }
+  return { enabled, baseDir, sampleEvery, retentionDays };
+}
+
+function createTownHistoryRecorder(
+  townModule: TownModule,
+  worldId: string,
+  tickRate: number,
+  config: TownHistoryEnvConfig,
+  log: Logger,
+): TownHistoryRecorder | undefined {
+  const resolved = townModule.resolveTownGameOptions();
+  const map = townModule.generateTownMap(resolved.seed);
+  const ticksPerDay = townModule.TOWN_TICKS_PER_DAY;
+  const sampleEveryTicks = config.sampleEvery ?? townModule.defaultTownHistorySampleEvery(ticksPerDay);
+  const root = join(config.baseDir, worldId);
+  try {
+    const recorder = new townModule.TownHistoryRecorder({
+      root,
+      worldId,
+      tickRate,
+      ticksPerDay,
+      sampleEveryTicks,
+      map,
+      seed: resolved.seed,
+      config: {
+        residentCount: resolved.residentCount,
+        wildlifeCount: resolved.wildlifeCount,
+        domesticCount: resolved.domesticCount,
+      },
+      retentionDays: config.retentionDays,
+      onError: (context, error) => {
+        log.warn("town history failed", {
+          worldId,
+          root,
+          context,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    });
+    log.info("town history recording started", {
+      worldId,
+      root,
+      ticksPerDay,
+      sampleEveryTicks,
+      retentionDays: config.retentionDays,
+    });
+    return recorder;
+  } catch (error) {
+    log.warn("town history disabled", {
+      worldId,
+      root,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
+
 interface TownAIServiceLike {
   readonly worldId: string;
   readonly assignedEntityIds: readonly number[];
@@ -507,6 +629,8 @@ async function runSingleWorld(log: Logger): Promise<void> {
   if (accountsFile !== undefined && authToken !== undefined) {
     log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
   }
+  const townHistoryConfig =
+    townModule !== undefined ? parseTownHistoryConfig(process.env, dataDir) : undefined;
   const accounts =
     accountsFile !== undefined ? await AccountService.open({ filePath: accountsFile }) : undefined;
   const baseAuthenticate: Authenticator | undefined =
@@ -525,11 +649,19 @@ async function runSingleWorld(log: Logger): Promise<void> {
   let host: WorldHost | null = null;
   let gateway: WsGateway | null = null;
   let townAi: TownAIServiceLike | undefined;
+  let townHistory: TownHistoryRecorder | undefined;
   let traceRecorder: { finish(world: World): void } | undefined;
 
   try {
     const createdStore = await openStore(storeBackend, dataDir, dbPath, snapshotBackups, log);
     storeHandle = createdStore;
+    if (
+      townModule !== undefined &&
+      townHistoryConfig !== undefined &&
+      townHistoryConfig.enabled
+    ) {
+      townHistory = createTownHistoryRecorder(townModule, worldId, tickRate, townHistoryConfig, log);
+    }
     const createdHost = await WorldHost.create({
       server: {
         game,
@@ -542,6 +674,9 @@ async function runSingleWorld(log: Logger): Promise<void> {
         ...(transferEnv.ticketTtlTicks !== undefined
           ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
           : {}),
+        ...(townHistory !== undefined
+          ? { onGameEvent: (event) => townHistory!.onGameEvent(event) }
+          : {}),
         logger: createLogger("world-server"),
       },
       store: createdStore.store,
@@ -553,6 +688,12 @@ async function runSingleWorld(log: Logger): Promise<void> {
       logger: createLogger("world-host"),
     });
     host = createdHost;
+    if (townHistory !== undefined) {
+      const recorder = townHistory;
+      createdHost.setAfterStepHook((server) => {
+        recorder.afterStep(server.world, server.world.tick);
+      });
+    }
     if (townModule !== undefined && townAiConfig !== undefined && townAiConfig.enabled) {
       townAi = new townModule.TownAIService({
         config: townAiConfig,
@@ -666,6 +807,14 @@ async function runSingleWorld(log: Logger): Promise<void> {
       }
       traceRecorder = undefined;
     }
+    if (townHistory !== undefined && host !== null) {
+      try {
+        townHistory.finish(host.server.world, host.server.world.tick);
+      } catch {
+        // best effort
+      }
+      townHistory = undefined;
+    }
     if (storeHandle !== null) {
       storeHandle.close();
       storeHandle = null;
@@ -773,6 +922,15 @@ async function runSingleWorld(log: Logger): Promise<void> {
         if (failure === null) failure = err;
       }
     }
+    if (townHistory !== undefined) {
+      const recorder = townHistory;
+      townHistory = undefined;
+      try {
+        recorder.finish(activeHost.server.world, activeHost.server.world.tick);
+      } catch (err) {
+        if (failure === null) failure = err;
+      }
+    }
     activeStore.close();
     const lockError = await releaseStartupWorldLocks(locks, log);
     if (failure === null && lockError !== null) failure = lockError;
@@ -864,6 +1022,8 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     );
   }
   const traceSurvivalModule = traceRoot !== undefined ? await loadSurvivalModule() : undefined;
+  const townHistoryConfig =
+    townModule !== undefined ? parseTownHistoryConfig(process.env, dataDir) : undefined;
   if (accountsFile !== undefined && authToken !== undefined) {
     log.warn("ACCOUNTS_FILE is set; AUTH_TOKEN is ignored");
   }
@@ -916,11 +1076,37 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     }
     traceRecorders.clear();
   };
+  const townHistoryRecorders = new Map<string, TownHistoryRecorder>();
+  const finishTownHistoryRecorders = (): void => {
+    if (manager !== null) {
+      for (const [worldId, recorder] of townHistoryRecorders) {
+        const host = manager.get(worldId);
+        if (host !== undefined) recorder.finish(host.server.world, host.server.world.tick);
+      }
+    }
+    townHistoryRecorders.clear();
+  };
   try {
     const entries: ManagedWorldEntry[] = [];
     for (const { worldId, gameName } of worlds) {
       const game = await pickGame(gameName);
       const viewRadius = envNumber("VIEW_RADIUS", await gameDefaultViewRadius(gameName));
+      if (
+        gameName === "town" &&
+        townModule !== undefined &&
+        townHistoryConfig !== undefined &&
+        townHistoryConfig.enabled
+      ) {
+        const recorder = createTownHistoryRecorder(
+          townModule,
+          worldId,
+          tickRate,
+          townHistoryConfig,
+          log,
+        );
+        if (recorder !== undefined) townHistoryRecorders.set(worldId, recorder);
+      }
+      const townHistory = townHistoryRecorders.get(worldId);
       entries.push({
         worldId,
         server: {
@@ -932,6 +1118,9 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
           ...(authenticate !== undefined ? { authenticate } : {}),
           ...(transferEnv.ticketTtlTicks !== undefined
             ? { transferTicketTtlTicks: transferEnv.ticketTtlTicks }
+            : {}),
+          ...(townHistory !== undefined
+            ? { onGameEvent: (event) => townHistory.onGameEvent(event) }
             : {}),
         },
         store: storeHandle.store,
@@ -947,6 +1136,13 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
       logger: createLogger("world-host"),
     });
     manager = createdManager;
+    for (const [worldId, recorder] of townHistoryRecorders) {
+      const host = createdManager.get(worldId);
+      if (host === undefined) continue;
+      host.setAfterStepHook((server) => {
+        recorder.afterStep(server.world, server.world.tick);
+      });
+    }
     if (traceRoot !== undefined) {
       for (const entry of worlds) {
         if (entry.gameName !== "survival") continue;
@@ -1054,6 +1250,11 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     } catch {
       // best effort
     }
+    try {
+      finishTownHistoryRecorders();
+    } catch {
+      // best effort
+    }
     storeHandle.close();
     await releaseStartupWorldLocks(locks, log);
     throw err;
@@ -1134,6 +1335,11 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
       } catch {
         // best effort
       }
+      try {
+        finishTownHistoryRecorders();
+      } catch {
+        // best effort
+      }
       storeHandle.close();
       await releaseStartupWorldLocks(locks, log);
       throw err;
@@ -1169,6 +1375,11 @@ async function runMultiWorld(log: Logger, worlds: readonly ParsedWorldEntry[]): 
     }
     try {
       finishTraceRecorders();
+    } catch (err) {
+      if (failure === null) failure = err;
+    }
+    try {
+      finishTownHistoryRecorders();
     } catch (err) {
       if (failure === null) failure = err;
     }

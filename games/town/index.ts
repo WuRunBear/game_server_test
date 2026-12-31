@@ -25,6 +25,7 @@ import {
   TownCrops,
   TownDemography,
   TownEconomy,
+  TownWorldMeta,
   TownForage,
   TownEcology,
   TownHazards,
@@ -121,6 +122,7 @@ export * from "./hazards.js";
 export * from "./health.js";
 export * from "./security.js";
 export * from "./ai.js";
+export * from "./history.js";
 
 export interface TownGameOptions {
   seed?: number;
@@ -304,6 +306,7 @@ export function createTownGame(options: TownGameOptions = {}): GameDefinition {
           [TownHazards, createInitialHazards(sim.seed)],
           [TownHealth, { lastDailyDay: 1, lastOnsetDay: 0 }],
           [TownSecurity, createInitialSecurity(1)],
+          [TownWorldMeta, { seed: sim.seed }],
           [TownForage, initialForage],
           [TownEcology, createInitialEcology(sim.map, sim.seed, initialForage)],
           [TownEconomy, initialEconomy],

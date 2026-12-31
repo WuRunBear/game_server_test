@@ -307,6 +307,76 @@ describe("observer server /api/trace", () => {
   });
 });
 
+describe("observer server history API", () => {
+  it("returns a town history index and rejects missing, unsafe and invalid history paths", async () => {
+    const root = makeTempDir();
+    const historyDir = join(root, "data", "town-history", "demo");
+    mkdirSync(historyDir, { recursive: true });
+    const index = {
+      type: "history-index",
+      version: 1,
+      worldId: "demo",
+      gameId: "town",
+      updatedAt: 123,
+      days: [
+        { day: 1, dir: "day-0001", startTick: 1, endTick: 2400, closed: true, samples: 20, events: 7 },
+        { day: 2, dir: "day-0002", startTick: 2401, endTick: null, closed: false, samples: 3, events: 2 },
+      ],
+    };
+    writeFileSync(join(historyDir, "index.json"), JSON.stringify(index));
+    const badDir = join(root, "data", "town-history", "bad");
+    mkdirSync(badDir, { recursive: true });
+    writeFileSync(join(badDir, "index.json"), "{broken");
+    const noDaysDir = join(root, "data", "town-history", "nodays");
+    mkdirSync(noDaysDir, { recursive: true });
+    writeFileSync(join(noDaysDir, "index.json"), JSON.stringify({ type: "history-index" }));
+    writeFileSync(join(root, "secret.json"), "{}");
+
+    const { port } = await startTestServer(root);
+
+    const ok = await rawRequest(port, "GET", "/api/history?path=/data/town-history/demo");
+    expect(ok.status).toBe(200);
+    expect(ok.headers["content-type"]).toBe("application/json; charset=utf-8");
+    expect(ok.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(ok.text)).toEqual(index);
+
+    const relative = await rawRequest(port, "GET", "/api/history?path=data/town-history/demo");
+    expect(relative.status).toBe(200);
+    expect(JSON.parse(relative.text)).toEqual(index);
+
+    const head = await rawRequest(port, "HEAD", "/api/history?path=/data/town-history/demo");
+    expect(head.status).toBe(200);
+    expect(head.body.length).toBe(0);
+    expect(head.headers["content-length"]).toBe(String(Buffer.byteLength(JSON.stringify(index))));
+
+    const missingParam = await rawRequest(port, "GET", "/api/history");
+    expect(missingParam.status).toBe(400);
+    expect(JSON.parse(missingParam.text).error).toMatch(/Missing path/);
+
+    const missingDir = await rawRequest(port, "GET", "/api/history?path=/data/town-history/nope");
+    expect(missingDir.status).toBe(404);
+    expect(JSON.parse(missingDir.text).error).toMatch(/not found/i);
+
+    const fileNotDir = await rawRequest(port, "GET", "/api/history?path=/secret.json");
+    expect(fileNotDir.status).toBe(404);
+
+    const traversal = await rawRequest(port, "GET", "/api/history?path=..%2Fsecret.json");
+    expect(traversal.status).toBe(403);
+    expect(JSON.parse(traversal.text).error).toMatch(/escapes/);
+
+    const absoluteTraversal = await rawRequest(port, "GET", "/api/history?path=/data/../../secret.json");
+    expect(absoluteTraversal.status).toBe(403);
+
+    const broken = await rawRequest(port, "GET", "/api/history?path=/data/town-history/bad");
+    expect(broken.status).toBe(422);
+    expect(JSON.parse(broken.text).error).toMatch(/Invalid history index JSON/);
+
+    const noDays = await rawRequest(port, "GET", "/api/history?path=/data/town-history/nodays");
+    expect(noDays.status).toBe(422);
+    expect(JSON.parse(noDays.text).error).toMatch(/days array/);
+  });
+});
+
 describe("observer server factory and CLI args", () => {
   it("validates createObserverServer options", () => {
     const root = makeTempDir();

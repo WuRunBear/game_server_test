@@ -11,9 +11,12 @@ The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
 terminated by `\n`):
 
 1. The first line is a `meta` object describing the simulation and containing
-   the full map payload for every space.
+   the full map payload for every space (or the single town map).
 2. Every following line is a `sample` object: a point-in-time snapshot of the
    world's global state, counts, resource levels and all spatial entities.
+3. Town history streams may additionally interleave `event` lines: timestamped,
+   categorized, replayable records (see §Replayable event lines and §Town daily
+   history directories). Unknown record types are still ignored.
 
 The current schema version is `1`. Version 1 is backward-compatible with
 traces recorded before the `ecology` sample field was added: `ecology` is
@@ -370,7 +373,13 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
    brain,placeId,indoor,needs,emotions,memoryCount,relationshipCount,
    friendCount,rivalCount,avgAffection,avgTrust,topSkill,roleSkill,socialSkill,
    wallet,health,immunity,illnessKind,illnessSeverity,illnessTreated,symptomatic,
-   x,y}` (`wallet` and the health fields are additive, current per-resident values).
+   x,y}` (`wallet` and the health fields are additive, current per-resident values),
+   plus `animals` — an additive optional array of individual animal positions
+   `{id, species, wild, x, y, ageClass, generation, behavior}` (species names
+   as in `wildBySpecies`/`domesticBySpecies`). Current lab and live-history
+   recordings always include `animals`; older traces without it remain valid
+   and the observer falls back to aggregate-only animal counts. Live-history
+   samples also include `visitors`: `[{id, name, x, y, indoor}]`.
 
    **Additive resident lifecycle, society and stats fields** (present in current
    recordings; older traces without them remain valid and load in the observer):
@@ -492,23 +501,25 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
 
 **Town trace data limitations**
 
-- Only `residents` have positions (`x,y` in tile coordinates). Animals,
-  visitors and entities are represented by aggregate counters and
-  graphs/statistics; there is no animal array, no `entities` array and no
-  per-entity animal genome/lifecycle dump. The observer never invents animal
-  markers for town traces.
+- `residents` always have positions (`x,y` in tile coordinates). Current
+  recordings also include individual `animals` positions (and live-history
+  samples include `visitors`); there is still no generic `entities` array and
+  no per-entity animal genome/lifecycle dump. Traces recorded by older tools or
+  older lab builds may omit `animals`; the observer then falls back to
+  aggregate-only animal counts and never invents animal markers.
 - Memory / relationship / skill data is summary only (`society` aggregates plus
   per-resident counts, `topSkill`, `roleSkill`, `socialSkill`): the trace does
   **not** include individual memory records, relationship edge lists or full
   skill maps. Per-resident `topSkill` is `null` for residents with no practised
   skill.
-- Town samples do not carry a per-sample event log or event-count delta map.
-  `scripts/town-sim.ts --record` writes only cumulative `stats` counters; the
-  event breakdown (`resident-born`, `resident-died`, `marriage`,
-  `resident-aged`, `relationship`, etc.) is printed in the lab summary/stdout,
-  not in trace lines. The observer therefore visualises the cumulative resident
-  counters (cards/panel and optional cumulative chart series) and does not draw
-  per-event timeline bands/markers.
+- Lab traces written by `scripts/town-sim.ts --record` carry only cumulative
+  `stats` counters, not per-event records; the lab event breakdown
+  (`resident-born`, `resident-died`, `marriage`, `resident-aged`,
+  `relationship`, etc.) is printed in the lab summary/stdout. Replayable event
+  records are written by the live town history recorder (`type:"event"` lines,
+  see below), and the observer shows them in an event stream panel + band
+  markers when present (lab summaries still visualise cumulative counters and
+  optional cumulative chart series).
 - Town samples use the town shape above (no survival `resources`, `ecology`,
   `countsBySpace`, spatial `entities`, or `tide`; town `season` comes from the
   additive environment summary). `msPerTick` is diagnostic wall-clock time and
@@ -544,6 +555,118 @@ pnpm sim:town --days 5 --record /tmp/town-trace.jsonl
   writes synchronously line-by-line, so the observer's live-follow mode works
   while `pnpm sim:town --record` is still writing (see §Live observation).
 
+### Replayable event lines (`type:"event"`)
+
+Town daily-history streams interleave `sample` lines with `event` lines. Each
+event line is self-contained and ordered by `tick` (then by line order):
+
+```json
+{"type":"event","tick":364,"day":1,"minuteOfDay":218,"timeOfDay":"03:38",
+ "name":"town-event","kind":"meal","category":"daily",
+ "text":"高若曦 is having breakfast at Oak End.",
+ "data":{"residentId":"r04","residentName":"高若曦","placeId":"home-04"}}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `type` | `"event"` | Line discriminator. |
+| `tick` / `day` | integer | World tick and 1-based day (`floor(tick / ticksPerDay) + 1`). |
+| `minuteOfDay` / `timeOfDay` | `0..1439` / `"HH:MM"` | Game clock time derived from the tick. |
+| `name` | string | Source broadcast event: `town-event`, `town-weather`, `town-hazard`, `town-season`, `chat`, `work` (unknown broadcast events are kept generically). |
+| `kind` | string | Specific kind (`meal`, `birth`, `death`, `marriage`, `wage`, `trade`, `harvest`, `housing`, `hazard`, `illness`, `incident`, `work`, `chat`, `weather`, ...; for `town-weather` it is the new weather kind). |
+| `category` | string | Filter bucket: `life`, `daily`, `economy`, `health`, `safety`, `environment`, `chat`, `work`, `other`. |
+| `text` | string | Human-readable description (from the event payload; chat/work/weather/hazard/season events get a derived label). |
+| `data` | object | Kind-specific payload fields copied from the broadcast event (e.g. `residentId`, `placeId`, `species`, `incidentId`, `goodId`, ...). |
+
+Session-scoped events (`map`, `content`, `ecology`, `interior`, `dialogue`,
+`trade`, `quest`, `ai`, per-session `work` rejections) and pure clock events
+(`town-day`, `town-phase`, which are already represented by directories and
+samples) are **not** recorded. Event kinds are budget/cooldown-bounded by the
+game's existing `emitTownEvent` rules, so the stream is compact and complete
+for the events the game actually broadcasts.
+
+### Town daily history directories (live server)
+
+Instead of a single growing trace, a live town world writes a **directory per
+in-game day** through the game-agnostic `DailyHistoryArchive`
+(`src/server/daily-history.ts`) and the town `TownHistoryRecorder`
+(`games/town/history.ts`). `src/main.ts` enables it for town worlds by default
+(single-world and `WORLDS` multi-world):
+
+```
+<TOWN_HISTORY_DIR>/<worldId>/
+  index.json                    {type:"history-index",version,worldId,gameId,updatedAt,days:[...]}
+  day-0001/
+    day.json                    day manifest/summary (same shape as index entry)
+    trace.jsonl                 meta line, then samples + events for that day
+  day-0002/
+    ...
+```
+
+- **`index.json` / `day.json`**: day entries `{day, dir, startTick, endTick,
+  startMinuteOfDay, endMinuteOfDay, weekday, closed, samples, events, openedAt,
+  closedAt, summary}`. `summary` (written when a day closes) carries residents,
+  wildlife, domestic, animals, visitors, season, weather, money supply and key
+  cumulative counters (births/natural deaths/resident births/deaths/marriages/
+  hunts/meals/imports/exports). Open days have `closed:false`; `index.json` is
+  rewritten whenever metadata changes (samples/events counts, day rollover).
+- **`trace.jsonl`**: starts with a town `meta` line (same fields as lab traces
+  plus `worldId`, `day`, `history:{daily:true,day,version}`; `days:1`,
+  `sampleEveryTicks` = effective cadence) and then interleaves `sample` and
+  `event` lines. A sample is written when a day opens (day boundary), every
+  `sampleEveryTicks` ticks, and at every periodic boundary; events belong to
+  the day of their tick. Samples carry the same shape the observer already
+  normalizes (residents, `animals`, `visitors`, `environment`, `health`,
+  `security`, `stats`, `forage`, `lifecycle`, `society`, `economy`, `interiors`,
+  `interaction`) but **not** `msPerTick`/lab-only timing.
+- **Rollover**: when the clock day increases, the previous day is closed
+  (`closed:true`, `endTick`, summary), its directory finalises, and the next
+  day directory opens with its own meta line and initial sample, so every day
+  file replays independently.
+- **Restart / resume**: snapshots and the history archive are independent. On
+  restart the recorder resumes the current day directory (existing
+  `trace.jsonl` is appended; `sampleIndex` continues from the existing sample
+  count; `index.json` counts are rescanned from the file); a rollback to a day
+  older than recorded history is skipped with one warning. Corrupt or missing
+  `index.json` is rebuilt from `day-*/day.json` / `trace.jsonl` on startup
+  instead of blocking the world.
+- **Retention**: `TOWN_HISTORY_RETENTION_DAYS` (default 30; `0` = keep all)
+  prunes oldest *closed* day directories once new days open.
+- **I/O safety**: history writes are synchronous line appends; errors are
+  logged (`town history failed`) and never crash the tick loop or persistence.
+  Write failures are reported through `onError` (main logs warnings).
+
+| Env | Default | Meaning |
+| --- | --- | --- |
+| `TOWN_HISTORY` | `1`/`true`/`on` | Set `0`/`false`/`off` to disable town history recording. |
+| `TOWN_HISTORY_DIR` | `<WORLD_DATA_DIR>/town-history` | Base directory; each world writes `<dir>/<worldId>/`. |
+| `TOWN_HISTORY_SAMPLE_EVERY` | `max(120, ceil(ticksPerDay / 120))` | Positive integer ticks between history samples. For 20 Hz real-time (`1,728,000` ticks/day) the default is `14400` ticks (~12 real minutes, ~120 samples/day); for the 2400-tick fast lab day it is `120` ticks (20 samples/day). |
+| `TOWN_HISTORY_RETENTION_DAYS` | `30` | Keep at most this many day directories, pruning oldest closed days. `0` = unlimited. |
+
+#### Observer history mode (`?history=`)
+
+The observer server adds `GET /api/history?path=<root-relative dir>` returning
+the directory's `index.json` (`400` missing path, `403` traversal/escape, `404`
+missing directory/index, `422` invalid JSON or missing `days` array). The
+observer page accepts a history directory URL:
+
+```
+http://127.0.0.1:5174/clients/observer/index.html?history=/data/town-demo/town-history/town-demo
+# optional: &day=2 selects a day, &follow=0 disables polling (default follows)
+```
+
+In history mode the map panel shows a **每日目录** day selector (each option:
+day, season, event count, sample count, archived/in-progress). Selecting a day
+loads that day's `trace.jsonl`; the latest open day is live-tailed through
+`/api/trace` and the observer polls `index.json` every 3 s, auto-switching to a
+new day when the selected latest day rolls over. The same effect works with
+plain `?trace=/data/town-history/<world>/day-0002/trace.jsonl` (event lines are
+parsed in any trace). Event lines power the **事件流** panel (time + category
+color dot + kind badge + text, category filter chips with counts, click to jump
+to the nearest sample at/just before that tick, current event highlighted and
+auto-scrolled, seasons/days shown when a trace spans multiple days) and small
+category-colored ticks along the timeline band chart.
+
 ## Observer dashboard consumption
 
 The observer dashboard (`clients/observer/index.html`, served with
@@ -560,28 +683,47 @@ accordingly while keeping the same playback/live controls:
    `tide:"high"`, and use `tickRate`, `ticksPerDay`, `sampleEveryTicks`, `days`
    and `players` for timeline controls and titles. Map payloads are sent once,
    in meta only.
-3. **Town meta:** map `meta.map` to one space (`小镇`, 128×128); render the 17
-   tile types from `legend`/`biomes` (cached terrain canvas with per-tile
-   detail) plus `regions` boundaries/labels and `buildings`/`pois` overlays,
-   each toggleable from the filter row (居民 / 建筑 / POI / 区域). Draw only the
-   residents that have coordinates in each sample (role color, activity ring,
-   indoor dimming, AI star, sleeping/shelter glyphs), with a hover tooltip
-   showing name/id, role, activity/goal/indoor, place, brain mode, coordinates,
-   needs and emotions; when the newer fields are present it also shows life
-   stage / sex / age days / generation, spouse / children, memory and
-   relationship counts with friends / rivals, average affection / trust, and
-   top / role / social skill; when per-resident health fields exist it adds
-   `健康 / 免疫` (`health` / `immunity`) and `疾病状态` (illness kind, severity,
-   treated and symptomatic status, or `无`). When per-resident lifecycle or
-   society fields exist, the filter row adds a **居民高亮** selector (全部居民 /
-   儿童与青少年 / 老年居民 / 已婚居民 / 高技能前 10 / 社交活跃好友 ≥ 4) that
-   dims other markers and adds a highlight ring plus a match count in
-   `#map-summary`; it is absent on legacy traces. The map header and overlay
-   badge explicitly state that animals are aggregate-only. Timeline/toolbar
-   chips show weekday, phase (`night|dawn|day|dusk`) and weather (`timeOfDay` is
-   parsed from `minuteOfDay` or the `"HH:MM"` string), plus season/year/day-of-
-   season, temperature/band (and active hazard when present), health average/
-   sick count and security level/active incident when the new summaries exist.
+3. **Town meta:** map `meta.map` to one space (`小镇`, 128×128) and render a
+   **top-down pixel-art town view** (no dot markers or flat square tiles): an
+   8×8-pixels-per-tile cached pixel terrain atlas (asphalt roads with lane
+   dashes/curbs, cobblestone plaza, grass/meadow flowers, layered tree canopies
+   for forest/deep forest, furrowed farmland, pasture, orchard trees, wetland
+   pools/reeds, rock boulders, water with shoreline foam/waves, trails,
+   plank bridges, building foundations), pixel buildings drawn per footprint
+   with a pitched roof (lit upper plane, shaded lower plane, ridge, shingles,
+   eave shadow, chimney, cupolas), plaster/timber walls, dark-framed windows,
+   wooden door at the building's door tile, steps, and type-colored sign/awning
+   (bakery/tavern/market stripes, clinic cross), plus small POI pixel props
+   (fountain, well, old oak, dock/reeds, scarecrow, fence/hay, signpost).
+   Characters are procedural pixel sprites (not circles): residents show head/
+   hair or role hat, skin, role-colored torso, arms, legs and shoes with
+   activity-specific accessories (tool for `working`, food, book, bag, cup,
+   wave arms, stride for commuting/wandering), ground shadow, activity-colored
+   foot ring at zoom, AI sparkle, sleeping/shelter glyphs; indoor residents are
+   inside buildings and counted in the header instead of drawn on streets.
+   `animals` are drawn as species-specific pixel animals (deer/fox/wolf/rabbit/
+   bird/cow/sheep/horse/dog/cat/chicken with distinct palettes) and `visitors`
+   as teal-clad pixel people; all three are hoverable and filterable. Day/night
+   atmosphere tints the map, windows glow warmly and public doors/plaza get
+   soft lamp halos after dark; rain/storm adds deterministic slanted rain
+   streaks. Filters toggle 居民 / 访客 / 动物 / 建筑 / 地标 / 区域; building/POI
+   labels appear only at higher zoom. Hover tooltips show resident details
+   (name/id, role, wallet, health/illness, life stage/sex/age/generation,
+   family, activity/goal/indoor, place, brain, coordinates, memory/relationships/
+   skills, needs, emotions), animal details (species, wild/domestic, age class,
+   generation, behavior, coordinates), visitor details, and building/POI details
+   (type, footprint, coordinates). When per-resident lifecycle or society fields
+   exist, the filter row adds a **居民高亮** selector (全部居民 / 儿童与青少年 /
+   老年居民 / 已婚居民 / 高技能前 10 / 社交活跃好友 ≥ 4) that dims other
+   residents and adds a highlight ring plus a match count in `#map-summary`.
+   Legacy traces without `animals`/`visitors` show aggregate counts and state
+   `动物仅有聚合统计`. Timeline/toolbar chips show weekday, phase
+   (`night|dawn|day|dusk`) and weather (`timeOfDay` is parsed from
+   `minuteOfDay` or the `"HH:MM"` string), plus season/year/day-of-season,
+   temperature/band (and active hazard when present), health average/sick count
+   and security level/active incident when the new summaries exist. The
+   **事件流** panel (in the stats sidebar) and band event ticks are driven by
+   `trace.events` (`type:"event"` lines) as described above.
 4. Iterate `sample` lines by `sampleIndex`. Each sample is self-contained:
    - **Survival:** draw `entities` by `space`/`kind`/coordinates (optionally
      interpolating positions between consecutive samples using `tick`), show
@@ -797,6 +939,10 @@ meet 44px touch targets; reduced-motion and higher-contrast preferences are
 respected. See `docs/accessibility.md` for details and verification summary.
 
 ## Live observation
+
+The observer server also exposes `GET /api/history?path=<dir>` for town daily
+history indexes; see §Town daily history directories. The rest of this section
+covers live-following a single growing trace file.
 
 The observer can follow a trace while `pnpm sim:world --record <file>` or
 `pnpm sim:town --record <file>` is still writing it (the same generic server and

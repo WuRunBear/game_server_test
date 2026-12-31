@@ -31,6 +31,7 @@ import {
   AnimalGenome,
   AnimalInfo,
   AnimalLifecycle,
+  AnimalState,
   DEFAULT_DOMESTIC_COUNT,
   DEFAULT_RESIDENT_COUNT,
   DEFAULT_TOWN_MUTATION_RATE,
@@ -152,6 +153,7 @@ import {
   type ResidentLifecycleComponent,
   type ResidentRole,
   type ResidentSex,
+  type TownAnimalHistorySample,
   type TownCropsComponent,
   type TownEconomyComponent,
   type TownEcologyComponent,
@@ -839,6 +841,8 @@ export interface TownTraceSample {
   interaction: TownInteractionSummary;
   msPerTick: number;
   residents: TownResidentSample[];
+  /** Animal positions for the observer map (additive; aggregate counts remain in animalCounts). */
+  animals: TownAnimalHistorySample[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1454,6 +1458,7 @@ interface Observation {
   emotionMax: TownEmotionsAverages | null;
   residents: TownResidentSample[];
   animals: TownAnimalCounts;
+  animalPositions: TownAnimalHistorySample[];
   forage: TownForageSummary;
   residentTemperament: TownResidentTemperamentSummary;
   residentLifecycle: TownResidentLifecycleSummary;
@@ -2718,9 +2723,11 @@ function observeWorld(
   let totalAnimals = 0;
   let wildlifeCount = 0;
   let domesticCount = 0;
+  const animalPositions: TownAnimalHistorySample[] = [];
   for (const eid of world.query(AnimalInfo)) {
     const info = world.getComponent(eid, AnimalInfo);
-    checkSpatialPosition(map, world.getTransform(eid), invariants, "animals");
+    const animalTransform = world.getTransform(eid);
+    checkSpatialPosition(map, animalTransform, invariants, "animals");
     if (info === undefined) continue;
     totalAnimals += 1;
     if (info.wild) {
@@ -2738,6 +2745,16 @@ function observeWorld(
     const speciesAges = ageClassesBySpecies[info.species]!;
     ageClasses[ageClass] += 1;
     speciesAges[ageClass] += 1;
+    animalPositions.push({
+      id: `a${eid}`,
+      species: info.species,
+      wild: info.wild,
+      x: roundTo(animalTransform?.x ?? 0, 2),
+      y: roundTo(animalTransform?.y ?? 0, 2),
+      ageClass,
+      generation: genome?.generation ?? 0,
+      behavior: world.getComponent(eid, AnimalState)?.behavior ?? "wander",
+    });
     if (genome !== undefined && isValidGenomeComponent(genome)) {
       genCount += 1;
       genSum += genome.generation;
@@ -2947,6 +2964,7 @@ function observeWorld(
     emotionMin,
     emotionMax,
     residents,
+    animalPositions,
     animals: {
       total: totalAnimals,
       wildlife: wildlifeCount,
@@ -3050,6 +3068,7 @@ function buildTownTraceSample(
       needs: { ...row.needs },
       topSkill: row.topSkill !== null ? { ...row.topSkill } : null,
     })),
+    animals: obs.animalPositions.map((row) => ({ ...row })),
   };
 }
 

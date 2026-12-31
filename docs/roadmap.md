@@ -195,6 +195,24 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       leases; `scripts/town-controller.ts` (`pnpm town:controller`); tests in
       `tests/town/control.test.ts`; docs `docs/town-control.md`.
 
+- [x] **4.10 Town daily history, replayable event stream & pixel-art observer** —
+      generic `DailyHistoryArchive` (`src/server/daily-history.ts`) + `WorldServer`
+      `onGameEvent` tap; town `TownHistoryRecorder`/`captureTownHistorySample`/
+      `buildTownHistoryEvent` (`games/town/history.ts`) writing
+      `<TOWN_HISTORY_DIR>/<worldId>/index.json` + `day-NNNN/{day.json,trace.jsonl}`
+      (meta + samples + categorized `event` lines, day rollover/close/resume/
+      retention/corrupt-index rebuild, `TOWN_HISTORY*` env in single/multi-world);
+      lab traces add individual `animals` positions; observer server
+      `GET /api/history?path=<dir>`; observer `?history=` day selector + live
+      follow/auto day-switch + `事件流` panel (filters, click-to-jump, auto-scroll)
+      + band event ticks; town map replaced with top-down pixel art (terrain
+      atlas, roofed buildings with windows/doors/signs/night lights, procedural
+      resident/visitor/animal sprites, POI props, day/night tint, rain streaks,
+      hover tooltips/filters for all groups); tests `tests/town-history.test.ts`
+      + `tests/observer-server.test.ts`; docs `docs/evolution-trace.md` §Town
+      daily history directories + `docs/town.md` §Daily history;
+      screenshot `docs/screenshots/town-history-observer.png`.
+
 ## Phase 5 — Operations & release
 
 - [x] **5.1 Production deployment** — hardened `docker-compose.prod.yml` (read-only, town +
@@ -205,7 +223,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 969 after 4.5–4.9 and reference-gap work).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 978 after 4.5–4.10 and reference-gap work).
 
 ## Phase 6 — Survival Island depth
 
