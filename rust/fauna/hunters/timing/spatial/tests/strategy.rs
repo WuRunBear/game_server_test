@@ -8,7 +8,8 @@ fn compare(live: &mut Ecology, prey: &Wildlife, energy: u8, tick: u64) -> Hunt {
         tick,
         energy,
     }
-    .choose(&live.state, &FOX_PREDATION, prey)
+    .ranked(&live.state, &FOX_PREDATION, prey)
+    .0
 }
 
 #[test]

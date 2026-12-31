@@ -51,6 +51,7 @@ fn reason(p: &Value) -> &'static str {
     match p["vital"]["death"].as_str() {
         Some("starved") => "饥饿",
         Some("drowned") => "溺水",
+        Some("injury") => "受伤",
         Some("age") => "衰老",
         Some("illness") => "疾病",
         _ => "未知原因",

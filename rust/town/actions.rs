@@ -35,6 +35,9 @@ pub(super) enum Action {
     Unwind,
     Wash,
     Feed,
+    Offer,
+    Drive,
+    Hunt,
     Store,
     Take,
     Rest,
@@ -69,7 +72,9 @@ impl Action {
             BuildHut | BuildField | BuildDepot | Construct => Some(140),
             Settle => Some(80),
             Weave | Furnish | BuildRack => Some(120),
-            LeaveFood | Pickup => Some(30),
+            LeaveFood | Pickup | Offer => Some(30),
+            Drive => Some(12),
+            Hunt => Some(8),
             Process => Some(80),
             Barter => Some(20),
             Sell | Buy | Steal => Some(40),
@@ -91,6 +96,8 @@ impl Action {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Work {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animal: Option<Target>,
     pub action: Action,
     pub started_at: u64,
     pub ends_at: u64,
@@ -109,15 +116,21 @@ pub(super) struct Outcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Intent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animal: Option<Target>,
     pub action: Action,
     pub target: usize,
 }
 impl Intent {
     pub fn new(action: Action, target: usize) -> Self {
-        Self { action, target }
+        Self {
+            action,
+            target,
+            animal: None,
+        }
     }
     pub fn wire(self) -> Value {
-        json!({"action":self.action,"target":format!("h{}",self.target)})
+        json!({"action":self.action,"target":self.animal.map(String::from).unwrap_or_else(||format!("h{}",self.target))})
     }
     pub fn valid(self, pos: Point, home: Option<usize>, order: bool, cols: usize) -> bool {
         if self.target >= cols * cols {
@@ -125,6 +138,12 @@ impl Intent {
         }
         // A plant in view can be up to a half diagonal from its index center.
         let gap = pos.distance_squared(travel::at(self.target, cols)).sqrt();
+        if self.action.contact() {
+            return self.animal.is_some_and(|t| self.action.accepts(t)) && gap <= SIGHT + 71.;
+        }
+        if self.animal.is_some() {
+            return false;
+        }
         if order {
             return match self.action {
                 Walk | Shelter => gap <= SIGHT,
@@ -257,6 +276,11 @@ impl Human {
             .as_ref()
             .is_some_and(|a| a.action == Barter)
     }
+    pub fn recent_contact(&self, tick: u64) -> bool {
+        self.last_action
+            .as_ref()
+            .is_some_and(|a| a.action.contact() && tick < a.tick + 80)
+    }
     pub fn due(&self, tick: u64) -> bool {
         self.working.is_some_and(|w| w.ends_at <= tick)
     }
@@ -308,7 +332,11 @@ impl Human {
             && (1..=Self::DIGESTION).contains(&self.hunger_in)
             && self.ready_at <= tick + MAX_DURATION
             && self.working.is_none_or(|w| {
-                version >= 8
+                (if w.action.contact() {
+                    version >= 19 && w.animal.is_some_and(|t| w.action.accepts(t))
+                } else {
+                    w.animal.is_none()
+                }) && version >= 8
                     && self.alive()
                     && (version >= 15 || !w.action.construction())
                     && w.started_at <= tick
@@ -324,6 +352,7 @@ impl Human {
             && self.last_action.as_ref().is_none_or(|a| {
                 version >= 8
                     && (version >= 15 || !a.action.construction())
+                    && (version >= 19 || !a.action.contact())
                     && a.action.duration().is_some()
                     && a.tick <= tick
                     && self.working.is_none_or(|w| a.tick <= w.started_at)
@@ -376,6 +405,10 @@ impl Human {
                             | "compost_full"
                             | "no_water"
                             | "not_dry"
+                            | "escaped"
+                            | "refused"
+                            | "missed"
+                            | "bitten"
                             | "seed_full"
                     )
             })
@@ -527,7 +560,7 @@ impl Access {
             Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
                 self.check_trade(stores, b, action)
             }
-            Barter | Walk | Blocked | Idle => Err("invalid_action"),
+            Offer | Drive | Hunt | Barter | Walk | Blocked | Idle => Err("invalid_action"),
             _ => Ok(()),
         }
     }
@@ -545,6 +578,7 @@ impl Access {
     pub fn start(self, stores: &Stores, b: &mut Human, action: Action) -> Result<(), &'static str> {
         let ends_at = self.tick + b.duration(action).ok_or("invalid_action")?;
         b.working = Some(Work {
+            animal: None,
             action,
             started_at: self.tick,
             quote: self.quote(stores, action),
@@ -722,6 +756,12 @@ impl Town {
         let Ok(action) = Action::deserialize(Value::String(name.into())) else {
             return "invalid_action";
         };
+        if action.contact() {
+            let Ok(animal) = Target::try_from(target.to_owned()) else {
+                return "invalid_action";
+            };
+            return self.start_visitor_contact(s, tick, id, position, action, animal);
+        }
         let access = Access {
             cols: s.cols,
             actor: None,
@@ -778,7 +818,12 @@ impl Town {
             Idle,
         );
         let local = self.stores.weather_at(s, b, position, tick);
-        json!({"strategy":b.strategy.as_ref().map(|m|m.personal(tick)),"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
+        let animal_actions = self
+            .animal_choices(s, tick, position, b)
+            .into_iter()
+            .map(Intent::wire)
+            .collect::<Vec<_>>();
+        json!({"animalActions":animal_actions,"strategy":b.strategy.as_ref().map(|m|m.personal(tick)),"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
         "needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at_market(&self.stores).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
             "rack":access.rack_site(&self.stores).and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,

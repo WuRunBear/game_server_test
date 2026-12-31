@@ -20,6 +20,7 @@ pub(super) struct Vital {
 #[serde(rename_all = "lowercase")]
 pub(super) enum Death {
     Drowned,
+    Injury,
     Starved,
     Illness,
     Age,

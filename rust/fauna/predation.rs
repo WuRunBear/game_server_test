@@ -42,6 +42,7 @@ pub(super) struct Prey {
 #[derive(Component, Clone, Copy)]
 pub(super) struct Predation {
     pub diet: &'static [Prey],
+    pub poultry: bool,
     pub hunt_below: u16,
     pub capacity: Body,
     pub energy_percent: u16,

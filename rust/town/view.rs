@@ -99,6 +99,7 @@ impl crate::World {
         use life::Death::*;
         for (name, cause) in [
             ("drowned", Drowned),
+            ("injuries", Injury),
             ("starved", Starved),
             ("illness", Illness),
             ("oldAge", Age),
@@ -188,6 +189,7 @@ impl Town {
         let (ducks, goats) = self.stock.ducks_goats();
         let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
+            "interactions":self.contacts.as_ref().map(|book|&book.totals),
             "hasPlaza":self.stores.plaza().is_some(),
             "founders":self.stores.founders(),
             "unhoused":self.residents.iter().filter(|r|r.body.alive() && r.house().is_none()).count(),
@@ -222,7 +224,7 @@ impl Town {
             let (p, moving) = s.fox_position(fox, tick);
             if nearby(p.x, p.y) {
                 result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
-                    "x":p.x,"y":p.y,"moving":moving,"energy":fox.energy,"age":fox.age,
+                    "x":p.x,"y":p.y,"moving":moving,"activity":s.fox_activity(fox),"energy":fox.energy,"age":fox.age,
                     "exposure":s.fox_exposure(fox).view(),"working":s.fox_work(fox),
                     "nextAt":s.fox_ready_at(fox),"affect":crate::fauna::fox_affect(s,fox,&self.wildlife)}));
             }
@@ -260,6 +262,9 @@ impl Town {
                 json!({"id":format!("house-{}",yard.home),"kind":"house","x":x,"y":y,
                 "cellId":format!("h{}",yard.home),"rack":self.stores.rack_view(yard.home),"garden":self.stores.gardens.view(s,yard.home,tick),"food":yard.food,"feed":yard.feed,"bed":yard.bed}),
             );
+        }
+        if let Some(log) = &self.contacts {
+            log.annotate(&mut result, tick, &nearby);
         }
         result.extend(self.construction_entities(s, tick, visible));
         if self.stores.scattered() || !visible(common(s.cols)) {

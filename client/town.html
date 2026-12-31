@@ -251,6 +251,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #journal #dailyTotals{background:#e9f3f5}
 #barterDetail{margin-top:7px;padding-top:6px;border-top:1px solid #42675d;white-space:pre-line;color:#ffdf9d;font-size:13px}
 #barterDetail:empty{display:none}
+#contactOptions:not([hidden]){display:flex;gap:6px;align-items:center;margin:8px 0 3px;color:var(--muted);font-size:12px}
 #filters{display:flex;flex-wrap:wrap;gap:3px;margin-top:10px}
 #filters button{flex:1;padding:4px 0;color:var(--muted);background:transparent;font-size:12px;border-radius:6px;white-space:nowrap}
 #filters button[aria-pressed=true]{background:#205443;color:#fff}
@@ -505,6 +506,8 @@ body:not(.watching) #coordinates {display:none}
   border-radius:0;border-top:1px solid var(--line);color:var(--ink);font-size:13px;padding:7px 2px}
 #worksites button:is(:hover,[aria-pressed=true]) {background:#eef1e4}
 #worksites span {color:#8d591b}
+#animalTools {margin-top:8px;padding:8px;background:#e6f3ec;border-radius:6px}
+#animalTools small {display:block;margin:3px 0;color:#335744}
 #buildTools {margin-top:8px;padding:7px 8px;border-radius:6px;background:#f4f1df}
 #buildTools small {display:block;font-size:12px}
 #buildActions:not([hidden]) {margin-top:5px}
@@ -817,6 +820,11 @@ body.wide-map article #map~*{display:none!important}
       </section>
       <section id="journal">
         <div class="title"><h2>附近动态</h2><button id="freeze" aria-pressed="false">暂停滚动</button></div>
+        <details id="encounterTotals" hidden>
+          <summary>人与动物　<span id="encounterCount"></span></summary>
+          <small id="encounterBreakdown"></small>
+          <small>这里统计全岛累计次数。下方「互动」只显示镜头附近的记录。点选个体可看最近的接触和信任。</small>
+        </details>
         <details id="dailyTotals" hidden>
           <summary>居民日常　<span id="dailyCount"></span></summary>
           <small id="dailyBreakdown"></small>
@@ -830,6 +838,7 @@ body.wide-map article #map~*{display:none!important}
         </details>
         <div id="filters" role="group" aria-label="筛选附近动态">
           <button data-kind="all" aria-pressed="true">全部</button>
+          <button id="encounterFilter" data-kind="contact" aria-pressed="false" hidden>互动</button>
           <button data-kind="animal" aria-pressed="false">动物</button>
           <button data-kind="resident" aria-pressed="false">居民</button>
           <button id="dailyFilter" data-kind="daily" aria-pressed="false" hidden>日常</button>
@@ -837,6 +846,7 @@ body.wide-map article #map~*{display:none!important}
           <button data-kind="plant" aria-pressed="false">草木菌</button>
           <button data-kind="one" aria-pressed="false" hidden>只看它</button>
         </div>
+        <label id="contactOptions" hidden><input id="showFlight" type="checkbox">包括日常避让</label>
         <div id="feed" tabindex="0" aria-label="附近发生的事"></div>
         <small id="feedNote">点记录跟踪个体 · 暂停滚动不会暂停世界</small>
       </section>
@@ -851,6 +861,11 @@ body.wide-map article #map~*{display:none!important}
         <small id="myOuting"></small>
         <div class="actions" id="dailyActions" aria-label="日常活动" hidden></div>
         <div class="actions" id="actions"></div>
+        <div id="animalTools" hidden>
+          <b id="animalFocus">与动物互动</b>
+          <small id="animalHint"></small>
+          <div class="actions"><button data-contact="offer">递草</button><button data-contact="drive">驱赶</button><button data-contact="hunt">捕猎</button></div>
+        </div>
         <div id="buildTools" hidden>
           <b>营建</b>
           <small id="buildHint"></small>
@@ -928,14 +943,16 @@ const buildActions = {
   construct:['续建','带鲜草到工地接续施工，其他人也可出力。']
 };
 const extraActions = {...farmActions,...dailyActions,...portionActions,...buildActions};
-const actions = {forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
+const interactions={offer:'递草',drive:'驱赶',hunt:'捕猎'};
+const encounters={approach:'靠近递草者',offer:'接受投喂',refused:'递草未成',hunt:'猎获',missed:'捕猎落空',drive:'驱赶',bitten:'反咬伤人',flee:'受惊逃离',follow:'跟随',adopt:'随人安家',foxFlee:'避开人群',chase:'追逐家禽',pounce:'扑向家禽',killBird:'捕获家禽',crop:'啃食作物',scraps:'吃掉地上食物'};
+const actions = {...interactions,forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
   ...Object.fromEntries(Object.entries(extraActions).map(([name,[label]])=>[name,label]))};
 const workNames = {...actions,settle:'迁居',barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
 const barterStages = {waiting:['等待交换','等待交换'],weaving:['为交换编篮','等对方编篮'],
   approaching:['前往交付','等待对方靠近'],handover:['交付物品','交付物品']};
 const barterStage = deal => barterStages[deal.stage]?.[deal.selling?0:1] || '准备交换';
 const activities = {...actions, walk:'行走', blocked:'受阻', idle:'闲暇', sleeping:'休息', roaming:'寻找草场',
-  resting:'休息', fleeing:'逃离危险',
+  resting:'休息', fleeing:'逃离危险',avoiding:'避开人群',following:'靠近熟人或食物',handfed:'接受投喂',chasing:'追赶家禽',pouncing:'扑击',
   grazing:'采食', hungry:'觅食未饱', returning:'回棚', feeding:'已吃饲料', sheltering:'避灾', stranded:'被困'};
 const wildlife = {rabbit:'野兔', vole:'田鼠', fox:'狐狸'};
 const domestic = {chicken:'鸡',duck:'鸭',sheep:'绵羊',goat:'山羊'};
@@ -945,8 +962,9 @@ const wildPlants = {grass:'草丛',tree:'树',fungus:'真菌'};
 const crops = {beans:'豆株',turnip:'芜菁'};
 const plants = {...wildPlants,...crops};
 const growth = {growing:'生长',feeding:'分解',dormant:'休眠',wilting:'枯萎',spreading:'繁殖',resting:'静息'};
-const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
+const deathLabel=e=>({injury:'伤重死亡',drowned:'溺亡',starved:'饿死',illness:'病亡',age:'老去'}[e?.exposure?.death]||'死亡');
 const errors = {
+  escaped:'动物已离开或被抢先捕获。',refused:'动物没有吃下鲜草，食物仍在手里。',missed:'捕猎落空。',bitten:'靠得太近，被咬伤了。',
   occupied:'这里已经有人动工，请换一处空地。',no_site:'请靠近正在建造的工地。',no_space:'没有可用空间。',
   pile_full:'附近放下的食物太多，换个位置试试。',
   no_rack:'这里没有可用的晒架。',rack_busy:'架上还有食物，请先腾空晒架。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',no_wet:'晒架已空或粮食已经晒干。',
@@ -2622,7 +2640,7 @@ const subjects = new Map(), habitats = new Map(), peek = $('peek');
 let pinned, hovered, detailKey, hoverKey, specimenKey, initialStocks, sought;
 // Session-local observations. An intention is not a bite. Only a successful
 // server receipt ties a specific mouth to a specific plant, including shares.
-const observation={tick:null, previous:new Map(), history:[], swaps:[], focus:[], filter:'all', frozen:null, repaint:0};
+const observation={tick:null, previous:new Map(), history:[], swaps:[], contacts:[], focus:[], filter:'all', frozen:null, repaint:0};
 const clocks=['resident','animal','plant'].map((group,i)=>{
   const node=make('button',''),name=make('b',''),left=make('strong',''),note=make('small','');
   node.append(name,left,note);
@@ -2720,6 +2738,20 @@ function sharedEvent(e,last,other,visible) {
     daily:true,kind:'resident',icon:'resident',tick:last.tick,cell:e.cellId,x:e.x,y:e.y,
     verb:'和'+name+'结伴',note,tag:'结伴'};
 }
+function encounterNames(x,group=subjects){
+  const label=id=>group.get(id)?actorName(group.get(id)):({'fox':'狐狸','resident':'居民','rabbit':'野兔','vole':'田鼠','livestock':'家畜'}[id.split('-')[0]]||'动物')+' '+shortId(id);
+  const target=label(x.animal),peer=x.actor?label(x.actor):x.other?label(x.other):'访客';
+  return ({approach:target+'走向递草的'+peer,offer:peer+'喂了'+target,refused:peer+'没能喂到'+target,hunt:peer+'捕获'+target,missed:peer+'没能抓住'+target,
+    drive:peer+'驱赶'+target,bitten:target+'咬伤了'+peer,flee:target+'避开'+peer,follow:target+'跟随'+peer,
+    adopt:target+'在'+peer+'家安顿下来',foxFlee:target+'躲开'+peer,chase:target+'追赶'+peer,pounce:target+'扑向'+peer,
+    killBird:target+'捕获'+peer,crop:target+'吃了作物',scraps:target+'吃了地上的食物'})[x.kind]||'动物互动';
+}
+function encounterSummary(count){
+  $('encounterTotals').hidden=$('encounterFilter').hidden=!count;
+  if(!count)return;
+  text('encounterCount','投喂 '+(count.offer||0)+' 次 · 驱赶 '+(count.drive||0)+' 次');
+  text('encounterBreakdown',Object.keys(encounters).filter(k=>count[k]).map(k=>encounters[k]+' '+count[k]).join(' · ')||'尚未发生接触');
+}
 function compare(before,e,current) {
   const kind=groupOf(e), energy=e.energy-before.energy;
   const report=(verb,note,tag,shoot=null)=>({
@@ -2731,6 +2763,7 @@ function compare(before,e,current) {
   // Only the receipt for that tick can say what succeeded or failed.
   if(kind==='resident' && e.lastAction?.tick===snapshot.tick && e.lastAction.action!=='barter'){
     const {action,code}=e.lastAction, label=actions[action];
+    if(interactions[action] && e.encounter?.tick===snapshot.tick)return;
     if(code!=='ok')return {...report(label+'中断',actionError(action,code) || code,'中断'),daily:!!dailyActions[action]};
     if(dailyActions[action] && e.needs && before.needs){
       const changes=Object.entries(needLabels).filter(([k])=>e.needs[k]!==before.needs[k])
@@ -2824,10 +2857,10 @@ function trackId(id) {
   pin(id);
   if(matchMedia('(max-width:900px)').matches)$('subject').scrollIntoView({block:'nearest'});
 }
-const aboutPinned=row=>row.id===pinned || row.shoot===pinned || row.peer===pinned || row.companion===pinned;
+const aboutPinned=row=>row.contact?.includes(pinned) || row.id===pinned || row.shoot===pinned || row.peer===pinned || row.companion===pinned;
 function inFilter(row){
   const {filter}=observation;
-  return filter==='all' || filter===row.kind || (filter==='daily' && row.daily)
+  return filter==='all' || (filter==='contact' && row.contact && (!row.flight || $('showFlight').checked)) || filter===row.kind || (filter==='daily' && row.daily)
     || (filter==='barter' && row.peer) || (filter==='one' && aboutPinned(row));
 }
 $('followTarget').onclick=()=>{
@@ -2843,7 +2876,8 @@ function showLog() {
   $('journal').classList.toggle('frozen',paused);
   text('freeze',paused?'恢复滚动':'暂停滚动');
   text('feedNote',paused?'列表已暂停 · 地图和世界仍在运行':'点记录跟踪个体 · 时间为当天已过秒数');
-  const visible=o.frozen?o.frozen.filter(inFilter):o.filter==='barter'?o.swaps:
+  $('contactOptions').hidden=o.filter!=='contact';
+  const visible=o.frozen?o.frozen.filter(inFilter):o.filter==='contact'?o.contacts.filter(inFilter):o.filter==='barter'?o.swaps:
     o.filter==='one'?o.focus:o.history.filter(inFilter);
   const feed=$('feed');
   const list=visible.slice(0,paused?100:24).map(row=>{
@@ -2856,6 +2890,7 @@ function showLog() {
   });
   if(!list.length){
     const empty=paused?'暂停时没有相关记录。':o.filter==='one'?'等待这个个体的新变化。':
+      o.filter==='contact'?'正在观察投喂、驱赶和捕猎等接触。勾选日常避让也能看到动物躲开谁。':
       o.filter==='barter'?'还没在附近看到交换结果。点选居民可查看交换意向。':
       o.filter==='daily'?'正在留意附近居民找伴、玩耍、放松和洗漱的动静。':
       o.filter==='animal'?'最近没有看到动物取食或逃离。可点「开局回放」观察觅食。':'正在观察附近的变化…';
@@ -2866,9 +2901,10 @@ function showLog() {
   o.repaint=0;
 }
 function freeze(on) {
-  observation.frozen=on?[...new Set([...observation.history,...observation.focus,...observation.swaps])].sort((a,b)=>b.tick-a.tick):null;
+  observation.frozen=on?[...new Set([...observation.history,...observation.focus,...observation.swaps,...observation.contacts])].sort((a,b)=>b.tick-a.tick):null;
   showLog();
 }
+$('showFlight').onchange=showLog;
 $('freeze').onclick=()=>freeze(!observation.frozen);
 for(const b of $('filters').children)b.onclick=()=>{
   observation.filter=b.dataset.kind;
@@ -2882,8 +2918,10 @@ function resetJournal() {
   observation.tick=null;
   observation.history=[];
   observation.swaps=[];
+  observation.contacts=[];
   $('barterTotals').open=false;
   barterSummary(null);
+  $('encounterTotals').open=false;encounterSummary(null);
   $('dailyTotals').open=false;
   dailySummary(null);
   observation.focus=[];
@@ -2902,6 +2940,28 @@ function observe(lives) {
     if(!inView(e))continue;
     next.set(e.id,e);
     if(e.bite)bitten.add(e.bite.shootId);
+  }
+  // A recent encounter may survive skipped frames, as long as its actual
+  // timestamp lies in this connection's observation window.
+  if(o.tick!=null && t>o.tick){
+    const receipts=new Set();
+    for(const e of next.values()){
+      const x=e.encounter;
+      if(!x || x.tick<=o.tick || x.tick>t)continue;
+      const key=[x.tick,x.kind,x.animal,x.actor,x.other].join('/');
+      if(receipts.has(key))continue;
+      receipts.add(key);
+      const lead=['drive','hunt','missed','refused'].includes(x.kind)?x.actor:x.animal;
+      const subject=next.get(lead)||e;
+      const tag=subject.id===lead?encounters[x.kind]:'参与互动';
+      const flight=x.kind==='foxFlee'||(x.kind==='flee'&&!x.other);
+      const row={id:subject.id,kind:groupOf(subject),name:actorName(subject),tick:x.tick,cell:subject.cellId,
+        x:subject.x,y:subject.y,icon:typeOf(subject),verb:tag,note:encounterNames(x,next),flight,
+        tag:flight||['refused','missed'].includes(x.kind)?'':tag,contact:[x.animal,x.actor,x.other].filter(Boolean)};
+      events.push(row);
+      o.contacts.unshift(row);
+      if(o.contacts.length>180)o.contacts.pop();
+    }
   }
   if(o.tick===t-1){
     // Both residents report the same handover. Keep a single receipt, even
@@ -2929,6 +2989,7 @@ function observe(lives) {
       if(row)events.push(row);
     }
   }
+  if(events.some(row=>row.contact))o.contacts.sort((a,b)=>b.tick-a.tick);
   o.tick=t;
   o.previous=next;
   if(events.length){
@@ -3081,7 +3142,9 @@ function subjectInfo(e) {
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
   const description = [kind,e.kind==='resident' && (e.home?'住处 '+e.home:e.home===null && '未定居'),
-    coords(e),activity(e),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
+    coords(e),activity(e),e.working?.animal && '目标 '+e.working.animal,
+    e.trust!=null && '信任 '+e.trust+'/100'+(e.friend?' · '+companionName(e.friend,subjects):''),
+    e.encounter && '最近 · '+encounterNames(e.encounter),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
     e.rainNow!=null && (e.roof?'屋檐下':'露天')+' · '+rainText(e.rainNow),
     e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',
     e.hunger!=null && '饥饿 '+e.hunger+'/12 · 体力 '+e.stamina+'/10 · 手持 '+e.carrying,
@@ -3206,7 +3269,7 @@ function pin(id) {
   select(pinned)?.classList.remove('pinned');
   pinned=id;
   if(observer)observer.following=!!id;
-  observation.focus=id?[...new Set([...observation.history,...observation.swaps,...(observation.frozen || [])])]
+  observation.focus=id?[...new Set([...observation.history,...observation.swaps,...observation.contacts,...(observation.frozen || [])])]
     .filter(aboutPinned).sort((a,b)=>b.tick-a.tick).slice(0,50):[];
   showLog();
   detailKey=initialStocks=null;
@@ -3276,6 +3339,7 @@ function activity(e) {
   if (e.needs?.visiting)return '找同伴';
   if (e.kind==='resident' && workNames[e.activity])return '闲暇';
   if (e.kind==='me') return '由你控制';
+  if(['avoiding','following','fleeing','handfed','chasing','pouncing'].includes(e.activity))return activities[e.activity];
   if (e.kind==='fox') return e.moving?'前往猎场':'停留';
   if (e.bite)return '吃到草丛 '+shortId(e.bite.shootId);
   if (searchTarget(e))return '正在探索';
@@ -3419,7 +3483,36 @@ function inspect(cell) {
   }
   $('members').replaceChildren(...list);
 }
+function contactTools(){
+  const tools=$('animalTools'), selected=subjects.get(pinned);
+  tools.hidden=!snapshot.game.state.interactions || !!personal.working || personal.exposure?.alive===false;
+  if(tools.hidden)return;
+  const animal=selected && (wildlife[selected.kind] || selected.kind==='livestock')?selected:null;
+  text('animalFocus',animal?actorName(animal)+' · 距离 '+Math.ceil(Math.hypot(animal.x-viewpoint.x,animal.y-viewpoint.y)):'与动物互动');
+  let available=false;
+  for(const button of tools.querySelectorAll('button')){
+    const name=button.dataset.contact;
+    const option=animal && personal.animalActions?.some(x=>x.target===animal.id && x.action===name);
+    button.hidden=!animal || name==='hunt' && !['rabbit','vole'].includes(animal.kind) || name==='offer' && animal.kind==='fox';
+    button.disabled=!!pending || !option;
+    available ||= !!option;
+  }
+  text('animalHint',!animal?'点选一只动物，可尝试递草、驱赶或捕猎。':
+    animal.kind==='fox'?'64 以内可以驱赶，贴身可能被咬伤。':
+    '递草需鲜草和愿意进食的动物，结束时距离须在 25 内。'+(animal.kind==='livestock'?'连续投喂可建立信任。':'空手可在 34 内尝试捕猎，结束时须在 16 内。')+(available?'':' 先靠近或检查手持物。'));
+}
+for(const button of $('animalTools').querySelectorAll('button')){
+  button.onclick=()=>{
+    const name=button.dataset.contact;
+    if(!personal || archives || pending || !personal.animalActions?.some(x=>x.target===pinned && x.action===name))return;
+    const target=pinned;
+    stop();
+    pending={type:'act',seq:++seq,name,target};
+    send(pending);renderActions();
+  };
+}
 function renderActions() {
+  contactTools();
   text('here',coords(viewpoint));
   showExposure();
   showNeeds('myNeeds',personal.needs,personal.shelterNeed);
@@ -3701,6 +3794,7 @@ $('coordinates').onsubmit=event=>{
 
 function render(redraw = true) {
   const state = snapshot.game.state;
+  encounterSummary(state.interactions);
   dailySummary(state.daily);
   barterSummary(state.barter);
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
@@ -3809,6 +3903,7 @@ function render(redraw = true) {
     }
     selection.value = cells.has(previous) && inView(cells.get(previous).land,50) ? previous : '';
   }
+  if(personal)contactTools();
   const follow = subjects.get(pinned);
   const label = follow && follow.kind!=='me'?'跟随 '+actorName(follow):observer?'跟随镜头':'跟随脚下';
   if(selection.options[0].text!==label) selection.options[0].text=label;
@@ -3843,6 +3938,7 @@ function cancelWork(){
 }
 $('cancelWork').onclick=cancelWork;
 for (const [name,label] of Object.entries(actions)) {
+  if(interactions[name])continue;
   const b = make('button',label);
   b.value = name;
   b.hidden = !['take','store','eat','forage','feed','rest'].includes(name);
@@ -3858,7 +3954,7 @@ for (const [name,label] of Object.entries(actions)) {
   };
   $(buildActions[name]?'buildActions':dailyActions[name]?'dailyActions':farmActions[name]?'fieldActions':'actions').append(b);
 }
-const actionButtons=$('myActions').querySelectorAll('.actions button');
+const actionButtons=$('myActions').querySelectorAll('.actions button:not([data-contact])');
 $('stop').onclick = stop;
 
 // Observer input only requests a different public view. Keep the requested

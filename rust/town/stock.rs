@@ -1,11 +1,14 @@
 //! A real bite or a visit to the trough fills the same stomach. Digestion
 //! frees space again, without resetting any animal at a global mealtime.
 
+mod bonds;
+
 use super::{CAP, COLS, Motion, Yard, adjacent, behavior::grid_distance, land, safe, travel};
 #[cfg(test)]
 use super::{behavior::distance, neighbours, place, travel::center};
 use crate::{
     affect::{Affect, Stimulus},
+    contact::Bond,
     ecology::{CYCLE, EcologySave, MAX_SAFE, draw},
     environment::{self, DEEP, Exposure},
     fauna::{
@@ -175,6 +178,9 @@ enum Activity {
     Sheltering,
     RainCover,
     Anticipating,
+    Following,
+    Fleeing,
+    HandFed,
     Stranded,
 }
 
@@ -196,9 +202,11 @@ const MAX_PAUSE: u16 = 96;
 #[serde(deny_unknown_fields)]
 struct Animal {
     id: u64,
-    // The founding site is a location. Only a real yard there provides a
-    // roof, a trough and somewhere to collect eggs and milk.
+    // An animal begins at a landing and may later settle at a keeper's yard.
+    // Only a real yard provides a roof, a trough and somewhere to leave food.
     home: usize,
+    #[serde(default, skip_serializing_if = "bonds::empty")]
+    bond: Bond,
     cell: usize,
     #[serde(default)]
     motion: Motion,
@@ -252,6 +260,7 @@ impl Animal {
         Self {
             id,
             home,
+            bond: Bond::default(),
             cell: home,
             motion: Motion::at(Self::resting_place(home, id, cols)),
             exposure: Exposure::default(),
@@ -968,12 +977,13 @@ impl Stock {
                     a.unborn = Some(Genome::founder(eco.seed ^ 0x9f15, a.id));
                 }
             }
-            if a.activity == Activity::Anticipating
-                && (version < 17
-                    || !eco.spatial()
-                    || a.eaten != a.species.traits().ration
-                    || u64::from(a.clock.digestion) > HORIZON
-                    || a.shoot.is_some())
+            if (version < 19 && (!bonds::empty(&a.bond) || a.activity.social()))
+                || a.activity == Activity::Anticipating
+                    && (version < 17
+                        || !eco.spatial()
+                        || a.eaten != a.species.traits().ration
+                        || u64::from(a.clock.digestion) > HORIZON
+                        || a.shoot.is_some())
                 || a.activity == Activity::RainCover && (version < 16 || !eco.spatial())
                 || !a.motion.restore(version, a.cell, eco.cols)
                 || (version < 7 && !land(eco, a.cell))
@@ -1089,6 +1099,14 @@ impl Stock {
                             }
                             None if eco.spatial() && a.activity == Activity::RainCover => {
                                 a.motion.position.distance_squared(p) > 170.01 * 170.01
+                            }
+                            None if eco.spatial()
+                                && matches!(
+                                    a.activity,
+                                    Activity::Following | Activity::Fleeing
+                                ) =>
+                            {
+                                a.motion.position.distance_squared(p) > 125.01 * 125.01
                             }
                             None if eco.spatial() && a.activity == Activity::Returning => {
                                 p != travel::at(a.home, eco.cols)
@@ -1295,6 +1313,15 @@ impl Stock {
         }
         for k in 0..adults {
             let a = &mut self.animals[k];
+            if matches!(a.activity, Activity::Following | Activity::Fleeing)
+                && (!safe_at(eco, a.motion.position)
+                    || a.motion.goal.is_some_and(|p| {
+                        !safe_at(eco, p) || !safe_at(eco, a.motion.position.toward(p, 10.))
+                    }))
+            {
+                a.motion.goal = None;
+                a.clock.wait = 0;
+            }
             if a.activity == Activity::Anticipating {
                 let mut interrupt =
                     a.eaten < a.species.traits().ration || !safe_at(eco, a.motion.position);
@@ -1340,6 +1367,9 @@ impl Stock {
                 if !a.motion.advance(eco, &mut a.cell, speed) {
                     a.shoot = None;
                     a.activity = Activity::Stranded;
+                } else if a.activity == Activity::Following && a.motion.goal.is_none() {
+                    // Wait long enough to see whether the offer still stands.
+                    a.clock.wait = 12;
                 } else if a.activity == Activity::Anticipating {
                     if a.motion
                         .goal
@@ -1489,6 +1519,7 @@ impl Stock {
             "produced":a.produced,"affect":a.affect(eco, &self.animals),"exposure":a.exposure.view(),
             "brood":match a.brood {Brood::Ready=>"ready", Brood::Expecting(_)=>"expecting", Brood::Nursing(_)=>"nursing"}
             });
+            a.relationship(&mut view, tick);
             if a.activity==Activity::Hungry && a.shoot.is_none()
                 && let Some(p)=a.motion.goal.filter(|p|nearby(p.x,p.y)) {
                 view["searchGoal"]=json!(p);
@@ -1557,6 +1588,7 @@ mod tests {
     use crate::ecology::Ecology;
 
     mod adaptive;
+    mod bonds;
     mod diversity;
     mod free_range;
     mod raincover;

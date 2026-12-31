@@ -169,6 +169,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "shared",
             "spoiled",
             "unhoused",
+            "approach",
+            "offersAccepted",
+            "refused",
+            "follow",
+            "adopt",
+            "flee",
+            "foxFlee",
+            "chase",
+            "pounce",
+            "killBird",
+            "drive",
+            "bitten",
+            "hunt",
+            "missed",
+            "crop",
+            "scraps",
+            "injuries",
         ];
         let mut out = io::BufWriter::new(io::stdout().lock());
         writeln!(out, "{}", fields.join(","))?;
@@ -183,11 +200,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .filter(|g| g["residents"].as_u64() != Some(0))
                 .count();
             row["groups"] = serde_json::json!(groups.len());
+            if let Some(events) = row["interactions"].as_object().cloned() {
+                for (key, value) in events {
+                    row[if key == "offer" {
+                        "offersAccepted"
+                    } else {
+                        &key
+                    }] = value;
+                }
+            }
             row["occupied"] = serde_json::json!(occupied);
             for (k, v) in row["construction"].as_object().unwrap().clone() {
                 row[k] = v;
             }
-            writeln!(out, "{}", fields.map(|key| row[key].to_string()).join(","))?;
+            writeln!(
+                out,
+                "{}",
+                fields
+                    .map(|key| row[key].as_u64().unwrap_or_default().to_string())
+                    .join(",")
+            )?;
         }
         return Ok(());
     }

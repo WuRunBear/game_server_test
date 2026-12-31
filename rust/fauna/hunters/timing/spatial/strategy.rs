@@ -24,7 +24,7 @@ impl Miss {
             && now - self.tick < RETENTION
     }
 
-    fn penalty(self, p: Point, now: u64) -> i32 {
+    pub(super) fn penalty(self, p: Point, now: u64) -> i32 {
         let distance = self.at.distance_squared(p).sqrt();
         let fresh = RETENTION.saturating_sub(now.saturating_sub(self.tick));
         (f64::from(self.streak) * 165. * (1. - distance / ALERT).max(0.) * fresh as f64
@@ -86,10 +86,15 @@ impl Search {
         Some((cost, i32::from(depth) * 6))
     }
 
-    pub(super) fn choose(&self, s: &EcologySave, diet: &Predation, wildlife: &Wildlife) -> Hunt {
+    pub(super) fn ranked(
+        &self,
+        s: &EcologySave,
+        diet: &Predation,
+        wildlife: &Wildlife,
+    ) -> (Hunt, i32) {
         let energy = u16::from(self.energy);
         if energy >= diet.hunt_below {
-            return Hunt::Search;
+            return (Hunt::Search, 0);
         }
         let track = self.track;
         let at = track.position;
@@ -123,10 +128,10 @@ impl Search {
             }
         }
         match best {
-            Some(((_, Reverse(id)), p)) if within_reach(at, p) => Hunt::Pounce(id),
-            Some((_, p)) => Hunt::Closing(p),
-            None if seen => Hunt::Wait,
-            None => Hunt::Search,
+            Some(((value, Reverse(id)), p)) if within_reach(at, p) => (Hunt::Pounce(id), value),
+            Some(((value, _), p)) => (Hunt::Closing(p), value),
+            None if seen => (Hunt::Wait, 0),
+            None => (Hunt::Search, 0),
         }
     }
 }

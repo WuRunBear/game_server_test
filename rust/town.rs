@@ -6,6 +6,7 @@ mod behavior;
 mod building;
 mod climate;
 mod daily;
+mod encounters;
 pub use barter::BarterPolicy;
 pub use daily::DailyPolicy;
 mod foxes;
@@ -25,6 +26,7 @@ mod trade;
 mod travel;
 mod view;
 
+use crate::contact::{Animal, Keeper, Person, Signal, Target};
 use crate::ecology::{CYCLE, Ecology, EcologySave, draw, safe_ground as safe};
 use crate::fauna::{Wildlife, deposit, grazing::Consumer};
 use crate::motion::Point;
@@ -217,6 +219,8 @@ struct Resident {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Town {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    contacts: Option<encounters::Log>,
     #[serde(default)]
     barter: barter::Book,
     stores: Stores,
@@ -249,7 +253,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=18, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=19, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -263,12 +267,13 @@ impl TownSave {
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
         let s = &eco.state;
-        if (self.version == 18) != t.stores.scattered()
+        if (self.version >= 18) != t.stores.scattered()
             || !t.stores.valid_landings(s)
             || t.residents.len() < t.stores.founders()
         {
             return Err("invalid town founding".into());
         }
+        t.restore_contacts(self.version, tick, s)?;
         if t.stores.cols() != s.cols {
             return Err("invalid settlement width".into());
         }
@@ -412,9 +417,11 @@ impl TownSave {
             }
         }
         t.stock.restore_motion(self.version, s, tick % CYCLE)?;
-        t.stock
-            .validate(&t.stores.landings.unwrap_or_else(|| homes(s.cols)), s)?;
-        t.stock.validate_yards(&t.stores.yards)?;
+        let mut sites = t.stores.landings.unwrap_or_else(|| homes(s.cols)).to_vec();
+        if self.version >= 19 {
+            sites.extend(t.stores.yards.iter().map(|y| y.home));
+        }
+        t.stock.validate(&sites, s)?;
         t.wildlife.restore(self.version, s, tick % CYCLE)?;
         t.restore_foxes(self.version, tick % CYCLE, &mut eco)?;
         Ok((eco, t))
@@ -482,6 +489,7 @@ impl Town {
     ) -> Self {
         let cols = s.cols;
         Self {
+            contacts: landings.map(|_| encounters::Log::default()),
             barter: barter::Book::new(residents.len()),
             stores: Stores {
                 landings,
@@ -513,7 +521,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: if self.stores.scattered() { 18 } else { 17 },
+            version: if self.stores.scattered() { 19 } else { 17 },
             ecology,
             settlement: self.clone(),
         }
@@ -553,7 +561,11 @@ impl Town {
         }
         eco.terrain.life_step(&mut eco.state, tick);
         let adaptive = self.stores.enabled(SupplyPolicy::Adaptive);
-        eco.town_hunters(tick, &mut self.wildlife, adaptive);
+        if self.contacts.is_some() {
+            self.before_hunt(eco, tick, players);
+        } else {
+            eco.town_hunters(tick, &mut self.wildlife, adaptive);
+        }
         use crate::fauna::grazing::Foraging;
         let strategy = if adaptive {
             Foraging::Adaptive
@@ -591,6 +603,9 @@ impl Town {
         });
         self.stores.gardens.step(&mut eco.state, tick);
         self.stores.portions.age(&mut eco.state, tick);
+        if self.contacts.is_some() {
+            self.after_grazing(&mut eco.state, tick, players);
+        }
         self.advance_people(tick, &mut eco.state, players);
         if phase == CYCLE {
             let rain_start = self.stores.gardens.rain_start();

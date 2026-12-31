@@ -17,7 +17,9 @@ use crate::{
     },
 };
 use serde::{Deserialize, Serialize};
+mod encounters;
 mod strategy;
+use encounters::{Encounter, Neighbours};
 use strategy::{Miss, Search};
 
 struct Round {
@@ -43,6 +45,8 @@ pub(super) struct Track {
     // Prey ID. The schedule's ready tick is the end of this action.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pounce: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    encounter: Option<Encounter>,
     exposure: Exposure,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     miss: Option<Miss>,
@@ -56,10 +60,15 @@ impl Track {
             position,
             goal: None,
             pounce: None,
+            encounter: None,
             exposure: Exposure::default(),
             miss: None,
             distance: 0.,
         }
+    }
+
+    pub(super) fn moving(self) -> bool {
+        self.goal.is_some() || self.pounce.is_some() || self.encounter.is_some()
     }
 
     pub(super) fn valid(self, cell: usize, cols: usize, now: u64, ready: u64) -> bool {
@@ -75,6 +84,9 @@ impl Track {
             && self.miss.is_none_or(|m| inside(m.at) && m.valid(now))
             && self.exposure.valid()
             && self.exposure.alive()
+            && self
+                .encounter
+                .is_none_or(|event| event.valid(self, now, ready))
             && self.pounce.is_none_or(|id| {
                 (1..MAX_SAFE).contains(&id)
                     && self.goal.is_none()
@@ -84,11 +96,25 @@ impl Track {
             && (0.0..100.).contains(&self.distance)
     }
 
-    fn walk(&mut self, s: &EcologySave, wildlife: &Wildlife, adaptive: bool) -> bool {
+    fn walk(
+        &mut self,
+        s: &EcologySave,
+        wildlife: &Wildlife,
+        adaptive: bool,
+        town: Option<&Neighbours<'_>>,
+    ) -> bool {
         // Continue closing at normal speed during the strike. A fleeing
         // animal can still break contact, disappear or reach unsafe water.
-        let goal = if let Some(id) = self.pounce {
-            let Some((_, p)) = wildlife.prey_by_id(id) else {
+        let goal = if self.pounce.is_some() || matches!(self.encounter, Some(Encounter::Strike(_)))
+        {
+            let target = match self.encounter {
+                Some(Encounter::Strike(id)) => town.and_then(|t| t.bird(id)),
+                _ => self
+                    .pounce
+                    .and_then(|id| wildlife.prey_by_id(id))
+                    .map(|(_, p)| p),
+            };
+            let Some(p) = target else {
                 return false;
             };
             if !safe_at(s, self.position) || !safe_at(s, p) {
@@ -109,6 +135,9 @@ impl Track {
             || (adaptive && here.depth <= environment::DEEP && ahead.depth > environment::DEEP)
         {
             self.goal = None;
+            if !matches!(self.encounter, Some(Encounter::Strike(_))) {
+                self.encounter = None;
+            }
             return false;
         }
         self.distance += self.position.distance_squared(next).sqrt();
@@ -154,6 +183,8 @@ impl EcologySave {
                 a.track.is_some() != (town_version >= 7)
                     || town_version < 8 && a.track.is_some_and(|t| t.pounce.is_some())
                     || (town_version < 17 || !adaptive) && a.track.is_some_and(|t| t.miss.is_some())
+                    || (town_version < 19 || !adaptive)
+                        && a.track.is_some_and(|t| t.encounter.is_some())
             })
         {
             return Err("hunter positions disagree with town version".into());
@@ -165,10 +196,18 @@ impl EcologySave {
         let clock = self.hunter_clock.as_ref()?;
         let i = clock.0.binary_search_by_key(&fox.id, |a| a.id).ok()?;
         let a = clock.0[i];
-        a.track?.pounce?;
-        Some(serde_json::json!({
+        let track = a.track?;
+        let poultry = matches!(track.encounter, Some(Encounter::Strike(_)));
+        if !poultry && track.pounce.is_none() {
+            return None;
+        }
+        let mut action = serde_json::json!({
             "action": "pounce", "startedAt": a.ready - POUNCE, "endsAt": a.ready
-        }))
+        });
+        if poultry {
+            action["prey"] = "livestock".into();
+        }
+        Some(action)
     }
 
     pub(crate) fn fox_exposure(&self, fox: &Fox) -> Exposure {
@@ -311,6 +350,7 @@ impl Pack {
                 (i != j
                     && a.trip.is_none()
                     && a.track.unwrap().pounce.is_none()
+                    && a.track.unwrap().encounter.is_none()
                     && d <= 120. * 120.
                     && safe_at(s, p)
                     && self.blocked(s, self.mobile[j]).is_none())
@@ -327,6 +367,7 @@ impl Pack {
         i: usize,
         wildlife: &mut Wildlife,
         round: &Round,
+        mut town: Option<&mut Neighbours<'_>>,
     ) {
         let Round {
             tick,
@@ -344,29 +385,65 @@ impl Pack {
             // while recovering, with no teleport if there is no way out.
             let a = &mut clock.0[i];
             a.track.as_mut().unwrap().pounce = None;
+            a.track.as_mut().unwrap().encounter = None;
             if track.goal.is_none_or(|p| p == at || !safe_at(s, p)) {
                 a.track.as_mut().unwrap().goal = refuge(s, at, roll, |_| true);
             }
             a.ready = a.ready.max(tick + 1);
             return;
         }
+        if track.encounter == Some(Encounter::Flee) {
+            let a = &mut clock.0[i];
+            if a.ready <= tick || track.goal == Some(at) {
+                a.rest(tick + SEARCH);
+            }
+            return;
+        }
+        if let Some(town) = town.as_deref_mut()
+            && town.avoid_people(s, &mut clock.0[i], f, tick)
+        {
+            return;
+        }
         let diet = *self.world.get::<Predation>(entity).unwrap();
-        if let Some(target) = track.pounce {
-            let caught = diet.strike(
+        let caught = if let Some(target) = track.pounce {
+            Some(diet.strike(
                 s,
                 at,
                 (f.id, tick),
                 target,
                 &mut self.world.get_mut::<Body>(entity).unwrap(),
                 wildlife,
-            );
+            ))
+        } else if let Some(Encounter::Strike(id)) = track.encounter {
+            Some(town.as_deref_mut().is_some_and(|near| {
+                near.strike(
+                    s,
+                    (f.id, tick),
+                    at,
+                    id,
+                    &diet,
+                    &mut self.world.get_mut::<Body>(entity).unwrap(),
+                )
+            }))
+        } else {
+            None
+        };
+        if let Some(caught) = caught {
             if adaptive {
                 clock.0[i].track.as_mut().unwrap().record(tick, caught);
             }
             self.stats.hunts += 1;
             self.sync(entity, &mut s.foxes[i]);
             let gain = s.foxes[i].energy - f.energy;
-            clock.0[i].rest(tick + 120 + jitter + u64::from(gain) * 10);
+            let recovery = 120 + jitter + u64::from(gain) * 10;
+            // A well-fed bird can be larger than a wild meal, but a saved
+            // hunter deadline cannot extend beyond the recovery window.
+            let delay = if track.encounter.is_some() {
+                recovery.min(RECOVERY)
+            } else {
+                recovery
+            };
+            clock.0[i].rest(tick + delay);
             return;
         }
         let walking = track.goal.is_some();
@@ -377,7 +454,14 @@ impl Pack {
             energy: f.energy,
         };
         let hunt = if adaptive {
-            search.choose(s, &diet, wildlife)
+            let (hunt, value) = search.ranked(s, &diet, wildlife);
+            if let Some(town) = town
+                && town.pursue(s, &mut clock.0[i], &search, &diet, value)
+            {
+                return;
+            }
+            clock.0[i].track.as_mut().unwrap().encounter = None;
+            hunt
         } else {
             diet.pursue(s, at, u16::from(f.energy), wildlife)
         };
@@ -448,12 +532,19 @@ impl Schedule {
         let track = self.track.as_mut().unwrap();
         track.goal = None;
         track.pounce = None;
+        track.encounter = None;
         self.ready = until;
     }
 }
 
 impl Ecology {
-    pub(super) fn spatial_hunters(&mut self, tick: u64, wildlife: &mut Wildlife, adaptive: bool) {
+    pub(super) fn spatial_hunters(
+        &mut self,
+        tick: u64,
+        wildlife: &mut Wildlife,
+        adaptive: bool,
+        mut town: Option<Neighbours<'_>>,
+    ) {
         let s = &mut self.state;
         let mut clock = s.hunter_clock.take().expect("town hunters");
         let pack = &mut self.fauna.pack;
@@ -485,7 +576,7 @@ impl Ecology {
                     s.events.fox_moves += 1;
                     a.ready = tick + 120;
                 }
-            } else if track.walk(s, wildlife, adaptive) {
+            } else if track.walk(s, wildlife, adaptive, town.as_ref()) {
                 cost += MOVE_COST;
                 s.events.fox_moves += 1;
             }
@@ -523,7 +614,7 @@ impl Ecology {
                     || local.burning)
             {
                 let n = s.foxes.len();
-                pack.decide(s, &mut clock, i, wildlife, &round);
+                pack.decide(s, &mut clock, i, wildlife, &round, town.as_mut());
                 reindex |= n != s.foxes.len();
             }
             i += 1;

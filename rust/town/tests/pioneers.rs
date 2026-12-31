@@ -79,7 +79,24 @@ fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let ai = w.observe_actor("resident-300", false).unwrap();
     assert!(ai["home"].is_null() && ai["homeFood"].is_null() && ai["market"].is_null());
     let saved = t.save(s.clone());
-    assert_eq!(saved.version, 18);
+    assert_eq!(saved.version, 19);
+    let mut legacy = saved.clone();
+    legacy.version = 18;
+    assert!(legacy.clone().restore(s.seed, 0, &[]).is_err());
+    legacy.settlement.contacts = None;
+    assert!(legacy.restore(s.seed, 0, &[]).unwrap().1 == *t);
+    let mut invalid = saved.clone();
+    invalid.settlement.contacts = None;
+    assert!(invalid.restore(s.seed, 0, &[]).is_err());
+    let mut invalid = saved.clone();
+    invalid
+        .settlement
+        .contacts
+        .as_mut()
+        .unwrap()
+        .totals
+        .insert("fiction".to_owned(), 1);
+    assert!(invalid.restore(s.seed, 0, &[]).is_err());
     let mut invalid = saved.clone();
     invalid.settlement.stores.landings.as_mut().unwrap()[1] = sites[0];
     assert!(invalid.restore(s.seed, 0, &[]).is_err());
@@ -120,7 +137,11 @@ fn landings_repeat_for_the_same_seed_and_change_with_the_world() {
 fn pioneers_harvest_build_and_move_in_without_a_controller() {
     let mut w = open();
     for tick in [375, CYCLE, 2 * CYCLE + 137, 4 * CYCLE] {
+        let before = inventory(&w);
         w.advance_empty(tick - w.tick()).unwrap();
+        if tick == 375 {
+            assert_eq!(inventory(&w), before);
+        }
         let data = serde_json::to_vec(&w.save()).unwrap();
         let restored = World::open(
             NAME,
@@ -166,4 +187,204 @@ fn pioneers_harvest_build_and_move_in_without_a_controller() {
             && c["construction"]["moves"].as_u64().unwrap() > 0
     );
     assert!(c["settlements"].as_array().unwrap().len() > 1);
+    for k in ["offer", "flee", "drive", "chase"] {
+        assert!(c["interactions"][k].as_u64().is_some_and(|n| n > 0), "{k}");
+    }
+}
+
+#[test]
+fn guest_can_resume_an_action_on_the_same_individual_after_restart() {
+    let mut w = open();
+    let (id, key) = w.connect(None).unwrap();
+    let (_, me) = w.project(&id).unwrap();
+    let option = me["animalActions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["action"] == "drive" && a["target"].as_str().unwrap().starts_with("livestock-"))
+        .unwrap();
+    let target = option["target"].as_str().unwrap();
+    assert_eq!(w.act(&id, 1, "hunt", target, None), "invalid_action");
+    assert_eq!(
+        w.act(&id, 2, "drive", "livestock-01", None),
+        "invalid_action"
+    );
+    assert_eq!(w.act(&id, 3, "drive", target, None), "started");
+    for _ in 0..6 {
+        w.step().unwrap();
+    }
+    let mut resumed = World::open(NAME, "town", 128, Some(w.save())).unwrap();
+    resumed.connect(Some(&key)).unwrap();
+    let (_, me) = resumed.project(&id).unwrap();
+    assert_eq!(me["working"]["animal"], target);
+    for _ in 6..12 {
+        w.step().unwrap();
+        resumed.step().unwrap();
+    }
+    assert!(resumed.save() == w.save());
+    let (_, me) = resumed.project(&id).unwrap();
+    assert_eq!(me["lastAction"]["action"], "drive");
+    assert_eq!(me["lastAction"]["code"], "ok");
+}
+
+#[test]
+fn one_bite_one_feeder_even_if_two_orders_race_and_a_guest_moves() {
+    let (mut s, mut t) = fixture();
+    t.contacts = Some(Default::default());
+    let a = t
+        .stock
+        .contacts(0)
+        .into_iter()
+        .find(|a| a.hungry && !behavior::danger_at(&s, a.at))
+        .unwrap();
+    let target = String::from(a.target);
+    t.join("visitor");
+    t.visitors.get_mut("visitor").unwrap().carrying = 2;
+    let offer = json!({"action":"offer","target":target});
+    assert!(
+        t.personal(&s, 0, "visitor", a.at)["animalActions"]
+            .as_array()
+            .unwrap()
+            .contains(&offer)
+    );
+    assert_eq!(
+        t.act(&mut s, 0, "visitor", a.at, "offer", &target),
+        "started"
+    );
+    t.traveled("visitor", 1, a.at, a.at.steer(1., 0., 3.));
+    assert!(t.visitors["visitor"].working.is_none());
+    assert_eq!(t.visitors["visitor"].carrying, 2);
+    for i in 0..2 {
+        let r = &mut t.residents[i];
+        r.motion.position = a.at;
+        r.cell = a.at.cell(s.cols);
+        r.body = Human::new(8, 0);
+        r.body.carrying = 2;
+        let seen = t.observe(&s, 0, i, false).unwrap();
+        assert!(seen["choices"].as_array().unwrap().contains(&offer));
+        assert!(t.submit(&s, 0, i, 0, &offer));
+        t.decide(i, 0, &mut s, &[]);
+        assert_eq!(t.residents[i].body.working.unwrap().animal, Some(a.target));
+    }
+    let amount = |t: &Town| {
+        t.residents[..2]
+            .iter()
+            .map(|r| r.body.carrying)
+            .sum::<u16>()
+    };
+    t.after_grazing(&mut s, 29, &[]);
+    assert_eq!(amount(&t), 4);
+    t.after_grazing(&mut s, 30, &[]);
+    assert_eq!(amount(&t), 3);
+    let x = t.animal(&s, 30, a.target).unwrap();
+    assert_eq!(x.trust, 30);
+    let winner = t.residents[..2]
+        .iter()
+        .position(|r| r.body.carrying == 1)
+        .unwrap();
+    assert_eq!(x.friend, Some(crate::contact::Keeper::Resident(winner)));
+    let totals = &t.contacts.as_ref().unwrap().totals;
+    assert_eq!((totals["offer"], totals["refused"]), (1, 1));
+}
+
+#[test]
+fn hunters_compete_for_one_body_and_leave_the_remainder_where_it_fell() {
+    let mut eco = Ecology::open(weather_seed("town"), 32, 0, None).unwrap();
+    eco.enable_life(true, 0).unwrap();
+    let s = &mut eco.state;
+    let mut t = Town::new(s);
+    t.contacts = Some(Default::default());
+    let a = t
+        .wildlife
+        .atlas_points()
+        .filter(|(p, rabbit)| *rabbit && !behavior::danger_at(s, *p) && land(s, p.cell(s.cols)))
+        .find_map(|(p, _)| {
+            t.wildlife
+                .contacts(s, p, 1., 0)
+                .into_iter()
+                .find(|a| matches!(a.target, crate::contact::Target::Rabbit(_)))
+        })
+        .unwrap();
+    let target = String::from(a.target);
+    let cell = a.at.cell(s.cols);
+    let before = u32::from(s.rabbit_nutrients[cell]) + s.litter[cell];
+    for i in 0..2 {
+        let r = &mut t.residents[i];
+        r.motion.position = a.at;
+        r.cell = cell;
+        r.body = Human::new(8, 0);
+        assert!(t.submit(s, 0, i, 0, &json!({"action":"hunt","target":target})));
+        t.decide(i, 0, s, &[]);
+        assert_eq!(t.residents[i].body.working.unwrap().animal, Some(a.target));
+    }
+    t.before_hunt(&mut eco, 8, &[]);
+    let s = &eco.state;
+    let food = t.residents[..2]
+        .iter()
+        .map(|r| r.body.carrying)
+        .sum::<u16>();
+    assert!(food > 0);
+    assert_eq!(
+        before,
+        u32::from(s.rabbit_nutrients[cell]) + s.litter[cell] + u32::from(food)
+    );
+    assert!(t.animal(s, 8, a.target).is_none());
+    let totals = &t.contacts.unwrap().totals;
+    assert_eq!((totals["hunt"], totals["missed"]), (1, 1));
+}
+
+#[test]
+fn taking_a_ground_meal_debits_it_once_and_gives_no_person_credit() {
+    let mut w = world();
+    w.advance_empty(20).unwrap();
+    let Scene::Landscape(l) = &mut w.scene else {
+        unreachable!()
+    };
+    let s = &mut l.eco.state;
+    let t = l.town.as_mut().unwrap();
+    let at = t
+        .wildlife
+        .atlas_points()
+        .map(|(p, _)| p)
+        .find(|&at| {
+            !behavior::danger_at(s, at)
+                && land(s, at.cell(s.cols))
+                && t.wildlife.contacts(s, at, 1., 20).iter().any(|a| a.hungry)
+        })
+        .unwrap();
+    let site = Access {
+        cols: s.cols,
+        position: at,
+        tick: 20,
+        actor: None,
+        home: None,
+    };
+    let mut giver = Human::new(8, 0);
+    giver.carrying = 1;
+    site.portion(s, &mut t.stores, &mut giver, LeaveFood)
+        .unwrap();
+    assert_eq!(giver.carrying, 0);
+    let before = inventory(&w);
+    let Scene::Landscape(l) = &mut w.scene else {
+        unreachable!()
+    };
+    let s = &mut l.eco.state;
+    let t = l.town.as_mut().unwrap();
+    let meals = &mut t.stores.portions;
+    let mut events = vec![];
+    for _ in 0..2 {
+        meals.share_with_grazers(s, 20, &mut t.wildlife, &mut events);
+    }
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, "scraps");
+    assert_eq!(
+        t.wildlife.contact(events[0].target, 20).unwrap().friend,
+        None
+    );
+    assert_eq!(meals.material(), 0);
+    assert_eq!(
+        site.check_portion(s, &t.stores, &giver, Pickup),
+        Err("depleted")
+    );
+    assert_eq!(inventory(&w), before);
 }

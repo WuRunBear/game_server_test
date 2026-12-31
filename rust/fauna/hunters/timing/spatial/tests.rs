@@ -1,5 +1,6 @@
 use super::*;
 
+mod encounters;
 mod strategy;
 
 // A single rabbit and a fox on opposite sides of an arbitrary lookup

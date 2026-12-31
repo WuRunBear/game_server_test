@@ -108,8 +108,7 @@ impl EcologySave {
                 if let Some(r) = a.trip {
                     Some(r.position(tick, self.cols))
                 } else {
-                    a.track
-                        .map(|t| (t.position, t.goal.is_some() || t.pounce.is_some()))
+                    a.track.map(|t| (t.position, t.moving()))
                 }
             })
             .unwrap_or((center(fox.cell, self.cols), false))
@@ -203,9 +202,7 @@ impl Ecology {
                     Track::new(p.unwrap_or_else(|| center(fox.cell, s.cols)))
                 });
                 if !track.valid(fox.cell, s.cols, now, a.ready)
-                    || p.is_some_and(|p| {
-                        p != track.position || track.goal.is_some() || track.pounce.is_some()
-                    })
+                    || p.is_some_and(|p| p != track.position || track.moving())
                 {
                     return Err("invalid hunter track".into());
                 }
@@ -242,13 +239,17 @@ impl Ecology {
         self.town_hunters(tick, wildlife, false);
     }
 
-    pub(crate) fn town_hunters(&mut self, tick: u64, wildlife: &mut Wildlife, adaptive: bool) {
+    fn hunter_dawn(&mut self, tick: u64) {
         if tick % CYCLE == 1 {
             self.state.begin_day();
             self.fauna.pack.stats = FoxStats::default();
         }
+    }
+
+    pub(crate) fn town_hunters(&mut self, tick: u64, wildlife: &mut Wildlife, adaptive: bool) {
+        self.hunter_dawn(tick);
         if self.state.spatial() {
-            self.spatial_hunters(tick, wildlife, adaptive);
+            self.spatial_hunters(tick, wildlife, adaptive, None);
             return;
         }
         if tick < self.fauna.pack.next_event {

@@ -4,6 +4,7 @@ use crate::fauna::grazing::REACH;
 
 mod adaptive;
 mod condition;
+mod contacts;
 mod demography;
 mod raincover;
 
@@ -133,6 +134,7 @@ fn grazing_and_predation_cross_an_index_corner_without_moving_the_eater() {
 fn a_nearby_predator_interrupts_only_its_prey_before_the_bite_settles() {
     use crate::fauna::predation::Prey;
     let hunter = Predation {
+        poultry: false,
         diet: &[Prey {
             herd: &RABBIT,
             food_units: 1,

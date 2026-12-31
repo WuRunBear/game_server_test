@@ -35,6 +35,7 @@ const VOLE_PREY: Prey = Prey {
 };
 const FOX_PREDATION: Predation = Predation {
     diet: &[RABBIT_PREY, VOLE_PREY],
+    poultry: true,
     hunt_below: BREED_ENERGY,
     capacity: Body {
         energy: 100,
@@ -632,6 +633,7 @@ mod tests {
 
     const VOLES_ONLY: Predation = Predation {
         diet: &[VOLE_PREY],
+        poultry: false,
         ..FOX_PREDATION
     };
 
@@ -670,6 +672,7 @@ mod tests {
         let s = meadow(1, 1, 0);
         let rabbits_only = Predation {
             diet: &[RABBIT_PREY],
+            poultry: false,
             ..FOX_PREDATION
         };
         for (diet, prey, safe) in [

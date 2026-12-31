@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 
 mod condition;
+mod contacts;
 mod demography;
 use super::Breeding;
 use condition::Condition;
@@ -136,6 +137,8 @@ enum Activity {
     Resting,
     Roaming,
     Fleeing,
+    Avoiding,
+    Following,
     RainCover,
     Anticipating,
     Grazing,
@@ -180,6 +183,9 @@ struct Grazer {
     // Keep the coarse landscape roster independent of spatial learning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     individual: Option<Box<Individual>>,
+    // Most wild animals have never accepted a person's offering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bond: Option<Box<crate::contact::Bond>>,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -313,7 +319,7 @@ impl Grazer {
         arrivals: &mut Grazing,
         strategy: Foraging,
     ) {
-        if matches!(self.activity, Activity::Roaming | Activity::Fleeing) {
+        if matches!(self.activity, Activity::Roaming | Activity::Fleeing) || self.responding() {
             self.activity = if self.needs_bite(strategy) {
                 Activity::Hungry
             } else {
@@ -810,6 +816,7 @@ impl Wildlife {
             exposure: Exposure::default(),
             clock: Clock::start(s.seed, id, self.schedule.tick, body.energy),
             individual: s.spatial().then(|| Grazer::founder(s, id)),
+            bond: None,
         });
     }
 
@@ -919,6 +926,11 @@ impl Wildlife {
             if !inside(a.position) {
                 return Err("invalid grazer position".into());
             }
+            if (a.bond.is_some() || a.responding()) && (!spatial || version < 19)
+                || a.responding() && (a.shoot.is_some() || a.goal.is_none())
+            {
+                return Err("invalid grazer encounter".into());
+            }
             let i = a.cell(s);
             let cap = a.kind.profile().capacity;
             if version < 6 {
@@ -990,7 +1002,9 @@ impl Wildlife {
                 } else if a.activity == Activity::RainCover {
                     version < 16 || !spatial || a.shoot.is_some()
                 } else {
-                    a.goal.is_some() != matches!(a.activity, Activity::Roaming | Activity::Fleeing)
+                    a.goal.is_some()
+                        != (matches!(a.activity, Activity::Roaming | Activity::Fleeing)
+                            || a.responding())
                 }
             {
                 return Err(format!("invalid grazer {}", a.id));
@@ -1433,6 +1447,19 @@ impl Wildlife {
         moving.retain(|&k| {
             let a = &self.animals[k];
             let id = a.id;
+            // A person's invitation never overrides a predator or a flood.
+            if a.responding()
+                && [a.position, a.goal.expect("social trip")]
+                    .into_iter()
+                    .any(|p| !safe_at(s, p) || fauna.pack.threatens_at(s, p, a.kind))
+            {
+                self.schedule.cancel(a.wake());
+                let a = &mut self.animals[k];
+                a.goal = None;
+                a.activity = Activity::Resting;
+                thinking.insert(thinking.partition_point(|&other| other < id), id);
+                return false;
+            }
             if a.activity == Activity::Anticipating {
                 let goal = a.goal.expect("planned trip");
                 let risk = |p| !safe_at(s, p) || fauna.pack.threatens_at(s, p, a.kind);
@@ -1683,6 +1710,7 @@ impl Wildlife {
                     view["condition"] = a.condition.view();
                     view["working"] = json!(a.feeding.map(Feeding::view));
                     view["traits"] = a.individual.as_ref().expect("spatial grazer").view(s.day);
+                    a.contact_view(self.schedule.tick, &mut view);
                 }
                 if !a.ate && a.shoot.is_none() && a.activity==Activity::Roaming
                     && let Some(p)=a.goal.filter(|p|nearby(p.x,p.y)) {

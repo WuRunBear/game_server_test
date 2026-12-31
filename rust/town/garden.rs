@@ -305,6 +305,26 @@ impl Gardens {
     pub(super) fn material(&self) -> u64 {
         self.bank.material() + self.patches.iter().map(Patch::material).sum::<u64>()
     }
+    pub(super) fn graze(
+        &mut self,
+        s: &mut EcologySave,
+        tick: u64,
+        wild: &mut Wildlife,
+        log: &mut Vec<Signal>,
+    ) {
+        for (&site, patch) in self.sites.iter().zip(&mut self.patches) {
+            for (k, crop) in patch.crops.iter_mut().enumerate() {
+                let Some(c) = crop.as_mut().filter(|c| c.ripe() > 0) else {
+                    continue;
+                };
+                let p = root(site, k, s.cols);
+                if let Some(target) = encounters::nibble(s, tick, wild, p) {
+                    c.biomass -= 1;
+                    log.push(Signal::new("crop", target, p));
+                }
+            }
+        }
+    }
     pub(super) fn ripe_at(&self, i: usize) -> Option<u16> {
         let j = self.sites.iter().copied().position(|site| site == i)?;
         self.patches.get(j).map(Patch::ripe)

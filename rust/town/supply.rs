@@ -218,6 +218,22 @@ impl Portions {
         let g = sample(s, p);
         !g.burning && g.depth <= DEEP
     }
+    pub(super) fn share_with_grazers(
+        &mut self,
+        s: &mut EcologySave,
+        tick: u64,
+        wild: &mut Wildlife,
+        log: &mut Vec<Signal>,
+    ) {
+        self.food.retain_mut(|food| {
+            if let Some(target) = encounters::nibble(s, tick, wild, food.position) {
+                food.units -= 1;
+                self.taken += 1;
+                log.push(Signal::new("scraps", target, food.position));
+            }
+            food.units > 0
+        });
+    }
     pub fn age(&mut self, s: &mut EcologySave, tick: u64) {
         self.food.retain(|p| {
             if p.expires_at > tick && Self::accessible(s, p.position) {

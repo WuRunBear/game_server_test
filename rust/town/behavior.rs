@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use travel::center;
 
+mod encounters;
 mod expansion;
 mod foresight;
 mod leisure;
@@ -574,6 +575,7 @@ impl Decision<'_> {
                 Some(Intent {
                     action: Store,
                     target,
+                    ..
                 }) if Some(target) == self.stores.plaza() => {}
                 _ => incoming += other.body.carrying,
             }
@@ -630,7 +632,10 @@ impl Decision<'_> {
             .or_else(|| self.dry_out())
             .or_else(|| self.seek_cover())
             .or_else(|| self.meal())
-            .or(self.r.plan.filter(|p| p.action != Shelter))
+            .or(self
+                .r
+                .plan
+                .filter(|p| p.action != Shelter && p.animal.is_none()))
             .or_else(|| self.stock_up())
             .or_else(|| self.expand())
             .or_else(|| self.delivery())
@@ -710,7 +715,7 @@ impl Town {
         {
             return None;
         }
-        let choices: Vec<_> = d.choices().into_iter().map(Intent::wire).collect();
+        let choices: Vec<_> = self.choices_for(&d).map(Intent::wire).collect();
         if choices.is_empty() {
             return None;
         }
@@ -735,6 +740,11 @@ impl Town {
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
             "granary":d.sees_plaza().then_some(self.stores.granary),
             "buildings":self.construction_entities(s,tick,|i|d.sees(i)), "nearby":nearby,"choices":choices});
+        if self.contacts.is_some() {
+            observation["animals"]=self.sight(s,tick,r.motion.position,SIGHT).into_iter().map(|a| json!({
+                "id":a.target,"x":a.at.x,"y":a.at.y,"hungry":a.hungry,"trust":a.trust,"friend":a.friend.and_then(Keeper::public)
+            })).collect();
+        }
         observation["strategy"] = self.preparedness(s, tick, index, true);
         observation["weather"] = self.sky(tick);
         observation["rainNow"] = json!(local.rain);
@@ -759,9 +769,7 @@ impl Town {
             return false;
         }
         let Some(order) = self
-            .decision(s, tick, index)
-            .choices()
-            .into_iter()
+            .choices_for(&self.decision(s, tick, index))
             .find(|p| p.wire() == *answer)
         else {
             return false;
@@ -985,6 +993,12 @@ impl Town {
         let mut d = self.decision(s, tick, index);
         d.guest_near = self.guest_at_leisure(index, tick, players);
         let intent = d.select();
+        if self.contacts.is_some()
+            && let Some(plan) = self.choose_encounter(&d, intent)
+        {
+            self.send_to_animal(s, tick, index, plan);
+            return;
+        }
         // Without a current food sighting, an old report can justify a
         // scouting leg. Do not look up conditions at the remembered point.
         let explore = d.stores.gardens.explore() && d.r.body.vital.age >= 3;
