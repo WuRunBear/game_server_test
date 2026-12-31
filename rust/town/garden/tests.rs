@@ -8,6 +8,48 @@ fn setup() -> (EcologySave, Town) {
     let t = Town::new(&mut s);
     (s, t)
 }
+
+#[test]
+fn upgraded_roofs_can_be_saved_before_the_first_weather_pulse() {
+    let mut eco = Ecology::open(weather_seed("town"), COLS, 0, None).unwrap();
+    eco.enable_life(true, 0).unwrap();
+    let mut g = Gardens::new(FoodPolicy::default());
+    let start = 217;
+    g.patches[0].cistern = 79;
+    g.restore(15, start, &eco.state, true, true).unwrap();
+    assert!(g.water.is_some());
+    let serialized = serde_json::to_vec(&g).unwrap();
+    let mut resumed: Gardens = serde_json::from_slice(&serialized).unwrap();
+    resumed.restore(16, start, &eco.state, true, true).unwrap();
+    assert!(resumed == g);
+    assert!(
+        g.clone()
+            .restore(16, start, &eco.state, true, false)
+            .is_err()
+    );
+    let mut damaged = g.clone();
+    damaged.water = None;
+    assert!(damaged.restore(16, start, &eco.state, true, true).is_err());
+    let initial = g.stored_water();
+    for tick in start + 1..=CYCLE {
+        g.weather(&mut eco, tick);
+        if tick == 773 {
+            let bytes = serde_json::to_vec(&g).unwrap();
+            let mut saved: Gardens = serde_json::from_slice(&bytes).unwrap();
+            saved.restore(16, tick, &eco.state, true, true).unwrap();
+            assert!(saved == g);
+            g = saved;
+        }
+    }
+    assert!(g.stored_water() > initial);
+    assert_eq!(g.patches[0].cistern, 80);
+    let stored = g.stored_water();
+    g.dawn(&mut eco, true, true);
+    assert_eq!(g.stored_water(), stored);
+    assert!(g.water.is_none());
+    g.restore(16, CYCLE, &eco.state, true, true).unwrap();
+}
+
 fn access(tick: u64) -> Access {
     Access {
         cols: crate::town::COLS,
@@ -112,7 +154,7 @@ fn no_founding_gifts_and_no_regrowth_without_a_parent_or_a_seed() {
     let mut g = Gardens::new(FoodPolicy::default());
     assert_eq!(g.material(), 0);
     assert_eq!(g.stored_water(), 0);
-    g.dawn(&mut eco, false);
+    g.dawn(&mut eco, false, false);
     assert!(g.bank.count() > 0);
     assert!(g.bank.valid(&eco.state));
     // Same rain, same soil and no living grasses. Only one history has seeds.

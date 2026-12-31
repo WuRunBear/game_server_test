@@ -45,6 +45,25 @@ impl Exposure {
         };
         self.alive()
     }
+    /// Rain wets exposed skin without consuming air. Contact with standing
+    /// water already saturates faster and takes precedence over falling rain.
+    pub fn weather_step(&mut self, depth: u8, rain: u8, tick: u64) -> bool {
+        let before = self.wet;
+        let alive = self.step(depth);
+        if alive && depth == 0 && rain > 0 {
+            // A deterministic fractional dose. Drizzle may dry off between
+            // drops; in a downpour wetness accumulates every two steps.
+            let rate = u64::from(rain.min(100));
+            let previous = tick.saturating_sub(1) % 200;
+            let drop = ((previous + 1) * rate) / 200 > previous * rate / 200;
+            if drop {
+                self.wet = before.saturating_add(1).min(100);
+            } else if rain >= 15 || !tick.is_multiple_of(12) {
+                self.wet = before;
+            }
+        }
+        alive
+    }
     pub fn view(self) -> serde_json::Value {
         serde_json::json!({"wet":self.wet, "air":self.air, "alive":self.alive()})
     }
@@ -182,11 +201,14 @@ impl Ground {
         (amount >= 8).then_some((from, to, amount))
     }
     pub(crate) fn drain_wash(&mut self, i: usize, moisture: u8) {
+        self.sync_moisture(i, moisture, i);
+    }
+    pub(crate) fn sync_moisture(&mut self, i: usize, moisture: u8, offset: usize) {
         exchange(
             &mut self.soil[i].water,
             usize::from(moisture) * COUNT,
             100,
-            i,
+            offset,
         );
     }
     pub(crate) fn pour(&mut self, i: usize, p: Point, cols: usize, amount: u8) {

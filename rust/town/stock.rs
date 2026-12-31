@@ -13,12 +13,14 @@ use crate::{
         experience::{Genome, Individual, Outcome},
         grazing::{
             BASE_SIGHT, BITE, Bites, Consumer, Diner, Feeding, Foraging, Grazing, choose_shoot,
-            edible_shoot, forage_near, in_sight, refuge, safe_at, scout, wander, within_reach,
+            edible_shoot, forage_near, in_sight, rain, refuge, safe_at, scout, wander,
+            within_reach,
         },
     },
     food::{PlantDiet, PlantFood, PlantSource},
     motion::Point,
     rooted::Rooted,
+    terrain::weather,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -170,6 +172,7 @@ enum Activity {
     Returning,
     Feeding,
     Sheltering,
+    RainCover,
     Stranded,
 }
 
@@ -481,6 +484,39 @@ impl Animal {
         ground.depth > DEEP && !ground.burning
     }
 
+    fn under_roof(&self, eco: &EcologySave) -> bool {
+        self.motion
+            .position
+            .distance_squared(travel::at(self.home, eco.cols))
+            <= super::climate::ROOF.powi(2)
+    }
+
+    fn rainfall(&self, eco: &EcologySave, tick: u64) -> u8 {
+        let rain = weather::rain(eco, self.cell, tick);
+        if self.species.traits().swims {
+            rain / 8
+        } else {
+            rain
+        }
+    }
+
+    fn shelter(&self, eco: &EcologySave, tick: u64, mood: Affect) -> Option<Point> {
+        if !rain::wants_cover(self.rainfall(eco, tick), self.exposure.wet, mood) {
+            return None;
+        }
+        let at = self.motion.position;
+        if self.under_roof(eco) {
+            return Some(at);
+        }
+        let sight = Self::sight(mood);
+        let stall = Self::resting_place(self.home, self.id, eco.cols);
+        if at.distance_squared(stall) <= sight * sight && rain::clear_path(eco, at, stall, |_| true)
+        {
+            return Some(stall);
+        }
+        rain::tree(eco, at, sight, None, |_| true)
+    }
+
     fn plan(
         &mut self,
         tick: u64,
@@ -519,6 +555,17 @@ impl Animal {
             return;
         }
         let sight = Self::sight(mood);
+        if strategy == Foraging::Weather
+            && !hungry
+            && let Some(goal) = self.shelter(eco, tick, mood)
+        {
+            self.activity = Activity::RainCover;
+            self.motion.goal = (goal != at).then_some(goal);
+            if goal == at {
+                self.clock.wait = 20 + (roll % 20) as u16;
+            }
+            return;
+        }
         if hungry && let Some((id, goal)) = self.forage(eco, sight, mood.appetite) {
             self.shoot = Some(id);
             self.motion.goal = Some(goal);
@@ -531,7 +578,7 @@ impl Animal {
         // been refilled. Previous meals still provide a direction to try.
         let visible = !matches!(
             strategy,
-            Foraging::Local | Foraging::Company | Foraging::Vital
+            Foraging::Local | Foraging::Company | Foraging::Vital | Foraging::Weather
         ) || at.distance_squared(trough) <= sight * sight;
         let feeding = hungry && visible && yard.feed > 0 && safe_at(eco, trough);
         if feeding && within_reach(at, trough) {
@@ -686,7 +733,7 @@ impl Animal {
         self.clock.wait = if self.eaten == ration { MAX_PAUSE } else { 14 };
     }
 
-    fn metabolize(&mut self, eco: &mut EcologySave) -> bool {
+    fn metabolize(&mut self, eco: &mut EcologySave, tick: u64, strategy: Foraging) -> bool {
         let profile = self.species.traits();
         let size = u16::from(profile.ration);
         self.clock.birthday -= 1;
@@ -716,7 +763,15 @@ impl Animal {
         } else {
             local.depth
         };
-        if (eco.spatial() && !self.exposure.step(immersion))
+        let mut rain = if strategy == Foraging::Weather && !self.under_roof(eco) {
+            self.rainfall(eco, tick)
+        } else {
+            0
+        };
+        if rain > 0 && rain::under_tree(eco, self.motion.position) {
+            rain /= 8;
+        }
+        if (eco.spatial() && !self.exposure.weather_step(immersion, rain, tick))
             || self.body.energy == 0
             || self.age >= profile.lifespan
         {
@@ -824,7 +879,8 @@ impl Stock {
                     a.unborn = Some(Genome::founder(eco.seed ^ 0x9f15, a.id));
                 }
             }
-            if !a.motion.restore(version, a.cell, eco.cols)
+            if a.activity == Activity::RainCover && (version < 16 || !eco.spatial())
+                || !a.motion.restore(version, a.cell, eco.cols)
                 || (version < 7 && !land(eco, a.cell))
                 || version < 7
                     && (version < 6 || phase != 0)
@@ -930,6 +986,9 @@ impl Stock {
                                     || p != Rooted::position(eco, i, id)
                                     || (a.cell == i && within_reach(a.motion.position, p))
                                     || a.motion.position.distance_squared(p) > 230. * 230.
+                            }
+                            None if eco.spatial() && a.activity == Activity::RainCover => {
+                                a.motion.position.distance_squared(p) > 170.01 * 170.01
                             }
                             None if eco.spatial() && a.activity == Activity::Returning => {
                                 p != travel::at(a.home, eco.cols)
@@ -1110,7 +1169,8 @@ impl Stock {
             }
         }
         // Keep roster indices stable until the mixed grazing queue resolves.
-        self.animals.retain_mut(|a| a.metabolize(eco));
+        self.animals
+            .retain_mut(|a| a.metabolize(eco, tick, strategy));
         let adults = self.animals.len();
         for k in 0..adults {
             let a = &self.animals[k];
@@ -1124,6 +1184,15 @@ impl Stock {
         }
         for k in 0..adults {
             let a = &mut self.animals[k];
+            if a.activity == Activity::RainCover
+                && (a.eaten < a.species.traits().ration
+                    || a.rainfall(eco, tick) == 0
+                    || !safe_at(eco, a.motion.position)
+                    || a.motion.goal.is_some_and(|p| !safe_at(eco, p)))
+            {
+                a.motion.goal = None;
+                a.clock.wait = 0;
+            }
             if a.motion.goal.is_some() {
                 let speed = a.speed()
                     * if eco.spatial() {
@@ -1332,6 +1401,7 @@ mod tests {
     use crate::ecology::Ecology;
 
     mod diversity;
+    mod raincover;
     mod recheck;
 
     const HOME: usize = super::super::HOMES[0];

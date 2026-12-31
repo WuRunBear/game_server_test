@@ -147,9 +147,50 @@ impl Decision<'_> {
                     .is_ok()
             })
     }
+    fn local_weather(&self) -> climate::Weather {
+        self.stores
+            .weather_at(self.s, &self.r.body, self.r.motion.position, self.tick)
+    }
+    fn shelters(&self) -> impl Iterator<Item = usize> + '_ {
+        visible(self.r.motion.position, self.s.cols)
+            .filter(|&i| self.stores.covered_site(i) && self.clear_path(travel::at(i, self.s.cols)))
+    }
+    fn seek_cover(&self) -> Option<Intent> {
+        let b = &self.r.body;
+        let now = self.local_weather();
+        // A meal within reach, a life-threatening need or a hazard can
+        // outweigh getting wet. A controller can choose differently.
+        if now.rain == 0 || b.hunger >= 6 || (b.hunger > 0 && self.local(Eat).is_some()) {
+            return None;
+        }
+        let threshold = 57 - self.affect.shelter / 4;
+        if now.need < threshold {
+            return None;
+        }
+        let from = self.r.motion.position;
+        let home = self.r.house();
+        if let Some(i) = now.roof {
+            if i == home && climate::sunlight(self.tick) < 23 && b.stamina < 7 {
+                return self.local(Sleep);
+            }
+            return self.local(Shelter);
+        }
+        self.shelters()
+            .min_by_key(|&i| {
+                let cost = from.distance_squared(travel::at(i, self.s.cols)).sqrt() as i32;
+                cost - if i == home { 30 } else { 0 }
+            })
+            .map(|i| Intent::new(Shelter, i))
+    }
     fn choices(&self) -> Vec<Intent> {
         let mut choices: Vec<_> = LOCAL.into_iter().filter_map(|a| self.local(a)).collect();
         if !self.danger() {
+            if self.stores.enabled(SupplyPolicy::Weather)
+                && self.local_weather().rain > 0
+                && !choices.iter().any(|a| a.action == Shelter)
+            {
+                choices.extend(self.shelters().map(|i| Intent::new(Shelter, i)));
+            }
             for (i, p) in self.plants(None) {
                 if self.stores.gardens.clip()
                     && self.s.clippable(p, REACH) >= crate::food::SERVING.units
@@ -264,6 +305,9 @@ impl Decision<'_> {
                 .pick_goal(Some(i), task.action)
                 .map(|(_, p)| p)
                 .filter(|&p| p != from),
+            Shelter if self.stores.roof(from) != Some(i) => {
+                Some(travel::at(i, self.s.cols).toward(from, 14.))
+            }
             Eat if self.r.body.carrying > 0 => None,
             Pickup if self.r.plan == Some(task) || self.local(Pickup).is_some() => None,
             Pickup => self.closest_meal(Some(i)).map(|p| p.toward(from, 10.)),
@@ -412,7 +456,11 @@ impl Decision<'_> {
         // Low light raises the value of shelter. A rested resident can still
         // work through the night, an exhausted one can go to bed at noon.
         let daylight = self.tick % CYCLE;
-        let dark = !(100..900).contains(&daylight);
+        let dark = if self.stores.enabled(SupplyPolicy::Weather) {
+            climate::sunlight(self.tick) < 23
+        } else {
+            !(100..900).contains(&daylight)
+        };
         let threshold = if dark {
             6 + self.affect.shelter / 32
         } else {
@@ -553,8 +601,9 @@ impl Decision<'_> {
                     .then(|| self.local(Treat))
                     .flatten()
             })
+            .or_else(|| self.seek_cover())
             .or_else(|| self.meal())
-            .or(self.r.plan)
+            .or(self.r.plan.filter(|p| p.action != Shelter))
             .or_else(|| self.expand())
             .or_else(|| self.delivery())
             .or_else(|| self.sleep())
@@ -621,7 +670,9 @@ impl Town {
         let d = self.decision(s, tick, index);
         let h = r.house();
         let yard = d.sees(h).then(|| self.stores.yard(h).unwrap());
+        let local = d.local_weather();
         if event_only
+            && local.need < 45
             && !d.danger()
             && r.body.hunger < 6
             && r.activity != Blocked
@@ -634,11 +685,10 @@ impl Town {
             return None;
         }
         let nearby:Vec<_>=visible(r.motion.position,s.cols).map(|i|json!({
-            "cellId":format!("h{i}"),"grass":s.cells[i][2],
+            "cellId":format!("h{i}"),"grass":s.cells[i][2],"rainNow":self.rain_now(s,i,tick),"covered":self.stores.covered_site(i),
             "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.rack_ready(i),"drying":self.stores.rack_drying(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
         })).collect();
-        Some(
-            json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
+        let mut observation = json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
             "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),
             "companions":self.residents.iter().enumerate().filter(|(j,other)| *j!=index && other.body.alive() && in_sight(r.motion.position,other.motion.position))
                 .map(|(j,other)|json!({"actor":format!("resident-{}",j+1),"x":other.motion.position.x,"y":other.motion.position.y,"activity":other.activity,"hungry":other.body.hunger>=6,"cellId":format!("h{}",other.cell)})).collect::<Vec<_>>(),
@@ -654,8 +704,12 @@ impl Town {
             "working":r.body.working,"lastAction":r.body.last_action,
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
             "granary":d.sees(common(s.cols)).then_some(self.stores.granary),
-            "buildings":self.construction_entities(s,tick,|i|d.sees(i)), "nearby":nearby,"choices":choices}),
-        )
+            "buildings":self.construction_entities(s,tick,|i|d.sees(i)), "nearby":nearby,"choices":choices});
+        observation["weather"] = self.sky(tick);
+        observation["rainNow"] = json!(local.rain);
+        observation["roof"] = json!(local.building());
+        observation["shelterNeed"] = json!(local.need);
+        Some(observation)
     }
     pub(crate) fn submit(
         &mut self,
@@ -714,7 +768,8 @@ impl Town {
                     daily::Style::new(s.seed, u64::from(crate::ecology::weather_seed(&p.id))),
                 );
             }
-            b.step(s, pos, tick);
+            let local = self.stores.weather_at(s, b, pos, tick);
+            b.step(s, pos, tick, local.exposed());
             if b.due(tick) {
                 due.push(count + i);
             }
@@ -748,7 +803,8 @@ impl Town {
                 // Reconsider remaining work on the tick after arrival.
                 r.reconsider = if r.motion.goal.is_some() { 1 } else { 2 };
             }
-            let danger = r.body.step(s, r.motion.position, tick);
+            let local = self.stores.weather_at(s, &r.body, r.motion.position, tick);
+            let danger = r.body.step(s, r.motion.position, tick, local.exposed());
             if r.body.due(tick) && r.activity != Barter {
                 due.push(i);
             }
@@ -756,7 +812,8 @@ impl Town {
                 r.stop(s);
             } else if !moving
                 && ((r.body.hunger != hunger && r.body.ready_at <= tick)
-                    || danger && r.activity != Blocked)
+                    || danger && r.activity != Blocked
+                    || local.need >= 45 && r.body.working.is_none() && tick.is_multiple_of(20))
             {
                 r.reconsider = 0;
             }
@@ -864,10 +921,17 @@ impl Town {
                 r.activity = Blocked;
                 return;
             }
-            if !danger_at(s, r.motion.position) || !danger_at(s, goal) {
+            // A path checked at departure can flood during the journey.
+            let flooded = self.stores.enabled(SupplyPolicy::Weather)
+                && !danger_at(s, r.motion.position)
+                && danger_at(s, r.motion.position.toward(goal, 25.));
+            if !flooded && (!danger_at(s, r.motion.position) || !danger_at(s, goal)) {
                 return;
             }
             r.motion.goal = None;
+            if flooded {
+                r.plan = None;
+            }
             r.body.needs.visiting = None;
         }
         if r.body.ready_at > tick && !danger_at(s, r.motion.position) {

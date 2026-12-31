@@ -38,6 +38,7 @@ pub(super) enum Action {
     Store,
     Take,
     Rest,
+    Shelter,
     Sleep,
     Weave,
     Furnish,
@@ -52,17 +53,17 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 35] = [
-    BuildHut, BuildField, BuildDepot, Construct, Settle, Eat, Forage, Clip, SortSeed, SowBeans,
-    SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take, Rest, Sleep, Weave,
-    Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry, UnloadRack, LeaveFood,
-    Pickup,
+pub(super) const LOCAL: [Action; 36] = [
+    Shelter, BuildHut, BuildField, BuildDepot, Construct, Settle, Eat, Forage, Clip, SortSeed,
+    SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take, Rest,
+    Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry,
+    UnloadRack, LeaveFood, Pickup,
 ];
 
 impl Action {
     pub fn duration(self) -> Option<u64> {
         match self {
-            Eat | Treat | Wash => Some(60),
+            Eat | Treat | Wash | Shelter => Some(60),
             Play => Some(90),
             Unwind => Some(80),
             BuildHut | BuildField | BuildDepot | Construct => Some(140),
@@ -126,7 +127,7 @@ impl Intent {
         let gap = pos.distance_squared(travel::at(self.target, cols)).sqrt();
         if order {
             return match self.action {
-                Walk => gap <= SIGHT,
+                Walk | Shelter => gap <= SIGHT,
                 a if a.construction() => gap <= actions::SITE_RADIUS,
                 Forage | Clip => gap <= SIGHT + 71.,
                 LeaveFood | Pickup => gap <= 71.,
@@ -141,7 +142,7 @@ impl Intent {
         }
         match self.action {
             a if a.construction() => gap <= SIGHT,
-            SortSeed => gap <= SIGHT,
+            SortSeed | Shelter => gap <= SIGHT,
             Take => gap <= SIGHT || self.target == common(cols),
             Walk => self.target == home || self.target == common(cols),
             Pickup => gap <= SIGHT + 71.,
@@ -209,14 +210,14 @@ impl Human {
     }
     /// Advance the body even when busy or disconnected. The same sample
     /// that affects breathing can also interrupt work and wake a resident.
-    pub fn step(&mut self, s: &mut EcologySave, p: Point, tick: u64) -> bool {
+    pub fn step(&mut self, s: &mut EcologySave, p: Point, tick: u64, rain: u8) -> bool {
         if !self.alive() {
             return false;
         }
         self.mind.fade(tick);
         let ground = sample(s, p);
         let danger = ground.burning || ground.depth > DEEP;
-        if self.exposure.step(ground.depth) {
+        if self.exposure.weather_step(ground.depth, rain, tick) {
             self.metabolize(1);
             self.health_step(s, p, tick);
             if danger {
@@ -348,6 +349,7 @@ impl Human {
                             | "clean"
                             | "price_changed"
                             | "no_market"
+                            | "no_roof"
                             | "occupied"
                             | "no_site"
                             | "no_space"
@@ -454,7 +456,7 @@ impl Access {
         if !b.alive() {
             return Err(b.fatal());
         }
-        if b.vital.age < 3 && !matches!(action, Eat | Rest | Sleep | Pickup) {
+        if b.vital.age < 3 && !matches!(action, Eat | Rest | Shelter | Sleep | Pickup) {
             return Err("too_young");
         }
         if self.tick < b.ready_at {
@@ -516,6 +518,8 @@ impl Access {
             Take if pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
             Sleep if !self.home.is_some_and(|i| self.at(i)) => Err("not_home"),
             Sleep if b.stamina >= 10 => Err("not_tired"),
+            Shelter if !stores.enabled(SupplyPolicy::Weather) => Err("invalid_action"),
+            Shelter if stores.roof(self.position).is_none() => Err("no_roof"),
             Rest if b.stamina >= 10 => Err("not_tired"),
             Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
                 self.check_trade(stores, b, action)
@@ -643,6 +647,9 @@ impl Access {
             Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
                 self.transact(s, stores, b, action)?
             }
+            Shelter => {
+                b.stamina = (b.stamina + 1).min(10);
+            }
             Rest | Sleep => {
                 let mut gain = if action == Sleep { 8 } else { 3 };
                 if action == Sleep
@@ -757,7 +764,9 @@ impl Town {
             crowd,
             Idle,
         );
-        json!({"needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
+        let local = self.stores.weather_at(s, b, position, tick);
+        json!({"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
+        "needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at_market(&self.stores).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
             "rack":access.rack_site().and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,

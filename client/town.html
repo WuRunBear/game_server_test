@@ -273,6 +273,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #forecast:empty,#recentOne:empty{display:none}
 #subject #unpin{background:#31564e}
 .needs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:12px;margin:7px 0}
+.needs:not([hidden]):has([data-field=shelterNeed]:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}
 .needs span{background:linear-gradient(90deg,var(--meter,#397d87) var(--amount),#86a59a50 0) no-repeat bottom/100% 4px;padding-bottom:5px}
 .needs b{float:right;font-variant-numeric:tabular-nums}
 #subjectNeeds{--meter:#9be0e5}
@@ -516,6 +517,27 @@ body:not(.watching) #coordinates {display:none}
   #townTools select {max-width:38%}
   #sites button.public .sign {font-size:10px;padding:0 3px}
 }
+#almanac{position:relative;isolation:isolate;background:#2a4956;color:#fff;align-items:center;
+  height:42px;padding:0 12px;gap:6px;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.joined #almanac:not([hidden]){display:flex}
+#almanac span{padding:3px 8px;background:#102335d9;border-radius:5px}
+#almanac #hour{font-weight:bold;color:#ffedbc}
+#almanac #rainfall{margin-left:auto}
+#almanac:not([hidden])+#rhythm :is(#period,#timeOfDay){display:none}
+#sky,#light,#rain{position:absolute;pointer-events:none}
+#sky,#rain{inset:0;width:100%;height:100%;image-rendering:pixelated}
+#sky{z-index:-1}
+#light{overflow:hidden}
+#windows{display:block;width:100%;height:100%;image-rendering:pixelated}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.archived) #light{transition:background-color .24s}
+  body:not(.archived) #windows{transition:opacity .24s}
+}
+@media(max-width:600px){
+  #almanac{height:60px;padding:0 5px 4px;align-items:flex-end;gap:3px;font-size:12px}
+  #almanac span{padding:3px 5px}
+  #almanac #rainfall{margin-left:auto}
+}
 </style>
 </head>
 <body>
@@ -580,6 +602,10 @@ body:not(.watching) #coordinates {display:none}
         </div>
         <small id="dayStatus" role="status"></small>
       </div>
+      <div id="almanac" hidden>
+        <canvas id="sky" aria-hidden="true"></canvas>
+        <span id="date"></span><span id="hour"></span><span id="rainfall"></span>
+      </div>
       <div id="rhythm">
         <span id="period"></span><span id="timeOfDay"></span><span id="motion"></span><span id="nearby"></span>
         <label><input type="checkbox" id="callouts" checked>动态标注</label>
@@ -598,6 +624,7 @@ body:not(.watching) #coordinates {display:none}
       <div id="map" tabindex="0" role="application" aria-label="小镇环境，方向键移动，Esc 停止">
         <div id="scene">
           <canvas id="landscape" aria-hidden="true"></canvas>
+          <div id="light" hidden aria-hidden="true"><canvas id="windows"></canvas></div>
           <div id="sites"></div>
           <div id="roots" aria-hidden="true"></div>
           <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
@@ -605,6 +632,7 @@ body:not(.watching) #coordinates {display:none}
           <div id="trail" hidden></div><div id="track" hidden></div>
         </div>
         <div id="me" class="marker you" hidden></div>
+        <canvas id="rain" hidden aria-hidden="true"></canvas>
         <div id="breath" hidden></div>
         <div id="peek" hidden></div>
         <div id="intro">
@@ -821,6 +849,7 @@ const portionActions = {
 const dailyActions = {
   play:['玩耍','空手玩耍 90 步，消耗 1 体力。附近也有人玩耍或放松时可以结伴。'],
   unwind:['放松','空手放松 80 步，树荫下更解闷。'],
+  shelter:['避雨歇脚','走到住宅、草屋、粮仓或粮站中心 30 以内就能挡雨，也可在屋檐下歇脚 60 步，恢复至多 1 点体力。'],
   wash:['洗漱','身上有污垢时，空手到有蓄水的菜园或安全浅水洗漱 60 步。']
 };
 const buildActions = {
@@ -866,6 +895,7 @@ const errors = {
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
 const actionErrors={
+  shelter:{no_roof:'请先走到住宅、草屋、粮仓或粮站中心 30 以内。工地和农园无法挡雨。'},
   wash:{no_water:'请前往有蓄水的菜园或安全浅水。'},
   buildrack:{equipped:'这里已经有晒架。',no_material:'搭晒架需要 4 点鲜草。'},
   unloadrack:{hands_full:'空手才能收回湿粮。'},
@@ -1054,6 +1084,7 @@ function stop() {
   text('movement', observer?'拖拽平移 · 点选跟随':'点击前往 · 方向键移动');
 }
 function clearMap() {
+  clearWeather();
   cancelAnimationFrame(paintId);
   paintId=0;dirty=false;
   stop();
@@ -1404,6 +1435,7 @@ function closeArchive() {
   document.body.classList.remove('archived');
 }
 function resetProjection() {
+  clearWeather();
   cancelAnimationFrame(paintId);
   paintId=0;
   dirty=false;
@@ -1739,6 +1771,7 @@ function readGround() {
     water:personal.soilWater,sea:personal.terrain==='sea',burning:personal.burning};
   const deep=g && g.depth>snapshot.game.state.deepAbove;
   const info=g?[g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
+    cursor && rainAt(p)!=null && rainText(rainAt(p)),
     !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && !observer && '有溺水风险'].filter(Boolean).join(' · '):'观测范围外';
   text('probe',(cursor?'指向':observer?'镜头':'脚下')+' ('+coords(p)+')　'+info);
   $('probe').classList.toggle('danger',!!deep && !observer);
@@ -1748,7 +1781,8 @@ function showExposure() {
   if(!e)return;
   const deep=personal.depth>snapshot.game.state.deepAbove;
   const warning=$('breath');
-  warning.hidden=e.alive && !e.wet && e.air===100 && !personal.depth;
+  const raining=personal.rainNow>0;
+  warning.hidden=e.alive && !e.wet && e.air===100 && !personal.depth && !raining;
   warning.classList.toggle('urgent',deep || !e.alive);
   $('me').classList.toggle('drowned',!e.alive);
   $('newVisitor').hidden=e.alive;
@@ -1756,9 +1790,132 @@ function showExposure() {
     if(target || keys.size)stop();
     text('breath',deathLabel(personal)+' · 可继续观察世界');
   } else if(!warning.hidden) {
-    text('breath', (deep?'深水！请立即上岸':personal.depth?'正在涉水':'正在晾干')
-      +'　湿身 '+e.wet+'%　呼吸 '+e.air+'%');
+    const state=deep?'深水！请立即上岸':personal.depth?'正在涉水'
+      :personal.roof?'屋檐下'+(raining?' · 已挡雨':' · 正在晾干')
+      :raining?'正在淋雨 · 靠近房屋中心 30 以内可挡雨':'正在晾干';
+    text('breath',state+'　湿身 '+e.wet+'%'+(deep || e.air<100?'　呼吸 '+e.air+'%':''));
   }
+}
+
+// All clocks and precipitation come from the displayed snapshot. Only the
+// streak animation uses real time. Old history frames have no weather layer.
+const sky=$('sky'),lightLayer=$('light'),windowLayer=$('windows'),rain=$('rain');
+let skyKey='',rainFrame=0,lastRain=0;
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const rainText=n=>n==null?'雨况未知':n===0?'无雨':(n<30?'小雨':n<65?'中雨':'大雨')+' '+n+'/100';
+const rainAt=p=>habitats.get(habitatAt(p))?.rainNow;
+function clearWeather() {
+  cancelAnimationFrame(rainFrame);
+  rainFrame=0;
+  skyKey='';
+  $('almanac').hidden=rain.hidden=lightLayer.hidden=true;
+}
+function drawSky(w,sun,twilight,cloud) {
+  const width=Math.round(sky.clientWidth/2),height=21;
+  const key=[width,w.minute,w.sunlight,cloud].join();
+  if(!width || skyKey===key)return;
+  skyKey=key;
+  sky.width=width;
+  sky.height=height;
+  const g=sky.getContext('2d');
+  const blend=(a,b,t)=>a.map((n,i)=>n+(b[i]-n)*t);
+  const colour=(night,day,dusk,storm)=>{
+    const clear=blend(blend(night,day,sun),dusk,twilight);
+    return 'rgb('+blend(clear,storm.map(c=>c*(.45+.55*sun)),cloud).map(Math.round).join()+')';
+  };
+  const gradient=g.createLinearGradient(0,0,0,height);
+  gradient.addColorStop(0,colour([15,23,57],[69,150,209],[135,93,147],[51,80,106]));
+  gradient.addColorStop(1,colour([54,77,116],[174,234,247],[255,172,90],[160,183,193]));
+  g.fillStyle=gradient;
+  g.fillRect(0,0,width,height);
+  g.fillStyle='#fffbd6';
+  g.globalAlpha=(1-sun)*(1-cloud);
+  for(let i=0;i<width/7;i++)g.fillRect(i*71%width,(i*i*11+7*i+3)%17,1,1);
+  const night=w.period==='夜间';
+  const phase=((w.minute+(night?720:0))%1440-720)/720;
+  const compact=sky.clientHeight>42;
+  const x=Math.round(width*((compact ? .5:.54)+phase*(compact ? .4:.24)));
+  const y=Math.round((compact?4:6)+Math.abs(phase)*(compact?7:11));
+  g.globalAlpha=1-cloud*.8;
+  g.fillStyle=night?'#d5f1ff':'#fff5bd';
+  g.fillRect(x-2,y-3,5,7);
+  g.fillRect(x-3,y-2,7,5);
+  g.fillStyle=night?'#a5c3df':'#ffda71';
+  g.fillRect(x-2,y+2,4,1);
+  g.fillRect(x,y+3,2,1);
+  g.globalAlpha=1;
+  if(cloud){
+    g.fillStyle='#172c49';
+    g.globalAlpha=.12+.5*cloud;
+    for(let i=0;i<width/10;i++)g.fillRect((i*31%width)-10,0,20+i%13,2+i*17%6);
+    g.globalAlpha=1;
+  }
+  // Two stepped ridgelines against the horizon.
+  for(let j=0;j<2;j++){
+    g.fillStyle=j?'#132d42cc':'#30506c88';
+    for(let i=0;i<width;i+=2){
+      const h=Math.round(4-j*2+Math.sin(i/8+j)+Math.cos(i/23-j));
+      g.fillRect(i,height-h,2,h);
+    }
+  }
+}
+// In a single viewport one bank can be raining while the other is dry.
+// Sample each streak against the world beneath it, including camera motion.
+function drawRain(now) {
+  rainFrame=0;
+  if(rain.hidden || !camera)return;
+  const still=archives || reducedMotion.matches;
+  if(!still)rainFrame=requestAnimationFrame(drawRain);
+  if(!still && now-lastRain<33)return;
+  lastRain=now;
+  const width=Math.ceil(rain.clientWidth/2),height=Math.ceil(rain.clientHeight/2);
+  if(rain.width!==width)rain.width=width;
+  if(rain.height!==height)rain.height=height;
+  const g=rain.getContext('2d'), time=still?0:now*.001;
+  g.clearRect(0,0,width,height);
+  g.fillStyle='#d5f1ff';
+  for(let i=0;i<width*height/165;i++){
+    // Stable, dispersed starting points keep drops from flickering in place.
+    const seed=Math.imul(i^0x74e2,1597334677)>>>0;
+    const phase=time*(100+(seed%11)*11);
+    const x=Math.floor(((seed&65535)/65536*width-phase*.18)%width+width)%width;
+    const y=Math.floor(((seed>>>16)/65536*height+phase)%height);
+    const intensity=rainAt({x:camera.x+(x*2-width)/scale,y:camera.y+(y*2-height)/scale});
+    if(!intensity || i*37%100>10+.9*intensity)continue;
+    g.globalAlpha=.22+intensity*.0026;
+    const length=2+Math.floor(intensity/28);
+    g.fillRect(x,y,1,length);
+    g.fillRect(x-1,y+length,1,length-1);
+  }
+}
+function paintWeather() {
+  const w=snapshot.game.state.weather;
+  if(!w){clearWeather();return}
+  const strength=observer?rainAt(viewpoint):personal?.rainNow;
+  const sun=w.sunlight/100, twilight=Math.max(0,1-Math.abs(sun-.35)/.35);
+  const cloud=strength>0 ? .22+.78*strength/100 : 0;
+  const pad=n=>String(n).padStart(2,'0');
+  const clock=minute=>pad(Math.floor(minute/60))+':'+pad(minute%60);
+  $('almanac').hidden=false;
+  text('date',w.season+' · '+w.climate+' '+w.seasonDay+'/'+w.seasonLength);
+  text('hour',w.period+' '+clock(w.minute));
+  $('hour').title=w.sunrise==null?'':'日出 '+clock(w.sunrise)+' · 日落 '+clock(w.sunset)+' · 日光 '+w.sunlight+'/100';
+  text('rainfall',(observer?'镜头':personal?.roof?'屋檐下':'脚下')+' · '+rainText(strength));
+  drawSky(w,sun,twilight,cloud);
+  // Never tint quantitative layers or obscure subject markers.
+  const natural=$('surfaceMode').value==='natural' && !landscape.hidden;
+  lightLayer.hidden=!natural;
+  if(natural){
+    const warmth=twilight*(1-cloud);
+    const tint=[12+215*warmth,26+70*warmth,72-33*warmth].map(Math.round);
+    lightLayer.style.backgroundColor='rgba('+tint+','+((1-sun)*.56+cloud*(.07+.18*sun))+')';
+    windowLayer.style.opacity=String(Math.max(0,1-sun*1.75));
+  }
+  rain.hidden=!natural || ![...habitats.values()].some(h=>h.rainNow>0);
+  if(rain.hidden){
+    cancelAnimationFrame(rainFrame);
+    rainFrame=0;
+  }else if(!rainFrame)drawRain(performance.now());
 }
 
 const terrainCache = new Map();
@@ -1767,10 +1924,20 @@ const terrainCache = new Map();
 const atlas = document.createElement('canvas'), slots=32;
 atlas.width=atlas.height=slots*unit;
 let groundKey = '';
+// Dryness and biomass still set the local colour. Season shifts the palette
+// only on natural terrain, leaving soil and depth measurements comparable.
+const foliage={
+  春:{tone:[4,17,-3],tree:['#245e38','#36804b','#66ad56','#648f3b','#abca56'],grass:['#4a7b38','#bee872','#689c45','#ffd7d7']},
+  夏:{tone:[-12,4,2],tree:['#153e37','#1a604d','#378c60','#357b3d','#85b550'],grass:['#2f6941','#9dce5e','#508448','#fff496']},
+  秋:{tone:[48,-7,-23],tree:['#60352d','#ac5129','#f58738','#c78427','#ffcd54'],grass:['#826039','#f4c468','#a88445','#ffdc8e']},
+  冬:{tone:[5,-8,29],tree:['#254045','#345d58','#689083','#527b65','#98ab85'],grass:['#4e6957','#bbca9d','#77936b','#d4d8c5']}
+};
 function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
   const mode=$('surfaceMode').value;
-  const key = mode+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
+  const season=mode==='natural'?snapshot.game.state.weather?.season:'';
+  const palette=foliage[season];
+  const key = mode+'|'+season+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
     + '|' + sites.map(p=>[p.id,p.building,p.completedAt,p.progress,!!p.garden,!!p.market].join('/')+(p.rack?.frame?(p.rack.ready?'r':p.rack.drying?'d':'e'):'')).join();
   if (key === groundKey) return;
   groundKey = key;
@@ -1791,6 +1958,15 @@ function paintGround(surroundings,sites) {
   g.setTransform(1,0,0,1,0,0);
   g.clearRect(0,0,width,height);
   g.translate(-left*unit,-top*unit);
+  // Keep window lights in the same coordinates as the cached building art.
+  // Vary opacity at dusk without redrawing the terrain every minute.
+  for(const prop of ['left','top','width','height'])lightLayer.style[prop]=landscape.style[prop];
+  if(windowLayer.width!==width)windowLayer.width=width;
+  if(windowLayer.height!==height)windowLayer.height=height;
+  const lamps=windowLayer.getContext('2d');
+  lamps.setTransform(1,0,0,1,0,0);
+  lamps.clearRect(0,0,width,height);
+  lamps.translate(-left*unit,-top*unit);
   let brush=soil;
   function rect(x,y,w,h,c) {
     brush.fillStyle=c;
@@ -1801,15 +1977,17 @@ function paintGround(surroundings,sites) {
     seed = (Math.imul(seed,1664525)+1013904223)>>>0;
     return Math.floor(seed/4294967296*n);
   }
+  const canopy=palette?.tree || ['#193f38','#256053','#428662','#417b4b','#7a9c50'];
+  const blades=palette?.grass || ['#366d40','#99c765','#528141','#f1dd98'];
   function tree(x,y,tall) {
     rect(x-4,y+2,10,3,'#162d3655');
     rect(x-1,y+1,2,4,'#503e30');
-    const mid = tall ? '#256053' : '#417b4b';
+    const mid=tall?1:3;
     for (let j=0;j<3;j++) {
       const w = 4-j, v = y-j*3;
-      rect(x-w,v,2*w+1,3,'#193f38');
-      rect(x-w+1,v-1,2*w-1,3,mid);
-      rect(x-w+1,v-1,w,1,tall?'#428662':'#7a9c50');
+      rect(x-w,v,2*w+1,3,canopy[0]);
+      rect(x-w+1,v-1,2*w-1,3,canopy[mid]);
+      rect(x-w+1,v-1,w,1,canopy[mid+1]);
     }
   }
   // Blend nearby ground cover for the illustration. Overlay measurements
@@ -1821,6 +1999,7 @@ function paintGround(surroundings,sites) {
     const lush=Math.min(1,p.grass/74),dry=Math.max(0,40-p.moisture)/40;
     const rock=Math.max(0,p.elevation-82),forest=Math.min(1,p.canopy/65);
     const tone=[133-76*lush+35*dry-29*forest,152-12*lush-24*dry-35*forest,84+6*lush+rock-12*dry-10*forest];
+    if(palette)for(let j=0;j<3;j++)tone[j]+=palette.tone[j];
     tones.set(i,tone);
     inputs.set(i,[tone,p.ground?.depth].join());
   }
@@ -1830,7 +2009,7 @@ function paintGround(surroundings,sites) {
   const deep=snapshot.game.state.deepAbove;
   for (const [i,p] of land) {
     const x=i%cols*unit,y=Math.floor(i/cols)*unit;
-    const signature=[mode,heat && p.ground?.[mode],...offsets.map(d=>inputs.get(i+d))].join('|');
+    const signature=[mode,season,heat && p.ground?.[mode],...offsets.map(d=>inputs.get(i+d))].join('|');
     const ax=x%atlas.width, ay=y%atlas.height, slot=ay*atlas.width+ax;
     if(terrainCache.get(slot)===i+signature)continue;
     terrainCache.set(slot,i+signature);
@@ -1852,11 +2031,20 @@ function paintGround(surroundings,sites) {
       }else if(depth>deep)color=[34-depth*.45,110-depth*1.05,157-depth*.84];
       else if(depth>0)color=[102-depth*2.45,188-depth*2,189-depth*1.35];
       else if(mode==='depth')color=[196,188,131];
-      if(depth>0 && !heat && roll(31)===0)shade+=21;
+      // Under a thin film, the ground darkens but stays visible. Increase
+      // reflectance towards the server's deep-water threshold. Measurement
+      // layers retain their full, unmodified colour scale.
+      const shallow=mode==='natural' && depth>0 && depth<=deep;
+      const weight=shallow ? .05+.95*(depth/deep)**2 : 1;
+      if(shallow)shade-=Math.min(18,depth*4)*(1-weight);
+      if(mode==='natural'){
+        // Consume one sample even on dry land so a spreading puddle won't
+        // randomise the whole patch of grass.
+        if(roll(31)===0 && depth>0)shade+=21;
+      }else if(depth>0 && !heat && roll(31)===0)shade+=21;
       const start=(b*unit+a)*4;
       for(let k=0;k<3;k++){
         const base=(here[k]*(1-u)+h[k]*u)*(1-v)+(t[k]*(1-u)+c[k]*u)*v;
-        const weight=mode==='natural'?Math.min(1,depth/11):1;
         const value=color?base+(color[k]-base)*weight:base;
         pixels[start+k]=pixels[start+4+k]=pixels[start+unit*4+k]=pixels[start+unit*4+4+k]=value+shade;
       }
@@ -1865,13 +2053,14 @@ function paintGround(surroundings,sites) {
     soil.putImageData(patch,ax,ay);
     if(mode!=='natural')continue;
     for(let j=0;j<22;j++){
+      seed=i*3929+Math.imul(j,1597334677);
       const xx=x+1+roll(45),yy=y+2+roll(44);
       const level=localGround(xx*100/unit,yy*100/unit)?.depth;
-      if(level) {
-        if(roll(4)===1)rect(xx,yy,3,1,'#98e9ff86');
-      } else if(roll(100)<p.grass) {
+      if(roll(5)===1 && level)rect(xx,yy,3,1,level<5?'#a6dadd64':'#98e9ff94');
+      if(level>=deep/2)continue;
+      if(roll(100)<p.grass) {
         rect(xx,yy,2,2,'#284d3b70');
-        rect(xx,yy-1,1,2,roll(9)?'#a3c56d':'#f1dd98');
+        rect(xx,yy-1,1,2,roll(9)?blades[1]:blades[3]);
       } else if(roll(100)<p.elevation-45){
         rect(xx,yy,2,2,'#516458');
         rect(xx,yy,2,1,'#a0ad88');
@@ -1894,9 +2083,9 @@ function paintGround(surroundings,sites) {
     if (e.kind==='grass') {
       const h=e.biomass>=8?3:2;
       rect(x-2,y,5,1,'#244c3999');
-      rect(x-2,y-h,1,h,'#366d40');
-      rect(x,y-h-1,1,h+1,'#99c765');
-      rect(x+1,y-2,1,2,'#528141');
+      rect(x-2,y-h,1,h,blades[0]);
+      rect(x,y-h-1,1,h+1,blades[1]);
+      rect(x+1,y-2,1,2,blades[2]);
     }
     if (e.kind==='fungus') {
       rect(x-1,y,3,1,'#183728aa');
@@ -1931,14 +2120,16 @@ function paintGround(surroundings,sites) {
         const w=n/best,curve=4*w*(1-w)*bend;
         const px=x+(u-x)*w+(v-y)*curve,py=y+(v-y)*w+(x-u)*curve+8;
         const patch=localGround(px*100/unit,py*100/unit);
-        if(patch && patch.depth<6)dots.push([px,py]);
+        if(patch && patch.depth<=deep)dots.push([px,py,patch.depth]);
       }
       paths.push(dots);
     }
     seed=854;
-    for(const [r,c] of [[5,'#808454'],[4,'#ae996b'],[3,'#c5ae7e']]){
-      g.fillStyle=c;
-      for(const path of paths)for(const [x,y] of path){
+    // Wet earth turns to mud, then disappears under deeper water.
+    for(const [r,dry,damp,mud,submerged] of [[5,'#808454','#696c46','#5e6654','#547b71'],
+      [4,'#ae996b','#917953','#776748','#617c6b'],[3,'#c5ae7e','#aa9063','#907954','#6d8771']]){
+      for(const path of paths)for(const [x,y,depth] of path){
+        g.fillStyle=depth>deep*.6?submerged:depth>deep*.25?mud:depth?damp:dry;
         g.beginPath();
         g.arc(x,y,r+roll(2)*.3,0,2*Math.PI);
         g.fill();
@@ -2046,7 +2237,18 @@ function paintGround(surroundings,sites) {
     rect(x-w,y+h-7,w*2,2,'#382d2b');
     rect(x-3,y+h-5,6,6,edge);
     rect(x-1,y+h-3,2,4,'#ffd76e');
-    for(const side of [-1,1]) rect(x+side*(w-6)-1,y+h-4,3,3,'#614539');
+    const glow=lamps.createRadialGradient(x,y+h,1,x,y+h,25);
+    glow.addColorStop(0,'#ffb54685');
+    glow.addColorStop(1,'#ffb54600');
+    lamps.fillStyle=glow;
+    lamps.fillRect(x-25,y+h-25,50,50);
+    lamps.fillStyle='#fff4b1';
+    lamps.fillRect(x-1,y+h-3,2,4);
+    for(const side of [-1,1]){
+      const wx=x+side*(w-6)-1;
+      rect(wx,y+h-4,3,3,'#614539');
+      if(side<0 || !site.rack?.frame)lamps.fillRect(wx,y+h-4,3,3);
+    }
     if (hall || site.building==='depot') {
       rect(x-5,y-9,10,10,edge);
       rect(x-1,y-8,2,8,'#ffd467');
@@ -2093,13 +2295,13 @@ const signed=n=>n>0?'+'+n:String(n);
 const oneFilter=$('filters').querySelector('[data-kind=one]');
 const needLabels={company:'孤独',fun:'无聊',dirt:'污垢'};
 const needSummary=n=>Object.entries(needLabels).map(([key,label])=>label+' '+n[key]).join(' · ');
-function showNeeds(id,n) {
+function showNeeds(id,n,shelterNeed) {
   const box=$(id);
   box.hidden=!n;
   if(!n)return;
   if(!box.childElementCount){
-    box.title='满分 100，数值越高越需要陪伴、消遣或洗漱。';
-    for(const [field,label] of Object.entries(needLabels)){
+    box.title='满分 100，数值越高，需求越强烈。';
+    for(const [field,label] of Object.entries({...needLabels,shelterNeed:'避雨'})){
       const row=make('span',label);
       row.dataset.field=field;
       row.append(make('b',''));
@@ -2107,7 +2309,9 @@ function showNeeds(id,n) {
     }
   }
   for(const row of box.children){
-    const value=n[row.dataset.field];
+    const value=row.dataset.field==='shelterNeed'?shelterNeed:n[row.dataset.field];
+    row.hidden=value==null;
+    if(row.hidden)continue;
     if(row.lastChild.textContent===String(value))continue;
     row.lastChild.textContent=value;
     row.style.setProperty('--amount',value+'%');
@@ -2196,7 +2400,10 @@ function compare(before,e,current) {
   }
   if(e.exposure && before.exposure && !e.bite){
     if(before.exposure.air===100 && e.exposure.air<100)return report('进入深水','开始消耗呼吸','深水');
-    if(!before.exposure.wet && e.exposure.wet)return report('涉水','身体开始变湿','涉水');
+    if(!before.exposure.wet && e.exposure.wet){
+      const cause=e.rainNow>0 && !e.roof && !e.depth?'淋雨':e.depth>0?'涉水':'湿身';
+      return report(cause,'身体开始变湿',cause);
+    }
     if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
   }
   if (kind==='resident') {
@@ -2518,6 +2725,8 @@ function subjectInfo(e) {
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
   const description = [kind,coords(e),activity(e),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
+    e.rainNow!=null && (e.roof?'屋檐下':'露天')+' · '+rainText(e.rainNow),
+    e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',
     e.hunger!=null && '饥饿 '+e.hunger+'/12 · 体力 '+e.stamina+'/10 · 手持 '+e.carrying,
     e.ration!=null && '胃中 '+e.eaten+'/'+e.ration+' 口',
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
@@ -2574,7 +2783,7 @@ function inspectLife() {
   if (e) {
     text('habitat',surroundings(e));
     text('barterDetail',e.barter?barterDetail(e.barter):'');
-    showNeeds('subjectNeeds',e.needs);
+    showNeeds('subjectNeeds',e.needs,e.shelterNeed);
     text('outing',outing(e.needs));
     const style=e.needs?.style;
     text('styleSummary',style?'性格偏好　社交 '+style.social+' · 爱玩 '+style.playful+' · 爱洁 '+style.tidy:'');
@@ -2696,6 +2905,8 @@ function activity(e) {
   if (plants[e.kind]) return growth[e.activity] || e.activity;
   if (e.exposure?.alive===false)return deathLabel(e);
   if (e.barter?.pending && !e.working)return barterStage(e.barter.pending);
+  if (e.seekingRoof && !e.working)return '寻找屋檐';
+  if (e.activity==='raincover')return e.moving?'寻找遮蔽':'躲雨';
   if (e.working)return '正在'+workNames[e.working.action];
   if (e.needs?.visiting)return '找同伴';
   if (e.kind==='resident' && workNames[e.activity])return '闲暇';
@@ -2831,6 +3042,7 @@ function inspect(cell) {
     if (a.brood === 'expecting') detail.push(laysEggs(a) ? '孵化中' : '怀孕');
     if (a.brood === 'nursing') detail.push(laysEggs(a) ? '育雏' : '哺乳');
     if (a.produced) detail.push(laysEggs(a) ? '已产蛋' : '已产奶');
+    if (a.roof && a.rainNow) detail.push('屋檐下');
     if (a.exposure?.wet) detail.push('湿身');
     const row = make('button','',person ? 'member' : 'member animal');
     row.setAttribute('aria-pressed',a.id===pinned);
@@ -2845,7 +3057,7 @@ function inspect(cell) {
 function renderActions() {
   text('here',coords(viewpoint));
   showExposure();
-  showNeeds('myNeeds',personal.needs);
+  showNeeds('myNeeds',personal.needs,personal.shelterNeed);
   text('myOuting',outing(personal.needs));
   farmTools(personal.garden);
   text('stamina',personal.stamina+' / 10');
@@ -2912,7 +3124,7 @@ function siteDetails(s,part) {
   const stores=s.food==null?'':(s.kind==='granary'?'公共储粮 ':s.building==='depot'?'共享储粮 ':'家庭口粮 ')+s.food+
     (s.feed==null?'':' · 饲槽 '+s.feed+(s.bed?' · 床铺剩 '+s.bed+' 次':' · 无床铺'));
   if(s.building==='field')return siteDetails(s,'garden');
-  return [stores,s.garden?'菜园 '+plotStatus(s.garden):s.building==='depot'?supplies(s) || '附近的人可以存取粮食。':''];
+  return [stores+(snapshot.game.state.weather?' · 距中心 30 以内挡雨':''),s.garden?'菜园 '+plotStatus(s.garden):s.building==='depot'?supplies(s) || '附近的人可以存取粮食。':''];
 }
 function pickSite(id,part='door') {
   const s=mapSites.get(id);
@@ -3120,11 +3332,12 @@ function render(redraw = true) {
   const phase = snapshot.tick%1200;
   $('elapsed').style.width = phase/12+'%';
   const period = phase < 200 || phase >= 1100 ? '夜间' : phase < 400 ? '清晨' : phase < 900 ? '白天' : '傍晚';
-  text('period',period);
+  text('period',state.weather?.period || period);
   text('timeOfDay',daySeconds(snapshot.tick)+' / '+Number((1200*tickMs/1000).toFixed(2))+' 秒');
   farmStats(state);
   if(personal)renderActions();
   if (!redraw) {
+    paintWeather();
     observation.tick=snapshot.tick;
     if(observer)updateObserver(subjects.get(pinned));
     updateClocks();
@@ -3157,6 +3370,7 @@ function render(redraw = true) {
     }
   }
   paintGround(ground,sites);
+  paintWeather();
   for(const site of sites)if(site.garden){
     for(const e of gardenPlants(site)){
       if(!inView(e,100))continue;

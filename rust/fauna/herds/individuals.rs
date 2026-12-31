@@ -11,15 +11,16 @@ use crate::{
         exposure,
         grazing::{
             BASE_SIGHT, BITE, Consumer, Diner, Feeding, Foraging, GRASS_ENERGY, Grazing, around,
-            choose_shoot, edible_shoot, forage_near, in_sight, refuge, safe_at, scout, scout_route,
-            wander, within_reach,
+            choose_shoot, edible_shoot, forage_near, in_sight,
+            rain::{self, clear_path},
+            refuge, safe_at, scout, scout_route, wander, within_reach,
         },
         predation::{Predation, Quarry},
     },
     food::GroundFood,
     motion::Point,
     rooted::Rooted,
-    terrain::Terrain,
+    terrain::{Terrain, weather},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -134,6 +135,7 @@ enum Activity {
     Resting,
     Roaming,
     Fleeing,
+    RainCover,
     Grazing,
     Hungry,
 }
@@ -215,21 +217,13 @@ fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
         y: (cell / cols * 100 + 11 + ((entropy >> 12) % 79) as usize) as f64,
     }
 }
-fn clear_path(s: &EcologySave, at: Point, goal: Point, safe: impl Fn(Point) -> bool) -> bool {
-    let samples = (at.distance_squared(goal).sqrt() / 15.).ceil() as usize;
-    (1..=samples).all(|n| {
-        let p = at.toward(goal, n as f64 * 15.);
-        safe_at(s, p) && safe(p)
-    })
-}
-
 impl Grazer {
     // Being able to digest again is not the same as needing food. If
     // tissue is already full, wait until a whole bite of energy will fit.
     fn needs_bite(&self, strategy: Foraging) -> bool {
         let p = self.kind.profile();
         !self.ate
-            && (strategy != Foraging::Vital
+            && (!strategy.vital()
                 || self.body.nutrients < p.capacity.nutrients
                 || self.body.energy + GRASS_ENERGY / p.heads_per_grass <= p.capacity.energy)
     }
@@ -255,7 +249,7 @@ impl Grazer {
     }
 
     fn wants_meeting(&self, now: u64, mood: Affect, strategy: Foraging) -> bool {
-        strategy == Foraging::Vital && mood.social > mood.fear && self.breeding_block(now).is_none()
+        strategy.vital() && mood.social > mood.fear && self.breeding_block(now).is_none()
     }
 
     fn sight(mood: Affect) -> f64 {
@@ -321,6 +315,8 @@ impl Grazer {
         let energy = u64::from(self.body.energy);
         let delay = if danger {
             9 + jitter / 3
+        } else if self.activity == Activity::RainCover {
+            20 + jitter / 2
         } else if self.ate {
             110 + jitter
         } else {
@@ -419,11 +415,25 @@ impl Grazer {
             individual.remember(s.day, at, Outcome::Danger);
         }
         let roll = draw(s.seed ^ self.id as u32, s.day, phase as usize);
+        if strategy == Foraging::Weather
+            && !danger
+            && !hungry
+            && rain::wants_cover(
+                weather::rain(s, at.cell(s.cols), s.day * CYCLE + phase),
+                self.exposure.wet,
+                mood,
+            )
+            && let Some(goal) = rain::tree(s, at, Self::sight(mood), company_goal, |p| !risk(p))
+        {
+            self.goal = (at != goal).then_some(goal);
+            self.activity = Activity::RainCover;
+            return;
+        }
         if !danger && hungry {
             let sight = Self::sight(mood);
             if let Some((id, goal)) =
                 forage_near(s, at, sight, self.kind.profile().diet, individual, |p| {
-                    !risk(p) && (strategy != Foraging::Vital || clear_path(s, at, p, |q| !risk(q)))
+                    !risk(p) && (!strategy.vital() || clear_path(s, at, p, |q| !risk(q)))
                 })
             {
                 self.shoot = Some(id);
@@ -432,7 +442,7 @@ impl Grazer {
                 return;
             }
             if strategy.explores() {
-                self.goal = if strategy == Foraging::Vital {
+                self.goal = if strategy.vital() {
                     // The next visible stretch can look more promising than the
                     // current one without revealing a single faraway plant.
                     let water = self.kind.profile().moisture;
@@ -892,7 +902,11 @@ impl Wildlife {
                 || (a.shoot.is_some()
                     && (a.goal.is_none() || a.ate || !a.kind.profile().diet.accepts(BITE)))
                 || (a.activity == Activity::Grazing && !a.ate)
-                || a.goal.is_some() != matches!(a.activity, Activity::Roaming | Activity::Fleeing)
+                || if a.activity == Activity::RainCover {
+                    version < 16 || !spatial || a.shoot.is_some()
+                } else {
+                    a.goal.is_some() != matches!(a.activity, Activity::Roaming | Activity::Fleeing)
+                }
             {
                 return Err(format!("invalid grazer {}", a.id));
             }
@@ -1032,7 +1046,7 @@ impl Wildlife {
         let rating = u16::from((p.habitat)(s, t, i));
         let death = if a.body.energy <= due {
             Some(Death::Depleted)
-        } else if strategy == Foraging::Vital && s.spatial() {
+        } else if strategy.vital() && s.spatial() {
             let paid = Body {
                 energy: a.body.energy - due,
                 ..a.body
@@ -1187,30 +1201,51 @@ impl Wildlife {
         self.seek(phase, s, t, fauna, None, strategy)
     }
 
-    fn water(&mut self, s: &mut EcologySave, phase: u64) {
+    fn water(&mut self, s: &mut EcologySave, phase: u64, strategy: Foraging) {
         let now = s.day * CYCLE + phase;
-        if phase == 1 {
-            // Hydrology changes at dawn. A dry sleeper need not pay for
-            // another terrain lookup until then, unless it starts moving.
+        let weather = strategy == Foraging::Weather;
+        let raining = weather && weather::may_rain(s, now);
+        // Recheck sleepers when the water level changes, including newly
+        // inundated ground under a crown. Rain alone never costs air.
+        if phase == 1 || weather && now.is_multiple_of(weather::PULSE) {
             for a in &mut self.animals {
                 self.schedule.watch_water(s, a);
-                if s.burn_age[a.cell(s)] == 1 {
+                if phase == 1 && s.burn_age[a.cell(s)] == 1 {
                     self.schedule.interrupt(a, now);
                 }
             }
         }
         let mut watched = std::mem::take(&mut self.schedule.exposed);
+        if raining {
+            watched.extend(self.animals.iter().map(|a| a.id));
+        }
         watched.retain(|&id| {
             let k = self.index(id);
             let a = &mut self.animals[k];
             let depth = environment::sample(s, a.position).depth;
             let submerged = depth > DEEP && (phase == 1 || a.exposure.air == 100);
-            if !a.exposure.step(depth) {
+            let mut rain = if raining {
+                weather::rain(s, a.cell(s), now)
+            } else {
+                0
+            };
+            if rain > 0 && rain::under_tree(s, a.position) {
+                rain /= 8;
+            }
+            if !a.exposure.weather_step(depth, rain, now) {
                 let dead = self.take(s, k, Death::Drowned);
                 deposit(s, dead.cell(s), dead.body.nutrients);
                 return false;
             }
-            if submerged {
+            // Stagger checks. A shower can wake a resting animal but cannot
+            // consume a meal or interrupt an urgent feeding attempt.
+            if submerged
+                || (rain >= 25
+                    && now % 40 == id % 40
+                    && a.feeding.is_none()
+                    && !a.needs_bite(strategy)
+                    && a.activity != Activity::RainCover)
+            {
                 self.schedule.interrupt(a, now);
             }
             a.exposure != Exposure::default()
@@ -1252,7 +1287,7 @@ impl Wildlife {
         }
         let goal = peer.position.toward(at, 32.);
         let clear = |p| !fauna.pack.threatens_at(s, p, a.kind);
-        if strategy == Foraging::Vital {
+        if strategy.vital() {
             return clear_path(s, at, goal, clear).then_some(goal);
         }
         (1..=6)
@@ -1286,7 +1321,7 @@ impl Wildlife {
     ) -> Grazing {
         let now = s.day * CYCLE + phase;
         if s.spatial() {
-            self.water(s, phase);
+            self.water(s, phase, strategy);
         }
         self.schedule.tick = now;
         let mut ground = Grazing::default();
@@ -1313,6 +1348,22 @@ impl Wildlife {
         moving.retain(|&k| {
             let a = &self.animals[k];
             let id = a.id;
+            if a.activity == Activity::RainCover
+                && (!safe_at(s, a.position)
+                    || fauna.pack.threatens_at(s, a.position, a.kind)
+                    || a.needs_bite(strategy)
+                    || a.ate && a.clock.digest <= now
+                    || a.goal
+                        .is_some_and(|p| !safe_at(s, p) || fauna.pack.threatens_at(s, p, a.kind))
+                    || weather::rain(s, a.cell(s), now) == 0)
+            {
+                self.schedule.cancel(a.wake());
+                let a = &mut self.animals[k];
+                a.goal = None;
+                a.activity = Activity::Resting;
+                thinking.insert(thinking.partition_point(|&other| other < id), id);
+                return false;
+            }
             if strategy.rechecks()
                 && s.spatial()
                 && let Some((shoot, goal)) = a.shoot.zip(a.goal)
@@ -1376,7 +1427,7 @@ impl Wildlife {
             }
             let mood = s.spatial().then(|| self.mood(s, fauna, &self.animals[k]));
             let company_goal = mood
-                .filter(|_| matches!(strategy, Foraging::Company | Foraging::Vital))
+                .filter(|_| strategy == Foraging::Company || strategy.vital())
                 .and_then(|m| self.company_goal(s, fauna, k, m, strategy));
             let a = &mut self.animals[k];
             if now >= a.clock.digest {

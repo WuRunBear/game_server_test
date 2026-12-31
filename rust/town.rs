@@ -4,6 +4,7 @@ mod actions;
 mod barter;
 mod behavior;
 mod building;
+mod climate;
 mod daily;
 pub use barter::BarterPolicy;
 pub use daily::DailyPolicy;
@@ -220,7 +221,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=15, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=16, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -267,9 +268,12 @@ impl TownSave {
         }
         t.barter.restore(self.version, tick, &t.residents)?;
         let invest = t.stores.enabled(SupplyPolicy::Dormancy);
-        t.stores.gardens.restore(self.version, tick, s, invest)?;
         t.restore_daily(self.version, tick)?;
         t.restore_supply(self.version, tick, s)?;
+        let weather = t.stores.enabled(SupplyPolicy::Weather);
+        t.stores
+            .gardens
+            .restore(self.version, tick, s, invest, weather)?;
         if t.residents
             .iter()
             .map(|r| &r.body)
@@ -349,6 +353,15 @@ impl TownSave {
                 || r.order.is_some() && tick % CYCLE < ORDER_DEADLINE && !r.advised
                 || r.order
                     .is_some_and(|p| !p.valid(r.motion.position, r.house(), true, s.cols))
+                || r.order.iter().chain(r.plan.iter()).any(|p| {
+                    p.action == Action::Shelter
+                        && (!weather
+                            || p.target >= s.cells.len()
+                            || !t.stores.covered_site(p.target))
+                })
+                || r.body.working.is_some_and(|w| {
+                    w.action == Action::Shelter && t.stores.roof(r.motion.position).is_none()
+                })
                 || r.plan.is_some_and(|p| {
                     r.activity != Action::Walk
                         || !p.valid(r.motion.position, r.house(), false, s.cols)
@@ -437,7 +450,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 15,
+            version: 16,
             ecology,
             settlement: self.clone(),
         }
@@ -471,10 +484,16 @@ impl Town {
     fn step(&mut self, tick: u64, eco: &mut Ecology, players: &[crate::world::Player]) {
         eco.fauna.bites.clear();
         let phase = (tick - 1) % CYCLE + 1;
+        let weather = self.stores.enabled(SupplyPolicy::Weather);
+        if weather {
+            self.stores.gardens.weather(eco, tick);
+        }
         eco.terrain.life_step(&mut eco.state, tick);
         eco.hunters(tick, &mut self.wildlife);
         use crate::fauna::grazing::Foraging;
-        let strategy = if self.stores.enabled(SupplyPolicy::Physiology) {
+        let strategy = if weather {
+            Foraging::Weather
+        } else if self.stores.enabled(SupplyPolicy::Physiology) {
             Foraging::Vital
         } else if self.stores.enabled(SupplyPolicy::Company) {
             Foraging::Company
@@ -508,10 +527,11 @@ impl Town {
         self.stores.portions.age(&mut eco.state, tick);
         self.advance_people(tick, &mut eco.state, players);
         if phase == CYCLE {
+            let rain_start = self.stores.gardens.rain_start();
             self.stores
                 .gardens
-                .dawn(eco, self.stores.enabled(SupplyPolicy::Dormancy));
-            self.stores.preserving.dawn(&mut eco.state);
+                .dawn(eco, self.stores.enabled(SupplyPolicy::Dormancy), weather);
+            self.stores.preserving.dawn(&mut eco.state, rain_start);
             self.stores.spoil(&mut eco.state);
             self.families(tick / CYCLE, eco.state.seed);
             self.barter.grow(self.residents.len());

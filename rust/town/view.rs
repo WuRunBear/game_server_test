@@ -213,8 +213,11 @@ impl Town {
             if !nearby(p.x, p.y) {
                 continue;
             }
+            let local = self.stores.weather_at(s, &r.body, p, tick);
             result.push(
                 json!({"id":format!("resident-{}",index+1),"kind":"resident",
+                "rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
+                "seekingRoof":r.plan.is_some_and(|t| t.action==Action::Shelter),
                 "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":name(index),"home":format!("h{}",r.house()),
                 "cellId":format!("h{}",r.cell),"activity":r.activity,
                 "hunger":r.body.hunger,"stamina":r.body.stamina,"carrying":r.body.carrying,

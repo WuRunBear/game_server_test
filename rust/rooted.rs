@@ -347,6 +347,13 @@ impl Rooted {
         self.next_id
     }
 
+    pub(crate) fn trees(&self, i: usize) -> impl Iterator<Item = (u64, u8)> + '_ {
+        self.patches[i]
+            .iter()
+            .filter(|a| a.kind == Kind::Tree)
+            .map(|a| (a.id, a.biomass))
+    }
+
     /// Plants do not move. Rendering, route recovery and feeding all refer
     /// to this same point throughout the life of the organism.
     pub(crate) fn position(s: &EcologySave, i: usize, id: u64) -> Point {

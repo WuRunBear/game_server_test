@@ -3,7 +3,10 @@
 use super::*;
 use crate::ecology::MAX_SAFE;
 use crate::environment::{DEEP, sample};
-use crate::terrain::{Terrain, climate};
+use crate::terrain::{
+    Terrain, climate,
+    weather::{PULSE, WaterDay},
+};
 use actions::{Access, Action::*};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -261,6 +264,8 @@ pub(super) struct Gardens {
     patches: Vec<Patch>,
     counts: Activity,
     bank: crate::rooted::seeds::SeedBank,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    water: Option<WaterDay>,
 }
 
 impl Gardens {
@@ -342,20 +347,40 @@ impl Gardens {
     fn seed_bank(&self) -> bool {
         self.policy == FoodPolicy::Seasonal || self.explore()
     }
-    pub(super) fn dawn(&mut self, eco: &mut Ecology, invest: bool) {
-        eco.town_dawn(|i, rain| {
-            if !self.storage() {
-                return 0;
-            }
-            let Some(j) = self.sites.iter().copied().position(|h| h == i) else {
-                return 0;
-            };
-            let tank = &mut self.patches[j].cistern;
-            // Roof runoff is diverted before infiltration, never counted twice.
-            let n = (rain / 3).min(80 - *tank);
-            *tank += n;
-            n
-        });
+    fn capture(&mut self, i: usize, roof: u8) -> u8 {
+        if !self.storage() {
+            return 0;
+        }
+        let Some(j) = self.sites.iter().copied().position(|h| h == i) else {
+            return 0;
+        };
+        let tank = &mut self.patches[j].cistern;
+        // Roof runoff is diverted before infiltration, never counted twice.
+        let n = roof.min(80 - *tank);
+        *tank += n;
+        n
+    }
+    pub(super) fn rain_start(&self) -> Option<u64> {
+        self.water.as_ref().map(WaterDay::start)
+    }
+    pub(super) fn weather(&mut self, eco: &mut Ecology, tick: u64) {
+        let mut water = self
+            .water
+            .take()
+            .unwrap_or_else(|| WaterDay::new(&eco.state, tick - 1));
+        if tick.is_multiple_of(PULSE) {
+            water.pulse(&mut eco.terrain, &mut eco.state, tick, |i, n| {
+                self.capture(i, n)
+            });
+        }
+        self.water = Some(water);
+    }
+    pub(super) fn dawn(&mut self, eco: &mut Ecology, invest: bool, weather: bool) {
+        if weather {
+            eco.weather_dawn(self.water.take().expect("missing weather progress"));
+        } else {
+            eco.town_dawn(|i, rain| self.capture(i, rain / 3));
+        }
         if self.seed_bank() {
             self.bank.dawn(eco, invest);
         }
@@ -398,13 +423,25 @@ impl Gardens {
         tick: u64,
         s: &EcologySave,
         invest: bool,
+        weather: bool,
     ) -> Result<(), String> {
         if v < 11 {
             if self != &Self::default() {
                 return Err("unexpected legacy gardens".into());
             }
             *self = Self::new(FoodPolicy::default());
-            return Ok(());
+        }
+        let active = weather && !tick.is_multiple_of(CYCLE);
+        if v < 16 && self.water.is_some() {
+            return Err("unexpected legacy weather".into());
+        }
+        if active && v < 16 {
+            // Do not replay earlier storms on a legacy town's first day.
+            self.water = Some(WaterDay::new(s, tick));
+        }
+        if self.water.is_some() != active || self.water.as_ref().is_some_and(|w| !w.valid(s, tick))
+        {
+            return Err("invalid water budget or clock".into());
         }
         if v < 15 && self.sites.is_empty() {
             self.sites = original_sites(s.cols).collect();

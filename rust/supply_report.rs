@@ -45,7 +45,9 @@ pub fn report(
     let (command, policies, extra): (&str, &[SupplyPolicy], &[_]) = if journeys {
         (
             "journeys",
-            &[Sharing, Explore, Local, Company, Salvage, Physiology, Vital],
+            &[
+                Sharing, Explore, Local, Company, Salvage, Physiology, Vital, Weather,
+            ],
             JOURNEYS,
         )
     } else {
@@ -155,7 +157,7 @@ fn journeys_keep_the_legacy_trial_at_identical_founding_and_separate_life_counts
         assert!(fields.contains(&field));
     }
     let arms: Vec<_> = lines.map(|l| l.split_once(',').unwrap()).collect();
-    assert_eq!(arms.len(), 7);
+    assert_eq!(arms.len(), 8);
     assert!(
         arms.iter()
             .all(|arm| arm.1 == arms[0].1 && arm.1.split(',').count() + 1 == fields.len())

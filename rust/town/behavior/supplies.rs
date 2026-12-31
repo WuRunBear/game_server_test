@@ -85,10 +85,13 @@ impl Decision<'_> {
         if self.stores.rack_drying(i) == 0 || stock >= 24 {
             return None;
         }
-        let (_, rain, _) = crate::terrain::climate(self.s.day);
-        if self.stores.rack_frame(i) > 1
-            && crate::terrain::Terrain::local_rain(self.s, i, self.s.day, rain) < 20
-        {
+        let heavy_rain = if self.stores.enabled(SupplyPolicy::Weather) {
+            crate::terrain::weather::rain(self.s, i, self.tick) >= 42
+        } else {
+            let (_, rain, _) = crate::terrain::climate(self.s.day);
+            crate::terrain::Terrain::local_rain(self.s, i, self.s.day, rain) >= 20
+        };
+        if self.stores.rack_frame(i) > 1 && !heavy_rain {
             return None;
         }
         if self.family.iter().any(|r| {
@@ -107,8 +110,12 @@ impl Decision<'_> {
         let i = site.rack_site()?;
         let (stock, _) = site.pantry(self.stores)?;
         if task == DryFood
-            && (!preserving::Preserving::fair_weather(self.s, i, self.tick)
-                || self.stores.permits_supply(UnloadRack) && self.stores.rack_frame(i) <= 1)
+            && (!preserving::Preserving::fair_weather(
+                self.s,
+                i,
+                self.tick,
+                self.stores.enabled(SupplyPolicy::Weather),
+            ) || self.stores.permits_supply(UnloadRack) && self.stores.rack_frame(i) <= 1)
         {
             return None;
         }

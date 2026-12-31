@@ -1,6 +1,7 @@
 //! Fixed topography and the daily water, nutrient and woodland cycles of wilds.
 
 use crate::ecology::{EcologySave, draw};
+pub(crate) mod weather;
 
 pub const FOREST: u8 = 50;
 const RECOVERY: u8 = 12;
@@ -191,8 +192,8 @@ impl Terrain {
         s.settle_soil();
     }
 
-    // The same weather front shades plants during the interval and supplies
-    // water at its end. Derive both from saved inputs, including after resume.
+    // The daily front sets cloud cover and the local rain budget. Towns with
+    // intraday weather integrate that budget as showers throughout the day.
     pub(crate) fn local_rain(s: &EcologySave, i: usize, day: u64, rain: u32) -> u8 {
         let front = draw(s.seed, day, usize::MAX);
         let center = front as usize % s.cols;
@@ -266,18 +267,7 @@ impl Terrain {
             };
             let flow = if drain == i { 0 } else { draining * rate / 100 };
             s.cells[i][4] = (surface - flow) as u8;
-            if !self.disable_transport && flow >= 4 && s.litter[i] > 0 {
-                let movable = s.litter[i].min(flow / 4).min(50);
-                let roll = draw(s.seed ^ 0x262f, s.day, i) % 160;
-                let trapped = if self.disable_filter {
-                    0
-                } else {
-                    (movable * u32::from(grass) + roll) / 160
-                };
-                let washed = movable - trapped;
-                s.litter[i] -= washed;
-                s.litter_out[i] = washed as u8;
-            }
+            self.wash(s, i, flow);
             if s.cells[drain][0] > 0 {
                 self.runoff[drain] += flow as u16;
                 self.incoming[drain] += u16::from(s.litter_out[i]);
@@ -305,6 +295,23 @@ impl Terrain {
             self.flows.uptake += u64::from(moisture - s.cells[i][1]);
             // Neither fresh litter from wilting nor incoming litter can decay today.
             s.litter[i] = s.litter[i].saturating_add(u32::from(self.incoming[i]));
+        }
+    }
+
+    // Route litter once per day, based on the total actual outflow.
+    // Material that just arrived cannot be sent on by a second neighbour.
+    fn wash(&self, s: &mut EcologySave, i: usize, flow: u32) {
+        if !self.disable_transport && flow >= 4 && s.litter[i] > 0 {
+            let movable = s.litter[i].min(flow / 4).min(50);
+            let roll = draw(s.seed ^ 0x262f, s.day, i) % 160;
+            let trapped = if self.disable_filter {
+                0
+            } else {
+                (movable * u32::from(s.cells[i][2]) + roll) / 160
+            };
+            let washed = movable - trapped;
+            s.litter[i] -= washed;
+            s.litter_out[i] = washed as u8;
         }
     }
 

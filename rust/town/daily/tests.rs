@@ -156,7 +156,9 @@ fn visitors_can_leave_or_stay_through_a_restart_without_exposing_identity() {
 #[test]
 fn an_outing_walks_to_a_sighting_without_moving_or_binding_the_other_person() {
     let mut w = world();
-    w.advance_empty(450).unwrap();
+    // This comparison isolates a missed encounter on a dry afternoon.
+    let start = 740;
+    w.advance_empty(start).unwrap();
     let (t, s) = parts(&mut w);
     let h = t.residents[0].house();
     let p = center(h);
@@ -182,7 +184,9 @@ fn an_outing_walks_to_a_sighting_without_moving_or_binding_the_other_person() {
     other.activity = Idle;
     t.stores.yards[0].food = 20;
     let before = t.residents[1].clone();
-    t.decide(0, 450, s, &[]);
+    s.cells[h][4] = 0;
+    s.cells[h + 1][4] = 0;
+    t.decide(0, start, s, &[]);
     let r = &t.residents[0];
     assert_eq!(r.activity, Walk);
     assert_eq!(r.body.needs.visiting, Some(1));
@@ -190,7 +194,7 @@ fn an_outing_walks_to_a_sighting_without_moving_or_binding_the_other_person() {
     assert!(t.residents[1] == before);
     t.residents[1].motion.position = center(COMMON + 5);
     t.residents[1].activity = Idle;
-    for tick in 451..=480 {
+    for tick in start + 1..=start + 30 {
         t.advance_people(tick, s, &[]);
     }
     assert_eq!(t.residents[0].body.needs.visiting, None);

@@ -8,6 +8,7 @@ mod gardens;
 mod journeys;
 mod society;
 mod supply;
+mod weather;
 mod work;
 
 const SLOT: u64 = 100; // sampling interval for the conservation test
@@ -150,8 +151,11 @@ fn a_setback_changes_the_next_decision_without_changing_legal_actions() {
     let (a, b) = (observe(&calm), observe(&shaken));
     assert_eq!(a["choices"], b["choices"]);
     assert!(a["affect"]["shelter"].as_u64() < b["affect"]["shelter"].as_u64());
-    calm.decide(0, ORDER_DEADLINE, &mut s.clone(), &[]);
-    shaken.decide(0, ORDER_DEADLINE, &mut s, &[]);
+    // Compare at the same dry daylight hour, after the first shower.
+    // At the old 04:00 deadline a tired person may still go to sleep.
+    let afternoon = 740;
+    calm.decide(0, afternoon, &mut s.clone(), &[]);
+    shaken.decide(0, afternoon, &mut s, &[]);
     assert!(matches!(calm.residents[0].activity, Forage | Clip | Walk));
     assert_eq!(shaken.residents[0].activity, Rest);
 }
@@ -789,7 +793,7 @@ fn legacy_town_starts_at_cell_centers_but_current_saves_require_positions() {
     let mut save = json!(w.save());
     save["tick"] = json!(1060);
     let state = &mut save["game"]["state"];
-    assert_eq!(state["version"], 15);
+    assert_eq!(state["version"], 16);
     as_legacy_town(state);
     let t = &mut state["settlement"];
     t.as_object_mut().unwrap().remove("wildlife");
@@ -1017,7 +1021,7 @@ fn livestock_goals_survive_v4_import_and_invalid_shoots_are_rejected() {
     );
     let mut upgraded = open(old.clone()).unwrap();
     let saved = json!(upgraded.save());
-    assert_eq!(saved["game"]["state"]["version"], 15);
+    assert_eq!(saved["game"]["state"]["version"], 16);
     for (i, a) in old
         .pointer(path)
         .unwrap()

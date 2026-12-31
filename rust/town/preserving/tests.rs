@@ -154,15 +154,15 @@ fn a_lost_surplus_or_a_fire_at_completion_does_not_charge_the_worker() {
 fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration() {
     let (mut s, mut stores) = loaded();
     s.day += 1;
-    stores.preserving.dawn(&mut s);
+    stores.preserving.dawn(&mut s, None);
     let view = stores.rack_view(COMMON).unwrap();
     assert!((1..10).contains(&view["sun"].as_u64().unwrap()));
     assert_eq!(view["drying"], 8);
     let mut copy: Preserving = serde_json::from_value(json!(stores.preserving)).unwrap();
     copy.restore(14, true, s.day * CYCLE, &s).unwrap();
     s.day += 1;
-    stores.preserving.dawn(&mut s);
-    copy.dawn(&mut s.clone());
+    stores.preserving.dawn(&mut s, None);
+    copy.dawn(&mut s.clone(), None);
     assert!(stores.preserving == copy);
     assert_eq!(copy.summary()["ready"], 8);
     let mut a = Human::new(4, 0);
@@ -199,7 +199,7 @@ fn partial_day_exposure_survives_reload_and_only_one_person_gets_the_last_ration
 fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
     let (mut s, mut stores) = loaded();
     s.day += 1;
-    stores.preserving.dawn(&mut s);
+    stores.preserving.dawn(&mut s, None);
     let sunlight = stores.rack_view(COMMON).unwrap()["sun"].clone();
     let here = at(COMMON, s.day * CYCLE);
     let mut visitor = Human::new(4, 0);
@@ -257,7 +257,7 @@ fn wet_withdrawals_keep_sun_only_on_remaining_food_and_recheck_at_completion() {
     let start = at(COMMON, (s.day + 1) * CYCLE - 10);
     start.begin(&s, &stores, &mut rival, UnloadRack).unwrap();
     s.day += 1;
-    stores.preserving.dawn(&mut s);
+    stores.preserving.dawn(&mut s, None);
     assert_eq!(
         at(COMMON, rival.ready_at).progress(&mut s, &mut stores, &mut rival),
         Some(false)
@@ -279,17 +279,17 @@ fn rain_cannot_finish_a_batch_and_nightfall_cannot_claim_daylight() {
         sun: 0,
         dried: 0,
     };
-    assert!(batch.dawn(1, 0, 10).is_none());
+    assert!(batch.dawn(1, 0, 10, false).is_none());
     assert_eq!(batch.sun, 0);
-    assert!(batch.dawn(2, 9, 6).is_none());
+    assert!(batch.dawn(2, 9, 6, false).is_none());
     assert_eq!(batch.sun, 4);
-    assert!(matches!(batch.dawn(3, 24, 9), Some(Loss::Rain)));
+    assert!(matches!(batch.dawn(3, 24, 9, false), Some(Loss::Rain)));
     assert_eq!((batch.units, batch.sun, batch.dried), (5, 2, 0));
-    assert!(matches!(batch.dawn(4, 0, 10), Some(Loss::Decay)));
+    assert!(matches!(batch.dawn(4, 0, 10, false), Some(Loss::Decay)));
     assert_eq!((batch.units, batch.sun, batch.dried), (4, SUN, 4));
-    assert!(matches!(batch.dawn(5, 24, 10), Some(Loss::Rain)));
+    assert!(matches!(batch.dawn(5, 24, 10, false), Some(Loss::Rain)));
     assert_eq!(batch.units, 3);
-    assert!(matches!(batch.dawn(14, 24, 10), Some(Loss::Rain)));
+    assert!(matches!(batch.dawn(14, 24, 10, false), Some(Loss::Rain)));
     assert_eq!(batch.units, 2);
 }
 
@@ -308,7 +308,7 @@ fn rot_wear_fire_and_flood_return_every_unit_to_litter() {
         }
         for day in 21..=46 {
             s.day = day;
-            racks.dawn(&mut s);
+            racks.dawn(&mut s, None);
             racks.restore(14, true, s.day * CYCLE, &s).unwrap();
             assert_eq!(racks.material() + u64::from(s.litter[COMMON] - before), 12);
             if hazard > 0 {
@@ -333,7 +333,7 @@ fn v13_losses_stay_unknown_and_v14_must_balance_every_cause() {
     let (mut s, mut stores) = loaded();
     for day in 21..=32 {
         s.day = day;
-        stores.preserving.dawn(&mut s);
+        stores.preserving.dawn(&mut s, None);
     }
     let tick = s.day * CYCLE;
     let old = stores.preserving;

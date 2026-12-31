@@ -23,8 +23,9 @@ pub enum SupplyPolicy {
     Company,
     Salvage,
     Physiology,
-    #[default]
     Vital,
+    #[default]
+    Weather,
 }
 
 impl crate::World {
@@ -45,7 +46,9 @@ impl Stores {
         self.enabled(SupplyPolicy::Racks)
     }
     pub(super) fn permits_supply(&self, a: Action) -> bool {
-        if a.construction() {
+        if a == Shelter {
+            self.enabled(SupplyPolicy::Weather)
+        } else if a.construction() {
             self.enabled(SupplyPolicy::Vital)
         } else if a == UnloadRack {
             self.enabled(SupplyPolicy::Salvage)
@@ -67,7 +70,8 @@ impl Town {
         if (version >= 13) != st.supply.is_some() {
             return Err("invalid supply policy".into());
         }
-        if version < 14 && st.enabled(SupplyPolicy::Explore)
+        if version < 16 && st.enabled(SupplyPolicy::Weather)
+            || version < 14 && st.enabled(SupplyPolicy::Explore)
             || version < 15 && st.enabled(SupplyPolicy::Physiology)
             || !st.enabled(SupplyPolicy::Physiology) && self.wildlife.has_stress()
         {
@@ -105,6 +109,7 @@ impl Town {
         if version < 13
             || version == 13 && st.supply == Some(SupplyPolicy::Sharing)
             || version == 14 && st.supply == Some(SupplyPolicy::Salvage)
+            || version == 15 && st.supply == Some(SupplyPolicy::Vital)
         {
             st.supply = Some(SupplyPolicy::default());
         }

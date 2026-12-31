@@ -4,6 +4,7 @@ use crate::fauna::grazing::REACH;
 
 mod condition;
 mod demography;
+mod raincover;
 
 const PATCH: usize = 36;
 fn spatial(s: &mut EcologySave, w: &mut Wildlife) {

@@ -188,10 +188,10 @@ fn no_food_is_fatal_and_death_releases_material_only_once() {
     b.vital.health = 4;
     b.trade.basket = 1;
     let old = s.litter[COMMON];
-    b.step(&mut s, center(COMMON), 300);
+    b.step(&mut s, center(COMMON), 300, 0);
     assert_eq!(b.vital.death, Some(life::Death::Starved));
     assert!(!b.alive());
-    b.step(&mut s, center(COMMON), 600);
+    b.step(&mut s, center(COMMON), 600, 0);
     assert_eq!(s.litter[COMMON], old + 2);
     assert_eq!(stall(601).check(&s, &t.stores, b, Take), Err("dead"));
 }

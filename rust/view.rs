@@ -159,6 +159,9 @@ impl World {
                 if let Some(c) = &land.camp {
                     extend(&mut habitat, c.site(i))
                 }
+                if let Some(town) = &land.town {
+                    habitat["rainNow"] = json!(town.rain_now(s, i, self.tick));
+                }
                 if let Some(ground) = &s.fine {
                     habitat["ground"] = ground.layers(s, i);
                 }
@@ -178,6 +181,11 @@ impl World {
             }
         }
         if let Some(town) = &land.town {
+            let sky = town.sky(self.tick);
+            if !sky.is_null() {
+                state["season"] = sky["climate"].clone();
+                state["weather"] = sky;
+            }
             state["soilSpacing"] = json!(crate::environment::SPACING);
             state["deepAbove"] = json!(crate::environment::DEEP);
             extend(&mut state, town.summary(s));

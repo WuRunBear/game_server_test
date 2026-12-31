@@ -24,7 +24,7 @@ fn v13_upgrade_keeps_the_existing_food_and_v14_requires_its_ledger() {
     assert_eq!(inventory(&old), inventory(&upgraded));
     assert_eq!(
         settlement(&upgraded).stores.supply,
-        Some(SupplyPolicy::Vital)
+        Some(SupplyPolicy::Weather)
     );
     assert!(upgraded.save() == restored(&upgraded).save());
 }

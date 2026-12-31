@@ -152,7 +152,7 @@ impl Batch {
         SUNSET.saturating_sub(phase.max(SUNRISE))
     }
 
-    fn dawn(&mut self, day: u64, rain: u8, heat: u8) -> Option<Loss> {
+    fn dawn(&mut self, day: u64, rain: u8, heat: u8, weather: bool) -> Option<Loss> {
         let dawn = day * CYCLE;
         if self.loaded >= dawn {
             return None;
@@ -184,7 +184,14 @@ impl Batch {
         // The same local weather front that supplied the soil also shades
         // the rack. Evaporation is slower on wet days.
         let light = (heat + 1).saturating_sub(rain / 3);
-        let gained = u64::from(light) * self.daylight(day) / (SUNSET - SUNRISE);
+        let gained = if weather {
+            let start = dawn - CYCLE;
+            let (rise, set) = crate::terrain::weather::daylight(start);
+            let duration = set.saturating_sub(rise.max(self.loaded.saturating_sub(start)));
+            u64::from(light) * duration / (CYCLE / 2)
+        } else {
+            u64::from(light) * self.daylight(day) / (SUNSET - SUNRISE)
+        };
         self.sun = (self.sun + gained as u8).min(SUN);
         if self.sun == SUN {
             self.dried = day;
@@ -196,7 +203,12 @@ impl Batch {
 impl Preserving {
     // People can see today's sky and their local rain. Tomorrow's weather
     // is unknown, even if the server could compute it from the seed.
-    pub(super) fn fair_weather(s: &EcologySave, site: usize, tick: u64) -> bool {
+    pub(super) fn fair_weather(s: &EcologySave, site: usize, tick: u64, weather: bool) -> bool {
+        if weather {
+            return crate::terrain::weather::rain(s, site, tick) < 10
+                && super::climate::sunlight(tick) >= 25
+                && super::climate::sunlight(tick + DryFood.duration().unwrap()) >= 25;
+        }
         let (_, rain, heat) = climate(s.day);
         let wet = Terrain::local_rain(s, site, s.day, rain);
         let phase = tick % CYCLE;
@@ -236,7 +248,7 @@ impl Preserving {
         row["losses"] = json!(self.ledger.as_ref().unwrap().losses);
         row
     }
-    pub(super) fn dawn(&mut self, s: &mut EcologySave) {
+    pub(super) fn dawn(&mut self, s: &mut EcologySave, rain_start: Option<u64>) {
         let (_, rain, heat) = climate(s.day);
         for (site, r) in original_sites(s.cols).zip(&mut self.racks) {
             if r.frame == 0 {
@@ -263,7 +275,12 @@ impl Preserving {
                 r.frame = frame;
                 if let Some(b) = &mut r.batch {
                     let wet = b.dried == 0;
-                    cause = b.dawn(s.day, Terrain::local_rain(s, site, s.day, rain), heat as u8);
+                    let rain = if let Some(start) = rain_start {
+                        crate::terrain::weather::rain_since(s, site, b.loaded.max(start))
+                    } else {
+                        Terrain::local_rain(s, site, s.day, rain)
+                    };
+                    cause = b.dawn(s.day, rain, heat as u8, rain_start.is_some());
                     if b.units == 0 {
                         r.batch = None;
                     } else if wet && b.dried != 0 {

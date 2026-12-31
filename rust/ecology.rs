@@ -438,6 +438,12 @@ impl Ecology {
         self.reindex();
     }
 
+    pub(crate) fn weather_dawn(&mut self, water: terrain::weather::WaterDay) {
+        self.state.day += 1;
+        water.finish(&mut self.terrain, &mut self.state);
+        self.reindex();
+    }
+
     fn finish_day(&mut self, structures: &[u8]) {
         self.state.day += 1;
         self.terrain.advance(&mut self.state, structures);
