@@ -62,7 +62,7 @@
  *   SURVIVAL_TOWN_SEED       island-town scenario map/NPC seed (non-negative
  *                            safe integer; default 0x70a175)
  *   SURVIVAL_TOWN_MAP_SIZE   island-town square island size, 64..192 (default 128)
- *   SURVIVAL_TOWN_NPC_COUNT  island-town villagers, 1..400 (default 300)
+ *   SURVIVAL_TOWN_NPC_COUNT  island-town villagers, 2..400 (default 300)
  *   TRACE_RECORD_PATH        optional JSONL evolution trace output path for a
  *                            running survival world (unset/empty disables). In
  *                            single-world mode this is the exact file path; in
