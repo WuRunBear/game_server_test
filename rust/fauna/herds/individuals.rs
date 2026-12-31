@@ -12,6 +12,7 @@ use crate::{
         grazing::{
             BASE_SIGHT, BITE, Consumer, Diner, Feeding, Foraging, GRASS_ENERGY, Grazing, around,
             choose_shoot, edible_shoot, forage_near, in_sight,
+            planning::{HORIZON, Search},
             rain::{self, clear_path},
             refuge, safe_at, scout, scout_route, wander, within_reach,
         },
@@ -136,6 +137,7 @@ enum Activity {
     Roaming,
     Fleeing,
     RainCover,
+    Anticipating,
     Grazing,
     Hungry,
 }
@@ -217,6 +219,11 @@ fn stop(cell: usize, cols: usize, entropy: u32) -> Point {
         y: (cell / cols * 100 + 11 + ((entropy >> 12) % 79) as usize) as f64,
     }
 }
+#[derive(Default)]
+struct Nearby {
+    company: Option<Point>,
+    diner: Option<Point>,
+}
 impl Grazer {
     // Being able to digest again is not the same as needing food. If
     // tissue is already full, wait until a whole bite of energy will fit.
@@ -226,6 +233,23 @@ impl Grazer {
             && (!strategy.vital()
                 || self.body.nutrients < p.capacity.nutrients
                 || self.body.energy + GRASS_ENERGY / p.heads_per_grass <= p.capacity.energy)
+    }
+
+    // A grazer can time a walk against its own digestion and upkeep.
+    // Do not assume another plant, a safe trip or a full meal on arrival.
+    fn prepare(&self, now: u64) -> bool {
+        if !self.ate || self.clock.digest <= now || self.clock.digest > now + HORIZON {
+            return false;
+        }
+        let p = self.kind.profile();
+        let due = if self.clock.upkeep <= self.clock.digest {
+            p.upkeep / 5
+        } else {
+            0
+        };
+        self.body.nutrients < p.capacity.nutrients
+            || self.body.energy.saturating_sub(due) + GRASS_ENERGY / p.heads_per_grass
+                <= p.capacity.energy
     }
 
     fn breeding_block(&self, now: u64) -> Option<Breeding> {
@@ -404,18 +428,22 @@ impl Grazer {
         phase: u64,
         mood: Affect,
         strategy: Foraging,
-        company_goal: Option<Point>,
+        peers: Nearby,
     ) {
+        let company_goal = peers.company;
         let at = self.position;
         let risk = |p| fauna.pack.threatens_at(s, p, self.kind);
         let danger = !safe_at(s, at) || risk(at);
         let hungry = self.needs_bite(strategy);
+        let now = s.day * CYCLE + phase;
+        let prepare = strategy == Foraging::Adaptive && self.prepare(now);
+        let speed = self.speed();
         let individual = self.individual.as_mut().expect("spatial grazer");
         if danger {
             individual.remember(s.day, at, Outcome::Danger);
         }
         let roll = draw(s.seed ^ self.id as u32, s.day, phase as usize);
-        if strategy == Foraging::Weather
+        if strategy.weather()
             && !danger
             && !hungry
             && rain::wants_cover(
@@ -429,12 +457,45 @@ impl Grazer {
             self.activity = Activity::RainCover;
             return;
         }
+        if !danger && strategy == Foraging::Adaptive && (hungry || prepare) {
+            let profile = self.kind.profile();
+            let deficit = crate::survival::pressure(
+                u32::from(self.body.energy),
+                u32::from(profile.upkeep) * 2,
+            );
+            let search = Search {
+                at,
+                sight: if prepare {
+                    BASE_SIGHT
+                } else {
+                    Self::sight(mood)
+                },
+                speed,
+                life: individual,
+                urgency: deficit.max(mood.appetite),
+                digest_in: self.clock.digest.saturating_sub(now),
+                swims: false,
+                diner: peers.diner,
+            };
+            if let Some(food) = search.best(s, profile.diet, None, |_| false, |p| !risk(p)) {
+                if hungry {
+                    self.goal = Some(food.point);
+                    self.shoot = food.shoot;
+                    self.activity = Activity::Roaming;
+                } else {
+                    self.goal = (!within_reach(at, food.point)).then_some(food.point);
+                    self.activity = Activity::Anticipating;
+                }
+                return;
+            }
+        }
         if !danger && hungry {
             let sight = Self::sight(mood);
-            if let Some((id, goal)) =
-                forage_near(s, at, sight, self.kind.profile().diet, individual, |p| {
-                    !risk(p) && (!strategy.vital() || clear_path(s, at, p, |q| !risk(q)))
-                })
+            if strategy != Foraging::Adaptive
+                && let Some((id, goal)) =
+                    forage_near(s, at, sight, self.kind.profile().diet, individual, |p| {
+                        !risk(p) && (!strategy.vital() || clear_path(s, at, p, |q| !risk(q)))
+                    })
             {
                 self.shoot = Some(id);
                 self.goal = Some(goal);
@@ -582,7 +643,7 @@ impl Grazer {
 
     fn reached(&self, goal: Point, s: &EcologySave) -> bool {
         self.position == goal
-            || (self.shoot.is_some()
+            || ((self.shoot.is_some() || self.activity == Activity::Anticipating)
                 && (s.spatial() || self.cell(s) == goal.cell(s.cols))
                 && within_reach(self.position, goal))
     }
@@ -630,6 +691,11 @@ impl Grazer {
 }
 
 impl Wildlife {
+    pub(crate) fn has_anticipation(&self) -> bool {
+        self.animals
+            .iter()
+            .any(|a| a.activity == Activity::Anticipating)
+    }
     pub(crate) fn has_trails(&self) -> bool {
         self.animals
             .iter()
@@ -679,6 +745,17 @@ impl Wildlife {
             .filter(move |a| a.kind == kind && at.distance_squared(a.position) <= radius * radius)
     }
 
+    pub(in crate::fauna) fn prey_in_sight(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        radius: f64,
+        kind: Kind,
+    ) -> impl Iterator<Item = (u64, Point, Body)> {
+        self.neighbours(s, at, radius, kind)
+            .map(|a| (a.id, a.position, a.body))
+    }
+
     pub(in crate::fauna) fn prey_near(
         &self,
         s: &EcologySave,
@@ -686,13 +763,11 @@ impl Wildlife {
         radius: f64,
         kind: Kind,
     ) -> Option<(u64, Point, Body)> {
-        self.neighbours(s, at, radius, kind)
-            .min_by(|a, b| {
-                at.distance_squared(a.position)
-                    .total_cmp(&at.distance_squared(b.position))
-                    .then(a.id.cmp(&b.id))
-            })
-            .map(|a| (a.id, a.position, a.body))
+        self.prey_in_sight(s, at, radius, kind).min_by(|a, b| {
+            at.distance_squared(a.1)
+                .total_cmp(&at.distance_squared(b.1))
+                .then(a.0.cmp(&b.0))
+        })
     }
 
     pub(in crate::fauna) fn capture_id(&mut self, s: &mut EcologySave, id: u64) -> Body {
@@ -902,7 +977,17 @@ impl Wildlife {
                 || (a.shoot.is_some()
                     && (a.goal.is_none() || a.ate || !a.kind.profile().diet.accepts(BITE)))
                 || (a.activity == Activity::Grazing && !a.ate)
-                || if a.activity == Activity::RainCover {
+                || if a.activity == Activity::Anticipating {
+                    version < 17
+                        || !spatial
+                        || a.shoot.is_some()
+                        || !a.ate
+                        || c.digest <= now
+                        || c.digest > now + HORIZON
+                        || a.goal.is_some_and(|p| {
+                            a.position.distance_squared(p) > BASE_SIGHT * BASE_SIGHT
+                        })
+                } else if a.activity == Activity::RainCover {
                     version < 16 || !spatial || a.shoot.is_some()
                 } else {
                     a.goal.is_some() != matches!(a.activity, Activity::Roaming | Activity::Fleeing)
@@ -1203,7 +1288,7 @@ impl Wildlife {
 
     fn water(&mut self, s: &mut EcologySave, phase: u64, strategy: Foraging) {
         let now = s.day * CYCLE + phase;
-        let weather = strategy == Foraging::Weather;
+        let weather = strategy.weather();
         let raining = weather && weather::may_rain(s, now);
         // Recheck sleepers when the water level changes, including newly
         // inundated ground under a crown. Rain alone never costs air.
@@ -1348,6 +1433,32 @@ impl Wildlife {
         moving.retain(|&k| {
             let a = &self.animals[k];
             let id = a.id;
+            if a.activity == Activity::Anticipating {
+                let goal = a.goal.expect("planned trip");
+                let risk = |p| !safe_at(s, p) || fauna.pack.threatens_at(s, p, a.kind);
+                let destination_unsafe = risk(goal);
+                let alarm = risk(a.position) || destination_unsafe;
+                let gone = !alarm && s.reachable_grass(goal, 0.).next().is_none();
+                if alarm || gone || now >= a.clock.digest {
+                    self.schedule.cancel(a.wake());
+                    let a = &mut self.animals[k];
+                    if destination_unsafe {
+                        a.individual
+                            .as_mut()
+                            .unwrap()
+                            .remember(s.day, goal, Outcome::Danger);
+                    } else if gone {
+                        a.individual
+                            .as_mut()
+                            .unwrap()
+                            .remember(s.day, goal, Outcome::Miss);
+                    }
+                    a.goal = None;
+                    a.activity = Activity::Resting;
+                    thinking.insert(thinking.partition_point(|&other| other < id), id);
+                    return false;
+                }
+            }
             if a.activity == Activity::RainCover
                 && (!safe_at(s, a.position)
                     || fauna.pack.threatens_at(s, a.position, a.kind)
@@ -1429,6 +1540,23 @@ impl Wildlife {
             let company_goal = mood
                 .filter(|_| strategy == Foraging::Company || strategy.vital())
                 .and_then(|m| self.company_goal(s, fauna, k, m, strategy));
+            let diner = mood
+                .filter(|_| strategy == Foraging::Adaptive)
+                .and_then(|m| {
+                    let a = &self.animals[k];
+                    if !a.needs_bite(strategy) && !a.prepare(now) && a.clock.digest > now {
+                        return None;
+                    }
+                    let at = a.position;
+                    self.neighbours(s, at, Grazer::sight(m), a.kind)
+                        .filter(|other| other.id != a.id && other.feeding.is_some())
+                        .min_by(|a, b| {
+                            at.distance_squared(a.position)
+                                .total_cmp(&at.distance_squared(b.position))
+                                .then(a.id.cmp(&b.id))
+                        })
+                        .map(|a| a.position)
+                });
             let a = &mut self.animals[k];
             if now >= a.clock.digest {
                 a.ate = false;
@@ -1447,7 +1575,17 @@ impl Wildlife {
                 ground.at_serving(s, a.diner(k));
                 a.activity = Activity::Hungry;
             } else if let Some(mood) = mood {
-                a.explore(s, fauna, phase, mood, strategy, company_goal);
+                a.explore(
+                    s,
+                    fauna,
+                    phase,
+                    mood,
+                    strategy,
+                    Nearby {
+                        company: company_goal,
+                        diner,
+                    },
+                );
             } else {
                 a.decide(s, t, fauna, phase);
             }
@@ -1507,6 +1645,12 @@ impl Wildlife {
         pack: &mut crate::fauna::hunters::Pack,
     ) {
         pack.advance(s, t, moved, true, self);
+    }
+
+    pub(crate) fn atlas_points(&self) -> impl Iterator<Item = (Point, bool)> + '_ {
+        self.animals
+            .iter()
+            .map(|a| (a.position, a.kind == Kind::Rabbit))
     }
 
     pub(crate) fn entities(

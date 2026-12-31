@@ -15,6 +15,7 @@ mod life;
 mod mind;
 mod preserving;
 mod stock;
+mod strategy;
 mod supply;
 pub use supply::SupplyPolicy;
 #[cfg(test)]
@@ -221,13 +222,16 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=16, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=17, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
             return Err("invalid town ecology version".into());
         }
-        self.ecology.validate_hunter_positions(self.version)?;
+        self.ecology.validate_hunter_positions(
+            self.version,
+            self.settlement.stores.enabled(SupplyPolicy::Adaptive),
+        )?;
         let mut eco = Ecology::open(seed, self.cols(), tick / CYCLE, Some(self.ecology))?;
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
@@ -297,6 +301,9 @@ impl TownSave {
                 !t.visitors.get(id).is_some_and(|b| {
                     b.valid(tick, self.version)
                         && b.mind.valid(tick, t.residents.len(), None, s.cols)
+                        && b.strategy.as_ref().is_none_or(|m| {
+                            m.valid(tick, s.cols, t.residents.len(), None, b.alive())
+                        })
                         && b.capacity == 8
                         && b.working.is_none_or(|w| {
                             !matches!(w.action, Action::Sleep | Action::Barter | Action::Settle)
@@ -336,6 +343,10 @@ impl TownSave {
                 .flatten()
                 .any(|a| !t.stores.gardens.permits(a, self.version))
                 || !r.body.mind.valid(tick, count, Some(index), s.cols)
+                || r.body
+                    .strategy
+                    .as_ref()
+                    .is_some_and(|m| !m.valid(tick, s.cols, count, Some(index), r.body.alive()))
                 || r.body.working.is_some_and(|w| {
                     r.activity != w.action
                         || r.plan.is_some()
@@ -450,7 +461,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: 16,
+            version: 17,
             ecology,
             settlement: self.clone(),
         }
@@ -489,9 +500,12 @@ impl Town {
             self.stores.gardens.weather(eco, tick);
         }
         eco.terrain.life_step(&mut eco.state, tick);
-        eco.hunters(tick, &mut self.wildlife);
+        let adaptive = self.stores.enabled(SupplyPolicy::Adaptive);
+        eco.town_hunters(tick, &mut self.wildlife, adaptive);
         use crate::fauna::grazing::Foraging;
-        let strategy = if weather {
+        let strategy = if adaptive {
+            Foraging::Adaptive
+        } else if weather {
             Foraging::Weather
         } else if self.stores.enabled(SupplyPolicy::Physiology) {
             Foraging::Vital

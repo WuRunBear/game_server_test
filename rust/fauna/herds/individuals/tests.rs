@@ -2,6 +2,7 @@ use super::*;
 use crate::ecology::{CYCLE, Ecology, Fox};
 use crate::fauna::grazing::REACH;
 
+mod adaptive;
 mod condition;
 mod demography;
 mod raincover;
@@ -313,7 +314,14 @@ fn a_past_scare_changes_target_after_reload_but_not_after_forgetting() {
     let choose = |w: &Wildlife, s: &EcologySave| {
         let f = Fauna::new(s, &t);
         let mut a = w.animals[0].clone();
-        a.explore(s, &f, 200, a.affect(s, &f), Foraging::Direct, None);
+        a.explore(
+            s,
+            &f,
+            200,
+            a.affect(s, &f),
+            Foraging::Direct,
+            Nearby::default(),
+        );
         a.goal
     };
     assert_eq!(choose(&w, &s), Some(left));
@@ -991,7 +999,17 @@ fn an_outing_can_follow_a_sighting_but_cannot_move_the_other_animal() {
                 < u32::from(mood.curiosity) / 3
         })
         .unwrap();
-    w.animals[0].explore(&s, &f, phase, mood, Foraging::Company, Some(target));
+    w.animals[0].explore(
+        &s,
+        &f,
+        phase,
+        mood,
+        Foraging::Company,
+        Nearby {
+            company: Some(target),
+            diner: None,
+        },
+    );
     assert_eq!(w.animals[0].goal, Some(target));
     assert!(peer == w.animals[1]);
     let mut solitary = mood;

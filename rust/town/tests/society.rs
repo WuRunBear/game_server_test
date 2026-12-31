@@ -199,10 +199,19 @@ fn no_food_is_fatal_and_death_releases_material_only_once() {
 #[test]
 fn saved_kinship_and_market_preserve_births_and_fail_closed_on_corruption() {
     let mut w = world();
-    w.advance_empty(12 * CYCLE).unwrap();
+    // Changing travel and food choices changes who meets and when.
+    // Require a real birth within a full seasonal cycle before testing reload.
+    for _ in 0..40 {
+        if settlement(&w).residents.len() > PEOPLE {
+            break;
+        }
+        w.advance_empty(CYCLE).unwrap();
+    }
     let t = settlement(&w);
-    assert!(t.balanced() && t.valid_family(12 * CYCLE));
+    assert!(t.balanced() && t.valid_family(w.tick()));
     assert!(t.residents.len() > PEOPLE);
+    let child = &t.residents[PEOPLE];
+    assert!(child.kin.public()["parents"].is_array() && child.body.strategy.is_some());
     assert!(w.supports_actor("resident-51"));
     let mut copy = restored(&w);
     w.advance_empty(333).unwrap();

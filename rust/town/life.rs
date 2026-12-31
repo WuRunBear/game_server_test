@@ -231,6 +231,11 @@ impl Town {
                     ..Vital::adult(0)
                 };
                 body.start_clock((self.residents.len() + births.len()) as u64);
+                body.strategy = strategy::Strategy::offspring(
+                    &a.body,
+                    &self.residents[partner].body,
+                    draw(seed ^ 0xa111, day, i),
+                );
                 births.push(Resident {
                     kin: Kin {
                         house: a.house(),

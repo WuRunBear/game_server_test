@@ -153,6 +153,7 @@ pub(crate) fn forage_near(
     target
 }
 
+pub(crate) mod planning;
 pub(crate) mod rain;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -164,17 +165,19 @@ pub(crate) enum Foraging {
     Company,
     Vital,
     Weather,
+    Adaptive,
 }
 impl Foraging {
+    pub(crate) fn weather(self) -> bool {
+        matches!(self, Self::Weather | Self::Adaptive)
+    }
+
     pub(crate) fn vital(self) -> bool {
-        matches!(self, Self::Vital | Self::Weather)
+        self == Self::Vital || self.weather()
     }
 
     pub(crate) fn explores(self) -> bool {
-        matches!(
-            self,
-            Self::Explore | Self::Local | Self::Company | Self::Vital | Self::Weather
-        )
+        self.vital() || matches!(self, Self::Explore | Self::Local | Self::Company)
     }
 
     pub(crate) fn rechecks(self) -> bool {

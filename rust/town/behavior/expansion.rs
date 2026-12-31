@@ -24,7 +24,7 @@ impl Decision<'_> {
             .count()
             >= 4;
         let from_home = range(h);
-        let unsafe_home = sees(h) && danger_at(self.s, at(h));
+        let unsafe_home = self.threatened_home() || sees(h) && danger_at(self.s, at(h));
         let displaced = from_home > SIGHT || unsafe_home;
         let rooted = self.stores.works.is_hut(h);
         let pioneering = displaced
@@ -35,7 +35,13 @@ impl Decision<'_> {
         if (crowded || pioneering || unsafe_home || self.r.kin.partner.is_some() || !rooted)
             && let Some(hut) = projects
                 .iter()
-                .filter(|p| p.kind == Kind::Hut && p.ready() && p.site != h && near(p.site))
+                .filter(|p| {
+                    p.kind == Kind::Hut
+                        && p.ready()
+                        && p.site != h
+                        && near(p.site)
+                        && self.remembered_risk(at(p.site)) < 60
+                })
                 .filter(|p| {
                     let occupants = self.family.iter().enumerate().filter(|(_, r)| {
                         r.house() == p.site && r.body.alive() && in_sight(origin, r.motion.position)
@@ -133,9 +139,9 @@ impl Decision<'_> {
             return None;
         }
         let nearby = |k| projects.iter().any(|p| p.kind == k && sees(p.site));
-        let task = if (crowded || pioneering)
+        let task = if (crowded || pioneering || unsafe_home)
             && !nearby(Kind::Hut)
-            && (self.affect.shelter >= 35 || pioneering)
+            && (self.affect.shelter >= 35 || pioneering || unsafe_home)
         {
             BuildHut
         } else if !nearby(Kind::Field) && (!displaced || nearby(Kind::Hut)) {
@@ -169,7 +175,7 @@ impl Decision<'_> {
                     i32::from(self.s.cells[i][0]) - water - 10 * i32::from(soil.depth)
                 };
                 let gap = at(i).distance_squared(at(h)).sqrt() as i32;
-                suitability - range(i) as i32 / 2
+                suitability - range(i) as i32 / 2 - 2 * self.remembered_risk(at(i))
                     + if task == BuildHut {
                         gap.min(340) / 2
                     } else {

@@ -43,7 +43,7 @@ cargo test --locked --release --lib a_full_season_cycle_balances_households_live
 cargo run --locked --release --bin simulate -- journeys 120 town
 ```
 
-`journeys` 的前七组仍用于复现旧规则，第八组增加日内天气。比较时从第一处分歧追溯到水量、光照、行动和位置。健康、死亡和存活数量都是模拟结果，不能按预设数量补足。
+`journeys` 的前七组仍用于复现旧规则，第八组增加日内天气。自 [v17](TOWN_SURVIVAL.md) 起，第九组加入生存策略。下列数据记录的是 v16。比较时从第一处分歧追溯到水量、光照、行动和位置。健康、死亡和存活数量都是模拟结果，不能按预设数量补足。
 
 ### v16 验收记录
 

@@ -50,11 +50,23 @@ pub(super) struct Predation {
 
 pub(super) enum Hunt {
     Search,
+    Wait,
     Closing(Point),
     Pounce(u64),
 }
 
-const SIGHT: f64 = 120.;
+pub(super) const SIGHT: f64 = 120.;
+
+impl Prey {
+    // Re-evaluate the same cover at contact. A good opportunity spotted
+    // earlier gives no advantage if the prey has reached cover since then.
+    pub(super) fn chance(&self, s: &EcologySave, p: Point) -> u16 {
+        let i = p.cell(s.cols);
+        let cover = u16::from(s.cells[i][2]) / self.grass_divisor
+            + u16::from(sample(s, p).depth / 2 + s.canopy[i] / 12);
+        (self.catch_base + self.catch_per_animal).saturating_sub(cover)
+    }
+}
 
 impl Predation {
     fn sighted(
@@ -125,26 +137,25 @@ impl Predation {
         target: u64,
         body: &mut Body,
         wildlife: &mut Wildlife,
-    ) {
+    ) -> bool {
         let Some((kind, p)) = wildlife.prey_by_id(target) else {
-            return;
+            return false;
         };
         if !within_reach(at, p) || !safe_at(s, at) || !safe_at(s, p) {
-            return;
+            return false;
         }
         let Some(prey) = self.diet.iter().find(|prey| prey.herd.kind == kind) else {
-            return;
+            return false;
         };
-        let i = p.cell(s.cols);
-        let cover = u16::from(s.cells[i][2]) / prey.grass_divisor
-            + u16::from(sample(s, p).depth / 2 + s.canopy[i] / 12);
-        let chance = (prey.catch_base + prey.catch_per_animal).saturating_sub(cover);
+        let chance = prey.chance(s, p);
         if draw(s.seed ^ 0x37ab, tick, id as usize) % 100 < u32::from(chance) {
             let mut meal = wildlife.capture_id(s, target);
             meal.energy = self.usable_energy(meal);
             let waste = body.digest(meal, self.capacity, 0, self.nutrient_divisor);
             deposit(s, at.cell(s.cols), waste);
+            return true;
         }
+        false
     }
 
     pub(super) fn threatens(&self, kind: Kind) -> bool {

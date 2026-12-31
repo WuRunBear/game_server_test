@@ -1,6 +1,6 @@
 # 小镇 v15 · 居民怎样建成第二个聚落
 
-> 本文保存当时的实验结果。[小镇 v16](TOWN_WEATHER.md)增加天气、日照与避雨，当前默认策略为 `weather`。`simulate journeys` 在原七组之后增加第八组。
+> 本文保存当时的实验结果。[小镇 v16](TOWN_WEATHER.md)增加天气、日照与避雨，[v17](TOWN_SURVIVAL.md) 增加生存策略。`simulate journeys` 的第八组为 `weather`，第九组为当前默认的 `adaptive`。
 
 双击 [play-town.cmd](../play-town.cmd)，点「观察者模式」。第一次进入默认的 `town-frontier` 时有 50 位居民、10 户、公共粮仓、粮仓东侧的市场摊位、11 处园地。家畜仍有 60 只。地图是 12800 × 12800，中心在 (6450, 6450)。野生动物按整片新地形建立个体，数量与旧地图不同。
 

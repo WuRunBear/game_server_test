@@ -277,10 +277,10 @@ dialog span{font-size:13px;color:#c5d7c9}
 .needs span{background:linear-gradient(90deg,var(--meter,#397d87) var(--amount),#86a59a50 0) no-repeat bottom/100% 4px;padding-bottom:5px}
 .needs b{float:right;font-variant-numeric:tabular-nums}
 #subjectNeeds{--meter:#9be0e5}
-#outing,#myOuting,#styleSummary{display:block;font-size:12px;overflow-wrap:anywhere}
+#outing,#myOuting,#strategySummary,#styleSummary{display:block;font-size:12px;overflow-wrap:anywhere}
 #subject #outing{color:#b5eaf1}
 #myOuting{margin-bottom:7px}
-#myOuting:empty,#outing:empty,#styleSummary:empty{display:none}
+#myOuting:empty,#outing:empty,#strategySummary:empty,#styleSummary:empty{display:none}
 #dailyActions{margin-bottom:7px}
 #dailyActions button{background:#296a79}
 #myActions .vitals{margin:7px 0 10px}
@@ -538,6 +538,63 @@ body:not(.watching) #coordinates {display:none}
   #almanac span{padding:3px 5px}
   #almanac #rainfall{margin-left:auto}
 }
+
+/* Map controls stay reachable in both the normal and expanded layouts. */
+.joined #map{touch-action:none}
+article>.title{flex-wrap:wrap}
+#zoom{margin-left:auto;gap:1px}
+#zoom button{padding:5px 10px}
+#zoom button:disabled{color:#92a49c}
+#expandMap{font-size:13px;padding:6px 10px;white-space:nowrap}
+#zoomRail{position:absolute;right:12px;bottom:12px;z-index:6;display:flex;align-items:center;gap:3px;
+ background:#0e2929ec;border:1px solid #ffffff52;padding:4px;border-radius:10px;box-shadow:0 2px 6px #0e211f55;color:#fff4cd}
+body:not(.joined) #zoomRail{display:none}
+#zoomRail button{width:30px;height:30px;border:0;padding:0;background:#42635b;font-size:19px;line-height:1}
+#zoomRail button:disabled{color:#82978e;background:#385149}
+#rangeZoom{appearance:auto;width:clamp(62px,9vw,118px);accent-color:#ffcf72;touch-action:none;padding:0;margin:0 5px}
+#spanLabel{font-size:12px;padding:0 7px;white-space:nowrap;font-weight:600}
+#surveyMap,#surveyPoints{position:absolute;pointer-events:none;image-rendering:pixelated}
+#map #me{left:0;top:0}
+#map.distant #actors .entity{width:clamp(5px,calc(var(--tile)*.22),13px)}
+#map.distant :is(#sites button .sign,#sparks,.tile .tally,#roots .sprig){display:none}
+#map.distant #sites button{min-width:0;min-height:0}
+#map.distant #actors .entity.moving:after{display:none}
+#map.distant #actors .entity.wet:before{box-shadow:none}
+#map.globe #actors .entity:not(.pinned){pointer-events:none}
+#map.globe #actors .entity{width:4px}
+#map.globe #actors .entity:not(.resident){width:3px}
+#map.globe #actors .entity:not(.pinned):after{display:none}
+#map.globe #roots{display:none}
+#mapHint{position:absolute;left:10px;top:10px;pointer-events:none;font-size:12px;color:#f5fae9;
+ border-radius:5px;background:#102e2ee0;padding:4px 9px;max-width:calc(100% - 20px);line-height:1.65}
+#mapHint i{display:inline-block;width:7px;height:7px;border-radius:2px;margin:0 3px 1px 7px}
+#windows{position:absolute}
+#map #breath:not([hidden])~#mapHint{top:54px}
+#map.globe #actors .resident{background:#64edff;border-radius:50%}
+#map.globe #actors .resident canvas{visibility:hidden}
+#map.globe #actors .resident.pinned canvas{visibility:visible}
+#map.globe .tile.focus{outline-width:1px}
+#map.globe #sparks{display:none}
+#map.globe #sites{display:none}
+body.wide-map{overflow:hidden}
+body.wide-map article{position:fixed;inset:0;z-index:12;border:0;border-radius:0;display:flex;flex-direction:column}
+body.wide-map article>*{flex:none}
+body.wide-map article #map{flex:1 1 auto;aspect-ratio:auto;min-height:0}
+body.wide-map article #map~*{display:none!important}
+@media(max-width:700px){
+ #zoom{margin-left:0}
+ #zoom button{padding:5px 8px}
+ #zoomRail{right:8px;bottom:8px}
+ #movement{display:none}
+ #cameraTools{margin-left:auto}
+ #mapHint{font-size:11px}
+ #expandMap{margin-left:auto}
+}
+@media(max-height:560px){
+ body.wide-map :is(#townTools,#almanac,#rhythm,#timeline,#movement){display:none!important}
+ body.wide-map #groundBar{padding-block:2px}
+ body.wide-map #groundBar #probe{width:auto}
+}
 </style>
 </head>
 <body>
@@ -579,8 +636,10 @@ body:not(.watching) #coordinates {display:none}
         <div id="zoom" role="group" aria-label="地图范围">
           <button aria-pressed="false" data-cols="6" data-small="5">近景</button>
           <button aria-pressed="true" data-cols="11.5" data-small="9">街区</button>
-          <button aria-pressed="false" data-cols="12" data-small="10">远景</button>
+          <button aria-pressed="false" data-cols="26" data-small="21">远景</button>
+          <button aria-pressed="false" data-cols="all" data-small="all" title="将整个世界放进画面">全图</button>
         </div>
+        <button id="expandMap" aria-pressed="false" title="扩展地图至窗口，Esc 退出">展开地图</button>
       </div>
       <div id="townTools">
         <b id="extent"></b>
@@ -623,17 +682,26 @@ body:not(.watching) #coordinates {display:none}
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="小镇环境，方向键移动，Esc 停止">
         <div id="scene">
+          <canvas id="surveyMap" aria-hidden="true" hidden></canvas>
           <canvas id="landscape" aria-hidden="true"></canvas>
           <div id="light" hidden aria-hidden="true"><canvas id="windows"></canvas></div>
+          <canvas id="surveyPoints" aria-hidden="true" hidden></canvas>
           <div id="sites"></div>
           <div id="roots" aria-hidden="true"></div>
           <div id="tiles"></div><div id="actors" aria-hidden="true"></div><div id="others"></div><div id="goal" hidden></div>
           <div id="sparks" aria-hidden="true"></div>
           <div id="trail" hidden></div><div id="track" hidden></div>
+          <div id="me" class="marker you" hidden></div>
         </div>
-        <div id="me" class="marker you" hidden></div>
         <canvas id="rain" hidden aria-hidden="true"></canvas>
         <div id="breath" hidden></div>
+        <div id="mapHint" hidden></div>
+        <div id="zoomRail" role="group" aria-label="缩放地图" title="滚轮或双指缩放，键盘 + / − 调整范围，0 回到街区">
+          <span id="spanLabel"></span>
+          <button id="zoomOut" aria-label="缩小地图" title="缩小，查看更多">−</button>
+          <input id="rangeZoom" type="range" aria-label="地图缩放比例" min="0" max="1000" value="500">
+          <button id="zoomIn" aria-label="放大地图" title="放大，查看细节">+</button>
+        </div>
         <div id="peek" hidden></div>
         <div id="intro">
           <canvas id="valley" width="480" height="240" aria-hidden="true"></canvas>
@@ -726,6 +794,7 @@ body:not(.watching) #coordinates {display:none}
         <button id="approachFood" hidden>走近食物　→</button>
         <details id="affect"><summary>情绪与偏好 <span id="feelSummary"></span></summary>
           <small id="styleSummary"></small>
+          <small id="strategySummary"></small>
           <h3>基础情绪<b id="mood"></b></h3><div id="feelings"></div>
           <h3>当前偏好<b id="drive"></b></h3><div id="wants"></div>
           <p id="motive"></p>
@@ -916,7 +985,8 @@ const map = $('map'), scene = $('scene');
 let tickMs = 50;
 let paintId=0, dirty=false, baseTick=null;
 function inView(p,margin=0) {
-  return Math.abs(p.x-viewpoint.x)<halfWidth+margin && Math.abs(p.y-viewpoint.y)<halfHeight+margin;
+  const center=mapCenter();
+  return Math.abs(p.x-center.x)<halfWidth+margin && Math.abs(p.y-center.y)<halfHeight+margin;
 }
 function habitatAt(point) {
   const cols=snapshot.game.state.cols;
@@ -1027,34 +1097,161 @@ $('showRoots').onchange = () => {
   layers();
 };
 $('summary').onchange();
-let scale, halfWidth, halfHeight;
-function resizeMap() {
-  const {width,height} = map.getBoundingClientRect();
+let scale, halfWidth, halfHeight, span, minSpan, maxSpan;
+let zoomPreset='11.5', offset={x:0,y:0}, wholeMap=false;
+const pointers=new Map();
+let pinch=null;
+const surveyMap=$('surveyMap'), rangeZoom=$('rangeZoom');
+const presets=[...$('zoom').children];
+const availableMap=()=>archives?.day!=null?!!archives.atlas:live.atlasAvailable;
+const currentAtlas=()=>archives?.day!=null?archives.atlas:live.atlas;
+const expanded=()=>document.body.classList.contains('wide-map');
+const distant=()=>Math.hypot(halfWidth,halfHeight)>700 || !!(offset.x || offset.y);
+function subscribeAtlas(){
+  if(!live.atlasAvailable || (!actor && !observer))return;
+  // Do not replace or discard a live atlas while reviewing a recorded day.
+  const on=archives?.day==null && distant();
+  if(on===!!live.subscribed)return;
+  live.subscribed=on;
+  if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'atlas',enabled:on}));
+}
+// Atlas patches have their own low-frequency baseline, independent of the
+// detailed frame cadence. A late archive response must never become this base.
+function receiveAtlas(packet) {
+  if(packet.atlas){live.atlas=packet.atlas;return}
+  const d=packet.atlasDelta, base=live.atlas;
+  if(!d)return;
+  if(!base || base.tick!==d.from){
+    live.atlas=null;
+    if(live.subscribed){
+      socket.send(JSON.stringify({type:'atlas',enabled:false}));
+      socket.send(JSON.stringify({type:'atlas',enabled:true}));
+    }
+    return;
+  }
+  const updated={...base,tick:d.tick,dots:{...base.dots,...d.dots}};
+  if(d.ground)updated.ground=d.ground;
+  if(d.sites)updated.sites=d.sites;
+  if(d.cells){
+    let start=0, ground='';
+    for(const [i,row] of d.cells){
+      ground+=base.ground.slice(start,i*12)+row;
+      start=(i+1)*12;
+    }
+    updated.ground=ground+base.ground.slice(start);
+  }
+  for(const [kind,changes] of Object.entries(d.moved||{})){
+    const positions=base.dots[kind].slice();
+    for(const [i,p] of changes)positions[i]=p;
+    updated.dots[kind]=positions;
+  }
+  live.atlas=updated;
+}
+function mapCenter(){
+  if(wholeMap){
+    const middle=snapshot.game.state.size/2;
+    return {x:middle,y:middle};
+  }
+  return observer?(observer.following?viewpoint:observer.goal):{x:viewpoint.x+offset.x,y:viewpoint.y+offset.y};
+}
+function constrainSpan(width){
+  return Math.max(minSpan,Math.min(maxSpan,width));
+}
+function resizeMap(redraw=true) {
+  const {width,height}=map.getBoundingClientRect();
   if (!width || !height) return;
-  const level = $('zoom').querySelector('[aria-pressed=true]').dataset;
-  const cols = width > height ? level.cols : level.small;
-  // One uniform scale for square terrain, entity positions and click targets.
-  scale = width / (cols * 100);
-  halfWidth = cols * 50;
-  halfHeight = height / (2 * scale);
-  map.style.setProperty('--tile',scale * 100+'px');
+  // The local data is circular. Fit its inscribed rectangle on legacy servers.
+  const ratio=height/width;
+  const full=(snapshot?.game.state.size||3200)*Math.max(1,1/ratio);
+  const local=1400/Math.hypot(1,ratio);
+  const canSurvey=snapshot && availableMap();
+  minSpan=Math.min(local,Math.max(140,width/5));
+  maxSpan=canSurvey?full:local;
+  const preset=presets.find(b=>b.dataset.cols===zoomPreset);
+  const requested=preset?(width>height?preset.dataset.cols:preset.dataset.small):null;
+  span=constrainSpan(requested==='all'?full:requested?Number(requested)*100:span);
+  wholeMap=!!canSurvey && span>=full-.001;
+  scale=width/span;
+  halfWidth=span/2;
+  halfHeight=height/(2*scale);
+  if(wholeMap || !canSurvey)offset={x:0,y:0};
+  map.style.setProperty('--tile',scale*100+'px');
+  map.classList.toggle('distant',scale<.38);
+  map.classList.toggle('globe',wholeMap || scale<.16);
   $('sparks').replaceChildren();
-  $('actors').classList.toggle('names',scale >= 1.1);
-  if (snapshot) {
+  $('actors').classList.toggle('names',scale>=1.1);
+  $('zoomOut').disabled=span>=maxSpan-.01;
+  $('zoomIn').disabled=span<=minSpan+.01;
+  rangeZoom.value=Math.round(1000*Math.log(maxSpan/span)/Math.log(maxSpan/minSpan));
+  const label=Math.round(span)+' × '+Math.round(2*halfHeight);
+  text('spanLabel',label);
+  rangeZoom.setAttribute('aria-valuetext','画面范围 '+label);
+  for(const button of presets){
+    button.disabled=!canSurvey && ['26','all'].includes(button.dataset.cols);
+    button.title=button.disabled?'当前记录只包含附近视野':'';
+    button.setAttribute('aria-pressed',wholeMap?button.dataset.cols==='all':button===preset);
+  }
+  if(snapshot && redraw===true){
+    subscribeAtlas();
     observation.tick=null;
     resetMotion();
     render();
   }
 }
-for (const button of $('zoom').children) {
-  button.onclick = () => {
-    for (const b of $('zoom').children) b.setAttribute('aria-pressed',b === button);
-    resizeMap();
-  };
+function adjustZoom(next,anchor=null,focus=null){
+  if(!snapshot || !viewpoint || !scale)return;
+  const old=camera||mapCenter();
+  const center=anchor || {dx:0,dy:0};
+  const fixed=focus||{x:old.x+center.dx/scale,y:old.y+center.dy/scale};
+  zoomPreset=null;
+  span=constrainSpan(next);
+  if(span===maxSpan && availableMap())zoomPreset='all';
+  resizeMap(false);
+  if(!wholeMap && anchor){
+    const x=fixed.x-center.dx/scale,y=fixed.y-center.dy/scale;
+    if(observer){
+      panTo(x,y);
+    }else if(availableMap()){
+      // Keep the player visible; zoom is never a movement command.
+      const limit=(n,bound)=>Math.max(-bound*.83,Math.min(bound*.83,n));
+      offset={x:limit(x-viewpoint.x,halfWidth),y:limit(y-viewpoint.y,halfHeight)};
+    }
+  }else if(!anchor){
+    offset={x:0,y:0};
+  }
+  resizeMap();
 }
+function usePreset(level){
+  if(level.disabled)return;
+  zoomPreset=level.dataset.cols;
+  offset={x:0,y:0};
+  resizeMap();
+}
+for(const button of presets)button.onclick=()=>usePreset(button);
+rangeZoom.oninput=()=>adjustZoom(maxSpan*(minSpan/maxSpan)**(Number(rangeZoom.value)/1000));
+$('zoomIn').onclick=()=>adjustZoom(span/1.35);
+$('zoomOut').onclick=()=>adjustZoom(span*1.35);
+function expandMap(on){
+  document.body.classList.toggle('wide-map',on);
+  $('expandMap').setAttribute('aria-pressed',on);
+  text('expandMap',on?'收起地图':'展开地图');
+  if(snapshot)resizeMap();
+}
+$('expandMap').onclick=()=>expandMap(!expanded());
+function relativePointer(x,y){
+  const bounds=map.getBoundingClientRect();
+  return {dx:x-bounds.left-bounds.width/2,dy:y-bounds.top-bounds.height/2};
+}
+map.addEventListener('wheel',event=>{
+  if(!snapshot || event.target.closest('#zoomRail') || event.metaKey)return;
+  event.preventDefault();
+  const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?map.clientHeight:1);
+  if(!pixels)return;
+  const anchor=relativePointer(event.clientX,event.clientY);
+  adjustZoom(span*Math.exp(Math.max(-.4,Math.min(.4,pixels*.002))),anchor);
+},{passive:false});
 resizeMap();
-new ResizeObserver(resizeMap).observe(map);
-
+new ResizeObserver(()=>resizeMap()).observe(map);
 // An upsert can revoke a formerly visible field. Only patch existing rows.
 function updated(rows, change) {
   if (!change) return rows;
@@ -1102,6 +1299,8 @@ function clearMap() {
   habitats.clear();
   hovered = detailKey = hoverKey = null;
   peek.hidden = true;
+  surveyMap.hidden=$('surveyPoints').hidden=$('mapHint').hidden=true;
+  surveyKey=null;
   landscape.hidden = true;
   groundKey = '';
   terrainCache.clear();
@@ -1111,7 +1310,7 @@ function clearMap() {
   $('farmTotals').hidden=$('gardenPlot').hidden=$('farmHere').hidden=$('fieldActions').hidden=true;
   $('farmTotals').open=$('gardenPlot').open=false;
   $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
-  for(const id of ['outing','myOuting','styleSummary'])text(id,'');
+  for(const id of ['outing','myOuting','styleSummary','strategySummary'])text(id,'');
   $('crops').replaceChildren();
   $('portionList').replaceChildren();
   portionListKey=null;
@@ -1135,6 +1334,11 @@ function leave(message) {
   $('lookupLife').reset();
   socket = actor = snapshot = personal = viewpoint = pending = observer = null;
   suppressClick=false;
+  pointers.clear();
+  pinch=null;
+  offset={x:0,y:0};
+  zoomPreset='11.5';
+  expandMap(false);
   old?.close();
   clearMap();
   document.body.classList.remove('joined','watching');
@@ -1212,6 +1416,7 @@ function enterTown(mode) {
       if(personal)renderActions();
       return;
     }
+    receiveAtlas(m);
     const previousTick = live.snapshot?.tick;
     const previousAction = live.personal?.lastAction;
     const previousWork = live.personal?.working?.startedAt;
@@ -1257,6 +1462,7 @@ function enterTown(mode) {
         try { localStorage.setItem(key,m.token); } catch { notice('浏览器无法保存角色，请勿刷新或关闭页面。',true); }
         seq=0;
       }
+      live.atlasAvailable=m.atlasAvailable===true;
       document.body.classList.add('joined');
       showLog();
       $('openHistory').disabled=port!==demoPort || !['http:','https:'].includes(location.protocol);
@@ -1269,6 +1475,10 @@ function enterTown(mode) {
     if(archives?.day!=null)return;
     const last=viewpoint;
     ({snapshot,viewpoint,personal,observer}=live);
+    if(m.type==='observing' || m.type==='welcome'){
+      resizeMap(false);
+      subscribeAtlas();
+    }
     const result=personal?.lastAction;
     if(result && previousTick!=null && result.tick!==previousAction?.tick){
       const label=actions[result.action];
@@ -1281,7 +1491,7 @@ function enterTown(mode) {
     // Don't pan through an area that the server has never sent.
     if(shifted && camera && Math.hypot(viewpoint.x-camera.x,viewpoint.y-camera.y)>95)resetMotion();
     if(personal && previousWork!==personal.working?.startedAt)renderActions();
-    schedulePaint(previousTick,m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self));
+    schedulePaint(previousTick,m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self || m.atlas || m.atlasDelta));
     if (!watching) drive();
   };
 }
@@ -1466,6 +1676,8 @@ function goLive(){
   text('mapTitle',observer?'观察者模式':'小镇地图');
   map.setAttribute('aria-label',observer?'观察小镇，拖动或按方向键平移':'小镇环境，方向键移动，Esc 停止');
   stop();
+  resizeMap(false);
+  subscribeAtlas();
   schedulePaint(null,true);
   showLog();
 }
@@ -1557,6 +1769,10 @@ async function loadDay(day,point,id=null,panning=false) {
       if(!book.person)showArchiveRows(null,book.events);
     }else resetMotion();
     snapshot=next;
+    book.atlas=data.atlas;
+    offset={x:0,y:0};
+    resizeMap(false);
+    subscribeAtlas();
     viewpoint={x,y};
     personal=null;
     const center=Math.floor(next.game.state.size/200)*100+50;
@@ -1766,13 +1982,16 @@ const coords=e=>Math.round(e.x)+'，'+Math.round(e.y);
 const waterLevel=d=>d>snapshot.game.state.deepAbove?'深水':d?'浅水':'干地';
 function readGround() {
   if(!viewpoint || !camera)return;
-  const p=cursor?{x:camera.x+cursor.dx/scale,y:camera.y+cursor.dy/scale}:viewpoint;
+  const p=cursor?{x:camera.x+cursor.dx/scale,y:camera.y+cursor.dy/scale}:observer?camera:viewpoint;
   const g=cursor||observer?localGround(p.x,p.y):{depth:personal.depth,minerals:personal.minerals,
     water:personal.soilWater,sea:personal.terrain==='sea',burning:personal.burning};
   const deep=g && g.depth>snapshot.game.state.deepAbove;
+  const distantCell=!g && surveyCell(p.x,p.y);
+  const coarse=distantCell?(!distantCell.elevation?'海面':distantCell.depth==null?'地形概览 · 高程 '+distantCell.elevation:
+    '区域概览 · 积水 '+distantCell.depth+' · 养分 '+distantCell.minerals+' · 土壤水 '+distantCell.water):'观测范围外';
   const info=g?[g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
     cursor && rainAt(p)!=null && rainText(rainAt(p)),
-    !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && !observer && '有溺水风险'].filter(Boolean).join(' · '):'观测范围外';
+    !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && !observer && '有溺水风险'].filter(Boolean).join(' · '):coarse;
   text('probe',(cursor?'指向':observer?'镜头':'脚下')+' ('+coords(p)+')　'+info);
   $('probe').classList.toggle('danger',!!deep && !observer);
 }
@@ -1803,7 +2022,7 @@ const sky=$('sky'),lightLayer=$('light'),windowLayer=$('windows'),rain=$('rain')
 let skyKey='',rainFrame=0,lastRain=0;
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const rainText=n=>n==null?'雨况未知':n===0?'无雨':(n<30?'小雨':n<65?'中雨':'大雨')+' '+n+'/100';
-const rainAt=p=>habitats.get(habitatAt(p))?.rainNow;
+const rainAt=p=>p.x<0 || p.y<0 || p.x>snapshot.game.state.size || p.y>snapshot.game.state.size?undefined:habitats.get(habitatAt(p))?.rainNow??surveyCell(p.x,p.y)?.rain;
 function clearWeather() {
   cancelAnimationFrame(rainFrame);
   rainFrame=0;
@@ -1891,7 +2110,7 @@ function drawRain(now) {
 function paintWeather() {
   const w=snapshot.game.state.weather;
   if(!w){clearWeather();return}
-  const strength=observer?rainAt(viewpoint):personal?.rainNow;
+  const strength=observer?rainAt(camera||viewpoint):personal?.rainNow;
   const sun=w.sunlight/100, twilight=Math.max(0,1-Math.abs(sun-.35)/.35);
   const cloud=strength>0 ? .22+.78*strength/100 : 0;
   const pad=n=>String(n).padStart(2,'0');
@@ -1911,7 +2130,7 @@ function paintWeather() {
     lightLayer.style.backgroundColor='rgba('+tint+','+((1-sun)*.56+cloud*(.07+.18*sun))+')';
     windowLayer.style.opacity=String(Math.max(0,1-sun*1.75));
   }
-  rain.hidden=!natural || ![...habitats.values()].some(h=>h.rainNow>0);
+  rain.hidden=!natural || (!surveyRain && ![...habitats.values()].some(h=>h.rainNow>0));
   if(rain.hidden){
     cancelAnimationFrame(rainFrame);
     rainFrame=0;
@@ -1932,6 +2151,142 @@ const foliage={
   秋:{tone:[48,-7,-23],tree:['#60352d','#ac5129','#f58738','#c78427','#ffcd54'],grass:['#826039','#f4c468','#a88445','#ffdc8e']},
   冬:{tone:[5,-8,29],tree:['#254045','#345d58','#689083','#527b65','#98ab85'],grass:['#4e6957','#bbca9d','#77936b','#d4d8c5']}
 };
+// The detailed scene is still the ordinary 720-unit neighbourhood.
+// Fill the rest from a coarse, anonymous public projection only.
+let surveyKey=null, surveyData=null, surveyRain=false;
+const dotColors={rabbit:'#fff8e4',vole:'#a2704d',fox:'#f98746',livestock:'#f5dd92',resident:'#64edff'};
+let dotKey=null;
+function paintDots(a){
+  // Screen-space diameters stay legible even when only a tiny section of
+  // the atlas is on screen. Keep a small buffer for camera interpolation.
+  const canvas=$('surveyPoints');
+  canvas.hidden=!a;
+  if(!a){dotKey=null;return}
+  const center=mapCenter(), w=Math.round(halfWidth*scale)+24,h=Math.round(halfHeight*scale)+24;
+  const left=Math.round(center.x*scale)-w,top=Math.round(center.y*scale)-h;
+  const key=[left,top,w,h,scale,Math.round(viewpoint.x),Math.round(viewpoint.y)].join();
+  if(a===surveyData && key===dotKey)return;
+  dotKey=key;
+  canvas.width=w*2;canvas.height=h*2;
+  canvas.style.left=left+'px';canvas.style.top=top+'px';
+  const g=canvas.getContext('2d');
+  for(const [kind,color] of Object.entries(dotColors)){
+    const small=kind==='rabbit' || kind==='vole';
+    const size=small?(scale<.13?1:2):scale<.13?2:3;
+    g.globalAlpha=small ? .8 : 1;
+    g.fillStyle=color;
+    for(const [x,y] of a.dots[kind]||[]){
+      const px=x*scale-left,py=y*scale-top;
+      if(px<0 || py<0 || px>2*w || py>2*h)continue;
+      // Nearby sprites follow the more frequent detailed view.
+      if((x-viewpoint.x)**2+(y-viewpoint.y)**2<720**2)continue;
+      g.fillRect(Math.round(px-size/2),Math.round(py-size/2),size,size);
+    }
+  }
+}
+function surveyCell(x,y) {
+  const a=currentAtlas(), size=snapshot.game.state.size;
+  if(!a || surveyMap.hidden || x<0 || y<0 || x>size || y>size)return null;
+  const cell=v=>Math.min(a.cols-1,Math.floor(v/100)),i=cell(y)*a.cols+cell(x);
+  const elevation=parseInt(a.elevation.slice(2*i,2*i+2),16);
+  if(!a.ground)return {elevation};
+  const value=offset=>parseInt(a.ground.slice(12*i+offset,12*i+offset+2),16);
+  return {elevation,water:value(0),depth:value(4),minerals:value(8),rain:value(10)};
+}
+function paintSurvey(){
+  const a=currentAtlas(),mode=$('surfaceMode').value;
+  const {cols,weather,deepAbove:deep}=snapshot.game.state;
+  const key=[cols,mode,weather?.season,$('summary').checked,$('showSites').checked,wholeMap,
+    !!observer].join();
+  const hint=$('mapHint');
+  surveyMap.hidden=!distant() || !a || a.cols!==cols;
+  hint.hidden=!distant() || !availableMap();
+  const points=a?.dots && mode==='natural' && !$('summary').checked;
+  paintDots(!surveyMap.hidden && points?a:null);
+  if(surveyMap.hidden){
+    if(!hint.hidden)text('mapHint','正在载入全图…');
+    surveyRain=false;surveyKey=null;surveyData=null;
+    return;
+  }
+  if(surveyKey===key && surveyData===a)return;
+  surveyKey=key;surveyData=a;
+  const label=observer?(wholeMap?'全图 · 点地图放大':'远处为概览 · 放大看个体'):'远处仅显示地形';
+  if(hint.dataset.label!==label+points){
+    hint.dataset.label=label+points;
+    hint.textContent=label;
+    if(points)for(const [kind,name] of Object.entries({resident:'人',livestock:'家畜',rabbit:'兔',vole:'鼠',fox:'狐'})){
+      const dot=document.createElement('i');dot.style.background=dotColors[kind];hint.append(dot,name);
+    }
+  }
+  const step=cols===32?16:8,side=cols*step;
+  surveyMap.width=surveyMap.height=side;
+  const g=surveyMap.getContext('2d'), tone=foliage[weather?.season]?.tone||[0,0,0];
+  Object.assign(surveyMap.style,{width:'calc(var(--tile) * '+cols+')',height:'calc(var(--tile) * '+cols+')'});
+  surveyRain=false;
+  const ground=g.createImageData(cols,cols);
+  for(let i=0;i<cols*cols;i++){
+    const h=parseInt(a.elevation.slice(2*i,2*i+2),16);
+    let color;
+    if(!a.ground)color=h?[92+h*.8,123+h*.54,88+h*.42]:[21,68,123];
+    else {
+      const field=off=>parseInt(a.ground.slice(12*i+off,12*i+off+2),16);
+      const moisture=field(0),lush=Math.min(1,field(2)/74),d=h?Math.min(40,field(4)):40;
+      const dry=Math.max(0,40-moisture)/40, forest=Math.min(1,field(6)/65);
+      surveyRain ||= field(10)>0;
+      if(h && mode==='minerals'){
+        const w=Math.min(1,field(8)/10);
+        color=[161+w*6,116+w*115,81+w*40];
+      }else if(h && mode==='water'){
+        const w=moisture/100;
+        color=[200-w*144,167-w*14,104+w*83];
+      }else if(d>deep)color=[34-d*.45,110-d*1.05,157-d*.84];
+      else if(mode==='depth')color=d?[102-d*2.45,188-d*2,189-d*1.35]:[196,188,131];
+      else {
+        color=[133-76*lush+35*dry-29*forest,152-12*lush-24*dry-35*forest,84+6*lush+Math.max(0,h-82)-12*dry-10*forest];
+        const fade=d ? .05+.95*(d/deep)**2 : 0;
+        const wet=[102-d*2.45,188-d*2,189-d*1.35];
+        for(let k=0;k<3;k++)color[k]=(color[k]+tone[k]-Math.min(18,d*4))*(1-fade)+wet[k]*fade;
+      }
+    }
+    ground.data.set([...color,255],4*i);
+  }
+  g.putImageData(ground,0,0);
+  g.imageSmoothingEnabled=mode==='natural';
+  g.drawImage(surveyMap,0,0,cols,cols,0,0,side,side);
+  if(mode==='natural'){
+    // A fixed texture conveys ground cover at low resolution. It is not a
+    // second population or an observation; only actual dots represent bodies.
+    for(let i=0;i<cols*cols;i++){
+      const h=parseInt(a.elevation.slice(2*i,2*i+2),16);
+      const x=i%cols*step,y=Math.floor(i/cols)*step;
+      const seed=(Math.imul(i,1597334677)>>>0);
+      if(!h){
+        if(seed%7===0){g.fillStyle='#a9e9ff25';g.fillRect(x+2,y+(seed>>16&7),3,1)}
+        continue;
+      }
+      const water=a.ground && parseInt(a.ground.slice(12*i+4,12*i+6),16);
+      if(water>deep)continue;
+      g.fillStyle='#3b532023';
+      g.fillRect(x+(seed&7),y+(seed>>12&7),1,1);
+      if(a.ground && (seed%100)<parseInt(a.ground.slice(12*i+6,12*i+8),16)){
+        g.fillStyle=(foliage[weather?.season]?.tree[1]||'#256053')+'77';
+        g.fillRect(x+2,y+2,1,1);g.fillRect(x+4,y+3,1,1);
+      }
+    }
+  }
+  if(!a.ground){
+    g.fillStyle='#ffdf81';
+    for(const p of snapshot.game.state.settlements||[])g.fillRect(p.x*step/100-4,p.y*step/100-4,8,8);
+    return;
+  }
+  if($('showSites').checked)for(const [i,kind] of a.sites){
+    const x=(i%cols+.5)*step,y=(Math.floor(i/cols)+.5)*step;
+    const w=kind==='granary'?step*.63:step*.33;
+    g.fillStyle='#2d3132';g.fillRect(x-w-1,y-w-1,w*2+2,w*2+2);
+    g.fillStyle=({house:'#cb8761',hut:'#af8266',granary:'#ffd474',field:'#ccbd73',depot:'#79dada',work:'#e5dfbe'})[kind];
+    g.fillRect(x-w,y-w,w*2,w*2);
+  }
+}
 function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
   const mode=$('surfaceMode').value;
@@ -1960,7 +2315,8 @@ function paintGround(surroundings,sites) {
   g.translate(-left*unit,-top*unit);
   // Keep window lights in the same coordinates as the cached building art.
   // Vary opacity at dusk without redrawing the terrain every minute.
-  for(const prop of ['left','top','width','height'])lightLayer.style[prop]=landscape.style[prop];
+  Object.assign(lightLayer.style,{left:'0',top:'0',width:'calc(var(--tile) * '+cols+')',height:'calc(var(--tile) * '+cols+')'});
+  for(const prop of ['left','top','width','height'])windowLayer.style[prop]=landscape.style[prop];
   if(windowLayer.width!==width)windowLayer.width=width;
   if(windowLayer.height!==height)windowLayer.height=height;
   const lamps=windowLayer.getContext('2d');
@@ -2719,6 +3075,17 @@ function lifeStory(e) {
     m && '熟人 '+m.contacts,e.memory && '记住 '+e.memory.places.length+' 处',
     e.craft && '钱币 '+e.craft.coins].filter(Boolean).join(' · ');
 }
+function strategySummary(s) {
+  if(!s)return '';
+  const reserve=s.reserveTarget!=null?(s.leanSeason?'旱季备粮':'备粮')+'目标 '+s.reserveTarget+' 份':'';
+  const warning=s.homeRisk>0?'住处风险记忆 '+s.homeRisk+'/100':'';
+  const previous=s.previous;
+  const time=steps=>(steps/1200*24).toFixed(1)+' 时';
+  const wet=previous && (previous.rain||previous.water||previous.drying)
+    ? '昨日淋雨 '+time(previous.rain)+'，涉水 '+time(previous.water)+'，晾干 '+time(previous.drying):'';
+  return [reserve,'估计每人每天吃 '+s.daily+' 份','谨慎 '+s.caution+'/100',
+    '采集把握 '+s.gather+'/100','收获把握 '+s.harvest+'/100',warning,wet].filter(Boolean).join(' · ');
+}
 function subjectInfo(e) {
   if(e.kind==='portion')return coords(e)+' · '+activity(e)+' · 第 '+Math.floor(e.expiresAt/1200)+' 天 '+daySeconds(e.expiresAt)+' 秒过期';
   if(crops[e.kind])return ['菜园作物',coords(e),activity(e),'日龄 '+e.age].join(' · ');
@@ -2785,6 +3152,7 @@ function inspectLife() {
     text('barterDetail',e.barter?barterDetail(e.barter):'');
     showNeeds('subjectNeeds',e.needs,e.shelterNeed);
     text('outing',outing(e.needs));
+    text('strategySummary',strategySummary(e.strategy));
     const style=e.needs?.style;
     text('styleSummary',style?'性格偏好　社交 '+style.social+' · 爱玩 '+style.playful+' · 爱洁 '+style.tidy:'');
     const a = e.affect, values=plants[e.kind]?stocks(e):null;
@@ -2862,6 +3230,12 @@ function pin(id) {
 $('unpin').onclick=()=>pin(null);
 $('me').dataset.actor='me';
 map.onpointermove = event=>{
+  if(pointers.has(event.pointerId))pointers.set(event.pointerId,event);
+  if(pinch){
+    const g=gesture();
+    if(g)adjustZoom(pinch.span*pinch.distance/g.distance,g.anchor,pinch.focus);
+    return;
+  }
   if(observer && drag && event.pointerId===drag.id){
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!suppressClick && Math.hypot(dx,dy)<4)return;
@@ -2906,6 +3280,7 @@ function activity(e) {
   if (e.exposure?.alive===false)return deathLabel(e);
   if (e.barter?.pending && !e.working)return barterStage(e.barter.pending);
   if (e.seekingRoof && !e.working)return '寻找屋檐';
+  if (e.activity==='anticipating')return e.moving?'提前寻找食源':'等待觅食';
   if (e.activity==='raincover')return e.moving?'寻找遮蔽':'躲雨';
   if (e.working)return '正在'+workNames[e.working.action];
   if (e.needs?.visiting)return '找同伴';
@@ -3145,6 +3520,7 @@ function goPoint(p) {
   if(observer){
     stop();
     panTo(p.x,p.y);
+    if(wholeMap)usePreset(presets[1]);
     pin(null);
   } else if(personal?.exposure?.alive!==false && !personal?.working && !pending)walkTo(p.x,p.y);
 }
@@ -3152,7 +3528,10 @@ $('nearSite').onclick=()=>{
   const s=mapSites.get(pickedSite?.id);
   if(s)goPoint(pickedSite.part==='market'?marketPoint(s):s);
 };
-$('showSites').onchange=()=>map.classList.toggle('unlabelled',!$('showSites').checked);
+$('showSites').onchange=()=>{
+  map.classList.toggle('unlabelled',!$('showSites').checked);
+  if(snapshot)paintSurvey();
+};
 function inspectSite(){
   const s=mapSites.get(pickedSite?.id);
   $('siteInfo').hidden=!s;
@@ -3273,7 +3652,8 @@ function overview(sites) {
   text('howToPan',observer?'点击示意图或输入坐标移动镜头。':'方框为当前视野。前往目标时会直线行走，请留意深水。');
   if(Number($('panX').max)!==size)$('panX').max=$('panY').max=size;
   const px=locator.width/size;
-  const key=[size,Math.round(viewpoint.x*px),Math.round(viewpoint.y*px),halfWidth,halfHeight,destKey].join('|');
+  const focus=mapCenter();
+  const key=[size,Math.round(focus.x*px),Math.round(focus.y*px),halfWidth,halfHeight,destKey].join('|');
   if(key!==locatorKey){
     locatorKey=key;
     const g=locator.getContext('2d'),w=locator.width;
@@ -3281,7 +3661,7 @@ function overview(sites) {
     g.fillStyle='#497068';
     for(let y=20;y<w;y+=20)for(let x=20;x<w;x+=20)g.fillRect(x-1,y-1,2,2);
     g.strokeStyle='#d4fdea';g.lineWidth=3;
-    const v=[px*(viewpoint.x-halfWidth),px*(viewpoint.y-halfHeight),2*px*halfWidth,2*px*halfHeight];
+    const v=[px*(focus.x-halfWidth),px*(focus.y-halfHeight),2*px*halfWidth,2*px*halfHeight];
     g.fillStyle='#b8fff13d';g.fillRect(...v);g.strokeRect(...v);
     for(const p of settlements){
       g.fillStyle='#fbc05b';
@@ -3343,7 +3723,8 @@ function render(redraw = true) {
     updateClocks();
     return;
   }
-  position(scene,viewpoint);
+  position(scene,mapCenter());
+  if(!observer)position($('me'),viewpoint);
   const cells = new Map();
   subjects.clear();
   habitats.clear();
@@ -3369,6 +3750,7 @@ function render(redraw = true) {
       }
     }
   }
+  paintSurvey();
   paintGround(ground,sites);
   paintWeather();
   for(const site of sites)if(site.garden){
@@ -3498,7 +3880,7 @@ function updateObserver(follow) {
   button.setAttribute('aria-pressed',observer.following);
   text('trackCamera',observer.following?'停止跟随':'跟随所选');
   map.classList.toggle('tracking',observer.following);
-  text('movement',observer.following?'跟随 '+actorName(follow)+' · Esc 解除':'拖拽或方向键平移 · 点选跟随');
+  text('movement',wholeMap?'点选放大 · 滚轮或双指缩放':observer.following?'跟随 '+actorName(follow)+' · Esc 解除':'拖拽平移 · 滚轮或双指缩放');
 }
 $('trackCamera').onclick=()=>{
   if(!observer || !snapshot)return;
@@ -3512,19 +3894,40 @@ $('recenter').onclick=()=>{
   panTo(observer.home.x,observer.home.y);
   pin(null);
 };
+function gesture(){
+  const [a,b]=pointers.values();
+  if(!a || !b)return null;
+  return {anchor:relativePointer((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2),
+    distance:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))};
+}
 map.onpointerdown=event=>{
-  suppressClick=false;
-  if(!observer || !camera || !event.isPrimary || event.button!==0)return;
-  drag={id:event.pointerId,x:event.clientX,y:event.clientY,origin:camera};
+  if(!camera || event.button!==0 || event.target.closest('#zoomRail'))return;
+  if(!pointers.size)suppressClick=false;
+  if(event.pointerType==='touch'){
+    pointers.set(event.pointerId,event);
+    const g=gesture();
+    if(g){
+      drag=null;
+      suppressClick=true;
+      pinch={span,distance:g.distance,focus:{x:camera.x+g.anchor.dx/scale,y:camera.y+g.anchor.dy/scale}};
+      for(const id of pointers.keys())if(!map.hasPointerCapture(id))map.setPointerCapture(id);
+      return;
+    }
+  }
+  if(observer && !wholeMap && event.isPrimary)
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,origin:camera};
 };
 map.onpointerup=map.onpointercancel=map.onlostpointercapture=event=>{
   // Touch transfers implicit capture from the selected marker to the map.
   if(event.type==='lostpointercapture' && event.target!==map)return;
+  pointers.delete(event.pointerId);
+  if(pointers.size<2)pinch=null;
   if(event.pointerId!==drag?.id)return;
   drag=null;
   map.classList.remove('dragging');
 };
 map.onclick = event => {
+  if(event.target.closest('#zoomRail'))return;
   if(suppressClick){suppressClick=false;return;}
   if (!viewpoint) return;
   const place=event.target.closest('[data-site]')?.dataset;
@@ -3540,7 +3943,12 @@ map.onclick = event => {
   const rect = map.getBoundingClientRect();
   const x=camera.x+(event.clientX-rect.left-rect.width/2)/scale;
   const y=camera.y+(event.clientY-rect.top-rect.height/2)/scale;
-  if(observer)return panTo(x,y);
+  if(![x,y].every(v=>v>=0 && v<=snapshot.game.state.size))return;
+  if(observer){
+    panTo(x,y);
+    if(wholeMap || scale<.16)usePreset(presets[1]);
+    return;
+  }
   walkTo(x,y);
 };
 // On small screens the entire pickup radius can sit under the icon.
@@ -3561,7 +3969,16 @@ function walkTo(x,y) {
   drive();
 }
 document.addEventListener('keydown', event => {
-  if (replay.open || !viewpoint || personal?.exposure?.alive===false || event.target.matches('input,select') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (replay.open || !viewpoint || event.altKey || event.ctrlKey || event.metaKey) return;
+  if(event.key==='Escape' && expanded()){expandMap(false);return}
+  if(event.target.matches('input,select'))return;
+  if(['+','=','-','0'].includes(event.key)){
+    event.preventDefault();
+    if(event.key==='0')usePreset(presets[1]);
+    else $(event.key==='-'?'zoomOut':'zoomIn').click();
+    return;
+  }
+  if(personal?.exposure?.alive===false)return;
   if (event.key === 'Escape') {
     stop();
     if(observer)updateObserver(subjects.get(pinned));
@@ -3583,11 +4000,14 @@ function direction(event) {
 function panStep(active) {
   const dx=active.includes('ArrowRight')-active.includes('ArrowLeft');
   const dy=active.includes('ArrowDown')-active.includes('ArrowUp');
-  const step=24/Math.max(1,Math.hypot(dx,dy));
+  if(wholeMap)usePreset(presets[2]);
+  const step=24/Math.max(.12,scale)/Math.max(1,Math.hypot(dx,dy));
   panTo(observer.goal.x+step*dx,observer.goal.y+step*dy);
 }
 document.addEventListener('keyup',event=>keys.delete(direction(event)));
 window.addEventListener('blur',()=>{
+  pointers.clear();
+  pinch=null;
   if(!observer)return stop();
   keys.clear();
   drag=null;

@@ -124,6 +124,9 @@ fn record_each_offline_day_without_changing_world_or_revealing_visitors() {
     let frame = query(days, "/history/day/1/1600/1600");
     assert_eq!(frame["snapshot"]["tick"], CYCLE);
     assert_eq!(frame["snapshot"]["players"], json!([]));
+    assert_eq!(frame["atlas"]["tick"], CYCLE);
+    assert!(frame["atlas"].get("players").is_none());
+    assert!(frame["atlas"]["dots"]["resident"].is_array());
     let public = frame.to_string();
     for secret in [&token, &hash, "tokenHash", "visitors", r#""self""#] {
         assert!(!public.contains(secret));

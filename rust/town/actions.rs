@@ -179,6 +179,8 @@ pub(super) struct Human {
     pub exposure: Exposure,
     #[serde(default)]
     pub mind: mind::Mind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<strategy::Strategy>,
     #[serde(default, skip_serializing_if = "daily::Needs::empty")]
     pub needs: daily::Needs,
     #[serde(default)]
@@ -272,6 +274,7 @@ impl Human {
             distance: 0.,
             exposure: Exposure::default(),
             mind: mind::Mind::default(),
+            strategy: None,
             needs: daily::Needs::default(),
             vital: life::Vital::adult(24),
             trade: trade::Craft::default(),
@@ -558,7 +561,17 @@ impl Access {
             return None;
         }
         let action = b.working?.action;
+        let load = b.carrying;
+        let hunger = b.hunger;
         let result = self.execute(s, stores, b, action);
+        if let Some(m) = &mut b.strategy {
+            let gained = if action == Eat {
+                u16::from(hunger.saturating_sub(b.hunger))
+            } else {
+                b.carrying.saturating_sub(load)
+            };
+            m.result(action, gained, b.capacity.saturating_sub(load));
+        }
         if result.is_ok() && stores.routines() {
             b.worked(action);
         }
@@ -765,7 +778,7 @@ impl Town {
             Idle,
         );
         let local = self.stores.weather_at(s, b, position, tick);
-        json!({"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
+        json!({"strategy":b.strategy.as_ref().map(|m|m.personal(tick)),"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
         "needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at_market(&self.stores).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
             "rack":access.rack_site().and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,

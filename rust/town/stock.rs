@@ -13,8 +13,9 @@ use crate::{
         experience::{Genome, Individual, Outcome},
         grazing::{
             BASE_SIGHT, BITE, Bites, Consumer, Diner, Feeding, Foraging, Grazing, choose_shoot,
-            edible_shoot, forage_near, in_sight, rain, refuge, safe_at, scout, wander,
-            within_reach,
+            edible_shoot, forage_near, in_sight,
+            planning::{HORIZON, Search},
+            rain, refuge, safe_at, scout, wander, within_reach,
         },
     },
     food::{PlantDiet, PlantFood, PlantSource},
@@ -173,6 +174,7 @@ enum Activity {
     Feeding,
     Sheltering,
     RainCover,
+    Anticipating,
     Stranded,
 }
 
@@ -524,6 +526,7 @@ impl Animal {
         yard: &Yard,
         mood: Affect,
         strategy: Foraging,
+        diner: Option<Point>,
     ) {
         let at = self.motion.position;
         let profile = self.species.traits();
@@ -555,7 +558,7 @@ impl Animal {
             return;
         }
         let sight = Self::sight(mood);
-        if strategy == Foraging::Weather
+        if strategy.weather()
             && !hungry
             && let Some(goal) = self.shelter(eco, tick, mood)
         {
@@ -566,21 +569,84 @@ impl Animal {
             }
             return;
         }
-        if hungry && let Some((id, goal)) = self.forage(eco, sight, mood.appetite) {
+        let trough = travel::at(self.home, eco.cols);
+        let prepare = !hungry && u64::from(self.clock.digestion) <= HORIZON;
+        if strategy == Foraging::Adaptive && (hungry || prepare) {
+            let urgency = crate::survival::pressure(
+                u32::from(self.body.energy),
+                20 * u32::from(profile.ration),
+            );
+            let search = Search {
+                at,
+                sight: if prepare { BASE_SIGHT } else { sight },
+                speed: self.speed() * self.traits().genome.speed(),
+                life: self.traits(),
+                urgency: urgency.max(mood.appetite),
+                digest_in: if hungry {
+                    0
+                } else {
+                    u64::from(self.clock.digestion)
+                },
+                swims: profile.swims,
+                diner,
+            };
+            let fodder = if at.distance_squared(trough) <= search.sight * search.sight {
+                Some((trough, yard.feed))
+            } else {
+                None
+            };
+            if let Some(food) = search.best(
+                eco,
+                profile.diet,
+                fodder,
+                |p| profile.pasture.preferred(eco, at, p),
+                |_| true,
+            ) {
+                if prepare {
+                    self.motion.goal = (!within_reach(at, food.point)).then_some(food.point);
+                    self.activity = Activity::Anticipating;
+                    if self.motion.goal.is_none() {
+                        self.clock.wait = self.clock.digestion.min(20);
+                    }
+                } else if food.shoot.is_none() && within_reach(at, trough) {
+                    self.start_trough(tick, eco, yard);
+                } else {
+                    self.shoot = food.shoot;
+                    self.motion.goal = Some(food.point);
+                    self.activity = if self.shoot.is_some() {
+                        Activity::Roaming
+                    } else {
+                        Activity::Returning
+                    };
+                }
+                return;
+            }
+        }
+        if strategy != Foraging::Adaptive
+            && hungry
+            && let Some((id, goal)) = self.forage(eco, sight, mood.appetite)
+        {
             self.shoot = Some(id);
             self.motion.goal = Some(goal);
             self.activity = Activity::Roaming;
             return;
         }
 
-        let trough = travel::at(self.home, eco.cols);
         // Knowing where home is does not reveal whether the trough has
         // been refilled. Previous meals still provide a direction to try.
         let visible = !matches!(
             strategy,
-            Foraging::Local | Foraging::Company | Foraging::Vital | Foraging::Weather
+            Foraging::Local
+                | Foraging::Company
+                | Foraging::Vital
+                | Foraging::Weather
+                | Foraging::Adaptive
         ) || at.distance_squared(trough) <= sight * sight;
-        let feeding = hungry && visible && yard.feed > 0 && safe_at(eco, trough);
+        let feeding = strategy != Foraging::Adaptive
+            && hungry
+            && visible
+            && yard.feed > 0
+            && safe_at(eco, trough);
         if feeding && within_reach(at, trough) {
             self.start_trough(tick, eco, yard);
             return;
@@ -763,7 +829,7 @@ impl Animal {
         } else {
             local.depth
         };
-        let mut rain = if strategy == Foraging::Weather && !self.under_roof(eco) {
+        let mut rain = if strategy.weather() && !self.under_roof(eco) {
             self.rainfall(eco, tick)
         } else {
             0
@@ -801,6 +867,11 @@ pub(super) struct Stock {
 }
 
 impl Stock {
+    pub(super) fn has_anticipation(&self) -> bool {
+        self.animals
+            .iter()
+            .any(|a| a.activity == Activity::Anticipating)
+    }
     pub(super) fn has_trails(&self) -> bool {
         self.animals
             .iter()
@@ -879,7 +950,13 @@ impl Stock {
                     a.unborn = Some(Genome::founder(eco.seed ^ 0x9f15, a.id));
                 }
             }
-            if a.activity == Activity::RainCover && (version < 16 || !eco.spatial())
+            if a.activity == Activity::Anticipating
+                && (version < 17
+                    || !eco.spatial()
+                    || a.eaten != a.species.traits().ration
+                    || u64::from(a.clock.digestion) > HORIZON
+                    || a.shoot.is_some())
+                || a.activity == Activity::RainCover && (version < 16 || !eco.spatial())
                 || !a.motion.restore(version, a.cell, eco.cols)
                 || (version < 7 && !land(eco, a.cell))
                 || version < 7
@@ -986,6 +1063,11 @@ impl Stock {
                                     || p != Rooted::position(eco, i, id)
                                     || (a.cell == i && within_reach(a.motion.position, p))
                                     || a.motion.position.distance_squared(p) > 230. * 230.
+                            }
+                            None if eco.spatial() && a.activity == Activity::Anticipating => {
+                                within_reach(a.motion.position, p)
+                                    || a.motion.position.distance_squared(p)
+                                        > BASE_SIGHT * BASE_SIGHT
                             }
                             None if eco.spatial() && a.activity == Activity::RainCover => {
                                 a.motion.position.distance_squared(p) > 170.01 * 170.01
@@ -1184,6 +1266,32 @@ impl Stock {
         }
         for k in 0..adults {
             let a = &mut self.animals[k];
+            if a.activity == Activity::Anticipating {
+                let mut interrupt =
+                    a.eaten < a.species.traits().ration || !safe_at(eco, a.motion.position);
+                if let Some(goal) = a.motion.goal {
+                    if !safe_at(eco, goal) {
+                        a.individual
+                            .as_mut()
+                            .unwrap()
+                            .remember(eco.day, goal, Outcome::Danger);
+                        interrupt = true;
+                    } else if eco.reachable_grass(goal, 0.).next().is_none()
+                        && (goal != travel::at(a.home, eco.cols)
+                            || !yards.iter().any(|y| y.home == a.home && y.feed > 0))
+                    {
+                        a.individual
+                            .as_mut()
+                            .unwrap()
+                            .remember(eco.day, goal, Outcome::Miss);
+                        interrupt = true;
+                    }
+                }
+                if interrupt {
+                    a.motion.goal = None;
+                    a.clock.wait = 0;
+                }
+            }
             if a.activity == Activity::RainCover
                 && (a.eaten < a.species.traits().ration
                     || a.rainfall(eco, tick) == 0
@@ -1203,6 +1311,14 @@ impl Stock {
                 if !a.motion.advance(eco, &mut a.cell, speed) {
                     a.shoot = None;
                     a.activity = Activity::Stranded;
+                } else if a.activity == Activity::Anticipating {
+                    if a.motion
+                        .goal
+                        .is_none_or(|goal| within_reach(a.motion.position, goal))
+                    {
+                        a.motion.goal = None;
+                        a.clock.wait = a.clock.digestion.min(20);
+                    }
                 } else if eco.spatial()
                     && a.activity == Activity::Returning
                     && within_reach(a.motion.position, travel::at(a.home, eco.cols))
@@ -1248,8 +1364,26 @@ impl Stock {
                     .find(|yard| yard.home == a.home)
                     .expect("validated yard");
                 let mood = self.animals[k].affect(eco, &self.animals);
+                let diner = if strategy == Foraging::Adaptive {
+                    let at = self.animals[k].motion.position;
+                    self.animals
+                        .iter()
+                        .filter(|a| {
+                            a.feeding.is_some()
+                                && at.distance_squared(a.motion.position)
+                                    <= Animal::sight(mood).powi(2)
+                        })
+                        .min_by(|a, b| {
+                            at.distance_squared(a.motion.position)
+                                .total_cmp(&at.distance_squared(b.motion.position))
+                                .then(a.id.cmp(&b.id))
+                        })
+                        .map(|a| a.motion.position)
+                } else {
+                    None
+                };
                 let a = &mut self.animals[k];
-                a.plan(tick, eco, yard, mood, strategy);
+                a.plan(tick, eco, yard, mood, strategy, diner);
                 a.contact(tick, eco, k, arrivals);
                 continue;
             }
@@ -1302,6 +1436,10 @@ impl Stock {
 
     pub(super) fn consume(&mut self, k: usize, eco: &mut EcologySave, meal: Body) {
         self.animals[k].digest(eco, meal, Activity::Grazing);
+    }
+
+    pub(super) fn atlas_points(&self) -> impl Iterator<Item = Point> + '_ {
+        self.animals.iter().map(|a| a.motion.position)
     }
 
     pub(super) fn entities(
@@ -1400,6 +1538,7 @@ mod tests {
     use super::*;
     use crate::ecology::Ecology;
 
+    mod adaptive;
     mod diversity;
     mod raincover;
     mod recheck;

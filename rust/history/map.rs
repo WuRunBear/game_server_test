@@ -22,6 +22,8 @@ pub(super) struct Record {
     pub state: Value,
     pub facts: Facts,
     pub events: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    atlas: Option<Value>,
     offsets: Vec<u64>,
 }
 
@@ -62,6 +64,7 @@ impl Record {
             state: Value::Null,
             facts: Facts::default(),
             events: vec![],
+            atlas: world.town_atlas(true),
             offsets: vec![0],
         };
         // Include coordinates exactly on the far edge without a duplicate block.
@@ -140,6 +143,9 @@ impl Record {
         frame["snapshot"]["entities"] = Value::Array(entities);
         frame["snapshot"]["game"]["state"] = self.state;
         frame["events"] = Value::Array(self.events);
+        if let Some(atlas) = self.atlas {
+            frame["atlas"] = atlas;
+        }
         Ok(Some(frame))
     }
 }

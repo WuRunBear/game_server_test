@@ -13,6 +13,21 @@ fn frontier() {
             "day {day}, alive={}, farms={}, groups={}, builds={}",
             c["residents"], c["gardens"]["plots"], c["settlements"], c["construction"]
         );
+        let groups = c["settlements"].as_array().unwrap();
+        assert_eq!(
+            groups
+                .iter()
+                .map(|g| g["residents"].as_u64().unwrap())
+                .sum::<u64>(),
+            c["residents"].as_u64().unwrap()
+        );
+        assert_eq!(
+            groups
+                .iter()
+                .map(|g| g["homes"].as_u64().unwrap())
+                .sum::<u64>(),
+            HOMES.len() as u64 + c["construction"]["huts"].as_u64().unwrap()
+        );
         if matches!(day, 1 | 4 | 12) {
             let data = serde_json::to_vec(&world.save()).unwrap();
             println!("bytes {}", data.len());

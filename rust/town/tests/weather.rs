@@ -204,7 +204,7 @@ fn upgrading_a_v15_town_preserves_facts_and_starts_at_its_current_hour() {
         json!(old.save())["game"]["state"]["ecology"],
         json!(w.save())["game"]["state"]["ecology"]
     );
-    assert_eq!(settlement(&w).stores.supply, Some(SupplyPolicy::Weather));
+    assert_eq!(settlement(&w).stores.supply, Some(SupplyPolicy::Adaptive));
     let mut copy = restored(&w);
     assert!(w.save() == copy.save());
     let mut bad = json!(w.save());

@@ -230,7 +230,7 @@ impl Town {
             }
             let p = a.motion.position;
             let report = a.body.mind.report(tick);
-            if let Some(m) = report {
+            if report.is_some() || a.body.strategy.is_some() {
                 for player in players {
                     let b = self.visitors.get_mut(&player.id).unwrap();
                     if b.alive()
@@ -239,7 +239,12 @@ impl Town {
                             y: player.y,
                         }) <= VOICE.powi(2)
                     {
-                        b.mind.hear(i, m);
+                        if let Some(m) = report {
+                            b.mind.hear(i, m);
+                        }
+                        if let Some(m) = &a.body.strategy {
+                            m.tell(b, i, tick);
+                        }
                     }
                 }
             }
@@ -255,6 +260,14 @@ impl Town {
                 });
             if let Some((j, b)) = other {
                 let reply = b.body.mind.report(tick);
+                let (left, right) = self.residents.split_at_mut(i.max(j));
+                let (one, two) = (&mut left[i.min(j)].body, &mut right[0].body);
+                if let Some(m) = &one.strategy {
+                    m.tell(two, i.min(j), tick);
+                }
+                if let Some(m) = &two.strategy {
+                    m.tell(one, i.max(j), tick);
+                }
                 for (me, source, heard) in [(i, j, reply), (j, i, report)] {
                     let mind = &mut self.residents[me].body.mind;
                     mind.meet(source, tick, 1);

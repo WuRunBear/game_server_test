@@ -28,6 +28,9 @@ enum Input {
         game: Option<String>,
         sync: Option<SyncMode>,
     },
+    Atlas {
+        enabled: bool,
+    },
     Look {
         x: f64,
         y: f64,
@@ -207,6 +210,55 @@ pub struct Client {
     role: Option<Role>,
     baseline: Option<Baseline>,
     camera_dirty: bool,
+    atlas_enabled: bool,
+    atlas_sent: Option<u64>,
+    atlas_base: Option<Value>,
+}
+
+// Indexed coordinates are meaningful only relative to this exact baseline.
+// Send a whole layer when churn or a population change makes patches costly.
+fn atlas_diff(old: &Value, next: &Value) -> Value {
+    let mut patch = json!({"from":old["tick"],"tick":next["tick"]});
+    if next["sites"] != old["sites"] {
+        patch["sites"] = next["sites"].clone();
+    }
+    if let Some(ground) = next["ground"]
+        .as_str()
+        .filter(|_| next["ground"] != old["ground"])
+    {
+        let before = old["ground"].as_str().unwrap();
+        let cells: Vec<_> = (0..ground.len())
+            .step_by(12)
+            .filter(|&i| ground[i..i + 12] != before[i..i + 12])
+            .map(|i| (i / 12, &ground[i..i + 12]))
+            .collect();
+        if cells.len() * 24 < ground.len() {
+            patch["cells"] = json!(cells);
+        } else {
+            patch["ground"] = next["ground"].clone();
+        }
+    }
+    for (kind, points) in next["dots"].as_object().into_iter().flatten() {
+        let before = &old["dots"][kind];
+        if points == before {
+            continue;
+        }
+        let points = points.as_array().unwrap();
+        let occupied = before.as_array().unwrap();
+        if occupied.len() == points.len() {
+            let changed: Vec<_> = points
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| occupied[*i] != **p)
+                .collect();
+            if changed.len() * 2 < points.len() {
+                patch["moved"][kind] = json!(changed);
+                continue;
+            }
+        }
+        patch["dots"][kind] = Value::Array(points.clone());
+    }
+    patch
 }
 
 fn error(code: &str) -> Option<Value> {
@@ -236,6 +288,22 @@ impl Client {
         if let Some(Role::Observer { x, y }) = &self.role {
             packet["camera"] = json!({"x":x,"y":y});
             self.camera_dirty = false;
+        }
+        // Overview is optional and independent of the per-step baseline.
+        // Player relief is static. Repeated toggles cannot force extra maps.
+        let observing = matches!(self.role, Some(Role::Observer { .. }));
+        if self.atlas_enabled
+            && (observing || self.atlas_base.is_none())
+            && self.atlas_sent.is_none_or(|last| world.tick() >= last + 30)
+        {
+            let next = world.town_atlas(observing)?;
+            if let Some(previous) = self.atlas_base.as_ref().filter(|_| self.baseline.is_some()) {
+                packet["atlasDelta"] = atlas_diff(previous, &next);
+            } else {
+                packet["atlas"] = next.clone();
+            }
+            self.atlas_base = Some(next);
+            self.atlas_sent = Some(world.tick());
         }
         Some(packet)
     }
@@ -290,11 +358,27 @@ impl Client {
                     personal: personal.clone(),
                 });
             }
+            if world.game() == "town" {
+                welcome["atlasAvailable"] = json!(true);
+            }
             welcome["snapshot"] = snapshot;
             if !personal.is_null() {
                 welcome["self"] = personal;
             }
             return Some(welcome);
+        }
+        if let Input::Atlas { enabled } = input {
+            if !self.joined() {
+                return error("not_joined");
+            }
+            if world.game() != "town" {
+                return error("observation_unavailable");
+            }
+            if !enabled {
+                self.atlas_base = None;
+            }
+            self.atlas_enabled = enabled;
+            return None;
         }
         let id = match self.role.as_mut() {
             None => return error("not_joined"),
@@ -340,7 +424,7 @@ impl Client {
                 }
             }
             Input::Look { .. } => error("not_observing"),
-            Input::Join { .. } | Input::Observe { .. } => unreachable!(),
+            Input::Join { .. } | Input::Observe { .. } | Input::Atlas { .. } => unreachable!(),
         }
     }
 }
@@ -351,6 +435,67 @@ mod fields_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn town_atlas_is_opt_in_bounded_and_separate_from_detailed_sight() {
+        let mut town = World::open("test", "town", 32, None).unwrap();
+        let mut watch = Client::default();
+        let mut actor = Client::default();
+        let subscribe = r#"{"type":"atlas","enabled":true}"#;
+        assert_eq!(
+            watch.receive(&mut town, subscribe).unwrap()["code"],
+            "not_joined"
+        );
+        let start = watch
+            .receive(&mut town, r#"{"type":"observe","sync":"fields"}"#)
+            .unwrap();
+        assert_eq!(start["atlasAvailable"], true);
+        assert!(start.get("atlas").is_none());
+        let first = actor.receive(&mut town, r#"{"type":"join"}"#).unwrap();
+        assert!(actor.receive(&mut town, subscribe).is_none());
+        let relief = actor.publish(&town).unwrap();
+        assert_eq!(relief["atlas"].as_object().unwrap().len(), 3);
+        assert_eq!(
+            relief["atlas"]["elevation"].as_str().unwrap().len(),
+            2 * 32 * 32
+        );
+        assert_eq!(first["snapshot"], relief["snapshot"]);
+        assert!(watch.receive(&mut town, subscribe).is_none());
+        let packet = watch.publish(&town).unwrap();
+        let overview = &packet["atlas"];
+        assert_eq!(overview["elevation"], relief["atlas"]["elevation"]);
+        assert_eq!(overview["ground"].as_str().unwrap().len(), 12 * 32 * 32);
+        assert_eq!(overview["dots"]["resident"].as_array().unwrap().len(), 50);
+        assert_eq!(overview["sites"][0], json!([528, "granary"]));
+        assert!(overview.get("players").is_none());
+        assert!(
+            !overview
+                .to_string()
+                .contains(first["token"].as_str().unwrap())
+        );
+        assert_eq!(packet["snapshot"], town.observe_town(1650., 1650.).unwrap());
+        watch.receive(&mut town, r#"{"type":"atlas","enabled":false}"#);
+        watch.receive(&mut town, subscribe);
+        for _ in 0..29 {
+            town.step().unwrap();
+        }
+        assert!(watch.publish(&town).unwrap().get("atlas").is_none());
+        town.step().unwrap();
+        assert_eq!(watch.publish(&town).unwrap()["atlas"]["tick"], 30);
+        assert!(actor.publish(&town).unwrap().get("atlas").is_none());
+        for _ in 0..30 {
+            town.step().unwrap();
+        }
+        let next = watch.publish(&town).unwrap();
+        assert_eq!(next["atlasDelta"]["from"], 30);
+        assert_eq!(next["atlasDelta"]["tick"], 60);
+        assert!(next.get("atlas").is_none());
+        watch.receive(&mut town, r#"{"type":"atlas","enabled":false}"#);
+        for _ in 0..30 {
+            town.step().unwrap();
+        }
+        assert!(watch.publish(&town).unwrap().get("atlas").is_none());
+    }
 
     #[test]
     fn observers_have_no_identity_and_leave_the_world_unchanged() {

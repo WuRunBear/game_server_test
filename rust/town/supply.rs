@@ -24,8 +24,9 @@ pub enum SupplyPolicy {
     Salvage,
     Physiology,
     Vital,
-    #[default]
     Weather,
+    #[default]
+    Adaptive,
 }
 
 impl crate::World {
@@ -70,12 +71,21 @@ impl Town {
         if (version >= 13) != st.supply.is_some() {
             return Err("invalid supply policy".into());
         }
-        if version < 16 && st.enabled(SupplyPolicy::Weather)
+        if version < 17 && st.enabled(SupplyPolicy::Adaptive)
+            || version < 16 && st.enabled(SupplyPolicy::Weather)
             || version < 14 && st.enabled(SupplyPolicy::Explore)
             || version < 15 && st.enabled(SupplyPolicy::Physiology)
             || !st.enabled(SupplyPolicy::Physiology) && self.wildlife.has_stress()
         {
             return Err("unexpected foraging rules".into());
+        }
+        if !st.enabled(SupplyPolicy::Adaptive)
+            && (self.wildlife.has_anticipation()
+                || self.stock.has_anticipation()
+                || self.residents.iter().any(|r| r.body.strategy.is_some())
+                || self.visitors.values().any(|b| b.strategy.is_some()))
+        {
+            return Err("unexpected survival strategy".into());
         }
         if !st.enabled(SupplyPolicy::Explore)
             && (self.stock.has_trails() || self.wildlife.has_trails())
@@ -110,6 +120,7 @@ impl Town {
             || version == 13 && st.supply == Some(SupplyPolicy::Sharing)
             || version == 14 && st.supply == Some(SupplyPolicy::Salvage)
             || version == 15 && st.supply == Some(SupplyPolicy::Vital)
+            || version == 16 && st.supply == Some(SupplyPolicy::Weather)
         {
             st.supply = Some(SupplyPolicy::default());
         }

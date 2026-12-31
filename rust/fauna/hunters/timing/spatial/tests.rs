@@ -1,5 +1,7 @@
 use super::*;
 
+mod strategy;
+
 // A single rabbit and a fox on opposite sides of an arbitrary lookup
 // boundary. Keep the prey still to isolate the hunter's movement.
 fn meadow() -> (Ecology, Wildlife, Point) {
@@ -49,7 +51,7 @@ fn schedule(live: &mut Ecology) -> &mut Schedule {
 fn resume(live: &Ecology, phase: u64) -> Ecology {
     let data = serde_json::to_vec(&live.state).unwrap();
     let saved: EcologySave = serde_json::from_slice(&data).unwrap();
-    saved.validate_hunter_positions(8).unwrap();
+    saved.validate_hunter_positions(8, false).unwrap();
     let mut back = Ecology::open(7, 8, 0, Some(saved)).unwrap();
     // These tests advance only hunters, leaving plant clocks at tick zero.
     back.restore_hunters(phase).unwrap();
@@ -96,7 +98,7 @@ fn contact_crosses_boundaries_but_a_distant_animal_in_the_same_cell_is_safe() {
         live.state.fox_work(&live.state.foxes[0]).unwrap(),
         serde_json::json!({"action":"pounce","startedAt":tick,"endsAt":tick + POUNCE})
     );
-    assert!(live.state.validate_hunter_positions(7).is_err());
+    assert!(live.state.validate_hunter_positions(7, false).is_err());
     for t in tick + 1..tick + POUNCE {
         live.hunters(t, &mut prey);
         assert_eq!(live.state.foxes[0].energy, 50);
@@ -274,7 +276,7 @@ fn migrating_a_v6_journey_charges_once_even_after_another_restart() {
     });
     a.ready = super::super::WALK;
     a.burn = 300;
-    s.validate_hunter_positions(6).unwrap();
+    s.validate_hunter_positions(6, false).unwrap();
     let mut live = Ecology::open(7, 8, 0, Some(s)).unwrap();
     live.enable_life(true, 0).unwrap();
     for tick in 1..=14 {
@@ -386,8 +388,8 @@ fn water_slows_motion_and_a_submerged_hunter_returns_its_tissue_once() {
 fn malformed_current_tracks_are_never_recreated_as_old_saves() {
     let (mut live, _, _) = meadow();
     schedule(&mut live).track = None;
-    assert!(live.state.validate_hunter_positions(7).is_err());
-    assert!(live.state.validate_hunter_positions(6).is_ok());
+    assert!(live.state.validate_hunter_positions(7, false).is_err());
+    assert!(live.state.validate_hunter_positions(6, false).is_ok());
     live.restore_hunters(0).unwrap();
     schedule(&mut live).track.as_mut().unwrap().exposure.air = 0;
     assert!(live.restore_hunters(0).is_err());

@@ -170,6 +170,21 @@ impl Individual {
             .unwrap_or(0)
     }
 
+    // How reliable has this area been? A dangerous encounter can
+    // coexist with a meal. Alarm is assessed separately from reliability.
+    pub(crate) fn confidence(&self, day: u64, at: Point) -> i32 {
+        let mut chance = 80.;
+        for m in &self.places {
+            chance += self.strength(m, day, at)
+                * match m.outcome {
+                    Outcome::Meal => 20.,
+                    Outcome::Miss => -36.,
+                    Outcome::Danger => 0.,
+                };
+        }
+        chance.round().clamp(10., 100.) as i32
+    }
+
     // Translate past experiences into the extra distance worth travelling.
     // Never use memories to make an invisible shoot a legal target.
     pub(crate) fn bias(&self, day: u64, at: Point) -> f64 {

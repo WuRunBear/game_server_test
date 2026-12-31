@@ -144,7 +144,17 @@ fn fed_adults_seek_sightings_without_inspecting_mate_fertility_or_reserving_birt
     w.animals[1].clock.fertile = 700;
     assert_eq!(w.company_goal(&s, &f, 0, mood, Foraging::Vital), Some(goal));
     assert_eq!(w.reproduce(0, &mut s, 100), Breeding::Alone);
-    w.animals[0].explore(&s, &f, 200, mood, Foraging::Vital, Some(goal));
+    w.animals[0].explore(
+        &s,
+        &f,
+        200,
+        mood,
+        Foraging::Vital,
+        Nearby {
+            company: Some(goal),
+            diner: None,
+        },
+    );
     let mut steps = 1;
     while w.animals[0].walk(&mut s) {
         steps += 1;
@@ -184,7 +194,14 @@ fn a_local_soil_gradient_changes_the_search_without_granting_a_meal() {
         let a = &mut herd.animals[0];
         let mood = a.affect(&state, &f);
         let body = a.body;
-        a.explore(&state, &f, phase as u64, mood, Foraging::Vital, None);
+        a.explore(
+            &state,
+            &f,
+            phase as u64,
+            mood,
+            Foraging::Vital,
+            Nearby::default(),
+        );
         assert_eq!(a.body, body);
         assert!(a.shoot.is_none() && !a.ate);
         let goal = a.goal.unwrap();

@@ -239,12 +239,16 @@ impl Ecology {
     }
 
     pub(crate) fn hunters(&mut self, tick: u64, wildlife: &mut Wildlife) {
+        self.town_hunters(tick, wildlife, false);
+    }
+
+    pub(crate) fn town_hunters(&mut self, tick: u64, wildlife: &mut Wildlife, adaptive: bool) {
         if tick % CYCLE == 1 {
             self.state.begin_day();
             self.fauna.pack.stats = FoxStats::default();
         }
         if self.state.spatial() {
-            self.spatial_hunters(tick, wildlife);
+            self.spatial_hunters(tick, wildlife, adaptive);
             return;
         }
         if tick < self.fauna.pack.next_event {

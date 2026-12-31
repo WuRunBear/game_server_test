@@ -17,6 +17,14 @@ use crate::{
     },
 };
 use serde::{Deserialize, Serialize};
+mod strategy;
+use strategy::{Miss, Search};
+
+struct Round {
+    tick: u64,
+    capacity: usize,
+    adaptive: bool,
+}
 
 #[cfg(test)]
 mod tests;
@@ -36,6 +44,8 @@ pub(super) struct Track {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pounce: Option<u64>,
     exposure: Exposure,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    miss: Option<Miss>,
     // Fractional path length, carried through turns and across days.
     distance: f64,
 }
@@ -47,6 +57,7 @@ impl Track {
             goal: None,
             pounce: None,
             exposure: Exposure::default(),
+            miss: None,
             distance: 0.,
         }
     }
@@ -61,6 +72,7 @@ impl Track {
             && self
                 .goal
                 .is_none_or(|p| inside(p) && self.position.distance_squared(p) <= 126. * 126.)
+            && self.miss.is_none_or(|m| inside(m.at) && m.valid(now))
             && self.exposure.valid()
             && self.exposure.alive()
             && self.pounce.is_none_or(|id| {
@@ -72,7 +84,7 @@ impl Track {
             && (0.0..100.).contains(&self.distance)
     }
 
-    fn walk(&mut self, s: &EcologySave, wildlife: &Wildlife) -> bool {
+    fn walk(&mut self, s: &EcologySave, wildlife: &Wildlife, adaptive: bool) -> bool {
         // Continue closing at normal speed during the strike. A fleeing
         // animal can still break contact, disappear or reach unsafe water.
         let goal = if let Some(id) = self.pounce {
@@ -92,7 +104,10 @@ impl Track {
         let next = self
             .position
             .toward(goal, STEP * environment::speed(here.depth));
-        if !here.burning && sample(s, next).burning {
+        let ahead = sample(s, next);
+        if (!here.burning && ahead.burning)
+            || (adaptive && here.depth <= environment::DEEP && ahead.depth > environment::DEEP)
+        {
             self.goal = None;
             return false;
         }
@@ -129,11 +144,16 @@ impl EcologySave {
         self.hunter_clock = Some(clock);
     }
 
-    pub(crate) fn validate_hunter_positions(&self, town_version: u8) -> Result<(), String> {
+    pub(crate) fn validate_hunter_positions(
+        &self,
+        town_version: u8,
+        adaptive: bool,
+    ) -> Result<(), String> {
         if let Some(clock) = &self.hunter_clock
             && clock.0.iter().any(|a| {
                 a.track.is_some() != (town_version >= 7)
                     || town_version < 8 && a.track.is_some_and(|t| t.pounce.is_some())
+                    || (town_version < 17 || !adaptive) && a.track.is_some_and(|t| t.miss.is_some())
             })
         {
             return Err("hunter positions disagree with town version".into());
@@ -305,10 +325,14 @@ impl Pack {
         s: &mut EcologySave,
         clock: &mut HunterClock,
         i: usize,
-        tick: u64,
         wildlife: &mut Wildlife,
-        capacity: usize,
+        round: &Round,
     ) {
+        let Round {
+            tick,
+            capacity,
+            adaptive,
+        } = *round;
         let f = s.foxes[i];
         let entity = self.mobile[i];
         let track = clock.0[i].track.unwrap();
@@ -328,7 +352,7 @@ impl Pack {
         }
         let diet = *self.world.get::<Predation>(entity).unwrap();
         if let Some(target) = track.pounce {
-            diet.strike(
+            let caught = diet.strike(
                 s,
                 at,
                 (f.id, tick),
@@ -336,6 +360,9 @@ impl Pack {
                 &mut self.world.get_mut::<Body>(entity).unwrap(),
                 wildlife,
             );
+            if adaptive {
+                clock.0[i].track.as_mut().unwrap().record(tick, caught);
+            }
             self.stats.hunts += 1;
             self.sync(entity, &mut s.foxes[i]);
             let gain = s.foxes[i].energy - f.energy;
@@ -343,7 +370,22 @@ impl Pack {
             return;
         }
         let walking = track.goal.is_some();
-        let mut goal = match diet.pursue(s, at, u16::from(f.energy), wildlife) {
+        let search = Search {
+            track,
+            burn: clock.0[i].burn,
+            tick,
+            energy: f.energy,
+        };
+        let hunt = if adaptive {
+            search.choose(s, &diet, wildlife)
+        } else {
+            diet.pursue(s, at, u16::from(f.energy), wildlife)
+        };
+        let mut goal = match hunt {
+            Hunt::Wait => {
+                clock.0[i].rest(tick + SEARCH + jitter);
+                return;
+            }
             Hunt::Closing(p) => Some(p),
             Hunt::Search => None,
             Hunt::Pounce(target) => {
@@ -389,6 +431,10 @@ impl Pack {
             goal = goal.or_else(|| clock.roam(s, &f, at, roll, diet.food_signal(s, at, wildlife)));
             clock.0[i].ready = tick + SEARCH;
         }
+        if adaptive && !matches!(hunt, Hunt::Closing(_)) {
+            // Exploration and courtship also have a price.
+            goal = goal.filter(|&p| search.route(s, p).is_some());
+        }
         if goal.is_none() || clock.0[i].ready <= tick {
             clock.0[i].rest(tick + 120 + u64::from(f.energy) * 2 + jitter);
         } else {
@@ -407,15 +453,23 @@ impl Schedule {
 }
 
 impl Ecology {
-    pub(super) fn spatial_hunters(&mut self, tick: u64, wildlife: &mut Wildlife) {
+    pub(super) fn spatial_hunters(&mut self, tick: u64, wildlife: &mut Wildlife, adaptive: bool) {
         let s = &mut self.state;
         let mut clock = s.hunter_clock.take().expect("town hunters");
         let pack = &mut self.fauna.pack;
+        let round = Round {
+            tick,
+            capacity: self.terrain.land.len(),
+            adaptive,
+        };
         let mut i = 0;
         let mut reindex = false;
         while i < clock.0.len() {
             let a = &mut clock.0[i];
             let track = a.track.as_mut().unwrap();
+            if track.miss.is_some_and(|m| !m.valid(tick)) {
+                track.miss = None;
+            }
             let entity = pack.mobile[i];
             let mut cost = 0;
             if a.burn == tick {
@@ -431,7 +485,7 @@ impl Ecology {
                     s.events.fox_moves += 1;
                     a.ready = tick + 120;
                 }
-            } else if track.walk(s, wildlife) {
+            } else if track.walk(s, wildlife, adaptive) {
                 cost += MOVE_COST;
                 s.events.fox_moves += 1;
             }
@@ -469,7 +523,7 @@ impl Ecology {
                     || local.burning)
             {
                 let n = s.foxes.len();
-                pack.decide(s, &mut clock, i, tick, wildlife, self.terrain.land.len());
+                pack.decide(s, &mut clock, i, wildlife, &round);
                 reindex |= n != s.foxes.len();
             }
             i += 1;

@@ -107,7 +107,7 @@ fn remote_fodder_cannot_change_an_explorers_departure() {
         let mut yard = yards[0].clone();
         yard.feed = feed;
         let mood = candidate.animals[0].affect(&eco, &candidate.animals);
-        candidate.animals[0].plan(1, &eco, &yard, mood, strategy);
+        candidate.animals[0].plan(1, &eco, &yard, mood, strategy, None);
         candidate
     };
     let fed = decide(2, Foraging::Local);
@@ -137,7 +137,7 @@ fn remote_fodder_cannot_change_an_explorers_departure() {
     a.cell = HOME;
     a.motion = Motion::at(center(HOME));
     let mood = a.affect(&eco, &[]);
-    a.plan(2, &eco, &yards[0], mood, Foraging::Local);
+    a.plan(2, &eco, &yards[0], mood, Foraging::Local, None);
     assert!(a.feeding.is_some());
     assert_eq!(yards[0].feed, 2);
 }

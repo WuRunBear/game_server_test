@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use travel::center;
 
 mod expansion;
+mod foresight;
 mod leisure;
 mod supplies;
 
@@ -178,7 +179,13 @@ impl Decision<'_> {
         self.shelters()
             .min_by_key(|&i| {
                 let cost = from.distance_squared(travel::at(i, self.s.cols)).sqrt() as i32;
-                cost - if i == home { 30 } else { 0 }
+                cost + self.remembered_risk(travel::at(i, self.s.cols))
+                    + if self.r.body.strategy.is_some() {
+                        10 * i32::from(sample(self.s, travel::at(i, self.s.cols)).depth)
+                    } else {
+                        0
+                    }
+                    - if i == home { 30 } else { 0 }
             })
             .map(|i| Intent::new(Shelter, i))
     }
@@ -251,7 +258,7 @@ impl Decision<'_> {
             .max_by_key(|&(_, p)| {
                 let available = self.s.grass_near(p, REACH);
                 let distance = from.distance_squared(p).sqrt() as i32;
-                self.appeal(p, available) - distance + self.r.body.mind.bias(p, self.tick)
+                self.gather_score(p, available, distance)
             })
     }
     // Follow an individual bearing for a few hours, one visible leg at a
@@ -271,6 +278,7 @@ impl Decision<'_> {
             })
             .max_by_key(|&p| {
                 self.appeal(p, 0) + self.r.body.mind.bias(p, self.tick)
+                    - self.remembered_risk(p)
                     - heading.distance_squared(p).sqrt() as i32
             })
             .map(|p| p.toward(from, 30.))
@@ -305,7 +313,13 @@ impl Decision<'_> {
                 .pick_goal(Some(i), task.action)
                 .map(|(_, p)| p)
                 .filter(|&p| p != from),
-            Shelter if self.stores.roof(from) != Some(i) => {
+            Shelter
+                if self.stores.roof(from) != Some(i)
+                    || self.r.body.strategy.is_some()
+                        && sample(self.s, from).depth > 0
+                        && sample(self.s, travel::at(i, self.s.cols).toward(from, 14.)).depth
+                            == 0 =>
+            {
                 Some(travel::at(i, self.s.cols).toward(from, 14.))
             }
             Eat if self.r.body.carrying > 0 => None,
@@ -487,7 +501,7 @@ impl Decision<'_> {
                     && self.site(other.motion.position).at(i)
             })
         };
-        if food < 32
+        if food < self.reserve().map_or(32, |f| f.target)
             && !busy(Harvest)
             && let Some(a) = self.local(Harvest)
         {
@@ -578,7 +592,11 @@ impl Decision<'_> {
                 return Some(Intent::new(Process, common(self.s.cols)));
             }
         }
-        let shortage = 32_u16.saturating_sub(yard.food) + self.need.saturating_sub(yard.feed);
+        let shortage = self
+            .reserve()
+            .map_or(32, |f| f.target)
+            .saturating_sub(yard.food)
+            + self.need.saturating_sub(yard.feed);
         if shortage > incoming
             && let Some(task) = self.gather()
         {
@@ -601,9 +619,11 @@ impl Decision<'_> {
                     .then(|| self.local(Treat))
                     .flatten()
             })
+            .or_else(|| self.dry_out())
             .or_else(|| self.seek_cover())
             .or_else(|| self.meal())
             .or(self.r.plan.filter(|p| p.action != Shelter))
+            .or_else(|| self.stock_up())
             .or_else(|| self.expand())
             .or_else(|| self.delivery())
             .or_else(|| self.sleep())
@@ -705,6 +725,7 @@ impl Town {
             "homeFood":yard.map(|y|y.food),"homeFeed":yard.map(|y|y.feed),"feedDemand":yard.map(|_|d.need),
             "granary":d.sees(common(s.cols)).then_some(self.stores.granary),
             "buildings":self.construction_entities(s,tick,|i|d.sees(i)), "nearby":nearby,"choices":choices});
+        observation["strategy"] = self.preparedness(s, tick, index, true);
         observation["weather"] = self.sky(tick);
         observation["rainNow"] = json!(local.rain);
         observation["roof"] = json!(local.building());
@@ -758,6 +779,7 @@ impl Town {
         let count = self.residents.len();
         let mut due = Vec::new();
         let policy = self.stores.daily.unwrap();
+        let adaptive = self.stores.enabled(SupplyPolicy::Adaptive);
         let pulse = tick.is_multiple_of(60) && self.stores.routines();
         for (i, p) in players.iter().enumerate() {
             let b = self.visitors.get_mut(&p.id).unwrap();
@@ -769,6 +791,15 @@ impl Town {
                 );
             }
             let local = self.stores.weather_at(s, b, pos, tick);
+            if adaptive {
+                b.observe_exposure(
+                    s,
+                    pos,
+                    tick,
+                    u64::from(crate::ecology::weather_seed(&p.id)),
+                    local.exposed(),
+                );
+            }
             b.step(s, pos, tick, local.exposed());
             if b.due(tick) {
                 due.push(count + i);
@@ -804,6 +835,10 @@ impl Town {
                 r.reconsider = if r.motion.goal.is_some() { 1 } else { 2 };
             }
             let local = self.stores.weather_at(s, &r.body, r.motion.position, tick);
+            if adaptive {
+                r.body
+                    .observe_exposure(s, r.motion.position, tick, i as u64, local.exposed());
+            }
             let danger = r.body.step(s, r.motion.position, tick, local.exposed());
             if r.body.due(tick) && r.activity != Barter {
                 due.push(i);

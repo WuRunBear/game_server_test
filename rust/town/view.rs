@@ -1,4 +1,5 @@
 use super::*;
+mod atlas;
 use serde_json::{Value, json};
 
 pub(super) fn name(index: usize) -> String {
@@ -217,6 +218,7 @@ impl Town {
             result.push(
                 json!({"id":format!("resident-{}",index+1),"kind":"resident",
                 "rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
+                "strategy":self.preparedness(s,tick,index,false),
                 "seekingRoof":r.plan.is_some_and(|t| t.action==Action::Shelter),
                 "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":name(index),"home":format!("h{}",r.house()),
                 "cellId":format!("h{}",r.cell),"activity":r.activity,

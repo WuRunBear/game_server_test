@@ -134,7 +134,7 @@ fn legacy_town_receives_empty_beds_and_invalid_new_inventory_is_rejected() {
     assert!(t.stores.gardens.explore());
     migrated.advance_empty(CYCLE * 4).unwrap();
     let saved = json!(migrated.save());
-    assert_eq!(saved["game"]["state"]["version"], 16);
+    assert_eq!(saved["game"]["state"]["version"], 17);
     assert!(migrated.save() == restored(&migrated).save());
     let key = "/game/state/settlement/stores/gardens";
     let g = saved.pointer(key).unwrap();

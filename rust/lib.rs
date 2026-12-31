@@ -9,6 +9,7 @@ mod island;
 mod motion;
 mod rooted;
 pub mod survey;
+mod survival;
 mod terrain;
 mod town;
 pub use town::{BarterPolicy, DailyPolicy, FoodPolicy, SupplyPolicy};
