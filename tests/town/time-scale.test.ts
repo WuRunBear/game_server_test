@@ -160,7 +160,10 @@ describe("town time-scale env/config", () => {
     expect(content.SECURITY_RESPONSE_TICKS).toBe(60);
     expect(content.SPECIES_LIFECYCLE.rabbit.maturityTicks).toBe(2400);
     expect(content.NEED_RATES.hunger).toBe(-0.06);
+    expect(content.TOWN_MOTION_TIME_SCALE).toBe(1);
+    expect(content.townMotionRate(0.95)).toBe(0.95);
     expect(content.RESIDENT_STEP).toBe(0.95);
+    expect(content.VISITOR_STEP).toBe(0.7);
 
     expect(content.dayForTick(0)).toBe(1);
     expect(content.dayForTick(2400)).toBe(2);
@@ -201,9 +204,14 @@ describe("town time-scale env/config", () => {
     expect(content.WEATHER_SEGMENT_TICKS).toBe(216_000);
     expect(content.townTicks(12)).toBe(8640);
     expect(content.townRate(-0.06)).toBeCloseTo(-0.06 / 720, 15);
-    expect(content.RESIDENT_STEP).toBeCloseTo(0.95 / 720, 15);
+    // Locomotion is capped at 10x (interactive realtime speed) instead of 720x.
+    expect(content.TOWN_MOTION_TIME_SCALE_CAP).toBe(10);
+    expect(content.TOWN_MOTION_TIME_SCALE).toBe(10);
+    expect(content.townMotionRate(0.95)).toBeCloseTo(0.095, 15);
+    expect(content.RESIDENT_STEP).toBeCloseTo(0.095, 15);
+    expect(content.VISITOR_STEP).toBeCloseTo(0.2, 15);
     expect(content.NEED_RATES.hunger).toBeCloseTo(-0.06 / 720, 15);
-    expect(content.SPECIES_DEFS.deer.speed).toBeCloseTo(0.24 / 720, 15);
+    expect(content.SPECIES_DEFS.deer.speed).toBeCloseTo(0.24 / 10, 15);
     expect(content.SPECIES_LIFECYCLE.rabbit.maturityTicks).toBe(2400 * 720);
     expect(content.SPECIES_LIFECYCLE.rabbit.gestationTicks).toBe(1200 * 720);
     expect(content.SECURITY_RESPONSE_TICKS).toBe(60 * 720);
@@ -533,30 +541,32 @@ describe("town time-scale behavioral parity (default 2400 vs scale 10 = 24000)",
 });
 
 describe("town realtime scale (1,728,000 ticks/day, scale 720)", () => {
-  it("matches default movement distance per game time at 1, 720 and 2400 ticks", async () => {
+  it("keeps 1x/10x movement parity and caps realtime locomotion at interactive speed", async () => {
     const legacy = await loadTown();
     const base = walkAlongPath(legacy, 1);
     const baseDelta = base.x - base.startX;
     expect(baseDelta).toBeGreaterThan(0.9);
     expect(base.motion.pathPos).toBe(0);
 
-    const realtime = await loadTown("1728000");
-    const oneOldTick = walkAlongPath(realtime, 720);
-    const oneOldDelta = oneOldTick.x - oneOldTick.startX;
-    expect(oneOldDelta).toBeCloseTo(baseDelta, 4);
-    expect(Math.abs(oneOldTick.y - base.y)).toBeLessThan(1e-6);
+    // Scale 10 is still within the locomotion cap: same distance per game time.
+    const slowLab = await loadTown("24000");
+    const parity = walkAlongPath(slowLab, 10);
+    expect(parity.x - parity.startX).toBeCloseTo(baseDelta, 4);
+    expect(Math.abs(parity.y - base.y)).toBeLessThan(1e-6);
 
-    // 2400 new ticks = 3.333 legacy ticks = 1/30 game minute +? 2400/1728000 day.
-    const tenOldTicksScaled = walkAlongPath(realtime, 2400);
-    const expectedTenThirds = (2400 / 720) * 0.95;
-    expect(tenOldTicksScaled.x - tenOldTicksScaled.startX).toBeCloseTo(expectedTenThirds, 3);
-    // Equivalent 10 legacy ticks would be 9.5 tiles; 2400 scaled ticks is 1/3 of that.
+    // Realtime (720x): locomotion uses the 10x motion cap = 0.095 tiles/tick,
+    // ~1.9 tiles/s at 20 Hz instead of the unusable 0.0013 tiles/tick
+    // (one tile per ~38 real seconds).
+    const realtime = await loadTown("1728000");
+    const fiveSeconds = walkAlongPath(realtime, 100);
+    expect(fiveSeconds.x - fiveSeconds.startX).toBeCloseTo(0.095 * 100, 3);
+    expect(fiveSeconds.x - fiveSeconds.startX).toBeGreaterThan(8);
+    expect(realtime.town.VISITOR_STEP).toBeCloseTo(0.2, 12);
+    expect(realtime.town.VISITOR_STEP * 20).toBeCloseTo(4, 12);
     const tenLegacy = walkAlongPath(legacy, 10);
     expect(tenLegacy.x - tenLegacy.startX).toBeCloseTo(9.5, 3);
-    expect(tenOldTicksScaled.x - tenOldTicksScaled.startX).toBeCloseTo(
-      (tenLegacy.x - tenLegacy.startX) / 3,
-      2,
-    );
+    const tenOldTicksScaled = walkAlongPath(realtime, 2400);
+    expect(tenOldTicksScaled.x - tenOldTicksScaled.startX).toBeGreaterThan(12);
   });
 
   it("runs 20 Hz smoothly: 1200 ticks = 1 game minute, movement and needs accumulate", async () => {
@@ -573,8 +583,10 @@ describe("town realtime scale (1,728,000 ticks/day, scale 720)", () => {
     expect(town.clockForTick(world.tick).minuteOfDay).toBe(421);
     const midTransform = world.getTransform(eid!)!;
     const midDistance = Math.hypot(midTransform.x - startX, midTransform.y - startY);
-    expect(midDistance).toBeGreaterThan(0.8);
-    expect(midDistance).toBeLessThan(1.6);
+    // Realtime locomotion (motion cap 10x, ~1.9 tiles/s) covers dozens of
+    // tiles in 60 real seconds instead of freezing at ~1.6 tiles.
+    expect(midDistance).toBeGreaterThan(5);
+    expect(midDistance).toBeLessThan(120);
     const midMotion = world.getComponent(eid!, town.ResidentMotion)!;
     expect(midMotion.accHunger).toBeLessThan(-0.05);
     expect(midMotion.accHunger).toBeGreaterThan(-0.15);

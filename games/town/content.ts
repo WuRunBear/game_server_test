@@ -86,6 +86,24 @@ export function townRate(legacyPerTick: number): number {
   return legacyPerTick / TOWN_TIME_SCALE;
 }
 
+/**
+ * Locomotion time scale. Needs/emotions/schedules follow full game time
+ * (TOWN_TIME_SCALE), but walking speed stops slowing down past 10x: at the
+ * real-time scale (720x) pure game-time scaling would move residents at
+ * ~0.026 tiles/s (one tile per 38 real seconds), which looks frozen and makes
+ * commutes/interaction unusable. Capping locomotion at 10x keeps legacy and
+ * slow labs bit-compatible while realtime worlds move at ~1.9 tiles/s for
+ * residents (0.095 tiles/tick at 20 Hz).
+ */
+export const TOWN_MOTION_TIME_SCALE_CAP = 10;
+export const TOWN_MOTION_TIME_SCALE = Math.min(TOWN_TIME_SCALE, TOWN_MOTION_TIME_SCALE_CAP);
+/** Scale a locomotion step expressed at the legacy 2400-tick day. */
+export function townMotionRate(legacyPerTick: number): number {
+  return legacyPerTick / TOWN_MOTION_TIME_SCALE;
+}
+/** Minimum visitor step in scaled (non-legacy) modes: 0.2 tiles/tick = 4 tiles/s at 20 Hz. */
+export const VISITOR_INTERACTIVE_STEP = 0.2;
+
 const TOWN_QUANTITY_EXTRA_DIGITS =
   TOWN_TIME_SCALE <= 1 ? 0 : Math.ceil(Math.log10(TOWN_TIME_SCALE)) + 2;
 
@@ -1227,8 +1245,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Deer",
     wild: true,
     baseCount: 22,
-    speed: townRate(0.24),
-    fleeSpeed: townRate(0.4),
+    speed: townMotionRate(0.24),
+    fleeSpeed: townMotionRate(0.4),
     decisionMin: townTicks(80),
     decisionMax: townTicks(200),
     fleeRadius: 5,
@@ -1243,8 +1261,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Rabbit",
     wild: true,
     baseCount: 34,
-    speed: townRate(0.2),
-    fleeSpeed: townRate(0.36),
+    speed: townMotionRate(0.2),
+    fleeSpeed: townMotionRate(0.36),
     decisionMin: townTicks(50),
     decisionMax: townTicks(140),
     fleeRadius: 4,
@@ -1259,8 +1277,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Fox",
     wild: true,
     baseCount: 10,
-    speed: townRate(0.24),
-    fleeSpeed: townRate(0.34),
+    speed: townMotionRate(0.24),
+    fleeSpeed: townMotionRate(0.34),
     decisionMin: townTicks(70),
     decisionMax: townTicks(160),
     fleeRadius: 0,
@@ -1275,8 +1293,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Wolf",
     wild: true,
     baseCount: 6,
-    speed: townRate(0.28),
-    fleeSpeed: townRate(0.36),
+    speed: townMotionRate(0.28),
+    fleeSpeed: townMotionRate(0.36),
     decisionMin: townTicks(80),
     decisionMax: townTicks(190),
     fleeRadius: 0,
@@ -1291,8 +1309,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Bird",
     wild: true,
     baseCount: 28,
-    speed: townRate(0.36),
-    fleeSpeed: townRate(0.55),
+    speed: townMotionRate(0.36),
+    fleeSpeed: townMotionRate(0.55),
     decisionMin: townTicks(35),
     decisionMax: townTicks(110),
     fleeRadius: 3,
@@ -1307,8 +1325,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Dog",
     wild: false,
     baseCount: 10,
-    speed: townRate(0.28),
-    fleeSpeed: townRate(0.34),
+    speed: townMotionRate(0.28),
+    fleeSpeed: townMotionRate(0.34),
     decisionMin: townTicks(30),
     decisionMax: townTicks(70),
     fleeRadius: 0,
@@ -1323,8 +1341,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Cat",
     wild: false,
     baseCount: 14,
-    speed: townRate(0.16),
-    fleeSpeed: townRate(0.28),
+    speed: townMotionRate(0.16),
+    fleeSpeed: townMotionRate(0.28),
     decisionMin: townTicks(70),
     decisionMax: townTicks(180),
     fleeRadius: 0,
@@ -1339,8 +1357,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Cow",
     wild: false,
     baseCount: 8,
-    speed: townRate(0.08),
-    fleeSpeed: townRate(0.12),
+    speed: townMotionRate(0.08),
+    fleeSpeed: townMotionRate(0.12),
     decisionMin: townTicks(140),
     decisionMax: townTicks(300),
     fleeRadius: 0,
@@ -1355,8 +1373,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Sheep",
     wild: false,
     baseCount: 12,
-    speed: townRate(0.1),
-    fleeSpeed: townRate(0.16),
+    speed: townMotionRate(0.1),
+    fleeSpeed: townMotionRate(0.16),
     decisionMin: townTicks(110),
     decisionMax: townTicks(260),
     fleeRadius: 0,
@@ -1371,8 +1389,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Chicken",
     wild: false,
     baseCount: 12,
-    speed: townRate(0.08),
-    fleeSpeed: townRate(0.2),
+    speed: townMotionRate(0.08),
+    fleeSpeed: townMotionRate(0.2),
     decisionMin: townTicks(35),
     decisionMax: townTicks(90),
     fleeRadius: 0,
@@ -1387,8 +1405,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Horse",
     wild: false,
     baseCount: 4,
-    speed: townRate(0.18),
-    fleeSpeed: townRate(0.26),
+    speed: townMotionRate(0.18),
+    fleeSpeed: townMotionRate(0.26),
     decisionMin: townTicks(100),
     decisionMax: townTicks(220),
     fleeRadius: 0,
@@ -2146,8 +2164,10 @@ export const NAP_RECOVER_ENERGY = 40;
 export const REST_ENERGY_THRESHOLD = 35;
 export const REST_COOLDOWN_TICKS = townTicks(400);
 
-export const RESIDENT_STEP = townRate(0.95); // tiles per tick (legacy 0.95; ~1.58 tiles per game minute)
-export const VISITOR_STEP = townRate(0.7);
+export const RESIDENT_STEP = townMotionRate(0.95); // tiles per tick (legacy 0.95; realtime cap 0.095 = ~1.9 tiles/s at 20 Hz)
+export const VISITOR_STEP = TOWN_TIME_SCALE <= 1
+  ? townRate(0.7)
+  : Math.max(VISITOR_INTERACTIVE_STEP, townMotionRate(0.7)); // scaled modes: >= 0.2 tiles/tick (~4 tiles/s at 20 Hz)
 export const VISITOR_RADIUS = 0.28;
 export const AGE_SPEED_FACTOR: Readonly<Record<AgeGroup, number>> = {
   child: 0.85,

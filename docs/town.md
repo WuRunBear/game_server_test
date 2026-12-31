@@ -84,7 +84,7 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `roundTownQuantity`, `townCheckInterval`), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
+| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`/`VISITOR_INTERACTIVE_STEP`, `roundTownQuantity`, `townCheckInterval`), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal, 2.4 temperature-band/hazard/illness discomfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
@@ -237,14 +237,26 @@ day = 24 real hours) without changing game-time semantics.
 - **Helpers**: `townTicks(legacyTicks)` scales a duration/interval/cooldown
   stated in legacy 2400-tick units to live ticks (`legacyTicks *
   TOWN_TIME_SCALE`); `townRate(legacyPerTick)` scales a per-tick rate to live
-  ticks (`legacyPerTick / TOWN_TIME_SCALE`); `roundTownQuantity` keeps 3 decimals
-  at scale 1 and extra precision at higher rates so tiny per-tick satiety/forage
-  increments are not rounded away; `townCheckInterval(legacy)` returns an
-  integer live-tick cadence for modulo checks.
+  ticks (`legacyPerTick / TOWN_TIME_SCALE`); `townMotionRate(legacyPerTick)`
+  scales locomotion with `TOWN_MOTION_TIME_SCALE = min(TOWN_TIME_SCALE, 10)`
+  (see below); `roundTownQuantity` keeps 3 decimals at scale 1 and extra
+  precision at higher rates so tiny per-tick satiety/forage increments are not
+  rounded away; `townCheckInterval(legacy)` returns an integer live-tick
+  cadence for modulo checks.
+- **Locomotion cap (interactive realtime speed)**: needs/emotions/schedules
+  follow full game time, but walking is only slowed up to
+  `TOWN_MOTION_TIME_SCALE_CAP = 10`. At scale 1–10 movement steps equal
+  `townRate` (so legacy/scale-10 parity holds); at real-time scale 720
+  `RESIDENT_STEP = 0.95 / 10 = 0.095` tiles/tick (~1.9 tiles/s at 20 Hz),
+  animal speeds use `townMotionRate` (e.g. deer 0.024 tiles/tick ≈ 0.48
+  tiles/s), and `VISITOR_STEP = max(0.2, townMotionRate(0.7))` = 0.2 tiles/tick
+  (~4 tiles/s at 20 Hz) in scaled modes (0.7 at legacy). Without the cap the
+  realtime scale gave ~0.0013 tiles/tick (one tile per ~38 real seconds) for
+  residents/visitors and froze the live world.
 - **Scaled with game time**: all per-tick rates (needs decay/recovery,
   emotion relaxation/appraisal, social/comfort/illness/weather modifiers, animal
-  satiety decay/forage intake, movement steps `RESIDENT_STEP`/`VISITOR_STEP`,
-  animal/visitor speeds, skill practice rates, time-scale comfort coefficients);
+  satiety decay/forage intake, animal satiety/forage/movement speed up to the
+  locomotion cap, skill practice rates, time-scale comfort coefficients);
   all durations/intervals/cooldowns/windows/timers (meal/wash/shop/rest
   activities, event cooldowns, rest/flee/hunt intervals, animal decision
   intervals and hunt cooldowns, mating checks, gestation/maturity/lifespan and
@@ -287,7 +299,8 @@ day = 24 real hours) without changing game-time semantics.
   (default 2400; trace meta/summary record `ticksPerDay`) and runs one loop per
   tick, so a real-time multi-day lab is intentionally huge; keep 2400 for
   fast-forward labs. `tests/town/time-scale.test.ts` covers env validation,
-  realtime clock/weather, parity at scale 10, realtime scale-720 movement/needs/
+  realtime clock/weather, parity at scale 10, realtime scale-720 capped
+  locomotion/needs/
   animals, and realtime snapshot/offline determinism. The town dashboard
   (`clients/town/index.html`) reads `content.ticksPerDay` (falling back to
   2400 for legacy servers) for calendar/time-ago/age/reproduction/work-shift
@@ -587,12 +600,13 @@ tiles. `north-meadow`, `great-woods`, `old-oak`, `marsh`,
   and goal. A* prefers roads/plaza/bridge/trail due to lower costs; deep
   forest/wetland/rock are slower but walkable, so woods/ridge/marsh are
   traversable while trails stay preferred shortcuts.
-- **Travel tuning for 128×128**: `RESIDENT_STEP = 0.95` tiles/tick (≈1.58
-  tiles per game minute at 20 tps) and the dynamic commute lead is
+- **Travel tuning for 128×128**: `RESIDENT_STEP = 0.95` tiles/tick at legacy
+  scale (≈1.58 tiles per game minute at 20 tps; 0.095 tiles/tick ≈ 1.9
+  tiles/s at realtime via the 10× motion cap) and the dynamic commute lead is
   `tileDistance * 0.8 + 8` game minutes (committed `work`/`school`/`lunch`
   goals stay active until shift end). This keeps commute times and the daily
   loop/social/meal windows equivalent to the previous balance; resident
-  animals keep their own per-species speeds.
+  animals keep their own per-species speeds (also via `townMotionRate`).
 
 ### `map` event payload
 
@@ -748,7 +762,8 @@ dashboard's `生态` overlay and hover probe. Full contract and limits:
   fills vacancies; `ROLE_TEMPLATE` still defines initial role targets.
 - **Age groups**: child (children), teen (students), elder (retirees), adult
   (workers). Movement speed factor child 0.85, teen 0.95, adult 1.0, elder 0.75
-  of `RESIDENT_STEP = 0.95` tiles/tick (≈1.58 tiles per game minute at 20 tps).
+  of `RESIDENT_STEP` (0.95 tiles/tick legacy ≈ 1.58 tiles/game-minute; 0.095
+  ≈ 1.9 tiles/s at realtime via the 10× motion cap).
   Founders are initialized into the age group matching their role; newborn
   residents start as `child` at age 0 (see Human lifecycle below).
 - **Workplaces**: `farmer → farm-field`, `fisher → riverbank`, `baker →
@@ -1143,9 +1158,9 @@ residents, driven by per-tick context):
 
 Every action goes through `travelToPlace`/`goToPlace`: while traveling the
 state is `commuting` with the goal/place set; on arrival the state switches to
-the activity and `indoor = (place.kind === "building")`. Travel speed is 0.95
-tiles/tick × age factor (128×128 tuning); movement steps to tile centers via
-A* path (`advanceAlongPath`).
+the activity and `indoor = (place.kind === "building")`. Travel speed is
+`RESIDENT_STEP` × age factor (`townMotionRate(0.95)`; 0.95 legacy, 0.095
+realtime); movement steps to tile centers via A* path (`advanceAlongPath`).
 
 **Social encounters & company**: while a resident is `socializing` (or
 `sheltering` at an indoor social venue — tavern/library), if another resident
@@ -3590,9 +3605,10 @@ Executed in order every tick after queued commands:
     stats and emit bounded events.
 13. `visitorSystem`: for each visitor with `VisitorIntent` and no
     `VisitorIndoor` component, move with non-zero direction using
-    `VISITOR_STEP = 0.7` tiles/tick scaled by intent length (≤1), with tile
-    circle collision (`VISITOR_RADIUS = 0.28`) and axis slide. Visitors with
-    `VisitorIndoor` are skipped (indoor movement ignored).
+    `VISITOR_STEP` (0.7 tiles/tick at legacy; ≥0.2 = ~4 tiles/s at 20 Hz in
+    scaled modes) scaled by intent length (≤1), with tile circle collision
+    (`VISITOR_RADIUS = 0.28`) and axis slide. Visitors with `VisitorIndoor` are
+    skipped (indoor movement ignored).
 
 Visitor interaction (2.3) adds no per-tick system: `talk`/`trade`/`quest`
 handlers run when queued commands are drained, `enter` calls
