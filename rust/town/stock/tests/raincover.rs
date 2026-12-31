@@ -36,7 +36,7 @@ fn sheep_walk_under_the_roof_and_dry_only_after_arrival() {
     let a = &stock.animals[0];
     assert!(a.activity == Activity::RainCover);
     assert_eq!(a.motion.position, at);
-    assert!(a.motion.goal.is_some() && !a.under_roof(&eco));
+    assert!(a.motion.goal.is_some() && !a.under_roof(&eco, &yards));
     let mut resumed: Stock = serde_json::from_value(json!(stock)).unwrap();
     assert!(resumed.restore_motion(15, &eco, tick).is_err());
     resumed.restore_motion(16, &eco, tick).unwrap();
@@ -49,7 +49,7 @@ fn sheep_walk_under_the_roof_and_dry_only_after_arrival() {
         assert!(stock == resumed);
         wet = wet.max(stock.animals[0].exposure.wet);
     }
-    assert!(wet > 0 && stock.animals[0].under_roof(&eco));
+    assert!(wet > 0 && stock.animals[0].under_roof(&eco, &yards));
     assert_eq!(stock.animals[0].exposure.wet, 0);
 }
 
@@ -68,4 +68,18 @@ fn flood_and_hunger_override_a_rain_trip() {
     step(&mut stock, tick + 1, &mut eco, &mut yards);
     assert!(stock.animals[0].activity == Activity::Stranded);
     assert!(stock.animals[0].exposure.air < 100);
+}
+
+#[test]
+fn a_founding_site_only_stops_rain_after_a_roof_is_built_there() {
+    let (mut eco, mut loose, mut yards, tick) = storm();
+    loose.animals[0].motion = Motion::at(center(HOME));
+    loose.animals[0].exposure.wet = 10;
+    let mut housed = loose.clone();
+    step(&mut loose, tick, &mut eco, &mut []);
+    step(&mut housed, tick, &mut eco, &mut yards);
+    assert!(loose.animals[0].exposure.wet >= 10);
+    assert_eq!(housed.animals[0].exposure.wet, 9);
+    assert!(!loose.animals[0].under_roof(&eco, &[]));
+    assert!(loose.animals[0].under_roof(&eco, &yards));
 }

@@ -7,6 +7,7 @@ mod adaptation;
 mod expansion;
 mod gardens;
 mod journeys;
+mod pioneers;
 mod society;
 mod supply;
 mod weather;

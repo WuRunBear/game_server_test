@@ -45,8 +45,11 @@ impl crate::World {
             }
         }
         result["ground"] = Value::String(ground);
-        let mut sites = vec![(common(s.cols), "granary")];
-        sites.extend(homes(s.cols).map(|i| (i, "house")));
+        let mut sites = Vec::new();
+        if let Some(plaza) = town.stores.plaza() {
+            sites.push((plaza, "granary"));
+            sites.extend(homes(s.cols).map(|i| (i, "house")));
+        }
         for work in &town.stores.works.projects {
             let kind = if !work.ready() {
                 "work"

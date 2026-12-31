@@ -16,17 +16,19 @@ impl Decision<'_> {
         let sees = |i| range(i) <= SIGHT;
         let near = |i| sees(i) && self.clear_path(at(i));
         let projects = &self.stores.works.projects;
-        let yard = self.stores.yard(h).filter(|_| sees(h));
-        let crowded = self
-            .family
-            .iter()
-            .filter(|p| p.house() == h && p.body.alive() && in_sight(origin, p.motion.position))
-            .count()
-            >= 4;
-        let from_home = range(h);
-        let unsafe_home = self.threatened_home() || sees(h) && danger_at(self.s, at(h));
-        let displaced = from_home > SIGHT || unsafe_home;
-        let rooted = self.stores.works.is_hut(h);
+        let yard = h.filter(|&i| sees(i)).and_then(|i| self.stores.yard(i));
+        let crowded = h.is_some()
+            && self
+                .family
+                .iter()
+                .filter(|p| p.house() == h && p.body.alive() && in_sight(origin, p.motion.position))
+                .count()
+                >= 4;
+        let from_home = h.map_or(0., range);
+        let unsafe_home =
+            self.threatened_home() || h.is_some_and(|i| sees(i) && danger_at(self.s, at(i)));
+        let displaced = h.is_none() || from_home > SIGHT || unsafe_home;
+        let rooted = h.is_some_and(|i| self.stores.works.is_hut(i));
         let pioneering = displaced
             && b.carrying >= 4
             && !b.rations
@@ -38,20 +40,23 @@ impl Decision<'_> {
                 .filter(|p| {
                     p.kind == Kind::Hut
                         && p.ready()
-                        && p.site != h
+                        && Some(p.site) != h
                         && near(p.site)
                         && self.remembered_risk(at(p.site)) < 60
                 })
                 .filter(|p| {
                     let occupants = self.family.iter().enumerate().filter(|(_, r)| {
-                        r.house() == p.site && r.body.alive() && in_sight(origin, r.motion.position)
+                        r.house() == Some(p.site)
+                            && r.body.alive()
+                            && in_sight(origin, r.motion.position)
                     });
                     let partner = occupants
                         .clone()
                         .any(|(j, _)| self.r.kin.partner == Some(j));
                     let load = occupants.count();
                     load < 4
-                        && (partner && !rooted
+                        && (h.is_none()
+                            || partner && !rooted
                             || load < 2
                                 && (unsafe_home
                                     || (!rooted && p.helped(self.index))
@@ -135,19 +140,21 @@ impl Decision<'_> {
         {
             return Some(Intent::new(Store, i));
         }
-        if !can_build || b.stamina < 4 || (!pioneering && !surplus) {
+        if !can_build || b.stamina < 4 || (h.is_some() && !pioneering && !surplus) {
             return None;
         }
         let nearby = |k| projects.iter().any(|p| p.kind == k && sees(p.site));
-        let task = if (crowded || pioneering || unsafe_home)
-            && !nearby(Kind::Hut)
-            && (self.affect.shelter >= 35 || pioneering || unsafe_home)
+        // A completed, full hut is not a reason to stop building.
+        let task = if h.is_none()
+            || (crowded || pioneering || unsafe_home)
+                && !nearby(Kind::Hut)
+                && (self.affect.shelter >= 35 || pioneering || unsafe_home)
         {
             BuildHut
         } else if !nearby(Kind::Field) && (!displaced || nearby(Kind::Hut)) {
             BuildField
         } else if !nearby(Kind::Depot)
-            && !sees(common(self.s.cols))
+            && !self.sees_plaza()
             && self.affect.social >= 45
             && (nearby(Kind::Hut) || nearby(Kind::Field))
         {
@@ -174,7 +181,7 @@ impl Decision<'_> {
                 } else {
                     i32::from(self.s.cells[i][0]) - water - 10 * i32::from(soil.depth)
                 };
-                let gap = at(i).distance_squared(at(h)).sqrt() as i32;
+                let gap = h.map_or(0, |home| at(i).distance_squared(at(home)).sqrt() as i32);
                 suitability - range(i) as i32 / 2 - 2 * self.remembered_risk(at(i))
                     + if task == BuildHut {
                         gap.min(340) / 2

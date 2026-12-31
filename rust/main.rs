@@ -332,7 +332,7 @@ async fn main() -> Result<(), String> {
         "WORLD_ID",
         match game.as_str() {
             "empty" => "main",
-            "town" if cols == 128 => "town-frontier",
+            "town" if cols == 128 => "town-pioneers",
             _ => &game,
         },
     );

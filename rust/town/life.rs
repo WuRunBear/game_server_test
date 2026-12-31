@@ -123,7 +123,7 @@ impl Human {
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Kin {
-    pub house: usize,
+    pub house: Option<usize>,
     parents: Option<[usize; 2]>,
     pub partner: Option<usize>,
     due: Option<u64>,
@@ -135,7 +135,7 @@ impl Kin {
     }
     pub fn at(house: usize) -> Self {
         Self {
-            house,
+            house: Some(house),
             ..Self::default()
         }
     }
@@ -153,7 +153,7 @@ impl Kin {
     }
 }
 impl Resident {
-    pub fn house(&self) -> usize {
+    pub fn house(&self) -> Option<usize> {
         self.kin.house
     }
     fn settled(&self) -> bool {
@@ -184,20 +184,33 @@ impl Town {
         self.residents.iter().enumerate().all(|(i, r)| {
             let k = &r.kin;
             let day = tick / CYCLE;
-            self.stores.yard(k.house).is_some()
+            let founder = i < self.stores.founders();
+            let housed = match k.house {
+                None => self.stores.scattered() && founder && k.due.is_none(),
+                Some(h) => {
+                    self.stores.yard(h).is_some()
+                        && (self.stores.works.is_hut(h)
+                            || !self.stores.scattered()
+                                && if founder {
+                                    h == homes(self.stores.cols())[i / FAMILY]
+                                } else {
+                                    k.parents.is_some_and(|[a, _]| {
+                                        self.residents
+                                            .get(a)
+                                            .and_then(Resident::house)
+                                            .is_some_and(|p| p == h || self.stores.works.is_hut(p))
+                                    })
+                                })
+                }
+            };
+            housed
                 && k.next <= day + GESTATION + 12
-                && (if i < PEOPLE {
-                    k.parents.is_none()
-                        && (k.house == homes(self.stores.cols())[i / FAMILY]
-                            || self.stores.works.is_hut(k.house))
-                        && r.body.capacity == capacity(i)
+                && (if founder {
+                    k.parents.is_none() && r.body.capacity == capacity(i)
                 } else {
                     k.parents.is_some_and(|[a, b]| {
                         a < b
                             && b < i
-                            && (self.residents[a].house() == k.house
-                                || self.stores.works.is_hut(k.house)
-                                || self.stores.works.is_hut(self.residents[a].house()))
                             && !self.residents[a].kin.related(a, &self.residents[b].kin, b)
                     }) && r.body.capacity == 4
                 })
@@ -282,6 +295,7 @@ impl Town {
                 }
                 continue;
             };
+            let Some(house) = a.house() else { continue };
             let b = &self.residents[j];
             if j <= i
                 || !near(b)
@@ -289,7 +303,7 @@ impl Town {
                 || b.body.mind.trust(i) < 8
                 || a.motion
                     .position
-                    .distance_squared(travel::at(a.house(), self.stores.cols()))
+                    .distance_squared(travel::at(house, self.stores.cols()))
                     > actions::SITE_RADIUS.powi(2)
                 || !draw(seed, day, i).is_multiple_of(4)
             {
@@ -299,7 +313,7 @@ impl Town {
                 .stores
                 .yards
                 .iter_mut()
-                .find(|y| y.home == a.house())
+                .find(|y| y.home == house)
                 .unwrap();
             if yard.food < 16 {
                 continue;

@@ -64,7 +64,7 @@ impl Weather {
 
 impl Stores {
     pub fn covered_site(&self, site: usize) -> bool {
-        site == self.common()
+        Some(site) == self.plaza()
             || self.yard(site).is_some()
             || self
                 .works

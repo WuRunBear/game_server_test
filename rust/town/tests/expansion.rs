@@ -237,7 +237,7 @@ fn migration_does_not_reallocate_the_old_house_or_its_contents() {
     at.actor = Some(0);
     at = work(&mut t, &mut s, &mut b, at, Settle);
     t.after_build(0, Settle, at);
-    assert_eq!(t.residents[0].house(), dst);
+    assert_eq!(t.residents[0].house(), Some(dst));
     assert_eq!(t.stores.yards[0], old);
     assert_eq!(t.stores.yard(dst).unwrap().food, 0);
     assert_eq!(t.settlements().len(), 2);
@@ -322,7 +322,7 @@ fn crossing_an_index_boundary_does_not_lose_reach_or_feed_another_yards_rack() {
         ..at
     };
     assert_eq!(near_depot.depot(&t.stores), Some(i));
-    assert_eq!(near_depot.rack_site(), Some(home));
+    assert_eq!(near_depot.rack_site(&t.stores), Some(home));
     assert_eq!(
         near_depot.check(&s, &t.stores, &b, DryFood),
         Err("no_surplus")

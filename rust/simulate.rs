@@ -168,6 +168,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "used",
             "shared",
             "spoiled",
+            "unhoused",
         ];
         let mut out = io::BufWriter::new(io::stdout().lock());
         writeln!(out, "{}", fields.join(","))?;

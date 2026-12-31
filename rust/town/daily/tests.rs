@@ -51,7 +51,7 @@ fn gather(t: &mut Town, s: &EcologySave, index: usize, a: Action, offset: f64, t
     let at = Access {
         cols: crate::town::COLS,
         actor: None,
-        home: Some(r.house()),
+        home: r.house(),
         position: p,
         tick,
     };
@@ -160,7 +160,7 @@ fn an_outing_walks_to_a_sighting_without_moving_or_binding_the_other_person() {
     let start = 740;
     w.advance_empty(start).unwrap();
     let (t, s) = parts(&mut w);
-    let h = t.residents[0].house();
+    let h = t.residents[0].house().unwrap();
     let p = center(h);
     let r = &mut t.residents[0];
     r.motion = Motion::at(p);
@@ -206,7 +206,7 @@ fn an_outing_walks_to_a_sighting_without_moving_or_binding_the_other_person() {
 fn a_controller_cannot_override_clean_hands_or_claim_a_spent_water_unit() {
     let mut w = world();
     let (t, s) = parts(&mut w);
-    let h = t.residents[0].house();
+    let h = t.residents[0].house().unwrap();
     let p = center(h);
     let site = |tick| Access {
         cols: crate::town::COLS,

@@ -196,6 +196,8 @@ const MAX_PAUSE: u16 = 96;
 #[serde(deny_unknown_fields)]
 struct Animal {
     id: u64,
+    // The founding site is a location. Only a real yard there provides a
+    // roof, a trough and somewhere to collect eggs and milk.
     home: usize,
     cell: usize,
     #[serde(default)]
@@ -486,11 +488,12 @@ impl Animal {
         ground.depth > DEEP && !ground.burning
     }
 
-    fn under_roof(&self, eco: &EcologySave) -> bool {
+    fn under_roof(&self, eco: &EcologySave, yards: &[Yard]) -> bool {
         self.motion
             .position
             .distance_squared(travel::at(self.home, eco.cols))
             <= super::climate::ROOF.powi(2)
+            && yards.iter().any(|y| y.home == self.home)
     }
 
     fn rainfall(&self, eco: &EcologySave, tick: u64) -> u8 {
@@ -502,17 +505,19 @@ impl Animal {
         }
     }
 
-    fn shelter(&self, eco: &EcologySave, tick: u64, mood: Affect) -> Option<Point> {
+    fn shelter(&self, eco: &EcologySave, tick: u64, mood: Affect, yards: &[Yard]) -> Option<Point> {
         if !rain::wants_cover(self.rainfall(eco, tick), self.exposure.wet, mood) {
             return None;
         }
         let at = self.motion.position;
-        if self.under_roof(eco) {
+        if self.under_roof(eco, yards) {
             return Some(at);
         }
         let sight = Self::sight(mood);
         let stall = Self::resting_place(self.home, self.id, eco.cols);
-        if at.distance_squared(stall) <= sight * sight && rain::clear_path(eco, at, stall, |_| true)
+        if at.distance_squared(stall) <= sight * sight
+            && yards.iter().any(|y| y.home == self.home)
+            && rain::clear_path(eco, at, stall, |_| true)
         {
             return Some(stall);
         }
@@ -523,7 +528,7 @@ impl Animal {
         &mut self,
         tick: u64,
         eco: &EcologySave,
-        yard: &Yard,
+        yards: &[Yard],
         mood: Affect,
         strategy: Foraging,
         diner: Option<Point>,
@@ -560,7 +565,7 @@ impl Animal {
         let sight = Self::sight(mood);
         if strategy.weather()
             && !hungry
-            && let Some(goal) = self.shelter(eco, tick, mood)
+            && let Some(goal) = self.shelter(eco, tick, mood, yards)
         {
             self.activity = Activity::RainCover;
             self.motion.goal = (goal != at).then_some(goal);
@@ -569,6 +574,7 @@ impl Animal {
             }
             return;
         }
+        let yard = yards.iter().find(|y| y.home == self.home);
         let trough = travel::at(self.home, eco.cols);
         let prepare = !hungry && u64::from(self.clock.digestion) <= HORIZON;
         if strategy == Foraging::Adaptive && (hungry || prepare) {
@@ -591,7 +597,7 @@ impl Animal {
                 diner,
             };
             let fodder = if at.distance_squared(trough) <= search.sight * search.sight {
-                Some((trough, yard.feed))
+                yard.map(|y| (trough, y.feed))
             } else {
                 None
             };
@@ -608,7 +614,10 @@ impl Animal {
                     if self.motion.goal.is_none() {
                         self.clock.wait = self.clock.digestion.min(20);
                     }
-                } else if food.shoot.is_none() && within_reach(at, trough) {
+                } else if food.shoot.is_none()
+                    && within_reach(at, trough)
+                    && let Some(yard) = yard
+                {
                     self.start_trough(tick, eco, yard);
                 } else {
                     self.shoot = food.shoot;
@@ -645,9 +654,12 @@ impl Animal {
         let feeding = strategy != Foraging::Adaptive
             && hungry
             && visible
-            && yard.feed > 0
+            && yard.is_some_and(|y| y.feed > 0)
             && safe_at(eco, trough);
-        if feeding && within_reach(at, trough) {
+        if feeding
+            && within_reach(at, trough)
+            && let Some(yard) = yard
+        {
             self.start_trough(tick, eco, yard);
             return;
         }
@@ -670,7 +682,7 @@ impl Animal {
                     .filter(|&goal| safe_at(eco, goal))
                     .or_else(|| wander(eco, at, roll, |_| true))
             };
-        } else if !feeding && at.distance_squared(trough) <= 28. * 28. {
+        } else if !feeding && (yard.is_none() || at.distance_squared(trough) <= 28. * 28.) {
             self.activity = Activity::Sleeping;
             self.clock.wait = MAX_PAUSE;
             return;
@@ -799,7 +811,13 @@ impl Animal {
         self.clock.wait = if self.eaten == ration { MAX_PAUSE } else { 14 };
     }
 
-    fn metabolize(&mut self, eco: &mut EcologySave, tick: u64, strategy: Foraging) -> bool {
+    fn metabolize(
+        &mut self,
+        eco: &mut EcologySave,
+        tick: u64,
+        strategy: Foraging,
+        yards: &[Yard],
+    ) -> bool {
         let profile = self.species.traits();
         let size = u16::from(profile.ration);
         self.clock.birthday -= 1;
@@ -829,7 +847,7 @@ impl Animal {
         } else {
             local.depth
         };
-        let mut rain = if strategy.weather() && !self.under_roof(eco) {
+        let mut rain = if strategy.weather() && !self.under_roof(eco, yards) {
             self.rainfall(eco, tick)
         } else {
             0
@@ -1122,6 +1140,19 @@ impl Stock {
         Ok(())
     }
 
+    pub(super) fn validate_yards(&self, yards: &[Yard]) -> Result<(), String> {
+        for a in &self.animals {
+            if (a.produced
+                || matches!(a.activity, Activity::Returning | Activity::Feeding)
+                || a.feeding.is_some_and(|w| w.shoot.is_none()))
+                && !yards.iter().any(|y| y.home == a.home)
+            {
+                return Err("livestock using a missing yard".into());
+            }
+        }
+        Ok(())
+    }
+
     fn places_used(&self, home: usize, shelter: Shelter) -> usize {
         self.animals
             .iter()
@@ -1130,7 +1161,7 @@ impl Stock {
             .sum()
     }
 
-    fn birthday(&mut self, k: usize, eco: &EcologySave, yard: &mut Yard) {
+    fn birthday(&mut self, k: usize, eco: &EcologySave, yard: Option<&mut Yard>) {
         let a = &mut self.animals[k];
         a.clock.birthday = DAY;
         let species = a.species;
@@ -1138,7 +1169,7 @@ impl Stock {
         if !a.female || a.age < p.maturity {
             return;
         }
-        let home = yard.home;
+        let home = a.home;
         let size = u16::from(p.ration);
         let position = a.motion.position;
         let space = self.places_used(home, p.shelter) < p.shelter.places();
@@ -1211,6 +1242,7 @@ impl Stock {
             && present(a)
             && (!eco.spatial()
                 || position.distance_squared(travel::at(home, eco.cols)) <= 30. * 30.)
+            && let Some(yard) = yard
             && yard.food < CAP
             && a.body.energy > 20 * size
             && a.body.nutrients > 2 * size
@@ -1252,15 +1284,12 @@ impl Stock {
         }
         // Keep roster indices stable until the mixed grazing queue resolves.
         self.animals
-            .retain_mut(|a| a.metabolize(eco, tick, strategy));
+            .retain_mut(|a| a.metabolize(eco, tick, strategy, yards));
         let adults = self.animals.len();
         for k in 0..adults {
             let a = &self.animals[k];
             if a.clock.birthday == 0 {
-                let y = yards
-                    .iter_mut()
-                    .find(|y| y.home == a.home)
-                    .expect("validated yard");
+                let y = yards.iter_mut().find(|y| y.home == a.home);
                 self.birthday(k, eco, y);
             }
         }
@@ -1324,11 +1353,9 @@ impl Stock {
                     && within_reach(a.motion.position, travel::at(a.home, eco.cols))
                 {
                     a.motion.goal = None;
-                    let yard = yards
-                        .iter()
-                        .find(|yard| yard.home == a.home)
-                        .expect("validated yard");
-                    a.start_trough(tick, eco, yard);
+                    if let Some(yard) = yards.iter().find(|y| y.home == a.home) {
+                        a.start_trough(tick, eco, yard);
+                    }
                 } else {
                     a.contact(tick, eco, k, arrivals);
                 }
@@ -1345,11 +1372,7 @@ impl Stock {
                     a.remember(eco.day, Outcome::Miss);
                     if work.shoot.is_some() {
                         work.finish(eco, arrivals, a.diner(k));
-                    } else {
-                        let yard = yards
-                            .iter_mut()
-                            .find(|y| y.home == a.home)
-                            .expect("validated yard");
+                    } else if let Some(yard) = yards.iter_mut().find(|y| y.home == a.home) {
                         a.top_up(eco, yard);
                     }
                     continue;
@@ -1359,10 +1382,6 @@ impl Stock {
                 continue;
             }
             if eco.spatial() {
-                let yard = yards
-                    .iter_mut()
-                    .find(|yard| yard.home == a.home)
-                    .expect("validated yard");
                 let mood = self.animals[k].affect(eco, &self.animals);
                 let diner = if strategy == Foraging::Adaptive {
                     let at = self.animals[k].motion.position;
@@ -1383,7 +1402,7 @@ impl Stock {
                     None
                 };
                 let a = &mut self.animals[k];
-                a.plan(tick, eco, yard, mood, strategy, diner);
+                a.plan(tick, eco, yards, mood, strategy, diner);
                 a.contact(tick, eco, k, arrivals);
                 continue;
             }
@@ -1422,11 +1441,9 @@ impl Stock {
             } else if hungry {
                 a.activity = Activity::Hungry;
                 a.clock.wait = 26 + (a.id % 19) as u16;
-                let y = yards
-                    .iter_mut()
-                    .find(|y| y.home == a.home)
-                    .expect("validated yard");
-                a.top_up(eco, y);
+                if let Some(yard) = yards.iter_mut().find(|y| y.home == a.home) {
+                    a.top_up(eco, yard);
+                }
             } else {
                 a.activity = Activity::Sleeping;
                 a.clock.wait = MAX_PAUSE;
@@ -1448,6 +1465,7 @@ impl Stock {
         eco: &EcologySave,
         tick: u64,
         bites: &Bites,
+        yards: &[Yard],
     ) -> Vec<Value> {
         self.animals.iter().enumerate()
             .filter(|(_, a)| nearby(a.motion.position.x, a.motion.position.y))
@@ -1458,7 +1476,7 @@ impl Stock {
             }
             let mut view = json!({
             "id":format!("livestock-{}",a.id), "kind":"livestock", "species":a.species,
-            "cellId":format!("h{}",a.cell), "home":format!("h{}",a.home),
+            "cellId":format!("h{}",a.cell), "home":yards.iter().find(|y| y.home == a.home).map(|y| format!("h{}",y.home)),
             "x":a.motion.position.x, "y":a.motion.position.y, "moving":a.motion.goal.is_some(), "activity":a.activity,
             "age":a.age,"female":a.female,"energy":a.body.energy,"nutrients":a.body.nutrients,
             "traits":a.traits().view(eco.day),
@@ -1540,6 +1558,7 @@ mod tests {
 
     mod adaptive;
     mod diversity;
+    mod free_range;
     mod raincover;
     mod recheck;
 
@@ -1630,7 +1649,7 @@ mod tests {
         for tick in 1..=8 {
             stock.step(tick, &mut eco, &mut yards);
             assert_eq!((yards[0].feed, stock.animals[0].eaten), (3, 0));
-            let view = &stock.entities(|_, _| true, &eco, tick, &Bites::default())[0];
+            let view = &stock.entities(|_, _| true, &eco, tick, &Bites::default(), &yards)[0];
             assert_eq!(
                 view["working"],
                 json!({"action":"trough","startedAt":1,"endsAt":9})
@@ -1707,7 +1726,7 @@ mod tests {
             .find(|&day| draw(eco.seed ^ 0xd234, day, 2).is_multiple_of(6))
             .unwrap();
         let before = stock.nutrients();
-        stock.birthday(1, &eco, &mut yards[0]);
+        stock.birthday(1, &eco, Some(&mut yards[0]));
         assert!(matches!(stock.animals[1].brood, Brood::Expecting(3)));
         let genes = stock.animals[1].unborn.unwrap();
         let mut missing = stock.clone();
@@ -1722,8 +1741,8 @@ mod tests {
         resumed.animals.remove(0); // The sire leaves before the chick hatches.
         for _ in 0..3 {
             eco.day += 1;
-            stock.birthday(1, &eco, &mut yards[0]);
-            resumed.birthday(0, &eco, &mut yards[0]);
+            stock.birthday(1, &eco, Some(&mut yards[0]));
+            resumed.birthday(0, &eco, Some(&mut yards[0]));
         }
         let chick = &stock.animals[2];
         assert_eq!(chick.traits().genome, genes);
@@ -1779,7 +1798,7 @@ mod tests {
         let a = &stock.animals[0];
         assert_eq!(a.exposure.air, 65);
         assert_eq!(
-            stock.entities(|_, _| true, &eco, 35, &Bites::default())[0]["exposure"],
+            stock.entities(|_, _| true, &eco, 35, &Bites::default(), &yards)[0]["exposure"],
             a.exposure.view()
         );
         let mut restored: Stock = serde_json::from_value(json!(stock)).unwrap();
@@ -1822,7 +1841,7 @@ mod tests {
         let alarm = stock.animals[0].affect(&eco, &stock.animals);
         assert!(alarm.fear > before.fear && alarm.shelter > before.shelter);
         assert_eq!(
-            stock.entities(|_, _| true, &eco, 0, &Bites::default())[0]["affect"],
+            stock.entities(|_, _| true, &eco, 0, &Bites::default(), &yards)[0]["affect"],
             json!(alarm)
         );
         let mut blocked = stock.clone();
@@ -1956,7 +1975,7 @@ mod tests {
         stock.step(depart, &mut eco, &mut yards);
         let a = &stock.animals[0];
         assert!(a.shoot.is_some() && a.motion.goal.is_some());
-        let view = stock.entities(|_, _| true, &eco, 0, &Bites::default());
+        let view = stock.entities(|_, _| true, &eco, 0, &Bites::default(), &yards);
         assert_eq!(view[0]["shootId"], format!("life-{}", a.shoot.unwrap()));
         assert_eq!(view[0]["ration"], 3);
         assert_eq!(view[0]["eaten"], 0);
@@ -1965,7 +1984,8 @@ mod tests {
                 |x, _| x < ((meadow % COLS) * 100) as f64,
                 &eco,
                 0,
-                &Bites::default()
+                &Bites::default(),
+                &yards,
             )[0]["shootId"]
                 .is_null()
         );

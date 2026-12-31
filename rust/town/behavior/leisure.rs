@@ -28,8 +28,10 @@ impl Decision<'_> {
         }
         let n = &b.needs;
         let style = self.style();
-        let shortage =
-            self.sees(self.r.house()) && self.stores.yard(self.r.house()).unwrap().food < 8;
+        let shortage = self
+            .r
+            .house()
+            .is_none_or(|h| self.sees(h) && self.stores.yard(h).is_some_and(|y| y.food < 8));
         let pressure = if shortage || b.hunger >= 2 { 25 } else { 0 };
         let wash = i32::from(n.dirt) + i32::from(style.tidy) / 4;
         let seeking = self.seeking_company();

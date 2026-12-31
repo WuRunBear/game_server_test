@@ -14,7 +14,7 @@ impl Decision<'_> {
     // The astronomical calendar is known. No read of a later weather seed,
     // crop yield, pregnancy, distant pantry or hidden population is needed.
     pub(super) fn reserve(&self) -> Option<Reserve> {
-        let home = self.r.house();
+        let home = self.r.house()?;
         let m = self.r.body.strategy.as_ref()?;
         if !self.sees(home) {
             return None;
@@ -25,11 +25,9 @@ impl Decision<'_> {
         let mut people = 0u16;
         let mut missing = 0u16;
         let mut returning = 0u16;
-        for other in self
-            .family
-            .iter()
-            .filter(|r| r.house() == home && r.body.alive() && in_sight(at, r.motion.position))
-        {
+        for other in self.family.iter().filter(|r| {
+            r.house() == Some(home) && r.body.alive() && in_sight(at, r.motion.position)
+        }) {
             people += 1;
             missing += u16::from(other.body.hunger.min(4));
             if other
@@ -75,7 +73,9 @@ impl Decision<'_> {
 
     // An earlier flood is a warning, not a permanent ban on the site.
     pub(super) fn threatened_home(&self) -> bool {
-        self.remembered_risk(travel::at(self.r.house(), self.s.cols)) >= 60
+        self.r
+            .house()
+            .is_some_and(|h| self.remembered_risk(travel::at(h, self.s.cols)) >= 60)
     }
     pub(super) fn dry_out(&self) -> Option<Intent> {
         let b = &self.r.body;
@@ -126,7 +126,7 @@ impl Decision<'_> {
         if b.vital.age < 3 || forecast.gap < 32 || b.hunger >= 4 {
             return None;
         }
-        let h = self.r.house();
+        let h = self.r.house()?;
         let home = travel::at(h, self.s.cols);
         if b.carrying > 0 {
             if let Some(task) = self.share() {
@@ -149,7 +149,7 @@ impl Decision<'_> {
         let b = &self.r.body;
         let m = b.strategy.as_ref()?;
         let at = self.r.motion.position;
-        let h = self.r.house();
+        let h = self.r.house()?;
         let farm = self.garden_work();
         if let Some(task) = farm
             && task.action != Harvest
@@ -186,7 +186,7 @@ impl Decision<'_> {
             }
         }
         let pantry = self.stores.yard(h)?.food;
-        if pantry < 8 && self.sees(self.stores.common()) {
+        if pantry < 8 && self.sees_plaza() {
             let i = self.stores.common();
             let p = travel::at(i, self.s.cols);
             if self.clear_path(p) && self.site(p).check(self.s, self.stores, b, Take).is_ok() {
@@ -228,7 +228,9 @@ impl Town {
                     view["shortfall"] = json!(forecast.gap);
                 }
             }
-            view["homeRisk"] = json!(m.risk(travel::at(r.house(), s.cols), tick));
+            if let Some(h) = r.house() {
+                view["homeRisk"] = json!(m.risk(travel::at(h, s.cols), tick));
+            }
         }
         view
     }

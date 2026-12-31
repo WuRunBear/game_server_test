@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn approaching_drought_increases_the_target_only_with_a_visible_household() {
     let (s, mut t) = fixture();
-    let home = t.residents[0].house();
+    let home = t.residents[0].house().unwrap();
     let point = travel::center(home);
     let resident = &mut t.residents[0];
     resident.body.observe_exposure(&s, point, 60, 0, 0);
@@ -27,7 +27,7 @@ fn approaching_drought_increases_the_target_only_with_a_visible_household() {
 #[test]
 fn a_future_shortage_changes_a_real_delivery_without_granting_any_food() {
     let (mut s, mut t) = fixture();
-    let h = t.residents[0].house();
+    let h = t.residents[0].house().unwrap();
     let p = travel::center(h);
     for r in &mut t.residents[..FAMILY] {
         r.body.hunger = 0;

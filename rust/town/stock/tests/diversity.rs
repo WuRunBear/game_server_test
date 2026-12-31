@@ -139,16 +139,16 @@ fn shared_pen_does_not_make_a_mate_and_birth_and_products_cost_tissue() {
             .find(|&d| draw(eco.seed ^ 0xd234, d, 2).is_multiple_of(6))
             .unwrap();
         let before = matter(&eco, &stock, yard);
-        stock.birthday(1, &eco, yard);
+        stock.birthday(1, &eco, Some(yard));
         assert!(stock.animals[1].unborn.is_none());
         stock.animals[0].species = species;
-        stock.birthday(1, &eco, yard);
+        stock.birthday(1, &eco, Some(yard));
         let genes = stock.animals[1].unborn.unwrap();
         assert_eq!(stock.places_used(HOME, p.shelter), 3);
         stock = resume(&stock, &eco, 0);
         for _ in 0..p.expecting {
             eco.day += 1;
-            stock.birthday(1, &eco, yard);
+            stock.birthday(1, &eco, Some(yard));
         }
         assert_eq!(stock.animals.len(), 3);
         assert_eq!(stock.animals[2].traits().genome, genes);
@@ -164,7 +164,7 @@ fn shared_pen_does_not_make_a_mate_and_birth_and_products_cost_tissue() {
         } else {
             eco.day += 1;
         }
-        stock.birthday(1, &eco, yard);
+        stock.birthday(1, &eco, Some(yard));
         assert_eq!(stock.products(), stock.duck_eggs_goat_milk());
         assert_eq!(
             stock.products(),

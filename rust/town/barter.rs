@@ -255,7 +255,7 @@ impl Town {
         let site = |r: &Resident| Access {
             cols: s.cols,
             actor: None,
-            home: Some(r.house()),
+            home: r.house(),
             tick,
             position: r.motion.position,
         };

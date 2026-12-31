@@ -169,7 +169,7 @@ fn legacy_town_receives_empty_beds_and_invalid_new_inventory_is_rejected() {
 #[test]
 fn an_external_controller_uses_the_same_recheck_as_a_local_gardener() {
     let (mut s, mut t) = fixture();
-    let home = t.residents[0].house();
+    let home = t.residents[0].house().unwrap();
     s.litter[home] = 6;
     t.residents[0].body = Human::new(8, 0);
     t.residents[0].motion = Motion::at(travel::center(home));

@@ -97,11 +97,21 @@ struct Ledger {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Preserving {
+    // Only legacy towns have fixed rack locations. For a new settlement
+    // each completed dwelling opens an empty slot, not a free frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sites: Option<Vec<usize>>,
     racks: Vec<Rack>,
     counts: Counts,
     // Absent only on legacy input. Explicit null is not a valid ledger.
     #[serde(default, deserialize_with = "read_ledger")]
     ledger: Option<Ledger>,
+}
+
+fn rack_sites(sites: Option<&[usize]>, cols: usize) -> impl Iterator<Item = usize> + '_ {
+    original_sites(cols)
+        .take(if sites.is_none() { HOMES.len() + 1 } else { 0 })
+        .chain(sites.unwrap_or_default().iter().copied())
 }
 
 fn read_ledger<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Ledger>, D::Error> {
@@ -225,6 +235,22 @@ impl Preserving {
             ..Self::default()
         }
     }
+    pub(super) fn unsettled() -> Self {
+        Self {
+            sites: Some(Vec::new()),
+            ledger: Some(Ledger::default()),
+            ..Self::default()
+        }
+    }
+    pub(super) fn open_site(&mut self, site: usize) {
+        self.sites.as_mut().expect("dynamic rack sites").push(site);
+        self.racks.push(Rack::default());
+    }
+    pub(super) fn sites_match(&self, yards: &[Yard]) -> bool {
+        self.sites
+            .as_ref()
+            .is_some_and(|sites| sites.iter().copied().eq(yards.iter().map(|y| y.home)))
+    }
     pub(super) fn unloaded(&self) -> u64 {
         self.ledger.as_ref().unwrap().unloaded
     }
@@ -240,17 +266,17 @@ impl Preserving {
         row["drying"] = json!(
             self.racks
                 .iter()
-                .map(|r| r.stock() - r.ready())
-                .sum::<u16>()
+                .map(|r| u64::from(r.stock() - r.ready()))
+                .sum::<u64>()
         );
-        row["ready"] = json!(self.racks.iter().map(Rack::ready).sum::<u16>());
+        row["ready"] = json!(self.racks.iter().map(|r| u64::from(r.ready())).sum::<u64>());
         row["unloaded"] = json!(self.unloaded());
         row["losses"] = json!(self.ledger.as_ref().unwrap().losses);
         row
     }
     pub(super) fn dawn(&mut self, s: &mut EcologySave, rain_start: Option<u64>) {
         let (_, rain, heat) = climate(s.day);
-        for (site, r) in original_sites(s.cols).zip(&mut self.racks) {
+        for (site, r) in rack_sites(self.sites.as_deref(), s.cols).zip(&mut self.racks) {
             if r.frame == 0 {
                 continue;
             }
@@ -325,20 +351,26 @@ impl Preserving {
         // Taking back a wet batch frees the rack for another load that day.
         // Only the amount left after those withdrawals is bounded by one
         // full batch per site per day. Gross loads still take at least a tick.
-        let opportunities = (s.day + 1) * (HOMES.len() as u64 + 1);
+        let slots = self.sites.as_ref().map_or(HOMES.len() + 1, Vec::len);
+        if self.sites.is_some() != (version >= 18)
+            || slots > s.cells.len()
+            || self.racks.len() != slots
+        {
+            return Err("invalid drying sites".into());
+        }
+        let opportunities = (s.day + 1) * slots as u64;
         if tick / CYCLE != s.day
-            || self.racks.len() != HOMES.len() + 1
             || !enabled && self != &Self::new()
             || self.racks.iter().any(|r| !r.valid(tick))
             || c.built > opportunities
-            || c.loaded > (tick + 1) * (HOMES.len() as u64 + 1) * u64::from(BATCH)
+            || c.loaded > (tick + 1).saturating_mul(slots as u64 * u64::from(BATCH))
             || unloaded > c.loaded
             || c.loaded - unloaded > opportunities * u64::from(BATCH)
             || ledger.losses.total() != Some(c.spoiled)
             || c.built == 0 && c.loaded > 0
-            || c.taken > c.loaded
-            || c.spoiled > c.loaded
-            || c.dried > c.loaded
+            || c.taken > c.loaded - unloaded
+            || c.spoiled > c.loaded - unloaded
+            || c.dried > c.loaded - unloaded
             || c.weathered > c.built * u64::from(FRAME)
         {
             return Err("invalid drying rack or batch".into());
@@ -347,9 +379,9 @@ impl Preserving {
         let units = self.racks.iter().map(|r| u64::from(r.stock())).sum::<u64>();
         let ready = self.racks.iter().map(|r| u64::from(r.ready())).sum::<u64>();
         if c.built * u64::from(FRAME) != frames + c.weathered
-            || c.loaded != units + c.taken + unloaded + c.spoiled
+            || c.loaded - unloaded != units + c.taken + c.spoiled
             || c.dried < c.taken + ready
-            || c.dried + units - ready + unloaded > c.loaded
+            || c.dried + units - ready > c.loaded - unloaded
         {
             return Err("unbalanced drying racks".into());
         }
@@ -364,10 +396,11 @@ impl Action {
 }
 
 impl Stores {
+    fn rack_index(&self, site: usize) -> Option<usize> {
+        rack_sites(self.preserving.sites.as_deref(), self.cols()).position(|i| i == site)
+    }
     fn rack_at(&self, site: usize) -> Option<&Rack> {
-        self.preserving
-            .racks
-            .get(original_sites(self.cols()).position(|i| i == site)?)
+        self.preserving.racks.get(self.rack_index(site)?)
     }
     pub(super) fn rack_built(&self, site: usize) -> bool {
         self.rack_frame(site) > 0
@@ -395,15 +428,18 @@ impl Stores {
 }
 
 impl Access {
-    pub(in crate::town) fn rack_site(self) -> Option<usize> {
-        original_sites(self.cols).find(|&i| self.at(i))
+    pub(in crate::town) fn rack_site(self, stores: &Stores) -> Option<usize> {
+        let distance = |i| self.position.distance_squared(travel::at(i, self.cols));
+        rack_sites(stores.preserving.sites.as_deref(), self.cols)
+            .filter(|&i| self.at(i))
+            .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
     }
     fn batch_size(self, stores: &Stores, b: &Human) -> u16 {
         if b.carrying > 0 {
             b.carrying.min(BATCH)
         } else {
             // An overlapping depot or a neighbour's pantry cannot feed this rack.
-            let site = self.rack_site();
+            let site = self.rack_site(stores);
             let pantry = self.depot(stores).or(self.home);
             if pantry != site {
                 return 0;
@@ -420,7 +456,7 @@ impl Access {
         a: Action,
     ) -> Result<(), &'static str> {
         let i = self
-            .rack_site()
+            .rack_site(stores)
             .filter(|_| stores.permits_supply(a))
             .ok_or("no_rack")?;
         let ground = sample(s, travel::at(i, s.cols));
@@ -449,8 +485,9 @@ impl Access {
         b: &mut Human,
         a: Action,
     ) -> Result<(), &'static str> {
-        let j = original_sites(self.cols)
-            .position(|i| self.at(i))
+        let j = self
+            .rack_site(stores)
+            .and_then(|i| stores.rack_index(i))
             .ok_or("no_rack")?;
         match a {
             BuildRack => {

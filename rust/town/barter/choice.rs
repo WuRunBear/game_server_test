@@ -31,7 +31,9 @@ fn outlook(
             unit = unit.min((effort + 2 * walk + size - 1) / size);
         }
     }
-    if site.at(r.house()) && stores.yard(r.house()).unwrap().food < 10 {
+    if r.house()
+        .is_some_and(|h| site.at(h) && stores.yard(h).is_some_and(|y| y.food < 10))
+    {
         unit += 12;
     }
     // A tool is useful only for cuts the owner expects to make. Count
@@ -56,7 +58,7 @@ impl Book {
         let site = Access {
             cols: s.cols,
             actor: None,
-            home: Some(r.house()),
+            home: r.house(),
             tick,
             position: r.motion.position,
         };
@@ -79,7 +81,7 @@ impl Terms {
         let site = Access {
             cols: s.cols,
             actor: None,
-            home: Some(r.house()),
+            home: r.house(),
             tick,
             position: r.motion.position,
         };
@@ -185,7 +187,7 @@ impl Town {
         Access {
             cols: self.stores.cols(),
             actor: Some(i),
-            home: Some(r.house()),
+            home: r.house(),
             tick,
             position: r.motion.position,
         }

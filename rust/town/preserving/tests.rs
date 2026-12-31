@@ -27,6 +27,51 @@ fn perform(s: &mut EcologySave, stores: &mut Stores, b: &mut Human, site: Access
     );
 }
 
+#[test]
+fn a_rack_in_a_new_settlement_needs_a_real_yard_and_paid_frame() {
+    let (mut s, mut stores) = setup();
+    stores.yards.clear();
+    stores.preserving = Preserving::unsettled();
+    stores.preserving.restore(18, true, 0, &s).unwrap();
+    assert!(stores.preserving.sites_match(&stores.yards));
+    let mut worker = Human::new(8, 0);
+    worker.carrying = 8;
+    for site in original_sites(COLS) {
+        assert_eq!(
+            at(site, 0).check(&s, &stores, &worker, BuildRack),
+            Err("no_rack")
+        );
+        assert!(stores.rack_view(site).is_none());
+    }
+    let site = (0..s.cells.len())
+        .find(|&i| {
+            land(&s, i)
+                && !original_sites(COLS).any(|h| i == h)
+                && !behavior::danger_at(&s, travel::center(i))
+        })
+        .unwrap();
+    stores.yards.push(Yard::new(site));
+    assert!(!stores.preserving.sites_match(&stores.yards));
+    stores.preserving.open_site(site);
+    assert!(stores.preserving.sites_match(&stores.yards));
+    assert!(!stores.rack_built(site));
+    perform(&mut s, &mut stores, &mut worker, at(site, 0), BuildRack);
+    assert_eq!(worker.carrying, 8 - FRAME);
+    perform(&mut s, &mut stores, &mut worker, at(site, 120), DryFood);
+    let mut saved: Preserving = serde_json::from_value(json!(stores.preserving)).unwrap();
+    assert!(saved.restore(17, true, worker.ready_at, &s).is_err());
+    saved.restore(18, true, worker.ready_at, &s).unwrap();
+    assert_eq!(saved.material(), 8);
+    assert_eq!(worker.carrying, 0);
+    s.day = 1;
+    s.burn_age[site] = 1;
+    let before = s.litter[site];
+    saved.dawn(&mut s, None);
+    assert_eq!(saved.material(), 0);
+    assert_eq!(s.litter[site], before + 8);
+    saved.restore(18, true, CYCLE, &s).unwrap();
+}
+
 fn loaded() -> (EcologySave, Stores) {
     let (mut s, mut stores) = setup();
     s.day = 20;

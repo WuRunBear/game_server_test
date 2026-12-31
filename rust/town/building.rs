@@ -194,14 +194,14 @@ impl Works {
 }
 impl Stores {
     pub fn public_stock(&self, i: usize) -> u16 {
-        if i == self.common() {
+        if Some(i) == self.plaza() {
             self.granary
         } else {
             self.works.site(i).unwrap().stock
         }
     }
     pub fn public_mut(&mut self, i: usize) -> &mut u16 {
-        if i == self.common() {
+        if Some(i) == self.plaza() {
             &mut self.granary
         } else {
             &mut self
@@ -216,7 +216,7 @@ impl Stores {
 }
 impl Access {
     pub fn transfer(self, stores: &mut Stores, b: &mut Human, a: Action, n: u16) {
-        let Some(site) = self.depot(stores).filter(|&i| i != common(self.cols)) else {
+        let Some(site) = self.depot(stores).filter(|&i| Some(i) != stores.plaza()) else {
             return;
         };
         let pool = &mut stores
@@ -238,7 +238,8 @@ impl Access {
     }
 
     pub fn at_market(self, stores: &Stores) -> bool {
-        self.position.distance_squared(stores.market_point()) <= SITE_RADIUS.powi(2)
+        stores.plaza().is_some()
+            && self.position.distance_squared(stores.market_point()) <= SITE_RADIUS.powi(2)
     }
     pub fn depot(self, stores: &Stores) -> Option<usize> {
         // 55 units of reach can cross a 100-unit index boundary. Choose
@@ -248,7 +249,7 @@ impl Access {
         stores
             .works
             .public_sites()
-            .chain([common(self.cols)])
+            .chain(stores.plaza())
             .filter(|&i| self.at(i) && distance(i) <= home)
             .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
     }
@@ -290,7 +291,8 @@ impl Access {
             if site.is_none_or(Project::ready) {
                 return Err("no_site");
             }
-        } else if original_sites(self.cols).any(|x| x == i) || site.is_some() {
+        } else if !stores.scattered() && original_sites(self.cols).any(|x| x == i) || site.is_some()
+        {
             return Err("occupied");
         }
         Ok(())
@@ -331,7 +333,12 @@ impl Access {
         if job.progress() == job.kind.required() {
             job.finished = Some(self.tick);
             match job.kind {
-                Kind::Hut => stores.yards.push(Yard::new(site)),
+                Kind::Hut => {
+                    stores.yards.push(Yard::new(site));
+                    if stores.scattered() {
+                        stores.preserving.open_site(site);
+                    }
+                }
                 Kind::Field => stores.gardens.open_field(site),
                 Kind::Depot => {}
             }
@@ -353,7 +360,7 @@ impl Town {
     pub(super) fn after_build(&mut self, i: usize, a: Action, at: Access) {
         let site = at.position.cell(at.cols);
         if a == Settle {
-            self.residents[i].kin.house = site;
+            self.residents[i].kin.house = Some(site);
             return;
         }
         // Only partners still within speaking distance know who helped.
@@ -376,7 +383,9 @@ impl Town {
         {
             return false;
         }
-        let mut used: HashSet<_> = original_sites(s.cols).collect();
+        let original_homes = if st.scattered() { 0 } else { HOMES.len() };
+        let original_gardens = original_homes + usize::from(!st.scattered());
+        let mut used: HashSet<_> = original_sites(s.cols).take(original_gardens).collect();
         let mut rows = HashSet::new();
         let mut fields = HashSet::new();
         for p in &st.works.projects {
@@ -395,25 +404,32 @@ impl Town {
                 }
             }
         }
-        st.yards.len() == HOMES.len() + rows.len()
+        (!st.scattered() || st.preserving.sites_match(&st.yards))
+            && st.yards.len() == original_homes + rows.len()
             && st
                 .yards
                 .iter()
-                .skip(HOMES.len())
+                .take(original_homes)
+                .zip(homes(s.cols))
+                .all(|(y, cell)| y.home == cell && y.food <= CAP && y.feed <= CAP)
+            && st
+                .yards
+                .iter()
+                .skip(original_homes)
                 .all(|y| rows.remove(&y.home) && y.food <= CAP && y.feed <= CAP)
-            && st.gardens.sites.len() == HOMES.len() + 1 + fields.len()
+            && st.gardens.sites.len() == original_gardens + fields.len()
             && st
                 .gardens
                 .sites
                 .iter()
                 .copied()
-                .take(HOMES.len() + 1)
-                .eq(original_sites(s.cols))
+                .take(original_gardens)
+                .eq(original_sites(s.cols).take(original_gardens))
             && st
                 .gardens
                 .sites
                 .iter()
-                .skip(HOMES.len() + 1)
+                .skip(original_gardens)
                 .all(|i| fields.remove(i))
     }
     pub(super) fn construction_entities(
@@ -430,7 +446,7 @@ impl Town {
                 "contributors":p.shares.iter().map(|c|json!({"actor":c.resident.map_or_else(||"visitor".into(),|i|format!("resident-{}",i+1)),"units":c.units})).collect::<Vec<_>>()});
             if p.ready() {
                 match p.kind {
-                    Kind::Hut=>{let y=self.stores.yard(p.site).unwrap(); v["food"]=json!(y.food);v["feed"]=json!(y.feed);v["bed"]=json!(y.bed);},
+                    Kind::Hut=>{let y=self.stores.yard(p.site).unwrap(); v["food"]=json!(y.food);v["feed"]=json!(y.feed);v["bed"]=json!(y.bed);if self.stores.scattered(){v["rack"]=json!(self.stores.rack_view(p.site));}},
                     Kind::Depot=>{v["food"]=json!(p.stock);v["shared"]=json!(p.pool.shared);v["delivered"]=json!(p.pool.delivered);v["used"]=json!(p.pool.used);v["spoiled"]=json!(p.pool.spoiled);},
                     Kind::Field=>v["garden"]=json!(self.stores.gardens.view(s,p.site,tick)),
                 }
@@ -451,8 +467,9 @@ impl Town {
                 let here = at(group[next]);
                 homes.retain(|&i| {
                     let linked = here.distance_squared(at(i)) <= actions::SIGHT.powi(2)
-                        || here.distance_squared(at(self.stores.common()))
-                            <= actions::SIGHT.powi(2)
+                        || !self.stores.scattered()
+                            && here.distance_squared(at(self.stores.common()))
+                                <= actions::SIGHT.powi(2)
                             && at(i).distance_squared(at(self.stores.common()))
                                 <= actions::SIGHT.powi(2);
                     if linked {
@@ -462,9 +479,10 @@ impl Town {
                 });
                 next += 1;
             }
-            let origin = group
-                .iter()
-                .any(|i| super::homes(self.stores.cols()).contains(i));
+            let origin = !self.stores.scattered()
+                && group
+                    .iter()
+                    .any(|i| super::homes(self.stores.cols()).contains(i));
             let id = if origin {
                 self.stores.common()
             } else {
@@ -474,7 +492,7 @@ impl Town {
             let residents = self
                 .residents
                 .iter()
-                .filter(|r| r.body.alive() && group.contains(&r.house()))
+                .filter(|r| r.body.alive() && r.house().is_some_and(|h| group.contains(&h)))
                 .count();
             towns.push(json!({"id":format!("h{id}"),"x":pos.x,"y":pos.y,"homes":group.len(),"residents":residents}));
         }

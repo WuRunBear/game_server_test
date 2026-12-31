@@ -30,7 +30,7 @@ impl Decision<'_> {
             .iter()
             .copied()
             .chain(self.stores.works.public_sites())
-            .chain([self.r.house()])
+            .chain(self.r.house())
             .filter(|&i| {
                 self.sees(i)
                     && !self.site(from).at(i)
@@ -69,7 +69,8 @@ impl Decision<'_> {
                 && other.body.hunger >= 6
                 && other.body.carrying == 0
                 && from.distance_squared(other.motion.position) <= (REACH * 2.).powi(2)
-                && (self.r.house() == other.house() || self.affect.social >= 40)
+                && (self.r.house().is_some() && self.r.house() == other.house()
+                    || self.affect.social >= 40)
         });
         hungry.then(|| self.local(LeaveFood)).flatten()
     }
@@ -80,7 +81,7 @@ impl Decision<'_> {
             return None;
         }
         let site = self.site(self.r.motion.position);
-        let i = site.rack_site()?;
+        let i = site.rack_site(self.stores)?;
         let (stock, _) = site.pantry(self.stores)?;
         if self.stores.rack_drying(i) == 0 || stock >= 24 {
             return None;
@@ -107,7 +108,7 @@ impl Decision<'_> {
             return None;
         }
         let site = self.site(self.r.motion.position);
-        let i = site.rack_site()?;
+        let i = site.rack_site(self.stores)?;
         let (stock, _) = site.pantry(self.stores)?;
         if task == DryFood
             && (!preserving::Preserving::fair_weather(

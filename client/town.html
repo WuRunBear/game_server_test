@@ -619,7 +619,7 @@ body.wide-map article #map~*{display:none!important}
     <div><span id="season">季节</span><b id="day">—</b></div>
     <div id="populationBox">居民<b id="residents">—</b></div>
     <div>饥饿<b id="hungry">—</b></div>
-    <div>公粮<b id="granary">—</b></div>
+    <div><span id="grainLabel">公粮</span><b id="granary">—</b></div>
     <div><span id="birdLabel">鸡 / 鸭</span><b id="stock">—</b></div>
     <div><span id="herdLabel">绵羊 / 山羊</span><b id="herd">—</b></div>
     <div>野兔 / 田鼠<b><span id="rabbits">—</span> / <span id="voles">—</span></b></div>
@@ -630,7 +630,7 @@ body.wide-map article #map~*{display:none!important}
       <div class="title">
         <h2 id="mapTitle">小镇地图</h2><small id="movement">点击前往 · 方向键移动</small>
         <div id="cameraTools" role="group" aria-label="观察者镜头">
-          <button id="recenter">回镇中心</button>
+          <button id="recenter">回起点</button>
           <button id="trackCamera" aria-pressed="false" hidden>跟随所选</button>
         </div>
         <div id="zoom" role="group" aria-label="地图范围">
@@ -706,8 +706,8 @@ body.wide-map article #map~*{display:none!important}
         <div id="intro">
           <canvas id="valley" width="480" height="240" aria-hidden="true"></canvas>
           <div class="caption">
-            <h2>从镇中心的粮仓出发</h2>
-            <p>跟着羊群找草，去广场的菜园播种、收菜。</p>
+            <h2>看居民如何安家</h2>
+            <p>跟随一位居民，或亲手采集鲜草、搭建草屋。</p>
             <div class="entryModes">
               <button id="startTown" type="submit" form="login">进入小镇　→</button>
               <button id="startObserver" type="submit" form="login" title="自由观察，不创建或登录角色">
@@ -765,9 +765,9 @@ body.wide-map article #map~*{display:none!important}
     <aside>
       <section id="guide">
         <h2>观察小镇</h2>
-        <div><i class="entity resident"></i><p><b>自由观察</b>选择观察者模式，无需创建角色。拖动地图探索小镇，点选居民或动物跟随它。</p></div>
+        <div><i class="entity resident"></i><p><b>寻找居民</b>进入观察者模式，点「全图」查看各地的青蓝色人群。点地图放大，再点居民跟随。</p></div>
         <div><i class="entity sheep"></i><p><b>追踪觅食</b>点动物看它正往哪里走。吃到草后，记录里会出现那丛草的编号。</p></div>
-        <div><i class="entity turnip"></i><p><b>照料菜园</b>带至少 4 点鲜草到民居或广场筛种。播种后可堆肥、浇灌，成熟时空手收菜。</p></div>
+        <div><i class="entity turnip"></i><p><b>开垦农园</b>在空地上用鲜草开垦农园。完工后带至少 4 点鲜草来筛种，再播种、堆肥和浇灌。</p></div>
         <button id="example" hidden>看开局回放 · 一丛草的去向　→</button>
       </section>
       <section id="archivePanel" hidden>
@@ -864,9 +864,9 @@ body.wide-map article #map~*{display:none!important}
           <button id="cancelWork" type="button">中断行动</button>
         </div>
         <button id="newVisitor" hidden>以新访客身份进入</button>
-        <p id="notice" aria-live="polite">靠近草丛可采集，靠近粮仓可存取粮食。</p>
+        <p id="notice" aria-live="polite">靠近草丛采集鲜草，可用于进食或施工。</p>
         <small id="purse"></small>
-        <p id="availability">广场公仓可以存取粮食，民居饲槽可添加鲜草。</p>
+        <p id="availability"></p>
       </section>
       <section id="nearbyInfo">
         <div class="title"><h2>附近见闻</h2><select id="selection" aria-label="查看区域"><option value="">跟随脚下</option></select></div>
@@ -949,18 +949,18 @@ const deathLabel=e=>({drowned:'溺亡',starved:'饿死',illness:'病亡',age:'�
 const errors = {
   occupied:'这里已经有人动工，请换一处空地。',no_site:'请靠近正在建造的工地。',no_space:'没有可用空间。',
   pile_full:'附近放下的食物太多，换个位置试试。',
-  no_rack:'请靠近民居或广场，确认已搭好晒架。',rack_busy:'架上还有食物，请先腾空晒架。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',no_wet:'晒架已空或粮食已经晒干。',
+  no_rack:'这里没有可用的晒架。',rack_busy:'架上还有食物，请先腾空晒架。',no_surplus:'没有可用于晾晒的余粮。',not_ready:'暂时没有晒好的食物。',no_wet:'晒架已空或粮食已经晒干。',
   clean:'身上很干净，暂时不用洗漱。',
-  no_garden:'请靠近农园、住宅或广场的菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
+  no_garden:'请靠近已建成的农园或菜园。',no_seed:'没有这种种子，请先筛种。',seed_full:'种源已满。',garden_full:'菜园已种满。',
   unripe:'暂时没有成熟作物。',no_litter:'附近没有枯落物。',compost_full:'堆肥已满。',no_water:'蓄水和附近可引的水都不够。',not_dry:'菜园暂时无需浇灌。',
-  dead:'角色已死亡。', healthy:'无需护理。', price_changed:'价格已变，交易取消。', no_market:'请前往广场市场。', poor:'钱不够。', no_material:'缺少鲜草。', market_full:'摊位已满。', unfunded:'钱箱余额不足。', equipped:'已有可用物品。', too_young:'尚不能劳作。',
+  dead:'角色已死亡。', healthy:'无需护理。', price_changed:'价格已变，交易取消。', no_market:'这里没有可交易的市场。', poor:'钱不够。', no_material:'缺少鲜草。', market_full:'摊位已满。', unfunded:'钱箱余额不足。', equipped:'已有可用物品。', too_young:'尚不能劳作。',
   moved:'移动中断了行动。', cancelled:'已主动中断。', not_working:'当前没有进行中的行动。',
   observation_unavailable:'此场景不支持观察者模式。', read_only:'观察者只能移动镜头。',invalid_position:'镜头在世界范围之外。',
   world_mismatch:'世界不一致，请检查世界名和场景。', join_rejected:'重连失败。请确认原角色已离线、端口和世界名正确。',
   drowned:'已溺亡，无法继续行动。', too_far:'距离太远，请靠近后再试。', depleted:'这里的资源已经耗尽。', burning:'这里正在起火。', exhausted:'体力不足。',
   full:'已经吃饱。', busy:'上一项行动仍在进行中。', unsafe:'此地着火或淹水，无法行动。', hands_full:'双手已满。',
   empty_hands:'手里没有物资。', not_fodder:'配给粮只供人食用。', no_trough:'此处没有饲槽。', trough_full:'饲槽已满。',
-  no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'请前往广场公仓。', not_tired:'体力已满。',
+  no_pantry:'这里没有可用的粮仓。', pantry_full:'粮仓已满。', no_granary:'这里没有公共储粮设施。', not_tired:'体力已满。',
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
 const actionErrors={
@@ -1352,9 +1352,9 @@ function leave(message) {
   for (const id of ['residents','hungry','granary','stock','herd','rabbits','voles','foxes','here','stamina','hunger','carrying','day']) text(id,'—');
   text('season','季节');
   $('elapsed').style.width = '0%';
-  text('availability','广场公仓可以存取粮食，民居饲槽可添加鲜草。');
+  text('availability','');
   text('terrain','选择附近区域可逐个查看居民、动物、草木与真菌。');
-  notice('靠近草丛可采集，靠近粮仓可存取粮食。');
+  notice('靠近草丛采集鲜草，可用于进食或施工。');
 }
 $('login').onsubmit = event => {
   event.preventDefault();
@@ -1491,7 +1491,8 @@ function enterTown(mode) {
     // Don't pan through an area that the server has never sent.
     if(shifted && camera && Math.hypot(viewpoint.x-camera.x,viewpoint.y-camera.y)>95)resetMotion();
     if(personal && previousWork!==personal.working?.startedAt)renderActions();
-    schedulePaint(previousTick,m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self || m.atlas || m.atlasDelta));
+    const townChanged=m.game?.settlements || m.game?.construction || m.game?.unhoused!=null;
+    schedulePaint(previousTick,m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self || m.atlas || m.atlasDelta || townChanged));
     if (!watching) drive();
   };
 }
@@ -1578,8 +1579,8 @@ function paintValley() {
   }
   for(let y=158;y<240;y++){
     const x=315+16*Math.sin((y-158)/14)-(y-158),w=5+Math.round((y-158)*.35);
-    rect(x-w,y,w*2,1,'#d7ad67');rect(x-w+3,y,w*2-6,1,'#f0d58f');
-    rect(x+rand(w)-5,y,2,1,'#c79554');
+    rect(x-w,y,w*2,1,'#7b9b54');rect(x-w+3,y,w*2-6,1,'#78bcb1');
+    rect(x+rand(w)-5,y,3,1,'#b7debb');
   }
   const pine=(x,y,h)=>{
     rect(x-h/3,y,h*.8,3,'#25423855');
@@ -1593,22 +1594,8 @@ function paintValley() {
     }
   };
   for(let x=0;x<480;x+=7+rand(15))pine(x,154+rand(9),13+rand(26));
-  function house(x,y,n) {
-    g.save(); g.translate(x,y);g.scale(n,n);
-    rect(-22,-4,49,7,'#4a633999');rect(-19,-25,38,26,'#4e3729');rect(-17,-24,34,23,'#ffda93');
-    rect(7,-37,6,20,'#5b4032');rect(8,-35,3,17,'#bb6041');
-    for(let j=0;j<16;j++){
-      const w=12+Math.floor(.63*j);
-      rect(-w,-37+j,w*2,3,'#6d382e');
-      rect(1-w,-36+j,w*2-2,1,j%4===3?'#b5462f':'#e2753d');
-    }
-    rect(-4,-13,8,14,'#653f2c');rect(-2,-11,4,11,'#995337');
-    for(const i of [-14,8]){rect(i,-14,6,8,'#65412e');rect(i+1,-13,4,5,'#fff796')}
-    g.restore();
-  }
-  house(264,151,.82);house(318,164,1.35);house(376,155,.93);
-  for(const [x,y,h] of [[217,166,44],[230,162,32],[411,165,58],[60,183,58],[18,202,95],[463,205,118],[430,199,67],[88,211,39],[6,240,75],[480,240,88]])pine(x,y,h);
-  for(const [kind,x,y,n] of [['chicken',194,175,16],['resident',300,164,23],['sheep',347,185,30],['sheep',388,177,21],['rabbit',123,201,21],['grass',150,209,16],['grass',368,207,14]]){
+  for(const [x,y,h] of [[217,166,44],[230,162,32],[385,155,42],[411,165,58],[60,183,58],[18,202,95],[463,205,118],[430,199,67],[88,211,39],[6,240,75],[480,240,88]])pine(x,y,h);
+  for(const [kind,x,y,n] of [['resident',247,144,21],['resident',268,143,27],['chicken',194,175,16],['resident',338,147,30],['sheep',347,185,30],['sheep',388,177,21],['rabbit',123,201,21],['grass',150,209,16],['grass',368,207,14]]){
     rect(x+2,y+n-4,n-2,3,'#35593377');g.drawImage(icons[kind],x,y,n,n);
   }
 }
@@ -1775,8 +1762,7 @@ async function loadDay(day,point,id=null,panning=false) {
     subscribeAtlas();
     viewpoint={x,y};
     personal=null;
-    const center=Math.floor(next.game.state.size/200)*100+50;
-    observer={home:{x:center,y:center},sent:viewpoint,goal:panning?goal:viewpoint,following:false};
+    observer={home:book.origin,sent:viewpoint,goal:panning?goal:viewpoint,following:false};
     render();
     if(id && subjects.has(id))pin(id);
     else if(id && mapSites.has(id))pickSite(id);
@@ -1811,7 +1797,9 @@ async function openArchive(id=null) {
     if(signal.aborted || !viewpoint)return;
     if(index.worldId!==$('world').value)throw Error('当前试玩页和连接的世界不一致。');
     if(!index.days?.length)throw Error('还没有归档，请等到下一次换日再查看。');
-    archives={days:index.days,day:null,initialLife:id};
+    // Preserve the reader's starting point across day changes. The centre
+    // of a scattered world need not contain a settlement or even land.
+    archives={days:index.days,day:null,initialLife:id,origin:live.observer?.home || {x:viewpoint.x,y:viewpoint.y}};
     stop();
     dayInput.min=index.firstDay;
     dayInput.max=index.lastDay;
@@ -2172,7 +2160,7 @@ function paintDots(a){
   const g=canvas.getContext('2d');
   for(const [kind,color] of Object.entries(dotColors)){
     const small=kind==='rabbit' || kind==='vole';
-    const size=small?(scale<.13?1:2):scale<.13?2:3;
+    const size=kind==='resident'?4:small?(scale<.13?1:2):scale<.13?2:3;
     g.globalAlpha=small ? .8 : 1;
     g.fillStyle=color;
     for(const [x,y] of a.dots[kind]||[]){
@@ -2453,10 +2441,11 @@ function paintGround(surroundings,sites) {
   const plaza = sites.find(p=>p.kind==='granary');
   // Footpaths connect nearby doors and fade out in water. They never
   // determine where a character may walk.
-  if(sites.length && mode==='natural') {
-    const start=plaza || sites[0];
+  const doors=sites.filter(p=>!workingSite(p));
+  if(doors.length>1 && mode==='natural') {
+    const start=plaza || doors[0];
     // Each door only needs its nearest link to the connected set.
-    const waiting=sites.filter(p=>p!==start).map(p=>({point:pos(p),distance:Infinity}));
+    const waiting=doors.filter(p=>p!==start).map(p=>({point:pos(p),distance:Infinity}));
     let door=pos(start);
     const paths=[];
     while(waiting.length){
@@ -2805,7 +2794,7 @@ function compare(before,e,current) {
   if(e.activity==='fleeing' && before.activity!=='fleeing')return report('逃离危险','能量 '+e.energy,'逃离');
   if(e.produced && !before.produced){
     const action=laysEggs(e)?'产蛋':'产奶';
-    return report(action,'家 '+e.home,action);
+    return report(action,e.home?'家 '+e.home:coords(e),action);
   }
   const search=searchTarget(e);
   if(search && !searchTarget(before))return report('开始探索','前往（'+coords(search)+'）','');
@@ -3091,7 +3080,8 @@ function subjectInfo(e) {
   if(crops[e.kind])return ['菜园作物',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   const kind = wildlife[e.kind]?'野生动物':e.kind==='resident'?'居民':e.kind==='me'?'玩家':'家养动物';
-  const description = [kind,coords(e),activity(e),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
+  const description = [kind,e.kind==='resident' && (e.home?'住处 '+e.home:e.home===null && '未定居'),
+    coords(e),activity(e),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
     e.rainNow!=null && (e.roof?'屋檐下':'露天')+' · '+rainText(e.rainNow),
     e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',
     e.hunger!=null && '饥饿 '+e.hunger+'/12 · 体力 '+e.stamina+'/10 · 手持 '+e.carrying,
@@ -3460,7 +3450,8 @@ function renderActions() {
     text('availability','移动或按 Esc 可中断行动。');
     return;
   }
-  const tip = personal.rations ? '手持配给粮，只供人食用。' : '广场公仓可以存取粮食，民居饲槽可添加鲜草。';
+  const tip = personal.rations ? '手持配给粮，只供人食用。' : snapshot.game.state.hasPlaza===false
+    ? '建成共享粮站后，附近的人都可以存取粮食。' : '广场公仓可以存取粮食，民居饲槽可添加鲜草。';
   text('availability',personal.exposure?.alive===false?'原角色的死亡会保存。创建新访客后，浏览器将默认重连新角色。':personal.readyAt>snapshot.tick?'上次行动后恢复中。':
     '伸手可及的草 '+personal.grassNear+' 点，采集需要 4 点。'+tip);
   for (const b of actionButtons) {
@@ -3624,12 +3615,14 @@ function renderSites(sites) {
 // rectangle. It never fills in unknown terrain or hidden inhabitants.
 const locator=$('locator');
 function overview(sites) {
-  const {size,settlements=[],construction:c}=snapshot.game.state;
+  // Old archives predate hasPlaza. Only those established towns have
+  // a public granary and market at the centre of the map.
+  const {size,settlements=[],construction:c,hasPlaza=true,unhoused}=snapshot.game.state;
   const center=Math.floor(size/200)*100+50;
   const projects=sites.filter(s=>s.kind==='construction');
   const homes=settlements.map((s,i)=>['settlement-'+s.id,'聚落 '+(i+1)+' · '+s.homes+' 户 '+s.residents+' 人',s]);
-  const options=[['town','中心粮仓',{x:center,y:center}],['stall','广场市场',{x:center+40,y:center}],...homes,
-    ...projects.map(s=>[s.id,siteLabel(s),s])];
+  const plaza=hasPlaza?[['town','中心粮仓',{x:center,y:center}],['stall','广场市场',{x:center+40,y:center}]]:[];
+  const options=[...plaza,...homes,...projects.map(s=>[s.id,siteLabel(s),s])];
   const menu=$('destinations'),next=JSON.stringify(options.map(([id,title,p])=>[id,title,p.x,p.y]));
   if(next!==destKey) {
     destKey=next;
@@ -3640,16 +3633,20 @@ function overview(sites) {
       entry.dataset.y=p.y;
       return entry;
     }));
+    menu.disabled=!options.length;
+    if(menu.disabled)menu.add(new Option('暂无地标',''));
     if(options.some(([id])=>id===before))menu.value=before;
   }
   text('goSettlement',observer?'定位':'前往');
-  $('goSettlement').disabled=!!personal && (!!pending || !!personal.working || personal.exposure?.alive===false);
+  $('goSettlement').disabled=menu.disabled || !!personal && (!!pending || !!personal.working || personal.exposure?.alive===false);
   text('extent',size+' × '+size);
   text('depotTotals',c?.depots && c.delivered!=null?'粮站累计　'+supplies(c):'');
   text('projectTotal',c?'在建 '+(c.started-c.finished)+' · 已建 '+c.finished:'附近新建 '+projects.length);
-  text('townCount',settlements.length?'聚落 '+settlements.length+' 处'+(c?' · 迁居 '+c.moves+' 次':''):'镇中心');
+  const count=settlements.length?'聚落 '+settlements.length+' 处':hasPlaza?'镇中心':'尚无聚落';
+  text('townCount',count+(!hasPlaza && unhoused!=null?' · 未定居 '+unhoused+' 人':c?' · 迁居 '+c.moves+' 次':''));
   text('where',c?'草屋 '+c.huts+' · 农园 '+c.fields+' · 粮站 '+c.depots+' · 合建 '+c.cooperative:'坐标 '+coords(viewpoint));
-  text('howToPan',observer?'点击示意图或输入坐标移动镜头。':'方框为当前视野。前往目标时会直线行走，请留意深水。');
+  text('howToPan',!observer?'方框为当前视野。前往目标时会直线行走，请留意深水。':
+    !hasPlaza && availableMap()?'自然地表的全图中，青蓝色点代表居民。点地图放大。':'点击示意图或输入坐标移动镜头。');
   if(Number($('panX').max)!==size)$('panX').max=$('panY').max=size;
   const px=locator.width/size;
   const focus=mapCenter();
@@ -3667,7 +3664,7 @@ function overview(sites) {
       g.fillStyle='#fbc05b';
       g.beginPath();g.arc(p.x*px,p.y*px,7,0,Math.PI*2);g.fill();
     }
-    g.fillStyle='#fff3cb';g.fillRect(center*px-4,center*px-4,8,8);
+    if(hasPlaza){g.fillStyle='#fff3cb';g.fillRect(center*px-4,center*px-4,8,8)}
     if(observer){
       const x=viewpoint.x*px,y=viewpoint.y*px;
       $('panX').placeholder=Math.round(viewpoint.x);
@@ -3690,7 +3687,7 @@ function overview(sites) {
 }
 $('goSettlement').onclick=()=>{
   const option=$('destinations').selectedOptions[0];
-  if(option)goPoint({x:Number(option.dataset.x),y:Number(option.dataset.y)});
+  if(option?.value)goPoint({x:Number(option.dataset.x),y:Number(option.dataset.y)});
 };
 locator.onclick=event=>{
   if(!observer || !viewpoint)return;
@@ -3707,7 +3704,10 @@ function render(redraw = true) {
   dailySummary(state.daily);
   barterSummary(state.barter);
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
-  $('populationBox').title='累计出生 '+(state.births||0)+' · 死亡 '+(state.deaths||0)+' · 当前患病 '+(state.ill||0);
+  text('grainLabel',state.hasPlaza===false?'粮站存粮':'公粮');
+  text('recenter',archives?.day!=null?'回看起点':state.hasPlaza===false?'回起点':'回镇中心');
+  $('populationBox').title=(state.founders==null?'':'开局 '+state.founders+' 人 · ')+
+    '累计出生 '+(state.births||0)+' · 死亡 '+(state.deaths||0)+' · 当前患病 '+(state.ill||0);
   text('day','第 '+state.day+' 天');
   const phase = snapshot.tick%1200;
   $('elapsed').style.width = phase/12+'%';
@@ -3889,10 +3889,8 @@ $('trackCamera').onclick=()=>{
 };
 $('recenter').onclick=()=>{
   if(!observer || !snapshot)return;
-  stop();
   $('coordinates').reset();
-  panTo(observer.home.x,observer.home.y);
-  pin(null);
+  goPoint(observer.home);
 };
 function gesture(){
   const [a,b]=pointers.values();

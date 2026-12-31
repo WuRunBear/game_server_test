@@ -10,6 +10,36 @@ fn setup() -> (EcologySave, Town) {
 }
 
 #[test]
+fn only_a_finished_field_can_collect_rain_and_receive_seeds_in_a_new_settlement() {
+    let (s, _) = setup();
+    let mut g = Gardens::unsettled(FoodPolicy::default());
+    g.restore(18, 0, &s, true, true).unwrap();
+    assert!(g.restore(17, 0, &s, true, true).is_err());
+    let mut farmer = Human::new(8, 0);
+    farmer.carrying = 8;
+    for i in original_sites(COLS) {
+        let here = Access {
+            position: travel::center(i),
+            ..access(0)
+        };
+        assert_eq!(g.capture(i, 7), 0);
+        assert_eq!(
+            here.check_farm(&s, &g, &farmer, SortSeed, true),
+            Err("no_garden")
+        );
+    }
+    assert_eq!(g.stored_water(), 0);
+    g.open_field(COMMON);
+    assert_eq!(g.capture(COMMON, 7), 7);
+    access(0)
+        .check_farm(&s, &g, &farmer, SortSeed, true)
+        .unwrap();
+    let mut restored: Gardens = serde_json::from_value(json!(g)).unwrap();
+    restored.restore(18, 0, &s, true, true).unwrap();
+    assert!(restored == g);
+}
+
+#[test]
 fn upgraded_roofs_can_be_saved_before_the_first_weather_pulse() {
     let mut eco = Ecology::open(weather_seed("town"), COLS, 0, None).unwrap();
     eco.enable_life(true, 0).unwrap();

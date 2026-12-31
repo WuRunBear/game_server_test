@@ -107,7 +107,7 @@ fn remote_fodder_cannot_change_an_explorers_departure() {
         let mut yard = yards[0].clone();
         yard.feed = feed;
         let mood = candidate.animals[0].affect(&eco, &candidate.animals);
-        candidate.animals[0].plan(1, &eco, &yard, mood, strategy, None);
+        candidate.animals[0].plan(1, &eco, &[yard], mood, strategy, None);
         candidate
     };
     let fed = decide(2, Foraging::Local);
@@ -120,13 +120,14 @@ fn remote_fodder_cannot_change_an_explorers_departure() {
     let sight = Animal::sight(herd.animals[0].affect(&eco, &herd.animals));
     let length = goal.distance_squared(center(HOME + 3)).sqrt();
     assert!(length <= sight.min(119.) + 1e-8);
-    let visible = fed.entities(|_, _| true, &eco, 1, &Bites::default());
+    let visible = fed.entities(|_, _| true, &eco, 1, &Bites::default(), &yards);
     assert_eq!(visible[0]["searchGoal"], json!(goal));
     let far = fed.entities(
         |x, y| x != goal.x || y != goal.y,
         &eco,
         1,
         &Bites::default(),
+        &yards,
     );
     assert!(far[0].get("searchGoal").is_none());
     let mut resumed: Stock = serde_json::from_value(json!(fed)).unwrap();
@@ -137,7 +138,7 @@ fn remote_fodder_cannot_change_an_explorers_departure() {
     a.cell = HOME;
     a.motion = Motion::at(center(HOME));
     let mood = a.affect(&eco, &[]);
-    a.plan(2, &eco, &yards[0], mood, Foraging::Local, None);
+    a.plan(2, &eco, &yards, mood, Foraging::Local, None);
     assert!(a.feeding.is_some());
     assert_eq!(yards[0].feed, 2);
 }

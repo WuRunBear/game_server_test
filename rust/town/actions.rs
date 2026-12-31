@@ -119,7 +119,7 @@ impl Intent {
     pub fn wire(self) -> Value {
         json!({"action":self.action,"target":format!("h{}",self.target)})
     }
-    pub fn valid(self, pos: Point, home: usize, order: bool, cols: usize) -> bool {
+    pub fn valid(self, pos: Point, home: Option<usize>, order: bool, cols: usize) -> bool {
         if self.target >= cols * cols {
             return false;
         }
@@ -136,7 +136,7 @@ impl Intent {
                     gap <= 71.
                 }
                 Sell | Buy | Process | Steal => gap <= 95. && self.target == common(cols),
-                Sleep | Furnish => gap <= 71. && self.target == home,
+                Sleep | Furnish => gap <= 71. && Some(self.target) == home,
                 _ => false,
             };
         }
@@ -144,14 +144,14 @@ impl Intent {
             a if a.construction() => gap <= SIGHT,
             SortSeed | Shelter => gap <= SIGHT,
             Take => gap <= SIGHT || self.target == common(cols),
-            Walk => self.target == home || self.target == common(cols),
+            Walk => Some(self.target) == home || self.target == common(cols),
             Pickup => gap <= SIGHT + 71.,
             Eat => gap <= SIGHT,
             Harvest | TakeDry | UnloadRack => gap <= SIGHT,
             Forage | Clip => gap <= SIGHT + 71.,
             Sell | Buy | Process | Steal => self.target == common(cols),
-            Feed => self.target == home,
-            Store => self.target == home || self.target == common(cols) || gap <= SIGHT,
+            Feed => Some(self.target) == home,
+            Store => Some(self.target) == home || self.target == common(cols) || gap <= SIGHT,
             _ => false,
         }
     }
@@ -401,7 +401,7 @@ impl Access {
     pub fn target(self, s: &EcologySave, stores: &Stores, action: Action) -> usize {
         match action {
             a if a.preserving() => self
-                .rack_site()
+                .rack_site(stores)
                 .unwrap_or_else(|| self.position.cell(self.cols)),
             a if a.gardening() => self
                 .garden_site(&stores.gardens)
@@ -426,7 +426,7 @@ impl Access {
         if let Some(site) = self.depot(stores) {
             Some((
                 stores.public_stock(site),
-                if site == common(self.cols) {
+                if stores.plaza() == Some(site) {
                     PUBLIC_CAP
                 } else {
                     CAP
@@ -781,7 +781,7 @@ impl Town {
         json!({"strategy":b.strategy.as_ref().map(|m|m.personal(tick)),"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
         "needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at_market(&self.stores).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
-            "rack":access.rack_site().and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
+            "rack":access.rack_site(&self.stores).and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,
             "readyAt":b.ready_at,"capacity":b.capacity,"rations":b.rations,"actions":actions})
     }

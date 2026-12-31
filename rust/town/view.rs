@@ -2,17 +2,28 @@ use super::*;
 mod atlas;
 use serde_json::{Value, json};
 
-pub(super) fn name(index: usize) -> String {
-    const FAMILIES: [&str; 10] = ["林", "周", "陈", "叶", "田", "江", "顾", "沈", "苏", "方"];
-    const GIVEN: [&str; 10] = ["远", "青", "安", "秋", "禾", "澜", "宁", "舟", "竹", "松"];
-    if index >= PEOPLE {
-        return format!("新生居民 {}", index + 1);
+impl Town {
+    pub(super) fn name(&self, index: usize) -> String {
+        const FAMILIES: [&str; 10] = ["林", "周", "陈", "叶", "田", "江", "顾", "沈", "苏", "方"];
+        const GIVEN: [&str; 10] = ["远", "青", "安", "秋", "禾", "澜", "宁", "舟", "竹", "松"];
+        if index >= self.stores.founders() {
+            return format!("新生居民 {}", index + 1);
+        }
+        if self.stores.scattered() {
+            let n = index / FAMILIES.len();
+            return format!(
+                "{}{}{}",
+                FAMILIES[index % FAMILIES.len()],
+                GIVEN[n / GIVEN.len()],
+                GIVEN[n % GIVEN.len()]
+            );
+        }
+        format!(
+            "{}{}",
+            FAMILIES[index / FAMILY % FAMILIES.len()],
+            GIVEN[(index + index / FAMILY * 2) % GIVEN.len()]
+        )
     }
-    format!(
-        "{}{}",
-        FAMILIES[index / FAMILY % FAMILIES.len()],
-        GIVEN[(index + index / FAMILY * 2) % GIVEN.len()]
-    )
 }
 
 fn position(i: usize, cols: usize) -> (usize, usize) {
@@ -24,8 +35,7 @@ impl crate::World {
         let crate::world::Scene::Landscape(l) = &self.scene else {
             return None;
         };
-        l.town.as_ref()?;
-        let p = travel::at(common(l.eco.state.cols), l.eco.state.cols);
+        let p = l.town.as_ref()?.stores.entry();
         Some((p.x, p.y))
     }
 
@@ -139,15 +149,18 @@ impl crate::World {
                 .map(|c| u64::from(c[2]))
                 .sum::<u64>()
         );
+        let origins = t.stores.landings.unwrap_or_else(|| homes(l.eco.state.cols));
         row["localGrass"] = json!(
             l.eco
                 .state
                 .cells
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| homes(l.eco.state.cols)
-                    .iter()
-                    .any(|&h| behavior::grid_distance(*i, h, l.eco.state.cols) <= 2))
+                .filter(|(i, _)| origins.iter().any(|&h| behavior::grid_distance(
+                    *i,
+                    h,
+                    l.eco.state.cols
+                ) <= 2))
                 .map(|(_, c)| u64::from(c[2]))
                 .sum::<u64>()
         );
@@ -175,13 +188,16 @@ impl Town {
         let (ducks, goats) = self.stock.ducks_goats();
         let (duck_eggs, goat_milk) = self.stock.duck_eggs_goat_milk();
         json!({
+            "hasPlaza":self.stores.plaza().is_some(),
+            "founders":self.stores.founders(),
+            "unhoused":self.residents.iter().filter(|r|r.body.alive() && r.house().is_none()).count(),
             "settlements":self.settlements(),"construction":self.stores.works.summary(),"residents":self.residents.iter().filter(|r|r.body.alive()).count(),"chickens":chickens,"sheep":sheep,"ducks":ducks,"goats":goats,
             "duckEggs":duck_eggs,"goatMilk":goat_milk,"daily":self.daily_summary(),"preserving":self.stores.preserving.summary(),"portions":self.stores.portions.summary(),"gardens":self.stores.gardens.summary(),
             "rabbits":s.cells.iter().map(|c|usize::from(c[3])).sum::<usize>(),
             "voles":s.voles.iter().copied().map(usize::from).sum::<usize>(),
             "hungry":self.residents.iter().filter(|r|r.body.alive() && r.body.hunger>=6).count(),
-            "granary":self.stores.granary,"eggs":eggs,"milk":milk,
-            "births":self.residents.len()-PEOPLE, "deaths":self.residents.iter().filter(|r|!r.body.alive()).count(),
+            "granary":if self.stores.scattered(){self.stores.works.projects.iter().map(|p|u64::from(p.stock)).sum::<u64>()}else{u64::from(self.stores.granary)},"eggs":eggs,"milk":milk,
+            "births":self.residents.len()-self.stores.founders(), "deaths":self.residents.iter().filter(|r|!r.body.alive()).count(),
             "ill":self.residents.iter().filter(|r|r.body.alive() && r.body.vital.sick>0).count(),
             "sales":self.stores.market.sales,"barter":self.barter.summary()
         })
@@ -197,7 +213,9 @@ impl Town {
             let (x, y) = position(cell, s.cols);
             nearby(x as f64, y as f64)
         };
-        let mut result = self.stock.entities(&nearby, s, tick, &eco.fauna.bites);
+        let mut result =
+            self.stock
+                .entities(&nearby, s, tick, &eco.fauna.bites, &self.stores.yards);
         result.extend(self.stores.portions.entities(&nearby, s.cols));
         result.extend(self.wildlife.entities(&nearby, s, &eco.fauna));
         for fox in &s.foxes {
@@ -220,7 +238,7 @@ impl Town {
                 "rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
                 "strategy":self.preparedness(s,tick,index,false),
                 "seekingRoof":r.plan.is_some_and(|t| t.action==Action::Shelter),
-                "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":name(index),"home":format!("h{}",r.house()),
+                "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":self.name(index),"home":r.house().map(|h|format!("h{h}")),
                 "cellId":format!("h{}",r.cell),"activity":r.activity,
                 "hunger":r.body.hunger,"stamina":r.body.stamina,"carrying":r.body.carrying,
                 "kin":r.kin.public(),"vital":r.body.vital,"skill":r.body.trade.practice,"basket":r.body.trade.basket,"exposure":r.body.condition(),"depth":crate::environment::sample(s,p).depth,
@@ -229,7 +247,11 @@ impl Town {
                 "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),"barter":self.barter.view(index),"experience":r.body.mind.summary(),"affect":self.resident_affect(s,index)}),
             );
         }
-        for yard in self.stores.yards.iter().take(HOMES.len()) {
+        for yard in self.stores.yards.iter().take(if self.stores.scattered() {
+            0
+        } else {
+            HOMES.len()
+        }) {
             if !visible(yard.home) {
                 continue;
             }
@@ -240,7 +262,7 @@ impl Town {
             );
         }
         result.extend(self.construction_entities(s, tick, visible));
-        if !visible(common(s.cols)) {
+        if self.stores.scattered() || !visible(common(s.cols)) {
             return result;
         }
         let (x, y) = position(common(s.cols), s.cols);

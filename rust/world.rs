@@ -285,7 +285,12 @@ impl World {
                     None => {
                         let mut eco = Ecology::open(seed, cols, 0, None)?;
                         eco.enable_life(true, 0)?;
-                        let town = Town::new(&mut eco.state);
+                        // Keep the original frontier seed as a reproducible settled control.
+                        let town = if cols == 128 && id != "town-frontier" {
+                            Town::pioneers(&mut eco.state)?
+                        } else {
+                            Town::new(&mut eco.state)
+                        };
                         (eco, town)
                     }
                     _ => return Err("incompatible town save".into()),

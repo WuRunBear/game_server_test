@@ -1,4 +1,4 @@
-//! A small cultivated patch beside each store. A crop is an individual
+//! Cultivated fields and legacy kitchen gardens. A crop is an individual
 //! with its own root zone, tissue, photosynthesis and next metabolic step.
 use super::*;
 use crate::ecology::MAX_SAFE;
@@ -272,16 +272,21 @@ impl Gardens {
     pub(super) fn new(policy: FoodPolicy) -> Self {
         Self::on_grid(policy, COLS)
     }
+    pub(super) fn unsettled(policy: FoodPolicy) -> Self {
+        Self {
+            policy,
+            ..Self::default()
+        }
+    }
     pub(super) fn open_field(&mut self, i: usize) {
         self.sites.push(i);
         self.patches.push(Patch::default());
     }
     pub(super) fn on_grid(policy: FoodPolicy, cols: usize) -> Self {
         Self {
-            policy,
             sites: original_sites(cols).collect(),
             patches: vec![Patch::default(); HOMES.len() + 1],
-            ..Self::default()
+            ..Self::unsettled(policy)
         }
     }
     pub(super) fn permits(&self, action: Action, version: u8) -> bool {
@@ -314,7 +319,12 @@ impl Gardens {
     pub(super) fn summary(&self) -> Value {
         let mut row = serde_json::to_value(&self.counts).unwrap();
         row["plots"] = json!(self.patches.iter().map(Patch::count).sum::<usize>());
-        row["ripe"] = json!(self.patches.iter().map(Patch::ripe).sum::<u16>());
+        row["ripe"] = json!(
+            self.patches
+                .iter()
+                .map(|p| u64::from(p.ripe()))
+                .sum::<u64>()
+        );
         row["beans"] = json!(
             self.patches
                 .iter()
@@ -452,7 +462,10 @@ impl Gardens {
             || !invest && (self.bank.coated() != 0 || self.bank.delayed != 0)
             || !self.seed_bank() && self.bank != Default::default()
             || self.patches.len() != self.sites.len()
-            || self.sites.len() < HOMES.len() + 1
+            // In a new settlement every field must match an actual completed
+            // construction project, checked by Town::valid_buildings.
+            || v < 18 && self.sites.len() < HOMES.len() + 1
+            || self.sites.len() > s.cells.len()
             || [
                 c.planted,
                 c.harvested,

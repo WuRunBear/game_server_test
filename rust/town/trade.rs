@@ -97,6 +97,12 @@ impl Town {
             .iter()
             .map(|r| &r.body)
             .chain(self.visitors.values());
+        // No pre-funded stall or circulation of coins in an unsettled world.
+        if self.stores.scattered() {
+            return *m == Market::default()
+                && people.into_iter().all(|b| b.trade.coins == 0)
+                && self.stores.yards.iter().all(|y| y.bed <= 24);
+        }
         m.raw <= CAP
             && m.meals <= CAP
             && m.stock() <= CAP
