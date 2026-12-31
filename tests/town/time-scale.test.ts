@@ -162,7 +162,11 @@ describe("town time-scale env/config", () => {
     expect(content.NEED_RATES.hunger).toBe(-0.06);
     expect(content.TOWN_MOTION_TIME_SCALE).toBe(1);
     expect(content.townMotionRate(0.95)).toBe(0.95);
+    expect(content.RESIDENT_WALK_STEP).toBe(0.95);
+    expect(content.RESIDENT_RUN_STEP).toBe(1.75);
     expect(content.RESIDENT_STEP).toBe(0.95);
+    expect(content.VISITOR_WALK_STEP).toBe(0.7);
+    expect(content.VISITOR_RUN_STEP).toBeCloseTo(1.05, 12);
     expect(content.VISITOR_STEP).toBe(0.7);
 
     expect(content.dayForTick(0)).toBe(1);
@@ -208,10 +212,15 @@ describe("town time-scale env/config", () => {
     expect(content.TOWN_MOTION_TIME_SCALE_CAP).toBe(10);
     expect(content.TOWN_MOTION_TIME_SCALE).toBe(10);
     expect(content.townMotionRate(0.95)).toBeCloseTo(0.095, 15);
+    expect(content.RESIDENT_WALK_STEP).toBeCloseTo(0.095, 15);
+    expect(content.RESIDENT_RUN_STEP).toBeCloseTo(0.175, 15);
     expect(content.RESIDENT_STEP).toBeCloseTo(0.095, 15);
-    expect(content.VISITOR_STEP).toBeCloseTo(0.2, 15);
+    expect(content.VISITOR_WALK_STEP).toBeCloseTo(0.14, 15);
+    expect(content.VISITOR_RUN_STEP).toBeCloseTo(0.28, 15);
+    expect(content.VISITOR_STEP).toBeCloseTo(0.14, 15);
     expect(content.NEED_RATES.hunger).toBeCloseTo(-0.06 / 720, 15);
-    expect(content.SPECIES_DEFS.deer.speed).toBeCloseTo(0.24 / 10, 15);
+    expect(content.SPECIES_DEFS.deer.walkSpeed).toBeCloseTo(0.22 / 10, 15);
+    expect(content.SPECIES_DEFS.deer.runSpeed).toBeCloseTo(0.46 / 10, 15);
     expect(content.SPECIES_LIFECYCLE.rabbit.maturityTicks).toBe(2400 * 720);
     expect(content.SPECIES_LIFECYCLE.rabbit.gestationTicks).toBe(1200 * 720);
     expect(content.SECURITY_RESPONSE_TICKS).toBe(60 * 720);
@@ -561,8 +570,10 @@ describe("town realtime scale (1,728,000 ticks/day, scale 720)", () => {
     const fiveSeconds = walkAlongPath(realtime, 100);
     expect(fiveSeconds.x - fiveSeconds.startX).toBeCloseTo(0.095 * 100, 3);
     expect(fiveSeconds.x - fiveSeconds.startX).toBeGreaterThan(8);
-    expect(realtime.town.VISITOR_STEP).toBeCloseTo(0.2, 12);
-    expect(realtime.town.VISITOR_STEP * 20).toBeCloseTo(4, 12);
+    expect(realtime.town.VISITOR_WALK_STEP).toBeCloseTo(0.14, 12);
+    expect(realtime.town.VISITOR_RUN_STEP).toBeCloseTo(0.28, 12);
+    expect(realtime.town.VISITOR_WALK_STEP * 20).toBeCloseTo(2.8, 12);
+    expect(realtime.town.VISITOR_RUN_STEP * 20).toBeCloseTo(5.6, 12);
     const tenLegacy = walkAlongPath(legacy, 10);
     expect(tenLegacy.x - tenLegacy.startX).toBeCloseTo(9.5, 3);
     const tenOldTicksScaled = walkAlongPath(realtime, 2400);

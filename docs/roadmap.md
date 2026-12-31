@@ -226,7 +226,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 978 after 4.5–4.10 and reference-gap work).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 981 after 4.5–4.10, locomotion gait and reference-gap work).
 
 ## Phase 6 — Survival Island depth
 

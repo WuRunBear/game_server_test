@@ -122,6 +122,8 @@ export interface ResidentMotionComponent {
   skillAcc: Partial<Record<SkillId, number>>;
   /** Fractional work ticks accrued since the last economy flush (transient). */
   economyWorkAcc: number;
+  /** Current travel gait (transient): walking normally, running when late/urgent/sheltering. */
+  gait?: "walk" | "run";
 }
 
 export interface VisitorInfoComponent {
@@ -137,6 +139,8 @@ export interface VisitorIndoorComponent {
 export interface VisitorIntentComponent {
   dx: number;
   dy: number;
+  /** When true the visitor runs (Shift); otherwise walks. */
+  run?: boolean;
 }
 
 /** Persisted/replicated visitor wallet, inventory, standing and interaction totals. */

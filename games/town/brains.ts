@@ -1702,6 +1702,40 @@ export function runAiDirective(ctx: ResidentBrainContext): void {
 }
 
 /** Advance a resident along its current path for one tick. */
+export type TravelGait = "walk" | "run";
+
+/**
+ * Decide whether a commuting resident walks or runs:
+ * - `run` for shelter trips, urgent needs (hunger/thirst/energy/hygiene/social)
+ *   and when already late for a committed work/school/lunch shift;
+ * - `walk` for ordinary commuting/errands and whenever not commuting.
+ */
+export function residentTravelGait(ctx: ResidentBrainContext): TravelGait {
+  const state = ctx.state;
+  if (state.activity !== "commuting") return "walk";
+  if (state.goal === "shelter") return "run";
+  const needs = ctx.needs;
+  if (
+    needs.hunger <= URGENT_HUNGER ||
+    needs.thirst <= URGENT_THIRST ||
+    needs.energy <= URGENT_ENERGY ||
+    needs.hygiene <= URGENT_HYGIENE ||
+    needs.social <= URGENT_SOCIAL
+  ) {
+    return "run";
+  }
+  if (state.goal === "work" && ctx.routine.shift !== null && ctx.minute >= ctx.routine.shift.startMin) {
+    return "run";
+  }
+  if (state.goal === "school" && ctx.routine.school !== null && ctx.minute >= ctx.routine.school.startMin) {
+    return "run";
+  }
+  if (state.goal === "lunch" && ctx.routine.lunchStartMin !== null && ctx.minute >= ctx.routine.lunchStartMin) {
+    return "run";
+  }
+  return "walk";
+}
+
 export function advanceResident(
   ctx: ResidentBrainContext,
   step: number,

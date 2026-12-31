@@ -101,8 +101,13 @@ export const TOWN_MOTION_TIME_SCALE = Math.min(TOWN_TIME_SCALE, TOWN_MOTION_TIME
 export function townMotionRate(legacyPerTick: number): number {
   return legacyPerTick / TOWN_MOTION_TIME_SCALE;
 }
-/** Minimum visitor step in scaled (non-legacy) modes: 0.2 tiles/tick = 4 tiles/s at 20 Hz. */
-export const VISITOR_INTERACTIVE_STEP = 0.2;
+/** Resident walking step (calm/commuting): legacy 0.95, realtime cap 0.095 (~1.9 tiles/s at 20 Hz). */
+export const RESIDENT_WALK_STEP = townMotionRate(0.95);
+/** Resident running step (urgent/shelter/late): legacy 1.75, realtime cap 0.175 (~3.5 tiles/s at 20 Hz). */
+export const RESIDENT_RUN_STEP = townMotionRate(1.75);
+/** Human interaction speeds in scaled modes: visitor walks ~2.8 tiles/s, runs ~5.6 tiles/s at 20 Hz. */
+export const VISITOR_INTERACTIVE_WALK_STEP = 0.14;
+export const VISITOR_INTERACTIVE_RUN_STEP = 0.28;
 
 const TOWN_QUANTITY_EXTRA_DIGITS =
   TOWN_TIME_SCALE <= 1 ? 0 : Math.ceil(Math.log10(TOWN_TIME_SCALE)) + 2;
@@ -1224,9 +1229,10 @@ export interface SpeciesDef {
   wild: boolean;
   /** Default count within its group (wildlife sums to 100, domestic to 60). */
   baseCount: number;
-  /** Movement step in tiles per tick (0.05s at 20tps; 0.3 = 6 tiles/s). */
-  speed: number;
-  fleeSpeed: number;
+  /** Calm walk step in tiles per tick (0.05s at 20 Hz; 0.3 = 6 tiles/s). */
+  walkSpeed: number;
+  /** Run step (fleeing, hunting, chasing) in tiles per tick; always > walkSpeed. */
+  runSpeed: number;
   decisionMin: number;
   decisionMax: number;
   fleeRadius: number;
@@ -1245,8 +1251,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Deer",
     wild: true,
     baseCount: 22,
-    speed: townMotionRate(0.24),
-    fleeSpeed: townMotionRate(0.4),
+    walkSpeed: townMotionRate(0.22),
+    runSpeed: townMotionRate(0.46),
     decisionMin: townTicks(80),
     decisionMax: townTicks(200),
     fleeRadius: 5,
@@ -1261,8 +1267,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Rabbit",
     wild: true,
     baseCount: 34,
-    speed: townMotionRate(0.2),
-    fleeSpeed: townMotionRate(0.36),
+    walkSpeed: townMotionRate(0.18),
+    runSpeed: townMotionRate(0.4),
     decisionMin: townTicks(50),
     decisionMax: townTicks(140),
     fleeRadius: 4,
@@ -1277,8 +1283,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Fox",
     wild: true,
     baseCount: 10,
-    speed: townMotionRate(0.24),
-    fleeSpeed: townMotionRate(0.34),
+    walkSpeed: townMotionRate(0.22),
+    runSpeed: townMotionRate(0.46),
     decisionMin: townTicks(70),
     decisionMax: townTicks(160),
     fleeRadius: 0,
@@ -1293,8 +1299,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Wolf",
     wild: true,
     baseCount: 6,
-    speed: townMotionRate(0.28),
-    fleeSpeed: townMotionRate(0.36),
+    walkSpeed: townMotionRate(0.26),
+    runSpeed: townMotionRate(0.52),
     decisionMin: townTicks(80),
     decisionMax: townTicks(190),
     fleeRadius: 0,
@@ -1309,8 +1315,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Bird",
     wild: true,
     baseCount: 28,
-    speed: townMotionRate(0.36),
-    fleeSpeed: townMotionRate(0.55),
+    walkSpeed: townMotionRate(0.34),
+    runSpeed: townMotionRate(0.62),
     decisionMin: townTicks(35),
     decisionMax: townTicks(110),
     fleeRadius: 3,
@@ -1325,8 +1331,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Dog",
     wild: false,
     baseCount: 10,
-    speed: townMotionRate(0.28),
-    fleeSpeed: townMotionRate(0.34),
+    walkSpeed: townMotionRate(0.26),
+    runSpeed: townMotionRate(0.42),
     decisionMin: townTicks(30),
     decisionMax: townTicks(70),
     fleeRadius: 0,
@@ -1341,8 +1347,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Cat",
     wild: false,
     baseCount: 14,
-    speed: townMotionRate(0.16),
-    fleeSpeed: townMotionRate(0.28),
+    walkSpeed: townMotionRate(0.15),
+    runSpeed: townMotionRate(0.34),
     decisionMin: townTicks(70),
     decisionMax: townTicks(180),
     fleeRadius: 0,
@@ -1357,8 +1363,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Cow",
     wild: false,
     baseCount: 8,
-    speed: townMotionRate(0.08),
-    fleeSpeed: townMotionRate(0.12),
+    walkSpeed: townMotionRate(0.07),
+    runSpeed: townMotionRate(0.15),
     decisionMin: townTicks(140),
     decisionMax: townTicks(300),
     fleeRadius: 0,
@@ -1373,8 +1379,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Sheep",
     wild: false,
     baseCount: 12,
-    speed: townMotionRate(0.1),
-    fleeSpeed: townMotionRate(0.16),
+    walkSpeed: townMotionRate(0.09),
+    runSpeed: townMotionRate(0.19),
     decisionMin: townTicks(110),
     decisionMax: townTicks(260),
     fleeRadius: 0,
@@ -1389,8 +1395,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Chicken",
     wild: false,
     baseCount: 12,
-    speed: townMotionRate(0.08),
-    fleeSpeed: townMotionRate(0.2),
+    walkSpeed: townMotionRate(0.07),
+    runSpeed: townMotionRate(0.22),
     decisionMin: townTicks(35),
     decisionMax: townTicks(90),
     fleeRadius: 0,
@@ -1405,8 +1411,8 @@ export const SPECIES_DEFS: Readonly<Record<AnimalSpecies, SpeciesDef>> = {
     label: "Horse",
     wild: false,
     baseCount: 4,
-    speed: townMotionRate(0.18),
-    fleeSpeed: townMotionRate(0.26),
+    walkSpeed: townMotionRate(0.18),
+    runSpeed: townMotionRate(0.42),
     decisionMin: townTicks(100),
     decisionMax: townTicks(220),
     fleeRadius: 0,
@@ -2164,10 +2170,17 @@ export const NAP_RECOVER_ENERGY = 40;
 export const REST_ENERGY_THRESHOLD = 35;
 export const REST_COOLDOWN_TICKS = townTicks(400);
 
-export const RESIDENT_STEP = townMotionRate(0.95); // tiles per tick (legacy 0.95; realtime cap 0.095 = ~1.9 tiles/s at 20 Hz)
-export const VISITOR_STEP = TOWN_TIME_SCALE <= 1
+/** Backwards-compatible alias for the resident walking step. */
+export const RESIDENT_STEP = RESIDENT_WALK_STEP;
+/** Visitor walking/running steps: legacy keeps the old 0.7/1.05; scaled modes use interactive minimums. */
+export const VISITOR_WALK_STEP = TOWN_TIME_SCALE <= 1
   ? townRate(0.7)
-  : Math.max(VISITOR_INTERACTIVE_STEP, townMotionRate(0.7)); // scaled modes: >= 0.2 tiles/tick (~4 tiles/s at 20 Hz)
+  : Math.max(VISITOR_INTERACTIVE_WALK_STEP, townMotionRate(0.7));
+export const VISITOR_RUN_STEP = TOWN_TIME_SCALE <= 1
+  ? townRate(1.05)
+  : Math.max(VISITOR_INTERACTIVE_RUN_STEP, townMotionRate(1.05));
+/** Backwards-compatible alias for the visitor walking step. */
+export const VISITOR_STEP = VISITOR_WALK_STEP;
 export const VISITOR_RADIUS = 0.28;
 export const AGE_SPEED_FACTOR: Readonly<Record<AgeGroup, number>> = {
   child: 0.85,
@@ -3579,6 +3592,8 @@ export function buildTownContentPayload(
       label: def.label,
       wild: def.wild,
       baseCount: def.baseCount,
+      walkSpeed: def.walkSpeed,
+      runSpeed: def.runSpeed,
       prey: [...def.prey],
       nocturnalHunter: def.nocturnalHunter,
       preferenceBiomes: [...SPECIES_PREFERENCE_BIOMES[s]],

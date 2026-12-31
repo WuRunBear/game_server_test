@@ -1700,7 +1700,7 @@
               </div>
               <div class="iv-foot" id="interior-view-foot">室内无法使用 WASD 移动 · 可继续聊天 · 点击「离开」或按 Esc 返回门口</div>
             </div>
-            <div class="key-hint" id="key-hint">WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · 靠近门口可进入 · Esc 取消</div>
+            <div class="key-hint" id="key-hint">WASD/方向键 走路 · Shift 奔跑 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · 靠近门口可进入 · Esc 取消</div>
           </div>
         </section>
 
@@ -2139,7 +2139,7 @@
           <div class="kv-grid">
             <div class="kv"><span class="k">位置</span><span class="v" id="det-visitor-pos">—</span></div>
             <div class="kv"><span class="k">室内</span><span class="v" id="det-visitor-indoor">—</span></div>
-            <div class="kv"><span class="k">移动</span><span class="v" id="det-visitor-move">WASD / 方向键</span></div>
+            <div class="kv"><span class="k">移动</span><span class="v" id="det-visitor-move">WASD/方向键 · Shift 奔跑</span></div>
           </div>
           <div class="detail-actions">
             <button class="btn btn-small js-locate" type="button">定位到地图</button>
@@ -4654,7 +4654,7 @@
       parts.push("作物图层已开启：" + d.crops.plots.length + " 块农田地块（休耕 " + cropStages.fallow +
         "，生长 " + cropStages.growing + "，成熟 " + cropStages.ripe + "）。");
     }
-    parts.push("键盘操作：WASD 或方向键移动访客（室内停用），Esc 关闭图例、离开室内或取消选择，Tab 访问工具栏与侧栏控件。");
+    parts.push("键盘操作：WASD/方向键走路、按住 Shift 奔跑（室内停用），Esc 关闭图例、离开室内或取消选择，Tab 访问工具栏与侧栏控件。");
     var text = parts.join(" ");
     if (el.mapSummary.textContent !== text) el.mapSummary.textContent = text;
   }
@@ -5132,7 +5132,7 @@
     if (keyHintEl) {
       keyHintEl.textContent = state.observer
         ? "只读观察 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · Esc 取消选择"
-        : "WASD / 方向键 移动访客 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · 靠近门口可进入 · Esc 取消";
+        : "WASD/方向键 走路 · Shift 奔跑 · 拖拽平移 · 滚轮缩放 · 点击实体/建筑查看详情 · 靠近门口可进入 · Esc 取消";
     }
     if (state.observer) {
       addLog("info", "已以只读观察者加入世界：身份 " + cleanText(state.participantKey || "—", 48) +
@@ -13803,7 +13803,7 @@
       } else {
         setText(el.detVisitorIndoor, "室外");
       }
-      setText(el.detVisitorMove, vis.indoor ? "室内（已停用）" : "WASD / 方向键");
+      setText(el.detVisitorMove, vis.indoor ? "室内（已停用）" : "WASD/方向键 · Shift 奔跑");
     } else if (kindShown === "building") {
       renderBuildingDetail(building, d);
     } else {
@@ -15665,7 +15665,7 @@
         '<div class="tt-row">访客 · 实体 #' + esc(item.eid) +
         (vtr && Number.isFinite(vtr.x) && Number.isFinite(vtr.y) ? ' · (' + vtr.x.toFixed(1) + ', ' + vtr.y.toFixed(1) + ')' : '') + '</div>' +
         vline +
-        '<div class="tt-sub">WASD / 方向键 移动</div>';
+        '<div class="tt-sub">WASD/方向键 走路 · Shift 奔跑</div>';
     }
     if (hit.kind === "crop") {
       var cplT = hit.plot || {};
@@ -15813,9 +15813,11 @@
       dx = Math.sign(dx) * Math.SQRT1_2;
       dy = Math.sign(dy) * Math.SQRT1_2;
     }
+    var run = state.pressed.has("ShiftLeft") || state.pressed.has("ShiftRight");
     return {
       dx: Math.round(dx * 10000) / 10000 || 0,
-      dy: Math.round(dy * 10000) / 10000 || 0
+      dy: Math.round(dy * 10000) / 10000 || 0,
+      run: run
     };
   }
 
@@ -15832,7 +15834,8 @@
       return;
     }
     var next = computeIntent();
-    if (next.dx === state.lastIntent.dx && next.dy === state.lastIntent.dy) return;
+    if (next.dx === state.lastIntent.dx && next.dy === state.lastIntent.dy &&
+        next.run === !!state.lastIntent.run) return;
     if (!state.joined) return;
     if (sendCommand("move", next, true)) state.lastIntent = next;
   }
@@ -15854,6 +15857,14 @@
     if (isInteractionDialogOpen()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var code = e.code;
+    if (code === "ShiftLeft" || code === "ShiftRight") {
+      if (state.observer || interiorMoveLocked()) return;
+      if (!state.pressed.has(code)) {
+        state.pressed.add(code);
+        syncMovement();
+      }
+      return;
+    }
     if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
       if (state.observer) return;
       e.preventDefault();
@@ -15880,6 +15891,10 @@
 
   function onKeyUp(e) {
     var code = e.code;
+    if (code === "ShiftLeft" || code === "ShiftRight") {
+      if (state.pressed.delete(code)) syncMovement();
+      return;
+    }
     if (Object.prototype.hasOwnProperty.call(MOVE_KEYS, code)) {
       if (state.pressed.delete(code)) syncMovement();
     }
@@ -15931,16 +15946,16 @@
         item(gr, regionColor(r), r.name && r.name !== zh ? zh + " · " + r.name : zh, "region");
       });
     }
-    var g = section("活动状态（居民外环颜色）");
+    var g = section("活动状态（居民脚环颜色）");
     Object.keys(ACTIVITY_ZH).forEach(function (code) { item(g, ACTIVITY_RING[code], ACTIVITY_ZH[code], "ring"); });
     g = section("居民职业（填充颜色）");
     Object.keys(ROLE_ZH).forEach(function (role) { item(g, ROLE_COLORS[role], ROLE_ZH[role]); });
-    g = section("动物物种（形状 + 颜色）");
-    SPECIES_ORDER.forEach(function (sp) { item(g, SPECIES_COLORS[sp], speciesZh(sp) + (sp === "bird" ? "（V 形）" : "")); });
+    g = section("动物物种（像素造型 + 颜色）");
+    SPECIES_ORDER.forEach(function (sp) { item(g, SPECIES_COLORS[sp], speciesZh(sp)); });
     g = section("情绪（Emotions · 主调色）");
     EMOTION_KEYS.forEach(function (key) { item(g, EMOTION_COLORS[key], EMOTION_ZH[key] + "（" + EMOTION_SHORT[key] + "）"); });
     g = section("标记");
-    item(g, "#f8fafc", "访客（菱形）", "diamond");
+    item(g, "#f8fafc", "访客（青衣像素小人）");
     item(g, "#fbbf24", "AI 居民（星标）");
     item(g, "#f59e0b", "选中目标（光环）", "ring");
     item(g, FAV_COLOR, "最爱地点（选中居民，粉色虚线）", "ring");
@@ -16278,7 +16293,7 @@
     wireEvents();
     resizeCanvas();
 
-    addLog("info", "欢迎使用小镇观察台。填写服务器地址后点击“连接”以访客身份加入 town 世界（WASD / 方向键移动访客），或点击“只读观察”不创建访客直接观察。", { tag: "系统", time: "--:--" });
+    addLog("info", "欢迎使用小镇观察台。填写服务器地址后点击“连接”以访客身份加入 town 世界（WASD/方向键走路，Shift 奔跑），或点击“只读观察”不创建访客直接观察。", { tag: "系统", time: "--:--" });
     updateHud(true);
     updateDetail(true);
     updateRoster(true);

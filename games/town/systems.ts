@@ -83,6 +83,7 @@ import {
   MAX_TOWN_EVENTS_PER_TICK,
   NEED_RATES,
   RESIDENT_JOY_BOOST_THRESHOLD,
+  RESIDENT_RUN_STEP,
   RESIDENT_STEP,
   RESTING_ENERGY_BONUS,
   SEASON_FORAGE_REGROWTH,
@@ -96,7 +97,8 @@ import {
   TOWN_TICKS_PER_DAY,
   TOWN_TIME_SCALE,
   VISITOR_RADIUS,
-  VISITOR_STEP,
+  VISITOR_RUN_STEP,
+  VISITOR_WALK_STEP,
   WILDLIFE_SPECIES,
   clockForTick,
   roundTownQuantity,
@@ -142,6 +144,7 @@ import {
 import {
   advanceResident,
   buildRoutine,
+  residentTravelGait,
   runAiDirective,
   runResidentBehavior,
   type ResidentBrainContext,
@@ -917,7 +920,10 @@ export function createResidentSystem(sim: TownSim): System {
       }
 
       const hydroFactor = movementSpeedFactor(world, sim.map, hydroEco, eid);
-      const step = RESIDENT_STEP * AGE_SPEED_FACTOR[info.ageGroup] * hydroFactor;
+      const gait = residentTravelGait(bctx);
+      motion.gait = gait;
+      const baseStep = gait === "run" ? RESIDENT_RUN_STEP : RESIDENT_STEP;
+      const step = baseStep * AGE_SPEED_FACTOR[info.ageGroup] * hydroFactor;
       advanceResident(bctx, step);
 
       socializeEvent(
@@ -1898,7 +1904,7 @@ export function createAnimalSystem(sim: TownSim): System {
           world,
           eid,
           motion,
-          def.fleeSpeed * (1 + emotions.fear / 300) * speedFactor,
+          def.runSpeed * (1 + emotions.fear / 300) * speedFactor,
           map,
         );
         continue;
@@ -1986,7 +1992,7 @@ export function createAnimalSystem(sim: TownSim): System {
               if (!giveUp) {
                 state = setAnimalBehavior(world, eid, state, "hunting");
                 const aggression = emotions.anger >= ANIMAL_HIGH_ANGER_THRESHOLD ? 1.1 : 1;
-                advanceAlongPath(world, eid, motion, def.speed * 1.15 * aggression * speedFactor, map);
+                advanceAlongPath(world, eid, motion, def.runSpeed * aggression * speedFactor, map);
                 continue;
               }
             }
@@ -2023,7 +2029,7 @@ export function createAnimalSystem(sim: TownSim): System {
                   motion.targetTile = preyTile;
                   motion.repathTick = ctx.tick + townTicks(10);
                   state = setAnimalBehavior(world, eid, state, "hunting");
-                  advanceAlongPath(world, eid, motion, def.speed * 1.15 * speedFactor, map);
+                  advanceAlongPath(world, eid, motion, def.runSpeed * speedFactor, map);
                   continue;
                 }
               }
@@ -2209,7 +2215,7 @@ export function createAnimalSystem(sim: TownSim): System {
         state = setAnimalBehavior(world, eid, state, behavior);
       }
 
-      advanceAlongPath(world, eid, motion, def.speed * speedFactor, map);
+      advanceAlongPath(world, eid, motion, def.walkSpeed * speedFactor, map);
     }
 
     if (forageDirty) {
@@ -2251,7 +2257,7 @@ export function createVisitorSystem(sim: TownSim): System {
       const vWorldEid = getWorldEntity(world);
       const vHydroEco = world.getComponent(vWorldEid, TownEcology);
       const hydroFactor = movementSpeedFactor(world, sim.map, vHydroEco, eid);
-      const step = VISITOR_STEP * scale * hydroFactor;
+      const step = (intent.run === true ? VISITOR_RUN_STEP : VISITOR_WALK_STEP) * scale * hydroFactor;
       const dx = (intent.dx / length) * step;
       const dy = (intent.dy / length) * step;
       if (canStandAt(sim.map, transform.x + dx, transform.y + dy, VISITOR_RADIUS)) {

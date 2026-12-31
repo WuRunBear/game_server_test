@@ -38,6 +38,7 @@ export const townMoveCommand: CommandHandler = (
     nx = dx / length;
     ny = dy / length;
   }
+  const run = (payload as { run?: unknown }).run === true;
   const eid = session.entityId;
   if (eid === null) return;
   if (!ctx.world.hasEntity(eid)) return;
@@ -50,7 +51,11 @@ export const townMoveCommand: CommandHandler = (
     ctx.world.setComponent(eid, VisitorIntent, { dx: 0, dy: 0 });
     return;
   }
-  ctx.world.setComponent(eid, VisitorIntent, { dx: Number.isFinite(nx) ? nx : 0, dy: Number.isFinite(ny) ? ny : 0 });
+  ctx.world.setComponent(eid, VisitorIntent, {
+    dx: Number.isFinite(nx) ? nx : 0,
+    dy: Number.isFinite(ny) ? ny : 0,
+    ...(run ? { run: true } : {}),
+  });
 };
 
 /** `say`: `{ text }` 1..120 characters after trimming/control-char stripping. */

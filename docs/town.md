@@ -84,7 +84,7 @@ configuration is not persisted in the snapshot.
 |---|---|
 | `random.ts` | `mulberry32`, `hash32`, `hashString`, deterministic shuffle, clamp/round helpers |
 | `config.ts` | `parseTownGameEnv` + module-load `TOWN_SEED`, `TOWN_RESIDENT_COUNT`, `TOWN_WILDLIFE_COUNT`, `TOWN_DOMESTIC_COUNT`, `TOWN_MUTATION_RATE`, `TOWN_HUMAN_LIFESPAN_DAYS`, `TOWN_GESTATION_DAYS`, `TOWN_HUMAN_CHILD_DAYS`, `TOWN_HUMAN_TEEN_DAYS`, `TOWN_HUMAN_COURTSHIP_DAYS` |
-| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`/`VISITOR_INTERACTIVE_STEP`, `roundTownQuantity`, `townCheckInterval`), tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
+| `content.ts` | Pure enums/types, `TOWN_TICKS_PER_DAY` env read + time-scale helpers (`TOWN_TIME_SCALE`, `townTicks`, `townRate`, `TOWN_MOTION_TIME_SCALE_CAP`/`TOWN_MOTION_TIME_SCALE`/`townMotionRate`, `RESIDENT_RUN_STEP`/`VISITOR_WALK_STEP`/`VISITOR_RUN_STEP`/`VISITOR_INTERACTIVE_WALK_STEP`/`VISITOR_INTERACTIVE_RUN_STEP`, `roundTownQuantity`, `townCheckInterval`), species `walkSpeed`/`runSpeed` table, tile/biome display labels (`TOWN_BIOME_LABELS`), gene loci metadata (`ANIMAL_GENE_LOCI`, `RESIDENT_GENE_LOCI`), species lifecycle/forage tables (`SPECIES_LIFECYCLE`, `FORAGE_BIOME_DENSITY`), clock/weather schedule (`TICKS_PER_HOUR`, `WEATHER_SEGMENT_TICKS = TOWN_TICKS_PER_DAY/8`), role/schedule table, names/homes, species table (speeds/durations scaled), needs/animal tuning (per-tick rates scaled), `TownHumanLifecycleConfig`/`DEFAULT_TOWN_HUMAN_LIFECYCLE` + `HUMAN_*` constants, `ROLE_PRIMARY_SKILL`, `SKILL_IDS`/`SKILL_META`, `MEMORY_KINDS`, `RELATIONSHIP_KINDS`, economy tables (`GOOD_DEFS`, `FOOD_GOODS`, `GROCERY_GOODS`, `IMPORTABLE_GOODS`, `ROLE_DAILY_WAGE`, `PRIVATE_WORKPLACES`, `CROP_DEFS`, `WORKPLACE_RECIPES`, `initialResidentWallet`), interior/housing schema (`INTERIOR_LAYOUTS`, `INTERIOR_DEF_LIST`/`INTERIOR_DEFS`, access/hours/services, `HOME_TIER_DEFS`, `FURNITURE_DEFS`, comfort/cleaning/effect constants, `computeHomeComfort`/`computePublicComfort`/`desiredFurnitureCounts`/`chooseFurnitureKind`/`isInteriorOpenAt`), interaction schema (`INTERACTION_TOPICS`/`INTERACTION_TOPIC_ZH`, `VISITOR_INITIAL_WALLET=30`, inventory caps 9/24, bond cap 8, talk/trade/quest radii/cooldowns/limits, `TRADE_VENUE_DEFS`, `QUEST_TEMPLATES`, `QUEST_DELIVER_GOODS`/`QUEST_FARMER_GOODS`), 2.4 seasons/hazards/health/security schema (`SEASONS`/`SEASON_DAYS`/`YEAR_DAYS`, `seasonForDay`/`yearForDay`/`dayOfSeasonForDay`, `SEASON_WEATHER_WEIGHTS`, `SEASON_CROP_GROWTH`, `SEASON_FORAGE_REGROWTH`, `SEASON_BASE_TEMPERATURE`, `computeTemperature`/`temperatureBandFor`/`TEMPERATURE_BANDS`, `HAZARD_DEFS`/`SEASON_HAZARD_TABLE`/`HAZARD_*`, `isHarshEnvironment`, `ILLNESS_DEFS`/`HEALTH_*`/`CLINIC_*`, `INCIDENT_DEFS`/`SECURITY_*`), command catalog (`enter`/`exit`/`move`/`quest`/`say`/`talk`/`trade`), `buildTownContentPayload` (incl. additive `interaction` and 2.4 `seasons`/`calendar`/`hazards`/`temperatureBands`/`illnesses`/`incidents`/`health`/`security` metadata) |
 | `map.ts` | 128×128 tile map generator with 17 tile types and named ecological/land-use regions, buildings/POIs, walkability/costs, zones, region rectangles (`TOWN_REGIONS`), `buildTownMapPayload`, static `TOWN_PLACE_IDS` |
 | `preferences.ts` | deterministic resident/animal preference generation (biome/trait/favorite/friend weighting from genomes), place weighting/meal choice, animal destination scoring and prey selection |
 | `emotions.ts` | shared basic-emotion baselines/initial values, resident & animal appraisal dynamics (incl. optional interior home comfort / public cleanliness/comfort appraisal, 2.4 temperature-band/hazard/illness discomfort appraisal), genome temperament/fearfulness bias, `dominantEmotion`, `nudgeEmotions` |
@@ -107,7 +107,7 @@ configuration is not persisted in the snapshot.
 | `planner.ts` | `planResidents`, `planAnimals` deterministic rosters + preferences + founder genomes/lifecycles; founder lifecycles/families/skills, deterministic founder wallets (`ResidentPlan.economy`), empty memories, initial relationships; wildlife spawns choose pool tiles matching each animal's favorite biome |
 | `components.ts` | Component tokens + shapes + `ALL_TOWN_COMPONENTS` (incl. persisted server-only `TownWorldMeta` seed, `ResidentEconomy`, `TownEconomy`, `TownCrops`, `TownInteriors`, `VisitorIndoor`, `VisitorProfile`, `VisitorQuests`, `ResidentVisitorBonds`, transient `VisitorInteractionRuntime`, 2.4 `TownHazards`, `TownHealth`, `TownSecurity`, `ResidentHealth`, 2.5 transient replicated `ResidentAIPlan` and expanded transient `TownAIStats` fields `enabled, paused, model, assigned, requests, totalRequests, ok, invalid, errors, fallbacks, skipped, rateLimited, planSteps, planCompletions, promptTokens, completionTokens, totalTokens, avgLatencyMs, circuitState, consecutiveFailures`, and 37 additive `TownStats` counters: 15 economy + 5 interiors/housing + 7 visitor interaction + 10 hazards/health/security; optional transient `TownRuntime.pendingHousingEvent`) |
 | `helpers.ts` | World singleton/runtime/stats defaults/comparison (economy + interiors/housing + visitor interaction + 2.4 hazards/health/security stats, `defaultTownAIStats`/`ensureAiStats`), `makeInitialResidentHealth`, spawn `ResidentEconomy`/`ResidentHealth`, resident/animal/visitor spawn, path movement, event emission, `TownSim` |
-| `brains.ts` | Routine derivation and the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
+| `brains.ts` | Routine derivation, `residentTravelGait` (walk/run decision), the shared resident behavior tree + AI directive interpreter (dynamic friend/rival/memory place weighting, memory hooks; pantry/purchase meal and drink hooks, tavern-seat/bakery-counter service capacity gate with home/packed-lunch fallback, economy-aware errands, major-purchase event; 2.4 illness clinic/rest branches before work/school and `isHarshEnvironment` shelter trigger with optional `hazard` event field) |
 | `systems.ts` | `createTownSystems`: clock, hazards (season/temperature sync + daily 07:00 hazard pass), ecology (seasonal/hazard forage regrowth), human lifecycle, health (20-tick clinic treatment + daily 07:00 illness pass), society (memory/relationships/skills), security (incident resolution + daily 18:00 roll), AI plan system (`createAiPlanSystem` before residents advances/expires `ResidentAIPlan` steps), residents (needs/emotions incl. interior + hazard/illness context), economy (work accrual + daily settlement, seasonal crops), interiors (daily housing pass + deferred `housing` event), animals (lifecycle/birth/death/forage/predation), visitors (skip `VisitorIndoor`) |
 | `commands.ts` | `move`, `say`, `enter`, `exit`, `talk`, `trade`, `quest` and admin-only `ai` command handlers (`ai` omitted from public visitor `content.commands`; interaction handlers live in `interaction.ts`; `ai` handler lives in `ai.ts`; movement ignored while inside) |
 | `offline.ts` | `advanceTownOffline` coarse closed-form offline evolution (paused human/animal biology; timer shifting; capped memory/relationship/skill aging; bounded 3-day offline economy; capped 7-day offline housing; capped 14-day visitor bond decay preserving profiles/quests; 2.4 conservative hazards sync/expiry, capped 3-day health, capped 3-day security with no new hazards/stress/stats/events/money movement) |
@@ -247,11 +247,14 @@ day = 24 real hours) without changing game-time semantics.
   follow full game time, but walking is only slowed up to
   `TOWN_MOTION_TIME_SCALE_CAP = 10`. At scale 1–10 movement steps equal
   `townRate` (so legacy/scale-10 parity holds); at real-time scale 720
-  `RESIDENT_STEP = 0.95 / 10 = 0.095` tiles/tick (~1.9 tiles/s at 20 Hz),
-  animal speeds use `townMotionRate` (e.g. deer 0.024 tiles/tick ≈ 0.48
-  tiles/s), and `VISITOR_STEP = max(0.2, townMotionRate(0.7))` = 0.2 tiles/tick
-  (~4 tiles/s at 20 Hz) in scaled modes (0.7 at legacy). Without the cap the
-  realtime scale gave ~0.0013 tiles/tick (one tile per ~38 real seconds) for
+  `RESIDENT_WALK_STEP = RESIDENT_STEP = 0.95 / 10 = 0.095` tiles/tick (~1.9
+  tiles/s at 20 Hz) and `RESIDENT_RUN_STEP = 1.75 / 10 = 0.175` (~3.5 tiles/s);
+  animal `walkSpeed`/`runSpeed` use `townMotionRate` (e.g. deer walk 0.022 /
+  run 0.046 tiles/tick ≈ 0.44 / 0.92 tiles/s, wolf run ~1.04 tiles/s),
+  `VISITOR_WALK_STEP = max(0.14, townMotionRate(0.7))` = 0.14 (~2.8 tiles/s)
+  and `VISITOR_RUN_STEP = max(0.28, townMotionRate(1.05))` = 0.28 (~5.6
+  tiles/s) in scaled modes (legacy 0.7 / 1.05). Without the cap the realtime
+  scale gave ~0.0013 tiles/tick (one tile per ~38 real seconds) for
   residents/visitors and froze the live world.
 - **Scaled with game time**: all per-tick rates (needs decay/recovery,
   emotion relaxation/appraisal, social/comfort/illness/weather modifiers, animal
@@ -730,6 +733,49 @@ command/event provides base64 plant/water/nutrient/depth grids for the
 dashboard's `生态` overlay and hover probe. Full contract and limits:
 [`docs/town-ecology.md`](town-ecology.md).
 
+### Locomotion: species walk/run speeds (`content.ts`, `systems.ts`, `brains.ts`)
+
+Every creature has a **species-defined** locomotion table with distinct calm
+**walk** and fast **run** speeds. `SPECIES_DEFS[species].walkSpeed` is used for
+ordinary travel/foraging/wandering/resting; `runSpeed` is used for fleeing and
+hunting/chasing. Both are defined in legacy per-tick units and converted with
+`townMotionRate` (full game-time scaling up to 10×, capped at scale 720 so
+realtime stays observable). Realtime values below are tiles/second at 20 Hz
+(legacy values are tiles/tick × 20 Hz; scale-10 labs are 10× slower).
+
+| Species | walkSpeed (legacy/tick → realtime tiles/s) | runSpeed (legacy/tick → realtime tiles/s) |
+| --- | --- | --- |
+| deer | 0.22 → 0.44 | 0.46 → 0.92 |
+| rabbit | 0.18 → 0.36 | 0.40 → 0.80 |
+| fox | 0.22 → 0.44 | 0.46 → 0.92 |
+| wolf | 0.26 → 0.52 | 0.52 → 1.04 |
+| bird | 0.34 → 0.68 | 0.62 → 1.24 |
+| dog | 0.26 → 0.52 | 0.42 → 0.84 |
+| cat | 0.15 → 0.30 | 0.34 → 0.68 |
+| cow | 0.07 → 0.14 | 0.15 → 0.30 |
+| sheep | 0.09 → 0.18 | 0.19 → 0.38 |
+| chicken | 0.07 → 0.14 | 0.22 → 0.44 |
+| horse | 0.18 → 0.36 | 0.42 → 0.84 |
+
+- **Animals**: fleeing uses `runSpeed × (1 + fear/300) × speedGeneFactor ×
+  ageSpeedFactor × satiety × hydro`; hunting/chasing uses `runSpeed ×
+  aggression (1.1 when anger ≥ 60) × speedGeneFactor × ageSpeedFactor ×
+  satiety × hydro`; normal movement uses `walkSpeed` with the same modifiers.
+  `buildTownContentPayload()` exposes `walkSpeed`/`runSpeed` per species.
+- **Residents (human species)**: `RESIDENT_WALK_STEP = townMotionRate(0.95)`
+  and `RESIDENT_RUN_STEP = townMotionRate(1.75)` (legacy 0.95/1.75 tiles/tick;
+  realtime 0.095/0.175 = ~1.9/3.5 tiles/s). `residentTravelGait(ctx)` returns
+  `"run"` while commuting for `shelter`, with any urgent need
+  (hunger/thirst/energy/hygiene/social at `URGENT_*` thresholds), or when
+  already at/after a work/school/lunch start; otherwise `"walk"`. The chosen
+  gait is stored transiently in `ResidentMotion.gait` and movement multiplies
+  by the age factor (`AGE_SPEED_FACTOR`) and hydro depth factor.
+- **Visitors**: `move` payload accepts optional `run: true`; `VISITOR_WALK_STEP`
+  / `VISITOR_RUN_STEP` are 0.7/1.05 at legacy scale and at least
+  0.14/0.28 tiles/tick (~2.8/5.6 tiles/s at 20 Hz) in scaled modes. The town
+  dashboard holds **Shift** to run while WASD/arrows are held and sends
+  `run: true`; releasing Shift returns to walking.
+
 ## Residents (`planner.ts`, `content.ts`, `brains.ts`)
 
 ### Roster & profiles
@@ -763,7 +809,8 @@ dashboard's `生态` overlay and hover probe. Full contract and limits:
 - **Age groups**: child (children), teen (students), elder (retirees), adult
   (workers). Movement speed factor child 0.85, teen 0.95, adult 1.0, elder 0.75
   of `RESIDENT_STEP` (0.95 tiles/tick legacy ≈ 1.58 tiles/game-minute; 0.095
-  ≈ 1.9 tiles/s at realtime via the 10× motion cap).
+  ≈ 1.9 tiles/s at realtime) and `RESIDENT_RUN_STEP` for urgent travel
+  (1.75 legacy; 0.175 ≈ 3.5 tiles/s at realtime).
   Founders are initialized into the age group matching their role; newborn
   residents start as `child` at age 0 (see Human lifecycle below).
 - **Workplaces**: `farmer → farm-field`, `fisher → riverbank`, `baker →
@@ -1013,7 +1060,7 @@ tick of the difference) and receive appraisal deltas (scaled by sensitivity):
   - **Fear** widens effective flee radius
     `baseFleeRadius × (1 + fear/150)`, lengthens flee duration
     (`35 + round(fear×0.2)` ticks) and flee speed
-    (`fleeSpeed × (1 + fear/300)`); fleeing/being chased adds fear; high fear
+    (`runSpeed × (1 + fear/300)`); fleeing/being chased adds fear; high fear
     (≥ 60) without a threat makes prey retreat toward preferred cover; fear
     also adds cover/home bias to destination scoring. Chickens are treated as
     flee-capable with base radius 3.
@@ -1159,8 +1206,9 @@ residents, driven by per-tick context):
 Every action goes through `travelToPlace`/`goToPlace`: while traveling the
 state is `commuting` with the goal/place set; on arrival the state switches to
 the activity and `indoor = (place.kind === "building")`. Travel speed is
-`RESIDENT_STEP` × age factor (`townMotionRate(0.95)`; 0.95 legacy, 0.095
-realtime); movement steps to tile centers via A* path (`advanceAlongPath`).
+`RESIDENT_STEP`/`RESIDENT_RUN_STEP` × age factor (`residentTravelGait`; 0.95/1.75
+legacy, 0.095/0.175 realtime); movement steps to tile centers via A* path
+(`advanceAlongPath`).
 
 **Social encounters & company**: while a resident is `socializing` (or
 `sheltering` at an indoor social venue — tavern/library), if another resident
@@ -3240,7 +3288,7 @@ by largest remainder with stable species-order tie-break
   resident/visitor for prey) within the effective radius
   `baseFleeRadius × (0.8 + 0.4*fearfulness) × (1 + fear/150)` triggers a flee
   path away from the threat (`35 + round(fear × 0.2)` ticks, speed
-  `fleeSpeed × (1 + fear/300) × speedGeneFactor × ageSpeedFactor`, `fleeing`,
+  `runSpeed × (1 + fear/300) × speedGeneFactor × ageSpeedFactor`, `fleeing`,
   fear nudge +6). High fear (≥60) without an immediate threat and not on cover
   triggers a retreat toward the best cover candidate. A calm low-fear rabbit at
   5 tiles from a fox stays; a fearful/high-fearfulness one flees.
@@ -3252,7 +3300,7 @@ by largest remainder with stable species-order tie-break
   get `huntRadius + 4` (fox 13, wolf 15). Prey within hunt radius are scored by
   `selectPreyByPreference` (favoritePrey distance ×0.58, ×0.42 when anger ≥60,
   ×0.95 when joyful ≥60 and already favorite), then the predator chases/repaths
-  every 10 ticks at speed `def.speed × 1.15 × aggression (1.1 when anger ≥60) ×
+  every 10 ticks at speed `def.runSpeed × aggression (1.1 when anger ≥60) ×
   speedGeneFactor × ageSpeedFactor`. Capture radius is
   `clamp(1.15 + 0.35*(predatorSize-0.5) - 0.25*(preySize-0.5), 0.75, 1.75)`
   using expressed `size` phenotypes. A catch destroys the prey entity
@@ -3605,7 +3653,8 @@ Executed in order every tick after queued commands:
     stats and emit bounded events.
 13. `visitorSystem`: for each visitor with `VisitorIntent` and no
     `VisitorIndoor` component, move with non-zero direction using
-    `VISITOR_STEP` (0.7 tiles/tick at legacy; ≥0.2 = ~4 tiles/s at 20 Hz in
+    `VISITOR_WALK_STEP` or `VISITOR_RUN_STEP` when `intent.run === true`
+    (0.7/1.05 tiles/tick legacy; ≥0.14/0.28 = ~2.8/5.6 tiles/s at 20 Hz in
     scaled modes) scaled by intent length (≤1), with tile circle collision
     (`VISITOR_RADIUS = 0.28`) and axis slide. Visitors with `VisitorIndoor` are
     skipped (indoor movement ignored).

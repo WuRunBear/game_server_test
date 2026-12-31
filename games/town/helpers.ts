@@ -531,6 +531,7 @@ export function buildResidentMotion(seed: number, info: ResidentInfoComponent): 
     aiAppliedKey: null,
     skillAcc: {},
     economyWorkAcc: 0,
+    gait: "walk",
   };
 }
 
