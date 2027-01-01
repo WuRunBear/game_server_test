@@ -520,6 +520,76 @@ export interface LifeStorageComponent {
   stock: LifeStorageStock;
 }
 
+export const LIFE_TASK_KINDS = [
+  "build_storehouse",
+  "build_workshop",
+  "stockpile_food",
+  "harvest_crops",
+  "craft_tool",
+] as const;
+export type LifeTaskKind = (typeof LIFE_TASK_KINDS)[number];
+
+export const LIFE_TASK_LABELS: Readonly<Record<LifeTaskKind, string>> = Object.freeze({
+  build_storehouse: "建造仓库",
+  build_workshop: "建造工坊",
+  stockpile_food: "储备食物",
+  harvest_crops: "收获作物",
+  craft_tool: "制作工具",
+});
+
+export const LIFE_TASK_REQUIREMENT_KEYS = [
+  "members",
+  "structures",
+  "campfires",
+  "litCampfires",
+  "shelters",
+  "shelterCapacity",
+  "storehouses",
+  "workshops",
+  "tools",
+  "foodDays",
+  "stable",
+  "stableTicks",
+] as const;
+export type LifeTaskRequirementKey = (typeof LIFE_TASK_REQUIREMENT_KEYS)[number];
+
+export interface LifeTaskRequirement {
+  key: LifeTaskRequirementKey;
+  current: number;
+  target: number;
+  met: boolean;
+}
+
+export interface LifeTask {
+  id: string;
+  settlementId: string;
+  kind: LifeTaskKind;
+  progress: number;
+  target: number;
+  assigneeId: string | null;
+  createdTick: number;
+  updatedTick: number;
+  expiresTick: number;
+}
+
+/** Stage-based long-term objective derived from a settlement's next threshold. */
+export interface LifeSettlementGoal {
+  settlementId: string;
+  stage: LifeStage;
+  targetStage: LifeStage;
+  maintain: boolean;
+  requirements: LifeTaskRequirement[];
+  metCount: number;
+  totalCount: number;
+  updatedTick: number;
+}
+
+export interface LifeTasksComponent {
+  tasks: LifeTask[];
+  goals: LifeSettlementGoal[];
+  nextId: number;
+}
+
 export interface LifeSettlementsComponent {
   settlements: LifeSettlement[];
   nextId: number;
@@ -581,6 +651,12 @@ export const LifeStorage = defineComponent<LifeStorageComponent>("LifeStorage", 
   replicateEveryTicks: 8,
 });
 
+export const LifeTasks = defineComponent<LifeTasksComponent>("LifeTasks", {
+  replicated: true,
+  persist: true,
+  replicateEveryTicks: 10,
+});
+
 /** Scenario-only components (never appended to the default ALL_COMPONENTS). */
 export const ISLAND_LIFE_COMPONENTS = [
   Villager,
@@ -591,6 +667,7 @@ export const ISLAND_LIFE_COMPONENTS = [
   LifeShelter,
   LifeSettlements,
   LifeStorage,
+  LifeTasks,
 ] as const;
 
 export const LIFE_SHELTER_CAPACITY = 6;
@@ -620,6 +697,51 @@ export const LIFE_PLANT_TICKS = 20;
 export const LIFE_HARVEST_TICKS = 12;
 /** Target crop count per settlement: max(1, ceil(members / 6)). */
 export const LIFE_CROPS_PER_MEMBERS = 6;
+/** Per-settlement task board tuning. */
+export const LIFE_TASK_MAX_ACTIVE_PER_SETTLEMENT = 3;
+
+/** Scale concurrent task workers with settlement size so small camps keep socializing. */
+export function lifeSettlementTaskCapacity(members: number): number {
+  if (!Number.isFinite(members) || members <= 0) return 0;
+  return Math.max(
+    1,
+    Math.min(
+      LIFE_TASK_MAX_ACTIVE_PER_SETTLEMENT,
+      Math.floor(Math.max(1, members) / 3),
+    ),
+  );
+}
+export const LIFE_TASK_COOLDOWN_TICKS: Readonly<Record<LifeTaskKind, number>> = Object.freeze({
+  build_storehouse: 600,
+  build_workshop: 600,
+  stockpile_food: 1800,
+  harvest_crops: 2400,
+  craft_tool: 900,
+});
+export const LIFE_TASK_TTL_TICKS: Readonly<Record<LifeTaskKind, number>> = Object.freeze({
+  build_storehouse: 2400,
+  build_workshop: 2400,
+  stockpile_food: 1200,
+  harvest_crops: 600,
+  craft_tool: 1200,
+});
+export const LIFE_TASK_TOOL_TARGETS: Readonly<Record<LifeStage, number>> = Object.freeze({
+  survival: 0,
+  camp: 2,
+  village: 4,
+  town: 4,
+});
+export const LIFE_TASK_STORAGE_FOOD_TARGETS: Readonly<Record<LifeStage, number>> = Object.freeze({
+  survival: 0,
+  camp: 2,
+  village: 3,
+  town: 4,
+});
+export const LIFE_TASK_FOOD_BATCH_MAX = 3;
+
+export function createEmptyLifeTasks(): LifeTasksComponent {
+  return { tasks: [], goals: [], nextId: 1 };
+}
 
 export function createEmptyLifeStorageStock(): LifeStorageStock {
   return {
@@ -748,6 +870,9 @@ export const ISLAND_LIFE_GOAL_CODES = [
   "build_workshop",
   "farm",
   "stockpile",
+  "task_food",
+  "task_harvest",
+  "task_tool",
   "idle",
 ] as const;
 
@@ -1444,7 +1569,8 @@ export type LifeEventKind =
   | "stage"
   | "leisure"
   | "plant"
-  | "harvest";
+  | "harvest"
+  | "task";
 
 export interface LifeEventPayload {
   kind: LifeEventKind;
@@ -1462,8 +1588,21 @@ export interface LifeEventPayload {
   toId?: string;
   toName?: string;
   item?: string;
-  phase?: "founded" | "merged" | "advanced" | "regressed" | "dissolved";
+  phase?:
+    | "founded"
+    | "merged"
+    | "advanced"
+    | "regressed"
+    | "dissolved"
+    | "created"
+    | "completed"
+    | "expired";
   settlementId?: string;
+  taskId?: string;
+  taskKind?: LifeTaskKind;
+  title?: string;
+  progress?: number;
+  target?: number;
   /** For a merge event: the settlement id absorbed into settlementId. */
   absorbedId?: string;
   fromStage?: LifeStage;
@@ -1642,6 +1781,10 @@ export interface LifeStatsCounters {
   nodesRecovered: Record<string, number>;
   ecologySteps: number;
   actionFailures: Record<string, number>;
+  tasksCreated: number;
+  tasksCompleted: number;
+  tasksExpired: number;
+  tasksCompletedByKind: Record<LifeTaskKind, number>;
 }
 
 function createEmptyCounters(): LifeStatsCounters {
@@ -1688,6 +1831,16 @@ function createEmptyCounters(): LifeStatsCounters {
     nodesRecovered: {},
     ecologySteps: 0,
     actionFailures: {},
+    tasksCreated: 0,
+    tasksCompleted: 0,
+    tasksExpired: 0,
+    tasksCompletedByKind: {
+      build_storehouse: 0,
+      build_workshop: 0,
+      stockpile_food: 0,
+      harvest_crops: 0,
+      craft_tool: 0,
+    },
   };
 }
 
@@ -1699,6 +1852,7 @@ function cloneCounters(counters: LifeStatsCounters): LifeStatsCounters {
     animalDeaths: { ...counters.animalDeaths },
     nodesRecovered: { ...counters.nodesRecovered },
     actionFailures: { ...counters.actionFailures },
+    tasksCompletedByKind: { ...counters.tasksCompletedByKind },
   };
 }
 
@@ -1717,6 +1871,7 @@ interface LifeRuntime {
   siteReservations: Map<string, EntityId>;
   facilityReservations: Map<string, EntityId>;
   pairTalkCooldown: Map<string, number>;
+  taskCooldowns: Map<string, number>;
   settlementRegressTicks: Map<string, number>;
   settlementMetrics: Map<string, LifeSettlementMetrics>;
   settlementStructureEids: Map<string, Set<EntityId>>;
@@ -1876,6 +2031,7 @@ function createRuntimeForWorld(world: World): LifeRuntime {
     siteReservations: new Map(),
     facilityReservations: new Map(),
     pairTalkCooldown: new Map(),
+    taskCooldowns: new Map(),
     // Stage/stableTicks persist; the transient regression hysteresis window
     // intentionally resets on restore (documented behavior).
     settlementRegressTicks: new Map(),
@@ -2020,6 +2176,7 @@ export function spawnIslandLifeWorld(world: World): void {
 
   world.setComponent(worldEid, LifeEcology, createInitialLifeEcology(map, seed));
   world.setComponent(worldEid, LifeSettlements, { settlements: [], nextId: 1 });
+  world.setComponent(worldEid, LifeTasks, createEmptyLifeTasks());
 
   // Attach LifeCreature to the existing initial rabbits/boars (main island and
   // islet; main-island creatures are simulated by the life animal system).
@@ -2303,6 +2460,183 @@ function validateRestoredLifeAgents(
   }
 }
 
+function validateLifeTaskEntry(
+  task: unknown,
+  settlementIds: ReadonlyMap<string, LifeSettlement>,
+  seenTaskIds: Set<string>,
+): asserts task is LifeTask {
+  if (!isPlainObject(task)) {
+    throw new Error("Island life snapshot has an invalid LifeTasks entry");
+  }
+  const id = task.id;
+  if (typeof id !== "string" || !/^task-[1-9]\d*$/.test(id)) {
+    throw new Error("Island life snapshot has an invalid task id");
+  }
+  if (seenTaskIds.has(id)) {
+    throw new Error(`Island life snapshot has duplicate task id ${id}`);
+  }
+  seenTaskIds.add(id);
+  if (typeof task.settlementId !== "string" || !settlementIds.has(task.settlementId)) {
+    throw new Error(`Island life snapshot task ${id} references an unknown settlement`);
+  }
+  if (!(LIFE_TASK_KINDS as readonly string[]).includes(task.kind as string)) {
+    throw new Error(`Island life snapshot task ${id} has an invalid kind`);
+  }
+  if (!isNonNegativeSafeInteger(task.progress) || !isNonNegativeSafeInteger(task.target)) {
+    throw new Error(`Island life snapshot task ${id} has an invalid progress/target`);
+  }
+  if (task.target < 1 || task.progress >= task.target) {
+    throw new Error(`Island life snapshot task ${id} has out-of-range progress/target`);
+  }
+  if (task.assigneeId !== null && (typeof task.assigneeId !== "string" || task.assigneeId.length === 0)) {
+    throw new Error(`Island life snapshot task ${id} has an invalid assigneeId`);
+  }
+  for (const key of ["createdTick", "updatedTick", "expiresTick"] as const) {
+    if (!isNonNegativeSafeInteger(task[key])) {
+      throw new Error(`Island life snapshot task ${id} has an invalid ${key}`);
+    }
+  }
+  const createdTick = task.createdTick as number;
+  const updatedTick = task.updatedTick as number;
+  const expiresTick = task.expiresTick as number;
+  if (expiresTick <= createdTick || updatedTick < createdTick) {
+    throw new Error(`Island life snapshot task ${id} has invalid tick ordering`);
+  }
+}
+
+function validateLifeTasksComponent(
+  component: unknown,
+  settlementIds: ReadonlyMap<string, LifeSettlement>,
+): asserts component is LifeTasksComponent {
+  if (!isPlainObject(component)) {
+    throw new Error("Island life snapshot has an invalid LifeTasks state");
+  }
+  if (!Array.isArray(component.tasks) || !Array.isArray(component.goals)) {
+    throw new Error("Island life snapshot LifeTasks tasks/goals must be arrays");
+  }
+  if (!isNonNegativeSafeInteger(component.nextId) || component.nextId < 1) {
+    throw new Error("Island life snapshot LifeTasks nextId is invalid");
+  }
+  const seenTaskIds = new Set<string>();
+  const seenTaskKinds = new Set<string>();
+  const seenAssignees = new Set<string>();
+  let maxTaskNumeric = 0;
+  for (const task of component.tasks) {
+    validateLifeTaskEntry(task, settlementIds, seenTaskIds);
+    const kindKey = `${task.settlementId}:${task.kind}`;
+    if (seenTaskKinds.has(kindKey)) {
+      throw new Error(
+        `Island life snapshot has duplicate active task kind ${task.kind} for ${task.settlementId}`,
+      );
+    }
+    seenTaskKinds.add(kindKey);
+    if (task.assigneeId !== null) {
+      if (seenAssignees.has(task.assigneeId)) {
+        throw new Error(
+          `Island life snapshot assignee ${task.assigneeId} is assigned to multiple tasks`,
+        );
+      }
+      seenAssignees.add(task.assigneeId);
+    }
+    maxTaskNumeric = Math.max(maxTaskNumeric, Number(task.id.slice("task-".length)));
+  }
+  if (component.nextId <= maxTaskNumeric) {
+    throw new Error(
+      `Island life snapshot LifeTasks nextId ${component.nextId} must be greater than max task id ${maxTaskNumeric}`,
+    );
+  }
+  const seenGoalSettlements = new Set<string>();
+  for (const goal of component.goals) {
+    if (!isPlainObject(goal)) {
+      throw new Error("Island life snapshot has an invalid LifeTasks goal");
+    }
+    const settlement =
+      typeof goal.settlementId === "string"
+        ? settlementIds.get(goal.settlementId)
+        : undefined;
+    if (!settlement) {
+      throw new Error("Island life snapshot LifeTasks goal references an unknown settlement");
+    }
+    if (seenGoalSettlements.has(goal.settlementId as string)) {
+      throw new Error(`Island life snapshot has duplicate goal for ${goal.settlementId}`);
+    }
+    seenGoalSettlements.add(goal.settlementId as string);
+    if (!LIFE_STAGE_ORDER.includes(goal.stage as LifeStage)) {
+      throw new Error("Island life snapshot LifeTasks goal has an invalid stage");
+    }
+    if (goal.stage !== settlement.stage) {
+      throw new Error(
+        `Island life snapshot LifeTasks goal stage does not match settlement ${settlement.id}`,
+      );
+    }
+    if (!LIFE_STAGE_ORDER.includes(goal.targetStage as LifeStage)) {
+      throw new Error("Island life snapshot LifeTasks goal has an invalid targetStage");
+    }
+    if (typeof goal.maintain !== "boolean") {
+      throw new Error("Island life snapshot LifeTasks goal has an invalid maintain flag");
+    }
+    const expectedMaintain = goal.stage === "town";
+    const stageIndex = LIFE_STAGE_ORDER.indexOf(goal.stage as LifeStage);
+    const expectedTarget = expectedMaintain
+      ? "town"
+      : (LIFE_STAGE_ORDER[stageIndex + 1] ?? "town");
+    if (goal.maintain !== expectedMaintain || goal.targetStage !== expectedTarget) {
+      throw new Error(
+        `Island life snapshot LifeTasks goal targetStage/maintain is inconsistent for ${settlement.id}`,
+      );
+    }
+    if (!Array.isArray(goal.requirements)) {
+      throw new Error("Island life snapshot LifeTasks goal requirements must be an array");
+    }
+    if (
+      !isNonNegativeSafeInteger(goal.metCount) ||
+      !isNonNegativeSafeInteger(goal.totalCount) ||
+      goal.totalCount !== goal.requirements.length ||
+      goal.metCount > goal.totalCount ||
+      !isNonNegativeSafeInteger(goal.updatedTick)
+    ) {
+      throw new Error("Island life snapshot LifeTasks goal has invalid counts/updatedTick");
+    }
+    const requirementKeys = new Set<string>();
+    let metCount = 0;
+    for (const requirement of goal.requirements) {
+      if (!isPlainObject(requirement)) {
+        throw new Error("Island life snapshot LifeTasks goal has an invalid requirement");
+      }
+      if (
+        typeof requirement.key !== "string" ||
+        !(LIFE_TASK_REQUIREMENT_KEYS as readonly string[]).includes(requirement.key)
+      ) {
+        throw new Error("Island life snapshot LifeTasks goal has an invalid requirement key");
+      }
+      if (requirementKeys.has(requirement.key)) {
+        throw new Error(
+          `Island life snapshot LifeTasks goal for ${settlement.id} has duplicate requirement ${requirement.key}`,
+        );
+      }
+      requirementKeys.add(requirement.key);
+      if (
+        typeof requirement.current !== "number" ||
+        !Number.isFinite(requirement.current) ||
+        requirement.current < 0 ||
+        typeof requirement.target !== "number" ||
+        !Number.isFinite(requirement.target) ||
+        requirement.target < 0 ||
+        typeof requirement.met !== "boolean"
+      ) {
+        throw new Error("Island life snapshot LifeTasks goal requirement values are invalid");
+      }
+      if (requirement.met) metCount += 1;
+    }
+    if (metCount !== goal.metCount) {
+      throw new Error("Island life snapshot LifeTasks goal metCount mismatch");
+    }
+  }
+  if (seenGoalSettlements.size !== settlementIds.size) {
+    throw new Error("Island life snapshot LifeTasks goals must cover every settlement");
+  }
+}
+
 export function restoreIslandLifeState(world: World, state: unknown): void {
   if (!isPlainObject(state)) {
     throw new Error("Invalid island-life snapshot state: expected a plain object");
@@ -2378,6 +2712,11 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
   }
   validateRestoredLifeStorage(world);
   validateRestoredLifeAgents(world, settlementIds);
+  const tasks = world.getComponent(worldEid, LifeTasks);
+  if (!tasks) {
+    throw new Error("Island life snapshot is missing LifeTasks state");
+  }
+  validateLifeTasksComponent(tasks, settlementIds);
   const reconciled = reconcileRestoredLifeSettlements(world, worldEid);
   if (reconciled !== null) {
     world.setComponent(worldEid, LifeSettlements, {
@@ -4785,10 +5124,519 @@ function updateLifeSettlements(ctx: GameContext, runtime: LifeRuntime): void {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Settlement tasks + stage-based long-term goals
+// ---------------------------------------------------------------------------
+
+export function lifeTaskToolTarget(stage: LifeStage): number {
+  return LIFE_TASK_TOOL_TARGETS[stage];
+}
+
+export function lifeTaskStorageFoodTarget(stage: LifeStage): number {
+  return LIFE_TASK_STORAGE_FOOD_TARGETS[stage];
+}
+
+function lifeTaskNumericId(id: string): number {
+  if (!/^task-[1-9]\d*$/.test(id)) return 0;
+  return Number(id.slice("task-".length));
+}
+
+function compareLifeTaskIds(a: string, b: string): number {
+  const na = lifeTaskNumericId(a);
+  const nb = lifeTaskNumericId(b);
+  if (na !== nb) return na - nb;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundTaskRequirementCurrent(value: number): number {
+  return Number.isInteger(value) ? value : Math.round(value * 100) / 100;
+}
+
+/**
+ * Pure stage-based long-term objective for a settlement: the next stage's
+ * threshold checklist (or the town maintenance checklist once at town).
+ */
+export function computeLifeSettlementGoal(
+  settlement: LifeSettlement,
+  metrics: LifeSettlementMetrics,
+  tick: number,
+): LifeSettlementGoal {
+  const stageIndex = LIFE_STAGE_ORDER.indexOf(settlement.stage);
+  const maintain = settlement.stage === "town";
+  const targetStage: LifeStage = maintain
+    ? "town"
+    : (LIFE_STAGE_ORDER[stageIndex + 1] ?? "town");
+  const thresholds = LIFE_STAGE_THRESHOLDS[targetStage as Exclude<LifeStage, "survival">];
+  const stableNow = isLifeSettlementStable(metrics);
+  const requirements: LifeTaskRequirement[] = [];
+  const add = (
+    key: LifeTaskRequirementKey,
+    current: number,
+    target: number,
+    met?: boolean,
+  ): void => {
+    requirements.push({
+      key,
+      current: roundTaskRequirementCurrent(Math.max(0, current)),
+      target: Math.max(0, target),
+      met: met ?? current >= target,
+    });
+  };
+  add("members", metrics.members, thresholds.minMembers);
+  add("structures", metrics.structures, thresholds.minStructures);
+  if (thresholds.minCampfires > 0) {
+    add("campfires", metrics.campfires, thresholds.minCampfires);
+  }
+  if (thresholds.minLitCampfires > 0) {
+    add("litCampfires", metrics.litCampfires, thresholds.minLitCampfires);
+  }
+  if (thresholds.minShelters > 0) {
+    add("shelters", metrics.shelters, thresholds.minShelters);
+  }
+  if (thresholds.minShelterCapacityRatio > 0) {
+    const target = Math.ceil(metrics.members * thresholds.minShelterCapacityRatio);
+    add("shelterCapacity", metrics.shelterCapacity, target);
+  }
+  if (thresholds.minStorehouses > 0) {
+    add("storehouses", metrics.storehouses, thresholds.minStorehouses);
+  }
+  if (thresholds.minWorkshops > 0) {
+    add("workshops", metrics.workshops, thresholds.minWorkshops);
+  }
+  if (thresholds.minTools > 0) {
+    add("tools", metrics.tools, thresholds.minTools);
+  }
+  if (thresholds.minFoodDays > 0) {
+    add(
+      "foodDays",
+      metrics.foodDays,
+      thresholds.minFoodDays,
+      metrics.foodDays >= thresholds.minFoodDays - 1e-9,
+    );
+  }
+  add("stable", stableNow ? 1 : 0, 1);
+  if (thresholds.minStableTicks > 0) {
+    add(
+      "stableTicks",
+      Math.min(settlement.stableTicks, thresholds.minStableTicks),
+      thresholds.minStableTicks,
+      settlement.stableTicks >= thresholds.minStableTicks && stableNow,
+    );
+  }
+  const metCount = requirements.filter((requirement) => requirement.met).length;
+  return {
+    settlementId: settlement.id,
+    stage: settlement.stage,
+    targetStage,
+    maintain,
+    requirements,
+    metCount,
+    totalCount: requirements.length,
+    updatedTick: tick,
+  };
+}
+
+function lifeTaskAllowedAtStage(kind: LifeTaskKind, stage: LifeStage): boolean {
+  if (kind === "build_storehouse" || kind === "stockpile_food" || kind === "craft_tool") {
+    return stage !== "survival";
+  }
+  return stage === "village" || stage === "town";
+}
+
+function emitLifeTaskEvent(
+  ctx: GameContext,
+  phase: "created" | "completed" | "expired",
+  settlement: LifeSettlement | undefined,
+  task: LifeTask,
+  text: string,
+  byName?: string,
+): void {
+  emitLifeEvent(ctx, {
+    kind: "task",
+    phase,
+    taskId: task.id,
+    taskKind: task.kind,
+    title: LIFE_TASK_LABELS[task.kind],
+    settlementId: task.settlementId,
+    progress: task.progress,
+    target: task.target,
+    x: settlement?.x,
+    y: settlement?.y,
+    ...(byName !== undefined ? { byName } : {}),
+    text,
+  });
+}
+
+function finishLifeTask(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  settlement: LifeSettlement | undefined,
+  task: LifeTask,
+  text: string,
+  byName?: string,
+): void {
+  const completedTask: LifeTask = { ...task, progress: task.target };
+  runtime.stats.tasksCompleted += 1;
+  runtime.stats.tasksCompletedByKind[task.kind] =
+    (runtime.stats.tasksCompletedByKind[task.kind] ?? 0) + 1;
+  runtime.taskCooldowns.set(
+    `${task.settlementId}:${task.kind}`,
+    ctx.tick + LIFE_TASK_COOLDOWN_TICKS[task.kind],
+  );
+  emitLifeTaskEvent(ctx, "completed", settlement, completedTask, text, byName);
+}
+
+/**
+ * Progress an active own-settlement task from an action hook. Any member's
+ * contribution counts for community storage/harvest/craft tasks; the task is
+ * removed and a `task` completed event emitted when progress reaches target.
+ */
+function recordLifeTaskProgress(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  settlementId: string | null | undefined,
+  kind: LifeTaskKind,
+  amount: number,
+  byName?: string,
+): void {
+  if (typeof settlementId !== "string" || !Number.isFinite(amount) || amount <= 0) return;
+  const world = ctx.world;
+  const component = world.getComponent(runtime.worldEid, LifeTasks);
+  if (!component) return;
+  const index = component.tasks.findIndex(
+    (task) => task.settlementId === settlementId && task.kind === kind,
+  );
+  if (index < 0) return;
+  const task = component.tasks[index]!;
+  const added = Math.max(0, Math.floor(amount));
+  if (added <= 0) return;
+  const nextProgress = Math.min(task.target, task.progress + added);
+  if (nextProgress <= task.progress) return;
+  const updated: LifeTask = { ...task, progress: nextProgress, updatedTick: ctx.tick };
+  if (nextProgress >= task.target) {
+    const settlement = getPersistedSettlement(world, runtime, settlementId);
+    const tasks = component.tasks.filter((_, i) => i !== index);
+    world.setComponent(runtime.worldEid, LifeTasks, {
+      tasks,
+      goals: component.goals,
+      nextId: component.nextId,
+    });
+    const label = LIFE_TASK_LABELS[kind];
+    finishLifeTask(
+      ctx,
+      runtime,
+      settlement,
+      updated,
+      byName ? `${byName}推动了任务完成：${label}` : `任务完成：${label}`,
+      byName,
+    );
+  } else {
+    const tasks = component.tasks.slice();
+    tasks[index] = updated;
+    world.setComponent(runtime.worldEid, LifeTasks, {
+      tasks,
+      goals: component.goals,
+      nextId: component.nextId,
+    });
+  }
+}
+
+function updateLifeTasks(ctx: GameContext, runtime: LifeRuntime): void {
+  const world = ctx.world;
+  const tick = ctx.tick;
+  const worldEid = runtime.worldEid;
+  const component = world.getComponent(worldEid, LifeTasks);
+  const settlementsComponent = world.getComponent(worldEid, LifeSettlements);
+  if (!component || !settlementsComponent) return;
+  const settlements = settlementsComponent.settlements
+    .slice()
+    .sort((a, b) => compareSettlementIds(a.id, b.id));
+  const settlementById = new Map(settlements.map((settlement) => [settlement.id, settlement]));
+  const metricsById = new Map<string, LifeSettlementMetrics>();
+  for (const settlement of settlements) {
+    metricsById.set(
+      settlement.id,
+      runtime.settlementMetrics.get(settlement.id) ??
+        lifeSettlementMetricsFromSaved(settlement),
+    );
+  }
+  const goals: LifeSettlementGoal[] = settlements.map((settlement) =>
+    computeLifeSettlementGoal(settlement, metricsById.get(settlement.id)!, tick),
+  );
+  const aliveMembersBySettlement = new Map<
+    string,
+    Array<{ state: LifeNpcRuntime; agent: LifeAgentComponent; eid: EntityId }>
+  >();
+  for (const state of runtime.npcs) {
+    if (state.dead || !world.hasEntity(state.eid)) continue;
+    const agent = world.getComponent(state.eid, LifeAgent);
+    if (!agent || typeof agent.settlementId !== "string") continue;
+    let list = aliveMembersBySettlement.get(agent.settlementId);
+    if (!list) {
+      list = [];
+      aliveMembersBySettlement.set(agent.settlementId, list);
+    }
+    list.push({ state, agent, eid: state.eid });
+  }
+  const readyCenters =
+    settlements.length > 0 ? getPersistedSettlementCenters(world, runtime) : [];
+  let nextId = Math.max(1, component.nextId);
+  const tasks: LifeTask[] = [];
+
+  // Reconcile existing tasks: drop orphans, expire deadlines, complete build
+  // projects whose facility now exists, clear invalid assignees.
+  for (const raw of component.tasks) {
+    const settlement = settlementById.get(raw.settlementId);
+    if (!settlement) continue;
+    const metrics = metricsById.get(settlement.id)!;
+    const task: LifeTask = { ...raw };
+    if (task.expiresTick <= tick) {
+      runtime.stats.tasksExpired += 1;
+      runtime.taskCooldowns.set(
+        `${task.settlementId}:${task.kind}`,
+        tick + LIFE_TASK_COOLDOWN_TICKS[task.kind],
+      );
+      emitLifeTaskEvent(
+        ctx,
+        "expired",
+        settlement,
+        task,
+        `任务过期：${LIFE_TASK_LABELS[task.kind]}`,
+      );
+      continue;
+    }
+    if (task.kind === "build_storehouse" && metrics.storehouses >= 1) {
+      finishLifeTask(
+        ctx,
+        runtime,
+        settlement,
+        task,
+        "聚落仓库建成，任务完成：建造仓库",
+      );
+      continue;
+    }
+    if (task.kind === "build_workshop" && metrics.workshops >= 1) {
+      finishLifeTask(
+        ctx,
+        runtime,
+        settlement,
+        task,
+        "聚落工坊建成，任务完成：建造工坊",
+      );
+      continue;
+    }
+    if (!lifeTaskAllowedAtStage(task.kind, settlement.stage)) {
+      runtime.stats.tasksExpired += 1;
+      runtime.taskCooldowns.set(
+        `${task.settlementId}:${task.kind}`,
+        tick + LIFE_TASK_COOLDOWN_TICKS[task.kind],
+      );
+      emitLifeTaskEvent(
+        ctx,
+        "expired",
+        settlement,
+        task,
+        `任务取消：${LIFE_TASK_LABELS[task.kind]}`,
+      );
+      continue;
+    }
+    if (task.assigneeId !== null) {
+      const member = (aliveMembersBySettlement.get(settlement.id) ?? []).find(
+        (candidate) => candidate.state.id === task.assigneeId,
+      );
+      if (!member) {
+        task.assigneeId = null;
+        task.updatedTick = tick;
+      } else if (
+        task.kind === "craft_tool" &&
+        countItem(getInventory(world, member.eid), "spear") > 0
+      ) {
+        task.assigneeId = null;
+        task.updatedTick = tick;
+      }
+    }
+    tasks.push(task);
+  }
+
+  const activeCountBySettlement = new Map<string, number>();
+  const activeKindsBySettlement = new Map<string, Set<LifeTaskKind>>();
+  for (const task of tasks) {
+    activeCountBySettlement.set(
+      task.settlementId,
+      (activeCountBySettlement.get(task.settlementId) ?? 0) + 1,
+    );
+    let kinds = activeKindsBySettlement.get(task.settlementId);
+    if (!kinds) {
+      kinds = new Set<LifeTaskKind>();
+      activeKindsBySettlement.set(task.settlementId, kinds);
+    }
+    kinds.add(task.kind);
+  }
+  const assignedIds = new Set<string>();
+  for (const task of tasks) {
+    if (task.assigneeId !== null) assignedIds.add(task.assigneeId);
+  }
+
+  for (const settlement of settlements) {
+    if (settlement.stage === "survival") continue;
+    const settlementMembers = aliveMembersBySettlement.get(settlement.id) ?? [];
+    if (settlementMembers.length === 0) continue;
+    const metrics = metricsById.get(settlement.id)!;
+    const farmStage = settlement.stage === "village" || settlement.stage === "town";
+    const desired: Array<{ kind: LifeTaskKind; target: number }> = [];
+    if (metrics.storehouses < 1) {
+      desired.push({ kind: "build_storehouse", target: 1 });
+    }
+    if (farmStage && metrics.workshops < 1) {
+      desired.push({ kind: "build_workshop", target: 1 });
+    }
+    if (
+      metrics.tools < lifeTaskToolTarget(settlement.stage) &&
+      settlementMembers.some(
+        (member) => countItem(getInventory(world, member.eid), "spear") === 0,
+      )
+    ) {
+      desired.push({ kind: "craft_tool", target: 1 });
+    }
+    if (farmStage) {
+      const readyCrops = countOwnedCropsForSettlement(
+        world,
+        readyCenters,
+        settlement,
+      ).ready;
+      if (readyCrops > 0) {
+        desired.push({ kind: "harvest_crops", target: Math.min(2, readyCrops) });
+      }
+    }
+    if (metrics.storehouses >= 1) {
+      const storageTotal =
+        metrics.storageFood + metrics.storageWood + metrics.storageStone;
+      const freeCapacity = metrics.storageCapacity - storageTotal;
+      const foodTarget = lifeTaskStorageFoodTarget(settlement.stage);
+      if (freeCapacity > 0 && metrics.storageFood < foodTarget) {
+        const shortfall = foodTarget - metrics.storageFood;
+        const target = Math.min(LIFE_TASK_FOOD_BATCH_MAX, shortfall, freeCapacity);
+        if (target > 0) {
+          const hasFoodSource =
+            anyNodeWithRemaining(runtime, world, ["berry_bush"]) ||
+            settlementMembers.some(
+              (member) => countItem(getInventory(world, member.eid), "berry") >= 2,
+            );
+          if (hasFoodSource) desired.push({ kind: "stockpile_food", target });
+        }
+      }
+    }
+    const taskCapacity = lifeSettlementTaskCapacity(metrics.members);
+    for (const draft of desired) {
+      if ((activeCountBySettlement.get(settlement.id) ?? 0) >= taskCapacity) {
+        break;
+      }
+      let kinds = activeKindsBySettlement.get(settlement.id);
+      if (!kinds) {
+        kinds = new Set<LifeTaskKind>();
+        activeKindsBySettlement.set(settlement.id, kinds);
+      }
+      if (kinds.has(draft.kind)) continue;
+      const cooldownKey = `${settlement.id}:${draft.kind}`;
+      const cooldownUntil = runtime.taskCooldowns.get(cooldownKey);
+      if (cooldownUntil !== undefined) {
+        if (cooldownUntil > tick) continue;
+        runtime.taskCooldowns.delete(cooldownKey);
+      }
+      const task: LifeTask = {
+        id: `task-${nextId}`,
+        settlementId: settlement.id,
+        kind: draft.kind,
+        progress: 0,
+        target: draft.target,
+        assigneeId: null,
+        createdTick: tick,
+        updatedTick: tick,
+        expiresTick: tick + LIFE_TASK_TTL_TICKS[draft.kind],
+      };
+      nextId += 1;
+      runtime.stats.tasksCreated += 1;
+      tasks.push(task);
+      kinds.add(draft.kind);
+      activeCountBySettlement.set(
+        settlement.id,
+        (activeCountBySettlement.get(settlement.id) ?? 0) + 1,
+      );
+      emitLifeTaskEvent(
+        ctx,
+        "created",
+        settlement,
+        task,
+        `聚落发布任务：${LIFE_TASK_LABELS[draft.kind]}${
+          draft.target > 1 ? " ×" + draft.target : ""
+        }`,
+      );
+    }
+  }
+
+  // Deterministically assign open tasks to free, suitable settlement members.
+  tasks.sort((a, b) => compareLifeTaskIds(a.id, b.id));
+  for (const task of tasks) {
+    if (task.assigneeId !== null) continue;
+    const members = aliveMembersBySettlement.get(task.settlementId) ?? [];
+    const taskSalt = hashString(task.id);
+    let best: { state: LifeNpcRuntime; eid: EntityId } | null = null;
+    let bestScore = -Infinity;
+    for (const member of members) {
+      if (assignedIds.has(member.state.id)) continue;
+      if (member.agent.health <= 30) continue;
+      if (
+        task.kind === "craft_tool" &&
+        countItem(getInventory(world, member.eid), "spear") > 0
+      ) {
+        continue;
+      }
+      let score =
+        hash32(member.state.eid, taskSalt, 0x7a5c) / 4294967296 +
+        member.state.traits.diligence * 0.6;
+      if (
+        (task.kind === "stockpile_food" || task.kind === "harvest_crops") &&
+        member.state.traits.foodPreference === "berries"
+      ) {
+        score += 0.35;
+      }
+      if (
+        member.agent.hunger >= 50 &&
+        member.agent.thirst >= 50 &&
+        member.agent.health >= 50 &&
+        member.agent.warmth >= 40 &&
+        member.agent.energy >= 30
+      ) {
+        score += 0.75;
+      }
+      if (
+        score > bestScore + 1e-9 ||
+        (Math.abs(score - bestScore) <= 1e-9 &&
+          (best === null || member.state.id < best.state.id))
+      ) {
+        best = { state: member.state, eid: member.eid };
+        bestScore = score;
+      }
+    }
+    if (best !== null) {
+      task.assigneeId = best.state.id;
+      task.updatedTick = tick;
+      assignedIds.add(best.state.id);
+    }
+  }
+
+  for (const key of [...runtime.taskCooldowns.keys()]) {
+    const settlementId = key.slice(0, key.indexOf(":"));
+    if (!settlementById.has(settlementId)) runtime.taskCooldowns.delete(key);
+  }
+  world.setComponent(worldEid, LifeTasks, { tasks, goals, nextId });
+}
+
 export const lifeSettlementSystem: System = (ctx: GameContext): void => {
   if (ctx.tick % LIFE_SETTLEMENT_STEP_TICKS !== 0) return;
   const runtime = getLifeRuntime(ctx.world);
   updateLifeSettlements(ctx, runtime);
+  updateLifeTasks(ctx, runtime);
   persistLifeStats(ctx.world, runtime);
 };
 
@@ -6071,6 +6919,9 @@ const GOAL_ORDER: Readonly<Record<string, number>> = {
   build_workshop: 6,
   farm: 7,
   stockpile: 8,
+  task_food: 8,
+  task_harvest: 8,
+  task_tool: 8,
   heal: 9,
   leisure: 10,
   idle: 11,
@@ -6109,6 +6960,9 @@ export interface LifeUtilityContext {
   workPreference?: number;
   /** Current count of own-settlement crops (0 triggers mild farm urgency). */
   settlementCrops?: number;
+  /** Assigned settlement task goal to bias above routine duties (when safe). */
+  guidedGoal?: LifeGoalId;
+  guidedScore?: number;
 }
 
 export interface LifeUtilityScore {
@@ -6288,6 +7142,13 @@ export function computeLifeGoalScores(input: LifeUtilityContext): LifeUtilitySco
   ) {
     scores.push({ goal: "leisure", score: 8 + traits.sociability * 7 });
   }
+  if (input.guidedGoal !== undefined && (input.guidedScore ?? 0) > 0) {
+    const guidedGoal = input.guidedGoal;
+    const guidedScore = input.guidedScore!;
+    const existing = scores.find((entry) => entry.goal === guidedGoal);
+    if (existing) existing.score = Math.max(existing.score, guidedScore);
+    else scores.push({ goal: guidedGoal, score: guidedScore });
+  }
   scores.sort(
     (a, b) =>
       b.score - a.score ||
@@ -6446,6 +7307,13 @@ function buildPlannerStateForNpc(
     (carriedFood > LIFE_STORAGE_FOOD_RESERVE ||
       count("wood") > LIFE_STORAGE_WOOD_RESERVE ||
       count("stone") > LIFE_STORAGE_STONE_RESERVE);
+  const taskFoodActive =
+    goalId === "task_food" &&
+    !survivalStage &&
+    settlement !== undefined &&
+    storageHasCapacity;
+  const taskHarvestActive =
+    goalId === "task_harvest" && farmStage && settlement !== undefined;
   return initialLifePlannerState({
     wood: Math.min(9, count("wood")),
     stone: Math.min(5, count("stone")),
@@ -6488,6 +7356,11 @@ function buildPlannerStateForNpc(
       settlement !== undefined &&
       findNearestReadyOwnCrop(world, runtime, agent, x, y) !== null,
     cropPlanted: false,
+    canTaskStockpile: taskFoodActive,
+    canTaskHarvest: taskHarvestActive,
+    taskFoodReady: carriedFood > LIFE_STORAGE_FOOD_RESERVE,
+    taskFoodDeposited: false,
+    taskHarvested: false,
   });
 }
 
@@ -6567,6 +7440,7 @@ function thinkNpc(
   const hasCooked = countItem(inv, "cooked_fish") + countItem(inv, "cooked_meat") > 0;
   const hasFood = hasBerry || hasRaw || hasCooked;
   const hasHerb = countItem(inv, "herb") > 0;
+  const hasSpear = countItem(inv, "spear") > 0;
   const shelterNear = nearestShelter(world, x, y, 35) !== null;
   const stage = settlementStageOf(agent);
   agent.stage = stage;
@@ -6635,6 +7509,61 @@ function thinkNpc(
     0.05,
     0.95,
   );
+  let guidedGoal: LifeGoalId | undefined;
+  let guidedScore = 0;
+  const taskComponent = world.getComponent(runtime.worldEid, LifeTasks);
+  const assignedTask =
+    taskComponent !== undefined && typeof agent.settlementId === "string"
+      ? taskComponent.tasks.find(
+          (task) =>
+            task.assigneeId === state.id &&
+            task.settlementId === agent.settlementId,
+        )
+      : undefined;
+  const safeForTask =
+    agent.hunger >= 50 &&
+    agent.thirst >= 50 &&
+    agent.warmth >= 40 &&
+    agent.health >= 45 &&
+    agent.energy >= 30;
+  if (assignedTask !== undefined && safeForTask) {
+    if (
+      assignedTask.kind === "build_storehouse" &&
+      stage !== "survival" &&
+      storehouseNeeded
+    ) {
+      guidedGoal = "build_storehouse";
+    } else if (
+      assignedTask.kind === "build_workshop" &&
+      farmStage &&
+      workshopNeeded
+    ) {
+      guidedGoal = "build_workshop";
+    } else if (
+      assignedTask.kind === "stockpile_food" &&
+      stage !== "survival" &&
+      settlement !== undefined &&
+      storageHasCapacity
+    ) {
+      guidedGoal = "task_food";
+    } else if (
+      assignedTask.kind === "harvest_crops" &&
+      farmStage &&
+      settlement !== undefined &&
+      findNearestReadyOwnCrop(world, runtime, agent, x, y) !== null
+    ) {
+      guidedGoal = "task_harvest";
+    } else if (
+      assignedTask.kind === "craft_tool" &&
+      stage !== "survival" &&
+      !hasSpear
+    ) {
+      guidedGoal = "task_tool";
+    }
+    if (guidedGoal !== undefined) {
+      guidedScore = 28 + state.traits.diligence * 6;
+    }
+  }
   const scores: LifeUtilityScore[] = computeLifeGoalScores({
     agent: { ...agent, stage },
     traits: state.traits,
@@ -6656,6 +7585,8 @@ function thinkNpc(
     stockpileReady,
     workPreference,
     settlementCrops: settlementCrops.total,
+    guidedGoal,
+    guidedScore,
   });
   const top = scores[0];
   const activePlan = state.plan !== null && state.planIndex < state.plan.length;
@@ -6890,6 +7821,7 @@ const GATHER_CONFIG: Readonly<
   >
 > = {
   gather_berries: { kinds: ["berry_bush"], ticks: 14 },
+  gather_task_berries: { kinds: ["berry_bush"], ticks: 14 },
   gather_wood: { kinds: ["tree", "driftwood"], ticks: 20 },
   gather_stone: { kinds: ["stone"], ticks: 22 },
   gather_herb: { kinds: ["herb"], ticks: 14 },
@@ -7037,6 +7969,7 @@ function runtimeStatsCraft(
     y: transform?.y,
     text: `${agent.name}制作了${ITEMS[itemId]?.label ?? itemId}`,
   });
+  recordLifeTaskProgress(ctx, runtime, agent.settlementId, "craft_tool", 1, agent.name);
 }
 
 function handleEat(
@@ -8330,24 +9263,27 @@ function handleEatFromStorage(
   return "done";
 }
 
-export function depositCarriedSurplus(
+function depositCarriedSurplusDetailed(
   world: World,
   eid: EntityId,
   storehouseEid: EntityId,
-): number {
+  foodOnly: boolean = false,
+): { total: number; food: number } {
   const storage = world.getComponent(storehouseEid, LifeStorage);
-  if (!storage) return 0;
+  if (!storage) return { total: 0, food: 0 };
   let remainingCapacity = Math.max(0, storage.capacity - lifeStorageTotal(storage));
-  if (remainingCapacity <= 0) return 0;
+  if (remainingCapacity <= 0) return { total: 0, food: 0 };
   const inv = getInventory(world, eid);
-  let deposited = 0;
+  let total = 0;
+  let food = 0;
   const tryDeposit = (itemId: LifeStorageItemId, wanted: number): void => {
     if (wanted <= 0 || remainingCapacity <= 0) return;
     const available = countItem(getInventory(world, eid), itemId);
     const count = Math.min(available, wanted, remainingCapacity);
     if (count <= 0) return;
     if (!depositInventoryItemToStorage(world, eid, storehouseEid, itemId, count)) return;
-    deposited += count;
+    total += count;
+    if (itemId !== "wood" && itemId !== "stone") food += count;
     remainingCapacity -= count;
   };
   const foodOrder: readonly LifeStorageItemId[] = [
@@ -8364,22 +9300,32 @@ export function depositCarriedSurplus(
     if (foodExcess <= 0 || remainingCapacity <= 0) break;
     const want = Math.min(foodExcess, countItem(getInventory(world, eid), itemId));
     if (want <= 0) continue;
-    const before = deposited;
+    const before = total;
     tryDeposit(itemId, want);
-    foodExcess -= deposited - before;
+    foodExcess -= total - before;
   }
-  tryDeposit(
-    "wood",
-    Math.max(0, countItem(getInventory(world, eid), "wood") - LIFE_STORAGE_WOOD_RESERVE),
-  );
-  tryDeposit(
-    "stone",
-    Math.max(
-      0,
-      countItem(getInventory(world, eid), "stone") - LIFE_STORAGE_STONE_RESERVE,
-    ),
-  );
-  return deposited;
+  if (!foodOnly) {
+    tryDeposit(
+      "wood",
+      Math.max(0, countItem(getInventory(world, eid), "wood") - LIFE_STORAGE_WOOD_RESERVE),
+    );
+    tryDeposit(
+      "stone",
+      Math.max(
+        0,
+        countItem(getInventory(world, eid), "stone") - LIFE_STORAGE_STONE_RESERVE,
+      ),
+    );
+  }
+  return { total, food };
+}
+
+export function depositCarriedSurplus(
+  world: World,
+  eid: EntityId,
+  storehouseEid: EntityId,
+): number {
+  return depositCarriedSurplusDetailed(world, eid, storehouseEid).total;
 }
 
 function handleDepositSurplus(
@@ -8439,10 +9385,119 @@ function handleDepositSurplus(
   ) {
     return "failed";
   }
-  const deposited = depositCarriedSurplus(world, state.eid, storehouseEid);
-  if (deposited <= 0) return "failed";
+  const deposited = depositCarriedSurplusDetailed(world, state.eid, storehouseEid);
+  if (deposited.total <= 0) return "failed";
   runtime.stats.deposits += 1;
-  runtime.stats.depositedUnits += deposited;
+  runtime.stats.depositedUnits += deposited.total;
+  if (deposited.food > 0) {
+    recordLifeTaskProgress(
+      ctx,
+      runtime,
+      agent.settlementId,
+      "stockpile_food",
+      deposited.food,
+      agent.name,
+    );
+  }
+  return "done";
+}
+
+function handleDepositTaskFood(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+): ActionStatus {
+  const world = ctx.world;
+  if (sharedStorageSettlementForAgent(world, runtime, agent) === null) return "failed";
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  const activeTask =
+    typeof agent.settlementId === "string"
+      ? world
+          .getComponent(runtime.worldEid, LifeTasks)
+          ?.tasks.find(
+            (task) =>
+              task.settlementId === agent.settlementId &&
+              task.kind === "stockpile_food",
+          )
+      : undefined;
+  if (activeTask === undefined) return "superseded";
+  if (state.targetEid === null) {
+    const info = findOwnSettlementStorehouse(
+      world,
+      runtime,
+      agent,
+      transform.x,
+      transform.y,
+      (storage) => lifeStorageTotal(storage) < storage.capacity,
+    );
+    if (!info) return "failed";
+    state.targetEid = info.eid;
+    state.progress = 0;
+  }
+  const storehouseEid = state.targetEid;
+  if (!isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)) {
+    return "failed";
+  }
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  const storeTransform = world.getTransform(storehouseEid);
+  if (!storage || !storeTransform || storeTransform.space !== DEFAULT_SPACE) return "failed";
+  if (lifeStorageTotal(storage) >= storage.capacity) return "failed";
+  const dist = Math.hypot(storeTransform.x - transform.x, storeTransform.y - transform.y);
+  if (dist > LIFE_STORAGE_INTERACT_RANGE) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      storeTransform.x,
+      storeTransform.y,
+      ISLAND_LIFE_NPC_SPEED,
+      LIFE_STORAGE_INTERACT_RANGE - 0.2,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  agent.action = "storing";
+  state.progress += 1;
+  if (state.progress < LIFE_STORAGE_DEPOSIT_TICKS) return "running";
+  if (
+    sharedStorageSettlementForAgent(world, runtime, agent) === null ||
+    !isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)
+  ) {
+    return "failed";
+  }
+  const freshTask =
+    typeof agent.settlementId === "string"
+      ? world
+          .getComponent(runtime.worldEid, LifeTasks)
+          ?.tasks.find(
+            (task) =>
+              task.settlementId === agent.settlementId &&
+              task.kind === "stockpile_food",
+          )
+      : undefined;
+  if (freshTask === undefined) return "superseded";
+  const deposited = depositCarriedSurplusDetailed(
+    world,
+    state.eid,
+    storehouseEid,
+    true,
+  );
+  if (deposited.food <= 0) return "failed";
+  runtime.stats.deposits += 1;
+  runtime.stats.depositedUnits += deposited.food;
+  recordLifeTaskProgress(
+    ctx,
+    runtime,
+    agent.settlementId,
+    "stockpile_food",
+    deposited.food,
+    agent.name,
+  );
   return "done";
 }
 
@@ -8725,6 +9780,14 @@ function handleHarvestCrop(
     count: CROP_BERRY_YIELD,
     text: `${agent.name}收获了浆果`,
   });
+  recordLifeTaskProgress(
+    ctx,
+    runtime,
+    freshSettlement.id,
+    "harvest_crops",
+    1,
+    agent.name,
+  );
   return "done";
 }
 
@@ -8767,10 +9830,13 @@ function executeNpcAction(
   if (actionId === "deposit_surplus") {
     return handleDepositSurplus(ctx, runtime, walls, state, agent);
   }
+  if (actionId === "deposit_task_food") {
+    return handleDepositTaskFood(ctx, runtime, walls, state, agent);
+  }
   if (actionId === "plant_crop") {
     return handlePlantCrop(ctx, runtime, walls, state, agent);
   }
-  if (actionId === "harvest_crop") {
+  if (actionId === "harvest_crop" || actionId === "harvest_task_crop") {
     return handleHarvestCrop(ctx, runtime, walls, state, agent);
   }
   if (actionId === "refuel_fire") {
@@ -9151,6 +10217,15 @@ export interface IslandLifeStats {
   cropHarvested: number;
   cropsPlanted: number;
   cropsReady: number;
+  tasks: {
+    active: number;
+    created: number;
+    completed: number;
+    expired: number;
+    completedByKind: Record<LifeTaskKind, number>;
+    goals: LifeSettlementGoal[];
+    list: LifeTask[];
+  };
   settlements: {
     count: number;
     totalMembers: number;
@@ -9426,6 +10501,19 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
     settlementTotalMembers += settlement.members;
   }
   const unaffiliated = agents.filter((agent) => agent.settlementId === null).length;
+  const lifeTasks =
+    worldEid !== undefined ? world.getComponent(worldEid, LifeTasks) : undefined;
+  const taskGoals = (lifeTasks?.goals ?? [])
+    .slice()
+    .sort((a, b) => compareSettlementIds(a.settlementId, b.settlementId))
+    .map((goal) => ({
+      ...goal,
+      requirements: goal.requirements.map((requirement) => ({ ...requirement })),
+    }));
+  const taskList = (lifeTasks?.tasks ?? [])
+    .slice()
+    .sort((a, b) => compareLifeTaskIds(a.id, b.id))
+    .map((task) => ({ ...task }));
 
   return {
     scenario: ISLAND_LIFE_SCENARIO,
@@ -9476,6 +10564,15 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
     cropHarvested: stats.cropsHarvested,
     cropsPlanted,
     cropsReady,
+    tasks: {
+      active: taskList.length,
+      created: stats.tasksCreated,
+      completed: stats.tasksCompleted,
+      expired: stats.tasksExpired,
+      completedByKind: { ...stats.tasksCompletedByKind },
+      goals: taskGoals,
+      list: taskList,
+    },
     settlements: {
       count: settlementList.length,
       totalMembers: settlementTotalMembers,

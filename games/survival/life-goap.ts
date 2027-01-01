@@ -66,7 +66,10 @@ export type LifeGoalId =
   | "build_storehouse"
   | "build_workshop"
   | "farm"
-  | "stockpile";
+  | "stockpile"
+  | "task_food"
+  | "task_harvest"
+  | "task_tool";
 
 const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
   {
@@ -299,6 +302,31 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     effects: { cropPlanted: true, plantReady: false },
   },
   {
+    id: "gather_task_berries",
+    label: "gather extra berries for settlement task",
+    cost: 2,
+    preconditions: {
+      canTaskStockpile: true,
+      berriesAvailable: true,
+      taskFoodReady: false,
+    },
+    effects: { taskFoodReady: true, hasBerry: true, hasFood: true },
+  },
+  {
+    id: "deposit_task_food",
+    label: "deposit task food in storehouse",
+    cost: 2,
+    preconditions: { canTaskStockpile: true, taskFoodReady: true },
+    effects: { taskFoodReady: false, taskFoodDeposited: true },
+  },
+  {
+    id: "harvest_task_crop",
+    label: "harvest crop for settlement task",
+    cost: 1,
+    preconditions: { canTaskHarvest: true, cropReady: true },
+    effects: { taskHarvested: true, hasBerry: true, hasFood: true },
+  },
+  {
     id: "warm_up",
     label: "warm up by fire",
     cost: 2,
@@ -363,6 +391,9 @@ export const LIFE_GOAP_GOALS: Readonly<
   build_workshop: Object.freeze({ workshopBuilt: true }),
   farm: Object.freeze({ cropPlanted: true }),
   stockpile: Object.freeze({ stockpiled: true }),
+  task_food: Object.freeze({ taskFoodDeposited: true }),
+  task_harvest: Object.freeze({ taskHarvested: true }),
+  task_tool: Object.freeze({ hasSpear: true }),
 });
 
 /** Default symbolic starting state for the island-life action catalogue. */
@@ -406,6 +437,11 @@ export function initialLifePlannerState(overrides: LifeState = {}): LifeState {
     plantReady: false,
     cropReady: false,
     cropPlanted: false,
+    canTaskStockpile: false,
+    canTaskHarvest: false,
+    taskFoodReady: false,
+    taskFoodDeposited: false,
+    taskHarvested: false,
     ...overrides,
   };
 }

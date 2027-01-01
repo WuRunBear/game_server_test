@@ -33,6 +33,15 @@ mobile/touch behavior added in backlog item 4.3.
   wired via `aria-describedby`; observer charts are focusable `role="img"`
   canvases described by `#chart-summary` (current sample + series values). Plot
   hover tooltips remain `role="tooltip"`.
+- **Island-life task panel**: `#life-task-panel` is a non-modal sidebar section
+  (hidden until replicated `LifeTasks` data contains tasks/goals) with
+  `aria-labelledby`; goal cards show text requirements/`metCount/totalCount`
+  (plus a `目标已达成` badge), and task cards expose a `role="progressbar"` bar
+  with `aria-label`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow` and
+  `aria-valuetext` plus a numeric `progress/target` label. Assignee/status and
+  settlement labels are text (never color-only); task completion log lines use
+  the new `.log-success` style while keeping the `任务` text label. No new
+  interactive controls or focus traps are added.
 - **Live regions**: polite `role="status"`/`aria-live` regions announce
   selection changes and cancellations (town), placement/death transitions
   (survival), and manual sample steps / play-pause (observer, throttled and not
@@ -93,8 +102,12 @@ panels (legend, help) close on `Esc`.
   observer chart canvases use `pan-y` so vertical page scrolling still works.
 - Town collapses connection settings by default on narrow screens while keeping
   the Connect button visible.
-- Survival (`clients/web/index.html`) adds a touch deck below the map on
-  `max-width: 920px` / `(pointer: coarse)`: a pointer-capture analog joystick
+- Survival (`clients/web/index.html`) orders the island-life
+  `#life-task-panel` immediately after `#stats-panel` (`.sidebar` order 2) on
+  narrow layouts, with wrapping requirement chips (`overflow-wrap: anywhere`,
+  max-width 100%) and card text that stays inside the panel; the task list
+  scrolls vertically within its own bounded box. It also adds a touch deck
+  below the map on `max-width: 920px` / `(pointer: coarse)`: a pointer-capture analog joystick
   (`touch-action: none`, 18% deadzone, throttled `move` updates ≈20 Hz, reset to
   `{0,0}` on release/blur/visibility change) and eight ≥44 px quick-action
   buttons (`采集/攻击/喝水/钓鱼/搜刮/添柴/重生点/拆除`, same commands as the

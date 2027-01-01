@@ -152,7 +152,7 @@ describe("island-life activation, configuration and components", () => {
     expect(S.ALL_COMPONENTS.map((component) => component.name)).not.toContain("LifeAgent");
     expect(S.ALL_COMPONENTS.map((component) => component.name)).not.toContain("LifeEcology");
     expect(S.ALL_COMPONENTS.map((component) => component.name)).not.toContain("LifeSettlements");
-    expect(S.ISLAND_LIFE_COMPONENTS).toHaveLength(8);
+    expect(S.ISLAND_LIFE_COMPONENTS).toHaveLength(9);
     expect(S.MAP_WIDTH).toBe(64);
     expect(S.MAP_SEED).toBe(0x15a1d0);
     expect(S.SPACE_NAMES.default).toBe("主岛");
@@ -181,7 +181,7 @@ describe("island-life activation, configuration and components", () => {
     expect(S.survivalGame.restoreState).toBeTypeOf("function");
     expect(S.SURVIVAL_DEFAULT_VIEW_RADIUS).toBe(192);
     expect(S.ALL_COMPONENTS).toHaveLength(27);
-    expect(S.survivalGame.components).toHaveLength(27 + 8);
+    expect(S.survivalGame.components).toHaveLength(27 + 9);
     expect(S.survivalGame.components).toEqual([
       ...S.ALL_COMPONENTS,
       ...S.ISLAND_LIFE_COMPONENTS,
@@ -195,6 +195,8 @@ describe("island-life activation, configuration and components", () => {
     expect(S.LifeSettlements).toMatchObject({ replicated: true, persist: true });
     expect(S.LifeStorage).toMatchObject({ replicated: true, persist: true });
     expect(S.LifeStorage.replicateEveryTicks).toBe(8);
+    expect(S.LifeTasks).toMatchObject({ replicated: true, persist: true });
+    expect(S.LifeTasks.replicateEveryTicks).toBe(10);
     expect(S.LifeAgent.replicateEveryTicks).toBe(4);
     expect(S.LifeCreature.replicateEveryTicks).toBe(4);
     expect(S.LifeSettlements.replicateEveryTicks).toBe(10);
@@ -255,6 +257,9 @@ describe("island-life activation, configuration and components", () => {
     expect(content.life.goals).toContain("build_workshop");
     expect(content.life.goals).toContain("farm");
     expect(content.life.goals).toContain("stockpile");
+    expect(content.life.goals).toContain("task_food");
+    expect(content.life.goals).toContain("task_harvest");
+    expect(content.life.goals).toContain("task_tool");
     expect(content.life.actions).toContain("hunting");
     expect(content.life.actions).toContain("relaxing");
     expect(content.life.actions).toContain("farming");
@@ -2132,7 +2137,7 @@ describe("island-life regression: water targets, animals, fires, persistence and
     expect(JSON.parse(JSON.stringify(stats))).toEqual(stats);
   }, 60000);
 
-  it("progresses all default settlements with workshops and crops by 20 days", async () => {
+  it("progresses all default settlements with facilities, crops, tasks and goals by 20 days", async () => {
     const S = await loadLife();
     const server = makeServer(S, "life-long-20d");
     for (let i = 0; i < 20 * S.DAY_LENGTH_TICKS; i += 1) server.step();
@@ -2147,17 +2152,30 @@ describe("island-life regression: water targets, animals, fires, persistence and
     expect(stats.actionTotals.build_workshop).toBeGreaterThanOrEqual(4);
     expect(stats.actionTotals.plant).toBeGreaterThanOrEqual(4);
     expect(stats.actionTotals.harvest).toBeGreaterThan(0);
+    expect(stats.tasks.created).toBeGreaterThan(0);
+    expect(stats.tasks.completed).toBeGreaterThan(0);
+    expect(stats.tasks.completedByKind.build_storehouse).toBeGreaterThanOrEqual(1);
+    expect(stats.tasks.goals).toHaveLength(stats.settlements.count);
     for (const settlement of stats.settlements.list) {
       expect(settlement.stage).not.toBe("survival");
       expect(settlement.storehouses).toBeGreaterThanOrEqual(1);
       expect(settlement.workshops).toBeGreaterThanOrEqual(1);
       expect(settlement.crops).toBeGreaterThanOrEqual(1);
+      const goal = stats.tasks.goals.find((entry) => entry.settlementId === settlement.id);
+      expect(goal).toBeDefined();
+      expect(goal!.stage).toBe(settlement.stage);
+      const stageIndex = S.LIFE_STAGE_ORDER.indexOf(settlement.stage);
+      const expectedTarget = settlement.stage === "town"
+        ? "town"
+        : S.LIFE_STAGE_ORDER[stageIndex + 1];
+      expect(goal!.targetStage).toBe(expectedTarget);
     }
     const fourth = stats.settlements.list.find((entry) => entry.id === "settlement-4");
     expect(fourth).toBeDefined();
-    expect(fourth!.stage === "village" || fourth!.stage === "town").toBe(true);
+    expect(fourth!.stage).not.toBe("survival");
     expect(fourth!.workshops).toBeGreaterThanOrEqual(1);
     expect(fourth!.crops).toBeGreaterThanOrEqual(1);
+    expect(stats.settlements.list.some((entry) => entry.stage === "town")).toBe(true);
     expect(JSON.parse(JSON.stringify(stats))).toEqual(stats);
   }, 90000);
 });
@@ -2673,8 +2691,8 @@ describe("island-life stages, settlement aggregation and stage gating", () => {
       }).find((entry) => entry.goal === "leisure"),
     ).toBeUndefined();
 
-    // GOAP: 30 actions including stage-gated leisure/facilities/farming.
-    expect(S.LIFE_GOAP_ACTIONS).toHaveLength(30);
+    // GOAP: 33 actions including stage-gated leisure/facilities/farming/tasks.
+    expect(S.LIFE_GOAP_ACTIONS).toHaveLength(33);
     expect(S.LIFE_GOAP_ACTION_BY_ID.leisure?.preconditions).toEqual({
       canLeisure: true,
       relaxed: false,
@@ -6001,4 +6019,823 @@ describe("island-life village facilities, shared storage and farming", () => {
       restoredWorld.getComponent(restoredStore, S.LifeStorage)!.stock,
     ).toMatchObject({ cooked_meat: 1, wood: 2, stone: 2 });
   });
+
+  it("computes stage-based long-term goals and task targets purely", async () => {
+    const S = await loadLife();
+    const campSettlement = makeSettlement(S, "settlement-1", 10, 10, {
+      stage: "camp",
+      members: 10,
+      stableTicks: 250,
+    });
+    const metrics = makeStageMetrics(S);
+    const campGoal = S.computeLifeSettlementGoal(campSettlement, metrics, 90);
+    expect(campGoal).toMatchObject({
+      settlementId: "settlement-1",
+      stage: "camp",
+      targetStage: "village",
+      maintain: false,
+      metCount: 11,
+      totalCount: 11,
+      updatedTick: 90,
+    });
+    expect(campGoal.requirements.map((requirement) => requirement.key)).toEqual([
+      "members",
+      "structures",
+      "campfires",
+      "litCampfires",
+      "shelters",
+      "shelterCapacity",
+      "storehouses",
+      "tools",
+      "foodDays",
+      "stable",
+      "stableTicks",
+    ]);
+    const partial = S.computeLifeSettlementGoal(
+      campSettlement,
+      { ...metrics, members: 6, tools: 1, storehouses: 0, avgHunger: 40 },
+      120,
+    );
+    expect(partial.metCount).toBeLessThan(partial.totalCount);
+    expect(partial.requirements.find((entry) => entry.key === "members")).toMatchObject({
+      current: 6,
+      target: 8,
+      met: false,
+    });
+    expect(partial.requirements.find((entry) => entry.key === "storehouses")).toMatchObject({
+      current: 0,
+      target: 1,
+      met: false,
+    });
+    expect(partial.requirements.find((entry) => entry.key === "tools")).toMatchObject({
+      current: 1,
+      target: 2,
+      met: false,
+    });
+    expect(partial.requirements.find((entry) => entry.key === "stable")).toMatchObject({
+      met: false,
+    });
+    expect(partial.requirements.find((entry) => entry.key === "stableTicks")).toMatchObject({
+      current: 210,
+      target: 210,
+      met: false,
+    });
+
+    const villageSettlement = makeSettlement(S, "settlement-2", 20, 20, {
+      stage: "village",
+      members: 16,
+      stableTicks: 400,
+    });
+    const townMetrics = makeStageMetrics(S, {
+      members: 16,
+      structures: 10,
+      tools: 5,
+      foodDays: 0.5,
+    });
+    const villageGoal = S.computeLifeSettlementGoal(villageSettlement, townMetrics, 200);
+    expect(villageGoal.targetStage).toBe("town");
+    expect(villageGoal.maintain).toBe(false);
+    expect(villageGoal.requirements.some((entry) => entry.key === "workshops")).toBe(true);
+    expect(villageGoal.metCount).toBe(villageGoal.totalCount);
+
+    const townSettlement = makeSettlement(S, "settlement-3", 30, 30, {
+      stage: "town",
+      members: 16,
+      stableTicks: 400,
+    });
+    const townGoal = S.computeLifeSettlementGoal(townSettlement, townMetrics, 200);
+    expect(townGoal.targetStage).toBe("town");
+    expect(townGoal.maintain).toBe(true);
+    expect(townGoal.metCount).toBe(townGoal.totalCount);
+
+    const survivalSettlement = makeSettlement(S, "settlement-4", 40, 40, {
+      stage: "survival",
+      members: 4,
+      campfires: 1,
+      litCampfires: 1,
+      shelters: 0,
+      shelterCapacity: 0,
+      stableTicks: 7,
+    });
+    const survivalGoal = S.computeLifeSettlementGoal(
+      survivalSettlement,
+      makeStageMetrics(S, {
+        members: 4,
+        structures: 1,
+        campfires: 1,
+        litCampfires: 1,
+        shelters: 0,
+        shelterCapacity: 0,
+        storehouses: 0,
+        storageCapacity: 0,
+        storageFood: 0,
+        storageWood: 0,
+        storageStone: 0,
+        workshops: 0,
+        tools: 0,
+        foodDays: 0,
+      }),
+      0,
+    );
+    expect(survivalGoal.targetStage).toBe("camp");
+    expect(survivalGoal.requirements.map((entry) => entry.key)).toEqual([
+      "members",
+      "structures",
+      "stable",
+      "stableTicks",
+    ]);
+    expect(survivalGoal.metCount).toBe(3);
+    expect(survivalGoal.totalCount).toBe(4);
+
+    expect(S.lifeTaskToolTarget("survival")).toBe(0);
+    expect(S.lifeTaskToolTarget("camp")).toBe(2);
+    expect(S.lifeTaskToolTarget("village")).toBe(4);
+    expect(S.lifeTaskToolTarget("town")).toBe(4);
+    expect(S.lifeTaskStorageFoodTarget("survival")).toBe(0);
+    expect(S.lifeTaskStorageFoodTarget("camp")).toBe(2);
+    expect(S.lifeTaskStorageFoodTarget("village")).toBe(3);
+    expect(S.lifeTaskStorageFoodTarget("town")).toBe(4);
+    expect(S.lifeSettlementTaskCapacity(0)).toBe(0);
+    expect(S.lifeSettlementTaskCapacity(2)).toBe(1);
+    expect(S.lifeSettlementTaskCapacity(5)).toBe(1);
+    expect(S.lifeSettlementTaskCapacity(6)).toBe(2);
+    expect(S.lifeSettlementTaskCapacity(9)).toBe(3);
+    expect(S.lifeSettlementTaskCapacity(50)).toBe(3);
+  });
+
+  it("plans task GOAP goals and applies guided utility only when provided", async () => {
+    const S = await loadLife();
+    const foodPlan = S.planLifeActions(
+      "task_food",
+      S.initialLifePlannerState({
+        canTaskStockpile: true,
+        berriesAvailable: true,
+        taskFoodReady: false,
+      }),
+    );
+    expect(foodPlan?.ids).toEqual(["gather_task_berries", "deposit_task_food"]);
+    const readyFoodPlan = S.planLifeActions(
+      "task_food",
+      S.initialLifePlannerState({
+        canTaskStockpile: true,
+        berriesAvailable: true,
+        taskFoodReady: true,
+      }),
+    );
+    expect(readyFoodPlan?.ids).toEqual(["deposit_task_food"]);
+    expect(
+      S.planLifeActions(
+        "task_food",
+        S.initialLifePlannerState({
+          canTaskStockpile: false,
+          berriesAvailable: true,
+          taskFoodReady: false,
+        }),
+      ),
+    ).toBeNull();
+    const harvestPlan = S.planLifeActions(
+      "task_harvest",
+      S.initialLifePlannerState({ canTaskHarvest: true, cropReady: true }),
+    );
+    expect(harvestPlan?.ids).toEqual(["harvest_task_crop"]);
+    expect(
+      S.planLifeActions(
+        "task_harvest",
+        S.initialLifePlannerState({ canTaskHarvest: true, cropReady: false }),
+      ),
+    ).toBeNull();
+    const toolPlan = S.planLifeActions(
+      "task_tool",
+      S.initialLifePlannerState({ wood: 2, stone: 1, hasSpear: false }),
+    );
+    expect(toolPlan?.ids).toEqual(["craft_spear"]);
+
+    const baseAgent = {
+      hunger: 95,
+      thirst: 95,
+      energy: 95,
+      warmth: 95,
+      social: 95,
+      health: 100,
+      stage: "camp" as const,
+    };
+    const base = {
+      agent: baseAgent,
+      traits: {
+        sociability: 0.5,
+        diligence: 0.5,
+        altruism: 0.5,
+        foodPreference: "any" as const,
+        homestead: true,
+      },
+      env: {
+        phase: "day" as const,
+        weather: "clear" as const,
+        season: "spring" as const,
+        coldRisk: false,
+      },
+      tick: 100,
+      lastTalkTick: 0,
+      hasFood: false,
+      hasCooked: false,
+      hasHerb: false,
+      shelterNear: true,
+      shelterNeeded: false,
+      shelterCount: 1,
+      fireNeeded: false,
+      leisureReady: false,
+      settlementCriticalNeeds: 0,
+    };
+    expect(
+      S.computeLifeGoalScores(base).find((entry) => entry.goal === "task_food"),
+    ).toBeUndefined();
+    const guidedFood = S.computeLifeGoalScores({
+      ...base,
+      guidedGoal: "task_food",
+      guidedScore: 41,
+    });
+    expect(guidedFood.filter((entry) => entry.goal === "task_food")).toHaveLength(1);
+    expect(guidedFood.find((entry) => entry.goal === "task_food")!.score).toBe(41);
+    const guidedBuild = S.computeLifeGoalScores({
+      ...base,
+      guidedGoal: "build_storehouse",
+      guidedScore: 55,
+    });
+    expect(guidedBuild.filter((entry) => entry.goal === "build_storehouse")).toHaveLength(1);
+    expect(
+      guidedBuild.find((entry) => entry.goal === "build_storehouse")!.score,
+    ).toBeGreaterThanOrEqual(55);
+  });
+
+  it("publishes, assigns and completes a build_storehouse task and updates its stage goal", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "4",
+      SURVIVAL_LIFE_SEED: "8181",
+    });
+    const events: Array<Record<string, unknown>> = [];
+    const server = makeServer(S, "life-task-build", (event) => {
+      if (event.name === "life-event") events.push(event.payload as Record<string, unknown>);
+    });
+    const world = server.world;
+    const spot = interiorSpot(S);
+    placeNpcsNear(S, world, spot);
+    depleteNodes(S, world, ["tree", "driftwood"]);
+    createFire(S, world, spot.x + 1.2, spot.y);
+    createShelter(S, world, spot.x - 1.2, spot.y, 12);
+    for (let i = 0; i < 120; i += 1) server.step();
+    const worldEid = world.findByKind("world")[0]!;
+    const settlements = world.getComponent(worldEid, S.LifeSettlements)!;
+    expect(settlements.settlements).toHaveLength(1);
+    expect(settlements.settlements[0]!.stage).toBe("camp");
+    expect(settlements.settlements[0]!.storehouses).toBe(0);
+    const stats = S.getIslandLifeStats(world);
+    const buildTask = stats.tasks.list.find((task) => task.kind === "build_storehouse");
+    expect(buildTask).toBeDefined();
+    expect(buildTask!.progress).toBe(0);
+    expect(buildTask!.target).toBe(1);
+    expect(buildTask!.assigneeId).toMatch(/^islander-\d+$/);
+    expect(buildTask!.expiresTick).toBeGreaterThan(buildTask!.createdTick);
+    const createdEvents = events.filter(
+      (event) =>
+        event.kind === "task" &&
+        event.phase === "created" &&
+        event.taskKind === "build_storehouse",
+    );
+    expect(createdEvents).toHaveLength(1);
+    expect(createdEvents[0]).toMatchObject({
+      kind: "task",
+      phase: "created",
+      taskId: buildTask!.id,
+      settlementId: buildTask!.settlementId,
+      taskKind: "build_storehouse",
+      title: "建造仓库",
+      progress: 0,
+      target: 1,
+    });
+    expect(createdEvents[0]!.text).toContain("建造仓库");
+    expect(JSON.parse(JSON.stringify(createdEvents[0]))).toEqual(createdEvents[0]);
+    const goalBefore = stats.tasks.goals.find(
+      (goal) => goal.settlementId === buildTask!.settlementId,
+    )!;
+    expect(goalBefore.stage).toBe("camp");
+    expect(goalBefore.targetStage).toBe("village");
+    expect(goalBefore.requirements.find((entry) => entry.key === "storehouses")).toMatchObject({
+      current: 0,
+      target: 1,
+      met: false,
+    });
+
+    createStorehouse(S, world, spot.x, spot.y + 1.2);
+    for (let i = 0; i < 30; i += 1) server.step();
+    const after = S.getIslandLifeStats(world);
+    expect(after.tasks.list.find((task) => task.id === buildTask!.id)).toBeUndefined();
+    expect(after.tasks.completedByKind.build_storehouse).toBe(1);
+    expect(after.tasks.completed).toBeGreaterThanOrEqual(1);
+    const completedEvents = events.filter(
+      (event) =>
+        event.kind === "task" &&
+        event.phase === "completed" &&
+        event.taskKind === "build_storehouse",
+    );
+    expect(completedEvents).toHaveLength(1);
+    expect(completedEvents[0]).toMatchObject({
+      taskId: buildTask!.id,
+      settlementId: buildTask!.settlementId,
+      taskKind: "build_storehouse",
+      progress: 1,
+      target: 1,
+    });
+    const goalAfter = after.tasks.goals.find(
+      (goal) => goal.settlementId === buildTask!.settlementId,
+    )!;
+    expect(goalAfter.requirements.find((entry) => entry.key === "storehouses")).toMatchObject({
+      current: 1,
+      target: 1,
+      met: true,
+    });
+  });
+
+  it("guides an assigned islander to gather and deposit food for a stockpile_food task", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "6",
+      SURVIVAL_LIFE_SEED: "9191",
+    });
+    const events: Array<Record<string, unknown>> = [];
+    const server = makeServer(S, "life-task-food", (event) => {
+      if (event.name === "life-event") events.push(event.payload as Record<string, unknown>);
+    });
+    const world = server.world;
+    const center = interiorSpot(S);
+    const bushes = world
+      .findByKind("berry_bush")
+      .map((eid) => ({ eid, tr: world.getTransform(eid)! }))
+      .sort(
+        (a, b) =>
+          Math.hypot(a.tr.x - center.x, a.tr.y - center.y) -
+            Math.hypot(b.tr.x - center.x, b.tr.y - center.y) || a.eid - b.eid,
+      );
+    expect(bushes.length).toBeGreaterThan(0);
+    const bush = bushes[0]!;
+    const spot = safeSpots(S)
+      .slice()
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - bush.tr.x, a.y - bush.tr.y) -
+            Math.hypot(b.x - bush.tr.x, b.y - bush.tr.y) ||
+          a.y - b.y ||
+          a.x - b.x,
+      )[0]!;
+    const npcs = placeNpcsNear(S, world, spot);
+    for (let i = 0; i < 2; i += 1) {
+      const inv = S.addItem(S.createEmptyInventory(), "spear", 1, 0)!;
+      world.setComponent(npcs[i]!, S.Inventory, inv);
+    }
+    createFire(S, world, spot.x - 0.9, spot.y);
+    createShelter(S, world, spot.x + 0.9, spot.y, 12);
+    const storeEid = createStorehouse(S, world, spot.x, spot.y + 1.1);
+    setSettlements(S, world, [
+      makeSettlement(S, "settlement-1", spot.x, spot.y, {
+        stage: "camp",
+        members: 6,
+        campfires: 1,
+        litCampfires: 1,
+        shelters: 1,
+        shelterCapacity: 12,
+        storehouses: 1,
+        storageCapacity: 60,
+        tools: 2,
+        foodUnits: 2,
+      }),
+    ]);
+    assignSettlement(S, world, npcs, "settlement-1", "camp");
+    for (let i = 0; i < 30; i += 1) server.step();
+    let stats = S.getIslandLifeStats(world);
+    const task = stats.tasks.list.find((entry) => entry.kind === "stockpile_food");
+    expect(task).toBeDefined();
+    expect(task!.progress).toBe(0);
+    expect(task!.target).toBe(2);
+    expect(task!.assigneeId).toMatch(/^islander-\d+$/);
+    let steps = 0;
+    while (
+      S.getIslandLifeStats(world).tasks.completedByKind.stockpile_food === 0 &&
+      steps < 1800
+    ) {
+      server.step();
+      steps += 1;
+    }
+    stats = S.getIslandLifeStats(world);
+    expect(stats.tasks.completedByKind.stockpile_food).toBe(1);
+    expect(stats.tasks.list.find((entry) => entry.id === task!.id)).toBeUndefined();
+    expect(world.getComponent(storeEid, S.LifeStorage)!.stock.berry).toBeGreaterThanOrEqual(2);
+    expect(stats.storage.food).toBeGreaterThanOrEqual(2);
+    expect(stats.actionTotals.deposit).toBeGreaterThanOrEqual(1);
+    const completed = events.filter(
+      (event) =>
+        event.kind === "task" &&
+        event.phase === "completed" &&
+        event.taskKind === "stockpile_food",
+    );
+    expect(completed).toHaveLength(1);
+    expect(completed[0]).toMatchObject({
+      taskId: task!.id,
+      taskKind: "stockpile_food",
+      target: 2,
+    });
+    expect(completed[0]!.text).toContain("储备食物");
+  });
+
+  it("guides a village harvester to reap mature crops for a harvest_crops task", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "6",
+      SURVIVAL_LIFE_SEED: "9292",
+    });
+    const events: Array<Record<string, unknown>> = [];
+    const server = makeServer(S, "life-task-harvest", (event) => {
+      if (event.name === "life-event") events.push(event.payload as Record<string, unknown>);
+    });
+    const world = server.world;
+    const spot = interiorSpot(S);
+    const npcs = placeNpcsNear(S, world, spot);
+    for (let i = 0; i < 4; i += 1) {
+      const inv = S.addItem(S.createEmptyInventory(), "spear", 1, 0)!;
+      world.setComponent(npcs[i]!, S.Inventory, inv);
+    }
+    createFire(S, world, spot.x - 0.9, spot.y);
+    createShelter(S, world, spot.x + 0.9, spot.y, 12);
+    createStorehouse(S, world, spot.x, spot.y + 1.1, { stock: { berry: 3 } });
+    createWorkshop(S, world, spot.x, spot.y - 1.2);
+    const nearSpots = safeSpots(S)
+      .filter((candidate) => {
+        const d = Math.hypot(candidate.x - spot.x, candidate.y - spot.y);
+        return d >= 2 && d <= 6;
+      })
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - spot.x, a.y - spot.y) -
+            Math.hypot(b.x - spot.x, b.y - spot.y) ||
+          a.y - b.y ||
+          a.x - b.x,
+      )
+      .slice(0, 2);
+    expect(nearSpots).toHaveLength(2);
+    const cropEids = nearSpots.map((cropSpot) =>
+      world.createEntity("crop", {
+        transform: { x: cropSpot.x, y: cropSpot.y, space: S.DEFAULT_SPACE },
+        components: [[S.Crop, { growth: S.CROP_MATURE_GROWTH, ready: true }]],
+      }),
+    );
+    setSettlements(S, world, [
+      makeSettlement(S, "settlement-1", spot.x, spot.y, {
+        stage: "village",
+        members: 6,
+        campfires: 1,
+        litCampfires: 1,
+        shelters: 1,
+        shelterCapacity: 12,
+        storehouses: 1,
+        storageCapacity: 60,
+        storageFood: 3,
+        workshops: 1,
+        crops: 2,
+        tools: 4,
+        foodUnits: 3,
+        stableTicks: 300,
+      }),
+    ]);
+    assignSettlement(S, world, npcs, "settlement-1", "village");
+    for (let i = 0; i < 30; i += 1) server.step();
+    let stats = S.getIslandLifeStats(world);
+    const task = stats.tasks.list.find((entry) => entry.kind === "harvest_crops");
+    expect(task).toBeDefined();
+    expect(task!.progress).toBe(0);
+    expect(task!.target).toBe(2);
+    expect(task!.assigneeId).toMatch(/^islander-\d+$/);
+    let steps = 0;
+    while (
+      S.getIslandLifeStats(world).tasks.completedByKind.harvest_crops === 0 &&
+      steps < 600
+    ) {
+      server.step();
+      steps += 1;
+    }
+    stats = S.getIslandLifeStats(world);
+    expect(stats.tasks.completedByKind.harvest_crops).toBe(1);
+    expect(stats.tasks.list.find((entry) => entry.id === task!.id)).toBeUndefined();
+    for (const cropEid of cropEids) {
+      expect(world.getComponent(cropEid, S.Crop)?.ready).toBe(false);
+    }
+    const harvestEvents = events.filter((event) => event.kind === "harvest");
+    expect(harvestEvents).toHaveLength(2);
+    const completed = events.filter(
+      (event) =>
+        event.kind === "task" &&
+        event.phase === "completed" &&
+        event.taskKind === "harvest_crops",
+    );
+    expect(completed).toHaveLength(1);
+    expect(completed[0]!.text).toContain("收获作物");
+  });
+
+  it("guides an islander to craft a spear for a craft_tool task", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "4",
+      SURVIVAL_LIFE_SEED: "9393",
+    });
+    const events: Array<Record<string, unknown>> = [];
+    const server = makeServer(S, "life-task-craft", (event) => {
+      if (event.name === "life-event") events.push(event.payload as Record<string, unknown>);
+    });
+    const world = server.world;
+    const spot = interiorSpot(S);
+    const npcs = placeNpcsNear(S, world, spot);
+    for (const eid of npcs) world.setComponent(eid, S.Inventory, S.createEmptyInventory());
+    createFire(S, world, spot.x - 0.9, spot.y);
+    createShelter(S, world, spot.x + 0.9, spot.y, 12);
+    createStorehouse(S, world, spot.x, spot.y + 1.1, { stock: { berry: 2 } });
+    setSettlements(S, world, [
+      makeSettlement(S, "settlement-1", spot.x, spot.y, {
+        stage: "camp",
+        members: 4,
+        campfires: 1,
+        litCampfires: 1,
+        shelters: 1,
+        shelterCapacity: 12,
+        storehouses: 1,
+        storageCapacity: 60,
+        storageFood: 2,
+        tools: 0,
+        foodUnits: 2,
+      }),
+    ]);
+    assignSettlement(S, world, npcs, "settlement-1", "camp");
+    for (let i = 0; i < 30; i += 1) server.step();
+    let stats = S.getIslandLifeStats(world);
+    const task = stats.tasks.list.find((entry) => entry.kind === "craft_tool");
+    expect(task).toBeDefined();
+    expect(task!.progress).toBe(0);
+    expect(task!.assigneeId).toMatch(/^islander-\d+$/);
+    const assignee = npcs.find(
+      (eid) => world.getComponent(eid, S.LifeAgent)?.id === task!.assigneeId,
+    );
+    expect(assignee).toBeDefined();
+    let inv = S.createEmptyInventory();
+    inv = S.addItem(inv, "wood", 2, 0)!;
+    inv = S.addItem(inv, "stone", 1, 0)!;
+    world.setComponent(assignee!, S.Inventory, inv);
+    let steps = 0;
+    while (
+      S.getIslandLifeStats(world).tasks.completedByKind.craft_tool === 0 &&
+      steps < 300
+    ) {
+      server.step();
+      steps += 1;
+    }
+    stats = S.getIslandLifeStats(world);
+    expect(stats.tasks.completedByKind.craft_tool).toBe(1);
+    expect(stats.tasks.list.find((entry) => entry.id === task!.id)).toBeUndefined();
+    const finalInv = world.getComponent(assignee!, S.Inventory)!;
+    expect(finalInv.slots.reduce((sum, slot) => sum + (slot?.itemId === "spear" ? slot.count : 0), 0)).toBe(1);
+    const completed = events.filter(
+      (event) =>
+        event.kind === "task" &&
+        event.phase === "completed" &&
+        event.taskKind === "craft_tool",
+    );
+    expect(completed).toHaveLength(1);
+    expect(completed[0]!.text).toContain("制作工具");
+  });
+
+  it("rejects corrupt LifeTasks snapshot state fail-fast", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "4",
+      SURVIVAL_LIFE_SEED: "8383",
+    });
+    const server = makeServer(S, "life-task-corrupt");
+    const world = server.world;
+    const spot = interiorSpot(S);
+    const npcs = placeNpcsNear(S, world, spot);
+    createFire(S, world, spot.x - 0.9, spot.y);
+    createShelter(S, world, spot.x + 0.9, spot.y, 12);
+    createStorehouse(S, world, spot.x, spot.y + 1.1, { stock: { berry: 2 } });
+    setSettlements(S, world, [
+      makeSettlement(S, "settlement-1", spot.x, spot.y, {
+        stage: "camp",
+        members: 4,
+        campfires: 1,
+        litCampfires: 1,
+        shelters: 1,
+        shelterCapacity: 12,
+        storehouses: 1,
+        storageCapacity: 60,
+        storageFood: 2,
+        tools: 0,
+        foodUnits: 2,
+      }),
+    ]);
+    assignSettlement(S, world, npcs, "settlement-1", "camp");
+    for (let i = 0; i < 30; i += 1) server.step();
+    const worldEid = world.findByKind("world")[0]!;
+    const validState = S.saveIslandLifeState();
+    const originalTasks = JSON.parse(
+      JSON.stringify(world.getComponent(worldEid, S.LifeTasks)),
+    ) as import("../../games/survival/island-life.js").LifeTasksComponent;
+    expect(originalTasks.tasks.length).toBeGreaterThan(0);
+    expect(originalTasks.goals).toHaveLength(1);
+    const reset = () => {
+      world.setComponent(worldEid, S.LifeTasks, JSON.parse(JSON.stringify(originalTasks)));
+    };
+    reset();
+    expect(() => S.restoreIslandLifeState(world, validState)).not.toThrow();
+
+    const cloneTasks = () =>
+      JSON.parse(JSON.stringify(originalTasks)) as import("../../games/survival/island-life.js").LifeTasksComponent;
+    const mutations: Array<
+      (component: import("../../games/survival/island-life.js").LifeTasksComponent) => void
+    > = [
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).id = "bad-id";
+      },
+      (component) => {
+        component.tasks.push(JSON.parse(JSON.stringify(component.tasks[0])));
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).settlementId = "settlement-9";
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).kind = "unknown";
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).progress =
+          component.tasks[0]!.target;
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).target = 0;
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).assigneeId = 42;
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).createdTick = -1;
+      },
+      (component) => {
+        (component.tasks[0] as unknown as Record<string, unknown>).expiresTick =
+          component.tasks[0]!.createdTick;
+      },
+      (component) => {
+        component.nextId = 1;
+      },
+      (component) => {
+        const goal = component.goals[0] as unknown as Record<string, unknown>;
+        goal.settlementId = "settlement-9";
+      },
+      (component) => {
+        component.goals.push(JSON.parse(JSON.stringify(component.goals[0])));
+      },
+      (component) => {
+        const requirement = component.goals[0]!.requirements[0] as unknown as Record<string, unknown>;
+        requirement.key = "bad-key";
+      },
+      (component) => {
+        component.goals[0]!.metCount = 999;
+      },
+      (component) => {
+        (component.goals[0] as unknown as Record<string, unknown>).maintain = "yes";
+      },
+      (component) => {
+        const duplicateKind = JSON.parse(JSON.stringify(component.tasks[0]));
+        duplicateKind.id = "task-99";
+        duplicateKind.assigneeId = null;
+        component.tasks.push(duplicateKind);
+        component.nextId = 100;
+      },
+      (component) => {
+        const duplicateAssignee = JSON.parse(JSON.stringify(component.tasks[0]));
+        duplicateAssignee.id = "task-99";
+        duplicateAssignee.kind = component.tasks[0]!.kind === "build_storehouse"
+          ? "stockpile_food"
+          : "build_storehouse";
+        duplicateAssignee.assigneeId = "islander-001";
+        component.tasks[0]!.assigneeId = "islander-001";
+        component.tasks.push(duplicateAssignee);
+        component.nextId = 100;
+      },
+      (component) => {
+        component.goals[0]!.requirements.push(
+          JSON.parse(JSON.stringify(component.goals[0]!.requirements[0])),
+        );
+        component.goals[0]!.totalCount = component.goals[0]!.requirements.length;
+      },
+      (component) => {
+        (component.goals[0] as unknown as Record<string, unknown>).stage = "village";
+      },
+      (component) => {
+        (component.goals[0] as unknown as Record<string, unknown>).maintain = true;
+      },
+      (component) => {
+        component.goals = [];
+      },
+    ];
+    for (const mutate of mutations) {
+      reset();
+      const tampered = cloneTasks();
+      mutate(tampered);
+      world.setComponent(worldEid, S.LifeTasks, tampered);
+      expect(() => S.restoreIslandLifeState(world, validState)).toThrow();
+    }
+    reset();
+    world.removeComponent(worldEid, S.LifeTasks);
+    expect(() => S.restoreIslandLifeState(world, validState)).toThrow();
+    reset();
+    expect(() => S.restoreIslandLifeState(world, validState)).not.toThrow();
+  });
+
+  it("persists LifeTasks across snapshot restore and freezes tasks/goals offline", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "4",
+      SURVIVAL_LIFE_SEED: "8484",
+    });
+    const store = new MemoryWorldStore();
+    const makeHost = async (worldId: string, targetStore: MemoryWorldStore, offline = false, onEvent?: () => void) =>
+      WorldHost.create({
+        server: {
+          game: S.createIslandLifeGame(),
+          worldId,
+          tickRate: 20,
+          viewRadius: S.SURVIVAL_DEFAULT_VIEW_RADIUS,
+          logger: silentLogger(),
+          ...(onEvent !== undefined ? { onGameEvent: onEvent } : {}),
+        },
+        store: targetStore,
+        logger: silentLogger(),
+        ...(offline
+          ? { offlineProgress: { now: () => 1_015_000, maxOfflineMs: 60_000 } }
+          : {}),
+      });
+    const host = await makeHost("life-task-snap", store);
+    const world = host.server.world;
+    const spot = interiorSpot(S);
+    const npcs = placeNpcsNear(S, world, spot);
+    for (const eid of npcs) world.setComponent(eid, S.Inventory, S.createEmptyInventory());
+    createFire(S, world, spot.x - 0.9, spot.y);
+    createShelter(S, world, spot.x + 0.9, spot.y, 12);
+    createStorehouse(S, world, spot.x, spot.y + 1.1, { stock: { berry: 2 } });
+    setSettlements(S, world, [
+      makeSettlement(S, "settlement-1", spot.x, spot.y, {
+        stage: "camp",
+        members: 4,
+        campfires: 1,
+        litCampfires: 1,
+        shelters: 1,
+        shelterCapacity: 12,
+        storehouses: 1,
+        storageCapacity: 60,
+        storageFood: 2,
+        tools: 0,
+        foodUnits: 2,
+      }),
+    ]);
+    assignSettlement(S, world, npcs, "settlement-1", "camp");
+    for (let i = 0; i < 30; i += 1) host.step();
+    const worldEid = world.findByKind("world")[0]!;
+    const savedTasks = JSON.parse(
+      JSON.stringify(world.getComponent(worldEid, S.LifeTasks)),
+    ) as import("../../games/survival/island-life.js").LifeTasksComponent;
+    expect(savedTasks.tasks.length).toBeGreaterThan(0);
+    expect(savedTasks.goals).toHaveLength(1);
+    const savedStats = S.getIslandLifeStats(world);
+    await host.saveNow();
+    const snapshot = await store.load("life-task-snap");
+    expect(snapshot).not.toBeNull();
+    const storeR = new MemoryWorldStore();
+    await storeR.save(snapshot!);
+    const hostR = await makeHost("life-task-snap", storeR);
+    const worldR = hostR.server.world;
+    const restoredWorldEid = worldR.findByKind("world")[0]!;
+    expect(
+      JSON.parse(JSON.stringify(worldR.getComponent(restoredWorldEid, S.LifeTasks))),
+    ).toEqual(savedTasks);
+    expect(S.getIslandLifeStats(worldR).tasks).toEqual(savedStats.tasks);
+
+    const offlineEvents: Array<unknown> = [];
+    const offlineSnapshot = JSON.parse(JSON.stringify(snapshot));
+    offlineSnapshot.savedAt = 1_000_000;
+    const storeOffline = new MemoryWorldStore();
+    await storeOffline.save(offlineSnapshot);
+    const hostOffline = await makeHost("life-task-snap", storeOffline, true, () => {
+      offlineEvents.push(1);
+    });
+    expect(offlineEvents).toHaveLength(0);
+    const offlineWorld = hostOffline.server.world;
+    const offlineEid = offlineWorld.findByKind("world")[0]!;
+    expect(
+      JSON.parse(JSON.stringify(offlineWorld.getComponent(offlineEid, S.LifeTasks))),
+    ).toEqual(savedTasks);
+  });
+
 });

@@ -267,7 +267,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work; now 1082 tests across 103 files after 6.4 island-life, its regression fixes, 6.5 stages/settlements slice, 6.6 village facilities/shared economy/farming slice and its facility ownership/restore fixes).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work; now 1090 tests across 103 files after 6.4 island-life, its regression fixes, 6.5 stages/settlements slice, 6.6 village facilities/shared economy/farming slice, its facility ownership/restore fixes and 6.7 settlement tasks & stage long-term goals).
 
 ## Phase 6 — Survival Island depth
 
@@ -338,10 +338,11 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       deterministic Chinese dialogue, metadata-preserving food sharing, legacy
       daily ecology/wildlife/wolf cycle + timer respawns + `enemiesSystem`
       skipped, content `scenario`/`life`, snapshot `gameState` fail-fast,
-      offline freeze, WeakMap runtime rebuild. Extended by 6.5 and 6.6 below
-      (at that point 34 components = 27 base + 7 scenario; 22 GOAP actions;
-      38 tests; current component/GOAP/test counts and default metrics/totals
-      live in 6.6).
+      offline freeze, WeakMap runtime rebuild. Extended by 6.5, 6.6 and 6.7
+      below (at that slice 34 components = 27 base + 7 scenario; 22 GOAP
+      actions; 38 tests — historical counts, superseded by later slices;
+      current component/GOAP/test counts and default metrics/totals live in
+      6.7).
 - [x] **6.5 Island-life stages & settlements slice** — adds `LifeStage =
       survival|camp|village|town` and persisted+replicated `LifeSettlements`
       world singleton (cadence 10; `{settlements: LifeSettlement[], nextId}`;
@@ -430,9 +431,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       dist 22.88, 50/50 survivors, 0 NPC deaths; day20 `survival` settlement
       retains 4 fires/3 shelters with 0 spatial members by design; transitions
       regressed 9 / dissolved 0. Those 6.5 probe numbers/stages are superseded
-      by 6.6 below (current: 2d 3 camp, 5d 1 camp/1 village/1 town, 10d 1
-      survival/2 town (3 settlements), 20d 1 camp/2 village/1 town (4
-      settlements)). Thresholds are slice tuning, not full town content; future stages/buildings/life remain; main island only, no corpse,
+      by 6.6 and 6.7 below (historical 6.5 probes; current 6.7: 2d 3 camp,
+      5d 1 camp/1 village/1 town, 10d 1 survival/2 village/1 town (4
+      settlements), 20d 3 camp/1 village/1 town (5 settlements)). Thresholds are slice tuning, not full town content; future stages/buildings/life remain; main island only, no corpse,
       legacy player fish remains uncoupled. Tests: `tests/survival/
       island-life.test.ts` 38 tests in six groups (stages/settlement group adds
       pure thresholds/hysteresis incl lit/zero-structure, stage-gated utility/
@@ -441,16 +442,18 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       bounding, talk recruitment eligibility deferred to cadence,
       zero-structure regression/dissolve, corrupt snapshot fail-fast, snapshot
       restore/offline freeze; 10-day viability also checks
-      settlements/leisure); at this slice survival suite 24 files / 298 tests;
-      full suite 103 files / 1064 tests (`vitest list`; full parallel run can
-      show unrelated town/animals timeout 1063/1064, targeted stable); now 56
-      tests / 316 survival / 1082 full after 6.6 and its facility ownership/
-      restore fixes; docs `docs/island-life.md`, `docs/survival-validation.md`,
-      `README.md`, `AGENTS.md`, `docs/evolution-trace.md`,
-      `docs/deployment.md`.
+      settlements/leisure); at this slice (historical) survival suite 24 files
+      / 298 tests; full suite 103 files / 1064 tests (`vitest list`; full
+      parallel run can show unrelated town/animals timeout 1063/1064,
+      targeted stable); superseded by 6.6 (56 tests / 316 survival / 1082
+      full) and 6.7 (current 64 tests / 324 survival / 1090 full); docs
+      `docs/island-life.md`, `docs/survival-validation.md`, `README.md`,
+      `AGENTS.md`, `docs/evolution-trace.md`, `docs/deployment.md`.
 
 - [x] **6.6 Island-life village facilities, shared economy & farming slice** —
-      adds persisted+replicated `LifeStorage` (cadence 8; `{capacity: 60,
+      *(historical 6.6 slice; component/GOAP/probe/test totals below are
+      superseded by 6.7 — see 6.7 for current state)* adds persisted+replicated
+      `LifeStorage` (cadence 8; `{capacity: 60,
       stock: {berry, raw_fish, raw_meat, cooked_fish, cooked_meat, wood,
       stone}}`, exact key order, total ≤ capacity, stored stock never spoils,
       withdraw creates fresh spoil metadata, counts conserved) on kind
@@ -576,6 +579,148 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `docs/island-life.md`, `docs/survival-validation.md`, `README.md`,
       `AGENTS.md`, `docs/evolution-trace.md`, `docs/deployment.md`.
 
+- [x] **6.7 Island-life settlement tasks & stage long-term goals** — adds
+      persisted+replicated `LifeTasks` world singleton (`replicateEveryTicks:
+      10`) in `ISLAND_LIFE_COMPONENTS`: `{ tasks: LifeTask[], goals:
+      LifeSettlementGoal[], nextId }` with `LifeTask = { id:"task-N",
+      settlementId, kind: build_storehouse|build_workshop|stockpile_food|
+      harvest_crops|craft_tool, progress, target, assigneeId, createdTick,
+      updatedTick, expiresTick }`, `LifeSettlementGoal = { settlementId,
+      stage, targetStage, maintain, requirements:[{key,current,target,met}],
+      metCount, totalCount, updatedTick }`; requirement keys `members,
+      structures, campfires, litCampfires, shelters, shelterCapacity,
+      storehouses, workshops, tools, foodDays, stable, stableTicks`;
+      `targetStage` next stage (`survival→camp→village→town`) or town with
+      `maintain:true` ("维持城镇"); requirements derive only nonzero target
+      thresholds plus `stable`/`stableTicks`, `shelterCapacity` target
+      `ceil(members*ratio)`, `foodDays` rounded 2 decimals, `stableTicks`
+      clamped and met requires `stableTicks>=target && stableNow`.
+      Components 36 = 27 base + 9 scenario (`ISLAND_LIFE_COMPONENTS` 9,
+      `ALL_COMPONENTS` stays 27, island-town stays 30). Exported constants/
+      helpers: `LIFE_TASK_KINDS`, `LIFE_TASK_LABELS` (建造仓库/建造工坊/储备食物/
+      收获作物/制作工具), `LIFE_TASK_REQUIREMENT_KEYS`, `LIFE_TASK_MAX_ACTIVE_PER_SETTLEMENT=3`, `lifeSettlementTaskCapacity(members)` (0 if <=0 else
+      max(1,min(3,floor(max(1,members)/3))): 2→1, 6→2, 9+→3),
+      `LIFE_TASK_COOLDOWN_TICKS` {build_storehouse 600, build_workshop 600,
+      stockpile_food 1800, harvest_crops 2400, craft_tool 900},
+      `LIFE_TASK_TTL_TICKS` {2400, 2400, 1200, 600, 1200},
+      `LIFE_TASK_TOOL_TARGETS` survival0/camp2/village4/town4,
+      `LIFE_TASK_STORAGE_FOOD_TARGETS` survival0/camp2/village3/town4,
+      `LIFE_TASK_FOOD_BATCH_MAX=3`, `computeLifeSettlementGoal`,
+      `lifeTaskToolTarget`, `lifeTaskStorageFoodTarget`,
+      `createEmptyLifeTasks`. `lifeSettlementSystem` every 30 ticks runs
+      `updateLifeSettlements`→`updateLifeTasks`→`persistLifeStats`, recomputing
+      goals/task board each cadence (snapshot restore validates `LifeTasks` but
+      keeps saved tasks/goals until next cadence). Generation only for
+      `stage !== survival` settlements with members>0, up to capacity active
+      tasks, one active per kind, skip active per-settlement+kind cooldowns;
+      priority build_storehouse (storehouses<1) → build_workshop (village/town,
+      workshops<1) → craft_tool (tools<toolTarget && some member lacks spear,
+      target1) → harvest_crops (village/town owned ready crops>0, target
+      min(2,ready)) → stockpile_food (storehouses≥1, free capacity>0,
+      storageFood<foodTarget, target min(3,shortfall,free), berry source any
+      remaining berry_bush or member carrying ≥2 berries). Orphan tasks of
+      merged/dissolved settlements drop silently; deadline expiry or stage
+      invalidation emits `task` phase `expired` (`任务过期：…` / `任务取消：…`,
+      counter/cooldown); build tasks complete on next cadence when facility
+      exists (`聚落仓库建成，任务完成：建造仓库` / `聚落工坊建成，任务完成：建造工坊`);
+      craft assignee clears when they acquire spear or are dead/moved/invalid.
+      Assignment: open tasks sorted id, one task per member, skip health<=30,
+      craft assignee must lack spear, score `hash32(eid,hashString(task.id),
+      0x7a5c)/2^32 + diligence*0.6 + 0.35 berries preference (stockpile/
+      harvest) + 0.75 safe (hunger≥50 thirst≥50 health≥50 warmth≥40 energy≥30)`,
+      tie lower id, no assignment event. Guidance: assigned member only, only
+      while safeForTask (hunger≥50 thirst≥50 warmth≥40 health≥45 energy≥30),
+      mapped to existing build goals / `task_food` / `task_harvest` /
+      `task_tool`, guided score `28 + diligence*6` max-merged via
+      `computeLifeGoalScores` optional `guidedGoal`/`guidedScore`. GOAP 3 new
+      actions (`gather_task_berries` 2 berries no hasFood precondition,
+      `deposit_task_food` food-only above personal reserve1 with active task/
+      ownership/stage/capacity checks returning `superseded` if task vanished,
+      `harvest_task_crop` reusing harvest handler) and 3 new goals
+      (`task_food:{taskFoodDeposited}`, `task_harvest:{taskHarvested}`,
+      `task_tool:{hasSpear}` using craft_spear chain) bring planner to **33
+      actions / 15 goals**; content `ISLAND_LIFE_GOAL_CODES` 16 entries incl
+      idle (`task_food`/`task_harvest`/`task_tool`), action categories
+      unchanged (`gathering`/`storing`). Progress hooks: any own-settlement
+      food deposit normal `deposit_surplus` or `deposit_task_food` advances
+      stockpile_food (`depositCarriedSurplus` refactored to
+      `depositCarriedSurplusDetailed` returning `{total,food}`, external number
+      return unchanged); any own-settlement harvest advances harvest_crops; any
+      own-settlement craft advances craft_tool; reaching target removes task,
+      increments `tasksCompleted`/`tasksCompletedByKind`, starts cooldown,
+      emits `task` completed event (`<byName>推动了任务完成：<label>`); created
+      emits `聚落发布任务：<label>[ ×N]`. Events: `LifeEventKind` adds `task`,
+      payload phase adds `created|completed|expired`, fields `taskId,
+      taskKind, title, progress, target` (+ settlementId/x/y/byName/text).
+      Snapshot validation: `LifeTasks` required (`Island life snapshot is
+      missing LifeTasks state`), strict task ids/suffix/duplicates/existing
+      settlement/kind/progress<target ints/target≥1/one active task per
+      settlement+kind/unique non-null assignee/assignee null or nonempty
+      string/tick ordering/expires>created/updated≥created/nextId>max; goals
+      cover every settlement once with matching stage and derived-consistent
+      targetStage/maintain, unique requirement keys + finite nonneg
+      current/target + boolean met + totalCount==requirements.length +
+      metCount==#met + updatedTick; assignee existence not required on restore
+      (cleared/reassigned at cadence); saved tasks/goals kept until next
+      cadence; offline freezes LifeTasks/tasks/goals with no events and resets
+      taskCooldowns (stale cooldown entries pruned for vanished settlements
+      each cadence); counters `tasksCreated/tasksCompleted/
+      tasksExpired/tasksCompletedByKind` persisted in `LifeEcology.stats`;
+      `getIslandLifeStats().tasks {active,created,completed,expired,
+      completedByKind,goals,list}` and lab `tasks` same shape + summary line.
+      Web client adds hidden `#life-task-panel` sidebar panel after stats
+      (mobile order2) fed by replicated `LifeTasks` via defensive
+      `readLifeTasks()`: goal cards (`聚落 N · <stage> → <targetStage>` or
+      `聚落 N · 维持城镇`, metCount/totalCount, `目标已达成` or unmet requirement
+      chips `label current/target`, all requirements in tooltip) then active
+      task cards (kind label, progress/target ARIA progressbar, settlement
+      label, assignee name from visible LifeAgent/id/`待指派`), hidden when
+      empty and rebuilt on signature change; `LIFE_GOAL_LABELS` adds
+      task_food/task_harvest/task_tool, `LIFE_TASK_KIND_LABELS`/
+      `LIFE_TASK_REQUIREMENT_LABELS` Chinese labels, `LIFE_EVENT_KIND_LABELS`
+      adds `task` 任务, life-event task formatting prefers server text and
+      falls back for created/completed/expired with title/taskKind/byName/
+      progress-target (completed uses new `success` log level); HUD/
+      LifeStorage/storehouse hover/settlement events preserved; observer trace
+      unchanged (LifeTasks and `task` events not traced). Headless lab adds
+      `tasks` shape/summary; probes (this run 0.673/0.665/0.680/0.634 ms/tick
+      for 2/5/10/20d, all 50/50 survivors 0 NPC deaths): 2d 3 camp, 50/0,
+      transitions 3/0/3/0/0, 1 storehouse/0 workshops, storage total0, crops
+      0/0, leisure0, refuel1, tasks created/completed/expired/active 7/4/0/3,
+      635 entities; 5d 1 camp/1 village/1 town, 48/2, transitions 3/0/8/2/0,
+      storehouses3/workshops2, storage total8 (wood7 stone1; deposits6/
+      withdrawals6/eat0), crops live6/ready4 (plant6/harvest5), leisure4,
+      refuel48, tasks 19/9/5/5, 662 entities; 10d 1 survival/2 village/1 town
+      (4 settlements), 47/3, transitions 4/0/13/6/0, storehouses4/workshops3,
+      storage total28 (food1 wood23 stone4; deposits34/withdrawals41/eat5),
+      crops live12/ready12 (plant12/harvest19), leisure42, refuel95, tasks
+      36/15/17/4, 681 entities; 20d 3 camp/1 village/1 town (5 settlements),
+      50/0, transitions 5/0/21/13/0, storehouses5/workshops5, storage total11
+      (food4 wood3 stone4; deposits100/withdrawals78/eat65), crops live18/
+      ready18 (plant18/harvest92), leisure355, refuel244, tasks 77/43/33/1
+      (completedByKind build_storehouse3/build_workshop5/stockpile_food12/
+      harvest_crops14/craft_tool9), 694 entities, all settlements non-survival
+      with storehouse+workshop+crops≥1 (settlement-4 camp with workshop/crops,
+      settlement-5 town), day10 survival settlement 0 members retains 4
+      fires(0 lit)/2 shelters/1 storehouse(food1 wood6 stone1)/1 workshop/1
+      crop by design and recovers to camp6 by day20; 20d action failures
+      socialize67/cook56/fish37/plant_crop28/withdraw_wood25/eat_from_storage23/
+      gather_berries8/gather_stone8/harvest_crop8/hunt8/rest6/eat_berries5/
+      eat_raw4/leisure4/gather_wood3/withdraw_stone3/warm_up2/eat1/
+      build_workshop1/refuel_fire1; rabbits 104–107/boars 42–52 food-limited,
+      wolves 8 by day5 (7 by day20), stone 92 day10/91 day20. Tests:
+      `tests/survival/island-life.test.ts` **64 tests / 7 groups** (4+1+4+7+13+
+      10+25; group 5 20-day progression includes facilities/crops/tasks/goals,
+      group 7 adds 25 facility/storage/farm/task tests incl 8 task tests: pure
+      goals/targets, GOAP task goals/guided utility, build task, stockpile food,
+      harvest task, craft task, corrupt LifeTasks validation, LifeTasks
+      persist/offline freeze); survival suite 24 files / 324 tests; full suite
+      103 files / 1090 tests per `vitest list`; final full parallel run
+      passed 1090/1090); docs `docs/island-life.md`,
+      `docs/survival-validation.md`, `README.md`, `AGENTS.md`,
+      `docs/roadmap.md`, `docs/deployment.md`, `docs/evolution-trace.md`,
+      `docs/accessibility.md`.
+
 ## Execution order
 
 1. Phase 1.1–1.5 (animal evolution core + lab) — then dashboard/observer (1.8)
@@ -583,6 +728,6 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
 4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
 5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
-6. Phase 6.1–6.6 (survival content) interleaved when independent
+6. Phase 6.1–6.7 (survival content) interleaved when independent
 7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
    default lab and soak run, release notes.

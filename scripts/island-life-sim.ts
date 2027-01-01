@@ -115,6 +115,39 @@ export interface IslandLifeSimResult {
   cropsPlanted: number;
   cropsReady: number;
   leisures: number;
+  tasks: {
+    active: number;
+    created: number;
+    completed: number;
+    expired: number;
+    completedByKind: Record<string, number>;
+    goals: Array<{
+      settlementId: string;
+      stage: string;
+      targetStage: string;
+      maintain: boolean;
+      requirements: Array<{
+        key: string;
+        current: number;
+        target: number;
+        met: boolean;
+      }>;
+      metCount: number;
+      totalCount: number;
+      updatedTick: number;
+    }>;
+    list: Array<{
+      id: string;
+      settlementId: string;
+      kind: string;
+      progress: number;
+      target: number;
+      assigneeId: string | null;
+      createdTick: number;
+      updatedTick: number;
+      expiresTick: number;
+    }>;
+  };
   settlements: {
     count: number;
     totalMembers: number;
@@ -491,6 +524,18 @@ export async function runIslandLifeSim(options: SimOptions): Promise<IslandLifeS
     cropsPlanted: stats.cropsPlanted,
     cropsReady: stats.cropsReady,
     leisures: stats.actionTotals.leisure,
+    tasks: {
+      active: stats.tasks.active,
+      created: stats.tasks.created,
+      completed: stats.tasks.completed,
+      expired: stats.tasks.expired,
+      completedByKind: { ...stats.tasks.completedByKind },
+      goals: stats.tasks.goals.map((goal) => ({
+        ...goal,
+        requirements: goal.requirements.map((requirement) => ({ ...requirement })),
+      })),
+      list: stats.tasks.list.map((task) => ({ ...task })),
+    },
     settlements: {
       count: stats.settlements.count,
       totalMembers: stats.settlements.totalMembers,
@@ -556,6 +601,18 @@ function printSummary(result: IslandLifeSimResult, quiet: boolean): void {
     `storage=${JSON.stringify(result.storage)} crops planted=${result.cropsPlanted}` +
       ` ready=${result.cropsReady} totalPlanted=${result.cropPlanted}` +
       ` totalHarvested=${result.cropHarvested}`,
+  );
+  console.log(
+    `tasks active=${result.tasks.active} created=${result.tasks.created}` +
+      ` completed=${result.tasks.completed} expired=${result.tasks.expired}` +
+      ` byKind=${JSON.stringify(result.tasks.completedByKind)}` +
+      ` goals=${JSON.stringify(result.tasks.goals.map((goal) => ({
+        settlementId: goal.settlementId,
+        stage: goal.stage,
+        targetStage: goal.targetStage,
+        met: goal.metCount + "/" + goal.totalCount,
+        maintain: goal.maintain,
+      })))}`,
   );
   console.log(
     `animals=${JSON.stringify(result.animals.counts)} births=${JSON.stringify(result.animals.births)}` +

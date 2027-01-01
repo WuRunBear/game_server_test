@@ -715,8 +715,9 @@ the survival container the live trace uses the same survival JSONL schema with
 settlement kinds, island-life `villager`/`shelter`/campfires/`storehouse`/
 `workshop`/`crop`/animals; legacy `ecology` samples stay at initial values in
 island-life; island-life `LifeSettlements`/stages incl. facility/storage
-fields, `LifeStorage` stock and `settlement`/`stage`/`leisure`/`plant`/
-`harvest` events are not traced).
+fields, `LifeStorage` stock, `LifeTasks` tasks/goals and
+`settlement`/`stage`/`leisure`/`plant`/`harvest`/`task` events are not
+traced).
 
 The file is truncated on server start and a final sample is written on graceful
 shutdown. To view it with the host observer dashboard (`pnpm serve:observer`,
@@ -917,8 +918,15 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   storage invariants/total ≤ capacity; `nextId` above max suffix; finite x/y),
   every `LifeStorage` entity (must be on a storehouse, positive capacity,
   exact stock keys/counts, total ≤ capacity, unknown keys rejected; every
-  storehouse must carry one; LifeStorage on non-storehouse rejected) and every
-  `LifeAgent` membership/stage; restore reconciles world-derived settlement
+  storehouse must carry one; LifeStorage on non-storehouse rejected), every
+  `LifeAgent` membership/stage and `LifeTasks` (required; missing state throws,
+  task ids/unique/settlement/kind/progress<target/target≥1/one active task per
+  settlement+kind/unique non-null assignee/assignee null or nonempty
+  string/ticks/nextId>max; goals cover every settlement once with matching
+  stage and derived-consistent targetStage/maintain, unique requirement keys +
+  finite nonneg current/target + boolean met + counts; assignee existence not
+  required; saved tasks/goals kept until next 30-tick cadence; stale cooldown
+  entries pruned each cadence); restore reconciles world-derived settlement
   aggregates (campfires/lit/shelters/shelterCapacity/storehouses/storage*/
   workshops/crops/foodUnits) from actual entities/agents/storage/crops via
   deterministic four-kind cluster + nearest persisted ownership (clusters
@@ -930,17 +938,41 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   four structure counts sum to 0 so facility-only settlements keep ids);
   existing default/island-town snapshots do not match the life game id.
   Offline freezes islanders/animals/ecology/NPC inventory spoil/resource
-  recovery, `LifeSettlements`/stages, `LifeStorage` stock and planting/
-  harvesting actions while base clock/crops/campfires/player spoil/progression
-  advance (standard `Crop` growth still advances NPC plots — caveat);
-  cumulative counters persisted in `LifeEcology.stats` and persisted settlement
-  membership/stages/storage survive restore/offline (ownership/aggregates/
-  metrics are reconciled from actual world entities/agents/storage/crops;
-  transient `settlementRegressTicks`/facility reservations reset on restore).
-  The scenario adds **35 components** (8 scenario incl. replicated
-  `LifeSettlements` cadence 10, `LifeAgent.settlementId/stage` and replicated/
-  persisted `LifeStorage` cadence 8) and a stage/settlement + **village
-  facilities/shared economy/farming** slice (survival→camp→village→town
+  recovery, `LifeSettlements`/stages, `LifeStorage` stock, `LifeTasks`
+  tasks/goals and planting/harvesting actions while base clock/crops/campfires/
+  player spoil/progression advance (standard `Crop` growth still advances NPC
+  plots — caveat); cumulative counters persisted in `LifeEcology.stats` and
+  persisted settlement membership/stages/storage/tasks/goals survive restore/
+  offline (ownership/aggregates/metrics are reconciled from actual world
+  entities/agents/storage/crops; transient `settlementRegressTicks`/facility
+  reservations/task cooldowns reset on restore). The scenario adds **36
+  components** (9 scenario incl. replicated `LifeSettlements` cadence 10,
+  `LifeAgent.settlementId/stage`, replicated/persisted `LifeStorage` cadence 8
+  and replicated/persisted `LifeTasks` cadence 10) and a stage/settlement +
+  **village facilities/shared economy/farming** + **settlement task board &
+  stage long-term goals** slice (`LifeTasks` world singleton `{tasks, goals,
+  nextId}` with `LifeTask={id:"task-N",settlementId,kind,progress,target,
+  assigneeId,createdTick,updatedTick,expiresTick}` and `LifeSettlementGoal=
+  {settlementId,stage,targetStage,maintain,requirements,metCount,totalCount,
+  updatedTick}`; next-stage checklist or town maintain "维持城镇"; pure
+  `computeLifeSettlementGoal`/capacity 2→1/6→2/9+→3, task labels/cooldowns
+  600/600/1800/2400/900 and TTLs 2400/2400/1200/600/1200; 30-tick cadence
+  `updateLifeSettlements`→`updateLifeTasks`→`persistLifeStats` recomputing
+  goals/task board; generation for non-survival settlements with living
+  members only, up to capacity, one active per kind, priority build_storehouse→
+  build_workshop→craft_tool→harvest_crops→stockpile_food (berry source
+  required), cooldown-gated; silent orphan drop, deadline/stage expiry events,
+  build completion on cadence; deterministic one-task-per-member assignment
+  score (hash/diligence/berries/safe, tie lower id), no assignment event;
+  assigned safe-only guided utility 28+diligence*6 to build/`task_food`/
+  `task_harvest`/`task_tool`; GOAP 33 actions/15 goals (+ gather_task_berries,
+  deposit_task_food, harvest_task_crop; goals task_food/task_harvest/
+  task_tool); progress hooks own-settlement food deposit/harvest/craft;
+  `task` life-event (`phase created|completed|expired` + taskId/taskKind/title/
+  progress/target); persisted counters tasksCreated/tasksCompleted/
+  tasksExpired/tasksCompletedByKind; `getIslandLifeStats().tasks` and lab
+  `tasks`; client `#life-task-panel` shows goals/active tasks; offline freezes
+  tasks/goals with no events) and survival→camp→village→town
   thresholds/gating/leisure/events; camp+ one storehouse per settlement with
   60-unit capacity and deposit/withdraw/eat-from-storage actions reserving
   personal food1/wood2/stone2 and never spoiling stored stock; village/town
@@ -963,29 +995,35 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   `litCampfires >= 1`; regression checks lit<1 for village/town, facility loss,
   and structures<=0 for settled stages; events plant/harvest/build
   buildingKind). Default 2-day lab: 50/50 survivors, 0 deaths, this probe run
-  0.549 ms/tick (5d/10d/20d 0.609/0.623/0.612), 3 camps, 50/0 members/
+  0.673/0.665/0.680/0.634 ms/tick for 2/5/10/20d, 3 camps, 50/0 members/
   unaffiliated, 1 storehouse/0 workshops, storage total 0, 0 crops, 0 leisure,
-  1 refuel, 10/10 lit fires, 5 shelters, 635 entities; 5-day: 1 camp/1
-  village/1 town, 49/1, 3 storehouses/2 workshops, deposits 5/withdrawals
-  10/eat 1, storage total 1 (stone 1), live crops 6/ready 4 (cumulative plant
-  6/harvest 5), 1 leisure, 53 refuels, 6/10 lit fires, 8 shelters, 662
-  entities, transitions 3/0/8/2/0; 10-day: 3 settlements (1 survival, 2 town),
-  48/2, 3 storehouses/3 workshops, deposits 17/withdrawals 20/eat 3, storage
-  total 15 (food 0/wood 13/stone 2), live crops 8/ready 7 (cumulative plant
-  8/harvest 27), 28 leisure, 85 refuels, 3/10 lit fires, 13 shelters, 669
-  entities, transitions 3/0/10/4/0; 20-day: 4 settlements (1 camp, 2 village,
-  1 town), 50/0, 4 storehouses/4 workshops, deposits 59/withdrawals 43/eat 29,
-  storage total 24 (food 5/wood 15/stone 4), live crops 17/ready 17 (cumulative
-  plant 17/harvest 83), 267 leisure, 204 refuels, 6/12 lit fires, 18 shelters,
-  685 entities, 50/50 survivors, 0 NPC deaths, transitions 4/0/16/8/0 (the
+  1 refuel, 10/10 lit fires, 5 shelters, 635 entities, tasks active/created/
+  completed/expired 3/7/4/0; 5-day: 1 camp/1 village/1 town, 48/2, 3
+  storehouses/2 workshops, deposits 6/withdrawals 6/eat 0, storage total 8
+  (wood 7/stone 1), live crops 6/ready 4 (cumulative plant 6/harvest 5), 4
+  leisure, 48 refuels, 7/10 lit fires, 8 shelters, 662 entities, transitions
+  3/0/8/2/0, tasks 5/19/9/5; 10-day: 4 settlements (1 survival, 2 village, 1
+  town), 47/3, 4 storehouses/3 workshops, deposits 34/withdrawals 41/eat 5,
+  storage total 28 (food 1/wood 23/stone 4), live crops 12/ready 12
+  (cumulative plant 12/harvest 19), 42 leisure, 95 refuels, 4/12 lit fires, 15
+  shelters, 681 entities, transitions 4/0/13/6/0, tasks 4/36/15/17; 20-day:
+  5 settlements (3 camp, 1 village, 1 town), 50/0, 5 storehouses/5 workshops,
+  deposits 100/withdrawals 78/eat 65, storage total 11 (food 4/wood 3/stone 4),
+  live crops 18/ready 18 (cumulative plant 18/harvest 92), 355 leisure, 244
+  refuels, 11/16 lit fires, 19 shelters, 694 entities, 50/50 survivors, 0 NPC
+  deaths, transitions 5/0/21/13/0, tasks 1/77/43/33 (completedByKind
+  build_storehouse 3/build_workshop 5/stockpile_food 12/harvest_crops 14/
+  craft_tool 9); all day-20 settlements non-survival with storehouse/workshop/
+  crops ≥1 (`settlement-4` camp with workshop/crops, `settlement-5` town); the
   day-10 `survival` settlement has 0 spatial members and retains 4 fires/2
-  shelters/1 storehouse/1 workshop by design, recovering to camp 5 by day 20;
-  prior 10/20-day 47/50 with 3 starvation deaths were movement-trap deaths
-  fixed by A* nav + stuck detection + emergency eating), rabbits/boars
-  food-limited (104–107 / 42–53) below safety caps 110/55, wolves 8 by day 5,
-  stone 95 by day 10 / 92 by day 20. Storage food is 0 at 2/5/10d and 5 at
-  20d because stored food is consumed; facility thresholds + preference tuning
-  produce all three settled stages by day 5; stage thresholds are slice tuning
+  shelters/1 storehouse/1 workshop/1 crop by design, recovering to camp 6 by
+  day 20; prior 10/20-day 47/50 with 3 starvation deaths were movement-trap
+  deaths fixed by A* nav + stuck detection + emergency eating; rabbits/boars
+  food-limited (104–107 / 42–52) below safety caps 110/55, wolves 8 by day 5
+  (7 by day 20), stone 92 by day 10 / 91 by day 20. Storage food is 0 at
+  2/5/10d and 4 at 20d because stored food is consumed; facility thresholds +
+  preference tuning produce all three settled stages by day 5; stage thresholds
+  are slice tuning
   for the low-pop/simple-structure vertical slice, not full town content. Use a
   fresh `WORLD_ID`/data directory when switching; in plain `pnpm start` /
   `docker run` without `WORLD_ID`, the world id defaults to the game id
@@ -996,11 +1034,12 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   scenarios default to `192`. With 300 villagers at radius 192, join state is
   large (~180 KB) and an active client can see ~0.4–0.6 MB/s peak while the
   town is busy; the default island-life world (50 islanders + animals/360
-  resources + facilities/crops at radius 192, ~635–685 entities across 2–20
-  days after the facilities slice) measured comparable join state/steady-state
-  per active client in legacy full-upsert captures (~189 KB initial / ~0.45
-  MB/s before the latest entity additions; `LifeStorage` adds a small cadence-8
-  component per storehouse; re-measure if bandwidth-critical). For
+  resources + facilities/crops/tasks at radius 192, ~635–694 entities across
+  2–20 days after the facilities/tasks slices) measured comparable join
+  state/steady-state per active client in legacy full-upsert captures (~189 KB
+  initial / ~0.45 MB/s before the latest entity additions; `LifeStorage` adds a
+  small cadence-8 component per storehouse and `LifeTasks` a small cadence-10
+  world singleton for tasks/goals; re-measure if bandwidth-critical). For
   remote/production clients lower `VIEW_RADIUS` (the replicated `Settlement`
   HUD totals stay authoritative under AOI; island-life settlement HUD totals
   come from the replicated `LifeSettlements` world singleton, storehouse hover

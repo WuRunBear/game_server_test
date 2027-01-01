@@ -20,9 +20,10 @@ island-life reuses existing `villager`/`shelter`/`campfire`/`storehouse`/
 legacy `ecology` sample field remains at its initial values because the legacy
 daily ecology is skipped, and `LifeEcology` (including its persisted `stats`
 counters), `LifeSettlements`/`LifeAgent` stage/settlement membership and new
-facility/storage/crop fields, `LifeStorage` stock, and broadcast `life-event`
-payloads (`byName`, cause-free death text, `settlement`/`stage`/`leisure`/
-`plant`/`harvest`/`build buildingKind`) are not traced (no schema change);
+facility/storage/crop fields, `LifeStorage` stock, `LifeTasks` tasks/goals, and
+broadcast `life-event` payloads (`byName`, cause-free death text,
+`settlement`/`stage`/`leisure`/`plant`/`harvest`/`task`/`build buildingKind`)
+are not traced (no schema change);
 they are game state/events and do not alter trace lines.
 
 The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
@@ -128,13 +129,15 @@ entries. The recorder then writes `meta.gameId: "survival-island-town"` or
 `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED`), while the JSONL record fields
 and schema stay identical to default survival; the default 2-day island-town
 lab completes 42 buildings at tick 1900 and the default 2-day island-life lab
-keeps 50/50 islanders (0 deaths, this probe run 0.549 ms/tick for 2d, 3
-settlements all camp, transitions advanced 3/regressed 0/dissolved 0; 5-,
-10- and 20-day default probes also keep 50/50 survivors with 0 NPC deaths:
-5d 1 camp/1 village/1 town (transitions 3/0/8/2/0), 10d 1 survival/2 town
-(3/0/10/4/0), 20d 1 camp/2 village/1 town (4/0/16/8/0), and rabbits/boars stay
-food-limited below caps; storage/settlement facility fields and events are
-not traced) with the unchanged schema.
+keeps 50/50 islanders (0 deaths, this probe run 0.673/0.665/0.680/0.634
+ms/tick for 2/5/10/20d, 3 settlements all camp, transitions founded 3 /
+merged 0 / advanced 3 / regressed 0 / dissolved 0, tasks created/completed/
+expired/active 7/4/0/3; 5-, 10- and 20-day default probes also keep 50/50
+survivors with 0 NPC deaths: 5d 1 camp/1 village/1 town (transitions
+3/0/8/2/0), 10d 1 survival/2 village/1 town (4/0/13/6/0), 20d 3 camps/1
+village/1 town (5/0/21/13/0), and rabbits/boars stay food-limited below
+caps; storage/settlement/LifeTasks fields and task events are not traced)
+with the unchanged schema.
 
 Then start the observer server and open the live dashboard:
 
@@ -758,9 +761,9 @@ including `meta.gameId === "survival-island-town"` and
 `meta.gameId === "survival-island-life"` — trace schema unchanged;
 `LifeEcology.stats`, `LifeSettlements`/stages (incl. `storehouses`/
 `storageCapacity`/`storageFood`/`storageWood`/`storageStone`/`workshops`/
-`crops`), `LifeStorage` stock and life-event fields/events such as `byName`,
-`settlement`/`stage`/`leisure`/`plant`/`harvest`/`build buildingKind` are not
-traced —
+`crops`), `LifeStorage` stock, `LifeTasks` tasks/goals and life-event
+fields/events such as `byName`, `settlement`/`stage`/`leisure`/`plant`/
+`harvest`/`task`/`build buildingKind` are not traced —
 and `meta.gameId === "town"` or `meta.map` without `spaces` = town), and the
 UI switches map renderer,
 legends, filters, stats sections, band and charts accordingly while keeping

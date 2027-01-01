@@ -312,6 +312,75 @@
   .cond-badge.warm { color: #fed7aa; background: rgba(249, 115, 22, 0.2); border-color: rgba(251, 146, 60, 0.55); }
   .cond-badge.cold { color: #bfdbfe; background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.6); }
 
+  /* ---------- Settlement tasks & stage goals ---------- */
+  .life-task-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3a5c transparent;
+  }
+  .life-goal-card, .life-task-card {
+    min-width: 0;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(34, 48, 77, 0.85);
+    background: #0e1729;
+  }
+  .life-goal-card { border-color: rgba(74, 222, 128, 0.32); background: rgba(14, 30, 24, 0.45); }
+  .life-task-card { border-color: rgba(251, 191, 36, 0.32); background: rgba(38, 31, 12, 0.35); }
+  .life-task-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .life-task-name { min-width: 0; font-size: 12.5px; font-weight: 700; color: #e8eef9; overflow-wrap: anywhere; }
+  .life-task-meta { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .life-task-reqs { display: flex; flex-wrap: wrap; gap: 3px 5px; margin-top: 4px; min-width: 0; }
+  .life-task-req {
+    max-width: 100%;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(251, 191, 36, 0.28);
+    background: rgba(245, 158, 11, 0.12);
+    color: #fcd34d;
+    font-size: 10.5px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .life-task-req.done { color: #86efac; border-color: rgba(74, 222, 128, 0.32); background: rgba(34, 197, 94, 0.12); }
+  .life-task-achieved {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(74, 222, 128, 0.32);
+    background: rgba(34, 197, 94, 0.12);
+    color: #86efac;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  .life-task-bar { height: 5px; margin-top: 4px; }
+  .life-task-fill { background: linear-gradient(90deg, #b45309, #fbbf24); transition: width 0.2s ease; }
+  .life-task-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    margin-top: 4px;
+    font-size: 10.5px;
+    color: #93a7c7;
+  }
+  .life-task-assignee { color: #cbd5e1; overflow-wrap: anywhere; }
+
   /* ---------- Ecology ---------- */
   .eco-list { display: flex; flex-direction: column; gap: 8px; }
   .eco-row {
@@ -602,6 +671,7 @@
   }
   .log-entry { word-break: break-word; line-height: 1.45; }
   .log-info { color: #93c5fd; }
+  .log-success { color: #86efac; }
   .log-warn { color: #fca5a5; }
   .log-event { color: #9fb2cf; }
   .log-speech { color: #fde68a; }
@@ -830,14 +900,15 @@
     #conn-panel.collapsed > :not(.panel-title) { display: none; }
     #conn-panel.collapsed .panel-title { margin-bottom: 0; }
     .sidebar > #stats-panel { order: 1; }
-    .sidebar > #inv-panel { order: 2; }
-    .sidebar > #chest-panel { order: 3; }
-    .sidebar > #trade-panel { order: 4; }
-    .sidebar > #craft-panel { order: 5; }
-    .sidebar > #quest-panel { order: 6; }
-    .sidebar > #faction-panel { order: 7; }
-    .sidebar > #achievement-panel { order: 8; }
-    .sidebar > #ecology-panel { order: 9; }
+    .sidebar > #life-task-panel { order: 2; }
+    .sidebar > #inv-panel { order: 3; }
+    .sidebar > #chest-panel { order: 4; }
+    .sidebar > #trade-panel { order: 5; }
+    .sidebar > #craft-panel { order: 6; }
+    .sidebar > #quest-panel { order: 7; }
+    .sidebar > #faction-panel { order: 8; }
+    .sidebar > #achievement-panel { order: 9; }
+    .sidebar > #ecology-panel { order: 10; }
     #stats-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; align-items: center; }
     #stats-panel .panel-title { grid-column: 1 / -1; margin-bottom: 0; }
     #stats-panel .stat-row { margin-bottom: 0; }
@@ -903,7 +974,8 @@
   @media (prefers-contrast: more) {
     :root { --muted: #b8c6de; --border: #4b5f88; --panel-2: #1a2942; }
     .panel, .btn, .panel-btn, input, .slot, .recipe, .trade, .quest-card,
-    .faction-card, .ach-row, .eco-row, .hud-chip, .log, .toast, .banner {
+    .faction-card, .ach-row, .eco-row, .life-goal-card, .life-task-card,
+    .hud-chip, .log, .toast, .banner {
       border-color: #6b83b5;
     }
     button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-visible {
@@ -1038,6 +1110,11 @@
           <button id="btn-deconstruct" class="btn btn-action" type="button" title="拆除附近建筑（快捷键 X）" aria-keyshortcuts="X">拆除 <kbd>X</kbd></button>
         </div>
         <p class="hint">移动：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键（松开即停止）。<kbd>Y</kbd> 钓鱼 · <kbd>G</kbd> 搜刮遗体 · <kbd>T</kbd> 给篝火添柴 · <kbd>H</kbd> 设重生点 · <kbd>X</kbd> 拆除 · <kbd>Q</kbd> 任务 · <kbd>B</kbd> 阵营。焦点在输入框时不会触发快捷键。</p>
+      </section>
+
+      <section class="panel hidden" id="life-task-panel" aria-labelledby="life-task-title">
+        <h2 class="panel-title" id="life-task-title">聚落任务 <span class="panel-sub" id="life-task-sub">—</span></h2>
+        <div class="life-task-list" id="life-task-list"></div>
       </section>
 
       <section class="panel hidden" id="quest-panel" aria-labelledby="quest-title">
@@ -1220,7 +1297,31 @@
     build_storehouse: "建造仓库",
     build_workshop: "建造工坊",
     farm: "农耕",
-    stockpile: "囤货"
+    stockpile: "囤货",
+    task_food: "储备食物",
+    task_harvest: "收获作物",
+    task_tool: "制作工具"
+  };
+  var LIFE_TASK_KIND_LABELS = {
+    build_storehouse: "建造仓库",
+    build_workshop: "建造工坊",
+    stockpile_food: "储备食物",
+    harvest_crops: "收获作物",
+    craft_tool: "制作工具"
+  };
+  var LIFE_TASK_REQUIREMENT_LABELS = {
+    members: "成员",
+    structures: "设施",
+    campfires: "篝火",
+    litCampfires: "点燃篝火",
+    shelters: "庇护所",
+    shelterCapacity: "庇护容量",
+    storehouses: "仓库",
+    workshops: "工坊",
+    tools: "工具",
+    foodDays: "食物天数",
+    stable: "稳定",
+    stableTicks: "稳定时长"
   };
   var LIFE_ACTION_LABELS = {
     moving: "移动",
@@ -1320,7 +1421,8 @@
     flee: "逃跑",
     settlement: "聚落",
     stage: "阶段",
-    leisure: "休闲"
+    leisure: "休闲",
+    task: "任务"
   };
   var LIFE_CAUSE_LABELS = {
     starvation: "饥饿",
@@ -1491,6 +1593,9 @@
     tradeList: $("trade-list"),
     ecologyPanel: $("ecology-panel"),
     ecologyList: $("ecology-list"),
+    lifeTaskPanel: $("life-task-panel"),
+    lifeTaskSub: $("life-task-sub"),
+    lifeTaskList: $("life-task-list"),
     questPanel: $("quest-panel"),
     questSub: $("quest-sub"),
     questList: $("quest-list"),
@@ -1578,6 +1683,7 @@
     lastChestSig: "",
     lastTradeSig: "",
     lastEcologySig: "",
+    lastLifeTaskSig: "",
     lastQuestSig: "",
     lastAchievementSig: "",
     lastFactionSig: "",
@@ -2072,6 +2178,145 @@
     return n === null ? 0 : Math.max(0, Math.floor(n));
   }
 
+  function lifeTaskKindLabel(raw) {
+    var s = typeof raw === "string" ? raw.trim() : (raw === null || raw === undefined ? "" : String(raw).trim());
+    if (!s) return "";
+    var key = s.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(LIFE_TASK_KIND_LABELS, key)) return LIFE_TASK_KIND_LABELS[key];
+    return cleanText(s, 24);
+  }
+
+  function lifeRequirementLabel(raw) {
+    var s = typeof raw === "string" ? raw.trim() : (raw === null || raw === undefined ? "" : String(raw).trim());
+    if (!s) return "条件";
+    if (Object.prototype.hasOwnProperty.call(LIFE_TASK_REQUIREMENT_LABELS, s)) {
+      return LIFE_TASK_REQUIREMENT_LABELS[s];
+    }
+    return cleanText(s, 20) || "条件";
+  }
+
+  function lifeSettlementLabel(raw) {
+    var s = typeof raw === "string" ? raw.trim() : (typeof raw === "number" && Number.isFinite(raw) ? String(raw) : "");
+    if (!s) return "聚落";
+    var m = /^settlement-(\d+)$/i.exec(s);
+    if (m) return "聚落 " + m[1];
+    return "聚落 " + cleanText(s, 24);
+  }
+
+  function lifeNumericSuffix(id, prefix) {
+    var s = typeof id === "string" ? id : "";
+    var head = prefix + "-";
+    if (s.toLowerCase().indexOf(head) !== 0) return Number.MAX_SAFE_INTEGER;
+    var tail = s.slice(head.length);
+    return /^\d+$/.test(tail) ? Number(tail) : Number.MAX_SAFE_INTEGER;
+  }
+
+  function compareLifeTaskRows(a, b) {
+    var sa = lifeNumericSuffix(a.settlementId, "settlement");
+    var sb = lifeNumericSuffix(b.settlementId, "settlement");
+    if (sa !== sb) return sa - sb;
+    if (a.settlementId !== b.settlementId) return a.settlementId < b.settlementId ? -1 : 1;
+    var ta = lifeNumericSuffix(a.id, "task");
+    var tb = lifeNumericSuffix(b.id, "task");
+    if (ta !== tb) return ta - tb;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  }
+
+  function compareLifeGoalRows(a, b) {
+    var sa = lifeNumericSuffix(a.settlementId, "settlement");
+    var sb = lifeNumericSuffix(b.settlementId, "settlement");
+    if (sa !== sb) return sa - sb;
+    return a.settlementId < b.settlementId ? -1 : a.settlementId > b.settlementId ? 1 : 0;
+  }
+
+  function readLifeTasks() {
+    var c = comp(worldEntity(), "LifeTasks");
+    var out = { tasks: [], goals: [] };
+    if (!c) return out;
+    if (Array.isArray(c.tasks)) {
+      for (var i = 0; i < c.tasks.length; i += 1) {
+        var raw = c.tasks[i];
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        var id = lifeFieldText(raw.id, 32);
+        var kind = lifeFieldText(raw.kind, 32);
+        if (!id && !kind) continue;
+        var settlementId = lifeFieldText(raw.settlementId, 32);
+        var progress = lifeNonNegInt(raw.progress);
+        var target = Math.max(1, lifeNonNegInt(raw.target));
+        if (progress > target) progress = target;
+        var assigneeId = null;
+        if (raw.assigneeId !== null && raw.assigneeId !== undefined && raw.assigneeId !== "") {
+          var assignee = lifeFieldText(raw.assigneeId, 32);
+          if (assignee) assigneeId = assignee;
+        }
+        out.tasks.push({
+          id: id,
+          settlementId: settlementId,
+          kind: kind,
+          kindLabel: lifeTaskKindLabel(kind) || "任务",
+          progress: progress,
+          target: target,
+          assigneeId: assigneeId,
+          createdTick: lifeNonNegInt(raw.createdTick),
+          updatedTick: lifeNonNegInt(raw.updatedTick),
+          expiresTick: lifeNonNegInt(raw.expiresTick)
+        });
+      }
+    }
+    if (Array.isArray(c.goals)) {
+      for (var j = 0; j < c.goals.length; j += 1) {
+        var rawGoal = c.goals[j];
+        if (!rawGoal || typeof rawGoal !== "object" || Array.isArray(rawGoal)) continue;
+        var goalSettlementId = lifeFieldText(rawGoal.settlementId, 32);
+        if (!goalSettlementId) continue;
+        var stageRaw = lifeFieldText(rawGoal.stage, 16).toLowerCase();
+        var targetStageRaw = lifeFieldText(rawGoal.targetStage, 16).toLowerCase();
+        var requirements = [];
+        var metDerived = 0;
+        if (Array.isArray(rawGoal.requirements)) {
+          for (var r = 0; r < rawGoal.requirements.length; r += 1) {
+            var reqRaw = rawGoal.requirements[r];
+            if (!reqRaw || typeof reqRaw !== "object" || Array.isArray(reqRaw)) continue;
+            var key = lifeFieldText(reqRaw.key, 32);
+            if (!key) continue;
+            var curNum = finiteNumber(reqRaw.current);
+            var tgtNum = finiteNumber(reqRaw.target);
+            var current = curNum === null ? 0 : Math.max(0, curNum);
+            var reqTarget = tgtNum === null ? 0 : Math.max(0, tgtNum);
+            var met = typeof reqRaw.met === "boolean" ? reqRaw.met : current >= reqTarget;
+            if (met) metDerived += 1;
+            requirements.push({
+              key: key,
+              label: lifeRequirementLabel(key),
+              current: current,
+              target: reqTarget,
+              met: met
+            });
+          }
+        }
+        var totalRaw = finiteNumber(rawGoal.totalCount);
+        var metRaw = finiteNumber(rawGoal.metCount);
+        var totalCount = totalRaw === null ? requirements.length : Math.max(0, Math.floor(totalRaw));
+        if (requirements.length > 0 && totalCount < requirements.length) totalCount = requirements.length;
+        var metCount = metRaw === null ? metDerived : Math.max(0, Math.floor(metRaw));
+        if (metCount > totalCount) metCount = totalCount;
+        out.goals.push({
+          settlementId: goalSettlementId,
+          stage: stageRaw,
+          stageLabel: lifeStageLabel(stageRaw),
+          targetStage: targetStageRaw,
+          targetStageLabel: lifeStageLabel(targetStageRaw),
+          maintain: rawGoal.maintain === true,
+          requirements: requirements,
+          metCount: metCount,
+          totalCount: totalCount,
+          updatedTick: lifeNonNegInt(rawGoal.updatedTick)
+        });
+      }
+    }
+    return out;
+  }
+
   function readLifeStorage(ent) {
     var c = comp(ent, "LifeStorage");
     if (!c) return null;
@@ -2435,7 +2680,9 @@
       socialSum: 0, socialN: 0,
       healthSum: 0, healthN: 0,
       settlements: [],
-      settlementSummary: null
+      settlementSummary: null,
+      lifeTasks: [],
+      lifeGoals: []
     };
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent.kind !== "string") return;
@@ -2474,8 +2721,11 @@
     });
     counts.settlements = readLifeSettlements();
     counts.settlementSummary = summarizeLifeSettlements(counts.settlements);
+    var lifeTasksData = readLifeTasks();
+    counts.lifeTasks = lifeTasksData.tasks;
+    counts.lifeGoals = lifeTasksData.goals;
     counts.active = counts.scenarioId === "island-life" || counts.agents > 0 || counts.creatures > 0 ||
-      counts.settlements.length > 0;
+      counts.settlements.length > 0 || counts.lifeTasks.length > 0 || counts.lifeGoals.length > 0;
     return counts;
   }
 
@@ -3047,6 +3297,7 @@
     state.lastCraftSig = "";
     state.lastChestSig = "";
     state.lastTradeSig = "";
+    state.lastLifeTaskSig = "";
     state.lastQuestSig = "";
     state.lastAchievementSig = "";
     state.lastFactionSig = "";
@@ -3141,6 +3392,7 @@
     state.lastCraftSig = "";
     state.lastChestSig = "";
     state.lastTradeSig = "";
+    state.lastLifeTaskSig = "";
     state.lastQuestSig = "";
     state.lastAchievementSig = "";
     state.lastFactionSig = "";
@@ -3998,6 +4250,8 @@
       ? (Object.prototype.hasOwnProperty.call(LIFE_CAUSE_LABELS, causeKey)
         ? LIFE_CAUSE_LABELS[causeKey] : cleanText(causeRaw, 24))
       : "";
+    var taskPhaseKey = kindKey === "task" && typeof p.phase === "string"
+      ? p.phase.trim().toLowerCase() : "";
     var pos = eventPositionText(p);
     var body = lifeEventServerText(p.text);
     if (!body) {
@@ -4063,6 +4317,27 @@
         case "stage":
           body = lifeEventSettlementBody(kindKey, p);
           break;
+        case "task": {
+          var taskTitle = typeof p.title === "string" && p.title.trim()
+            ? cleanText(p.title, 40)
+            : (lifeTaskKindLabel(p.taskKind) || "任务");
+          var taskProgressNum = finiteNumber(p.progress);
+          var taskTargetNum = finiteNumber(p.target);
+          var taskAmount = "";
+          if (taskTargetNum !== null && taskTargetNum > 0) {
+            taskAmount = "（" +
+              fmtNum(taskProgressNum === null ? 0 : Math.max(0, taskProgressNum)) + "/" +
+              fmtNum(Math.max(1, taskTargetNum)) + "）";
+          }
+          if (taskPhaseKey === "completed") {
+            body = (byName ? byName + "推动了任务完成：" : "任务完成：") + taskTitle + taskAmount;
+          } else if (taskPhaseKey === "expired") {
+            body = "任务过期：" + taskTitle + taskAmount;
+          } else {
+            body = "聚落发布任务：" + taskTitle + taskAmount;
+          }
+          break;
+        }
         default: {
           var who = byName && subject && byName !== subject
             ? byName + " 与 " + subject : (byName || subject);
@@ -4086,7 +4361,13 @@
     if (pos && !/[（(]\s*-?\d/.test(body)) body += pos;
     var line = kindText ? kindText + "：" + body : body;
     if (kindKey === "settlement" && kindText && body.indexOf(kindText) === 0) line = body;
+    else if (kindKey === "task" && kindText && body.indexOf(kindText) >= 0) line = body;
     var level = kindKey === "death" ? "warn" : (kindKey === "birth" ? "info" : "event");
+    if (kindKey === "task") {
+      if (taskPhaseKey === "completed") level = "success";
+      else if (taskPhaseKey === "created") level = "info";
+      else level = "event";
+    }
     return { level: level, text: line };
   }
 
@@ -4700,6 +4981,202 @@
         " · 累计抑制出生 " + row.birthsSuppressed;
       el.ecologyList.appendChild(rowEl);
     });
+  }
+
+  function updateLifeTaskPanel() {
+    if (!el.lifeTaskPanel || !el.lifeTaskList || !el.lifeTaskSub) return;
+    var counts = state.lifeCounts;
+    var tasks = counts && Array.isArray(counts.lifeTasks) ? counts.lifeTasks : [];
+    var goals = counts && Array.isArray(counts.lifeGoals) ? counts.lifeGoals : [];
+    if (tasks.length === 0 && goals.length === 0) {
+      el.lifeTaskPanel.classList.add("hidden");
+      if (state.lastLifeTaskSig !== "none") {
+        state.lastLifeTaskSig = "none";
+        el.lifeTaskList.replaceChildren();
+        el.lifeTaskSub.textContent = "—";
+      }
+      return;
+    }
+    el.lifeTaskPanel.classList.remove("hidden");
+
+    var agentNames = Object.create(null);
+    var needAgentNames = false;
+    for (var t0 = 0; t0 < tasks.length; t0 += 1) {
+      if (tasks[t0].assigneeId) { needAgentNames = true; break; }
+    }
+    if (needAgentNames) {
+      state.entities.forEach(function (ent) {
+        if (!ent) return;
+        var la = comp(ent, "LifeAgent");
+        if (!la || typeof la.id !== "string" || !la.id) return;
+        if (Object.prototype.hasOwnProperty.call(agentNames, la.id)) return;
+        if (typeof la.name === "string" && la.name.trim()) {
+          agentNames[la.id] = cleanText(la.name, 24);
+        }
+      });
+    }
+
+    var taskViews = [];
+    for (var ti = 0; ti < tasks.length; ti += 1) {
+      var task = tasks[ti];
+      var assigneeName = "";
+      if (task.assigneeId) {
+        assigneeName = Object.prototype.hasOwnProperty.call(agentNames, task.assigneeId)
+          ? agentNames[task.assigneeId]
+          : cleanText(task.assigneeId, 32);
+      }
+      taskViews.push({
+        id: task.id,
+        settlementId: task.settlementId,
+        settlementLabel: lifeSettlementLabel(task.settlementId),
+        kind: task.kind,
+        kindLabel: task.kindLabel || lifeTaskKindLabel(task.kind) || "任务",
+        progress: task.progress,
+        target: task.target,
+        assigneeId: task.assigneeId,
+        assignee: assigneeName
+      });
+    }
+    taskViews.sort(compareLifeTaskRows);
+
+    var goalViews = [];
+    for (var gi = 0; gi < goals.length; gi += 1) {
+      var goal = goals[gi];
+      var reqViews = [];
+      for (var ri = 0; ri < goal.requirements.length; ri += 1) {
+        var req = goal.requirements[ri];
+        reqViews.push({
+          key: req.key,
+          label: req.label || lifeRequirementLabel(req.key),
+          current: req.current,
+          target: req.target,
+          met: !!req.met
+        });
+      }
+      var unmet = [];
+      for (var ui = 0; ui < reqViews.length; ui += 1) {
+        if (!reqViews[ui].met) unmet.push(reqViews[ui]);
+      }
+      var goalTitle = goal.maintain
+        ? lifeSettlementLabel(goal.settlementId) + " · 维持城镇"
+        : lifeSettlementLabel(goal.settlementId) +
+          " · " + (goal.stageLabel || "—") + " → " + (goal.targetStageLabel || "—");
+      goalViews.push({
+        settlementId: goal.settlementId,
+        title: goalTitle,
+        metCount: goal.metCount,
+        totalCount: goal.totalCount,
+        requirements: reqViews,
+        unmet: unmet,
+        achieved: unmet.length === 0 &&
+          (goal.metCount >= goal.totalCount || reqViews.length > 0)
+      });
+    }
+    goalViews.sort(compareLifeGoalRows);
+
+    el.lifeTaskSub.textContent = tasks.length + " 进行中 · " + goals.length + " 目标";
+    var sig = JSON.stringify({ tasks: taskViews, goals: goalViews });
+    if (sig === state.lastLifeTaskSig) return;
+    state.lastLifeTaskSig = sig;
+    el.lifeTaskList.replaceChildren();
+
+    for (var g = 0; g < goalViews.length; g += 1) {
+      (function (goalView) {
+        var card = document.createElement("div");
+        card.className = "life-goal-card";
+        card.setAttribute("data-life-goal-settlement", goalView.settlementId);
+        var head = document.createElement("div");
+        head.className = "life-task-head";
+        var titleEl = document.createElement("span");
+        titleEl.className = "life-task-name";
+        titleEl.textContent = goalView.title;
+        var metaEl = document.createElement("span");
+        metaEl.className = "life-task-meta";
+        metaEl.textContent = goalView.metCount + "/" + goalView.totalCount;
+        head.appendChild(titleEl);
+        head.appendChild(metaEl);
+        card.appendChild(head);
+        var allReqParts = [];
+        for (var a = 0; a < goalView.requirements.length; a += 1) {
+          var reqAll = goalView.requirements[a];
+          allReqParts.push(reqAll.label + " " + fmtNum(reqAll.current) + "/" +
+            fmtNum(reqAll.target) + (reqAll.met ? " ✓" : ""));
+        }
+        card.title = goalView.title + " · 进度 " + goalView.metCount + "/" + goalView.totalCount +
+          (allReqParts.length > 0 ? " · " + allReqParts.join(" · ") : "");
+        if (goalView.achieved) {
+          var achievedEl = document.createElement("div");
+          achievedEl.className = "life-task-achieved";
+          achievedEl.textContent = "目标已达成";
+          card.appendChild(achievedEl);
+        } else {
+          var reqWrap = document.createElement("div");
+          reqWrap.className = "life-task-reqs";
+          var unmetList = goalView.unmet.length > 0 ? goalView.unmet : goalView.requirements;
+          for (var u = 0; u < unmetList.length; u += 1) {
+            var reqRow = unmetList[u];
+            var chip = document.createElement("span");
+            chip.className = "life-task-req" + (reqRow.met ? " done" : "");
+            chip.textContent = reqRow.label + " " + fmtNum(reqRow.current) + "/" + fmtNum(reqRow.target);
+            reqWrap.appendChild(chip);
+          }
+          if (reqWrap.childNodes.length > 0) card.appendChild(reqWrap);
+        }
+        el.lifeTaskList.appendChild(card);
+      })(goalViews[g]);
+    }
+
+    for (var tv = 0; tv < taskViews.length; tv += 1) {
+      (function (taskView) {
+        var card = document.createElement("div");
+        card.className = "life-task-card";
+        card.setAttribute("data-life-task-id", taskView.id);
+        card.setAttribute("data-life-task-kind", taskView.kind);
+        var head = document.createElement("div");
+        head.className = "life-task-head";
+        var titleEl = document.createElement("span");
+        titleEl.className = "life-task-name";
+        titleEl.textContent = taskView.kindLabel;
+        var metaEl = document.createElement("span");
+        metaEl.className = "life-task-meta";
+        metaEl.textContent = taskView.progress + "/" + taskView.target;
+        head.appendChild(titleEl);
+        head.appendChild(metaEl);
+        card.appendChild(head);
+        var ratio = taskView.target > 0
+          ? Math.max(0, Math.min(1, taskView.progress / taskView.target))
+          : 0;
+        var bar = document.createElement("div");
+        bar.className = "bar life-task-bar";
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", taskView.kindLabel + " 进度");
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", String(taskView.target));
+        bar.setAttribute("aria-valuenow", String(taskView.progress));
+        bar.setAttribute("aria-valuetext", taskView.progress + " / " + taskView.target);
+        var fill = document.createElement("div");
+        fill.className = "bar-fill life-task-fill";
+        fill.style.width = (ratio * 100).toFixed(1) + "%";
+        bar.appendChild(fill);
+        card.appendChild(bar);
+        var foot = document.createElement("div");
+        foot.className = "life-task-foot";
+        var settleEl = document.createElement("span");
+        settleEl.textContent = taskView.settlementLabel;
+        var assignEl = document.createElement("span");
+        assignEl.className = "life-task-assignee";
+        assignEl.textContent = taskView.assignee
+          ? "负责人：" + taskView.assignee
+          : "待指派";
+        foot.appendChild(settleEl);
+        foot.appendChild(assignEl);
+        card.appendChild(foot);
+        card.title = taskView.settlementLabel + " · " + taskView.kindLabel + " " +
+          taskView.progress + "/" + taskView.target +
+          (taskView.assignee ? " · 负责人：" + taskView.assignee : " · 待指派");
+        el.lifeTaskList.appendChild(card);
+      })(taskViews[tv]);
+    }
   }
 
   function syncPlacementUi() {
@@ -5838,6 +6315,9 @@
 
     // Island-life compact status chip (hidden outside life scenarios / entities)
     updateLifeHud();
+
+    // Island-life settlement tasks + stage-based long-term goals (LifeTasks world singleton)
+    updateLifeTaskPanel();
 
     // Closed-loop vegetation ecology (global entity kind "world", component Ecology)
     updateEcologyPanel();
