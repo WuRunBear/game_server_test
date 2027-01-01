@@ -9,7 +9,7 @@ use world_runtime::{
 
 const GOALS: &[&str] = &[
     "meal", "sleep", "clean", "company", "care", "fun", "craft", "fitness", "stores", "shelter",
-    "build", "work", "rest", "relocate",
+    "build", "work", "rest", "relocate", "scout",
 ];
 
 // A paused task still belongs to one resident. Successful courtship counts
@@ -267,7 +267,7 @@ mod tests {
         let mut row = town.town_census().unwrap();
         let mut previous = Previous::default();
         assert!(header().ends_with(concat!(
-            "goal_relocate,task_courtship,task_resettle,task_paused,task_paired,",
+            "goal_relocate,goal_scout,task_courtship,task_resettle,task_paused,task_paired,",
             "task_rehoused,task_expired,task_dropped"
         )));
         row["autonomy"]["tasks"] = json!({

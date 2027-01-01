@@ -232,6 +232,32 @@ impl Decision<'_> {
         if peer == Some(other) { 48 } else { 12 }
     }
 
+    // Going elsewhere has a cost too. Stay while a local opportunity
+    // exists, including unfinished work another resident has started.
+    pub(super) fn scout_for_task(&self, ops: &[Opportunity]) -> Option<Plan> {
+        let Aim::Resettle { home } = self.r.motive()? else {
+            return None;
+        };
+        if self.r.body.stamina < 3
+            || self.r.body.hunger >= 3
+            || ops.iter().any(|op| self.housing_opportunity(op))
+        {
+            return None;
+        }
+        search::scout(self, self.heading(), travel::at(home, self.s.cols))
+    }
+
+    fn housing_opportunity(&self, op: &Opportunity) -> bool {
+        matches!(op.action, BuildHut | Settle)
+            || op.action == Construct
+                && op.at.is_some_and(|p| {
+                    self.stores
+                        .works
+                        .site(p.cell(self.s.cols))
+                        .is_some_and(|job| job.kind == building::Kind::Hut)
+                })
+    }
+
     // Adjust only opportunities the resident has discovered. A task
     // cannot create a destination, a conversation, a hut or a meal.
     pub(super) fn weigh_task(&self, ops: &mut [Opportunity]) {
@@ -241,17 +267,7 @@ impl Decision<'_> {
                 (Aim::Courtship { .. }, Chat | Comfort) => {
                     op.peer.map_or(0, |peer| self.interest_in(peer) / 2)
                 }
-                (Aim::Resettle { .. }, BuildHut | Settle) => 20,
-                (Aim::Resettle { .. }, Construct)
-                    if op.at.is_some_and(|p| {
-                        self.stores
-                            .works
-                            .site(p.cell(self.s.cols))
-                            .is_some_and(|job| job.kind == building::Kind::Hut)
-                    }) =>
-                {
-                    20
-                }
+                (Aim::Resettle { .. }, _) if self.housing_opportunity(op) => 20,
                 _ => 0,
             };
             op.urgency = (i32::from(op.urgency) + extra).min(100) as u8;

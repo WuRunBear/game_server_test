@@ -4,6 +4,16 @@ use super::*;
 impl Plan {
     pub(super) fn valid_steps(&self, r: &Resident, stores: &Stores, version: u8) -> bool {
         let cols = stores.cols();
+        if self.goal == Goal::Scout {
+            return version >= 26
+                && self.assessment.is_some()
+                && matches!(
+                    self.steps.as_slice(), [Step::Go(to)] if r.motion.goal == Some(*to)
+                        && r.motion.position != *to
+                        && in_sight(r.motion.position, *to)
+                        && [to.x,to.y].into_iter().all(|x| (0.0..(cols * 100) as f64).contains(&x))
+                );
+        }
         let mut at = r.motion.position;
         let mut home = r.house();
         let mut changed = r

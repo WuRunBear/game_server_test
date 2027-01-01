@@ -20,6 +20,8 @@ impl crate::World {
                 .enumerate()
                 .map(|(group, (site, people))| {
                     let center = travel::at(site, s.cols);
+                    let mut survey = behavior::HousingSurvey::default();
+                    let mut scouts = 0u64;
                     let mut alive = 0_u32;
                     let mut housed = 0_u32;
                     let (mut ill, mut drowned, mut away, mut home_away) = (0, 0, 0, 0);
@@ -34,6 +36,7 @@ impl crate::World {
                             let view = o.view(s.seed, group * size + slot,r);
                             let total = |key: &str| view["housing"][key].as_u64().unwrap_or(0);
                             evacuations += total("evacuations");
+                            scouts += o.scouting_legs();
                             moves += total("moves");
                             carried += total("carried");
                         }
@@ -56,7 +59,10 @@ impl crate::World {
                             home_away += u32::from(gap > actions::SIGHT);
                             let depth = sample(s, house).depth;
                             wet_homes += u32::from(depth > 0);
-                            deep_homes += u32::from(depth > DEEP);
+                            if depth > DEEP {
+                                deep_homes += 1;
+                                survey.count(town, s, self.tick(), group * size + slot);
+                            }
                         }
                     }
                     json!({
@@ -68,6 +74,11 @@ impl crate::World {
                         "submerged":submerged, "wetHomes":wet_homes, "deepHomes":deep_homes,
                         "drowned":drowned, "floods":floods, "evacuations":evacuations,
                         "moves":moves, "carried":carried,
+                        "deepInSight":survey.in_sight, "deepWarned":survey.warned,
+                        "deepSeeking":survey.seeking, "deepMaterials":survey.materials,
+                        "deepPlots":survey.plots, "deepStart":survey.start,
+                        "deepContribute":survey.contribute, "deepSettle":survey.settle,
+                        "deepBuilding":survey.building, "deepSettling":survey.settling, "scouts":scouts,
                     })
                 })
                 .collect(),

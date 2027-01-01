@@ -6,7 +6,7 @@ use world_runtime::{
     identifier,
 };
 
-const HEADER: &str = "day,group,site,founders,originDepth,alive,ill,housed,away,homeAway,meanDistance,meanHomeDistance,submerged,wetHomes,deepHomes,drowned,floods,evacuations,moves,carried";
+const HEADER: &str = "day,group,site,founders,originDepth,alive,ill,housed,away,homeAway,meanDistance,meanHomeDistance,submerged,wetHomes,deepHomes,drowned,floods,evacuations,moves,carried,deepInSight,deepWarned,deepSeeking,deepMaterials,deepPlots,deepStart,deepContribute,deepSettle,deepBuilding,deepSettling,scouts";
 
 pub(super) fn run(args: &[String], mut out: impl Write) -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str = "usage: simulate settlements [days] [world]";
@@ -94,6 +94,17 @@ mod tests {
                 "moves",
                 "carried",
                 "evacuations",
+                "deepInSight",
+                "deepWarned",
+                "deepSeeking",
+                "deepMaterials",
+                "deepPlots",
+                "deepStart",
+                "deepContribute",
+                "deepSettle",
+                "deepBuilding",
+                "deepSettling",
+                "scouts",
             ] {
                 assert_eq!(value(field), 0, "{field}");
             }

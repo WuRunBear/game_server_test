@@ -38,6 +38,7 @@ enum Goal {
     Work,
     Shelter,
     Relocate,
+    Scout,
 }
 
 fn purpose(a: Action) -> Option<Goal> {
@@ -174,6 +175,9 @@ pub(in crate::town) struct Outlook {
     last: Option<Last>,
 }
 impl Outlook {
+    pub(in crate::town) fn scouting_legs(&self) -> u64 {
+        self.done.get(&Goal::Scout).map_or(0, |x| x.0)
+    }
     fn completed(&self) -> u64 {
         self.done.values().map(|p| p.0).sum()
     }
@@ -243,7 +247,8 @@ impl Outlook {
             .iter()
             .flat_map(|p| p.steps.iter().map(|x| x.action()))
             .collect();
-        json!({"goal":active.map(|p|p.goal),"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
+        let lookout = active.filter(|p| p.goal == Goal::Scout).and(r.motion.goal);
+        json!({"goal":active.map(|p|p.goal),"lookout":lookout,"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
             "task": self.tasks.view(r), "lastTask":self.tasks.last_view(),
             "animal":active.and_then(|p|p.steps.iter().find_map(Step::target)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
@@ -259,7 +264,10 @@ impl Outlook {
         stores: &Stores,
         version: u8,
     ) -> bool {
-        if !self.experience.valid(tick, stores.cols())
+        if version < 26
+            && (self.done.contains_key(&Goal::Scout)
+                || self.last.is_some_and(|last| last.goal == Goal::Scout))
+            || !self.experience.valid(tick, stores.cols())
             || version < 23 && !self.experience.empty()
             || [self.changed, self.failed, self.missed]
                 .iter()

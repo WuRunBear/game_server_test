@@ -839,7 +839,8 @@ body.wide-map article #map~*{display:none!important}
         </div>
         <small id="floodSummary"></small>
         <div id="housingNote" hidden aria-label="住处与避险经历">
-          <span id="housingRisk" title="居民根据自己在家门口见过的积水估计风险"></span>
+          <span id="housingRisk" title="靠近家门可确认积水和退水，远处只能看见明显的洪水"></span>
+          <small id="lastWet"></small>
           <small id="refugeNote" title="绿色虚线连向这次选定的避险点，实际行程可能改变"></small>
           <small id="lastMove"></small>
         </div>
@@ -2804,7 +2805,7 @@ function showNeeds(id,n,shelterNeed) {
 const companionName=(id,visible=subjects)=>id==='visitor'?'访客':visible.get(id)?.name || '居民 '+shortId(id);
 const goalNames={
   meal:'填饱肚子',sleep:'睡一觉',clean:'洗去污垢',company:'找人作伴',care:'提供照料',fun:'调剂心情',
-  craft:'精进手艺',fitness:'增强体能',stores:'储备食物',shelter:'寻找庇护',relocate:'迁居',
+  craft:'精进手艺',fitness:'增强体能',stores:'储备食物',shelter:'寻找庇护',relocate:'迁居',scout:'外出探路',
   build:'营建聚落',work:'处理日常事务',rest:'恢复体力'
 };
 const focusNames={craft:'手艺',fitness:'锻炼',company:'交友',clean:'整洁'};
@@ -2837,6 +2838,7 @@ function goalContext(e) {
     case 'craft':case 'fitness':return [abilityText(n),energy].filter(Boolean).join(' · ');
     case 'stores':return [e.strategy?.reserveTarget!=null?'备粮目标 '+e.strategy.reserveTarget+' 份':'',held].filter(Boolean).join(' · ');
     case 'shelter':return [e.depth>0 && '水深 '+e.depth,e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',e.exposure && '湿身 '+e.exposure.wet+'%'].filter(Boolean).join(' · ');
+    case 'scout':return e.outlook.lookout?'前往（'+coords(e.outlook.lookout)+'），抵达后再观察':energy;
     case 'relocate':return [e.home && '现居 '+e.home,held].filter(Boolean).join(' · ');
     case 'build':return [e.home===null?'尚未定居':'',held].filter(Boolean).join(' · ');
     case 'work':return energy+' · '+held;
@@ -2941,6 +2943,8 @@ function showHousing(e){
   $('housingRisk').classList.toggle('urgent',h.risk>=60);
   text('housingRisk',[e.home && '住处风险 '+h.risk+'/100',e.home && '见过积水 '+h.visits+' 次',
     h.evacuations && '撤离 '+h.evacuations+' 次'].filter(Boolean).join(' · '));
+  const seen=h.lastWet;
+  text('lastWet',seen?planStamp(seen.tick)+' · '+(seen.lookout?'从（'+coords(seen.lookout)+'）望见住处被淹':'在家门口看到积水'):'');
   text('refugeNote',refuge?'避险点（'+coords(refuge)+'）· '+planStamp(refuge.since)+' 开始撤离':'');
   const last=h.lastMove;
   text('lastMove',h.moves?'搬家 '+h.moves+' 次'+(last?' · 上次在'+planStamp(last.tick)+' · '+moveSummary(last):''):'');
@@ -3079,7 +3083,7 @@ function visitTarget(e){
 }
 // A search heads toward a point, without claiming a food source there.
 function searchTarget(e) {
-  const goal=e?.searchGoal;
+  const goal=e?.outlook?.goal==='scout'?e.outlook.lookout:e?.searchGoal;
   return goal && Number.isFinite(goal.x) && Number.isFinite(goal.y)
     && !e.shootId && !e.bite && !e.working && e.exposure?.alive!==false ? goal : null;
 }
@@ -3173,6 +3177,9 @@ function compare(before,e,current) {
     if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
   }
   if (kind==='resident') {
+    const lookout=searchTarget(e);
+    if(lookout && e.outlook?.goal==='scout' && e.outlook.since!==before?.outlook?.since)
+      return {...report('外出探路','目标（'+coords(lookout)+'）','探路'),daily:true};
     const refuge=refugePoint(e);
     if(refuge?.since===snapshot.tick && refugePoint(before)?.since!==refuge.since)
       return {...report('选择避险点','目标（'+coords(refuge)+'）','避险'),daily:true};

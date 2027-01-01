@@ -2,7 +2,7 @@
 //! reached. No remote elevation map, future rainfall or reserved safe sites.
 use super::*;
 
-const ALERT: u8 = DEEP - 6;
+pub(super) const ALERT: u8 = DEEP - 6;
 const PROBE: f64 = 10.;
 const RAYS: usize = 24;
 

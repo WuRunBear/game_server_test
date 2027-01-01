@@ -16,6 +16,7 @@ mod expansion;
 mod foresight;
 pub(super) mod goap;
 mod housing;
+pub(super) use housing::HousingSurvey;
 mod leisure;
 mod safety;
 mod supplies;
@@ -273,12 +274,17 @@ impl Decision<'_> {
     }
     // Follow an individual bearing for a few hours, one visible leg at a
     // time. Pick actual walk choices, never inspect food beyond sight.
-    fn explore(&self) -> Option<Point> {
+    fn heading(&self) -> Point {
         let from = self.r.motion.position;
         let bearing = draw(self.s.seed ^ 0x47cd, self.tick / (CYCLE / 4), self.index);
         let dx = (bearing % 201) as f64 - 100.;
         let dy = ((bearing >> 8) % 201) as f64 - 100.;
-        let heading = from.steer(dx, dy, SIGHT);
+        from.steer(dx, dy, SIGHT)
+    }
+
+    fn explore(&self) -> Option<Point> {
+        let from = self.r.motion.position;
+        let heading = self.heading();
         visible(from, self.s.cols)
             .filter(|&i| i != self.r.cell)
             .map(|i| travel::at(i, self.s.cols))

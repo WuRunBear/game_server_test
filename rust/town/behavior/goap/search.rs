@@ -49,31 +49,77 @@ impl Node {
     fn price(&self) -> i32 {
         (self.elapsed / 9) as i32 + self.penalty - self.experience
     }
-    fn travel(&self, d: &Decision<'_>, at: Point) -> Option<(u64, i32)> {
-        let from = self.state.at;
-        if from == at {
-            return Some((0, 0));
-        }
-        if !in_sight(from, at) || !in_sight(d.r.motion.position, at) {
+}
+
+fn travel(d: &Decision<'_>, from: Point, at: Point) -> Option<(u64, i32)> {
+    if from == at {
+        return Some((0, 0));
+    }
+    if !in_sight(from, at) || !in_sight(d.r.motion.position, at) {
+        return None;
+    }
+    let distance = from.distance_squared(at).sqrt();
+    let mut depth = 0;
+    for n in 1..=(distance / 10.).ceil() as u32 {
+        let p = from.toward(at, 10. * f64::from(n));
+        let here = sample(d.s, p);
+        if here.depth > DEEP || here.burning {
             return None;
         }
-        let distance = from.distance_squared(at).sqrt();
-        let mut depth = 0;
-        for n in 1..=(distance / 10.).ceil() as u32 {
-            let p = from.toward(at, 10. * f64::from(n));
-            let here = sample(d.s, p);
-            if here.depth > DEEP || here.burning {
+        depth = depth.max(here.depth);
+    }
+    let ticks = (distance / (HUMAN_STEP * crate::environment::speed(depth))).ceil() as u64 + 1;
+    Some((
+        ticks,
+        d.remembered_risk(at) / 2 + i32::from(depth) + ticks as i32 / 5,
+    ))
+}
+
+// A single leg can be worthwhile just to reveal new opportunities. Do not
+// inspect resources beyond the horizon or promise what will be found there.
+pub(super) fn scout(d: &Decision<'_>, heading: Point, avoid: Point) -> Option<Plan> {
+    let from = d.r.motion.position;
+    let height = i32::from(d.s.cells[from.cell(d.s.cols)][0]);
+    visible(from, d.s.cols)
+        .filter_map(|i| {
+            let to = travel::at(i, d.s.cols);
+            let ground = sample(d.s, to);
+            if !land(d.s, i)
+                || ground.depth >= safety::ALERT
+                || from.distance_squared(to) < (SIGHT / 2.).powi(2)
+                || to.distance_squared(avoid) <= from.distance_squared(avoid)
+                || d.remembered_risk(to) >= 60
+            {
                 return None;
             }
-            depth = depth.max(here.depth);
-        }
-        let ticks = (distance / (HUMAN_STEP * crate::environment::speed(depth))).ceil() as u64 + 1;
-        Some((
-            ticks,
-            d.remembered_risk(at) / 2 + i32::from(depth) + ticks as i32 / 5,
-        ))
-    }
+            let (cost, risk) = travel(d, from, to)?;
+            let rise = (i32::from(d.s.cells[i][0]) - height).clamp(-6, 6);
+            let benefit = 70 + rise * 2 - heading.distance_squared(to).sqrt() as i32 / 14;
+            let assessment = Assessment {
+                benefit,
+                risk: risk + i32::from(ground.depth),
+                experience: 0,
+            };
+            let score = assessment.score(cost);
+            (score > 8).then(|| {
+                (
+                    score,
+                    Plan {
+                        goal: Goal::Scout,
+                        steps: vec![Step::Go(to)],
+                        peer: None,
+                        since: d.tick,
+                        cost,
+                        urgency: benefit as u8,
+                        assessment: Some(assessment),
+                    },
+                )
+            })
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, p)| p)
 }
+
 const EXPANSIONS: usize = 18;
 pub(super) const WORK_LIMIT: usize = 3;
 
@@ -122,7 +168,7 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
                 continue;
             }
             let at = op.at.unwrap_or(state.at);
-            let Some((trip, risk)) = node.travel(d, at) else {
+            let Some((trip, risk)) = travel(d, node.state.at, at) else {
                 continue;
             };
             state.arrive(at, &mut shadow);

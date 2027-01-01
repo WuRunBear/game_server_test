@@ -499,3 +499,145 @@ fn a_dangerous_address_displaces_a_personal_aim_until_safety_is_observed_or_a_mo
     assert_eq!(copy.autonomy_summary()["tasks"]["resettle"], 0);
     copy.restore_plans(25, 231).unwrap();
 }
+
+#[test]
+fn a_distant_flood_is_a_warning_but_dry_floors_require_a_visit() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let (old, new) = houses(t, s);
+    let door = travel::at(old, s.cols);
+    let at = door.steer(1., 0., SIGHT);
+    let r = &mut t.residents[0];
+    r.motion = Motion::at(at);
+    r.cell = at.cell(s.cols);
+    s.cells[old][4] = safety::ALERT - 1;
+    r.watch_home(s, 160);
+    s.cells[old][4] = DEEP + 1;
+    r.activity = Sleep;
+    r.watch_home(s, 180);
+    r.activity = Idle;
+    r.motion.position = at.steer(1., 0., 0.1);
+    r.watch_home(s, 200);
+    assert!(r.outlook.as_ref().unwrap().housing.empty());
+    r.motion.position = at;
+    r.watch_home(s, 220);
+    let first = r.outlook.as_ref().unwrap().housing.view();
+    assert_eq!(first["lastWet"], json!({"tick":220,"lookout":at}));
+    assert_eq!(first["visits"], 1);
+    assert!(first["risk"].as_u64().unwrap() >= 60);
+    s.cells[old][4] = safety::ALERT;
+    r.watch_home(s, 240);
+    r.review_tasks(s, 240, 0);
+    assert!(r.outlook.as_ref().unwrap().seeking_home());
+    assert_eq!(
+        r.outlook.as_ref().unwrap().housing.view()["risk"],
+        first["risk"]
+    );
+    s.cells[old][4] = 0;
+    r.watch_home(s, 260);
+    assert_eq!(
+        r.outlook.as_ref().unwrap().housing.view()["risk"],
+        first["risk"]
+    );
+    let mut survey = behavior::HousingSurvey::default();
+    survey.count(t, s, 260, 0);
+    assert_eq!(
+        (
+            survey.in_sight,
+            survey.warned,
+            survey.seeking,
+            survey.settle
+        ),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(
+        (survey.materials, survey.building, survey.settling),
+        (0, 0, 0)
+    );
+    let saved = json!(&*t);
+    let mut restored: Town = serde_json::from_value(saved.clone()).unwrap();
+    restored.restore_plans(26, 260).unwrap();
+    assert!(restored.restore_plans(25, 260).is_err());
+    for bad in [door, at.steer(1., 0., 1.)] {
+        let mut copy = saved.clone();
+        copy["residents"][0]["outlook"]["housing"]["lookout"] = json!(bad);
+        let mut broken: Town = serde_json::from_value(copy).unwrap();
+        assert!(broken.restore_plans(26, 260).is_err());
+    }
+    let o = restored.residents[0].outlook.as_mut().unwrap();
+    o.moved_home(Some(old), new, 0, 300);
+    assert!(o.housing.view()["lastWet"].is_null());
+    assert!(!o.seeking_home());
+}
+
+#[test]
+fn a_scouting_leg_cannot_reserve_a_home_or_see_past_the_horizon() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let (old, new) = houses(t, s);
+    s.cells.fill([50, 40, 0, 0, 6]);
+    s.burn_age.fill(0);
+    s.cells[old][4] = 30;
+    let r = &mut t.residents[0];
+    r.cell = new;
+    r.motion = Motion::at(travel::at(new, s.cols));
+    r.watch_home(s, 240);
+    r.review_tasks(s, 240, 0);
+    let at = r.motion.position;
+    let d = t.decision(s, 241, 0);
+    let mut ops = vec![];
+    d.projects(|a, i, _| ops.push(offer(a, Some(travel::at(i, s.cols)), 85)));
+    assert!(ops.is_empty());
+    assert!(d.scout_for_task(&[offer(BuildHut, Some(at), 80)]).is_none());
+    let leg = d.scout_for_task(&ops).unwrap();
+    let [Go(to)] = leg.steps[..] else { panic!() };
+    assert!(in_sight(at, to));
+    let home = travel::at(old, s.cols);
+    assert!(home.distance_squared(to) > home.distance_squared(at));
+    let far = new + 5;
+    assert!(!in_sight(at, travel::at(far, s.cols)));
+    s.cells[far][4] = 0;
+    assert_eq!(
+        t.decision(s, 241, 0).scout_for_task(&ops),
+        Some(leg.clone())
+    );
+    t.residents[0].body.hunger = 4;
+    assert!(t.decision(s, 241, 0).scout_for_task(&ops).is_none());
+    t.residents[0].body.hunger = 0;
+    t.start_plan(s, 0, 241, leg);
+    t.residents[0].walk(s);
+    assert_ne!(t.residents[0].motion.position, at);
+    let mut copy: Town = serde_json::from_value(json!(&*t)).unwrap();
+    copy.restore_plans(26, 242).unwrap();
+    let mut wrong = copy.clone();
+    wrong.residents[0].motion.goal = None;
+    assert!(wrong.restore_plans(26, 242).is_err());
+    // A sudden flood on the way interrupts the walk and leaves the task open.
+    s.cells[to.cell(s.cols)][4] = DEEP + 1;
+    t.residents[0].interrupt_route(s, 243);
+    let o = t.residents[0].outlook.as_ref().unwrap();
+    assert!(!o.busy() && o.seeking_home());
+    assert_eq!(o.changed, 1);
+    s.cells[to.cell(s.cols)][4] = 6;
+    let r = &mut copy.residents[0];
+    let mut tick = 242;
+    while r.motion.goal.is_some() {
+        r.walk(s);
+        tick += 1;
+    }
+    assert_eq!(r.motion.position, to);
+    let o = r.outlook.as_mut().unwrap();
+    o.receipt(tick, Walk, true);
+    assert_eq!(o.done[&Goal::Scout], (1, tick));
+    assert!(o.seeking_home());
+    assert_eq!(r.house(), Some(old));
+    assert_eq!(copy.autonomy_summary()["tasks"]["rehoused"], 0);
+    copy.restore_plans(26, tick).unwrap();
+    assert!(copy.restore_plans(25, tick).is_err());
+    // A real opportunity at the new vantage stops the search.
+    s.cells[to.cell(s.cols)][4] = 0;
+    let d = copy.decision(s, tick + 1, 0);
+    d.projects(|a, i, _| ops.push(offer(a, Some(travel::at(i, s.cols)), 85)));
+    assert!(ops.iter().any(|op| op.action == BuildHut));
+    assert!(d.scout_for_task(&ops).is_none());
+}

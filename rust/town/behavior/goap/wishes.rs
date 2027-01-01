@@ -235,7 +235,12 @@ impl Decision<'_> {
         self.weigh_task(&mut ops);
         self.sources(&mut ops);
         self.pantry_options(&mut ops);
-        search::solve(self, &ops, 8)
+        let scout = self.scout_for_task(&ops);
+        let outside = scout
+            .as_ref()
+            .and_then(|p| p.assessment.map(|a| a.score(p.cost)))
+            .unwrap_or(8);
+        search::solve(self, &ops, outside).or(scout)
     }
 }
 fn hunger(b: &Human) -> i32 {

@@ -30,6 +30,9 @@ pub(super) struct Housing {
     risk: u8,
     visits: u64,
     last_wet: Option<u64>,
+    // An older record or a close inspection has no distant vantage point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lookout: Option<Point>,
     evacuations: u64,
     refuge: Option<Refuge>,
     moves: u64,
@@ -45,6 +48,7 @@ impl Housing {
     pub(super) fn view(&self) -> Value {
         let last=self.last_move.map(|m|json!({"tick":m.tick,"from":format!("h{}",m.from),"to":format!("h{}",m.to),"carried":m.carried}));
         json!({"risk":self.risk,"visits":self.visits,"evacuations":self.evacuations,
+            "lastWet":self.last_wet.map(|tick|json!({"tick":tick,"lookout":self.lookout})),
             "moves":self.moves,"carried":self.carried,"refuge":self.refuge.map(|p|json!({"x":p.x,"y":p.y,"since":p.since})),"lastMove":last})
     }
 
@@ -65,6 +69,18 @@ impl Housing {
                     && when <= tick
                     && self.visits <= when.div_ceil(BREAK)
                     && self.last_move.is_none_or(|m| when > m.tick)
+            })
+            && self.lookout.is_none_or(|p| {
+                version >= 26
+                    && self
+                        .last_wet
+                        .is_some_and(|when| when.is_multiple_of(OBSERVE))
+                    && bounds.contains(&p.x)
+                    && bounds.contains(&p.y)
+                    && r.house().is_some_and(|home| {
+                        let door = travel::at(home, st.cols());
+                        in_sight(p, door) && p.distance_squared(door) > actions::SITE_RADIUS.powi(2)
+                    })
             })
             && self.refuge.is_none_or(|p| {
                 r.body.alive()
@@ -90,12 +106,13 @@ impl Housing {
             })
     }
 
-    fn observe(&mut self, depth: u8, tick: u64) {
+    fn observe(&mut self, depth: u8, tick: u64, lookout: Option<Point>) {
         if depth >= 4 {
             if self.last_wet.is_none_or(|t| tick - t >= BREAK) {
                 self.visits += 1;
             }
             self.last_wet = Some(tick);
+            self.lookout = lookout;
             let signal = depth.saturating_mul(6).min(100);
             let repeats = (self.visits - 1).min(3) as u8 * 8;
             self.risk = self.risk.max(signal.saturating_add(repeats).min(100));
@@ -149,7 +166,62 @@ impl goap::Outlook {
         h.risk = 0;
         h.visits = 0;
         h.last_wet = None;
+        h.lookout = None;
         h.refuge = None;
+    }
+}
+
+// A read-only survey of residents whose home is actually under deep water.
+// Only the census knows that fact. The opportunities below use the same
+// personal knowledge and local checks as an ordinary decision.
+#[derive(Default)]
+pub(in crate::town) struct HousingSurvey {
+    pub in_sight: u32,
+    pub warned: u32,
+    pub seeking: u32,
+    pub materials: u32,
+    pub plots: u32,
+    pub start: u32,
+    pub contribute: u32,
+    pub settle: u32,
+    pub building: u32,
+    pub settling: u32,
+}
+
+impl HousingSurvey {
+    pub(in crate::town) fn count(&mut self, town: &Town, s: &EcologySave, tick: u64, i: usize) {
+        let d = town.decision(s, tick, i);
+        let r = d.r;
+        self.in_sight += u32::from(r.house().is_some_and(|h| d.sees(h)));
+        if let Some(o) = &r.outlook {
+            self.warned += u32::from(o.housing.at_risk());
+            self.seeking += u32::from(o.seeking_home());
+        }
+        self.materials += u32::from(!r.body.rations && r.body.carrying >= 2);
+        self.plots += u32::from(d.home_site().is_some());
+        let is_hut = |site| {
+            town.stores
+                .works
+                .site(site)
+                .is_some_and(|p| p.kind == building::Kind::Hut)
+        };
+        let (mut start, mut contribute, mut settle) = (false, false, false);
+        d.projects(|action, site, _| match action {
+            BuildHut => start = true,
+            Construct if is_hut(site) => contribute = true,
+            Settle => settle = true,
+            _ => {}
+        });
+        self.start += u32::from(start);
+        self.contribute += u32::from(contribute);
+        self.settle += u32::from(settle);
+        if let Some(w) = r.body.working {
+            self.building += u32::from(
+                w.action == BuildHut
+                    || w.action == Construct && is_hut(r.motion.position.cell(s.cols)),
+            );
+            self.settling += u32::from(w.action == Settle);
+        }
     }
 }
 
@@ -181,9 +253,18 @@ impl Resident {
         let h = &mut o.housing;
         if let Some(p) = home.filter(|&p| here.distance_squared(p) <= actions::SITE_RADIUS.powi(2))
         {
-            h.observe(sample(s, p).depth, tick);
-        } else if tick.is_multiple_of(CYCLE / 4) {
-            h.risk = h.risk.saturating_sub(4);
+            h.observe(sample(s, p).depth, tick, None);
+        } else {
+            // From a distance only conspicuous flooding is discernible.
+            // The same alarm threshold as local escape applies. Neither
+            // fine depth nor proof that the floor has dried travels this far.
+            let flooding = self.activity != Sleep
+                && home.is_some_and(|p| in_sight(here, p) && sample(s, p).depth >= safety::ALERT);
+            if flooding {
+                h.observe(safety::ALERT, tick, Some(here));
+            } else if tick.is_multiple_of(CYCLE / 4) {
+                h.risk = h.risk.saturating_sub(4);
+            }
         }
         if h.refuge
             .is_some_and(|p| tick - p.since >= CYCLE / 2 && sample(s, here).depth < 4)
